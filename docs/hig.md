@@ -82,8 +82,9 @@ of the app is in it), a **tool bar** (the frequent ones, as icons), the **conten
 |---|---|
 | Title the window "Document - App" (the app's name alone with no document) | `setTitle` |
 | Put every command in the menu bar, the frequent ones also on the tool bar | `menubar`, `toolbar` |
-| Keep one copy of the app running: opening it again brings its window forward, with what it was opened with | `singleInstance()` |
+| Keep one copy of the app running: opening it again brings its window forward, with what it was opened with | `singleInstance()` (on Wayland with the token the launcher gave the second copy) |
 | Ask before work is lost when the window closes | `closeGuard(dirty, name, save)` |
+| Open where the user left the window, as big, maximized if it was | the kit does it (`windowPlaceKept`); a size the app asks for anew wins |
 
 On a Mac the menu bar goes into the system's menu bar at the top of the screen, between the
 app's own menu and Window, and the window has none (`macMenuBar`, on by default). Ctrl in the
@@ -384,7 +385,8 @@ makes them so on touch screens).
 |---|---|
 | Tap | presses, opens, selects |
 | Double tap | zooms a picture or a page in and out (`imageView`, `pdfView`) |
-| Touch and hold | lifts the item with its menu (`liftMenu`), opens a control's menu (`contextMenu`: a text box's Cut, Copy, Paste) |
+| Touch and hold | lifts the item with its menu (`liftMenu`), opens a control's menu (`contextMenu`: a text box's Cut, Copy, Paste -- the word under the finger chosen) |
+| Drag a selection's handle | moves that end of what is chosen in a text box (the kit's text boxes: a dot at each end) |
 | Swipe a row left | its actions (`swipeRow`): Delete in red |
 | Swipe from the left edge | Back |
 | Pull down at the top | refreshes (`pullRefresh`) |
@@ -442,7 +444,7 @@ obvious way out.
 |---|---|---|
 | Alert | something the user must know now, or a choice before an action that can't be undone; never just information | `alertBox`: a title that says what (never "Error"), a short message, one or two buttons -- Cancel at the left, the action at the right in bold, a destructive one in red |
 | Action sheet | the choices of an action just asked for (Delete Photo, Save to Files) | `actionSheet`: out of the button that opened it (`anchor`) -- a popover with no Cancel on a tablet and with the glass effect; from the bottom with Cancel apart on a phone |
-| Modal sheet | a task of its own: a new event, a message | `modalSheet`: Cancel and Done (or Save, Add, Send) on its bar; the whole screen on a phone, a sheet in the middle on a tablet; a tap beside it doesn't close it |
+| Modal sheet | a task of its own: a new event, a message | `modalSheet`: Cancel and Done (or Save, Add, Send) on its bar, Done gray until the form is filled (`beginModalSheet(doneEnabled)`); the whole screen on a phone, a sheet in the middle on a tablet; a tap beside it doesn't close it |
 | Popover | a few choices tied to a control (tablet, desktop) | `popover`: closes when tapped beside; nothing over it but an alert |
 | Bottom sheet | filters, options, a short form | `bottomSheet`: a handle, dragged down to close |
 
@@ -488,7 +490,7 @@ a long press opens their menu: Cut, Copy, Paste, Delete, Select All.
 |---|---|
 | Tell the user of something new, while it is closed too | `notify` (buttons: `actions`), `scheduleBackgroundCheck`, `setBadge` |
 | Open from a link of its own (myapp://song/12) | `takeLink`; `retroapk --links`, `retroios --links` |
-| Ask the owner before something private | `askUnlock`, `unlockAnswer` (fingerprint, face, PIN) |
+| Ask the owner before something private | `askUnlock`, `unlockAnswer` (fingerprint, face, PIN: the system's biometric sheet from Android 9) |
 | Feel a tap | `haptic` (after a snap, a success, an error -- not every tap) |
 | Know how it is held, and a shake | `motion`, `shaken` |
 | Go on in a small window over other apps | `pictureInPicture` (`retroapk --pip`) |
@@ -539,8 +541,10 @@ the desktop and the phone.
 The kit's controls are read by screen readers (Narrator, VoiceOver, TalkBack, Orca: their names,
 roles and states), work by the keyboard alone, show where the focus is, and follow the system's
 settings: larger text (`setTextScale`), less motion (`smoothScrolling`), reduced transparency
-(`glassSolid`), dark or light; for high contrast the user picks one of the high-contrast schemes
-in Appearance. An app keeps it so:
+(`glassSolid`), dark or light, and high contrast -- the High Contrast colors, white on black or
+black on white, while the system's setting is on, the user's own back once it is off
+(`followSystemContrast`); the user may also pick a high-contrast scheme in Appearance. An app
+keeps it so:
 
 - Every control has a name: a label, a `hint` in a text box, a `tooltip` on an icon; a control of
   its own says what it is (`accessNode`).
@@ -583,6 +587,7 @@ pictures):
 |---|---|
 | One copy running; links | `singleInstance`, `takeLink`, `registerLinks` (`retroui/device`) |
 | Save before closing | `closeGuard`, `saveChangesBox` |
+| The window where it was left | `windowPlaceKept` (the kit's own) |
 | Menus that say what they do | `menuItem(hint, isDefault)`, `menuHint`, `statusbar` |
 | The keys' sheet, the command search | `shortcutSheet`, `commandHudKeys`, `openCommandHud` |
 | The Mac's menu bar | `macMenuBar` |
@@ -594,14 +599,16 @@ pictures):
 | Don't show this again | `msgBox(..., dontAsk)` |
 | Context help | `helpText`, `startHelpMode` |
 | Paths cut in the middle | `ellipsizePath`, `ellipsizeMiddle` |
-| Edit mode | `editTableGroup`, `tableMoved` |
+| Edit mode | `editTableGroup`, `tableMoved` (`tableRow`, `checkRow`, `swipeRow`) |
 | Scopes | `scopeBar` |
-| Modal sheets | `modalSheet` |
+| Modal sheets | `modalSheet`, `beginModalSheet(doneEnabled)` |
+| A finger's selection | the text boxes' handles (the kit's own) |
 | Badges, the search place, a shrinking tab bar | `bottomNav(badges, search)`, `tabBarMinimizes` |
 | Action sheets from their control | `actionSheet(anchor)` |
 | Back to the top | `askScrollTop` (the kit's bars do it) |
 | Large titles, placeholders, lift menus, growing pages | `largeTitle`, `skeletonRows`, `liftMenu`, `growing` (`retroui/modern`) |
 | The user's place kept | `keepState`, `restoreState` (`retroui/appstate`) |
 | The glass | `glassTint`, `glassSolid`, `glassButton`, `glassSurface`, `glassKnob`, `scrollEdge`, `concentric`, `glassTilt` |
+| High contrast | `followSystemContrast`, `systemPrefs` |
 | The device | `askUnlock`, `motion`, `shaken`, `pictureInPicture`, `dragToApps`, `store*` (`retroui/device`) |
 | Codes | `scannerView`, `qrRead`, `barcodeRead` |

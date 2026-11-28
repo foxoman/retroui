@@ -976,7 +976,7 @@ proc fxSlider(lab: string; v: var int; lo, hi: int; unit = ""): bool =
 
 var patSwatch: tuple[key: Hash; b: Bitmap]   ## (Pattern Overlay's swatch)
 
-proc effectPage(e: var Effect; k: FxKind): bool =
+proc effectPage(e: var LayerEffect; k: FxKind): bool =
   ## The settings of effect `k`; true when one changed.
   template ch(x: untyped) =
     if x: result = true
@@ -1133,7 +1133,7 @@ proc layerStyleDialog() =
             var on = L.fx.fx[k].on
             pushId("fxon" & $ord(k))
             if checkbox("", on):
-              if on and L.fx.fx[k] == Effect(): L.fx.fx[k] = defaultEffect(k)
+              if on and L.fx.fx[k] == LayerEffect(): L.fx.fx[k] = defaultEffect(k)
               L.fx.fx[k].on = on
               changed = true
               if on: lsDlg.page = ord(k)

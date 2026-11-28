@@ -152,6 +152,7 @@ proc appRun(title: string; w, h: int; theme: Theme; draw: proc ()) =
   run(4)
   if ui.pageOn: echo "  ", title, ": ", (ui.pageMax + K - 1) div K, " design pixels more needed"
   script()
+  uiLook = lookClassic                     # (a step that chose another look: the next has its own)
   view = proc () = discard
   ui.focus = 0
   ui.popup = 0

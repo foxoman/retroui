@@ -1,5 +1,81 @@
 # Changes
 
+## 0.85.0
+
+- **The kit's site, made with the kit**: [foxoman.github.io/retroui](https://foxoman.github.io/retroui/)
+  is now an app of its own (`examples/site.nim`) -- the read-me, the controls guide, the syntax,
+  the guidelines, the tutorials, the examples, building, the numbers and what is new, read as
+  they are in the repository: a window of 3.1 with menus, a tool bar, Back and Forward and a
+  tree of the pages on a desktop; a phone's app with a tab bar and Back on a phone. A page's
+  place is in the address -- a link to it can be shared, the browser's Back and Forward go
+  through the pages read --, links out open in a tab of their own, the code a page names opens
+  on GitHub. Its own words are under it for search engines and browsers without JavaScript;
+  Retro Atelier and the Control Gallery stay beside it (`atelier/`, `gallery/`). `sh
+  tools/site.sh` builds it as Pages has it.
+- **For a site of your own** (`retrokit web`, `retroweb`): `--lazy-files` (the app's files kept
+  for offline use only once read), `--html:FILE` (your HTML under the app: shown while it starts,
+  read by search engines), `--head:FILE`; `pageLink`, `setPageLink` (the place after the
+  address's "#": shared links, Back and Forward), `pageUrl` (the address of a file or an app
+  beside the page). A page's service worker keeps to its own files: an app's page in a folder
+  below another's has its own.
+- **The controls guide in pages**: `docs/controls.md` was one page of half a megabyte, more
+  than GitHub shows -- it is now the guide's start and contents, each part a page of
+  `docs/guide/` (Getting started, Layout, Text, ... Looks), with Before and Next; links between
+  the pages go to the right page and heading. `tools/docscheck.py` checks every link between the
+  docs' pages, and its heading.
+- **The docs for what is new**: [the syntax](docs/syntax.md) has the forms of 0.84 and 0.85, each
+  a program with its picture -- a block that answers (`let answer = propertySheet(...):`), begin
+  and end (`beginModalSheet` ... `endModalSheet`), three states (`CheckState`, `mixedOf`), a
+  question as the window closes (`closeGuard(...) do () -> bool:`), every version kept (`PVec`)
+  --, and all its pictures made again from the kit as it is now. The guidelines name what the
+  kit now does by itself. The tutorials have an eighteenth lesson, [a desktop app by the
+  guidelines](tutorials/18-guidelines/) (menus that say what they do, a property sheet, a check
+  box of three states, Undo, "Save changes?"), and lesson 4's "Save changes?" is `closeGuard`.
+- **One way to import**: every module the docs name can be imported together, with `import
+  retroui`, without a name that two of them have (`tools/namescheck.py`, on CI too). The
+  persistent collections are in `import retroui` again, their box named `PBox`; the names that
+  were in two modules have names of their own -- in your code, write:
+  - Retro Board (`retroui/board`): `ArrowEnd` (was `Terminal`), `boardUndoBudget` (`undoBudget`);
+  - `retroui/files`: `FileJobState` (`JobState`);
+  - `retroui/freehand`: `FreehandPoint` (`InkPoint`);
+  - `retroui/geo`: `GeoPlace` (`Place`), `FeatureKind` (`GeoKind`);
+  - `retroui/htmlcss`: `CssProp`, `CssTextAlign`, `CssDir`, `CssFlexJustify`, `CssFlexAlign`
+    (`Prop`, `TextAlign`, `Dir`, `FlexJustify`, `FlexAlign`);
+  - `retroui/htmllayout`: `LayoutDoc`, `LayoutPage` (`Doc`, `Page`);
+  - `retroui/persist`: `PBox`, `pbox` (`Box`, `box`); a vector's items as a seq: `@v` (or
+    `toSeq(v)` of std/sequtils) -- a `toSeq` of its own took sequtils' away from an app that
+    reads an iterator into a seq (`toSeq(s.runes)`);
+  - `retroui/photo`: `LayerEffect`, `StrokeCap`, `StrokeJoin` (`Effect`, `LineCap`, `LineJoin`).
+- **Faster, and less memory**: a persistent vector's `add` four times faster (its versions share
+  their last items' block; the newest adds to it in place) and its reads too -- as fast as
+  thetos's --, no references counted on the way down a tree; a map's node keeps its keys beside
+  their values, one block for both. The glyphs kept for the next frames have a budget in bytes
+  as well as in number (`glyphCacheBudget`, 8 MB): text in many sizes no longer holds its
+  memory. `tests/bench_glass.nim` measures the glass solid too; the numbers are in
+  [docs/benchmarks.md](docs/benchmarks.md).
+- **The controls' gaps**:
+  - on a touch screen what a finger chose in a text box has a handle at each end, dragged to
+    move that end; a double click held chooses by whole words as it is dragged;
+  - a desktop app's window opens where the user left it, as big, and maximized if it was
+    (`windowPlaceKept`: Windows, macOS, X11, SDL);
+  - the system's high contrast brings the High Contrast colors -- white on black, or black on
+    white in a light system -- from the start and as it changes, not kept as the user's
+    (`followSystemContrast`, `contrastFollowed`; `RETRO_SYSTEM_CONTRAST` for a test);
+  - Android's biometric sheet for `askUnlock` from Android 9 (the PIN beside the fingerprint
+    from Android 10; the screen lock's page before, or with no fingerprint or face set up);
+  - on Wayland a second copy's window comes forward with its launcher's token
+    (`singleInstance`, `bringForward`, `activateApp`);
+  - a swipe row in an edited list is edited as a table row is (`SwipeHit.deleted`);
+  - a modal sheet's Done is gray until it may be pressed (`beginModalSheet(doneEnabled)`,
+    `navBar(actionEnabled)`);
+  - a Markdown page's headings have GitHub's anchors (a heading named again: "-1", "-2"), and
+    `markdownJump` shows one of another page.
+- **Fixed**: a double click held in a text box lost its word a frame later; a modal sheet's Done
+  looked pressable while it wasn't; the pictures of the syntax and the tutorials no longer
+  carry one program's look or open question into the next.
+- **Apps**: Retro Music 2.1.6, Retro Mail 1.5.6, Retro DNS 1.9.6, Retro Tasks 1.0.5, the Gallery
+  0.85.0; the kit's site.
+
 ## 0.84.0
 
 - **The Retro UI Interface Guidelines** ([docs/hig.md](docs/hig.md)): how an app made with the

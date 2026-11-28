@@ -306,8 +306,8 @@ app "Shop", 420, 300:
 | | Linux | Windows | macOS | Android | iOS |
 |---|---|---|---|---|---|
 | `takeLink` | ✓ (`registerLinks`) | ✓ (`registerLinks`) | ✓ (`RETRO_LINKS`) | ✓ (`--links`) | ✓ (`--links`) |
-| `singleInstance`, `bringForward` | ✓ (X11) | ✓ | ✓ | – (one copy always) | – |
-| `askUnlock` | – | – | ✓ (Touch ID, the password) | ✓ (the screen lock) | ✓ (Face ID, Touch ID, the code) |
+| `singleInstance`, `bringForward` | ✓ (X11; Wayland with the launcher's token: `activateApp`) | ✓ | ✓ | – (one copy always) | – |
+| `askUnlock` | – | – | ✓ (Touch ID, the password) | ✓ (the biometric sheet from Android 9, the screen lock before) | ✓ (Face ID, Touch ID, the code) |
 | `motion`, `shaken` | – | – | – | ✓ | ✓ |
 | `pictureInPicture` | – | – | – | ✓ (Android 7+) | – |
 | `dragToApps`, `droppedFromApps` | – | – | – | ✓ (Android 7+) | – |
@@ -318,15 +318,33 @@ app "Shop", 420, 300:
 ```nim
 if metered(): label "On a metered network: pictures load when you open them"
 if systemWoke(): fetchAgain = true      # (the computer slept: what is shown may be old)
-let p = systemPrefs()                   # less movement, high contrast, larger text
+let p = systemPrefs()                   # less movement, high contrast, less transparency, larger text
 if p.reduceMotion: animate = false
 ```
 
 `metered` is true on a phone's data, a hotspot or a network the user marked
 metered (Windows, NetworkManager, Android, a browser's Data Saver). The kit
 follows `systemPrefs` as an app starts: no glides when the user wants less
-movement, larger text when the system's is larger (the app's own Appearance
-settings come over them).
+movement, solid glass when less transparency, larger text when the system's
+is larger (the app's own Appearance settings come over them); and high
+contrast -- the High Contrast colors, white on black or black on white, from
+the start and as the setting changes (`followSystemContrast`, false to keep
+the app's own; `contrastFollowed` says they are on). They are not kept as the
+user's colors: those come back when the system's setting is off.
+`RETRO_SYSTEM_CONTRAST=1` says high contrast on any system, for a test.
+
+## The window's place
+
+An app's window opens where the user left it the last time, as big, and
+maximized if it was -- on Windows, macOS, X11 and with SDL; Wayland's
+compositors and GTK place windows themselves --, kept in the app's data
+folder (`place`, `window.ini`). A size the app asks for that is not the one it
+asked for then -- a change to its code -- wins over the size the user gave
+it. `windowPlaceKept = false` before `app` opens it where the system puts it.
+(`retrokit run --watch` keeps the place of the program it runs again and
+again the same way, in its work folder: `RETRO_WINDOW_STATE`. The kit sets
+it for the app's own file, with `RETRO_WINDOW_STATE_FOR` the app it is for:
+a program the app starts keeps a place of its own.)
 
 ## Pictures on the clipboard, shortcuts of the whole desktop
 
@@ -569,6 +587,7 @@ What a page can do depends on the browser:
 | the 3D view | WebGL 2 (a context of its own) |
 | screen readers | the window's controls as ARIA elements over the canvas, the focus said as it moves (`Retro.boot({ accessible: false })` turns it off) |
 | printing | the browser's print dialog with the PDF |
+| a page's own place in its address | `pageLink` (what is after "#": the place it was opened at, Back and Forward), `setPageLink` (the place now: a link to it shared, a step for Back); `pageUrl` the address of a file beside the page, of another app of the site |
 
 Not in a page: processes (`osproc`, a terminal's program), raw sockets,
 the file system of the computer (only what the user picks), background

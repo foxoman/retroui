@@ -72,6 +72,9 @@ var
   inboxLinks: seq[string]            # (links another copy handed over, not taken yet)
   inboxSeen: Atomic[bool]            # (the watcher found something in the inbox: a frame to read it)
   inboxChecked: float                # (without threads: when the inbox was looked at)
+  wlToken: string                    # (Wayland: the token a copy started again handed over)
+
+const TokenMark = "\x01xdg-activation:"  # (what a hand-over that is a token starts with)
 
 # ---- the window brought forward -------------------------------------------------------------------
 
@@ -190,7 +193,10 @@ proc bringForward*() =
         objcSend(void, app, "activateIgnoringOtherApps:", true)
     except CatchableError: discard
   elif defined(linux) and not androidApp:
-    discard raiseOnX11()
+    # (X11 -- XWayland's windows too; else Wayland's own: with the token a copy started again
+    # handed over, or one the window asks for)
+    if not raiseOnX11(): discard activateApp(wlToken)
+    wlToken = ""
   ui.redraw = true
 
 iterator inboxFiles(dir: string): string =
@@ -214,7 +220,8 @@ proc readInbox() {.nimcall.} =
       let t = readFile(f)
       removeFile(f)
       any = true
-      if t.len > 0: inboxLinks.add t
+      if t.startsWith(TokenMark): wlToken = t[TokenMark.len .. ^1]
+      elif t.len > 0: inboxLinks.add t
   except CatchableError: discard
   if any: bringForward()
 
@@ -323,6 +330,11 @@ proc singleInstance*(id = ""): bool =
           true
         except CatchableError: false
       var sent = false
+      # (started from a launcher on Wayland: the token it gave this copy to come to the front,
+      # for the first copy to come forward with)
+      when defined(linux):
+        let tok = getEnv("XDG_ACTIVATION_TOKEN")
+        if tok.len > 0 and handOver(-2, TokenMark & tok): sent = true
       for i, a in appArguments():
         if handOver(i, if looksLikeLink(a) or not fileExists(a): a else: absolutePath(a)): sent = true
       if not sent: discard handOver(-1, "")       # (nothing to hand over: just come forward)
@@ -417,6 +429,9 @@ proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable
   ## Asks the device's owner to prove it is them, with the system's own sheet -- a fingerprint, a
   ## face, or the PIN or pattern of the screen lock -- before something private is shown or done
   ## (`reason` says what: "To show your saved passwords"). `unlockAnswer` tells how it went.
+  ## On Android 9 and later it is the system's biometric sheet (the PIN beside the fingerprint
+  ## from Android 10), before that -- or with no fingerprint or face set up -- the screen lock's
+  ## page; on iOS and macOS the fingerprint or the face, with the passcode.
   ## False when it can't be asked here (Linux, Windows, no lock set): offer the app's own password.
   lockState = laAsking
   when androidApp:

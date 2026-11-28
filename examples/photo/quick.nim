@@ -328,26 +328,26 @@ proc photoGridDialog() =
 proc textLook*(look: string; color, accent: uint32): tuple[fx: LayerFx; fill: int; warp: TextWarp] =
   ## A ready look for type: its layer style, its fill opacity, its warp.
   result.fill = 100
-  template e(k: FxKind): var Effect = result.fx.fx[k]
+  template e(k: FxKind): var LayerEffect = result.fx.fx[k]
   case look
   of "Shadow":
-    e(fxDropShadow) = Effect(on: true, mode: bmMultiply, opacity: 55, color: 0xFF000000'u32, angle: 135,
+    e(fxDropShadow) = LayerEffect(on: true, mode: bmMultiply, opacity: 55, color: 0xFF000000'u32, angle: 135,
                              distance: 6, size: 8)
   of "Lift":
-    e(fxDropShadow) = Effect(on: true, mode: bmMultiply, opacity: 35, color: 0xFF000000'u32, angle: 90,
+    e(fxDropShadow) = LayerEffect(on: true, mode: bmMultiply, opacity: 35, color: 0xFF000000'u32, angle: 90,
                              distance: 10, size: 22)
   of "Hollow":
     result.fill = 0
-    e(fxStroke) = Effect(on: true, mode: bmNormal, opacity: 100, color: color, size: 3, style: 0)
+    e(fxStroke) = LayerEffect(on: true, mode: bmNormal, opacity: 100, color: color, size: 3, style: 0)
   of "Outline":
-    e(fxStroke) = Effect(on: true, mode: bmNormal, opacity: 100, color: accent, size: 5, style: 0)
+    e(fxStroke) = LayerEffect(on: true, mode: bmNormal, opacity: 100, color: accent, size: 5, style: 0)
   of "Neon":
-    e(fxOuterGlow) = Effect(on: true, mode: bmScreen, opacity: 90, color: accent, size: 22, spread: 10)
-    e(fxInnerGlow) = Effect(on: true, mode: bmScreen, opacity: 70, color: 0xFFFFFFFF'u32, size: 4)
+    e(fxOuterGlow) = LayerEffect(on: true, mode: bmScreen, opacity: 90, color: accent, size: 22, spread: 10)
+    e(fxInnerGlow) = LayerEffect(on: true, mode: bmScreen, opacity: 70, color: 0xFFFFFFFF'u32, size: 4)
   of "Echo":
-    e(fxDropShadow) = Effect(on: true, mode: bmNormal, opacity: 45, color: accent, angle: 135, distance: 10, size: 0)
+    e(fxDropShadow) = LayerEffect(on: true, mode: bmNormal, opacity: 45, color: accent, angle: 135, distance: 10, size: 0)
   of "Glow":
-    e(fxOuterGlow) = Effect(on: true, mode: bmScreen, opacity: 75, color: accent, size: 14, spread: 0)
+    e(fxOuterGlow) = LayerEffect(on: true, mode: bmScreen, opacity: 75, color: accent, size: 14, spread: 0)
   of "Curve":
     result.warp = TextWarp(style: wsArc, bend: 40)
   else: discard

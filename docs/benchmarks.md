@@ -85,6 +85,29 @@ The four looks in 0.75.0, the same window every pixel redrawn, medians of
 Matte draws flat faces and costs less than Glass; Gloss adds a shine on
 every face and its lit bars.
 
+In 0.85.0, with the glass effect of 0.84 (the lens at the edges, the glint,
+the content fading under the bars), the same window, medians on one machine
+(`nim c -r -d:release -d:useMalloc tests/bench_glass.nim`):
+
+| Look | Every pixel redrawn | The pointer over the buttons | Nothing changed |
+|---|---|---|---|
+| 3.1 (Classic) | 1.7 ms | 0.25 ms | 0.14 ms |
+| Glass | 3.2 ms | 0.27 ms | 0.12 ms |
+| Glass, dark | 2.9 ms | 0.27 ms | 0.14 ms |
+| Glass, solid (`glassSolid`: less transparency) | 2.7 ms | 0.29 ms | 0.13 ms |
+| Matte | 2.5 ms | 0.15 ms | 0.09 ms |
+| Gloss | 2.7 ms | 0.21 ms | 0.14 ms |
+| Gloss, dark | 3.1 ms | 0.33 ms | 0.19 ms |
+
+The glass (its blur and its lens) costs about half a millisecond when every pixel is drawn, and
+nothing when only a button changes: what is under the glass is kept from one
+frame to the next.
+
+The glyphs drawn are kept, as their masks, for the next frames: up to 16,384
+of them and 8 MB (`glyphCacheBudget`, in bytes). Past the budget, the masks
+not drawn for two frames are let go, once a frame, so a page of large type
+in many sizes does not hold its memory.
+
 ## The apps
 
 The kit's own apps, built for release (`-d:release -d:strip -d:lto`,
@@ -122,37 +145,43 @@ run, the machine's first, and 16 ms in the next).
 What `retroui/persist` costs against copying a `seq`, a `Table` or a
 `string` for every version kept (an undo history, the last frame's state to
 compare with this one's). `nim c -r -d:release tests/bench_persist.nim` on
-the same machine, 0.84.0; memory is the resident memory the kept versions
+the same machine, 0.85.0; memory is the resident memory the kept versions
 add.
 
 | | Copying | Persistent |
 |---|---|---|
-| A map of 100,000 ints, made | `Table`: 11.3 ms | `PMap.put` one at a time: 122 ms; with a builder: 29 ms |
-| Every key read | `Table`: 4.4 ms | `PMap`: 10 to 13 ms |
-| 1000 edits, every version kept | `Table` copied each time: 421 ms and 605 MB for the first 100 | `PMap`: 1.7 ms and 176 KB for all 1000 |
+| A map of 100,000 ints, made | `Table`: 11.4 ms | `PMap.put` one at a time: 111 to 130 ms; with a builder: 29 ms |
+| Every key read | `Table`: 4.4 ms | `PMap`: 10 to 17 ms |
+| 1000 edits, every version kept | `Table` copied each time: 410 ms and 605 MB for the first 100 | `PMap`: 1.5 ms and 0.6 MB for all 1000 |
 | What changed between two versions (10 keys apart) | every key compared: 11.2 ms | `diff`: 0.02 ms |
-| A vector of 100,000 ints, made | `seq`: 0.16 ms | `PVec.add`: 11.9 ms; with a builder: 0.67 ms |
-| Every item read | `seq`: 0.09 ms | `PVec`: 1.6 ms |
+| A vector of 100,000 ints, made | `seq`: 0.35 ms | `PVec.add`: 2.6 ms; with a builder: 0.5 ms |
+| Every item read | `seq`: 0.15 ms | `PVec`: 0.6 ms |
 | 1000 edits of the vector, every version kept | `seq` copied: 79 ms and 63 MB for the first 100 | `PVec`: 0.6 ms, next to nothing kept |
-| A text of 1 MB, 1000 inserts, every version kept | `string` copied: 269 ms and 95 MB for the first 100 | `Rope`: 3.5 ms and 520 KB for all 1000 |
+| A text of 1 MB, 1000 inserts, every version kept | `string` copied: 150 ms and 95 MB for the first 100 | `Rope`: 3 to 4 ms and 512 KB for all 1000 |
 
 So: make a large one with a builder, read it as a `seq` or a `Table` would
 be read, a few times slower; keep its versions for next to nothing.
+
+0.85 made the vector's `add` four times faster: the versions share the last
+items' block, and one of them adds to it in place while it is the newest
+(any other copies it first). Its reads count no references on the way down
+(four times faster too, as fast as thetos's), and a map's node keeps its keys
+beside their values, one block for both.
 
 Beside [thetos](https://github.com/elcritch/thetos) 0.9.1, a library of the
 same structures for Nim (after C++'s immer), the same 100,000 ints:
 
 | | thetos | the kit |
 |---|---|---|
-| A map made | `TrieMap`, in place: 17 ms | `PMap` builder: 29 ms (`put`: 127 ms) |
-| Every key read | 9.2 ms | 10.5 ms |
-| 1000 versions kept | 1.5 ms, 800 KB | 1.5 ms, 608 KB |
-| The diff of two versions (992 changes) | 0.63 ms | 0.62 ms |
-| A vector made | `TrieVec`, in place: 0.97 ms | `PVec` builder: 2.0 ms (`add`: 7.5 ms) |
-| Every item read | 0.60 ms | 1.57 ms |
+| A map made | `TrieMap`, in place: 16 to 18 ms | `PMap` builder: 19 to 24 ms (`put`: 118 ms) |
+| Every key read | 7 to 10 ms | 9 to 13 ms |
+| 1000 versions kept | 1.3 ms, 772 KB | 1.3 ms, 612 KB |
+| The diff of two versions (992 changes) | 0.55 ms | 0.61 ms |
+| A vector made | `TrieVec`, in place: 1.3 ms | `PVec` builder: 1.2 ms (`add`: 3.4 ms) |
+| Every item read | 0.42 ms | 0.45 ms |
 
-thetos builds faster in place and reads its vector faster, and its nodes'
-counts are atomic, for versions shared between threads without locks; the
-kit's keep their versions in less memory, diff as fast, and are written to
+thetos builds a map faster in place, and its nodes' counts are atomic, for
+versions shared between threads without locks; the kit's read a vector as
+fast, keep their versions in less memory, diff as fast, and are written to
 and read from NIF as they are (`keepState`) -- with nothing to add to an
 app's dependencies.

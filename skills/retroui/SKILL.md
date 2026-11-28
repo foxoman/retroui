@@ -469,9 +469,10 @@ whose use isn't plain (Shift+F1, `startHelpMode()`, F1); properties in
 bound to copies, `saOk`/`saApply` put them back; `closeGuard(dirty, name, save)` once a frame
 after the content ("Save changes?" when the window closes; `saveChangesBox` for another
 document replacing it); `msgBox(open, title, msg, ["OK"], miInfo, dontAsk)` for a tip;
-`singleInstance("id")` first thing (false: quit). On a phone, `navBar(title, action = if
+`singleInstance("id")` first thing (false: quit). The window's place and size are kept by the
+kit (`windowPlaceKept`); the system's high contrast by the kit too (`followSystemContrast`). On a phone, `navBar(title, action = if
 editing: "Done" else: "Edit", done = editing)` and `editTableGroup(header, editing): rows`
-(`.deleted`, `tableMoved()`); `if beginModalSheet(open, "New Item", done = "Add",
+(`.deleted`, `tableMoved()`; `tableRow`, `checkRow` and `swipeRow` take edit mode); `if beginModalSheet(open, "New Item", done = "Add",
 doneEnabled = ok): ...; if endModalSheet(open) == shDone: add()` (call `endModalSheet` only
 when `beginModalSheet` was true); `actionSheet(open, "", actions, anchor = ui.lastRect)`;
 `bottomNav(items, sel, badges, search = i)`; `largeTitle(title, subtitle)` first in the page's
@@ -494,8 +495,13 @@ themselves; an app's own important control: `glassButton(label, prominent = true
 `storeFinish(purchase, consumable)` (Android: the app brings Play Billing with `--java`). Codes:
 `qrRead(bitmap)`, `barcodeRead(bitmap)` (`retroui/barcode`), `scannerView()` (`retroui/scanner`).
 Values with every version kept cheaply (undo of a big document, last frame's state):
-`retroui/persist` (`PVec`, `PMap`, `PSet`, `Rope`, `diff`); any value as text: `retroui/nif`
-(`saveNif(path, v)`, `loadNif(path, T, default)`).
+`PVec`, `PMap`, `PSet`, `Rope`, `PBox`, `diff` (`retroui/persist`, in `import retroui`:
+`let b = a.add(x)` leaves `a` as it was; `@v` its items as a seq; `vecBuilder`/`mapBuilder` for a large one); any value as text: `retroui/nif`
+(`saveNif(path, v)`, `loadNif(path, T, default)`). Names since 0.85 (no name in two modules:
+`tools/namescheck.py`): Board's `ArrowEnd`, `boardUndoBudget`; `FileJobState`; `FreehandPoint`;
+`GeoPlace`, `FeatureKind`; `CssProp`, `CssTextAlign`, `CssDir`, `CssFlexJustify`,
+`CssFlexAlign`; `LayoutDoc`, `LayoutPage`; `PBox`; the photo engine's `LayerEffect`,
+`StrokeCap`, `StrokeJoin`.
 
 **The system's features** (`import retroui/system`; docs/system.md has
 every system's answer and what the app declares): `notify`, `setBadge`,
@@ -574,6 +580,13 @@ are, materials or not (examples/grow.nim).
 window of the system's own, drawn where the frame reaches it; its close
 button sets the `bool` to false; not drawn, it closes (a dialog on phones
 and in the browser).
+
+**An app that is a web site** (the kit's own: `examples/site.nim`): in a browser `pageLink()`
+is the place after the address's "#" (where a shared link opened it; Back and Forward change it:
+read it each frame), `setPageLink(place)` puts the place now there (a step for Back),
+`pageUrl("other/")` the address of a file or an app beside the page; `markdownView` returns
+the links it doesn't follow itself (a heading of its own page it glides to), and
+`markdownJump(key, anchor)` shows a heading of the page next drawn.
 
 **A web page with scripts** (help pages, a map or chart made in JavaScript,
 a sign-in page): `webView(url, key = "k", engine = weSystem)` shows it in
@@ -930,6 +943,7 @@ retrokit small app.nim                                         # smallest deskto
 retrokit web app.nim                                           # a web page (clang + lld, no Emscripten)
 retrokit web app.nim --threads                                 # ... and a build with threads where the browser allows
 retrokit run --web --watch app.nim                             # ... served, rebuilt on every save
+retrokit web site.nim --files:pages --lazy-files --html:intro.html   # a site: pages read as opened, words for search engines
 nim c -d:release -d:retroFonts=ui app.nim                      # fewer fonts built in: a smaller program
 ```
 

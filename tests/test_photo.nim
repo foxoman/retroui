@@ -445,7 +445,7 @@ block painting:
   doAssert lumaOf(b.layer.px[1]) < 10 and lumaOf(b.layer.px[98]) > 245
   b.gradient(50, 50, 100, 50, og, kind = gkRadial, dither = false)
   doAssert lumaOf(b.layer.px[50 * 100 + 50]) < 10
-  b.drawLine(10, 90, 90, 90, 3, o, Arrowhead(atEnd: true, width: 500, length: 1000), true)
+  b.drawLine(10, 90, 90, 90, 3, o, PaintArrowhead(atEnd: true, width: 500, length: 1000), true)
   doAssert lumaOf(b.layer.px[90 * 100 + 50]) < 30
   let tl = b.typeLayer(TypeOpts(text: "Hi", font: "Sans", size: 40, antialias: true), 10, 10, argb(255, 255, 0, 0))
   var painted = 0

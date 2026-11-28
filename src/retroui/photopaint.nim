@@ -1670,13 +1670,13 @@ proc gradient*(d: Doc; x0, y0, x1, y1: float; o: PaintOpts; style = gsFgToBg; ki
 
 # ---- lines and shapes ---------------------------------------------------------------------------------------
 
-type Arrowhead* = object
+type PaintArrowhead* = object
   ## The arrowheads of the line tool.
   atStart*, atEnd*: bool   ## an arrowhead at the line's start, at its end
   width*, length*: int     ## % of the line's width
   concavity*: int          ## -50..50 %
 
-proc linePolygons*(x0, y0, x1, y1, width: float; arrows: Arrowhead): seq[seq[(float, float)]] =
+proc linePolygons*(x0, y0, x1, y1, width: float; arrows: PaintArrowhead): seq[seq[(float, float)]] =
   ## The outline of a thick line with its arrowheads.
   let dx = x1 - x0
   let dy = y1 - y0
@@ -1732,7 +1732,7 @@ proc paintMask*(d: Doc; m: seq[uint8]; c: uint32; opacity = 100; mode = bmNormal
   if L == d.maskLayer: d.syncQuickMask()
   d.markDirty(r)
 
-proc drawLine*(d: Doc; x0, y0, x1, y1: float; width: float; o: PaintOpts; arrows = Arrowhead();
+proc drawLine*(d: Doc; x0, y0, x1, y1: float; width: float; o: PaintOpts; arrows = PaintArrowhead();
                antialias = true) =
   ## The line tool.
   var m = newSeq[uint8](d.w * d.h)

@@ -10,7 +10,7 @@ proc pixelAt(b: Bitmap; x, y: int): uint32 = b.px[y * b.w + x]
 
 suite "freehand ink":
   test "a stroke's outline goes round its points":
-    var pts: seq[InkPoint]
+    var pts: seq[FreehandPoint]
     for i in 0 .. 40: pts.add (float32(i * 5), float32(50 + sin(i.float / 5) * 20), 0.5'f32)
     let o = strokeOutline(pts, 10)
     check o.len > 20
@@ -22,9 +22,9 @@ suite "freehand ink":
     check y0 < 32 and y1 > 68
   test "a dot is a circle; no points, nothing":
     check strokeOutline(@[(10'f32, 10'f32, 0.5'f32)], 8).len == 16
-    check strokeOutline(newSeq[InkPoint](), 8).len == 0
+    check strokeOutline(newSeq[FreehandPoint](), 8).len == 0
   test "pressure: pressed lightly, thinner":
-    var light, hard: seq[InkPoint]
+    var light, hard: seq[FreehandPoint]
     for i in 0 .. 20:
       light.add (float32(i * 10), 0'f32, 0.1'f32)
       hard.add (float32(i * 10), 0'f32, 1'f32)
@@ -77,7 +77,7 @@ suite "the document":
     b.change("Make"):
       r = b.addShape(b.geoShape(gkRectangle, 0, 0, 100, 100))
       var ar = b.arrowShape(200, 50, 300, 50)
-      ar.t0 = Terminal(x: 50, y: 50, bound: r, nx: 0.5, ny: 0.5)
+      ar.t0 = ArrowEnd(x: 50, y: 50, bound: r, nx: 0.5, ny: 0.5)
       a = b.addShape(ar)
       g1 = b.addShape(b.geoShape(gkStar, 400, 0, 50, 50))
       g2 = b.addShape(b.geoShape(gkHeart, 500, 0, 50, 50))
@@ -154,8 +154,8 @@ suite "arrows":
       r1 = b.addShape(b.geoShape(gkRectangle, 0, 0, 100, 100))
       r2 = b.addShape(b.geoShape(gkRectangle, 300, 0, 100, 100))
       var ar = b.arrowShape(50, 50, 350, 50)
-      ar.t0 = Terminal(x: 50, y: 50, bound: r1, nx: 0.5, ny: 0.5)
-      ar.t1 = Terminal(x: 350, y: 50, bound: r2, nx: 0.5, ny: 0.5)
+      ar.t0 = ArrowEnd(x: 50, y: 50, bound: r1, nx: 0.5, ny: 0.5)
+      ar.t1 = ArrowEnd(x: 350, y: 50, bound: r2, nx: 0.5, ny: 0.5)
       a = b.addShape(ar)
     var (p0, p1) = b.arrowEnds(b.find(a)[])
     check p0.x > 100 and p0.x < 115 and abs(p0.y - 50) < 0.01
@@ -177,8 +177,8 @@ suite "arrows":
         let c0 = b.boundsOf(b.find(ids[0])[])
         let c1 = b.boundsOf(b.find(ids[i])[])
         var ar = b.arrowShape(c0.x, c0.y, c1.x, c1.y)
-        ar.t0 = Terminal(x: c0.x, y: c0.y, bound: ids[0], nx: 0.5, ny: 0.5)
-        ar.t1 = Terminal(x: c1.x, y: c1.y, bound: ids[i], nx: 0.5, ny: 0.5)
+        ar.t0 = ArrowEnd(x: c0.x, y: c0.y, bound: ids[0], nx: 0.5, ny: 0.5)
+        ar.t1 = ArrowEnd(x: c1.x, y: c1.y, bound: ids[i], nx: 0.5, ny: 0.5)
         discard b.addShape(ar)
       discard b.addShape(b.geoShape(gkRectangle, 900, 900, 50, 50))     # (no arrow: left where it is)
     var before: seq[Box]
@@ -363,8 +363,8 @@ suite "more than one shape":
       r1 = b.addShape(b.geoShape(gkRectangle, 0, 0, 50, 50))
       r2 = b.addShape(b.geoShape(gkRectangle, 200, 0, 50, 50))
       var ar = b.arrowShape(25, 25, 225, 25)
-      ar.t0 = Terminal(bound: r1, nx: 0.5, ny: 0.5)
-      ar.t1 = Terminal(bound: r2, nx: 0.5, ny: 0.5)
+      ar.t0 = ArrowEnd(bound: r1, nx: 0.5, ny: 0.5)
+      ar.t1 = ArrowEnd(bound: r2, nx: 0.5, ny: 0.5)
       a = b.addShape(ar)
       g = b.groupShapes([r1, r2])
     var copies: seq[int]
@@ -382,7 +382,7 @@ suite "more than one shape":
     b.change("Make"):
       r = b.addShape(b.geoShape(gkEllipse, 0, 0, 100, 100))
       var ar = b.arrowShape(50, 50, 300, 50)
-      ar.t0 = Terminal(bound: r, nx: 0.5, ny: 0.5)
+      ar.t0 = ArrowEnd(bound: r, nx: 0.5, ny: 0.5)
       a = b.addShape(ar)
     let clip = b.toClipboard([a])
     let shapes = b.fromClipboard(clip)
@@ -496,8 +496,8 @@ suite "memory":
     let b = boardFrom(j)
     check b.assetOf(b.page.shapes[0].image) == "\x89PNGabc"
   test "the steps to undo keep no more than their budget":
-    let saved = undoBudget
-    undoBudget = 2_000_000
+    let saved = boardUndoBudget
+    boardUndoBudget = 2_000_000
     let b = newBoard()
     var d = b.newShape(skDraw, 0, 0, 1, 1)
     for i in 0 .. 5000: d.pts.add (float32(i), 0'f32, 0.5'f32)
@@ -506,7 +506,7 @@ suite "memory":
     for k in 0 ..< 100:
       b.change("Move"): b.update(id, proc (t: var Shape) = t.moveBy(1, 0))
     check b.historyBytes <= 2_000_000 and b.canUndo
-    undoBudget = saved
+    boardUndoBudget = saved
 
 suite "fonts and shapes":
   test "a hand font draws Arabic in the Arabic hand; the type faces in FreeSerif":
@@ -565,8 +565,8 @@ suite "more options (as Excalidraw)":
       c = b.addShape(b.geoShape(gkRectangle, 300, 200, 100, 60))
       var x = b.arrowShape(0, 0, 0, 0)
       x.elbow = true
-      x.t0 = Terminal(bound: a, nx: 0.5, ny: 0.5)
-      x.t1 = Terminal(bound: c, nx: 0.5, ny: 0.5)
+      x.t0 = ArrowEnd(bound: a, nx: 0.5, ny: 0.5)
+      x.t1 = ArrowEnd(bound: c, nx: 0.5, ny: 0.5)
       ar = b.addShape(x)
     let p = b.arrowPath(b.find(ar)[])
     check p.len == 4

@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.84.0"
+const RetroVersion* = "0.85.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -4261,15 +4261,42 @@ proc keptFramePath(): string =
   if appIdent.len == 0: return ""
   try: dataDir(appIdent) / "window.ini" except CatchableError: ""
 
-proc keptFrame*(): string =
-  ## The frame the user chose for this app (`chooseClassicFrame`):
-  ## "classic", "system", or "" (none chosen yet).
+proc keptWindowLine(key: string): string =
+  ## (a line of the app's window.ini: "frame", "maximized")
   let p = keptFramePath()
   if p.len == 0: return ""
   try:
     for line in readFile(p).splitLines:
-      if line.startsWith("frame="): return line[6 .. ^1].strip
+      if line.startsWith(key & "="): return line[key.len + 1 .. ^1].strip
   except CatchableError: discard
+
+proc keepWindowLine(key, value: string) =
+  ## (a line of the app's window.ini changed, the others kept; "" takes it out)
+  let p = keptFramePath()
+  if p.len == 0: return
+  try:
+    var lines: seq[string]
+    if fileExists(p):
+      for line in readFile(p).splitLines:
+        if line.len > 0 and not line.startsWith(key & "="): lines.add line
+    elif value.len == 0: return
+    if value.len > 0: lines.add key & "=" & value
+    createDir(p.parentDir)
+    writeFile(p, (if lines.len > 0: lines.join("\n") & "\n" else: ""))
+  except CatchableError: discard
+
+proc keptFrame*(): string =
+  ## The frame the user chose for this app (`chooseClassicFrame`):
+  ## "classic", "system", or "" (none chosen yet).
+  keptWindowLine("frame")
+
+var windowPlaceKept* = true
+  ## The app's window opens where the user left it the last time, as big (unless the app asks
+  ## for another size now: a change to its code wins), and maximized if it was: Windows, macOS,
+  ## X11, SDL. (Wayland's compositor and GTK place windows themselves; a phone's app fills the
+  ## screen.) False, set before `startApp`: where the system puts it, as big as the app asks.
+
+var maxKept = false                 ## (the window was maximized, as window.ini says)
 
 proc canClassicFrame*(): bool =
   ## The 3.1 frame can be drawn here: a desktop whose windows can do without
@@ -4312,12 +4339,7 @@ proc chooseClassicFrame*(on: bool) =
   ## system's menu and `appearanceSettings` call it.
   setClassicFrame(on)
   if not userFrameChoice: return
-  let p = keptFramePath()
-  if p.len == 0: return
-  try:
-    createDir(p.parentDir)
-    writeFile(p, "frame=" & (if on: "classic" else: "system") & "\n")
-  except CatchableError: discard
+  keepWindowLine("frame", if on: "classic" else: "system")
 
 proc classicFrameWanted*(): bool = frameWanted
   ## The 3.1 frame was asked for (by the build, RETRO_FRAME or
@@ -4405,8 +4427,23 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   if ui.uiScale != 100:
     if w > 0: w = w * ui.uiScale div 100
     if h > 0: h = h * ui.uiScale div 100
+  # (where the user left the window the last time: the drivers that can place one read the
+  # file and write it as the window moves; $RETRO_WINDOW_STATE set by `retrokit run` -- and no
+  # other app's -- wins)
+  when not (androidApp or defined(ios) or defined(emscripten) or defined(wasm)):
+    if windowPlaceKept and appIdent.len > 0:
+      let forApp = getEnv("RETRO_WINDOW_STATE_FOR")
+      if getEnv("RETRO_WINDOW_STATE").len == 0 or (forApp.len > 0 and forApp != appIdent):
+        try:
+          let dir = dataDir(appIdent)
+          createDir(dir)
+          putEnv("RETRO_WINDOW_STATE", dir / "place")
+          putEnv("RETRO_WINDOW_STATE_FOR", appIdent)
+        except CatchableError: discard
+      maxKept = keptWindowLine("maximized") == "1"
   let l = createWindow(w * max(1, ui.zoomWanted), h * max(1, ui.zoomWanted), icon = windowIcon)
   setWindowTitle(title)
+  if maxKept and resizableWanted: maximizeWindow(true)
   # (a file there while the GPU is started: a crash then is not repeated)
   # (the app's name without its version, as for the faults: an update does
   # not lose it)
@@ -5039,6 +5076,11 @@ proc beginFrame*(): bool =
   if not ui.running: return false
   applyIconStyle()
   frameReset()
+  when not (androidApp or defined(ios) or defined(emscripten) or defined(wasm)):
+    # (maximized or not, kept for the next start: `windowPlaceKept`)
+    if windowPlaceKept and resizableWanted and windowMaximized() != maxKept:
+      maxKept = not maxKept
+      keepWindowLine("maximized", if maxKept: "1" else: "")
   let busy = (ui.redraw or ui.force) and not ui.paused
   let waitMs =
     if busy: 0

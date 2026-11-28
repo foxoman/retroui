@@ -4,7 +4,7 @@
 # window saved once it is up (ImageMagick's import). The others' pictures
 # are the README's own (docs/*.png).
 #
-#   sh tools/exampleshots.sh                 hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone
+#   sh tools/exampleshots.sh                 hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone site
 #   sh tools/exampleshots.sh hello charts    these
 #
 # 7GUIs is driven to its spreadsheet first (RETRO_DRIVE, `retrokit drive`);
@@ -12,13 +12,14 @@
 # gallery-forms is the Gallery's Forms & Code page; Grow's two pages side
 # by side (the plan, then its result with the bars risen); BMI Studio in
 # its own colours and in two of the kit's schemes, a light and a dark; the
-# guidelines' two apps (higdesk, higphone) in two looks side by side.
+# guidelines' two apps (higdesk, higphone) in two looks side by side; the kit's site (site) on a
+# desktop and on a phone.
 #
 # Needs Xvfb, xdotool and ImageMagick (Debian: xvfb xdotool imagemagick);
 # Retro Navigator's picture, WebKitGTK too (libwebkit2gtk-4.1-0).
 set -eu
 cd "$(dirname "$0")/.."
-apps=${*:-hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone}
+apps=${*:-hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone site}
 out=docs/examples
 mkdir -p "$out" build/shots
 case " $apps " in
@@ -59,6 +60,33 @@ for app in $apps; do
       rm -f build/shots/bmi-own.png build/shots/bmi-Mint.png build/shots/bmi-Dusk.png
       rm -rf "$home"
       ls -l "$out/bmi.png"
+      continue ;;
+    site)
+      # (the kit's site: on a desktop at the guidelines, as a phone's app on its Guide tab)
+      nim c -d:release --hints:off -o:build/shots/site examples/site.nim > build/shots/site.txt 2>&1
+      xvfb-run -a -s "-screen 0 1280x860x24" sh -c '
+        "$1" > /dev/null 2>&1 &
+        pid=$!
+        sleep 5
+        w=$(xdotool search --onlyvisible --name "Retro Nim UI" 2>/dev/null | head -1)
+        xdotool mousemove --window "$w" 100 630 click 1     # (the tree: Interface Guidelines)
+        sleep 1
+        import -window "$w" "$2"
+        kill $pid 2>/dev/null || true' sh build/shots/site build/shots/site-desk.png
+      RETRO_SIZE=390x760 RETRO_TOUCH=1 xvfb-run -a -s "-screen 0 1280x860x24" sh -c '
+        "$1" > /dev/null 2>&1 &
+        pid=$!
+        sleep 5
+        w=$(xdotool search --onlyvisible --name "Retro Nim UI" 2>/dev/null | head -1)
+        xdotool mousemove --window "$w" 120 760 click 1     # (the Guide tab)
+        sleep 1
+        import -window "$w" "$2"
+        kill $pid 2>/dev/null || true' sh build/shots/site build/shots/site-phone.png
+      convert build/shots/site-desk.png build/shots/site-phone.png -gravity north -bordercolor white \
+        -border 6 +append "$out/site.png"
+      rm -f build/shots/site-desk.png build/shots/site-phone.png
+      rm -rf "$home"
+      ls -l "$out/site.png"
       continue ;;
     higdesk|higphone)
       # (the guidelines' apps in two looks each: Classic and Glass, Gloss and Glass)

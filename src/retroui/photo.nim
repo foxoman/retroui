@@ -654,7 +654,7 @@ type
     fxGradientOverlay = "Gradient Overlay", fxColorOverlay = "Color Overlay", fxSatin = "Satin",
     fxInnerGlow = "Inner Glow", fxInnerShadow = "Inner Shadow", fxStroke = "Stroke", fxBevel = "Bevel and Emboss"
 
-  Effect* = object
+  LayerEffect* = object
     ## One effect and its settings (which ones it reads: `retroui/photostyles`).
     on*: bool                  ## turned on
     mode*: BlendMode           ## how it mixes
@@ -681,7 +681,7 @@ type
 
   LayerFx* = object
     ## A layer style: its effects.
-    fx*: array[FxKind, Effect] ## each effect, by its kind
+    fx*: array[FxKind, LayerEffect] ## each effect, by its kind
     hidden*: bool              ## all turned off (still there)
 
   FxPlane* = object
@@ -788,12 +788,12 @@ type
     ## Where a shape's stroke is: inside its outline, centered on it, outside.
     saInside = "Inside", saCenter = "Center", saOutside = "Outside"
 
-  LineCap* = enum
+  StrokeCap* = enum
     ## How the ends of an open stroke are drawn: cut off at the end, rounded,
     ## or squared half the stroke's width past it.
     lcButt = "Butt", lcRound = "Round", lcSquare = "Square"
 
-  LineJoin* = enum
+  StrokeJoin* = enum
     ## How a stroke turns a corner: pointed, rounded, or cut off.
     ljMiter = "Miter", ljRound = "Round", ljBevel = "Bevel"
 
@@ -899,8 +899,8 @@ type
     fill*, stroke*: ShapePaint  ## what it is filled with, and stroked with
     strokeWidth*: float         ## pixels
     align*: StrokeAlign         ## where the stroke is on the outline
-    cap*: LineCap               ## the stroke's ends
-    join*: LineJoin             ## the stroke's corners
+    cap*: StrokeCap               ## the stroke's ends
+    join*: StrokeJoin             ## the stroke's corners
     dashes*: seq[float]         ## dash, gap, dash... in stroke widths (empty: a solid line)
     kind*: string               ## what drew it ("Rectangle", "Ellipse"...; "" a path)
     radius*: float              ## a rounded rectangle's corners
@@ -9509,7 +9509,7 @@ proc layerFxFrom*(j: JsonNode): LayerFx =
   for k in FxKind:
     let ej = j{$k}
     if ej == nil or ej.kind != JObject: continue
-    var e = Effect(on: true)
+    var e = LayerEffect(on: true)
     for m in BlendMode:
       if $m == ej{"mode"}.getStr: e.mode = m
       if $m == ej{"mode2"}.getStr: e.mode2 = m
@@ -9724,9 +9724,9 @@ proc shapeFrom*(j: JsonNode): ShapeData =
   result.strokeWidth = clamp(j{"strokeWidth"}.getFloat(1), 0.0, 1000.0)
   for a in StrokeAlign:
     if $a == j{"align"}.getStr: result.align = a
-  for c in LineCap:
+  for c in StrokeCap:
     if $c == j{"cap"}.getStr: result.cap = c
-  for c in LineJoin:
+  for c in StrokeJoin:
     if $c == j{"join"}.getStr: result.join = c
   for v in j{"dashes"}.getElems:
     if result.dashes.len < 16: result.dashes.add clamp(v.getFloat, 0.0, 1000.0)

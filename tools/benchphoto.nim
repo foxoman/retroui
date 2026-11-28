@@ -58,9 +58,9 @@ for i in 0 ..< 4:
   L.mode = [bmNormal, bmMultiply, bmScreen, bmOverlay][i]
 d.addLayerMask(mfRevealAll)
 let sh = d.addShapeLayer(ShapeData(path: rectPath(500 * K, 500 * K, 3500 * K, 2500 * K, 60 * K), fill: solidPaint(0xFF2050C0'u32)), "Box")
-sh.fx.fx[fxDropShadow] = Effect(on: true, mode: bmMultiply, opacity: 60, color: 0xFF000000'u32, angle: 120,
+sh.fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmMultiply, opacity: 60, color: 0xFF000000'u32, angle: 120,
                                 distance: 20, size: 40)
-sh.fx.fx[fxStroke] = Effect(on: true, mode: bmNormal, opacity: 100, color: 0xFFFFFFFF'u32, size: 12)
+sh.fx.fx[fxStroke] = LayerEffect(on: true, mode: bmNormal, opacity: 100, color: 0xFFFFFFFF'u32, size: 12)
 sh.opacity = 80
 var t = newText("The Pixel Revival", CharStyle(family: "", size: 220 * K, color: 0xFFFFFFFF'u32, hScale: 1, vScale: 1),
                 600 * K, 1500 * K)

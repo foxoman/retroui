@@ -60,24 +60,22 @@ import retroui
 
 var text = "A letter I have not saved"
 var saved = ""                       # the text as it was last saved
-var asking = false
+
+proc save(): bool =
+  saved = text                       # (write the file here)
+  true                               # saved: the window may close
 
 app "Notepad", 380, 200:
-  if closeRequested() and text != saved:   # the close box, Alt+F4, the phone's Back
-    cancelClose()
-    asking = true
   editArea text, lines = -1
-  case msgBox(asking, "Notepad", "Save the changes?", ["&Save", "Do&n't Save", "Cancel"], miQuestion)
-  of 1:
-    saved = text                     # (write the file here)
-    quitApp()
-  of 2: quitApp()
-  else: discard
+  closeGuard(text != saved, "Notepad") do () -> bool:   # not saved: it asks before closing
+    save()
 ```
 
-![The question Save the changes? with Save, Don't Save and Cancel](step3.png)
+![Do you want to save the changes to Notepad? with Yes, No and Cancel](step3.png)
 
-The close box, Alt+F4 and a phone's Back all set `closeRequested()`. `cancelClose()` keeps the window open, and `msgBox` asks: it returns the button's number (1, 2...) on the frame it is pressed, 0 until then. The picture was taken after a click on the close box.
+`closeGuard` goes after the window's content. While its first argument is true -- the text is not as it was saved --, the close box, Alt+F4, Exit and a phone's Back ask Yes (save), No (close without saving) or Cancel (stay), as every desktop program asks. Yes calls the `do` block: it saves and says whether it did (`true`, the window closes; `false` -- the file not named yet, the disk full --, it stays). The picture was taken after a click on the close box.
+
+Underneath it is three calls you can make yourself, for a question of your own: `closeRequested()` (the window is being closed), `cancelClose()` (it stays) and a message box (`saveChangesBox`, or `msgBox` with your own buttons), which returns the button chosen on the frame it is pressed.
 
 ## Step 4: a status bar
 
@@ -99,7 +97,7 @@ app "Notepad", 380, 200:
 ## What you learned
 
 - Menus and their shortcuts; `filePicker` to open and save.
-- `closeRequested`, `cancelClose` and `msgBox` for a question before closing.
+- `closeGuard` for "Save changes?" before closing (`closeRequested`, `cancelClose` and a message box underneath).
 - `statusbar`.
 
 ## Try it

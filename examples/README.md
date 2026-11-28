@@ -24,7 +24,7 @@ hello, notepad, ledger, charts, invoice, then the apps.
 | [invoice](#invoice) | an HTML template made into PDF pages |
 | [native](#native) | the system's own APIs, called from Nim |
 | [filemanager](#retro-files) | Retro Files, a file manager |
-| [photo](#retro-photo) | Retro Atelier: pictures, drawings and pages |
+| [photo](#retro-atelier) | Retro Atelier: pictures, drawings and pages |
 | [magazine](#the-magazine) | three magazine pages made with Retro Atelier's engine |
 | [retroboard](#retro-board) | Retro Board, a whiteboard |
 | [mail](#retro-mail) | Retro Mail, for Microsoft 365, Outlook.com, Gmail, IMAP, POP3, JMAP and Exchange |
@@ -41,6 +41,7 @@ hello, notepad, ledger, charts, invoice, then the apps.
 | [bmi](#bmi-studio) | BMI Studio, a window with a look of its own: the example of changing controls and making new ones |
 | [higdesk](#retro-report-and-retro-groceries) | Retro Report: the desktop app of the [interface guidelines](../docs/hig.md) |
 | [higphone](#retro-report-and-retro-groceries) | Retro Groceries: the phone app of the interface guidelines |
+| [site](#the-kits-site) | the kit's own site: its guides, tutorials and examples, as a 3.1 program and a phone's app |
 | [androidapis](#android-apis) | a page for each of the phone's features an app reaches: links, the screen lock, motion, purchases... |
 
 The pictures of hello, the gallery (and its Forms & Code page), charts,
@@ -1281,6 +1282,34 @@ retroapk examples/higphone.nim --name:"Retro Groceries" --id:org.retro.groceries
 
 `tests/test_higdesk.nim` and `tests/test_higphone.nim` check the
 behaviours they show.
+
+## The kit's site
+
+![The kit's site: on a desktop at the guidelines, as a phone's app on its Guide tab](../docs/examples/site.png)
+
+`site.nim` is [the kit's site](https://foxoman.github.io/retroui/), made
+with the kit: the read-me, the controls guide, the syntax, the
+guidelines, the tutorials, the examples, building, the numbers and what is
+new, read as they are in the repository (`markdownView`). On a desktop a
+program of 3.1 -- menus with hints, a tool bar, a tree of the pages beside
+the page read, Back and Forward (Alt+Left, Alt+Right), the look and Dark in
+View --; on a phone, or in a narrow window, a phone's app: a tab bar of its
+places, a navigation bar with Back, the Gloss look. A link in a page goes
+to the page and heading it names (`markdownJump`), out to the browser, or
+-- to code -- to GitHub. In a browser the page read is in the address
+(`pageLink`, `setPageLink`): a link to it can be shared, and the browser's
+Back and Forward go through the pages read. The guide's pages and the
+lessons come from their contents (`docs/controls.md`, `tutorials/README.md`):
+a page added there is in the site by itself.
+
+```sh
+nim c -r examples/site.nim            # the pages read from this repository
+sh tools/site.sh                      # the site as GitHub Pages has it, in build/site
+```
+
+`tests/web/site.js` tries it in a browser: its own words for search
+engines, a page's link, a page opened from the tree, the browser's Back,
+a phone's tab bar.
 
 ## Android APIs
 

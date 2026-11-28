@@ -1,13 +1,19 @@
 #!/bin/sh
 # Rebuilds classes.dex from tools/android/*.java and writes it into
 # src/retroui/androiddex.nim, which retroapk puts in every APK.
-# Needs javac, an android.jar (API 23+) and dx (Debian: dalvik-exchange).
+# Needs javac, an android.jar (API 23+) and dx (Debian: dalvik-exchange). What the Java
+# uses of later Androids is in stubs/ (built against only).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 jar=${ANDROID_JAR:-$(ls /usr/lib/android-sdk/platforms/*/android.jar | head -1)}
 dx=$(command -v dx || command -v dalvik-exchange)
 work=$(mktemp -d)
-javac -source 8 -target 8 -nowarn -bootclasspath "$jar" -d "$work" "$here"/*.java
+# (the classes of newer Androids the Java uses -- stubs/, built against, not put in the APK:
+# the phone has the real ones, reached only on the Androids that have them)
+stubs=$(mktemp -d)
+javac -source 8 -target 8 -nowarn -bootclasspath "$jar" -d "$stubs" $(find "$here/stubs" -name '*.java')
+javac -source 8 -target 8 -nowarn -bootclasspath "$jar" -classpath "$stubs" -d "$work" "$here"/*.java
+rm -rf "$stubs"
 "$dx" --dex --min-sdk-version=24 --output="$work/classes.dex" "$work"
 python3 - "$work/classes.dex" "$here/../../src/retroui/androiddex.nim" "$here" <<'PY'
 import sys, os, hashlib

@@ -27,7 +27,7 @@ This adds two phone drivers (Android and iOS), pen input for the desktop drivers
     - X11 uses OpenGL ES 2 through EGL, loaded at run time by `eglload.nim`, so nothing new is linked.
     - A driver without it draws as before.
 12. **input: pen pressure, tilt, azimuth and twist**, plus the eraser end. Supported in WinAPI (WM_POINTER), X11 (XInput 2, libXi loaded at run time), macOS, GTK4 and SDL3. The mouse path is unchanged. `drivers/penaxes.nim` does the conversions, and `tests/penaxestest.nim` tests them.
-13. **services: `SystemRelays`** (optional): the app's data folder, opening links and files, the standard folders, storage permission, decoding photos, minimize, and `systemCall`. The defaults cover the desktop systems.
+13. **services: `SystemRelays`** (optional): the app's data folder, opening links and files, the standard folders, storage permission, decoding photos, minimize, the window brought to the front with a token where the system wants one (`activate`: Wayland's xdg_activation_v1), and `systemCall`. The defaults cover the desktop systems. The window's place kept for the next run (`RETRO_WINDOW_STATE`: X11, WinAPI, macOS, SDL) is written at most twice a second while it is dragged, and as the program ends.
 14. **Android driver (NativeActivity).**
     - Touch, mouse, pen and two-finger gestures; keys with the keyboard's own characters.
     - Rectangles, lines, points and RGBA pictures; text in the system font, which shapes Arabic.

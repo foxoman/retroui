@@ -50,13 +50,24 @@ public class RetroDevice {
     if (km == null || !km.isKeyguardSecure()) { lockResult = 4; return "0"; }
     lockResult = 1;
     a.runOnUiThread(new Runnable() { public void run() {
-      try {
-        Intent i = km.createConfirmDeviceCredentialIntent(title, reason);
-        if (i == null) { lockResult = 4; return; }
-        a.startActivityForResult(i, ASK_LOCK);
-      } catch (Throwable t) { lockResult = 3; }
+      // (Android 9 and later: the system's biometric sheet -- a fingerprint, a face, the PIN;
+      // before, or should it fail to come: the screen lock's own page)
+      if (Build.VERSION.SDK_INT >= 28) {
+        try { RetroBiometric.ask(a, title, reason); return; } catch (Throwable t) { }
+      }
+      askKeyguard(a, title, reason);
     }});
     return "1";
+  }
+
+  /** (on the UI thread: the screen lock's page, its PIN, pattern or password) */
+  static void askKeyguard(Activity a, String title, String reason) {
+    try {
+      KeyguardManager km = (KeyguardManager) a.getSystemService(Context.KEYGUARD_SERVICE);
+      Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent(title, reason);
+      if (i == null) { lockResult = 4; return; }
+      a.startActivityForResult(i, ASK_LOCK);
+    } catch (Throwable t) { lockResult = 3; }
   }
 
   public static String lockResult() { return Integer.toString(lockResult); }

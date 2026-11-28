@@ -91,6 +91,7 @@ on a dark scheme. `goodColor()` is the scheme's.
 | everything in a part | `withTextStyle(style(size = 1.2)): ...` |
 | the whole app larger | `setTextScale(130)`, `setUiScale(125)` |
 | another font | `setUiFont(ufSerif)`, `loadUiFontFile("MyFont-Regular.ttf")` |
+| less memory for text in many sizes (a zoom, a type tool) | `glyphCacheBudget = 4 * 1024 * 1024` (in bytes, 8 MB as it comes: past it, the glyphs no frame drew lately are let go of) |
 
 A control grows with its text. Styles in `withTextStyle` multiply: a
 `size = 1.3` button in a `size = 1.2` part is 1.56.

@@ -109,7 +109,7 @@ var
   pressAt = 0                      ## when (a long press: the menu)
   brush: Box
   brushOn = false                  ## the box is being dragged out (moved far enough)
-  guides: seq[Guide]
+  guides: seq[SnapLine]
   erasing: HashSet[int]
   eraseTrail: seq[(P, int)]
   laser: seq[(P, int)]
@@ -1188,8 +1188,8 @@ proc startMove() =
     let (a, c) = bd.arrowEnds(s[])
     if (s.t0.bound != 0 and s.t0.bound notin moving) or (s.t1.bound != 0 and s.t1.bound notin moving):
       bd.update(id, proc (t: var Shape) =
-        if t.t0.bound != 0 and t.t0.bound notin moving: t.t0 = Terminal(x: a.x, y: a.y)
-        if t.t1.bound != 0 and t.t1.bound notin moving: t.t1 = Terminal(x: c.x, y: c.y))
+        if t.t0.bound != 0 and t.t0.bound notin moving: t.t0 = ArrowEnd(x: a.x, y: a.y)
+        if t.t1.bound != 0 and t.t1.bound notin moving: t.t1 = ArrowEnd(x: c.x, y: c.y))
   startShapes = @[]
   for s in bd.shapesOf(ids):
     if s.kind != skGroup: startShapes.add s
@@ -1294,7 +1294,7 @@ proc rotateTo(p: P) =
     s.rotateAbout(c.x, c.y, d)
     bd.setShape(s)
 
-proc terminalAt(p: P; skip: int): Terminal =
+proc terminalAt(p: P; skip: int): ArrowEnd =
   ## An arrow's end at a page point: held by the shape there (not Alt).
   if AltPressed notin ui.mods:
     let t = bindableAt(p, skip)
@@ -1302,10 +1302,10 @@ proc terminalAt(p: P; skip: int): Terminal =
       let s = bd.find(t)
       let l = s[].toLocal(p.x, p.y)
       bindTarget = t
-      return Terminal(x: p.x, y: p.y, bound: t, nx: clamp(l.x / max(1.0, s.w), 0.0, 1.0),
+      return ArrowEnd(x: p.x, y: p.y, bound: t, nx: clamp(l.x / max(1.0, s.w), 0.0, 1.0),
                       ny: clamp(l.y / max(1.0, s.h), 0.0, 1.0), precise: CtrlPressed in ui.mods)
   bindTarget = 0
-  Terminal(x: p.x, y: p.y)
+  ArrowEnd(x: p.x, y: p.y)
 
 proc arrowEndTo(p: P) =
   let id = if creating != 0: creating else: startShapes[0].id

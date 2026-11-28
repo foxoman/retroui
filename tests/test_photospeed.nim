@@ -120,7 +120,7 @@ block sameLookEveryWay:
   # type with a drop shadow and a stroke, in a group of its own (isolated), at an opacity
   let G = d.addGroup("Group")
   let T = d.addTextLayer(newText("Spans", st(44), 160, 60))
-  T.fx.fx[fxDropShadow] = Effect(on: true, mode: bmMultiply, opacity: 75, color: 0xFF000000'u32,
+  T.fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmMultiply, opacity: 75, color: 0xFF000000'u32,
                                  angle: 120, distance: 6, size: 5)
   T.mode = bmHardLight
   discard d.groupLayers(@[d.layers.find(T)], "Type")

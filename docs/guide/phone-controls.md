@@ -1,0 +1,1793 @@
+# Phone controls
+
+[The guide](../controls.md) · Before: [App parts](app-parts.md) · Next: [Files](files.md)
+
+What phones have and desktops can use as well (`retroui/mobile`, brought by `import retroui`):
+a navigation bar, a tab bar, a side menu, rows in groups, a search bar, picker wheels, a number
+with - and +, page dots, rows with actions behind them, an action sheet, a bottom sheet, a
+popover, an alert and more. They are drawn in every look and work with the mouse, the keys,
+fingers and screen readers. Each control's pictures show Classic -- as it is, on a touch screen,
+in a dark scheme -- and then the phone's looks: **Gloss**, iOS 6's glossy look, the default on
+Android and iOS (in Gloss Light, Gloss Dark when the phone is dark); **Glass**, as phones draw
+them now; **Matte**, flat and sharp. In a scheme that is not Gloss's own the bars, the tab bar
+and the side menu take that scheme's colors (Dusk below); `MobileStyle` gives them colors and
+sizes of the app's own.
+
+A page of a phone app is these controls one under another, as below: the tab bar first (it
+takes the window's foot), then the navigation bar, the search bar, the groups of rows. The same
+code is a computer's window in Classic.
+
+## A phone's page: navBar, searchBar, tableGroup, bottomNav
+
+The phone controls together, as an app's page is made of them: `bottomNav` first -- the places at the window's foot --, then `navBar` (here with the side menu's button, `menu = true`, and Edit), `searchBar`, and `tableGroup`s of `tableRow`s (an icon on its tile, a count, a chevron: it leads to a page) and a `tableSwitch`. On a tablet the rows go down the left and the page chosen beside them (`tableRow(selected = true)`). Gloss in Dusk shows a scheme that is not Gloss's own coloring its bars and tab bar.
+
+| Gloss | Glass |
+|---|---|
+| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss](../controls/phonepage-gloss.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Glass](../controls/phonepage-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Matte](../controls/phonepage-matte.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss, dark](../controls/phonepage-gloss-dark.png) |
+
+| Gloss, Dusk | Glass, Dusk |
+|---|---|
+| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss, Dusk](../controls/phonepage-gloss-dusk.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Glass, Dusk](../controls/phonepage-glass-dusk.png) |
+
+```nim
+var pageFind = ""
+var pageTab = 0
+var pageAlerts = true
+
+discard bottomNav([(nfInbox, "Mail"), (nfSearch, "Search"), (nfCog, "Settings")],
+                  pageTab)
+case navBar("Mailboxes", menu = true, action = "Edit")
+of npBack:
+  discard
+of npAction:
+  discard
+of npNone:
+  discard
+searchBar(pageFind, "Search mail")
+tableGroup("Inboxes"):
+  if tableRow("All Inboxes", "", taChevron, glyph = nfInbox,
+              tint = color(38, 110, 220), count = "3").clicked:
+    discard
+  discard tableRow("Flagged", "", taChevron, glyph = nfFlag,
+                   tint = color(236, 136, 24))
+tableGroup("Settings", "Kept as they are changed."):
+  tableSwitch("New Mail Alerts", pageAlerts, glyph = nfBell,
+              tint = color(220, 60, 50))
+  discard tableRow("Signature", "Sent from my phone", taChevron)
+```
+
+**API**
+
+```nim
+proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false;
+             menu = false; cancel = ""; actionEnabled = true): NavPick
+```
+
+A phone's navigation bar, the width of the row: the page's `title` in the middle, bold;
+a Back button before it (`back`: its label, a chevron before it; "" for none) and a
+button after it (`action`). Returns what was pressed. Alt+Left is Back too. Classic: a
+raised bar; Glass and Matte: the title bar's, its buttons' labels in the highlight; Gloss:
+the glossy blue-gray bar, white title, bordered buttons, Back with a point. `done`: the
+action is the one that finishes the page (Done, Save): blue in Gloss, filled in Matte.
+`menu` (with no `back`): the button at its start is three lines -- the app's `sideMenu` --
+and returns `npBack`. (With a `PageStack`, `pageHeader` says Back by itself.) `cancel` (with
+no `back`): a plain button at its start -- Cancel on a sheet that asks for something, with
+Done or Save as `action` -- returning `npBack`. `actionEnabled` false: the button at its end
+grayed (Done until the form is filled).
+
+```nim
+proc bottomNav*(items: openArray[(string, string)]; sel: var int;
+                badges: openArray[string]; search = -1): bool {.discardable.}
+```
+
+`bottomNav` with a badge on the places that have news: a number in a red capsule at the top
+of the glyph ("3" unread; "" none). Numbers only, as the guide says -- for what the user
+would like to know of but needn't see at once. `search`: the place that is search -- with
+the glass effect a round button of its own at the bar's end, apart from the others.
+
+```nim
+proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.}
+```
+
+The navigation bar of a phone app at the bottom of the window: a glyph
+and a label per place (`[(nfHome, "Home"), (nfSearch, "Search")]`).
+Call it before the content (like `statusbar`). True when `sel` changed.
+While the on-screen keyboard is up it is left out, as phone apps leave it (`keyboardUp`).
+
+```nim
+proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool {.discardable.}
+```
+
+A phone's search bar, the width of the row: the search box on its bar, and while it has
+the keys or text, `cancel` beside it -- it empties the box and lets the keyboard go ("":
+none). True when the text changed. Gloss: the steel-blue bar, a capsule in it.
+
+```nim
+template tableGroup*(header, footer: string; body: untyped)
+```
+
+Rows (`tableRow`, `tableSwitch`, `tableButton`) in a group, as a phone's settings show
+them: `header` over it, `footer` (a note) under it. Gloss: a white rounded group with a gray
+line round it on the window, a line between its rows; Glass: a rounded card; Matte:
+full-width rows, the header in the highlight; Classic: a sunk white field.
+
+```nim
+template tableGroup*(header: string; body: untyped)
+```
+
+A group of rows with a header and no footer (see the other `tableGroup`).
+
+```nim
+proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
+               enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
+               selected = false; count = ""): TableHit
+```
+
+A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
+on a rounded tile, gray or `tint`) or a `picture` (a cover, a face: square, its corners
+rounded), its `title`, a gray
+`subtitle` under it, a `detail` at its end (Gloss: in its blue-gray, as values were
+written), and an `accessory` -- a chevron (it leads to another page), a check mark (the
+one chosen) or an info button. A click, a tap, Enter or Space: `clicked`; the info
+button: `info`. `key`: its own id (rows of the same title). `selected`: the row whose
+page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
+number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
+A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
+`actionSheet`).
+
+```nim
+proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
+                  tint = Color()): bool {.discardable.}
+```
+
+A row of a `tableGroup` with a switch at its end (Wi-Fi, Airplane Mode): a click or a tap
+on the row or the switch flips it, Space too. True when `v` changed.
+
+## navBar
+
+A phone's navigation bar: the page's title in the middle, Back before it, a button after it. Alt+Left is Back too. In Gloss the glossy blue-gray bar with bordered buttons; in Glass and Matte the buttons are their labels in the highlight. With Glass's modern glass effect the bar, a `searchBar` under it and the status bar are one band of glass over the content: a plain panel or a `pageView` right under it runs on up under it, and what scrolls up there shows through it blurred (`glassBandAbove`, `glassBandFace`); its buttons are glass, and what is under it takes no tap there.
+
+| Gloss | Glass |
+|---|---|
+| ![navBar: Gloss](../controls/navbar-gloss.png) | ![navBar: Glass](../controls/navbar-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![navBar: Matte](../controls/navbar-matte.png) | ![navBar: Gloss, dark](../controls/navbar-gloss-dark.png) |
+
+```nim
+case navBar("Order 1042", back = "Orders", action = "Edit")
+of npBack:
+  discard
+of npAction:
+  discard
+of npNone:
+  discard
+```
+
+**API**
+
+```nim
+proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false;
+             menu = false; cancel = ""; actionEnabled = true): NavPick
+```
+
+A phone's navigation bar, the width of the row: the page's `title` in the middle, bold;
+a Back button before it (`back`: its label, a chevron before it; "" for none) and a
+button after it (`action`). Returns what was pressed. Alt+Left is Back too. Classic: a
+raised bar; Glass and Matte: the title bar's, its buttons' labels in the highlight; Gloss:
+the glossy blue-gray bar, white title, bordered buttons, Back with a point. `done`: the
+action is the one that finishes the page (Done, Save): blue in Gloss, filled in Matte.
+`menu` (with no `back`): the button at its start is three lines -- the app's `sideMenu` --
+and returns `npBack`. (With a `PageStack`, `pageHeader` says Back by itself.) `cancel` (with
+no `back`): a plain button at its start -- Cancel on a sheet that asks for something, with
+Done or Save as `action` -- returning `npBack`. `actionEnabled` false: the button at its end
+grayed (Done until the form is filled).
+
+## wheelPicker
+
+A phone's picker wheel: the items round a drum, the one chosen in the band across its middle. Drag it -- let go fast and it spins on, slowing, and stops on a row --, click a row, turn the mouse wheel; Up and Down, Page Up and Down, Home and End, a letter. A long list (years, numbers) is made as it shows: `wheelPicker(count, proc (i: int): string = ..., sel)`.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![wheelPicker, normal](../controls/wheelpicker-normal.png) | ![wheelPicker, touch screen](../controls/wheelpicker-touch-screen.png) | ![wheelPicker, dark scheme](../controls/wheelpicker-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![wheelPicker, keyboard focus](../controls/wheelpicker-keyboard-focus.png) | ![wheelPicker, disabled](../controls/wheelpicker-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![wheelPicker: Gloss](../controls/wheelpicker-gloss.png) | ![wheelPicker: Glass](../controls/wheelpicker-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![wheelPicker: Matte](../controls/wheelpicker-matte.png) | ![wheelPicker: Gloss, dark](../controls/wheelpicker-gloss-dark.png) |
+
+```nim
+var portion = 1
+
+wheelPicker(["Small", "Medium", "Large", "Family", "Party"], portion,
+            label = "Size")
+```
+
+**API**
+
+```nim
+proc wheelPicker*(items: openArray[string]; sel: var int; rows = 5; w = 0; enabled = true;
+                  key = ""; label = ""): bool {.discardable.}
+```
+
+A phone's picker wheel: `items` round a drum, `sel` in the band across its middle, `rows`
+of them showing (odd). Drag it -- let go fast and it spins on, slowing, and stops on a row
+--, click a row to bring it to the band, turn the mouse wheel; the keys: Up and Down, Page
+Up and Down, Home and End, a letter (the next item that starts with it). `w`: its width
+(0: the widest item's). `key`: its own id (wheels made in a loop); `label`: the name a
+screen reader says. True when `sel` changed (when it comes to rest on another row).
+
+```nim
+proc wheelPicker*(count: int; item: proc (i: int): string; sel: var int; rows = 5; w = 0;
+                  enabled = true; key = ""; label = ""): bool {.discardable.}
+```
+
+A wheel of `count` items made as they show (`item(i)`): a long list (years, numbers)
+needs no seq of them. As the other `wheelPicker`; give `w` (else it is measured from the
+first, the last and the chosen item).
+
+## dateWheels, timeWheels
+
+A day and a time as a phone picks them: wheels side by side -- the day, the month and the year in the order `dateStyle` writes them (a day the month has not becomes its last); the hour and the minute (by a step; 1 to 12 and AM/PM with `hours12`).
+
+| Gloss | Glass |
+|---|---|
+| ![dateWheels, timeWheels: Gloss](../controls/datewheels-gloss.png) | ![dateWheels, timeWheels: Glass](../controls/datewheels-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![dateWheels, timeWheels: Matte](../controls/datewheels-matte.png) | ![dateWheels, timeWheels: Gloss, dark](../controls/datewheels-gloss-dark.png) |
+
+```nim
+var trip = date(2026, 11, 25)
+var tripHour = 9
+var tripMinute = 30
+
+row:
+  dateWheels(trip)
+  timeWheels(tripHour, tripMinute, minuteStep = 5)
+```
+
+**API**
+
+```nim
+proc dateWheels*(d: var Date; years = 1900 .. 2100; enabled = true): bool {.discardable.}
+```
+
+A day as a phone picks one: wheels for the day, the month and the year side by side, in
+the order `dateStyle` writes them. True when `d` changed. (A day the month has not --
+31 with April -- becomes its last.)
+
+```nim
+proc timeWheels*(h, m: var int; minuteStep = 1; hours12 = false; enabled = true): bool {.discardable.}
+```
+
+A time as a phone picks one: wheels for the hour (0 to 23; or 1 to 12 and AM/PM with
+`hours12`) and the minute (by `minuteStep`). True when it changed.
+
+```nim
+template wheelGroup*(body: untyped)
+```
+
+Wheels side by side as one picker, the way phones show a day or a time: one frame round
+them, one band across them (Classic: each in its own box).
+
+```nim
+wheelGroup:
+  wheelPicker(sizes, size, w = 110)
+  wheelPicker(colors, color, w = 90)
+```
+
+## quantity
+
+A number between a - and a +, as a phone's stepper: how many in a basket, a text's size. Held, a button goes on; the arrow keys, + and -, Page Up and Down, Home and End; the wheel over it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![quantity, normal](../controls/quantity-normal.png) | ![quantity, touch screen](../controls/quantity-touch-screen.png) | ![quantity, dark scheme](../controls/quantity-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![quantity, keyboard focus](../controls/quantity-keyboard-focus.png) | ![quantity, disabled](../controls/quantity-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![quantity: Gloss](../controls/quantity-gloss.png) | ![quantity: Glass](../controls/quantity-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![quantity: Matte](../controls/quantity-matte.png) | ![quantity: Gloss, dark](../controls/quantity-gloss-dark.png) |
+
+```nim
+var basket = 3
+
+row:
+  label "Cups:"
+  quantity(basket, 1, 12, label = "Cups")
+```
+
+**API**
+
+```nim
+proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label = ""): bool {.discardable.}
+```
+
+A number between a - and a + (a phone's stepper: how many in a basket, a text's size).
+Click or tap either -- held, it goes on --; the keys: Up and Down (Right and Left too),
++ and -, Page Up and Down (ten steps), Home and End; the mouse wheel over it. `lo` and
+`hi` bound it; `label`: the name a screen reader says. True when `v` changed.
+
+## pageDots
+
+A phone's page dots: one a page, the one shown filled. Click a dot, or either side of them for the page before or after; Left and Right, Home and End.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![pageDots, normal](../controls/pagedots-normal.png) | ![pageDots, touch screen](../controls/pagedots-touch-screen.png) | ![pageDots, dark scheme](../controls/pagedots-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![pageDots, keyboard focus](../controls/pagedots-keyboard-focus.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![pageDots: Gloss](../controls/pagedots-gloss.png) | ![pageDots: Glass](../controls/pagedots-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![pageDots: Matte](../controls/pagedots-matte.png) | ![pageDots: Gloss, dark](../controls/pagedots-gloss-dark.png) |
+
+```nim
+var shownPage = 1
+
+pageDots(shownPage, 5)
+```
+
+**API**
+
+```nim
+proc pageDots*(page: var int; pages: int; enabled = true; label = "Page"): bool {.discardable.}
+```
+
+A phone's page dots, in the middle of the row: one a page, the one shown filled. Click a
+dot for its page, either side of them for the page before or after; the keys: Left and
+Right, Home and End. `page` from 0. True when it changed.
+
+## cardShelf
+
+A shelf of cards in a row the finger slides sideways, as phone apps show your playlists or what you played lately: a square picture with rounded corners each (or a glyph on a tint), its title and a gray line under it. Returns the one tapped; the wheel slides it too.
+
+| Gloss | Glass |
+|---|---|
+| ![cardShelf: Gloss](../controls/cardshelf-gloss.png) | ![cardShelf: Glass](../controls/cardshelf-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![cardShelf: Matte](../controls/cardshelf-matte.png) | ![cardShelf: Gloss, dark](../controls/cardshelf-gloss-dark.png) |
+
+```nim
+var shelf: seq[ShelfCard] = @[("Morning Mix", "Playlist", Bitmap(nil), nfMusic),
+                              ("Oud", "Playlist", Bitmap(nil), nfHeart),
+                              ("Focus", "Playlist", Bitmap(nil), nfBook), (
+    "Sohar Nights", "Playlist", Bitmap(nil), nfMoon)]
+
+let tapped = cardShelf(shelf, "playlists")
+if tapped >= 0:
+  discard
+```
+
+**API**
+
+```nim
+proc cardShelf*(cards: openArray[ShelfCard]; key: string; side = 0;
+                art: proc (i: int; r: Rect) {.closure.} = nil): int
+```
+
+A shelf of cards in a row the finger slides sideways, as phone apps show "your playlists"
+or "recently played": each a square picture with rounded corners, its title and a gray line
+under it; `side` its width (0: about a third of a phone's). Returns the one tapped (-1:
+none). A wheel or Shift+wheel slides it too; the cards are read as buttons. A card with no
+picture: `art` draws card `i`'s in `r` when it is given (its corners rounded), else its
+glyph on a tint.
+
+## pullRefresh
+
+On a touch screen a page pulled down past its top, and let go, asks for fresh content: true once, a tap felt; while `refreshing` it stays open a little with a spinner turning. Its ends stretch under the finger and spring back, the thin scroll line flashes when it comes up with more than shows, and a hairline shows under its top once its content has gone up under it (`scrollHint`). Call it right after `beginPanel`.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![pullRefresh, normal](../controls/pullrefresh-normal.png) | ![pullRefresh, touch screen](../controls/pullrefresh-touch-screen.png) | ![pullRefresh, dark scheme](../controls/pullrefresh-dark-scheme.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![pullRefresh: Gloss](../controls/pullrefresh-gloss.png) | ![pullRefresh: Glass](../controls/pullrefresh-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![pullRefresh: Matte](../controls/pullrefresh-matte.png) | ![pullRefresh: Gloss, dark](../controls/pullrefresh-gloss-dark.png) |
+
+```nim
+var inboxLoading = true
+
+beginPanel(-1, "inbox")
+if pullRefresh(inboxLoading):
+  inboxLoading = true
+for m in ["Al Noor Trading", "Sohar Port", "Nizwa Dates"]:
+  label m
+endPanel()
+```
+
+**API**
+
+```nim
+proc pullRefresh*(refreshing: bool): bool
+```
+
+Inside a panel (right after `beginPanel`), on a touch screen: pulling its content down from
+the top and letting go past a threshold asks for fresh content -- true once, with a tap felt.
+While `refreshing` is true it stays pulled open a little, a spinner turning in the room, and
+closes when it is false again. (Elsewhere: false, nothing drawn.)
+
+## swipeRow
+
+A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time. In an `editTableGroup` being edited it is edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![swipeRow, normal](../controls/swiperow-normal.png) | ![swipeRow, touch screen](../controls/swiperow-touch-screen.png) | ![swipeRow, dark scheme](../controls/swiperow-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![swipeRow, keyboard focus](../controls/swiperow-keyboard-focus.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![swipeRow: Gloss](../controls/swiperow-gloss.png) | ![swipeRow: Glass](../controls/swiperow-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![swipeRow: Matte](../controls/swiperow-matte.png) | ![swipeRow: Gloss, dark](../controls/swiperow-gloss-dark.png) |
+
+```nim
+var inbox = @["Al Noor Trading", "Sohar Port"]
+
+for i in countdown(inbox.high, 0):
+  let hit = swipeRow(inbox[i], ["Archive", "Delete"],
+                     detail = "Invoice 104" & $i, glyph = nfEnvelope,
+                     key = inbox[i])
+  if hit.action == 1:
+    inbox.delete(i)
+```
+
+**API**
+
+```nim
+proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "";
+               colors: openArray[Color] = []; back = Color(); key = ""): SwipeHit
+```
+
+A list's row with actions behind it, as phones have them (Archive, Delete): swiped
+left -- or dragged with the mouse --, the row slides aside and shows them; a tap on one
+picks it, a tap on the row closes them. With the keyboard: Left shows them (Right in a
+right-to-left interface), Left and Right go along them, Enter picks, Esc hides them; a
+right click (a long press) opens them as a menu too. `detail`: a second, gray line;
+`glyph`: an icon before it (an icon font's); `colors`: the actions' (the last red when
+none is given); `back`: the row's color (the window's). One row's actions show at a
+time. `key`: its own id (rows of the same title). In edit mode (`editTableGroup`) it is
+edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip (`tableMoved`),
+no actions behind it meanwhile.
+
+## actionSheet
+
+A phone's action sheet: what can be done to something, a button each -- the destructive one in red --, Cancel apart. On a phone it comes up from the bottom, elsewhere in the middle of the window; what is behind it dims. Esc, the phone's Back or a tap beside it cancel it.
+
+| Gloss | Glass |
+|---|---|
+| ![actionSheet: Gloss](../controls/actionsheet-gloss.png) | ![actionSheet: Glass](../controls/actionsheet-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![actionSheet: Matte](../controls/actionsheet-matte.png) | ![actionSheet: Gloss, dark](../controls/actionsheet-gloss-dark.png) |
+
+```nim
+var shareOpen = true
+
+case actionSheet(shareOpen, "Order 1042",
+                 ["Send by mail", "Print", "Delete order"], destructive = 2)
+of 0:
+  discard
+of 2:
+  discard
+else:
+  discard
+```
+
+**API**
+
+```nim
+proc actionSheet*(open: var bool; title: string; actions: openArray[string]; destructive = -1;
+                  cancel = "Cancel"; message = ""; anchor = Rect()): int
+```
+
+A phone's action sheet, shown while `open`: what can be done to something, a button each
+-- the `destructive` one (Delete) in red --, Cancel apart under them. On a phone it comes
+up from the bottom, elsewhere in the middle of the window; what is behind it dims. Returns
+the action picked (and closes); -1 meanwhile, or when it was cancelled -- Cancel, Esc,
+the phone's Back, a tap beside it. Up and Down go along its buttons. Gloss: white glossy
+buttons on a dark sheet; Glass: its actions in a rounded card, Cancel in its own; Matte:
+flat rows. `anchor`: the control that opened it (its `ui.lastRect`) -- it comes out of it,
+in a popover pointing at it, with no Cancel (a tap beside it is Cancel) and nothing behind
+it dimmed, as a tablet's did and the glass effect's do everywhere.
+
+## bottomSheet
+
+A sheet that comes up from the bottom of the window, over the rest, with a handle and a title: filters, options, a short form. Esc, Back, a tap beside it or a drag of its top downward close it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![bottomSheet, normal](../controls/bottomsheet-normal.png) | ![bottomSheet, touch screen](../controls/bottomsheet-touch-screen.png) | ![bottomSheet, dark scheme](../controls/bottomsheet-dark-scheme.png) |
+
+```nim
+var filtersOpen = true
+var paidOnly = true
+var filterCups = 2
+
+bottomSheet(filtersOpen, "Filters"):
+  checkbox "&Paid only", paidOnly
+  row:
+    label "Cups:"
+    quantity(filterCups, 1, 12)
+  if button("&Apply", isDefault = true):
+    filtersOpen = false
+```
+
+**API**
+
+```nim
+template bottomSheet*(open: var bool; title: string; body: untyped)
+```
+
+A sheet that comes up from the bottom of the window while `open`, over the rest (dimmed),
+with a handle and its `title` at its top: filters, options, a short form. The full width
+on a phone, 560 pixels at most elsewhere. Esc, the phone's Back, a tap beside it or a
+drag of its top downward close it.
+
+## popover
+
+A bubble with an arrow to the control it is for, under it or over it as there is room: a few controls, a note. Esc or a click outside it closes it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![popover, normal](../controls/popover-normal.png) | ![popover, touch screen](../controls/popover-touch-screen.png) | ![popover, dark scheme](../controls/popover-dark-scheme.png) |
+
+```nim
+var infoOpen = true
+var infoAt: Rect
+
+if button("Saved"):
+  infoOpen = true
+infoAt = ui.lastRect
+popover(infoOpen, infoAt, 220):
+  label "Saved two minutes ago"
+  button("Copy link")
+```
+
+**API**
+
+```nim
+template popover*(open: var bool; anchor: Rect; width: int; body: untyped)
+```
+
+A bubble with an arrow to `anchor` -- the button that opened it (`ui.lastRect` right after
+it) --, under it or over it as there is room, `width` pixels wide, while `open`: a few
+controls or a note about it. Esc or a click outside it closes it.
+
+## alertBox
+
+A phone's alert: a title, a message, its buttons -- two side by side, more one under another. It waits for an answer: Enter presses the last button, Esc and Back its `cancel`; a tap beside it does nothing. Gloss: the dark blue glossy box of its time.
+
+| Gloss | Glass |
+|---|---|
+| ![alertBox: Gloss](../controls/alertbox-gloss.png) | ![alertBox: Glass](../controls/alertbox-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![alertBox: Matte](../controls/alertbox-matte.png) | ![alertBox: Gloss, dark](../controls/alertbox-gloss-dark.png) |
+
+```nim
+var askOpen = true
+
+case alertBox(askOpen, "Delete this order?", "It can\'t be brought back.",
+              ["Cancel", "Delete"], cancel = 0)
+of 1:
+  discard
+else:
+  discard
+```
+
+**API**
+
+```nim
+proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[string] = ["OK"];
+               cancel = -1): int
+```
+
+A phone's alert while `open`: a title, a message, its buttons -- two side by side, more one
+under another. Returns the button pressed (and closes); -1 meanwhile. Enter presses the
+last one (it has the keys first); Esc and the phone's Back press `cancel` (-1: they do
+nothing); a tap beside it does nothing -- it waits for an answer. Gloss: the dark blue
+glossy box of its time; Glass: frosted, its buttons in the highlight; Matte: a dark box,
+flat buttons; Classic: a 3.1 message box.
+
+## tableGroup, tableRow, tableSwitch, tableButton
+
+Rows in groups, as a phone's settings: a header over a group and a note under it; a row's icon, title, gray subtitle, a value at its end, a count in a capsule (`count`) and a chevron (it leads to a page), a check mark (the one chosen) or an info button of its own; a switch's row; a button's row (red: destructive). Gloss: white rounded groups, the values in the scheme's hue, the chosen row blue; Glass: rounded cards; Matte: full-width rows, the header in the highlight.
+
+| Gloss | Glass |
+|---|---|
+| ![tableGroup, tableRow, tableSwitch, tableButton: Gloss](../controls/tablegroup-gloss.png) | ![tableGroup, tableRow, tableSwitch, tableButton: Glass](../controls/tablegroup-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![tableGroup, tableRow, tableSwitch, tableButton: Matte](../controls/tablegroup-matte.png) | ![tableGroup, tableRow, tableSwitch, tableButton: Gloss, dark](../controls/tablegroup-gloss-dark.png) |
+
+```nim
+var airplane = false
+
+tableGroup "":
+  tableSwitch("Airplane Mode", airplane, glyph = nfBolt)
+  discard tableRow("Wi-Fi", "Home", taChevron, glyph = nfWifi)
+  discard tableRow("Messages", "", taChevron, glyph = nfEnvelope, count = "3")
+tableGroup("DNS", "Lookups go to the server chosen."):
+  discard tableRow("Cloudflare", "12 ms", taCheck)
+  discard tableRow("AdGuard", "", taInfo, subtitle = "Blocks ads")
+tableGroup "":(discard tableButton("Reset Settings", destructive = true))
+```
+
+**API**
+
+```nim
+template tableGroup*(header, footer: string; body: untyped)
+```
+
+Rows (`tableRow`, `tableSwitch`, `tableButton`) in a group, as a phone's settings show
+them: `header` over it, `footer` (a note) under it. Gloss: a white rounded group with a gray
+line round it on the window, a line between its rows; Glass: a rounded card; Matte:
+full-width rows, the header in the highlight; Classic: a sunk white field.
+
+```nim
+template tableGroup*(header: string; body: untyped)
+```
+
+A group of rows with a header and no footer (see the other `tableGroup`).
+
+```nim
+proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
+               enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
+               selected = false; count = ""): TableHit
+```
+
+A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
+on a rounded tile, gray or `tint`) or a `picture` (a cover, a face: square, its corners
+rounded), its `title`, a gray
+`subtitle` under it, a `detail` at its end (Gloss: in its blue-gray, as values were
+written), and an `accessory` -- a chevron (it leads to another page), a check mark (the
+one chosen) or an info button. A click, a tap, Enter or Space: `clicked`; the info
+button: `info`. `key`: its own id (rows of the same title). `selected`: the row whose
+page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
+number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
+A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
+`actionSheet`).
+
+```nim
+proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
+                  tint = Color()): bool {.discardable.}
+```
+
+A row of a `tableGroup` with a switch at its end (Wi-Fi, Airplane Mode): a click or a tap
+on the row or the switch flips it, Space too. True when `v` changed.
+
+```nim
+proc tableButton*(title: string; destructive = false; enabled = true): bool
+```
+
+A row of a `tableGroup` that does something at once (Sign Out, Reset): its title in the
+middle -- red when `destructive`. True when clicked.
+
+## editTableGroup, tableMoved
+
+A list an Edit button puts in edit mode: a red minus before each row -- tapped, a Delete button at its end, tapped, the row's `deleted` --, and a grip at its end to drag it to another place (`tableMoved` says from where to where). The bar's Edit becomes Done. Its rows: `tableRow`, `checkRow`, `swipeRow`.
+
+| Gloss | Glass |
+|---|---|
+| ![editTableGroup, tableMoved: Gloss](../controls/edittable-gloss.png) | ![editTableGroup, tableMoved: Glass](../controls/edittable-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![editTableGroup, tableMoved: Matte](../controls/edittable-matte.png) | ![editTableGroup, tableMoved: Gloss, dark](../controls/edittable-gloss-dark.png) |
+
+```nim
+var groceries = @["Milk", "Bread", "Eggs"]
+var editingList = true
+
+if navBar("Groceries", action = if editingList:
+  "Done"
+else:
+  "Edit") ==
+    npAction:
+  editingList = not editingList
+editTableGroup("Today", editingList):
+  var gone = -1
+  for i, it in groceries:
+    if tableRow(it, accessory = taChevron).deleted:
+      gone = i
+  if gone >= 0:
+    groceries.delete(gone)
+```
+
+**API**
+
+```nim
+template editTableGroup*(header: string; editing: bool; body: untyped)
+```
+
+A group of rows that an Edit button puts in edit mode (`editing`): a red minus before each
+row -- tapped, a Delete button at its end; tapped, the row's `deleted` -- and a grip at
+each one's end to drag it to another place (`tableMoved` says where to). Out of edit mode
+it is a plain `tableGroup`. The navigation bar's Edit becomes Done while editing
+(`navBar(..., action = if editing: "Done" else: "Edit")`). Its rows: `tableRow`,
+`checkRow` and `swipeRow` (their checks and actions wait while it is edited).
+
+```nim
+proc tableMoved*(): tuple[moved: bool; a, b: int]
+```
+
+The row dragged by its grip and let go of this frame in an `editTableGroup` ended before
+this: from row `a` to row `b` (0 the first) -- move the item in the app's list so.
+
+## scopeBar
+
+Under a `searchBar`: where to search, two to four scopes in a segmented control the width of the row.
+
+| Gloss | Glass |
+|---|---|
+| ![scopeBar: Gloss](../controls/scopebar-gloss.png) | ![scopeBar: Glass](../controls/scopebar-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![scopeBar: Matte](../controls/scopebar-matte.png) | ![scopeBar: Gloss, dark](../controls/scopebar-gloss-dark.png) |
+
+```nim
+var searchText = ""
+var searchScope = 0
+
+searchBar(searchText)
+scopeBar(["All", "Mail", "Contacts"], searchScope)
+```
+
+**API**
+
+```nim
+proc scopeBar*(scopes: openArray[string]; sel: var int): bool {.discardable.}
+```
+
+Under a `searchBar`: where to search -- All, Mail, Contacts -- two to four scopes in a
+segmented control the width of the row, as the guide has it. True when `sel` changed.
+
+## modalSheet
+
+A sheet for a task of its own -- a new event, a message --, Cancel and Done on a bar at its top: the whole screen on a phone, sliding up; a sheet in the middle of a tablet's or a desktop's window. A tap beside it doesn't close it; Esc and Back are Cancel, Enter is Done. Returns `shDone` or `shCancel` once, as it closes. `beginModalSheet` names the buttons and grays Done until the form is filled.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![modalSheet, normal](../controls/modalsheet-normal.png) | ![modalSheet, touch screen](../controls/modalsheet-touch-screen.png) | ![modalSheet, dark scheme](../controls/modalsheet-dark-scheme.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![modalSheet: Gloss](../controls/modalsheet-gloss.png) | ![modalSheet: Glass](../controls/modalsheet-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![modalSheet: Matte](../controls/modalsheet-matte.png) | ![modalSheet: Gloss, dark](../controls/modalsheet-gloss-dark.png) |
+
+```nim
+var eventOpen = true
+var eventTitle = "Lunch with Sami"
+
+label "Calendar"
+discard modalSheet(eventOpen, "New Event") do:
+  edit(eventTitle, hint = "Title")
+```
+
+**API**
+
+```nim
+template modalSheet*(open: var bool; title: string; body: untyped): SheetAnswer
+```
+
+A sheet for a task of its own -- a new event, a message to write, an account to add --
+with Cancel and Done on a bar at its top, as the guide has it: the whole screen on a phone,
+sliding up from below; on a tablet or a desktop a sheet in the middle of the window, what is
+behind it dimmed. A tap beside it doesn't close it (the work in it would be lost); Esc and
+the phone's Back are Cancel, Enter is Done. Returns `shDone` (take what is in it) or
+`shCancel` once, as it closes. (`beginModalSheet` names the buttons -- "Save", "Add" -- and
+grays Done until the form is filled.)
+
+```nim
+proc beginModalSheet*(open: var bool; title: string; cancel = "Cancel"; done = "Done";
+                      doneEnabled = true; width = 540): bool
+```
+
+Starts a modal sheet (see `modalSheet`): true while it is `open`.
+
+```nim
+proc endModalSheet*(open: var bool): SheetAnswer
+```
+
+Ends a `beginModalSheet`: how it was left this frame (`open` false once it was).
+
+## largeTitle, skeletonRows, skeletonBlock
+
+A page's title in large letters at the top of its content: it scrolls with it, and once it has gone up under the bars the `navBar` of the same title shows its own (until then it leaves it out). Gray placeholders where content is still coming -- `skeletonRows` for a list, `skeletonBlock` for a picture --, a light sweeping over them: the page has its shape at once.
+
+| Gloss | Glass |
+|---|---|
+| ![largeTitle, skeletonRows, skeletonBlock: Gloss](../controls/largetitle-gloss.png) | ![largeTitle, skeletonRows, skeletonBlock: Glass](../controls/largetitle-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![largeTitle, skeletonRows, skeletonBlock: Matte](../controls/largetitle-matte.png) | ![largeTitle, skeletonRows, skeletonBlock: Gloss, dark](../controls/largetitle-gloss-dark.png) |
+
+```nim
+discard navBar("Library")
+largeTitle("Library", "12 albums")
+skeletonRows(3)
+```
+
+**API**
+
+```nim
+proc largeTitle*(title: string; subtitle = "")
+```
+
+A page's title in large bold letters at the top of its content, as phones' pages have it
+(`subtitle`: a gray line under it -- a count, a date). It scrolls with the content; once it
+has gone up under the bars, the `navBar` of the same title shows its title, small, in its
+middle -- until then it leaves it out, the large one saying it. Put it first in the page's
+panel.
+
+```nim
+proc largeTitleShown*(title: string): bool
+```
+
+The `largeTitle` of these words is on the screen, out from under the bars (last frame): the
+bar's own title is left out meanwhile (`navBar` does it by itself).
+
+```nim
+proc skeletonRows*(count: int; lines = 2; picture = true)
+```
+
+`count` placeholder rows while a list loads -- a square for its picture (`picture`) and
+`lines` gray bars of words, the last shorter --, where the rows will be: the page has its
+shape at once, and nothing jumps when they come. Show it only while the content is late
+(not for what comes at once), and the real rows in its place.
+
+```nim
+proc skeletonBlock*(w, h: int; round = false)
+```
+
+A gray placeholder `w` x `h` where content is still coming (0 `w`: the row's width), a light
+sweeping over it: a picture, a paragraph, a button. `round`: a circle (a face).
+
+## liftMenu, growing
+
+A finger held on an item -- or a right click -- lifts it out of the page with its actions in a card under it, the rest dimmed and blurred (`liftMenu`: call it after the item). `growing(key, cardRect)` makes a page grow out of the card that opened it as it first shows.
+
+*It shows when a finger is held on the item: try it in examples/androidapis.nim or examples/music.nim.*
+
+```nim
+let song = place(0, dp(48), fill = true)
+roundRect(song, float(dp(10)), ui.theme.field)
+text(song.x + dp(14), song.y + (song.h - FontH) div 2, "Harbour Lights",
+     ui.theme.text)
+discard liftMenu(song, "song1", ["Play Next", "Add to Library", "Delete"],
+                 destructive = 2)
+```
+
+**API**
+
+```nim
+proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -1): int
+```
+
+A menu for the item drawn at `r` (call it after the item; `key` tells the items apart): a
+finger held on it -- or a right click -- lifts it out of the page, a little bigger, with its
+shadow, the rest dimmed and blurred behind it, and its actions in a card of glass under it
+(over it, near the foot of the screen); the `destructive` one in red. Returns the action
+tapped, once (the menu closing); -1 meanwhile, or when a tap beside it closed it. The same
+actions as the item's swipe ones, first, as the guide asks.
+
+```nim
+proc liftedItem*(): string
+```
+
+The `key` of the item lifted with its menu now ("" none).
+
+```nim
+template growing*(key: string; src: Rect; body: untyped)
+```
+
+A page (or a panel) that grows out of the card that opened it, `src` -- the card's
+`ui.lastRect` kept when it was tapped -- to the whole window as it first shows, as a phone's
+album opens out of its cover. `key` tells pages apart (the album's id). Draw the page in
+`body` as always; with motion reduced it is simply there.
+
+```nim
+proc beginGrow*(key: string; src: Rect)
+```
+
+Starts what grows out of `src` (see `growing`).
+
+```nim
+proc endGrow*()
+```
+
+Ends a `beginGrow`: what was drawn since shows only inside a box growing from the card to
+the whole window over a quarter of a second, the first frames it is drawn.
+
+## MobileStyle, withMobileStyle
+
+The phone controls in colors and sizes of the app's own, past the scheme and the look, as `withTheme` does for every control: the bars at the top and the status bar over them, the tab bar, the side menu, a group's face and corners, the lines between its rows, a row's words, its value and its height (`MobileStyle`; a color with alpha 0, a size 0: the look's own). `mobileStyle` for the whole app, `withMobileStyle` for a part of it. Without one, Gloss's bars, tab bar and side menu take the scheme's colors -- iOS 6's steel blue and black in Gloss's own schemes (`glossOwnScheme`) -- and the status bar the top bar's, darker (`statusBarColor`, `glossDarkFace`).
+
+| Gloss | Glass |
+|---|---|
+| ![MobileStyle, withMobileStyle: Gloss](../controls/mobilestyle-gloss.png) | ![MobileStyle, withMobileStyle: Glass](../controls/mobilestyle-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![MobileStyle, withMobileStyle: Matte](../controls/mobilestyle-matte.png) | ![MobileStyle, withMobileStyle: Gloss, dark](../controls/mobilestyle-gloss-dark.png) |
+
+```nim
+var wifiOn = true
+
+withMobileStyle(MobileStyle(bar: color(150, 30, 60),
+                            group: color(255, 248, 240),
+                            rowText: color(60, 20, 30),
+                            rowDetail: color(150, 30, 60), groupCorner: 14)):
+  discard navBar("Settings", back = "Back")
+  tableGroup "":
+    tableSwitch("Wi-Fi", wifiOn)
+    discard tableRow("Bluetooth", "On", taChevron)
+```
+
+**API**
+
+```nim
+template withMobileStyle*(s: MobileStyle; body: untyped)
+```
+
+Draws `body` with the phone controls in `s` (`MobileStyle`), then as they were.
+
+```nim
+proc statusBarColor*(): Color
+```
+
+What the app draws under the system's status bar over its own bars (`appNavBars`): the top
+bar's color, darker -- as iOS 6 tinted its status bar to the navigation bar --, so the
+system's icons stand on the scheme's colors (`MobileStyle.statusBar`: that color).
+
+```nim
+proc glossOwnScheme*(): bool
+```
+
+Gloss in a scheme of its own (Gloss Light, Gloss Dark, Gloss Onyx): iOS 6's steel blue and
+black bars. In another scheme the bars, the tab bar and the side menu take its colors.
+
+```nim
+proc glossDarkFace*(): Color
+```
+
+Gloss: the face of its dark parts -- the tab bar, the side menu: iOS 6's black and charcoal
+in Gloss's own schemes, the bars' color made darker in the others.
+
+## searchBar
+
+A phone's search bar the width of the window: the search box on its bar, and while it has the keys or text, Cancel beside it (it empties it and lets the keyboard go).
+
+| Gloss | Glass |
+|---|---|
+| ![searchBar: Gloss](../controls/searchbar-gloss.png) | ![searchBar: Glass](../controls/searchbar-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![searchBar: Matte](../controls/searchbar-matte.png) | ![searchBar: Gloss, dark](../controls/searchbar-gloss-dark.png) |
+
+```nim
+var findText = ""
+
+searchBar(findText, "Search servers")
+```
+
+**API**
+
+```nim
+proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool {.discardable.}
+```
+
+A phone's search bar, the width of the row: the search box on its bar, and while it has
+the keys or text, `cancel` beside it -- it empties the box and lets the keyboard go ("":
+none). True when the text changed. Gloss: the steel-blue bar, a capsule in it.
+
+## actionBar
+
+The bar of a phone screen's actions along the bottom of the window, called before the content: a glyph and a label each, Back at its start; -2 is Back. `signature`: the screen's main action, in a circle of the highlight (Matte). Gloss: the steel-blue tool bar; Matte: a dark bar, Back a tab with a slanted edge.
+
+| Gloss | Glass |
+|---|---|
+| ![actionBar: Gloss](../controls/actionbar-gloss.png) | ![actionBar: Glass](../controls/actionbar-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![actionBar: Matte](../controls/actionbar-matte.png) | ![actionBar: Gloss, dark](../controls/actionbar-gloss-dark.png) |
+
+```nim
+discard
+
+case actionBar([(nfPlus, "New"), (nfShare, "Share"), (nfTrash, "Delete")],
+               back = "Back", signature = 1)
+of -2:
+  discard
+of 1:
+  discard
+else:
+  discard
+label "The page\'s content"
+```
+
+**API**
+
+```nim
+proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1): int
+```
+
+The bar of a phone screen's actions along the bottom of the window (call it before the
+content, as `bottomNav`): a glyph and a label each (`[(nfPlus, "New"), (nfTrash,
+"Delete")]`), Back at its start (`back`: its label; "" none). Returns the action tapped,
+-2 for Back, -1 meanwhile. `signature`: the screen's main action, in the middle, in a
+circle of the highlight (Matte). Gloss: the steel-blue tool bar, white glyphs; Matte:
+the dark bar, Back a tab with a slanted edge; Glass: see-through, glyphs in the highlight;
+Classic: a 3.1 tool bar at the foot.
+
+## roundButton
+
+A small round button with a sign on it, as a phone's lists have them: a green plus to add, a red minus to take away (an editing list's rows), a blue chevron for more about one, an "i". Gloss: shining discs with a white ring round them.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![roundButton, normal](../controls/roundbutton-normal.png) | ![roundButton, touch screen](../controls/roundbutton-touch-screen.png) | ![roundButton, dark scheme](../controls/roundbutton-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Pressed | Disabled |
+|---|---|---|
+| ![roundButton, keyboard focus](../controls/roundbutton-keyboard-focus.png) | ![roundButton, pressed](../controls/roundbutton-pressed.png) | ![roundButton, disabled](../controls/roundbutton-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![roundButton: Gloss](../controls/roundbutton-gloss.png) | ![roundButton: Glass](../controls/roundbutton-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![roundButton: Matte](../controls/roundbutton-matte.png) | ![roundButton: Gloss, dark](../controls/roundbutton-gloss-dark.png) |
+
+```nim
+discard
+
+row:
+  if roundButton(rkRemove, "Remove the row"):
+    discard
+  if roundButton(rkAdd, "Add a row"):
+    discard
+  if roundButton(rkDetail, "More about it"):
+    discard
+  if roundButton(rkInfo, "About"):
+    discard
+```
+
+**API**
+
+```nim
+proc roundButton*(kind: RoundKind; label = ""; enabled = true): bool
+```
+
+A small round button with a sign on it, as a phone's lists have them: a green plus to add,
+a red minus to take away (an editing list's rows), a blue chevron for more about one, an
+"i". `label`: what it does, for its tooltip and screen readers (else the sign's name).
+True when clicked (Space and Enter with the focus). Gloss: iOS 6's -- a shining disc, a
+white ring round it, a shadow under it; Glass and Matte: a flat disc; Classic: 3.1's
+round button, the sign in its color.
+
+## indexBar
+
+The letters down the side of a long list: touch one, or drag along them, and it returns the one under the finger while it is down, for the list to go to. Too many for its height, every other one shows.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![indexBar, normal](../controls/indexbar-normal.png) | ![indexBar, touch screen](../controls/indexbar-touch-screen.png) | ![indexBar, dark scheme](../controls/indexbar-dark-scheme.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![indexBar: Gloss](../controls/indexbar-gloss.png) | ![indexBar: Glass](../controls/indexbar-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![indexBar: Matte](../controls/indexbar-matte.png) | ![indexBar: Gloss, dark](../controls/indexbar-gloss-dark.png) |
+
+```nim
+var contacts = @["Aisha", "Badr", "Fatma", "Hamad", "Khalid", "Maryam", "Salim",
+                 "Zainab"]
+
+var letters: seq[string]
+for c in 'A' .. 'Z':
+  letters.add $c
+row([-1, 0]):
+  col:
+    for n in contacts:
+      label n
+  let at = indexBar(letters, h = 260)
+  if at >= 0:
+    discard
+```
+
+**API**
+
+```nim
+proc indexBar*(letters: openArray[string]; h = 0): int
+```
+
+The letters down the side of a long list -- A to Z, a contacts list's: touch one, or drag
+along them, and it returns the one under the finger (or the mouse) while it is down -- -1
+otherwise --, for the list to go to. `h`: its height (0: as the letters need); too many
+for it, every other one shows. Screen readers get a button each. Gloss: iOS 6's gray bold
+letters, a gray band behind them while they are touched; Glass and Matte: in the
+highlight; Classic: the text's color.
+
+## messageBubble
+
+A message of a conversation in a bubble with a tail: the other's on the left in gray, yours on the right -- `bkMineText`, sent as a text message, green --, a time or "Delivered" small under it. Gloss: iOS 6's shining bubbles on the window's blue-gray.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![messageBubble, normal](../controls/messagebubble-normal.png) | ![messageBubble, touch screen](../controls/messagebubble-touch-screen.png) | ![messageBubble, dark scheme](../controls/messagebubble-dark-scheme.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![messageBubble: Gloss](../controls/messagebubble-gloss.png) | ![messageBubble: Glass](../controls/messagebubble-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![messageBubble: Matte](../controls/messagebubble-matte.png) | ![messageBubble: Gloss, dark](../controls/messagebubble-gloss-dark.png) |
+
+```nim
+discard
+
+messageBubble("Are we still on for Thursday?", bkTheirs)
+messageBubble("Yes -- the meeting room at ten.", bkMine, time = "Delivered")
+messageBubble("I\'ll bring the reports.", bkMineText)
+```
+
+**API**
+
+```nim
+proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0)
+```
+
+A message of a conversation, as a phone's messages show them: in a bubble with a tail, the
+other's (`bkTheirs`) on the left in gray, yours on the right (`bkMine`; `bkMineText`, sent
+as a text message: green); `time` (or "Delivered") small under it. Its text wraps at
+`maxW` pixels (0: three quarters of the row). Gloss: iOS 6's -- shining, a dark edge, the
+words black with a light line under them; Glass: flat, rounded; Matte: flat, nearly
+square; Classic: 3.1's colors, a line round it.
+
+## clockFace
+
+A clock with hands -- the hour, the minute, a red second hand --, a city under it. Gloss: a world clock of its time, light by day, black by night (`night`); Classic: 3.1's Clock, dots for the minutes.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![clockFace, normal](../controls/clockface-normal.png) | ![clockFace, touch screen](../controls/clockface-touch-screen.png) | ![clockFace, dark scheme](../controls/clockface-dark-scheme.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![clockFace: Gloss](../controls/clockface-gloss.png) | ![clockFace: Glass](../controls/clockface-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![clockFace: Matte](../controls/clockface-matte.png) | ![clockFace: Gloss, dark](../controls/clockface-gloss-dark.png) |
+
+```nim
+discard
+
+row:
+  clockFace(10, 9, 30, label = "Muscat")
+  clockFace(22, 41, 12, night = true, label = "Tokyo")
+```
+
+**API**
+
+```nim
+proc clockFace*(h, m: int; s = -1; size = 0; night = false; label = "")
+```
+
+A clock with hands: the hour `h` (0 to 23), the minute `m`, the second `s` (-1: no second
+hand), `size` pixels across (0: as a phone's world clock has it); `label` under it (a
+city). Gloss: iOS 6's world clock -- light gray (`night`: black), the hours' numbers, black
+hands, a red second hand, a shine across its top; Glass and Matte: flat, the hours as
+marks; Classic: 3.1's Clock -- dots for the minutes, squares for the hours.
+
+## appIcon
+
+An app to open, as a phone's home screen shows one: a rounded square with a glyph or a picture on it, its name under it, a red badge at its corner. Put them in a `row` for a grid. Classic: Program Manager's, the name chosen while it has the focus.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![appIcon, normal](../controls/appicon-normal.png) | ![appIcon, touch screen](../controls/appicon-touch-screen.png) | ![appIcon, dark scheme](../controls/appicon-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Pressed |
+|---|---|
+| ![appIcon, keyboard focus](../controls/appicon-keyboard-focus.png) | ![appIcon, pressed](../controls/appicon-pressed.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![appIcon: Gloss](../controls/appicon-gloss.png) | ![appIcon: Glass](../controls/appicon-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![appIcon: Matte](../controls/appicon-matte.png) | ![appIcon: Gloss, dark](../controls/appicon-gloss-dark.png) |
+
+```nim
+discard
+
+row:
+  if appIcon(nfEnvelope, "Mail", tint = color(36, 112, 216), badge = "3"):
+    discard
+  if appIcon(nfCalendar, "Calendar", tint = color(200, 40, 40)):
+    discard
+  if appIcon(nfMusic, "Music", tint = color(240, 120, 20)):
+    discard
+  if appIcon(nfCog, "Settings", tint = color(120, 124, 132)):
+    discard
+```
+
+**API**
+
+```nim
+proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap = nil;
+              enabled = true): bool
+```
+
+An app to open, as a phone's home screen shows one: a rounded square with `glyph` (an
+icon font's) or `picture` on it, `label` under it, a red `badge` at its corner ("3"; ""
+none). True when clicked (Space and Enter with the focus). Put them in a `row` for a grid.
+Gloss: iOS 6's -- `tint` (else the highlight) lit as glass, a shine across its top half, a
+shadow under it; Glass: flat `tint`, white glyph; Matte: nearly square; Classic: Program
+Manager's -- the glyph alone, its label chosen while it has the focus.
+
+## slideToConfirm
+
+A track with a knob to slide to its end before something happens that should not happen by a stray tap: dragged all the way, true once; let go before, it slides back. Enter or Space confirms with the focus. Gloss: a dark track, a light knob with an arrow, the words lit by a shine crossing them.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![slideToConfirm, normal](../controls/slidetoconfirm-normal.png) | ![slideToConfirm, touch screen](../controls/slidetoconfirm-touch-screen.png) | ![slideToConfirm, dark scheme](../controls/slidetoconfirm-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![slideToConfirm, keyboard focus](../controls/slidetoconfirm-keyboard-focus.png) | ![slideToConfirm, disabled](../controls/slidetoconfirm-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![slideToConfirm: Gloss](../controls/slidetoconfirm-gloss.png) | ![slideToConfirm: Glass](../controls/slidetoconfirm-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![slideToConfirm: Matte](../controls/slidetoconfirm-matte.png) | ![slideToConfirm: Gloss, dark](../controls/slidetoconfirm-gloss-dark.png) |
+
+```nim
+discard
+
+if slideToConfirm("slide to pay 12.500 OMR"):
+  discard
+```
+
+**API**
+
+```nim
+proc slideToConfirm*(label: string; key = ""; enabled = true): bool
+```
+
+A track with a knob to slide to its end before something happens that should not happen by
+a stray tap -- "slide to answer", "slide to power off", "slide to pay": dragged all the way
+(or nearly), true once; let go before, it slides back. With the focus, Enter or Space
+confirms (a keyboard's press is meant); a screen reader's press too. Gloss: iOS 6's -- a
+dark track sunk into the window, a light gray knob with an arrow on it, the words lit by
+a shine that crosses them; Glass and Matte: a capsule, the knob in the highlight; Classic:
+a groove with a 3.1 button in it.
+
+## bigButton
+
+A button as wide as the row and tall for a thumb, for the one thing a screen is for -- Start and Stop, Call, End, Pay -- gray, green, red or blue (`BigTone`). Gloss: its color lit as glass in a dark frame.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![bigButton, normal](../controls/bigbutton-normal.png) | ![bigButton, touch screen](../controls/bigbutton-touch-screen.png) | ![bigButton, dark scheme](../controls/bigbutton-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Pressed | Disabled |
+|---|---|---|
+| ![bigButton, keyboard focus](../controls/bigbutton-keyboard-focus.png) | ![bigButton, pressed](../controls/bigbutton-pressed.png) | ![bigButton, disabled](../controls/bigbutton-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![bigButton: Gloss](../controls/bigbutton-gloss.png) | ![bigButton: Glass](../controls/bigbutton-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![bigButton: Matte](../controls/bigbutton-matte.png) | ![bigButton: Gloss, dark](../controls/bigbutton-gloss-dark.png) |
+
+```nim
+discard
+
+row([-1, -1]):
+  if bigButton("Start", btGreen):
+    discard
+  if bigButton("Stop", btRed):
+    discard
+if bigButton("Lap"):
+  discard
+```
+
+**API**
+
+```nim
+proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool
+```
+
+A button as wide as the row and tall for a thumb, for the one thing a screen is for --
+Start and Stop, Call, End, Pay. True when clicked (Space and Enter with the focus). Gloss:
+iOS 6's -- its color lit as glass in a dark frame, the label large and white; Glass: a
+flat capsule-cornered slab; Matte: flat, square; Classic: a 3.1 push button, bold.
+
+## texture
+
+A surface drawn in code, in every look: linen, lined paper, felt, stitched leather, pinstripes -- a page's background, a notes page, a card table, a cover. `tint` changes its color.
+
+| Normal |
+|---|
+| ![texture, normal](../controls/texture-normal.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![texture: Gloss](../controls/texture-gloss.png) | ![texture: Glass](../controls/texture-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![texture: Matte](../controls/texture-matte.png) | ![texture: Gloss, dark](../controls/texture-gloss-dark.png) |
+
+```nim
+discard
+
+let r = canvas(0, dp(120))
+let w = (r.w - 4 * dp(6)) div 5
+for i, k in [txLinen, txPaper, txFelt, txLeather, txPinstripe]:
+  texture(rect(r.x + i * (w + dp(6)), r.y, w, r.h), k, tint = if k ==
+      txPinstripe:
+    color(197, 204, 212)
+  else:
+    Color())
+```
+
+**API**
+
+```nim
+proc texture*(r: Rect; kind: Texture; tint = Color(); lineH = 0)
+```
+
+Fills `r` with a surface drawn in code, in every look: linen, lined paper, felt, stitched
+leather, pinstripes -- a page's background, a notes page, a card table, a cover. `tint`:
+its color (alpha 0: its own -- linen gray, paper pale yellow, felt green, leather brown,
+pinstripes the window's). `lineH`: paper's line spacing (0: a line of text's, `FontH`
+and a little).
+
+## vslider
+
+A slider standing up, its highest value at its top: an equalizer's bands, a mixer's channels -- a label under each. Drag the knob or click along it; Up, Down, Page Up, Page Down, Home and End with the focus. Gloss: blue from its foot up to a round knob, as the sliders of then.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![vslider, normal](../controls/vslider-normal.png) | ![vslider, touch screen](../controls/vslider-touch-screen.png) | ![vslider, dark scheme](../controls/vslider-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![vslider, keyboard focus](../controls/vslider-keyboard-focus.png) | ![vslider, disabled](../controls/vslider-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![vslider: Gloss](../controls/vslider-gloss.png) | ![vslider: Glass](../controls/vslider-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![vslider: Matte](../controls/vslider-matte.png) | ![vslider: Gloss, dark](../controls/vslider-gloss-dark.png) |
+
+```nim
+discard
+
+row:
+  for i, name in ["31", "125", "500", "2k", "8k", "16k"]:
+    if vslider(eqDemo[i], -12, 12, h = dp(150), label = name,
+               ):
+      discard
+    if i == 2:
+```
+
+**API**
+
+```nim
+proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool {.discardable.}
+```
+
+A slider standing up, bound to `v` in `lo..hi` -- `hi` at its top: an equalizer's band, a
+mixer's channel; `label` under it (a band's "125"). Drag its knob, or click along it; Up,
+Down, Page Up, Page Down, Home, End with the focus; the wheel while it has it. `h`: its
+height (0: 8 lines). Gloss: iOS 6's -- a track cut in, blue from its foot up to a round
+knob, gray to white above it; Glass, Matte and Classic their sliders' faces, standing.
+True when `v` changed.
+
+## ratingStars
+
+A rating of 0 to 5 stars (or as many as asked): a tap on a star gives that many, on the one it has again none, a drag follows the finger; Left and Right, the digits, Home and End with the focus. Gloss: stars in the bars' slate blue, the missing ones dots, as the music player of then rated songs.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![ratingStars, normal](../controls/ratingstars-normal.png) | ![ratingStars, touch screen](../controls/ratingstars-touch-screen.png) | ![ratingStars, dark scheme](../controls/ratingstars-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![ratingStars, keyboard focus](../controls/ratingstars-keyboard-focus.png) | ![ratingStars, disabled](../controls/ratingstars-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![ratingStars: Gloss](../controls/ratingstars-gloss.png) | ![ratingStars: Glass](../controls/ratingstars-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![ratingStars: Matte](../controls/ratingstars-matte.png) | ![ratingStars: Gloss, dark](../controls/ratingstars-gloss-dark.png) |
+
+```nim
+discard
+
+if ratingStars(starsDemo):
+  discard
+```
+
+**API**
+
+```nim
+proc ratingStars*(v: var int; stars = 5; size = 0; enabled = true): bool {.discardable.}
+```
+
+A rating of 0 to `stars`: a tap or a click on a star gives that many (on the one it has
+again: none), a drag along them follows the finger; Left and Right, 0 to 9, Home and End
+with the focus. `size`: a star's height (0: a line's and a half; a finger's on a phone).
+Gloss: iOS 6's -- stars of the bars' slate blue, the empty ones dots; Glass and Matte the
+highlight's; Classic the text's. True when `v` changed.
+
+## checkRow
+
+A to-do's row: a round check at its start -- a tap on it ticks the task or not (`toggled`; Space with the focus) --, the rest of the row its page (`clicked`; Enter). Ticked, its title is gray. A due date at its end (`detailColor` red when it is late), a flag, a chevron.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![checkRow, normal](../controls/checkrow-normal.png) | ![checkRow, touch screen](../controls/checkrow-touch-screen.png) | ![checkRow, dark scheme](../controls/checkrow-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![checkRow, keyboard focus](../controls/checkrow-keyboard-focus.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![checkRow: Gloss](../controls/checkrow-gloss.png) | ![checkRow: Glass](../controls/checkrow-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![checkRow: Matte](../controls/checkrow-matte.png) | ![checkRow: Gloss, dark](../controls/checkrow-gloss-dark.png) |
+
+```nim
+discard
+
+tableGroup "Reminders":
+  for i in 0 ..< todoDemo.len:
+    discard checkRow(todoDemo[i][0], todoDemo[i][1], detail = todoDemo[i][2],
+                     accessory = taChevron, flagged = i == 1, detailColor = (
+      if i == 2:
+        color(220, 40, 40)
+      else:
+        Color()
+    ), key = "todo" & $i)
+    if i == 1:
+```
+
+**API**
+
+```nim
+proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory = taNone;
+               flagged = false; detailColor = Color(); enabled = true; key = ""): TableHit
+```
+
+A row of a `tableGroup` with a round check at its start -- a to-do, a reminder: a tap on the
+check ticks it or not (`toggled`; Space with the focus), a tap on the rest of the row is
+`clicked` (Enter) -- its page. Ticked, its title is gray. `detail` at its end (a due date;
+`detailColor`: red when it is late), `subtitle` under the title, `flagged`: an orange flag
+before the end, `accessory` as `tableRow`'s. Gloss: the check a shining blue disc with a
+white tick, an empty ring before; Glass and Matte in the highlight; Classic 3.1's round
+check. In edit mode (`editTableGroup`) the row is edited as `tableRow`'s are: its minus in
+place of the check, its grip at its end (`deleted`, `tableMoved`).
+
+## editRow
+
+A list being edited, as a phone's: a red minus at each row's start -- tapped, it turns up and a Delete button comes at the row's end -- and a grip at its end to drag the row up or down (the others make way). It returns what was done (`RowEdit`: `reDelete`, `reMove` with `index` and `to`); the app changes its list. With the focus, Delete deletes and Alt+Up, Alt+Down move.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![editRow, normal](../controls/editrow-normal.png) | ![editRow, touch screen](../controls/editrow-touch-screen.png) | ![editRow, dark scheme](../controls/editrow-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![editRow, keyboard focus](../controls/editrow-keyboard-focus.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![editRow: Gloss](../controls/editrow-gloss.png) | ![editRow: Glass](../controls/editrow-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![editRow: Matte](../controls/editrow-matte.png) | ![editRow: Gloss, dark](../controls/editrow-gloss-dark.png) |
+
+```nim
+discard
+
+tableGroup "Up Next":
+  for i, t in editDemo:
+    let e = editRow(t[0], i, detail = t[1])
+    if i == 1:
+    case e.kind
+    of reDelete:
+      editDemo.delete(e.index)
+    of reMove:
+      let x = editDemo[e.index]
+      editDemo.delete(e.index)
+      editDemo.insert(x, e.to)
+    of reNone:
+      discard
+```
+
+**API**
+
+```nim
+proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = ""; tint = Color();
+              picture: Bitmap = nil; deletable = true; movable = true; key = ""): RowEdit
+```
+
+A row of a `tableGroup` while its list is edited, as a phone's: a red minus at its start
+-- tapped, it turns up and a Delete button comes at the row's end; tapped, the row is to be
+deleted --, a grip at its end to drag it up or down the list (the rows round it make way;
+let go, it is to be moved there). `index`: its place in the list, 0 at the top -- the rows
+in the order they are, one `editRow` each. It returns what was done (`RowEdit`): the app
+deletes or moves the row in its list. With the focus: Delete deletes, Alt+Up and Alt+Down
+move it. `deletable`, `movable`: its minus, its grip. Gloss: iOS 6's -- the shining red
+minus, the red Delete, the gray grip lines; the other looks their own.
+
+## coverFlow
+
+Covers in a row, the chosen one in the middle facing you, the others turned away to its sides and shining on the floor under them -- the music player's Cover Flow. Drag or flick them along, tap one at a side to bring it to the middle; Left, Right, Home, End with the focus; a tap on the middle one, or Enter, returns it (to open the album). Its title and subtitle under it.
+
+| Normal | Touch screen |
+|---|---|
+| ![coverFlow, normal](../controls/coverflow-normal.png) | ![coverFlow, touch screen](../controls/coverflow-touch-screen.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![coverFlow: Gloss](../controls/coverflow-gloss.png) | ![coverFlow: Glass](../controls/coverflow-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![coverFlow: Matte](../controls/coverflow-matte.png) | ![coverFlow: Gloss, dark](../controls/coverflow-gloss-dark.png) |
+
+```nim
+discard
+
+let tl = ["Morning Tide", "Desert Roads", "Old Harbour", "Night Market",
+          "Mountain Air", "Blue Hours", "Salt Wind"]
+let sub = ["Al Bahr Quartet", "The Wadi Band", "Sohar Strings", "Lantern",
+           "Hajar", "Late Trio", "Coastline"]
+if flowCovers.len == 0:
+  for i in 0 ..< tl.len:
+    flowCovers.add demoCover(i)
+discard coverFlow(flowCovers, flowAt, tl, sub, h = dp(260))
+```
+
+**API**
+
+```nim
+proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[string] = [];
+                subtitles: openArray[string] = []; h = 0; key = ""): int
+```
+
+Covers in a row, the chosen one (`sel`) in the middle facing you, the others turned away to
+its sides and shining on the floor under them -- the music player's Cover Flow: drag or
+flick them along, tap one at a side to bring it to the middle, Left and Right, Home and End
+with the focus; the middle one's title and subtitle under it. `covers`: the pictures (nil:
+a plain square). It returns the cover tapped, or Enter pressed on, in the middle (-1 none).
+`h`: its height (0: as the room and the width allow).
+
+## sideMenu
+
+The app's places in a menu that slides out from the left over the page -- the page dimmed beside it --, as the music apps of 2012 had it: `sideMenuItem`s (an icon, a title, a count, the place shown drawn chosen) under `sideMenuHeader`s. `navBar(title, menu = true)` puts its three lines at the bar's start; Esc, the phone's Back or a tap beside the menu close it. On a tablet the same items sit down the left of the window, always there: `sideMenuItem` outside a `sideMenu`, `sideMenuBack` under them. Gloss: the charcoal menu, its headers in lighter bars.
+
+| Gloss | Glass |
+|---|---|
+| ![sideMenu: Gloss](../controls/sidemenu-gloss.png) | ![sideMenu: Glass](../controls/sidemenu-glass.png) |
+
+| Matte | Gloss, dark |
+|---|---|
+| ![sideMenu: Matte](../controls/sidemenu-matte.png) | ![sideMenu: Gloss, dark](../controls/sidemenu-gloss-dark.png) |
+
+```nim
+var menuShown = true
+var menuPlace = 1
+
+let places = [("Home", nfHome), ("Radio", nfWifi), ("Library", nfList),
+              ("Settings", nfCog)]
+if navBar(places[menuPlace][0], menu = true) == npBack:
+  menuShown = true
+label("Your stations, the top ones, a genre\'s...")
+sideMenu(menuShown, 240):
+  sideMenuHeader("Listen")
+  for i in 0 .. 2:
+    if sideMenuItem(places[i][0], places[i][1], if i == 1:
+      "4"
+    else:
+      "", selected = menuPlace == i):
+      menuPlace = i
+      menuShown = false
+  sideMenuHeader("Options")
+  if sideMenuItem("Settings", nfCog, selected = menuPlace == 3):
+    menuPlace = 3
+    menuShown = false
+```
+
+**API**
+
+```nim
+template sideMenu*(open: var bool; width: int; body: untyped)
+```
+
+The app's places in a menu that slides out from the left edge while `open` (the right one
+in a right-to-left interface), over the page -- dimmed beside it --, as tall as the window,
+`width` pixels wide at most: its `sideMenuItem`s and `sideMenuHeader`s, a search box, a
+panel when they are many. Esc, the phone's Back, a tap beside it close it. On a tablet the
+same items sit down the left of the window, always there (`sideMenuItem` outside a
+`sideMenu`). Gloss: the charcoal menu that slid out from under a page, its headers in
+lighter bars.
+
+```nim
+proc beginSideMenu*(open: var bool; width = 280): bool
+```
+
+Starts a side menu (see `sideMenu`): true while it is `open`.
+
+```nim
+proc endSideMenu*()
+```
+
+Ends a `beginSideMenu`.
+
+```nim
+proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; enabled = true;
+                   key = ""): bool
+```
+
+An item of a side menu (or of a tablet's column of them): its icon, its title, a gray
+`detail` at its end (a count); `selected`: the place shown now, drawn chosen. True when
+clicked or tapped (Enter, Space with the focus). Gloss: white on the charcoal, a light line
+along its top and a dark one under it, the chosen one darker with the highlight's bar at
+its edge.
+
+```nim
+proc sideMenuHeader*(title: string)
+```
+
+A section's header in a side menu (or a column of its items): Gloss a lighter bar, its
+title gray; the other looks the title small, gray.
+
+```nim
+proc sideMenuBack*(r: Rect)
+```
+
+The face of a side menu's items drawn outside a `sideMenu` -- a tablet's column of them
+down the left: Gloss's charcoal, the window in the other looks.
+
+---
+
+[The guide](../controls.md) · Before: [App parts](app-parts.md) · Next: [Files](files.md)

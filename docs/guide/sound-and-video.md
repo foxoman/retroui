@@ -1,0 +1,518 @@
+# Sound and video
+
+[The guide](../controls.md) · Before: [Canvas and reports](canvas-and-reports.md) · Next: [The system's features](the-systems-features.md)
+
+`playSound` plays a WAV file or its bytes, `tone` and `beep` make a sound
+of their own, and `uiSound` plays the system's sounds for a message or an
+error. They have no picture.
+
+## qrRead, barcodeRead, barcodeBitmap, scannerView
+
+Codes read from a picture: `qrRead` the QR codes in it (turned, in perspective, a little damaged: mended by their error correction), `barcodeRead` barcodes -- EAN-13, UPC-A, EAN-8, Code 128, Code 39 -- across it, down it or upside down (`retroui/barcode`, which makes them too: `barcodeBitmap`). `scannerView` (`retroui/scanner`) is the camera with a guide, reading both a few times a second on a worker and handing back each code once.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![qrRead, barcodeRead, barcodeBitmap, scannerView, normal](../controls/codesread-normal.png) | ![qrRead, barcodeRead, barcodeBitmap, scannerView, touch screen](../controls/codesread-touch-screen.png) | ![qrRead, barcodeRead, barcodeBitmap, scannerView, dark scheme](../controls/codesread-dark-scheme.png) |
+
+```nim
+let ean = barcodeBitmap(bcEan13, "4006381333931", module = 2, height = 60)
+
+drawBitmap(canvas(ean.w, ean.h), ean)
+label "Read: " & barcodeRead(ean)[0].text
+```
+
+**API**
+
+```nim
+proc qrRead*(b: Bitmap; most = 4): seq[QrRead]
+```
+
+The QR codes in the picture `b` -- a camera's, a screenshot, a scan -- read: what each says,
+where it is. Upright or turned any way, in perspective, a little damaged (as much as its
+level of error correction mends). At most `most` of them.
+
+```nim
+proc qrDecodeModules*(dark: openArray[bool]; size: int; mended: var int): tuple[ok: bool; text: string;
+                      version: int; ecc: QrEcc]
+```
+
+The text of a QR code's modules, `size` x `size`, row by row (true: dark) -- as `qrRead`
+reads them from a picture; `ok` false when they don't make a code (too damaged).
+
+```nim
+proc barcodeRead*(b: Bitmap; kinds: set[BarcodeKind] = {BarcodeKind.low .. BarcodeKind.high}): seq[BarcodeRead]
+```
+
+The barcodes in the picture `b` read: across it or down it (it is turned a quarter for
+those), either way round -- rows through its middle tried until one reads. Each found once.
+
+```nim
+proc barcodeBitmap*(kind: BarcodeKind; text: string; module = 3; height = 80; quiet = 10;
+                    dark = color(0, 0, 0); light = color(255, 255, 255)): Bitmap
+```
+
+A picture of the barcode of `text`, `module` pixels a module, `height` high, `quiet` modules
+of light either side (nil when `text` can't be written so).
+
+```nim
+proc barcodeModules*(kind: BarcodeKind; text: string): seq[bool]
+```
+
+The modules of the barcode of `text` (true: a bar), quiet zones not included; empty when
+`text` can't be written so. EAN and UPC take their digits without the check (it is added) or
+with it (it is checked).
+
+```nim
+proc scannerView*(key = ""; height = -1; qr = true;
+                  barcodes: set[BarcodeKind] = {BarcodeKind.low .. BarcodeKind.high};
+                  facing = cfBack; every = 250): ScanResult
+```
+
+The camera's picture (`cameraView`), `height` pixels high (-1: the room left), a guide in its
+middle; its frames read every `every` ms on a worker for QR codes (`qr`) and the `barcodes`
+asked. Returns a code the frame it is read -- once: the same code again only after three
+seconds away --, with a tap felt (`haptic`) and the guide lit green a moment.
+
+## animation (animated GIFs)
+
+The frames of `loadGif` played round and round, each for its delay. The app wakes only when the next frame is due.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![animation (animated GIFs), normal](../controls/animation-normal.png) | ![animation (animated GIFs), touch screen](../controls/animation-touch-screen.png) | ![animation (animated GIFs), dark scheme](../controls/animation-dark-scheme.png) |
+
+```nim
+let gifFrames = loadGif(readFile("examples/assets/pattern.gif"))
+
+row:
+  animation(gifFrames, height = 48)
+  label "An animated GIF"
+```
+
+**API**
+
+```nim
+proc animation*(frames: openArray[GifFrame]; height = 0; w = 0; paused = false;
+                key = ""): Rect {.discardable.}
+```
+
+Plays the frames of `loadGif` round and round, each for its delay; the
+first frame's size (or `height` with its proportions kept, or `w`).
+It wakes the app only when the next frame is due. `paused` holds the
+frame shown. Returns where it is.
+
+```nim
+proc loadGif*(data: string): seq[GifFrame]
+```
+
+Every frame of the GIF in `data`, each a whole picture (0xAARRGGBB,
+transparent where nothing was drawn yet), with its delay in
+milliseconds (very short delays become 100 ms, as browsers do). A
+still GIF gives one frame. Raises `ValueError` when `data` is not a
+GIF or no frame could be read; a frame damaged later on ends the list.
+
+```nim
+proc playSound*(s: Sound; volume = 1.0; loop = false): SoundId
+```
+
+Plays `s` (made by `decodeWav`, `makeTone`...) over whatever else
+plays, at `volume` (1 as recorded), again and again with `loop`
+(until `stopSound`). `NoSound` when it cannot be played.
+
+```nim
+proc playSound*(path: string; volume = 1.0; loop = false): SoundId
+```
+
+Plays the sound file `path`: WAV everywhere; MP3, OGG, AAC, FLAC and
+others where the system plays them (see the table above). `NoSound`
+when the file is missing or cannot be played here.
+
+```nim
+proc tone*(hz: float; ms: int; volume = 0.5; wave = wSine): SoundId {.discardable.}
+```
+
+Plays a tone of `hz` hertz for `ms` milliseconds.
+
+```nim
+proc beep*()
+```
+
+The short beep of an app that says "no" (or "look here").
+
+```nim
+proc uiSound*(kind: UiSound; volume = 1.0)
+```
+
+A short sound for the moments apps have them: a click, a new
+message, something done, a warning, an error. Made here, no files.
+
+## videoView
+
+A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![videoView, normal](../controls/videoview-normal.png) | ![videoView, touch screen](../controls/videoview-touch-screen.png) | ![videoView, dark scheme](../controls/videoview-dark-scheme.png) |
+
+```nim
+let movie = getHomeDir() / "Videos" / "Harbour.avi"
+
+videoView(movie, height = 260)
+```
+
+**API**
+
+```nim
+proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true;
+                key = ""; audio = false; speed = 1.0; title = ""): VideoEvent {.discardable.}
+```
+
+A video in the window, with play / pause, a position bar and the time
+under it (`controls`); Space plays and pauses, Left / Right go back
+and on 5 seconds, Home to the start, when it has the focus; a click on
+the picture plays and pauses. `path` is a file or a web address
+(http, https; HLS where the system plays it). The system's own player
+plays it and the kit draws its pictures in the window (under its
+menus and dialogs): Media Foundation on Windows, AVFoundation on macOS
+and iOS, GStreamer on Linux; in an Android app the system's VideoView
+shows it (hidden while a menu or a dialog is over it). Where there is
+none it shows a button that opens the file in the system's player.
+`key` tells several apart. `audio`: a sound file (`audioView`).
+`speed`: how fast it plays (0.5 .. 3; a voice keeps its pitch) where
+the system's player plays it (Android's sounds, GStreamer, Media
+Foundation, AVFoundation, the browser). `title`: the name shown (and
+read by screen readers) instead of the file's.
+
+```nim
+proc closeVideo*(key: string)
+```
+
+Lets the player of the `videoView` (or `audioView`) with this `key`
+(or path) go.
+
+```nim
+proc videoFullScreen*(key: string; on: bool)
+```
+
+The `videoView` of `key` given the whole screen by the app (its `videoView` drawn as big as
+the window): on Android the phone turned on its side and the system's bars out of the way
+(they come back with a swipe from the edge); `on` false: the phone as it was. Elsewhere
+nothing more is needed than the video drawn as big as the window.
+
+## cameraView
+
+The camera's live picture in the window, drawn by the kit under its menus and dialogs, through the system's own API (Video4Linux, Media Foundation, AVFoundation, Camera2; getUserMedia in a web page): photos, videos of it, and sound recorded from the microphone. On an Android phone the picture stands up as the phone is held, a photo is the sensor's whole size, two fingers zoom and a tap focuses; `cameraCaps` says what the camera lets the app set.
+
+*The picture is the camera's.*
+
+```nim
+let cam = cameraView(height = 240)
+row:
+  if button("&Photo"):
+    cameraPhoto("", "photo.jpg")
+  if button(if cam.recording:
+    "&Stop"
+  else:
+    "&Record"):
+    if cam.recording:
+      cameraStop()
+    else:
+      cameraRecord("", "clip.mp4")
+```
+
+**API**
+
+```nim
+proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
+                 mirror = false; touch = true): CameraEvent {.discardable.}
+```
+
+The camera's live picture, as large as fits, `height` pixels high (-1:
+the room left). `camera`: one of `cameras()` (""): the first, or one
+that looks `facing`). `mirror`: shown as in a mirror (a front camera).
+The camera is on while the view is drawn, and off once it is not.
+`touch`: two fingers zoom, a tap focuses there (where the camera can:
+`cameraCaps`).
+
+```nim
+proc cameras*(): seq[CameraInfo]
+```
+
+The cameras the system has.
+
+```nim
+proc cameraPhoto*(key = ""; path: string)
+```
+
+Saves a photo to `path`: on a phone (Android) a JPEG at the sensor's
+whole size, with the flash and the zoom set; elsewhere the camera's
+next picture (JPEG; PNG by its extension). `CameraEvent.photo` says
+when it is there.
+
+```nim
+proc cameraRecord*(key = ""; path: string): bool {.discardable.}
+```
+
+Records the camera into the video `path` (MP4, H.264, 30 pictures a
+second, by `retroui/media`'s writer) until `cameraStop`; false when
+the camera shows nothing yet or no writer is there.
+
+```nim
+proc cameraStop*(key = "")
+```
+
+Ends the recording `cameraRecord` started; `CameraEvent.saved` says
+when the video is written.
+
+```nim
+proc cameraFrame*(key = ""): Bitmap
+```
+
+The camera's latest picture (nil: none yet), to read it: a barcode,
+a face. Not to be changed.
+
+```nim
+proc cameraClose*(key = "")
+```
+
+Lets the camera go now (it goes by itself once its view is not drawn).
+
+```nim
+proc cameraCaps*(key = ""): CameraCaps
+```
+
+What the camera of the view `key` lets the app set (all 0 until it is
+open, and where nothing can be).
+
+```nim
+proc cameraZoom*(key = ""; zoom: float)
+```
+
+Zooms the camera: 1 none, 2 twice as near; under 1 a wider lens where
+the phone has one (kept in `cameraCaps`' range).
+
+```nim
+proc cameraFlash*(key = ""; flash: CameraFlash)
+```
+
+The flash, for the photos (`cflTorch`: on now, as a torch).
+
+```nim
+proc cameraFocus*(key = ""; x, y: float)
+```
+
+Focuses (and measures the light) at `x`, `y` in the picture (0..1 of
+`cameraFrame`'s width and height); a negative `x`: by itself again.
+(A tap on the view does it.)
+
+```nim
+proc cameraExposure*(key = ""; ev: float)
+```
+
+Brighter (more than 0) or darker, in EV (`cameraCaps`' range).
+
+```nim
+proc recordSound*(path: string): bool
+```
+
+Records the microphone into `path` until `stopRecordingSound`: a WAV
+file (16-bit, 44.1 kHz, mono) on Linux and Windows; on Android, iOS
+and macOS the system's recorder writes it (AAC in an .m4a by its
+extension, else WAV). False when there is no microphone (or the user
+said no).
+
+```nim
+proc stopRecordingSound*(): int {.discardable.}
+```
+
+Ends the recording `recordSound` started and writes it; how long it
+is in milliseconds (0: not known, -1: it could not be written).
+
+```nim
+proc recordingSound*(): bool
+```
+
+The microphone records.
+
+```nim
+proc soundLevel*(): float
+```
+
+How loud the microphone is now, 0..1 (a meter; 0 when not recording).
+
+## setNowPlaying, mediaKeys
+
+What the app plays, shown where the system shows it -- the lock screen, the notification shade, the taskbar's media flyout, the menu bar's Now Playing, the desktop's media applet, the browser's media hub -- and what the user presses there and on media keys, handed to the app (MPRIS, the System Media Transport Controls, MPNowPlayingInfoCenter, a MediaSession, the browser's Media Session). Call it every frame: the system is told only what changed.
+
+*The system draws it, outside the app.*
+
+```nim
+setNowPlaying(NowPlaying(title: "Morning bell", artist: "Retro", playing: true,
+                         positionMs: 12000, durationMs: 95000, canNext: true))
+for k in mediaKeys():
+  if k.key == mkPlayPause:
+    discard
+```
+
+**API**
+
+```nim
+proc setNowPlaying*(np: NowPlaying)
+```
+
+What the app plays, for the system's media controls; the controls'
+presses come in `mediaKeys`. Call it when it changes, or every frame:
+the system is told only what changed (a position that keeps time with
+the playing is not news).
+
+```nim
+proc endNowPlaying*()
+```
+
+The app plays nothing now: the system's controls let it go.
+
+```nim
+proc mediaKeys*(): seq[MediaKeyEvent]
+```
+
+What the system's media controls asked since the last frame (the lock
+screen, the media keys of a keyboard or a headset, the desktop's media
+applet). Empty (and nothing made) when nothing was pressed.
+
+## audioView
+
+A sound file or a web address to play: its name (or `title`), play and pause, a position bar and the time (MP3, AAC, OGG, FLAC, WAV where the system plays them), at any `speed` (0.5 to 3, a voice keeping its pitch). `seekVideo` and `playVideo` move and start it from the app -- where a podcast was left, the media keys. It plays on when the app stops drawing it, and on Android and iOS with the app in the background.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![audioView, normal](../controls/audioview-normal.png) | ![audioView, touch screen](../controls/audioview-touch-screen.png) | ![audioView, dark scheme](../controls/audioview-dark-scheme.png) |
+
+```nim
+let song = getHomeDir() / "Music" / "Morning bell.ogg"
+
+audioView(song, height = 120, speed = 1.5, title = "Morning bell")
+```
+
+**API**
+
+```nim
+proc audioView*(path: string; height = -1; autoplay = false; key = ""; speed = 1.0;
+                title = ""): VideoEvent {.discardable.}
+```
+
+A sound file or a web address to play: a panel with a note and its
+name, play / pause, a position bar and the time under it (MP3, AAC,
+OGG, FLAC, WAV... where the system plays them: Android, GStreamer on
+Linux, Media Foundation on Windows, AVFoundation on macOS and iOS, the
+browser; elsewhere it plays from the start with `playSound`, without
+the position). `speed`: as `videoView`'s. It plays on when the app
+stops drawing it (another page) -- in an Android app in the
+background too, with the system's notification that it plays; on iOS
+with the app's `UIBackgroundModes` audio (`retroios` adds it).
+`closeVideo` stops it. `title`: the name shown instead of the file's.
+
+```nim
+proc seekVideo*(key: string; ms: int)
+```
+
+Sends the `videoView` or `audioView` with this `key` (or path) to `ms`
+milliseconds, in its next frame: where a podcast was left, the media
+keys' seek.
+
+```nim
+proc playVideo*(key: string; play = true)
+```
+
+Plays (or with `play` false pauses) the `videoView` or `audioView` with
+this `key`, in its next frame: the media keys, a Play button of the
+app's own.
+
+```nim
+proc closeVideo*(key: string)
+```
+
+Lets the player of the `videoView` (or `audioView`) with this `key`
+(or path) go.
+
+## audioPlayer
+
+A sound played with nothing drawn, for an app that draws its own player (a music app's Now Playing): called every frame for what plays, it returns where it is -- playing, `ended` in the frame it ended, the position, the length, why it cannot play. `playVideo`, `seekVideo` and `closeVideo` take its `key`; a new path for the same key plays the next song. `setPlayerVolume` sets its volume (a fade, a song's ReplayGain); `setPlayerEqualizer` its 10 bands (`EqualizerBands`, dB), where `playerEqualizer()` says there is one (Android, GStreamer). It plays on in the background as `audioView` does; with `setNowPlaying` and `mediaKeys` the lock screen shows it and works it. `musicAccess` and `askMusicAccess`: an Android app asks the user for the music on the phone; `musicFolders`: where music is kept. Each file's title, artist, album, cover and length: `retroui/audiotags`.
+
+*It draws nothing: the app draws its player -- Retro Music's Now Playing (`examples/music/local.nim`).*
+
+```nim
+discard
+
+let ev = audioPlayer(getHomeDir() / "Music" / "Morning bell.ogg", "music")
+setPlayerVolume("music", 0.8)
+setPlayerEqualizer("music", [4.0, 3, 0, 0, 0, 0, 0, 2, 3, 4])
+label(if ev.playing:
+  "playing"
+else:
+  "paused")
+```
+
+**API**
+
+```nim
+proc audioPlayer*(path: string; key: string; autoplay = false; speed = 1.0): VideoEvent {.discardable.}
+```
+
+A sound file or a web address played with nothing drawn: an app that draws its own player
+(a music app's Now Playing, its bar) calls it every frame for what plays, and gets where it
+is (`VideoEvent`: playing, ended -- in the frame it ended --, the position, the length, why
+it cannot play). `key` names it: `playVideo`, `seekVideo`, `closeVideo`, `setPlayerVolume`,
+`setPlayerEqualizer` take it. A new `path` for the same `key` plays the next sound (what
+was asked of the player -- its volume, its equalizer -- kept). It plays where `audioView`
+does, as it does: on in the background (in an Android app with the system's notification
+that it plays; on iOS with UIBackgroundModes audio), its speed with the pitch kept.
+Calling it is not needed to keep it playing: it plays on while the app draws other things
+-- but its state is read back, and its end seen, when it is called.
+
+```nim
+proc setPlayerVolume*(key: string; volume: float)
+```
+
+The volume of the `audioPlayer` (or `audioView`) with this `key`: 1 as recorded, 0 silent
+(up to 4 louder where the system's player can: GStreamer; elsewhere at most 1) -- a fade, a
+song's ReplayGain. Kept for the next sound of the same `key`.
+
+```nim
+proc setPlayerEqualizer*(key: string; gains: openArray[float])
+```
+
+The equalizer of the `audioPlayer` with this `key`: a gain for each of `EqualizerBands` (dB,
+-12 .. 12; 0 as recorded; none, or all 0: off). Kept for the next sound of the same `key`.
+Where there is none (`playerEqualizer` false) it changes nothing.
+
+```nim
+proc playerEqualizer*(): bool
+```
+
+`setPlayerEqualizer` changes the sound here: Android (its own equalizer, the device's
+bands taken from the 10 asked for), Linux and the like with GStreamer's equalizer-10bands.
+
+```nim
+proc musicAccess*(): bool
+```
+
+The app may read the music on the device: always but in an Android app not let yet
+(Android 13 on: "Music and audio"; before: the storage) -- `askMusicAccess`.
+
+```nim
+proc askMusicAccess*()
+```
+
+Asks Android to let the app read the music on the device (its question, once; in an
+Android app only -- elsewhere it may). `musicAccess` says when it was let.
+
+```nim
+proc musicFolders*(): seq[string]
+```
+
+Where music is kept that exists here: the phone's Music, Download and Recordings (an Android
+app with `musicAccess`), the user's Music on a desktop (else the home folder).
+
+---
+
+[The guide](../controls.md) · Before: [Canvas and reports](canvas-and-reports.md) · Next: [The system's features](the-systems-features.md)

@@ -1,0 +1,487 @@
+# HTML, Markdown and rich text
+
+[The guide](../controls.md) · Before: [Maps and 3D](maps-and-3d.md) · Next: [Canvas and reports](canvas-and-reports.md)
+
+`htmlView` draws a safe subset of HTML and CSS itself: no browser engine, no
+scripts. `webView` shows a web page with the system's own browser engine
+when you choose it (`engine = weSystem`, or `RETRO_WEB=system`): WebView2 on
+Windows, WKWebView on macOS and iOS, WebKitGTK on Linux and BSD, and always
+in an Android app its WebView. Its scripts run and talk to your app. With
+the kit's own engine local pages are drawn by the kit and a page on the web
+gets a button that opens it in the browser.
+
+## htmlView, htmlBlock
+
+HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![htmlView, htmlBlock, normal](../controls/htmlview-normal.png) | ![htmlView, htmlBlock, touch screen](../controls/htmlview-touch-screen.png) | ![htmlView, htmlBlock, dark scheme](../controls/htmlview-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![htmlView, htmlBlock, keyboard focus](../controls/htmlview-keyboard-focus.png) |
+
+```nim
+htmlView("<h3>Sales <u>report</u></h3><p>Up <b>12%</b>, costs " &
+    "<span style=\"color:#c00\">down</span>, <mark>new store</mark> open.</p>" &
+    "<table><tr><th>Month</th><th align=right>Sales</th></tr>" &
+    "<tr><td>August</td><td align=right>1,020</td></tr>" &
+    "<tr><td>September</td><td align=right>980</td></tr></table>" &
+    "<ul><li>North<li>South</ul>", height = 210)
+```
+
+**API**
+
+```nim
+proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlImageSource = nil;
+               padding = -1; zoom: ptr float = nil): HtmlEvent {.discardable.}
+```
+
+HTML in a framed view that scrolls (wheel, finger, scroll bar, arrows,
+Page keys, Space, Home, End). Returns the link clicked (links to
+"#a-name" scroll there themselves) and the one under the pointer.
+Text is selected with the mouse (a double click: a word), Ctrl+C
+copies it (or all of it), Ctrl+A selects all. Pictures: `data:` ones
+from the page, others from `images` or files in `baseDir`; those it
+has none for are in `wantedImages`. `padding` (pixels, -1: a
+comfortable default) is room around the page. `key` tells several
+views apart (each keeps where it is scrolled to).
+
+`zoom`: the page's size, text and all (1.0 normal, 0.5 .. 3.0; 0: 1).
+When given, Ctrl+wheel and two fingers pinching over the view, and
+Ctrl+plus, minus and 0 (the view focused or under the pointer) change
+it; the app keeps it (in its settings), and may change it itself
+(View > Zoom). The page is laid out again at the new size, with the
+lines under the pointer (or at the top) kept where they were. A page
+wider than the view (zoomed in far) scrolls sideways too: Shift+wheel,
+a finger, the bar at the bottom, Left and Right.
+
+```nim
+proc htmlView*(html: string; zoom: var float; baseDir = ""; height = -1; key = "";
+               images: HtmlImageSource = nil; padding = -1): HtmlEvent {.discardable.}
+```
+
+`htmlView` that zooms, its zoom in `zoom` (the app's to keep):
+`htmlView(body, settings.mailZoom, key = "mail")`.
+
+```nim
+proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil;
+                zoom = 1.0): HtmlEvent {.discardable.}
+```
+
+HTML flowing in the layout at its natural height (in a page that
+scrolls, a card, a dialog). Pictures as in `htmlView`; `zoom` as
+there (1.0 normal, 0.5 .. 3.0), set by the app.
+
+```nim
+proc htmlToMarkdown*(html: string): string
+```
+
+`html` as Markdown the kit draws (inline styles kept as the few HTML
+tags `markdown` understands). Scripts, styles, frames and forms are
+left out.
+
+## webView, webRun, webPost
+
+A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![webView, webRun, webPost, normal](../controls/webview-normal.png) | ![webView, webRun, webPost, touch screen](../controls/webview-touch-screen.png) | ![webView, webRun, webPost, dark scheme](../controls/webview-dark-scheme.png) |
+
+```nim
+let ev = webView("html:<title>Order 1042</title><h3>Order 1042</h3>" &
+    "<p>Ready to <b>ship</b> on Sunday.</p><ul><li>12 chairs<li>2 tables</ul>",
+                 height = 150, key = "order", engine = weSystem)
+row([70, 70, -1]):
+  if button("&Back", enabled = ev.canGoBack):
+    webGoBack("order")
+  if button("&Ask"):
+    webRun("order", "document.title")
+  label ev.title
+```
+
+**API**
+
+```nim
+proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent {.discardable.}
+```
+
+A web page in the window, `height` pixels high (-1: the room left).
+`url` is "https://...", a "file://" address or a path, or "html:" and
+the HTML itself; giving another address shows that page. `engine`
+chooses who shows it (`webEngine`, $RETRO_WEB: the kit's own on
+desktops, the system's in an Android app).
+
+The system's engine (`weSystem`; the default in an Android app) is the
+browser the system has -- Android's WebView, WebView2 on Windows,
+WKWebView on macOS and iOS, WebKitGTK on Linux and BSD when it is
+installed -- placed over the widget: scripts, forms, video; links are
+followed in it, Back and Forward (`webGoBack`, `webGoForward`) go through
+its history. Its scripts talk to the app: `retro.post(text)` comes in
+`messages`; `webPost` sends one to them (a `retro` event on `window`),
+`webRun` runs a script and its answer comes in `results`. `webAllow`
+keeps it to some hosts, `webZoom` sizes it. An "html:" page comes from the app's
+address -- "https://" and its package in an Android app, its bundle identifier or
+`webPageBase` in WKWebView: the Referer YouTube's embedded player asks for -- and in an
+Android app plays its media without a tap on it (a website waits for one). It is hidden
+while a menu or a dialog of the app is over it, and when the widget is not drawn; while it
+has the keyboard, keys go to it (a click on the app takes them back).
+Android apps need the INTERNET permission (`retroapk
+--permission:INTERNET`). Where there is no engine it is the kit's own.
+While you make the app, $RETRO_WEB_TOOLS=1 offers the engine's
+developer tools (Inspect Element; Safari's Web Inspector for WKWebView).
+
+The kit's own engine shows local pages itself (`htmlView`: no scripts,
+no network; links to other local pages are followed, others open in
+the browser), and pages on the web get a button that opens them in the
+browser.
+
+```nim
+proc webGoBack*(key = ""): bool {.discardable.}
+```
+
+The page before in the `webView` with `key`; false when there is none.
+
+```nim
+proc webGoForward*(key = ""): bool {.discardable.}
+```
+
+The page after (one Back left) in the `webView` with `key`, when the
+system's engine shows it; false when there is none.
+
+```nim
+proc webReload*(key = "")
+```
+
+Loads the page of the `webView` with `key` again.
+
+```nim
+proc webStop*(key = "")
+```
+
+Stops loading the page of the `webView` with `key` (the system's engine).
+
+```nim
+proc webRun*(key: string; js: string): int {.discardable.}
+```
+
+Runs `js` in the page of the `webView` with `key` when the system's
+engine shows it, and returns a number: its answer comes in a later
+frame's `WebEvent.results` with that `id` -- its value as JSON, or the
+error it raised. With the kit's own engine nothing runs (no answer).
+
+```nim
+let ask = webRun("docs", "document.querySelectorAll('h2').length")
+for r in ev.results:
+  if r.id == ask: echo "headings: ", r.value
+```
+
+```nim
+proc webPost*(key: string; message: string)
+```
+
+Sends `message` to the page of the `webView` with `key` (the system's
+engine): its scripts get it as a `retro` event on `window`
+(`window.addEventListener("retro", e => use(e.detail))`).
+
+```nim
+proc webAllow*(key: string; hosts: openArray[string])
+```
+
+The hosts the page of the `webView` with `key` may open, and those under
+them ("nim-lang.org" lets "forum.nim-lang.org" in); none: any. Others are
+kept from it and come in `WebEvent.blocked` (the app may `openUrl` them).
+Local pages always may. The system's engine; the kit's own opens only
+local pages anyway. Called every frame, it is sent again only when the
+hosts change.
+
+```nim
+proc webZoom*(key: string; zoom: float)
+```
+
+The size of the page of the `webView` with `key`, text and pictures:
+1.0 as it is (0.5 .. 3.0); the system's engine.
+
+```nim
+proc webClose*(key = "")
+```
+
+Lets the `webView` with `key` go (the system's view is freed; drawing
+it again starts afresh).
+
+```nim
+proc webPermit*(key: string; allowed: set[WebPermission])
+```
+
+What the page of the `webView` with `key` may use when it asks: the
+camera, the microphone, the location, notifications (none by
+default). What it asks for and is not allowed comes in
+`WebEvent.asked`; the app may allow it then and reload the page. The
+system's engine (the app needs the system's permission too: an
+Android app `--permission:CAMERA`...).
+
+```nim
+proc webPrint*(key: string)
+```
+
+Prints the page of the `webView` with `key`: the system's print
+dialog (the system's engine; the kit's own prints nothing here --
+`retroui/report` prints documents).
+
+```nim
+proc webStartScript*(key: string; js: string)
+```
+
+A script run in every page of the `webView` with `key` before the
+page's own, when the system's engine shows it: an ad blocker, a style
+of the app's. Set it before the view is first shown: a view keeps the
+script it was made with (`webClose` makes it again at its next
+drawing, the page loaded afresh). WebView2 runs it in every frame of
+the page, WebKit in the top one; Android's WebView as the page starts
+loading, which may be after its first scripts.
+
+```nim
+proc webBlockList*(hosts: openArray[string]; patterns: openArray[string] = [];
+                   spared: openArray[string] = [])
+```
+
+What the system's engine refuses to fetch for every page, before it
+asks the network: the sites of `hosts` (and those under them:
+"doubleclick.net" blocks "ad.doubleclick.net") and the addresses
+`patterns` match, `*` any run of letters ("*://*.example.com/ads/*") --
+an ad blocker's list -- but nothing on the pages of the `spared` sites
+(and those under them). WebView2 and Android's WebView count what they
+refuse (`WebEvent.kept`); WebKit compiles the list into its content
+rules once. Views made after it get it: `webClose` the others.
+
+```nim
+proc webScrollBars*(key: string; kit = true)
+```
+
+The scroll bars of the pages of the `webView` with `key` drawn by the
+kit beside the system's view, as the window's other scroll bars are
+(3.1's), not the engine's. They appear where the page is bigger than
+the view, follow it as it scrolls, and scroll it: the arrows, the
+track, the thumb, the wheel over them. The page's inner boxes keep
+their own. Set it before the view is first shown (`webClose` makes it
+again).
+
+```nim
+proc webClearData*()
+```
+
+Clears what the system's engine keeps of the pages it showed: cookies
+(the sign-ins), its cache of pages and pictures, and the sites' own
+storage (WebView2: cookies and the cache, through a page shown now).
+The kit's own engine keeps nothing.
+
+```nim
+proc webAppFolder*(folder: string)
+```
+
+The folder of the app's own web pages (its scripts, styles, pictures),
+served to pages at `webAppUrl`: an address of their own, so they may
+fetch each other as a site's files do (a `file://` page may not).
+
+```nim
+proc webAppUrl*(path = "index.html"): string
+```
+
+The address of the file `path` of the app's folder (`webAppFolder`):
+"app://local/PATH" (on Windows "https://app.local/PATH").
+
+```nim
+webAppFolder(getAppDir() / "web")
+webView(webAppUrl("index.html"), key = "ui", engine = weSystem)
+```
+
+```nim
+proc webSnapshot*(key: string): Bitmap
+```
+
+The latest picture of the page of the `webView` with `key`, as the
+system's engine drew it (nil before the first): taken now and then while
+it is shown, and by `webSnapshotNow`.
+
+```nim
+proc webSnapshotNow*(key: string)
+```
+
+A new picture of the page asked for: `webSnapshot` gives it once the
+engine has made it (a frame or a few later).
+
+```nim
+proc webHandle*(name: string; handler: WebHandler)
+```
+
+What the app does when its pages call `name` (`retro.call(name,
+...args)` or `retro.stream(name, args, onValue)` in their scripts):
+`handler` gets the call, answers it then or later. A handler that raises
+fails the call with its message. `webBind` makes one of a Nim proc.
+
+```nim
+proc webEmit*(key, event: string; value: JsonNode = newJNull())
+```
+
+An event to the page of the `webView` with `key`, when it is one of the
+app's own (or trusted, `webTrust`): its `retro.on(event, f)` calls `f`
+with `value`.
+
+```nim
+proc webBroadcast*(event: string; value: JsonNode = newJNull())
+```
+
+`webEmit` to every `webView`'s page.
+
+```nim
+proc webTrust*(key: string; origins: openArray[string])
+```
+
+The sites whose pages in the `webView` with `key` may call the app's
+functions (`webBind`) and get its events (`webEmit`), besides its own
+pages: "https://example.com", "http://localhost:5173" (a frame never
+may, nor any other site's page).
+
+## markdownView, markdown
+
+Markdown: headings, emphasis, code, lists, task lists (a click ticks them: `toggleTask`), tables, quotes and links -- right to left where they are in Arabic. Screen readers read its words (`mdPlainText`). A link to a heading of the page ("#the-heading", as GitHub names headings) glides there; another link is returned, for the app to follow -- `markdownJump(key, anchor)` shows a heading of the page next drawn (a link from another page): the kit's own site (`examples/site.nim`) is pages read so.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![markdownView, markdown, normal](../controls/markdownview-normal.png) | ![markdownView, markdown, touch screen](../controls/markdownview-touch-screen.png) | ![markdownView, markdown, dark scheme](../controls/markdownview-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![markdownView, markdown, keyboard focus](../controls/markdownview-keyboard-focus.png) |
+
+```nim
+markdownView("# Notes\n\nSome **bold**, *italic* and `code`.\n\n" &
+    "- [x] Invoices sent\n- [ ] Stock count\n\n" &
+    "| Item | Qty |\n|---|--:|\n| Paper | 10 |\n| Ink | 2 |\n", height = 210)
+```
+
+**API**
+
+```nim
+proc markdownView*(md: string; height = -1; w = 0; baseDir = "";
+                   key = ""): MdEvent {.discardable.}
+```
+
+Markdown in a framed view that scrolls (wheel, finger, scroll bar,
+arrows and Page keys). Returns the link or task box clicked; links to
+"#a-heading" scroll there themselves. Pictures load from `baseDir`.
+`key` tells views apart (each keeps where it is scrolled to). Arabic
+(Hebrew...) reads right to left: a paragraph, a list item or a quote
+whose first words are Arabic has its bullet, number or bar at the
+right, and such a table its first column at the right.
+
+```nim
+proc markdown*(md: string; baseDir = ""; w = 0): MdEvent {.discardable.}
+```
+
+Markdown flowing in the layout at its natural height (in a page that
+scrolls, a card, a dialog). See `markdownView` for a framed, scrolling
+view.
+
+```nim
+proc mdPlainText*(md: string): string
+```
+
+Markdown as it is read out: the words, without its marks (`#`, `**`,
+backticks, a link's address).
+
+```nim
+proc markdownJump*(key, anchor: string)
+```
+
+The `markdownView` of `key` shows the heading `anchor` ("the-glass-look", as in a link's
+"#the-glass-look") at its top when it is next drawn -- a link from another page to a
+heading of this one; "" its top.
+
+## richEdit, richToolbar
+
+A rich text editor (bold, italic, colors, sizes, lists, quotes, links, alignment) with its tool bar; it reads and writes HTML (`richFromHtml`, `toHtml`) and checks spelling where the system can. From `retroui/richedit`.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![richEdit, richToolbar, normal](../controls/richedit-normal.png) | ![richEdit, richToolbar, touch screen](../controls/richedit-touch-screen.png) | ![richEdit, richToolbar, dark scheme](../controls/richedit-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![richEdit, richToolbar, keyboard focus](../controls/richedit-keyboard-focus.png) |
+
+```nim
+var letterDoc = richFromHtml("<p>Dear <b>Maryam</b>,</p><p>The new <i>price list</i> is " &
+    "<span style=\"color:#c00000\">ready</span>:</p>" &
+    "<ul><li>Rooms</li><li>Food</li></ul><p>Sultan</p>")
+
+richToolbar(letterDoc)
+richEdit(letterDoc, height = 180)
+```
+
+**API**
+
+```nim
+proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
+               enabled = true): bool {.discardable.}
+```
+
+The rich text editor, `height` pixels high (-1: the height left in the
+window), bound to `d`: true when its text (or its formatting) changed
+this frame. `placeholder` shows while it is empty; `key` tells editors
+of the same document apart. Its menu (a right click, a long press):
+Undo, Cut, Copy, Paste, Link, Select all. In a right-to-left
+interface each paragraph keeps its own direction (Arabic at the right,
+English at the left), not mirrored with the frame.
+
+```nim
+proc richToolbar*(d: var RichDoc; compact = false)
+```
+
+A row of formatting buttons for `d`'s editor: bold, italic, underline,
+strikethrough, monospace, the text color and size, bullets, numbers,
+a quote, indents, alignment, a link (asked for in a small dialog) and
+plain text again; pressed for what the caret has. `compact` (phones):
+the most used ones, the rest in a "more" menu.
+
+```nim
+proc richFromHtml*(html: string): RichDoc
+```
+
+A document from a mail's HTML: paragraphs (p, div, br), bold, italic,
+underline, strike, font and span styles (color, size, weight, family),
+links, lists (nested), quotes, headings, preformatted text; anything
+else gives its text, scripts and styles nothing. Never raises.
+
+```nim
+proc richDoc*(text = ""): RichDoc
+```
+
+A document of plain `text`: a paragraph for each of its lines.
+
+```nim
+proc toHtml*(d: RichDoc): string
+```
+
+The document as clean HTML that mail clients show well: inline styles
+only, `<p style="margin:0">` paragraphs (an empty one `<br>`), `<ul>` /
+`<ol>` lists, `<blockquote>` quotes, `<a href>` links.
+
+```nim
+proc toPlainText*(d: RichDoc): string
+```
+
+The document as plain text (a mail's text/plain part): bullets as
+"- ", numbers as "1. ", quotes as "> ", links as "text <address>".
+
+---
+
+[The guide](../controls.md) · Before: [Maps and 3D](maps-and-3d.md) · Next: [Canvas and reports](canvas-and-reports.md)

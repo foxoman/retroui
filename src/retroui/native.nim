@@ -910,12 +910,7 @@ proc prefsOfGnome(o: string): SystemPrefs =
   if l.len >= 2: result.textScale = (try: clamp(parseFloat(l[1].strip), 0.5, 3.0) except ValueError: 1.0)
   if l.len >= 3: result.highContrast = l[2].strip == "true"
 
-proc systemPrefs*(): SystemPrefs =
-  ## The user's settings for every app: less movement, high contrast,
-  ## larger text -- Windows' and macOS's accessibility settings, GNOME's,
-  ## Android's, iOS's, a browser's (`prefers-reduced-motion`,
-  ## `prefers-contrast`). Asked at most every 10 seconds; the kit's own
-  ## glides follow them when the app starts (`smoothScrolling`).
+proc askedPrefs(): SystemPrefs =
   when defined(wasm):
     let a = systemCall("prefs", "").split(' ')
     var p = SystemPrefs(textScale: 1.0)
@@ -992,6 +987,39 @@ proc systemPrefs*(): SystemPrefs =
       discard
     prefsCache = (now, p)
     p
+
+proc systemPrefs*(): SystemPrefs =
+  ## The user's settings for every app: less movement, high contrast, less
+  ## transparency, larger text -- Windows' and macOS's accessibility
+  ## settings, GNOME's, Android's, iOS's, a browser's
+  ## (`prefers-reduced-motion`, `prefers-contrast`). Asked at most every 10
+  ## seconds; `app` follows them from the start (`smoothScrolling`,
+  ## `glassSolid`, `setTextScale`, `followSystemContrast`).
+  ## `RETRO_SYSTEM_CONTRAST=1` (or `0`) says high contrast on any system, for
+  ## a test or a screenshot.
+  result = askedPrefs()
+  let forced = getEnv("RETRO_SYSTEM_CONTRAST")
+  if forced.len > 0: result.highContrast = forced notin ["0", "false", "no", "off"]
+
+proc pageLink*(): string =
+  ## In a browser (an app made with `retroweb`): what the page's address says after its "#" --
+  ## the place in the app it was opened at (a link someone shared, "docs/hig.md"), and where
+  ## Back and Forward took it since (read it each frame: it changes with them). "" elsewhere.
+  when defined(wasm): systemCall("page.hash", "")
+  else: ""
+
+proc pageUrl*(path: string): string =
+  ## In a browser: the whole address of `path` beside the page -- another app of the same site
+  ## ("atelier/"), a file of the page's own. "" elsewhere.
+  when defined(wasm): systemCall("page.url", path)
+  else: discard path
+
+proc setPageLink*(link: string; step = true) =
+  ## In a browser: `link` after the page's "#", the place the app is at now -- a link to it can
+  ## be copied and shared, and the browser's Back comes back to it (`step`; false: the address
+  ## changed in place, no step for Back). Nothing elsewhere.
+  when defined(wasm): discard systemCall("page.sethash", (if step: "1 " else: "0 ") & link)
+  else: discard link
 
 proc openSettings*(kind = ""): bool {.discardable.} =
   ## Opens the system's settings: `kind` "" (the main page), "wifi",

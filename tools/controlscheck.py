@@ -13,6 +13,7 @@ guide shows it (tools/shots.nim) or it is put here with a reason.
     python3 tools/controlscheck.py --list     (also every name and where it is)
 """
 
+import glob
 import os
 import re
 import sys
@@ -246,25 +247,33 @@ def exported(path):
     return out
 
 
+def guide_pages(md_path):
+    """The guide: its contents page and a page for each part (docs/guide/)."""
+    return [md_path] + sorted(glob.glob(os.path.join(os.path.dirname(md_path), "guide", "*.md")))
+
+
 def shown(md_path):
     """The names whose signature is shown in a code block of the guide."""
     names = set()
-    in_code = False
-    with open(md_path, encoding="utf-8") as f:
-        for line in f:
-            if line.startswith("```"):
-                in_code = not in_code
-                continue
-            if in_code:
-                m = DECL.match(line)
-                if m:
-                    names.add(m.group(2).strip("`"))
+    for page in guide_pages(md_path):
+        in_code = False
+        with open(page, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("```"):
+                    in_code = not in_code
+                    continue
+                if in_code:
+                    m = DECL.match(line)
+                    if m:
+                        names.add(m.group(2).strip("`"))
     return names
 
 
 def mentioned(md_path):
-    with open(md_path, encoding="utf-8") as f:
-        text = f.read()
+    text = ""
+    for page in guide_pages(md_path):
+        with open(page, encoding="utf-8") as f:
+            text += f.read()
     return set(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)", text)) | shown(md_path)
 
 

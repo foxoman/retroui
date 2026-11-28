@@ -315,7 +315,7 @@ proc attrLen*(v: string): Len =
 # ---- declarations ---------------------------------------------------------------------------
 
 type
-  Prop* = enum
+  CssProp* = enum
     ## The properties read.
     pUnknown, pDisplay, pColor, pBackground, pBackgroundColor, pFontSize, pFontWeight,
     pFontStyle, pFontFamily, pFont, pTextDecoration, pTextAlign, pVerticalAlign,
@@ -338,7 +338,7 @@ type
 
   Decl* = object
     ## A declaration: a property and its value (lower case, trimmed).
-    prop*: Prop                ## which property
+    prop*: CssProp                ## which property
     val*: string               ## its value
     important*: bool           ## `!important`
 
@@ -746,7 +746,7 @@ type
     ## How an element is laid out.
     dsInline, dsBlock, dsInlineBlock, dsListItem, dsTable, dsInlineTable, dsRowGroup,
     dsRow, dsCell, dsCaption, dsColumn, dsColumnGroup, dsNone
-  TextAlign* = enum
+  CssTextAlign* = enum
     ## Where lines go (start: left, or right in a right-to-left paragraph).
     taStart, taLeft, taRight, taCenter, taEnd
   VAlign* = enum
@@ -762,7 +762,7 @@ type
     ## A list item's marker.
     lsDisc, lsCircle, lsSquare, lsDecimal, lsLowerAlpha, lsUpperAlpha, lsLowerRoman,
     lsUpperRoman, lsNone
-  Dir* = enum
+  CssDir* = enum
     ## The direction of the text (auto: from its first letter).
     dirAuto, dirLtr, dirRtl
   LineH* = enum
@@ -772,10 +772,10 @@ type
     ## How a box lays out its children: one under another (and lines of
     ## words), in a row or a column of flexible boxes, in a grid.
     bfNormal, bfFlex, bfGrid
-  FlexJustify* = enum
+  CssFlexJustify* = enum
     ## justify-content: where a flexible row's boxes go when they leave room.
     fjStart, fjEnd, fjCenter, fjBetween, fjAround, fjEvenly
-  FlexAlign* = enum
+  CssFlexAlign* = enum
     ## align-items, align-self: where a box sits across its row (stretched to
     ## the row's height, at its top or bottom, in its middle); auto: as its
     ## container says.
@@ -806,13 +806,13 @@ type
     bold*, italic*, mono*: bool    ## its text's look
     serif*: bool                   ## a serif family (FreeSerif)
     underline*, strike*: bool      ## ... lines through or under it
-    align*: TextAlign          ## text-align
+    align*: CssTextAlign          ## text-align
     alignBlocks*: bool         ## (an align attribute, <center>: blocks with a width follow it)
     lhKind*: LineH             ## its line height: normal, a factor, pixels
     lhVal*: float32            ## ... the factor or the pixels
     white*: WhiteSpace         ## white space
     transform*: Transform      ## capitals
-    dir*: Dir                  ## direction (and the `dir` attribute)
+    dir*: CssDir                  ## direction (and the `dir` attribute)
     invisible*: bool           ## visibility: hidden (takes room, not drawn)
     listStyle*: ListStyle      ## list-style-type: its items' markers
     listDepth*: int16          ## lists around it
@@ -840,9 +840,9 @@ type
     column*: bool              ## flex-direction: column
     reverse*: bool             ## ... row-reverse, column-reverse
     wrap*: bool                ## flex-wrap: wrap
-    justify*: FlexJustify          ## justify-content
-    alignItems*: FlexAlign         ## align-items (its children's place across a row)
-    alignSelf*: FlexAlign          ## align-self (its own; auto: its container's)
+    justify*: CssFlexJustify          ## justify-content
+    alignItems*: CssFlexAlign         ## align-items (its children's place across a row)
+    alignSelf*: CssFlexAlign          ## align-self (its own; auto: its container's)
     gapRow*, gapCol*: Len      ## row-gap, column-gap (gap)
     grow*, shrink*: float32    ## flex-grow, flex-shrink
     basis*: Len                ## flex-basis (auto: its width, else its content's)
@@ -1642,7 +1642,7 @@ proc tagDefaults(n: HNode; st: var CStyle; parent: CStyle) =
   of "summary", "dt", "legend": st.bold = t != "dt"
   else: discard
 
-proc alignOf(v: string): TextAlign =
+proc alignOf(v: string): CssTextAlign =
   case v.strip.toLowerAscii
   of "left": taLeft
   of "right": taRight

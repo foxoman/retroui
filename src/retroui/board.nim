@@ -80,7 +80,7 @@ type
     ahNone = "none", ahArrow = "arrow", ahTriangle = "triangle", ahDot = "dot",
     ahDiamond = "diamond", ahSquare = "square", ahBar = "bar"
 
-  Terminal* = object
+  ArrowEnd* = object
     ## An arrow's end: a point of the page, or held by a shape.
     x*, y*: float            ## where (page units; also where it was, bound)
     bound*: int              ## the shape it holds on to (0: none)
@@ -107,11 +107,11 @@ type
     text*: string            ## a label, a note's, a text's, a frame's name
     scale*: float            ## how big its words are, times its size's (1)
     autoSize*: bool          ## text: as wide as its words (else wrapped in `w`)
-    pts*: seq[InkPoint]      ## ink: its points (from its box's corner); a line: its handles
+    pts*: seq[FreehandPoint]      ## ink: its points (from its box's corner); a line: its handles
     isPen*: bool             ## ink drawn with a pen (its pressure real)
     closed*: bool            ## ink: closed (ending where it began)
     spline*: bool            ## a line: smooth through its handles
-    t0*, t1*: Terminal       ## an arrow's start and end
+    t0*, t1*: ArrowEnd       ## an arrow's start and end
     bend*: float             ## ... how far its middle is off the straight line
     head0*, head1*: Arrowhead  ## an arrow's or line's heads at its start and end
     locked*: bool            ## left out when shapes are picked (`topShapeAt` by default, `shapesIn`)
@@ -330,14 +330,14 @@ proc newShape*(b: Board; kind: ShapeKind; x, y, w, h: float): Shape =
 # ---- changes, undo and redo ----------------------------------------------------------------
 
 var
-  undoBudget* = 16 * 1024 * 1024
+  boardUndoBudget* = 16 * 1024 * 1024
     ## About how many bytes the steps to undo may keep (the oldest go first;
     ## 300 steps at most).
   drawingBudget* = 32 * 1024 * 1024
     ## About how many bytes the drawings kept may take (all made again when
     ## more).
 
-proc shapeCost(s: Shape): int {.inline.} = 200 + s.text.len + s.pts.len * sizeof(InkPoint) + s.image.len
+proc shapeCost(s: Shape): int {.inline.} = 200 + s.text.len + s.pts.len * sizeof(FreehandPoint) + s.image.len
 
 proc addAsset*(b: Board; data: string): string =
   ## Keeps a picture's bytes in the board (once: the same bytes, the same
@@ -395,7 +395,7 @@ proc commit*(b: Board) =
   b.undoCost += c.cost
   # (the oldest steps go: 300 at most, and no more bytes than the budget)
   var drop = 0
-  while drop < b.undos.len - 1 and (b.undos.len - drop > 300 or b.undoCost > undoBudget):
+  while drop < b.undos.len - 1 and (b.undos.len - drop > 300 or b.undoCost > boardUndoBudget):
     b.undoCost -= b.undos[drop].cost
     inc drop
   if drop > 0: b.undos = b.undos[drop .. ^1]
@@ -850,7 +850,7 @@ proc segHit(a, b, c, d: V): (bool, float) =
   let u = ((c.x - a.x) * r[1] - (c.y - a.y) * r[0]) / den
   if t >= 0 and t <= 1 and u >= 0 and u <= 1: (true, t) else: (false, 0.0)
 
-proc terminalPoint*(b: Board; t: Terminal; other: V; gap = 0.0): V =
+proc terminalPoint*(b: Board; t: ArrowEnd; other: V; gap = 0.0): V =
   ## Where an arrow's end is: its point; or on the shape it holds -- that
   ## point of it, or where the line from `other` toward its middle meets its
   ## edge (`gap` short of it).
@@ -875,7 +875,7 @@ proc elbowPath*(b: Board; s: Shape): seq[V] =
   ## An elbow arrow's line: across and down at right angles, its ends on the
   ## sides of the shapes it holds, facing each other.
   let gap = strokeWidths[s.size] + 3
-  proc endOf(t: Terminal): tuple[held: bool; box: Box; p: V] =
+  proc endOf(t: ArrowEnd): tuple[held: bool; box: Box; p: V] =
     if t.bound != 0:
       let o = b.find(t.bound)
       if o != nil:
@@ -1170,7 +1170,7 @@ proc styledStroke*(pts: seq[V]; width: float; closed: bool; dash: BoardDash; see
     # (it goes on a little past its start, as a pen closing a shape does)
     if closed and ws.len > 3:
       for k in 1 .. min(2, ws.high): ws.add ws[k]
-    var ink: seq[InkPoint]
+    var ink: seq[FreehandPoint]
     # (a slow wobble across the line: random offsets every so often, eased
     # between; the pressure too -- round a closed outline they come back to
     # where they began, so it meets itself)
@@ -1620,7 +1620,7 @@ proc buildDrawing(b: Board; s: Shape): Drawing =
   case s.kind
   of skDraw, skHighlight:
     let hl = s.kind == skHighlight
-    var pts: seq[InkPoint]
+    var pts: seq[FreehandPoint]
     for p in s.pts:
       let q = s.toPage(p.x.float, p.y.float)
       pts.add (float32(q.x), float32(q.y), p.p)
@@ -2157,10 +2157,10 @@ proc fitInk*(s: var Shape) =
 
 # ---- snapping ----------------------------------------------------------------------------------
 
-type Guide* = tuple[x0, y0, x1, y1: float]
+type SnapLine* = tuple[x0, y0, x1, y1: float]
   ## A line to show where something snapped (page units).
 
-proc snapBox*(b: Board; box: Box; skip: openArray[int]; tol: float): tuple[dx, dy: float; guides: seq[Guide]] =
+proc snapBox*(b: Board; box: Box; skip: openArray[int]; tol: float): tuple[dx, dy: float; guides: seq[SnapLine]] =
   ## How far to move `box` so its edges or middle line up with another
   ## shape's (within `tol`), and the lines that show it.
   let sk = toHashSet(skip)
@@ -2222,8 +2222,8 @@ proc noteShape*(b: Board; x, y: float; text = ""): Shape =
 proc arrowShape*(b: Board; x0, y0, x1, y1: float): Shape =
   ## An arrow from one page point to another.
   result = b.newShape(skArrow, min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
-  result.t0 = Terminal(x: x0, y: y0)
-  result.t1 = Terminal(x: x1, y: y1)
+  result.t0 = ArrowEnd(x: x0, y: y0)
+  result.t1 = ArrowEnd(x: x1, y: y1)
   result.dash = bdDraw
 
 # ---- groups ------------------------------------------------------------------------------------
@@ -2519,8 +2519,8 @@ proc addConnected*(b: Board; id: int; dx, dy: int): tuple[shape, arrow: int] =
   ar.size = look.size
   ar.roughness = look.roughness
   ar.elbow = shifted
-  ar.t0 = Terminal(bound: id, nx: 0.5, ny: 0.5)
-  ar.t1 = Terminal(bound: nid, nx: 0.5, ny: 0.5)
+  ar.t0 = ArrowEnd(bound: id, nx: 0.5, ny: 0.5)
+  ar.t1 = ArrowEnd(bound: nid, nx: 0.5, ny: 0.5)
   (nid, b.addShape(ar))
 
 proc findText*(b: Board; query: string): seq[tuple[page, id: int]] =
@@ -2613,7 +2613,7 @@ proc shapeFrom*(j: JsonNode): Shape =
   for (k, t) in [("start", addr result.t0), ("end", addr result.t1)]:
     let n = j{k}
     if n != nil:
-      t[] = Terminal(x: n{"x"}.getFloat, y: n{"y"}.getFloat, bound: n{"bound"}.getInt, nx: n{"nx"}.getFloat,
+      t[] = ArrowEnd(x: n{"x"}.getFloat, y: n{"y"}.getFloat, bound: n{"bound"}.getInt, nx: n{"nx"}.getFloat,
                      ny: n{"ny"}.getFloat, precise: n{"precise"}.getBool)
   result.bend = j{"bend"}.getFloat
   result.head0 = enumOf(j, "headStart", ahNone)

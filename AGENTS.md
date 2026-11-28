@@ -403,7 +403,21 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   does that reaches outside itself -- ending a process, following feeds
   without end -- is not done under random input (`smokeOn()`): the soak
   runs for an hour on GitHub with a real network and real processes.
-- `docs/controls.md` -- every control with pictures, made by `tools/shots.nim`.
+- `docs/controls.md` -- every control with pictures, made by `tools/shots.nim`:
+  the guide's start and contents, its parts each a page of `docs/guide/` (one
+  page of half a megabyte is more than GitHub shows). Both are made whole by
+  `tools/shots.nim`; never edit them by hand.
+- `examples/site.nim` -- the kit's site, made with the kit: the read-me, the
+  guide, the syntax, the guidelines, the tutorials, what is new, as they are
+  in the repository (a tree beside the page on a desktop, a tab bar on a
+  phone; a page's place in the address on the web: `pageLink`,
+  `setPageLink`). `sh tools/site.sh` builds it for GitHub Pages with its pages
+  as its files (`--lazy-files`), its own words under it for search engines
+  (`docs/pages/site.html`, `site-head.html`), Retro Atelier and the Gallery
+  beside it; `tests/web/site.js` tries it in a browser (`tests/web/run.sh`).
+  A page added to the docs is in it by itself when the contents link it (the
+  guide's from `docs/controls.md`, the lessons' from `tutorials/README.md`);
+  another page of the repository goes into its `Pages`.
 - `docs/hig.md` -- the Retro UI Interface Guidelines: how an app behaves on
   the desktop (Classic and Windows 95's additions) and on the phone (Gloss),
   and the glass of both; each rule says what the kit does by itself and the
@@ -420,8 +434,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lock, motion, picture in picture, drag and drop with other apps, and
   purchases. Android through `tools/android/RetroDevice.java` (Play Billing
   by reflection only: the app brings the library, the kit has none of
-  Google's), iOS and macOS through the Objective-C runtime (`native`:
-  classes made at run time for delegates, global blocks for LAContext).
+  Google's; the biometric sheet of Android 9 and later through
+  `RetroBiometric.java`, built against `tools/android/stubs` -- classes of
+  later Androids, never put in the APK), iOS and macOS through the
+  Objective-C runtime (`native`: classes made at run time for delegates,
+  global blocks for LAContext). On Wayland `bringForward` comes forward with
+  the token the launcher gave a second copy (`activateApp`, the driver's
+  xdg_activation_v1).
   Every call answers on every system: false, `laUnavailable`, `ssUnavailable`.
 - `retroui/persist`, `retroui/nif`, `retroui/appstate` -- persistent
   collections (their counts are not atomic: a version goes to another
@@ -576,8 +595,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 4. Before a release, run the tests under the sanitizers too (the command
    is at the top of `tests/lsan.supp`); a leak found goes into
    `test_hardening`. Also `python3 tools/returncheck.py`,
-   `python3 tools/writecheck.py`, `python3 tools/addcheck.py` and `python3 tools/arabiccheck.py`
-   (all on GitHub too), `nimble fuzz`,
+   `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/arabiccheck.py`
+   and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
+   constant or variable under one name in two of them -- a new one takes a name of its own,
+   `PBox` beside Board's `Box`) (all on GitHub too), `nimble fuzz`,
    `sh tests/run32.sh` (and `RETRO32_UBSAN=1`), and the checks of what
    changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`,
    `tests/kiosk/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones

@@ -57,7 +57,7 @@ type
     agent*: string        ## your app's name and how to reach you (OpenStreetMap's rule)
     profile*: string      ## routes: "car" (default), "bike", "foot", "truck"
 
-  Place* = object
+  GeoPlace* = object
     ## A place found.
     name*: string         ## its address or name, as the service writes it
     lat*, lon*: float
@@ -81,7 +81,7 @@ type
 
   PlacesAnswer* = object
     ok*: bool
-    places*: seq[Place]
+    places*: seq[GeoPlace]
     error*: string        ## why not (no network, a wrong key...)
 
   RouteAnswer* = object
@@ -298,11 +298,11 @@ proc bdToGcj*(p: LatLon): LatLon =
 # ---- GeoJSON --------------------------------------------------------------------------
 
 type
-  GeoKind* = enum
+  FeatureKind* = enum
     gkPoint, gkLine, gkPolygon
   GeoFeature* = object
     ## A thing of a GeoJSON file: a point, a line or an area (with its holes).
-    kind*: GeoKind
+    kind*: FeatureKind
     points*: seq[LatLon]          ## gkPoint: one; gkLine: the line; gkPolygon: its outline
     holes*: seq[seq[LatLon]]      ## gkPolygon: what is cut out of it
     properties*: JsonNode         ## what the file says of it ({} none)
@@ -496,13 +496,13 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
   let j = try: parseJson(body) except CatchableError:
     return PlacesAnswer(error: "the answer is not JSON")
   result.ok = true
-  proc geoFeatures(j: JsonNode; nameKeys: openArray[string]): seq[Place] =
+  proc geoFeatures(j: JsonNode; nameKeys: openArray[string]): seq[GeoPlace] =
     let fs = j{"features"}
     if fs == nil or fs.kind != JArray: return
     for f in fs:
       let c = f{"geometry"}{"coordinates"}
       if c == nil or c.kind != JArray or c.len < 2: continue
-      var p = Place(lon: fnum(c[0]), lat: fnum(c[1]))
+      var p = GeoPlace(lon: fnum(c[0]), lat: fnum(c[1]))
       let pr = f{"properties"}
       for k in nameKeys:
         var n = pr
@@ -524,7 +524,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
     if j.kind == JObject and j.hasKey("error"):
       result = PlacesAnswer(error: j["error"].getStr($j["error"])); return
     for e in arr:
-      var p = Place(name: e{"display_name"}.getStr, lat: fnum(e{"lat"}), lon: fnum(e{"lon"}),
+      var p = GeoPlace(name: e{"display_name"}.getStr, lat: fnum(e{"lat"}), lon: fnum(e{"lon"}),
                     kind: e{"type"}.getStr(e{"addresstype"}.getStr))
       let bb = e{"boundingbox"}
       if bb != nil and bb.kind == JArray and bb.len == 4:
@@ -546,7 +546,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
       result = PlacesAnswer(error: st & (if j{"error_message"} != nil: ": " & j["error_message"].getStr else: "")); return
     for e in j{"results"}.getElems:
       let loc = e{"geometry"}{"location"}
-      var p = Place(name: e{"formatted_address"}.getStr, lat: fnum(loc{"lat"}), lon: fnum(loc{"lng"}))
+      var p = GeoPlace(name: e{"formatted_address"}.getStr, lat: fnum(loc{"lat"}), lon: fnum(loc{"lng"}))
       let types = e{"types"}
       if types != nil and types.len > 0: p.kind = types[0].getStr
       let vp = e{"geometry"}{"viewport"}
@@ -569,7 +569,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
   of gpHere:
     for e in j{"items"}.getElems:
       let pos = e{"position"}
-      var p = Place(name: e{"title"}.getStr(e{"address"}{"label"}.getStr), lat: fnum(pos{"lat"}),
+      var p = GeoPlace(name: e{"title"}.getStr(e{"address"}{"label"}.getStr), lat: fnum(pos{"lat"}),
                     lon: fnum(pos{"lng"}), kind: e{"resultType"}.getStr,
                     country: e{"address"}{"countryCode"}.getStr)
       let mv = e{"mapView"}
@@ -587,7 +587,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
   of gpTomTom:
     for e in j{"results"}.getElems:
       let pos = e{"position"}
-      var p = Place(name: e{"address"}{"freeformAddress"}.getStr(e{"poi"}{"name"}.getStr),
+      var p = GeoPlace(name: e{"address"}{"freeformAddress"}.getStr(e{"poi"}{"name"}.getStr),
                     lat: fnum(pos{"lat"}), lon: fnum(pos{"lon"}), kind: e{"type"}.getStr,
                     country: e{"address"}{"countryCode"}.getStr)
       let vp = e{"viewport"}
@@ -599,7 +599,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
     for e in j{"addresses"}.getElems:
       let ps = e{"position"}.getStr.split(',')
       if ps.len == 2:
-        result.places.add Place(name: e{"address"}{"freeformAddress"}.getStr,
+        result.places.add GeoPlace(name: e{"address"}{"freeformAddress"}.getStr,
                                 lat: (try: parseFloat(ps[0]) except ValueError: 0.0),
                                 lon: (try: parseFloat(ps[1]) except ValueError: 0.0),
                                 country: e{"address"}{"countryCode"}.getStr)
@@ -614,7 +614,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
     if j{"error"} != nil: result = PlacesAnswer(error: j["error"]{"message"}.getStr("an error")); return
     for e in j{"candidates"}.getElems:
       let loc = e{"location"}
-      var p = Place(name: e{"address"}.getStr, lat: fnum(loc{"y"}), lon: fnum(loc{"x"}),
+      var p = GeoPlace(name: e{"address"}.getStr, lat: fnum(loc{"y"}), lon: fnum(loc{"x"}),
                     kind: e{"attributes"}{"Addr_type"}.getStr)
       let ex = e{"extent"}
       if ex != nil:
@@ -622,7 +622,7 @@ proc readPlaces*(provider: GeoProvider; body: string): PlacesAnswer =
       result.places.add p
     if j{"address"} != nil and j{"location"} != nil:
       let a = j["address"]
-      result.places.add Place(name: a{"LongLabel"}.getStr(a{"Match_addr"}.getStr),
+      result.places.add GeoPlace(name: a{"LongLabel"}.getStr(a{"Match_addr"}.getStr),
                               lat: fnum(j["location"]{"y"}), lon: fnum(j["location"]{"x"}),
                               country: a{"CountryCode"}.getStr)
   else:

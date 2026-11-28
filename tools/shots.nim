@@ -908,7 +908,7 @@ window left with a text box focused runs no frames.
 """)
 
 example("edit", "edit",
-        "A one-line text box bound to a `string`: true when the text changed. `password` hides it, `readOnly` lets it be selected and copied only.",
+        "A one-line text box bound to a `string`: true when the text changed. `password` hides it, `readOnly` lets it be selected and copied only. A double click chooses a word (held, the choice grows by words); on a touch screen what a finger chose has a handle at each end, dragged to move that end, and a finger held on a word chooses it with its menu.",
         320, 90, ["edit", "editAt"], input4):
   var name = "Sultan"
   var secret = "hunter2"
@@ -2074,7 +2074,7 @@ do:
 opts(looks = phoneLooks, both = true)
 
 example("swiperow", "swipeRow",
-        "A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time.",
+        "A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time. In an `editTableGroup` being edited it is edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip.",
         360, 130, ["swipeRow", "SwipeHit"], @[ssNormal, ssTouch, ssDark, ssFocused]):
   var inbox = @["Al Noor Trading", "Sohar Port"]
 do:
@@ -2152,7 +2152,7 @@ opts(looks = phoneLooks)
 
 
 example("edittable", "editTableGroup, tableMoved",
-        "A list an Edit button puts in edit mode: a red minus before each row -- tapped, a Delete button at its end, tapped, the row's `deleted` --, and a grip at its end to drag it to another place (`tableMoved` says from where to where). The bar's Edit becomes Done.",
+        "A list an Edit button puts in edit mode: a red minus before each row -- tapped, a Delete button at its end, tapped, the row's `deleted` --, and a grip at its end to drag it to another place (`tableMoved` says from where to where). The bar's Edit becomes Done. Its rows: `tableRow`, `checkRow`, `swipeRow`.",
         360, 230, ["editTableGroup", "tableMoved", "TableHit"], std3):
   var groceries = @["Milk", "Bread", "Eggs"]
   var editingList = true
@@ -2886,8 +2886,8 @@ example("webview", "webView, webRun, webPost",
     label ev.title                # (an answer of webRun: ev.results)
 
 example("markdownview", "markdownView, markdown",
-        "Markdown: headings, emphasis, code, lists, task lists (a click ticks them: `toggleTask`), tables, quotes and links -- right to left where they are in Arabic. Screen readers read its words (`mdPlainText`).",
-        420, 230, ["markdownView", "markdown", "mdPlainText"], focus4):
+        "Markdown: headings, emphasis, code, lists, task lists (a click ticks them: `toggleTask`), tables, quotes and links -- right to left where they are in Arabic. Screen readers read its words (`mdPlainText`). A link to a heading of the page (\"#the-heading\", as GitHub names headings) glides there; another link is returned, for the app to follow -- `markdownJump(key, anchor)` shows a heading of the page next drawn (a link from another page): the kit's own site (`examples/site.nim`) is pages read so.",
+        420, 230, ["markdownView", "markdown", "mdPlainText", "markdownJump"], focus4):
   markdownView("# Notes\n\nSome **bold**, *italic* and `code`.\n\n" &
                "- [x] Invoices sent\n- [ ] Stock count\n\n" &
                "| Item | Qty |\n|---|--:|\n| Paper | 10 |\n| Ink | 2 |\n", height = 210)
@@ -3102,7 +3102,7 @@ example("device", "takeLink, askUnlock, motion, pictureInPicture, the store",
 opts(noPicture = "The sheets are the system's own: a fingerprint, a face, the PIN; the rest has no picture.")
 
 example("appstate", "keepState, restoreState, NIF, persistent collections",
-        "An app's state kept across its ends (`retroui/appstate`): `restoreState(name, default)` at the start, `keepState(name, v)` in the frame -- written as NIF when the app goes to the background or ends, so a phone that ended it meanwhile brings the user back where they were. `toNif`, `fromNif`, `saveNif`, `loadNif` (`retroui/nif`) write and read any value as NIF, Nim's own format. `PVec`, `PMap`, `PSet`, `Rope`, `Box` (`import retroui/persist`: not brought by `import retroui`): collections whose versions share what they didn't change -- undo steps, last frame's list -- and `diff` finds what changed in a few steps.",
+        "An app's state kept across its ends (`retroui/appstate`): `restoreState(name, default)` at the start, `keepState(name, v)` in the frame -- written as NIF when the app goes to the background or ends, so a phone that ended it meanwhile brings the user back where they were. `toNif`, `fromNif`, `saveNif`, `loadNif` (`retroui/nif`) write and read any value as NIF, Nim's own format. `PVec`, `PMap`, `PSet`, `Rope`, `PBox` (`retroui/persist`): collections whose versions share what they didn't change -- undo steps, last frame's list -- and `diff` finds what changed in a few steps.",
         380, 90, ["keepState", "restoreState", "writeStates", "forgetState", "toNif", "fromNif", "saveNif",
                   "loadNif", "parseNif", "PVec", "PMap", "PSet", "Rope", "Box", "diff", "vecBuilder", "mapBuilder"], std3):
   label "(nothing to see: the state is kept as NIF)"
@@ -3287,8 +3287,11 @@ Dark, OLED Black, High Contrast, Midnight, Amber, Green Screen, Graphite,
 Dusk and Night Notes are the dark schemes (`themeIsDark`); in them the pixel icons are drawn as their
 line twins, in the text's color (`setIconStyle`), and `codeEdit` colors
 code in brighter tones on its dark field. High Contrast and High
-Contrast White are for people who need every edge clear
-(`systemPrefs().highContrast` says the system asks for it).
+Contrast White are for people who need every edge clear: while the system
+asks for high contrast (`systemPrefs().highContrast`) the app is in them by
+itself -- white on black, or black on white in a light system -- and the
+user's own colors come back when it no longer does (`followSystemContrast`,
+`contrastFollowed`).
 To follow the system: `if systemDarkMode(): ui.theme = Dark`. OLED Black is
 true black, for phones whose pixels are off where it is black.
 
@@ -3340,7 +3343,9 @@ the system still does the rest: drag the title bar to move the window (Aero
 Snap on Windows), the border or the grip to size it (a finger takes the grip
 too), a double click to maximize it, Alt+Space for the control menu.
 `resizable = false` keeps the window's size: no sizing border, no maximize
-button, no grip, and the system's frame the same.
+button, no grip, and the system's frame the same. The window opens where the
+user left it the last time, as big, and maximized if it was
+(`windowPlaceKept`; Wayland's compositors place windows themselves).
 
 **The title bars' buttons** are Windows 95's, _ □ X: minimize, maximize
 (restore) and close, the close button a little apart. The 3.1 frame, the
@@ -4163,30 +4168,36 @@ proc main() =
     removeDir(sampleRoot)
     return
   let api = readApi()
-  var used = initCountTable[string]()
   var count = 0
-  var body = ""
-  var contents = ""
   var pictures = initTable[string, string]()
   for s in shots:
     if s.inline: pictures[s.name] = pictureTables(s, outDir, count)
+  # (each part a page of its own in docs/guide/ -- one page of them all was more than GitHub
+  # shows --, its headings' anchors its own; docs/controls.md the contents of them all)
+  type GuidePage = object
+    title, file, body: string
+    entries: seq[tuple[title, anchor: string]]
+  var guide: seq[GuidePage]
   for p in parts:
-    let pslug = slug(p.title, used)
-    body.add "## " & p.title & "\n\n"
-    var entries: seq[string]
+    var used = initCountTable[string]()
+    var pg = GuidePage(title: p.title)
+    pg.file = slug(p.title, used) & ".md"
+    var body = ""
+    proc headingsOf(text: string; pg: var GuidePage; used: var CountTable[string]) =
+      var inCode = false
+      for l in text.splitLines:
+        if l.startsWith("```"): inCode = not inCode
+        if not inCode and l.startsWith("### "):
+          pg.entries.add (l[4 .. ^1], slug(l[4 .. ^1], used))
     if p.intro.len > 0:
       var intro = p.intro.strip
       for name, pics in pictures:
         intro = intro.replace("{{pictures:" & name & "}}", pics.strip)
-      var inCode = false
-      for l in intro.splitLines:
-        if l.startsWith("```"): inCode = not inCode
-        if not inCode and l.startsWith("### "):
-          entries.add "[" & l[4 .. ^1] & "](#" & slug(l[4 .. ^1], used) & ")"
+      headingsOf(intro, pg, used)
       body.add intro & "\n\n"
     for s in shots:
       if s.part != p.title or s.inline: continue
-      entries.add "[" & s.title & "](#" & slug(s.title, used) & ")"
+      pg.entries.add (s.title, slug(s.title, used))
       body.add section(s, api, outDir, count)
     if p.outro.len > 0:
       var outro = p.outro.strip
@@ -4199,32 +4210,100 @@ proc main() =
           sigs.add "```nim\n" & d.sig & "\n```\n\n"
           if d.doc.len > 0: sigs.add docText(d.doc) & "\n\n"
         outro = outro[0 ..< at] & sigs.strip & outro[e + 2 .. ^1]
-      var inCode = false
-      for l in outro.splitLines:
-        if l.startsWith("```"): inCode = not inCode
-        if not inCode and l.startsWith("### "):
-          entries.add "[" & l[4 .. ^1] & "](#" & slug(l[4 .. ^1], used) & ")"
+      headingsOf(outro, pg, used)
       body.add outro & "\n\n"
-    contents.add "- **[" & p.title & "](#" & pslug & ")**" &
-                 (if entries.len > 0: ": " & entries.join(" · ") else: "") & "\n"
-  let md = "# Retro Nim UI: the guide\n\n" &
-    "Every control of Retro Nim UI, with pictures: what it does, how it looks, an\n" &
+    pg.body = body
+    guide.add pg
+  # (where each anchor is: a link to one on another page goes to that page)
+  var anchorPage = initTable[string, string]()
+  for pg in guide:
+    let top = pg.file[0 ..< pg.file.len - 3]
+    if top notin anchorPage: anchorPage[top] = pg.file
+    for e in pg.entries:
+      if e.anchor notin anchorPage: anchorPage[e.anchor] = pg.file
+  proc relink(text, here, prefix: string): string =
+    ## (links made for one page of docs/ made right for a page in `prefix`: pictures and the
+    ## other docs one folder up, an anchor of another part to its page)
+    var inCode = false
+    for l in text.splitLines(keepEol = true):
+      if l.startsWith("```"):
+        inCode = not inCode
+        result.add l
+        continue
+      if inCode:
+        result.add l
+        continue
+      var o = ""
+      var i = 0
+      while i < l.len:
+        var at = -1
+        var span = false            # (inside `code`: no link there)
+        for j in i ..< l.len - 1:
+          if l[j] == '`': span = not span
+          elif not span and l[j] == ']' and l[j + 1] == '(':
+            at = j
+            break
+        if at < 0:
+          o.add l[i .. ^1]
+          break
+        o.add l[i ..< at + 2]
+        let e = l.find(')', at + 2)
+        if e < 0:
+          o.add l[at + 2 .. ^1]
+          break
+        var t = l[at + 2 ..< e]
+        if t.startsWith("#"):
+          let a = t[1 .. ^1]
+          let pgf = anchorPage.getOrDefault(a, "")
+          if pgf.len > 0 and pgf != here:
+            t = (if prefix.len > 0: "" else: "guide/") & pgf & (if pgf[0 ..< pgf.len - 3] == a: "" else: t)
+        elif prefix.len > 0 and t.len > 0 and ' ' notin t and not t.startsWith("http") and
+             not t.startsWith("mailto:"):
+          t = prefix & t
+        o.add t & ")"
+        i = e + 1
+      result.add o
+  proc levelUp(text: string): string =
+    ## (a part's own page: its "###" headings become "##")
+    var inCode = false
+    for l in text.splitLines(keepEol = true):
+      if l.startsWith("```"): inCode = not inCode
+      if not inCode and l.startsWith("### "): result.add l[1 .. ^1]
+      else: result.add l
+  let guideDir = "docs" / "guide"
+  createDir(guideDir)
+  for f in walkFiles(guideDir / "*.md"): removeFile(f)
+  var contents = ""
+  for i, pg in guide:
+    var nav = "[The guide](../controls.md)"
+    if i > 0: nav.add " · Before: [" & guide[i - 1].title & "](" & guide[i - 1].file & ")"
+    if i < guide.high: nav.add " · Next: [" & guide[i + 1].title & "](" & guide[i + 1].file & ")"
+    let page = "# " & pg.title & "\n\n" & nav & "\n\n" &
+      relink(levelUp(pg.body.strip), pg.file, "../") & "\n\n---\n\n" & nav & "\n"
+    writeFile(guideDir / pg.file, page)
+    contents.add "- **[" & pg.title & "](guide/" & pg.file & ")**" &
+                 (if pg.entries.len > 0:
+                    ": " & pg.entries.mapIt("[" & it.title & "](guide/" & pg.file & "#" & it.anchor & ")").join(" · ")
+                  else: "") & "\n"
+  let intro = "Every control of Retro Nim UI, with pictures: what it does, how it looks, an\n" &
     "example, and its API. Start with [Getting started](#getting-started) and\n" &
     "[Layout](#layout); then look up the controls you need. The pictures show\n" &
     "each control as it is, on a touch screen and in a dark color scheme (some\n" &
     "in more states too), and they are drawn from the very example beside them,\n" &
-    "so they always match the toolkit.\n\n" &
+    "so they always match the toolkit. Each part of the guide is a page of its own.\n\n" &
     "Every control works with the mouse, the keyboard (Tab, F6, the arrows, Space,\n" &
     "Enter, Esc, `&` letters with Alt, the menu key, the wheel), fingers (a tap --\n" &
     "a press just beside a small control is its, as if it were 44 points across --,\n" &
     "a drag to scroll, a long press for the menu, on a word in a text box choosing\n" &
     "it) and screen readers (see\n" &
     "[Screen readers and input methods](#screen-readers-and-input-methods)).\n" &
-    "The [README](../README.md) tells the rest:\n" &
+    "How an app made of them behaves, on the desktop and on the phone, is in\n" &
+    "[the interface guidelines](hig.md); the [README](../README.md) tells the rest:\n" &
     "files, mail, the image editor, the system's own APIs, Android and iOS. The\n" &
     "reference of every module is made by `nimble docs` into `docs/api/`.\n\n" &
-    "-- Sultan Al Isaiee ([@foxoman](https://github.com/foxoman))\n\n" &
-    "## Contents\n\n" & contents & "\n" & body.strip & "\n\n---\n\n" &
+    "-- Sultan Al Isaiee ([@foxoman](https://github.com/foxoman))\n\n"
+  let md = "# Retro Nim UI: the guide\n\n" & relink(intro, "controls.md", "") &
+    "## Contents\n\n" & contents & "\n---\n\n" &
     "This guide and its pictures are made by `tools/shots.nim` (`nimble docs`);\n" &
     "`tools/controlscheck.py` checks that it shows every control.\n"
   writeFile("docs" / "controls.md", md)

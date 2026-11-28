@@ -450,7 +450,7 @@ proc adjustmentData(a: Adjustment): tuple[key, data: string] =
 
 # ---- layer effects ----------------------------------------------------------------------------------
 
-proc patternId(e: Effect): string =
+proc patternId(e: LayerEffect): string =
   ## (a Pattern Overlay's pattern, as the file names it: the same pattern, the same id)
   "retro-" & toHex(uint32(hash(e.pattern) !& hash(e.patternW)))
 
@@ -463,8 +463,8 @@ proc fxOf(e: PsdValue; globalAngle, globalAltitude: int; patterns: seq[PsdPatter
   template px(v: PsdValue; d = 0.0): int = int(round(v.num(d) * scale))
   template angle(x: PsdValue): int =
     (if x["uglg"].flag: globalAngle else: int(round(x["lagl"].num(globalAngle.float))))
-  proc common(x: PsdValue; k: FxKind): Effect =
-    result = Effect(on: x["enab"].flag(true), mode: blendOfEnum(x["Md  "].enumValue),
+  proc common(x: PsdValue; k: FxKind): LayerEffect =
+    result = LayerEffect(on: x["enab"].flag(true), mode: blendOfEnum(x["Md  "].enumValue),
                     opacity: int(round(x["Opct"].num(75))), color: x["Clr "].rgbOf)
     if x["Md  "] == nil: result.mode = if k in {fxOuterGlow, fxInnerGlow}: bmScreen
                                        elif k in {fxColorOverlay, fxGradientOverlay, fxStroke, fxPatternOverlay}: bmNormal

@@ -1,0 +1,418 @@
+# Looks
+
+[The guide](../controls.md) · Before: [The system's features](the-systems-features.md) · Next: [Screen readers and input methods](screen-readers-and-input-methods.md)
+
+## Themes
+
+Thirty-four color schemes come with the kit (`builtinThemes`): Classic,
+Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
+High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
+Green Screen -- ten made for a phone's screen, from white to dark:
+Notes (a notepad's cream paper and amber marker), Snow (white, a blue
+highlight), Mint, Sky, Blossom, Lavender and Sunset (pale, each with a
+colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
+light and a dark one for each of the looks: Glass, Matte and Gloss (shown
+here in their looks). Gloss draws its bars, its blue parts and its
+popovers in the hue of the scheme's highlight, so any scheme colors it.
+Set one
+with `ui.theme = Ocean` or `app`'s `theme`, or let the user pick it in
+`appearanceSettings`. A `Theme` of your own is an object of colors
+(`window`, `text`, `face`, `select`...); in every scheme the text reads on
+the window, the fields, the buttons and the highlight (4.5 to 1 or more).
+
+| Classic | Gray |
+|---|---|
+| ![Themes: Classic](../controls/themes-classic.png) | ![Themes: Gray](../controls/themes-gray.png) |
+
+| Dark | OLED Black |
+|---|---|
+| ![Themes: Dark](../controls/themes-dark.png) | ![Themes: OLED Black](../controls/themes-oled-black.png) |
+
+| Ocean | Desert |
+|---|---|
+| ![Themes: Ocean](../controls/themes-ocean.png) | ![Themes: Desert](../controls/themes-desert.png) |
+
+| Plum | Hot Dog |
+|---|---|
+| ![Themes: Plum](../controls/themes-plum.png) | ![Themes: Hot Dog](../controls/themes-hot-dog.png) |
+
+| Paper | High Contrast |
+|---|---|
+| ![Themes: Paper](../controls/themes-paper.png) | ![Themes: High Contrast](../controls/themes-high-contrast.png) |
+
+| High Contrast White | Midnight |
+|---|---|
+| ![Themes: High Contrast White](../controls/themes-high-contrast-white.png) | ![Themes: Midnight](../controls/themes-midnight.png) |
+
+| Emerald | Rose |
+|---|---|
+| ![Themes: Emerald](../controls/themes-emerald.png) | ![Themes: Rose](../controls/themes-rose.png) |
+
+| Slate | Mahogany |
+|---|---|
+| ![Themes: Slate](../controls/themes-slate.png) | ![Themes: Mahogany](../controls/themes-mahogany.png) |
+
+| Amber | Green Screen |
+|---|---|
+| ![Themes: Amber](../controls/themes-amber.png) | ![Themes: Green Screen](../controls/themes-green-screen.png) |
+
+| Notes | Snow |
+|---|---|
+| ![Themes: Notes](../controls/themes-notes.png) | ![Themes: Snow](../controls/themes-snow.png) |
+
+| Mint | Sky |
+|---|---|
+| ![Themes: Mint](../controls/themes-mint.png) | ![Themes: Sky](../controls/themes-sky.png) |
+
+| Blossom | Lavender |
+|---|---|
+| ![Themes: Blossom](../controls/themes-blossom.png) | ![Themes: Lavender](../controls/themes-lavender.png) |
+
+| Sunset | Graphite |
+|---|---|
+| ![Themes: Sunset](../controls/themes-sunset.png) | ![Themes: Graphite](../controls/themes-graphite.png) |
+
+| Dusk | Night Notes |
+|---|---|
+| ![Themes: Dusk](../controls/themes-dusk.png) | ![Themes: Night Notes](../controls/themes-night-notes.png) |
+
+| Glass Light | Glass Dark |
+|---|---|
+| ![Themes: Glass Light](../controls/themes-glass-light.png) | ![Themes: Glass Dark](../controls/themes-glass-dark.png) |
+
+| Matte Light | Matte Dark |
+|---|---|
+| ![Themes: Matte Light](../controls/themes-matte-light.png) | ![Themes: Matte Dark](../controls/themes-matte-dark.png) |
+
+| Gloss Light | Gloss Dark |
+|---|---|
+| ![Themes: Gloss Light](../controls/themes-gloss-light.png) | ![Themes: Gloss Dark](../controls/themes-gloss-dark.png) |
+
+| Gloss Onyx |
+|---|
+| ![Themes: Gloss Onyx](../controls/themes-gloss-onyx.png) |
+
+## A look of your own
+
+A control takes what makes it look different as options, so a window with
+a look of its own is still made of the kit's controls -- the keyboard,
+screen readers, right-to-left and the phone's sizes stay as they are:
+
+- **the button that matters:** `button("Save", accent = true)` is drawn in
+  the scheme's accent (`Theme.accent` and `accentText`; the highlight's
+  where a scheme names none);
+- **a text style and a height** for `button`, `edit`, `spin`, `intEdit`
+  and `numberEdit`: `spin(n, 0, 99, h = 44, style = style(bold = true, size
+  = 1.5))` -- the box grows with its text, its arrows with the box;
+  `withTextStyle(style(size = 1.3)): ...` sets the text of everything
+  drawn in it;
+- **colours for a part:** `withTheme(t): ...` draws its controls in
+  another scheme, then puts the window's back;
+- **groups with a title strip:** `group "Title", glCaption: ...` (or
+  `groupLook = glCaption` for every group and card);
+- **options in boxes:** `radio("Metric", unit, 0, boxed = true)` -- the
+  whole box takes the press;
+- **the state colours** `goodColor()`, `warnColor()`, `badColor()`,
+  `infoColor()` and their pale backgrounds follow the scheme (a scheme may
+  name its own: `Theme.good`, `goodBack`...): `banner`, `usageBar`, the
+  bands of a `gauge` and a `rangeBar` are drawn in them;
+- **the 3.1 title bar:** `app(..., captionIcon = true, captionAlign =
+  caLeft, captionStyle = style(bold = true, serif = true, size = 1.35))`
+  puts the app's icon in it and the title large at its left.
+
+What no option gives is drawn on a `canvas` -- and made a control with
+`interact` when it is pressed ("Your own control", in the tutorials).
+[docs/customizing.md](../customizing.md) goes through all of it with BMI
+Studio (`examples/bmi.nim`), a window made this way.
+
+## Dark mode
+
+Dark, OLED Black, High Contrast, Midnight, Amber, Green Screen, Graphite,
+Dusk and Night Notes are the dark schemes (`themeIsDark`); in them the pixel icons are drawn as their
+line twins, in the text's color (`setIconStyle`), and `codeEdit` colors
+code in brighter tones on its dark field. High Contrast and High
+Contrast White are for people who need every edge clear: while the system
+asks for high contrast (`systemPrefs().highContrast`) the app is in them by
+itself -- white on black, or black on white in a light system -- and the
+user's own colors come back when it no longer does (`followSystemContrast`,
+`contrastFollowed`).
+To follow the system: `if systemDarkMode(): ui.theme = Dark`. OLED Black is
+true black, for phones whose pixels are off where it is black.
+
+## Size and text size
+
+The UI follows the screen's scale by itself -- 125 %, 150 %, 175 % as asked,
+the scale of the monitor the window is on, and of the one it is moved to --
+with lines on whole pixels so they stay sharp. `setUiScale(125)` makes everything larger (Ctrl + / - / 0 do it too,
+and the phone title bar's menu); `setTextScale(130)` only the text, the
+controls growing with it; `setBaseTextSize(14)` changes the size at 100%
+(12 pixels per em on desktops and tablets, 15 on phones).
+`setControlSizes(csTouch)` gives finger-sized controls on any screen.
+
+| 100% (the normal size) | setUiScale(150) |
+|---|---|
+| ![Sizes: 100% (the normal size)](../controls/sizes-100-the-normal-size.png) | ![Sizes: setUiScale(150)](../controls/sizes-setuiscale150.png) |
+
+| setTextScale(130) |
+|---|
+| ![Sizes: setTextScale(130)](../controls/sizes-settextscale130.png) |
+
+## Fonts
+
+Text is **Suhar App** unless the app chooses another font: Suhar, my own
+typeface, cut for apps -- Latin and Arabic drawn together, of one size and
+weight in a mixed line -- built in with its bold, italic and bold italic,
+drawn smooth in gray with the font's own line gap. Paragraphs (`paragraph`,
+Markdown's text, `style(read = true)`) are in **Suhar App Read**, its cut for
+reading; a letter Suhar has not drawn comes from GNU FreeFont.
+`setUiFont(ufSans)` gives **FreeSans** (in the manner of Helvetica),
+`setUiFont(ufSerif)` **FreeSerif** (in the manner of Times),
+`setUiFont(ufMono)` **FreeMono** (in the manner of Courier); code, editors
+and hex are FreeMono whatever the UI's font. Arabic is everywhere, joined
+and right to left (Suhar's own; FreeSerif's with FreeFont).
+
+**A font file:** `loadUiFontFile("fonts/MyFont-Regular.ttf")` (its bold
+and italic beside it are found by their names), or build the app with
+`-d:retroAppFont=fonts/MyFont-Regular.ttf` to carry its own font.
+`builtinUiFonts` lists the built-in ones for a menu of your own.
+
+**Sharp text:** `setSubpixelText(true)` (or "Text edges: Sharp" in
+`appearanceSettings`, or `RETRO_TEXT=sharp`) draws the letters in the
+screen's red, green and blue strips, three times as fine across, as
+Windows' ClearType does. It is off by default.
+
+| Suhar App (ufSuhar, the default) | FreeSans (ufSans) |
+|---|---|
+| ![Fonts: Suhar App (ufSuhar, the default)](../controls/fonts-suhar-app-ufsuhar-the-default.png) | ![Fonts: FreeSans (ufSans)](../controls/fonts-freesans-ufsans.png) |
+
+| FreeSerif (ufSerif) | FreeMono (ufMono) |
+|---|---|
+| ![Fonts: FreeSerif (ufSerif)](../controls/fonts-freeserif-ufserif.png) | ![Fonts: FreeMono (ufMono)](../controls/fonts-freemono-ufmono.png) |
+
+| Sharp text (setSubpixelText) |
+|---|
+| ![Fonts: Sharp text (setSubpixelText)](../controls/fonts-sharp-text-setsubpixeltext.png) |
+
+## The window's frame
+
+A desktop app has the system's own frame, or the one Windows 3.1 had: the
+gray sizing border, the navy title bar with the control-menu box at its
+left and the minimize, maximize and close buttons at its right, and a size
+grip in the bottom right corner. The app draws it itself, in the theme's colors, and
+the system still does the rest: drag the title bar to move the window (Aero
+Snap on Windows), the border or the grip to size it (a finger takes the grip
+too), a double click to maximize it, Alt+Space for the control menu.
+`resizable = false` keeps the window's size: no sizing border, no maximize
+button, no grip, and the system's frame the same. The window opens where the
+user left it the last time, as big, and maximized if it was
+(`windowPlaceKept`; Wayland's compositors place windows themselves).
+
+**The title bars' buttons** are Windows 95's, _ □ X: minimize, maximize
+(restore) and close, the close button a little apart. The 3.1 frame, the
+dialogs, the windows in an `mdiArea` and a window besides the app's with no
+frame of the system's have them. `captionButtons = cbWin31` (before
+`startApp`) gives every title bar 3.1's two triangles instead, with no close
+button: the control-menu box closes, as in 3.1. The user picks either as
+"Title bar buttons" in `appearanceSettings` or in the 3.1 frame's window
+menu, kept with the look. A message box whose last button is not Cancel,
+Close or OK (Yes and No) has its close button grayed. On Windows 11 the
+maximize button shows Windows' snap layouts, as Windows' own does. A
+phone's caption bar has no close button in either: Back closes the app.
+
+```nim
+app "Ledger", 640, 480, frame = wfClassic:   # wfAsBuilt (the default), wfSystem, wfClassic
+  ...
+app "Calculator", 260, 320, resizable = false:   # the window keeps its size
+  ...
+```
+
+Or build with `-d:retroFrame=classic`, or start with `RETRO_FRAME=classic`.
+**The user can always switch:** the 3.1 frame's control menu has
+"Windows' Own Frame", Windows' system menu gets "Windows 3.1 Frame", and
+`appearanceSettings` offers it as "Window"; the choice is kept for the
+app. `setClassicFrame(on)` changes it while the app runs and `classicFrame()`
+says which one is on; `userFrame = false` takes the choice away. Phones keep
+their own.
+
+| Windows 3.1 frame (frame = wfClassic) | In a dark scheme |
+|---|---|
+| ![The window's frame: Windows 3.1 frame (frame = wfClassic)](../controls/frame-windows-31-frame-frame-wfclassic.png) | ![The window's frame: In a dark scheme](../controls/frame-in-a-dark-scheme.png) |
+
+| Windows 3.1's buttons (captionButtons = cbWin31) |
+|---|
+| ![The window's frame: Windows 3.1's buttons (captionButtons = cbWin31)](../controls/frame-windows-31s-buttons-captionbuttons-cbwin31.png) |
+
+## The accent button; a button's own text and height
+
+`accent = true`: the button in the scheme's accent colours. `style` and `h`: its label's text and its height. `withTheme` draws any controls in another scheme's colours -- `accentTheme()` is the one the accent button is drawn in.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![The accent button; a button's own text and height, normal](../controls/accent-normal.png) | ![The accent button; a button's own text and height, touch screen](../controls/accent-touch-screen.png) | ![The accent button; a button's own text and height, dark scheme](../controls/accent-dark-scheme.png) |
+
+```nim
+row:
+  button("&Calculate", nfCalculator, isDefault = true, accent = true,
+         style = style(bold = true, size = 1.3), w = 170, h = 40)
+  button("&Reset", style = style(bold = true, size = 1.3), w = 110, h = 40)
+withTheme(accentTheme()):
+  row:
+    button("Drawn")
+    button("in the accent\'s")
+    button("colours")
+```
+
+**API**
+
+```nim
+proc accentColor*(): Color
+```
+
+The face of the button that matters most (`Theme.accent`, else the
+highlight's).
+
+```nim
+proc accentInk*(): Color
+```
+
+... and its text (`Theme.accentText`, else the highlight's text).
+
+```nim
+proc accentTheme*(): Theme
+```
+
+The scheme with a button's face, edges and text in the accent's
+colours: what `button(accent = true)` is drawn in (`withTheme`).
+
+```nim
+template withTheme*(t: Theme; body: untyped)
+```
+
+Draws `body` in the colours of `t`, then puts the window's own back:
+one control, or a part of the window, in colours of its own.
+
+## The state colours
+
+Good, warning, bad and for your information, in every scheme: the colour itself (text, a tag, a band) and a pale background that text reads on.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![The state colours, normal](../controls/statecolors-normal.png) | ![The state colours, touch screen](../controls/statecolors-touch-screen.png) | ![The state colours, dark scheme](../controls/statecolors-dark-scheme.png) |
+
+```nim
+row:
+  pill("Paid", goodColor(), nfCheck)
+  pill("Due soon", warnColor())
+  pill("Overdue", badColor())
+  pill("Draft", infoColor())
+row:
+  for (name, c, back) in [("goodBack", goodColor(), goodBack()),
+                          ("warnBack", warnColor(), warnBack()),
+                          ("badBack", badColor(), badBack()),
+                          ("infoBack", infoColor(), infoBack())]:
+    let r = canvas(104, 28)
+    fill(r, back)
+    box(r, c)
+    text(r.x + 8, r.y + (r.h - lineHeight()) div 2, name, ui.theme.text)
+```
+
+**API**
+
+```nim
+proc goodColor*(): Color
+```
+
+The scheme's colour of "all is well" (`Theme.good`, else a green that
+shows on its window).
+
+```nim
+proc warnColor*(): Color
+```
+
+... of "take care" (`Theme.warn`, else an amber).
+
+```nim
+proc badColor*(): Color
+```
+
+... of "something is wrong" (`Theme.bad`, else a red).
+
+```nim
+proc infoColor*(): Color
+```
+
+... of "for your information" (`Theme.info`, else a blue).
+
+```nim
+proc goodBack*(): Color
+```
+
+The pale green behind text that says all is well: a cell, a strip
+(`Theme.goodBack`, else the window a fifth of the way to `goodColor`).
+
+```nim
+proc warnBack*(): Color
+```
+
+... behind "take care".
+
+```nim
+proc badBack*(): Color
+```
+
+... behind "something is wrong".
+
+```nim
+proc infoBack*(): Color
+```
+
+... behind "for your information".
+
+## A group with a title strip; options in boxes; large digits
+
+`group title, glCaption`: a raised panel under a strip in the highlight's colour (`beginGroup(title, look)` and `endGroup` are its two halves; `raisedPanel` and `captionStrip` its pieces, for a panel of your own). `radio(boxed = true)`: the option in a box that takes the press anywhere. `spin` with `h` and `style`: a tall box, large digits, arrows to match.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![A group with a title strip; options in boxes; large digits, normal](../controls/captiongroup-normal.png) | ![A group with a title strip; options in boxes; large digits, touch screen](../controls/captiongroup-touch-screen.png) | ![A group with a title strip; options in boxes; large digits, dark scheme](../controls/captiongroup-dark-scheme.png) |
+
+```nim
+var lookUnit = 0
+var lookHeight = 175
+
+group "Your Measurements", glCaption:
+  row([-1, -1]):
+    radio("&Metric (cm, kg)", lookUnit, 0, boxed = true)
+    radio("&Imperial (in, lb)", lookUnit, 1, boxed = true)
+  row([70, 120, -1]):
+    label "Height:"
+    spin(lookHeight, 50, 250, w = 120, h = 40,
+         style = style(bold = true, size = 1.5))
+    label "cm"
+```
+
+**API**
+
+```nim
+proc beginGroup*(title: string; look: GroupLook)
+```
+
+Starts a group in the `look` way (see `group`); `endGroup` ends it.
+
+```nim
+proc raisedPanel*(r: Rect; c: Color)
+```
+
+A panel standing out of the window: `c` inside a gray line, lighter
+along its top and left, darker along its bottom and right.
+
+```nim
+proc captionStrip*(r: Rect; title: string)
+```
+
+A strip in the highlight colour with a bold title: the head of a
+panel (`glCaption`'s). (Glass: rounded, lit from above.)
+
+---
+
+[The guide](../controls.md) · Before: [The system's features](the-systems-features.md) · Next: [Screen readers and input methods](screen-readers-and-input-methods.md)

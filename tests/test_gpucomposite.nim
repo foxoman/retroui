@@ -433,7 +433,7 @@ block fallbacks:
   d.layers[^1].mode = bmDissolve
   cases.add ("Dissolve", d)
   d = base()
-  d.layers[^1].fx.fx[fxDropShadow] = Effect(on: true, mode: bmMultiply, opacity: 75, color: 0xFF000000'u32,
+  d.layers[^1].fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmMultiply, opacity: 75, color: 0xFF000000'u32,
                                             angle: 120, distance: 4, size: 4)
   cases.add ("layer style", d)
   d = base()

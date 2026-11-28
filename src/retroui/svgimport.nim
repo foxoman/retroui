@@ -103,8 +103,8 @@ type
     opacity*: float           ## the element's own (and its groups' when they hold only it)
     evenOdd*: bool            ## fill-rule: evenodd
     strokeWidth*: float       ## user units
-    cap*: LineCap             ## stroke-linecap
-    join*: LineJoin           ## stroke-linejoin
+    cap*: StrokeCap             ## stroke-linecap
+    join*: StrokeJoin           ## stroke-linejoin
     miterLimit*: float        ## stroke-miterlimit
     dashes*: seq[float]       ## user units (an even count); empty: solid
     dashOffset*: float        ## stroke-dashoffset (user units)
@@ -169,7 +169,7 @@ type
                               ## as type, the letters are spaced to fit (`fitChars`, `fitWidth`)
     hollow*: bool             ## its letters are their outline alone (fill: none): the runs' paint is
                               ## the outline's, `strokeWidth` its width
-    join*: LineJoin           ## its outline's corners (stroke-linejoin)
+    join*: StrokeJoin           ## its outline's corners (stroke-linejoin)
     vertical*: bool           ## writing-mode: its lines run down
     rtl*: bool                ## direction: rtl
     ctm*: SvgMatrix           ## its element's space to user space
@@ -1189,8 +1189,8 @@ type
     fillOpacity, strokeOpacity: float
     fillEvenOdd, clipEvenOdd: bool
     strokeWidth: float
-    cap: LineCap
-    join: LineJoin
+    cap: StrokeCap
+    join: StrokeJoin
     miter: float
     dashes: seq[float]
     dashOffset: float
@@ -4053,8 +4053,8 @@ proc circlePts(p: Pt; r, tol: float): seq[Pt] =
     let a = i.float * 2 * PI / n.float
     result.add (p[0] + cos(a) * r, p[1] + sin(a) * r)
 
-proc strokePoly(c: var Cov; pts: seq[Pt]; corner: seq[bool]; closed: bool; hw: float; cap: LineCap;
-                join: LineJoin; miter, tol: float; tm: SvgMatrix) =
+proc strokePoly(c: var Cov; pts: seq[Pt]; corner: seq[bool]; closed: bool; hw: float; cap: StrokeCap;
+                join: StrokeJoin; miter, tol: float; tm: SvgMatrix) =
   ## The outline of a line `hw` to each side of `pts`, with its joins and
   ## caps, as convex pieces.
   let n = pts.len
@@ -5854,8 +5854,8 @@ proc pieces(doc: SvgDoc; box: (float, float, float, float); color: uint32; flat:
     fillP, strokeP: SvgPaint
     fa, sa, sw: float
     op: float                     # (the element's own opacity, and its groups': the layer's)
-    cap: LineCap
-    join: LineJoin
+    cap: StrokeCap
+    join: StrokeJoin
     dashes: seq[float]
     clipComps: seq[SubPath]
     clipKey: string
@@ -6290,13 +6290,13 @@ proc placeSvg*(d: Doc; data: string; box: Rect; color = 0xFF000000'u32; asGroup 
     if p.shadow.on:
       # (a filter's drop shadow: the layer's)
       let deg = toInt(round(arctan2(p.shadow.dy, -p.shadow.dx) * 180 / PI))
-      L.fx.fx[fxDropShadow] = Effect(on: true, mode: bmNormal, opacity: pct(p.shadow.color),
+      L.fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmNormal, opacity: pct(p.shadow.color),
                                      color: p.shadow.color or 0xFF000000'u32, angle: (deg + 360) mod 360,
                                      distance: clamp(toInt(round(hypot(p.shadow.dx, p.shadow.dy))), 0, 30000),
                                      size: clamp(toInt(round(p.shadow.blur * 2)), 0, 250))
     if p.outline > 0 and (p.outlineColor shr 24) > 0:
       # (a text's outline: a Stroke on the middle of its letters' edges)
-      L.fx.fx[fxStroke] = Effect(on: true, mode: bmNormal, opacity: pct(p.outlineColor),
+      L.fx.fx[fxStroke] = LayerEffect(on: true, mode: bmNormal, opacity: pct(p.outlineColor),
                                  color: p.outlineColor or 0xFF000000'u32,
                                  size: clamp(toInt(round(p.outline)), 1, 250), style: 2)
       if p.hollow: L.fill = 0             # (outlined alone: the letters themselves not shown)
@@ -6307,7 +6307,7 @@ proc placeSvg*(d: Doc; data: string; box: Rect; color = 0xFF000000'u32; asGroup 
       let a1 = T.apply(p.gradient.p1)
       let deg = if p.gradient.kind == spkLinear: toInt(round(arctan2(-(a1[1] - a0[1]), a1[0] - a0[0]) * 180 / PI))
                 else: 0
-      L.fx.fx[fxGradientOverlay] = Effect(on: true, mode: bmNormal, opacity: 100,
+      L.fx.fx[fxGradientOverlay] = LayerEffect(on: true, mode: bmNormal, opacity: 100,
                                           color: p.gradient.stops[0].color or 0xFF000000'u32,
                                           color2: p.gradient.stops[^1].color or 0xFF000000'u32,
                                           angle: (deg + 360) mod 360, scale: 100,

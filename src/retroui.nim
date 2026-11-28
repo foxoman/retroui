@@ -101,13 +101,11 @@ export core, widgets, business, extras, markdown, icons, nerdicons, pixelicons,
 import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
                 report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect,
                 drive, undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
-                modern, nif, appstate]
+                modern, nif, persist, appstate]
 export records, desktop, planning, view3d, mapview, htmlview, native, media,
        report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect, drive,
        undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
-       appstate
-# (retroui/persist -- Box, Rope, diff... -- is imported by the apps that use it: its names are
-# ones an app often has of its own)
+       persist, appstate
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
@@ -124,10 +122,36 @@ proc keepLook*(name: string) =
   storeAppearance(s)
   saveSettings(name, s)
 
+var contrastAsked = false        # (the system's high contrast is asked as the app goes)
+
+proc followContrast(start: bool) =
+  ## (`followSystemContrast`: the High Contrast colors while the system's setting is on, the
+  ## user's back when it goes off)
+  if not followSystemContrast or existsEnv("RETRO_THEME"): return
+  let on = contrastFollowed()
+  if not (start or on or contrastAsked): return
+  if not on and themeIndex() < 0: return           # (a theme of the app's own stays)
+  if systemPrefs().highContrast:
+    # (black, or white in a light system -- and, where the colors follow the system, as it goes)
+    let t = if on and not systemColors: ui.theme
+            elif systemDarkMode() or (not on and themeIsDark(ui.theme)): HighContrast
+            else: HighContrastWhite
+    if not on or ui.theme != t: bringContrast(t)
+  elif on:
+    # (the setting off: the colors kept, else the look's own, as light or dark as the system)
+    let back = if appLook.len > 0: loadSettings(appLook).getInt("look.colors", -1) else: -1
+    let (l, d) = lookSchemes(uiLook)
+    ui.theme = if back in 0 .. builtinThemes.high: builtinThemes[back].theme
+               elif systemDarkMode(): d else: l
+    invalidate()
+
 proc followSystemColors*() =
   ## With `systemColors` (Android's and iOS's default): the look's own colors, light or dark as
   ## the system is now -- `openApp` and `appFrameDone` call it (the system asked every 5 seconds
-  ## at most). A theme of the app's own, or $RETRO_THEME, stays.
+  ## at most). A theme of the app's own, or $RETRO_THEME, stays. The system's high contrast is
+  ## followed too (`followSystemContrast`).
+  followContrast(false)
+  if contrastFollowed(): return
   if not systemColors or themeIndex() < 0 or existsEnv("RETRO_THEME"): return
   # (a scheme as dark as the system stays -- Gloss Onyx in a dark system; else the look's own)
   let dark = systemDarkMode()
@@ -179,6 +203,10 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   appLook = look
   if look.len > 0:
     restoreAppearance(loadSettings(look))
+  # (high contrast asked of the system: its colors from the first frame, and followed as it
+  # changes on phones and in a browser -- elsewhere asked again only while they are on)
+  contrastAsked = systemColors or defined(wasm)
+  followContrast(true)
   followSystemColors()           # (a phone in its dark theme: dark from the first frame)
   discard lookChanged()          # (what was brought back is no change)
 

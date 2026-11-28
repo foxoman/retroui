@@ -715,7 +715,7 @@ type
     ## What a `FileJob` does (see `newJob`): `jkMeasure` counts the files,
     ## folders and bytes of its sources; `jkTrash` moves them to the trash.
     jkCopy, jkMove, jkDelete, jkZip, jkUnzip, jkMeasure, jkTrash
-  JobState* = enum
+  FileJobState* = enum
     ## Where a job is: working, waiting for an answer about a name taken
     ## (`conflict`; answer with `resolve`), finished, or cancelled.
     jsRunning, jsAsking, jsDone, jsCancelled
@@ -736,7 +736,7 @@ type
   FileJob* = ref object
     ## A long file operation, done a little at a time by `run`.
     kind*: JobKind               ## what it does
-    state*: JobState             ## where it is
+    state*: FileJobState             ## where it is
     sources*: seq[string]        ## the files and folders it works on
     dest*: string                ## target folder (copy, move, unzip) or zip file
     totalBytes*, doneBytes*: int64  ## the bytes to do and done (`progressOf`)

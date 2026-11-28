@@ -96,6 +96,9 @@ retrokit -- start, check and build Retro Nim UI apps
       WebAssembly from clang and wasm-ld alone, no Emscripten. Options:
         --out:DIR  --files:DIR (the app's files, in /app)  --icon:FILE.png
         --name:TEXT  --small  --debug
+        --lazy-files   the app's files kept offline once read (a site's pages)
+        --html:FILE    HTML under the app: shown until it starts, read by
+                       search engines;  --head:FILE  HTML in the page's head
         --gpu          frames drawn with the GPU where the browser has a real
                        one (WebGL 2); ?gpu=1 in the address tries it anyway
         --threads[:N]  a second build with threads, taken where the browser

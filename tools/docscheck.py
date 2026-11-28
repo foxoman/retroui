@@ -29,7 +29,8 @@ ROOT = os.getcwd()
 PAGES = (["README.md", "BUILDING.md", "AGENTS.md", "llms.txt", "SECURITY.md",
           "skills/retroui/SKILL.md", "examples/README.md"] +
          [p for p in sorted(glob.glob("docs/*.md"))
-          if p not in ("docs/uirelays-pr.md",)])   # (the pull request's page: uirelays' own files)
+          if p not in ("docs/uirelays-pr.md",)] +  # (the pull request's page: uirelays' own files)
+         sorted(glob.glob("docs/guide/*.md")))     # (the guide's parts, a page each)
 problems = []
 
 
@@ -173,6 +174,60 @@ for m in re.finditer(r"^\| `(test_\w+)`(?:, `(test_\w+)`)?", readme, re.M):
     for t in m.groups():
         if t and not os.path.exists(f"tests/{t}.nim"):
             problems.append(f"README.md: the test {t} is not in tests/")
+
+# ---- links between the pages ----------------------------------------------------------------
+def anchors_of(path, cache={}):
+    """the anchors GitHub gives a page's headings (and its `<a id>`s)"""
+    if path not in cache:
+        found, used, in_code = set(), {}, False
+        for line in read(path).splitlines():
+            if line.startswith("```"):
+                in_code = not in_code
+            if in_code:
+                continue
+            m = re.match(r"^#{1,6} (.+?)\s*#*$", line)
+            if m:
+                a = "".join(c for c in m.group(1).lower().replace(" ", "-")
+                            if c.isalnum() or c in "-_" or ord(c) >= 128)
+                a = re.sub(r"[\u2000-\u206f\u2190-\u21ff\u2e00-\u2e7f]", "", a)  # (arrows, dashes)
+                n = used.get(a, 0)
+                used[a] = n + 1
+                found.add(a if n == 0 else f"{a}-{n}")
+            for i in re.findall(r'<a (?:id|name)="([^"]+)"', line):
+                found.add(i)
+        cache[path] = found
+    return cache[path]
+
+
+def link_targets(text):
+    in_code = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        line = re.sub(r"`[^`]*`", "", line)        # (code spans: not links)
+        for m in re.finditer(r"\]\(([^)\s]+)\)", line):
+            yield m.group(1)
+
+
+for page in PAGES + ["CHANGELOG.md"]:
+    if not page.endswith(".md") or not os.path.exists(page):
+        continue
+    text = texts.get(page) if page != "CHANGELOG.md" else texts["CHANGELOG.md (newest)"]
+    base = os.path.dirname(page)
+    for t in link_targets(text):
+        if re.match(r"^[a-z]+:", t):
+            continue
+        path, _, anchor = t.partition("#")
+        target = os.path.normpath(os.path.join(base, path)) if path else page
+        if path and not os.path.exists(target):
+            if not made(target):
+                problems.append(f"{page}: a link to {t}: no such file")
+            continue
+        if anchor and target.endswith(".md") and anchor not in anchors_of(target):
+            problems.append(f"{page}: a link to {t}: no such heading there")
 
 if problems:
     print(f"docscheck: {len(problems)} things in the docs that are not in the code:")

@@ -2903,6 +2903,17 @@ var tapFocus: Id
   ## A text box a finger landed on: it takes the focus (and the on-screen
   ## keyboard comes up) when the finger is lifted without scrolling.
 
+var wordSel: tuple[id: Id; a, b: int]
+  ## (a double click's word, the button still held: the selection grows by whole words)
+
+var fingerSel: Id
+  ## (the text box whose selection a finger made -- a double tap, a word held, a handle dragged,
+  ## Select All from its menu: its handles shown; the keys' or the mouse's has none)
+
+var selGrip: tuple[id: Id; fixed, dy: int]
+  ## (a finger dragging an end of a text box's selection by its handle: the box, the end that
+  ## stays, and how far below the line the finger holds it)
+
 proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
              allowed: set[char] = {}; right = false; frameless = false;
              wrap = false; readOnly = false; invalid = false): bool =
@@ -2955,6 +2966,51 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     ui.focus = id
   let focusBefore = ui.focus
   beginKeepSides(area)           # (the text as it reads, the mouse with it)
+  # (a finger's selection: a handle at each end, on the line's foot, dragged to move that end
+  # -- before the box's own press, which would put the caret there)
+  template lineFoot(i: int): Point =
+    let hl = if multi: lineOf(vl, i) else: 0
+    let hg = lineGeo(s, vl[hl].a, vl[hl].b, pass, tx, inner.w - 6)
+    point(hg.left - st.scrollX + vxOf(s, vl[hl].a, i, pass, hg),
+          (if multi: ty + hl * FontH - st.scrollY else: ty) + FontH)
+  template indexAt(px, py: int): int =
+    let hl = if multi: clamp((st.scrollY + py - ty) div FontH, 0, vl.high) else: 0
+    let hg = lineGeo(s, vl[hl].a, vl[hl].b, pass, tx, inner.w - 6)
+    hitOf(s, vl, hl, px - (hg.left - st.scrollX), pass, hg)
+  let gripR = dp(5)                 # (a handle's dot: above the start, below the end)
+  template gripsOf(): untyped =
+    var gs: array[2, tuple[at: Point; r: Rect; seen: bool]]
+    let seenArea = intersect(inset(inner, 1), clipRect())
+    for e, i in [min(st.caret, st.anchor), max(st.caret, st.anchor)]:
+      let p = lineFoot(i)
+      let t = dp(40)
+      let dotY = if e == 0: p.y - FontH - gripR else: p.y + gripR
+      gs[e] = (p, rect(p.x - t div 2, dotY - t div 2, t, t),
+               p.x >= seenArea.x - 1 and p.x <= seenArea.x + seenArea.w + 1 and
+               p.y - 1 >= seenArea.y and p.y - FontH <= seenArea.y + seenArea.h)
+    gs
+  template gripsWanted(): bool =
+    enabled and not pass and ui.touch and fingerSel == id and ui.focus == id and st.caret != st.anchor
+  if gripsWanted() and canInput():
+    let grips = gripsOf()
+    for e in 0 .. 1:
+      if grips[e].seen and hover(grips[e].r) and takePress():
+        selGrip = (id, (if e == 0: max(st.caret, st.anchor) else: min(st.caret, st.anchor)),
+                   ui.my - (grips[e].at.y - FontH div 2))
+        ui.active = id + 13
+  if selGrip.id == id and ui.active == id + 13:
+    ui.dragsActive = true                 # (the finger moves the end, not the page)
+    if ui.mouseDown:
+      let i = indexAt(ui.mx, ui.my - selGrip.dy)
+      if i != selGrip.fixed and (i != st.caret or st.anchor != selGrip.fixed):
+        st.anchor = selGrip.fixed
+        st.caret = i
+        moved = true
+        ui.redraw = true
+      if not mouseIn(inner): wakeIn(50)   # (held past the edge: it scrolls on)
+    else:
+      ui.active = 0
+      selGrip.id = 0
   var hit = interact(id, area, enabled = enabled)
   if hit.focused: focusFrame(r)
   if hit.hover and canHover(): ui.cursor = curIbeam
@@ -3010,14 +3066,26 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       let i = hitIndex(st)
       st.caret = i
       if ShiftPressed notin ui.mods: st.anchor = i
+      wordSel.id = 0
+      fingerSel = 0
       if ui.clicks >= 2 and not pass:
         st.anchor = wordLeft(s, i)
         st.caret = wordRight(s, i)
+        wordSel = (id, st.anchor, st.caret)
+        if finger(): fingerSel = id
         markDouble(id)
       moved = true
     elif ui.active == id and ui.mouseDown:
       let i = hitIndex(st)
-      if i != st.caret:
+      if wordSel.id == id:
+        # (held after a double click: from the word, by whole words either way)
+        let (na, nc) = if i >= wordSel.a: (wordSel.a, max(wordSel.b, wordRight(s, i)))
+                       else: (wordSel.b, wordLeft(s, i))
+        if na != st.anchor or nc != st.caret:
+          st.anchor = na
+          st.caret = nc
+          moved = true
+      elif i != st.caret:
         st.caret = i
         moved = true
       if not mouseIn(inner): wakeIn(50)
@@ -3031,6 +3099,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       if not shift: st.anchor = st.caret
       moved = true
       ui.keyUsed = true
+      if fingerSel == id: fingerSel = 0
     template replaceSel(t: string) =
       if not readOnly:
         let a = min(st.caret, st.anchor)
@@ -3236,6 +3305,18 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     let kx = cx + 1 + textWidth(ui.composing[0 ..< clamp(ui.composeCaret, 0, ui.composing.len)])
     vline(kx, cy, FontH - 1, th.fieldText)
     popClip()
+  if gripsWanted():
+    # (on top of what is around: the dots reach out of the box)
+    let grips = gripsOf()
+    pushLayer(min(layer() + 1, LayerTip))
+    for e in 0 .. 1:
+      if not grips[e].seen: continue
+      let p = grips[e].at
+      let bw = max(2, dp(2))
+      fill(rect(p.x - bw div 2, p.y - FontH, bw, FontH), th.select)
+      let cy = if e == 0: p.y - FontH - gripR + 1 else: p.y + gripR - 1
+      disc(float(p.x), float(cy), float(gripR), th.select)
+    popLayer()
   # (a finger held on a word, nothing chosen: the word chosen, as phones do -- its menu then
   # has Cut and Copy for it)
   if enabled and canInput() and ui.rpressed and finger() and longPressed() and not pass and
@@ -3243,6 +3324,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     let i = hitIndex(st)
     st.anchor = wordLeft(s, i)
     st.caret = wordRight(s, i)
+    fingerSel = id
   endKeepSides()
   # its menu: a right click, a long press, the menu key
   # (its name made only when a menu is open: a frame takes no memory)
@@ -3277,6 +3359,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     if menuItem("Select &all", "Ctrl+A", enabled = s.len > 0):
       st.anchor = 0
       st.caret = s.len
+      if finger(): fingerSel = id
     endMenu()
   if accessOn:
     let k = accessNode(if pass: arPasswordField elif multi: arTextArea else: arTextField,

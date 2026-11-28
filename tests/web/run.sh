@@ -10,7 +10,8 @@
 # files left in the browser's storage, working offline, WebGPU's numbers for
 # a thread; tests/web/gpucheck.nim: the GPU renderer on the canvas's WebGL 2
 # (?gpu=1), its frame the CPU's; tests/web/chatcheck.nim: XMPP over a
-# WebSocket (tests/web/xmppws.py, Python's websockets).
+# WebSocket (tests/web/xmppws.py, Python's websockets); the kit's site (tools/site.sh,
+# tests/web/site.js): a page's link, the browser's Back, a phone's tab bar.
 #
 #   sh tests/web/run.sh
 #
@@ -90,6 +91,15 @@ if python3 -c "import websockets" 2> /dev/null; then
 else
   echo "(no chat check: pip install websockets)"
 fi
+# the kit's site (tools/site.sh site): its own words under the app, a page's link, Back, a phone
+RETROWEB="$OUT/retroweb" RETRO_SITE_OUT="$OUT/site" sh tools/site.sh site > "$OUT/site.log" 2>&1 ||
+  { echo "FAIL the site's build"; tail "$OUT/site.log"; exit 1; }
+( cd "$OUT/site" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+server=$!
+sleep 1
+echo "== the site"
+node tests/web/site.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+kill $server 2> /dev/null
 # retroweb's own server (retrokit run --web): the page, a part of a video
 # (seeking), the version the page polls to reload itself
 DEV=$((PORT + 1))

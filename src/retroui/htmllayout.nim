@@ -118,7 +118,7 @@ type
     lh, fh, asc, spaceW: int32
     tiny: bool                 ## too small to show (a hidden preheader's 1px text)
 
-  Doc* = ref object
+  LayoutDoc* = ref object
     ## A page read, styled and made boxes: laid out at any width by `layoutDoc`.
     root: Box
     styles: seq[CStyle]
@@ -152,7 +152,7 @@ type
     radius*: int16             ## ... its corners' radius
     mk*: ListStyle             ## marker: which
 
-  Page* = object
+  LayoutPage* = object
     ## A page laid out at one width.
     serial*: int               ## which layout it is (each has its own)
     items*: seq[DItem]         ## what to draw, in the order it is painted
@@ -177,7 +177,7 @@ type
     breakNext: bool
     any: bool
   Builder = object
-    d: Doc
+    d: LayoutDoc
     sh: StyleSheet
 
 proc tsOf(b: var Builder; si: int32): int32 =
@@ -697,10 +697,10 @@ proc buildTable(b: var Builder; n: HNode; si: int32; link: int32; depth: int): B
   t.nrows = rows.len
   t.ncols = max(t.ncols, min(t.colSpec.len, MaxCols))
 
-proc buildDoc*(html: string): Doc =
+proc buildDoc*(html: string): LayoutDoc =
   ## `html` read, styled and made boxes.
   let hd = parseHtml(html)
-  var b = Builder(d: Doc(title: hd.title, nodes: hd.nodes), sh: sheetOf(hd))
+  var b = Builder(d: LayoutDoc(title: hd.title, nodes: hd.nodes), sh: sheetOf(hd))
   let rsi = b.addStyle(initialStyle())
   let root = b.newBlock(rsi, -1)
   root.tag = "#root"
@@ -715,7 +715,7 @@ proc buildDoc*(html: string): Doc =
     b.flushRun(root, r)
   b.d.root = root
   # the page's color: its body's (or html's)
-  proc canvasOf(d: Doc; box: Box; depth: int) =
+  proc canvasOf(d: LayoutDoc; box: Box; depth: int) =
     if depth > 3: return
     for k in box.kids:
       if k.tag in ["html", "body"]:
@@ -727,7 +727,7 @@ proc buildDoc*(html: string): Doc =
   canvasOf(b.d, root, 0)
   b.d
 
-proc title*(d: Doc): string = d.title
+proc title*(d: LayoutDoc): string = d.title
   ## The page's `<title>`.
 
 # ---- measuring --------------------------------------------------------------------------------------
@@ -742,8 +742,8 @@ type
     x0, x1, y0, y1: int
 
   Lay = object
-    d: Doc
-    p: ptr Page
+    d: LayoutDoc
+    p: ptr LayoutPage
     k: float                   ## logical pixels per CSS pixel
     fk: float                  ## ... per CSS pixel of text
     zoom: float                ## the page's zoom (1: as the UI's text)
@@ -1689,7 +1689,7 @@ proc stretchBox(c: var Lay; a, x, top, h: int) =
   if a < c.p.items.len and c.p.items[a].kind == dkBox and c.p.items[a].x == x and c.p.items[a].y == top:
     c.p.items[a].h = max(c.p.items[a].h, h)
 
-proc alignOf(c: Lay; k: Box; s: ptr CStyle): FlexAlign =
+proc alignOf(c: Lay; k: Box; s: ptr CStyle): CssFlexAlign =
   if k.anon: s.alignItems
   else:
     let a = c.S(k.st).alignSelf
@@ -2723,8 +2723,8 @@ const
   MinPageZoom* = 0.5           ## the smallest zoom of a page
   MaxPageZoom* = 3.0           ## ... and the largest
 
-proc layoutDoc*(d: Doc; width: int; pics: PicSource; imgVersion = 0; picKey = 0;
-                zoom = 1.0): Page =
+proc layoutDoc*(d: LayoutDoc; width: int; pics: PicSource; imgVersion = 0; picKey = 0;
+                zoom = 1.0): LayoutPage =
   ## `d` laid out `width` pixels wide: what to draw, in order, in page
   ## coordinates from the top left of its content. `picKey` tells the
   ## places pictures come from apart (a folder, an app's pictures). `zoom`
@@ -2800,9 +2800,9 @@ proc put(o: var TextOut; s: string) =
 proc want(o: var TextOut; v: int) {.inline.} =
   if v > o.want: o.want = v
 
-proc walkBox(d: Doc; b: Box; o: var TextOut)
+proc walkBox(d: LayoutDoc; b: Box; o: var TextOut)
 
-proc textOfItems(d: Doc; items: seq[Item]; o: var TextOut) =
+proc textOfItems(d: LayoutDoc; items: seq[Item]; o: var TextOut) =
   var curLink = -1'i32
   var linkText = ""
   template closeLink() =
@@ -2850,7 +2850,7 @@ proc textOfItems(d: Doc; items: seq[Item]; o: var TextOut) =
     else: discard
   closeLink()
 
-proc walkBox(d: Doc; b: Box; o: var TextOut) =
+proc walkBox(d: LayoutDoc; b: Box; o: var TextOut) =
   if b == nil: return
   let s = d.styles[b.st]
   if s.invisible and b.kind != bxBlock: return
@@ -2901,7 +2901,7 @@ proc walkBox(d: Doc; b: Box; o: var TextOut) =
     o.want = 4
     o.any = true
 
-proc plainText*(d: Doc): string =
+proc plainText*(d: LayoutDoc): string =
   ## The page's text as a plain-text mail has it: paragraphs, "- " before
   ## list items, links as "text <address>", quotes with "> ", what is
   ## hidden left out.

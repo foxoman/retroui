@@ -15,7 +15,7 @@
 import std/math
 
 type
-  InkPoint* = tuple[x, y, p: float32]
+  FreehandPoint* = tuple[x, y, p: float32]
     ## A point of a stroke: where, and how hard it was pressed (0..1; 0.5
     ## when the device says nothing).
 
@@ -66,7 +66,7 @@ type Sample = object
   dist: float      ## from the one before
   run: float       ## along the stroke so far
 
-proc samples(pts: openArray[InkPoint]; o: InkOptions): seq[Sample] =
+proc samples(pts: openArray[FreehandPoint]; o: InkOptions): seq[Sample] =
   ## The points, made to follow behind the pen (streamline) and measured.
   if pts.len == 0: return
   let t = 0.15 + (1 - clamp(o.streamline, 0.0, 1.0)) * 0.85
@@ -85,7 +85,7 @@ proc samples(pts: openArray[InkPoint]; o: InkOptions): seq[Sample] =
     prev = p
   if result.len > 1: result[0].vec = result[1].vec
 
-proc strokeOutline*(pts: openArray[InkPoint]; o: InkOptions): seq[(float, float)] =
+proc strokeOutline*(pts: openArray[FreehandPoint]; o: InkOptions): seq[(float, float)] =
   ## The outline of the stroke through `pts` with options `o`: one closed
   ## polygon (empty for no points; a dot for one).
   let ps = samples(pts, o)
@@ -163,7 +163,7 @@ proc strokeOutline*(pts: openArray[InkPoint]; o: InkOptions): seq[(float, float)
   for i in countdown(right.high, 0): result.add (right[i].x, right[i].y)
   for v in startCap: result.add (v.x, v.y)
 
-proc strokeOutline*(pts: openArray[InkPoint]; size: float; thinning = 0.5;
+proc strokeOutline*(pts: openArray[FreehandPoint]; size: float; thinning = 0.5;
                     simulatePressure = true): seq[(float, float)] =
   ## `strokeOutline` with the usual options for strokes `size` wide.
   strokeOutline(pts, inkOptions(size, thinning, simulatePressure = simulatePressure))

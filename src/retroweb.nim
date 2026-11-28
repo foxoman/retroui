@@ -13,6 +13,13 @@
 ##   --out:DIR        where the page goes (build/web)
 ##   --files:DIR      the app's own files: in /app when it runs, and at
 ##                    app/... beside the page (`webAppUrl`)
+##   --lazy-files     those files kept for offline use only once read (else
+##                    the ones under 1 MB at once): many pages of a site
+##   --html:FILE      HTML put in the page under the app: what it shows until
+##                    the app starts, and what search engines and browsers
+##                    without JavaScript read
+##   --head:FILE      HTML put in the page's head (a description, a card for
+##                    links shared)
 ##   --icon:FILE.png  the app's icon (a square PNG; a 3.1 window else)
 ##   --name:TEXT      the name the browser installs it under
 ##   --small          optimized for size instead of speed (-Oz)
@@ -228,6 +235,9 @@ const webThreadsMaxMemory = 1 shl 30
 
 type WebOptions* = object
   outDir*, filesDir*, icon*, name*: string
+  html*, head*: string      ## files of HTML put in the page: in its body, under the app (what the
+                            ## page says before it starts, and to search engines), and in its head
+  lazyFiles*: bool          ## the app's files not kept for offline use until they are read
   small*, debug*, dev*, noOpen*, threadsOnly*, gpu*: bool
   threadsSet*: bool         ## --threads, --threads-only or --no-threads given (else: threads for
                             ## a page built, none for one tried with `run --web`)
@@ -250,6 +260,9 @@ proc parseWebOptions*(args: openArray[string]; app: var string): WebOptions =
     case key
     of "out": result.outDir = value
     of "files": result.filesDir = value
+    of "html": result.html = value
+    of "head": result.head = value
+    of "lazy-files": result.lazyFiles = true
     of "icon": result.icon = value
     of "name": result.name = value
     of "small": result.small = true
@@ -430,8 +443,9 @@ proc buildWeb*(app: string; o: WebOptions): int =
   # (the kit's fonts -- under a megabyte -- kept at once: a page whose first visit read one before
   # its service worker had it, then went offline, would find it missing)
   for f in kitFiles: cached.add f
-  for f in appFiles:
-    if getFileSize(outDir / f) <= 1 shl 20: cached.add f
+  if not o.lazyFiles:
+    for f in appFiles:
+      if getFileSize(outDir / f) <= 1 shl 20: cached.add f
   var cacheList = ""
   for f in cached: cacheList.add (if cacheList.len > 0: ", " else: "") & jsonStr(f)
   writeFile(outDir / "sw.js", """// (written by retroweb) the page kept for working offline: what it is made
@@ -459,10 +473,16 @@ const isolated = (res) => {
   h.set("Cross-Origin-Resource-Policy", "same-origin");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 };
+const SCOPE = new URL(self.registration.scope).pathname;
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== location.origin) return;
   if (req.headers.has("range")) return;
+  // (this page's files alone: another app's page in a folder below it -- a site's apps -- is
+  // its own service worker's)
+  const rel = url.pathname.startsWith(SCOPE) ? url.pathname.slice(SCOPE.length) : "";
+  if (rel.includes("/") && !/^(app|kit)\//.test(rel)) return;
   e.respondWith(caches.match(req).then((r) => r || fetch(req).then((res) => {
     if (res.ok && res.status === 200 && /\/(app|kit)\//.test(new URL(req.url).pathname)) {
       const copy = res.clone();
@@ -498,8 +518,8 @@ self.addEventListener("fetch", (e) => {
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#c0c0c0}#retro{position:fixed;inset:0}</style>
-</head><body>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#c0c0c0}#retro{position:fixed;inset:0}#retro:empty{pointer-events:none}#retro-text{position:fixed;inset:0;overflow:auto}</style>$8
+</head><body>$9
 <div id="retro"></div>
 <noscript>This app needs JavaScript and WebAssembly.</noscript>
 <script src="retro.js"></script>
@@ -509,7 +529,12 @@ self.addEventListener("fetch", (e) => {
        (if o.dev: "" else: ", serviceWorker: \"sw.js\"") & (if o.gpu: ", gpu: true" else: ""), devPoll, kitList,
        (if o.threads < 0: "" else: ", threads: { wasm: \"app-threads.wasm\", workers: " & $o.threads &
           ", memory: [" & $(33554432 div 65536) & ", " & $(o.maxMemory div 65536) & "]" &
-          (if o.threadsOnly: ", only: true" else: "") & " }")])
+          (if o.threadsOnly: ", only: true" else: "") & " }"),
+       # (the page's own HTML: in its head; in its body under the app, seen until it starts --
+       # and by search engines, and without JavaScript)
+       (if o.head.len > 0 and fileExists(o.head): "\n" & readFile(o.head).strip else: ""),
+       (if o.html.len > 0 and fileExists(o.html):
+          "\n<div id=\"retro-text\">\n" & readFile(o.html).strip & "\n</div>" else: "")])
   # (beside it, gzipped: for servers that hand out such copies -- nginx's
   # gzip_static, `retrokit run --web`; GitHub Pages and the like compress
   # by themselves)
@@ -645,7 +670,7 @@ when isMainModule:
   var app = ""
   let args = commandLineParams()
   if args.len == 0 or args[0] in ["-h", "--help"]:
-    echo "retroweb APP.nim [--out:DIR] [--files:DIR] [--icon:FILE.png] [--name:TEXT] [--small] [--threads[:N]] [--debug]"
+    echo "retroweb APP.nim [--out:DIR] [--files:DIR] [--lazy-files] [--html:FILE] [--head:FILE] [--icon:FILE.png] [--name:TEXT] [--small] [--threads[:N]] [--debug]"
     echo "         [--memory:MB] [--jobs:N] [--lto:full|thin|none]"
     echo "         [--serve] [--watch] [--port:N] [--no-open]   (built, served, opened in a browser)"
     quit 0

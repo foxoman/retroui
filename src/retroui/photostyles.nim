@@ -63,29 +63,29 @@ proc patternTile*(name: string): tuple[px: seq[uint32]; w, h: int] =
 const PatternNames* = ["Checkerboard", "Dots", "Stripes", "Grid", "Bricks", "Weave", "Canvas"]
   ## The patterns that come with it (`patternTile`).
 
-proc defaultEffect*(k: FxKind): Effect =
+proc defaultEffect*(k: FxKind): LayerEffect =
   ## An effect turned on with the settings it starts with.
   const black = 0xFF000000'u32
   const glow = 0xFFFFFFBE'u32
   case k
-  of fxDropShadow: Effect(on: true, mode: bmMultiply, opacity: 75, color: black, angle: 120, distance: 5, size: 5)
-  of fxInnerShadow: Effect(on: true, mode: bmMultiply, opacity: 75, color: black, angle: 120, distance: 5, size: 5)
-  of fxOuterGlow: Effect(on: true, mode: bmScreen, opacity: 75, color: glow, size: 5)
-  of fxInnerGlow: Effect(on: true, mode: bmScreen, opacity: 75, color: glow, size: 5)
-  of fxBevel: Effect(on: true, mode: bmScreen, opacity: 75, color: 0xFFFFFFFF'u32, mode2: bmMultiply,
+  of fxDropShadow: LayerEffect(on: true, mode: bmMultiply, opacity: 75, color: black, angle: 120, distance: 5, size: 5)
+  of fxInnerShadow: LayerEffect(on: true, mode: bmMultiply, opacity: 75, color: black, angle: 120, distance: 5, size: 5)
+  of fxOuterGlow: LayerEffect(on: true, mode: bmScreen, opacity: 75, color: glow, size: 5)
+  of fxInnerGlow: LayerEffect(on: true, mode: bmScreen, opacity: 75, color: glow, size: 5)
+  of fxBevel: LayerEffect(on: true, mode: bmScreen, opacity: 75, color: 0xFFFFFFFF'u32, mode2: bmMultiply,
                      opacity2: 75, color2: black, angle: 120, altitude: 30, size: 5, depth: 100)
-  of fxSatin: Effect(on: true, mode: bmMultiply, opacity: 50, color: black, angle: 19, distance: 11, size: 14,
+  of fxSatin: LayerEffect(on: true, mode: bmMultiply, opacity: 50, color: black, angle: 19, distance: 11, size: 14,
                      down: true)
-  of fxColorOverlay: Effect(on: true, mode: bmNormal, opacity: 100, color: 0xFFFF0000'u32)
-  of fxGradientOverlay: Effect(on: true, mode: bmNormal, opacity: 100, color: black, color2: 0xFFFFFFFF'u32,
+  of fxColorOverlay: LayerEffect(on: true, mode: bmNormal, opacity: 100, color: 0xFFFF0000'u32)
+  of fxGradientOverlay: LayerEffect(on: true, mode: bmNormal, opacity: 100, color: black, color2: 0xFFFFFFFF'u32,
                                angle: 90, scale: 100)
-  of fxStroke: Effect(on: true, mode: bmNormal, opacity: 100, color: black, size: 3)
+  of fxStroke: LayerEffect(on: true, mode: bmNormal, opacity: 100, color: black, size: 3)
   of fxPatternOverlay:
     let t = patternTile("Checkerboard")
-    Effect(on: true, mode: bmNormal, opacity: 100, scale: 100, pattern: t.px, patternW: t.w, patternH: t.h,
+    LayerEffect(on: true, mode: bmNormal, opacity: 100, scale: 100, pattern: t.px, patternW: t.w, patternH: t.h,
            patternName: "Checkerboard")
 
-proc reach*(e: Effect; k: FxKind): int =
+proc reach*(e: LayerEffect; k: FxKind): int =
   ## How far past the layer's pixels an effect goes.
   if not e.on: return 0
   case k
@@ -285,14 +285,14 @@ proc smooth(t: float32): float32 {.inline.} =
   let u = clamp01(t)
   u * u * (3 - 2 * u)
 
-proc toPlane(m: Map; e: Effect; color: uint32; mode: BlendMode; opacity: int): FxPlane =
+proc toPlane(m: Map; e: LayerEffect; color: uint32; mode: BlendMode; opacity: int): FxPlane =
   result = FxPlane(color: color, mode: mode, opacity: clamp(opacity, 0, 100) * 255 div 100,
                    a: newSeqUninit[uint8](m.w * m.h))
   let sp = mp(m)
   let op = cast[ptr UncheckedArray[uint8]](addr result.a[0])
   forAll(m.w * m.h, i): op[i] = uint8(clamp01(sp[i]) * 255 + 0.5)
 
-proc lightOffset(e: Effect): (int, int) =
+proc lightOffset(e: LayerEffect): (int, int) =
   ## Where a shadow falls: away from the light.
   let a = degToRad(e.angle.float)
   (int(round(-cos(a) * e.distance.float)), int(round(sin(a) * e.distance.float)))

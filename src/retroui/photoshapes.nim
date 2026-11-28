@@ -697,7 +697,7 @@ proc circle(c: Pt; r: float): seq[Pt] =
     let a = i.float * 2 * PI / n.float
     result.add (c[0] + cos(a) * r, c[1] + sin(a) * r)
 
-proc strokeEdges(poly: seq[Pt]; closed: bool; r: float; cap: LineCap; join: LineJoin;
+proc strokeEdges(poly: seq[Pt]; closed: bool; r: float; cap: StrokeCap; join: StrokeJoin;
                  edges: var seq[Edge]) =
   ## The outline of a line `r` from each side of `poly`.
   let n = poly.len
@@ -761,7 +761,7 @@ proc strokeEdges(poly: seq[Pt]; closed: bool; r: float; cap: LineCap; join: Line
     edges.addConvex(circle(poly[0], r))
     edges.addConvex(circle(poly[^1], r))
 
-proc varStrokePolys(poly: seq[Pt]; closed: bool; radii: seq[float]; cap: LineCap): seq[seq[Pt]] =
+proc varStrokePolys(poly: seq[Pt]; closed: bool; radii: seq[float]; cap: StrokeCap): seq[seq[Pt]] =
   ## The outline of a line whose half width at each point of `poly` is
   ## `radii`'s, as convex pieces that make it together: a trapezoid a
   ## piece of the line, round where it turns (a variable width, a
@@ -804,7 +804,7 @@ proc varStrokePolys(poly: seq[Pt]; closed: bool; radii: seq[float]; cap: LineCap
     if radii[0] > 0.05: result.add circle(poly[0], radii[0])
     if radii[^1] > 0.05: result.add circle(poly[^1], radii[^1])
 
-proc strokeEdgesVar(poly: seq[Pt]; closed: bool; radii: seq[float]; cap: LineCap; edges: var seq[Edge]) =
+proc strokeEdgesVar(poly: seq[Pt]; closed: bool; radii: seq[float]; cap: StrokeCap; edges: var seq[Edge]) =
   for q in varStrokePolys(poly, closed, radii, cap): edges.addConvex(q)
 
 proc widthAt*(ws: seq[WidthPoint]; t: float): float =

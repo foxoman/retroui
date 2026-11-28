@@ -123,8 +123,8 @@ block roundTrip:
   h.setShape(m, a)
   h.addLayerMask()
   h.layers[^1].mode = bmLinearBurn
-  h.layers[^1].fx.fx[fxBevel] = Effect(on: true, opacity: 75, size: 5)
-  h.layers[^1].fx.fx[fxDropShadow] = Effect(on: true, opacity: 75, size: 5, distance: 3, color: 0xFF000000'u32)
+  h.layers[^1].fx.fx[fxBevel] = LayerEffect(on: true, opacity: 75, size: 5)
+  h.layers[^1].fx.fx[fxDropShadow] = LayerEffect(on: true, opacity: 75, size: 5, distance: 3, color: 0xFF000000'u32)
   # (kept for Retro Photo alone: no other program shows a bevel, or burns)
   doAssert h.svgOwn == @["layer effects (Bevel and Emboss)", "some blending modes"], $h.svgOwn
   doAssert h.svgLosses.len == 0, $h.svgLosses
@@ -139,19 +139,19 @@ block:
   var a = ShapeData(kind: "Rectangle", fill: ShapePaint(kind: spColor, color: 0xFFC02020'u32))
   a.path = box(40, 40, 200, 160)
   let plate = d.addShapeLayer(a, "Plate")
-  plate.fx.fx[fxBevel] = Effect(on: true, mode: bmScreen, mode2: bmMultiply, opacity: 75, opacity2: 60, size: 7,
+  plate.fx.fx[fxBevel] = LayerEffect(on: true, mode: bmScreen, mode2: bmMultiply, opacity: 75, opacity2: 60, size: 7,
                                 depth: 120, angle: 130, altitude: 35, soften: 2, color: 0xFFFFFFFF'u32,
                                 color2: 0xFF000000'u32)
-  plate.fx.fx[fxInnerShadow] = Effect(on: true, mode: bmMultiply, opacity: 50, size: 6, distance: 4, angle: 120,
+  plate.fx.fx[fxInnerShadow] = LayerEffect(on: true, mode: bmMultiply, opacity: 50, size: 6, distance: 4, angle: 120,
                                       color: 0xFF000040'u32)
-  plate.fx.fx[fxDropShadow] = Effect(on: true, mode: bmMultiply, opacity: 70, size: 5, distance: 3, angle: 135,
+  plate.fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmMultiply, opacity: 70, size: 5, distance: 3, angle: 135,
                                      color: 0xFF000000'u32)
   plate.mode = bmLinearBurn
   inc plate.ver
   let ty = d.addTextLayer(newText("Glow", CharStyle(family: "FreeSans", style: "Bold", size: 40,
                                                     color: 0xFF2040C0'u32, hScale: 1, vScale: 1), 60, 220))
-  ty.fx.fx[fxColorOverlay] = Effect(on: true, mode: bmNormal, opacity: 100, color: 0xFF008040'u32)
-  ty.fx.fx[fxSatin] = Effect(on: true, mode: bmMultiply, opacity: 40, size: 5, distance: 6, angle: 20,
+  ty.fx.fx[fxColorOverlay] = LayerEffect(on: true, mode: bmNormal, opacity: 100, color: 0xFF008040'u32)
+  ty.fx.fx[fxSatin] = LayerEffect(on: true, mode: bmMultiply, opacity: 40, size: 5, distance: 6, angle: 20,
                              color: 0xFF000000'u32)
   inc ty.ver
   discard d.newAdjustmentLayer(Adjustment(kind: "Hue/Saturation", args: @[30.0, -20, 10, 0]), "Warmer")
@@ -208,7 +208,7 @@ block looks:
   a.path = box(20, 20, 120, 80)
   let plate = d.addShapeLayer(a, "Plate")
   plate.mask = d.grayLayer("Layer Mask", proc (k: int): int = clamp(255 - (k mod 320 - 20) * 255 div 100, 0, 255))
-  plate.fx.fx[fxDropShadow] = Effect(on: true, mode: bmNormal, opacity: 60, color: 0xFF200040'u32, angle: 135,
+  plate.fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmNormal, opacity: 60, color: 0xFF200040'u32, angle: 135,
                                      distance: 6, size: 4)
   inc plate.ver
   # pixels clipped to it
@@ -227,7 +227,7 @@ block looks:
   var st = CharStyle(family: "FreeSans", style: "Bold", size: 30, color: 0xFFFFE000'u32, hScale: 1, vScale: 1,
                      allCaps: true)
   let ty = d.addTextLayer(newText("caps", st, 20, 150))
-  ty.fx.fx[fxStroke] = Effect(on: true, mode: bmNormal, opacity: 100, color: 0xFF000000'u32, size: 2, style: 2)
+  ty.fx.fx[fxStroke] = LayerEffect(on: true, mode: bmNormal, opacity: 100, color: 0xFF000000'u32, size: 2, style: 2)
   inc ty.ver
   # a layer that is off; a group at 60%, multiplied
   let off = d.addShapeLayer(a, "Off")
@@ -296,7 +296,7 @@ block:
   let d = newDoc(320, 240, 0xFFFFFFFF'u32)
   let st = CharStyle(family: "FreeSans", style: "Bold", size: 48, color: 0xFF0000C0'u32, hScale: 1, vScale: 1)
   let hollow = d.addTextLayer(newText("Hollow", st, 20, 70))
-  hollow.fx.fx[fxStroke] = Effect(on: true, mode: bmNormal, opacity: 100, color: 0xFF0000C0'u32, size: 2, style: 2)
+  hollow.fx.fx[fxStroke] = LayerEffect(on: true, mode: bmNormal, opacity: 100, color: 0xFF0000C0'u32, size: 2, style: 2)
   hollow.fill = 0
   inc hollow.ver
   var down = newText("down", CharStyle(family: "FreeSans", style: "Regular", size: 24, color: 0xFF000000'u32,

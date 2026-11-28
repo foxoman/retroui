@@ -213,11 +213,34 @@ proc addRecentFile*(s: var Settings; path: string; keep = 10; key = "recent") =
   for i in 1 .. 100: s.del(key & "." & $i)
   for i, p in l: s[key & "." & $(i + 1)] = p
 
+var followSystemContrast* = true
+  ## The system's high contrast (Windows' High Contrast, macOS's and iOS's Increase Contrast,
+  ## GNOME's High Contrast, Android's high contrast text, a browser's `prefers-contrast: more`)
+  ## brings the High Contrast colors -- white on black, or black on white in a light system --
+  ## over the colors the app kept, from the start and as the system's setting changes. They are
+  ## not kept: the user's own colors come back once the system's setting is off, and colors the
+  ## user chooses in the app meanwhile win. False (before `app`): the app's colors stay.
+
+var
+  contrastBrought = false   # (the system's high contrast brought colors: these)
+  contrastTheme: Theme
+
+proc bringContrast*(t: Theme) =
+  ## (the system's high contrast colors put on, `followSystemContrast`: not kept as the user's)
+  ui.theme = t
+  contrastTheme = t
+  contrastBrought = true
+  invalidate()
+
+proc contrastFollowed*(): bool =
+  ## The colors now are the system's high contrast (`followSystemContrast`), not the user's.
+  contrastBrought and ui.theme == contrastTheme
+
 proc storeAppearance*(s: var Settings) =
   ## Puts the look the user chose (colors, sizes, font, the title bars'
   ## buttons) into `s`.
   let t = themeIndex()
-  if t >= 0: s["look.colors"] = $t
+  if t >= 0 and not contrastFollowed(): s["look.colors"] = $t
   s["look.size"] = $uiScale()
   s["look.text"] = $textScale()
   s["look.smooth"] = $smoothScrolling

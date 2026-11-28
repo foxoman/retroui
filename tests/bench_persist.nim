@@ -29,6 +29,10 @@ var t: Table[int, int]
 timed "Table: made": (for i in 0 ..< N: t[i] = i)
 var m: PMap[int, int]
 timed "PMap: made, one put at a time": (for i in 0 ..< N: m = m.put(i, i))
+timed "PMap: made with a builder": (block:
+  var mb = mapBuilder[int, int]()
+  for i in 0 ..< N: mb.put(i, i)
+  doAssert mb.freeze().len == N)
 var s1 = 0
 timed "Table: read all": (for i in 0 ..< N: s1 += t[i])
 var s2 = 0

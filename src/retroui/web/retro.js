@@ -897,6 +897,9 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     addEventListener("resize", resized);
     addEventListener("focus", () => this.push({ kind: EV.focus }));
     addEventListener("blur", () => this.push({ kind: EV.blur }));
+    // (Back, Forward, a link to another place of the page: a frame, which reads it)
+    addEventListener("hashchange", () => this.push({ kind: EV.resize }));
+    addEventListener("popstate", () => this.push({ kind: EV.resize }));
     document.addEventListener("visibilitychange", () =>
       this.push({ kind: document.hidden ? EV.hide : EV.show }));
     // files dropped on the page: into /tmp/dropped (a big one left in the browser's storage), their
@@ -1340,6 +1343,19 @@ registerProcessor("retro-sound", RetroSound);`;
     // own; oauth.html (beside the page) posts back where it came to ----
     case "page.url":
       try { return new URL(arg, document.baseURI).href; } catch (e) { return ""; }
+    // ---- the page's own place in its address: what comes after # (`pageLink`) ----
+    case "page.hash":
+      try { return decodeURI(location.hash.slice(1)); } catch (e) { return location.hash.slice(1); }
+    case "page.sethash": {
+      // (arg: "1" or "0" -- a step Back goes back to --, a space, then the link)
+      const step = arg.charAt(0) === "1";
+      const h = arg.slice(2);
+      const to = location.pathname + location.search + (h ? "#" + encodeURI(h) : "");
+      try {
+        if (step) history.pushState(null, "", to); else history.replaceState(null, "", to);
+      } catch (e) { return "0"; }
+      return "1";
+    }
     case "oauth.open": {
       const id = (st.nextSignIn = (st.nextSignIn || 0) + 1);
       const w = typeof window !== "undefined" ? window.open(arg, "retro-signin-" + id, "popup,width=520,height=680") : null;

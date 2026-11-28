@@ -105,7 +105,7 @@ proc filter(d: Doc; f: FilterFn; margin = 0) =
   d.applyFilter(margin, f)
   d.markAll()
 
-proc style(L: Layer; k: FxKind; e: Effect) =
+proc style(L: Layer; k: FxKind; e: LayerEffect) =
   ## Layer > Layer Style > ...
   var e = e
   e.on = true
@@ -113,18 +113,18 @@ proc style(L: Layer; k: FxKind; e: Effect) =
 
 proc dropShadow(L: Layer; color = 0xFF000000'u32; opacity = 50; distance = 8; size = 12; angle = 120;
                 spread = 0) =
-  L.style(fxDropShadow, Effect(mode: bmMultiply, opacity: opacity, color: color, angle: angle,
+  L.style(fxDropShadow, LayerEffect(mode: bmMultiply, opacity: opacity, color: color, angle: angle,
                                distance: distance, size: size, spread: spread))
 
 proc outerGlow(L: Layer; color: uint32; opacity = 75; size = 30; spread = 0) =
-  L.style(fxOuterGlow, Effect(mode: bmScreen, opacity: opacity, color: color, size: size, spread: spread))
+  L.style(fxOuterGlow, LayerEffect(mode: bmScreen, opacity: opacity, color: color, size: size, spread: spread))
 
 proc gradientOverlay(L: Layer; c0, c1: uint32; angle = 90; opacity = 100) =
-  L.style(fxGradientOverlay, Effect(mode: bmNormal, opacity: opacity, color: c0, color2: c1, angle: angle,
+  L.style(fxGradientOverlay, LayerEffect(mode: bmNormal, opacity: opacity, color: c0, color2: c1, angle: angle,
                                     scale: 100))
 
 proc strokeFx(L: Layer; color: uint32; size = 3; inside = false; opacity = 100) =
-  L.style(fxStroke, Effect(mode: bmNormal, opacity: opacity, color: color, size: size,
+  L.style(fxStroke, LayerEffect(mode: bmNormal, opacity: opacity, color: color, size: size,
                            style: (if inside: 1 else: 0)))
 
 proc newLayerFilled(d: Doc; name: string; c: uint32): Layer =

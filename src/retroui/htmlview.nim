@@ -663,10 +663,10 @@ type
                   font: int; scale: int; zoom: float]
 
 var
-  docCache: seq[tuple[h: Hash; n: int; doc: Doc]]
-  pageCache: seq[tuple[key: PageKey; page: ref Page]]
+  docCache: seq[tuple[h: Hash; n: int; doc: LayoutDoc]]
+  pageCache: seq[tuple[key: PageKey; page: ref LayoutPage]]
 
-proc docOf(html: string; h: Hash): Doc =
+proc docOf(html: string; h: Hash): LayoutDoc =
   for i, e in docCache:
     if e.h == h and e.n == html.len:
       if i > 0:
@@ -685,7 +685,7 @@ proc layoutZoom(z: float): float =
   round(clamp(z, MinPageZoom, MaxPageZoom) * 20) / 20
 
 proc pageOfHash(html: string; h: Hash; width: int; baseDir: string; images: HtmlImageSource;
-                zoom: float): ref Page =
+                zoom: float): ref LayoutPage =
   ## `html` (its hash `h`) laid out `width` wide at `zoom` (read, styled and
   ## laid out once; kept).
   let key: PageKey = (h, html.len, width, baseDir, imgVersion, textSize(), ui.k,
@@ -700,7 +700,7 @@ proc pageOfHash(html: string; h: Hash; width: int; baseDir: string; images: Html
   let span = profBegin("page: lay out")     # (the frame profiler's: once a page, then kept)
   defer: profEnd("page: lay out", span)
   let d = docOf(html, h)
-  result = new Page
+  result = new LayoutPage
   var pk = hash(baseDir)
   if images != nil: pk = pk !& hash(cast[int](rawProc(images))) !& hash(cast[int](rawEnv(images)))
   result[] = layoutDoc(d, width, picSource(baseDir, images), imgVersion, !$pk, zoom)
@@ -708,7 +708,7 @@ proc pageOfHash(html: string; h: Hash; width: int; baseDir: string; images: Html
   if pageCache.len > 8: pageCache.setLen(8)
 
 proc pageOf(html: string; width: int; baseDir: string; images: HtmlImageSource;
-            zoom = 1.0): ref Page =
+            zoom = 1.0): ref LayoutPage =
   ## `html` laid out `width` wide (read, styled and laid out once; kept).
   pageOfHash(html, hash(html), width, baseDir, images, zoom)
 
@@ -847,7 +847,7 @@ proc offsetAt(d: DItem; px: int): int =
     if rel - wa > wb - rel: return b
   a
 
-proc hitText(p: ref Page; px, py: int): SelPos =
+proc hitText(p: ref LayoutPage; px, py: int): SelPos =
   ## The text position nearest a point of the page.
   var best = -1
   var bestScore = high(int)
@@ -880,7 +880,7 @@ proc pieceText(d: DItem): string =
     if d.text.len > 0: d.text else: "-"
   else: d.text
 
-proc textBetween(p: ref Page; a, b: SelPos): string =
+proc textBetween(p: ref LayoutPage; a, b: SelPos): string =
   ## The text from `a` to `b`, as it reads (line breaks, tabs between cells).
   if a.item < 0 or b.item < 0: return ""
   var first = true
@@ -894,7 +894,7 @@ proc textBetween(p: ref Page; a, b: SelPos): string =
     first = false
     if s1 > s0: result.add t[s0 ..< s1]
 
-proc allText(p: ref Page): string =
+proc allText(p: ref LayoutPage): string =
   var last = -1
   for i in countdown(p.items.high, 0):
     if p.items[i].kind == dkText:
@@ -903,7 +903,7 @@ proc allText(p: ref Page): string =
   if last < 0: return ""
   textBetween(p, (0, 0), (last, p.items[last].text.len))
 
-proc textMark(p: ref Page; pos: SelPos): int =
+proc textMark(p: ref LayoutPage; pos: SelPos): int =
   ## Where `pos` is in the page's text, counted in letters that are not
   ## spaces: the same place at any width and zoom.
   if pos.item < 0: return -1
@@ -916,7 +916,7 @@ proc textMark(p: ref Page; pos: SelPos): int =
     for k in 0 ..< clamp(pos.off, 0, t.len):
       if t[k] != ' ': inc result
 
-proc posOfMark(p: ref Page; mark: int; after = true): SelPos =
+proc posOfMark(p: ref LayoutPage; mark: int; after = true): SelPos =
   ## The text position `textMark` counted to; between two pieces of text,
   ## the start of the second (`after`) or the end of the first.
   if mark < 0: return noSel()
@@ -1021,7 +1021,7 @@ proc drawMarker(d: DItem; r: Rect; fg: Color) =
   of lsSquare: fill(r, fg)
   else: disc(float(r.x) + s / 2, float(r.y) + s / 2, s / 2, fg)
 
-proc drawPage(p: ref Page; ox, oy: int; clip: Rect; v: ptr ViewState; canClick: bool;
+proc drawPage(p: ref LayoutPage; ox, oy: int; clip: Rect; v: ptr ViewState; canClick: bool;
               hoverLink: var int; overText: var bool) =
   ## The page with its top left at `ox`, `oy`; only what is in `clip`.
   let mp = point(ui.mx, ui.my)

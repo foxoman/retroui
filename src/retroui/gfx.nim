@@ -157,6 +157,11 @@ const MaskSlots = 16384
 var
   maskKeys: array[MaskSlots, uint64]   ## rendered glyphs, two places a glyph may be in
   maskSlots: array[MaskSlots, Mask]
+  maskBytes: int                       ## (what the rendered glyphs kept take)
+  maskSwept: uint32                    ## (the frame they were last let go of: once a frame)
+  glyphCacheBudget* = 8 * 1024 * 1024
+    ## The most memory the rendered glyphs are kept in: past it, those no frame drew lately are
+    ## let go of (text in many sizes -- a zoom, a type tool -- holds no more than this).
 
 proc forgetGlyphs() =
   ## The rendered glyphs let go of (another size, font or kind of text:
@@ -164,6 +169,7 @@ proc forgetGlyphs() =
   for k in maskKeys.mitems: k = 0
   for m in maskSlots.mitems:
     if m.a.len > 0: m = Mask()
+  maskBytes = 0
 
 proc pack(c: Color): uint32 {.inline.} =
   (c.r.uint32 shl 16) or (c.g.uint32 shl 8) or c.b.uint32
@@ -1982,9 +1988,18 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int): int32 =
   if slotFrame[slot] == frameNo:
     frameMasks.add m
     return -int32(frameMasks.len)
+  maskBytes += m.a.len - maskSlots[slot].a.len
   maskKeys[slot] = key
   maskSlots[slot] = m
   slotFrame[slot] = frameNo
+  if maskBytes > glyphCacheBudget and maskSwept != frameNo:
+    # (over the budget: the glyphs not drawn this frame or the last let go of, once a frame)
+    maskSwept = frameNo
+    for i in 0 ..< MaskSlots:
+      if maskKeys[i] != 0 and slotFrame[i] + 1 < frameNo:
+        maskBytes -= maskSlots[i].a.len
+        maskKeys[i] = 0
+        maskSlots[i] = Mask()
   int32(slot)
 
 template maskAt(i: int32): ptr Mask =

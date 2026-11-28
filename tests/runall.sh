@@ -21,6 +21,8 @@
 set -u
 cd "$(dirname "$0")/.."
 OUT=${RETRO_TEST_OUT:-build/tests}
+# (the windows open where they are asked to, not where an earlier run left them)
+export RETRO_WINDOW_STATE=${RETRO_WINDOW_STATE:-/dev/null}
 
 if [ "${1:-}" = "--one" ]; then
   # one test: built, then run (with a time limit, where `timeout` is)

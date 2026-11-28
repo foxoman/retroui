@@ -252,7 +252,15 @@ tries it anyway; `Retro.boot({ gpu: true })` in a page of your own),
 `--debug` keeps Nim's checks and stack traces, `--jobs:N` runs N C
 compilers at once (else one a core while the memory lasts; at most 4 in
 Termux), `--lto:full|thin|none` chooses how the program is optimized as a
-whole (below); anything else goes to the compiler.
+whole (below); anything else goes to the compiler. For a site -- many
+pages, pictures --: `--lazy-files` keeps the app's files for offline use only
+once they are read (else those under 1 MB at once), `--html:FILE` puts your
+own HTML under the app (what the page shows while it starts, and what search
+engines and browsers without JavaScript read), `--head:FILE` HTML in its head
+(a description, a card for links shared). The app reads and sets the place
+after the address's "#" (`pageLink`, `setPageLink`): a link to a page of it can
+be shared, and the browser's Back and Forward go through its pages
+(`examples/site.nim`, the kit's own site).
 
 **How the program is linked:** `full` (the default) optimizes the whole
 program at once -- the Gallery's link takes 1.5 GB; `thin` does it in
@@ -269,7 +277,8 @@ What is beside the page: `app.wasm` and its gzipped copy `app.wasm.gz`
 Pages and the like compress by themselves), `retro.js`, `kit/fonts/` (the
 kit's fonts, fetched when a face is first used), `app/` (`--files`),
 `oauth.html` (where a sign-in comes back to, `retroui/oauth`), the
-manifest, the icons and `sw.js` (the service worker).
+manifest, the icons and `sw.js` (the service worker: the page's own files
+alone -- another app's page in a folder below it has its own).
 
 **Threads:** a page built (`retrokit web`) has threads unless it is
 told `--no-threads` (one build, without them); `retrokit run --web`,
@@ -961,10 +970,13 @@ user, on Windows, Linux and macOS, with no package at all: `retroui/install`
 Google Play: `retroapk --aab` (above, "For Google Play"). The App Store:
 `retroios --ipa` (above). The web: `retrokit web` (above).
 
-**Live on GitHub Pages**: `.github/workflows/pages.yml` builds Retro Atelier and the
-Control Gallery as web pages when main is pushed (or by hand: Actions > Pages >
-Run workflow) and puts them on the repository's Pages site with a front page
-(`docs/pages/index.html`) -- https://foxoman.github.io/retroui/. Once, in the repository:
+**Live on GitHub Pages**: `.github/workflows/pages.yml` builds the kit's site when main is
+pushed (or by hand: Actions > Pages > Run workflow) and puts it on the repository's Pages site
+-- https://foxoman.github.io/retroui/: `sh tools/site.sh` makes the site's app
+(`examples/site.nim`) with its pages as its files (`--files`, read as they are opened:
+`--lazy-files`), its own words under it for search engines (`--html:docs/pages/site.html`,
+`--head:docs/pages/site-head.html`), and Retro Atelier and the Control Gallery in `atelier/`
+and `gallery/` beside it. Once, in the repository:
 Settings > Pages > Build and deployment > Source: GitHub Actions. An app of your own goes
 the same way: `retrokit web` (or `retroweb`) into a folder, that folder uploaded with
 `actions/upload-pages-artifact` and `actions/deploy-pages`.

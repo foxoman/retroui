@@ -20,19 +20,22 @@ the tab bar, the side menu -- and an app gives them colors and sizes of its own
 with `MobileStyle`, as it does the desktop's controls with `Theme` and
 `withTheme`.
 
-**Try it live: [foxoman.github.io/retroui](https://foxoman.github.io/retroui/)** --
-Retro Atelier and the Control Gallery running in your browser, built from the
-latest version (`.github/workflows/pages.yml`).
+**The site: [foxoman.github.io/retroui](https://foxoman.github.io/retroui/)** -- an
+app made with the kit ([examples/site.nim](examples/site.nim)): this read-me, the
+controls guide, the syntax, the guidelines, the tutorials and what is new, in a
+window of 3.1 on a desktop and as a phone's app on a phone; a page's link can be
+shared. Beside it, Retro Atelier and the Control Gallery running in your browser,
+all built from the latest version (`tools/site.sh`, `.github/workflows/pages.yml`).
 
 **Learn the syntax: [docs/syntax.md](docs/syntax.md)** -- the whole way of
 writing an app, every form of it as a small program with a picture of what
 it draws: what `row([50, -1])` does with the 50 and the -1, binding, events,
 containers, dialogs, how it is built and why it is easy to follow.
 
-**Step by step: [tutorials/](tutorials/)** -- seventeen lessons, from a first
-window to phone layouts, the web, your own controls, the stores and a whole
-phone app (tasks and notes, then its APK): each step a whole program with a
-picture of what it draws.
+**Step by step: [tutorials/](tutorials/)** -- eighteen lessons, from a first
+window to phone layouts, the web, your own controls, the stores, a whole
+phone app (tasks and notes, then its APK) and a desktop app by the
+guidelines: each step a whole program with a picture of what it draws.
 
 **Documentation: [docs/controls.md](docs/controls.md)** -- every control with
 pictures: getting started, layout, each control's example and API, the looks.
@@ -621,7 +624,8 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   density), a press just beside a small control is that control's, as if
   it were 44 points across (`TouchTarget`), dragging scrolls lists and
   pages, a long press is the right click -- on a word in a text box it
-  chooses the word, on a list's row that row --, and a held-then-moved
+  chooses the word, on a list's row that row --, what a finger chose in a
+  text box has a handle at each end to drag, and a held-then-moved
   finger drags items. Hover effects appear only for a real mouse; Glass
   and Matte light text boxes, check boxes and radio buttons under it.
 - **Looks.** The 3.1 look (bevels, X check boxes, navy selections, group
@@ -632,6 +636,10 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   white to dark: Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset,
   Graphite, Dusk, Night Notes, a light and a dark one for each of the
   Glass, Matte and Gloss looks, and Gloss Onyx), or your own `Theme` (`ui.theme = Dark`).
+  While the system asks for high contrast the app is in High Contrast (or
+  High Contrast White in a light system), the user's own colors back when
+  it no longer does (`followSystemContrast`); and a desktop app's window
+  opens where the user left it, as big (`windowPlaceKept`).
   A window with a look of its own is still the kit's controls, by their
   options: the accent button (`button("Save", accent = true)`), a text
   style and a height for buttons and number boxes, groups with a title
@@ -932,11 +940,12 @@ app "Notes", 420, 300:
   iOS end an app whenever they need its memory. `retroui/nif` writes any
   value as NIF text and reads it back (`toNif`, `fromNif`, `saveNif`,
   `loadNif`).
-- **Values never changed in place** (`import retroui/persist`): a vector, a
-  map, a set and a rope (`PVec`, `PMap`, `PSet`, `Rope`) whose versions
-  share all they didn't change -- a thousand undo steps of a big document
-  for next to nothing, what changed between two versions found at once
-  (`diff`); builders for a large one. Their numbers are in
+- **Values never changed in place** (`retroui/persist`, in `import
+  retroui`): a vector, a map, a set, a rope and a box (`PVec`, `PMap`,
+  `PSet`, `Rope`, `PBox`) whose versions share all they didn't change -- a
+  thousand undo steps of a big document for next to nothing, what changed
+  between two versions found at once (`diff`); builders for a large one.
+  Their numbers are in
   [docs/benchmarks.md](docs/benchmarks.md#persistent-collections).
 
 [Retro Podcast](examples/README.md#retro-podcast) is built from all of
@@ -2310,7 +2319,7 @@ b.saveBoard("flow.board")
   paste (`toClipboard`, `pasteShapes`), duplicate; `snapBox` lines edges
   and middles up; `textCaret` / `textIndexAt` for typing in a shape.
 - **Memory:** a picture is kept once (`addAsset`), however often it is
-  moved or undone; the steps to undo keep at most `undoBudget` bytes, the
+  moved or undone; the steps to undo keep at most `boardUndoBudget` bytes, the
   drawings `drawingBudget` (the ones asked for longest ago go first;
   `forgetDrawings` when memory is short).
 - **Thousands of shapes:** a shape too small to read at the zoom
@@ -4121,6 +4130,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_modern` | `retroui/modern`: a large title and the bar's own left out while it shows, placeholders, an item lifted with its menu (a right click; an action picked, it settles back), a page grown out of what was tapped; the keys' sheet held Ctrl |
 | `test_persist` | `retroui/persist`: vectors, maps, sets and ropes against seqs, tables and strings (20,000 random edits, every version kept and checked), `diff`, builders; NIF written and read back (every kind of value, escapes, a document's state); the app's state kept as it was paused, read back (`keepState`, `restoreState`) |
 | `test_codes` | QR codes made by the kit and read back (every level, Arabic too; from their modules and from pictures -- placed, turned, rotated --; damaged and mended), bar codes (EAN-13, UPC-A, EAN-8, Code 128, Code 39) read across, turned, upside down and small; a wrong check digit refused |
+| `test_gaps` | what 0.85 filled in: a finger's selection in a text box -- a double tap chooses a word, each end's handle dragged moves that end, the text unchanged --; a swipe row in an edited list deleted by its minus and Delete; the system's high contrast read, its colors not kept as the user's; the window's place and size kept for the next run, a size asked anew winning |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss, Glass and Matte a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
 | `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Matte light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |
@@ -4176,6 +4186,7 @@ it is and how to run it.
 | `examples/grow.nim` | Grow: a savings goal planner for phones -- the plan, then its result counted up, a ring, a 3D bar for each year rising one after another, a gold coin, Share (also an APK: `RETRO_APP=grow nimble appapk`) |
 | `examples/bmi.nim` | BMI Studio: a window with a look of its own made of the kit's controls -- a title bar with the app's icon, panels with title strips, options in boxes, large digits, an accent button, a dial in bands -- in its own colours or any of the kit's schemes; the worked example of docs/customizing.md (`nimble bmi`; also an APK: `RETRO_APP=bmi nimble appapk`) |
 | `examples/hrbook.nim` | HR Book: the staff records of a group of hotels, private on a tablet -- smart Excel import, letters and certificates, charts, expiry alerts, encrypted backups |
+| `examples/site.nim` | The kit's site: its read-me, guides, syntax, guidelines, tutorials and what is new as a 3.1 program with a tree of the pages, and as a phone's app with a tab bar; on the web a page's place in the address, shared and gone back to ([foxoman.github.io/retroui](https://foxoman.github.io/retroui/); `sh tools/site.sh`) |
 
 `examples/hrbook.nim` is **HR Book**: every employee of your hotels in one
 private book -- records, salaries and allowances, documents and the dates

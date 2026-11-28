@@ -880,9 +880,11 @@ proc picture(src, dir: string): Bitmap =
   pictures[path]
 
 proc slug(s: string): string =
+  ## (a heading's anchor, as GitHub makes it: "#the-glass-look", so links between pages work in
+  ## the view and on the site alike)
   for r in s.toLower.runes:
     let c = $r
-    if r.isAlpha or (c.len == 1 and c[0] in Digits): result.add c
+    if r.isAlpha or (c.len == 1 and c[0] in Digits + {'_'}): result.add c
     elif c == " " or c == "-": result.add '-'
 
 type Flow = object
@@ -1246,7 +1248,12 @@ proc layoutBlocks(lay: var Layout; blocks: seq[MdBlock]; doc: MdDoc; x, w: int;
       const sizes = [1.9, 1.5, 1.25, 1.1, 1.0, 0.95]
       let size = sizes[clamp(b.level, 1, 6) - 1]
       if bi > 0: y += FontH div 2
-      lay.anchors[slug(b.text)] = y
+      var anchor = slug(b.text)
+      if anchor in lay.anchors:              # (a heading's name again: "-1", "-2"... as GitHub)
+        var n = 1
+        while anchor & "-" & $n in lay.anchors: inc n
+        anchor = anchor & "-" & $n
+      lay.anchors[anchor] = y
       layoutInline(lay, b.text, doc, x, w, y, size = size, bold = true,
                    role = if b.level >= 6: roMuted else: roHeading, dir = dir)
       if b.level <= 2:
@@ -1448,6 +1455,14 @@ proc markdown*(md: string; baseDir = ""; w = 0): MdEvent {.discardable.} =
   ui.lastId = id
   ui.lastRect = r
 
+var mdJumps: Table[string, string]   # (`markdownJump`: a view's key -> the heading to show)
+
+proc markdownJump*(key, anchor: string) =
+  ## The `markdownView` of `key` shows the heading `anchor` ("the-glass-look", as in a link's
+  ## "#the-glass-look") at its top when it is next drawn -- a link from another page to a
+  ## heading of this one; "" its top.
+  mdJumps[key] = anchor
+
 proc markdownView*(md: string; height = -1; w = 0; baseDir = "";
                    key = ""): MdEvent {.discardable.} =
   ## Markdown in a framed view that scrolls (wheel, finger, scroll bar,
@@ -1467,6 +1482,12 @@ proc markdownView*(md: string; height = -1; w = 0; baseDir = "";
   let inner = rect(r.x + 1, r.y + 1, r.w - SbW - 1, r.h - 2)
   let lay = layoutOf(md, max(40, inner.w - 2 * pad), baseDir)
   let maxY = max(0, lay.height + 2 * pad - inner.h)
+  if mdJumps.len > 0 and key in mdJumps:
+    # (a heading asked for: at the top, at once)
+    let want = mdJumps[key]
+    mdJumps.del key
+    st.scrollY = if want.len == 0: 0 else: lay.anchors.getOrDefault(want.toLowerAscii, st.scrollY)
+    scrollStop(id)
   var y = clamp(st.scrollY, 0, maxY)
   scrollWheel(id, y, maxY, r, 3 * FontH)
   scrollPan(id, y, maxY, r)

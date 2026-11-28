@@ -15,6 +15,7 @@ var
   clip = ""
   view: proc () = proc () = discard
   script: proc () = proc () = discard
+  askOnClose = false     ## (a script that closes the window: the app's closeGuard asks, not the harness)
   marksNow, marks: seq[tuple[spec: string; r: Rect]]
   outDir = getEnv("OUT", "out")
   touchNow = false
@@ -138,7 +139,7 @@ proc appRun(title: string; w, h: int; theme: Theme; draw: proc ()) =
   setTitle(title)
   setClassicFrame(true)
   view = proc () =
-    if closeRequested(): cancelClose()
+    if closeRequested() and not askOnClose: cancelClose()
     captionBar()
     draw()
   resize(w * K, h * K)
@@ -146,6 +147,8 @@ proc appRun(title: string; w, h: int; theme: Theme; draw: proc ()) =
   run(4)
   if ui.pageOn: echo "  ", title, ": ", (ui.pageMax + K - 1) div K, " design pixels more needed"
   script()
+  uiLook = lookClassic                     # (a step that chose another look: the next has its own)
+  askOnClose = false
   view = proc () = discard
   ui.focus = 0
   ui.popup = 0

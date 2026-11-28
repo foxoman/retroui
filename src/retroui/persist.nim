@@ -3,7 +3,7 @@
 ## after an edit, a hundred undo steps of a big document, the last frame's list to compare with
 ## this one's: each costs only what changed, and telling two of them apart skips all they share
 ## (`diff`). (Their counts are not atomic: a version handed to another thread goes as a copy --
-## `toSeq`, or NIF.)
+## `@v`, or NIF.)
 ##
 ## - `PVec[T]`: a vector -- index, add, set, pop -- a tree of 32-wide nodes with its last ones
 ##   apart: `add` and `[]` in near constant time, a change copying a path of a few nodes.
@@ -11,14 +11,13 @@
 ##   canonical shape, so equal maps are built alike and `diff` goes straight to what differs).
 ## - `Rope`: a long text as a balanced tree of pieces: insert, delete and cut in log time, its
 ##   pieces shared by every version (an editor's undo, a log that grows).
-## - `Box[T]`: one value shared by reference, never changed (a big picture, a parsed file).
+## - `PBox[T]`: one value shared by reference, never changed (a big picture, a parsed file).
 ##
 ## Builders (`vecBuilder`, `mapBuilder`) make a large one at once without the copies, and the
 ## collections are written to and read from NIF (`retroui/nif`), so an app's state kept with
 ## them is saved as it is (`keepState`).
 ##
 ## ```nim
-## import retroui/persist                 # (not brought by `import retroui`: Box, Rope, diff...)
 ## var songs = toPVec(@["Intro", "Song 2"])
 ## let before = songs                    # (nothing copied)
 ## songs = songs.add("Outro")
@@ -38,31 +37,31 @@ const
   Width = 1 shl Bits            # 32
   Mask = Width - 1
 
-# ---- Box ----------------------------------------------------------------------------------------
+# ---- PBox ----------------------------------------------------------------------------------------
 
 type
   BoxObj[T] = object
     val: T
-  Box*[T] = object
+  PBox*[T] = object
     ## One value shared by reference, never changed.
     p: ref BoxObj[T]
 
-proc box*[T](v: sink T): Box[T] =
+proc pbox*[T](v: sink T): PBox[T] =
   ## `v` in a box: copies of the box share it.
   result.p = (ref BoxObj[T])(val: v)
 
-proc `[]`*[T](b: Box[T]): lent T =
+proc `[]`*[T](b: PBox[T]): lent T =
   ## The value in the box.
   b.p.val
 
-proc isNil*[T](b: Box[T]): bool = b.p == nil
-  ## An empty box (`default(Box[T])`).
+proc isNil*[T](b: PBox[T]): bool = b.p == nil
+  ## An empty box (`default(PBox[T])`).
 
-proc `==`*[T](a, b: Box[T]): bool =
+proc `==`*[T](a, b: PBox[T]): bool =
   ## The same box, or boxes of equal values.
   a.p == b.p or (a.p != nil and b.p != nil and a.p.val == b.p.val)
 
-proc same*[T](a, b: Box[T]): bool = a.p == b.p
+proc same*[T](a, b: PBox[T]): bool = a.p == b.p
   ## The very same box (not only equal values): a change between them is sure to be none.
 
 # ---- PVec ---------------------------------------------------------------------------------------
@@ -77,7 +76,10 @@ type
     cnt: int
     shift: int = Bits
     root: VNode[T]
-    tail: seq[T]
+    tail: ref seq[T]
+      # (its last items, shared with the versions made from it: each reads only its own first
+      # `cnt - tailOff` -- one adding after them all adds in place, as a slice's append does;
+      # any other copies them first)
 
 proc len*[T](v: PVec[T]): int {.inline.} = v.cnt
   ## How many items it has.
@@ -85,19 +87,32 @@ proc len*[T](v: PVec[T]): int {.inline.} = v.cnt
 proc tailOff[T](v: PVec[T]): int {.inline.} =
   if v.cnt < Width: 0 else: ((v.cnt - 1) shr Bits) shl Bits
 
-proc leafFor[T](v: PVec[T]; i: int): ptr seq[T] =
-  if i >= v.tailOff: return unsafeAddr v.tail
-  var node = v.root
+proc tailCopy[T](v: PVec[T]; extra = 0): ref seq[T] =
+  ## (its own last items, apart from the other versions')
+  let n = v.cnt - v.tailOff
+  result = new seq[T]
+  result[] = newSeqOfCap[T](min(Width, n + extra))
+  for i in 0 ..< n: result[].add v.tail[][i]
+
+{.push boundChecks: off, overflowChecks: off.}
+# (the reads: `i` checked once against the count, the tree's own indexes are within it)
+proc leafFor[T](v: PVec[T]; i: int): ptr seq[T] {.inline.} =
+  if i >= v.tailOff: return addr v.tail[]
+  var node {.cursor.} = v.root      # (no counting of the nodes passed through)
   var level = v.shift
   while level > 0:
     node = node.kids[(i shr level) and Mask]
     level -= Bits
   unsafeAddr node.vals
 
-proc `[]`*[T](v: PVec[T]; i: int): lent T =
+proc outside(i, cnt: int) {.noinline, noreturn.} =
+  raise newException(IndexDefect, "index " & $i & " not in 0 .. " & $(cnt - 1))
+
+proc `[]`*[T](v: PVec[T]; i: int): lent T {.inline.} =
   ## The item at `i` (0 the first); `IndexDefect` outside `0 ..< len`.
-  if i < 0 or i >= v.cnt: raise newException(IndexDefect, "index " & $i & " not in 0 .. " & $(v.cnt - 1))
+  if i < 0 or i >= v.cnt: outside(i, v.cnt)
   v.leafFor(i)[][i and Mask]
+{.pop.}
 
 proc `[]`*[T](v: PVec[T]; i: BackwardsIndex): lent T = v[v.cnt - int(i)]
   ## `v[^1]`: the last.
@@ -118,21 +133,25 @@ proc pushTail[T](v: PVec[T]; level: int; parent: VNode[T]; tailNode: VNode[T]): 
     else:
       result.kids.add newPath(level - Bits, tailNode)
 
-proc add*[T](v: PVec[T]; x: T): PVec[T] =
-  ## A vector of `v`'s items and `x` after them (`v` stays as it was).
+proc add*[T](v: PVec[T]; x: sink T): PVec[T] =
+  ## A vector of `v`'s items and `x` after them (`v` stays as it was). The newest version adds
+  ## in place: `v = v.add(x)` in a loop copies nothing but every 32nd step's node.
   result = v
-  if v.cnt - v.tailOff < Width:
-    result.tail = v.tail
-    result.tail.add x
+  let n = v.cnt - v.tailOff
+  if n < Width:
+    if v.tail == nil or v.tail[].len != n: result.tail = v.tailCopy(1)
+    result.tail[].add x
     inc result.cnt
     return
-  let tailNode = VNode[T](vals: v.tail)
+  let tailNode = VNode[T](vals: v.tail[][0 ..< n])
   if (v.cnt shr Bits) > (1 shl v.shift):
     result.root = VNode[T](kids: @[v.root, newPath(v.shift, tailNode)])
     result.shift = v.shift + Bits
   else:
     result.root = v.pushTail(v.shift, v.root, tailNode)
-  result.tail = @[x]
+  result.tail = new seq[T]
+  result.tail[] = newSeqOfCap[T](Width)
+  result.tail[].add x
   inc result.cnt
 
 proc doSet[T](level: int; node: VNode[T]; i: int; x: T): VNode[T] =
@@ -142,14 +161,14 @@ proc doSet[T](level: int; node: VNode[T]; i: int; x: T): VNode[T] =
     let sub = (i shr level) and Mask
     result.kids[sub] = doSet(level - Bits, node.kids[sub], i, x)
 
-proc set*[T](v: PVec[T]; i: int; x: T): PVec[T] =
+proc set*[T](v: PVec[T]; i: int; x: sink T): PVec[T] =
   ## A vector like `v` with `x` at `i` (`i` = `len`: added after).
   if i == v.cnt: return v.add(x)
   if i < 0 or i > v.cnt: raise newException(IndexDefect, "index " & $i & " not in 0 .. " & $v.cnt)
   result = v
   if i >= v.tailOff:
-    result.tail = v.tail
-    result.tail[i and Mask] = x
+    result.tail = v.tailCopy()
+    result.tail[][i and Mask] = x
   else:
     result.root = doSet(v.shift, v.root, i, x)
 
@@ -166,15 +185,16 @@ proc popTail[T](v: PVec[T]; level: int; node: VNode[T]): VNode[T] =
   else: VNode[T](kids: node.kids[0 ..< sub])
 
 proc pop*[T](v: PVec[T]): PVec[T] =
-  ## A vector of `v`'s items but its last.
+  ## A vector of `v`'s items but its last (nothing copied while its last items stay).
   if v.cnt == 0: raise newException(IndexDefect, "pop of an empty vector")
   if v.cnt == 1: return PVec[T]()
-  result = v
   if v.cnt - v.tailOff > 1:
-    result.tail = v.tail[0 ..< v.tail.len - 1]
+    result = v
     dec result.cnt
     return
-  result.tail = v.leafFor(v.cnt - 2)[]
+  result = v
+  result.tail = new seq[T]
+  result.tail[] = v.leafFor(v.cnt - 2)[]
   var root = v.popTail(v.shift, v.root)
   var shift = v.shift
   if root == nil: root = VNode[T]()
@@ -186,12 +206,14 @@ proc pop*[T](v: PVec[T]): PVec[T] =
   dec result.cnt
 
 iterator items*[T](v: PVec[T]): lent T =
-  ## Its items in order.
+  ## Its items in order, a leaf at a time.
   var i = 0
   while i < v.cnt:
     let leaf = v.leafFor(i)
     let n = min(Width, v.cnt - i)
+    {.push boundChecks: off.}
     for k in 0 ..< n: yield leaf[][k]
+    {.pop.}
     i += n
 
 iterator pairs*[T](v: PVec[T]): (int, T) =
@@ -201,51 +223,55 @@ iterator pairs*[T](v: PVec[T]): (int, T) =
     yield (i, x)
     inc i
 
-proc toSeq*[T](v: PVec[T]): seq[T] =
-  ## Its items in a seq.
+proc `@`*[T](v: PVec[T]): seq[T] =
+  ## Its items in a seq (`toSeq(v)` of std/sequtils too: not a proc of its own here, which would
+  ## take `toSeq` of an iterator -- `toSeq(s.runes)` -- from sequtils in every app).
   result = newSeqOfCap[T](v.cnt)
   for x in v: result.add x
 
 proc `==`*[T](a, b: PVec[T]): bool =
   ## The same items in the same order.
   if a.cnt != b.cnt: return false
-  if a.root == b.root and a.tail == b.tail: return true
+  if a.root == b.root and a.tail == b.tail: return true     # (the same nodes and last items)
   var i = 0
   for x in a:
     if x != b[i]: return false
     inc i
   true
 
-proc `$`*[T](v: PVec[T]): string = "pvec" & $v.toSeq
+proc `$`*[T](v: PVec[T]): string = "pvec" & $(@v)
   ## (for debugging)
 
 type VecBuilder*[T] = object
-  ## A vector being made at once (`vecBuilder`): its items gathered, then made into one.
-  items: seq[T]
+  ## A vector being made at once (`vecBuilder`): its leaves filled 32 at a time, the tree over
+  ## them built once.
+  leaves: seq[VNode[T]]
+  last: seq[T]
+  cnt: int
 
-proc vecBuilder*[T](cap = 0): VecBuilder[T] = VecBuilder[T](items: newSeqOfCap[T](cap))
+proc vecBuilder*[T](cap = 0): VecBuilder[T] =
   ## A builder for a large vector made at once, without a vector made for each item.
+  VecBuilder[T](leaves: newSeqOfCap[VNode[T]](cap div Width), last: newSeqOfCap[T](Width))
 
-proc add*[T](b: var VecBuilder[T]; x: sink T) = b.items.add x
+proc add*[T](b: var VecBuilder[T]; x: sink T) =
   ## `x` after what the builder has.
+  if b.last.len == Width:
+    b.leaves.add VNode[T](vals: move b.last)
+    b.last = newSeqOfCap[T](Width)
+  b.last.add x
+  inc b.cnt
 
 proc freeze*[T](b: sink VecBuilder[T]): PVec[T] =
-  ## The vector of the builder's items: its leaves filled 32 at a time, the tree over them built
-  ## once.
-  let n = b.items.len
+  ## The vector of the builder's items.
+  let n = b.cnt
   result.cnt = n
   result.shift = Bits
-  if n <= Width:
-    result.tail = move b.items
+  result.tail = new seq[T]
+  result.tail[] = move b.last
+  if b.leaves.len == 0:
     result.root = VNode[T]()
     return
-  let tailStart = ((n - 1) shr Bits) shl Bits
-  var level: seq[VNode[T]]
-  var i = 0
-  while i < tailStart:
-    level.add VNode[T](vals: b.items[i ..< i + Width])
-    i += Width
-  result.tail = b.items[tailStart ..< n]
+  var level = move b.leaves
   var shift = Bits
   while level.len > Width:
     var up: seq[VNode[T]]
@@ -272,8 +298,7 @@ proc initPVec*[T](): PVec[T] = PVec[T](shift: Bits, root: VNode[T]())
 type
   MNode[K, V] = ref object
     datamap, nodemap: uint32
-    keys: seq[K]
-    vals: seq[V]
+    kvs: seq[(K, V)]          # (its keys with their values, side by side: one read, one copy)
     nodes: seq[MNode[K, V]]
     collide: bool             # (at the bottom: keys of one hash, side by side)
 
@@ -307,22 +332,25 @@ proc len*[K, V](m: PMap[K, V]): int {.inline.} = m.cnt
 proc initPMap*[K, V](): PMap[K, V] = PMap[K, V]()
   ## An empty map.
 
+{.push boundChecks: off, overflowChecks: off.}
+# (a node's indexes come from its own bit maps: within its seqs)
 proc getPtr[K, V](n: MNode[K, V]; k: K; h: uint32; shift: int): ptr V =
-  var n = n
+  var n {.cursor.} = n
   var shift = shift
   while n != nil:
     if n.collide:
-      for i, x in n.keys:
-        if x == k: return addr n.vals[i]
+      for i in 0 ..< n.kvs.len:
+        if n.kvs[i][0] == k: return addr n.kvs[i][1]
       return nil
     let bit = slot(h, shift)
     if (n.datamap and bit) != 0:
       let i = index(n.datamap, bit)
-      return if n.keys[i] == k: addr n.vals[i] else: nil
+      return if n.kvs[i][0] == k: addr n.kvs[i][1] else: nil
     if (n.nodemap and bit) == 0: return nil
     n = n.nodes[index(n.nodemap, bit)]
     shift += Bits
   nil
+{.pop.}
 
 proc contains*[K, V](m: PMap[K, V]; k: K): bool =
   ## `k` is a key of it.
@@ -342,51 +370,49 @@ proc getOrDefault*[K, V](m: PMap[K, V]; k: K; default: V = default(V)): V =
 proc pair[K, V](k1: K; v1: V; h1: uint32; k2: K; v2: V; h2: uint32; shift: int): MNode[K, V] =
   ## (a node of two keys, as deep as their hashes first differ)
   if shift > MaxShift:
-    return MNode[K, V](collide: true, keys: @[k1, k2], vals: @[v1, v2])
+    return MNode[K, V](collide: true, kvs: @[(k1, v1), (k2, v2)])
   let b1 = slot(h1, shift)
   let b2 = slot(h2, shift)
   if b1 == b2:
     result = MNode[K, V](nodemap: b1, nodes: @[pair(k1, v1, h1, k2, v2, h2, shift + Bits)])
   elif b1 < b2:
-    result = MNode[K, V](datamap: b1 or b2, keys: @[k1, k2], vals: @[v1, v2])
+    result = MNode[K, V](datamap: b1 or b2, kvs: @[(k1, v1), (k2, v2)])
   else:
-    result = MNode[K, V](datamap: b1 or b2, keys: @[k2, k1], vals: @[v2, v1])
+    result = MNode[K, V](datamap: b1 or b2, kvs: @[(k2, v2), (k1, v1)])
 
 proc copyNode[K, V](n: MNode[K, V]): MNode[K, V] =
-  MNode[K, V](datamap: n.datamap, nodemap: n.nodemap, keys: n.keys, vals: n.vals, nodes: n.nodes,
+  MNode[K, V](datamap: n.datamap, nodemap: n.nodemap, kvs: n.kvs, nodes: n.nodes,
               collide: n.collide)
 
 proc putIn[K, V](n: MNode[K, V]; k: K; v: V; h: uint32; shift: int; added: var bool): MNode[K, V] =
   if n == nil:
     added = true
-    return MNode[K, V](datamap: slot(h, shift), keys: @[k], vals: @[v])
+    return MNode[K, V](datamap: slot(h, shift), kvs: @[(k, v)])
   if n.collide:
-    for i, x in n.keys:
-      if x == k:
-        if n.vals[i] == v: return n
+    for i in 0 ..< n.kvs.len:
+      if n.kvs[i][0] == k:
+        if n.kvs[i][1] == v: return n
         let c = copyNode(n)
-        c.vals[i] = v
+        c.kvs[i][1] = v
         return c
     added = true
     let c = copyNode(n)
-    c.keys.add k
-    c.vals.add v
+    c.kvs.add (k, v)
     return c
   let bit = slot(h, shift)
   if (n.datamap and bit) != 0:
     let i = index(n.datamap, bit)
-    if n.keys[i] == k:
-      if n.vals[i] == v: return n
+    if n.kvs[i][0] == k:
+      if n.kvs[i][1] == v: return n
       let c = copyNode(n)
-      c.vals[i] = v
+      c.kvs[i][1] = v
       return c
     # (another key there: the two go down a level together)
     added = true
-    let sub = pair(n.keys[i], n.vals[i], h32(n.keys[i]), k, v, h, shift + Bits)
+    let sub = pair(n.kvs[i][0], n.kvs[i][1], h32(n.kvs[i][0]), k, v, h, shift + Bits)
     let c = copyNode(n)
     c.datamap = n.datamap xor bit
-    c.keys.delete(i)
-    c.vals.delete(i)
+    c.kvs.delete(i)
     c.nodemap = n.nodemap or bit
     c.nodes.insert(sub, index(c.nodemap, bit))
     c
@@ -402,8 +428,7 @@ proc putIn[K, V](n: MNode[K, V]; k: K; v: V; h: uint32; shift: int; added: var b
     let c = copyNode(n)
     let i = index(n.datamap, bit)
     c.datamap = n.datamap or bit
-    c.keys.insert(k, i)
-    c.vals.insert(v, i)
+    c.kvs.insert((k, v), i)
     c
 
 proc put*[K, V](m: PMap[K, V]; k: K; v: V): PMap[K, V] =
@@ -415,31 +440,29 @@ proc put*[K, V](m: PMap[K, V]; k: K; v: V): PMap[K, V] =
 
 proc single[K, V](n: MNode[K, V]): bool {.inline.} =
   ## (a node of one key and nothing under it: taken up into its parent)
-  not n.collide and n.nodemap == 0 and n.keys.len == 1
+  not n.collide and n.nodemap == 0 and n.kvs.len == 1
 
 proc delIn[K, V](n: MNode[K, V]; k: K; h: uint32; shift: int; removed: var bool): MNode[K, V] =
   if n == nil: return nil
   if n.collide:
-    for i, x in n.keys:
-      if x == k:
+    for i in 0 ..< n.kvs.len:
+      if n.kvs[i][0] == k:
         removed = true
         let c = copyNode(n)
-        c.keys.delete(i)
-        c.vals.delete(i)
-        if c.keys.len == 1:
+        c.kvs.delete(i)
+        if c.kvs.len == 1:
           # (one left: an ordinary node of it, so it can rise)
-          return MNode[K, V](datamap: slot(h32(c.keys[0]), shift), keys: c.keys, vals: c.vals)
+          return MNode[K, V](datamap: slot(h32(c.kvs[0][0]), shift), kvs: c.kvs)
         return c
     return n
   let bit = slot(h, shift)
   if (n.datamap and bit) != 0:
     let i = index(n.datamap, bit)
-    if n.keys[i] != k: return n
+    if n.kvs[i][0] != k: return n
     removed = true
     let c = copyNode(n)
     c.datamap = n.datamap xor bit
-    c.keys.delete(i)
-    c.vals.delete(i)
+    c.kvs.delete(i)
     c
   elif (n.nodemap and bit) != 0:
     let j = index(n.nodemap, bit)
@@ -452,8 +475,7 @@ proc delIn[K, V](n: MNode[K, V]; k: K; h: uint32; shift: int; removed: var bool)
       c.nodes.delete(j)
       let i = index(c.datamap, bit)
       c.datamap = c.datamap or bit
-      c.keys.insert(sub.keys[0], i)
-      c.vals.insert(sub.vals[0], i)
+      c.kvs.insert(sub.kvs[0], i)
     else:
       c.nodes[j] = sub
     c
@@ -464,7 +486,7 @@ proc del*[K, V](m: PMap[K, V]; k: K): PMap[K, V] =
   var removed = false
   let r = m.root.delIn(k, h32(k), 0, removed)
   if not removed: return m
-  result.root = if r != nil and r.keys.len == 0 and r.nodes.len == 0: nil else: r
+  result.root = if r != nil and r.kvs.len == 0 and r.nodes.len == 0: nil else: r
   result.cnt = m.cnt - 1
 
 iterator walk[K, V](n: MNode[K, V]): (K, V) =
@@ -472,7 +494,7 @@ iterator walk[K, V](n: MNode[K, V]): (K, V) =
   if n != nil: stack.add n
   while stack.len > 0:
     let x = stack.pop()
-    for i in 0 ..< x.keys.len: yield (x.keys[i], x.vals[i])
+    for e in x.kvs: yield e
     for c in countdown(x.nodes.high, 0): stack.add x.nodes[c]
 
 iterator pairs*[K, V](m: PMap[K, V]): (K, V) =
@@ -518,19 +540,19 @@ proc diffIn[K, V](a, b: MNode[K, V]; ma, mb: PMap[K, V]; shift: int; res: var se
     elif ad and bd:
       let i = index(a.datamap, bit)
       let j = index(b.datamap, bit)
-      if a.keys[i] == b.keys[j]:
-        if a.vals[i] != b.vals[j]: res.add (ckChanged, a.keys[i])
+      if a.kvs[i][0] == b.kvs[j][0]:
+        if a.kvs[i][1] != b.kvs[j][1]: res.add (ckChanged, a.kvs[i][0])
       else:
-        res.add (ckRemoved, a.keys[i])
-        res.add (ckAdded, b.keys[j])
+        res.add (ckRemoved, a.kvs[i][0])
+        res.add (ckAdded, b.kvs[j][0])
     else:
       # (a key on one side, a node -- or nothing -- on the other: the few keys there compared)
       let sa = if an: a.nodes[index(a.nodemap, bit)]
-               elif ad: MNode[K, V](keys: @[a.keys[index(a.datamap, bit)]], vals: @[a.vals[index(a.datamap, bit)]],
+               elif ad: MNode[K, V](kvs: @[a.kvs[index(a.datamap, bit)]],
                                     collide: true)
                else: nil
       let sb = if bn: b.nodes[index(b.nodemap, bit)]
-               elif bd: MNode[K, V](keys: @[b.keys[index(b.datamap, bit)]], vals: @[b.vals[index(b.datamap, bit)]],
+               elif bd: MNode[K, V](kvs: @[b.kvs[index(b.datamap, bit)]],
                                     collide: true)
                else: nil
       for k, v in walk(sa):
@@ -565,26 +587,24 @@ proc mapBuilder*[K, V](): MapBuilder[K, V] = MapBuilder[K, V]()
 proc putOwned[K, V](n: var MNode[K, V]; k: K; v: V; h: uint32; shift: int): bool =
   ## (as `putIn`, changing the nodes in place: they are the builder's own, no other map has them)
   if n == nil:
-    n = MNode[K, V](datamap: slot(h, shift), keys: @[k], vals: @[v])
+    n = MNode[K, V](datamap: slot(h, shift), kvs: @[(k, v)])
     return true
   if n.collide:
-    for i, x in n.keys:
-      if x == k:
-        n.vals[i] = v
+    for i in 0 ..< n.kvs.len:
+      if n.kvs[i][0] == k:
+        n.kvs[i][1] = v
         return false
-    n.keys.add k
-    n.vals.add v
+    n.kvs.add (k, v)
     return true
   let bit = slot(h, shift)
   if (n.datamap and bit) != 0:
     let i = index(n.datamap, bit)
-    if n.keys[i] == k:
-      n.vals[i] = v
+    if n.kvs[i][0] == k:
+      n.kvs[i][1] = v
       return false
-    let sub = pair(n.keys[i], n.vals[i], h32(n.keys[i]), k, v, h, shift + Bits)
+    let sub = pair(n.kvs[i][0], n.kvs[i][1], h32(n.kvs[i][0]), k, v, h, shift + Bits)
     n.datamap = n.datamap xor bit
-    n.keys.delete(i)
-    n.vals.delete(i)
+    n.kvs.delete(i)
     n.nodemap = n.nodemap or bit
     n.nodes.insert(sub, index(n.nodemap, bit))
     true
@@ -593,8 +613,7 @@ proc putOwned[K, V](n: var MNode[K, V]; k: K; v: V; h: uint32; shift: int): bool
   else:
     let i = index(n.datamap, bit)
     n.datamap = n.datamap or bit
-    n.keys.insert(k, i)
-    n.vals.insert(v, i)
+    n.kvs.insert((k, v), i)
     true
 
 proc put*[K, V](b: var MapBuilder[K, V]; k: K; v: V) =
@@ -815,13 +834,13 @@ proc readNifOf*(n: NifNode; r: var Rope) =
   if n.kind != nifStr: raise newException(NifError, "NIF: a string expected")
   r = toRope(n.s)
 
-proc writeNifOf*[T](w: var NifWriter; b: Box[T]) =
+proc writeNifOf*[T](w: var NifWriter; b: PBox[T]) =
   if b.p == nil: w.emptyLit()
   else: w.writeNif(b.p.val)
 
-proc readNifOf*[T](n: NifNode; b: var Box[T]) =
-  if n.kind == nifEmpty: b = Box[T]()
+proc readNifOf*[T](n: NifNode; b: var PBox[T]) =
+  if n.kind == nifEmpty: b = PBox[T]()
   else:
     var v: T
     readNif(n, v)
-    b = box(v)
+    b = pbox(v)

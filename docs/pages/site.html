@@ -1,0 +1,53 @@
+<!-- The page under the app (retroweb --html): what the site shows until the app starts, and
+     what search engines and browsers without JavaScript read. tools/site.sh puts it in. -->
+<style>
+  #retro-text { background: #eef1f6; color: #1d2330;
+                font: 16px/1.5 "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", sans-serif; }
+  #retro-text main { max-width: 860px; margin: 0 auto; padding: 40px 16px; }
+  #retro-text h1 { font-size: 30px; margin: 0 0 6px; }
+  #retro-text h2 { font-size: 20px; margin: 28px 0 8px; }
+  #retro-text p.lead { color: #5b6475; margin: 0 0 20px; }
+  #retro-text a { color: #1f6fd6; }
+  #retro-text ul { padding-left: 20px; }
+  #retro-text .wait { color: #5b6475; font-size: 14px; }
+  @media (prefers-color-scheme: dark) {
+    #retro-text { background: #161a22; color: #e6e9ef; }
+    #retro-text p.lead, #retro-text .wait { color: #9aa3b4; }
+    #retro-text a { color: #5b9cff; }
+  }
+</style>
+<main>
+  <h1>Retro Nim UI</h1>
+  <p class="lead">Windows 3.1 style controls for Nim: one immediate-mode program for Windows,
+  macOS, Linux, Android, iOS and the web, its controls drawn by the kit itself, in 3.1's look or
+  the Glass, Matte or Gloss look. This site is an app made with it.</p>
+  <p class="wait">The site is starting&hellip; (it needs JavaScript and WebAssembly; without
+  them, every page is on GitHub, below).</p>
+
+  <h2>Read</h2>
+  <ul>
+    <li><a href="https://github.com/foxoman/retroui#readme">Read me</a>: what the kit is, and every part of it</li>
+    <li><a href="https://github.com/foxoman/retroui/blob/main/docs/controls.md">The controls guide</a>: every control with its pictures, its example and its API</li>
+    <li><a href="https://github.com/foxoman/retroui/blob/main/docs/syntax.md">The syntax</a>: every way of writing an app, each with a picture</li>
+    <li><a href="https://github.com/foxoman/retroui/blob/main/docs/hig.md">The interface guidelines</a>: how an app behaves on a desktop and on a phone</li>
+    <li><a href="https://github.com/foxoman/retroui/tree/main/tutorials">Tutorials</a>: from a first window to a whole phone app</li>
+    <li><a href="https://github.com/foxoman/retroui/blob/main/examples/README.md">The examples</a>: whole apps to read</li>
+    <li><a href="https://github.com/foxoman/retroui/blob/main/BUILDING.md">Building</a>: packages for every system and store</li>
+    <li><a href="https://github.com/foxoman/retroui/blob/main/CHANGELOG.md">What's new</a></li>
+  </ul>
+
+  <h2>Try</h2>
+  <ul>
+    <li><a href="atelier/">Retro Atelier</a>: pictures, drawings and pages, in your browser</li>
+    <li><a href="gallery/">The Control Gallery</a>: every control of the kit, in your browser</li>
+  </ul>
+
+  <h2>Get it</h2>
+  <ul>
+    <li><code>nimble install retroui</code></li>
+    <li><a href="https://github.com/foxoman/retroui">The source on GitHub</a> and
+        <a href="https://github.com/foxoman/retroui/releases">the releases</a> (the apps for Android)</li>
+  </ul>
+
+  <p>Developed by Sultan Al Isaiee (@foxoman), <a href="https://www.foxoman.net">www.foxoman.net</a>.</p>
+</main>

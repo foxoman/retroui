@@ -156,7 +156,7 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
   hit.clicked
 
 proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false;
-             menu = false; cancel = ""): NavPick =
+             menu = false; cancel = ""; actionEnabled = true): NavPick =
   ## A phone's navigation bar, the width of the row: the page's `title` in the middle, bold;
   ## a Back button before it (`back`: its label, a chevron before it; "" for none) and a
   ## button after it (`action`). Returns what was pressed. Alt+Left is Back too. Classic: a
@@ -166,7 +166,8 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   ## `menu` (with no `back`): the button at its start is three lines -- the app's `sideMenu` --
   ## and returns `npBack`. (With a `PageStack`, `pageHeader` says Back by itself.) `cancel` (with
   ## no `back`): a plain button at its start -- Cancel on a sheet that asks for something, with
-  ## Done or Save as `action` -- returning `npBack`.
+  ## Done or Save as `action` -- returning `npBack`. `actionEnabled` false: the button at its end
+  ## grayed (Done until the form is filled).
   let h = if fingers(): dp(44) else: max(dp(32), CtrlH + dp(8))
   let cell = place(0, h, fill = true)
   let full = bleed(cell)
@@ -260,7 +261,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     if accessOn: accessNode(arButton, "Menu", id = mid, r = mr)
     if mh.clicked: result = npBack
   if action.len > 0 and navButton(idOf(key & ":action"), rect(r.x + r.w - edge - rightW, by, rightW, bh),
-                                  action, false, done, bg, enabled):
+                                  action, false, done, bg, enabled and actionEnabled):
     result = npAction
   # the title in the middle of the bar, short of the buttons
   let st = if glossLook(): style(bold = true, size = if fingers(): 1.333 else: 1.2)
@@ -895,6 +896,10 @@ type SwipeHit* = object
   ## What happened to a `swipeRow`.
   clicked*: bool     ## the row was clicked or tapped (or Enter on it)
   action*: int       ## the action picked behind it (-1: none)
+  deleted*: bool     ## in edit mode (`editTableGroup`): its Delete was tapped -- remove it
+
+proc swipeEdited(title, detail, glyph, key: string; hit: var SwipeHit): bool
+  ## (a swipe row in a list being edited: as `tableRow`'s, its minus, Delete and grip)
 
 var
   swipeOpen: Id                                        # (the row whose actions show: one at a time)
@@ -909,8 +914,11 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
   ## right click (a long press) opens them as a menu too. `detail`: a second, gray line;
   ## `glyph`: an icon before it (an icon font's); `colors`: the actions' (the last red when
   ## none is given); `back`: the row's color (the window's). One row's actions show at a
-  ## time. `key`: its own id (rows of the same title).
+  ## time. `key`: its own id (rows of the same title). In edit mode (`editTableGroup`) it is
+  ## edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip (`tableMoved`),
+  ## no actions behind it meanwhile.
   result.action = -1
+  if swipeEdited(title, detail, glyph, key, result): return
   let two = detail.len > 0
   let h = (if two: FontH * 2 + dp(12) else: FontH + dp(14)) + (if fingers(): dp(12) else: 0)
   let r = place(0, h, fill = true)
@@ -1430,7 +1438,7 @@ proc beginModalSheet*(open: var bool; title: string; cancel = "Cancel"; done = "
   modalAnswer = shNone
   if not beginSheet(open, idOf("modalsheet:" & title), "", skForm, width, tapCloses = false):
     return false
-  case navBar(title, action = done, done = true, cancel = cancel, enabled = true)
+  case navBar(title, action = done, done = true, cancel = cancel, actionEnabled = doneEnabled)
   of npBack: modalAnswer = shCancel
   of npAction:
     if doneEnabled: modalAnswer = shDone
@@ -1891,7 +1899,8 @@ template editTableGroup*(header: string; editing: bool; body: untyped) =
   ## row -- tapped, a Delete button at its end; tapped, the row's `deleted` -- and a grip at
   ## each one's end to drag it to another place (`tableMoved` says where to). Out of edit mode
   ## it is a plain `tableGroup`. The navigation bar's Edit becomes Done while editing
-  ## (`navBar(..., action = if editing: "Done" else: "Edit")`).
+  ## (`navBar(..., action = if editing: "Done" else: "Edit")`). Its rows: `tableRow`,
+  ## `checkRow` and `swipeRow` (their checks and actions wait while it is edited).
   beginTableGroup(header, "", editing, reorder = true)
   try:
     body
@@ -2202,6 +2211,14 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     if accessory == taInfo: accessNode(arButton, "More about " & title, id = id + 1, r = ir)
   ui.lastId = id
   ui.lastRect = r
+
+proc swipeEdited(title, detail, glyph, key: string; hit: var SwipeHit): bool =
+  if tableGroups.len == 0 or not tableGroups[^1].editing: return false
+  let t = tableRow(title, glyph = glyph, subtitle = detail,
+                   key = "swipe:" & (if key.len > 0: key else: title))
+  hit.clicked = t.clicked
+  hit.deleted = t.deleted
+  true
 
 proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory = taNone;
                flagged = false; detailColor = Color(); enabled = true; key = ""): TableHit =

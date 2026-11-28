@@ -4,7 +4,7 @@
 
 import std/[tables, random, sequtils, sets, algorithm, strutils]
 import std/os
-import retroui, retroui/persist
+import retroui
 import retroui/uirelays/input
 import harness
 randomize(7)
@@ -24,6 +24,24 @@ for step in 0 ..< 20000:
   doAssert v.len == s.len
 doAssert v.toSeq == s
 for (ov, os) in olds: doAssert ov.toSeq == os, "an old version changed"
+# versions made from older versions (their last items shared: one adding after another's must
+# not change it)
+var vers = @[(initPVec[int](), newSeq[int]())]
+for step in 0 ..< 6000:
+  let (pv, ps) = vers[rand(vers.high)]
+  var nv = pv
+  var ns = ps
+  let r = rand(9)
+  if r < 6 or ns.len == 0: (nv = nv.add(step); ns.add step)
+  elif r < 8: (let i = rand(ns.high); nv = nv.set(i, -step); ns[i] = -step)
+  else: (nv = nv.pop(); ns.setLen(ns.len - 1))
+  vers.add (nv, ns)
+  if vers.len > 300: vers.delete(rand(vers.high))
+for (ov, os) in vers: doAssert ov.toSeq == os and ov.len == os.len, "a branch changed another"
+var bb = vecBuilder[int]()
+for i in 0 ..< 1000: bb.add i
+let built = freeze(bb)
+doAssert built.toSeq == toSeq(0 ..< 1000) and built.add(1000)[1000] == 1000 and built.len == 1000
 let big = toPVec(toSeq(0 ..< 100000))
 doAssert big.len == 100000 and big[99999] == 99999 and big[31] == 31 and big[32] == 32 and big[1056] == 1056
 # map against a table
@@ -78,8 +96,8 @@ type St = object
   m: PMap[string, int]
   s: PSet[int]
   r: Rope
-  b: Box[seq[int]]
-let st = St(v: toPVec(@["a", "b"]), m: toPMap({"x": 1, "y": 2}), s: toPSet([3, 4]), r: toRope("hello"), b: box(@[1, 2]))
+  b: PBox[seq[int]]
+let st = St(v: toPVec(@["a", "b"]), m: toPMap({"x": 1, "y": 2}), s: toPSet([3, 4]), r: toRope("hello"), b: pbox(@[1, 2]))
 let txt = toNif(st)
 let st2 = fromNif(txt, St)
 doAssert st2.v == st.v and st2.m == st.m and st2.s == st.s and st2.r == st.r and st2.b == st.b

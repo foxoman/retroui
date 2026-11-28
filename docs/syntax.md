@@ -1,6 +1,6 @@
 # Retro Nim UI: a study of its syntax
 
-By Sultan Al Isaiee ([@foxoman](https://github.com/foxoman)), for Retro Nim UI 0.61.0.
+By Sultan Al Isaiee ([@foxoman](https://github.com/foxoman)), for Retro Nim UI 0.85.0.
 
 The syntax is immediate mode written as plain Nim: a window is a block that runs every frame, a control is a proc call, its result is the event, and your own variables are the state. That one choice removes callbacks, widget objects and data binding, the three things that make most UI code hard to follow.
 
@@ -415,6 +415,106 @@ app "Notepad", 400, 170:
 
 `msgBox` shows while `askExit` is true. It returns 0 until a button is chosen, then that button's number (from 1) once, and closes. Esc counts as the last button.
 
+### A block that answers
+
+```nim
+import retroui
+
+var title = "Annual Report"
+var open = false
+var page = 0
+var draft = ""                              # the copy the sheet changes
+var changed = false
+
+app "Report", 400, 240:
+  label "Title: " & title
+  if button("&Properties..."):
+    draft = title
+    changed = false
+    open = true
+  let answer = propertySheet(open, "Report Properties", page, ["General", "Summary"], 320,
+                             changed):
+    case page                               # the block draws the page shown
+    of 0:
+      form 50:
+        field "&Title:":
+          if edit(draft): changed = true
+    else: label "Its first lines, and each section's."
+  if answer in {saOk, saApply}: title = draft   # what its buttons answered, once
+```
+
+![The Report Properties sheet over the window: General and Summary tabs, the title being changed, OK, Cancel and Apply](syntax/f-sheet.png)
+
+A part that holds controls of yours and also has an answer is a block that returns it: `let answer = propertySheet(...):` and the indented block draws the page of tabs shown. The answer is `saNone` every frame but the one in which OK (`saOk`), Apply (`saApply`) or Cancel (`saCancel`) was pressed. The controls are bound to copies (`draft`), put in the real thing on OK and Apply: Cancel throws them away by doing nothing. Apply is gray until `changed`. Built on a template whose last expression is the answer.
+
+### Begin and end
+
+```nim
+import retroui
+
+var items = @["Milk", "Bread"]
+var adding = false
+var name = ""
+
+app "Groceries", 320, 300:
+  tableGroup "":
+    for it in items: discard tableRow(it)
+  if button("&Add Item..."):
+    name = ""
+    adding = true
+  if beginModalSheet(adding, "New Item", done = "Add", doneEnabled = name.len > 0):
+    edit(name, hint = "Name")               # the sheet's controls, between begin and end
+    if endModalSheet(adding) == shDone:     # Add tapped (or Enter): what it holds, once
+      items.add name
+```
+
+![On a phone: the New Item sheet over the whole screen, Cancel and Add on its bar, Coffee typed in its field](syntax/f-modal.png)
+
+The same thing as two calls, for a part whose buttons the app names: `beginModalSheet` is true while the sheet is open, the sheet's controls follow, and `endModalSheet` says how it was left -- `shDone` once, when Add (or Enter) was pressed; `shCancel` for Cancel, Esc and the phone's Back. `doneEnabled` grays Add until there is a name. A phone shows it over the whole screen, a desktop in the middle of the window. Every block form of the kit has its begin and end (`beginGroup`, `beginDialog`...): for a loop that must `continue`, or code that is easier read flat.
+
+### Three states
+
+```nim
+import retroui
+
+var sections = [true, false, true]          # each section in the summary, or not
+var names = ["Introduction", "Sales", "Outlook"]
+
+app "Summary", 300, 150:
+  var all = mixedOf(sections)               # on, off or mixed: as they are
+  if checkbox("&All sections", all):        # a click: all on (or all off)
+    for s in sections.mitems: s = all == csOn
+  for i, n in names:
+    withId(i):
+      checkbox(n, sections[i])
+```
+
+![All sections half checked (mixed), Introduction and Outlook checked, Sales not](syntax/f-three.png)
+
+`checkbox` takes a `bool` or a `CheckState`: on, off or mixed (`csOn`, `csOff`, `csMixed`). `mixedOf` makes it from the values it stands for -- mixed when they differ --, and a click makes it on (or off): the app then sets each value so. The same proc name for both kinds: Nim picks by the variable's type.
+
+### A question as the window closes
+
+```nim
+import retroui
+
+var text = "Notes"
+var saved = text
+
+proc save(): bool =
+  saved = text
+  true                                      # saved: the window may close
+
+app "Notes", 360, 200:
+  editArea(text, lines = 3)
+  closeGuard(text != saved, "Notes") do () -> bool:   # closed while not saved: it asks
+    save()
+```
+
+![The Notes window being closed: Do you want to save the changes to Notes? Yes, No, Cancel](syntax/f-guard.png)
+
+`closeGuard` stands after the content. While its first argument is true (not saved), closing the window -- its close box, Alt+F4, Exit -- asks Save, Don't Save or Cancel instead of closing; Yes calls the block, which saves and says whether it did (`true`: the window closes; `false`, the file not named yet: it stays). The block is a `do` block that answers: a proc written where it is used.
+
 ### Ids in a loop
 
 ```nim
@@ -635,6 +735,32 @@ app "Report", 320, 130:
 ![The Report window with its Edit menu open: Undo Typing, Ctrl+Z, and a grayed Redo](syntax/f-undo.png)
 
 The app keeps its own history in an `UndoStack`: `record` takes the value before a change and keeps both (`did` takes two procs instead, for a big document). Typing in a row is one step (`merge`), the Edit menu says what Undo will take back, `undoKeys` reads Ctrl+Z and Ctrl+Y, and `changed` says there is work not saved. It is a binding like the others: the stack is your variable, and the change is recorded on the frame the control reports it.
+
+### Every version kept
+
+```nim
+import retroui
+
+const more = ["Eggs", "Tea", "Rice"]
+var versions = @[toPVec(["Milk", "Bread"])]   # every list there was, the newest last
+var shown = 0
+
+app "Versions", 340, 200:
+  let list = versions[shown]
+  row:
+    if button("&Add", enabled = list.len < 5):
+      versions.setLen(shown + 1)              # (added after Back: the newer ones go)
+      versions.add list.add(more[list.len - 2])   # a new list; `list` stays as it was
+      shown = versions.high
+    if button("&Back", enabled = shown > 0): dec shown
+    if button("&Forward", enabled = shown < versions.high): inc shown
+  label "Version " & $(shown + 1) & " of " & $versions.len
+  for i, item in list: label $(i + 1) & ". " & item
+```
+
+![Version 2 of 3: Milk, Bread, Eggs, with Add, Back and Forward](syntax/f-versions.png)
+
+The collections of `retroui/persist` (in `import retroui`) are values that never change: `list.add("Eggs")` is a new list, and `list` is still the one it was. So every version can be kept -- an undo history, the last frame's state to compare with -- for next to nothing: the versions share all they have in common. `PVec` is the list, `PMap` the table, `PSet` the set, `Rope` the text; `diff` says what changed between two versions in a few steps, and `keepState` keeps any of them (and any value of yours) as the app goes to the background.
 
 ### Words in other languages
 
