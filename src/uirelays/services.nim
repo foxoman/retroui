@@ -4,7 +4,7 @@
 # serve the desktops; the Android and iOS drivers replace the ones their
 # platform does differently.
 
-import std/[os, strutils]
+import std/[os, strutils, times, exitprocs]
 import target
 when not defined(windows) and not androidApp and not defined(ios):
   import std/osproc
@@ -34,6 +34,13 @@ type
       ## `maxW` x `maxH` or larger, upright, 0xAARRGGBB; w = 0 if it cannot.
     minimize*: proc (): bool {.nimcall.}
       ## Send the app to the background; false where apps cannot.
+    activate*: proc (token: string): bool {.nimcall.}
+      ## Bring the app's window to the front, with the keyboard, where the
+      ## system wants a token for it (Wayland's xdg_activation_v1): `token`
+      ## one another program was given to pass on (`XDG_ACTIVATION_TOKEN` of
+      ## a copy started again from a launcher), or "" for one the window asks
+      ## for itself -- the compositor may then only mark it as wanting
+      ## attention. Nil where windows come forward without one.
     call*: proc (name, arg: string): string {.gcsafe, nimcall.}
       ## Something only the platform's own side can do, by name (Android:
       ## the activity's `uirelaysCall(name, arg)`, an app's own Java code);
@@ -402,6 +409,11 @@ proc requestStorageAccess*() = systemRelays.requestStorageAccess()
 proc minimizeApp*(): bool {.discardable.} = systemRelays.minimize()
   ## Sends the app to the background; false where apps cannot.
 
+proc activateApp*(token = ""): bool {.discardable.} =
+  ## Brings the app's window to the front with a token where the system wants one (Wayland:
+  ## see `SystemRelays.activate`); false where it is not done this way.
+  systemRelays.activate != nil and systemRelays.activate(token)
+
 proc filesOfUriList*(text: string): seq[string] =
   ## The local files of a `text/uri-list` (what a file manager hands over
   ## in a drag, XDND's and Wayland's alike): one URI a line, "#" lines
@@ -588,9 +600,10 @@ proc startFileDragOut*(paths: openArray[string]; move = false;
 
 # ---- the window's place, kept between runs ($RETRO_WINDOW_STATE) -------------------------------
 #
-# A program started again and again while it is worked on (`retrokit run
-# --watch` starts it again on every save) opens its window where the last
-# run left it. The drivers that can place their window read the file
+# A program opens its window where the last run left it -- one started again
+# and again while it is worked on (`retrokit run --watch` starts it again on
+# every save), and one people use (a toolkit sets $RETRO_WINDOW_STATE to a
+# file of the app's own before the window is made). The drivers that can place their window read the file
 # $RETRO_WINDOW_STATE names when they make the window, and write it when the
 # window is moved or sized: X11 (with a window manager or without), Windows,
 # macOS, SDL 2 and SDL 3. (GTK 4 and Siwin cannot place a window: theirs
@@ -626,12 +639,29 @@ proc keptWindowPlace*(askedW, askedH: int): KeptPlace =
       result.h = n[3]
   except CatchableError: discard
 
+var
+  placeLine, placePath: string   ## (the place last noted, and where it goes)
+  placeWritten: float            ## (when it was last written: a window dragged is noted often)
+  placeAtExit: bool
+
+proc writePlace() {.noconv.} =
+  if placePath.len == 0 or placeLine.len == 0: return
+  try: writeFile(placePath, placeLine)
+  except CatchableError: discard
+  placeWritten = epochTime()
+
 proc keepWindowPlace*(x, y, w, h, askedW, askedH: int) =
   ## Writes where the window is now ($RETRO_WINDOW_STATE; nothing when it
   ## is not set): the window's inside on the screen and its size, and the
-  ## size the app asked for.
+  ## size the app asked for. While the window is dragged or sized it is
+  ## written at most twice a second, and the last place as the program ends.
   let path = getEnv("RETRO_WINDOW_STATE")
   if path.len == 0 or w <= 0 or h <= 0: return
-  try: writeFile(path, $x & " " & $y & " " & $w & " " & $h & " " & $askedW & " " &
-                       $askedH & "\n")
-  except CatchableError: discard
+  let line = $x & " " & $y & " " & $w & " " & $h & " " & $askedW & " " & $askedH & "\n"
+  if line == placeLine and path == placePath: return
+  placeLine = line
+  placePath = path
+  if not placeAtExit:
+    placeAtExit = true
+    addExitProc(writePlace)
+  if epochTime() - placeWritten >= 0.5: writePlace()

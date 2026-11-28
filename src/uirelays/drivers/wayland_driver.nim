@@ -21,7 +21,8 @@
 ##   ones, drawn at the screen's scale (`cursorart`).
 ## - `zwp_text_input_v3`: input methods (composing, then committing).
 ## - `xdg_activation_v1`: a window started from a launcher comes to the
-##   front.
+##   front, and an app's window when it is asked to (`activateApp`: another
+##   copy started hands its token over).
 ## - Text in the system's fonts through fontconfig and FreeType (`ftfonts`);
 ##   screen readers through AT-SPI, as on X11.
 ## - More windows than the program's own (`windowsRelays`), each a
@@ -1437,6 +1438,22 @@ proc wlSetSystemFrame(on: bool): bool =
   if conn != nil: discard conn.flush()
   true
 
+proc wlActivate(token: string): bool =
+  ## (`systemRelays.activate`: the window to the front with a token handed over, or one asked
+  ## for now -- with the last click's serial, which a compositor wants to give the focus)
+  if conn == nil or activationId == 0 or wins.len == 0: return false
+  if token.len > 0:
+    conn.send(activationId, 2, ws(token), wu(wins[0].surface))   # activate
+  else:
+    let t = newObj(okActivationToken)
+    conn.send(activationId, 1, wu(t))                             # get_activation_token
+    if seatId != 0 and buttonSerial != 0:
+      conn.send(t, 0, wu(buttonSerial), wu(seatId))              # set_serial
+    conn.send(t, 2, wu(wins[0].surface))                         # set_surface
+    conn.send(t, 3)                                              # commit: `done` activates
+  discard conn.flush()
+  true
+
 proc wlDragWindow(part: WindowPart; keyboard: bool): bool =
   if keyboard or wins.len == 0 or seatId == 0 or buttonSerial == 0: return false
   if LeftButton notin buttonsDown: return false
@@ -1639,6 +1656,7 @@ proc initWaylandDriver*() =
     active: proc (): bool = wins.len == 0 or wins[0].activated,
     setResizable: wlSetResizable)
   systemRelays.minimize = wlMinimize
+  systemRelays.activate = wlActivate
   inputRelays = InputRelays(pollEvent: wlPollEvent, waitEvent: wlWaitEvent,
                             interruptWaitEvent: wlInterruptWaitEvent,
                             getTicks: wlTicks, sleep: wlDelay, shutdown: wlShutdown)
