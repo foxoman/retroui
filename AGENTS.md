@@ -503,7 +503,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   as wasm-ld's "undefined symbol", or at run time as an import the page
   lacks) and `web/retro.js` (the page: files, input, sound, video, fetch,
   the iframe web view, the system's calls in `call(name, arg)`, the
-  threads' workers); `tests/web/run.sh` checks both in Chromium, with and
+  threads' workers; `rw_window_size` says too whether the screen takes
+  fingers -- `ScreenLayout.touch`, without which a finger's drag is a
+  mouse's and scrolls nothing); `tests/web/run.sh` checks both in Chromium, with and
   without threads, and `tests/web/node.sh` runs headless tests as
   WebAssembly under Node. A web build is 32-bit: `when defined(wasm)` for
   what differs, and `tests/run32.sh` before a release (`int` overflows show
@@ -770,8 +772,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `setTransparentWindow`): the GPU clears to (0,0,0,0) and keeps the frame's
   alpha premultiplied (`blendOver`, `maskAlpha` in gfxgpu: never write
   `gl.blendFunc(GL_SRC_ALPHA, ...)` or `gl.colorMask(1, 1, 1, 0)` there by
-  hand); the CPU draws the whole frame twice, on black and on white, and the
-  difference is each pixel's alpha (`clearFrame`), sent as
+  hand); the CPU draws it once, as any frame -- only the tiles that changed,
+  only the part shown (`frameShown`: a floating window's top left) --, its
+  tiles cleared to 0 and every write keeping the alpha byte, premultiplied
+  (0.87: `blend`, `mixPx`, the simdkit kernels and the blur carry it, a fill
+  ORs in 0xFF000000; a new raster path must too -- test_v087 checks a frame
+  drawn once against the same drawn over black and over white), sent as
   `argbPremultiplied`, which a clear window's driver puts as it is (the
   `setTransparent` relay: Android's glue, X11's 32-bit visual asked before the
   window is made, Wayland's ARGB8888 buffers, Windows' layered window, macOS'
@@ -780,7 +786,34 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   TextureView in an overlay window whose surface is handed to the
   NativeActivity in place of its own; touches on the controls' places
   (`controlPlaces`, sent as zones each frame they change) come in through
-  `nativeTouch`, the rest drags the window.
+  `nativeTouch`, the rest drags the window. Its picture moving to that
+  surface can lose the GPU's: `present` stops the GPU and starts it again a
+  few frames on (three losses in a row, then the CPU), and the glue's swap
+  makes the EGL surface again on the window there is now. Asked for a blur
+  (`setFloatingBlur`, Android 12+), the window is a Dialog's -- the system
+  blurs behind a window's background, rounded as its drawable --, else a bare
+  view added to the WindowManager.
+- **A blur of one flat color is that color** (`flatUnder` in gfx.nim, 0.87): before the glass
+  material blurs what is behind a pane it asks whether only fills of one color lie under it --
+  the window's own color, or nothing in a clear window -- and then draws the pane's body over
+  it, made once and only drawn: no barrier, no tiles drawn again round it. Look under the
+  pane only (a `materialBehind` card: what is on it came first -- `before`), and before its
+  shadow. Keep any new see-through surface on the same path.
+- **The app's end** (`endHooks`, run once by the last `beginFrame`): what must be written as the
+  app ends goes there, while its variables are all there -- never in an exit proc alone, which
+  runs after the main module's globals are destroyed (`keepState` crashed on Nim 2.2 and 32-bit
+  that way); an exit proc may stay for `quit()` mid-run, guarded by a sentinel's `=destroy`.
+- **Frames held** (`holdFrameHooks`, `framesHeld`): a module that knows nothing can be seen --
+  the floating window hidden, a phone's dark screen -- adds a hook; `beginFrame` runs no timed
+  frames while one says so. Hooks are called every frame: cache what they ask the system.
+- **The system's parts** (`retroui/hardware`, `retroui/shell`, `retroui/personal`, 0.87): one
+  shape -- `canX()`, `xAllowed()`/`askX()` where the user allows it, then the call -- and a
+  table in their module's header and in docs/system.md of what works where. Android through
+  `RetroHardware.java`, `RetroPersonal.java` (`javaStatic`) or a `part.what` system call
+  (`RetroPart.call`); Apple through `objcSend` with global blocks for the system's answers;
+  desktops through their own calls or a helper program run with `noWindow` (poDaemon on Windows
+  only: on Unix it detaches and its output is lost). A permission it needs: `retroapk`'s
+  `uses(...)` table, retroios' and macapp's usage descriptions.
 - **What reads the pixels drawn before it is a barrier** (`backdropBlur`,
   `beginMask`/`endMask`: `ckBlur`, `ckMaskSave`, `ckMaskCut` in `gfx.nim`):
   the CPU draws a frame in phases between them (every band up to one, then
@@ -822,9 +855,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   rectangle never carries the flag. The Glass look draws hundreds of them a
   frame. `roundRectShaded` shades the color, not the alpha (`top`'s for
   both): a fade to see-through is drawn a line at a time.
-- **The looks are four** (`uiLook`: Classic, Glass, Matte, Gloss).
-  `glassLook()` is true in the three newer ones (not with a high-contrast
-  scheme); `matteLook()` and `glossLook()` pick theirs. A control draws its
+- **The looks are three** (`uiLook`: Classic, Glass, Gloss; Matte went in 0.87 --
+  `lookMatte`, `MatteLight`, `MatteDark` and `matteLook()` are kept, deprecated, as Glass's, and a
+  kept look or a scheme's number of before maps to Glass's: `keptScheme`). `glassLook()` is true
+  in the two newer ones (not with a high-contrast scheme); `glossLook()` picks Gloss. Schemes are
+  kept by name and number (`look.scheme`, `look.colors`): a scheme taken out never shifts the
+  others for a user. A control draws its
   faces through the look's procs (`buttonFace`, `glassFace`, `glassWell`,
   `glassAccent`, `fieldFace`, `selectFill`, `titleBar`, `barFace`,
   `tintedFace`), not its own colors, so a new look reaches it.
@@ -948,7 +984,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   dialog: a page on phones; in a dialog drawn as that dialog ends,
   `afterDialog`, so it lies over it -- dialogs share one layer, and one opened
   in the middle of another's body is under the rest of it). `appearanceSettings`
-  puts its rows in groups by itself with touch sizes in Glass, Matte or Gloss.
+  puts its rows in groups by itself with touch sizes in Glass or Gloss.
   The touch behaviors of a page -- its ends stretched (`pullStep`, by the
   kit's own pan: `panAlong`, `panOwner`, `dragsActive`), `pullRefresh`,
   `scrollHint`, the long page's thumb (`fastScroll`), Back by a swipe
@@ -961,7 +997,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   are small in; a press on any of them stays). Sizes a finger moves by
   are points (`dp(TouchSlop)`), never the screen's pixels. Hover is drawn
   only for `showsHover`/`hovered` (a mouse, not a lifted finger) and in
-  Glass, Matte and Gloss alone where 3.1 had none; the wheel changes a
+  Glass and Gloss alone where 3.1 had none; the wheel changes a
   value only while the control has the focus.
   The keyboard a box wants goes down as input flags with `WantTextInput`
   (`keyboardFlags`: `WantNumbers`... `EnterNext`...): the surface driver
@@ -1061,6 +1097,14 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   socket (`specialFile`, `FileItem.special`) is never opened to be read --
   a FIFO waits for ever, `/dev/zero` never ends. The file jobs (copy, move,
   zip) leave one as it is and say so; a viewer shows it and reads nothing.
+- **A file's colour tags:** the system's first -- read with the listing on
+  its worker (`systemTags`: one more question of the disk), written with
+  `setFileTags`, which keeps any tag of the user's own --, and the kit's
+  list kept with them (`noteFileTags`, on the window's thread only), so
+  Windows, phones and `taggedFiles` have them; a rename or a move in the kit
+  carries the list along (`moveFileTags`). A checksum of a whole file is a
+  `FileHashJob` (its own thread; a piece a frame on the web), never the
+  window's thread -- and `cancel` one not finished before letting it go.
 - **A big file opened:** hold it once. Free the bytes read once they are
   decoded, give a decoded buffer to its owner (`move`, a `sink`
   parameter -- a parameter a nested proc reads is copied whole into its

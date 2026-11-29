@@ -35,7 +35,9 @@
 import std/times
 import uirelays/target
 when not (androidApp or defined(windows) or defined(macosx)):
-  import std/[os, uri]
+  import std/os
+when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+  import std/uri       # (an MPRIS player's file:// picture)
 when not (defined(windows) or defined(macosx)):
   import std/strutils
 when androidApp or defined(wasm):
@@ -475,8 +477,13 @@ type
     durationMs*, positionMs*: int  ## its length and where it is (when it was read)
     playing*: bool
     canPlay*, canPause*, canNext*, canPrevious*, canSeek*: bool
-    actions*: seq[tuple[id, label: string]]  ## its own buttons (Android: a like, a shuffle)
+    actions*: seq[tuple[id, label: string]]  ## its own buttons (Android: a like, a shuffle;
+                                             ## their icons: `sessionActionIcon`)
     artUrl*: string            ## where its picture is (Linux: often a file:// or http:// address)
+    speed*: float              ## how fast it plays (1 normal; 0 paused) -- 0.87
+    readAt*: float             ## when `positionMs` was true (epochTime): `sessionPositionNow`
+    volume*, volumeMax*: int   ## its own volume, of so many steps (Android; 0, 0 not told)
+    canSetVolume*: bool        ## ... and it can be set (`setSessionVolume`)
 
 proc canSeeSessions*(): bool =
   ## The other apps' media sessions can be read: on Android the user allowed the app
@@ -561,6 +568,10 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
         if sig == "a{sv}" and key == "Metadata": readMeta(q, s)
         elif sig == "s" and key == "PlaybackStatus": s.playing = q.str() == "Playing"
         elif sig == "x" and key == "Position": s.positionMs = int(cast[int64](q.u64()) div 1000)
+        elif sig == "d" and key == "Rate": s.speed = cast[float64](q.u64())
+        elif sig == "d" and key == "Volume":
+          s.volume = int(cast[float64](q.u64()) * 100 + 0.5)
+          s.volumeMax = 100
         elif sig == "b":
           let v = q.boolean()
           case key
@@ -579,6 +590,9 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
         var t = idm.reader
         let v = t.variant()
         if v.ok and v.text.len > 0: s.app = v.text
+      if not s.playing: s.speed = 0
+      elif s.speed <= 0: s.speed = 1
+      s.readAt = epochTime()
       result.add s
 
 proc mediaSessions*(): seq[MediaSession] =
@@ -609,6 +623,14 @@ proc mediaSessions*(): seq[MediaSession] =
         for a in f[10].split('\x03'):
           let eq = a.find('=')
           if eq > 0: s.actions.add (a[0 ..< eq], a[eq + 1 .. ^1])
+      s.speed = if s.playing: (try: parseFloat(f[7]) except ValueError: 1.0) else: 0.0
+      s.readAt = epochTime()
+      if f.len > 12:
+        let v = f[12].splitWhitespace
+        if v.len >= 3:
+          s.volume = (try: parseInt(v[0]) except ValueError: 0)
+          s.volumeMax = (try: parseInt(v[1]) except ValueError: 0)
+          s.canSetVolume = v[2] == "1"
       result.add s
   elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
     mprisSessions()
@@ -666,6 +688,44 @@ proc pressSession*(s: MediaSession; key: MediaKey; ms = 0) =
       c.call(s.id, ObjPath, RootIface, "Raise", noReply = true)
   else:
     discard
+
+proc sessionPositionNow*(s: MediaSession): int =
+  ## Where the session is now: as it was read, on since then at its speed while it plays -- for
+  ## a bar that moves between reads (0.87).
+  if s.speed <= 0 or s.readAt <= 0: return s.positionMs
+  let p = s.positionMs + int((epochTime() - s.readAt) * 1000 * s.speed)
+  if s.durationMs > 0: min(p, s.durationMs) else: p
+
+proc sessionAppIcon*(s: MediaSession): string =
+  ## The playing app's icon, PNG bytes (`decodeImage`); "" none (Android; 0.87).
+  when androidApp:
+    let r = systemCall("sessions.appIcon", s.id)
+    if r == "\0": "" else: r
+  else: ""
+
+proc sessionActionIcon*(s: MediaSession; action: string): string =
+  ## The icon of one of the session's own buttons (`MediaSession.actions`: its `id`), PNG bytes,
+  ## from the app's own pictures; "" none (Android; 0.87).
+  when androidApp:
+    let r = systemCall("sessions.actionIcon", s.id & "\t" & action)
+    if r == "\0": "" else: r
+  else: ""
+
+proc openSessionApp*(s: MediaSession): bool {.discardable.} =
+  ## Brings up the playing app -- its own page for what plays (Android), its window (Linux:
+  ## MPRIS's Raise). 0.87.
+  when androidApp:
+    systemCall("sessions.open", s.id) == "1"
+  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+    pressSession(s, mkRaise)
+    true
+  else: false
+
+proc setSessionVolume*(s: MediaSession; v: int): bool {.discardable.} =
+  ## The session's own volume, 0 .. `volumeMax` (when `canSetVolume`). Android; 0.87.
+  when androidApp:
+    s.canSetVolume and systemCall("sessions.volume", s.id & "\t" & $clamp(v, 0, s.volumeMax)) == "1"
+  else: false
 
 proc pressSessionAction*(s: MediaSession; action: string) =
   ## Presses one of the session's own buttons (`MediaSession.actions`: its `id`). Android.

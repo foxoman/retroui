@@ -23,7 +23,15 @@ import std/[tables, os, exitprocs]
 import uirelays/services
 import core, nif
 
+type GlobalsGone = object
+  ## (destroyed as the program's variables are: after that the states can't be read)
+
+var globalsGone: bool
+
+proc `=destroy`(g: GlobalsGone) = globalsGone = true
+
 var
+  sentinel: GlobalsGone                                      # (first: destroyed with the rest)
   kept: OrderedTable[string, proc (): string {.closure.}]   # (each state: makes its NIF)
   written: Table[string, string]                              # (... the NIF written last)
   stateFolder* = ""
@@ -39,6 +47,7 @@ proc statePath*(name: string): string = stateDir() / (name & ".nif")
 proc writeStates*() =
   ## Writes every kept state that changed since it was written last (the kit does it as the app
   ## is paused and as it ends; call it after a change that must not be lost).
+  if globalsGone: return       # (the program's variables already freed: nothing to read)
   for name, make in kept:
     let t = try: make() except CatchableError: ""
     if t.len == 0 or written.getOrDefault(name) == t: continue
@@ -54,7 +63,8 @@ proc hookStates() =
   if hooked: return
   hooked = true
   pauseHooks.add writeStates
-  addExitProc(proc () = writeStates())
+  endHooks.add writeStates                  # (the frame loop's end: everything still there)
+  addExitProc(proc () = writeStates())      # (`quit()` on the way: nothing freed yet)
 
 proc keepStateWith*(name: string; make: proc (): string {.closure.}) =
   ## Keeps the state `name` made by `make` (its NIF): written as the app is paused or ends.

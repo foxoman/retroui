@@ -32,11 +32,14 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times]
+
 when not defined(windows):
   import std/monotimes
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not defined(wasm):
   import std/osproc
+  const noWindow = when defined(windows): {poDaemon} else: {}
+    ## (Windows: a helper's console window not shown; elsewhere nothing -- poDaemon detaches)
 when not (defined(wasm) or androidApp):
   import std/streams
 import uirelays/services
@@ -152,12 +155,254 @@ when not defined(wasm) and not androidApp:
 
 # ---- sharing ---------------------------------------------------------------------------------------
 
+when defined(windows):
+  # Windows 10 and 11's share sheet, through WinRT's DataTransferManager for a desktop window
+  # (IDataTransferManagerInterop): the app's handler fills in what is shared when the sheet asks.
+  type
+    WGuid = object
+      d1: uint32
+      d2, d3: uint16
+      d4: array[8, uint8]
+    WVt = ptr UncheckedArray[pointer]
+    WObj = ptr object
+      vt: WVt
+    HString = pointer
+    ShareObj = object
+      ## (our own COM objects: the handler the sheet calls, and the files as an iterable)
+      vt: WVt
+      refs: int32
+      kind: int32                      # 0 the handler, 1 the files, 2 their iterator
+      at: int32
+  proc g(d1: uint32; d2, d3: uint16; d4: array[8, uint8]): WGuid = WGuid(d1: d1, d2: d2, d3: d3, d4: d4)
+  let
+    IidInterop = g(0x3A3DCD6C'u32, 0x3EAB, 0x43DC, [0xBC'u8, 0xDE, 0x45, 0x67, 0x1C, 0xE8, 0x00, 0xC8])
+    IidManager = g(0xA5CAEE9B'u32, 0x8708, 0x49D1, [0x8D'u8, 0x36, 0x67, 0xD2, 0x5A, 0x8D, 0xA0, 0x0C])
+    IidHandler = g(0xEC6F9CC8'u32, 0x46D0, 0x5E0E, [0xB4'u8, 0xD2, 0x7D, 0x77, 0x73, 0xAE, 0x37, 0xA0])
+    IidUnknown = g(0, 0, 0, [0xC0'u8, 0, 0, 0, 0, 0, 0, 0x46])
+    IidAgile = g(0x94EA2B94'u32, 0xE9CC, 0x49E0, [0xC0'u8, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90])
+    IidInspectable = g(0xAF86E2E0'u32, 0xB12D, 0x4C6A, [0x9C'u8, 0x5A, 0xD7, 0xAA, 0x65, 0x10, 0x1E, 0x90])
+    IidPackage2 = g(0x041C1FE9'u32, 0x2409, 0x45E1, [0xA5'u8, 0x38, 0x4C, 0x53, 0xEE, 0xEE, 0x04, 0xA7])
+    IidUriFactory = g(0x44A9796F'u32, 0x723E, 0x4FDF, [0xA2'u8, 0x18, 0x03, 0x3E, 0x75, 0xB0, 0xC0, 0x84])
+    IidFileStatics = g(0x5984C710'u32, 0xDAF2, 0x43C8, [0x8B'u8, 0xB4, 0xA4, 0xD3, 0xEA, 0xCF, 0xD0, 0x3F])
+    IidAsyncInfo = g(0x00000036'u32, 0, 0, [0xC0'u8, 0, 0, 0, 0, 0, 0, 0x46])
+    IidStorageItem = g(0x4207A996'u32, 0xCA2F, 0x42F7, [0xBD'u8, 0xE8, 0x8B, 0x10, 0x45, 0x7A, 0x7F, 0x30])
+    # (IIterable<IStorageItem> and IIterator<IStorageItem>: WinRT's parameterized interfaces)
+    IidItems = g(0xBB8B8418'u32, 0x65D1, 0x544B, [0xB0'u8, 0x83, 0x6D, 0x17, 0x2F, 0x56, 0x8C, 0x73])
+    IidItemsAt = g(0x05B487C2'u32, 0x3830, 0x5D3C, [0x98'u8, 0xDA, 0x25, 0xFA, 0x11, 0x54, 0x2D, 0xBD])
+  proc roInitialize(kind: int32): int32 {.stdcall, dynlib: "combase", importc: "RoInitialize".}
+  proc roGetActivationFactory(cls: HString; iid: ptr WGuid; f: ptr pointer): int32
+    {.stdcall, dynlib: "combase", importc: "RoGetActivationFactory".}
+  proc windowsCreateString(s: WideCString; n: uint32; h: ptr HString): int32
+    {.stdcall, dynlib: "combase", importc: "WindowsCreateString".}
+  proc windowsDeleteString(h: HString): int32 {.stdcall, dynlib: "combase", importc: "WindowsDeleteString".}
+  proc getActiveWindowS(): pointer {.stdcall, dynlib: "user32", importc: "GetActiveWindow".}
+  proc sleepMs(ms: uint32) {.stdcall, dynlib: "kernel32", importc: "Sleep".}
+  proc hstr(s: string): HString =
+    let w = newWideCString(s)
+    discard windowsCreateString(w, uint32(w.len), addr result)
+  template vcall(o: WObj; i: int; T: typedesc): untyped = cast[T](o.vt[i])
+  proc wrelease(o: WObj) =
+    if o != nil: discard vcall(o, 2, proc (s: WObj): uint32 {.stdcall.})(o)
+  proc wquery(o: WObj; iid: WGuid): WObj =
+    var p: pointer
+    if o != nil and vcall(o, 0, proc (s: WObj; i: ptr WGuid; r: ptr pointer): int32 {.stdcall.})(
+         o, unsafeAddr iid, addr p) == 0: result = cast[WObj](p)
+  proc factory(cls: string; iid: WGuid): WObj =
+    let h = hstr(cls)
+    var f: pointer
+    if roGetActivationFactory(h, unsafeAddr iid, addr f) == 0: result = cast[WObj](f)
+    discard windowsDeleteString(h)
+  proc `==`(a, b: WGuid): bool = a.d1 == b.d1 and a.d2 == b.d2 and a.d3 == b.d3 and a.d4 == b.d4
+
+  var
+    shareWhat: tuple[title, text, url: string; files: seq[WObj]]
+    shareVt, itemsVt, atVt: array[10, pointer]
+    shareHandler = ShareObj(refs: 1, kind: 0)
+    shareItems = ShareObj(refs: 1, kind: 1)
+    shareAt = ShareObj(refs: 1, kind: 2)
+    shareToken: int64
+    shareManager: WObj
+
+  proc soQuery(o: ptr ShareObj; iid: ptr WGuid; r: ptr pointer): int32 {.stdcall.} =
+    let ok = iid[] == IidUnknown or iid[] == IidAgile or
+             (o.kind == 0 and iid[] == IidHandler) or
+             (o.kind == 1 and (iid[] == IidItems or iid[] == IidInspectable)) or
+             (o.kind == 2 and (iid[] == IidItemsAt or iid[] == IidInspectable))
+    if not ok:
+      r[] = nil
+      return cast[int32](0x80004002'u32)   # E_NOINTERFACE
+    r[] = o
+    inc o.refs
+    0
+  proc soAdd(o: ptr ShareObj): uint32 {.stdcall.} =
+    inc o.refs
+    uint32(o.refs)
+  proc soRelease(o: ptr ShareObj): uint32 {.stdcall.} =
+    dec o.refs                            # (static objects: never freed)
+    uint32(max(1, o.refs))
+  proc soIids(o: ptr ShareObj; n: ptr uint32; ids: ptr pointer): int32 {.stdcall.} =
+    n[] = 0
+    ids[] = nil
+    0
+  proc soClassName(o: ptr ShareObj; h: ptr HString): int32 {.stdcall.} =
+    h[] = nil
+    0
+  proc soTrust(o: ptr ShareObj; t: ptr int32): int32 {.stdcall.} =
+    t[] = 0
+    0
+  proc itemsFirst(o: ptr ShareObj; r: ptr pointer): int32 {.stdcall.} =
+    shareAt.at = 0
+    inc shareAt.refs
+    r[] = addr shareAt
+    0
+  proc atCurrent(o: ptr ShareObj; r: ptr pointer): int32 {.stdcall.} =
+    if o.at >= shareWhat.files.len:
+      r[] = nil
+      return cast[int32](0x8000000B'u32)   # E_BOUNDS
+    let f = shareWhat.files[o.at]
+    discard vcall(f, 1, proc (s: WObj): uint32 {.stdcall.})(f)
+    r[] = f
+    0
+  proc atHas(o: ptr ShareObj; r: ptr bool): int32 {.stdcall.} =
+    r[] = o.at < shareWhat.files.len
+    0
+  proc atNext(o: ptr ShareObj; r: ptr bool): int32 {.stdcall.} =
+    if o.at < shareWhat.files.len: inc o.at
+    r[] = o.at < shareWhat.files.len
+    0
+  proc atMany(o: ptr ShareObj; n: uint32; items: ptr UncheckedArray[pointer]; got: ptr uint32): int32 {.stdcall.} =
+    var k = 0'u32
+    while k < n and o.at < shareWhat.files.len:
+      let f = shareWhat.files[o.at]
+      discard vcall(f, 1, proc (s: WObj): uint32 {.stdcall.})(f)
+      items[k] = f
+      inc k
+      inc o.at
+    got[] = k
+    0
+
+  proc onDataRequested(o: ptr ShareObj; sender, args: WObj): int32 {.stdcall.} =
+    ## (the sheet asks what is shared: DataRequestedEventArgs -> its request's data package)
+    let a = args
+    var req, data, props: pointer
+    if vcall(a, 6, proc (s: WObj; r: ptr pointer): int32 {.stdcall.})(a, addr req) != 0 or req == nil:
+      return 0
+    let rq = cast[WObj](req)
+    if vcall(rq, 6, proc (s: WObj; r: ptr pointer): int32 {.stdcall.})(rq, addr data) == 0 and data != nil:
+      let d = cast[WObj](data)
+      # (its title: the sheet will not show without one)
+      if vcall(d, 7, proc (s: WObj; r: ptr pointer): int32 {.stdcall.})(d, addr props) == 0 and props != nil:
+        let pr = cast[WObj](props)
+        let t = hstr(if shareWhat.title.len > 0: shareWhat.title
+                     elif shareWhat.files.len > 0: "Files" else: "Share")
+        discard vcall(pr, 7, proc (s: WObj; h: HString): int32 {.stdcall.})(pr, t)
+        discard windowsDeleteString(t)
+        wrelease(pr)
+      var text = shareWhat.text
+      if shareWhat.url.len > 0:
+        # (a link as a link where the sheet takes one: IDataPackage2::SetWebLink)
+        var linked = false
+        let d2 = wquery(d, IidPackage2)
+        let uf = factory("Windows.Foundation.Uri", IidUriFactory)
+        if d2 != nil and uf != nil:
+          let h = hstr(shareWhat.url)
+          var u: pointer
+          if vcall(uf, 6, proc (s: WObj; h: HString; r: ptr pointer): int32 {.stdcall.})(uf, h, addr u) == 0 and
+             u != nil:
+            linked = vcall(d2, 7, proc (s: WObj; u: pointer): int32 {.stdcall.})(d2, u) == 0
+            wrelease(cast[WObj](u))
+          discard windowsDeleteString(h)
+        wrelease(d2)
+        wrelease(uf)
+        if not linked: text = (if text.len > 0: text & "\n" else: "") & shareWhat.url
+      if text.len > 0:
+        let h = hstr(text)
+        discard vcall(d, 16, proc (s: WObj; h: HString): int32 {.stdcall.})(d, h)   # SetText
+        discard windowsDeleteString(h)
+      if shareWhat.files.len > 0:
+        shareItems.refs = 1
+        discard vcall(d, 23, proc (s: WObj; items: pointer; readOnly: bool): int32 {.stdcall.})(
+          d, addr shareItems, true)                                                   # SetStorageItems
+      wrelease(d)
+    wrelease(rq)
+    0
+
+  proc windowsShare(title, text, url: string; files: openArray[string]): bool =
+    discard roInitialize(0)                        # (single threaded: the window's thread)
+    let hwnd = getActiveWindowS()
+    if hwnd == nil: return false
+    if shareVt[0] == nil:
+      for vt in [addr shareVt, addr itemsVt, addr atVt]:
+        vt[][0] = cast[pointer](soQuery)
+        vt[][1] = cast[pointer](soAdd)
+        vt[][2] = cast[pointer](soRelease)
+      shareVt[3] = cast[pointer](onDataRequested)
+      for vt in [addr itemsVt, addr atVt]:
+        vt[][3] = cast[pointer](soIids)
+        vt[][4] = cast[pointer](soClassName)
+        vt[][5] = cast[pointer](soTrust)
+      itemsVt[6] = cast[pointer](itemsFirst)
+      atVt[6] = cast[pointer](atCurrent)
+      atVt[7] = cast[pointer](atHas)
+      atVt[8] = cast[pointer](atNext)
+      atVt[9] = cast[pointer](atMany)
+      shareHandler.vt = cast[WVt](addr shareVt)
+      shareItems.vt = cast[WVt](addr itemsVt)
+      shareAt.vt = cast[WVt](addr atVt)
+    # the files as the system's own (StorageFile.GetFileFromPathAsync, waited for)
+    for f in shareWhat.files: wrelease(f)
+    shareWhat = (title, text, url, newSeq[WObj]())
+    if files.len > 0:
+      let fs = factory("Windows.Storage.StorageFile", IidFileStatics)
+      if fs == nil: return false
+      for f in files:
+        let h = hstr(absolutePath(f))
+        var op: pointer
+        if vcall(fs, 6, proc (s: WObj; h: HString; r: ptr pointer): int32 {.stdcall.})(fs, h, addr op) == 0 and
+           op != nil:
+          let o = cast[WObj](op)
+          let info = wquery(o, IidAsyncInfo)
+          var st = 0'i32
+          var waited = 0
+          while info != nil and waited < 5000:
+            discard vcall(info, 7, proc (s: WObj; r: ptr int32): int32 {.stdcall.})(info, addr st)
+            if st != 0: break                   # (0 started; 1 done, 2 cancelled, 3 failed)
+            sleepMs(5)
+            waited += 5
+          wrelease(info)
+          if st == 1:
+            var file: pointer
+            if vcall(o, 8, proc (s: WObj; r: ptr pointer): int32 {.stdcall.})(o, addr file) == 0 and file != nil:
+              let item = wquery(cast[WObj](file), IidStorageItem)
+              if item != nil: shareWhat.files.add item
+              wrelease(cast[WObj](file))
+          wrelease(o)
+        discard windowsDeleteString(h)
+      wrelease(fs)
+      if shareWhat.files.len == 0 and text.len == 0 and url.len == 0: return false
+    let interop = factory("Windows.ApplicationModel.DataTransfer.DataTransferManager", IidInterop)
+    if interop == nil: return false
+    defer: wrelease(interop)
+    if shareManager == nil:
+      var m: pointer
+      if vcall(interop, 3, proc (s: WObj; w: pointer; i: ptr WGuid; r: ptr pointer): int32 {.stdcall.})(
+           interop, hwnd, unsafeAddr IidManager, addr m) != 0 or m == nil: return false
+      shareManager = cast[WObj](m)
+      # (the handler added once: it shares what the last call asked)
+      if vcall(shareManager, 6, proc (s: WObj; h: pointer; t: ptr int64): int32 {.stdcall.})(
+           shareManager, addr shareHandler, addr shareToken) != 0:
+        wrelease(shareManager)
+        shareManager = nil
+        return false
+    vcall(interop, 4, proc (s: WObj; w: pointer): int32 {.stdcall.})(interop, hwnd) == 0
+
 proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): bool {.discardable.} =
   ## Offers `text`, a link (`url`) or `files` to the user's other apps:
-  ## the share sheet of Android and iOS, macOS's share menu, the browser's
-  ## (Web Share: phones, Safari, Chrome and Edge on Windows and macOS).
-  ## False where the system has none (Windows and Linux desktops, Firefox):
-  ## the app then offers Copy (`putClipboardText`) or Save As instead.
+  ## the share sheet of Android, iOS and Windows 10 and 11, macOS's share
+  ## menu, the browser's (Web Share: phones, Safari, Chrome and Edge on
+  ## Windows and macOS). False where the system has none (Linux desktops,
+  ## Firefox): the app then offers Copy (`putClipboardText`) or Save As
+  ## instead.
   if text.len == 0 and url.len == 0 and files.len == 0: return false
   when defined(wasm):
     var fs = ""
@@ -209,6 +454,8 @@ proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): boo
           objcSend(void, picker, "showRelativeToRect:ofView:preferredEdge:", at, view, 1)  # NSMinYEdge
           result = true
     except CatchableError: result = false
+  elif defined(windows):
+    windowsShare(title, text, url, files)
   else:
     false
 
@@ -344,9 +591,22 @@ proc haptic*(kind = hTap): bool {.discardable.} =
 when not defined(wasm) and not androidApp and (defined(ios) or defined(macosx)):
   var placeManager: ObjcId
 
-when not defined(wasm) and not androidApp and not defined(ios) and not defined(macosx) and
-     not defined(windows):
+when not defined(wasm) and not androidApp and not defined(ios) and not defined(macosx):
   var termuxPlace: tuple[p: Process; started: float; answer: string]
+    ## (the helper asked for the place -- Termux's, GeoClue's, Windows' --, its last answer)
+
+  proc placeHelper(exe: string; args: openArray[string]): string =
+    ## (the place's helper run in the background, again every 30 seconds; its last answer)
+    if termuxPlace.p != nil and not termuxPlace.p.running:
+      termuxPlace.answer = try: termuxPlace.p.outputStream.readAll() except IOError, OSError: ""
+      termuxPlace.p.close()
+      termuxPlace.p = nil
+    if termuxPlace.p == nil and epochTime() - termuxPlace.started > 30:
+      termuxPlace.started = epochTime()
+      try:
+        termuxPlace.p = startProcess(exe, args = args, options = {poUsePath, poStdErrToStdOut} + noWindow)
+      except OSError: discard
+    termuxPlace.answer
 
 
 from core import touchFeel
@@ -367,8 +627,9 @@ proc location*(precise = false): Place =
   ## (served over https), Android (the APK needs
   ## `retroapk --permission:ACCESS_COARSE_LOCATION`, or FINE for `precise`),
   ## iOS and macOS (the app's Info.plist says why:
-  ## NSLocationWhenInUseUsageDescription), Termux (Termux:API);
-  ## `psNone` on Windows and Linux desktops.
+  ## NSLocationWhenInUseUsageDescription), Termux (Termux:API), Windows (its location
+  ## service, which the user allows in Settings: 0.87), Linux with GeoClue's where-am-i
+  ## (0.87); `psNone` elsewhere.
   when defined(wasm):
     parsePlace(systemCall("location", if precise: "fine" else: ""))
   elif androidApp:
@@ -398,10 +659,53 @@ proc location*(precise = false): Place =
             at: epochTime())
     except CatchableError: Place(state: psNone)
   elif defined(windows):
-    Place(state: psNone)
+    # (Windows' location service through PowerShell's watcher, in the background: "LAT LON
+    # ACCURACY", or "denied")
+    let ps = findExe("powershell")
+    if ps.len == 0: return Place(state: psNone)
+    let a = placeHelper(ps, ["-NoProfile", "-NonInteractive", "-Command",
+      "Add-Type -AssemblyName System.Device; $w = New-Object System.Device.Location.GeoCoordinateWatcher(" &
+      (if precise: "'High'" else: "'Default'") & "); $w.Start(); $t = 0; " &
+      "while (($w.Status -ne 'Ready') -and ($w.Permission -ne 'Denied') -and ($t -lt 150)) " &
+      "{ Start-Sleep -Milliseconds 100; $t++ }; if ($w.Permission -eq 'Denied') { 'denied' } " &
+      "else { $c = $w.Position.Location; '{0} {1} {2}' -f $c.Latitude, $c.Longitude, $c.HorizontalAccuracy }"]).strip
+    if a == "denied": return Place(state: psDenied)
+    let f = a.splitWhitespace
+    if f.len >= 3:
+      try:
+        let lat = parseFloat(f[0].replace(',', '.'))
+        let lon = parseFloat(f[1].replace(',', '.'))
+        if lat == lat and lon == lon:
+          return Place(state: psOk, lat: lat, lon: lon, accuracy: parseFloat(f[2].replace(',', '.')),
+                       at: termuxPlace.started)
+      except ValueError: discard
+    if termuxPlace.started > 0 and termuxPlace.p == nil and a.len > 0: Place(state: psNone)
+    else: Place(state: psWaiting)
   else:
+    if not inTermux():
+      # (a Linux desktop: GeoClue's where-am-i, if it is there -- "Latitude: 23.58°")
+      var w = ""
+      for d in ["/usr/libexec/geoclue-2.0/demos/where-am-i", "/usr/lib/geoclue-2.0/demos/where-am-i"]:
+        if fileExists(d): w = d
+      if w.len == 0: return Place(state: psNone)
+      let a = placeHelper(w, ["-t", "20"])
+      proc field(key: string): float =
+        let i = a.find(key)
+        if i < 0: return NaN
+        var k = i + key.len
+        while k < a.len and a[k] == ' ': inc k
+        var e = k
+        while e < a.len and a[e] in {'0'..'9', '-', '.'}: inc e
+        try: parseFloat(a[k ..< e]) except ValueError: NaN
+      let lat = field("Latitude:")
+      let lon = field("Longitude:")
+      if lat == lat and lon == lon:
+        let acc = field("Accuracy:")
+        return Place(state: psOk, lat: lat, lon: lon, accuracy: (if acc == acc: acc else: 0.0),
+                     at: termuxPlace.started)
+      return Place(state: psWaiting)
     # Termux: termux-location, run in the background; its answer kept
-    if not inTermux() or findExe("termux-location").len == 0: return Place(state: psNone)
+    if findExe("termux-location").len == 0: return Place(state: psNone)
     if termuxPlace.p != nil and not termuxPlace.p.running:
       termuxPlace.answer = try: termuxPlace.p.outputStream.readAll() except IOError, OSError: ""
       termuxPlace.p.close()
@@ -782,10 +1086,10 @@ proc revealFile*(path: string): bool {.discardable.} =
     when defined(wasm) or androidApp or defined(ios):
       openFile(full)
     elif defined(windows):
-      discard startProcess("explorer.exe", args = ["/select," & full], options = {poUsePath, poDaemon})
+      discard startProcess("explorer.exe", args = ["/select," & full], options = {poUsePath} + noWindow)
       true
     elif defined(macosx):
-      discard startProcess("open", args = ["-R", full], options = {poUsePath, poDaemon})
+      discard startProcess("open", args = ["-R", full], options = {poUsePath} + noWindow)
       true
     else:
       # freedesktop's FileManager1 (Nautilus, Dolphin, Nemo, Thunar...), else the folder

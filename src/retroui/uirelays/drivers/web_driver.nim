@@ -45,7 +45,8 @@ const
   weDrop = 16'i32
 
 proc rwWindowOpen(title: cstring; w, h, flags: cint) {.importc: "rw_window_open", cdecl.}
-proc rwWindowSize(out3: ptr array[3, int32]) {.importc: "rw_window_size", cdecl.}
+proc rwWindowSize(out4: ptr array[4, int32]) {.importc: "rw_window_size", cdecl.}
+  ## (the page's width, height, scale in percent, and 1 when its screen takes fingers)
 proc rwPresent(px: pointer; stride, x, y, w, h, fullW, fullH: cint) {.importc: "rw_present", cdecl.}
 proc rwTitle(s: cstring) {.importc: "rw_title", cdecl.}
 proc rwCursor(kind: cint) {.importc: "rw_cursor", cdecl.}
@@ -69,6 +70,7 @@ var
   pb: PixBuf
   frame: seq[uint32]            ## the window's pixels (the page copies from here)
   winW, winH, winScale = 0
+  winTouch = false              ## (the page's screen takes fingers: their drags scroll)
   queue: seq[input.Event]
   lastCursor = -1
   lastClick: tuple[t, x, y, n: int; b: MouseButton]
@@ -82,17 +84,18 @@ proc ticks(): int =
   int(ts[0] * 1000 + ts[1] div 1_000_000)
 
 proc readSize() =
-  var s: array[3, int32]
+  var s: array[4, int32]
   rwWindowSize(addr s)
   winW = max(1, s[0].int)
   winH = max(1, s[1].int)
   winScale = max(25, s[2].int)
+  winTouch = s[3] != 0          # (retro.js: a touch screen -- maxTouchPoints, a coarse pointer)
   if frame.len != winW * winH:
     frame = newSeq[uint32](winW * winH)
   pb.attach(cast[ptr UncheckedArray[uint32]](addr frame[0]), winW, winH, winW)
 
 proc layoutNow(): ScreenLayout =
-  ScreenLayout(width: winW, height: winH, scaleX: 1, scaleY: 1, uiScale: winScale)
+  ScreenLayout(width: winW, height: winH, scaleX: 1, scaleY: 1, uiScale: winScale, touch: winTouch)
 
 proc webCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   rwWindowOpen("", cint(layout.width), cint(layout.height), 0)

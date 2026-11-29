@@ -678,6 +678,13 @@ type
     pattern*: seq[uint32]      ## Pattern Overlay: its tile (ARGB), `patternW` x `patternH`
     patternW*, patternH*: int
     patternName*: string       ## ... its name, as the patterns are listed
+    stops*: seq[GradientStop]  ## Gradient Overlay: its colors, each with its opacity and place
+                               ## (empty: `color` to `color2`); Stroke, Outer and Inner Glow: a
+                               ## gradient they paint with (Fill Type: Gradient) instead of `color`
+                               ## -- the stroke's across the layer as `gradStyle` lays it, at
+                               ## `angle` and `scale` (`down`: reversed); a glow's from the edge out
+    gradStyle*: int            ## Stroke's gradient: 0 Linear, 1 Radial, 2 Angle, 3 Reflected,
+                               ## 4 Diamond, 5 Shape Burst (along the edge)
 
   LayerFx* = object
     ## A layer style: its effects.
@@ -822,8 +829,13 @@ type
 
   WidthPoint* = object
     ## A width the stroke has at a place (the Width tool): `t` 0..1 along a
-    ## subpath, `w` times the stroke's width (between them: in between).
+    ## subpath, `w` times the stroke's width (between them: in between),
+    ## `bias` how it leans: 0 as wide either side of the path, toward 1 more
+    ## of it on side 1 (going along the path, the side to its right as the
+    ## image shows it), toward -1 on side 2 -- the Width tool's Alt-drag of
+    ## one side, Width Point Edit's sides.
     t*, w*: float
+    bias*: float
 
   LiveEffectKind* = enum
     ## Effects done to a shape's path each time it is drawn (Effect >
@@ -9501,6 +9513,13 @@ proc toJson*(fx: LayerFx): JsonNode =
       b.px = e.pattern
       result[$k]["pattern"] = %encode(encodePng(b))
       result[$k]["patternName"] = %e.patternName
+    if e.stops.len > 0:
+      var a = newJArray()
+      for st in e.stops:
+        if st.mid > 0 and abs(st.mid - 0.5) > 1e-6: a.add %*[st.at, int64(st.color), st.mid]
+        else: a.add %*[st.at, int64(st.color)]
+      result[$k]["stops"] = a
+      if e.gradStyle != 0: result[$k]["gradStyle"] = %e.gradStyle
 
 proc layerFxFrom*(j: JsonNode): LayerFx =
   ## A layer style saved with `toJson`.
@@ -9536,6 +9555,12 @@ proc layerFxFrom*(j: JsonNode): LayerFx =
           e.patternH = b.h
       except CatchableError: discard
       e.patternName = ej{"patternName"}.getStr
+    for st in ej{"stops"}.getElems:
+      let v = st.getElems
+      if v.len in 2 .. 3 and e.stops.len < 64:
+        e.stops.add GradientStop(at: clamp(v[0].getFloat, 0.0, 1.0), color: uint32(v[1].getBiggestInt(0) and 0xFFFFFFFF),
+                                 mid: (if v.len == 3: clamp(v[2].getFloat, 0.0, 1.0) else: 0.0))
+    e.gradStyle = clamp(ej{"gradStyle"}.getInt(0), 0, 5)
     result.fx[k] = e
 
 proc toJson*(p: Path): JsonNode =
@@ -9697,7 +9722,8 @@ proc toJson*(s: ShapeData): JsonNode =
     if s.brush.art.subs.len > 0: result["brush"]["art"] = s.brush.art.toJson
   if s.widths.len > 0:
     var a = newJArray()
-    for wp in s.widths: a.add %*[wp.t, wp.w]
+    for wp in s.widths:
+      if wp.bias == 0: a.add %*[wp.t, wp.w] else: a.add %*[wp.t, wp.w, wp.bias]
     result["widths"] = a
   if s.effects.len > 0: result["effects"] = liveEffectsJson(s.effects)
   if s.threeD.kind != tdNone:
@@ -9748,8 +9774,9 @@ proc shapeFrom*(j: JsonNode): ShapeData =
     result.brush.flip = bj{"flip"}.getBool
     if bj{"art"} != nil: result.brush.art = pathFrom(bj{"art"})
   for v in j{"widths"}.getElems:
-    if v.kind == JArray and v.len == 2 and result.widths.len < 1000:
-      result.widths.add WidthPoint(t: clamp(v[0].getFloat, 0.0, 1.0), w: clamp(v[1].getFloat, 0.0, 100.0))
+    if v.kind == JArray and v.len in 2 .. 3 and result.widths.len < 1000:
+      result.widths.add WidthPoint(t: clamp(v[0].getFloat, 0.0, 1.0), w: clamp(v[1].getFloat, 0.0, 100.0),
+                                   bias: (if v.len == 3: clamp(v[2].getFloat, -1.0, 1.0) else: 0.0))
   result.effects = liveEffectsFrom(j{"effects"})
   let tj = j{"threeD"}
   if tj != nil and tj.kind == JObject:

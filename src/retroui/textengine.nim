@@ -564,6 +564,11 @@ type
     style*: string             ## "Regular", "Bold", "Italic"...
     size*: float32             ## pixels
     color*: uint32             ## ARGB
+    fill*: seq[(float32, uint32)]  ## a gradient the letters are painted with instead of `color`
+                               ## (the illustration programs' type fill): its stops, each a place
+                               ## 0..1 and an ARGB color (its opacity too), across the letters that
+                               ## have it; empty: `color`. 0.87
+    fillAngle*: float32        ## ... its angle, degrees (0: left to right, 90: bottom to top)
     tracking*: int             ## thousandths of an em between letters
     noKerning*: bool           ## the font's kerning not used
     leading*: float32          ## the distance of the lines (0: 120% of the size)
@@ -4764,6 +4769,8 @@ type TextOutline* = object
   pictures: seq[Bitmap]                 ## (it halved again and again, to draw it small)
   opacity*: int                         ## how opaque the picture is drawn (0..255)
   glyph*: int                           ## the glyph of the layout it draws (-1: a bar, a fill)
+  fill*: seq[(float32, uint32)]         ## a gradient it is painted with (`CharStyle.fill`), not `color`
+  fillAngle*: float32
 
 proc textOutlines*(t: TextData; layout: TextLayout; fine = false): seq[TextOutline] =
   ## The text as outlines, placed as it is drawn (on its path, warped,
@@ -4796,7 +4803,14 @@ proc textOutlines*(t: TextData; layout: TextLayout; fine = false): seq[TextOutli
                 else: (col and 0xFFFFFF'u32) or (((col shr 24) * (g.color shr 24) div 255) shl 24)
         pieces.add TextOutline(polys: glyphPolys(gl, fine), color: c, embolden: g.embolden)
     else:
-      pieces.add TextOutline(polys: glyphPolys(g, fine), color: g.color, embolden: g.embolden)
+      var o = TextOutline(polys: glyphPolys(g, fine), color: g.color, embolden: g.embolden)
+      if g.index >= 0:
+        # (letters painted with a gradient: `CharStyle.fill`)
+        let st = t.styleAt(g.index)
+        if st.fill.len > 0:
+          o.fill = st.fill
+          o.fillAngle = st.fillAngle
+      pieces.add o
     if onPath:
       # the glyph turned to follow the path at its middle (gone past its ends) -- or, by the path's
       # effect, slanted along it, kept upright on it, turned toward its middle
@@ -4881,12 +4895,95 @@ proc textOutlines*(t: TextData; layout: TextLayout; fine = false): seq[TextOutli
     for k in countdown(n, 0): poly.add t.placePoint(l, dcr.x0 + (dcr.x1 - dcr.x0) * k.float32 / n.float32, bot)
     result.add TextOutline(polys: @[poly], color: dcr.color, glyph: -1)
 
+proc fillColorAt(stops: seq[(float32, uint32)]; t: float32): uint32 =
+  ## (a type gradient's color at `t`: between its stops, each channel and the opacity)
+  if stops.len == 0: return 0
+  if t <= stops[0][0]: return stops[0][1]
+  for k in 1 .. stops.high:
+    let (b, cb) = stops[k]
+    let (a, ca) = stops[k - 1]
+    if t <= b:
+      let f = if b - a <= 1e-6: 1'f32 else: (t - a) / (b - a)
+      for sh in [0, 8, 16, 24]:
+        let va = float32((ca shr sh) and 255)
+        let vb = float32((cb shr sh) and 255)
+        result = result or (uint32(clamp(va + (vb - va) * f + 0.5'f32, 0, 255)) shl sh)
+      return
+  stops[^1][1]
+
 proc renderTextInto*(t: TextData; px: var seq[uint32]; w, h: int; layout: TextLayout): DrawnBox =
   ## The text drawn over `px` (`w` x `h`, straight ARGB); the pixels it
-  ## touched.
+  ## touched. Letters painted with a gradient (`CharStyle.fill`): each gradient across all the
+  ## letters that have it.
+  var graded: seq[TextOutline]
   for o in textOutlines(t, layout):
     if o.picture != nil: drawPicture(px, w, h, o.polys[0], o.pictures, o.opacity, result)
+    elif o.fill.len > 0: graded.add o
     else: fillPolys(px, w, h, o.polys, o.color, o.embolden, t.antialias, result)
+  while graded.len > 0:
+    # (the letters of one gradient: their coverage drawn white in a picture of their box, then
+    # each pixel the gradient's color there over what is under)
+    let stops = graded[0].fill
+    let angle = graded[0].fillAngle
+    var mine: seq[TextOutline]
+    var rest: seq[TextOutline]
+    for o in graded:
+      if o.fill == stops and o.fillAngle == angle: mine.add o else: rest.add o
+    graded = rest
+    var bx0 = 1e9'f32
+    var by0 = 1e9'f32
+    var bx1 = -1e9'f32
+    var by1 = -1e9'f32
+    for o in mine:
+      for poly in o.polys:
+        for (x, y) in poly:
+          bx0 = min(bx0, x - o.embolden)
+          by0 = min(by0, y - o.embolden)
+          bx1 = max(bx1, x + o.embolden)
+          by1 = max(by1, y + o.embolden)
+    let ix0 = max(0, int(floor(bx0)) - 1)
+    let iy0 = max(0, int(floor(by0)) - 1)
+    let ix1 = min(w, int(ceil(bx1)) + 2)
+    let iy1 = min(h, int(ceil(by1)) + 2)
+    if ix1 <= ix0 or iy1 <= iy0: continue
+    let sw = ix1 - ix0
+    let sh = iy1 - iy0
+    var cover = newSeq[uint32](sw * sh)
+    var sbox: DrawnBox = (high(int), high(int), low(int), low(int))
+    for o in mine:
+      var moved = o.polys
+      for poly in moved.mitems:
+        for p in poly.mitems: p = (p[0] - ix0.float32, p[1] - iy0.float32)
+      fillPolys(cover, sw, sh, moved, 0xFFFFFFFF'u32, o.embolden, t.antialias, sbox)
+    let a = degToRad(angle.float)
+    let dx = cos(a)
+    let dy = -sin(a)
+    let cx = (bx0 + bx1) / 2
+    let cy = (by0 + by1) / 2
+    let half = max(1.0, (abs(dx) * float(bx1 - bx0) + abs(dy) * float(by1 - by0)) / 2)
+    for y in 0 ..< sh:
+      for x in 0 ..< sw:
+        let cov = cover[y * sw + x] shr 24
+        if cov == 0: continue
+        let fx = float(ix0 + x) + 0.5 - cx
+        let fy = float(iy0 + y) + 0.5 - cy
+        let tt = float32(clamp((fx * dx + fy * dy) / half / 2 + 0.5, 0.0, 1.0))
+        let c = fillColorAt(stops, tt)
+        let al = (c shr 24) * cov div 255
+        if al == 0: continue
+        let i = (iy0 + y) * w + ix0 + x
+        # (straight ARGB: over what is there)
+        let q = px[i]
+        let qa = q shr 24
+        let oa = al + qa * (255 - al) div 255
+        if oa == 0: continue
+        var outp = oa shl 24
+        for s2 in [0, 8, 16]:
+          let cs = (c shr s2) and 255
+          let qs = (q shr s2) and 255
+          outp = outp or (((cs * al + qs * qa * (255 - al) div 255) div oa) shl s2)
+        px[i] = outp
+    result.grow(ix0, iy0, ix1, iy1)
 
 proc inkTop(s: string; st: CharStyle): float32 =
   ## (how far the letters of `s` reach above their baseline)
@@ -6044,6 +6141,11 @@ proc layerName*(t: TextData): string =
 proc toJson*(st: CharStyle): JsonNode =
   ## A character style as JSON (what is at its default left out).
   result = %*{"family": st.family, "style": st.style, "size": st.size, "color": int64(st.color)}
+  if st.fill.len > 0:
+    var a = newJArray()
+    for (at, c) in st.fill: a.add %*[at, int64(c)]
+    result["fill"] = a
+    if st.fillAngle != 0: result["fillAngle"] = %st.fillAngle
   let d = CharStyle()
   if st.tracking != 0: result["tracking"] = %st.tracking
   if st.noKerning: result["noKerning"] = %true
@@ -6104,6 +6206,10 @@ proc charStyleFrom*(j: JsonNode): CharStyle =
   result.style = j.getS("style", result.style)
   result.size = float32(j.getF("size", result.size))
   result.color = uint32(int64(j.getF("color", float(result.color))) and 0xFFFFFFFF'i64)
+  for v in j{"fill"}.getElems:
+    if v.kind == JArray and v.len == 2 and result.fill.len < 64:
+      result.fill.add (clamp(float32(v[0].getFloat), 0'f32, 1'f32), uint32(v[1].getBiggestInt and 0xFFFFFFFF'i64))
+  result.fillAngle = float32(j.getF("fillAngle"))
   result.tracking = int(j.getF("tracking"))
   result.noKerning = j.getB("noKerning")
   result.leading = float32(j.getF("leading"))

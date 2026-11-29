@@ -1,4 +1,4 @@
-# Retro Mail on a phone or a tablet in the newer looks (Glass, Matte, Gloss -- Gloss drawn as phones
+# Retro Mail on a phone or a tablet in the newer looks (Glass, Gloss -- Gloss drawn as phones
 # had their mail in 2012): Mailboxes -- the inboxes, all of them together, flagged and unread mail,
 # your accounts --, an account's folders, a folder's messages (a blue dot on the unread ones, Edit
 # to choose several), one message ("3 of 9" and its arrows to the next, its sender and who it went

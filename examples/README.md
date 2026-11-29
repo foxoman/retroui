@@ -105,7 +105,12 @@ Styles: control styles for a block and for the whole app, a dial of one's own ma
 records turned and scaled, a button made into a picture -- Bare window: the window bare,
 clear, floating over the other apps (taller without being stretched), the look switched
 with `setLook`, the height truly left -- and Media: what the other apps play, with their
-buttons. The Jobs page shows one slow load shared by
+buttons. The Pictures page has a picture cut into a disc, turning (`drawBitmapRound`), and a
+line that glides when it doesn't fit (`marqueeText`). The System tab has the device's hardware
+(the torch, brightness, the volume, NFC, Bluetooth, the light sensor, the screen locked), the
+desktop's shell (the Gallery as the opener of .rgal files, a menu on its icon, recent files) and
+the user's own data (contacts, this week's events, photos), each asked only when the button is
+pressed. The Jobs page shows one slow load shared by
 two views (`retroui/queries`). The Guidelines page has the parts the
 [interface guidelines](../docs/hig.md) ask for side by side: a check box
 that says "some are", a spin box that wraps, a type size with its list,
@@ -200,8 +205,10 @@ Meaning, read on the device by a model of its own) --, favorites, the disks
 and how full they are, and viewers for
 text, pictures, PDF, Markdown, web pages, fonts, 3D models, spreadsheets,
 mail, zip and tar archives and Android packages (an .apk's icon, version
-and permissions; Install on Android). It runs on phones and tablets too,
-and takes files shared from other apps.
+and permissions; Install on Android); Quick Look on Space, colour tags
+(kept with the file on Linux and macOS), checksums in Properties, Folder
+Sizes as a map, copies read back to check them. It runs on phones and
+tablets too, and takes files shared from other apps.
 
 ```sh
 nimble files                # or: nim c -r -d:release examples/filemanager.nim
@@ -313,11 +320,10 @@ Filter > Render > **Procedural Texture**; an **isometric** grid. Type >
 two in turn or your own words -- so many paragraphs, or as many as fill
 it.
 
-**Two more looks** (5.17.3): Preferences > Appearance > Look has Matte --
-flat and sharp, a clear blue -- and Gloss -- glossy buttons, title and tool
-bars lit from above, menus that open as popover lists, its blue parts in
-the hue of the scheme you pick -- beside Classic and Glass, each with a
-light and a dark scheme.
+**One more look** (5.17.3): Preferences > Appearance > Look has Gloss --
+glossy buttons, title and tool bars lit from above, menus that open as popover
+lists, its blue parts in the hue of the scheme you pick -- beside Classic and
+Glass, each with a light and a dark scheme.
 
 **Layout > Booklet** (5.17.3): a booklet's format (A5 or B5 saddle
 stitch, an A4 sheet: New Booklet makes one), its grid in millimeters
@@ -635,6 +641,17 @@ shape or a painted layer on it. Path Operations > Apply Brush to Path
 > OpenType. `--headless` runs it without a window (`--shot OUT.png`: a
 picture of the window).
 
+Paths are edited as the illustration programs edit them: the Direct Selection tool drags a
+curve by itself -- the place grabbed follows the pointer, its ends stay --, a smooth point's
+other handle stays on its line at its own length (Alt: a corner, Shift: steps of 45 degrees).
+Every shape's fill and stroke -- the options bar, Properties, the Appearance panel -- is a color
+or a gradient from a gradient well: presets, its color stops each with its opacity and place,
+the middles between them, its kind and angle. So are the Layer Style's Stroke and glows (Fill
+Type: Gradient), the Gradient Overlay (stops with their opacity) and the letters of type (the
+Character panel's Color or Gradient). The Width tool shows each width point on the canvas: a
+diamond on the path, a handle at each edge of the stroke -- pulled, both sides widen (Alt: that
+side only) --, the diamond dragged along the path, a double click Width Point Edit.
+
 On Android and iOS, Open and Save As are the phone's own file picker.
 
 ```sh
@@ -706,7 +723,7 @@ nimble boardapk             # an Android APK
 
 ![Retro Mail: All Inboxes in threads, the conversation in the preview pane](../docs/mail.png)
 
-1.5: on a phone or a tablet in the Glass, Matte or Gloss look (`mail/ui_touch.nim`) it is a phone's
+1.5: on a phone or a tablet in the Glass or Gloss look (`mail/ui_touch.nim`) it is a phone's
 mail -- Gloss drawn as phones had it in 2012, a phone starting in Gloss: Mailboxes (All Inboxes,
 each account's inbox with its unread in a capsule, Flagged, Unread; your accounts and Add Account;
 Calendar, People, To Do, Notes; Settings), an account's folders, a folder's messages on white (the
@@ -926,7 +943,7 @@ nimble navigator            # or: nim c -r -d:release examples/navigator.nim
 
 ## Retro DNS
 
-1.6: on a phone in the Glass, Matte or Gloss look it is a phone app -- a tab bar (DNS,
+1.6: on a phone in the Glass or Gloss look it is a phone app -- a tab bar (DNS,
 Servers, Favourites, More), a navigation bar, pages that slide in, rows in groups (the VPN's
 switch, the server picked ticked, each server's info button for its page, its addresses copied
 with a tap, Test All Servers and Pick the Fastest under the groups) --; on a tablet the

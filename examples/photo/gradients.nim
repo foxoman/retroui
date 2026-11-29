@@ -271,9 +271,94 @@ proc startOpenLut() =
     lutPick = true
   if askStorage(AppName, AppName & " reads the color table you pick.", go): go()
 
+# ---- a gradient well: a gradient anywhere a color is picked (0.87) ------------------------------------
+
+var gw: tuple[open, done: bool; key: string; stops: seq[GradientStop]; sel, style, angle: int]
+
+proc gradientWell(g: var tuple[stops: seq[GradientStop]; style, angle: int]; c0, c1: uint32;
+                  key: string; w = 0): bool {.discardable.} =
+  ## A swatch of a gradient (its see-through parts over a checkerboard): a click opens its
+  ## editor -- presets, its color stops, each with its opacity and place, the middles between
+  ## them, its kind (linear, radial, angle, reflected, diamond) and angle. With no stops yet: from
+  ## `c0` to `c1`. True when it changed.
+  if g.stops.len < 2: g.stops = @[stop(0, c0), stop(1, c1)]
+  let ww = if w > 0: w else: dp(60)
+  let hit = gradientSwatch("gw:" & key, g.stops, ww, CtrlH - dp(4))
+  tooltip("The gradient: click to change its colors, their opacity, its kind and angle")
+  if hit.clicked:
+    gw = (true, false, key, g.stops, 0, g.style, g.angle)
+  if gw.done and gw.key == key:
+    gw.done = false
+    if gw.stops != g.stops or gw.style != g.style or gw.angle != g.angle:
+      g = (gw.stops, gw.style, gw.angle)
+      result = true
+
+proc gradientWellDialog() =
+  if not gw.open: return
+  var ok = false
+  dialog(gw.open, "Gradient", 500):
+    let ps = gradientPresets()
+    let cell = dp(36)
+    let cols = max(1, (available() - dp(4)) div (cell + dp(4)))
+    var i = 0
+    while i < min(ps.len, cols * 2):
+      row:
+        for k in 0 ..< cols:
+          if i + k >= ps.len: break
+          pushId("gwp" & $(i + k))
+          if gradientSwatch(ps[i + k].name, ps[i + k].stops, cell, dp(22)).clicked:
+            gw.stops = ps[i + k].stops
+            gw.sel = 0
+          tooltip(ps[i + k].name)
+          popId()
+      i += cols
+    space(dp(4))
+    gradientEditBar("gw", gw.stops, gw.sel, available(), fg)
+    if gw.sel >= 0 and gw.sel < gw.stops.len:
+      let c = gw.stops[gw.sel].color
+      var op = aOf(c) * 100 div 255
+      var loc = int(round(gw.stops[gw.sel].at * 100))
+      row:
+        label "Color:"
+        var cc = c
+        if colorWell(cc, "gwstop", alpha = true): gw.stops[gw.sel].color = cc
+        label "Opacity:"
+        if spin(op, 0, 100, w = dp(64)): gw.stops[gw.sel].color = c.withAlpha(op * 255 div 100)
+        label "%"
+        label "Location:"
+        if spin(loc, 0, 100, w = dp(64)):
+          gw.stops[gw.sel].at = loc / 100
+          let picked = gw.stops[gw.sel]
+          gw.stops.sort(proc (a, b: GradientStop): int = cmp(a.at, b.at))
+          gw.sel = gw.stops.find(picked)
+        label "%"
+      row:
+        if button("Transparent", w = dp(100), enabled = aOf(c) > 0):
+          gw.stops[gw.sel].color = c.withAlpha(0)
+        tooltip("This color stop see-through: the gradient fades out to it")
+        if button("Delete", w = dp(80), enabled = gw.stops.len > 2):
+          gw.stops.delete(gw.sel)
+          gw.sel = min(gw.sel, gw.stops.high)
+    form 0:
+      field "Kind:": combo(["Linear", "Radial", "Angle", "Reflected", "Diamond"], gw.style, w = dp(120))
+      field "Angle:":
+        row:
+          discard spin(gw.angle, -180, 180, w = dp(70))
+          label "°"
+    paragraph("Click under the bar to add a color; drag a color stop to move it (away, under the bar, to " &
+              "take it off); drag a diamond to move the middle between two colors.", color = ui.theme.gray)
+    row:
+      spring()
+      if button("OK", isDefault = true, w = dp(80)): ok = true
+      if button("Cancel", w = dp(80)): gw.open = false
+  if ok:
+    gw.open = false
+    gw.done = true
+
 proc gradientDialogs() =
   fillLayerDialog()
   gradientEditorDialog()
+  gradientWellDialog()
   if filePicker(lutPick, lutPath, fmOpen, ["*.cube", "*.CUBE"], "Load 3D LUT"):
     try:
       let text = readFile(lutPath)

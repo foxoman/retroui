@@ -753,7 +753,8 @@ Device Platform, on Google Cloud); the job moves there before then.
   the camera, the microphone, notifications, the place, a buzz, the
   network, a sound playing on in the background (`audioView`,
   `audioPlayer`: the playback service and its permissions), the equalizer,
-  the device's music (`askMusicAccess`) -- and lists those permissions in
+  the device's music (`askMusicAccess`), the user's contacts, calendar and
+  photos (`retroui/personal`), whether Bluetooth is on -- and lists those permissions in
   the manifest by itself (it says which; `--no-auto-permissions` leaves
   them out). It finds a function by its name in the C Nim wrote, as Nim
   2.4 names it (`name_u12__...`) and as 2.2 did (`name__...`). The app asks the user

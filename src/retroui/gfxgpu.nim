@@ -88,6 +88,8 @@ var
     ## frames: found at the next start, it says that run crashed there, and
     ## frames are drawn on the CPU (set by the app's start).
   gpuFramesOk: int
+  gpuLosses: int               ## (times the GPU was lost: tried again, three times at most)
+  gpuRetryIn: int              ## (frames until it is tried again)
   prog, vbo: GLuint
   ibo: GLuint                  ## the rectangles' corners as two triangles each (made once)
   flat6: seq[Vtx]              ## (no drawElements: each rectangle's two triangles written out)
@@ -115,6 +117,7 @@ var
   keptValid: bool              ## it holds the frame on the screen (but `overlayNow`'s)
   intoKept: bool               ## this frame is drawn into it (else onto the screen)
   blitProg, blitVbo: GLuint    ## puts it on the screen
+  blitClearLoc: GLint = -1     ## (its alpha kept: a clear window's)
   blitTried: bool
   screenFb: GLint              ## the screen's framebuffer (not 0 everywhere: iOS)
   screenStale: bool            ## the screen shows more than the frame (`overlayNow`)
@@ -286,6 +289,7 @@ proc dropGpuState() =
   partHistN = 0
   blitProg = 0
   blitVbo = 0
+  blitClearLoc = -1
   blitTried = false
   screenStale = false
 
@@ -1183,7 +1187,7 @@ proc gpuBarrier(c: Cmd) =
           for x in 0 ..< r.w:
             let cov = cornerCover(r.x + x, r.y + y, dr, rad, (c.flags and BlurSquircle) != 0)
             let q = k[].blurredAt(r.x + x, r.y + y, c.color)
-            texPx[y * r.w + x] = q or (uint32(min(255'u32, cov * 255 div 256)) shl 24)
+            texPx[y * r.w + x] = (q and 0xFFFFFF'u32) or (uint32(min(255'u32, cov * 255 div 256)) shl 24)
         let ct = frameTexture(r.w, r.h, texPx, GL_NEAREST)
         quad(float32(r.x), float32(r.y), float32(r.x + r.w), float32(r.y + r.h), 0, 0, 1, 1, 0, 255,
              ModeBitmap, d, tex = ct)
@@ -1307,8 +1311,9 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
       texCache.del k
   result = if changed.len > 0 and gpuRelays.swapGpuDamage != nil: gpuRelays.swapGpuDamage(changed)
            else: gpuRelays.swapGpu == nil or gpuRelays.swapGpu()
-  if result and gpuFramesOk < 30:
+  if result and gpuFramesOk < 600:
     inc gpuFramesOk
+    if gpuFramesOk == 600: gpuLosses = 0     # (it holds: a later loss is tried again too)
     if gpuFramesOk == 30 and gpuGuardPath.len > 0:
       try: removeFile(gpuGuardPath) except CatchableError: discard
 
@@ -1323,9 +1328,11 @@ void main() {
 
 const BlitFragment = """
 uniform sampler2D uFrame;
+uniform float uClear;
 varying vec2 vUv;
 void main() {
-  gl_FragColor = vec4(texture2D(uFrame, vUv).rgb, 1.0);
+  vec4 c = texture2D(uFrame, vUv);
+  gl_FragColor = vec4(c.rgb, uClear > 0.5 ? c.a : 1.0);
 }
 """
 
@@ -1358,6 +1365,7 @@ proc makeBlit(): bool =
     return false
   gl.useProgram(p)
   gl.uniform1i(gl.getUniformLocation(p, "uFrame"), 2)
+  blitClearLoc = gl.getUniformLocation(p, "uClear")
   gl.useProgram(prog)
   var corners = [0'f32, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]
   gl.genBuffers(1, addr blitVbo)
@@ -1405,6 +1413,8 @@ proc blitKept(parts: openArray[Rect] = []) =
   gl.disable(GL_BLEND)
   gl.colorMask(1, 1, 1, 1)
   gl.useProgram(blitProg)
+  # (a clear window's frame keeps its alpha on the way to the screen: 0.87 -- it came out black)
+  if blitClearLoc >= 0: gl.uniform1f(blitClearLoc, if transparentFrame: 1'f32 else: 0'f32)
   gl.activeTexture(GL_TEXTURE0 + 2)
   gl.bindTexture(GL_TEXTURE_2D, keptTex)
   gl.bindBuffer(GL_ARRAY_BUFFER, blitVbo)
@@ -1559,7 +1569,15 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   if not blitTried: discard makeBlit()
   let canKeep = blitProg != 0 and fbW <= maxTex and fbH <= maxTex
   let age = if gpuRelays.gpuBufferAge != nil: gpuRelays.gpuBufferAge() else: 0
-  let screenR = rect(0, 0, fbW, fbH)
+  # (what the screen shows of the frame: all of it, or -- a floating window -- its top left,
+  # `frameShown`: nothing outside it drawn, put on the screen or sent)
+  let screenR = if frameShown.w > 0: intersect(frameShown, rect(0, 0, fbW, fbH))
+                else: rect(0, 0, fbW, fbH)
+  let part = screenR != rect(0, 0, fbW, fbH)
+  let screenArea = max(1, screenR.w * screenR.h)
+  template drawParts(parts: openArray[Rect]; whole: bool) =
+    if whole and part: drawFrameParts([screenR], false)
+    else: drawFrameParts(parts, whole)
   var full = force or screenPick.want   # (an eyedropper's pixel: read from a frame drawn whole)
   # (the blurs' and masks' textures of the frame before let go of)
   for t in frameTexs:
@@ -1578,6 +1596,14 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     partsNow[0] = screenR
   else:
     gatherParts(frameRuns, partsNow)
+    if part:
+      var k = 0
+      for p in partsNow:
+        let q = intersect(p, screenR)
+        if q.w > 0 and q.h > 0:
+          partsNow[k] = q
+          inc k
+      partsNow.setLen(k)
     if screenStale:
       # (what `overlayNow` put over the frame taken away too)
       partsNow.add staleRect
@@ -1594,7 +1620,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
             partsNow.setLen(1)
             partsNow[0] = screenR
             break blurs
-  let big = full or partsArea(partsNow) * 2 >= fbW * fbH
+  let big = full or partsArea(partsNow) * 2 >= screenArea
   # what the screen's buffer lacks: this frame's change, and the changes of
   # the frames since the one it holds
   var known = not big and age >= 1 and age <= partHistN + 1
@@ -1604,7 +1630,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     for k in 0 ..< age - 1:
       for p in partHist[k]: partsDrawn.add p
     if partsDrawn.len > MaxParts: regather(partsDrawn)
-    known = partsArea(partsDrawn) * 2 < fbW * fbH
+    known = partsArea(partsDrawn) * 2 < screenArea
   lastVerts.setLen(0)
   lastBatches.setLen(0)
   inc frameNo
@@ -1619,7 +1645,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   if age == 1 and known:
     # the screen holds the last frame: only what changed, straight onto it
     directPart = true
-    drawFrameParts(partsDrawn, false)
+    drawParts(partsDrawn, false)
     directPart = false
   elif age >= 2 and canKeep and keepFrame():
     # the screen holds an older frame: this one kept (what changed drawn
@@ -1627,7 +1653,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     # the screen differs
     intoKept = true
     gl.bindFramebuffer(GL_FRAMEBUFFER, keptFbo)
-    drawFrameParts(partsNow, big or not keptValid)
+    drawParts(partsNow, big or not keptValid)
     gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(screenFb))
     blit = true
     blitParts = known
@@ -1637,20 +1663,22 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     intoKept = true
     gl.bindFramebuffer(GL_FRAMEBUFFER, keptFbo)
     if frameRuns.len > 0 or not keptValid:
-      drawFrameParts(partsNow, not keptValid)
+      drawParts(partsNow, not keptValid)
     gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(screenFb))
     blit = true
   else:
-    drawFrameParts(partsNow, true)
+    drawParts(partsNow, true)
   if blit:
-    if blitParts: blitKept(partsDrawn) else: blitKept()
+    if blitParts: blitKept(partsDrawn)
+    elif part: blitKept([screenR])
+    else: blitKept()
   profEnd("GPU: draw", tDraw)
   if gpuDebugOn:
     gpuDebug("frame: age " & $age & (if intoKept: ", kept" else: "") & (if big: ", whole" else: "") &
              ", changed " & $partsNow & (if blit and blitParts: ", put back " & $partsDrawn
                                          elif blit: ", put back whole" else: ""))
   for b in frameBitmaps: b.dirty = rect(0, 0, 0, 0)
-  if full: partsNow.setLen(0)          # (all of it changed: swapped whole)
+  if full and not part: partsNow.setLen(0)          # (all of it changed: swapped whole)
   let tSwap = profBegin("GPU: swap")
   let swapped = endGpuFrame(partsNow)
   profEnd("GPU: swap", tSwap)

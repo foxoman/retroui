@@ -197,6 +197,92 @@ then take `toBitmap`, `getImageData` or `savePng`. `pixelRatio`:
 backing pixels per logical pixel (2 for a sharper picture). Sizes are
 capped at 8192 pixels a side.
 
+## circle, ellipseRect, createBoxGradient, drawBoxShadow, newPath2D(svg)
+
+What Qt's Canvas Painter has beyond the browser's canvas: `drawBoxShadow(x, y, w, h, radius, blur, color)` a card's soft shadow drawn at once -- no pixels blurred --, `createBoxGradient(x, y, w, h, radius, feather)` a rounded rectangle's soft edge (a glow, a panel's light), `circle` and `ellipseRect` in a path, and `newPath2D(d)` a path from SVG path data, as the browser's `new Path2D(d)`.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![circle, ellipseRect, createBoxGradient, drawBoxShadow, newPath2D(svg), normal](../controls/canvas2dpainter-normal.png) | ![circle, ellipseRect, createBoxGradient, drawBoxShadow, newPath2D(svg), touch screen](../controls/canvas2dpainter-touch-screen.png) | ![circle, ellipseRect, createBoxGradient, drawBoxShadow, newPath2D(svg), dark scheme](../controls/canvas2dpainter-dark-scheme.png) |
+
+```nim
+canvas2d(ctx, 360, 180):
+  ctx.fillStyle = "#eef1f6"
+  ctx.fillRect(0, 0, 360, 180)
+  ctx.drawBoxShadow(24, 30, 140, 110, 14, 18, "rgba(20, 30, 60, 0.45)",
+                    offsetY = 8)
+  ctx.fillStyle = "white"
+  ctx.beginPath()
+  ctx.roundRect(24, 30, 140, 110, 14)
+  ctx.fill()
+  let glow = ctx.createBoxGradient(200, 40, 130, 90, 20, 36)
+  glow.addColorStop(0, "#ff8a3d")
+  glow.addColorStop(1, "rgba(255, 138, 61, 0)")
+  ctx.fillStyle = glow
+  ctx.fillRect(170, 10, 190, 160)
+  ctx.fillStyle = "#1f6feb"
+  ctx.beginPath()
+  ctx.circle(70, 85, 26)
+  ctx.ellipseRect(102, 66, 46, 38)
+  ctx.fill()
+  ctx.fillStyle = "white"
+  ctx.fill(newPath2D("M246 70 l20 20 l40 -40 l10 10 l-50 50 l-30 -30 z"))
+```
+
+**API**
+
+```nim
+proc circle*(p: Path2D; cx, cy, r: float)
+```
+
+A closed circle about `cx`, `cy` (Qt Canvas Painter's: an arc of 2 pi). 0.87.
+
+```nim
+proc circle*(c: Canvas2D; cx, cy, r: float)
+```
+
+A closed circle about `cx`, `cy` in the path (Qt Canvas Painter's). 0.87.
+
+```nim
+proc ellipseRect*(p: Path2D; x, y, w, h: float)
+```
+
+A closed ellipse filling the rectangle `x`, `y`, `w` x `h` (as Qt Quick's Canvas takes an
+ellipse; `ellipse` takes its middle and radii). 0.87.
+
+```nim
+proc ellipseRect*(c: Canvas2D; x, y, w, h: float)
+```
+
+A closed ellipse filling the rectangle `x`, `y`, `w` x `h` in the path (Qt Quick's Canvas's
+ellipse; `ellipse` takes a middle and radii). 0.87.
+
+```nim
+proc createBoxGradient*(c: Canvas2D; x, y, w, h, radius, feather: float): CanvasGradient
+```
+
+A gradient about a rectangle rounded `radius`: its offset 0 inside, 1 outside, the
+colors between them over `feather` across the edge -- a soft glow, a panel's inner light, a
+shadow (Qt Canvas Painter's and NanoVG's box gradient). 0.87.
+
+```nim
+proc drawBoxShadow*(c: Canvas2D; x, y, w, h, radius, blur: float; color: string;
+                    spread = 0.0; offsetX = 0.0; offsetY = 0.0)
+```
+
+The soft shadow of a rectangle rounded `radius`, `blur` wide, grown by `spread` and moved
+by `offsetX`, `offsetY` -- drawn at once as a box gradient, no pixels blurred (Qt Canvas
+Painter's `drawBoxShadow`, CSS's box-shadow): a card's, a button's, under its own fill.
+0.87.
+
+```nim
+proc addSvgPath*(p: Path2D; d: string)
+```
+
+The path of SVG path data `d` added ("M10 10 h 80 v 80 h -80 Z": the letters M L H V C S Q
+T A Z, small for relative), as the browser's `new Path2D(d)` reads it; what it can't read
+from there on is left out. 0.87.
+
 ## A canvas's still layer: layer
 
 A part of the canvas that changes seldom -- a background, a dial's face -- drawn once into a picture of its own and put back one to one each frame (a copy, not a drawing again: `drawImage` of a picture one to one on whole pixels is copied straight in, fast at any size); its block runs again only when `version` changes. What moves is drawn after it: a frame costs what moves.
@@ -281,13 +367,75 @@ for i in 0 .. 2:
 **API**
 
 ```nim
-proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255)
+proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255; smooth = true)
 ```
 
 `b` drawn `w` x `h` logical pixels with its middle at `cx`, `cy`, turned `angle` radians
 (clockwise, the screen's y growing down), `alpha` of it showing (0..255): a record that
 spins, a picture that grows as it opens, a needle on a dial. Smooth at any size and angle,
-its edges soft; drawn by the GPU where it draws the window, else by the CPU.
+its edges soft; drawn by the GPU where it draws the window, else by the CPU. `smooth`
+false: each pixel the picture's nearest -- less work for the CPU while it moves (0.87).
+
+## marqueeText, marquee, drawBitmapRound, tinted
+
+A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen. `marquee(text)` is one in the layout. `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![marqueeText, marquee, drawBitmapRound, tinted, normal](../controls/marquee-normal.png) | ![marqueeText, marquee, drawBitmapRound, tinted, touch screen](../controls/marquee-touch-screen.png) | ![marqueeText, marquee, drawBitmapRound, tinted, dark scheme](../controls/marquee-dark-scheme.png) |
+
+```nim
+let swatch8 = block:
+  var b = newBitmap(48, 48)
+  for y in 0 ..< 48:
+    for x in 0 ..< 48:
+      b.px[y * 48 + x] = 0xFF000000'u32 or (uint32(x * 4 + 40) shl 16) or
+          (uint32(y * 3 + 60) shl 8) or
+          0x00000090'u32
+  b
+
+let r = place(0, dp(96))
+drawBitmapRound(swatch8, float(r.x + dp(48)), float(r.y + dp(48)),
+                float(dp(44)), angle = 0.4)
+marqueeText(rect(r.x + dp(110), r.y + dp(20), dp(180), lineHeight()),
+            "Ruwi to Mutrah Corniche, the 7:40 train", key = "guide")
+marqueeText(rect(r.x + dp(110), r.y + dp(52), dp(180), lineHeight()),
+            "Fits: still", key = "guide2")
+```
+
+**API**
+
+```nim
+proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0;
+                  pause = 1500; key = "")
+```
+
+`s` in `r` on one line: when it fits, still; when it doesn't, gliding left `speed` logical
+pixels a second, round and round with a gap, resting `pause` ms at its start each time --
+a long song title in a player. Asks for its own frames only while it moves and can be seen
+(`wakeInShown`). `key` tells apart two with the same text (0.87).
+
+```nim
+proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0)
+```
+
+A label of one line (`marqueeText`) in the layout, `w` wide (0: the room left): it glides
+when it doesn't fit (0.87).
+
+```nim
+proc drawBitmapRound*(b: Bitmap; cx, cy, r: float; angle = 0.0; alpha = 255; smooth = true)
+```
+
+`b` as a disc of radius `r` logical pixels round `cx`, `cy` -- its middle filling it, the
+edge soft --, turned `angle` radians: a record's label, an artwork that spins, a round
+avatar. The disc is cut once for the picture and its size, then only drawn (0.87).
+
+```nim
+proc tinted*(ic: Icon; c: Color): Icon
+```
+
+`ic` in one color: each pixel `c`, as see-through as it was (a glyph: in `c`). For a
+picture on a button of a `ControlStyle`, in its ink.
 
 ## pictureOf, offscreen
 

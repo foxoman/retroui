@@ -272,7 +272,7 @@ and asks each server the same thing its own way (IMAP's SEARCH, Gmail's
 search, Microsoft's KQL, JMAP's filter, Exchange's AQS), so it finds what
 the same search finds here.
 
-On a phone or a tablet in Glass, Matte or Gloss (a phone starts in Gloss;
+On a phone or a tablet in Glass or Gloss (a phone starts in Gloss;
 Tools > Options > Appearance changes it) Retro Mail is a phone's mail as 2012
 drew it: Mailboxes -- All Inboxes and each account's inbox with its unread,
 Flagged, Unread, your accounts, Add Account, Calendar, People, To Do, Notes,

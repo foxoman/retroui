@@ -139,7 +139,10 @@ proc followContrast(start: bool) =
     if not on or ui.theme != t: bringContrast(t)
   elif on:
     # (the setting off: the colors kept, else the look's own, as light or dark as the system)
-    let back = if appLook.len > 0: loadSettings(appLook).getInt("look.colors", -1) else: -1
+    let back = if appLook.len > 0:
+                 (let k = loadSettings(appLook); keptScheme(k.getInt("look.colors", -1),
+                                                            k.getOrDefault("look.scheme", "")))
+               else: -1
     let (l, d) = lookSchemes(uiLook)
     ui.theme = if back in 0 .. builtinThemes.high: builtinThemes[back].theme
                elif systemDarkMode(): d else: l

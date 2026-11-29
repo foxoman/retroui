@@ -564,6 +564,12 @@ recipe's on a light page and none on a dark one when below 0. What goes on it --
 icons, pictures, controls -- is drawn after it, solid; its controls take its accent in a
 `glassAccent` block.
 
+Over one flat color -- a plain page -- nothing is blurred: the pane is made once and only
+drawn. In a window clear where the app draws nothing (`setTransparentWindow`, a floating
+window) with nothing of the app's own under the pane, `gsClear` and `gsFrosted` are its body
+that see-through (`clearShows`, `frostedShows`) over the other apps: they show through it
+tinted, not blurred -- the kit can't read their pixels; `gsSolid` is the body whole (0.87).
+
 ```nim
 proc glassRecipe*(): GlassRecipe
 ```
@@ -645,7 +651,8 @@ The controls in `body` drawn on a pane of the glass material (`glassMaterial`): 
 Glass look their tracks and faces see-through -- a little lighter than it on a dark page,
 a little darker on a light one, a hairline round them, no shadow --, and what is chosen
 or on in `accent` (none: the scheme's highlight) -- the chosen segment, a switch that is
-on, a slider's filled part, the default button, the chosen row.
+on, a slider's filled part, the default button, the chosen row. (`accent` is any color:
+`onMaterial(player.tint)`, 0.87.)
 
 ```nim
 proc onMaterialNow*(): bool {.inline.}

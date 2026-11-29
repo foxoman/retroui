@@ -323,7 +323,7 @@ An empty trash list (fill it with `reload`).
 
 ## propertiesDialog
 
-The properties of files and folders: where they are, their size (folders are measured while it is open), dates, permissions.
+The properties of files and folders: where they are, their size (folders are measured while it is open), dates, permissions, a file's colour tags and its checksums (CRC-32, MD5, SHA-1, SHA-256, SHA-512: `retroui/digest`, worked out on a thread when asked, with a box to compare one pasted).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -345,7 +345,121 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
 
 The properties of `items` while `open`: location, size (folders are
 measured while it is open), what they contain, dates, permissions,
-where a link goes. True the frame it closes.
+where a link goes, its colour tags (`tagPicker`), and a file's
+checksums -- CRC-32, MD5, SHA-1, SHA-256, SHA-512, worked out on a
+thread (`retroui/digest`) -- with a box to paste one into and compare.
+True the frame it closes.
+
+## Colour tags
+
+The Finder's seven colour tags. `setFileTags` puts them on a file -- kept with it where the system keeps tags (Linux's `user.xdg.tags`, the Finder's own), and in the kit's list, which is all Windows and the phones have --; the file list shows them as dots after a name (and at an icon's corner); `tagPicker` picks them (Properties has it), `tagItems` tags the selection, `taggedFiles` finds the files with one (Retro Files' Go > Tagged).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![Colour tags, normal](../controls/filetags-normal.png) | ![Colour tags, touch screen](../controls/filetags-touch-screen.png) | ![Colour tags, dark scheme](../controls/filetags-dark-scheme.png) |
+
+```nim
+let tagDir = sampleRoot / "Trip"
+createDir(tagDir)
+for n in ["Tickets.pdf", "Hotel booking.txt", "Packing list.md", "Map.png",
+          "Budget.csv"]:
+  writeFile(tagDir / n, n & "\n")
+  setLastModificationTime(tagDir / n, fromUnix(1793097000))
+setFileTags(tagDir / "Tickets.pdf", {ftRed, ftOrange})
+setFileTags(tagDir / "Hotel booking.txt", {ftGreen})
+setFileTags(tagDir / "Budget.csv", {ftBlue, ftPurple, ftGray})
+var tagFolder = newFolderModel(tagDir)
+var pickTags = {ftRed, ftOrange}
+
+discard fileList(tagFolder, fvDetails, height = 150)
+row:
+  label "Tags:"
+  if tagPicker(pickTags):
+    tagFolder.tagItems(tagFolder.selectedPaths, ftRed, ftRed in pickTags)
+```
+
+**API**
+
+```nim
+proc setFileTags*(path: string; tags: set[FileTag]): bool {.discardable.}
+```
+
+Gives `path` the colour tags `tags` (none: takes them off): with the file where the system
+keeps them -- other tags it has (a Finder tag of the user's own) stay --, and in the kit's own
+list, which `taggedFiles` reads. True when the system kept them with the file. On the window's
+thread.
+
+```nim
+proc fileTags*(path: string): set[FileTag]
+```
+
+The colour tags of `path`: those the system keeps with it (`systemTags`), else the kit's own
+list's (Windows, phones). On the window's thread.
+
+```nim
+proc taggedFiles*(tag: FileTag): seq[string]
+```
+
+The files and folders with `tag` the kit knows of -- tagged with `setFileTags`, or seen with it
+in a listing --, by name; those gone or no longer tagged are left out (and forgotten).
+
+```nim
+proc tagItems*(m: FolderModel; paths: openArray[string]; tag: FileTag; on: bool)
+```
+
+`tag` put on each of `paths` (`on`), or taken off (`setFileTags`: with the file where the
+system keeps tags, and in the kit's list); the list shows it at once.
+
+```nim
+proc tagPicker*(tags: var set[FileTag]; key = "tags"): bool {.discardable.}
+```
+
+The seven colour tags as discs in a row, each put on or taken off with a click (a ring
+round those on); true when one changed. `fileTags`, `setFileTags` keep them.
+
+```nim
+proc tagColor*(t: FileTag): Color
+```
+
+The colour a tag is drawn in (the Finder's).
+
+## quickLook
+
+Quick Look, as the Finder has it (rustyfiles' DirectLook): Space (`quickLookKey`) opens the current item large over the window -- a picture as big as the window lets it be, the start of a text, a folder measured --; Left and Right go to the one before or after it, the selection following; Space or Esc closes it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![quickLook, normal](../controls/quicklook-normal.png) | ![quickLook, touch screen](../controls/quicklook-touch-screen.png) | ![quickLook, dark scheme](../controls/quicklook-dark-scheme.png) |
+
+```nim
+var qlFolder = newFolderModel(getHomeDir() / "Pictures")
+qlFolder.selectAfterLoad([getHomeDir() / "Pictures" / "Beach.png"])
+var qlOpen = true
+
+discard fileList(qlFolder, fvDetails)
+if quickLookKey():
+  qlOpen = not qlOpen
+discard quickLook(qlFolder, qlOpen)
+```
+
+**API**
+
+```nim
+proc quickLook*(m: FolderModel; open: var bool): PreviewEvent {.discardable.}
+```
+
+Quick Look (the Finder's, rustyfiles' DirectLook): while `open`, the current item of `m`
+large over the window -- a picture as big as the window lets it be, the start of a text, a
+folder measured --, with Open, Share and Properties (the event). Left and Right (Up and Down)
+go to the item before and after it, the selection following; Space, Esc or its close button
+close it. Open it with Space (`quickLookKey`).
+
+```nim
+proc quickLookKey*(): bool
+```
+
+Space pressed and not taken by anything else this frame (a text box, a list's type-ahead):
+what opens `quickLook` -- call it after the file list. Uses the key.
 
 ## runJobDialog
 

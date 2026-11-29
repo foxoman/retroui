@@ -232,8 +232,8 @@ proc pageView(path: string) =
 proc aboutText(): string =
   "# Retro Nim UI " & RetroVersion & "\n\n" &
   "Windows 3.1 style controls for Nim: one immediate-mode program for Windows, macOS, Linux, " &
-  "Android, iOS and the web, its controls drawn by the kit itself, its look 3.1's or the Glass, " &
-  "Matte or Gloss look. This site is an app made with it.\n\n" &
+  "Android, iOS and the web, its controls drawn by the kit itself, its look 3.1's or the Glass " &
+  "or Gloss look. This site is an app made with it.\n\n" &
   "- [The source on GitHub](" & Repo & ")\n" &
   "- [Downloads: the apps for Android, the source](" & Repo & "/releases)\n" &
   "- [Retro Atelier in the browser](" & liveUrl("atelier/") & ")\n" &
@@ -284,7 +284,6 @@ proc desktop() =
       let dark = themeIsDark(ui.theme)
       if menuItem("&Windows 3.1", checked = uiLook == lookClassic): setLook(lookClassic, dark)
       if menuItem("&Glass", checked = uiLook == lookGlass): setLook(lookGlass, dark)
-      if menuItem("&Matte", checked = uiLook == lookMatte): setLook(lookMatte, dark)
       if menuItem("G&loss", checked = uiLook == lookGloss): setLook(lookGloss, dark)
       menuSeparator()
       if menuItem("&Dark", checked = dark, hint = "Light text on dark"): setLook(uiLook, not dark)

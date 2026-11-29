@@ -102,6 +102,14 @@ proc macInfoPlist*(name, id, exe, version: string; build = ""; minMac = "11.0";
 	<string>$1 uses the camera when you ask it to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>$1 records sound when you ask it to.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>$1 shows your contacts when you ask it to.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>$1 shows and adds your events when you ask it to.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>$1 shows and adds your events when you ask it to.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>$1 shows your photos when you ask it to.</string>
 $8</dict>
 </plist>
 """ % [xmlEsc(name), xmlEsc(id), xmlEsc(exe), xmlEsc(version), xmlEsc(b), xmlEsc(minMac),

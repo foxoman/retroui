@@ -170,7 +170,7 @@ check songs.len == 4 and userLists.len == 1 and songAt(paths[0]).rating == 5 and
 
 # ---- every page, every look --------------------------------------------------------------------------
 
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   ui.theme = lookSchemes(look).light
   for page in ["", "local:songs", "local:albums", "local:album:" & al[0][0], "local:artists",

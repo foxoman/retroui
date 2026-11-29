@@ -41,26 +41,28 @@ static inline void ruk_fill32(uint32_t* d, intptr_t n, uint32_t c) {
 
 /* ---- mixing a color in by a coverage --------------------------------------------------- */
 
-/* the screen's blend: c over q by a (0..255), red and blue in one multiply, green in another,
-   rounded like v div 255 (gfx.nim's `blend`) */
+/* the screen's blend: c over q by a (0..255), red and blue in one multiply, alpha and green in
+   another (c whole where it covers: its alpha byte not read), rounded like v div 255 (gfx.nim's
+   `blend`): the frame's alpha kept, premultiplied on a clear one */
 static inline uint32_t ruk_blend1(uint32_t q, uint32_t c, uint32_t a) {
   uint32_t na = 255u - a;
   uint32_t rb = (c & 0xFF00FFu) * a + (q & 0xFF00FFu) * na + 0x800080u;
   rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
-  uint32_t gg = (c & 0xFF00u) * a + (q & 0xFF00u) * na + 0x8000u;
-  gg = ((gg + ((gg >> 8) & 0xFF00u)) >> 8) & 0xFF00u;
-  return rb | gg;
+  uint32_t ag = (((c >> 8) & 0xFFu) | 0xFF0000u) * a + ((q >> 8) & 0xFF00FFu) * na + 0x800080u;
+  ag = ((ag + ((ag >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
+  return rb | (ag << 8);
 }
 
 static inline ruk_u4 ruk_blend4(ruk_u4 q, ruk_u4 c, ruk_u4 a) {
   const ruk_u4 mrb = {0xFF00FFu, 0xFF00FFu, 0xFF00FFu, 0xFF00FFu};
-  const ruk_u4 mg = {0xFF00u, 0xFF00u, 0xFF00u, 0xFF00u};
+  const ruk_u4 mg = {0xFFu, 0xFFu, 0xFFu, 0xFFu};
+  const ruk_u4 ma = {0xFF0000u, 0xFF0000u, 0xFF0000u, 0xFF0000u};
   ruk_u4 na = 255u - a;
   ruk_u4 rb = (c & mrb) * a + (q & mrb) * na + 0x800080u;
   rb = ((rb + ((rb >> 8) & mrb)) >> 8) & mrb;
-  ruk_u4 gg = (c & mg) * a + (q & mg) * na + 0x8000u;
-  gg = ((gg + ((gg >> 8) & mg)) >> 8) & mg;
-  return rb | gg;
+  ruk_u4 ag = (((c >> 8) & mg) | ma) * a + ((q >> 8) & mrb) * na + 0x800080u;
+  ag = ((ag + ((ag >> 8) & mrb)) >> 8) & mrb;
+  return rb | (ag << 8);
 }
 
 /* a glyph's row: each pixel of fp mixed with col by its coverage m[i] (0 left alone, 255 col),
@@ -71,13 +73,13 @@ static inline ruk_u4 ruk_blend4(ruk_u4 q, ruk_u4 c, ruk_u4 a) {
    very values of ruk_blend1 (the alpha byte 0 where mixed, as there). */
 static inline void ruk_blend_mask(uint32_t* fp, const uint8_t* m, intptr_t n, uint32_t col, const uint8_t* lut) {
   intptr_t i = 0;
+  col |= 0xFF000000u;                  /* (whole where it covers: the frame's alpha kept) */
   ruk_u4 cv = {col, col, col, col};
 #if defined(__SSE2__)
   const __m128i z = _mm_setzero_si128();
   const __m128i cw = _mm_set1_epi32((int)col);
   const __m128i c16 = _mm_unpacklo_epi8(cw, z);                       /* B G R A, twice */
   const __m128i k255 = _mm_set1_epi16(255), k128 = _mm_set1_epi16(128);
-  const __m128i rgb = _mm_set1_epi32(0xFFFFFF);
   for (; i + 4 <= n; i += 4) {
     uint32_t w;
     memcpy(&w, m + i, 4);
@@ -99,7 +101,7 @@ static inline void ruk_blend_mask(uint32_t* fp, const uint8_t* m, intptr_t n, ui
                                              _mm_mullo_epi16(qh, _mm_sub_epi16(k255, ah))), k128);
     xl = _mm_srli_epi16(_mm_add_epi16(xl, _mm_srli_epi16(xl, 8)), 8);
     xh = _mm_srli_epi16(_mm_add_epi16(xh, _mm_srli_epi16(xh, 8)), 8);
-    __m128i r = _mm_and_si128(_mm_packus_epi16(xl, xh), rgb);
+    __m128i r = _mm_packus_epi16(xl, xh);
     /* (where there is no coverage the pixel stays -- the table not asked; where it is full,
        the color itself) */
     __m128i raw = _mm_set_epi32((int)r3, (int)r2, (int)r1, (int)r0);
@@ -115,7 +117,6 @@ static inline void ruk_blend_mask(uint32_t* fp, const uint8_t* m, intptr_t n, ui
   const ruk_u8h c16 = __builtin_convertvector(cb, ruk_u8h);
   const ruk_u8h k255 = {255, 255, 255, 255, 255, 255, 255, 255};
   const ruk_u8h k128 = {128, 128, 128, 128, 128, 128, 128, 128};
-  const ruk_u4 rgb = {0xFFFFFFu, 0xFFFFFFu, 0xFFFFFFu, 0xFFFFFFu};
   for (; i + 4 <= n; i += 4) {
     uint32_t w;
     memcpy(&w, m + i, 4);
@@ -138,7 +139,6 @@ static inline void ruk_blend_mask(uint32_t* fp, const uint8_t* m, intptr_t n, ui
     ruk_u4 r;
     memcpy(&r, &rl, 8);
     memcpy((char*)&r + 8, &rh, 8);
-    r &= rgb;
     ruk_u4 a = {a0, a1, a2, a3};
     ruk_u4 raw = {r0, r1, r2, r3};
     ruk_u4 zero = (ruk_u4)(raw == 0);
@@ -181,6 +181,7 @@ static inline void ruk_blend_mask(uint32_t* fp, const uint8_t* m, intptr_t n, ui
    mask */
 static inline void ruk_blend_const(uint32_t* fp, intptr_t n, uint32_t col, uint32_t a) {
   if (a == 0 || n <= 0) return;
+  col |= 0xFF000000u;
   if (a >= 255) { ruk_fill32(fp, n, col); return; }
   intptr_t i = 0;
 #if defined(__SSE2__)
@@ -188,14 +189,13 @@ static inline void ruk_blend_const(uint32_t* fp, intptr_t n, uint32_t col, uint3
   const __m128i c16 = _mm_unpacklo_epi8(_mm_set1_epi32((int)col), z);
   const __m128i na = _mm_set1_epi16((short)(255 - a));
   const __m128i ca = _mm_add_epi16(_mm_mullo_epi16(c16, _mm_set1_epi16((short)a)), _mm_set1_epi16(128));
-  const __m128i rgb = _mm_set1_epi32(0xFFFFFF);
   for (; i + 4 <= n; i += 4) {
     __m128i q = _mm_loadu_si128((const __m128i*)(fp + i));
     __m128i xl = _mm_add_epi16(ca, _mm_mullo_epi16(_mm_unpacklo_epi8(q, z), na));
     __m128i xh = _mm_add_epi16(ca, _mm_mullo_epi16(_mm_unpackhi_epi8(q, z), na));
     xl = _mm_srli_epi16(_mm_add_epi16(xl, _mm_srli_epi16(xl, 8)), 8);
     xh = _mm_srli_epi16(_mm_add_epi16(xh, _mm_srli_epi16(xh, 8)), 8);
-    _mm_storeu_si128((__m128i*)(fp + i), _mm_and_si128(_mm_packus_epi16(xl, xh), rgb));
+    _mm_storeu_si128((__m128i*)(fp + i), _mm_packus_epi16(xl, xh));
   }
 #else
   const ruk_u4 cv = {col, col, col, col};
@@ -205,38 +205,37 @@ static inline void ruk_blend_const(uint32_t* fp, intptr_t n, uint32_t col, uint3
   for (; i < n; i++) fp[i] = ruk_blend1(fp[i], col, a);
 }
 
-/* a picture's row over the screen's: each source pixel's alpha mixes it in (255: copied, its
-   alpha byte dropped; 0: left alone) */
+/* a picture's row over the screen's: each source pixel's alpha mixes it in (255: copied;
+   0: left alone) */
 static inline void ruk_over_row(uint32_t* fp, const uint32_t* sp, intptr_t n) {
   intptr_t i = 0;
-  const ruk_u4 rgb = {0xFFFFFFu, 0xFFFFFFu, 0xFFFFFFu, 0xFFFFFFu};
   for (; i + 4 <= n; i += 4) {
     ruk_u4 p = ruk_load4(sp + i);
     ruk_u4 a = p >> 24;
     ruk_u4 full = (ruk_u4)(a == 255u);
     ruk_u4 none = (ruk_u4)(a == 0u);
-    if (((full[0] & full[1]) & (full[2] & full[3])) != 0) { ruk_store4(fp + i, p & rgb); continue; }
+    if (((full[0] & full[1]) & (full[2] & full[3])) != 0) { ruk_store4(fp + i, p); continue; }
     if (((none[0] & none[1]) & (none[2] & none[3])) != 0) continue;
     ruk_u4 q = ruk_load4(fp + i);
     ruk_u4 r = ruk_blend4(q, p, a);
-    r = (r & ~full & ~none) | ((p & rgb) & full) | (q & none);
+    r = (r & ~full & ~none) | (p & full) | (q & none);
     ruk_store4(fp + i, r);
   }
   for (; i < n; i++) {
     uint32_t p = sp[i];
     uint32_t a = p >> 24;
-    if (a == 255) fp[i] = p & 0xFFFFFFu;
+    if (a == 255) fp[i] = p;
     else if (a != 0) fp[i] = ruk_blend1(fp[i], p, a);
   }
 }
 
 /* a row of a picture drawn k times as wide (k = 2, 3, 4: each pixel repeated), its alpha byte
-   dropped -- an opaque picture at the screen's scale */
+   made whole -- an opaque picture at the screen's scale */
 static inline void ruk_widen_row(uint32_t* dst, const uint32_t* src, intptr_t n, int k) {
   intptr_t i = 0;
   if (k == 2) {
     for (; i + 4 <= n; i += 4) {
-      ruk_u4 p = ruk_load4(src + i) & 0xFFFFFFu;
+      ruk_u4 p = ruk_load4(src + i) | 0xFF000000u;
 #if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 12)
       ruk_u4 lo = __builtin_shufflevector(p, p, 0, 0, 1, 1);
       ruk_u4 hi = __builtin_shufflevector(p, p, 2, 2, 3, 3);
@@ -249,7 +248,7 @@ static inline void ruk_widen_row(uint32_t* dst, const uint32_t* src, intptr_t n,
     }
   }
   for (; i < n; i++) {
-    uint32_t p = src[i] & 0xFFFFFFu;
+    uint32_t p = src[i] | 0xFF000000u;
     for (int j = 0; j < k; j++) dst[i * k + j] = p;
   }
 }

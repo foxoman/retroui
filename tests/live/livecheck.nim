@@ -111,6 +111,10 @@ writeFile(outDir / "page.html", WebPage)
 webAppFolder(outDir)
 if not wanted(page): next()
 pageStart = epochTime()
+when defined(macosx) and not defined(ios):
+  # (the menus in the window, as on every other system: the same pixels as the reference;
+  # from 0.84 they went to the Mac's own menu bar, and every frame was off)
+  macMenuBar = false
 
 app "Live check", 800, 600:
   inc pageFrames

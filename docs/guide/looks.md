@@ -4,15 +4,18 @@
 
 ## Themes
 
-Thirty-four color schemes come with the kit (`builtinThemes`): Classic,
+Thirty-six color schemes come with the kit (`builtinThemes`): Classic,
 Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
 High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
 Green Screen -- ten made for a phone's screen, from white to dark:
 Notes (a notepad's cream paper and amber marker), Snow (white, a blue
 highlight), Mint, Sky, Blossom, Lavender and Sunset (pale, each with a
 colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
-light and a dark one for each of the looks: Glass, Matte and Gloss (shown
-here in their looks). Gloss draws its bars, its blue parts and its
+light and a dark one for each of the looks: Glass and Gloss (shown
+here in their looks), and Gloss Onyx -- and three more in two or three
+colours each: Cheddar (cheddar, iron-ore red and pine green), Twilight
+(violet carmine and a meadow teal) and Tangerine (tangerine and sailor
+blue). Gloss draws its bars, its blue parts and its
 popovers in the hue of the scheme's highlight, so any scheme colors it.
 Set one
 with `ui.theme = Ocean` or `app`'s `theme`, or let the user pick it in
@@ -80,17 +83,17 @@ the window, the fields, the buttons and the highlight (4.5 to 1 or more).
 |---|---|
 | ![Themes: Glass Light](../controls/themes-glass-light.png) | ![Themes: Glass Dark](../controls/themes-glass-dark.png) |
 
-| Matte Light | Matte Dark |
-|---|---|
-| ![Themes: Matte Light](../controls/themes-matte-light.png) | ![Themes: Matte Dark](../controls/themes-matte-dark.png) |
-
 | Gloss Light | Gloss Dark |
 |---|---|
 | ![Themes: Gloss Light](../controls/themes-gloss-light.png) | ![Themes: Gloss Dark](../controls/themes-gloss-dark.png) |
 
-| Gloss Onyx |
-|---|
-| ![Themes: Gloss Onyx](../controls/themes-gloss-onyx.png) |
+| Gloss Onyx | Cheddar |
+|---|---|
+| ![Themes: Gloss Onyx](../controls/themes-gloss-onyx.png) | ![Themes: Cheddar](../controls/themes-cheddar.png) |
+
+| Twilight | Tangerine |
+|---|---|
+| ![Themes: Twilight](../controls/themes-twilight.png) | ![Themes: Tangerine](../controls/themes-tangerine.png) |
 
 ## A look of your own
 

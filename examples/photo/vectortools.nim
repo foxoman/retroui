@@ -27,8 +27,13 @@ var
   blobSize = 16                                ## the Blob Brush's size
   vEraserSize = 16                             ## the Eraser (Shapes)'s size
   pathEraserSize = 8                           ## the Path Eraser's and Smooth's reach
-  widthDrag: tuple[on: bool; layer: Layer; t: float; idx: int; s0: ShapeData]
-    ## (the Width tool: the width point being pulled)
+  widthDrag: tuple[on: bool; layer: Layer; t: float; idx: int; s0: ShapeData; part: int; oneSide: bool]
+    ## (the Width tool: the width point being pulled -- `part` 0 a new one pulled out, 1 its left
+    ## handle, 2 its right, 3 the point moved along the path; `oneSide`: Alt, that side only)
+  widthShown: Layer                            ## (the shape whose width points the Width tool shows)
+  wpDlg: tuple[open: bool; layer: Layer; idx: int; side1, side2: float; adjoining: bool;
+               s0: ShapeData; shown: string]
+    ## (Width Point Edit: a width point's two sides, a double click on it)
   userBrushes: seq[StrokeBrush]                ## brushes made from shapes (New Brush in the panel)
 
 var widthProfiles: seq[tuple[name: string; ws: seq[WidthPoint]]] = @[
@@ -154,6 +159,61 @@ proc lengthFraction(sp: SubPath; at: float): float =
     total += l
   if total <= 1e-9: 0.0 else: clamp(before / total, 0.0, 1.0)
 
+# (the Width tool's points on the canvas: where each is on its path, its handles either side)
+type WidthGeom = object
+  poly: seq[(float, float)]
+  lens: seq[float]
+
+proc widthGeom(sp: SubPath): WidthGeom =
+  for pl in Path(subs: @[sp]).flatten(8): result.poly.add pl
+  if sp.closed and result.poly.len > 1: result.poly.add result.poly[0]
+  result.lens = @[0.0]
+  for k in 1 ..< result.poly.len:
+    let next = result.lens[^1] + hypot(result.poly[k][0] - result.poly[k - 1][0],
+                                       result.poly[k][1] - result.poly[k - 1][1])   # (nim-bugs.md)
+    result.lens.add next
+
+proc placeAt(g: WidthGeom; t: float): tuple[x, y, nx, ny: float] =
+  ## (the place `t` of the way along, and the normal to its side 1 -- the side a lean of 1 widens)
+  if g.poly.len < 2: return
+  let want = clamp(t, 0.0, 1.0) * g.lens[^1]
+  var k = 0
+  while k < g.lens.high - 1 and g.lens[k + 1] < want: inc k
+  let a = g.poly[k]
+  let b = g.poly[k + 1]
+  let seg = g.lens[k + 1] - g.lens[k]
+  let f = if seg > 1e-9: (want - g.lens[k]) / seg else: 0.0
+  let l = max(1e-9, hypot(b[0] - a[0], b[1] - a[1]))
+  (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, -(b[1] - a[1]) / l, (b[0] - a[0]) / l)
+
+proc widthHandles(s: ShapeData; g: WidthGeom; wp: WidthPoint): tuple[cx, cy, lx, ly, rx, ry: float] =
+  ## (a width point: on the path, and its two handles at the stroke's edges)
+  let p = g.placeAt(wp.t)
+  let hw = s.strokeWidth * wp.w / 2
+  let l = hw * (1 + wp.bias)
+  let r = hw * (1 - wp.bias)
+  (p.x, p.y, p.x + p.nx * l, p.y + p.ny * l, p.x - p.nx * r, p.y - p.ny * r)
+
+proc setSides(wp: var WidthPoint; left, right, strokeW: float) =
+  ## (a width point as wide as `left` + `right` either side, leaning as they differ)
+  let total = max(0.0, left) + max(0.0, right)
+  wp.w = clamp(total / max(0.5, strokeW), 0.0, 50.0)
+  wp.bias = if total <= 1e-9: 0.0 else: clamp((max(0.0, left) - max(0.0, right)) / total, -1.0, 1.0)
+
+proc widthHit(L: Layer; x, y, r: float): tuple[part, idx: int] =
+  ## (a press on a width point's handle -- 1 left, 2 right --, or on the point -- 3 --; -1 none)
+  result = (-1, -1)
+  if L == nil or not L.isShape or L.shape.widths.len == 0 or L.shape.path.subs.len == 0: return
+  let g = widthGeom(L.shape.path.subs[0])
+  var best = r
+  for k, wp in L.shape.widths:
+    let h = widthHandles(L.shape, g, wp)
+    for (part, hx, hy) in [(3, h.cx, h.cy), (1, h.lx, h.ly), (2, h.rx, h.ry)]:
+      let dd = hypot(x - hx, y - hy)
+      if dd <= best:
+        best = dd
+        result = (part, k)
+
 proc newShapeLike(d: Doc; L: Layer; p: Path; name = ""): Layer =
   ## (a shape layer more, as `L` is but its path, over it)
   var s = L.shape
@@ -229,24 +289,40 @@ proc vectorEvents(dw: DocWin; ev: PhotoEvent): bool =
           s.path = np
           d.setShape(persDrag.layer, s)
       if widthDrag.on and widthDrag.layer != nil:
-        # (the width point pulled: the stroke this wide at it, twice the pointer's distance)
         var s = widthDrag.s0
-        var dist = 0.0
-        block:
-          # (the distance from the place on the path where the drag began)
-          let hp = s.path.nearestSegment(vd.x0, vd.y0, 1e9)
-          if hp.sub >= 0:
-            let sp = s.path.subs[hp.sub]
-            let a = sp.pts[hp.i]
-            let b = sp.pts[(hp.i + 1) mod sp.pts.len]
-            let t = hp.t
-            let mt = 1 - t
-            let px = mt * mt * mt * a.p[0] + 3 * mt * mt * t * a.outH[0] + 3 * mt * t * t * b.inH[0] + t * t * t * b.p[0]
-            let py = mt * mt * mt * a.p[1] + 3 * mt * mt * t * a.outH[1] + 3 * mt * t * t * b.inH[1] + t * t * t * b.p[1]
-            dist = hypot(ev.x - px, ev.y - py)
-        let w = clamp(2 * dist / max(0.5, s.strokeWidth), 0.0, 50.0)
-        if widthDrag.idx >= 0 and widthDrag.idx < s.widths.len: s.widths[widthDrag.idx].w = w
-        d.setShape(widthDrag.layer, s)
+        let k = widthDrag.idx
+        if k >= 0 and k < s.widths.len and s.path.subs.len > 0:
+          if widthDrag.part == 3:
+            # (the point moved along its path: to the place nearest the pointer, between the
+            # points either side)
+            let at = s.path.nearestPlace(ev.x, ev.y, 1e9)
+            if at.sub >= 0:
+              let t = lengthFraction(s.path.subs[at.sub], at.at)
+              let lo = if k > 0: s.widths[k - 1].t + 0.001 else: 0.0
+              let hi = if k < s.widths.high: s.widths[k + 1].t - 0.001 else: 1.0
+              s.widths[k].t = clamp(t, lo, max(lo, hi))
+          else:
+            # (a side pulled: as far from the path as the pointer is -- the other side with it,
+            # as it leaned; Alt: that side only)
+            let g = widthGeom(s.path.subs[0])
+            let p = g.placeAt(s.widths[k].t)
+            let across = (ev.x - p.x) * p.nx + (ev.y - p.y) * p.ny     # (+: side 1)
+            let hw = s.strokeWidth * s.widths[k].w / 2
+            var left = hw * (1 + s.widths[k].bias)
+            var right = hw * (1 - s.widths[k].bias)
+            let onLeft = case widthDrag.part
+                         of 1: true
+                         of 2: false
+                         else: across >= 0
+            let pulled = max(0.0, if onLeft: across else: -across)
+            if widthDrag.oneSide:
+              if onLeft: left = pulled else: right = pulled
+            else:
+              let was = if onLeft: left else: right
+              let other = if was > 1e-9: (if onLeft: right else: left) * pulled / was else: pulled
+              if onLeft: (left = pulled; right = other) else: (right = pulled; left = other)
+            setSides(s.widths[k], left, right, s.strokeWidth)
+          d.setShape(widthDrag.layer, s)
     if ev.released or not ui.mouseDown:
       vd.on = false
       widthDrag.on = false
@@ -381,7 +457,35 @@ proc vectorEvents(dw: DocWin; ev: PhotoEvent): bool =
     d.endStep()
     status = if wasClosed: "Scissors: the outline opened there" else: "Scissors: the path cut in two"
   of 11:
-    # the Width tool: a press on the stroke pulls a width point (Alt+click one: taken away)
+    # the Width tool: a width point's handle pulled (Alt: that side only), the point itself moved
+    # along its path, or -- a press on the stroke -- a new one pulled out (Alt+click a point: taken
+    # away; a double click: Width Point Edit)
+    block handles:
+      for cand in [widthShown, d.vecShapeAt(ev.x, ev.y, r), d.current]:
+        let hit = widthHit(cand, ev.x, ev.y, r.float)
+        if hit.part < 0: continue
+        var s = cand.shape
+        d.cur = d.layers.find(cand)
+        if ev.clicks >= 2:
+          vd.on = false
+          let hw = s.strokeWidth * s.widths[hit.idx].w / 2
+          wpDlg = (true, cand, hit.idx, hw * (1 + s.widths[hit.idx].bias), hw * (1 - s.widths[hit.idx].bias),
+                   false, s, "")
+          d.beginStep("Width Point Edit")
+          d.touchLayers()
+          return true
+        if ev.alt and hit.part == 3:
+          vd.on = false
+          d.beginStep("Width")
+          d.touchLayers()
+          s.widths.delete(hit.idx)
+          d.setShape(cand, s)
+          d.endStep()
+          return true
+        d.beginStep("Width")
+        d.touchLayers()
+        widthDrag = (true, cand, s.widths[hit.idx].t, hit.idx, s, hit.part, ev.alt)
+        return true
     let L = d.vecShapeAt(ev.x, ev.y, r)
     if L == nil or L.shape.stroke.kind == spNone or L.shape.strokeWidth <= 0:
       vd.on = false
@@ -398,10 +502,9 @@ proc vectorEvents(dw: DocWin; ev: PhotoEvent): bool =
       if abs(wp.t - t) < 0.02: idx = k
     d.beginStep("Width")
     d.touchLayers()
-    if ev.alt:
-      if idx >= 0:
-        s.widths.delete(idx)
-        d.setShape(L, s)
+    if ev.alt and idx >= 0:
+      s.widths.delete(idx)
+      d.setShape(L, s)
       vd.on = false
       d.endStep()
       return true
@@ -414,7 +517,7 @@ proc vectorEvents(dw: DocWin; ev: PhotoEvent): bool =
       for k, wp in s.widths:
         if wp.t == t: idx = k
       d.setShape(L, s)
-    widthDrag = (true, L, t, idx, s)
+    widthDrag = (true, L, t, idx, s, 0, ev.alt)
     d.cur = d.layers.find(L)
   of 12:
     # the Mesh tool: a click in a shape puts a line across and down through it (its point the
@@ -834,29 +937,56 @@ proc vectorOverlay(dw: DocWin; ev: PhotoEvent) =
       let (ax, ay) = at(i)
       fill(rect(ax - dp(3), ay - dp(3), dp(6), dp(6)), color(255, 255, 255))
       box(rect(ax - dp(3), ay - dp(3), dp(6), dp(6)), color(0, 90, 220))
-  # the Width tool: the width points of the shape under the pointer (or the current one)
+  # the Width tool: the width points of the shape under the pointer (or the current one) -- each
+  # a hollow diamond on the path, a line across the stroke to a handle at each edge --, and
+  # under the pointer on its stroke, where a new one would be
   if vecMode == 11:
     var L = if widthDrag.on: widthDrag.layer else: d.vecShapeAt(ev.x, ev.y, dw.pickRadius)
+    if L == nil and widthShown != nil and widthShown in d.layers and
+       widthHit(widthShown, ev.x, ev.y, dw.pickRadius.float).part >= 0: L = widthShown
     if L == nil and d.current.isShape: L = d.current
+    widthShown = L
     if L != nil and L.isShape and L.shape.path.subs.len > 0:
-      let sp = L.shape.path.subs[0]
-      var poly: seq[(float, float)]
-      for pl in Path(subs: @[sp]).flatten(8): poly.add pl
-      if poly.len > 1:
-        var lens = @[0.0]
-        for k in 1 ..< poly.len:
-          let next = lens[^1] + hypot(poly[k][0] - poly[k - 1][0], poly[k][1] - poly[k - 1][1])   # (nim-bugs.md)
-          lens.add next
-        for wp in L.shape.widths:
-          let want = wp.t * lens[^1]
-          var k = 0
-          while k < lens.high and lens[k + 1] < want: inc k
-          let (sx, sy) = v.toScreen(d, poly[k][0], poly[k][1])
-          fill(rect(sx - dp(3), sy - dp(3), dp(6), dp(6)), color(255, 255, 255))
-          box(rect(sx - dp(3), sy - dp(3), dp(6), dp(6)), color(0, 90, 220))
-      if ev.over and not widthDrag.on:
-        let at = L.shape.path.nearestPlace(ev.x, ev.y, max(dw.pickRadius.float, L.shape.strokeWidth))
-        if at.sub >= 0: ui.cursor = curCrosshair
+      let s = L.shape
+      let g = widthGeom(s.path.subs[0])
+      let blue = color(0, 90, 220)
+      let hot = if widthDrag.on: (widthDrag.part, widthDrag.idx)
+                elif ev.over: widthHit(L, ev.x, ev.y, dw.pickRadius.float)
+                else: (-1, -1)
+      proc diamond(x, y: int; filled: bool) =
+        let r = dp(4).float
+        let pts = [(x.float, y.float - r), (x.float + r, y.float), (x.float, y.float + r), (x.float - r, y.float)]
+        polygon(pts, color(255, 255, 255))
+        for i in 0 .. 3:
+          line(int(pts[i][0]), int(pts[i][1]), int(pts[(i + 1) mod 4][0]), int(pts[(i + 1) mod 4][1]), blue)
+        if filled: polygon([(x.float, y.float - r + 2), (x.float + r - 2, y.float), (x.float, y.float + r - 2),
+                            (x.float - r + 2, y.float)], blue)
+      proc knob(x, y: int; lit: bool) =
+        disc(x.float, y.float, dp(3).float, if lit: blue else: color(255, 255, 255))
+        ring(x.float, y.float, dp(3).float, 1.2, blue)
+      for k, wp in s.widths:
+        let h = widthHandles(s, g, wp)
+        let (cx, cy) = v.toScreen(d, h.cx, h.cy)
+        let (lx, ly) = v.toScreen(d, h.lx, h.ly)
+        let (rx, ry) = v.toScreen(d, h.rx, h.ry)
+        line(lx, ly, rx, ry, blue)
+        knob(lx, ly, hot == (1, k))
+        knob(rx, ry, hot == (2, k))
+        diamond(cx, cy, hot[1] == k)
+      if ev.over and not widthDrag.on and hot[0] < 0:
+        let at = s.path.nearestPlace(ev.x, ev.y, max(dw.pickRadius.float, s.strokeWidth))
+        if at.sub >= 0:
+          ui.cursor = curCrosshair
+          if at.sub == 0:
+            # (where a new point would be, as wide as the stroke is there)
+            let t = lengthFraction(s.path.subs[0], at.at)
+            let h = widthHandles(s, g, WidthPoint(t: t, w: widthAt(s.widths, t), bias: biasAt(s.widths, t)))
+            let (cx, cy) = v.toScreen(d, h.cx, h.cy)
+            let (lx, ly) = v.toScreen(d, h.lx, h.ly)
+            let (rx, ry) = v.toScreen(d, h.rx, h.ry)
+            line(lx, ly, rx, ry, color(0, 90, 220, 140))
+            diamond(cx, cy, false)
+      elif hot[0] >= 0: ui.cursor = curCrosshair
 
 # ---- the options bar --------------------------------------------------------------------------------------
 
@@ -1067,14 +1197,33 @@ proc appearanceBody() =
       s.effects.delete(gone)
       changed = true
   template itemRow(label0: string; a: var Appearance; k: int) =
-    row([22, 60, 40, -1, 40]):
+    row([22, 50, 74, 60, -1, 40]):
       var on = not a.off
       pushId("ap" & $k)
       if checkbox("", on):
         a.off = not on
         changed = true
       label tr(label0)
-      if colorWell(a.paint.color, "apc" & $k, dp(32)):
+      # (a color or a gradient, see-through as the user likes: 0.87)
+      var kindNow = if a.paint.kind == spGradient: 1 else: 0
+      if combo(["Color", "Gradient"], kindNow, w = dp(72)):
+        if kindNow == 1:
+          let c = a.paint.color or 0xFF000000'u32
+          a.paint = gradientPaint(c, c.withAlpha(0), if a.kind == apStroke: 0 else: 90)
+          a.paint.stops = @[stop(0, c), stop(1, c.withAlpha(0))]
+        else: a.paint = solidPaint(a.paint.color)
+        changed = true
+      if a.paint.kind == spGradient:
+        var g = (a.paint.stops, a.paint.style, a.paint.angle)
+        if gradientWell(g, a.paint.color, a.paint.color2, "apg" & $k, dp(56)):
+          a.paint.stops = g[0]
+          a.paint.style = g[1]
+          a.paint.angle = g[2]
+          if g[0].len >= 2:
+            a.paint.color = g[0][0].color
+            a.paint.color2 = g[0][^1].color
+          changed = true
+      elif colorWell(a.paint.color, "apc" & $k, dp(32), alpha = true):
         a.paint.kind = spColor
         changed = true
       var op = a.opacity
@@ -1340,6 +1489,72 @@ proc liveEffectDialog() =
       d.markAll()
 
 # ---- Transform Each ----------------------------------------------------------------------------------------
+
+var wpTotal: float                  ## (Width Point Edit's total, as typed)
+
+proc widthPointDialog() =
+  ## Width Point Edit (a double click on a width point with the Width tool): its two sides and
+  ## its total width, as the drawing program's; Adjust Adjoining Width Points: the ones either
+  ## side widened as much, as theirs is.
+  let d = cur()
+  if not wpDlg.open: return
+  if d == nil or wpDlg.layer notin d.layers or wpDlg.idx >= wpDlg.s0.widths.len:
+    wpDlg.open = false
+    if d != nil and d.stepOpen: d.cancelStep()
+    return
+  var ok, cancel = false
+  var open = true
+  var total = wpDlg.side1 + wpDlg.side2
+  dialog(open, "Width Point Edit", 380):
+    label("Width Points", bold = true)
+    row([120, 90, -1]):
+      label "Side 1:"
+      discard numberEdit(wpDlg.side1, decimals = 2, w = dp(80), lo = 0, hi = 1000, thousands = false)
+      label "px"
+    row([120, 90, -1]):
+      label "Side 2:"
+      discard numberEdit(wpDlg.side2, decimals = 2, w = dp(80), lo = 0, hi = 1000, thousands = false)
+      label "px"
+    row([120, 90, -1]):
+      label "Total Width:"
+      wpTotal = total
+      if numberEdit(wpTotal, decimals = 2, w = dp(80), lo = 0, hi = 2000, thousands = false) and
+         abs(wpTotal - total) > 1e-9:
+        let t = wpTotal
+        # (the total: both sides as they lean)
+        let k = if total > 1e-9: t / total else: 1.0
+        if total > 1e-9:
+          wpDlg.side1 *= k
+          wpDlg.side2 *= k
+        else:
+          wpDlg.side1 = t / 2
+          wpDlg.side2 = t / 2
+      label "px"
+    checkbox("Adjust Adjoining Width Points", wpDlg.adjoining)
+    row:
+      spring()
+      if button("OK", isDefault = true, w = dp(80)): ok = true
+      if button("Cancel", w = dp(80)): cancel = true
+  let key = $(wpDlg.side1, wpDlg.side2, wpDlg.adjoining)
+  if key != wpDlg.shown and not cancel and open:
+    wpDlg.shown = key
+    var s = wpDlg.s0
+    let k = wpDlg.idx
+    let before = s.widths[k].w
+    setSides(s.widths[k], wpDlg.side1, wpDlg.side2, s.strokeWidth)
+    if wpDlg.adjoining and before > 1e-9:
+      let f = s.widths[k].w / before
+      for j in [k - 1, k + 1]:
+        if j >= 0 and j < s.widths.len: s.widths[j].w = clamp(s.widths[j].w * f, 0.0, 50.0)
+    d.setShape(wpDlg.layer, s)
+  if ok:
+    wpDlg.open = false
+    if d.stepOpen: d.endStep()
+  elif cancel or not open:
+    wpDlg.open = false
+    if d.stepOpen:
+      d.cancelStep()
+      d.markAll()
 
 var teDlg: tuple[open: bool; sx, sy, dx, dy, angle: float; flipX, flipY, random: bool; seed: int;
                  shapes0: seq[(Layer, ShapeData)]; shown: string]

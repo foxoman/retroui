@@ -140,9 +140,9 @@ In the newer looks:
 |---|---|
 | ![toggle (a switch): Gloss](../controls/toggle-gloss.png) | ![toggle (a switch): Glass](../controls/toggle-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![toggle (a switch): Matte](../controls/toggle-matte.png) | ![toggle (a switch): Gloss, dark](../controls/toggle-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![toggle (a switch): Gloss, dark](../controls/toggle-gloss-dark.png) |
 
 ```nim
 var wifi = true
@@ -196,9 +196,9 @@ In the newer looks:
 |---|---|
 | ![chips: Gloss](../controls/chips-gloss.png) | ![chips: Glass](../controls/chips-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![chips: Matte](../controls/chips-matte.png) | ![chips: Gloss, dark](../controls/chips-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![chips: Gloss, dark](../controls/chips-gloss-dark.png) |
 
 ```nim
 var tags = @["nim", "retro", "ui"]

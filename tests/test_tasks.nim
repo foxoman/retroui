@@ -147,7 +147,7 @@ run(3)
 check page() == "list:Reminders" and appRunning(), "the phone's Back: a page back, the app still on"
 back()
 # (every page, every look)
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   ui.theme = lookSchemes(look).light
   for t in 0 .. 3:
@@ -193,7 +193,7 @@ run(3)
 check not appRunning() and stacks[0].len == 2,
       "the phone's Back with a list beside the lists: nothing to go back to, the app closes"
 ui.running = true
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   ui.theme = lookSchemes(look).light
   for t in 0 .. 3:

@@ -152,8 +152,8 @@ run(4)
 # the Glass look: rounded shapes everywhere -- on the GPU a card's middle and sides rectangles,
 # its corners small masks; on the CPU spans -- and the faces shaded from top to foot
 let themeBefore = ui.theme
-for (lookName, look) in [("Glass", lookGlass), ("Matte", lookMatte), ("Gloss", lookGloss)]:
-  # (and Matte's flat faces, Gloss's shine and its lit bars)
+for (lookName, look) in [("Glass", lookGlass), ("Gloss", lookGloss)]:
+  # (and Gloss's shine and its lit bars)
   uiLook = look
   let (l, d) = lookSchemes(look)
   for (name, t) in [("light", l), ("dark", d)]:

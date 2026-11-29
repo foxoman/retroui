@@ -2643,6 +2643,7 @@ proc moreDialogs() =
   pathBrushDialog()
   liveEffectDialog()
   transformEachDialog()
+  widthPointDialog()
   tableDialogs()
   quickDialogs()
   moreShapesDialogs()

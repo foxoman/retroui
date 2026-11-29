@@ -42,7 +42,12 @@ is in `docs/uirelays-pr.md`.
   When the system makes the activity again for a change of the phone's
   look (`isChangingConfigurations`: a new theme, its resources), the app
   goes on and takes the new one over -- its thread, its state, the calls
-  waiting for it -- instead of ending (`tests/android_mock`).
+  waiting for it -- instead of ending (`tests/android_mock`). When the
+  window's surface goes from under a frame drawn with the GPU (the picture
+  moved to another window's surface), the swap makes the EGL surface again
+  on the window there is now instead of giving the GPU up; while the
+  activity is not seen, its system bars' colors are not read back from the
+  frame (no wait for the GPU each frame).
 - `drivers/uikit_driver.nim`, `drivers/uikit_backend.m` -- iOS with UIKit.
 - `drivers/surface_driver.nim` -- the relays both phone drivers share.
 - `services.nim` -- `systemRelays`: data folder, links, files, places,
@@ -113,8 +118,9 @@ is in `docs/uirelays-pr.md`.
   it a file as the screen and pipes as the devices, for tests.
 - `drivers/web_driver.nim` -- a page in the browser (`-d:wasm`, WebAssembly):
   the frame put on a canvas, input, the clipboard, fonts and sound through
-  functions the page gives the program (its imports), a frame at a time.
-  `drivers/webgles.nim` gives its `gpuProc`: OpenGL ES 2 by name on the
+  functions the page gives the program (its imports), a frame at a time;
+  the page's screen taking fingers (the layout's `touch`: a finger's drag
+  scrolls). `drivers/webgles.nim` gives its `gpuProc`: OpenGL ES 2 by name on the
   canvas's WebGL 2 (`rw_glu`), when the page asks for it.
 - More windows than the program's own: `WindowsRelays` in `screen.nim`
   (`openWindow`, `closeWindow`, `setTitle`, `layout`, `target`, `toFront`)

@@ -27,7 +27,7 @@
 import std/[strutils, os, algorithm, math, times, hashes]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
-import core, widgets, pixelicons
+import core, widgets, pixelicons, nerdicons
 when not defined(wasm): import systemfiles   # (a web page has the browser's chooser)
 import uirelays/services
 
@@ -350,15 +350,22 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
         es.caret = st.buf.len
         state(editId) = es
         result = true
-  buttonFace(btn, ui.popup == popId, rounded = false, bevel = 1)
-  let o = if ui.popup == popId: 1 else: 0
-  let c = if enabled: th.frame else: th.gray
-  # a tiny calendar page
-  let g = rect(btn.x + (btn.w - 9) div 2 + o, btn.y + (btn.h - 9) div 2 + o, 9, 9)
-  box(g, c)
-  hline(g.x, g.y + 1, g.w, c)
-  hline(g.x, g.y + 2, g.w, c)
-  for k in 0 .. 2: fill(g.x + 2 + k * 2, g.y + 5, 1, 1, c)
+  if glassLook():
+    # (the newer looks, 0.87: no button's face -- the calendar's glyph in the highlight, in the box)
+    let k = min(btn.h - dp(4), dp(16))
+    let c = if not enabled: th.gray elif ui.popup == popId: th.text else: accentColor()
+    if enabled and hovered(btn): roundRect(inset(btn, 2), float(dp(5)), hoverColor())
+    image(btn.x + (btn.w - k) div 2, btn.y + (btn.h - k) div 2, glyphIcon(nfCalendar, c, k))
+  else:
+    buttonFace(btn, ui.popup == popId, rounded = false, bevel = 1)
+    let o = if ui.popup == popId: 1 else: 0
+    let c = if enabled: th.frame else: th.gray
+    # a tiny calendar page
+    let g = rect(btn.x + (btn.w - 9) div 2 + o, btn.y + (btn.h - 9) div 2 + o, 9, 9)
+    box(g, c)
+    hline(g.x, g.y + 1, g.w, c)
+    hline(g.x, g.y + 2, g.w, c)
+    for k in 0 .. 2: fill(g.x + 2 + k * 2, g.y + 5, 1, 1, c)
   ui.lastId = editId
   ui.lastRect = r
   if accessOn:
@@ -627,6 +634,19 @@ proc gridCellId(id: Id; row, col: int): Id {.inline.} =
   ## (the id of a cell of the grid `id`, for screen readers)
   accessSubId(id, 0x40000000 + ((row * 256 + col) and 0x3FFFFFFF))
 
+proc badgeDotsW*(n: int): int =
+  ## How wide `badgeDots` draws `n` dots.
+  if n <= 0: 0 else: dp(9) + (n - 1) * dp(5)
+
+proc badgeDots*(x, cy: int; colors: openArray[Color]; ring: Color) =
+  ## Colour dots in a row from `x`, centered on `cy`, each over the one before with a `ring` round
+  ## it -- as the Finder shows a file's tags (`grid`'s `badges`; the file list's icons, at a corner).
+  let r = float(dp(9)) / 2
+  for i, c in colors:
+    let cx = float(x + i * dp(5)) + r
+    disc(cx, float(cy), r + max(1.0, float(dp(1))), ring)
+    disc(cx, float(cy), r, c)
+
 proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): string;
               sel: var int; marked: ptr seq[bool]; height, w, sortColumn: int;
               sortDescending, enabled: bool; icon: proc (row: int): Icon;
@@ -634,7 +654,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
               dragRows = false; dropOk: proc (row: int): bool = nil;
               styleOf: proc (row, col: int): CellStyle = nil; rowHeaders = false;
               footer: proc (col: int): string = nil;
-              editText: proc (row, col: int): string = nil): GridEvent =
+              editText: proc (row, col: int): string = nil;
+              badges: proc (row: int): seq[Color] = nil): GridEvent =
   # column widths are design pixels: scaled to the screen here, and a
   # column resized by dragging is stored back unscaled
   var cols = colsIn
@@ -1094,39 +1115,55 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     vline(area.x - sx + boxW - 1, area.y, hdrH, th.edge)
     if rhW > 0: vline(area.x - sx + rhW - 1, area.y, hdrH, th.edge)
   var x = x0
+  # (the newer looks, 0.87: a light band for the header, short hairlines between its titles, no
+  # lines down the rows, the chosen row a pill)
+  let glass = glassLook()
+  let hdrBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.08 else: 0.035)
   for i in 0 ..< cols.len:
     let hr = rect(x, area.y, cols[i].width, hdrH)
     let down = ui.active == id + 40 + i.uint32 and ui.mouseDown and mouseIn(hr)
-    fill(hr, th.face)
-    if down:
-      hline(hr.x, hr.y, hr.w, th.shadow)
-      vline(hr.x, hr.y, hr.h, th.shadow)
+    if glass:
+      fill(hr, if down: mixColor(hdrBack, th.fieldText, 0.06) else: hdrBack)
+      hline(hr.x, hr.y + hr.h - 1, hr.w, glassHair())
+      vline(hr.x + hr.w - 1, hr.y + hr.h div 4, hr.h div 2, glassHair())
     else:
-      hline(hr.x, hr.y, hr.w - 1, th.light)
-      vline(hr.x, hr.y, hr.h - 1, th.light)
-    hline(hr.x, hr.y + hr.h - 1, hr.w, th.shadow)
-    vline(hr.x + hr.w - 1, hr.y, hr.h, th.shadow)
+      fill(hr, th.face)
+      if down:
+        hline(hr.x, hr.y, hr.w, th.shadow)
+        vline(hr.x, hr.y, hr.h, th.shadow)
+      else:
+        hline(hr.x, hr.y, hr.w - 1, th.light)
+        vline(hr.x, hr.y, hr.h - 1, th.light)
+      hline(hr.x, hr.y + hr.h - 1, hr.w, th.shadow)
+      vline(hr.x + hr.w - 1, hr.y, hr.h, th.shadow)
     let arrowW = if st.aux == i + 1: 10 else: 0
     pushClip(intersect(rect(hr.x + 1, hr.y, hr.w - 2 - arrowW, hr.h), area))
-    alignedText(rect(hr.x + (if down: 1 else: 0), hr.y + (if down: 1 else: 0),
-                     hr.w - arrowW, hr.h), tr(cols[i].title), cols[i].align, th.text)
+    if glass:
+      alignedText(rect(hr.x + dp(4), hr.y, hr.w - arrowW - dp(6), hr.h), tr(cols[i].title),
+                  cols[i].align, mixColor(th.fieldText, th.field, 0.3))
+    else:
+      alignedText(rect(hr.x + (if down: 1 else: 0), hr.y + (if down: 1 else: 0),
+                       hr.w - arrowW, hr.h), tr(cols[i].title), cols[i].align, th.text)
     popClip()
     if st.aux == i + 1:
       arrow(hr.x + hr.w - 8, hr.y + hr.h div 2,
             if st.aux2 == 1: dDown else: dUp, th.text, 3)
     x += cols[i].width
   if x < area.x + area.w:
-    fill(x, area.y, area.x + area.w - x, hdrH, th.face)
-    hline(x, area.y + hdrH - 1, area.x + area.w - x, th.shadow)
+    fill(x, area.y, area.x + area.w - x, hdrH, if glass: hdrBack else: th.face)
+    hline(x, area.y + hdrH - 1, area.x + area.w - x, if glass: glassHair() else: th.shadow)
   pushClip(body)
   let rowW = min(area.w, x - area.x)
   for ri in top ..< min(rows, top + vis + 2):
     let y = rowY(ri)
     let selected = if marked != nil: marked[][ri] else: ri == sel
     if selected:
-      fill(rect(area.x, y, rowW, rowH), if enabled: th.select else: th.gray)
+      if glass and enabled: selectFill(rect(area.x, y, max(rowW, area.w), rowH))
+      else: fill(rect(area.x, y, rowW, rowH), if enabled: th.select else: th.gray)
     elif enabled and not editing and hovered(rect(area.x, y, area.w, rowH)):
-      fill(rect(area.x, y, rowW, rowH), hoverColor())
+      if glass: roundRect(rect(area.x + dp(3), y, max(rowW, area.w) - dp(6), rowH),
+                          float(min(dp(6), rowH div 2)), hoverColor())
+      else: fill(rect(area.x, y, rowW, rowH), hoverColor())
     let fg = if selected: th.selectText elif enabled: th.fieldText else: th.gray
     if rhW > 0:
       # the record indicator: the current row's arrow, a pencil while it is edited
@@ -1156,6 +1193,9 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           cr.x += iconW
           cr.w -= iconW
         let v = cell(ri, ci)
+        # (`badges`: dots at the end of the first column, its text kept clear of them)
+        let dots = if ci == 0 and badges != nil: badges(ri) else: @[]
+        if dots.len > 0: cr.w -= badgeDotsW(dots.len) + dp(4)
         case cols[ci].kind
         of ckText, ckNumber, ckChoice:
           alignedText(cr, v, cols[ci].align, cfg, cs.bold)
@@ -1226,10 +1266,14 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
             let k = min(cr.h - 2, max(16, FontH + 2))
             image(cr.x + (cr.w - k) div 2, cr.y + (cr.h - k) div 2,
                   glyphIcon(iconOfName(v), cfg, k))
+        if dots.len > 0:
+          badgeDots(cr.x + cr.w + dp(4), y + rowH div 2, dots,
+                    if selected: th.select else: th.field)
         popClip()
-      vline(cx + cols[ci].width - 1, y, rowH, th.face)
+      if not glass: vline(cx + cols[ci].width - 1, y, rowH, th.face)
       cx += cols[ci].width
-    hline(area.x, y + rowH - 1, rowW, th.face)
+    if not glass: hline(area.x, y + rowH - 1, rowW, th.face)
+    elif not selected: hline(area.x + dp(8), y + rowH - 1, max(rowW, area.w) - dp(16), mixColor(th.field, th.fieldText, 0.07))
     if ri == sel and hit.focused and curCol < cols.len:
       var fx = x0
       for i in 0 ..< curCol: fx += cols[i].width
@@ -1382,7 +1426,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            dropOk: proc (row: int): bool = nil;
            style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
            footer: proc (col: int): string = nil;
-           editText: proc (row, col: int): string = nil): GridEvent {.discardable.} =
+           editText: proc (row, col: int): string = nil;
+           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.} =
   ## A grid where many rows can be selected: `marked[row]`; `sel` is the
   ## row with the focus. Ctrl+click toggles a row, Shift+click selects a
   ## range, Ctrl+A all, dragging from below the rows draws a selection
@@ -1390,10 +1435,11 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
   ## screen, once a row is marked (long press, or its check box), taps mark
   ## more rows. `dragRows`: dragging a row reports `dragStarted` (call
   ## `startDrag`); `dropOk(row)` says which rows take a drop (-1: the empty
-  ## part), reported as `dropOver` and `dropped`.
+  ## part), reported as `dropOver` and `dropped`. `badges(row)`: colour dots at the end of the
+  ## first column (a file's tags: `badgeDots`).
   gridImpl(cols, rows, cell, sel, addr marked, height, w, sortColumn,
            sortDescending, enabled, icon, typeToEdit, tapActivates, checkboxes,
-           dragRows, dropOk, style, rowHeaders, footer, editText)
+           dragRows, dropOk, style, rowHeaders, footer, editText, badges)
 
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
            height = 10; w = 0; sortColumn = -1; sortDescending = false;
@@ -1543,24 +1589,60 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
     let rh = tc.rowH
     let ind = dp(16)
     let px = tc.pad
+    let glass = glassLook()
     let axis = proc (d: int): int = a.x + px + dp(8) + d * ind
-    for dd in 0 ..< depth:
-      dots(rect(axis(dd), y, 1, rh), th.gray)
+    if not glass:
+      for dd in 0 ..< depth:
+        dots(rect(axis(dd), y, 1, rh), th.gray)
     let x0 = a.x + px + dp(4) + depth * ind
-    if depth > 0:
+    if depth > 0 and not glass:
       dots(rect(axis(depth - 1), y + rh div 2, x0 + 4 - axis(depth - 1), 1),
            th.gray)
     # (the +/- box and the icons grow with the UI's size, in whole pixels:
     # at 300% they were drawn 9 pixels big beside text three times as tall)
     let k = max(1, dp(16) div 16)
     let b = rect(x0, y + (rh - 9 * k) div 2, 9 * k, 9 * k)
-    if not leaf and hasKids:
+    if glass:
+      # (the newer looks, 0.87: no lines, a chevron that turns down when open, the folder and
+      # the page as glyphs, the chosen one a pill across its row)
+      let row = rect(a.x + dp(3), y, a.w - dp(6), rh)
+      if selected: selectFill(row)
+      elif tc.enabled and hovered(rect(a.x, y, a.w, rh)):
+        roundRect(row, float(min(dp(6), rh div 2)), hoverColor())
+      let ink = if selected and tc.enabled: th.selectText elif tc.enabled: th.fieldText else: th.gray
+      if not leaf and hasKids:
+        let cx = float(b.x + b.w div 2)
+        let cy = float(b.y + b.h div 2)
+        let s = float(b.w) * 0.3
+        let w = max(1.4, float(dp(15)) / 10)
+        let c = if selected and tc.enabled: th.selectText else: th.gray
+        if expanded:
+          thickLine(cx - s, cy - s / 2, cx, cy + s / 2, w, c)
+          thickLine(cx, cy + s / 2, cx + s, cy - s / 2, w, c)
+        else:
+          thickLine(cx - s / 2, cy - s, cx + s / 2, cy, w, c)
+          thickLine(cx + s / 2, cy, cx - s / 2, cy + s, w, c)
+      var lx = x0 + dp(14)
+      if pic.w > 0:
+        image(lx, y + (rh - pic.h) div 2, pic)
+        lx += pic.w + 3
+      elif icon:
+        let g = if leaf: nfFileText elif expanded: nfFolderOpen else: nfFolder
+        let gc = if selected and tc.enabled: th.selectText
+                 elif leaf: mixColor(th.fieldText, th.field, 0.35) else: accentColor()
+        let gk = min(rh - 2, dp(16))
+        image(lx, y + (rh - gk) div 2, glyphIcon(g, gc, gk))
+        lx += dp(20)
+      text(lx, y + (rh - FontH) div 2, label, ink)
+      if selected and tc.focused and ui.focusCues: focusDots(row)
+    elif not leaf and hasKids:
       fill(b, th.field)
       box(b, th.gray)
       fill(rect(b.x + 2 * k, b.y + 4 * k, 5 * k, k), th.fieldText)
       if not expanded: fill(rect(b.x + 4 * k, b.y + 2 * k, k, 5 * k), th.fieldText)
     var lx = x0 + dp(14)
-    if pic.w > 0:
+    if glass: discard
+    elif pic.w > 0:
       image(lx, y + (rh - pic.h) div 2, pic)
       lx += pic.w + 3
     elif icon:
@@ -1576,15 +1658,16 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
         box(rect(lx, iy + 2 * k, 12 * k, 8 * k), color(128, 128, 0))
         fill(rect(lx, iy, 5 * k, k), color(128, 128, 0))
       lx += dp(16)
-    let tw = textWidth(label)
-    let lr = rect(lx - 2, y, tw + 4, rh)
-    if not selected and tc.enabled and hovered(rect(a.x, y, a.w, rh)):
-      fill(lr, hoverColor())
-    if selected:
-      fill(lr, if tc.enabled: th.select else: th.gray)
-      if tc.focused: dots(lr, th.selectText)
-    text(lx, y + (rh - FontH) div 2, label,
-         if selected: th.selectText elif tc.enabled: th.fieldText else: th.gray)
+    if not glass:
+      let tw = textWidth(label)
+      let lr = rect(lx - 2, y, tw + 4, rh)
+      if not selected and tc.enabled and hovered(rect(a.x, y, a.w, rh)):
+        fill(lr, hoverColor())
+      if selected:
+        fill(lr, if tc.enabled: th.select else: th.gray)
+        if tc.focused: dots(lr, th.selectText)
+      text(lx, y + (rh - FontH) div 2, label,
+           if selected: th.selectText elif tc.enabled: th.fieldText else: th.gray)
     # a right click (or a long press) selects the node its menu is for
     if ui.rpressed and canInput() and tc.enabled and mouseIn(rect(a.x, y, a.w, rh)):
       tc.newSel = p

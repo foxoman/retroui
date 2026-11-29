@@ -135,6 +135,8 @@ proc selModeRow() =
   optCombo("Selection:", ["New", "Add to", "Subtract from", "Intersect with"], touchSelMode)
 
 proc colorWell(c: var uint32; key: string; w = 0; alpha = false): bool {.discardable.}
+proc gradientWell(g: var tuple[stops: seq[GradientStop]; style, angle: int]; c0, c1: uint32;
+                  key: string; w = 0): bool {.discardable.}
 proc stepOnce(d: Doc; name: string; body: proc ())
 
 var
@@ -264,6 +266,9 @@ proc syncShapeOptions(L: Layer) =
   shapeStroke = kept(s.stroke, s.stroke.color)
   shapeStroke2 = kept(s.stroke, s.stroke.color2)
   shapeStrokeOn = s.stroke.onStroke
+  # (its gradients whole: their stops, kind and angle -- 0.87)
+  if s.fill.kind == spGradient: shapeFillGrad = (s.fill.stops, s.fill.style, s.fill.angle)
+  if s.stroke.kind == spGradient: shapeStrokeGrad = (s.stroke.stops, s.stroke.style, s.stroke.angle)
   shapeStrokeW = max(1, int(round(s.strokeWidth)))
   shapeAlign = ord(s.align)
   shapeDash = if s.dashes.len == 0: 0 elif s.dashes[0] < 0.5: 2 else: 1
@@ -284,15 +289,12 @@ proc applyShapeOptions() =
     return
   var s = L.shape
   let n = shapeSettings()
+  # (the options' paint whole: a gradient's stops, kind and angle are the options' now -- 0.87)
   s.fill = n.fill
   if L.shape.fill.kind == spGradient and n.fill.kind == spGradient:
-    s.fill.angle = L.shape.fill.angle
-    s.fill.style = L.shape.fill.style
+    s.fill.scale = L.shape.fill.scale
+    s.fill.reverse = L.shape.fill.reverse
   s.stroke = n.stroke
-  if L.shape.stroke.kind == spGradient and n.stroke.kind == spGradient:
-    s.stroke.angle = L.shape.stroke.angle
-    s.stroke.style = L.shape.stroke.style
-    s.stroke.stops = L.shape.stroke.stops
   s.strokeWidth = n.strokeWidth
   s.align = n.align
   s.cap = n.cap
@@ -313,17 +315,17 @@ proc shapeOptions() =
     row:
       label "Fill:"
       if combo(["No Color", "Solid Color", "Gradient"], shapeFillKind, w = dp(96)): changed = true
-      if shapeFillKind > 0:
+      if shapeFillKind == 1:
         if colorWell(shapeFill, "shapefill", dp(26), alpha = true): changed = true
-      if shapeFillKind == 2:
-        if colorWell(shapeFill2, "shapefill2", dp(26), alpha = true): changed = true
+      elif shapeFillKind == 2:
+        if gradientWell(shapeFillGrad, shapeFill, shapeFill2, "shapefill", dp(60)): changed = true
     row:
       label "Stroke:"
       if combo(["No Color", "Solid Color", "Gradient"], shapeStrokeKind, w = dp(96)): changed = true
-      if shapeStrokeKind > 0:
+      if shapeStrokeKind == 1:
         if colorWell(shapeStroke, "shapestroke", dp(26), alpha = true): changed = true
-      if shapeStrokeKind == 2:
-        if colorWell(shapeStroke2, "shapestroke2", dp(26), alpha = true): changed = true
+      elif shapeStrokeKind == 2:
+        if gradientWell(shapeStrokeGrad, shapeStroke, shapeStroke2, "shapestroke", dp(60)): changed = true
     if shapeStrokeKind == 2:
       row:
         label "Gradient:"

@@ -129,6 +129,25 @@ of them and 8 MB (`glyphCacheBudget`, in bytes). Past the budget, the masks
 not drawn for two frames are let go, once a frame, so a page of large type
 in many sizes does not hold its memory.
 
+In 0.87.0 a pane of the glass material over one flat color -- a card on a plain page, the glass
+of a floating window over nothing -- is not blurred: its body over that color is made once and
+only drawn, and the tiles round it are left alone. A frame of a player in a clear 822 x 252
+window (a pane of the material, a 192-pixel picture turning on it, drawn by the CPU and sent;
+`nim c -r -d:release tests/bench_player.nim`, the mean of 200 frames, runs on one machine):
+
+| | 0.86.0 | 0.87.0 |
+|---|---|---|
+| A frame, drawn and sent | 2.0 to 2.9 ms | 0.3 to 0.5 ms |
+
+The clear window's frame was drawn whole twice by the CPU, on black and on white, its alpha the
+difference: in 0.87.0 it is drawn once, as any frame -- only the tiles that changed, each pixel
+keeping its alpha as it is drawn. Without that (the glass not blurred, the turned picture
+faster, the window still drawn twice) it took 0.9 to 1.4 ms.
+
+Turned pictures draw only where the picture is on each row, stepped along it, and
+`smooth = false` takes the nearest pixel while a picture moves. The window above costs what it
+did in 0.86 (its runs on this machine spread by a fifth from one to the next).
+
 ## The apps
 
 The kit's own apps, built for release (`-d:release -d:strip -d:lto`,

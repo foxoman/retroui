@@ -1,7 +1,7 @@
 ## Controls from phones, for phones and desktops alike: a navigation bar, wheel pickers (a
 ## day, a time), a number with - and + on either side, page dots, rows with actions behind
 ## them, an action sheet, a bottom sheet and a popover. Drawn in every look (Classic, Glass,
-## Matte, Gloss); a mouse, the keyboard, fingers and screen readers work them all.
+## Gloss); a mouse, the keyboard, fingers and screen readers work them all.
 ##
 ## .. code-block:: nim
 ##   case navBar("Settings", back = "Home", action = "Edit")
@@ -89,8 +89,8 @@ proc bleed(cell: Rect): Rect =
     result.y = top
 
 proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; enabled: bool): bool =
-  ## (a bar's button: 3.1's raised one; Glass its label alone in the highlight; Matte the same,
-  ## the primary one filled with it; Gloss a bordered one darker than the bar, Back with a
+  ## (a bar's button: 3.1's raised one; Glass its label alone in the highlight;
+  ## Gloss a bordered one darker than the bar, Back with a
   ## point, its label white)
   var hit = interact(id, r, enabled = enabled)
   if enabled:
@@ -112,9 +112,6 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
     if hit.focused: focusDots(inset(r, 3))
     if accessOn: accessNode(arButton, label, id = id, r = r, states = offIf(enabled))
     return hit.clicked
-  elif matteLook() and primary:
-    roundRect(r, float(dp(2)), if hit.down: mixColor(accentColor(), black, 0.2) else: accentColor())
-    ink = accentInk()
   elif modernGlass() and not back:
     # (Glass: a pill of glass on the bar, its label in the highlight; the one that finishes the
     # page the highlight's glowing blue, its label white)
@@ -140,7 +137,7 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
     buttonFace(r, hit.down, 1, hot = enabled and hit.hover)
     ink = th.text
   # (a label straight on a bar of the app's own color: in its words' color, `MobileStyle`)
-  if mobileStyle.bar.a != 0 and glassLook() and (back or not modernGlass()) and not (matteLook() and primary):
+  if mobileStyle.bar.a != 0 and glassLook() and (back or not modernGlass()):
     ink = titleColors(true).fg
   if not enabled: ink = mixColor(ink, bg, 0.55)
   let cw = if back: dp(11) else: 0
@@ -160,9 +157,9 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   ## A phone's navigation bar, the width of the row: the page's `title` in the middle, bold;
   ## a Back button before it (`back`: its label, a chevron before it; "" for none) and a
   ## button after it (`action`). Returns what was pressed. Alt+Left is Back too. Classic: a
-  ## raised bar; Glass and Matte: the title bar's, its buttons' labels in the highlight; Gloss:
+  ## raised bar; Glass: the title bar's, its buttons' labels in the highlight; Gloss:
   ## the glossy blue-gray bar, white title, bordered buttons, Back with a point. `done`: the
-  ## action is the one that finishes the page (Done, Save): blue in Gloss, filled in Matte.
+  ## action is the one that finishes the page (Done, Save): blue in Gloss.
   ## `menu` (with no `back`): the button at its start is three lines -- the app's `sideMenu` --
   ## and returns `npBack`. (With a `PageStack`, `pageHeader` says Back by itself.) `cancel` (with
   ## no `back`): a plain button at its start -- Cancel on a sheet that asks for something, with
@@ -389,13 +386,8 @@ proc drumOverlay(inner, band: Rect; enabled, focused: bool) =
     # (the rows fading into the field toward its top and its foot)
     fade(rect(inner.x, inner.y, inner.w, third), th.field, 210, 0)
     fade(rect(inner.x, inner.y + inner.h - third, inner.w, third), th.field, 0, 210)
-    if matteLook():
-      let lw = max(1, dp(1))
-      fill(rect(band.x, band.y, band.w, lw), accentColor())
-      fill(rect(band.x, band.y + band.h - lw, band.w, lw), accentColor())
-    else:
-      roundRect(rect(band.x + dp(3), band.y, band.w - dp(6), band.h), float(dp(6)),
-                withAlpha(th.fieldText, if dark: 30 else: 16))
+    roundRect(rect(band.x + dp(3), band.y, band.w - dp(6), band.h), float(dp(6)),
+              withAlpha(th.fieldText, if dark: 30 else: 16))
   else:
     hline(band.x, band.y, band.w, th.frame)
     hline(band.x, band.y + band.h - 1, band.w, th.frame)
@@ -539,7 +531,6 @@ proc wheelImpl(items: openArray[string]; gen: proc (i: int): string; count: int;
   let fieldInk = if enabled: th.fieldText else: th.gray
   let bandInk = if not enabled: th.gray
                 elif classic: th.selectText
-                elif matteLook(): accentText()
                 else: th.fieldText
   for pass in 0 .. 2:
     # (above the band, under it, in it: a row half in the band in two colors)
@@ -625,7 +616,7 @@ proc endWheelGroup*() =
     let f = drumFrame()
     glossDrumFrame(rect(u.x - f, u.y - f, u.w + 2 * f, u.h + 2 * f), u)
   else:
-    roundFrame(rect(u.x - 1, u.y - 1, u.w + 2, u.h + 2), float(if matteLook(): dp(2) else: dp(6)), 1,
+    roundFrame(rect(u.x - 1, u.y - 1, u.w + 2, u.h + 2), float(dp(6)), 1,
                mixColor(th.field, th.fieldText, if onDarkWindow(): 0.34 else: 0.28))
   for (r, focused) in wheelRects:
     if focused: roundFrame(rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), float(dp(4)), 2,
@@ -1186,7 +1177,6 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   # its face: 3.1's frame with a shadow; the newer looks' rounded, a soft shadow under it (a
   # bottom one's corners rounded at its top only)
   let rad = if kind == skSide or fullForm: 0.0
-            elif matteLook(): float(dp(2))
             elif floatSheet: float(dp(28))
             elif glassLook(): float(if kind == skPopover: dp(10) else: dp(14)) else: 0.0
   let fr = if kind == skBottom and not floatSheet: rect(r.x, r.y, r.w, r.h + int(rad)) else: r
@@ -1281,8 +1271,8 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   ## up from the bottom, elsewhere in the middle of the window; what is behind it dims. Returns
   ## the action picked (and closes); -1 meanwhile, or when it was cancelled -- Cancel, Esc,
   ## the phone's Back, a tap beside it. Up and Down go along its buttons. Gloss: white glossy
-  ## buttons on a dark sheet; Glass: its actions in a rounded card, Cancel in its own; Matte:
-  ## flat rows. `anchor`: the control that opened it (its `ui.lastRect`) -- it comes out of it,
+  ## buttons on a dark sheet; Glass: its actions in a rounded card, Cancel in its own.
+  ## `anchor`: the control that opened it (its `ui.lastRect`) -- it comes out of it,
   ## in a popover pointing at it, with no Cancel (a tap beside it is Cancel) and nothing behind
   ## it dimmed, as a tablet's did and the glass effect's do everywhere.
   result = -1
@@ -1291,8 +1281,7 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   let key = "actionsheet:" & title & $actions.len
   let sid = idOf(key)
   let gloss = glossLook() and not pop
-  let matte = matteLook()
-  let cards = glassLook() and not glossLook() and not matte and not pop
+  let cards = glassLook() and not glossLook() and not pop
   if not beginSheet(open, sid, "", (if pop: skPopover elif compact: skBottom else: skMiddle),
                     (if pop: 260 else: 320), anchor = anchor,
                     drawFace = pop or not (gloss or cards)): return
@@ -1323,8 +1312,8 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   if title.len > 0 or message.len > 0:
     if cards: space(-Gap)
     else: space(dp(4))
-  # (Glass and Matte: the actions one block, a line between them; Cancel apart)
-  let joined = cards or matte or pop
+  # (Glass: the actions one block, a line between them; Cancel apart)
+  let joined = cards or pop
   let blockR = if joined and actions.len > 0: place(0, bh * actions.len, fill = true) else: Rect()
   let cardRad = float(dp(14))
   if cards and actions.len > 0:
@@ -1382,13 +1371,6 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
       elif hit.showsHover: fill(r, hoverColor())
       if i > 0: hline(r.x, r.y, r.w, if glassLook(): glassHair() else: th.shadow)
       ink = if i == destructive: badColor() elif glassLook(): accentText() else: th.text
-    elif matte:
-      let face = if isCancel: r else: r
-      if hit.down: fill(face, mixColor(th.window, accentColor(), 0.3))
-      elif hit.showsHover: fill(face, hoverColor())
-      if not isCancel and i > 0: hline(r.x, r.y, r.w, mixColor(th.window, th.text, 0.16))
-      if isCancel: box(r, mixColor(th.window, th.text, 0.22))
-      ink = if i == destructive: badColor() else: th.text
     elif i == destructive:
       tintedFace(r, badColor(), hit.down)
       ink = white
@@ -1640,8 +1622,8 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
   ## under another. Returns the button pressed (and closes); -1 meanwhile. Enter presses the
   ## last one (it has the keys first); Esc and the phone's Back press `cancel` (-1: they do
   ## nothing); a tap beside it does nothing -- it waits for an answer. Gloss: the dark blue
-  ## glossy box of its time; Glass: frosted, its buttons in the highlight; Matte: a dark box,
-  ## flat buttons; Classic: a 3.1 message box.
+  ## glossy box of its time; Glass: frosted, its buttons in the highlight;
+  ## Classic: a 3.1 message box.
   result = -1
   let sid = idOf("alert:" & title & "\x1F" & message)
   let wasOpen = open
@@ -1652,8 +1634,7 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
   defer: endSheet()
   let r = sheetRect
   let gloss = glossLook()
-  let matte = matteLook()
-  let glass = glassLook() and not gloss and not matte
+  let glass = glassLook() and not gloss
   var ink, sub: Color
   if gloss:
     # (iOS 6's: dark blue, see-through, a white line round it, the shine across its top curved
@@ -1674,11 +1655,6 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
     if not frostedFace(r, sheetGlass(), rad): roundRect(r, rad, withAlpha(sheetGlass(), 245))
     ink = th.text
     sub = th.text
-  elif matte:
-    fill(r, color(40, 40, 42))
-    fill(rect(r.x, r.y, r.w, max(2, dp(3))), accentColor())
-    ink = white
-    sub = color(204, 204, 208)
   else:
     fill(r, th.window)
     box(r, th.frame)
@@ -1734,11 +1710,6 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
       elif not side and i > 0: hline(r.x, br.y - dp(1), r.w, glassHair())
       if hit.down: fill(br, withAlpha(th.text, 20))
       lc = accentText()
-    elif matte:
-      let primary = i == buttons.high and buttons.len > 1
-      fill(br, if hit.down: mixColor(color(64, 64, 68), accentColor(), 0.5)
-               elif primary: accentColor() else: color(64, 64, 68))
-      lc = white
     else:
       buttonFace(br, hit.down, if i == buttons.high: 2 else: 1, hot = hovered(br))
     let bst = if gloss: style(bold = true, size = if fingers(): 1.2 else: 1.0) else: style(bold = bold)
@@ -1780,7 +1751,7 @@ var
 proc tableRadius(): float =
   if mobileStyle.groupCorner < 0: 0.0
   elif mobileStyle.groupCorner > 0: float(dp(1)) * mobileStyle.groupCorner
-  elif glossLook(): float(dp(9)) elif matteLook(): 0.0
+  elif glossLook(): float(dp(9))
   elif glassFx(): float(dp(20))             # (the glass effect's: rounder, as its controls are)
   elif glassLook(): float(dp(14)) else: 0.0
 
@@ -1800,10 +1771,10 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
   if header.len > 0:
     let gloss = glossLook()
     let st = if gloss: style(bold = true, size = 1.05)
-             elif glassLook() and not matteLook(): style(bold = true, size = 0.8)
+             elif glassLook(): style(bold = true, size = 0.8)
              else: style(bold = true, size = 0.9)
     # (the earlier Glass's headers in capitals; the glass effect's, as written: title case)
-    let t = if glassLook() and not gloss and not matteLook() and not glassFx(): tr(header).toUpper
+    let t = if glassLook() and not gloss and not glassFx(): tr(header).toUpper
             else: tr(header)
     let hr = place(0, lineHeight(st) + dp(if fingers(): 10 else: 4), fill = true)
     let tx = hr.x + (if modernGlass(): dp(16) elif glassLook(): dp(12) else: 0)
@@ -1811,22 +1782,17 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
     if gloss:
       if not onDarkWindow(): text(tx, ty + 1, t, withAlpha(white, 204), st)
       text(tx, ty, t, if onDarkWindow(): color(196, 200, 210) else: glossTint(color(76, 86, 108)), st)
-    elif matteLook():
-      text(tx, ty, t, accentText(), st)
-      fill(rect(hr.x, hr.y + hr.h - 1, hr.w, 1), mixColor(th.window, accentColor(), 0.5))
     else: text(tx, ty, t, if glassLook(): th.gray else: th.text, st)
     if accessOn: accessNode(arHeading, header, r = hr)
   let id = idOf("tablegroup:" & $tableNo.n & ":" & header)
   let st = state(id)
   let cell = place(0, max(1, st.aux), fill = true)
-  # its face: Gloss's white, a gray line round it; Glass's a rounded card; 3.1's a sunk field;
-  # Matte's the window, a line between the rows
+  # its face: Gloss's white, a gray line round it; Glass's a rounded card; 3.1's a sunk field
   let rad = tableRadius()
   if mobileStyle.group.a != 0:
-    if glassLook() and not glossLook() and not matteLook(): glassPlate(cell, rad, mobileStyle.group)
+    if glassLook() and not glossLook(): glassPlate(cell, rad, mobileStyle.group)
     else: roundRect(cell, rad, mobileStyle.group)
   elif glossLook(): roundRect(cell, rad, if onDarkWindow(): th.field else: color(247, 247, 247))   # (an off-white, as then)
-  elif matteLook(): discard
   elif glassFx() and modernGlass(): glassMaterial(cell, rad, show = gsSolid, lift = 0)
   elif glassLook(): glassPlate(cell, rad, th.field)
   else: fill(cell, th.field)
@@ -1855,9 +1821,6 @@ proc endTableGroup*() =
     if not onDarkWindow():
       glossTopShade(inset(r, 1), rad - 1, [26])
       hline(r.x + int(rad), r.y + r.h, r.w - 2 * int(rad), withAlpha(white, 204))
-  elif matteLook():
-    hline(r.x, r.y, r.w, mixColor(th.window, th.text, 0.16))
-    hline(r.x, r.y + r.h - 1, r.w, mixColor(th.window, th.text, 0.16))
   elif glassLook(): discard
   else: fieldFrame(r)
   floatingRow(g.id, r)
@@ -1883,8 +1846,8 @@ proc endTableGroup*() =
 template tableGroup*(header, footer: string; body: untyped) =
   ## Rows (`tableRow`, `tableSwitch`, `tableButton`) in a group, as a phone's settings show
   ## them: `header` over it, `footer` (a note) under it. Gloss: a white rounded group with a gray
-  ## line round it on the window, a line between its rows; Glass: a rounded card; Matte:
-  ## full-width rows, the header in the highlight; Classic: a sunk white field.
+  ## line round it on the window, a line between its rows; Glass: a rounded card;
+  ## Classic: a sunk white field.
   beginTableGroup(header, footer)
   try:
     body
@@ -1926,16 +1889,15 @@ proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: 
   if not first:
     let lc = if mobileStyle.groupLine.a != 0: mobileStyle.groupLine
              elif gloss: (if onDarkWindow(): mixColor(th.field, white, 0.08) else: color(217, 217, 217))
-             elif glassLook() and not matteLook(): glassHair()
+             elif glassLook(): glassHair()
              else: mixColor(th.field, th.fieldText, 0.14)
-    let lx = if glassLook() and not gloss and not matteLook(): r.x + dp(14) else: r.x + 1
+    let lx = if glassLook() and not gloss: r.x + dp(14) else: r.x + 1
     hline(lx, r.y, r.x + r.w - 1 - lx, lc)
     # (Gloss: a white line under it, as iOS 6's rows)
     if gloss and not onDarkWindow() and not pressed: hline(lx, r.y + 1, r.x + r.w - 1 - lx, withAlpha(white, 204))
   if pressed:
     pushClip(r)
     if gloss: glossBlue(g, rad)
-    elif matteLook(): fill(r, mixColor(th.window, accentColor(), 0.32))
     elif glassLook():
       popClip()
       let pr = rect(r.x + dp(5), r.y + dp(3), r.w - dp(10), r.h - dp(6))
@@ -1971,7 +1933,7 @@ proc rowCheck(cx, cy: int; c: Color) =
 
 proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; ink: Color) =
   ## (a row's icon: Gloss's on a glossy rounded tile -- gray, or `tint` --, white; Glass's on a
-  ## flat tile of `tint` or the highlight; Matte's and Classic's the glyph alone)
+  ## flat tile of `tint` or the highlight; Classic's the glyph alone)
   var blank = true
   for ch in glyph:
     if ch notin {' ', '\t'}: blank = false
@@ -1979,7 +1941,7 @@ proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; in
     if glyph.len > 0: x += max(dp(26), dp(10))       # (" ": room kept, the rows' titles in line)
     return
   let gloss = glossLook()
-  if gloss or (glassLook() and not matteLook()):
+  if gloss or glassLook():
     let d = min(r.h - dp(12), dp(29))
     let t = rect(x, r.y + (r.h - d) div 2, d, d)
     let rad = float(dp(6))
@@ -2004,7 +1966,7 @@ proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; in
   else:
     let gs = style(size = 1.25)
     text(x, r.y + (r.h - lineHeight(gs)) div 2, glyph,
-         if matteLook(): (if pressed: ink else: accentText()) else: ink, gs)
+         ink, gs)
     x += max(dp(26), textWidth(glyph, gs) + dp(10))
 
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
@@ -2228,7 +2190,7 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
   ## `clicked` (Enter) -- its page. Ticked, its title is gray. `detail` at its end (a due date;
   ## `detailColor`: red when it is late), `subtitle` under the title, `flagged`: an orange flag
   ## before the end, `accessory` as `tableRow`'s. Gloss: the check a shining blue disc with a
-  ## white tick, an empty ring before; Glass and Matte in the highlight; Classic 3.1's round
+  ## white tick, an empty ring before; Glass in the highlight; Classic 3.1's round
   ## check. In edit mode (`editTableGroup`) the row is edited as `tableRow`'s are: its minus in
   ## place of the check, its grip at its end (`deleted`, `tableMoved`).
   if tableGroups.len > 0 and tableGroups[^1].editing:
@@ -2661,12 +2623,12 @@ proc appearanceRows(): bool
 
 proc appearanceSettings*(): bool {.discardable.} =
   ## Settings rows for how every app looks: the color scheme, the look of the controls
-  ## (`uiLook`: Classic, Glass, Matte or Gloss), the size of
+  ## (`uiLook`: Classic, Glass or Gloss), the size of
   ## everything, the size of the text, the size of controls (for a mouse
   ## or fingers), the window's frame (on desktops: the system's or Windows
   ## 3.1's), the title bars' buttons (`captionButtons`) and the font. In an
   ## Android or iOS app only the look, its colors, the sizes and the font. With touch sizes in
-  ## Glass, Matte or Gloss: in groups, as a phone's settings are -- a choice a row with a
+  ## Glass or Gloss: in groups, as a phone's settings are -- a choice a row with a
   ## chevron and a page of its own, the sizes with - and +. True
   ## when something changed (store them with
   ## `storeAppearance`; `app`'s `look` keeps them by itself).
@@ -2678,7 +2640,7 @@ const phoneSystem = androidApp or defined(ios)
   ## colors, the sizes, the font --, not a desktop's frame, title bar buttons, drawing, icons)
 
 proc appearanceRows(): bool =
-  # (with touch sizes in Glass, Matte or Gloss: the rows in groups, as a phone's settings --
+  # (with touch sizes in Glass or Gloss: the rows in groups, as a phone's settings --
   # not when the app has put them in a group of its own)
   let framed = fingers() and glassLook() and tableGroups.len == 0
   template framedGroup(header, footer: string; body: untyped) =
@@ -2694,7 +2656,7 @@ proc appearanceRows(): bool =
             else: ""):
     # (the controls' look, in whatever scheme: Windows 3.1's, or frosted glass)
     var lk = ord(uiLook)
-    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Matte", "Gloss"], lk):
+    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss"], lk):
       let was = uiLook
       uiLook = UiLook(lk)
       # (a look picked with a scheme of before, or with another look's own: its own colors with
@@ -2943,9 +2905,6 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
   elif glassFx(): fill(full, th.window)
   elif gloss and not onDarkWindow(): glossSearchFill(full)    # (lighter than a navigation bar, as then)
   elif gloss: glossBarFill(full)
-  elif matteLook():
-    fill(full, th.face)
-    hline(full.x, full.y + full.h - 1, full.w, mixColor(th.face, th.text, 0.2))
   elif modernGlass(): fill(full, titleColors(true).bg)       # (the navigation bar's glass, the box a capsule on it)
   elif glassLook(): fill(full, mixColor(th.window, th.face, 0.5))
   else:
@@ -3003,23 +2962,18 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
   ## The bar of a phone screen's actions along the bottom of the window (call it before the
   ## content, as `bottomNav`): a glyph and a label each (`[(nfPlus, "New"), (nfTrash,
   ## "Delete")]`), Back at its start (`back`: its label; "" none). Returns the action tapped,
-  ## -2 for Back, -1 meanwhile. `signature`: the screen's main action, in the middle, in a
-  ## circle of the highlight (Matte). Gloss: the steel-blue tool bar, white glyphs; Matte:
-  ## the dark bar, Back a tab with a slanted edge; Glass: see-through, glyphs in the highlight;
-  ## Classic: a 3.1 tool bar at the foot.
+  ## -2 for Back, -1 meanwhile. `signature`: the screen's main action, in the middle (Glass: a
+  ## capsule of the highlight). Gloss: the steel-blue tool bar, white glyphs; Glass: see-through,
+  ## glyphs in the highlight; Classic: a 3.1 tool bar at the foot.
   result = -1
   if keyboardUp(): return       # (the on-screen keyboard up: the bar left out, as phone apps leave it)
   let gloss = glossLook()
-  let matte = matteLook()
   let below = if ui.bottom >= ui.h - ui.safe.bottom: ui.h - ui.bottom else: 0
   let h = if fingers() and not gloss: dp(54) else: dp(44)
   let r = rect(ui.winX, ui.bottom - h, ui.w, h + below)
   pushLayer(LayerBase)
   defer: popLayer()
   if gloss: glossToolFill(r)
-  elif matte:
-    fill(r, color(30, 30, 32))
-    hline(r.x, r.y, r.w, color(64, 64, 68))
   elif glassLook():
     if not frostedFace(r, th.window): fill(r, mixColor(th.window, th.face, 0.6))
     hline(r.x, r.y, r.w, glassHair())
@@ -3032,7 +2986,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
   if accessOn: accessBegin(arToolBar, "", r)
   let inner = rect(ui.winX + ui.safe.left, r.y, ui.w - ui.safe.left - ui.safe.right, h)
   var x0 = inner.x
-  let onBar = if gloss or matte: white elif glassLook(): accentText() else: th.text
+  let onBar = if gloss: white elif glassLook(): accentText() else: th.text
   if back.len > 0:
     let gbh = min(h - dp(14), if fingers(): dp(29) else: CtrlH)
     let bw = if gloss: min(gbh div 2, dp(13)) + max(dp(24), labelWidth(back, glossButtonStyle())) + dp(10)
@@ -3054,13 +3008,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
       drawLabel(lx, ly - 1, back, withAlpha(black, 102), bst)
       drawLabel(lx, ly, back, white, bst)
     else:
-      if matte:
-        # (a tab with a slanted edge, a little lighter than the bar)
-        let sl = float(dp(12))
-        polygon([(float(br.x), float(br.y)), (float(br.x + br.w) - sl, float(br.y)),
-                 (float(br.x + br.w), float(br.y + br.h)), (float(br.x), float(br.y + br.h))],
-                if bh.down: mixColor(color(52, 52, 56), accentColor(), 0.4) else: color(52, 52, 56))
-      elif bh.down: fill(br, withAlpha(th.text, 30))
+      if bh.down: fill(br, withAlpha(th.text, 30))
       chevron(br.x + dp(12), br.y + h div 2, max(dp(10), FontH * 2 div 3), true, onBar, max(1.6, float(dp(2))))
       drawLabel(br.x + dp(20), br.y + (h - FontH) div 2, back, onBar)
     if bh.focused: focusDots(inset(br, 3))
@@ -3099,20 +3047,16 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
       if accessOn: accessNode(arButton, label, id = aid, r = cell)
       continue
     let gy = cell.y + (h - lineHeight(gst) - lineHeight(lst)) div 2
-    if i == signature and matte:
-      let d = float(min(h - dp(6), lineHeight(gst) + lineHeight(lst) + dp(8)))
-      disc(float(cell.x + cell.w div 2), float(cell.y + h div 2), d / 2,
-           if hit.down: mixColor(accentColor(), black, 0.25) else: accentColor())
-    elif hit.down:
+    if hit.down:
       if gloss: roundRect(inset(cell, dp(4)), float(dp(5)), withAlpha(black, 60))
-      else: fill(inset(cell, 2), withAlpha(if matte: white else: th.text, 30))
-    elif hit.showsHover: fill(inset(cell, 2), withAlpha(if gloss or matte: white else: th.text, 16))
+      else: fill(inset(cell, 2), withAlpha(th.text, 30))
+    elif hit.showsHover: fill(inset(cell, 2), withAlpha(if gloss: white else: th.text, 16))
     let gw = textWidth(glyph, gst)
     if gloss: text(cell.x + (cell.w - gw) div 2, gy - 1, glyph, withAlpha(black, 110), gst)
     text(cell.x + (cell.w - gw) div 2, gy, glyph, onBar, gst)
     let l = ellipsize(tr(label), slot - dp(4), lst)
     text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + lineHeight(gst), l,
-         if gloss or matte: (if matte: color(200, 200, 206) else: white) else: onBar, lst)
+         if gloss: white else: onBar, lst)
     if hit.focused: focusDots(inset(cell, dp(3)))
     if accessOn: accessNode(arButton, label, id = aid, r = cell)
   if accessOn: accessEnd()
@@ -3151,7 +3095,7 @@ proc roundButton*(kind: RoundKind; label = ""; enabled = true): bool =
   ## a red minus to take away (an editing list's rows), a blue chevron for more about one, an
   ## "i". `label`: what it does, for its tooltip and screen readers (else the sign's name).
   ## True when clicked (Space and Enter with the focus). Gloss: iOS 6's -- a shining disc, a
-  ## white ring round it, a shadow under it; Glass and Matte: a flat disc; Classic: 3.1's
+  ## white ring round it, a shadow under it; Glass: a flat disc; Classic: 3.1's
   ## round button, the sign in its color.
   let d = if fingers(): dp(23) else: max(dp(18), FontH + dp(2))
   let r = place(d + dp(4), d + dp(4))
@@ -3213,7 +3157,7 @@ proc indexBar*(letters: openArray[string]; h = 0): int =
   ## along them, and it returns the one under the finger (or the mouse) while it is down -- -1
   ## otherwise --, for the list to go to. `h`: its height (0: as the letters need); too many
   ## for it, every other one shows. Screen readers get a button each. Gloss: iOS 6's gray bold
-  ## letters, a gray band behind them while they are touched; Glass and Matte: in the
+  ## letters, a gray band behind them while they are touched; Glass: in the
   ## highlight; Classic: the text's color.
   result = -1
   if letters.len == 0: return
@@ -3273,8 +3217,8 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
   ## other's (`bkTheirs`) on the left in gray, yours on the right (`bkMine`; `bkMineText`, sent
   ## as a text message: green); `time` (or "Delivered") small under it. Its text wraps at
   ## `maxW` pixels (0: three quarters of the row). Gloss: iOS 6's -- shining, a dark edge, the
-  ## words black with a light line under them; Glass: flat, rounded; Matte: flat, nearly
-  ## square; Classic: 3.1's colors, a line round it.
+  ## words black with a light line under them; Glass: flat, rounded;
+  ## Classic: 3.1's colors, a line round it.
   let room = cellRoom()
   let mine = kind != bkTheirs
   let gloss = glossLook()
@@ -3315,9 +3259,9 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
                of bkTheirs: mixColor(th.window, th.text, if dark: 0.18 else: 0.1)
                of bkMine: accentColor()
                of bkMineText: color(52, 199, 89)
-    let rad = if matteLook(): float(dp(3)) else: float(min(dp(17), bh div 2))
+    let rad = float(min(dp(17), bh div 2))
     roundRect(b, rad, base)
-    if not matteLook(): bubbleTail(b, mine, base)
+    bubbleTail(b, mine, base)
     ink = if kind == bkTheirs: th.text elif kind == bkMine: accentInk() else: white
   else:
     let base = if kind == bkTheirs: th.field elif kind == bkMine: th.select else: color(0, 128, 0)
@@ -3344,7 +3288,7 @@ proc clockFace*(h, m: int; s = -1; size = 0; night = false; label = "") =
   ## A clock with hands: the hour `h` (0 to 23), the minute `m`, the second `s` (-1: no second
   ## hand), `size` pixels across (0: as a phone's world clock has it); `label` under it (a
   ## city). Gloss: iOS 6's world clock -- light gray (`night`: black), the hours' numbers, black
-  ## hands, a red second hand, a shine across its top; Glass and Matte: flat, the hours as
+  ## hands, a red second hand, a shine across its top; Glass: flat, the hours as
   ## marks; Classic: 3.1's Clock -- dots for the minutes, squares for the hours.
   let d = if size > 0: size elif fingers(): dp(76) else: dp(96)
   let small = style(bold = true, size = 0.9)
@@ -3377,7 +3321,7 @@ proc clockFace*(h, m: int; s = -1; size = 0; night = false; label = "") =
     face = th.field
     ink = th.fieldText
     mark = mixColor(th.field, th.fieldText, 0.5)
-    disc(cx, cy, rad, if matteLook(): mixColor(th.field, th.fieldText, 0.3) else: glassHair())
+    disc(cx, cy, rad, glassHair())
     disc(cx, cy, rad - 1, face)
     for k in 0 ..< 12:
       let a = float(k) * PI / 6
@@ -3433,7 +3377,7 @@ proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap 
   ## icon font's) or `picture` on it, `label` under it, a red `badge` at its corner ("3"; ""
   ## none). True when clicked (Space and Enter with the focus). Put them in a `row` for a grid.
   ## Gloss: iOS 6's -- `tint` (else the highlight) lit as glass, a shine across its top half, a
-  ## shadow under it; Glass: flat `tint`, white glyph; Matte: nearly square; Classic: Program
+  ## shadow under it; Glass: flat `tint`, white glyph; Classic: Program
   ## Manager's -- the glyph alone, its label chosen while it has the focus.
   let gloss = glossLook()
   let d = if fingers(): dp(57) else: dp(44)
@@ -3450,7 +3394,7 @@ proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap 
   let ic = rect(r.x + (w - d) div 2, r.y + dp(3), d, d)
   let base = if tint.a != 0: tint else: accentColor()
   let classic = not glassLook()
-  let rad = if gloss: float(d) * 0.18 elif matteLook(): float(dp(4)) else: float(d) * 0.22
+  let rad = if gloss: float(d) * 0.18 else: float(d) * 0.22
   if not classic:
     if gloss:
       roundRect(rect(ic.x, ic.y + 2, ic.w, ic.h), rad, withAlpha(black, 70))
@@ -3655,7 +3599,7 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
   ## (or nearly), true once; let go before, it slides back. With the focus, Enter or Space
   ## confirms (a keyboard's press is meant); a screen reader's press too. Gloss: iOS 6's -- a
   ## dark track sunk into the window, a light gray knob with an arrow on it, the words lit by
-  ## a shine that crosses them; Glass and Matte: a capsule, the knob in the highlight; Classic:
+  ## a shine that crosses them; Glass: a capsule, the knob in the highlight; Classic:
   ## a groove with a 3.1 button in it.
   let h = if fingers(): dp(56) else: max(dp(36), FontH + dp(16))
   let r = place(0, h, fill = true)
@@ -3730,12 +3674,12 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
     roundFrame(knob, kr, 1, color(120, 120, 124))
     slideArrow(knob, if enabled: color(150, 150, 154) else: color(200, 200, 200))
   elif glassLook():
-    let rad = if matteLook(): float(dp(3)) else: float(h) / 2
+    let rad = float(h) / 2
     roundRect(r, rad, mixColor(th.window, th.text, if onDarkWindow(): 0.16 else: 0.08))
     if fade > 0:
       text(tx, ty, label, withAlpha(th.gray, int(255 * fade)), tst)
     let kc = if enabled: accentColor() else: th.gray
-    roundRect(knob, if matteLook(): float(dp(2)) else: float(kh) / 2, kc)
+    roundRect(knob, float(kh) / 2, kc)
     slideArrow(knob, accentInk())
   else:
     fill(r, th.shadow)
@@ -3759,7 +3703,7 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
   ## A button as wide as the row and tall for a thumb, for the one thing a screen is for --
   ## Start and Stop, Call, End, Pay. True when clicked (Space and Enter with the focus). Gloss:
   ## iOS 6's -- its color lit as glass in a dark frame, the label large and white; Glass: a
-  ## flat capsule-cornered slab; Matte: flat, square; Classic: a 3.1 push button, bold.
+  ## flat capsule-cornered slab; Classic: a 3.1 push button, bold.
   let h = if fingers(): dp(52) else: max(dp(40), FontH + dp(18))
   let r = place(0, h, fill = true)
   let id = idOf("bigbutton:" & (if key.len > 0: key else: label))
@@ -3806,7 +3750,7 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
       ink = if enabled: th.text else: th.gray
     else: glassBlue(r, pr, hit.down, c = c, glow = enabled)
   elif glassLook():
-    roundRect(r, if matteLook(): float(dp(2)) else: float(dp(12)), c)
+    roundRect(r, float(dp(12)), c)
     if tone == btGray: ink = th.text
   else:
     buttonFace(r, hit.down)
@@ -3834,7 +3778,7 @@ proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool 
   ## mixer's channel; `label` under it (a band's "125"). Drag its knob, or click along it; Up,
   ## Down, Page Up, Page Down, Home, End with the focus; the wheel while it has it. `h`: its
   ## height (0: 8 lines). Gloss: iOS 6's -- a track cut in, blue from its foot up to a round
-  ## knob, gray to white above it; Glass, Matte and Classic their sliders' faces, standing.
+  ## knob, gray to white above it; Glass and Classic their sliders' faces, standing.
   ## True when `v` changed.
   let kd = if fingers(): dp(23) else: dp(17)
   let lst = style(size = 0.85)
@@ -3901,15 +3845,6 @@ proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool 
     pushClip(rect(int(kcx) - kd, int(kcy) - kd, 2 * kd, kd div 2))
     ring(kcx, kcy, float(kd) / 2 - 1, 1, withAlpha(white, 178))
     popClip()
-  elif matteLook():
-    let tk = max(2, dp(3))
-    let tx = cx - tk div 2
-    fill(rect(tx, track.y, tk, track.h), mixColor(th.window, th.text, if onDarkWindow(): 0.3 else: 0.2))
-    if enabled: fill(rect(tx, cy, tk, track.y + track.h - cy), accentColor())
-    let kcy = float(cy)
-    disc(float(cx), kcy, float(kd) / 2, mixColor(th.face, th.text, 0.3))
-    disc(float(cx), kcy, float(kd) / 2 - float(max(2, dp(2))), th.light)
-    disc(float(cx), kcy, float(kd) / 5, if hit.down or hit.focused: accentColor() else: mixColor(th.face, th.text, 0.2))
   elif glassLook():
     let tk = dp(4)
     let tr = rect(cx - tk div 2, track.y, tk, track.h)
@@ -3952,7 +3887,7 @@ proc ratingStars*(v: var int; stars = 5; size = 0; enabled = true): bool {.disca
   ## A rating of 0 to `stars`: a tap or a click on a star gives that many (on the one it has
   ## again: none), a drag along them follows the finger; Left and Right, 0 to 9, Home and End
   ## with the focus. `size`: a star's height (0: a line's and a half; a finger's on a phone).
-  ## Gloss: iOS 6's -- stars of the bars' slate blue, the empty ones dots; Glass and Matte the
+  ## Gloss: iOS 6's -- stars of the bars' slate blue, the empty ones dots; Glass the
   ## highlight's; Classic the text's. True when `v` changed.
   let d = if size > 0: size elif fingers(): dp(30) else: FontH * 3 div 2
   let r = place(stars * d, d)
@@ -4087,7 +4022,7 @@ proc editRowFace(r: Rect; title, detail, subtitle, glyph: string; tint: Color; p
       drawLabel(dr.x + (dr.w - lw) div 2, ly, tr("Delete"), white, st)
     else:
       let red = color(200, 30, 40)
-      if glassLook(): roundRect(dr, float(if matteLook(): dp(2) else: dp(8)), if delDown: mixColor(red, black, 0.2) else: red)
+      if glassLook(): roundRect(dr, float(dp(8)), if delDown: mixColor(red, black, 0.2) else: red)
       else: buttonFace(dr, delDown, 1)
       let lw = labelWidth(tr("Delete"), st)
       drawLabel(dr.x + (dr.w - lw) div 2, dr.y + (dr.h - FontH) div 2, tr("Delete"),
@@ -4396,7 +4331,7 @@ proc phoneAbout(open: var bool; a: AboutShown) =
                       (if a.tagline.len > 0: FontH + dp(2) else: 0) + dp(6), fill = true)
     let ic = rect(hr.x + (hr.w - d) div 2, hr.y + dp(14), d, d)
     let gloss = glossLook()
-    let rad = if gloss: float(d) * 0.18 elif matteLook(): float(dp(6)) else: float(d) * 0.22
+    let rad = if gloss: float(d) * 0.18 else: float(d) * 0.22
     if gloss:
       roundRect(rect(ic.x, ic.y + 2, ic.w, ic.h), rad, withAlpha(black, 70))
       roundRect(rect(ic.x, ic.y + 1, ic.w, ic.h), rad, withAlpha(black, 60))

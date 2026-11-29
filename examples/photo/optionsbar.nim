@@ -120,16 +120,17 @@ proc barShape() =
     var changed = false
     label "Fill:"
     if combo(["None", "Color", "Gradient"], shapeFillKind, w = dp(80)): changed = true
-    if shapeFillKind > 0:
+    if shapeFillKind == 1:
       if colorWell(shapeFill, "barshapefill", dp(26), alpha = true): changed = true
-    if shapeFillKind == 2:
-      if colorWell(shapeFill2, "barshapefill2", dp(26), alpha = true): changed = true
+    elif shapeFillKind == 2:
+      if gradientWell(shapeFillGrad, shapeFill, shapeFill2, "barshapefill", dp(56)): changed = true
     label "Stroke:"
     if combo(["None", "Color", "Gradient"], shapeStrokeKind, w = dp(80)): changed = true
     if shapeStrokeKind > 0:
-      if colorWell(shapeStroke, "barshapestroke", dp(26), alpha = true): changed = true
+      if shapeStrokeKind == 1:
+        if colorWell(shapeStroke, "barshapestroke", dp(26), alpha = true): changed = true
       if shapeStrokeKind == 2:
-        if colorWell(shapeStroke2, "barshapestroke2", dp(26), alpha = true): changed = true
+        if gradientWell(shapeStrokeGrad, shapeStroke, shapeStroke2, "barshapestroke", dp(56)): changed = true
         accessName(tr("The gradient on the stroke"))
         if combo(["Within the stroke", "Along the stroke", "Across the stroke"], shapeStrokeOn, w = dp(130)):
           changed = true

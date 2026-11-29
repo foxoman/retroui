@@ -161,10 +161,31 @@ proc fontRows(compact: bool) =
       applyChar("Font Size", proc (x: var CharStyle) = x.size = v)
     label typeShort()
     var c = if te.on or typeTarget() != nil: s.color else: fg or 0xFF000000'u32
-    if colorWell(c, "typecolor", alpha = true):
+    if s.fill.len == 0:
+      if colorWell(c, "typecolor", alpha = true):
+        let cc = c
+        if typeTarget() == nil: fg = cc or 0xFF000000'u32
+        applyChar("Text Color", proc (x: var CharStyle) = x.color = cc)
+    else:
+      # (the letters painted with a gradient: its stops, each with its opacity, and its angle)
+      var g = (newSeq[GradientStop](), 0, int(round(s.fillAngle)))
+      for (at, col) in s.fill: g[0].add GradientStop(at: at.float, color: col)
+      if gradientWell(g, c, c and 0x00FFFFFF'u32, "typefill", w = dp(64)):
+        var f: seq[(float32, uint32)]
+        for st in g[0]: f.add (float32(st.at), st.color)
+        let ang = float32(g[2])
+        applyChar("Text Gradient", proc (x: var CharStyle) = (x.fill = f; x.fillAngle = ang))
+    var ft = ord(s.fill.len > 0)
+    pushId("typefilltype")
+    if combo(["Color", "Gradient"], ft, w = dp(84)):
       let cc = c
-      if typeTarget() == nil: fg = cc or 0xFF000000'u32
-      applyChar("Text Color", proc (x: var CharStyle) = x.color = cc)
+      if ft == 1:
+        applyChar("Text Gradient", proc (x: var CharStyle) =
+          x.fill = @[(0'f32, cc or 0xFF000000'u32), (1'f32, cc and 0x00FFFFFF'u32)])
+      else:
+        applyChar("Text Color", proc (x: var CharStyle) = x.fill = @[])
+    popId()
+    tooltip("The letters in a color, or in a gradient -- each stop with its opacity")
 
 proc directionButtons()
 
@@ -976,10 +997,33 @@ proc fxSlider(lab: string; v: var int; lo, hi: int; unit = ""): bool =
 
 var patSwatch: tuple[key: Hash; b: Bitmap]   ## (Pattern Overlay's swatch)
 
+const FillTypes = ["Color", "Gradient"]
+const StrokeGradStyles = ["Linear", "Radial", "Angle", "Reflected", "Diamond", "Shape Burst"]
+
 proc effectPage(e: var LayerEffect; k: FxKind): bool =
   ## The settings of effect `k`; true when one changed.
   template ch(x: untyped) =
     if x: result = true
+  template fillType(key: string) =
+    # (a color, or a gradient -- its stops, each with its opacity --, as the photo program's
+    # Stroke and glows have)
+    var ft = ord(e.stops.len > 0)
+    row:
+      label "Fill Type:"
+      pushId(key)
+      if combo(FillTypes, ft, w = dp(100)):
+        e.stops = if ft == 1: @[GradientStop(at: 0, color: e.color or 0xFF000000'u32),
+                                GradientStop(at: 1, color: e.color and 0x00FFFFFF'u32)]
+                  else: @[]
+        result = true
+      popId()
+      if e.stops.len > 0:
+        var g = (e.stops, 0, e.angle)
+        if gradientWell(g, e.color, e.color and 0x00FFFFFF'u32, "fx" & key, w = dp(110)):
+          e.stops = g[0]
+          result = true
+      else:
+        ch colorWell(e.color, "fxc1")
   case k
   of fxDropShadow, fxInnerShadow:
     row:
@@ -995,8 +1039,8 @@ proc effectPage(e: var LayerEffect; k: FxKind): bool =
     row:
       label "Blend Mode:"
       ch modeCombo(e.mode, "m1")
-      ch colorWell(e.color, "fxc1")
     ch fxSlider("Opacity:", e.opacity, 0, 100, "%")
+    fillType($k)
     if k == fxInnerGlow:
       row:
         label "Source:"
@@ -1051,8 +1095,13 @@ proc effectPage(e: var LayerEffect; k: FxKind): bool =
     ch fxSlider("Opacity:", e.opacity, 0, 100, "%")
     row:
       label "Gradient:"
-      ch colorWell(e.color, "fxc1")
-      ch colorWell(e.color2, "fxc2")
+      # (its stops, each with its opacity: the gradient's editor)
+      var g = (e.stops, e.style, e.angle)
+      if gradientWell(g, e.color, e.color2, "fxgo", w = dp(130)):
+        e.stops = g[0]
+        e.style = clamp(g[1], 0, 4)
+        e.angle = g[2]
+        result = true
       ch checkbox("Reverse", e.down)
     row:
       label "Style:"
@@ -1108,9 +1157,16 @@ proc effectPage(e: var LayerEffect; k: FxKind): bool =
       label "Blend Mode:"
       ch modeCombo(e.mode, "m1")
     ch fxSlider("Opacity:", e.opacity, 0, 100, "%")
-    row:
-      label "Color:"
-      ch colorWell(e.color, "fxc1")
+    fillType("stroke")
+    if e.stops.len > 0:
+      row:
+        label "Style:"
+        ch combo(StrokeGradStyles, e.gradStyle, w = dp(120))
+        ch checkbox("Reverse", e.down)
+      if e.gradStyle != 5:
+        ch fxSlider("Angle:", e.angle, -180, 180, "°")
+        if e.scale <= 0: e.scale = 100
+        ch fxSlider("Scale:", e.scale, 10, 150, "%")
 
 proc layerStyleDialog() =
   if not lsDlg.open: return

@@ -1860,7 +1860,7 @@ proc flatten*(p: Path; steps = 16): seq[seq[(float, float)]] =
     if s.closed and poly.len > 1 and poly[^1] == poly[0]: poly.setLen(poly.len - 1)
     result.add poly
 
-proc bezierAt(a, b: PathPoint; u: float): (float, float) =
+proc bezierAt*(a, b: PathPoint; u: float): (float, float) =
   let mu = 1 - u
   (mu * mu * mu * a.p[0] + 3 * mu * mu * u * a.outH[0] + 3 * mu * u * u * b.inH[0] + u * u * u * b.p[0],
    mu * mu * mu * a.p[1] + 3 * mu * mu * u * a.outH[1] + 3 * mu * u * u * b.inH[1] + u * u * u * b.p[1])
@@ -1900,6 +1900,59 @@ proc nearestSegment*(p: Path; x, y, radius: float): PathHit =
         let q = bezierAt(a, b, u)
         let dd = sqrt((q[0] - x) ^ 2 + (q[1] - y) ^ 2)
         if dd < result.dist: result = PathHit(sub: si, i: k, t: u, dist: dd)
+
+proc bendSegment*(p: var Path; sub, i: int; t, dx, dy: float) =
+  ## The segment from point `i` of subpath `sub` to the next bent so that its place at `t`
+  ## (`nearestSegment`) moves by `dx`, `dy`, its ends staying where they are: its two handles
+  ## pulled, the one nearer the grabbed place more -- a curve dragged by itself, as the
+  ## illustration programs do (0.87). A straight segment gets its handles here.
+  if sub < 0 or sub >= p.subs.len: return
+  let sp = addr p.subs[sub]
+  let n = sp.pts.len
+  if i < 0 or i >= n or n < 2: return
+  let j = (i + 1) mod n
+  if j == i or (j == 0 and not sp.closed): return
+  let t = clamp(t, 0.02, 0.98)
+  # (how the move is shared between the two handles: all the near one's at the ends, half and
+  # half in the middle, smoothly between)
+  let w = if t <= 1 / 6: 0.0
+          elif t <= 0.5: pow((6 * t - 1) / 2, 3) / 2
+          elif t <= 5 / 6: (1 - pow((6 * (1 - t) - 1) / 2, 3)) / 2 + 0.5
+          else: 1.0
+  let k0 = (1 - w) / (3 * t * (1 - t) * (1 - t))
+  let k1 = w / (3 * t * t * (1 - t))
+  sp.pts[i].outH = (sp.pts[i].outH[0] + k0 * dx, sp.pts[i].outH[1] + k0 * dy)
+  sp.pts[j].inH = (sp.pts[j].inH[0] + k1 * dx, sp.pts[j].inH[1] + k1 * dy)
+
+proc moveHandle*(q: var PathPoint; which: int; x, y: float; breakSmooth = false; snap45 = false) =
+  ## One handle of `q` (1 the one in, 2 the one out) to `x`, `y`, as the illustration programs
+  ## move it: a smooth point keeps its other handle on the same line, at its own length (Alt:
+  ## `breakSmooth`, a corner from here); `snap45`: the handle's turn in steps of 45 degrees (Shift).
+  ## 0.87.
+  var (hx, hy) = (x, y)
+  if snap45:
+    let ang = round(arctan2(hy - q.p[1], hx - q.p[0]) / (PI / 4)) * (PI / 4)
+    let ln = hypot(hx - q.p[0], hy - q.p[1])
+    hx = q.p[0] + cos(ang) * ln
+    hy = q.p[1] + sin(ang) * ln
+  let other = if which == 1: q.outH else: q.inH
+  let mine = if which == 1: q.inH else: q.outH
+  # (smooth: both handles out and on one line through the point, now)
+  var smooth = false
+  if other != q.p and mine != q.p:
+    let a1 = arctan2(mine[1] - q.p[1], mine[0] - q.p[0])
+    let a2 = arctan2(other[1] - q.p[1], other[0] - q.p[0])
+    var dif = abs(a1 - a2)
+    if dif > PI: dif = 2 * PI - dif
+    smooth = abs(dif - PI) < 0.03
+  elif other != q.p and mine == q.p: smooth = false
+  if which == 1: q.inH = (hx, hy) else: q.outH = (hx, hy)
+  if smooth and not breakSmooth:
+    let ol = hypot(other[0] - q.p[0], other[1] - q.p[1])
+    let ml = hypot(hx - q.p[0], hy - q.p[1])
+    if ml > 1e-9:
+      let o = (q.p[0] - (hx - q.p[0]) / ml * ol, q.p[1] - (hy - q.p[1]) / ml * ol)
+      if which == 1: q.outH = o else: q.inH = o
 
 proc addPoint*(p: var Path; at: PathHit) =
   ## A point put in the segment `at` (from `nearestSegment`), the curve

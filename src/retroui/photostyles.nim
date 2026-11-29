@@ -292,6 +292,45 @@ proc toPlane(m: Map; e: LayerEffect; color: uint32; mode: BlendMode; opacity: in
   let op = cast[ptr UncheckedArray[uint8]](addr result.a[0])
   forAll(m.w * m.h, i): op[i] = uint8(clamp01(sp[i]) * 255 + 0.5)
 
+proc gradientPlane(m: Map; e: LayerEffect; at: proc (i: int): float): FxPlane =
+  ## (an effect painted with its gradient -- `e.stops` --: each pixel the gradient's color at
+  ## `at(i)`, its opacity times how much of the effect is there)
+  result = FxPlane(mode: e.mode, opacity: clamp(e.opacity, 0, 100) * 255 div 100,
+                   a: newSeqUninit[uint8](m.w * m.h), colors: newSeqUninit[uint32](m.w * m.h))
+  var table: array[1024, uint32]
+  for k in 0 .. 1023: table[k] = gradientColor(e.stops, k / 1023)
+  let sp = mp(m)
+  for i in 0 ..< m.w * m.h:
+    let c = table[clamp(int(at(i) * 1023 + 0.5), 0, 1023)]
+    result.colors[i] = c or 0xFF000000'u32
+    result.a[i] = uint8(clamp01(sp[i]) * float32(c shr 24) + 0.5'f32)
+
+proc acrossAt(style, angle, scale: int; down: bool; x0, y0, x1, y1: float; r: Rect): proc (x, y: int): float =
+  ## (where pixel `x`, `y` of the effect's rectangle is along a gradient laid across the layer's
+  ## box -- Linear, Radial, Angle, Reflected, Diamond --, 0..1)
+  let cx = (x0 + x1) / 2 - r.x.float
+  let cy = (y0 + y1) / 2 - r.y.float
+  let ang = degToRad(angle.float)
+  let dirx = cos(ang)
+  let diry = -sin(ang)
+  let bw = x1 - x0 + 1
+  let bh = y1 - y0 + 1
+  let half = max(1.0, (abs(dirx) * bw + abs(diry) * bh) / 2)
+  let k = (if scale <= 0: 100 else: scale).float / 100
+  let rad = max(1.0, max(bw, bh) / 2)
+  result = proc (x, y: int): float =
+    let fx0 = x.float - cx
+    let fy0 = y.float - cy
+    var t = case style
+            of 1: hypot(fx0, fy0) / (rad * k)
+            of 2: (arctan2(-fy0, fx0) - ang) / (2 * PI)
+            of 3: abs(fx0 * dirx + fy0 * diry) / (half * k)
+            of 4: (abs(fx0) + abs(fy0)) / (rad * k)
+            else: (fx0 * dirx + fy0 * diry) / (half * k) / 2 + 0.5
+    if style == 2: t = t - floor(t)
+    t = clamp(t, 0, 1)
+    if down: 1 - t else: t
+
 proc lightOffset(e: LayerEffect): (int, int) =
   ## Where a shadow falls: away from the light.
   let a = degToRad(e.angle.float)
@@ -361,6 +400,18 @@ proc renderFx*(w, h: int; L: Layer): FxRender =
   let sdp = if needSd: mp(sd) else: nil
   let n = r.w * r.h
   let knock = L.fill < 100        # (no shadow, glow or outer stroke shows through the layer)
+  proc strokePlane(m: Map; e: LayerEffect): FxPlane =
+    ## (the stroke: its color, or -- Fill Type: Gradient -- its gradient across the layer, or
+    ## along its edge: Shape Burst)
+    if e.stops.len == 0: return m.toPlane(e, e.color, e.mode, e.opacity)
+    if e.gradStyle == 5:
+      let size = max(1'f32, e.size.float32)
+      return m.gradientPlane(e, proc (i: int): float =
+        let t = clamp((sdp[i] + size) / (2 * size), 0'f32, 1'f32)
+        if e.down: 1 - t else: t)
+    let along = acrossAt(e.gradStyle, e.angle, e.scale, e.down, x0.float, y0.float, x1.float, y1.float, r)
+    let rw = r.w
+    m.gradientPlane(e, proc (i: int): float = along(i mod rw, i div rw))
   # -- under it
   if fx[fxDropShadow].on:
     let e = fx[fxDropShadow]
@@ -380,7 +431,11 @@ proc renderFx*(w, h: int; L: Layer): FxRender =
     forAll(n, i):
       let t = (sdp[i] - sp * size) / max(0.5'f32, (1 - sp) * size)
       gp[i] = (1 - smooth(t)) * (1 - ap[i])
-    result.below.add g.toPlane(e, e.color, e.mode, e.opacity)
+    if e.stops.len > 0:
+      # (Fill Type: Gradient -- its start at the edge, its end where the glow fades)
+      result.below.add g.gradientPlane(e, proc (i: int): float = clamp(sdp[i] / size, 0'f32, 1'f32))
+    else:
+      result.below.add g.toPlane(e, e.color, e.mode, e.opacity)
   if fx[fxStroke].on and fx[fxStroke].style == 0:
     let e = fx[fxStroke]
     let s = e.size.float32
@@ -389,7 +444,7 @@ proc renderFx*(w, h: int; L: Layer): FxRender =
     forAll(n, i):
       mm[i] = clamp01(s + 0.5'f32 - sdp[i])
       if knock: mm[i] *= 1 - ap[i]
-    result.below.add m.toPlane(e, e.color, e.mode, e.opacity)
+    result.below.add strokePlane(m, e)
   # -- over it (inside its shape)
   if fx[fxPatternOverlay].on and fx[fxPatternOverlay].pattern.len > 0 and
      fx[fxPatternOverlay].pattern.len == fx[fxPatternOverlay].patternW * fx[fxPatternOverlay].patternH:
@@ -451,6 +506,12 @@ proc renderFx*(w, h: int; L: Layer): FxRender =
         if e.style == 2: t = t - floor(t)
         t = clamp(t, 0, 1)
         if e.down: t = 1 - t
+        if e.stops.len > 0:
+          # (its stops, each with its opacity)
+          let c = gradientColor(e.stops, t)
+          pl.colors[i] = c or 0xFF000000'u32
+          pl.a[i] = uint8(clamp01(ap[i]) * float32(c shr 24) + 0.5'f32)
+          continue
         let c1 = e.color
         let c2 = e.color2
         # (dithered: rounded up or down by a pattern that stays put -- no bands)
@@ -488,7 +549,13 @@ proc renderFx*(w, h: int; L: Layer): FxRender =
       let t = (-sdp[i] - ch * size) / max(0.5'f32, (1 - ch) * size)
       let v = 1 - smooth(t)
       gp[i] = (if e.style == 1: 1 - v else: v) * ap[i]
-    result.above.add g.toPlane(e, e.color, e.mode, e.opacity)
+    if e.stops.len > 0:
+      # (Fill Type: Gradient -- from the edge in; Center: from the middle out)
+      result.above.add g.gradientPlane(e, proc (i: int): float =
+        let t = clamp(-sdp[i] / size, 0'f32, 1'f32)
+        if e.style == 1: 1 - t else: t)
+    else:
+      result.above.add g.toPlane(e, e.color, e.mode, e.opacity)
   if fx[fxInnerShadow].on:
     let e = fx[fxInnerShadow]
     let (dx, dy) = e.lightOffset
@@ -509,7 +576,7 @@ proc renderFx*(w, h: int; L: Layer): FxRender =
     forAll(n, i):
       mm[i] = if e.style == 1: clamp01(s + 0.5'f32 + sdp[i]) * ap[i]
               else: clamp01(s / 2 + 0.5'f32 - abs(sdp[i]))
-    result.above.add m.toPlane(e, e.color, e.mode, e.opacity)
+    result.above.add strokePlane(m, e)
   if fx[fxBevel].on:
     let e = fx[fxBevel]
     let size = max(1'f32, e.size.float32)

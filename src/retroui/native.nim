@@ -685,7 +685,13 @@ proc batteryLevel*(): int =
         let f = objcSend(float32, dev, "batteryLevel")
         if f < 0: -1 else: int(f * 100 + 0.5)
       elif defined(macosx):
-        -1
+        # (pmset says it: "... -InternalBattery-0 (id=...)	83%; discharging; ..." -- 0.87)
+        let (o, code) = execCmdEx("pmset -g batt")
+        let k = o.find('%')
+        if code != 0 or k < 1: return -1
+        var st = k - 1
+        while st > 0 and o[st - 1] in {'0'..'9'}: dec st
+        (try: clamp(parseInt(o[st ..< k]), 0, 100) except ValueError: -1)
       elif defined(windows):
         var s: PowerStatus
         if GetSystemPowerStatus(addr s) == 0 or s.percent == 255 or s.batteryFlag == 128: -1

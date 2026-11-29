@@ -184,9 +184,9 @@ In the newer looks:
 |---|---|
 | ![glassButton: Gloss](../controls/glassbutton-gloss.png) | ![glassButton: Glass](../controls/glassbutton-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![glassButton: Matte](../controls/glassbutton-matte.png) | ![glassButton: Gloss, dark](../controls/glassbutton-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![glassButton: Gloss, dark](../controls/glassbutton-gloss-dark.png) |
 
 ```nim
 row:
@@ -252,9 +252,9 @@ In the newer looks:
 |---|---|
 | ![segmented: Gloss](../controls/segmented-gloss.png) | ![segmented: Glass](../controls/segmented-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![segmented: Matte](../controls/segmented-matte.png) | ![segmented: Gloss, dark](../controls/segmented-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![segmented: Gloss, dark](../controls/segmented-gloss-dark.png) |
 
 ```nim
 var view2 = 1

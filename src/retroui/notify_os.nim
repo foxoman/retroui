@@ -2,11 +2,14 @@
 # documentation)
 
 import std/[os, strutils, locks, typedthreads, times]
+
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 when not defined(ios):
   import std/tables
   import uirelays/target   # (androidApp: an APK, not a program in Termux)
   when androidApp: from uirelays/services import systemCall
+when not defined(windows) and not defined(ios) and not defined(macosx):
+  when not androidApp: import std/[osproc, hashes]   # (the dock's count: gdbus)
 import native, bgcheck
 when defined(windows):
   import std/exitprocs
@@ -673,13 +676,77 @@ when defined(macosx):
       let label = if count > 0: nsString($count) else: ObjcId(nil)
       objcSend(void, tile, "setBadgeLabel:", label)
 
+# ---- iOS: the user's notifications (UserNotifications), 0.87 --------------------------------------
+
+when defined(ios):
+  type
+    NBlockDesc = object
+      reserved, size: culong
+    NBlock = object
+      isa: pointer
+      flags, reserved: int32
+      invoke: pointer
+      descriptor: ptr NBlockDesc
+  var concreteGlobalBlockN {.importc: "_NSConcreteGlobalBlock".}: array[32, pointer]
+  var nDesc = NBlockDesc(size: culong(sizeof(NBlock)))
+  var iosAllowed {.volatile.}: int           # (0 not asked, 1 asking, 2 yes, 3 no)
+  proc onAllowed(b: ptr NBlock; ok: bool; err: ObjcId) {.cdecl.} = iosAllowed = if ok: 2 else: 3
+  var allowBlock = NBlock(flags: 1'i32 shl 28, descriptor: addr nDesc)
+  proc center(): ObjcId =
+    objcSend(ObjcId, objcClass("UNUserNotificationCenter"), "currentNotificationCenter")
+  proc iosAsk() =
+    if iosAllowed != 0: return
+    iosAllowed = 1
+    allowBlock.isa = addr concreteGlobalBlockN
+    allowBlock.invoke = cast[pointer](onAllowed)
+    try:
+      # (alert, sound and badge: 4 | 2 | 1)
+      objcSend(void, center(), "requestAuthorizationWithOptions:completionHandler:", culong(7),
+               addr allowBlock)
+    except CatchableError: iosAllowed = 3
+  proc iosNotify(title, body, tag: string; badge: int): bool =
+    iosAsk()
+    if iosAllowed == 3: return false
+    try:
+      autoreleasePool:
+        let c = objcSend(ObjcId, objcSend(ObjcId, objcClass("UNMutableNotificationContent"), "alloc"), "init")
+        objcSend(void, c, "setTitle:", nsString(title))
+        objcSend(void, c, "setBody:", nsString(body))
+        if badge > 0: objcSend(void, c, "setBadge:", objcSend(ObjcId, objcClass("NSNumber"), "numberWithInteger:", badge))
+        let id = if tag.len > 0: tag else: $epochTime()
+        let r = objcSend(ObjcId, objcClass("UNNotificationRequest"), "requestWithIdentifier:content:trigger:",
+                         nsString(id), c, nil)
+        objcSend(void, center(), "addNotificationRequest:withCompletionHandler:", r, nil)
+        objcSend(void, c, "release")
+      true
+    except CatchableError: false
+
+# ---- Linux: the count on the app's icon in the dock (the launcher entry's), 0.87 ---------------------
+
+when not defined(windows) and not defined(ios) and not defined(macosx):
+  proc linuxBadge(count: int) =
+    when not androidApp:
+      let gdbus = findExe("gdbus")
+      if gdbus.len == 0: return
+      var desk = getEnv("GIO_LAUNCHED_DESKTOP_FILE").extractFilename
+      if desk.len == 0: desk = "retro-" & getAppFilename().splitFile.name.toLowerAscii.replace(' ', '-') & ".desktop"
+      try:
+        discard startProcess(gdbus, args = ["emit", "--session", "--object-path",
+            "/com/canonical/unity/launcherentry/" & $abs(hash(desk)), "--signal",
+            "com.canonical.Unity.LauncherEntry.Update", "application://" & desk,
+            "{'count': <int64 " & $count & ">, 'count-visible': <" & $(count > 0) & ">}"],
+            options = {})
+      except CatchableError, OSError: discard
+
 # ---- the calls ------------------------------------------------------------------------------------
 
 proc notifyAvailable*(): bool =
   ## The system shows notifications here (as far as the app can tell: the
   ## first `notify` or this asks the system, and a failure is remembered
-  ## for a minute). False on iOS, and where `notify` would answer false.
-  when defined(ios): return false
+  ## for a minute). False where `notify` would answer false (iOS: once the user said no).
+  when defined(ios):
+    iosAsk()
+    return iosAllowed != 3
   else:
     when androidApp:
       if javaAvailable():
@@ -714,7 +781,7 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   let t = cleanText(title, MaxTitle)
   let b = cleanText(body, MaxBody)
   if t.len == 0 and b.len == 0: return false
-  when defined(ios): return false
+  when defined(ios): return iosNotify(t, b, tag, badgeNow)
   else:
     when androidApp:
       if javaAvailable():
@@ -746,7 +813,13 @@ proc notificationActions*(): seq[tuple[tag, action: string]] =
 proc clearNotification*(tag = "") =
   ## Takes the app's notification with `tag` away (the mail was read);
   ## "": all of them. (macOS leaves them; Windows has one at a time.)
-  when defined(ios): discard
+  when defined(ios):
+    try:
+      if tag.len > 0:
+        let a = objcSend(ObjcId, objcClass("NSArray"), "arrayWithObject:", nsString(tag))
+        objcSend(void, center(), "removeDeliveredNotificationsWithIdentifiers:", a)
+      else: objcSend(void, center(), "removeAllDeliveredNotifications")
+    except CatchableError: discard
   else:
     when androidApp:
       if javaAvailable():
@@ -757,8 +830,9 @@ proc clearNotification*(tag = "") =
 proc setBadge*(count: int) =
   ## The unread count on the app's icon where the system has one: the
   ## Dock's badge on macOS, the app's notifications on Android (launchers
-  ## show their count; 0 takes them away). Nothing elsewhere. Cheap to call
-  ## every frame: only a change does something.
+  ## show their count; 0 takes them away), the app's icon on iOS, the dock's
+  ## icon on Linux (KDE, Dash to Dock, Plank: the launcher entry's count).
+  ## Nothing on Windows. Cheap to call every frame: only a change does something.
   let c = max(0, count)
   if c == badgeNow: return
   badgeNow = c
@@ -769,6 +843,13 @@ proc setBadge*(count: int) =
     if javaAvailable():
       try: androidBadge(c)
       except CatchableError: discard
+  elif defined(ios):
+    try:
+      let app = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
+      objcSend(void, app, "setApplicationIconBadgeNumber:", c)
+    except CatchableError: discard
+  elif not defined(windows):
+    linuxBadge(c)
 
 proc badgeCount*(): int = badgeNow
   ## The count `setBadge` set last.

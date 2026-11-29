@@ -1597,11 +1597,12 @@ proc drawBitmap*(r: Rect; b: Bitmap) =
   mixLast(b.whole xor (cast[uint64](b) shl 1))
   mix(frameHash, b.stamp)
 
-proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255) =
+proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255; smooth = true) =
   ## `b` drawn `w` x `h` logical pixels with its middle at `cx`, `cy`, turned `angle` radians
   ## (clockwise, the screen's y growing down), `alpha` of it showing (0..255): a record that
   ## spins, a picture that grows as it opens, a needle on a dial. Smooth at any size and angle,
-  ## its edges soft; drawn by the GPU where it draws the window, else by the CPU.
+  ## its edges soft; drawn by the GPU where it draws the window, else by the CPU. `smooth`
+  ## false: each pixel the picture's nearest -- less work for the CPU while it moves (0.87).
   if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or w <= 0 or h <= 0 or
      alpha <= 0: return
   let co = cos(angle)
@@ -1617,11 +1618,61 @@ proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255)
   let a = imgArena.len
   for v in [cx * s, cy * s, w * s, h * s, co, si]: imgArena.add cast[uint32](float32(v))
   add Cmd(kind: ckTurned, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
-          mag: int32(clamp(alpha, 0, 255)))
+          mag: int32(clamp(alpha, 0, 255)), flags: uint16(ord(not smooth)))
   mixLast(b.whole xor (cast[uint64](b) shl 1) xor uint64(cast[uint32](float32(cx * 64))) xor
           (uint64(cast[uint32](float32(cy * 64))) shl 21) xor
           (uint64(cast[uint32](float32(angle * 4096 + w * 7 + h * 13))) shl 40) xor uint64(alpha))
   mix(frameHash, b.stamp)
+
+var roundCuts: Table[uint64, tuple[pic: Bitmap; stamp: uint64; used: int]]
+var roundUse: int
+
+proc roundCut(b: Bitmap; side: int): Bitmap =
+  ## (`b` cut into a disc `side` pixels across -- its middle, filling it, the edge soft --, made
+  ## once for its pixels and size; the 16 used last kept)
+  let key = cast[uint64](b) xor (uint64(side) shl 48)
+  inc roundUse
+  roundCuts.withValue(key, e):
+    if e.stamp == b.stamp:
+      e.used = roundUse
+      return e.pic
+  result = newBitmap(side, side)
+  let sq = min(b.w, b.h)                  # (the picture's middle square, filling the disc)
+  let ox = (b.w - sq) div 2
+  let oy = (b.h - sq) div 2
+  let k = float(sq) / float(side)
+  let rad = float(side) / 2
+  for y in 0 ..< side:
+    for x in 0 ..< side:
+      let dx = float(x) + 0.5 - rad
+      let dy = float(y) + 0.5 - rad
+      let cover = clamp(rad - sqrt(dx * dx + dy * dy) + 0.5, 0.0, 1.0)
+      if cover <= 0: continue
+      let sx = clamp(ox + int((float(x) + 0.5) * k), 0, b.w - 1)
+      let sy = clamp(oy + int((float(y) + 0.5) * k), 0, b.h - 1)
+      let q = b.px[sy * b.w + sx]
+      let a = uint32(float(if b.opaque: 255'u32 else: q shr 24) * cover + 0.5)
+      result.px[y * side + x] = (a shl 24) or (q and 0xFFFFFF'u32)
+  result.opaque = false
+  changed(result)
+  roundCuts[key] = (result, b.stamp, roundUse)
+  if roundCuts.len > 8:
+    var oldest: uint64
+    var least = high(int)
+    for k2, e in roundCuts:
+      if e.used < least:
+        least = e.used
+        oldest = k2
+    roundCuts.del oldest
+
+proc drawBitmapRound*(b: Bitmap; cx, cy, r: float; angle = 0.0; alpha = 255; smooth = true) =
+  ## `b` as a disc of radius `r` logical pixels round `cx`, `cy` -- its middle filling it, the
+  ## edge soft --, turned `angle` radians: a record's label, an artwork that spins, a round
+  ## avatar. The disc is cut once for the picture and its size, then only drawn (0.87).
+  if b == nil or b.w <= 0 or b.h <= 0 or r <= 0: return
+  if b.stamp == 0: changed(b)
+  let side = max(2, int(ceil(2 * r * float(max(1, pxScale)))))
+  drawBitmapTurned(roundCut(b, side), cx, cy, 2 * r, 2 * r, angle, alpha, smooth)
 
 proc turnedOf(c: Cmd): tuple[cx, cy, w, h, co, si: float32] =
   ## (a turned picture's middle and size, device pixels, and its turn)
@@ -1800,22 +1851,26 @@ template fbPtr(): ptr UncheckedArray[uint32] =
 
 template blend(q, c: uint32; a: uint32): uint32 =
   ## `c` over `q` with alpha `a` (0..255), red and blue in one multiply,
-  ## green in another; rounded like v div 255.
+  ## alpha and green in another (`c` whole where it covers: its own alpha
+  ## byte is not read); rounded like v div 255. The frame's alpha so kept
+  ## -- premultiplied, on a clear frame -- is what a clear window shows.
   let na = 255'u32 - a
   var rb = (c and 0xFF00FF'u32) * a + (q and 0xFF00FF'u32) * na + 0x800080'u32
   rb = ((rb + ((rb shr 8) and 0xFF00FF'u32)) shr 8) and 0xFF00FF'u32
-  var gg = (c and 0xFF00'u32) * a + (q and 0xFF00'u32) * na + 0x8000'u32
-  gg = ((gg + ((gg shr 8) and 0xFF00'u32)) shr 8) and 0xFF00'u32
-  rb or gg
+  var ag = (((c shr 8) and 0xFF'u32) or 0xFF0000'u32) * a + ((q shr 8) and 0xFF00FF'u32) * na +
+           0x800080'u32
+  ag = ((ag + ((ag shr 8) and 0xFF00FF'u32)) shr 8) and 0xFF00FF'u32
+  rb or (ag shl 8)
 
 proc mixPx(a, b, t: uint32): uint32 {.inline.} =
-  ## (`b` weighed `t` of 256 against `a`)
+  ## (`b` weighed `t` of 256 against `a`, the alpha bytes too)
   let u = 256'u32 - t
   let rb = ((a and 0xFF00FF'u32) * u + (b and 0xFF00FF'u32) * t) shr 8
-  let g = ((a and 0xFF00'u32) * u + (b and 0xFF00'u32) * t) shr 8
-  (rb and 0xFF00FF'u32) or (g and 0xFF00'u32)
+  let ag = (((a shr 8) and 0xFF00FF'u32) * u + ((b shr 8) and 0xFF00FF'u32) * t) shr 8
+  (rb and 0xFF00FF'u32) or ((ag and 0xFF00FF'u32) shl 8)
 
 proc rfill(x, y, w, h: int; c: uint32; clip: Rect) {.inline.} =
+  let c = c or 0xFF000000'u32        # (opaque: what a clear window shows whole)
   let x0 = max(x, clip.x)
   let y0 = max(y, clip.y)
   let x1 = min(x + w, clip.x + clip.w)
@@ -1869,7 +1924,8 @@ proc rasterSysRun(c: Cmd; run: SysRun) =
       let rr = (cr * a + ((o shr 16) and 255) * ia + 127) div 255
       let gg = (cg * a + ((o shr 8) and 255) * ia + 127) div 255
       let bb = (cb * a + (o and 255) * ia + 127) div 255
-      p[row + x] = 0xFF000000'u32 or (rr shl 16) or (gg shl 8) or bb
+      let aa = (255 * a + (o shr 24) * ia + 127) div 255
+      p[row + x] = (aa shl 24) or (rr shl 16) or (gg shl 8) or bb
 
 proc lutFor(col: uint32; small: bool): ptr array[256, uint8] {.inline.} =
   ## Small text's coverage table (nil: as it is).
@@ -1907,6 +1963,7 @@ proc blendLcd(m: Mask; x0, y0: int; col: uint32; clip: Rect; lut: ptr array[256,
       fp[row + x] = 0xFF000000'u32 or (rr shl 16) or (gg shl 8) or bb
 
 proc blendMask(m: Mask; x0, y0: int; col: uint32; clip: Rect; lut: ptr array[256, uint8] = nil) =
+  let col = col or 0xFF000000'u32
   let xa = max(x0, clip.x)
   let ya = max(y0, clip.y)
   let xb = min(x0 + m.w, clip.x + clip.w)
@@ -1998,7 +2055,13 @@ proc systemSubpixelText*(): bool = false
 
 var transparentFrame* = false
   ## The frame is drawn clear where nothing is drawn, for a window that shows what is behind it
-  ## (`setTransparentWindow`): the GPU keeps its alpha, the CPU makes it in two passes.
+  ## (`setTransparentWindow`): its alpha kept, premultiplied, by the GPU and the CPU alike.
+
+var frameShown* = Rect()
+  ## The part of the frame the screen shows (device pixels; empty: all of it): a floating
+  ## window shows the top left of its picture (`setFloatingSize`). Nothing outside it is drawn
+  ## or sent. 0.87.
+var shownBefore = Rect()        # (the part shown at the last frame: grown, the rest drawn)
 
 proc subpixelNow*(): bool {.inline.} = subpixelSel and pxScale == 1 and not transparentFrame
   ## Text drawn in the color strips at this moment (asked for, and the
@@ -2283,6 +2346,7 @@ proc shadeAt(c: Cmd; y: int): uint32 {.inline.} =
 proc blendRow(y, x, n: int; m: ptr UncheckedArray[uint8]; col: uint32) {.inline.} =
   ## (`n` pixels of row `y` from `x` mixed with `col` by the coverages `m`)
   if n <= 0: return
+  let col = col or 0xFF000000'u32
   let fp = fbPtr()
   let row = y * fbW
   when kitSimd: blendMaskRow(addr fp[row + x], addr m[0], n, col, nil)
@@ -2465,9 +2529,14 @@ proc rasterBitmap(c: Cmd) =
   if cl.w <= 0 or cl.h <= 0 or b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
   let fp0 = fbPtr()
   if dw == b.w and dh == b.h and b.opaque:
-    # one bitmap pixel to one screen pixel: rows copied
+    # one bitmap pixel to one screen pixel: rows copied (on a clear frame, opaque: a picture
+    # said to be may have its alpha bytes unset)
     for y in cl.y ..< cl.y + cl.h:
-      copyMem(addr fp0[y * fbW + cl.x], unsafeAddr b.px[(y - dy) * b.w + (cl.x - dx)], cl.w * 4)
+      if transparentFrame:
+        let sp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[(y - dy) * b.w + (cl.x - dx)])
+        for i in 0 ..< cl.w: fp0[y * fbW + cl.x + i] = sp[i] or 0xFF000000'u32
+      else:
+        copyMem(addr fp0[y * fbW + cl.x], unsafeAddr b.px[(y - dy) * b.w + (cl.x - dx)], cl.w * 4)
     return
   let fp = fbPtr()
   let bp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
@@ -2502,7 +2571,7 @@ proc rasterBitmap(c: Cmd) =
     for i in 0 ..< cl.w:
       let p = bp[src + int(xs[i])]
       let a = p shr 24
-      if a == 255: fp[row + i] = p and 0xFFFFFF'u32
+      if a == 255: fp[row + i] = p
       elif a != 0: fp[row + i] = blend(fp[row + i], p, a)
 
 proc rasterAnts(c: Cmd) =
@@ -2523,7 +2592,7 @@ proc rasterAnts(c: Cmd) =
     for y in max(y0, clip.y - oy) ..< min(y1, clip.y + clip.h - oy):
       let row = (oy + y) * fbW + ox
       for x in max(x0, clip.x - ox) ..< min(x1, clip.x + clip.w - ox):
-        fp[row + x] = if ((x + y + ph) and 7) < 4: 0'u32 else: 0xFFFFFF'u32
+        fp[row + x] = if ((x + y + ph) and 7) < 4: 0xFF000000'u32 else: 0xFFFFFFFF'u32
     i += 4
 
 proc rasterChecker(c: Cmd) =
@@ -2534,8 +2603,8 @@ proc rasterChecker(c: Cmd) =
   let ox = int(cast[int32](imgArena[c.a + 4]))
   let oy = int(cast[int32](imgArena[c.a + 5]))
   let cell = max(1, c.mag.int)
-  let c0 = imgArena[c.a + 6]
-  let c1 = imgArena[c.a + 7]
+  let c0 = imgArena[c.a + 6] or 0xFF000000'u32
+  let c1 = imgArena[c.a + 7] or 0xFF000000'u32
   let fp = fbPtr()
   for y in clip.y ..< clip.y + clip.h:
     let ry = floorDiv(y - oy, cell)
@@ -2606,7 +2675,8 @@ var
 
 proc rasterTurned(c: Cmd) =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
-  ## its four nearest, its edges soft)
+  ## its four nearest -- or the nearest, not smooth --, its edges soft. Each row only where the
+  ## picture is, stepped along it: 0.87)
   let b = frameBitmaps[c.b]
   let t = turnedOf(c)
   let d = intersect(devClip(c.r), devClip(c.clip))
@@ -2615,39 +2685,76 @@ proc rasterTurned(c: Cmd) =
   let kx = t.w / float32(b.w)            # (device pixels per picture pixel)
   let ky = t.h / float32(b.h)
   let al = uint32(c.mag)
+  let nearest = (c.flags and 1) != 0
+  let hw = t.w / 2 + 0.5
+  let hh = t.h / 2 + 0.5
   for y in d.y ..< d.y + d.h:
     let fy = float32(y) + 0.5 - t.cy
-    for x in d.x ..< d.x + d.w:
-      let fx = float32(x) + 0.5 - t.cx
-      # (back into the picture: turned the other way, then its own pixels)
-      let lx = fx * t.co + fy * t.si
-      let ly = -fx * t.si + fy * t.co
+    # (the row's span inside the picture: |lx| <= hw and |ly| <= hh, both straight in x)
+    var lo = float32(d.x) + 0.5 - t.cx
+    var hi = float32(d.x + d.w - 1) + 0.5 - t.cx
+    template within(k, c0, lim: float32) =
+      # k * fx + c0 in -lim .. lim
+      if abs(k) < 1e-6:
+        if abs(c0) > lim: lo = 1; hi = 0
+      else:
+        let e1 = (-lim - c0) / k
+        let e2 = (lim - c0) / k
+        lo = max(lo, min(e1, e2))
+        hi = min(hi, max(e1, e2))
+    within(t.co, fy * t.si, hw)
+    within(-t.si, fy * t.co, hh)
+    if lo > hi: continue
+    let x0 = max(d.x, int(floor(lo + t.cx - 0.5)))
+    let x1 = min(d.x + d.w - 1, int(ceil(hi + t.cx - 0.5)))
+    var fx = float32(x0) + 0.5 - t.cx
+    var lx = fx * t.co + fy * t.si
+    var ly = -fx * t.si + fy * t.co
+    let row = y * fbW
+    for x in x0 .. x1:
       let ex = t.w / 2 - abs(lx)           # (how far in from its edges, device pixels)
       let ey = t.h / 2 - abs(ly)
-      if ex <= -0.5 or ey <= -0.5: continue
-      let u = (lx + t.w / 2) / kx - 0.5
-      let v = (ly + t.h / 2) / ky - 0.5
-      let i0 = clamp(int(floor(u)), 0, b.w - 1)
-      let j0 = clamp(int(floor(v)), 0, b.h - 1)
-      let i1 = min(i0 + 1, b.w - 1)
-      let j1 = min(j0 + 1, b.h - 1)
-      let tx = uint32(clamp(int((u - floor(u)) * 256), 0, 256))
-      let ty = uint32(clamp(int((v - floor(v)) * 256), 0, 256))
-      let q00 = b.px[j0 * b.w + i0]
-      let q10 = b.px[j0 * b.w + i1]
-      let q01 = b.px[j1 * b.w + i0]
-      let q11 = b.px[j1 * b.w + i1]
-      let col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
-      var a = if b.opaque: 255'u32
-              else:
-                let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
-                let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
-                (a0 * (256 - ty) + a1 * ty) shr 16
-      let edge = min(clamp(ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
-      a = uint32(float32(a * al div 255) * edge)
-      if a == 0: continue
-      let i = y * fbW + x
-      p[i] = if a >= 255: col else: blend(p[i], col, a)
+      if ex > -0.5 and ey > -0.5:
+        let u = (lx + t.w / 2) / kx - 0.5
+        let v = (ly + t.h / 2) / ky - 0.5
+        var col: uint32
+        var a: uint32
+        if nearest:
+          let q = b.px[clamp(int(v + 0.5), 0, b.h - 1) * b.w + clamp(int(u + 0.5), 0, b.w - 1)]
+          col = q
+          a = if b.opaque: 255'u32 else: q shr 24
+        else:
+          let fu = floor(u)
+          let fv = floor(v)
+          let i0 = clamp(int(fu), 0, b.w - 1)
+          let j0 = clamp(int(fv), 0, b.h - 1)
+          let i1 = min(i0 + 1, b.w - 1)
+          let j1 = min(j0 + 1, b.h - 1)
+          let tx = uint32(clamp(int((u - fu) * 256), 0, 256))
+          let ty = uint32(clamp(int((v - fv) * 256), 0, 256))
+          let q00 = b.px[j0 * b.w + i0]
+          let q10 = b.px[j0 * b.w + i1]
+          let q01 = b.px[j1 * b.w + i0]
+          let q11 = b.px[j1 * b.w + i1]
+          if b.opaque: a = 255
+          else:
+            if ((q00 or q10 or q01 or q11) shr 24) == 0:
+              lx += t.co
+              ly -= t.si
+              continue                       # (all four clear: nothing here)
+            let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
+            let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
+            a = (a0 * (256 - ty) + a1 * ty) shr 16
+          col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+        if ex < 0.5 or ey < 0.5:
+          let edge = min(clamp(ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
+          a = uint32(float32(a * al div 255) * edge)
+        elif al < 255: a = a * al div 255
+        if a > 0:
+          let i = row + x
+          p[i] = if a >= 255: col or 0xFF000000'u32 else: blend(p[i], col, a)
+      lx += t.co
+      ly -= t.si
 
 proc cmdBox(c: Cmd): Rect =
   ## The logical rectangle command `c` can touch.
@@ -2662,6 +2769,28 @@ proc cmdBox(c: Cmd): Rect =
     intersect(rect(min(c.r.x, c.r.w), min(c.r.y, c.r.h), abs(c.r.w - c.r.x) + 1,
                    abs(c.r.h - c.r.y) + 1), c.clip)
   else: intersect(c.r, c.clip)
+
+
+proc flatUnder*(r: Rect; c: var Color; before = -1): bool =
+  ## Nothing but one flat color is under `r` so far this frame -- its blur would be that color,
+  ## so a pane of glass over it needs no blur (0.87: a card on a plain page, the glass of a
+  ## floating window over nothing). `c` the color: the window's own where nothing is drawn, none
+  ## (no alpha) in a window clear there (`transparentFrame`). `before`: only the current layer's
+  ## commands before that mark (`cmdMark`) count -- what is drawn on the pane came first.
+  var base = if transparentFrame: 0xFF000000'u32 else: clearColor   # (0xFF000000: clear)
+  for l in 0 .. curLayer:
+    let n = if l == curLayer and before >= 0: min(before, layers[l].len) else: layers[l].len
+    for ci in 0 ..< n:
+      let cmd = layers[l][ci]
+      let b = cmdBox(cmd)
+      if b.w <= 0 or b.h <= 0 or not intersects(b, r): continue
+      if cmd.kind != ckFill: return false
+      if cmd.r.x <= r.x and cmd.r.y <= r.y and cmd.r.x + cmd.r.w >= r.x + r.w and
+         cmd.r.y + cmd.r.h >= r.y + r.h: base = cmd.color       # (it covers it all)
+      elif cmd.color != base: return false
+  c = if base == 0xFF000000'u32: Color()
+      else: color(uint8(base shr 16), uint8(base shr 8), uint8(base))
+  true
 
 proc rasterCmd(c: Cmd): bool =
   ## One command drawn in `bandClip`; true for a system-font text (drawn
@@ -2804,22 +2933,24 @@ proc cornerRects(dr: Rect; rad: float32; inside: Rect): array[4, Rect] =
   result[2] = intersect(rect(dr.x, dr.y + dr.h - hb, wl, hb), inside)
   result[3] = intersect(rect(dr.x + dr.w - wr, dr.y + dr.h - hb, wr, hb), inside)
 
-proc boxLine(p: ptr UncheckedArray[uint32]; step, n, hs: int) =
+proc boxLine(p: ptr UncheckedArray[uint32]; step, n, hs: int; withAlpha: static bool) =
   ## (a row or a column of `blurSmall`, `n` pixels `step` apart: each the average of the
-  ## 2 `hs` + 1 round it, the ends taken again past them)
+  ## 2 `hs` + 1 round it, the ends taken again past them; a clear frame's alpha too)
   if n <= 1: return
   if blurTmp.len < n: blurTmp.setLen(n)
   for k in 0 ..< n: blurTmp[k] = p[k * step]
-  var r, g, b: int
+  var r, g, b, al: int
   template take(k, s: int) =
     let q = blurTmp[clamp(k, 0, n - 1)]
     r += s * int((q shr 16) and 255)
     g += s * int((q shr 8) and 255)
     b += s * int(q and 255)
+    when withAlpha: al += s * int(q shr 24)
   for k in -hs .. hs: take(k, 1)
   let w = 2 * hs + 1
   for k in 0 ..< n:
     p[k * step] = (uint32(r div w) shl 16) or (uint32(g div w) shl 8) or uint32(b div w)
+    when withAlpha: p[k * step] = p[k * step] or (uint32((al + w div 2) div w) shl 24)
     take(k + hs + 1, 1)
     take(k - hs, -1)
 
@@ -2841,7 +2972,7 @@ proc shrinkBlur(px: ptr UncheckedArray[uint32]; stride: int; src: Rect; rd: int;
     for i in 0 ..< sw:
       let x0 = src.x + i * f
       let x1 = min(src.x + src.w, x0 + f)
-      var r, g, b: uint32
+      var r, g, b, al: uint32
       for y in y0 ..< y1:
         let row = y * stride
         for x in x0 ..< x1:
@@ -2849,13 +2980,21 @@ proc shrinkBlur(px: ptr UncheckedArray[uint32]; stride: int; src: Rect; rd: int;
           r += (q shr 16) and 255
           g += (q shr 8) and 255
           b += q and 255
+          al += q shr 24
       let n = uint32(max(1, (y1 - y0) * (x1 - x0)))
-      blurSmall[j * sw + i] = ((r div n) shl 16) or ((g div n) shl 8) or (b div n)
+      blurSmall[j * sw + i] = (((al + n div 2) div n) shl 24) or ((r div n) shl 16) or
+                              ((g div n) shl 8) or (b div n)
   let hs = max(1, (rd - f + (3 * f) div 2) div (3 * f))
   let p = cast[ptr UncheckedArray[uint32]](addr blurSmall[0])
+  # (a clear frame's alpha blurred with its colors: they are premultiplied)
+  let withAlpha = transparentFrame
   for pass in 0 ..< 3:
-    for j in 0 ..< sh: boxLine(cast[ptr UncheckedArray[uint32]](addr p[j * sw]), 1, sw, hs)
-    for i in 0 ..< sw: boxLine(cast[ptr UncheckedArray[uint32]](addr p[i]), sw, sh, hs)
+    for j in 0 ..< sh:
+      if withAlpha: boxLine(cast[ptr UncheckedArray[uint32]](addr p[j * sw]), 1, sw, hs, true)
+      else: boxLine(cast[ptr UncheckedArray[uint32]](addr p[j * sw]), 1, sw, hs, false)
+    for i in 0 ..< sw:
+      if withAlpha: boxLine(cast[ptr UncheckedArray[uint32]](addr p[i]), sw, sh, hs, true)
+      else: boxLine(cast[ptr UncheckedArray[uint32]](addr p[i]), sw, sh, hs, false)
 
 proc smallAt(k, f, n: int): tuple[i0, i1: int; t: uint32] {.inline.} =
   ## (device pixel `k` from a blur's start: the two small pixels it is between, how far)
@@ -2935,7 +3074,7 @@ proc drawRegion(d: Rect; band, item: int): bool =
   ## system-font text is there.
   bandClip = d
   let p = fbPtr()
-  let cc = clearColor
+  let cc = if transparentFrame: 0'u32 else: clearColor or 0xFF000000'u32   # (a clear window: clear)
   # (what a later fill or opaque picture paints over is not drawn: going back from the last
   # command, each fill or picture hidden whole by one after it is left out, a big fill drawn
   # only where it shows -- and the clearing, when one paints all of `d`; the same pixels. Only
@@ -3183,7 +3322,8 @@ proc tileRuns(force: var bool; result: var seq[Rect]) =
       eachTile(d, t):
         mix(tileSalt[t], b.stamp)
   tileHash.setLen(n)
-  for t in 0 ..< n: tileHash[t] = (clearColor.uint64 * 31 + t.uint64) xor tileSalt[t]
+  let clearKey = clearColor.uint64 * 31 + (if transparentFrame: 0x9E3779B97F4A7C15'u64 else: 0)
+  for t in 0 ..< n: tileHash[t] = (clearKey + t.uint64) xor tileSalt[t]
   barriers.setLen(0)
   for l in 0 ..< MaxLayers:
     cmdDev[l].setLen(layers[l].len)
@@ -3233,6 +3373,15 @@ proc tileRuns(force: var bool; result: var seq[Rect]) =
             if not tileWant[t]:
               tileWant[t] = true
               more = true
+  if frameShown.w > 0:
+    # (a floating window shows only part of its picture: the tiles outside it are not drawn,
+    # and keep what they had for when they come into sight)
+    for ty in 0 ..< ny:
+      for tx in 0 ..< nx:
+        if not intersects(rect(tx * TileW, ty * BandH, TileW, BandH), frameShown):
+          let t = ty * nx + tx
+          tileWant[t] = false
+          tileHash[t] = shownTiles[t]
   # the tiles to draw, in runs along each row of tiles; whole rows together
   for ty in 0 ..< ny:
     var tx = 0
@@ -3419,53 +3568,12 @@ proc forgetBlurs(all = false) =
       gl.deleteTextures(1, addr id)
     blurKept.del key
 
-var clearDark: seq[uint32]        ## (`clearFrame`'s pass on black)
-
-proc clearFrame() =
-  ## (the frame drawn twice, on black and on white, into `fbMem` as premultiplied ARGB, and sent)
-  let all = rect(0, 0, fbW, fbH)
-  let sRuns = frameRuns
-  frameRuns = @[all]
-  proc pass(back: uint32) =
-    for i in 0 ..< fbW * fbH: fbMem[i] = back
-    bandClip = all
-    cpuMasks.setLen(0)
-    let s = max(1, pxScale)
-    for l in 0 ..< MaxLayers:
-      for c in layers[l]:
-        if c.kind in {ckBlur, ckMaskSave, ckMaskCut}:
-          let d = intersect(intersect(devBox(c), rect(c.clip.x * s, c.clip.y * s, c.clip.w * s,
-                                                       c.clip.h * s)), all)
-          if d.w > 0 and d.h > 0: cpuBarrier(c, d)
-        else: discard rasterCmd(c)
-    bandClip = all
-  pass(0x000000'u32)
-  clearDark.setLen(fbW * fbH)
-  for i in 0 ..< fbW * fbH: clearDark[i] = fbMem[i]
-  pass(0xFFFFFF'u32)
-  for i in 0 ..< fbW * fbH:
-    let k = clearDark[i]
-    let w = fbMem[i]
-    let diff = int((w shr 16) and 255) - int((k shr 16) and 255) + int((w shr 8) and 255) -
-               int((k shr 8) and 255) + int(w and 255) - int(k and 255)
-    let a = uint32(clamp(255 - (diff + 1) div 3, 0, 255))
-    # (on black the color is already times its alpha: premultiplied as it is)
-    var r = (k shr 16) and 255
-    var g = (k shr 8) and 255
-    var b = k and 255
-    if r > a: r = a
-    if g > a: g = a
-    if b > a: b = a
-    fbMem[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
-  frameRuns = sRuns
-  send(all)
-  refresh()
-
 proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver
   ## call -- when the frame is the one already on screen; otherwise only
   ## the tiles that changed are drawn and sent.
-  if not force and frameHash == shownHash and devW == fbW and devH == fbH and not screenPick.want:
+  if not force and frameHash == shownHash and devW == fbW and devH == fbH and not screenPick.want and
+     frameShown == shownBefore:
     return false
   var force = force
   if blurKept.len > 0: forgetBlurs()
@@ -3473,13 +3581,21 @@ proc present*(devW, devH: int; force: bool): bool =
     fbW = max(1, devW)
     fbH = max(1, devH)
     force = true
-  # with the GPU when there is one (tried once; the CPU's framebuffer is
-  # then not needed)
+  if frameShown != shownBefore:
+    # (the part shown changed: what comes into sight drawn)
+    shownBefore = frameShown
+    force = true
+  # with the GPU when there is one (tried once -- again when it was lost --; the CPU's
+  # framebuffer is then not needed)
+  if gpuRetryIn > 0:
+    dec gpuRetryIn
+    if gpuRetryIn == 0: gpuTried = false
   if not drawingExtra and not gpuTried and gpuWanted != gmCpu and gpuRelays.startGpu != nil:
     if startGpu():
       fb = @[]
       fbMem = nil
       fbSurface = false
+      force = true
   if gpuOn and not drawingExtra:
     if gpuRelays.gpuReady != nil and not gpuRelays.gpuReady():
       return false                  # (no surface now: in the background)
@@ -3487,8 +3603,15 @@ proc present*(devW, devH: int; force: bool): bool =
     if gpuPresent(force, shown):
       shownHash = frameHash
       return shown
-    # (the context was lost: the CPU draws from now on)
+    # (the context or the window's surface was lost -- a floating window's picture moved to its
+    # own surface --: the CPU draws this frame, and the GPU is started again a few frames on;
+    # three losses in a row, and the CPU draws from then on)
     stopGpu()
+    force = true
+    if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
+    if gpuLosses < 3:
+      inc gpuLosses
+      gpuRetryIn = 8
   # the window's own pixels when the driver lends them (nothing copied on
   # the way to the screen), else a buffer of our own
   let lent = if unitPx == 1 and surfaceRelays.lockSurface != nil and surfaceWanted and
@@ -3510,12 +3633,6 @@ proc present*(devW, devH: int; force: bool): bool =
       tilesX = 0
       force = true
     fbMem = cast[ptr UncheckedArray[uint32]](addr fb[0])
-  if transparentFrame and not fbSurface:
-    # (a window that shows what is behind it, drawn by the CPU: the whole frame on black and on
-    # white -- how much the two differ is how clear each pixel is --, sent with its alpha)
-    clearFrame()
-    shownHash = frameHash
-    return true
   tileRuns(force, frameRuns)
   template runs: untyped = frameRuns
   let nx = tilesX

@@ -12,7 +12,7 @@ package and its module are called `retroui`: `nimble install retroui`, `import r
 **Every platform, a look for each.** On a computer an app comes up in
 Windows 3.1's look (Classic); on a phone or a tablet (Android, iOS) in iOS 6's
 glossy look (Gloss), light or dark as the phone is. Neither is the only one:
-four looks -- Classic, Glass, Matte and Gloss -- go with any of 35 color
+three looks -- Classic, Glass and Gloss -- go with any of 33 color
 schemes, and the user picks them in the app's Appearance settings
 (`appearanceSettings`), the developer with `uiLook` and `theme`. The phone
 controls take the scheme's colors -- their bars, the status bar over them,
@@ -344,7 +344,7 @@ follow the phone's dark theme by themselves, changing over when it does
 scheme turns it off). An app's own theme stays as it is. `RETRO_SYSTEM_DARK=1` (or `0`)
 says the system is dark (or light) on any system, for a test or a screenshot.
 
-**Appearance as a phone's settings.** With touch sizes in Glass, Matte or
+**Appearance as a phone's settings.** With touch sizes in Glass or
 Gloss, `appearanceSettings` draws its rows in groups, as phones had their
 settings: Look, Color scheme and Light or dark as the system; the sizes with -
 and +; the font. A choice is a row with the chosen one at its end; a tap shows
@@ -362,10 +362,7 @@ for a part of the window -- gives the bars, the status bar, the tab bar, the
 side menu, a group's face, corners and lines, a row's words, value and height
 colors and sizes of the app's own; what is left out stays the look's.
 
-**Matte and Gloss.** Two more looks, at the same sizes. `lookMatte` is
-flat and sharp: one color a face with a thin line round it, small
-corners, the highlight a clear blue under title bars and round the field
-that has the keys. `lookGloss` is glossy, as phones drew their controls in
+**Gloss.** One more look, at the same sizes. `lookGloss` is glossy, as phones drew their controls in
 2012 -- iOS 6's parts measured one by one and drawn in code: light gray
 buttons with a shine on their top half (the default one blue), fields cut
 into the window, navigation and tool bars in steel blue with their
@@ -375,11 +372,13 @@ sheet's buttons in their wells, the wheels' drums under a lavender band,
 chips as tokens, the window's pinstripes if you want them (`glossPinstripes`), a thin
 progress bar, the stepper in one piece, popovers in a dark frame, menus
 that open as popover lists -- its bars and blue parts in the hue of
-whatever color scheme you pick. Each has a light and a dark scheme of its own
-(Matte Light, Matte Dark, Gloss Light, Gloss Dark), and Gloss a third:
+whatever color scheme you pick. It has a light and a dark scheme of its own
+(Gloss Light, Gloss Dark), and a third:
 Gloss Onyx, black with a crimson highlight, its tab bar a capsule of black
 gloss floating over the window and its buttons pills of black gloss; a
-control of your own asks `matteLook()`, `glossLook()` or `glossOnyx()`.
+control of your own asks `glossLook()` or `glossOnyx()`. (The Matte look is gone since 0.87:
+`lookMatte`, `MatteLight` and `MatteDark` are Glass's, deprecated, and a look or scheme kept as
+Matte comes back as Glass.)
 
 **Surfaces: frosted glass, shadows, masks.** `surface frostedSurface(): ...`
 is a panel of frosted glass over whatever is under it -- a photo, a map --
@@ -627,15 +626,16 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   chooses the word, on a list's row that row --, what a finger chose in a
   text box has a handle at each end to drag, and a held-then-moved
   finger drags items. Hover effects appear only for a real mouse; Glass
-  and Matte light text boxes, check boxes and radio buttons under it.
+  and Gloss light text boxes, check boxes and radio buttons under it.
 - **Looks.** The 3.1 look (bevels, X check boxes, navy selections, group
-  boxes, bold menus) in thirty-five color schemes (`builtinThemes`:
+  boxes, bold menus) in thirty-six color schemes (`builtinThemes`:
   Classic, Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper,
   High Contrast, High Contrast White, Midnight, Emerald, Rose, Slate,
   Mahogany, Amber, Green Screen, ten made for a phone's screen, from
   white to dark: Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset,
   Graphite, Dusk, Night Notes, a light and a dark one for each of the
-  Glass, Matte and Gloss looks, and Gloss Onyx), or your own `Theme` (`ui.theme = Dark`).
+  Glass and Gloss looks, Gloss Onyx, and Cheddar, Twilight and Tangerine),
+  or your own `Theme` (`ui.theme = Dark`).
   While the system asks for high contrast the app is in High Contrast (or
   High Contrast White in a light system), the user's own colors back when
   it no longer does (`followSystemContrast`); and a desktop app's window
@@ -662,7 +662,7 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
 - **Content larger than its place scrolls**, with the standard 3.1 scroll
   bar: the window's page (both ways), dialogs, panes, lists, grids, MDI
   windows, the details pane. A finger drags the content too; on a touch
-  screen in Glass, Matte and Gloss the bar is a thin line over the content,
+  screen in Glass and Gloss the bar is a thin line over the content,
   shown while it moves and fading a second after, as phones show it
   (`overlayBars`; `scrollBarFor(..., overlay = false)` keeps the bar for a
   view a finger doesn't move, as the terminal does).
@@ -712,7 +712,9 @@ if button("Save", glyphPic(nfSave), blIconOnly): saveIt()
 Drawing your own: `canvas(w, h)` gives a rectangle to draw into with
 `fill`, `box`, `hline`, `vline`, `line`, `text`, `image`, `drawBitmap`
 and the smooth shapes `disc`, `ring`, `roundRect`, `polygon`,
-`thickLine`, `pieSlice`; `canvas2d` adds the whole HTML5 Canvas API.
+`thickLine`, `pieSlice`; `canvas2d` adds the whole HTML5 Canvas API, and what
+Qt's Canvas Painter adds to it (`drawBoxShadow`, `createBoxGradient`, `circle`,
+`ellipseRect`, paths from SVG path data).
 
 ## Layout
 
@@ -1795,6 +1797,19 @@ app "Files", 900, 600:
 - `runJobDialog(job, "Copying")`: runs a file job with its progress box
   and asks "Replace / Keep both / Skip"; `propertiesDialog`; `filePicker`.
 - `fileGlyph`, `fileIcon`: an icon and a color for each kind of file.
+- `quickLook(folder, open)`, `quickLookKey()`: Space shows the file large
+  over the window, Left and Right go through the folder with it open.
+- Colour tags (`retroui/files`): `fileTags`, `setFileTags`, `taggedFiles`
+  -- kept with the file in Linux's `user.xdg.tags` and the Finder's own,
+  else in the kit's list --; the list draws them as dots, `tagPicker`
+  picks them, `tagItems` tags the selection.
+- Checksums (`retroui/digest`): CRC-32, MD5, SHA-1, SHA-256, SHA-512 in
+  one reading of a file on a thread (`newFileHashJob`), `sameHash` for one
+  pasted; `propertiesDialog` has them. `FileJob.verify` reads each copy
+  back.
+- `retroui/textfold`: `foldedText`, `foldedHas` -- the filter and the
+  search find names as people type them ("sarki" finds "Şarkı", Arabic
+  with or without its marks). `typedPath`: `~`, `$NAME`, `%NAME%`.
 - `fileList` views: `fvDetails`, `fvTiles` (icon, name, kind, size) and
   `fvIcons` at any `iconSize`; Ctrl + the wheel reports `ev.zoom` so the
   app can step through sizes. Hovering a row highlights it, and after a
@@ -1860,7 +1875,7 @@ toast("Copied 12 items", title = "Files")    # a yellow Windows 95 balloon
 ### Retro Files
 
 `examples/filemanager.nim` (about 2,100 lines: the rest is the toolkit's)
-is **Retro Files 3.7.1**, a complete file manager in the manner of the Windows 98
+is **Retro Files 3.8.0**, a complete file manager in the manner of the Windows 98
 Explorer -- the Standard Buttons with their labels under the icons (View >
 Toolbars > Text Labels), the Address bar, View as Web Page (the folder's
 name large and the selection described at the left), Large and Small icons,
@@ -1902,6 +1917,17 @@ Select Matching, Duplicate, Open Terminal Here, open with and share, a Settings 
 the font -- FreeSans, FreeSerif, FreeMono, the system's or a font file --, smooth scrolling, thumbnails,
 preview, single tap, confirm delete, start folder, Termux access), an
 About box that fits any screen, mouse hover, and settings that stick.
+
+New in 3.8, what [rustyfiles](https://github.com/gelenmedya/rustyfiles) does well, in the kit:
+**Quick Look** -- Space shows the file large, Left and Right go through the folder with it open
+(`quickLook`); **colour tags**, the Finder's seven, kept with the file where the system keeps
+them (Linux's `user.xdg.tags`, the Finder's own) and in the kit's list elsewhere -- dots after a
+name, File > Tags, Go > Tagged, Properties (`fileTags`, `setFileTags`, `taggedFiles`,
+`tagPicker`); **checksums** in Properties -- CRC-32, MD5, SHA-1, SHA-256, SHA-512 on a thread,
+with a box to paste one into and compare (`retroui/digest`); Folder Sizes as a **map** of
+rectangles; File > Reopen Closed Tab (Ctrl+Shift+T), Copy as Path (Ctrl+Shift+C); copies **read
+back** to check them (Folder Options > Work: `FileJob.verify`); and names found as people type
+them -- "sarki" finds "Şarkı", Arabic with or without its marks (`retroui/textfold`).
 
 New in 3.5: an app's package (.apk) opens to its icon, name, version,
 package, the Android versions it runs on, its permissions, activities and
@@ -2189,7 +2215,7 @@ preview, Properties and Message Source, Find Message, Search Folders,
 Unsubscribe, Block Sender, Ignore Conversation, My Templates, the new-mail
 sound; on a phone in the 3.1 look,
 swipe a message right to archive it, left to delete it, hold one to choose
-several, pull to refresh. On a phone or a tablet in Glass, Matte or Gloss
+several, pull to refresh. On a phone or a tablet in Glass or Gloss
 (a phone starts in Gloss) it is a phone's mail as 2012 drew it: Mailboxes
 with each inbox's unread, a folder's messages with their blue dots, one
 message with "3 of 9" and its arrows, names in capsules, sheets for Flag,
@@ -2702,7 +2728,8 @@ JPEGs and saves PNGs eight or sixteen pixels at a time (`retroui/simdkit`: a JPE
 times sooner, a PNG saved 1.4 times sooner, the same bytes). The engine for all of it is the
 kit's (`retroui/photobook`, `retroui/textengine`, `retroui/imagetrace`, `retroui/photovector`,
 `retroui/layouttemplates`, `retroui/infographics`, `retroui/liveshapes`, `retroui/idml`,
-`retroui/preflight`, `retroui/booklists`, `retroui/hyphenate`, `retroui/textsearch`,
+`retroui/preflight`, `retroui/booklists`, `retroui/hyphenate`, `retroui/textsearch` (its
+Arabic folding in `retroui/textfold`),
 `retroui/datamerge`, `retroui/perspectivegrid`, `retroui/pathbrush`, `retroui/photoblurs`,
 `retroui/pathtools`, `retroui/liveeffects`, `retroui/hijri`, `retroui/simd`, `retroui/inks`,
 `retroui/photoseps`, `retroui/mathtype`, `retroui/flexlayout`, `retroui/publish`,
@@ -2975,7 +3002,7 @@ blocks encrypted DNS by the server's name, the VPN sends its TLS hello in
 pieces (or connects by address with no name); it goes on to another server
 when one stops answering, says why each lookup failed, and keeps a block
 list of names answered on the phone (`!name` an exception). Since 1.6 a
-phone in the Glass, Matte or Gloss look gets a phone app's design: a tab
+phone in the Glass or Gloss look gets a phone app's design: a tab
 bar (DNS, Servers, Favourites, More), a navigation bar, pages that slide
 in, the servers in rows in groups with a switch for the VPN -- in Gloss,
 the look its APK starts in, as phone apps were drawn in 2012. On a tablet
@@ -3201,7 +3228,10 @@ and `videoFrames` read a video's pictures; `beginVideo`, `addFrame` and
 
 What the other apps play is `mediaSessions()` (`retroui/mediasession`): each
 app's title, artist, album, where it is, whether it plays, and its buttons --
-`pressSession(s, mkPlayPause)`, `pressSessionAction`, `sessionArt`. On
+`pressSession(s, mkPlayPause)`, `pressSessionAction`, `sessionArt` -- and their volume
+(`setSessionVolume`), the playing app's icon (`sessionAppIcon`), their own buttons' icons
+(`sessionActionIcon`), the app brought up (`openSessionApp`), and where they are between reads
+(`sessionPositionNow`, from their speed and when they were read). On
 Android the user gives the app "Notification access" once (`canSeeSessions`,
 `askToSeeSessions`; retroapk adds the listener); on Linux and BSD it reads the
 MPRIS players.
@@ -3312,7 +3342,43 @@ without its picture, so nothing is shown stretched; `setFloatOnly` keeps
 the app a floating window (`retroapk --float-only`: its activity is never
 seen). `setTransparentWindow` makes the window clear where the app draws
 nothing: Android, Wayland, Windows, macOS, and X11 with a compositor (asked
-before the window opens).
+before the window opens). A close box: `hideFloating()` takes it away for
+now, the app running on behind the others, and `showFloating()` brings it
+back; while it is hidden or the phone's screen is dark the kit runs no
+frames by the clock. A pane of the glass material over nothing of the
+app's own there shows the other apps through it tinted, not blurred -- on
+Android 12 and later the system blurs them when asked (`setFloatingBlur`,
+before it floats). A clear floating window is drawn by the GPU where there
+is one, by the CPU in one pass with its real alpha otherwise, only what
+changed and only the part the window shows.
+
+For an app that draws much of itself: `drawBitmapRound(b, cx, cy, r,
+angle)` (a picture cut into a disc once, turned -- a record's label),
+`marqueeText(r, text)` (a line that glides when it doesn't fit), `ui.dt`
+(seconds since the last frame), and a picture on a `buttonAt` takes the
+button style, in its ink.
+
+## The hardware, the desktop, the user's own data
+
+Three modules with one shape -- `canX()`, `askX()` where the user allows
+it, then the call (docs/system.md has what works where):
+
+```nim
+import retroui/[hardware, shell, personal]
+if canTorch(): setTorch(true)
+setVolume(0.5)
+addRecentFile(path)
+setDockMenu(["New Window"])
+if contactsAllowed() == paAsk: askContacts()
+for p in photos(20): show(photoPicture(p, 160))
+```
+
+`retroui/hardware`: the torch, the screen's brightness, the volume, NFC,
+Bluetooth, the sensors, the screen on and locked, saving power.
+`retroui/shell`: the kinds of file the app opens, the files it was opened
+with, recent files, a menu on its icon in the Dock or the launcher, the
+power it runs on. `retroui/personal`: the user's contacts, calendar and
+photos.
 
 ## The system's features
 
@@ -4094,7 +4160,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_downloads` | `downloadFile` against a server of its own (`tests/dlmock.py`), on every system -- WinHTTP on Windows, no program started: a file whole, a redirect, a 404, a download gone on with from its part, no server, `stopDownload`; on the thread that draws, the busy box ticking while it waits and its Cancel ending it |
 | `test_tray` | the tray icon on Linux: the app's StatusNotifierItem on a bus of the test's own, registered with a stand-in tray, its title, picture and menu as a tray reads them, a click and a menu item coming back as events, the icon gone with a frame without it |
 | `test_grow` | Grow without a window: the plan's numbers, the main button at the page's foot, the result's timeline played to its end (every bar risen, the coin, the goal felt), Back |
-| `test_looks` | what a control takes to look different: the accent button, a text style and a height for buttons and number boxes, groups with a title strip, options in boxes, the gauge in bands and the range bar, a tool bar's line and space, `withTheme` and `withTextStyle`; Gloss's bars in the scheme's colors (Gloss Dark's black, Dusk's purple), the status bar darker than the top bar, `MobileStyle`'s own colors and `withMobileStyle` -- and the 35 colour schemes, each one's text readable (4.5 to 1) on its window, fields, buttons and highlight; the Glass, Matte and Gloss looks, each with its own schemes (a button's corners rounded off, a check box and a switch that are on in the highlight; Classic in the high-contrast schemes); a font list's order (the fonts used last, then A to Z); docs/customizing.md's own samples |
+| `test_looks` | what a control takes to look different: the accent button, a text style and a height for buttons and number boxes, groups with a title strip, options in boxes, the gauge in bands and the range bar, a tool bar's line and space, `withTheme` and `withTextStyle`; Gloss's bars in the scheme's colors (Gloss Dark's black, Dusk's purple), the status bar darker than the top bar, `MobileStyle`'s own colors and `withMobileStyle` -- and the 36 colour schemes, each one's text readable (4.5 to 1) on its window, fields, buttons and highlight; the Glass and Gloss looks, each with its own schemes (a button's corners rounded off, a check box and a switch that are on in the highlight; Classic in the high-contrast schemes); a font list's order (the fonts used last, then A to Z); docs/customizing.md's own samples |
 | `test_bmi` | BMI Studio without a window: the numbers in both unit systems (classed as shown), Calculate BMI the default button in the accent colour, another scheme taken by the bands and the button, a phone's layout |
 | `test_hangwatch` | the table of a program's procs read and a place in the program named by it (a Windows window that stops answering writes the procs its thread is in); no watch elsewhere |
 | `test_photobook`, `test_photobookapp` | text that keeps out of holes (lines on both sides on one baseline, columns), Text Wrap in a document (box, shape, jump, sides, undo, saved), page numbers in text, books: sides and margins bound either way, numbers in every style, master pages that follow, masters based on masters (the other's layers under their own, on the master too, never round, saved, let go), text through added pages (every word once), the book's file and PDF, damaged books refused; Retro Atelier's books headless: pages turned, masters, a number typed in, Autoflow, Text Wrap, save and open, the workspaces, the Move tool's box; snapping to a page's margins, columns and baseline grid, text on the grid following Document Setup; New Drawing and New Book, Image Trace, Convert to Shape and Make Blend in the app; export by pages and spreads (PDF, JPEG, PNG, a range); tables, charts, maps, Fitting and Frame Options, More Shapes and Shape Options, Resize for, Brand Kit, Photo Grid, Text Effects, Recolor, Shape Builder, Freeform Gradient (Cancel leaves it as it was), Check Document and the command list in the app; anchored objects; threaded frames on a page and across pages (a box's own words to the story's end, one put in between, the thread broken); in the app: footnotes, ligatures, the table of contents and the index, Data Merge, Find/Change and the Story Editor, the gradient mesh and anchors, the perspective grid (drawing on a plane, a handle dragged, Attach to Active Plane, Define Grid live), threading by the ports (loaded text, a new box, a double-click breaking it, Esc), Text Frame Options and Auto-Size (a template's heading growing with its size), Apply Brush to Path |
@@ -4171,9 +4237,10 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_persist` | `retroui/persist`: vectors, maps, sets and ropes against seqs, tables and strings (20,000 random edits, every version kept and checked), `diff`, builders; NIF written and read back (every kind of value, escapes, a document's state); the app's state kept as it was paused, read back (`keepState`, `restoreState`) |
 | `test_codes` | QR codes made by the kit and read back (every level, Arabic too; from their modules and from pictures -- placed, turned, rotated --; damaged and mended), bar codes (EAN-13, UPC-A, EAN-8, Code 128, Code 39) read across, turned, upside down and small; a wrong check digit refused |
 | `test_gaps` | what 0.85 filled in: a finger's selection in a text box -- a double tap chooses a word, each end's handle dragged moves that end, the text unchanged --; a swipe row in an edited list deleted by its minus and Delete; the system's high contrast read, its colors not kept as the user's; the window's place and size kept for the next run, a size asked anew winning |
-| `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss, Glass and Matte a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
+| `test_v087` | what 0.87 adds and fixes: the state written as the app ends, pictures on styled buttons, a floating window hidden and back, `ui.dt`, round and turned pictures, a marquee, the glass over a flat color without a blur, the Matte look gone and schemes kept by name (the three new ones at the end), the tree and the grid in the newer looks, a phone's menus, the hardware, the desktop's shell, the user's own data, a width point that leans, gradients in layer effects and on letters, a clear window drawn in one pass with its alpha, the canvas's box shadow and SVG paths; Retro Files 3.8's: names found as typed ("sarki" finds "Şarkı", Arabic with or without its marks), the five checksums against the standards' vectors and a file's on a thread, a copy read back, colour tags kept with the file and drawn as dots, a rename taking them along, Quick Look on Space and Right |
+| `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
-| `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Matte light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |
+| `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Gloss light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |
 | `test_audiotags` | music files' tags: MP3 (ID3v2.3 in UTF-16, ID3v2.4), FLAC, M4A, Ogg Vorbis, Opus and WAV -- title with its accents, artist, album, album artist, track and disc, year, genre, composer, the cover as it was (and not read when not asked for), the length, rate, channels and bit rate, ReplayGain --, the same from memory, cut short anywhere or damaged with no fault, music by its name |
 | `test_musiclibrary` | Retro Music's own music: a folder looked through (4 songs, a title from a file's name, ReplayGain read), albums and their order, artists, genres, the lists made by themselves; played through a fake Android player -- the song asked for as a sound, its volume, the equalizer's 10 bands, a play counted once, the next at the end, Repeat One --; Play Next, Add to Queue, Shuffle and back; the sleep timer; a playlist and stars kept and read back; every page in every look |
 | `test_musicsources` | Retro Music's free sources: what Piped, Invidious, Radio Browser, Audius, the Internet Archive and a Subsonic server say, read (made-up answers, `tests/musicanswers.nim`); YouTube links; the Subsonic token (the password's salted MD5, never the password); in the app: a search with each, Piped's servers not answering and Invidious' asked, a playlist's link pasted and kept, a station kept and played live, an artist's Audius, an Archive recording, a server's "no" then signed in; Search over them; TV (a Free-TV list read: names with commas, the in-its-country mark, YouTube pages left out; its countries, a search; a country, a channel held kept, a channel played on the screen, the one before, Done: its sound on in our player, live); a music video's picture on Now Playing and its sound on when it is left, an MP4 of sound alone a song; artwork made for a song with no cover, the same for its album; the side menu on a phone (its button, a place, a tap beside it, Esc); the places down the left on a tablet; Now Playing; every place in every look on both |

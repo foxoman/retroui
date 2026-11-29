@@ -18,7 +18,7 @@ import std/[strutils, tables, math, hashes]
 from std/os import getEnv
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/input
-import core, nerdicons, pixelicons, busy
+import core, nerdicons, pixelicons, busy, memwatch
 from typeset import bidiInfo, visualOrderOf, isMark, shownRtl, plainLetters, joinsAt, plainAscii, textIsRtl
 
 template th: untyped = ui.theme
@@ -209,7 +209,7 @@ proc glassHair*(): Color =
   lookHair()
 
 proc modernGlass*(): bool {.inline.} =
-  ## The controls drawn in the Glass look itself now -- not Matte or Gloss, which share its
+  ## The controls drawn in the Glass look itself now -- not Gloss, which shares its
   ## shapes (`glassLook`).
   uiLook == lookGlass and glassLook()
 
@@ -236,9 +236,8 @@ proc glossOnyx*(): bool {.inline.} =
   uiLook == lookGloss and glassLook() and th.window == GlossOnyx.window and th.select == GlossOnyx.select
 
 proc glassRadius*(r: Rect): float =
-  ## (a surface's corners: a capsule for a button, a card's rounding for what is bigger; Matte's
-  ## all but square, Gloss's a rounded rectangle)
-  if matteLook(): return min(float(min(r.w, r.h)) / 2, float(dp(3)))
+  ## (a surface's corners: a capsule for a button, a card's rounding for what is bigger; Gloss's
+  ## a rounded rectangle)
   if glossLook(): return min(float(min(r.w, r.h)) / 2, float(dp(6)))
   min(float(min(r.w, r.h)) / 2, float(dp(12)))
 
@@ -419,16 +418,6 @@ proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Col
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
   let dark = onDark()
-  if matteLook():
-    # (flat: a thin line round one color; under the pointer a little darker, pressed the
-    # highlight's tint)
-    roundRect(r, rad, if ring.a != 0: ring else: mixColor(th.face, th.text, if dark: 0.30 else: 0.22))
-    let f = inset(r, 1)
-    if f.w > 0 and f.h > 0:
-      roundRect(f, max(0.0, rad - 1), if pressed: mixColor(th.face, accentColor(), 0.32)
-                                      elif hot: mixColor(th.face, th.text, if dark: 0.10 else: 0.05)
-                                      else: th.face)
-    return
   if glossLook():
     # (a shine on its top half, a deep outline, on a light window a white line under it: pressed
     # in, it reads as cut into the window)
@@ -474,10 +463,6 @@ proc glassWell*(r: Rect; radius = -1.0; back = th.field) =
   ## hairline round it, a soft shadow inside along its top.
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
-  if matteLook():
-    roundRect(r, rad, mixColor(back, th.text, if onDark(): 0.34 else: 0.3))
-    roundRect(inset(r, 1), max(0.0, rad - 1), back)
-    return
   if glossLook():
     # (cut into the window: a deep line round it, its inside shaded along its top)
     roundRect(r, rad, mixColor(back, black, if onDark(): 0.5 else: 0.42))
@@ -499,7 +484,7 @@ proc glassAccent*(r: Rect; radius = -1.0) =
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
   let a = accentColor()
-  if matteLook() or onMaterialNow():
+  if onMaterialNow():
     roundRect(r, rad, a)
     return
   if glossLook():
@@ -515,7 +500,7 @@ proc glassAccent*(r: Rect; radius = -1.0) =
 
 proc tintedFace*(r: Rect; base: Color; pressed = false; radius = -1.0) =
   ## A button's face in a color of its own (`base`: a destructive one's red, a bar's buttons), as
-  ## the look draws one: 3.1's raised edges round it; Glass lit from above; Matte flat; Gloss
+  ## the look draws one: 3.1's raised edges round it; Glass lit from above; Gloss
   ## with its shine. Pressed: darker.
   if r.w <= 0 or r.h <= 0: return
   let b = if pressed: mixColor(base, black, 0.22) else: base
@@ -533,9 +518,6 @@ proc tintedFace*(r: Rect; base: Color; pressed = false; radius = -1.0) =
       vline(f.x + f.w - 1, f.y, f.h, mixColor(b, black, 0.4))
     return
   let rad = if radius < 0: glassRadius(r) else: radius
-  if matteLook():
-    roundRect(r, rad, b)
-    return
   if glossLook():
     # (the gentler shine: white on it reads)
     roundRect(r, rad, mixColor(b, black, 0.45))
@@ -815,10 +797,6 @@ proc glassTrack*(r: Rect) =
   ## Glass: the track a segmented choice sits in -- a page's tabs, `segmented`: a capsule a
   ## little darker than the window (lighter on a dark one).
   if r.w > 0 and r.h > 0:
-    if matteLook():
-      roundRect(r, float(dp(3)), mixColor(th.face, th.text, if onDark(): 0.30 else: 0.22))
-      roundRect(inset(r, 1), float(dp(2)), th.face)
-      return
     if glossLook():
       glassFace(r, radius = float(min(dp(6), r.h div 2)))
       return
@@ -829,12 +807,8 @@ proc glassTrack*(r: Rect) =
 
 proc softShadow*(r: Rect; radius: float; depth = 4) =
   ## Glass: the soft shadow of a surface floating over the window -- a menu, a dropped list, a
-  ## dialog -- under `r`, `depth` pixels wide; drawn before the surface. (Matte: a faint one
-  ## pixel; Gloss: deeper.)
+  ## dialog -- under `r`, `depth` pixels wide; drawn before the surface. (Gloss: deeper.)
   let dark = onDark()
-  if matteLook():
-    roundFrame(rect(r.x - 1, r.y, r.w + 2, r.h + 2), radius + 1, 2, withAlpha(black, if dark: 70 else: 26))
-    return
   let depth = if glossLook(): depth + 2 else: depth
   for k in 0 ..< depth:
     let g = k + 1
@@ -1030,6 +1004,8 @@ type
     frostedShows*: float  ## ... through `gsFrosted`
     blur*: int            ## how far `gsFrosted` blurs it, design pixels
     shadow*: int          ## the soft shadow under it, pixels deep (0: none)
+    edge*: float          ## a dark hairline at the very edge (0 .. 1 black): what gives a white
+                          ## pane its outline on a white page, where its white rim can't (0.87)
 
 var
   glassRecipeDark* = GlassRecipe(body: color(0x1e, 0x1f, 0x21), band: 0.13, glow: 0.34,
@@ -1037,12 +1013,13 @@ var
                                  rimWidth: 1.3, radius: 34, squircle: true, clearShows: 0.3,
                                  frostedShows: 0.5, blur: 40, shadow: 0)
     ## The glass material on a dark page: a dark frosted card, mostly itself.
-  glassRecipeLight* = GlassRecipe(body: color(0xec, 0xea, 0xe6), band: 0.85, glow: 0.26,
-                                  glowReach: 0.5, grainLow: -3, grainHigh: 4, rim: [0.70, 0.25, 0.11, 0.25, 0.55],
-                                  rimWidth: 1.3, radius: 34, squircle: true, clearShows: 0.22,
-                                  frostedShows: 0.4, blur: 40, shadow: 8)
-    ## ... on a light page: milky, so dark words read on it over a dark picture too; a soft
-    ## shadow under it.
+  glassRecipeLight* = GlassRecipe(body: color(0xf7, 0xf8, 0xfb), band: 0.5, glow: 0.16,
+                                  glowReach: 0.45, grainLow: -1, grainHigh: 1, rim: [0.95, 0.6, 0.35, 0.6, 0.85],
+                                  rimWidth: 1.3, radius: 34, squircle: true, clearShows: 0.14,
+                                  frostedShows: 0.24, blur: 40, shadow: 8, edge: 0.09)
+    ## ... on a light page: a clean, cool white, so dark words read on it over a dark picture
+    ## too -- a soft sheen across it, a white rim inside a faint dark hairline, a soft shadow
+    ## under it (0.87: whiter and cooler than 0.86's warm gray).
 
 proc glassRecipe*(): GlassRecipe =
   ## The glass material's numbers now: the dark ones on a dark page, else the light.
@@ -1052,7 +1029,7 @@ proc materialRadius*(): float =
   ## The glass material's corners now, logical pixels (`GlassRecipe.radius`).
   dpf(glassRecipe().radius)
 
-type MaterialKey = tuple[w, h, rad, accent: int; body, squircle: bool; recipe: Hash]
+type MaterialKey = tuple[w, h, rad, accent, body: int; squircle: bool; recipe: Hash]
 
 var
   materialPics: Table[MaterialKey, tuple[pic: Bitmap; used: int]]
@@ -1061,7 +1038,7 @@ var
 proc recipeHash(g: GlassRecipe): Hash =
   var h: Hash = 0
   h = h !& hash(int(g.body.r) shl 16 or int(g.body.g) shl 8 or int(g.body.b))
-  for v in [g.band, g.glow, g.glowReach, g.rimWidth, g.radius]: h = h !& hash(int(v * 10000))
+  for v in [g.band, g.glow, g.glowReach, g.rimWidth, g.radius, g.edge]: h = h !& hash(int(v * 10000))
   for v in g.rim: h = h !& hash(int(v * 10000))
   h = h !& hash(g.grainLow * 100 + g.grainHigh) !& hash(g.squircle)
   !$h
@@ -1073,10 +1050,10 @@ proc grainAt(x, y: int): uint32 {.inline.} =
   h = (h xor (h shr 12)) * 0x297A2D39'u32
   (h xor (h shr 15)) and 255
 
-proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; withBody: bool;
+proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
                   g: GlassRecipe; scale: float): Bitmap =
   ## (the picture of the material's still parts, `w` x `h` device pixels: what is outside its
-  ## corners clear; the body in it too with `withBody` -- a solid pane)
+  ## corners clear; the body in it too, `bodyAlpha` of it -- 1 a solid pane)
   result = newBitmap(w, h)
   let fw = float(w)
   let fh = float(h)
@@ -1111,7 +1088,7 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; withBody
         gg = cg * k + gg * (1 - k)
         b = cb * k + b * (1 - k)
         a = k + a * (1 - k)
-      if withBody: over(float(g.body.r), float(g.body.g), float(g.body.b), 1.0)
+      if bodyAlpha > 0: over(float(g.body.r), float(g.body.g), float(g.body.b), bodyAlpha)
       # the band: from the lower left corner to the upper right one, its white along that
       # diagonal and clear at the other two corners
       let t = 1 - abs(fx / fw + fy / fh - 1)
@@ -1125,12 +1102,17 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; withBody
         if lv > 0: over(255, 255, 255, float(lv) / max(8.0, 255 - bodyLuma))
         elif lv < 0: over(0, 0, 0, float(-lv) / bodyLuma)
       # the rim: just inside the edge, lit at the upper left and the lower right
-      let rc = clamp(depth + 0.5, 0.0, 1.0) - clamp(depth - rimW + 0.5, 0.0, 1.0)
+      let edgeW = if g.edge > 0: max(1.0, scale * 0.8) else: 0.0
+      let rc = clamp(depth - edgeW + 0.5, 0.0, 1.0) - clamp(depth - edgeW - rimW + 0.5, 0.0, 1.0)
       if rc > 0:
         let u = clamp((fx / fw + fy / fh) / 2, 0.0, 1.0) * 4
         let i = min(3, int(u))
         let wv = g.rim[i] + (g.rim[i + 1] - g.rim[i]) * (u - float(i))
         over(255, 255, 255, wv * rc)
+      # (outside the rim: the dark hairline at the very edge, a light pane's outline)
+      if edgeW > 0:
+        let ec = clamp(depth + 0.5, 0.0, 1.0) - clamp(depth - edgeW + 0.5, 0.0, 1.0)
+        if ec > 0: over(20, 28, 44, g.edge * ec)
       a *= inside
       if a <= 0.002: continue
       let ia = 1 / max(a, 1e-6) * inside
@@ -1140,29 +1122,41 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; withBody
   result.opaque = false
   changed(result)
 
-proc materialPicture(r: Rect; rad: float; squircle: bool; accent: Color; withBody: bool;
+proc materialPicture(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
                      g: GlassRecipe): Bitmap =
   ## (the material's still parts for `r`, made once for its size, corners, accent and numbers;
   ## the 48 used last kept)
   let s = max(1, pxScale)
   let key: MaterialKey = (r.w * s, r.h * s, int(rad * float(s) * 16),
                           int(accent.a) shl 24 or int(accent.r) shl 16 or int(accent.g) shl 8 or
-                          int(accent.b), withBody, squircle, recipeHash(g))
+                          int(accent.b), int(bodyAlpha * 255 + 0.5), squircle, recipeHash(g))
   inc materialUse
   materialPics.withValue(key, e):
     e.used = materialUse
     return e.pic
-  result = makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, withBody, g,
+  result = makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, bodyAlpha, g,
                         ui.k * float(s))
   materialPics[key] = (result, materialUse)
-  if materialPics.len > 48:
+  # (the last 48 kept, and no more than a budget of the device's memory: on a big screen a pane
+  # is megabytes -- 0.87)
+  var bytes = 0
+  for k, e in materialPics: bytes += e.pic.w * e.pic.h * 4
+  let budget = int(cacheBudget(0.01, 8 * 1048576, 64 * 1048576))
+  while materialPics.len > 1 and (materialPics.len > 48 or bytes > budget):
     var oldest: MaterialKey
     var least = high(int)
     for k, e in materialPics:
       if e.used < least:
         least = e.used
         oldest = k
+    materialPics.withValue(oldest, e): bytes -= e.pic.w * e.pic.h * 4
     materialPics.del oldest
+
+var materialUnder = -1   # (`materialBehind`: the mark the pane goes under -- what is on it came first)
+
+onMemoryPressure(proc (level: MemoryPressure) =
+  # (memory short, or the app sent to the background: the panes made again when next drawn)
+  materialPics.clear())
 
 proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1) =
   ## A pane of the glass material in `r`: a card, a panel, a sheet, a bar, a control's face --
@@ -1175,6 +1169,12 @@ proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; 
   ## recipe's on a light page and none on a dark one when below 0. What goes on it -- words,
   ## icons, pictures, controls -- is drawn after it, solid; its controls take its accent in a
   ## `glassAccent` block.
+  ##
+  ## Over one flat color -- a plain page -- nothing is blurred: the pane is made once and only
+  ## drawn. In a window clear where the app draws nothing (`setTransparentWindow`, a floating
+  ## window) with nothing of the app's own under the pane, `gsClear` and `gsFrosted` are its body
+  ## that see-through (`clearShows`, `frostedShows`) over the other apps: they show through it
+  ## tinted, not blurred -- the kit can't read their pixels; `gsSolid` is the body whole (0.87).
   if r.w <= 0 or r.h <= 0: return
   let g = glassRecipe()
   let half = float(min(r.w, r.h)) / 2
@@ -1184,14 +1184,27 @@ proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; 
   let squircle = g.squircle and rad < half - 0.5
   let reach = if squircle: min(rad * 1.84, half) else: rad
   let depth = if lift >= 0: lift else: g.shadow
-  if depth > 0: softShadow(r, rad, depth)
   let solid = show == gsSolid or glassSolid
+  var flat: Color
+  let flatBehind = not solid and flatUnder(r, flat, materialUnder)   # (before its own shadow)
+  if depth > 0: softShadow(r, rad, depth)
   if not solid:
     let shows = if show == gsClear: g.clearShows else: g.frostedShows
+    if flatBehind:
+      # (0.87: one flat color behind it -- a plain page, nothing in a clear floating window --:
+      # its blur would be that color, so the pane is its body over it, made once and only drawn:
+      # nothing to blur again each frame, no tiles drawn again round it)
+      if flat.a == 0:
+        drawBitmap(r, materialPicture(r, reach, squircle, accent, clamp(1 - shows, 0.0, 1.0), g))
+      else:
+        var g2 = g
+        g2.body = mixColor(flat, g.body, clamp(1 - shows, 0.0, 1.0))
+        drawBitmap(r, materialPicture(r, reach, squircle, accent, 1.0, g2))
+      return
     let blur = if show == gsClear: max(1, dp(2)) else: max(1, dp(g.blur))
     backdropBlur(r, blur, withAlpha(g.body, int(clamp(1 - shows, 0.0, 1.0) * 255)), reach,
                  squircle = squircle)
-  drawBitmap(r, materialPicture(r, reach, squircle, accent, solid, g))
+  drawBitmap(r, materialPicture(r, reach, squircle, accent, if solid: 1.0 else: 0.0, g))
 
 proc materialBehind*(mark: int; r: Rect; radius = -1.0; accent = Color(); show = gsFrosted;
                      lift = -1) =
@@ -1199,23 +1212,31 @@ proc materialBehind*(mark: int; r: Rect; radius = -1.0; accent = Color(); show =
   ## (`cmdMark`, or a slot from `reserveFill`): for a panel whose size is known only once what
   ## is in it is drawn -- a card, a menu.
   let a = cmdMark()
+  materialUnder = mark
   glassMaterial(r, radius, accent, show, lift)
+  materialUnder = -1
   let b = cmdMark()
   if mark >= 0 and mark <= a and b > a: reorderSpans([(mark, a), (a, b)], [1, 0])
+
+proc materialAccent(c: Color) =
+  ## (the scheme's highlight and accent `c` while controls are drawn on the material; none: as
+  ## they are)
+  if c.a == 0: return
+  ui.theme.accent = c
+  ui.theme.select = c
+  ui.theme.selectText = if lumaOfColor(c) > 170: color(20, 20, 22) else: color(255, 255, 255)
+  ui.theme.accentText = ui.theme.selectText
 
 template onMaterial*(accent: Color; body: untyped) =
   ## The controls in `body` drawn on a pane of the glass material (`glassMaterial`): in the
   ## Glass look their tracks and faces see-through -- a little lighter than it on a dark page,
   ## a little darker on a light one, a hairline round them, no shadow --, and what is chosen
   ## or on in `accent` (none: the scheme's highlight) -- the chosen segment, a switch that is
-  ## on, a slider's filled part, the default button, the chosen row.
+  ## on, a slider's filled part, the default button, the chosen row. (`accent` is any color:
+  ## `onMaterial(player.tint)`, 0.87.)
   let savedMaterialTheme = ui.theme
   let savedMaterialDepth = materialDepth
-  if accent.a != 0:
-    ui.theme.accent = accent
-    ui.theme.select = accent
-    ui.theme.selectText = if lumaOfColor(accent) > 170: color(20, 20, 22) else: color(255, 255, 255)
-    ui.theme.accentText = ui.theme.selectText
+  materialAccent(accent)
   inc materialDepth
   try:
     body
@@ -1235,11 +1256,7 @@ proc beginMaterialCard*(accent = Color(); show = gsFrosted; w = 0; h = 0; radius
   let p = if pad >= 0: pad else: max(dp(16), int(min(if radius < 0: materialRadius() else: radius,
                                                     float(dp(48))) * 0.62))
   materialCards.add (cell, cmdMark(), p, h, accent, show, radius, ui.theme, materialDepth)
-  if accent.a != 0:
-    ui.theme.accent = accent
-    ui.theme.select = accent
-    ui.theme.selectText = if lumaOfColor(accent) > 170: color(20, 20, 22) else: color(255, 255, 255)
-    ui.theme.accentText = ui.theme.selectText
+  materialAccent(accent)
   inc materialDepth
   pushFrame(rect(cell.x + p, cell.y + p, cell.w - 2 * p, 0), reserve = p, inPage = true)
 
@@ -1438,9 +1455,6 @@ proc frostedFace*(r: Rect; back: Color; corner = 0.0): bool {.discardable.} =
 proc selectFill*(r: Rect) =
   ## The highlight behind a chosen row -- a menu's item, a list's, an open menu's title: the
   ## scheme's highlight color (Glass: a rounded pill of it, a little in from the row's ends).
-  if matteLook():
-    fill(r, th.select)
-    return
   if glossLook():
     # (the blue of a chosen row, lighter at its top)
     if onDark(): roundRectShaded(r, 0, mixColor(th.select, white, 0.28), mixColor(th.select, black, 0.12))
@@ -1540,7 +1554,7 @@ proc fieldFace*(r: Rect; back: Color; enabled = true; focused = false; hot = fal
   ## The face of a text box, a list or another field: `back` in its frame -- the 3.1 look's
   ## black border with its gray shadow inside; Glass: rounded, a hairline round it, a soft
   ## shadow inside its top, a ring in the highlight while it has the keyboard. `hot`: under
-  ## the mouse -- Glass and Matte draw its line darker, as the systems of now do (3.1 and
+  ## the mouse -- Glass draws its line darker, as the systems of now do (3.1 and
   ## Gloss did not).
   if not glassLook():
     fill(r, back)
@@ -1548,18 +1562,6 @@ proc fieldFace*(r: Rect; back: Color; enabled = true; focused = false; hot = fal
     return
   if r.w <= 0 or r.h <= 0: return
   let dark = onDark()
-  if matteLook():
-    # (a box: a thin line round it, two of the highlight while it has the keyboard)
-    let rad = float(dp(2))
-    if focused and enabled:
-      roundRect(r, rad, accentColor())
-      roundRect(inset(r, 2), max(0.0, rad - 2), back)
-    else:
-      roundRect(r, rad, if enabled: mixColor(th.field, th.fieldText, if hot: (if dark: 0.55 else: 0.5)
-                                                                     elif dark: 0.34 else: 0.3)
-                        else: mixColor(th.field, th.gray, 0.4))
-      roundRect(inset(r, 1), max(0.0, rad - 1), back)
-    return
   if glossLook():
     # (rounded, cut in: shaded inside along its top; a glow of the highlight while it has the
     # keyboard)
@@ -1638,20 +1640,17 @@ proc statusBarColor*(): Color =
   if mobileStyle.statusBar.a != 0: mobileStyle.statusBar
   elif glassFx() and mobileStyle.bar.a == 0: th.window     # (the modern glass: no band, the page's face)
   elif glossLook(): mixColor(glossBarColors().foot, black, 0.3)
-  elif matteLook(): mixColor(titleColors(true).bg, black, 0.3)
   else: mixColor(titleColors(true).bg, black, 0.1)
 
 proc titleBar*(r: Rect; active: bool) =
-  ## A title bar's band in `r`, as the look draws it: one color (`titleColors`); Matte's with a
-  ## line of the highlight under it; Gloss's a glossy bar of `glossBar`.
+  ## A title bar's band in `r`, as the look draws it: one color (`titleColors`); Gloss's a glossy
+  ## bar of `glossBar`.
   let bg = titleColors(active).bg
   if glossLook():
     if active: glossBarFill(r)
     elif r.w > 0 and r.h > 0: roundRectShaded(r, 0, mixColor(bg, white, 0.3), bg)
     return
   fill(r, bg)
-  if matteLook() and active and r.h > dp(6):
-    fill(rect(r.x, r.y + r.h - dp(2), r.w, dp(2)), accentColor())
 
 proc barFace*(r: Rect) =
   ## A tool bar's or a status bar's face in `r`: the scheme's face color; Gloss's lit from
@@ -1661,6 +1660,10 @@ proc barFace*(r: Rect) =
     let dark = onDark()
     roundRectShaded(r, 0, mixColor(th.face, white, if dark: 0.08 else: 0.55),
                     mixColor(th.face, black, if dark: 0.22 else: 0.07))
+  elif modernGlass():
+    # (Glass, 0.87: a pane of light glass -- lighter at its top, as lit from above)
+    let dark = onDark()
+    roundRectShaded(r, 0, mixColor(th.face, white, if dark: 0.06 else: 0.6), th.face)
   else:
     fill(r, th.face)
 
@@ -1864,7 +1867,7 @@ const
                ".kkk...", "..k...."]
 
 proc focusDots*(r: Rect) =
-  ## The dotted rectangle around the widget with the keyboard focus. (Glass, Matte, Gloss: a
+  ## The dotted rectangle around the widget with the keyboard focus. (Glass, Gloss: a
   ## soft ring in the highlight, shown only while the keyboard moves the focus -- Tab, the
   ## arrows --, as browsers do: a tap or a click takes the focus without it.)
   if glassLook():
@@ -1890,7 +1893,7 @@ proc checkBox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
   ## chosen together that differ): 3.1 fills the square with a gray check of dots, the newer
   ## looks put a dash in it.
   if glassLook():
-    let rad = if matteLook(): float(max(1, dp(2))) else: max(2.0, float(b.w) / 4)
+    let rad = max(2.0, float(b.w) / 4)
     if mixed:
       if enabled: glassAccent(b, rad) else: glassWell(b, rad, th.field)
       let t = max(1.6, float(b.w) / 7)
@@ -1946,18 +1949,6 @@ proc checkBox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
 proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false) =
   ## The circle of a radio button, `d` pixels across, top-left at `x`, `y`. (Glass: chosen, the
   ## highlight with a white dot.) `hot`: under the mouse -- the newer looks light it.
-  if matteLook():
-    # (a ring; chosen, the highlight's dot in it)
-    let r = d / 2
-    let (cx, cy) = (float(x) + r, float(y) + r)
-    disc(cx, cy, r, if selected and enabled: accentColor()
-                    elif hot and enabled: mixColor(th.field, th.fieldText, if onDark(): 0.6 else: 0.55)
-                    else: mixColor(th.field, th.fieldText, if onDark(): 0.4 else: 0.32))
-    disc(cx, cy, r - max(1.0, d / 10), if down: mixColor(th.field, th.select, 0.15)
-                                       elif hot and enabled: mixColor(th.field, th.select, 0.06)
-                                       else: th.field)
-    if selected: disc(cx, cy, d / 4, if enabled: accentColor() else: th.gray)
-    return
   if glassLook():
     let r = rect(x, y, d, d)
     if selected and enabled:
@@ -2082,6 +2073,43 @@ proc lineStart*(r: Rect; lineW: int; rtlText: bool): int =
   ## a left-to-right interface; otherwise at the interface's start (the left, or the right in a
   ## mirrored one, `setRightToLeft`, where every line is set from the right).
   if rtlText and not ui.rtl: r.x + r.w - lineW else: r.x
+
+proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0;
+                  pause = 1500; key = "") =
+  ## `s` in `r` on one line: when it fits, still; when it doesn't, gliding left `speed` logical
+  ## pixels a second, round and round with a gap, resting `pause` ms at its start each time --
+  ## a long song title in a player. Asks for its own frames only while it moves and can be seen
+  ## (`wakeInShown`). `key` tells apart two with the same text (0.87).
+  let ink = if color.a != 0: color else: th.text
+  let tw = textWidth(s, st)
+  let ty = r.y + (r.h - lineHeight(st)) div 2
+  if tw <= r.w or r.w <= 0:
+    text(r.x, ty, s, ink, st)
+    return
+  let id = idOf("marquee:" & (if key.len > 0: key else: s))
+  var w = state(id)
+  if w.buf != s or w.aux == 0:
+    w.buf = s
+    w.aux = ui.now or 1                      # (when it started)
+    state(id) = w
+  let gap = max(dp(32), r.w div 4)
+  let loopMs = int(float(tw + gap) / max(1.0, speed) * 1000) + pause
+  let t = (ui.now - w.aux) mod max(1, loopMs)
+  let off = if t < pause: 0 else: int(float(t - pause) * speed / 1000)
+  pushClip(r)
+  text(r.x - off, ty, s, ink, st)
+  if off > tw + gap - r.w: text(r.x - off + tw + gap, ty, s, ink, st)
+  popClip()
+  wakeInShown(r, if t < pause: max(16, pause - t) else: 33)
+
+proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0) =
+  ## A label of one line (`marqueeText`) in the layout, `w` wide (0: the room left): it glides
+  ## when it doesn't fit (0.87).
+  let st = style(bold = bold)
+  let r = place(if w > 0: w else: 0, lineHeight(st), fill = w <= 0)
+  marqueeText(r, s, color, st, speed)
+  ui.lastRect = r
+  if accessOn: accessNode(arLabel, s, r = r)
 
 proc label*(s: string; bold = false; color = Color(); enabled = true; literal = false) =
   ## Static text; '\n' starts a new line, '&' underlines the next letter
@@ -4469,21 +4497,6 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
     pushClip(rect(int(kcx) - kd, int(kcy) - kd, 2 * kd, kd div 2))
     ring(kcx, kcy, float(kd) / 2 - 1, 1, withAlpha(white, 178))
     popClip()
-  elif matteLook():
-    # (a thin line, the highlight up to a round knob: a ring round a light middle, the
-    # highlight's dot in it while it is held)
-    let dark = onDark()
-    let tk = max(2, dp(3))
-    let ty = r.y + tht div 2 - tk div 2
-    fill(rect(chan.x, ty, chan.w, tk), mixColor(th.window, th.text, if dark: 0.3 else: 0.2))
-    if enabled and cx > chan.x: fill(rect(chan.x, ty, cx - chan.x, tk), accentColor())
-    let kd = if fingers(): dp(26) else: dp(18)
-    let kcx = float(cx)
-    let kcy = float(r.y + tht div 2)
-    disc(kcx, kcy, float(kd) / 2, mixColor(th.face, th.text, if dark: 0.4 else: 0.3))
-    disc(kcx, kcy, float(kd) / 2 - float(max(2, dp(2))), if dark: mixColor(th.face, white, 0.2) else: th.light)
-    disc(kcx, kcy, float(kd) / 5, if hit.down or hit.focused or (enabled and hovered(thumb)): accentColor()
-                                 else: mixColor(th.face, th.text, 0.2))
   elif glassLook():
     # (a slim track, filled in the highlight up to a round knob of glass)
     let tr = rect(chan.x, chan.y, chan.w, chan.h)
@@ -5165,7 +5178,7 @@ proc paletteTabFace*(r: Rect; front, hover: bool): Color =
     vline(r.x + r.w - 1, r.y + 1, r.h - 2, th.frame)
     # (the light color a candidate too: in Gray the window's color is the
     # panel's gray, and labels were gray on dark gray -- hard to read; and the text's
-    # color when none of them stands out: Matte Light's light gray, white on it)
+    # color when none of them stands out: a light gray, white on it)
     let ink = contrastInk(back, contrastInk(back, th.window, th.light), th.gray)
     if abs(lumaOfColor(ink) - lumaOfColor(back)) < 70: contrastInk(back, ink, th.text) else: ink
 
@@ -6187,8 +6200,9 @@ template pm: untyped = pms[^1]
 
 template MenuRowH: int =
   ## A row of a drop-down menu: roomy as on the Win31 desktop (finger-sized
-  ## on touch screens).
-  (if fingers(): ItemH + 2 else: max(ItemH + 2, dp(21)))
+  ## on touch screens; a phone's 44 in its looks, Glass and Gloss: 0.87).
+  (if fingers(): (if phoneLook(): max(ItemH + 2, dp(44)) else: ItemH + 2)
+   else: max(ItemH + 2, dp(21)))
 
 proc hiOf(level: int): var int =
   if level == 0: return ui.popupHi
@@ -6246,6 +6260,10 @@ proc beginMenubar*() =
     # (Gloss: a bar lit from above in the scheme's hue, as a tool bar was then)
     glossBarFill(r)
     hline(ui.winX, r.y + r.h, ui.w, withAlpha(black, 70))
+  elif modernGlass():
+    # (Glass, 0.87: the window's glass, lighter at its top, a hairline under it)
+    roundRectShaded(r, 0, mixColor(th.window, white, if onDark(): 0.05 else: 0.6), th.window)
+    hline(ui.winX, r.y + r.h, ui.w, glassHair())
   else:
     fill(r, th.window)
     hline(ui.winX, r.y + r.h, ui.w, th.edge)
@@ -6338,7 +6356,9 @@ proc beginPopupMenu(id: Id; x, y: int; level = 0; fixedTop = false; arrowAt = -1
   let nh = st.caret
   var y = y0
   if not fixedTop and nh > 0 and y + nh > bottom: y = max(top, bottom - nh)
-  var m = PopMenu(id: id, x: x, y: y, w: max(st.aux, dp(120)), cy: y + 3,
+  # (a phone's menu in its looks: as wide as a thumb's reach wants it, 0.87)
+  let minW = if fingers() and phoneLook(): min(dp(250), ui.w - dp(24)) else: dp(120)
+  var m = PopMenu(id: id, x: x, y: y, w: max(st.aux, minW), cy: y + 3,
                   level: level, subAt: -1, fixedTop: fixedTop,
                   arrowX: if edge > 0 and arrowAt >= 0: arrowAt else: 0)
   # (not measured yet: in one column -- a frame later it is in place)
@@ -6687,6 +6707,33 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
   let r = result
   let hi = hiOf(pm.level) == i
   let gloss = glossLook()
+  if fingers() and phoneLook() and not arrowRight:
+    # (a phone's menu, 0.87: a row a thumb hits, its words at the start, the usual command's
+    # icon at the end, a hairline between rows; pressed, a tint under it, not the highlight;
+    # Delete in red, as a phone's menus have it)
+    let g = stdMenuGlyph(label)
+    let red = g == nfTrash
+    let c = if not enabled: th.gray elif red: badColor() elif gloss: th.fieldText else: th.text
+    if r.y > pm.y + 4:
+      hline(r.x + dp(12), r.y, r.w - dp(12), mixColor(if gloss: th.field else: th.window, c, 0.14))
+    if hi: fill(r, withAlpha(th.text, if onDark(): 40 else: 22))
+    let ty = r.y + (r.h - FontH) div 2
+    var lx = r.x + dp(16)
+    if checked:
+      let k = float(max(dp(4), FontH div 4))
+      let cx = float(lx + dp(4))
+      let cy = float(r.y + r.h div 2)
+      let w = max(1.8, float(dp(2)))
+      thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, accentColor())
+      thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * 0.8, w, accentColor())
+      lx += dp(20)
+    drawLabel(lx, ty, label, c, isDefault)
+    if g.len > 0:
+      let k = dp(18)
+      image(r.x + r.w - dp(16) - k, r.y + (r.h - k) div 2, glyphIcon(g, c, k))
+    elif shortcut.len > 0:
+      text(r.x + r.w - dp(16) - textWidth(shortcut), ty, shortcut, th.gray)
+    return
   let c = if not enabled: th.gray elif hi: th.selectText elif gloss: th.fieldText else: th.text
   if gloss and r.y > pm.y + 4 and not hi:
     # (Gloss: a line between rows, as a list in a popover)
@@ -6935,6 +6982,9 @@ proc menuSeparator*() =
     fill(rect(pm.colX, pm.cy, pm.w, dp(9)), mixColor(th.field, th.window, 0.55))
     hline(pm.colX, pm.cy, pm.w, mixColor(th.field, th.fieldText, 0.16))
     hline(pm.colX, pm.cy + dp(9) - 1, pm.w, mixColor(th.field, th.fieldText, 0.16))
+  elif glassLook() and fingers():
+    # (a phone's: a band between the groups, as a phone's menus part them)
+    fill(rect(pm.colX, pm.cy, pm.w, dp(9)), withAlpha(th.text, if onDark(): 34 else: 16))
   elif glassLook(): hline(pm.colX + dp(10), pm.cy + dp(4), pm.w - 2 * dp(10), glassHair())
   else: hline(pm.colX + 3, pm.cy + dp(4), pm.w - 6, th.shadow)
   pm.cy += dp(9)
@@ -7336,11 +7386,25 @@ proc picSize(p: ButtonPic): (int, int) =
     (textWidth(p.glyph, st), lineHeight(st))
   else: (p.icon.w, p.icon.h)
 
-proc drawPic(p: ButtonPic; x, y: int; enabled: bool) =
+proc tinted*(ic: Icon; c: Color): Icon =
+  ## `ic` in one color: each pixel `c`, as see-through as it was (a glyph: in `c`). For a
+  ## picture on a button of a `ControlStyle`, in its ink.
+  result = ic
+  if ic.glyph.len > 0:
+    result.tint = c
+    return
+  let rgb = (uint32(c.r) shl 16) or (uint32(c.g) shl 8) or uint32(c.b)
+  for p in result.px.mitems:
+    let a = (p shr 24) * uint32(c.a) div 255
+    p = (a shl 24) or rgb
+
+proc drawPic(p: ButtonPic; x, y: int; enabled: bool; ink = Color()) =
+  ## (`ink`: in that one color -- a button of a `ControlStyle`)
   if p.glyph.len > 0:
-    text(x, y, p.glyph, if enabled: th.text else: th.gray, glyphStyle(p))
+    text(x, y, p.glyph, if ink.a != 0: ink elif enabled: th.text else: th.gray, glyphStyle(p))
   elif p.icon.w > 0:
-    if enabled: image(x, y, p.icon) else: image(x, y, grayed(p.icon))
+    if ink.a != 0: image(x, y, tinted(p.icon, ink))
+    elif enabled: image(x, y, p.icon) else: image(x, y, grayed(p.icon))
 
 proc labeledSize*(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH): (int, int) =
   ## How big a button showing `pic` and `label` the `look` way is.
@@ -7352,28 +7416,41 @@ proc labeledSize*(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH)
   of blTextBelow: (max(max(pw, tw) + dp(14), dp(50)), max(minH, ph + FontH + dp(8)))
   of blTextBeside, blDefault: (pw + dp(5) + tw + dp(14), max(minH, ph + dp(6)))
 
-proc drawLabeled*(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled, pressed: bool) =
+proc drawLabeled*(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled, pressed: bool;
+                  ink = Color()) =
   ## The picture and the label inside a button's face at `r`, the `look`
-  ## way (pressed: a pixel down and right, as 3.1 did).
+  ## way (pressed: a pixel down and right, as 3.1 did). `ink`: both in that one color, the
+  ## picture as a shape of it (a button of a `ControlStyle`: `styledInk`).
   let (pw, ph) = pic.picSize
   let tw = labelWidth(label)
-  let o = if pressed: 1 else: 0
+  let o = if pressed and ink.a == 0: 1 else: 0
   template lab(x, y: int) =
-    if not enabled: drawLabel(x + 1, y + 1, label, th.light)
-    drawLabel(x, y, label, if enabled: th.text else: th.gray)
+    if ink.a != 0: drawLabel(x, y, label, ink)
+    else:
+      if not enabled: drawLabel(x + 1, y + 1, label, th.light)
+      drawLabel(x, y, label, if enabled: th.text else: th.gray)
   case look
   of blIconOnly:
-    pic.drawPic(r.x + (r.w - pw) div 2 + o, r.y + (r.h - ph) div 2 + o, enabled)
+    pic.drawPic(r.x + (r.w - pw) div 2 + o, r.y + (r.h - ph) div 2 + o, enabled, ink)
   of blTextOnly:
     lab(r.x + (r.w - tw) div 2 + o, r.y + (r.h - FontH) div 2 + o)
   of blTextBelow:
     let top = r.y + (r.h - ph - FontH - dp(2)) div 2 + o
-    pic.drawPic(r.x + (r.w - pw) div 2 + o, top, enabled)
+    pic.drawPic(r.x + (r.w - pw) div 2 + o, top, enabled, ink)
     lab(r.x + (r.w - tw) div 2 + o, top + ph + dp(2))
   of blTextBeside, blDefault:
     let x0 = r.x + (r.w - pw - dp(5) - tw) div 2 + o
-    pic.drawPic(x0, r.y + (r.h - ph) div 2 + o, enabled)
+    pic.drawPic(x0, r.y + (r.h - ph) div 2 + o, enabled, ink)
     lab(x0 + pw + dp(5), r.y + (r.h - FontH) div 2 + o)
+
+proc styledPicInk(s: ControlStyle; chosen, down, hot, enabled: bool): Color =
+  ## (a picture's color on a button of style `s`, by its state: as its label's, a little
+  ## brighter under the pointer, a little deeper held)
+  let c = styledInk(s, chosen, enabled)
+  if not enabled: c
+  elif down: mixColor(c, if lumaOfColor(c) > 128: black else: white, 0.18)
+  elif hot: mixColor(c, if lumaOfColor(c) > 128: white else: black, 0.12)
+  else: c
 
 proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabled: bool;
                w, h: int): bool =
@@ -7394,8 +7471,13 @@ proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabl
       hit.clicked = true
     if mnemonicHit(label): hit.clicked = true
   let thick = enabled and (hit.focused or (isDefault and not ui.prevTakesEnter))
-  buttonFace(r, hit.down, if thick: 2 else: 1, hot = enabled and hovered(r))
-  drawLabeled(inset(r, 2), pic, label, lk, enabled, hit.down)
+  if buttonStyle.styleOn:
+    styledFace(buttonStyle, r, hit.down, enabled and hovered(r), chosen = isDefault)
+    drawLabeled(inset(r, 2), pic, label, lk, enabled, false,
+                ink = styledPicInk(buttonStyle, isDefault, hit.down, enabled and hovered(r), enabled))
+  else:
+    buttonFace(r, hit.down, if thick: 2 else: 1, hot = enabled and hovered(r))
+    drawLabeled(inset(r, 2), pic, label, lk, enabled, hit.down)
   if hit.focused: focusDots(inset(r, 4))
   if lk == blIconOnly: tooltip(label.replace("&", ""))
   hit.clicked
@@ -7444,8 +7526,15 @@ proc buttonAt*(key: string; r: Rect; label: string; pic: ButtonPic; look = blTex
     accessNode(if down: arToggleButton else: arButton, label,
                states = (if down: {asPressed} else: {}) + offWhen(enabled))
   let pressed = down or hit.down
-  buttonFace(r, pressed, 1, hot = enabled and hit.hover)
-  drawLabeled(inset(r, 1), pic, label, if look == blDefault: blTextBeside else: look, enabled, pressed)
+  let lk = if look == blDefault: blTextBeside else: look
+  if buttonStyle.styleOn:
+    # (a style of the app's: its face, the picture and the label in its ink -- 0.87)
+    styledFace(buttonStyle, r, hit.down, enabled and hit.hover, chosen = down)
+    drawLabeled(inset(r, 1), pic, label, lk, enabled, false,
+                ink = styledPicInk(buttonStyle, down, hit.down, enabled and hit.hover, enabled))
+  else:
+    buttonFace(r, pressed, 1, hot = enabled and hit.hover)
+    drawLabeled(inset(r, 1), pic, label, lk, enabled, pressed)
   if look == blIconOnly: tooltip(label.replace("&", ""))
   hit.clicked
 
@@ -7511,8 +7600,10 @@ proc statusbar*(parts: varargs[string]) =
   pushLayer(LayerBase)
   defer: popLayer()
   barFace(rect(ui.winX, r.y, ui.w, ui.h - r.y))
-  hline(ui.winX, r.y, ui.w, th.shadow)
-  hline(ui.winX, r.y + 1, ui.w, th.light)
+  if modernGlass(): hline(ui.winX, r.y, ui.w, glassHair())    # (Glass: a hairline, 0.87)
+  else:
+    hline(ui.winX, r.y, ui.w, th.shadow)
+    hline(ui.winX, r.y + 1, ui.w, th.light)
   ui.bottom = r.y
   # the parts, the first one taking the spare room, between etched lines
   # (the last one left of the frame's size grip, in the bar's corner)
@@ -8433,8 +8524,8 @@ proc captionBar*() =
     return
   if ui.captionH == 0:
     if ui.ownCaption and ui.safe.top > 0 and glassLook():
-      # (the app's own bars: the status bar over it -- black in Gloss, as phones had it then, and
-      # in Matte; Glass's the window's)
+      # (the app's own bars: the status bar over it -- black in Gloss, as phones had it then;
+      # Glass's the window's)
       pushLayer(LayerBase)
       defer: popLayer()
       fill(rect(0, 0, ui.w, ui.safe.top), statusBarColor())

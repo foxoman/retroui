@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.86.0"
+const RetroVersion* = "0.87.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -462,30 +462,10 @@ const
     hover: color(34, 50, 84), face2: color(58, 64, 78),
     inactiveTitle: color(15, 18, 26), inactiveTitleText: color(150, 158, 176))
     ## ... and its dark one: deep blue-black, smoked glass.
-  MatteLight* = Theme(
-    window: color(246, 246, 246), text: color(38, 38, 38),
-    face: color(236, 236, 236), light: color(255, 255, 255),
-    shadow: color(196, 196, 196), frame: color(112, 112, 112),
-    select: color(0, 120, 192), selectText: color(255, 255, 255),
-    gray: color(146, 146, 146), field: color(255, 255, 255),
-    fieldText: color(38, 38, 38), scroll: color(236, 236, 236),
-    tip: color(250, 250, 250), tipText: color(38, 38, 38),
-    line: color(214, 214, 214), edge: color(186, 186, 186), link: color(0, 120, 196),
-    hover: color(226, 240, 250), face2: color(250, 250, 250),
-    inactiveTitle: color(246, 246, 246), inactiveTitleText: color(120, 120, 120))
-    ## For the Matte look (`uiLook`): flat whites and grays, a clear blue to choose with.
-  MatteDark* = Theme(
-    window: color(24, 24, 26), text: color(238, 238, 238),
-    face: color(50, 50, 54), light: color(84, 84, 90),
-    shadow: color(12, 12, 13), frame: color(0, 0, 0),
-    select: color(0, 120, 192), selectText: color(255, 255, 255),
-    gray: color(120, 120, 126), field: color(34, 34, 37),
-    fieldText: color(238, 238, 238), scroll: color(38, 38, 41),
-    tip: color(52, 52, 56), tipText: color(238, 238, 238),
-    line: color(62, 62, 66), edge: color(84, 84, 90), link: color(80, 180, 240),
-    hover: color(28, 56, 76), face2: color(60, 60, 64),
-    inactiveTitle: color(24, 24, 26), inactiveTitleText: color(140, 140, 146))
-    ## ... and its dark one: near black, the same blue.
+  MatteLight* {.deprecated: "the Matte look is gone (0.87): GlassLight".} = GlassLight
+    ## (the Matte look's, gone in 0.87: Glass Light)
+  MatteDark* {.deprecated: "the Matte look is gone (0.87): GlassDark".} = GlassDark
+    ## (... Glass Dark)
   GlossLight* = Theme(
     window: color(197, 204, 212), text: color(34, 36, 40),
     face: color(244, 245, 247), light: color(255, 255, 255),
@@ -525,6 +505,41 @@ const
     ## A third scheme for Gloss: black, its highlight crimson -- its tab bar a capsule of black
     ## gloss floating over the window, the chosen place lit in the highlight; its buttons pills
     ## of black gloss.
+  Cheddar* = Theme(
+    window: color(254, 241, 218), text: color(32, 66, 66),
+    face: color(249, 201, 130), light: color(253, 228, 186),
+    shadow: color(200, 146, 84), frame: color(32, 66, 66),
+    select: color(175, 91, 70), selectText: color(255, 255, 255),
+    gray: color(150, 112, 80), field: color(255, 250, 240),
+    fieldText: color(32, 66, 66), scroll: color(252, 222, 170),
+    tip: color(255, 240, 210), tipText: color(32, 66, 66),
+    line: color(226, 180, 120), edge: color(175, 91, 70),
+    link: color(150, 72, 54), face2: color(252, 214, 160),
+    accent: color(32, 66, 66), accentText: color(249, 201, 130))
+    ## (0.87) Cheddar faces on cream, an iron-ore red to choose with, a pine-green accent.
+  Twilight* = Theme(
+    window: color(83, 23, 69), text: color(248, 236, 244),
+    face: color(106, 36, 90), light: color(150, 70, 128),
+    shadow: color(50, 10, 40), frame: color(20, 2, 16),
+    select: color(81, 165, 164), selectText: color(36, 6, 28),
+    gray: color(186, 146, 176), field: color(60, 14, 50),
+    fieldText: color(248, 236, 244), scroll: color(96, 30, 80),
+    tip: color(120, 44, 100), tipText: color(248, 236, 244),
+    line: color(140, 70, 120), edge: color(140, 70, 120),
+    link: color(120, 206, 204), face2: color(120, 46, 102))
+    ## (0.87) A dark scheme in violet carmine, a meadow teal to choose with.
+  Tangerine* = Theme(
+    window: color(255, 240, 230), text: color(15, 68, 92),
+    face: color(255, 186, 146), light: color(255, 222, 200),
+    shadow: color(214, 120, 70), frame: color(15, 68, 92),
+    select: color(15, 68, 92), selectText: color(255, 255, 255),
+    gray: color(150, 100, 80), field: color(255, 252, 248),
+    fieldText: color(15, 68, 92), scroll: color(255, 214, 190),
+    tip: color(255, 236, 220), tipText: color(15, 68, 92),
+    line: color(240, 170, 130), edge: color(200, 100, 50),
+    link: color(14, 96, 132), face2: color(255, 206, 176),
+    accent: color(255, 132, 73), accentText: color(10, 32, 44))
+    ## (0.87) Tangerine faces, sailor-blue text and highlight, a tangerine accent.
   builtinThemes* = [(name: "Classic", theme: Classic), (name: "Gray", theme: Gray),
                     (name: "Dark", theme: Dark), (name: "OLED Black", theme: Oled),
                     (name: "Ocean", theme: Ocean),
@@ -542,11 +557,11 @@ const
                     (name: "Sunset", theme: Sunset), (name: "Graphite", theme: Graphite),
                     (name: "Dusk", theme: Dusk), (name: "Night Notes", theme: NightNotes),
                     (name: "Glass Light", theme: GlassLight), (name: "Glass Dark", theme: GlassDark),
-                    (name: "Matte Light", theme: MatteLight), (name: "Matte Dark", theme: MatteDark),
                     (name: "Gloss Light", theme: GlossLight), (name: "Gloss Dark", theme: GlossDark),
-                    (name: "Gloss Onyx", theme: GlossOnyx)]
+                    (name: "Gloss Onyx", theme: GlossOnyx), (name: "Cheddar", theme: Cheddar),
+                    (name: "Twilight", theme: Twilight), (name: "Tangerine", theme: Tangerine)]
     ## The color schemes that come with the toolkit, by name (new ones go at
-    ## the end: settings keep a scheme's number).
+    ## the end: settings keep a scheme's number and its name, `keptScheme`).
 
   DesktopMetrics* = Metrics(pad: 8, gap: 6, ctrlH: 24, editH: 21,
                             itemH: 17, menuH: 21, sbW: 17)
@@ -698,6 +713,10 @@ type Ctx* = object
                                  ## text box with the focus shows it at its caret)
   composeCaret*: int             ## ... and the caret in it (bytes)
   now*: int                      ## the time of this frame, in milliseconds
+  dt*: float                     ## seconds since the last frame (0 on the first; at most 0.25, so
+                                 ## a pause doesn't make what moves jump): an animation of the app's
+                                 ## own goes `speed * ui.dt` a frame (0.87)
+  lastFrameAt: int               ## (the last frame's `now`, for `dt`)
   force: bool
   # interaction
   hot*: Id                       ## the widget under the mouse
@@ -1450,14 +1469,14 @@ type UiLook* = enum
   lookGlass = "glass"      ## as frosted glass: rounded, see-through faces, hairlines, soft
                            ## shadows, the scheme's highlight on what is on -- the same sizes, so
                            ## nothing moves (the high-contrast schemes stay Classic)
-  lookMatte = "matte"      ## flat and square-cut: thin lines, one color to a face, no shine and
-                           ## no shadow, the highlight filling what is on and what is chosen, a
-                           ## line of it under a title bar (`MatteLight`, `MatteDark`)
   lookGloss = "gloss"      ## glossy, as phones drew it in 2012: a shine on the top half of each
                            ## face, deep outlines, title and navigation bars lit from above, what
                            ## is on in the highlight's gloss, its menus as popover lists -- the
                            ## bars and the blue parts in the hue of the scheme's highlight
                            ## (`GlossLight`, `GlossDark`)
+
+const lookMatte* {.deprecated: "the Matte look is gone (0.87): it is drawn as Glass".} = lookGlass
+  ## (the Matte look, gone in 0.87: an app that asks for it gets Glass)
 
 var uiLook* = when defined(android) or defined(ios): lookGloss else: lookClassic
   ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, iOS 6's Gloss
@@ -1498,9 +1517,9 @@ var frostedGlass* = true
   ## and dialogs" in `appearanceSettings`) is kept with the look and wins.
 
 proc glassLook*(): bool {.inline.} =
-  ## The controls drawn in one of the newer looks now -- Glass, Matte or Gloss, which share
-  ## their shapes (rounded faces and fields, a segmented track for a page's tabs, cards for
-  ## groups) and differ in how a face is lit (`matteLook`, `glossLook`): `uiLook` is not Classic
+  ## The controls drawn in one of the newer looks now -- Glass or Gloss, which share their
+  ## shapes (rounded faces and fields, a segmented track for a page's tabs, cards for groups)
+  ## and differ in how a face is lit (`glossLook`): `uiLook` is not Classic
   ## and the scheme is not one of the high-contrast ones (their clear black and white edges kept).
   uiLook != lookClassic and ui.theme.select != HighContrast.select and
     ui.theme.select != HighContrastWhite.select
@@ -1516,13 +1535,12 @@ proc pageBarW(): int {.inline.} =
   if ui.pageOn and not overlayBars(): SbW else: 0
 
 var appNavBars* = false
-  ## The app draws navigation bars of its own (`navBar`) on phones and tablets: in the Glass,
-  ## Matte and Gloss looks the window's caption is left out there -- the status bar over the
+  ## The app draws navigation bars of its own (`navBar`) on phones and tablets: in the Glass
+  ## and Gloss looks the window's caption is left out there -- the status bar over the
   ## app in its bars' color --, as phone apps are. (Classic keeps the 3.1 caption.)
 
-proc matteLook*(): bool {.inline.} =
-  ## The controls drawn in the Matte look now (`uiLook`; not with a high-contrast scheme).
-  uiLook == lookMatte and glassLook()
+proc matteLook*(): bool {.inline, deprecated: "the Matte look is gone (0.87)".} = false
+  ## (the Matte look, gone in 0.87: never)
 
 proc glossLook*(): bool {.inline.} =
   ## The controls drawn in the Gloss look now (`uiLook`; not with a high-contrast scheme).
@@ -1556,7 +1574,6 @@ proc lookSchemes*(look: UiLook): tuple[light, dark: Theme] =
   case look
   of lookClassic: (Classic, Dark)
   of lookGlass: (GlassLight, GlassDark)
-  of lookMatte: (MatteLight, MatteDark)
   of lookGloss: (GlossLight, GlossDark)
 
 var captionButtons* = cbWin95
@@ -1610,6 +1627,22 @@ proc scrolling*(id: Id): bool = scrollAnims.hasKey(uint32(id))
 var pauseHooks*: seq[proc () {.nimcall.}]
   ## Called as the app goes to the background (a phone's Home, another app over it): what must be
   ## kept is written now -- the system may end it there without a word (`keepState`).
+
+var holdFrameHooks*: seq[proc (): bool {.nimcall.}]
+  ## (the kit's modules: true while nothing the app draws can be seen -- the screen off, the
+  ## floating window hidden --: no frames by the clock then, only for input; 0.87)
+
+proc framesHeld*(): bool =
+  ## Nothing the app draws can be seen now -- the screen is off, its floating window hidden:
+  ## the kit runs no frames for `wakeIn` meanwhile (input still comes), and an app's own work
+  ## for the screen can wait too (0.87).
+  for h in holdFrameHooks:
+    if h(): return true
+
+var endHooks*: seq[proc () {.nimcall.}]
+  ## Called once as the app ends (the frame loop's last `beginFrame`), while all its variables
+  ## are still there -- what must be kept is written now (`keepState`).
+var endHooksRan: bool
 
 var
   helpModeOn: bool                                  # (What's This?: the next click asks)
@@ -4558,6 +4591,7 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   ui.ownCaption = androidApp or defined(ios) or captionEnv or ui.ownFrame
   applyLayout(l)
   ui.running = true
+  endHooksRan = false
   ui.prevBottom = ui.h
   markUiThread()
   busyHook = busyTickNow
@@ -4840,11 +4874,10 @@ proc smokeFrame() =
 proc themeFromEnv*() =
   ## `RETRO_THEME` (a built-in theme's name, "OLED Black", or its number; "light" or "dark":
   ## the look's own, `lookSchemes`) overrides the colors chosen: for tests and screenshots.
-  ## `RETRO_LOOK` (classic, glass, matte, gloss) the look.
+  ## `RETRO_LOOK` (classic, glass, gloss) the look.
   case getEnv("RETRO_LOOK").toLowerAscii
   of "classic": uiLook = lookClassic
-  of "glass": uiLook = lookGlass
-  of "matte": uiLook = lookMatte
+  of "glass", "matte": uiLook = lookGlass   # (Matte: gone in 0.87)
   of "gloss": uiLook = lookGloss
   else: discard
   let t = getEnv("RETRO_THEME")
@@ -4977,6 +5010,9 @@ proc frameSetup(main: bool) =
     statT0 = getMonoTime()
     profFrameBegin()
   ui.now = getTicks()
+  if main:
+    ui.dt = if ui.lastFrameAt == 0: 0.0 else: clamp(float(ui.now - ui.lastFrameAt) / 1000, 0.0, 0.25)
+    ui.lastFrameAt = ui.now
   if main: accessFrameStart()
   mirrorW = if ui.rtl: ui.w else: 0
   # The menu key, or Shift+F10: a right click on the focused widget, so its
@@ -5156,7 +5192,11 @@ proc beginFrame*(): bool =
   ## Wait for input (or a timer) and start a frame. False once the app ends.
   if not ui.running and smokeStay and smoke.secs > 0 and smoke.phase < 3:
     ui.running = true                   # (a long smoke run: ended by its time only)
-  if not ui.running: return false
+  if not ui.running:
+    if not endHooksRan:
+      endHooksRan = true
+      for hook in endHooks: hook()
+    return false
   applyIconStyle()
   frameReset()
   when not (androidApp or defined(ios) or defined(emscripten) or defined(wasm)):
@@ -5164,9 +5204,11 @@ proc beginFrame*(): bool =
     if windowPlaceKept and resizableWanted and windowMaximized() != maxKept:
       maxKept = not maxKept
       keepWindowLine("maximized", if maxKept: "1" else: "")
-  let busy = (ui.redraw or ui.force) and not ui.paused
+  let held = framesHeld()
+  let busy = (ui.redraw or ui.force) and not ui.paused and not held
   let waitMs =
     if busy: 0
+    elif held: 1000                       # (nothing seen: looked at again in a second)
     elif ui.wakeAt > 0 and not ui.paused: max(1, ui.wakeAt - getTicks())
     else: -1
   ui.redraw = false
@@ -5265,6 +5307,21 @@ proc themeIndex*(): int =
   result = -1
   for i, t in builtinThemes:
     if t.theme == ui.theme: return i
+
+proc keptScheme*(number: int; name = ""): int =
+  ## The scheme of `builtinThemes` kept as `number` and `name` (`storeAppearance` keeps both;
+  ## -1: none). By its name when there is one; a number kept before 0.87, which had Matte's two
+  ## schemes after Glass's, as it was then (Matte's: Glass's).
+  if name.len > 0:
+    for i, t in builtinThemes:
+      if cmpIgnoreCase(t.name, name) == 0: return i
+  result = -1
+  if number < 0: return
+  let n = if name.len > 0: number
+          elif number in 30 .. 31: number - 2       # (Matte Light, Matte Dark: Glass's)
+          elif number >= 32: number - 2             # (Gloss's: two on)
+          else: number
+  if n in 0 .. builtinThemes.high: result = n
 
 proc invalidate*() =
   ## Redraw the whole window on the next frame, and run that frame now.

@@ -350,7 +350,7 @@ check tvFavs.len == 1, "Your Channels kept"
 goSection(0)
 
 # every place, every look, on the phone
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   for t in 0 .. 10:
     goSection(t)
@@ -385,7 +385,7 @@ nowOpen = true
 settle(4)
 save("tablet-nowplaying")
 nowOpen = false
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   for t in 0 .. 10:
     goSection(t)

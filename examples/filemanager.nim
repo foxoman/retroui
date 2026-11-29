@@ -19,6 +19,10 @@
 ## windows of their own (MDI, as the 3.1 File Manager had them) instead of
 ## tabs, each one can be kept on top.
 ##
+## 3.8: Quick Look on Space; colour tags kept with the file (Linux, macOS);
+## checksums in Properties; Folder Sizes as a map; Reopen Closed Tab;
+## copies read back to check them; names found with or without accents.
+##
 ## Almost all of it is the toolkit's (`retroui/filewidgets`, `retroui/files`):
 ## this file is the app -- its menus, its commands and its viewer.
 ##
@@ -40,7 +44,7 @@ const TermuxHome = "/data/data/com.termux/files/home"
 const
   AppTitle = "Retro Files"
   AppId = "RetroFiles"
-  AppVersion = "3.7.1"
+  AppVersion = "3.8.0"
 
 type
   ViewerKind = enum vkNone, vkText, vkMarkdown, vkImage, vkHex, vkZip, vkPdf, vkVideo, vkAudio,
@@ -148,6 +152,10 @@ var
   pickMove = false
   pickPath = ""
   sizesOpen* = false               # Tools > Folder Sizes
+  sizesMap = false                 # ... as a map of rectangles (else a list)
+  quickOpen* = false               # File > Quick Look (Space)
+  closedTabs: seq[string]          # (File > Reopen Closed Tab: the latest last)
+  checkCopies = false              # Folder Options > Work: each copy read back
   sizesDir = ""
   sizesRows: seq[tuple[item: FileItem; job: FileJob]]
   sizesLoose = 0'i64               # (the files of the folder itself)
@@ -274,10 +282,17 @@ proc addTab(p: int; where: string) =
 
 proc closeTab(p: int; i: int) =
   if panes[p].tabs.len <= 1: return
+  closedTabs.add tabKey(panes[p].tabs[i])
+  if closedTabs.len > 20: closedTabs.delete(0)
   panes[p].tabs.delete(i)
   panes[p].at = clamp(if panes[p].at > i: panes[p].at - 1 else: panes[p].at, 0,
                       panes[p].tabs.high)
   syncQuery(p)
+
+proc reopenTab() =
+  ## File > Reopen Closed Tab (Ctrl+Shift+T): the tab closed last, open again.
+  if closedTabs.len == 0: return
+  addTab(active, closedTabs.pop())
 
 # ---- settings ----------------------------------------------------------------------------------
 
@@ -295,6 +310,7 @@ proc saveSettings() =
   prefs.put "barlook", ord(toolbarLook)
   prefs.put "preview", showPreview
   prefs.put "followhover", followHover
+  prefs.put "checkcopies", checkCopies
   prefs.put "dual", dual
   prefs.put "windows", inWindows
   prefs.put "wingrip", winGrip
@@ -362,6 +378,7 @@ proc loadSettings(): string =
   # when either was)
   showPreview = prefs.getBool("preview", true) or prefs.getBool("webview", false)
   followHover = prefs.getBool("followhover", true)
+  checkCopies = prefs.getBool("checkcopies", false)
   dual = prefs.getBool("dual")
   inWindows = prefs.getBool("windows")
   winGrip = clamp(prefs.getInt("wingrip", 2), 0, 3)
@@ -456,6 +473,7 @@ proc startJob*(kind: JobKind; sources: seq[string]; dest, title: string) =
           title = AppTitle)
     return
   job = newJob(kind, sources, dest)
+  job.verify = checkCopies and kind == jkCopy
   jobTitle = title & waitingNote()
 
 proc nextJob() =
@@ -1299,31 +1317,99 @@ proc sizesDialog() =
     label(sizesDir, bold = true)
     label((if busy > 0: tr("Measuring...") & " " else: "") & sizeText(total) & tr(" in all"),
           color = ui.theme.gray)
-    # (the files of the folder itself: the first row)
-    let rows = sizesRows.len + 1
-    proc rowBytes(r: int): int64 =
-      if r == 0: sizesLoose else: bytesOf(sizesRows[order[r - 1]])
-    let ev = grid(sizesCols, rows, proc (r, c: int): string =
-      case c
-      of 0:
-        if r == 0: tr("(the files here)") else: sizesRows[order[r - 1]].item.name
-      of 1:
-        let running = r > 0 and sizesRows[order[r - 1]].job != nil and
-                      sizesRows[order[r - 1]].job.state == jsRunning
-        sizeText(rowBytes(r)) & (if running: "..." else: "")
-      of 2: formatFloat(rowBytes(r).float / most.float, ffDecimal, 3)
-      else:
-        if r == 0: "" else: $sizesRows[order[r - 1]].job.files
-    , sizesSel, height = 12, icon = proc (r: int): Icon =
-        if r == 0: Icon() else: fileIcon(sizesRows[order[r - 1]].item, min(ItemH - 2, FontH + 8)))
-    if ev.activated and sizesSel > 0 and sizesSel <= sizesRows.len:
-      let path = sizesRows[order[sizesSel - 1]].item.path
-      sizesOpen = false
-      go(path)
-    row:
-      label("Double-click a folder to open it.", color = ui.theme.gray)
-      spring()
-      if button("OK", isDefault = true, w = dp(80)): sizesOpen = false
+    var asMap = ord(sizesMap)
+    if segmented([tr("List"), tr("Map")], asMap): sizesMap = asMap == 1
+    if sizesMap:
+      # (each folder a rectangle as big as its share of the room: a click opens it)
+      var names: seq[string]
+      var mb: seq[float]
+      var paths: seq[string]
+      if sizesLoose > 0:
+        names.add tr("(the files here)")
+        mb.add sizesLoose.float / 1048576
+        paths.add ""
+      for k in order:
+        names.add sizesRows[k].item.name
+        mb.add bytesOf(sizesRows[k]).float / 1048576
+        paths.add sizesRows[k].item.path
+      let ev = chart(chTreemap, names, [series(tr("Size"), mb)],
+                     ChartOpts(format: NumFormat(decimals: 1, suffix: " MB"), legend: laNone,
+                               key: "sizes-map"), height = dp(320))
+      if ev.clicked and ev.index in 0 ..< paths.len and paths[ev.index].len > 0:
+        sizesOpen = false
+        go(paths[ev.index])
+      row:
+        label("Click a folder to open it.", color = ui.theme.gray)
+        spring()
+        if button("OK", isDefault = true, w = dp(80)): sizesOpen = false
+    else:
+      # (the files of the folder itself: the first row)
+      let rows = sizesRows.len + 1
+      proc rowBytes(r: int): int64 =
+        if r == 0: sizesLoose else: bytesOf(sizesRows[order[r - 1]])
+      let ev = grid(sizesCols, rows, proc (r, c: int): string =
+        case c
+        of 0:
+          if r == 0: tr("(the files here)") else: sizesRows[order[r - 1]].item.name
+        of 1:
+          let running = r > 0 and sizesRows[order[r - 1]].job != nil and
+                        sizesRows[order[r - 1]].job.state == jsRunning
+          sizeText(rowBytes(r)) & (if running: "..." else: "")
+        of 2: formatFloat(rowBytes(r).float / most.float, ffDecimal, 3)
+        else:
+          if r == 0: "" else: $sizesRows[order[r - 1]].job.files
+      , sizesSel, height = 12, icon = proc (r: int): Icon =
+          if r == 0: Icon() else: fileIcon(sizesRows[order[r - 1]].item, min(ItemH - 2, FontH + 8)))
+      if ev.activated and sizesSel > 0 and sizesSel <= sizesRows.len:
+        let path = sizesRows[order[sizesSel - 1]].item.path
+        sizesOpen = false
+        go(path)
+      row:
+        label("Double-click a folder to open it.", color = ui.theme.gray)
+        spring()
+        if button("OK", isDefault = true, w = dp(80)): sizesOpen = false
+
+proc copyPath() =
+  ## Edit > Copy as Path (Ctrl+Shift+C): the selected items' paths, a line each (none: the folder's).
+  let p = folder.selectedPaths
+  putClipboardText(if p.len > 0: p.join("\n") else: folder.dir)
+
+proc tagsMenu() =
+  ## File > Tags (and the items' menu): each colour put on the selected items, or taken off when
+  ## they all have it.
+  let list = if tab.special == spFolder: folder.selectedItems else: @[]
+  for t in FileTag:
+    var all = list.len > 0
+    for f in list:
+      if t notin f.tags: all = false
+    if menuItem("&" & tr($t), checked = all, enabled = list.len > 0):
+      var paths: seq[string]
+      for f in list: paths.add f.path
+      folder.tagItems(paths, t, not all)
+
+proc showTagged(t: FileTag) =
+  ## Go > Tagged: the files and folders with tag `t`, as a search's results.
+  if tab.special != spFolder: go(getHomeDir())
+  let found = taggedFiles(t)
+  folder.showFound(found, tr($t))
+  if found.len == 0: toast(tr("Nothing has this tag yet: File > Tags puts one on."), title = tr($t))
+
+proc quickLookDialog() =
+  ## File > Quick Look (Space): the current item large over the window; Left and Right the one
+  ## before or after it.
+  if not quickOpen: return
+  if tab.special != spFolder or viewer != vkNone:
+    quickOpen = false
+    return
+  let ev = quickLook(folder, quickOpen)
+  if ev.open:
+    quickOpen = false
+    openItem(ev.item)
+  if ev.share: discard shareFile(ev.item.path)
+  if ev.properties:
+    quickOpen = false
+    propsItems = @[ev.item]
+    propsOpen = true
 
 proc contextMenu() =
   contextMenu:
@@ -1367,13 +1453,15 @@ proc contextMenu() =
       if extOf(f.name) == "zip": anyZip = true
     if menuItem("E&xtract here", enabled = anyZip): unzipSelected()
     menuSeparator()
-    if menuItem("Copy as pat&h"):
-      putClipboardText(if list.len > 0: folder.selectedPaths.join("\n") else: folder.dir)
+    if menuItem("Copy as pat&h", "Ctrl+Shift+C"): copyPath()
+    submenu "Ta&gs":
+      tagsMenu()
     if menuItem("Pin to &favorites", enabled = one and list[0].isDir and
                 list[0].path notin favorites):
       favorites.add list[0].path
       saveSettings()
     if menuItem("&New folder...", "Ctrl+Shift+N"): askName(naNewFolder, tr("New folder"))
+    if menuItem("&Quick Look", "Space", enabled = list.len > 0): quickOpen = true
     if menuItem("Propert&ies", "Alt+Enter", enabled = list.len > 0): showProperties()
 
 proc folderBody(p: int; t: Tab) =
@@ -2006,6 +2094,9 @@ proc settingsDialog() =
                          tr("Deleted items can be restored (Shift+Del: for good)")):
           changed = true
         if settingToggle("Ask before deleting", confirmDelete): changed = true
+        if settingToggle("Check each copy", checkCopies,
+                         tr("Each file read back after it is copied: one that differs is said")):
+          changed = true
         if settingToggle("Open with one tap", singleTap,
                          tr("On touch screens; a long press selects")): changed = true
         if settingToggle("Keep thumbnails on disk", diskThumbs,
@@ -2047,6 +2138,7 @@ const keysHelp = """
 | Backspace, Alt+Up | Up one folder |
 | Alt+Left / Alt+Right | Back / Forward |
 | Ctrl+T / Ctrl+W | New tab / close the tab |
+| Ctrl+Shift+T | Open the tab closed last again |
 | Ctrl+Tab | The next tab |
 | F4, Alt+D, Ctrl+L | Type a path |
 | Ctrl+F | Search |
@@ -2059,12 +2151,14 @@ const keysHelp = """
 | F2 | Rename (several selected: by a pattern, "Holiday ###") |
 | Ctrl+D | Duplicate |
 | F3 | Search |
+| Space | Quick Look: the file large; Left / Right the one before or after it |
 | Alt+P | Preview pane |
 | F5 | Refresh |
 | Ctrl+A / Ctrl+Shift+A | Select all / select matching (*.jpg) |
 | Ctrl+Alt+T | Open a terminal here |
 | Ctrl+Shift+N | New folder |
 | Alt+Enter | Properties |
+| Ctrl+Shift+C | Copy the selected items' paths |
 | Ctrl+wheel | Larger or smaller icons |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Larger, smaller, normal size |
 
@@ -2096,7 +2190,12 @@ proc helpDialogs() =
             tr("Copyright (c) 2026 Sultan Al Isaiee. MIT licence.")],
            tagline = tr("Your files, as in 1994"),
            iconPng = FilesIconPng, glyph = pxFolderOpen,
-           whatsNew = [tr("3.7.1: a device, a pipe or a socket in what you copy, move or zip (/dev/zero, a " &
+           whatsNew = [tr("3.8.0: Quick Look -- Space shows the file large, Left and Right the ones beside " &
+                            "it; colour tags (File > Tags, Go > Tagged), kept with the file on Linux and " &
+                            "macOS; checksums in Properties, with a box to compare one; Folder Sizes as a " &
+                            "map; File > Reopen Closed Tab (Ctrl+Shift+T); a copy read back to check it " &
+                            "(Folder Options > Work); names found as typed, accents and Arabic's marks or not"),
+                       tr("3.7.1: a device, a pipe or a socket in what you copy, move or zip (/dev/zero, a " &
                             "FIFO) is left as it is, said, and the rest done -- reading one may never end, " &
                             "and a copy waited for ever"),
                        tr("3.7.0: Tools > Find > By Meaning -- files found by what they say, not their " &
@@ -2232,6 +2331,7 @@ proc menus() =
         if menuItem("New &tab", "Ctrl+T"): addTab(active, tabKey(tab))
         if menuItem("&Close the tab", "Ctrl+W", enabled = panes[active].tabs.len > 1):
           closeTab(active, panes[active].at)
+      if menuItem("&Reopen Closed Tab", "Ctrl+Shift+T", enabled = closedTabs.len > 0): reopenTab()
       menuSeparator()
       submenu "Ne&w":
         if menuItem("&Folder", "Ctrl+Shift+N", enabled = tab.special == spFolder):
@@ -2247,6 +2347,9 @@ proc menus() =
       if menuItem("&Delete", "Del", enabled = n > 0): deleteSelected()
       if menuItem("Delete for &good...", "Shift+Del", enabled = n > 0): deleteSelected(true)
       if menuItem("Propert&ies", "Alt+Enter", enabled = n > 0): showProperties()
+      if menuItem("&Quick Look", "Space", enabled = n > 0): quickOpen = true
+      submenu "Ta&gs":
+        tagsMenu()
       menuSeparator()
       if menuItem("Compress to &ZIP...", enabled = n > 0): zipSelected()
       if menuItem("E&xtract here", enabled = n > 0): unzipSelected()
@@ -2278,9 +2381,7 @@ proc menus() =
       if menuItem("&Select with check boxes", checked = selectMode):
         selectMode = not selectMode
       menuSeparator()
-      if menuItem("Copy as pat&h"):
-        let p = folder.selectedPaths
-        putClipboardText(if p.len > 0: p.join("\n") else: folder.dir)
+      if menuItem("Copy as pat&h", "Ctrl+Shift+C"): copyPath()
     menu "&View":
       if not isCompact():
         submenu "&Toolbars":
@@ -2365,6 +2466,9 @@ proc menus() =
       if menuItem("This &device"): go(deviceId)
       if menuItem("T&rash"): go(trashId)
       if menuItem("Go &to folder...", "Ctrl+L"): panes[active].editPath = true
+      submenu "Ta&gged":
+        for t in FileTag:
+          if menuItem("&" & tr($t)): showTagged(t)
       menuSeparator()
       for (name, path) in placeList():
         if menuItem(name): go(path)
@@ -2396,9 +2500,7 @@ proc menus() =
         terminalHere()
       menuSeparator()
       if menuItem("&Models on This Device..."): modelsOpen = true
-      if menuItem("Copy as Pat&h"):
-        let p = folder.selectedPaths
-        putClipboardText(if p.len > 0: p.join("\n") else: folder.dir)
+      if menuItem("Copy as Pat&h", "Ctrl+Shift+C"): copyPath()
       if menuItem("Compress to &ZIP...", enabled = tab.special == spFolder and folder.selectedItems.len > 0):
         zipSelected()
       menuSeparator()
@@ -2534,6 +2636,10 @@ proc tools() =
 
 proc keys() =
   if not canInput() or ui.keyUsed: return
+  # (Space, not taken by a text box or the list: Quick Look)
+  if tab.special == spFolder and folder.items.len > 0 and quickLookKey():
+    quickOpen = not quickOpen
+    return
   let ctrl = CtrlPressed in ui.mods
   let alt = AltPressed in ui.mods
   let shift = ShiftPressed in ui.mods
@@ -2583,7 +2689,8 @@ proc keys() =
   of KeyEnter:
     if alt: showProperties(); ui.keyUsed = true
   of KeyC:
-    if ctrl: copySel(false); ui.keyUsed = true
+    if ctrl and shift: copyPath(); ui.keyUsed = true
+    elif ctrl: copySel(false); ui.keyUsed = true
   of KeyX:
     if ctrl: copySel(true); ui.keyUsed = true
   of KeyV:
@@ -2593,6 +2700,7 @@ proc keys() =
   of KeyT, KeyN:
     if ctrl and alt and ui.key == KeyT and canOpenTerminal(): terminalHere(); ui.keyUsed = true
     elif ctrl and shift and ui.key == KeyN: askName(naNewFolder, tr("New folder")); ui.keyUsed = true
+    elif ctrl and shift and ui.key == KeyT: reopenTab(); ui.keyUsed = true
     elif ctrl: addTab(active, tabKey(tab)); ui.keyUsed = true
   of KeyW:
     if ctrl: closeTab(active, panes[active].at); ui.keyUsed = true
@@ -2920,6 +3028,7 @@ proc filesFrame*() =
     matchDialog()
     pickDialog()
     sizesDialog()
+    quickLookDialog()
     modelStoreDialog(modelsOpen, {muEmbed})
   helpDialogs()
   if ui.lastFault.len > 0:

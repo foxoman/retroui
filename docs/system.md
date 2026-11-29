@@ -62,15 +62,15 @@ what it needs (see "What the app declares").
 
 | Call | Linux, BSD | Windows | macOS | Android app | iOS | Web page |
 |---|---|---|---|---|---|---|
-| `notify`, `clearNotification` | ✓ D-Bus (GNOME, KDE, dunst...) | ✓ a toast | ✓ Notification Center | ✓ *permission* | – | ✓ *asks* |
+| `notify`, `clearNotification` | ✓ D-Bus (GNOME, KDE, dunst...) | ✓ a toast | ✓ Notification Center | ✓ *permission* | ✓ *asks* | ✓ *asks* |
 | a notification's buttons (`notificationActions`) | – | – | – | ✓ | – | – |
 | `homeWidget` | – | – | – | ✓ *`--widget`* | – | – |
 | `installApk` | – | – | – | ✓ *permission* | – | – |
-| `setBadge` | – | – | ✓ the Dock | ✓ launchers | – | ✓ installed app |
-| `share` (text, link, files) | – | – | ✓ share menu | ✓ share sheet | ✓ share sheet | ✓ Web Share *(not Firefox desktop)* |
+| `setBadge` | ✓ the dock (KDE, Dash to Dock, Plank) | – | ✓ the Dock | ✓ launchers | ✓ the icon | ✓ installed app |
+| `share` (text, link, files) | – | ✓ share sheet *(10, 11)* | ✓ share menu | ✓ share sheet | ✓ share sheet | ✓ Web Share *(not Firefox desktop)* |
 | `haptic` | – | – | ✓ trackpads | ✓ | ✓ | ✓ phones |
 | `vibrate` | – | – | – | ✓ *permission* | ✓ | ✓ phones |
-| `location` | – *(Termux: ✓)* | – | ✓ *Info.plist* | ✓ *permission* | ✓ *Info.plist* | ✓ *https, asks* |
+| `location` | ✓ GeoClue *(Termux: ✓)* | ✓ the location service | ✓ *Info.plist* | ✓ *permission* | ✓ *Info.plist* | ✓ *https, asks* |
 | `speak`, `stopSpeaking`, `speaking` | ✓ spd-say / espeak-ng | ✓ the system's voices | ✓ | ✓ | ✓ | ✓ |
 | `setOpenAtLogin`, `openAtLogin` | ✓ autostart entry | ✓ Run key | ✓ launch agent | – | – | – |
 | `requestAttention` | ✓ X11 urgency | ✓ the taskbar flashes | ✓ the Dock bounces | – | – | ✓ the tab's title |
@@ -79,7 +79,7 @@ what it needs (see "What the app declares").
 | `systemWoke` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `systemPrefs` (less movement, contrast, text size) | ✓ GNOME | ✓ | ✓ | ✓ | ✓ | ✓ *(no text size)* |
 | `systemLanguage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `battery`, `batteryLevel` | ✓ | ✓ | – | ✓ | ✓ | ✓ *(Chrome)* |
+| `battery`, `batteryLevel` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ *(Chrome)* |
 | `systemDarkMode` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `keepScreenOn` | ✓ systemd-inhibit | ✓ | ✓ caffeinate | ✓ | ✓ | ✓ Wake Lock |
 | `revealFile`, `openFile` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ *a download* |
@@ -129,6 +129,10 @@ required, so the app installs on a device without a camera or GPS.
 | a sound playing on in the background (`audioView`, `audioPlayer`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the playback service) | `--permission:FOREGROUND_SERVICE --permission:FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
 | the equalizer (`setPlayerEqualizer`) | ✓ (`MODIFY_AUDIO_SETTINGS`) | `--permission:MODIFY_AUDIO_SETTINGS` |
 | the music on the phone (`askMusicAccess`) | ✓ (`READ_MEDIA_AUDIO`; `READ_EXTERNAL_STORAGE` up to Android 12) | `--permission:READ_MEDIA_AUDIO` |
+| the user's contacts (`contacts`, `askContacts`) | ✓ (`READ_CONTACTS`) | `--permission:READ_CONTACTS` |
+| the user's calendar (`calendarEvents`, `askCalendar`) | ✓ (`READ_CALENDAR`, `WRITE_CALENDAR`) | `--permission:READ_CALENDAR` |
+| the user's photos (`photos`, `askPhotos`) | ✓ (`READ_MEDIA_IMAGES`; `READ_EXTERNAL_STORAGE` up to Android 12) | `--permission:READ_MEDIA_IMAGES` |
+| whether Bluetooth is on (`bluetoothState`) | ✓ (`BLUETOOTH`, up to Android 11) | `--permission:BLUETOOTH` |
 | Java of the app's own (a service, a receiver) | | `--java:DIR` (its classes.dex, its manifest.txt) |
 | installing an update's APK, or another app's (`installApk`) | | `--permission:REQUEST_INSTALL_PACKAGES` |
 | links that open the app (`takeLink`) | | `--links:myapp,https://example.com/app` |
@@ -142,7 +146,10 @@ the app goes on.
 **iOS and macOS**: the app's Info.plist says why it asks (`retroios` and
 `tools/macapp.sh` write them): `NSLocationWhenInUseUsageDescription`,
 `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`,
-`NSFaceIDUsageDescription` (`askUnlock`), `NSMotionUsageDescription` (`motion`), the
+`NSFaceIDUsageDescription` (`askUnlock`), `NSMotionUsageDescription` (`motion`, the steps),
+`NSContactsUsageDescription`, `NSCalendarsUsageDescription` (and its full-access twin),
+`NSPhotoLibraryUsageDescription` (`retroui/personal`), `NSBluetoothAlwaysUsageDescription`
+(`bluetoothState`, read once the user allowed the app Bluetooth), the
 schemes of the links that open the app (`retroios --links:myapp`, `RETRO_LINKS=myapp` for
 `tools/macapp.sh`); and
 `UIBackgroundModes` audio when the app plays sounds with `audioView` (or `audioPlayer`)
@@ -377,6 +384,30 @@ for a folder on a network drive, or one of thousands of files, look less
 often (`everyMs`) or call `changes` from a job (`retroui/jobs`) -- the
 window should not wait for a disk.
 
+## Colour tags and checksums
+
+```nim
+import retroui/[files, digest]
+setFileTags(path, {ftRed, ftBlue})        # with the file where the system keeps tags
+echo fileTags(path), taggedFiles(ftRed)
+var j = newFileHashJob(path, {hkMd5, hkSha256})
+# every frame:
+j.update()
+if j.finished: echo j.results[hkSha256]
+```
+
+A file's colour tags are the Finder's seven. Linux keeps them with the file
+in the extended attribute `user.xdg.tags` (Dolphin's, and Nautilus' with an
+extension), macOS in the Finder's own `com.apple.metadata:_kMDItemUserTags`
+(a binary property list: `bplistOf`, `bplistStrings`), so tags set in the
+Finder or Dolphin show in the app and the other way round -- a tag of the
+user's own beside them stays. Windows and the phones keep none with a file:
+there the kit's own list has them (also where `taggedFiles` looks, once a
+file was tagged or listed). A disk that cannot (FAT, a phone's shared
+storage) is the same as Windows. The checksums -- CRC-32, MD5, SHA-1,
+SHA-256, SHA-512 -- are worked out together in one reading of the file, on
+a thread of its own (a piece a frame on the web).
+
 ## A window that stops answering
 
 On Windows every app has a watch on its own window (`retroui/hangwatch`,
@@ -506,6 +537,25 @@ window is kept above the others, without a frame (`setWindowAbove`).
 Android, Wayland, Windows, macOS; X11 with a compositor, asked before
 `openApp`.
 
+A widget's close box: `hideFloating()` takes the floating window away for now and leaves the
+app running behind the others -- its sound, its service --, none of its windows brought forward
+(`setFloatingWindow(false, toFront = false)` is the same); `showFloating()` brings it back as it
+was. While it is hidden, or the phone's screen is dark (`screenOn`), the kit runs no frames by
+the clock (`framesHeld`): a player that turns its record every frame costs nothing then.
+
+The glass material in a clear floating window: with nothing of the app's own under a pane,
+`gsClear` and `gsFrosted` are its body, see-through as the recipe says, over the other apps --
+they show through it tinted, not blurred (an app can't read their pixels); `gsSolid` is the
+body whole. On Android 12 and later the system can blur them: `setFloatingBlur(radius, corner)`
+before `setFloatingWindow` makes the window one it blurs behind, within its rectangle rounded
+`corner` (`floatingBlurred()` says whether it does now: the user or a battery saver may have
+turned window blurs off).
+
+A clear floating window is drawn by the GPU where there is one -- started again on the
+floating window's own surface when its picture moves there --, by the CPU otherwise, in one pass
+with its real alpha; either way only what changed, and only the part the window shows
+(`frameShown`), not all of its room.
+
 ## Secrets
 
 ```nim
@@ -593,6 +643,90 @@ there without asking); on iOS Files asks where it goes. The app needs no
 access to the storage for it. `systemFilesNote()` says what could not be
 written back; an app that does not call its dialogs every frame calls
 `pumpSystemFiles()` (`retroui/systemfiles`).
+
+## The hardware (`retroui/hardware`)
+
+Each part the same way: `canX()` says it works here, then the call; what can't be told is -1 (or
+`hsUnknown`). Nothing here asks the user -- but iOS asks once for the steps (Motion & Fitness),
+and reads Bluetooth's state only for an app the user allowed Bluetooth (else `hsUnknown`). On
+iOS the nearness sensor, turned on, also darkens the screen while something is near it, as in a
+call.
+
+```nim
+import retroui/hardware
+if canTorch(): setTorch(true)
+setScreenBrightness(0.8)          # a phone: the app's own window; a laptop: the screen
+setVolume(0.5)                    # 0 .. 1
+if startSensor(skLight): echo sensor(skLight), " lux"
+if screenLocked() or not screenOn(): return   # nobody sees it now
+```
+
+| | Android | iOS | macOS | Windows | Linux |
+|---|---|---|---|---|---|
+| `setTorch`, `torch` | ✓ | ✓ | – | – | – |
+| `screenBrightness`, `setScreenBrightness` | ✓ the app's window | ✓ | – | ✓ laptops (WMI) | ✓ backlight (logind) |
+| `volume`, `setVolume` | ✓ music | ✓ read only | ✓ | ✓ the speakers | ✓ PipeWire, PulseAudio |
+| `nfcState` | ✓ | ✓ can read | – | – | – |
+| `bluetoothState` | ✓ | ✓ once allowed | ✓ | ✓ a radio | ✓ rfkill |
+| `startSensor`, `sensor` | ✓ | ✓ pressure, steps, compass, nearness | – | – | – |
+| `screenOn`, `screenLocked` | ✓ | ✓ | ✓ | ✓ | ✓ logind |
+| `powerSaving` | ✓ | ✓ | ✓ | ✓ battery saver | ✓ power-profiles |
+
+## The desktop's shell (`retroui/shell`)
+
+```nim
+import retroui/shell
+registerFileTypes(["rdoc"], "Retro document")   # once: a double click on one opens the app
+for f in openedFiles(): openDoc(f)               # what it was started with (the Finder's too)
+addRecentFile(path)                              # the app's own list and the system's
+setDockMenu(["New Window", "New Note"])          # a right click on its icon
+let pick = dockMenuPicked()                      # -1 none
+if powerChanged() and onBattery(): toast("On its battery now")
+```
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| `registerFileTypes` | ✓ a desktop entry, xdg-mime | ✓ the user's classes | – (the bundle's Info.plist) |
+| `openedFiles` | ✓ | ✓ | ✓ the Finder's too |
+| `addRecentFile`, `recentFiles` | ✓ recently-used.xbel | ✓ Recent items | ✓ Open Recent |
+| `setDockMenu`, `dockMenuPicked` | ✓ the launcher's actions | ✓ the jump list's tasks | ✓ the Dock's menu |
+| `onBattery`, `powerChanged` | ✓ | ✓ | ✓ |
+
+On Linux the launcher starts the app with `--dock-menu=N`; with `singleInstance` the running copy
+gets it -- hand it to `pickDockMenu(arg)`.
+
+## The user's own data (`retroui/personal`)
+
+Each part once the user allows it: `xAllowed()` says `paYes`, `paNo` or `paAsk`; `askX()` asks
+with the system's own question, once.
+
+```nim
+import retroui/personal
+if canContacts():
+  case contactsAllowed()
+  of paAsk: askContacts()
+  of paYes:
+    for c in contacts(): echo c.name, " ", c.phones
+  else: discard
+for e in calendarEvents(now(), now() + 7.days): echo e.title
+addCalendarEvent("Lunch with Sami", start, start + 1.hours)
+for p in photos(50): show(photoPicture(p, 160))
+```
+
+| | Android | iOS | macOS | Linux | Windows |
+|---|---|---|---|---|---|
+| `contacts` | ✓ *READ_CONTACTS* | ✓ *asks* | ✓ *asks* | ✓ GNOME's, Thunderbird's | ✓ Windows Contacts, Thunderbird's |
+| `calendarEvents` | ✓ *READ_CALENDAR* | ✓ *asks* | ✓ *asks* | ✓ GNOME's, Thunderbird's | ✓ Thunderbird's |
+| `addCalendarEvent` | ✓ the calendar's own page | ✓ *asks* | ✓ *asks* | ✓ the calendar app opens it | ✓ the calendar app opens it |
+| `photos`, `photoPicture` | ✓ *READ_MEDIA_IMAGES* | ✓ *asks* | ✓ *asks* | ✓ the Pictures folder | ✓ the Pictures folder |
+
+`retroapk` adds the Android permissions by itself when the app calls these; retroios and
+tools/macapp.sh write the reasons iOS and macOS show (`NSContactsUsageDescription`,
+`NSCalendarsUsageDescription`, `NSPhotoLibraryUsageDescription`). On Linux and Windows nothing
+is asked: the contacts and events are read where the desktop's own apps keep them -- GNOME's
+(Evolution's address books and calendars), Thunderbird's, Windows Contacts' --, repeating
+events as they repeat (a time zone named in an event is taken as the computer's), and a new
+event is an .ics file the user's calendar app opens to save.
 
 ## Anything else: the system's own API
 

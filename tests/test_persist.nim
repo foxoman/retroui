@@ -146,4 +146,11 @@ doAssert fileExists(statePath("main")), "paused: written"
 let back = restoreState("main", Page())
 doAssert back == page, $back
 echo "  ok   the state kept as the app was paused, read back"
+# (the app ends -- its window closed, quitApp: written as the frame loop ends, while its
+# variables are all there; never after, as the program's end frees them: 0.87)
+page.draft = "Dear Sultan, the end"
+quitApp()
+run(1)
+doAssert restoreState("main", Page()).draft == "Dear Sultan, the end", "ended: written"
+echo "  ok   the state written as the app ended"
 echo "persist ok"

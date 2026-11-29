@@ -37,7 +37,8 @@
 
 import std/[strutils, json]
 import std/unicode except strip
-import textengine
+import textengine, textfold
+export arabicLeftOut, arabicBase
 
 type
   PatternError* = object of ValueError
@@ -366,23 +367,6 @@ proc expand*(change: string; m: Match; cps: seq[int]): string =
       inc i
 
 # ---- Arabic as written either way ----------------------------------------------------------------------
-
-proc arabicLeftOut*(c: int): bool =
-  ## Left out when Arabic is matched as written either way: the harakat and the Quran's marks (all
-  ## combining marks of the Arabic block), tatweel.
-  c in 0x0610 .. 0x061A or c in 0x064B .. 0x065F or c == 0x0670 or c in 0x06D6 .. 0x06DC or
-    c in 0x06DF .. 0x06E4 or c in 0x06E7 .. 0x06E8 or c in 0x06EA .. 0x06ED or c in 0x08D3 .. 0x08FF or
-    c == 0x0640
-
-proc arabicBase*(c: int): int =
-  ## A letter as Arabic matched either way has it: hamza's seats as the letter (أ إ آ ٱ ا, ؤ و,
-  ## ئ ي), ى as ي, ة as ه; the rest as it is.
-  case c
-  of 0x0622, 0x0623, 0x0625, 0x0671, 0x0672, 0x0673: 0x0627
-  of 0x0624: 0x0648
-  of 0x0626, 0x0649, 0x06CC: 0x064A
-  of 0x0629: 0x0647
-  else: c
 
 proc arabicFold*(cps: openArray[int]): tuple[cps: seq[int]; at: seq[int]] =
   ## `cps` as Arabic is matched either way (`arabicLeftOut` gone, each letter its `arabicBase`),

@@ -7,7 +7,7 @@
 import std/[strutils, os, json, math, times]
 import retroui
 import retroui/[tilemap, system, capture, secrets, jobs, tray, motion, forcegraph, queries, terminal,
-                floating, mediasession, canvas2d]
+                floating, mediasession, canvas2d, hardware, shell, personal]
 
 const
   languages = ["English", "Deutsch", "Français", "Español", "Italiano",
@@ -987,6 +987,13 @@ proc placeText(p: Place): string =
   of psDenied: "The place was not allowed."
   of psNone: "No place on this device."
 
+var
+  hwAt = -100.0                         # (the System tab's hardware, looked at once a second)
+  hwLight, hwBright = -1.0
+  hwSensing = false
+  hwPhotos: seq[PhotoItem]
+  hwThumbs: seq[Bitmap]
+
 proc systemTab() =
   if epochTime() - sysDeviceAt > 2:          # (asked again every 2 seconds, not every frame)
     sysDevice = deviceInfo()
@@ -1110,6 +1117,77 @@ proc systemTab() =
       animation(gifFrames, height = dp(28))
     let ev = videoView(clipFile(), height = dp(200), key = "galleryclip")
     if ev.error.len > 0: label "The clip: " & ev.error, color = ui.theme.gray
+  # (0.87: the device's hardware, the desktop's shell, the user's own data -- each part: can it here,
+  # ask, then the call)
+  if epochTime() - hwAt > 1:
+    hwAt = epochTime()
+    hwLight = volume()
+    hwBright = screenBrightness()
+  wakeIn(1000)
+  card("The hardware (retroui/hardware)"):
+    factList({"Torch": (if canTorch(): (if torch(): "on" else: "off") else: "none here"),
+              "NFC": $nfcState(), "Bluetooth": $bluetoothState(),
+              "Screen": (if screenLocked(): "locked" elif screenOn(): "on" else: "off"),
+              "Saving power": (if powerSaving(): "yes" else: "no"),
+              "On its battery": (if onBattery(): "yes" else: "no")})
+    if canTorch():
+      var t = torch()
+      if toggle("&Torch", t): setTorch(t)
+    if hwBright >= 0 and canScreenBrightness():
+      var b = int(hwBright * 100)
+      row:
+        label "Brightness:"
+        if slider(b, 1, 100, w = dp(160)):
+          hwBright = b / 100
+          setScreenBrightness(hwBright)
+    if hwLight >= 0:
+      var v = int(hwLight * 100)
+      row:
+        label "Volume:"
+        if slider(v, 0, 100, w = dp(160), enabled = canVolume()):
+          hwLight = v / 100
+          setVolume(hwLight)
+    if canSensor(skLight):
+      if not hwSensing: hwSensing = startSensor(skLight)
+      let lux = sensor(skLight)
+      label("Light: " & (if lux == lux: $int(lux) & " lux" else: "..."))
+  card("The desktop (retroui/shell)"):
+    row:
+      if button("&Open with the Gallery", enabled = canFileTypes()):
+        sysAnswer = if registerFileTypes(["rgal"], "Retro Gallery file"): "Files ending in .rgal open here now."
+                    else: "Not here."
+      if button("Icon &menu", enabled = canDockMenu()):
+        discard setDockMenu(["New Window", "Show the Clock"])
+        sysAnswer = "Right-click the Gallery's icon in the dock."
+    let pick = dockMenuPicked()
+    if pick >= 0: sysAnswer = "From the icon's menu: item " & $(pick + 1)
+    for f in openedFiles(): addRecentFile(f)
+    let rec = recentFiles()
+    label(if rec.len == 0: "No recent files: open one with the Gallery." else: "Recent: " & rec[0].extractFilename,
+          color = ui.theme.gray)
+  card("Your own data (retroui/personal)"):
+    row:
+      if canContacts():
+        if contactsAllowed() == paAsk:
+          if button("&Contacts..."): askContacts()
+        elif contactsAllowed() == paYes and button("&Contacts"):
+          sysAnswer = $contacts(500).len & " contacts"
+      if canCalendar():
+        if calendarAllowed() == paAsk:
+          if button("&Calendar..."): askCalendar()
+        elif calendarAllowed() == paYes and button("This &week"):
+          sysAnswer = $calendarEvents(now(), now() + initDuration(days = 7)).len & " events this week"
+      if canPhotos():
+        if photosAllowed() == paAsk:
+          if button("&Photos..."): askPhotos()
+        elif photosAllowed() == paYes and button("&Photos"):
+          hwPhotos = photos(6)
+          hwThumbs.setLen(0)
+          for p in hwPhotos: hwThumbs.add photoPicture(p, dp(64))
+    if hwThumbs.len > 0:
+      row:
+        for b in hwThumbs:
+          if b != nil: drawBitmap(place(dp(64), dp(64)), b)
 
 var settings: array[40, tuple[on: bool, name: string]]
 for i in 0 ..< settings.len:
@@ -1753,9 +1831,28 @@ proc stylesPage() =
         fill(rect(r.x, r.y, int(float(r.w) * clamp(v, 0.0, 1.1)), r.h), ui.theme.select)
       label("Frames only while they move; at once with less movement asked.", color = ui.theme.gray)
 
+var roundPic: Bitmap
+
 proc picturesPage() =
-  ## (a canvas's still layer, turned pictures, drawing made into a picture)
+  ## (a canvas's still layer, turned pictures, drawing made into a picture; 0.87: a round
+  ## picture, a marquee)
   adaptive(340):
+    group "A round picture, turned, and a marquee":
+      if roundPic == nil:
+        roundPic = newBitmap(96, 96)
+        for y in 0 ..< 96:
+          for x in 0 ..< 96:
+            roundPic.px[y * 96 + x] = 0xFF000000'u32 or (uint32(x * 2 + 40) shl 16) or
+                                      (uint32(y * 2 + 30) shl 8) or uint32(200 - x)
+        changed(roundPic)
+      let r = place(0, dp(110), fill = true)
+      drawBitmapRound(roundPic, float(r.x + dp(56)), float(r.y + dp(55)), float(dp(50)),
+                      angle = float(ui.now mod 6000) / 6000 * 2 * PI)
+      wakeInShown(r, 33)
+      marqueeText(rect(r.x + dp(120), r.y + dp(45), max(dp(80), r.w - dp(130)), lineHeight()),
+                  "Ruwi to Mutrah Corniche, the 7:40 train -- on time, platform 2", key = "pictures")
+      label("drawBitmapRound turns a picture cut into a disc; marqueeText glides when it doesn't fit.",
+            color = ui.theme.gray)
     group "A canvas's still layer (layer)":
       picNeedle = (sin(float(ui.now) / 700) + 1) / 2
       wakeIn(16)
@@ -1837,8 +1934,8 @@ proc barePage() =
         setFloatingSize(360, if floatTall: 420 else: 220)
       label("Floating: a press beside the controls drags the window.", color = ui.theme.gray)
     group "The look (setLook)":
-      if segmented(["Classic", "Glass", "Gloss", "Matte"], lookPick):
-        setLook([lookClassic, lookGlass, lookGloss, lookMatte][lookPick])
+      if segmented(["Classic", "Glass", "Gloss"], lookPick):
+        setLook([lookClassic, lookGlass, lookGloss][lookPick])
       label("The look and its colors change together, as light or dark as before.",
             color = ui.theme.gray)
     group "Room left (remainingH)":
@@ -2889,9 +2986,14 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
             "for Nim on Windows, macOS, Linux, Android and iOS."],
            tagline = "Every control of Retro Nim UI",
            iconPng = GalleryIconPng, glyph = pxApp,
-           whatsNew = ["Forms & Code > Phone: a navigation bar, picker wheels, a number with - and +, " &
+           whatsNew = ["System: the hardware (torch, brightness, volume, NFC, Bluetooth, sensors), the " &
+                       "desktop's shell (file types, recent files, the icon's menu), your contacts, " &
+                       "calendar and photos; Pictures: a round picture turning, a marquee; the Glass " &
+                       "look's trees, grids and bars in glass, its white made white, a phone's menus; " &
+                       "three new colour schemes: Cheddar, Twilight and Tangerine (View > Appearance)",
+                       "Forms & Code > Phone: a navigation bar, picker wheels, a number with - and +, " &
                        "page dots, rows with actions behind them, an action sheet, a bottom sheet, a " &
-                       "popover; two more looks, Matte and Gloss (View > Appearance)",
+                       "popover; one more look, Gloss (View > Appearance)",
                        "Forms & Code > Terminal: kitty's keys and pictures for the programs that ask, a " &
                        "Terminal menu in the menu bar, a find bar (Ctrl+Shift+F), a picture shown in it; " &
                        "the Glass look lit from above, its fields, tabs, groups and menus rounded",

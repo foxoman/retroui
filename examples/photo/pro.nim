@@ -1366,15 +1366,17 @@ proc propertiesBody(d: Doc) =
       row:
         label "Fill:"
         if combo(["No Color", "Solid Color", "Gradient"], shapeFillKind, w = dp(96)): changed = true
-        if shapeFillKind > 0:
+        if shapeFillKind == 1:
           if colorWell(shapeFill, "propshapefill", dp(26), alpha = true): changed = true
+        elif shapeFillKind == 2:
+          if gradientWell(shapeFillGrad, shapeFill, shapeFill2, "propshapefill", dp(60)): changed = true
       row:
         label "Stroke:"
         if combo(["No Color", "Solid Color", "Gradient"], shapeStrokeKind, w = dp(96)): changed = true
-        if shapeStrokeKind > 0:
+        if shapeStrokeKind == 1:
           if colorWell(shapeStroke, "propshapestroke", dp(26), alpha = true): changed = true
-        if shapeStrokeKind == 2:
-          if colorWell(shapeStroke2, "propshapestroke2", dp(26), alpha = true): changed = true
+        elif shapeStrokeKind == 2:
+          if gradientWell(shapeStrokeGrad, shapeStroke, shapeStroke2, "propshapestroke", dp(60)): changed = true
       if shapeStrokeKind == 2:
         row:
           label "Gradient:"

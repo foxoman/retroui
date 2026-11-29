@@ -24,7 +24,7 @@ from retroui/system import homeWidget, notificationActions
 import retrodns/[catalog, androidglue, tester, vpn, desktop]
 
 const
-  retrodnsVersion {.strdefine.} = "1.9.7"   # (build.sh passes its VERSION)
+  retrodnsVersion {.strdefine.} = "1.9.8"   # (build.sh passes its VERSION)
   AppTitle = "Retro DNS"
   AppVersion = retrodnsVersion
   AppId = "RetroDNS"
@@ -1619,7 +1619,7 @@ proc phonePage(tablet = false) =
   rowMenu()
 
 proc phoneShell() =
-  ## A phone in the Glass, Matte or Gloss look: a tab bar, a navigation bar, pages that slide
+  ## A phone in the Glass or Gloss look: a tab bar, a navigation bar, pages that slide
   ## in, the servers in rows in groups.
   var tabs: seq[(string, string)]
   let shown = sections()

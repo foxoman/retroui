@@ -326,7 +326,7 @@ In a `wizard`'s page: Next (or Finish) is enabled only when `ok`
 
 ## aboutBox
 
-The About dialog: a banner in the blue of a 1994 Setup screen with the icon, name and version; pages About, What's New and Credits; Copy Info for a report of a fault. With touch sizes in Glass, Matte and Gloss it is a phone's page (on Android and iOS the whole screen, Close on its bar): the icon large over the name and the version, then groups -- the version, who made it, the website and the e-mail to tap, what it is, What's New, Credits, This Device -- and Copy Info.
+The About dialog: a banner in the blue of a 1994 Setup screen with the icon, name and version; pages About, What's New and Credits; Copy Info for a report of a fault. With touch sizes in Glass and Gloss it is a phone's page (on Android and iOS the whole screen, Close on its bar): the icon large over the name and the version, then groups -- the version, who made it, the website and the e-mail to tap, what it is, What's New, Credits, This Device -- and Copy Info.
 
 | Normal | Dark scheme |
 |---|---|
@@ -338,9 +338,9 @@ In the newer looks:
 |---|---|
 | ![aboutBox: Gloss](../controls/aboutbox-gloss.png) | ![aboutBox: Glass](../controls/aboutbox-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![aboutBox: Matte](../controls/aboutbox-matte.png) | ![aboutBox: Gloss, dark](../controls/aboutbox-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![aboutBox: Gloss, dark](../controls/aboutbox-gloss-dark.png) |
 
 ```nim
 var aboutOpen = true
@@ -368,7 +368,7 @@ panels'): About -- `lines` (what it is, copyright, licence; each wraps)
 and what it runs on; What's New -- `whatsNew`, a line each; Credits --
 `credits`. Copy Info puts the facts on the clipboard; OK closes it.
 `version` is also kept as `reportedVersion` (what a fault's report says).
-With touch sizes in Glass, Matte or Gloss it is a phone's page: the icon large over the
+With touch sizes in Glass or Gloss it is a phone's page: the icon large over the
 name and version, then groups of rows -- the version, who made it, the website and the
 e-mail (a tap opens them), what it is, What's New, Credits, This Device -- and Copy Info.
 

@@ -628,15 +628,15 @@ when clicked. In a `tableGroup`: a row of it with a chevron, lit while it is pre
 
 ## Settings rows in a tableGroup
 
-The same rows in a `tableGroup`, as a phone's settings are: a switch's row, a choice's row with the chosen one at its end and a chevron -- a tap shows the choices on a page of their own (a dialog where dialogs are windows), a check by the chosen one --, a row that leads somewhere; the details gray under the titles. `appearanceSettings` puts its rows in groups by itself with touch sizes in Glass, Matte and Gloss, the sizes with - and +.
+The same rows in a `tableGroup`, as a phone's settings are: a switch's row, a choice's row with the chosen one at its end and a chevron -- a tap shows the choices on a page of their own (a dialog where dialogs are windows), a check by the chosen one --, a row that leads somewhere; the details gray under the titles. `appearanceSettings` puts its rows in groups by itself with touch sizes in Glass and Gloss, the sizes with - and +.
 
 | Gloss | Glass |
 |---|---|
 | ![Settings rows in a tableGroup: Gloss](../controls/settingsgroup-gloss.png) | ![Settings rows in a tableGroup: Glass](../controls/settingsgroup-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![Settings rows in a tableGroup: Matte](../controls/settingsgroup-matte.png) | ![Settings rows in a tableGroup: Gloss, dark](../controls/settingsgroup-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![Settings rows in a tableGroup: Gloss, dark](../controls/settingsgroup-gloss-dark.png) |
 
 ```nim
 var mailOn = true
@@ -985,9 +985,9 @@ In the newer looks:
 |---|---|
 | ![appearanceSettings: Gloss](../controls/appearance-gloss.png) | ![appearanceSettings: Glass](../controls/appearance-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![appearanceSettings: Matte](../controls/appearance-matte.png) | ![appearanceSettings: Gloss, dark](../controls/appearance-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![appearanceSettings: Gloss, dark](../controls/appearance-gloss-dark.png) |
 
 ```nim
 appearanceSettings()
@@ -1000,12 +1000,12 @@ proc appearanceSettings*(): bool {.discardable.}
 ```
 
 Settings rows for how every app looks: the color scheme, the look of the controls
-(`uiLook`: Classic, Glass, Matte or Gloss), the size of
+(`uiLook`: Classic, Glass or Gloss), the size of
 everything, the size of the text, the size of controls (for a mouse
 or fingers), the window's frame (on desktops: the system's or Windows
 3.1's), the title bars' buttons (`captionButtons`) and the font. In an
 Android or iOS app only the look, its colors, the sizes and the font. With touch sizes in
-Glass, Matte or Gloss: in groups, as a phone's settings are -- a choice a row with a
+Glass or Gloss: in groups, as a phone's settings are -- a choice a row with a
 chevron and a page of its own, the sizes with - and +. True
 when something changed (store them with
 `storeAppearance`; `app`'s `look` keeps them by itself).
@@ -1075,9 +1075,9 @@ In the newer looks:
 |---|---|
 | ![bottomNav, fab: Gloss](../controls/bottomnav-gloss.png) | ![bottomNav, fab: Glass](../controls/bottomnav-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![bottomNav, fab: Matte](../controls/bottomnav-matte.png) | ![bottomNav, fab: Gloss, dark](../controls/bottomnav-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![bottomNav, fab: Gloss, dark](../controls/bottomnav-gloss-dark.png) |
 
 ```nim
 var nav = 0
@@ -1124,9 +1124,9 @@ after the status or navigation bar and before the content.
 |---|---|
 | ![bottomNav with badges and a search place: Gloss](../controls/bottomnavbadges-gloss.png) | ![bottomNav with badges and a search place: Glass](../controls/bottomnavbadges-glass.png) |
 
-| Matte | Gloss, dark |
-|---|---|
-| ![bottomNav with badges and a search place: Matte](../controls/bottomnavbadges-matte.png) | ![bottomNav with badges and a search place: Gloss, dark](../controls/bottomnavbadges-gloss-dark.png) |
+| Gloss, dark |
+|---|
+| ![bottomNav with badges and a search place: Gloss, dark](../controls/bottomnavbadges-gloss-dark.png) |
 
 ```nim
 var navPlace = 0

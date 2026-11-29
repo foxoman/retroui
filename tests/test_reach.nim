@@ -4,7 +4,7 @@
 ## with it; how far a finger moves before a tap is a drag grows with the screen's density; a
 ## finger held on a word in a text box chooses it, its menu with Cut and Copy; a right click or
 ## a held finger on a list's row chooses that row; a breadcrumb's parts by the keys; a drop-down
-## list's choice by the wheel only while it has the focus; the newer looks light a text box, a
+## list's choice by the wheel only while it has the focus; the Glass look lights a text box, a
 ## check box and a radio button under the mouse (3.1 does not); a chip's cross for a finger.
 
 import std/[strutils, tables]
@@ -269,9 +269,8 @@ let field = proc () = edit(text1, w = dp(200))
 let box = proc () = checkbox("Ticked", ticked)
 let opt = proc () = radio("One", choice, 1)
 check litDiff(lookGlass, field) > 0, "Glass: a text box under the mouse, its line darker"
-check litDiff(lookMatte, field) > 0, "Matte: too"
-check litDiff(lookGlass, box) > 0 and litDiff(lookMatte, box) > 0, "a check box lit"
-check litDiff(lookGlass, opt) > 0 and litDiff(lookMatte, opt) > 0, "a radio button lit"
+check litDiff(lookGlass, box) > 0, "a check box lit"
+check litDiff(lookGlass, opt) > 0, "a radio button lit"
 check litDiff(lookClassic, box) == 0 and litDiff(lookClassic, opt) == 0, "3.1: as 3.1 had them, not lit"
 uiLook = lookClassic
 

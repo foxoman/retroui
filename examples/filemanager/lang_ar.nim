@@ -519,4 +519,18 @@ check boxes on the rows, and Back goes back a folder.
    "3.7.0: أدوات > بحث > بالمعنى -- ملفات يُعثر عليها بما تقوله لا بأسمائها، يقرؤها على هذا الجهاز نموذج خاص به (أدوات > النماذج على هذا الجهاز): لا شيء يغادره"),
   ("Tools > Find > By Meaning: files found by what they say, not their names -- read on this device by a model of its own (Tools > Models on This Device)",
    "أدوات > بحث > بالمعنى: ملفات يُعثر عليها بما تقوله لا بأسمائها -- يقرؤها على هذا الجهاز نموذج خاص به (أدوات > النماذج على هذا الجهاز)"),
+  # 3.8.0
+  ("Quick Look", "نظرة سريعة"),
+  ("Tags", "الوسوم"),
+  ("Tagged", "الموسومة"),
+  ("Reopen Closed Tab", "إعادة فتح علامة التبويب المغلقة"),
+  ("List", "قائمة"),
+  ("Map", "خريطة"),
+  ("Click a folder to open it.", "انقر فوق مجلد لفتحه."),
+  ("Check each copy", "التحقق من كل نسخة"),
+  ("Each file read back after it is copied: one that differs is said",
+   "يُقرأ كل ملف من جديد بعد نسخه: ويُقال عن أي ملف يختلف"),
+  ("Nothing has this tag yet: File > Tags puts one on.", "لا شيء يحمل هذا الوسم بعد: ملف > الوسوم يضع واحدًا."),
+  ("3.8.0: Quick Look -- Space shows the file large, Left and Right the ones beside it; colour tags (File > Tags, Go > Tagged), kept with the file on Linux and macOS; checksums in Properties, with a box to compare one; Folder Sizes as a map; File > Reopen Closed Tab (Ctrl+Shift+T); a copy read back to check it (Folder Options > Work); names found as typed, accents and Arabic's marks or not",
+   "3.8.0: نظرة سريعة -- المسافة تعرض الملف كبيرًا، واليسار واليمين ما بجانبه؛ وسوم ملونة (ملف > الوسوم، انتقال > الموسومة) تُحفظ مع الملف على لينكس وماك؛ المجاميع الاختبارية في الخصائص مع مربع لمقارنة أحدها؛ أحجام المجلدات خريطةً؛ ملف > إعادة فتح علامة التبويب المغلقة (Ctrl+Shift+T)؛ نسخة تُقرأ من جديد للتحقق منها (خيارات المجلد > العمل)؛ الأسماء يُعثر عليها كما تُكتب، بالتشكيل والعلامات أو بدونها"),
 ]

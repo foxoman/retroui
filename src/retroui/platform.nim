@@ -240,7 +240,9 @@ proc storeAppearance*(s: var Settings) =
   ## Puts the look the user chose (colors, sizes, font, the title bars'
   ## buttons) into `s`.
   let t = themeIndex()
-  if t >= 0 and not contrastFollowed(): s["look.colors"] = $t
+  if t >= 0 and not contrastFollowed():
+    s["look.colors"] = $t
+    s["look.scheme"] = builtinThemes[t].name      # (by its name too: 0.87)
   s["look.size"] = $uiScale()
   s["look.text"] = $textScale()
   s["look.smooth"] = $smoothScrolling
@@ -277,7 +279,7 @@ proc storeAppearance*(s: var Settings) =
 
 proc restoreAppearance*(s: Settings) =
   ## Brings back the look `storeAppearance` stored.
-  let t = s.getInt("look.colors", -1)
+  let t = keptScheme(s.getInt("look.colors", -1), s.getOrDefault("look.scheme", ""))
   if t in 0 .. builtinThemes.high:
     ui.theme = builtinThemes[t].theme
     invalidate()
@@ -292,8 +294,7 @@ proc restoreAppearance*(s: Settings) =
   else: discard
   case s.getOrDefault("look.look", "")
   of "classic": uiLook = lookClassic
-  of "glass": uiLook = lookGlass
-  of "matte": uiLook = lookMatte
+  of "glass", "matte": uiLook = lookGlass   # (Matte: gone in 0.87, Glass instead)
   of "gloss": uiLook = lookGloss
   else: discard
   if s.hasKey("look.frosted"): frostedGlass = s.getBool("look.frosted", true)

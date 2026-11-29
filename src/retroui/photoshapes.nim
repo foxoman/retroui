@@ -820,6 +820,18 @@ proc widthAt*(ws: seq[WidthPoint]; t: float): float =
     a = b
   ws[^1].w
 
+proc biasAt*(ws: seq[WidthPoint]; t: float): float =
+  ## How a width profile leans at `t` (`WidthPoint.bias`): between its points, in between.
+  if ws.len == 0: return 0
+  var a = ws[0]
+  if t <= a.t: return a.bias
+  for k in 1 .. ws.high:
+    let b = ws[k]
+    if t <= b.t:
+      return if b.t - a.t <= 1e-9: b.bias else: a.bias + (b.bias - a.bias) * (t - a.t) / (b.t - a.t)
+    a = b
+  ws[^1].bias
+
 proc nibRadius*(b: StrokeBrush; r: float; dirX, dirY: float): float =
   ## A calligraphic nib's half width (`r`: half its size) across a line
   ## going (`dirX`, `dirY`): wide across its angle, thin along it.
@@ -854,6 +866,34 @@ proc strokeRadii(poly: seq[Pt]; closed: bool; r: float; s: ShapeData): seq[float
       rr = nibRadius(s.brush, rr, dx / l, dy / l)
     result[k] = max(0.0, rr)
 
+proc strokeLine(poly: seq[Pt]; closed: bool; r: float; s: ShapeData): tuple[poly: seq[Pt]; radii: seq[float]] =
+  ## (a varying stroke's line and half widths: where its width leans to one side -- a width
+  ## point's `bias` --, the line moved that way by the difference: as wide on each side as asked)
+  result.radii = strokeRadii(poly, closed, r, s)
+  result.poly = poly
+  var leans = false
+  for wp in s.widths: leans = leans or wp.bias != 0
+  let n = poly.len
+  if not leans or n < 2: return
+  var lens = newSeq[float](n)
+  for k in 1 ..< n:
+    lens[k] = lens[k - 1] + hypot(poly[k][0] - poly[k - 1][0], poly[k][1] - poly[k - 1][1])
+  let total = max(1e-9, lens[^1] + (if closed: hypot(poly[0][0] - poly[^1][0], poly[0][1] - poly[^1][1]) else: 0.0))
+  for k in 0 ..< n:
+    let b = biasAt(s.widths, lens[k] / total)
+    if b == 0: continue
+    # (the left normal here: the pieces either side, as `varStrokePolys` offsets them)
+    var dx, dy = 0.0
+    for j in [k - 1, k]:
+      let i0 = if closed: (j + n) mod n else: clamp(j, 0, n - 2)
+      let i1 = if closed: (i0 + 1) mod n else: i0 + 1
+      let l = max(1e-12, hypot(poly[i1][0] - poly[i0][0], poly[i1][1] - poly[i0][1]))
+      dx += (poly[i1][0] - poly[i0][0]) / l
+      dy += (poly[i1][1] - poly[i0][1]) / l
+    let l = max(1e-12, hypot(dx, dy))
+    let off = result.radii[k] * b
+    result.poly[k] = (poly[k][0] - dy / l * off, poly[k][1] + dx / l * off)
+
 proc varStrokeOutline*(s: ShapeData): Path =
   ## A stroke of varying width (a width profile, a calligraphic nib) as an
   ## outline to fill: pieces turned the one way, so that filled with the
@@ -863,7 +903,8 @@ proc varStrokeOutline*(s: ShapeData): Path =
     let poly = flat(sp)
     if poly.len == 0: continue
     let closed = sp.closed and poly.len > 2
-    for q in varStrokePolys(poly, closed, strokeRadii(poly, closed, r, s), s.cap):
+    let line = strokeLine(poly, closed, r, s)
+    for q in varStrokePolys(line.poly, closed, line.radii, s.cap):
       if q.len < 3: continue
       var pts = q
       if area(pts) < 0: pts.reverse()
@@ -1486,7 +1527,7 @@ proc trimmedPath*(s: ShapeData): Path =
 proc reachOf(s: ShapeData): float =
   if s.stroke.kind == spNone or s.strokeWidth <= 0: return 0
   var w = s.strokeWidth
-  for wp in s.widths: w = max(w, s.strokeWidth * wp.w)
+  for wp in s.widths: w = max(w, s.strokeWidth * wp.w * (1 + abs(wp.bias)))   # (a lean: more one side)
   let mult = if s.join == ljMiter: 4.0 else: 1.0
   result = (if s.align == saCenter: w / 2 elif s.align == saOutside: w else: 0.0) * mult + w * 0.5
   if s.hasEnds:
@@ -1679,7 +1720,8 @@ proc renderPlain(s: ShapeData; px: var seq[uint32]; w, h: int; clearFirst = Rect
         poly = e.line
         for q in e.polys: strokeE.addConvex(q)
       if s.widths.len > 0 or s.brush.kind == sbCalligraphic:
-        strokeEdgesVar(poly, closed, strokeRadii(poly, closed, r, s), s.cap, strokeE)
+        let line = strokeLine(poly, closed, r, s)
+        strokeEdgesVar(line.poly, closed, line.radii, s.cap, strokeE)
       elif s.dashes.len > 0:
         var pat: seq[float]
         for v in s.dashes: pat.add max(0.0, v) * s.strokeWidth

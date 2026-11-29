@@ -248,6 +248,10 @@ var
   shapeStrokeKind = 0            ## No Color, Solid Color, Gradient
   shapeStroke = 0xFF000000'u32
   shapeStroke2 = 0xFFFFFFFF'u32  ## (a gradient stroke's second color)
+  shapeFillGrad: tuple[stops: seq[GradientStop]; style, angle: int] = (@[], 0, 90)
+    ## (a gradient fill's stops -- each with its opacity --, its kind and its angle: 0.87)
+  shapeStrokeGrad: tuple[stops: seq[GradientStop]; style, angle: int] = (@[], 0, 0)
+    ## (... a gradient stroke's)
   shapeStrokeOn = 0              ## a gradient stroke: within it, along it, across it
   shapeStrokeW = 3
   shapeAlign = 0                 ## Inside, Center, Outside
@@ -312,6 +316,7 @@ var
   bgEraseProtect = false         ## ... Protect Foreground Color
   freeCurveFit = 2               ## the Freeform Pen's Curve Fit, pixels
   curvCorners: seq[bool]         ## the Curvature Pen: which points of the subpath drawn are corners
+  penBendT: float                ## (a curve dragged by itself: where on its segment it was grabbed)
   magicTol = 32                  ## the Magic Eraser's Tolerance
   magicContig = true             ## ... Contiguous
   samplers: seq[tuple[d: Doc; x, y: int]]   ## the Color Sampler's points (four an image)
@@ -662,6 +667,7 @@ proc liveEffectDialog()
 proc startTransformEach()
 proc appearancePick(dw: DocWin; ev: PhotoEvent): bool
 proc transformEachDialog()
+proc widthPointDialog()
 proc vectorBrushesBody()
 proc appearanceBody()
 proc pathBrushDialog()
@@ -1878,15 +1884,23 @@ proc shapePath(ev: PhotoEvent): Path =
   result = flatShapePath(ev)
   if shapeKind != 4 and drag.dw != nil: result = drag.dw.doc.pgShape(result)
 
+proc optionsGradient(c0, c1: uint32; g: tuple[stops: seq[GradientStop]; style, angle: int]): ShapePaint =
+  ## (a gradient of the shape options: its stops when it has them, else its two colors)
+  result = gradientPaint(c0, c1, g.angle, g.style)
+  if g.stops.len >= 2:
+    result.stops = g.stops
+    result.color = g.stops[0].color
+    result.color2 = g.stops[^1].color
+
 proc shapeSettings(): ShapeData =
   ## A new shape's paint and stroke, from the tool's options.
   result.fill = case shapeFillKind
                 of 0: ShapePaint(kind: spNone, color: shapeFill, color2: shapeFill2, angle: 90, opacity: 100)
-                of 2: gradientPaint(shapeFill, shapeFill2, 0)
+                of 2: optionsGradient(shapeFill, shapeFill2, shapeFillGrad)
                 else: solidPaint(shapeFill)
   result.stroke = case shapeStrokeKind
                   of 1: solidPaint(shapeStroke)
-                  of 2: (var g = gradientPaint(shapeStroke, shapeStroke2, 0); g.onStroke = shapeStrokeOn; g)
+                  of 2: (var g = optionsGradient(shapeStroke, shapeStroke2, shapeStrokeGrad); g.onStroke = shapeStrokeOn; g)
                   else: ShapePaint(kind: spNone, color: shapeStroke, color2: shapeStroke, opacity: 100)
   result.strokeWidth = shapeStrokeW.float
   result.align = StrokeAlign(clamp(shapeAlign, 0, 2))
@@ -3476,6 +3490,13 @@ proc pressOn(dw: DocWin; ev: PhotoEvent) =
       if has or spEdit.on:
         let h = target().hitPoint(ev.x, ev.y, radius)
         if h.sub >= 0: penDrag = (true, h.sub, h.i, h.part)
+        else:
+          # (on the line between two points: the curve itself dragged, its handles following --
+          # 0.87, as the illustration programs do)
+          let sgm = target().nearestSegment(ev.x, ev.y, radius)
+          if sgm.sub >= 0:
+            penDrag = (true, sgm.sub, sgm.i, 6)
+            penBendT = sgm.t
     of 5:
       # Path Selection: the subpath under the mouse (inside it, or on its
       # line), dragged whole; Alt: a copy of it
@@ -3953,14 +3974,13 @@ proc dragOn(ev: PhotoEvent) =
         q.p = (q.p[0] + dx, q.p[1] + dy)
         q.inH = (q.inH[0] + dx, q.inH[1] + dy)
         q.outH = (q.outH[0] + dx, q.outH[1] + dy)
-      of 1:
-        let smooth = q.outH != q.p
-        q.inH = (x, y)
-        if smooth: q.outH = (2 * q.p[0] - x, 2 * q.p[1] - y)
-      of 2:
-        let smooth = q.inH != q.p
-        q.outH = (x, y)
-        if smooth: q.inH = (2 * q.p[0] - x, 2 * q.p[1] - y)
+      of 1, 2:
+        # (a smooth point's other handle stays on its line, at its own length; Alt breaks it,
+        # Shift turns it by 45 degrees -- 0.87)
+        q[].moveHandle(penDrag.part, x, y, breakSmooth = ev.alt, snap45 = ev.shift)
+      of 6:
+        # the curve itself: bent so the place grabbed follows the pointer
+        tp[].bendSegment(penDrag.s, penDrag.i, penBendT, x - penLast[0], y - penLast[1])
       else:
         # pulling the handles out of a point (the pen, Convert Point)
         q.outH = (x, y)

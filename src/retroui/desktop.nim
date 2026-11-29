@@ -1415,7 +1415,7 @@ type AboutShown* = object
   pic*: Bitmap                    ## the program's icon (nil: `glyph`)
 
 var aboutPhone*: proc (open: var bool; a: AboutShown) {.nimcall.}
-  ## (set by `retroui/mobile`: the About box as a phone's page -- touch sizes in Glass, Matte,
+  ## (set by `retroui/mobile`: the About box as a phone's page -- touch sizes in Glass and
   ## Gloss)
 
 proc aboutBox*(open: var bool; app: string; version = ""; lines: openArray[string] = [];
@@ -1429,7 +1429,7 @@ proc aboutBox*(open: var bool; app: string; version = ""; lines: openArray[strin
   ## and what it runs on; What's New -- `whatsNew`, a line each; Credits --
   ## `credits`. Copy Info puts the facts on the clipboard; OK closes it.
   ## `version` is also kept as `reportedVersion` (what a fault's report says).
-  ## With touch sizes in Glass, Matte or Gloss it is a phone's page: the icon large over the
+  ## With touch sizes in Glass or Gloss it is a phone's page: the icon large over the
   ## name and version, then groups of rows -- the version, who made it, the website and the
   ## e-mail (a tap opens them), what it is, What's New, Credits, This Device -- and Copy Info.
   if version.len > 0 and reportedVersion.len == 0: reportedVersion = version

@@ -311,7 +311,7 @@ proc lookOf(name: string; lk: UiLook; dark = false): Look =
       uiLook = lookClassic
       ui.theme = Classic, touch = true)
 
-let phoneLooks = @[lookOf("Gloss", lookGloss), lookOf("Glass", lookGlass), lookOf("Matte", lookMatte),
+let phoneLooks = @[lookOf("Gloss", lookGloss), lookOf("Glass", lookGlass),
                    lookOf("Gloss, dark", lookGloss, true)]
 
 proc schemeLook(name: string; lk: UiLook; t: Theme): Look =
@@ -1768,7 +1768,7 @@ do:
 opts(reset = proc () = wizOpen = true)
 
 example("aboutbox", "aboutBox",
-        "The About dialog: a banner in the blue of a 1994 Setup screen with the icon, name and version; pages About, What's New and Credits; Copy Info for a report of a fault. With touch sizes in Glass, Matte and Gloss it is a phone's page (on Android and iOS the whole screen, Close on its bar): the icon large over the name and the version, then groups -- the version, who made it, the website and the e-mail to tap, what it is, What's New, Credits, This Device -- and Copy Info.",
+        "The About dialog: a banner in the blue of a 1994 Setup screen with the icon, name and version; pages About, What's New and Credits; Copy Info for a report of a fault. With touch sizes in Glass and Gloss it is a phone's page (on Android and iOS the whole screen, Close on its bar): the icon large over the name and the version, then groups -- the version, who made it, the website and the e-mail to tap, what it is, What's New, Credits, This Device -- and Copy Info.",
         500, 400, ["aboutBox", "AboutShown", "aboutPhone"], @[ssNormal, ssDark]):
   var aboutOpen = true
 do:
@@ -1978,7 +1978,7 @@ do:
   discard settingButtons("Cache", ["Clear"], "12 MB")
 
 example("settingsgroup", "Settings rows in a tableGroup",
-        "The same rows in a `tableGroup`, as a phone's settings are: a switch's row, a choice's row with the chosen one at its end and a chevron -- a tap shows the choices on a page of their own (a dialog where dialogs are windows), a check by the chosen one --, a row that leads somewhere; the details gray under the titles. `appearanceSettings` puts its rows in groups by itself with touch sizes in Glass, Matte and Gloss, the sizes with - and +.",
+        "The same rows in a `tableGroup`, as a phone's settings are: a switch's row, a choice's row with the chosen one at its end and a chevron -- a tap shows the choices on a page of their own (a dialog where dialogs are windows), a check by the chosen one --, a row that leads somewhere; the details gray under the titles. `appearanceSettings` puts its rows in groups by itself with touch sizes in Glass and Gloss, the sizes with - and +.",
         360, 230, ["settingToggle", "settingCombo", "settingLink"], std3):
   var mailOn = true
   var checkEvery = 1
@@ -2080,7 +2080,7 @@ popover, an alert and more. They are drawn in every look and work with the mouse
 fingers and screen readers. Each control's pictures show Classic -- as it is, on a touch screen,
 in a dark scheme -- and then the phone's looks: **Gloss**, iOS 6's glossy look, the default on
 Android and iOS (in Gloss Light, Gloss Dark when the phone is dark); **Glass**, as phones draw
-them now; **Matte**, flat and sharp. In a scheme that is not Gloss's own the bars, the tab bar
+them now. In a scheme that is not Gloss's own the bars, the tab bar
 and the side menu take that scheme's colors (Dusk below); `MobileStyle` gives them colors and
 sizes of the app's own.
 
@@ -2112,7 +2112,7 @@ do:
 opts(looks = phoneLooks & @[schemeLook("Gloss, Dusk", lookGloss, Dusk), schemeLook("Glass, Dusk", lookGlass, Dusk)])
 
 example("navbar", "navBar",
-        "A phone's navigation bar: the page's title in the middle, Back before it, a button after it. Alt+Left is Back too. In Gloss the glossy blue-gray bar with bordered buttons; in Glass and Matte the buttons are their labels in the highlight. With Glass's modern glass effect the bar, a `searchBar` under it and the status bar are one band of glass over the content: a plain panel or a `pageView` right under it runs on up under it, and what scrolls up there shows through it blurred (`glassBandAbove`, `glassBandFace`); its buttons are glass, and what is under it takes no tap there.",
+        "A phone's navigation bar: the page's title in the middle, Back before it, a button after it. Alt+Left is Back too. In Gloss the glossy blue-gray bar with bordered buttons; in Glass the buttons are their labels in the highlight. With Glass's modern glass effect the bar, a `searchBar` under it and the status bar are one band of glass over the content: a plain panel or a `pageView` right under it runs on up under it, and what scrolls up there shows through it blurred (`glassBandAbove`, `glassBandFace`); its buttons are glass, and what is under it takes no tap there.",
         420, 50, ["navBar", "NavPick"], @[ssNormal, ssTouch, ssDark, ssFocused, ssPressed]):
   case navBar("Order 1042", back = "Orders", action = "Edit")
   of npBack: discard            # (back a page)
@@ -2216,6 +2216,11 @@ example("bottomsheet", "bottomSheet",
   var paidOnly = true
   var filterCups = 2
 do:
+  # (the page under the sheet, dimmed while it is up)
+  label("Coffee near you", bold = true)
+  label "Al Mouj Roastery -- 0.4 km"
+  label "Bait Al Luban -- 1.2 km"
+  label "Dukkan Coffee -- 2.0 km"
   bottomSheet(filtersOpen, "Filters"):
     checkbox "&Paid only", paidOnly
     row:
@@ -2248,7 +2253,7 @@ do:
 opts(settle = 300, reset = proc () = askOpen = true, looks = phoneLooks)
 
 example("tablegroup", "tableGroup, tableRow, tableSwitch, tableButton",
-        "Rows in groups, as a phone's settings: a header over a group and a note under it; a row's icon, title, gray subtitle, a value at its end, a count in a capsule (`count`) and a chevron (it leads to a page), a check mark (the one chosen) or an info button of its own; a switch's row; a button's row (red: destructive). Gloss: white rounded groups, the values in the scheme's hue, the chosen row blue; Glass: rounded cards; Matte: full-width rows, the header in the highlight.",
+        "Rows in groups, as a phone's settings: a header over a group and a note under it; a row's icon, title, gray subtitle, a value at its end, a count in a capsule (`count`) and a chevron (it leads to a page), a check mark (the one chosen) or an info button of its own; a switch's row; a button's row (red: destructive). Gloss: white rounded groups, the values in the scheme's hue, the chosen row blue; Glass: rounded cards.",
         360, 370, ["tableGroup", "tableRow", "TableAccessory", "TableHit", "tableSwitch", "tableButton"], std3):
   var airplane = false
 do:
@@ -2340,7 +2345,7 @@ do:
 opts(looks = phoneLooks)
 
 example("actionbar", "actionBar",
-        "The bar of a phone screen's actions along the bottom of the window, called before the content: a glyph and a label each, Back at its start; -2 is Back. `signature`: the screen's main action, in a circle of the highlight (Matte). Gloss: the steel-blue tool bar; Matte: a dark bar, Back a tab with a slanted edge.",
+        "The bar of a phone screen's actions along the bottom of the window, called before the content: a glyph and a label each, Back at its start; -2 is Back. `signature`: the screen's main action. Gloss: the steel-blue tool bar.",
         360, 110, ["actionBar"], std3):
   discard
 do:
@@ -2619,13 +2624,46 @@ do:
 opts(settle = 300)
 
 example("properties", "propertiesDialog",
-        "The properties of files and folders: where they are, their size (folders are measured while it is open), dates, permissions.",
-        460, 380, ["propertiesDialog"], std3):
+        "The properties of files and folders: where they are, their size (folders are measured while it is open), dates, permissions, a file's colour tags and its checksums (CRC-32, MD5, SHA-1, SHA-256, SHA-512: `retroui/digest`, worked out on a thread when asked, with a box to compare one pasted).",
+        460, 420, ["propertiesDialog"], std3):
   var propsOpen = true
   let budget = listFolder(getHomeDir() / "Documents").filterIt(it.name == "Budget 2026.csv")
 do:
   propertiesDialog(propsOpen, budget)
 opts(settle = 300, reset = proc () = propsOpen = true)
+
+example("filetags", "Colour tags",
+        "The Finder's seven colour tags. `setFileTags` puts them on a file -- kept with it where the system keeps tags (Linux's `user.xdg.tags`, the Finder's own), and in the kit's list, which is all Windows and the phones have --; the file list shows them as dots after a name (and at an icon's corner); `tagPicker` picks them (Properties has it), `tagItems` tags the selection, `taggedFiles` finds the files with one (Retro Files' Go > Tagged).",
+        560, 230, ["setFileTags", "fileTags", "taggedFiles", "tagItems", "tagPicker", "tagColor"], std3):
+  let tagDir = sampleRoot / "Trip"
+  createDir(tagDir)
+  for n in ["Tickets.pdf", "Hotel booking.txt", "Packing list.md", "Map.png", "Budget.csv"]:
+    writeFile(tagDir / n, n & "\n")
+    setLastModificationTime(tagDir / n, fromUnix(1793097000))
+  setFileTags(tagDir / "Tickets.pdf", {ftRed, ftOrange})
+  setFileTags(tagDir / "Hotel booking.txt", {ftGreen})
+  setFileTags(tagDir / "Budget.csv", {ftBlue, ftPurple, ftGray})
+  var tagFolder = newFolderModel(tagDir)
+  var pickTags = {ftRed, ftOrange}
+do:
+  discard fileList(tagFolder, fvDetails, height = 150)
+  row:
+    label "Tags:"
+    if tagPicker(pickTags):
+      tagFolder.tagItems(tagFolder.selectedPaths, ftRed, ftRed in pickTags)
+opts(settle = 400)
+
+example("quicklook", "quickLook",
+        "Quick Look, as the Finder has it (rustyfiles' DirectLook): Space (`quickLookKey`) opens the current item large over the window -- a picture as big as the window lets it be, the start of a text, a folder measured --; Left and Right go to the one before or after it, the selection following; Space or Esc closes it.",
+        640, 460, ["quickLook", "quickLookKey"], std3):
+  var qlFolder = newFolderModel(getHomeDir() / "Pictures")
+  qlFolder.selectAfterLoad([getHomeDir() / "Pictures" / "Beach.png"])
+  var qlOpen = true
+do:
+  discard fileList(qlFolder, fvDetails)
+  if quickLookKey(): qlOpen = not qlOpen
+  discard quickLook(qlFolder, qlOpen)
+opts(settle = 800, reset = proc () = qlOpen = true)
 
 example("runjob", "runJobDialog",
         "Runs a copy, move, delete or zip job a slice a frame with a progress box, and asks Replace, Keep both or Skip when a name is taken (as in the pictures).",
@@ -3061,6 +3099,30 @@ example("canvas2d", "canvas2d (the HTML5 Canvas 2D API)",
     ctx.fillStyle = "white"
     ctx.fillText("Retro canvas", 16, 34)
 
+example("canvas2dpainter", "circle, ellipseRect, createBoxGradient, drawBoxShadow, newPath2D(svg)",
+        "What Qt's Canvas Painter has beyond the browser's canvas: `drawBoxShadow(x, y, w, h, radius, blur, color)` a card's soft shadow drawn at once -- no pixels blurred --, `createBoxGradient(x, y, w, h, radius, feather)` a rounded rectangle's soft edge (a glow, a panel's light), `circle` and `ellipseRect` in a path, and `newPath2D(d)` a path from SVG path data, as the browser's `new Path2D(d)`.",
+        380, 200, ["circle", "ellipseRect", "createBoxGradient", "drawBoxShadow", "addSvgPath"], std3):
+  canvas2d(ctx, 360, 180):
+    ctx.fillStyle = "#eef1f6"
+    ctx.fillRect(0, 0, 360, 180)
+    ctx.drawBoxShadow(24, 30, 140, 110, 14, 18, "rgba(20, 30, 60, 0.45)", offsetY = 8)
+    ctx.fillStyle = "white"
+    ctx.beginPath()
+    ctx.roundRect(24, 30, 140, 110, 14)
+    ctx.fill()
+    let glow = ctx.createBoxGradient(200, 40, 130, 90, 20, 36)
+    glow.addColorStop(0, "#ff8a3d")
+    glow.addColorStop(1, "rgba(255, 138, 61, 0)")
+    ctx.fillStyle = glow
+    ctx.fillRect(170, 10, 190, 160)
+    ctx.fillStyle = "#1f6feb"
+    ctx.beginPath()
+    ctx.circle(70, 85, 26)
+    ctx.ellipseRect(102, 66, 46, 38)
+    ctx.fill()
+    ctx.fillStyle = "white"
+    ctx.fill(newPath2D("M246 70 l20 20 l40 -40 l10 10 l-50 50 l-30 -30 z"))
+
 const shotTemplate = """
 <header><span>Gulf Print House</span><span>Quote {{number}}</span></header>
 <footer><span></span><span>Page {page} of {pages}</span></footer>
@@ -3106,6 +3168,22 @@ do:
   for i in 0 .. 2:
     drawBitmapTurned(disc8, float(r.x + dp(60) + i * dp(100)), float(r.y + r.h div 2),
                      float(dp(50 + i * 15)), float(dp(50 + i * 15)), float(i) * 0.7)
+
+example("marquee", "marqueeText, marquee, drawBitmapRound, tinted",
+        "A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen. `marquee(text)` is one in the layout. `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.",
+        340, 120, ["marqueeText", "marquee", "drawBitmapRound", "tinted"], std3):
+  let swatch8 = block:
+    var b = newBitmap(48, 48)
+    for y in 0 ..< 48:
+      for x in 0 ..< 48:
+        b.px[y * 48 + x] = 0xFF000000'u32 or (uint32(x * 4 + 40) shl 16) or (uint32(y * 3 + 60) shl 8) or 0x90'u32
+    b
+do:
+  let r = place(0, dp(96))
+  drawBitmapRound(swatch8, float(r.x + dp(48)), float(r.y + dp(48)), float(dp(44)), angle = 0.4)
+  marqueeText(rect(r.x + dp(110), r.y + dp(20), dp(180), lineHeight()), "Ruwi to Mutrah Corniche, the 7:40 train",
+              key = "guide")
+  marqueeText(rect(r.x + dp(110), r.y + dp(52), dp(180), lineHeight()), "Fits: still", key = "guide2")
 
 example("offscreen", "pictureOf, offscreen",
         "What some drawing would put in `r` -- kit controls laid out there, text, shapes -- made into a picture of its own instead of shown: controls inside a picture of your own, an effect over them, a canvas's still layer. Where nothing is drawn it is clear (or `back`). Controls in it take the pointer and the keys at `r` as usual: draw the picture where they are.",
@@ -3209,11 +3287,13 @@ opts(noPicture = "The system draws it, outside the app.")
 
 
 example("othersessions", "mediaSessions: what the other apps play",
-        "The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes. Android: the user gives the app \"Notification access\" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.",
+        "The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes (from an address, or the notification's, when the session gives none). Its own volume: `volume`, `volumeMax`, `setSessionVolume`; the playing app's icon: `sessionAppIcon`; its own buttons' icons: `sessionActionIcon`; the app brought up: `openSessionApp`; where it is between reads: `sessionPositionNow` (from its `speed` and `readAt`). Android: the user gives the app \"Notification access\" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.",
         420, 80, ["mediaSessions", "MediaSession", "canSeeSessions", "askToSeeSessions", "sessionArt",
-                  "pressSession", "pressSessionAction"], std3):
+                  "pressSession", "pressSessionAction", "sessionPositionNow", "sessionAppIcon",
+                  "sessionActionIcon", "openSessionApp", "setSessionVolume"], std3):
   for s in mediaSessions():
     if s.playing and s.canPause: pressSession(s, mkPause)
+    discard sessionPositionNow(s)
 opts(noPicture = "The other apps draw them; the app reads them.")
 
 example("audioview", "audioView",
@@ -3397,22 +3477,25 @@ proc themeLook(name: string; t: Theme): Look =
   ## (a look's own schemes in their look)
   let before = Classic
   var lk = lookClassic
-  for l in [lookGlass, lookMatte, lookGloss]:
+  for l in [lookGlass, lookGloss]:
     if t in [lookSchemes(l).light, lookSchemes(l).dark]: lk = l
   look(name, proc () = (ui.theme = t; uiLook = lk), proc () = (ui.theme = before; uiLook = lookClassic))
 
 part("Looks", """
 ### Themes
 
-Thirty-four color schemes come with the kit (`builtinThemes`): Classic,
+Thirty-six color schemes come with the kit (`builtinThemes`): Classic,
 Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
 High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
 Green Screen -- ten made for a phone's screen, from white to dark:
 Notes (a notepad's cream paper and amber marker), Snow (white, a blue
 highlight), Mint, Sky, Blossom, Lavender and Sunset (pale, each with a
 colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
-light and a dark one for each of the looks: Glass, Matte and Gloss (shown
-here in their looks). Gloss draws its bars, its blue parts and its
+light and a dark one for each of the looks: Glass and Gloss (shown
+here in their looks), and Gloss Onyx -- and three more in two or three
+colours each: Cheddar (cheddar, iron-ore red and pine green), Twilight
+(violet carmine and a meadow teal) and Tangerine (tangerine and sailor
+blue). Gloss draws its bars, its blue parts and its
 popovers in the hue of the scheme's highlight, so any scheme colors it.
 Set one
 with `ui.theme = Ocean` or `app`'s `theme`, or let the user pick it in
@@ -4314,8 +4397,7 @@ proc main() =
     # a line each: name, stops, ring, hover, wheel, keys that changed it, tap, notes)
     var lines = @["name\tstops\tring\thover\twheel\tkeys\ttap\tcursor\tnotes"]
     case getEnv("SHOTS_PROBE_LOOK")
-    of "glass": uiLook = lookGlass
-    of "matte": uiLook = lookMatte
+    of "glass", "matte": uiLook = lookGlass
     of "gloss": uiLook = lookGloss
     else: discard
     for s in shots:

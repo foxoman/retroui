@@ -8,13 +8,17 @@
 ## - `FolderModel`: a folder listed on a worker thread, filtered, sorted
 ##   naturally, searched (also through its subfolders), watched for
 ##   changes, with back / forward / up and a selection
-## - `fileList`: a folder model as details or as icons, with thumbnails
+## - `fileList`: a folder model as details or as icons, with thumbnails and
+##   the files' colour tags as dots (`tagPicker`, `tagItems`); its filter and
+##   search find names as typed, accents and Arabic's marks or not
+## - `quickLook`, `quickLookKey`: Space shows the file large, Left and Right
+##   go through the folder
 ## - `filePreview`: the details pane of an explorer -- the picture or the
 ##   start of a text, sizes, what a folder holds, Open / Share / Properties
 ## - `folderTree`: places, favorites and the folders under them
 ## - `textFileView`, `hexFileView`: files of any size, read as shown
 ## - `runJobDialog`, `propertiesDialog`, `filePicker`: the dialogs around
-##   file jobs, file details, and opening or saving a file
+##   file jobs, file details (tags, checksums), and opening or saving a file
 ##
 ## .. code-block:: nim
 ##   var folder = newFolderModel(getHomeDir())
@@ -27,6 +31,7 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, core, widgets, business, extras, nerdicons, pixelicons, platform, files,
        imaging, background, textfile, docfs, memwatch, apkinfo
 import uirelays/services
+import textfold, digest
 when not defined(wasm): import systemfiles   # (a web page has the browser's chooser)
 
 template th: untyped = ui.theme
@@ -464,9 +469,9 @@ proc applyView*(m: FolderModel; keepName = "") =
   for i, mk in m.marked:
     if mk and i < m.items.len: keep.incl m.items[i].name
   m.items.setLen(0)
-  let f = m.filter.toLowerAscii
+  let f = foldedText(m.filter)    # (accents and Arabic's marks as typed or not: `textfold`)
   for it in m.all:
-    if (f.len == 0 or f in it.name.toLowerAscii) and
+    if foldedHas(it.name, f) and
        (it.isDir or it.name.matchesAny(m.patterns)): m.items.add it
   sortFiles(m.items, m.sortBy, m.descending)
   m.marked = newSeq[bool](m.items.len)
@@ -474,6 +479,12 @@ proc applyView*(m: FolderModel; keepName = "") =
   for i, it in m.items:
     if it.name == before: m.sel = i
     if it.name in keep or (keepName.len > 0 and it.name == keepName): m.marked[i] = true
+
+proc withTags(f: var FileItem) =
+  ## (an item's tags: the system's, put in the kit's list too, else the list's)
+  if f.tagsKept:
+    if f.tags != {} or listedTags(f.path) != {}: noteFileTags(f.path, f.tags)
+  else: f.tags = listedTags(f.path)
 
 proc took(m: FolderModel; r: var TaskResult) =
   if r.ticket != m.ticket: return                # an older request
@@ -491,6 +502,7 @@ proc took(m: FolderModel; r: var TaskResult) =
     m.todo.setLen(0)
   m.dir = r.path
   m.all = move r.items
+  for f in m.all.mitems: withTags(f)
   # (its date as it was when it was listed, read there: the window asks no disk)
   m.stamp = r.modified
   tellLater(akModTime, m.dir, (if r.modified == Time(): @[] else: @[$r.modified.toUnix, $r.modified.nanosecond]))
@@ -644,7 +656,8 @@ proc selectAfterLoad*(m: FolderModel; paths: openArray[string]) =
   m.selectAfter = @paths
 
 proc setFilter*(m: FolderModel; text: string) =
-  ## Shows only names with `text` in them.
+  ## Shows only names with `text` in them -- as people type it: case, Latin accents and Arabic's
+  ## marks either way ("sarki" shows "Şarkı"; `retroui/textfold`).
   m.filter = text
   m.deep = false
   m.searchFor = ""
@@ -653,10 +666,11 @@ proc setFilter*(m: FolderModel; text: string) =
 
 proc search*(m: FolderModel; text: string) =
   ## Looks for `text` in the names of this folder and all its subfolders
-  ## (a few milliseconds a frame); `items` are what is found.
+  ## (a few milliseconds a frame); `items` are what is found. Accents and
+  ## Arabic's marks are found typed or not, as by `setFilter`.
   m.filter = text
   m.deep = true
-  m.searchFor = text.toLowerAscii
+  m.searchFor = foldedText(text)
   m.todo = @[m.dir]
   m.items.setLen(0)
   m.marked.setLen(0)
@@ -672,7 +686,10 @@ proc showFound*(m: FolderModel; paths: openArray[string]; query: string) =
   m.todo.setLen(0)
   m.items.setLen(0)
   for p in paths:
-    if fileExists(p) or dirExists(p): m.items.add infoOf(p)
+    if fileExists(p) or dirExists(p):
+      var f = infoOf(p)
+      withTags(f)
+      m.items.add f
   m.marked = newSeq[bool](m.items.len)
   m.sel = 0
   ui.redraw = true
@@ -697,7 +714,10 @@ proc step(m: FolderModel) =
         let name = p.extractFilename
         if not m.showHidden and name.startsWith("."): continue
         if kind == pcDir: m.todo.add p
-        if m.searchFor in name.toLowerAscii: m.items.add infoOf(p)
+        if foldedHas(name, m.searchFor):
+          var f = infoOf(p)
+          withTags(f)
+          m.items.add f
     except OSError: discard
   if m.items.len >= 5000: m.todo.setLen(0)
   if m.todo.len > 0: wakeIn(1)
@@ -812,9 +832,24 @@ proc rename*(m: FolderModel; path, newName: string): string =
   if path.extractFilename == n: return ""
   let target = path.parentDir / n
   if vExists(target): return n & tr(" already exists.")
-  try: discard vRename(path, n)
+  try: moveFileTags(path, vRename(path, n))      # (the kit's list of tags follows it)
   except OSError, IOError: return getCurrentExceptionMsg()
   m.reload(n)
+
+proc tagItems*(m: FolderModel; paths: openArray[string]; tag: FileTag; on: bool) =
+  ## `tag` put on each of `paths` (`on`), or taken off (`setFileTags`: with the file where the
+  ## system keeps tags, and in the kit's list); the list shows it at once.
+  var now: Table[string, set[FileTag]]
+  for p in paths:
+    var ts = fileTags(p)
+    if on: ts.incl tag else: ts.excl tag
+    setFileTags(p, ts)
+    now[p] = ts
+  for f in m.all.mitems:
+    if f.path in now: f.tags = now[f.path]
+  for f in m.items.mitems:
+    if f.path in now: f.tags = now[f.path]
+  ui.redraw = true
 
 type CaseChange* = enum
   ## What `batchNames` does to the letters of the new names.
@@ -895,6 +930,7 @@ proc renameAll*(m: FolderModel; paths, newNames: openArray[string]): tuple[done:
   for (old, tmp, n) in moved:
     try:
       result.done.add (old, vRename(tmp, n))
+      moveFileTags(old, result.done[^1][1])
     except OSError, IOError:
       if result.error.len == 0: result.error = getCurrentExceptionMsg()
       try: discard vRename(tmp, old.extractFilename) except OSError, IOError: discard
@@ -1402,10 +1438,15 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
     ev = iconView(m.items.len, proc (i: int): string = m.shownName(m.items[i]),
       proc (i: int; r: Rect) =
         let f = addr m.items[i]
-        if thumbnails and not f.stub and isPicture(f[]) and
-           drawPicture(r, f.path, f.modified.toUnix, priority = 1, group = m.group):
-          return
-        image(r.x, r.y, fileIcon(f[], min(r.w, r.h))),
+        if not (thumbnails and not f.stub and isPicture(f[]) and
+                drawPicture(r, f.path, f.modified.toUnix, priority = 1, group = m.group)):
+          image(r.x, r.y, fileIcon(f[], min(r.w, r.h)))
+        if f.tags != {}:
+          # (its colour tags: dots at the picture's lower right corner)
+          var cs: seq[Color]
+          for t in f.tags: cs.add tagColor(t)
+          let dw = badgeDotsW(cs.len)
+          badgeDots(r.x + r.w - dw, r.y + r.h - dp(5), cs, ui.theme.field),
       m.sel, m.marked, height = -1, tapActivates = tapActivates,
       checkboxes = checkboxes,
       tile = (if view in {fvSmallIcons, fvList}: 180 elif view == fvTiles: max(220, pic * 4)
@@ -1443,7 +1484,9 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
       sortDescending = m.descending,
       icon = proc (r: int): Icon = fileIcon(m.items[r], small),
       typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
-      dragRows = dragDrop, dropOk = dropOk)
+      dragRows = dragDrop, dropOk = dropOk,
+      badges = proc (r: int): seq[Color] =
+        for t in m.items[r].tags: result.add tagColor(t))
     if narrow:
       for i in 1 ..< min(m.phoneColumns.len, c.len): m.phoneColumns[i].width = c[i].width
     else:
@@ -1735,6 +1778,101 @@ proc filePreview*(m: FolderModel; buttons = true; height = -1;
     for i, mk in m.marked:
       if mk and i != m.sel: shown.add m.items[i]
   filePreview(shown, m.dir, m.stats, buttons, height)
+
+proc typedPath*(s: string): string =
+  ## A path as typed in an address bar, made whole: `~` the home folder, `$NAME` and `${NAME}` (and
+  ## Windows' `%NAME%`) the environment's values ("$HOME/Music", "%USERPROFILE%\Desktop"); a name
+  ## that is not set is left as typed.
+  var t = s.strip
+  var i = 0
+  var o = ""
+  while i < t.len:
+    let c = t[i]
+    if c == '$' and i + 1 < t.len and (t[i + 1] in IdentStartChars or t[i + 1] == '{'):
+      var j = i + 1
+      let braced = t[j] == '{'
+      if braced: inc j
+      let a = j
+      while j < t.len and t[j] in IdentChars: inc j
+      let name = t[a ..< j]
+      if braced and (j >= t.len or t[j] != '}'):
+        o.add c
+        inc i
+        continue
+      let after = if braced: j + 1 else: j
+      if name.len > 0 and existsEnv(name):
+        o.add getEnv(name)
+        i = after
+        continue
+    elif c == '%' and i + 1 < t.len:
+      let j = t.find('%', i + 1)
+      if j > i + 1:
+        let name = t[i + 1 ..< j]
+        if name.allCharsInSet(IdentChars) and existsEnv(name):
+          o.add getEnv(name)
+          i = j + 1
+          continue
+    o.add c
+    inc i
+  o.expandTilde
+
+proc quickLookKey*(): bool =
+  ## Space pressed and not taken by anything else this frame (a text box, a list's type-ahead):
+  ## what opens `quickLook` -- call it after the file list. Uses the key.
+  not ui.editsText and ui.mods * {CtrlPressed, AltPressed} == {} and keyHit(KeySpace)
+
+proc quickLook*(m: FolderModel; open: var bool): PreviewEvent {.discardable.} =
+  ## Quick Look (the Finder's, rustyfiles' DirectLook): while `open`, the current item of `m`
+  ## large over the window -- a picture as big as the window lets it be, the start of a text, a
+  ## folder measured --, with Open, Share and Properties (the event). Left and Right (Up and Down)
+  ## go to the item before and after it, the selection following; Space, Esc or its close button
+  ## close it. Open it with Space (`quickLookKey`).
+  if not open: return
+  if m.items.len == 0 or m.sel notin 0 ..< m.items.len:
+    open = false
+    return
+  m.attention = ""                   # (the details pane beside it shows the same item)
+  let n = m.items.len
+  let f = m.items[m.sel]
+  let w = clamp(ui.w * 3 div 4, min(ui.w - dp(16), dp(320)), dp(1100))
+  let h = clamp(ui.h * 3 div 4 - dp(60), dp(200), dp(900))
+  dialog(open, f.name & "  (" & $(m.sel + 1) & " / " & $n & ")", w):
+    # (its keys: the dialog's, the list under it takes none while it is open)
+    var step = 0
+    if canInput() and not ui.keyUsed:
+      case ui.key
+      of KeyLeft, KeyUp: step = -1
+      of KeyRight, KeyDown: step = 1
+      of KeySpace:
+        ui.keyUsed = true
+        open = false
+      else: discard
+    if step != 0:
+      ui.keyUsed = true
+      m.sel = clamp(m.sel + step, 0, n - 1)
+      if m.marked.len == n:
+        for i in 0 ..< n: m.marked[i] = i == m.sel
+      ui.redraw = true
+    let it = m.items[m.sel]
+    if isPicture(it) and not it.stub and not it.special and not it.offline:
+      # (a picture as large as the window lets it be; a line of what it is under it)
+      let r = canvas(0, h - ItemH - dp(8))
+      fill(r, if themeIsDark(th): color(0, 0, 0) else: mixColor(th.field, th.fieldText, 0.06))
+      if not drawPicture(r, it.path, it.modified.toUnix, priority = 0, enlarge = false):
+        image(r.x + (r.w - dp(48)) div 2, r.y + (r.h - dp(48)) div 2, fileIcon(it, dp(48)))
+        wakeIn(30)
+      row:
+        label(kindText(it) & "  " & sizeText(it.size) & "  " & dateText(it.modified), color = th.gray)
+        spring()
+        if button("&Open", w = dp(80)):
+          result.open = true
+          result.item = it
+        if button("P&roperties", w = dp(100)):
+          result.properties = true
+          result.item = it
+    else:
+      result = filePreview([it], m.dir, m.stats, buttons = true, height = h)
+    label(tr("Left and Right: the one before or after it. Space: close."), color = ui.theme.gray)
 
 # ---- the folder tree -----------------------------------------------------------------------
 
@@ -2074,7 +2212,7 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
       ui.takesEnter = true                # (Enter goes there: #9)
       # Enter on what is typed, or on a suggestion picked with Down
       if keyHit(KeyEnter) or (changed and ui.key == KeyEnter):
-        let p = st.buf.strip.expandTilde
+        let p = typedPath(st.buf)
         st.editing = false
         # (asked on a thread, waited for a second and a half; no answer: gone to all the same)
         let there = askNow(akExists, p, waitMs = 1500)
@@ -2305,12 +2443,43 @@ proc jobSummary*(job: FileJob): string =
     of jkTrash: "Moved to the trash:"
   tr(what) & " " & countText(job.doneItems, "item")
 
-var props: tuple[items: seq[FileItem]; job: FileJob; dirs: int]
+var props: tuple[items: seq[FileItem]; job: FileJob; dirs: int; tags: set[FileTag];
+                 sums: FileHashJob; sumTexts: array[HashKind, string]; compare: string]
+
+proc tagPicker*(tags: var set[FileTag]; key = "tags"): bool {.discardable.} =
+  ## The seven colour tags as discs in a row, each put on or taken off with a click (a ring
+  ## round those on); true when one changed. `fileTags`, `setFileTags` keep them.
+  let d = max(dp(18), FontH + 2)
+  let gap = dp(6)
+  let r = place(7 * d + 6 * gap, d + 2)
+  for t in FileTag:
+    let b = rect(r.x + ord(t) * (d + gap), r.y + 1, d, d)
+    let id = makeId(fnv(key & ":" & $t))
+    let hit = interact(id, b)
+    let cx = float(b.x) + float(d) / 2
+    let cy = float(b.y) + float(d) / 2
+    let on = t in tags
+    if on: ring(cx, cy, float(d) / 2 - 0.5, max(1.5, float(dp(2))), th.text)
+    disc(cx, cy, float(d) / 2 - (if on: float(dp(4)) else: float(dp(2))), tagColor(t))
+    if hit.hover and not on: ring(cx, cy, float(d) / 2 - 0.5, 1.0, th.gray)
+    if hit.focused: focusDots(inset(b, -1))
+    if hit.clicked or (hit.focused and keyHit(KeySpace)):
+      if on: tags.excl t else: tags.incl t
+      result = true
+    ui.lastRect = b
+    tooltip(tr($t))
+    if accessOn: discard accessNode(arCheckBox, tr($t), id = id, r = b,
+                                    states = (if on: {asChecked} else: {}))
+  ui.lastRect = r
+
 
 proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.discardable.} =
   ## The properties of `items` while `open`: location, size (folders are
   ## measured while it is open), what they contain, dates, permissions,
-  ## where a link goes. True the frame it closes.
+  ## where a link goes, its colour tags (`tagPicker`), and a file's
+  ## checksums -- CRC-32, MD5, SHA-1, SHA-256, SHA-512, worked out on a
+  ## thread (`retroui/digest`) -- with a box to paste one into and compare.
+  ## True the frame it closes.
   if not open:
     if props.job != nil:
       props.job.cancel()
@@ -2324,6 +2493,11 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
   if not same:
     props.items = @items
     if props.job != nil: props.job.cancel()
+    if props.sums != nil: props.sums.cancel()
+    props.sums = nil
+    props.compare = ""
+    for k in HashKind: props.sumTexts[k] = ""
+    props.tags = if items.len == 1: fileTags(items[0].path) else: {}
     var paths: seq[string]
     props.dirs = 0
     for f in items:
@@ -2366,12 +2540,58 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
           field "Link to:":
             let t = later(akLinkTarget, f.path, waitMs = 20)
             label(if t.known and t.value.len > 0: t.value[0] elif t.known: "?" else: "...")
+        field "Tags:":
+          if tagPicker(props.tags, "props-tags"): setFileTags(f.path, props.tags)
+    if n == 1 and not f.isDir and not f.special:
+      # (the file's checksums, worked out on a thread while the dialog stays alive)
+      separator()
+      if props.sums == nil:
+        row:
+          label("Checksums: CRC-32, MD5, SHA-1, SHA-256, SHA-512", color = th.gray)
+          spring()
+          if button("&Work Out"):
+            props.sums = newFileHashJob(f.path, {hkCrc32, hkMd5, hkSha1, hkSha256, hkSha512})
+      else:
+        props.sums.update()
+        if not props.sums.finished:
+          wakeIn(30)
+          row:
+            label(tr("Reading the file... ") & $int(props.sums.progressOf * 100) & "%")
+            spring()
+            if button("Stop"):
+              props.sums.cancel()
+              props.sums = nil
+          progress(props.sums.progressOf)
+        elif props.sums.error.len > 0:
+          label(tr("The checksums could not be worked out: ") & props.sums.error, color = th.gray)
+        else:
+          if props.sumTexts[hkSha256].len == 0: props.sumTexts = props.sums.results
+          let want = hashKindsOf(props.compare)
+          form(0):
+            for k in HashKind:
+              field $k & ":":
+                row:
+                  edit(props.sumTexts[k], w = dp(250), readOnly = true,
+                       style = style(size = 0.85))
+                  if button("Copy", w = dp(56)): putClipboardText(props.sums.results[k])
+            field "Compare:":
+              edit(props.compare, w = dp(250), hint = tr("paste a checksum here"))
+          if props.compare.strip.len > 0:
+            var same = false
+            for k in want:
+              if sameHash(props.compare, props.sums.results[k]): same = true
+            if same: label(tr("The same: this is that file."), color = goodColor(), bold = true)
+            elif want == {}: label(tr("That is not a checksum."), color = th.gray)
+            else: label(tr("Not the same: this is not that file, or it changed."), color = badColor(),
+                        bold = true)
     row:
       spring()
       if button("OK", isDefault = true): open = false
   if not open:
     if props.job != nil: props.job.cancel()
     props.job = nil
+    if props.sums != nil: props.sums.cancel()
+    props.sums = nil
     props.items.setLen(0)
     result = true
 

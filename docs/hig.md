@@ -534,7 +534,15 @@ the desktop and the phone.
   float in from the edges.
 - **The prominent action** is tinted glass (`glassButton(prominent = true)`): one a screen.
 - Menus of the glass effect show the usual commands with their icons (Cut, Copy, Paste...), by
-  themselves.
+  themselves. On a phone a menu's rows are 44 high, the icon at their end, Delete in red, a
+  band between groups -- the kit does it; an app's own menu items keep to those words.
+- **Every control in glass**: a tree's branches open with a chevron, its folders and pages are
+  glyphs, the chosen row a pill; a grid's header is a light band with short hairlines between
+  its titles; bars are glass lit from above with a hairline edge. A control of the app's own
+  follows them (`selectFill` for the chosen row, `glassHair()` for its lines).
+- **White glass stays white**: on a light page a pane is a clean, cool white with a faint
+  hairline edge and a soft shadow -- never gray. Don't darken it to make it show: let its edge
+  and shadow do that.
 - **Cards of glass** (`materialCard`, `glassMaterial`): a panel of the app's own -- what plays,
   a reading, a trip -- is a pane of the glass material: its body, a band of light across it, its
   accent glowing up from under its foot. One accent a card, and its controls take it

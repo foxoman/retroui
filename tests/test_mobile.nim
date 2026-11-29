@@ -517,7 +517,7 @@ view = proc () =
   bottomSheet(openAll, "Filters"):
     label "Paid only"
   inc all
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   let (l, d) = if look == lookClassic: (Classic, Dark) else: lookSchemes(look)
   for t in [l, d]:

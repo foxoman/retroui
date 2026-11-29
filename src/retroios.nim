@@ -76,6 +76,13 @@ proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
   # (what the app asks for: a reason the system shows -- the screen lock's Face ID, the motion)
   modes.add "  <key>NSFaceIDUsageDescription</key><string>To make sure it is you</string>\n"
   modes.add "  <key>NSMotionUsageDescription</key><string>To follow how the device is held</string>\n"
+  # (retroui/personal's: the user's contacts, calendar and photos, once they allow it)
+  modes.add "  <key>NSContactsUsageDescription</key><string>To show your contacts when you ask it to</string>\n"
+  modes.add "  <key>NSCalendarsUsageDescription</key><string>To show and add your events when you ask it to</string>\n"
+  modes.add "  <key>NSCalendarsFullAccessUsageDescription</key><string>To show and add your events when you ask it to</string>\n"
+  modes.add "  <key>NSPhotoLibraryUsageDescription</key><string>To show your photos when you ask it to</string>\n"
+  # (retroui/hardware's: whether Bluetooth is on, once the user allowed it)
+  modes.add "  <key>NSBluetoothAlwaysUsageDescription</key><string>To tell whether Bluetooth is on</string>\n"
   """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

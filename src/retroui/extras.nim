@@ -203,30 +203,6 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
     if not enabled:
       roundRect(track, rad, withAlpha(th.window, 130))
     return
-  if matteLook():
-    # (flat and square: a slot, the highlight on the knob's left; the knob a block with three
-    # grip lines)
-    let dark = lumaOfColor(th.window) < 128
-    let rad = float(dp(2))
-    let kw = track.h * 6 div 5
-    let kx = if thumbX >= 0: clamp(thumbX, track.x, track.x + track.w - kw)
-             elif on: track.x + track.w - kw else: track.x
-    roundRect(track, rad, mixColor(th.face, th.text, if dark: 0.3 else: 0.25))
-    let inner = inset(track, 1)
-    roundRect(inner, rad - 1, if dark: mixColor(th.window, th.face, 0.5) else: mixColor(th.face, th.window, 0.4))
-    if kx > track.x and enabled:
-      fill(rect(inner.x, inner.y, kx - inner.x + 2, inner.h), accentColor())
-    let k = rect(kx, track.y, kw, track.h)
-    let kf = if dark: mixColor(th.face, color(255, 255, 255), 0.22) else: th.light
-    roundRect(k, rad, mixColor(th.face, th.text, if dark: 0.45 else: 0.35))
-    roundRectShaded(inset(k, 1), rad - 1, if down: mixColor(kf, th.face, 0.4) else: kf,
-                    mixColor(kf, th.face, 0.35))
-    let gh = k.h * 2 div 5
-    let gx = k.x + k.w div 2 - dp(3)
-    for g in 0 .. 2:
-      vline(gx + g * dp(3), k.y + (k.h - gh) div 2, gh, if enabled: th.gray else: th.shadow)
-    if not enabled: roundRect(track, rad, withAlpha(th.window, 120))
-    return
   if glassLook():
     let inner = inset(track, 1)
     let kd = inner.h
@@ -289,7 +265,7 @@ proc switchAt*(id: Id; track: Rect; v: var bool; hit: var Hit;
   var st = state(id + 7)
   let inner = inset(track, 1)
   # (the knob's width as the look draws it: it is slid by its middle)
-  let tw = if glossLook(): track.h elif matteLook(): track.h * 6 div 5
+  let tw = if glossLook(): track.h
            elif glassLook(): inner.h else: inner.w div 2
   let lo = inner.x
   let hi = inner.x + inner.w - tw
@@ -477,8 +453,8 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
       # (Glass: the chosen one a pill of glass on the track, the others their labels, lit under
       # the pointer)
       let pill = rect(br.x + dp(2), br.y + dp(2), br.w - dp(4) - (if i < options.high: 1 else: 0), br.h - dp(4))
-      # (Matte and Gloss: the chosen one in the highlight, its label in the highlight's ink)
-      let inked = down and enabled and (matteLook() or glossLook() or modernGlass())
+      # (Gloss and Glass: the chosen one in the highlight, its label in the highlight's ink)
+      let inked = down and enabled and (glossLook() or modernGlass())
       if down:
         if inked and modernGlass(): glassBlue(pill, float(pill.h) / 2, glow = false)
         elif inked: glassAccent(pill, glassRadius(pill))
@@ -859,7 +835,7 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
     pixelIconAt(rect(cx - d div 2, cy - d div 2, d, d), g)
     wakeIn(600 - ui.now mod 600)
     return
-  if glossLook() or (glassLook() and not matteLook()):
+  if glossLook() or glassLook():
     # (Gloss, Glass: twelve spokes, the light going round them)
     let c = if color.a == 0: (if lumaOfColor(th.window) < 128: color(235, 235, 235) else: color(90, 90, 96))
             else: color
@@ -872,19 +848,6 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
       thickLine(float(cx) + r0 * cos(a), float(cy) + r0 * sin(a), float(cx) + r1 * cos(a),
                 float(cy) + r1 * sin(a), max(1.5, float(d) / 9), withAlpha(c, int(50 + 205 * k)))
     wakeIn(83 - ui.now mod 83)
-    return
-  if matteLook():
-    # (Matte: an arc of the highlight going round)
-    let c = if color.a == 0: accentColor() else: color
-    let turn = float(ui.now mod 900) / 900 * 2 * PI
-    let rad = float(d) / 2 - float(d) / 10
-    let n = 24
-    for i in 0 ..< n:
-      let a0 = turn + float(i) / float(n) * PI * 1.5
-      let a1 = turn + float(i + 1) / float(n) * PI * 1.5
-      thickLine(float(cx) + rad * cos(a0), float(cy) + rad * sin(a0), float(cx) + rad * cos(a1),
-                float(cy) + rad * sin(a1), max(1.5, float(d) / 9), c)
-    wakeIn(30)
     return
   let c = if color.a == 0: th.select else: color
   let n = 10
@@ -935,12 +898,23 @@ proc toastShown*(): bool = toastMsg.len > 0
 proc toastArea*(): Rect = toastRect
   ## Where the balloon was drawn last (empty before the first one).
 
+var toastPress = -1   # (where a finger went down on a phone's banner: -1 none)
+
 proc toastClick() {.nimcall.} =
-  # a click on the balloon closes it (and reaches nothing under it)
-  if toastMsg.len > 0 and ui.pressed and not ui.pressUsed and
-     toastRect.contains(point(ui.mx, ui.my)):
+  # a click on the balloon closes it (and reaches nothing under it); on a phone a finger that
+  # pushes the banner up sends it away too, as a phone's banners go (0.87)
+  if toastMsg.len == 0: return
+  if ui.pressed and not ui.pressUsed and toastRect.contains(point(ui.mx, ui.my)):
     ui.pressUsed = true
-    dismissToast()
+    if fingers() and (glossLook() or modernGlass()): toastPress = ui.my
+    else: dismissToast()
+  elif toastPress >= 0:
+    if ui.mouseDown and toastPress - ui.my > dp(16):
+      toastPress = -1
+      dismissToast()
+    elif not ui.mouseDown:
+      toastPress = -1
+      dismissToast()             # (a tap on it: gone, as before)
 
 proc drawToast() {.nimcall.} =
   if toastMsg.len == 0: return
@@ -963,10 +937,10 @@ proc drawToast() {.nimcall.} =
     let r = if glass: rect(ui.safe.left + dp(8), y, ui.w - ui.safe.left - ui.safe.right - dp(16), h)
             else: rect(0, y, ui.w, h)
     toastRect = r
-    let rad = float(dp(16))
+    let rad = float(dp(22))
     if glass:
-      if not frostedFace(r, withAlpha(th.field, 240), rad): glassPlate(r, rad, th.field, lift = 5)
-      else: roundFrame(r, rad, 1, glassHair())
+      # (a pane of the glass material, as the sheets and alerts are: 0.87)
+      glassMaterial(r, rad, show = gsFrosted, lift = 6)
     else:
       fill(r, color(0, 0, 0))
       roundRectShaded(rect(r.x, r.y, r.w, h div 2), 0, color(58, 58, 60), color(30, 30, 32))
@@ -1938,15 +1912,13 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
   let floating = glass or glossOnyx()
   let gloss = glossLook() and not floating
   let darkGloss = glossLook() and floating
-  let matte = matteLook()
   let h = if floating: (if fingers(): dp(66) else: dp(54))
           elif fingers(): (if gloss: dp(49) else: dp(56)) else: dp(44)
   let r = rect(0, ui.bottom - h, ui.w, h + below)
   pushLayer(LayerBase)
   defer: popLayer()
   # (Gloss: iOS 6's black tab bar -- its top half lit as glass, a dark line along its top and a
-  # light one under it; Matte: a dark bar, the chosen one marked by the highlight along its top;
-  # Glass: a capsule of white glass standing on the window; Gloss Onyx: a capsule of black
+  # light one under it; Glass: a capsule of white glass standing on the window; Gloss Onyx: a capsule of black
   # gloss, the chosen one lit in the highlight)
   var cap = rect(ui.safe.left + dp(14), r.y + dp(5), ui.w - ui.safe.left - ui.safe.right - dp(28), h - dp(11))
   # (the modern glass effect: no band -- the content runs on under the capsule, which floats over
@@ -2007,10 +1979,6 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
     hline(0, r.y, ui.w, if own: color(12, 12, 12) else: mixColor(face, color(0, 0, 0), 0.6))
     hline(0, r.y + 1, ui.w, mixColor(if own: color(48, 48, 48) else: mixColor(face, color(255, 255, 255), 0.1),
                                      color(255, 255, 255), 0.18))
-  elif matte:
-    let face = if mobileStyle.tabBar.a != 0: mobileStyle.tabBar else: color(30, 30, 32)
-    fill(r, face)
-    hline(0, r.y, ui.w, if mobileStyle.tabBar.a == 0: color(64, 64, 68) else: mixColor(face, color(255, 255, 255), 0.15))
   else:
     fill(r, if mobileStyle.tabBar.a != 0: mobileStyle.tabBar else: th.face)
     hline(0, r.y, ui.w, th.frame)
@@ -2088,11 +2056,6 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       elif hit.showsHover: roundRect(pill, pr, withAlpha(th.text, 14))
       c = if on and darkGloss: color(255, 255, 255) elif on: (if lumaOfColor(th.window) < 128: mixColor(accentColor(), color(255, 255, 255), 0.4) else: accentColor())
           elif darkGloss: color(160, 162, 168) else: th.gray
-      lc = c
-    elif matte:
-      if on: fill(rect(cell.x, r.y, cell.w, max(2, dp(3))), accentColor())
-      elif hit.showsHover: fill(inset(cell, 2), color(44, 44, 48))
-      c = if on: color(255, 255, 255) else: color(170, 170, 176)
       lc = c
     else:
       if hit.showsHover and not on: fill(inset(cell, 2), hoverColor())

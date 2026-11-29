@@ -5,7 +5,9 @@
 ## few milliseconds per frame, so the window stays alive and can show
 ## their progress and ask what to do when a name is taken. The trash
 ## (`moveToTrash`, `trashItems`) and undo of file operations (`remember`,
-## `undo`) are here too; `retroui/filewidgets` shows files on screen.
+## `undo`) are here too, and the files' colour tags (`fileTags`,
+## `setFileTags`, `taggedFiles`: kept with the file by Linux and macOS, else
+## in the kit's own list); `retroui/filewidgets` shows files on screen.
 ##
 ## ```nim
 ## var items = listFolder(getHomeDir())
@@ -16,7 +18,9 @@
 ## ```
 
 import std/[os, times, strutils, algorithm, monotimes]
-import gfx, icons, business, zip, tar, docfs, core
+import gfx, icons, business, zip, tar, docfs, core, digest
+import std/tables
+from uirelays/services import dataDir
 
 when defined(windows):
   import std/widestrs
@@ -24,6 +28,11 @@ else:
   from std/posix import Statvfs, statvfs, Stat, stat, getuid, Dev, readlink
 
 type
+  FileTag* = enum
+    ## The seven colour tags, as the Finder has them (`fileTags`, `setFileTags`).
+    ftRed = "Red", ftOrange = "Orange", ftYellow = "Yellow", ftGreen = "Green", ftBlue = "Blue",
+    ftPurple = "Purple", ftGray = "Gray"
+
   FileItem* = object
     ## A file or folder as a listing shows it.
     name*, path*: string    ## its name, and its whole path
@@ -39,6 +48,9 @@ type
                             ## (OneDrive's Files On-Demand), an archived one -- reading it
                             ## fetches it first, for as long as that takes (Windows; see
                             ## `offlineFile`). Shown as it is, and read only when it is opened
+    tags*: set[FileTag]     ## its colour tags (`fileTags`), as the listing read them
+    tagsKept*: bool         ## the system keeps its tags with the file (Linux's `user.xdg.tags`,
+                            ## the Finder's): `tags` are those; else the kit's own list has them
 
   FileKind* = enum
     ## The kind of a file, by its extension (`kindOf`): for its icon
@@ -114,6 +126,345 @@ proc hiddenFile*(path: string; name = path.extractFilename): bool =
   else:
     false
 
+# ---- colour tags ---------------------------------------------------------------------
+
+const XattrTags = (defined(linux) or defined(android) or defined(macosx)) and not defined(wasm)
+  ## (the system keeps tags with a file: extended attributes)
+
+const finderColor: array[FileTag, int] = [6, 7, 5, 2, 4, 3, 1]
+  ## (the Finder's number for each: 1 Gray, 2 Green, 3 Purple, 4 Blue, 5 Yellow, 6 Red, 7 Orange)
+
+proc tagColor*(t: FileTag): Color =
+  ## The colour a tag is drawn in (the Finder's).
+  case t
+  of ftRed: color(255, 69, 58)
+  of ftOrange: color(255, 159, 10)
+  of ftYellow: color(255, 204, 0)
+  of ftGreen: color(48, 199, 89)
+  of ftBlue: color(10, 132, 255)
+  of ftPurple: color(191, 90, 242)
+  of ftGray: color(152, 152, 157)
+
+proc utf8Of(c: int): string =
+  ## (a code point as UTF-8)
+  if c < 0x80: result.add char(c)
+  elif c < 0x800:
+    result.add char(0xC0 or (c shr 6))
+    result.add char(0x80 or (c and 0x3F))
+  elif c < 0x10000:
+    result.add char(0xE0 or (c shr 12))
+    result.add char(0x80 or ((c shr 6) and 0x3F))
+    result.add char(0x80 or (c and 0x3F))
+  else:
+    result.add char(0xF0 or (c shr 18))
+    result.add char(0x80 or ((c shr 12) and 0x3F))
+    result.add char(0x80 or ((c shr 6) and 0x3F))
+    result.add char(0x80 or (c and 0x3F))
+
+proc codePoints(s: string): seq[int] =
+  ## (UTF-8 to code points; a broken byte as itself)
+  var i = 0
+  while i < s.len:
+    let b = ord(s[i])
+    let n = if b < 0x80: 1 elif b shr 5 == 6: 2 elif b shr 4 == 14: 3 elif b shr 3 == 30: 4 else: 1
+    if n == 1 or i + n > s.len:
+      result.add b
+      inc i
+      continue
+    var c = b and (0xFF shr (n + 1))
+    for k in 1 ..< n: c = (c shl 6) or (ord(s[i + k]) and 0x3F)
+    result.add c
+    i += n
+
+proc bplistStrings*(data: string): seq[string] =
+  ## The strings of a binary property list that is an array of them (the Finder's tags, as it
+  ## keeps them in `com.apple.metadata:_kMDItemUserTags`). Empty when it is not one.
+  if data.len < 40 or not data.startsWith("bplist00"): return
+  proc be(at, n: int): int =
+    if at < 0 or at + n > data.len: return -1
+    for i in 0 ..< n: result = (result shl 8) or ord(data[at + i])
+  let t = data.len - 32
+  let offSize = ord(data[t + 6])
+  let refSize = ord(data[t + 7])
+  let count = be(t + 8, 8)
+  let top = be(t + 16, 8)
+  let table = be(t + 24, 8)
+  if offSize notin 1 .. 8 or refSize notin 1 .. 8 or count <= 0 or count > 100_000 or
+     top < 0 or top >= count or table < 8: return
+  proc offsetOf(i: int): int = be(table + i * offSize, offSize)
+  proc lengthAt(at: var int; info: int): int =
+    if info < 15: return info
+    if at >= data.len or (ord(data[at]) shr 4) != 1: return -1
+    let n = 1 shl (ord(data[at]) and 3)
+    result = be(at + 1, n)
+    at += 1 + n
+  proc stringAt(o: int): string =
+    if o < 8 or o >= t: return
+    let m = ord(data[o])
+    var at = o + 1
+    let n = lengthAt(at, m and 15)
+    if n < 0: return
+    case m shr 4
+    of 5:                                    # ASCII
+      if at + n <= t: result = data[at ..< at + n]
+    of 6:                                    # UTF-16, big end first
+      if at + 2 * n > t: return
+      var i = 0
+      while i < n:
+        var c = (ord(data[at + 2*i]) shl 8) or ord(data[at + 2*i + 1])
+        inc i
+        if c in 0xD800 .. 0xDBFF and i < n:
+          let lo = (ord(data[at + 2*i]) shl 8) or ord(data[at + 2*i + 1])
+          if lo in 0xDC00 .. 0xDFFF:
+            c = 0x10000 + ((c - 0xD800) shl 10) + (lo - 0xDC00)
+            inc i
+        result.add utf8Of(c)
+    else: discard
+  let o = offsetOf(top)
+  if o < 8 or o >= t or (ord(data[o]) shr 4) != 0xA: return
+  var at = o + 1
+  let n = lengthAt(at, ord(data[o]) and 15)
+  for k in 0 ..< max(0, n):
+    let r = be(at + k * refSize, refSize)
+    if r >= 0 and r < count: result.add stringAt(offsetOf(r))
+
+proc bplistOf*(strings: openArray[string]): string =
+  ## A binary property list of `strings` as an array (what `bplistStrings` reads).
+  proc lenMark(s: var string; kind, n: int) =
+    if n < 15: s.add char((kind shl 4) or n)
+    else:
+      s.add char((kind shl 4) or 15)
+      if n < 256: s.add '\x10' & char(n)
+      elif n < 65536: s.add '\x11' & char(n shr 8) & char(n and 255)
+      else: s.add '\x12' & char(n shr 24) & char((n shr 16) and 255) & char((n shr 8) and 255) & char(n and 255)
+  let count = strings.len + 1
+  let refSize = if count < 256: 1 else: 2
+  result = "bplist00"
+  var offsets = @[result.len]
+  lenMark(result, 0xA, strings.len)
+  for i in 1 .. strings.len:
+    if refSize == 2: result.add char(i shr 8)
+    result.add char(i and 255)
+  for s in strings:
+    offsets.add result.len
+    var ascii = true
+    for c in s:
+      if ord(c) >= 0x80: ascii = false
+    if ascii:
+      lenMark(result, 5, s.len)
+      result.add s
+    else:
+      var units: seq[int]
+      for c in codePoints(s):
+        if c >= 0x10000:
+          units.add 0xD800 + ((c - 0x10000) shr 10)
+          units.add 0xDC00 + ((c - 0x10000) and 0x3FF)
+        else: units.add c
+      lenMark(result, 6, units.len)
+      for u in units: result.add char(u shr 8) & char(u and 255)
+  let table = result.len
+  let offSize = if table < 256: 1 elif table < 65536: 2 else: 4
+  for o in offsets:
+    for i in countdown(offSize - 1, 0): result.add char((o shr (8 * i)) and 255)
+  result.add "\0\0\0\0\0\0" & char(offSize) & char(refSize)
+  for v in [count, 0, table]:
+    let w = int64(v)                       # (8 bytes each: a 32-bit int shifted 56 is undefined)
+    for i in countdown(7, 0): result.add char((w shr (8 * i)) and 255)
+
+when XattrTags:
+  when defined(macosx):
+    proc cGetXattr(path, name: cstring; value: pointer; size: csize_t; position: uint32;
+                   options: cint): int {.importc: "getxattr", header: "<sys/xattr.h>".}
+    proc cSetXattr(path, name: cstring; value: pointer; size: csize_t; position: uint32;
+                   options: cint): cint {.importc: "setxattr", header: "<sys/xattr.h>".}
+    proc cRemoveXattr(path, name: cstring; options: cint): cint
+      {.importc: "removexattr", header: "<sys/xattr.h>".}
+    const TagAttr = "com.apple.metadata:_kMDItemUserTags"
+    proc getX(path: string; at: pointer; size: int): int =
+      cGetXattr(path.cstring, TagAttr, at, csize_t(size), 0, 0)
+    proc setX(path, value: string): bool =
+      cSetXattr(path.cstring, TagAttr, unsafeAddr value[0], csize_t(value.len), 0, 0) == 0
+    proc removeX(path: string): bool = cRemoveXattr(path.cstring, TagAttr, 0) == 0
+  else:
+    proc cGetXattr(path, name: cstring; value: pointer; size: csize_t): int
+      {.importc: "getxattr", header: "<sys/xattr.h>".}
+    proc cSetXattr(path, name: cstring; value: pointer; size: csize_t; flags: cint): cint
+      {.importc: "setxattr", header: "<sys/xattr.h>".}
+    proc cRemoveXattr(path, name: cstring): cint {.importc: "removexattr", header: "<sys/xattr.h>".}
+    const TagAttr = "user.xdg.tags"
+    proc getX(path: string; at: pointer; size: int): int =
+      cGetXattr(path.cstring, TagAttr, at, csize_t(size))
+    proc setX(path, value: string): bool =
+      cSetXattr(path.cstring, TagAttr, unsafeAddr value[0], csize_t(value.len), 0) == 0
+    proc removeX(path: string): bool = cRemoveXattr(path.cstring, TagAttr) == 0
+  var cErrno {.importc: "errno", header: "<errno.h>".}: cint
+  const NoAttr = when defined(macosx): 93 else: 61       # ENOATTR, ENODATA: none set
+
+proc systemTagNames(path: string): tuple[kept: bool; names: seq[string]] =
+  ## (the tags the system keeps with `path`, as they are written -- the Finder's "Red\n6" --;
+  ## `kept` false where it keeps none: another system, a disk that cannot)
+  when XattrTags:
+    if isDocPath(path): return
+    # (a listing asks this of every file: most have none -- no string made for them)
+    var small: array[256, char]
+    var n = getX(path, addr small[0], small.len)
+    var buf = ""
+    if n < 0:
+      if cErrno == NoAttr: return (true, @[])
+      if cErrno != 34: return                # (ERANGE: more than there was room for)
+      n = getX(path, nil, 0)                 # (how much there is)
+      if n <= 0: return
+      buf = newString(n)
+      n = getX(path, addr buf[0], n)
+      if n < 0: return
+      buf.setLen(n)
+    elif n > 0:
+      buf = newString(n)
+      copyMem(addr buf[0], addr small[0], n)
+    result.kept = true
+    when defined(macosx): result.names = bplistStrings(buf)
+    else:
+      for x in buf.split(','):
+        if x.strip.len > 0: result.names.add x.strip
+  else: discard
+
+proc tagOfName(name: string): tuple[ok: bool; tag: FileTag] =
+  ## (one of the seven: by the Finder's number after its name -- in any language --, or by name)
+  let nl = name.find('\n')
+  if nl >= 0:
+    try:
+      let k = parseInt(name[nl + 1 .. ^1].strip)
+      for t in FileTag:
+        if finderColor[t] == k: return (true, t)
+    except ValueError: discard
+    return
+  for t in FileTag:
+    if cmpIgnoreCase(name, $t) == 0: return (true, t)
+
+proc systemTags*(path: string): tuple[kept: bool; tags: set[FileTag]] =
+  ## The colour tags the system keeps with `path` -- Linux's `user.xdg.tags` (Dolphin's, Nautilus'
+  ## with an extension), the Finder's on macOS --; `kept` false where it keeps none (Windows, a
+  ## phone's shared storage, a disk that cannot). Asks the disk: for a listing's worker.
+  let (kept, names) = systemTagNames(path)
+  result.kept = kept
+  for n in names:
+    let (ok, t) = tagOfName(n)
+    if ok: result.tags.incl t
+
+var tagList: Table[string, set[FileTag]]
+var tagListRead = false
+
+proc tagListPath(): string = dataDir("retroui") / "tags.txt"
+
+proc readTagList() =
+  if tagListRead: return
+  tagListRead = true
+  try:
+    for l in lines(tagListPath()):
+      let tab = l.find('\t')
+      if tab <= 0: continue
+      var ts: set[FileTag]
+      for n in l[0 ..< tab].split(','):
+        let (ok, t) = tagOfName(n)
+        if ok: ts.incl t
+      if ts != {}: tagList[l[tab + 1 .. ^1]] = ts
+  except CatchableError: discard
+
+proc writeTagList() =
+  var s = ""
+  for p, ts in tagList:
+    var names: seq[string]
+    for t in ts: names.add $t
+    s.add names.join(",") & "\t" & p & "\n"
+  try:
+    createDir(tagListPath().parentDir)
+    writeFile(tagListPath(), s)
+  except CatchableError: discard
+
+proc listedTags*(path: string): set[FileTag] =
+  ## The tags the kit's own list has for `path` (where the system keeps none with the file).
+  readTagList()
+  tagList.getOrDefault(path)
+
+proc noteFileTags*(path: string; tags: set[FileTag]) =
+  ## The system's tags of `path`, seen in a listing, put in the kit's list (so `taggedFiles` finds
+  ## files tagged in the Finder or Dolphin once they were listed).
+  readTagList()
+  if tagList.getOrDefault(path) == tags: return
+  if tags == {}: tagList.del path else: tagList[path] = tags
+  writeTagList()
+
+proc fileTags*(path: string): set[FileTag] =
+  ## The colour tags of `path`: those the system keeps with it (`systemTags`), else the kit's own
+  ## list's (Windows, phones). On the window's thread.
+  let (kept, tags) = systemTags(path)
+  if kept: tags else: listedTags(path)
+
+proc setFileTags*(path: string; tags: set[FileTag]): bool {.discardable.} =
+  ## Gives `path` the colour tags `tags` (none: takes them off): with the file where the system
+  ## keeps them -- other tags it has (a Finder tag of the user's own) stay --, and in the kit's own
+  ## list, which `taggedFiles` reads. True when the system kept them with the file. On the window's
+  ## thread.
+  readTagList()
+  if tags == {}: tagList.del path else: tagList[path] = tags
+  writeTagList()
+  when XattrTags:
+    let (kept, names) = systemTagNames(path)
+    if not kept: return false
+    var keep: seq[string]
+    for n in names:
+      if not tagOfName(n).ok: keep.add n
+    for t in tags:
+      when defined(macosx): keep.add $t & "\n" & $finderColor[t]
+      else: keep.add $t
+    if keep.len == 0: return removeX(path) or cErrno == NoAttr
+    when defined(macosx): setX(path, bplistOf(keep))
+    else: setX(path, keep.join(","))
+  else: false
+
+proc toggleFileTag*(path: string; tag: FileTag): set[FileTag] {.discardable.} =
+  ## `tag` put on `path`, or taken off when it has it; the tags it has now.
+  result = fileTags(path)
+  if tag in result: result.excl tag else: result.incl tag
+  setFileTags(path, result)
+
+proc taggedFiles*(tag: FileTag): seq[string] =
+  ## The files and folders with `tag` the kit knows of -- tagged with `setFileTags`, or seen with it
+  ## in a listing --, by name; those gone or no longer tagged are left out (and forgotten).
+  readTagList()
+  var gone: seq[string]
+  for p, ts in tagList:
+    if tag notin ts: continue
+    if not (fileExists(p) or dirExists(p)):
+      gone.add p
+      continue
+    let (kept, now) = systemTags(p)
+    if kept and tag notin now:
+      gone.add p
+      continue
+    result.add p
+  if gone.len > 0:
+    for p in gone:
+      let (kept, now) = systemTags(p)
+      if kept and now != {} and (fileExists(p) or dirExists(p)): tagList[p] = now
+      else: tagList.del p
+    writeTagList()
+  result.sort(proc (a, b: string): int = cmpIgnoreCase(a.extractFilename, b.extractFilename))
+
+proc moveFileTags*(src, dst: string) =
+  ## The kit's list follows a file or folder moved or renamed from `src` to `dst` (the system's
+  ## tags go with the file by themselves).
+  readTagList()
+  var moved: seq[(string, string, set[FileTag])]
+  for p, ts in tagList:
+    if p == src: moved.add (p, dst, ts)
+    elif p.startsWith(src & DirSep): moved.add (p, dst & p[src.len .. ^1], ts)
+  if moved.len == 0: return
+  for (a, b, ts) in moved:
+    tagList.del a
+    tagList[b] = ts
+  writeTagList()
+
 proc infoOf*(path: string): FileItem =
   ## What is known about `path` (it follows symbolic links).
   result.path = path
@@ -146,6 +497,10 @@ proc infoOf*(path: string): FileItem =
       if result.isDir and path.len <= 3: result.name = path   # "C:\"
   except OSError:
     result.isLink = symlinkExists(path)
+  when not defined(windows):
+    let (kept, tags) = systemTags(path)
+    result.tagsKept = kept
+    result.tags = tags
 
 proc offlineFile*(path: string): bool =
   ## `path`'s contents are not on this disk: a cloud file that was not
@@ -223,6 +578,8 @@ proc listFolder*(dir: string; showHidden = false; quick = false): seq[FileItem] 
       f.modified = i.lastWriteTime
       f.readOnly = fpUserWrite notin i.permissions
     except OSError: discard
+    when not defined(windows):
+      (f.tagsKept, f.tags) = systemTags(p)    # (one more question of the disk: where tags are kept)
     result.add f
 
 proc subFolders*(dir: string; showHidden = false): seq[string] =
@@ -750,11 +1107,16 @@ type
     moved*: seq[tuple[src, dst: string]]   ## move: where each item went (for undo)
     trashed*: seq[string]        ## trash: what went to the trash
     began*: MonoTime             ## when it started (for its speed)
+    verify*: bool                ## copy: each file read back after it is written and compared
+                                 ## with what was read (CRC-32); one that differs is removed and
+                                 ## named in `errors`. The system may answer from its cache
+    verified*: int               ## ... the files read back the same
     scan: seq[tuple[src, dst: string]]
     steps: seq[Step]
     at: int
     planned, started: bool
-    copying: tuple[open: bool; f, g: File]
+    copying: tuple[open: bool; f, g: File; sum: Hasher]
+    checking: tuple[open: bool; f: File; sum: Hasher; want: string]
     zipw: ZipWriter
     zipBase: string
     tarball: Tar            ## (unzip of a tar archive: read whole, its bytes)
@@ -776,6 +1138,9 @@ proc progressOf*(j: FileJob): float =
   else: 0.0
 
 proc closeCopy(j: FileJob; removePartial: bool) =
+  if j.checking.open:
+    j.checking.f.close()
+    j.checking.open = false
   if j.copying.open:
     j.copying.f.close()
     j.copying.g.close()
@@ -937,8 +1302,31 @@ proc plan(j: FileJob; deadline: MonoTime): bool =
   j.totalItems = j.steps.len
   true
 
+proc checkChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
+  ## (`verify`) Reads the copy back 1 MB at a time; true when it read the same. One that differs
+  ## is removed and raises.
+  if not j.checking.open:
+    j.checking.f = vOpen(s.dst, fmRead)
+    j.checking.open = true
+    j.checking.sum = initHasher({hkCrc32})
+  var buf = newString(1 shl 20)
+  while true:
+    let n = j.checking.f.readBuffer(addr buf[0], buf.len)
+    if n > 0: j.checking.sum.update(cast[ptr UncheckedArray[byte]](addr buf[0]), n)
+    if n < buf.len:
+      j.checking.f.close()
+      j.checking.open = false
+      if j.checking.sum.finish()[hkCrc32] != j.checking.want:
+        try: vRemoveFile(s.dst) except CatchableError: discard
+        raise newException(IOError, "the copy read back differently (removed)")
+      inc j.verified
+      return true
+    if getMonoTime() > deadline: return false
+
 proc copyChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
-  ## Copies a file 1 MB at a time; true when it is complete.
+  ## Copies a file 1 MB at a time; true when it is complete (and, with `verify`, read back the
+  ## same).
+  if j.checking.open: return checkChunks(j, s, deadline)
   if not j.copying.open:
     j.copying.f = vOpen(s.src, fmRead)
     try:
@@ -947,11 +1335,13 @@ proc copyChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
       j.copying.f.close()
       raise newException(IOError, "cannot write " & s.dst)
     j.copying.open = true
+    if j.verify: j.copying.sum = initHasher({hkCrc32})
   var buf = newString(1 shl 20)
   while true:
     let n = j.copying.f.readBuffer(addr buf[0], buf.len)
     if n > 0 and j.copying.g.writeBuffer(addr buf[0], n) != n:
       raise newException(IOError, "the disk is full")
+    if j.verify and n > 0: j.copying.sum.update(cast[ptr UncheckedArray[byte]](addr buf[0]), n)
     j.doneBytes += n
     if n < buf.len:
       j.closeCopy(false)
@@ -959,6 +1349,9 @@ proc copyChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
         setLastModificationTime(s.dst, getLastModificationTime(s.src))
         setFilePermissions(s.dst, getFilePermissions(s.src))
       except OSError: discard
+      if j.verify:
+        j.checking.want = j.copying.sum.finish()[hkCrc32]
+        return checkChunks(j, s, deadline)
       return true
     if getMonoTime() > deadline: return false
 
@@ -981,7 +1374,7 @@ proc run*(j: FileJob; budgetMs = 12) =
     # a name that is taken: ask, or do what was decided
     if s.kind in {skCopy, skMove, skUnzip} and s.dst.len > 0 and taken(s.dst) and
        not (s.kind == skUnzip and s.entry.isDir) and
-       not j.copying.open:              # (going on with a file begun before)
+       not j.copying.open and not j.checking.open:   # (going on with a file begun before)
       var d = if s.decision != cfAsk: s.decision else: j.onConflict
       if d == cfAsk:
         j.state = jsAsking
@@ -1025,6 +1418,7 @@ proc run*(j: FileJob; budgetMs = 12) =
           if sub.errors.len > 0: j.errors.add sub.errors
           else: vRemoveDir(s.src)
         else: vMove(s.src, s.dst)         # (copies across disks and apps)
+        moveFileTags(s.src, s.dst)
         j.doneBytes += 1
         j.created.add s.dst
         j.moved.add (s.src, s.dst)

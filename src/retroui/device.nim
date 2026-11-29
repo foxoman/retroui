@@ -17,7 +17,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, times, math, atomics]
+import std/[os, strutils, math, atomics]
+when not compileOption("threads") or defined(ios):
+  import std/times     # (epochTime: the inbox looked at without a watcher, a shake)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services
 from uirelays/input import interruptWaitEvent

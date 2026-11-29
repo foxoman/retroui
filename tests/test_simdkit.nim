@@ -7,13 +7,12 @@ import retroui/simdkit
 var r = initRand(7)
 
 proc blendRef(q, c, a: uint32): uint32 =
-  # (gfx.nim's blend, as it is)
-  let na = 255'u32 - a
-  var rb = (c and 0xFF00FF'u32) * a + (q and 0xFF00FF'u32) * na + 0x800080'u32
-  rb = ((rb + ((rb shr 8) and 0xFF00FF'u32)) shr 8) and 0xFF00FF'u32
-  var gg = (c and 0xFF00'u32) * a + (q and 0xFF00'u32) * na + 0x8000'u32
-  gg = ((gg + ((gg shr 8) and 0xFF00'u32)) shr 8) and 0xFF00'u32
-  rb or gg
+  # (gfx.nim's blend, as it is: each of the four bytes c a + q (255 - a), rounded like v div 255,
+  # c's alpha taken as whole -- since 0.87 the frame's alpha is kept, for a clear window)
+  let c = c or 0xFF000000'u32
+  for sh in [0, 8, 16, 24]:
+    let v = ((c shr sh) and 255) * a + ((q shr sh) and 255) * (255 - a) + 128
+    result = result or ((((v + (v shr 8)) shr 8) and 255) shl sh)
 
 proc px(): uint32 = (uint32(r.rand(0xFFFF)) shl 16) or uint32(r.rand(0xFFFF))
 
@@ -63,7 +62,7 @@ for avx in [0'i32, 1]:
           var a = uint32(m[i])
           if a == 0: continue
           if useLut: a = lut[a]
-          want[i] = if a >= 255: col else: blendRef(want[i], col, a)
+          want[i] = if a >= 255: col or 0xFF000000'u32 else: blendRef(want[i], col, a)
         if n > 0:
           blendMaskRow(addr fp[0], addr m[0], n, col, if useLut: addr lut[0] else: nil)
         doAssert fp == want, "coverage " & $n & " lut " & $useLut
@@ -88,7 +87,7 @@ for avx in [0'i32, 1]:
           var a = uint32(m[i])
           if a == 0: continue
           if t != nil: a = cast[ptr UncheckedArray[uint8]](t)[a]
-          want[i] = if a >= 255: col else: blendRef(want[i], col, a)
+          want[i] = if a >= 255: col or 0xFF000000'u32 else: blendRef(want[i], col, a)
         blendMaskRow(addr fp[0], addr m[0], 256, col, t)
         doAssert fp == want, "every coverage, table " & $useLut & " trial " & $trial
 
@@ -120,7 +119,7 @@ for avx in [0'i32, 1]:
       for i in 0 ..< n:
         let p = sp[i]
         let a = p shr 24
-        if a == 255: want[i] = p and 0xFFFFFF'u32
+        if a == 255: want[i] = p
         elif a != 0: want[i] = blendRef(want[i], p, a)
       if n > 0: overRow(addr fp[0], addr sp[0], n)
       doAssert fp == want, "over " & $n
@@ -133,7 +132,7 @@ for avx in [0'i32, 1]:
         var dst = newSeq[uint32](n * k + 1)
         var want = dst
         for i in 0 ..< n:
-          for j in 0 ..< k: want[i * k + j] = src[i] and 0xFFFFFF'u32
+          for j in 0 ..< k: want[i * k + j] = src[i] or 0xFF000000'u32
         if n > 0: widenRow(addr dst[0], addr src[0], n, cint(k))
         doAssert dst == want, "widen " & $n & " x" & $k
 

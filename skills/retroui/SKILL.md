@@ -251,7 +251,7 @@ or put several in a `row:` inside the `field`. `field("")` lines a control
 up under the others. When the row is narrower than the captions plus about
 200 pixels (a phone), each caption goes above its control.
 
-## 6. Controls (docs/controls.md has all 559, with pictures)
+## 6. Controls (docs/controls.md has all 567, with pictures)
 
 Text: `label`, `paragraph`, `heading`, `styledText`, `link`, `badge`, `icon`, `iconLabel`, `image`, `tooltip`.
 Buttons: `button`, `segmented`, `menuButton`, `splitButton`, `buttonRow`.
@@ -259,9 +259,9 @@ Choices: `checkbox` (on, off or mixed: `checkbox(label, var CheckState)`, `mixed
 Text input: `edit` (`maxLen`; `autoExit`: full, the next box takes the keys -- a code in parts), `editArea`, `searchBox`, `autocomplete`, `maskedEdit`, `comboEdit`, `hotkeyEdit`, code (`codeEdit(s, lang = clNim)`: colored, line numbers, indent, Ctrl+/, find), rich text (`richEdit`, `richToolbar`).
 Numbers, dates, colors: `spin` (`wrap = true` for minutes, degrees), `numberSpin(v, lo, hi, step, decimals, sizes = [8.0, 9, 10, 12])` (a type size with the usual ones in a list), `intEdit`, `numberEdit`, `slider`, `progress`, `datePicker`, `calendar`, `timePicker`, `colorPicker`, `colorWell` (`alpha = true` for a color that may be see-through: Opacity, Transparent).
 Lists and data: `listbox`, `combo`, `grid` (the data grid with editing, sorting, totals), `gridOf(rows, sel)` (a grid of a seq of your object: a column a field, sorted for you), `tree`.
-Files: `fileDialog`, `fileList`, `folderTree`, `filePicker` (`pickerFolder`: the folder it shows), `filePreview`, `placesView`. On a phone, `systemFiles(true)` at the start makes `fileDialog` and `filePicker` the system's own picker (Android, iOS; what the app saves goes back into the document by itself); without it, `filePicker` on Android starts in the user's Pictures (it asks for Android's access to the user's files when it has none). A color from anywhere in the window (an eyedropper): `readScreenPixel(x, y)`, then `screenPixelRead()` once the next frame is drawn.
+Files: `fileDialog`, `fileList`, `folderTree`, `filePicker` (`pickerFolder`: the folder it shows), `filePreview`, `placesView`; `quickLook(model, open)` with `quickLookKey()` (Space: the file large, Left/Right through the folder); colour tags `fileTags`/`setFileTags`/`taggedFiles` (kept with the file on Linux and macOS, else in the kit's list; dots in the list, `tagPicker`, `tagItems`); checksums `retroui/digest` (`newFileHashJob(path, {hkMd5, hkSha256})`, `update()` each frame, `results`; `sameHash` for a pasted one); `FileJob.verify` reads each copy back; `foldedText`/`foldedHas` (`retroui/textfold`) find names as typed, accents and Arabic's marks or not -- the file list's filter and search use it. On a phone, `systemFiles(true)` at the start makes `fileDialog` and `filePicker` the system's own picker (Android, iOS; what the app saves goes back into the document by itself); without it, `filePicker` on Android starts in the user's Pictures (it asks for Android's access to the user's files when it has none). A color from anywhere in the window (an eyedropper): `readScreenPixel(x, y)`, then `screenPixelRead()` once the next frame is drawn.
 Charts and more: `chart` (21 kinds, from your numbers or a CSV table), `barChart`, `lineChart`, `pieChart`, `liveGraph` (a task manager's graph that moves: a frame costs a copy), the world map (`retroui/mapview`), street maps (`tileMap`, `retroui/tilemap`; places and routes `retroui/geo`), 3D (`retroui/view3d`; Blender's models `retroui/gltf`),
-HTML and Markdown (`htmlView`: its CSS, flexible boxes and grids too), web pages (`webView`), canvas (`canvas`, `retroui/canvas2d`), reports and PDF (`retroui/report`),
+HTML and Markdown (`htmlView`: its CSS, flexible boxes and grids too), web pages (`webView`), canvas (`canvas`, `retroui/canvas2d`: the browser's API, plus `drawBoxShadow`, `createBoxGradient`, `circle`, `ellipseRect`, `newPath2D(svgPathData)`), reports and PDF (`retroui/report`),
 sound and video (`retroui/media`; the system's media controls `retroui/mediasession`; camera and microphone `retroui/capture`), spreadsheets (`retroui/xlsx`), more windows (`window`),
 an image editor's engine (`retroui/photo`: layers, masks, styles, type, shapes; books of pages `retroui/photobook`; a picture as vector shapes `retroui/imagetrace`; type as shapes and blends `retroui/photovector`; presets and templates for new drawings and books `retroui/layouttemplates`; charts and maps as SVG `retroui/infographics`; diagrams typed as a few lines in two languages and placed as shape and type layers in a group -- a family tree, a dendrogram, a timeline, a numbered list, a note, a title (`placeDiagram`, `diagramOf`, `diagramParts`, `defaultDiagram`, `diagramThemes`) -- and bilingual slides as artboards with a header, a footer and `<#> / <##>` page numbers (`newCarousel`, `placeSlideFrame`, `slideContent`) `retroui/diagrams` (a group made in code is open: set `collapsed = true` before adding layers beside it); type measured in points at a document's resolution as the photo program does (`ViewPrefs.typeUnit`, `typeUnitPixels(u, dpi)` in `retroui/photowidgets`: show a type length as `px / typeUnitPixels(...)`); type, a shape or a Smart Object moved whole by `beginMove` while a selection is made (`movesWhole`: never ask to rasterize for a move); shapes from a few numbers `retroui/liveshapes`; IDML `retroui/idml`; Check Document `retroui/preflight`; tables, a font for each script, footnotes and Auto-Size in `retroui/textengine`; Text Wrap's free spans of a line `freeSpans`, an object's outline and offsets `wrapOutline`, `wrapOpts`, its real shape `wrapContour` (its pixels, its edges, a document path), its boundary and handles `wrapBoundary`/`wrapHandles`, the text round it while it is dragged (`rewrap` during the step) in `retroui/photo`; layers put inside a frame `putInside`; 3D on shapes `retroui/threed` (`ShapeData.threeD`, `defaultThreeD`; faces as vectors); dimensions that follow what they measure `retroui/dimensions` (`addDimension`, `anchorAt`, `updateDimensions` after a step); Export for Screens `retroui/screenexport` (`exportForScreens`: scales with suffixes, PNG/JPEG/WebP/SVG/PDF; artboards as a PDF of pages or spreads `saveArtboardsPdf`, `artboardSheets`); DXF drawings `retroui/dxf` (`importDxf`); EPS drawings as shapes `retroui/psvector` (`psShapes`); animated PNG `retroui/apng` (`decodeApng`, `encodeApng`; `exportAnimation(format = "apng")`); Select > Same `selectSame` (`SameBy`); Align To a key object or the artboard `alignBox`; artboards as the drawing program's -- pages of the canvas the document keeps, not layers (`Doc.boards`, `Artboard`; `addArtboard`, `moveArtboard` with its artwork or alone, `duplicateArtboard`, `resizeArtboard`, `rearrangeArtboards`, `fitArtboardTo`, `convertToArtboards`, `artboardPicture`; as pages: `<#>` in type on one its number `boardOfText`/`syncBoardNumbers`, `Doc.boardFirst`, facing in spreads `Doc.boardFacing`/`boardSpreads`/`boardSide`, `placeArtboard`, `snapArtboardMove`, `moveToArtboard`, `artboardFolios` in `retroui/photocc`; the canvas grows for them, `Doc.grown` and `keepInView` keep the view in place); Distribute Spacing by a value `distributeSpacing`; Isolation Mode `isolate`/`inIsolation`; Draw Behind and Draw Inside `Doc.drawMode`; Align to Pixel Grid `alignToPixels`, `Doc.pixelAlign`; a gradient along or across a stroke `ShapePaint.onStroke`; the space between objects `gapAt`, dragged `applyGap` (`GapKind`), a frame sized `sizeLayerBox`; a layer copied for another document `layerFor`, put in `placeLayers`; tab stops `ParaStyle.tabs` (`TabStop`: Left, Right, Center, Align On, a leader; `setTab`, `removeTab`; "\b" a Right Indent Tab); tables with real cells (`TableCell`: merged `rowSpan`/`colSpan`, fill, `CellStroke` sides, inset, `vAlign`, rotation; `TableRowFmt` heights; `footerRows`; `mergeCells`, `insertRow`, `insertColumn`, `cellOfChar`; Table and Cell Styles `setTableStyle`, `applyCellStyle` in `retroui/photo`); submenus in submenus (`submenu` in a `submenu`, four deep); .otf fonts' PostScript outlines `retroui/cff` (read by `parseFace` itself); colour fonts and emoji (COLR/CPAL layers `colorLayers`, sbix and CBDT pictures `colorPicture`, `isColorGlyph`; `TextOutline.picture` -- draw it, do not fill it; an emoji font in the font folders for what no other font has); font folders looked through a little each frame `fontScan`; threaded text frames `threadText`/`threadPages`; a table of contents and an index `retroui/booklists`; hyphenation `retroui/hyphenate`; Find/Change with GREP `retroui/textsearch`; Data Merge `retroui/datamerge`; a perspective grid `retroui/perspectivegrid`; brushes along a path `retroui/pathbrush`; more blurs `retroui/photoblurs`; the drawing program's path tools `retroui/pathtools` and live effects `retroui/liveeffects`; each paragraph its own format, the Paragraph Composer, keeps, spans, nested and GREP styles in `retroui/textengine` -- change paragraphs with `setParaFmt`/`changeParas`; Object Styles, Graphic Styles, Find/Change's Object search (`findObjects`, `changeObjects`), text variables (the Hijri date: `retroui/hijri`), hyperlinks and bookmarks in `retroui/photo`; hyphenation in seven languages by each word's `CharStyle.lang`; hanging punctuation and Optical Margin Alignment (`ParaStyle.hanging`, `TextData.opticalMargin`); nested line styles (`ParaStyle.lineStyles`); masters based on masters (`setBasedOn`); Data Merge into files (`exportRows`); layers renamed by content (`autoRename`, `retroui/photocc`); idle layers kept small (`parkLayer`, `parkAll`); spot inks and separations `retroui/inks`, `retroui/photoseps`; a tagged PDF with alt text, form fields, buttons and page transitions (`LayerAttrs`, `PdfOptions.tagged`, `interactive`); conditional text, track changes and notes (`withConditions`, `trackedInsert`, `acceptChanges`, `addMemo`); equations `retroui/mathtype`; a row or a column of frames `retroui/flexlayout` (`setFlex`, `arrangeFlex` in `retroui/vectormake`); EPUB and web pages `retroui/publish`, `retroui/photopublish`; Global Edit, Live Paint, Intertwine, Pattern Options and Tidy Up `retroui/vectormake`; Envelope Distort (`leEnvelope`); Relight, Upscale and an object's shadow `retroui/photorelight`; mockups `retroui/mockups`; styles and font pairs `retroui/designstyles`; an AI service of the user's own `retroui/aiconnect` -- nothing sent before one is set, its commands shown before they run, kept with `saveAiSettings`/`loadAiSettings` (the key in the keyring); work that follows each change in its own step: `stepEndHook`; the phone's folder picker behind `fileDialog(..., fmFolder)` with `systemFiles(true)`; a brush's dabs along a stroke, pressure to size and opacity, stamped on the GPU where there is one and on the CPU to the same pixels: `retroui/ink` (`dabsAlong`, `stampInk`); a big brush painted behind its stroke, the stroke drawn over the picture until it ends: `deferDabs`, `paintDabs` and `strokeInk` in `retroui/photopaint`, `PhotoView.ink`; products of matrices on the GPU from any thread but the one drawing the window: `retroui/gpucompute` (`gpuMatmul`; WebGPU in a page's threads), which the image models' runner uses by itself where it is quicker, `setNetGpu`; Arabic searched as written either way `arabicFolded`/`findFolded`, `findIn(..., arabic = true)` in `retroui/textsearch`; white spaces of a set width `fixedSpaceEm`, Copyfit `copyfit`, the tashkeel moved `CharStyle.markShift`, `<#->`/`<#+>` the pages a story comes from and goes on in (`Doc.jumps`); the Quran's text from a Tanzil file `retroui/quran` (`loadQuran`, `passage`, `search`, `checkTyped` -- never bundle the text); Islamic patterns as a shape's path `retroui/geopatterns` (`geoPattern`, `geoBorder`)). A program with no window (a command line, a server, a test that takes a picture of it): `retroui/headless` (`useHeadless` before `startApp`, `headlessInput`, `headlessShot`).
 
@@ -452,7 +452,9 @@ app "Staff", 520, 420:
   length), `setPlayerVolume("music", 0.7)`, `setPlayerEqualizer("music", gains)`
   (10 bands, `EqualizerBands`; `playerEqualizer()` says if there is one); with
   `setNowPlaying` and `mediaKeys()` for the lock screen. What the OTHER apps play:
-  `mediaSessions()` (each one's `title`, `artist`, `positionMs`, `playing`, `canNext`...,
+  `mediaSessions()` (each one's `title`, `artist`, `positionMs` -- `sessionPositionNow(s)` between
+  reads --, `volume`/`setSessionVolume`, `sessionAppIcon`, `sessionActionIcon`, `openSessionApp`,
+  `playing`, `canNext`...,
   `actions`; ask once a second), `pressSession(s, mkPlayPause)`, `pressSessionAction(s, id)`,
   `sessionArt(s)` -- Android (`canSeeSessions()`, else `askToSeeSessions()`: the user gives
   "Notification access"; retroapk adds the listener) and Linux (MPRIS). The phone's music:
@@ -648,6 +650,19 @@ its procs typed: `import retroui/webbind`, `webBind addNote` (the page:
 `await retro.call("addNote", n)`; `webClientTs()` its TypeScript), events with
 `webEmit(key, name, json)` (`retro.on`), other sites allowed with `webTrust`.
 
+**The hardware, the desktop's shell, the user's own data** (0.87, docs/system.md): each part
+`canX()`, then the call; the user's data `xAllowed()` (`paYes`, `paNo`, `paAsk`) and `askX()`.
+`import retroui/hardware`: `setTorch`, `screenBrightness`/`setScreenBrightness`,
+`volume`/`setVolume` (0 .. 1, -1 unknown), `nfcState`, `bluetoothState` (`hsNone`, `hsOff`,
+`hsOn`), `startSensor(skLight)`/`sensor`/`stopSensor` (iOS: pressure, steps, compass,
+nearness), `screenOn`, `screenLocked`, `powerSaving`. `import retroui/shell`:
+`registerFileTypes(["rdoc"], "Retro document")`, `openedFiles()`, `addRecentFile`/`recentFiles`,
+`setDockMenu(items)`/`dockMenuPicked()` (Windows: the jump list), `onBattery`, `powerChanged`.
+`import retroui/personal`: `contacts()`, `calendarEvents(from, to)`, `addCalendarEvent`,
+`photos(n)`/`photoPicture(p, side)` (Linux and Windows: GNOME's, Thunderbird's, Windows
+Contacts' -- nothing asked). `share(text, url, files)` reaches Windows' share sheet too. Never
+ask for a permission at start: ask when the user wants the feature.
+
 **The system's other parts** (`retroui/system`, docs/system.md): `metered()`,
 `systemWoke()` (true the frame after the computer slept), `systemPrefs()`
 (less movement, high contrast, the text's size: the kit follows them),
@@ -757,9 +772,10 @@ costs what its visible rows cost.
 
 ## 8. Looks, text and the window
 
-- Themes: `ui.theme = Dark` (`builtinThemes`: 28, ten of them made for
+- Themes: `ui.theme = Dark` (`builtinThemes`: 36, ten of them made for
   phones -- Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset, Graphite,
-  Dusk, Night Notes), or the `theme` option; a `Theme` of your own is an
+  Dusk, Night Notes --, the Glass and Gloss looks' own, and Cheddar,
+  Twilight and Tangerine), or the `theme` option; a `Theme` of your own is an
   object of colours. Never write a fixed colour for "good" or "bad":
   `goodColor()`, `warnColor()`, `badColor()`, `infoColor()` (and
   `goodBack()`... behind text) follow the scheme, dark ones too.
@@ -805,13 +821,13 @@ costs what its visible rows cost.
   corner (the status bar's end; `sizeGrip()` says where). `resizable = false`
   (`setResizable`) keeps the window's size: no sizing border, maximize
   button or grip, and the system's frame fixed too.
-- Matte and Gloss: `uiLook = lookMatte` (flat and sharp; `MatteLight`, `MatteDark`)
-  or `lookGloss` (glossy -- iOS 6's parts measured and drawn in code --, lit bars, menus as
+- Gloss: `uiLook = lookGloss` (glossy -- iOS 6's parts measured and drawn in code --, lit bars, menus as
   popover lists, a switch with ON and OFF, a black tab bar, the window plain or with
   pinstripes (`glossPinstripes = true`), its blue parts in the scheme's hue -- `glossTone(s, v)`,
   `glossTint(iOS6color)`, `glossDetail()` -- gray buttons and
-  the default one blue -- `button(label, isDefault = true)`; `GlossLight`, `GlossDark`), at the same sizes; `glassLook()` is true in them too, `matteLook()` and
-  `glossLook()` tell them apart; `lookSchemes(look)`, `titleBar`, `barFace`, `tintedFace`.
+  the default one blue -- `button(label, isDefault = true)`; `GlossLight`, `GlossDark`), at the same sizes; `glassLook()` is true in it too,
+  `glossLook()` tells it apart (the Matte look is gone since 0.87: `lookMatte` is Glass's,
+  deprecated -- never use it); `lookSchemes(look)`, `titleBar`, `barFace`, `tintedFace`.
   `GlossOnyx` is Gloss's third scheme (black, crimson; a floating tab bar and pill buttons:
   `glossOnyx()`). Glass draws cards with `glassPlate(r, radius)` and the lit, glowing blue with
   `glassBlue(r, radius)` (`modernGlass()`: Glass itself). Its modern glass effect
@@ -841,7 +857,7 @@ costs what its visible rows cost.
   rows, as a phone's settings: `settingCombo` shows the chosen one at its end and opens a page
   of choices (over the dialog it is in: `afterDialog(proc () = ...)` does that for a dialog of
   your own opened from a control in a dialog). `appearanceSettings()` groups its rows by itself
-  with touch sizes in Glass, Matte or Gloss. `settingToggle` and `settingCombo` know their row
+  with touch sizes in Glass or Gloss. `settingToggle` and `settingCombo` know their row
   by its title, so `var b = prefs.getBool(...); if settingToggle("X", b): save(b)` works; other
   controls bound to a variable (`checkbox`, `slider`, `edit`) are known by its address: bind
   those to a global or an object's field, never a local made in the frame.
@@ -926,7 +942,9 @@ costs what its visible rows cost.
   is Suhar App Light (large numbers). With the glass effect the Glass look's cards, groups,
   sheets, menus and bars are made of it.
 - Pictures: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` (turned and scaled, smooth, the
-  GPU's where it draws); `let pic = offscreen(r): button("Play")` makes what kit drawing puts
+  GPU's where it draws; `smooth = false` while it moves), `drawBitmapRound(b, cx, cy, r, angle)`
+  (cut into a disc once, turned), `marqueeText(r, text)` / `marquee(text)` (glides when it
+  doesn't fit), `ui.dt` (seconds since the last frame); `let pic = offscreen(r): button("Play")` makes what kit drawing puts
   in `r` a picture (clear where nothing is; the controls still take clicks at `r`); a canvas's
   still part: `ctx.layer("face", version, back): back.fillRect(...)` drawn once, put back one to
   one each frame -- what moves is drawn on `ctx` after it. `ctx.drawImage(b, x, y)` one to one
@@ -937,7 +955,11 @@ costs what its visible rows cost.
   `setFloatingWindow(true, w, h, roomW, roomH)` (Android: over the other apps -- check
   `canFloat()`, else `askToFloat()`; desktops: kept above, no frame; a press beside the
   controls drags it), `setFloatingSize(w, h)` (no stretched frame: the picture is `roomW` x
-  `roomH` from the start), `setFloatOnly(true)`. APK: `retroapk --overlay` (added by itself),
+  `roomH` from the start), `setFloatOnly(true)`, `hideFloating()`/`showFloating()` (a close box:
+  the app runs on, nothing brought forward; no timed frames while hidden or the screen is dark),
+  `setFloatingBlur(radius, corner)` before it floats (Android 12+: the system blurs the other
+  apps behind it; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
+  (`frameShown`). APK: `retroapk --overlay` (added by itself),
   `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`.
 - `setLook(lookGlass)` switches look and colors together; `setLook(lookGlass, dark = true)`
   fixes them dark (systemColors off). Don't assign `ui.theme` from `lookSchemes` by hand.

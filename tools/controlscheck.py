@@ -91,6 +91,8 @@ NOT_CONTROLS = {
         "beginSplit", "splitNext", "endSplit",
         # numbers as text, a folder
         "formatNumber", "parseNumber", "downloadsDir",
+        # the dots `grid`'s `badges` draw (shown with the file list's tags)
+        "badgeDots", "badgeDotsW",
     },
     "extras": {
         # the switch's drawing (toggle and switchAt are shown)
@@ -139,6 +141,8 @@ NOT_CONTROLS = {
         "permissionsText", "forgetFolderTree", "placeList", "textFileStatus",
         "durationText", "jobSummary", "picturesDir", "askStorage",
         "newTrashList",
+        # a typed path made whole (`~`, `$NAME`, `%NAME%`): text, not drawn
+        "typedPath",
     },
     "charts": {  # (numbers and CSV tables)
         "compact", "fmtValue", "niceRange", "toNumber", "colIndex", "cell",

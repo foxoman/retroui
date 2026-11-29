@@ -282,7 +282,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            dropOk: proc (row: int): bool = nil;
            style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
            footer: proc (col: int): string = nil;
-           editText: proc (row, col: int): string = nil): GridEvent {.discardable.}
+           editText: proc (row, col: int): string = nil;
+           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.}
 ```
 
 A grid where many rows can be selected: `marked[row]`; `sel` is the
@@ -292,7 +293,8 @@ rectangle; `checkboxes` adds a check box to every row. On a touch
 screen, once a row is marked (long press, or its check box), taps mark
 more rows. `dragRows`: dragging a row reports `dragStarted` (call
 `startDrag`); `dropOk(row)` says which rows take a drop (-1: the empty
-part), reported as `dropOver` and `dropped`.
+part), reported as `dropOver` and `dropped`. `badges(row)`: colour dots at the end of the
+first column (a file's tags: `badgeDots`).
 
 ```nim
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;

@@ -648,6 +648,8 @@ public class RetroActivity extends NativeActivity {
       // (pictures go as bytes, not text)
       if (name.equals("camera.frame")) return RetroCamera.frameBytes(this);
       if (name.equals("sessions.art")) return RetroSessions.art(this, arg);
+      if (name.equals("sessions.appIcon")) return RetroSessions.appIcon(this, arg);
+      if (name.equals("sessions.actionIcon")) return RetroSessions.actionIcon(this, arg);
       String r = call(name, arg);
       return r == null ? null : r.getBytes("UTF-8");
     } catch (Throwable t) {

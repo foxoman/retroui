@@ -1,5 +1,140 @@
 # Changes
 
+## 0.87.0
+
+- **The glass on every control**: in the Glass look a tree has no dotted lines -- a chevron that
+  turns down when a branch opens, the folder and the page as glyphs, the chosen row a pill of the
+  highlight across it --; a grid's header is a light band with short hairlines between its titles,
+  its rows have no lines down them, the chosen one a pill; the date box shows the calendar's glyph;
+  the menu bar and the tool and status bars are glass lit from above, a hairline at their edge.
+- **The white glass made white**: the light material is a clean, cool white (0.86's was a warm
+  gray that read as beige on the light blue page), a white rim inside a faint dark hairline so a
+  white pane has an edge, less of the dimmed page through sheets and alerts, almost no grain.
+  `GlassRecipe.edge` is the hairline.
+- **Pop-ups on a phone, in Glass and Gloss**: a menu's rows are 44 high, as wide as a thumb wants
+  (250), the usual command's icon at the end, Delete in red, a band between groups, pressed a
+  tint; a toast is a pane of the glass material across the top, pushed up to go away.
+- **The Matte look is gone**: `lookMatte`, `MatteLight`, `MatteDark` and `matteLook()` are
+  Glass's, deprecated; a look or a scheme kept as Matte comes back as Glass. The schemes kept by
+  name too (`keptScheme`): those after Matte's keep theirs for the user.
+- **Three new colour schemes**, at the end of `builtinThemes` (36 now): **Cheddar** -- cheddar
+  faces on cream, an iron-ore red to choose with, a pine-green accent --, **Twilight** -- dark,
+  violet carmine with a meadow teal -- and **Tangerine** -- tangerine faces, sailor-blue text and
+  highlight. Each one's text reads 4.5 to 1 or more on its window, fields, buttons and highlight.
+- **The system, more of it, the same way everywhere** (`canX()`, `askX()` where the user allows
+  it, then the call):
+  - `retroui/hardware`: the torch (`setTorch`: Android, iOS), the screen's brightness (Android,
+    iOS, Windows laptops, Linux backlights), the volume (Android, iOS, macOS, Windows, Linux),
+    NFC and Bluetooth (`nfcState`, `bluetoothState`; iOS once the user allowed it), the sensors
+    (`startSensor`, `sensor`: light, nearness, pressure, the compass, steps, temperature on
+    Android; pressure, steps, the compass and nearness on iOS), the screen on and locked
+    (`screenOn`, `screenLocked`), saving power (`powerSaving`);
+  - `retroui/shell`: the kinds of file the app opens (`registerFileTypes`: Linux, Windows), the
+    files it was opened with (`openedFiles`, the Finder's too), recent files (`addRecentFile`,
+    `recentFiles`: the app's own list and the system's), a menu on its icon in the Dock, the
+    launcher or Windows' taskbar (`setDockMenu`, `dockMenuPicked`: the jump list's tasks), the
+    power it runs on (`onBattery`, `powerChanged`);
+  - `retroui/personal`: the user's contacts, calendar and photos, each once they allow it
+    (`contacts`, `calendarEvents`, `addCalendarEvent`, `photos`, `photoPicture`: Android, iOS,
+    macOS; on Linux and Windows the contacts and events the desktop's apps keep -- GNOME's,
+    Thunderbird's, Windows Contacts' --, repeating events too, a new one opened in the calendar
+    app, the photos from the Pictures folder); `retroapk` adds the permissions and retroios the
+    reasons by themselves;
+  - filled in: notifications and the badge on iOS, the dock's count on Linux, the place on
+    Windows and on Linux with GeoClue, the battery on macOS, Windows 10 and 11's share sheet
+    (`share`: text, a link, files).
+- **For an app that draws much of itself** (from Now Playing 2.0):
+  - a picture on a button (`buttonAt`, `button`) takes the button style, the picture in its
+    ink -- a shade lighter under the pointer, deeper held;
+  - `onMaterial(player.tint)` takes any color (its parameter named `accent` clashed with the
+    theme's field);
+  - `setFloatingWindow(false, toFront = false)`, `hideFloating()`, `showFloating()`: the
+    floating window gone for now, the app running on behind the others;
+  - `screenOn()`, and no frames by the clock while the screen is dark or the floating window
+    hidden (`framesHeld`);
+  - `ui.dt`: seconds since the last frame;
+  - `drawBitmapRound(b, cx, cy, r, angle)`: a picture cut into a disc, made once, turned;
+  - `marqueeText(r, text)` and `marquee(text)`: a line that glides when it doesn't fit;
+  - the other apps' sessions: their volume (`setSessionVolume`), the app's icon
+    (`sessionAppIcon`), their own buttons' icons (`sessionActionIcon`), the app opened
+    (`openSessionApp`), their speed and when they were read (`sessionPositionNow`), and their
+    picture from an address or the notification's when they give none;
+  - glass in a clear floating window, said plainly: the other apps show through a pane, tinted,
+    not blurred -- and on Android 12 and later, blurred by the system (`setFloatingBlur`,
+    `floatingBlurred`: the window rounded as asked).
+- **The floating window on the GPU** (from Now Playing 2.0.3):
+  - its picture moving to the floating window's own surface lost the GPU for good (the CPU drew
+    from then on, a frame in 120 ms on a tablet): the GPU is started again on the new surface;
+  - drawn by the GPU it was black where nothing was drawn: the kept frame went to the screen
+    without its alpha;
+  - only the part the window shows is drawn and put on the screen, not all of its picture
+    (`frameShown`);
+  - drawn by the CPU, a clear window is one pass with its real alpha and only the tiles that
+    changed, as any frame (it was the whole picture twice, on black and on white): Now
+    Playing's kind of frame in about 0.3 ms.
+- **Faster, less memory**:
+  - the glass material over one flat color -- a plain page, nothing in a clear window -- is not
+    blurred: made once and only drawn, its tiles left alone; Now Playing's kind of frame from
+    about 2.4 ms to 1 ms;
+  - turned pictures draw only where the picture is, stepped along each row; `smooth = false`
+    takes the nearest pixel (a picture in motion);
+  - the material's panes kept within a share of the device's memory, let go of when it runs short.
+- **Retro Atelier**: a curve dragged by itself with the Direct Selection tool bends it so the
+  place grabbed follows the pointer, its ends staying; a smooth point's other handle stays on its
+  line at its own length (Alt: a corner; Shift: steps of 45 degrees); every shape's fill and
+  stroke -- the options bar, Properties, the Appearance panel -- takes a gradient with its color
+  stops, each with its opacity, its kind and angle, from a gradient well. The Width tool on the
+  canvas as the illustration programs': each width point a diamond on the path with a handle at
+  each edge of the stroke -- a handle pulled widens both sides, Alt only its own (a width that
+  leans: `WidthPoint.bias`) --, the diamond dragged along the path, where a new one would go shown
+  under the pointer, a double click Width Point Edit (its two sides, the total, the points either
+  side with it). Where a color is picked a gradient can be too: the Layer Style's Stroke and
+  glows (Fill Type: Gradient; the stroke Linear to Shape Burst), the Gradient Overlay's stops
+  with their opacity, and the letters of type (`CharStyle.fill`).
+- **Retro Files 3.8, what rustyfiles does well, in the kit**:
+  - **Quick Look** (`quickLook`, `quickLookKey`): Space shows the current file large over the
+    window, Left and Right go through the folder with it open, the selection following;
+  - **colour tags**, the Finder's seven (`FileTag`, `fileTags`, `setFileTags`, `toggleFileTag`,
+    `taggedFiles`, `tagColor`): kept with the file where the system keeps tags -- Linux's
+    `user.xdg.tags` (Dolphin's), the Finder's `_kMDItemUserTags` (`bplistOf`, `bplistStrings`)
+    -- and in the kit's own list, all Windows and the phones have; a listing reads them
+    (`FileItem.tags`), the file list draws them as dots after a name and at an icon's corner
+    (`grid`'s `badges`, `badgeDots`), `tagPicker` picks them, `tagItems` tags the selection, a
+    rename or a move takes them along;
+  - **checksums** (`retroui/digest`): CRC-32, MD5, SHA-1, SHA-256 and SHA-512, several in one
+    reading of a file on a thread of its own (`newFileHashJob`; a piece a frame on the web),
+    `hashHex`, `fileHash`, and `sameHash` / `hashKindsOf` for one pasted from a download page;
+    Properties has them, with a box to compare, and the tags;
+  - a copy **read back** to check it (`FileJob.verify`: each file's CRC-32 as it was read and as
+    it reads back; one that differs is removed and said);
+  - names **found as people type them** (`retroui/textfold`: `foldedText`, `foldedHas`): case,
+    Latin accents -- written as one letter or a letter and its accent, as macOS keeps names --,
+    the Turkish ş and ı, ß, Ł, and Arabic with or without its harakat, hamza's seats, ى and ة;
+    the file list's filter and search take it;
+  - a typed path made whole (`typedPath`): `~`, `$NAME`, `${NAME}` and Windows' `%NAME%`;
+  - Retro Files: File > Quick Look, Tags, Reopen Closed Tab (Ctrl+Shift+T); Go > Tagged; Copy as
+    Path on Ctrl+Shift+C; Folder Sizes as a map of rectangles (a click opens a folder); Folder
+    Options > Work > Check each copy.
+- **The canvas, from Qt's Canvas Painter** (`retroui/canvas2d`): `drawBoxShadow` (a card's soft
+  shadow drawn at once, no pixels blurred), `createBoxGradient` (a rounded rectangle's soft edge),
+  `circle` and `ellipseRect` in a path, and `newPath2D(d)` / `addSvgPath` taking SVG path data
+  as the browser's `new Path2D(d)` does.
+- **Fixed**:
+  - on the kit's web page (and any app made a web page) a finger's drag didn't scroll -- only a
+    mouse's wheel did: the page now tells the kit its screen takes fingers, so a drag scrolls and
+    a long press is a right click, as in a phone's app;
+  - the GPU's frosted panels took a wrong alpha at their rounded corners;
+  - an APK with the Gallery didn't build (`retroui/floating` read the clock without importing it);
+  - an app that keeps its state (`keepState`) wrote it after the program's variables were freed
+    as it ended -- a crash on some systems; it is written as the frame loop ends (`endHooks`);
+  - the macOS live check kept the menus in the Mac's menu bar, so every frame differed from the
+    reference;
+  - two compiler warnings (an unused import in `retroui/device` and `retroui/mediasession`).
+- **The Gallery**: the System tab has the hardware, the desktop's shell and the user's own data;
+  the Pictures page a round picture turning and a marquee.
+- Retro Files 3.8.0, Retro Music 2.1.8, Retro Mail 1.5.8, Retro DNS 1.9.8, Retro Tasks 1.0.7, the
+  Gallery 0.87.0.
+
 ## 0.86.0
 
 - **The glass material**: `glassMaterial(r, radius, accent, show)` draws a pane of frosted glass

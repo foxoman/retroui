@@ -234,7 +234,7 @@ proc contrast(a, b: Color): float =
   let (x, y) = (lum(a), lum(b))
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
-doAssert builtinThemes.len == 35
+doAssert builtinThemes.len == 36
 var names: seq[string]
 for (name, t) in builtinThemes:
   doAssert name notin names, name
@@ -251,12 +251,13 @@ for (name, t) in builtinThemes:
     doAssert contrast(t.text, c) >= 4.5, name & ": text on a state's background"
   doAssert goodColor() != badColor() and warnColor() != infoColor()
 for want in ["Notes", "Snow", "Mint", "Sky", "Blossom", "Lavender", "Sunset", "Graphite", "Dusk", "Night Notes",
-             "Glass Light", "Glass Dark", "Matte Light", "Matte Dark", "Gloss Light", "Gloss Dark", "Gloss Onyx"]:
+             "Glass Light", "Glass Dark", "Gloss Light", "Gloss Dark", "Gloss Onyx",
+             "Cheddar", "Twilight", "Tangerine"]:
   doAssert want in names, want
 ui.theme = before
 
 # ---- the Glass look: rounded, see-through, the highlight on what is on; every scheme; not the high
-# contrast ones. Matte and Gloss the same, each with its own schemes ------------------------------------
+# contrast ones. Gloss the same, with its own schemes ------------------------------------
 
 var gb, gc, gs: Rect
 var gOn = true
@@ -268,7 +269,7 @@ view = proc () =
   gc = ui.lastRect
   toggle("Switch", gSw)
   gs = ui.lastRect
-for look in [lookGlass, lookMatte, lookGloss]:
+for look in [lookGlass, lookGloss]:
   let (ownLight, ownDark) = lookSchemes(look)
   doAssert ownLight != ownDark and ownLight.window != Classic.window
   for (t, want) in [(ownLight, true), (ownDark, true), (Emerald, true), (HighContrast, false)]:
@@ -277,7 +278,7 @@ for look in [lookGlass, lookMatte, lookGloss]:
     invalidate()
     run(3)
     doAssert glassLook() == want
-    doAssert matteLook() == (want and look == lookMatte) and glossLook() == (want and look == lookGloss)
+    doAssert glossLook() == (want and look == lookGloss)
     let corner = px(gb.x, gb.y)
     let win = (uint32(t.window.r) shl 16) or (uint32(t.window.g) shl 8) or uint32(t.window.b)
     # (Gloss on a light window: its pinstripes, a shade lighter than it -- `glossPinstripes`)

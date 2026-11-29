@@ -50,7 +50,89 @@ public final class RetroSessions {
     }
     if (what.equals("list")) return list(a);
     if (what.equals("press")) return press(a, args) ? "1" : "0";
+    if (what.equals("open")) return open(a, args[0]) ? "1" : "0";
+    if (what.equals("volume")) return volume(a, args[0], Integer.parseInt(args[1])) ? "1" : "0";
     return null;
+  }
+
+  static MediaController find(Context c, String pkg) {
+    for (MediaController mc : sessions(c)) if (mc.getPackageName().equals(pkg)) return mc;
+    return null;
+  }
+
+  /** The playing app brought up: its session's own page (else the app's start). */
+  static boolean open(Context c, String pkg) {
+    try {
+      MediaController mc = find(c, pkg);
+      if (mc != null && mc.getSessionActivity() != null) {
+        mc.getSessionActivity().send();
+        return true;
+      }
+      Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+      if (i == null) return false;
+      c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      return true;
+    } catch (Throwable t) { return false; }
+  }
+
+  /** The session's own volume (a phone's music, a cast device's). */
+  static boolean volume(Context c, String pkg, int v) {
+    try {
+      MediaController mc = find(c, pkg);
+      if (mc == null) return false;
+      mc.setVolumeTo(v, 0);
+      return true;
+    } catch (Throwable t) { return false; }
+  }
+
+  static byte[] png(android.graphics.drawable.Drawable d, int most) {
+    if (d == null) return new byte[0];
+    Bitmap bm;
+    if (d instanceof android.graphics.drawable.BitmapDrawable) bm = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
+    else {
+      int w = Math.max(1, Math.min(most, d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : most));
+      int h = Math.max(1, Math.min(most, d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : most));
+      bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+      android.graphics.Canvas cv = new android.graphics.Canvas(bm);
+      d.setBounds(0, 0, w, h);
+      d.draw(cv);
+    }
+    return png(bm, most);
+  }
+
+  static byte[] png(Bitmap bm, int most) {
+    if (bm == null) return new byte[0];
+    if (bm.getWidth() > most || bm.getHeight() > most) {
+      float k = (float) most / Math.max(bm.getWidth(), bm.getHeight());
+      bm = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(bm.getWidth() * k)),
+                                     Math.max(1, Math.round(bm.getHeight() * k)), true);
+    }
+    ByteArrayOutputStream o = new ByteArrayOutputStream();
+    bm.compress(Bitmap.CompressFormat.PNG, 100, o);
+    return o.toByteArray();
+  }
+
+  /** The app's icon, PNG. */
+  public static byte[] appIcon(Context c, String pkg) {
+    try { return png(c.getPackageManager().getApplicationIcon(pkg), 192); }
+    catch (Throwable t) { return new byte[0]; }
+  }
+
+  /** One of the session's own buttons' icon (`pkg` TAB `action`), PNG: from the app's own
+   *  pictures. */
+  public static byte[] actionIcon(Context c, String arg) {
+    try {
+      String[] a = arg.split("\t", -1);
+      MediaController mc = find(c, a[0]);
+      PlaybackState ps = mc == null ? null : mc.getPlaybackState();
+      if (ps == null || ps.getCustomActions() == null) return new byte[0];
+      for (PlaybackState.CustomAction ca : ps.getCustomActions()) {
+        if (!ca.getAction().equals(a[1]) || ca.getIcon() == 0) continue;
+        Context other = c.createPackageContext(a[0], 0);
+        return png(other.getResources().getDrawable(ca.getIcon()), 96);
+      }
+    } catch (Throwable t) { }
+    return new byte[0];
   }
 
   static boolean allowed(Context c) {
@@ -110,12 +192,22 @@ public final class RetroSessions {
          .append(ps == null ? 0 : ps.getState()).append(SEP)
          .append(ps == null ? 0 : ps.getActions()).append(SEP)
          .append(own.toString().replace(SEP, ' ').replace(REC, ' ')).append(SEP)
-         .append(ps == null ? 0 : ps.getLastPositionUpdateTime());
+         .append(ps == null ? 0 : ps.getLastPositionUpdateTime()).append(SEP)
+         .append(volumeOf(mc));
       }
     } catch (Throwable t) {
       return "";
     }
     return b.toString();
+  }
+
+  /** The session's volume: "now max settable" ("" none). */
+  static String volumeOf(MediaController mc) {
+    try {
+      MediaController.PlaybackInfo pi = mc.getPlaybackInfo();
+      if (pi == null) return "";
+      return pi.getCurrentVolume() + " " + pi.getMaxVolume() + " " + (pi.getVolumeControl() != 0 ? 1 : 0);
+    } catch (Throwable t) { return ""; }
   }
 
   /** Where it is now: as it was last told, on since then at its speed while it plays. */
@@ -138,6 +230,39 @@ public final class RetroSessions {
         Bitmap bm = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         if (bm == null) bm = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
         if (bm == null) bm = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        // (else an address of it: content:// or http(s) -- this is not the app's UI thread --,
+        // then the large picture of the app's notification)
+        if (bm == null) {
+          for (String k : new String[] { MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI,
+                                         MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI }) {
+            String u = md.getString(k);
+            if (u == null || u.length() == 0) continue;
+            try {
+              java.io.InputStream in;
+              if (u.startsWith("http://") || u.startsWith("https://")) {
+                java.net.URLConnection cn = new java.net.URL(u).openConnection();
+                cn.setConnectTimeout(3000);
+                cn.setReadTimeout(4000);
+                in = cn.getInputStream();
+              } else in = c.getContentResolver().openInputStream(android.net.Uri.parse(u));
+              bm = android.graphics.BitmapFactory.decodeStream(in);
+              in.close();
+            } catch (Throwable t) { }
+            if (bm != null) break;
+          }
+        }
+        if (bm == null && Watch.live != null) {
+          try {
+            for (android.service.notification.StatusBarNotification n : Watch.live.getActiveNotifications()) {
+              if (!n.getPackageName().equals(pkg)) continue;
+              Object big = n.getNotification().extras.get(android.app.Notification.EXTRA_LARGE_ICON);
+              if (big instanceof Bitmap) bm = (Bitmap) big;
+              else if (big instanceof android.graphics.drawable.Icon)
+                return png(((android.graphics.drawable.Icon) big).loadDrawable(c), 512);
+              if (bm != null) break;
+            }
+          } catch (Throwable t) { }
+        }
         if (bm == null) return new byte[0];
         if (bm.getWidth() > 512 || bm.getHeight() > 512) {
           float k = 512f / Math.max(bm.getWidth(), bm.getHeight());

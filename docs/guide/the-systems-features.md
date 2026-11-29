@@ -40,10 +40,11 @@ proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): boo
 ```
 
 Offers `text`, a link (`url`) or `files` to the user's other apps:
-the share sheet of Android and iOS, macOS's share menu, the browser's
-(Web Share: phones, Safari, Chrome and Edge on Windows and macOS).
-False where the system has none (Windows and Linux desktops, Firefox):
-the app then offers Copy (`putClipboardText`) or Save As instead.
+the share sheet of Android, iOS and Windows 10 and 11, macOS's share
+menu, the browser's (Web Share: phones, Safari, Chrome and Edge on
+Windows and macOS). False where the system has none (Linux desktops,
+Firefox): the app then offers Copy (`putClipboardText`) or Save As
+instead.
 
 ```nim
 proc haptic*(kind = hTap): bool {.discardable.}
@@ -374,8 +375,9 @@ outdoors) instead of the network's few hundred meters. Web pages
 (served over https), Android (the APK needs
 `retroapk --permission:ACCESS_COARSE_LOCATION`, or FINE for `precise`),
 iOS and macOS (the app's Info.plist says why:
-NSLocationWhenInUseUsageDescription), Termux (Termux:API);
-`psNone` on Windows and Linux desktops.
+NSLocationWhenInUseUsageDescription), Termux (Termux:API), Windows (its location
+service, which the user allows in Settings: 0.87), Linux with GeoClue's where-am-i
+(0.87); `psNone` elsewhere.
 
 ```nim
 proc stopLocation*()

@@ -200,6 +200,16 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     # retroapk adds it when it sees this, as --media-sessions does)
     need("BIND_NOTIFICATION_LISTENER_SERVICE",
          "the other apps' media sessions (retroui/mediasession's mediaSessions)")
+  if uses("personal", ["askContacts", "contacts"]):
+    need("READ_CONTACTS", "the user's contacts (retroui/personal's contacts)")
+  if uses("personal", ["askCalendar", "calendarEvents"]):
+    need("READ_CALENDAR", "the user's calendar (retroui/personal's calendarEvents)")
+    need("WRITE_CALENDAR", "the user's calendar (retroui/personal)")
+  if uses("personal", ["askPhotos", "photos"]):
+    need("READ_MEDIA_IMAGES", "the user's photos, Android 13 on (retroui/personal's photos)")
+    need("READ_EXTERNAL_STORAGE", "the user's photos, before Android 13 (retroui/personal's photos)")
+  if uses("hardware", ["bluetoothState"]):
+    need("BLUETOOTH", "whether Bluetooth is on, up to Android 11 (retroui/hardware)")
   if uses("native", ["vibrate"]) or uses("system", ["haptic"]):
     need("VIBRATE", "a buzz (vibrate, haptic)")
   # (the network: every request of the kit goes through http's, a download,

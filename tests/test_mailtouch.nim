@@ -210,7 +210,7 @@ check tPage() == tpBoxes and view == vMail, "Mailboxes: back"
 # ---- every page in every look ------------------------------------------------------------------------------------
 
 for (look, schemes) in [(lookClassic, @[Classic, Dark]), (lookGlass, @[GlassLight, GlassDark]),
-                        (lookMatte, @[MatteLight, MatteDark]), (lookGloss, @[GlossLight, GlossDark, GlossOnyx])]:
+                        (lookGloss, @[GlossLight, GlossDark, GlossOnyx])]:
   uiLook = look
   for t in schemes:
     ui.theme = t

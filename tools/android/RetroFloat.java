@@ -10,6 +10,8 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.app.Dialog;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +25,8 @@ import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -56,6 +60,11 @@ public final class RetroFloat {
   static Holder holder;
   static SurfaceView ownView;
   static boolean hooked;
+  // what is behind blurred by the system (Android 12 and later, `blur`): the window is then a
+  // dialog's, whose window blurs behind its background -- rounded `blurCorner` --, not a bare view
+  static int blurDp, blurCornerDp;
+  static Dialog dlg;
+  static GradientDrawable blurBack;
   static volatile boolean resumed = true;
   static int roomW, roomH;            // its picture, pixels
   static volatile int[] zone = new int[0];
@@ -105,6 +114,23 @@ public final class RetroFloat {
       act.runOnUiThread(new Runnable() { public void run() { sizeNow(w, h); } });
       return "1";
     }
+    if (what.equals("blur")) {
+      // radius corner (dp): what is behind blurred, from the next time it floats (at once when
+      // it floats blurred now); "1" where the system blurs
+      blurDp = Math.max(0, (int) Double.parseDouble(args[0]));
+      blurCornerDp = args.length > 1 ? Math.max(0, (int) Double.parseDouble(args[1])) : 0;
+      final Activity on = act != null ? act : a;
+      on.runOnUiThread(new Runnable() { public void run() { blurNow(); } });
+      return canBlur(a) ? "1" : "0";
+    }
+    if (what.equals("blurs")) return dlg != null && blurDp > 0 && canBlur(a) ? "1" : "0";
+    if (what.equals("px")) {
+      // the system's pixels of w x h dp: the part of the picture the window shows
+      float d = a.getResources().getDisplayMetrics().density;
+      int w = Math.round((float) Double.parseDouble(args[0]) * d);
+      int h = Math.round((float) Double.parseDouble(args[1]) * d);
+      return w + "\t" + h;
+    }
     if (what.equals("moveTo")) {
       final int x = (int) Double.parseDouble(args[0]), y = (int) Double.parseDouble(args[1]);
       if (!shown || act == null) return "0";
@@ -113,7 +139,7 @@ public final class RetroFloat {
         lp.x = x;
         lp.y = y;
         keepOnScreen();
-        try { wm.updateViewLayout(root, lp); } catch (Throwable t) { }
+        relayout();
       }});
       return "1";
     }
@@ -202,6 +228,35 @@ public final class RetroFloat {
     });
   }
 
+  static boolean canBlur(Context c) {
+    if (Build.VERSION.SDK_INT < 31) return false;
+    try {
+      WindowManager m = (WindowManager) c.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+      return (Boolean) m.getClass().getMethod("isCrossWindowBlurEnabled").invoke(m);
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
+  /** The dialog's blur as asked (its radius and its corners). */
+  static void blurNow() {
+    if (dlg == null || act == null || Build.VERSION.SDK_INT < 31) return;
+    try {
+      if (blurBack != null) blurBack.setCornerRadius(dp(blurCornerDp));
+      Window w = dlg.getWindow();
+      w.setBackgroundDrawable(blurBack);
+      w.getClass().getMethod("setBackgroundBlurRadius", int.class).invoke(w, dp(blurDp));
+    } catch (Throwable t) { }
+  }
+
+  /** The window where `lp` says, its size. */
+  static void relayout() {
+    try {
+      if (dlg != null) dlg.getWindow().setAttributes(lp);
+      else if (root != null && wm != null) wm.updateViewLayout(root, lp);
+    } catch (Throwable t) { }
+  }
+
   static int dp(float v) {
     return Math.round(v * act.getResources().getDisplayMetrics().density);
   }
@@ -286,7 +341,7 @@ public final class RetroFloat {
                 lp.x = startX + Math.round(dx);
                 lp.y = startY + Math.round(dy);
                 keepOnScreen();
-                try { wm.updateViewLayout(root, lp); } catch (Throwable t) { }
+                relayout();
               }
             }
             break;
@@ -313,6 +368,43 @@ public final class RetroFloat {
       }
     });
     hook(a);
+    if (blurDp > 0 && canBlur(app)) {
+      // (Android 12 and later, a blur asked for: the window a dialog's -- the system blurs
+      // behind a window's background, rounded as it is --; else a bare view's)
+      try {
+        dlg = new Dialog(app, android.R.style.Theme_Translucent_NoTitleBar);
+        dlg.setCancelable(false);
+        dlg.setCanceledOnTouchOutside(false);
+        Window dw = dlg.getWindow();
+        dw.setType(lp.type);
+        dw.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        dw.addFlags(lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        dw.setFormat(PixelFormat.TRANSLUCENT);
+        blurBack = new GradientDrawable();
+        blurBack.setColor(0x01000000);       // (all but clear: an outline the blur follows)
+        dlg.setContentView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                                            ViewGroup.LayoutParams.MATCH_PARENT));
+        blurNow();
+        WindowManager.LayoutParams at = dw.getAttributes();
+        at.gravity = lp.gravity;
+        at.x = lp.x;
+        at.y = lp.y;
+        at.width = lp.width;
+        at.height = lp.height;
+        at.flags = lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        at.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        at.format = PixelFormat.TRANSLUCENT;
+        dw.setAttributes(at);
+        lp = at;
+        dlg.show();
+        return;
+      } catch (Throwable t) {
+        try { if (dlg != null) dlg.dismiss(); } catch (Throwable t2) { }
+        dlg = null;
+        if (root != null && root.getParent() instanceof ViewGroup)
+          ((ViewGroup) root.getParent()).removeView(root);
+      }
+    }
     wm.addView(root, lp);
   }
 
@@ -332,7 +424,7 @@ public final class RetroFloat {
     lp.width = Math.min(roomW, dp(wDp));
     lp.height = Math.min(roomH, dp(hDp));
     keepOnScreen();
-    try { wm.updateViewLayout(root, lp); } catch (Throwable t) { }
+    relayout();
   }
 
   static void keepOnScreen() {
@@ -363,7 +455,12 @@ public final class RetroFloat {
   }
 
   static void dropView() {
-    try { if (root != null && wm != null) wm.removeViewImmediate(root); } catch (Throwable t) { }
+    try {
+      if (dlg != null) dlg.dismiss();
+      else if (root != null && wm != null) wm.removeViewImmediate(root);
+    } catch (Throwable t) { }
+    dlg = null;
+    blurBack = null;
     try { if (surface != null) surface.release(); } catch (Throwable t) { }
     root = null;
     tv = null;

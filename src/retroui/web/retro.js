@@ -2046,6 +2046,10 @@ registerProcessor("retro-sound", RetroSound);`;
         dv.setInt32(out, self.w, true);
         dv.setInt32(out + 4, self.h, true);
         dv.setInt32(out + 8, self.scale, true);
+        // (a touch screen: a finger's drag scrolls, a long press is a right click -- as on a phone)
+        const touch = (navigator.maxTouchPoints || 0) > 0 ||
+                      (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+        dv.setInt32(out + 12, touch ? 1 : 0, true);
       },
       rw_present: (px, stride, x, y, w, h, fullW, fullH) => {
         if (fullW !== self.canvas.width || fullH !== self.canvas.height) return;

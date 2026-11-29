@@ -94,7 +94,7 @@ var frames = 0
 view = proc () =
   musicView()
   inc frames
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   uiLook = look
   for t in 0 .. 3:
     tab = t

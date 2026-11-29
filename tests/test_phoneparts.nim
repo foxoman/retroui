@@ -31,7 +31,7 @@ proc inLook(look: UiLook; body: proc ()) =
 
 # ---- round buttons: a click, Space, disabled; Gloss's white ring --------------------------------
 
-for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+for look in [lookClassic, lookGlass, lookGloss]:
   inLook(look, proc () =
     var adds, removes = 0
     var ar, rr: Rect
@@ -349,7 +349,7 @@ block:
 # ---- sideMenu: the navigation bar's button, a place, a click beside it, Esc; on the right in RTL --
 
 block:
-  for look in [lookClassic, lookGlass, lookMatte, lookGloss]:
+  for look in [lookClassic, lookGlass, lookGloss]:
     uiLook = look
     var open = false
     var place = 0
@@ -407,7 +407,7 @@ block aboutPage:
   run(3)
   doAssert findNode(accessLast, "OK", {arButton}) >= 0 and findNode(accessLast, "Website", {arButton}) < 0,
            "Classic: the desktop's About box, OK to close it"
-  for look in [lookGloss, lookGlass, lookMatte]:
+  for look in [lookGloss, lookGlass]:
     uiLook = look
     setControlSizes(csTouch)
     aboutOpen = true
@@ -474,9 +474,9 @@ block choiceInDialog:
   windowRelays.getWindowLayout = plainLayout
   setZoom(0)
   run(2)
-  click(nodeRect(accessLast[findNode(accessLast, "Matte", {})]))
+  click(nodeRect(accessLast[findNode(accessLast, "Gloss", {})]))
   run(3)
-  doAssert uiLook == lookMatte, "one tapped on it: chosen"
+  doAssert uiLook == lookGloss, "one tapped on it: chosen"
   key(KeyEsc)
   run(3)
   doAssert colors(valueArea) > 3, "closed: Appearance again"

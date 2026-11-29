@@ -37,6 +37,12 @@
 ## The pointer, fingers and keys over a canvas are in `ctx.input`, in the
 ## canvas's coordinates; `isPointInPath` tells which shape is under them.
 ##
+## Beyond the browser's, as Qt's Canvas Painter has them (0.87): `circle` and
+## `ellipseRect` in a path, `createBoxGradient` (a rounded rectangle's soft
+## edge: a glow, a panel's inner light) and `drawBoxShadow` (a card's shadow
+## drawn at once, no pixels blurred); `newPath2D(d)` takes SVG path data, as
+## the browser's `new Path2D(d)` does.
+##
 ## Type names are the HTML IDL's (`CanvasLineCap`, `CanvasFillRule`,
 ## `DOMMatrix`, `ImageData`, `Path2D`...); a CSS string works wherever the
 ## browser takes one (`ctx.lineCap = "round"`, `ctx.fillStyle = "#f80"`).
@@ -94,11 +100,11 @@ type
     coMultiply = "multiply", coScreen = "screen", coDarken = "darken",
     coLighten = "lighten", coDifference = "difference"
 
-  GradientKind = enum gkLinear, gkRadial, gkConic
+  GradientKind = enum gkLinear, gkRadial, gkConic, gkBox
   CanvasGradient* = ref object
-    ## A gradient made by `createLinearGradient`, `createRadialGradient` or
-    ## `createConicGradient`; give it colors with `addColorStop`, then make
-    ## it a `fillStyle` or `strokeStyle`.
+    ## A gradient made by `createLinearGradient`, `createRadialGradient`,
+    ## `createConicGradient` or `createBoxGradient`; give it colors with
+    ## `addColorStop`, then make it a `fillStyle` or `strokeStyle`.
     kind: GradientKind
     x0, y0, r0, x1, y1, r1: float
     stops: seq[tuple[t: float; c: uint32]]     # straight 0xAARRGGBB
@@ -800,6 +806,170 @@ proc addPath*(p, other: Path2D) =
   ## Adds the subpaths of `other`.
   if other != nil and other != p:
     for o in other.ops: p.rec o
+proc circle*(p: Path2D; cx, cy, r: float) =
+  ## A closed circle about `cx`, `cy` (Qt Canvas Painter's: an arc of 2 pi). 0.87.
+  if finite(cx, cy, r) and r >= 0:
+    p.moveTo(cx + r, cy)
+    p.arc(cx, cy, r, 0, 2 * PI)
+    p.closePath()
+proc ellipseRect*(p: Path2D; x, y, w, h: float) =
+  ## A closed ellipse filling the rectangle `x`, `y`, `w` x `h` (as Qt Quick's Canvas takes an
+  ## ellipse; `ellipse` takes its middle and radii). 0.87.
+  if finite(x, y, w, h) and w >= 0 and h >= 0:
+    p.moveTo(x + w, y + h / 2)
+    p.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * PI)
+    p.closePath()
+
+proc addSvgPath*(p: Path2D; d: string) =
+  ## The path of SVG path data `d` added ("M10 10 h 80 v 80 h -80 Z": the letters M L H V C S Q
+  ## T A Z, small for relative), as the browser's `new Path2D(d)` reads it; what it can't read
+  ## from there on is left out. 0.87.
+  var i = 0
+  var cmd = ' '
+  var cx, cy, sx, sy = 0.0           # (the point now, the subpath's start)
+  var lcx, lcy = 0.0                 # (the last control point: S and T reflect it)
+  var lastCmd = ' '
+  proc skipSep() =
+    while i < d.len and d[i] in {' ', '\t', '\n', '\r', ','}: inc i
+  proc number(ok: var bool): float =
+    skipSep()
+    var j = i
+    if j < d.len and d[j] in {'+', '-'}: inc j
+    var digits = false
+    while j < d.len and d[j] in Digits: (inc j; digits = true)
+    if j < d.len and d[j] == '.':
+      inc j
+      while j < d.len and d[j] in Digits: (inc j; digits = true)
+    if digits and j < d.len and d[j] in {'e', 'E'}:
+      var k = j + 1
+      if k < d.len and d[k] in {'+', '-'}: inc k
+      if k < d.len and d[k] in Digits:
+        j = k
+        while j < d.len and d[j] in Digits: inc j
+    if not digits:
+      ok = false
+      return 0
+    result = (try: parseFloat(d[i ..< j]) except ValueError: (ok = false; 0.0))
+    i = j
+  proc flag(ok: var bool): bool =
+    skipSep()
+    if i < d.len and d[i] in {'0', '1'}:
+      result = d[i] == '1'
+      inc i
+    else: ok = false
+  while true:
+    skipSep()
+    if i >= d.len: break
+    if d[i] in Letters:
+      cmd = d[i]
+      inc i
+    elif cmd == ' ': break
+    let rel = cmd in {'a' .. 'z'}
+    let ox = if rel: cx else: 0.0
+    let oy = if rel: cy else: 0.0
+    var ok = true
+    case cmd.toUpperAscii
+    of 'M':
+      let x = number(ok) + ox
+      let y = number(ok) + oy
+      if not ok: break
+      p.moveTo(x, y)
+      (cx, cy, sx, sy) = (x, y, x, y)
+      cmd = if rel: 'l' else: 'L'            # (more pairs after M are lines)
+      lastCmd = 'M'
+      continue
+    of 'L':
+      let x = number(ok) + ox
+      let y = number(ok) + oy
+      if not ok: break
+      p.lineTo(x, y)
+      (cx, cy) = (x, y)
+    of 'H':
+      let x = number(ok) + ox
+      if not ok: break
+      p.lineTo(x, cy)
+      cx = x
+    of 'V':
+      let y = number(ok) + oy
+      if not ok: break
+      p.lineTo(cx, y)
+      cy = y
+    of 'C', 'S':
+      var x1, y1: float
+      if cmd.toUpperAscii == 'C':
+        x1 = number(ok) + ox
+        y1 = number(ok) + oy
+      else:
+        (x1, y1) = if lastCmd in {'C', 'S'}: (2 * cx - lcx, 2 * cy - lcy) else: (cx, cy)
+      let x2 = number(ok) + ox
+      let y2 = number(ok) + oy
+      let x = number(ok) + ox
+      let y = number(ok) + oy
+      if not ok: break
+      p.bezierCurveTo(x1, y1, x2, y2, x, y)
+      (lcx, lcy, cx, cy) = (x2, y2, x, y)
+    of 'Q', 'T':
+      var x1, y1: float
+      if cmd.toUpperAscii == 'Q':
+        x1 = number(ok) + ox
+        y1 = number(ok) + oy
+      else:
+        (x1, y1) = if lastCmd in {'Q', 'T'}: (2 * cx - lcx, 2 * cy - lcy) else: (cx, cy)
+      let x = number(ok) + ox
+      let y = number(ok) + oy
+      if not ok: break
+      p.quadraticCurveTo(x1, y1, x, y)
+      (lcx, lcy, cx, cy) = (x1, y1, x, y)
+    of 'A':
+      var rx = abs(number(ok))
+      var ry = abs(number(ok))
+      let phi = degToRad(number(ok))
+      let large = flag(ok)
+      let sweep = flag(ok)
+      let x = number(ok) + ox
+      let y = number(ok) + oy
+      if not ok: break
+      if rx < 1e-12 or ry < 1e-12 or (x == cx and y == cy):
+        p.lineTo(x, y)
+      else:
+        # (the endpoints to a center and two angles: SVG's appendix B.2.4)
+        let cp = cos(phi)
+        let sp = sin(phi)
+        let dx = (cx - x) / 2
+        let dy = (cy - y) / 2
+        let x1p = cp * dx + sp * dy
+        let y1p = -sp * dx + cp * dy
+        let lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
+        if lam > 1:
+          rx *= sqrt(lam)
+          ry *= sqrt(lam)
+        let num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p
+        let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p
+        var k = if den <= 0: 0.0 else: sqrt(max(0.0, num / den))
+        if large == sweep: k = -k
+        let cxp = k * rx * y1p / ry
+        let cyp = -k * ry * x1p / rx
+        let ccx = cp * cxp - sp * cyp + (cx + x) / 2
+        let ccy = sp * cxp + cp * cyp + (cy + y) / 2
+        let a1 = arctan2((y1p - cyp) / ry, (x1p - cxp) / rx)
+        let a2 = arctan2((-y1p - cyp) / ry, (-x1p - cxp) / rx)
+        var da = a2 - a1
+        if sweep and da < 0: da += 2 * PI
+        elif not sweep and da > 0: da -= 2 * PI
+        p.ellipse(ccx, ccy, rx, ry, phi, a1, a1 + da, not sweep)
+      (cx, cy) = (x, y)
+    of 'Z':
+      p.closePath()
+      (cx, cy) = (sx, sy)
+      lastCmd = 'Z'
+      continue
+    else: break
+    lastCmd = cmd.toUpperAscii
+
+proc newPath2D*(d: string): Path2D =
+  ## A path from SVG path data (`addSvgPath`), as the browser's `new Path2D(d)`. 0.87.
+  result = Path2D()
+  result.addSvgPath(d)
 
 # ---- the rasterizer -------------------------------------------------------------------------------
 #
@@ -1318,6 +1488,11 @@ proc samplerFor(c: Canvas2D; p: Paint; alpha: float): Sampler =
       result.rcx = g.x0
       result.rcy = g.y0
       result.ang = g.r0
+    of gkBox:
+      if g.r1 <= 1e-9:
+        result.kind = paColor
+        result.solid = 0
+        return
   of paPattern:
     if p.pat == nil or p.pat.img == nil or p.pat.img.w <= 0 or p.pat.img.h <= 0 or
        p.pat.img.px.len < p.pat.img.w * p.pat.img.h or not ok:
@@ -1390,6 +1565,16 @@ proc sample(s: Sampler; px, py: float): uint32 =
     of gkConic:
       t = (arctan2(u.y - s.rcy, u.x - s.rcx) - s.ang) / (2 * PI)
       t = t - floor(t)
+    of gkBox:
+      # (how far out of the rounded rectangle, over the feather: 0 well in, 1 well out)
+      let g = s.g
+      let hx = g.x1 / 2
+      let hy = g.y1 / 2
+      let rad = min(g.r0, min(hx, hy))
+      let qx = abs(u.x - (g.x0 + hx)) - (hx - rad)
+      let qy = abs(u.y - (g.y0 + hy)) - (hy - rad)
+      let d = min(max(qx, qy), 0.0) + hypot(max(qx, 0.0), max(qy, 0.0)) - rad
+      t = clamp((d + g.r1 / 2) / g.r1, 0.0, 1.0)
     if not fin(t): return 0
     scaleA(lutAt(s.g, t), s.alpha)
   of paPattern:
@@ -2427,6 +2612,12 @@ proc createConicGradient*(c: Canvas2D; startAngle, x, y: float): CanvasGradient 
   ## A gradient around the point `x`, `y`, starting at `startAngle`
   ## (radians, clockwise from the right).
   CanvasGradient(kind: gkConic, x0: sane(x), y0: sane(y), r0: sane(startAngle))
+proc createBoxGradient*(c: Canvas2D; x, y, w, h, radius, feather: float): CanvasGradient =
+  ## A gradient about a rectangle rounded `radius`: its offset 0 inside, 1 outside, the
+  ## colors between them over `feather` across the edge -- a soft glow, a panel's inner light, a
+  ## shadow (Qt Canvas Painter's and NanoVG's box gradient). 0.87.
+  CanvasGradient(kind: gkBox, x0: sane(x), y0: sane(y), x1: max(0.0, sane(w)), y1: max(0.0, sane(h)),
+                 r0: max(0.0, sane(radius)), r1: max(0.0, sane(feather)))
 proc createPattern*(c: Canvas2D; img: Bitmap; repetition = "repeat"): CanvasPattern =
   ## The picture `img` repeated as a style.
   createPattern(img, repetition)
@@ -2621,6 +2812,19 @@ proc roundRect*(c: Canvas2D; x, y, w, h, radius: float) =
 proc closePath*(c: Canvas2D) =
   ## A line back to where the subpath started.
   c.pathOp(poClose)
+proc circle*(c: Canvas2D; cx, cy, r: float) =
+  ## A closed circle about `cx`, `cy` in the path (Qt Canvas Painter's). 0.87.
+  if finite(cx, cy, r) and r >= 0:
+    c.moveTo(cx + r, cy)
+    c.arc(cx, cy, r, 0, 2 * PI)
+    c.closePath()
+proc ellipseRect*(c: Canvas2D; x, y, w, h: float) =
+  ## A closed ellipse filling the rectangle `x`, `y`, `w` x `h` in the path (Qt Quick's Canvas's
+  ## ellipse; `ellipse` takes a middle and radii). 0.87.
+  if finite(x, y, w, h) and w >= 0 and h >= 0:
+    c.moveTo(x + w, y + h / 2)
+    c.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * PI)
+    c.closePath()
 
 proc fill*(c: Canvas2D; rule = frNonZero) =
   ## Fills the path with `fillStyle` (`frEvenOdd`: overlaps become holes).
@@ -2647,6 +2851,26 @@ proc fillRect*(c: Canvas2D; x, y, w, h: float) =
 proc strokeRect*(c: Canvas2D; x, y, w, h: float) =
   ## A rectangle's lines (the path is left as it is).
   if finite(x, y, w, h): c.run op(okStrokeRect, x, y, w, h)
+proc drawBoxShadow*(c: Canvas2D; x, y, w, h, radius, blur: float; color: string;
+                    spread = 0.0; offsetX = 0.0; offsetY = 0.0) =
+  ## The soft shadow of a rectangle rounded `radius`, `blur` wide, grown by `spread` and moved
+  ## by `offsetX`, `offsetY` -- drawn at once as a box gradient, no pixels blurred (Qt Canvas
+  ## Painter's `drawBoxShadow`, CSS's box-shadow): a card's, a button's, under its own fill.
+  ## 0.87.
+  var col: uint32
+  if not parseColor(color, col) or not finite(x, y, w, h, radius, blur, spread, offsetX, offsetY): return
+  let b = max(0.0, blur)
+  let sp = spread
+  let g = c.createBoxGradient(x - sp + offsetX, y - sp + offsetY, max(0.0, w + 2 * sp),
+                              max(0.0, h + 2 * sp), max(0.0, radius + sp), max(1e-3, 2 * b))
+  g.addColorStop(0, color)
+  g.addColorStop(1, "rgba(" & $((col shr 16) and 255) & "," & $((col shr 8) and 255) & "," &
+                    $(col and 255) & ",0)")
+  c.save()
+  c.fillStyle = g
+  c.fillRect(x - sp - b + offsetX, y - sp - b + offsetY, w + 2 * (sp + b), h + 2 * (sp + b))
+  c.restore()
+
 proc clearRect*(c: Canvas2D; x, y, w, h: float) =
   ## Makes a rectangle transparent again.
   if finite(x, y, w, h): c.run op(okClearRect, x, y, w, h)

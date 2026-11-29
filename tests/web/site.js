@@ -1,7 +1,7 @@
 // The kit's site (`sh tools/site.sh site`: examples/site.nim with its pages) in headless Chromium
 // (Playwright): what it says before it starts; opened at a page's link, that page; a page of the
 // tree opened puts it in the address; the browser's Back goes back to the page before; a phone's
-// width has its tab bar. Exit code: the failures.
+// width has its tab bar; on a tablet a finger's drag scrolls a page. Exit code: the failures.
 //
 //   node tests/web/site.js http://127.0.0.1:8767/ [picture-prefix]
 const { chromium } = require("playwright");
@@ -69,6 +69,26 @@ const { chromium } = require("playwright");
       say(!!(await named(phone, "Getting started")), "its Guide tab: the guide's pages");
     }
     if (shot) await phone.screenshot({ path: shot + "-phone.png" });
+    // a tablet's width, with fingers: a drag on a page of the guide scrolls it (0.87 -- before, only
+    // a mouse's wheel did: the page did not know its screen took fingers)
+    const tablet = await (await browser.newContext({ viewport: { width: 1280, height: 800 },
+                                                     hasTouch: true })).newPage();
+    await tablet.goto(url + "#docs/hig.md");
+    await up(tablet);
+    const cdp = await tablet.context().newCDPSession(tablet);
+    const area = { x: 760, y: 260, width: 420, height: 380 };
+    const before = await tablet.screenshot({ clip: area });
+    const touch = (type, y) => cdp.send("Input.dispatchTouchEvent",
+      { type, touchPoints: type === "touchEnd" ? [] : [{ x: 960, y }] });
+    await touch("touchStart", 620);
+    for (let y = 600; y >= 300; y -= 15) {
+      await touch("touchMove", y);
+      await tablet.waitForTimeout(16);
+    }
+    await touch("touchEnd", 300);
+    await tablet.waitForTimeout(800);
+    const after = await tablet.screenshot({ clip: area });
+    say(!before.equals(after), "a tablet: a finger's drag scrolls the guide's page");
   } catch (e) {
     say(false, "the site: " + e.message);
   }
