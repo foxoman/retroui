@@ -104,6 +104,7 @@ static struct {
   int keyboardShown, reshow;
   /* from the Java side (UI thread), under mu */
   int insets[4], haveInsets;
+  int stopped;                /* the activity is not seen (onStop .. onStart) */
   /* where the app's picture is in its window (RetroActivity's surface view: a free window's
    * title bar over it); touches are moved by it (UI thread writes, app thread reads) */
   volatile int surfX, surfY;
@@ -1249,6 +1250,10 @@ typedef unsigned int EGLBoolean_;
 #define R_EGL_NATIVE_VISUAL_ID 0x302E
 #define R_EGL_CONTEXT_CLIENT_VERSION 0x3098
 #define R_EGL_CONTEXT_LOST 0x300E
+#define R_EGL_BAD_ALLOC 0x3003
+#define R_EGL_BAD_CURRENT_SURFACE 0x3007
+#define R_EGL_BAD_NATIVE_WINDOW 0x300B
+#define R_EGL_BAD_SURFACE 0x300D
 
 static struct {
   void *lib, *gles;
@@ -1297,7 +1302,10 @@ static void syncSystemBarsGl(void) {
   if (!readPixels && gl.gles) *(void **)&readPixels = dlsym(gl.gles, "glReadPixels");
   if (!readPixels && gl.GetProcAddress) *(void **)&readPixels = gl.GetProcAddress("glReadPixels");
   int w = g.winW, h = g.winH;
-  if (!readPixels || w < 2 || h < 2) return;
+  if (!readPixels || w < 2 || h < 2 || !g.env || !g.barsMethod) return;
+  /* (the activity not seen -- behind the other apps, its picture a floating window's --: its bars
+     are not to be colored, nothing read back, the GPU not waited for) */
+  if (g.stopped) return;
   int yt, yb;
   barRows(h, &yt, &yb);
   unsigned char px[8] = {0};
@@ -1435,10 +1443,18 @@ int uirelays_gl_swap(void) {
   syncSystemBarsGl();
   if (!gl.SwapBuffers(gl.dpy, gl.surf)) {
     EGLint_ e = gl.GetError();
-    if (e != R_EGL_CONTEXT_LOST) return 0;
-    glSurfaceDrop();
-    gl.DestroyContext(gl.dpy, gl.ctx);
-    if (!glContext() || !glSurfaceMake()) return 0;
+    if (e == R_EGL_CONTEXT_LOST) {
+      glSurfaceDrop();
+      gl.DestroyContext(gl.dpy, gl.ctx);
+      if (!glContext() || !glSurfaceMake()) return 0;
+    } else if (e == R_EGL_BAD_SURFACE || e == R_EGL_BAD_NATIVE_WINDOW ||
+               e == R_EGL_BAD_CURRENT_SURFACE || e == R_EGL_BAD_ALLOC) {
+      /* the window's surface went from under the frame -- its picture moved to another surface
+         (a floating window's), or the system made it anew --: made again on the window there is
+         now (none now: it comes with the next one) */
+      glSurfaceDrop();
+      if (g.window && !glSurfaceMake()) return 0;
+    } else return 0;
     push(UR_RESUME);              /* everything is drawn again */
   }
   return 1;
@@ -1549,8 +1565,8 @@ static void processCmd(int cmd) {
     }
     break;
   }
-  case CMD_STOP: break;
-  case CMD_START: break;
+  case CMD_STOP: g.stopped = 1; break;
+  case CMD_START: g.stopped = 0; break;
   case CMD_DESTROY:
     g.destroyRequested = 1;
     push(UR_QUIT);
