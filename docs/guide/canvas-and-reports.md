@@ -197,6 +197,140 @@ then take `toBitmap`, `getImageData` or `savePng`. `pixelRatio`:
 backing pixels per logical pixel (2 for a sharper picture). Sizes are
 capped at 8192 pixels a side.
 
+## A canvas's still layer: layer
+
+A part of the canvas that changes seldom -- a background, a dial's face -- drawn once into a picture of its own and put back one to one each frame (a copy, not a drawing again: `drawImage` of a picture one to one on whole pixels is copied straight in, fast at any size); its block runs again only when `version` changes. What moves is drawn after it: a frame costs what moves.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![A canvas's still layer: layer, normal](../controls/canvaslayer-normal.png) | ![A canvas's still layer: layer, touch screen](../controls/canvaslayer-touch-screen.png) | ![A canvas's still layer: layer, dark scheme](../controls/canvaslayer-dark-scheme.png) |
+
+```nim
+var faceVersion = 1
+var needle = 0.6
+
+canvas2d(ctx, 360, 130):
+  ctx.layer("face", faceVersion, back):
+    back.fillStyle = "#14161a"
+    back.fillRect(0, 0, 360, 130)
+    back.strokeStyle = "#8a8f98"
+    back.lineWidth = 2
+    for i in 0 .. 10:
+      back.beginPath()
+      back.moveTo(30 + float(i) * 30, 100)
+      back.lineTo(30 + float(i) * 30, if i mod 5 == 0:
+        70.0
+      else:
+        84.0)
+      back.stroke()
+  ctx.fillStyle = "#ff5c46"
+  ctx.fillRect(30 + needle * 300 - 2, 40, 4, 64)
+```
+
+**API**
+
+```nim
+proc layer*(): int
+```
+
+The layer drawing goes to now.
+
+```nim
+proc layerCanvas*(c: Canvas2D; key: string; version: int): tuple[layer: Canvas2D; fresh: bool]
+```
+
+(`layer`'s canvas for `key`: as big as `c`, cleared and `fresh` when `version` changed)
+
+```nim
+proc putLayer*(c: Canvas2D; key: string; fresh: bool)
+```
+
+(`layer`'s picture put on `c` one to one; made from its canvas when `fresh`)
+
+## drawBitmapTurned
+
+A picture drawn turned and scaled: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` -- its middle at `cx`, `cy`, `w` x `h` logical pixels, turned `angle` radians, `alpha` of it showing --, smooth at any size and angle with soft edges, drawn by the GPU where it draws the window: a record that spins, a needle, a picture growing as it opens.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![drawBitmapTurned, normal](../controls/turned-normal.png) | ![drawBitmapTurned, touch screen](../controls/turned-touch-screen.png) | ![drawBitmapTurned, dark scheme](../controls/turned-dark-scheme.png) |
+
+```nim
+let disc8 = block:
+  var b = newBitmap(64, 64)
+  for y in 0 ..< 64:
+    for x in 0 ..< 64:
+      let d = sqrt(float((x - 32) * (x - 32) + (y - 32) * (y - 32)))
+      b.px[y * 64 + x] = if d > 31:
+        0'u32
+      elif d < 6:
+        0xFFE8E2D0'u32
+      elif x < 32:
+        0xFF202226'u32
+      else:
+        0xFF3A3D44'u32
+  b
+
+let r = place(0, dp(110))
+for i in 0 .. 2:
+  drawBitmapTurned(disc8, float(r.x + dp(60) + i * dp(100)),
+                   float(r.y + r.h div 2), float(dp(50 + i * 15)),
+                   float(dp(50 + i * 15)), float(i) * 0.7)
+```
+
+**API**
+
+```nim
+proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255)
+```
+
+`b` drawn `w` x `h` logical pixels with its middle at `cx`, `cy`, turned `angle` radians
+(clockwise, the screen's y growing down), `alpha` of it showing (0..255): a record that
+spins, a picture that grows as it opens, a needle on a dial. Smooth at any size and angle,
+its edges soft; drawn by the GPU where it draws the window, else by the CPU.
+
+## pictureOf, offscreen
+
+What some drawing would put in `r` -- kit controls laid out there, text, shapes -- made into a picture of its own instead of shown: controls inside a picture of your own, an effect over them, a canvas's still layer. Where nothing is drawn it is clear (or `back`). Controls in it take the pointer and the keys at `r` as usual: draw the picture where they are.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![pictureOf, offscreen, normal](../controls/offscreen-normal.png) | ![pictureOf, offscreen, touch screen](../controls/offscreen-touch-screen.png) | ![pictureOf, offscreen, dark scheme](../controls/offscreen-dark-scheme.png) |
+
+```nim
+discard
+
+let r = place(0, dp(70))
+let half = rect(r.x, r.y, r.w div 2, r.h)
+let pic = offscreen(half) do:
+  pushFrame(rect(half.x + dp(8), half.y + dp(8), half.w - dp(16), 0))
+  discard button("Inside a picture")
+  discard popFrame()
+drawBitmapTurned(pic, float(r.x + r.w * 3 div 4), float(r.y + r.h div 2),
+                 float(half.w) * 0.8, float(half.h) * 0.8, -0.12, 220)
+```
+
+**API**
+
+```nim
+proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap
+```
+
+What `body` draws in `r` -- the window's logical pixels: kit controls laid out there, text,
+shapes, as they would be on the screen -- made into a picture of `r` (device pixels)
+instead of being shown: controls inside a picture of your own, an effect over them, a
+canvas's still layer. Where nothing was drawn it is clear (`back` with alpha: that color
+behind instead). Controls in it take the pointer and the keys at `r` as usual: draw the
+picture where they are. Drawn by the CPU, whatever draws the window; the system's own
+fonts are left out, and a frosted surface in it blurs only what is in it.
+
+```nim
+template offscreen*(r: Rect; body: untyped): Bitmap
+```
+
+`pictureOf` as a block: `let pic = offscreen(r): button("Play")` -- what the block draws
+in `r` made into a picture of its own instead of shown.
+
 ## reportView (an HTML template: PDF, printing)
 
 Reports, invoices and lists laid out on pages, from an HTML template and data or from Nim code; shown on a gray desk with page buttons and zoom, saved as PDF or PNG, or printed.

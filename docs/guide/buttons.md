@@ -273,6 +273,147 @@ Buttons joined in a row, one of them pressed in: a choice of a few.
 A click or a tap picks one; Left, Right, Home and End move the choice;
 Alt + a letter picks that one.
 
+## Control styles: ControlStyle, styled
+
+A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle` and `sliderStyle`; for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk` and `styledKnob` draw a face of your own control in a style.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![Control styles: ControlStyle, styled, normal](../controls/styled-normal.png) | ![Control styles: ControlStyle, styled, touch screen](../controls/styled-touch-screen.png) | ![Control styles: ControlStyle, styled, dark scheme](../controls/styled-dark-scheme.png) |
+
+```nim
+let pill = ControlStyle(face: paint(color(52, 54, 60), color(36, 38, 42)),
+                        ink: color(240, 240, 242),
+                        selected: paint(color(255, 92, 70)), radius: 999,
+                        shadow: 4, border: color(90, 92, 98),
+                        text: style(bold = true))
+var styledOn = true
+var styledPick = 0
+var styledLevel = 40
+
+styled(buttonStyle, pill):
+  row:
+    discard button("Play", isDefault = true)
+    discard button("Queue")
+styled(segmentStyle, pill):
+  segmented(["Songs", "Albums", "Radio"], styledPick)
+styled(switchStyle, pill):
+  styled(sliderStyle, pill):
+    row:
+      toggle("Shuffle", styledOn)
+      slider(styledLevel, 0, 100, w = dp(150))
+```
+
+**API**
+
+```nim
+proc paint*(c: Color): Paint
+```
+
+A fill of one color.
+
+```nim
+proc paint*(top, foot: Color): Paint
+```
+
+A fill shaded from `top` to `foot`.
+
+```nim
+template styled*(which: var ControlStyle; st: ControlStyle; body: untyped)
+```
+
+The controls of `body` of that kind drawn in `st`: `styled(buttonStyle, pill): button("OK")`.
+
+```nim
+proc styleOn*(s: ControlStyle): bool {.inline.}
+```
+
+The style is on: it draws its controls (its face has a color).
+
+```nim
+proc styledFace*(s: ControlStyle; r: Rect; down = false; hot = false; chosen = false)
+```
+
+A control's face drawn in style `s`: its shadow, its fill as it is now -- held, under the
+pointer, chosen -- and the line round it.
+
+```nim
+proc styledInk*(s: ControlStyle; chosen = false; enabled = true): Color
+```
+
+The label's color of a control drawn in style `s`.
+
+```nim
+proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false)
+```
+
+A switch's or a slider's round knob in style `s`: a soft shadow, its paint.
+
+```nim
+proc fillPaint*(r: Rect; radius: float; p: Paint)
+```
+
+`r` filled with `p`, its corners rounded `radius`.
+
+```nim
+proc styleRadius*(s: ControlStyle; r: Rect): float
+```
+
+The corners a control drawn in `s` has at `r`.
+
+## control: a control of your own
+
+For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![control: a control of your own, normal](../controls/control-normal.png) | ![control: a control of your own, touch screen](../controls/control-touch-screen.png) | ![control: a control of your own, dark scheme](../controls/control-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Pressed | Disabled |
+|---|---|---|
+| ![control: a control of your own, keyboard focus](../controls/control-keyboard-focus.png) | ![control: a control of your own, pressed](../controls/control-pressed.png) | ![control: a control of your own, disabled](../controls/control-disabled.png) |
+
+```nim
+var dialOn = false
+
+let r = place(dp(64), dp(64))
+let hit = control(idOf("dial"), r, arToggleButton, "Power", checked = dialOn,
+                  )
+if hit.clicked:
+  dialOn = not dialOn
+disc(float(r.x + r.w div 2), float(r.y + r.h div 2), float(r.w div 2), if hit.down:
+  mixColor(ui.theme.face, ui.theme.text, 0.2)
+else:
+  ui.theme.face)
+ring(float(r.x + r.w div 2), float(r.y + r.h div 2), float(r.w div 2) - 1, 2, if dialOn:
+  accentColor()
+else:
+  ui.theme.gray)
+text(r.x + r.w div 2 - textWidth(nfPower) div 2, r.y + (r.h - FontH) div 2,
+     nfPower, if dialOn:
+  accentColor()
+else:
+  ui.theme.text)
+if hit.focused:
+  focusDots(inset(r, -2))
+```
+
+**API**
+
+```nim
+proc control*(id: Id; r: Rect; role = arButton; label = ""; value = ""; enabled = true;
+              focusable = true; checked = false; chosen = false): Hit
+```
+
+A control you draw yourself at `r` (`idOf("dial")` its id): what happened to it this
+frame -- the pointer over it, held, clicked or tapped (`Hit`), the keyboard's focus (Tab and
+Shift+Tab reach it in the order the controls are drawn), Space or Enter as a click while it
+has it --; a screen reader reads it as `role` named `label` (its `value`; `checked`,
+`chosen`) and can press it. Draw it after, by what it says; `focusDots` round it shows the
+focus. Keys of its own: `keyHit` while `hit.focused`.
+
 ## menuButton, splitButton
 
 A button that drops a menu (`menuButton`: the index chosen, else -1), and a button with two parts (`splitButton`): the left one does the usual thing, the arrow offers the others.

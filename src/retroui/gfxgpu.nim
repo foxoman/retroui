@@ -316,6 +316,17 @@ proc freeGpuState() =
 
 # ---- drawing ------------------------------------------------------------------------------------
 
+proc blendOver() =
+  ## (what is drawn over what is there by its alpha; a clear window's frame keeps its alpha too,
+  ## premultiplied: `transparentFrame`)
+  if transparentFrame and gl.blendFuncSeparate != nil:
+    gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+  else: gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+
+proc maskAlpha() =
+  ## (the frame's alpha left as it is -- written for a clear window's frame)
+  gl.colorMask(1, 1, 1, if transparentFrame and gl.blendFuncSeparate != nil: 1 else: 0)
+
 proc quadIndices(): bool =
   ## (the rectangles' indices bound -- each rectangle's four corners as two triangles, 0 1 2 and
   ## 0 2 3 --, made the first time; false: the GPU has no drawElements, the triangles are written
@@ -386,7 +397,7 @@ proc flushDraw() =
         gl.blendColor(GLf32((b.lcd shr 16) and 255) / 255, GLf32((b.lcd shr 8) and 255) / 255,
                       GLf32(b.lcd and 255) / 255, 1)
       else:
-        gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        blendOver()
       blendNow = b.lcd
     if b.tex != 0 and (b.tex != texNow or b.filter != filterNow):
       # (a picture's texture: bound and its filter set only when another)
@@ -409,7 +420,7 @@ proc flushDraw() =
     else:
       gl.drawArrays(GL_TRIANGLES, GLint(b.first div 4 * 6), GLsizei(b.count div 4 * 6))
       inc calls
-  if blendNow != 0: gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+  if blendNow != 0: blendOver()
   if profOn:
     profCount("GPU vertices", if indexed: verts.len else: flat6.len)
     profCount("GPU bytes sent", (if indexed: verts.len else: flat6.len) * sizeof(Vtx))
@@ -973,6 +984,75 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
          dy + float32(t.y + t.h) * ky, 0, 0, 1, 1, 0, 255, ModeBitmap, cl, tex = t.tex, filter = filter)
 
+proc polyTex(pts: openArray[array[4, float32]]; tex: GLuint; filter: GLint; alpha: uint8) =
+  ## (a convex shape of a picture's texture -- each corner x, y, u, v -- as a fan of quads)
+  if pts.len < 3: return
+  if batches.len > 0 and batches[^1].lcd != 0:
+    batches.add (verts.len, 0, tex, filter, 0'u32)
+  elif batches.len == 0 or batches[^1].tex != tex or batches[^1].filter != filter:
+    if batches.len > 0 and batches[^1].tex == 0 and batches[^1].count == 0:
+      batches[^1].tex = tex
+      batches[^1].filter = filter
+    else:
+      batches.add (verts.len, 0, tex, filter, 0'u32)
+  let c = [0'u8, 0'u8, 0'u8, alpha]
+  let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
+  template v(p: array[4, float32]) =
+    verts.add Vtx(x: p[0], y: p[1], u: p[2], v: p[3], col: c, mode: md)
+  # (triangles 0 i i+1: each a quad whose last corner is its third again)
+  for i in 1 ..< pts.len - 1:
+    v(pts[0]); v(pts[i]); v(pts[i + 1]); v(pts[i + 1])
+    batches[^1].count += 4
+
+proc clipPoly(pts: seq[array[4, float32]]; cl: Rect): seq[array[4, float32]] =
+  ## (a convex shape cut to the rectangle `cl`, its texture coordinates cut with it)
+  result = pts
+  let edges = [(0, float32(cl.x), 1'f32), (0, float32(cl.x + cl.w), -1'f32),
+               (1, float32(cl.y), 1'f32), (1, float32(cl.y + cl.h), -1'f32)]
+  for (axis, at, side) in edges:
+    if result.len == 0: return
+    let inp = result
+    result.setLen(0)
+    for i in 0 ..< inp.len:
+      let a = inp[i]
+      let b = inp[(i + 1) mod inp.len]
+      let da = (a[axis] - at) * side
+      let db = (b[axis] - at) * side
+      if da >= 0: result.add a
+      if (da >= 0) != (db >= 0):
+        let t = da / (da - db)
+        var m: array[4, float32]
+        for k in 0 .. 3: m[k] = a[k] + (b[k] - a[k]) * t
+        result.add m
+
+proc gpuTurned(c: Cmd; clip: Rect) =
+  ## A picture turned and scaled (`drawBitmapTurned`): each of its tiles a turned quad, cut to
+  ## the clip.
+  let b = frameBitmaps[c.b]
+  if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
+  let cl = intersect(clip, devClip(c.clip))
+  if cl.w <= 0 or cl.h <= 0: return
+  let t = turnedOf(c)
+  let e = syncBitmap(b)
+  let kx = t.w / float32(b.w)
+  let ky = t.h / float32(b.h)
+  let al = uint8(clamp(c.mag, 0, 255))
+  template at(px, py: float32): array[2, float32] =
+    (let lx = px * kx - t.w / 2; let ly = py * ky - t.h / 2;
+     [t.cx + lx * t.co - ly * t.si, t.cy + lx * t.si + ly * t.co])
+  for tl in e.tiles:
+    let x0 = float32(tl.x)
+    let y0 = float32(tl.y)
+    let x1 = float32(tl.x + tl.w)
+    let y1 = float32(tl.y + tl.h)
+    let p0 = at(x0, y0)
+    let p1 = at(x1, y0)
+    let p2 = at(x1, y1)
+    let p3 = at(x0, y1)
+    let shape = clipPoly(@[[p0[0], p0[1], 0'f32, 0'f32], [p1[0], p1[1], 1'f32, 0'f32],
+                           [p2[0], p2[1], 1'f32, 1'f32], [p3[0], p3[1], 0'f32, 1'f32]], cl)
+    polyTex(shape, tl.tex, GL_LINEAR, al)
+
 proc gpuTex(c: Cmd; clip: Rect) =
   ## A picture sent with `gpuImage`, at its device rectangle.
   let cl = intersect(clip, devClip(c.clip))
@@ -1065,7 +1145,7 @@ proc gpuBarrier(c: Cmd) =
       shrinkBlur(cast[ptr UncheckedArray[uint32]](addr blurRead[0]), src.w, rect(0, 0, src.w, src.h),
                  blurReach(c), k)
       k.src = src
-      if c.flags > 0: lensWarp(k, dr, rad, int(c.flags) * s)
+      if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
       blurKept[key] = move k
     let k = addr blurKept[key]
     if k.tex == 0:
@@ -1101,7 +1181,7 @@ proc gpuBarrier(c: Cmd) =
         texPx.setLen(r.w * r.h)
         for y in 0 ..< r.h:
           for x in 0 ..< r.w:
-            let cov = cornerCover(r.x + x, r.y + y, dr, rad)
+            let cov = cornerCover(r.x + x, r.y + y, dr, rad, (c.flags and BlurSquircle) != 0)
             let q = k[].blurredAt(r.x + x, r.y + y, c.color)
             texPx[y * r.w + x] = q or (uint32(min(255'u32, cov * 255 div 256)) shl 24)
         let ct = frameTexture(r.w, r.h, texPx, GL_NEAREST)
@@ -1148,6 +1228,7 @@ proc gpuCmd(c: Cmd) =
   of ckAnts: gpuAnts(c, screen)
   of ckTex: gpuTex(c, screen)
   of ckChecker: gpuChecker(c, screen)
+  of ckTurned: gpuTurned(c, screen)
   of ckSysText: gpuSysText(c, devClip(c.clip))
   of ckBlur, ckMaskSave, ckMaskCut: gpuBarrier(c)
 
@@ -1169,8 +1250,8 @@ proc beginGpuFrame(): bool =
   gl.disable(GL_SCISSOR_TEST)
   gl.disable(GL_DITHER)
   gl.enable(GL_BLEND)
-  gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-  gl.colorMask(1, 1, 1, 0)
+  blendOver()
+  maskAlpha()
   gl.uniform2f(uScaleLoc, 2'f32 / float32(fbW), 2'f32 / float32(fbH))
   gl.activeTexture(GL_TEXTURE0)
   gl.bindTexture(GL_TEXTURE_2D, maskAtlas.tex)
@@ -1343,7 +1424,7 @@ proc blitKept(parts: openArray[Rect] = []) =
   gl.bindTexture(GL_TEXTURE_2D, 0)
   gl.useProgram(prog)
   gl.enable(GL_BLEND)
-  gl.colorMask(1, 1, 1, 0)
+  maskAlpha()
 
 proc gpuKeepAlive(c: Cmd) =
   ## (a picture outside what is drawn again is still on the screen: its
@@ -1351,6 +1432,8 @@ proc gpuKeepAlive(c: Cmd) =
   case c.kind
   of ckBitmap:
     texCache.withValue(cast[pointer](frameBitmaps[c.a]), e): e.used = gpuFrame
+  of ckTurned:
+    texCache.withValue(cast[pointer](frameBitmaps[c.b]), e): e.used = gpuFrame
   of ckTex:
     let key = uint64(imgArena[c.a]) or (uint64(imgArena[c.a + 1]) shl 32)
     texCache.withValue(cast[pointer](key), e): e.used = gpuFrame
@@ -1428,12 +1511,14 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
   ## The frame's commands drawn onto the framebuffer bound now: all of
   ## them (`whole`), or each part's (the GPU touches no pixel outside it, and
   ## what lies wholly outside is not even sent).
-  gl.clearColor(float32((clearColor shr 16) and 255) / 255, float32((clearColor shr 8) and 255) / 255,
-                float32(clearColor and 255) / 255, 1)
+  if transparentFrame: gl.clearColor(0, 0, 0, 0)       # (a clear window: clear where nothing is)
+  else:
+    gl.clearColor(float32((clearColor shr 16) and 255) / 255, float32((clearColor shr 8) and 255) / 255,
+                  float32(clearColor and 255) / 255, 1)
   if whole:
     gl.colorMask(1, 1, 1, 1)
     gl.clear(GL_COLOR_BUFFER_BIT)
-    gl.colorMask(1, 1, 1, 0)
+    maskAlpha()
     for l in 0 ..< MaxLayers:
       for c in layers[l]: gpuCmd(c)
     flushDraw()
@@ -1444,7 +1529,7 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
     gl.scissor(GLint(p.x), GLint(fbH - p.y - p.h), GLsizei(p.w), GLsizei(p.h))
     gl.colorMask(1, 1, 1, 1)
     gl.clear(GL_COLOR_BUFFER_BIT)
-    gl.colorMask(1, 1, 1, 0)
+    maskAlpha()
     for l in 0 ..< MaxLayers:
       for i in 0 ..< layers[l].len:
         if intersects(cmdDev[l][i], p): gpuCmd(layers[l][i])
@@ -1617,7 +1702,7 @@ proc gpuOverlay(r: Rect) =
   lastBatches.setLen(0)
   gl.colorMask(1, 1, 1, 1)
   gl.clear(GL_COLOR_BUFFER_BIT)
-  gl.colorMask(1, 1, 1, 0)
+  maskAlpha()
   flushDraw()
   for c in layers[0]: gpuCmd(c)
   discard endGpuFrame()
@@ -1632,7 +1717,7 @@ proc gpuSelfTest(): bool =
   gl.clearColor(0.0, 0.0, 1.0, 1)
   gl.colorMask(1, 1, 1, 1)
   gl.clear(GL_COLOR_BUFFER_BIT)
-  gl.colorMask(1, 1, 1, 0)
+  maskAlpha()
   let all = rect(0, 0, fbW, fbH)
   quad(0, 0, 8, 8, 0, 0, 0, 0, 0xFF0000'u32, 255, ModeSolid, all)
   quad(8, 0, 16, 8, 0, 0, 0, 0, 0x00FF00'u32, 255, ModeChecker, all, 1)
@@ -1954,7 +2039,7 @@ template withFx(w, h: int; body: untyped) =
   finally:
     gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFb))
     gl.useProgram(prog)
-    gl.colorMask(1, 1, 1, 0)
+    maskAlpha()
     gl.enable(GL_BLEND)
     gl.viewport(0, 0, GLsizei(fbW), GLsizei(fbH))
     gl.activeTexture(GL_TEXTURE0)
@@ -2270,8 +2355,8 @@ proc gpuStampDabs*(pre: openArray[uint32]; w, h: int; tip: openArray[uint8]; tw,
       # (the frame's own drawing sets its attributes again each time)
       gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFb))
       gl.useProgram(prog)
-      gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-      gl.colorMask(1, 1, 1, 0)
+      blendOver()
+      maskAlpha()
       gl.enable(GL_BLEND)
       gl.viewport(0, 0, GLsizei(fbW), GLsizei(fbH))
       gl.activeTexture(GL_TEXTURE0)
@@ -2349,8 +2434,8 @@ proc gpuInkImage*(key: uint64; w, h: int; tip: openArray[uint8]; tw, th: int; qu
     finally:
       gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFb))
       gl.useProgram(prog)
-      gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-      gl.colorMask(1, 1, 1, 0)
+      blendOver()
+      maskAlpha()
       gl.enable(GL_BLEND)
       gl.viewport(0, 0, GLsizei(fbW), GLsizei(fbH))
       gl.activeTexture(GL_TEXTURE0)
@@ -2435,9 +2520,9 @@ proc gpuEndOffscreen*(oldFb: GLint) =
   {.cast(gcsafe).}:
     gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFb))
     if prog != 0: gl.useProgram(prog)
-    gl.colorMask(1, 1, 1, 0)
+    maskAlpha()
     gl.enable(GL_BLEND)
-    gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+    blendOver()
     gl.viewport(0, 0, GLsizei(fbW), GLsizei(fbH))
     if vbo != 0: gl.bindBuffer(GL_ARRAY_BUFFER, vbo)
     for i in 0'u32 .. 3'u32: gl.enableVertexAttribArray(i)

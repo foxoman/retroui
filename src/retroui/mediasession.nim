@@ -35,7 +35,7 @@
 import std/times
 import uirelays/target
 when not (androidApp or defined(windows) or defined(macosx)):
-  import std/os
+  import std/[os, uri]
 when not (defined(windows) or defined(macosx)):
   import std/strutils
 when androidApp or defined(wasm):
@@ -462,3 +462,212 @@ proc mediaKeys*(): seq[MediaKeyEvent] =
   hook()
   pump()
   if pending.len > 0: swap(result, pending)
+
+# ---- what the OTHER apps play --------------------------------------------------------------------
+
+type
+  MediaSession* = object
+    ## Another app's media session: what plays in it, how far, and the buttons it takes
+    ## (`mediaSessions`).
+    id*: string                ## the app's: its package (Android), its MPRIS name (Linux)
+    app*: string               ## the app's name
+    title*, artist*, album*: string
+    durationMs*, positionMs*: int  ## its length and where it is (when it was read)
+    playing*: bool
+    canPlay*, canPause*, canNext*, canPrevious*, canSeek*: bool
+    actions*: seq[tuple[id, label: string]]  ## its own buttons (Android: a like, a shuffle)
+    artUrl*: string            ## where its picture is (Linux: often a file:// or http:// address)
+
+proc canSeeSessions*(): bool =
+  ## The other apps' media sessions can be read: on Android the user allowed the app
+  ## "Notification access" (`askToSeeSessions`; an APK made with `retroapk --media-sessions`);
+  ## on Linux and BSD a session bus (MPRIS); elsewhere not (Windows, macOS, iOS, the web).
+  when androidApp: systemCall("sessions.allowed", "") == "1"
+  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+    getEnv("DBUS_SESSION_BUS_ADDRESS").len > 0 or getEnv("XDG_RUNTIME_DIR").len > 0
+  else: false
+
+proc askToSeeSessions*() =
+  ## Android: opens the system's page where the user gives the app "Notification access" (it
+  ## reads no notification: the system gives the media sessions only to such an app).
+  when androidApp: discard systemCall("sessions.ask", "")
+
+when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
+          defined(js) or defined(wasm)):
+  var others: DBusConn             # (its own connection: the app's own player's stays apart)
+
+  proc otherBus(): DBusConn =
+    if others == nil or others.fd < 0: others = sessionBus()
+    others
+
+  proc readMeta(r: var DBusReader; s: var MediaSession) =
+    ## (an MPRIS Metadata a{sv}: the parts that are read)
+    let n = int(r.u32())
+    r.align(8)
+    let stop = r.pos + n
+    while r.pos < stop and not r.bad:
+      r.align(8)
+      let key = r.str()
+      let sig = r.sig()
+      case sig
+      of "s", "o":
+        let v = r.str()
+        case key
+        of "xesam:title": s.title = v
+        of "xesam:album": s.album = v
+        of "mpris:artUrl": s.artUrl = v
+        else: discard
+      of "as":
+        let m = int(r.u32())
+        let e = r.pos + m
+        var names: seq[string]
+        while r.pos < e and not r.bad: names.add r.str()
+        if key == "xesam:artist": s.artist = names.join(", ")
+      of "x", "t":
+        let v = int(cast[int64](r.u64()))
+        if key == "mpris:length": s.durationMs = v div 1000
+      of "i", "u":
+        let v = int(r.i32())
+        if key == "mpris:length": s.durationMs = v div 1000
+      else: r.skip(sig)
+
+  proc mprisSessions(): seq[MediaSession] =
+    let c = otherBus()
+    if c == nil or c.fd < 0: return
+    let names = c.callWait("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                           "ListNames", timeoutMs = 400)
+    if names.kind != dkMethodReturn: return
+    var r = names.reader
+    let n = int(r.u32())
+    let stop = r.pos + n
+    var players: seq[string]
+    while r.pos < stop and not r.bad:
+      let name = r.str()
+      if name.startsWith("org.mpris.MediaPlayer2.") and name != busName: players.add name
+    for name in players:
+      var s = MediaSession(id: name, app: name["org.mpris.MediaPlayer2.".len .. ^1])
+      var w: DBusWriter
+      w.str(PlayerIface)
+      let m = c.callWait(name, ObjPath, PropsIface, "GetAll", "s", w.buf, timeoutMs = 300)
+      if m.kind != dkMethodReturn: continue
+      var q = m.reader
+      let k = int(q.u32())
+      q.align(8)
+      let e = q.pos + k
+      while q.pos < e and not q.bad:
+        q.align(8)
+        let key = q.str()
+        let sig = q.sig()
+        if sig == "a{sv}" and key == "Metadata": readMeta(q, s)
+        elif sig == "s" and key == "PlaybackStatus": s.playing = q.str() == "Playing"
+        elif sig == "x" and key == "Position": s.positionMs = int(cast[int64](q.u64()) div 1000)
+        elif sig == "b":
+          let v = q.boolean()
+          case key
+          of "CanPlay": s.canPlay = v
+          of "CanPause": s.canPause = v
+          of "CanGoNext": s.canNext = v
+          of "CanGoPrevious": s.canPrevious = v
+          of "CanSeek": s.canSeek = v
+          else: discard
+        else: q.skip(sig)
+      var w2: DBusWriter
+      w2.str(RootIface)
+      w2.str("Identity")
+      let idm = c.callWait(name, ObjPath, PropsIface, "Get", "ss", w2.buf, timeoutMs = 200)
+      if idm.kind == dkMethodReturn:
+        var t = idm.reader
+        let v = t.variant()
+        if v.ok and v.text.len > 0: s.app = v.text
+      result.add s
+
+proc mediaSessions*(): seq[MediaSession] =
+  ## The media sessions of the other apps now -- a music app, a podcast, a video in a browser --
+  ## each with what plays, where it is and the buttons it takes: Android (its listener, the user
+  ## allowed: `canSeeSessions`) and Linux and BSD (MPRIS players on the session bus); empty
+  ## elsewhere. It asks the system each time: once a second is often enough (a position goes on
+  ## by itself while it plays). The app's own session is not among them.
+  when androidApp:
+    let raw = systemCall("sessions.list", "")
+    if raw.len == 0: return
+    for rec in raw.split('\x02'):
+      let f = rec.split('\x01')
+      if f.len < 12: continue
+      var s = MediaSession(id: f[0], app: f[1], title: f[2], artist: f[3], album: f[4])
+      s.durationMs = (try: parseInt(f[5]) except ValueError: 0)
+      let pos = (try: parseBiggestInt(f[6]) except ValueError: 0)
+      let state = (try: parseInt(f[8]) except ValueError: 0)
+      let acts = (try: parseBiggestInt(f[9]) except ValueError: 0)
+      s.playing = state == 3
+      s.positionMs = int(pos)               # (where it is as it was read)
+      s.canPlay = (acts and 4) != 0 or (acts and 512) != 0
+      s.canPause = (acts and 2) != 0 or (acts and 512) != 0
+      s.canNext = (acts and 32) != 0
+      s.canPrevious = (acts and 16) != 0
+      s.canSeek = (acts and 256) != 0
+      if f[10].len > 0:
+        for a in f[10].split('\x03'):
+          let eq = a.find('=')
+          if eq > 0: s.actions.add (a[0 ..< eq], a[eq + 1 .. ^1])
+      result.add s
+  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+    mprisSessions()
+  else:
+    @[]
+
+proc sessionArt*(s: MediaSession): string =
+  ## The session's picture, its file's bytes (a PNG or a JPEG: `decodeImage`); "" when it has
+  ## none or it is on the web (Linux: `artUrl`, for the app to fetch).
+  when androidApp:
+    systemCall("sessions.art", s.id)
+  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+    if s.artUrl.startsWith("file://"):
+      try: readFile(decodeUrl(s.artUrl[7 .. ^1])) except IOError, OSError: ""
+    else: ""
+  else: ""
+
+proc pressSession*(s: MediaSession; key: MediaKey; ms = 0) =
+  ## Presses one of the session's buttons: play, pause, play or pause, stop, next, previous;
+  ## `mkSeekTo` goes to `ms`, `mkSeekBy` on (or back) by `ms`.
+  when androidApp:
+    let what = case key
+      of mkPlay: "play"
+      of mkPause: "pause"
+      of mkPlayPause: "toggle"
+      of mkStop: "stop"
+      of mkNext: "next"
+      of mkPrevious: "previous"
+      of mkSeekTo: "seek"
+      of mkSeekBy: "seek"
+      of mkRaise: ""
+    if what.len == 0: return
+    let to = if key == mkSeekBy: max(0, s.positionMs + ms) else: ms
+    discard systemCall("sessions.press", s.id & "\t" & what & "\t" & $to)
+  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+    let c = otherBus()
+    if c == nil or c.fd < 0: return
+    case key
+    of mkPlay, mkPause, mkPlayPause, mkStop, mkNext, mkPrevious:
+      let member = case key
+        of mkPlay: "Play"
+        of mkPause: "Pause"
+        of mkPlayPause: "PlayPause"
+        of mkStop: "Stop"
+        of mkNext: "Next"
+        else: "Previous"
+      c.call(s.id, ObjPath, PlayerIface, member, noReply = true)
+    of mkSeekTo, mkSeekBy:
+      let by = if key == mkSeekBy: ms else: ms - s.positionMs
+      var w: DBusWriter
+      w.pad(8)
+      for k in 0 .. 7: w.buf.add char((int64(by) * 1000 shr (8 * k)) and 0xFF)
+      c.call(s.id, ObjPath, PlayerIface, "Seek", "x", w.buf, noReply = true)
+    of mkRaise:
+      c.call(s.id, ObjPath, RootIface, "Raise", noReply = true)
+  else:
+    discard
+
+proc pressSessionAction*(s: MediaSession; action: string) =
+  ## Presses one of the session's own buttons (`MediaSession.actions`: its `id`). Android.
+  when androidApp:
+    discard systemCall("sessions.press", s.id & "\t" & "custom" & "\t" & action)

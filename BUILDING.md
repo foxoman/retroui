@@ -617,7 +617,13 @@ come as `notificationActions()` with the tag "widget"). Retro DNS and
 Retro Podcast have one. `--links:myapp,https://foxoman.net/app` makes those
 links open the app -- a scheme of its own, or a web address's start -- (the
 link comes as `takeLink()`, `retroui/device`), and `--pip` lets it go on in a
-small window over the others (`pictureInPicture()`).
+small window over the others (`pictureInPicture()`). `--overlay` lets it
+float its window over the other apps (`retroui/floating`'s
+`setFloatingWindow`; added by itself when the code floats), `--float-only`
+makes an app that is only a floating window (its activity see-through,
+never seen, not in the recent apps), and `--media-sessions` lets it read
+what the other apps play (`mediaSessions`: the listener the user gives
+"Notification access"; added by itself when the code reads them).
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
 `retroapk --help` lists every option. The examples have tasks:

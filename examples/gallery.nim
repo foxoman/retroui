@@ -6,7 +6,8 @@
 
 import std/[strutils, os, json, math, times]
 import retroui
-import retroui/[tilemap, system, capture, secrets, jobs, tray, motion, forcegraph, queries, terminal]
+import retroui/[tilemap, system, capture, secrets, jobs, tray, motion, forcegraph, queries, terminal,
+                floating, mediasession, canvas2d]
 
 const
   languages = ["English", "Deutsch", "Français", "Español", "Italiano",
@@ -1315,6 +1316,565 @@ proc surfacesPage() =
         "glass too.", color = ui.theme.gray)
 
 var
+  glLight = 0                          # (the Glass page's: 0 dark, 1 light)
+  glShow = 1                           # (clear, frosted, solid)
+  glPaused = false
+  glSecs = 109
+  glDay = 5
+  glRefreshed = 13
+  glSeg = 1
+  glAlerts = true
+  glVolume = 62
+
+const white = color(255, 255, 255)
+
+proc arcStroke(cx, cy, r: float; quarters: set[0 .. 3]; w: float; c: Color) =
+  ## (an arc of a circle, a quarter at a time -- 0 the lower right, then clockwise -- with a soft
+  ## glow round it and round ends)
+  for q in quarters:
+    let qx = if q in {0, 3}: int(cx) else: int(cx - r - w * 4)
+    let qy = if q in {0, 1}: int(cy) else: int(cy - r - w * 4)
+    pushClip(rect(qx, qy, int(r + w * 4) + 1, int(r + w * 4) + 1))
+    for k in 1 .. 3: ring(cx, cy, r, w + float(k) * w * 0.9, withAlpha(c, 16))
+    ring(cx, cy, r, w, c)
+    popClip()
+
+proc bikeGlyph(r: Rect; c: Color) =
+  ## (a bicycle in a few lines)
+  let wr = float(r.h) * 0.3
+  let y = float(r.y + r.h) - wr - 1
+  let x0 = float(r.x) + wr + 1
+  let x1 = float(r.x + r.w) - wr - 1
+  let w = max(1.2, float(r.h) / 14)
+  ring(x0, y, wr, w, c)
+  ring(x1, y, wr, w, c)
+  let mx = (x0 + x1) / 2
+  let top = float(r.y) + float(r.h) * 0.25
+  thickLine(x0, y, mx, y, w, c)
+  thickLine(mx, y, mx + wr * 0.6, top, w, c)
+  thickLine(x0, y, x0 + wr * 0.7, top, w, c)
+  thickLine(x0 + wr * 0.7, top, mx + wr * 0.6, top, w, c)
+  thickLine(mx + wr * 0.6, top, x1, y, w, c)
+  thickLine(x0 + wr * 0.4, top - w * 2, x0 + wr * 1.1, top - w * 2, w, c)
+
+proc gaugeGlyph(r: Rect; c: Color) =
+  ## (a speedometer: half a ring and a needle)
+  let cx = float(r.x) + float(r.w) / 2
+  let cy = float(r.y) + float(r.h) * 0.62
+  let rr = float(min(r.w, r.h)) * 0.46
+  let w = max(1.2, float(r.h) / 12)
+  pushClip(rect(r.x - 2, r.y - 2, r.w + 4, int(cy) - r.y + 2))
+  ring(cx, cy, rr, w, c)
+  popClip()
+  thickLine(cx - rr, cy, cx + rr, cy, w, c)
+  thickLine(cx, cy, cx + rr * 0.5, cy - rr * 0.55, w, c)
+
+proc speedCard(cw, ch: int; rad: float; show: GlassShow) =
+  ## (a ride: the speed now, the average and the time, the speeds along the way)
+  let green = color(46, 209, 106)
+  beginMaterialCard(green, show, w = cw, h = ch, radius = rad, pad = dp(28))
+  row:
+    materialValue("21.8", "km/h", size = 4.8)
+    spring()
+    bikeGlyph(place(dp(38), dp(28)), materialMuted())
+  space(dp(10))
+  row:
+    gaugeGlyph(place(dp(20), dp(18)), materialMuted())
+    materialLabel("Avg. speed:", "30 km/h")
+  row:
+    icon(nfClock, materialMuted(), size = 1.1)
+    materialLabel("Time:", "04:32")
+  space(dp(14))
+  materialLabel("", "52 km/h", ink = green)
+  let chart = place(0, dp(86), fill = true)
+  fill(rect(chart.x, chart.y + dp(2), chart.w, 1), withAlpha(green, 150))
+  let n = 28
+  let step = float(chart.w) / float(n)
+  for i in 0 ..< n:
+    let t = float(i) / float(n - 1)
+    let v = 0.18 + 0.5 * sin(t * PI) * (0.75 + 0.25 * sin(t * 19.0)) + 0.25 * max(0.0, sin(t * 9.0 - 1.2))
+    let bh = max(dp(4), int(float(chart.h - dp(10)) * clamp(v, 0.05, 1.0)))
+    let bw = max(2, int(step * 0.55))
+    let bx = chart.x + int(float(i) * step + (step - float(bw)) / 2)
+    roundRect(rect(bx, chart.y + chart.h - bh, bw, bh), float(bw) / 2, green)
+  endMaterialCard()
+
+proc recorderCard(cw, ch: int; rad: float; show: GlassShow) =
+  ## (a recording: its sound so far, the time, pause and stop)
+  let red = color(255, 59, 59)
+  beginMaterialCard(red, show, w = cw, h = ch, radius = rad, pad = dp(28))
+  let wave = place(0, dp(112), fill = true)
+  let mid = wave.y + wave.h div 2
+  let played = wave.x + wave.w * 52 div 100
+  var x = wave.x
+  var i = 0
+  while x < played:
+    let t = float(i)
+    let a = abs(sin(t * 0.7) * cos(t * 0.23)) * (0.35 + 0.65 * float(i mod 7) / 6.0)
+    let h = if i mod 9 in {4, 5}: 1 else: max(2, int(float(wave.h div 2) * a))
+    let c = if x < wave.x + wave.w div 6: withAlpha(ui.theme.text, 120) else: ui.theme.text
+    if h <= 1: fill(rect(x, mid, 2, 1), withAlpha(ui.theme.text, 160))
+    else: fill(rect(x, mid - h, max(1, dp(1)), 2 * h), c)
+    x += dp(5)
+    inc i
+  fill(rect(played, wave.y + dp(14), max(1, dp(1)) + 1, wave.h - dp(28)), color(255, 106, 50))
+  var dx = played + dp(6)
+  while dx < wave.x + wave.w:
+    fill(rect(dx, mid, max(1, dp(1)), max(1, dp(1))), materialMuted())
+    dx += dp(5)
+  space(dp(8))
+  row:
+    let dot = place(dp(14), dp(46))
+    disc(float(dot.x) + float(dp(7)), float(dot.y + dot.h div 2), float(dp(5)), red)
+    materialValue("$1:$2" % [align($(glSecs div 60), 2, '0'), align($(glSecs mod 60), 2, '0')],
+                  size = 3.4)
+    space(dp(6))
+    let st = style(mono = true, bold = true, size = 1.2)
+    let l = place(textWidth("RECORDING...", st), dp(46))
+    text(l.x, l.y + dp(4), if glPaused: "PAUSED" else: "NEW AUDIO", materialMuted(), st)
+    text(l.x, l.y + dp(4) + lineHeight(st), if glPaused: "TAP TO GO ON" else: "RECORDING...", materialMuted(), st)
+  space(dp(14))
+  let d = dp(64)
+  let strip = place(0, d, fill = true)
+  for k in 0 .. 2:
+    block:
+      let b = rect(strip.x + (strip.w - d) * k div 2, strip.y, d, d)
+      let id = idOf("glassrec:" & $k)
+      let hit = interact(id, b)
+      if k == 1: glassBlue(b, float(d) / 2, pressed = hit.down)
+      else: glassFace(b, hit.down, hovered(b), radius = float(d) / 2)
+      let cx = b.x + d div 2
+      let cy = b.y + d div 2
+      case k
+      of 0:
+        for (yy, kx) in [(cy - dp(5), cx - dp(6)), (cy + dp(5), cx + dp(4))]:
+          fill(rect(cx - dp(12), yy, dp(24), max(1, dp(1)) + 1), ui.theme.text)
+          disc(float(kx), float(yy) + 1, float(dp(4)), ui.theme.text)
+          disc(float(kx), float(yy) + 1, float(dp(4)) - 2, glassRecipe().body)
+      of 1:
+        if glPaused:
+          polygon([(float(cx - dp(5)), float(cy - dp(9))), (float(cx - dp(5)), float(cy + dp(9))),
+                   (float(cx + dp(9)), float(cy))], white)
+        else:
+          roundRect(rect(cx - dp(8), cy - dp(9), dp(5), dp(18)), float(dp(2)), white)
+          roundRect(rect(cx + dp(3), cy - dp(9), dp(5), dp(18)), float(dp(2)), white)
+        if hit.clicked: glPaused = not glPaused
+      else:
+        roundRect(rect(cx - dp(10), cy - dp(10), dp(20), dp(20)), float(dp(4)), ui.theme.text)
+        if hit.clicked: glSecs = 0
+      if accessOn:
+        accessNode(arButton, ["Settings", if glPaused: "Go on" else: "Pause", "Stop"][k], id = id, r = b)
+  endMaterialCard()
+
+proc waterCard(cw, ch: int; rad: float; show: GlassShow) =
+  ## (water drunk: today's, the goal, the week; a day picked)
+  let green = color(46, 209, 106)
+  let blue = color(48, 112, 246)
+  beginMaterialCard(green, show, w = cw, h = ch, radius = rad, pad = dp(28))
+  row:
+    materialValue("1.9", "L today", size = 4.8)
+    spring()
+    let rr = place(dp(54), dp(54))
+    let cx = float(rr.x) + float(rr.w) / 2
+    let cy = float(rr.y) + float(rr.h) / 2
+    ring(cx, cy, float(dp(25)), float(dp(3)), withAlpha(ui.theme.text, 40))
+    pushClip(rr)
+    let a0 = -PI / 2
+    let a1 = a0 + 2 * PI * 0.76
+    var k = 0
+    while k < 48:
+      let t0 = a0 + (a1 - a0) * float(k) / 48
+      let t1 = a0 + (a1 - a0) * float(k + 1) / 48
+      thickLine(cx + float(dp(25)) * cos(t0), cy + float(dp(25)) * sin(t0),
+                cx + float(dp(25)) * cos(t1), cy + float(dp(25)) * sin(t1), float(dp(3)), green)
+      inc k
+    popClip()
+    let st = style(size = 1.05)
+    text(int(cx) - textWidth("76%", st) div 2, int(cy) - lineHeight(st) div 2, "76%", ui.theme.text, st)
+  space(dp(10))
+  materialLabel("Goal", "2.5L", apart = true)
+  let line = place(0, dp(6), fill = true)
+  for i in 0 ..< line.w:
+    let t = abs(float(i) / float(max(1, line.w)) * 2 - 1)
+    fill(rect(line.x + i, line.y + dp(2), 1, 1), withAlpha(ui.theme.text, int(150 * (1 - t * t))))
+  let bars = place(0, dp(84), fill = true)
+  let days = ["S", "M", "T", "W", "T", "F", "S"]
+  let drunk = [1.6, 1.1, 0.9, 1.3, 1.7, 2.5, 0.0]
+  let colW = bars.w div 7
+  fill(rect(bars.x, bars.y + bars.h - 1, bars.w, 1), withAlpha(ui.theme.text, 50))
+  for i in 0 ..< 7:
+    let bx = bars.x + i * colW + colW * 15 div 100
+    let bw = colW * 70 div 100
+    let bh = int(float(bars.h - dp(22)) * drunk[i] / 2.5)
+    let chosen = i == glDay
+    if bh > 0:
+      let b = rect(bx, bars.y + bars.h - 1 - bh, bw, bh)
+      if chosen:
+        roundRect(b, float(dp(4)), blue)
+        roundRect(rect(b.x, b.y, b.w, dp(4)), float(dp(2)), green)
+        pushClip(rect(b.x, bars.y, b.w, b.y - bars.y))
+        var hx = b.x - dp(24)
+        while hx < b.x + b.w:
+          thickLine(float(hx), float(b.y), float(hx + dp(16)), float(b.y - dp(16)), 1.0, withAlpha(green, 90))
+          hx += dp(5)
+        popClip()
+      else:
+        roundRectShaded(b, float(dp(4)), withAlpha(blue, 110), withAlpha(blue, 26))
+        roundRect(rect(b.x, b.y, b.w, dp(3)), float(dp(2)), blue)
+    let lr = rect(bars.x + i * colW, bars.y + bars.h + dp(4), colW, dp(26))
+    let id = idOf("glassday:" & $i)
+    if interact(id, rect(lr.x, bars.y, lr.w, lr.y + lr.h - bars.y)).clicked: glDay = i
+    let st = style(mono = true, bold = true)
+    let tx = lr.x + (lr.w - textWidth(days[i], st)) div 2
+    if chosen: roundFrame(rect(lr.x + lr.w div 2 - dp(13), lr.y, dp(26), dp(26)), float(dp(6)), 1,
+                          withAlpha(ui.theme.text, 150))
+    text(tx, lr.y + (lr.h - lineHeight(st)) div 2, days[i], if chosen: ui.theme.text else: materialMuted(), st)
+    if accessOn: accessNode(arButton, days[i], id = id, r = lr, states = (if chosen: {asSelected} else: {}))
+  space(dp(28))
+  row:
+    icon("\u{F058C}", materialMuted(), size = 1.15)
+    materialLabel("", "1.7")
+    materialLabel("L/day average")
+  endMaterialCard()
+
+proc transitCard(cw, ch: int; rad: float; show: GlassShow) =
+  ## (the next trains from a station: each line's bullet, where it goes, how soon)
+  let green = color(46, 209, 106)
+  let red = color(240, 68, 68)
+  let orange = color(255, 128, 64)
+  beginMaterialCard(green, show, w = cw, h = ch, radius = rad, pad = dp(24))
+  row:
+    let tst = style(size = 3.4)
+    let tr = place(textWidth("Ruwi", tst), lineHeight(tst))
+    text(tr.x, tr.y, "Ruwi", ui.theme.text, tst)
+    spring()
+    let sst = style(size = 1.7)
+    let ago = $glRefreshed & " s"
+    let ar = place(textWidth(ago, sst), lineHeight(tst))
+    text(ar.x, ar.y + (ar.h - lineHeight(sst)) div 2, ago, materialMuted(), sst)
+    space(dp(8))
+    let b = place(dp(40), dp(40))
+    let hit = interact(idOf("glassrefresh"), b)
+    glassFace(b, hit.down, hovered(b), radius = float(dp(10)))
+    let ist = style(size = 1.2)
+    text(b.x + (b.w - textWidth(nfRefresh, ist)) div 2, b.y + (b.h - lineHeight(ist)) div 2, nfRefresh,
+         ui.theme.text, ist)
+    if hit.clicked: glRefreshed = 0
+    if accessOn: accessNode(arButton, "Refresh", id = idOf("glassrefresh"), r = b)
+  space(dp(6))
+  let trains = [("1", "Qurum Beach", "Westbound", "2m", "", green, 1),
+                ("1", "Al Khuwair Souq", "Westbound", "5m", "", Color(), 3),
+                ("1", "Mutrah Corniche", "Eastbound", "6m", "", Color(), 2),
+                ("2", "Muscat Airport", "Westbound", "8m", "1m delay", orange, 1)]
+  for (line, name, way, mins, late, ink, full) in trains:
+    let r = place(0, dp(60), fill = true)
+    let bd = float(dp(22))
+    disc(float(r.x) + bd, float(r.y + r.h div 2), bd, red)
+    let bst = style(bold = true, size = 1.8)
+    text(r.x + int(bd) - textWidth(line, bst) div 2, r.y + (r.h - lineHeight(bst)) div 2, line, white, bst)
+    let nx = r.x + int(2 * bd) + dp(12)
+    let nst = style(size = 1.65)
+    let tst = style(size = 1.75)
+    let tw = textWidth(mins, tst)
+    text(nx, r.y + dp(4), ellipsize(name, r.x + r.w - nx - tw - dp(12), nst), ui.theme.text, nst)
+    let sy = r.y + dp(4) + lineHeight(nst) + dp(2)
+    let barC = if full == 3: red elif full == 2: orange else: green
+    for k in 0 .. 2:
+      roundRect(rect(nx + k * dp(5), sy + dp(2), dp(3), dp(14)), 1.5,
+                if k < full: barC else: withAlpha(ui.theme.text, 50))
+    text(nx + dp(20), sy, way, materialMuted(), style(size = 1.3))
+    text(r.x + r.w - tw, r.y + dp(4), mins, if ink.a != 0: ink else: ui.theme.text, tst)
+    if late.len > 0:
+      let lst = style(size = 1.3)
+      text(r.x + r.w - textWidth(late, lst), sy, late, orange, lst)
+    if accessOn: accessNode(arLabel, "Line " & line & ", " & name & ", " & way & ", " & mins &
+                            (if late.len > 0: ", " & late else: ""), id = 0, r = r)
+  endMaterialCard()
+
+proc glassPage() =
+  ## (the glass material: four cards on it, dark and light, and the kit's own controls on it)
+  row:
+    segmented(["Dark", "Light"], glLight)
+    space(dp(10))
+    segmented(["Clear", "Frosted", "Solid"], glShow)
+  # (the numbers of the one shown, changed as you go: its band of light and its glow)
+  let recipe = if glLight == 0: addr glassRecipeDark else: addr glassRecipeLight
+  var band = int(recipe.band * 100 + 0.5)
+  var glow = int(recipe.glow * 100 + 0.5)
+  row:
+    label "&Band:"
+    if slider(band, 0, 90, w = dp(90)): recipe.band = float(band) / 100
+    label "Gl&ow:"
+    if slider(glow, 0, 60, w = dp(90)): recipe.glow = float(glow) / 100
+  if not glPaused and ui.frameNo mod 60 == 0: inc glSecs
+  if ui.frameNo mod 60 == 0: inc glRefreshed
+  let show = GlassShow(glShow)
+  let wasLook = uiLook
+  uiLook = lookGlass
+  withTheme(if glLight == 0: GlassDark else: GlassLight):
+    let page = if glLight == 0: color(26, 26, 26) else: color(214, 216, 220)
+    let gap = dp(28)
+    let avail = max(dp(200), layoutWidth())
+    let cw = min(dp(340), avail - 2 * gap)
+    let cols = max(1, min(2, (avail - gap) div (cw + gap)))
+    let ch = dp(370)
+    let rowsN = (4 + cols - 1) div cols
+    let area = place(0, rowsN * (ch + gap) + gap + dp(150), fill = true)
+    fill(area, page)
+    # (what is behind the cards: arcs of light, so the glass has something to show through)
+    let ink = if glLight == 0: color(255, 255, 255) else: color(40, 42, 46)
+    pushClip(area)
+    let cx = float(area.x + area.w div 2)
+    let cy = float(area.y + (rowsN * (ch + gap)) div 2)
+    for i in 0 .. 4:
+      let r = float(dp(120 + i * 70))
+      let qs: set[0 .. 3] = case i mod 3
+                            of 0: {0, 3}
+                            of 1: {1, 2}
+                            else: {2, 3}
+      arcStroke(cx + float(dp(i * 6)), cy, r, qs, float(max(2, dp(3))), withAlpha(ink, 235))
+      ring(cx, cy, r + float(dp(30)), float(max(2, dp(3))), withAlpha(ink, 18))
+    popClip()
+    let x0 = area.x + (area.w - cols * cw - (cols - 1) * gap) div 2
+    for k in 0 .. 3:
+      let cr = rect(x0 + (k mod cols) * (cw + gap), area.y + gap + (k div cols) * (ch + gap), cw, ch)
+      pushFrame(rect(cr.x, cr.y, cr.w, 0))
+      let rad = float(cw) * 0.12
+      case k
+      of 0: speedCard(cw, ch, rad, show)
+      of 1: recorderCard(cw, ch, rad, show)
+      of 2: waterCard(cw, ch, rad, show)
+      else: transitCard(cw, ch, rad, show)
+      discard popFrame()
+    # (the kit's own controls on a card of it: the chosen part in its accent)
+    let cr = rect(x0, area.y + gap + rowsN * (ch + gap), cols * cw + (cols - 1) * gap, dp(120))
+    pushFrame(rect(cr.x, cr.y, cr.w, 0))
+    beginMaterialCard(color(10, 132, 255), show, h = dp(110))
+    materialLabel("The kit's controls on it")
+    row:
+      segmented(["Day", "Week", "Month"], glSeg)
+      space(dp(10))
+      toggle("Alerts", glAlerts)
+    row:
+      slider(glVolume, 0, 100, w = dp(150))
+      space(dp(10))
+      discard button("Save", isDefault = true)
+      discard button("Cancel")
+    endMaterialCard()
+    discard popFrame()
+  uiLook = wasLook
+  label("The glass material (glassMaterial): one flat body, a band of light along it, the accent " &
+        "glowing up from under its foot, a fine grain and a hairline rim; what is behind it shows " &
+        "through clear, frosted or not at all. Its numbers are glassRecipeDark and glassRecipeLight.",
+        color = ui.theme.gray)
+
+var
+  stPick = 0                           # (the Styles page's)
+  stOn = true
+  stLevel = 50
+  stDial = 0.25
+  stWide = false
+  stApplied = 0
+  picTurn = 0.0                        # (the Pictures page's)
+  picStill = 1
+  picNeedle = 0.0
+  picDrawn = 0
+  picCovers: seq[Bitmap]
+  bareOn = false                       # (the Bare window page's)
+  clearOn = false
+  floatOn = false
+  floatTall = false
+  lookPick = 0
+  sessionsAt = 0.0                     # (the Media page's)
+  sessionsNow: seq[MediaSession]
+
+proc stylesPage() =
+  ## (control styles app-wide and for a block, a control of one's own, eased values)
+  let pill = ControlStyle(face: paint(color(52, 54, 60), color(36, 38, 42)), ink: color(240, 240, 242),
+                          selected: paint(color(255, 92, 70)), knob: paint(color(250, 250, 250)),
+                          radius: 999, shadow: 4, border: color(90, 92, 98), text: style(bold = true))
+  let flat = ControlStyle(face: paint(color(232, 236, 244)), ink: color(30, 40, 60),
+                          selected: paint(color(30, 120, 240)), radius: 6, border: color(180, 190, 210))
+  adaptive(320):
+    group "For a block (styled)":
+      styled(buttonStyle, pill):
+        styled(segmentStyle, pill):
+          styled(switchStyle, pill):
+            styled(sliderStyle, pill):
+              row:
+                discard button("Play", isDefault = true)
+                discard button("Queue")
+              segmented(["Songs", "Albums", "Radio"], stPick)
+              row:
+                toggle("Shuffle", stOn)
+                slider(stLevel, 0, 100, w = dp(140))
+    group "App-wide (buttonStyle and the others)":
+      segmented(["The look's", "Flat", "Pill"], stApplied)
+      let st = case stApplied
+               of 1: flat
+               of 2: pill
+               else: ControlStyle()
+      styled(buttonStyle, st):
+        styled(segmentStyle, st):
+          styled(switchStyle, st):
+            row:
+              discard button("OK", isDefault = true)
+              discard button("Cancel")
+            row:
+              toggle("Alerts", stOn)
+      label("An app sets them once (buttonStyle = pill); a block's own with styled(...).",
+            color = ui.theme.gray)
+    group "A control of one's own (control)":
+      # (a dial: Tab reaches it, the arrows turn it, a screen reader reads it as a slider)
+      row:
+        let r = place(dp(72), dp(72))
+        let hit = control(idOf("styles:dial"), r, arSlider, "Volume", $int(stDial * 100) & "%")
+        if hit.focused and canInput():
+          if keyHit(KeyRight) or keyHit(KeyUp): stDial = min(1.0, stDial + 0.05)
+          if keyHit(KeyLeft) or keyHit(KeyDown): stDial = max(0.0, stDial - 0.05)
+        if hit.down:
+          let a = arctan2(float(ui.my - (r.y + r.h div 2)), float(ui.mx - (r.x + r.w div 2)))
+          stDial = clamp((a + PI) / (2 * PI), 0.0, 1.0)
+        let cx = float(r.x + r.w div 2)
+        let cy = float(r.y + r.h div 2)
+        disc(cx, cy, float(r.w) / 2, if hit.hover: mixColor(ui.theme.face, ui.theme.text, 0.08) else: ui.theme.face)
+        ring(cx, cy, float(r.w) / 2 - 1, 2, ui.theme.gray)
+        let a = stDial * 2 * PI - PI
+        thickLine(cx, cy, cx + cos(a) * float(r.w) * 0.38, cy + sin(a) * float(r.w) * 0.38, 3, accentColor())
+        if hit.focused: focusDots(inset(r, -3))
+        col:
+          label("Volume " & $int(stDial * 100) & "%")
+          label("Drag it, or Tab to it and use the arrows.", color = ui.theme.gray)
+    group "Eased values (easedTo)":
+      if button(if stWide: "&Narrow" else: "&Widen"): stWide = not stWide
+      for (curve, name) in [(cvCubic, "cubic"), (cvBack, "back"), (cvBounce, "bounce")]:
+        let v = easedTo(if stWide: 1.0 else: 0.1, 600, curve, key = name)
+        let r = place(0, dp(14), fill = true)
+        fill(rect(r.x, r.y, int(float(r.w) * clamp(v, 0.0, 1.1)), r.h), ui.theme.select)
+      label("Frames only while they move; at once with less movement asked.", color = ui.theme.gray)
+
+proc picturesPage() =
+  ## (a canvas's still layer, turned pictures, drawing made into a picture)
+  adaptive(340):
+    group "A canvas's still layer (layer)":
+      picNeedle = (sin(float(ui.now) / 700) + 1) / 2
+      wakeIn(16)
+      canvas2d(ctx, 0, 140):
+        let w = ctx.width
+        ctx.layer("scale", picStill, back):
+          inc picDrawn
+          let g = back.createLinearGradient(0, 0, 0, 140)
+          g.addColorStop(0, "#1c1e22")
+          g.addColorStop(1, "#0e0f11")
+          back.fillStyle = g
+          back.fillRect(0, 0, w, 140)
+          back.strokeStyle = "#8a8f98"
+          for i in 0 .. 20:
+            back.lineWidth = if i mod 5 == 0: 2 else: 1
+            back.beginPath()
+            back.moveTo(20 + float(i) * (w - 40) / 20, 110)
+            back.lineTo(20 + float(i) * (w - 40) / 20, if i mod 5 == 0: 70.0 else: 90.0)
+            back.stroke()
+        ctx.fillStyle = "#ff5c46"
+        ctx.fillRect(20 + picNeedle * (w - 40) - 2, 30, 4, 84)
+      row:
+        label("The scale drawn " & $picDrawn & " times")
+        if button("&Draw it again"): inc picStill
+    group "Turned and scaled (drawBitmapTurned)":
+      picTurn += 0.03
+      wakeIn(16)
+      let tr = place(0, dp(140), fill = true)
+      if picCovers.len == 0:
+        # (three records: a label in the middle, grooves round it)
+        for i in 0 ..< 3:
+          let b = newBitmap(96, 96)
+          let lab = [color(236, 128, 44), color(40, 120, 200), color(60, 170, 140)][i]
+          for y in 0 ..< 96:
+            for x in 0 ..< 96:
+              let d = sqrt(float((x - 48) * (x - 48) + (y - 48) * (y - 48)))
+              let c = if d > 47: Color() elif d < 3: color(20, 20, 20)
+                      elif d < 16: (if x < 48: lab else: mixColor(lab, color(255, 255, 255), 0.3))
+                      elif int(d) mod 3 == 0: color(46, 48, 52) else: color(24, 25, 28)
+              b.px[y * 96 + x] = (uint32(c.a) shl 24) or (uint32(c.r) shl 16) or (uint32(c.g) shl 8) or uint32(c.b)
+          b.opaque = false
+          b.changed()
+          picCovers.add b
+      for i in 0 .. 2:
+        let k = 0.75 + 0.25 * sin(picTurn + float(i))
+        drawBitmapTurned(picCovers[i], float(tr.x + tr.w * (i * 2 + 1) div 6), float(tr.y + tr.h div 2),
+                         float(dp(90)) * k, float(dp(90)) * k, picTurn * float(i + 1) * 0.5)
+    group "Drawing made into a picture (offscreen)":
+      let pr = place(0, dp(60), fill = true)
+      let half = rect(pr.x, pr.y, pr.w div 2 - dp(4), pr.h)
+      let pic = offscreen(half):
+        pushFrame(rect(half.x + dp(6), half.y + dp(10), half.w - dp(12), 0))
+        discard button("A button, as a picture")
+        discard popFrame()
+      drawBitmap(half, pic)                # (as it is, where the button is: it takes clicks there)
+      drawBitmapTurned(pic, float(pr.x + pr.w * 3 div 4), float(pr.y + pr.h div 2),
+                       float(half.w) * 0.9, float(half.h) * 0.9, sin(picTurn) * 0.15, 200)
+      label("Left: the button's picture where the button is (it takes the clicks). Right: the " &
+            "same picture, turned.", color = ui.theme.gray)
+
+proc barePage() =
+  ## (a bare window, a clear window, floating over the other apps, the look switched)
+  adaptive(320):
+    group "The window":
+      if checkbox("Bare: no title bar, no padding", bareOn): setBareWindow(bareOn)
+      if checkbox("C&lear where the app draws nothing", clearOn):
+        if not setTransparentWindow(clearOn):
+          clearOn = false
+          status = "This system cannot make the window clear"
+      if checkbox("Float over the other apps", floatOn):
+        if floatOn and not canFloat():
+          floatOn = false
+          askToFloat()
+          status = "Allow the app to display over other apps, then try again"
+        elif not setFloatingWindow(floatOn, 360, 220, 360, 420):
+          floatOn = false
+          status = "This system cannot float the window"
+      if floatOn and checkbox("Taller (the picture &keeps its size)", floatTall):
+        setFloatingSize(360, if floatTall: 420 else: 220)
+      label("Floating: a press beside the controls drags the window.", color = ui.theme.gray)
+    group "The look (setLook)":
+      if segmented(["Classic", "Glass", "Gloss", "Matte"], lookPick):
+        setLook([lookClassic, lookGlass, lookGloss, lookMatte][lookPick])
+      label("The look and its colors change together, as light or dark as before.",
+            color = ui.theme.gray)
+    group "Room left (remainingH)":
+      let left = remainingH()
+      label($left & " pixels left below here" & (if bareWindow(): " (bare: all of it)" else: ""))
+
+proc mediaPage() =
+  ## (what the other apps play: mediaSessions, pressSession)
+  if epochTime() - sessionsAt > 1:
+    sessionsAt = epochTime()
+    sessionsNow = mediaSessions()
+  wakeIn(1000)
+  if not canSeeSessions():
+    label "This app cannot see the other apps' media here."
+    label("On Android the user gives it Notification access; on Linux it reads the players on " &
+          "the session bus (MPRIS). Elsewhere there is none to read.", color = ui.theme.gray)
+    when defined(android):
+      if button("&Allow notification access..."): askToSeeSessions()
+    return
+  if sessionsNow.len == 0:
+    label "No other app is playing."
+    label("Play something in another app: it shows here, with its buttons.", color = ui.theme.gray)
+  for s in sessionsNow:
+    group s.app:
+      label(if s.title.len > 0: s.title else: "(no title)", bold = true)
+      if s.artist.len > 0: label s.artist & (if s.album.len > 0: " -- " & s.album else: "")
+      if s.durationMs > 0:
+        progress(s.positionMs / s.durationMs, showText = false)
+      row:
+        if button(nfStepBackward, enabled = s.canPrevious): pressSession(s, mkPrevious)
+        if button(if s.playing: nfPause else: nfPlay): pressSession(s, mkPlayPause)
+        if button(nfStepForward, enabled = s.canNext): pressSession(s, mkNext)
+        for a in s.actions:
+          if button(a.label): pressSessionAction(s, a.id)
+
+var
   phSize = 1
   phDay = date(2026, 11, 25)
   phHour = 9
@@ -1719,7 +2279,7 @@ proc guidelinesTab() =
 
 proc kitTab() =
   tabs kTab, ["F&orms", "Co&de", "&Pages", "&Jobs", "Mo&tion", "&Graph", "Te&rminal", "&Surfaces",
-              "Pho&ne"]:
+              "Pho&ne", "Gl&ass", "St&yles", "Pi&ctures", "&Bare window", "&Media"]:
     case kTab
     of 0:
       adaptive(300):
@@ -1770,6 +2330,11 @@ proc kitTab() =
     of 6: terminalPage()
     of 7: surfacesPage()
     of 8: phonePage()
+    of 9: glassPage()
+    of 10: stylesPage()
+    of 11: picturesPage()
+    of 12: barePage()
+    of 13: mediaPage()
     else:
       adaptive(300):
         group "A job on another thread (retroui/jobs)":

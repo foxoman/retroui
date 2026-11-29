@@ -70,6 +70,7 @@ proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
 proc urGlReady(): cint {.importc: "uirelays_gl_ready", cdecl.}
 proc urGlGen(): cint {.importc: "uirelays_gl_gen", cdecl.}
 proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
+proc urSetAlpha(on: cint): cint {.importc: "uirelays_set_alpha", cdecl.}
 
 proc urAccessTake(action: ptr cint; id: ptr uint32; num: ptr float64; text: ptr cstring): cint
   {.importc: "uirelays_access_take", cdecl.}
@@ -139,6 +140,8 @@ proc initAndroidDriver*() =
       if systemRelays.call("access.enabled", "") == "1": accessListening = true
       true,
     update: androidAccessUpdate)
+  # a window that shows what is behind it: its buffers and the GPU's context with alpha
+  windowRelays.setTransparent = proc (on: bool): bool = urSetAlpha(cint(ord(on))) != 0
   # OpenGL ES on the window (android_glue.c: EGL, opened at run time)
   gpuRelays = GpuRelays(
     startGpu: proc (): bool = urGlStart() != 0,

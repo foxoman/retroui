@@ -79,6 +79,15 @@ Options:
                      was opened with is retroui/device's takeLink()
   --pip              the app can go on in a small window over the others
                      (picture in picture: retroui/device's pictureInPicture)
+  --overlay          the app floats its window over the other apps (retroui/
+                     floating's setFloatingWindow: "Display over other apps";
+                     added by itself when the code uses it)
+  --float-only       the app is only a floating window: its activity is never
+                     seen (see-through, no picture of its own); with --overlay
+  --media-sessions   the app reads the other apps' media sessions (retroui/
+                     mediasession's mediaSessions: the user gives it
+                     "Notification access"; added by itself when the code
+                     uses it)
   --widget           the app has a widget for the home screen: its icon, a
                      title, a line and two buttons, which the app sets
                      (retroui/system's homeWidget)
@@ -184,6 +193,13 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
   if uses("media", ["askMusicAccess"]):
     need("READ_MEDIA_AUDIO", "the music on the device, Android 13 on (askMusicAccess)")
     need("READ_EXTERNAL_STORAGE", "the music on the device, before Android 13 (askMusicAccess)")
+  if uses("floating", ["setFloatingWindow"]):
+    need("SYSTEM_ALERT_WINDOW", "a window over the other apps (retroui/floating's setFloatingWindow)")
+  if uses("mediasession", ["mediaSessions"]):
+    # (not a permission: the listener service the user gives "Notification access" to --
+    # retroapk adds it when it sees this, as --media-sessions does)
+    need("BIND_NOTIFICATION_LISTENER_SERVICE",
+         "the other apps' media sessions (retroui/mediasession's mediaSessions)")
   if uses("native", ["vibrate"]) or uses("system", ["haptic"]):
     need("VIBRATE", "a buzz (vibrate, haptic)")
   # (the network: every request of the kit goes through http's, a download,
@@ -1454,6 +1470,7 @@ proc main() =
     nimFlags: seq[string]
     javaDirs, manifestFiles: seq[string]
     debuggable, install, runIt, storage, background, clean, aab, cleartext, widget = false
+    overlay, floatOnly, mediaWatch = false
     shareTypes, openTypes, linkSchemes: seq[string]
     pip = false
     signer = "auto"
@@ -1488,6 +1505,9 @@ proc main() =
         for t in val.split(','):
           if t.strip.len > 0: linkSchemes.add t.strip
       of "pip": pip = true
+      of "overlay": overlay = true
+      of "floatonly": floatOnly = true; overlay = true
+      of "mediasessions": mediaWatch = true
       of "java": javaDirs.add val
       of "manifest": manifestFiles.add val
       of "minsdk": minSdk = parseInt(val)
@@ -1615,9 +1635,14 @@ proc main() =
   # manifest lists them, or Android refuses at once)
   if autoPermissions:
     for (p, why) in permissionsOfCode(caches):
-      if p notin permissions:
+      if p == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
+        if not mediaWatch: echo "  the media sessions' listener: ", why
+        mediaWatch = true
+      elif p notin permissions:
         permissions.add p
         echo "  ", p.replace("android.permission.", ""), ": ", why
+  if overlay and "android.permission.SYSTEM_ALERT_WINDOW" notin permissions:
+    permissions.add "android.permission.SYSTEM_ALERT_WINDOW"
 
   # 2. manifest, resources, icon
   let orient = case orientation
@@ -1692,6 +1717,10 @@ proc main() =
     activity.kids.add f
   if pip:
     activity.attrs.add bAttr("supportsPictureInPicture", 0x010104f7, true)
+  if floatOnly:
+    # (only a floating window: the activity see-through and not in the recent apps, never seen)
+    activity.attrs.add iAttr("theme", 0x01010000, 0x0103000f, TRef)   # Translucent.NoTitleBar
+    activity.attrs.add bAttr("excludeFromRecents", 0x01010017, true)
   if openTypes.len > 0:
     # (in a file manager's "Open with" for these kinds: the file opened -- a copy, written back
     # when the other app let it be written: retroui/system's sharedIn)
@@ -1730,6 +1759,15 @@ proc main() =
     for p in ["android.permission.RECEIVE_BOOT_COMPLETED",
               "android.permission.ACCESS_NETWORK_STATE"]:
       if p notin permissions: permissions.add p
+  if mediaWatch:
+    # the other apps' media sessions: Android gives them to an app whose listener the user
+    # allowed "Notification access" (only the system binds to it; it reads no notification)
+    app.kids.add XNode(name: "service", attrs: @[
+      sAttr("name", 0x01010003, "org.retro.RetroSessions$Watch"),
+      sAttr("permission", 0x01010006, "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"),
+      bAttr("exported", 0x01010010, true)],
+      kids: @[XNode(name: "intent-filter", kids: @[XNode(name: "action", attrs: @[
+        sAttr("name", 0x01010003, "android.service.notification.NotificationListenerService")])])])
   if "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" in permissions:
     # a sound playing on in the background (audioView): a foreground
     # service of the media playback kind while it plays

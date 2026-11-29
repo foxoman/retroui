@@ -21,7 +21,7 @@ import retroui
 import retroui/[barcode, scanner, device]
 import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, mediasession, system,
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
-                textengine]
+                textengine, floating]
 import retroui/uirelays/[coords, screen, input, services]
 include "../tests/carscene"
 
@@ -540,6 +540,24 @@ example("spring", "spring and space",
     space(40)
     button "After a space"
 
+
+example("barewindow", "setBareWindow, a look of your own: setLook",
+        "`setBareWindow(true)`: no title bar of the kit's (a phone's caption, the 3.1 frame's, none kept for one), no padding round the content (`Pad` 0) and `remainingH` the height that is truly left, however little -- for a widget-like app, a floating window, a canvas that fills the window; switchable at any time (`bareWindow`). An app's own frame loop that never calls `captionBar` gets no room for a title bar either. Sizes the app sets in `ui.m` stay set when the window's size changes. `setLook(lookGlass)` switches the look and its colors together (as light or dark as before, or as the system with `systemColors`); `setLook(lookGlass, dark = true)` keeps them dark whatever the system says. In a row, `space` after a `spring` is kept at the row's end, several springs share the room (two round a label put it in the middle), and `space(16, scaled = true)` counts in design pixels as `col` does.",
+        360, 80, ["setBareWindow", "bareWindow", "setLook", "space"], std3):
+  row:
+    spring()
+    label "In the middle"
+    spring()
+opts(noPicture = "A bare window is the app's own: nothing of the kit's round it.")
+
+example("floating", "setFloatingWindow, setTransparentWindow",
+        "`retroui/floating`: the app's window floats over the other apps -- on Android a window over them (the user allows \"Display over other apps\" once: `canFloat`, `askToFloat`; `retroapk --overlay`, added by itself), its activity behind; on a desktop kept above the others without a frame (`setWindowAbove`). A press beside the app's controls drags it; where it is is kept. `setFloatingSize` changes the floating window's size without its picture's: nothing is shown stretched while the app draws the new size. `setFloatOnly` keeps the app a floating window when it is opened again (`retroapk --float-only`: an activity no one sees). `setTransparentWindow`: the window clear where the app draws nothing, see-through as much as what it draws has alpha -- the GPU keeps the frame's alpha, the CPU makes it; on Linux X11 a compositor must run and it is asked before the window opens.",
+        360, 80, ["setFloatingWindow", "floatingWindow", "canFloat", "askToFloat", "setFloatingSize",
+                  "setFloatOnly", "moveFloatingWindow", "setTransparentWindow", "transparentWindow",
+                  "setWindowAbove"], std3):
+  if not floatingWindow() and canFloat(): discard
+opts(noPicture = "A window over the other apps: the system shows it.")
+
 example("group", "Groups, cards and separators",
         "A group box frames controls that belong together, as a 3.1 dialog does. A card is a raised panel with a title: the tiles of a dashboard. `separator` draws an etched line.",
         380, 130, ["group", "card", "separator"], std3):
@@ -604,6 +622,49 @@ example("liquidglass", "The glass effect: lens, light, clear or tinted",
   let inner = rect(card.x + dp(8), card.y + dp(8), dp(120), card.h - dp(16))
   roundRect(inner, concentric(float(dp(20)), dp(8)), withAlpha(accentColor(), 120))
 opts(looks = @[lookOf("Glass", lookGlass)])
+
+
+example("glassmaterial", "The glass material: glassMaterial",
+        "A pane of the glass material: a dark frosted card that is mostly itself -- one flat body, a band of light along it from its lower left to its upper right, the accent glowing up from under its foot, a fine grain that stays put, a hairline rim lit at its upper left and lower right, the corners a squircle's. `show` says how much of what is behind it shows through: `gsClear` (a quarter to a third, hardly blurred), `gsFrosted` (about half, blurred), `gsSolid` (none; also with `glassSolid`, and where nothing can be blurred). On a light page it is milky, so dark words read on it over a dark picture too, with a soft shadow under it. Its numbers are `glassRecipeDark` and `glassRecipeLight` (`GlassRecipe`: body, band, glow, grain, rim, radius, how much shows, blur, shadow), `glassRecipe()` the one in use; the Glass look's cards, groups, sheets, menus and bars are made of it with the glass effect. What goes on it -- words, pictures, controls -- is drawn after it, solid.",
+        380, 210, ["glassMaterial", "GlassShow", "GlassRecipe", "glassRecipeDark", "glassRecipeLight",
+                   "glassRecipe", "materialRadius", "materialBehind"], std3):
+  let area = place(0, dp(190))
+  fill(area, if lumaOfColor(ui.theme.window) < 128: color(26, 26, 26) else: color(214, 216, 220))
+  let ink = if lumaOfColor(ui.theme.window) < 128: color(255, 255, 255) else: color(40, 42, 46)
+  ring(float(area.x + dp(60)), float(area.y + dp(150)), float(dp(70)), float(dp(4)), ink)
+  thickLine(float(area.x + dp(250)), float(area.y + dp(10)), float(area.x + dp(350)), float(area.y + dp(170)),
+            float(dp(4)), ink)
+  let card = rect(area.x + dp(40), area.y + dp(14), dp(300), dp(160))
+  glassMaterial(card, float(dp(30)), accent = color(46, 209, 106))
+  text(card.x + dp(24), card.y + dp(18), "21.8", ui.theme.text, style(light = true, size = 3.0))
+  text(card.x + dp(24), card.y + dp(96), "AVG. SPEED:", materialMuted(), style(mono = true, bold = true))
+  text(card.x + dp(150), card.y + dp(96), "30 KM/H", ui.theme.text, style(mono = true, bold = true))
+  for i in 0 ..< 22:
+    let h = dp(6) + int(float(dp(26)) * abs(sin(float(i) * 0.5)))
+    fill(rect(card.x + dp(24) + i * dp(11), card.y + dp(146) - h, dp(6), h), color(46, 209, 106))
+opts(looks = @[lookOf("Glass, dark", lookGlass, true), lookOf("Glass", lookGlass)])
+
+example("materialcard", "materialCard, materialLabel, materialValue, onMaterial",
+        "A card of the glass material in the page's layout, as tall as what is in it (`materialCard(accent): ...`; `beginMaterialCard` takes its width, least height, corners, padding and how much shows through). Its controls are drawn on it (`onMaterial(accent): ...` for a pane of your own): in the Glass look their tracks and faces see-through, a hairline round them, and what is chosen or on in the card's accent -- the chosen segment, a switch that is on, a slider's filled part, the default button. `materialValue` writes a value in large light numerals (Suhar App Light: `style(light = true)`) with its unit smaller and muted; `materialLabel` a label in small capitals of the monospaced font, muted, its value after it or at the line's far end (`apart`); `materialMuted` is that gray.",
+        380, 260, ["materialCard", "beginMaterialCard", "endMaterialCard", "onMaterial", "onMaterialNow",
+                   "materialValue", "materialLabel", "materialMuted"], std3):
+  var cardSeg = 1
+  var cardAlerts = true
+  var cardLevel = 60
+do:
+  materialCard(color(10, 132, 255)):
+    row:
+      materialValue("1.9", "L today")
+      spring()
+      segmented(["Day", "Week"], cardSeg)
+    materialLabel("Goal", "2.5L", apart = true)
+    row:
+      toggle("Alerts", cardAlerts)
+      slider(cardLevel, 0, 100, w = dp(120))
+    row:
+      discard button("Save", isDefault = true)
+      discard button("Later")
+opts(looks = @[lookOf("Glass, dark", lookGlass, true), lookOf("Glass", lookGlass)])
 
 example("form", "Forms and fields",
         "`form` lines up labels and their controls in two columns (0: the labels as wide as the longest). On a phone the label goes above its control.",
@@ -792,6 +853,47 @@ do:
   segmented(["Day", "Week", "Month"], view2, enabled = shotEnabled)
   aim()
 opts(looks = phoneLooks, both = true)
+
+
+example("styled", "Control styles: ControlStyle, styled",
+        "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle` and `sliderStyle`; for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk` and `styledKnob` draw a face of your own control in a style.",
+        380, 130, ["ControlStyle", "Paint", "paint", "styled", "buttonStyle", "segmentStyle", "switchStyle",
+                   "sliderStyle", "styleOn", "styledFace", "styledInk", "styledKnob", "fillPaint",
+                   "styleRadius"], std3):
+  let pill = ControlStyle(face: paint(color(52, 54, 60), color(36, 38, 42)), ink: color(240, 240, 242),
+                          selected: paint(color(255, 92, 70)), radius: 999, shadow: 4,
+                          border: color(90, 92, 98), text: style(bold = true))
+  var styledOn = true
+  var styledPick = 0
+  var styledLevel = 40
+do:
+  styled(buttonStyle, pill):
+    row:
+      discard button("Play", isDefault = true)
+      discard button("Queue")
+  styled(segmentStyle, pill):
+    segmented(["Songs", "Albums", "Radio"], styledPick)
+  styled(switchStyle, pill):
+    styled(sliderStyle, pill):
+      row:
+        toggle("Shuffle", styledOn)
+        slider(styledLevel, 0, 100, w = dp(150))
+
+example("control", "control: a control of your own",
+        "For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus.",
+        320, 90, ["control"], basicNoHover):
+  var dialOn = false
+do:
+  let r = place(dp(64), dp(64))
+  let hit = control(idOf("dial"), r, arToggleButton, "Power", checked = dialOn, enabled = shotEnabled)
+  if hit.clicked: dialOn = not dialOn
+  disc(float(r.x + r.w div 2), float(r.y + r.h div 2), float(r.w div 2),
+       if hit.down: mixColor(ui.theme.face, ui.theme.text, 0.2) else: ui.theme.face)
+  ring(float(r.x + r.w div 2), float(r.y + r.h div 2), float(r.w div 2) - 1, 2,
+       if dialOn: accentColor() else: ui.theme.gray)
+  text(r.x + r.w div 2 - textWidth(nfPower) div 2, r.y + (r.h - FontH) div 2, nfPower,
+       if dialOn: accentColor() else: ui.theme.text)
+  if hit.focused: focusDots(inset(r, -2))
 
 example("menubutton", "menuButton, splitButton",
         "A button that drops a menu (`menuButton`: the index chosen, else -1), and a button with two parts (`splitButton`): the left one does the usual thing, the arrow offers the others.",
@@ -1913,6 +2015,17 @@ do:
     fill(r, ui.theme.face2)
     text(r.x + 4, r.y + 3, name, ui.theme.text)
 
+
+example("easedto", "easedTo, movingAt",
+        "A value that goes to its target in `ms` along a `Curve` (`cvCubic`, `cvBack`, `cvBounce`...), from where it is when the target changes: frames are asked for only while it moves, and with less movement asked (`reducedMotion`) it is there at once. `easedToAt` takes an id of your own -- the same id from anywhere is the same value; `movingAt(id)` says whether a value (`easedToAt`, `sprungAt` or `animatedAt`) is still on its way: draw again what moves with it, keep what does not.",
+        320, 60, ["easedTo", "easedToAt", "movingAt", "animatingAt"], std3):
+  var easedOpen = true
+do:
+  if button(if easedOpen: "&Close" else: "&Open"): easedOpen = not easedOpen
+  let w = easedTo(if easedOpen: 1.0 else: 0.15, 400, cvBack)
+  let r = place(0, 14)
+  fill(rect(r.x, r.y, int(float(r.w) * clamp(w, 0.0, 1.2)), r.h), ui.theme.select)
+
 example("appearance", "appearanceSettings",
         "The look of every app in a few rows: the color scheme, the size of everything, the size of the text, controls for a mouse or fingers, the window's frame, the title bars' buttons and the font. `app`'s `look` keeps the user's choice by itself.",
         460, 610, ["appearanceSettings", "storeAppearance", "restoreAppearance"], std3):
@@ -2956,6 +3069,58 @@ const shotTemplate = """
 <tbody>{{#lines}}<tr><td>{{name}}</td><td>{{qty}}</td><td>{{amount|n3}}</td></tr>{{/lines}}</tbody>
 <tfoot><tr><td colspan="2" align="right">Total (OMR)</td><td>{{total|n3}}</td></tr></tfoot></table>"""
 
+
+example("canvaslayer", "A canvas's still layer: layer",
+        "A part of the canvas that changes seldom -- a background, a dial's face -- drawn once into a picture of its own and put back one to one each frame (a copy, not a drawing again: `drawImage` of a picture one to one on whole pixels is copied straight in, fast at any size); its block runs again only when `version` changes. What moves is drawn after it: a frame costs what moves.",
+        380, 150, ["layer", "layerCanvas", "putLayer"], std3):
+  var faceVersion = 1
+  var needle = 0.6
+do:
+  canvas2d(ctx, 360, 130):
+    ctx.layer("face", faceVersion, back):
+      back.fillStyle = "#14161a"
+      back.fillRect(0, 0, 360, 130)
+      back.strokeStyle = "#8a8f98"
+      back.lineWidth = 2
+      for i in 0 .. 10:
+        back.beginPath()
+        back.moveTo(30 + float(i) * 30, 100)
+        back.lineTo(30 + float(i) * 30, if i mod 5 == 0: 70.0 else: 84.0)
+        back.stroke()
+    ctx.fillStyle = "#ff5c46"
+    ctx.fillRect(30 + needle * 300 - 2, 40, 4, 64)
+
+example("turned", "drawBitmapTurned",
+        "A picture drawn turned and scaled: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` -- its middle at `cx`, `cy`, `w` x `h` logical pixels, turned `angle` radians, `alpha` of it showing --, smooth at any size and angle with soft edges, drawn by the GPU where it draws the window: a record that spins, a needle, a picture growing as it opens.",
+        320, 130, ["drawBitmapTurned"], std3):
+  let disc8 = block:
+    var b = newBitmap(64, 64)
+    for y in 0 ..< 64:
+      for x in 0 ..< 64:
+        let d = sqrt(float((x - 32) * (x - 32) + (y - 32) * (y - 32)))
+        b.px[y * 64 + x] = if d > 31: 0'u32 elif d < 6: 0xFFE8E2D0'u32
+                           elif x < 32: 0xFF202226'u32 else: 0xFF3A3D44'u32
+    b
+do:
+  let r = place(0, dp(110))
+  for i in 0 .. 2:
+    drawBitmapTurned(disc8, float(r.x + dp(60) + i * dp(100)), float(r.y + r.h div 2),
+                     float(dp(50 + i * 15)), float(dp(50 + i * 15)), float(i) * 0.7)
+
+example("offscreen", "pictureOf, offscreen",
+        "What some drawing would put in `r` -- kit controls laid out there, text, shapes -- made into a picture of its own instead of shown: controls inside a picture of your own, an effect over them, a canvas's still layer. Where nothing is drawn it is clear (or `back`). Controls in it take the pointer and the keys at `r` as usual: draw the picture where they are.",
+        360, 90, ["pictureOf", "offscreen"], std3):
+  discard
+do:
+  let r = place(0, dp(70))
+  let half = rect(r.x, r.y, r.w div 2, r.h)
+  let pic = offscreen(half):
+    pushFrame(rect(half.x + dp(8), half.y + dp(8), half.w - dp(16), 0))
+    discard button("Inside a picture")
+    discard popFrame()
+  drawBitmapTurned(pic, float(r.x + r.w * 3 div 4), float(r.y + r.h div 2), float(half.w) * 0.8,
+                   float(half.h) * 0.8, -0.12, 220)
+
 example("reportview", "reportView (an HTML template: PDF, printing)",
         "Reports, invoices and lists laid out on pages, from an HTML template and data or from Nim code; shown on a gray desk with page buttons and zoom, saved as PDF or PNG, or printed.",
         520, 380, ["reportView", "reportViewPage", "reportFromHtml", "renderTemplate", "report.newReport", "report.header", "report.footer", "report.newTable", "report.addRow", "report.addTotals", "report.savePdf", "report.savePng", "report.printReport", "report.printPdf"], focus4):
@@ -3041,6 +3206,15 @@ example("nowplaying", "setNowPlaying, mediaKeys",
   for k in mediaKeys():
     if k.key == mkPlayPause: discard
 opts(noPicture = "The system draws it, outside the app.")
+
+
+example("othersessions", "mediaSessions: what the other apps play",
+        "The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes. Android: the user gives the app \"Notification access\" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.",
+        420, 80, ["mediaSessions", "MediaSession", "canSeeSessions", "askToSeeSessions", "sessionArt",
+                  "pressSession", "pressSessionAction"], std3):
+  for s in mediaSessions():
+    if s.playing and s.canPause: pressSession(s, mkPause)
+opts(noPicture = "The other apps draw them; the app reads them.")
 
 example("audioview", "audioView",
         "A sound file or a web address to play: its name (or `title`), play and pause, a position bar and the time (MP3, AAC, OGG, FLAC, WAV where the system plays them), at any `speed` (0.5 to 3, a voice keeping its pitch). `seekVideo` and `playVideo` move and start it from the app -- where a podcast was left, the media keys. It plays on when the app stops drawing it, and on Android and iOS with the app in the background.",

@@ -161,7 +161,7 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
   if my + mh > room.y + room.h - dp(12): my = max(room.y + dp(12), item.y - dp(10) - mh)
   let mx = clamp(item.x, room.x + dp(12), room.x + room.w - mw - dp(12))
   let mr = rect(mx, my + int(float(dp(10)) * (1 - e)), mw, mh)
-  if glassFx(): glassSurface(mr, float(dp(14)), th.field, lift = 8)
+  if glassFx(): glassSurface(mr, float(dp(14)), th.field, lift = 8, material = true)
   elif not frostedFace(mr, th.window, float(dp(10))):
     softShadow(mr, float(dp(10)), 6)
     roundRect(mr, float(dp(10)), th.window)

@@ -513,6 +513,11 @@ proc deflateBlocks(w: var BitWriter; data: openArray[byte]; level: int; final: b
   var pendDist = 0
   var havePend = false
   while i < n:
+    # (a block full: written; checked before each step -- a step adds at most one symbol, and
+    # one that finds a longer match a byte on goes round again at once)
+    if nsyms >= BlockSyms - 2:
+      w.flushBlock(symBuf.toOpenArray(0, nsyms - 1), false)
+      nsyms = 0
     longest(i)
     var l = bestLen
     let dd = bestDist
@@ -551,9 +556,6 @@ proc deflateBlocks(w: var BitWriter; data: openArray[byte]; level: int; final: b
       symAdd uint32(data[i])
       insert(i)
       inc i
-    if nsyms >= BlockSyms - 2:
-      w.flushBlock(symBuf.toOpenArray(0, nsyms - 1), false)
-      nsyms = 0
   if havePend:
     symAdd 0x8000_0000'u32 or (uint32(pendLen) shl 16) or uint32(pendDist - 1)
   w.flushBlock(symBuf.toOpenArray(0, nsyms - 1), final)

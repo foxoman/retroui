@@ -210,6 +210,27 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   followSystemColors()           # (a phone in its dark theme: dark from the first frame)
   discard lookChanged()          # (what was brought back is no change)
 
+proc setLook*(look: UiLook) =
+  ## Switch to `look` now, in its own colors (`lookSchemes`), as light or dark as the colors
+  ## were -- or, with `systemColors`, as the system is. `uiLook` and the colors change together,
+  ## and the next frame is drawn in them; the user's choice of look is not touched (`app`'s
+  ## `look` keeps only what the user changes).
+  uiLook = look
+  let (l, d) = lookSchemes(look)
+  let dark = if systemColors and not existsEnv("RETRO_THEME"): systemDarkMode()
+             else: themeIsDark(ui.theme)
+  ui.theme = if dark: d else: l
+  invalidate()
+
+proc setLook*(look: UiLook; dark: bool) =
+  ## Switch to `look` now in its dark colors or its light ones, whatever the system's are: the
+  ## colors no longer follow the system (`systemColors` false) -- an app that chose them.
+  systemColors = false
+  uiLook = look
+  let (l, d) = lookSchemes(look)
+  ui.theme = if dark: d else: l
+  invalidate()
+
 proc appFrameDone*() =
   ## Called after each of `app`'s frames: keeps the look (the `look`
   ## settings of `openApp`) when the user changed it in the frame; the colors light or dark as

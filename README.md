@@ -2115,7 +2115,11 @@ app "Canvas", 420, 320:
   `textAlign`, `textBaseline` (the built-in Sans, Bold and Mono; Arabic
   is shaped).
 - **Pictures:** `drawImage` (any `Bitmap`: loaded PNG / JPEG, another
-  canvas), `getImageData`, `putImageData`, `createImageData`.
+  canvas), `getImageData`, `putImageData`, `createImageData`. A picture one
+  to one on whole pixels is copied straight in (990 x 312 in a millisecond).
+- **Still layers:** `ctx.layer("face", version, back): ...` draws a part that
+  changes seldom once, into a picture of its own, and puts it back one to one
+  each frame; what moves is drawn after it, so a frame costs what moves.
 - **Input:** `ctx.input` has the pointer, buttons, fingers, the wheel and
   keys in the canvas's coordinates; `isPointInPath` / `isPointInStroke`
   tell which shape is under them — for diagrams, games, signature pads.
@@ -2128,6 +2132,10 @@ app "Canvas", 420, 320:
 
 `canvas(w, h)` is the simpler, faster alternative for pixel-exact 3.1
 drawing (`fill`, `box`, `line`, `text`, `disc`, `polygon`…).
+`drawBitmapTurned(b, cx, cy, w, h, angle)` draws a picture turned and scaled
+(smooth, on the GPU where it draws the window), and `offscreen(r): ...` makes
+what kit controls and drawing put in `r` a picture of its own, for an effect
+over them or a layer.
 
 ## Mail
 
@@ -3191,6 +3199,13 @@ moment it is made, as Android 12 and later want), on iOS with
 and `videoFrames` read a video's pictures; `beginVideo`, `addFrame` and
 `finish` write an MP4.
 
+What the other apps play is `mediaSessions()` (`retroui/mediasession`): each
+app's title, artist, album, where it is, whether it plays, and its buttons --
+`pressSession(s, mkPlayPause)`, `pressSessionAction`, `sessionArt`. On
+Android the user gives the app "Notification access" once (`canSeeSessions`,
+`askToSeeSessions`; retroapk adds the listener); on Linux and BSD it reads the
+MPRIS players.
+
 **The system's media controls** (`retroui/mediasession`): what the app
 plays shows on the lock screen, the notification shade, the taskbar's
 media flyout, the menu bar's Now Playing or the desktop's media applet,
@@ -3273,6 +3288,31 @@ window (phones, the browser, a screen without a desktop) it is a dialog
 over the app. Where the system draws no title bar (phones, Wayland
 without server-side frames, the screen driver), `captionBar` draws the
 3.1 one.
+
+## Windows that float
+
+`retroui/floating` makes the app's window a small one of its own -- a
+player in a pill, a clock, a note that stays in sight:
+
+```nim
+import retroui, retroui/floating
+app "Clock", 240, 96:
+  setBareWindow(true)                  # no title bar, no padding
+  if not floatingWindow() and canFloat(): discard setFloatingWindow(true, 240, 96)
+  glassMaterial(rect(0, 0, ui.w, ui.h), show = gsSolid)
+  materialValue(now().format("HH:mm"))
+```
+
+`setFloatingWindow` floats it over the other apps: on Android a window over
+them (the user allows "Display over other apps" once: `canFloat`,
+`askToFloat`; `retroapk --overlay`, added by itself), the app's activity
+behind; on a desktop kept above the others, without a frame. A press
+beside the app's controls drags it. `setFloatingSize` grows or shrinks it
+without its picture, so nothing is shown stretched; `setFloatOnly` keeps
+the app a floating window (`retroapk --float-only`: its activity is never
+seen). `setTransparentWindow` makes the window clear where the app draws
+nothing: Android, Wayland, Windows, macOS, and X11 with a compositor (asked
+before the window opens).
 
 ## The system's features
 

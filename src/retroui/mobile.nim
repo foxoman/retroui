@@ -1827,6 +1827,7 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
     else: roundRect(cell, rad, mobileStyle.group)
   elif glossLook(): roundRect(cell, rad, if onDarkWindow(): th.field else: color(247, 247, 247))   # (an off-white, as then)
   elif matteLook(): discard
+  elif glassFx() and modernGlass(): glassMaterial(cell, rad, show = gsSolid, lift = 0)
   elif glassLook(): glassPlate(cell, rad, th.field)
   else: fill(cell, th.field)
   tableGroups.add (id, cell, 0, st.aux2, ui.m.gap, footer, editing, reorder and editing)
@@ -2193,7 +2194,7 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     let was = layer()
     setLayer(LayerPopup)
     let lr = rect(r.x, clamp(ui.my - r.h div 2, g.y - r.h div 2, g.y + g.h - r.h div 2), r.w, r.h)
-    if glassFx(): glassSurface(lr, tableRadius(), th.field, 8)
+    if glassFx(): glassSurface(lr, tableRadius(), th.field, 8, material = true)
     else:
       softShadow(lr, tableRadius(), 6)
       roundRect(lr, tableRadius(), th.field)

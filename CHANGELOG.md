@@ -1,5 +1,76 @@
 # Changes
 
+## 0.86.0
+
+- **The glass material**: `glassMaterial(r, radius, accent, show)` draws a pane of frosted glass
+  that is mostly itself -- one flat body, a band of light along it from its lower left to its
+  upper right, the accent glowing up from under its foot, a fine grain fixed to each pixel (no
+  shimmer), a hairline rim lit at its upper left and lower right, squircle corners. `show`:
+  `gsClear` (a quarter to a third of what is behind, hardly blurred), `gsFrosted` (about half,
+  blurred), `gsSolid`. On a light page it is milky with a soft shadow under it. Its numbers are
+  `glassRecipeDark` and `glassRecipeLight` (`GlassRecipe`), yours to change. Its still parts are
+  one picture per size and accent, made once.
+  - `materialCard(accent): ...` a card of it in the layout; `onMaterial(accent): ...` the
+    controls on a pane of your own: in the Glass look their tracks and faces see-through, what
+    is chosen or on in the accent (segmented, toggle, slider, the default button).
+  - `materialValue("21.8", "km/h")`: large light numerals and a muted unit; `materialLabel("Avg.
+    speed:", "30 km/h")`: small capitals of the monospaced font, muted, the value after it.
+  - With the glass effect, the Glass look's cards, groups, sheets, menus, the floating tab bar
+    and the lists' lifted rows are made of it (its knobs and small buttons stay lens glass).
+  - `backdropBlur(..., squircle = true)`: a blur with squircle corners.
+- **Suhar App Light**: Suhar App's light cut, for large numbers (`style(light = true)`), made
+  from Suhar's variable font (`tools/gensuharlight.py`). 110 KB, unpacked when first used.
+- **Control styles**: `ControlStyle` draws a kind of control your way -- its face (`Paint`: one
+  color or shaded), under the pointer, held, chosen, its knob, its label's color and style, a
+  line round it, its corners, a shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle`,
+  `sliderStyle`; for a block with `styled(buttonStyle, pill): ...`.
+- **A control of your own**: `control(id, r, role, label)` gives the pointer, a click or a tap,
+  the keyboard's focus (Tab reaches it), Space and Enter (Enter its own while it has the focus,
+  not the default button's), and a screen reader's node.
+- **Eased values**: `easedTo(target, ms, curve)` and `easedToAt(id, ...)` go along a curve,
+  asking for frames only while they move, at once with less movement asked; `movingAt(id)` says
+  whether one is still on its way.
+- **Canvases and pictures**:
+  - a canvas's still layer: `ctx.layer("face", version, back): ...` is drawn once and put back
+    one to one each frame;
+  - `drawImage` of a picture one to one on whole pixels is copied straight in: 990 x 312 in
+    1 ms (it took 11);
+  - `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)`: a picture turned and scaled, smooth, on
+    the GPU where it draws the window;
+  - `pictureOf(r, body)` / `offscreen(r): ...`: what kit controls and drawing would put in `r`,
+    made into a picture instead of shown.
+- **Windows that float and windows you see through** (`retroui/floating`):
+  - `setTransparentWindow`: the window clear where the app draws nothing; the GPU keeps the
+    frame's alpha, the CPU makes it. Android, Wayland, Windows (a layered window), macOS; X11
+    with a compositor, asked before the window opens;
+  - `setFloatingWindow`: on Android a window over the other apps ("Display over other apps":
+    `canFloat`, `askToFloat`), the app's activity behind; on a desktop kept above the others
+    without a frame (`setWindowAbove`). A press beside the app's controls drags it;
+  - `setFloatingSize`: the floating window grows or shrinks without its picture: nothing shown
+    stretched; `setFloatOnly`: the app is only a floating window;
+  - `retroapk --overlay` (added by itself when the code floats), `--float-only` (an activity no
+    one sees).
+- **What the other apps play**: `mediaSessions()` -- each app's title, artist, album, where it
+  is, whether it plays, its buttons; `pressSession`, `pressSessionAction`, `sessionArt`. Android
+  (the user gives "Notification access": `canSeeSessions`, `askToSeeSessions`; `retroapk
+  --media-sessions`, added by itself) and Linux (MPRIS).
+- **A bare window**: `setBareWindow(true)` -- no title bar of the kit's, no padding, and
+  `remainingH` the height truly left; at any time.
+- **`setLook(look)`** switches the look and its colors together; `setLook(look, dark)` keeps them
+  dark or light whatever the system says.
+- **Fixed**:
+  - a size the app sets in `ui.m` (`ui.m.pad = 0`) stays set when the window's size changes;
+  - an app with its own frame loop that never calls `captionBar` gets no empty band for a title
+    bar (Android);
+  - `remainingH` is never more than the window has;
+  - in a row, a `space` after a `spring` is kept at the row's end, and two springs round a
+    label put it in the middle; `space(16, scaled = true)` counts in design pixels as `col` does;
+  - saving a PNG (and anything compressed with `zlibCompressLevel` at level 4 or more) could, on
+    rare pictures, write past the end of its buffer and crash the app.
+- **The Gallery**: Forms & Code has five new pages -- Glass (the material, dark and light, four
+  cards rebuilt in the kit's own words), Styles, Pictures, Bare window, Media.
+- Retro Music 2.1.7, Retro Mail 1.5.7, Retro DNS 1.9.7, Retro Tasks 1.0.6, the Gallery 0.86.0.
+
 ## 0.85.0
 
 - **The kit's site, made with the kit**: [foxoman.github.io/retroui](https://foxoman.github.io/retroui/)

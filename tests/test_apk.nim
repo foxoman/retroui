@@ -416,5 +416,12 @@ block permissionsFromCode:
   doAssert "FOREGROUND_SERVICE_MEDIA_PLAYBACK" in names and "READ_MEDIA_AUDIO" in names, $names
   doAssert "CAMERA" in names, "Nim 2.2's names too: " & $names
   doAssert "POST_NOTIFICATIONS" notin names, "notifyLater is not notify: " & $names
+  # (a window over the other apps, the other apps' media sessions: 0.86)
+  writeFile(dir / "@pretroui@sfloating.nim.c", "void setFloatingWindow_u7__OOZsrcZretrouiZfloating(void) {}\n")
+  writeFile(dir / "@pretroui@smediasession.nim.c", "void mediaSessions_u9__OOZsrcZretrouiZmediasession(void) {}\n")
+  names.setLen(0)
+  for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
+  doAssert "SYSTEM_ALERT_WINDOW" in names, "a floating window: " & $names
+  doAssert "BIND_NOTIFICATION_LISTENER_SERVICE" in names, "the sessions' listener: " & $names
   removeDir(dir)
 echo "apk: permissions from the code ok"

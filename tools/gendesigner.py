@@ -77,6 +77,10 @@ STD = {
                        "openAtLogin", "setOpenAtLogin", "requestAttention", "online",
                        "systemLanguage", "battery", "revealFile", "psOk", "psWaiting"},
     "retroui/secrets": {"saveSecret", "loadSecret", "deleteSecret"},
+    # (the window itself: the designer never floats or clears its own)
+    "retroui/floating": {"floatingWindow", "canFloat", "askToFloat", "setFloatingWindow",
+                         "setFloatingSize", "setFloatOnly", "moveFloatingWindow",
+                         "setTransparentWindow", "transparentWindow", "setWindowAbove"},
     "retroui/textengine": {"FontGlyph", "withFeature", "fontGlyphs"},
     "retroui/update": {"checkForUpdate", "downloadUpdate", "installUpdate", "restartApp"},
     # (movement: values that move, not controls to drop)

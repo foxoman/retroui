@@ -92,7 +92,7 @@ const kitFonts = ["FreeSans.ttf.z", "FreeSansBold.ttf.z", "FreeSansOblique.ttf.z
   "FreeMonoBoldOblique.ttf.z", "LICENSE-FreeFont.txt",
   "SuharApp.ttf.z", "SuharAppBold.ttf.z", "SuharAppItalic.ttf.z", "SuharAppBoldItalic.ttf.z",
   "SuharAppRead.ttf.z", "SuharAppReadBold.ttf.z", "SuharAppReadItalic.ttf.z",
-  "SuharAppReadBoldItalic.ttf.z", "LICENSE-Suhar.txt"]
+  "SuharAppReadBoldItalic.ttf.z", "SuharAppLight.ttf.z", "LICENSE-Suhar.txt"]
   ## (Suhar App, the interface's font, and FreeFont for what it has not drawn)
 
 proc embedded(): seq[(string, string)] {.compileTime.} =

@@ -251,7 +251,7 @@ or put several in a `row:` inside the `field`. `field("")` lines a control
 up under the others. When the row is narrower than the captions plus about
 200 pixels (a phone), each caption goes above its control.
 
-## 6. Controls (docs/controls.md has all 528, with pictures)
+## 6. Controls (docs/controls.md has all 559, with pictures)
 
 Text: `label`, `paragraph`, `heading`, `styledText`, `link`, `badge`, `icon`, `iconLabel`, `image`, `tooltip`.
 Buttons: `button`, `segmented`, `menuButton`, `splitButton`, `buttonRow`.
@@ -327,7 +327,20 @@ app "Staff", 520, 420:
   `staggered(i)`, `fixedSteps(10, running = playing)` (`.n` steps, `.alpha`),
   `played(open, [tween(0, 90, 400, cvExpo), tween(0, 1, 250, cvBack)])` (timed
   steps one after another -- back when `open` turns false; `together`, `loop`),
-  `travelled(r, key)` (a box flying across the window: a card into its dialog).
+  `travelled(r, key)` (a box flying across the window: a card into its dialog),
+  `easedTo(target, 400, cvBack)` (a value along a curve; `easedToAt(id, ...)` by an id of
+  your own, the same from anywhere; `movingAt(id)` true while one is on its way -- draw again
+  what moves with it, keep what does not). All of them ask for frames only while they move and
+  are at their end at once with less movement asked (`reducedMotion`).
+- Controls of your own: `let hit = control(idOf("dial"), r, arSlider, "Volume", $vol)` --
+  the pointer, a click or a tap, the focus (Tab reaches it), Space and Enter (Enter its own
+  while focused: a default button leaves it), a screen reader's node; draw it after by what `hit` says, `focusDots` round it with the focus, its own keys
+  with `keyHit` while `hit.focused`. Never write `interact` + `accessNode` by hand for this.
+- Control styles: `buttonStyle = ControlStyle(face: paint(top, foot), ink: white, selected:
+  paint(red), radius: 999, shadow: 4)` (also `segmentStyle`, `switchStyle`, `sliderStyle`)
+  draws every button your way; `styled(buttonStyle, pill): button("Play")` only a block's. A
+  style whose `face` has no color is off (the look draws). Prefer this to drawing a button by
+  hand: keys, focus and screen readers stay the kit's.
   Frames only while something moves; at the end at once with less movement.
 - `appeared(r, key = item.id)`: true the frame a box comes into sight (load a
   list's pictures only then); `resized(r)`: laid out at another size.
@@ -438,7 +451,11 @@ app "Staff", 520, 420:
   frame (its `VideoEvent`: playing, `ended` in the frame it ended, position,
   length), `setPlayerVolume("music", 0.7)`, `setPlayerEqualizer("music", gains)`
   (10 bands, `EqualizerBands`; `playerEqualizer()` says if there is one); with
-  `setNowPlaying` and `mediaKeys()` for the lock screen. The phone's music:
+  `setNowPlaying` and `mediaKeys()` for the lock screen. What the OTHER apps play:
+  `mediaSessions()` (each one's `title`, `artist`, `positionMs`, `playing`, `canNext`...,
+  `actions`; ask once a second), `pressSession(s, mkPlayPause)`, `pressSessionAction(s, id)`,
+  `sessionArt(s)` -- Android (`canSeeSessions()`, else `askToSeeSessions()`: the user gives
+  "Notification access"; retroapk adds the listener) and Linux (MPRIS). The phone's music:
   `musicAccess()` / `askMusicAccess()` (Android asks the user), `musicFolders()`;
   each file's tags and cover with `retroui/audiotags` (`readAudioTags(path)`), on
   a `job` for a library. Its event's
@@ -898,6 +915,32 @@ costs what its visible rows cost.
   program Alt and a letter and F10 (bash, mc). Arabic and Hebrew show as they are read
   (`term.bidi`, true; `shownText(row)`); `term.boldBright` (bold in the bright colors, a
   PC's), `term.boldText` (every letter bold); Shift+PgUp/PgDn scroll back.
+- The glass material (a dark frosted card that is mostly itself -- body, a band of light, the
+  accent's glow from its foot, a fixed grain, a hairline rim, squircle corners):
+  `glassMaterial(r, radius, accent = green, show = gsFrosted)` (`gsClear`, `gsSolid`);
+  `materialCard(accent): ...` a card of it in the layout (`beginMaterialCard(accent, show, w,
+  h, radius, pad)`); `onMaterial(accent): ...` the controls on a pane of your own (see-through
+  tracks, the chosen part in the accent); `materialValue("21.8", "km/h")` and
+  `materialLabel("Avg. speed:", "30 km/h", apart = false)` for its words; numbers in
+  `glassRecipeDark` / `glassRecipeLight` (change them before drawing). `style(light = true)`
+  is Suhar App Light (large numbers). With the glass effect the Glass look's cards, groups,
+  sheets, menus and bars are made of it.
+- Pictures: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` (turned and scaled, smooth, the
+  GPU's where it draws); `let pic = offscreen(r): button("Play")` makes what kit drawing puts
+  in `r` a picture (clear where nothing is; the controls still take clicks at `r`); a canvas's
+  still part: `ctx.layer("face", version, back): back.fillRect(...)` drawn once, put back one to
+  one each frame -- what moves is drawn on `ctx` after it. `ctx.drawImage(b, x, y)` one to one
+  on whole pixels is a straight copy (fast); scaled or turned it samples.
+- A widget-like app: `setBareWindow(true)` (no title bar of the kit's, `Pad` 0, `remainingH`
+  what is truly left); `import retroui/floating`: `setTransparentWindow(true)` (clear where
+  nothing is drawn: paint what is solid yourself, use `gsSolid` glass there),
+  `setFloatingWindow(true, w, h, roomW, roomH)` (Android: over the other apps -- check
+  `canFloat()`, else `askToFloat()`; desktops: kept above, no frame; a press beside the
+  controls drags it), `setFloatingSize(w, h)` (no stretched frame: the picture is `roomW` x
+  `roomH` from the start), `setFloatOnly(true)`. APK: `retroapk --overlay` (added by itself),
+  `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`.
+- `setLook(lookGlass)` switches look and colors together; `setLook(lookGlass, dark = true)`
+  fixes them dark (systemColors off). Don't assign `ui.theme` from `lookSchemes` by hand.
 - Surfaces: `surface frostedSurface(): ...` -- a panel that blurs what is under it
   (a photo, a map), rounded and shadowed, what is in it kept in its corners;
   `Surface(blur, face, corner, shadow, border, pad)` for another (a card that
@@ -1063,7 +1106,14 @@ with much less memory. Details per OS in BUILDING.md.
 - Guessing a parameter name: check the signature in the source or docs.
 - Drawing a button, a panel or a number box by hand to change its colour,
   its text or its height: it loses the keyboard, the focus ring and the
-  screen reader. Use the control's options (section 8, docs/customizing.md).
+  screen reader. Use the control's options (section 8, docs/customizing.md),
+  a `ControlStyle` (`styled(buttonStyle, s): ...`), or `control(id, r, role,
+  label)` for one that is truly your own.
+- Setting `ui.m.pad = 0` every frame to fill the window, and sizing content
+  from the window to set the window's size from it: use `setBareWindow(true)`
+  once, and size the window from what the content needs, not from `ui.w`.
+- `drawImage` of a whole canvas-sized picture every frame to keep a still
+  background: use `ctx.layer(...)` (drawn once, copied after).
 - A shortcut written only in `menuItem(..., "Ctrl+S")`: it is a label; handle it
   with `hotkeyPressed("Ctrl+S")`.
 - Passing `RetroCredit` to `aboutBox`: it is there already (it would show twice).

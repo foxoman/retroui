@@ -97,7 +97,15 @@ shadow and corners on sliders -- and Phone (`retroui/mobile`): a navigation bar,
 wheels for a size, a day and a time, rows of mail with Archive and Delete behind them, a
 number with - and +, page dots, an action sheet, a bottom sheet of filters and a popover,
 round buttons, message bubbles, clocks by day and by night, app icons with a badge and the
-textures drawn in code. The Jobs page shows one slow load shared by
+textures drawn in code -- Glass: the glass material dark and light, clear, frosted
+or solid, its band and glow on sliders, four cards made of it (a ride's speed, a
+recording, water drunk in a week, the next trains) and the kit's own controls on it --
+Styles: control styles for a block and for the whole app, a dial of one's own made with
+`control`, values eased along three curves -- Pictures: a canvas's still layer drawn once,
+records turned and scaled, a button made into a picture -- Bare window: the window bare,
+clear, floating over the other apps (taller without being stretched), the look switched
+with `setLook`, the height truly left -- and Media: what the other apps play, with their
+buttons. The Jobs page shows one slow load shared by
 two views (`retroui/queries`). The Guidelines page has the parts the
 [interface guidelines](../docs/hig.md) ask for side by side: a check box
 that says "some are", a spin box that wraps, a type size with its list,

@@ -527,9 +527,10 @@ block glassEffectTabBar:
     for x in probe.x ..< probe.x + probe.w:
       let p = px(x, y)
       let (r, g) = (int((p shr 16) and 255), int((p shr 8) and 255))
-      if r > g + 25: inc seen
+      # (the light material is milky, 0.86: the red a pink there -- its own body is r = g)
+      if r > g + 15: inc seen
       if r > 200 and g < 50: inc plainRed
-  doAssert redR.y + redR.h > capTop and seen > probe.w * probe.h div 3 and plainRed == 0,
+  doAssert redR.y + redR.h > capTop and seen > probe.w * probe.h div 2 and plainRed == 0,
         "what is under the capsule shows through it, blurred and lightened -- glass"
   # (a tap on the capsule over the button: the tab bar's, not the button's)
   let before = clicks

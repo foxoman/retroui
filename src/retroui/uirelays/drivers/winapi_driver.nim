@@ -586,6 +586,16 @@ else:
   proc SetWindowLongPtrW(hWnd: HWND; index: int32; value: int): int
     {.stdcall, dynlib: "user32", importc: "SetWindowLongW".}
 
+type WinSize {.bycopy.} = object
+  cx, cy: int32
+
+proc UpdateLayeredWindow(hWnd: HWND; dst: HDC; pos: ptr WINAPIPOINT; size: ptr WinSize;
+                         src: HDC; srcPos: ptr WINAPIPOINT; key: COLORREF;
+                         blend: ptr BlendFunction; flags: DWORD): BOOL
+  {.stdcall, dynlib: "user32", importc.}
+
+var gClear = false   ## the window shows what is behind it: a layered window, its pixels' alpha
+
 # ---- Helpers ----
 
 proc rgb(c: screen.Color): COLORREF {.inline.} =
@@ -1795,6 +1805,16 @@ proc dirty(x, y, w, h: int) =
     gDirty.bottom = max(gDirty.bottom, r.bottom)
 
 proc winRefresh() =
+  if gClear and gBackDC != nil:
+    # (a layered window: all of it handed to the system with its alpha)
+    discard GdiFlush()
+    var size = WinSize(cx: gWidth, cy: gHeight)
+    var src = WINAPIPOINT()
+    var blend = BlendFunction(operation: 0, flags: 0, alpha: 255, format: 1)  # AC_SRC_ALPHA
+    discard UpdateLayeredWindow(gHwnd, nil, nil, addr size, gBackDC, addr src, 0, addr blend, 2)
+    gDirty = WINAPIRECT()
+    gDirtyAll = false
+    return
   # (only what changed is copied to the window: a caret's blink is a few
   # pixels, not the whole window)
   if gDirtyAll or gDirty.right <= gDirty.left or gDirty.bottom <= gDirty.top:
@@ -1806,7 +1826,7 @@ proc winRefresh() =
   discard UpdateWindow(gHwnd)
 
 proc winLockSurface(w, h: int): ptr UncheckedArray[uint32] =
-  if gGpu or gBackBits == nil or w != gWidth.int or h != gHeight.int: return nil
+  if gGpu or gClear or gBackBits == nil or w != gWidth.int or h != gHeight.int: return nil
   discard GdiFlush()      # (GDI's own drawing on it finished first)
   gBackBits
 
@@ -1852,6 +1872,19 @@ proc winPutRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
   bmi.bmiHeader.biPlanes = 1
   bmi.bmiHeader.biBitCount = 32
   bmi.bmiHeader.biCompression = BI_RGB
+  if gClear and gBackBits != nil and not scaleImage:
+    # (a layered window: its pixels put as they are, their alpha kept -- opaque ones made so)
+    discard GdiFlush()
+    let x0 = max(0, dst.x)
+    let y0 = max(0, dst.y)
+    let x1 = min(min(dst.x + w, dst.x + dst.w), gWidth.int)
+    let y1 = min(min(dst.y + h, dst.y + dst.h), gHeight.int)
+    let opaque = format != RGBAFormat.argbPremultiplied
+    for y in y0 ..< y1:
+      for x in x0 ..< x1:
+        let p = pixels[(y - dst.y) * w + x - dst.x]
+        gBackBits[y * gWidth.int + x] = if opaque: p or 0xFF000000'u32 else: p
+    return true
   if format == RGBAFormat.argbPremultiplied:
     let dc = CreateCompatibleDC(gBackDC)
     if dc == nil: return false
@@ -2920,7 +2953,19 @@ proc initWinapiDriver*() =
     saveState: winSaveState, restoreState: winRestoreState,
     setClipRect: winSetClipRect, setCursor: winSetCursor,
     pointerHeight: winPointerHeight,
-    setWindowTitle: winSetWindowTitle)
+    setWindowTitle: winSetWindowTitle,
+    setTransparent: proc (on: bool): bool =
+      # (a layered window: drawn whole with its alpha, `winRefresh`; by the CPU)
+      if gHwnd == nil or gGpu and on: return false
+      let ex = GetWindowLongPtrW(gHwnd, -20)                        # GWL_EXSTYLE
+      discard SetWindowLongPtrW(gHwnd, -20, if on: ex or 0x80000 else: ex and not 0x80000)
+      gClear = on
+      if not on: discard InvalidateRect(gHwnd, nil, 0)
+      true,
+    setAbove: proc (on: bool): bool =
+      if gHwnd == nil: return false
+      # (HWND_TOPMOST -1 / HWND_NOTOPMOST -2; SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE)
+      SetWindowPos(gHwnd, cast[HWND](if on: -1 else: -2), 0, 0, 0, 0, 0x2 or 0x1 or 0x10) != 0)
   frameRelays = FrameRelays(
     setSystemFrame: winSetSystemFrame, dragWindow: winDragWindow,
     setMaximized: winSetMaximized, maximized: winMaximized,

@@ -1,6 +1,6 @@
 # Retro Nim UI: a study of its syntax
 
-By Sultan Al Isaiee ([@foxoman](https://github.com/foxoman)), for Retro Nim UI 0.85.0.
+By Sultan Al Isaiee ([@foxoman](https://github.com/foxoman)), for Retro Nim UI 0.86.0.
 
 The syntax is immediate mode written as plain Nim: a window is a block that runs every frame, a control is a proc call, its result is the event, and your own variables are the state. That one choice removes callbacks, widget objects and data binding, the three things that make most UI code hard to follow.
 
@@ -784,7 +784,9 @@ Every text a control shows is looked up in the language set by `setUiLanguage`, 
 
 Every size in the code is design pixels: `row([80, -1])`, `dp(16)` for your own drawing, a dialog's width (see Widths in a row). An app that runs its own loop calls `openApp`, `while beginFrame(): ...`, `endFrame()` and `closeApp()` itself; How it is built shows the five calls, and they draw the same window as `app`.
 
-A new control almost never adds a shape: it is an action, a binding or an event object, so learning one control teaches the others. The reference documents 528 controls in [docs/controls.md](controls.md), each with its pictures; they all follow these forms.
+An app that draws most of itself keeps the same forms. `setBareWindow()` gives it the whole window, no padding and no title bar's room; `control(idOf("dial"), r, arButton, "Volume")` makes its own drawing a control, with the clicks, the focus, Tab, Space and Enter, and a name for a screen reader, and gives back the same `Hit` the kit's controls use; `styled(buttonStyle, myStyle): ...` draws the kit's buttons, segments, switches and sliders in its own colors for the block, and `materialCard(accent): ...` puts a block on a card of the glass material, its controls in that accent.
+
+A new control almost never adds a shape: it is an action, a binding or an event object, so learning one control teaches the others. The reference documents 559 controls in [docs/controls.md](controls.md), each with its pictures; they all follow these forms.
 
 ## How it is built
 

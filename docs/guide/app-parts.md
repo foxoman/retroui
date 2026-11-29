@@ -132,7 +132,8 @@ besides the app's also gets the close button (`captionButtons`).
 Desktops with the 3.1 frame on (`setClassicFrame`): the title bar
 inside the sizing border, its control-menu box, its minimize, maximize
 and close buttons. `app` calls it every frame; with the system's frame
-it draws nothing.
+it draws nothing. An app with its own frame loop that never calls it gets no room for a
+title bar (`ui.captionLeft`).
 
 ## windowBox, inert, showMenu, hideMenu
 
@@ -912,6 +913,64 @@ proc layoutOrigin*(): (int, int)
 The top left corner of the row or column being laid out (where it is
 now: scrolled with its page).
 
+## easedTo, movingAt
+
+A value that goes to its target in `ms` along a `Curve` (`cvCubic`, `cvBack`, `cvBounce`...), from where it is when the target changes: frames are asked for only while it moves, and with less movement asked (`reducedMotion`) it is there at once. `easedToAt` takes an id of your own -- the same id from anywhere is the same value; `movingAt(id)` says whether a value (`easedToAt`, `sprungAt` or `animatedAt`) is still on its way: draw again what moves with it, keep what does not.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![easedTo, movingAt, normal](../controls/easedto-normal.png) | ![easedTo, movingAt, touch screen](../controls/easedto-touch-screen.png) | ![easedTo, movingAt, dark scheme](../controls/easedto-dark-scheme.png) |
+
+```nim
+var easedOpen = true
+
+if button(if easedOpen:
+  "&Close"
+else:
+  "&Open"):
+  easedOpen = not easedOpen
+let w = easedTo(if easedOpen:
+  1.0
+else:
+  0.15, 400, cvBack)
+let r = place(0, 14)
+fill(rect(r.x, r.y, int(float(r.w) * clamp(w, 0.0, 1.2)), r.h), ui.theme.select)
+```
+
+**API**
+
+```nim
+template easedTo*(target: float; ms = 250; curve = cvCubic; side = easeEnd; key = "";
+                  start = NaN): float
+```
+
+`target`, reached in `ms` milliseconds along `curve` (`Curve`: `cvCubic`, `cvBack`,
+`cvBounce`...): when it changes, the value goes from where it is to it. Frames are asked
+for only while it moves; with less movement asked (`reducedMotion`) it is there at once.
+The first time it is `target` at once, or goes there from `start`. Each call is its own
+value, by where it is in the code (and `key`); `easedToAt` takes an id of your own.
+
+```nim
+proc easedToAt*(id: Id; target: float; ms = 250; curve = cvCubic; side = easeEnd;
+                start = NaN): float
+```
+
+`easedTo` for a value of your own id (`idOf("knob")`): the same id from anywhere in the
+code is the same value.
+
+```nim
+proc movingAt*(id: Id): bool
+```
+
+A value of id `id` -- `easedToAt`, `sprungAt` or `animatedAt` -- is still on its way: draw
+what moves with it again (a canvas's layer), keep what does not.
+
+```nim
+proc animatingAt*(id: Id): bool
+```
+
+The value `animatedAt(id, ...)` moves is still on its way (a frame more is coming).
+
 ## appearanceSettings
 
 The look of every app in a few rows: the color scheme, the size of everything, the size of the text, controls for a mouse or fingers, the window's frame, the title bars' buttons and the font. `app`'s `look` keeps the user's choice by itself.
@@ -1123,7 +1182,8 @@ besides the app's also gets the close button (`captionButtons`).
 Desktops with the 3.1 frame on (`setClassicFrame`): the title bar
 inside the sizing border, its control-menu box, its minimize, maximize
 and close buttons. `app` calls it every frame; with the system's frame
-it draws nothing.
+it draws nothing. An app with its own frame loop that never calls it gets no room for a
+title bar (`ui.captionLeft`).
 
 ---
 

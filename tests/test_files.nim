@@ -540,6 +540,23 @@ block deflateMatchesAtAnyOffset:
         data[i] = if i mod 37 < 20: byte(i mod 7) else: byte(r.rand(255))
       doAssert zlibDecompress(zlibCompressLevel(data, level)) == data
 
+block deflateLongerMatchesOneByteOn:
+  # (text whose match a byte on is longer, again and again -- copies of a run's tails, each
+  # longer than the last, then the run: each such step went round again before the block was
+  # checked for room, and once at a block's end wrote past it (a PNG of the guide, 0.86); the
+  # address sanitizer saw it with this text)
+  var r = initRand(1)
+  var data: seq[byte]
+  for rep in 0 ..< 3000:
+    var run = newSeq[byte](300)
+    for b in run.mitems: b = byte(r.rand(255))
+    for k in 1 .. 25:
+      for j in k ..< min(300, 11 * k): data.add run[j]
+      data.add byte(r.rand(255))
+    for b in run: data.add b
+  for level in [6, 9]:
+    doAssert zlibDecompress(zlibCompressLevel(data, level)) == data
+
 block zipCannotWriteOutsideItsFolder:
   for evil in ["../evil.txt", "/tmp/evil.txt", "a/../../evil.txt", "C:\\evil.txt"]:
     var z = newZipWriter()

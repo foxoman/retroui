@@ -87,6 +87,8 @@ proc cCreateWindow(w, h: cint; outW, outH, outScaleX, outScaleY: ptr cint)
 proc cGetWindowLayout(outW, outH, outScaleX, outScaleY: ptr cint)
   {.importc: "cocoa_getWindowLayout", cdecl.}
 proc cRefresh() {.importc: "cocoa_refresh", cdecl.}
+proc cSetClear(on: cint): cint {.importc: "cocoa_setClear", cdecl.}
+proc cSetAbove(on: cint): cint {.importc: "cocoa_setAbove", cdecl.}
 proc cPollEvent(ev: ptr NEEvent): cint {.importc: "cocoa_pollEvent", cdecl.}
 proc cWaitEvent(ev: ptr NEEvent; timeoutMs: cint): cint {.importc: "cocoa_waitEvent", cdecl.}
 proc cPostWake() {.importc: "cocoa_postWake", cdecl, gcsafe.}
@@ -536,7 +538,9 @@ proc initCocoaDriver*() =
     refresh: cocoaRefresh,
     saveState: cocoaSaveState, restoreState: cocoaRestoreState,
     setClipRect: cocoaSetClipRect, setCursor: cocoaSetCursor,
-    setWindowTitle: cocoaSetWindowTitle)
+    setWindowTitle: cocoaSetWindowTitle,
+    setTransparent: proc (on: bool): bool = cSetClear(cint(ord(on))) != 0,
+    setAbove: proc (on: bool): bool = cSetAbove(cint(ord(on))) != 0)
   fontRelays = FontRelays(
     openFont: cocoaOpenFont, closeFont: cocoaCloseFont,
     getFontMetrics: cocoaGetFontMetrics, measureText: cocoaMeasureText,

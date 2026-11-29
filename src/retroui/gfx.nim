@@ -38,7 +38,7 @@ const
 
 type
   CmdKind = enum ckFill, ckDots, ckImage, ckSysText, ckLine, ckBitmap,
-    ckVText, ckPath, ckPixIcon, ckAnts, ckTex, ckChecker,
+    ckVText, ckPath, ckPixIcon, ckAnts, ckTex, ckChecker, ckTurned,
     ckBlur, ckMaskSave, ckMaskCut
       ## (the last three read what is drawn before them: `backdropBlur`, `beginMask`)
   Cmd = object
@@ -70,6 +70,8 @@ type
     serif*: bool         ## in the serif font (FreeSerif), whatever the UI's
     read*: bool          ## a paragraph's text: in the UI font's cut for reading (Suhar App
                          ## Read, when the UI's font is Suhar; the same font otherwise)
+    light*: bool         ## in the UI font's light cut (Suhar App Light, when the UI's font is
+                         ## Suhar; the same font otherwise): large numbers, a word drawn big
 
   UiFont* = enum
     ## The font of the UI's text (see `setUiFont`).
@@ -683,11 +685,12 @@ proc usesPixelFont*(): bool {.deprecated: "the pixel fonts are gone".} = false
   ## Always false: no pixel font is left.
 
 proc style*(bold = false; italic = false; mono = false; size = 1.0;
-            underline = false; strike = false; serif = false; read = false): TextStyle =
+            underline = false; strike = false; serif = false; read = false;
+            light = false): TextStyle =
   ## A text style (`size` scales the UI font's size; `read`: a paragraph's text, in the
-  ## UI font's cut for reading -- Suhar App Read).
+  ## UI font's cut for reading -- Suhar App Read; `light`: in its light cut -- Suhar App Light).
   TextStyle(bold: bold, italic: italic, mono: mono, size: size,
-            underline: underline, strike: strike, serif: serif, read: read)
+            underline: underline, strike: strike, serif: serif, read: read, light: light)
 
 proc sizeOf(st: TextStyle): float32 {.inline.} =
   if st.size <= 0: 1 else: st.size
@@ -698,6 +701,7 @@ proc faceOf*(st: TextStyle): FaceId =
   ## slanted); FreeMono for `mono`, FreeSerif for `serif`.
   let fam = if st.mono: fMono
             elif st.serif: fSerif
+            elif st.light and uiFontSel == ufSuhar: fSuharLight
             elif st.read and uiFontSel == ufSuhar: fSuharRead
             else: familyOf(uiFontSel)
   styled(fam, st.bold, st.italic)
@@ -710,13 +714,13 @@ proc flagsOf(st: TextStyle): uint16 =
   uint16(ord(st.bold)) or (uint16(ord(st.italic)) shl 1) or
     (uint16(ord(st.mono)) shl 2) or (uint16(ord(st.underline)) shl 3) or
     (uint16(ord(st.strike)) shl 4) or (uint16(ord(st.rtl)) shl 5) or (uint16(ord(st.serif)) shl 6) or
-    (uint16(ord(st.read)) shl 8)
+    (uint16(ord(st.read)) shl 8) or (uint16(ord(st.light)) shl 9)
 
 proc styleOf(flags: uint16; size: float32): TextStyle =
   TextStyle(bold: (flags and 1) != 0, italic: (flags and 2) != 0,
             mono: (flags and 4) != 0, underline: (flags and 8) != 0,
             strike: (flags and 16) != 0, rtl: (flags and 32) != 0, serif: (flags and 64) != 0,
-            read: (flags and 256) != 0, size: size)
+            read: (flags and 256) != 0, light: (flags and 512) != 0, size: size)
 
 proc lineHeight*(st = TextStyle()): int =
   ## Height of a line of text in style `st`.
@@ -1157,6 +1161,7 @@ proc beginTextStyle*(st: TextStyle) =
   n.serif = st.serif or baseStyle.serif
   n.mono = st.mono or baseStyle.mono
   n.read = st.read or baseStyle.read
+  n.light = st.light or baseStyle.light
   baseStyle = n
   let e = textEm * n.size
   FontH = max(8, int(round(e * lineK())))
@@ -1592,6 +1597,37 @@ proc drawBitmap*(r: Rect; b: Bitmap) =
   mixLast(b.whole xor (cast[uint64](b) shl 1))
   mix(frameHash, b.stamp)
 
+proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255) =
+  ## `b` drawn `w` x `h` logical pixels with its middle at `cx`, `cy`, turned `angle` radians
+  ## (clockwise, the screen's y growing down), `alpha` of it showing (0..255): a record that
+  ## spins, a picture that grows as it opens, a needle on a dial. Smooth at any size and angle,
+  ## its edges soft; drawn by the GPU where it draws the window, else by the CPU.
+  if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or w <= 0 or h <= 0 or
+     alpha <= 0: return
+  let co = cos(angle)
+  let si = sin(angle)
+  let ex = abs(w / 2 * co) + abs(h / 2 * si)
+  let ey = abs(w / 2 * si) + abs(h / 2 * co)
+  let box = rect(int(floor(cx - ex)) - 1, int(floor(cy - ey)) - 1, int(ceil(2 * ex)) + 3,
+                 int(ceil(2 * ey)) + 3)
+  if intersect(box, curClip).w == 0: return
+  if b.stamp == 0: changed(b)
+  frameBitmaps.add b
+  let s = float(max(1, pxScale))
+  let a = imgArena.len
+  for v in [cx * s, cy * s, w * s, h * s, co, si]: imgArena.add cast[uint32](float32(v))
+  add Cmd(kind: ckTurned, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
+          mag: int32(clamp(alpha, 0, 255)))
+  mixLast(b.whole xor (cast[uint64](b) shl 1) xor uint64(cast[uint32](float32(cx * 64))) xor
+          (uint64(cast[uint32](float32(cy * 64))) shl 21) xor
+          (uint64(cast[uint32](float32(angle * 4096 + w * 7 + h * 13))) shl 40) xor uint64(alpha))
+  mix(frameHash, b.stamp)
+
+proc turnedOf(c: Cmd): tuple[cx, cy, w, h, co, si: float32] =
+  ## (a turned picture's middle and size, device pixels, and its turn)
+  template f(i: int): float32 = cast[float32](imgArena[c.a + i])
+  (f(0), f(1), f(2), f(3), f(4), f(5))
+
 proc devBoxOf(d: Rect): Rect =
   ## The logical pixels device rectangle `d` touches.
   let s = max(1, pxScale)
@@ -1631,7 +1667,10 @@ proc checkerAt*(dev: Rect; cell, ox, oy: int; c0, c1: Color) =
 proc cornerOf(r: Rect; corner: float): float32 {.inline.} =
   float32(clamp(corner, 0.0, float(max(0, min(r.w, r.h))) / 2))
 
-proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0) =
+const BlurSquircle* = 0x100'u16
+  ## (a blur's corners a squircle's: `backdropBlur(squircle = true)`)
+
+proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false) =
   ## Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
   ## logical pixels round it -- with `tint` over it (its alpha: how much of it; none when 0), in
   ## `r` with its corners rounded `corner` pixels (the edge smooth). What is drawn after it is
@@ -1639,11 +1678,12 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0)
   ## change under it or near it draws it again (what is under it read back, made smaller,
   ## blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
   ## logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
-  ## outside drawn in, squeezed, along its edge (the glass effect's).
+  ## outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
+  ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc.
   if r.w <= 0 or r.h <= 0 or radius <= 0 or intersect(r, curClip).w <= 0: return
   add Cmd(kind: ckBlur, r: r, clip: curClip, mag: int32(clamp(radius, 1, 64)),
           color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),
-          flags: uint16(clamp(lens, 0, 255)))
+          flags: uint16(clamp(lens, 0, 255)) or (if squircle: BlurSquircle else: 0'u16))
 
 proc patchBlur*(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0) =
   ## The fill `i` from `reserveFill` made a `backdropBlur` of `r` instead: a surface whose size
@@ -1956,7 +1996,11 @@ proc subpixelText*(): bool = subpixelSel
 proc systemSubpixelText*(): bool = false
   ## The default of `setSubpixelText`: off (gray text, everywhere).
 
-proc subpixelNow*(): bool {.inline.} = subpixelSel and pxScale == 1
+var transparentFrame* = false
+  ## The frame is drawn clear where nothing is drawn, for a window that shows what is behind it
+  ## (`setTransparentWindow`): the GPU keeps its alpha, the CPU makes it in two passes.
+
+proc subpixelNow*(): bool {.inline.} = subpixelSel and pxScale == 1 and not transparentFrame
   ## Text drawn in the color strips at this moment (asked for, and the
   ## screen's pixels are not small).
 
@@ -2560,6 +2604,51 @@ var
     ## each command's device box on the screen, worked out once a frame
     ## (`tileRuns`) for all that looks where commands are
 
+proc rasterTurned(c: Cmd) =
+  ## (a turned picture: each pixel of its box taken from the picture where it falls, between
+  ## its four nearest, its edges soft)
+  let b = frameBitmaps[c.b]
+  let t = turnedOf(c)
+  let d = intersect(devClip(c.r), devClip(c.clip))
+  if d.w <= 0 or d.h <= 0 or t.w <= 0 or t.h <= 0: return
+  let p = fbPtr()
+  let kx = t.w / float32(b.w)            # (device pixels per picture pixel)
+  let ky = t.h / float32(b.h)
+  let al = uint32(c.mag)
+  for y in d.y ..< d.y + d.h:
+    let fy = float32(y) + 0.5 - t.cy
+    for x in d.x ..< d.x + d.w:
+      let fx = float32(x) + 0.5 - t.cx
+      # (back into the picture: turned the other way, then its own pixels)
+      let lx = fx * t.co + fy * t.si
+      let ly = -fx * t.si + fy * t.co
+      let ex = t.w / 2 - abs(lx)           # (how far in from its edges, device pixels)
+      let ey = t.h / 2 - abs(ly)
+      if ex <= -0.5 or ey <= -0.5: continue
+      let u = (lx + t.w / 2) / kx - 0.5
+      let v = (ly + t.h / 2) / ky - 0.5
+      let i0 = clamp(int(floor(u)), 0, b.w - 1)
+      let j0 = clamp(int(floor(v)), 0, b.h - 1)
+      let i1 = min(i0 + 1, b.w - 1)
+      let j1 = min(j0 + 1, b.h - 1)
+      let tx = uint32(clamp(int((u - floor(u)) * 256), 0, 256))
+      let ty = uint32(clamp(int((v - floor(v)) * 256), 0, 256))
+      let q00 = b.px[j0 * b.w + i0]
+      let q10 = b.px[j0 * b.w + i1]
+      let q01 = b.px[j1 * b.w + i0]
+      let q11 = b.px[j1 * b.w + i1]
+      let col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+      var a = if b.opaque: 255'u32
+              else:
+                let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
+                let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
+                (a0 * (256 - ty) + a1 * ty) shr 16
+      let edge = min(clamp(ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
+      a = uint32(float32(a * al div 255) * edge)
+      if a == 0: continue
+      let i = y * fbW + x
+      p[i] = if a >= 255: col else: blend(p[i], col, a)
+
 proc cmdBox(c: Cmd): Rect =
   ## The logical rectangle command `c` can touch.
   case c.kind
@@ -2590,6 +2679,7 @@ proc rasterCmd(c: Cmd): bool =
   of ckLine: rasterLine(c)
   of ckAnts: rasterAnts(c)
   of ckChecker: rasterChecker(c)
+  of ckTurned: rasterTurned(c)
   of ckTex: discard              # (the GPU's own pictures)
   of ckBlur, ckMaskSave, ckMaskCut: discard   # (between the bands: `present`)
   of ckSysText:
@@ -2677,8 +2767,18 @@ proc blurSrc(d: Rect; c: Cmd): Rect {.inline.} =
   ## (what a blur at device rectangle `d` reads)
   intersect(inset(d, -blurReach(c)), rect(0, 0, fbW, fbH))
 
-proc cornerCover(x, y: int; dr: Rect; rad: float32): uint32 {.inline.} =
-  ## (how much of device pixel `x`, `y` is inside `dr` with its corners rounded `rad`, of 256)
+proc squircleReach*(dx, dy, rad: float32): float32 {.inline.} =
+  ## How far out a point is from a squircle corner's middle, `dx`, `dy` from it, measured as a
+  ## circle's radius is: its edge where this is `rad` (|x|^4 + |y|^4 = rad^4 -- the continuous
+  ## curve of a squircle, with no point where a circle's arc meets the straight side).
+  let ax = abs(dx) / max(rad, 1e-3)
+  let ay = abs(dy) / max(rad, 1e-3)
+  let q = ax * ax * ax * ax + ay * ay * ay * ay
+  rad * sqrt(sqrt(q))
+
+proc cornerCover(x, y: int; dr: Rect; rad: float32; squircle = false): uint32 {.inline.} =
+  ## (how much of device pixel `x`, `y` is inside `dr` with its corners rounded `rad` -- a
+  ## squircle's, with `squircle` --, of 256)
   let fx = float32(x) + 0.5
   let fy = float32(y) + 0.5
   let l = float32(dr.x) + rad
@@ -2687,7 +2787,8 @@ proc cornerCover(x, y: int; dr: Rect; rad: float32): uint32 {.inline.} =
   let b = float32(dr.y + dr.h) - rad
   let cx = if fx < l: l elif fx > r: r else: return 256
   let cy = if fy < t: t elif fy > b: b else: return 256
-  let d = sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy))
+  let d = if squircle: squircleReach(fx - cx, fy - cy, rad)
+          else: sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy))
   uint32(clamp(int((rad - d + 0.5) * 256), 0, 256))
 
 proc cornerRects(dr: Rect; rad: float32; inside: Rect): array[4, Rect] =
@@ -2936,9 +3037,10 @@ proc cpuBarrier(c: Cmd; d: Rect) =
       # (what is under it changed: all it reads was drawn again, up to it)
       var k = BlurKept(src: src, used: frameNo)
       shrinkBlur(fbMem, fbW, src, blurReach(c), k)
-      if c.flags > 0: lensWarp(k, dr, rad, int(c.flags) * s)
+      if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
       blurKept[key] = move k
     let k = addr blurKept[key]
+    let sq = (c.flags and BlurSquircle) != 0
     template sm: untyped = k.px
     let ta = c.color shr 24
     let tint = c.color and 0xFFFFFF'u32
@@ -2967,7 +3069,7 @@ proc cpuBarrier(c: Cmd; d: Rect) =
           if ta > 0: q = blend(q, tint, ta)
           let x = part.x + j
           if round:
-            let cov = cornerCover(x, y, dr, rad)
+            let cov = cornerCover(x, y, dr, rad, sq)
             if cov < 256: q = mixPx(fbMem[row + x], q, cov)
           fbMem[row + x] = q
   of ckMaskSave:
@@ -3018,7 +3120,8 @@ proc send(d: Rect) =
       copyMem(addr scratch[y * w], addr fbMem[(y0 + y) * fbW + x0], w * 4)
     p = cast[ptr UncheckedArray[uint32]](addr scratch[0])
   let dst = rect(x0 div u, y0 div u, w div u, h div u)
-  let ok = if u == 1: blitRGBA(p, w, h, dst) else: drawRGBA(p, w, h, dst)
+  let fmt = if transparentFrame: RGBAFormat.argbPremultiplied else: RGBAFormat.rgbOpaque
+  let ok = if u == 1: blitRGBA(p, w, h, dst, fmt) else: drawRGBA(p, w, h, dst, fmt)
   if not ok: fallbackBlit(y0, y1)
 
 proc forgetShown(dr: Rect) =
@@ -3316,6 +3419,48 @@ proc forgetBlurs(all = false) =
       gl.deleteTextures(1, addr id)
     blurKept.del key
 
+var clearDark: seq[uint32]        ## (`clearFrame`'s pass on black)
+
+proc clearFrame() =
+  ## (the frame drawn twice, on black and on white, into `fbMem` as premultiplied ARGB, and sent)
+  let all = rect(0, 0, fbW, fbH)
+  let sRuns = frameRuns
+  frameRuns = @[all]
+  proc pass(back: uint32) =
+    for i in 0 ..< fbW * fbH: fbMem[i] = back
+    bandClip = all
+    cpuMasks.setLen(0)
+    let s = max(1, pxScale)
+    for l in 0 ..< MaxLayers:
+      for c in layers[l]:
+        if c.kind in {ckBlur, ckMaskSave, ckMaskCut}:
+          let d = intersect(intersect(devBox(c), rect(c.clip.x * s, c.clip.y * s, c.clip.w * s,
+                                                       c.clip.h * s)), all)
+          if d.w > 0 and d.h > 0: cpuBarrier(c, d)
+        else: discard rasterCmd(c)
+    bandClip = all
+  pass(0x000000'u32)
+  clearDark.setLen(fbW * fbH)
+  for i in 0 ..< fbW * fbH: clearDark[i] = fbMem[i]
+  pass(0xFFFFFF'u32)
+  for i in 0 ..< fbW * fbH:
+    let k = clearDark[i]
+    let w = fbMem[i]
+    let diff = int((w shr 16) and 255) - int((k shr 16) and 255) + int((w shr 8) and 255) -
+               int((k shr 8) and 255) + int(w and 255) - int(k and 255)
+    let a = uint32(clamp(255 - (diff + 1) div 3, 0, 255))
+    # (on black the color is already times its alpha: premultiplied as it is)
+    var r = (k shr 16) and 255
+    var g = (k shr 8) and 255
+    var b = k and 255
+    if r > a: r = a
+    if g > a: g = a
+    if b > a: b = a
+    fbMem[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+  frameRuns = sRuns
+  send(all)
+  refresh()
+
 proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver
   ## call -- when the frame is the one already on screen; otherwise only
@@ -3347,7 +3492,7 @@ proc present*(devW, devH: int; force: bool): bool =
   # the window's own pixels when the driver lends them (nothing copied on
   # the way to the screen), else a buffer of our own
   let lent = if unitPx == 1 and surfaceRelays.lockSurface != nil and surfaceWanted and
-                not drawingExtra:
+                not drawingExtra and not transparentFrame:
                surfaceRelays.lockSurface(fbW, fbH)
              else: nil
   if lent != nil:
@@ -3365,6 +3510,12 @@ proc present*(devW, devH: int; force: bool): bool =
       tilesX = 0
       force = true
     fbMem = cast[ptr UncheckedArray[uint32]](addr fb[0])
+  if transparentFrame and not fbSurface:
+    # (a window that shows what is behind it, drawn by the CPU: the whole frame on black and on
+    # white -- how much the two differ is how clear each pixel is --, sent with its alpha)
+    clearFrame()
+    shownHash = frameHash
+    return true
   tileRuns(force, frameRuns)
   template runs: untyped = frameRuns
   let nx = tilesX
@@ -3479,6 +3630,135 @@ proc present*(devW, devH: int; force: bool): bool =
   result = runs.len > 0
 
 {.pop.}
+
+var pictureBuf: seq[uint32]          ## (`pictureOf`'s pixels, kept for the next)
+
+proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
+  ## What `body` draws in `r` -- the window's logical pixels: kit controls laid out there, text,
+  ## shapes, as they would be on the screen -- made into a picture of `r` (device pixels)
+  ## instead of being shown: controls inside a picture of your own, an effect over them, a
+  ## canvas's still layer. Where nothing was drawn it is clear (`back` with alpha: that color
+  ## behind instead). Controls in it take the pointer and the keys at `r` as usual: draw the
+  ## picture where they are. Drawn by the CPU, whatever draws the window; the system's own
+  ## fonts are left out, and a frosted surface in it blurs only what is in it.
+  let s = max(1, pxScale)
+  let x0 = max(0, r.x)
+  let y0 = max(0, r.y)
+  let bw = (r.x + r.w) * s
+  let bh = (r.y + r.h) * s
+  result = newBitmap(max(1, r.w * s), max(1, r.h * s))
+  if r.w <= 0 or r.h <= 0 or bw <= 0 or bh <= 0: return
+  # (the frame's drawing so far put aside, as `overlayNow` does)
+  var saved: array[MaxLayers, seq[Cmd]]
+  for l in 0 ..< MaxLayers:
+    saved[l] = move(layers[l])
+    layers[l] = @[]
+  let aLen = arena.len
+  let iLen = imgArena.len
+  let pLen = pathArena.len
+  let bLen = frameBitmaps.len
+  let sLayer = curLayer
+  let sClip = curClip
+  let sClips = clipStack
+  let sLayers = layerStack
+  let sMasks = maskOpen
+  let sHash = frameHash
+  let sScreen = screenRect
+  let sMem = fbMem
+  let sW = fbW
+  let sH = fbH
+  let sRuns = frameRuns
+  curLayer = 0
+  screenRect = rect(0, 0, r.x + r.w, r.y + r.h)
+  curClip = r
+  clipStack.setLen(0)
+  layerStack.setLen(0)
+  maskOpen.setLen(0)
+  try:
+    body()
+    let dr = rect(x0 * s, y0 * s, bw - x0 * s, bh - y0 * s)
+    pictureBuf.setLen(bw * bh)
+    fbMem = cast[ptr UncheckedArray[uint32]](addr pictureBuf[0])
+    fbW = bw
+    fbH = bh
+    frameRuns = @[dr]
+    proc pass(clear: uint32) =
+      for y in dr.y ..< dr.y + dr.h:
+        for x in dr.x ..< dr.x + dr.w: fbMem[y * fbW + x] = clear
+      bandClip = dr
+      cpuMasks.setLen(0)
+      for l in 0 ..< MaxLayers:
+        for c in layers[l]:
+          if c.kind in {ckBlur, ckMaskSave, ckMaskCut}:
+            let d = intersect(intersect(devBox(c), rect(c.clip.x * s, c.clip.y * s, c.clip.w * s,
+                                                         c.clip.h * s)), dr)
+            if d.w > 0 and d.h > 0: cpuBarrier(c, d)
+          else: discard rasterCmd(c)
+      bandClip = rect(0, 0, fbW, fbH)
+    let ox = (x0 - r.x) * s
+    let oy = (y0 - r.y) * s
+    if back.a == 255:
+      pass(pack(back) or 0xFF000000'u32)
+      for y in 0 ..< dr.h:
+        for x in 0 ..< dr.w:
+          result.px[(oy + y) * result.w + ox + x] = fbMem[(dr.y + y) * fbW + dr.x + x] or 0xFF000000'u32
+      result.opaque = true
+    else:
+      # (drawn on black and on white: how much the two differ is how clear each pixel is)
+      pass(0xFF000000'u32)
+      var dark = newSeq[uint32](dr.w * dr.h)
+      for y in 0 ..< dr.h:
+        for x in 0 ..< dr.w: dark[y * dr.w + x] = fbMem[(dr.y + y) * fbW + dr.x + x]
+      pass(0xFFFFFFFF'u32)
+      let ba = int(back.a)
+      for y in 0 ..< dr.h:
+        for x in 0 ..< dr.w:
+          let k = dark[y * dr.w + x]
+          let w = fbMem[(dr.y + y) * fbW + dr.x + x]
+          var diff = 0
+          for sh in [16, 8, 0]:
+            diff += int((w shr sh) and 255) - int((k shr sh) and 255)
+          var a = clamp(255 - (diff + 1) div 3, 0, 255)
+          var px = 0'u32
+          if a > 0:
+            for sh in [16, 8, 0]:
+              px = px or (uint32(clamp(int((k shr sh) and 255) * 255 div a, 0, 255)) shl sh)
+          if ba > 0 and a < 255:
+            # (the color asked for behind what is clear)
+            let t = ba * (255 - a) div 255
+            var q = 0'u32
+            for sh in [16, 8, 0]:
+              let bc = int(if sh == 16: back.r elif sh == 8: back.g else: back.b)
+              let pc = int((px shr sh) and 255)
+              let na = a + t
+              q = q or (uint32(if na > 0: (pc * a + bc * t) div na else: 0) shl sh)
+            px = q
+            a = a + t
+          result.px[(oy + y) * result.w + ox + x] = (uint32(a) shl 24) or px
+      result.opaque = false
+    changed(result)
+  finally:
+    fbMem = sMem
+    fbW = sW
+    fbH = sH
+    frameRuns = sRuns
+    for l in 0 ..< MaxLayers: layers[l] = move(saved[l])
+    arena.setLen(aLen)
+    imgArena.setLen(iLen)
+    pathArena.setLen(pLen)
+    frameBitmaps.setLen(bLen)
+    curLayer = sLayer
+    curClip = sClip
+    clipStack = sClips
+    layerStack = sLayers
+    maskOpen = sMasks
+    frameHash = sHash
+    screenRect = sScreen
+
+template offscreen*(r: Rect; body: untyped): Bitmap =
+  ## `pictureOf` as a block: `let pic = offscreen(r): button("Play")` -- what the block draws
+  ## in `r` made into a picture of its own instead of shown.
+  pictureOf(r, proc () = body)
 
 proc dropDrawingCaches*() =
   ## What drawing keeps to be fast and can make again -- rendered glyphs,

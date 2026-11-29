@@ -46,6 +46,9 @@ public class RetroActivity extends NativeActivity {
   static native void nativeKey(int code, boolean down);
   /** Where the app's picture is in its window (a free window's title bar over it). */
   static native void nativeSurfaceAt(int x, int y);
+  /** A finger on a window of the app's besides this one (RetroFloat): 0 down, 1 moved, 2 up,
+   *  3 cancelled, at `x`, `y` in its picture's pixels. */
+  static native void nativeTouch(int kind, int x, int y);
 
   /** Where the app's picture is in the window: touches, the views laid over it (a web page, a
    *  video) and a screen reader's boxes are moved by it. 0, 0 filling the screen. */
@@ -174,6 +177,13 @@ public class RetroActivity extends NativeActivity {
     } catch (UnsatisfiedLinkError e) {
       // a libmain.so without the glue: the content rect is used
     }
+  }
+
+  /** The bars' margins and the picture's place sent again (a floating window gave the picture
+   *  back: RetroFloat). */
+  void resendInsets() {
+    for (int i = 0; i < 4; i++) insetsSent[i] = -1;
+    sendInsets();
   }
 
   private static Method multiWindow;
@@ -637,6 +647,7 @@ public class RetroActivity extends NativeActivity {
     try {
       // (pictures go as bytes, not text)
       if (name.equals("camera.frame")) return RetroCamera.frameBytes(this);
+      if (name.equals("sessions.art")) return RetroSessions.art(this, arg);
       String r = call(name, arg);
       return r == null ? null : r.getBytes("UTF-8");
     } catch (Throwable t) {

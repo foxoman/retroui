@@ -103,6 +103,27 @@ The glass (its blur and its lens) costs about half a millisecond when every pixe
 nothing when only a button changes: what is under the glass is kept from one
 frame to the next.
 
+In 0.86.0 the Glass look's cards, menus, tab bars and grouped tables are panes
+of the glass material (`glassMaterial`: its body, its band of light, the
+accent's glow, its grain and rim), the same window, medians on one machine:
+
+| Look | Every pixel redrawn | The pointer over the buttons | Nothing changed |
+|---|---|---|---|
+| 3.1 (Classic) | 1.5 ms | 0.15 ms | 0.11 ms |
+| Glass | 3.0 ms | 0.25 ms | 0.12 ms |
+| Glass, dark | 2.6 ms | 0.26 ms | 0.12 ms |
+| Glass, solid | 2.6 ms | 0.25 ms | 0.12 ms |
+| Matte | 2.4 ms | 0.14 ms | 0.09 ms |
+| Gloss | 2.7 ms | 0.20 ms | 0.13 ms |
+| Gloss, dark | 2.7 ms | 0.18 ms | 0.12 ms |
+
+The material costs no more than the glass of 0.85: its still parts (the band,
+the glow, the grain, the rim) are made into a picture once for each size,
+corners and accent, about 5 ms for a card of 340 x 340 pixels, and only that
+picture is drawn after it (the last 48 kept). A canvas's `drawImage` of a picture one
+to one, 990 x 312, takes about 1 ms (11 ms in 0.85, which scaled it as any
+picture).
+
 The glyphs drawn are kept, as their masks, for the next frames: up to 16,384
 of them and 8 MB (`glyphCacheBudget`, in bytes). Past the budget, the masks
 not drawn for two frames are let go, once a frame, so a page of large type

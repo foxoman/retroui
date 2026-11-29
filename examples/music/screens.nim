@@ -18,7 +18,7 @@ export local, online, tv
 
 const
   AppKey* = "RetroMusic"
-  MusicVersion* = "2.1.6"
+  MusicVersion* = "2.1.7"
   AppOrigin* = "https://net.foxoman.retromusic"
     ## (the app's address for YouTube's player: its identifier, as YouTube asks)
 

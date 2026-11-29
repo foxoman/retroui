@@ -9,7 +9,7 @@ you ship one. Every license text is in the repository beside the part.
 
 | Part | Where | License | What it is for |
 |---|---|---|---|
-| Suhar App and Suhar App Read 2.800 (my own typeface, four styles each; Sultan Al Isaiee, The Suhar Project Authors) | `src/retroui/fonts/SuharApp*.ttf(.z)`, `LICENSE-Suhar.txt` | SIL Open Font License 1.1 | the text of every app: the UI's (Suhar App), paragraphs (Suhar App Read) |
+| Suhar App and Suhar App Read 2.800 (my own typeface, four styles each; Sultan Al Isaiee, The Suhar Project Authors), and Suhar App Light (its light cut, made from Suhar's variable font by `tools/gensuharlight.py`) | `src/retroui/fonts/SuharApp*.ttf(.z)`, `LICENSE-Suhar.txt` | SIL Open Font License 1.1 | the text of every app: the UI's (Suhar App), paragraphs (Suhar App Read), large numbers (Suhar App Light) |
 | GNU FreeFont (FreeSans, FreeSerif, FreeMono, four styles each; subsets) | `src/retroui/fonts/Free*.ttf(.z)`, `LICENSE-FreeFont.txt` | GPL 3 with the font exception | the text of every app, PDFs |
 | Symbols Nerd Font (a subset: `Icons.ttf`) | `src/retroui/fonts/Icons.ttf(.z)`, `LICENSE-NerdFonts.txt` | MIT and SIL Open Font License 1.1 | the icons |
 | Dastkhat 1.210 (Dastyar; derived from Vazirmatn, Saber Rastikerdar and the Vazirmatn Project Authors; its Latin from Roboto, Google LLC) | `src/retroui/fonts/dastkhat/Dastkhat-Variable.ttf.z` (the variable font as published, packed), `OFL-Dastkhat.txt`, `NOTICES-Dastkhat.txt` | SIL Open Font License 1.1 (Roboto's Latin: Apache License 2.0) | `retroui/dastkhat`: Retro Atelier's type -- Arabic, Persian and Latin in nine weights |

@@ -32,6 +32,9 @@ type
     fSuhar, fSuharBold, fSuharItalic, fSuharBoldItalic,   ## Suhar App: the UI's own
     fSuharRead, fSuharReadBold, fSuharReadItalic, fSuharReadBoldItalic,
       ## Suhar App Read: Suhar for paragraphs
+    fSuharLight, fSuharLightBold, fSuharLightItalic, fSuharLightBoldItalic,
+      ## Suhar App Light: its light cut, for large numbers (its bold: Suhar App's regular;
+      ## its italic: slanted)
     fUser, fUserBold, fUserItalic, fUserBoldItalic,       ## a font from a file (`setUserFont`)
     fIcons                                                ## the icons (Nerd Fonts symbols)
 
@@ -48,12 +51,13 @@ type
     rtl*: bool               ## the text reads right to left
 
 const
-  faceFiles: array[fSans .. fSuharReadBoldItalic, string] = [
+  faceFiles: array[fSans .. fSuharLight, string] = [
     "FreeSans", "FreeSansBold", "FreeSansOblique", "FreeSansBoldOblique",
     "FreeSerif", "FreeSerifBold", "FreeSerifItalic", "FreeSerifBoldItalic",
     "FreeMono", "FreeMonoBold", "FreeMonoOblique", "FreeMonoBoldOblique",
     "SuharApp", "SuharAppBold", "SuharAppItalic", "SuharAppBoldItalic",
-    "SuharAppRead", "SuharAppReadBold", "SuharAppReadItalic", "SuharAppReadBoldItalic"]
+    "SuharAppRead", "SuharAppReadBold", "SuharAppReadItalic", "SuharAppReadBoldItalic",
+    "SuharAppLight"]
   iconsPacked = staticRead("fonts/Icons.ttf.z")
   IconCell = 1.25'f32        ## icons sit centered in cells this many ems wide
   FauxBoldEm* = 1'f32 / 24   ## a style made bold: its strokes this much thicker, its letters wider
@@ -76,7 +80,7 @@ else:
     ## files of src/retroui/fonts -- else drawn with FreeSans in the same
     ## style. Suhar has its own Arabic; FreeSans's Arabic comes from FreeSerif.
   const builtin: set[FaceId] =
-    when retroFonts == "all": {fSans .. fSuharReadBoldItalic}
+    when retroFonts == "all": {fSans .. fSuharReadBoldItalic, fSuharLight}
     elif retroFonts == "sans": {fSans .. fSansBoldItalic, fSuhar .. fSuharBoldItalic}
     elif retroFonts == "ui": {fSans, fSuhar, fSuharBold}
     elif retroFonts == "none": {}
@@ -86,7 +90,7 @@ else:
     if id in builtin: staticRead("fonts/" & faceFiles[id] & ".ttf.z") else: ""
 
   const
-    fontPacked: array[fSans .. fSuharReadBoldItalic, string] =
+    fontPacked: array[fSans .. fSuharLight, string] =
       # the fonts, packed (tools/genfreefont.py, tools/gensuharfont.py): 3.8 MB
       # of TrueType take 1.7 MB in every app, and a face is unpacked when it
       # is first used
@@ -95,9 +99,9 @@ else:
        packedAt(fMono), packedAt(fMonoBold), packedAt(fMonoItalic), packedAt(fMonoBoldItalic),
        packedAt(fSuhar), packedAt(fSuharBold), packedAt(fSuharItalic), packedAt(fSuharBoldItalic),
        packedAt(fSuharRead), packedAt(fSuharReadBold), packedAt(fSuharReadItalic),
-       packedAt(fSuharReadBoldItalic)]
+       packedAt(fSuharReadBoldItalic), packedAt(fSuharLight)]
 
-  when builtin == {fSans .. fSuharReadBoldItalic}:
+  when builtin == {fSans .. fSuharReadBoldItalic, fSuharLight}:
     proc packedFont(id: FaceId): string = fontPacked[id]
   else:
     import std/os
@@ -113,7 +117,7 @@ else:
           try: return readFile(f)
           except IOError, OSError: discard
       let same = FaceId(ord(id) mod 4)                    # (FreeSans in this style)
-      if id in fSuhar .. fSuharReadBoldItalic:
+      if id in fSuhar .. fSuharLight:
         # (Suhar left out: Suhar App in the same style, else in its weight, else its regular)
         let st = ord(id) mod 4
         for app in [FaceId(ord(fSuhar) + st), FaceId(ord(fSuhar) + (st and 1)), fSuhar]:
@@ -161,11 +165,11 @@ proc styled*(id: FaceId; bold, italic: bool): FaceId {.inline.} =
 
 proc builtinFace*(id: FaceId): bool {.inline.} =
   ## Face `id` is one of the program's own (FreeFont, Suhar App, the icons).
-  id == fIcons or id <= fSuharReadBoldItalic
+  id == fIcons or id <= fSuharLight
 
 proc suharFace*(id: FaceId): bool {.inline.} =
-  ## Face `id` is Suhar App or Suhar App Read.
-  id in fSuhar .. fSuharReadBoldItalic
+  ## Face `id` is Suhar App, Suhar App Read or Suhar App Light.
+  id in fSuhar .. fSuharLightBoldItalic
 
 proc lastResort(id: FaceId): FaceId =
   ## (a face with no font of its own, none of its family either: drawn as)
@@ -179,6 +183,11 @@ proc resolve(id: FaceId) =
   resolved[id] = true
   standIn[id] = id
   faux[id] = (false, false)
+  case id                                 # (Suhar App Light has one face of its own)
+  of fSuharLightBold: standIn[id] = fSuhar; return
+  of fSuharLightItalic: (standIn[id], faux[id]) = (fSuharLight, (false, true)); return
+  of fSuharLightBoldItalic: standIn[id] = fSuharItalic; return
+  else: discard
   if builtinFace(id) or given[id].len > 0: return
   let bold = isBold(id)
   let italic = isItalic(id)

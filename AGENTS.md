@@ -38,7 +38,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   places: a change keeps the user's comments, blank lines and style, and is
   read again before it is kept. `registry.nim` is made by `python3
   tools/gendesigner.py` (never by hand): run it after adding or changing a
-  control or an example of the guide. It stands on public parts of the kit
+  control or an example of the guide. A module whose calls change the app's
+  own window or ask the system (`retroui/floating`, `retroui/system`) goes in
+  its `STD` table: its examples import it, the designer never calls it. It stands on public parts of the kit
   (`windowBox`, `inert`, `showMenu`/`hideMenu`, `ui.measuring`/`notePlaced`,
   `peekId`); keep them generic -- they are for any preview, not the
   designer's alone. It is purely a designer: it never runs or compiles the
@@ -764,6 +766,21 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   against onnxruntime; a real model, `tools/netcheck.py` then
   `tools/netcheck.nim`. The store's models of pictures are as its
   language models: downloaded when asked, checked, never bundled.
+- **A clear window** (`transparentFrame`, `retroui/floating`'s
+  `setTransparentWindow`): the GPU clears to (0,0,0,0) and keeps the frame's
+  alpha premultiplied (`blendOver`, `maskAlpha` in gfxgpu: never write
+  `gl.blendFunc(GL_SRC_ALPHA, ...)` or `gl.colorMask(1, 1, 1, 0)` there by
+  hand); the CPU draws the whole frame twice, on black and on white, and the
+  difference is each pixel's alpha (`clearFrame`), sent as
+  `argbPremultiplied`, which a clear window's driver puts as it is (the
+  `setTransparent` relay: Android's glue, X11's 32-bit visual asked before the
+  window is made, Wayland's ARGB8888 buffers, Windows' layered window, macOS'
+  non-opaque window). Lent surfaces and subpixel text are off then. The
+  floating window (`setFloatingWindow`) on Android is `RetroFloat.java`: a
+  TextureView in an overlay window whose surface is handed to the
+  NativeActivity in place of its own; touches on the controls' places
+  (`controlPlaces`, sent as zones each frame they change) come in through
+  `nativeTouch`, the rest drags the window.
 - **What reads the pixels drawn before it is a barrier** (`backdropBlur`,
   `beginMask`/`endMask`: `ckBlur`, `ckMaskSave`, `ckMaskCut` in `gfx.nim`):
   the CPU draws a frame in phases between them (every band up to one, then
@@ -869,6 +886,20 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   window's (`setLayer` round its drawing), blocks the content under it
   (`ui.blockers`) and leaves `ui.floatInset` for `endPage` and `endPanel` to
   scroll past it -- something new that floats over the content does the same.
+  With the glass effect the large surfaces -- `frostedFace` (menus, sheets,
+  dialogs), the menus' own glass, `endCard`, the table groups, the floating tab
+  bar and search capsule (`glassSurface(..., material = true)`), a lifted row --
+  are the glass material (`glassMaterial`: body, band, glow, fixed grain, rim,
+  squircle corners; its still parts one cached `Bitmap` per size, accent and
+  recipe, LRU of 48); the lens glass (`glassSurface` without `material`) stays
+  for knobs and small buttons. Its numbers are `glassRecipeDark`/`Light`: a
+  change of the look of the material is a change of those, not of new code. A
+  panel whose size is known only after its contents uses `materialBehind(mark,
+  r)` (`reorderSpans` puts the material under them). Controls inside
+  `onMaterial`/`materialCard` (`materialDepth > 0`, `onMaterialNow()`) draw
+  their tracks and faces see-through (`materialFace`) and what is on flat in the
+  accent -- a new Glass control's face goes through `glassFace`/`glassWell`/
+  `glassTrack`/`glassAccent`/`glassBlue` to get this for free.
   A panel down to the foot that took it sets `ui.floatTaken`: the page then
   doesn't scroll for it too (its scroll bar was always there on phones). The
   navigation bar and a search bar under it are one band of glass on the
@@ -1111,8 +1142,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   new or changed control: `python3 tools/gendesigner.py`
   too, and `tests/test_designer.nim` must still pass (every control of the
   Widget Box dropped into one app has to compile).
-- **The built-in fonts** are Suhar App and Suhar App Read (the UI's and
-  paragraphs', Sultan's own typeface, SIL OFL 1.1; `tools/gensuharfont.py`
+- **The built-in fonts** are Suhar App, Suhar App Read and Suhar App Light (the
+  UI's, paragraphs' and large numbers' -- `TextStyle.light`, its one face
+  `fSuharLight`, the family's other three stand-ins: bold is Suhar App's
+  regular, italic slanted; made by `tools/gensuharlight.py` from Suhar's
+  variable font, extrapolated half way past the regular away from the bold at
+  optical size 14), Sultan's own typeface, SIL OFL 1.1; `tools/gensuharfont.py`
   makes the kit's files from the release he gives -- never edit their
   glyphs here; the symbols the kit needs that Suhar lacks are drawn into each
   face by `tools/suharsymbols.py`, which `gensuharfont.py` runs, never

@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.85.0"
+const RetroVersion* = "0.86.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -115,6 +115,9 @@ type
     fixed: bool                    ## a bar's row: not in the scrolling page
     springX, tailPrev, tailNow: int ## rows: where `spring` jumped to; how
                                     ## wide what follows it is (last frame, now)
+    natW: int                      ## rows: how wide what is in it is, springs left out
+    springsPrev, springsNow: int   ## rows: how many springs (last frame, now) ...
+    freePrev: int                  ## ... and the room they had last frame
     springOn: bool                 ## columns: a `spring` in it ...
     springY: int                   ## ... where it went down to
     springKey: Hash                ## ... which, to keep how tall what follows is
@@ -601,6 +604,10 @@ type Ctx* = object
   theme*: Theme                  ## the colors in use (set it to change them)
   m*: Metrics                    ## sizes; see `DesktopMetrics`
   metricsSet: bool
+  mFitted: Metrics               ## (the sizes the kit gave last: one the app changed since stays)
+  bare: bool                     ## (`setBareWindow`)
+  captionLeft*: bool             ## the app's own frame loop draws no title bar (no `captionBar`):
+                                 ## no room is kept for one
   touch*: bool                   ## a touch screen (phone, tablet): how input works
   sizes*: ControlSizes           ## how big controls are (see `setControlSizes`)
   roomy: bool                    ## a big screen: its shorter side 600 dp or more
@@ -858,6 +865,22 @@ proc setMetrics*(m: Metrics) =
   ui.m = m
   ui.metricsSet = true
 
+proc fitMetrics()
+
+proc setBareWindow*(on = true) =
+  ## A bare window (true) or the usual one (false), at any time: no title bar of the kit's --
+  ## a phone's, the 3.1 frame's, none kept for one --, no padding round the content (`Pad` 0),
+  ## and `remainingH` the height that is truly left, however little: for a widget-like app, a
+  ## floating window, a picture or a canvas that fills the window. The system's own title bar,
+  ## where it draws one, stays (`setClassicFrame`). `bareWindow` says which.
+  if ui.bare == on: return
+  ui.bare = on
+  fitMetrics()
+  ui.redraw = true
+
+proc bareWindow*(): bool = ui.bare
+  ## The window is bare now (`setBareWindow`).
+
 proc dp*(v: int): int =
   ## `v` design pixels in logical pixels: sizes follow the screen's density
   ## and the user's UI size (`setUiScale`). 1 stays 1.
@@ -898,15 +921,33 @@ proc fitMetrics() =
   let em = (if ui.baseEm > 0: ui.baseEm
             elif fingers(): TouchTextEm else: DesktopTextEm) * ui.k * float(ui.textScale) / 100
   setTextSize(em)
-  if ui.metricsSet: return
+  if ui.metricsSet:
+    if ui.bare: ui.m.pad = 0
+    return
   let L = FontH
-  ui.m =
+  var m =
     if fingers():
       Metrics(pad: dp(8), gap: dp(8), ctrlH: L + dp(16), editH: L + dp(14),
               itemH: L + dp(12), menuH: L + dp(14), sbW: dp(22))
     else:
       Metrics(pad: dp(8), gap: dp(6), ctrlH: L + dp(9), editH: L + dp(6),
               itemH: L + dp(2), menuH: L + dp(6), sbW: dp(17))
+  if ui.bare: m.pad = 0
+  # (a size the app changed itself -- `ui.m.pad = 0` -- stays as it set it: a new window
+  # size, a new text size give the others anew)
+  let was = ui.mFitted
+  ui.mFitted = m
+  template keep(field: untyped) =
+    if ui.m.field != was.field and was != Metrics(): m.field = ui.m.field
+  keep(pad)
+  keep(gap)
+  keep(ctrlH)
+  keep(editH)
+  keep(itemH)
+  keep(menuH)
+  keep(sbW)
+  if ui.bare: m.pad = 0
+  ui.m = m
 
 # ---- ids --------------------------------------------------------------------
 
@@ -1037,6 +1078,11 @@ proc hover*(r: Rect): bool = canInput() and mouseIn(r)
 proc longPressed*(): bool = ui.longFired
   ## The press now (or the last one) was held long enough to become a right
   ## click (a menu): its release is not a click.
+
+iterator controlPlaces*(): Rect =
+  ## Where the controls that take a click or a tap were drawn last frame (logical pixels): a
+  ## press anywhere else is beside them (a floating window's drag, `retroui/floating`).
+  for t in ui.targets: yield t.r
 
 proc finger*(): bool = ui.fingerDown
   ## The press now (or the last one) is a finger's on a touch screen, not a
@@ -1353,6 +1399,12 @@ proc animatedAt*(id: Id; target: float; ms: int; start = NaN): float =
       if now - v.seen > 10_000: old.add k
     for k in old: anims.del k
   a.cur
+
+proc animatingAt*(id: Id): bool =
+  ## The value `animatedAt(id, ...)` moves is still on its way (a frame more is coming).
+  if id notin anims: return false
+  let a = anims[id]
+  a.cur != a.to
 
 proc easedSince*(start: int; ms: int; delay = 0): float =
   ## How far a movement that began at `start` (a `ui.now`: when a page
@@ -2777,6 +2829,7 @@ proc beginCell*(w: int; fill = false): Rect =
       f.keepTo = f.idx + 2
       let next = keepWidths.getOrDefault(keepKey(f.id, f.idx + 1), 0)
       if next > 0 and ww + Gap + next <= f.w: after = Gap + next
+    f.natW += ww + Gap
     if f.springX >= 0:
       f.tailNow += ww + Gap            # after a spring: measured, not wrapped
     elif f.nw == 0 and f.cx > f.x and f.cx + ww + after > f.x + f.w:
@@ -2857,7 +2910,11 @@ proc remainingH*(): int =
     below += f.reserve
   # (the status bar may come before the content or after it: then the
   # last frame's says where it is)
-  max(ItemH * 4 + 2, min(ui.prevBottom, ui.bottom) - Pad - below - top().cy - top().dy)
+  let left = min(ui.prevBottom, ui.bottom) - Pad - below - top().cy - top().dy
+  # (at least a few items' room -- a list at the foot of a long page, which scrolls -- but
+  # never more than the window has; a bare window: what is left, as it is)
+  if ui.bare: max(0, left)
+  else: max(min(ItemH * 4 + 2, max(20, ui.bottom - ui.contentTop)), left)
 
 type SizeClass* = enum
   ## How much room the window has, in design pixels of width (the classes
@@ -2886,10 +2943,17 @@ proc columnsFor*(minW: int; maxCols = 6): int =
   ## the layout is at.
   clamp((available() + Gap) div max(1, dp(minW) + Gap), 1, maxCols)
 
-proc space*(px = Gap) =
-  ## Empty space: down in a column, right in a row.
+proc space*(px = Gap; scaled = false) =
+  ## Empty space: down in a column, right in a row -- `px` logical pixels, or with `scaled`
+  ## design pixels (as `col`'s width and `beginRow`'s widths are: `space(16, scaled = true)`).
+  ## After a row's `spring` it is kept at the row's end too.
   let f = top()
-  if f.kind == lkRow: f.cx += px else: f.cy += px
+  let px = if scaled: dp(px) else: px
+  if f.kind == lkRow:
+    f.cx += px
+    f.natW += px
+    if f.springX >= 0: f.tailNow += px
+  else: f.cy += px
 
 proc beginRowPx*(widths: openArray[int] = []; rowH = CtrlH; scaled = false) =
   ## `beginRow` with fixed widths in logical pixels (not scaled).
@@ -2902,6 +2966,8 @@ proc beginRowPx*(widths: openArray[int] = []; rowH = CtrlH; scaled = false) =
   f.prevN = min(st.lines.len, f.prevLines.len)
   for i in 0 ..< f.prevN: f.prevLines[i] = st.lines[i]
   f.tailPrev = st.aux2
+  f.springsPrev = st.scrollY            # (a row's state: its springs and their room, last frame)
+  f.freePrev = st.scrollX
   f.nw = min(widths.len, f.widths.len)
   var fixed = 0
   var shares = 0
@@ -2957,8 +3023,17 @@ proc spring*() =
   ## they were last frame (the first frame, a frame more).
   let f = top()
   if f.kind == lkRow:
-    f.cx = max(f.cx, f.x + f.w - f.tailPrev)
+    if f.springsPrev >= 2:
+      # (several springs in the row: the room left shared between them -- two round a label
+      # put it in the middle; the last takes what rounding left over)
+      let share = max(0, f.freePrev) div f.springsPrev
+      let extra = if f.springsNow == f.springsPrev - 1: max(0, f.freePrev) - share * f.springsPrev else: 0
+      f.cx += share + extra
+    else:
+      f.cx = max(f.cx, f.x + f.w - f.tailPrev)
+    inc f.springsNow
     f.springX = f.cx
+    f.tailNow = 0
     return
   # (which spring: the column's place and how many there are above it)
   let key = hash((ui.frames.len, f.x, f.y, f.springOn))   # (not its width: a scroll bar comes and goes)
@@ -3000,6 +3075,12 @@ proc endRow*() =
     let tail = if f.springX >= 0: max(0, f.tailNow - Gap) else: 0
     if tail != f.tailPrev:
       state(f.id).aux2 = tail
+      ui.redraw = true
+    let free = if f.lineNo == 0: f.w - max(0, f.natW - Gap) else: 0
+    if f.springsNow != f.springsPrev or (f.springsNow >= 2 and free != f.freePrev):
+      let st = addr state(f.id)
+      st.scrollY = f.springsNow
+      st.scrollX = free
       ui.redraw = true
     if f.zeroNow != state(f.id).caret:
       state(f.id).caret = f.zeroNow
@@ -5009,7 +5090,8 @@ proc frameSetup(main: bool) =
   # the 3.1 frame: its border is a margin all round (none while maximized),
   # its title bar and the line under it are over the bars; full screen, none
   let full = windowFullScreen()
-  ui.frameBorder = if ui.ownFrame and not full and not windowMaximized(): dp(FrameDesignBorder) else: 0
+  ui.frameBorder = if ui.ownFrame and not full and not windowMaximized() and not ui.bare:
+                     dp(FrameDesignBorder) else: 0
   let fb = ui.frameBorder
   ui.safe = (ui.layoutSafe.top + fb, ui.layoutSafe.left + fb,
              ui.layoutSafe.bottom + fb, ui.layoutSafe.right + fb)
@@ -5018,8 +5100,9 @@ proc frameSetup(main: bool) =
   ui.floatTaken = false
   # (a title in a larger style: a taller bar)
   let titleH = if captionStyle == TextStyle(): 0 else: lineHeight(captionTitleStyle()) + dp(6)
-  ui.captionH = if ui.ownFrame: (if full: 0 else: max(MenuH, titleH) + 1)
-                elif ui.ownCaption and appNavBars and glassLook(): 0
+  ui.captionH = if ui.bare: 0
+                elif ui.ownFrame: (if full: 0 else: max(MenuH, titleH) + 1)
+                elif ui.ownCaption and (ui.captionLeft or appNavBars and glassLook()): 0
                 elif ui.ownCaption: max(if fingers(): CtrlH else: MenuH, titleH)
                 else: 0
   ui.barY = ui.safe.top + ui.captionH
@@ -5758,6 +5841,8 @@ proc shareSettings(dst: var Ctx; src: Ctx) =
   dst.theme = src.theme
   dst.m = src.m
   dst.metricsSet = src.metricsSet
+  dst.mFitted = src.mFitted
+  dst.bare = src.bare
   dst.touch = src.touch
   dst.sizes = src.sizes
   dst.roomy = src.roomy

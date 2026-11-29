@@ -244,6 +244,8 @@ type
     hash, lastHash: Hash
     rasterized: int         ## how many times it was rasterized (for tests)
     input*: CanvasInput     ## what the pointer, fingers and keys did (in a window)
+    layers: Table[string, tuple[c: Canvas2D; version: int; bmp: Bitmap]]
+      ## (`layer`: the still parts drawn once, each a picture of its own)
     id: Id
     screen: Rect
     lastX, lastY: float
@@ -2095,6 +2097,34 @@ proc drawImageOp(c: Canvas2D; o: Op) =
   var ok: bool
   let inv = m.invert(ok)
   if not ok: return
+  if m.a == 1 and m.d == 1 and m.b == 0 and m.c == 0 and m.e == floor(m.e) and
+     m.f == floor(m.f) and sx == floor(sx) and sy == floor(sy) and sw == floor(sw) and
+     sh == floor(sh) and sw > 0 and sh > 0 and c.st.op == coSourceOver and c.pm.len > 0:
+    # (a picture one to one on whole pixels -- a still layer put back --: its rows straight in,
+    # no sampling, no coverage: a copy where it is opaque)
+    let ox = toI(m.e) + toI(sx)
+    let oy = toI(m.f) + toI(sy)
+    let a8 = uint32(clamp(int(c.st.alpha * 255 + 0.5), 0, 255))
+    let clip = c.st.clip
+    let x0 = max(0, ox)
+    let y0 = max(0, oy)
+    let x1 = min(c.w, ox + min(toI(sw), img.w - toI(sx)))
+    let y1 = min(c.h, oy + min(toI(sh), img.h - toI(sy)))
+    if x1 <= x0 or y1 <= y0 or a8 == 0: return
+    c.dirty = true
+    for y in y0 ..< y1:
+      let row = (y - oy + toI(sy)) * img.w + toI(sx) - ox
+      let dst = y * c.w
+      for x in x0 ..< x1:
+        let p = img.px[row + x]
+        if (p shr 24) == 0: continue
+        var src = scaleA(premul(p), a8)
+        if clip != nil:
+          let k = uint32(clip.a[dst + x])
+          if k == 0: continue
+          src = scaleA(src, k)
+        c.pm[dst + x] = over(src, c.pm[dst + x])
+    return
   let corners = @[m.apply(sx, sy), m.apply(sx + sw, sy), m.apply(sx + sw, sy + sh),
                   m.apply(sx, sy + sh)]
   var quad: seq[Vec]
@@ -2874,6 +2904,54 @@ proc endCanvas2D*(c: Canvas2D) =
   if c.input.focused: focusDots(inset(c.screen, 1))
   ui.lastId = c.id
   ui.lastRect = c.screen
+
+proc layerCanvas*(c: Canvas2D; key: string; version: int): tuple[layer: Canvas2D; fresh: bool] =
+  ## (`layer`'s canvas for `key`: as big as `c`, cleared and `fresh` when `version` changed)
+  let had = c.layers.getOrDefault(key)
+  if had.c != nil and had.version == version and had.c.w == c.w and had.c.h == c.h:
+    return (had.c, false)
+  let lc = if had.c != nil and had.c.w == c.w and had.c.h == c.h: had.c
+           else: newCanvas2D(int(c.width), int(c.height), c.ratio)
+  for p in lc.pm.mitems: p = 0
+  lc.st = defaultState(lc.ratio)
+  lc.stack.setLen(0)
+  lc.path = PathB()
+  c.layers[key] = (lc, version, if had.bmp != nil and had.bmp.w == c.w and had.bmp.h == c.h: had.bmp
+                                else: newBitmap(c.w, c.h))
+  (lc, true)
+
+proc putLayer*(c: Canvas2D; key: string; fresh: bool) =
+  ## (`layer`'s picture put on `c` one to one; made from its canvas when `fresh`)
+  if key notin c.layers: return
+  let e = c.layers[key]
+  if fresh:
+    for i in 0 ..< e.c.pm.len: e.bmp.px[i] = unpremul(e.c.pm[i])
+    e.bmp.opaque = false
+    changed(e.bmp)
+  c.save()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.drawImage(e.bmp, 0, 0, c.width, c.height)
+  c.restore()
+
+template layer*(c: Canvas2D; key: string; version: int; lc: untyped; body: untyped) =
+  ## A part of the canvas that changes seldom -- a background, a dial's face, a record's label --
+  ## drawn once into a picture of its own (`lc`, a canvas as big as `c`, in `body`) and put back
+  ## on `c` one to one each frame: a copy, not a drawing again. `body` runs again only when
+  ## `version` changes (or the canvas's size): what moves is drawn on `c` after it, and a frame
+  ## costs what moves.
+  ##
+  ## .. code-block:: nim
+  ##   canvas2d(ctx, 990, 312):
+  ##     ctx.layer("still", skinVersion, back):
+  ##       back.fillStyle = "#222"
+  ##       back.fillRect(0, 0, 990, 312)        # (drawn once)
+  ##     ctx.fillStyle = "white"
+  ##     ctx.fillRect(knobX, 140, 20, 20)       # (each frame)
+  block:
+    let (lc {.inject.}, layerFresh) = layerCanvas(c, key, version)
+    if layerFresh:
+      body
+    putLayer(c, key, layerFresh)
 
 type CanvasOptions* = object
   ## How a `canvas2dWith` canvas behaves (see `beginCanvas2D`).

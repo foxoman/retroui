@@ -772,6 +772,8 @@ void cocoa_imageSize(int handle, int *outW, int *outH) {
 
 /* Finished pixels: host-order RGB (format 0) or premultiplied ARGB (format 1).
    blitRGBA clips only; drawRGBA maps the whole image into its destination. */
+static int clearOn = 0;   /* the window shows what is behind it: its pixels' alpha (cocoa_setClear) */
+
 static int drawRGBA(const uint32_t *pixels, int w, int h,
                     int dstX, int dstY, int dstW, int dstH, int scaleImage, int format) {
   if (!backingCtx || !pixels || w <= 0 || h <= 0 || dstW <= 0 || dstH <= 0)
@@ -799,7 +801,8 @@ static int drawRGBA(const uint32_t *pixels, int w, int h,
   int drawH = scaleImage ? dstH : h;
 
   CGContextSaveGState(backingCtx);
-  CGContextSetBlendMode(backingCtx, kCGBlendModeNormal);
+  /* (a clear window: the pixels put as they are, their alpha kept) */
+  CGContextSetBlendMode(backingCtx, clearOn && format == 1 ? kCGBlendModeCopy : kCGBlendModeNormal);
   CGContextClipToRect(backingCtx, CGRectMake(dstX, dstY, cw, ch));
   /* The view is flipped and a CGImage is bottom-up, so the destination is
      flipped back around itself before the picture goes down in it. */
@@ -2069,6 +2072,24 @@ static int keyMoveSize(int part) {
     else continue;
     [mainWindow setFrame:placedFrame(start, part, dx, dy) display:YES];
   }
+  return 1;
+}
+
+/* The window shows what is behind it where its pixels are clear (`on`), or is opaque. */
+int cocoa_setClear(int on) {
+  clearOn = on ? 1 : 0;
+  if (!mainWindow) return 1;
+  [mainWindow setOpaque:(on ? NO : YES)];
+  [mainWindow setBackgroundColor:(on ? [NSColor clearColor] : [NSColor windowBackgroundColor])];
+  [mainWindow setHasShadow:(on ? NO : YES)];
+  [[mainWindow contentView] setNeedsDisplay:YES];
+  return 1;
+}
+
+/* The window kept above the other apps' (`on`), or among them again. */
+int cocoa_setAbove(int on) {
+  if (!mainWindow) return 0;
+  [mainWindow setLevel:(on ? NSFloatingWindowLevel : NSNormalWindowLevel)];
   return 1;
 }
 

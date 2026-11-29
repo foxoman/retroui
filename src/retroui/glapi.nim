@@ -197,6 +197,8 @@ type
       ## `glFinish`
     flush*: proc () {.cdecl, gcsafe.}
       ## `glFlush`
+    blendFuncSeparate*: proc (sRgb, dRgb, sA, dA: GLenum) {.cdecl, gcsafe.}
+      ## `glBlendFuncSeparate` (nil where the driver has none: a clear window's alpha then not kept)
     # (drawing into a texture: for filters on the GPU; nil where the driver has none)
     genFramebuffers*: proc (n: GLsizei; f: ptr GLuint) {.cdecl, gcsafe.}
       ## `glGenFramebuffers`
@@ -310,6 +312,7 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   template opt(field: untyped; name: string) =
     let p = getProc(cstring(name))
     if p != nil: t.field = cast[typeof(t.field)](p)
+  opt(blendFuncSeparate, "glBlendFuncSeparate")
   opt(genFramebuffers, "glGenFramebuffers")
   opt(deleteFramebuffers, "glDeleteFramebuffers")
   opt(bindFramebuffer, "glBindFramebuffer")

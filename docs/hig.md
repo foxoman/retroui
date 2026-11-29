@@ -535,6 +535,12 @@ the desktop and the phone.
 - **The prominent action** is tinted glass (`glassButton(prominent = true)`): one a screen.
 - Menus of the glass effect show the usual commands with their icons (Cut, Copy, Paste...), by
   themselves.
+- **Cards of glass** (`materialCard`, `glassMaterial`): a panel of the app's own -- what plays,
+  a reading, a trip -- is a pane of the glass material: its body, a band of light across it, its
+  accent glowing up from under its foot. One accent a card, and its controls take it
+  (`onMaterial`). Its labels small and muted in capitals (`materialLabel`), its numbers large
+  and light with their units muted beside them (`materialValue`). Solid (`gsSolid`) over a
+  plain page, frosted over a picture.
 
 ## Accessibility
 

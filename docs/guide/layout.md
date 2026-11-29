@@ -141,10 +141,62 @@ bottom of the room it has -- a button at a page's foot -- as tall as
 they were last frame (the first frame, a frame more).
 
 ```nim
-proc space*(px = Gap)
+proc space*(px = Gap; scaled = false)
 ```
 
-Empty space: down in a column, right in a row.
+Empty space: down in a column, right in a row -- `px` logical pixels, or with `scaled`
+design pixels (as `col`'s width and `beginRow`'s widths are: `space(16, scaled = true)`).
+After a row's `spring` it is kept at the row's end too.
+
+## setBareWindow, a look of your own: setLook
+
+`setBareWindow(true)`: no title bar of the kit's (a phone's caption, the 3.1 frame's, none kept for one), no padding round the content (`Pad` 0) and `remainingH` the height that is truly left, however little -- for a widget-like app, a floating window, a canvas that fills the window; switchable at any time (`bareWindow`). An app's own frame loop that never calls `captionBar` gets no room for a title bar either. Sizes the app sets in `ui.m` stay set when the window's size changes. `setLook(lookGlass)` switches the look and its colors together (as light or dark as before, or as the system with `systemColors`); `setLook(lookGlass, dark = true)` keeps them dark whatever the system says. In a row, `space` after a `spring` is kept at the row's end, several springs share the room (two round a label put it in the middle), and `space(16, scaled = true)` counts in design pixels as `col` does.
+
+*A bare window is the app's own: nothing of the kit's round it.*
+
+```nim
+row:
+  spring()
+  label "In the middle"
+  spring()
+```
+
+**API**
+
+```nim
+proc setBareWindow*(on = true)
+```
+
+A bare window (true) or the usual one (false), at any time: no title bar of the kit's --
+a phone's, the 3.1 frame's, none kept for one --, no padding round the content (`Pad` 0),
+and `remainingH` the height that is truly left, however little: for a widget-like app, a
+floating window, a picture or a canvas that fills the window. The system's own title bar,
+where it draws one, stays (`setClassicFrame`). `bareWindow` says which.
+
+```nim
+proc bareWindow*(): bool
+```
+
+The window is bare now (`setBareWindow`).
+
+```nim
+proc space*(px = Gap; scaled = false)
+```
+
+Empty space: down in a column, right in a row -- `px` logical pixels, or with `scaled`
+design pixels (as `col`'s width and `beginRow`'s widths are: `space(16, scaled = true)`).
+After a row's `spring` it is kept at the row's end too.
+
+## setFloatingWindow, setTransparentWindow
+
+`retroui/floating`: the app's window floats over the other apps -- on Android a window over them (the user allows "Display over other apps" once: `canFloat`, `askToFloat`; `retroapk --overlay`, added by itself), its activity behind; on a desktop kept above the others without a frame (`setWindowAbove`). A press beside the app's controls drags it; where it is is kept. `setFloatingSize` changes the floating window's size without its picture's: nothing is shown stretched while the app draws the new size. `setFloatOnly` keeps the app a floating window when it is opened again (`retroapk --float-only`: an activity no one sees). `setTransparentWindow`: the window clear where the app draws nothing, see-through as much as what it draws has alpha -- the GPU keeps the frame's alpha, the CPU makes it; on Linux X11 a compositor must run and it is asked before the window opens.
+
+*A window over the other apps: the system shows it.*
+
+```nim
+if not floatingWindow() and canFloat():
+  discard
+```
 
 ## Groups, cards and separators
 
@@ -271,7 +323,7 @@ proc drawSurface*(r: Rect; s: Surface)
 A surface's shadow, its blurred face and its border in `r` (what is drawn after it, over it).
 
 ```nim
-proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0)
+proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
 ```
 
 Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
@@ -281,7 +333,8 @@ drawn over it as it is. The same on the CPU and the GPU; while it is on the scre
 change under it or near it draws it again (what is under it read back, made smaller,
 blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
 logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
-outside drawn in, squeezed, along its edge (the glass effect's).
+outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
+a squircle's continuous curve (`glassMaterial`'s), not a circle's arc.
 
 ```nim
 template masked*(r: Rect; corner: float; body: untyped)
@@ -348,7 +401,8 @@ text(card.x + dp(14), card.y + (card.h - FontH) div 2, "A card, its edge lit",
 **API**
 
 ```nim
-proc glassSurface*(r: Rect; radius: float; tint = Color(); lift = 4; clear = false)
+proc glassSurface*(r: Rect; radius: float; tint = Color(); lift = 4; clear = false;
+                   material = false)
 ```
 
 A pane of the modern glass (`glassEffect`) in `r`, its corners rounded `radius`: a soft
@@ -358,7 +412,9 @@ light down from its top and its edges lit (`glassRim`), as `glassTint` sets it f
 to tinted. `clear`: clearer still, for glass over pictures and video (a knob held, a
 player's buttons). What goes in it is drawn after it. The floating tab bar, the bars'
 buttons, a toast; menus, dialogs, sheets and alerts through `frostedFace`. With
-`glassSolid` (reduce transparency) nothing shows through it.
+`glassSolid` (reduce transparency) nothing shows through it. `material`: a pane of the
+glass material instead (`glassMaterial`, frosted) -- a bar, a card, a menu; the lens
+glass is for knobs and small buttons.
 
 ```nim
 proc glassRim*(r: Rect; radius: float)
@@ -442,7 +498,7 @@ held, it swells into a lens of clear glass over the track, what is under it show
 through it -- as the glass effect's knobs do while they are dragged.
 
 ```nim
-proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0)
+proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
 ```
 
 Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
@@ -452,7 +508,173 @@ drawn over it as it is. The same on the CPU and the GPU; while it is on the scre
 change under it or near it draws it again (what is under it read back, made smaller,
 blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
 logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
-outside drawn in, squeezed, along its edge (the glass effect's).
+outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
+a squircle's continuous curve (`glassMaterial`'s), not a circle's arc.
+
+## The glass material: glassMaterial
+
+A pane of the glass material: a dark frosted card that is mostly itself -- one flat body, a band of light along it from its lower left to its upper right, the accent glowing up from under its foot, a fine grain that stays put, a hairline rim lit at its upper left and lower right, the corners a squircle's. `show` says how much of what is behind it shows through: `gsClear` (a quarter to a third, hardly blurred), `gsFrosted` (about half, blurred), `gsSolid` (none; also with `glassSolid`, and where nothing can be blurred). On a light page it is milky, so dark words read on it over a dark picture too, with a soft shadow under it. Its numbers are `glassRecipeDark` and `glassRecipeLight` (`GlassRecipe`: body, band, glow, grain, rim, radius, how much shows, blur, shadow), `glassRecipe()` the one in use; the Glass look's cards, groups, sheets, menus and bars are made of it with the glass effect. What goes on it -- words, pictures, controls -- is drawn after it, solid.
+
+| Glass, dark | Glass |
+|---|---|
+| ![The glass material: glassMaterial: Glass, dark](../controls/glassmaterial-glass-dark.png) | ![The glass material: glassMaterial: Glass](../controls/glassmaterial-glass.png) |
+
+```nim
+let area = place(0, dp(190))
+fill(area, if lumaOfColor(ui.theme.window) < 128:
+  color(26, 26, 26)
+else:
+  color(214, 216, 220))
+let ink = if lumaOfColor(ui.theme.window) < 128:
+  color(255, 255, 255)
+else:
+  color(40, 42, 46)
+ring(float(area.x + dp(60)), float(area.y + dp(150)), float(dp(70)),
+     float(dp(4)), ink)
+thickLine(float(area.x + dp(250)), float(area.y + dp(10)),
+          float(area.x + dp(350)), float(area.y + dp(170)), float(dp(4)), ink)
+let card = rect(area.x + dp(40), area.y + dp(14), dp(300), dp(160))
+glassMaterial(card, float(dp(30)), accent = color(46, 209, 106))
+text(card.x + dp(24), card.y + dp(18), "21.8", ui.theme.text,
+     style(light = true, size = 3.0))
+text(card.x + dp(24), card.y + dp(96), "AVG. SPEED:", materialMuted(),
+     style(mono = true, bold = true))
+text(card.x + dp(150), card.y + dp(96), "30 KM/H", ui.theme.text,
+     style(mono = true, bold = true))
+for i in 0 ..< 22:
+  let h = dp(6) + int(float(dp(26)) * abs(sin(float(i) * 0.5)))
+  fill(rect(card.x + dp(24) + i * dp(11), card.y + dp(146) - h, dp(6), h),
+       color(46, 209, 106))
+```
+
+**API**
+
+```nim
+proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1)
+```
+
+A pane of the glass material in `r`: a card, a panel, a sheet, a bar, a control's face --
+a dark frosted card that is mostly itself (`glassRecipe`: one flat body, a band of light
+from its lower left to its upper right, `accent` glowing up from under its foot -- none
+when it has no alpha --, a fine grain that stays put, a hairline rim). `show`: how much of
+what is behind shows through it -- clear, frosted (blurred) or solid; solid with
+`glassSolid` too, and where the kit can blur nothing (it draws the tinted body then).
+`radius` below 0: the recipe's corners (a squircle's). `lift`: a soft shadow under it, the
+recipe's on a light page and none on a dark one when below 0. What goes on it -- words,
+icons, pictures, controls -- is drawn after it, solid; its controls take its accent in a
+`glassAccent` block.
+
+```nim
+proc glassRecipe*(): GlassRecipe
+```
+
+The glass material's numbers now: the dark ones on a dark page, else the light.
+
+```nim
+proc materialRadius*(): float
+```
+
+The glass material's corners now, logical pixels (`GlassRecipe.radius`).
+
+```nim
+proc materialBehind*(mark: int; r: Rect; radius = -1.0; accent = Color(); show = gsFrosted;
+                     lift = -1)
+```
+
+A pane of the glass material (`glassMaterial`) in `r`, under what was drawn since `mark`
+(`cmdMark`, or a slot from `reserveFill`): for a panel whose size is known only once what
+is in it is drawn -- a card, a menu.
+
+## materialCard, materialLabel, materialValue, onMaterial
+
+A card of the glass material in the page's layout, as tall as what is in it (`materialCard(accent): ...`; `beginMaterialCard` takes its width, least height, corners, padding and how much shows through). Its controls are drawn on it (`onMaterial(accent): ...` for a pane of your own): in the Glass look their tracks and faces see-through, a hairline round them, and what is chosen or on in the card's accent -- the chosen segment, a switch that is on, a slider's filled part, the default button. `materialValue` writes a value in large light numerals (Suhar App Light: `style(light = true)`) with its unit smaller and muted; `materialLabel` a label in small capitals of the monospaced font, muted, its value after it or at the line's far end (`apart`); `materialMuted` is that gray.
+
+| Glass, dark | Glass |
+|---|---|
+| ![materialCard, materialLabel, materialValue, onMaterial: Glass, dark](../controls/materialcard-glass-dark.png) | ![materialCard, materialLabel, materialValue, onMaterial: Glass](../controls/materialcard-glass.png) |
+
+```nim
+var cardSeg = 1
+var cardAlerts = true
+var cardLevel = 60
+
+materialCard(color(10, 132, 255)):
+  row:
+    materialValue("1.9", "L today")
+    spring()
+    segmented(["Day", "Week"], cardSeg)
+  materialLabel("Goal", "2.5L", apart = true)
+  row:
+    toggle("Alerts", cardAlerts)
+    slider(cardLevel, 0, 100, w = dp(120))
+  row:
+    discard button("Save", isDefault = true)
+    discard button("Later")
+```
+
+**API**
+
+```nim
+template materialCard*(accent: Color; body: untyped)
+```
+
+A card of the glass material in the page's layout, as tall as what is in it: `body` laid
+out in it, its controls drawn on it (`onMaterial`), what is chosen and its glow in `accent`.
+(`beginMaterialCard` takes its width, height, corners and how much shows through it.)
+
+```nim
+proc beginMaterialCard*(accent = Color(); show = gsFrosted; w = 0; h = 0; radius = -1.0;
+                        pad = -1)
+```
+
+A card of the glass material in the page's layout (see `materialCard`): `w` wide (0: the
+column's width), at least `h` high (0: as tall as what is in it), `pad` round what is in
+it (-1: as far in as the material's corners need).
+
+```nim
+proc endMaterialCard*()
+```
+
+Ends a `beginMaterialCard`: the material drawn under what was put in it.
+
+```nim
+template onMaterial*(accent: Color; body: untyped)
+```
+
+The controls in `body` drawn on a pane of the glass material (`glassMaterial`): in the
+Glass look their tracks and faces see-through -- a little lighter than it on a dark page,
+a little darker on a light one, a hairline round them, no shadow --, and what is chosen
+or on in `accent` (none: the scheme's highlight) -- the chosen segment, a switch that is
+on, a slider's filled part, the default button, the chosen row.
+
+```nim
+proc onMaterialNow*(): bool {.inline.}
+```
+
+The controls drawn on a pane of the glass material now (`onMaterial`), in the Glass look.
+
+```nim
+proc materialValue*(value: string; unit = ""; size = 3.2; ink = Color())
+```
+
+A value on a pane of the glass material: large light numerals -- "21.8" -- in the text's
+color (or `ink`), and `unit` after them, smaller and muted, on the same line -- "km/h".
+`size`: the numerals' size, times the UI's text.
+
+```nim
+proc materialLabel*(label: string; value = ""; ink = Color(); apart = false)
+```
+
+A line on a pane of the glass material: `label` in small capitals of the monospaced font,
+muted (`materialMuted`) -- "AVG. SPEED:" --, `value` after it in the same letters in the
+text's color, or `ink` (the card's accent) -- "30 KM/H"; `apart`: the value at the line's
+far end ("GOAL ... 2.5L"). An empty `label`: the value alone.
+
+```nim
+proc materialMuted*(): Color
+```
+
+The muted gray of words on the glass material: its labels, a value's unit.
 
 ## Forms and fields
 

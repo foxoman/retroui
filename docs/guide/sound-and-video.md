@@ -379,6 +379,65 @@ What the system's media controls asked since the last frame (the lock
 screen, the media keys of a keyboard or a headset, the desktop's media
 applet). Empty (and nothing made) when nothing was pressed.
 
+## mediaSessions: what the other apps play
+
+The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes. Android: the user gives the app "Notification access" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.
+
+*The other apps draw them; the app reads them.*
+
+```nim
+for s in mediaSessions():
+  if s.playing and s.canPause:
+    pressSession(s, mkPause)
+```
+
+**API**
+
+```nim
+proc mediaSessions*(): seq[MediaSession]
+```
+
+The media sessions of the other apps now -- a music app, a podcast, a video in a browser --
+each with what plays, where it is and the buttons it takes: Android (its listener, the user
+allowed: `canSeeSessions`) and Linux and BSD (MPRIS players on the session bus); empty
+elsewhere. It asks the system each time: once a second is often enough (a position goes on
+by itself while it plays). The app's own session is not among them.
+
+```nim
+proc canSeeSessions*(): bool
+```
+
+The other apps' media sessions can be read: on Android the user allowed the app
+"Notification access" (`askToSeeSessions`; an APK made with `retroapk --media-sessions`);
+on Linux and BSD a session bus (MPRIS); elsewhere not (Windows, macOS, iOS, the web).
+
+```nim
+proc askToSeeSessions*()
+```
+
+Android: opens the system's page where the user gives the app "Notification access" (it
+reads no notification: the system gives the media sessions only to such an app).
+
+```nim
+proc sessionArt*(s: MediaSession): string
+```
+
+The session's picture, its file's bytes (a PNG or a JPEG: `decodeImage`); "" when it has
+none or it is on the web (Linux: `artUrl`, for the app to fetch).
+
+```nim
+proc pressSession*(s: MediaSession; key: MediaKey; ms = 0)
+```
+
+Presses one of the session's buttons: play, pause, play or pause, stop, next, previous;
+`mkSeekTo` goes to `ms`, `mkSeekBy` on (or back) by `ms`.
+
+```nim
+proc pressSessionAction*(s: MediaSession; action: string)
+```
+
+Presses one of the session's own buttons (`MediaSession.actions`: its `id`). Android.
+
 ## audioView
 
 A sound file or a web address to play: its name (or `title`), play and pause, a position bar and the time (MP3, AAC, OGG, FLAC, WAV where the system plays them), at any `speed` (0.5 to 3, a voice keeping its pitch). `seekVideo` and `playVideo` move and start it from the app -- where a podcast was left, the media keys. It plays on when the app stops drawing it, and on Android and iOS with the app in the background.

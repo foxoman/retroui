@@ -139,7 +139,17 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
   ## A slide switch in the manner of Windows 3.1: a black-edged slot, navy
   ## on the "on" side with the IEC "I", white with the "O" when off, and a
   ## raised gray thumb with grip lines (at `thumbX` while it is slid). (Glass: a capsule, the
-  ## highlight when on, a round white knob.)
+  ## highlight when on, a round white knob.) `switchStyle`, when on, draws it instead.
+  if switchStyle.styleOn:
+    let s = switchStyle
+    let inner = inset(track, max(2, dp(2)))
+    let kd = inner.h
+    let kx = if thumbX >= 0: clamp(thumbX, inner.x, inner.x + inner.w - kd)
+             elif on: inner.x + inner.w - kd else: inner.x
+    styledFace(s, track, chosen = enabled and (kx > inner.x + 1 or on and thumbX < 0))
+    styledKnob(s, float(kx) + kd / 2, float(inner.y) + kd / 2, kd / 2, down)
+    if not enabled: roundRect(track, styleRadius(s, track), withAlpha(th.window, 120))
+    return
   if glossLook():
     # (iOS 6's: a capsule, the blue part with ON, the light gray with OFF, each lighter along
     # its foot, a shadow inside along its top; a round knob as tall as the switch between them,
@@ -391,13 +401,42 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
       sel = options.high
       result = true
   var x = r.x
-  let glass = glassLook()
-  let gloss = glossLook()
+  let sty = segmentStyle
+  if sty.styleOn:
+    # (drawn in the app's style, `segmentStyle`: its face the track, the chosen one in its
+    # selected paint)
+    styledFace(sty, r)
+    for i, o in options:
+      let br = rect(x, r.y, widths[i], r.h)
+      let down = i == sel
+      if enabled and hit.clicked and br.contains(point(ui.mx, ui.my)) and sel != i:
+        sel = i
+        result = true
+      let pill = inset(br, max(2, dp(3)))
+      if i == sel:
+        var ps = sty
+        ps.shadow = 0
+        ps.border = Color()
+        styledFace(ps, pill, chosen = true)
+      elif enabled and hovered(pill) and canInput():
+        fillPaint(pill, styleRadius(sty, pill), Paint(color: withAlpha(styledInk(sty), 24)))
+      let tw = labelWidth(o, sty.text)
+      drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - lineHeight(sty.text)) div 2, o,
+                styledInk(sty, i == sel, enabled), sty.text)
+      if down and hit.focused: focusDots(pill)
+      if mnemonicHit(o) and enabled:
+        sel = i
+        result = true
+      x += widths[i]
+  let glass = glassLook() and not sty.styleOn
+  let gloss = glossLook() and not sty.styleOn
   let dark = lumaOfColor(th.window) < 128
   let grad = float(min(dp(5), r.h div 2))
-  if gloss: roundRect(r, grad, if dark: color(0, 0, 0) else: color(128, 128, 128))
+  if sty.styleOn: discard
+  elif gloss: roundRect(r, grad, if dark: color(0, 0, 0) else: color(128, 128, 128))
   elif glass: glassTrack(r)
-  for i, o in options:
+  for i in 0 ..< (if sty.styleOn: 0 else: options.len):
+    let o = options[i]
     let br = rect(x, r.y, widths[i] + (if i < options.high: 1 else: 0), r.h)
     let down = i == sel
     if enabled and hit.clicked and br.contains(point(ui.mx, ui.my)) and sel != i:
@@ -548,10 +587,13 @@ proc endCard*() =
   let natural = h + 2 * Pad + 4 + titleH
   let r = rect(cell.x, cell.y, cell.w, max(natural, minH))
   if glassLook():
-    # (Glass: a rounded card, a hairline round it, its title a bold line at its top)
+    # (Glass: a rounded card, a hairline round it, its title a bold line at its top; with the
+    # glass effect a card of the glass material)
     let rad = float(dp(10))
-    patchRoundRect(fillAt, r, rad, glassCard())
-    roundFrame(r, rad, 1, glassHair())
+    if glassFx() and modernGlass(): materialBehind(fillAt, r, show = gsSolid, lift = 0)
+    else:
+      patchRoundRect(fillAt, r, rad, glassCard())
+      roundFrame(r, rad, 1, glassHair())
     if title.len > 0:
       pushClip(rect(r.x + 4, r.y, r.w - 8, FontH + dp(6)))
       drawLabel(r.x + Pad + 2, r.y + dp(4), title, mixColor(th.text, th.window, 0.3), true)
@@ -1939,8 +1981,8 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
     setLayer(drawLayer)
     # (the soft edge: what scrolls under the bar fades as it goes down to it)
     scrollEdge(rect(0, cap.y - dp(18), ui.w, ui.h - cap.y + dp(18)), false)
-    glassSurface(cap, capR, th.field, lift = 6)
-    if searchAt >= 0: glassSurface(sr, float(sr.h) / 2, th.field, lift = 6)
+    glassSurface(cap, capR, th.field, lift = 6, material = true)
+    if searchAt >= 0: glassSurface(sr, float(sr.h) / 2, th.field, lift = 6, material = true)
     setLayer(LayerBase)
   elif floating:
     fill(r, th.window)

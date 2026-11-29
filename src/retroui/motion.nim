@@ -431,6 +431,58 @@ proc eased*(t: float; curve = cvCubic; side = easeEnd): float =
   of easeBoth:
     if t < 0.5: easeIn(curve, 2 * t) / 2 else: 1 - easeIn(curve, 2 - 2 * t) / 2
 
+# ---- eased values: by id, along a curve ---------------------------------------------------------
+
+type EaseState = object
+  frm, to, cur: float
+  t0, seen: int
+
+var easings: Table[Id, EaseState]
+
+proc easedToAt*(id: Id; target: float; ms = 250; curve = cvCubic; side = easeEnd;
+                start = NaN): float =
+  ## `easedTo` for a value of your own id (`idOf("knob")`): the same id from anywhere in the
+  ## code is the same value.
+  let now = ui.now
+  if id notin easings:
+    let x = if start.isNaN or reducedMotion(): target else: start
+    easings[id] = EaseState(frm: x, to: target, cur: x, t0: now, seen: now)
+    if x != target: wakeIn(16)
+    return x
+  var e = easings[id]
+  e.seen = now
+  if target != e.to:
+    e.frm = e.cur
+    e.to = target
+    e.t0 = now
+  let d = now - e.t0
+  if reducedMotion() or d >= ms:
+    e.cur = e.to
+  else:
+    e.cur = mix(e.frm, e.to, eased(d / max(1, ms), curve, side))
+    wakeIn(16)                       # (frames only while it moves)
+  easings[id] = e
+  forget(easings)
+  e.cur
+
+template easedTo*(target: float; ms = 250; curve = cvCubic; side = easeEnd; key = "";
+                  start = NaN): float =
+  ## `target`, reached in `ms` milliseconds along `curve` (`Curve`: `cvCubic`, `cvBack`,
+  ## `cvBounce`...): when it changes, the value goes from where it is to it. Frames are asked
+  ## for only while it moves; with less movement asked (`reducedMotion`) it is there at once.
+  ## The first time it is `target` at once, or goes there from `start`. Each call is its own
+  ## value, by where it is in the code (and `key`); `easedToAt` takes an id of your own.
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  easedToAt(idOf(site & key), target, ms, curve, side, start)
+
+proc movingAt*(id: Id): bool =
+  ## A value of id `id` -- `easedToAt`, `sprungAt` or `animatedAt` -- is still on its way: draw
+  ## what moves with it again (a canvas's layer), keep what does not.
+  if id in easings and easings[id].cur != easings[id].to: return true
+  if id in springs and not springs[id].resting: return true
+  animatingAt(id)
+
 proc playLength*(steps: openArray[Tween]; together = false): int =
   ## How long `steps` take, in milliseconds: one after another, or `together`.
   for s in steps:

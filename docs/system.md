@@ -463,6 +463,49 @@ for k in mediaKeys():
   else: discard
 ```
 
+## What the other apps play
+
+```nim
+import retroui/mediasession
+if not canSeeSessions(): askToSeeSessions()        # Android: "Notification access", once
+for s in mediaSessions():                            # once a second is often enough
+  label s.app & ": " & s.title & " -- " & s.artist
+  if button(if s.playing: "Pause" else: "Play"): pressSession(s, mkPlayPause)
+  for a in s.actions:
+    if button(a.label): pressSessionAction(s, a.id)
+```
+
+Each session has its `title`, `artist`, `album`, `durationMs`,
+`positionMs`, `playing`, the buttons it takes (`canPlay`, `canPause`,
+`canNext`, `canPrevious`, `canSeek`) and its own (`actions`: a like, a
+shuffle); `sessionArt(s)` gives its picture's bytes. Android gives them to
+an app whose listener the user allowed "Notification access" (retroapk adds
+the listener when the code uses `mediaSessions`, or with `--media-sessions`;
+it reads no notification); Linux and BSD read the MPRIS players on the
+session bus. Windows, macOS, iOS and the web give none.
+
+## A window over the other apps
+
+```nim
+import retroui/floating
+if not floatingWindow():
+  if canFloat(): discard setFloatingWindow(true, 360, 120, roomW = 360, roomH = 420)
+  else: askToFloat()                                 # Android: "Display over other apps"
+setFloatingSize(360, if drawerOpen: 420 else: 120)   # the window, not its picture
+```
+
+On Android the app's window becomes a window over the other apps -- its
+activity goes behind them, and comes back when the app is opened from its
+icon (unless `setFloatOnly(true)`); a press beside the app's controls drags
+it, and where it is is kept. Its picture is `roomW` x `roomH` from the
+start, so a window that grows (`setFloatingSize`) is never shown stretched.
+retroapk asks for the permission when the code floats (`--overlay`);
+`--float-only` makes an app whose activity is never seen. On a desktop the
+window is kept above the others, without a frame (`setWindowAbove`).
+`setTransparentWindow(true)` makes it clear where the app draws nothing:
+Android, Wayland, Windows, macOS; X11 with a compositor, asked before
+`openApp`.
+
 ## Secrets
 
 ```nim
