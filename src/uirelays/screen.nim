@@ -92,6 +92,17 @@ type
       ## What the window says it is *showing* -- a document name, typically,
       ## and it changes as often as that does. What it says it *is* is
       ## `WM_CLASS`, which `createWindow` sets and nothing changes.
+    setTransparent*: proc (on: bool): bool {.nimcall.}
+      ## The window clear where its pixels are: what is behind it -- the
+      ## desktop, other apps -- shows through, as much as each pixel's alpha
+      ## leaves. `blitRGBA` then takes `argbPremultiplied` and puts it as it is
+      ## (no compositing with what was there), and the GPU's frame keeps its
+      ## alpha. Some systems decide it as the window is made: called before
+      ## `createWindow`, it is for the window about to be. `false`: the driver
+      ## or the system cannot (no compositor). Optional.
+    setAbove*: proc (on: bool): bool {.nimcall.}
+      ## The window kept above the other apps' windows (`on`), or among them
+      ## again. `false` where the system does not let a window ask. Optional.
 
   FontRelays* = object
     openFont*: proc (path: string; size: int; style: FontStyles;

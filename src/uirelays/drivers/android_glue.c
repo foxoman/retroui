@@ -63,7 +63,7 @@ typedef struct {
 enum {
   CMD_INPUT = 1, CMD_WINDOW, CMD_RESIZE, CMD_RECT, CMD_FOCUS, CMD_UNFOCUS,
   CMD_CONFIG, CMD_DESTROY, CMD_START, CMD_STOP, CMD_TEXT, CMD_ACCESS,
-  CMD_COMPOSE, CMD_KEYS
+  CMD_COMPOSE, CMD_KEYS, CMD_TOUCH
 };
 
 #define QN 512
@@ -179,8 +179,11 @@ static __thread int bgIsHost;      /* this thread is the host */
 extern int uirelays_background_check(void) __attribute__((weak));
 
 /* 0x00RRGGBB -> the window's bytes R, G, B, X (0xFFBBGGRR) and back */
+static int alphaOn;    /* the window shows what is behind it (uirelays_set_alpha): its alpha kept */
+
 static inline uint32_t toWindow(uint32_t c) {
-  return 0xFF000000u | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+  return (alphaOn ? (c & 0xFF000000u) : 0xFF000000u) |
+         ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
 }
 static inline uint32_t fromWindow(uint32_t c) {
   return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
@@ -545,6 +548,26 @@ static void JNICALL nativeKey(JNIEnv *env, jclass cls, jint code, jboolean down)
   writeCmd(CMD_KEYS);
 }
 
+/* ---- touches from a window of the app's besides its activity's (RetroFloat) ---- */
+
+static int touchAsks[128][3];         /* (0 down, 1 move, 2 up, 3 cancelled; x, y) */
+static int touchAskN = 0;
+
+/* RetroActivity.nativeTouch, on the UI thread */
+static void JNICALL nativeTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
+  (void)env; (void)cls;
+  pthread_mutex_lock(&g.mu);
+  if (kind == 1 && touchAskN > 0 && touchAsks[touchAskN - 1][0] == 1) touchAskN--;  /* moves: the last */
+  if (touchAskN < 128) {
+    touchAsks[touchAskN][0] = (int)kind;
+    touchAsks[touchAskN][1] = (int)x;
+    touchAsks[touchAskN][2] = (int)y;
+    touchAskN++;
+  }
+  pthread_mutex_unlock(&g.mu);
+  writeCmd(CMD_TOUCH);
+}
+
 /* What the keyboard composes now, malloc'ed UTF-8 (NULL: nothing), and its
  * caret in characters. */
 char *uirelays_compose_take(int *caret) {
@@ -612,6 +635,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { "nativeSurfaceAt", "(II)V", (void *)nativeSurfaceAt },
   };
   if ((*env)->RegisterNatives(env, cls, mw, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  JNINativeMethod mt[] = {
+    { "nativeTouch", "(III)V", (void *)nativeTouch },
+  };
+  if ((*env)->RegisterNatives(env, cls, mt, 1) != 0) jniFailed(env);  /* (an activity without it) */
   JNINativeMethod mi[] = {
     { "nativeCompose", "(Ljava/lang/String;I)V", (void *)nativeCompose },
     { "nativeKey", "(IZ)V", (void *)nativeKey },
@@ -1326,6 +1353,7 @@ int uirelays_gl_start(void) {
   const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
                          R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
                          R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
+                         R_EGL_ALPHA_SIZE, alphaOn ? 8 : 0,
                          R_EGL_DEPTH_SIZE, 0, R_EGL_NONE };
   EGLint_ n = 0;
   if (!gl.ChooseConfig(gl.dpy, at, &gl.cfg, 1, &n) || n < 1 || !glContext()) {
@@ -1356,12 +1384,42 @@ void uirelays_gl_stop(void) {
   gl.Terminate(gl.dpy);
   gl.dpy = 0;
   gl.on = 0;
-  if (g.window) ANativeWindow_setBuffersGeometry(g.window, 0, 0, WINDOW_FORMAT_RGBX_8888);
+  if (g.window)
+    ANativeWindow_setBuffersGeometry(g.window, 0, 0,
+                                     alphaOn ? WINDOW_FORMAT_RGBA_8888 : WINDOW_FORMAT_RGBX_8888);
   ensureShadow();
   markDirty(0, g.shH);
 }
 
 int uirelays_gl_ready(void) { return gl.on && gl.surf != 0; }
+
+/* The window shows what is behind it where its pixels are clear (`on`), or is opaque: its
+ * buffers' format with alpha or without, and -- drawing with the GPU -- a context whose
+ * configuration has alpha (made again: what the GPU kept is sent again). On the app's thread. */
+int uirelays_set_alpha(int on) {
+  on = on ? 1 : 0;
+  if (on == alphaOn) return 1;
+  alphaOn = on;
+  if (g.window)
+    ANativeWindow_setBuffersGeometry(g.window, 0, 0,
+                                     on ? WINDOW_FORMAT_RGBA_8888 : WINDOW_FORMAT_RGBX_8888);
+  if (gl.on) {
+    glSurfaceDrop();
+    gl.DestroyContext(gl.dpy, gl.ctx);
+    gl.ctx = 0;
+    const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
+                           R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
+                           R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
+                           R_EGL_ALPHA_SIZE, on ? 8 : 0,
+                           R_EGL_DEPTH_SIZE, 0, R_EGL_NONE };
+    EGLint_ n = 0;
+    if (!gl.ChooseConfig(gl.dpy, at, &gl.cfg, 1, &n) || n < 1 || !glContext()) return 0;
+    if (g.window) glSurfaceMake();
+  }
+  if (g.shadow) markDirty(0, g.shH);
+  push(UR_RESUME);                    /* everything is drawn again */
+  return 1;
+}
 int uirelays_gl_gen(void) { return gl.gen; }
 
 void *uirelays_gl_proc(const char *name) {
@@ -1402,7 +1460,8 @@ static void processCmd(int cmd) {
     if (gl.on) glSurfaceDrop();     /* off the old window before it goes */
     g.window = g.pendingWindow;
     if (g.window) {
-      ANativeWindow_setBuffersGeometry(g.window, 0, 0, WINDOW_FORMAT_RGBX_8888);
+      ANativeWindow_setBuffersGeometry(g.window, 0, 0,
+                                       alphaOn ? WINDOW_FORMAT_RGBA_8888 : WINDOW_FORMAT_RGBX_8888);
       g.winW = ANativeWindow_getWidth(g.window);
       g.winH = ANativeWindow_getHeight(g.window);
       if (gl.on) glSurfaceMake();
@@ -1455,6 +1514,29 @@ static void processCmd(int cmd) {
     for (int i = 0; i < n; i++) {
       UrEvent *e = push(keys[i][1] ? UR_KEYDOWN : UR_KEYUP);
       if (e) e->key = keys[i][0];
+    }
+    break;
+  }
+  case CMD_TOUCH: {
+    int t[128][3];
+    int n;
+    pthread_mutex_lock(&g.mu);
+    n = touchAskN;
+    memcpy(t, touchAsks, sizeof(int) * 3 * (size_t)n);
+    touchAskN = 0;
+    pthread_mutex_unlock(&g.mu);
+    g_mouse = 0;
+    for (int i = 0; i < n; i++) {
+      int x = t[i][1], y = t[i][2];
+      if (t[i][0] == 3) { x = -100000; y = -100000; }
+      pushMove(x, y);
+      if (t[i][0] == 0) {
+        UrEvent *e = push(UR_DOWN);
+        e->x = x; e->y = y; e->button = 0; e->clicks = 1;
+      } else if (t[i][0] >= 2) {
+        UrEvent *e = push(UR_UP);
+        e->x = x; e->y = y; e->button = 0;
+      }
     }
     break;
   }

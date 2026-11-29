@@ -33,7 +33,7 @@
 ## there is a Wayland session and no X display (see `backend`).
 
 import std/[posix, os, strutils, tables]
-import ../[coords, input, screen, services, access, atspi, waitinterrupt]
+import ../[coords, input, screen, services, access, atspi, waitinterrupt, pixelutils]
 import wlwire, pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe
 
 type
@@ -58,6 +58,7 @@ type
     busy: bool        ## the compositor has it (attached, not released)
     stale: Rect       ## what changed on the window since it was last shown
     fresh: bool       ## never drawn: all of it is stale
+    format: uint32    ## the wl_shm format: 1 XRGB8888, 0 ARGB8888 (a window that is clear)
 
   WlWin = ref object
     id: int           ## 0 the program's window, else `openWindow`'s
@@ -260,6 +261,8 @@ proc rescale(w: WlWin) =
 
 # ---- buffers ----
 
+var frameFormat = 1'u32       ## (the windows' buffers: XRGB8888, or ARGB8888 for a clear window)
+
 proc destroyBuf(b: var WlBuf) =
   if b.id != 0:
     conn.send(b.id, 0)                      # wl_buffer.destroy
@@ -281,7 +284,7 @@ proc newBuf(w, h: int; format: uint32; win, tag: int; kind = okBuffer): WlBuf =
   conn.send(pool, 1)                                          # wl_shm_pool.destroy
   discard conn.flush()
   discard posix.close(fd)
-  WlBuf(id: id, mem: mem, size: size, w: w, h: h, fresh: true)
+  WlBuf(id: id, mem: mem, size: size, w: w, h: h, fresh: true, format: format)
 
 proc dispatch()
 
@@ -293,7 +296,8 @@ proc ensureBack(w: WlWin): bool =
   # (buffers of another size are let go of once the compositor is done with them)
   var i = 0
   while i < w.bufs.len:
-    if (w.bufs[i].w != w.w or w.bufs[i].h != w.h) and not w.bufs[i].busy:
+    if (w.bufs[i].w != w.w or w.bufs[i].h != w.h or w.bufs[i].format != frameFormat) and
+       not w.bufs[i].busy:
       destroyBuf(w.bufs[i])
       w.bufs.delete(i)
       if w.front == i: w.front = -1
@@ -303,16 +307,16 @@ proc ensureBack(w: WlWin): bool =
   let t0 = wlTicks()
   while true:
     for j, b in w.bufs:
-      if not b.busy and b.w == w.w and b.h == w.h:
+      if not b.busy and b.w == w.w and b.h == w.h and b.format == frameFormat:
         pick = j
         break
     if pick >= 0: break
     var same = 0
     for b in w.bufs:
-      if b.w == w.w and b.h == w.h: inc same
+      if b.w == w.w and b.h == w.h and b.format == frameFormat: inc same
     let waited = wlTicks() - t0
     if same < 3 or (same < 4 and waited >= 16):
-      let b = newBuf(w.w, w.h, 1, w.id, w.bufs.len)          # XRGB8888
+      let b = newBuf(w.w, w.h, frameFormat, w.id, w.bufs.len)  # XRGB8888 (ARGB8888: clear)
       if b.id == 0: return false
       w.bufs.add b
       pick = w.bufs.len - 1
@@ -1399,11 +1403,29 @@ proc wlDrawPoint(x, y: int; c: Color) =
 
 proc wlBlitRGBA(px: ptr UncheckedArray[uint32]; w, h: int; dst: Rect; f: RGBAFormat): bool =
   let b = target()
-  b != nil and b[].blit(px, w, h, dst, f)
+  if b == nil: return false
+  if frameFormat == 0:
+    # (a clear window: its pixels as they come, their alpha kept -- opaque ones made so)
+    if f == RGBAFormat.argbPremultiplied: return b[].blit(px, w, h, dst, RGBAFormat.rgbOpaque)
+    var o = newSeq[uint32](w * h)
+    for i in 0 ..< w * h: o[i] = px[i] or 0xFF000000'u32
+    return b[].blit(cast[ptr UncheckedArray[uint32]](addr o[0]), w, h, dst, RGBAFormat.rgbOpaque)
+  b[].blit(px, w, h, dst, f)
+
+proc wlSetTransparent(on: bool): bool =
+  ## (the windows' next buffers with alpha, or without: the ones now let go of)
+  frameFormat = if on: 0'u32 else: 1'u32
+  true
 
 proc wlDrawRGBA(px: ptr UncheckedArray[uint32]; w, h: int; dst: Rect; f: RGBAFormat): bool =
   let b = target()
-  b != nil and b[].draw(px, w, h, dst, f)
+  if b == nil: return false
+  if frameFormat == 0 and (w != dst.w or h != dst.h) and dst.w > 0 and dst.h > 0:
+    # (a clear window: resized with its alpha, then put as it is)
+    let r = resizedRGBA(px, w, h, dst.w, dst.h, preserveAlpha = true)
+    return wlBlitRGBA(cast[ptr UncheckedArray[uint32]](unsafeAddr r[0]), dst.w, dst.h, dst, f)
+  if frameFormat == 0: return wlBlitRGBA(px, w, h, dst, f)
+  b[].draw(px, w, h, dst, f)
 
 proc wlSetClipRect(r: Rect) =
   if cur != nil:
@@ -1645,7 +1667,7 @@ proc initWaylandDriver*() =
     createWindow: wlCreateWindow, getWindowLayout: wlGetWindowLayout,
     refresh: wlRefresh, saveState: wlSaveState, restoreState: wlRestoreState,
     setClipRect: wlSetClipRect, setCursor: wlSetCursor, pointerHeight: wlPointerHeight,
-    setWindowTitle: wlSetWindowTitle)
+    setWindowTitle: wlSetWindowTitle, setTransparent: wlSetTransparent)
   fontRelays = ftFontRelays()
   drawRelays = DrawRelays(fillRect: wlFillRect, drawLine: wlDrawLine, drawPoint: wlDrawPoint,
                           blitRGBA: wlBlitRGBA, drawRGBA: wlDrawRGBA)

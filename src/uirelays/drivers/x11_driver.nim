@@ -486,6 +486,35 @@ proc XCreateSimpleWindow(dpy: pointer; parent: XID;
   {.cdecl, dynlib: libX11, importc.}
 proc XMapWindow(dpy: pointer; w: XID): cint
   {.cdecl, dynlib: libX11, importc.}
+
+type
+  XVisualInfo {.pure.} = object
+    visual: pointer
+    visualid: culong
+    screen, depth, class: cint
+    redMask, greenMask, blueMask: culong
+    colormapSize, bitsPerRgb: cint
+  XSetWindowAttributes {.pure.} = object
+    backgroundPixmap: XID
+    backgroundPixel: culong
+    borderPixmap: XID
+    borderPixel: culong
+    bitGravity, winGravity, backingStore: cint
+    backingPlanes, backingPixel: culong
+    saveUnder: cint
+    eventMask, doNotPropagateMask: clong
+    overrideRedirect: cint
+    colormap, cursor: XID
+
+proc XMatchVisualInfo(dpy: pointer; screen, depth, class: cint; info: var XVisualInfo): cint
+  {.cdecl, dynlib: libX11, importc.}
+proc XCreateColormap(dpy: pointer; w: XID; visual: pointer; alloc: cint): XID
+  {.cdecl, dynlib: libX11, importc.}
+proc XCreateWindow(dpy: pointer; parent: XID; x, y: cint; w, h, border: cuint; depth: cint;
+                   class: cuint; visual: pointer; mask: culong;
+                   attrs: ptr XSetWindowAttributes): XID
+  {.cdecl, dynlib: libX11, importc.}
+
 proc XSetInputFocus(dpy: pointer; w: XID; revertTo: cint; time: XTime): cint
   {.cdecl, dynlib: libX11, importc.}
 
@@ -2032,6 +2061,20 @@ proc newPixmapOf(w: var X11Win) =
   w.frameHash = FrameHashSeed
   w.shownHash = FrameHashSeed
 
+var
+  gWantArgb = false   ## a window with alpha asked for (`setTransparent` before it is made)
+  gArgb = false       ## the windows have alpha: a 32-bit visual, what is behind them shows
+  gClearNow = false   ## ... and the frame is clear now (its pixels' alpha is meant)
+
+proc newWindow(dpy: pointer; parent: XID; x, y: cint; w, h: cuint; pixel: culong): XID =
+  ## (a window of the app's: of the 32-bit visual when the windows have alpha)
+  if not gArgb:
+    return XCreateSimpleWindow(dpy, parent, x, y, w, h, 0, pixel, pixel)
+  var a = XSetWindowAttributes(backgroundPixel: 0, borderPixel: 0, colormap: gColormap)
+  # (CWBackPixel, CWBorderPixel, CWColormap; InputOutput)
+  XCreateWindow(dpy, parent, x, y, w, h, 0, 32, 1, gVisual, culong((1 shl 1) or (1 shl 3) or (1 shl 13)),
+                addr a)
+
 proc x11OpenWindow(title: string; w, h: int): int =
   ## A window besides the program's own, `w` x `h` pixels; its number.
   if gDisplay == nil or gWindow == None: return 0
@@ -2041,9 +2084,8 @@ proc x11OpenWindow(title: string; w, h: int): int =
   inc gNextWinId
   x.w = max(1, w).cint
   x.h = max(1, h).cint
-  x.win = XCreateSimpleWindow(gDisplay, XRootWindow(gDisplay, gScreen), 40, 40,
-                              x.w.cuint, x.h.cuint, 0, XBlackPixel(gDisplay, gScreen),
-                              XBlackPixel(gDisplay, gScreen))
+  x.win = newWindow(gDisplay, XRootWindow(gDisplay, gScreen), 40, 40,
+                    x.w.cuint, x.h.cuint, XBlackPixel(gDisplay, gScreen))
   if x.win == None: return 0
   discard XSelectInput(gDisplay, x.win,
     (ExposureMask or KeyPressMask or KeyReleaseMask or
@@ -2866,6 +2908,14 @@ proc x11CreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   gVisual = XDefaultVisual(gDisplay, gScreen)
   gColormap = XDefaultColormap(gDisplay, gScreen)
   gDepth = XDefaultDepth(gDisplay, gScreen)
+  if gWantArgb:
+    # (a window that shows what is behind it: a 32-bit TrueColor visual, its own colormap)
+    var vi: XVisualInfo
+    if XMatchVisualInfo(gDisplay, gScreen, 32, 4, vi) != 0:
+      gVisual = vi.visual
+      gDepth = 32
+      gColormap = XCreateColormap(gDisplay, XRootWindow(gDisplay, gScreen), vi.visual, 0)
+      gArgb = true
 
   let windowed = getEnv("RETRO_WINDOW") == "1"
   if not windowManagerRunning():
@@ -2938,9 +2988,8 @@ proc x11CreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
                      " %", (if appScale.len > 0: ", the app's " & appScale & " %" else: ""),
                      " (retrokit run --scale:N to change)"
 
-  gWindow = XCreateSimpleWindow(gDisplay, XRootWindow(gDisplay, gScreen),
-    x0, y0, layout.width.cuint, layout.height.cuint, 0,
-    XBlackPixel(gDisplay, gScreen), XBlackPixel(gDisplay, gScreen))
+  gWindow = newWindow(gDisplay, XRootWindow(gDisplay, gScreen),
+    x0, y0, layout.width.cuint, layout.height.cuint, XBlackPixel(gDisplay, gScreen))
 
   openInputMethod()
   # Key releases are reported, as every other backend reports them: a game
@@ -3405,10 +3454,21 @@ proc x11BlendRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
     dst.x.cint, dst.y.cint, cw.cuint, ch.cuint) # PictOpOver
   true
 
+var gOpaqueBuf: seq[uint32]       ## (pixels made opaque for a window with alpha)
+
+proc x11BlitRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
+                 dst: coords.Rect; format: RGBAFormat): bool
+
 proc x11BlitRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
                  dst: coords.Rect; format: RGBAFormat): bool =
   if pixels == nil or w <= 0 or h <= 0 or dst.w <= 0 or dst.h <= 0: return false
-  if format == RGBAFormat.argbPremultiplied:
+  if gArgb and format == RGBAFormat.rgbOpaque:
+    # (a window with alpha: the top byte is how solid each pixel is -- opaque ones made so)
+    gOpaqueBuf.setLen(w * h)
+    for i in 0 ..< w * h: gOpaqueBuf[i] = pixels[i] or 0xFF000000'u32
+    return x11BlitRGBA(cast[ptr UncheckedArray[uint32]](addr gOpaqueBuf[0]), w, h, dst,
+                       RGBAFormat.argbPremultiplied)
+  if format == RGBAFormat.argbPremultiplied and not (gArgb and gClearNow):
     return x11BlendRGBA(pixels, w, h, dst)
   if gDisplay == nil or gBackPixmap == None or gBlitVerdict < 0: return false
   if pixels == nil or w <= 0 or h <= 0 or dst.w <= 0 or dst.h <= 0: return false
@@ -3573,7 +3633,7 @@ proc newShmSegment(bytes: int): bool =
   true
 
 proc x11LockSurface(w, h: int): ptr UncheckedArray[uint32] =
-  if gShmState < 0 or gDisplay == nil or gBackPixmap == None or gGpu or w <= 0 or h <= 0:
+  if gShmState < 0 or gDisplay == nil or gBackPixmap == None or gGpu or w <= 0 or h <= 0 or gArgb:
     return nil
   if gShmState == 0:
     gShmState = if loadShm(): 1 else: -1
@@ -4336,10 +4396,24 @@ proc XVisualIDFromVisual(v: pointer): culong
   {.cdecl, dynlib: libX11, importc.}
 
 proc x11StartGpu(): bool =
-  if gDisplay == nil or gWindow == None: return false
+  if gDisplay == nil or gWindow == None or gArgb: return false   # (a window with alpha: the CPU's)
   result = eglload.current.openOnWindow(gDisplay, uint(gWindow), int(XVisualIDFromVisual(gVisual)))
   gGpu = result
   if result and gShmBytes > 0: dropShm()     # (drawn with OpenGL from now on)
+
+proc x11SetTransparent(on: bool): bool =
+  ## (before the window is made: asked for -- a 32-bit visual; after: only a window made so)
+  if gWindow == None:
+    gWantArgb = on
+    return true
+  if not gArgb: return not on
+  gClearNow = on
+  true
+
+proc x11SetAbove(on: bool): bool =
+  if gDisplay == nil or gWindow == None: return false
+  sendWmState(on, XInternAtom(gDisplay, "_NET_WM_STATE_ABOVE", 0), Atom(0))
+  true
 
 proc x11StopGpu() =
   eglload.current.close()
@@ -4371,7 +4445,8 @@ proc initX11Driver*() =
     refresh: x11Refresh,
     saveState: x11SaveState, restoreState: x11RestoreState,
     setClipRect: x11SetClipRect, setCursor: x11SetCursor,
-    setWindowTitle: x11SetWindowTitle)
+    setWindowTitle: x11SetWindowTitle, setTransparent: x11SetTransparent,
+    setAbove: x11SetAbove)
   fontRelays = FontRelays(
     openFont: x11OpenFont, closeFont: x11CloseFont,
     getFontMetrics: x11GetFontMetrics, measureText: x11MeasureText,
