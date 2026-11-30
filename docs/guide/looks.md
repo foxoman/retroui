@@ -95,9 +95,13 @@ the window, the fields, the buttons and the highlight (4.5 to 1 or more).
 |---|---|
 | ![Themes: Twilight](../controls/themes-twilight.png) | ![Themes: Tangerine](../controls/themes-tangerine.png) |
 
-| Sage |
+| Sage | Harmony Light |
+|---|---|
+| ![Themes: Sage](../controls/themes-sage.png) | ![Themes: Harmony Light](../controls/themes-harmony-light.png) |
+
+| Harmony Dark |
 |---|
-| ![Themes: Sage](../controls/themes-sage.png) |
+| ![Themes: Harmony Dark](../controls/themes-harmony-dark.png) |
 
 ## A look of your own
 

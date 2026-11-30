@@ -124,6 +124,26 @@ picture is drawn after it (the last 48 kept). A canvas's `drawImage` of a pictur
 to one, 990 x 312, takes about 1 ms (11 ms in 0.85, which scaled it as any
 picture).
 
+In 0.90.0 the flat Harmony look, and a rounded shape's corners measured only near their
+circles (the pixels well inside or outside a corner's circle are known without measuring; the
+same pixels as before) -- the same window, medians of 6 runs of 0.89.0 and of 0.90.0 taken in
+turn on one machine (`nim c -r -d:release -d:useMalloc tests/bench_glass.nim`):
+
+| Look | Every pixel redrawn | The pointer over the buttons | Nothing changed |
+|---|---|---|---|
+| 3.1 (Classic) | 1.56 -> 1.58 ms | 0.16 -> 0.18 ms | 0.11 -> 0.11 ms |
+| Glass | 2.78 -> 2.60 ms | 0.28 -> 0.26 ms | 0.13 -> 0.13 ms |
+| Glass, dark | 2.95 -> 2.59 ms | 0.36 -> 0.26 ms | 0.17 -> 0.13 ms |
+| Glass, solid | 2.91 -> 2.44 ms | 0.28 -> 0.26 ms | 0.13 -> 0.13 ms |
+| Gloss | 2.55 -> 2.44 ms | 0.22 -> 0.22 ms | 0.14 -> 0.14 ms |
+| Gloss, dark | 2.45 -> 2.44 ms | 0.20 -> 0.21 ms | 0.13 -> 0.13 ms |
+| Harmony | 1.81 ms | 0.14 ms | 0.09 ms |
+| Harmony, dark | 1.83 ms | 0.15 ms | 0.09 ms |
+
+Harmony draws each face once, in one color -- no light, shine, shadow or blur --, so it redraws
+the window in about the time the 3.1 look takes, and a change under the pointer, or a frame
+with nothing new, quicker than any look.
+
 The glyphs drawn are kept, as their masks, for the next frames: up to 16,384
 of them and 8 MB (`glyphCacheBudget`, in bytes). Past the budget, the masks
 not drawn for two frames are let go, once a frame, so a page of large type

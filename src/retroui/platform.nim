@@ -296,6 +296,7 @@ proc restoreAppearance*(s: Settings) =
   of "classic": uiLook = lookClassic
   of "glass", "matte": uiLook = lookGlass   # (Matte: gone in 0.87, Glass instead)
   of "gloss": uiLook = lookGloss
+  of "harmony", "flat": uiLook = lookHarmony
   else: discard
   if s.hasKey("look.frosted"): frostedGlass = s.getBool("look.frosted", true)
   if s.hasKey("look.glassfx"): glassEffect = s.getBool("look.glassfx", true)

@@ -25,13 +25,13 @@ The phone controls together, as an app's page is made of them: `bottomNav` first
 |---|---|
 | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss](../controls/phonepage-gloss.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Glass](../controls/phonepage-glass.png) |
 
-| Gloss, dark | Gloss, Dusk |
+| Gloss, dark | Harmony |
 |---|---|
-| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss, dark](../controls/phonepage-gloss-dark.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss, Dusk](../controls/phonepage-gloss-dusk.png) |
+| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss, dark](../controls/phonepage-gloss-dark.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Harmony](../controls/phonepage-harmony.png) |
 
-| Glass, Dusk |
-|---|
-| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Glass, Dusk](../controls/phonepage-glass-dusk.png) |
+| Gloss, Dusk | Glass, Dusk |
+|---|---|
+| ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Gloss, Dusk](../controls/phonepage-gloss-dusk.png) | ![A phone's page: navBar, searchBar, tableGroup, bottomNav: Glass, Dusk](../controls/phonepage-glass-dusk.png) |
 
 ```nim
 var pageFind = ""
@@ -155,9 +155,9 @@ A phone's navigation bar: the page's title in the middle, Back before it, a butt
 |---|---|
 | ![navBar: Gloss](../controls/navbar-gloss.png) | ![navBar: Glass](../controls/navbar-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![navBar: Gloss, dark](../controls/navbar-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![navBar: Gloss, dark](../controls/navbar-gloss-dark.png) | ![navBar: Harmony](../controls/navbar-harmony.png) |
 
 ```nim
 case navBar("Order 1042", back = "Orders", action = "Edit")
@@ -208,9 +208,9 @@ In the newer looks:
 |---|---|
 | ![wheelPicker: Gloss](../controls/wheelpicker-gloss.png) | ![wheelPicker: Glass](../controls/wheelpicker-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![wheelPicker: Gloss, dark](../controls/wheelpicker-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![wheelPicker: Gloss, dark](../controls/wheelpicker-gloss-dark.png) | ![wheelPicker: Harmony](../controls/wheelpicker-harmony.png) |
 
 ```nim
 var portion = 1
@@ -250,9 +250,9 @@ A day and a time as a phone picks them: wheels side by side -- the day, the mont
 |---|---|
 | ![dateWheels, timeWheels: Gloss](../controls/datewheels-gloss.png) | ![dateWheels, timeWheels: Glass](../controls/datewheels-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![dateWheels, timeWheels: Gloss, dark](../controls/datewheels-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![dateWheels, timeWheels: Gloss, dark](../controls/datewheels-gloss-dark.png) | ![dateWheels, timeWheels: Harmony](../controls/datewheels-harmony.png) |
 
 ```nim
 var trip = date(2026, 11, 25)
@@ -314,9 +314,9 @@ In the newer looks:
 |---|---|
 | ![quantity: Gloss](../controls/quantity-gloss.png) | ![quantity: Glass](../controls/quantity-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![quantity: Gloss, dark](../controls/quantity-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![quantity: Gloss, dark](../controls/quantity-gloss-dark.png) | ![quantity: Harmony](../controls/quantity-harmony.png) |
 
 ```nim
 var basket = 3
@@ -357,9 +357,9 @@ In the newer looks:
 |---|---|
 | ![pageDots: Gloss](../controls/pagedots-gloss.png) | ![pageDots: Glass](../controls/pagedots-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![pageDots: Gloss, dark](../controls/pagedots-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![pageDots: Gloss, dark](../controls/pagedots-gloss-dark.png) | ![pageDots: Harmony](../controls/pagedots-harmony.png) |
 
 ```nim
 var shownPage = 1
@@ -385,9 +385,9 @@ A shelf of cards in a row the finger slides sideways, as phone apps show your pl
 |---|---|
 | ![cardShelf: Gloss](../controls/cardshelf-gloss.png) | ![cardShelf: Glass](../controls/cardshelf-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![cardShelf: Gloss, dark](../controls/cardshelf-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![cardShelf: Gloss, dark](../controls/cardshelf-gloss-dark.png) | ![cardShelf: Harmony](../controls/cardshelf-harmony.png) |
 
 ```nim
 var shelf: seq[ShelfCard] = @[("Morning Mix", "Playlist", Bitmap(nil), nfMusic),
@@ -428,9 +428,9 @@ In the newer looks:
 |---|---|
 | ![pullRefresh: Gloss](../controls/pullrefresh-gloss.png) | ![pullRefresh: Glass](../controls/pullrefresh-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![pullRefresh: Gloss, dark](../controls/pullrefresh-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![pullRefresh: Gloss, dark](../controls/pullrefresh-gloss-dark.png) | ![pullRefresh: Harmony](../controls/pullrefresh-harmony.png) |
 
 ```nim
 var inboxLoading = true
@@ -474,9 +474,9 @@ In the newer looks:
 |---|---|
 | ![swipeRow: Gloss](../controls/swiperow-gloss.png) | ![swipeRow: Glass](../controls/swiperow-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![swipeRow: Gloss, dark](../controls/swiperow-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![swipeRow: Gloss, dark](../controls/swiperow-gloss-dark.png) | ![swipeRow: Harmony](../controls/swiperow-harmony.png) |
 
 ```nim
 var inbox = @["Al Noor Trading", "Sohar Port"]
@@ -515,9 +515,9 @@ A phone's action sheet: what can be done to something, a button each -- the dest
 |---|---|
 | ![actionSheet: Gloss](../controls/actionsheet-gloss.png) | ![actionSheet: Glass](../controls/actionsheet-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![actionSheet: Gloss, dark](../controls/actionsheet-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![actionSheet: Gloss, dark](../controls/actionsheet-gloss-dark.png) | ![actionSheet: Harmony](../controls/actionsheet-harmony.png) |
 
 ```nim
 var shareOpen = true
@@ -624,9 +624,9 @@ A phone's alert: a title, a message, its buttons -- two side by side, more one u
 |---|---|
 | ![alertBox: Gloss](../controls/alertbox-gloss.png) | ![alertBox: Glass](../controls/alertbox-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![alertBox: Gloss, dark](../controls/alertbox-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![alertBox: Gloss, dark](../controls/alertbox-gloss-dark.png) | ![alertBox: Harmony](../controls/alertbox-harmony.png) |
 
 ```nim
 var askOpen = true
@@ -661,9 +661,9 @@ Rows in groups, as a phone's settings: a header over a group and a note under it
 |---|---|
 | ![tableGroup, tableRow, tableSwitch, tableButton: Gloss](../controls/tablegroup-gloss.png) | ![tableGroup, tableRow, tableSwitch, tableButton: Glass](../controls/tablegroup-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![tableGroup, tableRow, tableSwitch, tableButton: Gloss, dark](../controls/tablegroup-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![tableGroup, tableRow, tableSwitch, tableButton: Gloss, dark](../controls/tablegroup-gloss-dark.png) | ![tableGroup, tableRow, tableSwitch, tableButton: Harmony](../controls/tablegroup-harmony.png) |
 
 ```nim
 var airplane = false
@@ -736,9 +736,9 @@ A list an Edit button puts in edit mode: a red minus before each row -- tapped, 
 |---|---|
 | ![editTableGroup, tableMoved: Gloss](../controls/edittable-gloss.png) | ![editTableGroup, tableMoved: Glass](../controls/edittable-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![editTableGroup, tableMoved: Gloss, dark](../controls/edittable-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![editTableGroup, tableMoved: Gloss, dark](../controls/edittable-gloss-dark.png) | ![editTableGroup, tableMoved: Harmony](../controls/edittable-harmony.png) |
 
 ```nim
 var groceries = @["Milk", "Bread", "Eggs"]
@@ -787,9 +787,9 @@ Under a `searchBar`: where to search, two to four scopes in a segmented control 
 |---|---|
 | ![scopeBar: Gloss](../controls/scopebar-gloss.png) | ![scopeBar: Glass](../controls/scopebar-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![scopeBar: Gloss, dark](../controls/scopebar-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![scopeBar: Gloss, dark](../controls/scopebar-gloss-dark.png) | ![scopeBar: Harmony](../controls/scopebar-harmony.png) |
 
 ```nim
 var searchText = ""
@@ -822,9 +822,9 @@ In the newer looks:
 |---|---|
 | ![modalSheet: Gloss](../controls/modalsheet-gloss.png) | ![modalSheet: Glass](../controls/modalsheet-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![modalSheet: Gloss, dark](../controls/modalsheet-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![modalSheet: Gloss, dark](../controls/modalsheet-gloss-dark.png) | ![modalSheet: Harmony](../controls/modalsheet-harmony.png) |
 
 ```nim
 var eventOpen = true
@@ -870,9 +870,9 @@ A page's title in large letters at the top of its content: it scrolls with it, a
 |---|---|
 | ![largeTitle, skeletonRows, skeletonBlock: Gloss](../controls/largetitle-gloss.png) | ![largeTitle, skeletonRows, skeletonBlock: Glass](../controls/largetitle-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![largeTitle, skeletonRows, skeletonBlock: Gloss, dark](../controls/largetitle-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![largeTitle, skeletonRows, skeletonBlock: Gloss, dark](../controls/largetitle-gloss-dark.png) | ![largeTitle, skeletonRows, skeletonBlock: Harmony](../controls/largetitle-harmony.png) |
 
 ```nim
 discard navBar("Library")
@@ -979,9 +979,9 @@ The phone controls in colors and sizes of the app's own, past the scheme and the
 |---|---|
 | ![MobileStyle, withMobileStyle: Gloss](../controls/mobilestyle-gloss.png) | ![MobileStyle, withMobileStyle: Glass](../controls/mobilestyle-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![MobileStyle, withMobileStyle: Gloss, dark](../controls/mobilestyle-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![MobileStyle, withMobileStyle: Gloss, dark](../controls/mobilestyle-gloss-dark.png) | ![MobileStyle, withMobileStyle: Harmony](../controls/mobilestyle-harmony.png) |
 
 ```nim
 var wifiOn = true
@@ -1034,9 +1034,9 @@ A phone's search bar the width of the window: the search box on its bar, and whi
 |---|---|
 | ![searchBar: Gloss](../controls/searchbar-gloss.png) | ![searchBar: Glass](../controls/searchbar-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![searchBar: Gloss, dark](../controls/searchbar-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![searchBar: Gloss, dark](../controls/searchbar-gloss-dark.png) | ![searchBar: Harmony](../controls/searchbar-harmony.png) |
 
 ```nim
 var findText = ""
@@ -1062,9 +1062,9 @@ The bar of a phone screen's actions along the bottom of the window, called befor
 |---|---|
 | ![actionBar: Gloss](../controls/actionbar-gloss.png) | ![actionBar: Glass](../controls/actionbar-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![actionBar: Gloss, dark](../controls/actionbar-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![actionBar: Gloss, dark](../controls/actionbar-gloss-dark.png) | ![actionBar: Harmony](../controls/actionbar-harmony.png) |
 
 ```nim
 discard
@@ -1113,9 +1113,9 @@ In the newer looks:
 |---|---|
 | ![roundButton: Gloss](../controls/roundbutton-gloss.png) | ![roundButton: Glass](../controls/roundbutton-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![roundButton: Gloss, dark](../controls/roundbutton-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![roundButton: Gloss, dark](../controls/roundbutton-gloss-dark.png) | ![roundButton: Harmony](../controls/roundbutton-harmony.png) |
 
 ```nim
 discard
@@ -1158,9 +1158,9 @@ In the newer looks:
 |---|---|
 | ![indexBar: Gloss](../controls/indexbar-gloss.png) | ![indexBar: Glass](../controls/indexbar-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![indexBar: Gloss, dark](../controls/indexbar-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![indexBar: Gloss, dark](../controls/indexbar-gloss-dark.png) | ![indexBar: Harmony](../controls/indexbar-harmony.png) |
 
 ```nim
 var contacts = @["Aisha", "Badr", "Fatma", "Hamad", "Khalid", "Maryam", "Salim",
@@ -1205,9 +1205,9 @@ In the newer looks:
 |---|---|
 | ![messageBubble: Gloss](../controls/messagebubble-gloss.png) | ![messageBubble: Glass](../controls/messagebubble-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![messageBubble: Gloss, dark](../controls/messagebubble-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![messageBubble: Gloss, dark](../controls/messagebubble-gloss-dark.png) | ![messageBubble: Harmony](../controls/messagebubble-harmony.png) |
 
 ```nim
 discard
@@ -1244,9 +1244,9 @@ In the newer looks:
 |---|---|
 | ![clockFace: Gloss](../controls/clockface-gloss.png) | ![clockFace: Glass](../controls/clockface-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![clockFace: Gloss, dark](../controls/clockface-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![clockFace: Gloss, dark](../controls/clockface-gloss-dark.png) | ![clockFace: Harmony](../controls/clockface-harmony.png) |
 
 ```nim
 discard
@@ -1288,9 +1288,9 @@ In the newer looks:
 |---|---|
 | ![appIcon: Gloss](../controls/appicon-gloss.png) | ![appIcon: Glass](../controls/appicon-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![appIcon: Gloss, dark](../controls/appicon-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![appIcon: Gloss, dark](../controls/appicon-gloss-dark.png) | ![appIcon: Harmony](../controls/appicon-harmony.png) |
 
 ```nim
 discard
@@ -1340,9 +1340,9 @@ In the newer looks:
 |---|---|
 | ![slideToConfirm: Gloss](../controls/slidetoconfirm-gloss.png) | ![slideToConfirm: Glass](../controls/slidetoconfirm-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![slideToConfirm: Gloss, dark](../controls/slidetoconfirm-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![slideToConfirm: Gloss, dark](../controls/slidetoconfirm-gloss-dark.png) | ![slideToConfirm: Harmony](../controls/slidetoconfirm-harmony.png) |
 
 ```nim
 discard
@@ -1385,9 +1385,9 @@ In the newer looks:
 |---|---|
 | ![bigButton: Gloss](../controls/bigbutton-gloss.png) | ![bigButton: Glass](../controls/bigbutton-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![bigButton: Gloss, dark](../controls/bigbutton-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![bigButton: Gloss, dark](../controls/bigbutton-gloss-dark.png) | ![bigButton: Harmony](../controls/bigbutton-harmony.png) |
 
 ```nim
 discard
@@ -1426,9 +1426,9 @@ In the newer looks:
 |---|---|
 | ![texture: Gloss](../controls/texture-gloss.png) | ![texture: Glass](../controls/texture-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![texture: Gloss, dark](../controls/texture-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![texture: Gloss, dark](../controls/texture-gloss-dark.png) | ![texture: Harmony](../controls/texture-harmony.png) |
 
 ```nim
 discard
@@ -1475,9 +1475,9 @@ In the newer looks:
 |---|---|
 | ![vslider: Gloss](../controls/vslider-gloss.png) | ![vslider: Glass](../controls/vslider-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![vslider: Gloss, dark](../controls/vslider-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![vslider: Gloss, dark](../controls/vslider-gloss-dark.png) | ![vslider: Harmony](../controls/vslider-harmony.png) |
 
 ```nim
 discard
@@ -1523,9 +1523,9 @@ In the newer looks:
 |---|---|
 | ![ratingStars: Gloss](../controls/ratingstars-gloss.png) | ![ratingStars: Glass](../controls/ratingstars-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![ratingStars: Gloss, dark](../controls/ratingstars-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![ratingStars: Gloss, dark](../controls/ratingstars-gloss-dark.png) | ![ratingStars: Harmony](../controls/ratingstars-harmony.png) |
 
 ```nim
 discard
@@ -1566,9 +1566,9 @@ In the newer looks:
 |---|---|
 | ![checkRow: Gloss](../controls/checkrow-gloss.png) | ![checkRow: Glass](../controls/checkrow-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![checkRow: Gloss, dark](../controls/checkrow-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![checkRow: Gloss, dark](../controls/checkrow-gloss-dark.png) | ![checkRow: Harmony](../controls/checkrow-harmony.png) |
 
 ```nim
 discard
@@ -1621,9 +1621,9 @@ In the newer looks:
 |---|---|
 | ![editRow: Gloss](../controls/editrow-gloss.png) | ![editRow: Glass](../controls/editrow-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![editRow: Gloss, dark](../controls/editrow-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![editRow: Gloss, dark](../controls/editrow-gloss-dark.png) | ![editRow: Harmony](../controls/editrow-harmony.png) |
 
 ```nim
 discard
@@ -1673,9 +1673,9 @@ In the newer looks:
 |---|---|
 | ![coverFlow: Gloss](../controls/coverflow-gloss.png) | ![coverFlow: Glass](../controls/coverflow-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![coverFlow: Gloss, dark](../controls/coverflow-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![coverFlow: Gloss, dark](../controls/coverflow-gloss-dark.png) | ![coverFlow: Harmony](../controls/coverflow-harmony.png) |
 
 ```nim
 discard
@@ -1712,9 +1712,9 @@ The app's places in a menu that slides out from the left over the page -- the pa
 |---|---|
 | ![sideMenu: Gloss](../controls/sidemenu-gloss.png) | ![sideMenu: Glass](../controls/sidemenu-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![sideMenu: Gloss, dark](../controls/sidemenu-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![sideMenu: Gloss, dark](../controls/sidemenu-gloss-dark.png) | ![sideMenu: Harmony](../controls/sidemenu-harmony.png) |
 
 ```nim
 var menuShown = true
@@ -1799,9 +1799,9 @@ A tablet's places down its side: an icon each with its name under it, the place 
 |---|---|
 | ![navRail: Gloss](../controls/navrail-gloss.png) | ![navRail: Glass](../controls/navrail-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![navRail: Gloss, dark](../controls/navrail-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![navRail: Gloss, dark](../controls/navrail-gloss-dark.png) | ![navRail: Harmony](../controls/navrail-harmony.png) |
 
 ```nim
 var railAt = 0
@@ -1822,7 +1822,8 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
 ```
 
 A tablet's places down its side: a column of icons, each with its name under it, the one
-shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen
+shown on a capsule of the highlight (Harmony: in the highlight's color) -- what a phone's
+tab bar is at its foot, on a screen
 wide enough to keep its height for the content (Android's navigation rail, a tablet's
 sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
 `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with

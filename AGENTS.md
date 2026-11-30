@@ -116,6 +116,20 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `FilterFn`; adjustment layers with numbers through `paramAdjust`, which
   `photodevelop.adjustmentFn` asks for any kind it does not know).
   `tests/test_photoextras.nim`.
+- The photographers' plug-ins built in (0.90): `retroui/photolooks`,
+  `retroui/photorender`; the drawing tools `retroui/vectorplus`; a calendar
+  `retroui/calendarmaker`, citations `retroui/citations`, a flipbook
+  `retroui/flipbook`; other programs' plug-ins and presets
+  `retroui/pshost` (.8bf, Windows), `retroui/peres`, `retroui/gmicbridge`,
+  `retroui/otherpresets`. A filter that places something takes an `area`
+  and finds it with `areaIn` (a preview's piece shows what the whole
+  will). Never make a closure inside a `parallelRows`/`parallelFor` body
+  (a nested proc that captures): its environment freed on a worker thread
+  corrupts the cycle collector's roots -- the crash comes at exit. Never
+  bundle a third party's .8bf, .atn, .asl, .csh or .xmp: the tests make
+  their own (`tests/data/plugins/WarmFade.8bf` is the kit's, made with
+  MinGW from a PARM of its own). `tests/test_v090.nim`; the .8bf host under
+  Wine: `sh tests/pshost/run.sh`.
 - Vectors from pictures and type: `retroui/imagetrace` (`traceImage`),
   `retroui/photovector` (`textShapes`, `blendShapes`); templates for new
   drawings and books: `retroui/layouttemplates` (no app code in them --
@@ -869,10 +883,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `smoothCorners`) are the same command with `PathSmooth`: the corner's coverage measured
   as the squircle's (|x|^4 + |y|^4, `squircleReach`, the glass material's), its points
   (`roundPoints(smooth = true)`) on that curve, and the GPU's corner masks kept apart by it.
-- **The looks are three** (`uiLook`: Classic, Glass, Gloss; Matte went in 0.87 --
-  `lookMatte`, `MatteLight`, `MatteDark` and `matteLook()` are kept, deprecated, as Glass's, and a
-  kept look or a scheme's number of before maps to Glass's: `keptScheme`). `glassLook()` is true
-  in the two newer ones (not with a high-contrast scheme); `glossLook()` picks Gloss. Schemes are
+- **The looks are four** (`uiLook`: Classic, Glass, Gloss, and since 0.90 the flat Harmony; Matte
+  went in 0.87 -- `lookMatte`, `MatteLight`, `MatteDark` and `matteLook()` are kept, deprecated, as
+  Glass's, and a kept look or a scheme's number of before maps to Glass's: `keptScheme`).
+  `glassLook()` is true in the three newer ones (not with a high-contrast scheme); `glossLook()`
+  picks Gloss, `flatLook()` Harmony -- one color a face, no gradient, light, shadow or blur:
+  its faces are the same procs' flat branch (`flatVeil`, `flatCard`, `flatInk`), and a control
+  that shades or shadows a face by itself gives Harmony one color instead. Schemes are
   kept by name and number (`look.scheme`, `look.colors`): a scheme taken out never shifts the
   others for a user. A control draws its
   faces through the look's procs (`buttonFace`, `glassFace`, `glassWell`,

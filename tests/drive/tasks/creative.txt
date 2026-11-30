@@ -1,0 +1,146 @@
+# Retro Atelier's creative tools (5.22): a picture made from nothing, the looks put on it, a
+# luminosity mask, a pattern filled with circles and recolored, a citation, the plug-ins, a
+# calendar and its flipbook (tests/drive/tasks.nim)
+app photo
+
+task Make a new picture
+  wait 1500
+  key ctrl+n
+  expect "New Document"
+  set Units Pixels
+  set Width 600
+  set Height 400
+  click Create --role button
+  gone "New Document"
+
+task Make a fractal
+  click Filter --role menu
+  click Generate --role menuItem
+  click "Fractal..." --role menuItem
+  expect Fractal --role dialog
+  click OK --role button
+  gone Fractal --role dialog --timeout 15000
+  click Edit --role menu
+  expect "Undo Fractal" --role menuItem
+  key escape
+
+task Put looks on it from the gallery
+  click Filter --role menu
+  click Looks --role menuItem
+  click "Looks Gallery..." --role menuItem
+  expect "Looks Gallery" --role dialog
+  click "Glamour Glow" --role button
+  click "Darken Center" --role button
+  expect "2. Darken Center"
+  click OK --role button
+  gone "Looks Gallery" --role dialog --timeout 15000
+  click Edit --role menu
+  expect "Undo Looks Recipe" --role menuItem
+  key escape
+
+task Brighten a part with a control point
+  click Filter --role menu
+  click Looks --role menuItem
+  click "Control Points..." --role menuItem
+  expect "Control Points" --role dialog
+  click "The photo: click to put a point" --role button
+  expect "Point 1 of 1"
+  click OK --role button
+  gone "Control Points" --role dialog --timeout 15000
+  click Edit --role menu
+  expect "Undo Control Points" --role menuItem
+  key escape
+
+task Make it black and white, toned
+  click Filter --role menu
+  click Looks --role menuItem
+  click "Black & White Studio..." --role menuItem
+  expect "Black & White Studio" --role dialog
+  click OK --role button
+  gone "Black & White Studio" --role dialog --timeout 15000
+  click Edit --role menu
+  expect "Undo Black & White Studio" --role menuItem
+  key escape
+
+task Select the lights with a luminosity mask
+  click Select --role menu
+  click "Luminosity Masks..." --role menuItem
+  expect "Luminosity Masks" --role dialog
+  click Select --role button
+  click Close --role button
+  gone "Luminosity Masks" --role dialog
+  click Edit --role menu
+  expect "Undo Luminosity Mask: Lights 1" --role menuItem
+  key escape
+  key ctrl+d
+
+task Fill a pattern with circles and recolor them
+  click Layout --role menu
+  click "Islamic Pattern..." --role menuItem
+  expect "Islamic Pattern" --role dialog
+  set "Pattern:" "Girih Rosettes"
+  set "Cell size:" 200
+  click OK --role button
+  gone "Islamic Pattern" --role dialog
+  click Layer --role menu
+  click "Smart Paths" --role menuItem
+  click "Fill with Circles..." --role menuItem
+  expect "Fill with Circles" --role dialog
+  click OK --role button
+  gone "Fill with Circles" --role dialog --timeout 15000
+  click Layer --role menu
+  click "Smart Paths" --role menuItem
+  click "Adjust Shape Colors..." --role menuItem
+  expect "Adjust Shape Colors" --role dialog
+  set "Hue:" 120
+  click OK --role button
+  gone "Adjust Shape Colors" --role dialog
+  click Edit --role menu
+  expect "Undo Adjust Shape Colors" --role menuItem
+  key escape
+
+task Cite a book and put in the bibliography
+  click Layout --role menu
+  click "Citations..." --role menuItem
+  expect Citations --role dialog
+  click "Add..." --role button
+  expect Source --role dialog
+  set "Authors:" "Al Isaiee, Sultan"
+  set "Title:" "Retro Interfaces"
+  set "Year:" 2026
+  click OK --role button
+  gone Source --role dialog
+  expect "In the text: (Al Isaiee, 2026)"
+  click "Insert Bibliography" --role button
+  click Close --role button
+  gone Citations --role dialog
+  click Edit --role menu
+  expect "Undo Bibliography" --role menuItem
+  key escape
+
+task Look at the plug-ins
+  click Plugins --role menu
+  click "Plug-in Manager..." --role menuItem
+  expect "Plug-in Manager" --role dialog
+  expect Rescan --role button
+  click Close --role button
+  gone "Plug-in Manager" --role dialog
+
+task Make a calendar
+  click Layout --role menu
+  click "Calendar..." --role menuItem
+  expect Calendar --role dialog
+  set "Year:" 2030
+  click Create --role button
+  gone Calendar --role dialog --timeout 20000
+  expect "Calendar 2030" --role tab --timeout 20000
+  shot calendar
+
+task Put the calendar on the web as a flipbook
+  click Layout --role menu
+  click "Export Flipbook..." --role menuItem
+  expect "Export Flipbook To" --role dialog
+  click Choose --role button
+  gone "Export Flipbook To" --role dialog
+  file "Calendar 2030 Flipbook/index.html" --timeout 60000
+  file "Calendar 2030 Flipbook/pages/013.jpg"

@@ -12,7 +12,7 @@
 ##   let fn = f.filterFn([64, 0, 0, 0, 0, 0, 0, 0])
 
 import std/[math, strutils, json, os]
-import gfx, photofx, parallel
+import gfx, photofx, parallel, peres
 
 type
   FactoryFilter* = object
@@ -501,13 +501,18 @@ proc savePlugin*(f: FactoryFilter; dir: string): string =
   result = dir / base.strip & pluginExt
   writeFile(result, pretty(f.toJson))
 
+proc readFactoryFile*(data: string; name = "Untitled"): FactoryFilter
+
 proc loadPlugins*(dir: string): seq[FactoryFilter] =
-  ## The plug-ins in `dir` (the ones that cannot be read are left out).
+  ## The plug-ins in `dir` (the ones that cannot be read are left out): this kit's own (.rpf),
+  ## and those of the 1994 Filter Factory -- the .8bf plug-ins it made, its .afs and .pff files.
   if not dirExists(dir): return
   for kind, path in walkDir(dir):
-    if kind != pcFile or not path.endsWith(pluginExt): continue
+    let ext = path.splitFile.ext.toLowerAscii
+    if kind != pcFile or ext notin [pluginExt, ".8bf", ".afs", ".pff"]: continue
     try:
-      let f = filterFrom(parseJson(readFile(path)))
+      let f = if ext == pluginExt: filterFrom(parseJson(readFile(path)))
+              else: readFactoryFile(readFile(path), path.splitFile.name)
       discard compileFilter(f)
       result.add f
     except CatchableError: discard
@@ -560,3 +565,99 @@ proc builtInPlugins*(): seq[FactoryFilter] =
        "128 + (cnv(-1, -1, 0, -1, 0, 1, 0, 1, 1, 1) * (ctl(0) + 1)) / 2"),
     ff("Noise Grain", "Noise", "Film grain.", [("Amount", 40)],
        "c + rnd(-ctl(0), ctl(0)) / 2", "c + rnd(-ctl(0), ctl(0)) / 2", "c + rnd(-ctl(0), ctl(0)) / 2")]
+
+# ---- the files of the 1994 Filter Factory and of the plug-ins made with it -----------------------------------
+
+proc cleanFormula(s: string): string =
+  ## (a formula as the old files keep it: its lines joined, the ends of line dropped)
+  for c in s:
+    if c notin {'\r', '\n', '\0'}: result.add c
+
+proc readAfs*(text: string; name = "Untitled"): FactoryFilter =
+  ## A filter saved by Filter Factory's Save button (.afs, and Premiere's .pff): "%RGB-1.0", the
+  ## eight sliders' values, then the red, green, blue and alpha formulas, each ended by an empty
+  ## line (a long one cut over several). Raises `FactoryError` for another file.
+  let lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+  if lines.len < 9 or not lines[0].strip.startsWith("%RGB-1"):
+    raise newException(FactoryError, "not a Filter Factory file")
+  result = FactoryFilter(name: name, category: "Filter Factory")
+  for i in 0 .. 7:
+    try: result.values[i] = clamp(parseInt(lines[1 + i].strip), 0, 255)
+    except ValueError: raise newException(FactoryError, "not a Filter Factory file")
+    result.sliders[i] = "Control " & $i
+  var exprs: seq[string]
+  var cur = ""
+  for line in lines[9 .. ^1]:
+    if line.strip.len == 0:
+      if cur.len > 0 or exprs.len < 4:
+        exprs.add cur
+        cur = ""
+      if exprs.len == 4: break
+    else: cur.add line.strip(leading = false)
+  if cur.len > 0 and exprs.len < 4: exprs.add cur
+  while exprs.len < 4: exprs.add ""
+  result.r = cleanFormula(exprs[0])
+  result.g = cleanFormula(exprs[1])
+  result.b = cleanFormula(exprs[2])
+  result.a = cleanFormula(exprs[3])
+  # (the sliders the formulas use are shown, the others hidden)
+  for i in 0 .. 7:
+    var used = false
+    for f in [result.r, result.g, result.b, result.a]:
+      if "ctl(" & $i & ")" in f.replace(" ", "") or "val(" & $i in f.replace(" ", ""): used = true
+    if not used: result.sliders[i] = ""
+
+proc le32(s: string; at: int): int =
+  if at + 4 > s.len: return 0
+  ord(s[at]) or (ord(s[at + 1]) shl 8) or (ord(s[at + 2]) shl 16) or (ord(s[at + 3]) shl 24)
+
+proc parmText(s: string; at, size: int): string =
+  ## (a text of the PARM resource: a Pascal string on the Mac, a C string on Windows)
+  if at + size > s.len: return
+  let n = ord(s[at])
+  var pascal = n > 0 and n < size and n < 32
+  if pascal:
+    for i in 1 .. n:
+      if ord(s[at + i]) < 32: pascal = false
+  if pascal: return s[at + 1 .. at + n]
+  for i in 0 ..< size:
+    if s[at + i] == '\0': break
+    result.add s[at + i]
+
+proc readParm*(parm: string): FactoryFilter =
+  ## A filter from a plug-in made by Filter Factory: its PARM resource (8296 bytes) -- the
+  ## sliders' values and names, the category, the title, the author and the four formulas.
+  ## Raises `FactoryError` when it is not one.
+  const size = 8296
+  if parm.len < size or le32(parm, 0) != size: raise newException(FactoryError, "not a Filter Factory plug-in")
+  var f = FactoryFilter()
+  for i in 0 .. 7: f.values[i] = clamp(le32(parm, 8 + i * 4), 0, 255)
+  var ctlUsed: array[8, bool]
+  for i in 0 .. 7: ctlUsed[i] = le32(parm, 72 + i * 4) != 0
+  f.category = parmText(parm, 104, 252).strip
+  f.name = parmText(parm, 360, 256).strip
+  f.about = parmText(parm, 616, 256).strip           # (its copyright line)
+  f.author = parmText(parm, 872, 256).strip
+  for i in 0 .. 7:
+    if ctlUsed[i]: f.sliders[i] = parmText(parm, 2152 + i * 256, 256).strip
+    if ctlUsed[i] and f.sliders[i].len == 0: f.sliders[i] = "Control " & $i
+  f.r = cleanFormula(parmText(parm, 4200, 1024))
+  f.g = cleanFormula(parmText(parm, 4200 + 1024, 1024))
+  f.b = cleanFormula(parmText(parm, 4200 + 2048, 1024))
+  f.a = cleanFormula(parmText(parm, 4200 + 3072, 1024))
+  if f.name.len == 0: f.name = "Untitled"
+  if f.category.len == 0: f.category = "Filter Factory"
+  f
+
+proc readFactoryFile*(data: string; name = "Untitled"): FactoryFilter =
+  ## A Filter Factory filter from a file of any of its kinds: a plug-in it made (a Windows .8bf,
+  ## its PARM resource -- read here on every system), the .afs and .pff it saves, or this kit's
+  ## own (`toJson`). Raises `FactoryError` when it is none of them.
+  if data.startsWith("MZ"):
+    let parm = peResource(data, "PARM")
+    if parm.len == 0: raise newException(FactoryError, "a plug-in not made with Filter Factory")
+    return readParm(parm)
+  if data.startsWith("%RGB"): return readAfs(data, name)
+  if data.len == 8296 and le32(data, 0) == 8296: return readParm(data)
+  try: return filterFrom(parseJson(data))
+  except JsonParsingError: raise newException(FactoryError, "not a Filter Factory file")

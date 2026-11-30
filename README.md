@@ -12,7 +12,7 @@ package and its module are called `retroui`: `nimble install retroui`, `import r
 **Every platform, a look for each.** On a computer an app comes up in
 Windows 3.1's look (Classic); on a phone or a tablet (Android, iOS) in iOS 6's
 glossy look (Gloss), light or dark as the phone is. Neither is the only one:
-three looks -- Classic, Glass and Gloss -- go with any of 33 color
+four looks -- Classic, Glass, Gloss and the flat Harmony -- go with any of 39 color
 schemes, and the user picks them in the app's Appearance settings
 (`appearanceSettings`), the developer with `uiLook` and `theme`. The phone
 controls take the scheme's colors -- their bars, the status bar over them,
@@ -106,7 +106,7 @@ change is written into the same `.nim` file.
   on HD, 2K and 4K screens, with Arabic everywhere. **FreeSans**,
   **FreeSerif**, **FreeMono** (GNU FreeFont) or a font file are the other
   choices (`setUiFont`, or the user in `appearanceSettings`; see "The
-  fonts" below). 324 pixel icons in
+  fonts" below). 328 pixel icons in
   the manner of the period. Lists and pages glide when scrolled, and a
   flicked finger keeps them moving.
 - **Safe.** Every decoder and parser (pictures, zip and ZIP64, CSV,
@@ -380,6 +380,20 @@ control of your own asks `glossLook()` or `glossOnyx()`. (The Matte look is gone
 `lookMatte`, `MatteLight` and `MatteDark` are Glass's, deprecated, and a look or scheme kept as
 Matte comes back as Glass.)
 
+**Harmony.** A flat look, at the same sizes again, and the quickest of the rounded ones to
+draw. `lookHarmony` gives every face one plain color -- no outline, light, shine or shadow,
+nothing blurred: buttons are gray pills with their labels in the highlight (the default one is
+the highlight, its label white), fields and tracks a veil of the text's color over whatever is
+under them, groups and tables white cards on a light gray window (a card on a card a shade
+grayer), a switch, a check box and a radio button the highlight when on and a ring when off, a
+chosen row a pale wash of the highlight, a page's bar the window's own color with Back an arrow
+and the title after it, the tab bar and the navigation rail the chosen place in the highlight,
+menus and dialogs round cards with a hairline round them. It has a light and a dark scheme
+(Harmony Light, Harmony Dark) and takes any other scheme's colors as they are; a control of
+your own asks `flatLook()` and draws with `flatVeil()`, `flatCard()` and `flatInk()`. It redraws a window
+of controls in about the time the 3.1 look takes and is quicker than it when only a part
+changes (docs/benchmarks.md).
+
 **Surfaces: frosted glass, shadows, masks.** `surface frostedSurface(): ...`
 is a panel of frosted glass over whatever is under it -- a photo, a map --
 blurred on the CPU or the GPU alike, and kept while what is under it does
@@ -553,7 +567,7 @@ app "Ledger", 900, 600,
 
 A misspelled option is a compile error that lists them all.
 $RETRO_FRAME, $RETRO_GPU, $RETRO_SCALE, $RETRO_THEME, $RETRO_LOOK (classic, glass,
-matte, gloss), $RETRO_SIZE and
+gloss, harmony), $RETRO_SIZE and
 $RETRO_ZOOM win over the options when the app starts (tests, screenshots);
 $RETRO_SCALE makes the window larger with everything in it.
 $RETRO_WINDOW=1 opens the app as a window in its 3.1 frame, in the middle of
@@ -637,7 +651,7 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   Mahogany, Amber, Green Screen, ten made for a phone's screen, from
   white to dark: Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset,
   Graphite, Dusk, Night Notes, a light and a dark one for each of the
-  Glass and Gloss looks, Gloss Onyx, and Cheddar, Twilight, Tangerine and Sage),
+  Glass, Gloss and Harmony looks, Gloss Onyx, and Cheddar, Twilight, Tangerine and Sage),
   or your own `Theme` (`ui.theme = Dark`).
   While the system asks for high contrast the app is in High Contrast (or
   High Contrast White in a light system), the user's own colors back when
@@ -1188,7 +1202,7 @@ image(x, y, glyphIcon(pxComputer, black, 32))   # the 32x32 art at 32
 label retroOr(pxSave, nfSave) & " Save"         # pixel icon, or the Nerd one
 ```
 
-There are 324 (`pixelIconNames` lists them): folders and places, drives,
+There are 328 (`pixelIconNames` lists them): folders and places, drives,
 file kinds, the tool bar's actions, the message box signs, the
 hourglass, charts, maps, mail, calendar, clock, media keys, an image
 editor's tools and panels, a drawing program's (every tool its own),
@@ -2552,7 +2566,22 @@ Multichannel images (each channel an ink of its own -- RGB's become cyan,
 magenta and yellow --; one deleted in Channels takes its ink out; saved as
 Photoshop's Multichannel documents, opened from them).
 Brushes have dynamics (jitter, scattering, flow, color) and symmetry, and
-`retroui/filterfactory` runs filters written as formulas, kept as plug-ins.
+`retroui/filterfactory` runs filters written as formulas, kept as plug-ins -- and reads the
+1994 Filter Factory's own (.afs, .pff) and the .8bf plug-ins it made, on every system
+(`readFactoryFile`). The photographers' plug-ins are built in (0.90): control points, looks put
+one over another and kept as recipes, black and white as the darkroom made it, film, luminosity
+masks (`retroui/photolooks`); light and lens, projections (a little planet, a panorama made a
+cube's faces, Droste), pictures made from nothing (a planet, stars and nebulae, fractals, noise),
+pixel sorting, low poly, comic ink, and effects on a layer's shape -- chrome, glass, fire,
+icicles, fur, melting, shattering (`retroui/photorender`). Other programs' filter plug-ins (.8bf)
+are named on every system and run on Windows (`retroui/pshost`), G'MIC's filters when `gmic` is
+installed (`retroui/gmicbridge`), and the presets one has from them -- a raw developer's .xmp,
+actions, layer styles, custom shapes, .3dl tables -- are read (`retroui/otherpresets`). The
+drawing tools extend, trim, take a point out keeping the curve, draw tangent arcs and circles
+through three points, slide a shape until it touches, pack circles into a shape, recolor shapes
+and make vector halftones (`retroui/vectorplus`); a calendar, Gregorian or Hijri, in English or
+Arabic (`retroui/calendarmaker`), citations and a bibliography (`retroui/citations`) and a book
+as a flipbook web page (`retroui/flipbook`) are made from a few lines.
 `retroui/photowidgets` shows
 a document (zoom 1:16 to 16:1, rulers, marching ants; drawn from smaller
 copies when zoomed out) and has the editor's controls: the color picker,
@@ -2779,7 +2808,9 @@ Arabic folding in `retroui/textfold`),
 `retroui/photoseps`, `retroui/mathtype`, `retroui/flexlayout`, `retroui/publish`,
 `retroui/photopublish`, `retroui/vectormake`, `retroui/photorelight`, `retroui/mockups`,
 `retroui/designstyles`, `retroui/aiconnect`, `retroui/quran`, `retroui/geopatterns`,
-`retroui/proctexture`, `retroui/lorem`, `retroui/photomore`, `retroui/diagrams`), for any app. From today's photo,
+`retroui/proctexture`, `retroui/lorem`, `retroui/photomore`, `retroui/diagrams`, `retroui/photolooks`,
+`retroui/photorender`, `retroui/vectorplus`, `retroui/calendarmaker`, `retroui/citations`, `retroui/flipbook`,
+`retroui/peres`, `retroui/pshost`, `retroui/gmicbridge`, `retroui/otherpresets`), for any app. From today's photo,
 drawing and layout programs (Retro Atelier 5.16, `retroui/photomore`): Shake Reduction
 (`estimateShake`: the shake found from the picture's cepstrum; `shakeReduction`: taken out by
 Richardson-Lucy along it), Adaptive Wide Angle, Bilateral Blur, Multi Band Sharpen, Texture Detail,
@@ -3958,7 +3989,7 @@ Only what an app calls is linked: an app without the map, the 3D view or
 PDF does not carry them. The fonts (Suhar App and Suhar App Read, FreeSans,
 FreeSerif and FreeMono, in four styles each) are about 1.7 MB of every app
 (`-d:retroFonts=ui`: 0.33 MB), the Nerd icons 52 KB and the
-324 pixel icons 32 KB, all stored compressed and unpacked when first used.
+328 pixel icons 32 KB, all stored compressed and unpacked when first used.
 
 **Beside other toolkits.** `tools/compare/compare.sh` builds the same
 Hello -- a label, a text box, two buttons -- with egui 0.37, iced 0.14 and
@@ -4219,7 +4250,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_downloads` | `downloadFile` against a server of its own (`tests/dlmock.py`), on every system -- WinHTTP on Windows, no program started: a file whole, a redirect, a 404, a download gone on with from its part, no server, `stopDownload`; on the thread that draws, the busy box ticking while it waits and its Cancel ending it |
 | `test_tray` | the tray icon on Linux: the app's StatusNotifierItem on a bus of the test's own, registered with a stand-in tray, its title, picture and menu as a tray reads them, a click and a menu item coming back as events, the icon gone with a frame without it |
 | `test_grow` | Grow without a window: the plan's numbers, the main button at the page's foot, the result's timeline played to its end (every bar risen, the coin, the goal felt), Back |
-| `test_looks` | what a control takes to look different: the accent button, a text style and a height for buttons and number boxes, groups with a title strip, options in boxes, the gauge in bands and the range bar, a tool bar's line and space, `withTheme` and `withTextStyle`; Gloss's bars in the scheme's colors (Gloss Dark's black, Dusk's purple), the status bar darker than the top bar, `MobileStyle`'s own colors and `withMobileStyle` -- and the 37 colour schemes, each one's text readable (4.5 to 1) on its window, fields, buttons and highlight; the Glass and Gloss looks, each with its own schemes (a button's corners rounded off, a check box and a switch that are on in the highlight; Classic in the high-contrast schemes); a font list's order (the fonts used last, then A to Z); docs/customizing.md's own samples |
+| `test_looks` | what a control takes to look different: the accent button, a text style and a height for buttons and number boxes, groups with a title strip, options in boxes, the gauge in bands and the range bar, a tool bar's line and space, `withTheme` and `withTextStyle`; Gloss's bars in the scheme's colors (Gloss Dark's black, Dusk's purple), the status bar darker than the top bar, `MobileStyle`'s own colors and `withMobileStyle` -- and the 39 colour schemes, each one's text readable (4.5 to 1) on its window, fields, buttons and highlight; the Glass, Gloss and Harmony looks, each with its own schemes (a button's corners rounded off, a check box and a switch that are on in the highlight; Classic in the high-contrast schemes); Harmony flat (a button a veil over the window, a card the field's white, a page's bar the window's color); a font list's order (the fonts used last, then A to Z); docs/customizing.md's own samples |
 | `test_bmi` | BMI Studio without a window: the numbers in both unit systems (classed as shown), in the Glass look Calculate BMI the default button, a capsule in the accent and then in the result's class colour, the units' segmented choice, a dark scheme taken by the bands and the button, the dial and the bar of classes as a screen reader reads them, a phone's layout with its bar |
 | `test_hangwatch` | the table of a program's procs read and a place in the program named by it (a Windows window that stops answering writes the procs its thread is in); no watch elsewhere |
 | `test_photobook`, `test_photobookapp` | text that keeps out of holes (lines on both sides on one baseline, columns), Text Wrap in a document (box, shape, jump, sides, undo, saved), page numbers in text, books: sides and margins bound either way, numbers in every style, master pages that follow, masters based on masters (the other's layers under their own, on the master too, never round, saved, let go), text through added pages (every word once), the book's file and PDF, damaged books refused; Retro Atelier's books headless: pages turned, masters, a number typed in, Autoflow, Text Wrap, save and open, the workspaces, the Move tool's box; snapping to a page's margins, columns and baseline grid, text on the grid following Document Setup; New Drawing and New Book, Image Trace, Convert to Shape and Make Blend in the app; export by pages and spreads (PDF, JPEG, PNG, a range); tables, charts, maps, Fitting and Frame Options, More Shapes and Shape Options, Resize for, Brand Kit, Photo Grid, Text Effects, Recolor, Shape Builder, Freeform Gradient (Cancel leaves it as it was), Check Document and the command list in the app; anchored objects; threaded frames on a page and across pages (a box's own words to the story's end, one put in between, the thread broken); in the app: footnotes, ligatures, the table of contents and the index, Data Merge, Find/Change and the Story Editor, the gradient mesh and anchors, the perspective grid (drawing on a plane, a handle dragged, Attach to Active Plane, Define Grid live), threading by the ports (loaded text, a new box, a double-click breaking it, Esc), Text Frame Options and Auto-Size (a template's heading growing with its size), Apply Brush to Path |

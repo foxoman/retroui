@@ -285,6 +285,7 @@ proc desktop() =
       if menuItem("&Windows 3.1", checked = uiLook == lookClassic): setLook(lookClassic, dark)
       if menuItem("&Glass", checked = uiLook == lookGlass): setLook(lookGlass, dark)
       if menuItem("G&loss", checked = uiLook == lookGloss): setLook(lookGloss, dark)
+      if menuItem("&Harmony", checked = uiLook == lookHarmony, hint = "Flat"): setLook(lookHarmony, dark)
       menuSeparator()
       if menuItem("&Dark", checked = dark, hint = "Light text on dark"): setLook(uiLook, not dark)
     menu "&Help":

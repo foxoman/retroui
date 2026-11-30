@@ -2262,6 +2262,18 @@ proc roundAt(g: RoundGeom; px, py: int): uint8 {.inline.} =
     v = max(0'f32, v - roundCover(g.ix0, g.iy0, g.ix1, g.iy1, g.irad, px, py, g.smooth))
   uint8(v * 255 + 0.5)
 
+proc cornerCover(g: RoundGeom; kl, kr, e, c, b, a: float32; x, y: int): uint8 {.inline.} =
+  ## (`roundAt` in a corner's row, by the pixel's distance across from the corner's middle: `e`
+  ## and `c` how far the outer circle reaches across on this row, out and in by half a pixel;
+  ## `b`, `a` the inner one's, a frame's -- clear of them by a pixel, known; else measured)
+  let cx = float32(x) + 0.5
+  let h = if cx < kl: kl - cx elif cx > kr: cx - kr else: -1'f32
+  if h <= 0: g.roundAt(x, y)
+  elif e < 0 or h > e + 1: 0'u8
+  elif h < c - 1 and (not g.frame or h > b + 1): 255'u8
+  elif g.frame and h < a - 1: 0'u8
+  else: g.roundAt(x, y)
+
 proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tuple[a, b: int; mid: uint8] =
   ## (row `y`'s coverage from `xa` to `xb` into `buf` (`buf[0]` is `xa`'s): where the middle --
   ## all one coverage -- starts and ends, and that coverage)
@@ -2273,10 +2285,59 @@ proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tup
              else: 0'f32
   let ml = max(xa, int(ceil(g.x0 + side)))
   let mr = min(xb, int(floor(g.x1 - side)))
+  let corner = g.rad > 0 and not g.smooth and (cy < g.y0 + g.rad or cy > g.y1 - g.rad) and
+               (not g.frame or g.irad > 0)
+  if corner and (g.frame or ml >= mr):
+    # (a corner's row of a frame, or of a shape as narrow as its corners: each pixel by its
+    # distance across from the corner's middle -- well inside or outside the circles, it is
+    # known without measuring; near them measured, the same coverage as `roundAt`'s)
+    let ky = if cy < g.y0 + g.rad: g.y0 + g.rad else: g.y1 - g.rad
+    let dy2 = (cy - ky) * (cy - ky)
+    template reach(r: float32): float32 =
+      (let q = r * r - dy2; if q > 0: sqrt(q) else: -1'f32)
+    let e = reach(g.rad + 0.5)
+    let c = reach(g.rad - 0.5)
+    let b = if g.frame: reach(g.irad + 0.5) else: 1e9'f32
+    let a = if g.frame: reach(g.irad - 0.5) else: -1'f32
+    let kl = g.x0 + g.rad
+    let kr = g.x1 - g.rad
+    template cover(x: int): uint8 = cornerCover(g, kl, kr, e, c, b, a, x, y)
+    if ml >= mr:
+      for x in xa ..< xb: buf[x - xa] = cover(x)
+      return (xb, xb, 0'u8)
+    let mid = g.roundAt(ml, y)
+    for x in xa ..< ml: buf[x - xa] = cover(x)
+    for x in mr ..< xb: buf[x - xa] = cover(x)
+    return (ml, mr, mid)
   if ml >= mr:
     for x in xa ..< xb: buf[x - xa] = g.roundAt(x, y)
     return (xb, xb, 0'u8)
   let mid = g.roundAt(ml, y)
+  if g.rad > 0 and not g.frame and not g.smooth and side > 0:
+    # (a corner's row of a filled one: only the pixels near its circle are partly covered --
+    # those well inside it all, those well outside none --, so only they are measured; the
+    # same coverage as measuring each, in a few of them)
+    let ky = if cy < g.y0 + g.rad: g.y0 + g.rad else: g.y1 - g.rad
+    let dy = cy - ky
+    let inner = (g.rad - 0.5) * (g.rad - 0.5) - dy * dy
+    let outer = (g.rad + 0.5) * (g.rad + 0.5) - dy * dy
+    let xin = if inner > 0: sqrt(inner) else: -1'f32
+    let xout = if outer > 0: sqrt(outer) else: 0'f32
+    # (the left corner: none of it out to `lo`, measured to `hi`, all of it after)
+    let kl = g.x0 + g.rad
+    let lo = clamp(int(floor(kl - xout - 0.5)) - 1, xa, ml)
+    let hi = if xin < 0: ml else: clamp(int(ceil(kl - xin - 0.5)) + 1, lo, ml)
+    for x in xa ..< lo: buf[x - xa] = 0
+    for x in lo ..< hi: buf[x - xa] = g.roundAt(x, y)
+    for x in hi ..< ml: buf[x - xa] = 255
+    # (the right corner, the other way round)
+    let kr = g.x1 - g.rad
+    let rhi = clamp(int(ceil(kr + xout - 0.5)) + 2, mr, xb)
+    let rlo = if xin < 0: mr else: clamp(int(floor(kr + xin - 0.5)) - 1, mr, rhi)
+    for x in mr ..< rlo: buf[x - xa] = 255
+    for x in rlo ..< rhi: buf[x - xa] = g.roundAt(x, y)
+    for x in rhi ..< xb: buf[x - xa] = 0
+    return (ml, mr, mid)
   for x in xa ..< ml: buf[x - xa] = g.roundAt(x, y)
   for x in mr ..< xb: buf[x - xa] = g.roundAt(x, y)
   (ml, mr, mid)

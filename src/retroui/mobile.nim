@@ -129,6 +129,21 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
     # (the modern glass effect: Back a capsule of glass too, its point and label in the highlight)
     glassSurface(r, float(r.h) / 2, if hit.down: mixColor(th.field, th.text, 0.08) else: th.field, lift = 2)
     ink = accentText()
+  elif flatLook() and back:
+    # (Harmony: Back an arrow alone, in the text's color, on a veil while pressed)
+    if hit.down or hit.showsHover:
+      roundRect(r, float(min(r.w, r.h)) / 2, flatVeil(hit.down))
+    let ink = if enabled: th.text else: mixColor(th.text, bg, 0.55)
+    let k = float(min(r.w, r.h)) * 0.22
+    let cx = float(r.x) + float(r.w) / 2
+    let cy = float(r.y) + float(r.h) / 2
+    let t = max(1.6, float(dp(2)))
+    thickLine(cx - k, cy, cx + k, cy, t, ink)
+    thickLine(cx - k, cy, cx - k * 0.2, cy - k * 0.8, t, ink)
+    thickLine(cx - k, cy, cx - k * 0.2, cy + k * 0.8, t, ink)
+    if hit.focused: focusDots(inset(r, 2))
+    if accessOn: accessNode(arButton, label, id = id, r = r, states = offIf(enabled))
+    return hit.clicked
   elif glassLook():
     if hit.down or hit.showsHover:
       roundRect(r, glassRadius(r), withAlpha(th.text, if hit.down: 40 else: 18))
@@ -214,6 +229,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
                  else: labelWidth(cancel) + dp(18))
               elif back.len == 0: (if menu: (if gloss: dp(40) elif modernGlass(): glassPill else: dp(36)) else: 0)
               elif gloss: min(bh div 2, dp(13)) + max(dp(24), labelWidth(back, bst)) + dp(10)
+              elif flatLook(): h - (if fingers(): dp(8) else: dp(4))     # (Harmony: the arrow alone)
               else: labelWidth(back) + dp(11) + dp(18)
   let rightW = if action.len == 0: 0
                elif gloss: max(dp(32), labelWidth(action, bst)) + dp(20)
@@ -261,14 +277,19 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
                                   action, false, done, bg, enabled and actionEnabled):
     result = npAction
   # the title in the middle of the bar, short of the buttons
+  let flat = flatLook()
   let st = if glossLook(): style(bold = true, size = if fingers(): 1.333 else: 1.2)
            elif modernGlass(): style(bold = true, size = if fingers(): 1.2 else: 1.1)
+           elif flat: style(bold = true, size = if fingers(): 1.3 else: 1.15)
            else: style(bold = true)
-  # (a large title of the page's on the screen says it: the bar's own left out, `largeTitle`)
+  # (a large title of the page's on the screen says it: the bar's own left out, `largeTitle`;
+  # Harmony's at its start, after Back)
+  let room = if flat: r.w - 2 * edge - leftW - rightW - dp(16)
+             else: r.w - 2 * (max(leftW, rightW) + dp(12))
   let t = if largeTitleShown(title): ""
-          else: ellipsize(tr(title), max(dp(24), r.w - 2 * (max(leftW, rightW) + dp(12))), st)
+          else: ellipsize(tr(title), max(dp(24), room), st)
   let tw = textWidth(t, st)
-  let tx = r.x + (r.w - tw) div 2
+  let tx = if flat: r.x + edge + (if leftW > 0: leftW + dp(6) else: dp(10)) else: r.x + (r.w - tw) div 2
   let ty = r.y + (h - lineHeight(st)) div 2
   if glossLook(): text(tx, ty - 1, t, withAlpha(black, 102), st)    # (pressed in, as Gloss writes on bars)
   text(tx, ty, t, fg, st)
@@ -1619,7 +1640,8 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
 proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string];
               w = 0; badges: openArray[string] = []; key = "navrail"): bool {.discardable.} =
   ## A tablet's places down its side: a column of icons, each with its name under it, the one
-  ## shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen
+  ## shown on a capsule of the highlight (Harmony: in the highlight's color) -- what a phone's
+  ## tab bar is at its foot, on a screen
   ## wide enough to keep its height for the content (Android's navigation rail, a tablet's
   ## sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
   ## `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
@@ -1651,10 +1673,13 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
     # (the icon on a capsule of the highlight when chosen; the name under it)
     let pill = rect(ir.x + (rw - dp(56)) div 2, ir.y + dp(6), dp(56), dp(30))
     let accent = if glossLook(): color(36, 112, 216) else: accentColor()
-    if on: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
+    let flat = flatLook()
+    if on and not flat: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
     elif hit.down or (hit.hover and canHover()):
       roundRect(pill, float(pill.h div 2), withAlpha(th.text, 20))
+    # (Harmony: no capsule -- the chosen place's icon and name in the highlight, the others gray)
     let ink = if glossLook(): (if on: white else: color(190, 192, 198))
+              elif flat: (if on: flatInk() else: th.gray)
               elif on: accentText() else: th.text
     if i < glyphs.len and glyphs[i].len > 0:
       let gs = style(size = 1.2)
@@ -1671,7 +1696,7 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
     let st = style(bold = on, size = 0.82)
     let t = ellipsize(tr(lab), rw - dp(6), st)
     text(ir.x + (rw - textWidth(t, st)) div 2, pill.y + pill.h + dp(4), t,
-         if glossLook(): ink elif on: th.text else: th.gray, st)
+         if glossLook() or flat: ink elif on: th.text else: th.gray, st)
     if hit.focused: focusDots(inset(ir, 2))
     if accessOn:
       accessNode(arTab, lab, id = id, r = ir,
@@ -1824,6 +1849,7 @@ proc tableRadius(): float =
   elif mobileStyle.groupCorner > 0: float(dp(1)) * mobileStyle.groupCorner
   elif glossLook(): float(dp(9))
   elif glassFx(): float(dp(20))             # (the glass effect's: rounder, as its controls are)
+  elif flatLook(): float(dp(18))            # (Harmony's cards: rounder too)
   elif glassLook(): float(dp(14)) else: 0.0
 
 proc tableRowH(two: bool): int =
@@ -1969,6 +1995,10 @@ proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: 
   if pressed:
     pushClip(r)
     if gloss: glossBlue(g, rad)
+    elif flatLook():
+      # (Harmony: a pale wash of the highlight, rounded inside the card; its text as it was)
+      let pr = rect(r.x + dp(4), r.y + dp(2), r.w - dp(8), r.h - dp(4))
+      roundRect(pr, float(min(dp(12), pr.h div 2)), withAlpha(accentColor(), if onDarkWindow(): 70 else: 44))
     elif glassLook():
       popClip()
       let pr = rect(r.x + dp(5), r.y + dp(3), r.w - dp(10), r.h - dp(6))
@@ -2004,7 +2034,7 @@ proc rowCheck(cx, cy: int; c: Color) =
 
 proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; ink: Color) =
   ## (a row's icon: Gloss's on a glossy rounded tile -- gray, or `tint` --, white; Glass's on a
-  ## flat tile of `tint` or the highlight; Classic's the glyph alone)
+  ## flat tile of `tint` or the highlight; Classic's the glyph alone, Harmony's in `tint`)
   var blank = true
   for ch in glyph:
     if ch notin {' ', '\t'}: blank = false
@@ -2012,7 +2042,7 @@ proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; in
     if glyph.len > 0: x += max(dp(26), dp(10))       # (" ": room kept, the rows' titles in line)
     return
   let gloss = glossLook()
-  if gloss or glassLook():
+  if gloss or (glassLook() and not flatLook()):
     let d = min(r.h - dp(12), dp(29))
     let t = rect(x, r.y + (r.h - d) div 2, d, d)
     let rad = float(dp(6))
@@ -2035,9 +2065,10 @@ proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; in
     text(t.x + (d - gw) div 2, gy, glyph, white, gs)
     x += d + dp(12)
   else:
+    # (Classic: the glyph alone; Harmony too, in `tint` when it has one)
     let gs = style(size = 1.25)
     text(x, r.y + (r.h - lineHeight(gs)) div 2, glyph,
-         ink, gs)
+         if flatLook() and tint.a != 0: tint else: ink, gs)
     x += max(dp(26), textWidth(glyph, gs) + dp(10))
 
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
@@ -2727,7 +2758,7 @@ proc appearanceRows(): bool =
             else: ""):
     # (the controls' look, in whatever scheme: Windows 3.1's, or frosted glass)
     var lk = ord(uiLook)
-    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss"], lk):
+    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss", "Harmony (flat)"], lk):
       let was = uiLook
       uiLook = UiLook(lk)
       # (a look picked with a scheme of before, or with another look's own: its own colors with
@@ -2977,6 +3008,7 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
   elif gloss and not onDarkWindow(): glossSearchFill(full)    # (lighter than a navigation bar, as then)
   elif gloss: glossBarFill(full)
   elif modernGlass(): fill(full, titleColors(true).bg)       # (the navigation bar's glass, the box a capsule on it)
+  elif flatLook(): discard                                   # (Harmony: no bar -- the capsule on the window)
   elif glassLook(): fill(full, mixColor(th.window, th.face, 0.5))
   else:
     fill(full, th.face)
@@ -3737,12 +3769,17 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
       popClip()
       wakeIn(33)
     let kr = float(dp(8))
-    roundRectShaded(rect(knob.x, knob.y + 1, knob.w, knob.h), kr, withAlpha(black, 120), withAlpha(black, 120))
-    roundRectShaded(knob, kr, color(252, 252, 252), color(196, 196, 198))
-    pushClip(rect(knob.x, knob.y, knob.w, knob.h div 2))
-    roundRect(inset(knob, 1), kr - 1, withAlpha(white, 120))
-    popClip()
-    roundFrame(knob, kr, 1, color(120, 120, 124))
+    if flatLook():
+      # (Harmony: white, a hairline round it)
+      roundRect(knob, kr, white)
+      roundFrame(knob, kr, 1, color(170, 172, 176))
+    else:
+      roundRectShaded(rect(knob.x, knob.y + 1, knob.w, knob.h), kr, withAlpha(black, 120), withAlpha(black, 120))
+      roundRectShaded(knob, kr, color(252, 252, 252), color(196, 196, 198))
+      pushClip(rect(knob.x, knob.y, knob.w, knob.h div 2))
+      roundRect(inset(knob, 1), kr - 1, withAlpha(white, 120))
+      popClip()
+      roundFrame(knob, kr, 1, color(120, 120, 124))
     slideArrow(knob, if enabled: color(150, 150, 154) else: color(200, 200, 200))
   elif glassLook():
     let rad = float(h) / 2
@@ -4412,7 +4449,8 @@ proc phoneAbout(open: var bool; a: AboutShown) =
         drawBitmap(ic, a.pic)
     else:
       let base = accentColor()
-      roundRectShaded(ic, rad, mixColor(base, white, 0.25), mixColor(base, black, 0.2))
+      if flatLook(): roundRect(ic, rad, base)       # (Harmony: one color)
+      else: roundRectShaded(ic, rad, mixColor(base, white, 0.25), mixColor(base, black, 0.2))
       let g = if a.glyph.len > 0: a.glyph else: nfWindowMaximize
       let gs = style(size = float(d) / 22)
       text(ic.x + (d - textWidth(g, gs)) div 2, ic.y + (d - lineHeight(gs)) div 2, g, white, gs)

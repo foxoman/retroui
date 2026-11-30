@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.89.0"
+const RetroVersion* = "0.90.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -462,6 +462,31 @@ const
     hover: color(34, 50, 84), face2: color(58, 64, 78),
     inactiveTitle: color(15, 18, 26), inactiveTitleText: color(150, 158, 176))
     ## ... and its dark one: deep blue-black, smoked glass.
+  HarmonyLight* = Theme(
+    window: color(241, 243, 245), text: color(24, 36, 49),
+    face: color(229, 232, 236), light: color(255, 255, 255),
+    shadow: color(206, 211, 217), frame: color(140, 147, 156),
+    select: color(10, 89, 247), selectText: color(255, 255, 255),
+    gray: color(138, 145, 153), field: color(255, 255, 255),
+    fieldText: color(24, 36, 49), scroll: color(241, 243, 245),
+    tip: color(255, 255, 255), tipText: color(24, 36, 49),
+    line: color(232, 234, 237), edge: color(218, 222, 227), link: color(10, 89, 247),
+    hover: color(236, 242, 254), face2: color(255, 255, 255),
+    inactiveTitle: color(241, 243, 245), inactiveTitleText: color(138, 145, 153))
+    ## (0.90) For the Harmony look (`uiLook`): a light gray window, white cards on it, gray pills
+    ## of buttons, a clear blue to choose with.
+  HarmonyDark* = Theme(
+    window: color(0, 0, 0), text: color(230, 231, 233),
+    face: color(44, 46, 49), light: color(72, 75, 80),
+    shadow: color(0, 0, 0), frame: color(110, 115, 122),
+    select: color(36, 104, 230), selectText: color(255, 255, 255),
+    gray: color(124, 129, 136), field: color(30, 31, 34),
+    fieldText: color(230, 231, 233), scroll: color(12, 12, 13),
+    tip: color(38, 40, 43), tipText: color(230, 231, 233),
+    line: color(48, 50, 54), edge: color(58, 61, 66), link: color(92, 152, 255),
+    hover: color(24, 38, 66), face2: color(30, 31, 34),
+    inactiveTitle: color(0, 0, 0), inactiveTitleText: color(124, 129, 136))
+    ## ... and its dark one: black, its cards a dark gray.
   MatteLight* {.deprecated: "the Matte look is gone (0.87): GlassLight".} = GlassLight
     ## (the Matte look's, gone in 0.87: Glass Light)
   MatteDark* {.deprecated: "the Matte look is gone (0.87): GlassDark".} = GlassDark
@@ -572,7 +597,8 @@ const
                     (name: "Gloss Light", theme: GlossLight), (name: "Gloss Dark", theme: GlossDark),
                     (name: "Gloss Onyx", theme: GlossOnyx), (name: "Cheddar", theme: Cheddar),
                     (name: "Twilight", theme: Twilight), (name: "Tangerine", theme: Tangerine),
-                    (name: "Sage", theme: Sage)]
+                    (name: "Sage", theme: Sage),
+                    (name: "Harmony Light", theme: HarmonyLight), (name: "Harmony Dark", theme: HarmonyDark)]
     ## The color schemes that come with the toolkit, by name (new ones go at
     ## the end: settings keep a scheme's number and its name, `keptScheme`).
 
@@ -1487,6 +1513,13 @@ type UiLook* = enum
                            ## is on in the highlight's gloss, its menus as popover lists -- the
                            ## bars and the blue parts in the hue of the scheme's highlight
                            ## (`GlossLight`, `GlossDark`)
+  lookHarmony = "harmony"  ## (0.90) flat: plain faces of one color each, no outline, light or
+                           ## shadow -- gray pills of buttons with their labels in the
+                           ## highlight, white cards on a light gray window, a switch, a radio
+                           ## button, a check box in the highlight --, rounded as Glass is and
+                           ## the same sizes; the quickest of the rounded looks to draw, and the
+                           ## easiest to make one's own: its colors are the scheme's
+                           ## (`HarmonyLight`, `HarmonyDark`)
 
 const lookMatte* {.deprecated: "the Matte look is gone (0.87): it is drawn as Glass".} = lookGlass
   ## (the Matte look, gone in 0.87: an app that asks for it gets Glass)
@@ -1559,11 +1592,17 @@ proc glossLook*(): bool {.inline.} =
   ## The controls drawn in the Gloss look now (`uiLook`; not with a high-contrast scheme).
   uiLook == lookGloss and glassLook()
 
+proc flatLook*(): bool {.inline.} =
+  ## The controls drawn in the Harmony look now (`uiLook`; not with a high-contrast scheme): the
+  ## newer looks' shapes (`glassLook`), each face one plain color -- no outline, light, shine or
+  ## shadow, nothing blurred.
+  uiLook == lookHarmony and glassLook()
+
 proc phoneLook*(): bool {.inline.} =
-  ## The controls drawn in a look made for phones and tablets now -- Glass or Gloss (`uiLook`;
-  ## not with a high-contrast scheme): on Android and iOS they have touch sizes on a tablet too
-  ## (`fingers`), and dialogs open as pages (`dialogPages`).
-  uiLook in {lookGlass, lookGloss} and glassLook()
+  ## The controls drawn in a look made for phones and tablets now -- Glass, Gloss or Harmony
+  ## (`uiLook`; not with a high-contrast scheme): on Android and iOS they have touch sizes on a
+  ## tablet too (`fingers`), and dialogs open as pages (`dialogPages`).
+  uiLook in {lookGlass, lookGloss, lookHarmony} and glassLook()
 
 var glossPinstripes* = false
   ## In the Gloss look on a light window, the window's thin upright stripes, a shade lighter
@@ -1588,6 +1627,7 @@ proc lookSchemes*(look: UiLook): tuple[light, dark: Theme] =
   of lookClassic: (Classic, Dark)
   of lookGlass: (GlassLight, GlassDark)
   of lookGloss: (GlossLight, GlossDark)
+  of lookHarmony: (HarmonyLight, HarmonyDark)
 
 var captionButtons* = cbWin95
   ## The title bars' buttons (`CaptionButtons`). Set it before `startApp`
@@ -2149,6 +2189,8 @@ proc plainName*(s: string): string =
       if i + 1 < s.len and s[i + 1] == '&':
         result.add '&'
         inc i
+      elif i + 1 >= s.len or s[i + 1] == ' ':
+        result.add '&'          # (an & before a space is the word: "Dust & Scratches", 0.90)
     elif c in {'\t', '\n', '\r'}:
       if result.len > 0 and result[^1] != ' ': result.add ' '
     elif c == '\xEE' or c == '\xEF' or c == '\xF3' or c == '\xF4':
@@ -4977,11 +5019,12 @@ proc smokeFrame() =
 proc themeFromEnv*() =
   ## `RETRO_THEME` (a built-in theme's name, "OLED Black", or its number; "light" or "dark":
   ## the look's own, `lookSchemes`) overrides the colors chosen: for tests and screenshots.
-  ## `RETRO_LOOK` (classic, glass, gloss) the look.
+  ## `RETRO_LOOK` (classic, glass, gloss, harmony) the look.
   case getEnv("RETRO_LOOK").toLowerAscii
   of "classic": uiLook = lookClassic
   of "glass", "matte": uiLook = lookGlass   # (Matte: gone in 0.87)
   of "gloss": uiLook = lookGloss
+  of "harmony", "flat": uiLook = lookHarmony
   else: discard
   let t = getEnv("RETRO_THEME")
   if t.len == 0: return

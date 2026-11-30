@@ -480,6 +480,15 @@ module retroui/busy
   var busyStarted
   var lastBusy
 
+module retroui/calendarmaker
+  proc addCalendarPage(d: Doc; m: CalendarMonth; box: Rect; look: CalendarLook; arabic = false): seq[Layer]
+  proc calendarMonth(year: int; month: int; o: CalendarOptions; today = (0, 0, 0)): CalendarMonth
+  type CalendarDay fields: day other weekend today
+  type CalendarLook fields: photo family ink accent shade lines
+  type CalendarMonth fields: title subtitle weekdays days weeks
+  type CalendarOptions fields: system arabic firstDay showOther weekend
+  type CalendarSystem enum: calGregorian calHijri
+
 module retroui/canvas2d
   proc addColorStop(g: CanvasGradient; offset: float; color: Color)
   proc addColorStop(g: CanvasGradient; offset: float; color: string)
@@ -723,6 +732,21 @@ module retroui/charts
   type NumFormat fields: decimals prefix suffix short percent thousands
   type Series fields: name values color colors xs sizes opens highs lows asLine
 
+module retroui/citations
+  proc bibEntry(s: BibSource; style: CiteStyle; number = 0): seq[BibPart]
+  proc bibliography(sources: openArray[BibSource]; style: CiteStyle): seq[seq[BibPart]]
+  proc bibliographyTitle(style: CiteStyle; arabic = false): string
+  proc citeText(s: BibSource; style: CiteStyle; number = 0; page = ""): string
+  proc parseBibtex(text: string): seq[BibSource]
+  proc parseRis(text: string): seq[BibSource]
+  proc plainEntry(e: seq[BibPart]): string
+  proc sourceOf(j: JsonNode): BibSource
+  proc toJson(s: BibSource): JsonNode
+  type BibKind enum: skBook skArticle skChapter skWeb skThesis skReport skOther
+  type BibPart
+  type BibSource fields: key kind authors editors title container publisher place year volume issue pages edition url doi accessed school
+  type CiteStyle enum: csApa csMla csChicago csHarvard csIeee
+
 module retroui/codec
   proc adler32(data: openArray[byte]): uint32
   proc adler32Combine(a1: uint32; a2: uint32; len2: int): uint32
@@ -802,6 +826,8 @@ module retroui/core
   const Graphite
   const Gray
   const GreenScreen
+  const HarmonyDark
+  const HarmonyLight
   const HighContrast
   const HighContrastWhite
   const HotDog
@@ -928,6 +954,7 @@ module retroui/core
   proc finger(): bool
   proc fingers(): bool
   proc firstFrameMs(): int
+  proc flatLook(): bool
   proc flingHitEnd(id: Id): float
   proc fnv(s: string; h = 2166136261'u32): uint32
   proc focusAt(r: Rect)
@@ -1136,7 +1163,7 @@ module retroui/core
   type Metrics fields: pad gap ctrlH editH itemH menuH sbW
   type SizeClass enum: scCompact scMedium scExpanded
   type Theme fields: window text face light shadow frame select selectText gray field fieldText scroll tip tipText line edge link hover face2 inactiveTitle inactiveTitleText accent accentText good warn bad info goodBack warnBack badBack infoBack
-  type UiLook enum: lookClassic lookGlass lookGloss
+  type UiLook enum: lookClassic lookGlass lookGloss lookHarmony
   type WState fields: caret anchor scrollX scrollY aux aux2 buf lines
   type WindowBoxState
   type WindowFrame enum: wfAsBuilt wfSystem wfClassic
@@ -1849,6 +1876,9 @@ module retroui/filterfactory
   proc filterFn(cf: CompiledFilter; ctl: openArray[int]): FilterFn
   proc filterFrom(j: JsonNode): FactoryFilter
   proc loadPlugins(dir: string): seq[FactoryFilter]
+  proc readAfs(text: string; name = "Untitled"): FactoryFilter
+  proc readFactoryFile(data: string; name = "Untitled"): FactoryFilter
+  proc readParm(parm: string): FactoryFilter
   proc savePlugin(f: FactoryFilter; dir: string): string
   proc toJson(f: FactoryFilter): JsonNode
   type Code
@@ -1866,6 +1896,12 @@ module retroui/flexlayout
   type FlexItem fields: w h grow shrink minW minH
   type FlexJustify enum: fjStart fjCenter fjEnd fjBetween fjAround fjEvenly
   type FlexRect
+
+module retroui/flipbook
+  proc finishFlipbook(b: Book; dir: string; w: int; h: int; rtl = false): string
+  proc flipbookHtml(title: string; pages: int; w: int; h: int; rtl = false; ext = ".jpg"): string
+  proc writeFlipbook(b: Book; dir: string; rtl = false; quality = 85; maxSide = 1600; progress: proc (done, total: int) = nil): string
+  proc writeFlipbookPage(b: Book; dir: string; i: int; quality = 85; maxSide = 1600): (int, int)
 
 module retroui/floating
   proc askToFloat()
@@ -2033,7 +2069,7 @@ module retroui/geo
 module retroui/geopatterns
   proc geoBorder(x0: float; y0: float; x1: float; y1: float; band: float): Path
   proc geoPattern(kind: GeoPattern; x0: float; y0: float; x1: float; y1: float; cell: float): Path
-  type GeoPattern enum: gpStarCross gpHexagrams gpOctagons
+  type GeoPattern enum: gpStarCross gpHexagrams gpOctagons gpTenStars gpTwelveStars gpGirih
 
 module retroui/gfx
   const BlurSquircle
@@ -2329,6 +2365,16 @@ module retroui/gltf
   proc readGltf(json: string; bin = ""; baseDir = ""): Scene3
   proc toGlb(scene: Scene3): string
   type GltfError
+
+module retroui/gmicbridge
+  proc gmicCommand(f: GmicFilter; vals: seq[float]): string
+  proc gmicFilters(): seq[GmicFilter]
+  proc gmicFn(command: string): FilterFn
+  proc gmicPath(): string
+  proc runGmic(command: string; src: Img; inner: Rect): Img
+  type GmicError
+  type GmicFilter fields: name category command params
+  type GmicParam fields: label lo hi val dec choices
 
 module retroui/gpucompute
   proc computeFloats(): bool
@@ -3992,6 +4038,19 @@ module retroui/onnx
   type OnnxType enum: otUndefined otFloat otUint8 otInt8 otUint16 otInt16 otInt32 otInt64 otString otBool otFloat16 otDouble otUint32 otUint64 otComplex64 otComplex128 otBfloat16
   type OnnxValue fields: name kind dims
 
+module retroui/otherpresets
+  proc presetKind(path: string; data: string): string
+  proc readAsl(data: string): seq[StylePreset]
+  proc readAtn(data: string): AtnSet
+  proc readCsh(data: string): seq[CustomShape]
+  proc readDevelopXmp(text: string; name = ""): DevelopPreset
+  type AtnAction fields: name steps
+  type AtnSet fields: name actions
+  type AtnStep fields: event title enabled dialog settings
+  type DevelopPreset fields: name develop layers
+  type PresetError
+  type StylePreset fields: name fx
+
 module retroui/otshape
   proc featureName(f: Face; tag: string): string
   proc featureTags(f: Face): seq[string]
@@ -4171,6 +4230,14 @@ module retroui/pdfview
   proc zoomPercent(v: PdfView): int
   type PdfView fields: path count title author page zoom
   type PdfViewEvent fields: pageChanged zoomChanged
+
+module retroui/peres
+  proc isPe(data: string): bool
+  proc peMachine(data: string): int
+  proc peResource(data: string; kind: string): string
+  proc peResources(data: string): seq[PeResource]
+  type PeError
+  type PeResource fields: kind name lang data
 
 module retroui/persist
   iterator items(s: PSet[K]): K
@@ -5066,11 +5133,13 @@ module retroui/photofiles
   proc formatOf(path: string): ExportFormat
   proc keyOfBlend(m: BlendMode): string
   proc largestSize(w: int; h: int; freeBytes = 0'i64): tuple[w, h: int]
+  proc layerStyleOf(e: PsdValue; patterns: seq[PsdPattern] = @[]): LayerFx
   proc loadPsd(path: string): Doc
   proc openPicture(path: string): Doc
   proc openPictureRegion(path: string; x: int; y: int; w: int; h: int; freeBytes = 0'i64; progress: BigProgress = nil): Doc
   proc openPictureScaled(path: string; freeBytes = 0'i64; progress: BigProgress = nil): Doc
   proc openReportText(r: OpenReport): string
+  proc pathOfVector(subs: seq[PsdSubpath]): Path
   proc pictureTooBig(path: string; freeBytes = 0'i64): bool
   proc placedLayer(s: SmartData; layerIndex: int; dpi: float): tuple[file: PsdLinkedFile, plLd, soLd: string]
   proc postScriptName(family: string; style: string): string
@@ -5162,6 +5231,7 @@ module retroui/photofx
   proc newImgUninit(w: int; h: int): Img
   proc ntscColors(): FilterFn
   proc offsetFilter(dx: int; dy: int; how = 0; bg = 0'u32): FilterFn
+  proc parse3dl(text: string): CubeLut
   proc parseCube(text: string): CubeLut
   proc pinch(amount: int): FilterFn
   proc pointillize(cell: int; bg: uint32; seed = 11): FilterFn
@@ -5269,6 +5339,39 @@ module retroui/photoinks
   type Ink
   type InkSetup fields: dotGain black inkLimit blackLimit
   var inkSetup
+
+module retroui/photolooks
+  const FilmBorders
+  const GraduatedColors
+  const LeakColors
+  const LeakPlaces
+  proc areaIn(area: Rect; inner: Rect): Rect
+  proc blackAndWhiteStudio(filter: BwFilter; brightness: float; contrast: float; structure: float; grain: float; toning: BwToning; toneAmount: float; burnEdges: float; seed = 7; area = Rect()): FilterFn
+  proc builtInRecipes(): seq[Recipe]
+  proc controlPoints(points: seq[ControlPoint]; area = Rect()): FilterFn
+  proc filmBorder(kind: int; width: float; seed = 5; area = Rect()): FilterFn
+  proc filmDust(amount: float; size: float; seed = 11): FilterFn
+  proc halation(threshold: float; radius: float; strength: float): FilterFn
+  proc hash01(x: int; y: int; seed: int): float
+  proc lightLeak(place: int; color: int; amount: float; seed = 3; area = Rect()): FilterFn
+  proc lookFn(k: Look; values: seq[float]; area = Rect()): FilterFn
+  proc lookMargin(k: Look; values: seq[float]): int
+  proc lookParams(k: Look): seq[LookParam]
+  proc lookValues(k: Look; v: seq[float] = @[]): seq[float]
+  proc luminosityMaskOf(L: Plane; kind: LumMask; level: int): seq[uint8]
+  proc parseRecipe(line: string): Recipe
+  proc pointColor(src: Img; inner: Rect; p: ControlPoint): uint32
+  proc recipeFn(r: Recipe; area = Rect()): FilterFn
+  proc recipeMargin(r: Recipe): int
+  proc recipeText(r: Recipe): string
+  type BwFilter enum: bwNone bwRed bwOrange bwYellow bwGreen bwBlue
+  type BwToning enum: btNone btSepia btSelenium btCool btSplit
+  type ControlPoint fields: x y size brightness contrast saturation warmth color
+  type Look enum: lkDetailExtractor lkTonalContrast lkProContrast lkGlamourGlow lkDarkenCenter lkLightenCenter lkGraduated lkPolarizer lkOrton lkDayForNight
+  type LookParam
+  type LumMask enum: lmLights lmDarks lmMidtones lmZone
+  type Recipe fields: name steps
+  type RecipeStep
 
 module retroui/photomore
   proc adaptiveWideAngle(model: int; focal: float; cropFactor = 1.0; scale = 100.0): FilterFn
@@ -5432,6 +5535,33 @@ module retroui/photopdf
   type PdfOptions fields: ppi cmyk jpeg quality vectors marks regMarks colorBars pageInfo bleedMm liveText standard condition profile maxPixels title author noLinks noBookmarks dests pageMap tagged interactive noSpots
   type PdfPresetKind enum: ppWeb ppPrint ppPress ppCustom
 
+module retroui/photopresets
+  const PresetCategories
+  proc adjBalance(shadows: (int, int, int); mids: (int, int, int); highs: (int, int, int); keepLight = true): Adjustment
+  proc adjBlackWhite(w: array[6, int] = defaultBlackAndWhite(); tint = false; hue = 0; sat = 0): Adjustment
+  proc adjBrightness(b: int; c: int): Adjustment
+  proc adjColorize(hue: int; sat: int; light: int): Adjustment
+  proc adjCurves(master: openArray[(int, int)]; red: openArray[(int, int)] = []; green: openArray[(int, int)] = []; blue: openArray[(int, int)] = []): Adjustment
+  proc adjExposure(stops: float; offset = 0.0; gamma = 1.0): Adjustment
+  proc adjGradMap(colors: openArray[uint32]): Adjustment
+  proc adjHueSat(master: (int, int, int); reds = (0, 0, 0); yellows = (0, 0, 0); greens = (0, 0, 0); cyans = (0, 0, 0); blues = (0, 0, 0); magentas = (0, 0, 0)): Adjustment
+  proc adjLevels(inLo: int; inHi: int; gamma: float; outLo = 0; outHi = 255): Adjustment
+  proc adjMixer(r: array[4, int]; g: array[4, int]; b: array[4, int]; mono = false): Adjustment
+  proc adjPhotoFilter(c: uint32; density: int; keepLight = true): Adjustment
+  proc adjPosterize(n: int): Adjustment
+  proc adjVibrance(vib: int; sat: int): Adjustment
+  proc applyPreset(d: Doc; p: AdjPreset): Layer
+  proc applyPresetToFile(path: string; outPath: string; p: AdjPreset; quality = 92)
+  proc builtinPresets(): seq[AdjPreset]
+  proc loadPresetFile(path: string): seq[AdjPreset]
+  proc presetFromLayers(d: Doc; name: string; category: string; idxs: seq[int]): AdjPreset
+  proc presetLook(px: seq[uint32]; w: int; h: int; p: AdjPreset): seq[uint32]
+  proc presetOf(j: JsonNode): AdjPreset
+  proc savePresetFile(path: string; ps: openArray[AdjPreset])
+  proc toJson(p: AdjPreset): JsonNode
+  type AdjPreset fields: name category steps
+  type PresetStep fields: adjust name opacity mode
+
 module retroui/photopublish
   proc pubDocOf(b: Book): PubDoc
   proc pubDocOf(docs: openArray[Doc]; title = ""): PubDoc
@@ -5446,6 +5576,54 @@ module retroui/photorelight
   proc upscaleDoc(d: Doc; factor = 2; sharpen = 0.35; dpi = 0.0)
   type RelightKind enum: rlPoint rlSpot rlSun
   type RelightLight fields: kind x y height radius intensity color angle cone
+
+module retroui/photorender
+  const AsciiSets
+  const BokehShapes
+  const CubeFaces
+  const CurlCorners
+  const FlareColors
+  const FractalKinds
+  const FractalPalettes
+  const NoiseKinds
+  const PlanetKinds
+  const SortBy
+  const renderMargin
+  proc anaglyph(shift: float; fromLightness: bool): FilterFn
+  proc anamorphicFlare(cx: float; cy: float; brightness: float; length: float; color: int; area = Rect()): FilterFn
+  proc asciiArt(cell: float; charset: int; colored: bool; fg: uint32; bg: uint32): FilterFn
+  proc bokeh(radius: float; threshold: float; brightness: float; shape: int; catsEye: float; area = Rect()): FilterFn
+  proc burntEdges(width: float; char0: float; seed = 16): FilterFn
+  proc chromaticAberration(amount: float; kind: int; area = Rect()): FilterFn
+  proc chromeEffect(depth: float; smoothness: float; tint: uint32 = 0xFFFFFFFF'u32): FilterFn
+  proc comicInk(lines: float; levels: float; dots: bool; dotSize: float): FilterFn
+  proc crumple(amount: float; scale: float; seed = 17): FilterFn
+  proc droste(inner0: float; strands: float; area = Rect()): FilterFn
+  proc fbm(x: float; y: float; octaves = 5; seed = 0): float
+  proc fireEffect(height: float; intensity: float; seed = 6): FilterFn
+  proc fisheyeToFlat(fov: float; strength: float; area = Rect()): FilterFn
+  proc fractal(kind: int; zoom: float; cx: float; cy: float; iterations: int; palette: int; area = Rect()): FilterFn
+  proc fur(length: float; density: float; angle: float; seed = 12): FilterFn
+  proc glassEffect(depth: float; clearness: float; tint: uint32 = 0xFFCFE8FF'u32): FilterFn
+  proc icicles(length: float; density: float; seed = 8): FilterFn
+  proc lensDirt(amount: float; size: float; seed = 21; area = Rect()): FilterFn
+  proc lightRays(cx: float; cy: float; length: float; strength: float; threshold: float; area = Rect()): FilterFn
+  proc littlePlanet(rotation: float; zoom: float; inverse = false; area = Rect()): FilterFn
+  proc lowPoly(cells: float; seed = 2; edges = false; area = Rect()): FilterFn
+  proc melt(amount: float; drips: float; seed = 14): FilterFn
+  proc motionTrail(length: float; angle: float; fade: float): FilterFn
+  proc noiseTexture(kind: int; scale: float; contrast: float; octaves: int; fg: uint32; bg: uint32; seed = 0; area = Rect()): FilterFn
+  proc pageCurl(corner: int; size: float; back: uint32 = 0xFFF2F0EA'u32; area = Rect()): FilterFn
+  proc panoramaToCube(face: int; area = Rect()): FilterFn
+  proc perlin(x: float; y: float; seed = 0): float
+  proc pixelSort(vertical: bool; by: int; lo: float; hi: float; reverse = false): FilterFn
+  proc planet(kind: int; seed: int; size: float; lightAngle: float; atmosphere: float; area = Rect()): FilterFn
+  proc seamlessTile(blend: float; area = Rect()): FilterFn
+  proc shatter(pieces: float; spread: float; seed = 15; area = Rect()): FilterFn
+  proc starfield(density: float; nebula: float; hue: float; seed = 1; area = Rect()): FilterFn
+  proc waterDrops(count: float; size: float; seed = 13; area = Rect()): FilterFn
+  proc waterReflection(horizon: float; ripple: float; wavelength: float; darken: float; seed = 4; area = Rect()): FilterFn
+  proc worley(x: float; y: float; seed = 0): tuple[f1, f2: float]
 
 module retroui/photoseps
   proc docPlates(d: Doc): seq[Plate]
@@ -5808,6 +5986,7 @@ module retroui/pixelicons
   const pxChartScatter
   const pxChartStacked
   const pxCheck
+  const pxCircleThreePoints
   const pxClipLayer
   const pxClock
   const pxCode
@@ -5847,6 +6026,7 @@ module retroui/pixelicons
   const pxEraser
   const pxEraserShapes
   const pxError
+  const pxExtendTool
   const pxEye
   const pxEyedropper
   const pxFauxBold
@@ -6046,6 +6226,7 @@ module retroui/pixelicons
   const pxSymbolSprayer
   const pxSymbolStainer
   const pxSymmetry
+  const pxTangentArc
   const pxTerminal
   const pxText
   const pxTiles
@@ -6057,6 +6238,7 @@ module retroui/pixelicons
   const pxTrashFull
   const pxTree
   const pxTriangleShape
+  const pxTrimTool
   const pxTwirl
   const pxTwoPanes
   const pxTypeArea
@@ -6221,6 +6403,8 @@ module retroui/psd
   proc psdText(s: string): PsdValue
   proc psdUnit(unit: string; f: float): PsdValue
   proc readDescriptor(data: string; at = 0): PsdValue
+  proc readDescriptorAt(data: string; at: var int): PsdValue
+  proc readPatternsData(data: string): seq[PsdPattern]
   proc readPsd(data: string; layerPixels = true; merged = true): PsdDoc
   proc readTiffLayers(data: string; w: int; h: int; mode = pmRGB; littleEndian = false): PsdDoc
   proc rgbOf(v: PsdValue): uint32
@@ -6245,6 +6429,17 @@ module retroui/psd
   type PsdSection enum: psLayer psGroupOpen psGroupClosed psGroupEnd
   type PsdSubpath fields: knots closed operation
   type PsdValue fields: kind i f unit uf b s etype evalue cls items list floatUnit className raw
+
+module retroui/pshost
+  proc canRunPsPlugins(): bool
+  proc psPluginFn(p: PsPlugin; showDialog = true; parent: pointer = nil): FilterFn
+  proc readPipl(pipl: string; machine: int): tuple[filter: bool, name, category, entry: string]
+  proc readPsPlugins(path: string): seq[PsPlugin]
+  proc runPsPlugin(p: PsPlugin; src: Img; inner: Rect; showDialog = true; parent: pointer = nil): Img
+  proc runsHere(p: PsPlugin): bool
+  proc scanPsPlugins(dir: string): seq[PsPlugin]
+  type PsPlugin fields: path name category entry machine params
+  type PsPluginError
 
 module retroui/psvector
   proc psShapes(data: string): tuple[x0, y0, x1, y1: float, shapes: seq[ShapeData]]
@@ -7782,6 +7977,27 @@ module retroui/vectormake
   type PatternSpec fields: tile w h hSpace vSpace brickOffset overlapLeftOnTop overlapTopOnTop
   type TileType enum: ttGrid ttBrickRow ttBrickColumn ttHexColumn ttHexRow
 
+module retroui/vectorplus
+  const HalftoneShapes
+  const TextureKinds
+  proc adjustPaintColors(p: var ShapePaint; f: proc (c: uint32): uint32)
+  proc adjustShapeColors(s: var ShapeData; f: proc (c: uint32): uint32)
+  proc circleThrough(a: (float, float); b: (float, float); c: (float, float)): SubPath
+  proc circlesPath(cs: openArray[tuple[x, y, r: float]]): Path
+  proc colorThrough(fn: FilterFn; c: uint32): uint32
+  proc copiesInCircles(shape: Path; cs: openArray[tuple[x, y, r: float]]; turn = false; seed = 1): Path
+  proc extendToMeet(p: Path; sub: int; atEnd: bool; others: openArray[Path]; reach = 100000.0): Path
+  proc inside(p: Path; x: float; y: float): bool
+  proc packCircles(boundary: Path; minR: float; maxR: float; gap: float; seed = 1; most = 3000): seq[tuple[x, y, r: float]]
+  proc removePointKeepShape(p: Path; sub: int; i: int): Path
+  proc slideUntilTouching(moving: Path; dx: float; dy: float; obstacles: openArray[Path]): float
+  proc steadyStroke(pts: openArray[(float, float)]; amount: float): seq[(float, float)]
+  proc tangentArcTo(p: Path; sub: int; x: float; y: float; atEnd = true): Path
+  proc textureFx(fx: var LayerFx; kind: int; size: int; opacity: int; seed = 1)
+  proc texturePattern(kind: int; size: int; seed = 1): Img
+  proc trimBetween(p: Path; sub: int; x: float; y: float; others: openArray[Path]): Path
+  proc vectorHalftone(im: Img; x0: float; y0: float; cell: float; angle: float; shape: int; most = 1.0; invert = false): Path
+
 module retroui/view3d
   const Identity4
   const MaxModelBytes
@@ -8005,6 +8221,8 @@ module retroui/widgets
   proc fieldFace(r: Rect; back: Color; enabled = true; focused = false; hot = false)
   proc fieldFrame(r: Rect; enabled = true)
   proc fillPaint(r: Rect; radius: float; p: Paint)
+  proc flatCard(nested = false): Color
+  proc flatVeil(pressed = false; hot = false): Color
   proc focusDots(r: Rect)
   proc frameLayout(): FrameLayout
   proc framePartAt(x: int; y: int): FramePart

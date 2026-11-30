@@ -87,6 +87,11 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
       let rad = float(r.h) / 2
       if enabled and ui.focus == id: roundFrame(inset(r, -2), rad + 2, 2, withAlpha(accentColor(), 110))
       glassPlate(r, rad, th.field, lift = 2)
+    elif flatLook():
+      # (Harmony: a capsule, a veil of the text's color; a ring of the highlight with the keys)
+      let rad = float(r.h) / 2
+      glassWell(r, rad)
+      if enabled and ui.focus == id: roundFrame(r, rad, float(max(1, dp(1))) * 1.5, accentColor())
     else: fieldFace(r, th.field, enabled, enabled and ui.focus == id)
     let k = float(r.h) / 7
     let cx = float(r.x) + float(iw) / 2 - k * 0.4
@@ -103,7 +108,8 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   # (Glass: the text's box inside the field's hairline, not over it)
   let er = if gl: rect(r.x + iw - 4, r.y + 1,
                       r.w - iw + 4 - cw - 1 -
-                        (if cw > 0: 0 elif glossLook() or modernGlass(): r.h div 2 + 1 else: min(dp(6), r.h div 2)), r.h - 2)
+                        (if cw > 0: 0 elif glossLook() or modernGlass() or flatLook(): r.h div 2 + 1
+                         else: min(dp(6), r.h div 2)), r.h - 2)
            else: rect(r.x + iw - 4, r.y, r.w - iw + 4 - cw, r.h)
   if accessOn: accessNameOr(tr(placeholder))
   result = editAt(id, s, er, false, false, enabled, frameless = true)
@@ -209,6 +215,20 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
     let kx = if thumbX >= 0: clamp(thumbX, inner.x, inner.x + inner.w - kd)
              elif on: inner.x + inner.w - kd else: inner.x
     let onPart = kx > inner.x + 1 or on
+    if flatLook():
+      # (Harmony: the track one color -- the highlight on, the text's gray off --, a white knob
+      # a little inside it)
+      let rad = float(track.h) / 2
+      roundRect(track, rad, if enabled and onPart: accentColor()
+                            elif onPart: mixColor(accentColor(), th.window, 0.6)
+                            else: withAlpha(th.text, (if lumaOfColor(th.window) < 128: 64 else: 46) div
+                                                     (if enabled: 1 else: 2)))
+      let g = max(1, dp(2)) - 1
+      let kr = float(kd) / 2 - float(g)
+      disc(float(kx) + float(kd) / 2, float(inner.y) + float(kd) / 2, kr,
+           if not enabled: mixColor(color(255, 255, 255), th.window, 0.4)
+           elif down: mixColor(color(255, 255, 255), th.text, 0.08) else: color(255, 255, 255))
+      return
     if enabled and onPart and modernGlass(): glassBlue(track, float(track.h) / 2, glow = false)
     elif enabled and onPart: glassAccent(track, float(track.h) / 2)
     else: glassWell(track, float(track.h) / 2, mixColor(th.window, th.text, if enabled: 0.14 else: 0.07))
@@ -458,6 +478,7 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
       if down:
         if inked and modernGlass(): glassBlue(pill, float(pill.h) / 2, glow = false)
         elif inked: glassAccent(pill, glassRadius(pill))
+        elif flatLook(): roundRect(pill, float(pill.h) / 2, th.field)   # (Harmony: a card's white)
         else: glassFace(pill, radius = float(pill.h) / 2)
       elif enabled and hovered(pill) and canInput():
         roundRect(pill, glassRadius(pill), withAlpha(th.text, if lumaOfColor(th.window) < 128: 26 else: 14))
@@ -1910,6 +1931,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
   let glass = modernGlass()
   # (Glass, and Gloss Onyx: a capsule floating over the foot of the window)
   let floating = glass or glossOnyx()
+  let flat = flatLook()
   let gloss = glossLook() and not floating
   let darkGloss = glossLook() and floating
   let h = if floating: (if fingers(): dp(66) else: dp(54))
@@ -1979,6 +2001,9 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
     hline(0, r.y, ui.w, if own: color(12, 12, 12) else: mixColor(face, color(0, 0, 0), 0.6))
     hline(0, r.y + 1, ui.w, mixColor(if own: color(48, 48, 48) else: mixColor(face, color(255, 255, 255), 0.1),
                                      color(255, 255, 255), 0.18))
+  elif flat:
+    # (Harmony: the window's own color, no line -- the places alone)
+    fill(r, if mobileStyle.tabBar.a != 0: mobileStyle.tabBar else: th.window)
   else:
     fill(r, if mobileStyle.tabBar.a != 0: mobileStyle.tabBar else: th.face)
     hline(0, r.y, ui.w, th.frame)
@@ -2057,6 +2082,12 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       c = if on and darkGloss: color(255, 255, 255) elif on: (if lumaOfColor(th.window) < 128: mixColor(accentColor(), color(255, 255, 255), 0.4) else: accentColor())
           elif darkGloss: color(160, 162, 168) else: th.gray
       lc = c
+    elif flat:
+      # (Harmony: the chosen place's glyph and name in the highlight, the others gray)
+      if hit.showsHover and not on:
+        roundRect(inset(cell, dp(4)), float(dp(12)), withAlpha(th.text, 10))
+      c = if on: flatInk() else: th.gray
+      lc = c
     else:
       if hit.showsHover and not on: fill(inset(cell, 2), hoverColor())
       c = if on: th.select else: th.gray
@@ -2096,6 +2127,14 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
           popClip()
       let l = ellipsize(label, slot - dp(4), lst)
       text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + gh, l, lc, lst)
+    elif flat and cell.w >= dp(150):
+      # (Harmony on a tablet: the glyph beside its name)
+      let lst = style(size = 0.95)
+      let l = ellipsize(label, slot - textWidth(glyph, gst) - dp(24), lst)
+      let tw = textWidth(glyph, gst) + dp(8) + textWidth(l, lst)
+      let x0 = cell.x + (cell.w - tw) div 2
+      text(x0, cell.y + (cell.h - lineHeight(gst)) div 2, glyph, c, gst)
+      text(x0 + textWidth(glyph, gst) + dp(8), cell.y + (cell.h - lineHeight(lst)) div 2, l, lc, lst)
     elif floating and (i == searchAt or small):
       # (a round button of its own, or the bar shrunk to it: its glyph alone)
       text(gx, cell.y + (cell.h - lineHeight(gst)) div 2, glyph, c, gst)

@@ -36,16 +36,17 @@ var
 # ---- look -------------------------------------------------------------------
 
 proc lookHair(): Color =
-  ## (the Glass look's hairline: see `glassHair`)
-  if (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128:
-    Color(r: 255, g: 255, b: 255, a: 36)
+  ## (the Glass look's hairline: see `glassHair`; Harmony's gray, of the text's color)
+  let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
+  if flatLook(): Color(r: th.text.r, g: th.text.g, b: th.text.b, a: if dark: 40 else: 30)
+  elif dark: Color(r: 255, g: 255, b: 255, a: 36)
   else: Color(r: 20, g: 30, b: 60, a: 46)
 
 proc raised*(r: Rect; t = 2) =
   ## A raised 3D edge `t` pixels thick inside `r`. (Glass: a hairline, the light along its top.)
   if glassLook():
     box(r, lookHair())
-    if r.w > 2: hline(r.x + 1, r.y + 1, r.w - 2, Color(r: 255, g: 255, b: 255, a: 90))
+    if r.w > 2 and not flatLook(): hline(r.x + 1, r.y + 1, r.w - 2, Color(r: 255, g: 255, b: 255, a: 90))
     return
   for i in 0 ..< t:
     hline(r.x, r.y + i, r.w - i, th.light)
@@ -237,9 +238,32 @@ proc glossOnyx*(): bool {.inline.} =
 
 proc glassRadius*(r: Rect): float =
   ## (a surface's corners: a capsule for a button, a card's rounding for what is bigger; Gloss's
-  ## a rounded rectangle)
+  ## a rounded rectangle; Harmony's rounder cards)
   if glossLook(): return min(float(min(r.w, r.h)) / 2, float(dp(6)))
+  if flatLook(): return min(float(min(r.w, r.h)) / 2, float(dp(16)))
   min(float(min(r.w, r.h)) / 2, float(dp(12)))
+
+proc flatPress(c: Color; pressed: bool; hot = false): Color =
+  ## Harmony: a face's color `c` pressed (a shade toward the text: darker on a light window,
+  ## lighter on a dark one) or under the pointer (half as much).
+  if pressed: mixColor(c, th.text, 0.12) elif hot: mixColor(c, th.text, 0.05) else: c
+
+proc flatVeil*(pressed = false; hot = false): Color =
+  ## Harmony: the face of a button, a field, a track -- the text's color, a little of it, over
+  ## what it is on: a gray on a light window or card, a lighter gray on a dark one; more of it
+  ## under the pointer and pressed.
+  let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
+  withAlpha(th.text, (if dark: 30 else: 15) + (if pressed: (if dark: 26 else: 20) elif hot: 10 else: 0))
+
+proc flatInk*(): Color =
+  ## Harmony: the color of a label in the highlight -- a button's, a chosen place's: the
+  ## highlight, a little lighter on a dark window so it reads there.
+  let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
+  if dark: mixColor(accentColor(), color(255, 255, 255), 0.3) else: accentColor()
+
+proc nearColor(a, b: Color): bool =
+  ## (two colors hardly told apart: a card as light as the window it is on)
+  abs(int(a.r) - int(b.r)) + abs(int(a.g) - int(b.g)) + abs(int(a.b) - int(b.b)) < 18
 
 const white = color(255, 255, 255)
 const black = color(0, 0, 0)
@@ -418,6 +442,14 @@ proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Col
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
   let dark = onDark()
+  if flatLook():
+    # (a veil of the text's color over what it is on -- a gray pill on a light window or card,
+    # a lighter one on a dark --, more of it under the pointer, pressed; a face of a color of its
+    # own -- the accent's, `button(accent = true)` -- that color)
+    if nearColor(th.face, accentColor()): roundRect(r, rad, flatPress(th.face, pressed, hot))
+    else: roundRect(r, rad, flatVeil(pressed, hot))
+    if ring.a != 0: roundFrame(r, rad, float(max(1, dp(1))), ring)
+    return
   if glossLook():
     # (a shine on its top half, a deep outline, on a light window a white line under it: pressed
     # in, it reads as cut into the window)
@@ -463,6 +495,11 @@ proc glassWell*(r: Rect; radius = -1.0; back = th.field) =
   ## hairline round it, a soft shadow inside along its top.
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
+  if flatLook():
+    # (a veil of the text's color over what it is on -- a shade darker on a light window or
+    # card, lighter on a dark one, so it shows on both)
+    roundRect(r, rad, flatVeil())
+    return
   if glossLook():
     # (cut into the window: a deep line round it, its inside shaded along its top)
     roundRect(r, rad, mixColor(back, black, if onDark(): 0.5 else: 0.42))
@@ -484,7 +521,7 @@ proc glassAccent*(r: Rect; radius = -1.0) =
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
   let a = accentColor()
-  if onMaterialNow():
+  if onMaterialNow() or flatLook():
     roundRect(r, rad, a)
     return
   if glossLook():
@@ -518,6 +555,9 @@ proc tintedFace*(r: Rect; base: Color; pressed = false; radius = -1.0) =
       vline(f.x + f.w - 1, f.y, f.h, mixColor(b, black, 0.4))
     return
   let rad = if radius < 0: glassRadius(r) else: radius
+  if flatLook():
+    roundRect(r, rad, b)
+    return
   if glossLook():
     # (the gentler shine: white on it reads)
     roundRect(r, rad, mixColor(b, black, 0.45))
@@ -778,8 +818,11 @@ proc buttonBold*(): bool =
 proc buttonInk*(pressed: bool; enabled = true; primary = false): Color =
   ## The color of a push button's label as the look writes it: the scheme's text; Gloss on a
   ## light window, iOS 6's dark gray -- white on the blue of the default button (`primary`)
-  ## and of one pressed.
+  ## and of one pressed; Harmony, the highlight (white on the default button's).
   if not enabled: th.gray
+  elif flatLook():
+    # (Harmony: the label in the highlight on its gray pill, white on the highlight's)
+    if primary: accentInk() elif nearColor(th.face, accentColor()): th.text else: flatInk()
   elif buttonBold() and (pressed or primary): white
   elif primary and modernGlass(): white
   elif buttonBold(): color(60, 60, 60)
@@ -803,12 +846,16 @@ proc glassTrack*(r: Rect) =
     if onMaterialNow():
       materialFace(r, float(r.h) / 2, false, false, sunk = true)
       return
-    roundRect(r, float(r.h) / 2, mixColor(th.window, th.text, if onDark(): 0.12 else: 0.07))
+    roundRect(r, float(r.h) / 2, mixColor(th.window, th.text, if flatLook(): 0.06 elif onDark(): 0.12 else: 0.07))
 
 proc softShadow*(r: Rect; radius: float; depth = 4) =
   ## Glass: the soft shadow of a surface floating over the window -- a menu, a dropped list, a
   ## dialog -- under `r`, `depth` pixels wide; drawn before the surface. (Gloss: deeper.)
   let dark = onDark()
+  if flatLook():
+    # (Harmony: no shadow -- a hairline round it, all it takes to stand off what is under it)
+    roundFrame(inset(r, -1), radius + 1, 1, lookHair())
+    return
   let depth = if glossLook(): depth + 2 else: depth
   for k in 0 ..< depth:
     let g = k + 1
@@ -822,6 +869,11 @@ proc glassPlate*(r: Rect; radius: float; back = th.field; lift = 3) =
   ## button: a soft shadow round it (`lift` pixels wide), faintly blue on a light window; `back`
   ## in it, a hairline round it.
   if r.w <= 0 or r.h <= 0: return
+  if flatLook():
+    # (a card of one color; a hairline round it only where it is as light as the window)
+    roundRect(r, radius, back)
+    if nearColor(back, th.window): roundFrame(r, radius, 1, lookHair())
+    return
   let dark = onDark()
   let tint = if dark: black else: color(34, 64, 128)
   for k in 0 ..< lift:
@@ -838,8 +890,8 @@ proc glassBlue*(r: Rect; radius: float; pressed = false; c = Color(); glow = tru
   if r.w <= 0 or r.h <= 0: return
   let c = if c.a == 0: accentColor() else: c
   let base = if pressed: mixColor(c, black, 0.18) else: c
-  if onMaterialNow():
-    roundRect(r, radius, base)          # (on the glass material: flat, one color)
+  if onMaterialNow() or flatLook():
+    roundRect(r, radius, base)          # (on the glass material, in Harmony: flat, one color)
     return
   if glow and not pressed:
     for k in 0 ..< 3:
@@ -1427,6 +1479,12 @@ proc glassKnob*(k: Rect; down: bool; enabled = true) =
     let g = rect(int(cx) - w div 2, int(cy) - h div 2, w, h)
     glassSurface(g, float(h) / 2, th.field, lift = 3, clear = true)
     return
+  if flatLook():
+    # (Harmony: white, a hairline round it -- no shadow)
+    disc(cx, cy, float(kd) / 2 - 0.5,
+         if not enabled: mixColor(th.face, th.gray, 0.3) elif down: mixColor(white, th.text, 0.08) else: white)
+    ring(cx, cy, float(kd) / 2 - 0.5, 1, lookHair())
+    return
   roundRect(rect(k.x, k.y + 1, k.w, k.h), float(kd) / 2, withAlpha(color(0, 0, 0), 60))
   disc(cx, cy, float(kd) / 2 - 0.5,
        if enabled: (if down: color(232, 234, 238) else: color(255, 255, 255)) else: mixColor(th.face, th.gray, 0.3))
@@ -1523,20 +1581,23 @@ proc selectFill*(r: Rect) =
     else: glossBlue(r)
     return
   if glassLook():
-    # (lit from above: lighter at its top)
+    # (lit from above: lighter at its top; Harmony's one color)
     let p = rect(r.x + dp(3), r.y + 1, r.w - 2 * dp(3), r.h - 2)
     if p.w > 0 and p.h > 0:
-      roundRectShaded(p, float(min(dp(6), p.h div 2)), mixColor(th.select, white, 0.16),
-                      mixColor(th.select, black, 0.06))
+      if flatLook(): roundRect(p, float(min(dp(8), p.h div 2)), th.select)
+      else:
+        roundRectShaded(p, float(min(dp(6), p.h div 2)), mixColor(th.select, white, 0.16),
+                        mixColor(th.select, black, 0.06))
     return
   fill(r, th.select)
 
 proc raisedFace*(f: Rect; bevel = 2) =
   ## The 3D edge of a raised face inside its black border: white at the
   ## top left (and, with `bevel` 2, a softer line inside it), gray at the
-  ## bottom right -- the look of the Win31 desktop. (Glass: its light along the top only.)
+  ## bottom right -- the look of the Win31 desktop. (Glass: its light along the top only; Harmony:
+  ## none.)
   if glassLook():
-    hline(f.x + 1, f.y, max(0, f.w - 2), withAlpha(color(255, 255, 255), if onDark(): 40 else: 170))
+    if not flatLook(): hline(f.x + 1, f.y, max(0, f.w - 2), withAlpha(color(255, 255, 255), if onDark(): 40 else: 170))
     return
   hline(f.x, f.y, f.w - 1, th.light)
   vline(f.x, f.y, f.h - 1, th.light)
@@ -1577,9 +1638,9 @@ proc buttonFace*(r: Rect; pressed: bool; t = 1; rounded = true; bevel = 2;
       roundFrame(inset(r, 1), max(0.0, rad - 1), 2, withAlpha(accentColor(), 170))
     return
   if glassLook():
-    if primary and modernGlass():
+    if primary and (modernGlass() or flatLook()):
       # (Glass's default button: the highlight's blue, glowing, its label white -- as Gloss's
-      # is blue)
+      # is blue; Harmony's the highlight, flat)
       glassBlue(r, glassRadius(r), pressed, c = if hot and not pressed: mixColor(accentColor(), white, 0.08)
                                                else: accentColor())
     elif t >= 2 and r.w > 6 and r.h > 6:
@@ -1640,6 +1701,18 @@ proc fieldFace*(r: Rect; back: Color; enabled = true; focused = false; hot = fal
       hline(f.x + cut, f.y, f.w - 2 * cut, withAlpha(black, if dark: 80 else: 40))
       hline(f.x + cut div 2, f.y + 1, f.w - cut, withAlpha(black, if dark: 40 else: 16))
     return
+  if flatLook():
+    # (Harmony: a line's box a veil of the text's color over what it is on; a list, a page of
+    # text, the field's color in a hairline; a ring of the highlight while it has the keys)
+    let small = r.h <= EditH + dp(10)
+    let rad = float(min(if small: dp(8) else: dp(12), r.h div 2))
+    if small and back == th.field:
+      roundRect(r, rad, if enabled: flatVeil(hot = hot) else: withAlpha(th.text, 8))
+    else:
+      roundRect(r, rad, back)
+      roundFrame(r, rad, 1, lookHair())
+    if focused and enabled: roundFrame(r, rad, float(max(1, dp(1))) * 1.5, accentColor())
+    return
   let rad = float(min(dp(6), r.h div 2))
   if focused and enabled:
     # (the ring: two hairlines round it, the outer fainter -- outlines, not fills under it)
@@ -1660,7 +1733,7 @@ proc etchedBox*(r: Rect) =
   ## A group box's etched line: gray, with white one pixel down and right. (Glass: a hairline
   ## with rounded corners.)
   if glassLook():
-    roundFrame(r, float(dp(10)), 1, glassHair())
+    roundFrame(r, float(if flatLook(): dp(16) else: dp(10)), 1, glassHair())
     return
   box(rect(r.x + 1, r.y + 1, r.w - 1, r.h - 1), th.light)
   box(rect(r.x, r.y, r.w - 1, r.h - 1), th.line)
@@ -1688,6 +1761,9 @@ proc titleColors*(active: bool): tuple[bg, fg: Color] =
                              elif lumaOfColor(mobileStyle.bar) < 150: white else: color(0, 0, 0))
   if glossLook():
     return if active: (glossBar(), white) else: (mixColor(glossBar(), th.window, 0.55), mixColor(white, th.window, 0.3))
+  if flatLook():
+    # (Harmony: the window's own color -- no band --, its text; the others' grayer)
+    return if active: (th.window, th.text) else: (th.window, mixColor(th.window, th.text, 0.55))
   if glassLook():
     return if active: (mixColor(th.window, th.face, 0.6), th.text)
            else: (th.window, mixColor(th.window, th.text, 0.55))
@@ -1726,6 +1802,7 @@ proc barFace*(r: Rect) =
     # (Glass, 0.87: a pane of light glass -- lighter at its top, as lit from above)
     let dark = onDark()
     roundRectShaded(r, 0, mixColor(th.face, white, if dark: 0.06 else: 0.6), th.face)
+  elif flatLook(): fill(r, th.window)         # (Harmony: the window's own color)
   else:
     fill(r, th.face)
 
@@ -1948,6 +2025,13 @@ template boxH*: int =
   ## finger-sized row around the same 13-pixel box.
   (if fingers(): CtrlH else: max(dp(13), FontH))
 
+proc flatRingW(): float = max(1.2, float(dp(3)) / 2)
+  ## (Harmony: how thick the ring of a check box or a radio button off is)
+
+proc flatRing(enabled, lit: bool): Color =
+  ## (... and its color: the text's gray, the highlight's under the pointer or pressed)
+  if not enabled: withAlpha(th.text, 40) elif lit: accentColor() else: withAlpha(th.text, 110)
+
 proc checkBox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false) =
   ## The square of a check box (pixel exact at 100%, drawn smooth when
   ## scaled). (Glass: rounded; ticked, the highlight with a white check mark.) `hot`: under
@@ -1972,16 +2056,19 @@ proc checkBox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
       let t = max(1.4, w / 8)
       thickLine(x0 + w * 0.24, y0 + w * 0.52, x0 + w * 0.43, y0 + w * 0.72, t, ink)
       thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * 0.78, y0 + w * 0.3, t, ink)
+    elif flatLook():
+      # (Harmony: a ring of the text's gray, the highlight's under the pointer or pressed)
+      roundFrame(b, rad, flatRingW(), flatRing(enabled, hot or down))
     else:
       glassWell(b, rad, if down: mixColor(th.field, th.select, 0.15)
                         elif hot and enabled and not glossLook(): mixColor(th.field, th.select, 0.08)
                         else: th.field)
-      if checked:
-        let (x0, y0) = (float(b.x), float(b.y))
-        let w = float(b.w)
-        let t = max(1.4, w / 8)
-        thickLine(x0 + w * 0.24, y0 + w * 0.52, x0 + w * 0.43, y0 + w * 0.72, t, th.gray)
-        thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * 0.78, y0 + w * 0.3, t, th.gray)
+    if checked and not enabled:
+      let (x0, y0) = (float(b.x), float(b.y))
+      let w = float(b.w)
+      let t = max(1.4, w / 8)
+      thickLine(x0 + w * 0.24, y0 + w * 0.52, x0 + w * 0.43, y0 + w * 0.72, t, th.gray)
+      thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * 0.78, y0 + w * 0.3, t, th.gray)
     return
   fill(b, th.field)
   box(b, if enabled: th.edge else: th.gray)
@@ -2016,7 +2103,12 @@ proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false) =
     if selected and enabled:
       glassAccent(r, float(d) / 2)
       if hot and not down and not glossLook(): roundRect(r, float(d) / 2, withAlpha(white, 46))
-      disc(float(x) + d / 2, float(y) + d / 2, max(1.5, d / 6), accentInk())
+      # (Harmony: a ring of the highlight round a white middle)
+      disc(float(x) + d / 2, float(y) + d / 2, if flatLook(): max(1.5, float(d) * 0.26) else: max(1.5, d / 6),
+           accentInk())
+    elif flatLook():
+      ring(float(x) + d / 2, float(y) + d / 2, float(d) / 2 - flatRingW() / 2, flatRingW(), flatRing(enabled, hot or down))
+      if selected: disc(float(x) + d / 2, float(y) + d / 2, max(1.5, d / 6), th.gray)
     else:
       glassWell(r, float(d) / 2, if down: mixColor(th.field, th.select, 0.15)
                                  elif hot and enabled and not glossLook(): mixColor(th.field, th.select, 0.08)
@@ -2653,7 +2745,7 @@ proc pushButton(label: string; isDefault, enabled: bool; w, h, uiFontH: int): bo
                  states = (if isDefault: {asDefault} else: {}) + offWhen(enabled))
     return hit.clicked
   buttonFace(r, hit.down, if thick: 2 else: 1, hot = enabled and hovered(r), primary = primary)
-  let bold = buttonBold()
+  let bold = buttonBold() or flatLook()
   let tw = labelWidth(label, bold)
   let d = if hit.down and not bold: 1 else: 0
   let tx = r.x + (r.w - tw) div 2 + d
@@ -3797,7 +3889,9 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     tx = inner.x + 2 + max(0, inner.w - 6 - textWidth(shown(s, 0, s.len, pass)))
     if tx > inner.x + 2: st.scrollX = 0
   let back = if invalid and enabled: mixColor(th.field, InvalidRed, 0.3) else: th.field
-  if frameless: fill(area, back)
+  if frameless:
+    # (Harmony: the face the widget round it drew shows through -- a veil, not the field's white)
+    if not (flatLook() and back == th.field): fill(area, back)
   else: fieldFace(area, back, enabled, hit.focused, hot = enabled and hovered(area))
   if invalid and enabled:
     if glassLook(): roundFrame(area, float(min(dp(6), area.h div 2)), 1, InvalidRed)
@@ -4568,7 +4662,7 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
     let kd = min(tht, tw + dp(6))
     let knob = rect(cx - kd div 2, r.y + (tht - kd) div 2, kd, kd)
     if glassFx() and ui.active == id and ui.mouseDown: glassKnob(knob, true, enabled)
-    elif onMaterialNow(): glassKnob(knob, hit.down, enabled)   # (white on the material, as a switch's)
+    elif onMaterialNow() or flatLook(): glassKnob(knob, hit.down, enabled)   # (white on the material, as a switch's; Harmony's)
     else: glassFace(knob, hit.down, enabled and hovered(thumb), radius = float(kd) / 2)
   else:
     sunken(chan)
@@ -5068,6 +5162,20 @@ proc captionStripH(): int = FontH + dp(10)
 
 var glassGroups: seq[tuple[slot, depth: int]]
 
+var tabStack: seq[tuple[x, y, w, selX, selW, tabH: int; id: Id; same: bool; card: int]]
+
+proc flatCard*(nested = false): Color =
+  ## Harmony: a card's color -- a group's, a tab's page: the scheme's field (white) on the
+  ## window; on another card (`nested`) a shade of it toward the text, so it stands out of the
+  ## one it is on; on a window as light as the field, a shade of the window.
+  if nested: mixColor(th.field, th.text, if onDark(): 0.07 else: 0.035)
+  elif nearColor(th.field, th.window): mixColor(th.window, th.text, 0.04)
+  else: th.field
+
+proc flatNested(): bool =
+  ## (Harmony: a card drawn now is on another -- a tab's page, a group round it, a dialog)
+  tabStack.len + glassGroups.len + captionGroups.len > 0 or ui.curDialog != 0
+
 proc glassCard*(): Color =
   ## Glass: the colour of a card on the window (a group, a tab's page) -- white, a little of it
   ## (more on a light window), so a frosted dialog still shows through it and a card on a
@@ -5126,10 +5234,13 @@ proc endGroup*() =
     let natural = h + 2 * Pad + 6 + head
     let r = rect(cell.x, cell.y, cell.w, max(natural, minH))
     if glassLook():
-      # (Glass: a rounded card, its title strip a band of the highlight rounded inside it)
-      let rad = float(dp(10))
-      patchRoundRect(fillAt, r, rad, glassCard())
-      roundFrame(r, rad, 1, glassHair())
+      # (Glass: a rounded card, its title strip a band of the highlight rounded inside it;
+      # Harmony: a card of one color)
+      let rad = float(if flatLook(): dp(16) else: dp(10))
+      if flatLook(): patchRoundRect(fillAt, r, rad, flatCard(flatNested()))
+      else:
+        patchRoundRect(fillAt, r, rad, glassCard())
+        roundFrame(r, rad, 1, glassHair())
       if title.len > 0:
         captionStrip(rect(r.x + dp(4), r.y + dp(4), r.w - dp(8), captionStripH()), title)
       endCell(r, r.h, natural)
@@ -5150,11 +5261,14 @@ proc endGroup*() =
   let (cell, title) = groupEnd()
   if accessOn: accessEnd(cell)
   if slot >= 0:
-    # (Glass: a rounded card with a hairline round it, its title a quiet bold line at its top)
-    let rad = float(dp(10))
+    # (Glass: a rounded card with a hairline round it, its title a quiet bold line at its top;
+    # Harmony: a card of one color)
+    let rad = float(if flatLook(): dp(16) else: dp(10))
     let card = if title.len > 0: cell else: rect(cell.x, cell.y + FontH div 2 - 1, cell.w, cell.h - FontH div 2 + 1)
-    patchRoundRect(slot, card, rad, glassCard())
-    roundFrame(card, rad, 1, glassHair())
+    if flatLook(): patchRoundRect(slot, card, rad, flatCard(flatNested()))
+    else:
+      patchRoundRect(slot, card, rad, glassCard())
+      roundFrame(card, rad, 1, glassHair())
     if title.len > 0:
       pushClip(rect(cell.x + 4, cell.y, cell.w - 8, FontH + 4))
       drawLabel(cell.x + 10, cell.y + 3, title, mixColor(th.text, th.window, 0.3), true)
@@ -5179,8 +5293,6 @@ template group*(title: string; look: GroupLook; body: untyped) =
   beginGroup(title, look)
   body
   endGroup()
-
-var tabStack: seq[tuple[x, y, w, selX, selW, tabH: int; id: Id; same: bool; card: int]]
 
 type TabLook* = enum
   ## How tabs look (`tabs`, `tabStrip`; `tabLook` for all of them).
@@ -5486,10 +5598,13 @@ proc endTabs*() =
       state(t.id + 3) = ps
       ui.redraw = true                 # (its gray drawn as tall as it is now)
   if t.card >= 0:
-    # (Glass: a rounded card, a little lighter than the window, a hairline round it)
-    let rad = float(dp(10))
-    patchRoundRect(t.card, page, rad, glassCard())
-    roundFrame(page, rad, 1, glassHair())
+    # (Glass: a rounded card, a little lighter than the window, a hairline round it; Harmony: a
+    # card of one color)
+    let rad = float(if flatLook(): dp(16) else: dp(10))
+    if flatLook(): patchRoundRect(t.card, page, rad, flatCard(flatNested()))
+    else:
+      patchRoundRect(t.card, page, rad, glassCard())
+      roundFrame(page, rad, 1, glassHair())
     endCell(rect(t.x, t.y, t.w, 0), page.y + page.h - t.y)
     return
   let line = if glassLook(): glassHair() elif tabLook == tlPalette: th.frame else: th.edge
@@ -7930,6 +8045,7 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
   let active = ui.dialogTop == id or ui.dialogTop == 0
   let (tbg, tfg) = titleColors(active)
   let glass = frosted()
+  let flat = flatLook()
   if glass:
     # (Glass, frosted: a soft shadow round it, what is under it blurred through it, a hairline
     # round it, its title bar a little darker glass)
@@ -7940,27 +8056,41 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
     frostedFace(r, th.window, rad)
     roundFrame(r, rad, 1, glassHair())
     fill(bar, withAlpha(tbg, if active: 150 else: 90))
+  elif flat:
+    # (Harmony: a card of the field's color, round, a hairline round it -- no shadow --, its
+    # title at its left on the card itself, a plain X)
+    let rad = float(dp(20))
+    roundFrame(inset(r, -1), rad + 1, 1, lookHair())
+    roundRect(r, rad, th.field)
   else:
     windowFrame(r)
     titleBar(bar, active)
-  hline(bar.x, bar.y + bar.h, bar.w, if glass: glassHair() else: th.frame)
-  captionButton(sysBox, ui.active == id + 1)
-  if not glass: vline(sysBox.x + sysBox.w, sysBox.y, sysBox.h, th.frame)
-  controlMenuMark(sysBox)
+  if not flat:
+    hline(bar.x, bar.y + bar.h, bar.w, if glass: glassHair() else: th.frame)
+    captionButton(sysBox, ui.active == id + 1)
+    if not glass: vline(sysBox.x + sysBox.w, sysBox.y, sysBox.h, th.frame)
+    controlMenuMark(sysBox)
   if xBox.w > 0:
-    if not glass: vline(xBox.x, xBox.y, xBox.h, th.frame)
+    if not glass and not flat: vline(xBox.x, xBox.y, xBox.h, th.frame)
     let face = rect(xBox.x + 1, xBox.y, xBox.w - 1, xBox.h)
-    captionButton(face, xHit.down)
+    if flat:
+      if xHit.down or (xHit.hover and canHover()):
+        roundRect(inset(face, dp(2)), float(face.h - 2 * dp(2)) / 2, flatVeil(xHit.down))
+    else: captionButton(face, xHit.down)
     captionMark(face, cmClose, xHit.down, enabled = not closeOff)
     if xHit.hover and canHover(): ui.tip = "Close"
   let title = tr(title)
   let tw = textWidth(title, true)
   let titleRoom = bar.w - TitleH - xBox.w
-  text(bar.x + TitleH + max(dp(4), (titleRoom - tw) div 2),
-       bar.y + (TitleH - FontH) div 2, ellipsize(title, titleRoom - dp(8), style(bold = true)),
-       tfg, true)
+  if flat:
+    text(bar.x + dp(14), bar.y + (TitleH - FontH) div 2, ellipsize(title, bar.w - xBox.w - dp(20), style(bold = true)),
+         th.text, true)
+  else:
+    text(bar.x + TitleH + max(dp(4), (titleRoom - tw) div 2),
+         bar.y + (TitleH - FontH) div 2, ellipsize(title, titleRoom - dp(8), style(bold = true)),
+         tfg, true)
   let client = rect(x + 5, bar.y + bar.h + 1, w - 10, h - TitleH - 11)
-  if not glass: fill(client, th.window)
+  if not glass and not flat: fill(client, th.window)
   if accessOn:
     accessBegin(arDialog, title, r, id, {asModal})
     if xBox.w > 0: accessNode(arButton, "Close", id = id + 3, r = xBox, states = accessOff(not closeOff))

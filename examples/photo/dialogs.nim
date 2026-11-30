@@ -4762,6 +4762,7 @@ proc dialogs() =
   adjPresetDialogs()
   ccDialogs()
   extrasDialogs()
+  creativeDialogs()
   dailyDialogs()
   assetsDialog()
 

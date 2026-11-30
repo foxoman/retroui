@@ -1961,8 +1961,8 @@ proc barePage() =
         setFloatingSize(360, if floatTall: 420 else: 220)
       label("Floating: a press beside the controls drags the window.", color = ui.theme.gray)
     group "The look (setLook)":
-      if segmented(["Classic", "Glass", "Gloss"], lookPick):
-        setLook([lookClassic, lookGlass, lookGloss][lookPick])
+      if segmented(["Classic", "Glass", "Gloss", "Harmony"], lookPick):
+        setLook([lookClassic, lookGlass, lookGloss, lookHarmony][lookPick])
       label("The look and its colors change together, as light or dark as before.",
             color = ui.theme.gray)
     group "Room left (remainingH)":

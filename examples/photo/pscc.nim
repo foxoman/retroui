@@ -581,6 +581,7 @@ proc psMenus() =
                                                                    not d.current.isText and not grp)
         ci("Create &Trim Marks", "Create Trim Marks", enabled = some and not bgl)
         ci("&Step and Repeat...", "Step and Repeat...", enabled = some and not bgl)
+      vectorPlusMenu(true)
       psSub "Con&vert Shape":
         for n in ["Rectangle", "Rounded Rectangle", "Beveled Rectangle", "Inverse Rounded Rectangle", "Ellipse",
                   "Triangle", "Polygon", "Line", "Orthogonal Line"]:
@@ -867,6 +868,7 @@ proc psMenus() =
       ci("D&eselect Layers", "Deselect Layers", enabled = some)
       sep()
       ci("&Color Range...", enabled = rgb)
+      ci("L&uminosity Masks...", "Luminosity Masks...", enabled = some)
       ci("Su&bject", enabled = edits)
       ci("&People", enabled = edits)
       ci("S&ky", enabled = edits)
@@ -960,15 +962,18 @@ proc psMenus() =
         ci("&Custom...", enabled = edits)
         psFilters(["&High Pass...", "HSB/H&SL...", "Ma&ximum...", "M&inimum...", "&Offset..."])
         ci("&Frequency Separation", "Frequency Separation", enabled = edits)
+      sep()
+      creativeMenus(true)
     psMenu "Pl&ugins":
       ci("Filter &Factory...", enabled = edits)
       ci("&Edit Plug-in...", enabled = plugins.len > 0)
+      pluginHostMenu(true)
       live:
         if plugins.len > 0: menuSeparator()
         for cat in pluginCategories():
           submenu cat:
             for f in plugins:
-              if f.category != cat: continue
+              if f.category != cat or not pluginOn(f.name): continue
               let nm = f.name.replace("&", "&&") & (if f.sliders != default(array[8, string]): "..." else: "")
               if menuItem(nm, enabled = edits): runCommand(f.name & (if nm.endsWith("..."): "..." else: ""))
     psMenu "&View":

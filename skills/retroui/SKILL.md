@@ -379,7 +379,23 @@ app "Staff", 520, 420:
   an immediate mode frame reads plain variables.
 - An app's image filters of today's editors: `retroui/photomore`
   (`shakeReduction`, `bilateralBlur`, `colorGrading`, `astroStack`...) --
-  each a `FilterFn` of `retroui/photofx`.
+  each a `FilterFn` of `retroui/photofx`. The photographers' plug-ins:
+  `retroui/photolooks` (control points, the looks and their recipes, black
+  and white, film, luminosity masks) and `retroui/photorender` (light and
+  lens, projections, pictures from nothing, pixel effects, effects on a
+  shape). A filter that places something takes an `area` (the selection's
+  rectangle) and finds it with `areaIn`, so a dialog's preview of a piece
+  shows what the whole will; one that reads all of its area takes
+  `renderMargin`. No closure made inside `parallelRows`' body: a closure's
+  environment freed on a worker thread breaks the cycle collector.
+- The drawing tools of 0.90: `retroui/vectorplus` (extend, trim, a point
+  taken out keeping the curve, tangent arcs, circles through three points,
+  sliding until touching, packed circles, shapes' colors, vector halftones,
+  live textures, a steadied hand). A calendar `retroui/calendarmaker`,
+  citations `retroui/citations`, a flipbook `retroui/flipbook`. Other
+  programs' plug-ins and presets: `retroui/pshost` (.8bf; runs on Windows),
+  `readFactoryFile` (Filter Factory, everywhere), `retroui/gmicbridge`,
+  `retroui/otherpresets` (.xmp, .atn, .asl, .csh; `parse3dl`).
 - `retroui/dastkhat`: `carryDastkhat()` -- Arabic, Persian and Latin in one
   font, nine weights (`fontStyles("Dastkhat")`: Thin .. Black); a variable
   font's weights are styles (`fontFace(family, "SemiBold")`).
@@ -785,7 +801,7 @@ costs what its visible rows cost.
 
 - Themes: `ui.theme = Dark` (`builtinThemes`: 37, ten of them made for
   phones -- Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset, Graphite,
-  Dusk, Night Notes --, the Glass and Gloss looks' own, and Cheddar,
+  Dusk, Night Notes --, the Glass, Gloss and Harmony looks' own, and Cheddar,
   Twilight, Tangerine and Sage), or the `theme` option; a `Theme` of your own is an
   object of colours. Never write a fixed colour for "good" or "bad":
   `goodColor()`, `warnColor()`, `badColor()`, `infoColor()` (and
@@ -844,6 +860,14 @@ costs what its visible rows cost.
   the default one blue -- `button(label, isDefault = true)`; `GlossLight`, `GlossDark`), at the same sizes; `glassLook()` is true in it too,
   `glossLook()` tells it apart (the Matte look is gone since 0.87: `lookMatte` is Glass's,
   deprecated -- never use it); `lookSchemes(look)`, `titleBar`, `barFace`, `tintedFace`.
+- Harmony: `uiLook = lookHarmony` (or `setLook(lookHarmony)`): flat -- every face one plain
+  color, no outline, light, shadow or blur: buttons gray pills, their labels in the highlight
+  (the default one the highlight), fields a veil of the text's color, white cards on a light
+  gray window, a page's bar the window's color with Back an arrow and the title after it;
+  `HarmonyLight`, `HarmonyDark`, any other scheme as it is. The same sizes as Glass and Gloss
+  (`glassLook()` and `phoneLook()` true in it too); `flatLook()` tells it apart, `flatVeil()`,
+  `flatCard()` and `flatInk()` draw a control of your own in it. The quickest rounded look: pick it when
+  speed matters most (a big window redrawn often, a slow device).
   `GlossOnyx` is Gloss's third scheme (black, crimson; a floating tab bar and pill buttons:
   `glossOnyx()`). Glass draws cards with `glassPlate(r, radius)` and the lit, glowing blue with
   `glassBlue(r, radius)` (`modernGlass()`: Glass itself). Its modern glass effect

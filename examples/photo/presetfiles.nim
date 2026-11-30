@@ -19,7 +19,8 @@ proc presetPatterns(f: PresetFor; save: bool): seq[string] =
   of pfGradients: @["*.grd"]
   of pfPatterns: @["*.pat"]
   of pfAdjust: @["*.radj"]
-  of pfAny: @["*.aco", "*.ase", "*.acb", "*.acv", "*.alv", "*.grd", "*.pat", "*.abr", "*.radj"]
+  of pfAny: @["*.aco", "*.ase", "*.acb", "*.acv", "*.alv", "*.grd", "*.pat", "*.abr", "*.radj", "*.xmp", "*.atn",
+              "*.asl", "*.csh", "*.3dl", "*.cube"]
 
 proc startPresetFile(f: PresetFor; save = false; replace = false) =
   presetFor = f
@@ -118,7 +119,8 @@ proc importPresets(path: string) =
       for t in tips: presets.add BrushPreset(name: t.name, folder: base, tip: t)
       savePresets()
       status = $tips.len & " brushes from " & path.extractFilename
-    else:
+    elif not importOtherPreset(path, data):
+      # (the presets of other programs: raw developer presets, actions, styles, shapes, color tables)
       raise newException(ValueError, "not a preset file Retro Atelier reads")
 
 proc exportPresets(path: string) =

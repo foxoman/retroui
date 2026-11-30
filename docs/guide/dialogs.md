@@ -338,9 +338,9 @@ In the newer looks:
 |---|---|
 | ![aboutBox: Gloss](../controls/aboutbox-gloss.png) | ![aboutBox: Glass](../controls/aboutbox-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![aboutBox: Gloss, dark](../controls/aboutbox-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![aboutBox: Gloss, dark](../controls/aboutbox-gloss-dark.png) | ![aboutBox: Harmony](../controls/aboutbox-harmony.png) |
 
 ```nim
 var aboutOpen = true

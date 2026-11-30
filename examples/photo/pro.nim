@@ -654,7 +654,8 @@ proc actionDialogs() =
               actStepSel = at
               saveActions()
         if button("Cancel", w = dp(80)): actNameOpen = false
-  if filePicker(actFilePick, actFilePath, (if actFileSave: fmSave else: fmOpen), ["*.actions", "*.txt"],
+  if filePicker(actFilePick, actFilePath, (if actFileSave: fmSave else: fmOpen),
+                (if actFileSave: @["*.actions", "*.txt"] else: @["*.actions", "*.txt", "*.atn"]),
                 if actFileSave: "Save Actions" else: "Load Actions"):
     try:
       if actFileSave:
@@ -662,6 +663,14 @@ proc actionDialogs() =
         if p.splitFile.ext.len == 0: p &= ".actions"
         writeFile(p, actionsText(actions))
         status = tr("Saved ") & p.extractFilename
+      elif actFilePath.toLowerAscii.endsWith(".atn"):
+        # (another program's actions file: the steps Retro Atelier knows)
+        let got = actionsOfAtn(readFile(actFilePath))
+        for a in got.actions: actions.add a
+        actSel = max(0, actions.len - got.actions.len)
+        actStepSel = -1
+        saveActions()
+        status = actionsNote(got)
       else:
         let got = parseActions(readFile(actFilePath))
         if got.len == 0: status = "No actions in " & actFilePath.extractFilename

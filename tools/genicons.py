@@ -5300,6 +5300,67 @@ def _(c):
     c.over(a)
 
 
+@_icon2('TrimTool', "The trim tool: a path's piece between the paths crossing it cut away.")
+def _(c):
+    if c.big:
+        c.stroke(8, 3, 8, 29, 3, 'k'); c.stroke(24, 3, 24, 29, 3, 'k')
+        c.stroke(1, 16, 8, 16, 3, 'b'); c.stroke(24, 16, 31, 16, 3, 'b')
+        for x in range(11, 22, 4):
+            c.rect(x, 15, x + 1, 16, 'r')
+        c.stroke(13, 8, 19, 12, 2, 'r'); c.stroke(19, 8, 13, 12, 2, 'r')
+    else:
+        c.vline(4, 1, 14, 'k'); c.vline(11, 1, 14, 'k')
+        c.hline(0, 3, 8, 'b'); c.hline(12, 15, 8, 'b')
+        c.px(6, 8, 'r'); c.px(9, 8, 'r')
+        c.line(6, 3, 9, 6, 'r'); c.line(9, 3, 6, 6, 'r')
+
+
+@_icon2('ExtendTool', 'The extend tool: an open end carried on until it meets a path.')
+def _(c):
+    if c.big:
+        c.stroke(27, 3, 27, 29, 3, 'k')
+        c.stroke(3, 22, 14, 16, 3, 'b')
+        for k in range(0, 3):
+            x0 = 15 + k * 4
+            c.stroke(x0, 15.5 - k * 2.2, x0 + 2, 14.4 - k * 2.2, 2, 'b')
+        c.shape([(25, 10), (19, 9), (22, 15)], 'b')
+        c.rect(2, 21, 5, 24, 'w'); c.frame(2, 21, 5, 24, 'k')
+    else:
+        c.vline(14, 1, 14, 'k')
+        c.line(1, 12, 7, 9, 'b')
+        c.px(9, 8, 'b'); c.px(11, 7, 'b')
+        c.px(12, 5, 'b'); c.px(13, 6, 'b'); c.px(12, 6, 'b'); c.px(11, 5, 'b')
+        c.px(1, 12, 'k')
+
+
+@_icon2('TangentArc', "The tangent arc: an arc on from a line's end, the way it goes.")
+def _(c):
+    if c.big:
+        c.stroke(2, 26, 14, 26, 3, 'k')
+        c.arc(14, 14, 12, 3, -90, 90, 'b')
+        c.rect(12, 24, 16, 28, 'w'); c.frame(12, 24, 16, 28, 'k')
+        c.rect(12, 0, 16, 4, 'w'); c.frame(12, 0, 16, 4, 'k')
+    else:
+        c.hline(1, 7, 13, 'k')
+        c.arc(7, 7, 6, 1.5, -90, 90, 'b')
+        c.px(7, 13, 'w'); c.frame(6, 12, 8, 14, 'k'); c.px(7, 13, 'w')
+        c.frame(6, 0, 8, 2, 'k'); c.px(7, 1, 'w')
+
+
+@_icon2('CircleThreePoints', 'The circle through three points: click them, the circle goes through all.')
+def _(c):
+    if c.big:
+        c.ring(16, 16, 11, 13.5, 'b')
+        for (x, y) in ((16, 3.5), (4.6, 22.5), (27.4, 22.5)):
+            x0, y0 = int(x - 2), int(y - 2)
+            c.rect(x0, y0, x0 + 4, y0 + 4, 'w'); c.frame(x0, y0, x0 + 4, y0 + 4, 'k')
+    else:
+        c.ring(8, 8, 5.5, 7, 'b')
+        for (x, y) in ((8, 1.5), (2.3, 11.2), (13.7, 11.2)):
+            x0, y0 = int(x - 1), int(y - 1)
+            c.frame(x0, y0, x0 + 2, y0 + 2, 'k'); c.px(x0 + 1, y0 + 1, 'w')
+
+
 def build():
     # the icons above, in the order of their characters (keep it: the
     # characters are part of the API); new ones go after the old ones

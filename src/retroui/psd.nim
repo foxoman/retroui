@@ -1644,6 +1644,23 @@ proc readDescriptor*(data: string; at = 0): PsdValue =
   var r = Reader(s: cast[ptr UncheckedArray[char]](unsafeAddr data[0]), len: data.len, pos: at)
   r.descriptor
 
+proc readPatternsData*(data: string): seq[PsdPattern] =
+  ## The patterns kept one after another in `data` (a document's 'Patt', a styles file's patterns):
+  ## each its length, version, mode, size, name, id and pixels.
+  if data.len == 0: return
+  var r = Reader(s: cast[ptr UncheckedArray[char]](unsafeAddr data[0]), len: data.len)
+  try: result = r.readPatterns(data.len)
+  except PsdError: discard
+
+proc readDescriptorAt*(data: string; at: var int): PsdValue =
+  ## The action descriptor at `at` in `data` (just after its version, when it has one), `at`
+  ## moved past it: for the files that keep one after another (an action's steps, styles).
+  ## Raises `PsdError` when it is damaged.
+  if at < 0 or at >= data.len: fail("no descriptor there")
+  var r = Reader(s: cast[ptr UncheckedArray[char]](unsafeAddr data[0]), len: data.len, pos: at)
+  result = r.descriptor
+  at = r.pos
+
 proc descriptorData*(v: PsdValue): string =
   ## An action descriptor as Photoshop writes it (with its version, 16).
   result.be32(16)

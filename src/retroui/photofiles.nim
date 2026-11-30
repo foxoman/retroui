@@ -630,8 +630,8 @@ proc gradientFill(d: PsdValue; w, h: int): seq[uint32] =
       if pp.reverse: t = 1 - t
       rp[y * w + x] = if pp.stops.len > 0: stopsColor(pp.stops, t) else: mix(pp.color, pp.color2, t)
 
-proc pathOfVector(subs: seq[PsdSubpath]): Path =
-  ## A vector mask's outline as a path.
+proc pathOfVector*(subs: seq[PsdSubpath]): Path =
+  ## A vector mask's (or a custom shape's) outline as a path.
   for sp in subs:
     if sp.knots.len == 0: continue
     var s = SubPath(closed: sp.closed)
@@ -1201,6 +1201,11 @@ proc enumOfBlend(m: BlendMode): string =
             "hardMix", "Xclu", "blendSubtraction", "blendDivide", "darkerColor", "lighterColor"]:
     if blendOfEnum(k) == m: return k
   "Nrml"
+
+proc layerStyleOf*(e: PsdValue; patterns: seq[PsdPattern] = @[]): LayerFx =
+  ## Photoshop's layer effects -- a layer's (lfx2), a style's of a .asl file -- as a layer
+  ## style (the global light at 120 degrees, 30 high; `patterns` for its Pattern Overlay).
+  fxOf(e, 120, 30, patterns)
 
 proc lfx2Of(fx: LayerFx): PsdValue =
   ## A layer style as Photoshop's layer effects (lfx2).

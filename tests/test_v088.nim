@@ -173,7 +173,7 @@ block:
   var found = false
   for t in builtinThemes:
     if t.name == "Sage" and t.theme == Sage: found = true
-  check found and builtinThemes.len == 37, "Sage among the schemes (37 now)"
+  check found and builtinThemes.len >= 37, "Sage among the schemes (37 then, more since)"
 
 # ---- the dial, the bar of classes and the tag in the Glass look -----------------------------------
 

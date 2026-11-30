@@ -634,9 +634,9 @@ The same rows in a `tableGroup`, as a phone's settings are: a switch's row, a ch
 |---|---|
 | ![Settings rows in a tableGroup: Gloss](../controls/settingsgroup-gloss.png) | ![Settings rows in a tableGroup: Glass](../controls/settingsgroup-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![Settings rows in a tableGroup: Gloss, dark](../controls/settingsgroup-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![Settings rows in a tableGroup: Gloss, dark](../controls/settingsgroup-gloss-dark.png) | ![Settings rows in a tableGroup: Harmony](../controls/settingsgroup-harmony.png) |
 
 ```nim
 var mailOn = true
@@ -985,9 +985,9 @@ In the newer looks:
 |---|---|
 | ![appearanceSettings: Gloss](../controls/appearance-gloss.png) | ![appearanceSettings: Glass](../controls/appearance-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![appearanceSettings: Gloss, dark](../controls/appearance-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![appearanceSettings: Gloss, dark](../controls/appearance-gloss-dark.png) | ![appearanceSettings: Harmony](../controls/appearance-harmony.png) |
 
 ```nim
 appearanceSettings()
@@ -1075,9 +1075,9 @@ In the newer looks:
 |---|---|
 | ![bottomNav, fab: Gloss](../controls/bottomnav-gloss.png) | ![bottomNav, fab: Glass](../controls/bottomnav-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![bottomNav, fab: Gloss, dark](../controls/bottomnav-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![bottomNav, fab: Gloss, dark](../controls/bottomnav-gloss-dark.png) | ![bottomNav, fab: Harmony](../controls/bottomnav-harmony.png) |
 
 ```nim
 var nav = 0
@@ -1124,9 +1124,9 @@ after the status or navigation bar and before the content.
 |---|---|
 | ![bottomNav with badges and a search place: Gloss](../controls/bottomnavbadges-gloss.png) | ![bottomNav with badges and a search place: Glass](../controls/bottomnavbadges-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![bottomNav with badges and a search place: Gloss, dark](../controls/bottomnavbadges-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![bottomNav with badges and a search place: Gloss, dark](../controls/bottomnavbadges-gloss-dark.png) | ![bottomNav with badges and a search place: Harmony](../controls/bottomnavbadges-harmony.png) |
 
 ```nim
 var navPlace = 0

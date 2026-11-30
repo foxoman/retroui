@@ -479,6 +479,8 @@ proc doCommand(name: string) =
   if dailyCommand(name): return            # (everyday work: photo/daily)
   if assetsCommand(name): return           # (the Assets window: photo/assets)
   if extrasCommand(name): return           # (2026's additions: photo/extras)
+  if creativeCommand(name): return         # (looks, render filters, plug-ins: photo/creative, photo/pluginhost)
+  if smartPathCommand(name): return        # (Object > Smart Paths: photo/smartpaths)
   if objectCommand(name): return           # (the object and type commands of photo/objectmore)
   if layoutExtraCommand(name): return      # (the layout program's commands of photo/layoutextra)
   let dw = active
@@ -1821,6 +1823,7 @@ proc classicMenus() =
         menuSeparator()
         item("E&xpand Appearance", enabled = shp)
         item("Transform &Each...", enabled = some)
+      vectorPlusMenu(false)
     menu "Filte&r":
       if menuItem("Last Filter" & (if lastFilter.set: " (" & lastFilter.name & ")" else: ""), "Ctrl+F",
                   enabled = edits and lastFilter.set): runCommand("Last Filter")
@@ -1877,14 +1880,17 @@ proc classicMenus() =
         item("&Custom...", enabled = edits)
         filterItems(["&High Pass...", "HSB/H&SL...", "Ma&ximum...", "M&inimum...", "&Offset..."])
       menuSeparator()
+      creativeMenus(false)
+      menuSeparator()
       submenu "&Plug-ins":
         item("Filter &Factory...", enabled = edits)
         item("&Edit Plug-in...", enabled = plugins.len > 0)
+        pluginHostMenu(false)
         menuSeparator()
         for cat in pluginCategories():
           submenu cat:
             for f in plugins:
-              if f.category != cat: continue
+              if f.category != cat or not pluginOn(f.name): continue
               let nm = f.name.replace("&", "&&") & (if f.sliders != default(array[8, string]): "..." else: "")
               if menuItem(nm, enabled = edits): runCommand(f.name & (if nm.endsWith("..."): "..." else: ""))
     menu "La&yout":
@@ -1896,6 +1902,7 @@ proc classicMenus() =
       item("&Inverse", "Ctrl+Shift+I", sel)
       menuSeparator()
       item("&Color Range...", enabled = rgb)
+      item("&Luminosity Masks...", enabled = some)
       item("Su&bject", enabled = some and d.mode in editModes)
       item("Remove Bac&kground", enabled = some and d.mode in editModes)
       item("S&ky", enabled = some and d.mode in editModes)
@@ -2070,7 +2077,12 @@ proc aboutDialog() =
             "Not affiliated with any maker of image software."],
            tagline = "Pictures, drawings and pages -- as in 1994",
            iconPng = AppIconPng, glyph = pxBrush,
-           whatsNew = ["5.21.0: a screen reader names every tool, the color sliders, the timeline's " &
+           whatsNew = ["5.22.0: the photographers' plug-ins built in -- control points, the Looks Gallery " &
+                       "and its recipes, Black & White Studio, film, luminosity masks --; render, projection " &
+                       "and shape effect filters; the Trim, Extend, Tangent Arc and Circle by 3 Points tools " &
+                       "and Smart Paths; a calendar, citations, a flipbook; .8bf plug-ins, external filters and " &
+                       "the presets of other programs.",
+                       "5.21.0: a screen reader names every tool, the color sliders, the timeline's " &
                        "frames, the graphic styles and the New dialog's boxes and units.",
                        "5.20.0: the filters as the photo program has them -- Gaussian Blur, Unsharp " &
                        "Mask and High Pass to a radius of 1000; Median and Dust & Scratches to 100; " &

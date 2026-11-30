@@ -2176,6 +2176,40 @@ proc parseCube*(text: string): CubeLut =
   vals.setLen(want)
   result.data = vals
 
+proc parse3dl*(text: string): CubeLut =
+  ## A .3dl color table (Autodesk, Lustre, and many cameras' and grading programs'): a line of
+  ## the input's steps (0 .. 1023...), then whole numbers of R G B for each point, blue changing
+  ## fastest. Raises `ValueError` when it is not one.
+  result.hi = [1'f32, 1, 1]
+  var steps = 0
+  var rows: seq[array[3, int]]
+  var top = 0
+  for raw in text.splitLines:
+    let line = raw.strip
+    if line.len == 0 or line[0] == '#' or line[0] notin {'0'..'9'}: continue
+    let parts = line.splitWhitespace
+    if steps == 0 and parts.len > 3:
+      steps = parts.len                          # (the input's steps: as many as points a side)
+      continue
+    if parts.len == 3:
+      var v: array[3, int]
+      for k in 0 .. 2: v[k] = parseInt(parts[k])
+      top = max(top, max(v[0], max(v[1], v[2])))
+      rows.add v
+  var n = steps
+  if n == 0:
+    n = int(round(pow(rows.len.float, 1 / 3)))
+  if n < 2 or n > 256 or rows.len < n * n * n: raise newException(ValueError, "not a .3dl color table")
+  let scale = if top <= 1023: 1023.0 elif top <= 4095: 4095.0 else: 65535.0
+  result.n = n
+  result.data = newSeq[float32](n * n * n * 3)
+  for r in 0 ..< n:
+    for g in 0 ..< n:
+      for b in 0 ..< n:
+        let v = rows[(r * n + g) * n + b]
+        let o = ((b * n + g) * n + r) * 3          # (red fastest, as `CubeLut` keeps it)
+        for k in 0 .. 2: result.data[o + k] = float32(v[k].float / scale)
+
 proc cubeFn*(c: CubeLut): FilterFn =
   ## A color table as an adjustment (read between its colors).
   let n = c.n
@@ -2323,6 +2357,9 @@ proc colorLookup*(data: string): FilterFn =
   ## .cube file's text ("cube:..."). nil when it is not one.
   if data.startsWith("look:"): return lookFn(data[5 .. ^1])
   if data.startsWith("cube:"):
+    # (a .cube's text, or a .3dl's)
     try: return cubeFn(parseCube(data[5 .. ^1]))
-    except ValueError: return nil
+    except ValueError:
+      try: return cubeFn(parse3dl(data[5 .. ^1]))
+      except ValueError: return nil
   nil

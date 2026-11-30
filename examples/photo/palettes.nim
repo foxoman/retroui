@@ -638,9 +638,10 @@ proc optionsBody() =
                 "More detail finds fainter edges.", color = ui.theme.gray)
     of 6:
       optNumber("Curve Fit (px):", freeCurveFit, 1, 10)
+      optSlider("Steady:", penSteady, 0, 100)
       paragraph("Draw the path as with a pencil: it is made smooth curves when the mouse comes " &
-                "up (the higher the Curve Fit, the fewer its points). End where it began to close it.",
-                color = ui.theme.gray)
+                "up (the higher the Curve Fit, the fewer its points; Steady calms a shaking hand). End where " &
+                "it began to close it.", color = ui.theme.gray)
     of 7:
       paragraph("Click points: the curve goes smoothly through them all. Drag a point to move it, " &
                 "Alt+click it for a corner; click the first point to close the shape.",

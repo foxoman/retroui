@@ -104,7 +104,7 @@ Styles: control styles for a block and for the whole app, a dial of one's own ma
 `control`, values eased along three curves -- Pictures: a canvas's still layer drawn once,
 records turned and scaled, a button made into a picture -- Bare window: the window bare,
 clear, floating over the other apps (taller without being stretched), the look switched
-with `setLook`, the height truly left -- and Media: what the other apps play, with their
+with `setLook` (Classic, Glass, Gloss or the flat Harmony), the height truly left -- and Media: what the other apps play, with their
 buttons. The Pictures page has a picture cut into a disc, turning (`drawBitmapRound`), and a
 line that glides when it doesn't fit (`marqueeText`). The System tab has the device's hardware
 (the torch, brightness, the volume, NFC, Bluetooth, the light sensor, the screen locked), the
@@ -220,6 +220,25 @@ nimble apk                  # an Android APK
 ```
 
 ## Retro Atelier
+
+5.22: the photographers' plug-ins built in. Filter > **Looks**: the **Looks Gallery** (a picture
+of each look on yours; click to put one on, one over another, each with its sliders; kept as a
+recipe), **Control Points** (click the photo: the colors like the one there, near it, brighter,
+stronger, warmer -- no mask), Detail Extractor, Tonal and Pro Contrast, Glamour and Orton Glow,
+Darken and Lighten Center, a graduated filter, a polarizer, day for night, **Black & White
+Studio**; Filter > **Film** (halation, light leaks, dust and hairs, film borders), **Light and
+Lens**, **Projections** (a little planet, a rabbit hole, fisheye to flat, a panorama to a cube,
+Droste, water reflection, a seamless tile), **Generate** (a planet, a starfield, fractals, noise
+textures, a page curl), **Creative** (pixel sort, low poly, comic ink, red-cyan 3D, ASCII art)
+and **Shape Effects** for type and logos (chrome, glass, fire, icicles, fur, water drops, a
+motion trail, melting, shattering, burnt edges, crumpled paper). Select > **Luminosity Masks**.
+The **Trim**, **Extend**, **Tangent Arc** and **Circle by 3 Points** tools; Layer > **Smart
+Paths** (slide until touching, fill with circles or copies, a vector halftone, a shape's colors
+adjusted, a live texture); the Delete Anchor Point tool keeps the curve; the Freeform Pen's
+**Steady**; Layout > **Calendar** (Gregorian or Hijri, English or Arabic), **Citations** (BibTeX,
+RIS; APA, MLA, Chicago, Harvard, IEEE), **Export Flipbook**; Plugins > **Plug-in Manager** and
+**External Filters** (gmic, when installed); .8bf plug-ins run on Windows; Import Presets takes a
+raw developer's .xmp, actions, layer styles, custom shapes and .3dl tables.
 
 5.20: the filters as the photo program has them -- Gaussian Blur, Unsharp Mask and High Pass to
 a radius of 1000, Median and Dust & Scratches to 100, Maximum and Minimum to 500 (as quick at 500

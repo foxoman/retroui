@@ -20,7 +20,7 @@
 ##     expect Reports --role listItem     a control there (waited for, 5 s at most);
 ##     expect "Name:" --value Reports       and its value
 ##     gone "Rename" --timeout 20000      a control gone (waited for; 5 s if not said)
-##     file Documents/Reports/            on the disk (a folder: with its slash)
+##     file Documents/Reports/            on the disk (a folder: with its slash; --timeout as gone)
 ##     nofile Documents/a.txt             not there
 ##     filehas notes.txt Hello            a file with that in it
 ##     sent Hello                         a message the stand-in SMTP server took, with it (30 s:
@@ -173,6 +173,11 @@ proc doStep(r: var Run; st: Step): string =
     return if a{"ok"}.getBool: "" else: a{"error"}.getStr
   of "file", "nofile", "filehas":
     if w.len < 2: return "a path, please"
+    var limit = 5000
+    let at = w.find("--timeout")
+    if at >= 2 and at + 1 < w.len:
+      limit = parseInt(w[at + 1])
+      w.setLen(at)
     let p = r.home / w[1]
     let want = verb != "nofile"
     let t0 = getMonoTime()
@@ -183,7 +188,7 @@ proc doStep(r: var Run; st: Step): string =
         let text = try: readFile(p) except IOError: ""
         ok = w[2 .. ^1].join(" ") in text
       if ok: return ""
-      if (getMonoTime() - t0).inMilliseconds > 5000:
+      if (getMonoTime() - t0).inMilliseconds > limit:
         return (if verb == "nofile": w[1] & " is still there"
                 elif verb == "filehas" and fileExists(p): w[1] & " does not have \"" & w[2 .. ^1].join(" ") & "\""
                 else: w[1] & " is not there")

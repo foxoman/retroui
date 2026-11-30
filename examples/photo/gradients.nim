@@ -359,10 +359,11 @@ proc gradientDialogs() =
   fillLayerDialog()
   gradientEditorDialog()
   gradientWellDialog()
-  if filePicker(lutPick, lutPath, fmOpen, ["*.cube", "*.CUBE"], "Load 3D LUT"):
+  if filePicker(lutPick, lutPath, fmOpen, ["*.cube", "*.CUBE", "*.3dl", "*.3DL"], "Load 3D LUT"):
     try:
       let text = readFile(lutPath)
-      discard parseCube(text)                # (that it is one)
+      # (that it is one: a .cube, or a .3dl)
+      if lutPath.toLowerAscii.endsWith(".3dl"): discard parse3dl(text) else: discard parseCube(text)
       luData = "cube:" & text
       luName = lutPath.extractFilename
     except CatchableError:

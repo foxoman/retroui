@@ -1,5 +1,90 @@
 # Changes
 
+## 0.90.0
+
+- **The Harmony look** (`lookHarmony`; `HarmonyLight`, `HarmonyDark`): flat and quick. Every face
+  one plain color -- no outline, light, shine or shadow, nothing blurred: buttons gray pills
+  with their labels in the highlight (the default one the highlight), fields and tracks a veil
+  of the text's color over what is under them (`flatVeil`), white cards on a light gray window
+  and a shade grayer on another card (`flatCard`), labels in the highlight (`flatInk`), a switch, a check box and a radio button the
+  highlight when on and a ring when off, a chosen row a pale wash of the highlight, a page's bar
+  the window's own color with Back an arrow and the title after it, the tab bar and the
+  navigation rail their chosen place in the highlight (a tablet's tab bar the icon beside its
+  name), menus and dialogs round cards with a hairline round them. The same sizes as Glass and
+  Gloss; `flatLook()` tells it apart; any scheme's colors. Picked in the Appearance settings
+  ("Harmony (flat)"), `setLook(lookHarmony)`, `RETRO_LOOK=harmony`; the Gallery's look picker
+  has it.
+- **Rounded shapes drawn quicker, in every look**: a corner's coverage is measured only near
+  its circle -- the pixels well inside or outside it are known --, for fills, frames and
+  shapes as narrow as their corners; the same pixels as before. A window of controls redrawn:
+  Glass 2.8 to 2.6 ms (dark 3.0 to 2.6, solid 2.9 to 2.4), Gloss 2.6 to 2.4 ms; Harmony 1.8 ms,
+  the 3.1 look 1.6 ms (docs/benchmarks.md).
+- **The photographers' plug-ins, built in** (`retroui/photolooks`):
+  - control points (`controlPoints`): a point put on the photo changes the brightness, the
+    contrast, the saturation and the warmth of the colors like the one under it, near it -- a
+    face, the sky -- with no mask to paint;
+  - the looks (`lookFn`): Detail Extractor, Tonal Contrast, Pro Contrast, Glamour Glow, Darken and
+    Lighten Center, a graduated filter, a polarizer, the Orton glow, day for night; put one over
+    another and kept as a recipe (`Recipe`, `recipeFn`, `recipeText`, `parseRecipe`, five that
+    come with it);
+  - black and white as the darkroom made it (`blackAndWhiteStudio`): a lens filter's color,
+    structure, grain by tone, sepia, selenium, cool or split toning, burned edges;
+  - film (`halation`, `lightLeak`, `filmDust`, `filmBorder`);
+  - luminosity masks (`luminosityMaskOf`): Lights, Darks and Midtones 1 to 5, the eleven zones.
+  What a filter places -- a center, a light, a frame -- it places in an area (`areaIn`), the same
+  in a dialog's preview of a piece of it as on the whole.
+- **Render, projections, effects** (`retroui/photorender`): an anamorphic flare, light rays,
+  bokeh with its iris's shape and the cat's eye, a dirty lens, chromatic aberration; a little
+  planet and a rabbit hole, a fisheye made flat, a panorama made a cube's faces, Droste's spiral,
+  water reflecting; a planet, a starfield and its nebula, fractals, a page curl, noise textures
+  (`perlin`, `fbm`, `worley`), a seamless tile; pixel sorting, low poly, comic ink, red-cyan 3D,
+  ASCII art; on a layer's shape -- type, a logo -- polished chrome, glass, fire, icicles, fur,
+  water drops, a motion trail, melting, shattering, burnt edges, crumpled paper (on a Smart
+  Object they stay changeable, as its smart filters).
+- **Path tools** (`retroui/vectorplus`): an open end carried on until it meets a path
+  (`extendToMeet`), a piece cut away between the paths crossing it (`trimBetween`), a point taken
+  out with the curve kept (`removePointKeepShape`), an arc on from an end (`tangentArcTo`), the
+  circle through three points (`circleThrough`); a shape slid until it touches another
+  (`slideUntilTouching`, exact); circles packed in a shape (`packCircles`) and a shape's copies
+  in them (`copiesInCircles`); a shape's colors adjusted as a photo's (`adjustShapeColors`,
+  `colorThrough`), a picture as a vector halftone (`vectorHalftone`); a texture live on a fill
+  (`textureFx`, `texturePattern`); a hand-drawn line steadied (`steadyStroke`).
+  `retroui/geopatterns`: ten-pointed and twelve-pointed stars, and the girih's rosettes.
+- **Layout**: a calendar (`retroui/calendarmaker`): a month's grid, Gregorian or Hijri, in
+  English or Arabic, the other calendar's dates small in each day, laid on a page as a few
+  layers that stay editable; citations and a bibliography (`retroui/citations`): BibTeX and RIS
+  read, cited in APA, MLA, Chicago, Harvard or IEEE, the titles in italics; a book as a
+  flipbook (`retroui/flipbook`): a web page whose pages turn, by arrows, clicks, swipes and keys,
+  one at a time on a phone, the other way for an Arabic book (`writeFlipbook`; a page at a time, the
+  window answering, `writeFlipbookPage` and `finishFlipbook`).
+- **Plug-ins and the presets of other programs**:
+  - photo filter plug-ins (.8bf, `retroui/pshost`): found and named on every system (their PiPL,
+    read by `retroui/peres` from the Windows file), run on Windows with their own dialog and
+    preview -- their settings kept for the next run;
+  - Filter Factory's plug-ins (.8bf) and files (.afs, .pff) read on every system and run as the
+    kit's own (`readFactoryFile`, `readParm`, `readAfs`; `loadPlugins` takes them);
+  - G'MIC's filters when `gmic` is installed (`retroui/gmicbridge`: `gmicFilters`, `runGmic`,
+    `gmicFn`);
+  - `retroui/otherpresets`: a raw developer's presets (.xmp) as `Develop` settings and adjustment
+    layers (the tone curve, the colors one by one, split toning, color grading); actions (.atn);
+    layer styles (.asl, `photofiles.layerStyleOf`); custom shapes (.csh); `photofx.parse3dl`
+    reads .3dl color tables, and `colorLookup` takes them as .cube's;
+  - `psd.readDescriptorAt` and `psd.readPatternsData` for files that keep descriptors and
+    patterns one after another.
+- **Retro Atelier 5.22**: Filter > Looks (the Looks Gallery, Control Points, the looks, Black &
+  White Studio), Film, Light and Lens, Projections, Generate, Creative and Shape Effects; Select >
+  Luminosity Masks; the Trim, Extend, Tangent Arc and Circle by 3 Points tools (four pixel icons
+  of their own, with their line twins: `pxTrimTool`, `pxExtendTool`, `pxTangentArc`,
+  `pxCircleThreePoints`); Layer > Smart
+  Paths (slide until touching, fill with circles or copies, a vector halftone, a shape's colors,
+  a live texture); the Delete Anchor Point tool keeps the curve (Alt: it does not); the Freeform
+  Pen's Steady; Layout > Calendar, Citations, Export Flipbook; Plugins > Plug-in Manager (a
+  folder of one's own, each plug-in on or off) and External Filters; Import Presets and Load
+  Actions take .xmp, .atn, .asl, .csh, .3dl. A usability task does them through its window
+  (`tests/drive/tasks/creative.txt`).
+- The usability tasks (`tests/drive/tasks.nim`): `file`, `nofile` and `filehas` wait as long as
+  `--timeout` says (5 seconds if not said) -- a flipbook written a page a frame.
+
 ## 0.89.0
 
 - **Safer with what comes from outside**:

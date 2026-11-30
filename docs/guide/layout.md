@@ -683,6 +683,65 @@ proc materialMuted*(): Color
 
 The muted gray of words on the glass material: its labels, a value's unit.
 
+## The Harmony look: flat, quick, in the scheme's colors
+
+`setLook(lookHarmony)` (or `uiLook = lookHarmony` before the app starts): each face one plain color -- no outline, light, shine or shadow, nothing blurred. Buttons are gray pills, their labels in the highlight (the default one the highlight, its label white); cards of rows are white on a light gray window; a switch, a check box, a radio button are the highlight when on, a ring when off; a chosen row a pale wash of the highlight; a page's bar its window's color, Back an arrow, the title after it. The newer looks' shapes and sizes, so an app changes look without anything moving -- and the quickest of the rounded looks to draw (docs/benchmarks.md). Its schemes are `HarmonyLight` and `HarmonyDark`; in any other scheme it takes that scheme's colors. A control of one's own: `flatLook()` says the look is on, `flatVeil()` is a button's or a field's face (the text's color, a little of it, over what is under it), `flatCard()` a card's, `flatInk()` a label in the highlight (lighter on a dark window).
+
+| Harmony | Harmony, dark |
+|---|---|
+| ![The Harmony look: flat, quick, in the scheme's colors: Harmony](../controls/harmony-harmony.png) | ![The Harmony look: flat, quick, in the scheme's colors: Harmony, dark](../controls/harmony-harmony-dark.png) |
+
+```nim
+var hWifi = true
+var hSync = false
+var hSeg = 0
+var hFind = ""
+
+discard searchBar(hFind, "Search", cancel = "")
+segmented(["Recent", "Browse", "Me"], hSeg)
+tableGroup "Downloads and updates":
+  discard tableRow("Auto-update apps", "Wi-Fi only", taChevron)
+  discard tableSwitch("Sync apps", hSync,
+                      subtitle = "Apps you install elsewhere, here too")
+  discard tableSwitch("Wi-Fi", hWifi)
+row:
+  discard button("Open", isDefault = true)
+  discard button("Install")
+```
+
+**API**
+
+```nim
+proc flatLook*(): bool {.inline.}
+```
+
+The controls drawn in the Harmony look now (`uiLook`; not with a high-contrast scheme): the
+newer looks' shapes (`glassLook`), each face one plain color -- no outline, light, shine or
+shadow, nothing blurred.
+
+```nim
+proc flatVeil*(pressed = false; hot = false): Color
+```
+
+Harmony: the face of a button, a field, a track -- the text's color, a little of it, over
+what it is on: a gray on a light window or card, a lighter gray on a dark one; more of it
+under the pointer and pressed.
+
+```nim
+proc flatCard*(nested = false): Color
+```
+
+Harmony: a card's color -- a group's, a tab's page: the scheme's field (white) on the
+window; on another card (`nested`) a shade of it toward the text, so it stands out of the
+one it is on; on a window as light as the field, a shade of the window.
+
+```nim
+proc flatInk*(): Color
+```
+
+Harmony: the color of a label in the highlight -- a button's, a chosen place's: the
+highlight, a little lighter on a dark window so it reads there.
+
 ## Forms and fields
 
 `form` lines up labels and their controls in two columns (0: the labels as wide as the longest). On a phone the label goes above its control.

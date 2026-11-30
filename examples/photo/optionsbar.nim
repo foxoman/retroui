@@ -697,6 +697,8 @@ proc optionsBar() =
           label "Curve Fit:"
           spin(freeCurveFit, 1, 10, w = dp(48))
           label "px"
+          label "Steady:"
+          popupSlider(penSteady, 0, 100, unit = "%")
           toolSeparator()
         elif penMode == 7:
           label "Alt+click a point: corner or smooth"

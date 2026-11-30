@@ -182,7 +182,9 @@ with the keyboard alone; `build/drive/tour --touch` as on a touch screen
 Export Driver Test writes a window's test: `retrokit drive 7000 - <
 app.drive`. `sh tests/drive/tasks.sh [APP...]` does what a person comes to
 Retro Files, Retro DNS, Retro Music, Retro Mail and Retro Atelier to do,
-through their windows (`tests/drive/tasks/APP.txt`; Retro Mail against
+through their windows (`tests/drive/tasks/APP.txt`; `creative` is Retro
+Atelier's looks, masks, smart paths, citations, plug-ins, calendar and
+flipbook; Retro Mail against
 `tests/imapmock.py`, which needs Python 3), the pictures of what failed in
 `build/tasks`. An AI agent drags too (`ui_drag`).
 
@@ -332,7 +334,9 @@ as there are cores: `sh tests/runall.sh`), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
 end of its own log), `nimble fuzz`,
 `sh tests/run32.sh` (as 32-bit programs: `apt install gcc-multilib` and
-the i386 X11 libraries), `sh tests/web/run.sh` (Playwright's Chromium),
+the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
+a plug-in of the kit's own built with MinGW and run under Wine --
+`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
 `sh tests/wayland/run.sh` (sway), `sh tests/kiosk/run.sh`,
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
 WebAssembly under Node), `python3 tools/returncheck.py` (no `return x`
@@ -1082,7 +1086,7 @@ environment of its own: `adb shell am start -n PACKAGE/org.retro.RetroActivity
 | `RETRO_ZOOM=2` | whole driver pixels per design pixel (1-4) |
 | `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors |
-| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `matte` or `gloss` |
+| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss` or `harmony` (`matte`: Glass) |
 | `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips |
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |

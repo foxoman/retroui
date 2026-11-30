@@ -97,7 +97,9 @@ let toolGroups = @[
     ti("Magic Eraser Tool", tEraser, pxMagicEraser, mvErase, 1),
     ti("Eraser Tool (Shapes)", tVector, pxEraserShapes, mvVector, 8),
     ti("Scissors Tool", tVector, pxCut, mvVector, 9),
-    ti("Knife Tool", tVector, pxKnifeTool, mvVector, 10)]),
+    ti("Knife Tool", tVector, pxKnifeTool, mvVector, 10),
+    ti("Trim Tool", tVector, pxTrimTool, mvVector, 72),
+    ti("Extend Tool", tVector, pxExtendTool, mvVector, 73)]),
   ToolGroup(name: "Gradient", key: 'G', items: @[
     ti("Gradient Tool", tGradient, pxGradient),
     ti("Paint Bucket Tool", tBucket, pxBucket),
@@ -123,7 +125,9 @@ let toolGroups = @[
     ti("Add Anchor Point Tool", tPen, pxPenAdd, mvPen, 2),
     ti("Delete Anchor Point Tool", tPen, pxPenRemove, mvPen, 3),
     ti("Convert Point Tool", tPen, pxConvertPoint, mvPen, 4),
-    ti("Corner Tool", tVector, pxCornerTool, mvVector, 58)]),
+    ti("Corner Tool", tVector, pxCornerTool, mvVector, 58),
+    ti("Tangent Arc Tool", tVector, pxTangentArc, mvVector, 74),
+    ti("Circle by 3 Points Tool", tVector, pxCircleThreePoints, mvVector, 75)]),
   ToolGroup(name: "Type", key: 'T', items: @[
     ti("Horizontal Type Tool", tType, pxTypeTool, mvType, 0),
     ti("Vertical Type Tool", tType, pxTypeVertical, mvType, 2),

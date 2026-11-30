@@ -312,7 +312,7 @@ proc lookOf(name: string; lk: UiLook; dark = false): Look =
       ui.theme = Classic, touch = true)
 
 let phoneLooks = @[lookOf("Gloss", lookGloss), lookOf("Glass", lookGlass),
-                   lookOf("Gloss, dark", lookGloss, true)]
+                   lookOf("Gloss, dark", lookGloss, true), lookOf("Harmony", lookHarmony)]
 
 proc schemeLook(name: string; lk: UiLook; t: Theme): Look =
   ## (a picture in one of the newer looks in another scheme: its bars in that scheme's colors)
@@ -665,6 +665,25 @@ do:
       discard button("Save", isDefault = true)
       discard button("Later")
 opts(looks = @[lookOf("Glass, dark", lookGlass, true), lookOf("Glass", lookGlass)])
+
+example("harmony", "The Harmony look: flat, quick, in the scheme's colors",
+        "`setLook(lookHarmony)` (or `uiLook = lookHarmony` before the app starts): each face one plain color -- no outline, light, shine or shadow, nothing blurred. Buttons are gray pills, their labels in the highlight (the default one the highlight, its label white); cards of rows are white on a light gray window; a switch, a check box, a radio button are the highlight when on, a ring when off; a chosen row a pale wash of the highlight; a page's bar its window's color, Back an arrow, the title after it. The newer looks' shapes and sizes, so an app changes look without anything moving -- and the quickest of the rounded looks to draw (docs/benchmarks.md). Its schemes are `HarmonyLight` and `HarmonyDark`; in any other scheme it takes that scheme's colors. A control of one's own: `flatLook()` says the look is on, `flatVeil()` is a button's or a field's face (the text's color, a little of it, over what is under it), `flatCard()` a card's, `flatInk()` a label in the highlight (lighter on a dark window).",
+        380, 330, ["lookHarmony", "flatLook", "flatVeil", "flatCard", "flatInk", "HarmonyLight", "HarmonyDark"], std3):
+  var hWifi = true
+  var hSync = false
+  var hSeg = 0
+  var hFind = ""
+do:
+  discard searchBar(hFind, "Search", cancel = "")
+  segmented(["Recent", "Browse", "Me"], hSeg)
+  tableGroup "Downloads and updates":
+    discard tableRow("Auto-update apps", "Wi-Fi only", taChevron)
+    discard tableSwitch("Sync apps", hSync, subtitle = "Apps you install elsewhere, here too")
+    discard tableSwitch("Wi-Fi", hWifi)
+  row:
+    discard button("Open", isDefault = true)
+    discard button("Install")
+opts(looks = @[lookOf("Harmony", lookHarmony), lookOf("Harmony, dark", lookHarmony, true)])
 
 example("form", "Forms and fields",
         "`form` lines up labels and their controls in two columns (0: the labels as wide as the longest). On a phone the label goes above its control.",

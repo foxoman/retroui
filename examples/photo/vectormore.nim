@@ -16,11 +16,11 @@ const vecMoreFirst = 19
 type VecFamily = tuple[name: string; first, last: int]
 import retroui/lorem
 
-const vecFamilies: array[17, VecFamily] = [
+const vecFamilies: array[18, VecFamily] = [
   ("Rotate", 19, 20), ("Scale", 21, 23), ("Free Transform", 24, 25), ("Warp", 26, 32), ("Blend", 33, 33),
   ("Live Paint", 34, 35), ("Symbol Sprayer", 36, 43), ("Graph", 44, 52), ("Print Tiling", 53, 53),
   ("Shaper", 54, 54), ("Page", 55, 55), ("Feather", 56, 57), ("Corner", 58, 60), ("Vector Crop", 61, 61),
-  ("Fill", 62, 64), ("Mesh Warp", 65, 66), ("Type", 67, 71)]
+  ("Fill", 62, 64), ("Mesh Warp", 65, 66), ("Type", 67, 71), ("Smart Paths", 72, 75)]
   ## (the tools shown together in the options bar)
 
 var
@@ -663,6 +663,7 @@ proc moreVectorEvents(dw: DocWin; ev: PhotoEvent): bool =
   let d = dw.doc
   let m = vecMode
   let rad = dw.pickRadius
+  if m in 72 .. 75: return dw.smartPathEvents(ev)      # (photo/smartpaths)
   case m
   of 19 .. 22:
     # Rotate, Reflect, Scale, Shear: about the reference point (a click sets it; Alt+click: the box)
@@ -1476,6 +1477,9 @@ proc moreVectorOverlay(dw: DocWin; ev: PhotoEvent) =
 
 proc moreVectorBar() =
   ## The options of these tools, after the icons of their family.
+  if vecMode in 72 .. 75:
+    smartPathHint()
+    return
   case vecMode
   of 19 .. 22:
     if vecMode == 21:

@@ -34,7 +34,9 @@ import retroui/[photo, photopaint, photofx, photoartistic, photohdr, otshape, tt
               liveeffects, photoseps, mathtype, flexlayout, vectormake, photorelight, mockups, designstyles,
               aiconnect, aichat, aiimage, comfyui, aivector, assistant, modelstore, nnet, vision, photopublish, flows, dastkhat, arabicfonts, fontfolders,
               imaging, report, canvas2d, markdown, textengine, textwidgets, parallel, files, photoanim, webp, screenexport, threed, dimensions, quran, fetch,
-              geopatterns, proctexture, photomore, jpeg, gltf]
+              geopatterns, proctexture, photomore, jpeg, gltf, photolooks, photorender, otherpresets, pshost,
+              gmicbridge, vectorplus, calendarmaker, citations, flipbook, hijri]
+from retroui/psd import PsdValue, PsdKind, `[]`, num, enumValue
 {.push warning[UnusedImport]: off.}
 import retroui/photodeep   # (imported for what it sets up: filters, flattening and gradients at 16 and 32 bits)
 {.pop.}
@@ -42,7 +44,7 @@ import retroui/photodeep   # (imported for what it sets up: filters, flattening 
 const
   AppName = "Retro Atelier"         # (Retro Photo until 5.0)
   AppData = "Retro Photo"           # (its settings and files stay where they were: the name they are kept under)
-  AppVersion = "5.21.0"
+  AppVersion = "5.22.0"
 const filesWhy = AppName & " opens and saves your pictures (the Pictures and DCIM folders). " &
                  "Without the access it keeps them in its own folder."
 
@@ -315,6 +317,7 @@ var
   bgEraseLimits = 1              ## ... Discontiguous, Contiguous, Find Edges
   bgEraseProtect = false         ## ... Protect Foreground Color
   freeCurveFit = 2               ## the Freeform Pen's Curve Fit, pixels
+  penSteady = 0                  ## ... how much the line drawn is steadied, % (0.90)
   curvCorners: seq[bool]         ## the Curvature Pen: which points of the subpath drawn are corners
   penBendT: float                ## (a curve dragged by itself: where on its segment it was grabbed)
   magicTol = 32                  ## the Magic Eraser's Tolerance
@@ -497,6 +500,22 @@ proc ccDialogs()
 # (2026's photo additions: photo/extras)
 proc extrasDialogs()
 proc extrasCommand(name: string): bool
+# (5.22's looks, render filters and plug-ins: photo/creative, photo/pluginhost)
+proc creativeDialogs()
+proc creativeCommand(name: string): bool
+proc creativeMenus(modern: bool)
+proc pluginHostMenu(modern: bool)
+proc pluginOn(name: string): bool
+proc importOtherPreset(path, data: string): bool
+proc pluginDialogs()
+proc pluginCommand(name: string): bool
+proc smartPathEvents(dw: DocWin; ev: PhotoEvent): bool
+proc smartPathHint()
+proc vectorPlusMenu(modern: bool)
+proc smartPathDialogs()
+proc smartPathCommand(name: string): bool
+proc layoutPlusDialogs()
+proc layoutPlusCommand(name: string): bool
 # (artboards: photo/artboards)
 proc artboardsCommand(name: string): bool
 # (books: photo/book)
@@ -1684,7 +1703,9 @@ const
                   "Scatter Graph", "Pie Graph", "Radar Graph", "Print Tiling", "Shaper", "Page", "Gradient Feather",
                   "Color Theme", "Corner", "Point Transform", "Contour", "Vector Crop", "Transparency", "Fill", "Area",
                   "Mesh Warp", "Deform", "Touch Type", "Area Type", "Type on a Path", "Vertical Area Type",
-                  "Vertical Type on a Path"]
+                  "Vertical Type on a Path",
+                  # (photo/smartpaths: 72 on)
+                  "Trim", "Extend", "Tangent Arc", "Circle by 3 Points"]
   vecToolGlyphs = [pxGroupSelect, pxMagicWandShapes, pxLassoPoints, pxBrushVector, pxPaint, pxSmooth, pxPathEraser,
                    pxJoin, pxEraserShapes, pxCut, pxKnifeTool, pxWidthTool, pxMeshTool, pxPerspSelect,
                    pxShapeBuilder, pxColumns, pxInbox, pxPaste, pxDimensionTool, pxRotateTool, pxSymmetry,
@@ -1695,7 +1716,8 @@ const
                    pxChartLine, pxChartArea, pxChartScatter, pxPieChart, pxChartRadar, pxPrint, pxShaper, pxPageTool,
                    pxGradientFeather, pxColorThemes, pxCornerTool, pxPointTransform, pxContour, pxVectorCrop,
                    pxGradLinear, pxGradRadial, pxAreaTool, pxMeshWarp, pxDeform, pxTouchType, pxTypeArea, pxTypePath,
-                   pxTypeAreaVertical, pxTypePathVertical]
+                   pxTypeAreaVertical, pxTypePathVertical, pxTrimTool, pxExtendTool, pxTangentArc,
+                   pxCircleThreePoints]
 
 proc toolName(t: Tool): string =
   case t
@@ -3540,7 +3562,9 @@ proc pressOn(dw: DocWin; ev: PhotoEvent) =
       if has:
         let h = d.paths[d.curPath].hitPoint(ev.x, ev.y, radius, handles = false)
         if h.sub >= 0:
-          d.paths[d.curPath].deletePoint(h.sub, h.i)
+          # (the curve kept through where the point was; Alt: the point simply taken out)
+          if ev.alt: d.paths[d.curPath].deletePoint(h.sub, h.i)
+          else: d.paths[d.curPath] = removePointKeepShape(d.paths[d.curPath], h.sub, h.i)
           penChanged = true
     of 4:
       if has:
@@ -4343,7 +4367,8 @@ proc releaseOn(ev: PhotoEvent) =
         let (sx0, sy0) = dw.view.toScreen(d, drag.pts[0][0], drag.pts[0][1])
         let (sx1, sy1) = dw.view.toScreen(d, drag.pts[^1][0], drag.pts[^1][1])
         let closed = drag.pts.len > 4 and abs(sx0 - sx1) <= dp(6) and abs(sy0 - sy1) <= dp(6)
-        let sub = fitPath(drag.pts, freeCurveFit.float, closed)
+        # (the line steadied first, as much as Steady says: then fitted with curves)
+        let sub = fitPath(steadyStroke(drag.pts, penSteady.float), freeCurveFit.float, closed)
         if sub.pts.len >= 2:
           d.paths[d.curPath].subs.add sub
           inc d.ver
@@ -5285,6 +5310,8 @@ include photo/newdoc
 include photo/recovery
 include photo/presetfiles
 include photo/prefs
+proc actionsOfAtn(data: string): tuple[actions: seq[Action]; skipped: seq[string]]
+proc actionsNote(got: tuple[actions: seq[Action]; skipped: seq[string]]): string
 include photo/pro
 include photo/combine
 include photo/smartobj
@@ -5348,6 +5375,10 @@ include photo/ccfeatures
 include photo/filemore
 include photo/aimore
 include photo/extras
+include photo/creative
+include photo/pluginhost
+include photo/smartpaths
+include photo/layoutplus
 
 # ---- the window -----------------------------------------------------------------------------------
 
@@ -5669,6 +5700,8 @@ proc setup() =
   initSwatches()
   initFilters()
   initPlugins()
+  initCreativeFilters()
+  initPluginHost()
   scratch = newDoc(200, 64, white)
 
 proc saveWatch() =

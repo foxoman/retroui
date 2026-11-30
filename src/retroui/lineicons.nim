@@ -334,5 +334,9 @@ const lineTwins* = [
   (321, "\u{F0558}", 0x000000'u32),  # BlendTool
   (322, "\u{F01A2}", 0x000000'u32),  # ArtboardTool
   (323, "\u{F09FB}", 0x000000'u32),  # KnifeTool
+  (324, "\u{F055A}", 0x000000'u32),  # TrimTool
+  (325, "\u{F0441}", 0x000000'u32),  # ExtendTool
+  (326, "\u{F0559}", 0x000000'u32),  # TangentArc
+  (327, "\u{F0556}", 0x000000'u32),  # CircleThreePoints
 ]
   ## (pixel icon, its line twin, its own color -- 0: the text's)

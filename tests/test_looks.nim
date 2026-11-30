@@ -234,7 +234,7 @@ proc contrast(a, b: Color): float =
   let (x, y) = (lum(a), lum(b))
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
-doAssert builtinThemes.len == 37
+doAssert builtinThemes.len == 39
 var names: seq[string]
 for (name, t) in builtinThemes:
   doAssert name notin names, name
@@ -252,12 +252,12 @@ for (name, t) in builtinThemes:
   doAssert goodColor() != badColor() and warnColor() != infoColor()
 for want in ["Notes", "Snow", "Mint", "Sky", "Blossom", "Lavender", "Sunset", "Graphite", "Dusk", "Night Notes",
              "Glass Light", "Glass Dark", "Gloss Light", "Gloss Dark", "Gloss Onyx",
-             "Cheddar", "Twilight", "Tangerine", "Sage"]:
+             "Harmony Light", "Harmony Dark", "Cheddar", "Twilight", "Tangerine", "Sage"]:
   doAssert want in names, want
 ui.theme = before
 
 # ---- the Glass look: rounded, see-through, the highlight on what is on; every scheme; not the high
-# contrast ones. Gloss the same, with its own schemes ------------------------------------
+# contrast ones. Gloss and Harmony the same, with their own schemes ------------------------------
 
 var gb, gc, gs: Rect
 var gOn = true
@@ -269,7 +269,7 @@ view = proc () =
   gc = ui.lastRect
   toggle("Switch", gSw)
   gs = ui.lastRect
-for look in [lookGlass, lookGloss]:
+for look in [lookGlass, lookGloss, lookHarmony]:
   let (ownLight, ownDark) = lookSchemes(look)
   doAssert ownLight != ownDark and ownLight.window != Classic.window
   for (t, want) in [(ownLight, true), (ownDark, true), (Emerald, true), (HighContrast, false)]:
@@ -279,6 +279,7 @@ for look in [lookGlass, lookGloss]:
     run(3)
     doAssert glassLook() == want
     doAssert glossLook() == (want and look == lookGloss)
+    doAssert flatLook() == (want and look == lookHarmony)
     let corner = px(gb.x, gb.y)
     let win = (uint32(t.window.r) shl 16) or (uint32(t.window.g) shl 8) or uint32(t.window.b)
     # (Gloss on a light window: its pinstripes, a shade lighter than it -- `glossPinstripes`)
@@ -395,6 +396,41 @@ proc star(on: var bool; label: string): bool {.discardable.} =
   disc(float(r.x + r.w div 2), float(r.y + r.h div 2), float(r.w) / 2 - 3, c)
   if hit.focused: focusDots(inset(r, 2))     # 3.1's dotted rectangle (the ring is the kit's)
   accessNode(arCheckBox, label, id = id, r = r, states = (if on: {asChecked} else: {}))
+
+# ---- Harmony: flat -- a button a veil of the text's color over the window, a card the field's
+# white, a page's bar the window's own color, nothing under a menu but a hairline ------------------
+
+block harmony:
+  let was = ui.theme
+  uiLook = lookHarmony
+  ui.theme = HarmonyLight
+  var hb, hcard, hbar: Rect
+  var hOn = false
+  view = proc () =
+    discard navBar("Settings", back = "Me")
+    hbar = ui.lastRect
+    button("Install")
+    hb = ui.lastRect
+    tableGroup "Content":
+      discard tableSwitch("Sync apps", hOn)
+      hcard = ui.lastRect
+  invalidate()
+  run(3)
+  doAssert flatLook() and phoneLook()
+  proc near(a: uint32; c: Color; tol = 3): bool =
+    abs(int((a shr 16) and 255) - int(c.r)) <= tol and abs(int((a shr 8) and 255) - int(c.g)) <= tol and
+      abs(int(a and 255) - int(c.b)) <= tol
+  let t = HarmonyLight
+  # (the veil: the text's color, 15 of 255, over the window)
+  let veil = mixColor(t.window, t.text, 15 / 255)
+  doAssert near(px(hb.x + 4, hb.y + hb.h div 2), veil), "Harmony: a button's face, a veil over the window"
+  doAssert near(px(hbar.x + hbar.w div 2, hbar.y + 2), t.window), "Harmony: the bar the window's own color"
+  doAssert near(px(hcard.x + hcard.w div 2, hcard.y + 3), t.field), "Harmony: a card of the field's white"
+  doAssert near(px(hb.x, hb.y), t.window), "Harmony: a button's corner rounded off"
+  uiLook = lookClassic
+  ui.theme = was
+  invalidate()
+  run(2)
 
 var heightCm = 175
 var changed = 0

@@ -157,9 +157,9 @@ In the newer looks:
 |---|---|
 | ![slider, progress: Gloss](../controls/slider-gloss.png) | ![slider, progress: Glass](../controls/slider-glass.png) |
 
-| Gloss, dark |
-|---|
-| ![slider, progress: Gloss, dark](../controls/slider-gloss-dark.png) |
+| Gloss, dark | Harmony |
+|---|---|
+| ![slider, progress: Gloss, dark](../controls/slider-gloss-dark.png) | ![slider, progress: Harmony](../controls/slider-harmony.png) |
 
 ```nim
 var volume = 40
