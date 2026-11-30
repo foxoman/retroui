@@ -386,6 +386,31 @@ var systemRelays* = SystemRelays(
 
 proc dataDir*(app: string): string = systemRelays.dataDir(app)
   ## A folder only this app writes to, created on demand.
+
+when defined(posix) and not defined(wasm) and not defined(js):
+  from std/posix import Stat, lstat, getuid, mkdir, S_ISDIR, S_ISLNK, Mode
+
+proc privateTempDir*(name: string): string =
+  ## A folder among the temporary ones, `name`'s, that only this user reaches, created on demand
+  ## (0.89): on Linux and macOS /tmp/`name`-`uid`, made for the user alone -- one someone else
+  ## made first, a link, or one open to others is not used: another beside it is. Elsewhere the
+  ## temporary folder is the user's own already (Windows', a phone app's).
+  when defined(posix) and not defined(wasm) and not defined(js):
+    let uid = getuid()
+    var tries = 0
+    while tries < 8:
+      let dir = getTempDir() / (name & "-" & $uid & (if tries > 0: "-" & $tries else: ""))
+      var st: Stat
+      if lstat(dir.cstring, st) == 0:
+        if not S_ISLNK(st.st_mode) and S_ISDIR(st.st_mode) and st.st_uid == uid and
+           (int(st.st_mode) and 0o077) == 0:
+          return dir
+      elif mkdir(dir.cstring, Mode(0o700)) == 0:
+        return dir
+      inc tries
+    getTempDir() / (name & "-" & $uid & "-" & $epochTime().int)   # (made by the caller)
+  else:
+    getTempDir() / name
 proc openUrl*(url: string): bool {.discardable.} = systemRelays.openUrl(url)
   ## Opens `url` (https:, mailto:, a file) with the system's handler.
 proc platformName*(): string = systemRelays.platform()
@@ -643,12 +668,29 @@ var
   placeLine, placePath: string   ## (the place last noted, and where it goes)
   placeWritten: float            ## (when it was last written: a window dragged is noted often)
   placeAtExit: bool
+  placeKept: array[4224, char]   ## (the same in plain memory, path then line, each ended by a 0:
+                                 ## as the program ends its strings are let go of before the
+                                 ## procs run that it asked to run then -- the place is written
+                                 ## from this)
 
 proc writePlace() {.noconv.} =
-  if placePath.len == 0 or placeLine.len == 0: return
-  try: writeFile(placePath, placeLine)
+  if placeKept[0] == '\0': return
+  let path = $cast[cstring](addr placeKept[0])
+  let line = $cast[cstring](addr placeKept[path.len + 1])
+  if line.len == 0: return
+  try: writeFile(path, line)
   except CatchableError: discard
   placeWritten = epochTime()
+
+proc keepPlaced() =
+  ## (`placePath` and `placeLine` into `placeKept`; nothing kept when they don't fit)
+  if placePath.len + placeLine.len + 2 > placeKept.len:
+    placeKept[0] = '\0'
+    return
+  for i, c in placePath: placeKept[i] = c
+  placeKept[placePath.len] = '\0'
+  for i, c in placeLine: placeKept[placePath.len + 1 + i] = c
+  placeKept[placePath.len + 1 + placeLine.len] = '\0'
 
 proc keepWindowPlace*(x, y, w, h, askedW, askedH: int) =
   ## Writes where the window is now ($RETRO_WINDOW_STATE; nothing when it
@@ -661,6 +703,7 @@ proc keepWindowPlace*(x, y, w, h, askedW, askedH: int) =
   if line == placeLine and path == placePath: return
   placeLine = line
   placePath = path
+  keepPlaced()
   if not placeAtExit:
     placeAtExit = true
     addExitProc(writePlace)
