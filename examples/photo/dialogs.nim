@@ -2287,7 +2287,7 @@ proc initFilters() =
   initMoreFilters()
   defFilter("Blur", @[], proc (v: seq[float]): FilterFn = blur(), proc (v: seq[float]): int = 4)
   defFilter("Blur More", @[], proc (v: seq[float]): FilterFn = blurMore(), proc (v: seq[float]): int = 8)
-  defFilter("Gaussian Blur", @[num("Radius:", 0.1, 250, 1.0, "pixels", 1)],
+  defFilter("Gaussian Blur", @[num("Radius:", 0.1, 1000, 1.0, "pixels", 1)],
             proc (v: seq[float]): FilterFn = gaussianBlur(v[0]),
             proc (v: seq[float]): int = int(v[0] * 2) + 4)
   defFilter("Motion Blur", @[num("Angle:", -90, 90, 0, "°"), num("Distance:", 1, 999, 10, "pixels")],
@@ -2315,7 +2315,7 @@ proc initFilters() =
                            pick("", ["Color", "Monochromatic"])],
             proc (v: seq[float]): FilterFn = addNoise(int(v[0]), v[1] > 0.5, v[2] > 0.5))
   defFilter("Despeckle", @[], proc (v: seq[float]): FilterFn = despeckle(), proc (v: seq[float]): int = 2)
-  defFilter("Dust & Scratches", @[num("Radius:", 1, 16, 1, "pixels"), num("Threshold:", 0, 255, 0, "levels")],
+  defFilter("Dust & Scratches", @[num("Radius:", 1, 100, 1, "pixels"), num("Threshold:", 0, 255, 0, "levels")],
             proc (v: seq[float]): FilterFn = dustAndScratches(int(v[0]), int(v[1])),
             proc (v: seq[float]): int = int(v[0]) + 1)
   defFilter("Reduce Noise", @[num("Strength:", 0, 100, 50), num("Reduce Color Noise:", 0, 100, 45, "%"),
@@ -2324,7 +2324,7 @@ proc initFilters() =
               let (a, b, c) = (int(v[0]), int(v[1]), int(v[2]))
               result = proc (src: Img; inner: Rect): Img = detailImg(src, a, b, c),
             proc (v: seq[float]): int = 12)
-  defFilter("Median", @[num("Radius:", 1, 16, 1, "pixels")],
+  defFilter("Median", @[num("Radius:", 1, 100, 1, "pixels")],
             proc (v: seq[float]): FilterFn = median(int(v[0])), proc (v: seq[float]): int = int(v[0]) + 1)
   defFilter("Color Halftone", @[num("Max. Radius:", 4, 127, 8, "pixels")],
             proc (v: seq[float]): FilterFn = colorHalftone(int(v[0])), proc (v: seq[float]): int = int(v[0]) * 2)
@@ -2332,9 +2332,9 @@ proc initFilters() =
             proc (v: seq[float]): FilterFn = crystallize(int(v[0])))
   defFilter("Facet", @[], proc (v: seq[float]): FilterFn = facet(), proc (v: seq[float]): int = 4)
   defFilter("Fragment", @[], proc (v: seq[float]): FilterFn = fragment(), proc (v: seq[float]): int = 5)
-  defFilter("Mezzotint", @[pick("Type:", ["Fine Dots", "Short Lines", "Long Strokes"])],
-            proc (v: seq[float]): FilterFn = mezzotint(int(v[0])))
-  defFilter("Mosaic", @[num("Cell Size:", 2, 64, 8, "pixels")],
+  defFilter("Mezzotint", @[pick("Type:", MezzotintTypes)],
+            proc (v: seq[float]): FilterFn = mezzotintType(int(v[0])))
+  defFilter("Mosaic", @[num("Cell Size:", 2, 200, 8, "pixels")],
             proc (v: seq[float]): FilterFn = mosaic(int(v[0])))
   defFilter("Pointillize", @[num("Cell Size:", 3, 300, 5)],
             proc (v: seq[float]): FilterFn = pointillize(int(v[0]), bg))
@@ -2349,13 +2349,13 @@ proc initFilters() =
   defFilter("Sharpen", @[], proc (v: seq[float]): FilterFn = sharpen(), proc (v: seq[float]): int = 4)
   defFilter("Sharpen Edges", @[], proc (v: seq[float]): FilterFn = sharpenEdges(), proc (v: seq[float]): int = 4)
   defFilter("Sharpen More", @[], proc (v: seq[float]): FilterFn = sharpenMore(), proc (v: seq[float]): int = 4)
-  defFilter("Unsharp Mask", @[num("Amount:", 1, 500, 50, "%"), num("Radius:", 0.1, 250, 1.0, "pixels", 1),
+  defFilter("Unsharp Mask", @[num("Amount:", 1, 500, 50, "%"), num("Radius:", 0.1, 1000, 1.0, "pixels", 1),
                               num("Threshold:", 0, 255, 0, "levels")],
             proc (v: seq[float]): FilterFn = unsharpMask(int(v[0]), v[1], int(v[2])),
             proc (v: seq[float]): int = int(v[1] * 2) + 4)
-  defFilter("Diffuse", @[pick("Mode:", ["Normal", "Darken Only", "Lighten Only"])],
+  defFilter("Diffuse", @[pick("Mode:", ["Normal", "Darken Only", "Lighten Only", "Anisotropic"])],
             proc (v: seq[float]): FilterFn = diffuse(int(v[0])), proc (v: seq[float]): int = 2)
-  defFilter("Emboss", @[num("Angle:", -180, 180, 135, "°"), num("Height:", 1, 10, 3, "pixels"),
+  defFilter("Emboss", @[num("Angle:", -180, 180, 135, "°"), num("Height:", 1, 100, 3, "pixels"),
                         num("Amount:", 1, 500, 100, "%")],
             proc (v: seq[float]): FilterFn = emboss(v[0], int(v[1]), int(v[2])),
             proc (v: seq[float]): int = int(v[1]) + 2)
@@ -2371,8 +2371,9 @@ proc initFilters() =
             proc (v: seq[float]): FilterFn = tiles(int(v[0]), int(v[1]), bg))
   defFilter("Trace Contour", @[num("Level:", 0, 255, 128), pick("Edge:", ["Lower", "Upper"])],
             proc (v: seq[float]): FilterFn = traceContour(int(v[0]), v[1] > 0.5), proc (v: seq[float]): int = 2)
-  defFilter("Wind", @[pick("Method:", ["Wind", "Blast"]), pick("Direction:", ["From the Right", "From the Left"])],
-            proc (v: seq[float]): FilterFn = wind(v[0] > 0.5, v[1] > 0.5))
+  defFilter("Wind", @[pick("Method:", ["Wind", "Blast", "Stagger"]),
+                      pick("Direction:", ["From the Right", "From the Left"])],
+            proc (v: seq[float]): FilterFn = wind(v[0] > 0.5 and v[0] < 1.5, v[1] > 0.5, stagger = v[0] > 1.5))
   defFilter("De-Interlace", @[pick("Eliminate:", ["Odd Fields", "Even Fields"]),
                               pick("Create New Fields by:", ["Duplication", "Interpolation"], 1)],
             proc (v: seq[float]): FilterFn = deInterlace(v[0] < 0.5, v[1] > 0.5), proc (v: seq[float]): int = 2)
@@ -2383,11 +2384,11 @@ proc initFilters() =
   defFilter("Skin Smoothing", @[num("Blur:", 1, 30, 8, "pixels"), num("Smoothness:", 0, 100, 60, "%")],
             proc (v: seq[float]): FilterFn = skinSmoothing(int(v[0]), int(v[1])),
             proc (v: seq[float]): int = int(v[0]) * 3 + 4)
-  defFilter("High Pass", @[num("Radius:", 0.1, 250, 10, "pixels", 1)],
+  defFilter("High Pass", @[num("Radius:", 0.1, 1000, 10, "pixels", 1)],
             proc (v: seq[float]): FilterFn = highPass(v[0]), proc (v: seq[float]): int = int(v[0] * 2) + 4)
-  defFilter("Maximum", @[num("Radius:", 1, 10, 1, "pixels")],
+  defFilter("Maximum", @[num("Radius:", 1, 500, 1, "pixels")],
             proc (v: seq[float]): FilterFn = maximum(int(v[0])), proc (v: seq[float]): int = int(v[0]) + 1)
-  defFilter("Minimum", @[num("Radius:", 1, 10, 1, "pixels")],
+  defFilter("Minimum", @[num("Radius:", 1, 500, 1, "pixels")],
             proc (v: seq[float]): FilterFn = minimum(int(v[0])), proc (v: seq[float]): int = int(v[0]) + 1)
   defFilter("Offset", @[num("Horizontal:", -30000, 30000, 0, "pixels right"),
                         num("Vertical:", -30000, 30000, 0, "pixels down"),

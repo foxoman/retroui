@@ -4,7 +4,7 @@
 
 ## Themes
 
-Thirty-six color schemes come with the kit (`builtinThemes`): Classic,
+Thirty-seven color schemes come with the kit (`builtinThemes`): Classic,
 Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
 High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
 Green Screen -- ten made for a phone's screen, from white to dark:
@@ -14,8 +14,8 @@ colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
 light and a dark one for each of the looks: Glass and Gloss (shown
 here in their looks), and Gloss Onyx -- and three more in two or three
 colours each: Cheddar (cheddar, iron-ore red and pine green), Twilight
-(violet carmine and a meadow teal) and Tangerine (tangerine and sailor
-blue). Gloss draws its bars, its blue parts and its
+(violet carmine and a meadow teal), Tangerine (tangerine and sailor
+blue) and Sage (sage with honey oak). Gloss draws its bars, its blue parts and its
 popovers in the hue of the scheme's highlight, so any scheme colors it.
 Set one
 with `ui.theme = Ocean` or `app`'s `theme`, or let the user pick it in
@@ -95,6 +95,10 @@ the window, the fields, the buttons and the highlight (4.5 to 1 or more).
 |---|---|
 | ![Themes: Twilight](../controls/themes-twilight.png) | ![Themes: Tangerine](../controls/themes-tangerine.png) |
 
+| Sage |
+|---|
+| ![Themes: Sage](../controls/themes-sage.png) |
+
 ## A look of your own
 
 A control takes what makes it look different as options, so a window with
@@ -126,7 +130,7 @@ screen readers, right-to-left and the phone's sizes stay as they are:
 What no option gives is drawn on a `canvas` -- and made a control with
 `interact` when it is pressed ("Your own control", in the tutorials).
 [docs/customizing.md](../customizing.md) goes through all of it with BMI
-Studio (`examples/bmi.nim`), a window made this way.
+Studio (`examples/bmi.nim`), a window made this way: the Glass look, nothing drawn by hand.
 
 ## Dark mode
 

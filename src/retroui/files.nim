@@ -20,6 +20,8 @@
 import std/[os, times, strutils, algorithm, monotimes]
 import gfx, icons, business, zip, tar, docfs, core, digest
 import std/tables
+when compileOption("threads") and not defined(wasm):
+  import std/[typedthreads, cpuinfo]
 from uirelays/services import dataDir
 
 when defined(windows):
@@ -300,33 +302,39 @@ when XattrTags:
   var cErrno {.importc: "errno", header: "<errno.h>".}: cint
   const NoAttr = when defined(macosx): 93 else: 61       # ENOATTR, ENODATA: none set
 
-proc systemTagNames(path: string): tuple[kept: bool; names: seq[string]] =
-  ## (the tags the system keeps with `path`, as they are written -- the Finder's "Red\n6" --;
-  ## `kept` false where it keeps none: another system, a disk that cannot)
+proc systemTagRaw(path: string): tuple[kept: bool; raw: string] =
+  ## (the system's tags of `path` as it keeps them; `kept` false where it keeps none: another
+  ## system, a disk that cannot)
   when XattrTags:
     if isDocPath(path): return
     # (a listing asks this of every file: most have none -- no string made for them)
     var small: array[256, char]
     var n = getX(path, addr small[0], small.len)
-    var buf = ""
     if n < 0:
-      if cErrno == NoAttr: return (true, @[])
+      if cErrno == NoAttr: return (true, "")
       if cErrno != 34: return                # (ERANGE: more than there was room for)
       n = getX(path, nil, 0)                 # (how much there is)
       if n <= 0: return
-      buf = newString(n)
-      n = getX(path, addr buf[0], n)
+      var raw = newString(n)
+      n = getX(path, addr raw[0], n)
       if n < 0: return
-      buf.setLen(n)
+      raw.setLen(n)
+      result.raw = move raw
     elif n > 0:
-      buf = newString(n)
-      copyMem(addr buf[0], addr small[0], n)
+      result.raw = newString(n)
+      copyMem(addr result.raw[0], addr small[0], n)
     result.kept = true
-    when defined(macosx): result.names = bplistStrings(buf)
-    else:
-      for x in buf.split(','):
-        if x.strip.len > 0: result.names.add x.strip
   else: discard
+
+proc systemTagNames(path: string): tuple[kept: bool; names: seq[string]] =
+  ## (the tags the system keeps with `path`, as they are written -- the Finder's "Red\n6")
+  let (kept, raw) = systemTagRaw(path)
+  result.kept = kept
+  if raw.len == 0: return
+  when defined(macosx): result.names = bplistStrings(raw)
+  else:
+    for x in raw.split(','):
+      if x.strip.len > 0: result.names.add x.strip
 
 proc tagOfName(name: string): tuple[ok: bool; tag: FileTag] =
   ## (one of the seven: by the Finder's number after its name -- in any language --, or by name)
@@ -450,6 +458,16 @@ proc taggedFiles*(tag: FileTag): seq[string] =
       else: tagList.del p
     writeTagList()
   result.sort(proc (a, b: string): int = cmpIgnoreCase(a.extractFilename, b.extractFilename))
+
+proc copyFileTags*(src, dst: string) =
+  ## The colour tags of `src` given to `dst`, a copy of it: with the file where the system keeps
+  ## them (as they are, the user's own tags too) and in the kit's list. A copy job does it for each
+  ## file and folder it copies. On the window's thread.
+  when XattrTags:
+    let (kept, raw) = systemTagRaw(src)
+    if kept and raw.len > 0 and not isDocPath(dst): discard setX(dst, raw)
+  let l = listedTags(src)
+  if l != {}: noteFileTags(dst, l)
 
 proc moveFileTags*(src, dst: string) =
   ## The kit's list follows a file or folder moved or renamed from `src` to `dst` (the system's
@@ -1109,8 +1127,22 @@ type
     began*: MonoTime             ## when it started (for its speed)
     verify*: bool                ## copy: each file read back after it is written and compared
                                  ## with what was read (CRC-32); one that differs is removed and
-                                 ## named in `errors`. The system may answer from its cache
+                                 ## named in `errors`. Read from the disk on Linux and Android (the
+                                 ## system's cached pages dropped); elsewhere the system may
+                                 ## answer from its memory
     verified*: int               ## ... the files read back the same
+    journal*: bool               ## copy, move: kept in a journal while it runs, so one cut short
+                                 ## -- the app closed, the device off -- can go on
+                                 ## (`interruptedJobs`, `resumeJob`)
+    resume*: bool                ## going on with a job cut short: a file already there with the
+                                 ## same size and date is left as it is, one half copied is copied
+                                 ## again, a source already moved is passed by
+    parallel*: bool = true       ## copy: many small files at once on worker threads (where there
+                                 ## are threads; not with `verify`)
+    journalPath: string
+    batch: pointer               ## (small files being copied on worker threads)
+    batchAt, batchEnd: int
+    batchBase: int64
     scan: seq[tuple[src, dst: string]]
     steps: seq[Step]
     at: int
@@ -1148,9 +1180,14 @@ proc closeCopy(j: FileJob; removePartial: bool) =
     if removePartial and j.at < j.steps.len:
       try: removeFile(j.steps[j.at].dst) except OSError: discard
 
+proc stopBatch(j: FileJob)
+proc endJournal(j: FileJob)
+
 proc cancel*(j: FileJob) =
   ## Stops the job; a half-copied file is removed.
+  j.stopBatch()
   j.closeCopy(true)
+  j.endJournal()
   j.state = jsCancelled
 
 proc resolve*(j: FileJob; choice: Conflict; forAll = false) =
@@ -1302,10 +1339,28 @@ proc plan(j: FileJob; deadline: MonoTime): bool =
   j.totalItems = j.steps.len
   true
 
+when (defined(linux) or defined(android)) and not defined(wasm):
+  from std/posix import posix_fadvise, fsync, POSIX_FADV_DONTNEED, O_RDONLY, Off
+  proc cOpen(path: cstring; flags: cint): cint {.importc: "open", header: "<fcntl.h>", varargs.}
+  proc cClose(fd: cint): cint {.importc: "close", header: "<unistd.h>".}
+
+proc dropCached(path: string) =
+  ## (a file just written, out of the system's memory: read back, it is read from the disk --
+  ## Linux, Android; elsewhere the system may still answer from its memory)
+  when (defined(linux) or defined(android)) and not defined(wasm):
+    if isDocPath(path): return
+    let fd = cOpen(path.cstring, O_RDONLY)
+    if fd < 0: return
+    discard fsync(fd)                        # (written out first: what is not cannot be dropped)
+    discard posix_fadvise(fd, Off(0), Off(0), POSIX_FADV_DONTNEED)
+    discard cClose(fd)
+  else: discard
+
 proc checkChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
-  ## (`verify`) Reads the copy back 1 MB at a time; true when it read the same. One that differs
-  ## is removed and raises.
+  ## (`verify`) Reads the copy back 1 MB at a time -- from the disk, its cached pages dropped first
+  ## (Linux, Android) --; true when it read the same. One that differs is removed and raises.
   if not j.checking.open:
+    dropCached(s.dst)
     j.checking.f = vOpen(s.dst, fmRead)
     j.checking.open = true
     j.checking.sum = initHasher({hkCrc32})
@@ -1357,20 +1412,259 @@ proc copyChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
 
 proc taken(p: string): bool = vExists(p)
 
+# ---- many small files at once ------------------------------------------------------
+
+when compileOption("threads") and not defined(wasm):
+  type
+    SmallItem = object
+      src, dst: cstring
+      size: int64
+      failed: bool
+      err: array[160, char]
+    SmallBatch = object
+      items: ptr UncheckedArray[SmallItem]
+      n, workers: int
+      next, finished: int
+      bytes: int64
+      stop: bool
+      ths: array[8, Thread[ptr SmallBatch]]
+
+  proc copySmall(src, dst: string; buf: var string) =
+    var f, g: File
+    if not open(f, src, fmRead): raise newException(IOError, "cannot read it")
+    try:
+      if not open(g, dst, fmWrite): raise newException(IOError, "cannot write " & dst)
+      try:
+        while true:
+          let n = f.readBuffer(addr buf[0], buf.len)
+          if n > 0 and g.writeBuffer(addr buf[0], n) != n:
+            raise newException(IOError, "the disk is full")
+          if n < buf.len: break
+      finally: g.close()
+    finally: f.close()
+    try:
+      setLastModificationTime(dst, getLastModificationTime(src))
+      setFilePermissions(dst, getFilePermissions(src))
+    except OSError: discard
+
+  proc smallWork(b: ptr SmallBatch) {.thread.} =
+    var buf = newString(1 shl 18)
+    while not atomicLoadN(addr b.stop, ATOMIC_ACQUIRE):
+      let i = atomicFetchAdd(addr b.next, 1, ATOMIC_ACQ_REL)
+      if i >= b.n: break
+      let it = addr b.items[i]
+      try:
+        copySmall($it.src, $it.dst, buf)
+      except CatchableError as e:
+        it.failed = true
+        let m = min(e.msg.len, it.err.len - 1)
+        for k in 0 ..< m: it.err[k] = e.msg[k]
+        it.err[m] = '\0'
+        try: removeFile($it.dst) except CatchableError: discard
+      discard atomicFetchAdd(addr b.bytes, it.size, ATOMIC_ACQ_REL)
+      discard atomicFetchAdd(addr b.finished, 1, ATOMIC_ACQ_REL)
+
+  proc freeBatch(b: ptr SmallBatch) =
+    for i in 0 ..< b.n:
+      deallocShared(b.items[i].src)
+      deallocShared(b.items[i].dst)
+    deallocShared(b.items)
+    freeShared(b)
+
+  proc sharedC(s: string): cstring =
+    let p = cast[cstring](allocShared0(s.len + 1))
+    if s.len > 0: copyMem(p, unsafeAddr s[0], s.len)
+    p
+
+const
+  SmallFile = 1 shl 20          ## (a file this small or smaller goes in a batch)
+  BatchMin = 8                  ## (fewer small files in a row: one at a time)
+
+proc startBatch(j: FileJob): bool =
+  ## (small files from `at` on -- and the folders they go in -- copied on worker threads: true
+  ## when a batch was started)
+  when compileOption("threads") and not defined(wasm):
+    if not j.parallel or j.verify or j.kind != jkCopy or j.batch != nil: return false
+    var k = j.at
+    var files = 0
+    var bytes = 0'i64
+    while k < j.steps.len and files < 512 and bytes < 64 shl 20:
+      let s = j.steps[k]
+      if s.kind == skMkdir and not isDocPath(s.dst): discard
+      elif s.kind == skCopy and s.size <= SmallFile and not isDocPath(s.src) and
+           not isDocPath(s.dst) and not taken(s.dst):
+        inc files
+        bytes += s.size
+      else: break
+      inc k
+    if files < BatchMin: return false
+    # the folders first, here, in order; then the files on the workers
+    let b = createShared(SmallBatch)
+    b.items = cast[ptr UncheckedArray[SmallItem]](allocShared0(files * sizeof(SmallItem)))
+    var n = 0
+    for i in j.at ..< k:
+      let s = j.steps[i]
+      if s.kind == skMkdir:
+        try:
+          vMkdir(s.dst)
+          copyFileTags(s.src, s.dst)
+          if s.top: j.created.add s.dst
+        except CatchableError as e: j.errors.add s.src.extractFilename & ": " & e.msg
+      else:
+        b.items[n] = SmallItem(src: sharedC(s.src), dst: sharedC(s.dst), size: s.size)
+        inc n
+    b.n = n
+    b.workers = clamp(countProcessors(), 2, 8)
+    for w in 0 ..< b.workers: createThread(b.ths[w], smallWork, b)
+    j.batch = b
+    j.batchAt = j.at
+    j.batchEnd = k
+    j.batchBase = j.doneBytes
+    j.current = j.steps[k - 1].src.extractFilename   # (the last of them: where it is going)
+    true
+  else: false
+
+proc pollBatch(j: FileJob; deadline: MonoTime): bool =
+  ## (the batch running: waits for it until `deadline`; true when it ended and its results are in)
+  when compileOption("threads") and not defined(wasm):
+    let b = cast[ptr SmallBatch](j.batch)
+    while true:
+      j.doneBytes = j.batchBase + atomicLoadN(addr b.bytes, ATOMIC_ACQUIRE)
+      if atomicLoadN(addr b.finished, ATOMIC_ACQUIRE) >= b.n: break
+      if getMonoTime() > deadline: return false
+      sleep(1)
+    for w in 0 ..< b.workers: joinThread(b.ths[w])
+    var n = 0
+    for i in j.batchAt ..< j.batchEnd:
+      let s = j.steps[i]
+      if s.kind == skCopy:
+        let it = addr b.items[n]
+        inc n
+        if it.failed:
+          var m = ""
+          for c in it.err:
+            if c == '\0': break
+            m.add c
+          j.errors.add s.src.extractFilename & ": " & m
+        else:
+          copyFileTags(s.src, s.dst)
+          if s.top: j.created.add s.dst
+      inc j.doneItems
+    freeBatch(b)
+    j.batch = nil
+    j.at = j.batchEnd
+    true
+  else: true
+
+proc stopBatch(j: FileJob) =
+  when compileOption("threads") and not defined(wasm):
+    if j.batch == nil: return
+    let b = cast[ptr SmallBatch](j.batch)
+    atomicStoreN(addr b.stop, true, ATOMIC_RELEASE)
+    for w in 0 ..< b.workers: joinThread(b.ths[w])
+    freeBatch(b)
+    j.batch = nil
+
+# ---- a journal, for a job cut short --------------------------------------------------
+
+proc journalDir(): string = dataDir("retroui") / "jobs"
+
+proc startJournal(j: FileJob) =
+  if not j.journal or j.kind notin {jkCopy, jkMove} or j.journalPath.len > 0: return
+  var s = "kind\t" & $j.kind & "\ndest\t" & j.dest & "\n"
+  for x in j.sources: s.add "source\t" & x & "\n"
+  try:
+    createDir(journalDir())
+    j.journalPath = journalDir() / ($getTime().toUnix & "-" & $(cast[uint](j) mod 1_000_000) & ".job")
+    writeFile(j.journalPath, s)
+  except CatchableError: j.journalPath = ""
+
+proc endJournal(j: FileJob) =
+  if j.journalPath.len > 0:
+    try: removeFile(j.journalPath) except CatchableError: discard
+    j.journalPath = ""
+
+type InterruptedJob* = object
+  ## A copy or a move cut short (`interruptedJobs`): what it was doing.
+  kind*: JobKind
+  sources*: seq[string]
+  dest*: string
+  started*: Time                 ## when it started
+  file: string
+
+proc interruptedJobs*(): seq[InterruptedJob] =
+  ## The copies and moves with `journal` that were cut short -- the app closed or killed, the
+  ## device off -- the oldest first; `resumeJob` goes on with one, `forgetJob` lets it go. Ask
+  ## it as the app starts (a job running now is in it too).
+  try:
+    for k, f in walkDir(journalDir()):          # (no glob: Android before 9 has none)
+      if k != pcFile or not f.endsWith(".job"): continue
+      var ij = InterruptedJob(file: f)
+      for l in lines(f):
+        let t = l.find('\t')
+        if t < 0: continue
+        let v = l[t + 1 .. ^1]
+        case l[0 ..< t]
+        of "kind": ij.kind = (if v == $jkMove: jkMove else: jkCopy)
+        of "dest": ij.dest = v
+        of "source": ij.sources.add v
+        else: discard
+      try: ij.started = getLastModificationTime(f) except OSError: discard
+      if ij.dest.len > 0 and ij.sources.len > 0: result.add ij
+  except CatchableError: discard
+  result.sort(proc (a, b: InterruptedJob): int = cmp(a.started, b.started))
+
+proc forgetJob*(ij: InterruptedJob) =
+  ## Lets a job cut short go: it is no longer in `interruptedJobs`.
+  try: removeFile(ij.file) except CatchableError: discard
+
+proc resumeJob*(ij: InterruptedJob): FileJob =
+  ## A job going on with `ij` (`resume`): what was copied whole is left, the rest done; it keeps
+  ## a journal of its own.
+  forgetJob(ij)
+  result = newJob(ij.kind, ij.sources, ij.dest, onConflict = cfAsk)
+  result.resume = true
+  result.journal = true
+
+proc sameCopy(src, dst: string): bool =
+  ## (`dst` is a whole copy of `src`: its size and its date)
+  try: vSize(src) == vSize(dst) and abs((vModTime(src) - vModTime(dst)).inSeconds) <= 2
+  except CatchableError: false
+
 proc run*(j: FileJob; budgetMs = 12) =
   ## Works on `j` for about `budgetMs` milliseconds.
   if j.state != jsRunning: return
   let deadline = getMonoTime() + initDuration(milliseconds = budgetMs)
   if j.began == MonoTime(): j.began = getMonoTime()
   if not j.planned:
+    j.startJournal()
     j.planned = plan(j, deadline)
     if not j.planned: return
     if j.kind == jkMeasure:
       j.state = jsDone
       return
   while j.at < j.steps.len:
+    if j.batch != nil:
+      if not pollBatch(j, deadline): return
+      continue
+    if not j.copying.open and not j.checking.open and startBatch(j):
+      continue
     var s = j.steps[j.at]
     j.current = s.src.extractFilename
+    # going on with a job cut short: a whole copy stays, a half one is made again
+    if j.resume and s.kind == skCopy and not j.copying.open and not j.checking.open and taken(s.dst):
+      if sameCopy(s.src, s.dst):
+        j.doneBytes += s.size
+        inc j.doneItems
+        inc j.at
+        continue
+      s.decision = cfReplace
+      j.steps[j.at].decision = cfReplace
+    if j.resume and s.kind == skMove and not vExists(s.src):
+      j.doneBytes += s.size
+      inc j.doneItems
+      inc j.at
+      continue
     # a name that is taken: ask, or do what was decided
     if s.kind in {skCopy, skMove, skUnzip} and s.dst.len > 0 and taken(s.dst) and
        not (s.kind == skUnzip and s.entry.isDir) and
@@ -1399,10 +1693,12 @@ proc run*(j: FileJob; budgetMs = 12) =
       case s.kind
       of skMkdir:
         vMkdir(s.dst)
+        if j.kind == jkCopy: copyFileTags(s.src, s.dst)
         if s.top: j.created.add s.dst
       of skCopy:
         if vIsDir(s.dst): raise newException(IOError, "a folder has that name")
         if not copyChunks(j, s, deadline): return
+        copyFileTags(s.src, s.dst)
         if s.top: j.created.add s.dst
       of skMove:
         if taken(s.dst):
@@ -1461,6 +1757,7 @@ proc run*(j: FileJob; budgetMs = 12) =
     except CatchableError as e: j.errors.add e.msg
   j.current = ""
   j.tarball = Tar()            # (its bytes let go)
+  j.endJournal()
   j.state = jsDone
 
 proc bytesPerSecond*(j: FileJob): float =

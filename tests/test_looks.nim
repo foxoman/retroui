@@ -234,7 +234,7 @@ proc contrast(a, b: Color): float =
   let (x, y) = (lum(a), lum(b))
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
-doAssert builtinThemes.len == 36
+doAssert builtinThemes.len == 37
 var names: seq[string]
 for (name, t) in builtinThemes:
   doAssert name notin names, name
@@ -252,7 +252,7 @@ for (name, t) in builtinThemes:
   doAssert goodColor() != badColor() and warnColor() != infoColor()
 for want in ["Notes", "Snow", "Mint", "Sky", "Blossom", "Lavender", "Sunset", "Graphite", "Dusk", "Night Notes",
              "Glass Light", "Glass Dark", "Gloss Light", "Gloss Dark", "Gloss Onyx",
-             "Cheddar", "Twilight", "Tangerine"]:
+             "Cheddar", "Twilight", "Tangerine", "Sage"]:
   doAssert want in names, want
 ui.theme = before
 

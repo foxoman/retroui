@@ -33,9 +33,13 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, times, algorithm, monotimes, hashes]
+import std/[os, strutils, times, algorithm, monotimes, hashes, tables]
+from retroui/uirelays/target import androidApp
+when not androidApp and not defined(ios):
+  import std/osproc                     # (git, for its column: an APK's Android has no posix_spawn)
 import retroui, retroui/[pdfview, morepictures, lang_ar, apkinfo, tar, htmlview, view3d, gltf,
-                          xlsx, mime, textengine, imaging, webp, modelstore, meaning, jobs]
+                          xlsx, mime, textengine, textsearch, imaging, webp, modelstore, meaning,
+                          jobs]
 from retroui/system import installApk, ApkInstall, sharedIn
 import filemanager/lang_ar as filesLang
 
@@ -44,7 +48,7 @@ const TermuxHome = "/data/data/com.termux/files/home"
 const
   AppTitle = "Retro Files"
   AppId = "RetroFiles"
-  AppVersion = "3.8.0"
+  AppVersion = "3.9.0"
 
 type
   ViewerKind = enum vkNone, vkText, vkMarkdown, vkImage, vkHex, vkZip, vkPdf, vkVideo, vkAudio,
@@ -147,6 +151,7 @@ var
   batchReplace = ""
   batchStart = 1
   batchCase = 0
+  batchRegex = false               # (Find is a pattern)
   matchOpen = false                # Edit > Select Matching
   pickOpen = false                 # Edit > Copy To Folder / Move To Folder
   pickMove = false
@@ -154,7 +159,21 @@ var
   sizesOpen* = false               # Tools > Folder Sizes
   sizesMap = false                 # ... as a map of rectangles (else a list)
   quickOpen* = false               # File > Quick Look (Space)
+  qlMedia = ""                     # (what Quick Look plays)
+  qlPdf: PdfView                   # (... the PDF it shows)
+  qlPdfPath = ""
   closedTabs: seq[string]          # (File > Reopen Closed Tab: the latest last)
+  cutShort: seq[InterruptedJob]    # (copies and moves the app was closed in the middle of)
+  cutShortAsked = false
+  sessionAsk = false               # File > Sessions > Save These Tabs as a Session
+  ownViews = true                  # Folder Options: each folder keeps its own view and order
+  groupBy = grNone                 # View > Group By
+  showGit = false                  # View > Git Status: a column, and the branch in the status bar
+  gitCache: Table[string, tuple[at: int; branch: string; names: Table[string, string]]]
+  gitJob: Job[tuple[dir, branch: string; names: seq[(string, string)]]]
+  folderViews: Table[string, tuple[step: int; sort: SortKey; desc: bool]]
+  viewDir = ""                     # (the folder whose view was last put on)
+  sessionName = ""
   checkCopies = false              # Folder Options > Work: each copy read back
   sizesDir = ""
   sizesRows: seq[tuple[item: FileItem; job: FileJob]]
@@ -227,11 +246,19 @@ proc other(): FolderModel =
   let t = p.tabs[p.at]
   if t.special == spFolder: t.m else: nil
 
+proc gitText(f: FileItem): string =
+  ## (View > Git Status: what Git says of an item of a folder it was asked of)
+  let d = f.path.parentDir
+  if d in gitCache: gitCache[d].names.getOrDefault(f.name) else: ""
+
 proc configure(m: FolderModel) =
   m.sortBy = sortKey
   m.descending = sortDesc
   m.showHidden = showHidden
   m.showExtensions = showExt
+  m.groupBy = groupBy
+  m.extraTitle = if showGit: "Git" else: ""
+  m.extra = gitText
 
 proc folderThere(path: string): bool =
   ## `path` is a folder -- asked on a thread and waited for a second and a
@@ -311,6 +338,12 @@ proc saveSettings() =
   prefs.put "preview", showPreview
   prefs.put "followhover", followHover
   prefs.put "checkcopies", checkCopies
+  prefs.put "ownviews", ownViews
+  prefs.put "groupby", ord(groupBy)
+  prefs.put "git", showGit
+  var fv = ""
+  for d, v in folderViews: fv.add $v.step & "\t" & $ord(v.sort) & "\t" & $v.desc & "\t" & d & "\n"
+  prefs.put "folderviews", fv
   prefs.put "dual", dual
   prefs.put "windows", inWindows
   prefs.put "wingrip", winGrip
@@ -379,6 +412,16 @@ proc loadSettings(): string =
   showPreview = prefs.getBool("preview", true) or prefs.getBool("webview", false)
   followHover = prefs.getBool("followhover", true)
   checkCopies = prefs.getBool("checkcopies", false)
+  ownViews = prefs.getBool("ownviews", true)
+  groupBy = FileGroups(clamp(prefs.getInt("groupby", 0), 0, ord(high(FileGroups))))
+  showGit = prefs.getBool("git", false)
+  for l in prefs.get("folderviews").split('\n'):
+    let f = l.split('\t', 3)
+    if f.len == 4:
+      try:
+        folderViews[f[3]] = (clamp(parseInt(f[0]), 0, viewSteps.high),
+                             SortKey(clamp(parseInt(f[1]), 0, ord(high(SortKey)))), f[2] == "true")
+      except ValueError: discard
   dual = prefs.getBool("dual")
   inWindows = prefs.getBool("windows")
   winGrip = clamp(prefs.getInt("wingrip", 2), 0, 3)
@@ -474,6 +517,7 @@ proc startJob*(kind: JobKind; sources: seq[string]; dest, title: string) =
     return
   job = newJob(kind, sources, dest)
   job.verify = checkCopies and kind == jkCopy
+  job.journal = true                    # (cut short -- the app closed --, it can go on next time)
   jobTitle = title & waitingNote()
 
 proc nextJob() =
@@ -482,6 +526,8 @@ proc nextJob() =
   let n = jobQueue[0]
   jobQueue.delete(0)
   job = newJob(n.kind, n.sources, n.dest)
+  job.verify = checkCopies and n.kind == jkCopy
+  job.journal = true
   jobTitle = n.title & waitingNote()
 
 proc dropFiles(d: FileDrop) =
@@ -534,6 +580,33 @@ proc runJob() =
     # (a job cancelled lets the ones waiting go too; else the next starts)
     if j.state == jsCancelled: jobQueue.setLen(0)
     else: nextJob()
+
+proc cutShortDialog() =
+  ## As the app starts: a copy or a move it was closed in the middle of -- Go On or Forget It.
+  if not cutShortAsked:
+    cutShortAsked = true
+    cutShort = interruptedJobs()
+  if cutShort.len == 0 or job != nil: return   # (asked once nothing else is running)
+  var open = true
+  let ij = cutShort[0]
+  dialog(open, tr("A Job Was Cut Short"), 460):
+    let what = if ij.kind == jkMove: tr("Moving ") else: tr("Copying ")
+    label(what & (if ij.sources.len == 1: ij.sources[0].extractFilename
+                  else: $ij.sources.len & tr(" items")) & tr(" to ") & ij.dest, bold = true)
+    label(tr("The app was closed before it ended. What was done whole stays; the rest is done now."),
+          color = ui.theme.gray)
+    row:
+      spring()
+      if button("&Go On", isDefault = true, w = dp(100)):
+        cutShort.delete(0)
+        job = resumeJob(ij)
+        job.verify = checkCopies and ij.kind == jkCopy
+        jobTitle = (if ij.kind == jkMove: "Moving" else: "Copying") & waitingNote()
+      if button("&Forget It", w = dp(100)):
+        forgetJob(ij)
+        cutShort.delete(0)
+  if not open and cutShort.len > 0 and cutShort[0].dest == ij.dest and cutShort[0].sources == ij.sources:
+    cutShort.delete(0)                 # (closed: asked again next time the app starts)
 
 proc undoLast() =
   if not canUndo(): return
@@ -1397,11 +1470,44 @@ proc showTagged(t: FileTag) =
 proc quickLookDialog() =
   ## File > Quick Look (Space): the current item large over the window; Left and Right the one
   ## before or after it.
-  if not quickOpen: return
-  if tab.special != spFolder or viewer != vkNone:
-    quickOpen = false
+  if tab.special != spFolder or viewer != vkNone: quickOpen = false
+  if not quickOpen:
+    # (closed: what it played stopped, the PDF let go)
+    if qlMedia.len > 0: closeVideo("quicklook")
+    qlMedia = ""
+    qlPdf = nil
+    qlPdfPath = ""
     return
-  let ev = quickLook(folder, quickOpen)
+  let ev = quickLook(folder, quickOpen, proc (f: FileItem; h: int): bool =
+    # (a video plays, a sound plays, a PDF's pages: the viewers' own)
+    let k = kindOf(f)
+    if k == fkVideo and videoPlaysInWindow():
+      if qlMedia != f.path:
+        if qlMedia.len > 0: closeVideo("quicklook")
+        qlMedia = f.path
+      let v = videoView(f.path, height = h, autoplay = true, key = "quicklook")
+      if v.error.len > 0: label v.error, color = ui.theme.gray
+      true
+    elif k == fkAudio:
+      if qlMedia != f.path:
+        if qlMedia.len > 0: closeVideo("quicklook")
+        qlMedia = f.path
+      discard audioView(f.path, height = min(h, dp(260)), autoplay = true, key = "quicklook")
+      true
+    elif extOf(f.name) == "pdf" and f.size < 256 shl 20:
+      if qlPdfPath != f.path:
+        qlPdfPath = f.path
+        qlPdf = nil
+        try: qlPdf = openPdfView(f.path)
+        except CatchableError: qlPdf = nil
+      if qlPdf == nil: return false
+      pdfView(qlPdf, height = h)
+      true
+    else:
+      if qlMedia.len > 0:
+        closeVideo("quicklook")
+        qlMedia = ""
+      false)
   if ev.open:
     quickOpen = false
     openItem(ev.item)
@@ -1584,10 +1690,35 @@ proc preview() =
     propsItems = @[ev.item]
     propsOpen = true
 
+proc keepFolderView() =
+  ## (Folder Options > Each folder keeps its view: this folder's view and order kept)
+  if not ownViews or tab.special != spFolder or folder.dir.len == 0: return
+  folderViews[folder.dir] = (viewStep, folder.sortBy, folder.descending)
+  if folderViews.len > 600:
+    # (the oldest let go: a table keeps no order -- any hundred will do)
+    var drop: seq[string]
+    for d in folderViews.keys:
+      if drop.len >= 100: break
+      if d != folder.dir: drop.add d
+    for d in drop: folderViews.del d
+
 proc setView*(step: int) =
   viewStep = clamp(step, 0, viewSteps.high)
   if viewSteps[viewStep][0] in {fvIcons, fvTiles, fvSmallIcons, fvList}: lastIconStep = viewStep
+  keepFolderView()
   saveSettings()
+
+proc folderViewOn() =
+  ## (a folder opened: the view and order it was left in, when it has its own)
+  if tab.special != spFolder or folder.loading or folder.dir == viewDir: return
+  viewDir = folder.dir
+  if not ownViews or folder.dir notin folderViews: return
+  let v = folderViews[folder.dir]
+  viewStep = v.step
+  if folder.sortBy != v.sort or folder.descending != v.desc:
+    folder.sortBy = v.sort
+    folder.descending = v.desc
+    folder.applyView()
 
 # ---- search by meaning (an embedding model on this device: Tools, Models) ----------------------------
 
@@ -1884,8 +2015,22 @@ proc batchDialog() =
   dialog(batchOpen, tr("Rename ") & $batchItems.len & tr(" Items"), 520):
     var names: seq[string]
     for it in batchItems: names.add it.name
+    # (Find as a pattern: `retroui/textsearch`'s -- \d, [a-z], (groups) and $1 in the change --,
+    # on the name without its extension)
+    var bad = ""
+    var pat: Pattern
+    if batchRegex and batchFind.len > 0:
+      try: pat = compilePattern(batchFind, ignoreCase = true)
+      except CatchableError as e: bad = e.msg
+    let usePattern = batchRegex and batchFind.len > 0 and bad.len == 0
+    var byPattern: proc (name: string): string = nil
+    if usePattern:
+      byPattern = proc (name: string): string =
+        let sp = splitFile(name)
+        if sp.ext.len > 0 and sp.name.len > 0: pat.changeAll(sp.name, batchReplace) & sp.ext
+        else: pat.changeAll(name, batchReplace)
     let fresh = batchNames(names, batchPattern, batchFind, batchReplace, batchStart,
-                           CaseChange(batchCase))
+                           CaseChange(batchCase), change = byPattern)
     row([110, -1]):
       label "&Name pattern:"
       edit(batchPattern)
@@ -1901,6 +2046,9 @@ proc batchDialog() =
       edit(batchReplace)
       label "&Letters"
       combo([tr("As they are"), tr("lower"), tr("UPPER"), tr("Title Case")], batchCase, w = dp(110))
+    checkbox("Find is a &pattern: \\d a digit, [a-z], .* anything, (a group) -- $1 in the change",
+             batchRegex)
+    if bad.len > 0: label(tr("The pattern: ") & bad, color = badColor())
     var shown = 0
     var c = @[column(tr("Name now"), 230), column(tr("New name"), 230)]
     var sel = -1
@@ -2005,6 +2153,78 @@ proc toggleDual() =
   else: active = 0
   saveSettings()
 
+proc toggleWindows*()
+  ## (below)
+
+proc sessionNames(): seq[string] =
+  ## (File > Sessions: the names saved, in the order they were)
+  for n in prefs.get("sessions").split('\n'):
+    if n.len > 0: result.add n
+
+proc saveSession(name: string) =
+  ## File > Sessions > Save: the tabs of both panes, which is chosen, and whether there are two.
+  let name = name.strip
+  if name.len == 0: return
+  var t = "dual\t" & $dual & "\nactive\t" & $active & "\n"
+  for p in 0 .. (if dual: 1 else: 0):
+    var keys: seq[string]
+    for tb in panes[p].tabs: keys.add tabKey(tb)
+    t.add "pane" & $p & "\t" & $panes[p].at & "\t" & keys.join("\t") & "\n"
+  prefs.put "session:" & name, t
+  var names = sessionNames()
+  if name notin names: names.add name
+  prefs.put "sessions", names.join("\n")
+  saveSettings()
+  toast(tr("Saved: File > Sessions opens it again."), title = name)
+
+proc openSession(name: string) =
+  ## File > Sessions: the tabs saved as `name`, open again in place of these.
+  let t = prefs.get("session:" & name)
+  if t.len == 0: return
+  var two = false
+  var act = 0
+  var got: array[2, tuple[at: int; keys: seq[string]]]
+  for l in t.split('\n'):
+    let f = l.split('\t')
+    if f.len < 2: continue
+    case f[0]
+    of "dual": two = f[1] == "true"
+    of "active": act = (try: parseInt(f[1]) except ValueError: 0)
+    of "pane0", "pane1":
+      let p = ord(f[0][^1]) - ord('0')
+      got[p].at = (try: parseInt(f[1]) except ValueError: 0)
+      got[p].keys = f[2 .. ^1]
+    else: discard
+  if got[0].keys.len == 0: return
+  if inWindows: toggleWindows()
+  for p in 0 .. 1:
+    if p == 1 and not two: break
+    var tabs: seq[Tab]
+    for k in got[p].keys:
+      if k.len > 0: tabs.add newTab(k)
+    if tabs.len == 0: tabs.add newTab(getHomeDir())
+    panes[p].tabs = tabs
+    panes[p].at = clamp(got[p].at, 0, tabs.high)
+  if two != dual and not isCompact(): toggleDual()
+  active = if dual: clamp(act, 0, 1) else: 0
+  for p in 0 .. 1:
+    if panes[p].tabs.len > 0: syncQuery(p)
+  saveSettings()
+
+proc deleteSession(name: string) =
+  prefs.del "session:" & name
+  var names = sessionNames()
+  let i = names.find(name)
+  if i >= 0: names.delete(i)
+  prefs.put "sessions", names.join("\n")
+  saveSettings()
+
+proc sessionDialog() =
+  case inputBox(sessionAsk, "Save a Session", "A name for these tabs (both panes):", sessionName,
+                width = 380)
+  of 1: saveSession(sessionName)
+  else: discard
+
 proc toggleWindows*() =
   ## The folders in windows of their own, or in tabs again.
   inWindows = not inWindows
@@ -2094,6 +2314,9 @@ proc settingsDialog() =
                          tr("Deleted items can be restored (Shift+Del: for good)")):
           changed = true
         if settingToggle("Ask before deleting", confirmDelete): changed = true
+        if settingToggle("Each folder keeps its view", ownViews,
+                         tr("Its icons or details and its order, as you left it")):
+          changed = true
         if settingToggle("Check each copy", checkCopies,
                          tr("Each file read back after it is copied: one that differs is said")):
           changed = true
@@ -2190,7 +2413,14 @@ proc helpDialogs() =
             tr("Copyright (c) 2026 Sultan Al Isaiee. MIT licence.")],
            tagline = tr("Your files, as in 1994"),
            iconPng = FilesIconPng, glyph = pxFolderOpen,
-           whatsNew = [tr("3.8.0: Quick Look -- Space shows the file large, Left and Right the ones beside " &
+           whatsNew = [tr("3.9.0: many small files copied at once; a copy or a move cut short (the app " &
+                            "closed, the device off) goes on where it was; a copy keeps the files' colour " &
+                            "tags; Quick Look plays videos and sounds and shows a PDF's pages; File > " &
+                            "Sessions keeps the open tabs to come back to; View > Group By (kind, date, " &
+                            "size, tag) and View > Git Status; each folder keeps its own view if you like " &
+                            "(Folder Options); several files renamed by a pattern (Find is a pattern), its " &
+                            "groups put back with $1"),
+                       tr("3.8.0: Quick Look -- Space shows the file large, Left and Right the ones beside " &
                             "it; colour tags (File > Tags, Go > Tagged), kept with the file on Linux and " &
                             "macOS; checksums in Properties, with a box to compare one; Folder Sizes as a " &
                             "map; File > Reopen Closed Tab (Ctrl+Shift+T); a copy read back to check it " &
@@ -2282,6 +2512,89 @@ proc helpDialogs() =
 
 # ---- menus, tool bar, keys --------------------------------------------------------------------
 
+proc gitStatusOf(dir: string): tuple[dir, branch: string; names: seq[(string, string)]] {.gcsafe.} =
+  ## (on a worker: what `git status` says of the items of `dir`, and its branch; nothing when it is
+  ## not in a repository or there is no git)
+  result.dir = dir
+  when not androidApp and not defined(ios):
+    # (an APK has no git; a program in Termux, and every desktop, may)
+    if findExe("git").len == 0: return
+    let (top, c1) = execCmdEx("git -C " & quoteShell(dir) & " rev-parse --show-toplevel --abbrev-ref HEAD")
+    if c1 != 0: return
+    let ls = top.strip.splitLines
+    if ls.len < 2: return
+    let root = ls[0].strip
+    result.branch = ls[1].strip
+    let (st, c2) = execCmdEx("git -C " & quoteShell(dir) & " status --porcelain=v1 -z --untracked-files=normal")
+    if c2 != 0: return
+    let rel = try: relativePath(dir, root).replace('\\', '/') except CatchableError: ""
+    let pre = if rel == "." or rel.len == 0: "" else: rel & "/"
+    var seen: Table[string, string]
+    let parts = st.split('\0')
+    var i = 0
+    while i < parts.len:
+      let e = parts[i]
+      inc i
+      if e.len < 4: continue
+      let xy = e[0 .. 1]
+      if xy[0] in {'R', 'C'}: inc i          # (a rename: the old name comes next)
+      var path = e[3 .. ^1]
+      if path.endsWith("/"): path.setLen(path.len - 1)
+      if not path.startsWith(pre): continue
+      let rest = path[pre.len .. ^1]
+      let slash = rest.find('/')
+      let name = if slash >= 0: rest[0 ..< slash] else: rest
+      let what = if xy == "??": "New"
+                 elif 'U' in xy or xy in ["AA", "DD"]: "Conflict"
+                 elif 'D' in xy: "Deleted"
+                 elif 'R' in xy: "Renamed"
+                 elif xy[0] == 'A': "Added"
+                 else: "Changed"
+      let had = seen.getOrDefault(name)
+      seen[name] = if slash >= 0: (if had.len == 0 or had == what: (if what == "New": "New" else: "Changed") else: "Changed")
+                   else: what
+    for k, v in seen: result.names.add (k, v)
+
+proc gitPoll() =
+  ## (View > Git Status: the folders shown asked of Git, again when they change or every 10 s)
+  if not showGit: return
+  if gitJob != nil:
+    if gitJob.running: return
+    if gitJob.done:
+      let r = gitJob.value
+      var names: Table[string, string]
+      for (k, v) in r.names: names[k] = tr(v)
+      gitCache[r.dir] = (ui.now, r.branch, names)
+      ui.redraw = true
+    gitJob = nil
+  for p in 0 .. (if dual: 1 else: 0):
+    if panes[p].tabs.len == 0: continue
+    let m = panes[p].tabs[panes[p].at].m
+    if m.dir.len == 0 or m.loading or isDocPath(m.dir): continue
+    let stale = m.dir notin gitCache or m.changed or ui.now - gitCache[m.dir].at > 10_000
+    if stale:
+      let d = m.dir
+      if d notin gitCache: gitCache[d] = (ui.now, "", initTable[string, string]())
+      else: gitCache[d].at = ui.now
+      gitJob = job(proc (c: JobCtl): tuple[dir, branch: string; names: seq[(string, string)]] =
+        gitStatusOf(d))
+      return
+
+proc setShowGit(on: bool) =
+  showGit = on
+  gitCache.clear()
+  eachModel(proc (m: FolderModel) =
+    m.extraTitle = if on: "Git" else: ""
+    m.extra = gitText)
+  saveSettings()
+
+proc setGroupBy(g: FileGroups) =
+  ## View > Group By: the Details view in groups, in every folder.
+  groupBy = g
+  eachModel(proc (m: FolderModel) = m.setGroups(g))
+  if g != grNone and viewSteps[viewStep][0] != fvDetails: setView(0)
+  saveSettings()
+
 proc setSort(k: SortKey) =
   if sortKey == k: sortDesc = not sortDesc
   else:
@@ -2291,6 +2604,7 @@ proc setSort(k: SortKey) =
     m.sortBy = sortKey
     m.descending = sortDesc
     m.applyView())
+  keepFolderView()
   saveSettings()
 
 proc exitApp() =
@@ -2332,6 +2646,17 @@ proc menus() =
         if menuItem("&Close the tab", "Ctrl+W", enabled = panes[active].tabs.len > 1):
           closeTab(active, panes[active].at)
       if menuItem("&Reopen Closed Tab", "Ctrl+Shift+T", enabled = closedTabs.len > 0): reopenTab()
+      submenu "Sessi&ons":
+        if menuItem("&Save These Tabs as a Session..."): sessionAsk = true
+        let names = sessionNames()
+        if names.len > 0: menuSeparator()
+        for n in names:
+          if menuItem(n.replace("&", "&&")): openSession(n)
+        if names.len > 0:
+          menuSeparator()
+          submenu "&Delete":
+            for n in names:
+              if menuItem(n.replace("&", "&&")): deleteSession(n)
       menuSeparator()
       submenu "Ne&w":
         if menuItem("&Folder", "Ctrl+Shift+N", enabled = tab.special == spFolder):
@@ -2422,6 +2747,14 @@ proc menus() =
         if menuItem("by &Type", checked = sortKey == byKind): setSort(byKind)
         if menuItem("by Si&ze", checked = sortKey == bySize): setSort(bySize)
         if menuItem("by &Date", checked = sortKey == byDate): setSort(byDate)
+      submenu "&Group By":
+        for (g, n) in [(grNone, "&None"), (grKind, "&Type"), (grDate, "&Date Modified"),
+                       (grSize, "&Size"), (grTag, "T&ag")]:
+          if menuItem(n, checked = groupBy == g): setGroupBy(g)
+        menuSeparator()
+        if menuItem("&Fold All Groups", "Ctrl+Shift+G", enabled = groupBy != grNone):
+          folder.foldAllGroups()
+      if menuItem("G&it Status", checked = showGit): setShowGit(not showGit)
       if not isCompact():
         if menuItem("T&wo Panes", "F9", checked = twoPanes()): toggleDual()
         submenu "&Folders In":
@@ -2663,7 +2996,10 @@ proc keys() =
       saveSettings()
       ui.keyUsed = true
   of KeyG:
-    if ctrl:
+    if ctrl and shift:
+      folder.foldAllGroups()
+      ui.keyUsed = true
+    elif ctrl:
       panes[active].editPath = true
       ui.keyUsed = true
   of KeyA:
@@ -2773,6 +3109,8 @@ proc status() =
       for f in folder.selectedItems: bytes += f.size
       left.add tr(", ") & $n & tr(" selected (") & sizeText(bytes) & ")"
     if folder.loadingFor > 150: left = tr("Reading the folder...")
+    if showGit and folder.dir in gitCache and gitCache[folder.dir].branch.len > 0:
+      left.add tr(", branch ") & gitCache[folder.dir].branch
   let space = if tab.special == spFolder: diskSpaceCached(folder.dir) else: (0'i64, 0'i64)
   let free = if space.total > 0: sizeText(space.free) & tr(" free of ") & sizeText(space.total)
              else: ""
@@ -2991,6 +3329,8 @@ proc filesFrame*() =
     if hadAccess and dirExists("/storage/emulated/0"): go("/storage/emulated/0")
   if (dual and isCompact()) or windowsShown(): active = 0
   runJob()
+  folderViewOn()
+  gitPoll()
   if tabKey(tab) != savedDir or (ui.paused and not pausedSaved):
     # phones may end the app without asking: keep the settings current
     savedDir = tabKey(tab)
@@ -3029,6 +3369,8 @@ proc filesFrame*() =
     pickDialog()
     sizesDialog()
     quickLookDialog()
+    cutShortDialog()
+    sessionDialog()
     modelStoreDialog(modelsOpen, {muEmbed})
   helpDialogs()
   if ui.lastFault.len > 0:

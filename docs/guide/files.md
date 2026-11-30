@@ -423,6 +423,55 @@ proc tagColor*(t: FileTag): Color
 
 The colour a tag is drawn in (the Finder's).
 
+## fileList: groups, a column of your own
+
+The Details view in groups that fold, each under its header -- by kind, date, size or tag (`setGroups`; a click on a header folds it, `foldAllGroups` folds them all or opens them all) --, and a column of the app's own after the others (`extraTitle`, `extra`: a version control's status, as Retro Files' Git column).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![fileList: groups, a column of your own, normal](../controls/filegroups-normal.png) | ![fileList: groups, a column of your own, touch screen](../controls/filegroups-touch-screen.png) | ![fileList: groups, a column of your own, dark scheme](../controls/filegroups-dark-scheme.png) |
+
+```nim
+let groupDir = sampleRoot / "Projects"
+createDir(groupDir)
+for n in ["Budget 2026.xlsx", "Plan.md", "Notes.txt", "Todo.txt", "Logo.png",
+          "Cover.png"]:
+  writeFile(groupDir / n, n & "\n")
+  setLastModificationTime(groupDir / n, fromUnix(1793097000))
+createDir(groupDir / "Drafts")
+var groupFolder = newFolderModel(groupDir)
+groupFolder.setGroups(grKind)
+groupFolder.extraTitle = "Git"
+groupFolder.extra = proc (f: FileItem): string =
+  if f.name == "Plan.md":
+    "M"
+  elif f.name == "Logo.png":
+    "?"
+  else:
+    ""
+var groupsFolded = false
+
+discard fileList(groupFolder, fvDetails, height = 240)
+if not groupsFolded and not groupFolder.loading and groupFolder.items.len > 0:
+  groupsFolded = true
+  groupFolder.folded.incl "PNG Image"
+```
+
+**API**
+
+```nim
+proc setGroups*(m: FolderModel; by: FileGroups)
+```
+
+Puts the items in groups by kind, date, size or tag (`grNone`: none), each under a header in
+the Details view; a click on a header folds it.
+
+```nim
+proc foldAllGroups*(m: FolderModel)
+```
+
+Every group folded, or all open again when they all were (Ctrl+Shift+G).
+
 ## quickLook
 
 Quick Look, as the Finder has it (rustyfiles' DirectLook): Space (`quickLookKey`) opens the current item large over the window -- a picture as big as the window lets it be, the start of a text, a folder measured --; Left and Right go to the one before or after it, the selection following; Space or Esc closes it.
@@ -445,14 +494,17 @@ discard quickLook(qlFolder, qlOpen)
 **API**
 
 ```nim
-proc quickLook*(m: FolderModel; open: var bool): PreviewEvent {.discardable.}
+proc quickLook*(m: FolderModel; open: var bool;
+                viewer: proc (f: FileItem; h: int): bool = nil): PreviewEvent {.discardable.}
 ```
 
 Quick Look (the Finder's, rustyfiles' DirectLook): while `open`, the current item of `m`
 large over the window -- a picture as big as the window lets it be, the start of a text, a
 folder measured --, with Open, Share and Properties (the event). Left and Right (Up and Down)
 go to the item before and after it, the selection following; Space, Esc or its close button
-close it. Open it with Space (`quickLookKey`).
+close it. Open it with Space (`quickLookKey`). `viewer(f, h)`: the app's own for the kinds
+it shows -- a video playing, a sound, a PDF's pages --, drawn `h` high; true when it showed
+`f` (else the picture or the details).
 
 ```nim
 proc quickLookKey*(): bool

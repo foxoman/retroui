@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.87.0"
+const RetroVersion* = "0.88.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -540,6 +540,18 @@ const
     link: color(14, 96, 132), face2: color(255, 206, 176),
     accent: color(255, 132, 73), accentText: color(10, 32, 44))
     ## (0.87) Tangerine faces, sailor-blue text and highlight, a tangerine accent.
+  Sage* = Theme(
+    window: color(236, 238, 226), text: color(38, 42, 30),
+    face: color(176, 184, 152), light: color(214, 220, 198),
+    shadow: color(122, 128, 100), frame: color(70, 76, 56),
+    select: color(190, 144, 82), selectText: color(28, 22, 10),
+    gray: color(112, 118, 96), field: color(250, 251, 246),
+    fieldText: color(38, 42, 30), scroll: color(220, 224, 206),
+    tip: color(244, 236, 220), tipText: color(38, 42, 30),
+    line: color(176, 184, 152), edge: color(122, 128, 100),
+    link: color(130, 88, 30), face2: color(198, 204, 178),
+    accent: color(98, 106, 78), accentText: color(255, 255, 255))
+    ## (0.88) Sage faces on a pale sage window, honey oak to choose with, a deep sage accent.
   builtinThemes* = [(name: "Classic", theme: Classic), (name: "Gray", theme: Gray),
                     (name: "Dark", theme: Dark), (name: "OLED Black", theme: Oled),
                     (name: "Ocean", theme: Ocean),
@@ -559,7 +571,8 @@ const
                     (name: "Glass Light", theme: GlassLight), (name: "Glass Dark", theme: GlassDark),
                     (name: "Gloss Light", theme: GlossLight), (name: "Gloss Dark", theme: GlossDark),
                     (name: "Gloss Onyx", theme: GlossOnyx), (name: "Cheddar", theme: Cheddar),
-                    (name: "Twilight", theme: Twilight), (name: "Tangerine", theme: Tangerine)]
+                    (name: "Twilight", theme: Twilight), (name: "Tangerine", theme: Tangerine),
+                    (name: "Sage", theme: Sage)]
     ## The color schemes that come with the toolkit, by name (new ones go at
     ## the end: settings keep a scheme's number and its name, `keptScheme`).
 

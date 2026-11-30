@@ -158,6 +158,11 @@ var
   placesAt = 0
   placesSel = ""
   fJob: FileJob
+  galleryTags: set[FileTag]      # (the tags the picker shows: the selection's)
+  galleryGroups = 0              # (None, Type, Date, Size, Tag)
+  quickOn = false                # (Space: Quick Look)
+  galleryProps = false
+  galleryPropsItems: seq[FileItem]
   trash: TrashList
 
 const
@@ -273,10 +278,32 @@ proc filesTab() =
         refreshFiles()
         if u.error.len > 0: toast(u.error, glyph = pxWarning, title = "Undo")
       if not isCompact(): checkbox("Details pane", sideOn)
+      if button("Quick Look", enabled = focusM.items.len > 0): quickOn = true
+      tooltip "Space: the file large; Left and Right the one before or after it"
+      if button("Properties", enabled = some):
+        galleryPropsItems = focusM.selectedItems
+        galleryProps = true
+      tooltip "Its tags and checksums too"
       if button("Reset"):
         makeSandbox(reset = true)
         leftM.open(sandbox / boxNames[boxSel])
         rightM.open(sandbox / boxNames[1])
+    row:
+      label "Groups:"
+      if combo(["None", "Type", "Date", "Size", "Tag"], galleryGroups, w = dp(110)):
+        leftM.setGroups(FileGroups(galleryGroups))
+        rightM.setGroups(FileGroups(galleryGroups))
+        if galleryGroups > 0: zoomStep = 0
+      label "Tag the selection:"
+      # (the tags all the selected items have; a click puts one on them all, or takes it off)
+      let sel = focusM.selectedItems
+      var now: set[FileTag] = if sel.len > 0: {ftRed .. ftGray} else: {}
+      for f in sel: now = now * f.tags
+      galleryTags = now
+      if tagPicker(galleryTags, "gallery-tags") and sel.len > 0:
+        for t in FileTag:
+          if (t in galleryTags) != (t in now):
+            focusM.tagItems(focusM.selectedPaths, t, t in galleryTags)
     paragraph(if ui.touch: "Hold a file until its menu opens, then drag it to the " &
                            "other list, a tab or a folder of the path."
               else: "Drag files between the lists, onto a tab or a folder of the path " &
@@ -2963,6 +2990,15 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
   if not showCode: shownCode = ""
 
   filesJob()
+  if focusM != nil:
+    if not quickOn and tab == 9 and filesMode == 0 and quickLookKey(): quickOn = true
+    let ql = quickLook(focusM, quickOn)
+    if ql.open: discard openFile(ql.item.path)
+    if ql.properties:
+      quickOn = false
+      galleryPropsItems = @[ql.item]
+      galleryProps = true
+  propertiesDialog(galleryProps, galleryPropsItems)
   if filePicker(pickOpen, picked, patterns = ["*.png", "*.jpg", "*.md", "*.nim"]):
     status = "Picked " & picked
 
@@ -2986,7 +3022,10 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
             "for Nim on Windows, macOS, Linux, Android and iOS."],
            tagline = "Every control of Retro Nim UI",
            iconPng = GalleryIconPng, glyph = pxApp,
-           whatsNew = ["System: the hardware (torch, brightness, volume, NFC, Bluetooth, sensors), the " &
+           whatsNew = ["Files: Quick Look and Properties for what is chosen, groups that fold, colour tags " &
+                       "put on it; the Sage colour scheme (View > Appearance); the dial, the bar of " &
+                       "classes and the tag drawn for the Glass look; Pictures no longer stops the app",
+                       "System: the hardware (torch, brightness, volume, NFC, Bluetooth, sensors), the " &
                        "desktop's shell (file types, recent files, the icon's menu), your contacts, " &
                        "calendar and photos; Pictures: a round picture turning, a marquee; the Glass " &
                        "look's trees, grids and bars in glass, its white made white, a phone's menus; " &

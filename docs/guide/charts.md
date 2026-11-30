@@ -134,7 +134,9 @@ changes), the number under it in `valueStyle` and the name of the band
 it is in. `ticks`: small marks along the bands; `boundLabels`: the
 bounds' numbers round the dial. A band's `sweep` gives it more of the
 dial than its numbers would (a narrow range that matters). `title`
-names it for screen readers.
+names it for screen readers. In the Glass look (0.88): the bands round-ended arcs apart,
+the value's lit, a knob on the arc, the number in light numerals inside it (`ticks`
+unused).
 
 ## gauge in bands, rangeBar
 
@@ -166,7 +168,8 @@ proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0)
 
 A bar of ranges: a coloured cell a band with its name and its numbers,
 and a marker over the one `value` is in (NaN: none). The cells are the
-bands' colours made pale, so their text reads.
+bands' colours made pale, so their text reads. In the Glass look (0.88):
+rounded cells apart, tinted, the value's in its own colour.
 
 ## barChart, lineChart, pieChart
 

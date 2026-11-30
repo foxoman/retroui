@@ -14,7 +14,7 @@
 ## - the pieces they are made of: `buttonFace`, `raised`, `sunken`,
 ##   `checkBox`, `radioDisc`, `arrow`, `scrollbarAt`, `focusDots`
 
-import std/[strutils, tables, math, hashes]
+import std/[strutils, tables, math, hashes, monotimes, times]
 from std/os import getEnv
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/input
@@ -1029,7 +1029,7 @@ proc materialRadius*(): float =
   ## The glass material's corners now, logical pixels (`GlassRecipe.radius`).
   dpf(glassRecipe().radius)
 
-type MaterialKey = tuple[w, h, rad, accent, body: int; squircle: bool; recipe: Hash]
+type MaterialKey = tuple[w, h, rad, accent, body: int; squircle: bool; recipe: Hash; strip: int]
 
 var
   materialPics: Table[MaterialKey, tuple[pic: Bitmap; used: int]]
@@ -1051,10 +1051,12 @@ proc grainAt(x, y: int): uint32 {.inline.} =
   (h xor (h shr 15)) and 255
 
 proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
-                  g: GlassRecipe; scale: float): Bitmap =
+                  g: GlassRecipe; scale: float; y0 = 0; rows = -1): Bitmap =
   ## (the picture of the material's still parts, `w` x `h` device pixels: what is outside its
-  ## corners clear; the body in it too, `bodyAlpha` of it -- 1 a solid pane)
-  result = newBitmap(w, h)
+  ## corners clear; the body in it too, `bodyAlpha` of it -- 1 a solid pane. `y0`, `rows`: only
+  ## those rows of it, a strip of a big pane)
+  let n = if rows < 0: h else: clamp(rows, 0, h - y0)
+  result = newBitmap(w, n)
   let fw = float(w)
   let fh = float(h)
   let rimW = max(1.0, g.rimWidth * scale)
@@ -1063,8 +1065,12 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlph
   let gx = fw / 2
   let gy = fh + fh * 0.3
   let gr = max(1.0, fh * (0.3 + g.glowReach))
-  for y in 0 ..< h:
+  let invW = 1 / fw
+  let invH = 1 / fh
+  for row in 0 ..< n:
+    let y = row + y0
     let fy = float(y) + 0.5
+    let yh = fy * invH                     # (the row's share of the height: the band's, the rim's)
     for x in 0 ..< w:
       let fx = float(x) + 0.5
       # how much of the pixel is inside, and how far in from the edge it is
@@ -1091,7 +1097,7 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlph
       if bodyAlpha > 0: over(float(g.body.r), float(g.body.g), float(g.body.b), bodyAlpha)
       # the band: from the lower left corner to the upper right one, its white along that
       # diagonal and clear at the other two corners
-      let t = 1 - abs(fx / fw + fy / fh - 1)
+      let t = 1 - abs(fx * invW + yh - 1)
       over(255, 255, 255, g.band * t * t * (3 - 2 * t))
       if accent.a != 0 and g.glow > 0:
         let d = 1 - sqrt((fx - gx) * (fx - gx) + (fy - gy) * (fy - gy)) / gr
@@ -1105,7 +1111,7 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlph
       let edgeW = if g.edge > 0: max(1.0, scale * 0.8) else: 0.0
       let rc = clamp(depth - edgeW + 0.5, 0.0, 1.0) - clamp(depth - edgeW - rimW + 0.5, 0.0, 1.0)
       if rc > 0:
-        let u = clamp((fx / fw + fy / fh) / 2, 0.0, 1.0) * 4
+        let u = clamp((fx * invW + yh) / 2, 0.0, 1.0) * 4
         let i = min(3, int(u))
         let wv = g.rim[i] + (g.rim[i + 1] - g.rim[i]) * (u - float(i))
         over(255, 255, 255, wv * rc)
@@ -1116,33 +1122,40 @@ proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlph
       a *= inside
       if a <= 0.002: continue
       let ia = 1 / max(a, 1e-6) * inside
-      result.px[y * w + x] = (uint32(clamp(a * 255 + 0.5, 0, 255)) shl 24) or
+      result.px[row * w + x] = (uint32(clamp(a * 255 + 0.5, 0, 255)) shl 24) or
         (uint32(clamp(r * ia, 0, 255)) shl 16) or (uint32(clamp(gg * ia, 0, 255)) shl 8) or
         uint32(clamp(b * ia, 0, 255))
   result.opaque = false
   changed(result)
 
+const MaterialStrip = 120
+  ## (a big pane's strips, in device pixels: whole for any pixel scale up to 6 and 8)
+
 proc materialPicture(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
-                     g: GlassRecipe): Bitmap =
-  ## (the material's still parts for `r`, made once for its size, corners, accent and numbers;
-  ## the 48 used last kept)
+                     g: GlassRecipe; strip = -1): Bitmap =
+  ## (the material's still parts for `r`, made once for its size, corners, accent and numbers --
+  ## or, `strip` 0 and on, that strip of it, `MaterialStrip` device rows; the ones used last kept)
   let s = max(1, pxScale)
   let key: MaterialKey = (r.w * s, r.h * s, int(rad * float(s) * 16),
                           int(accent.a) shl 24 or int(accent.r) shl 16 or int(accent.g) shl 8 or
-                          int(accent.b), int(bodyAlpha * 255 + 0.5), squircle, recipeHash(g))
+                          int(accent.b), int(bodyAlpha * 255 + 0.5), squircle, recipeHash(g), strip)
   inc materialUse
   materialPics.withValue(key, e):
     e.used = materialUse
     return e.pic
-  result = makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, bodyAlpha, g,
-                        ui.k * float(s))
+  result = if strip < 0:
+             makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, bodyAlpha, g,
+                          ui.k * float(s))
+           else:
+             makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, bodyAlpha, g,
+                          ui.k * float(s), y0 = strip * MaterialStrip, rows = MaterialStrip)
   materialPics[key] = (result, materialUse)
-  # (the last 48 kept, and no more than a budget of the device's memory: on a big screen a pane
+  # (the last 96 kept, and no more than a budget of the device's memory: on a big screen a pane
   # is megabytes -- 0.87)
   var bytes = 0
   for k, e in materialPics: bytes += e.pic.w * e.pic.h * 4
   let budget = int(cacheBudget(0.01, 8 * 1048576, 64 * 1048576))
-  while materialPics.len > 1 and (materialPics.len > 48 or bytes > budget):
+  while materialPics.len > 1 and (materialPics.len > 96 or bytes > budget):
     var oldest: MaterialKey
     var least = high(int)
     for k, e in materialPics:
@@ -1151,6 +1164,55 @@ proc materialPicture(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlp
         oldest = k
     materialPics.withValue(oldest, e): bytes -= e.pic.w * e.pic.h * 4
     materialPics.del oldest
+
+var materialFrame: int
+var materialSpent: int64                 # (the microseconds spent making strips this frame)
+
+proc materialMade(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
+                  g: GlassRecipe; strip: int): bool =
+  ## (that strip of the material is made and kept)
+  let s = max(1, pxScale)
+  let key: MaterialKey = (r.w * s, r.h * s, int(rad * float(s) * 16),
+                          int(accent.a) shl 24 or int(accent.r) shl 16 or int(accent.g) shl 8 or
+                          int(accent.b), int(bodyAlpha * 255 + 0.5), squircle, recipeHash(g), strip)
+  key in materialPics
+
+proc drawMaterial(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
+                  g: GlassRecipe) =
+  ## (the material's still parts drawn in `r`: a pane up to about a screen made whole once; a
+  ## bigger one -- a list's card as tall as all its rows, most of it scrolled out of sight -- made
+  ## and drawn a strip at a time, only the strips seen: 0.88, it was made whole, a page of a
+  ## hundred rows tens of megapixels, a second or more on a tablet each time it changed)
+  let s = max(1, pxScale)
+  let dw = r.w * s
+  let dh = r.h * s
+  if dw * dh <= 2_400_000 or dh <= 2 * MaterialStrip:
+    drawBitmap(r, materialPicture(r, rad, squircle, accent, bodyAlpha, g))
+    return
+  let seen = intersect(r, clipRect())
+  if seen.w <= 0 or seen.h <= 0: return
+  let first = max(0, (seen.y - r.y) * s div MaterialStrip)
+  let last = min((dh - 1) div MaterialStrip, ((seen.y + seen.h - r.y) * s - 1) div MaterialStrip)
+  if materialFrame != ui.frameNo:
+    materialFrame = ui.frameNo
+    materialSpent = 0
+  for k in first .. last:
+    let top = k * MaterialStrip
+    let rows = min(MaterialStrip, dh - top)
+    # (each strip as many logical rows as it has device rows over the scale: MaterialStrip is
+    # whole for every integer scale up to 6, and 8)
+    let sr = rect(r.x, r.y + top div s, r.w, (rows + s - 1) div s)
+    let edge = k == 0 or top + rows >= dh            # (its corners: always made)
+    let made = materialMade(r, rad, squircle, accent, bodyAlpha, g, k)
+    if not edge and not made and materialSpent >= 6000:
+      # (more than a frame should spend making strips -- 6 ms --: the body alone for now, the
+      # strip made in a frame soon; a page opened is never held up by its panes)
+      if bodyAlpha > 0: fill(sr, withAlpha(g.body, int(clamp(bodyAlpha, 0.0, 1.0) * 255)))
+      wakeIn(1)
+      continue
+    let t0 = getMonoTime()
+    drawBitmap(sr, materialPicture(r, rad, squircle, accent, bodyAlpha, g, strip = k))
+    if not made: materialSpent += (getMonoTime() - t0).inMicroseconds
 
 var materialUnder = -1   # (`materialBehind`: the mark the pane goes under -- what is on it came first)
 
@@ -1195,16 +1257,16 @@ proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; 
       # its blur would be that color, so the pane is its body over it, made once and only drawn:
       # nothing to blur again each frame, no tiles drawn again round it)
       if flat.a == 0:
-        drawBitmap(r, materialPicture(r, reach, squircle, accent, clamp(1 - shows, 0.0, 1.0), g))
+        drawMaterial(r, reach, squircle, accent, clamp(1 - shows, 0.0, 1.0), g)
       else:
         var g2 = g
         g2.body = mixColor(flat, g.body, clamp(1 - shows, 0.0, 1.0))
-        drawBitmap(r, materialPicture(r, reach, squircle, accent, 1.0, g2))
+        drawMaterial(r, reach, squircle, accent, 1.0, g2)
       return
     let blur = if show == gsClear: max(1, dp(2)) else: max(1, dp(g.blur))
     backdropBlur(r, blur, withAlpha(g.body, int(clamp(1 - shows, 0.0, 1.0) * 255)), reach,
                  squircle = squircle)
-  drawBitmap(r, materialPicture(r, reach, squircle, accent, if solid: 1.0 else: 0.0, g))
+  drawMaterial(r, reach, squircle, accent, if solid: 1.0 else: 0.0, g)
 
 proc materialBehind*(mark: int; r: Rect; radius = -1.0; accent = Color(); show = gsFrosted;
                      lift = -1) =

@@ -2070,7 +2070,12 @@ proc aboutDialog() =
             "Not affiliated with any maker of image software."],
            tagline = "Pictures, drawings and pages -- as in 1994",
            iconPng = AppIconPng, glyph = pxBrush,
-           whatsNew = ["5.18.1: the Move tool moves type, a shape or a Smart Object whole while a " &
+           whatsNew = ["5.20.0: the filters as the photo program has them -- Gaussian Blur, Unsharp " &
+                       "Mask and High Pass to a radius of 1000; Median and Dust & Scratches to 100; " &
+                       "Maximum and Minimum to 500, as quick at 500 as at 1; Mosaic's cells to 200; " &
+                       "Emboss's height to 100; Mezzotint's ten patterns; Diffuse's Anisotropic; Wind's " &
+                       "Stagger.",
+                       "5.18.1: the Move tool moves type, a shape or a Smart Object whole while a " &
                        "selection is made, the selection left where it is, as the photo program does " &
                        "(it asked to rasterize the type).",
                        "5.18.0: artboards as pages -- <#> in type on one its number, facing pages in " &

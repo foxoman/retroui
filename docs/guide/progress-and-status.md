@@ -192,7 +192,7 @@ proc pill*(text: string; c = Color(); glyph = "")
 
 A short word in a colored, rounded tag ("Paid", "Overdue", "New").
 `glyph`: an icon before the word (`pill("Healthy range", goodColor(),
-nfCheck)`).
+nfCheck)`). In the Glass and Gloss looks a capsule (0.88).
 
 ## timeline
 

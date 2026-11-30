@@ -137,8 +137,8 @@ block:
   {.pop.}
   var names: seq[string]
   for t in builtinThemes: names.add t.name
-  check "Matte Light" notin names and builtinThemes.len == 36, "no Matte schemes among the 36"
-  check names[^3 .. ^1] == @["Cheddar", "Twilight", "Tangerine"] and
+  check "Matte Light" notin names and builtinThemes.len == 37, "no Matte schemes among the 37"
+  check names[^4 .. ^2] == @["Cheddar", "Twilight", "Tangerine"] and
         keptScheme(35, "Tangerine") == 35 and keptScheme(34) == names.find("Gloss Onyx"),
         "the new schemes at the end: 0.86's numbers still the same schemes"
   check keptScheme(30) == names.find("Glass Light") and keptScheme(32) == names.find("Gloss Light"),

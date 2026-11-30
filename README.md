@@ -628,13 +628,13 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   finger drags items. Hover effects appear only for a real mouse; Glass
   and Gloss light text boxes, check boxes and radio buttons under it.
 - **Looks.** The 3.1 look (bevels, X check boxes, navy selections, group
-  boxes, bold menus) in thirty-six color schemes (`builtinThemes`:
+  boxes, bold menus) in thirty-seven color schemes (`builtinThemes`:
   Classic, Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper,
   High Contrast, High Contrast White, Midnight, Emerald, Rose, Slate,
   Mahogany, Amber, Green Screen, ten made for a phone's screen, from
   white to dark: Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset,
   Graphite, Dusk, Night Notes, a light and a dark one for each of the
-  Glass and Gloss looks, Gloss Onyx, and Cheddar, Twilight and Tangerine),
+  Glass and Gloss looks, Gloss Onyx, and Cheddar, Twilight, Tangerine and Sage),
   or your own `Theme` (`ui.theme = Dark`).
   While the system asks for high contrast the app is in High Contrast (or
   High Contrast White in a light system), the user's own colors back when
@@ -1806,7 +1806,19 @@ app "Files", 900, 600:
 - Checksums (`retroui/digest`): CRC-32, MD5, SHA-1, SHA-256, SHA-512 in
   one reading of a file on a thread (`newFileHashJob`), `sameHash` for one
   pasted; `propertiesDialog` has them. `FileJob.verify` reads each copy
-  back.
+  back (from the disk on Linux and Android).
+- Copies (`retroui/files`): `FileJob.parallel` copies many small files at
+  once on worker threads; with `FileJob.journal` a copy or a move cut
+  short -- the app closed, the device off -- is in `interruptedJobs()` the
+  next time, `resumeJob` goes on with it (what was copied whole is left)
+  and `forgetJob` lets it go; a copy keeps the files' colour tags
+  (`copyFileTags`).
+- The Details view in groups that fold (`setGroups(m, grKind)`: by kind,
+  date, size or tag; a click on a header folds it, `foldAllGroups`), and a
+  column of the app's own (`m.extraTitle`, `m.extra`: Retro Files' Git
+  status). `quickLook(m, open, viewer = ...)`: the app's own viewer for
+  the kinds it plays. A rename by a pattern: `changeAll` (`retroui/textsearch`,
+  `$1` a group) and `batchNames(change = ...)`.
 - `retroui/textfold`: `foldedText`, `foldedHas` -- the filter and the
   search find names as people type them ("sarki" finds "Şarkı", Arabic
   with or without its marks). `typedPath`: `~`, `$NAME`, `%NAME%`.
@@ -1875,7 +1887,7 @@ toast("Copied 12 items", title = "Files")    # a yellow Windows 95 balloon
 ### Retro Files
 
 `examples/filemanager.nim` (about 2,100 lines: the rest is the toolkit's)
-is **Retro Files 3.8.0**, a complete file manager in the manner of the Windows 98
+is **Retro Files 3.9.0**, a complete file manager in the manner of the Windows 98
 Explorer -- the Standard Buttons with their labels under the icons (View >
 Toolbars > Text Labels), the Address bar, View as Web Page (the folder's
 name large and the selection described at the left), Large and Small icons,
@@ -1917,6 +1929,15 @@ Select Matching, Duplicate, Open Terminal Here, open with and share, a Settings 
 the font -- FreeSans, FreeSerif, FreeMono, the system's or a font file --, smooth scrolling, thumbnails,
 preview, single tap, confirm delete, start folder, Termux access), an
 About box that fits any screen, mouse hover, and settings that stick.
+
+New in 3.9, more of what rustyfiles does well: **many small files copied at once** on worker
+threads (`FileJob.parallel`); a copy or a move **cut short goes on** where it was -- the app asks
+as it starts (`FileJob.journal`, `interruptedJobs`, `resumeJob`); a copy keeps the files' colour
+tags; **Quick Look plays** videos and sounds and shows a PDF's pages (`quickLook`'s `viewer`);
+**File > Sessions** keeps the open tabs by a name; **View > Group By** kind, date, size or tag, the
+groups folding (`setGroups`); **View > Git Status**, a column and the branch in the status bar
+(`extraTitle`, `extra`); each folder keeping its own view when asked (Folder Options); Rename's
+"Find is a pattern" (`changeAll`).
 
 New in 3.8, what [rustyfiles](https://github.com/gelenmedya/rustyfiles) does well, in the kit:
 **Quick Look** -- Space shows the file large, Left and Right go through the folder with it open
@@ -2537,7 +2558,7 @@ s.dehaze = 10
 p.applyFilter(developMargin(s), develop(s))
 ```
 
-`examples/photo.nim` is **Retro Atelier 5.17.3** (Retro Photo until 5.0: its modules, documents and package id keep that name), a studio for
+`examples/photo.nim` is **Retro Atelier 5.20.0** (Retro Photo until 5.0: its modules, documents and package id keep that name), a studio for
 pictures, drawings and pages in the manner of the programs of 1994: the toolbox, the tabbed floating palettes (Brushes
 and Options; Picker, Swatches and Scratch; Layers, Channels and Paths;
 Info; Commands; Navigator, History and Actions; Properties), an options
@@ -4160,8 +4181,8 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_downloads` | `downloadFile` against a server of its own (`tests/dlmock.py`), on every system -- WinHTTP on Windows, no program started: a file whole, a redirect, a 404, a download gone on with from its part, no server, `stopDownload`; on the thread that draws, the busy box ticking while it waits and its Cancel ending it |
 | `test_tray` | the tray icon on Linux: the app's StatusNotifierItem on a bus of the test's own, registered with a stand-in tray, its title, picture and menu as a tray reads them, a click and a menu item coming back as events, the icon gone with a frame without it |
 | `test_grow` | Grow without a window: the plan's numbers, the main button at the page's foot, the result's timeline played to its end (every bar risen, the coin, the goal felt), Back |
-| `test_looks` | what a control takes to look different: the accent button, a text style and a height for buttons and number boxes, groups with a title strip, options in boxes, the gauge in bands and the range bar, a tool bar's line and space, `withTheme` and `withTextStyle`; Gloss's bars in the scheme's colors (Gloss Dark's black, Dusk's purple), the status bar darker than the top bar, `MobileStyle`'s own colors and `withMobileStyle` -- and the 36 colour schemes, each one's text readable (4.5 to 1) on its window, fields, buttons and highlight; the Glass and Gloss looks, each with its own schemes (a button's corners rounded off, a check box and a switch that are on in the highlight; Classic in the high-contrast schemes); a font list's order (the fonts used last, then A to Z); docs/customizing.md's own samples |
-| `test_bmi` | BMI Studio without a window: the numbers in both unit systems (classed as shown), Calculate BMI the default button in the accent colour, another scheme taken by the bands and the button, a phone's layout |
+| `test_looks` | what a control takes to look different: the accent button, a text style and a height for buttons and number boxes, groups with a title strip, options in boxes, the gauge in bands and the range bar, a tool bar's line and space, `withTheme` and `withTextStyle`; Gloss's bars in the scheme's colors (Gloss Dark's black, Dusk's purple), the status bar darker than the top bar, `MobileStyle`'s own colors and `withMobileStyle` -- and the 37 colour schemes, each one's text readable (4.5 to 1) on its window, fields, buttons and highlight; the Glass and Gloss looks, each with its own schemes (a button's corners rounded off, a check box and a switch that are on in the highlight; Classic in the high-contrast schemes); a font list's order (the fonts used last, then A to Z); docs/customizing.md's own samples |
+| `test_bmi` | BMI Studio without a window: the numbers in both unit systems (classed as shown), in the Glass look Calculate BMI the default button, a capsule in the accent and then in the result's class colour, the units' segmented choice, a dark scheme taken by the bands and the button, the dial and the bar of classes as a screen reader reads them, a phone's layout with its bar |
 | `test_hangwatch` | the table of a program's procs read and a place in the program named by it (a Windows window that stops answering writes the procs its thread is in); no watch elsewhere |
 | `test_photobook`, `test_photobookapp` | text that keeps out of holes (lines on both sides on one baseline, columns), Text Wrap in a document (box, shape, jump, sides, undo, saved), page numbers in text, books: sides and margins bound either way, numbers in every style, master pages that follow, masters based on masters (the other's layers under their own, on the master too, never round, saved, let go), text through added pages (every word once), the book's file and PDF, damaged books refused; Retro Atelier's books headless: pages turned, masters, a number typed in, Autoflow, Text Wrap, save and open, the workspaces, the Move tool's box; snapping to a page's margins, columns and baseline grid, text on the grid following Document Setup; New Drawing and New Book, Image Trace, Convert to Shape and Make Blend in the app; export by pages and spreads (PDF, JPEG, PNG, a range); tables, charts, maps, Fitting and Frame Options, More Shapes and Shape Options, Resize for, Brand Kit, Photo Grid, Text Effects, Recolor, Shape Builder, Freeform Gradient (Cancel leaves it as it was), Check Document and the command list in the app; anchored objects; threaded frames on a page and across pages (a box's own words to the story's end, one put in between, the thread broken); in the app: footnotes, ligatures, the table of contents and the index, Data Merge, Find/Change and the Story Editor, the gradient mesh and anchors, the perspective grid (drawing on a plane, a handle dragged, Attach to Active Plane, Define Grid live), threading by the ports (loaded text, a new box, a double-click breaking it, Esc), Text Frame Options and Auto-Size (a template's heading growing with its size), Apply Brush to Path |
 | `test_imagetrace` | Image Trace: a picture traced looks like it (under 2 % of it differs; holes and corners kept, specks left out, curves not stairs), black and white, grays, side by side, transparency, a big picture traced smaller and scaled back, noise in under 8 s, the SVG read back the same; Pencil Sketch; every preset and template of a new drawing or book made |
@@ -4238,6 +4259,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_codes` | QR codes made by the kit and read back (every level, Arabic too; from their modules and from pictures -- placed, turned, rotated --; damaged and mended), bar codes (EAN-13, UPC-A, EAN-8, Code 128, Code 39) read across, turned, upside down and small; a wrong check digit refused |
 | `test_gaps` | what 0.85 filled in: a finger's selection in a text box -- a double tap chooses a word, each end's handle dragged moves that end, the text unchanged --; a swipe row in an edited list deleted by its minus and Delete; the system's high contrast read, its colors not kept as the user's; the window's place and size kept for the next run, a size asked anew winning |
 | `test_v087` | what 0.87 adds and fixes: the state written as the app ends, pictures on styled buttons, a floating window hidden and back, `ui.dt`, round and turned pictures, a marquee, the glass over a flat color without a blur, the Matte look gone and schemes kept by name (the three new ones at the end), the tree and the grid in the newer looks, a phone's menus, the hardware, the desktop's shell, the user's own data, a width point that leans, gradients in layer effects and on letters, a clear window drawn in one pass with its alpha, the canvas's box shadow and SVG paths; Retro Files 3.8's: names found as typed ("sarki" finds "Şarkı", Arabic with or without its marks), the five checksums against the standards' vectors and a file's on a thread, a copy read back, colour tags kept with the file and drawn as dots, a rename taking them along, Quick Look on Space and Right |
+| `test_v088` | what 0.88 adds and fixes: many small files copied at once and the same as one at a time, colour tags kept by a copy, a copy cut short gone on with from its journal, a rename by a pattern (`changeAll`, a proc of the app's in `batchNames`), the Details view in groups that fold and a column of the app's own, Quick Look with the app's own viewer, a tall pane of the glass material made in strips, the Sage scheme, the dial, the bar of classes and the tag in the Glass look, turned pictures drawn on many threads with their pictures kept, Maximum and Minimum to 500 the same as the square's lightest and darkest, Mezzotint's ten patterns, Diffuse's Anisotropic and Wind's Stagger |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
 | `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Gloss light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |
@@ -4291,7 +4313,7 @@ it is and how to run it.
 | `examples/podcast.nim` | Retro Podcast: a podcast player for every system and the web -- shows found by name or by feed, OPML, any speed, where you left off, downloads, a queue, a sleep timer, the system's media controls, the sound playing on in the background, a tray icon (also an APK: `RETRO_APP=podcast nimble appapk`; released with the apps) |
 | `examples/tasks.nim` | Retro Tasks: tasks and notes for a phone -- lists ticked off and put in order, a day and time on wheels, reminders also with the app closed, Today, Upcoming, Flagged, Completed, notes, a search (also an APK: `RETRO_APP=tasks nimble appapk`; [lesson 17](tutorials/17-whole-app/) builds it) |
 | `examples/grow.nim` | Grow: a savings goal planner for phones -- the plan, then its result counted up, a ring, a 3D bar for each year rising one after another, a gold coin, Share (also an APK: `RETRO_APP=grow nimble appapk`) |
-| `examples/bmi.nim` | BMI Studio: a window with a look of its own made of the kit's controls -- a title bar with the app's icon, panels with title strips, options in boxes, large digits, an accent button, a dial in bands -- in its own colours or any of the kit's schemes; the worked example of docs/customizing.md (`nimble bmi`; also an APK: `RETRO_APP=bmi nimble appapk`) |
+| `examples/bmi.nim` | BMI Studio: a window with a look of its own made of the kit's styling, nothing drawn by hand -- the Glass look, cards of the glass material glowing in the result's colour, a segmented choice, large light digits, a capsule button of its own style, a dial in bands -- light or dark, on a desktop and a phone; the worked example of docs/customizing.md (`nimble bmi`; also an APK: `RETRO_APP=bmi nimble appapk`) |
 | `examples/hrbook.nim` | HR Book: the staff records of a group of hotels, private on a tablet -- smart Excel import, letters and certificates, charts, expiry alerts, encrypted backups |
 | `examples/site.nim` | The kit's site: its read-me, guides, syntax, guidelines, tutorials and what is new as a 3.1 program with a tree of the pages, and as a phone's app with a tab bar; on the web a page's place in the address, shared and gone back to ([foxoman.github.io/retroui](https://foxoman.github.io/retroui/); `sh tools/site.sh`) |
 
@@ -4317,7 +4339,7 @@ nim c -r -d:release examples/hrbook.nim
 | ![Retro Files on a tablet](docs/filemanager-tablet.png) | ![Notepad](docs/notepad.png) |
 | ![Retro Navigator](docs/examples/navigator.png) | ![Retro DNS](docs/examples/retrodns.png) |
 | ![Retro Podcast](docs/examples/podcast.png) | ![The Gallery's Forms & Code page](docs/examples/gallery-forms.png) |
-| ![Grow on a phone: the plan and its result](docs/examples/grow.png) | ![BMI Studio in its own colours, in Mint and in Dusk](docs/examples/bmi.png) |
+| ![Grow on a phone: the plan and its result](docs/examples/grow.png) | ![BMI Studio in the Glass look: light and dark on a desktop, and on a phone](docs/examples/bmi.png) |
 
 ## FAQ
 

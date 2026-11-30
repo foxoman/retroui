@@ -2677,7 +2677,10 @@ proc rasterTurned(c: Cmd) =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
   ## its four nearest -- or the nearest, not smooth --, its edges soft. Each row only where the
   ## picture is, stepped along it: 0.87)
-  let b = frameBitmaps[c.b]
+  # (no reference counted: the bands are drawn on several threads at once, and a count changed
+  # by two of them at the same time can be lost -- the picture let go of while still shown: 0.88)
+  let bmp = unsafeAddr frameBitmaps[c.b]
+  template b: untyped = bmp[]
   let t = turnedOf(c)
   let d = intersect(devClip(c.r), devClip(c.clip))
   if d.w <= 0 or d.h <= 0 or t.w <= 0 or t.h <= 0: return

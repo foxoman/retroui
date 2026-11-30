@@ -75,6 +75,7 @@ const toolkitArabic* = [
   ("Cheddar", "الشيدر"),
   ("Twilight", "الشفق"),
   ("Tangerine", "اليوسفي"),
+  ("Sage", "المريمية"),
   ("Automatic", "تلقائي"),
   ("Desktop", "سطح المكتب"),
   ("Touch", "اللمس"),

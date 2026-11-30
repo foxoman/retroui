@@ -370,6 +370,10 @@ proc pictureBox*(path: string; w = 0; h = 0; stamp = 0'i64; frame = true) =
 # ---- the folder model -------------------------------------------------------------------------
 
 type
+  FileGroups* = enum
+    ## How the Details view puts the items in groups, each under a header that folds (`groupBy`).
+    grNone, grKind, grDate, grSize, grTag
+
   FolderModel* = ref object
     ## A folder as an app shows it: listed on a worker thread (the old
     ## listing stays until the new one is there), filtered, sorted, with a
@@ -409,6 +413,14 @@ type
     needsAccess*: bool           ## `dir` is another app's folder, not given to
                                  ## this app yet (`askAccess`; `fileList` offers it)
     askedAt, polledAt: int
+    groupBy*: FileGroups         ## the items in groups (the Details view), each under a header
+    folded*: HashSet[string]     ## the groups folded (by name)
+    groupOf: seq[int]            ## (each item's group, an index in `groupNames`)
+    groupNames: seq[string]
+    selHeader: int               ## (a group's header chosen in the list, else -1)
+    extraTitle*: string          ## a column of the app's own in the Details view: its title ("" none)
+    extra*: proc (f: FileItem): string  ## ... its text for each item (a version control's status)
+    extraWidth*: int = 70        ## ... its width
 
 var modelGroups = 1_000_000
 
@@ -459,6 +471,64 @@ proc diskSpaceCached*(dir: string): tuple[free, total: int64] =
 proc searching*(m: FolderModel): bool = m.deep and m.searchFor.len > 0
   ## Showing what a search through the subfolders found.
 
+proc groupKey(m: FolderModel; f: FileItem; now: Time): tuple[rank: int; name: string] =
+  ## (the group `f` goes in, and where that group comes)
+  case m.groupBy
+  of grNone: (0, "")
+  of grKind:
+    if f.isDir: (0, tr("Folders"))
+    else: (1, kindText(f))
+  of grDate:
+    let today = now.local
+    let d = f.modified.local
+    let days = (now - f.modified).inDays
+    if f.modified > now: (0, tr("Later"))
+    elif d.year == today.year and d.yearday == today.yearday: (1, tr("Today"))
+    elif (let y = (now - initDuration(days = 1)).local; d.year == y.year and d.yearday == y.yearday):
+      (2, tr("Yesterday"))
+    elif days < 7: (3, tr("Earlier this week"))
+    elif d.year == today.year and d.month == today.month: (4, tr("Earlier this month"))
+    elif d.year == today.year: (5, tr("Earlier this year"))
+    else: (6, tr("Older"))
+  of grSize:
+    if f.isDir: (0, tr("Folders"))
+    elif f.size == 0: (1, tr("Empty"))
+    elif f.size < 16 shl 10: (2, tr("Tiny (under 16 KB)"))
+    elif f.size < 1 shl 20: (3, tr("Small (under 1 MB)"))
+    elif f.size < 128 shl 20: (4, tr("Medium (under 128 MB)"))
+    elif f.size < 1 shl 30: (5, tr("Large (under 1 GB)"))
+    else: (6, tr("Huge"))
+  of grTag:
+    for t in FileTag:
+      if t in f.tags: return (ord(t), tr($t))
+    (100, tr("No tag"))
+
+proc putInGroups(m: FolderModel) =
+  ## (the items in their groups, in order -- a stable sort: the order within each kept)
+  m.groupOf.setLen(0)
+  m.groupNames.setLen(0)
+  m.selHeader = -1
+  if m.groupBy == grNone: return
+  let now = getTime()
+  var keys = newSeq[tuple[rank: int; name: string]](m.items.len)
+  for i, f in m.items: keys[i] = groupKey(m, f, now)
+  var order = newSeq[int](m.items.len)
+  for i in 0 ..< order.len: order[i] = i
+  order.sort(proc (a, b: int): int =
+    result = cmp(keys[a].rank, keys[b].rank)
+    if result == 0: result = cmpIgnoreCase(keys[a].name, keys[b].name))
+  var items = newSeq[FileItem](m.items.len)
+  var names: Table[string, int]
+  m.groupOf = newSeq[int](m.items.len)
+  for i, k in order:
+    items[i] = move m.items[k]
+    let n = keys[k].name
+    if n notin names:
+      names[n] = m.groupNames.len
+      m.groupNames.add n
+    m.groupOf[i] = names[n]
+  m.items = move items
+
 proc applyView*(m: FolderModel; keepName = "") =
   ## Filters and sorts `all` into `items` again (after changing `sortBy`,
   ## `descending` or `filter`), keeping the selection.
@@ -474,11 +544,35 @@ proc applyView*(m: FolderModel; keepName = "") =
     if foldedHas(it.name, f) and
        (it.isDir or it.name.matchesAny(m.patterns)): m.items.add it
   sortFiles(m.items, m.sortBy, m.descending)
+  putInGroups(m)
   m.marked = newSeq[bool](m.items.len)
   m.sel = 0
   for i, it in m.items:
     if it.name == before: m.sel = i
     if it.name in keep or (keepName.len > 0 and it.name == keepName): m.marked[i] = true
+
+proc setGroups*(m: FolderModel; by: FileGroups) =
+  ## Puts the items in groups by kind, date, size or tag (`grNone`: none), each under a header in
+  ## the Details view; a click on a header folds it.
+  if m.groupBy == by: return
+  m.groupBy = by
+  m.folded.clear()
+  if m.searching:
+    putInGroups(m)
+    m.marked = newSeq[bool](m.items.len)
+    m.sel = 0
+  else: m.applyView()
+
+proc foldAllGroups*(m: FolderModel) =
+  ## Every group folded, or all open again when they all were (Ctrl+Shift+G).
+  if m.groupBy == grNone: return
+  var all = true
+  for n in m.groupNames:
+    if n notin m.folded: all = false
+  if all: m.folded.clear()
+  else:
+    for n in m.groupNames: m.folded.incl n
+  ui.redraw = true
 
 proc withTags(f: var FileItem) =
   ## (an item's tags: the system's, put in the kit's list too, else the list's)
@@ -571,7 +665,7 @@ proc forget(m: FolderModel) =
 proc newFolderModel*(path = ""; showHidden = false): FolderModel =
   ## A model, listing `path` if given.
   inc modelGroups
-  result = FolderModel(showHidden: showHidden, group: modelGroups, hot: -1,
+  result = FolderModel(showHidden: showHidden, group: modelGroups, hot: -1, selHeader: -1,
     showExtensions: true,
     columns: @[column("Name", 280, editable = true), column("Size", 90, alRight),
                column("Type", 140), column("Modified", 150)],
@@ -721,7 +815,9 @@ proc step(m: FolderModel) =
     except OSError: discard
   if m.items.len >= 5000: m.todo.setLen(0)
   if m.todo.len > 0: wakeIn(1)
-  else: sortFiles(m.items, m.sortBy, m.descending)
+  else:
+    sortFiles(m.items, m.sortBy, m.descending)
+    putInGroups(m)
   m.marked.setLen(m.items.len)
   ui.redraw = true
 
@@ -856,13 +952,16 @@ type CaseChange* = enum
   ccKeep, ccLower, ccUpper, ccTitle   ## as they are, lower case, upper case, Each Word Capitalized
 
 proc batchNames*(names: openArray[string]; pattern = "*"; find = "", replace = "";
-                 start = 1; letters = ccKeep): seq[string] =
+                 start = 1; letters = ccKeep;
+                 change: proc (name: string): string = nil): seq[string] =
   ## New names for files renamed together (Rename with several selected):
   ## in `pattern`, `*` is the old name without its extension and a run of
   ## `#` the number, counted from `start` with as many digits as there are
   ## #s ("Holiday ###" -> Holiday 001.jpg, Holiday 002.jpg...); the
   ## extension stays. Then `find` becomes `replace` (every time it is
-  ## there), and the letters change as `letters` says.
+  ## there) -- or `change(name)` makes the name, the app's own (a
+  ## pattern's: Retro Files' "Find is a pattern") --, and the letters
+  ## change as `letters` says.
   var n = start
   for old in names:
     let (stem, ext) = block:
@@ -885,7 +984,8 @@ proc batchNames*(names: openArray[string]; pattern = "*"; find = "", replace = "
         t.add pat[i]
         inc i
     t.add ext
-    if find.len > 0: t = t.replace(find, replace)
+    if change != nil: t = change(t)
+    elif find.len > 0: t = t.replace(find, replace)
     case letters
     of ccLower: t = t.toLowerAscii
     of ccUpper: t = t.toUpperAscii
@@ -1465,28 +1565,117 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
     # the name column takes the room the others leave
     var others = 0
     for i in 1 ..< c.len: others += c[i].width
+    let hasExtra = m.extraTitle.len > 0 and m.extra != nil and not narrow
+    if hasExtra: others += m.extraWidth       # (the app's own column fits beside the others)
     let room = int(float(available()) / max(0.1, ui.k)) - others -
                (if checkboxes: 34 else: 0) - 24
     c[0].width = clamp(room, 120, 520)
-    if m.searching and not narrow: c.add column("Folder", 260)
+    let folderCol = if m.searching and not narrow: c.len else: -1
+    if folderCol >= 0: c.add column("Folder", 260)
+    let extraCol = if hasExtra: c.len else: -1
+    if extraCol >= 0: c.add column(m.extraTitle, m.extraWidth)
     let small = min(ItemH - 2, FontH + 8)
-    ev = grid(c, m.items.len, proc (r, col: int): string =
-      let f = addr m.items[r]
-      case col
-      of 0: m.shownName(f[])
-      of 1: (if f.isDir or f.stub: "" else: sizeText(f.size))
-      of 2: kindText(f[])
-      of 3: (if f.stub: "" else: dateText(f.modified))
-      else: f.path.parentDir
-    , m.sel, m.marked, height = -1,
-      sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
-                    else: ord(m.sortBy)),
-      sortDescending = m.descending,
-      icon = proc (r: int): Icon = fileIcon(m.items[r], small),
-      typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
-      dragRows = dragDrop, dropOk = dropOk,
-      badges = proc (r: int): seq[Color] =
-        for t in m.items[r].tags: result.add tagColor(t))
+    let grouped = m.groupBy != grNone and m.groupOf.len == m.items.len and m.items.len > 0
+    if not grouped:
+      m.selHeader = -1
+      let small = min(ItemH - 2, FontH + 8)
+      ev = grid(c, m.items.len, proc (r, col: int): string =
+        let f = addr m.items[r]
+        case col
+        of 0: m.shownName(f[])
+        of 1: (if f.isDir or f.stub: "" else: sizeText(f.size))
+        of 2: kindText(f[])
+        of 3: (if f.stub: "" else: dateText(f.modified))
+        else: (if col == extraCol: m.extra(f[]) elif col == folderCol: f.path.parentDir else: "")
+      , m.sel, m.marked, height = -1,
+        sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
+                      else: ord(m.sortBy)),
+        sortDescending = m.descending,
+        icon = proc (r: int): Icon = fileIcon(m.items[r], small),
+        typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
+        dragRows = dragDrop, dropOk = dropOk,
+        badges = proc (r: int): seq[Color] =
+          for t in m.items[r].tags: result.add tagColor(t))
+    else:
+      # (in groups: a header row before each group's items, a folded group's items left out;
+      # the grid's rows mapped to the items and back)
+      var rows: seq[int]                  # an item, or -(g + 1): group g's header
+      var counts = newSeq[int](m.groupNames.len)
+      for g in m.groupOf: inc counts[g]
+      var last = -1
+      var selRow = -1
+      for i in 0 ..< m.items.len:
+        let g = m.groupOf[i]
+        if g != last:
+          if m.selHeader == g: selRow = rows.len
+          rows.add -(g + 1)
+          last = g
+        if m.groupNames[g] notin m.folded:
+          if i == m.sel and m.selHeader < 0: selRow = rows.len
+          rows.add i
+      var dsel = max(0, selRow)
+      var dmarked = newSeq[bool](rows.len)
+      for r, x in rows:
+        if x >= 0 and x < m.marked.len: dmarked[r] = m.marked[x]
+      let headBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.10 else: 0.05)
+      proc headerAt(r: int): int =
+        if r >= 0 and r < rows.len and rows[r] < 0: -rows[r] - 1 else: -1
+      proc itemAt(r: int): int =
+        if r >= 0 and r < rows.len and rows[r] >= 0: rows[r] else: -1
+      var gdrop: proc (i: int): bool = nil
+      if dropOk != nil:
+        gdrop = proc (r: int): bool =
+          if r < 0: dropOk(-1) elif rows[r] < 0: false else: dropOk(rows[r])
+      ev = grid(c, rows.len, proc (r, col: int): string =
+        let x = rows[r]
+        if x < 0:
+          let g = -x - 1
+          if col == 0: (if m.groupNames[g] in m.folded: "+ " else: "- ") & m.groupNames[g] &
+                       "  (" & $counts[g] & ")"
+          else: ""
+        else:
+          let f = addr m.items[x]
+          case col
+          of 0: m.shownName(f[])
+          of 1: (if f.isDir or f.stub: "" else: sizeText(f.size))
+          of 2: kindText(f[])
+          of 3: (if f.stub: "" else: dateText(f.modified))
+          else: (if col == extraCol: m.extra(f[]) elif col == folderCol: f.path.parentDir else: "")
+      , dsel, dmarked, height = -1,
+        sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
+                      else: ord(m.sortBy)),
+        sortDescending = m.descending,
+        icon = proc (r: int): Icon = (if rows[r] < 0: Icon() else: fileIcon(m.items[rows[r]], small)),
+        typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
+        dragRows = dragDrop, dropOk = gdrop,
+        style = proc (r, col: int): CellStyle =
+          if rows[r] < 0: CellStyle(bold: true, bg: headBack) else: CellStyle(),
+        badges = proc (r: int): seq[Color] =
+          if rows[r] >= 0:
+            for t in m.items[rows[r]].tags: result.add tagColor(t))
+      # a header: a click, Enter or a double click folds it or opens it; Left folds, Right opens
+      let h = headerAt(dsel)
+      if h >= 0:
+        let name = m.groupNames[h]
+        var flip = (ev.selChanged and (ui.pressed or ui.released)) or
+                   (ev.activated and headerAt(ev.row) == h)
+        if canInput() and not ui.keyUsed:
+          if ui.key == KeyLeft and name notin m.folded: flip = true
+          elif ui.key == KeyRight and name in m.folded: flip = true
+          if flip and ui.key in {KeyLeft, KeyRight}: ui.keyUsed = true
+        if flip:
+          if name in m.folded: m.folded.excl name else: m.folded.incl name
+          ui.redraw = true
+        ev.activated = false
+        m.selHeader = h
+      else:
+        m.selHeader = -1
+        let i = itemAt(dsel)
+        if i >= 0: m.sel = i
+      for r, x in rows:
+        if x >= 0 and x < m.marked.len: m.marked[x] = dmarked[r]
+      ev.row = itemAt(ev.row)
+      ev.hot = itemAt(ev.hot)
     if narrow:
       for i in 1 ..< min(m.phoneColumns.len, c.len): m.phoneColumns[i].width = c[i].width
     else:
@@ -1550,7 +1739,19 @@ proc editName*(m: FolderModel) =
   if f.name.len == 0: return
   let n = m.shownName(f)
   let dot = n.rfind('.')
-  gridEdit(m.sel, 0, if dot > 0 and not f.isDir: dot else: -1)
+  var row = m.sel
+  if m.groupBy != grNone and m.groupOf.len == m.items.len:
+    # (the row it is on: the groups' headers above it, a folded group's items not there)
+    row = 0
+    var last = -1
+    for i in 0 .. m.sel:
+      let g = m.groupOf[i]
+      if g != last:
+        inc row
+        last = g
+      if m.groupNames[g] notin m.folded and i < m.sel: inc row
+    if m.groupNames[m.groupOf[m.sel]] in m.folded: return
+  gridEdit(row, 0, if dot > 0 and not f.isDir: dot else: -1)
 
 # ---- facts and the preview --------------------------------------------------------------------
 
@@ -1821,12 +2022,15 @@ proc quickLookKey*(): bool =
   ## what opens `quickLook` -- call it after the file list. Uses the key.
   not ui.editsText and ui.mods * {CtrlPressed, AltPressed} == {} and keyHit(KeySpace)
 
-proc quickLook*(m: FolderModel; open: var bool): PreviewEvent {.discardable.} =
+proc quickLook*(m: FolderModel; open: var bool;
+                viewer: proc (f: FileItem; h: int): bool = nil): PreviewEvent {.discardable.} =
   ## Quick Look (the Finder's, rustyfiles' DirectLook): while `open`, the current item of `m`
   ## large over the window -- a picture as big as the window lets it be, the start of a text, a
   ## folder measured --, with Open, Share and Properties (the event). Left and Right (Up and Down)
   ## go to the item before and after it, the selection following; Space, Esc or its close button
-  ## close it. Open it with Space (`quickLookKey`).
+  ## close it. Open it with Space (`quickLookKey`). `viewer(f, h)`: the app's own for the kinds
+  ## it shows -- a video playing, a sound, a PDF's pages --, drawn `h` high; true when it showed
+  ## `f` (else the picture or the details).
   if not open: return
   if m.items.len == 0 or m.sel notin 0 ..< m.items.len:
     open = false
@@ -1854,7 +2058,18 @@ proc quickLook*(m: FolderModel; open: var bool): PreviewEvent {.discardable.} =
         for i in 0 ..< n: m.marked[i] = i == m.sel
       ui.redraw = true
     let it = m.items[m.sel]
-    if isPicture(it) and not it.stub and not it.special and not it.offline:
+    let own = not it.isDir and not it.special and not it.offline and viewer != nil
+    if own and viewer(it, h - ItemH - dp(8)):
+      row:
+        label(kindText(it) & "  " & sizeText(it.size) & "  " & dateText(it.modified), color = th.gray)
+        spring()
+        if button("&Open", w = dp(80)):
+          result.open = true
+          result.item = it
+        if button("P&roperties", w = dp(100)):
+          result.properties = true
+          result.item = it
+    elif isPicture(it) and not it.stub and not it.special and not it.offline:
       # (a picture as large as the window lets it be; a line of what it is under it)
       let r = canvas(0, h - ItemH - dp(8))
       fill(r, if themeIsDark(th): color(0, 0, 0) else: mixColor(th.field, th.fieldText, 0.06))

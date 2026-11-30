@@ -1,12 +1,15 @@
 ## BMI Studio (examples/bmi.nim) without a window: the numbers (rounded to
 ## a decimal before they are classed, both unit systems), and the window's
-## frame run -- Calculate BMI the default button, in the accent colour and
-## taller than a button is; the units' option boxes pressed anywhere in
-## the box; the numbers following the units; another colour scheme taken
-## by the bands, the tag and the accent button; a phone's layout.
+## frame run in the Glass look -- Calculate BMI the default button, a
+## capsule of the app's own style in the accent before a result and in the
+## result's class colour after; the cards glowing in that colour; the
+## units' segmented choice; the numbers following the units; a dark scheme
+## taken by the bands and the tag; the kit's dial and bar of classes in the
+## Glass look; a phone's layout.
 
 import std/math
 import retroui/uirelays/[coords, screen]
+import retroui/inspect
 import harness
 
 const bmiUnderTest = true
@@ -28,9 +31,13 @@ units = 1
 doAssert abs(computeBmi() - 24.4) < 1e-9              # 165 lb, 69 in
 resetAll()
 
+# the styling: the result's colour, the button's capsule in it
+doAssert classColor().a == 0                          # (no result: the scheme's highlight)
+doAssert calcStyle().radius == 999 and calcStyle().face.color.a == 255 and calcStyle().shadow > 0
+
 # (a window the app's own size -- the harness's is smaller -- and its pixels)
-var winW = 680
-var winH = 610
+var winW = 760
+var winH = 720
 var shot = newSeq[uint32](winW * winH)
 fakeDriver()
 windowRelays.createWindow = proc (l: var ScreenLayout; icon: pointer; iconLen: int) =
@@ -42,18 +49,19 @@ drawRelays.blitRGBA = proc (p: ptr UncheckedArray[uint32]; w, h: int; dst: Rect;
     for x in 0 ..< w:
       if dst.y + y < winH and dst.x + x < winW: shot[(dst.y + y) * winW + dst.x + x] = p[y * w + x]
   true
-startApp("bmi", winW, winH, StudioTheme)
-var calcBtn: Rect
+uiLook = lookGlass
+startApp("bmi", winW, winH, GlassLight)
 view = proc () =
   bmiFrame()
+accessKeep = true                                     # (the controls kept, to find by name)
 run(4)
 
-proc find(c: Color): tuple[n, x0, y0, x1, y1: int] =
+proc find(c: Color; area = rect(0, 0, 100000, 100000)): tuple[n, x0, y0, x1, y1: int] =
   ## (the pixels of one colour: how many, and their box)
   result = (0, high(int), high(int), -1, -1)
   let want = (uint32(c.r) shl 16) or (uint32(c.g) shl 8) or uint32(c.b)
-  for y in 0 ..< ui.h:
-    for x in 0 ..< ui.w:
+  for y in max(0, area.y) ..< min(ui.h, area.y + area.h):
+    for x in max(0, area.x) ..< min(ui.w, area.x + area.w):
       if (shot[y * winW + x] and 0xFFFFFF'u32) == want:
         inc result.n
         result.x0 = min(result.x0, x)
@@ -61,43 +69,61 @@ proc find(c: Color): tuple[n, x0, y0, x1, y1: int] =
         result.x1 = max(result.x1, x)
         result.y1 = max(result.y1, y)
 
-# Calculate BMI: in the accent colour, 42 high -- a button of the kit, by its options
-let acc = find(StudioTheme.accent)
-doAssert acc.n > 4000, $acc.n
-doAssert acc.y1 - acc.y0 + 1 >= dp(42) - 10 and acc.y1 - acc.y0 + 1 <= dp(42), $acc   # (its face, inside the bevel)
-calcBtn = rect(acc.x0, acc.y0, acc.x1 - acc.x0 + 1, acc.y1 - acc.y0 + 1)
+proc near(c: Color; area: Rect; tol = 90): int =
+  ## (the pixels in `area` close to `c`: a shaded face of it)
+  for y in max(0, area.y) ..< min(ui.h, area.y + area.h):
+    for x in max(0, area.x) ..< min(ui.w, area.x + area.w):
+      let p = shot[y * winW + x]
+      if abs(int((p shr 16) and 255) - int(c.r)) + abs(int((p shr 8) and 255) - int(c.g)) +
+         abs(int(p and 255) - int(c.b)) <= tol: inc result
+
+proc node(name: string; roles: set[AccessRole] = {}): Rect =
+  let k = findNode(accessLast, name, roles)
+  doAssert k >= 0, name
+  nodeRect(accessLast[k])
+
+# Calculate BMI: a button of the kit in the app's style, 46 high, in the accent before a result
+let calcBtn = node("Calculate BMI", {arButton})
+doAssert calcBtn.h == dp(46) and calcBtn.w == dp(190), $calcBtn
+doAssert near(accentColor(), calcBtn) > calcBtn.w * calcBtn.h div 2   # (its face, shaded to the accent)
 
 # Enter presses it (the default button)
 doAssert bmi.isNaN
 key(KeyEnter)
-run(2)
+run(3)
 doAssert bmi == 24.5 and "within the healthy" in resultText()
-# the healthy band's colour is on the dial, the range bar and the tag
-doAssert find(goodColor()).n > 1500
+doAssert classColor() == goodColor()
+# the healthy band's colour on the dial's lit arc, the bar's cell, the tag and the button
+doAssert find(goodColor()).n > 3000, $find(goodColor()).n
+doAssert near(goodColor(), calcBtn) > calcBtn.w * calcBtn.h div 2   # (the button in the result's colour now)
+# the dial, the bar of classes and the tag, as a screen reader reads them
+doAssert findNode(accessLast, "BMI", {arProgressBar}) >= 0
+let healthy = findNode(accessLast, "Healthy", {arListItem})
+doAssert healthy >= 0 and asSelected in accessLast[healthy].states
 
 # a click on it too, after the numbers change
 weightKg = 95
 run(1)
 click(calcBtn)
-run(2)
-doAssert abs(bmi - 31.0) < 1e-9 and "obese" in resultText()
+run(3)
+doAssert abs(bmi - 31.0) < 1e-9 and "obese" in resultText() and classColor() == badColor()
+doAssert near(badColor(), calcBtn) > calcBtn.w * calcBtn.h div 2
 
-# the units: View > Imperial's twin on the page is a boxed option -- pressed anywhere in its box
-units = 1
+# the units: the segmented choice -- the numbers follow them
+click(node("Imperial (in, lb)"))
 run(2)
-doAssert heightIn == 69 and weightLb == 209           # (the numbers follow the units)
-units = 0
+doAssert units == 1 and heightIn == 69 and weightLb == 209
+click(node("Metric (cm, kg)"))
 run(2)
-doAssert heightCm == 175 and weightKg == 95
+doAssert units == 0 and heightCm == 175 and weightKg == 95
 
-# another scheme: the accent button, the bands and the tag are that scheme's
+# a dark scheme: the bands, the tag and the button in its own state colours
 resetAll()
 calculate()
-ui.theme = Dusk
+ui.theme = GlassDark
 run(3)
-doAssert find(StudioTheme.accent).n == 0 and find(accentColor()).n > 4000
-doAssert find(goodColor()).n > 1500
-ui.theme = StudioTheme
+doAssert find(goodColor()).n > 3000 and near(goodColor(), calcBtn) > calcBtn.w * calcBtn.h div 2
+ui.theme = GlassLight
 
 # Ctrl+R resets; F5 calculates
 key(KeyR, {CtrlPressed})
@@ -107,12 +133,16 @@ key(KeyF5)
 run(2)
 doAssert bmi == 24.5
 
-# on a phone: one column, nothing off the right edge
+# on a phone: one column, nothing off the right edge, a phone's bar in place of the menus
 winW = 380
 winH = 760
 shot = newSeq[uint32](winW * winH)
+ui.touch = true
 queue.add Event(kind: WindowResizeEvent, x: winW, y: winH)
 run(4)
 doAssert isCompact() and ui.w == 380
-doAssert find(accentColor()).x1 < 380 - 4 and find(accentColor()).n > 3000   # (Calculate BMI whole, on the page)
+let calcPhone = node("Calculate BMI", {arButton})
+doAssert calcPhone.x + calcPhone.w < 380 - 4            # (Calculate BMI whole, on the page)
+doAssert near(goodColor(), calcPhone) > calcPhone.w * calcPhone.h div 2
+doAssert findNode(accessLast, "About", {arButton}) >= 0 and findNode(accessLast, "File", {arMenuItem}) < 0
 echo "bmi ok"

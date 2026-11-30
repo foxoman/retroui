@@ -1,20 +1,24 @@
-## BMI Studio -- a body mass index calculator made with Retro Nim UI, and
-## the example of a window with a look of its own: what the kit's controls
-## take to look different, and where an app draws for itself.
+## BMI Studio -- a body mass index calculator made with Retro Nim UI, and the
+## example of a window with a look of its own made of the kit's styling, with
+## nothing drawn by hand:
 ##
-## - the kit's controls, changed by their options: the title bar with the
-##   app's icon and a large title at the left (`captionIcon`,
-##   `captionAlign`, `captionStyle`), panels with a title strip
-##   (`group ..., glCaption`), option buttons (`radio(boxed = true)`),
-##   number boxes with large digits (`spin(style = ...)`), the button that
-##   matters in the accent colour with a large label (`button(accent =
-##   true, style = ...)`), a dial in bands (`gauge`), a bar of ranges
-##   (`rangeBar`), a tag with an icon (`pill`);
-## - a colour scheme of the app's own (`StudioTheme`), and the kit's
-##   schemes from the View menu -- the bands, the tag and the panels follow
-##   whichever is on (`goodColor`, `warnColor`...);
-## - a control made here: the banner, drawn on a `canvas` (`heartShape`,
-##   `pulse`, `miniBars`).
+## - the Glass look, light or dark as the system is (`uiLook = lookGlass`,
+##   `systemColors`); View > Dark and View > Colours change it;
+## - cards of the glass material (`materialCard`): the result's glows from its
+##   foot in the colour of the class the number is in -- blue, green, amber,
+##   red -- and its chosen parts take that colour too;
+## - words on the material: `materialLabel` ("HEIGHT"), `materialValue`
+##   (large light numerals);
+## - the units a segmented choice (`segmented`), the numbers in large digits
+##   (`spin(style = ...)`), a dial in bands (`gauge`) and the classes in a bar
+##   (`rangeBar`) -- the kit draws both for the Glass look --, the class as a
+##   tag (`pill`);
+## - Calculate BMI a capsule of the app's own colours (`styled(buttonStyle,
+##   ControlStyle(...))`): its keys, focus and screen reader stay the kit's;
+## - a large title (`largeTitle`); where fingers are, a phone's bar
+##   (`navBar`) in place of the menus;
+## - two cards side by side on a desktop or a tablet, one column on a phone
+##   (`isCompact`).
 ##
 ## docs/customizing.md goes through each.
 ##
@@ -25,29 +29,12 @@
 
 import std/[math, strutils]
 import retroui
-import retroui/charts
+import retroui/[charts, modern]
 import retroui/uirelays/input       # putClipboardText
 
 const
   AppIcon = staticRead("assets/bmi-icon.png")
-  BmiVersion* = "1.0.0"
-
-# ---- the app's own colours ------------------------------------------------------------------------
-
-const
-  StudioTheme* = Theme(
-    window: color(214, 214, 214), text: color(0, 0, 0),
-    face: color(206, 206, 206), light: color(255, 255, 255),
-    shadow: color(122, 122, 122), frame: color(0, 0, 0),
-    select: color(0, 0, 128), selectText: color(255, 255, 255),
-    gray: color(128, 128, 128), field: color(255, 255, 255),
-    fieldText: color(0, 0, 0), scroll: color(200, 200, 200),
-    tip: color(255, 255, 225), tipText: color(0, 0, 0),
-    line: color(150, 150, 150), edge: color(0, 0, 0),
-    link: color(0, 0, 160), face2: color(232, 232, 232),
-    accent: color(22, 40, 140), accentText: color(255, 255, 255))
-    ## The window: 3.1's gray dialogs, a little lighter; the accent, the
-    ## navy of "Calculate BMI".
+  BmiVersion* = "2.0.0"
 
 # ---- the classes (WHO, adults) --------------------------------------------------------------------
 
@@ -78,7 +65,6 @@ var
   bmi* = NaN                 # the last result (NaN: none)
   dirty = false              # the numbers changed since it was worked out
   showAbout = false
-  scheme = -1                # the kit's scheme chosen in View (-1: the app's own)
 
 proc computeBmi*(): float =
   let v =
@@ -126,130 +112,102 @@ proc copyResult() =
   if not bmi.isNaN:
     putClipboardText("BMI " & fmt1(bmi) & " (" & Status[bandOf(Classes, bmi)] & ")")
 
-# ---- a control of the app's own: the banner -------------------------------------------------------
-#
-# `canvas` gives the room; what is drawn there is the app's. Its colours
-# are mixed from the scheme's, so it follows a dark one.
+# ---- the styling ----------------------------------------------------------------------------------
 
-proc heartShape(cx, cy, s: float; fill, edge: Color) =
-  ## A heart `s` wide around (cx, cy), with an edge.
-  for (k, c) in [(1.0, edge), (0.86, fill)]:
-    let r = s * 0.27 * k
-    disc(cx - s * 0.22, cy - s * 0.12, r, c)
-    disc(cx + s * 0.22, cy - s * 0.12, r, c)
-    polygon([(cx - s * 0.48 * k, cy - s * 0.04), (cx + s * 0.48 * k, cy - s * 0.04),
-             (cx, cy + s * 0.46 * k)], c)
+proc classColor*(): Color =
+  ## The colour of the class the result is in -- the scheme's state colours, so a dark
+  ## scheme has its own --, none before there is a result (the scheme's highlight then).
+  case bandOf(Classes, bmi)
+  of 0: infoColor()
+  of 1: goodColor()
+  of 2: warnColor()
+  of 3: badColor()
+  else: Color()
 
-proc pulse(cx, cy, s: float; c: Color) =
-  ## The heartbeat line across the heart.
-  let pts = [(-0.40, 0.02), (-0.16, 0.02), (-0.08, -0.16), (0.02, 0.22),
-             (0.12, -0.06), (0.18, 0.02), (0.40, 0.02)]
-  for i in 0 ..< pts.high:
-    thickLine(cx + pts[i][0] * s, cy + pts[i][1] * s,
-              cx + pts[i + 1][0] * s, cy + pts[i + 1][1] * s, max(2.0, s * 0.055), c)
+proc calcStyle*(): ControlStyle =
+  ## Calculate BMI: a capsule in the result's colour (the accent before there is one), lit from
+  ## its top, a soft shadow under it, its label large and bold.
+  let c = if classColor().a != 0: classColor() else: accentColor()
+  let ink = contrastInk(c, color(20, 22, 26), color(255, 255, 255))
+  ControlStyle(face: paint(mixColor(c, color(255, 255, 255), 0.14), c),
+               selected: paint(mixColor(c, color(255, 255, 255), 0.14), c),
+               ink: ink, selectedInk: ink, radius: 999, shadow: 4,
+               text: style(bold = true, size = 1.2))
 
-proc miniBars(x, y, h: int; c: Color; n = 4) =
-  ## A small rising bar chart, `h` high, its bottom left at (x, y + h).
-  let bw = max(3, h div 4)
-  for i in 0 ..< n:
-    let bh = h * (i + 1) div n
-    fill(x + i * (bw + max(2, bw div 3)), y + h - bh, bw, bh, c)
+# ---- the cards ------------------------------------------------------------------------------------
 
-proc banner() =
-  let r = canvas(0, dp(74))
-  let bg = mixColor(ui.theme.window, infoColor(), 0.28)
-  let hi = mixColor(bg, ui.theme.light, 0.55)
-  let edge = mixColor(bg, infoColor(), 0.6)
-  let ink = contrastInk(bg, ui.theme.text, ui.theme.selectText)
-  fill(r, bg)
-  fill(rect(r.x, r.y, r.w, r.h div 3), mixColor(bg, hi, 0.5))
-  box(r, edge, 2)
-  hline(r.x + 2, r.y + 2, r.w - 4, hi)
-  # the heart, a line, the title, the bars
-  let hs = float(dp(58))
-  let hx = float(r.x + dp(56))
-  let hy = float(r.y + r.h div 2 + dp(2))
-  heartShape(hx, hy, hs, color(232, 62, 82), color(150, 24, 44))
-  pulse(hx, hy - hs * 0.05, hs, color(255, 255, 255))
-  vline(r.x + dp(104), r.y + dp(12), r.h - dp(24), edge)
-  let tst = style(bold = true, italic = true, serif = true, size = 2.5)
-  let sst = style(serif = true, size = 1.3)
-  let tx = r.x + dp(120)
-  let th = lineHeight(tst)
-  let ty = r.y + (r.h - th - lineHeight(sst) + dp(6)) div 2
-  text(tx, ty, "BMI Calculator", ink, tst)
-  text(tx + dp(2), ty + th - dp(6), "Your health, at a glance.", ink, sst)
-  let bh = dp(44)
-  if r.w > dp(420): miniBars(r.x + r.w - dp(70), r.y + (r.h - bh) div 2, bh, edge)
-  if accessOn: accessNode(arImage, "BMI Calculator. Your health, at a glance.", r = r)
+proc measurements(h: int) =
+  ## Your measurements: the units, height and weight in large digits, the two buttons at the
+  ## card's foot.
+  let pad = dp(24)
+  beginMaterialCard(classColor(), h = h, pad = pad)
+  let top = layoutY()
+  materialLabel("Your measurements")
+  space(dp(12))
+  segmented(["&Metric (cm, kg)", "&Imperial (in, lb)"], units, w = layoutWidth())
+  convertUnits()
+  space(dp(16))
+  let big = style(light = true, size = 2.0)
+  let muted = materialMuted()
+  for (name, metric) in [("&Height", true), ("&Weight", false)]:
+    row([64, 150, -1]):
+      label(name, color = muted)
+      if metric:
+        if units == 0:
+          if spin(heightCm, 50, 250, w = dp(150), style = big): dirty = true
+        else:
+          if spin(heightIn, 20, 100, w = dp(150), style = big): dirty = true
+      else:
+        if units == 0:
+          if spin(weightKg, 10, 300, w = dp(150), style = big): dirty = true
+        else:
+          if spin(weightLb, 22, 660, w = dp(150), style = big): dirty = true
+      label(if metric: (if units == 0: "cm" else: "in") else: (if units == 0: "kg" else: "lb"),
+            color = muted)
+    space(dp(6))
+  # (the buttons at the foot of a card as tall as the one beside it)
+  space(max(dp(14), top + h - 2 * pad - dp(46) - layoutY()))
+  row:
+    styled(buttonStyle, calcStyle()):
+      if button("&Calculate BMI", isDefault = true, w = dp(190), h = dp(46)): calculate()
+    if button("&Reset", w = dp(100), h = dp(46)): resetAll()
+  endMaterialCard()
+
+proc bmiCard(h: int) =
+  ## Your BMI: the dial -- its number, its class --, Copy beside its title.
+  beginMaterialCard(classColor(), h = h, pad = dp(24))
+  row:
+    materialLabel("Your BMI")
+    spring()
+    if not bmi.isNaN:
+      if button("C&opy", glyphPic(nfCopy), look = blIconOnly, w = dp(34), h = dp(30)): copyResult()
+  gauge("BMI", bmi, GaugeLo, GaugeHi, Classes, height = dp(250))
+  endMaterialCard()
+
+proc classification() =
+  ## The classes, the sentence, the formula.
+  beginMaterialCard(classColor(), pad = dp(24))
+  row:
+    materialLabel("BMI classification (adults)")
+    spring()
+    let at = bandOf(Classes, bmi)
+    if at < 0: pill("No result yet", materialMuted())
+    else: pill(Status[at] & ": " & Classes[at].range, classColor(), if at == 1: nfCheck else: "")
+  space(dp(8))
+  rangeBar(Classes, bmi, GaugeLo)
+  space(dp(10))
+  paragraph(resultText())
+  space(dp(4))
+  paragraph(if units == 0: "BMI = weight (kg) ÷ height (m)²"
+            else: "BMI = 703 × weight (lb) ÷ height (in)²", color = materialMuted())
+  endMaterialCard()
 
 # ---- the window -----------------------------------------------------------------------------------
 
-proc measurements() =
-  group "Your Measurements", glCaption:
-    label "Unit System:"
-    row([-1, -1]):
-      radio("&Metric (cm, kg)", units, 0, boxed = true)
-      radio("&Imperial (in, lb)", units, 1, boxed = true)
-    convertUnits()
-    space(dp(8))
-    let big = style(bold = true, size = 1.5)
-    row([66, 110, -1]):
-      label "&Height:"
-      if units == 0:
-        if spin(heightCm, 50, 250, w = dp(110), style = big): dirty = true
-        label "cm"
-      else:
-        if spin(heightIn, 20, 100, w = dp(110), style = big): dirty = true
-        label "in"
-    row([66, 110, -1]):
-      label "&Weight:"
-      if units == 0:
-        if spin(weightKg, 10, 300, w = dp(110), style = big): dirty = true
-        label "kg"
-      else:
-        if spin(weightLb, 22, 660, w = dp(110), style = big): dirty = true
-        label "lb"
+proc fingersOn(): bool = glassLook() and (isCompact() or ui.touch)
+  ## (a phone's or a tablet's bar in place of the menus)
 
-proc result() =
-  group "BMI Classification (Adults)", glCaption:
-    rangeBar(Classes, bmi, GaugeLo)
-    separator()
-    let at = bandOf(Classes, bmi)
-    row:
-      withTextStyle(style(size = 1.4)):
-        if at < 0: pill("No result yet", ui.theme.gray)
-        else:
-          pill(Status[at] & ": " & Classes[at].range,
-               (case at
-                of 0: infoColor()
-                of 1: goodColor()
-                of 2: warnColor()
-                else: badColor()),
-               if at == 1: nfCheck else: "")
-    label resultText()
-
-proc buttons() =
-  let big = style(bold = true, size = 1.3)
-  row:
-    if button("&Calculate BMI", nfCalculator, isDefault = true, accent = true, style = big,
-              w = dp(210), h = dp(42)):
-      calculate()
-    if button("&Reset", nfRedo, style = big, w = dp(150), h = dp(42)):
-      resetAll()
-    spring()
-    let fst = style(italic = true, serif = true, size = 1.1)
-    let f = if units == 0: "BMI = weight (kg) ÷ height (m)²"
-            else: "BMI = 703 × weight (lb) ÷ height (in)²"
-    if available() > textWidth(f, fst) + dp(8):
-      let fr = canvas(textWidth(f, fst) + dp(4), dp(42))
-      text(fr.x, fr.y + (fr.h - lineHeight(fst)) div 2, f, ui.theme.text, fst)
-
-proc bmiFrame*() =
-  ## One frame of the window (the tests run it without one).
-  if hotkeyPressed("F5"): calculate()
-  if hotkeyPressed("Ctrl+R"): resetAll()
-  if hotkeyPressed("Ctrl+Shift+C"): copyResult()
+proc menus() =
   menubar:
     menu "&File":
       if menuItem("&Calculate BMI", "F5"): calculate()
@@ -262,35 +220,37 @@ proc bmiFrame*() =
       if menuItem("&Metric (cm, kg)", checked = units == 0): units = 0
       if menuItem("&Imperial (in, lb)", checked = units == 1): units = 1
       menuSeparator()
+      let dark = themeIsDark(ui.theme)
+      if menuItem("&Dark", checked = dark): setLook(lookGlass, not dark)
       submenu "&Colours":
-        if menuItem("BMI &Studio", checked = scheme < 0):
-          scheme = -1
-          ui.theme = StudioTheme
-        menuSeparator()
-        for i, t in builtinThemes:
-          if menuItem(t.name, checked = scheme == i):
-            scheme = i
+        for t in builtinThemes:
+          if menuItem(t.name, checked = ui.theme == t.theme):
+            systemColors = false
             ui.theme = t.theme
     menu "&Help":
       if menuItem("&About BMI Studio"): showAbout = true
 
-  convertUnits()
-  banner()
-  if isCompact():
-    # a phone: one column, the dial under the numbers
-    measurements()
-    group "", glCaption:
-      gauge("BMI", bmi, GaugeLo, GaugeHi, Classes,
-            valueStyle = style(bold = true, serif = true, size = 3.0), height = dp(210))
-    result()
+proc bmiFrame*() =
+  ## One frame of the window (the tests run it without one).
+  if hotkeyPressed("F5"): calculate()
+  if hotkeyPressed("Ctrl+R"): resetAll()
+  if hotkeyPressed("Ctrl+Shift+C"): copyResult()
+  if fingersOn():
+    if navBar("BMI Studio", action = "About") == npAction: showAbout = true
   else:
-    row([270, -1]):
-      measurements()
-      group "", glCaption:
-        gauge("BMI", bmi, GaugeLo, GaugeHi, Classes,
-              valueStyle = style(bold = true, serif = true, size = 3.0), height = dp(214))
-    result()
-  buttons()
+    menus()
+  convertUnits()
+  largeTitle("BMI Studio", "Your health, at a glance.")
+  if isCompact():
+    # a phone: one column, the numbers first, the dial under them
+    measurements(0)
+    bmiCard(0)
+  else:
+    let h = dp(330)
+    row([-1, -1]):
+      measurements(h)
+      bmiCard(h)
+  classification()
   aboutBox(showAbout, "BMI Studio", BmiVersion,
            tagline = "Your health, at a glance.",
            lines = ["Body mass index from your height and weight, with the WHO classes for adults.",
@@ -299,8 +259,9 @@ proc bmiFrame*() =
 
 when isMainModule and not declared(bmiUnderTest):
   calculate()
-  uiLook = lookClassic          # (a look of its own, on a phone too: its title strips, its digits)
-  app "BMI Studio", 680, 610, theme = StudioTheme, frame = wfClassic, icon = AppIcon,
-      id = "bmistudio", version = BmiVersion, captionIcon = true, captionAlign = caLeft,
-      captionStyle = style(bold = true, serif = true, size = 1.35):
+  uiLook = lookGlass            # (the Glass look, in its own colours, light or dark as the system is)
+  systemColors = true
+  appNavBars = true
+  app "BMI Studio", 760, 660, theme = GlassLight, id = "bmistudio", icon = AppIcon,
+      version = BmiVersion:
     bmiFrame()

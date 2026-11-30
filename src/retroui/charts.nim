@@ -2378,6 +2378,116 @@ proc boundDecimals(bands: openArray[Band]; lo: float): int =
   for b in bands:
     if b.upTo != round(b.upTo): result = 1
 
+proc arcBand(cx, cy, r, width, a0, a1: float; c: Color) =
+  ## (a band along a circle -- `r` its middle, `width` across -- from `a0` to `a1`, its ends
+  ## round: one shape, so a see-through color is even)
+  if a1 <= a0 or width <= 0: return
+  let ro = r + width / 2
+  let ri = max(0.0, r - width / 2)
+  let hw = width / 2
+  let n = max(4, int((a1 - a0) * ro / 3))
+  var pts: seq[(float, float)]
+  for i in 0 .. n:
+    let t = a0 + (a1 - a0) * float(i) / float(n)
+    pts.add (cx + ro * cos(t), cy + ro * sin(t))
+  # (the round end at a1, the inside back, the round end at a0)
+  let ex1 = cx + r * cos(a1)
+  let ey1 = cy + r * sin(a1)
+  for i in 1 ..< 10:
+    let t = a1 + PI * float(i) / 10
+    pts.add (ex1 + hw * cos(t), ey1 + hw * sin(t))
+  for i in countdown(n, 0):
+    let t = a0 + (a1 - a0) * float(i) / float(n)
+    pts.add (cx + ri * cos(t), cy + ri * sin(t))
+  let ex0 = cx + r * cos(a0)
+  let ey0 = cy + r * sin(a0)
+  for i in 1 ..< 10:
+    let t = a0 + PI + PI * float(i) / 10
+    pts.add (ex0 + hw * cos(t), ey0 + hw * sin(t))
+  polygon(pts, c)
+
+proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Band];
+                boundLabels: bool; valueStyle: TextStyle; r: Rect) =
+  ## (`gauge` in the Glass look: the bands as round-ended arcs apart, the one the value is in
+  ## lit, a knob riding the arc, the number in light numerals inside it, the band's name in its
+  ## color under it)
+  let onGlass = onMaterialNow()
+  let muted = if onGlass: materialMuted() else: th.gray
+  let vst = if valueStyle == TextStyle(): style(light = true, size = 3.2) else: valueStyle
+  let lst = style(size = 0.95)
+  let pst = style(bold = true)
+  let pillH = lineHeight(pst) + dp(10)
+  let labelH = if boundLabels: lineHeight(lst) + dp(6) else: dp(4)
+  let decimals = boundDecimals(bands, lo)
+  let side = if boundLabels: float(textWidth(numText(hi, decimals) & "0", lst) + dp(10))
+             else: float(dp(8))
+  let room = r.h - labelH - pillH - dp(10)
+  let rad = max(float(dp(30)), min(float(r.w) / 2 - side, float(room)))
+  let bandW = max(float(dp(8)), rad * 0.16)
+  let mid = rad - bandW / 2
+  let cx = float(r.x + r.w div 2)
+  let cy = float(r.y + labelH) + rad
+  let has = value == value
+  let at = bandOf(bands, value)
+  let gap = float(dp(5)) / mid + bandW / mid      # (the round ends apart by a few pixels)
+  # the track, then each band: the value's lit, the others quieter
+  arcBand(cx, cy, mid, bandW, PI, 2 * PI, withAlpha(th.text, 22))
+  var a = lo
+  for i, b in bands:
+    let a0 = bandAngle(bands, lo, a) + (if i > 0: gap / 2 else: 0.0)
+    let a1 = bandAngle(bands, lo, b.upTo) - (if i < bands.high: gap / 2 else: 0.0)
+    let c = bandColor(bands, i)
+    arcBand(cx, cy, mid, bandW, a0, a1, if not has or i == at: c else: withAlpha(c, 90))
+    a = b.upTo
+  if boundLabels:
+    let lh = float(lineHeight(lst))
+    var bound = lo
+    for i in 0 .. bands.len:
+      let t = bandAngle(bands, lo, bound)
+      let s = numText(bound, decimals)
+      let tw = float(textWidth(s, lst))
+      if i == 0 or i == bands.len:               # the ends: beside the dial's foot
+        let x = if i == 0: cx - rad - dp(6).float - tw else: cx + rad + dp(6).float
+        text(int(x), int(cy - lh), s, muted, lst)
+      else:
+        let ro = rad + float(dp(5))
+        let lx = cx + ro * cos(t)
+        let ly = cy + ro * sin(t)
+        let x = if cos(t) < -0.2: lx - tw elif cos(t) > 0.2: lx else: lx - tw / 2
+        text(int(x), int(ly - lh), s, muted, lst)
+      if i < bands.len: bound = bands[i].upTo
+  # the knob, gliding to the value
+  let v = clamp(if has: value else: lo, lo, hi)
+  let shown = animated(v, 450, "gauge:" & title)
+  if has:
+    let t = bandAngle(bands, lo, shown)
+    let kx = cx + mid * cos(t)
+    let ky = cy + mid * sin(t)
+    let kr = bandW * 0.5 + float(dp(4))
+    disc(kx, ky + float(dp(1)), kr + 1, withAlpha(color(0, 0, 0), 60))
+    disc(kx, ky, kr, color(255, 255, 255))
+    disc(kx, ky, kr - float(dp(3)), if at >= 0: bandColor(bands, at) else: th.text)
+  # the number inside the arc, the band's name under it
+  let numS = if has: formatFloat(value, ffDecimal, 1) else: "--.-"
+  let nh = lineHeight(vst)
+  text(int(cx) - textWidth(numS, vst) div 2, int(cy) - int(float(nh) * 0.92), numS,
+       if has: th.text else: muted, vst)
+  let name = if at >= 0: bands[at].label else: tr("No result yet")
+  if name.len > 0:
+    let bc = if at >= 0: bandColor(bands, at) else: muted
+    let pw = textWidth(name, pst) + dp(26)
+    let pr = rect(int(cx) - pw div 2, int(cy) + dp(8), pw, pillH)
+    roundRect(pr, float(pillH) / 2, withAlpha(bc, if at >= 0: 46 else: 26))
+    let ink = if at < 0: muted
+              elif lumaOfColor(th.window) < 128: mixColor(bc, color(255, 255, 255), 0.25)
+              else: mixColor(bc, th.text, 0.35)
+    text(pr.x + (pr.w - textWidth(name, pst)) div 2, pr.y + (pr.h - lineHeight(pst)) div 2, name,
+         ink, pst)
+  if accessOn:
+    let k = accessNode(arProgressBar, title, (if has: numS & (if name.len > 0: ", " & name else: "") else: name),
+                       r = r)
+    accessRange(k, lo, hi, v, 0)
+
 proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];
             ticks = true; boundLabels = true; valueStyle = TextStyle();
             height = 0; w = 0): ChartEvent {.discardable.} =
@@ -2387,12 +2497,17 @@ proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];
   ## it is in. `ticks`: small marks along the bands; `boundLabels`: the
   ## bounds' numbers round the dial. A band's `sweep` gives it more of the
   ## dial than its numbers would (a narrow range that matters). `title`
-  ## names it for screen readers.
+  ## names it for screen readers. In the Glass look (0.88): the bands round-ended arcs apart,
+  ## the value's lit, a knob on the arc, the number in light numerals inside it (`ticks`
+  ## unused).
   result = ChartEvent(series: -1, index: -1, hidden: -1)
   let r = place(if w > 0: w else: 0, if height > 0: height else: dp(200), fill = w <= 0)
   ui.lastId = 0
   ui.lastRect = r
   if bands.len == 0 or hi <= lo: return
+  if modernGlass():
+    glassGauge(title, value, lo, hi, bands, boundLabels, valueStyle, r)
+    return
   let vst = if valueStyle == TextStyle(): style(bold = true, size = 2.4) else: valueStyle
   let lst = style(bold = true, size = 0.95)
   let pst = style(bold = true)
@@ -2486,7 +2601,8 @@ proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];
 proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0) =
   ## A bar of ranges: a coloured cell a band with its name and its numbers,
   ## and a marker over the one `value` is in (NaN: none). The cells are the
-  ## bands' colours made pale, so their text reads.
+  ## bands' colours made pale, so their text reads. In the Glass look (0.88):
+  ## rounded cells apart, tinted, the value's in its own colour.
   let st = style(bold = true)
   let rst = style(size = 0.95)
   let markH = dp(11)
@@ -2497,6 +2613,39 @@ proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0) =
   if bands.len == 0: return
   let strip = rect(r.x, r.y + markH, r.w, r.h - markH)
   let at = bandOf(bands, value)
+  if modernGlass():
+    # (the Glass look, 0.88: rounded cells apart, tinted in their colors, the value's in its own)
+    let gap = dp(4)
+    let muted = if onMaterialNow(): materialMuted() else: th.gray
+    let dark = lumaOfColor(th.window) < 128
+    var x = strip.x
+    var a = lo
+    for i, b in bands:
+      let cw = if i == bands.high: strip.x + strip.w - x else: (strip.w + gap) div bands.len - gap
+      let cr = rect(x, strip.y, cw, strip.h)
+      let bc = bandColor(bands, i)
+      let mine = i == at
+      roundRect(cr, float(dp(10)), if mine: bc else: withAlpha(bc, if dark: 46 else: 38))
+      let ink = if mine: contrastInk(bc, color(0, 0, 0), color(255, 255, 255)) else: th.text
+      let range = if b.range.len > 0: b.range
+                  elif i == 0: "< " & numText(b.upTo)
+                  elif i == bands.high: "≥ " & numText(a)
+                  else: numText(a) & " – " & numText(b.upTo)
+      let y0 = cr.y + (cr.h - lineHeight(st) - lineHeight(rst)) div 2
+      pushClip(inset(cr, 1))
+      text(cr.x + (cr.w - textWidth(b.label, st)) div 2, y0, b.label, ink, st)
+      text(cr.x + (cr.w - textWidth(range, rst)) div 2, y0 + lineHeight(st), range,
+           if mine: ink else: muted, rst)
+      popClip()
+      if mine:
+        let mx = float(cr.x + cr.w div 2)
+        polygon([(mx - float(dp(7)), float(r.y + dp(1))), (mx + float(dp(7)), float(r.y + dp(1))),
+                 (mx, float(strip.y - dp(2)))], bc)
+      if accessOn:
+        accessNode(arListItem, b.label, range, r = cr, states = (if mine: {asSelected} else: {}))
+      x += cw + gap
+      a = b.upTo
+    return
   var x = strip.x
   var a = lo
   for i, b in bands:

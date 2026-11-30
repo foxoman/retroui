@@ -1,6 +1,6 @@
 # A look of your own: changing controls, and making new ones
 
-![BMI Studio in its own colours, in Mint and in Dusk](examples/bmi.png)
+![BMI Studio in the Glass look: light and dark on a desktop, and on a phone](examples/bmi.png)
 
 A window that does not look like every other is still best made of the
 kit's controls: the keyboard, screen readers, right-to-left, the phone's
@@ -18,7 +18,8 @@ And when a control of the kit should itself be different for everyone:
 **[change the kit](#4-change-the-kit)**.
 
 `examples/bmi.nim` (BMI Studio, `nimble bmi`) is the worked example: every
-part of its window is one of these, and this page says which.
+part of its window is a control of the kit with its options -- nothing in
+it is drawn by hand --, and this page says which.
 
 ## 1. Change a control by its options
 
@@ -28,7 +29,7 @@ Every colour a control is drawn in comes from the scheme, `ui.theme`.
 
 | You want | Write |
 |---|---|
-| another scheme for the app | `app "Notes", 400, 600, theme = Mint:` -- one of the 36 in `builtinThemes` |
+| another scheme for the app | `app "Notes", 400, 600, theme = Mint:` -- one of the 37 in `builtinThemes` |
 | a scheme of your own | a `Theme` object: copy one and change what differs (below) |
 | the user to choose | `appearanceSettings()`, or a menu over `builtinThemes` |
 | one part in other colours | `withTheme(t): ...` |
@@ -38,7 +39,7 @@ Every colour a control is drawn in comes from the scheme, `ui.theme`.
 A scheme of your own:
 
 ```nim
-const Studio = Theme(
+const Paper = Theme(
   window: color(214, 214, 214), text: color(0, 0, 0),         # the window and its text
   face: color(206, 206, 206), light: color(255, 255, 255),    # a button's face, its lit edge
   shadow: color(122, 122, 122), frame: color(0, 0, 0),        # its dark edge, its outline
@@ -50,7 +51,7 @@ const Studio = Theme(
   face2: color(232, 232, 232),                                # a lighter face (rows, headers)
   accent: color(22, 40, 140), accentText: color(255, 255, 255))   # the accent button
 
-app "BMI Studio", 680, 610, theme = Studio:
+app "Ledger", 680, 610, theme = Paper:
   ...
 ```
 
@@ -106,9 +107,9 @@ the screen. A `canvas` is yours, in real pixels: its own size too, so
 write `canvas(dp(120), dp(40))`, and `dp(12)` for 12 design pixels in it.
 
 ```nim
-spin(heightCm, 50, 250, w = 110, h = 44, style = style(bold = true, size = 1.5))
-if button("&Calculate BMI", nfCalculator, isDefault = true, accent = true,
-          style = style(bold = true, size = 1.3), w = 210, h = 42):
+spin(heightCm, 50, 250, w = 150, style = style(light = true, size = 2.0))   # (large light digits)
+if button("&Calculate BMI", isDefault = true, accent = true,
+          style = style(bold = true, size = 1.3), w = 190, h = 46):
   calculate()
 ```
 
@@ -119,8 +120,8 @@ if button("&Calculate BMI", nfCalculator, isDefault = true, accent = true,
 | `group` | `group "Title", glCaption: ...` -- a raised panel under a title strip; `groupLook = glCaption` for every group and card |
 | `radio` | `radio("Metric", unit, 0, boxed = true)` -- in a box that takes the press anywhere |
 | `button` with a picture | `look = blTextBelow`, `blIconOnly`...; `setToolbarLook` for a tool bar's |
-| `gauge` | bands of your own: `gauge("BMI", v, 16, 40, bands)`; `rangeBar(bands, v, 16)` the same bands as a bar |
-| `pill` | `pill("Healthy", goodColor(), nfCheck)` -- a colour, an icon |
+| `gauge` | bands of your own: `gauge("BMI", v, 16, 40, bands)`; `rangeBar(bands, v, 16)` the same bands as a bar. In the Glass look the dial's bands are round-ended arcs apart, the value's lit, a knob on the arc and the number inside it; the bar's cells rounded, tinted, the value's in its own colour |
+| `pill` | `pill("Healthy", goodColor(), nfCheck)` -- a colour, an icon; a capsule in the Glass and Gloss looks |
 | a tool bar | `toolSeparator(line = true)`, `toolSpace(20)`, `toolSpace()` (what follows: at the right end); with the glass effect the buttons between two separators are a group in one capsule of glass |
 | the 3.1 title bar | `app(..., frame = wfClassic, captionIcon = true, captionAlign = caLeft, captionStyle = style(...))` |
 | the title bars' buttons | `captionButtons = cbWin31` |
@@ -206,14 +207,18 @@ Three things to know:
 (`mixColor(ui.theme.window, ui.theme.select, 0.3)`) and it follows a dark
 one.
 
-BMI Studio's banner is only drawn:
+A banner, say, is only drawn -- a heart of two `disc`s and a `polygon`, a
+title beside it:
 
 ```nim
 proc banner() =
   let r = canvas(0, dp(56))                 # 0: as wide as there is room
   fill(r, mixColor(ui.theme.window, ui.theme.light, 0.5))
-  heartShape(float(r.x + dp(30)), float(r.y + r.h div 2), float(dp(30)), badColor(), ui.theme.frame)
-  text(r.x + dp(60), r.y + dp(8), "BMI Studio", ui.theme.text, style(bold = true, serif = true, size = 1.8))
+  let (cx, cy, s) = (float(r.x + dp(30)), float(r.y + r.h div 2), float(dp(30)))
+  disc(cx - s * 0.22, cy - s * 0.12, s * 0.27, badColor())
+  disc(cx + s * 0.22, cy - s * 0.12, s * 0.27, badColor())
+  polygon([(cx - s * 0.48, cy - s * 0.04), (cx + s * 0.48, cy - s * 0.04), (cx, cy + s * 0.46)], badColor())
+  text(r.x + dp(60), r.y + dp(8), "Health Notes", ui.theme.text, style(bold = true, serif = true, size = 1.8))
 ```
 
 A control that is pressed adds four lines -- an id, `interact`, the
@@ -323,25 +328,29 @@ How a change goes (AGENTS.md has the rules in full):
 
 | Part of the window | Made with | Step |
 |---|---|---|
-| Gray 3.1 window, navy caption, menus | `app(..., theme = StudioTheme, frame = wfClassic)`, `menubar` | 1 |
-| The icon and the large title in the title bar | `captionIcon`, `captionAlign = caLeft`, `captionStyle` | 1 |
-| The banner: a heart, a pulse, small bars | `canvas` + `polygon`, `thickLine`, `fill`, styled `text` | 3 |
-| "Your Measurements", "Your Result" | `group title, glCaption` | 1 |
-| Metric / Imperial | `radio(..., boxed = true)` | 1 |
-| Height and weight, large digits | `spin(..., h = ..., style = ...)` | 1 |
-| The dial in four bands | `gauge(title, value, lo, hi, bands)` | 1 |
-| The classes under it, a marker over yours | `rangeBar(bands, value, lo)` | 1 |
-| "Healthy range" with a tick | `pill(text, goodColor(), nfCheck)` in `withTextStyle` | 1 |
-| Calculate BMI, navy, large | `button(..., accent = true, style = ..., h = 42)` | 1 |
-| The formula at the right | `canvas` + `text` | 3 |
+| The Glass look, light or dark as the system is | `uiLook = lookGlass`, `systemColors = true`, `app(..., theme = GlassLight)`; View > Dark: `setLook(lookGlass, dark)` | 1 |
+| The menus on a desktop; a phone's bar where fingers are | `menubar`; `appNavBars = true` and `navBar("BMI Studio", action = "About")` | 1 |
+| "BMI Studio" large, a line under it | `largeTitle(title, subtitle)` (`retroui/modern`) | 1 |
+| Three cards of the glass material, glowing from their foot in the result's colour | `beginMaterialCard(classColor(), h = ..., pad = ...)` ... `endMaterialCard()` | 1 |
+| "YOUR MEASUREMENTS", "YOUR BMI" | `materialLabel(text)`; the labels in `materialMuted()` | 1 |
+| Metric / Imperial | `segmented(options, units, w = layoutWidth())`: the chosen one in the card's colour | 1 |
+| Height and weight in large light digits | `spin(..., w = 150, style = style(light = true, size = 2.0))` | 1 |
+| Calculate BMI: a capsule in the result's colour, lit from its top | `styled(buttonStyle, ControlStyle(face: paint(top, foot), radius: 999, shadow: 4, text: style(...))): button(...)` | 1 |
+| The dial: round-ended bands, a knob, the number inside | `gauge(title, value, lo, hi, bands)`, drawn so by the kit in the Glass look | 1 |
+| The classes in a bar, the result's lit | `rangeBar(bands, value, lo)` | 1 |
+| "✓ Healthy range: 18.5 – 24.9" | `pill(text, classColor(), nfCheck)` | 1 |
+| Copy beside "YOUR BMI" | `button("Copy", glyphPic(nfCopy), look = blIconOnly)` | 1 |
+| The sentence and the formula, wrapped | `paragraph(text, color = materialMuted())` | 1 |
 | View > Colours: any of the kit's schemes | `ui.theme = builtinThemes[i].theme` | 1 |
-| One column on a phone | `isCompact()` | 2 |
+| Two cards side by side; one column on a phone | `row([-1, -1])`, `isCompact()` | 2 |
 
-Its bands name no colours, so they are the scheme's blue, green, amber and
-red: in Dusk the same window is dark, with nothing changed in the app.
+Its colours name no colour: the result's is the scheme's blue, green, amber
+or red (`goodColor()`...), so in Glass Dark, or any of the kit's schemes,
+the same window takes that scheme's, with nothing changed in the app.
 
 ```sh
-nimble bmi                       # or: nim c -r -d:release examples/bmi.nim
-RETRO_THEME=Mint nimble bmi      # in another scheme
-RETRO_APP=bmi nimble appapk      # build/BMIStudio.apk
+nimble bmi                             # or: nim c -r -d:release examples/bmi.nim
+RETRO_THEME="Glass Dark" nimble bmi    # in another scheme
+RETRO_SIZE=390x844 RETRO_TOUCH=1 nimble bmi   # as on a phone
+RETRO_APP=bmi nimble appapk            # build/BMIStudio.apk
 ```

@@ -366,6 +366,17 @@ proc expand*(change: string; m: Match; cps: seq[int]): string =
       result.add c
       inc i
 
+proc changeAll*(p: Pattern; s, change: string): string =
+  ## `s` with every place `p` is in it changed to `change` (`$0` .. `$9`: what was found, its
+  ## groups) -- a name renamed by a pattern.
+  let cps = runesOf(s)
+  var at = 0
+  for m in p.findAll(s):
+    for k in at ..< m.a: result.add $Rune(cps[k])
+    result.add expand(change, m, cps)
+    at = m.b
+  for k in at ..< cps.len: result.add $Rune(cps[k])
+
 # ---- Arabic as written either way ----------------------------------------------------------------------
 
 proc arabicFold*(cps: openArray[int]): tuple[cps: seq[int]; at: seq[int]] =

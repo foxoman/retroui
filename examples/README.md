@@ -38,7 +38,7 @@ hello, notepad, ledger, charts, invoice, then the apps.
 | [music](#retro-music) | Retro Music: your own music, YouTube Music, radio, Audius, the Internet Archive, your server and Spotify in one player |
 | [tasks](#retro-tasks) | Retro Tasks, a whole phone app: tasks and notes ([lesson 17](../tutorials/17-whole-app/) builds it) |
 | [grow](#grow) | Grow, a savings goal planner for phones, its years as 3D bars |
-| [bmi](#bmi-studio) | BMI Studio, a window with a look of its own: the example of changing controls and making new ones |
+| [bmi](#bmi-studio) | BMI Studio, a window with a look of its own in the Glass look: the example of changing controls by their options |
 | [higdesk](#retro-report-and-retro-groceries) | Retro Report: the desktop app of the [interface guidelines](../docs/hig.md) |
 | [higphone](#retro-report-and-retro-groceries) | Retro Groceries: the phone app of the interface guidelines |
 | [site](#the-kits-site) | the kit's own site: its guides, tutorials and examples, as a 3.1 program and a phone's app |
@@ -205,10 +205,14 @@ Meaning, read on the device by a model of its own) --, favorites, the disks
 and how full they are, and viewers for
 text, pictures, PDF, Markdown, web pages, fonts, 3D models, spreadsheets,
 mail, zip and tar archives and Android packages (an .apk's icon, version
-and permissions; Install on Android); Quick Look on Space, colour tags
-(kept with the file on Linux and macOS), checksums in Properties, Folder
-Sizes as a map, copies read back to check them. It runs on phones and
-tablets too, and takes files shared from other apps.
+and permissions; Install on Android); Quick Look on Space -- videos and
+sounds played in it, a PDF's pages --, colour tags (kept with the file on
+Linux and macOS, and by its copies), checksums in Properties, Folder Sizes
+as a map, copies read back to check them, many small files copied at once,
+a copy or a move cut short going on where it was, sessions of tabs, the
+Details view in groups (kind, date, size, tag) and a Git column, a rename
+by a pattern. It runs on phones and tablets too, and takes files shared
+from other apps.
 
 ```sh
 nimble files                # or: nim c -r -d:release examples/filemanager.nim
@@ -216,6 +220,11 @@ nimble apk                  # an Android APK
 ```
 
 ## Retro Atelier
+
+5.20: the filters as the photo program has them -- Gaussian Blur, Unsharp Mask and High Pass to
+a radius of 1000, Median and Dust & Scratches to 100, Maximum and Minimum to 500 (as quick at 500
+as at 1), Mosaic's cells to 200, Emboss's height to 100, Mezzotint's ten patterns, Diffuse's
+Anisotropic and Wind's Stagger.
 
 5.19: Edit > AI Connector > Pictures takes **ComfyUI on your computer** (`retroui/comfyui`): its
 address on your network -- from a phone or a tablet the computer's, with ComfyUI started with
@@ -1238,22 +1247,24 @@ window.
 
 ## BMI Studio
 
-![BMI Studio three times: in its own gray and navy, in the kit's Mint and in the kit's Dusk](../docs/examples/bmi.png)
+![BMI Studio in the Glass look: light and dark on a desktop, and on a phone](../docs/examples/bmi.png)
 
 `bmi.nim` is a body mass index calculator, and the example of a window
-with a look of its own. Nothing in it is a control made from scratch but
-the banner: the title bar with the app's icon and a large title
-(`captionIcon`, `captionAlign`, `captionStyle`), the panels with a title
-strip (`group ..., glCaption`), the unit options in boxes (`radio(boxed =
-true)`), the number boxes with large digits (`spin(h = ..., style =
-...)`), the navy Calculate BMI (`button(accent = true, style = ...)`), the
-dial in four bands (`gauge` with `Band`s), the classes under it
-(`rangeBar`) and the tag with a tick (`pill`) are the kit's, by their
-options. Its colours are a `Theme` of its own; View > Colours puts any of
-the kit's 28 schemes on, and the bands, the tag and the accent button
-follow, because they name no colours (`goodColor()`, `warnColor()`...).
-The banner is drawn on a `canvas`. On a phone it is one column
-(`isCompact()`).
+with a look of its own made of the kit's styling, with nothing drawn by
+hand. It is in the Glass look, light or dark as the system is (`uiLook =
+lookGlass`, `systemColors`), on three cards of the glass material
+(`beginMaterialCard`) that glow from their foot in the colour of the
+class the result is in: blue, green, amber or red. On them are the kit's
+controls by their options: a large title (`largeTitle`), the cards'
+words (`materialLabel`), the units as a segmented choice (`segmented`),
+the numbers in large light digits (`spin(style = ...)`), Calculate BMI a
+capsule in the result's colour (`styled(buttonStyle, ControlStyle(...))`),
+the dial in bands (`gauge`), the classes in a bar (`rangeBar`) and the
+class's tag (`pill`) -- the kit draws the last three for the Glass look.
+Its colours name none: the scheme's state colours (`goodColor()`...), so
+View > Dark and View > Colours change the whole window. Two cards side by
+side on a desktop or a tablet, one column on a phone (`isCompact()`), and
+a phone's bar in place of the menus where fingers are (`navBar`).
 
 [docs/customizing.md](../docs/customizing.md) goes through it part by
 part: changing a control by its options, putting controls together,
@@ -1261,7 +1272,8 @@ drawing one yourself, and changing the kit.
 
 ```sh
 nimble bmi                                  # or: nim c -r -d:release examples/bmi.nim
-RETRO_THEME=Mint nimble bmi                 # in another scheme
+RETRO_THEME="Glass Dark" nimble bmi         # in another scheme
+RETRO_SIZE=390x844 RETRO_TOUCH=1 nimble bmi # as on a phone
 RETRO_APP=bmi nimble appapk                 # build/BMIStudio.apk
 ```
 

@@ -1,5 +1,52 @@
 # Changes
 
+## 0.88.0
+
+- **Retro Files 3.9**, and what it needed in the kit (after a study of rustyfiles):
+  - many small files copied at once, on worker threads (`FileJob.parallel`, on by default; not
+    with `verify`) -- 3000 small files in half the time with two cores, sooner with more;
+  - a copy or a move kept in a journal while it runs (`journal`): cut short -- the app closed or
+    killed, the device off -- it is in `interruptedJobs()` the next time, and `resumeJob` goes
+    on with it: a file already there whole is left, one half copied is copied again, a source
+    already moved is passed by; `forgetJob` lets it go. Retro Files asks as it starts: Go On or
+    Forget It;
+  - a copy keeps the files' colour tags (`copyFileTags`); a copy read back to check it reads
+    from the disk on Linux and Android, not from the system's memory of what was written;
+  - the Details view in groups that fold -- by kind, date, size or tag (`setGroups`,
+    `FileGroups`; `foldAllGroups`, Ctrl+Shift+G in Retro Files) --, and a column of the app's
+    own (`extraTitle`, `extra`, `extraWidth`: Retro Files' Git status);
+  - Quick Look with the app's own viewer (`quickLook(m, open, viewer = ...)`): Retro Files plays
+    videos and sounds in it and shows a PDF's pages;
+  - files renamed by a pattern: `changeAll(pattern, s, change)` (`$1`: a group found), and
+    `batchNames(change = ...)` for a name made by the app;
+  - in Retro Files: File > Sessions (the open tabs kept by a name, to come back to), View > Group
+    By, View > Git Status (and the branch in the status bar), each folder keeping its own view
+    when asked (Folder Options), Rename's "Find is a pattern".
+- **The glass material of a tall pane in strips**: a card as tall as a long list (Retro Music's
+  pages in the Glass look) was made whole each time it was shown -- half a second here, more on
+  a tablet, so going between two pages stuttered. Now it is made in strips, only those seen,
+  a few each frame; going between them takes a couple of milliseconds.
+- **The dial, the bar of classes and the tag in the Glass look**: `gauge` with bands draws its
+  bands as round-ended arcs apart, the value's lit and a knob on the arc, the number in light
+  numerals inside it; `rangeBar`'s cells are rounded and tinted, the value's in its own colour;
+  `pill` is a capsule (Gloss too).
+- **BMI Studio 2.0**, made again with the kit's styling and nothing drawn by hand: the Glass
+  look, light or dark as the system is, on cards of the glass material that glow in the colour
+  of the result's class; the units a segmented choice, the numbers in large light digits,
+  Calculate BMI a capsule of the app's own `ControlStyle`; two cards side by side on a desktop
+  and a tablet, one column and a phone's bar on a phone. docs/customizing.md goes through it.
+- **A new colour scheme, Sage** (37 now): sage-green faces on a pale window, a honey-oak
+  highlight; its text reads 4.5 to 1 or more everywhere.
+- **Retro Atelier 5.20, its filters as Photoshop's**: Gaussian Blur, Unsharp Mask and High
+  Pass to a radius of 1000; Median and Dust & Scratches to 100; Maximum and Minimum to 500, as
+  quick at 500 as at 1 (three comparisons a pixel); Mosaic's cells to 200; Emboss's height to
+  100; Mezzotint's ten patterns (`mezzotintType`, `MezzotintTypes`); Diffuse's Anisotropic;
+  Wind's Stagger.
+- **Fixed**: the Control Gallery stopped on Forms & Code > Pictures on a phone or a tablet with
+  many cores. A turned picture (`drawBitmapTurned`, `drawBitmapRound`) drawn by the CPU, where
+  the frame's bands are drawn on several threads at once, counted its picture's references from
+  each of them together; a count could be lost and the picture let go of while still shown.
+
 ## 0.87.0
 
 - **The glass on every control**: in the Glass look a tree has no dotted lines -- a chevron that

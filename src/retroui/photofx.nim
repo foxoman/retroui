@@ -1012,21 +1012,44 @@ proc colorHalftone*(maxRadius: int): FilterFn =
       result.px[i] = argb(aOf(src.px[i]), int(255 * (1 - chans[0][i])), int(255 * (1 - chans[1][i])),
                           int(255 * (1 - chans[2][i])))
 
-proc mezzotint*(kind: int; seed = 3): FilterFn =
-  ## Random dots (0), short lines (1) or strokes (2) of the pure colors.
+const MezzotintTypes* = ["Fine Dots", "Medium Dots", "Grainy Dots", "Coarse Dots", "Short Lines",
+                         "Medium Lines", "Long Lines", "Short Strokes", "Medium Strokes",
+                         "Long Strokes"]
+  ## Mezzotint's kinds of pattern, as Photoshop names them (0.88: ten): `mezzotintType`'s numbers.
+
+proc mezzotintType*(kind: int; seed = 3): FilterFn =
+  ## Pixelate > Mezzotint: each channel made only full or none -- the pure colors --, by a
+  ## random pattern of `MezzotintTypes[kind]`: dots one pixel, two or three across (grainy: a
+  ## second grain over them), lines across of 4, 8 or 16 pixels, or strokes slanting down of 5,
+  ## 9 or 16.
   result = proc (src: Img; inner: Rect): Img =
     result = newImg(src.w, src.h)
+    let k = clamp(kind, 0, MezzotintTypes.high)
     for y in 0 ..< src.h:
       for x in 0 ..< src.w:
         let p = src.px[y * src.w + x]
         var ch: array[3, int]
         for c, v in [rOf(p), gOf(p), bOf(p)]:
-          let hx = case kind
-                   of 1: hash2(x div 4 + c * 977, y + seed)
-                   of 2: hash2(x div 9 + c * 977, (y + x div 3) div 2 + seed)
-                   else: hash2(x + c * 977, y + seed)
-          ch[c] = if int(hx and 255) < v: 255 else: 0
+          let cs = c * 977
+          let t = case k
+                  of 1: int(hash2(x div 2 + cs, y div 2 + seed) and 255)
+                  of 2: (int(hash2(x + cs, y + seed) and 255) * 3 +
+                         int(hash2(x div 3 + cs + 31, y div 3 + seed) and 255)) div 4
+                  of 3: int(hash2(x div 3 + cs, y div 3 + seed) and 255)
+                  of 4: int(hash2(x div 4 + cs, y + seed) and 255)
+                  of 5: int(hash2(x div 8 + cs, y + seed) and 255)
+                  of 6: int(hash2(x div 16 + cs, y + seed) and 255)
+                  of 7: int(hash2(x div 5 + cs, (y + x div 3) div 2 + seed) and 255)
+                  of 8: int(hash2(x div 9 + cs, (y + x div 3) div 2 + seed) and 255)
+                  of 9: int(hash2(x div 16 + cs, (y + x div 3) div 2 + seed) and 255)
+                  else: int(hash2(x + cs, y + seed) and 255)
+          ch[c] = if t < v: 255 else: 0
         result.px[y * src.w + x] = argb(aOf(p), ch[0], ch[1], ch[2])
+
+proc mezzotint*(kind: int; seed = 3): FilterFn =
+  ## Random dots (0), short lines (1) or strokes (2) of the pure colors -- the three kinds before
+  ## 0.88 (`mezzotintType` has Photoshop's ten).
+  mezzotintType([0, 4, 8][clamp(kind, 0, 2)], seed)
 
 # ---- distort ----------------------------------------------------------------------------------------------
 
@@ -1370,14 +1393,35 @@ proc emboss*(angle: float; height: int; amount: int): FilterFn =
     o
 
 proc diffuse*(mode = 0; seed = 5): FilterFn =
-  ## Each pixel swapped with one near it (0 normal, 1 only darker, 2 only lighter).
+  ## Each pixel swapped with one near it (0 normal, 1 only darker, 2 only lighter); 3
+  ## anisotropic (0.88): each pixel softened toward the neighbour it differs from least -- one
+  ## of those at random --, so the picture smears along its edges, not across them.
   result = proc (src: Img; inner: Rect): Img =
     result = src
     for y in 0 ..< src.h:
       for x in 0 ..< src.w:
         let h = hash2(x + seed, y)
-        let q = src.at(x + int(h and 3) - 1, y + int((h shr 2) and 3) - 1)
         let p = src.px[y * src.w + x]
+        if mode == 3:
+          let lp = lumaOf(p)
+          var best = high(int)
+          var diffs: array[8, int]
+          const around = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+          for i, (dx, dy) in around:
+            diffs[i] = abs(lumaOf(src.at(x + dx, y + dy)) - lp)
+            best = min(best, diffs[i])
+          var n = 0
+          for d in diffs:
+            if d <= best + 3: inc n
+          var pickN = int(h mod uint32(n))
+          for i, (dx, dy) in around:
+            if diffs[i] <= best + 3:
+              if pickN == 0:
+                result.px[y * src.w + x] = mix(p, src.at(x + dx, y + dy), 0.5)
+                break
+              dec pickN
+          continue
+        let q = src.at(x + int(h and 3) - 1, y + int((h shr 2) and 3) - 1)
         let take = case mode
                    of 1: lumaOf(q) < lumaOf(p)
                    of 2: lumaOf(q) > lumaOf(p)
@@ -1431,10 +1475,26 @@ proc traceContour*(level: int; upper: bool): FilterFn =
           if (here != right or here != down) and (here == upper): ch[c] = 0
         result.px[y * src.w + x] = argb(aOf(p), ch[0], ch[1], ch[2])
 
-proc wind*(strong = false; fromLeft = true; seed = 13): FilterFn =
-  ## Streaks blown from the lighter parts.
+proc wind*(strong = false; fromLeft = true; seed = 13; stagger = false): FilterFn =
+  ## Streaks blown from the lighter parts (`strong`: Blast's, longer). `stagger` (0.88): the
+  ## rows cut in runs, each run moved along by its own amount -- the picture torn into offset
+  ## lines.
   result = proc (src: Img; inner: Rect): Img =
     result = src
+    if stagger:
+      for y in 0 ..< src.h:
+        var x = 0
+        var run = 0
+        while x < src.w:
+          let h = hash2(run * 131 + seed, y)
+          let len = 4 + int(h mod 40)
+          let off = int((h shr 8) mod 24)
+          for k in x ..< min(src.w, x + len):
+            let sx = if fromLeft: k - off else: k + off
+            result.px[y * src.w + k] = src.at(sx, y)
+          x += len
+          inc run
+      return
     let maxLen = if strong: 40 else: 14
     for y in 0 ..< src.h:
       var streak = 0
@@ -1489,9 +1549,39 @@ proc highPass*(radius: float): FilterFn =
     o
   discard withHi(result, HiWay(deep: proc (src: DeepImg; inner: Rect): DeepImg = deepHighPass(src, radius)))
 
+proc pickRgb(a, b: uint32; grow: bool): uint32 {.inline.} =
+  ## (each of the three channels the lighter -- `grow` -- or the darker of `a`'s and `b`'s)
+  if grow:
+    (max(a and 0xFF0000'u32, b and 0xFF0000'u32)) or (max(a and 0xFF00'u32, b and 0xFF00'u32)) or
+      (max(a and 0xFF'u32, b and 0xFF'u32))
+  else:
+    (min(a and 0xFF0000'u32, b and 0xFF0000'u32)) or (min(a and 0xFF00'u32, b and 0xFF00'u32)) or
+      (min(a and 0xFF'u32, b and 0xFF'u32))
+
+proc maxMinLine(line: var seq[uint32]; n, r: int; grow: bool; g, hh, res: var seq[uint32]) =
+  ## (van Herk and Gil-Werman: the lightest -- darkest -- of each channel over `2r + 1` along a
+  ## line of `n`, three comparisons a pixel whatever `r` is: the line in blocks of the window's
+  ## length, each block's running pick from its start and from its end; a window spans two
+  ## blocks at most, so it is the one's from its start against the other's to its end. Outside
+  ## the line counts as nothing)
+  let k = 2 * r + 1
+  let m = n + 2 * r
+  let none = if grow: 0'u32 else: 0xFFFFFF'u32
+  if g.len < m: g.setLen(m)
+  if hh.len < m: hh.setLen(m)
+  if res.len < n: res.setLen(n)
+  template at(i: int): uint32 = (if i < r or i >= r + n: none else: line[i - r] and 0xFFFFFF'u32)
+  for i in 0 ..< m:
+    g[i] = if i mod k == 0: at(i) else: pickRgb(g[i - 1], at(i), grow)
+  for i in countdown(m - 1, 0):
+    hh[i] = if i == m - 1 or (i + 1) mod k == 0: at(i) else: pickRgb(hh[i + 1], at(i), grow)
+  for x in 0 ..< n:
+    # (the window round x is padded x .. x + 2r)
+    res[x] = pickRgb(hh[x], g[x + k - 1], grow)
+
 proc maxMin(src: Img; radius: int; grow: bool): Img =
-  ## The lightest (darkest) of each channel in a square around each pixel:
-  ## along the rows, then down the columns.
+  ## The lightest (darkest) of each channel in a square around each pixel: along the rows, then
+  ## down the columns, each in three comparisons a pixel whatever the radius (0.88: up to 500).
   let r = max(1, radius)
   let w = src.w
   let h = src.h
@@ -1500,21 +1590,20 @@ proc maxMin(src: Img; radius: int; grow: bool): Img =
   let sp = pixPtr(src.px)
   let mp = pixPtr(mid.px)
   let dp = pixPtr(o.px)
-  template pick(a, b: int): int = (if grow: max(a, b) else: min(a, b))
-  parallelRows(h, y):
-    for x in 0 ..< w:
-      var ch = if grow: [0, 0, 0] else: [255, 255, 255]
-      for i in max(0, x - r) .. min(w - 1, x + r):
-        let p = sp[y * w + i]
-        ch[0] = pick(ch[0], rOf(p)); ch[1] = pick(ch[1], gOf(p)); ch[2] = pick(ch[2], bOf(p))
-      mp[y * w + x] = argb(aOf(sp[y * w + x]), ch[0], ch[1], ch[2])
-  parallelRows(h, y):
-    for x in 0 ..< w:
-      var ch = if grow: [0, 0, 0] else: [255, 255, 255]
-      for j in max(0, y - r) .. min(h - 1, y + r):
-        let p = mp[j * w + x]
-        ch[0] = pick(ch[0], rOf(p)); ch[1] = pick(ch[1], gOf(p)); ch[2] = pick(ch[2], bOf(p))
-      dp[y * w + x] = argb(aOf(sp[y * w + x]), ch[0], ch[1], ch[2])
+  parallelFor(h, proc (lo, hi: int) =
+    var line, g, hh, res: seq[uint32]
+    line.setLen(w)
+    for y in lo ..< hi:
+      for x in 0 ..< w: line[x] = sp[y * w + x]
+      maxMinLine(line, w, r, grow, g, hh, res)
+      for x in 0 ..< w: mp[y * w + x] = (sp[y * w + x] and 0xFF000000'u32) or res[x])
+  parallelFor(w, proc (lo, hi: int) =
+    var line, g, hh, res: seq[uint32]
+    line.setLen(h)
+    for x in lo ..< hi:
+      for y in 0 ..< h: line[y] = mp[y * w + x]
+      maxMinLine(line, h, r, grow, g, hh, res)
+      for y in 0 ..< h: dp[y * w + x] = (sp[y * w + x] and 0xFF000000'u32) or res[y])
   o
 
 proc maximum*(radius: int): FilterFn =

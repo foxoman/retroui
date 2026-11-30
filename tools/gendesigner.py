@@ -48,6 +48,9 @@ NEVER = {"quitApp", "openApp", "beginFrame", "endFrame", "appFrameDone", "closeA
          # (a web view's commands: what they do is the page's, not drawing)
          "webGoBack", "webGoForward", "webReload", "webStop", "webClose", "webRun",
          "webPost", "webAllow", "webZoom"}
+# Enums named as one of the system's own types (system.FileMode): the registry names them through
+# an alias of its own, which comes before what is imported.
+QUALIFY = {"FileMode": "retroui"}
 # Parts of the guide that are not controls to drop.
 SKIP_PARTS = {"Getting started", "Looks", "Screen readers and input methods"}
 # Names only the screenshot tool has: an example using one is not offered.
@@ -631,6 +634,9 @@ var
                 used_enums.add(re.match(r"^set\[(\w+)\]$", p["base"]).group(1))
     used_enums = {e for e in used_enums if ("enum:" + e) not in drop}
     emit("\n# ---- enums ----\n")
+    for en in sorted(used_enums):
+        if en in QUALIFY:
+            emit("type %s = %s.%s   # (not the system's own)" % (en, QUALIFY[en], en), "enum:" + en)
     for en in sorted(used_enums):
         who = "enum:" + en
         emit("proc enum_%s(name: string; d: %s): %s =" % (en, en, en), who)

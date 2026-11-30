@@ -41,23 +41,17 @@ for app in $apps; do
       rm -rf "$home"
       continue ;;
     bmi)
-      # (its own colours, then two of the kit's schemes: nothing changed in the app)
+      # (the Glass look on a desktop, light and dark, and on a phone: nothing changed in the app)
       nim c -d:release --hints:off -o:build/shots/bmi examples/bmi.nim > build/shots/bmi.txt 2>&1
-      for th in own Mint Dusk; do
-        [ "$th" = own ] && unset RETRO_THEME || export RETRO_THEME="$th"
-        xvfb-run -a -s "-screen 0 1280x860x24" sh -c '
-          "$1" > /dev/null 2>&1 &
-          pid=$!
-          sleep 5
-          w=$(xdotool search --onlyvisible --pid $pid 2>/dev/null | head -1)
-          [ -n "$w" ] || w=$(xdotool search --onlyvisible --name . 2>/dev/null | tail -1)
-          import -window "$w" "$2"
-          kill $pid 2>/dev/null || true' sh build/shots/bmi "build/shots/bmi-$th.png"
+      for v in "light 760x660 Glass Light" "dark 760x660 Glass Dark" "phone 390x844 Glass Light"; do
+        set -- $v
+        env -u DISPLAY -u RETRO_FRAME RETRO_SIZE=$2 RETRO_THEME="$3 $4" RETRO_TOUCH=$([ "$1" = phone ] && echo 1 || echo 0) \
+          RETRO_DRIVER=fb RETRO_FB_FILE=build/shots/bmi.raw RETRO_SCRIPT="wait:400" \
+          RETRO_SNAPSHOT="build/shots/bmi-$1.png" timeout 30 build/shots/bmi > /dev/null 2>&1
       done
-      unset RETRO_THEME
-      convert build/shots/bmi-own.png build/shots/bmi-Mint.png build/shots/bmi-Dusk.png -resize 62% \
+      convert build/shots/bmi-light.png build/shots/bmi-dark.png build/shots/bmi-phone.png -resize x560 \
         -bordercolor white -border 6 +append "$out/bmi.png"
-      rm -f build/shots/bmi-own.png build/shots/bmi-Mint.png build/shots/bmi-Dusk.png
+      rm -f build/shots/bmi-light.png build/shots/bmi-dark.png build/shots/bmi-phone.png build/shots/bmi.raw
       rm -rf "$home"
       ls -l "$out/bmi.png"
       continue ;;

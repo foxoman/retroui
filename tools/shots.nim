@@ -14,7 +14,7 @@
 ## sample home there) and removed at the end. `python3 tools/controlscheck.py`
 ## checks that the guide shows every control.
 
-import std/[os, strutils, tables, algorithm, sequtils, json, math]
+import std/[os, strutils, tables, algorithm, sequtils, json, math, sets]
 from std/times import fromUnix, epochTime
 from std/unicode import runes, toUTF8
 import retroui
@@ -2653,6 +2653,29 @@ do:
       tagFolder.tagItems(tagFolder.selectedPaths, ftRed, ftRed in pickTags)
 opts(settle = 400)
 
+example("filegroups", "fileList: groups, a column of your own",
+        "The Details view in groups that fold, each under its header -- by kind, date, size or tag (`setGroups`; a click on a header folds it, `foldAllGroups` folds them all or opens them all) --, and a column of the app's own after the others (`extraTitle`, `extra`: a version control's status, as Retro Files' Git column).",
+        760, 300, ["setGroups", "foldAllGroups"], std3):
+  let groupDir = sampleRoot / "Projects"
+  createDir(groupDir)
+  for n in ["Budget 2026.xlsx", "Plan.md", "Notes.txt", "Todo.txt", "Logo.png", "Cover.png"]:
+    writeFile(groupDir / n, n & "\n")
+    setLastModificationTime(groupDir / n, fromUnix(1793097000))
+  createDir(groupDir / "Drafts")
+  setLastModificationTime(groupDir / "Drafts", fromUnix(1793097000))
+  var groupFolder = newFolderModel(groupDir)
+  groupFolder.setGroups(grKind)
+  groupFolder.extraTitle = "Git"
+  groupFolder.extra = proc (f: FileItem): string =
+    (if f.name == "Plan.md": "M" elif f.name == "Logo.png": "?" else: "")
+  var groupsFolded = false
+do:
+  discard fileList(groupFolder, fvDetails, height = 240)
+  if not groupsFolded and not groupFolder.loading and groupFolder.items.len > 0:
+    groupsFolded = true
+    groupFolder.folded.incl "PNG Image"
+opts(settle = 400)
+
 example("quicklook", "quickLook",
         "Quick Look, as the Finder has it (rustyfiles' DirectLook): Space (`quickLookKey`) opens the current item large over the window -- a picture as big as the window lets it be, the start of a text, a folder measured --; Left and Right go to the one before or after it, the selection following; Space or Esc closes it.",
         640, 460, ["quickLook", "quickLookKey"], std3):
@@ -3484,7 +3507,7 @@ proc themeLook(name: string; t: Theme): Look =
 part("Looks", """
 ### Themes
 
-Thirty-six color schemes come with the kit (`builtinThemes`): Classic,
+Thirty-seven color schemes come with the kit (`builtinThemes`): Classic,
 Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
 High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
 Green Screen -- ten made for a phone's screen, from white to dark:
@@ -3494,8 +3517,8 @@ colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
 light and a dark one for each of the looks: Glass and Gloss (shown
 here in their looks), and Gloss Onyx -- and three more in two or three
 colours each: Cheddar (cheddar, iron-ore red and pine green), Twilight
-(violet carmine and a meadow teal) and Tangerine (tangerine and sailor
-blue). Gloss draws its bars, its blue parts and its
+(violet carmine and a meadow teal), Tangerine (tangerine and sailor
+blue) and Sage (sage with honey oak). Gloss draws its bars, its blue parts and its
 popovers in the hue of the scheme's highlight, so any scheme colors it.
 Set one
 with `ui.theme = Ocean` or `app`'s `theme`, or let the user pick it in
@@ -3536,7 +3559,7 @@ screen readers, right-to-left and the phone's sizes stay as they are:
 What no option gives is drawn on a `canvas` -- and made a control with
 `interact` when it is pressed ("Your own control", in the tutorials).
 [docs/customizing.md](customizing.md) goes through all of it with BMI
-Studio (`examples/bmi.nim`), a window made this way.
+Studio (`examples/bmi.nim`), a window made this way: the Glass look, nothing drawn by hand.
 
 ### Dark mode
 

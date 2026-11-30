@@ -259,7 +259,7 @@ Choices: `checkbox` (on, off or mixed: `checkbox(label, var CheckState)`, `mixed
 Text input: `edit` (`maxLen`; `autoExit`: full, the next box takes the keys -- a code in parts), `editArea`, `searchBox`, `autocomplete`, `maskedEdit`, `comboEdit`, `hotkeyEdit`, code (`codeEdit(s, lang = clNim)`: colored, line numbers, indent, Ctrl+/, find), rich text (`richEdit`, `richToolbar`).
 Numbers, dates, colors: `spin` (`wrap = true` for minutes, degrees), `numberSpin(v, lo, hi, step, decimals, sizes = [8.0, 9, 10, 12])` (a type size with the usual ones in a list), `intEdit`, `numberEdit`, `slider`, `progress`, `datePicker`, `calendar`, `timePicker`, `colorPicker`, `colorWell` (`alpha = true` for a color that may be see-through: Opacity, Transparent).
 Lists and data: `listbox`, `combo`, `grid` (the data grid with editing, sorting, totals), `gridOf(rows, sel)` (a grid of a seq of your object: a column a field, sorted for you), `tree`.
-Files: `fileDialog`, `fileList`, `folderTree`, `filePicker` (`pickerFolder`: the folder it shows), `filePreview`, `placesView`; `quickLook(model, open)` with `quickLookKey()` (Space: the file large, Left/Right through the folder); colour tags `fileTags`/`setFileTags`/`taggedFiles` (kept with the file on Linux and macOS, else in the kit's list; dots in the list, `tagPicker`, `tagItems`); checksums `retroui/digest` (`newFileHashJob(path, {hkMd5, hkSha256})`, `update()` each frame, `results`; `sameHash` for a pasted one); `FileJob.verify` reads each copy back; `foldedText`/`foldedHas` (`retroui/textfold`) find names as typed, accents and Arabic's marks or not -- the file list's filter and search use it. On a phone, `systemFiles(true)` at the start makes `fileDialog` and `filePicker` the system's own picker (Android, iOS; what the app saves goes back into the document by itself); without it, `filePicker` on Android starts in the user's Pictures (it asks for Android's access to the user's files when it has none). A color from anywhere in the window (an eyedropper): `readScreenPixel(x, y)`, then `screenPixelRead()` once the next frame is drawn.
+Files: `fileDialog`, `fileList`, `folderTree`, `filePicker` (`pickerFolder`: the folder it shows), `filePreview`, `placesView`; `quickLook(model, open)` with `quickLookKey()` (Space: the file large, Left/Right through the folder); colour tags `fileTags`/`setFileTags`/`taggedFiles` (kept with the file on Linux and macOS, else in the kit's list; dots in the list, `tagPicker`, `tagItems`); checksums `retroui/digest` (`newFileHashJob(path, {hkMd5, hkSha256})`, `update()` each frame, `results`; `sameHash` for a pasted one); `FileJob.verify` reads each copy back (from the disk on Linux and Android); `FileJob.parallel` (on: many small files at once on threads), `FileJob.journal` (a copy or move cut short goes on: `interruptedJobs()` at the start, `resumeJob`, `forgetJob`), `copyFileTags` (a copy keeps tags by itself); groups in the Details view `setGroups(m, grKind)` (`grDate`, `grSize`, `grTag`; a header click folds, `foldAllGroups`), a column of the app's own `m.extraTitle`/`m.extra`; `quickLook(m, open, viewer = proc (f: FileItem; h: int): bool)` for the app's own player; `changeAll(compilePattern(find), name, change)` (`$1`) and `batchNames(change = ...)` for a rename by pattern; `foldedText`/`foldedHas` (`retroui/textfold`) find names as typed, accents and Arabic's marks or not -- the file list's filter and search use it. On a phone, `systemFiles(true)` at the start makes `fileDialog` and `filePicker` the system's own picker (Android, iOS; what the app saves goes back into the document by itself); without it, `filePicker` on Android starts in the user's Pictures (it asks for Android's access to the user's files when it has none). A color from anywhere in the window (an eyedropper): `readScreenPixel(x, y)`, then `screenPixelRead()` once the next frame is drawn.
 Charts and more: `chart` (21 kinds, from your numbers or a CSV table), `barChart`, `lineChart`, `pieChart`, `liveGraph` (a task manager's graph that moves: a frame costs a copy), the world map (`retroui/mapview`), street maps (`tileMap`, `retroui/tilemap`; places and routes `retroui/geo`), 3D (`retroui/view3d`; Blender's models `retroui/gltf`),
 HTML and Markdown (`htmlView`: its CSS, flexible boxes and grids too), web pages (`webView`), canvas (`canvas`, `retroui/canvas2d`: the browser's API, plus `drawBoxShadow`, `createBoxGradient`, `circle`, `ellipseRect`, `newPath2D(svgPathData)`), reports and PDF (`retroui/report`),
 sound and video (`retroui/media`; the system's media controls `retroui/mediasession`; camera and microphone `retroui/capture`), spreadsheets (`retroui/xlsx`), more windows (`window`),
@@ -772,10 +772,10 @@ costs what its visible rows cost.
 
 ## 8. Looks, text and the window
 
-- Themes: `ui.theme = Dark` (`builtinThemes`: 36, ten of them made for
+- Themes: `ui.theme = Dark` (`builtinThemes`: 37, ten of them made for
   phones -- Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset, Graphite,
   Dusk, Night Notes --, the Glass and Gloss looks' own, and Cheddar,
-  Twilight and Tangerine), or the `theme` option; a `Theme` of your own is an
+  Twilight, Tangerine and Sage), or the `theme` option; a `Theme` of your own is an
   object of colours. Never write a fixed colour for "good" or "bad":
   `goodColor()`, `warnColor()`, `badColor()`, `infoColor()` (and
   `goodBack()`... behind text) follow the scheme, dark ones too.
@@ -791,7 +791,12 @@ costs what its visible rows cost.
   `toolSpace()` (what follows: at the bar's right end), and for the 3.1
   frame `app(..., captionIcon = true, captionAlign = caLeft, captionStyle
   = style(...))`. Only what no option gives is drawn on a `canvas` (its
-  sizes are real pixels: `canvas(dp(120), dp(40))`).
+  sizes are real pixels: `canvas(dp(120), dp(40))`). BMI Studio does it in the
+  Glass look with nothing drawn: `beginMaterialCard(classColor(), h, pad)`,
+  `materialLabel`, `segmented`, `spin(style = style(light = true, size = 2.0))`,
+  `styled(buttonStyle, ControlStyle(face: paint(top, foot), radius: 999, shadow: 4))`,
+  `largeTitle`; `gauge`, `rangeBar` and `pill` are drawn for the Glass look by the kit
+  (0.88: round-ended arcs and a knob, rounded tinted cells, a capsule).
 - Text size: 12 pixels per em at 100 % on desktops and tablets, 15 on
   phones; controls grow with the text. `setTextScale(120)` (the user's text
   size), `setUiScale(125)` (everything), `setBaseTextSize(14)` (your app's
