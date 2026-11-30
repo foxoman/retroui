@@ -1,0 +1,55 @@
+# Retro Atelier: a picture made, painted on, a filter, undone, saved (tests/drive/tasks.nim)
+app photo
+
+task Make a new picture
+  wait 1500
+  key ctrl+n
+  expect "New Document"
+  set Units Pixels
+  set Width 400
+  set Height 300
+  click Create --role button
+  gone "New Document"
+  expect "Untitled-1" --role tab
+  expect "400 x 300 px" --role label
+
+task Paint a stroke with the brush
+  key b
+  expect "Brush Tool" --role toggleButton
+  drag 300,300 700,500
+  click Edit --role menu
+  expect "Undo Paintbrush" --role menuItem
+  key escape
+
+task Blur it with a filter
+  click Filter --role menu
+  click Blur --role menuItem
+  click "Gaussian Blur..." --role menuItem
+  expect "Gaussian Blur" --role dialog
+  click OK --role button
+  gone "Gaussian Blur" --role dialog --timeout 15000
+  click Edit --role menu
+  expect "Undo Gaussian Blur" --role menuItem
+  key escape
+
+task Take it back
+  key ctrl+z
+  click Edit --role menu
+  expect "Undo Paintbrush" --role menuItem
+  key escape
+
+task Save it as a PNG
+  key ctrl+shift+s
+  expect "Save As" --role dialog
+  type drawing.png
+  click Save --role button
+  wait 1500
+  shot saved
+  file drawing.png
+
+task Save it in its own kind, layers and all
+  key ctrl+shift+s
+  expect "Save As" --role dialog
+  type drawing.rpd
+  click Save --role button
+  file drawing.rpd

@@ -146,6 +146,7 @@ retrokit -- start, check and build Retro Nim UI apps
         click NAME (or X,Y; --right, --double, --finger, --hold MS)
         press NAME | focus NAME | set NAME VALUE | move NAME
         scroll NAME LINES | key ctrl+s | type TEXT | quit
+        drag NAME (or X,Y) X2,Y2 [--steps N] (pressed, moved, let go)
         wait MS | wait --frames N | wait NAME [--gone] [--timeout MS]
         shot FILE [--max N] (the window's picture)
       each answered once the app has done it; exit 1 when it could not.

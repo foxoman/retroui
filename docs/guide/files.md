@@ -411,11 +411,12 @@ proc tagItems*(m: FolderModel; paths: openArray[string]; tag: FileTag; on: bool)
 system keeps tags, and in the kit's list); the list shows it at once.
 
 ```nim
-proc tagPicker*(tags: var set[FileTag]; key = "tags"): bool {.discardable.}
+proc tagPicker*(tags: var set[FileTag]; key = "tags"; enabled = true): bool {.discardable.}
 ```
 
 The seven colour tags as discs in a row, each put on or taken off with a click (a ring
-round those on); true when one changed. `fileTags`, `setFileTags` keep them.
+round those on); true when one changed. `fileTags`, `setFileTags` keep them. `enabled =
+false` (0.89): shown pale, taking nothing -- nothing chosen to tag, say.
 
 ```nim
 proc tagColor*(t: FileTag): Color
@@ -439,6 +440,7 @@ for n in ["Budget 2026.xlsx", "Plan.md", "Notes.txt", "Todo.txt", "Logo.png",
   writeFile(groupDir / n, n & "\n")
   setLastModificationTime(groupDir / n, fromUnix(1793097000))
 createDir(groupDir / "Drafts")
+setLastModificationTime(groupDir / "Drafts", fromUnix(1793097000))
 var groupFolder = newFolderModel(groupDir)
 groupFolder.setGroups(grKind)
 groupFolder.extraTitle = "Git"

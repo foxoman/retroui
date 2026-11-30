@@ -1194,8 +1194,16 @@ const
   PathShaded = 1'u8     ## (a path's flags: shaded from its color to `mag`'s, top to foot)
   PathRound = 2'u8      ## (a rectangle with rounded corners, `size` its radius: drawn by spans)
   PathFrame = 4'u8      ## (with PathRound: its outline, `mag` / 256 thick)
+  PathSmooth = 8'u8     ## (with PathRound: its corners a squircle's continuous curve)
 
-proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0) =
+var smoothCorners* = false
+  ## The rounded rectangles drawn from here have smooth corners -- a squircle's continuous
+  ## curve (|x|^4 + |y|^4), as the glass material's, with no point where the arc meets the
+  ## straight side -- not a circle's arc: `roundRect`, `roundRectShaded`, `roundFrame` and the
+  ## controls drawn with them (a capsule, a card, the Glass look's buttons). Each also takes
+  ## `smooth` itself.
+
+proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false) =
   ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
   ## `round` >= 0: the points are a rectangle with corners rounded that much -- and with
   ## `frameW` its outline that thick -- drawn by spans, not as any shape)
@@ -1234,6 +1242,7 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0) =
     mag = cast[int32](pack(bottom))
   if round >= 0:
     fl = fl or PathRound
+    if smooth: fl = fl or PathSmooth
     if frameW > 0 and bottom.a == 0:
       fl = fl or PathFrame
       mag = int32(frameW * 256)
@@ -1350,9 +1359,9 @@ var quarterArcs: array[41, seq[(float, float)]]
   ## (a quarter of a circle in `n` steps -- its cosines and sines -- worked out once: the rounded
   ## shapes of every frame take them from here)
 
-proc roundPoints(x0, y0, x1, y1, rad: float; back = false) =
+proc roundPoints(x0, y0, x1, y1, rad: float; back = false; smooth = false) =
   ## (a rectangle's outline with its corners rounded `rad`, clockwise -- `back`: the other way,
-  ## a hole -- into the path being made, closed)
+  ## a hole -- into the path being made, closed; `smooth`: a squircle's corners)
   let n = clamp(int(rad * float(pxScale) * 0.5) + 3, 3, 40)
   if quarterArcs[n].len != n + 1:
     var q = newSeq[(float, float)](n + 1)
@@ -1370,7 +1379,9 @@ proc roundPoints(x0, y0, x1, y1, rad: float; back = false) =
   for c in 0 .. 3:
     let (cx, cy) = cs[c]
     for i in 0 .. n:
-      let (co, si) = q[][i]
+      var (co, si) = q[][i]
+      # (a squircle's: (sqrt cos, sqrt sin), on |x|^4 + |y|^4 = 1)
+      if smooth: (co, si) = (sqrt(abs(co)), sqrt(abs(si)))
       # (rotated by the corner's quarter: (cos, sin) of a0 + t)
       let (ux, uy) = case c
         of 0: (si, -co)
@@ -1384,17 +1395,17 @@ proc roundPoints(x0, y0, x1, y1, rad: float; back = false) =
   pathArena[o + 2 * k] = NaN
   pathArena[o + 2 * k + 1] = NaN
 
-proc roundRect*(r: Rect; radius: float; c: Color) =
-  ## A filled rectangle with rounded corners.
+proc roundRect*(r: Rect; radius: float; c: Color; smooth = smoothCorners) =
+  ## A filled rectangle with rounded corners (`smooth`: a squircle's, `smoothCorners`).
   let rad = min(radius, min(r.w, r.h) / 2)
   if rad <= 0.5:
     fill(r, c)
     return
   let a = beginPath()
-  roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad)
-  endPath(a, c, round = rad)
+  roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
+  endPath(a, c, round = rad, smooth = smooth)
 
-proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0) =
+proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0; smooth = smoothCorners) =
   ## The fill `i` from `reserveFill` made a rectangle with rounded corners: a card whose size is
   ## known only once what is on it is drawn, under it all the same. `width` > 0: only a band that
   ## wide inside its edge (`roundFrame`'s: a shadow round what covers the rest).
@@ -1405,13 +1416,14 @@ proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0) =
     return
   let a = pathArena.len
   let (x0, y0, x1, y1) = (float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h))
-  roundPoints(x0, y0, x1, y1, rad)
+  roundPoints(x0, y0, x1, y1, rad, smooth = smooth)
   let band = width > 0 and r.w.float > 2 * width and r.h.float > 2 * width
-  if band: roundPoints(x0 + width, y0 + width, x1 - width, y1 - width, max(0.0, rad - width), back = true)
+  if band: roundPoints(x0 + width, y0 + width, x1 - width, y1 - width, max(0.0, rad - width), back = true,
+                       smooth = smooth)
   let al = if c.a == 0 or c.a == 255: 0'u32 else: uint32(c.a)
   var cmd = Cmd(kind: ckPath, color: pack(c) or (al shl 24), r: rect(r.x, r.y, r.w + 1, r.h + 1),
                 clip: curClip, a: a.int32, b: int32(pathArena.len - a),
-                flags: PathRound or (if band: PathFrame else: 0'u8),
+                flags: PathRound or (if band: PathFrame else: 0'u8) or (if smooth: PathSmooth else: 0'u8),
                 mag: (if band: int32(width * 256) else: 0'i32), size: float32(max(0.0, rad)))
   if mirrorW > 0: mirrorCmd(cmd)
   cmd.h = cmdHash(cmd)
@@ -1420,30 +1432,32 @@ proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0) =
   layers[curLayer][i] = cmd
   mix(frameHash, cmd.h)
 
-proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color) =
+proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color; smooth = smoothCorners) =
   ## A rectangle with rounded corners shaded from `top` at its top to `bottom` at its foot
-  ## (`top`'s alpha for both: see-through when it is not 255).
+  ## (`top`'s alpha for both: see-through when it is not 255; `smooth`: a squircle's corners).
   let rad = min(radius, min(r.w, r.h) / 2)
   let a = beginPath()
   if rad <= 0.5:
     pt(float(r.x), float(r.y)); pt(float(r.x + r.w), float(r.y))
     pt(float(r.x + r.w), float(r.y + r.h)); pt(float(r.x), float(r.y + r.h))
     closeContour()
-  else: roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad)
-  endPath(a, top, Color(r: bottom.r, g: bottom.g, b: bottom.b, a: 255), round = max(0.0, rad))
+  else: roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
+  endPath(a, top, Color(r: bottom.r, g: bottom.g, b: bottom.b, a: 255), round = max(0.0, rad),
+          smooth = smooth)
 
-proc roundFrame*(r: Rect; radius, width: float; c: Color) =
+proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners) =
   ## The outline of a rectangle with rounded corners, `width` thick, inside `r` (a hairline:
-  ## 1) -- what is in it left as it is.
+  ## 1) -- what is in it left as it is. `smooth`: a squircle's corners.
   let rad = min(radius, min(r.w, r.h) / 2)
   if r.w <= 0 or r.h <= 0: return
   let a = beginPath()
   let (x0, y0, x1, y1) = (float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h))
-  roundPoints(x0, y0, x1, y1, max(0.0, rad))
+  roundPoints(x0, y0, x1, y1, max(0.0, rad), smooth = smooth)
   if r.w.float > 2 * width and r.h.float > 2 * width:
-    roundPoints(x0 + width, y0 + width, x1 - width, y1 - width, max(0.0, rad - width), back = true)
-    endPath(a, c, round = max(0.0, rad), frameW = width)
-  else: endPath(a, c, round = max(0.0, rad))
+    roundPoints(x0 + width, y0 + width, x1 - width, y1 - width, max(0.0, rad - width), back = true,
+                smooth = smooth)
+    endPath(a, c, round = max(0.0, rad), frameW = width, smooth = smooth)
+  else: endPath(a, c, round = max(0.0, rad), smooth = smooth)
 
 proc pieSlice*(cx, cy, r, a0, a1: float; c: Color) =
   ## A slice of a disc from angle `a0` to `a1` (radians, clockwise from
@@ -2189,7 +2203,7 @@ type RoundGeom = object
   ## (a rounded rectangle's shape at the screen's scale: its sides, its corners' radius; a
   ## frame's, the inside's too)
   x0, y0, x1, y1, rad: float32
-  frame: bool
+  frame, smooth: bool
   ix0, iy0, ix1, iy1, irad: float32
   side: float32          ## (from each side, how far a row's pixels may be partly covered)
 
@@ -2211,6 +2225,7 @@ proc roundGeom(c: Cmd): RoundGeom =
   result.x1 = round(x1 * s); result.y1 = round(y1 * s)
   result.rad = min(c.size * s, min(result.x1 - result.x0, result.y1 - result.y0) / 2)
   result.side = result.rad
+  result.smooth = (c.flags and PathSmooth) != 0
   if (c.flags and PathFrame) != 0:
     let w = float32(c.mag) / 256 * s
     result.frame = true
@@ -2219,9 +2234,10 @@ proc roundGeom(c: Cmd): RoundGeom =
     result.irad = max(0'f32, result.rad - w)
     result.side = max(result.rad, w)
 
-proc roundCover(x0, y0, x1, y1, rad: float32; px, py: int): float32 {.inline.} =
+proc roundCover(x0, y0, x1, y1, rad: float32; px, py: int; smooth = false): float32 {.inline.} =
   ## (how much of device pixel `px`, `py` a rounded rectangle covers: its corners by the
-  ## distance from their circles, its sides by the part of the pixel inside them)
+  ## distance from their circles -- `smooth`: their squircles --, its sides by the part of the
+  ## pixel inside them)
   let cx = float32(px) + 0.5
   let cy = float32(py) + 0.5
   if rad > 0:
@@ -2230,14 +2246,20 @@ proc roundCover(x0, y0, x1, y1, rad: float32; px, py: int): float32 {.inline.} =
     if kx == kx and ky == ky:
       let dx = cx - kx
       let dy = cy - ky
+      if smooth:
+        # (|x|^4 + |y|^4 = rad^4: `squircleReach`, the glass material's corner)
+        let ax = abs(dx) / rad
+        let ay = abs(dy) / rad
+        return clamp(rad - rad * sqrt(sqrt(ax * ax * ax * ax + ay * ay * ay * ay)) + 0.5, 0, 1)
       return clamp(rad - sqrt(dx * dx + dy * dy) + 0.5, 0, 1)
   let ox = max(0'f32, min(float32(px + 1), x1) - max(float32(px), x0))
   let oy = max(0'f32, min(float32(py + 1), y1) - max(float32(py), y0))
   min(1'f32, ox) * min(1'f32, oy)
 
 proc roundAt(g: RoundGeom; px, py: int): uint8 {.inline.} =
-  var v = roundCover(g.x0, g.y0, g.x1, g.y1, g.rad, px, py)
-  if g.frame and v > 0: v = max(0'f32, v - roundCover(g.ix0, g.iy0, g.ix1, g.iy1, g.irad, px, py))
+  var v = roundCover(g.x0, g.y0, g.x1, g.y1, g.rad, px, py, g.smooth)
+  if g.frame and v > 0:
+    v = max(0'f32, v - roundCover(g.ix0, g.iy0, g.ix1, g.iy1, g.irad, px, py, g.smooth))
   uint8(v * 255 + 0.5)
 
 proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tuple[a, b: int; mid: uint8] =
@@ -3883,7 +3905,8 @@ template offscreen*(r: Rect; body: untyped): Bitmap =
 proc dropDrawingCaches*() =
   ## What drawing keeps to be fast and can make again -- rendered glyphs,
   ## magnified icons, the system's text as pictures, buffers of the last
-  ## frames -- let go of (the device short of memory, the app in the
+  ## frames; with the GPU its textures of pictures, its blurs' and the kept
+  ## frame (0.89) -- let go of (the device short of memory, the app in the
   ## background). Between frames only.
   forgetGlyphs()
   frameMasks = @[]
@@ -3909,6 +3932,7 @@ proc dropDrawingCaches*() =
   pathCover = default(Mask)
   roundBuf = @[]
   bitmapCols = @[]
+  trimGpuCaches()             # (and the GPU's: the pictures' textures, the blurs', the kept frame)
 
 proc stampOf*(b: Bitmap): uint64 =
   ## A number that changes whenever `changed(b)` is called (0 for nil):

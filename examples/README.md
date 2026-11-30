@@ -663,6 +663,11 @@ side only) --, the diamond dragged along the path, a double click Width Point Ed
 
 On Android and iOS, Open and Save As are the phone's own file picker.
 
+A screen reader names every tool of the toolbox (and which is chosen, its key), the color
+sliders, the frames of the timeline, the graphic styles, the New dialog's boxes and units;
+`tests/drive/tasks/photo.txt` makes a picture, paints a stroke, blurs it, takes it back and
+saves it, through the window.
+
 ```sh
 nimble photo                # or: nim c -r -d:release examples/photo.nim [picture...]
 nimble photoapk             # an Android APK
@@ -764,6 +769,13 @@ service of your own that finds and reads your mail when you ask -- by
 meaning too, with an embedding model on the device -- and opens a reply or
 a new message for you to read and send; Summarize and Translate use it
 too. It can be this device's own model, which sends nothing anywhere.
+
+A screen reader reads it whole: the message list a row each (who, the
+subject, when, unread), the message, the wizard's choices of a service,
+its servers' ports and security by their names; Tab goes from the Subject
+on to the message. `tests/drive/tasks/mail.txt` adds an account, reads a
+message, writes and sends one against a stand-in server, through the
+window, as a person does.
 
 ```sh
 nimble mail                 # or: nim c -r -d:release examples/mail.nim
@@ -1049,15 +1061,26 @@ up, your own music server, and Spotify; one plays at a time:
   Cover Flow when the phone is on its side, or on a big screen), Artists,
   Genres, Playlists -- yours, put in order with their grips, and lists made
   by themselves: Favorites (four stars and five), Most Played, Recently
-  Added, Recently Played. A song's info button: Play Next, Add to Queue, Add
-  to Playlist. Now Playing: the cover, the stars, where it is, the
-  controls, Shuffle, Repeat (all, one), Up Next (put in order, taken out),
-  the sleep timer (15 minutes to an hour, or the end of the song), the
-  lyrics. It plays with `audioPlayer`, on in the background -- the lock
-  screen's and the notification's controls and a headset's keys through
-  `setNowPlaying` and `mediaKeys`. Settings > Sound: the equalizer (eighteen
-  presets, or your own 10 bands on `vslider`s: Android's and GStreamer's),
-  Level Songs (each song's ReplayGain: one loudness), the sleep timer.
+  Added, Recently Played, On Repeat (what you have played most in the last
+  two weeks) and Rediscover (what you played often and not for two
+  months). Your Replay: your top songs, artists and albums, how often each
+  was played, and Play Your Top Songs. A song's info button: Play Next,
+  Add to Queue, Add to Playlist. Now Playing: the cover, the stars, where
+  it is, the controls, Shuffle, Repeat (all, one), Up Next (put in order,
+  taken out), the sleep timer (15 minutes to an hour, or the end of the
+  song; the sound fades over its last minute, or the song's last 15
+  seconds), the speed (half as fast to twice, the pitch kept), the lyrics
+  -- a tap on a line plays from it; Lyrics moves them sooner or later for
+  that song, half a second at a time, and makes them smaller or larger.
+  Closed and opened again, it is on the same song, paused where it was. It
+  plays with `audioPlayer`, on in the background -- the lock screen's and
+  the notification's controls and a headset's keys through
+  `setNowPlaying` and `mediaKeys`. Settings > Sound: the equalizer
+  (eighteen presets, or your own 10 bands on `vslider`s: Android's and
+  GStreamer's), Level Songs (each song's ReplayGain: one loudness), the
+  sleep timer, the speed. Settings > Your Library keeps your plays, stars
+  and playlists in a file, and brings them in from one -- on another
+  device, each song found by its title and artist.
 - **YouTube Music, nothing to set up:** search its songs, albums and
   playlists -- through Piped's public servers, each tried in turn, then
   Invidious' (Settings > YouTube Music takes your own Piped server) -- and

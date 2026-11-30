@@ -271,7 +271,7 @@ when not defined(wasm):
     result.add '"'
 
   type
-    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool
+    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee
     Pending = object
       what: Waiting
       req: Req
@@ -283,7 +283,8 @@ when not defined(wasm):
       roles: set[AccessRole]
       nth: int
       gone: bool
-      x, y: int                   # (a held press: where it is let go)
+      x, y: int                   # (a held press: where it is let go; a drag: where it began)
+      toX, toY: int               # (a drag: where it is let go)
       button: MouseButton
       mouse: bool
 
@@ -387,15 +388,44 @@ when not defined(wasm):
       if n.id == id: return i
     -1
 
+  proc findAll(name: string; roles: set[AccessRole]; nth: int): int =
+    ## (with a modal dialog open, its controls first, then what came after it -- a list it
+    ## dropped down, a menu: a person reaches those, not the same name behind it)
+    var m = -1
+    for i, n in accessLast:
+      if asModal in n.states: m = i
+    if m < 0: return findNode(accessLast, name, roles, nth)
+    var order: seq[int]
+    var inDialog = newSeq[bool](accessLast.len)
+    for i in m ..< accessLast.len:
+      let p = int(accessLast[i].parent)
+      inDialog[i] = i == m or (p >= m and p < i and inDialog[p])
+      if inDialog[i]: order.add i
+    for i in m + 1 ..< accessLast.len:
+      if not inDialog[i]: order.add i
+    for i in 0 ..< m: order.add i
+    let want = name.toLowerAscii
+    for pass in 0 .. 1:
+      var k = 0
+      for i in order:
+        let n = accessLast[i]
+        if roles.len > 0 and n.role notin roles: continue
+        let have = n.name.toLowerAscii
+        if (pass == 0 and (want.len == 0 or have == want)) or
+           (pass == 1 and want.len > 0 and want in have):
+          if k == nth: return i
+          inc k
+    -1
+
   proc findCtl(name: string; roles: set[AccessRole]; nth: int): int =
     ## (a control by its name: with no role asked, one that is not a label
     ## first -- a label names the box after it, and the box is meant)
-    if roles.len > 0: return findNode(accessLast, name, roles, nth)
+    if roles.len > 0: return findAll(name, roles, nth)
     var others: set[AccessRole]
     for r in AccessRole:
       if r != arLabel: others.incl r
-    result = findNode(accessLast, name, others, nth)
-    if result < 0: result = findNode(accessLast, name, {}, nth)
+    result = findAll(name, others, nth)
+    if result < 0: result = findAll(name, {}, nth)
 
   proc lookup(req: Req): int =
     ## (the control a command is for, in the last frame's tree; -1 none)
@@ -429,6 +459,8 @@ when not defined(wasm):
     at = lookup(req)
     if at < 0: return noControl(req)
     let n = accessLast[at]
+    if n.id in accessHiddenLast and not req.flag("seen"):
+      return "\0see"          # (scrolled out of its pane's view: scrolled to first, then done)
     let r = nodeRect(n)
     if r.w <= 0 or r.h <= 0 or r.x + r.w div 2 < 0 or r.y + r.h div 2 < 0 or
        r.x + r.w div 2 >= ui.w or r.y + r.h div 2 >= ui.h:
@@ -441,6 +473,15 @@ when not defined(wasm):
     ## (another frame soon: a wake-up, which stays -- a redraw asked for is
     ## dropped after a few in a row, to show the frame)
     wakeIn(1)
+
+  proc seeFirst(req: Req; at: int) =
+    ## (a control scrolled out of view: its pane scrolled to it, as a screen reader asks, and
+    ## the command done again a few frames later -- once)
+    accessRequests.add AccessRequest(action: aaScrollIntoView, id: accessLast[at].id)
+    var again = req
+    again.add ("seen", "true", false)
+    pending = Pending(what: wSee, req: again)
+    nextFrame()
 
   proc settle(req: Req; target: uint32) =
     ## (answered once the events are taken and two frames ran after them)
@@ -499,6 +540,9 @@ when not defined(wasm):
     of "click", "move", "scroll":
       var ex, ey, at: int
       let why = pointOf(req, ex, ey, at)
+      if why == "\0see":
+        seeFirst(req, at)
+        return
       if why.len > 0:
         fail(req, why)
         return
@@ -526,6 +570,37 @@ when not defined(wasm):
       elif cmd == "scroll":
         feedEvent Event(kind: MouseWheelEvent, y: req.num("lines", -3), fromMouse: mouse)
       settle(req, if at >= 0: accessLast[at].id else: 0'u32)
+    of "drag":
+      # (pressed where it points, moved a frame at a time to `toX`, `toY` -- logical pixels --
+      # in `steps` moves, let go there: a stroke on a canvas, a slider's knob, a splitter)
+      var ex, ey, at: int
+      let why = pointOf(req, ex, ey, at)
+      if why == "\0see":
+        seeFirst(req, at)
+        return
+      if why.len > 0:
+        fail(req, why)
+        return
+      let tx = req.num("toX", -1)
+      let ty = req.num("toY", -1)
+      if tx < 0 or ty < 0 or tx >= ui.w or ty >= ui.h:
+        fail(req, "the point " & $tx & "," & $ty & " is outside the window (" & $ui.w & " x " &
+                  $ui.h & ")")
+        return
+      let z = max(1, zoom)
+      let mouse = not req.flag("finger")
+      let b = case req.str("button", "left").toLowerAscii
+              of "right": RightButton
+              of "middle": MiddleButton
+              else: LeftButton
+      feedEvent Event(kind: MouseMoveEvent, x: ex, y: ey, fromMouse: mouse)
+      feedEvent Event(kind: MouseDownEvent, x: ex, y: ey, button: b, clicks: 1, fromMouse: mouse)
+      pending = Pending(what: wDrag, req: req, x: ex, y: ey,
+                        toX: (if ui.rtl: ui.w - 1 - tx else: tx) * z + z div 2,
+                        toY: ty * z + z div 2, frames: clamp(req.num("steps", 12), 1, 200),
+                        button: b, mouse: mouse,
+                        target: if at >= 0: accessLast[at].id else: 0'u32)
+      nextFrame()
     of "press", "focus", "set":
       let i = lookup(req)
       if i < 0:
@@ -548,6 +623,10 @@ when not defined(wasm):
         return
       feedEvent Event(kind: KeyDownEvent, key: k, mods: mods, hasMods: true)
       feedEvent Event(kind: KeyUpEvent, key: k, mods: mods, hasMods: true)
+      if mods != {}:
+        # (then Ctrl, Shift, Alt let go too, as a hand does: a click after Ctrl+V is a click,
+        # not a Ctrl+click)
+        feedEvent Event(kind: KeyUpEvent, key: KeyNone, mods: {}, hasMods: true)
       settle(req, 0)
     of "type":
       for r in req.str("text").runes:
@@ -609,7 +688,7 @@ when not defined(wasm):
       nextFrame()
     else:
       fail(req, "no command \"" & cmd & "\" (tree, find, focused, info, click, move, scroll, " &
-                "press, focus, set, key, type, wait, quit, shot, tools, tool)")
+                "drag, press, focus, set, key, type, wait, quit, shot, tools, tool)")
 
   proc pendingDone(): bool =
     ## (the command waited for is done: answered)
@@ -644,6 +723,31 @@ when not defined(wasm):
         return false
       feedEvent Event(kind: MouseUpEvent, x: p.x, y: p.y, button: p.button, fromMouse: p.mouse)
       pending = Pending(what: wSettle, req: p.req, target: p.target)
+      nextFrame()
+      return false
+    of wSee:
+      inc pending.count
+      if pending.count < 3 or accessRequests.len > 0:
+        nextFrame()
+        return false
+      pending = Pending()
+      doCommand(p.req)
+      return pending.what == wNone
+    of wDrag:
+      if eventsWaiting() > 0:
+        nextFrame()
+        return false
+      inc pending.count
+      let k = pending.count
+      if k > p.frames:
+        # (let go a frame after the last move: that frame sees the button still down there)
+        feedEvent Event(kind: MouseUpEvent, x: p.toX, y: p.toY, button: p.button,
+                        fromMouse: p.mouse)
+        pending = Pending(what: wSettle, req: p.req, target: p.target)
+      else:
+        let mx = p.x + (p.toX - p.x) * k div p.frames
+        let my = p.y + (p.toY - p.y) * k div p.frames
+        feedEvent Event(kind: MouseMoveEvent, x: mx, y: my, fromMouse: p.mouse)
       nextFrame()
       return false
     of wMs:

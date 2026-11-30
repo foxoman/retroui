@@ -1614,6 +1614,77 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
   ui.lastRect = r
   hit.clicked
 
+# ---- a navigation rail ---------------------------------------------------------------------------
+
+proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string];
+              w = 0; badges: openArray[string] = []; key = "navrail"): bool {.discardable.} =
+  ## A tablet's places down its side: a column of icons, each with its name under it, the one
+  ## shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen
+  ## wide enough to keep its height for the content (Android's navigation rail, a tablet's
+  ## sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
+  ## `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
+  ## the focus, Enter or Space chooses. True when `sel` changed.
+  let rw = if w > 0: w else: dp(80)
+  let full = place(rw, max(dp(80), remainingH()))
+  let th = ui.theme
+  if glossLook(): fill(full, sideMenuFace())
+  elif not (glassLook() or modernGlass()): fill(full, th.face)
+  let railId = idOf(key)
+  if accessOn: accessBegin(arTabList, "", full, railId)
+  let itemH = if fingers(): dp(72) else: dp(62)
+  var y = full.y + dp(8)
+  for i, lab in labels:
+    let ir = rect(full.x, y, rw, itemH)
+    let id = accessSubId(railId, i)
+    var hit = interact(id, ir)
+    spaceKey(id, hit)
+    if hit.focused:
+      ui.takesEnter = true
+      if keyHit(KeyEnter): hit.clicked = true
+      if keyHit(KeyDown) and i + 1 < labels.len:
+        ui.focus = accessSubId(railId, i + 1)
+        ui.keyUsed = true
+      elif keyHit(KeyUp) and i > 0:
+        ui.focus = accessSubId(railId, i - 1)
+        ui.keyUsed = true
+    let on = i == sel
+    # (the icon on a capsule of the highlight when chosen; the name under it)
+    let pill = rect(ir.x + (rw - dp(56)) div 2, ir.y + dp(6), dp(56), dp(30))
+    let accent = if glossLook(): color(36, 112, 216) else: accentColor()
+    if on: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
+    elif hit.down or (hit.hover and canHover()):
+      roundRect(pill, float(pill.h div 2), withAlpha(th.text, 20))
+    let ink = if glossLook(): (if on: white else: color(190, 192, 198))
+              elif on: accentText() else: th.text
+    if i < glyphs.len and glyphs[i].len > 0:
+      let gs = style(size = 1.2)
+      text(pill.x + (pill.w - textWidth(glyphs[i], gs)) div 2, pill.y + (pill.h - lineHeight(gs)) div 2,
+           glyphs[i], ink, gs)
+    if i < badges.len and badges[i].len > 0:
+      let b = badges[i]
+      let bs = style(bold = true, size = 0.72)
+      let bw = if b == "•": dp(8) else: max(dp(16), textWidth(b, bs) + dp(8))
+      let bh = if b == "•": dp(8) else: dp(16)
+      let br = rect(pill.x + pill.w - bw div 2 - dp(8), pill.y - dp(2), bw, bh)
+      roundRect(br, float(bh div 2), color(220, 40, 40), smooth = false)
+      if b != "•": text(br.x + (bw - textWidth(b, bs)) div 2, br.y + (bh - lineHeight(bs)) div 2, b, white, bs)
+    let st = style(bold = on, size = 0.82)
+    let t = ellipsize(tr(lab), rw - dp(6), st)
+    text(ir.x + (rw - textWidth(t, st)) div 2, pill.y + pill.h + dp(4), t,
+         if glossLook(): ink elif on: th.text else: th.gray, st)
+    if hit.focused: focusDots(inset(ir, 2))
+    if accessOn:
+      accessNode(arTab, lab, id = id, r = ir,
+                 value = (if i < badges.len: badges[i] else: ""),
+                 states = (if on: {asSelected} else: {}))
+    if hit.clicked and sel != i:
+      sel = i
+      result = true
+    y += itemH
+  if accessOn: accessEnd()
+  ui.lastId = railId
+  ui.lastRect = full
+
 # ---- an alert ------------------------------------------------------------------------------------
 
 proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[string] = ["OK"];

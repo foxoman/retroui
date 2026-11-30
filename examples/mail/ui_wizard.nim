@@ -371,6 +371,7 @@ proc serviceButton(px, title, detail: string): bool =
   text(r.x + dp(54), r.y + dp(8), title, ui.theme.text, style(bold = true))
   text(r.x + dp(54), r.y + dp(10) + lh, detail, ui.theme.gray)
   if hit.focused: focusDots(inset(r, 4))
+  if accessible(): accessNode(arButton, title, id = idOf("svc" & title), r = r, help = detail)
   hit.clicked
 
 proc lookUp() =
@@ -527,20 +528,26 @@ proc wizardDialog() =
                   field "&Incoming (POP3):":
                     row([-1, dp(64), dp(96)]):
                       edit wizPopHost
+                      accessName(tr("Incoming port"))
                       intEdit(wizPopPort, lo = 1, hi = 65535)
+                      accessName(tr("Incoming security"))
                       if combo(secNames, wizPopSec):
                         wizPopPort = if secOf(wizPopSec) == secTls: 995 else: 110
                 else:
                   field "&Incoming (IMAP):":
                     row([-1, dp(64), dp(96)]):
                       edit wizSrv.imapHost
+                      accessName(tr("Incoming port"))
                       intEdit(wizSrv.imapPort, lo = 1, hi = 65535)
+                      accessName(tr("Incoming security"))
                       if combo(secNames, wizImapSec):
                         wizSrv.imapPort = defaultPort(true, secOf(wizImapSec))
                 field "&Outgoing (SMTP):":
                   row([-1, dp(64), dp(96)]):
                     edit wizSrv.smtpHost
+                    accessName(tr("Outgoing port"))
                     intEdit(wizSrv.smtpPort, lo = 1, hi = 65535)
+                    accessName(tr("Outgoing security"))
                     if combo(secNames, wizSmtpSec):
                       wizSrv.smtpPort = defaultPort(false, secOf(wizSmtpSec))
                 field "&User name:": edit wizSrv.imapUser

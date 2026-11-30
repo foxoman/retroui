@@ -1,0 +1,54 @@
+# Retro Mail: an account added, mail read, a message written and sent -- against the stand-in
+# server (tests/imapmock.py) (tests/drive/tasks.nim)
+app mail
+mock imap
+
+task Add an account with a password
+  type me@example.test
+  click "Next >" --role button
+  expect "Another provider" --role button --timeout 20000
+  click "Another provider" --role button
+  expect "Not found: these are a guess" --role label --timeout 20000
+  click "Your name:" --role textField
+  type Me
+  click "Password:" --role passwordField
+  type secret
+  set "Incoming (IMAP):" 127.0.0.1
+  set "Incoming security" None
+  set "Incoming port" $IMAP
+  set "Outgoing (SMTP):" 127.0.0.1
+  set "Outgoing security" None
+  set "Outgoing port" $SMTP
+  click "Next >" --role button
+  expect Finish --role button --timeout 20000
+  click Finish --role button
+  gone "Add Account Wizard"
+  expect "Hello from Ali" --role listItem --timeout 20000
+
+task Read a message
+  click "Hello from Ali" --role listItem
+  expect Message --role textArea --value "Salam, how are you?"
+
+task Write and send a message
+  click Compose --role button
+  expect "To:" --role textField
+  type sara@example.test
+  click "Subject:" --role textField
+  type Lunch on Friday
+  key tab
+  type Shall we meet at noon?
+  key ctrl+enter
+  expect "waiting to be sent" --role statusBar
+  sent Lunch on Friday
+
+task Find a message
+  click "Search: from: to: has: tag: is: before:" --role textField
+  type report
+  expect "The report" --role listItem
+  gone "Hello from Ali" --role listItem
+  key escape
+
+task The account is still there the next time
+  restart
+  click Inbox --role treeItem
+  expect "Hello from Ali" --role listItem --timeout 20000

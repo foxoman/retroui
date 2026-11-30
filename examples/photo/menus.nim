@@ -2070,7 +2070,9 @@ proc aboutDialog() =
             "Not affiliated with any maker of image software."],
            tagline = "Pictures, drawings and pages -- as in 1994",
            iconPng = AppIconPng, glyph = pxBrush,
-           whatsNew = ["5.20.0: the filters as the photo program has them -- Gaussian Blur, Unsharp " &
+           whatsNew = ["5.21.0: a screen reader names every tool, the color sliders, the timeline's " &
+                       "frames, the graphic styles and the New dialog's boxes and units.",
+                       "5.20.0: the filters as the photo program has them -- Gaussian Blur, Unsharp " &
                        "Mask and High Pass to a radius of 1000; Median and Dust & Scratches to 100; " &
                        "Maximum and Minimum to 500, as quick at 500 as at 1; Mosaic's cells to 200; " &
                        "Emboss's height to 100; Mezzotint's ten patterns; Diffuse's Anisotropic; Wind's " &

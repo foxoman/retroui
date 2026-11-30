@@ -21,6 +21,7 @@ when compileOption("threads"):
 import gfx, imaging, zip, jpeg, parallel, textengine, busy, photoinks, simd, simdkit, codec, hijri, inks
 import frameprof
 from codec import unbase64
+from uirelays/services import privateTempDir
 export photoinks, inks
 
 template pixPtr(s: seq[uint32]): ptr UncheckedArray[uint32] =
@@ -4783,7 +4784,7 @@ template eachBuffer(s: var Step; body: untyped) =
       body
 
 proc scratchFolder(): string =
-  result = if scratchDir.len > 0: scratchDir else: getTempDir() / "retro-photo-scratch"
+  result = if scratchDir.len > 0: scratchDir else: privateTempDir("retro-photo-scratch")
   try: createDir(result)
   except CatchableError: discard
 

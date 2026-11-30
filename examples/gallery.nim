@@ -300,7 +300,7 @@ proc filesTab() =
       var now: set[FileTag] = if sel.len > 0: {ftRed .. ftGray} else: {}
       for f in sel: now = now * f.tags
       galleryTags = now
-      if tagPicker(galleryTags, "gallery-tags") and sel.len > 0:
+      if tagPicker(galleryTags, "gallery-tags", enabled = sel.len > 0):
         for t in FileTag:
           if (t in galleryTags) != (t in now):
             focusM.tagItems(focusM.selectedPaths, t, t in galleryTags)
@@ -786,7 +786,7 @@ proc htmlTab() =
       # (down to the bottom on a big screen)
       let h = htmlView(reportHtml, key = "gallery",
                        height = if isCompact(): 260 else: max(260, remainingH()))
-      if h.link.len > 0: discard openUrl(h.link)
+      if h.link.len > 0: discard openLink(h.link)
     col:
       label "A web view:", bold = true
       let w = webView(webUrl, key = "gallery", height = if isCompact(): 220
@@ -966,13 +966,13 @@ proc reportsTab() =
   if isCompact():                           # a phone: the form, then the pages
     quoteForm()
     let ev = reportView(quoteDoc, height = max(dp(320), remainingH()), key = "gallery")
-    if ev.link.len > 0: discard openUrl(ev.link)
+    if ev.link.len > 0: discard openLink(ev.link)
   else:
     row([230, -1]):
       col: quoteForm()
       col:
         let ev = reportView(quoteDoc, key = "gallery")
-        if ev.link.len > 0: discard openUrl(ev.link)
+        if ev.link.len > 0: discard openLink(ev.link)
 
 # ---- the System page: the system's own features (retroui/system) -------------------------------------
 
@@ -2958,7 +2958,7 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
     of 7:
       let ev = markdownView(mdText)
       if ev.task >= 0: toggleTask(mdText, ev.task)
-      if ev.link.len > 0: discard openUrl(ev.link)
+      if ev.link.len > 0: discard openLink(ev.link)
     else:
       label "A scroll panel: use the wheel, the scroll bar or Tab through it."
       scrollPanel -1:

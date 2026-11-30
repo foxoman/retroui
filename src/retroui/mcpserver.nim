@@ -37,6 +37,13 @@ proc uiTools(): seq[UiTool] =
      schema([("name", "string", "the control's name"),
              ("role", "string", "its role when several have the name (button, menuItem, tab, listItem...)"),
              ("double", "boolean", "a double click"), ("right", "boolean", "the right button")], ["name"])),
+    ("ui_drag", "Drags with the mouse: pressed on a control (by its name) or at x, y, moved to toX, toY " &
+       "and let go -- a stroke on a canvas, a slider's knob. Points are in the window's pixels, as " &
+       "ui_controls gives them.",
+     schema([("name", "string", "the control to start on (or x and y)"),
+             ("x", "integer", "where it starts"), ("y", "integer", "where it starts"),
+             ("toX", "integer", "where it is let go"), ("toY", "integer", "where it is let go")],
+            ["toX", "toY"])),
     ("ui_type", "Types text where the keyboard's focus is (click a box first).",
      schema([("text", "string", "what to type")], ["text"])),
     ("ui_key", "Presses a key or a shortcut: Enter, Esc, Tab, ctrl+s, alt+f, F2.",
@@ -69,6 +76,12 @@ proc callUi(app: DriveClient; name: string; a: JsonNode; idle: proc ()): JsonNod
     if a{"role"}.getStr.len > 0: req["role"] = %a{"role"}.getStr
     if a{"double"}.getBool: req["clicks"] = %2
     if a{"right"}.getBool: req["button"] = %"right"
+  of "ui_drag":
+    req = %*{"cmd": "drag", "toX": a{"toX"}.getInt(-1), "toY": a{"toY"}.getInt(-1)}
+    if a{"name"}.getStr.len > 0: req["name"] = %a{"name"}.getStr
+    else:
+      req["x"] = %a{"x"}.getInt(-1)
+      req["y"] = %a{"y"}.getInt(-1)
   of "ui_type": req = %*{"cmd": "type", "text": a{"text"}.getStr}
   of "ui_key": req = %*{"cmd": "key", "key": a{"key"}.getStr}
   of "ui_set": req = %*{"cmd": "set", "name": a{"name"}.getStr, "value": a{"value"}.getStr}

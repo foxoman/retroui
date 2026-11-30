@@ -318,6 +318,38 @@ proc freeGpuState() =
   if blitProg != 0: gl.deleteProgram(blitProg)
   dropGpuState()
 
+proc trimGpuCaches() =
+  ## (short of memory, or in the background: the pictures' textures, the blurs' and the kept
+  ## frame given back to the GPU's memory -- made again when they are next drawn; the program,
+  ## the buffers and the atlases kept. Only where the context can be used now: Android's goes
+  ## with its surface by itself)
+  if not gpuOn or not gl.ok or prog == 0: return
+  if gpuRelays.gpuReady != nil and not gpuRelays.gpuReady(): return
+  for e in texCache.values:
+    for t in e.tiles:
+      var id = t.tex
+      if id != 0: gl.deleteTextures(1, addr id)
+  texCache.clear()
+  for k in blurKept.mvalues:
+    if k.tex != 0:
+      var id = GLuint(k.tex)
+      gl.deleteTextures(1, addr id)
+      k.tex = 0
+  for t in frameTexs:
+    var id = t
+    gl.deleteTextures(1, addr id)
+  frameTexs.setLen(0)
+  if keptFbo != 0 and gl.deleteFramebuffers != nil: gl.deleteFramebuffers(1, addr keptFbo)
+  if keptTex != 0: gl.deleteTextures(1, addr keptTex)
+  keptFbo = 0
+  keptTex = 0
+  keptW = 0
+  keptH = 0
+  keptValid = false
+  lastVerts.setLen(0)
+  lastBatches.setLen(0)
+  gpuMasks.setLen(0)
+
 # ---- drawing ------------------------------------------------------------------------------------
 
 proc blendOver() =
@@ -732,7 +764,8 @@ proc gpuRound(c: Cmd; clip: Rect): bool =
     if w <= 0 or h <= 0 or not intersects(rect(xa, ya, w, h), clip): continue
     var key = 0x9E3779B97F4A7C15'u64
     mix(key, uint64(cast[uint32](g.rad)) or (uint64(cast[uint32](g.irad)) shl 32))
-    mix(key, uint64(cast[uint32](g.ix0 - g.x0)) or (uint64(ord(g.frame)) shl 32) or (uint64(al) shl 40))
+    mix(key, uint64(cast[uint32](g.ix0 - g.x0)) or (uint64(ord(g.frame)) shl 32) or (uint64(al) shl 40) or
+             (uint64(ord(g.smooth)) shl 48))
     mix(key, uint64(w) or (uint64(h) shl 20) or (uint64(k) shl 40))
     key = (5'u64 shl 56) xor (key shr 8)
     maskAtlas.map.withValue(key, e):

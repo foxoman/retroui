@@ -1585,7 +1585,7 @@ proc engSnap(w: WebState; key: string) =
   ## A picture of the page now (some engines give it later).
   case w.mode
   of wmRelay:
-    let tmp = getTempDir() / "retro-web-" & $getCurrentProcessId() & ".png"
+    let tmp = privateTempDir("retro-web") / ($getCurrentProcessId() & ".png")
     if systemCall("web.snap", key & "\t" & tmp) == "1":
       let pic = try: decodePng(readFile(tmp)) except CatchableError: nil
       if pic != nil: w.snapshot = pic
@@ -2073,7 +2073,8 @@ proc follow(w: WebState; link: string; ev: var WebEvent) =
   let lower = target.toLowerAscii
   if ':' in lower and not lower.startsWith("file:") and
      not (target.len >= 3 and target[1] == ':' and target[2] in {'/', '\\'}):
-    if openUrl(link): ev.opened = true
+    # (only the web, mail, a phone's, a map's -- not a script, a share, a handler: 0.89)
+    if openLink(link): ev.opened = true
     return
   var path = localPath(target)
   if path.len == 0:
@@ -2349,7 +2350,7 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent 
         for b in st.blocked:
           let l = b.toLowerAscii
           if l.startsWith("http:") or l.startsWith("https:"): w.blocked.add b
-          elif openUrl(b): discard          # (mail, phone, maps: their apps)
+          elif openLink(b): discard         # (mail, phone, maps: their apps; nothing else)
         for p in st.asked:
           if p notin w.refused: w.refused.add p
         for d in st.downloads: w.downloads.add d

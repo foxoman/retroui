@@ -42,7 +42,7 @@ import retroui/photodeep   # (imported for what it sets up: filters, flattening 
 const
   AppName = "Retro Atelier"         # (Retro Photo until 5.0)
   AppData = "Retro Photo"           # (its settings and files stay where they were: the name they are kept under)
-  AppVersion = "5.20.0"
+  AppVersion = "5.21.0"
 const filesWhy = AppName & " opens and saves your pictures (the Pictures and DCIM folders). " &
                  "Without the access it keeps them in its own folder."
 
@@ -5433,6 +5433,7 @@ proc docStatus(dw: DocWin) =
     if dw == active:
       if ui.focus != zid or zoomFieldOf != cast[pointer](dw): zoomField = zoomPercent(dw.view.zoom)
       zoomFieldOf = cast[pointer](dw)
+      accessName(tr("Zoom"))
       edit(zoomField, w = dp(56))
       if ui.focus == zid and keyHit(KeyEnter):
         try:

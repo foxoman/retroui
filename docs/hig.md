@@ -561,7 +561,10 @@ black on white, while the system's setting is on, the user's own back once it is
 keeps it so:
 
 - Every control has a name: a label, a `hint` in a text box, a `tooltip` on an icon; a control of
-  its own says what it is (`accessNode`).
+  its own says what it is (`accessNode`) -- one drawn by hand with only a `tooltip` is named by
+  its first line --, and a box or a drop-down with no label before it gets `accessName` (a port
+  beside its server, the units beside a width). `sh tests/drive/tasks.sh` does the app's tasks
+  by these names: what it cannot find, a screen reader cannot either.
 - Nothing is said by color alone (red *and* a word or an icon).
 - Nothing depends on time: no message that goes before it can be read, nothing that must be done
   quickly.

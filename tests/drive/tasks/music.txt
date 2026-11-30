@@ -1,0 +1,64 @@
+# Retro Music: one's own songs found, played, kept (tests/drive/tasks.nim)
+app music
+home Music/First.ogg < tests/data/music/t.ogg
+home Music/Second.mp3 < tests/data/music/t23.mp3
+home Music/Morning.wav < tests/data/music/t.wav
+
+task Find the songs on this device
+  click Library --role button
+  click Songs --role button
+  expect "Café_Ümlaut" --role listItem
+  expect "Shuffle All" --role button
+
+task Play a song
+  click "Café_Ümlaut" --role listItem
+  expect "Now Playing" --role heading
+  shot playing
+
+task Open what plays
+  click "Café_Ümlaut" --role button
+  expect Previous --role button
+  expect Next --role button
+  expect Shuffle --role toggleButton
+  shot now-playing
+
+task Play it faster
+  click "Up Next" --role button
+  click Speed --role button
+  click "1.5x" --role button
+  expect Speed --value 1.5x
+  click Speed --role button
+  click "1x (as recorded)" --role button
+  expect Speed --value 1x
+
+task See what is played most
+  click Library --role button
+  click "Your Replay" --role button --timeout 20000
+  expect "Top Songs"
+  expect "Play Your Top Songs" --role button
+
+task Find a song by its name
+  click Search --role button
+  click "This Device" --role toggleButton
+  click "Songs, artists" --role textField
+  type Café
+  expect "Café_Ümlaut" --role listItem
+
+task Every page opens
+  click Home --role button
+  expect "On This Device" --role label
+  click Radio --role button
+  expect Radio --role heading
+  click Audius --role button
+  expect Audius --role heading
+  click "Internet Archive" --role button
+  expect "Internet Archive" --role heading
+  click Settings --role button
+  expect Settings --role heading
+  click Library --role button
+  expect Library --role heading
+
+task It picks up where it was the next time
+  restart
+  expect "Now Playing" --role heading
+  expect "Café_Ümlaut" --role button

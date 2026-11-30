@@ -180,7 +180,11 @@ with the keyboard alone; `build/drive/tour --touch` as on a touch screen
 (`RETRO_TOUCH=1`), and on a phone `build/drive/tour --port 7000 --touch
 --keyboard` checks the on-screen keyboard too. Retro Designer's File >
 Export Driver Test writes a window's test: `retrokit drive 7000 - <
-app.drive`.
+app.drive`. `sh tests/drive/tasks.sh [APP...]` does what a person comes to
+Retro Files, Retro DNS, Retro Music, Retro Mail and Retro Atelier to do,
+through their windows (`tests/drive/tasks/APP.txt`; Retro Mail against
+`tests/imapmock.py`, which needs Python 3), the pictures of what failed in
+`build/tasks`. An AI agent drags too (`ui_drag`).
 
 **The system's web view needs nothing at build time either**
 (`webView(url, engine = weSystem)`, README "Web and HTML"): the engine is

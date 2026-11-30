@@ -560,6 +560,11 @@ proc toolboxContent() =
     let it = grp.items[k]
     let hit = interact(idOf("tool:" & grp.name), cr, focusable = false)
     toolFace(cr, it.glyph, hit.down, cur == g, grp.items.len > 1)
+    if accessible():
+      let n = accessNode(arToggleButton, tr(it.name), id = idOf("tool:" & grp.name), r = cr,
+                         states = (if cur == g: {asChecked} else: {}) +
+                                  (if grp.items.len > 1: {asExpandable} else: {}))
+      if n >= 0 and grp.key in {'A' .. 'Z'}: accessTree[n].key = $grp.key
     # its help card: the tool's name and key, what it does, its keys (F1 for more)
     tooltip(toolCard(it.name, if grp.key in {'A' .. 'Z'}: $grp.key else: ""))
     if hit.down and ui.pressed:

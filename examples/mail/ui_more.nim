@@ -86,7 +86,7 @@ proc readerWindow() =
         if ev.link.startsWith("mailto:"):
           readerOpen = false
           openCompose("new", to = ev.link[7 .. ^1].split('?')[0])
-        else: discard openUrl(ev.link)
+        else: discard openLink(ev.link)
     else:
       row:
         spinner()

@@ -287,6 +287,6 @@ block manyPoints:
   let t0 = epochTime()
   run(3)
   let took = epochTime() - t0
-  doAssert took < 3.0, "100,000 points took " & $took & " s"
+  doAssert took < (when defined(retroSanitized): 12.0 else: 3.0), "100,000 points took " & $took & " s"
 
 echo "charts tests passed"

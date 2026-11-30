@@ -104,6 +104,8 @@ proc request*(words: openArray[string]): JsonNode =
   ## - `click NAME` or `click X,Y` (`--right`, `--double`, `--finger`,
   ##   `--hold MS`: held down, a finger's long press)
   ## - `move NAME`, `scroll NAME LINES` (up > 0)
+  ## - `drag NAME|X,Y X2,Y2` (pressed there, moved to X2,Y2 a frame at a time, let go;
+  ##   `--steps N` moves, 12 if not said; `--finger`, `--right`)
   ## - `set NAME VALUE`, `key ctrl+s`, `type TEXT`
   ## - `wait MS`, `wait --frames N`, `wait NAME [--gone] [--timeout MS]`
   ## - `shot FILE` (the window's picture as a PNG; `--max N` its longest side)
@@ -130,7 +132,7 @@ proc request*(words: openArray[string]): JsonNode =
       of "double": result["clicks"] = %2
       of "finger": result["finger"] = %true
       of "gone": result["gone"] = %true
-      of "role", "nth", "timeout", "frames", "index", "hold", "max":
+      of "role", "nth", "timeout", "frames", "index", "hold", "max", "steps":
         if v.len == 0 and i + 1 < words.len:
           inc i
           v = words[i]
@@ -160,10 +162,19 @@ proc request*(words: openArray[string]): JsonNode =
     if free.len > 1: result["lines"] = %(try: parseInt(free[1]) except ValueError: -3)
   of "wait":
     if free.len > 0:
-      if free[0].allCharsInSet(Digits): result["ms"] = %parseInt(free[0])
+      if free[0].len > 0 and free[0].allCharsInSet(Digits): result["ms"] = %parseInt(free[0])
       else: result["name"] = %free[0]
   of "click", "move":
     if free.len > 0: place(free[0])
+  of "drag":
+    if free.len > 0: place(free[0])
+    if free.len > 1:
+      let p = free[1].split(',')
+      if p.len == 2:
+        try:
+          result["toX"] = %parseInt(p[0].strip)
+          result["toY"] = %parseInt(p[1].strip)
+        except ValueError: raise newException(ValueError, "drag to X,Y: " & free[1])
   of "shot":
     if free.len > 0: result["file"] = %free[0]
   else:

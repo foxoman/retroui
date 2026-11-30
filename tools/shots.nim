@@ -2535,6 +2535,19 @@ do:
       menuShown = false
 opts(looks = phoneLooks, settle = 300, reset = proc () = menuShown = true)
 
+example("navrail", "navRail",
+        "A tablet's places down its side: an icon each with its name under it, the place shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen wide enough to keep its height for the page. `badges`: a count, or a dot (\"\u2022\"), on an icon. Up and Down move along it with the focus; Enter or Space chooses. True when the choice changed.",
+        360, 300, ["navRail"], std3):
+  var railAt = 0
+do:
+  row([dp(84), -1]):
+    navRail(["Home", "Search", "Library", "Settings"], railAt, [nfHome, nfSearch, nfList, nfCog],
+            badges = ["", "", "3", "\u2022"])
+    col:
+      heading(["Home", "Search", "Library", "Settings"][railAt])
+      label("The page of the place chosen.")
+opts(looks = phoneLooks)
+
 # ======================================================================================================
 # Files
 # ======================================================================================================

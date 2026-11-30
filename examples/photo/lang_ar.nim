@@ -7644,4 +7644,8 @@ const photoArabic* = [
   ("Shape Burst", "انفجار الشكل"),
   ("Drag a stroke's edge, or a width point's handle, to make it wider or narrower there; drag the point itself along the path. A double click: Width Point Edit.", "اسحب حافة الحد، أو مقبض نقطة العرض، لجعله أعرض أو أضيق هناك؛ واسحب النقطة نفسها على المسار. النقر المزدوج: تحرير نقطة العرض."),
   ("Alt: one side only; Alt+click a point: it goes.", "Alt: جانب واحد فقط؛ Alt+نقر على نقطة: تُحذف."),
+  ("Resolution units", "وحدات الدقة"),
+  ("Bits per channel", "البتات لكل قناة"),
+  ("Colors from", "الألوان من"),
+  ("Filter layers by", "تصفية الطبقات حسب"),
 ]

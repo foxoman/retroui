@@ -1,0 +1,54 @@
+# Retro DNS: finding a server, adding one's own, keeping it (tests/drive/tasks.nim)
+app retrodns
+
+task Find a server by its name
+  click "Search servers" --role textField
+  type quad9
+  expect "Quad9" --role listItem
+  gone "Cloudflare Fast" --role listItem
+  key ctrl+a
+  key backspace
+  expect "Cloudflare Fast" --role listItem
+
+task Show one group
+  click Privacy --role toggleButton
+  expect "DNS.SB" --role listItem
+  gone "AdGuard DNS" --role listItem
+  click All --role toggleButton
+  expect "AdGuard DNS" --role listItem
+
+task Add a server of one's own
+  click "Add a server" --role button
+  expect "Name:" --role textField
+  type Home Router
+  click "IPv4:" --role textField
+  type 192.168.1.1
+  click Save --role button
+  gone "Add Server"
+  click Mine --role toggleButton
+  expect "Home Router" --role listItem
+
+task It is still there the next time
+  restart
+  click Mine --role toggleButton
+  expect "Home Router" --role listItem
+
+task Keep a favourite
+  click All --role toggleButton
+  click "Search servers" --role textField
+  type quad9
+  click "Quad9 Security" --role listItem
+  click Favourite --role button
+  key ctrl+a
+  key backspace
+  click Favourites --role toggleButton
+  expect "Quad9 Security" --role listItem
+  gone "Cloudflare Fast" --role listItem
+  click All --role toggleButton
+
+task Test a server, with or without a network
+  key home
+  click "Cloudflare Fast" --role listItem
+  click Test --role button
+  gone "not tested yet: tap Test" --timeout 20000
+  expect Test --role button

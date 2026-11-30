@@ -1155,7 +1155,8 @@ block smartTools:
   for i in 0 ..< h3.len:
     if h3[i] != 0 and bf.px[i] == argb(255, 255, 0, 255): inc magenta
   doAssert magenta == 0, "a thin stroke's fill: " & $magenta & " pixels left as they were"
-  doAssert took < 20, "a thin stroke across a big picture filled in " & $took & " s"
+  doAssert took < (when defined(retroSanitized): 80 else: 20),
+           "a thin stroke across a big picture filled in " & $took & " s"
   # healing: the texture brought in, the light of where it goes
   var dst = newImg(60, 60)
   var src = newImg(60, 60)

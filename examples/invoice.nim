@@ -128,7 +128,7 @@ app "Invoice", 1100, 760:
       col: details()
       col:
         let ev = reportView(doc, key = "invoice")
-        if ev.link.len > 0: openUrl(ev.link)
+        if ev.link.len > 0: openLink(ev.link)
   if filePicker(saveOpen, pdfPath, fmSave, ["*.pdf"], "Save the invoice as PDF"):
     try:
       createDir(pdfPath.parentDir)

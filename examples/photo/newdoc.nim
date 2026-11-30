@@ -318,6 +318,7 @@ proc newDocDialog() =
         label(tr("PRESET DETAILS"), bold = true, color = ui.theme.gray)
         if ndTemplate >= 0: label(tr("Template:") & " " & tr(docTemplates()[ndTemplate].name), bold = true)
         row([-1, 64]):
+          accessName(tr("Name"))
           edit(newName)
           if button(tr("Save"), w = dp(60), enabled = ndTemplate < 0):
             ndSaveName = if newName.strip.startsWith("Untitled"): "" else: newName.strip
@@ -330,6 +331,7 @@ proc newDocDialog() =
             newW = clamp(int(round(ndWv * ndFactor())), 1, 300000)
             ndSeen.w = newW
             ndTemplate = -1
+          accessName(tr("Units"))
           if combo(ndUnitNames, ndUnits, w = dp(98)): ndSync()
         label tr("Height")
         row([-1, 98]):
@@ -355,11 +357,13 @@ proc newDocDialog() =
           if numberEdit(ndRv, (if ndResUnits == 1: 2 else: 0), w = dp(80), lo = 1, hi = 9999):
             newDpi = clamp(int(round(if ndResUnits == 1: ndRv * 2.54 else: ndRv)), 1, 9999)
             ndSeen.dpi = newDpi
+          accessName(tr("Resolution units"))
           combo(["Pixels/Inch", "Pixels/Centimeter"], ndResUnits, w = dp(98))
         let enabledBlank = ndTemplate < 0
         label tr("Color Mode")
         row([-1, 70]):
           combo(newModeNames, newMode, w = dp(detailsW - 80), enabled = enabledBlank)
+          accessName(tr("Bits per channel"))
           combo(["8 bit", "16 bit"], newBits, w = dp(70), enabled = enabledBlank and newModeOf(newMode) != cmBitmap)
         label tr("Background Contents")
         row([-1, 0]):

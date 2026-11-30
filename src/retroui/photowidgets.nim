@@ -2035,6 +2035,15 @@ proc gradientSlider*(v: var int; hi: int; w: int; colorAt: proc (t: float): uint
     if nv != v:
       v = nv
       result = true
+  if accessOn:
+    # (a slider for screen readers, named by the label before it: "R", "Hue")
+    if accessValueFor(id):
+      let nv = clamp(int(round(accessSet.num)), 0, hi)
+      if nv != v:
+        v = nv
+        result = true
+    let k = accessNode(arSlider, value = $v, id = id, r = r)
+    accessRange(k, 0, hi.float, v.float, 1.0)
   for x in 0 ..< bar.w:
     vline(bar.x + x, bar.y, bar.h, colorOf(colorAt(x / max(1, bar.w - 1))))
   box(bar, th.frame)

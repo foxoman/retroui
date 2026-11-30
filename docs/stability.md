@@ -54,6 +54,28 @@ their parameters in a minor version.
   tables of Retro Mail, saved documents) are read by later versions; a
   format that changes carries its version and is converted on reading.
 
+## Checked at every release
+
+`docs/api.txt` lists what the kit exports, a line a name: every module the
+docs tell an app to import, each proc, template, macro and iterator with its
+parameters and what it gives, each type with its exported fields or an
+enum's values, each constant and variable. It is the last release's list.
+Before a release, `python3 tools/apicheck.py check` compares what the kit
+exports now with it and names what an app that used it would no longer
+build with:
+
+- a proc gone, or one that no longer takes what it took -- one of the same
+  name must take the same parameters, in their order and of their types,
+  and give the same; parameters added after them with a default are fine;
+- a type, a constant or a variable gone; a field of an object, or a value
+  of an enum, gone.
+
+A name moved to another module an app reaches through `import retroui` is
+still there. What is taken out on purpose (deprecated for a release first,
+as above) is named in `docs/api-breaks.txt` with why, and the CHANGELOG
+says what to write instead. Then `python3 tools/apicheck.py write` makes
+the list again for the next release.
+
 ## After 1.0
 
 Semantic versioning: 1.x keeps every settled and every moving part that

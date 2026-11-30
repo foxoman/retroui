@@ -2922,6 +2922,7 @@ proc inputBox*(open: var bool; title, prompt: string; text: var string;
   let was = open
   if beginDialog(open, title, width):
     paragraph prompt
+    accessName(plainName(tr(prompt)))     # (the box is read by the question it answers)
     edit(text, password = password)
     space 2
     result = buttonRow(["OK", "Cancel"])

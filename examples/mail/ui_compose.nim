@@ -473,6 +473,12 @@ proc composeWindow() =
       if cField == 2: suggestions(cBcc)
     field "&Subject:":
       if edit(cSubject): cDirty = true
+      # (Tab from the subject goes on to the message, as in every mail program: the formatting
+      # buttons between them are reached with Shift+Tab back from it, or their keys)
+      if ui.focus == ui.lastId and canInput() and not ui.keyUsed and ui.key == KeyTab and
+         ShiftPressed notin ui.mods:
+        ui.keyUsed = true
+        cFocus = 2
   if cAtts.len + cFwdAtts.len > 0:
     row:
       label "Attach:"

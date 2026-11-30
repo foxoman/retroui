@@ -1076,6 +1076,9 @@ proc mailList() =
   pushClip(area)
   let first = max(0, upperBound(tops, listScroll) - 1)
   let multi = multiSelecting()
+  # (the list as a screen reader reads it: a row a message or a conversation -- who, what, when)
+  if accessible(): accessBegin(arList, tr("Messages"), area, listId,
+                               states = (if ui.focus == listId: {asFocused, asFocusable} else: {asFocusable}))
   for i in first .. rows.high:
     let row = rows[i]
     let y = area.y + tops[i] - listScroll
@@ -1146,8 +1149,21 @@ proc mailList() =
     fill(rr, bg)
     if stacked: stackedRow(c, m, row, rr, selected, unread)
     else: columnsRow(c, m, row, rr, ws, area, selected, unread)
+    if accessible():
+      let subj = if row.msg < 0: c.subject else: m.subject
+      let n = accessNode(arListItem,
+                         (if unread: tr("Unread") & ", " else: "") & who(m) & ", " &
+                           (if subj.len > 0: subj else: tr("(no subject)")) & ", " & shortDate(m.date) &
+                           (if row.msg < 0 and c.msgs.len > 1: ", " & $c.msgs.len & " " & tr("messages") else: ""),
+                         id = idOf("row" & $i & ":" & c.key), r = rr,
+                         states = (if selected: {asSelected} else: {}) +
+                                  (if row.msg < 0 and c.msgs.len > 1:
+                                     (if c.key in expanded: {asExpandable, asExpanded} else: {asExpandable})
+                                   else: {}))
+      if n >= 0 and selected and ui.focus == listId: accessFocus(n)
     if hovering: hoverActions(i, rr, stacked, hits)
     hline(rr.x, y + rh - 1, rr.w, if stacked: rgb(220, 220, 220) else: rgb(232, 232, 232))
+  if accessible(): accessEnd()
   popClip()
   listKeys(listId, tops, area.h, hi)
   popupMenu("rowmenu"):
@@ -1386,6 +1402,7 @@ proc messageBody(m: Msg; fill: bool) =
       else: discard
     attachmentsRow(m)
     let z0 = readZoom
+    accessName(tr("Message"))
     let ev = if fill: htmlView(html, readZoom, height = remainingH() - CtrlH - dp(12),
                                key = "msg" & $m.id, images = imagesFor(m))
              else: htmlBlock(html, images = imagesFor(m), zoom = readZoom)

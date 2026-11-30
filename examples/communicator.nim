@@ -655,7 +655,7 @@ proc fetchFile(url: string; open: bool) =
 proc openFile(url: string) =
   ## A file sent in a talk: an encrypted one fetched and opened here first;
   ## another opened where it is.
-  if not url.isAesgcm: discard openUrl(url)
+  if not url.isAesgcm: discard openLink(url)
   elif fileExists(voicePath(url)): discard openUrl(voicePath(url))
   else: fetchFile(url, true)
 

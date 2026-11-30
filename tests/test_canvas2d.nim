@@ -697,7 +697,8 @@ block hostile:
   c.putImageData(c.createImageData(10, 10), high(int) div 2, low(int) div 2)
   c.arc(0, 0, 10, 0, 2 * PI, true)
   c.setTransform(DOMMatrix(a: NaN, d: 1))
-  doAssert epochTime() - t0 < 5.0, "hostile numbers took " & $(epochTime() - t0)
+  doAssert epochTime() - t0 < (when defined(retroSanitized): 20.0 else: 5.0),
+           "hostile numbers took " & $(epochTime() - t0)
   # a deep save stack is capped
   for i in 0 ..< 10_000: c.save()
   for i in 0 ..< 10_100: c.restore()

@@ -26,9 +26,8 @@ when compileOption("threads"):
   import std/typedthreads
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core
-when androidApp:
-  import uirelays/services
-else:
+import uirelays/services       # (privateTempDir; on Android its system calls too)
+when not androidApp:
   import fetch
 
 var
@@ -157,7 +156,7 @@ proc extOfUrl*(url: string): string =
   if result.len > 5: result = ""
 
 proc cacheDir(): string =
-  if assetCacheDir.len > 0: assetCacheDir else: getTempDir() / "retro-asset-cache"
+  if assetCacheDir.len > 0: assetCacheDir else: privateTempDir("retro-asset-cache")
 
 proc cacheBase(url: string): string =
   ## The cache file of `url`, without its extension.

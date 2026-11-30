@@ -15,6 +15,11 @@ leak:registerCycle
 # once a thread (lib/system/threadimpl.nim, onThreadDestruction)
 leak:onThreadDestruction
 
+# A worker thread still running as the program ends (the kit's pool of background
+# work: a folder being listed) keeps its own storage, freed as it ends -- after the
+# leak check, then (lib/std/typedthreads.nim, allocThreadStorage)
+leak:allocThreadStorage
+
 # std/times keeps the UTC time zone of each thread in a threadvar, never
 # freed (lib/pure/times.nim, utc)
 leak:newTimezone

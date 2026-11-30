@@ -317,7 +317,7 @@ proc downloadUpdate*(u: UpdateInfo; dir = ""; timeoutSec = 600): string =
     raise newException(UpdateError, "no file to download")
   if u.sha256.len != 64:
     raise newException(UpdateError, "the update file gives no SHA-256 for it")
-  let d = if dir.len > 0: dir else: getTempDir() / "retro-updates"
+  let d = if dir.len > 0: dir else: privateTempDir("retro-updates")
   var name = u.url.split('?')[0].split('/')[^1]
   if name.len == 0: name = "update"
   var body = ""

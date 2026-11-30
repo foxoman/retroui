@@ -520,7 +520,10 @@ Build with `-d:useMalloc` (or put `switch("define", "useMalloc")` in your
 program never gives memory back to the system, and one that shows many
 pictures only grows. The toolkit warns at compile time without it, and
 `retroui/memwatch` gives back what the program lets go of
-(`trimHeap`, by itself when it rests and when it goes to the background).
+(`trimHeap`, by itself when it rests and when it goes to the background);
+short of memory or in the background it lets go of what drawing keeps to be
+fast -- the CPU's glyphs and buffers, the GPU's textures of pictures, its
+blurs and the kept frame (`dropDrawingCaches`) -- made again when needed.
 
 `app` opens the window and runs its body once per frame. Each widget
 draws itself and returns what happened: `button` is `true` when it is
@@ -1376,11 +1379,16 @@ echo app.ask(%*{"cmd": "find", "name": "Name:"})["node"]["value"]
 ```
 
 The commands: `tree`, `find`, `info`, `click` (by name or at x, y; right,
-double), `move`, `scroll`, `press`, `focus` and `set` (as a screen reader
-does them), `key`, `type`, `wait` (frames, milliseconds, or until a control
-is there or gone), `quit` (the close box). A name with no `--role` finds
-the control, not the label that names it (`set "Name:" Ada` is the box);
-`"node": ID` finds a node by the id `tree` gave it. `info` answers with
+double), `move`, `scroll`, `drag` (pressed on a control or at x, y, moved a
+frame at a time to X2, Y2, let go: a stroke on a canvas, a slider's knob),
+`press`, `focus` and `set` (as a screen reader does them), `key`, `type`,
+`wait` (frames, milliseconds, or until a control is there or gone), `quit`
+(the close box). A name with no `--role` finds the control, not the label
+that names it (`set "Name:" Ada` is the box); with a modal dialog open, its
+controls are found first (its "Next >", not the one behind it); a control
+scrolled out of its pane's view is scrolled to before it is clicked, as a
+screen reader asks; a shortcut's Ctrl, Shift or Alt is let go after it, as
+a hand does; `"node": ID` finds a node by the id `tree` gave it. `info` answers with
 the window, the control with the focus and the ids of what it is in.
 An action is answered once the app has taken it and drawn the frames
 after it, with the control as it is then: the next command sees what it
@@ -1414,6 +1422,21 @@ frames while it waits for the answer (`ask(..., idle = proc () = run())`,
 `tests/test_drive.nim`), and a headless test finds controls by name with
 `findNode(accessLast, "OK", {arButton})` and `nodeRect` once `accessKeep`
 is on (`tests/test_sevenguis.nim`).
+
+`sh tests/drive/tasks.sh` does what a person comes to an app to do,
+through its window, and checks it was done (`tests/drive/tasks.nim`): a
+task is a few steps in `tests/drive/tasks/APP.txt` -- the driver's words,
+`expect` a control there (and its `--value`), `gone`, `file` on the disk,
+`sent` (a message the stand-in mail server took), `restart` (the app closed
+by its close box and started again in the same home: what it kept) -- in a
+home of its own with the files the script puts there. Retro Files makes a
+folder, copies, renames, deletes and takes back a file, finds one; Retro
+DNS finds, adds, keeps and tests servers; Retro Music finds songs, plays
+them faster, opens Your Replay; Retro Mail adds an account against the
+stand-in IMAP and SMTP server, reads a message, writes and sends one;
+Retro Atelier makes a picture, paints a stroke, blurs it, undoes it and
+saves it as PNG and as its own kind. A step that fails, or that keeps the
+person waiting more than two seconds, is a finding; the Linux job runs it.
 
 ## Business apps
 
@@ -2977,7 +3000,7 @@ not fit in one.
 
 ```nim
 let ev = htmlView(readFile("help/index.html"), baseDir = "help")   # framed, scrolls
-if ev.link.len > 0: discard openUrl(ev.link)
+if ev.link.len > 0: openLink(ev.link)          # a web, mail, phone or map link: never a script
 htmlBlock "<b>Bold</b> and <span style='color:red'>red</span> in a card"
 let w = webView("https://nim-lang.org", key = "docs", engine = weSystem)  # the system's browser
 if button("Back"): webGoBack("docs")
@@ -3192,7 +3215,7 @@ WebView2, Safari's Web Inspector for WKWebView); without it they are off.
 ```nim
 var notes = readFile("README.md")
 let ev = markdownView(notes, baseDir = ".")   # framed, scrolls
-if ev.link.len > 0: openUrl(ev.link)          # "#heading" links scroll by themselves
+if ev.link.len > 0: openLink(ev.link)         # "#heading" links scroll by themselves
 if ev.task >= 0: toggleTask(notes, ev.task)   # a "- [ ]" box was clicked
 markdown "**Inline** in a card or a page"
 ```
@@ -3569,11 +3592,26 @@ s.put("theme", 2)
 storeAppearance(s)                  # the look the user chose (restoreAppearance)
 saveSettings("myapp", s)
 openUrl("https://nim-lang.org")     # browser, mail, maps...
+openLink(ev.link)                   # a link from a page or a message: only if it is safe
+let tmp = privateTempDir("myapp")   # a temporary folder of this user's alone (0700)
 openFile(path); shareFile(path)     # the system's app for it; Android's share sheet
 for (name, path) in places(): ...   # Home, Documents, Downloads, SD cards, drives
 if not storageAccess(): requestStorageAccess()   # Android "All files access"
 if isMobile(): ...                  # platformName(): "android", "ios", "windows"...
 ```
+
+A link that came from somewhere else -- a page, a message, a document -- is
+opened with `openLink`, not `openUrl`: only `http`, `https`, `mailto`,
+`tel`, `sms`, `geo` and `maps` (`linkIsSafe`), and the schemes the app
+registered for itself (`registerLinks` puts them in `trustedSchemes`); a
+`javascript:`, a `file:`, a share (`\\server`) or a scheme of another
+program's (`ms-msdt:`...) is refused, so a message cannot start one by a
+click. The kit's own views (`htmlView`, `markdownView`) open their links so.
+A zip's entry whose path leads out of the folder it is unpacked into --
+by `..`, or through a link already there (`staysInside`) -- is left out;
+`privateTempDir` makes the kit's own temporary folders (thumbnails, prints,
+updates, a page's picture) a folder of the user's alone, never one another
+user made first.
 
 The clipboard works everywhere (`getClipboardText`, `putClipboardText`,
 `Ctrl+C`/`Ctrl+V`, `Cmd` on iPad keyboards). `closeRequested()` /
@@ -4260,6 +4298,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_gaps` | what 0.85 filled in: a finger's selection in a text box -- a double tap chooses a word, each end's handle dragged moves that end, the text unchanged --; a swipe row in an edited list deleted by its minus and Delete; the system's high contrast read, its colors not kept as the user's; the window's place and size kept for the next run, a size asked anew winning |
 | `test_v087` | what 0.87 adds and fixes: the state written as the app ends, pictures on styled buttons, a floating window hidden and back, `ui.dt`, round and turned pictures, a marquee, the glass over a flat color without a blur, the Matte look gone and schemes kept by name (the three new ones at the end), the tree and the grid in the newer looks, a phone's menus, the hardware, the desktop's shell, the user's own data, a width point that leans, gradients in layer effects and on letters, a clear window drawn in one pass with its alpha, the canvas's box shadow and SVG paths; Retro Files 3.8's: names found as typed ("sarki" finds "Şarkı", Arabic with or without its marks), the five checksums against the standards' vectors and a file's on a thread, a copy read back, colour tags kept with the file and drawn as dots, a rename taking them along, Quick Look on Space and Right |
 | `test_v088` | what 0.88 adds and fixes: many small files copied at once and the same as one at a time, colour tags kept by a copy, a copy cut short gone on with from its journal, a rename by a pattern (`changeAll`, a proc of the app's in `batchNames`), the Details view in groups that fold and a column of the app's own, Quick Look with the app's own viewer, a tall pane of the glass material made in strips, the Sage scheme, the dial, the bar of classes and the tag in the Glass look, turned pictures drawn on many threads with their pictures kept, Maximum and Minimum to 500 the same as the square's lightest and darkest, Mezzotint's ten patterns, Diffuse's Anisotropic and Wind's Stagger |
+| `test_v089` | what 0.89 adds and fixes: links opened only for the safe schemes and the app's own, an archive's entry that leads out through a link left out, a private temporary folder (and a link in its place passed by), a connection's error told from IPv4; the driver -- a modal dialog's control found first, Ctrl let go after a shortcut, a drag, a control scrolled out of view scrolled to --; a hand-drawn control named by its tooltip, a tab strip not named by a label, `inputBox`'s box named by its question; the navigation rail and its badges; smooth (squircle) corners |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
 | `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Gloss light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |
@@ -4270,7 +4309,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_comfyui` | `retroui/comfyui` against a made-up ComfyUI server: found (its checkpoints, its LaMa), a picture from words (the workflow it got), a fill (the picture sent clear where the mask is), Remove (LaMa's workflow; without it, the model asked), a work that failed on the server, no server; through `retroui/aiimage` (`kind = "comfyui"`), kept |
 | `test_tasks` | Retro Tasks: tasks in lists, late or not, their days written, Today, Upcoming, Flagged, Completed, put in order; notes (their titles and previews, pinned first); the search; a reminder raised once; the file kept and read back; then by taps -- a row's check (done, not done), the row's page, Edit's minus and Delete, the phone's Back -- and every page in every look |
 | `test_touchpages` | a page under the finger on a touch screen: pulled down past its top and let go it asks for fresh content once, a short pull nothing; a dialog as a page of the app closed by its Close; a shelf of cards, the one tapped, a card with no picture the app's own art; Back by a swipe from a page's left edge, a short one staying; a text box's keyboard on a phone (its kind, a number box's digits, a tap on nothing letting it go), and kept asked for while work in a frame reads the system's events (`busyTick`) |
-| `test_music` | Retro Music without a window: Spotify's answers read (a search, a playlist's items -- a missing track and a local file left out --, your playlists, the devices, what plays, nothing playing), the bodies of play and transfer, YouTube's search (its HTML entities), your YouTube playlists, a playlist's songs (a deleted one left out, an artist's Topic channel as the artist), the ones you like and their lengths, the player's page, a YouTube queue, LrcLib's timed lines (several times a line, the line at a time), and its screens drawn with no account in every look |
+| `test_music` | Retro Music without a window: Spotify's answers read (a search, a playlist's items -- a missing track and a local file left out --, your playlists, the devices, what plays, nothing playing), the bodies of play and transfer, YouTube's search (its HTML entities), your YouTube playlists, a playlist's songs (a deleted one left out, an artist's Topic channel as the artist), the ones you like and their lengths, the player's page, a YouTube queue, LrcLib's timed lines (several times a line, the line at a time), and its screens drawn with no account in every look; your own songs' lists made by themselves (On Repeat, Rediscover), the sleep timer's fade, the speed, the library kept in a file and brought in on another device by title and artist |
 | `test_signals` | signals and computed values worked out again only when what they read changed (through two, a branch not taken, an answer that stayed the same, a change in place), effects run and stopped; `keep`: nothing outside `--watch`, the values written, and a second program started with the file getting them back |
 | `test_photoaffinity` | Retro Atelier 5.15 as a program: studios kept, deleted, exported and imported; a help card for every tool of the toolbar; paint on type making a pixel layer; a live blend following its end and expanded; Hue Curves; the Mask Brush (a mask made, black hides, Alt shows, the pixels untouched, the Background made a layer); the Tone Brush; Procedural Texture's dialog; the Artboard tool: a box drawn a new artboard, sized by its corner with what is on it following its Constraints, moved with its artwork, Alt+dragged a copy with its artwork, deleted with its artwork kept; Symbols made, inserted, kept alike and detached; each new menu command run by its name doing its work; Fill with Placeholder Text (Arabic, paragraphs, added after, as many as fill the box, your own, the choices kept) |
 | `test_colorfonts` | colour fonts: COLR/CPAL layers, sbix and CBDT pictures and a layer in the text's own colour, found by the font reader, drawn by the text engine, in PDF and SVG |

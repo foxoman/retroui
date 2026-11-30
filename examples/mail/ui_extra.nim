@@ -765,7 +765,7 @@ proc linkAskDialog() =
                    linkAskUrl.toLowerAscii.strip.startsWith("vbscript:")
       if button("&Open It", w = dp(96), enabled = not script):
         linkAsk = false
-        discard openUrl(stripTracking(linkAskUrl))
+        discard openLink(stripTracking(linkAskUrl))
       if button("Cancel", isDefault = true, w = dp(96)): linkAsk = false
 
 proc gotUnsub(id: int; data: string) =

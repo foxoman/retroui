@@ -18,7 +18,7 @@ export local, online, tv
 
 const
   AppKey* = "RetroMusic"
-  MusicVersion* = "2.1.9"
+  MusicVersion* = "2.2.0"
   AppOrigin* = "https://net.foxoman.retromusic"
     ## (the app's address for YouTube's player: its identifier, as YouTube asks)
 
@@ -535,6 +535,7 @@ proc youtubeControls() =
   let t = youtubeNow
   if ytLengthMs > 0:
     var at = ytTimeMs div 1000
+    accessName(tr("Position"))
     if slider(at, 0, max(1, ytLengthMs div 1000), ticks = 0):
       ytSend("seek:" & $at)
       ytTimeMs = at * 1000
@@ -581,6 +582,7 @@ proc playerControls() =
     return
   if t.durationMs > 0:
     var at = progressNow() div 1000
+    accessName(tr("Position"))
     if slider(at, 0, max(1, t.durationMs div 1000), ticks = 0):
       command("/me/player/seek?position_ms=" & $(at * 1000))
       playback.progressMs = at * 1000

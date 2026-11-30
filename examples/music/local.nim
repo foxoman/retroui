@@ -44,7 +44,7 @@ type
     paths*: seq[string]
   SmartKind* = enum
     skFavorites = "Favorites", skMost = "Most Played", skAdded = "Recently Added",
-    skPlayed = "Recently Played"
+    skPlayed = "Recently Played", skRepeat = "On Repeat", skRediscover = "Rediscover"
 
 const
   EqPresets* = [
@@ -92,11 +92,17 @@ var
   countedFor = ""                        ## (the song whose play was counted)
   sleepAt* = 0.0                         ## (the sleep timer: when it pauses; 0 off)
   sleepEndOfSong* = false
+  playSpeed* = 1.0                       ## (how fast our songs play: 0.5 to 2, the pitch kept)
+  lyricShift*: Table[string, int]        ## (a song's lyrics sooner or later than LrcLib has them, ms)
+  lyricSize* = 1                         ## (the lyrics' size: 0 small, 1 as they were, 2 large)
+  lyricsOpen* = false
+  resumeAt = -1                          ## (where the song was when the app closed: there again)
   eqOn* = false
   eqPreset* = 0                          ## (a preset, or -1: your own bands)
   eqOwn*: array[10, int]
   dirty = false
   savedAt = 0.0
+  endHookSet = false
   # covers
   covers: Table[string, Bitmap]
   coverJobs: Table[string, Job[Bitmap]]
@@ -104,7 +110,10 @@ var
   artFor = ""
   # the pages' own state
   libFilter* = ""
-  addOpen*, sleepOpen*, newListOpen*, folderOpen*, songMenuOpen* = false
+  addOpen*, sleepOpen*, newListOpen*, folderOpen*, songMenuOpen*, speedOpen* = false
+  keepOpen*, bringOpen* = false          ## (Settings: the library kept in a file, or brought from one)
+  keepPath, bringPath = ""
+  keepNote* = ""
   addPath = ""                           ## (the song "Add to Playlist" is for)
   menuPath = ""                          ## (the song whose menu is open)
   newListName = ""
@@ -138,7 +147,9 @@ proc songOf(j: JsonNode): Song =
        albumGainDb: j{"albumGain"}.getFloat, hasGain: j{"hasGain"}.getBool)
 
 proc reindex() =
-  songs.sort(proc (a, b: Song): int = cmp(a.title.toLowerAscii, b.title.toLowerAscii))
+  songs.sort(proc (a, b: Song): int =
+    result = cmp(a.title.toLowerAscii, b.title.toLowerAscii)
+    if result == 0: result = cmp(a.path, b.path))     # (the same title: always one order)
   byPath.clear()
   for i, s in songs: byPath[s.path] = i
 
@@ -155,7 +166,9 @@ proc saveLibrary*() =
       remote.add %*{"path": p, "title": r.title, "artist": r.artist, "album": r.album, "ms": r.durationMs,
                     "cover": r.coverUrl, "origin": r.origin, "live": r.live}
   let st = %*{"folders": folders, "shuffle": shuffleOn, "repeat": ord(repeatMode), "level": levelOn,
-              "eq": eqOn, "preset": eqPreset, "own": @eqOwn, "queue": queue, "at": qAt, "remote": remote}
+              "eq": eqOn, "preset": eqPreset, "own": @eqOwn, "queue": queue, "at": qAt, "remote": remote,
+              "pos": (if localActive: localPos else: max(0, resumeAt)), "speed": playSpeed,
+              "lyricShift": lyricShift, "lyricSize": lyricSize}
   try:
     createDir(appDir())
     writeFile(appDir() / "library.json", $a)
@@ -197,6 +210,15 @@ proc loadLibrary*() =
                                            durationMs: r{"ms"}.getInt, coverUrl: r{"cover"}.getStr,
                                            origin: r{"origin"}.getStr, live: r{"live"}.getBool)
     qAt = clamp(st{"at"}.getInt, 0, max(0, queue.len - 1))
+    playSpeed = clamp(st{"speed"}.getFloat(1.0), 0.5, 2.0)
+    lyricSize = clamp(st{"lyricSize"}.getInt(1), 0, 2)
+    if st{"lyricShift"} != nil and st{"lyricShift"}.kind == JObject:
+      for k, v in st{"lyricShift"}: lyricShift[k] = clamp(v.getInt, -30_000, 30_000)
+    # (the song that played when the app closed: there again, paused where it was -- a song of
+    # the device's; one from the network waits for Play)
+    if qAt < queue.len and queue[qAt] notin remoteSongs and fileExists(queue[qAt]):
+      localActive = true
+      resumeAt = max(0, st{"pos"}.getInt)
   except CatchableError: discard
   if folders.len == 0: folders = musicFolders()
 
@@ -354,6 +376,20 @@ proc smartSongs*(k: SmartKind): seq[int] =
       if songs[i].lastPlayed > 0: result.add i
     result.sort(proc (a, b: int): int = cmp(songs[b].lastPlayed, songs[a].lastPlayed))
     if result.len > 50: result.setLen(50)
+  of skRepeat:
+    # (played three times or more, the last time in the last two weeks: what you play now)
+    let since = epochTime() - 14 * 86400.0
+    for i in idx:
+      if songs[i].plays >= 3 and songs[i].lastPlayed >= since: result.add i
+    result.sort(proc (a, b: int): int = cmp(songs[b].plays, songs[a].plays))
+    if result.len > 30: result.setLen(30)
+  of skRediscover:
+    # (songs you played often, and not for two months: back to them)
+    let before = epochTime() - 60 * 86400.0
+    for i in idx:
+      if songs[i].plays >= 3 and songs[i].lastPlayed > 0 and songs[i].lastPlayed < before: result.add i
+    result.sort(proc (a, b: int): int = cmp(songs[b].plays, songs[a].plays))
+    if result.len > 30: result.setLen(30)
 
 proc pathsOf(idx: openArray[int]): seq[string] =
   for i in idx: result.add songs[i].path
@@ -476,6 +512,7 @@ proc start(at: int) =
   localActive = true
   wantPlay = true
   localPos = 0
+  resumeAt = -1
   localError = ""
   countedFor = ""
   if stopOthers != nil: stopOthers()
@@ -577,11 +614,28 @@ proc eqGains*(): seq[float] =
   let g = if eqPreset >= 0: EqPresets[eqPreset][1] else: eqOwn
   for x in g: result.add float(x)
 
+const Speeds* = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+
+proc speedText*(): string =
+  ## ("1x", "1.25x": how fast our songs play)
+  var t = formatFloat(playSpeed, ffDecimal, 2)
+  t.trimZeros()
+  t & "x"
+
 proc sleepLeft*(): string =
   ## ("12 min", "end of song", "" off)
   if sleepEndOfSong: "End of song"
   elif sleepAt > 0: $max(1, int(ceil((sleepAt - epochTime()) / 60))) & " min"
   else: ""
+
+proc sleepFade*(): float =
+  ## (the sleep timer's fade: the sound down over its last minute -- over the song's last 15
+  ## seconds when it stops at its end --, to sleep, not to be woken by the silence)
+  result = 1.0
+  if sleepAt > 0:
+    result = clamp((sleepAt - epochTime()) / 60, 0.0, 1.0)
+  elif sleepEndOfSong and localDur > 0:
+    result = clamp(float(localDur - localPos) / 15_000, 0.0, 1.0)
 
 proc followPlayer(ev: VideoEvent) =
   ## (what the player says of the song playing -- where it is, its end (the next one, as Repeat
@@ -594,7 +648,7 @@ proc followPlayer(ev: VideoEvent) =
   localError = ev.error
   # (its loudness: ReplayGain's, 6 dB up -- louder than recorded only where the player can)
   let gain = if levelOn and s.hasGain: min(1.0, pow(10.0, (s.gainDb + 6) / 20)) else: 1.0
-  setPlayerVolume(playerKey(), gain * float(clamp(userVolume, 0, 100)) / 100)
+  setPlayerVolume(playerKey(), gain * sleepFade() * float(clamp(userVolume, 0, 100)) / 100)
   setPlayerEqualizer(playerKey(), eqGains())
   # (played: half of it, or 30 seconds -- once)
   if countedFor != path and localDur > 0 and localPos >= min(30_000, localDur div 2):
@@ -637,6 +691,12 @@ proc localTick*() =
     scanAsked = true
     if musicAccess(): scanLibrary()
   if dirty and epochTime() - savedAt > 5: saveLibrary()
+  if not endHookSet:
+    # (the app closed: what changed in its last seconds kept too -- a star, a playlist, where the
+    # song was)
+    endHookSet = true
+    endHooks.add proc () {.nimcall.} =
+      if localActive or dirty: saveLibrary()
   let path = currentPath()
   if path.len == 0 or not localActive: return
   let s = currentSong()
@@ -647,11 +707,18 @@ proc localTick*() =
     closeVideo(VideoKey)
     videoOn = false
     if at > 0: seekVideo(PlayerKey, at)
-  if not videoOn: followPlayer(audioPlayer(path, PlayerKey, autoplay = wantPlay))
+  if not videoOn:
+    followPlayer(audioPlayer(path, PlayerKey, autoplay = wantPlay, speed = playSpeed))
+    if resumeAt >= 0:
+      # (back where it was when the app closed)
+      if resumeAt > 0: seekVideo(PlayerKey, resumeAt)
+      localPos = resumeAt
+      resumeAt = -1
   if sleepAt > 0 and epochTime() >= sleepAt:
     sleepAt = 0
     pauseLocal()
-  elif sleepAt > 0: wakeIn(1000)
+  elif sleepAt > 0: wakeIn(if sleepAt - epochTime() < 60: 250 else: 1000)
+  elif sleepEndOfSong and localPlaying and localDur - localPos < 15_000: wakeIn(250)
   # the system's controls: the lock screen, the notification, a headset's keys
   setNowPlaying(NowPlaying(title: s.title, artist: s.artist, album: s.album, artPath: artPath(s),
                            playing: localPlaying, positionMs: localPos, durationMs: localDur,
@@ -742,6 +809,7 @@ proc localTitle*(page: string): string =
   of "genres": "Genres"
   of "lists": "Playlists"
   of "queue": "Up Next"
+  of "replay": "Your Replay"
   of "album": (if p.len > 2: p[2].split('\t')[^1] else: "Album")
   of "artist", "genre": (if p.len > 2: p[2] else: "")
   of "list": (if p.len > 2: p[2] else: "Playlist")
@@ -805,6 +873,64 @@ proc localLibraryGroup*(goTo: proc (page: string)) =
     if queue.len > 0:
       if tableRow("Up Next", $max(0, queue.len - qAt - 1), taChevron, glyph = nfForward,
                   tint = color(128, 128, 136)).clicked: goTo("local:queue")
+    var played = false
+    for x in songs:
+      if x.plays > 0:
+        played = true
+        break
+    if played:
+      if tableRow("Your Replay", "", taChevron, glyph = nfTrophy, tint = color(200, 150, 20)).clicked:
+        goTo("local:replay")
+
+proc replayPage() =
+  ## Your Replay: the songs, the artists and the albums you have played most, with how often.
+  type Tally = tuple[name: string; plays: int; idx: seq[int]]
+  proc tally(f: proc (s: Song): string): seq[Tally] =
+    var at: Table[string, int]
+    for i, x in songs:
+      if x.plays <= 0: continue
+      let k = f(x)
+      if k.len == 0: continue
+      if k notin at:
+        at[k] = result.len
+        result.add (k, 0, @[])
+      result[at[k]].plays += x.plays
+      result[at[k]].idx.add i
+    result.sort(proc (a, b: Tally): int = cmp(b.plays, a.plays))
+  var top: seq[int]
+  var total = 0
+  for i, x in songs:
+    if x.plays > 0:
+      top.add i
+      total += x.plays
+  if top.len == 0:
+    emptyState(nfTrophy, "Your Replay", detail = "Play songs: the ones you play most come here.")
+    return
+  top.sort(proc (a, b: int): int = cmp(songs[b].plays, songs[a].plays))
+  if top.len > 10: top.setLen(10)
+  label($total & " plays of " & $songs.len & " songs", color = ui.theme.gray)
+  row:
+    if button("Play Your Top Songs", nfPlay, isDefault = true): playSongs(pathsOf(top), 0)
+  tableGroup("Top Songs"):
+    for n, i in top:
+      let x = songs[i]
+      if tableRow($(n + 1) & ". " & x.title, $x.plays & (if x.plays == 1: " play" else: " plays"),
+                  subtitle = x.artist, picture = coverOf(x), key = "rp" & x.path).clicked:
+        playSongs(pathsOf(top), n)
+  let arts = tally(proc (x: Song): string = albumArtistOf(x))
+  tableGroup("Top Artists"):
+    for n, a in arts:
+      if n >= 5: break
+      if tableRow($(n + 1) & ". " & a.name, $a.plays & " plays", taChevron, key = "ra" & a.name).clicked:
+        playSongs(pathsOf(a.idx), 0)
+  let albs = tally(proc (x: Song): string = x.album)
+  tableGroup("Top Albums"):
+    for n, a in albs:
+      if n >= 5: break
+      let first = songs[a.idx[0]]
+      if tableRow($(n + 1) & ". " & a.name, $a.plays & " plays", subtitle = albumArtistOf(first),
+                  picture = coverOf(first), key = "rb" & a.name).clicked:
+        playSongs(pathsOf(a.idx), 0)
 
 proc queuePage() =
   ## Up Next: the song playing, then the ones after it -- put in order with their grips, taken
@@ -888,8 +1014,10 @@ proc listsPage(goTo: proc (page: string)) =
   tableGroup("Made by Themselves"):
     for k in SmartKind:
       let n = smartSongs(k).len
-      if tableRow($k, if n > 0: $n else: "", taChevron, glyph = [nfStar, nfFire, nfPlus, nfHistory][ord(k)],
-                  tint = [color(240, 180, 20), color(230, 80, 40), color(30, 160, 90), color(36, 110, 220)][ord(k)]).clicked:
+      if tableRow($k, if n > 0: $n else: "", taChevron,
+                  glyph = [nfStar, nfFire, nfPlus, nfHistory, nfRetweet, nfCompass][ord(k)],
+                  tint = [color(240, 180, 20), color(230, 80, 40), color(30, 160, 90), color(36, 110, 220),
+                          color(220, 60, 120), color(20, 150, 160)][ord(k)]).clicked:
         goTo("local:smart:" & $k)
   tableGroup("Yours"):
     for l in userLists:
@@ -902,7 +1030,7 @@ proc listsPage(goTo: proc (page: string)) =
 proc localPage*(page: string; goTo: proc (page: string)) =
   ## One of our pages: "local:songs", "local:albums", "local:album:KEY", "local:artists",
   ## "local:artist:NAME", "local:genres", "local:genre:NAME", "local:lists", "local:list:NAME",
-  ## "local:smart:KIND", "local:queue".
+  ## "local:smart:KIND", "local:queue", "local:replay".
   let p = page.split(':', 2)
   let arg = if p.len > 2: p[2] else: ""
   if p[1] notin ["queue", "album"] and accessGroup(): return
@@ -974,12 +1102,15 @@ proc localPage*(page: string; goTo: proc (page: string)) =
         of skFavorites: "Songs you give four stars or five come here."
         of skMost: "The songs you play most come here."
         of skAdded: "Songs that came into the library in the last 30 days."
-        of skPlayed: "The songs you played last.")
+        of skPlayed: "The songs you played last."
+        of skRepeat: "The songs you have played most in the last two weeks."
+        of skRediscover: "Songs you played often and have not played for two months.")
     else:
       row:
         if button("Play", nfPlay, isDefault = true): playSongs(pathsOf(idx), 0)
       songRows(idx, "smart")
   of "queue": queuePage()
+  of "replay": replayPage()
   else: discard
 
 proc localNowPlaying*(goTo: proc (page: string)) =
@@ -1002,6 +1133,7 @@ proc localNowPlaying*(goTo: proc (page: string)) =
   if localError.len > 0: label(localError, color = badColor())
   if localDur > 0:
     var at = localPos div 1000
+    accessName(tr("Position"))
     if slider(at, 0, max(1, localDur div 1000), ticks = 0): seekLocal(at * 1000)
     row:
       label(clock(localPos), color = ui.theme.gray)
@@ -1030,6 +1162,8 @@ proc localNowPlaying*(goTo: proc (page: string)) =
     if tableRow("Up Next", $max(0, queue.len - qAt - 1), taChevron, glyph = nfForward).clicked: goTo("local:queue")
     if tableRow("Sleep Timer", sleepLeft(), taChevron, glyph = nfMoon, tint = color(60, 70, 150)).clicked:
       sleepOpen = true
+    if tableRow("Speed", speedText(), taChevron, glyph = nfBolt, tint = color(230, 120, 30)).clicked:
+      speedOpen = true
     if tableRow("Add to Playlist", "", taChevron, glyph = nfListUl, tint = color(30, 160, 90)).clicked:
       addPath = s.path
       addOpen = true
@@ -1043,9 +1177,14 @@ const
   npGray = color(150, 152, 158)
   npBlue = color(54, 140, 240)
 
-proc glyphButton(id: Id; r: Rect; glyph: string; size: float; ink: Color; enabled = true): bool =
-  ## (a glyph alone, pressed: dimmer -- the player's buttons on its dark bars)
+proc glyphButton(id: Id; r: Rect; glyph: string; size: float; ink: Color; enabled = true;
+                 name = ""; toggle = false; on = false): bool =
+  ## (a glyph alone, pressed: dimmer -- the player's buttons on its dark bars; `name` what a
+  ## screen reader reads; a `toggle` is read as on or off)
   let hit = interact(id, r, enabled = enabled)
+  if accessible():
+    accessNode(if toggle: arToggleButton else: arButton, tr(name), id = id, r = r,
+               states = (if on: {asChecked} else: {}) + (if enabled: {} else: {asDisabled}))
   let st = style(size = size)
   let c = if not enabled: mixColor(ink, black, 0.6) elif hit.down: mixColor(ink, black, 0.35) else: ink
   let gw = textWidth(glyph, st)
@@ -1179,16 +1318,17 @@ proc playerScreen*(area: Rect; lyrics: openArray[LyricLine]; lyricText: string; 
   if back:
     let br = rect(top.x + dp(6), top.y + (topH - dp(32)) div 2, bw, dp(32))
     if glossLook(): glossBarButton(br, false)
-    if glyphButton(id + 1, br, nfArrowLeft, 1.2, npInk): onBack()
+    if glyphButton(id + 1, br, nfArrowLeft, 1.2, npInk, name = "Back"): onBack()
   let lr = rect(top.x + top.w - bw - dp(6), top.y + (topH - dp(32)) div 2, bw, dp(32))
   let thumb = coverOf(s)
   if showList and thumb != nil:
     if interact(id + 2, lr).clicked: showList = false
+    if accessible(): accessNode(arButton, tr("Cover"), id = id + 2, r = lr)
     drawBitmap(inset(lr, dp(2)), thumb)
     box(inset(lr, dp(2)), withAlpha(white, 120))
   else:
     if glossLook(): glossBarButton(lr, false)
-    if glyphButton(id + 2, lr, nfListUl, 1.1, npInk): showList = not showList
+    if glyphButton(id + 2, lr, nfListUl, 1.1, npInk, name = "Up Next"): showList = not showList
   let small = style(size = 0.82)
   let mid = style(bold = true, size = 0.9)
   let tw = top.w - 2 * (bw + dp(14))
@@ -1241,6 +1381,14 @@ proc playerScreen*(area: Rect; lyrics: openArray[LyricLine]; lyricText: string; 
     tableGroup(""):
       if tableRow("Sleep Timer", sleepLeft(), taChevron, glyph = nfMoon, tint = color(60, 70, 150)).clicked:
         sleepOpen = true
+      if not s.live:
+        if tableRow("Speed", speedText(), taChevron, glyph = nfBolt, tint = color(230, 120, 30)).clicked:
+          speedOpen = true
+        let sh = lyricShift.getOrDefault(s.path)
+        if tableRow("Lyrics", (if sh == 0: "" else: formatFloat(abs(sh) / 1000, ffDecimal, 1) &
+                                (if sh > 0: " s sooner" else: " s later")),
+                    taChevron, glyph = nfMicrophone, tint = color(150, 90, 210)).clicked:
+          lyricsOpen = true
       if s.path notin remoteSongs:
         if tableRow("Add to Playlist", "", taChevron, glyph = nfListUl, tint = color(30, 160, 90)).clicked:
           addPath = s.path
@@ -1275,17 +1423,24 @@ proc playerScreen*(area: Rect; lyrics: openArray[LyricLine]; lyricText: string; 
     if not video and (lyrics.len > 0 or lyricText.len > 0):
       fadeDown(rect(lyrR.x, lyrR.y, lyrR.w, lyrR.h div 3), 0, 200)
       fill(rect(lyrR.x, lyrR.y + lyrR.h div 3, lyrR.w, lyrR.h - lyrR.h div 3), withAlpha(black, 200))
-      let big = style(bold = true, size = 1.15)
+      let big = style(bold = true, size = [0.95, 1.15, 1.45][clamp(lyricSize, 0, 2)])
       let lh2 = lineHeight(big) + dp(4)
       pushClip(lyrR)
       if lyrics.len > 0:
-        let at = max(0, lineAt(lyrics, localPos))
-        # (the line sung in the middle of the place, two lines before it)
+        let at = max(0, lineAt(lyrics, localPos + lyricShift.getOrDefault(s.path)))
+        # (the line sung in the middle of the place, two lines before it; a tap on a line plays
+        # the song from it)
         var y = lyrR.y + lyrR.h div 2 - lh2 div 2 - 2 * lh2
         for k in max(0, at - 2) ..< lyrics.len:
           if y > lyrR.y + lyrR.h: break
           let l = ellipsize(lyrics[k].text, lyrR.w - dp(20), big)
           let c = if k == at: npInk elif k < at: color(120, 122, 128) else: color(170, 172, 178)
+          let lr = rect(lyrR.x, y - dp(2), lyrR.w, lh2)
+          let lid = Id(mixId(uint32(id), fnv("ly" & $k)))
+          if interact(lid, lr, focusable = false).clicked:
+            seekLocal(max(0, lyrics[k].ms - lyricShift.getOrDefault(s.path)))
+          if accessible(): accessNode(arButton, lyrics[k].text, id = lid, r = lr,
+                                      states = (if k == at: {asSelected} else: {}))
           text(lyrR.x + (lyrR.w - textWidth(l, big)) div 2, y, l, c, big)
           y += lh2
         if localPlaying: wakeIn(250)
@@ -1317,27 +1472,34 @@ proc playerScreen*(area: Rect; lyrics: openArray[LyricLine]; lyricText: string; 
     text(pr.x + pr.w - textWidth(rest, true) - dp(10), rowY + dp(6), rest, npInk, true)
     pushFrame(rect(pr.x + timeW, rowY - dp(2), pr.w - 2 * timeW, 0))
     var at = localPos div 1000
+    accessName(tr("Position"))
     if slider(at, 0, max(1, localDur div 1000), ticks = 0): seekLocal(at * 1000)
     discard popFrame()
   let ib = rect(pr.x + dp(4), pr.y + pr.h - dp(26), dp(40), dp(24))
-  if glyphButton(id + 4, ib, nfRetweet, 1.0, if repeatMode == rpOff: npGray else: npBlue):
+  if glyphButton(id + 4, ib, nfRetweet, 1.0, if repeatMode == rpOff: npGray else: npBlue,
+                 name = (case repeatMode
+                         of rpOff: "Repeat"
+                         of rpAll: "Repeat All"
+                         of rpOne: "Repeat One"), toggle = true, on = repeatMode != rpOff):
     repeatMode = RepeatMode((ord(repeatMode) + 1) mod 3)
     changed()
   if repeatMode == rpOne:
     let one = "1"
     text(ib.x + ib.w - dp(8), ib.y, one, npBlue, style(bold = true, size = 0.7))
   let sb = rect(pr.x + pr.w - dp(44), pr.y + pr.h - dp(26), dp(40), dp(24))
-  if glyphButton(id + 5, sb, nfRandom, 1.0, if shuffleOn: npBlue else: npGray): setShuffle(not shuffleOn)
+  if glyphButton(id + 5, sb, nfRandom, 1.0, if shuffleOn: npBlue else: npGray, name = "Shuffle",
+                 toggle = true, on = shuffleOn): setShuffle(not shuffleOn)
   # the foot: the controls on the black bar, the volume under them
   let cb = rect(foot.x, foot.y, foot.w, ctlH)
   darkBar(cb, lighter = true)
   let fifth = cb.w div 5
   let gs = if fingers(): 1.9 else: 1.6
-  if glyphButton(id + 6, rect(cb.x + fifth, cb.y, fifth, cb.h), nfStepBackward, gs, npInk): previousSong()
+  if glyphButton(id + 6, rect(cb.x + fifth, cb.y, fifth, cb.h), nfStepBackward, gs, npInk,
+                 name = "Previous"): previousSong()
   if glyphButton(id + 7, rect(cb.x + 2 * fifth, cb.y, fifth, cb.h), if localPlaying: nfPause else: nfPlay,
-                 gs + 0.2, npInk): toggleLocal()
+                 gs + 0.2, npInk, name = (if localPlaying: "Pause" else: "Play")): toggleLocal()
   if glyphButton(id + 8, rect(cb.x + 3 * fifth, cb.y, fifth, cb.h), nfStepForward, gs, npInk,
-                 enabled = queue.len > 1 or repeatMode == rpAll): nextSong()
+                 enabled = queue.len > 1 or repeatMode == rpAll, name = "Next"): nextSong()
   let vb = rect(foot.x, foot.y + ctlH, foot.w, volH)
   darkBar(vb)
   let vg = style(size = 0.95)
@@ -1346,6 +1508,7 @@ proc playerScreen*(area: Rect; lyrics: openArray[LyricLine]; lyricText: string; 
        npGray, vg)
   pushFrame(rect(vb.x + dp(36), vb.y + (vb.h - dp(26)) div 2, vb.w - dp(72), 0))
   var v = userVolume
+  accessName(tr("Volume"))
   if slider(v, 0, 100, ticks = 0):
     userVolume = v
   discard popFrame()
@@ -1402,8 +1565,19 @@ proc soundGroup*(goTo: proc (page: string)) =
     if tableSwitch("Level Songs", levelOn, glyph = nfVolumeUp, tint = color(36, 110, 220)): changed()
     if tableRow("Sleep Timer", if sleepLeft().len > 0: sleepLeft() else: "Off", taChevron, glyph = nfMoon,
                 tint = color(60, 70, 150)).clicked: sleepOpen = true
+    if tableRow("Speed", speedText(), taChevron, glyph = nfBolt, tint = color(230, 120, 30)).clicked:
+      speedOpen = true
     if tableRow("Music Folders", $folders.len, taChevron, glyph = nfFolder, tint = color(236, 140, 20)).clicked:
       goTo("folders")
+  tableGroup("Your Library", if keepNote.len > 0: keepNote
+                             else: "Your plays, stars and playlists in one file: to keep, or to bring " &
+                                   "to another device. Bringing one in adds to what is here."):
+    if tableButton("Keep in a File..."):
+      keepPath = getHomeDir() / "Retro Music library.json"
+      keepOpen = true
+    if tableButton("Bring In From a File..."):
+      bringPath = getHomeDir()
+      bringOpen = true
 
 proc foldersPage*() =
   ## Where the music is looked for: the folders, one taken out by its minus; one more added.
@@ -1426,6 +1600,65 @@ proc foldersPage*() =
       folders = musicFolders()
       changed()
       scanLibrary()
+
+proc exportLibrary*(path: string): string =
+  ## Your plays, stars and playlists in one file (what is yours, not the songs): to keep, or to
+  ## bring to another device -- a song found there by its title and artist. "" or why not.
+  var a = newJArray()
+  for x in songs:
+    if x.plays > 0 or x.rating > 0 or x.lastPlayed > 0:
+      a.add %*{"title": x.title, "artist": x.artist, "album": x.album, "plays": x.plays,
+               "last": x.lastPlayed, "stars": x.rating, "added": x.added}
+  var at: Table[string, int]
+  for i, x in songs: at[x.path] = i
+  var ls = newJArray()
+  for l in userLists:
+    var items = newJArray()
+    for p in l.paths:
+      let i = at.getOrDefault(p, -1)
+      if i >= 0: items.add %*{"title": songs[i].title, "artist": songs[i].artist}
+    ls.add %*{"name": l.name, "songs": items}
+  let j = %*{"kind": "Retro Music library", "version": 1, "songs": a, "playlists": ls}
+  try:
+    writeFile(path, j.pretty)
+    "Kept in " & path.extractFilename & ": " & $a.len & " songs, " & $ls.len & " playlists."
+  except CatchableError as e: "Could not write " & path.extractFilename & ": " & e.msg
+
+proc importLibrary*(path: string): string =
+  ## A library kept by `exportLibrary` (here or on another device) brought in: each song found
+  ## by its title and artist takes the plays, the stars and the last play that are more; the
+  ## playlists added, or the songs added to one of the same name. "" or why not.
+  var j: JsonNode
+  try: j = parseJson(readFile(path))
+  except CatchableError as e: return "Could not read " & path.extractFilename & ": " & e.msg
+  if j.kind != JObject or j{"kind"}.getStr != "Retro Music library":
+    return path.extractFilename & " is not a Retro Music library."
+  var find: Table[string, int]
+  for i, x in songs: find[x.title.toLowerAscii & "\t" & x.artist.toLowerAscii] = i
+  var found, lists = 0
+  for e in j{"songs"}.getElems:
+    let k = e{"title"}.getStr.toLowerAscii & "\t" & e{"artist"}.getStr.toLowerAscii
+    let i = find.getOrDefault(k, -1)
+    if i < 0: continue
+    inc found
+    songs[i].plays = max(songs[i].plays, e{"plays"}.getInt)
+    songs[i].lastPlayed = max(songs[i].lastPlayed, e{"last"}.getFloat)
+    songs[i].rating = max(songs[i].rating, clamp(e{"stars"}.getInt, 0, 5))
+    if e{"added"}.getFloat > 0 and (songs[i].added == 0 or e{"added"}.getFloat < songs[i].added):
+      songs[i].added = e{"added"}.getFloat
+  for l in j{"playlists"}.getElems:
+    let name = l{"name"}.getStr.strip
+    if name.len == 0: continue
+    inc lists
+    for e in l{"songs"}.getElems:
+      let i = find.getOrDefault(e{"title"}.getStr.toLowerAscii & "\t" & e{"artist"}.getStr.toLowerAscii, -1)
+      if i >= 0: addToList(name, songs[i].path)
+    var there = false
+    for u in userLists:
+      if u.name == name: there = true
+    if not there: userLists.add UserList(name: name)
+  changed()
+  "Brought in: " & $found & " songs found here, " & $lists & " playlists."
 
 proc localDialogs*() =
   ## Ours: Add to Playlist, the sleep timer, a new playlist's name, a song's menu, a folder.
@@ -1457,6 +1690,36 @@ proc localDialogs*() =
     sleepAt = 0
     sleepEndOfSong = false
   else: discard
+  var speedNames: seq[string]
+  for x in Speeds:
+    var t = formatFloat(x, ffDecimal, 2)
+    t.trimZeros()
+    speedNames.add t & "x" & (if x == 1.0: " (as recorded)" else: "")
+  let lp = currentPath()
+  let ly = actionSheet(lyricsOpen, "Lyrics", ["Sooner by Half a Second", "Later by Half a Second",
+                                              "As They Came", "Smaller", "Larger"])
+  case ly
+  of 0, 1:
+    lyricShift[lp] = clamp(lyricShift.getOrDefault(lp) + (if ly == 0: 500 else: -500), -30_000, 30_000)
+    if lyricShift[lp] == 0: lyricShift.del lp
+    changed()
+  of 2:
+    lyricShift.del lp
+    changed()
+  of 3, 4:
+    lyricSize = clamp(lyricSize + (if ly == 3: -1 else: 1), 0, 2)
+    changed()
+  else: discard
+  let sp = actionSheet(speedOpen, "Speed", speedNames)
+  if sp >= 0 and sp < Speeds.len:
+    playSpeed = Speeds[sp]
+    changed()
+  if keepOpen and fileDialog(keepOpen, keepPath, fmSave, title = "Keep Your Library",
+                             filters = ["Retro Music library (*.json)", "All Files (*.*)"]):
+    keepNote = exportLibrary(keepPath)
+  if bringOpen and fileDialog(bringOpen, bringPath, fmOpen, title = "Bring In a Library",
+                              filters = ["Retro Music library (*.json)", "All Files (*.*)"]):
+    keepNote = importLibrary(bringPath)
   let mp = actionSheet(songMenuOpen, songAt(menuPath).title, ["Play Next", "Add to Queue", "Add to Playlist...",
                                                               "Rate 5 Stars"])
   case mp

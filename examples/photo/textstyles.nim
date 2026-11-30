@@ -197,6 +197,9 @@ proc graphicStylesBody() =
         if i < gsThumbs.bmps.len: drawBitmap(r, gsThumbs.bmps[i])
         box(r, if i == gsPick: ui.theme.select else: ui.theme.edge)
         let h = interact(idOf("gs:" & g.name), r)
+        if accessible():
+          accessNode(arButton, g.name, id = idOf("gs:" & g.name), r = r,
+                     states = (if i == gsPick: {asSelected} else: {}))
         if mouseIn(r) and canHover(): ui.tip = g.name
         if h.clicked: gsPick = i
         if h.clicked and L != nil:

@@ -64,24 +64,24 @@ proc disc*(cx, cy, r: float; c: Color)
 A filled circle centered at `cx`, `cy`.
 
 ```nim
-proc roundRect*(r: Rect; radius: float; c: Color)
+proc roundRect*(r: Rect; radius: float; c: Color; smooth = smoothCorners)
 ```
 
-A filled rectangle with rounded corners.
+A filled rectangle with rounded corners (`smooth`: a squircle's, `smoothCorners`).
 
 ```nim
-proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color)
+proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color; smooth = smoothCorners)
 ```
 
 A rectangle with rounded corners shaded from `top` at its top to `bottom` at its foot
-(`top`'s alpha for both: see-through when it is not 255).
+(`top`'s alpha for both: see-through when it is not 255; `smooth`: a squircle's corners).
 
 ```nim
-proc roundFrame*(r: Rect; radius, width: float; c: Color)
+proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners)
 ```
 
 The outline of a rectangle with rounded corners, `width` thick, inside `r` (a hairline:
-1) -- what is in it left as it is.
+1) -- what is in it left as it is. `smooth`: a squircle's corners.
 
 ```nim
 proc textCells*(x, y: int; s: string; c: Color; st: TextStyle; cellW: int)

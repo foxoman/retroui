@@ -556,7 +556,7 @@ block hostileMarkdown:
     let t0 = epochTime()
     view = proc () = discard markdownView(md, height = 300)
     run(2)
-    doAssert epochTime() - t0 < 5.0, "too slow: " & md[0 .. 20]
+    doAssert epochTime() - t0 < (when defined(retroSanitized): 20.0 else: 5.0), "too slow: " & md[0 .. 20]
 
 # ---- GNU FreeFont, the UI's fonts ---------------------------------------------------------------
 

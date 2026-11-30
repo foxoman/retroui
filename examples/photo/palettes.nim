@@ -832,6 +832,7 @@ proc pickerBody() =
     var names = @[tr("Swatches")]
     for b in colorBooks: names.add b.title
     colorSource = clamp(colorSource, 0, names.high)
+    accessName(tr("Colors from"))
     discard combo(names, colorSource)
   var colors: seq[uint32]
   if colorSource == 0: colors = swatches
@@ -1034,6 +1035,7 @@ proc layersBody(d: Doc) =
     # (narrow -- a tablet's: no room for the switch; picking a kind turns the filter on)
     let roomy = available() - 6 * bw - 7 * Gap - dp(4) >= dp(56)
     if not roomy: layerFilterOn = layerFilterKinds != {} or layerFilterName.strip.len > 0
+    accessName(tr("Filter layers by"))
     combo(["Kind", "Name"], layerFilterBy, w = max(dp(56), available() - (if roomy: 6 else: 5) * bw - 7 * Gap - dp(4)))
     if layerFilterBy == 0:
       for (k, g, tip) in [(lkfPixel, pxImage, "Pixel layers"), (lkfAdjust, pxAdjustLayer, "Adjustment layers"),

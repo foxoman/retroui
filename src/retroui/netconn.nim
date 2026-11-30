@@ -409,9 +409,18 @@ when not (defined(wasm) or androidApp):
   proc dialTcp(c: NetConn) =
     ## (IPv4 first, then IPv6: a mail server has both or the first)
     var last = ""
-    for dom in [AF_INET, AF_INET6]:
-      var s = newSocket(dom, SOCK_STREAM, IPPROTO_TCP, buffered = false)
+    # (an address written out is tried in its own family only; a name in both, and what went
+    # wrong told from the try that got furthest -- not IPv6's "address family not supported"
+    # on a machine without it, after IPv4's "connection refused")
+    var only = 0                     # (1: IPv4 only, 2: IPv6 only)
+    if isIpAddress(c.host):
+      only = if parseIpAddress(c.host).family == IpAddressFamily.IPv4: 1 else: 2
+    for dom in [Domain.AF_INET, Domain.AF_INET6]:
+      if (only == 1 and dom != Domain.AF_INET) or (only == 2 and dom != Domain.AF_INET6): continue
+      var s: Socket = nil
       try:
+        # (made in the try: a machine without IPv6 cannot even make its socket)
+        s = newSocket(dom, SOCK_STREAM, IPPROTO_TCP, buffered = false)
         s.connect(c.host, Port(c.port), timeout = c.timeoutMs)
         c.sock = s
         c.setTimeouts()
@@ -425,8 +434,14 @@ when not (defined(wasm) or androidApp):
           discard posix.signal(SIGPIPE, SIG_IGN)
         return
       except CatchableError as e:
-        last = e.msg
-        try: s.close() except CatchableError: discard
+        let m = e.msg.toLowerAscii
+        let was = last.toLowerAscii
+        # (IPv6's error only when IPv4 found no address at all, and it is not that it has none)
+        if last.len == 0 or (("not known" in was or "no address" in was or "nodename" in was) and
+                             not ("family" in m or "not supported" in m)):
+          last = e.msg
+        if s != nil:
+          try: s.close() except CatchableError: discard
     if "timed out" in last.toLowerAscii or "timeout" in last.toLowerAscii:
       fail(c.host & " did not answer (port " & $c.port & ")")
     fail("could not reach " & c.host & ":" & $c.port & (if last.len > 0: " (" & last & ")" else: ""))

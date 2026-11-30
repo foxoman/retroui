@@ -115,6 +115,9 @@ proc timelineBody() =
     let c = rect(strip.x + dp(2) + i * cellW, strip.y + dp(2), cellW - dp(2), cellH - dp(4))
     let h = interact(idOf("tlframe" & $k), c)
     let on = k == d.frameCur
+    if accessible():
+      accessNode(arListItem, tr("Frame ") & $(k + 1), id = idOf("tlframe" & $k), r = c,
+                 states = (if on: {asSelected} else: {}))
     if on: fill(c, ui.theme.select)
     let b = d.frameThumb(k)
     let tr0 = rect(c.x + dp(3), c.y + dp(2), thW, thH)

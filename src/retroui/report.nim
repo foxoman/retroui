@@ -33,7 +33,7 @@ when not androidApp and not defined(ios) and not defined(windows):
   import std/[osproc, streams]
 import gfx, core, widgets, business, typeset, ttf, imaging, pdf, templates, nerdicons, uirelays
 when defined(windows): import std/dynlib
-when androidApp or defined(wasm): import uirelays/services
+import uirelays/services
 export pdf, templates, Align, Color, color
 
 # ---- the document ------------------------------------------------------------------------------------
@@ -1127,7 +1127,7 @@ proc printPdf*(path: string; jobName = ""; printer = ""; pages = 0): tuple[ok: b
 proc printReport*(r: Report; jobName = ""; printer = ""): tuple[ok: bool; message: string] =
   ## Prints the document (see `printPdf` for each system): it is written as
   ## a PDF file in a temporary folder first.
-  let dir = when androidApp: dataDir("retro-print") else: getTempDir() / "retro-print"
+  let dir = when androidApp: dataDir("retro-print") else: privateTempDir("retro-print")
   try: createDir(dir) except OSError, IOError: discard
   var name = (if r.title.len > 0: r.title else: "document")
   for c in name.mitems:

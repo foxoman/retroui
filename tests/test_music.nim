@@ -1,12 +1,14 @@
 ## Tests of Retro Music (examples/music): Spotify's answers read (a search, a playlist's items,
 ## your playlists, the devices, what plays), YouTube's (a search, its HTML entities; your
 ## playlists, a playlist's songs, the ones you like, lengths; the player's page), LrcLib's
-## timed lines (LRC, several times a line, the line at a time), the requests' bodies -- and its
-## screens drawn with no account, in every look, on a phone and a computer.
+## timed lines (LRC, several times a line, the line at a time), the requests' bodies; your own
+## songs' lists made by themselves (On Repeat, Rediscover), the sleep timer's fade, the speed,
+## the library kept in a file and brought in on another device -- and its screens drawn with no
+## account, in every look, on a phone and a computer.
 
-import std/[json, strutils]
+import std/[json, strutils, os, times]
 import retroui
-import ../examples/music/[api, screens]
+import ../examples/music/[api, screens, local]
 import harness
 
 # ---- Spotify -------------------------------------------------------------------------------------
@@ -85,6 +87,53 @@ let ly = lyricsOf("""{"syncedLyrics": "[00:01.00]Hi", "plainLyrics": "Hi"}""")
 doAssert ly.synced.len == 1 and ly.plain == "Hi"
 doAssert lyricsUrl(Track(title: "A B", artist: "C", durationMs: 187000)).endsWith("duration=187")
 doAssert clock(187000) == "3:07" and clock(5000) == "0:05"
+
+# ---- your own songs: the lists made by themselves, the sleep timer's fade, the speed, the library
+# kept in a file and brought in again (0.89) --------------------------------------------------------
+
+block:
+  let now = epochTime()
+  songs = @[Song(path: "/m/a.ogg", title: "Alpha", artist: "Ali", album: "One", plays: 9, lastPlayed: now - 86400),
+            Song(path: "/m/b.ogg", title: "Beta", artist: "Ali", album: "One", plays: 5,
+                 lastPlayed: now - 100 * 86400, rating: 5),
+            Song(path: "/m/c.ogg", title: "Gamma", artist: "Sara", album: "Two", plays: 1, lastPlayed: now),
+            Song(path: "/m/d.ogg", title: "Delta", artist: "Sara", album: "Two")]
+  doAssert smartSongs(skRepeat) == @[0], "On Repeat: played three times or more, in the last two weeks"
+  doAssert smartSongs(skRediscover) == @[1], "Rediscover: played often, not for two months"
+  doAssert smartSongs(skMost) == @[0, 1, 2]
+  sleepAt = now + 30
+  doAssert abs(sleepFade() - 0.5) < 0.05, "the sleep timer's last minute: half way down at 30 s"
+  sleepAt = now + 600
+  doAssert sleepFade() == 1.0
+  sleepAt = 0
+  sleepEndOfSong = true
+  localDur = 200_000
+  localPos = 195_000
+  doAssert abs(sleepFade() - 1 / 3) < 0.01, "the end of the song: its last 15 seconds"
+  sleepEndOfSong = false
+  doAssert sleepFade() == 1.0
+  playSpeed = 1.25
+  doAssert speedText() == "1.25x"
+  playSpeed = 1.0
+  doAssert speedText() == "1x"
+  userLists = @[UserList(name: "Road", paths: @["/m/b.ogg", "/m/c.ogg"])]
+  let f = getTempDir() / ("retro-music-library-" & $getCurrentProcessId() & ".json")
+  doAssert exportLibrary(f).startsWith("Kept in "), "the library kept"
+  # (on another device: the same songs, other paths, nothing played)
+  songs = @[Song(path: "/x/a.mp3", title: "alpha", artist: "ALI"), Song(path: "/x/b.mp3", title: "Beta", artist: "Ali"),
+            Song(path: "/x/z.mp3", title: "Zeta", artist: "Omar")]
+  userLists.setLen(0)
+  let said = importLibrary(f)
+  doAssert said.startsWith("Brought in: 2 songs"), said
+  doAssert songs[0].plays == 9 and songs[1].plays == 5 and songs[1].rating == 5 and songs[2].plays == 0,
+           "plays and stars brought to the songs found by title and artist"
+  doAssert userLists.len == 1 and userLists[0].name == "Road" and userLists[0].paths == @["/x/b.mp3"],
+           "the playlist, with the songs found here"
+  writeFile(f, "{\"kind\": \"something else\"}")
+  doAssert "not a Retro Music library" in importLibrary(f)
+  removeFile(f)
+  songs.setLen(0)
+  userLists.setLen(0)
 
 # ---- its screens, with no account: every page, every look, a phone and a computer --------------
 

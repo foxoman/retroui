@@ -1,0 +1,60 @@
+# Retro Files: what a person does with files on a first day (tests/drive/tasks.nim)
+app filemanager
+home Documents/a.txt = hello
+home Documents/b.txt = world
+home Documents/notes.md = # Notes
+home Pictures/
+
+task Open a folder
+  dblclick Documents --role listItem
+  expect a.txt --role listItem
+  expect notes.md --role listItem
+
+task Make a folder
+  click "New Folder" --role button
+  expect "Name of the new folder:" --role textField
+  type Reports
+  key enter
+  file Documents/Reports/
+  expect Reports --role listItem
+
+task Copy a file into it
+  click a.txt --role listItem
+  key ctrl+c
+  dblclick Reports --role listItem
+  key ctrl+v
+  file Documents/Reports/a.txt
+  expect a.txt --role listItem
+
+task Rename a file
+  click a.txt --role listItem
+  key f2
+  key ctrl+a
+  type c.txt
+  key enter
+  file Documents/Reports/c.txt
+  nofile Documents/Reports/a.txt
+  expect c.txt --role listItem
+
+task Delete a file and take it back
+  click c.txt --role listItem
+  key delete
+  expect "to the trash?" --role label
+  click Delete --role button
+  nofile Documents/Reports/c.txt
+  gone c.txt --role listItem
+  key ctrl+z
+  file Documents/Reports/c.txt
+  expect c.txt --role listItem
+
+task Go up a folder
+  click Up --role button
+  expect Reports --role listItem
+  expect b.txt --role listItem
+
+task Find a file by its name
+  click "Search Documents" --role textField
+  type notes
+  expect notes.md --role listItem
+  gone b.txt --role listItem
+  key escape

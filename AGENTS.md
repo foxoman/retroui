@@ -602,7 +602,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/arabiccheck.py`
    and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
    constant or variable under one name in two of them -- a new one takes a name of its own,
-   `PBox` beside Board's `Box`) (all on GitHub too), `nimble fuzz`,
+   `PBox` beside Board's `Box`) (all on GitHub too), **`python3 tools/apicheck.py check`**
+   (what an app of the last release used is still there and takes what it took:
+   `docs/api.txt` is that release's list; a change on purpose goes in `docs/api-breaks.txt`
+   and the CHANGELOG, `docs/stability.md`), then `python3 tools/apicheck.py write` for the
+   next release's list, `nimble fuzz`,
    `sh tests/run32.sh` (and `RETRO32_UBSAN=1`), and the checks of what
    changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`,
    `tests/kiosk/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones
@@ -674,7 +678,14 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    by Tab alone, no `&` letter used twice where one Alt reaches both --
    the window, a dialog (`TOUR_STRICT=1`: a finding fails it, as on the CI's Linux job);
    `build/drive/tour --touch APPS` as a finger finds them (too small, only
-   under a mouse, a long press's menu). For the controls themselves,
+   under a mouse, a long press's menu). And **`sh tests/drive/tasks.sh`**: what a person comes
+   to Retro Files, Retro DNS, Retro Music, Retro Mail and Retro Atelier to do, done through
+   their windows and checked (a file on the disk, a message the stand-in server took, what is
+   kept after a restart: `tests/drive/tasks/APP.txt`); a feature added to one of them gets
+   its task there. A control drawn by hand (`interact` and its own drawing) is named for
+   screen readers and the driver: `accessNode`, or at least a `tooltip` (its first line
+   names it); a box with no label before it gets `accessName` -- the tasks find them by
+   these names. For the controls themselves,
    `SHOTS_PROBE=file` (`tools/shots.nim`, `SHOTS_ONLY=` some,
    `SHOTS_PROBE_LOOK=glass`) tries every example of the guide with the
    mouse, the keys, the wheel and a finger, a line each: a lead to look
@@ -854,7 +865,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   sides are read from them, mirrored or not); a shape that is not such a
   rectangle never carries the flag. The Glass look draws hundreds of them a
   frame. `roundRectShaded` shades the color, not the alpha (`top`'s for
-  both): a fade to see-through is drawn a line at a time.
+  both): a fade to see-through is drawn a line at a time. Smooth corners (0.89: `smooth`,
+  `smoothCorners`) are the same command with `PathSmooth`: the corner's coverage measured
+  as the squircle's (|x|^4 + |y|^4, `squircleReach`, the glass material's), its points
+  (`roundPoints(smooth = true)`) on that curve, and the GPU's corner masks kept apart by it.
 - **The looks are three** (`uiLook`: Classic, Glass, Gloss; Matte went in 0.87 --
   `lookMatte`, `MatteLight`, `MatteDark` and `matteLook()` are kept, deprecated, as Glass's, and a
   kept look or a scheme's number of before maps to Glass's: `keptScheme`). `glassLook()` is true
@@ -1097,6 +1111,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   socket (`specialFile`, `FileItem.special`) is never opened to be read --
   a FIFO waits for ever, `/dev/zero` never ends. The file jobs (copy, move,
   zip) leave one as it is and say so; a viewer shows it and reads nothing.
+- **What comes from outside is opened safely** (0.89): a link from a page, a message or a
+  document goes through `openLink` (`linkIsSafe`: web, mail, phone and map links, and the
+  app's own schemes in `trustedSchemes`), never `openUrl` -- a `javascript:`, a `file:`, a
+  share or another program's scheme is refused; an archive's entry is written only where
+  `staysInside` says (no `..`, no link on the way out); a temporary folder of the kit's is
+  `privateTempDir(name)` (the user's alone, 0700, a link or someone else's in its place
+  passed by), never `getTempDir() / name`; a connection is TLS-checked as `netconn` does.
 - **A file's colour tags:** the system's first -- read with the listing on
   its worker (`systemTags`: one more question of the disk), written with
   `setFileTags`, which keeps any tag of the user's own --, and the kit's

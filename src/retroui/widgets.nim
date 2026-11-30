@@ -2093,6 +2093,7 @@ proc tooltip*(text: string) =
   ## a finger was lifted there).
   if text.len > 0 and canInput() and canHover() and mouseIn(ui.lastRect): ui.tip = text
   if text.len > 0: noteTipHelp(text)
+  if accessOn: accessTip(text)
 
 # ---- static widgets ---------------------------------------------------------
 

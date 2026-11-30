@@ -1791,6 +1791,43 @@ proc sideMenuBack*(r: Rect)
 The face of a side menu's items drawn outside a `sideMenu` -- a tablet's column of them
 down the left: Gloss's charcoal, the window in the other looks.
 
+## navRail
+
+A tablet's places down its side: an icon each with its name under it, the place shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen wide enough to keep its height for the page. `badges`: a count, or a dot ("•"), on an icon. Up and Down move along it with the focus; Enter or Space chooses. True when the choice changed.
+
+| Gloss | Glass |
+|---|---|
+| ![navRail: Gloss](../controls/navrail-gloss.png) | ![navRail: Glass](../controls/navrail-glass.png) |
+
+| Gloss, dark |
+|---|
+| ![navRail: Gloss, dark](../controls/navrail-gloss-dark.png) |
+
+```nim
+var railAt = 0
+
+row([dp(84), -1]):
+  navRail(["Home", "Search", "Library", "Settings"], railAt,
+          [nfHome, nfSearch, nfList, nfCog], badges = ["", "", "3", "•"])
+  col:
+    heading(["Home", "Search", "Library", "Settings"][railAt])
+    label("The page of the place chosen.")
+```
+
+**API**
+
+```nim
+proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string];
+              w = 0; badges: openArray[string] = []; key = "navrail"): bool {.discardable.}
+```
+
+A tablet's places down its side: a column of icons, each with its name under it, the one
+shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen
+wide enough to keep its height for the content (Android's navigation rail, a tablet's
+sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
+`badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
+the focus, Enter or Space chooses. True when `sel` changed.
+
 ---
 
 [The guide](../controls.md) · Before: [App parts](app-parts.md) · Next: [Files](files.md)

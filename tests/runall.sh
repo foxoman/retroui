@@ -51,6 +51,8 @@ if [ "${1:-}" = "--one" ]; then
     code=$?
     [ $code = 124 ] && echo "(stopped: ran over ${RETRO_TEST_MINUTES:-30} minutes)" >> "$log"
     echo "(its temporary folder: $tmp)" >> "$log"
+    # (the first failure's log kept: a later round that passes writes the test's log again)
+    [ -f "$OUT/$job.failed.log" ] || cp "$log" "$OUT/$job.failed.log"
     printf 'FAIL\t%s\t%s\n' "$job" $(( $(date +%s) - start )) >> "$OUT/round.txt"
     echo "FAIL $job"
   fi
@@ -66,6 +68,7 @@ jobs=${RETRO_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 
 repeat=${RETRO_REPEAT:-1}
 mkdir -p "$OUT"
 : > "$OUT/all.txt"
+rm -f "$OUT"/*.failed.log
 n=$(echo $tests | wc -w | tr -d ' ')
 echo "tests: $n, $jobs at once$( [ "$repeat" -gt 1 ] && echo ", $repeat times")"
 round=1
@@ -85,7 +88,8 @@ flaky=""
 for t in $failedOnce; do
   if [ "${RETRO_RETRY:-1}" != 0 ]; then
     : > "$OUT/round.txt"
-    mv "$OUT/$t.log" "$OUT/$t.first.log"
+    if [ -f "$OUT/$t.failed.log" ]; then mv "$OUT/$t.failed.log" "$OUT/$t.first.log"
+    else mv "$OUT/$t.log" "$OUT/$t.first.log"; fi
     sh tests/runall.sh --one "$t" > /dev/null
     if grep -q "^ok" "$OUT/round.txt"; then flaky="$flaky $t"; continue; fi
   fi

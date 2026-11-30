@@ -2661,30 +2661,33 @@ proc jobSummary*(job: FileJob): string =
 var props: tuple[items: seq[FileItem]; job: FileJob; dirs: int; tags: set[FileTag];
                  sums: FileHashJob; sumTexts: array[HashKind, string]; compare: string]
 
-proc tagPicker*(tags: var set[FileTag]; key = "tags"): bool {.discardable.} =
+proc tagPicker*(tags: var set[FileTag]; key = "tags"; enabled = true): bool {.discardable.} =
   ## The seven colour tags as discs in a row, each put on or taken off with a click (a ring
-  ## round those on); true when one changed. `fileTags`, `setFileTags` keep them.
+  ## round those on); true when one changed. `fileTags`, `setFileTags` keep them. `enabled =
+  ## false` (0.89): shown pale, taking nothing -- nothing chosen to tag, say.
   let d = max(dp(18), FontH + 2)
   let gap = dp(6)
   let r = place(7 * d + 6 * gap, d + 2)
   for t in FileTag:
     let b = rect(r.x + ord(t) * (d + gap), r.y + 1, d, d)
     let id = makeId(fnv(key & ":" & $t))
-    let hit = interact(id, b)
+    let hit = interact(id, b, enabled = enabled)
     let cx = float(b.x) + float(d) / 2
     let cy = float(b.y) + float(d) / 2
     let on = t in tags
     if on: ring(cx, cy, float(d) / 2 - 0.5, max(1.5, float(dp(2))), th.text)
-    disc(cx, cy, float(d) / 2 - (if on: float(dp(4)) else: float(dp(2))), tagColor(t))
+    disc(cx, cy, float(d) / 2 - (if on: float(dp(4)) else: float(dp(2))),
+         if enabled: tagColor(t) else: mixColor(tagColor(t), th.window, 0.6))
     if hit.hover and not on: ring(cx, cy, float(d) / 2 - 0.5, 1.0, th.gray)
     if hit.focused: focusDots(inset(b, -1))
     if hit.clicked or (hit.focused and keyHit(KeySpace)):
       if on: tags.excl t else: tags.incl t
       result = true
     ui.lastRect = b
-    tooltip(tr($t))
-    if accessOn: discard accessNode(arCheckBox, tr($t), id = id, r = b,
-                                    states = (if on: {asChecked} else: {}))
+    if enabled: tooltip(tr($t))
+    if accessOn: discard accessNode(arCheckBox, tr($t), id = (if enabled: id else: 0), r = b,
+                                    states = (if on: {asChecked} else: {}) +
+                                             (if enabled: {} else: {asDisabled}))
   ui.lastRect = r
 
 

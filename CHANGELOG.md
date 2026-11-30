@@ -1,5 +1,71 @@
 # Changes
 
+## 0.89.0
+
+- **Safer with what comes from outside**:
+  - `openLink(url)` opens a link from a page, a message or a document only when it is safe
+    (`linkIsSafe`): `http`, `https`, `mailto`, `tel`, `sms`, `geo`, `maps`, and the app's own
+    schemes (`trustedSchemes`; `registerLinks` puts them there). A `javascript:`, a `file:`, a
+    share (`\\server`, `//host`) or another program's scheme (`ms-msdt:`...) is refused --
+    spaces and controls in front of it do not hide it. `htmlView` and `markdownView` open
+    their links so, and the examples' messages, pages and notes do;
+  - an archive's entry whose path leads out of the folder -- by `..`, or through a link already
+    there -- is left out (`staysInside`; Retro Files' Extract says so);
+  - the kit's temporary folders (thumbnails, prints, updates, the photo scratch, a page's
+    picture) are `privateTempDir(name)`: a folder of the user's alone, 0700, and one someone
+    else made first, or a link in its place, is passed by;
+  - on Windows a scheme registered for an app is only letters, digits, `+`, `-` and `.`;
+  - a connection that cannot be made says why from IPv4 ("connection refused"), not IPv6's
+    "address family not supported" on a machine without it -- which a socket made outside the
+    attempt also raised for every name, ending the attempt.
+- **Less memory when short of it**: short of memory, or in the background (a hidden tab on the
+  web too), the GPU's textures of pictures, its blurs' and the kept frame are given back with
+  the CPU's caches (`dropDrawingCaches`); they are made again when next drawn.
+- **The API kept**: `tools/apicheck.py` lists what the kit exports in `docs/api.txt` (every
+  module the docs name: procs with their parameters, types with their fields or values,
+  constants, variables) and names what an app of the last release would miss -- run before
+  each release (docs/stability.md). 0.88's whole API is there in 0.89.
+- **Used as a person uses them**: `tests/drive/tasks.sh` does what one comes to Retro Files,
+  Retro DNS, Retro Music, Retro Mail and Retro Atelier to do, through their windows, and checks
+  it was done -- a folder made and a file copied, renamed, deleted and taken back; a server
+  found, added and still there after a restart; songs found, played and played faster; an
+  account added against a stand-in server, a message read, one written and sent; a picture
+  painted, blurred, taken back and saved (the Linux job runs it). The tour of every tab and
+  menu takes these five apps too. What they found is fixed:
+  - **the driver**: a modal dialog's control is found before one of the same name behind it;
+    after a shortcut its Ctrl, Shift or Alt is let go (a click after Ctrl+V was a Ctrl+click);
+    a control scrolled out of its pane's view is scrolled to before it is clicked; a new
+    `drag` command (and `ui_drag` for an AI agent): pressed, moved a frame at a time, let go;
+  - **screen readers**: a control drawn by hand with a `tooltip` is named by its first line,
+    and every tooltip is its control's help; a label no longer names a tab strip, a menu or a
+    dialog after it; `inputBox`'s box is named by its question; Retro Mail's message list is
+    read a row each (who, the subject, when, unread), its wizard's service buttons are there
+    at all, and its ports and security choices have names; Retro Music's player buttons and
+    sliders, Retro Atelier's tools, color sliders, timeline frames, graphic styles and New
+    dialog have names;
+  - **Retro Mail 1.6**: Tab goes from the Subject to the message, not to the formatting
+    buttons;
+  - **Retro Music**: what changed in its last five seconds before it was closed -- a star, a
+    playlist, the song playing -- was lost; it is written as it closes. Songs of the same title
+    keep one order.
+- **Retro Music 2.2**, after a study of OpenTune: On Repeat and Rediscover, lists made by
+  themselves; Your Replay, the songs, artists and albums played most; the speed of your own
+  songs (half as fast to twice, the pitch kept); the sleep timer fades the sound over its last
+  minute; it opens on the song it played, paused where it was; the lyrics: a tap on a line
+  plays from it, sooner or later for a song, smaller or larger; Settings > Your Library keeps
+  your plays, stars and playlists in a file and brings them in on another device.
+- **After a study of miuix**: `navRail` -- a tablet's places down its side, an icon and its
+  name each, the chosen one on a capsule, a count or a dot on one --; and smooth corners: a
+  rounded rectangle's corners as a squircle's continuous curve (`smooth`, or `smoothCorners`
+  for all of them) on `roundRect`, `roundRectShaded`, `roundFrame` and `patchRoundRect`, the
+  CPU's and the GPU's.
+- **Stable under the sanitizers, and the CI's other failures**: the window's place was
+  written, as the app ended, from strings already freed (an exit proc that ran after the
+  globals' destructors); `tagPicker(enabled = false)` grays its tags -- the Gallery's did
+  nothing with no file chosen, and the CI's tour said so; checks of speed allow for the
+  sanitizers' slowness; worker threads alive at the end are not leaks; the test runner keeps
+  a failed test's log when its second run passes.
+
 ## 0.88.0
 
 - **Retro Files 3.9**, and what it needed in the kit (after a study of rustyfiles):

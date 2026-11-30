@@ -203,9 +203,27 @@ proc safeTarget*(dest, name: string): string =
   result = dest
   for p in parts: result = result / p
 
+proc staysInside*(dest, target: string): bool =
+  ## Whether writing `target` stays under the folder `dest` on the disk too (0.89): no folder on
+  ## the way there is a link out of it, and `target` is not a link itself (an archive that made
+  ## one -- or one there before -- would have the next file written through it, anywhere).
+  ## A content:// place (Android's) has no links: true.
+  if "://" in dest or not dirExists(dest): return true
+  try:
+    if symlinkExists(target): return false
+    let root = expandFilename(dest)
+    var p = target.parentDir
+    while p.len > 0 and not dirExists(p) and p != p.parentDir: p = p.parentDir
+    let real = expandFilename(p)
+    real == root or real.startsWith(root & DirSep)
+  except OSError: false
+
 proc extractEntry*(archive: string; e: ZipEntry; dest: string) =
-  ## Writes entry `e` under the folder `dest` (folders are created).
+  ## Writes entry `e` under the folder `dest` (folders are created); never through a link out of
+  ## it (`staysInside`).
   let target = safeTarget(dest, e.name)
+  if not staysInside(dest, target):
+    raise newException(ZipError, "a link on the way, out of the folder: " & e.name)
   if e.isDir:
     createDir(target)
   else:

@@ -205,7 +205,16 @@ Three things to know:
 `polygon`, `thickLine`, `text`, `drawBitmap`; `raised` and `sunken` are
 3.1's edges, `buttonFace` a button's. Mix your colours from the scheme's
 (`mixColor(ui.theme.window, ui.theme.select, 0.3)`) and it follows a dark
-one.
+one. A rounded rectangle's corners can be smooth -- a squircle's continuous
+curve, with no point where the arc meets the straight side, as the glass
+material's: `roundRect(r, 18, c, smooth = true)` (and `roundRectShaded`,
+`roundFrame`), or `smoothCorners = true` once for every one drawn from
+there, the controls of the Glass look's included.
+
+A control you draw yourself and click (`interact(id, r)`) is named for screen
+readers and for the driver with `accessNode(arButton, "Play", id = id, r = r)`
+after it -- or at least a `tooltip("Play (Space)")`: its first line names it,
+the whole is its help.
 
 A banner, say, is only drawn -- a heart of two `disc`s and a `polygon`, a
 title beside it:

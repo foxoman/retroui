@@ -1736,6 +1736,8 @@ proc run*(j: FileJob; budgetMs = 12) =
                        vReadFile(s.src), vModTime(s.src))
         j.doneBytes += s.size
       of skUnzip:
+        if not staysInside(j.dest, s.dst):
+          raise newException(IOError, "a link on the way, out of the folder -- left out")
         if s.entry.isDir: vMkdir(s.dst)
         else:                            # straight to the name decided on
           vMkdir(s.dst.parentDir)

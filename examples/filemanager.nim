@@ -1189,7 +1189,7 @@ proc viewerScreen() =
       if ev.link.len > 0:
         let target = viewInfo.path.parentDir / ev.link
         if fileExists(target): openItem(infoOf(target))
-        else: discard openUrl(ev.link)
+        else: discard openLink(ev.link)
   of vkHex: hexFileView(hexFile, viewSel)
   of vkImage:
     if slideOn:
@@ -1231,7 +1231,7 @@ proc viewerScreen() =
       let target = viewInfo.path.parentDir / ev.link.split('#')[0]
       if ev.link.startsWith("#"): discard
       elif fileExists(target): openItem(infoOf(target))
-      else: discard openUrl(ev.link)
+      else: discard openLink(ev.link)
   of vkFont:
     if viewPic != nil: imageView(viewPic, viewZoom)
   of vkModel: discard view3d(viewModel, viewCam, key = "viewer")

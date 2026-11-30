@@ -180,7 +180,13 @@ line.
   `request`). In a headless test of your own, `accessKeep = true` and
   `findNode(accessLast, "OK", {arButton})` / `nodeRect` find a control by
   name. Give a control without a label before it a name
-  (`accessName "Celsius"`) so readers and drivers can find it. A node's
+  (`accessName "Celsius"`) so readers and drivers can find it; one you draw
+  yourself (`interact` and your own drawing) gets `accessNode(arButton,
+  "Play", id = id, r = r)`, or at least a `tooltip` -- its first line names
+  it. `drag 300,300 700,500` presses, moves and lets go (a stroke on a
+  canvas). A task of an app, checked through its window: a file in
+  `tests/drive/tasks/` (the driver's words, `expect`, `file`, `restart`),
+  run by `sh tests/drive/tasks.sh APP`. A node's
   id (`"node": 1234` in JSON) finds it exactly; a name alone prefers a
   control to a label of the same text. Retro Designer's View > Names and
   Tab Order shows the stops of Tab and the unnamed controls.
@@ -717,7 +723,12 @@ costs what its visible rows cost.
 
 - **Where to keep files:** `dataDir("myapp") / "people.csv"` -- a folder
   only this app writes to (on Android and iOS the app's own folder); `/`
-  for paths comes from `std/os`, which `import retroui` does not bring.
+  for paths comes from `std/os`, which `import retroui` does not bring. A
+  temporary folder: `privateTempDir("myapp")` (`import retroui/uirelays/
+  services`: the user's alone), never `getTempDir() / "myapp"`.
+- **Links from content** (a page, a message, a note): `openLink(url)`, which
+  opens only web, mail, phone and map links and the app's own schemes;
+  `openUrl` is for addresses the app wrote itself.
 - **Settings:** `var s = loadSettings("myapp")` (an ordered table of
   strings, empty the first time); `s["lastFile"] = path;
   saveSettings("myapp", s)` (written safely; false when it could not be).
@@ -903,7 +914,9 @@ costs what its visible rows cost.
   side menu (`sideMenu(menuOpen, 280): sideMenuHeader("Music"); if sideMenuItem("Radio",
   nfWifi, selected = place == 5): ...` -- opened by `navBar(title, menu = true) == npBack`
   at a place's first page; on a tablet the same items down the left, `sideMenuBack(r)`
-  under them), and rows in groups as a phone's settings:
+  under them; or a navigation rail, `navRail(["Home", "Search"], place, [nfHome,
+  nfSearch], badges = ["", "3"])` in a `row([dp(84), -1])` beside the page), and rows in
+  groups as a phone's settings:
   `tableGroup(header, footer): tableRow(title, detail, taChevron, glyph, subtitle,
   picture = cover, tint = color, selected = shownBeside)` (a `TableHit`: `clicked`, `info`), `tableSwitch`,
   `tableButton`. A phone app with its own bars: `appNavBars = true` (no 3.1 caption in
@@ -917,7 +930,8 @@ costs what its visible rows cost.
   tells a control of the app's own which to draw; `glassFace`, `glassWell`,
   `glassAccent`, `fieldFace` (a field, rounded, the ring while it has the keys),
   `glassTrack` (a segmented choice's), `glassCard` (a card's color), `softShadow`,
-  `selectFill`, `roundFrame` and `roundRectShaded` draw its parts. Its menus, dialogs
+  `selectFill`, `roundFrame` and `roundRectShaded` draw its parts (`smooth = true`, or
+  `smoothCorners = true` for all: a squircle's corners, not a circle's). Its menus, dialogs
   and dropped lists are real frosted glass (`frostedGlass`; `frostedFace(r, back)`
   for a popup of the app's own). A page's tabs are a segmented control over a card,
   groups and cards rounded cards.

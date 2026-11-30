@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.88.0"
+const RetroVersion* = "0.89.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -2119,6 +2119,8 @@ var
   accessNameNext: string           # a name the app gave the next control
   accessNameElse: string           # its name when no label names it (a placeholder)
   accessSee: Id                    # a control a screen reader asked to see (scrolled to)
+  accessAtInteract = -1            # the tree's length when `interact` saw the last widget
+  accessTipAt = -1                 # the node a tooltip made for it (its own takes its place)
   accessPress*: Id                 ## a press asked for: `interact` clicks it
   accessPressed*: Id               ## the widget a screen reader pressed this frame
   accessSet*: tuple[id: Id; text: string; num: float; on: bool]
@@ -2130,6 +2132,10 @@ var
     ## `accessLast` (the inspector, the driver), with or without a reader.
   accessLast*: seq[AccessNode]
     ## The last frame's whole tree, while `accessKeep`.
+  accessHidden: seq[uint32]        # this frame's nodes scrolled out of their pane's view
+  accessHiddenLast*: seq[uint32]
+    ## The ids of `accessLast`'s nodes scrolled out of view (outside the pane that holds
+    ## them): a click there would land on something else. The driver scrolls to them first.
 
 proc plainName*(s: string): string =
   ## A label as it is read: no '&' of a mnemonic, no tab, one line, no
@@ -2205,7 +2211,8 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
   n.name = if accessNameNext.len > 0: accessNameNext
            elif name.len > 0: plainName(name)
            elif role notin {arLabel, arGroup, arPane, arWindow, arMenuBar, arToolBar,
-                            arStatusBar, arSeparator} and not accessLabelUsed and
+                            arStatusBar, arSeparator, arTabList, arMenu, arMenuItem, arTab,
+                            arDialog, arHeading, arImage, arToolTip} and not accessLabelUsed and
                 accessLabelText.len > 0: accessLabelText
            elif role notin {arLabel, arGroup, arPane, arWindow}: accessNameElse
            else: ""
@@ -2230,13 +2237,27 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
   n.y = d.y
   n.w = d.w
   n.h = d.h
+  # (the widget's own node after a `tooltip` named it already: in that node's place, the tip
+  # kept as its help -- not a second node of the same id)
+  var at = accessTree.len
+  if accessTipAt >= 0 and accessTipAt < accessTree.len and n.id != 0 and
+     accessTree[accessTipAt].id == n.id:
+    at = accessTipAt
+    if n.help.len == 0: n.help = accessTree[at].help
+    n.parent = accessTree[at].parent
+  accessTipAt = -1
   if id != 0 and id == ui.focus and role notin {arGroup, arPane, arWindow}:
     n.states.incl asFocused
-    accessFocusAt = accessTree.len
+    accessFocusAt = at
+  if r.w > 0 and r.h > 0 and not clipRect().contains(point(r.x + r.w div 2, r.y + r.h div 2)):
+    accessHidden.add n.id
   # (which nodes take the focus is known at the frame's end: the ones Tab
   # stops at, `accessFrameEnd`; a menu's items and a strip's tabs, which
   # the arrows move through, by what they are)
   if asFocused in n.states or role in {arTab, arMenuItem}: n.states.incl asFocusable
+  if at < accessTree.len:
+    accessTree[at] = n
+    return at
   accessTree.add n
   accessTree.high
 
@@ -2265,6 +2286,32 @@ proc accessItem*(i: int; pos, count: int; level = 0) =
   accessTree[i].pos = pos
   accessTree[i].count = count
   accessTree[i].level = level
+
+proc accessTip*(text: string) =
+  ## A tooltip given to the widget drawn last (`tooltip` calls it): what a screen reader reads
+  ## as its help. A clickable part of the app's own that added no node of its own -- a tool's
+  ## button drawn by hand -- is read by it: a button named by its first line (a key in
+  ## brackets at its end, "Brush (B)", is its shortcut).
+  if not accessOn or text.len == 0 or ui.lastId == 0 or accessAtInteract < 0: return
+  let id = uint32(ui.lastId)
+  for i in countdown(accessTree.high, max(accessAtInteract, 0)):
+    if accessTree[i].id == id:
+      if accessTree[i].help.len == 0: accessTree[i].help = text
+      return
+  if accessTree.len != accessAtInteract: return     # (drawn since: the tip is not that widget's)
+  var name = text.split('\n', 1)[0].strip
+  var key = ""
+  if name.endsWith(")"):
+    let o = name.rfind(" (")
+    if o > 0 and name.len - o <= 16:
+      key = name[o + 2 ..< name.high]
+      name = name[0 ..< o].strip
+  if name.len == 0: return
+  # (a tip is words, not a label: its "&" is an "&", not the letter Alt takes)
+  let at = accessNode(arButton, name.replace("&", "&&"), id = ui.lastId, r = ui.lastRect, help = text)
+  if at >= 0 and key.len > 0: accessTree[at].key = key
+  accessAtInteract = -1
+  accessTipAt = at
 
 proc accessBegin*(role: AccessRole; name = ""; r: Rect = ui.lastRect; id: Id = 0;
                   states: set[AccessState] = {}; takesLabel = false): int {.discardable.} =
@@ -2367,8 +2414,11 @@ proc accessFrameStart() =
   if later.len > 0: ui.redraw = true
   accessPressed = 0
   accessTree.setLen(0)
+  accessHidden.setLen(0)
   accessOpen.setLen(0)
   accessFocusAt = -1
+  accessAtInteract = -1
+  accessTipAt = -1
   accessLabelUsed = true
   accessNameNext.setLen(0)
   accessNameElse.setLen(0)
@@ -2396,7 +2446,9 @@ proc accessFrameEnd() =
     mix(cast[uint64](n.now)); mix(n.caret.uint64); mix(n.selA.uint64); mix(n.selB.uint64)
     for c in n.name: mix(ord(c).uint64)
     for c in n.value: mix(ord(c).uint64)
-  if accessKeep: accessLast = accessTree
+  if accessKeep:
+    accessLast = accessTree
+    accessHiddenLast = accessHidden
   if not (accessListening or accessForced): return
   if h != accessSentHash or accessFocusAt != accessSentFocus:
     accessSentHash = h
@@ -2434,6 +2486,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true): Hit =
   ## Mouse and focus handling shared by every clickable widget.
   ui.lastId = id
   ui.lastRect = r
+  if accessOn: accessAtInteract = accessTree.len
   if not enabled:
     if ui.active == id: ui.active = 0
     return
@@ -4679,6 +4732,43 @@ proc frameTime*(): float = statAvg
 proc firstFrameMs*(): int = firstShownMs
   ## How long after the program started its first frame was shown, in
   ## milliseconds (-1: not yet).
+
+# ---- links from what the app shows -------------------------------------------------------------
+
+var trustedSchemes*: seq[string] = @[]
+  ## Schemes besides the web's, mail's, a phone's and a map's that `openLink` opens ("spotify",
+  ## your app's own); `registerLinks` adds the app's (0.89).
+
+const SafeSchemes = ["http", "https", "mailto", "tel", "sms", "geo", "maps"]
+
+proc linkScheme(url: string): string =
+  ## (the scheme of `url`, lower case: "" none or not one -- spaces and the controls left out)
+  var clean = ""
+  for c in url:
+    if c > ' ' and c != '\x7F': clean.add c
+  let at = clean.find(':')
+  if at <= 0: return ""
+  for i in 0 ..< at:
+    if clean[i] notin {'a' .. 'z', 'A' .. 'Z', '0' .. '9', '+', '-', '.'}: return ""
+  clean[0 ..< at].toLowerAscii
+
+proc linkIsSafe*(url: string): bool =
+  ## A link in a page, a mail, a document, a QR code -- written by someone else -- that may go to
+  ## the system: the web, mail, a phone number, a message, a place on a map, or a scheme of
+  ## `trustedSchemes` (0.89). Not one that runs something or reaches the computer's own: a
+  ## script (javascript:, vbscript:), data:, a file or a network share (file:, smb:, \\\\server),
+  ## a handler that starts a program (Windows' ms-*, search-ms:, Android's intent:...).
+  let s = url.strip
+  if s.startsWith("\\\\") or s.startsWith("//"): return false
+  let sc = linkScheme(s)
+  if sc.len == 0: return false
+  sc in SafeSchemes or sc in trustedSchemes
+
+proc openLink*(url: string): bool {.discardable.} =
+  ## `openUrl` for a link the app did not write -- a page's, a mail's, a document's (0.89): only
+  ## when `linkIsSafe`, else nothing (false). The kit's views follow links with it.
+  if not linkIsSafe(url): return false
+  openUrl(url.strip)
 
 # ---- a smoke run: the app started for real, left alone, then driven --------------------------------
 #

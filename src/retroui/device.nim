@@ -356,11 +356,15 @@ proc registerLinks*(schemes: openArray[string]; app = ""): bool {.discardable.} 
   ## myapp://anything) -- on Linux a desktop entry and xdg-mime, on Windows the user's classes
   ## in the registry. Once, at the first start, is enough. (Phones and Macs say it in the app's
   ## bundle: `retroapk --links`, `retroios --links`, RETRO_LINKS for tools/macapp.sh.)
-  for s in schemes: (if s notin linkSchemesKnown: linkSchemesKnown.add s)
+  for s in schemes:
+    if s notin linkSchemesKnown: linkSchemesKnown.add s
+    if s.toLowerAscii notin trustedSchemes: trustedSchemes.add s.toLowerAscii   # (openLink opens them)
   let exe = getAppFilename()
   when defined(windows):
     try:
       for s in schemes:
+        # (a scheme is letters, digits, + - . alone: nothing that reads as more of the command)
+        if s.len == 0 or not allCharsInSet(s, {'a' .. 'z', 'A' .. 'Z', '0' .. '9', '+', '-', '.'}): continue
         let base = "HKCU\\Software\\Classes\\" & s
         discard execShellCmd("reg add \"" & base & "\" /ve /d \"URL:" & s & "\" /f >nul 2>&1")
         discard execShellCmd("reg add \"" & base & "\" /v \"URL Protocol\" /d \"\" /f >nul 2>&1")

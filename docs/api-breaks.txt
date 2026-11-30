@@ -1,0 +1,4 @@
+# What a release took out of the kit's API on purpose (tools/apicheck.py check passes over it):
+# a line each -- the module, the name, then why and what to write instead after a "#".
+#
+#   retroui/widgets oldThing    # 0.90: deprecated in 0.89; use newThing(...)

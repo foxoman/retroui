@@ -573,7 +573,7 @@ proc episodePage() =
     else:
       let ev = htmlView(if e.notes.len > 0: e.notes else: "<p>No notes.</p>", height = remainingH(),
                         key = "notes:" & e.audio)
-      if ev.link.len > 0: openUrl(ev.link)
+      if ev.link.len > 0: openLink(ev.link)
 
 proc trayFrame() =
   ## (an icon in the tray with the player's buttons: Settings)
