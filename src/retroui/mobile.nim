@@ -640,8 +640,11 @@ proc endWheelGroup*() =
     roundFrame(rect(u.x - 1, u.y - 1, u.w + 2, u.h + 2), float(dp(6)), 1,
                mixColor(th.field, th.fieldText, if onDarkWindow(): 0.34 else: 0.28))
   for (r, focused) in wheelRects:
-    if focused: roundFrame(rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), float(dp(4)), 2,
-                           withAlpha(accentColor(), 190))
+    # (the wheel with the keys: the ring every control has -- 0.94: an accent ring of its own)
+    if focused:
+      if glassLook() and not glossLook(): focusHalo(r, float(dp(6)), gap = dp(1))
+      else: roundFrame(rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), float(dp(4)), 2,
+                       withAlpha(accentColor(), 190))
   wheelRects.setLen(0)
 
 template wheelGroup*(body: untyped) =
@@ -828,12 +831,17 @@ proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label =
   let s = $v
   if not glassLook(): fieldFace(rect(mid.x - 1, mid.y, mid.w + 2, mid.h), th.field, enabled)
   let ink = if not enabled: th.gray elif glassLook(): th.text else: th.fieldText
-  let tx = mid.x + (mid.w - textWidth(s, true)) div 2
+  # (its digits all as wide: counting up or down, the number does not shift -- 0.94)
+  let bst = style(bold = true)
+  let sw = tabularWidth(s, bst)
+  let tx = mid.x + (mid.w - sw) div 2
   let ty = mid.y + (mid.h - FontH) div 2
-  text(tx, ty, s, ink, true)
+  drawTabular(tx, ty, s, ink, bst)
   if hit.focused:
-    if glassLook(): roundFrame(inset(r, -2), glassRadius(r) + 2, 2, withAlpha(accentColor(), 170))
-    else: focusDots(rect(tx - 3, ty - 1, textWidth(s, true) + 6, FontH + 2))
+    # (the newer looks' ring outside it, apart, as every control's -- 0.94: its own accent ring)
+    if glassLook():
+      if ui.focusCues: focusHalo(r, glassRadius(r))
+    else: focusDots(rect(tx - 3, ty - 1, sw + 6, FontH + 2))
   if accessOn:
     let k = accessNode(arSpinButton, label, value = s, id = id, r = r, states = offIf(enabled))
     accessRange(k, float(lo), float(hi), float(v), float(step))
@@ -4324,6 +4332,19 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
       rowDeleting.gid = Id(0)
       ui.redraw = true
   var hit = interact(id, r)
+  if movable and not dragging and count > 1:
+    # (a way to move it without dragging -- a right click, a long press, the menu key: up, down,
+    # to the top, to the foot, 0.94)
+    contextMenu:
+      if menuItem("Move &Up", enabled = index > 0):
+        result = RowEdit(kind: reMove, index: index, to: index - 1)
+      if menuItem("Move &Down", enabled = index + 1 < count):
+        result = RowEdit(kind: reMove, index: index, to: index + 1)
+      menuSeparator()
+      if menuItem("Move to &Top", enabled = index > 0):
+        result = RowEdit(kind: reMove, index: index, to: 0)
+      if menuItem("Move to &Bottom", enabled = index + 1 < count):
+        result = RowEdit(kind: reMove, index: index, to: count - 1)
   if hit.clicked and confirming and not dh.clicked: rowDeleting.gid = Id(0)   # (a tap beside it: not deleted)
   if hit.focused and canInput():
     if keyHit(KeyDelete) and deletable: result = RowEdit(kind: reDelete, index: index, to: index)

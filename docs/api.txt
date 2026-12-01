@@ -1183,7 +1183,7 @@ module retroui/core
   type CaptionAlign enum: caCenter caLeft
   type CaptionButtons enum: cbWin95 cbWin31
   type ControlSizes enum: csAuto csDesktop csTouch
-  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
+  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
   type DragInfo fields: active kind items label glyph source files moveFiles
   type DropState enum: dsNone dsOver dsDropped
   type FrameSite
@@ -1235,6 +1235,7 @@ module retroui/core
   var glassTint
   var globalHits
   var glossPinstripes
+  var glyphName
   var holdFrameHooks
   var idlePollers
   var inBarNow
@@ -1643,6 +1644,7 @@ module retroui/extras
   proc bottomNav(items: openArray[(string, string)]; sel: var int): bool
   proc bottomNav(items: openArray[(string, string)]; sel: var int; badges: openArray[string]; search = -1): bool
   proc busyState(msg: string; h = -1)
+  proc checkFields()
   proc checkedFill(r: Rect; c: Color)
   proc chips(items: openArray[string]; selected: openArray[bool] = []; closable = false; enabled = true): ChipEvent
   proc codeInput(s: var string; digits = 6; numeric = true; enabled = true; label = "Code"): bool
@@ -1668,7 +1670,7 @@ module retroui/extras
   proc icon(glyph: string; color = Color(); size = 1.0): Rect
   proc iconLabel(glyph: string; s: string; color = Color(); iconColor = Color(); bold = false)
   proc initialsOf(name: string): string
-  proc inputField(label: string; s: var string; caption = ""; icon = ""; error = ""; hint = ""; password = false; enabled = true; w = 0): bool
+  proc inputField(label: string; s: var string; caption = ""; icon = ""; error = ""; hint = ""; password = false; enabled = true; w = 0; check: proc (s: string): string = nil; required = false): bool
   proc lineView(count: int; line: proc (i: int): string; sel: var int; height = -1; w = 0; mono = true; numbers = false; wrap = false): LineViewEvent
   proc openColorDialog(key: string; c: Color; title = "Color"; alpha = false)
   proc pager(page: var int; pages: int; enabled = true): bool
@@ -8266,12 +8268,14 @@ module retroui/widgets
   proc ditherFill(r: Rect; a: Color; b: Color)
   proc doubleClicked(): bool
   proc drawLabeled(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled: bool; pressed: bool; ink = Color())
+  proc drawTabular(x: int; y: int; s: string; c: Color; st = TextStyle())
   proc dropKey(): bool
   proc dropLine(x: int; y: int; w: int; c = Color())
   proc edgeScroll(y: var int; maxY: int; r: Rect): bool
   proc edit(s: var string; w = 0; password = false; enabled = true; readOnly = false; invalid = false; h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false): bool
   proc editArea(s: var string; lines = 6; w = 0; enabled = true; wrap = true; readOnly = false): bool
   proc editAt(id: Id; s: var string; r: Rect; multi: bool; pass: bool; enabled: bool; allowed: set[char] = {}; right = false; frameless = false; wrap = false; readOnly = false; invalid = false): bool
+  proc elevation(r: Rect; radius: float; level: Elevation; hollow = true; ink = Color())
   proc ellipsize(s: string; maxW: int; st = TextStyle()): string
   proc ellipsizeMiddle(s: string; maxW: int; st = TextStyle()): string
   proc ellipsizePath(path: string; maxW: int; st = TextStyle()): string
@@ -8382,6 +8386,7 @@ module retroui/widgets
   proc mixedOf(values: openArray[bool]): CheckState
   proc mnemonicHit(label: string): bool
   proc modernGlass(): bool
+  proc motionFor(k: MotionKind; leaving = false): int
   proc motionMs(): int
   proc msgBox(open: var bool; title: string; msg: string; buttons: openArray[string] = ["OK"]; icon = miInfo): int
   proc msgBox(open: var bool; title: string; msg: string; buttons: openArray[string]; icon: MsgIcon; dontAsk: var bool; dontAskLabel = "Do&n\'t show this again"): int
@@ -8397,8 +8402,12 @@ module retroui/widgets
   proc paletteTabH(): int
   proc paragraph(s: string; w = 0; color = Color())
   proc pattern(x: int; y: int; rows: openArray[string]; keys: string; cols: openArray[Color])
+  proc pictureEdge(r: Rect; radius = 0.0)
+  proc pillRadius(inMenu = false): float
   proc popupMenuOpen(key: string): bool
   proc popupSlider(v: var int; lo: int; hi: int; w = 0; unit = "%"; enabled = true): bool
+  proc pressLight(r: Rect; radius: float; onLight = true)
+  proc pressShape(r: Rect; pressed: bool): Rect
   proc progress(value: float; w = 0; showText = true)
   proc pullRefresh(refreshing: bool): bool
   proc radio(label: string; v: var int; value: int; enabled = true; boxed = false): bool
@@ -8408,6 +8417,7 @@ module retroui/widgets
   proc raisedPanel(r: Rect; c: Color)
   proc readableAccent(bg: Color; ratio = 4.5): Color
   proc revealInPanel(r: Rect; glide = true)
+  proc rimLight(r: Rect; radius: float)
   proc scrollBarFor(barId: Id; id: Id; r: Rect; vert: bool; v: var int; hi: int; page: int; step: int; enabled = true; overlay = true): bool
   proc scrollEdge(r: Rect; top: bool)
   proc scrollFade(r: Rect; y: int; maxY: int; under: Color; top = true; bottom = true; depth = -1)
@@ -8440,6 +8450,7 @@ module retroui/widgets
   proc sunken(r: Rect)
   proc systemPart(p: FramePart): WindowPart
   proc tabStrip(labels: openArray[string]; sel: var int; glyphs: openArray[string] = []; closable = true; addButton = true; dropKind = ""; enabled = true; look = tabLook): TabStripEvent
+  proc tabularWidth(s: string; st = TextStyle()): int
   proc tapped(id: Id; hit: Hit): bool
   proc textInset(r: Rect): int
   proc tinted(ic: Icon; c: Color): Icon
@@ -8489,6 +8500,7 @@ module retroui/widgets
   type ControlStyle fields: face hover pressed selected knob ink selectedInk border borderWidth radius shadow text
   type DialogPages enum: dpAuto dpPages dpWindows
   type Dir enum: dUp dDown dLeft dRight
+  type Elevation enum: elControl elCard elFloat
   type FrameLayout fields: border corner caption controlBox minimize maximize close
   type FramePart enum: fpNone fpCaption fpControlBox fpMinimize fpMaximize fpClose fpLeft fpRight fpTop fpBottom fpTopLeft fpTopRight fpBottomLeft fpBottomRight
   type GlassRecipe fields: body band glow glowReach grainLow grainHigh rim rimWidth radius squircle clearShows frostedShows blur shadow edge
@@ -8498,6 +8510,7 @@ module retroui/widgets
   type MenuCommand
   type MenuShown
   type MobileStyle fields: bar barText statusBar tabBar tabText tabChosen sideMenu sideMenuText group groupLine rowText rowDetail groupCorner rowHeight corner cardCorner smoothing gap shadow edge focusRing focusGap focusWidth motion
+  type MotionKind enum: mkPress mkState mkPopover mkPage
   type MsgIcon enum: miNone miInfo miQuestion miWarning miStop
   type Paint fields: color to
   type TabLook enum: tlDocument tlPalette

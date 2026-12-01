@@ -319,15 +319,20 @@ proc cachedPicture*(path: string; maxW, maxH: int; stamp = 0'i64;
   ## `pictures().get(...)`: the picture once it is decoded, else nil.
   pictures().get(path, maxW, maxH, stamp, priority)
 
-proc drawFit*(r: Rect; b: Bitmap; enlarge = true) =
-  ## `b` as large as fits in `r` (keeping its shape), centered; a picture
-  ## smaller than `r` is enlarged only if `enlarge`.
+proc fitIn(r: Rect; b: Bitmap; enlarge: bool): Rect =
+  ## (where `drawFit` puts `b` in `r`; nothing when there is nothing to draw)
   if b == nil or b.w <= 0 or b.h <= 0 or r.w <= 0 or r.h <= 0: return
   var k = min(r.w / b.w, r.h / b.h)
   if not enlarge: k = min(k, 1.0 / float(max(1, pxScale)))
   let w = max(1, int(float(b.w) * k))
   let h = max(1, int(float(b.h) * k))
-  drawBitmap(rect(r.x + (r.w - w) div 2, r.y + (r.h - h) div 2, w, h), b)
+  rect(r.x + (r.w - w) div 2, r.y + (r.h - h) div 2, w, h)
+
+proc drawFit*(r: Rect; b: Bitmap; enlarge = true) =
+  ## `b` as large as fits in `r` (keeping its shape), centered; a picture
+  ## smaller than `r` is enlarged only if `enlarge`.
+  let at = fitIn(r, b, enlarge)
+  if at.w > 0: drawBitmap(at, b)
 
 proc drawPicture*(r: Rect; path: string; stamp = 0'i64; priority = 2;
                   enlarge = true; group = 0): bool {.discardable.} =
@@ -336,6 +341,7 @@ proc drawPicture*(r: Rect; path: string; stamp = 0'i64; priority = 2;
   let b = pictures().get(path, r.w * pxScale, r.h * pxScale, stamp, priority, group)
   if b == nil: return false
   drawFit(r, b, enlarge)
+  pictureEdge(fitIn(r, b, enlarge))      # (0.94: its edge kept on a page of its color)
   # a video's picture: a play mark over it, so it is not taken for a photo
   if kindOf(FileItem(name: path.extractFilename)) == fkVideo and min(r.w, r.h) >= dp(20):
     var k = min(r.w / b.w, r.h / b.h)

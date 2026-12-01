@@ -354,6 +354,8 @@ over the page.
 | A form's field: its label over it, a caption under it -- what to type, in quieter words that still read (4.5 to 1) --, what is wrong in the caption's place, the box ringed in red | `inputField` |
 | A one-time code | `codeInput` (digits, a paste fills it) |
 | The focus shown outside the control, apart from it -- not a line of the control's own | `focusHalo`, as the kit's controls do |
+| What is wrong with a field said once it is left, then at every change; every field's on Save | `inputField(check = ..., required = true)`, `checkFields()` |
+| A row moved without dragging: its menu | `editRow`'s Move Up, Move Down, Move to Top, Move to Bottom |
 | On a tablet: the list and the page side by side; on a phone the page over the list, Back to it | `listDetail`, `sidePane` |
 | Turned on its side: more of the content, not the same bigger | `adaptive`, `isCompact`, `sizeClass` |
 
@@ -561,6 +563,27 @@ the desktop and the phone.
   and light with their units muted beside them (`materialValue`). Solid (`gsSolid`) over a
   plain page, frosted over a picture.
 
+## Charts
+
+Pick the chart by the question it answers (`chart` and its `ChartKind`):
+
+| The question | The chart |
+|---|---|
+| How did it change over time? | `chLine` (`chArea` for a total) |
+| Which is bigger? A few things side by side | `chBar`; long names: `chBarH` |
+| What is it made of? | `chStacked` or `chStacked100`; `chPie` or `chDonut` for two to five parts only |
+| How are the values spread? | `chHistogram` |
+| Does one go with the other? | `chScatter` (`chBubble` for a third measure) |
+| Are we there? | `chGauge`, `chBullet`, or a `kpiTile` with its change |
+| How did we get from this to that? | `chWaterfall`; the stages of a pipeline: `chFunnel` |
+
+- Fewer than four values: write the numbers, not a chart. More than fifteen bars: a `grid`.
+- Color is never the only key: the series are named in the legend, values written on them
+  where they are few (`dataLabels`); where the numbers matter, a `grid` of them beside it.
+- Bars start at zero (the kit's do: a bar's length is its value); a line may start near its
+  values. Set `lo` and `hi` only to keep two charts side by side on one scale.
+- One chart, one question: two measures of different units on one chart only as `chCombo`.
+
 ## Accessibility
 
 The kit's controls are read by screen readers (Narrator, VoiceOver, TalkBack, Orca: their names,
@@ -581,6 +604,12 @@ keeps it so:
   quickly.
 - Sound is never the only sign of anything.
 - Text stays readable at 200 % (`setTextScale`): rows grow, nothing is cut that matters.
+- A button that is only an icon is named by its `tooltip`; the kit's own glyphs name themselves
+  (a magnifier "Search", a gear "Settings"), and a debug build writes the ones it can't name
+  (0.94).
+- A tooltip comes for the control the keys move to as for the one under the pointer, and Esc
+  puts it away without closing the window; the focus never gets lost: when the control the keys
+  brought it to goes away, it moves to its neighbour (0.94).
 
 ## Checklists
 
@@ -605,6 +634,42 @@ keeps it so:
 - [ ] Modal sheets with Cancel and Done; alerts only when they must
 - [ ] Placeholders while loading; an empty state that says what to do
 - [ ] Upright and on its side; a tablet's two panes
+
+**Before you keep a choice** (0.94) -- a section, a control, an effect, a color:
+
+- [ ] **The kit's own**: its controls, its looks' shapes and shadows, the scheme's colors,
+      `MobileStyle` for what is the app's -- not a face or a ring drawn by hand
+- [ ] **One thing first**: each screen has one main action, plain without a label saying so;
+      sizes, weight and place carry what matters, not boxes and captions round it
+- [ ] **Every state there**: under the pointer, pressed, with the keys (its ring), chosen,
+      off, loading, empty, wrong, done
+- [ ] **Each effect does a job**: a shadow says it stands over something, a glow that it is
+      chosen, a movement what changed -- remove it in your head: if nothing is lost, remove it
+- [ ] **Movement that explains**, short (`motionFor`: a press, a state, a popover, a page), never
+      the only sign of a change, none on what is done many times a second; `smoothScrolling`
+      off: none
+- [ ] **Shapes that fit each other**: a shape inside another has the outer one's corners less
+      the room between (`pillRadius`); one corner size for one kind of thing
+- [ ] **Words that read**: 4.5 to 1 for text (`quietInk`, `readableAccent`), numbers that change
+      in digits as wide as each other (`drawTabular`)
+- [ ] **Icons of one set**: the kit's glyphs (`nerdicons`), one weight and size in a bar, an icon
+      beside its words where there is room; never an emoji for a command
+- [ ] **Pictures with their edge**: a faint line inside them in the newer looks (`pictureEdge`;
+      the kit's own have it), so a pale photo doesn't run into a white page
+- [ ] **Room to hit**: 44 points a target on a phone, 24 pixels on a desktop -- the room round a
+      small icon counts, its look can stay small
+- [ ] **Real content**: long names, a hundred rows, none at all; no made-up numbers
+
+**A form**
+
+- [ ] A label over or beside every box, never the hint alone (`inputField`)
+- [ ] What is wrong said under its box once the box is left, then at every change, gone when put
+      right (`inputField(check = ...)`); on Save, all of them (`checkFields`) -- what was typed
+      kept as it is
+- [ ] Required boxes marked; Save not grayed until everything is right -- it says what is wrong
+- [ ] Paste allowed everywhere, a password shown on request, the keyboard the box needs
+      (`textKeyboard`), Next from box to box
+- [ ] Changes not saved: asked before they are lost (`closeGuard`)
 
 ## The API of these guidelines
 

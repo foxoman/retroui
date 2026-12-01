@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.93.0"
+const RetroVersion* = "0.94.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -787,6 +787,7 @@ type Ctx* = object
   areaWanted: int                # F6 from an open menu: the first (1) or last (-1) area next
   focusSeen: bool                ## the focused widget answered this frame (a stop of Tab
                                  ## or not: a list that takes keys but no Tab)
+  focusGrayed: bool              # the focused widget drawn this frame, but grayed (0.94)
   takesEnter*, prevTakesEnter*: bool  ## the focused widget uses Enter itself (no default button)
   takesText*, prevTakesText: bool     ## the focused widget takes typing (keyboard on phones)
   keyboard*, prevKeyboard: KeyboardKind     ## ... the keyboard it asks for (`textKeyboard`)
@@ -845,6 +846,8 @@ type Ctx* = object
   curDialog*: Id                 ## the dialog being drawn now
   focusBeforeDialog: Id
   tip*: string                   ## the tooltip of the widget under the mouse
+  keyTip*: string                ## ... of the widget the keys brought the focus to (0.94)
+  keyTipRect*: Rect              ## ... and where that widget is
   tipKey, prevTipKey: uint32
   cursor*: CursorKind            ## mouse pointer wanted this frame
   shownCursor: CursorKind
@@ -2315,6 +2318,12 @@ proc deviceRect(r: Rect): Rect =
   let x = if ui.rtl: ui.w - r.x - r.w else: r.x
   rect(x * zoom, r.y * zoom, r.w * zoom, r.h * zoom)
 
+var glyphName*: proc (glyph: string): string {.nimcall.}
+  ## (an icon font's glyph -- a button's only label -- as words a screen reader says: the kit's
+  ## icon font sets it, `nerdIconNames`, 0.94)
+
+var unnamedSeen: seq[uint32]       # (the buttons with no name already told of, in a debug build)
+
 proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessState] = {};
                  id: Id = ui.lastId; r: Rect = ui.lastRect; help = ""): int {.discardable.} =
   ## Adds a node to this frame's tree under the container open now (the
@@ -2335,6 +2344,15 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
                 accessLabelText.len > 0: accessLabelText
            elif role notin {arLabel, arGroup, arPane, arWindow}: accessNameElse
            else: ""
+  if n.name.len == 0 and name.len > 0 and glyphName != nil:
+    # (a button that is an icon alone -- its label a glyph of the icon font: the icon's name)
+    n.name = glyphName(name.strip)
+  when not defined(release):
+    # (a button no screen reader can name -- an icon and no tip: said once, where it is, 0.94)
+    if n.name.len == 0 and role in {arButton, arToggleButton} and uint32(id) notin unnamedSeen:
+      unnamedSeen.add uint32(id)
+      stderr.writeLine "retroui: a button with no name at " & $r.x & "," & $r.y &
+                       " -- give it a tip (toolButton(icon, \"Save\")) or accessName"
   accessNameNext.setLen(0)
   if role notin {arLabel, arGroup, arPane, arWindow}: accessNameElse.setLen(0)
   if role != arLabel: accessLabelUsed = true
@@ -2585,6 +2603,20 @@ proc focusFrame*(r: Rect) =
   ## both). Called by the control that has the focus, after `interact`.
   if ui.ringAt == ui.frameNo: ui.ringRect = r
 
+proc neighbourStop(): Id =
+  ## (the focused control gone this frame: its neighbour among this frame's stops -- the one
+  ## after the nearest stop before it that is still there, or, if it was the first, the one
+  ## after it that still is; 0 when none of its neighbours is: another page, its own first
+  ## control)
+  let k = ui.stopsBefore.find(ui.focus)
+  if k < 0: return
+  for b in countdown(k - 1, 0):
+    let j = ui.tabOrder.find(ui.stopsBefore[b])
+    if j >= 0: return ui.tabOrder[min(j + 1, ui.tabOrder.high)]
+  for a in k + 1 .. ui.stopsBefore.high:
+    let j = ui.tabOrder.find(ui.stopsBefore[a])
+    if j >= 0: return ui.tabOrder[j]
+
 proc drawFocusRing() =
   ## (at the frame's end, over what was drawn after the control: outside
   ## it, or on its edge where a panel's clip would cut the ring off)
@@ -2617,6 +2649,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true): Hit =
   if accessOn: accessAtInteract = accessTree.len
   if not enabled:
     if ui.active == id: ui.active = 0
+    if id == ui.focus: ui.focusGrayed = true
     return
   if accessPress != 0 and accessPress == id:
     # (a screen reader pressed it)
@@ -5231,6 +5264,10 @@ proc snapPress() =
     ui.snapX = at.x - p.x
     ui.snapY = at.y - p.y
 
+var
+  tipEscaped: uint32       # (the tip Esc put away: not shown again until another is, 0.94)
+  tipWasUp: bool           # (the last frame showed a tip)
+
 proc frameSetup(main: bool) =
   ## (the frame started, its input in: what the input means, the layout
   ## begun; `main`: the program's own window, else one besides it)
@@ -5264,6 +5301,13 @@ proc frameSetup(main: bool) =
     ui.lastFrameAt = ui.now
   if main: accessFrameStart()
   mirrorW = if ui.rtl: ui.w else: 0
+  # (a tooltip up and Esc: the tip goes -- the key is its, nothing else closes --, until the
+  # pointer rests on another, as WCAG asks of what shows on hover, 0.94)
+  if main and ui.key == KeyEsc and tipWasUp and not ui.keyUsed:
+    tipEscaped = ui.prevTipKey
+    tipWasUp = false
+    ui.key = KeyNone
+    ui.redraw = true
   # The menu key, or Shift+F10: a right click on the focused widget, so its
   # context menu opens there (lists put it on their current row)
   if (ui.key == KeyMenu or (ui.key == KeyF10 and ShiftPressed in ui.mods)) and
@@ -5361,6 +5405,7 @@ proc frameSetup(main: bool) =
   ui.areaNow = 0
   ui.menuFirst = 0
   ui.focusSeen = false
+  ui.focusGrayed = false
   ui.hot = 0
   ui.dialogTopNow = 0
   ui.curDialog = 0
@@ -5398,6 +5443,7 @@ proc frameSetup(main: bool) =
   ui.nextKeyboard.set = false
   ui.editsText = false
   ui.tip.setLen(0)
+  ui.keyTip.setLen(0)
   ui.idStack.setLen(0)
   ui.blockers.setLen(0)
   inputAs = -1
@@ -5728,16 +5774,25 @@ proc finishHelp() =
 var shownTip: string      # (the tooltip the last frame showed: `tipShown`)
 
 proc drawTip() =
+  # (none under the mouse: the tip of the control the keys brought the focus to, under it --
+  # a person on the keyboard reads it too, 0.94)
+  let fromKeys = ui.tip.len == 0 and ui.keyTip.len > 0 and ui.focusCues and not ui.touch
+  if fromKeys: ui.tip = ui.keyTip
+  let at = if fromKeys: ui.keyTipRect else: ui.lastRect
   ui.tipKey = if ui.tip.len == 0: 0'u32
-              else: fnv(ui.tip, uint32(ui.lastRect.x * 31 + ui.lastRect.y))
+              else: fnv(ui.tip, uint32(at.x * 31 + at.y))
   if ui.tipKey != ui.prevTipKey:
     ui.prevTipKey = ui.tipKey
     ui.hoverSince = ui.now
+    if ui.tipKey != tipEscaped: tipEscaped = 0
   shownTip.setLen(0)
-  if ui.tip.len == 0 or ui.active != 0 or ui.mouseDown: return
+  tipWasUp = false
+  if ui.tip.len == 0 or ui.active != 0 or ui.mouseDown or
+     (tipEscaped != 0 and ui.tipKey == tipEscaped): return
   if ui.now - ui.hoverSince < 600:
     wakeIn(600 - (ui.now - ui.hoverSince))
     return
+  tipWasUp = true
   shownTip = ui.tip
   pushLayer(LayerTip)
   let tipText = tr(ui.tip)
@@ -5763,10 +5818,17 @@ proc drawTip() =
   else: lines.add (tipText, false)
   var w = 0
   for (l, b) in lines: w = max(w, textWidth(l, b))
-  w += 8
-  let tipH = FontH * lines.len + 4
+  # (the newer looks: more room round the words, as their rounded surfaces have -- 0.94)
+  let (padX, padY) = if glassLook(): (dp(8), dp(4)) else: (4, 2)
+  w += 2 * padX
+  let tipH = FontH * lines.len + 2 * padY
   var x, y: int
-  if (androidApp or defined(ios) or ui.touch) and ui.my - tipH - dp(12) >= 0:
+  if fromKeys:
+    # (under the control, at its start -- over it when there is no room below)
+    x = at.x
+    y = at.y + at.h + dp(4)
+    if y + tipH > ui.h: y = at.y - tipH - dp(4)
+  elif (androidApp or defined(ios) or ui.touch) and ui.my - tipH - dp(12) >= 0:
     # a tablet's or a phone's pointer (drawn by the system, big; or a
     # finger): the tip above it, where nothing covers it
     x = ui.mx - w div 2
@@ -5782,9 +5844,18 @@ proc drawTip() =
   x = clamp(x, 0, max(0, ui.w - w))
   y = clamp(y, 0, max(0, ui.h - tipH))
   let r = rect(x, y, w, tipH)
-  fill(r, ui.theme.tip)
-  box(r, ui.theme.edge)
-  for i, (l, b) in lines: text(x + 4, y + 2 + i * FontH, l, ui.theme.tipText, b)
+  if glassLook():
+    # (the newer looks: rounded as their surfaces are, a soft shadow under it, a hairline -- 0.94)
+    let dark = (int(ui.theme.window.r) * 77 + int(ui.theme.window.g) * 151 + int(ui.theme.window.b) * 28) shr 8 < 128
+    let rad = float(min(dp(6), tipH div 2))
+    softRoundRect(rect(r.x, r.y + dp(2), r.w, r.h), rad, float(dp(8)),
+                  Color(r: 0, g: 0, b: 0, a: if dark: 110 else: 40), hollow = true)
+    roundRect(r, rad, ui.theme.tip)
+    roundFrame(r, rad, 1, Color(r: ui.theme.tipText.r, g: ui.theme.tipText.g, b: ui.theme.tipText.b, a: 40))
+  else:
+    fill(r, ui.theme.tip)
+    box(r, ui.theme.edge)
+  for i, (l, b) in lines: text(x + padX, y + padY + i * FontH, l, ui.theme.tipText, b)
   popLayer()
 
 proc tipShown*(): string =
@@ -6045,6 +6116,12 @@ proc frameFinish(main: bool) =
     var at = -1
     for i, id in ui.tabOrder:
       if id == ui.focus: at = i
+    # (the control the keys had brought the focus to gone -- not grayed where it was: Tab goes on
+    # from its place then, as before --, and the person on the keyboard: its neighbour. With the
+    # mouse, the focus stays where it was: Space and Enter still the app's, not a button's)
+    let lostTo = if at < 0 and not ui.focusSeen and not ui.focusGrayed and ui.focusCues and
+                    not ui.touch and ui.focus != 0 and ui.areaWanted == 0: neighbourStop()
+                 else: Id(0)
     if ui.key == KeyTab and not ui.keyUsed:
       let n = ui.tabOrder.len
       let next = if at < 0: 0
@@ -6055,6 +6132,12 @@ proc frameFinish(main: bool) =
       ui.focusByKeys = true
       ui.focusCues = true
       ui.spaceDown = false
+      ui.redraw = true
+    elif lostTo != 0:
+      # (the control with the focus went -- a row deleted, a button taken away: the focus to
+      # the one that took its place, else the one before it, where Tab would have been -- not
+      # back to the window's first control, 0.94)
+      ui.focus = lostTo
       ui.redraw = true
     elif at < 0 and not ui.focusSeen and not ui.touch and
          (autoFocus or ui.dialogTopNow != 0) and ui.areaWanted == 0 and

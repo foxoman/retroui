@@ -2421,6 +2421,39 @@ do:
   if dz.browse: discard
 opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true), lookOf("Classic", lookClassic)])
 
+example("formchecks", "A form's checks: checkFields",
+        "What is wrong with a field, said where it is (0.94). `inputField(check = ...)` says it for what is typed -- not while the first characters go in, but once the box is left, then at every change, gone as soon as it is right; `required = true` puts a star by the label and says \"Required\" when it is left empty. A screen reader hears each message as it comes. `checkFields()` -- the form's Save pressed -- shows every box's message at once, the boxes not visited yet too, what was typed kept as it is. Save is never grayed: pressed, it says what is wrong.",
+        360, 250, ["checkFields"], std3):
+  var chkName = ""
+  var chkPhone = "968"
+do:
+  inputField("Name", chkName, icon = nfUser, required = true)
+  inputField("Phone", chkPhone, caption = "8 digits", icon = nfPhone,
+             check = proc (s: string): string = (if s.len != 8: "8 digits, please" else: ""))
+  if button("Save", isDefault = true): checkFields()
+  checkFields()                # (the picture: as after Save)
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony, dark", lookHarmony, true),
+               lookOf("Classic", lookClassic)])
+
+example("feel", "A press, shadows in layers, digits as wide: the newer looks' feel",
+        "What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.",
+        360, 250, ["elevation", "Elevation", "rimLight", "pressShape", "pressLight", "motionFor",
+                   "MotionKind", "pillRadius", "drawTabular", "tabularWidth", "pictureEdge"], std3):
+  var feelCount = 12
+do:
+  let card = place(0, dp(64), fill = true)
+  elevation(card, 18, elCard)
+  roundRect(card, 18, ui.theme.field, smoothCorners)
+  text(card.x + dp(16), card.y + dp(12), "Mornings", ui.theme.fieldText, true)
+  drawTabular(card.x + dp(16), card.y + dp(12) + FontH + dp(4), "1,280 steps", quietInk(ui.theme.field))
+  let pic = rect(card.x + card.w - dp(56), card.y + dp(8), dp(48), dp(48))
+  roundRectShaded(pic, 10, color(214, 232, 250), color(252, 252, 255))   # (a pale sky)
+  pictureEdge(pic, 10)
+  progress(0.42)
+  quantity(feelCount, 0, 99)
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true),
+               lookOf("Harmony", lookHarmony)])
+
 example("searchbar", "searchBar",
         "A phone's search bar the width of the window: the search box on its bar, and while it has the keys or text, Cancel beside it (it empties it and lets the keyboard go).",
         360, 60, ["searchBar"], std3):

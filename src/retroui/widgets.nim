@@ -23,6 +23,24 @@ from typeset import bidiInfo, visualOrderOf, isMark, shownRtl, plainLetters, joi
 
 template th: untyped = ui.theme
 
+proc glyphWords(g: string): string {.nimcall.} =
+  ## (an icon font's glyph as words a screen reader says: its name in `nerdIconNames` --
+  ## "FolderOpen" read "Folder open", in the app's language when its words have it (`tr`); ""
+  ## when it is not one, 0.94)
+  for (n, c) in nerdIconNames:
+    if c == g:
+      var name = n
+      if name.len > 1 and name[^1] == 'O' and name[^2] in {'a'..'z'}: name.setLen(name.len - 1)
+      for i, ch in name:
+        if i > 0 and ch in {'A'..'Z'}:
+          result.add ' '
+          result.add toLowerAscii(ch)
+        else: result.add ch
+      result = tr(result)
+      return
+
+glyphName = glyphWords
+
 const CaretBlinkFor* = 10_000
   ## How long a caret blinks after it last moved, in milliseconds; then it
   ## stays shown, and a window left with a text box focused runs no frames.
@@ -349,6 +367,25 @@ proc motionMs*(): int =
   elif mobileStyle.motion > 0: mobileStyle.motion
   else: 140
 
+type MotionKind* = enum
+  ## What a movement is for -- how long it takes (`motionFor`, 0.94): a press, a state changing
+  ## (a check, a switch, a chosen chip), a popover or a menu coming, a page coming in.
+  mkPress, mkState, mkPopover, mkPage
+
+proc motionFor*(k: MotionKind; leaving = false): int =
+  ## How long a movement of kind `k` takes in the phone looks, ms: a press 140, a state 200, a
+  ## popover 260, a page 450 -- `MobileStyle.motion` scales them (it is a press's); `leaving`:
+  ## two thirds of it, as what goes leaves faster than it came. 0: at once (less movement asked).
+  let base = motionMs()
+  if base <= 0: return 0
+  let ms = case k
+           of mkPress: 140
+           of mkState: 200
+           of mkPopover: 260
+           of mkPage: 450
+  result = ms * base div 140
+  if leaving: result = result * 2 div 3
+
 proc lookGap*(): int =
   ## The room between a field's label, its box and its caption (`MobileStyle.gap`: 6 design
   ## pixels in the phone looks, 4 in the 3.1 look).
@@ -422,6 +459,21 @@ proc liftedFace*(r: Rect; face: Color; radius = -1.0; sunk = false; pressed = fa
   # faint line round it, so it still shows where its shadow alone would not)
   if not dark and (nearColor(face, th.window) or lumaOfColor(face) > 205):
     roundFrame(r, rad, 1, withAlpha(th.text, if sunk: 16 else: 22), sm)
+
+proc pictureEdge*(r: Rect; radius = 0.0) =
+  ## A faint line just inside a picture (0.94), in the phone looks: black at a tenth on a light
+  ## window, white at a tenth on a dark one -- so a photo's pale sky or dark night keeps its edge
+  ## on a page of its own color. The kit's pictures have it (`pictureBox`, the file views'
+  ## thumbnails); one an app draws itself gets it from here. The 3.1 look frames its pictures.
+  if not glassLook() or r.w < dp(16) or r.h < dp(16): return
+  let c = if onDark(): withAlpha(white, 26) else: withAlpha(black, 26)
+  if radius > 0: roundFrame(r, radius, 1, c)
+  else:
+    # (four sides that don't overlap: a corner blended once, as the rest)
+    fill(rect(r.x, r.y, r.w, 1), c)
+    fill(rect(r.x, r.y + r.h - 1, r.w, 1), c)
+    fill(rect(r.x, r.y + 1, 1, r.h - 2), c)
+    fill(rect(r.x + r.w - 1, r.y + 1, 1, r.h - 2), c)
 
 var
   haloOf: Id          # (the control the focus ring came to last, and when)
@@ -637,6 +689,132 @@ proc glossShine*(f: Rect; rad: float; base: Color; dark: bool) =
     roundRectShaded(f, rad, mixColor(base, white, if dark: 0.26 else: 0.9),
                     mixColor(base, white, if dark: 0.10 else: 0.42))
     popClip()
+
+type Elevation* = enum
+  ## How far a surface stands off what it is on (`elevation`, 0.94): a control, a card, a menu
+  ## or a dialog -- a shadow in two layers, a crisp ring where it touches and a soft one round it.
+  elControl, elCard, elFloat
+
+proc elevation*(r: Rect; radius: float; level: Elevation; hollow = true; ink = Color()) =
+  ## The shadows of a surface in `r` standing `level` off what it is on, drawn before it -- in
+  ## layers, as light falls: a thin, crisp ring where it touches, then a soft layer round it
+  ## (0.94); a dark window's stronger, as shadows on dark need. `hollow`: only where they show
+  ## past an opaque surface; `ink`: their color (black; on a dark window always black).
+  if r.w <= 0 or r.h <= 0: return
+  let dark = onDark()
+  let k = if dark: 2.6 else: 1.0
+  let c = if dark or ink.a == 0: black else: ink
+  template layer(dy, blur: int; a: float) =
+    softRoundRect(rect(r.x, r.y + dy, r.w, r.h), radius, float(max(1, blur)),
+                  withAlpha(c, int(min(255.0, a * k))), hollow = hollow)
+  template contact(dy: int; a: float) =
+    # (the close, crisp layer where it touches: a thin ring a little down, its top under the
+    # surface -- what a soft shape would draw there, for next to nothing)
+    roundFrame(rect(r.x, r.y + dy, r.w, r.h), radius, float(max(1, dp(1))),
+               withAlpha(c, int(min(255.0, a * k))))
+  # (two layers, as wide as one shadow was: more of them, or wider, cost the frame more than
+  # they show)
+  case level
+  of elControl:
+    layer(dp(1) div 2 + 1, dp(2), 26)
+  of elCard:
+    contact(dp(1) div 2 + 1, 22)
+    layer(dp(3), dp(6), 20)
+  of elFloat:
+    contact(dp(1), 26)
+    layer(dp(4), dp(8), 30)
+
+var pressFx: tuple[id: Id; x, y, down, up: int; r: Rect; rad: float]
+  # (the press under a finger or the pointer: where it came, when it came and went, 0.94)
+
+proc pressLight*(r: Rect; radius: float; onLight = true) =
+  ## The newer looks' press, on the control drawn last (`ui.lastId`) -- a soft light where the
+  ## finger or the pointer came down, held while it is down, and on letting go a wave of it out
+  ## to the control's edge, as glass pressed would (0.94). The keys' press starts in its middle.
+  ## Less movement asked: the light alone, no wave. Gloss and the 3.1 look have their own.
+  if not glassLook() or glossLook() or r.w <= 0 or r.h <= 0: return
+  let id = ui.lastId
+  if id == 0: return
+  let held = ui.active == id and (ui.mouseDown or ui.spaceDown)
+  if held:
+    if pressFx.id != id or pressFx.up >= pressFx.down:
+      let byKeys = ui.spaceDown and not ui.mouseDown
+      pressFx = (id, (if byKeys: r.x + r.w div 2 else: ui.mx), (if byKeys: r.y + r.h div 2 else: ui.my),
+                 ui.now, 0, r, radius)
+    pressFx.r = r
+  elif pressFx.id == id and pressFx.up < pressFx.down:
+    pressFx.up = ui.now                      # (let go: the wave starts)
+  if pressFx.id != id: return
+  # (on a light face a faint shade -- a light would not show there -- and no wave; on a dark or
+  # colored one, light)
+  let ink = if onLight: black else: white
+  let strength = if onLight: 12.0 else: 60.0
+  pushClip(r)
+  if held:
+    let rr = float(max(r.h, min(r.w, r.h * 2))) * 0.7
+    softRoundRect(rect(pressFx.x - int(rr), pressFx.y - int(rr), int(2 * rr), int(2 * rr)), rr,
+                  rr * 1.4, withAlpha(ink, int(strength)))
+  elif pressFx.up > 0 and motionMs() > 0 and not onLight:
+    let ms = motionFor(mkPopover)
+    let t = float(ui.now - pressFx.up) / float(max(1, ms))
+    if t < 1:
+      let reach = float(max(abs(pressFx.x - r.x), abs(r.x + r.w - pressFx.x))) +
+                  float(max(abs(pressFx.y - r.y), abs(r.y + r.h - pressFx.y)))
+      let e = 1 - pow(1 - t, 1.7)
+      let rad = max(2.0, e * reach)
+      let band = max(2.0, float(dp(14)) * (1 - t * 0.4))
+      # (a soft ring: the fading edge of a round shape, its inside left out)
+      softRoundRect(rect(pressFx.x - int(rad), pressFx.y - int(rad), int(2 * rad), int(2 * rad)), rad,
+                    band, withAlpha(ink, int(strength * (1 - t))), hollow = true)
+      wakeIn(16)
+  popClip()
+
+proc pressShape*(r: Rect; pressed: bool): Rect =
+  ## A control pressed in the newer looks: a little smaller -- 96% --, as a pressed thing feels;
+  ## as it is with less movement asked, and in Gloss and the 3.1 look (0.94).
+  if not pressed or not glassLook() or glossLook() or motionMs() <= 0: return r
+  let dx = int(round(float(r.w) * 0.02))
+  let dy = int(round(float(r.h) * 0.02))
+  rect(r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy)
+
+proc rimLight*(r: Rect; radius: float) =
+  ## Glass, with a mouse: a light along a card's rim where the pointer is near it -- brightest
+  ## by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not with a
+  ## finger (no hover), not in Harmony (flat) or Gloss.
+  if not modernGlass() or ui.touch or not canHover() or r.w <= 0 or r.h <= 0: return
+  let p = point(ui.mx, ui.my)
+  let near = dp(48)
+  if p.x < r.x - near or p.x > r.x + r.w + near or p.y < r.y - near or p.y > r.y + r.h + near: return
+  let dark = onDark()
+  # (white on a dark card; on a light one -- where white would not show -- the accent's)
+  let ink = if dark: white else: accentColor()
+  for (reach, a) in [(dp(110), 30), (dp(64), 55), (dp(30), 90)]:
+    pushClip(rect(p.x - reach, p.y - reach, 2 * reach, 2 * reach))
+    roundFrame(r, radius, float(max(1, dp(1))) * 1.25, withAlpha(ink, if dark: a else: a * 2 div 3))
+    popClip()
+
+proc tabularWidth*(s: string; st = TextStyle()): int =
+  ## How wide `s` is with its digits all as wide as the widest (`drawTabular`).
+  var dw = 0
+  for d in "0123456789": dw = max(dw, textWidth($d, st))
+  for c in s:
+    result += (if c in {'0'..'9'}: dw else: textWidth($c, st))
+
+proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle()) =
+  ## `s` with its digits all as wide as the widest, each in the middle of its place -- a count, a
+  ## time, a percentage that changes as it is looked at does not shift what is beside it (0.94).
+  var dw = 0
+  for d in "0123456789": dw = max(dw, textWidth($d, st))
+  var cx = x
+  for ch in s:
+    let g = $ch
+    let w = textWidth(g, st)
+    if ch in {'0'..'9'}:
+      text(cx + (dw - w) div 2, y, g, c, st)
+      cx += dw
+    else:
+      text(cx, y, g, c, st)
+      cx += w
 
 proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Color(); shadow = true) =
   ## A surface of frosted glass in `r` (the Glass look): a soft shadow under it, a hairline round
@@ -1034,16 +1212,14 @@ proc glassTrack*(r: Rect) =
 proc softShadow*(r: Rect; radius: float; depth = 4) =
   ## Glass: the soft shadow of a surface floating over the window -- a menu, a dropped list, a
   ## dialog -- under `r`, `depth` pixels wide; drawn before the surface. (Gloss: deeper.)
-  let dark = onDark()
   if flatLook():
     # (Harmony: no shadow -- a hairline round it, all it takes to stand off what is under it)
     roundFrame(inset(r, -1), radius + 1, 1, lookHair())
     return
   let depth = if glossLook(): depth + 2 else: depth
-  # (0.93: one shape whose edge fades -- `softRoundRect` --, a little down, where rings of fainter
-  # outlines were; a frosted surface does not blur its own shadow: it covers the middle)
-  softRoundRect(rect(r.x, r.y + max(1, depth div 2), r.w, r.h), radius, float(2 * depth + 2),
-                withAlpha(black, if dark: 110 else: 40), hollow = true)
+  # (shadows in layers whose edges fade, 0.94 -- one shape each, only where they show past the
+  # surface: a frosted one does not blur its own shadow)
+  elevation(r, radius, if depth >= 3: elFloat else: elCard)
 
 proc glassPlate*(r: Rect; radius: float; back = th.field; lift = 3) =
   ## Glass: a card standing over the window -- a group of rows, a floating tab bar, a pill of a
@@ -1056,15 +1232,13 @@ proc glassPlate*(r: Rect; radius: float; back = th.field; lift = 3) =
     roundRect(r, rr, back, sm)
     if nearColor(back, th.window): roundFrame(r, rr, 1, lookHair(), sm)
     return
-  let dark = onDark()
-  let tint = if dark: black else: color(34, 64, 128)
-  # (0.93: a soft shadow round it -- one shape, faintly blue on a light window -- and the
-  # surface's own, `liftedFace`: no line round it)
+  # (its shadows in layers, faintly blue on a light window -- 0.94 -- and the surface's own,
+  # `liftedFace`: no line round it)
+  let (rr, _) = smoothShape(r, radius)
   if lift > 0:
-    let (rr, _) = smoothShape(r, radius)
-    softRoundRect(rect(r.x, r.y + max(1, lift div 2), r.w, r.h), rr, float(2 * lift + 2),
-                  withAlpha(tint, if dark: 80 else: 26), hollow = true)
+    elevation(r, rr, if lift >= 6: elFloat else: elCard, ink = color(34, 64, 128))
   liftedFace(r, back, radius, shade = false)
+  rimLight(r, rr)
 
 proc glassBlue*(r: Rect; radius: float; pressed = false; c = Color(); glow = true) =
   ## Glass: a vivid face in the highlight (or `c`) -- the chosen row, the default button, the
@@ -1771,6 +1945,14 @@ proc frostedFace*(r: Rect; back: Color; corner = 0.0): bool {.discardable.} =
   backdropBlur(r, dp(16), withAlpha(back, int(frostAlpha())), corner)
   true
 
+proc pillRadius*(inMenu = false): float =
+  ## The corners of a row's pill in the newer looks -- the chosen row's, the one under the
+  ## pointer -- in a menu (`inMenu`) or a list: its box's corners less the room round the pill,
+  ## so the two curves run side by side, concentric (0.94: they were rounder than their box).
+  let outer = if inMenu: (if glassFx(): dp(12) else: dp(8))
+              elif flatLook(): dp(12) else: dp(10)
+  float(max(dp(2), outer - dp(3)))
+
 proc selectFill*(r: Rect; glow = false) =
   ## The highlight behind a chosen row -- a menu's item, a list's, an open menu's title: the
   ## scheme's highlight color (Glass: a rounded pill of it, a little in from the row's ends;
@@ -1784,14 +1966,13 @@ proc selectFill*(r: Rect; glow = false) =
     # (lit from above: lighter at its top; Harmony's one color)
     let p = rect(r.x + dp(3), r.y + 1, r.w - 2 * dp(3), r.h - 2)
     if p.w > 0 and p.h > 0:
-      if flatLook():
-        let (rr, sm) = smoothShape(p, float(min(dp(8), p.h div 2)))
-        roundRect(p, rr, th.select, sm)
+      # (its corners its box's less the room round it: `pillRadius`)
+      let rr = min(pillRadius(glow), float(p.h) / 2)
+      if flatLook(): roundRect(p, rr, th.select)
       else:
-        let (rr, sm) = smoothShape(p, float(min(dp(8), p.h div 2)))
         if glow and not onMaterialNow():
           softRoundRect(rect(p.x, p.y + dp(1), p.w, p.h), rr, float(dp(8)), withAlpha(th.select, 80))
-        roundRectShaded(p, rr, mixColor(th.select, white, 0.16), mixColor(th.select, black, 0.06), sm)
+        roundRectShaded(p, rr, mixColor(th.select, white, 0.16), mixColor(th.select, black, 0.06))
     return
   fill(r, th.select)
 
@@ -1842,6 +2023,8 @@ proc buttonFace*(r: Rect; pressed: bool; t = 1; rounded = true; bevel = 2;
       roundFrame(inset(r, 1), max(0.0, rad - 1), 2, withAlpha(accentColor(), 170))
     return
   if glassLook():
+    # (0.94: pressed, a little smaller; the light of the press where it came down)
+    let r = pressShape(r, pressed)
     if primary and (modernGlass() or flatLook()):
       # (Glass's default button: the highlight's blue, glowing, its label white -- as Gloss's
       # is blue; Harmony's the highlight, flat)
@@ -1851,6 +2034,8 @@ proc buttonFace*(r: Rect; pressed: bool; t = 1; rounded = true; bevel = 2;
       glassFace(inset(r, 1), pressed, hot, ring = withAlpha(accentColor(), 200))
     else:
       glassFace(r, pressed, hot)
+    pressLight(r, glassRadius(r), lumaOfColor(if primary and (modernGlass() or flatLook()): accentColor()
+                                              else: th.face) > 170)
     return
   var b = r
   if t >= 2 and r.w > 6 and r.h > 6:
@@ -2428,6 +2613,10 @@ proc tooltip*(text: string) =
   ## Show `text` when the mouse rests on the widget drawn last (never after
   ## a finger was lifted there).
   if text.len > 0 and canInput() and canHover() and mouseIn(ui.lastRect): ui.tip = text
+  if text.len > 0 and ui.lastId != 0 and ui.lastId == ui.focus and ui.focusCues and canInput():
+    # (the keys brought the focus here: its tip shows under it, as the mouse's would, 0.94)
+    ui.keyTip = text
+    ui.keyTipRect = ui.lastRect
   if text.len > 0: noteTipHelp(text)
   if accessOn: accessTip(text)
 
@@ -3103,7 +3292,7 @@ proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}
     result = true
   let b = rect(r.x, r.y + (r.h - bs) div 2, bs, bs)
   # (the phone looks: the tick comes and goes over a short movement, 0.93)
-  let mk = if glassLook() and motionMs() > 0: animatedAt(id + 0x5143, if v: 1.0 else: 0.0, motionMs()) else: -1.0
+  let mk = if glassLook() and motionMs() > 0: animatedAt(id + 0x5143, if v: 1.0 else: 0.0, motionFor(mkState)) else: -1.0
   checkBox(b, v, hit.down, enabled, hot = enabled and hit.showsHover, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
   drawLabel(r.x + bs + dp(6), y0, label, if enabled: th.text else: th.gray)
@@ -3143,7 +3332,7 @@ proc checkbox*(label: string; v: var CheckState; enabled = true): bool {.discard
     result = true
   let b = rect(r.x, r.y + (r.h - bs) div 2, bs, bs)
   let mk = if glassLook() and motionMs() > 0 and v != csMixed:
-             animatedAt(id + 0x5143, if v == csOn: 1.0 else: 0.0, motionMs())
+             animatedAt(id + 0x5143, if v == csOn: 1.0 else: 0.0, motionFor(mkState))
            else: -1.0
   checkBox(b, v == csOn, hit.down, enabled, hot = enabled and hit.showsHover, mixed = v == csMixed, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
@@ -3251,7 +3440,7 @@ proc radio*(label: string; v: var int; value: int;
              else: base
     roundRect(whole, float(dp(4)), mixColor(bg, th.shadow, if on: 0.7 else: 0.5))
     roundRect(inset(whole, 1), float(dp(3)), bg)
-  let mk = if glassLook() and motionMs() > 0: animatedAt(id + 0x5144, if v == value: 1.0 else: 0.0, motionMs())
+  let mk = if glassLook() and motionMs() > 0: animatedAt(id + 0x5144, if v == value: 1.0 else: 0.0, motionFor(mkState))
            else: -1.0
   radioDisc(r.x, r.y + (r.h - d) div 2, d, v == value, hit.down, enabled, hot = enabled and hit.showsHover, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
@@ -4528,7 +4717,7 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
     if i != sel and enabled and hovered(ir):
       if glass:
         let p = rect(ir.x + dp(3), ir.y + 1, ir.w - 2 * dp(3), ir.h - 2)
-        roundRect(p, float(min(dp(6), p.h div 2)), hoverColor())
+        roundRect(p, min(pillRadius(), float(p.h) / 2), hoverColor())   # (as the chosen one's)
       else: fill(ir, hoverColor())
     if i == sel:
       if glass:
@@ -5035,16 +5224,17 @@ proc progress*(value: float; w = 0; showText = true) =
     numBuf.addInt int(f * 100.0 + 0.5)
     numBuf.add '%'
     template s: untyped = numBuf
-    let tx = r.x + (r.w - textWidth(s)) div 2
+    # (its digits all as wide: as it climbs, "9%" to "10%" does not jump about -- 0.94)
+    let tx = r.x + (r.w - tabularWidth(s)) div 2
     let ty = r.y + (r.h - FontH) div 2
     pushClip(rect(done.x + done.w, inner.y, inner.w - done.w, inner.h))
-    text(tx, ty, s, th.select)
+    drawTabular(tx, ty, s, th.select)
     popClip()
     pushClip(done)
     if glossLook():
       # (Gloss: on the striped bar, the label pressed in: a darker line under it)
-      text(tx, ty - 1, s, withAlpha(black, 110))
-    text(tx, ty, s, th.selectText)
+      drawTabular(tx, ty - 1, s, withAlpha(black, 110))
+    drawTabular(tx, ty, s, th.selectText)
     popClip()
 
 type SumReader = object

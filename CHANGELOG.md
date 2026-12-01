@@ -1,5 +1,54 @@
 # Changes
 
+## 0.94.0
+
+- **The desktop audit** (docs/desktop-audit.md): 32 scripted probes of the mouse, the keys, the
+  menus, the windows in the app, the focus, the tooltips and the names a screen reader reads,
+  in every look (`tests/audit_desktop.nim`), each finding with how to see it again; what could
+  not be tested here said plainly. Its fixes:
+  - **The focus goes to the neighbour** when the control the keys brought it to goes -- a row
+    deleted, a button taken away --: to the one that took its place, else the one before it; no
+    more lost. A grayed one keeps it (Tab goes on from its place), and with the mouse it stays
+    where it was, so Space and Enter stay the app's.
+  - **A button that is an icon alone is named** by its glyph for a screen reader -- the floppy
+    "Save", the folder "Folder open" (`glyphName`, from `nerdIconNames`); a debug build writes
+    each button it still can't name, once, with where it is. A tip or `accessName` still wins.
+  - **Esc puts a tooltip away** (WCAG 1.4.13) -- the key is the tip's: the dialog under it stays
+    --, until the pointer rests on another; **the keys show a tip** too: the control Tab brought
+    the focus to shows its tooltip under it, as the mouse's would.
+  - **Shapes that fit**: a list's, a grid's, a tree's and a menu's pill has its box's corners
+    less the room round it (`pillRadius`), the curves side by side; the tooltip rounded with a
+    soft shadow in the newer looks; `quantity` and the wheel picker take the look's focus ring,
+    not one of their own.
+- **What makes a look feel right** (the newer looks; the 3.1 look and Gloss keep their own):
+  - **A press**: a control 96% of its size while pressed (`pressShape`), and a soft light where
+    the finger or the pointer came down, a wave of it out to the edge on letting go on a dark or
+    colored face (`pressLight`) -- the keys' press from the middle. None with less movement asked.
+  - **Movement by what it is for** (`motionFor`): a press 140 ms, a state 200, a popover 260, a
+    page 450 -- what goes leaving in two thirds of the time it came in; `MobileStyle.motion`
+    scales them all.
+  - **Shadows in layers** (`elevation`: a control, a card, a menu or a dialog): a thin, crisp
+    ring where it touches, then a soft layer round it, as light falls -- stronger on a dark
+    window, and costing about what one shadow did (docs/benchmarks.md). Glass's cards catch the
+    pointer's light along their rim (`rimLight`).
+  - **Digits as wide as each other** where a number changes as it is looked at -- the progress
+    bar's percentage (in every look), `quantity`'s count -- so what is beside it doesn't shift
+    (`drawTabular`, `tabularWidth`).
+  - **A picture's edge**: a faint line just inside it, black on light and white on dark, so a
+    pale photo doesn't run into a white page (`pictureEdge`; `pictureBox` and the file views'
+    thumbnails have it).
+- **A form's checks** (`inputField(check = ..., required = true)`): what is wrong said under the
+  box once it is left, then at every change, gone as soon as it is right -- not while the first
+  characters go in; a required box's label with a star, "Required" when left empty; the message
+  said to a screen reader as it comes. `checkFields()` -- on Save -- shows every box's at once.
+- **A list's row moved without dragging**: `editRow`'s menu -- a right click, a long press, the
+  menu key -- has Move Up, Move Down, Move to Top and Move to Bottom.
+- **The design check** (docs/hig.md, "Before you keep a choice") and **which chart for which
+  question** (docs/hig.md, "Charts"); the skill has both.
+- The tour (`tests/drive/run.sh`) finds a control a screen reader can't name on every page, and
+  two tap targets closer than 8 design pixels on the phone's.
+- Retro Music 2.2.3 (the press, the shadows, the focus), the Gallery 0.94.0.
+
 ## 0.93.0
 
 - **The phone looks drawn with shadows, not lines** (Glass, Gloss, Harmony), every control: a

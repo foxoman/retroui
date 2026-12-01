@@ -745,5 +745,12 @@ const toolkitArabic* = [
   ("Moved $1 back to position $2 of $3.", "أُعيد $1 إلى الموضع $2 من $3."),
   ("Drop files here or browse", "أفلِت الملفات هنا أو تصفّحها"),
   ("Release to drop", "أفلِتها هنا"),
+  # (0.94: a row moved without dragging; a field that must be filled)
+  ("Move Up", "نقل لأعلى"),
+  ("Move Down", "نقل لأسفل"),
+  ("Move to Top", "نقل إلى الأول"),
+  ("Move to Bottom", "نقل إلى الأخير"),
+  ("Required", "مطلوب"),
+  ("required", "مطلوب"),
 ]
   ## The toolkit's words in Arabic: (English key, Arabic), for `setUiLanguage`.

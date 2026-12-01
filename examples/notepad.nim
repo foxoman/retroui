@@ -181,6 +181,7 @@ app "Notepad", 620, 420:
   let fe = findBar(finder)
   if fe.next: findNext()
   if fe.prev: findNext(backwards = true)
+  accessName(docName())        # (what a screen reader calls the text: its file)
   editArea text, lines = -1
   editorId = ui.lastId
 

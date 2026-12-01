@@ -27,7 +27,10 @@
 ## control smaller than --min-dp design pixels (28: under the kit's own
 ## finger sizes, 31 to 35; Apple asks 44, Google 48: `--min-dp 44`), what
 ## shows only with the mouse over a control (a finger has no hover), and a
-## control whose right click opens a menu where a long press does not.
+## control whose right click opens a menu where a long press does not, and two targets
+## closer than 8 design pixels (0.94). On every page, with or without --touch, a control a
+## screen reader cannot name -- a button that is an icon alone, a box with no label -- is a
+## finding too.
 ## --keyboard taps a text box: the on-screen keyboard comes, the box is
 ## above it, and it goes when the focus leaves the box.
 ##
@@ -193,6 +196,17 @@ proc letters(t: var Tour; nodes: JsonNode) =
                   taken[k] & "\" and \"" & name & "\"")
     else: taken[k] = name
 
+proc namesCheck(t: var Tour; nodes: JsonNode; page: string) =
+  ## (what a screen reader cannot name, 0.94: a button that is an icon alone with no tip, a box to
+  ## type in with no label -- found on every page)
+  for n in nodes:
+    let role = n{"role"}.getStr
+    if role notin ["button", "toggleButton", "checkBox", "radioButton", "textField", "textArea",
+                   "comboBox", "spinButton", "slider"]: continue
+    if n{"name"}.getStr.strip.len == 0 and n{"w"}.getInt > 0 and n{"h"}.getInt > 0:
+      t.finding(t.name & ": " & page & ": a " & role & " with no name at " & $n{"x"}.getInt & "," &
+                $n{"y"}.getInt & " -- a screen reader says nothing for it")
+
 proc tabWalk(t: var Tour; page: string) =
   ## (Tab through the page: every stop reached once, the focus never stuck)
   let tree = t.cmd("tree")
@@ -200,6 +214,7 @@ proc tabWalk(t: var Tour; page: string) =
   var dialog = false
   let nodes = tree["nodes"]
   t.letters(nodes)
+  t.namesCheck(nodes, page)
   proc inside(n: JsonNode): bool =
     ## (in a list, a grid, a tree, a menu bar: reached with the arrows, not
     ## Tab; a tool bar's run of buttons is one stop, its lit button)
@@ -336,6 +351,21 @@ proc touchWalk(t: var Tour; page: string) =
     if min(dw, dh) < t.minDp and role notin ["menuItem"]:
       t.finding(t.name & ": " & desc(n) & " is " & $int(dw + 0.5) & " x " & $int(dh + 0.5) &
                 " dp, small for a finger (under " & $int(t.minDp) & ")")
+  # 1b. room between them: two targets a finger tells apart -- 8 design pixels at the least
+  # between those side by side or one over the other (0.94)
+  for i in 0 ..< targets.len:
+    for j in i + 1 ..< targets.len:
+      let (a, b) = (targets[i], targets[j])
+      let (ax, ay, aw, ah) = (a{"x"}.getInt, a{"y"}.getInt, a{"w"}.getInt, a{"h"}.getInt)
+      let (bx, by, bw, bh) = (b{"x"}.getInt, b{"y"}.getInt, b{"w"}.getInt, b{"h"}.getInt)
+      let gapX = max(bx - (ax + aw), ax - (bx + bw))
+      let gapY = max(by - (ay + ah), ay - (by + bh))
+      let sideBySide = gapX >= 0 and gapY < 0
+      let stacked = gapY >= 0 and gapX < 0
+      let gap = if sideBySide: gapX elif stacked: gapY else: -1
+      if gap >= 0 and float(gap) / k < 8 and float(gap) / k >= 0.5:
+        t.finding(t.name & ": " & desc(a) & " and " & desc(b) & " are " & $int(float(gap) / k + 0.5) &
+                  " dp apart, close for a finger (under 8)")
   # 2. nothing only under the mouse: over each, what more is there
   var tried = 0
   for n in targets & rows:

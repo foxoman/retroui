@@ -1201,7 +1201,8 @@ inputField("Password", formPass, caption = "8 letters or more", icon = nfLock,
 
 ```nim
 proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = "";
-                 hint = ""; password = false; enabled = true; w = 0): bool {.discardable.}
+                 hint = ""; password = false; enabled = true; w = 0;
+                 check: proc (s: string): string = nil; required = false): bool {.discardable.}
 ```
 
 A text box with what goes with it, as phones draw a form's field (0.93): its `label` over
@@ -1211,6 +1212,12 @@ right (the box ringed in red). The label and the caption start where the icon do
 little room between them and the box (`lookGap`); `password`: dots, and an eye at its end
 to show what is typed. True when the text changed. In the phone looks the box is a capsule
 drawn with shadows, its ring outside it while it has the keys; in the 3.1 look a sunk box.
+
+`check` says what is wrong with what is typed ("" nothing), as forms should (0.94): not
+while the first characters go in, but once the box is left; from then on at every change,
+so the message goes as soon as it is put right. `required`: the label marked with a star,
+and left empty "Required". A screen reader hears the message when it comes. An empty box
+left is not wrong yet; `checkFields()` -- on Save -- shows every message.
 
 ```nim
 proc quietInk*(bg = Color()): Color
@@ -1316,6 +1323,145 @@ proc noteEdgeDrag*()
 A drag of the control's own -- a row moved by its grip, a card dragged on a board -- is on
 this frame: a scrolling area under it scrolls as the pointer nears its top or its foot, as
 it does for `startDrag`'s.
+
+## A form's checks: checkFields
+
+What is wrong with a field, said where it is (0.94). `inputField(check = ...)` says it for what is typed -- not while the first characters go in, but once the box is left, then at every change, gone as soon as it is right; `required = true` puts a star by the label and says "Required" when it is left empty. A screen reader hears each message as it comes. `checkFields()` -- the form's Save pressed -- shows every box's message at once, the boxes not visited yet too, what was typed kept as it is. Save is never grayed: pressed, it says what is wrong.
+
+| Glass | Harmony, dark |
+|---|---|
+| ![A form's checks: checkFields: Glass](../controls/formchecks-glass.png) | ![A form's checks: checkFields: Harmony, dark](../controls/formchecks-harmony-dark.png) |
+
+| Classic |
+|---|
+| ![A form's checks: checkFields: Classic](../controls/formchecks-classic.png) |
+
+```nim
+var chkName = ""
+var chkPhone = "968"
+
+inputField("Name", chkName, icon = nfUser, required = true)
+inputField("Phone", chkPhone, caption = "8 digits", icon = nfPhone, check = proc (
+    s: string): string =
+  if s.len != 8:
+    "8 digits, please"
+  else:
+    ""
+  )
+if button("Save", isDefault = true):
+  checkFields()
+checkFields()
+```
+
+**API**
+
+```nim
+proc checkFields*()
+```
+
+Every `inputField` with a `check` or `required` shows what is wrong now, those not yet left
+too -- the form's Save pressed (0.94): its errors in their places, the rest kept as typed.
+
+## A press, shadows in layers, digits as wide: the newer looks' feel
+
+What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.
+
+| Glass | Glass, dark |
+|---|---|
+| ![A press, shadows in layers, digits as wide: the newer looks' feel: Glass](../controls/feel-glass.png) | ![A press, shadows in layers, digits as wide: the newer looks' feel: Glass, dark](../controls/feel-glass-dark.png) |
+
+| Harmony |
+|---|
+| ![A press, shadows in layers, digits as wide: the newer looks' feel: Harmony](../controls/feel-harmony.png) |
+
+```nim
+var feelCount = 12
+
+let card = place(0, dp(64), fill = true)
+elevation(card, 18, elCard)
+roundRect(card, 18, ui.theme.field, smoothCorners)
+text(card.x + dp(16), card.y + dp(12), "Mornings", ui.theme.fieldText, true)
+drawTabular(card.x + dp(16), card.y + dp(12) + FontH + dp(4), "1,280 steps",
+            quietInk(ui.theme.field))
+let pic = rect(card.x + card.w - dp(56), card.y + dp(8), dp(48), dp(48))
+roundRectShaded(pic, 10, color(214, 232, 250), color(252, 252, 255))
+pictureEdge(pic, 10)
+progress(0.42)
+quantity(feelCount, 0, 99)
+```
+
+**API**
+
+```nim
+proc elevation*(r: Rect; radius: float; level: Elevation; hollow = true; ink = Color())
+```
+
+The shadows of a surface in `r` standing `level` off what it is on, drawn before it -- in
+layers, as light falls: a thin, crisp ring where it touches, then a soft layer round it
+(0.94); a dark window's stronger, as shadows on dark need. `hollow`: only where they show
+past an opaque surface; `ink`: their color (black; on a dark window always black).
+
+```nim
+proc rimLight*(r: Rect; radius: float)
+```
+
+Glass, with a mouse: a light along a card's rim where the pointer is near it -- brightest
+by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not with a
+finger (no hover), not in Harmony (flat) or Gloss.
+
+```nim
+proc pressShape*(r: Rect; pressed: bool): Rect
+```
+
+A control pressed in the newer looks: a little smaller -- 96% --, as a pressed thing feels;
+as it is with less movement asked, and in Gloss and the 3.1 look (0.94).
+
+```nim
+proc pressLight*(r: Rect; radius: float; onLight = true)
+```
+
+The newer looks' press, on the control drawn last (`ui.lastId`) -- a soft light where the
+finger or the pointer came down, held while it is down, and on letting go a wave of it out
+to the control's edge, as glass pressed would (0.94). The keys' press starts in its middle.
+Less movement asked: the light alone, no wave. Gloss and the 3.1 look have their own.
+
+```nim
+proc motionFor*(k: MotionKind; leaving = false): int
+```
+
+How long a movement of kind `k` takes in the phone looks, ms: a press 140, a state 200, a
+popover 260, a page 450 -- `MobileStyle.motion` scales them (it is a press's); `leaving`:
+two thirds of it, as what goes leaves faster than it came. 0: at once (less movement asked).
+
+```nim
+proc pillRadius*(inMenu = false): float
+```
+
+The corners of a row's pill in the newer looks -- the chosen row's, the one under the
+pointer -- in a menu (`inMenu`) or a list: its box's corners less the room round the pill,
+so the two curves run side by side, concentric (0.94: they were rounder than their box).
+
+```nim
+proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle())
+```
+
+`s` with its digits all as wide as the widest, each in the middle of its place -- a count, a
+time, a percentage that changes as it is looked at does not shift what is beside it (0.94).
+
+```nim
+proc tabularWidth*(s: string; st = TextStyle()): int
+```
+
+How wide `s` is with its digits all as wide as the widest (`drawTabular`).
+
+```nim
+proc pictureEdge*(r: Rect; radius = 0.0)
+```
+
+A faint line just inside a picture (0.94), in the phone looks: black at a tenth on a light
+window, white at a tenth on a dark one -- so a photo's pale sky or dark night keeps its edge
+on a page of its own color. The kit's pictures have it (`pictureBox`, the file views'
+thumbnails); one an app draws itself gets it from here. The 3.1 look frames its pictures.
 
 ## searchBar
 

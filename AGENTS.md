@@ -472,6 +472,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   A page added to the docs is in it by itself when the contents link it (the
   guide's from `docs/controls.md`, the lessons' from `tutorials/README.md`);
   another page of the repository goes into its `Pages`.
+- `docs/desktop-audit.md` -- the desktop audit (0.94): what was checked of the mouse, the keys,
+  the menus, the windows in the app, the focus, the tooltips and the names, how
+  (`tests/audit_desktop.nim`, 32 probes, PASS or FINDING with a repro), each finding with its
+  priority, cost, fix and test, what is kept on purpose, and what was not tested. A change to
+  how the kit takes the keys or the mouse runs the probes again (`nim c -r
+  tests/audit_desktop.nim`: no findings) and keeps the page true.
 - `docs/hig.md` -- the Retro UI Interface Guidelines: how an app behaves on
   the desktop (Classic and Windows 95's additions) and on the phone (Gloss),
   and the glass of both; each rule says what the kit does by itself and the
@@ -1307,7 +1313,14 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   that changes over a movement asks `motionMs()` (0: at once). A
   scheme the user or the system changes cross-fades (`fadeToTheme`);
   `ui.theme = t` stays at once, so tests and pictures that set it are
-  exact.
+  exact. A new control of the newer looks (0.94) times its movement by
+  `motionFor(kind)`, not a number of its own; draws its shadows with
+  `elevation`, a press with `pressShape` and `pressLight`, a pill in a
+  box with `pillRadius`, a changing number with `drawTabular`, a picture
+  with `pictureEdge`. A control that takes the focus keeps the audit's
+  rules (docs/desktop-audit.md): a name (a tip on an icon alone), its
+  tooltip for the keys too (`ui.keyTip`), the look's ring (`focusHalo`),
+  never its own.
 - **Agents:** a control whose use an AI agent must not do alone (delete,
   pay, send) is marked `agentConfirm` in the kit's own apps and examples
   too; a value never to be read, `agentSecret`; the driver honours them

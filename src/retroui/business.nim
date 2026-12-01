@@ -1162,7 +1162,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       else: fill(rect(area.x, y, rowW, rowH), if enabled: th.select else: th.gray)
     elif enabled and not editing and hovered(rect(area.x, y, area.w, rowH)):
       if glass: roundRect(rect(area.x + dp(3), y, max(rowW, area.w) - dp(6), rowH),
-                          float(min(dp(6), rowH div 2)), hoverColor())
+                          min(pillRadius(), float(rowH) / 2), hoverColor())
       else: fill(rect(area.x, y, rowW, rowH), hoverColor())
     let fg = if selected: th.selectText elif enabled: th.fieldText else: th.gray
     if rhW > 0:
@@ -1608,7 +1608,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
       let row = rect(a.x + dp(3), y, a.w - dp(6), rh)
       if selected: selectFill(row)
       elif tc.enabled and hovered(rect(a.x, y, a.w, rh)):
-        roundRect(row, float(min(dp(6), rh div 2)), hoverColor())
+        roundRect(row, min(pillRadius(), float(rh) / 2), hoverColor())
       let ink = if selected and tc.enabled: th.selectText elif tc.enabled: th.fieldText else: th.gray
       if not leaf and hasKids:
         let cx = float(b.x + b.w div 2)

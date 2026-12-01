@@ -151,8 +151,16 @@ proc badInk(): Color =
     k += 0.05
     result = mixColor(a, toward, k)
 
+var fieldsCheckedAt = -9
+
+proc checkFields*() =
+  ## Every `inputField` with a `check` or `required` shows what is wrong now, those not yet left
+  ## too -- the form's Save pressed (0.94): its errors in their places, the rest kept as typed.
+  fieldsCheckedAt = ui.frameNo
+
 proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = "";
-                 hint = ""; password = false; enabled = true; w = 0): bool {.discardable.} =
+                 hint = ""; password = false; enabled = true; w = 0;
+                 check: proc (s: string): string = nil; required = false): bool {.discardable.} =
   ## A text box with what goes with it, as phones draw a form's field (0.93): its `label` over
   ## it, an `icon` (a glyph: `nfEnvelope`...) in its start, a `caption` under it -- a hint of what to
   ## type, in quieter words -- and `error` in the caption's place when what is typed is not
@@ -160,12 +168,32 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   ## little room between them and the box (`lookGap`); `password`: dots, and an eye at its end
   ## to show what is typed. True when the text changed. In the phone looks the box is a capsule
   ## drawn with shadows, its ring outside it while it has the keys; in the 3.1 look a sunk box.
+  ##
+  ## `check` says what is wrong with what is typed ("" nothing), as forms should (0.94): not
+  ## while the first characters go in, but once the box is left; from then on at every change,
+  ## so the message goes as soon as it is put right. `required`: the label marked with a star,
+  ## and left empty "Required". A screen reader hears the message when it comes. An empty box
+  ## left is not wrong yet; `checkFields()` -- on Save -- shows every message.
   let id = idOf(s, "inputfield:" & label)
   let g = lookGap()
   let gl = glassLook() and not glossLook()
   let lst = style(size = 0.92)
   let cst = style(size = 0.86)
   let lh = if label.len > 0: lineHeight(lst) else: 0
+  # (its own check: once the box has been left, then at every change -- 0.94)
+  var vst = state(id + 12)             # (aux: left once; aux2: the message said)
+  # (left with something typed in it -- an empty one is not wrong yet --, or the form saved)
+  if ui.focus != id and vst.anchor == 1 and enabled and s.len > 0: vst.aux = 1
+  if fieldsCheckedAt >= ui.frameNo - 1: vst.aux = 1
+  vst.anchor = ord(ui.focus == id)
+  var why = error
+  if why.len == 0 and vst.aux == 1:
+    if required and s.strip.len == 0: why = tr("Required")
+    elif check != nil: why = check(s)
+  if accessOn and why.len > 0 and vst.aux2 == 0: accessAnnounce(tr(label) & ": " & why)
+  vst.aux2 = ord(why.len > 0)
+  state(id + 12) = vst
+  let error = why
   let note = if error.len > 0: error else: caption
   let ch = if note.len > 0: lineHeight(cst) else: 0
   let total = lh + (if lh > 0: g else: 0) + EditH + (if ch > 0: g + ch else: 0)
@@ -180,8 +208,10 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   let shown = password and st.aux2 == 1
   # the label
   if lh > 0:
-    text(whole.x + (if gl or icon.len > 0: indent else: 0), whole.y, tr(label),
-         if enabled: ui.theme.text else: ui.theme.gray, lst)
+    let lx = whole.x + (if gl or icon.len > 0: indent else: 0)
+    text(lx, whole.y, tr(label), if enabled: ui.theme.text else: ui.theme.gray, lst)
+    if required:
+      text(lx + textWidth(tr(label), lst) + dp(2), whole.y, "*", badInk(), lst)
   # the box
   let focused = enabled and ui.focus == id
   let bad = error.len > 0 and enabled
@@ -201,7 +231,7 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   let vy = max(1, fr.h div 10)
   let er = rect(tx - 3, fr.y + vy, fr.x + fr.w - tw - (if tw > 0: 0 else: max(dp(3), indent)) - (tx - 3),
                 fr.h - 2 * vy)
-  if accessOn: accessNameOr(tr(label))
+  if accessOn: accessNameOr(tr(label) & (if required: ", " & tr("required") else: ""))
   if password: textKeyboard(kbPassword)
   result = editAt(id, s, er, false, password and not shown, enabled, frameless = true)
   if hint.len > 0 and s.len == 0:
@@ -1005,7 +1035,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       # chosen, a faint face and no line. Chosen and let go over a short movement.)
       let a = accentColor()
       let dark = lumaOfColor(th.window) < 128
-      let t = if motionMs() > 0: animatedAt(id + 0x5145, if on: 1.0 else: 0.0, motionMs())
+      let t = if motionMs() > 0: animatedAt(id + 0x5145, if on: 1.0 else: 0.0, motionFor(mkState))
               elif on: 1.0 else: 0.0
       let rad = float(h) / 2
       let lw = float(max(1, dp(1)))

@@ -184,6 +184,15 @@ corner. `fadeToTheme(t)` sets a scheme with its colors cross-fading over `themeF
 at once) -- as the Appearance settings and the system's light or dark do; `ui.theme = t` is at
 once.
 
+What makes a control of your own feel as the kit's do (0.94), in the newer looks: draw its
+shadows with `elevation(r, radius, elCard)` (in layers, as light falls; `elControl` for a button,
+`elFloat` for what floats over the page), then its face in `pressShape(r, pressed)` -- 96% of it
+while pressed --, then `pressLight(r, radius, onLight)`: a soft light where the press came. Time
+its movements by what they are (`motionFor(mkState)`: a check, a switch; `mkPopover`, `mkPage`),
+so `MobileStyle.motion` scales yours with the kit's. A pill inside a rounded box takes
+`pillRadius()`, a number that changes as it is looked at `drawTabular`, a picture
+`pictureEdge(r)`. Each does nothing in the 3.1 look, and none moves with less movement asked.
+
 ## 2. Put controls together
 
 A proc that draws controls is a control. It takes its values as `var`

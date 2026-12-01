@@ -35,7 +35,8 @@ const
            ("Interface Guidelines", "docs/hig.md"), ("A Look of Your Own", "docs/customizing.md"),
            ("The System's Features", "docs/system.md"), ("Retro Designer", "docs/designer.md"),
            ("The Examples", "examples/README.md"), ("Building", "BUILDING.md"),
-           ("Speed and Memory", "docs/benchmarks.md"), ("What's New", News)]
+           ("The Desktop Audit", "docs/desktop-audit.md"), ("Speed and Memory", "docs/benchmarks.md"),
+           ("What's New", News)]
     ## (the pages of the tree but the guide's and the lessons')
 
 proc root(): string =

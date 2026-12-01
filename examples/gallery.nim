@@ -2019,6 +2019,9 @@ var
   phServer = 0
   phAt: Rect
   phNote = "Swipe a row to the left (or drag it with the mouse) for its actions."
+  phName = ""
+  phEmail = "sultan@"
+  phCode = ""
   phMail = @[("Al Noor Trading", "Invoice 1042, paid"), ("Sohar Port", "Shipment at the gate"),
              ("Nizwa Dates", "Order for the fair"), ("Salalah Frankincense", "Samples sent")]
 
@@ -2069,6 +2072,19 @@ proc phonePage() =
         label "C&ups:"
         quantity(phCups, 1, 12, label = "Cups")
       pageDots(phPage, 5)
+    group "inputField, codeInput, dropZone":
+      # (a form's fields: what is wrong said once a box is left; Save shows every box's)
+      inputField("Name", phName, icon = nfUser, required = true)
+      inputField("Email", phEmail, caption = "We never share it", icon = nfEnvelope,
+                 check = proc (s: string): string =
+                   (if '@' notin s or '.' notin s.split('@')[^1]: "An address like name@example.com" else: ""))
+      codeInput(phCode, 6)
+      if button("&Save", isDefault = true):
+        checkFields()
+        status = if phName.len > 0 and phCode.len == 6: "Saved" else: "Some boxes need a look"
+      let dz = dropZone(hint = "PNG, JPG or PDF")
+      if dz.files.len > 0: status = $dz.files.len & " file(s) dropped"
+      if dz.browse: status = "Browse for a file"
     group "cardShelf":
       # (a shelf the finger slides sideways, a card tapped opens it)
       var cards: seq[ShelfCard]

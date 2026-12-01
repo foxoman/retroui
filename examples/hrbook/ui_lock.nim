@@ -67,6 +67,7 @@ proc setupScreen() =
           label("First, your hotels (you can change them later):", color = ui.theme.gray)
       for i in 0 ..< setupNames.len:
         row([-1, 90]):
+          accessName("Hotel " & $(i + 1))     # (no label beside it: a screen reader's name)
           edit(setupNames[i])
           if button("Remove", enabled = setupNames.len > 1):
             setupNames.delete(i)

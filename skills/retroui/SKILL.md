@@ -893,8 +893,18 @@ costs what its visible rows cost.
   `MobileStyle` (`corner`, `cardCorner`, `smoothing`, `gap`, `shadow`, `edge`, `focusRing`,
   `focusGap`, `focusWidth`, `motion`). `fadeToTheme(t)` sets a scheme with a cross-fade
   (`themeFade` ms); `ui.theme = t` is at once.
+- The newer looks' feel (0.94), for a control of your own: `motionFor(mkPress | mkState |
+  mkPopover | mkPage, leaving)` how long its movement takes; `elevation(r, radius, elControl |
+  elCard | elFloat)` its shadows in layers, drawn before it; `pressShape(r, pressed)` the rect it
+  is drawn in (96% while pressed), `pressLight(r, radius, onLight)` after its face; `pillRadius()`
+  a chosen row's corners inside a rounded box; `drawTabular(x, y, s, c)` a number that changes as
+  it is looked at; `pictureEdge(r)` over a picture you draw. A button that is an icon alone gets
+  its tip (`toolButton(nfSave, "Save")`) -- the kit names its own glyphs, and a debug build
+  writes the buttons it can't name.
 - A form's field: `inputField("Email", s, caption = "...", icon = nfEnvelope, error = why)`
   (its label and caption over and under it, an error in red, `password = true` an eye);
+  `check = proc (s: string): string` says what is wrong once the box is left, `required = true`
+  marks it, `checkFields()` on Save shows them all (0.94);
   `codeInput(code, 6)` a one-time code; `dropZone(hint = "PNG or JPG")` a place to drop files
   (`.files`, `.browse` -> show `openFileDialog`).
 - Dragging: an area scrolls as a drag nears its edge by itself (`beginScroll`, `beginPanel`;
@@ -1192,6 +1202,20 @@ with much less memory. Details per OS in BUILDING.md.
   the right click (on a word in a text box: the word chosen; on a list's row:
   that row). A control of the app's own: every clickable part through
   `interact`, its hover only for `hit.showsHover`.
+
+- Look at what you made in every look it runs in, light and dark, then put it to the design
+  check (docs/hig.md, "Before you keep a choice"): the kit's own controls and shapes, one main
+  action a screen, every state there, each effect doing a job (remove it in your head: nothing
+  lost, remove it), movement that explains and is short (`motionFor`), shapes that fit inside
+  each other (`pillRadius`), text that reads (4.5 to 1), real content. A form: labels on every
+  box, `inputField(check = ...)` and `checkFields()` on Save.
+- Which chart for which data (`chart` and its `ChartKind`): a trend over time, `chLine`; a few
+  categories compared, `chBar` (long names: `chBarH`; more than 15: a `grid`); parts of a whole,
+  `chStacked` (`chPie` or `chDonut` for two to five parts only); how values spread,
+  `chHistogram`; two measures against each other, `chScatter`; one number and its target,
+  `chGauge` or `chBullet`, or a `kpiTile`; fewer than four values: the numbers, not a chart.
+  Where the numbers matter, a `grid` of them beside it; color never the only key (the legend's
+  names, `dataLabels`).
 
 ## 11. Common mistakes
 

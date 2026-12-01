@@ -182,7 +182,8 @@ agent's list at all.
 
 The kit's own tour of its apps (`sh tests/drive/run.sh`; `TOUR_STRICT=1`:
 a finding fails it, as on the CI's Linux job) builds them and drives each
-with the keyboard alone; `build/drive/tour --touch` as on a touch screen
+with the keyboard alone -- a control a screen reader can't name is a
+finding too (0.94); `build/drive/tour --touch` as on a touch screen
 (`RETRO_TOUCH=1`), and on a phone `build/drive/tour --port 7000 --touch
 --keyboard` checks the on-screen keyboard too. Retro Designer's File >
 Export Driver Test writes a window's test: `retrokit drive 7000 - <
@@ -339,7 +340,9 @@ Artifacts) -- and ends with the number
 that failed (`quick`: the longer ones left out).
 
 **Testing it all**, in a clone: `nimble test` (headless, as many at once
-as there are cores: `sh tests/runall.sh`), `sh tools/soak.sh` (each app an
+as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
+(the desktop audit's 32 probes, docs/desktop-audit.md: PASS, or FINDING with
+the steps to see it), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
 end of its own log), `nimble fuzz`,
 `sh tests/run32.sh` (as 32-bit programs: `apt install gcc-multilib` and

@@ -187,6 +187,22 @@ spread by a tenth): 3.1 look 1.6 ms, Glass 3.3 ms (dark 3.1, solid 2.8), Gloss 2
 Harmony 2.2 ms (dark 2.2). A squircle's corners (a card's, smoothed) take the fast way a circle's
 do: only the pixels near the curve are measured.
 
+In 0.94.0 a surface's shadow is in two layers (`elevation`): a thin ring a little under it where it
+touches, and one soft layer round it. More layers, wider, cost more than they show: four of them
+out to 56 design pixels drew a menu's shadow in 8.1 ms. The same six parts, the best of three runs
+on one machine:
+
+| Drawn alone | 0.93.0 | 0.94.0 |
+|---|---|---|
+| Glass: a menu's shadow (`softShadow`, `elevation`) | 0.93 ms | 1.10 ms |
+| Gloss: a menu's shadow | 1.07 ms | 1.14 ms |
+| Glass: cards (`glassPlate`) | 1.72 ms | 1.86 ms |
+| Gloss: cards | 1.15 ms | 1.40 ms |
+| Glass: buttons, text boxes | 1.13 ms, 1.06 ms | 1.14 ms, 1.05 ms |
+
+A whole window of `tests/bench_glass.nim` costs what it did -- its runs spread by a tenth and
+more: Glass 3.3 ms in both (the best of four), the 3.1 look 1.4, Gloss 2.8 (dark), Harmony 2.2.
+
 ## The apps
 
 The kit's own apps, built for release (`-d:release -d:strip -d:lto`,
