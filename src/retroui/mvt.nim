@@ -71,6 +71,11 @@ proc varint(p: var Pb): uint64 =
     shift += 7
     if shift > 63: bad("a number too long")
 
+proc fieldOf(key: uint64): int =
+  ## (a key's field number: 0 -- none known -- when a damaged one is too big for an int, as in a
+  ## 32-bit program)
+  if (key shr 3) > 0xFFFF'u64: 0 else: int(key shr 3)
+
 proc skip(p: var Pb; wire: int) =
   case wire
   of 0: discard p.varint()
@@ -174,14 +179,14 @@ proc decodeMvt*(data: string): MvtTile =
   var p = Pb(s: cast[ptr UncheckedArray[char]](unsafeAddr d[0]), pos: 0, stop: d.len)
   while p.pos < p.stop:
     let key = p.varint()
-    let field = int(key shr 3)
+    let field = fieldOf(key)
     let wire = int(key and 7)
     if field == 3 and wire == 2:
       var lp = p.sub()
       var l = MvtLayer(extent: 4096)
       while lp.pos < lp.stop:
         let k = lp.varint()
-        let f = int(k shr 3)
+        let f = fieldOf(k)
         let w = int(k and 7)
         case f
         of 1:
@@ -194,7 +199,7 @@ proc decodeMvt*(data: string): MvtTile =
           var cmds: seq[uint32]
           while fp.pos < fp.stop:
             let fk = fp.varint()
-            case int(fk shr 3)
+            case fieldOf(fk)
             of 1: feat.id = fp.varint()
             of 2:
               if int(fk and 7) == 2: fp.packed(feat.tags)
@@ -215,7 +220,7 @@ proc decodeMvt*(data: string): MvtTile =
           var v = MvtValue(kind: mvNone)
           while vp.pos < vp.stop:
             let vk = vp.varint()
-            case int(vk shr 3)
+            case fieldOf(vk)
             of 1: v = MvtValue(kind: mvString, s: vp.str())
             of 2: v = MvtValue(kind: mvFloat, f: float(cast[float32](vp.fixed32())))
             of 3: v = MvtValue(kind: mvFloat, f: cast[float64](vp.fixed64()))

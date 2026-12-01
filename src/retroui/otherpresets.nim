@@ -93,8 +93,9 @@ proc liItems(s: string): seq[string] =
     let a = s.find("<rdf:li", i)
     if a < 0: break
     let b = s.find('>', a)
+    if b < 0: break
     let e = s.find("</rdf:li>", b)
-    if b < 0 or e < 0: break
+    if e < 0: break
     result.add s[b + 1 ..< e].strip
     i = e + 9
 
@@ -258,7 +259,7 @@ proc readAtn*(data: string): AtnSet =
     if steps < 0 or steps > 100_000: bad("a damaged action")
     for _ in 0 ..< steps:
       var st = AtnStep()
-      if at + 4 > data.len: bad("the file ends early")
+      if at + 8 > data.len: bad("the file ends early")
       st.enabled = data[at + 1] != '\0'
       st.dialog = data[at + 2] != '\0'
       at += 4                               # (shown open, on, dialog, dialog options)
@@ -266,6 +267,7 @@ proc readAtn*(data: string): AtnSet =
       at += 4
       if idKind == "TEXT": st.event = byteStr(data, at)
       elif idKind == "long":
+        if at + 4 > data.len: bad("the file ends early")
         st.event = data[at ..< at + 4]
         at += 4
       else: bad("a damaged step")
@@ -301,8 +303,8 @@ proc readAsl*(data: string): seq[StylePreset] =
   for _ in 0 ..< min(n, 10_000):
     let size = be32(data, at)
     at += 4
+    if size <= 0 or size > data.len - at: break   # (by taking away: never an overflow, in 32 bits)
     let stop = at + size
-    if size <= 0 or stop > data.len: break
     var name = ""
     try:
       discard be32(data, at)                # (16)
@@ -337,8 +339,8 @@ proc readCsh*(data: string): seq[CustomShape] =
     at += 4
     let size = be32(data, at)
     at += 4
+    if size <= 0 or size > data.len - at: break   # (by taking away: never an overflow, in 32 bits)
     let stop = at + size
-    if size <= 0 or stop > data.len: break
     let idLen = ord(data[at])
     at += 1 + idLen
     let y1 = be32(data, at)
@@ -346,8 +348,8 @@ proc readCsh*(data: string): seq[CustomShape] =
     let y2 = be32(data, at + 8)
     let x2 = be32(data, at + 12)
     at += 16
-    let w = max(1, x2 - x1).float
-    let h = max(1, y2 - y1).float
+    let w = max(1.0, float(x2) - float(x1))   # (as floats: two damaged ints taken away overflow)
+    let h = max(1.0, float(y2) - float(y1))
     let side = max(w, h)
     # (its path's records, 26 bytes each: as a vector mask's -- a point's numbers a fraction of the
     # shape's width and height)
@@ -365,8 +367,11 @@ proc readCsh*(data: string): seq[CustomShape] =
         if cur >= 0:
           var pts: array[3, (float, float)]
           for k in 0 .. 2:
-            let vy = float(cast[int32](uint32(be32(data, rec + k * 8)))) / 16777216
-            let vx = float(cast[int32](uint32(be32(data, rec + k * 8 + 4)))) / 16777216
+            # (its 32 bits as signed, in a 32-bit program too: there be32 may be below 0)
+            let vy = float(cast[int32](uint32(int64(be32(data, rec + k * 8)) and 0xFFFF_FFFF'i64))) /
+                     16777216
+            let vx = float(cast[int32](uint32(int64(be32(data, rec + k * 8 + 4)) and 0xFFFF_FFFF'i64))) /
+                     16777216
             # (over 100 x 100, its proportions kept)
             pts[k] = (vx * w * 100 / side, vy * h * 100 / side)
           subs[cur].knots.add PsdKnot(pre: pts[0], anchor: pts[1], post: pts[2])

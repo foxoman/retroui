@@ -2,7 +2,7 @@ import std/strutils
 
 # Package
 
-version       = "0.90.0"
+version       = "0.91.0"
 author        = "Sultan Al Isaiee (@foxoman) <sultan@foxoman.net>"
 description   = "Retro Nim UI (retroui): a small, fast, dependency-free Windows 3.1 style UI toolkit for business and desktop apps on Windows, macOS, Linux, Android and iOS"
 license       = "MIT"
@@ -58,6 +58,9 @@ task fuzz, "Feed damaged files to the decoders and random input to the widgets":
             "fuzz_report", "fuzz_photo", "fuzz_store", "fuzz_models", "fuzz_maps"]:
     exec "nim c -r -d:release --stackTrace:on --lineTrace:on tests/fuzz/" & f & ".nim"
 
+task libfuzz, "Every reader of what comes from outside under libFuzzer, a minute each (clang)":
+  exec "sh tests/fuzz/libfuzz.sh"
+
 task docs, "Make the API reference (docs/api) and the controls reference (docs/controls.md)":
   exec "nim doc --hints:off --project --index:on --outdir:docs/api src/retroui.nim"
   # the generated data modules (the map, Arabic's forms) would only list numbers
@@ -100,12 +103,12 @@ type RetroApp = tuple
 const RetroApps: seq[RetroApp] = @[
   # the apps: every package of each is made from this table
   (key: "photo", src: "examples/photo.nim", name: "Retro Atelier", stem: "RetroAtelier",
-   id: "org.retro.photo", version: "5.22.0", icon: "examples/assets/photo-icon-512.png",
+   id: "org.retro.photo", version: "5.22.1", icon: "examples/assets/photo-icon-512.png",
    apk: "--storage --share-target:image/*,application/pdf,application/postscript,image/vnd.adobe.photoshop," &
         "application/x-photoshop,application/vnd.adobe.indesign-idml-package " &
         "--opens:image/*,application/pdf,application/postscript,application/illustrator,image/vnd.adobe.photoshop," &
         "application/x-photoshop,application/photoshop,application/vnd.adobe.indesign-idml-package," &
-        "application/zip,application/octet-stream --permission:INTERNET --nim:-d:lto", code: 65, small: false),
+        "application/zip,application/octet-stream --permission:INTERNET --nim:-d:lto", code: 66, small: false),
   (key: "files", src: "examples/filemanager.nim", name: "Retro Files", stem: "RetroFiles",
    id: "org.retro.files", version: "3.9.0", icon: "examples/assets/filemanager-icon.png",
    apk: "--storage --permission:REQUEST_INSTALL_PACKAGES --share-target:*/* --permission:INTERNET --nim:-d:lto",
@@ -114,8 +117,8 @@ const RetroApps: seq[RetroApp] = @[
    id: "org.retro.board", version: "1.7.0", icon: "examples/assets/board-icon-512.png",
    apk: "--storage --share-target:image/*,text/plain --nim:-d:lto", code: 19, small: true),
   (key: "mail", src: "examples/mail.nim", name: "Retro Mail", stem: "RetroMail",
-   id: "org.retro.mail", version: "1.6.0", icon: "examples/assets/mail-icon-512.png",
-   apk: "--permission:INTERNET --permission:POST_NOTIFICATIONS --background --nim:-d:lto", code: 27, small: false),
+   id: "org.retro.mail", version: "1.6.1", icon: "examples/assets/mail-icon-512.png",
+   apk: "--permission:INTERNET --permission:POST_NOTIFICATIONS --background --nim:-d:lto", code: 28, small: false),
   (key: "taskman", src: "examples/taskman.nim", name: "Retro Task Manager", stem: "RetroTaskManager",
    id: "org.retro.taskman", version: "1.0.6", icon: "examples/assets/taskman-icon-512.png",
    apk: "--nim:-d:lto", code: 7, small: true),
@@ -131,8 +134,8 @@ const RetroApps: seq[RetroApp] = @[
    id: "org.retro.hrbook", version: "0.2.5", icon: "examples/assets/hrbook-icon-512.png",
    apk: "--storage --nim:-d:lto", code: 7, small: true),
   (key: "gallery", src: "examples/gallery.nim", name: "Retro Gallery", stem: "RetroGallery",
-   id: "org.retro.gallery", version: "0.90.0", icon: "examples/assets/gallery-icon.png",
-   apk: "--permission:INTERNET --permission:VIBRATE --nim:-d:lto --nim:--opt:size", code: 265, small: true),
+   id: "org.retro.gallery", version: "0.91.0", icon: "examples/assets/gallery-icon.png",
+   apk: "--permission:INTERNET --permission:VIBRATE --nim:-d:lto --nim:--opt:size", code: 266, small: true),
   # the small examples (the gallery's icon)
   (key: "notepad", src: "examples/notepad.nim", name: "Retro Notepad", stem: "RetroNotepad",
    id: "org.retro.notepad", version: "0.65.0", icon: "examples/assets/gallery-icon.png",

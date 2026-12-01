@@ -87,7 +87,8 @@ when defined(wasm):
 else:
   type
     Link = object
-      slot: int                           # the flow's slot while its thread may still write it; -1 after
+      held: int    # the flow's slot + 1 while its thread may still write it; 0 after -- and what
+                   # a move or a zeroed object leaves, so its end never touches another's slot
 
     FlowObj = object
       link: Link
@@ -439,9 +440,9 @@ when not defined(wasm):
           slots[slot].attached = false
 
   when defined(gcDestructors):
-    proc `=destroy`(l: Link) = dropLink(l.slot)
+    proc `=destroy`(l: Link) = dropLink(l.held - 1)
   else:      # (--mm:refc, an editor's check among them: its hooks take `var`)
-    proc `=destroy`(l: var Link) = dropLink(l.slot)
+    proc `=destroy`(l: var Link) = dropLink(l.held - 1)
 
   proc `=copy`(a: var Link; b: Link) {.error.}
 
@@ -456,7 +457,7 @@ when not defined(wasm):
           s.error = ""
 
   proc failedFlow(msg: string): OAuthFlow =
-    OAuthFlow(link: Link(slot: -1), st: osFailed, err: msg)
+    OAuthFlow(link: Link(held: 0), st: osFailed, err: msg)
 
   proc beginSignIn*(p: OAuthProvider; loginHint = "";
                     openBrowser: proc (url: string) {.gcsafe.} = nil): OAuthFlow =
@@ -511,7 +512,7 @@ when not defined(wasm):
     if slot < 0:
       for (fd, _) in listeners: fd.close()
       return failedFlow("too many sign-ins at once")
-    result = OAuthFlow(link: Link(slot: slot), st: osWaiting, address: address)
+    result = OAuthFlow(link: Link(held: slot + 1), st: osWaiting, address: address)
     createThread(slots[slot].thread, listen,
                  Job(slot: slot, provider: p, verifier: verifier, expected: expected,
                      redirect: redirect, listeners: listeners))
@@ -520,15 +521,15 @@ when not defined(wasm):
 
   proc state*(f: OAuthFlow): OAuthState =
     ## Where the sign-in is; never waits (call it every frame).
-    if f.link.slot >= 0:
+    if f.link.held > 0:
       withLock signInLock:
-        let s = addr slots[f.link.slot]
+        let s = addr slots[f.link.held - 1]
         if s.state != osWaiting:
           f.st = s.state
           f.toks = s.tokens
           f.err = s.error
           s.attached = false
-      if f.st != osWaiting: f.link.slot = -1
+      if f.st != osWaiting: f.link.held = 0
       else: wakeIn(250)                  # (frames keep coming to see the end)
     f.st
 
@@ -549,11 +550,11 @@ when not defined(wasm):
   proc cancel*(f: OAuthFlow) =
     ## Stops waiting: the state becomes `osCancelled` (unless it ended
     ## already) and the port is let go.
-    if f.link.slot >= 0:
+    if f.link.held > 0:
       withLock signInLock:
-        slots[f.link.slot].cancel = true
-        slots[f.link.slot].attached = false
-      f.link.slot = -1
+        slots[f.link.held - 1].cancel = true
+        slots[f.link.held - 1].attached = false
+      f.link.held = 0
       f.st = osCancelled
 
 else:

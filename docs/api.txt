@@ -8222,6 +8222,7 @@ module retroui/widgets
   proc fieldFrame(r: Rect; enabled = true)
   proc fillPaint(r: Rect; radius: float; p: Paint)
   proc flatCard(nested = false): Color
+  proc flatInk(): Color
   proc flatVeil(pressed = false; hot = false): Color
   proc focusDots(r: Rect)
   proc frameLayout(): FrameLayout

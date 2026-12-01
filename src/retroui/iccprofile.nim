@@ -206,6 +206,12 @@ proc u32(s: string; at: int): int =
   if at < 0 or at + 4 > s.len: return 0
   (ord(s[at]) shl 24) or (ord(s[at + 1]) shl 16) or (ord(s[at + 2]) shl 8) or ord(s[at + 3])
 
+proc off32(s: string; at: int): int =
+  ## (an offset, a size or a count: one past the file's end at most -- what points past it still
+  ## does, and adding two of them never overflows, even in a 32-bit program)
+  let v = u32(s, at)
+  if v < 0 or v > s.len: s.len + 1 else: v
+
 proc u16(s: string; at: int): int =
   if at < 0 or at + 2 > s.len: return 0
   (ord(s[at]) shl 8) or ord(s[at + 1])
@@ -216,7 +222,7 @@ proc s15(s: string; at: int): float =
 proc parseCurve(s: string; at, size: int): IccCurve =
   let sig = s[at ..< min(s.len, at + 4)]
   if sig == "curv":
-    let n = u32(s, at + 8)
+    let n = off32(s, at + 8)
     if n == 0: return gammaCurve(1)
     if n == 1: return gammaCurve(u16(s, at + 12).float / 256)
     result = IccCurve(kind: 1)
@@ -233,13 +239,13 @@ proc parseCurve(s: string; at, size: int): IccCurve =
 proc textOf(s: string; at, size: int): string =
   let sig = s[at ..< min(s.len, at + 4)]
   if sig == "desc":
-    let n = u32(s, at + 8)
+    let n = off32(s, at + 8)
     if n > 0 and at + 12 + n <= s.len: return s[at + 12 ..< at + 12 + n].strip(chars = {'\0', ' '})
   elif sig == "mluc":
-    let recs = u32(s, at + 8)
+    let recs = off32(s, at + 8)
     if recs > 0:
-      let len = u32(s, at + 20)
-      let off = u32(s, at + 24)
+      let len = off32(s, at + 20)
+      let off = off32(s, at + 24)
       var t = ""
       var i = at + off
       while i + 1 < at + off + len and i + 1 < s.len:
@@ -249,7 +255,8 @@ proc textOf(s: string; at, size: int): string =
         i += 2
       return t.strip(chars = {'\0', ' '})
   elif sig == "text":
-    return s[at + 8 ..< min(s.len, at + size)].strip(chars = {'\0', ' '})
+    let e = min(s.len, at + size)        # (a damaged size: shorter than the tag's own head)
+    if e > at + 8: return s[at + 8 ..< e].strip(chars = {'\0', ' '})
   ""
 
 # ---- color tables -------------------------------------------------------------------------------------------
@@ -261,7 +268,7 @@ proc curveAt(s: string; at: int): (IccCurve, int) =
   if at < 0 or at + 12 > s.len: return (gammaCurve(1), 0)
   let sig = s[at ..< at + 4]
   if sig == "curv":
-    let n = u32(s, at + 8)
+    let n = off32(s, at + 8)
     if at + 12 + 2 * n > s.len: return (gammaCurve(1), 0)
     (parseCurve(s, at, 0), 12 + 2 * n)
   elif sig == "para":
@@ -351,11 +358,11 @@ proc parseLut*(s: string; at, size: int): IccLut =
     if outAt + no * outN * bytes > s.len: return
     lut.stages.add tableCurves(s, outAt, no, outN, bytes)
   of "mAB ", "mBA ":
-    let offB = u32(s, at + 12)
-    let offMat = u32(s, at + 16)
-    let offM = u32(s, at + 20)
-    let offC = u32(s, at + 24)
-    let offA = u32(s, at + 28)
+    let offB = off32(s, at + 12)
+    let offMat = off32(s, at + 16)
+    let offM = off32(s, at + 20)
+    let offC = off32(s, at + 24)
+    let offA = off32(s, at + 28)
     let atob = sig == "mAB "
     template matrixStage(): IccStage =
       var m = newSeq[float](12)
@@ -397,13 +404,13 @@ proc parseIcc*(data: string): IccProfile =
   result.deviceClass = data[12 ..< 16]
   result.pcs = data[20 ..< 24]
   result.mediaWhite = [0.9642, 1.0, 0.8249]
-  let n = u32(data, 128)
+  let n = off32(data, 128)
   var tags: seq[(string, int, int)]
   for i in 0 ..< min(n, 200):
     let at = 132 + 12 * i
     if at + 12 > data.len: break
-    let off = u32(data, at + 4)
-    let size = u32(data, at + 8)
+    let off = off32(data, at + 4)
+    let size = off32(data, at + 8)
     if off < 0 or size < 0 or off + size > data.len: continue
     tags.add (data[at ..< at + 4], off, size)
   proc find(sig: string): (int, int) =
@@ -484,7 +491,7 @@ proc iccFromPng*(data: string): string =
   ## The profile in a PNG's iCCP chunk.
   var p = 8
   while p + 12 <= data.len:
-    let n = u32(data, p)
+    let n = off32(data, p)
     if n < 0 or p + 12 + n > data.len: break
     let kind = data[p + 4 ..< p + 8]
     if kind == "iCCP":
@@ -660,7 +667,7 @@ proc embedInPng*(png, icc: string; name = "ICC Profile"): string =
   # (the CRC's bytes as they are: an int of 32 bits does not hold one)
   let chunk = be32(body.len - 4) & body & char((crc shr 24) and 255) & char((crc shr 16) and 255) &
               char((crc shr 8) and 255) & char(crc and 255)
-  let at = 8 + 12 + u32(png, 8)
+  let at = 8 + 12 + off32(png, 8)
   png[0 ..< at] & chunk & png[at .. ^1]
 
 const GridN* = 33

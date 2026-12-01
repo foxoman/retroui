@@ -225,6 +225,7 @@ nimble apps           # every example for this computer, into build/
 nimble dist           # the apps and all the APKs, into build/
 nimble test           # the headless tests
 nimble fuzz           # the fuzzers
+nimble libfuzz        # every reader under libFuzzer, a minute each (clang)
 nimble docs           # the API reference (docs/api) and docs/controls.md
 ```
 
@@ -4077,10 +4078,23 @@ own among them.
   PMTiles, the answers of all 13 services, polylines) and `fuzz_store`
   (certificates, time stamps, Windows and macOS programs, zip archives and
   MSIX packages) do the same for their modules. They found real bugs, now
-  fixed and kept as tests. Every night the decoders also run under
-  libFuzzer (`tests/fuzz/libfuzz.nim`: coverage-guided, with the
-  sanitizers): the pictures, zlib and LZMA, Markdown, HTML, PDF, glTF,
-  map tiles, podcast feeds, chapters and transcripts, board files.
+  fixed and kept as tests. Every night every reader of what comes from
+  outside also runs under libFuzzer (`sh tests/fuzz/libfuzz.sh`:
+  coverage-guided, with the sanitizers and the leak check, 65 of them):
+  the pictures and animations, raw and HDR files, color profiles, zlib
+  and LZMA, Markdown, HTML and its styles, PDF, SVG, fonts, glTF, map
+  tiles, feeds and lists of them, chapters and transcripts, board files,
+  mail and a name server's answers, layered files, brushes, swatches,
+  gradients, patterns, other programs' presets, actions, styles and
+  plug-ins, citations, an app's translations and saved state, an asset
+  library's catalog. In
+  0.91 it found over twenty ways a damaged file could crash, keep memory or
+  take seconds -- layered files, TIFF and DNG, color profiles, fonts and
+  their CFF outlines, brushes, patterns, raw presets, actions, color
+  tables, descriptors, a JPEG XL file -- each fixed and its input read again by
+  `tests/test_v091.nim`; what it kept, read again by the readers built as a
+  32-bit program (`libfuzz.sh -32`, WebAssembly's size of `int`), found
+  thirteen readers more whose sums overflowed there.
 - **32-bit:** `tests/run32.sh` runs the tests as 32-bit programs, where an
   `int` is as small as WebAssembly's: a number that only fits in 64 bits
   (a checksum, a color's weighted sum, a file's size) shows up there.
@@ -4187,8 +4201,8 @@ WebAssembly's), and the store packages with the tools of others and the
 systems themselves (`tests/store`).
 
 Every night (`.github/workflows/nightly.yml`) the headless tests run under
-AddressSanitizer and UBSan, the fuzzers run for long under them, the
-decoders run under libFuzzer (`tests/fuzz/libfuzz.nim`), the tests run as
+AddressSanitizer and UBSan, the fuzzers run for long under them, every
+reader runs under libFuzzer (`tests/fuzz/libfuzz.sh`), the tests run as
 32-bit programs under UBSan and as WebAssembly under Node
 (`tests/web/node.sh`). `.github/workflows/devices.yml` runs the live check
 on real phones (Firebase Test Lab) and on a Raspberry Pi when they are set

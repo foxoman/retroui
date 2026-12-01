@@ -48,6 +48,10 @@ proc u32(t: Tiff; at: int): int =
   if t.le: ord(t.s[at]) or (ord(t.s[at + 1]) shl 8) or (ord(t.s[at + 2]) shl 16) or (ord(t.s[at + 3]) shl 24)
   else: (ord(t.s[at]) shl 24) or (ord(t.s[at + 1]) shl 16) or (ord(t.s[at + 2]) shl 8) or ord(t.s[at + 3])
 
+proc u8(t: Tiff; at: int): int =
+  if at < 0 or at >= t.s.len: fail("the file ends early")
+  ord(t.s[at])
+
 proc kindSize(k: int): int =
   case k
   of 1, 2, 6, 7: 1
@@ -62,7 +66,7 @@ proc readIfd(t: Tiff; at: int): Ifd =
   for i in 0 ..< n:
     let e = at + 2 + 12 * i
     var en = Entry(tag: t.u16(e), kind: t.u16(e + 2), count: t.u32(e + 4))
-    let size = kindSize(en.kind) * en.count
+    let size = int64(kindSize(en.kind)) * int64(en.count)   # (64 bits: a damaged count is big)
     en.at = if size <= 4: e + 8 else: t.u32(e + 8)
     result.add en
 
@@ -75,8 +79,8 @@ proc value(t: Tiff; e: Entry; i = 0): float =
   ## Value `i` of an entry, as a number.
   let at = e.at + i * kindSize(e.kind)
   case e.kind
-  of 1, 7: ord(t.s[at]).float
-  of 6: float(cast[int8](t.s[at]))
+  of 1, 7: t.u8(at).float
+  of 6: float(cast[int8](t.u8(at)))
   of 3: t.u16(at).float
   of 8: float(cast[int16](uint16(t.u16(at))))
   of 4: t.u32(at).float
@@ -104,7 +108,10 @@ proc text(t: Tiff; d: Ifd; tag: int): string =
   let k = d.find(tag)
   if k < 0: return
   let e = d[k]
-  if e.at + e.count <= t.s.len: t.s[e.at ..< e.at + e.count].strip(chars = {'\0', ' '}) else: ""
+  # (by taking away: a damaged place or count never overflows, nor is below 0 in a 32-bit program)
+  if e.at >= 0 and e.count >= 0 and e.count <= t.s.len - e.at:
+    t.s[e.at ..< e.at + e.count].strip(chars = {'\0', ' '})
+  else: ""
 
 # ---- lossless JPEG ---------------------------------------------------------------------------------------------
 

@@ -1,0 +1,79 @@
+#!/bin/sh
+# The readers of what comes from outside under libFuzzer (tests/fuzz/libfuzz.nim), built once
+# with clang's AddressSanitizer and UBSan, each target run SECONDS seconds (60 if not said)
+# from its seeds -- tests/fuzz/seeds and those tests/fuzz/makeseeds.nim makes -- and its own
+# corpus, kept in build/fuzz/corpus/TARGET for the next run. What it finds is kept in
+# build/fuzz/crashes/TARGET: a crash, memory kept (leak-...), an input that took seconds
+# (slow-unit-...); the run fails when it finds anything new.
+#
+#   sh tests/fuzz/libfuzz.sh                    every target, a minute each
+#   sh tests/fuzz/libfuzz.sh -t 300 psd svg     these, five minutes each
+#   sh tests/fuzz/libfuzz.sh -32 [TARGET...]    the corpus a run kept, read again by the readers
+#                                               built as a 32-bit program -- where an int is as
+#                                               small as WebAssembly's, a sum of two damaged
+#                                               sizes overflows (needs gcc-multilib)
+#
+# Needs clang with its libFuzzer (on Debian and Ubuntu: clang).
+set -u
+secs=60
+bits=64
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -t) secs=$2; shift 2 ;;
+    -32) bits=32; shift ;;
+    *) break ;;
+  esac
+done
+out=build/fuzz
+mkdir -p "$out"
+targets="$*"
+if [ -z "$targets" ]; then
+  targets=$(sed -n '/^const fuzzTargets/,/]/p' tests/fuzz/targets.nim | grep -o '"[a-z0-9]*"' | tr -d '"')
+fi
+failed=""
+
+if [ $bits = 32 ]; then
+  nim c -d:fuzzStandalone -d:release --stackTrace:on --lineTrace:on --hints:off --cpu:i386 \
+    --passC:"-m32 -msse2 -mfpmath=sse" --passL:"-m32" -o:"$out/lf32" tests/fuzz/libfuzz.nim || exit 1
+  for t in $targets; do
+    files=$(ls "$out/corpus/$t"/* "$out/seeds/$t"/* tests/data/fuzz/"$t"-*.bin 2>/dev/null)
+    if [ -z "$files" ]; then continue; fi
+    printf '%s: ' "$t"
+    # shellcheck disable=SC2086
+    if FUZZ_TARGET=$t "$out/lf32" $files > "$out/$t.32.log" 2>&1; then
+      echo "ok ($(echo "$files" | wc -l) inputs, 32 bits)"
+    else
+      echo "FOUND -- $out/$t.32.log (its end: the input and where)"
+      failed="$failed $t"
+    fi
+  done
+  if [ -n "$failed" ]; then
+    echo "32 bits, crashes in:$failed"
+    exit 1
+  fi
+  exit 0
+fi
+
+nim c --cc:clang --noMain -d:useMalloc -d:release -d:noSignalHandler --debugger:native --hints:off \
+  --passC:"-fsanitize=fuzzer,address,undefined -fno-sanitize=function" \
+  --passL:"-fsanitize=fuzzer,address,undefined" -o:"$out/lf" tests/fuzz/libfuzz.nim || exit 1
+nim c -r --hints:off -o:"$out/makeseeds" tests/fuzz/makeseeds.nim "$out/seeds" > /dev/null || exit 1
+for t in $targets; do
+  mkdir -p "$out/corpus/$t" "$out/crashes/$t" "$out/seeds/$t"
+  before=$(ls "$out/crashes/$t" | wc -l)
+  printf '%s: ' "$t"
+  (cd "$out/crashes/$t" && FUZZ_TARGET=$t ../../lf -max_total_time="$secs" -rss_limit_mb=4096 \
+     -timeout=20 "../../corpus/$t" ../../seeds/"$t" ../../../../tests/fuzz/seeds > ../../"$t.log" 2>&1)
+  r=$?
+  after=$(ls "$out/crashes/$t" | wc -l)
+  if [ $r -eq 0 ] && [ "$after" -eq "$before" ]; then
+    echo "ok ($(ls "$out/corpus/$t" | wc -l) inputs)"
+  else
+    echo "FOUND -- $out/$t.log, $out/crashes/$t"
+    failed="$failed $t"
+  fi
+done
+if [ -n "$failed" ]; then
+  echo "found in:$failed"
+  exit 1
+fi

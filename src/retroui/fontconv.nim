@@ -635,7 +635,7 @@ proc t1Glyph(t: T1; name: string; adv: var float; depth = 0): CffPath =
           stack.add float(-(v - 251) * 256 - u8(cs, i) - 108)
           inc i
         else:
-          stack.add float(cast[int32](uint32(be32(cs, i))))
+          stack.add float(cast[int32](uint32(int64(be32(cs, i)) and 0xFFFF_FFFF'i64)))  # (32-bit too)
           i += 4
         if stack.len > 64: stack.delete(0)
         continue

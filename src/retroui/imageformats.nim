@@ -717,7 +717,9 @@ proc tiffInfo*(data: openArray[char]; maxPixels = maxFilePixels): TiffInfo =
   proc one(v: seq[int]; def: int): int = (if v.len > 0: v[0] else: def)
   let w = one(values(256), 0)
   let h = one(values(257), 0)
-  if w <= 0 or h <= 0 or w.int64 * h.int64 > maxPixels.int64: fail("TIFF: bad size")
+  # (each side first: two damaged ones multiplied overflow even 64 bits)
+  if w <= 0 or h <= 0 or w > maxPixels or h > maxPixels or w.int64 * h.int64 > maxPixels.int64:
+    fail("TIFF: bad size")
   result.w = w
   result.h = h
   var bps = values(258)

@@ -55,6 +55,7 @@ type
     numGlyphs*: int                    ## glyphs in the font (0 ..< numGlyphs)
     locaLong: bool
     loca, glyf, hmtx, numHMetrics: int
+    locaLen, glyfLen, hmtxLen: int     ## (their lengths: a damaged font's glyph past them is empty)
     cmap: int                          ## the subtable used
     cmapTable: int                     ## the cmap table (-1 none)
     cmapFormat: int
@@ -112,18 +113,25 @@ proc tableRange*(f: Face; tag: string): tuple[at, len: int] =
 
 proc fail(msg: string) {.noreturn.} = raise newException(FontError, msg)
 
-template u8(f: Face; i: int): int = ord(f.src.bytes[i])
+# (a read outside the file is 0: a damaged font's offsets read as nothing -- its glyph drawn
+# empty, its table left out -- never a crash; the checks of whole tables are in `parseFace`)
+proc u8(f: Face; i: int): int {.inline.} =
+  if i < 0 or i >= f.src.bytes.len: 0 else: ord(f.src.bytes[i])
 proc u16(f: Face; i: int): int {.inline.} =
-  (ord(f.src.bytes[i]) shl 8) or ord(f.src.bytes[i+1])
+  if i < 0 or i + 2 > f.src.bytes.len: 0
+  else: (ord(f.src.bytes[i]) shl 8) or ord(f.src.bytes[i+1])
 proc i16(f: Face; i: int): int {.inline.} =
   let v = f.u16(i)
   if v >= 0x8000: v - 0x10000 else: v
 proc u32(f: Face; i: int): int {.inline.} =
-  ## (an offset or a length: on a 32-bit system one past what an int holds
-  ## is the most it holds, so that it points past the end of any file)
+  ## (an offset or a length: on a 32-bit system a gigabyte at most, so that it points past the
+  ## end of any file it holds)
   let v = (uint32(f.u16(i)) shl 16) or uint32(f.u16(i + 2))
   when sizeof(int) == 8: int(v)
-  else: (if v > 0x7FFFFFFF'u32: high(int) else: int(v))
+  else:
+    # (a gigabyte at most: past the end of any font a 32-bit program holds, and two of them
+    # added to a place in the file never overflow)
+    (if v > 0x3FFF_FFFF'u32: 0x3FFF_FFFF else: int(v))
 
 proc s8(f: Face; i: int): int {.inline.} =
   let v = f.u8(i)
@@ -496,7 +504,7 @@ proc advance*(f: Face; g: int): int =
   ## Advance width of glyph `g` in font units.
   if f.fixedAdvance > 0: return f.fixedAdvance
   if f.coords.len > 0: return f.varAdvance(g)
-  if f.numHMetrics == 0: return 0
+  if f.numHMetrics == 0 or g < 0: return 0
   let i = if g < f.numHMetrics: g else: f.numHMetrics - 1
   f.u16(f.hmtx + 4 * i)
 
@@ -523,11 +531,15 @@ proc hasKerning*(f: Face): bool =
   f.gposPairs.len > 0
 
 proc glyphSpan(f: Face; g: int): (int, int) =
+  ## (glyph `g`'s bytes in glyf; none when its place in loca, or the place it gives, is past
+  ## the end of its table -- a damaged font's glyph drawn empty)
   if g < 0 or g >= f.numGlyphs or f.loca < 0: return (0, 0)
-  if f.locaLong:
-    (f.glyf + f.u32(f.loca + 4 * g), f.glyf + f.u32(f.loca + 4 * g + 4))
-  else:
-    (f.glyf + 2 * f.u16(f.loca + 2 * g), f.glyf + 2 * f.u16(f.loca + 2 * g + 2))
+  let step = if f.locaLong: 4 else: 2
+  if (g + 2) * step > f.locaLen: return (0, 0)
+  let (a, b) = if f.locaLong: (f.u32(f.loca + 4 * g), f.u32(f.loca + 4 * g + 4))
+               else: (2 * f.u16(f.loca + 2 * g), 2 * f.u16(f.loca + 2 * g + 2))
+  if a > b or b > f.glyfLen: return (0, 0)
+  (f.glyf + a, f.glyf + b)
 
 
 # ---- colour glyphs: COLR and CPAL (layers), sbix and CBDT (pictures) ---------------------------------
@@ -698,8 +710,9 @@ proc leftBearing*(f: Face; g: int): int =
   ## The left side bearing of glyph `g` in font units, as the font's metrics give it (`hmtx`; a
   ## variable font: where its outline starts at its axis values).
   if f.coords.len > 0 or f.numHMetrics == 0: return f.bounds(g).x0
-  if g < f.numHMetrics: f.i16(f.hmtx + 4 * g + 2)
-  else: f.i16(f.hmtx + 4 * f.numHMetrics + 2 * (g - f.numHMetrics))
+  let at = if g < f.numHMetrics: 4 * g + 2 else: 4 * f.numHMetrics + 2 * (g - f.numHMetrics)
+  if g < 0 or at + 2 > f.hmtxLen: return f.bounds(g).x0
+  f.i16(f.hmtx + at)
 
 proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
                  m: array[6, float32] = [1'f32, 0, 0, 1, 0, 0]) =
@@ -711,23 +724,28 @@ proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
   if b - a < 10 or depth > 8: return
   let n = f.i16(a)
   if n >= 0:
+    # (what a damaged glyph gives past its own bytes is left out: the glyph is drawn empty)
     let base = o.pts.len
     var p = a + 10
+    if p + 2 * n + 2 > b: return
+    var ends = newSeq[int](n)
     var count = 0
     for i in 0 ..< n:
       let e = f.u16(p + 2 * i) + 1
-      o.ends.add base + e
+      ends[i] = e
       count = e
     p += 2 * n
     p += 2 + f.u16(p)                   # skip the instructions
     var flags = newSeq[uint8](count)
     var i = 0
     while i < count:
+      if p >= b: return
       let fl = uint8(f.u8(p))
       inc p
       flags[i] = fl
       inc i
       if (fl and 8) != 0:
+        if p >= b: return
         var r = f.u8(p)
         inc p
         while r > 0 and i < count:
@@ -739,33 +757,45 @@ proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
     for k in 0 ..< count:
       let fl = flags[k]
       if (fl and 2) != 0:
+        if p + 1 > b: return
         let d = f.u8(p)
         inc p
         v += (if (fl and 16) != 0: d else: -d)
       elif (fl and 16) == 0:
+        if p + 2 > b: return
         v += f.i16(p)
         p += 2
       xs[k] = float32(v)
+    var ys = newSeq[float32](count)
     v = 0
     for k in 0 ..< count:
       let fl = flags[k]
       if (fl and 4) != 0:
+        if p + 1 > b: return
         let d = f.u8(p)
         inc p
         v += (if (fl and 32) != 0: d else: -d)
       elif (fl and 32) == 0:
+        if p + 2 > b: return
         v += f.i16(p)
         p += 2
+      ys[k] = float32(v)
+    for e in ends: o.ends.add base + e
+    for k in 0 ..< count:
       let x = xs[k]
-      let y = float32(v)
+      let y = ys[k]
       o.pts.add Point(x: m[0] * x + m[2] * y + m[4],
-                      y: m[1] * x + m[3] * y + m[5], on: (fl and 1) != 0)
+                      y: m[1] * x + m[3] * y + m[5], on: (flags[k] and 1) != 0)
   else:
     var p = a + 10
     while true:
+      if p + 4 > b: return
       let fl = f.u16(p)
       let sub = f.u16(p + 2)
       p += 4
+      let more = (if (fl and 1) != 0: 4 else: 2) +
+                 (if (fl and 8) != 0: 2 elif (fl and 0x40) != 0: 4 elif (fl and 0x80) != 0: 8 else: 0)
+      if p + more > b: return
       var dx, dy: float32
       if (fl and 1) != 0:
         dx = float32(f.i16(p)); dy = float32(f.i16(p + 2)); p += 4
@@ -1029,6 +1059,23 @@ proc parseFace*(data: string; index = 0; loose = false): Face =
     if r + 16 > data.len: fail("damaged font directory")
     tables[data[r ..< r + 4]] = f.u32(r + 8)
     f.tabs[data[r ..< r + 4]] = (f.u32(r + 8), f.u32(r + 12))
+  # (a table that is not in the file, or too short for what is read of it: a damaged font --
+  # refused when it is one a face needs, else left out, so nothing reads past the file's end)
+  var gone: seq[string]
+  for tag, (off, len) in f.tabs:
+    let least = case tag
+                of "head": 54
+                of "hhea": 36
+                of "maxp": 6
+                of "OS/2": 2
+                else: 0
+    if off < 0 or len < least or off > data.len or len > data.len - off:
+      if tag in ["head", "hhea", "maxp", "loca", "glyf", "hmtx", "cmap"]:
+        fail("a damaged font: its " & tag & " table is not whole")
+      gone.add tag
+  for tag in gone:
+    f.tabs.del tag
+    tables.del tag
   # (a font of pictures only -- Noto Color Emoji: CBDT, no outlines -- is read too)
   let pictures = ("CBDT" in tables and "CBLC" in tables) or "sbix" in tables
   for t in ["head", "hhea", "maxp", "loca", "glyf", "hmtx"]:
@@ -1046,17 +1093,25 @@ proc parseFace*(data: string; index = 0; loose = false): Face =
   f.loca = tables.getOrDefault("loca", -1)
   f.glyf = tables.getOrDefault("glyf", -1)
   if f.loca < 0 or f.glyf < 0: (f.loca, f.glyf) = (-1, -1)
+  else: (f.locaLen, f.glyfLen) = (f.tabs["loca"].len, f.tabs["glyf"].len)
   f.hmtx = tables["hmtx"]
+  f.hmtxLen = f.tabs["hmtx"].len
+  # (more advances than the table holds: those it holds; the rest take the last one's)
+  f.numHMetrics = min(f.numHMetrics, f.hmtxLen div 4)
   # cmap: a Unicode subtable, the full-range one if there is one
   let cm = tables.getOrDefault("cmap", -1)
   f.cmapTable = cm
   var best = 0
-  for i in 0 ..< (if cm < 0: 0 else: f.u16(cm + 2)):
+  # (a subtable is looked at only when its record and its start are in the table: a damaged one is
+  # passed over)
+  let cmEnd = if cm < 0: 0 else: cm + f.tabs["cmap"].len
+  for i in 0 ..< (if cm < 0 or cm + 4 > cmEnd: 0 else: f.u16(cm + 2)):
     let r = cm + 4 + 8 * i
+    if r + 8 > cmEnd: break
     let pid = f.u16(r)
     let eid = f.u16(r + 2)
     let off = cm + f.u32(r + 4)
-    let fmt = f.u16(off)
+    let fmt = if off + 4 <= cmEnd: f.u16(off) else: -1
     if fmt == 14 and pid == 0 and eid == 5: f.uvs = off
     let score =
       if fmt == 12 and (pid == 3 and eid == 10 or pid == 0): 4

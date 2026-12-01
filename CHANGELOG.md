@@ -1,5 +1,66 @@
 # Changes
 
+## 0.91.0
+
+- **Every reader under libFuzzer.** All 65 readers of what comes from outside the program --
+  pictures and animations, raw and HDR files, color profiles, zlib and LZMA, Markdown, HTML and
+  its styles, PDF, SVG, fonts and their CFF outlines, glTF, map tiles, feeds and lists of them,
+  chapters, transcripts, board files, mail, a name server's answers, layered files (.psd and
+  TIFF), brushes, swatches, color books, curves, levels, gradients, patterns, descriptors, type,
+  raw presets, actions, styles, custom shapes, color tables, plug-ins, citations, an app's
+  translations and its saved state, an asset library's catalog -- each a target of its own
+  (`tests/fuzz/targets.nim`: `fuzzOne`), run coverage-guided under AddressSanitizer, UBSan and the
+  leak check by `sh tests/fuzz/libfuzz.sh` (`nimble libfuzz`), one build for them all, the seeds
+  made by the kit's own writers when it runs (`tests/fuzz/makeseeds.nim`); the font's target
+  shapes Arabic and Latin text with it too. Every night on GitHub as well, four minutes a target
+  in four groups. A slow input (slow-unit-...) is a finding like a crash.
+- **What it found, fixed** -- each now refused with an error an app catches, and its input kept
+  (`tests/data/fuzz`) and read again by `tests/test_v091.nim`:
+  - layered files (.psd): one cut short in its header, an adjustment layer with no data, a
+    pattern of a damaged size (it asked for gigabytes), and a descriptor ending mid-value --
+    in a layered file, a gradient (.grd), an action (.atn) or a style (.asl) -- which kept the
+    part it had read in memory;
+  - a TIFF whose width times height overflowed even 64 bits; a DNG whose tag points past its
+    end;
+  - a font whose table, a glyph's place or a character map runs past the end of the file
+    (what a font reads outside its file is now nothing: a glyph drawn empty); CFF outlines
+    whose index runs past their table;
+  - a color profile whose text is shorter than its own head;
+  - brushes: an .abr cut short, and one of 180 bytes that asked for 557 MB (its depth damaged)
+    -- what a brush holds is now checked against the file before its memory is taken; a GIMP
+    brush whose size overflowed;
+  - a pattern (.pat) whose name is longer than the file, whose palette or a channel is cut
+    short, or whose size asked for gigabytes;
+  - raw presets: a number too big for a develop setting, an .xmp list item never closed; a
+    .cube table with a size and no number; an action (.atn) whose step is cut short;
+  - a JPEG XL file of 90 bytes that kept its reader busy for four seconds (an ICC profile said
+    to be 268 million bytes long: 16 MB at most now).
+- **In 32 bits (and WebAssembly):** the inputs the fuzzer kept, read again by the readers built
+  as a 32-bit program, crashed thirteen readers that the 64-bit run had passed: there a 32-bit
+  number with its top bit set is below 0, and two damaged sizes added overflow. The layered-file,
+  font, raw and color profile readers now cap a place or a size they read (just past the file's
+  end, or a gigabyte in 32 bits; a float's or a signed number's bits read apart, as they are),
+  and brushes, color books, styles, custom shapes, Windows programs' resources, audio tags, map
+  tiles and WebP check their sizes by taking away. `sh tests/fuzz/libfuzz.sh -32` reads a run's
+  inputs so; the nightly run does after each group.
+- **A damaged font:** a table that runs past the end of the file is dropped when the font can
+  do without it (kerning, color, its names), and the font refused (`FontError`) when it cannot
+  (its outlines, its map of characters, its sizes); a glyph whose place in `loca` -- or whose
+  outline -- runs past its table is drawn empty; more advances than `hmtx` holds, those it
+  holds. Fonts and layered files cut at every eighth of their length are read or refused in
+  the test, never a crash.
+- **A document's count:** a document copied over another (`a[] = b[]`) was counted twice in
+  `docsAlive`, so a soak's memory log saw one alive that was not; its tally now lets go of the
+  one it replaces.
+- **A sign-in let go too early:** an `OAuthFlow` no sign-in had made (`new(OAuthFlow)`, or one
+  zeroed as a moved one is) cancelled the sign-in in the first slot when it was freed. An
+  empty one now holds no slot (`tests/test_oauth.nim`).
+- Nim 2.4's leak when a `ref object`'s field, or a tuple's, is a call that raises written up for Nim
+  (`docs/nim-bugs.md` 9); the kit reads into a `let` first. AGENTS.md and the retroui skill say
+  how a reader refuses, when a new one gets its fuzz target, and how a `=copy` lets go.
+- The designer knows `flatInk` (its registry made again).
+- Retro Atelier 5.22.1, Retro Mail 1.6.1, the Gallery 0.91.0.
+
 ## 0.90.0
 
 - **The Harmony look** (`lookHarmony`; `HarmonyLight`, `HarmonyDark`): flat and quick. Every face

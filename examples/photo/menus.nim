@@ -2077,7 +2077,9 @@ proc aboutDialog() =
             "Not affiliated with any maker of image software."],
            tagline = "Pictures, drawings and pages -- as in 1994",
            iconPng = AppIconPng, glyph = pxBrush,
-           whatsNew = ["5.22.0: the photographers' plug-ins built in -- control points, the Looks Gallery " &
+           whatsNew = ["5.22.1: a damaged brush, pattern, layered file, TIFF, raw file, preset, " &
+                       "color table, action or style is refused with a message, never closing the app.",
+                       "5.22.0: the photographers' plug-ins built in -- control points, the Looks Gallery " &
                        "and its recipes, Black & White Studio, film, luminosity masks --; render, projection " &
                        "and shape effect filters; the Trim, Extend, Tangent Arc and Circle by 3 Points tools " &
                        "and Smart Paths; a calendar, citations, a flipbook; .8bf plug-ins, external filters and " &

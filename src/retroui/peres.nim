@@ -63,18 +63,22 @@ proc peResources*(data: string): seq[PeResource] =
     secs.add (u32(data, h + 12), max(u32(data, h + 8), u32(data, h + 16)), u32(data, h + 20))
   proc fileAt(rva: int): int =
     for (va, size, raw) in secs:
-      if rva >= va and rva < va + size: return raw + rva - va
+      # (by taking away: a damaged section's numbers never overflow, in 32 bits)
+      if rva >= va and rva - va < size and raw >= 0 and raw <= data.len and
+         rva - va <= data.len - raw: return raw + (rva - va)
     -1
   let base = fileAt(resRva)
   if base < 0: return
   proc nameAt(off: int): string =
     # (a name: its length, then UTF-16; the plug-ins' are ASCII)
+    if off < 0 or off > data.len - base: return
     let at = base + off
     let n = u16(data, at)
     for i in 0 ..< n:
       let c = u16(data, at + 2 + i * 2)
       result.add(if c < 128: char(c) else: '?')
   proc entries(dirOff: int): seq[(string, int, bool)] =
+    if dirOff < 0 or dirOff > data.len - base: return
     let at = base + dirOff
     let named = u16(data, at + 12)
     let ids = u16(data, at + 14)
@@ -90,11 +94,12 @@ proc peResources*(data: string): seq[PeResource] =
       if not sub2: continue
       for (lang, off3, sub3) in entries(off2):
         if sub3: continue
+        if off3 < 0 or off3 > data.len - base: continue
         let e = base + off3
         let rva = u32(data, e)
         let size = u32(data, e + 4)
         let at = fileAt(rva)
-        if at < 0 or size < 0 or at + size > data.len: continue
+        if at < 0 or size < 0 or size > data.len - at: continue
         result.add PeResource(kind: kind, name: name, lang: (try: parseInt(lang) except ValueError: 0),
                               data: data[at ..< at + size])
 

@@ -94,14 +94,21 @@ proc u16(r: Rd; at: int): int =
   let c = int(r.b.p[at + 1])
   if r.le: a or (c shl 8) else: (a shl 8) or c
 
-proc u32(r: Rd; at: int): int =
+proc bits32(r: Rd; at: int): uint32 =
   if at < 0 or at + 4 > r.b.n: bad("the file ends early")
   let p = r.b.p
-  if r.le: int(p[at]) or (int(p[at + 1]) shl 8) or (int(p[at + 2]) shl 16) or (int(p[at + 3]) shl 24)
-  else: (int(p[at]) shl 24) or (int(p[at + 1]) shl 16) or (int(p[at + 2]) shl 8) or int(p[at + 3])
+  if r.le: uint32(p[at]) or (uint32(p[at + 1]) shl 8) or (uint32(p[at + 2]) shl 16) or (uint32(p[at + 3]) shl 24)
+  else: (uint32(p[at]) shl 24) or (uint32(p[at + 1]) shl 16) or (uint32(p[at + 2]) shl 8) or uint32(p[at + 3])
+
+proc u32(r: Rd; at: int): int =
+  ## (an offset, a size or a count: in a 32-bit program a gigabyte at most -- past the end of any
+  ## file it holds, and two of them added never overflow)
+  let v = r.bits32(at)
+  when sizeof(int) == 8: int(v)
+  else: (if v > 0x3FFF_FFFF'u32: 0x3FFF_FFFF else: int(v))
 
 proc s16(r: Rd; at: int): int = (r.u16(at) xor 0x8000) - 0x8000
-proc s32(r: Rd; at: int): int = int(cast[int32](uint32(int64(r.u32(at)) and 0xFFFF_FFFF'i64)))
+proc s32(r: Rd; at: int): int = int(cast[int32](r.bits32(at)))
 
 proc kindSize(k: int): int =
   case k
@@ -113,11 +120,11 @@ proc kindSize(k: int): int =
 proc dir(r: Rd; at: int): Dir =
   ## The directory at `at` (where it is in the bytes).
   let n = r.u16(at)
-  if n == 0 or n > 1000 or at + 2 + 12 * n > r.b.n: bad("a damaged directory")
+  if n == 0 or n > 1000 or at < 0 or 2 + 12 * n > r.b.n - at: bad("a damaged directory")
   for i in 0 ..< n:
     let e = at + 2 + 12 * i
     var t = Tag(tag: r.u16(e), kind: r.u16(e + 2), count: r.u32(e + 4))
-    t.at = if kindSize(t.kind) * t.count <= 4: e + 8 else: r.base + r.u32(e + 8)
+    t.at = if int64(kindSize(t.kind)) * int64(t.count) <= 4: e + 8 else: r.base + r.u32(e + 8)
     result.add t
 
 proc nextDir(r: Rd; at: int): int =
@@ -145,7 +152,7 @@ proc num(r: Rd; t: Tag; i = 0): float =
   of 10:
     let d = r.s32(at + 4)
     if d == 0: 0.0 else: r.s32(at).float / d.float
-  of 11: float(cast[float32](uint32(r.u32(at))))
+  of 11: float(cast[float32](r.bits32(at)))
   else: 0.0
 
 proc get(r: Rd; d: Dir; tag: int; default = 0.0; i = 0): float =

@@ -179,8 +179,15 @@ type Reader = object
                                 # numbers' bytes and the 4-letter keys the other way round
   noPixels: bool                # the layers' records without their pixels (`readPsd`'s `layerPixels`)
 
+proc span(a, b: int): int =
+  ## (b - a, at least 0 and at most a million: in 64 bits, for two damaged numbers taken away
+  ## overflow a 32-bit program's int)
+  int(clamp(int64(b) - int64(a), 0'i64, 1_000_000'i64))
+
 proc need(r: Reader; n: int) {.inline.} =
-  if n < 0 or r.pos + n > r.len: fail("the document ends too soon")
+  # (by taking away: a place or a length from a damaged file -- negative in a 32-bit program, or
+  # near the largest int -- never reads outside it)
+  if n < 0 or r.pos < 0 or r.pos > r.len or n > r.len - r.pos: fail("the document ends too soon")
 
 proc u8(r: var Reader): int =
   r.need(1)
@@ -197,40 +204,48 @@ proc i16(r: var Reader): int =
   let v = r.u16
   if v >= 0x8000: v - 0x10000 else: v
 
-proc u32(r: var Reader): int =
+proc bits32(r: var Reader): uint32 =
+  ## (4 bytes as they are: a float's, a signed number's)
   r.need(4)
-  result = if r.le: (ord(r.s[r.pos + 3]) shl 24) or (ord(r.s[r.pos + 2]) shl 16) or (ord(r.s[r.pos + 1]) shl 8) or
-                    ord(r.s[r.pos])
-           else: (ord(r.s[r.pos]) shl 24) or (ord(r.s[r.pos + 1]) shl 16) or (ord(r.s[r.pos + 2]) shl 8) or
-                 ord(r.s[r.pos + 3])
+  let p = r.pos
+  result = if r.le: (uint32(r.s[p + 3]) shl 24) or (uint32(r.s[p + 2]) shl 16) or
+                    (uint32(r.s[p + 1]) shl 8) or uint32(r.s[p])
+           else: (uint32(r.s[p]) shl 24) or (uint32(r.s[p + 1]) shl 16) or (uint32(r.s[p + 2]) shl 8) or
+                 uint32(r.s[p + 3])
   r.pos += 4
 
-proc i32(r: var Reader): int =
-  int(cast[int32](uint32(int64(r.u32) and 0xFFFF_FFFF'i64)))
+proc u32(r: var Reader): int =
+  ## A length, a count, a place: in a 32-bit program (WebAssembly too) a gigabyte at most -- past
+  ## the end of any document it holds, never below 0, and two of them added never overflow.
+  let v = r.bits32
+  when sizeof(int) == 8: int(v)
+  else: (if v > 0x3FFF_FFFF'u32: 0x3FFF_FFFF else: int(v))
+
+proc i32(r: var Reader): int = int(cast[int32](r.bits32))
 
 proc u64(r: var Reader): int =
-  var hi = r.u32
-  var lo = r.u32
+  var hi = uint64(r.bits32)
+  var lo = uint64(r.bits32)
   if r.le: swap(hi, lo)
-  if hi > 0x7FFF_FFFF: fail("a length too big")
+  if hi > 0x7FFF_FFFF'u64: fail("a length too big")
   when sizeof(int) < 8:
-    if hi != 0: fail("a length too big")
-    lo
+    if hi != 0 or lo > 0x3FFF_FFFF'u64: fail("a length too big")
+    int(lo)
   else:
-    (hi shl 32) or lo
+    int((hi shl 32) or lo)
 
 proc len(r: var Reader; big: bool): int =
   ## A length: 8 bytes in .psb, 4 in .psd.
   if big: r.u64 else: r.u32
 
 proc f64(r: var Reader): float =
-  var hi = uint64(r.u32)
-  var lo = uint64(r.u32)
+  var hi = uint64(r.bits32)
+  var lo = uint64(r.bits32)
   if r.le: swap(hi, lo)
   cast[float]((hi shl 32) or lo)
 
 proc f32(r: var Reader): float =
-  float(cast[float32](uint32(r.u32)))
+  float(cast[float32](r.bits32))
 
 proc bytes(r: var Reader; n: int): string =
   r.need(n)
@@ -279,22 +294,34 @@ proc idOf(r: var Reader): string =
 proc descriptor(r: var Reader): PsdValue
 
 proc valueOf(r: var Reader; t: string): PsdValue =
+  # (every value read before its object is made: a ref object is made before its fields are
+  # worked out, and one whose field's reading raises -- a damaged file -- would be lost)
   case t
-  of "long": PsdValue(kind: pkLong, i: r.i32)
+  of "long":
+    let i = r.i32
+    PsdValue(kind: pkLong, i: i)
   of "comp":
     let hi = r.i32
-    let lo = r.u32
-    PsdValue(kind: pkLong, i: int(clamp(int64(hi) * 0x1_0000_0000'i64 + (int64(lo) and 0xFFFF_FFFF'i64),
+    let lo = r.bits32
+    PsdValue(kind: pkLong, i: int(clamp(int64(hi) * 0x1_0000_0000'i64 + int64(lo),
                                        int64(low(int)), int64(high(int)))))
-  of "doub": PsdValue(kind: pkDouble, f: r.f64)
+  of "doub":
+    let f = r.f64
+    PsdValue(kind: pkDouble, f: f)
   of "UntF":
     let u = r.key4()
-    PsdValue(kind: pkUnit, unit: u, uf: r.f64)
-  of "bool": PsdValue(kind: pkBool, b: r.u8 != 0)
-  of "TEXT": PsdValue(kind: pkText, s: r.unicodeStr)
+    let f = r.f64
+    PsdValue(kind: pkUnit, unit: u, uf: f)
+  of "bool":
+    let b = r.u8 != 0
+    PsdValue(kind: pkBool, b: b)
+  of "TEXT":
+    let s = r.unicodeStr
+    PsdValue(kind: pkText, s: s)
   of "enum":
     let ty = r.idOf
-    PsdValue(kind: pkEnum, etype: ty, evalue: r.idOf)
+    let ev = r.idOf
+    PsdValue(kind: pkEnum, etype: ty, evalue: ev)
   of "Objc", "GlbO": r.descriptor
   of "VlLs":
     let n = r.u32
@@ -306,16 +333,20 @@ proc valueOf(r: var Reader; t: string): PsdValue =
     v
   of "type", "GlbC":
     discard r.unicodeStr
-    PsdValue(kind: pkClass, className: r.idOf)
+    let c = r.idOf
+    PsdValue(kind: pkClass, className: c)
   of "alis", "tdta", "Pth ":
     let n = r.u32
-    PsdValue(kind: pkRaw, raw: r.bytes(n))
+    let raw = r.bytes(n)
+    PsdValue(kind: pkRaw, raw: raw)
   of "UnFl":
     let u = r.key4()
     let n = r.u32
     if n > 1_000_000: fail("a damaged list")
     var v = PsdValue(kind: pkList, floatUnit: u)
-    for _ in 0 ..< n: v.list.add PsdValue(kind: pkUnit, unit: u, uf: r.f64)
+    for _ in 0 ..< n:
+      let f = r.f64
+      v.list.add PsdValue(kind: pkUnit, unit: u, uf: f)
     v
   of "obj ":
     # a reference: its items (kinds of their own)
@@ -342,25 +373,29 @@ proc valueOf(r: var Reader; t: string): PsdValue =
     # items are the lists ("Hrzn": its numbers, "Vrtc": ...)
     discard r.u32                         # (version, 16)
     discard r.unicodeStr
-    var v = PsdValue(kind: pkObject, cls: r.idOf)
+    let cls = r.idOf
+    var v = PsdValue(kind: pkObject, cls: cls)
     let n = r.u32
     if n > 100_000: fail("a damaged object array")
     for _ in 0 ..< n:
       let k = r.idOf
       let tt = r.key4()
-      v.items.add (k, r.valueOf(tt))
+      let x = r.valueOf(tt)              # (read first: a tuple made round a call that raises
+      v.items.add (k, x)                 # leaks the key already in it)
     v
   else: fail("an unknown descriptor value '" & t & "'")
 
 proc descriptor(r: var Reader): PsdValue =
   discard r.unicodeStr
-  result = PsdValue(kind: pkObject, cls: r.idOf)
+  let cls = r.idOf
+  result = PsdValue(kind: pkObject, cls: cls)
   let n = r.u32
   if n > 100_000: fail("a damaged descriptor")
   for _ in 0 ..< n:
     let k = r.idOf
     let t = r.key4()
-    result.items.add (k, r.valueOf(t))
+    let x = r.valueOf(t)                 # (read first, as above)
+    result.items.add (k, x)
 
 proc `[]`*(v: PsdValue; key: string): PsdValue =
   ## An item of a descriptor (nil when there is none).
@@ -778,7 +813,7 @@ proc unpredict(raw: var seq[byte]; w, h, depth: int) =
       for x in 1 ..< w * 4: raw[at + x] = raw[at + x] + raw[at + x - 1]
       for x in 0 ..< w:
         for k in 0 .. 3: row[x * 4 + k] = raw[at + k * w + x]
-      copyMem(addr raw[at], addr row[0], w * 4)
+      if w > 0: copyMem(addr raw[at], addr row[0], w * 4)
   else: discard
 
 proc channelRaw(r: var Reader; comp, w, h, depth: int; big: bool; dataEnd: int): seq[byte] =
@@ -937,8 +972,8 @@ proc readLayers(r: var Reader; doc: var PsdDoc; infoEnd: int) =
     let right = r.i32
     L.x = left
     L.y = top
-    L.w = max(0, right - left)
-    L.h = max(0, bottom - top)
+    L.w = span(left, right)
+    L.h = span(top, bottom)
     if L.w.int64 * L.h.int64 > 1_000_000_000: fail("a layer too big")
     let nc = r.u16
     if nc > 56: fail("too many channels")
@@ -967,8 +1002,8 @@ proc readLayers(r: var Reader; doc: var PsdDoc; infoEnd: int) =
       let mr = r.i32
       L.mask.x = ml
       L.mask.y = mt
-      L.mask.w = max(0, mr - ml)
-      L.mask.h = max(0, mb - mt)
+      L.mask.w = span(ml, mr)
+      L.mask.h = span(mt, mb)
       L.mask.outside = r.u8
       let mf = r.u8
       L.mask.disabled = (mf and 2) != 0
@@ -985,7 +1020,7 @@ proc readLayers(r: var Reader; doc: var PsdDoc; infoEnd: int) =
       let ml = r.i32
       let mb = r.i32
       let mr = r.i32
-      realMasks[li] = PsdMask(x: ml, y: mt, w: max(0, mr - ml), h: max(0, mb - mt), outside: rbg,
+      realMasks[li] = PsdMask(x: ml, y: mt, w: span(ml, mr), h: span(mt, mb), outside: rbg,
                               disabled: (rf and 2) != 0, density: 255)
     if (maskFlags and 0x10) != 0 and r.pos + 1 <= maskEnd:
       # the mask's Properties: density and feather (of the mask, of the vector mask)
@@ -1100,7 +1135,7 @@ proc readLayers(r: var Reader; doc: var PsdDoc; infoEnd: int) =
            "phfl", "mixr", "clrL", "nvrt", "post", "thrs", "grdm", "selc":
           L.adjustment = key
           L.adjustData = r.bytes(n)
-          if key in ["SoCo", "GdFl", "PtFl", "vibA", "blwh", "phfl"]:
+          if key in ["SoCo", "GdFl", "PtFl", "vibA", "blwh", "phfl"] and L.adjustData.len > 0:
             var rr = Reader(s: cast[ptr UncheckedArray[char]](addr L.adjustData[0]), len: L.adjustData.len)
             try:
               discard rr.u32               # descriptor version
@@ -1247,23 +1282,36 @@ proc readPatterns(r: var Reader; stop: int): seq[PsdPattern] =
         let right = r.u32
         let depth = r.u16
         let comp = r.u8
-        let cw = right - left
-        let chh = bottom - top
-        var plane = newSeq[byte](max(0, cw * chh))
+        let cw = int(clamp(int64(right) - int64(left), -1'i64, 30001'i64))    # (in 64 bits: 32-bit
+        let chh = int(clamp(int64(bottom) - int64(top), -1'i64, 30001'i64))  # programs too)
+        # (a channel's size from a damaged file: refused before its memory is asked for)
+        if cw > 30000 or chh > 30000 or cw < 0 or chh < 0: fail("a damaged pattern")
+        var plane: seq[byte]
         if depth == 8 and cw > 0 and chh > 0:
+          # (the file holds it -- checked before its memory is asked for)
           if comp == 1:
+            r.need(2 * chh)
             var counts = newSeq[int](chh)
-            for y in 0 ..< chh: counts[y] = r.u16
+            var packed = 0
+            for y in 0 ..< chh:
+              counts[y] = r.u16
+              packed += counts[y]
+            r.need(packed)
+            if cw * chh > packed * 64: fail("a damaged pattern")   # (PackBits: 128 bytes of 2)
+            plane = newSeq[byte](cw * chh)
             for y in 0 ..< chh:
               r.need(counts[y])
               discard unpack(cast[ptr UncheckedArray[char]](addr r.s[r.pos]), counts[y], plane, y * cw, cw)
               r.pos += counts[y]
           else:
             r.need(cw * chh)
+            plane = newSeq[byte](cw * chh)
             copyMem(addr plane[0], addr r.s[r.pos], cw * chh)
         planes.add (if cw == w and chh == h: plane else: newSeq[byte]())
         r.pos = at + n
-      if w > 0 and h > 0:
+      var held = false                      # (a channel read whole: else no pixels to make)
+      for pl in planes: held = held or (pl.len > 0 and pl.len == w * h)
+      if w > 0 and h > 0 and held:
         p.px = newSeq[uint32](w * h)
         let gray = mode == 1
         let user = if planes.len > nch and planes[nch].len == w * h: nch else: -1
@@ -1319,6 +1367,7 @@ proc readPsd*(data: string; layerPixels = true; merged = true): PsdDoc =
   # the color mode's data: a palette
   let cmLen = r.u32
   let cmAt = r.pos
+  r.need(cmLen)                          # (a damaged length: refused, not read past the end)
   if result.mode == pmIndexed and cmLen >= 768:
     for i in 0 ..< 256:
       result.palette.add 0xFF000000'u32 or (uint32(ord(data[cmAt + i])) shl 16) or

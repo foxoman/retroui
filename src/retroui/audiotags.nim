@@ -284,7 +284,8 @@ proc id3v2(t: var AudioTags; s: var Source; want: bool): int64 =
     d = d.replace("\xFF\x00", "\xFF")
   var i = 0
   if (flags and 0x40) != 0 and ver >= 3:
-    let el = if ver == 4: syncsafe(d, 0) else: small(be32(d, 0)) + 4
+    let el = if ver == 4: syncsafe(d, 0)
+             else: (let e = small(be32(d, 0)); if e < 0 or e >= d.len: -1 else: e + 4)
     if el > 0 and el < d.len: i = el
   let idLen = if ver == 2: 3 else: 4
   let hdLen = if ver == 2: 6 else: 10

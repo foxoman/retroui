@@ -2036,7 +2036,7 @@ proc parseWebp(data: string): WFile =
     if result.frames.len == 0: fail("WebP file without a picture")
   else:
     fail("not a WebP file")
-  if result.w * result.h > (1 shl 28): fail("WebP picture too large")
+  if result.w.int64 * result.h.int64 > (1 shl 28): fail("WebP picture too large")   # (in 64 bits: 32-bit too)
 
 proc decodeFramePixels(data: string; f: WFrame): seq[uint32] =
   ## A frame's own pixels (f.w x f.h), 0xAARRGGBB.

@@ -5,8 +5,10 @@ name: Nightly
 #   sanitizers  the headless tests under AddressSanitizer and UBSan (leaks
 #               too: tests/lsan.supp names the few that are not the kit's)
 #   fuzz        the mutation fuzzers, long runs, under the sanitizers
-#   libfuzzer   the decoders under libFuzzer (tests/fuzz/libfuzz.nim):
-#               coverage-guided, five minutes a target
+#   libfuzzer   every reader of what comes from outside under libFuzzer
+#               (tests/fuzz/libfuzz.sh): coverage-guided, four minutes a
+#               target, in four groups; then all it kept read again as a
+#               32-bit program
 #   32-bit      the headless tests as 32-bit programs under UBSan: an int as
 #               small as WebAssembly's, a shift of 32 that is undefined in C
 #   wasm        the headless tests that need nothing of the system as
@@ -157,7 +159,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [png, bmp, jpg, webp, inflate, md, html, pdf, gltf, mvt, lzma, feed, chapters, transcript, board, audiotags]
+        include:
+          - group: pictures
+            targets: png bmp jpg webp inflate tga tiff apng jxl exr hdr pfm raw dng icc svg webpanim jxlanim
+          - group: pages
+            targets: md html pdf gltf mvt lzma feed chapters transcript board audiotags mime dns bib uistrings quran opml css
+          - group: type-and-brushes
+            targets: font cff psd abr gbr aco ase acb acv alv grd pat patterns tifflayers
+          - group: presets
+            targets: descriptor enginedata develop xmp atn asl csh lut afs parm factory pe pipl nif assets
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -171,23 +181,19 @@ jobs:
         with:
           nim-version: ${{ env.NIM_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - run: sh tools/apt.sh clang
-      - name: Build
-        run: |
-          mkdir -p build
-          nim c --cc:clang --noMain -d:useMalloc -d:release -d:noSignalHandler --debugger:native --hints:off \
-            --passC:"-fsanitize=fuzzer,address,undefined -fno-sanitize=function" \
-            --passL:"-fsanitize=fuzzer,address,undefined" \
-            -d:fuzzTarget=${{ matrix.target }} -o:build/lf tests/fuzz/libfuzz.nim
-      - name: Five minutes of it
-        run: |
-          mkdir -p corpus crashes
-          cd crashes && ../build/lf -max_total_time=300 -rss_limit_mb=4096 ../corpus ../tests/fuzz/seeds
+      - run: sh tools/apt.sh clang gcc-multilib
+      - name: Four minutes a target
+        run: sh tests/fuzz/libfuzz.sh -t 240 ${{ matrix.targets }}
+      - name: What it kept, read again as a 32-bit program
+        if: success() || failure()
+        run: sh tests/fuzz/libfuzz.sh -32 ${{ matrix.targets }}
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: libfuzzer-${{ matrix.target }}
-          path: crashes/
+          name: libfuzzer-${{ matrix.group }}
+          path: |
+            build/fuzz/crashes/
+            build/fuzz/*.log
 
   thirty-two-bit:
     runs-on: ubuntu-latest

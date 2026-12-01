@@ -63,6 +63,10 @@ proc w32(o: var string; v: int) =
   o.add char((v shr 24) and 255); o.add char((v shr 16) and 255)
   o.add char((v shr 8) and 255); o.add char(v and 255)
 
+proc u8(s: string; at: int): int =
+  if at < 0 or at >= s.len: bad("the file ends early")
+  ord(s[at])
+
 proc utf16be(s: string; at: int; units: int): string =
   ## `units` UTF-16 code units at `at` as UTF-8 (a closing 0 left out).
   var i = 0
@@ -176,7 +180,7 @@ proc writeAco*(sw: openArray[Swatch]): string =
 # ---- swatches: .ase ------------------------------------------------------------------------------
 
 proc f32(s: string; at: int): float =
-  float(cast[float32](uint32(be32(s, at))))
+  float(cast[float32](uint32(int64(be32(s, at)) and 0xFFFF_FFFF'i64)))   # (32-bit too)
 
 proc readAse*(s: string): seq[Swatch] =
   ## An Adobe Swatch Exchange file: its colors (in its groups too).
@@ -332,17 +336,24 @@ proc readGrd*(s: string): seq[GradientPreset] =
 # ---- patterns (.pat) ------------------------------------------------------------------------------
 
 proc unpackRows(s: string; at: var int; w, h: int; comp: int): seq[uint8] =
-  ## A channel's rows: raw, or PackBits with their lengths first.
-  result = newSeq[uint8](w * h)
+  ## A channel's rows: raw, or PackBits with their lengths first. (What the file holds is
+  ## checked before the channel's memory is asked for.)
+  if w * h > 64_000_000: bad("a damaged pattern")
   if comp == 0:
-    if at + w * h > s.len: bad("the file ends early")
+    if w * h > s.len - at: bad("the file ends early")
+    result = newSeq[uint8](w * h)
     for i in 0 ..< w * h: result[i] = uint8(ord(s[at + i]))
     at += w * h
     return
+  if 2 * h > s.len - at: bad("the file ends early")
   var lens = newSeq[int](h)
+  var packed = 0
   for y in 0 ..< h:
     lens[y] = be16(s, at)
+    packed += lens[y]
     at += 2
+  if packed > s.len - at or w * h > packed * 64: bad("a damaged pattern")   # (PackBits: 128 of 2)
+  result = newSeq[uint8](w * h)
   for y in 0 ..< h:
     var p = at
     let stop = at + lens[y]
@@ -380,12 +391,14 @@ proc readPat*(s: string): seq[PatternPreset] =
     let w = be16(s, at + 10)
     at += 12
     let nameLen = be32(s, at)
+    if nameLen > (s.len - at) div 2: bad("a damaged pattern")
     let name = utf16be(s, at + 4, nameLen)
     at += 4 + 2 * nameLen
-    let idLen = ord(s[at])
+    let idLen = u8(s, at)
     at += 1 + idLen
     var palette: seq[uint32]
     if mode == 2:
+      if at + 768 > s.len: bad("the file ends early")
       for k in 0 ..< 256:
         palette.add argb(255, ord(s[at + 3 * k]), ord(s[at + 3 * k + 1]), ord(s[at + 3 * k + 2]))
       at += 768
@@ -411,7 +424,7 @@ proc readPat*(s: string): seq[PatternPreset] =
       let l = be32(s, q + 8)
       let b = be32(s, q + 12)
       let r = be32(s, q + 16)
-      let comp = ord(s[q + 22])
+      let comp = u8(s, q + 22)
       q += 23
       let cw = r - l
       let chh = b - t
@@ -480,12 +493,12 @@ proc readAcb*(data: string): ColorBook =
   if data.len < 32 or not data.startsWith("8BCB"): raise newException(AdobeError, "not a color book")
   var at = 4
   template need(n: int) =
-    if at + n > data.len: raise newException(AdobeError, "a damaged color book")
+    if n < 0 or n > data.len - at: raise newException(AdobeError, "a damaged color book")
   proc str(data: string; at: var int): string =
     if at + 4 > data.len: raise newException(AdobeError, "a damaged color book")
     let n = be32(data, at)
     at += 4
-    if n < 0 or at + 2 * n > data.len: raise newException(AdobeError, "a damaged color book")
+    if n < 0 or n > (data.len - at) div 2: raise newException(AdobeError, "a damaged color book")
     result = utf16be(data, at, n)
     at += 2 * n
     let eq = result.find('=')

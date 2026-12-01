@@ -419,6 +419,44 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   does that reaches outside itself -- ending a process, following feeds
   without end -- is not done under random input (`smokeOn()`): the soak
   runs for an hour on GitHub with a real network and real processes.
+- A reader of what comes from outside -- a file, a download, a server's
+  answer -- refuses what it cannot read with an error of its own, one an
+  app catches (`ValueError`, `FontError`, `IOError`: a CatchableError),
+  never with a Defect: no index past the end, no range or overflow, no size
+  that asks for more memory than there is. A size a file gives is checked
+  before it is multiplied or allocated (`w > 30000`; each side before the
+  product), and against what the file still holds (a 180-byte brush asked
+  for 557 MB, 0.91); a count before its loop -- a count of things that may
+  take no bytes each (an entropy-coded profile) has a limit of its own, or a
+  file of 90 bytes keeps the reader busy for seconds. libFuzzer's slow
+  inputs (slow-unit-...) are findings too. In a 32-bit program (and
+  WebAssembly) a 32-bit number read with its top bit set is below 0 and two
+  sizes added overflow where a 64-bit program's do not: a reader's offsets
+  are capped (`u32` a gigabyte at most, in 32 bits) or checked by taking
+  away, a number's bits made signed through `uint32(int64(v) and
+  0xFFFF_FFFF)` -- `sh tests/fuzz/libfuzz.sh -32` reads what a run kept as a
+  32-bit program (it found thirteen such readers in 0.91). Every such reader is a target of `tests/fuzz/targets.nim`
+  (`fuzzOne`), run under libFuzzer with AddressSanitizer, UBSan and the
+  leak check by `sh tests/fuzz/libfuzz.sh` (every night too, four minutes
+  a target); a new reader gets its target and its seeds the same day. The
+  seeds are made by the kit's own writers when it runs
+  (`tests/fuzz/makeseeds.nim`), never copied from other programs' files.
+  What it finds is kept in `tests/data/fuzz`, each file named by its
+  target (`psd-1.bin`; small, made from our own seeds), and read again by
+  `test_v091`.
+- A `ref object` made with a field from a call that can raise --
+  `PsdValue(kind: pkLong, i: r.i32)` -- is allocated before the call runs:
+  when it raises, the object is lost and never freed; a tuple the same, the
+  string already moved into it lost -- `items.add (k, r.valueOf(t))` (found
+  by the leak check in the PSD descriptors; `docs/nim-bugs.md` 9). The call
+  goes into a `let` first, then the object or the tuple is made from it.
+- A type with its own `=copy` lets go of what the destination held before
+  it takes the source's, and a copy over itself changes nothing (a
+  document's tally counted twice, 0.91); a type that must never be copied
+  says so (`proc `=copy`(...) {.error.}`), so the compiler moves it or
+  refuses. Its `=destroy` takes an object of all zeros -- what a move
+  leaves, what `new` makes -- as holding nothing: a handle kept as its
+  number + 1, never a number whose 0 is a real one (a sign-in's slot, 0.91).
 - `docs/controls.md` -- every control with pictures, made by `tools/shots.nim`:
   the guide's start and contents, its parts each a page of `docs/guide/` (one
   page of half a megabyte is more than GitHub shows). Both are made whole by
@@ -625,7 +663,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`,
    `tests/kiosk/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones
    every night (`.github/workflows/nightly.yml`: sanitizers, long fuzzing,
-   libFuzzer on `tests/fuzz/libfuzz.nim`, 32-bit, WebAssembly, the tests
+   every reader under libFuzzer (`sh tests/fuzz/libfuzz.sh`; a reader
+   changed: run its targets before the release, then `-32`), 32-bit, WebAssembly, the tests
    three times over, ten apps soaked); a crash's input is in the run's
    artifacts. A security pass by AI agents: `sh tools/strix.sh` (Docker
    and an AI service's key; Actions > Strix by hand) -- what it reports

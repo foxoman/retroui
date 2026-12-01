@@ -47,6 +47,12 @@ proc u8(s: string; i: int): int {.inline.} = (if i >= 0 and i < s.len: ord(s[i])
 proc u16(s: string; i: int): int {.inline.} = (u8(s, i) shl 8) or u8(s, i + 1)
 proc u32(s: string; i: int): int {.inline.} = (u16(s, i) shl 16) or u16(s, i + 2)
 
+proc cffItem(s: string; a, b: int): (int, int) {.inline.} =
+  ## (an INDEX's item, kept inside the table: a damaged offset gives an empty item, not a slice
+  ## past its end or one that ends before it starts)
+  let a = clamp(a, 0, s.len)
+  (a, clamp(b, a, s.len))
+
 proc readIndex(s: string; at: int): (seq[(int, int)], int) =
   ## A CFF INDEX at `at`: its items (start, end), and where it ends.
   let count = u16(s, at)
@@ -60,7 +66,7 @@ proc readIndex(s: string; at: int): (seq[(int, int)], int) =
     for k in 0 ..< offSize: v = (v shl 8) or u8(s, at + 3 + i * offSize + k)
     offs[i] = v
   var items: seq[(int, int)]
-  for i in 0 ..< count: items.add (base + offs[i], base + offs[i + 1])
+  for i in 0 ..< count: items.add cffItem(s, base + offs[i], base + offs[i + 1])
   (items, base + offs[count])
 
 proc readIndex2(s: string; at: int): (seq[(int, int)], int) =
@@ -76,7 +82,7 @@ proc readIndex2(s: string; at: int): (seq[(int, int)], int) =
     for k in 0 ..< offSize: v = (v shl 8) or u8(s, at + 5 + i * offSize + k)
     offs[i] = v
   var items: seq[(int, int)]
-  for i in 0 ..< count: items.add (base + offs[i], base + offs[i + 1])
+  for i in 0 ..< count: items.add cffItem(s, base + offs[i], base + offs[i + 1])
   (items, base + offs[count])
 
 proc readDict(s: string; a, b: int): Table[int, seq[float]] =

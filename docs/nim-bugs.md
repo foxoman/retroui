@@ -1,4 +1,4 @@
-# Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and a leak in Nim 2.4, ready to report
+# Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and two leaks in Nim 2.4, ready to report
 
 Retro Nim UI works around the leaks (see `tools/returncheck.py`,
 `tools/writecheck.py` and AGENTS.md) and the cut letter (`import std/unicode except strip`, kept by
@@ -375,6 +375,68 @@ SUMMARY: AddressSanitizer: 44000 byte(s) leaked in 2000 allocation(s).
 Expected: no leak (as Nim 2.2.6). Retro Nim UI puts such a list in a `let` (the nightly's
 sanitizers found it in `tests/test_otshape.nim`; none of the kit's own code reads a literal
 array's strings so).
+
+---
+
+## 9. Nim 2.4: a `ref object` -- or a tuple -- made with a field whose call raises is never freed
+
+**Title:** the object of `Ref(a: f())`, and a string moved into `(s, f())`, leak when `f` raises
+(ORC, Nim 2.4.2)
+
+A `ref object`'s constructor allocates the object first and then works out its fields; when one
+of them is a call that raises, the object already made is never freed. A reader that makes its
+values as it reads -- `Value(kind: k, n: r.readInt())` -- leaks one at each damaged file it
+refuses.
+
+```nim
+type Value = ref object
+  name: string
+  n: int
+
+proc readInt(s: string): int =
+  if s.len < 4: raise newException(ValueError, "the file ends early")
+  s.len
+
+proc read(s: string): Value =
+  Value(name: "long", n: readInt(s))
+
+for i in 0 ..< 1000:
+  try: discard read("ab")
+  except ValueError: discard
+```
+
+```
+$ nim c -r --cc:clang -d:useMalloc --passC:-fsanitize=address --passL:-fsanitize=address a.nim
+Direct leak of 40000 byte(s) in 1000 object(s) allocated from:
+SUMMARY: AddressSanitizer: 40000 byte(s) leaked in 1000 allocation(s).
+```
+
+The same with a tuple: a string moved into it (its last use) before a later element's call
+raises is never freed.
+
+```nim
+proc readInt(s: string): int =
+  if s.len < 4: raise newException(ValueError, "the file ends early")
+  s.len
+
+proc read(s: string; items: var seq[(string, int)]) =
+  let k = "key " & $s.len
+  items.add (k, readInt(s))
+
+var items: seq[(string, int)]
+for i in 0 ..< 1000:
+  try: read("ab", items)
+  except ValueError: discard
+```
+
+```
+SUMMARY: AddressSanitizer: 14000 byte(s) leaked in 1000 allocation(s).
+```
+
+Expected: no leak -- the fields worked out before the object is allocated, or what is already in
+it freed when one raises. Retro Nim UI reads into a `let` first and makes the object or the tuple
+from it (libFuzzer's leak check found both in the readers of the photo program's descriptors:
+`retroui/psd`, 0.91).
 
 ---
 

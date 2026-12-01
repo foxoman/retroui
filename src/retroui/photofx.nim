@@ -2156,7 +2156,12 @@ proc parseCube*(text: string): CubeLut =
     let line = raw.strip
     if line.len == 0 or line[0] == '#': continue
     let parts = line.splitWhitespace
-    case parts[0].toUpperAscii
+    # (a keyword with too few numbers after it: a damaged file, refused as not a table)
+    let key = parts[0].toUpperAscii
+    if key in ["LUT_3D_SIZE", "LUT_1D_SIZE"] and parts.len < 2 or
+       key in ["DOMAIN_MIN", "DOMAIN_MAX"] and parts.len < 4:
+      raise newException(ValueError, "a damaged .cube line: " & line)
+    case key
     of "LUT_3D_SIZE":
       result.n = parseInt(parts[1])
     of "LUT_1D_SIZE":

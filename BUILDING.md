@@ -361,18 +361,41 @@ examples/photo.nim` (and each app and test changed) builds it to C and
 gives a loop whose variable a nested proc keeps a copy of its own -- Nim
 2.4 refuses that capture, Nim 2.2 allowed it, and `nim check` says
 nothing.
-The decoders under libFuzzer (clang):
+Every reader of what comes from outside under libFuzzer (clang, with its
+AddressSanitizer, UBSan and leak check) -- 65 of them, by name in
+`tests/fuzz/targets.nim`: pictures, pages, styles, feeds, mail, a name
+server's answer, fonts, layered files, brushes, swatches, presets,
+plug-ins, an app's saved state:
 
 ```sh
-nim c --cc:clang --noMain -d:useMalloc -d:release -d:noSignalHandler --debugger:native \
-  --passC:"-fsanitize=fuzzer,address,undefined -fno-sanitize=function" \
-  --passL:"-fsanitize=fuzzer,address,undefined" -d:fuzzTarget=png -o:lf tests/fuzz/libfuzz.nim
-./lf -max_total_time=300 corpus/ tests/fuzz/seeds
+sh tests/fuzz/libfuzz.sh                  # every target, a minute each (nimble libfuzz)
+sh tests/fuzz/libfuzz.sh -t 300 psd font  # these, five minutes each
+sh tests/fuzz/libfuzz.sh -32              # all it kept, read again as a 32-bit program
 ```
 
-A crash's input is kept in the folder it runs in: crash-... (and, for a
-Defect, crash-defect-...). `-d:noSignalHandler` leaves the signals to
-libFuzzer: with Nim's own handlers it saves nothing.
+The last reads every input a run kept (and `tests/data/fuzz`) with the readers built as a
+32-bit program (`gcc-multilib`): there an `int` is as small as WebAssembly's, and a sum of two
+sizes a damaged file gives overflows where a 64-bit program's does not. In 0.91 it found
+thirteen readers that a file the 64-bit fuzzer had passed crashed in 32 bits.
+
+It builds the fuzzer once (`tests/fuzz/libfuzz.nim`; the target is
+`FUZZ_TARGET`), makes the seeds with the kit's own writers
+(`tests/fuzz/makeseeds.nim`, into `build/fuzz/seeds`), and keeps each
+target's corpus in `build/fuzz/corpus` for the next run. What makes one
+crash is in `build/fuzz/crashes/TARGET` (crash-... and, for a Defect,
+crash-defect-...; leak-... for memory kept; slow-unit-... for an input that took seconds) and its report in
+`build/fuzz/TARGET.log`; it ends with 1 when any did. To see where, replay
+it without libFuzzer, a Defect's stack trace shown:
+
+```sh
+nim c -d:fuzzStandalone --stackTrace:on --lineTrace:on -o:lfr tests/fuzz/libfuzz.nim
+FUZZ_TARGET=psd ./lfr build/fuzz/crashes/psd/crash-...
+```
+
+A fix is kept with its input in `tests/data/fuzz`, named by its target
+(`psd-1.bin`), which `tests/test_v091.nim` reads again.
+`-d:noSignalHandler` leaves the signals to libFuzzer: with Nim's own
+handlers it saves nothing.
 
 Under the sanitizers:
 

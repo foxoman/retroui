@@ -1206,3 +1206,21 @@ with much less memory. Details per OS in BUILDING.md.
   `result`. Give `x` its value where it is declared (`var x: seq[T] =
   @[]`), `result` one at the proc's start; `python3
   path/to/retroui/tools/writecheck.py app.nim src/` finds them.
+- Catching only `IOError` round a file the user opened: the kit's readers
+  refuse a damaged file with their own error -- `ValueError`, `FontError`,
+  a format's own -- all a `CatchableError`. Catch that and show why
+  (`except CatchableError as e: status = e.msg`); a Defect from a reader is
+  the kit's bug, never the app's to catch. The kit runs every reader under
+  libFuzzer; a reader of the app's own can join it
+  (`tests/fuzz/targets.nim`'s `fuzzOne`, `sh tests/fuzz/libfuzz.sh`, then
+  `-32`). In a reader of your own, check a size a file gives by taking away
+  (`n > data.len - at`, never `at + n > data.len`): on the web (WebAssembly,
+  32-bit) the sum of two damaged sizes overflows.
+- A `ref object` or a tuple made with a field from a call that can raise
+  (`Item(name: r.readName())`, `items.add (key, r.readValue())`): what is
+  made or moved into it first is never freed when the call raises. Read into
+  a `let`, then make the object or the tuple.
+- An object of your own with `=copy`: let go of what the destination held
+  before taking the source's, or a count or a handle is kept twice. Its
+  `=destroy` must take an object of all zeros (what a move leaves) as
+  holding nothing.

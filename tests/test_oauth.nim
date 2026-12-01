@@ -371,6 +371,18 @@ block cancelling:
   g.cancel()
   doAssert g.state == osDone
 
+block emptyFlow:
+  # (a flow no sign-in made -- zeroed, as a moved one is -- touches no other's slot when it goes)
+  let f = beginSignIn(google, loginHint = "x@example.com", openBrowser = noBrowser)
+  doAssert f.state == osWaiting
+  block:
+    let empty = new(OAuthFlow)
+    doAssert empty.url == ""
+  sleep(600)                                   # (the thread would see a cancel within 0.2 s)
+  doAssert f.state == osWaiting, "a flow made empty cancelled another's sign-in"
+  f.cancel()
+  doAssert f.state == osCancelled
+
 block manySignIns:
   # more than can run at once, one after another: the ended ones make room
   for i in 0 ..< 12:

@@ -973,7 +973,9 @@ proc byteKind2(b: int): int =
 proc skipIcc(r: var Bits) =
   ## The ICC profile is entropy coded; read through it (its bytes are not kept).
   let size = r.u64()
-  if size > 1'u64 shl 28: fail("damaged JPEG XL (ICC profile)")
+  # (16 MB at most: the largest profiles are a few; a damaged size of symbols that take no bits
+  # each would otherwise be read for seconds)
+  if size > 1'u64 shl 24: fail("damaged JPEG XL (ICC profile)")
   let c = readCode(r, 41)
   var rd = c.begin(r)
   var b1, b2 = 0

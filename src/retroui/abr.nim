@@ -19,6 +19,10 @@ proc be32(s: string; at: int): int =
   if at < 0 or at + 4 > s.len: raise newException(ValueError, "the file ends early")
   (ord(s[at]) shl 24) or (ord(s[at + 1]) shl 16) or (ord(s[at + 2]) shl 8) or ord(s[at + 3])
 
+proc u8(s: string; at: int): int =
+  if at < 0 or at >= s.len: raise newException(ValueError, "the file ends early")
+  ord(s[at])
+
 proc signed32(v: int): int = int(cast[int32](uint32(int64(v) and 0xFFFF_FFFF'i64)))
 
 const MaxSide = 1024               ## (a bigger brush's picture is kept this size, painted at its own)
@@ -51,18 +55,29 @@ proc sample(s: string; at: var int; w, h, depth: int; rle: bool): seq[uint8] =
   ## A brush's picture: raw or PackBits rows, 8 or 16 bits a pixel.
   if w <= 0 or h <= 0 or w > 30000 or h > 30000 or w * h > 64_000_000:
     raise newException(ValueError, "a brush too big")
+  if depth notin [1, 8, 16]: raise newException(ValueError, "a brush of " & $depth & " bits")
   let bpp = max(1, depth div 8)
   let rowBytes = w * bpp
-  var raw = newSeq[uint8](rowBytes * h)
+  # (what the file holds checked before the picture's memory is asked for: a damaged size in a
+  # small file never takes hundreds of megabytes)
+  var raw: seq[uint8]
   if not rle:
-    if at + raw.len > s.len: raise newException(ValueError, "the file ends early")
+    if rowBytes * h > s.len - at: raise newException(ValueError, "the file ends early")
+    raw = newSeq[uint8](rowBytes * h)
     for i in 0 ..< raw.len: raw[i] = uint8(ord(s[at + i]))
     at += raw.len
   else:
+    if 2 * h > s.len - at: raise newException(ValueError, "the file ends early")
     var counts = newSeq[int](h)
+    var packed = 0
     for y in 0 ..< h:
       counts[y] = be16(s, at)
+      packed += counts[y]
       at += 2
+    # (PackBits makes at most 128 bytes of 2)
+    if packed > s.len - at or rowBytes * h > packed * 64:
+      raise newException(ValueError, "a damaged brush")
+    raw = newSeq[uint8](rowBytes * h)
     for y in 0 ..< h:
       var p = at
       let stop = at + counts[y]
@@ -98,6 +113,7 @@ proc readAbrV12(s: string; version: int): seq[BrushTip] =
     let kind = be16(s, at)
     let size = be32(s, at + 2)
     at += 6
+    if size < 0 or size > s.len - at: break      # (by taking away: never an overflow, in 32 bits)
     let next = at + size
     if kind == 2:
       var p = at + 4                         # (misc)
@@ -107,6 +123,7 @@ proc readAbrV12(s: string; version: int): seq[BrushTip] =
       if version == 2:
         let n = be32(s, p)
         p += 4
+        if n < 0 or n > (s.len - p) div 2: raise newException(ValueError, "the file ends early")
         for k in 0 ..< min(n, 512):
           let c = be16(s, p + 2 * k)
           if c > 0 and c < 128: name.add char(c)
@@ -117,7 +134,7 @@ proc readAbrV12(s: string; version: int): seq[BrushTip] =
       let bottom = signed32(be32(s, p + 8))
       let right = signed32(be32(s, p + 12))
       let depth = be16(s, p + 16)
-      let rle = ord(s[p + 18]) != 0
+      let rle = u8(s, p + 18) != 0
       p += 19
       let w = right - left
       let h = bottom - top
@@ -135,6 +152,7 @@ proc readAbrV6(s: string): seq[BrushTip] =
     let key = s[at + 4 ..< at + 8]
     let len = be32(s, at + 8)
     at += 12
+    if len < 0 or len > s.len - at: break
     if key != "samp":
       at += len + (len and 1)
       continue
@@ -143,6 +161,7 @@ proc readAbrV6(s: string): seq[BrushTip] =
     while at + 4 <= stop:
       var size = be32(s, at)
       at += 4
+      if size < 0 or size > stop - at: break
       while size mod 4 != 0: inc size
       let next = at + size
       var p = at + (if sub == 1: 47 else: 301)
@@ -151,7 +170,7 @@ proc readAbrV6(s: string): seq[BrushTip] =
       let bottom = signed32(be32(s, p + 8))
       let right = signed32(be32(s, p + 12))
       let depth = be16(s, p + 16)
-      let rle = ord(s[p + 18]) != 0
+      let rle = u8(s, p + 18) != 0
       p += 19
       inc k
       try:
@@ -171,7 +190,8 @@ proc readGbr*(s: string): BrushTip =
   let w = be32(s, 8)
   let h = be32(s, 12)
   let bytes = be32(s, 16)
-  if version notin [1, 2] or w <= 0 or h <= 0 or w * h > 64_000_000 or bytes notin [1, 4]:
+  if version notin [1, 2] or w <= 0 or h <= 0 or w > 30000 or h > 30000 or w * h > 64_000_000 or
+     bytes notin [1, 4]:
     raise newException(ValueError, "not a GIMP brush")
   var spacing = 25
   var name = ""

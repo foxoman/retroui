@@ -723,7 +723,9 @@ proc parseDevelop*(text: string): Develop =
           ok = false
           break
         v = v * 10 + (ord(part[k]) - ord('0'))
-        if v > 100_000: ok = false
+        if v > 100_000:
+          ok = false                  # (too big: no setting is; read no further, it would overflow)
+          break
         inc k
       if ok:
         if neg: v = -v

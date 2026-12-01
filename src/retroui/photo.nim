@@ -415,6 +415,9 @@ proc `=destroy`(t: Tally) =
   if t.kind > 0: discard atomicDec(tallies[t.kind - 1])
 
 proc `=copy`(a: var Tally; b: Tally) =
+  # (the one it was let go first -- a document's tally written over by another's stays counted
+  # once, and `x = x` counts the same)
+  if a.kind > 0: discard atomicDec(tallies[a.kind - 1])
   a.kind = b.kind
   if b.kind > 0: discard atomicInc(tallies[b.kind - 1])
 
