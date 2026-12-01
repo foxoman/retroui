@@ -163,13 +163,13 @@ block:
     discard button("Second")
     b = ui.lastRect
   step(3)
-  let ringC = accentColor()
+  let ringC = ui.theme.text          # (0.93: Glass's ring the text's color, outside the control)
   click(b, dx = b.w div 2)
-  step(2)
-  let around = rect(b.x - 4, b.y - 4, b.w + 8, b.h + 8)
+  step(20)
+  let around = rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12)
   let tapped = countNear(ringC, around, 40)
   key(KeyTab); step(2)
-  key(KeyTab, {ShiftPressed}); step(2)
+  key(KeyTab, {ShiftPressed}); step(20)      # (the ring moves out as the focus comes)
   let keyed = countNear(ringC, around, 40)
   check keyed > tapped + 20, "the ring shows when the keys bring the focus, not after a tap: " &
     $tapped & " / " & $keyed

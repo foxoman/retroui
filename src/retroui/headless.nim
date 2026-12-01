@@ -35,6 +35,7 @@ proc useHeadless*(w = 1280; h = 800) =
   headlessW = max(1, w)
   headlessH = max(1, h)
   systemFontOff = true                   # (the same text on every computer: Suhar App)
+  headlessFrames = true                  # (a scheme faded to is there in the next picture)
   headlessPixels = newSeq[uint32](headlessW * headlessH)
   windowRelays.createWindow = proc (l: var ScreenLayout; icon: pointer; iconLen: int) =
     l.width = headlessW; l.height = headlessH; l.scaleX = 1; l.scaleY = 1; l.uiScale = 100

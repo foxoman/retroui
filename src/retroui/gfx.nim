@@ -1231,6 +1231,12 @@ const
   PathRound = 2'u8      ## (a rectangle with rounded corners, `size` its radius: drawn by spans)
   PathFrame = 4'u8      ## (with PathRound: its outline, `mag` / 256 thick)
   PathSmooth = 8'u8     ## (with PathRound: its corners a squircle's continuous curve)
+  PathSoft = 16'u8      ## (with PathRound: its edge fading out over `mag` / 256 pixels: a shadow)
+  PathHollow = 32'u8    ## (with PathSoft: none of it where it is whole -- what covers it is there)
+
+var headlessFrames* = false
+  ## The window is kept in memory (`retroui/headless`): pictures made of it are not caught in
+  ## the middle of a change -- a scheme's colors fading in (`fadeToTheme`) are there at once.
 
 var smoothCorners* = false
   ## The rounded rectangles drawn from here have smooth corners -- a squircle's continuous
@@ -1239,10 +1245,12 @@ var smoothCorners* = false
   ## controls drawn with them (a capsule, a card, the Glass look's buttons). Each also takes
   ## `smooth` itself.
 
-proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false) =
+proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false;
+             soft = 0.0; hollow = false) =
   ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
   ## `round` >= 0: the points are a rectangle with corners rounded that much -- and with
-  ## `frameW` its outline that thick -- drawn by spans, not as any shape)
+  ## `frameW` its outline that thick, or with `soft` its edge fading out over that many pixels --
+  ## drawn by spans, not as any shape)
   let n = pathArena.len - a
   if n < 6:
     pathArena.setLen(a)
@@ -1264,8 +1272,9 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
       ph = (ph xor (uint64(cast[uint32](x)) xor
             (uint64(cast[uint32](pathArena[min(i + 1, hi)])) shl 32))) * 0x100000001B3'u64
     i += 2
-  let bb = rect(int(floor(x0)), int(floor(y0)), int(ceil(x1)) - int(floor(x0)) + 1,
+  var bb = rect(int(floor(x0)), int(floor(y0)), int(ceil(x1)) - int(floor(x0)) + 1,
                 int(ceil(y1)) - int(floor(y0)) + 1)
+  if soft > 0 and round >= 0: bb = inset(bb, -(int(ceil(soft / 2)) + 1))   # (its fade outside it)
   if intersect(bb, curClip).w == 0:
     pathArena.setLen(a)
     return
@@ -1282,6 +1291,10 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
     if frameW > 0 and bottom.a == 0:
       fl = fl or PathFrame
       mag = int32(frameW * 256)
+    elif soft > 0 and bottom.a == 0:
+      fl = fl or PathSoft
+      if hollow: fl = fl or PathHollow
+      mag = int32(soft * 256)
   add Cmd(kind: ckPath, color: pack(c) or (al shl 24), r: bb, clip: curClip, a: a.int32,
           b: n.int32, flags: fl, mag: mag, size: float32(max(0.0, round)))
   if not fused:
@@ -1480,6 +1493,21 @@ proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color; smooth = smoot
   else: roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
   endPath(a, top, Color(r: bottom.r, g: bottom.g, b: bottom.b, a: 255), round = max(0.0, rad),
           smooth = smooth)
+
+proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false) =
+  ## A shadow: a rectangle with rounded corners whose edge fades out over `blur` pixels -- half of
+  ## them outside `r`, half inside --, drawn by spans as one shape: the soft shadow under a card,
+  ## a menu, a lifted row, a glow round a chosen item, in one command where rings of fainter
+  ## outlines took several (0.93). `hollow`: only its fading edge, none of it where it is whole
+  ## -- under a surface that covers that, not drawn twice. `blur` under a pixel: `roundRect`.
+  if r.w <= 0 or r.h <= 0: return
+  if blur < 1:
+    roundRect(r, radius, c, smooth = false)
+    return
+  let rad = max(0.0, min(radius, min(r.w, r.h) / 2))
+  let a = beginPath()
+  roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad)
+  endPath(a, c, round = rad, soft = blur, hollow = hollow)
 
 proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners) =
   ## The outline of a rectangle with rounded corners, `width` thick, inside `r` (a hairline:
@@ -2239,7 +2267,8 @@ type RoundGeom = object
   ## (a rounded rectangle's shape at the screen's scale: its sides, its corners' radius; a
   ## frame's, the inside's too)
   x0, y0, x1, y1, rad: float32
-  frame, smooth: bool
+  frame, smooth, soft, hollow: bool
+  blur: float32          ## (a soft one's: how wide its edge fades, device pixels)
   ix0, iy0, ix1, iy1, irad: float32
   side: float32          ## (from each side, how far a row's pixels may be partly covered)
 
@@ -2269,6 +2298,12 @@ proc roundGeom(c: Cmd): RoundGeom =
     result.ix1 = result.x1 - w; result.iy1 = result.y1 - w
     result.irad = max(0'f32, result.rad - w)
     result.side = max(result.rad, w)
+  elif (c.flags and PathSoft) != 0:
+    result.soft = true
+    result.hollow = (c.flags and PathHollow) != 0
+    result.smooth = false
+    result.blur = max(1'f32, float32(c.mag) / 256 * s)
+    result.side = result.rad + result.blur      # (rows and columns that far in from its sides fade)
 
 proc roundCover(x0, y0, x1, y1, rad: float32; px, py: int; smooth = false): float32 {.inline.} =
   ## (how much of device pixel `px`, `py` a rounded rectangle covers: its corners by the
@@ -2292,7 +2327,24 @@ proc roundCover(x0, y0, x1, y1, rad: float32; px, py: int; smooth = false): floa
   let oy = max(0'f32, min(float32(py + 1), y1) - max(float32(py), y0))
   min(1'f32, ox) * min(1'f32, oy)
 
+proc softCover(g: RoundGeom; px, py: int): uint8 {.inline.} =
+  ## (a soft one's coverage of device pixel `px`, `py`: by its distance from the rounded
+  ## rectangle's edge -- out or in --, eased from all of it `blur` / 2 inside to none as far out)
+  let cx = float32(px) + 0.5
+  let cy = float32(py) + 0.5
+  let hx = (g.x1 - g.x0) / 2
+  let hy = (g.y1 - g.y0) / 2
+  let dx = abs(cx - (g.x0 + hx)) - (hx - g.rad)
+  let dy = abs(cy - (g.y0 + hy)) - (hy - g.rad)
+  let ox = max(dx, 0'f32)
+  let oy = max(dy, 0'f32)
+  let d = sqrt(ox * ox + oy * oy) + min(max(dx, dy), 0'f32) - g.rad
+  let t = clamp((d + g.blur / 2) / g.blur, 0'f32, 1'f32)
+  if t <= 0 and g.hollow: return 0'u8            # (whole there: what covers it is drawn over it)
+  uint8((1 - t * t * (3 - 2 * t)) * 255 + 0.5)
+
 proc roundAt(g: RoundGeom; px, py: int): uint8 {.inline.} =
+  if g.soft: return softCover(g, px, py)
   var v = roundCover(g.x0, g.y0, g.x1, g.y1, g.rad, px, py, g.smooth)
   if g.frame and v > 0:
     v = max(0'f32, v - roundCover(g.ix0, g.iy0, g.ix1, g.iy1, g.irad, px, py, g.smooth))
@@ -2316,12 +2368,13 @@ proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tup
   # (in the rows between the corners only a frame's sides are partly covered, and only as wide
   # as it is thick: a filled one's row is all one)
   let cy = float32(y) + 0.5
-  let side = if g.rad > 0 and (cy < g.y0 + g.rad or cy > g.y1 - g.rad): g.side
+  let side = if g.soft: g.side
+             elif g.rad > 0 and (cy < g.y0 + g.rad or cy > g.y1 - g.rad): g.side
              elif g.frame: g.ix0 - g.x0
              else: 0'f32
   let ml = max(xa, int(ceil(g.x0 + side)))
   let mr = min(xb, int(floor(g.x1 - side)))
-  let corner = g.rad > 0 and not g.smooth and (cy < g.y0 + g.rad or cy > g.y1 - g.rad) and
+  let corner = g.rad > 0 and not g.smooth and not g.soft and (cy < g.y0 + g.rad or cy > g.y1 - g.rad) and
                (not g.frame or g.irad > 0)
   if corner and (g.frame or ml >= mr):
     # (a corner's row of a frame, or of a shape as narrow as its corners: each pixel by its
@@ -2349,16 +2402,27 @@ proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tup
     for x in xa ..< xb: buf[x - xa] = g.roundAt(x, y)
     return (xb, xb, 0'u8)
   let mid = g.roundAt(ml, y)
-  if g.rad > 0 and not g.frame and not g.smooth and side > 0:
+  if g.rad > 0 and not g.frame and not g.soft and side > 0:
     # (a corner's row of a filled one: only the pixels near its circle are partly covered --
     # those well inside it all, those well outside none --, so only they are measured; the
-    # same coverage as measuring each, in a few of them)
+    # same coverage as measuring each, in a few of them. A squircle's (`smooth`) the same, by
+    # its own reach: |x|^4 + |y|^4, 0.93)
     let ky = if cy < g.y0 + g.rad: g.y0 + g.rad else: g.y1 - g.rad
     let dy = cy - ky
-    let inner = (g.rad - 0.5) * (g.rad - 0.5) - dy * dy
-    let outer = (g.rad + 0.5) * (g.rad + 0.5) - dy * dy
-    let xin = if inner > 0: sqrt(inner) else: -1'f32
-    let xout = if outer > 0: sqrt(outer) else: 0'f32
+    var xin, xout: float32
+    if g.smooth:
+      let dy4 = dy * dy * dy * dy
+      let ri = g.rad - 0.5
+      let ro = g.rad + 0.5
+      let inner = ri * ri * ri * ri - dy4
+      let outer = ro * ro * ro * ro - dy4
+      xin = if inner > 0 and ri > 0: sqrt(sqrt(inner)) else: -1'f32
+      xout = if outer > 0: sqrt(sqrt(outer)) else: 0'f32
+    else:
+      let inner = (g.rad - 0.5) * (g.rad - 0.5) - dy * dy
+      let outer = (g.rad + 0.5) * (g.rad + 0.5) - dy * dy
+      xin = if inner > 0: sqrt(inner) else: -1'f32
+      xout = if outer > 0: sqrt(outer) else: 0'f32
     # (the left corner: none of it out to `lo`, measured to `hi`, all of it after)
     let kl = g.x0 + g.rad
     let lo = clamp(int(floor(kl - xout - 0.5)) - 1, xa, ml)

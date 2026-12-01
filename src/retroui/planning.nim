@@ -138,13 +138,27 @@ proc moveCard(lanes: var seq[KanbanLane]; a, b: KanbanPos): KanbanPos =
   (b.lane, t)
 
 proc drawCard(r: Rect; c: KanbanCard; selected, focused: bool) =
-  fill(r, th.field)
-  hline(r.x + 2, r.y + r.h, r.w - 1, th.shadow)          # a shadow under it
-  vline(r.x + r.w, r.y + 2, r.h - 1, th.shadow)
-  box(r, if selected: th.select else: th.edge)
-  if selected: box(inset(r, 1), th.select)
+  let phone = glassLook() and not glossLook()
   let edge = if selected: 2 else: 1
-  if c.tag.a != 0: fill(rect(r.x + edge, r.y + edge, dp(4), r.h - 2 * edge), c.tag)
+  if phone:
+    # (the newer looks, 0.93: a rounded card standing on its lane -- shadows, no line round it
+    # --, the chosen one ringed in the accent, its tag a strip down its rounded start)
+    let rad = float(min(dp(10), r.h div 2))
+    liftedFace(r, th.field, rad, shade = false)
+    if c.tag.a != 0:
+      pushClip(rect(r.x, r.y, dp(4) + 1, r.h))
+      roundRect(r, rad, c.tag)
+      popClip()
+    if selected:
+      let (rr, sm) = smoothShape(r, rad)
+      roundFrame(r, rr, float(max(2, dp(2))), accentColor(), sm)
+  else:
+    fill(r, th.field)
+    hline(r.x + 2, r.y + r.h, r.w - 1, th.shadow)          # a shadow under it
+    vline(r.x + r.w, r.y + 2, r.h - 1, th.shadow)
+    box(r, if selected: th.select else: th.edge)
+    if selected: box(inset(r, 1), th.select)
+    if c.tag.a != 0: fill(rect(r.x + edge, r.y + edge, dp(4), r.h - 2 * edge), c.tag)
   let tx = r.x + dp(10)
   let tw = max(10, r.w - dp(16))
   var y = r.y + dp(4)
@@ -371,8 +385,12 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
       let c = lanes[i].cards[k]
       let chh = cardHeight(c)
       if y + chh >= inner.y and y <= inner.y + inner.h:
-        drawCard(rect(inner.x + dp(6), y, inner.w - dp(12), chh), c,
-                 sel.lane == i and sel.card == k, focused)
+        let cr = rect(inner.x + dp(6), y, inner.w - dp(12), chh)
+        drawCard(cr, c, sel.lane == i and sel.card == k, focused)
+        # (the card being dragged: faded where it was, 0.93)
+        if dragging(kind) and ui.drag.items.len > 0 and ui.drag.items[0] == $i & "," & $k:
+          roundRect(inset(cr, -1), float(if glassLook(): min(dp(10), cr.h div 2) + 1 else: 0),
+                    withAlpha(mixColor(th.face, th.window, 0.45), 170))
       elif y > inner.y + inner.h: break
       y += chh + cardGap
     if cnt == 0:
@@ -421,8 +439,9 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
       result.lane = i
   if dropAt.lane >= 0:
     let lst = listR(dropAt.lane)
-    fill(rect(lst.x + dp(4), dropAt.y - 1, lst.w - dp(8) - SbW div 2, dp(3)), th.select)
+    dropLine(lst.x + dp(4), dropAt.y, lst.w - dp(8) - SbW div 2)
     dropHighlight(laneR(dropAt.lane))
+    noteEdgeDrag()
   popClip()
   # a drag starts: the mouse moved from a card, a finger held on one moved
   if kanbanPress.id == id and kanbanPress.card >= 0 and kanbanPress.lane < n and

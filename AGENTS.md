@@ -1297,7 +1297,21 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   a scrolling control of your own does the same. A canvas tool that takes
   the press before the usual tools sees the button go up in
   `PhotoEvent.released` (0.92: it was never set); still finish on
-  `ev.released or not ui.mouseDown` too.
+  `ev.released or not ui.mouseDown` too. In the phone looks (0.93) a
+  surface has no line round it -- shadows (`liftedFace`) --, the focus
+  ring is outside the control, apart from it (`focusHalo`: a control
+  that draws its own sets `ringDrawn`, so the window's is not drawn
+  over it), a shadow is one shape (`softRoundRect`, `hollow` under what
+  covers it) where rings were; a new control of the phone looks takes
+  these and `MobileStyle`'s tokens, not hairlines of its own. A control
+  that changes over a movement asks `motionMs()` (0: at once). A
+  scheme the user or the system changes cross-fades (`fadeToTheme`);
+  `ui.theme = t` stays at once, so tests and pictures that set it are
+  exact.
+- **Agents:** a control whose use an AI agent must not do alone (delete,
+  pay, send) is marked `agentConfirm` in the kit's own apps and examples
+  too; a value never to be read, `agentSecret`; the driver honours them
+  (`retroui/drive`'s `needsPerson`).
 - **The same everywhere:** behaviour and looks must match on Windows,
   macOS, Linux/BSD and Android; platform conventions (Cmd on macOS) go in
   the drivers, not in the app code. A frame relay added to `FrameRelays`

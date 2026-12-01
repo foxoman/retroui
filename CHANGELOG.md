@@ -1,5 +1,65 @@
 # Changes
 
+## 0.93.0
+
+- **The phone looks drawn with shadows, not lines** (Glass, Gloss, Harmony), every control: a
+  surface has no line round it -- a soft shadow half a design pixel under it and, along its top
+  inside, a line of light (a field's: a shadow, cut in; on a dark window a soft glow, and both
+  softer there) -- `liftedFace`; its corners smoothed into its sides as drawing programs'
+  "corner smoothing" does (`smoothShape`, `smoothCorners`'s squircle). A control is a capsule
+  (`glassRadius`), a card's corners 18 design pixels (Harmony's 16); Gloss keeps the rounded
+  rectangles and arcs of its time, Harmony stays flat -- no shadows -- with the new shapes.
+- **A line of text in a capsule**: its text a third of its height in from the ends
+  (`textInset`), a search box's magnifier as big as the line's letters in the middle of the
+  capsule's round end (`capPad`), the hint where the text starts.
+- **The focus ring outside a control, apart from it** (`focusHalo`): 2 design pixels away, 2
+  wide, black on a light window and white on a dark one (Harmony and Gloss: the highlight),
+  moving out to its place as the focus comes; a row's just inside its edge. The window's own
+  ring (`focusRing`) is rounded in the phone looks and not drawn over a control's own.
+- **Check boxes and radio buttons** as big as the line's letters in the phone looks
+  (`checkSize()`), their edge a line that shows (3 to 1), their tick and dot coming in over a
+  short movement (`checkBox(mark)`, `radioDisc(mark)`); their ring round the box.
+- **Chips** chosen in a tint of the accent with a line of it and their words in it, dark enough
+  to read (`readableAccent`); the others a hairline; one that can't be chosen a faint face.
+- **A menu's lit item** a pill of the highlight with a soft glow (Glass).
+- **`softRoundRect`**: a shadow in one shape, its edge fading over as many pixels as asked --
+  `hollow`, only where it shows. Menus, dialogs, sheets, cards, the default button's glow and a
+  lifted row use it where rings of outlines were: a menu's shadow draws in about half the time,
+  a Glass button in two thirds (docs/benchmarks.md); a squircle's corners now take the fast way
+  a circle's do.
+- **`MobileStyle`, more of it yours**: `corner` and `cardCorner`, `smoothing`, `gap`, `shadow`
+  and `edge`, `focusRing`, `focusGap` and `focusWidth`, `motion` (`motionMs()`, `lookGap()`).
+- **The colors cross-fade** from one scheme to another -- the user's pick in the Appearance
+  settings, the system going light or dark, an app's own `fadeToTheme(t)` -- over `themeFade` ms
+  (220), as a phone's do (`mixTheme`, `themeFading()`); at once with less movement asked and in a
+  headless window. `ui.theme` set by itself changes at once, as always.
+- **`inputField`**: a text box with its label over it, an icon in its start, a caption under it
+  (quieter words, still 4.5 to 1: `quietInk`) and an error in the caption's place, the box
+  ringed in red; the label and caption start where the icon does; a password's eye to show what
+  is typed.
+- **`codeInput`**: a one-time code's boxes -- each typed fills the next, Backspace empties the
+  last, a pasted code fills them all; digits only, and a phone's keyboard of digits.
+- **`dropZone`**: a place to drop files -- a box of dashes, an arrow up in it, what to drop and a
+  hint; solid, "Release to drop", while a drag is over it; the files dropped (from the system's
+  file manager too), or `browse` when it is clicked. `dashedRoundFrame`.
+- **Dragging**: a list or a page scrolls by itself while a drag nears its top or its foot (48
+  design pixels in, faster nearer the edge: `edgeScroll`, `noteEdgeDrag`); what is dragged is a
+  card lifted off the page in the phone looks, ringed in the highlight over a place that takes
+  it; a place a drag is over a tint of the highlight with a ring (`dropHighlight`); where a row
+  or a card will go between two others a line with a ring at its start (`dropLine`). A list's
+  row moved by its grip (`editRow`): the newer looks' grip six dots, darker under the pointer;
+  the row lifted, a dashed outline where it will land, the page scrolling under it. **Space
+  picks a row up**, the arrows move it, Space or Enter drops it, Esc puts it back -- each step
+  said to a screen reader ("Picked up Alpha, position 1 of 3."). A board's cards (`kanbanBoard`)
+  rounded and drawn with shadows in the phone looks, the one dragged faded where it was.
+- **What an AI agent may do** with a control, for the driver (`retroui/drive`, `retrokit mcp`)
+  and an assistant in the app: `agentConfirm` -- one it must not use alone (delete, pay, send):
+  its click, key or value waits for the person (`agentAllow`, the app's own question) or is
+  refused, the change left to them --, `agentSecret` -- a value it may fill and never read (a
+  password box is one) --, `agentHidden` -- a part it does not see; `agentAsks` for a part of
+  the window. `byAgent()`: the change came from an agent. The MCP tools show them.
+- Retro Music 2.2.2 (the new shapes and focus), the Gallery 0.93.0.
+
 ## 0.92.0
 
 - **Arrows** (`retroui/arrowtool`), as the arrow plug-ins illustrators add to their drawing

@@ -94,7 +94,7 @@
 import std/strutils
 import uirelays/[input, access]
 when not defined(wasm):
-  import std/[os, nativesockets, base64]
+  import std/[os, nativesockets, base64, tables]
   import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
   import core, gfx, inspect, headless, appicon, imaging
 
@@ -104,6 +104,11 @@ proc drivePort*(): int = drivePortNow
   ## The port the driver listens on; 0 when it does not (no RETRO_DRIVE).
 
 var
+  agentAllow*: proc (what: string; answer: proc (allowed: bool) {.closure.}) {.closure.}
+    ## How the app asks its user to allow what an agent wants to do with a control marked
+    ## `agentConfirm` -- its own dialog, then `answer(true)` or `answer(false)`; the agent's
+    ## command waits meanwhile (0.93). Not set: such a command is refused, the change left to
+    ## the person.
   appToolsJson*: proc (): string {.closure.}
     ## (the app's own tools as a JSON array: `retroui/aichat`'s `publishTools` sets it)
   appToolCall*: proc (name, args: string; done: proc (text: string) {.closure.}) {.closure.}
@@ -271,7 +276,7 @@ when not defined(wasm):
     result.add '"'
 
   type
-    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee
+    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee, wAsk
     Pending = object
       what: Waiting
       req: Req
@@ -325,6 +330,7 @@ when not defined(wasm):
 
   proc answer(req: Req; res: string) =
     ## (`res`: the answer's fields, `"ok":true,...`; the command's id added)
+    agentActing = false                   # (an agent's change: done with, 0.93)
     if askedNow != nil:
       let d = askedNow
       askedNow = nil
@@ -362,12 +368,29 @@ when not defined(wasm):
   proc fail(req: Req; why: string) =
     answer(req, "\"ok\":false,\"error\":" & jstr(why))
 
+  proc markOf(i: int): AgentMark =
+    ## (what a control is to an agent: its own mark, and the parts round it -- a confirm, a
+    ## hidden part -- 0.93)
+    var p = i
+    var guard = 0
+    while p >= 0 and p < accessLast.len and guard < 64:
+      let m = agentMarksLast.getOrDefault(accessLast[p].id)
+      if p == i: result.secret = m.secret
+      if m.confirm.len > 0 and result.confirm.len == 0: result.confirm = m.confirm
+      if m.hidden: result.hidden = true
+      if p == 0: break
+      p = int(accessLast[p].parent)
+      inc guard
+
   proc nodeJson(i: int; n: AccessNode): string =
     let r = nodeRect(n)
+    let m = markOf(i)
     result = "{\"index\":" & $i & ",\"id\":" & $n.id & ",\"role\":" & jstr(roleWord(n.role)) & ",\"name\":" &
              jstr(n.name) & ",\"x\":" & $r.x & ",\"y\":" & $r.y & ",\"w\":" & $r.w &
              ",\"h\":" & $r.h & ",\"parent\":" & $n.parent
-    if n.value.len > 0: result.add ",\"value\":" & jstr(n.value)
+    if m.secret or n.role == arPasswordField: result.add ",\"secret\":true"
+    elif n.value.len > 0: result.add ",\"value\":" & jstr(n.value)
+    if m.confirm.len > 0: result.add ",\"confirm\":" & jstr(m.confirm)
     if n.help.len > 0: result.add ",\"help\":" & jstr(n.help)
     if n.key.len > 0: result.add ",\"key\":" & jstr(n.key)
     if n.letter != '\0': result.add ",\"letter\":" & jstr($n.letter)
@@ -394,7 +417,16 @@ when not defined(wasm):
     var m = -1
     for i, n in accessLast:
       if asModal in n.states: m = i
-    if m < 0: return findNode(accessLast, name, roles, nth)
+    if m < 0:
+      result = findNode(accessLast, name, roles, nth)
+      if result >= 0 and markOf(result).hidden:
+        # (a part hidden from agents: the next one of the name, if any is not)
+        var k = nth + 1
+        while result >= 0 and markOf(result).hidden and k < nth + 64:
+          result = findNode(accessLast, name, roles, k)
+          inc k
+        if result >= 0 and markOf(result).hidden: result = -1
+      return
     var order: seq[int]
     var inDialog = newSeq[bool](accessLast.len)
     for i in m ..< accessLast.len:
@@ -410,6 +442,7 @@ when not defined(wasm):
       for i in order:
         let n = accessLast[i]
         if roles.len > 0 and n.role notin roles: continue
+        if markOf(i).hidden: continue
         let have = n.name.toLowerAscii
         if (pass == 0 and (want.len == 0 or have == want)) or
            (pass == 1 and want.len > 0 and want in have):
@@ -488,13 +521,47 @@ when not defined(wasm):
     pending = Pending(what: wSettle, req: req, target: target)
     nextFrame()
 
+  proc needsPerson(req: Req; cmd: string): string =
+    ## (what the person must allow first: a click, a press, a value, Enter or Space on a control
+    ## marked `agentConfirm` -- or in a part marked so; "" none)
+    if req.flag("allowed"): return ""
+    var at = -1
+    case cmd
+    of "click", "press", "set", "drag":
+      if req.has("x") and req.has("y") and not req.has("name"):
+        at = nodeAt(accessLast, req.num("x"), req.num("y"))
+      else: at = lookup(req)
+    of "key":
+      let k = req.str("key").toLowerAscii
+      if k in ["enter", "return", "space", "kpenter"]:
+        for i, n in accessLast:
+          if asFocused in n.states: at = i
+    else: discard
+    if at < 0: return ""
+    markOf(at).confirm
+
   proc doCommand(req: Req) =
     let cmd = req.str("cmd").toLowerAscii
+    if cmd in ["click", "press", "set", "drag", "key", "type", "focus", "scroll", "move"]:
+      let ask = needsPerson(req, cmd)
+      if ask.len > 0:
+        if agentAllow == nil:
+          fail(req, "this needs the person: " & ask & " -- ask them to do it")
+          return
+        # (the app asks its user; the command waits for the answer)
+        pending = Pending(what: wAsk, req: req, name: ask, count: 0)
+        let p = addr pending
+        agentAllow(ask, proc (allowed: bool) =
+          if p.what == wAsk: p.count = if allowed: 1 else: 2
+          wakeIn(1))
+        return
+      agentActing = cmd notin ["focus", "scroll", "move"]
     case cmd
     of "tree":
       var nodes = ""
       for i, n in accessLast:
-        if i > 0: nodes.add ','
+        if markOf(i).hidden: continue           # (a part hidden from agents, 0.93)
+        if nodes.len > 0: nodes.add ','
         nodes.add nodeJson(i, n)
       answer(req, "\"ok\":true,\"nodes\":[" & nodes & "]")
     of "find":
@@ -695,6 +762,16 @@ when not defined(wasm):
     let p = pending
     case p.what
     of wNone: return true
+    of wAsk:
+      # (the person asked to allow an agent's command: 1 yes, 2 no, 0 not yet)
+      if p.count == 0: return false
+      pending = Pending()
+      if p.count == 1:
+        var again = p.req
+        again.add ("allowed", "true", false)
+        doCommand(again)
+        return pending.what == wNone
+      fail(p.req, "the person did not allow it: " & p.name)
     of wSettle:
       if eventsWaiting() > 0 or accessRequests.len > 0:
         pending.count = 0

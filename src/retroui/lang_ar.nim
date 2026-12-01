@@ -738,5 +738,12 @@ const toolkitArabic* = [
   ("None of that name", "لا خط بهذا الاسم"),
   ("This system's font can't be read here: Suhar App is used.", "لا يمكن قراءة خط النظام هنا: يُستخدم خط صُحار للتطبيقات."),
   ("Use", "استخدام"),
+  # (0.93: a row moved by the keys, said to a screen reader; a place to drop files)
+  ("Picked up $1, position $2 of $3.", "التُقط $1، الموضع $2 من $3."),
+  ("$1, position $2 of $3.", "$1، الموضع $2 من $3."),
+  ("Dropped $1 at position $2 of $3.", "وُضع $1 في الموضع $2 من $3."),
+  ("Moved $1 back to position $2 of $3.", "أُعيد $1 إلى الموضع $2 من $3."),
+  ("Drop files here or browse", "أفلِت الملفات هنا أو تصفّحها"),
+  ("Release to drop", "أفلِتها هنا"),
 ]
   ## The toolkit's words in Arabic: (English key, Arabic), for `setUiLanguage`.

@@ -2371,6 +2371,56 @@ do:
       discard tableRow("Bluetooth", "On", taChevron)
 opts(looks = phoneLooks)
 
+example("phoneshapes", "Shadows, not lines: the phone looks' shapes",
+        "In Glass, Gloss and Harmony (0.93) a surface has no line round it: a soft shadow half a design pixel under it and a line of light along its top inside -- a field's a shadow, cut in; on a dark window both softer (`liftedFace`). A control is a capsule, a line's text a third of its height in from its ends (`textInset`), an icon in the middle of the capsule's round end (`capPad`); a card's corners smoothed into its sides (`smoothShape`). The ring round what has the keys is outside it, apart from it -- black on a light window, white on a dark one, the highlight in Harmony and Gloss (`focusHalo`). Check boxes and radio buttons are as big as the letters (`checkSize`), their marks coming in over a short movement; a chosen chip a tint of the accent with a line of it (`readableAccent`). Each is `MobileStyle`'s to change: `corner`, `cardCorner`, `smoothing`, `gap`, `shadow`, `edge`, `focusRing`, `focusGap`, `focusWidth`, `motion` (`motionMs`, `lookGap`); `softRoundRect` draws a soft shadow in one shape, `fadeToTheme` sets a scheme with its colors cross-fading over `themeFade` ms.",
+        360, 300, ["liftedFace", "softRoundRect", "smoothShape", "textInset", "capPad", "fieldRadius",
+                   "focusHalo", "checkSize", "readableAccent", "motionMs", "lookGap", "themeFade",
+                   "fadeToTheme", "mixTheme", "themeFading", "ringDrawn"], std3):
+  var shapeName = "Sultan"
+  var shapeFind = ""
+  var shapeKeep = true
+  var shapeSize = 1
+do:
+  searchBox(shapeFind)
+  ui.focus = idOf(shapeName, "edit")
+  edit(shapeName)
+  checkbox("Keep me signed in", shapeKeep)
+  discard chips(["Small", "Medium", "Large"], [shapeSize == 0, shapeSize == 1, shapeSize == 2])
+  row([-1, -1]):
+    discard button("Cancel")
+    discard button("Save", isDefault = true)
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true),
+               lookOf("Harmony", lookHarmony), lookOf("Gloss", lookGloss)])
+
+example("inputfield", "inputField",
+        "A form's field as phones draw it (0.93): its label over it, an icon in its start, a caption under it in quieter words that still read (`quietInk`: 4.5 to 1) -- and what is wrong in the caption's place, the box ringed in red. The label and the caption start where the icon does, a little room between them and the box (`lookGap`). `password`: dots, and an eye at its end to show what is typed. True when the text changed.",
+        360, 230, ["inputField", "quietInk"], std3):
+  var formMail = "sultan@"
+  var formPass = "secret"
+do:
+  inputField("Email", formMail, caption = "We never share it", icon = nfEnvelope,
+             error = (if '.' notin formMail: "Add the part after the @" else: ""))
+  inputField("Password", formPass, caption = "8 letters or more", icon = nfLock, password = true)
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony, dark", lookHarmony, true),
+               lookOf("Gloss", lookGloss), lookOf("Classic", lookClassic)])
+
+example("codeinput", "codeInput",
+        "A one-time code's boxes (0.93): each character typed fills the next box, Backspace empties the last, a code pasted (Ctrl+V) fills them all; `numeric` takes digits only and asks a phone for its keyboard of digits. One stop for Tab; true when the code changed -- whole when it is `digits` long.",
+        360, 90, ["codeInput"], std3):
+  var otp = "472"
+do:
+  codeInput(otp, 6)
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony", lookHarmony), lookOf("Classic", lookClassic)])
+
+example("dropzone", "dropZone",
+        "A place to drop files (0.93): a box of dashes, an arrow going up in it, what to drop and a hint. A drag of the app's own over it (`startDrag` of its `kind`) turns it solid and says \"Release to drop\"; the files let go on it -- from the system's file manager too -- come back in `files`; clicked or tapped, `browse` (show `openFileDialog`). `dashedRoundFrame` is its outline, for a place of your own; `dropHighlight` lights a place a drag is over, `dropLine` shows where a row or a card will go between two others.",
+        360, 170, ["dropZone", "DropZone", "dashedRoundFrame", "dropLine", "edgeScroll", "noteEdgeDrag"], std3):
+  discard
+do:
+  let dz = dropZone(hint = "PNG, JPG or PDF, up to 20 MB")
+  if dz.browse: discard
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true), lookOf("Classic", lookClassic)])
+
 example("searchbar", "searchBar",
         "A phone's search bar the width of the window: the search box on its bar, and while it has the keys or text, Cancel beside it (it empties it and lets the keyboard go).",
         360, 60, ["searchBar"], std3):

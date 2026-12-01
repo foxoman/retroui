@@ -1026,6 +1026,297 @@ proc glossDarkFace*(): Color
 Gloss: the face of its dark parts -- the tab bar, the side menu: iOS 6's black and charcoal
 in Gloss's own schemes, the bars' color made darker in the others.
 
+## Shadows, not lines: the phone looks' shapes
+
+In Glass, Gloss and Harmony (0.93) a surface has no line round it: a soft shadow half a design pixel under it and a line of light along its top inside -- a field's a shadow, cut in; on a dark window both softer (`liftedFace`). A control is a capsule, a line's text a third of its height in from its ends (`textInset`), an icon in the middle of the capsule's round end (`capPad`); a card's corners smoothed into its sides (`smoothShape`). The ring round what has the keys is outside it, apart from it -- black on a light window, white on a dark one, the highlight in Harmony and Gloss (`focusHalo`). Check boxes and radio buttons are as big as the letters (`checkSize`), their marks coming in over a short movement; a chosen chip a tint of the accent with a line of it (`readableAccent`). Each is `MobileStyle`'s to change: `corner`, `cardCorner`, `smoothing`, `gap`, `shadow`, `edge`, `focusRing`, `focusGap`, `focusWidth`, `motion` (`motionMs`, `lookGap`); `softRoundRect` draws a soft shadow in one shape, `fadeToTheme` sets a scheme with its colors cross-fading over `themeFade` ms.
+
+| Glass | Glass, dark |
+|---|---|
+| ![Shadows, not lines: the phone looks' shapes: Glass](../controls/phoneshapes-glass.png) | ![Shadows, not lines: the phone looks' shapes: Glass, dark](../controls/phoneshapes-glass-dark.png) |
+
+| Harmony | Gloss |
+|---|---|
+| ![Shadows, not lines: the phone looks' shapes: Harmony](../controls/phoneshapes-harmony.png) | ![Shadows, not lines: the phone looks' shapes: Gloss](../controls/phoneshapes-gloss.png) |
+
+```nim
+var shapeName = "Sultan"
+var shapeFind = ""
+var shapeKeep = true
+var shapeSize = 1
+
+searchBox(shapeFind)
+ui.focus = idOf(shapeName, "edit")
+edit(shapeName)
+checkbox("Keep me signed in", shapeKeep)
+discard chips(["Small", "Medium", "Large"],
+              [shapeSize == 0, shapeSize == 1, shapeSize == 2])
+row([-1, -1]):
+  discard button("Cancel")
+  discard button("Save", isDefault = true)
+```
+
+**API**
+
+```nim
+proc liftedFace*(r: Rect; face: Color; radius = -1.0; sunk = false; pressed = false;
+                 shade = true; lift = true)
+```
+
+Glass: a surface drawn with shadows, not a line round it (0.93) -- a soft shadow under it,
+half a design pixel down (`lift`); `face` in it (`shade`: lit from above, a raised one); along
+its top inside a line of light -- of shadow on a `sunk` one, a field, cut in; on a dark window
+a soft glow, both. `pressed`: no shadow, the line a shadow. A light face on a light window
+gets a faint line round it, so it still shows on a white card too. Three shapes where five
+were.
+
+```nim
+proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false)
+```
+
+A shadow: a rectangle with rounded corners whose edge fades out over `blur` pixels -- half of
+them outside `r`, half inside --, drawn by spans as one shape: the soft shadow under a card,
+a menu, a lifted row, a glow round a chosen item, in one command where rings of fainter
+outlines took several (0.93). `hollow`: only its fading edge, none of it where it is whole
+-- under a surface that covers that, not drawn twice. `blur` under a pixel: `roundRect`.
+
+```nim
+proc smoothShape*(r: Rect; rad: float): tuple[rad: float; smooth: bool]
+```
+
+A corner of `rad` as the phone looks draw it: a card's smoothed -- its curve running on into
+its sides, a squircle's, as round as the arc it replaces looks (`MobileStyle.smoothing`,
+0.6) --, a capsule's ends round. Gloss keeps the arcs of its time; the 3.1 look draws none.
+
+```nim
+proc textInset*(r: Rect): int
+```
+
+How far in from its side a line of text box `r` starts its text (and its hint): in a phone
+look's capsule a third of its height (0.93), else a few pixels.
+
+```nim
+proc capPad*(r: Rect): int
+```
+
+How far in from a capsule's end its icon or text starts, in the phone looks: as far as the
+line of text is from its top (0.93: an icon as big as the line centred in the cap); else the
+3.1 look's few pixels.
+
+```nim
+proc fieldRadius*(r: Rect): float
+```
+
+The corners of a text box, a list, a field of `r` as the look draws it: the phone looks' line
+of text a capsule (Gloss's rounded 6), a bigger one a card's; the 3.1 look's square.
+
+```nim
+proc focusHalo*(r: Rect; radius = -1.0; ink = Color(); gap = -1)
+```
+
+The ring round what has the keys, in the phone looks (0.93): outside it, apart from it -- 2
+design pixels, 2 wide (`MobileStyle.focusGap`, `focusWidth`; `gap` the caller's) -- in the
+text's color, black on a light window and white on a dark one (Harmony and Gloss: the
+highlight's; `MobileStyle.focusRing`, `ink`: one of the app's), moving out to its place as
+the focus comes.
+
+```nim
+proc checkSize*(): int
+```
+
+How big a check box's square and a radio button's circle are: 13 design pixels in the 3.1
+look; in the phone looks as big as the line's letters (0.93), 13 at the least.
+
+```nim
+proc readableAccent*(bg: Color; ratio = 4.5): Color
+```
+
+The accent (`accentColor`) as words or a glyph on `bg` read it: darker on a light `bg`,
+lighter on a dark one, until it reads clearly there (`ratio` to 1, 4.5: text's) -- a chosen
+chip's label, a link on a card (0.93).
+
+```nim
+proc motionMs*(): int
+```
+
+How long a control's change takes in the phone looks -- the focus ring coming, a check
+box's mark, a chip chosen (`MobileStyle.motion`: 140 ms): 0 at once, when it is asked so or
+less movement is (`smoothScrolling` off).
+
+```nim
+proc lookGap*(): int
+```
+
+The room between a field's label, its box and its caption (`MobileStyle.gap`: 6 design
+pixels in the phone looks, 4 in the 3.1 look).
+
+```nim
+proc fadeToTheme*(t: Theme)
+```
+
+Sets the scheme `t` (`ui.theme`), its colors cross-fading from those shown now over
+`themeFade` milliseconds, as a phone's light and dark do (0.93) -- at once when that is 0,
+less movement is asked or the window is headless. The kit's Appearance settings and its
+following of the system's light or dark use it.
+
+```nim
+proc mixTheme*(a, b: Theme; t: float): Theme
+```
+
+The scheme `t` (0..1) of the way from `a` to `b`, each color mixed; one left to its
+default in either (alpha 0) is the nearer's.
+
+```nim
+proc themeFading*(): bool
+```
+
+The colors are on their way from one scheme to another (`themeFade`).
+
+## inputField
+
+A form's field as phones draw it (0.93): its label over it, an icon in its start, a caption under it in quieter words that still read (`quietInk`: 4.5 to 1) -- and what is wrong in the caption's place, the box ringed in red. The label and the caption start where the icon does, a little room between them and the box (`lookGap`). `password`: dots, and an eye at its end to show what is typed. True when the text changed.
+
+| Glass | Harmony, dark |
+|---|---|
+| ![inputField: Glass](../controls/inputfield-glass.png) | ![inputField: Harmony, dark](../controls/inputfield-harmony-dark.png) |
+
+| Gloss | Classic |
+|---|---|
+| ![inputField: Gloss](../controls/inputfield-gloss.png) | ![inputField: Classic](../controls/inputfield-classic.png) |
+
+```nim
+var formMail = "sultan@"
+var formPass = "secret"
+
+inputField("Email", formMail, caption = "We never share it", icon = nfEnvelope, error = (
+  if '.' notin formMail:
+    "Add the part after the @"
+  else:
+    ""
+  ))
+inputField("Password", formPass, caption = "8 letters or more", icon = nfLock,
+           password = true)
+```
+
+**API**
+
+```nim
+proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = "";
+                 hint = ""; password = false; enabled = true; w = 0): bool {.discardable.}
+```
+
+A text box with what goes with it, as phones draw a form's field (0.93): its `label` over
+it, an `icon` (a glyph: `nfEnvelope`...) in its start, a `caption` under it -- a hint of what to
+type, in quieter words -- and `error` in the caption's place when what is typed is not
+right (the box ringed in red). The label and the caption start where the icon does, a
+little room between them and the box (`lookGap`); `password`: dots, and an eye at its end
+to show what is typed. True when the text changed. In the phone looks the box is a capsule
+drawn with shadows, its ring outside it while it has the keys; in the 3.1 look a sunk box.
+
+```nim
+proc quietInk*(bg = Color()): Color
+```
+
+Secondary words -- a field's caption, a note under a row -- quieter than the text but still
+read clearly on `bg` (the window when not given): the text's color moved toward `bg` only
+as far as 4.5 to 1 allows.
+
+## codeInput
+
+A one-time code's boxes (0.93): each character typed fills the next box, Backspace empties the last, a code pasted (Ctrl+V) fills them all; `numeric` takes digits only and asks a phone for its keyboard of digits. One stop for Tab; true when the code changed -- whole when it is `digits` long.
+
+| Glass | Harmony |
+|---|---|
+| ![codeInput: Glass](../controls/codeinput-glass.png) | ![codeInput: Harmony](../controls/codeinput-harmony.png) |
+
+| Classic |
+|---|
+| ![codeInput: Classic](../controls/codeinput-classic.png) |
+
+```nim
+var otp = "472"
+
+codeInput(otp, 6)
+```
+
+**API**
+
+```nim
+proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
+                label = "Code"): bool {.discardable.}
+```
+
+A one-time code's boxes (0.93): `digits` of them in a row, the code `s` a character in
+each -- typed, each fills the next box; Backspace empties the last; a code pasted (Ctrl+V)
+fills them all. `numeric`: digits only, and a phone's keyboard of digits. One stop for Tab;
+true when the code changed (it is whole when `s.len == digits`).
+
+## dropZone
+
+A place to drop files (0.93): a box of dashes, an arrow going up in it, what to drop and a hint. A drag of the app's own over it (`startDrag` of its `kind`) turns it solid and says "Release to drop"; the files let go on it -- from the system's file manager too -- come back in `files`; clicked or tapped, `browse` (show `openFileDialog`). `dashedRoundFrame` is its outline, for a place of your own; `dropHighlight` lights a place a drag is over, `dropLine` shows where a row or a card will go between two others.
+
+| Glass | Glass, dark |
+|---|---|
+| ![dropZone: Glass](../controls/dropzone-glass.png) | ![dropZone: Glass, dark](../controls/dropzone-glass-dark.png) |
+
+| Classic |
+|---|
+| ![dropZone: Classic](../controls/dropzone-classic.png) |
+
+```nim
+discard
+
+let dz = dropZone(hint = "PNG, JPG or PDF, up to 20 MB")
+if dz.browse:
+  discard
+```
+
+**API**
+
+```nim
+proc dropZone*(label = "Drop files here or browse"; hint = ""; h = 0; kind = "files";
+               enabled = true): DropZone {.discardable.}
+```
+
+A place to drop files (0.93): a box of dashes as wide as the row, an arrow going up in it,
+`label` and under it `hint` -- what files, how big. A drag of the app's own over it (one of
+`kind`) makes it solid and says "Release to drop"; files let go on it -- from the system's
+file manager too -- come back in `files`. Clicked or tapped: `browse`, for the app's file
+dialog. One stop for Tab.
+
+```nim
+proc dashedRoundFrame*(r: Rect; radius, width: float; c: Color; dash = 0)
+```
+
+The outline of a rounded rectangle in dashes (`dash` long, as far apart; 0: 4 design pixels)
+-- where a dragged row or card will land, a place to drop files (0.93). Its corners drawn
+whole, its sides in dashes.
+
+```nim
+proc dropLine*(x, y, w: int; c = Color())
+```
+
+Where a dragged thing will go between two others -- rows, cards --: a line across at `y`,
+`w` long, from `x`; in the newer looks a ring at its start, as drawing programs show it
+(0.93). `c`: its color (the accent's).
+
+```nim
+proc edgeScroll*(y: var int; maxY: int; r: Rect): bool
+```
+
+While something is dragged, the scrolling area `r` -- its content `y` of `maxY` scrolled --
+scrolls when the pointer is near its top or its foot (or past them): 48 design pixels in,
+faster nearer the edge, 18 a frame at the most -- the innermost area first, the ones round
+it when it can go no further. True when it scrolled. (`beginScroll`'s and `beginPanel`'s
+areas do it themselves.)
+
+```nim
+proc noteEdgeDrag*()
+```
+
+A drag of the control's own -- a row moved by its grip, a card dragged on a board -- is on
+this frame: a scrolling area under it scrolls as the pointer nears its top or its foot, as
+it does for `startDrag`'s.
+
 ## searchBar
 
 A phone's search bar the width of the window: the search box on its bar, and while it has the keys or text, Cancel beside it (it empties it and lets the keyboard go).

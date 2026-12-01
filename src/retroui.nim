@@ -160,7 +160,7 @@ proc followSystemColors*() =
   let dark = systemDarkMode()
   if themeIsDark(ui.theme) == dark: return
   let (l, d) = lookSchemes(uiLook)
-  ui.theme = if dark: d else: l
+  fadeToTheme(if dark: d else: l)               # (the system went light or dark: a cross-fade)
   invalidate()
 
 proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;

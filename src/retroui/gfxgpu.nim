@@ -730,7 +730,9 @@ proc gpuRound(c: Cmd; clip: Rect): bool =
   let mt = int(ceil(g.y0 + g.side))
   let mb = int(floor(g.y1 - g.side))
   if ml >= mr or mt >= mb: return false
-  let (x0, y0, x1, y1) = (int(g.x0), int(g.y0), int(g.x1), int(g.y1))
+  # (a soft one's fade reaches past its sides: its rows and columns from there)
+  let ext = if g.soft: int(ceil(g.blur / 2)) + 1 else: 0
+  let (x0, y0, x1, y1) = (int(g.x0) - ext, int(g.y0) - ext, int(g.x1) + ext, int(g.y1) + ext)
   let col = c.color and 0xFFFFFF'u32
   let al = c.color shr 24
   template alphaOf(cov: uint8): uint8 =
@@ -765,7 +767,9 @@ proc gpuRound(c: Cmd; clip: Rect): bool =
     var key = 0x9E3779B97F4A7C15'u64
     mix(key, uint64(cast[uint32](g.rad)) or (uint64(cast[uint32](g.irad)) shl 32))
     mix(key, uint64(cast[uint32](g.ix0 - g.x0)) or (uint64(ord(g.frame)) shl 32) or (uint64(al) shl 40) or
-             (uint64(ord(g.smooth)) shl 48))
+             (uint64(ord(g.smooth)) shl 48) or (uint64(ord(g.soft)) shl 49) or
+             (uint64(ord(g.hollow)) shl 50))
+    mix(key, uint64(cast[uint32](g.blur)))
     mix(key, uint64(w) or (uint64(h) shl 20) or (uint64(k) shl 40))
     key = (5'u64 shl 56) xor (key shr 8)
     maskAtlas.map.withValue(key, e):

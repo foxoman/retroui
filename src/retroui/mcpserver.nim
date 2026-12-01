@@ -15,7 +15,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[json, strutils]
+import std/[json, strutils, tables]
 import driveclient
 
 const McpVersion = "2025-06-18"
@@ -29,7 +29,9 @@ proc schema(props: openArray[(string, string, string)]; required: openArray[stri
 
 proc uiTools(): seq[UiTool] =
   @[("ui_controls", "Lists the app's window as it is now: each control a line -- its role, its name in " &
-       "quotes, its value, its states -- indented inside what holds it. Look before you click.",
+       "quotes, its value, its states -- indented inside what holds it. Look before you click. A control " &
+       "marked [needs the person: ...] is one you must not use alone: the app asks its user, or refuses; " &
+       "a [secret] one you may fill but not read.",
      schema([], [])),
     ("ui_screenshot", "A picture of the app's window as it is now.",
      schema([("max", "integer", "its longest side in pixels (smaller windows as they are); 1280 if not given")], [])),
@@ -56,11 +58,14 @@ proc uiTools(): seq[UiTool] =
              ("ms", "integer", "or milliseconds to wait"), ("timeout", "integer", "at most, in ms (5000)")], []))]
 
 proc treeLines(r: JsonNode): string =
-  var depth: seq[int]
+  # (each indented by its parent's place in the tree -- by index: a part the app hides from
+  # agents is not in the list, 0.93)
+  var depthOf: Table[int, int]
   for n in r{"nodes"}.getElems:
     let p = n{"parent"}.getInt(-1)
-    depth.add(if p >= 0 and p < depth.len: depth[p] + 1 else: 0)
-    result.add repeat("  ", min(depth[^1], 12)) & describe(n) & "\n"
+    let d = if p >= 0 and depthOf.hasKey(p): depthOf[p] + 1 else: 0
+    depthOf[n{"index"}.getInt(-1)] = d
+    result.add repeat("  ", min(d, 12)) & describe(n) & "\n"
 
 proc textResult(t: string; isError = false): JsonNode =
   %*{"content": [{"type": "text", "text": t}], "isError": isError}

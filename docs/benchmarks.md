@@ -168,6 +168,25 @@ Turned pictures draw only where the picture is on each row, stepped along it, an
 `smooth = false` takes the nearest pixel while a picture moves. The window above costs what it
 did in 0.86 (its runs on this machine spread by a fifth from one to the next).
 
+In 0.93.0 a surface of the phone looks is drawn with shadows, not a line round it, and a shadow
+-- under a menu, a dialog, a sheet, a card, the default button's glow -- is one shape whose edge
+fades (`softRoundRect`), drawn only where it shows, where rings of outlines were. Each part alone,
+six of them (four rows of buttons or fields in each) at 1600 x 1800, drawn by the CPU, the best of
+three runs of 200 frames on one machine:
+
+| Drawn alone | 0.92.0 | 0.93.0 |
+|---|---|---|
+| Glass: a menu's shadow (`softShadow`) | 1.69 ms | 0.99 ms |
+| Gloss: a menu's shadow | 2.78 ms | 1.20 ms |
+| Glass: buttons (`glassFace`) | 1.53 ms | 0.84 ms |
+| Glass: text boxes (`fieldFace`, capsules now) | 0.61 ms | 0.95 ms |
+| Glass: cards (`glassPlate`) | 1.07 ms | 1.53 ms |
+
+The whole window of `tests/bench_glass.nim`, every pixel redrawn, costs what it did (its runs
+spread by a tenth): 3.1 look 1.6 ms, Glass 3.3 ms (dark 3.1, solid 2.8), Gloss 2.8 ms (dark 2.7),
+Harmony 2.2 ms (dark 2.2). A squircle's corners (a card's, smoothed) take the fast way a circle's
+do: only the pixels near the curve are measured.
+
 ## The apps
 
 The kit's own apps, built for release (`-d:release -d:strip -d:lto`,

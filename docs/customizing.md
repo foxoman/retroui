@@ -162,6 +162,28 @@ mobileStyle = MobileStyle(
 A color left out (alpha 0) and a size left at 0 stay the look's own. `withMobileStyle(s): ...`
 draws a part of the window in one, then puts the app's back, as `withTheme` does.
 
+The shapes, the edges, the focus and the movement of every control in Glass, Gloss and Harmony
+are `MobileStyle`'s too (0.93) -- each left at 0 the look's own:
+
+```nim
+mobileStyle = MobileStyle(
+  corner: 10,           # a control's corners (left at 0: a capsule; a negative: square)
+  cardCorner: 24,       # a card's, a group's, a menu's (18; Harmony 16, Gloss its own)
+  smoothing: 0.8,       # how far a corner's curve runs on into its sides, 0..1 (0.6; < 0: arcs)
+  gap: 8,               # a field's label, box and caption apart (6)
+  shadow: 60, edge: 80, # Glass: the shadow under a surface, the line along its top, 0..255
+  focusRing: color(0, 90, 200), focusGap: 3, focusWidth: 2,   # the ring round what has the keys
+  motion: 200)          # how long a change takes, ms (140; < 0: at once)
+```
+
+A surface in the phone looks has no line round it: a soft shadow under it and a line of light
+along its top inside (a field's a shadow, cut in) -- `liftedFace(r, face, radius, sunk)` draws
+one of your own, `softRoundRect(r, radius, blur, color, hollow)` a soft shadow, `focusHalo(r,
+radius)` the ring outside a control with the keys, `smoothShape(r, rad)` a card's smoothed
+corner. `fadeToTheme(t)` sets a scheme with its colors cross-fading over `themeFade` ms (220; 0
+at once) -- as the Appearance settings and the system's light or dark do; `ui.theme = t` is at
+once.
+
 ## 2. Put controls together
 
 A proc that draws controls is a control. It takes its values as `var`

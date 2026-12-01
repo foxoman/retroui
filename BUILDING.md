@@ -173,6 +173,12 @@ driven on port 7000 -- an agent's settings name it as the command to start
 controls listed, clicked and typed into, a picture of the window, and the
 app's own tools where it publishes them (`publishTools`). The driver's
 `shot` command is that picture (`retrokit drive 7000 shot window.png`).
+What the agent must not do alone is the app's to mark (0.93): a control
+after `agentConfirm("Deletes the message")` -- its click, a key on it, a
+value set -- waits for the person when the app sets `agentAllow` (its own
+question) and is refused when it does not; a value after `agentSecret()`
+is filled and never given back; what `agentHidden:` draws is not in the
+agent's list at all.
 
 The kit's own tour of its apps (`sh tests/drive/run.sh`; `TOUR_STRICT=1`:
 a finding fails it, as on the CI's Linux job) builds them and drives each

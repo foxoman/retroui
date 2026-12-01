@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.92.0"
+const RetroVersion* = "0.93.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1998,6 +1998,10 @@ var focusRing* = true
 
 const FocusRingW = 2             ## (the ring's thickness, logical pixels)
 
+var ringDrawn* = -1
+  ## (the frame the focused control drew its own ring in -- the phone looks' `focusHalo`: the
+  ## window's is not drawn over it, 0.93)
+
 proc focusAt*(r: Rect) =
   ## The control with the keyboard focus is drawn at `r` (a control that
   ## keeps the focus without `interact` says so: the ring goes round it).
@@ -2183,6 +2187,73 @@ var
     ## The ids of `accessLast`'s nodes scrolled out of view (outside the pane that holds
     ## them): a click there would land on something else. The driver scrolls to them first.
 
+# ---- what an AI agent driving the app may do (0.93) --------------------------------------------------
+# (an agent works the app through the driver -- `retroui/drive`, `retrokit mcp` -- or an assistant
+# inside it: by these marks, a control it must not use without a person's yes, a field it may
+# fill and never read, a part it does not see)
+
+type AgentMark* = object
+  ## What a control is to an agent (`agentConfirm`, `agentSecret`, `agentHidden`).
+  confirm*: string    ## what it does, said to the person who must allow it ("Deletes the message")
+  secret*: bool       ## its value never read: filled, not seen
+  hidden*: bool       ## not seen at all, nor anything in it
+
+var
+  agentMarks*: Table[uint32, AgentMark]
+    ## This frame's marks, by node id (built with the tree: `accessOn`).
+  agentMarksLast*: Table[uint32, AgentMark]
+    ## ... the last frame's, as `accessLast`.
+  agentNext: AgentMark               # (the next control's)
+  agentRegions: seq[AgentMark]       # (the parts of the window marked, open now)
+  agentActing*: bool
+    ## (the driver's change on its way: the frames after an agent's click, key, value)
+
+proc agentConfirm*(what: string) =
+  ## The next control is one an agent must not use alone -- delete, pay, send: a click, a key,
+  ## a value from it waits for the person to allow it (`agentAllow`), else is refused, the
+  ## change left to them. `what`: what it does, as the person is asked ("Deletes 3 messages").
+  agentNext.confirm = what
+
+proc agentSecret*() =
+  ## The next control's value is one an agent may fill and never read (a one-time code, a
+  ## card's number): the driver gives no value for it. A password box is one already.
+  agentNext.secret = true
+
+proc agentRegionOpen*(m: AgentMark) = agentRegions.add m
+  ## (`agentAsks`, `agentHidden`: a part of the window marked)
+proc agentRegionClose*() =
+  if agentRegions.len > 0: agentRegions.setLen(agentRegions.len - 1)
+
+template agentAsks*(what: string; body: untyped) =
+  ## Every control drawn in `body` is one an agent must not use alone (as `agentConfirm`).
+  agentRegionOpen(AgentMark(confirm: what))
+  try:
+    body
+  finally:
+    agentRegionClose()
+
+template agentHidden*(body: untyped) =
+  ## What `body` draws is not shown to an agent at all -- recovery codes, a private note.
+  agentRegionOpen(AgentMark(hidden: true))
+  try:
+    body
+  finally:
+    agentRegionClose()
+
+proc byAgent*(): bool = agentActing
+  ## The change this frame came from an agent -- through the driver -- not from the person: an
+  ## app's own record of who did what, an undo's name.
+
+proc agentMarkNode(id: uint32; role: AccessRole) =
+  ## (a node made: its mark, of the regions open and the one asked for the next control)
+  var m = agentNext
+  for g in agentRegions:
+    if g.confirm.len > 0 and m.confirm.len == 0: m.confirm = g.confirm
+    if g.secret: m.secret = true
+    if g.hidden: m.hidden = true
+  if role != arLabel: agentNext = AgentMark()
+  if m.confirm.len > 0 or m.secret or m.hidden: agentMarks[id] = m
+
 proc plainName*(s: string): string =
   ## A label as it is read: no '&' of a mnemonic, no tab, one line, no
   ## icon (the kit's icons are private-use letters, which a screen reader
@@ -2303,6 +2374,7 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
   # stops at, `accessFrameEnd`; a menu's items and a strip's tabs, which
   # the arrows move through, by what they are)
   if asFocused in n.states or role in {arTab, arMenuItem}: n.states.incl asFocusable
+  agentMarkNode(n.id, role)
   if at < accessTree.len:
     accessTree[at] = n
     return at
@@ -2463,6 +2535,9 @@ proc accessFrameStart() =
   accessPressed = 0
   accessTree.setLen(0)
   accessHidden.setLen(0)
+  agentMarks.clear()
+  agentNext = AgentMark()
+  agentRegions.setLen(0)
   accessOpen.setLen(0)
   accessFocusAt = -1
   accessAtInteract = -1
@@ -2496,6 +2571,7 @@ proc accessFrameEnd() =
     for c in n.value: mix(ord(c).uint64)
   if accessKeep:
     accessLast = accessTree
+    agentMarksLast = agentMarks
     accessHiddenLast = accessHidden
   if not (accessListening or accessForced): return
   if h != accessSentHash or accessFocusAt != accessSentFocus:
@@ -2513,7 +2589,7 @@ proc drawFocusRing() =
   ## (at the frame's end, over what was drawn after the control: outside
   ## it, or on its edge where a panel's clip would cut the ring off)
   if not focusRing or not ui.focusCues or ui.focus == 0 or ui.ringAt != ui.frameNo or
-     ui.ringRect.w <= 0 or ui.ringRect.h <= 0 or not ui.active31: return
+     ui.ringRect.w <= 0 or ui.ringRect.h <= 0 or not ui.active31 or ringDrawn == ui.frameNo: return
   let r = ui.ringRect
   let c = ui.ringClip
   var x0 = r.x - FocusRingW
@@ -2526,7 +2602,11 @@ proc drawFocusRing() =
   if y1 > c.y + c.h and r.y + r.h <= c.y + c.h: y1 = r.y + r.h
   pushLayer(ui.ringLayer)
   pushClip(c)
-  box(rect(x0, y0, x1 - x0, y1 - y0), ui.theme.select, FocusRingW)
+  if glassLook():
+    # (the newer looks: rounded, as their controls are)
+    let rr = rect(x0, y0, x1 - x0, y1 - y0)
+    roundFrame(rr, float(min(dp(10), min(rr.w, rr.h) div 2)), float(FocusRingW), ui.theme.select)
+  else: box(rect(x0, y0, x1 - x0, y1 - y0), ui.theme.select, FocusRingW)
   popClip()
   popLayer()
 
@@ -2670,7 +2750,13 @@ proc dropTarget*(r: Rect; kind = ""; enabled = true): DropState =
   dsOver
 
 proc dropHighlight*(r: Rect) =
-  ## The look of a target a drag is over.
+  ## The look of a target a drag is over: the 3.1 look's a frame of the highlight; the newer
+  ## looks' a tint of it, a ring of it round its rounded corners (0.93).
+  if glassLook():
+    let rad = float(min(dp(12), min(r.w, r.h) div 2))
+    roundRect(r, rad, Color(r: ui.theme.select.r, g: ui.theme.select.g, b: ui.theme.select.b, a: 34))
+    roundFrame(r, rad, float(max(2, dp(2))), ui.theme.select)
+    return
   box(r, ui.theme.select)
   box(inset(r, 1), ui.theme.select)
 
@@ -5351,6 +5437,68 @@ proc frameSetup(main: bool) =
     wakeIn(ui.pressAt + 501 - ui.now)
 
 
+# ---- the scheme changed: its colors cross-fade (0.93) ----------------------------------------------
+
+var themeFade* = 220
+  ## How long the colors take to change from one scheme to another set by `fadeToTheme` -- the
+  ## user's pick in the Appearance settings, the system going light or dark --, in milliseconds:
+  ## they cross-fade from the old to the new, as a phone's do. 0: at once -- so too when less
+  ## movement is asked (`smoothScrolling` off) and in a headless window. (`ui.theme` set by
+  ## itself changes at once, as always.)
+
+var fadeTheme: tuple[on: bool; frm, to, mixed: Theme; start: int]
+
+proc mixTheme*(a, b: Theme; t: float): Theme =
+  ## The scheme `t` (0..1) of the way from `a` to `b`, each color mixed; one left to its
+  ## default in either (alpha 0) is the nearer's.
+  static: doAssert sizeof(Theme) mod sizeof(Color) == 0
+  const n = sizeof(Theme) div sizeof(Color)
+  let t = clamp(t, 0.0, 1.0)
+  let pa = cast[ptr array[n, Color]](unsafeAddr a)
+  let pb = cast[ptr array[n, Color]](unsafeAddr b)
+  let pr = cast[ptr array[n, Color]](addr result)
+  template m(x, y: uint8): uint8 = uint8(float(x) + (float(y) - float(x)) * t + 0.5)
+  for i in 0 ..< n:
+    let (x, y) = (pa[i], pb[i])
+    if x.a == 0 or y.a == 0: pr[i] = (if t < 0.5: x else: y)
+    else: pr[i] = Color(r: m(x.r, y.r), g: m(x.g, y.g), b: m(x.b, y.b), a: m(x.a, y.a))
+
+proc themeFading*(): bool = fadeTheme.on
+  ## The colors are on their way from one scheme to another (`themeFade`).
+
+proc fadeToTheme*(t: Theme) =
+  ## Sets the scheme `t` (`ui.theme`), its colors cross-fading from those shown now over
+  ## `themeFade` milliseconds, as a phone's light and dark do (0.93) -- at once when that is 0,
+  ## less movement is asked or the window is headless. The kit's Appearance settings and its
+  ## following of the system's light or dark use it.
+  # (not before the window shows anything: an app starting dark is dark from its first frame)
+  if themeFade > 0 and smoothScrolling and not headlessFrames and t != ui.theme and ui.frameNo > 2:
+    let frm = if fadeTheme.on: fadeTheme.mixed else: ui.theme
+    fadeTheme = (true, frm, t, frm, ui.now)
+    wakeIn(16)
+  else: fadeTheme.on = false
+  ui.theme = t
+  ui.redraw = true
+
+proc fadeThemeStart() =
+  ## (a frame begins: a fade on its way, the colors of this moment -- the app's scheme back at
+  ## the frame's end; one the app set by itself meanwhile ends it)
+  if not fadeTheme.on: return
+  if ui.theme != fadeTheme.to:
+    fadeTheme.on = false
+    return
+  let x = clamp((ui.now - fadeTheme.start) / max(1, themeFade), 0.0, 1.0)
+  if x >= 1:
+    fadeTheme.on = false
+    return
+  fadeTheme.mixed = mixTheme(fadeTheme.frm, fadeTheme.to, x * x * (3 - 2 * x))
+  ui.theme = fadeTheme.mixed
+  wakeIn(16)
+
+proc fadeThemeEnd() =
+  ## (a frame ends: the app's scheme back -- unless the app set another in it)
+  if fadeTheme.on and ui.theme == fadeTheme.mixed: ui.theme = fadeTheme.to
+
 proc beginFrame*(): bool =
   ## Wait for input (or a timer) and start a frame. False once the app ends.
   if not ui.running and smokeStay and smoke.secs > 0 and smoke.phase < 3:
@@ -5392,6 +5540,7 @@ proc beginFrame*(): bool =
     ui.rpressAgain = false
     ui.rpressed = true
   ui.popupBefore = ui.popup
+  fadeThemeStart()
   frameSetup(true)
   if startMark.len > 0: startMarkFrame()
   if smoke.secs > 0: smokeFrame()
@@ -5747,14 +5896,31 @@ proc drawDragGhost() =
   var s = ui.drag.label
   if ui.drag.glyph.len > 0: s = ui.drag.glyph & "  " & s
   if copy and ui.dragOver: s = "+ " & s
-  let w = min(textWidth(s) + 16, max(40, ui.w div 2))
-  let h = FontH + 8
+  let phone = glassLook()
+  let w = min(textWidth(s) + (if phone: dp(28) else: 16), max(40, ui.w div 2))
+  let h = FontH + (if phone: dp(14) else: 8)
   var x = ui.mx + 14
   var y = ui.my + 16
   if ui.fingerDown: y = max(0, ui.my - h - dp(28))   # above the finger, not under it
   if x + w > ui.w: x = max(0, ui.mx - w - 4)
   if y + h > ui.h: y = max(0, ui.my - h - 4)
   let r = rect(x, y, w, h)
+  if phone:
+    # (the newer looks, 0.93: a card lifted off the page -- a soft shadow under it --, the
+    # highlight's ring round it over a place that takes it)
+    let dark = (int(ui.theme.window.r) * 77 + int(ui.theme.window.g) * 151 + int(ui.theme.window.b) * 28) shr 8 < 128
+    let rad = float(min(dp(10), h div 2))
+    softRoundRect(rect(r.x, r.y + dp(4), r.w, r.h), rad, float(dp(14)),
+                  Color(r: 0, g: 0, b: 0, a: if dark: 130 else: 56))
+    roundRect(r, rad, ui.theme.field)
+    if ui.dragOver: roundFrame(r, rad, float(max(2, dp(2))), ui.theme.select)
+    else: roundFrame(r, rad, 1, Color(r: ui.theme.fieldText.r, g: ui.theme.fieldText.g,
+                                      b: ui.theme.fieldText.b, a: 30))
+    pushClip(inset(r, 2))
+    text(r.x + dp(14), r.y + (h - FontH) div 2, s, ui.theme.fieldText)
+    popClip()
+    popLayer()
+    return
   fill(rect(r.x + 2, r.y + 2, r.w, r.h), ui.theme.shadow)
   fill(r, if ui.dragOver: ui.theme.select else: ui.theme.face)
   box(r, ui.theme.frame)
@@ -5985,6 +6151,7 @@ proc endFrame*() =
   profEnd("app", appSpan)
   appSpan = MonoTime()
   profiled("finish"): frameFinish(true)
+  fadeThemeEnd()
   # Present -- unless another frame is due right away anyway (one that
   # shows what changed late in this one); the frame after an input that
   # nothing else asked to draw again is shown at once.

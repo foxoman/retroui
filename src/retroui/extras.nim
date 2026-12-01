@@ -71,34 +71,31 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   if not ui.nextKeyboard.set: textKeyboard(kbText, keSearch)
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
   let id = idOf(s, "search")
-  let iw = r.h
-  let cw = if s.len > 0: r.h else: 0
   let gl = glassLook()
+  # (the phone looks, 0.93: the magnifier as big as the line's letters, in the middle of the
+  # capsule's round end -- as far from its end as from its top --, the text a little after it)
+  let isz = if gl: max(dp(10), FontH * 4 div 5) else: 0
+  let ip = if gl: max(dp(3), (r.h - isz) div 2) else: 0
+  let iw = if gl: ip + isz + dp(6) else: r.h
+  let cw = if s.len > 0: r.h else: 0
   if gl:
-    # (Glass: a rounded field, the ring while it has the keyboard; a magnifier drawn smooth.
-    # Gloss: a capsule cut into its bar, as phones had it then)
+    # (Glass, Harmony: a text box's capsule -- `fieldFace`, its ring outside it while it has the
+    # keys; Gloss: a capsule cut into its bar, as phones had it then)
     if glossLook():
       # (iOS 6's: a steel line round it, a shadow inside along its top)
       let rad = float(r.h) / 2
       roundRect(r, rad, if lumaOfColor(th.window) < 128: color(0, 0, 0) else: glossTint(color(124, 143, 164)))
       roundRect(inset(r, 1), rad - 1, th.field)
-    elif modernGlass():
-      # (Glass: a capsule of glass, a ring of the highlight round it while it has the keys)
-      let rad = float(r.h) / 2
-      if enabled and ui.focus == id: roundFrame(inset(r, -2), rad + 2, 2, withAlpha(accentColor(), 110))
-      glassPlate(r, rad, th.field, lift = 2)
-    elif flatLook():
-      # (Harmony: a capsule, a veil of the text's color; a ring of the highlight with the keys)
-      let rad = float(r.h) / 2
-      glassWell(r, rad)
-      if enabled and ui.focus == id: roundFrame(r, rad, float(max(1, dp(1))) * 1.5, accentColor())
     else: fieldFace(r, th.field, enabled, enabled and ui.focus == id)
-    let k = float(r.h) / 7
-    let cx = float(r.x) + float(iw) / 2 - k * 0.4
-    let cy = float(r.y) + float(r.h) / 2 - k * 0.4
+    let k = float(isz)
+    let x0 = float(r.x + ip)
+    let rho = k * 0.34
+    let cx = x0 + k * 0.42
+    let cy = float(r.y) + float(r.h) / 2 - k * 0.08
+    let sw = max(1.5, k / 11)
     let ink = mixColor(th.fieldText, th.field, 0.45)
-    roundFrame(rect(int(cx - k * 1.4), int(cy - k * 1.4), int(k * 2.8), int(k * 2.8)), k * 1.4, 1.5, ink)
-    thickLine(cx + k * 1.05, cy + k * 1.05, cx + k * 2.1, cy + k * 2.1, 1.8, ink)
+    roundFrame(rect(int(cx - rho), int(cy - rho), int(2 * rho), int(2 * rho)), rho, sw, ink)
+    thickLine(cx + rho * 0.72, cy + rho * 0.72, x0 + k * 0.92, cy + k * 0.5, sw * 1.2, ink)
   else:
     fill(r, th.field)
     fieldFrame(r, enabled)
@@ -106,10 +103,9 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
     let gw = textWidth(glass)
     text(r.x + (iw - gw) div 2, r.y + (r.h - FontH) div 2, glass, th.gray)
   # (Glass: the text's box inside the field's hairline, not over it)
-  let er = if gl: rect(r.x + iw - 4, r.y + 1,
-                      r.w - iw + 4 - cw - 1 -
-                        (if cw > 0: 0 elif glossLook() or modernGlass() or flatLook(): r.h div 2 + 1
-                         else: min(dp(6), r.h div 2)), r.h - 2)
+  # (its text's box ends where the capsule's round end begins: its face is a rectangle)
+  let er = if gl: rect(r.x + iw - 3, r.y + 1,
+                      r.w - iw + 3 - cw - 1 - (if cw > 0: 0 else: r.h div 2 + 1), r.h - 2)
            else: rect(r.x + iw - 4, r.y, r.w - iw + 4 - cw, r.h)
   if accessOn: accessNameOr(tr(placeholder))
   result = editAt(id, s, er, false, false, enabled, frameless = true)
@@ -130,6 +126,252 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
       s = ""
       ui.focus = id
       result = true
+
+# ---- a field with its label and caption; a one-time code's boxes (0.93) ---------------------------
+
+proc quietInk*(bg = Color()): Color =
+  ## Secondary words -- a field's caption, a note under a row -- quieter than the text but still
+  ## read clearly on `bg` (the window when not given): the text's color moved toward `bg` only
+  ## as far as 4.5 to 1 allows.
+  let bg = if bg.a == 0: ui.theme.window else: bg
+  var k = 0.55
+  result = mixColor(ui.theme.text, bg, k)
+  while contrastOf(result, bg) < 4.5 and k > 0:
+    k -= 0.05
+    result = mixColor(ui.theme.text, bg, max(0.0, k))
+
+proc badInk(): Color =
+  ## (words saying something is wrong: the scheme's red, darker on a light window -- lighter on
+  ## a dark one -- until it reads clearly there)
+  let a = badColor()
+  let toward = if lumaOfColor(ui.theme.window) < 128: color(255, 255, 255) else: color(0, 0, 0)
+  result = a
+  var k = 0.0
+  while contrastOf(result, ui.theme.window) < 4.5 and k < 0.8:
+    k += 0.05
+    result = mixColor(a, toward, k)
+
+proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = "";
+                 hint = ""; password = false; enabled = true; w = 0): bool {.discardable.} =
+  ## A text box with what goes with it, as phones draw a form's field (0.93): its `label` over
+  ## it, an `icon` (a glyph: `nfEnvelope`...) in its start, a `caption` under it -- a hint of what to
+  ## type, in quieter words -- and `error` in the caption's place when what is typed is not
+  ## right (the box ringed in red). The label and the caption start where the icon does, a
+  ## little room between them and the box (`lookGap`); `password`: dots, and an eye at its end
+  ## to show what is typed. True when the text changed. In the phone looks the box is a capsule
+  ## drawn with shadows, its ring outside it while it has the keys; in the 3.1 look a sunk box.
+  let id = idOf(s, "inputfield:" & label)
+  let g = lookGap()
+  let gl = glassLook() and not glossLook()
+  let lst = style(size = 0.92)
+  let cst = style(size = 0.86)
+  let lh = if label.len > 0: lineHeight(lst) else: 0
+  let note = if error.len > 0: error else: caption
+  let ch = if note.len > 0: lineHeight(cst) else: 0
+  let total = lh + (if lh > 0: g else: 0) + EditH + (if ch > 0: g + ch else: 0)
+  let whole = place(if w > 0: w else: 0, total, fill = w <= 0)
+  let fr = rect(whole.x, whole.y + lh + (if lh > 0: g else: 0), whole.w, EditH)
+  # (the icon as big as the line's letters, in the middle of the capsule's end)
+  let isz = if icon.len > 0: max(dp(10), FontH * 4 div 5) else: 0
+  let ip = if icon.len == 0: 0 elif gl: max(dp(3), (fr.h - isz) div 2) else: dp(5)
+  let indent = if icon.len > 0: ip else: textInset(fr)
+  let tw = if password: fr.h else: 0                  # (the eye's room at its end)
+  var st = state(id + 11)          # (its own: the box's text state is `editAt`'s)
+  let shown = password and st.aux2 == 1
+  # the label
+  if lh > 0:
+    text(whole.x + (if gl or icon.len > 0: indent else: 0), whole.y, tr(label),
+         if enabled: ui.theme.text else: ui.theme.gray, lst)
+  # the box
+  let focused = enabled and ui.focus == id
+  let bad = error.len > 0 and enabled
+  fieldFace(fr, ui.theme.field, enabled, focused, hot = enabled and hovered(fr))
+  if bad:
+    if glassLook():
+      let (rr, sm) = smoothShape(fr, fieldRadius(fr))
+      roundFrame(fr, rr, float(max(1, dp(1))) * 1.5, badColor(), sm)
+    else: box(fr, badColor())
+  if icon.len > 0:
+    let ink = if bad: badColor() elif enabled: mixColor(ui.theme.fieldText, ui.theme.field, 0.4)
+              else: ui.theme.gray
+    image(fr.x + ip, fr.y + (fr.h - isz) div 2, glyphIcon(icon, ink, isz))
+  # the text: inside the box, after the icon, short of the eye (a little in from the box's top and
+  # foot, so its face stays in a capsule's round ends)
+  let tx = if icon.len > 0: fr.x + ip + isz + dp(6) else: fr.x + textInset(fr)
+  let vy = max(1, fr.h div 10)
+  let er = rect(tx - 3, fr.y + vy, fr.x + fr.w - tw - (if tw > 0: 0 else: max(dp(3), indent)) - (tx - 3),
+                fr.h - 2 * vy)
+  if accessOn: accessNameOr(tr(label))
+  if password: textKeyboard(kbPassword)
+  result = editAt(id, s, er, false, password and not shown, enabled, frameless = true)
+  if hint.len > 0 and s.len == 0:
+    pushClip(er)
+    text(tx, fr.y + (fr.h - FontH) div 2, tr(hint), ui.theme.gray)
+    popClip()
+  if password:
+    let eye = rect(fr.x + fr.w - tw, fr.y, tw, fr.h)
+    let hit = interact(id + 7, eye, focusable = false, enabled = enabled)
+    if accessOn:
+      accessNode(arToggleButton, if shown: "Hide password" else: "Show password", id = id + 7, r = eye,
+                 states = accessOff(enabled) + (if shown: {asPressed} else: {}))
+    let gs = max(dp(10), FontH * 4 div 5)
+    image(eye.x + (eye.w - gs) div 2, eye.y + (eye.h - gs) div 2,
+          glyphIcon(if shown: nfEyeSlash else: nfEye,
+                    if hit.showsHover: ui.theme.fieldText else: mixColor(ui.theme.fieldText, ui.theme.field, 0.4), gs))
+    if hit.clicked:
+      st.aux2 = if shown: 0 else: 1
+      ui.focus = id
+      ui.redraw = true
+  state(id + 11) = st
+  # the caption, or what is wrong
+  if ch > 0:
+    let ny = fr.y + fr.h + g
+    text(whole.x + (if gl or icon.len > 0: indent else: 0), ny,
+         ellipsize(tr(note), whole.w - indent, cst),
+         if bad: badInk() else: quietInk(), cst)
+  ui.lastId = id
+  ui.lastRect = whole
+
+proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
+                label = "Code"): bool {.discardable.} =
+  ## A one-time code's boxes (0.93): `digits` of them in a row, the code `s` a character in
+  ## each -- typed, each fills the next box; Backspace empties the last; a code pasted (Ctrl+V)
+  ## fills them all. `numeric`: digits only, and a phone's keyboard of digits. One stop for Tab;
+  ## true when the code changed (it is whole when `s.len == digits`).
+  let id = idOf(s, "code:" & label)
+  let gap = dp(8)
+  let avail = cellRoom()
+  let bw = max(FontH + dp(6), min(EditH + dp(8), (avail - gap * (digits - 1)) div max(1, digits)))
+  let bh = max(EditH + dp(8), bw * 6 div 5)
+  let r = place(bw * digits + gap * (digits - 1), bh)
+  var hit = interact(id, r, enabled = enabled)
+  let focused = enabled and ui.focus == id
+  if hit.clicked: ui.focus = id
+  var t = s
+  if t.len > digits: t.setLen(digits)
+  if focused and canInput():
+    ui.takesText = true
+    ui.editsText = true
+    ui.keyboard = if numeric: kbNumber else: kbText
+    ui.keyboardEnter = keDone
+    template take(src: string) =
+      for c in src:
+        if t.len >= digits: break
+        if numeric and c notin {'0' .. '9'}: continue
+        if not numeric and c notin {'0' .. '9', 'A' .. 'Z', 'a' .. 'z'}: continue
+        t.add (if numeric: c else: toUpperAscii(c))
+    if ui.typed.len > 0:
+      take(ui.typed)
+      ui.typed.setLen(0)
+    if not ui.keyUsed:
+      if ui.key == KeyBackspace and t.len > 0:
+        t.setLen(t.len - 1)
+        ui.keyUsed = true
+      elif ui.key == KeyV and (CtrlPressed in ui.mods or GuiPressed in ui.mods):
+        t.setLen(0)
+        take(getClipboardText())
+        ui.keyUsed = true
+      elif ui.key == KeyEsc and t.len > 0:
+        t.setLen(0)
+        ui.keyUsed = true
+  if t != s:
+    s = t
+    result = true
+  let st = style(bold = true, size = 1.25)
+  for i in 0 ..< digits:
+    let b = rect(r.x + i * (bw + gap), r.y, bw, bh)
+    let cur = focused and (i == t.len or (t.len == digits and i == digits - 1))
+    let rad = if glassLook() and not glossLook(): float(min(dp(12), bw div 3)) elif glassLook(): float(dp(6)) else: 0.0
+    if glossLook(): fieldFace(b, ui.theme.field, enabled, cur)
+    elif glassLook():
+      if flatLook(): roundRect(b, rad, flatVeil(hot = hit.showsHover))
+      else: liftedFace(b, ui.theme.field, rad, sunk = true)
+      if cur: focusHalo(b, rad)
+    else:
+      fill(b, ui.theme.field)
+      fieldFrame(b, enabled)
+      if cur: box(inset(b, -2), ui.theme.text)
+    if i < t.len:
+      let c = $t[i]
+      let cw = textWidth(c, st)
+      text(b.x + (bw - cw) div 2, b.y + (bh - lineHeight(st)) div 2, c,
+           if enabled: ui.theme.fieldText else: ui.theme.gray, st)
+    elif cur and (ui.now div 530) mod 2 == 0:
+      # (the caret, blinking in the box the next character goes in)
+      fill(rect(b.x + bw div 2 - max(1, dp(1)) div 2, b.y + (bh - FontH) div 2, max(1, dp(1)) + 1, FontH),
+           ui.theme.fieldText)
+  if focused: wakeIn(530 - ui.now mod 530)
+  if accessOn:
+    accessNode(arTextField, label, value = t, id = id, r = r, states = accessOff(enabled),
+               help = $digits & " characters")
+  ui.lastId = id
+  ui.lastRect = r
+
+type DropZone* = object
+  ## What happened to a `dropZone` this frame.
+  files*: seq[string]  ## the files dropped on it: from the system's file manager, or a drag of
+                       ## the app's own (`startDrag` of its `kind`)
+  browse*: bool        ## it was clicked or tapped (Enter or Space with the focus): show a file
+                       ## dialog (`openFileDialog`)
+  over*: bool          ## a drag of the app's own is over it now
+
+proc dropZone*(label = "Drop files here or browse"; hint = ""; h = 0; kind = "files";
+               enabled = true): DropZone {.discardable.} =
+  ## A place to drop files (0.93): a box of dashes as wide as the row, an arrow going up in it,
+  ## `label` and under it `hint` -- what files, how big. A drag of the app's own over it (one of
+  ## `kind`) makes it solid and says "Release to drop"; files let go on it -- from the system's
+  ## file manager too -- come back in `files`. Clicked or tapped: `browse`, for the app's file
+  ## dialog. One stop for Tab.
+  let id = idOf("dropzone:" & label & kind)
+  let lst = style(bold = true)
+  let hst = style(size = 0.86)
+  let hh = if h > 0: h else: max(dp(120), FontH * 3 + dp(56))
+  let r = place(0, hh, fill = true)
+  var hit = interact(id, r, enabled = enabled)
+  if enabled: spaceKey(id, hit)
+  result.browse = hit.clicked and enabled
+  case dropTarget(r, kind, enabled)
+  of dsOver: result.over = true
+  of dsDropped: result.files = ui.drag.items
+  else: discard
+  if enabled:
+    let sys = fileDropTarget(r)
+    if sys.len > 0: result.files = sys
+  let gl = glassLook()
+  let dark = lumaOfColor(ui.theme.window) < 128
+  let rad = if gl: float(min(dp(14), r.h div 2)) else: 0.0
+  let lw = float(max(1, dp(1))) * (if gl: 1.5 else: 1.0)
+  if result.over:
+    roundRect(r, rad, mixColor(ui.theme.window, ui.theme.text, if dark: 0.12 else: 0.07))
+    roundFrame(r, rad, float(max(2, dp(2))), ui.theme.text)
+  else:
+    let back = if not enabled: ui.theme.window
+               elif hit.down: mixColor(ui.theme.window, ui.theme.text, 0.08)
+               elif hit.showsHover: mixColor(ui.theme.window, ui.theme.text, 0.04)
+               else: mixColor(ui.theme.window, ui.theme.field, 0.5)
+    roundRect(r, rad, back)
+    dashedRoundFrame(r, rad, lw, mixColor(ui.theme.window, ui.theme.text, if enabled: 0.4 else: 0.2))
+  let ink = if enabled: ui.theme.text else: ui.theme.gray
+  let isz = max(dp(16), FontH)
+  let words = if result.over: tr("Release to drop") else: tr(label)
+  let lines = (if hint.len > 0: 2 else: 1)
+  let blockH = isz + dp(8) + lineHeight(lst) + (if lines > 1: dp(2) + lineHeight(hst) else: 0)
+  var y = r.y + (r.h - blockH) div 2
+  image(r.x + (r.w - isz) div 2, y, glyphIcon(nfUpload, ink, isz))
+  y += isz + dp(8)
+  let lw2 = textWidth(words, lst)
+  text(r.x + (r.w - min(lw2, r.w - dp(16))) div 2, y, ellipsize(words, r.w - dp(16), lst), ink, lst)
+  y += lineHeight(lst) + dp(2)
+  if hint.len > 0:
+    let t = tr(hint)
+    let tw = textWidth(t, hst)
+    text(r.x + (r.w - min(tw, r.w - dp(16))) div 2, y, ellipsize(t, r.w - dp(16), hst), quietInk(), hst)
+  if hit.focused: focusDots(if gl: r else: inset(r, 3))
+  if accessOn:
+    accessNode(arButton, tr(label), id = id, r = r, states = accessOff(enabled),
+               help = if hint.len > 0: tr(hint) else: "")
+  ui.lastId = id
+  ui.lastRect = r
 
 # ---- switch, segmented buttons --------------------------------------------------------
 
@@ -757,6 +999,28 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       glossStops(inset(r, 1), rad - 1, stops)
       glossTopShade(inset(r, 1), rad - 1, [if on: 51 else: 102], color(255, 255, 255))
       fg = if not enabled: th.gray elif on: color(255, 255, 255) else: color(0, 0, 0)
+    elif glassLook():
+      # (Glass, Harmony, 0.93: chosen, a tint of the accent, a line of it round it, its words in
+      # it -- dark enough to read; not, a hairline round the window's color; one that can't be
+      # chosen, a faint face and no line. Chosen and let go over a short movement.)
+      let a = accentColor()
+      let dark = lumaOfColor(th.window) < 128
+      let t = if motionMs() > 0: animatedAt(id + 0x5145, if on: 1.0 else: 0.0, motionMs())
+              elif on: 1.0 else: 0.0
+      let rad = float(h) / 2
+      let lw = float(max(1, dp(1)))
+      if not enabled:
+        roundRect(r, rad, mixColor(th.window, th.text, if dark: 0.1 else: 0.06))
+        fg = mixColor(th.window, th.text, 0.45)
+      else:
+        let tint = mixColor(th.window, a, if dark: 0.24 else: 0.12)
+        let rest = if hit.down: mixColor(th.window, th.text, 0.1)
+                   elif hit.showsHover: mixColor(th.window, th.text, 0.04)
+                   else: th.window
+        let bg = mixColor(rest, tint, t)
+        roundRect(r, rad, bg)
+        roundFrame(r, rad, lw, mixColor(mixColor(th.window, th.text, if dark: 0.3 else: 0.2), a, t))
+        fg = mixColor(th.text, readableAccent(bg), t)
     else:
       let bg = if on: th.select elif hit.showsHover: th.face else: th.window
       roundRect(r, h / 2, if on: th.select else: th.shadow)
@@ -764,7 +1028,8 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       fg = if on: th.selectText elif enabled: th.text else: th.gray
     text(r.x + dp(10), r.y + (h - FontH) div 2, s, fg)
     if ui.focus == gid and i == st.caret and not ui.touch:
-      focusDots(rect(r.x + dp(7), r.y + (h - FontH) div 2 - 1, tw + 6, FontH + 2))
+      if glassLook() and not glossLook(): focusDots(r)
+      else: focusDots(rect(r.x + dp(7), r.y + (h - FontH) div 2 - 1, tw + 6, FontH + 2))
     if accessOn:
       let k = accessNode(if i < selected.len: arToggleButton else: arButton, s, id = id, r = r,
                          states = accessOff(enabled) + (if on: {asPressed, asChecked} else: {}))

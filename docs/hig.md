@@ -311,7 +311,15 @@ the pointer, the target lights while it would take it, Ctrl copies instead of mo
 cancels, a list or a page under the pointer scrolls by itself near its edge. A drag of files
 (`startDrag(..., files = ...)`, `fileDragSource`) goes on out of the window to the file manager,
 a browser, a mail -- and files from them land on `fileDropTarget`. Dragging is a shortcut: the
-same must be possible by commands (Cut and Paste, Move To).
+same must be possible by commands (Cut and Paste, Move To) or the keys -- a list's row is picked
+up by Space, moved by the arrows and dropped by Space (Esc puts it back), each step said to a
+screen reader (`editRow`).
+
+Show what a drag will do: where a thing goes between two others, a line with a ring at its start
+(`dropLine`); a place that takes it, a tint of the highlight and a ring (`dropHighlight`); where a
+row will land, a dashed outline; a place to drop files, a box of dashes that turns solid and
+says "Release to drop" (`dropZone`), with a way to choose the same files without dragging (its
+`browse`).
 
 ## Words and layout
 
@@ -343,6 +351,9 @@ over the page.
 | 2 to 5 places of the app in a tab bar, always there (but in a modal view) | `bottomNav` |
 | The top page's title large, giving way to the bar's as it scrolls | `largeTitle` |
 | Settings the user changes often in the app; the rest seldom | `tableGroup`, `settingToggle`, `appearanceSettings` |
+| A form's field: its label over it, a caption under it -- what to type, in quieter words that still read (4.5 to 1) --, what is wrong in the caption's place, the box ringed in red | `inputField` |
+| A one-time code | `codeInput` (digits, a paste fills it) |
+| The focus shown outside the control, apart from it -- not a line of the control's own | `focusHalo`, as the kit's controls do |
 | On a tablet: the list and the page side by side; on a phone the page over the list, Back to it | `listDetail`, `sidePane` |
 | Turned on its side: more of the content, not the same bigger | `adaptive`, `isCompact`, `sizeClass` |
 

@@ -1850,6 +1850,8 @@ var
 proc tableRadius(): float =
   if mobileStyle.groupCorner < 0: 0.0
   elif mobileStyle.groupCorner > 0: float(dp(1)) * mobileStyle.groupCorner
+  elif mobileStyle.cardCorner < 0: 0.0
+  elif mobileStyle.cardCorner > 0: dpf(mobileStyle.cardCorner)   # (the cards' own, 0.93)
   elif glossLook(): float(dp(9))
   elif glassFx(): float(dp(20))             # (the glass effect's: rounder, as its controls are)
   elif flatLook(): float(dp(18))            # (Harmony's cards: rounder too)
@@ -2257,7 +2259,8 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     let n = max(1, tableGroups[^1].rowsBefore)
     let b = clamp((ui.my - g.y) div max(1, r.h), 0, n - 1)
     let ly = g.y + (if b > rowIx: b + 1 else: b) * r.h
-    fill(rect(g.x + dp(8), ly - dp(1), g.w - dp(16), max(2, dp(2))), accentColor())
+    dropLine(g.x + dp(8), ly, g.w - dp(16))
+    noteEdgeDrag()
     let was = layer()
     setLayer(LayerPopup)
     let lr = rect(r.x, clamp(ui.my - r.h div 2, g.y - r.h div 2, g.y + g.h - r.h div 2), r.w, r.h)
@@ -2780,12 +2783,12 @@ proc appearanceRows(): bool =
       if uiLook != lookClassic and (t in [0, 1, 2, 3] or (was != lookClassic and ui.theme in [wl, wd])):
         let dark = t in [2, 3] or ui.theme == wd
         let (l, d) = lookSchemes(uiLook)
-        ui.theme = if dark: d else: l
+        fadeToTheme(if dark: d else: l)
         t = max(0, themeIndex())
       invalidate()
       result = true
     if settingCombo("Color scheme", names, t):
-      ui.theme = builtinThemes[t].theme
+      fadeToTheme(builtinThemes[t].theme)        # (its colors cross-fading in, 0.93)
       systemColors = false
       invalidate()
       result = true
@@ -4124,17 +4127,41 @@ type
 var
   rowDrag: tuple[gid: Id; on: bool; src, to, grabY, h, frame: int; r: Rect;
                  title, detail, subtitle, glyph: string; tint: Color; picture: Bitmap;
-                 deletable, movable: bool]
+                 deletable, movable: bool; keys: bool; since, count: int]
+    # (`grabY`: how far down the row the pointer took it; `keys`: picked up by Space, moved by
+    # the arrows; `since`: when it was taken, for its lift)
   rowDeleting: tuple[gid: Id; index: int; frame: int]
 
 proc gripLines(r: Rect; c: Color) =
-  ## (three lines: the handle a row is moved by)
+  ## (the handle a row is moved by: Gloss's three lines, as then; the newer looks' six dots,
+  ## two by three, as a grip is drawn now -- 0.93)
+  if glassLook() and not glossLook():
+    let d = max(2.0, float(dp(3)))
+    let gx = float(dp(6))
+    let gy = float(dp(6))
+    let cx = float(r.x) + float(r.w) / 2
+    let cy = float(r.y) + float(r.h) / 2
+    for i in 0 .. 1:
+      for j in 0 .. 2:
+        disc(cx + (float(i) - 0.5) * gx, cy + float(j - 1) * gy, d / 2, c)
+    return
   let w = min(r.w - dp(4), dp(18))
   let x = r.x + (r.w - w) div 2
   let t = max(1, dp(2))
   let gap = max(t + 2, dp(5))
   let y0 = r.y + r.h div 2 - gap - t div 2
   for k in 0 .. 2: fill(rect(x, y0 + k * gap, w, t), c)
+
+proc rowSay(kind: string; title: string; at, count: int) =
+  ## (what a screen reader hears as a row is moved by the keys, 0.93: picked up, each step,
+  ## dropped, put back)
+  if not accessOn: return
+  let msg = case kind
+            of "grab": tr("Picked up $1, position $2 of $3.")
+            of "move": tr("$1, position $2 of $3.")
+            of "drop": tr("Dropped $1 at position $2 of $3.")
+            else: tr("Moved $1 back to position $2 of $3.")
+  accessAnnounce(strutils.`%`(msg, [title, $(at + 1), $count]))
 
 proc editRowParts(r: Rect; deletable, movable, confirming: bool):
     tuple[minus, grip, del: Rect; x, endX: int] =
@@ -4158,7 +4185,8 @@ proc editRowParts(r: Rect; deletable, movable, confirming: bool):
     result.endX = result.del.x - dp(8)
 
 proc editRowFace(r: Rect; title, detail, subtitle, glyph: string; tint: Color; picture: Bitmap;
-                 deletable, movable, confirming, delDown, minusDown: bool; ink, sub, link: Color) =
+                 deletable, movable, confirming, delDown, minusDown: bool; ink, sub, link: Color;
+                 gripLit = false) =
   ## (a row's face as it is edited: the minus, the icon, the text, the Delete, the grip)
   let p = editRowParts(r, deletable, movable, confirming)
   if deletable:
@@ -4201,7 +4229,10 @@ proc editRowFace(r: Rect; title, detail, subtitle, glyph: string; tint: Color; p
     text(x, y0 + FontH + dp(2), ellipsize(subtitle, endX - x), sub)
   else:
     text(x, r.y + (r.h - FontH) div 2, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
-  if movable: gripLines(p.grip, if glossLook(): color(150, 150, 150) else: mixColor(th.field, th.fieldText, 0.4))
+  if movable:
+    gripLines(p.grip, if glossLook(): color(150, 150, 150)
+                      elif gripLit: mixColor(th.field, th.fieldText, 0.75)
+                      else: mixColor(th.field, th.fieldText, 0.4))
 
 proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = ""; tint = Color();
               picture: Bitmap = nil; deletable = true; movable = true; key = ""): RowEdit =
@@ -4223,12 +4254,40 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
   # (a drag going on: this row the one dragged, or one making way for it)
   if dragging and index == rowDrag.src:
     rowDrag.frame = ui.frameNo
+    rowDrag.count = count
     if tableGroups.len > 0: inc tableGroups[^1].rows
-    if ui.mouseDown:
-      let dy = ui.my - rowDrag.grabY
-      rowDrag.to = clamp(rowDrag.src + int(round(dy.float / max(1, rowDrag.h).float)), 0, count - 1)
-      rowDrag.r = slot
+    rowDrag.r = slot
+    if rowDrag.keys:
+      # (picked up by Space: the arrows move it, Space or Enter drops it, Esc puts it back --
+      # each step said to a screen reader; it keeps the focus meanwhile)
+      let kr = rect(slot.x, slot.y + (rowDrag.to - rowDrag.src) * rowDrag.h, slot.w, slot.h)
+      discard interact(id, kr)
+      if ui.focus != id:
+        rowDrag.on = false
+      elif canInput() and not ui.keyUsed:
+        if ui.key in {KeyUp, KeyDown}:
+          let t = clamp(rowDrag.to + (if ui.key == KeyUp: -1 else: 1), 0, count - 1)
+          ui.keyUsed = true
+          if t != rowDrag.to:
+            rowDrag.to = t
+            rowSay("move", title, t, count)
+        elif ui.key in {KeySpace, KeyEnter}:
+          ui.keyUsed = true
+          rowDrag.on = false
+          rowSay("drop", title, rowDrag.to, count)
+          if rowDrag.to != rowDrag.src: result = RowEdit(kind: reMove, index: rowDrag.src, to: rowDrag.to)
+        elif ui.key == KeyEsc:
+          ui.keyUsed = true
+          rowDrag.on = false
+          rowSay("cancel", title, rowDrag.src, count)
+      ui.redraw = true
+    elif ui.mouseDown:
+      # (where it goes: its place in the list as far down as the row under the finger is -- the
+      # page scrolling under it near its edges -- each row it passes the middle of making way)
+      let top = ui.my - rowDrag.grabY
+      rowDrag.to = clamp(rowDrag.src + int(round((top - slot.y).float / max(1, rowDrag.h).float)), 0, count - 1)
       ui.dragsActive = true
+      noteEdgeDrag()
       ui.redraw = true
     else:
       rowDrag.on = false
@@ -4260,14 +4319,23 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
   if movable and not dragging:
     gh = interact(id + 3, p.grip, focusable = false)
     if gh.down and ui.mouseDown and ui.active == id + 3:
-      rowDrag = (gid, true, index, index, ui.my, slot.h, ui.frameNo, slot, title, detail, subtitle, glyph,
-                 tint, picture, deletable, movable)
+      rowDrag = (gid, true, index, index, ui.my - slot.y, slot.h, ui.frameNo, slot, title, detail, subtitle,
+                 glyph, tint, picture, deletable, movable, false, ui.now, count)
       rowDeleting.gid = Id(0)
       ui.redraw = true
   var hit = interact(id, r)
   if hit.clicked and confirming and not dh.clicked: rowDeleting.gid = Id(0)   # (a tap beside it: not deleted)
   if hit.focused and canInput():
     if keyHit(KeyDelete) and deletable: result = RowEdit(kind: reDelete, index: index, to: index)
+    elif movable and not dragging and not ui.keyUsed and ui.key == KeySpace and
+         ui.mods * {AltPressed, CtrlPressed, GuiPressed} == {}:
+      # (Space picks it up: the arrows move it, Space drops it, Esc puts it back -- 0.93)
+      ui.keyUsed = true
+      rowDrag = (gid, true, index, index, 0, slot.h, ui.frameNo, slot, title, detail, subtitle,
+                 glyph, tint, picture, deletable, movable, true, ui.now, count)
+      rowDeleting.gid = Id(0)
+      rowSay("grab", title, index, count)
+      ui.redraw = true
     elif ui.key == KeyUp and AltPressed in ui.mods and movable and index > 0:
       ui.keyUsed = true
       result = RowEdit(kind: reMove, index: index, to: index - 1)
@@ -4276,7 +4344,7 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
       result = RowEdit(kind: reMove, index: index, to: index + 1)
   let (_, _, ink, sub, link) = rowFrame(r, false)
   editRowFace(r, title, detail, subtitle, glyph, tint, picture, deletable, movable, confirming,
-              dh.down, mh.down, ink, sub, link)
+              dh.down, mh.down, ink, sub, link, gripLit = gh.showsHover or gh.down)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arListItem, title, value = detail, id = id, r = r,
@@ -4286,18 +4354,40 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
   ui.lastRect = r
 
 proc floatingRow(gid: Id; g: Rect) =
-  ## (the row being dragged, over the others of its group, under the finger)
+  ## (the row being dragged, over the others of its group, under the finger -- moved by the
+  ## keys, at its new place; where it will land a dashed outline. The newer looks lift it: a
+  ## card a little bigger than the row, a soft shadow under it, 0.93)
   if not (rowDrag.on and rowDrag.gid == gid and rowDrag.frame == ui.frameNo): return
   var r = rowDrag.r
-  r.y = clamp(r.y + ui.my - rowDrag.grabY, g.y, max(g.y, g.y + g.h - r.h))
-  fill(rect(r.x + 1, r.y + r.h, r.w - 2, dp(3)), withAlpha(black, 40))
-  fill(rect(r.x, r.y - 1, r.w, 1), withAlpha(black, 30))
-  fill(r, if glossLook(): (if onDarkWindow(): th.field else: color(250, 250, 250)) else: th.field)
-  hline(r.x, r.y, r.w, mixColor(th.field, th.fieldText, 0.14))
-  hline(r.x, r.y + r.h - 1, r.w, mixColor(th.field, th.fieldText, 0.14))
+  let spot = rect(r.x, r.y + (rowDrag.to - rowDrag.src) * rowDrag.h, r.w, r.h)
+  r.y = if rowDrag.keys: spot.y
+        else: clamp(ui.my - rowDrag.grabY, g.y, max(g.y, g.y + g.h - r.h))
+  let phone = glassLook() and not glossLook()
+  if phone:
+    # (the place it will land: a dashed outline, the rows round it making way)
+    let pr = inset(spot, dp(4))
+    dashedRoundFrame(pr, float(min(dp(12), pr.h div 2)), float(max(1, dp(1))) * 1.5,
+                     mixColor(th.field, th.fieldText, 0.3))
+    let t = if motionMs() > 0: easedSince(rowDrag.since, motionMs()) else: 1.0
+    let grow = int(round(float(dp(4)) * t))
+    let lr = rect(r.x - grow, r.y - grow div 2, r.w + 2 * grow, r.h + grow)
+    let rad = float(min(dp(14), lr.h div 2))
+    let dark = onDarkWindow()
+    softRoundRect(rect(lr.x, lr.y + int(float(dp(6)) * t), lr.w, lr.h), rad, float(dp(18)) * t + 1,
+                  withAlpha(black, int(float(if dark: 140 else: 60) * t)))
+    let (rr, sm) = smoothShape(lr, rad)
+    roundRect(lr, rr, th.field, sm)
+    if not dark: roundFrame(lr, rr, 1, withAlpha(th.fieldText, 18), sm)
+  else:
+    fill(rect(r.x + 1, r.y + r.h, r.w - 2, dp(3)), withAlpha(black, 40))
+    fill(rect(r.x, r.y - 1, r.w, 1), withAlpha(black, 30))
+    fill(r, if glossLook(): (if onDarkWindow(): th.field else: color(250, 250, 250)) else: th.field)
+    hline(r.x, r.y, r.w, mixColor(th.field, th.fieldText, 0.14))
+    hline(r.x, r.y + r.h - 1, r.w, mixColor(th.field, th.fieldText, 0.14))
+  if rowDrag.keys and ui.focusCues: focusDots(inset(r, 1))
   editRowFace(r, rowDrag.title, rowDrag.detail, rowDrag.subtitle, rowDrag.glyph, rowDrag.tint,
               rowDrag.picture, rowDrag.deletable, rowDrag.movable, false, false, false, th.fieldText,
-              th.gray, if glossLook(): glossDetail() else: th.gray)
+              th.gray, if glossLook(): glossDetail() else: th.gray, gripLit = true)
 
 # ---- Cover Flow: covers in a row, the one in the middle facing you --------------------------------
 

@@ -885,6 +885,27 @@ costs what its visible rows cost.
   (`fadeScrolling`, the user's "Fading edges"; `fadingEdges()` and `scrollFade` for a control
   of your own). Glass's cards take the scheme's colors (`glassFromScheme`; Glass Light and
   Glass Dark as made).
+- The phone looks (0.93) draw a surface with shadows, not a line round it: a control of your
+  own uses `liftedFace(r, face, radius, sunk = field)`, `focusHalo(r, radius)` while it has the
+  keys (the ring outside it, apart), `softRoundRect` for a soft shadow (`hollow = true` under
+  something opaque). A control is a capsule (`glassRadius`), its text `textInset(r)` in, an icon
+  `capPad(r)` in; `checkSize()` for a box. Shapes, edges, focus and motion are the app's to set in
+  `MobileStyle` (`corner`, `cardCorner`, `smoothing`, `gap`, `shadow`, `edge`, `focusRing`,
+  `focusGap`, `focusWidth`, `motion`). `fadeToTheme(t)` sets a scheme with a cross-fade
+  (`themeFade` ms); `ui.theme = t` is at once.
+- A form's field: `inputField("Email", s, caption = "...", icon = nfEnvelope, error = why)`
+  (its label and caption over and under it, an error in red, `password = true` an eye);
+  `codeInput(code, 6)` a one-time code; `dropZone(hint = "PNG or JPG")` a place to drop files
+  (`.files`, `.browse` -> show `openFileDialog`).
+- Dragging: an area scrolls as a drag nears its edge by itself (`beginScroll`, `beginPanel`;
+  `edgeScroll` for one of your own, `noteEdgeDrag()` while a drag of your own is on); between two
+  rows or cards show where it goes with `dropLine(x, y, w)`. An `editRow` moves with Space and the
+  arrows too.
+- An app an agent works (`retroui/drive`, `retrokit mcp`, an assistant): mark what it must not do
+  alone with `agentConfirm("Deletes the message")` before the control (or `agentAsks(what):` round
+  a part), a value it may fill but not read with `agentSecret()`, a part it must not see with
+  `agentHidden:`; set `agentAllow` to ask your user, else such a command is refused. `byAgent()`
+  tells the change came from an agent.
   `GlossOnyx` is Gloss's third scheme (black, crimson; a floating tab bar and pill buttons:
   `glossOnyx()`). Glass draws cards with `glassPlate(r, radius)` and the lit, glowing blue with
   `glassBlue(r, radius)` (`modernGlass()`: Glass itself). Its modern glass effect

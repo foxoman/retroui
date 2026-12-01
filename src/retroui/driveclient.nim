@@ -196,3 +196,6 @@ proc describe*(n: JsonNode): string =
     var st: seq[string]
     for s in n{"states"}.getElems: st.add s.getStr
     result.add " (" & st.join(", ") & ")"
+  # (0.93: what the app keeps from agents -- a value never read, a change the person allows)
+  if n{"secret"}.getBool: result.add " [secret: fill it, it is not shown]"
+  if n{"confirm"}.getStr.len > 0: result.add " [needs the person: " & n{"confirm"}.getStr & "]"
