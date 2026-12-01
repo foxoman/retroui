@@ -31,7 +31,8 @@ let fonts = currentSourcePath().parentDir / "data" / "fonts"
 
 # ---- Suhar App, the default; Suhar App Read for paragraphs; FreeFont to choose ------------------------
 
-check uiFont() == ufSuhar and fontName(faceOf(style())) == "Suhar App", "the UI's font: Suhar App, by default"
+check uiFont() == ufSystem and fontName(faceOf(style())) == "Suhar App",
+      "the UI's font: the system's by default, Suhar App where it is not read (the tests)"
 check fontName(faceOf(style(bold = true))) == "Suhar App" and isBold(faceOf(style(bold = true))),
       "its bold its own"
 check fontName(faceOf(style(read = true))) == "Suhar App Read", "a paragraph's text: Suhar App Read"
@@ -46,7 +47,7 @@ block:
   s["look.font"] = "sans"
   s["look.fontv"] = "3"                 # (kept before Suhar: FreeSans was the default)
   restoreAppearance(s)
-  check uiFont() == ufSuhar, "a look kept before Suhar, its font the old default: Suhar now"
+  check uiFont() == defaultUiFont, "a look kept before Suhar, its font the old default: the default now"
   s["look.font"] = "serif"
   restoreAppearance(s)
   check uiFont() == ufSerif, "... a font chosen then (FreeSerif): kept"

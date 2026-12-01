@@ -1490,6 +1490,52 @@ proc lineEnds*(poly: seq[Pt]; s: ShapeData): tuple[line: seq[Pt]; polys: seq[seq
       result.polys.add ccw(@[at(ew / 2, 0), at(0, ew / 2), at(-ew / 2, 0), at(0, -ew / 2)])
     of leBar:
       result.polys.add ccw(@[at(hw, ew / 2), at(-hw, ew / 2), at(-hw, -ew / 2), at(hw, -ew / 2)])
+    of leHollowArrow:
+      # (the triangle's outline, as thick as the line: each side a band between it and the
+      # triangle shrunk about its middle -- filled whole when it is too small for a hole)
+      let tri = [p, at(-el, ew / 2), at(-el, -ew / 2)]
+      let sa = hypot(tri[1][0] - tri[2][0], tri[1][1] - tri[2][1])
+      let sb = hypot(tri[0][0] - tri[2][0], tri[0][1] - tri[2][1])
+      let sc = hypot(tri[0][0] - tri[1][0], tri[0][1] - tri[1][1])
+      let per = max(1e-9, sa + sb + sc)
+      let ic = ((sa * tri[0][0] + sb * tri[1][0] + sc * tri[2][0]) / per,
+                (sa * tri[0][1] + sb * tri[1][1] + sc * tri[2][1]) / per)
+      let inr = el * ew / per         # (twice the area over the perimeter)
+      let k = (inr - 2 * hw) / max(1e-9, inr)
+      if k <= 0.05:
+        result.polys.add ccw(@tri)
+      else:
+        var inner: array[3, Pt]
+        for i in 0 .. 2: inner[i] = (ic[0] + (tri[i][0] - ic[0]) * k, ic[1] + (tri[i][1] - ic[1]) * k)
+        for i in 0 .. 2:
+          let j = (i + 1) mod 3
+          result.polys.add ccw(@[tri[i], tri[j], inner[j], inner[i]])
+      trim = el - hw
+    of leRing:
+      let r = ew / 2
+      let t = min(r, 2 * hw)
+      let n = clamp(int(ceil(r * 1.2)) + 8, 8, 256)
+      for i in 0 ..< n:
+        let a0 = i.float * 2 * PI / n.float
+        let a1 = (i + 1).float * 2 * PI / n.float
+        result.polys.add ccw(@[(p[0] + cos(a0) * r, p[1] + sin(a0) * r), (p[0] + cos(a1) * r, p[1] + sin(a1) * r),
+                               (p[0] + cos(a1) * (r - t), p[1] + sin(a1) * (r - t)),
+                               (p[0] + cos(a0) * (r - t), p[1] + sin(a0) * (r - t))])
+      trim = r - t / 2
+    of leHalfArrow:
+      # (a barb on one side, the line on to its point)
+      let t0 = 2 * hw * el / max(ew, 1e-6)
+      result.polys.add ccw(@[p, at(-el, ew / 2), at(-el, -hw), at(-t0, -hw)])
+      trim = min(t0, el / 2)
+    of leHalfOpenArrow:
+      let a = at(-el, ew / 2)
+      var dx = p[0] - a[0]
+      var dy = p[1] - a[1]
+      let dl = max(1e-9, hypot(dx, dy))
+      dx /= dl
+      dy /= dl
+      result.polys.add ccw(@[(a[0] - dy * hw, a[1] + dx * hw), (p[0] - dy * hw, p[1] + dx * hw),
+                             (p[0] + dy * hw, p[1] - dx * hw), (a[0] + dy * hw, a[1] - dx * hw)])
     of leNone: discard
     # (the line stops inside its arrowhead: no butt end past the point)
     trim = min(trim, total * (if s.startEnd != leNone and s.endEnd != leNone: 0.45 else: 0.9))

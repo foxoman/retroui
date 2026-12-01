@@ -813,7 +813,10 @@ type
     ## `startEnd`, `endEnd`): drawn in its stroke's color, turned as the
     ## line goes there.
     leNone = "None", leArrow = "Arrow", leOpenArrow = "Open Arrow", leStealth = "Stealth Arrow",
-    leCircle = "Circle", leSquare = "Square", leDiamond = "Diamond", leBar = "Bar"
+    leCircle = "Circle", leSquare = "Square", leDiamond = "Diamond", leBar = "Bar",
+    leHollowArrow = "Hollow Arrow", leRing = "Ring", leHalfArrow = "Half Arrow",
+    leHalfOpenArrow = "Half Open Arrow"
+      ## (0.92: a triangle's outline, a circle's, a barb on one side -- filled or a line)
 
   StrokeBrushKind* = enum
     ## What a shape's stroke is drawn with (Illustrator's Brushes).

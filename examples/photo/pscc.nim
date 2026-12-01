@@ -72,6 +72,7 @@ const windowPanels = block:
     ("Adjustments", "", "adjustments", ""),
     ("Appearance", "", "appearance", ""),
     ("Artboards", "", "artboards", ""),
+    ("Arrows", "", "arrows", ""),
     ("Attributes", "", "attributes", ""),
     ("Text Wrap", "Text Wrap Panel", "textwrap", ""),
     ("Brush Settings", "", "brushsettings", "F5"),

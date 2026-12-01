@@ -574,7 +574,8 @@ tinted, not blurred -- the kit can't read their pixels; `gsSolid` is the body wh
 proc glassRecipe*(): GlassRecipe
 ```
 
-The glass material's numbers now: the dark ones on a dark page, else the light.
+The glass material's numbers now: the dark ones on a dark page, else the light -- their body
+the scheme's (`glassFromScheme`; Glass Light's and Glass Dark's as the material was made).
 
 ```nim
 proc materialRadius*(): float
@@ -685,7 +686,7 @@ The muted gray of words on the glass material: its labels, a value's unit.
 
 ## The Harmony look: flat, quick, in the scheme's colors
 
-`setLook(lookHarmony)` (or `uiLook = lookHarmony` before the app starts): each face one plain color -- no outline, light, shine or shadow, nothing blurred. Buttons are gray pills, their labels in the highlight (the default one the highlight, its label white); cards of rows are white on a light gray window; a switch, a check box, a radio button are the highlight when on, a ring when off; a chosen row a pale wash of the highlight; a page's bar its window's color, Back an arrow, the title after it. The newer looks' shapes and sizes, so an app changes look without anything moving -- and the quickest of the rounded looks to draw (docs/benchmarks.md). Its schemes are `HarmonyLight` and `HarmonyDark`; in any other scheme it takes that scheme's colors. A control of one's own: `flatLook()` says the look is on, `flatVeil()` is a button's or a field's face (the text's color, a little of it, over what is under it), `flatCard()` a card's, `flatInk()` a label in the highlight (lighter on a dark window).
+`setLook(lookHarmony)` (or `uiLook = lookHarmony` before the app starts): each face one plain color -- no outline, light, shine or shadow, nothing blurred. Buttons are gray pills, their labels in the highlight (the default one the highlight, its label white); cards of rows are white on a light gray window; a switch, a check box, a radio button are the highlight when on, a ring when off; a chosen row a pale wash of the highlight; a page's bar its window's color, Back an arrow, the title after it. The newer looks' shapes and sizes, so an app changes look without anything moving -- and the quickest of the rounded looks to draw (docs/benchmarks.md). Its schemes are `HarmonyLight` and `HarmonyDark`; in any other scheme it takes that scheme's colors. A control of one's own: `flatLook()` says the look is on, `flatVeil()` is a button's or a field's face (the text's color, a little of it, over what is under it), `flatCard()` a card's, `flatInk()` a label in the highlight (lighter on a dark window). The tab bar's and the side rail's chosen place is a soft pill of the highlight, its icon and name in `flatChosen()` -- the highlight made dark enough to read on the bar, 4.5 to 1 at least by `contrastOf(a, b)` -- and its name bold.
 
 | Harmony | Harmony, dark |
 |---|---|
@@ -741,6 +742,65 @@ proc flatInk*(): Color
 
 Harmony: the color of a label in the highlight -- a button's, a chosen place's: the
 highlight, a little lighter on a dark window so it reads there.
+
+```nim
+proc flatChosen*(): Color
+```
+
+Harmony: the color of the place chosen in a tab bar or a rail -- the accent, darker on a
+light window (lighter on a dark one) until it reads clearly there (4.5:1), so where you
+are shows at a glance whatever the scheme (0.92).
+
+```nim
+proc contrastOf*(a, b: Color): float
+```
+
+How well `a` reads on `b`: WCAG's contrast ratio, 1 (none) .. 21 (black on white); 4.5 is
+enough for text, 3 for large text and icons.
+
+## Fading edges: what scrolls out of sight
+
+In the Glass, Gloss and Harmony looks what scrolls out of sight at a page's or a list's top and foot fades into what is under it, as HarmonyOS's lists do, instead of being cut off in a line (0.92); at the very top only the foot fades. `fadeScrolling` (true as it comes; the user's "Fading edges" in the Appearance settings, kept with the look) turns it off. A scrolling control of one's own asks `fadingEdges()` and draws `scrollFade(r, scrolled, most, under)` over its edges, `under` the flat color its content is on.
+
+| Harmony | Glass |
+|---|---|
+| ![Fading edges: what scrolls out of sight: Harmony](../controls/fadingedges-harmony.png) | ![Fading edges: what scrolls out of sight: Glass](../controls/fadingedges-glass.png) |
+
+| Gloss, dark |
+|---|
+| ![Fading edges: what scrolls out of sight: Gloss, dark](../controls/fadingedges-gloss-dark.png) |
+
+```nim
+discard
+
+let pid = peekId(fnv("panel" & "fadecities"))
+if state(pid).aux != 0:
+  state(pid).scrollY = dp(56)
+beginPanel(-1, "fadecities", plain = true)
+tableGroup "Cities":
+  for c in ["Muscat", "Sohar", "Nizwa", "Salalah", "Sur", "Ibri", "Rustaq",
+            "Bahla", "Khasab"]:
+    discard tableRow(c, "", taChevron)
+endPanel()
+```
+
+**API**
+
+```nim
+proc fadingEdges*(): bool {.inline.}
+```
+
+A scrolling view's edges fade now (`fadeScrolling`, in one of the newer looks).
+
+```nim
+proc scrollFade*(r: Rect; y, maxY: int; under: Color; top = true; bottom = true; depth = -1)
+```
+
+The edges of a scrolling view `r` faded: its top, once its content has gone up under it
+(`y` > 0), and its foot while more of it is below (`y` < `maxY`), `under` -- the color the
+view is on -- coming over its content there, a little at first and then all of it, `depth`
+pixels deep (-1: 32 dp, or a fifth of the view when that is less). `panel`s and the page do
+it in the newer looks (`fadingEdges`); a scroller of your own may.
 
 ## Forms and fields
 

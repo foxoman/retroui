@@ -145,6 +145,8 @@ proc vectorPlusMenu(modern: bool) =
     if modern: sep() else: menuSeparator()
     it("Adjust Shape C&olors...", "Adjust Shape Colors...", some and (shp or d.pickedLayers.len > 1))
     it("Live &Texture...", "Live Texture...", notBack)
+    if modern: sep() else: menuSeparator()
+    it("Make Path an &Arrow", "Make Path an Arrow", some and (shp or d.curPath >= 0))
   if modern:
     psSub "&Smart Paths": body()
   else:
@@ -370,6 +372,7 @@ proc liveTextureDialog() =
     d.modified = true
 
 proc smartPathDialogs() =
+  arrowDialogs()
   fillCirclesDialog()
   halftoneDialog()
   adjustShapeColorsDialog()

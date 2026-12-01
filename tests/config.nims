@@ -1,3 +1,5 @@
 switch("path", thisDir() & "/../src")   # (this file's folder: the programs in subfolders too)
 # (as the programs are built: the system's malloc -- see retroui/memwatch)
 switch("define", "useMalloc")
+# (the system's font never read: the same text, and the same pictures, on every computer)
+switch("define", "retroNoSystemFont")

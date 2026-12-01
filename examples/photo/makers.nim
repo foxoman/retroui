@@ -804,6 +804,8 @@ proc appCommands(): seq[string] =
              "Generate Vector...", "Models...",
              "Shorten to Fit"]: continue
     result.add c
+  # (the walk let go: Search's index -- the tools with the commands -- is made again when asked for)
+  mIndex.found.setLen(0)
 
 var
   comfyAsk: Job[tuple[said: string; models: seq[string]]]   ## (Find It: the ComfyUI server asked)

@@ -5361,6 +5361,25 @@ def _(c):
             c.frame(x0, y0, x0 + 2, y0 + 2, 'k'); c.px(x0 + 1, y0 + 1, 'w')
 
 
+@_icon2('ArrowTool', 'The arrow tool: an arrow dragged -- straight, curved, looped or stepped, its own head and taper.')
+def _(c):
+    def curve(p0, p1, p2, n):
+        return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
+                 (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1])
+                for t in (k / n for k in range(n + 1))]
+    if c.big:
+        pts = curve((3, 29), (5, 9), (21, 9), 12)
+        for k in range(len(pts) - 1):
+            (x0, y0), (x1, y1) = pts[k], pts[k + 1]
+            c.stroke(x0, y0, x1, y1, 1.5 + 2.0 * k / (len(pts) - 1), 'k')
+        c.shape([(30, 9), (19, 2), (19, 16)], 'b')
+    else:
+        pts = [(int(round(x)), int(round(y))) for (x, y) in curve((1, 15), (2, 4), (10, 4), 8)]
+        for k in range(len(pts) - 1):
+            c.line(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], 'k')
+        c.shape([(15, 4), (10, 0), (10, 8)], 'b')
+
+
 def build():
     # the icons above, in the order of their characters (keep it: the
     # characters are part of the API); new ones go after the old ones

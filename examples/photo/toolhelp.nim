@@ -143,6 +143,7 @@ const toolHelp = [
   ("Trim Tool", "Click the piece of an outline between the paths that cross it: it is cut away.", ""),
   ("Extend Tool", "Click near the open end of a line: it goes on straight until it meets a path.", ""),
   ("Tangent Arc Tool", "Press on the open end of a line and drag: an arc goes on from it, the way it goes.", ""),
+  ("Arrow Tool", "Drag from where an arrow starts to what it points at: straight, an arc, a loop, a step or any line, as the Arrows panel sets it. Drag an arrow's ends to move them.", ""),
   ("Circle by 3 Points Tool", "Click three points: the circle through them, a shape.", ""),
   ("Area Type Tool", "Click a closed shape: text flows inside it.", ""),
   ("Type on a Path Tool", "Click a path or a shape's outline: the text runs along it.", ""),

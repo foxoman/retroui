@@ -1675,11 +1675,14 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
     let accent = if glossLook(): color(36, 112, 216) else: accentColor()
     let flat = flatLook()
     if on and not flat: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
+    elif on: roundRect(pill, float(pill.h div 2),
+                       withAlpha(accent, if lumaOfColor(th.window) < 128: 46 else: 30))
     elif hit.down or (hit.hover and canHover()):
       roundRect(pill, float(pill.h div 2), withAlpha(th.text, 20))
-    # (Harmony: no capsule -- the chosen place's icon and name in the highlight, the others gray)
+    # (Harmony: the chosen place's icon and name in the accent, darker so it reads, on a soft
+    # capsule of it; the others gray -- as its tab bar, `flatChosen`)
     let ink = if glossLook(): (if on: white else: color(190, 192, 198))
-              elif flat: (if on: flatInk() else: th.gray)
+              elif flat: (if on: flatChosen() else: th.gray)
               elif on: accentText() else: th.text
     if i < glyphs.len and glyphs[i].len > 0:
       let gs = style(size = 1.2)
@@ -2715,11 +2718,21 @@ var
   fontFileOpen = false
   fontFilePath = ""
   fontFileError = ""
+  fontListOpen = false                  # (the fonts installed on the system, to choose one)
+  fontListFilter = ""
+  fontListSel = 0
 
 proc extractFilenameOf(p: string): string =
   var i = p.len - 1
   while i >= 0 and p[i] notin {'/', '\\'}: dec i
   p[i + 1 .. ^1]
+
+proc fontLabelOf(path: string): string =
+  ## (a font the user chose, as the settings name it: its family when it is one installed, else
+  ## its file's name)
+  for f in installedFonts():
+    if f.path == path: return f.family
+  path.extractFilenameOf
 
 proc appearanceRows(): bool
 
@@ -2840,30 +2853,38 @@ proc appearanceRows(): bool =
       of 3: setTextScale(textScale() + 10); result = true
       else: discard
   framedGroup(if framed: "Text" else: "", ""):
-    # (GNU FreeFont's three in their menu order, then a font from a file)
-    var fonts: seq[UiFont]
-    var fontNames: seq[string]
+    # (the system's own -- the default --, the kit's own in their menu order, then another:
+    # one installed on the system, or one from a file)
+    var fonts = @[ufSystem]
+    var fontNames = @[if systemFontName().len > 0: tr("System") & " (" & systemFontName() & ")"
+                      else: tr("System")]
     for u in builtinUiFonts:
       fonts.add u
       fontNames.add $u
     fonts.add ufFile
-    fontNames.add(if uiFontPath.len > 0: tr("Font File: ") & uiFontPath.extractFilenameOf else: "A Font File...")
+    fontNames.add(if uiFontPath.len > 0: fontLabelOf(uiFontPath) else: "Another Font...")
     var f = max(0, fonts.find(uiFont()))
     if settingCombo("Font", fontNames, f):
       if fonts[f] == ufFile and uiFontPath.len == 0:
-        fontFileOpen = true                 # (which font: asked first)
+        fontListOpen = true                 # (which font: asked first)
       elif fonts[f] == ufFile:
         try:
           loadUiFontFile(uiFontPath)
           result = true
-        except CatchableError: fontFileOpen = true
+        except CatchableError: fontListOpen = true
       else:
         setUiFont(fonts[f])
         result = true
-    if uiFont() == ufFile:
-      if framed:
-        if settingLink("Font file", uiFontPath.extractFilenameOf): fontFileOpen = true
-      elif settingButtons("Font file", ["Choose..."], uiFontPath.extractFilenameOf) == 1: fontFileOpen = true
+    if uiFont() == ufSystem and not systemFontRead() and not systemFontOff:
+      # (where the system gives no font to read -- a web page --: said, not hidden)
+      label("This system's font can't be read here: Suhar App is used.", color = th.gray)
+    case settingButtons("Another font", ["Installed...", "From a File..."],
+                        if uiFont() == ufFile: fontLabelOf(uiFontPath) else: "")
+    of 1:
+      fontListFilter = ""
+      fontListOpen = true
+    of 2: fontFileOpen = true
+    else: discard
     when not androidApp and not defined(ios):
       if pxScale == 1:
         var sharp = if subpixelText(): 0 else: 1
@@ -2908,6 +2929,39 @@ proc appearanceRows(): bool =
                        "Lists and pages glide; a flicked finger keeps them moving"):
         setSmoothScrolling(smooth)
         result = true
+      if phoneLook():
+        var fades = fadeScrolling
+        if settingToggle("Fading edges", fades, "What scrolls out of sight fades at a list's top and foot"):
+          fadeScrolling = fades
+          invalidate()
+          result = true
+  if beginDialog(fontListOpen, "Installed Fonts", dp(420)):
+    # (the families installed on the system, found as you type; Use reads the chosen one, its
+    # bold and italic beside it)
+    edit(fontListFilter, hint = "Find a font")
+    let want = strutils.toLowerAscii(fontListFilter)
+    var shown: seq[InstalledFont]
+    var names: seq[string]
+    for fnt in installedFonts():
+      if want.len == 0 or strutils.contains(strutils.toLowerAscii(fnt.family), want):
+        shown.add fnt
+        names.add fnt.family
+    if shown.len == 0: label(if installedFonts().len == 0: "No fonts found on this system"
+                             else: "None of that name")
+    else:
+      fontListSel = clamp(fontListSel, 0, shown.high)
+      listbox(names, fontListSel, rows = 12)
+    row:
+      if button("Use", isDefault = true, enabled = shown.len > 0):
+        try:
+          loadUiFontFile(shown[fontListSel].path)
+          fontFileError = ""
+          result = true
+        except CatchableError:
+          fontFileError = shown[fontListSel].family & ": not a font we read"
+        fontListOpen = false
+      if button("Cancel"): fontListOpen = false
+    endDialog()
   if fileDialog(fontFileOpen, fontFilePath, fmOpen, ["Fonts (*.ttf;*.otf;*.ttc;*.otc)", "All Files (*.*)"],
                 "Font File"):
     try:

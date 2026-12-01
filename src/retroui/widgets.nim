@@ -261,6 +261,33 @@ proc flatInk*(): Color =
   let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
   if dark: mixColor(accentColor(), color(255, 255, 255), 0.3) else: accentColor()
 
+proc wcagLuma(c: Color): float =
+  ## (a color's relative luminance, as WCAG measures it: 0 black .. 1 white)
+  proc lin(v: uint8): float =
+    let x = float(v) / 255
+    if x <= 0.03928: x / 12.92 else: pow((x + 0.055) / 1.055, 2.4)
+  0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+
+proc contrastOf*(a, b: Color): float =
+  ## How well `a` reads on `b`: WCAG's contrast ratio, 1 (none) .. 21 (black on white); 4.5 is
+  ## enough for text, 3 for large text and icons.
+  let la = wcagLuma(a)
+  let lb = wcagLuma(b)
+  (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+proc flatChosen*(): Color =
+  ## Harmony: the color of the place chosen in a tab bar or a rail -- the accent, darker on a
+  ## light window (lighter on a dark one) until it reads clearly there (4.5:1), so where you
+  ## are shows at a glance whatever the scheme (0.92).
+  let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
+  let a = accentColor()
+  let toward = if dark: color(255, 255, 255) else: color(0, 0, 0)
+  result = if dark: a else: mixColor(a, toward, 0.15)   # (a light window: a shade darker always)
+  var k = 0.15
+  while contrastOf(result, th.window) < 4.5 and k < 0.7:
+    k += 0.05
+    result = mixColor(a, toward, k)
+
 proc nearColor(a, b: Color): bool =
   ## (two colors hardly told apart: a card as light as the window it is on)
   abs(int(a.r) - int(b.r)) + abs(int(a.g) - int(b.g)) + abs(int(a.b) - int(b.b)) < 18
@@ -1073,9 +1100,27 @@ var
     ## too -- a soft sheen across it, a white rim inside a faint dark hairline, a soft shadow
     ## under it (0.87: whiter and cooler than 0.86's warm gray).
 
+var glassFromScheme* = true
+  ## The glass material's body (`glassRecipe`) in the color scheme's own colors -- its field's,
+  ## a little of its window in it: a warm scheme's cards warm, a cool one's cool (0.92); false:
+  ## the recipes' own body, a cool white or a neutral dark whatever the scheme (as before). Glass
+  ## Light and Glass Dark, the look's own schemes, keep the recipes' body; an app that gives a
+  ## recipe a body of its own keeps it either way.
+
+const
+  recipeLightBody = color(0xf7, 0xf8, 0xfb)   # (the recipes' own bodies, as they come)
+  recipeDarkBody = color(0x1e, 0x1f, 0x21)
+
 proc glassRecipe*(): GlassRecipe =
-  ## The glass material's numbers now: the dark ones on a dark page, else the light.
-  if onDark(): glassRecipeDark else: glassRecipeLight
+  ## The glass material's numbers now: the dark ones on a dark page, else the light -- their body
+  ## the scheme's (`glassFromScheme`; Glass Light's and Glass Dark's as the material was made).
+  let dark = onDark()
+  result = if dark: glassRecipeDark else: glassRecipeLight
+  if glassFromScheme and result.body == (if dark: recipeDarkBody else: recipeLightBody) and
+     th.select != HighContrast.select and th.window != GlassLight.window and th.window != GlassDark.window:
+    # (a card a shade off the window, of the field's color: light, the field with a quarter of
+    # the window in it; dark, the field and the window halfway)
+    result.body = mixColor(th.field, th.window, if dark: 0.5 else: 0.25)
 
 proc materialRadius*(): float =
   ## The glass material's corners now, logical pixels (`GlassRecipe.radius`).
@@ -3111,6 +3156,33 @@ proc scrollLine*(r: Rect; y, maxY: int; alpha = 1.0; vert = true) =
   roundRect(line, float(w) / 2,
             if onDark(): withAlpha(white, int(110 * alpha)) else: withAlpha(black, int(100 * alpha)))
 
+proc fadingEdges*(): bool {.inline.} =
+  ## A scrolling view's edges fade now (`fadeScrolling`, in one of the newer looks).
+  fadeScrolling and phoneLook()
+
+proc scrollFade*(r: Rect; y, maxY: int; under: Color; top = true; bottom = true; depth = -1) =
+  ## The edges of a scrolling view `r` faded: its top, once its content has gone up under it
+  ## (`y` > 0), and its foot while more of it is below (`y` < `maxY`), `under` -- the color the
+  ## view is on -- coming over its content there, a little at first and then all of it, `depth`
+  ## pixels deep (-1: 32 dp, or a fifth of the view when that is less). `panel`s and the page do
+  ## it in the newer looks (`fadingEdges`); a scroller of your own may.
+  if maxY <= 0 or r.w <= 0 or r.h <= 0: return
+  let d = if depth > 0: min(depth, r.h div 3) else: min(dp(32), r.h div 5)
+  if d < 2: return
+  # (eased both ways: gone at the very edge, clear a little way in, smooth between)
+  proc cover(k, n: int): int =
+    let s = 1 - float(k) / float(n)
+    int(255 * s * s * (3 - 2 * s))
+  let pull = min(1.0, float(y) / float(d))                    # (it grows as the content goes up)
+  let push = min(1.0, float(maxY - y) / float(d))
+  proc band(y0, k: int; strength: float) =
+    let a = int(float(cover(k, d)) * strength)
+    if a > 0: fill(rect(r.x, y0, r.w, 1), withAlpha(under, a))   # (an alpha of 0: nothing)
+  if top and y > 0:
+    for k in 0 ..< d: band(r.y + k, k, pull)
+  if bottom and y < maxY:
+    for k in 0 ..< d: band(r.y + r.h - 1 - k, k, push)
+
 type ScrollHint = object
   frame, shownAt, lastY, lastMax: int
 
@@ -3160,6 +3232,12 @@ proc scrollBarFor*(barId, id: Id; r: Rect; vert: bool; v: var int; hi, page, ste
     result = true
 
 pageBar = proc (view: Rect; v: var int; hi: int): bool {.nimcall.} =
+  if fadingEdges() and hi > 0:
+    # (the newer looks: the page's foot fades into the window while more of it is below -- its
+    # top is under the bars)
+    let pv = ui.pageView
+    scrollFade(rect(pv.x, pv.y, pv.w - (if overlayBars(): 0 else: SbW), pv.h), v, hi, th.window,
+               top = false)
   if overlayBars():
     # (a touch screen in the newer looks: the thin line over the page, shown while it moves)
     scrollHint(Id(0x9a6e5c12'u32), view, v, hi)
@@ -5932,7 +6010,7 @@ template scrollPanel*(height: int; body: untyped) =
   body
   endScroll()
 
-var panelStack: seq[tuple[id: Id; inner: Rect; top, reveal: int; glide: bool; underX: int]]
+var panelStack: seq[tuple[id: Id; inner: Rect; top, reveal: int; glide: bool; underX, mark: int]]
 
 # ---- touch: the ends stretched, pull to refresh, the fast-scroll thumb ---------------------------
 
@@ -5962,7 +6040,7 @@ proc pullRefresh*(refreshing: bool): bool =
   ## While `refreshing` is true it stays pulled open a little, a spinner turning in the room, and
   ## closes when it is false again. (Elsewhere: false, nothing drawn.)
   if panelStack.len == 0 or not stretched(): return false
-  let (id, inner, _, _, _, _) = panelStack[^1]
+  let (id, inner, _, _, _, _, _) = panelStack[^1]
   var ps = panelPulls.getOrDefault(id)
   ps.wants = true
   ps.refreshing = refreshing
@@ -6138,12 +6216,18 @@ proc beginPanel*(height = -1; key = ""; plain = false) =
   # (a plain panel right under the glass effect's bars: it runs on up under them -- its content
   # where it was, what scrolls up showing through the glass)
   var clip = inner
+  let mark = cmdMark()                       # (what is under it: its edges fade into that)
   let up = if plain: glassBandAbove(inner) else: 0
   if up > 0: clip = rect(inner.x, inner.y - up, inner.w, inner.h + up)
+  if plain and fadingEdges():
+    # (its edges fading: what scrolls kept to its own place, not a little past it over the bars
+    # above and below it -- the fade is the edge; under the glass effect's bars, on up under them)
+    let top = if up > 0: clip.y else: r.y
+    clip = rect(clip.x, top, clip.w, r.y + r.h - top)
   pushClip(clip)
   beginClipped()
   ui.focusRect = rect(0, 0, 0, 0)
-  panelStack.add (id, inner, inner.y + Pad - y, -1, true, (if up > 0: glassBand.r.x else: -1))
+  panelStack.add (id, inner, inner.y + Pad - y, -1, true, (if up > 0: glassBand.r.x else: -1), mark)
   pushFrame(rect(inner.x + Pad, inner.y + Pad - y + pull,
                  inner.w - 2 * Pad - (if over and not overlayBars(): SbW else: 0), inner.h - 2 * Pad))
 
@@ -6152,7 +6236,7 @@ proc endPanel*() =
   var ch = popFrame() + 2 * Pad
   endClipped()
   popClip()
-  let (id, inner, _, reveal, glide, underX) = panelStack.pop()
+  let (id, inner, _, reveal, glide, underX, mark) = panelStack.pop()
   let underBand = underX >= 0      # (it runs on up under the glass effect's bars at `underX`)
   # (down to the window's foot, under glass floating over it -- Glass's tab bar --: room to
   # scroll its end out from under it)
@@ -6181,8 +6265,21 @@ proc endPanel*() =
       elif f.y + f.h > inner.y + inner.h:
         y = clamp(y + (f.y + f.h + Pad - (inner.y + inner.h)), 0, maxY)
   if stretched() and not thumbHeld: pullStep(id, inner, y, maxY)
+  # (the newer looks: what scrolls out of sight fades at the edges, as HarmonyOS's lists do)
+  # (its own place -- a plain one's runs a little past it, over the bars round it -- and only
+  # when one flat color is under it there)
+  var under: Color
+  let own = inset(inner, Pad - 1)
+  # (its middle looked at: the bars round it may cast a shadow, or their text reach, a little in)
+  let faded = maxY > 0 and fadingEdges() and own.h > dp(64) and
+              flatUnder(rect(own.x + dp(4), own.y + dp(24), own.w - dp(8), own.h - dp(48)), under, mark) and
+              under.a > 0
+  if faded:
+    let bar = if overlayBars(): 0 else: SbW
+    scrollFade(rect(own.x, own.y, own.w - bar, own.h), y, maxY, under, top = not underBand)
   if maxY > 0:
-    if overlayBars(): scrollHint(id + 43, inner, y, maxY, line = maxY <= 2 * inner.h, edge = not underBand)
+    if overlayBars(): scrollHint(id + 43, inner, y, maxY, line = maxY <= 2 * inner.h,
+                                 edge = not underBand and not faded)
     else:
       scrollBarFor(id + 9, id, rect(inner.x + inner.w - SbW, inner.y, SbW, inner.h), true,
                    y, maxY, max(ItemH, inner.h - ItemH), ItemH)

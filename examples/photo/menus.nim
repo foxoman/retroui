@@ -481,6 +481,7 @@ proc doCommand(name: string) =
   if extrasCommand(name): return           # (2026's additions: photo/extras)
   if creativeCommand(name): return         # (looks, render filters, plug-ins: photo/creative, photo/pluginhost)
   if smartPathCommand(name): return        # (Object > Smart Paths: photo/smartpaths)
+  if arrowCommand(name): return            # (the Arrows panel, Make Path an Arrow: photo/arrows)
   if objectCommand(name): return           # (the object and type commands of photo/objectmore)
   if layoutExtraCommand(name): return      # (the layout program's commands of photo/layoutextra)
   let dw = active
@@ -2077,7 +2078,12 @@ proc aboutDialog() =
             "Not affiliated with any maker of image software."],
            tagline = "Pictures, drawings and pages -- as in 1994",
            iconPng = AppIconPng, glyph = pxBrush,
-           whatsNew = ["5.22.1: a damaged brush, pattern, layered file, TIFF, raw file, preset, " &
+           whatsNew = ["5.23.0: the Arrow tool and the Arrows panel -- an arrow dragged straight, as an " &
+                       "arc, a loop, a step, an S, bent, an elbow, a zigzag or by hand; its head (four new " &
+                       "ones: hollow, ring, half, half open), size, gap and taper; its ends dragged to move " &
+                       "it; presets saved, imported and exported. Make Path an Arrow. The Tangent Arc tool " &
+                       "draws its arc; Search lists the tools. Your system's font by default.",
+                       "5.22.1: a damaged brush, pattern, layered file, TIFF, raw file, preset, " &
                        "color table, action or style is refused with a message, never closing the app.",
                        "5.22.0: the photographers' plug-ins built in -- control points, the Looks Gallery " &
                        "and its recipes, Black & White Studio, film, luminosity masks --; render, projection " &

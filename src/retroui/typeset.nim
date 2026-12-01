@@ -1152,6 +1152,11 @@ proc chainOf(base: FaceId): lent seq[FaceId] =
     add base
     add styled(base, b, false)
     add regularOf(base)
+    if base in fUser .. fUserBoldItalic:
+      # (a font from a file or the system's: the letters it has not drawn -- Arabic in Roboto --
+      # from Suhar App, the kit's own, before FreeFont)
+      add styled(fSuhar, b, i)
+      add styled(fSuhar, b, false)
     for fam in [fSans, fSerif]:
       add styled(fam, b, i)
       add styled(fam, b, false)

@@ -396,6 +396,13 @@ app "Staff", 520, 420:
   programs' plug-ins and presets: `retroui/pshost` (.8bf; runs on Windows),
   `readFactoryFile` (Filter Factory, everywhere), `retroui/gmicbridge`,
   `retroui/otherpresets` (.xmp, .atn, .asl, .csh; `parse3dl`).
+- Arrows (0.92): `retroui/arrowtool` -- `arrowShape(spec, a, b, color, free)` an arrow from `a`
+  to `b` as an ordinary shape (`ArrowSpec`: `route` straight, arc, loop, step, smooth step, S,
+  bent, elbow, zigzag, any line; `head` any `LineEnd` -- Hollow Arrow, Ring, Half Arrow, Half
+  Open Arrow among them --, `atStart`/`atEnd`, `headScale`/`headLength`/`headWidth`/
+  `headAngle`, `gap`, `tipBeyond`, `profile` a taper, `width`, `cap`, `join`, `dashes`);
+  `arrowMeta` in the layer's `meta` and `arrowFromMeta(meta, layer.shape.path)` to change it
+  later -- found where the layer went; a path changed by hand comes back as Any Line.
 - `retroui/dastkhat`: `carryDastkhat()` -- Arabic, Persian and Latin in one
   font, nine weights (`fontStyles("Dastkhat")`: Thin .. Black); a variable
   font's weights are styles (`fontFace(family, "SemiBold")`).
@@ -828,7 +835,11 @@ costs what its visible rows cost.
   phones; controls grow with the text. `setTextScale(120)` (the user's text
   size), `setUiScale(125)` (everything), `setBaseTextSize(14)` (your app's
   100 %).
-- Fonts: Suhar App (the default -- Latin and Arabic drawn together --; its paragraphs in
+- Fonts: the system's by default (0.92, `ufSystem`: Segoe UI, San Francisco, the Linux
+  desktop's, Android's; Suhar App for the letters it lacks, and on the web or where none is
+  found; `systemFontRead()`, `systemFontName()`, `installedFonts()`; `setUiFont(ufSuhar)`
+  before `startApp` for the kit's own always; `RETRO_FONT=suhar` to try; tests and pictures
+  build with `-d:retroNoSystemFont`). Suhar App (Latin and Arabic drawn together; its paragraphs in
   Suhar App Read: `paragraph`, Markdown, `style(read = true)`), FreeSans, FreeSerif,
   FreeMono (`setUiFont(ufSans)`...), built in with Arabic, Thai and Vietnamese -- the
   symbols the kit writes (∀ ∂ ∈ ∝ ⟨ ⟩ ☎ ♀ ♂ ♭ ♮ ♯...) drawn into Suhar, a letter it has not
@@ -866,8 +877,14 @@ costs what its visible rows cost.
   gray window, a page's bar the window's color with Back an arrow and the title after it;
   `HarmonyLight`, `HarmonyDark`, any other scheme as it is. The same sizes as Glass and Gloss
   (`glassLook()` and `phoneLook()` true in it too); `flatLook()` tells it apart, `flatVeil()`,
-  `flatCard()` and `flatInk()` draw a control of your own in it. The quickest rounded look: pick it when
-  speed matters most (a big window redrawn often, a slow device).
+  `flatCard()` and `flatInk()` draw a control of your own in it; its tab bar's and side rail's
+  chosen place a soft pill, its ink `flatChosen()` (the highlight dark enough: `contrastOf`
+  >= 4.5). The quickest rounded look: pick it when speed matters most (a big window redrawn
+  often, a slow device).
+- In Glass, Gloss and Harmony a page or list that scrolls fades at its top and foot
+  (`fadeScrolling`, the user's "Fading edges"; `fadingEdges()` and `scrollFade` for a control
+  of your own). Glass's cards take the scheme's colors (`glassFromScheme`; Glass Light and
+  Glass Dark as made).
   `GlossOnyx` is Gloss's third scheme (black, crimson; a floating tab bar and pill buttons:
   `glossOnyx()`). Glass draws cards with `glassPlate(r, radius)` and the lit, glowing blue with
   `glassBlue(r, radius)` (`modernGlass()`: Glass itself). Its modern glass effect

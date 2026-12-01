@@ -1275,9 +1275,15 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   replacing a glyph Suhar has) and GNU FreeFont 0412 cut by
   `tools/genfreefont.py`; letters added since (Vietnamese, Thai) come with
   `--add` from any FreeFont release, the rest of each face kept as it is:
-  a newer release cut whole is bigger for the same letters. Suhar App is
-  the default (`ufSuhar`); a letter it lacks comes from FreeFont
-  (`chainOf`). A face with its own Arabic tables (Suhar, a font from a file:
+  a newer release cut whole is bigger for the same letters. An app's font
+  is the system's (`ufSystem`, 0.92: read by `startApp` through
+  `platform.readSystemFont` -- Segoe UI, San Francisco, the Linux desktop's,
+  Android's fonts.xml), Suhar App where none can be read and for the
+  letters it lacks (`chainOf` puts Suhar after a font of the user's), then
+  FreeFont. Tests, the guide's pictures and every tool build with
+  `-d:retroNoSystemFont` (tests/config.nims, tools/config.nims; headless
+  sets `systemFontOff`): a picture never depends on the machine's fonts.
+  A face with its own Arabic tables (Suhar, a font from a file:
   `shapesOwnArabic`) is shaped by `otshape` in `typeset.build`; FreeFont
   keeps the kit's presentation forms. Tests about FreeSans's own metrics
   choose it (`setUiFont(ufSans)`) first.
@@ -1286,7 +1292,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   option); the title bars the kit draws have Windows 95's minimize,
   maximize and close buttons (`captionButtons`, 3.1's two a setting away):
   a new title bar draws its buttons with `captionButton` and `captionMark`.
-  Check a change by looking at a screenshot.
+  Check a change by looking at a screenshot. In Glass, Gloss and Harmony a
+  panel that scrolls fades its edges (`scrollFade`) when `fadingEdges()`;
+  a scrolling control of your own does the same. A canvas tool that takes
+  the press before the usual tools sees the button go up in
+  `PhotoEvent.released` (0.92: it was never set); still finish on
+  `ev.released or not ui.mouseDown` too.
 - **The same everywhere:** behaviour and looks must match on Windows,
   macOS, Linux/BSD and Android; platform conventions (Cmd on macOS) go in
   the drivers, not in the app code. A frame relay added to `FrameRelays`

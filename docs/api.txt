@@ -162,6 +162,29 @@ module retroui/arabicfonts
   const ArabicFamilies
   proc carryArabicFonts()
 
+module retroui/arrowtool
+  const ArrowDashes
+  proc arrowAngle(a: (float, float); b: (float, float)): float
+  proc arrowFromMeta(meta: string; now: Path): ArrowMade
+  proc arrowMeta(spec: ArrowSpec; a: (float, float); b: (float, float); free: seq[PathPoint]; made: Path): string
+  proc arrowPresets(): seq[tuple[name: string, spec: ArrowSpec]]
+  proc arrowRoute(spec: ArrowSpec; a: (float, float); b: (float, float); free: seq[PathPoint] = @[]): SubPath
+  proc arrowShape(spec: ArrowSpec; a: (float, float); b: (float, float); color: uint32; free: seq[PathPoint] = @[]): ShapeData
+  proc arrowSpecFrom(j: JsonNode): ArrowSpec
+  proc defaultArrow(): ArrowSpec
+  proc freeLine(pts: openArray[(float, float)]; spacing = 12.0): seq[PathPoint]
+  proc headSize(spec: ArrowSpec): tuple[endW, endL: float]
+  proc isArrowMeta(meta: string): bool
+  proc profileWidths(p: ArrowProfile; flip = false): seq[WidthPoint]
+  proc swapEnds(spec: var ArrowSpec; withProfile = true)
+  proc toJson(spec: ArrowSpec): JsonNode
+  proc turnedTo(a: (float, float); b: (float, float); deg: float): (float, float)
+  type ArrowMade
+  type ArrowProfile enum: apUniform apGrow apShrink apLens apWaist apBrush
+  type ArrowRoute enum: arStraight arArc arLoop arStep arSmoothStep arSCurve arBent arElbow arZigzag arFree
+  type ArrowSpec fields: route width head atStart atEnd keepLook headScale headLength headWidth headAngle gap tipBeyond cap join dashes profile flipProfile arcSweep arcFlip curve hill rings ringSize ringWidth ringHeight ringTilt ringReverse tip tipLength keepAngle bendAt zigs
+  type ArrowTip enum: atAuto atRight atLeft atUp atDown
+
 module retroui/assistant
   proc assistantPanel(c: AiChat; height = -1; connectHint = "No AI service is connected."): bool
   proc treeText(answer: string; most = 400): string
@@ -1187,6 +1210,7 @@ module retroui/core
   var dropKeyText
   var endFrameHooks
   var endHooks
+  var fadeScrolling
   var fingerDragOut
   var focusRing
   var frameCause
@@ -1953,6 +1977,9 @@ module retroui/fontconv
   proc unicodeOfGlyphName(n: string): int
   proc woffToSfnt(data: string): string
 
+module retroui/fontdirs
+  proc fontFolders(): seq[string]
+
 module retroui/fontfolders
   proc addFontFolder(app: string; f: FontFolder)
   proc familiesIn(f: FontFolder): seq[string]
@@ -2206,6 +2233,7 @@ module retroui/gfx
   proc subpixelNow(): bool
   proc subpixelText(): bool
   proc swapFrameState(s: var FrameState)
+  proc systemFontRead(): bool
   proc systemSubpixelText(): bool
   proc tallLines(): bool
   proc text(x: int; y: int; s: string; c: Color; bold = false; mag = 1)
@@ -2234,16 +2262,20 @@ module retroui/gfx
   type PageReader
   type PictureReader
   type TextStyle fields: bold italic mono underline strike rtl size serif read light
-  type UiFont enum: ufSuhar ufSans ufSerif ufMono ufFile
+  type UiFont enum: ufSuhar ufSans ufSerif ufMono ufFile ufSystem
   var FontAscent
   var FontH
+  var appStarted
+  var defaultUiFont
   var frameShown
   var glyphCacheBudget
   var gpuGuardPath
   var gpuTextureBudget
+  var loadSystemFont
   var mirrorW
   var pxScale
   var smoothCorners
+  var systemFontOff
   var transparentFrame
   var unitPx
   var zoom
@@ -4798,7 +4830,7 @@ module retroui/photo
   type LayerFx fields: fx hidden
   type LayerPin enum: lpLeft lpRight lpTop lpBottom lpCenterX lpCenterY lpScale
   type Lift fields: active dx dy
-  type LineEnd enum: leNone leArrow leOpenArrow leStealth leCircle leSquare leDiamond leBar
+  type LineEnd enum: leNone leArrow leOpenArrow leStealth leCircle leSquare leDiamond leBar leHollowArrow leRing leHalfArrow leHalfOpenArrow
   type LiveEffect fields: kind off amount detail sx sy dx dy angle copies style seed smooth vertical corners mesh envelope
   type LiveEffectKind enum: lePuckerBloat leRoughen leTransform leTweak leTwist leZigZag leFreeDistort leWarp leOffset leRepeatRadial leRepeatGrid leRepeatMirror leRoundCorners leScribble leEnvelope leCornerOptions
   type LiveKind enum: lkShift lkWarp lkMap
@@ -5957,6 +5989,7 @@ module retroui/pixelicons
   const pxArcShape
   const pxArchive
   const pxAreaTool
+  const pxArrowTool
   const pxArtHistory
   const pxArtboardTool
   const pxAudio
@@ -6295,6 +6328,7 @@ module retroui/planning
 module retroui/platform
   const appFontKey
   proc addRecentFile(s: var Settings; path: string; keep = 10; key = "recent")
+  proc androidFontsIn(xml: string; dirs: seq[string]): SystemFontFiles
   proc boldBeside(path: string): string
   proc bringContrast(t: Theme)
   proc canOpenTerminal(): bool
@@ -6303,6 +6337,7 @@ module retroui/platform
   proc getBool(s: Settings; key: string; default = false): bool
   proc getInt(s: Settings; key: string; default = 0): int
   proc hasAppFont(): bool
+  proc installedFonts(again = false): seq[InstalledFont]
   proc isMobile(): bool
   proc loadSettings(app: string): Settings
   proc loadUiFontFile(path: string)
@@ -6314,10 +6349,15 @@ module retroui/platform
   proc saveSettings(app: string; s: Settings): bool
   proc storeAppearance(s: var Settings)
   proc styleBeside(path: string; bold: bool; italic: bool): string
+  proc systemFontFile(): string
+  proc systemFontFiles(): SystemFontFiles
+  proc systemFontName(): string
   proc uiFontKey(f: UiFont): string
   proc uiFontOfKey(key: string; f: var UiFont): bool
   proc useAppFont()
+  type InstalledFont
   type Settings
+  type SystemFontFiles
   var followSystemContrast
   var uiFontPath
 
@@ -8192,6 +8232,7 @@ module retroui/widgets
   proc combo(items: openArray[string]; sel: var int; w = 0; enabled = true; preview: ItemPreview = nil): bool
   proc concentric(outer: float; inset: int; least = 0.0): float
   proc contrastInk(bg: Color; a: Color; b: Color): Color
+  proc contrastOf(a: Color; b: Color): float
   proc control(id: Id; r: Rect; role = arButton; label = ""; value = ""; enabled = true; focusable = true; checked = false; chosen = false): Hit
   proc controlMenuMark(r: Rect; pressed = false)
   proc dialogsAsPages(): bool
@@ -8218,10 +8259,12 @@ module retroui/widgets
   proc etchedBox(r: Rect)
   proc etchedLine(x: int; y: int; w: int)
   proc evalNumber(s: string; v: var float): bool
+  proc fadingEdges(): bool
   proc fieldFace(r: Rect; back: Color; enabled = true; focused = false; hot = false)
   proc fieldFrame(r: Rect; enabled = true)
   proc fillPaint(r: Rect; radius: float; p: Paint)
   proc flatCard(nested = false): Color
+  proc flatChosen(): Color
   proc flatInk(): Color
   proc flatVeil(pressed = false; hot = false): Color
   proc focusDots(r: Rect)
@@ -8331,6 +8374,7 @@ module retroui/widgets
   proc revealInPanel(r: Rect; glide = true)
   proc scrollBarFor(barId: Id; id: Id; r: Rect; vert: bool; v: var int; hi: int; page: int; step: int; enabled = true; overlay = true): bool
   proc scrollEdge(r: Rect; top: bool)
+  proc scrollFade(r: Rect; y: int; maxY: int; under: Color; top = true; bottom = true; depth = -1)
   proc scrollHint(id: Id; r: Rect; y: int; maxY: int; line = true; edge = true; vert = true)
   proc scrollLine(r: Rect; y: int; maxY: int; alpha = 1.0; vert = true)
   proc scrollbarAt(id: Id; r: Rect; vert: bool; v: var int; lo: int; hi: int; page: int; enabled = true; step = 1): bool
@@ -8424,6 +8468,7 @@ module retroui/widgets
   var buttonStyle
   var dialogPages
   var glassBand
+  var glassFromScheme
   var glassLight
   var glassRecipeDark
   var glassRecipeLight

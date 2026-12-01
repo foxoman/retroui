@@ -1037,6 +1037,7 @@ proc photoView*(d: Doc; v: var PhotoView; height = -1; key = ""; drawAntsNow = t
     v.offY = hy
   fill(rect(area.x + area.w, area.y + area.h + stH - sb, sb, sb), th.face)
   # the mouse
+  let wasMine = ui.active == id    # (a press on the image held: `interact` lets it go as it goes up)
   let hit = interact(id, area, focusable = false)
   if hit.down and ui.pressed: ui.focus = id   # (the keys go to the image: off any palette box)
   if hit.down or ui.active == id: ui.dragsActive = true
@@ -1055,7 +1056,7 @@ proc photoView*(d: Doc; v: var PhotoView; height = -1; key = ""; drawAntsNow = t
       result.pressed = true
       result.clicks = ui.clicks
     result.down = ui.mouseDown
-  if ui.released and (ui.active == id or (hit.down and not ui.mouseDown)):
+  if ui.released and (wasMine or hit.clicked):
     result.released = true
   if hit.hover and ui.rpressed:
     result.right = true

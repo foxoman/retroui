@@ -49,6 +49,7 @@ proc panelBody(key: string) =
   of "layercomps": layerCompsBody()
   of "clonesource": cloneSourceBody()
   of "artboards": artboardsBody()
+  of "arrows": arrowsBody()
   of "quickactions": quickActionsBody()
   of "colorthemes": colorThemesBody()
   of "pages": pagesBody()
@@ -99,6 +100,7 @@ proc panelMenu(key: string) =
       brushOptsOpen = true
   of "adjustments": adjustmentsMenu()
   of "artboards": artboardsMenu()
+  of "arrows": arrowsMenu()
   of "properties":
     if menuItem("Adjustment Presets..."): showPanel("adjustments")
   else:

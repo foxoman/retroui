@@ -726,5 +726,17 @@ const toolkitArabic* = [
   ("Swatches:", "العينات:"),
   ("No swatches yet: add some in the Swatches panel, or choose a Color Library.",
    "لا عينات بعد: أضف بعضها في لوحة العينات، أو اختر مكتبة ألوان."),
+  ("Fading edges", "حواف متلاشية"),
+  ("What scrolls out of sight fades at a list's top and foot", "ما يختفي بالتمرير يتلاشى عند أعلى القائمة وأسفلها"),
+  ("Installed Fonts", "الخطوط المثبتة"),
+  ("Another font", "خط آخر"),
+  ("Another Font...", "خط آخر..."),
+  ("Installed...", "المثبتة..."),
+  ("From a File...", "من ملف..."),
+  ("Find a font", "ابحث عن خط"),
+  ("No fonts found on this system", "لم يُعثر على خطوط في هذا النظام"),
+  ("None of that name", "لا خط بهذا الاسم"),
+  ("This system's font can't be read here: Suhar App is used.", "لا يمكن قراءة خط النظام هنا: يُستخدم خط صُحار للتطبيقات."),
+  ("Use", "استخدام"),
 ]
   ## The toolkit's words in Arabic: (English key, Arabic), for `setUiLanguage`.

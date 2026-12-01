@@ -589,7 +589,8 @@ block freeSans:
   view = proc () = discard
   setZoom(0)
   setTextScale(100)
-  doAssert uiFont() == ufSuhar, "the default font: Suhar App"
+  doAssert uiFont() == ufSystem and not systemFontRead() and fontName(faceOf(TextStyle())) == "Suhar App",
+           "the default font: the system's -- Suhar App in the tests (-d:retroNoSystemFont)"
   setUiFont(ufSans)             # (FreeSans: what this test looks at; test_suhar has Suhar)
   doAssert $ufSans == "FreeSans" and $ufSerif == "FreeSerif" and $ufMono == "FreeMono"
   doAssert builtinUiFonts == @[ufSuhar, ufSans, ufSerif, ufMono]
@@ -759,7 +760,7 @@ block switchFonts:
   doAssert textWidth("iii") == textWidth("WWW"), "monospaced"
   var s: Settings
   storeAppearance(s)
-  doAssert s.getOrDefault("look.font") == "mono" and s.getOrDefault("look.fontv") == "4"
+  doAssert s.getOrDefault("look.font") == "mono" and s.getOrDefault("look.fontv") == "5"
   setUiFont(ufSerif)
   run(2)
   doAssert faceOf(TextStyle()) == fSerif and faceOf(style(mono = true)) == fMono
@@ -773,11 +774,11 @@ block switchFonts:
 block oldSettings:
   # the fonts of before: their words still read (FreeSans or FreeMono) --
   # and a store from before FreeFont ("look.fontv" under 3) is the default,
-  # Suhar now, whatever it named; a font from a file stays one
+  # the system's now, whatever it named; a font from a file stays one
   var f: UiFont
   for (key, want) in [("w98", ufSans), ("retro", ufSans), ("smooth", ufSans), ("opensans", ufSans),
                       ("kawkab", ufMono), ("fixedsys", ufMono), ("sans", ufSans), ("serif", ufSerif),
-                      ("mono", ufMono), ("system", ufSans)]:
+                      ("mono", ufMono), ("system", ufSystem)]:
     doAssert uiFontOfKey(key, f) and f == want, key
   doAssert not uiFontOfKey("file", f) and not uiFontOfKey("nonsense", f)
   for u in UiFont:
@@ -789,7 +790,7 @@ block oldSettings:
     if v.len > 0: old["look.fontv"] = v
     setUiFont(ufSerif)
     restoreAppearance(old)
-    doAssert uiFont() == ufSuhar, font & " " & v
+    doAssert uiFont() == defaultUiFont and defaultUiFont == ufSystem, font & " " & v
   var chosen: Settings
   chosen["look.font"] = "serif"
   chosen["look.fontv"] = "3"

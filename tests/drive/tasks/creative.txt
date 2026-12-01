@@ -1,6 +1,6 @@
-# Retro Atelier's creative tools (5.22): a picture made from nothing, the looks put on it, a
-# luminosity mask, a pattern filled with circles and recolored, a citation, the plug-ins, a
-# calendar and its flipbook (tests/drive/tasks.nim)
+# Retro Atelier's creative tools (5.22, 5.23): a picture made from nothing, the looks put on it, a
+# luminosity mask, a pattern filled with circles and recolored, a citation, the plug-ins, an arrow
+# looped then made an elbow, an arc on from it, a calendar and its flipbook (tests/drive/tasks.nim)
 app photo
 
 task Make a new picture
@@ -125,6 +125,35 @@ task Look at the plug-ins
   expect Rescan --role button
   click Close --role button
   gone "Plug-in Manager" --role dialog
+
+task Draw a looped arrow
+  click Window --role menu
+  click Arrows --role menuItem
+  click "Draw with the Arrow Tool" --role button
+  expect "Arrow Tool" --role toggleButton
+  set "The way it goes" Loop
+  drag 350,600 750,350
+  click Edit --role menu
+  expect "Undo Arrow" --role menuItem
+  key escape
+  shot arrow
+
+task Make it an elbow connector in the Arrows panel
+  click Elbow --role button
+  click Edit --role menu
+  expect "Undo Arrow" --role menuItem
+  key escape
+
+task Carry the line on in an arc, the tool found by Search
+  key ctrl+f
+  expect Search --role dialog
+  type Tangent
+  key enter
+  expect "Tangent Arc Tool" --role toggleButton
+  drag 750,350 820,280
+  click Edit --role menu
+  expect "Undo Tangent Arc" --role menuItem
+  key escape
 
 task Make a calendar
   click Layout --role menu

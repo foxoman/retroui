@@ -204,6 +204,7 @@ let toolGroups = @[
     ti("Triangle Tool", tShape, pxTriangleShape, mvShape, 8),
     ti("Polygon Tool", tShape, pxPolygonShape, mvShape, 3),
     ti("Line Tool", tShape, pxLineTool, mvShape, 4),
+    ti("Arrow Tool", tVector, pxArrowTool, mvVector, 76),
     ti("Star Tool", tShape, pxStarShape, mvShape, 6),
     ti("Spiral Tool", tShape, pxSpiral, mvShape, 7),
     ti("Arc Tool", tShape, pxArcShape, mvShape, 9),

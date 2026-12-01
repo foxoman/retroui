@@ -2083,10 +2083,15 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
           elif darkGloss: color(160, 162, 168) else: th.gray
       lc = c
     elif flat:
-      # (Harmony: the chosen place's glyph and name in the highlight, the others gray)
-      if hit.showsHover and not on:
-        roundRect(inset(cell, dp(4)), float(dp(12)), withAlpha(th.text, 10))
-      c = if on: flatInk() else: th.gray
+      # (Harmony: the chosen place's glyph and name in the accent, darker so it reads, on a soft
+      # capsule of it; the others gray)
+      let pillR = if cell.w >= dp(150): inset(cell, dp(6))
+                  else: rect(cell.x + cell.w div 2 - dp(30), cell.y + dp(3), dp(60),
+                             cell.h - dp(6))
+      if on: roundRect(pillR, float(min(pillR.h, pillR.w)) / 2,
+                       withAlpha(accentColor(), if lumaOfColor(th.window) < 128: 46 else: 30))
+      elif hit.showsHover: roundRect(pillR, float(min(pillR.h, pillR.w)) / 2, withAlpha(th.text, 10))
+      c = if on: flatChosen() else: th.gray
       lc = c
     else:
       if hit.showsHover and not on: fill(inset(cell, 2), hoverColor())
@@ -2128,8 +2133,8 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       let l = ellipsize(label, slot - dp(4), lst)
       text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + gh, l, lc, lst)
     elif flat and cell.w >= dp(150):
-      # (Harmony on a tablet: the glyph beside its name)
-      let lst = style(size = 0.95)
+      # (Harmony on a tablet: the glyph beside its name; the chosen one's bold)
+      let lst = style(size = 0.95, bold = on)
       let l = ellipsize(label, slot - textWidth(glyph, gst) - dp(24), lst)
       let tw = textWidth(glyph, gst) + dp(8) + textWidth(l, lst)
       let x0 = cell.x + (cell.w - tw) div 2
@@ -2147,9 +2152,10 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + lineHeight(gst), l, lc, lst)
     else:
       text(gx, cell.y + dp(5), glyph, c, gst)
-      let l = ellipsize(label, slot - dp(4), st)
-      text(cell.x + (cell.w - textWidth(l, st)) div 2,
-           cell.y + dp(6) + lineHeight(gst), l, lc, st)
+      let lst = if flat and on: style(size = 0.8, bold = true) else: st   # (Harmony: chosen, bold)
+      let l = ellipsize(label, slot - dp(4), lst)
+      text(cell.x + (cell.w - textWidth(l, lst)) div 2,
+           cell.y + dp(6) + lineHeight(gst), l, lc, lst)
     if i < navBadges.len and navBadges[i].len > 0:
       # (its badge: a red capsule, white bold digits, at the glyph's top right)
       let bst = style(size = 0.72, bold = true)

@@ -8,14 +8,14 @@ import retroui/[imaging, jpeg, codec, markdown, webp, htmldom, pdfread, gltf, mv
     board, audiotags, abr, adobefiles, apng, cff, exr, iccprofile, imageformats, jxl, photohdr,
     psd, svgimport, ttf, mime, dnsquery, photodevelop, uistrings, quran, rawformats, rawphoto,
     peres, pshost, filterfactory, otherpresets, citations, photofx, photofiles, nif, assetstore,
-    htmlcss, otshape]
+    htmlcss, otshape, photo, arrowtool, platform]
 
 const fuzzTargets* = ["png", "bmp", "jpg", "webp", "inflate", "md", "html", "pdf", "gltf", "mvt",
     "lzma", "feed", "chapters", "transcript", "board", "audiotags", "tga", "tiff", "apng", "jxl",
     "exr", "hdr", "pfm", "psd", "raw", "dng", "icc", "svg", "font", "cff", "mime", "dns", "abr",
     "gbr", "aco", "ase", "acb", "acv", "alv", "grd", "pat", "patterns", "descriptor", "enginedata",
     "develop", "xmp", "atn", "asl", "csh", "lut", "afs", "parm", "factory", "pe", "pipl", "bib",
-    "uistrings", "quran", "webpanim", "jxlanim", "tifflayers", "nif", "opml", "assets", "css"]
+    "uistrings", "quran", "webpanim", "jxlanim", "tifflayers", "nif", "opml", "assets", "css", "arrow", "fontsxml"]
   ## (every target; tests/fuzz/libfuzz.sh runs them, the nightly run too)
 
 template tried(body: untyped) =
@@ -132,4 +132,12 @@ proc fuzzOne*(target, s: string) =
     tried: discard parseDecls(s)
     var ok = false
     discard parseColor(s, ok)
+  of "arrow":
+    # (an arrow kept in a layer, as a document brings it: made again where its path is now)
+    var sp = SubPath()
+    for p in [(10.0, 20.0), (60.0, 5.0), (140.0, 90.0)]: sp.pts.add PathPoint(p: p, inH: p, outH: p)
+    let m = arrowFromMeta(s, Path(subs: @[sp]))
+    if m.ok: discard arrowShape(m.spec, m.a, m.b, 0xFF000000'u32, m.free)
+    tried: discard arrowSpecFrom(parseJson(s))
+  of "fontsxml": discard androidFontsIn(s, @["/nonexistent-fonts"])
   else: raise newException(ValueError, "no such target: " & target)

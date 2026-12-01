@@ -44,7 +44,7 @@ import retroui/photodeep   # (imported for what it sets up: filters, flattening 
 const
   AppName = "Retro Atelier"         # (Retro Photo until 5.0)
   AppData = "Retro Photo"           # (its settings and files stay where they were: the name they are kept under)
-  AppVersion = "5.22.1"
+  AppVersion = "5.23.0"
 const filesWhy = AppName & " opens and saves your pictures (the Pictures and DCIM folders). " &
                  "Without the access it keeps them in its own folder."
 
@@ -423,7 +423,7 @@ const panelList = [
   ("cellstyles", "Cell Styles", pxParagraph),
   ("conditions", "Conditional Text", pxParagraph), ("review", "Track Changes and Notes", pxParagraph),
   ("designstyles", "Styles and Fonts", pxColorThemes), ("patternoptions", "Pattern Options", pxPatterns),
-  ("artboards", "Artboards", pxArtboardTool)]
+  ("artboards", "Artboards", pxArtboardTool), ("arrows", "Arrows", pxArrowTool)]
   ## (each panel: its key, its title, its icon in a column collapsed to icons)
 
 var dock = newDock()             ## the panels down the right (Window shows and hides them)
@@ -460,6 +460,7 @@ proc defaultDock() =
     dock.closed.add (pdef(k), 0, 1)
   dock.closed.add (pdef("assistant"), 0, 2)   # (shown: with Layers, the tallest, for its talk)
   dock.closed.add (pdef("artboards"), 0, 1)
+  dock.closed.add (pdef("arrows"), 0, 2)    # (shown: with Layers, the tallest, for its settings)
 
 defaultDock()
 
@@ -514,6 +515,15 @@ proc smartPathHint()
 proc vectorPlusMenu(modern: bool)
 proc smartPathDialogs()
 proc smartPathCommand(name: string): bool
+# (the Arrow tool and the Arrows panel: photo/arrows)
+proc arrowEvents(dw: DocWin; ev: PhotoEvent): bool
+proc arrowOverlay(dw: DocWin; ev: PhotoEvent)
+proc arrowKeys(): bool
+proc arrowHint()
+proc arrowsBody()
+proc arrowsMenu()
+proc arrowCommand(name: string): bool
+proc arrowDialogs()
 proc layoutPlusDialogs()
 proc layoutPlusCommand(name: string): bool
 # (artboards: photo/artboards)
@@ -1705,7 +1715,9 @@ const
                   "Mesh Warp", "Deform", "Touch Type", "Area Type", "Type on a Path", "Vertical Area Type",
                   "Vertical Type on a Path",
                   # (photo/smartpaths: 72 on)
-                  "Trim", "Extend", "Tangent Arc", "Circle by 3 Points"]
+                  "Trim", "Extend", "Tangent Arc", "Circle by 3 Points",
+                  # (photo/arrows: 76)
+                  "Arrow"]
   vecToolGlyphs = [pxGroupSelect, pxMagicWandShapes, pxLassoPoints, pxBrushVector, pxPaint, pxSmooth, pxPathEraser,
                    pxJoin, pxEraserShapes, pxCut, pxKnifeTool, pxWidthTool, pxMeshTool, pxPerspSelect,
                    pxShapeBuilder, pxColumns, pxInbox, pxPaste, pxDimensionTool, pxRotateTool, pxSymmetry,
@@ -1717,7 +1729,7 @@ const
                    pxGradientFeather, pxColorThemes, pxCornerTool, pxPointTransform, pxContour, pxVectorCrop,
                    pxGradLinear, pxGradRadial, pxAreaTool, pxMeshWarp, pxDeform, pxTouchType, pxTypeArea, pxTypePath,
                    pxTypeAreaVertical, pxTypePathVertical, pxTrimTool, pxExtendTool, pxTangentArc,
-                   pxCircleThreePoints]
+                   pxCircleThreePoints, pxArrowTool]
 
 proc toolName(t: Tool): string =
   case t
@@ -5378,6 +5390,7 @@ include photo/extras
 include photo/creative
 include photo/pluginhost
 include photo/smartpaths
+include photo/arrows
 include photo/layoutplus
 
 # ---- the window -----------------------------------------------------------------------------------
@@ -5924,6 +5937,10 @@ proc forgetDoc(dw: DocWin) =
       if L == seDlg.layer: drop(seDlg)
       if L == linkLayer: linkLayer = nil
   if sbDlg.layers.anyIt(mine(it)): drop(sbDlg)
+  # (the Arrow tool's drag and the end of an arrow it holds; the Tangent Arc tool's line)
+  if arrowDrag.dw == dw: drop(arrowDrag)
+  if arrowGrab.dw == dw or mine(arrowGrab.layer): drop(arrowGrab)
+  if mine(arcFrom.layer): drop(arcFrom)
   # (Edit > Fade's and Scale Effects' boxes, Record Timelapse, Generate Vector, Text in Picture,
   # and the AI's requests in flight -- each checks for its image gone when its answer comes:
   # a hunt over every command found these four keeping a closed image, layers and undo whole)

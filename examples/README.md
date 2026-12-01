@@ -221,6 +221,16 @@ nimble apk                  # an Android APK
 
 ## Retro Atelier
 
+5.23: the **Arrow tool** (with the Shape tools, after the Line tool) and Window > **Arrows**: drag
+an arrow from where it starts to what it points at -- straight, an arc, a loop, a step, a smooth
+step, an S, bent, an elbow, a zigzag or any line drawn by hand --; the panel shows each way and
+each head as a picture, the way's own settings (how far round, the rings, where it bends, which
+way its last part points), where it points, the head (twelve, four of them new: hollow, ring,
+half, half open; its size, length, width, angle, a gap, past the end), the line (width, taper,
+ends, corners, dashes); the current arrow changes as you change them, its two ends dragged with
+the tool send it the new way; presets saved, imported and exported. Object > Smart Paths >
+**Make Path an Arrow**. The Tangent Arc tool draws its arc, and Edit > Search finds the tools.
+
 5.22: the photographers' plug-ins built in. Filter > **Looks**: the **Looks Gallery** (a picture
 of each look on yours; click to put one on, one over another, each with its sliders; kept as a
 recipe), **Control Points** (click the photo: the colors like the one there, near it, brighter,

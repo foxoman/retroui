@@ -7,9 +7,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils]
+import std/[os, strutils, json]
 import retroui/[gfx, imaging, imageformats, apng, jxl, exr, photohdr, psd, photo, photofiles, abr,
-                adobefiles, iccprofile, pdf, peres, photopaint, webp, nif]
+                adobefiles, iccprofile, pdf, peres, photopaint, webp, nif, arrowtool]
 
 let root = if paramCount() >= 1: paramStr(1) else: "build/fuzzseeds"
 
@@ -264,5 +264,33 @@ seed("assets", "catalog.json", """{"version":1,"items":[
 seed("css", "decls.css", "color: #3366cc; background: rgba(10, 20, 30, 0.5); margin: 1px 2em 0 " &
      "auto; font: bold 12pt/1.5 sans-serif; border-left: 2px solid hsl(120, 50%, 40%)")
 seed("css", "color.txt", "rgb(10%, 20%, 30%)")
+
+# (arrows kept in a layer: a loop, a step drawn and moved, one by hand)
+block:
+  var k = 0
+  for r in [arLoop, arSmoothStep, arFree, arZigzag]:
+    var spec = defaultArrow()
+    spec.route = r
+    spec.gap = 6
+    spec.profile = apGrow
+    var free: seq[PathPoint]
+    if r == arFree: free = freeLine([(0.0, 0.0), (30.0, 40.0), (80.0, 10.0), (140.0, 90.0)])
+    let s = arrowShape(spec, (10.0, 20.0), (140.0, 90.0), 0xFF000000'u32, free)
+    seed("arrow", "arrow" & $k & ".txt", arrowMeta(spec, (10.0, 20.0), (140.0, 90.0), free, s.path))
+    inc k
+  seed("arrow", "spec.json", $defaultArrow().toJson)
+# (Android's font list, as the system has it)
+seed("fontsxml", "fonts.xml", """<?xml version="1.0" encoding="utf-8"?>
+<familyset version="23">
+    <family name="sans-serif">
+        <font weight="400" style="normal">Roboto-Regular.ttf
+          <axis tag="wdth" stylevalue="100" />
+        </font>
+        <font weight="700" style="normal">Roboto-Regular.ttf</font>
+        <font weight="400" style="italic">Roboto-Italic.ttf</font>
+    </family>
+    <alias name="arial" to="sans-serif" />
+</familyset>
+""")
 
 echo "seeds in ", root

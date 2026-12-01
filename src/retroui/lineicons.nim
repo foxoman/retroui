@@ -338,5 +338,6 @@ const lineTwins* = [
   (325, "\u{F0441}", 0x000000'u32),  # ExtendTool
   (326, "\u{F0559}", 0x000000'u32),  # TangentArc
   (327, "\u{F0556}", 0x000000'u32),  # CircleThreePoints
+  (328, "\u{F005C}", 0x000000'u32),  # ArrowTool
 ]
   ## (pixel icon, its line twin, its own color -- 0: the text's)

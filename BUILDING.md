@@ -316,7 +316,10 @@ FreeSans's four, 0.65 MB), `ui` (Suhar App and its bold, and FreeSans for the
 letters Suhar lacks, 0.33 MB) or `none`: the faces left out are read from
 `fonts/` beside the program (the `.ttf.z` files of `src/retroui/fonts`) or
 `$RETRO_FONTS`, else drawn with Suhar App in the same style (Suhar's) or
-FreeSans.
+FreeSans. An app's text is in the system's font as it runs (0.92: read from
+the system, nothing carried); `-d:retroNoSystemFont` keeps it in the built-in
+ones -- the tests, the tools and the guide's pictures build so, to look the
+same on every machine.
 
 **What CI checks, here:** `sh tools/cicheck.sh` runs the steps GitHub's CI
 runs -- the return check, the warnings on every system
@@ -1125,6 +1128,7 @@ environment of its own: `adb shell am start -n PACKAGE/org.retro.RetroActivity
 | `RETRO_FB_INPUT=/dev/input/event3,...` | the screen driver's input devices (else all it finds) |
 | `RETRO_FB_FILE=FILE` | the screen driver draws into a file (tests) |
 | `RETRO_FONTS=FOLDER` | the faces a build with fewer fonts (`-d:retroFonts`) left out, read from there |
+| `RETRO_FONT=system` / `suhar` / `sans` / `serif` / `mono` | the app starts in that font (the system's is the default; a test, a screenshot) |
 
 **What the app does**
 

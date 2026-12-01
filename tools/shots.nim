@@ -667,8 +667,9 @@ do:
 opts(looks = @[lookOf("Glass, dark", lookGlass, true), lookOf("Glass", lookGlass)])
 
 example("harmony", "The Harmony look: flat, quick, in the scheme's colors",
-        "`setLook(lookHarmony)` (or `uiLook = lookHarmony` before the app starts): each face one plain color -- no outline, light, shine or shadow, nothing blurred. Buttons are gray pills, their labels in the highlight (the default one the highlight, its label white); cards of rows are white on a light gray window; a switch, a check box, a radio button are the highlight when on, a ring when off; a chosen row a pale wash of the highlight; a page's bar its window's color, Back an arrow, the title after it. The newer looks' shapes and sizes, so an app changes look without anything moving -- and the quickest of the rounded looks to draw (docs/benchmarks.md). Its schemes are `HarmonyLight` and `HarmonyDark`; in any other scheme it takes that scheme's colors. A control of one's own: `flatLook()` says the look is on, `flatVeil()` is a button's or a field's face (the text's color, a little of it, over what is under it), `flatCard()` a card's, `flatInk()` a label in the highlight (lighter on a dark window).",
-        380, 330, ["lookHarmony", "flatLook", "flatVeil", "flatCard", "flatInk", "HarmonyLight", "HarmonyDark"], std3):
+        "`setLook(lookHarmony)` (or `uiLook = lookHarmony` before the app starts): each face one plain color -- no outline, light, shine or shadow, nothing blurred. Buttons are gray pills, their labels in the highlight (the default one the highlight, its label white); cards of rows are white on a light gray window; a switch, a check box, a radio button are the highlight when on, a ring when off; a chosen row a pale wash of the highlight; a page's bar its window's color, Back an arrow, the title after it. The newer looks' shapes and sizes, so an app changes look without anything moving -- and the quickest of the rounded looks to draw (docs/benchmarks.md). Its schemes are `HarmonyLight` and `HarmonyDark`; in any other scheme it takes that scheme's colors. A control of one's own: `flatLook()` says the look is on, `flatVeil()` is a button's or a field's face (the text's color, a little of it, over what is under it), `flatCard()` a card's, `flatInk()` a label in the highlight (lighter on a dark window). The tab bar's and the side rail's chosen place is a soft pill of the highlight, its icon and name in `flatChosen()` -- the highlight made dark enough to read on the bar, 4.5 to 1 at least by `contrastOf(a, b)` -- and its name bold.",
+        380, 330, ["lookHarmony", "flatLook", "flatVeil", "flatCard", "flatInk", "flatChosen", "contrastOf",
+                   "HarmonyLight", "HarmonyDark"], std3):
   var hWifi = true
   var hSync = false
   var hSeg = 0
@@ -684,6 +685,21 @@ do:
     discard button("Open", isDefault = true)
     discard button("Install")
 opts(looks = @[lookOf("Harmony", lookHarmony), lookOf("Harmony, dark", lookHarmony, true)])
+
+example("fadingedges", "Fading edges: what scrolls out of sight",
+        "In the Glass, Gloss and Harmony looks what scrolls out of sight at a page's or a list's top and foot fades into what is under it, as HarmonyOS's lists do, instead of being cut off in a line (0.92); at the very top only the foot fades. `fadeScrolling` (true as it comes; the user's \"Fading edges\" in the Appearance settings, kept with the look) turns it off. A scrolling control of one's own asks `fadingEdges()` and draws `scrollFade(r, scrolled, most, under)` over its edges, `under` the flat color its content is on.",
+        360, 220, ["fadeScrolling", "fadingEdges", "scrollFade"], std3):
+  discard
+do:
+  # (scrolled a little, for the picture: both edges fade)
+  let pid = peekId(fnv("panel" & "fadecities"))
+  if state(pid).aux != 0: state(pid).scrollY = dp(56)
+  beginPanel(-1, "fadecities", plain = true)
+  tableGroup "Cities":
+    for c in ["Muscat", "Sohar", "Nizwa", "Salalah", "Sur", "Ibri", "Rustaq", "Bahla", "Khasab"]:
+      discard tableRow(c, "", taChevron)
+  endPanel()
+opts(looks = @[lookOf("Harmony", lookHarmony), lookOf("Glass", lookGlass), lookOf("Gloss, dark", lookGloss, true)])
 
 example("form", "Forms and fields",
         "`form` lines up labels and their controls in two columns (0: the labels as wide as the longest). On a phone the label goes above its control.",

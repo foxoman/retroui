@@ -23,7 +23,7 @@ proc ink(x0, y0, w, h: int): int =
 # ---- the names, the choices ---------------------------------------------------------------------
 
 block names:
-  doAssert uiFont() == ufSuhar
+  doAssert uiFont() == ufSystem             # (the system's; Suhar App in the tests)
   doAssert ord(ufSuhar) == 0 and ufFile notin builtinUiFonts
   doAssert builtinUiFonts == @[ufSuhar, ufSans, ufSerif, ufMono] and $ufFile == "Font File"
   for u in UiFont:

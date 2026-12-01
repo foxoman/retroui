@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.91.0"
+const RetroVersion* = "0.92.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1561,6 +1561,12 @@ var frostedGlass* = true
   ## them blurred through their faces, as frosted glass (`backdropBlur`); false: their faces
   ## plain -- less to draw, and easier to read for some. The user's choice ("See-through menus
   ## and dialogs" in `appearanceSettings`) is kept with the look and wins.
+
+var fadeScrolling* = true
+  ## In the Glass, Gloss and Harmony looks, what scrolls out of sight at a list's or a page's top
+  ## and foot fades into what is under it (`scrollFade`) instead of being cut off in a line, as
+  ## HarmonyOS's lists do (0.92); false: cut off, as before. The user's choice ("Fading edges"
+  ## in `appearanceSettings`) is kept with the look.
 
 proc glassLook*(): bool {.inline.} =
   ## The controls drawn in one of the newer looks now -- Glass or Gloss, which share their
@@ -4597,6 +4603,17 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   ## display's own scale).
   if appIdent.len == 0: appIdent = appBaseName(title)
   if getEnv("RETRO_LANG") == "pseudo": setUiLanguage("pseudo")
+  # (the app's font: the system's, read now -- the app may have chosen another before it
+  # started; RETRO_FONT says which: system, suhar, sans, serif, mono)
+  appStarted = true
+  case getEnv("RETRO_FONT")
+  of "system": setUiFont(ufSystem)
+  of "suhar": setUiFont(ufSuhar)
+  of "sans": setUiFont(ufSans)
+  of "serif": setUiFont(ufSerif)
+  of "mono": setUiFont(ufMono)
+  else:
+    if uiFont() == ufSystem: setUiFont(ufSystem)
   ui.theme = theme
   ui.zoomWanted = zoom
   ui.active31 = true

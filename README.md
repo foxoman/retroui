@@ -667,7 +667,8 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   large title -- [docs/customizing.md](docs/customizing.md) goes through
   them, then through putting controls together and drawing your own, with
   BMI Studio (`examples/bmi.nim`) as the worked example.
-  Text is Suhar App (the default, paragraphs in Suhar App Read), FreeSans,
+  Text is the system's font (the default; Suhar App for what it lacks),
+  Suhar App (paragraphs in Suhar App Read), FreeSans,
   FreeSerif or FreeMono -- built in, each in its four styles, Arabic
   everywhere -- or a font file
   (`setUiFont`, `loadUiFontFile`); icons are
@@ -1020,8 +1021,16 @@ the view's size, and the full-size pixels change once, when it is put down
 70-megapixel photo, dragging a layer costs about 8 ms a frame and Free
 Transform 25 ms.
 
-**The fonts.** Every app's text is **Suhar App** unless it chooses
-otherwise: Suhar, my own typeface, cut for apps -- Latin and Arabic drawn
+**The fonts.** Every app's text is in **the system's font** (0.92) unless
+it chooses otherwise -- Segoe UI on Windows, San Francisco on macOS, the
+desktop's own on Linux (KDE's, GNOME's or MATE's setting, else fontconfig's
+sans-serif), Android's (Roboto, or its maker's), San Francisco on iOS where
+its files can be read -- with its bold and italic, and **Suhar App** for the
+letters it lacks (Arabic, most often) and on the web or wherever no font of
+the system's can be read (`ufSystem`, `systemFontRead()`, `systemFontName()`;
+`setUiFont(ufSuhar)` before `app` for Suhar App always; `RETRO_FONT=suhar`
+to try; tests and the guide's pictures build with `-d:retroNoSystemFont`).
+Suhar, my own typeface, cut for apps -- Latin and Arabic drawn
 together, of one size and weight in a mixed line, with Greek, Cyrillic,
 Hebrew and the Vietnamese letters -- built into the app in its regular,
 bold, italic and bold italic (Arabic has an italic too). Paragraphs --
@@ -1173,8 +1182,9 @@ face of a .ttc; its bold, italic and bold italic beside it when they are,
 `-d:retroAppFont=path/X-Regular.ttf` carries its own and starts with it
 (`useAppFont`). Choose before `app` for one app's default, or at any
 time; `uiFont()` tells which is on; `appearanceSettings` puts the choice
-in an app's Settings -- Suhar App, FreeSans, FreeSerif, FreeMono, a font
-file -- and `storeAppearance` / `restoreAppearance` keep it (a choice stored
+in an app's Settings -- the system's ("System (its name)"), Suhar App,
+FreeSans, FreeSerif, FreeMono, a font the system has (`installedFonts()`) or
+a font file -- and `storeAppearance` / `restoreAppearance` keep it (a choice stored
 before FreeFont is Suhar now, and so is FreeSans kept when it was the
 default; a font file stays one). `builtinUiFonts` lists
 the built-in fonts for a menu of an app's own, `uiFontKey` / `uiFontOfKey`
@@ -2580,7 +2590,9 @@ installed (`retroui/gmicbridge`), and the presets one has from them -- a raw dev
 actions, layer styles, custom shapes, .3dl tables -- are read (`retroui/otherpresets`). The
 drawing tools extend, trim, take a point out keeping the curve, draw tangent arcs and circles
 through three points, slide a shape until it touches, pack circles into a shape, recolor shapes
-and make vector halftones (`retroui/vectorplus`); a calendar, Gregorian or Hijri, in English or
+and make vector halftones (`retroui/vectorplus`); arrows are dragged straight, as arcs, loops,
+steps, an S, bent, elbows, zigzags or by hand, their heads, taper and line set, kept with the
+layer to change later (`retroui/arrowtool`); a calendar, Gregorian or Hijri, in English or
 Arabic (`retroui/calendarmaker`), citations and a bibliography (`retroui/citations`) and a book
 as a flipbook web page (`retroui/flipbook`) are made from a few lines.
 `retroui/photowidgets` shows
@@ -2810,8 +2822,8 @@ Arabic folding in `retroui/textfold`),
 `retroui/photopublish`, `retroui/vectormake`, `retroui/photorelight`, `retroui/mockups`,
 `retroui/designstyles`, `retroui/aiconnect`, `retroui/quran`, `retroui/geopatterns`,
 `retroui/proctexture`, `retroui/lorem`, `retroui/photomore`, `retroui/diagrams`, `retroui/photolooks`,
-`retroui/photorender`, `retroui/vectorplus`, `retroui/calendarmaker`, `retroui/citations`, `retroui/flipbook`,
-`retroui/peres`, `retroui/pshost`, `retroui/gmicbridge`, `retroui/otherpresets`), for any app. From today's photo,
+`retroui/photorender`, `retroui/vectorplus`, `retroui/arrowtool`, `retroui/calendarmaker`, `retroui/citations`,
+`retroui/flipbook`, `retroui/peres`, `retroui/pshost`, `retroui/gmicbridge`, `retroui/otherpresets`), for any app. From today's photo,
 drawing and layout programs (Retro Atelier 5.16, `retroui/photomore`): Shake Reduction
 (`estimateShake`: the shake found from the picture's cepstrum; `shakeReduction`: taken out by
 Richardson-Lucy along it), Adaptive Wide Angle, Bilateral Blur, Multi Band Sharpen, Texture Detail,
@@ -4080,14 +4092,15 @@ own among them.
   MSIX packages) do the same for their modules. They found real bugs, now
   fixed and kept as tests. Every night every reader of what comes from
   outside also runs under libFuzzer (`sh tests/fuzz/libfuzz.sh`:
-  coverage-guided, with the sanitizers and the leak check, 65 of them):
+  coverage-guided, with the sanitizers and the leak check, 67 of them):
   the pictures and animations, raw and HDR files, color profiles, zlib
   and LZMA, Markdown, HTML and its styles, PDF, SVG, fonts, glTF, map
   tiles, feeds and lists of them, chapters and transcripts, board files,
   mail and a name server's answers, layered files, brushes, swatches,
   gradients, patterns, other programs' presets, actions, styles and
   plug-ins, citations, an app's translations and saved state, an asset
-  library's catalog. In
+  library's catalog, an arrow kept in a layer, Android's list of its
+  fonts. In
   0.91 it found over twenty ways a damaged file could crash, keep memory or
   take seconds -- layered files, TIFF and DNG, color profiles, fonts and
   their CFF outlines, brushes, patterns, raw presets, actions, color
@@ -4215,10 +4228,10 @@ a sandbox: the security holes they can show, each with its proof.
 |---|---|
 | `test_widgets` | clicks, slide-off, default button, typing and the clipboard, Tab and Space, mnemonics, lists, modal dialogs, pixels, frame skipping, hover (mouse yes, finger no), Back versus Exit |
 | `test_business` | dates, number formats, sorting; the grid (selection, multi-select, sorting, editing, resizing, every cell kind, cell colours, record indicator, totals); tree; icon view; calendar and date picker; check list; number fields; auto-complete; splitter; dialogs |
-| `test_text` | fonts (Suhar App the default and FreeSans to choose, its real bold, oblique and bold oblique, GPOS kerning, crisp stems at 100 %, 125 %, 150 % and 2x, Arabic joined in every face and in a font file, the settings of before), Arabic joining and lam-alef, bidi order, the rasterizer, sizes, rows, `spring`, `adaptive`, forms, page scrolling both ways with the standard scroll bars, Tab scrolling into view, Markdown (right to left in Arabic: lists and tables), the wrap that carries a line's width on (`LineMeter`) giving the very lines of the one that measured each line again, for 7,800 paragraphs and widths |
+| `test_text` | fonts (Suhar App the tests' default and FreeSans to choose, its real bold, oblique and bold oblique, GPOS kerning, crisp stems at 100 %, 125 %, 150 % and 2x, Arabic joined in every face and in a font file, the settings of before), Arabic joining and lam-alef, bidi order, the rasterizer, sizes, rows, `spring`, `adaptive`, forms, page scrolling both ways with the standard scroll bars, Tab scrolling into view, Markdown (right to left in Arabic: lists and tables), the wrap that carries a line's width on (`LineMeter`) giving the very lines of the one that measured each line again, for 7,800 paragraphs and widths |
 | `test_bidi` | the bidi algorithm against Unicode's (a corpus of Arabic, Persian and mixed lines, explicit embeddings and isolates, every line of Unicode 18's BidiTest and BidiCharacterTest: 861,948 cases), the joiners, Arabic in text boxes and the rich editor (caret, marks, Backspace and Delete, selections, the clipboard; a colored piece of a word as wide as the word whole, in Suhar and FreeSerif), PDF read back in reading order, right-to-left Excel sheets, the Arabic interface's text boxes and charts |
 | `test_uifonts` | the font choices and their settings words, a .ttc collection read and used as the UI's font, the canvas's font names, every character of the kit's strings and the Arabic translations in the fonts |
-| `test_suhar` | Suhar App the default font and Suhar App Read a paragraph's, FreeFont's three to choose, a look kept before Suhar, a letter Suhar has not drawn from FreeFont; marks whose outline crosses the baseline drawn where they go (by the font's GPOS and by the kit without one); a font with Arabic and GSUB's joining but no presentation forms drawing its own Arabic, joined; tall lines for vowelled Arabic, and text as tall as its marks (`inkReach`: a large vowelled line's ink all in its place, the interface's Arabic its line's height); `setRightToLeft` mirroring the layout, `setRtlInterface` the text alone, an Arabic paragraph in an English interface set from the right; one variable font file as the UI's font, its bold the font at weight 700, and Suhar's own variable font's optical sizes (narrower letters at 64 pixels than at 12; `opticalSize = false` the font's own); the 23 symbols drawn into Suhar App's eight faces, none from FreeFont, the bold's heavier |
+| `test_suhar` | Suhar App the default font where the system's is not read (the tests) and Suhar App Read a paragraph's, FreeFont's three to choose, a look kept before Suhar, a letter Suhar has not drawn from FreeFont; marks whose outline crosses the baseline drawn where they go (by the font's GPOS and by the kit without one); a font with Arabic and GSUB's joining but no presentation forms drawing its own Arabic, joined; tall lines for vowelled Arabic, and text as tall as its marks (`inkReach`: a large vowelled line's ink all in its place, the interface's Arabic its line's height); `setRightToLeft` mirroring the layout, `setRtlInterface` the text alone, an Arabic paragraph in an English interface set from the right; one variable font file as the UI's font, its bold the font at weight 700, and Suhar's own variable font's optical sizes (narrower letters at 64 pixels than at 12; `opticalSize = false` the font's own); the 23 symbols drawn into Suhar App's eight faces, none from FreeFont, the bold's heavier |
 | `test_input` | every kind of input on the widgets that take it: the slide switch, the tab strip, chips, the bottom bar, the menu key, the mouse's side buttons, a tall dialog on a touch screen |
 | `test_files` | listings (quick and full), natural sorting, copy / move / delete / zip / unzip jobs with conflicts, links and cancelling, JPEG decoding, big text and hex files, worker threads, what the window asks of a disk answered on a thread (`later`: six questions held up by pipes nobody writes to hold up neither the window nor a folder's listing), thousands of damaged files, zip bombs, names that climb out, a FIFO and /dev/zero left as they are by a copy, a move and a zip (said, the rest done) |
 | `test_apps` | settings rows, appearance, avatars, steps, pages, banners, the bottom bar, the folder model, the file list, thumbnails, the preview, text and hex views, properties, file jobs |
@@ -4344,6 +4357,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v087` | what 0.87 adds and fixes: the state written as the app ends, pictures on styled buttons, a floating window hidden and back, `ui.dt`, round and turned pictures, a marquee, the glass over a flat color without a blur, the Matte look gone and schemes kept by name (the three new ones at the end), the tree and the grid in the newer looks, a phone's menus, the hardware, the desktop's shell, the user's own data, a width point that leans, gradients in layer effects and on letters, a clear window drawn in one pass with its alpha, the canvas's box shadow and SVG paths; Retro Files 3.8's: names found as typed ("sarki" finds "Şarkı", Arabic with or without its marks), the five checksums against the standards' vectors and a file's on a thread, a copy read back, colour tags kept with the file and drawn as dots, a rename taking them along, Quick Look on Space and Right |
 | `test_v088` | what 0.88 adds and fixes: many small files copied at once and the same as one at a time, colour tags kept by a copy, a copy cut short gone on with from its journal, a rename by a pattern (`changeAll`, a proc of the app's in `batchNames`), the Details view in groups that fold and a column of the app's own, Quick Look with the app's own viewer, a tall pane of the glass material made in strips, the Sage scheme, the dial, the bar of classes and the tag in the Glass look, turned pictures drawn on many threads with their pictures kept, Maximum and Minimum to 500 the same as the square's lightest and darkest, Mezzotint's ten patterns, Diffuse's Anisotropic and Wind's Stagger |
 | `test_v089` | what 0.89 adds and fixes: links opened only for the safe schemes and the app's own, an archive's entry that leads out through a link left out, a private temporary folder (and a link in its place passed by), a connection's error told from IPv4; the driver -- a modal dialog's control found first, Ctrl let go after a shortcut, a drag, a control scrolled out of view scrolled to --; a hand-drawn control named by its tooltip, a tab strip not named by a label, `inputBox`'s box named by its question; the navigation rail and its badges; smooth (squircle) corners |
+| `test_v092` | what 0.92 adds and fixes: the glass in the scheme's colors (Glass Light's and Dark's as made, High Contrast's untouched), Harmony's chosen tab readable on every scheme (4.5 to 1), a list's edges faded and kept with the look, the system's font chosen by default and named in the settings, Android's list of its fonts read (a variable font, a name leading out of the folder not taken), the image's view telling a press's release once, every arrow's way from the drag's start to its end and drawn, the step, elbow, zigzag, bent, arc and loop as they should be, the head's size, a gap, past the end, swapped ends and a turned taper, the eleven line ends drawn (a hollow arrow empty inside), an arrow kept in its layer found again when moved, turned and scaled and kept as Any Line when changed by hand, a damaged one refused, the presets drawn |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
 | `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Gloss light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |

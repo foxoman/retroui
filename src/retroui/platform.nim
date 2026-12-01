@@ -1,13 +1,14 @@
 ## Platform services for apps: a folder for the app's files, small saved
 ## settings, opening links, and what kind of device this is.
 
-import std/[os, tables, strutils, math]
+import std/[os, tables, strutils, math, algorithm]
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not (androidApp or defined(ios)):
   import std/osproc
 import uirelays/[services, input]
 import core, gfx
-from ttf import sfntOf
+from ttf import sfntOf, faceInfoData, faceInfo
+import fontdirs
 
 export services.dataDir, services.openUrl, services.platformName,
        services.openFile, services.shareFile, services.places,
@@ -163,6 +164,213 @@ proc loadUiFontFile*(path: string) =
                   styleFile(true, true))
   uiFontPath = path
 
+# ---- the system's own font -------------------------------------------------------------------
+
+type SystemFontFiles* = tuple[regular, bold, italic, boldItalic: string; variable: bool]
+  ## The files of the system's font (`systemFontFiles`): its styles' (a style "" when it has
+  ## none: made from the regular), or one file for all when `variable` (its `wght` axis).
+
+var
+  systemFontNameNow = ""
+  systemFontFileNow = ""
+
+proc systemFontName*(): string = systemFontNameNow
+  ## The name of the system's font as read (`ufSystem`): "Segoe UI", "Roboto", "HarmonyOS
+  ## Sans"...; "" while it isn't -- not read yet, or this system gives no font to read (a web
+  ## page): `ufSystem` is Suhar App then.
+
+proc systemFontFile*(): string = systemFontFileNow
+  ## The file the system's font was read from ("" when it wasn't).
+
+proc firstFile(paths: openArray[string]): string =
+  for p in paths:
+    if p.len > 0 and fileExists(p): return p
+  ""
+
+proc androidFontsIn*(xml: string; dirs: seq[string]): SystemFontFiles =
+  ## Android's own font in its font list `xml` (/system/etc/fonts.xml, font_fallback.xml from
+  ## Android 15): the family "sans-serif", the one its apps' text takes -- its upright weights 400
+  ## and 700 and its italics, the first of `dirs` that has each file; one file for them all with
+  ## axes: a variable font. Nothing found: `regular` empty.
+  var at = xml.find("<family name=\"sans-serif\"")
+  if at < 0: return
+  let stop = xml.find("</family>", at)
+  if stop < 0: return
+  var styles: Table[string, string]      # ("400n", "Roboto-Regular.ttf")...
+  var axes = false
+  while true:
+    let f = xml.find("<font", at)
+    if f < 0 or f > stop: break
+    let close = xml.find('>', f)
+    if close < 0: break
+    let tag = xml[f .. close]
+    proc attr(name: string): string =
+      let k = tag.find(name & "=\"")
+      if k < 0: return ""
+      let e = tag.find('"', k + name.len + 2)
+      if e < 0: "" else: tag[k + name.len + 2 ..< e]
+    var name = ""
+    var i = close + 1
+    while i < xml.len and xml[i] notin {'<', '\n'} and name.len < 256:
+      name.add xml[i]
+      inc i
+    name = name.strip
+    let fe = xml.find("</font>", close)
+    if fe > 0 and xml.find("<axis", close) in close .. fe: axes = true
+    let key = attr("weight") & (if attr("style") == "italic": "i" else: "n")
+    # (a file's name only: never a way out of the fonts' folder)
+    if name.len > 0 and key notin styles and '/' notin name and '\\' notin name and ".." notin name:
+      styles[key] = name
+    at = close + 1
+  proc path(key: string): string =
+    let n = styles.getOrDefault(key)
+    if n.len == 0: return ""
+    for d in dirs:
+      if fileExists(d / n): return d / n
+    ""
+  result.regular = path("400n")
+  if result.regular.len == 0: return
+  result.bold = path("700n")
+  result.italic = path("400i")
+  result.boldItalic = path("700i")
+  result.variable = axes and (result.bold.len == 0 or result.bold == result.regular)
+  if result.variable: (result.bold, result.italic, result.boldItalic) = ("", "", "")
+
+proc androidFontFiles(xmls: openArray[string]; dirs: seq[string]): SystemFontFiles =
+  ## (the first of Android's font lists `xmls` that names its font)
+  for x in xmls:
+    if not fileExists(x): continue
+    let xml = try: readFile(x) except IOError: ""
+    result = androidFontsIn(xml, dirs)
+    if result.regular.len > 0: return
+
+proc systemFontFiles*(): SystemFontFiles =
+  ## Where this system's own font is, as its apps' text takes it: Windows' Segoe UI (Tahoma
+  ## before it), macOS's San Francisco (Helvetica Neue before it), iOS's San Francisco, the
+  ## Linux desktop's (GNOME's, KDE's, else fontconfig's "sans-serif"), Android's "sans-serif" --
+  ## Roboto, or the maker's own (HarmonyOS Sans on a Huawei). All "" where none can be read: a
+  ## web page (a browser gives a page no font file), or the files not where they should be.
+  ## A font a phone maker's own settings put on (Samsung's, Xiaomi's) is not among them: an
+  ## app can't read it.
+  when defined(emscripten) or defined(js):
+    discard
+  elif defined(windows):
+    let d = getEnv("WINDIR", "C:\\Windows") / "Fonts"
+    if fileExists(d / "segoeui.ttf"):
+      result = (d / "segoeui.ttf", firstFile([d / "segoeuib.ttf"]), firstFile([d / "segoeuii.ttf"]),
+                firstFile([d / "segoeuiz.ttf"]), false)
+    elif fileExists(d / "tahoma.ttf"):
+      result = (d / "tahoma.ttf", firstFile([d / "tahomabd.ttf"]), "", "", false)
+  elif defined(ios):
+    let f = firstFile(["/System/Library/Fonts/Core/SFUI.ttf", "/System/Library/Fonts/CoreUI/SFUI.ttf",
+                       "/System/Library/Fonts/Core/SFUIText.ttf", "/System/Library/Fonts/CoreUI/SFUIText.ttf"])
+    if f.len > 0: result = (f, "", "", "", true)
+  elif defined(macosx):
+    if fileExists("/System/Library/Fonts/SFNS.ttf"):
+      result = ("/System/Library/Fonts/SFNS.ttf", "", "", "", true)
+    elif fileExists("/System/Library/Fonts/HelveticaNeue.ttc"):
+      result = ("/System/Library/Fonts/HelveticaNeue.ttc", "", "", "", false)
+  elif androidApp:
+    result = androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
+                              @["/system/fonts", "/product/fonts", "/system/product/fonts"])
+  else:
+    # (Linux and the BSDs: the desktop's font -- GNOME's and its kin's, KDE's --, found by
+    # fontconfig; Termux with no fontconfig: Android's)
+    proc run(cmd: string): string =
+      try:
+        let (o, code) = execCmdEx(cmd, options = {poUsePath, poStdErrToStdOut})
+        if code == 0: o.strip else: ""
+      except CatchableError: ""
+    var family = ""
+    let desk = getEnv("XDG_CURRENT_DESKTOP").toLowerAscii
+    if "kde" in desk:
+      let g = getEnv("XDG_CONFIG_HOME", getHomeDir() / ".config") / "kdeglobals"
+      if fileExists(g):
+        for line in (try: readFile(g) except IOError: "").splitLines:
+          if line.startsWith("font="):
+            family = line[5 .. ^1].split(',')[0].strip
+            break
+    elif desk.len > 0 and findExe("gsettings").len > 0:
+      let schema = if "mate" in desk: "org.mate.interface" else: "org.gnome.desktop.interface"
+      let v = run("gsettings get " & schema & " font-name").strip(chars = {'\'', ' '})
+      # ("Cantarell 11": the name without its size)
+      let sp = v.rfind(' ')
+      family = if sp > 0 and v[sp + 1 .. ^1].allCharsInSet({'0'..'9', '.'}): v[0 ..< sp] else: v
+    var found: SystemFontFiles
+    if findExe("fc-match").len > 0:
+      proc fc(style: string): string =
+        for fam in [family, "sans-serif"]:
+          if fam.len == 0: continue
+          let f = run("fc-match -f '%{file}' " & quoteShell(fam & ":style=" & style))
+          if f.len > 0 and fileExists(f): return f
+        ""
+      found.regular = fc("Regular")
+      if found.regular.len > 0:
+        let b = fc("Bold")
+        if b != found.regular: found.bold = b
+        let i = fc("Italic")
+        if i != found.regular: found.italic = i
+        let bi = fc("Bold Italic")
+        if bi != found.regular and bi != found.bold: found.boldItalic = bi
+    result = if found.regular.len == 0 and fileExists("/system/etc/fonts.xml"):
+               androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
+                                @["/system/fonts", "/product/fonts", "/system/product/fonts"])
+             else: found
+
+type InstalledFont* = tuple[family, path: string]
+  ## A font family installed on the system (`installedFonts`): its name, its regular's file.
+
+var installedList: seq[InstalledFont]
+var installedRead = false
+
+proc installedFonts*(again = false): seq[InstalledFont] =
+  ## The font families installed on this system, by name, each with its regular's file -- what
+  ## the appearance settings offer as the UI's font (`loadUiFontFile` reads one, its bold and
+  ## italic beside it). Looked through once (`again`: once more): the folders of `fontFolders`,
+  ## the first face of each file, the upright one of a family before an italic, its 400 before
+  ## another weight. None on a web page.
+  if installedRead and not again: return installedList
+  installedRead = true
+  installedList.setLen(0)
+  when not (defined(emscripten) or defined(js)):
+    var best: Table[string, tuple[path: string; score: int]]
+    for dir in fontFolders():
+      if not dirExists(dir): continue
+      for path in walkDirRec(dir):
+        if path.splitFile.ext.toLowerAscii notin [".ttf", ".otf", ".ttc", ".otc"]: continue
+        let faces = try: faceInfo(path) except CatchableError: @[]
+        if faces.len == 0 or faces[0].symbol or faces[0].family.len == 0: continue
+        let f = faces[0]
+        # (how near the family's regular it is: upright, then its weight's distance from 400)
+        let score = (if f.italic: 10_000 else: 0) + abs(f.weight - 400)
+        let was = best.getOrDefault(f.family, ("", high(int)))
+        if score < was.score: best[f.family] = (path, score)
+    for fam, b in best: installedList.add (fam, b.path)
+    installedList.sort(proc (a, b: InstalledFont): int = cmpIgnoreCase(a.family, b.family))
+  installedList
+
+proc readSystemFont(): bool =
+  ## (the system's font into the font from a file's faces: `gfx`'s `loadSystemFont`)
+  let f = systemFontFiles()
+  if f.regular.len == 0: return false
+  try:
+    let data = sfntOf(readFile(f.regular), 0)
+    if f.variable and data.len > 0:
+      setUiFontVariable(data, 400.0, 700.0)
+    else:
+      proc style(p: string): string = (if p.len > 0: sfntOf(readFile(p), 0) else: "")
+      setUiFontFile(data, style(f.bold), style(f.italic), style(f.boldItalic))
+    let info = faceInfoData(data)
+    systemFontNameNow = if info.len > 0: info[0].family else: f.regular.splitFile.name
+    systemFontFileNow = f.regular
+    true
+  except CatchableError:
+    systemFontNameNow = ""
+    systemFontFileNow = ""
+    false
+
+loadSystemFont = readSystemFont
+
 proc useAppFont*() =
   ## The app's own font (built in with `-d:retroAppFont`) as the UI's;
   ## nothing when there is none. Apps built so start with it (until the
@@ -172,7 +380,7 @@ proc useAppFont*() =
     except CatchableError: discard
 
 proc uiFontKey*(f: UiFont): string =
-  ## The word settings keep font `f` as: "sans", "serif", "mono", "file"
+  ## The word settings keep font `f` as: "system", "suhar", "sans", "serif", "mono", "file"
   ## (what `storeAppearance` writes; `uiFontOfKey` reads it back).
   case f
   of ufSuhar: "suhar"
@@ -180,6 +388,7 @@ proc uiFontKey*(f: UiFont): string =
   of ufSerif: "serif"
   of ufMono: "mono"
   of ufFile: "file"
+  of ufSystem: "system"
 
 proc uiFontOfKey*(key: string; f: var UiFont): bool =
   ## The font `key` names (a word of `uiFontKey`, or one of before: "w98",
@@ -191,7 +400,7 @@ proc uiFontOfKey*(key: string; f: var UiFont): bool =
   of "sans", "w98", "retro", "smooth", "opensans": f = ufSans
   of "serif": f = ufSerif
   of "mono", "kawkab", "fixedsys": f = ufMono
-  of "system": f = ufSans            # (the system's font, offered for a while: FreeSans)
+  of "system": f = ufSystem          # (0.92: the system's own; once before, FreeSans)
   else: return false
   true
 
@@ -266,8 +475,9 @@ proc storeAppearance*(s: var Settings) =
                    of gmAuto: "auto"
                    of gmGpu: "gpu"
                    of gmCpu: "cpu")
+  s["look.fade"] = $fadeScrolling
   s["look.font"] = uiFontKey(uiFont())
-  s["look.fontv"] = "4"
+  s["look.fontv"] = "5"
   if uiFontPath.len > 0: s["look.fontfile"] = uiFontPath
   # (the text's edges kept only when not the system's choice)
   if subpixelText() != systemSubpixelText():
@@ -304,6 +514,7 @@ proc restoreAppearance*(s: Settings) =
     glassTint = clamp((try: parseInt(s["look.glasstint"]) except ValueError: 50), 0, 100).float / 100
   if s.hasKey("look.glasssolid"): glassSolid = s.getBool("look.glasssolid", glassSolid)
   if s.hasKey("look.system"): systemColors = s.getBool("look.system", systemColors)
+  if s.hasKey("look.fade"): fadeScrolling = s.getBool("look.fade", true)
   if not existsEnv("RETRO_TEXT"):
     case s.getOrDefault("look.textedges", "")
     of "sharp": setSubpixelText(true)
@@ -335,12 +546,12 @@ proc restoreAppearance*(s: Settings) =
     of "system": chooseClassicFrame(false)
     else: discard
   # (stored before FreeFont -- "look.fontv" under 3 -- a built-in font was
-  # one of the old ones, gone now: the default again, Suhar; stored before
-  # Suhar -- under 4 -- FreeSans was the default: Suhar now; a font from a
-  # file stays one)
+  # one of the old ones, gone now: the default again; stored before
+  # Suhar -- under 4 -- FreeSans was the default; before the system's font -- under 5 --
+  # Suhar was: the default now, the system's; a font from a file stays one)
   let font = s.getOrDefault("look.font", "")
-  let current = s.getInt("look.fontv", 0) >= 3 and
-                (font != "sans" or s.getInt("look.fontv", 0) >= 4)
+  let fv = s.getInt("look.fontv", 0)
+  let current = fv >= 3 and (font != "sans" or fv >= 4) and (font != "suhar" or fv >= 5)
   var uf: UiFont
   if font == "file":
     # (the font from a file: when it is still there)
@@ -349,8 +560,10 @@ proc restoreAppearance*(s: Settings) =
       try: loadUiFontFile(p)
       except CatchableError: discard
   elif font.len == 0 or not current:
-    setUiFont(ufSuhar)
-    if font.len == 0: useAppFont()      # (nothing chosen yet: the app's own font, when it has one)
+    # (nothing chosen yet: the app's own font, when it has one, else the app's default --
+    # the system's, unless the app chose another before it started)
+    if hasAppFont() and font.len == 0: useAppFont()
+    else: setUiFont(defaultUiFont)
   elif uiFontOfKey(font, uf):
     setUiFont(uf)
 

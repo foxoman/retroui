@@ -1,5 +1,64 @@
 # Changes
 
+## 0.92.0
+
+- **Arrows** (`retroui/arrowtool`), as the arrow plug-ins illustrators add to their drawing
+  program: an arrow from where a drag begins to where it ends, its way straight, an arc (how far
+  round, which side), a loop (rings along a bending line: how many, their size, width, height,
+  lean and side; the line an arc or a hill), a step, a smooth step, an S, bent (its last part's
+  length, its first at 45 degrees), an elbow, a zigzag or any line drawn by hand (`freeLine`);
+  the last part pointing as the drag goes or as asked (`ArrowTip`). Its head at its end, its
+  start or both, its size, length, width and angle, a gap before what it points at, its point at
+  the end or past it, grown with the line's width or not (`headSize`); the line's width, taper
+  (`ArrowProfile`: thin to full, full to thin, thin at both ends, in the middle, a brush's;
+  turned round), ends, corners and dashes. `arrowShape` makes it an ordinary shape -- an open
+  path stroked, its ends drawn by the renderer --; `arrowMeta` keeps what made it with its
+  layer, and `arrowFromMeta` gives it back where the layer is now (moved, turned or scaled with
+  it; its path changed by hand: an Any Line arrow along the path as it is, nothing lost); JSON
+  both ways (`toJson`, `arrowSpecFrom`), ten presets (`arrowPresets`). A fuzz target of its own
+  (`arrow`), as every reader has.
+- **Four line ends more** for any shape's open line (`LineEnd`): Hollow Arrow (a triangle's
+  outline as thick as the line), Ring, Half Arrow and Half Open Arrow (a barb on one side).
+- **Retro Atelier 5.23**: the Arrow tool (in the Shape tools, after the Line tool) and the
+  Arrows panel (Window > Arrows) -- the way it goes and the head as pictures, the settings of
+  each way, where it points, the head, the line; presets saved, deleted, imported and exported
+  (.rarrows); the current arrow changes as the panel does, and its two ends dragged with the
+  tool send it the new way. Object > Smart Paths > Make Path an Arrow makes a line you drew an
+  arrow along it. The tool's own pixel icon and its line twin (329 icons).
+- **The glass look in the scheme's colors**: its cards, bars and groups take the color scheme's
+  own (its field with a little of its window in it): a warm scheme's glass warm, a dark one's
+  dark, where it was a cool white or a neutral dark whatever the scheme. Glass Light and Glass
+  Dark keep the glass as it was made; `glassFromScheme = false` puts the old body back.
+- **Fading edges** in the Glass, Gloss and Harmony looks: a page or a list that scrolls has what
+  goes out of sight at its top and foot fade into what is under it, as HarmonyOS's lists do,
+  instead of a line cutting it (`fadeScrolling`, `fadingEdges()`, `scrollFade` for a control of
+  your own); the content kept to its own place, under a glass bar as before. "Fading edges" in
+  the Appearance settings, kept with the look.
+- **Harmony's chosen tab** shows where you are: the tab bar's and the side rail's chosen place a
+  soft pill of the highlight, its icon and name in the highlight made dark enough to read on the
+  bar -- 4.5 to 1 at least -- and its name bold (`flatChosen()`, `contrastOf`).
+- **The system's font, by default**: an app's text in the font its system's apps use -- Segoe UI
+  on Windows, the San Francisco font on macOS, the desktop's own on Linux (KDE's setting,
+  GNOME's or MATE's, else fontconfig's sans-serif), Android's (Roboto, or its maker's: HarmonyOS
+  Sans on a Huawei), the San Francisco files on iOS when it can read them --, its bold and
+  italic too, and Suhar App for the letters it does not have (Arabic on most). On the web, and
+  where none can be read, Suhar App as before. `ufSystem` ("System") among the fonts,
+  `defaultUiFont`, `systemFontRead()`, `systemFontName()`, `systemFontFiles()`;
+  `RETRO_FONT=system|suhar|sans|serif|mono` to try another. The Appearance settings list
+  "System (its name)" first, then the built-in fonts, then any installed font (Another font >
+  Installed..., `installedFonts()`) or one from a file; an app that chose its font keeps it.
+  Tests and the guide's pictures never use the machine's font (`-d:retroNoSystemFont`,
+  `systemFontOff`).
+- **The image's view tells its tools the button went up** after a press on it
+  (`PhotoEvent.released`): it never did -- so Retro Atelier's Tangent Arc tool never drew its
+  arc, Lighting Effects' light, once dragged, jumped to the next press anywhere on the picture,
+  and Puppet Warp and Perspective Warp did not draw a big layer where its pin was let go. Each
+  works now.
+- **Retro Atelier's Search** lists the tools again: the Assistant's list of commands left
+  Search's index without them.
+- Retro Atelier 5.23.0, Retro Music 2.2.1 (the glass, the fading edges and the tab bar), the
+  Gallery 0.92.0.
+
 ## 0.91.0
 
 - **Every reader under libFuzzer.** All 65 readers of what comes from outside the program --

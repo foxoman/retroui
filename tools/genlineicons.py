@@ -137,7 +137,7 @@ TWINS = {
     "AreaTool": "md-ruler_square", "DimensionTool": "md-ruler_square_compass", "Shaper": "md-draw_pen",
     "GradientFeather": "md-feather", "BlendTool": "md-vector_combine", "ArtboardTool": "md-crop_square",
     "KnifeTool": "md-knife", "TrimTool": "md-vector_difference", "ExtendTool": "md-ray_end_arrow",
-    "TangentArc": "md-vector_curve", "CircleThreePoints": "md-vector_circle",
+    "TangentArc": "md-vector_curve", "CircleThreePoints": "md-vector_circle", "ArrowTool": "md-arrow_top_right",
 }
 
 
