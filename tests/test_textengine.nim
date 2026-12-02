@@ -361,14 +361,21 @@ block kashidaRulesAndTashkeel:
     while k > 0 and runeAtPos(t.spans[0].text, k).int in 0x064B .. 0x0652: dec k
     if runeAtPos(t.spans[0].text, k).int == 0x0633: afterSeen = true
   doAssert afterSeen, "after the Seen of masjid"
-  # every mark drawn where its letter is, not out on a tatweel
+  # every mark drawn where its letter is, not out on a tatweel: within its letter's width give
+  # or take a quarter em (where the font's anchors put it -- FreeSans's Arabic moves a mark by
+  # them), where a tatweel here is 24 points long
   for m in marks:
     var k = m.index
     while k > 0 and runeAtPos(t.spans[0].text, k).int in 0x064B .. 0x0652: dec k
+    # (its letter's glyph: the one that starts at it, or a ligature it is in -- FreeSans's
+    # Arabic has yeh and reh as one)
     var base: LaidGlyph
+    var found = false
     for g in letters:
-      if g.index == k: base = g
-    doAssert abs(m.x - base.x) < 1.0, "the mark over its letter: " & $m.x & " vs " & $base.x
+      if g.index <= k and (not found or g.index > base.index): (base, found) = (g, true)
+    doAssert found, "its letter laid out"
+    doAssert m.x > base.x - 7.5 and m.x < base.x + base.adv + 7.5,
+             "the mark over its letter: " & $m.x & " vs " & $base.x & " .. " & $(base.x + base.adv)
 
 block fewKashidasAndColumnOrder:
   # a loose justified Arabic line: a few of its words drawn out at a join, not every one; an
