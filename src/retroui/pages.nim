@@ -34,6 +34,8 @@ type PageStack* = object
   swiping: bool               # (a finger drags the page from the left edge: Back as it lets go)
   swipeX0, swipeDx: int
   springFrom, springT0: int   # (let go short of going back: the page sliding home again)
+  speed: float                # (how fast the finger went, pixels a millisecond: a flick, 0.95)
+  lastX, lastT: int
 
 const SlideMs = 220
 
@@ -86,9 +88,9 @@ proc pageOffset*(p: var PageStack; width: int): int =
   if p.slide > 0: int(width.float * left) else: -int(width.float * 0.3 * left)
 
 proc pageSwipe*(p: var PageStack; area: Rect): int =
-  ## (on a touch screen: a finger from the page's left edge drags it to the right, the one
-  ## before showing; let go past a third of the way -- or flicked -- it goes back a page, else it
-  ## slides home. How far it is dragged now.)
+  ## (on a touch screen: a finger from the page's left edge drags it to the right; let go past a
+  ## third of the way -- or flicked, a pixel a millisecond or faster, 0.95 -- it goes back a page,
+  ## else it slides home. How far it is dragged now.)
   if p.atHome or not ui.touch:
     p.swiping = false
     return 0
@@ -99,14 +101,28 @@ proc pageSwipe*(p: var PageStack; area: Rect): int =
     p.swipeX0 = ui.mx
     p.swipeDx = 0
     p.springFrom = 0
+    p.speed = 0
+    p.lastX = ui.mx
+    p.lastT = ui.now
     discard takePress()
   if p.swiping:
     if ui.mouseDown:
       p.swipeDx = max(0, if ui.rtl: p.swipeX0 - ui.mx else: ui.mx - p.swipeX0)
+      if ui.mx != p.lastX and ui.now > p.lastT:
+        # (the finger's speed toward going back, over the frames it moved in -- a screen draws
+        # more often than a finger reports --, smoothed)
+        let v = float(if ui.rtl: p.lastX - ui.mx else: ui.mx - p.lastX) / float(ui.now - p.lastT)
+        p.speed = p.speed * 0.3 + v * 0.7
+        p.lastX = ui.mx
+        p.lastT = ui.now
+      elif ui.now - p.lastT > 80:
+        p.speed = 0                   # (held still before letting go: no flick)
       wakeIn(16)
       return p.swipeDx
     p.swiping = false
-    if p.swipeDx > area.w div 3:
+    # (past a third of the way -- or flicked: going back fast, a pixel a millisecond, a little way
+    # in, as a phone's own Back swipe takes it; 0.95)
+    if p.swipeDx > area.w div 3 or (p.speed > 1.0 and p.swipeDx > dp(24)):
       p.pop()
       p.slide = 0                     # (it slid off with the finger already)
       return 0

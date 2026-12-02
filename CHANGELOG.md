@@ -24,6 +24,30 @@
 - **A press's light stays inside the control**: it was clipped to a square, and past a
   capsule's rounded end it lit the window -- in Glass too.
 - The guide shows `codeInput`, `dropZone`, the form's checks and the newer looks' feel in Gloss.
+- **The Apple audit** (docs/apple-audit.md): the kit against Apple's Human Interface Guidelines,
+  lens by lens, with the numbers measured -- and what it changed, for every system:
+  - **The text's size as the system's**: iOS's text size read (`contentSizeScale`: its body text's
+    size, 17 at the standard one), and on every system that has the setting -- iOS, Android,
+    Windows, GNOME -- followed as it changes, smaller sizes too; a size the user picks in the app
+    kept apart from the system's (it was kept over it from the first run).
+  - **Secondary words that read**: a detail, a date, a count, a hint, a chart's axis, a menu's
+    shortcut in `secondaryText()` -- 4.5 to 1 on the window and the fields in every scheme, where
+    the grayed color gave 2.4 to 4.5 --; green words in `goodInk()`; the accent's words on a
+    navigation bar or a tab bar readable on dark schemes; Glass Light's links darker (5.0 to 1).
+  - **Small words never under the least that reads**: 10 points on a desktop, 11 with a finger
+    (`smallText`) -- a tab bar's labels, badges, a chart's small figures.
+  - **More contrast** (`moreContrast`): the look's own colors firmer -- secondary words at 7 to 1,
+    stronger hairlines, an edge round every surface. A Mac's Increase Contrast and iOS's Darker
+    Colors give it, the look kept, where they gave Windows' High Contrast colors; a choice in
+    Appearance on every system.
+  - **A Mac app's menu**: its About first in the app's menu, its Options, Settings or Preferences
+    as "Settings…" with Command-comma, File's Exit left to the app menu's Quit -- nothing to change
+    in the app (`macRoleOf`).
+  - **The Mac's keys in text** (`macTextKeys`): Command with the arrows the line's and the text's
+    ends, Option a word, Control+A and Control+E -- Command+Left moved a word before.
+  - **Dark on a Mac**: the colors follow its Light and Dark appearance by default (`systemColors`).
+  - **A list's row 20 pixels high on a desktop** (18 before): the least target for a pointer.
+  - **A page's Back by a flick** from its left edge, not only past a third of its width.
 
 ## 0.94.0
 

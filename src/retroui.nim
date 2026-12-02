@@ -123,11 +123,30 @@ proc keepLook*(name: string) =
   saveSettings(name, s)
 
 var contrastAsked = false        # (the system's high contrast is asked as the app goes)
+var contrastSeen = false         # (Apple's Increase Contrast, as last seen: followed as it changes)
+
+proc followSystemText() =
+  ## (the system's text size changed while the app runs -- the person in Settings, the app in
+  ## the background --: the text follows, unless the user chose a size of the app's own; asked
+  ## every 10 seconds at most, as the other settings -- 0.95)
+  let now = clamp(int(systemPrefs().textScale * 100 + 0.5), 50, 300)
+  if now == systemText: return
+  if textScale() == systemText: setTextScale(now)
+  systemText = now
 
 proc followContrast(start: bool) =
   ## (`followSystemContrast`: the High Contrast colors while the system's setting is on, the
   ## user's back when it goes off)
   if not followSystemContrast or existsEnv("RETRO_THEME"): return
+  when defined(macosx) or defined(ios):
+    # (Apple's Increase Contrast -- iOS's Darker Colors --: the look's own colors, firmer, not
+    # another scheme: `moreContrast` as the setting goes on and off, 0.95)
+    let sys = systemPrefs().highContrast
+    if start or sys != contrastSeen:
+      if sys or not start: moreContrast = sys
+      contrastSeen = sys
+      invalidate()
+    return
   let on = contrastFollowed()
   if not (start or on or contrastAsked): return
   if not on and themeIndex() < 0: return           # (a theme of the app's own stays)
@@ -202,7 +221,9 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   let sp = systemPrefs()
   if sp.reduceMotion: setSmoothScrolling(false)
   if sp.reduceTransparency: glassSolid = true
-  if sp.textScale > 1.05: setTextScale(int(sp.textScale * 100 + 0.5))
+  # (the system's text size, smaller too -- iOS's and Android's go both ways --, 0.95)
+  systemText = clamp(int(sp.textScale * 100 + 0.5), 50, 300)
+  if systemText != 100: setTextScale(systemText)
   appLook = look
   if look.len > 0:
     restoreAppearance(loadSettings(look))
@@ -240,6 +261,7 @@ proc appFrameDone*() =
   ## the system is (`followSystemColors`).
   if appLook.len > 0 and lookChanged(): keepLook(appLook)
   followSystemColors()
+  followSystemText()
 
 proc closeApp*() =
   ## `app`'s end: the look kept (`look`), the window closed.

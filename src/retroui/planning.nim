@@ -166,7 +166,7 @@ proc drawCard(r: Rect; c: KanbanCard; selected, focused: bool) =
   text(tx, y, ellipsize(c.title, tw, style(bold = true)), th.fieldText, true)
   y += FontH
   if c.detail.len > 0:
-    text(tx, y, ellipsize(c.detail, tw), th.gray)
+    text(tx, y, ellipsize(c.detail, tw), secondaryText())
     y += FontH
   if c.due.year > 0 or c.who.len > 0:
     y += dp(4)
@@ -206,7 +206,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
   fill(r, th.window)
   if n == 0:
     let s = "No lanes"
-    text(r.x + (r.w - textWidth(s)) div 2, r.y + (r.h - FontH) div 2, s, th.gray)
+    text(r.x + (r.w - textWidth(s)) div 2, r.y + (r.h - FontH) div 2, s, secondaryText())
     ui.lastId = id
     ui.lastRect = r
     return
@@ -401,7 +401,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
       y += chh + cardGap
     if cnt == 0:
       let s = "No cards"
-      text(inner.x + (inner.w - textWidth(s)) div 2, inner.y + dp(12), s, th.gray)
+      text(inner.x + (inner.w - textWidth(s)) div 2, inner.y + dp(12), s, secondaryText())
     popClip()
     # a dragged card over the lane: where it would go
     case dropTarget(lr, kind)
@@ -997,11 +997,11 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     if i == sel:
       box(rect(a - 2, by - 2, max(dp(3), b - a) + 4, bh2 + 4), th.select)
     if labelX < tl.x + tl.w:
-      text(labelX, y + (rowH - FontH) div 2, tasks[i].name, th.gray)
+      text(labelX, y + (rowH - FontH) div 2, tasks[i].name, secondaryText())
   popClip()
   if n == 0:
     let s = "No tasks"
-    text(tl.x + (tl.w - textWidth(s)) div 2, tl.y + dp(12), s, th.gray)
+    text(tl.x + (tl.w - textWidth(s)) div 2, tl.y + dp(12), s, secondaryText())
   # the scroll bars
   if vBar:
     scrollBarFor(id + 21, id + 61, rect(r.x + r.w - SbW, r.y + hdrH, SbW, tl.h), true, sy,
@@ -1260,7 +1260,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
         fill(nr, th.select)
         text(nr.x + dp(4), nr.y, s, th.selectText, true)
       else:
-        text(nr.x + dp(4), nr.y, s, if other: th.gray else: th.text, d.day == 1)
+        text(nr.x + dp(4), nr.y, s, if other: secondaryText() else: th.text, d.day == 1)
       if d == day:
         box(inset(c, 1), if focused: th.select else: th.shadow)
         if focused: box(inset(c, 2), th.select)
@@ -1457,7 +1457,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
       if d == day and focused: box(rect(x, head.y, colW, headH), th.select)
     fill(rect(r.x, adR.y, r.w, adH), mixColor(th.field, th.face, 0.3))
     hline(r.x, adR.y + adH - 1, r.w, th.edge)
-    text(r.x + dp(4), adR.y + dp(2), "all day", th.gray, smallSt())
+    text(r.x + dp(4), adR.y + dp(2), "all day", secondaryText(), smallSt())
     for k in 0 ..< days:
       for j in 0 ..< min(allDay[k].len, adRows):
         let it = allDay[k][j]
@@ -1494,7 +1494,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
         text(b.x + dp(6), b.y + dp(2), it.title, th.fieldText, smallSt(true))
         if b.h > 2 * chipH:
           text(b.x + dp(6), b.y + dp(2) + lineHeight(smallSt()),
-               timeText(it.start) & " - " & timeText(it.finish), th.gray, smallSt())
+               timeText(it.start) & " - " & timeText(it.finish), secondaryText(), smallSt())
         popClip()
     # now: a red line across today
     let tk = tdn - dn0
@@ -1616,7 +1616,7 @@ proc kpiTile*(label, value: string; delta = NaN; deltaNote = "";
   let x = r.x + dp(10)
   let tw = r.w - dp(20)
   var y = r.y + dp(9)
-  text(x, y, ellipsize(label, tw), th.gray)
+  text(x, y, ellipsize(label, tw), secondaryText())
   y += FontH
   let vs = fitted(value, tw, 1.9)
   text(x, y + (lineHeight(big) - lineHeight(vs)), ellipsize(value, tw, vs), th.fieldText, vs)
@@ -1629,10 +1629,10 @@ proc kpiTile*(label, value: string; delta = NaN; deltaNote = "";
     text(x + 2 * a + dp(4), y, pct, c, true)
     if deltaNote.len > 0:
       let nx = x + 2 * a + dp(10) + textWidth(pct, true)
-      text(nx, y, ellipsize(deltaNote, max(0, x + tw - nx)), th.gray)
+      text(nx, y, ellipsize(deltaNote, max(0, x + tw - nx)), secondaryText())
     y += FontH + dp(2)
   elif deltaNote.len > 0:
-    text(x, y, ellipsize(deltaNote, tw), th.gray)
+    text(x, y, ellipsize(deltaNote, tw), secondaryText())
     y += FontH + dp(2)
   if trend.len >= 2:
     trendLine(rect(x, y + dp(3), tw, dp(22)), trend, accent)
@@ -1644,7 +1644,7 @@ proc kpiTile*(label, value: string; delta = NaN; deltaNote = "";
     let b = rect(x, y + dp(5), tw - pw, dp(6))
     fill(b, th.face)
     fill(rect(b.x, b.y, int(float(b.w) * f), b.h), if target >= 1: good() else: accent)
-    text(b.x + b.w + dp(6), y + (dp(16) - lineHeight(smallSt())) div 2, ps, th.gray, smallSt())
+    text(b.x + b.w + dp(6), y + (dp(16) - lineHeight(smallSt())) div 2, ps, secondaryText(), smallSt())
   if accessOn:
     var more = ""
     if hasDelta: more = (if delta >= 0: "+" else: "") & formatFloat(delta * 100, ffDecimal, 1) & "%"
@@ -1676,12 +1676,12 @@ proc statCard*(glyph, label, value: string; detail = ""; color = Color();
   let x = sq.x + s + dp(10)
   let tw = max(10, r.x + r.w - dp(8) - x)
   var y = r.y + dp(8) + (r.h - h) div 2              # (in the middle of a taller tile)
-  text(x, y, ellipsize(label, tw), th.gray)
+  text(x, y, ellipsize(label, tw), secondaryText())
   y += FontH
   let vs = fitted(value, tw, 1.5)
   text(x, y + (lineHeight(big) - lineHeight(vs)), ellipsize(value, tw, vs), th.fieldText, vs)
   y += lineHeight(big)
-  if detail.len > 0: text(x, y, ellipsize(detail, tw), th.gray)
+  if detail.len > 0: text(x, y, ellipsize(detail, tw), secondaryText())
   if accessOn: accessNode(arButton, label & ": " & value, id = id, r = r, help = detail)
   ui.lastId = id
   ui.lastRect = r
@@ -1940,13 +1940,13 @@ proc orgChart*(nodes: var seq[OrgNode]; sel: var int; height = -1;
     text(b.x + (b.w - min(tw, textWidth(nodes[i].name, true))) div 2, b.y + dp(7),
          ellipsize(nodes[i].name, tw, style(bold = true)), th.fieldText, true)
     text(b.x + (b.w - min(tw, textWidth(nodes[i].title))) div 2, b.y + dp(7) + FontH,
-         ellipsize(nodes[i].title, tw), th.gray)
+         ellipsize(nodes[i].title, tw), secondaryText())
     if isSel and focused: dots(inset(b, 3), th.text)
     if L.kids[i].len > 0: foldBox(foldOf(i), not nodes[i].closed)
   popClip()
   if n == 0:
     let s = "Nobody here yet"
-    text(view.x + (view.w - textWidth(s)) div 2, view.y + dp(12), s, th.gray)
+    text(view.x + (view.w - textWidth(s)) div 2, view.y + dp(12), s, secondaryText())
   if vBar:
     scrollBarFor(id + 9, id + 61, rect(r.x + r.w - SbW, r.y, SbW, view.h), true, sy,
                  max(0, cH - view.h), max(FontH, view.h - boxH), FontH)

@@ -37,8 +37,17 @@ const black = color(0, 0, 0)
 proc onDarkWindow(): bool {.inline.} = lumaOfColor(th.window) < 128
 
 proc accentText(): Color =
-  ## (the highlight as the color of text: lighter on a dark window, where it reads dim)
-  if onDarkWindow(): mixColor(accentColor(), white, 0.4) else: accentColor()
+  ## (the highlight as the color of text: lighter on a dark window, where it reads dim -- and
+  ## moved on toward white, or black on a light one, until it reads on both the window and the
+  ## fields, 4.5 to 1: a navigation bar's Back, a chosen tab's label, 0.95)
+  let dark = onDarkWindow()
+  let start = if dark: mixColor(accentColor(), white, 0.4) else: accentColor()
+  let toward = if dark: white else: color(0, 0, 0)
+  result = start
+  var k = 0.0
+  while (contrastOf(result, th.window) < 4.5 or contrastOf(result, th.field) < 4.5) and k < 0.8:
+    k += 0.05
+    result = mixColor(start, toward, k)
 
 proc offIf(enabled: bool): set[AccessState] {.inline.} =
   if enabled: {} else: {asDisabled}
@@ -1054,7 +1063,7 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
   if two:
     let y0 = face.y + (face.h - 2 * FontH - dp(2)) div 2
     text(tx, y0, ellipsize(title, room), th.text, true)
-    text(tx, y0 + FontH + dp(2), ellipsize(detail, room), th.gray)
+    text(tx, y0 + FontH + dp(2), ellipsize(detail, room), secondaryText())
   else:
     text(tx, face.y + (face.h - FontH) div 2, ellipsize(title, room), th.text)
   hline(tx, r.y + r.h - 1, r.x + r.w - tx, mixColor(th.window, th.text, 0.14))
@@ -1567,7 +1576,7 @@ proc sideMenuHeader*(title: string) =
     text(r.x + dp(12), r.y + (h - lineHeight(st)) div 2 + 1, tr(title), withAlpha(black, 120), st)
     text(r.x + dp(12), r.y + (h - lineHeight(st)) div 2, tr(title), color(196, 198, 202), st)
   else:
-    text(r.x + dp(12), r.y + h - lineHeight(st) - dp(2), tr(title).toUpper, th.gray, st)
+    text(r.x + dp(12), r.y + h - lineHeight(st) - dp(2), tr(title).toUpper, secondaryText(), st)
   if accessOn: accessNode(arHeading, title, r = r)
 
 proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; enabled = true;
@@ -1699,13 +1708,13 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
            glyphs[i], ink, gs)
     if i < badges.len and badges[i].len > 0:
       let b = badges[i]
-      let bs = style(bold = true, size = 0.72)
+      let bs = style(bold = true, size = smallText(0.72))
       let bw = if b == "•": dp(8) else: max(dp(16), textWidth(b, bs) + dp(8))
       let bh = if b == "•": dp(8) else: dp(16)
       let br = rect(pill.x + pill.w - bw div 2 - dp(8), pill.y - dp(2), bw, bh)
       roundRect(br, float(bh div 2), color(220, 40, 40), smooth = false)
       if b != "•": text(br.x + (bw - textWidth(b, bs)) div 2, br.y + (bh - lineHeight(bs)) div 2, b, white, bs)
-    let st = style(bold = on, size = 0.82)
+    let st = style(bold = on, size = smallText(0.82))
     let t = ellipsize(tr(lab), rw - dp(6), st)
     text(ir.x + (rw - textWidth(t, st)) div 2, pill.y + pill.h + dp(4), t,
          if glossLook() or flat: ink elif on: th.text else: th.gray, st)
@@ -1882,7 +1891,7 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
   if header.len > 0:
     let gloss = glossLook()
     let st = if gloss: style(bold = true, size = 1.05)
-             elif glassLook(): style(bold = true, size = 0.8)
+             elif glassLook(): style(bold = true, size = smallText(0.8))
              else: style(bold = true, size = 0.9)
     # (the earlier Glass's headers in capitals; the glass effect's, as written: title case)
     let t = if glassLook() and not gloss and not glassFx(): tr(header).toUpper
@@ -1893,7 +1902,7 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
     if gloss:
       if not onDarkWindow(): text(tx, ty + 1, t, withAlpha(white, 204), st)
       text(tx, ty, t, if onDarkWindow(): color(196, 200, 210) else: glossTint(color(76, 86, 108)), st)
-    else: text(tx, ty, t, if glassLook(): th.gray else: th.text, st)
+    else: text(tx, ty, t, if glassLook(): secondaryText() else: th.text, st)
     if accessOn: accessNode(arHeading, header, r = hr)
   let id = idOf("tablegroup:" & $tableNo.n & ":" & header)
   let st = state(id)
@@ -1952,7 +1961,7 @@ proc endTableGroup*() =
       if gloss:
         if not onDarkWindow(): text(tx, lr.y + 1, ln, withAlpha(white, 204))
         text(tx, lr.y, ln, if onDarkWindow(): color(176, 180, 190) else: glossTint(color(76, 86, 108)))
-      else: text(tx, lr.y, ln, th.gray)
+      else: text(tx, lr.y, ln, secondaryText())
 
 template tableGroup*(header, footer: string; body: untyped) =
   ## Rows (`tableRow`, `tableSwitch`, `tableButton`) in a group, as a phone's settings show
@@ -2694,7 +2703,7 @@ proc settingLink*(title: string; detail = ""; glyph = nfChevronRight;
     rowChevron(r.x + r.w - pad - dp(4), r.y + r.h div 2,
                if c.lit: white elif glossLook(): color(123, 123, 123) else: th.gray)
   else:
-    text(c.ctl.x + c.ctl.w - gw, r.y + (r.h - FontH) div 2, glyph, if c.lit: white else: th.gray)
+    text(c.ctl.x + c.ctl.w - gw, r.y + (r.h - FontH) div 2, glyph, if c.lit: white else: secondaryText())
   if c.hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arButton, title, id = id, r = r, states = accessOff(enabled), help = tr(detail))
@@ -2889,7 +2898,7 @@ proc appearanceRows(): bool =
         result = true
     if uiFont() == ufSystem and not systemFontRead() and not systemFontOff:
       # (where the system gives no font to read -- a web page --: said, not hidden)
-      label("This system's font can't be read here: Suhar App is used.", color = th.gray)
+      label("This system's font can't be read here: Suhar App is used.", color = secondaryText())
     case settingButtons("Another font", ["Installed...", "From a File..."],
                         if uiFont() == ufFile: fontLabelOf(uiFontPath) else: "")
     of 1:
@@ -2940,6 +2949,11 @@ proc appearanceRows(): bool =
       if settingToggle("Smooth scrolling", smooth,
                        "Lists and pages glide; a flicked finger keeps them moving"):
         setSmoothScrolling(smooth)
+        result = true
+      # (the look's own colors, firmer: what Apple's Increase Contrast asks -- 0.95)
+      if settingToggle("More contrast", moreContrast,
+                       "Stronger edges round fields and cards; secondary words darker"):
+        invalidate()
         result = true
       if phoneLook():
         var fades = fadeScrolling
@@ -3037,7 +3051,7 @@ proc cardShelf*(cards: openArray[ShelfCard]; key: string; side = 0;
     if hit.down: roundRect(pic, float(dp(10)), withAlpha(black, 50))     # (pressed: darker)
     if hit.focused: focusDots(inset(pic, 2))
     text(cx, r.y + w + dp(6), ellipsize(c.title, w, style(bold = true)), th.text, style(bold = true))
-    if c.subtitle.len > 0: text(cx, r.y + w + dp(6) + lh, ellipsize(c.subtitle, w), th.gray)
+    if c.subtitle.len > 0: text(cx, r.y + w + dp(6) + lh, ellipsize(c.subtitle, w), secondaryText())
     if accessOn: accessNode(arButton, c.title, id = id + 7 + Id(i), r = pic)
     if hit.clicked and not scrollCaught(): result = i
   popClip()
@@ -3189,7 +3203,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
     return
   let slot = (inner.x + inner.w - x0) div actions.len
   let gst = style(size = 1.3)
-  let lst = style(size = 0.78, bold = gloss)
+  let lst = style(size = smallText(0.78), bold = gloss)
   for i, (glyph, label) in actions:
     let cell = rect(x0 + slot * i, inner.y, slot, h)
     let aid = idOf("actionbar:" & $i & ":" & label)
@@ -3400,7 +3414,7 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
   for l in lines: tw = max(tw, textWidth(l))
   let bw = tw + 2 * padX
   let bh = max(lines.len, 1) * FontH + 2 * padY + dp(2)
-  let small = style(bold = gloss, size = 0.8)
+  let small = style(bold = gloss, size = smallText(0.8))
   let timeH = if time.len > 0: lineHeight(small) + dp(2) else: 0
   let cell = place(0, bh + timeH, fill = true)
   let b = if mine: rect(cell.x + cell.w - tail - bw, cell.y, bw, bh) else: rect(cell.x + tail, cell.y, bw, bh)
@@ -3592,7 +3606,7 @@ proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap 
     text(ic.x + (d - gw) div 2, ic.y + (d - lineHeight(gs)) div 2, glyph,
          if tint.a != 0: tint else: th.text, gs)
   if badge.len > 0:
-    let bst = style(bold = true, size = 0.8)
+    let bst = style(bold = true, size = smallText(0.8))
     let bh = lineHeight(bst) + dp(4)
     let bw2 = max(bh, textWidth(badge, bst) + dp(10))
     let br = rect(ic.x + ic.w - bw2 + dp(8), ic.y - dp(6), bw2, bh)
@@ -3851,14 +3865,14 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
     let rad = float(h) / 2
     roundRect(r, rad, mixColor(th.window, th.text, if onDarkWindow(): 0.16 else: 0.08))
     if fade > 0:
-      text(tx, ty, label, withAlpha(th.gray, int(255 * fade)), tst)
+      text(tx, ty, label, withAlpha(secondaryText(), int(255 * fade)), tst)
     let kc = if enabled: accentColor() else: th.gray
     roundRect(knob, float(kh) / 2, kc)
     slideArrow(knob, accentInk())
   else:
     fill(r, th.shadow)
     box(r, th.frame)
-    if fade > 0: text(tx, ty, label, if fade > 0.5: th.text else: th.gray, tst)
+    if fade > 0: text(tx, ty, label, if fade > 0.5: th.text else: secondaryText(), tst)
     buttonFace(knob, st.grab >= 0)
     slideArrow(knob, th.text)
   if hit.focused: focusDots(inset(r, 2))
@@ -4632,11 +4646,11 @@ proc phoneAbout(open: var bool; a: AboutShown) =
     y += lineHeight(big)
     if a.version.len > 0:
       let v = tr("Version ") & a.version
-      text(hr.x + (hr.w - textWidth(v)) div 2, y, v, th.gray)
+      text(hr.x + (hr.w - textWidth(v)) div 2, y, v, secondaryText())
     y += FontH + dp(2)
     if a.tagline.len > 0:
       let t = ellipsize(tr(a.tagline), hr.w - dp(16))
-      text(hr.x + (hr.w - textWidth(t)) div 2, y, t, th.gray)
+      text(hr.x + (hr.w - textWidth(t)) div 2, y, t, secondaryText())
     if accessOn:
       accessNode(arHeading, a.app & (if a.version.len > 0: " " & a.version else: ""), id = 0, r = hr,
                  help = a.tagline)

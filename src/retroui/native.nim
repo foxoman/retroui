@@ -905,6 +905,20 @@ type
     textScale*: float     ## text this much larger (1: as it is)
 
 var prefsCache: tuple[at: float; v: SystemPrefs] = (-100.0, SystemPrefs(textScale: 1.0))
+
+proc contentSizeScale*(category: string): float =
+  ## iOS's text size -- a `UIContentSizeCategory`, "UICTContentSizeCategoryL" -- as the kit's text
+  ## scale: the size of iOS's body text at it (14 to 53 points) over the kit's phone text (15),
+  ## so an iPhone's text is as big as its own apps' at the size the person chose -- 17 at the
+  ## standard size (0.95). 1 for a name it doesn't know.
+  const body = [("XS", 14.0), ("S", 15.0), ("M", 16.0), ("L", 17.0), ("XL", 19.0),
+                ("XXL", 21.0), ("XXXL", 23.0), ("AccessibilityM", 28.0), ("AccessibilityL", 33.0),
+                ("AccessibilityXL", 40.0), ("AccessibilityXXL", 47.0), ("AccessibilityXXXL", 53.0)]
+  const prefix = "UICTContentSizeCategory"
+  let k = if category.startsWith(prefix): category[prefix.len .. ^1] else: category
+  for (n, pt) in body:
+    if n == k: return pt / 15.0
+  1.0
 when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm) or androidApp):
   var prefsAsk: Process
 
@@ -957,6 +971,10 @@ proc askedPrefs(): SystemPrefs =
         p.reduceMotion = UIAccessibilityIsReduceMotionEnabled()
         p.highContrast = UIAccessibilityDarkerSystemColorsEnabled()
         p.reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled()
+        # (the text size the person chose in Settings -- Dynamic Type --, 0.95)
+        let uiApp = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
+        if uiApp != nil:
+          p.textScale = contentSizeScale(toNim(objcSend(ObjcId, uiApp, "preferredContentSizeCategory")))
       elif defined(macosx):
         autoreleasePool:
           let ws = objcSend(ObjcId, objcClass("NSWorkspace"), "sharedWorkspace")

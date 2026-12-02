@@ -101,7 +101,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
     fieldFrame(r, enabled)
     let glass = retroOr(pxSearch, nfSearch)
     let gw = textWidth(glass)
-    text(r.x + (iw - gw) div 2, r.y + (r.h - FontH) div 2, glass, th.gray)
+    text(r.x + (iw - gw) div 2, r.y + (r.h - FontH) div 2, glass, secondaryText())
   # (Glass: the text's box inside the field's hairline, not over it)
   # (its text's box ends where the capsule's round end begins: its face is a rectangle)
   let er = if gl: rect(r.x + iw - 3, r.y + 1,
@@ -113,7 +113,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   elif glossLook(): glossTopShade(inset(r, 1), float(r.h) / 2 - 1, [87, 41, 15])
   if s.len == 0:
     pushClip(inset(er, 1))
-    text(er.x + 3, r.y + (r.h - FontH) div 2, tr(placeholder), th.gray)
+    text(er.x + 3, r.y + (r.h - FontH) div 2, tr(placeholder), secondaryText())
     popClip()
   if cw > 0:
     let cr = rect(r.x + r.w - cw, r.y, cw, r.h)
@@ -134,9 +134,10 @@ proc quietInk*(bg = Color()): Color =
   ## read clearly on `bg` (the window when not given): the text's color moved toward `bg` only
   ## as far as 4.5 to 1 allows.
   let bg = if bg.a == 0: ui.theme.window else: bg
+  let goal = if moreContrast: 7.0 else: 4.5      # (more contrast asked: 7 to 1, 0.95)
   var k = 0.55
   result = mixColor(ui.theme.text, bg, k)
-  while contrastOf(result, bg) < 4.5 and k > 0:
+  while contrastOf(result, bg) < goal and k > 0:
     k -= 0.05
     result = mixColor(ui.theme.text, bg, max(0.0, k))
 
@@ -236,7 +237,7 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   result = editAt(id, s, er, false, password and not shown, enabled, frameless = true)
   if hint.len > 0 and s.len == 0:
     pushClip(er)
-    text(tx, fr.y + (fr.h - FontH) div 2, tr(hint), ui.theme.gray)
+    text(tx, fr.y + (fr.h - FontH) div 2, tr(hint), secondaryText())
     popClip()
   if password:
     let eye = rect(fr.x + fr.w - tw, fr.y, tw, fr.h)
@@ -1927,7 +1928,7 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
     text(r.x + (r.w - textWidth(line)) div 2, y, line, th.text)
     y += FontH
   for line in more:
-    text(r.x + (r.w - textWidth(line)) div 2, y, line, th.gray)
+    text(r.x + (r.w - textWidth(line)) div 2, y, line, secondaryText())
     y += FontH
 
 proc busyState*(msg: string; h = -1) =
@@ -1938,7 +1939,7 @@ proc busyState*(msg: string; h = -1) =
   let d = FontH * 2
   drawSpinner(r.x + r.w div 2, r.y + r.h div 2 - d div 2, d)
   let line = ellipsize(tr(msg), r.w - dp(16))
-  text(r.x + (r.w - textWidth(line)) div 2, r.y + r.h div 2 + d div 2 + dp(6), line, th.gray)
+  text(r.x + (r.w - textWidth(line)) div 2, r.y + r.h div 2 + d div 2 + dp(6), line, secondaryText())
 
 proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
                 bottom = high(int)): int =
@@ -1951,7 +1952,7 @@ proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
   var y = y
   for (k, v) in facts:
     if y + FontH > bottom: break
-    text(x, y, tr(k) & ":", th.gray)
+    text(x, y, tr(k) & ":", secondaryText())
     var vy = y
     # a label too long for the label column (a narrow card): the value
     # goes under it
@@ -2220,7 +2221,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
   ## Call it before the content (like `statusbar`). True when `sel` changed.
   ## While the on-screen keyboard is up it is left out, as phone apps leave it (`keyboardUp`).
   if items.len == 0 or keyboardUp(): return
-  let st = style(size = 0.8)
+  let st = style(size = smallText(0.8))
   # (the bottom-most bar also covers the system's gesture area)
   let below = if ui.bottom >= ui.h - ui.safe.bottom: ui.h - ui.bottom else: 0
   let glass = modernGlass()
@@ -2439,7 +2440,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       # (a round button of its own, or the bar shrunk to it: its glyph alone)
       text(gx, cell.y + (cell.h - lineHeight(gst)) div 2, glyph, c, gst)
     elif floating:
-      let lst = style(size = 0.78, bold = true)
+      let lst = style(size = smallText(0.78), bold = true)
       let gy = cell.y + (cell.h - lineHeight(gst) - lineHeight(lst)) div 2
       if darkGloss and i == sel: text(gx, gy - 1, glyph, withAlpha(color(0, 0, 0), 90), gst)
       text(gx, gy, glyph, c, gst)
@@ -2447,18 +2448,18 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + lineHeight(gst), l, lc, lst)
     else:
       text(gx, cell.y + dp(5), glyph, c, gst)
-      let lst = if flat and on: style(size = 0.8, bold = true) else: st   # (Harmony: chosen, bold)
+      let lst = if flat and on: style(size = smallText(0.8), bold = true) else: st   # (Harmony: chosen, bold)
       let l = ellipsize(label, slot - dp(4), lst)
       text(cell.x + (cell.w - textWidth(l, lst)) div 2,
            cell.y + dp(6) + lineHeight(gst), l, lc, lst)
     if i < navBadges.len and navBadges[i].len > 0:
       # (its badge: a red capsule, white bold digits, at the glyph's top right)
-      let bst = style(size = 0.72, bold = true)
+      let bst = style(size = smallText(0.72), bold = true)
       let bt = navBadges[i]
       let bh = lineHeight(bst) + dp(2)
       let bw = max(bh, textWidth(bt, bst) + dp(10))
       let gTop = if gloss: r.y + max(dp(3), (h - lineHeight(gst) - lineHeight(lst)) div 2)
-                 elif floating: cell.y + (cell.h - lineHeight(gst) - lineHeight(style(size = 0.78, bold = true))) div 2
+                 elif floating: cell.y + (cell.h - lineHeight(gst) - lineHeight(style(size = smallText(0.78), bold = true))) div 2
                  else: cell.y + dp(5)
       let br = rect(min(gx + textWidth(glyph, gst) - dp(6), cell.x + cell.w - bw - dp(2)), gTop - dp(3), bw, bh)
       roundRect(inset(br, -1), float(bh) / 2 + 1, if gloss: color(255, 255, 255) else: th.window)

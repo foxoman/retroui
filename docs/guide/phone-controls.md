@@ -1235,9 +1235,9 @@ A one-time code's boxes (0.93): each character typed fills the next box, Backspa
 |---|---|
 | ![codeInput: Glass](../controls/codeinput-glass.png) | ![codeInput: Harmony](../controls/codeinput-harmony.png) |
 
-| Classic |
-|---|
-| ![codeInput: Classic](../controls/codeinput-classic.png) |
+| Gloss | Classic |
+|---|---|
+| ![codeInput: Gloss](../controls/codeinput-gloss.png) | ![codeInput: Classic](../controls/codeinput-classic.png) |
 
 ```nim
 var otp = "472"
@@ -1265,9 +1265,9 @@ A place to drop files (0.93): a box of dashes, an arrow going up in it, what to 
 |---|---|
 | ![dropZone: Glass](../controls/dropzone-glass.png) | ![dropZone: Glass, dark](../controls/dropzone-glass-dark.png) |
 
-| Classic |
-|---|
-| ![dropZone: Classic](../controls/dropzone-classic.png) |
+| Gloss | Classic |
+|---|---|
+| ![dropZone: Gloss](../controls/dropzone-gloss.png) | ![dropZone: Classic](../controls/dropzone-classic.png) |
 
 ```nim
 discard
@@ -1332,9 +1332,9 @@ What is wrong with a field, said where it is (0.94). `inputField(check = ...)` s
 |---|---|
 | ![A form's checks: checkFields: Glass](../controls/formchecks-glass.png) | ![A form's checks: checkFields: Harmony, dark](../controls/formchecks-harmony-dark.png) |
 
-| Classic |
-|---|
-| ![A form's checks: checkFields: Classic](../controls/formchecks-classic.png) |
+| Gloss | Classic |
+|---|---|
+| ![A form's checks: checkFields: Gloss](../controls/formchecks-gloss.png) | ![A form's checks: checkFields: Classic](../controls/formchecks-classic.png) |
 
 ```nim
 var chkName = ""
@@ -1364,15 +1364,19 @@ too -- the form's Save pressed (0.94): its errors in their places, the rest kept
 
 ## A press, shadows in layers, digits as wide: the newer looks' feel
 
-What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.
+What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94; Gloss's press and rim light 0.95). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`; Gloss's too). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.
 
 | Glass | Glass, dark |
 |---|---|
 | ![A press, shadows in layers, digits as wide: the newer looks' feel: Glass](../controls/feel-glass.png) | ![A press, shadows in layers, digits as wide: the newer looks' feel: Glass, dark](../controls/feel-glass-dark.png) |
 
-| Harmony |
+| Harmony | Gloss |
+|---|---|
+| ![A press, shadows in layers, digits as wide: the newer looks' feel: Harmony](../controls/feel-harmony.png) | ![A press, shadows in layers, digits as wide: the newer looks' feel: Gloss](../controls/feel-gloss.png) |
+
+| Gloss, dark |
 |---|
-| ![A press, shadows in layers, digits as wide: the newer looks' feel: Harmony](../controls/feel-harmony.png) |
+| ![A press, shadows in layers, digits as wide: the newer looks' feel: Gloss, dark](../controls/feel-gloss-dark.png) |
 
 ```nim
 var feelCount = 12
@@ -1405,16 +1409,16 @@ past an opaque surface; `ink`: their color (black; on a dark window always black
 proc rimLight*(r: Rect; radius: float)
 ```
 
-Glass, with a mouse: a light along a card's rim where the pointer is near it -- brightest
-by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not with a
-finger (no hover), not in Harmony (flat) or Gloss.
+Glass and Gloss, with a mouse: a light along a card's rim where the pointer is near it --
+brightest by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not
+with a finger (no hover), not in Harmony (flat).
 
 ```nim
 proc pressShape*(r: Rect; pressed: bool): Rect
 ```
 
-A control pressed in the newer looks: a little smaller -- 96% --, as a pressed thing feels;
-as it is with less movement asked, and in Gloss and the 3.1 look (0.94).
+A control pressed in the newer looks -- Glass, Gloss, Harmony --: a little smaller -- 96% --,
+as a pressed thing feels; as it is with less movement asked, and in the 3.1 look (0.94).
 
 ```nim
 proc pressLight*(r: Rect; radius: float; onLight = true)
@@ -1422,8 +1426,8 @@ proc pressLight*(r: Rect; radius: float; onLight = true)
 
 The newer looks' press, on the control drawn last (`ui.lastId`) -- a soft light where the
 finger or the pointer came down, held while it is down, and on letting go a wave of it out
-to the control's edge, as glass pressed would (0.94). The keys' press starts in its middle.
-Less movement asked: the light alone, no wave. Gloss and the 3.1 look have their own.
+to the control's edge, as glass pressed would (0.94; Gloss's too). The keys' press starts in
+its middle. Less movement asked: the light alone, no wave. The 3.1 look sinks its buttons.
 
 ```nim
 proc motionFor*(k: MotionKind; leaving = false): int
@@ -1462,6 +1466,51 @@ A faint line just inside a picture (0.94), in the phone looks: black at a tenth 
 window, white at a tenth on a dark one -- so a photo's pale sky or dark night keeps its edge
 on a page of its own color. The kit's pictures have it (`pictureBox`, the file views'
 thumbnails); one an app draws itself gets it from here. The 3.1 look frames its pictures.
+
+## Words that read: secondaryText, goodInk, More contrast
+
+Secondary words -- a detail under a title, a date, a count, a hint -- in `secondaryText()`: the text's color moved toward the window only as far as 4.5 to 1 allows, on the window and the fields, in every scheme (0.95); `Theme.gray` is for what can't be used now. Green words in `goodInk()`, readable on the scheme's fields. Small words in `style(size = smallText(0.75))`: never under 10 points on a desktop, 11 with a finger. `moreContrast` -- More contrast in Appearance, and what a Mac's Increase Contrast and iOS's Darker Colors give -- keeps the look and firms it: secondary words at 7 to 1, the edges round fields and cards stronger.
+
+| Glass | Gloss |
+|---|---|
+| ![Words that read: secondaryText, goodInk, More contrast: Glass](../controls/readable-glass.png) | ![Words that read: secondaryText, goodInk, More contrast: Gloss](../controls/readable-gloss.png) |
+
+| Glass, more contrast | Harmony, dark |
+|---|---|
+| ![Words that read: secondaryText, goodInk, More contrast: Glass, more contrast](../controls/readable-glass-more-contrast.png) | ![Words that read: secondaryText, goodInk, More contrast: Harmony, dark](../controls/readable-harmony-dark.png) |
+
+| Classic |
+|---|
+| ![Words that read: secondaryText, goodInk, More contrast: Classic](../controls/readable-classic.png) |
+
+```nim
+var rdHint = ""
+
+label("Invoice 1042", bold = true)
+label("Due 12 December -- 3 items", color = secondaryText())
+label("Paid", color = goodInk(), bold = true)
+edit(rdHint, hint = "Search the invoices")
+text(ui.lastRect.x, ui.lastRect.y + ui.lastRect.h + dp(6),
+     "Updated a minute ago", secondaryText(), style(size = smallText(0.75)))
+```
+
+**API**
+
+```nim
+proc secondaryText*(): Color
+```
+
+The color of secondary words -- a detail under a title, a date, a count, a hint in an empty
+box, an axis's name --: the text's moved toward the window only as far as reading allows,
+4.5 to 1 on both the window and the fields (7 with `moreContrast`), in every scheme (0.95).
+The grayed text (`Theme.gray`) is for what can't be used now.
+
+```nim
+proc goodInk*(): Color
+```
+
+The scheme's green as words -- "Paid", "Saved", a figure gone up --: darker on a light
+field, lighter on a dark one, until it reads there (4.5 to 1), 0.95.
 
 ## searchBar
 

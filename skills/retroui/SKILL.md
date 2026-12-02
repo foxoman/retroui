@@ -930,7 +930,7 @@ costs what its visible rows cost.
   screen in the newer looks every scroll bar is a thin line over the content (`overlayBars`);
   `scrollBarFor(..., overlay = false)` keeps the bar where a finger doesn't move the view. On Android and iOS Glass and Gloss
   are the phone's (`phoneLook()`): touch sizes on a tablet, dialogs as pages; and the look's own
-  colors follow the system's dark theme (`systemColors`, on there by default;
+  colors follow the system's dark theme (`systemColors`, on there and on a Mac by default;
   `followSystemColors()` runs in `appFrameDone`) -- don't fix a phone app to a light scheme.
   The default look is Classic on computers and the web, Gloss on Android and iOS (set
   `uiLook` before the app starts for a look of the app's own). In Gloss a scheme not of its

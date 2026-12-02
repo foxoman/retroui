@@ -1146,7 +1146,7 @@ proc accessState(m: FolderModel; h: int) =
     drawLabel(r.x + (r.w - textWidth(line, true)) div 2, y, line, th.text, bold = true)
     y += FontH
   for line in more:
-    text(r.x + (r.w - textWidth(line)) div 2, y, line, th.gray)
+    text(r.x + (r.w - textWidth(line)) div 2, y, line, secondaryText())
     y += FontH
   y += dp(10)
   let label = if m.askedAt != 0: "Ask &again" else: "&Allow access"
@@ -1300,7 +1300,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
         let cw = textWidth(cnt)
         text(hr.x + dp(6), hr.y + (hr.h - FontH) div 2,
              ellipsize(nm, hr.w - cw - sortW - dp(18)), if ci == curCol: th.select else: th.text, true)
-        text(hr.x + hr.w - sortW - cw - dp(6), hr.y + (hr.h - FontH) div 2, cnt, th.gray)
+        text(hr.x + hr.w - sortW - cw - dp(6), hr.y + (hr.h - FontH) div 2, cnt, secondaryText())
         let sr = rect(hr.x + hr.w - sortW - dp(2), hr.y + dp(2), sortW, hr.h - dp(4))
         let sid = idOf(k & ":sort:" & dir)
         let sh = interact(sid, sr, focusable = false)
@@ -1330,7 +1330,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
           state(sid).scrollY = max(0, y)
         beginScroll(listH, scrollKey)
         if mm.items.len == 0:
-          label(if mm.loading: "..." else: "(empty)", color = th.gray)
+          label(if mm.loading: "..." else: "(empty)", color = secondaryText())
         # only the rows in view are made (a folder of 50 000 files scrolls as one of 50)
         let y0 = beginCell(0, true).y
         let clip = clipRect()
@@ -1393,7 +1393,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
         if lastVis < mm.items.high: discard place(available(), (mm.items.high - lastVis) * pitch - Gap)
         endScroll()
         if accessOn: accessEnd()
-        label(countsText(mm.items), color = th.gray)
+        label(countsText(mm.items), color = secondaryText())
   discard popFrame()
   endClipped()
   popClip()
@@ -1880,7 +1880,7 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
     y += FontH
   let kind = if one: kindText(f) elif n > 1: "" else: tr("File folder")
   if kind.len > 0:
-    text(x, y, kind, th.gray)
+    text(x, y, kind, secondaryText())
     y += FontH
   y += dp(4)
   hline(x, y, w, th.face)
@@ -2067,7 +2067,7 @@ proc quickLook*(m: FolderModel; open: var bool;
     let own = not it.isDir and not it.special and not it.offline and viewer != nil
     if own and viewer(it, h - ItemH - dp(8)):
       row:
-        label(kindText(it) & "  " & sizeText(it.size) & "  " & dateText(it.modified), color = th.gray)
+        label(kindText(it) & "  " & sizeText(it.size) & "  " & dateText(it.modified), color = secondaryText())
         spring()
         if button("&Open", w = dp(80)):
           result.open = true
@@ -2083,7 +2083,7 @@ proc quickLook*(m: FolderModel; open: var bool;
         image(r.x + (r.w - dp(48)) div 2, r.y + (r.h - dp(48)) div 2, fileIcon(it, dp(48)))
         wakeIn(30)
       row:
-        label(kindText(it) & "  " & sizeText(it.size) & "  " & dateText(it.modified), color = th.gray)
+        label(kindText(it) & "  " & sizeText(it.size) & "  " & dateText(it.modified), color = secondaryText())
         spring()
         if button("&Open", w = dp(80)):
           result.open = true
@@ -2093,7 +2093,7 @@ proc quickLook*(m: FolderModel; open: var bool;
           result.item = it
     else:
       result = filePreview([it], m.dir, m.stats, buttons = true, height = h)
-    label(tr("Left and Right: the one before or after it. Space: close."), color = ui.theme.gray)
+    label(tr("Left and Right: the one before or after it. Space: close."), color = secondaryText())
 
 # ---- the folder tree -----------------------------------------------------------------------
 
@@ -2741,7 +2741,7 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
       image(fileIcon(f, dp(40)))
       col:
         label(if n > 1: countText(n, "item") else: f.name, bold = true)
-        label(if n > 1: "Several kinds" else: kindText(f), color = th.gray)
+        label(if n > 1: "Several kinds" else: kindText(f), color = secondaryText())
     separator()
     form(0):
       field "Location:": label f.path.parentDir
@@ -2771,7 +2771,7 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
       separator()
       if props.sums == nil:
         row:
-          label("Checksums: CRC-32, MD5, SHA-1, SHA-256, SHA-512", color = th.gray)
+          label("Checksums: CRC-32, MD5, SHA-1, SHA-256, SHA-512", color = secondaryText())
           spring()
           if button("&Work Out"):
             props.sums = newFileHashJob(f.path, {hkCrc32, hkMd5, hkSha1, hkSha256, hkSha512})
@@ -2787,7 +2787,7 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
               props.sums = nil
           progress(props.sums.progressOf)
         elif props.sums.error.len > 0:
-          label(tr("The checksums could not be worked out: ") & props.sums.error, color = th.gray)
+          label(tr("The checksums could not be worked out: ") & props.sums.error, color = secondaryText())
         else:
           if props.sumTexts[hkSha256].len == 0: props.sumTexts = props.sums.results
           let want = hashKindsOf(props.compare)
@@ -2804,8 +2804,8 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
             var same = false
             for k in want:
               if sameHash(props.compare, props.sums.results[k]): same = true
-            if same: label(tr("The same: this is that file."), color = goodColor(), bold = true)
-            elif want == {}: label(tr("That is not a checksum."), color = th.gray)
+            if same: label(tr("The same: this is that file."), color = goodInk(), bold = true)
+            elif want == {}: label(tr("That is not a checksum."), color = secondaryText())
             else: label(tr("Not the same: this is not that file, or it changed."), color = badColor(),
                         bold = true)
     row:
@@ -2874,7 +2874,7 @@ proc storageDialog*() =
   dialog(storageAsk.open, "Access to your files", 460):
     paragraph(storageAsk.why)
     paragraph("Android asks once: turn on \"Allow access to manage all files\" for " & storageAsk.app &
-              ", then come back.", color = th.gray)
+              ", then come back.", color = secondaryText())
     row:
       spring()
       if button("&Allow...", isDefault = true):
@@ -2997,7 +2997,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
       if not has:
         row:
           label("Your folders -- Pictures, Download, Documents -- need Android's permission.",
-                color = th.gray)
+                color = secondaryText())
           if button("&Allow..."): requestStorageAccess()
     let compactPv = showPreview and isCompact()
     let listH = if isCompact(): max(dp(160), ui.h - dp(250) - (if compactPv: dp(120) else: 0))
@@ -3021,7 +3021,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
     if mode == fmFolder:
       let f = m.current
       label("Folder: " & ellipsize(if f.isDir and f.name.len > 0: f.path else: m.dir, available() - dp(60)),
-            color = th.gray)
+            color = secondaryText())
       if picker.msg.len > 0: label picker.msg, color = color(192, 0, 0)
       case buttonRow(["Choose", "Cancel"])
       of 1:
@@ -3075,7 +3075,7 @@ proc placeTile(name, path, glyph: string; tint: Color): bool =
     usageBar(used, sp.total, w = w)
     discard popFrame()
     text(x, r.y + dp(14) + FontH + dp(8), ellipsize(sizeText(sp.free) & " free of " &
-         sizeText(sp.total), w), th.gray)
+         sizeText(sp.total), w), secondaryText())
   if dropTarget(r, "files") == dsOver: dropHighlight(r)
   if accessOn:
     accessNode(arButton, name, id = id, r = r,
@@ -3155,7 +3155,7 @@ proc trashList*(t: TrashList; height = -1): TrashEvent =
       if n > 0: errors.add countText(n, "item") & " could not be deleted."
       result.changed = true
     spring()
-    label countText(t.items.len, "item"), color = th.gray
+    label countText(t.items.len, "item"), color = secondaryText()
   if t.items.len == 0:
     emptyState(retroOr(pxTrash, nfTrash), "The trash is empty.", if height < 0: remainingH() else: height)
   else:

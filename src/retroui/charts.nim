@@ -632,7 +632,7 @@ proc centerText(cx, y: int; s: string; c: Color; st = TextStyle()) =
 
 proc noData(r: Rect) =
   let s = "No data"
-  centerText(r.x + r.w div 2, r.y + (r.h - FontH) div 2, s, th.gray)
+  centerText(r.x + r.w div 2, r.y + (r.h - FontH) div 2, s, secondaryText())
 
 type Axis = object
   lo, hi, step: float
@@ -912,9 +912,9 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
       labs.add o.totalLabel
     catLabels(labs, nn, plot, float(plot.w) / float(nn))
   if o.xTitle.len > 0:
-    centerText(plot.x + plot.w div 2, area.y + area.h - FontH, o.xTitle, th.gray)
+    centerText(plot.x + plot.w div 2, area.y + area.h - FontH, o.xTitle, secondaryText())
   if o.yTitle.len > 0 and not horiz:
-    text(area.x, area.y - FontH div 2 + 1, o.yTitle, th.gray)
+    text(area.x, area.y - FontH div 2 + 1, o.yTitle, secondaryText())
   pushClip(rect(plot.x - dp(8), area.y, plot.w + dp(16), plot.y + plot.h + dp(9) - area.y))
   let nn = if totalBar: n + 1 else: n
   let slot = (if horiz: plot.h.float else: plot.w.float) / float(nn)
@@ -1235,7 +1235,7 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
     let th1 = lineHeight(big)
     text(int(cx) - tw div 2, int(cy) - th1 div 2 - FontH div 2 + 1, t, th.fieldText, big)
     let cap = fitText(if s.name.len > 0: s.name else: "Total", int(r0 * 1.6))
-    centerText(int(cx), int(cy) + th1 div 2 - FontH div 2 + 1, cap, th.gray)
+    centerText(int(cx), int(cy) + th1 div 2 - FontH div 2 + 1, cap, secondaryText())
 
 proc pieTarget(px, py: int): int =
   ## The slice at the point, -1 if none.
@@ -1304,8 +1304,8 @@ proc scatterChart(kind: ChartKind; ser: openArray[Series]; o: ChartOpts; area: R
   yAxis(yA, plot, o.format, false, o.grid)
   xAxis(xA, plot, NumFormat(), o.grid)
   if o.xTitle.len > 0:
-    centerText(plot.x + plot.w div 2, area.y + area.h - FontH, o.xTitle, th.gray)
-  if o.yTitle.len > 0: text(area.x, area.y - FontH div 2 + 1, o.yTitle, th.gray)
+    centerText(plot.x + plot.w div 2, area.y + area.h - FontH, o.xTitle, secondaryText())
+  if o.yTitle.len > 0: text(area.x, area.y - FontH div 2 + 1, o.yTitle, secondaryText())
   hline(plot.x, plot.y + plot.h, plot.w, th.fieldText)
   vline(plot.x, plot.y, plot.h + 1, th.fieldText)
   pushClip(rect(plot.x + 1, area.y, plot.w + dp(10), plot.y + plot.h - area.y))
@@ -1333,7 +1333,7 @@ proc scatterChart(kind: ChartKind; ser: openArray[Series]; o: ChartOpts; area: R
         let hr = max(r, dpf(6))
         hits.add (rect(int(px - hr), int(py - hr), int(2 * hr) + 1, int(2 * hr) + 1), k, i)
       if o.dataLabels:
-        let st = style(size = 0.8)
+        let st = style(size = smallText(0.8))
         centerText(int(px), int(py) - lineHeight(st) - dp(4), fmtValue(y, o.format), th.fieldText, st)
   popClip()
 
@@ -1450,16 +1450,16 @@ proc gaugeChart(ser: openArray[Series]; o: ChartOpts; area: Rect; hot: (int, int
     disc(cx, cy, max(3.0, dpf(5)), th.fieldText)
   # the numbers
   let small = style(size = 0.85)
-  text(int(cx - r1), int(cy) + dp(4), fmtValue(lo, o.format), th.gray, small)
+  text(int(cx - r1), int(cy) + dp(4), fmtValue(lo, o.format), secondaryText(), small)
   let ht = fmtValue(hi, o.format)
-  text(int(cx + r1) - textWidth(ht, small), int(cy) + dp(4), ht, th.gray, small)
+  text(int(cx + r1) - textWidth(ht, small), int(cy) + dp(4), ht, secondaryText(), small)
   let vt = fmtValue(v, o.format)
   let big = style(bold = true, size = clamp(min(r1 / float(FontH) / 3.6,
                   r1 * 1.4 / float(max(1, textWidth(vt, true)))), 1.0, 2.2))
   centerText(int(cx), int(cy) + dp(6), vt, th.fieldText, big)
   if ok(o.target):
     centerText(int(cx), int(cy) + dp(6) + lineHeight(big),
-               "Target " & fmtValue(o.target, o.format), th.gray, small)
+               "Target " & fmtValue(o.target, o.format), secondaryText(), small)
   hits.add (rect(int(cx - r1), int(cy - r1), int(2 * r1), int(r1)), 0, 0)
 
 proc heatmapChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts;
@@ -1498,7 +1498,7 @@ proc heatmapChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpt
       else: mixColor(th.field, base, clamp(v / hi, 0.0, 1.0))
     else:
       mixColor(mixColor(th.field, base, 0.06), base, if hi > lo: clamp((v - lo) / (hi - lo), 0.0, 1.0) else: 1.0)
-  let small = style(size = 0.8)
+  let small = style(size = smallText(0.8))
   for k in 0 ..< rows:
     let y0 = plot.y + int(ch * float(k))
     let y1 = plot.y + int(ch * float(k + 1))
@@ -1576,10 +1576,10 @@ proc radarChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts;
       let x = if cos(t) > 0.3: int(lx) elif cos(t) < -0.3: int(lx) - tw else: int(lx) - tw div 2
       let y = if sin(t) > 0.3: int(ly) elif sin(t) < -0.3: int(ly) - FontH else: int(ly) - FontH div 2
       text(x, y, s, th.fieldText)
-  let small = style(size = 0.8)
+  let small = style(size = smallText(0.8))
   for k in 1 ..< rings:
     let v = a + step * float(k)
-    text(int(cx) + dp(3), int(cy - rad(v)) - lineHeight(small), fmtValue(v, o.format), th.gray, small)
+    text(int(cx) + dp(3), int(cy - rad(v)) - lineHeight(small), fmtValue(v, o.format), secondaryText(), small)
   # the series: areas, then their outlines and points
   var shapes: seq[(int, seq[(float, float)])]
   for k, s in ser:
@@ -1928,7 +1928,7 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
     inner.h -= FontH
   if o.subtitle.len > 0:
     let t = fitText(o.subtitle, inner.w)
-    centerText(r.x + r.w div 2, inner.y, t, th.gray)
+    centerText(r.x + r.w div 2, inner.y, t, secondaryText())
     inner.y += FontH
     inner.h -= FontH
   if o.title.len > 0 or o.subtitle.len > 0:

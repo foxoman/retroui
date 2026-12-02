@@ -2109,7 +2109,7 @@ proc iconView*(count: int; label: proc (i: int): string;
       y += FontH
       for line in lines:
         if y + FontH > tr.y + tr.h: break
-        text(tx, y, line, if marked[i]: th.selectText else: th.gray, small)
+        text(tx, y, line, if marked[i]: th.selectText else: secondaryText(), small)
         y += lineHeight(small) + 1
       if i == sel and hit.focused: dots(br, if marked[i]: th.selectText else: th.text)
     else:
@@ -2212,7 +2212,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
     if accessOn: accessNode(arButton, "Back", id = id + 99, r = br)
     if hit.clicked: result = first - 1
     x += br.w
-    text(x, r.y + (r.h - FontH) div 2, sep, th.gray)
+    text(x, r.y + (r.h - FontH) div 2, sep, secondaryText())
     x += sepW
   for i in first .. parts.high:
     let br = rect(x, r.y + 2, widths[i], r.h - 4)
@@ -2230,7 +2230,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
     if hit.clicked: result = i
     x += br.w
     if not lastOne:
-      text(x, r.y + (r.h - FontH) div 2, sep, th.gray)
+      text(x, r.y + (r.h - FontH) div 2, sep, secondaryText())
       x += sepW
   popClip()
   if accessOn: accessEnd()
@@ -2343,7 +2343,7 @@ proc progressBox*(open: var bool; title, message: string; value: float;
       var d = detail
       while d.len > 4 and textWidth(d) > available():
         d = "..." & d[min(d.len, 8) .. ^1]
-      label d, color = th.gray
+      label d, color = secondaryText()
     if canCancel:
       row:
         spring()

@@ -54,11 +54,14 @@ var
 # ---- look -------------------------------------------------------------------
 
 proc lookHair(): Color =
-  ## (the Glass look's hairline: see `glassHair`; Harmony's gray, of the text's color)
+  ## (the Glass look's hairline: see `glassHair`; Harmony's gray, of the text's color --
+  ## `moreContrast`: two and a half times as strong, 0.95)
   let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
-  if flatLook(): Color(r: th.text.r, g: th.text.g, b: th.text.b, a: if dark: 40 else: 30)
-  elif dark: Color(r: 255, g: 255, b: 255, a: 36)
-  else: Color(r: 20, g: 30, b: 60, a: 46)
+  let k = if moreContrast: 2.5 else: 1.0
+  template a(v: int): uint8 = uint8(min(255, int(float(v) * k)))
+  if flatLook(): Color(r: th.text.r, g: th.text.g, b: th.text.b, a: if dark: a(40) else: a(30))
+  elif dark: Color(r: 255, g: 255, b: 255, a: a(36))
+  else: Color(r: 20, g: 30, b: 60, a: a(46))
 
 proc raised*(r: Rect; t = 2) =
   ## A raised 3D edge `t` pixels thick inside `r`. (Glass: a hairline, the light along its top.)
@@ -346,6 +349,40 @@ proc readableAccent*(bg: Color; ratio = 4.5): Color =
     k += 0.05
     result = mixColor(a, toward, k)
 
+const white0 = color(255, 255, 255)
+const black0 = color(0, 0, 0)
+
+var secondaryCache: tuple[text, window, field: Color; more: bool; ink: Color]
+
+proc secondaryText*(): Color =
+  ## The color of secondary words -- a detail under a title, a date, a count, a hint in an empty
+  ## box, an axis's name --: the text's moved toward the window only as far as reading allows,
+  ## 4.5 to 1 on both the window and the fields (7 with `moreContrast`), in every scheme (0.95).
+  ## The grayed text (`Theme.gray`) is for what can't be used now.
+  if secondaryCache.text == th.text and secondaryCache.window == th.window and
+     secondaryCache.field == th.field and secondaryCache.more == moreContrast and
+     secondaryCache.ink.a != 0:
+    return secondaryCache.ink
+  let goal = if moreContrast: 7.0 else: 4.5
+  let bg = mixColor(th.window, th.field, 0.5)
+  var k = 0.55
+  result = mixColor(th.text, bg, k)
+  while (contrastOf(result, th.window) < goal or contrastOf(result, th.field) < goal) and k > 0:
+    k -= 0.05
+    result = mixColor(th.text, bg, max(0.0, k))
+  secondaryCache = (th.text, th.window, th.field, moreContrast, result)
+
+proc goodInk*(): Color =
+  ## The scheme's green as words -- "Paid", "Saved", a figure gone up --: darker on a light
+  ## field, lighter on a dark one, until it reads there (4.5 to 1), 0.95.
+  let a = goodColor()
+  let toward = if lumaOfColor(th.field) < 128: white0 else: black0
+  result = a
+  var k = 0.0
+  while contrastOf(result, th.field) < 4.5 and k < 0.8:
+    k += 0.05
+    result = mixColor(a, toward, k)
+
 proc nearColor(a, b: Color): bool =
   ## (two colors hardly told apart: a card as light as the window it is on)
   abs(int(a.r) - int(b.r)) + abs(int(a.g) - int(b.g)) + abs(int(a.b) - int(b.b)) < 18
@@ -457,7 +494,10 @@ proc liftedFace*(r: Rect; face: Color; radius = -1.0; sunk = false; pressed = fa
     else: roundRect(f, rad, face, sm)
   # (a light face on a light window -- or on a white card, which it does not know -- gets a
   # faint line round it, so it still shows where its shadow alone would not)
-  if not dark and (nearColor(face, th.window) or lumaOfColor(face) > 205):
+  if moreContrast:
+    # (more contrast asked: every surface's edge a line that shows, light or dark -- 0.95)
+    roundFrame(r, rad, float(max(1, dp(1))), withAlpha(th.text, if dark: 110 else: 120), sm)
+  elif not dark and (nearColor(face, th.window) or lumaOfColor(face) > 205):
     roundFrame(r, rad, 1, withAlpha(th.text, if sunk: 16 else: 22), sm)
 
 proc pictureEdge*(r: Rect; radius = 0.0) =
@@ -466,7 +506,8 @@ proc pictureEdge*(r: Rect; radius = 0.0) =
   ## on a page of its own color. The kit's pictures have it (`pictureBox`, the file views'
   ## thumbnails); one an app draws itself gets it from here. The 3.1 look frames its pictures.
   if not glassLook() or r.w < dp(16) or r.h < dp(16): return
-  let c = if onDark(): withAlpha(white, 26) else: withAlpha(black, 26)
+  let a = if moreContrast: 64 else: 26
+  let c = if onDark(): withAlpha(white, a) else: withAlpha(black, a)
   if radius > 0: roundFrame(r, radius, 1, c)
   else:
     # (four sides that don't overlap: a corner blended once, as the rest)
@@ -3766,6 +3807,13 @@ proc wordRight(s: string; i: int): int =
   while result < s.len and not wordChar(s[result]) and s[result] != '\n':
     inc result
 
+proc wordEnd(s: string; i: int): int =
+  ## (a Mac's Option+Right: past the spaces, to the end of the word -- Windows' Ctrl+Right stops
+  ## at the next one's start, 0.95)
+  result = i
+  while result < s.len and not wordChar(s[result]) and s[result] != '\n': inc result
+  while result < s.len and wordChar(s[result]): inc result
+
 proc shownInto(t: var string; s: string; a, b: int; pass: bool) =
   ## Shown line `a ..< b` into `t` (its room kept from frame to frame: a
   ## frame takes no memory for it).
@@ -4275,6 +4323,10 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     # keys
     let shift = ShiftPressed in ui.mods
     let ctrl = CtrlPressed in ui.mods
+    # (by word: Option on a Mac, Ctrl elsewhere; Command -- reported as Ctrl -- on a Mac the
+    # line's or the text's ends, 0.95)
+    let byWordKey = if macTextKeys: AltPressed in ui.mods else: ctrl
+    let toEnds = macTextKeys and ctrl
     let a0 = min(st.caret, st.anchor)
     let b0 = max(st.caret, st.anchor)
     template moveTo(n: int) =
@@ -4300,9 +4352,15 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
         # (in a right-to-left line Left goes on through the text, as it reads)
         let ln = if multi: lineOf(vl, st.caret) else: 0
         let fwd = (ui.key == KeyRight) != lineRtl(s[vl[ln].a ..< vl[ln].b], pass)
-        if not shift and a0 != b0: moveTo(if fwd: b0 else: a0)
-        elif fwd: moveTo(if ctrl: wordRight(s, st.caret) else: clusterAfter(s, st.caret))
-        else: moveTo(if ctrl: wordLeft(s, st.caret) else: clusterBefore(s, st.caret))
+        if toEnds:
+          # (Command on a Mac: the line's end or its start, as it reads)
+          if not multi: moveTo(if fwd: s.len else: 0)
+          elif fwd: moveTo(if vl[ln].soft and vl[ln].b > vl[ln].a: runeBefore(s, vl[ln].b) else: vl[ln].b)
+          else: moveTo(vl[ln].a)
+        elif not shift and a0 != b0: moveTo(if fwd: b0 else: a0)
+        elif fwd: moveTo(if not byWordKey: clusterAfter(s, st.caret)
+                         elif macTextKeys: wordEnd(s, st.caret) else: wordRight(s, st.caret))
+        else: moveTo(if byWordKey: wordLeft(s, st.caret) else: clusterBefore(s, st.caret))
       of KeyHome:
         moveTo(if ctrl or not multi: 0 else: vl[lineOf(vl, st.caret)].a)
       of KeyEnd:
@@ -4311,7 +4369,10 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
           let k = lineOf(vl, st.caret)
           moveTo(if vl[k].soft and vl[k].b > vl[k].a: runeBefore(s, vl[k].b) else: vl[k].b)
       of KeyUp, KeyDown, KeyPageUp, KeyPageDown:
-        if multi:
+        if toEnds and ui.key in {KeyUp, KeyDown}:
+          # (Command on a Mac: the text's start or its end)
+          moveTo(if ui.key == KeyUp: 0 else: s.len)
+        elif multi:
           let ln = lineOf(vl, st.caret)
           let g0 = lineGeo(s, vl[ln].a, vl[ln].b, pass, tx, inner.w - 6)
           let x = g0.left + vxOf(s, vl[ln].a, st.caret, pass, g0)
@@ -4328,8 +4389,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
         # Cmd+Backspace on a Mac, the line before it; a password's words
         # are not shown: all of it before the caret)
         ui.keyUsed = true
-        let byWord = when defined(macosx): AltPressed in ui.mods else: ctrl
-        let byLine = when defined(macosx): ctrl else: false
+        let byWord = byWordKey
+        let byLine = toEnds
         if a0 != b0: replaceSel("")
         elif st.caret > 0:
           st.anchor =
@@ -4340,14 +4401,15 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
           replaceSel("")
       of KeyDelete:
         ui.keyUsed = true
-        let byWord = when defined(macosx): AltPressed in ui.mods else: ctrl
+        let byWord = byWordKey
         if shift and a0 != b0 and not pass:
           putClipboardText(s[a0 ..< b0])
           replaceSel("")
         elif a0 != b0: replaceSel("")
         elif st.caret < s.len:
           # (Ctrl+Delete -- Option on a Mac -- the word after the caret)
-          st.anchor = if byWord: (if pass: s.len else: wordRight(s, st.caret))
+          st.anchor = if byWord: (if pass: s.len elif macTextKeys: wordEnd(s, st.caret)
+                                  else: wordRight(s, st.caret))
                       else: clusterAfter(s, st.caret)    # (a letter with its marks)
           replaceSel("")
       of KeyInsert:
@@ -4358,8 +4420,15 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
         if multi and not readOnly:
           ui.keyUsed = true
           replaceSel("\n")
-      of KeyA:
-        if ctrl:
+      of KeyA, KeyE:
+        if macTextKeys and GuiPressed in ui.mods and not ctrl:
+          # (Control+A, Control+E on a Mac -- Control is reported as the Gui key --: the line's
+          # start, its end, as every Mac text box has them)
+          let ln = if multi: lineOf(vl, st.caret) else: 0
+          if not multi: moveTo(if ui.key == KeyA: 0 else: s.len)
+          elif ui.key == KeyA: moveTo(vl[ln].a)
+          else: moveTo(if vl[ln].soft and vl[ln].b > vl[ln].a: runeBefore(s, vl[ln].b) else: vl[ln].b)
+        elif ctrl and ui.key == KeyA:
           ui.keyUsed = true
           st.anchor = 0
           st.caret = s.len
@@ -4595,7 +4664,7 @@ proc edit*(s: var string; w = 0; password = false;
     if hint.len > 0 and s.len == 0:
       pushClip(inset(r, 2))
       let hx = r.x + max(dp(4), textInset(r))
-      text(hx, r.y + (r.h - FontH) div 2, tr(hint), th.gray)
+      text(hx, r.y + (r.h - FontH) div 2, tr(hint), secondaryText())
       popClip()
 
 proc editArea*(s: var string; lines = 6; w = 0;
@@ -7529,7 +7598,7 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
       let k = dp(18)
       image(r.x + r.w - dp(16) - k, r.y + (r.h - k) div 2, glyphIcon(g, c, k))
     elif shortcut.len > 0:
-      text(r.x + r.w - dp(16) - textWidth(shortcut), ty, shortcut, th.gray)
+      text(r.x + r.w - dp(16) - textWidth(shortcut), ty, shortcut, secondaryText())
     return
   let c = if not enabled: th.gray elif hi: th.selectText elif gloss: th.fieldText else: th.text
   if gloss and r.y > pm.y + 4 and not hi:

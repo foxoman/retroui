@@ -87,7 +87,11 @@ of the app is in it), a **tool bar** (the frequent ones, as icons), the **conten
 | Open where the user left the window, as big, maximized if it was | the kit does it (`windowPlaceKept`); a size the app asks for anew wins |
 
 On a Mac the menu bar goes into the system's menu bar at the top of the screen, between the
-app's own menu and Window, and the window has none (`macMenuBar`, on by default). Ctrl in the
+app's own menu and Window, and the window has none (`macMenuBar`, on by default); the app's About
+goes first in the app's own menu, its Options or Settings under it as "Settings…" with
+Command-comma, and File's Exit is left out -- the app's menu has Quit (0.95, `macRoleOf`). In text
+the Mac's keys: Command with the arrows the line's and the text's ends, Option a word, Control+A
+and Control+E (`macTextKeys`). The colors follow its Light and Dark appearance. Ctrl in the
 app's shortcuts is Command there; the kit shows and takes it so.
 
 Secondary windows -- a tool palette, a second view -- are windows of the system's too (`window`),
@@ -588,11 +592,14 @@ Pick the chart by the question it answers (`chart` and its `ChartKind`):
 
 The kit's controls are read by screen readers (Narrator, VoiceOver, TalkBack, Orca: their names,
 roles and states), work by the keyboard alone, show where the focus is, and follow the system's
-settings: larger text (`setTextScale`), less motion (`smoothScrolling`), reduced transparency
-(`glassSolid`), dark or light, and high contrast -- the High Contrast colors, white on black or
+settings: the text's size (`setTextScale`; iOS's, Android's, Windows' and GNOME's, followed as
+they change, a size the user picks in the app kept apart -- 0.95), less motion
+(`smoothScrolling`), reduced transparency (`glassSolid`), dark or light (`systemColors`: on by
+default on phones and a Mac), and high contrast -- the High Contrast colors, white on black or
 black on white, while the system's setting is on, the user's own back once it is off
-(`followSystemContrast`); the user may also pick a high-contrast scheme in Appearance. An app
-keeps it so:
+(`followSystemContrast`); on a Mac and iOS, whose Increase Contrast keeps an app's own design,
+the look's own colors firmer (`moreContrast`, 0.95). The user may also pick a high-contrast
+scheme, or More contrast, in Appearance. An app keeps it so:
 
 - Every control has a name: a label, a `hint` in a text box, a `tooltip` on an icon; a control of
   its own says what it is (`accessNode`) -- one drawn by hand with only a `tooltip` is named by
@@ -604,6 +611,9 @@ keeps it so:
   quickly.
 - Sound is never the only sign of anything.
 - Text stays readable at 200 % (`setTextScale`): rows grow, nothing is cut that matters.
+- Secondary words -- a detail, a date, a hint -- in `secondaryText()`, 4.5 to 1 on the window and
+  the fields in every scheme; `Theme.gray` only for what can't be used now. Small words in
+  `style(size = smallText(0.8))`: never under 10 points on a desktop, 11 with a finger (0.95).
 - A button that is only an icon is named by its `tooltip`; the kit's own glyphs name themselves
   (a magnifier "Search", a gear "Settings"), and a debug build writes the ones it can't name
   (0.94).
@@ -650,7 +660,8 @@ keeps it so:
       off: none
 - [ ] **Shapes that fit each other**: a shape inside another has the outer one's corners less
       the room between (`pillRadius`); one corner size for one kind of thing
-- [ ] **Words that read**: 4.5 to 1 for text (`quietInk`, `readableAccent`), numbers that change
+- [ ] **Words that read**: 4.5 to 1 for text (`secondaryText`, `quietInk`, `readableAccent`,
+      `goodInk`), never under 10 points on a desktop and 11 on a phone (`smallText`), numbers that change
       in digits as wide as each other (`drawTabular`)
 - [ ] **Icons of one set**: the kit's glyphs (`nerdicons`), one weight and size in a bar, an icon
       beside its words where there is room; never an emoji for a command

@@ -1,7 +1,8 @@
 ## Tests of a page under the finger on a touch screen: pulled down past its top and let go it
 ## asks for fresh content once (`pullRefresh`), a pull too short asks nothing; a dialog as a page
 ## of the app (`dialogPages`: its Close closes it); a shelf of cards (`cardShelf`: the one
-## tapped); Back by a swipe from a page's left edge (`pageView`), a swipe too short staying; the
+## tapped); Back by a swipe from a page's left edge (`pageView`), a swipe too short staying, a quick
+## flick a little way in going back (0.95); the
 ## keyboard a text box asks for (`textKeyboard`, a number box's digits), a tap on nothing letting
 ## it go.
 
@@ -103,6 +104,11 @@ block swipeBack:
   run(20)
   drag(Pad + 4, 200, W - 20, 200, 10)
   check nav.page == "home", "a swipe past a third of the way: back a page"
+  # (0.95: a quick flick a little way in goes back too, as a phone's own Back swipe)
+  nav.push("detail")
+  run(20)
+  drag(Pad + 4, 200, Pad + 84, 200, 2)
+  check nav.page == "home", "a flick, 80 pixels in two quick moves: back a page"
 
 block keyboards:
   # (a text box's keyboard on a phone: the kind asked for, a number box's digits; a tap on

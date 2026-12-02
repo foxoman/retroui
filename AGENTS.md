@@ -472,6 +472,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   A page added to the docs is in it by itself when the contents link it (the
   guide's from `docs/controls.md`, the lessons' from `tutorials/README.md`);
   another page of the repository goes into its `Pages`.
+- `docs/apple-audit.md` -- the kit against Apple's guidelines (0.95): the five lenses --
+  accessibility, conventions, craft, interaction, words --, each finding with its numbers, the
+  guideline, the fix and its test (`tests/test_apple.nim`); what is kept, what isn't fixed, what
+  wasn't tried; the kit on a Mac, an iPhone and an iPad, and what that brings to every system. A
+  change to a scheme's colors, the text's sizes or the Mac's menu and keys keeps it true.
 - `docs/desktop-audit.md` -- the desktop audit (0.94): what was checked of the mouse, the keys,
   the menus, the windows in the app, the focus, the tooltips and the names, how
   (`tests/audit_desktop.nim`: every probe in each of the four looks, PASS or FINDING with the
@@ -986,7 +991,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   Appearance has the look, its colors, the sizes ("Controls", to choose the
   desktop's back) and the font only (`phoneSystem` in mobile.nim), and the
   look's own colors follow the system's light or dark (`systemColors`,
-  `followSystemColors` from `appFrameDone`; an app's own theme stays).
+  `followSystemColors` from `appFrameDone`; an app's own theme stays; on
+  a Mac too, 0.95). Secondary words are drawn in `secondaryText()` (4.5
+  to 1 on window and fields in every scheme), never `Theme.gray` -- that
+  is for what can't be used now; small words in `smallText(k)`; a new
+  scheme is checked by `tests/test_apple.nim` (docs/apple-audit.md).
   Glass draws itself from `glassPlate` (a card's face and soft shadow) and
   `glassBlue` (the highlight lit, glowing): a sheet's glass is the scheme's
   (`sheetGlass`: smoked on a dark window, never a light card there), and a

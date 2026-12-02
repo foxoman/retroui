@@ -445,7 +445,7 @@ const
     gray: color(130, 139, 158), field: color(255, 255, 255),
     fieldText: color(24, 30, 42), scroll: color(228, 235, 245),
     tip: color(252, 253, 255), tipText: color(24, 30, 42),
-    line: color(214, 222, 235), edge: color(176, 186, 204), link: color(20, 104, 232),
+    line: color(214, 222, 235), edge: color(176, 186, 204), link: color(14, 96, 220),
     hover: color(222, 234, 253), face2: color(252, 253, 255),
     inactiveTitle: color(235, 241, 250), inactiveTitleText: color(104, 112, 130))
     ## For the Glass look (`uiLook`): a light blue-white, white glass on it, a vivid blue to choose
@@ -977,6 +977,12 @@ const
   TouchSlop* = 8
     ## How far a finger moves, in design pixels, before its press is a drag (Android's touch slop).
 
+proc smallText*(k: float): float32 =
+  ## A size for small words -- a badge, a tab bar's labels, a chart's axis --: `k` times the
+  ## text's, but never under the least that reads: 10 points on a desktop, 11 with a finger
+  ## (Apple's least, the kit's text at 12 and 15), 0.95. For `style(size = ...)`.
+  float32(max(k, if fingers(): 11.0 / TouchTextEm else: 10.0 / DesktopTextEm))
+
 proc fitMetrics() =
   ## Every size from the text size: a bigger font makes bigger controls.
   let em = (if ui.baseEm > 0: ui.baseEm
@@ -991,8 +997,10 @@ proc fitMetrics() =
       Metrics(pad: dp(8), gap: dp(8), ctrlH: L + dp(16), editH: L + dp(14),
               itemH: L + dp(12), menuH: L + dp(14), sbW: dp(22))
     else:
+      # (a list's row 20 at 100 %: the least a pointer's target is on a desktop, Apple's -- 18
+      # before 0.95)
       Metrics(pad: dp(8), gap: dp(6), ctrlH: L + dp(9), editH: L + dp(6),
-              itemH: L + dp(2), menuH: L + dp(6), sbW: dp(17))
+              itemH: L + dp(4), menuH: L + dp(6), sbW: dp(17))
   if ui.bare: m.pad = 0
   # (a size the app changed itself -- `ui.m.pad = 0` -- stays as it set it: a new window
   # size, a new text size give the others anew)
@@ -1406,6 +1414,13 @@ var autoFocus* = true
   ## (an image editor, a game): a palette's box then takes the focus only
   ## when clicked. (Dialogs always focus their first control.)
 
+var moreContrast* = false
+  ## The look's own colors with stronger edges and words (0.95): secondary words at 7 to 1 and
+  ## not 4.5, the hairlines round fields, cards and groups darker, the newer looks' faint rings
+  ## always drawn. What a Mac's Increase Contrast and iOS's Darker Colors ask -- followed from
+  ## them there, the look kept --; elsewhere a choice of the user's (`appearanceSettings`'s More
+  ## contrast), the system's high contrast giving its own colors (`followSystemContrast`).
+
 var smoothScrolling* = true
   ## The wheel, the keys and the scroll bars' arrows scroll with a short glide
   ## and a flicked finger keeps the content moving; false: every scroll jumps
@@ -1534,10 +1549,11 @@ var uiLook* = when defined(android) or defined(ios): lookGloss else: lookClassic
   ## user's choice ("Look" in `appearanceSettings`) is kept with the look (`storeAppearance`)
   ## and wins.
 
-var systemColors* = defined(android) or defined(ios)
+var systemColors* = defined(android) or defined(ios) or defined(macosx)
   ## The colors light or dark as the system is (its dark theme, its Dark appearance): the look's
   ## own two (`lookSchemes`), changed over when the system's changes -- on Android and iOS, phones
-  ## and tablets, unless the user picked a scheme of their own ("Light or dark as the system" in
+  ## and tablets, and on a Mac (0.95: Mac apps follow its Light and Dark appearance), unless the
+  ## user picked a scheme of their own ("Light or dark as the system" in
   ## `appearanceSettings`, kept with the look; picking a color scheme there turns it off). An
   ## app's own theme (not one of `builtinThemes`) is left as it is, and so is $RETRO_THEME.
 
@@ -3826,6 +3842,13 @@ proc noteTextCaret*(r: Rect) =
 
 const macKeys = defined(macosx)
   ## (macOS and iOS: Cmd is the Ctrl of shortcuts -- the drivers report it so)
+
+var macTextKeys* = defined(macosx)
+  ## The Mac's keys in text (0.95; on by itself on a Mac and an iPad's keyboard): Option with
+  ## the arrows and Backspace a word, Command with Left and Right the line's start and end, with
+  ## Up and Down the text's; Control+A and Control+E the line's start and end. Elsewhere Ctrl
+  ## with the arrows a word, Home and End the line's ends. The tests turn it on to press a Mac's
+  ## keys on any system.
 
 var optionLetters* = false
   ## On a Mac, Option + a letter picks the underlined letter of a menu or a

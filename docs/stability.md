@@ -40,6 +40,7 @@ their parameters in a minor version.
 | `designer` and the designer's file format | Retro Designer is young |
 | the web build (`retroweb` options, `Retro.boot` options) | the page's side grows with the browsers |
 | `inspect`, `drive`, `driveclient` and the driver's commands | new in 0.36: the panel's lines and the commands may grow (an answer only gains fields) |
+| the Apple audit's parts: `secondaryText`, `goodInk`, `smallText`, `moreContrast`, `macTextKeys`, `macRoleOf`, `contentSizeScale`, `systemText` | new in 0.95: what they reach for (the schemes, the systems' settings, a Mac's menu) may grow |
 | the newer looks' parts for a control of your own: `liftedFace`, `focusHalo`, `softRoundRect`, `elevation`, `pressShape`, `pressLight`, `rimLight`, `motionFor`, `pillRadius`, `pictureEdge`, `MobileStyle`'s tokens | new in 0.93 and 0.94: they take more options as the looks grow; what they draw follows the looks |
 
 ## How a change reaches you

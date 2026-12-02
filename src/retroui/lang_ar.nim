@@ -752,5 +752,9 @@ const toolkitArabic* = [
   ("Move to Bottom", "نقل إلى الأخير"),
   ("Required", "مطلوب"),
   ("required", "مطلوب"),
+  # (0.95)
+  ("More contrast", "تباين أعلى"),
+  ("Stronger edges round fields and cards; secondary words darker",
+   "حواف أوضح حول الحقول والبطاقات، والكلمات الثانوية أغمق"),
 ]
   ## The toolkit's words in Arabic: (English key, Arabic), for `setUiLanguage`.

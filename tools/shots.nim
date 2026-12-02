@@ -2457,6 +2457,28 @@ opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true
                lookOf("Harmony", lookHarmony), lookOf("Gloss", lookGloss),
                lookOf("Gloss, dark", lookGloss, true)])
 
+example("readable", "Words that read: secondaryText, goodInk, More contrast",
+        "Secondary words -- a detail under a title, a date, a count, a hint -- in `secondaryText()`: the text's color moved toward the window only as far as 4.5 to 1 allows, on the window and the fields, in every scheme (0.95); `Theme.gray` is for what can't be used now. Green words in `goodInk()`, readable on the scheme's fields. Small words in `style(size = smallText(0.75))`: never under 10 points on a desktop, 11 with a finger. `moreContrast` -- More contrast in Appearance, and what a Mac's Increase Contrast and iOS's Darker Colors give -- keeps the look and firms it: secondary words at 7 to 1, the edges round fields and cards stronger.",
+        360, 200, ["secondaryText", "goodInk"], std3):
+  var rdHint = ""
+do:
+  label("Invoice 1042", bold = true)
+  label("Due 12 December -- 3 items", color = secondaryText())
+  label("Paid", color = goodInk(), bold = true)
+  edit(rdHint, hint = "Search the invoices")
+  text(ui.lastRect.x, ui.lastRect.y + ui.lastRect.h + dp(6), "Updated a minute ago", secondaryText(),
+       style(size = smallText(0.75)))
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Gloss", lookGloss),
+               look("Glass, more contrast", proc () =
+                 uiLook = lookGlass
+                 ui.theme = GlassLight
+                 moreContrast = true,
+                 proc () =
+                   moreContrast = false
+                   uiLook = lookClassic
+                   ui.theme = Classic, touch = true),
+               lookOf("Harmony, dark", lookHarmony, true), lookOf("Classic", lookClassic)])
+
 example("searchbar", "searchBar",
         "A phone's search bar the width of the window: the search box on its bar, and while it has the keys or text, Cancel beside it (it empties it and lets the keyboard go).",
         360, 60, ["searchBar"], std3):
