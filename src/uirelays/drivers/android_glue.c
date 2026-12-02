@@ -118,7 +118,7 @@ static struct {
   int kbKind, kbEnter;     /* the keyboard a field wants (uirelays_keyboard_kind) */
   /* UiRelaysActivity's services */
   jmethodID barsMethod, minimizeMethod, hasStorageMethod, askStorageMethod,
-            openFileMethod, decodeImageMethod, callMethod;
+            openFileMethod, decodeImageMethod, callMethod, pointerMethod;
   uint32_t barTop, barBottom;
   int barsKnown;
   jobject clipMgr, bitmapConfig;
@@ -662,6 +662,7 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { &g.openFileMethod, "openFile", "(Ljava/lang/String;I)Z" },
     { &g.decodeImageMethod, "decodeImage", "(Ljava/lang/String;II)[I" },
     { &g.callMethod, "uirelaysCall", "(Ljava/lang/String;Ljava/lang/String;)[B" },
+    { &g.pointerMethod, "pointer", "(I)V" },
   };
   for (size_t i = 0; i < sizeof ms / sizeof ms[0]; i++) {
     *ms[i].m = (*env)->GetMethodID(env, cls, ms[i].name, ms[i].sig);
@@ -791,6 +792,15 @@ void uirelays_keyboard(int show) {
 }
 
 /* ---- UiRelaysActivity's services (app thread) ------------------------------- */
+
+/* The mouse's pointer over the picture, CursorKind's number (an activity with `pointer(int)`:
+ * shown by its views; nothing without). */
+void uirelays_pointer(int kind) {
+  ANativeActivity *act = liveActivity(0);
+  if (!g.env || !g.pointerMethod || !act) return;
+  (*g.env)->CallVoidMethod(g.env, act->clazz, g.pointerMethod, (jint)kind);
+  jniFailed(g.env);
+}
 
 int uirelays_minimize(void) {
   ANativeActivity *act = liveActivity(1);
@@ -1629,6 +1639,13 @@ static int besidePicture(const AInputEvent *ev) {
   return 0;
 }
 
+/* A mouse's or a pen's hover, the app's and the window's views' too when the activity shows the
+ * app's pointer (uirelays_pointer): Android shows the pointer of the view under it, and finds it
+ * as the moves go through them. A finger's hover (a screen reader's exploring) stays the app's. */
+static int hoverHandled(void) {
+  return (g.pointerMethod && g_mouse) ? 0 : 1;
+}
+
 static int translate(AInputEvent *ev) {
   int type = AInputEvent_getType(ev);
   if (type == AINPUT_EVENT_TYPE_MOTION) {
@@ -1728,7 +1745,7 @@ static int translate(AInputEvent *ev) {
     }
     case AMOTION_EVENT_ACTION_HOVER_EXIT:       /* the mouse left the window */
       pushMove(-100000, -100000);
-      return 1;
+      return hoverHandled();
     case AMOTION_EVENT_ACTION_MOVE:
     case AMOTION_EVENT_ACTION_HOVER_ENTER:
     case AMOTION_EVENT_ACTION_HOVER_MOVE: {
@@ -1737,7 +1754,7 @@ static int translate(AInputEvent *ev) {
         penOf(ev, i);
         pushMove((int)evX(ev, i), (int)evY(ev, i));
       }
-      return 1;
+      return a == AMOTION_EVENT_ACTION_MOVE ? 1 : hoverHandled();
     }
     case AMOTION_EVENT_ACTION_POINTER_UP: {
       int i = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
