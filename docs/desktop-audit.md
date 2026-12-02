@@ -20,17 +20,21 @@ tested here is said plainly at the end.
 
 ## How it was checked
 
-1. **32 probes** (`tests/audit_desktop.nim`): each a short, scripted use of the controls as a
+1. **The probes** (`tests/audit_desktop.nim`): each a short, scripted use of the controls as a
    person makes it -- presses, drags, the wheel, Tab, Alt, the arrows, Esc, Shift+F10 --, in a
-   window kept in memory, in every look where the look changes it. Each prints PASS, or FINDING
-   with what it saw and how to see it again:
+   window kept in memory. Each prints PASS, or FINDING with what it saw, the look it saw it in
+   and how to see it again. Since 0.95 every probe runs in each of the four looks -- the
+   program runs itself once a look --, the focus ring in each look's light and dark schemes
+   too (Gloss's Dark and Onyx among them):
 
    ```sh
-   nim c -r tests/audit_desktop.nim           # all of them
+   nim c -r tests/audit_desktop.nim           # all of them, in each look
    nim c -r tests/audit_desktop.nim focus     # those with "focus" in their name
+   AUDIT_LOOK=gloss build/audit_desktop       # in one look
    ```
 
-   On 0.93: 32 probes, 4 findings. On 0.94: 32 probes, none.
+   On 0.93: 32 probes, 4 findings. On 0.94: 32 probes, none. Since 0.95, in four looks: 73
+   probes, none.
 2. **By eye**: every control of the gallery in each look and scheme, light and dark; the
    pictures of docs/controls.md made again (`tools/shots.nim`).
 3. **The tour** (`tests/drive/run.sh`, `TOUR_STRICT=1`): the gallery's every page driven by
@@ -147,8 +151,9 @@ Marked so because the probes run in a window kept in memory, with input made up:
 
 ## Checks to run again
 
-- `nim c -r tests/audit_desktop.nim`: 32 probes, no findings.
-- `tests/test_v094.nim`: the fixes above, kept fixed.
+- `nim c -r tests/audit_desktop.nim`: 73 probes in four looks, no findings.
+- `tests/test_v094.nim`: the fixes above, kept fixed; `tests/test_glossfeel.nim`: Gloss's share
+  of them (0.95).
 - `TOUR_STRICT=1 sh tests/drive/run.sh`: every page by its names; buttons named; targets apart.
 - By eye, in each look, light and dark: a list's chosen row and the row under the pointer; a
   tooltip; Tab through a dialog -- the ring outside each control, never cut off.

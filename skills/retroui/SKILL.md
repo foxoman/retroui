@@ -893,7 +893,7 @@ costs what its visible rows cost.
   `MobileStyle` (`corner`, `cardCorner`, `smoothing`, `gap`, `shadow`, `edge`, `focusRing`,
   `focusGap`, `focusWidth`, `motion`). `fadeToTheme(t)` sets a scheme with a cross-fade
   (`themeFade` ms); `ui.theme = t` is at once.
-- The newer looks' feel (0.94), for a control of your own: `motionFor(mkPress | mkState |
+- The newer looks' feel (0.94; Gloss's too, 0.95), for a control of your own: `motionFor(mkPress | mkState |
   mkPopover | mkPage, leaving)` how long its movement takes; `elevation(r, radius, elControl |
   elCard | elFloat)` its shadows in layers, drawn before it; `pressShape(r, pressed)` the rect it
   is drawn in (96% while pressed), `pressLight(r, radius, onLight)` after its face; `pillRadius()`

@@ -640,9 +640,10 @@ proc endWheelGroup*() =
     roundFrame(rect(u.x - 1, u.y - 1, u.w + 2, u.h + 2), float(dp(6)), 1,
                mixColor(th.field, th.fieldText, if onDarkWindow(): 0.34 else: 0.28))
   for (r, focused) in wheelRects:
-    # (the wheel with the keys: the ring every control has -- 0.94: an accent ring of its own)
+    # (the wheel with the keys: the ring every control has -- 0.94: an accent ring of its own;
+    # Gloss's too, 0.95)
     if focused:
-      if glassLook() and not glossLook(): focusHalo(r, float(dp(6)), gap = dp(1))
+      if glassLook(): focusHalo(r, float(dp(6)), gap = dp(1))
       else: roundFrame(rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2), float(dp(4)), 2,
                        withAlpha(accentColor(), 190))
   wheelRects.setLen(0)
@@ -4383,16 +4384,16 @@ proc floatingRow(gid: Id; g: Rect) =
   let spot = rect(r.x, r.y + (rowDrag.to - rowDrag.src) * rowDrag.h, r.w, r.h)
   r.y = if rowDrag.keys: spot.y
         else: clamp(ui.my - rowDrag.grabY, g.y, max(g.y, g.y + g.h - r.h))
-  let phone = glassLook() and not glossLook()
+  let phone = glassLook()         # (Gloss's too, 0.95: its corners its grouped rows')
   if phone:
     # (the place it will land: a dashed outline, the rows round it making way)
     let pr = inset(spot, dp(4))
-    dashedRoundFrame(pr, float(min(dp(12), pr.h div 2)), float(max(1, dp(1))) * 1.5,
-                     mixColor(th.field, th.fieldText, 0.3))
+    dashedRoundFrame(pr, float(min(if glossLook(): dp(8) else: dp(12), pr.h div 2)),
+                     float(max(1, dp(1))) * 1.5, mixColor(th.field, th.fieldText, 0.3))
     let t = if motionMs() > 0: easedSince(rowDrag.since, motionMs()) else: 1.0
     let grow = int(round(float(dp(4)) * t))
     let lr = rect(r.x - grow, r.y - grow div 2, r.w + 2 * grow, r.h + grow)
-    let rad = float(min(dp(14), lr.h div 2))
+    let rad = float(min(if glossLook(): dp(9) else: dp(14), lr.h div 2))
     let dark = onDarkWindow()
     softRoundRect(rect(lr.x, lr.y + int(float(dp(6)) * t), lr.w, lr.h), rad, float(dp(18)) * t + 1,
                   withAlpha(black, int(float(if dark: 140 else: 60) * t)))
@@ -4402,7 +4403,7 @@ proc floatingRow(gid: Id; g: Rect) =
   else:
     fill(rect(r.x + 1, r.y + r.h, r.w - 2, dp(3)), withAlpha(black, 40))
     fill(rect(r.x, r.y - 1, r.w, 1), withAlpha(black, 30))
-    fill(r, if glossLook(): (if onDarkWindow(): th.field else: color(250, 250, 250)) else: th.field)
+    fill(r, th.field)
     hline(r.x, r.y, r.w, mixColor(th.field, th.fieldText, 0.14))
     hline(r.x, r.y + r.h - 1, r.w, mixColor(th.field, th.fieldText, 0.14))
   if rowDrag.keys and ui.focusCues: focusDots(inset(r, 1))

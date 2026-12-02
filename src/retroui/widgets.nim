@@ -730,9 +730,9 @@ var pressFx: tuple[id: Id; x, y, down, up: int; r: Rect; rad: float]
 proc pressLight*(r: Rect; radius: float; onLight = true) =
   ## The newer looks' press, on the control drawn last (`ui.lastId`) -- a soft light where the
   ## finger or the pointer came down, held while it is down, and on letting go a wave of it out
-  ## to the control's edge, as glass pressed would (0.94). The keys' press starts in its middle.
-  ## Less movement asked: the light alone, no wave. Gloss and the 3.1 look have their own.
-  if not glassLook() or glossLook() or r.w <= 0 or r.h <= 0: return
+  ## to the control's edge, as glass pressed would (0.94; Gloss's too). The keys' press starts in
+  ## its middle. Less movement asked: the light alone, no wave. The 3.1 look sinks its buttons.
+  if not glassLook() or r.w <= 0 or r.h <= 0: return
   let id = ui.lastId
   if id == 0: return
   let held = ui.active == id and (ui.mouseDown or ui.spaceDown)
@@ -749,11 +749,37 @@ proc pressLight*(r: Rect; radius: float; onLight = true) =
   # colored one, light)
   let ink = if onLight: black else: white
   let strength = if onLight: 12.0 else: 60.0
-  pushClip(r)
+  # (kept inside the control's own shape: its rounded ends by bands of rows, each as wide as the
+  # shape is there -- a square clip would light the window past a capsule's end, 0.95)
+  let rad = max(0.0, min(radius, float(min(r.w, r.h)) / 2))
+  let step = max(1, dp(1))
+  var bands: seq[Rect]
+  var yy = if rad < 1: r.y + r.h else: r.y
+  if rad < 1: bands.add r
+  while yy < r.y + r.h:
+    let mid = float(yy) + float(step) / 2
+    let d = if mid < float(r.y) + rad: float(r.y) + rad - mid
+            elif mid > float(r.y + r.h) - rad: mid - (float(r.y + r.h) - rad)
+            else: 0.0
+    if d == 0.0 and rad > 0:
+      # (the straight part: one band)
+      let y1 = r.y + r.h - int(ceil(rad))
+      bands.add rect(r.x, yy, r.w, max(step, y1 - yy))
+      yy = max(yy + step, y1)
+      continue
+    let cut = int(ceil(rad - sqrt(max(0.0, rad * rad - d * d))))
+    if r.w - 2 * cut > 0: bands.add rect(r.x + cut, yy, r.w - 2 * cut, min(step, r.y + r.h - yy))
+    yy += step
+  template inShape(body: untyped) =
+    for band in bands:
+      pushClip(band)
+      body
+      popClip()
   if held:
     let rr = float(max(r.h, min(r.w, r.h * 2))) * 0.7
-    softRoundRect(rect(pressFx.x - int(rr), pressFx.y - int(rr), int(2 * rr), int(2 * rr)), rr,
-                  rr * 1.4, withAlpha(ink, int(strength)))
+    inShape:
+      softRoundRect(rect(pressFx.x - int(rr), pressFx.y - int(rr), int(2 * rr), int(2 * rr)), rr,
+                    rr * 1.4, withAlpha(ink, int(strength)))
   elif pressFx.up > 0 and motionMs() > 0 and not onLight:
     let ms = motionFor(mkPopover)
     let t = float(ui.now - pressFx.up) / float(max(1, ms))
@@ -761,27 +787,27 @@ proc pressLight*(r: Rect; radius: float; onLight = true) =
       let reach = float(max(abs(pressFx.x - r.x), abs(r.x + r.w - pressFx.x))) +
                   float(max(abs(pressFx.y - r.y), abs(r.y + r.h - pressFx.y)))
       let e = 1 - pow(1 - t, 1.7)
-      let rad = max(2.0, e * reach)
+      let wr = max(2.0, e * reach)
       let band = max(2.0, float(dp(14)) * (1 - t * 0.4))
       # (a soft ring: the fading edge of a round shape, its inside left out)
-      softRoundRect(rect(pressFx.x - int(rad), pressFx.y - int(rad), int(2 * rad), int(2 * rad)), rad,
-                    band, withAlpha(ink, int(strength * (1 - t))), hollow = true)
+      inShape:
+        softRoundRect(rect(pressFx.x - int(wr), pressFx.y - int(wr), int(2 * wr), int(2 * wr)), wr,
+                      band, withAlpha(ink, int(strength * (1 - t))), hollow = true)
       wakeIn(16)
-  popClip()
 
 proc pressShape*(r: Rect; pressed: bool): Rect =
-  ## A control pressed in the newer looks: a little smaller -- 96% --, as a pressed thing feels;
-  ## as it is with less movement asked, and in Gloss and the 3.1 look (0.94).
-  if not pressed or not glassLook() or glossLook() or motionMs() <= 0: return r
+  ## A control pressed in the newer looks -- Glass, Gloss, Harmony --: a little smaller -- 96% --,
+  ## as a pressed thing feels; as it is with less movement asked, and in the 3.1 look (0.94).
+  if not pressed or not glassLook() or motionMs() <= 0: return r
   let dx = int(round(float(r.w) * 0.02))
   let dy = int(round(float(r.h) * 0.02))
   rect(r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy)
 
 proc rimLight*(r: Rect; radius: float) =
-  ## Glass, with a mouse: a light along a card's rim where the pointer is near it -- brightest
-  ## by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not with a
-  ## finger (no hover), not in Harmony (flat) or Gloss.
-  if not modernGlass() or ui.touch or not canHover() or r.w <= 0 or r.h <= 0: return
+  ## Glass and Gloss, with a mouse: a light along a card's rim where the pointer is near it --
+  ## brightest by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not
+  ## with a finger (no hover), not in Harmony (flat).
+  if not glassLook() or flatLook() or ui.touch or not canHover() or r.w <= 0 or r.h <= 0: return
   let p = point(ui.mx, ui.my)
   let near = dp(48)
   if p.x < r.x - near or p.x > r.x + r.w + near or p.y < r.y - near or p.y > r.y + r.h + near: return
@@ -2003,14 +2029,19 @@ proc buttonFace*(r: Rect; pressed: bool; t = 1; rounded = true; bevel = 2;
   ## window: the button of its time (`glossButtonFace`) -- light gray, the default one
   ## (`primary`) blue, blue while pressed (its label in `buttonInk`); `t` 2 a glow round it.
   if buttonBold():
+    # (pressed, a little smaller, the light of the press where it came down -- as the other newer
+    # looks', 0.95: on its blue, pressed or the default one; a shade on its gray)
+    let r = pressShape(r, pressed)
     glossButtonFace(r, pressed, primary, hot)
     if t >= 2 and not primary and not pressed:
       # (the keys on it: a line of the highlight inside its edge)
       roundFrame(inset(r, 1), float(max(0, min(dp(7), r.h div 2) - 1)), 2, withAlpha(accentColor(), 150))
+    pressLight(r, float(min(if fingers(): dp(10) else: dp(7), r.h div 2)), not (pressed or primary))
     return
   if glossOnyx():
     # (Gloss Onyx: pills of black gloss -- the default one lit in the highlight --, a light line
     # under them on the window, lighter under the mouse)
+    let r = pressShape(r, pressed)
     let rad = float(r.h) / 2
     roundRect(rect(r.x, r.y + 1, r.w, r.h), rad, withAlpha(white, 20))
     let base = if primary: accentColor() else: color(36, 37, 41)
@@ -2021,6 +2052,7 @@ proc buttonFace*(r: Rect; pressed: bool; t = 1; rounded = true; bevel = 2;
                                        elif hot: mixColor(base, white, 0.08) else: base, true)
     if t >= 2 and not primary and not pressed:
       roundFrame(inset(r, 1), max(0.0, rad - 1), 2, withAlpha(accentColor(), 170))
+    pressLight(r, rad, false)
     return
   if glassLook():
     # (0.94: pressed, a little smaller; the light of the press where it came down)
@@ -2462,14 +2494,14 @@ proc checkBox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
       return
     if checked and enabled:
       glassAccent(b, rad)
-      if hot and not down and not glossLook(): roundRect(b, rad, withAlpha(white, 46))
+      if hot and not down: roundRect(b, rad, withAlpha(white, 46))
       tickLines(b, 1.0, accentInk())
     elif flatLook():
       # (Harmony: a ring of the text's gray, the highlight's under the pointer or pressed)
       roundFrame(b, rad, flatRingW(), flatRing(enabled, hot or down))
     else:
       glassWell(b, rad, if down: mixColor(th.field, th.select, 0.15)
-                        elif hot and enabled and not glossLook(): mixColor(th.field, th.select, 0.08)
+                        elif hot and enabled: mixColor(th.field, th.select, 0.08)
                         else: th.field)
       # (Glass, 0.93: its edge a line that shows -- 3 to 1 on its window -- where a field's is
       # a shadow: a small control needs it to be seen)
@@ -2529,7 +2561,7 @@ proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false; mark =
       return
     if selected and enabled:
       glassAccent(r, float(d) / 2)
-      if hot and not down and not glossLook(): roundRect(r, float(d) / 2, withAlpha(white, 46))
+      if hot and not down: roundRect(r, float(d) / 2, withAlpha(white, 46))
       # (Harmony: a ring of the highlight round a white middle)
       disc(float(x) + d / 2, float(y) + d / 2, if flatLook(): max(1.5, float(d) * 0.26) else: max(1.5, d / 6),
            accentInk())
@@ -2538,7 +2570,7 @@ proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false; mark =
       if selected: disc(float(x) + d / 2, float(y) + d / 2, max(1.5, d / 6), th.gray)
     else:
       glassWell(r, float(d) / 2, if down: mixColor(th.field, th.select, 0.15)
-                                 elif hot and enabled and not glossLook(): mixColor(th.field, th.select, 0.08)
+                                 elif hot and enabled: mixColor(th.field, th.select, 0.08)
                                  else: th.field)
       if not glossLook():
         roundFrame(r, float(d) / 2, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, if enabled: 0.42 else: 0.2))

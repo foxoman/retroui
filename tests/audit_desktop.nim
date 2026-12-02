@@ -3,14 +3,17 @@
 ## FINDING with how to see it again. docs/desktop-audit.md says what each found and what was
 ## done about it; tests/test_v094.nim keeps the fixed ones fixed.
 ##
-##   nim c -r tests/audit_desktop.nim            (all of them)
+##   nim c -r tests/audit_desktop.nim            (all of them, in each look)
 ##   nim c -r tests/audit_desktop.nim focus      (those whose name has "focus")
+##   AUDIT_LOOK=gloss build/audit_desktop        (in one look: classic, glass, gloss, harmony)
+##
+## Each probe runs in each of the four looks (0.95): the program runs itself once a look.
 ##
 ## A probe here proves what the kit does with scripted input in a window kept in memory: not
 ## a system's own title bar, a screen reader on a real system, a touch screen or a second
 ## monitor -- those are marked untested in the audit.
 
-import std/[os, strutils, sequtils]
+import std/[os, osproc, strutils, sequtils]
 import retroui
 import retroui/desktop
 import retroui/uirelays/input
@@ -18,6 +21,31 @@ import harness
 
 var results: seq[(bool, string)]
 let only = if paramCount() >= 1: paramStr(1) else: ""
+let lookArg = getEnv("AUDIT_LOOK")
+
+if lookArg.len == 0:
+  # (every probe in each look: this program again, once a look -- each starts as an app does)
+  var probes, bad = 0
+  for ln in ["classic", "glass", "gloss", "harmony"]:
+    putEnv("AUDIT_LOOK", ln)
+    echo "== ", ln
+    let (o, _) = execCmdEx(quoteShell(getAppFilename()) & (if only.len > 0: " " & quoteShell(only) else: ""))
+    for l in o.splitLines:
+      if l.startsWith("audit: "): continue
+      if l.len > 0: echo l
+      if l.startsWith("PASS"): inc probes
+      if l.startsWith("FINDING"):
+        inc probes
+        inc bad
+  echo ""
+  echo "audit: ", probes, " probes in 4 looks, ", bad, " findings"
+  quit(if bad > 0: 1 else: 0)
+
+let auditLook = case lookArg
+                of "glass": lookGlass
+                of "gloss": lookGloss
+                of "harmony": lookHarmony
+                else: lookClassic
 
 template probe(name: string; body: untyped) =
   if only.len == 0 or only in name:
@@ -30,12 +58,12 @@ template probe(name: string; body: untyped) =
 
 proc pass(name: string) =
   results.add (true, name)
-  echo "PASS     ", name
+  echo "PASS     ", name, " [", lookArg, "]"
 
 proc finding(name, what, repro: string) =
   results.add (false, name)
-  echo "FINDING  ", name, ": ", what
-  echo "         repro: ", repro
+  echo "FINDING  ", name, " [", lookArg, "]: ", what
+  echo "         repro: ", repro, " -- in ", lookArg
 
 proc expect(cond: bool; name, what, repro: string) =
   if cond: pass(name) else: finding(name, what, repro)
@@ -61,6 +89,7 @@ proc useLook(lk: UiLook) =
 
 probe "mouse: a press dragged off a button clicks nothing":
   for (ln, lk) in looks:
+    if lk != auditLook: continue
     useLook(lk)
     var clicks = 0
     var br: Rect
@@ -79,7 +108,7 @@ probe "mouse: a press dragged off a button clicks nothing":
            "press on a button, move 60 px off it, let go"
 
 probe "mouse: the wheel scrolls the area under the pointer":
-  useLook(lookClassic)
+  useLook(auditLook)
   var aTop, bTop: int
   view = proc () =
     row([-1, -1]):
@@ -105,7 +134,7 @@ probe "mouse: the wheel scrolls the area under the pointer":
 # ---- keyboard ---------------------------------------------------------------------------------
 
 probe "keys: Tab and Shift+Tab go round every control":
-  useLook(lookClassic)
+  useLook(auditLook)
   var ids: seq[Id]
   view = proc () =
     ids.setLen(0)
@@ -127,7 +156,7 @@ probe "keys: Tab and Shift+Tab go round every control":
          "three buttons; Tab four times, then Shift+Tab"
 
 probe "keys: a disabled control is no stop of Tab":
-  useLook(lookClassic)
+  useLook(auditLook)
   var off: Id
   view = proc () =
     discard button("One")
@@ -144,7 +173,7 @@ probe "keys: a disabled control is no stop of Tab":
          "three buttons, the middle disabled; Tab round"
 
 probe "keys: Enter presses the default button, Esc closes a dialog":
-  useLook(lookClassic)
+  useLook(auditLook)
   var open = true
   var oked, canceled = 0
   var ed = ""
@@ -171,7 +200,7 @@ probe "keys: Enter presses the default button, Esc closes a dialog":
          "a dialog with a box, OK (default) and Cancel; Enter in the box, then Esc"
 
 probe "focus: a dialog keeps Tab inside it, and gives the focus back":
-  useLook(lookClassic)
+  useLook(auditLook)
   var open = false
   var opener, inside1, inside2: Id
   var outside: Id
@@ -204,7 +233,7 @@ probe "focus: a dialog keeps Tab inside it, and gives the focus back":
          "a button opens a dialog with two buttons; Tab five times in it; Esc"
 
 probe "focus: the focused row deleted, the focus goes to its neighbour":
-  useLook(lookClassic)
+  useLook(auditLook)
   var items = @["Alpha", "Beta", "Gamma", "Delta"]
   var ids: seq[Id]
   view = proc () =
@@ -230,7 +259,7 @@ probe "focus: the focused row deleted, the focus goes to its neighbour":
          "a button, then four buttons in a loop; Tab to the second; remove it from the list"
 
 probe "keys: the menu bar by Alt, the arrows, Enter; Esc gives the focus back":
-  useLook(lookClassic)
+  useLook(auditLook)
   var fired = ""
   var field: Id
   var ed = "x"
@@ -274,7 +303,7 @@ probe "keys: the menu bar by Alt, the arrows, Enter; Esc gives the focus back":
            "Alt, Down, Down, Enter; Alt, Esc, Esc"
 
 probe "keys: Shift+F10 and the menu key open the focused control's menu":
-  useLook(lookClassic)
+  useLook(auditLook)
   var ed = "hello"
   var field: Id
   view = proc () =
@@ -298,6 +327,7 @@ probe "keys: Shift+F10 and the menu key open the focused control's menu":
 
 probe "menus: pressed on a title, dragged to an item, let go: chosen":
   for (ln, lk) in looks:
+    if lk != auditLook: continue
     useLook(lk)
     var fired = ""
     var barR: Rect
@@ -353,7 +383,7 @@ probe "menus: pressed on a title, dragged to an item, let go: chosen":
     run(2)
 
 probe "menus: Right opens a submenu, Left closes it, Esc one level":
-  useLook(lookClassic)
+  useLook(auditLook)
   var fired = ""
   view = proc () =
     menubar:
@@ -385,7 +415,7 @@ probe "menus: Right opens a submenu, Left closes it, Esc one level":
          "Alt (Edit open, Undo lit), Down (Transform), Right, Down (Flip), Left, Down (Find), Enter"
 
 probe "windows: a window in the app -- its title bar double-clicked, Ctrl+F4, Ctrl+F6":
-  useLook(lookClassic)
+  useLook(auditLook)
   var a = MdiWindow(title: "Accounts", r: rect(10, 10, 240, 150), open: true)
   var b = MdiWindow(title: "Orders", r: rect(270, 10, 240, 150), open: true)
   view = proc () =
@@ -421,7 +451,7 @@ probe "windows: a window in the app -- its title bar double-clicked, Ctrl+F4, Ct
 # ---- tooltips ---------------------------------------------------------------------------------
 
 probe "tips: a tooltip goes with Esc, and comes with the keys too":
-  useLook(lookClassic)
+  useLook(auditLook)
   var br: Rect
   var bid: Id
   view = proc () =
@@ -481,15 +511,17 @@ proc ringSeen(lk: UiLook; sc: Theme): bool =
 probe "focus: the focus shows in every look and scheme":
   for (ln, lk, sc) in [("classic", lookClassic, Classic), ("glass", lookGlass, GlassLight),
                        ("glass dark", lookGlass, GlassDark), ("gloss", lookGloss, GlossLight),
+                       ("gloss dark", lookGloss, GlossDark), ("gloss onyx", lookGloss, GlossOnyx),
                        ("harmony", lookHarmony, HarmonyLight), ("harmony dark", lookHarmony, HarmonyDark),
                        ("high contrast", lookClassic, HighContrast)]:
+    if lk != auditLook: continue
     expect ringSeen(lk, sc), "focus: shown by Tab (" & ln & ")",
            "Tab to a button: no ring round it", "two buttons; Tab to the first (" & ln & ")"
 
 # ---- names a screen reader reads --------------------------------------------------------------
 
 probe "access: a tool button with only an icon has a name":
-  useLook(lookClassic)
+  useLook(auditLook)
   accessKeep = true
   view = proc () =
     toolbar:
@@ -506,3 +538,4 @@ probe "access: a tool button with only an icon has a name":
 echo ""
 let bad = results.countIt(not it[0])
 echo "audit: ", results.len, " probes, ", bad, " findings"
+quit(if bad > 0: 1 else: 0)

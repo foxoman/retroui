@@ -474,7 +474,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   another page of the repository goes into its `Pages`.
 - `docs/desktop-audit.md` -- the desktop audit (0.94): what was checked of the mouse, the keys,
   the menus, the windows in the app, the focus, the tooltips and the names, how
-  (`tests/audit_desktop.nim`, 32 probes, PASS or FINDING with a repro), each finding with its
+  (`tests/audit_desktop.nim`: every probe in each of the four looks, PASS or FINDING with the
+  look and a repro), each finding with its
   priority, cost, fix and test, what is kept on purpose, and what was not tested. A change to
   how the kit takes the keys or the mouse runs the probes again (`nim c -r
   tests/audit_desktop.nim`: no findings) and keeps the page true.
@@ -1315,7 +1316,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `ui.theme = t` stays at once, so tests and pictures that set it are
   exact. A new control of the newer looks (0.94) times its movement by
   `motionFor(kind)`, not a number of its own; draws its shadows with
-  `elevation`, a press with `pressShape` and `pressLight`, a pill in a
+  `elevation`, a press with `pressShape` and `pressLight` (Gloss
+  too, 0.95: what the newer looks get, Gloss gets in its own shapes), a pill in a
   box with `pillRadius`, a changing number with `drawTabular`, a picture
   with `pictureEdge`. A control that takes the focus keeps the audit's
   rules (docs/desktop-audit.md): a name (a tip on an icon alone), its

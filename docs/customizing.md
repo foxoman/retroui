@@ -184,7 +184,8 @@ corner. `fadeToTheme(t)` sets a scheme with its colors cross-fading over `themeF
 at once) -- as the Appearance settings and the system's light or dark do; `ui.theme = t` is at
 once.
 
-What makes a control of your own feel as the kit's do (0.94), in the newer looks: draw its
+What makes a control of your own feel as the kit's do (0.94), in the newer looks -- Glass, Gloss
+(0.95) and Harmony: draw its
 shadows with `elevation(r, radius, elCard)` (in layers, as light falls; `elControl` for a button,
 `elFloat` for what floats over the page), then its face in `pressShape(r, pressed)` -- 96% of it
 while pressed --, then `pressLight(r, radius, onLight)`: a soft light where the press came. Time

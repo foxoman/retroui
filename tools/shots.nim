@@ -2410,7 +2410,8 @@ example("codeinput", "codeInput",
   var otp = "472"
 do:
   codeInput(otp, 6)
-opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony", lookHarmony), lookOf("Classic", lookClassic)])
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony", lookHarmony), lookOf("Gloss", lookGloss),
+               lookOf("Classic", lookClassic)])
 
 example("dropzone", "dropZone",
         "A place to drop files (0.93): a box of dashes, an arrow going up in it, what to drop and a hint. A drag of the app's own over it (`startDrag` of its `kind`) turns it solid and says \"Release to drop\"; the files let go on it -- from the system's file manager too -- come back in `files`; clicked or tapped, `browse` (show `openFileDialog`). `dashedRoundFrame` is its outline, for a place of your own; `dropHighlight` lights a place a drag is over, `dropLine` shows where a row or a card will go between two others.",
@@ -2419,7 +2420,8 @@ example("dropzone", "dropZone",
 do:
   let dz = dropZone(hint = "PNG, JPG or PDF, up to 20 MB")
   if dz.browse: discard
-opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true), lookOf("Classic", lookClassic)])
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true), lookOf("Gloss", lookGloss),
+               lookOf("Classic", lookClassic)])
 
 example("formchecks", "A form's checks: checkFields",
         "What is wrong with a field, said where it is (0.94). `inputField(check = ...)` says it for what is typed -- not while the first characters go in, but once the box is left, then at every change, gone as soon as it is right; `required = true` puts a star by the label and says \"Required\" when it is left empty. A screen reader hears each message as it comes. `checkFields()` -- the form's Save pressed -- shows every box's message at once, the boxes not visited yet too, what was typed kept as it is. Save is never grayed: pressed, it says what is wrong.",
@@ -2433,10 +2435,10 @@ do:
   if button("Save", isDefault = true): checkFields()
   checkFields()                # (the picture: as after Save)
 opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony, dark", lookHarmony, true),
-               lookOf("Classic", lookClassic)])
+               lookOf("Gloss", lookGloss), lookOf("Classic", lookClassic)])
 
 example("feel", "A press, shadows in layers, digits as wide: the newer looks' feel",
-        "What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.",
+        "What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94; Gloss's press and rim light 0.95). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`; Gloss's too). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.",
         360, 250, ["elevation", "Elevation", "rimLight", "pressShape", "pressLight", "motionFor",
                    "MotionKind", "pillRadius", "drawTabular", "tabularWidth", "pictureEdge"], std3):
   var feelCount = 12
@@ -2452,7 +2454,8 @@ do:
   progress(0.42)
   quantity(feelCount, 0, 99)
 opts(looks = @[lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true),
-               lookOf("Harmony", lookHarmony)])
+               lookOf("Harmony", lookHarmony), lookOf("Gloss", lookGloss),
+               lookOf("Gloss, dark", lookGloss, true)])
 
 example("searchbar", "searchBar",
         "A phone's search bar the width of the window: the search box on its bar, and while it has the keys or text, Cancel beside it (it empties it and lets the keyboard go).",

@@ -341,8 +341,8 @@ that failed (`quick`: the longer ones left out).
 
 **Testing it all**, in a clone: `nimble test` (headless, as many at once
 as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
-(the desktop audit's 32 probes, docs/desktop-audit.md: PASS, or FINDING with
-the steps to see it), `sh tools/soak.sh` (each app an
+(the desktop audit's probes in each of the four looks, docs/desktop-audit.md:
+PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
 end of its own log), `nimble fuzz`,
 `sh tests/run32.sh` (as 32-bit programs: `apt install gcc-multilib` and

@@ -1,5 +1,30 @@
 # Changes
 
+## Not released yet
+
+- **Gloss takes what the other newer looks have**, in its own shapes -- on the desktop, a phone
+  and a tablet alike:
+  - **The press**: a button a little smaller while pressed (96%), and a soft light where the
+    finger or the pointer came down -- on its blue (a pressed button, the default one), on Gloss
+    Dark's and Onyx's faces; on its light gray a faint shade (`pressShape`, `pressLight`).
+  - **Its cards catch the pointer's light** along their rim, as Glass's do (`rimLight`).
+  - **The wheel picker** takes the look's focus ring with the keys, as every control does.
+  - **Dragging a list's row**: the row lifted as a card a little wider than it, over a dashed
+    outline where it will land, the rows making way -- its grip stays the three lines of its
+    time. The board's (`kanbanBoard`) cards are rounded, standing on their lane with shadows.
+  - **Check boxes and radio buttons** tinted under the pointer.
+  - Already its: the layered shadows, movement timed by what it is for, digits as wide, a
+    picture's edge, the rounded tooltip, a form's checks, a row's Move menu.
+- **The chosen card on a board** shows the focus as the newer looks' other controls do -- a ring
+  outside it while the keys move, not the 3.1 look's dotted line inside --, in Glass, Gloss and
+  Harmony.
+- **The desktop audit runs in every look**: each probe in Classic, Glass, Gloss and Harmony
+  (the program runs itself once a look), the focus ring in Gloss Dark and Onyx too -- 73 probes,
+  no findings (`tests/audit_desktop.nim`, docs/desktop-audit.md).
+- **A press's light stays inside the control**: it was clipped to a square, and past a
+  capsule's rounded end it lit the window -- in Glass too.
+- The guide shows `codeInput`, `dropZone`, the form's checks and the newer looks' feel in Gloss.
+
 ## 0.94.0
 
 - **The desktop audit** (docs/desktop-audit.md): 32 scripted probes of the mouse, the keys, the

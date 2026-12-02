@@ -138,12 +138,13 @@ proc moveCard(lanes: var seq[KanbanLane]; a, b: KanbanPos): KanbanPos =
   (b.lane, t)
 
 proc drawCard(r: Rect; c: KanbanCard; selected, focused: bool) =
-  let phone = glassLook() and not glossLook()
+  let phone = glassLook()
   let edge = if selected: 2 else: 1
   if phone:
-    # (the newer looks, 0.93: a rounded card standing on its lane -- shadows, no line round it
-    # --, the chosen one ringed in the accent, its tag a strip down its rounded start)
-    let rad = float(min(dp(10), r.h div 2))
+    # (the newer looks, 0.93 -- Gloss's too, 0.95, its corners rounder than its buttons' --: a
+    # rounded card standing on its lane -- shadows, no line round it --, the chosen one ringed in
+    # the accent, its tag a strip down its rounded start)
+    let rad = float(min(if glossLook(): dp(9) else: dp(10), r.h div 2))
     liftedFace(r, th.field, rad, shade = false)
     if c.tag.a != 0:
       pushClip(rect(r.x, r.y, dp(4) + 1, r.h))
@@ -176,7 +177,12 @@ proc drawCard(r: Rect; c: KanbanCard; selected, focused: bool) =
       text(tx, y + (d - lineHeight(smallSt())) div 2, s,
            if late: bad() else: th.gray, smallSt(late))
     if c.who.len > 0: badge(r.x + r.w - dp(6) - d div 2, y + d div 2, d, c.who)
-  if selected and focused: dots(inset(r, 3), th.text)
+  if selected and focused:
+    # (the newer looks: the ring outside the card while the keys move on the board -- 0.95; the
+    # 3.1 look's dotted line inside it)
+    if phone:
+      if ui.focusCues: focusHalo(r, float(min(if glossLook(): dp(9) else: dp(10), r.h div 2)))
+    else: dots(inset(r, 3), th.text)
 
 proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
                   key = ""): KanbanEvent {.discardable.} =
