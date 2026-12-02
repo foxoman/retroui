@@ -36,6 +36,9 @@
 
 import std/[locks, atomics]
 import core, http, fetch
+when compileOption("threads"):
+  import std/[monotimes, times]
+  from std/os import nil
 export http, fetch.downloadedSoFar
 when compileOption("threads"):
   import std/typedthreads
@@ -80,20 +83,30 @@ type
 
   Runner = proc () {.closure, gcsafe.}
 
+  Pool = object
+    queue: seq[Runner]          # guarded by lock
+    ran: seq[Runner]            # guarded by lock: let go on the UI thread
+                                # (their closures were made there: ORC frees
+                                # them where it counted them)
+    # UI thread only: the jobs not seen to end yet
+    pending: seq[proc (): bool {.closure.}]
+
 var
   lock: Lock
   cond: Cond
-  queue: seq[Runner]            # guarded by lock
-  ran: seq[Runner]              # guarded by lock: let go on the UI thread
-                                # (their closures were made there: ORC frees
-                                # them where it counted them)
+  pool = cast[ptr Pool](allocShared0(sizeof(Pool)))
+    # (kept for the program's whole life, never let go: as a program ends its globals are
+    # destroyed, and a worker may still be taking from the queue or finishing a job -- 0.95)
   started = false
-  # UI thread only: the jobs not seen to end yet
-  pending: seq[proc (): bool {.closure.}]
   hooked = false
 
 when compileOption("threads"):
-  var workers: seq[Thread[void]]
+  const workerCount = 4
+  var
+    workers = cast[ptr array[workerCount, Thread[void]]](allocShared0(sizeof(array[workerCount, Thread[void]])))
+      # (the threads' own: the program's life, as `pool`)
+    busy: Atomic[int]           # the workers running a job now
+    closing: Atomic[bool]       # the program is ending: no job is started any more
   when (defined(linux) or defined(bsd)) and not defined(android):
     var wakePipe: array[2, cint] = [-1.cint, -1]
 
@@ -126,16 +139,36 @@ when compileOption("threads"):
       var r: Runner
       {.cast(gcsafe).}:
         acquire(lock)
-        while queue.len == 0: wait(cond, lock)
-        r = move queue[0]
-        queue.delete(0)
+        # (the program ending: what is left in the queue is not started -- it would run into
+        # the program's own end, its libraries let go under it)
+        while pool.queue.len == 0 or closing.load: wait(cond, lock)
+        r = move pool.queue[0]
+        pool.queue.delete(0)
+        busy.atomicInc
         release(lock)
       r()
       {.cast(gcsafe).}:
         acquire(lock)
-        ran.add move(r)
+        pool.ran.add move(r)
+        busy.atomicDec
         release(lock)
       wakeUi()
+
+  type Ending = object
+    ## (a value that ends with the program: see `ending`)
+    unused: int
+
+  proc `=destroy`(e: Ending) =
+    ## The program ends (its globals are destroyed, then its libraries' own ends run): no job
+    ## is started any more, and those running are given two seconds to end, so that none
+    ## runs into what is let go under it -- a download starting libcurl as the program
+    ## ends, 0.95.
+    if not started: return
+    closing.store(true)
+    let until = getMonoTime() + initDuration(seconds = 2)
+    while busy.load > 0 and getMonoTime() < until: os.sleep(5)
+
+  var ending {.used.} = Ending()
 
 proc progress*(c: JobCtl; f: float) =
   ## The work tells how far it is, 0.0 to 1.0 (`progress` on the UI's side).
@@ -191,23 +224,23 @@ proc checkJobs() {.nimcall.} =
   when not compileOption("threads"):
     # (no threads: the work asked runs now, on the UI thread)
     var todo: seq[Runner]
-    swap(todo, queue)
+    swap(todo, pool.queue)
     for r in todo: r()
   else:
     if started:
       var gone: seq[Runner]
-      withLock lock: swap(gone, ran)     # (they go here, at the end of this proc)
+      withLock lock: swap(gone, pool.ran)     # (they go here, at the end of this proc)
   var i = 0
-  while i < pending.len:
-    if pending[i]():
-      pending.delete(i)
+  while i < pool.pending.len:
+    if pool.pending[i]():
+      pool.pending.delete(i)
     else: inc i
   # (more frames while some run: their progress drawn a few times a second;
   # an end wakes the window itself where it can)
   when compileOption("threads"):
-    if pending.len > 0: wakeIn(if wakesAtOnce: 250 else: 60)
+    if pool.pending.len > 0: wakeIn(if wakesAtOnce: 250 else: 60)
   else:
-    if pending.len > 0: wakeIn(15)
+    if pool.pending.len > 0: wakeIn(15)
 
 proc submit(r: sink Runner) =
   if not started:
@@ -220,13 +253,12 @@ proc submit(r: sink Runner) =
           for fd in wakePipe:
             discard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) or O_NONBLOCK)
           addWaitSource(pipeFds, pipeReady)
-      workers.setLen(4)
-      for i in 0 ..< workers.len: createThread(workers[i], work)
+      for i in 0 ..< workerCount: createThread(workers[i], work)
   if not hooked:
     hooked = true
     beginFrameHooks.add checkJobs
   withLock lock:
-    queue.add r
+    pool.queue.add r
   signal(cond)
   wakeIn(15)
 
@@ -261,7 +293,7 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
     head.error = why
     head.state.store(ord(ended)))
   let j = result
-  pending.add (proc (): bool =
+  pool.pending.add (proc (): bool =
     result = j.state in {jsDone, jsFailed, jsCancelled}
     if result and not j.seen:
       j.seen = true
@@ -275,7 +307,7 @@ proc job*[T](work: proc (): T {.closure, gcsafe.};
 
 proc jobsRunning*(): int =
   ## How many jobs are asked and not seen to end (all of the app's).
-  pending.len
+  pool.pending.len
 
 proc fetch*(url: string; meth = "GET"; headers: openArray[(string, string)] = [];
             body = ""; timeoutSec = 60; onDone: proc () {.closure.} = nil): Job[HttpResponse] =

@@ -104,19 +104,28 @@ for t in $tests; do
 done
 
 gh=${GITHUB_ACTIONS:-}
+howFailed() {
+  # howFailed LOG N: a sanitizer's report from its start -- what was read or written, where,
+  # who let it go: its end alone is the shadow bytes' legend --; else the log's last N lines
+  if grep -q "ERROR: AddressSanitizer\|ERROR: LeakSanitizer\|runtime error:" "$1" 2>/dev/null; then
+    grep -v "^\s*$" "$1" | grep -m1 -A45 "ERROR: AddressSanitizer\|ERROR: LeakSanitizer\|runtime error:"
+  else
+    grep -v "^\s*$" "$1" 2>/dev/null | tail -"$2"
+  fi
+}
 for t in $flaky; do
   echo "flaky: $t (failed with the others running, passed alone; $OUT/$t.first.log)"
   [ -n "$gh" ] && echo "::warning title=$t::failed with the other tests running, passed alone"
   # (how it failed the first time, here too: a CI's own files are not always reachable)
   [ -n "$gh" ] && echo "::group::$t, the first time"
-  [ -n "$gh" ] && grep -v "^\s*$" "$OUT/$t.first.log" 2>/dev/null | tail -25
+  [ -n "$gh" ] && howFailed "$OUT/$t.first.log" 25
   [ -n "$gh" ] && echo "::endgroup::"
 done
 for t in $bad; do
   echo "FAIL: $t"
   [ -n "$gh" ] && echo "::error title=$t::failed"
   [ -n "$gh" ] && echo "::group::$t"
-  tail -40 "$OUT/$t.log" 2>/dev/null
+  howFailed "$OUT/$t.log" 40
   [ -n "$gh" ] && echo "::endgroup::"
 done
 echo "the slowest:"

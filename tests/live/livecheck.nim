@@ -96,12 +96,18 @@ proc next() =
   pageFrames = 0
   pageStart = epochTime()
 
+var waitingBack = false
+  ## (on Android: the results written, the app waits for Back -- tests/live/android.sh presses
+  ## it, as the system sends it: a key, or to Android 16's Back listener -- and writes back.txt
+  ## when it comes, 0.95)
+
 proc finish() =
   try: writeFile(outDir / "results.txt", results.join("\n") & "\n")
   except IOError: echo "livecheck: results.txt not written"
   echo "livecheck: ", (if failed == 0: "all passed" else: $failed & " failed")
   setProgramResult(if failed == 0: 0 else: 1)     # (the program's exit code: 0, or 1)
-  quitApp()
+  when defined(android): waitingBack = true
+  else: quitApp()
 
 if outDir.len == 0: outDir = dataDir("livecheck")
 createDir(outDir)
@@ -248,5 +254,11 @@ app "Live check", 800, 600:
         closeVideo("live")
         next()
   of pgDone:
-    finish()
+    if not waitingBack: finish()
+    else:
+      label "Waiting for Back"
+      if backPressed():
+        try: writeFile(outDir / "back.txt", "Back came, " & $pageFrames & " frames in\n")
+        except IOError: discard
+        quitApp()
   wakeIn(30)

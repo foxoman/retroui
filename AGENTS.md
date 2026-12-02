@@ -20,8 +20,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   built only when asked, one at a time (`nimble photo`, `nimble photoexe`,
   `RETRO_APP=photo nimble exe`...), never by `nimble install`. GitHub's
   Release workflow (`.github/workflows/release.yml`, on a `v...` tag or by
-  hand) builds Gallery, Files, Photo, Board, Mail, Navigator, DNS, 7GUIs
-  and Podcast for Linux, Windows, Android and macOS onto the release; CI
+  hand) builds Gallery, Files, Photo, Board, Mail, Navigator, DNS, 7GUIs,
+  Podcast and Music for Linux, Windows, Android and macOS onto the release; CI
   builds Retro Atelier's Windows .exe on every push, with zig and with GCC
   (artifacts RetroAtelier-windows and -gcc). `nimble exe` builds with zig
   0.15's clang where it finds one (`RETRO_ZIG`, the PATH, `pip install
@@ -125,7 +125,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   and finds it with `areaIn` (a preview's piece shows what the whole
   will). Never make a closure inside a `parallelRows`/`parallelFor` body
   (a nested proc that captures): its environment freed on a worker thread
-  corrupts the cycle collector's roots -- the crash comes at exit. Never
+  corrupts the cycle collector's roots -- the crash comes at exit. A
+  module's global that a worker thread reads or writes (a queue, a list of
+  what ran) lives on the shared heap for the program's life (`allocShared0`,
+  never let go): as a program ends its globals are destroyed while a worker
+  may still be in them (`retroui/jobs`, 0.95). Never
   bundle a third party's .8bf, .atn, .asl, .csh or .xmp: the tests make
   their own (`tests/data/plugins/WarmFade.8bf` is the kit's, made with
   MinGW from a PARM of its own). `tests/test_v090.nim`; the .8bf host under
@@ -737,7 +741,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    `$projectDir`).
 6. A change to an Android app or to `tools/android/*.java`: `nimble
    emuapks` and `sh tests/android/apps.sh` on an emulator when one is
-   there (the systems workflow does it on Android 11 and 15); Java changes
+   there (the systems workflow does it on Android 11, 15 and 16, and presses Back once the
+   live check is done); Java changes
    need `sh tools/android/build_dex.sh` (javac, `dx`, an android.jar) and
    the regenerated `src/retroui/androiddex.nim` committed. A native crash
    there is named: the emulator's APKs are `--debuggable`, and a stripped

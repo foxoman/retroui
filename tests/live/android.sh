@@ -53,6 +53,26 @@ for start in 1 2; do
   said $start
 done
 adb exec-out screencap -p > "$dir/screen.png" 2>/dev/null < /dev/null || true
+# (Back, as people press it: the live check waits for it once its results are written, and says
+# so in back.txt -- an app made for Android 16 is sent it to its Back listener there, not as a
+# key; one that missed it would be closed by the system without a word)
+if [ "$pkg" = org.retro.livecheck ] && finished; then
+  for try in 1 2; do
+    sleep 2
+    adb shell input keyevent KEYCODE_BACK < /dev/null > /dev/null 2>&1
+    for i in 1 2 3 4 5; do
+      adb shell run-as $pkg ls files/back.txt < /dev/null > /dev/null 2>&1 && break
+      sleep 1
+    done
+    adb shell run-as $pkg ls files/back.txt < /dev/null > /dev/null 2>&1 && break
+  done
+  sdk=$(adb shell getprop ro.build.version.sdk < /dev/null 2>/dev/null | tr -d '\r')
+  if adb shell run-as $pkg ls files/back.txt < /dev/null > /dev/null 2>&1; then
+    backLine="PASS Back: reached the app (Android API $sdk)"
+  else
+    backLine="FAIL Back: never reached the app (Android API $sdk): the system closed it"
+  fi
+fi
 for f in $(adb shell run-as $pkg ls files < /dev/null 2>/dev/null | tr -d '\r'); do
   case "$f" in
     *.png|*.txt) adb exec-out run-as $pkg cat "files/$f" < /dev/null > "$dir/$f" ;;
@@ -60,5 +80,6 @@ for f in $(adb shell run-as $pkg ls files < /dev/null 2>/dev/null | tr -d '\r');
 done
 adb logcat -d -s retro:* livecheck:* < /dev/null > "$dir/logcat.txt" 2>/dev/null || true
 [ -f "$dir/results.txt" ] || { echo "no results from the app"; exit 1; }
+[ -n "${backLine:-}" ] && printf '%s\n' "$backLine" >> "$dir/results.txt"
 cat "$dir/results.txt"
 ! grep -q '^FAIL' "$dir/results.txt"

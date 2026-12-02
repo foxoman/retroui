@@ -162,7 +162,8 @@ block:
   run(1)
   let ms = (getMonoTime() - t0).inMicroseconds.float / 1000
   run(3)
-  check ms < 400, "a pane three windows tall: its first frame made in strips, only what is seen (" &
+  check ms < (when defined(retroSanitized): 1600 else: 400),   # (the sanitizers: some 4 times slower)
+        "a pane three windows tall: its first frame made in strips, only what is seen (" &
                   formatFloat(ms, ffDecimal, 1) & " ms)"
   check (px(W div 2, H div 2) and 0xFFFFFF'u32) != 0x1E1E1E'u32, "... the material shown where it is seen"
   uiLook = wasLook
@@ -258,7 +259,8 @@ block:
   let t0 = getMonoTime()
   discard maximum(500)(big, rect(0, 0, big.w, big.h))
   let ms = (getMonoTime() - t0).inMilliseconds
-  check ms < 3000, "... a radius of 500 as quick as a small one (" & $ms & " ms)"
+  check ms < (when defined(retroSanitized): 12000 else: 3000),
+        "... a radius of 500 as quick as a small one (" & $ms & " ms)"
 
 block:
   let im = randomImg(40, 30, 11)

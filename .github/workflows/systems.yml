@@ -21,7 +21,8 @@ name: Every system
 #            checked by codesign and run (tests/store/mac.sh)
 #   iOS      the live check in the iOS Simulator (UIKit, WKWebView)
 #   Android  the live check in the Android emulator (the APK's driver and
-#            its WebView)
+#            its WebView; Android 11, 15 and 16 -- Back pressed, as the
+#            system sends it, once the check is done)
 #
 # On Linux, Windows and macOS the apps are also started for real, each in a
 # home of its own (tests/smoke/run.sh): left alone 3 seconds -- they must
@@ -355,9 +356,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # (Android 11, and Android 15: the newest phones' rules -- edge to
-        # edge, the permissions asked for at the moment)
-        api: [30, 35]
+        # (Android 11; Android 15: the newest phones' rules -- edge to edge,
+        # the permissions asked for at the moment --; Android 16: Back sent to
+        # the app's Back listener, not as a key, the APKs being made for it)
+        api: [30, 35, 36]
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2

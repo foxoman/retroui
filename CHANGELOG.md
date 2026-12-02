@@ -80,6 +80,20 @@
   - **The mouse's pointer** on Android -- a text cursor over text, a hand over links, the sizing
     arrows on edges --, with a mouse or a touchpad on a tablet, in DeX, in a desktop window.
   - uirelays' own Android activity has Back, the cutout and the pointer too.
+- **Fixed**:
+  - **A program ending while a job ran could crash** as it closed: the job queue was let go
+    under a worker still taking from it, or a download started libcurl as the program's own
+    libraries closed (Retro Music's test, now and then). The queue lives as long as the
+    program; once it ends no job starts, and those running get two seconds to finish.
+  - **A GIMP brush with a damaged header** crashed a 32-bit program (a web page's): its sizes are
+    refused as they are on 64 bits.
+- **CI**:
+  - **Retro Music is built with the release** for every system, and its APK in the emulator
+    with the other apps on every push.
+  - **The emulator runs Android 16 too**, and the live check presses Back there, as people do:
+    it fails when Back never reaches the app.
+  - The sanitizers' report of a test that failed shows where the memory went wrong, not the
+    end of its shadow bytes; a speed check allows for their slowness.
 
 ## 0.94.0
 

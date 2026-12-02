@@ -12,11 +12,11 @@ import std/strutils
 import photopaint
 
 proc be16(s: string; at: int): int =
-  if at < 0 or at + 2 > s.len: raise newException(ValueError, "the file ends early")
+  if at < 0 or at > s.len - 2: raise newException(ValueError, "the file ends early")
   (ord(s[at]) shl 8) or ord(s[at + 1])
 
 proc be32(s: string; at: int): int =
-  if at < 0 or at + 4 > s.len: raise newException(ValueError, "the file ends early")
+  if at < 0 or at > s.len - 4: raise newException(ValueError, "the file ends early")
   (ord(s[at]) shl 24) or (ord(s[at + 1]) shl 16) or (ord(s[at + 2]) shl 8) or ord(s[at + 3])
 
 proc u8(s: string; at: int): int =
@@ -198,7 +198,10 @@ proc readGbr*(s: string): BrushTip =
   if version == 2 and head >= 28:
     spacing = be32(s, 24)
     name = s[28 ..< min(s.len, head)].strip(chars = {'\0', ' '})
-  if head + w * h * bytes > s.len: raise newException(ValueError, "the file ends early")
+  # (sizes that don't fit an int of 32 bits -- a web page's, a 32-bit system's -- are negative
+  # there: a header outside the file, or pixels past its end, refused as they are on 64 bits)
+  if head < 0 or head > s.len or w * h * bytes > s.len - head:
+    raise newException(ValueError, "the file ends early")
   var px = newSeq[uint8](w * h)
   for i in 0 ..< w * h:
     px[i] = if bytes == 1: uint8(ord(s[head + i])) else: uint8(ord(s[head + 4 * i + 3]))

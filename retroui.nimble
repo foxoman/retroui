@@ -411,7 +411,8 @@ task emuapks, "The main apps' APKs for Android's emulator (x86_64, debuggable): 
   mkDir "build/apps"
   var list = ""
   for a in RetroApps:
-    if a.key notin ["files", "photo", "board", "gallery", "mail", "hrbook", "notepad", "podcast", "grow"]: continue
+    if a.key notin ["files", "photo", "board", "gallery", "mail", "hrbook", "notepad", "podcast", "grow",
+                    "music"]: continue
     # (the network on: the emulator job drives each app on 127.0.0.1, RETRO_DRIVE)
     let net = if "INTERNET" in a.apk: "" else: " --permission:INTERNET"
     exec "nim c -r -d:release --hints:off src/retroapk.nim " & a.src &
