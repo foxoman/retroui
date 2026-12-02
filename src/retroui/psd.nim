@@ -1433,9 +1433,14 @@ proc readPsd*(data: string; layerPixels = true; merged = true): PsdDoc =
       let w = result.w
       let h = result.h
       let n = min(nch, 56)
+      let rb = rowBytes(w, result.depth)
+      # (what the bytes left can hold, at the most: raw bytes and PackBits' runs 64 times what is
+      # there -- a file cut short still shows what it has --, zip's some four thousand. A few
+      # bytes that say a picture of millions of pixels are damaged, not read for seconds, 0.95)
+      let room = int64(data.len - r.pos) * (if comp in [2, 3]: 4096 else: 64) + 65536
+      if int64(rb) * int64(h) * int64(n) > room: fail("damaged merged picture")
       var planes = newSeq[seq[byte]](n)
       var raws = newSeq[seq[byte]](n)            # (16 bits: the samples as they are)
-      let rb = rowBytes(w, result.depth)
       if comp == 1:
         var counts = newSeq[int](n * h)
         for i in 0 ..< n * h: counts[i] = if big: r.u32 else: r.u16

@@ -73,7 +73,7 @@ for t in $targets; do
   else
     echo "FOUND -- $out/$t.log, $out/crashes/$t"
     # (what it was -- a Defect, a sanitizer's report, an input too slow or too big --, here too)
-    grep -E "^Defect:|ERROR: |SUMMARY: |Slowest unit|out-of-memory|timeout after|^#[0-9]+ .* in [a-zA-Z]" "$out/$t.log" |
+    grep -E "^Defect:|ERROR: |SUMMARY: |Slowest unit|out-of-memory|timeout after|^ *#[0-9]+ .* in [a-zA-Z]" "$out/$t.log" |
       grep -v "in __\|in fuzzer::\|in main " | head -12 | sed 's/^/    /'
     failed="$failed $t"
   fi

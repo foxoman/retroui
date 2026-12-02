@@ -92,6 +92,8 @@
   - **On 32 bits (a web page's)**: an LZMA stream's distance past 2 GB read outside its buffer; a
     Photoshop brush's bounds far apart, a Windows program's damaged sections and a TIFF's
     offset past 2 GB stopped the program. Each is refused as on 64 bits.
+  - **A Photoshop file of a hundred bytes** could say a picture of millions of CMYK pixels and
+    keep the reader busy for seconds: a merged picture its bytes cannot hold is refused.
   - **Retro Files' soak**: what the viewer holds of the file it shows -- a .tar.gz unpacked, a
     sheet, a model -- is counted as an open document, not as memory the app grew by.
 - **CI**:
