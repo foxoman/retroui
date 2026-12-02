@@ -1364,8 +1364,8 @@ proc isArabic(cp: int): bool {.inline.} =
 proc fontSpans*(text: string; font: BoardFont; style: CharStyle): seq[TextSpan] =
   ## `text` in `font`, what it has no letters for in another: Arabic in
   ## the Arabic hand (Aref Ruqaa) after a handwriting font, else in
-  ## FreeSerif; the rest in FreeSans. Spaces stay with the letters before
-  ## them.
+  ## FreeSerif (FreeSans draws its own); the rest in FreeSans. Spaces stay
+  ## with the letters before them.
   useHandFonts()
   let main = fontFamilies[font]
   let arabic = if font in {bfnHand .. bfnRuqaa}: "Aref Ruqaa" else: "FreeSerif"

@@ -509,12 +509,14 @@ suite "memory":
     boardUndoBudget = saved
 
 suite "fonts and shapes":
-  test "a hand font draws Arabic in the Arabic hand; the type faces in FreeSerif":
+  test "a hand font draws Arabic in the Arabic hand; the type faces their own or FreeSerif's":
     let st = CharStyle(size: 24, hScale: 1, vScale: 1)
     let spans = fontSpans("Hi مرحبا", bfnHand, st)
     check spans.len == 2 and spans[0].style.family == "Caveat" and spans[1].style.family == "Aref Ruqaa"
     check fontSpans("Hi مرحبا", bfnMono, st)[^1].style.family in ["FreeSerif", "FreeMono"]
-    check fontSpans("Hi مرحبا", bfnSans, st)[^1].style.family == "FreeSerif"
+    # (FreeSans has its own Arabic, RetroSans's: one span)
+    let sans = fontSpans("Hi مرحبا", bfnSans, st)
+    check sans.len == 1 and sans[0].style.family == "FreeSans"
     check fontSpans("Hi", bfnRetro, st)[0].style.family == "FreeSerif"
     check fontSpans("Hello", bfnMarker, st).len == 1
   test "every font draws":
