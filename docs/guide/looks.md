@@ -193,7 +193,7 @@ and italic beside it are found by their names), or build the app with
 screen's red, green and blue strips, three times as fine across, as
 Windows' ClearType does. It is off by default.
 
-| FreeSans (ufSans; the default where the system's font can't be read) | FreeSerif (ufSerif) |
+| FreeSans (ufSans) | FreeSerif (ufSerif) |
 |---|---|
 | ![Fonts: FreeSans (ufSans)](../controls/fonts-freesans-ufsans.png) | ![Fonts: FreeSerif (ufSerif)](../controls/fonts-freeserif-ufserif.png) |
 
