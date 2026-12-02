@@ -418,7 +418,7 @@ app "Ledger", 900, 600,
     userFrame = true,      # the user may switch the frame (kept for the app)
     gpu = gmAuto,          # gmAuto, gmGpu, gmCpu
     scale = 125,           # the size of everything, in percent
-    font = ufSuhar,        # the UI's font: ufSuhar, ufSans, ufSerif, ufMono
+    font = ufSans,         # the UI's font: ufSystem (the default), ufSans, ufSerif, ufMono
     zoom = 0,              # whole-pixel magnification (0: the display's)
     id = "ledger",         # the app's name for what the toolkit keeps for it
     icon = ledgerIcon,     # the window's picture (a PNG's bytes)
@@ -645,7 +645,7 @@ example("glassmaterial", "The glass material: glassMaterial",
 opts(looks = @[lookOf("Glass, dark", lookGlass, true), lookOf("Glass", lookGlass)])
 
 example("materialcard", "materialCard, materialLabel, materialValue, onMaterial",
-        "A card of the glass material in the page's layout, as tall as what is in it (`materialCard(accent): ...`; `beginMaterialCard` takes its width, least height, corners, padding and how much shows through). Its controls are drawn on it (`onMaterial(accent): ...` for a pane of your own): in the Glass look their tracks and faces see-through, a hairline round them, and what is chosen or on in the card's accent -- the chosen segment, a switch that is on, a slider's filled part, the default button. `materialValue` writes a value in large light numerals (Suhar App Light: `style(light = true)`) with its unit smaller and muted; `materialLabel` a label in small capitals of the monospaced font, muted, its value after it or at the line's far end (`apart`); `materialMuted` is that gray.",
+        "A card of the glass material in the page's layout, as tall as what is in it (`materialCard(accent): ...`; `beginMaterialCard` takes its width, least height, corners, padding and how much shows through). Its controls are drawn on it (`onMaterial(accent): ...` for a pane of your own): in the Glass look their tracks and faces see-through, a hairline round them, and what is chosen or on in the card's accent -- the chosen segment, a switch that is on, a slider's filled part, the default button. `materialValue` writes a value in large numerals (`style(light = true)`) with its unit smaller and muted; `materialLabel` a label in small capitals of the monospaced font, muted, its value after it or at the line's far end (`apart`); `materialMuted` is that gray.",
         380, 260, ["materialCard", "beginMaterialCard", "endMaterialCard", "onMaterial", "onMaterialNow",
                    "materialValue", "materialLabel", "materialMuted"], std3):
   var cardSeg = 1
@@ -772,13 +772,13 @@ do:
 # ======================================================================================================
 
 part("Text", """
-Text, headings, links, icons and tips. Text is Suhar App unless the app
-chooses another font (see [Looks](#looks)), paragraphs Suhar App Read; Arabic
-is joined and runs right to left everywhere.
+Text, headings, links, icons and tips. Text is the system's own font unless
+the app chooses another (see [Looks](#looks)) -- FreeSans in these pictures;
+Arabic is joined and runs right to left everywhere.
 """)
 
 example("label", "label, paragraph, heading",
-        "Static text. A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI font's reading cut (Suhar App Read). A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).",
+        "Static text. A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI's font. A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).",
         360, 150, ["label", "paragraph", "heading", "lineStart"], std3):
   heading("Quarterly report", 2)
   label "&Name: (a label with a mnemonic)"
@@ -3745,17 +3745,18 @@ controls growing with it; `setBaseTextSize(14)` changes the size at 100%
 
 ### Fonts
 
-Text is **Suhar App** unless the app chooses another font: Suhar, my own
-typeface, cut for apps -- Latin and Arabic drawn together, of one size and
-weight in a mixed line -- built in with its bold, italic and bold italic,
-drawn smooth in gray with the font's own line gap. Paragraphs (`paragraph`,
-Markdown's text, `style(read = true)`) are in **Suhar App Read**, its cut for
-reading; a letter Suhar has not drawn comes from GNU FreeFont.
-`setUiFont(ufSans)` gives **FreeSans** (in the manner of Helvetica),
+Text is the **system's own font** unless the app chooses another (Segoe UI,
+San Francisco, Cantarell, Roboto...: `systemFontName`); where it can't be read
+-- a web page, these pictures -- it is **FreeSans** (in the manner of
+Helvetica), built in with its bold, oblique and bold oblique, drawn smooth in
+gray with the font's own line gap. FreeSans's Arabic is RetroSans's, my own,
+drawn to its weight, heights and baseline: Latin and Arabic of one size and
+weight in a mixed line. `setUiFont(ufSans)` chooses it,
 `setUiFont(ufSerif)` **FreeSerif** (in the manner of Times),
 `setUiFont(ufMono)` **FreeMono** (in the manner of Courier); code, editors
-and hex are FreeMono whatever the UI's font. Arabic is everywhere, joined
-and right to left (Suhar's own; FreeSerif's with FreeFont).
+and hex are FreeMono whatever the UI's font. A letter a font has not drawn
+comes from GNU FreeFont. Arabic is everywhere, joined and right to left
+(FreeSans's and FreeSerif's own, by their OpenType tables).
 
 **A font file:** `loadUiFontFile("fonts/MyFont-Regular.ttf")` (its bold
 and italic beside it are found by their names), or build the app with
@@ -3873,10 +3874,9 @@ opts(inline = true, looks = @[
 example("fonts", "Fonts", "", 420, 200, [], @[ssNormal]):
   sampleUi()
 opts(inline = true, looks = @[
-  look("Suhar App (ufSuhar, the default)", proc () = discard, proc () = discard),
-  look("FreeSans (ufSans)", proc () = setUiFont(ufSans), proc () = setUiFont(ufSuhar)),
-  look("FreeSerif (ufSerif)", proc () = setUiFont(ufSerif), proc () = setUiFont(ufSuhar)),
-  look("FreeMono (ufMono)", proc () = setUiFont(ufMono), proc () = setUiFont(ufSuhar)),
+  look("FreeSans (ufSans)", proc () = discard, proc () = discard),
+  look("FreeSerif (ufSerif)", proc () = setUiFont(ufSerif), proc () = setUiFont(ufSystem)),
+  look("FreeMono (ufMono)", proc () = setUiFont(ufMono), proc () = setUiFont(ufSystem)),
   look("Sharp text (setSubpixelText)", proc () = setSubpixelText(true), proc () = setSubpixelText(false))])
 
 example("frame", "The window's frame", "", 440, 200, [], @[ssNormal]):

@@ -1,6 +1,6 @@
 ## What 0.92 adds: the glass look's cards in the scheme's own colors; a phone list's edges fading
 ## in Glass, Gloss and Harmony; Harmony's chosen tab in the highlight, dark enough to read; the
-## system's font by default, Suhar App for what it lacks, the Appearance settings' choice kept; the
+## system's font by default, FreeSans for what it lacks, the Appearance settings' choice kept; the
 ## arrows of `retroui/arrowtool` (every way, every head, its taper, what it keeps in a layer and
 ## finds again where the layer went); four line ends more; the image's view telling its tools the
 ## button went up after a drag.

@@ -3075,7 +3075,7 @@ proc ellipsizePath*(path: string; maxW: int; st = TextStyle()): string =
 
 proc paragraph*(s: string; w = 0; color = Color()) =
   ## Word-wrapped text as wide as the space it is in (or `w`), in the UI font's cut for
-  ## reading (Suhar App Read: `TextStyle.read`); a right-to-left paragraph (Arabic) set from the
+  ## reading (`TextStyle.read`); a right-to-left paragraph (Arabic) set from the
   ## right.
   let maxW = if w > 0: w else: available()
   withTextStyle(style(read = true)):

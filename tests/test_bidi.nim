@@ -552,8 +552,8 @@ block richEditLatinInArabic:
 
 block richEditStyleInAWord:
   # a word with a color in the middle keeps its letters joined and kerned as the word whole: in
-  # Suhar (its own forms and kerning) and in FreeSerif's Arabic
-  for f in [ufSuhar, ufSans]:
+  # FreeSans (RetroSans's Arabic: its own forms and kerning) and in FreeSerif's Arabic
+  for f in [ufSans, ufSerif]:
     setUiFont(f)
     var doc = richFromHtml("<p>مر<span style=\"color:#ff0000\">حب</span>ا</p>")
     view = proc () =
@@ -568,7 +568,7 @@ block richEditStyleInAWord:
     run()
     let b = richCaretRect(doc).x
     doAssert abs((a - b) - textWidth("مرحبا")) <= 2, "as wide as the word joined: " & $(a - b, textWidth("مرحبا"))
-  setUiFont(ufSuhar)
+  setUiFont(ufSans)
 
 # ---- the right-to-left interface ----------------------------------------------------------------------
 

@@ -228,8 +228,9 @@ seconds by the kit's smoke run (`RETRO_SMOKE`).
 
 Memory at rest is the resident memory 6 seconds after the start (3 seconds
 untouched); most in use, the peak while the smoke run worked it. Measured
-in 0.81.0, the apps in Suhar App: its eight files are about 0.8 MB of each
-program. Retro Navigator's numbers are mostly the system's web engine
+in 0.81.0, the apps in Suhar App: its eight files were about 0.8 MB of each
+program (gone in 0.95: FreeSans's Arabic, RetroSans's, 0.49 MB of the fonts' 1.4 MB, takes
+its place). Retro Navigator's numbers are mostly the system's web engine
 (WebKitGTK here), which runs beside the app: without it the app alone is
 24 MB at rest. The first frames move by
 10 to 70 ms from one run to the next here (hello took 87 ms in its first

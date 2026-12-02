@@ -85,7 +85,7 @@ app "Ledger", 900, 600,
     userFrame = true,      # the user may switch the frame (kept for the app)
     gpu = gmAuto,          # gmAuto, gmGpu, gmCpu
     scale = 125,           # the size of everything, in percent
-    font = ufSuhar,        # the UI's font: ufSuhar, ufSans, ufSerif, ufMono
+    font = ufSans,         # the UI's font: ufSystem (the default), ufSans, ufSerif, ufMono
     zoom = 0,              # whole-pixel magnification (0: the display's)
     id = "ledger",         # the app's name for what the toolkit keeps for it
     icon = ledgerIcon,     # the window's picture (a PNG's bytes)

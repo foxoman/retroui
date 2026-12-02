@@ -10,7 +10,10 @@
 # middle sample of the run's last sixth against that of the sixth after the
 # half (a cache filled once, a page's pictures, do not count; a spike does
 # not either) -- or ends with a fault. A line an app in build/soak/results.txt (and table.md); its
-# samples in build/soak/APP.mem. The apps run as on a phone of 2 GB
+# samples in build/soak/APP.mem. What an app holds on purpose is taken off: its open documents
+# (`heldAccounted`: Retro Atelier's images, Retro Files' viewer) and the UI's font from a file
+# (the Control Gallery's clicks reach Appearance and pick one of the system's fonts -- tens of
+# MB on a runner with CJK fonts --, held until another is picked). The apps run as on a phone of 2 GB
 # (RETRO_DEVICE_MB, SOAK_DEVICE_MB=0 for this machine's own): their caches'
 # budgets follow the device's memory, and filled up to a big machine's
 # they would look like growth for a long while. RETRO_MEMLOG=1: an app that

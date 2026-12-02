@@ -348,8 +348,9 @@ user's colors: those come back when the system's setting is off.
 ## The system's font
 
 An app's text is in the font its system's apps use (0.92), with its bold and
-italic, and Suhar App, the kit's own, for the letters it does not have --
-Arabic on most systems. Nothing to write: `startApp` reads it.
+italic, and FreeSans, built in -- its Arabic RetroSans's, my own --, for the
+letters it does not have: Arabic on most systems. Nothing to write: `startApp`
+reads it.
 
 | System | The font | Read from |
 |---|---|---|
@@ -358,18 +359,18 @@ Arabic on most systems. Nothing to write: `startApp` reads it.
 | Linux, BSD | the desktop's: KDE's setting, GNOME's or MATE's, else fontconfig's sans-serif | `kdeglobals`, `gsettings`, `fc-match` |
 | Android | the system's: Roboto, or its maker's (HarmonyOS Sans on a Huawei) -- not a font the user picked in a Samsung's or a Xiaomi's settings, which those apps keep to themselves | `/system/etc/fonts.xml` |
 | iOS | San Francisco, when its files can be read (not checked on a device yet) | the system's font folder |
-| Web page | -- Suhar App (a page cannot read the visitor's fonts) | |
-| anywhere none is found | Suhar App, as before | |
+| Web page | -- FreeSans (a page cannot read the visitor's fonts) | |
+| anywhere none is found | FreeSans | |
 
 ```nim
-setUiFont(ufSuhar)                      # always the kit's own font (before startApp)
+setUiFont(ufSans)                       # always the kit's own font (before startApp)
 if systemFontRead(): label "Your system's font: " & systemFontName()
 for f in installedFonts(): echo f.family, " ", f.path
 ```
 
 The Appearance settings list "System (its name)" first, then the built-in
 fonts, then any installed font or one from a file; what the user picks is
-kept. `RETRO_FONT=system`, `suhar`, `sans`, `serif` or `mono` starts an
+kept. `RETRO_FONT=system`, `sans`, `serif` or `mono` starts an
 app in that one, for a try. Tests and pictures built with
 `-d:retroNoSystemFont` (the repository's `config.nims` do) never use the
 machine's font, so they look the same everywhere.

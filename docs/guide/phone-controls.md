@@ -1409,9 +1409,12 @@ past an opaque surface; `ink`: their color (black; on a dark window always black
 proc rimLight*(r: Rect; radius: float)
 ```
 
-Glass and Gloss, with a mouse: a light along a card's rim where the pointer is near it --
-brightest by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not
-with a finger (no hover), not in Harmony (flat).
+Glass and Gloss, with a mouse: a card catching the pointer's light, as today's glass does
+(0.95; a light along its rim, 0.94) -- a faint glow on its surface under the pointer, and
+its edge lit there, the light fading smoothly along the rim away from it: white on a dark
+card; on a light one, where white would not show, its edge a little firmer and the glow a
+breath of the accent. Not with a finger (no hover), not in Harmony (flat), not with less
+movement asked.
 
 ```nim
 proc pressShape*(r: Rect; pressed: bool): Rect

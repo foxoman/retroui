@@ -32,8 +32,8 @@ const
   RetroEmail* = "sultan@foxoman.net"  ## the developer's e-mail address
   RetroCredit* = "Developed by " & RetroDeveloper & " " & RetroHandle
     ## "Developed by Sultan Al Isaiee @foxoman"
-  RetroFontCredit* = "Fonts: Suhar App by Sultan Al Isaiee (SIL Open Font License 1.1); GNU FreeFont -- " &
-                     "FreeSans, FreeSerif, FreeMono (GNU GPL v3 or later, with the font exception)."
+  RetroFontCredit* = "Fonts: GNU FreeFont -- FreeSans (its Arabic from RetroSans by Sultan Al Isaiee), " &
+                     "FreeSerif, FreeMono (GNU GPL v3 or later, with the font exception)."
     ## What an About box says of the text fonts the app carries.
   ## The version of Retro Nim UI.
 
@@ -4747,12 +4747,11 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   if appIdent.len == 0: appIdent = appBaseName(title)
   if getEnv("RETRO_LANG") == "pseudo": setUiLanguage("pseudo")
   # (the app's font: the system's, read now -- the app may have chosen another before it
-  # started; RETRO_FONT says which: system, suhar, sans, serif, mono)
+  # started; RETRO_FONT says which: system, sans, serif, mono -- suhar, of before, is sans)
   appStarted = true
   case getEnv("RETRO_FONT")
   of "system": setUiFont(ufSystem)
-  of "suhar": setUiFont(ufSuhar)
-  of "sans": setUiFont(ufSans)
+  of "sans", "suhar": setUiFont(ufSans)
   of "serif": setUiFont(ufSerif)
   of "mono": setUiFont(ufMono)
   else:

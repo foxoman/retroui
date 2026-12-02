@@ -2837,9 +2837,9 @@ proc appearanceRows(): bool =
                          if framed: "" else: "The glass solid: nothing shows through bars, menus and buttons"):
           invalidate()
           result = true
-  # (the text's size: the system's to begin with -- marked so --, then larger or smaller by the
-  # user's steps, 0.95)
-  let textNow = $textScale() & "%" & (if textScale() == systemText: " (" & tr("System") & ")" else: "")
+  # (the text's size: the system's to begin with -- "System", as iOS shows no number --, then
+  # larger or smaller by the user's steps, in percent, 0.95)
+  let textNow = if textScale() == systemText: tr("System") else: $textScale() & "%"
   framedGroup("Sizes", ""):
     if framed:
       case stepRow("Size of everything", $uiScale() & "%")
@@ -2901,7 +2901,7 @@ proc appearanceRows(): bool =
         result = true
     if uiFont() == ufSystem and not systemFontRead() and not systemFontOff:
       # (where the system gives no font to read -- a web page --: said, not hidden)
-      label("This system's font can't be read here: Suhar App is used.", color = secondaryText())
+      label("This system's font can't be read here: FreeSans is used.", color = secondaryText())
     case settingButtons("Another font", ["Installed...", "From a File..."],
                         if uiFont() == ufFile: fontLabelOf(uiFontPath) else: "")
     of 1:
@@ -4585,8 +4585,8 @@ proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[strin
 var aboutCopiedAt = -1_000_000   # (when its Copy Info was tapped)
 
 proc wordsRows(items: openArray[string]; bullet: bool) =
-  ## (rows of words in a `tableGroup`, each wrapped -- in the UI font's cut for reading --, a dot
-  ## before each when `bullet`)
+  ## (rows of words in a `tableGroup`, each wrapped -- a paragraph's text --, a dot before each
+  ## when `bullet`)
   withTextStyle(style(read = true)):
     let pad = if fingers(): dp(12) else: dp(10)
     let dot = if bullet: dp(16) else: 0

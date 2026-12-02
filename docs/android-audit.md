@@ -145,7 +145,7 @@ make it larger or smaller from there.
 | a web page, another desktop | nothing to read | -- | 100 % |
 
 - The controls grow with the text (`fitMetrics`): rows, buttons, fields.
-- In Appearance, Size of the text: the system's size marked (System), A- and A+ ten percent
+- In Appearance, Size of the text: "System" at the system's size, A- and A+ ten percent
   smaller or larger, A back to the system's. The user's step is what's kept (`look.textstep`), so
   when the system's size changes -- read every ten seconds while the app runs -- the text follows
   it, still that much larger or smaller. A size chosen in 0.94 stays, unless it was the old 100.

@@ -316,14 +316,12 @@ device (where the browser has one) for numbers its threads ask for
 (`retroui/gpucompute`: the image models' products). Other sites' pages in a frame need to allow
 being embedded (`Cross-Origin-Resource-Policy`) in a page with threads.
 
-**Fonts in programs:** `-d:retroFonts=all` (the default: twenty faces --
-Suhar App's and Suhar App Read's eight, FreeFont's twelve --, 1.7 MB,
-packed with LZMA by `tools/packlzma.py`), `sans` (Suhar App's four and
-FreeSans's four, 0.65 MB), `ui` (Suhar App and its bold, and FreeSans for the
-letters Suhar lacks, 0.33 MB) or `none`: the faces left out are read from
+**Fonts in programs:** `-d:retroFonts=all` (the default: FreeFont's twelve
+faces -- FreeSans's Arabic RetroSans's --, 1.4 MB, packed with LZMA by
+`tools/packlzma.py`), `sans` (FreeSans's four, 0.72 MB), `ui` (FreeSans and
+its bold, 0.42 MB) or `none`: the faces left out are read from
 `fonts/` beside the program (the `.ttf.z` files of `src/retroui/fonts`) or
-`$RETRO_FONTS`, else drawn with Suhar App in the same style (Suhar's) or
-FreeSans. An app's text is in the system's font as it runs (0.92: read from
+`$RETRO_FONTS`, else drawn with FreeSans in the same style. An app's text is in the system's font as it runs (0.92: read from
 the system, nothing carried); `-d:retroNoSystemFont` keeps it in the built-in
 ones -- the tests, the tools and the guide's pictures build so, to look the
 same on every machine.
@@ -1148,7 +1146,7 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_FB_INPUT=/dev/input/event3,...` | the screen driver's input devices (else all it finds) |
 | `RETRO_FB_FILE=FILE` | the screen driver draws into a file (tests) |
 | `RETRO_FONTS=FOLDER` | the faces a build with fewer fonts (`-d:retroFonts`) left out, read from there |
-| `RETRO_FONT=system` / `suhar` / `sans` / `serif` / `mono` | the app starts in that font (the system's is the default; a test, a screenshot) |
+| `RETRO_FONT=system` / `sans` / `serif` / `mono` | the app starts in that font (the system's is the default; a test, a screenshot; `suhar`, of before, is `sans`) |
 
 **What the app does**
 

@@ -848,14 +848,14 @@ costs what its visible rows cost.
   (`-d:retroNoSystemFont`). `systemPrefs().textScale` says the system's; `fontSizeOf` and
   `desktopFontScale` read a desktop's font setting.
 - Fonts: the system's by default (0.92, `ufSystem`: Segoe UI, San Francisco, the Linux
-  desktop's, Android's; Suhar App for the letters it lacks, and on the web or where none is
-  found; `systemFontRead()`, `systemFontName()`, `installedFonts()`; `setUiFont(ufSuhar)`
-  before `startApp` for the kit's own always; `RETRO_FONT=suhar` to try; tests and pictures
-  build with `-d:retroNoSystemFont`). Suhar App (Latin and Arabic drawn together; its paragraphs in
-  Suhar App Read: `paragraph`, Markdown, `style(read = true)`), FreeSans, FreeSerif,
-  FreeMono (`setUiFont(ufSans)`...), built in with Arabic, Thai and Vietnamese -- the
-  symbols the kit writes (∀ ∂ ∈ ∝ ⟨ ⟩ ☎ ♀ ♂ ♭ ♮ ♯...) drawn into Suhar, a letter it has not
-  drawn (Thai) from FreeFont; `loadUiFontFile(path)` for a font of your own,
+  desktop's, Android's; FreeSans for the letters it lacks, and on the web or where none is
+  found; `systemFontRead()`, `systemFontName()`, `installedFonts()`; `setUiFont(ufSans)`
+  before `startApp` for the kit's own always; `RETRO_FONT=sans` to try; tests and pictures
+  build with `-d:retroNoSystemFont`). FreeSans (its Arabic RetroSans's, drawn for it: Latin
+  and Arabic on one line), FreeSerif, FreeMono (`setUiFont(ufSerif)`...), built in with
+  Arabic, Thai and Vietnamese -- a letter a face has not drawn (Thai) from FreeFont; Suhar
+  App is gone (0.95: `ufSuhar` is FreeSans; `style(read = true)` and `style(light = true)`
+  in the UI's font); `loadUiFontFile(path)` for a font of your own,
   `setUiFontVariable(data)` one variable font file for every style (its weights, italic and
   optical size); a font's own GSUB and GPOS shape its Arabic (with presentation forms or
   without); `label`, `paragraph`, `styledText`, `heading` grow by what their marks reach
@@ -1054,7 +1054,7 @@ costs what its visible rows cost.
   tracks, the chosen part in the accent); `materialValue("21.8", "km/h")` and
   `materialLabel("Avg. speed:", "30 km/h", apart = false)` for its words; numbers in
   `glassRecipeDark` / `glassRecipeLight` (change them before drawing). `style(light = true)`
-  is Suhar App Light (large numbers). With the glass effect the Glass look's cards, groups,
+  marks large numbers (in the UI's font). With the glass effect the Glass look's cards, groups,
   sheets, menus and bars are made of it.
 - Pictures: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` (turned and scaled, smooth, the
   GPU's where it draws; `smooth = false` while it moves), `drawBitmapRound(b, cx, cy, r, angle)`

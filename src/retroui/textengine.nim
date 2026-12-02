@@ -161,16 +161,14 @@ proc memFace(path: string): Face =
   memFonts[i].face
 
 proc builtinEntries(): seq[FontEntry] =
-  ## Suhar App and Suhar App Read, GNU FreeFont, built in (Suhar and FreeSerif with their
+  ## GNU FreeFont, built in (FreeSans -- its Arabic RetroSans's -- and FreeSerif with their
   ## Arabic, set by their OpenType tables), and the fonts the program carries.
-  for fam in [fSuhar, fSuharRead, fSans, fSerif, fMono]:
+  for fam in [fSans, fSerif, fMono]:
     let name = (case fam
-                of fSuhar: "Suhar App"
-                of fSuharRead: "Suhar App Read"
                 of fSans: "FreeSans"
                 of fSerif: "FreeSerif"
                 else: "FreeMono")
-    let slanted = fam in [fSerif, fSuhar, fSuharRead]
+    let slanted = fam == fSerif
     for (id, st, wt, it) in [(fam, "Regular", 400, false), (styled(fam, true, false), "Bold", 700, false),
                              (styled(fam, false, true), (if slanted: "Italic" else: "Oblique"), 400, true),
                              (styled(fam, true, true), (if slanted: "Bold Italic" else: "Bold Oblique"),
@@ -460,9 +458,7 @@ proc fontFace*(family, style: string): tuple[face: Face; fauxBold, fauxItalic: b
     # (on a worker thread: the program's own families, a face of the thread's own)
     let low = family.toLowerAscii
     let sl = style.toLowerAscii
-    let base = if "suhar" in low and "read" in low: fSuharRead
-               elif "suhar" in low: fSuhar
-               elif "serif" in low and "sans" notin low: fSerif elif "mono" in low: fMono else: fSans
+    let base = if "serif" in low and "sans" notin low: fSerif elif "mono" in low: fMono else: fSans
     let id = styled(base, "bold" in sl or "black" in sl or "heavy" in sl, "italic" in sl or "oblique" in sl)
     return (ownFace(id), fauxStyle(id).bold, fauxStyle(id).italic)
   # (FreeFont and the fonts the program carries: found without looking

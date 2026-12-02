@@ -54,8 +54,8 @@ change is written into the same `.nim` file.
 
 ## Why Retro
 
-- **Small and light.** A "hello" app is a single 3.7 MB file (Linux
-  x86-64, built with `retrokit small`; about 1.7 MB of it the fonts) that
+- **Small and light.** A "hello" app is a single 3.6 MB file (Linux
+  x86-64, built with `retrokit small`; about 1.4 MB of it the fonts) that
   runs in 10 MB of memory on one thread -- the same Hello in egui, iced or
   Slint is a 15-22 MB file in 15-120 MB (see [Speed and size](#speed-and-size));
   the full file manager is 7.7 MB, and the gallery with every control, the
@@ -99,11 +99,12 @@ change is written into the same `.nim` file.
   org charts; maps; MDI windows; wizards.
 - **Looks the part.** The 3.1 look down to the pixel — black outlines, the
   two-step bevels, the default button's ring, navy and white title bars,
-  dithered scroll tracks, etched group boxes, hard menu shadows — in
-  **Suhar App** (my own typeface, Latin and Arabic drawn together, with its
-  bold, italic and bold italic, and Suhar App Read for paragraphs), its
-  heights on whole pixels so it is crisp at 100 %, at 125 % and 150 %, and
-  on HD, 2K and 4K screens, with Arabic everywhere. **FreeSans**,
+  dithered scroll tracks, etched group boxes, hard menu shadows — in the
+  system's own font, or **FreeSans** where it can't be read (GNU FreeFont,
+  its Arabic RetroSans's -- my own, drawn to it: Latin and Arabic on one
+  line --, with its bold, oblique and bold oblique), its heights on whole
+  pixels so it is crisp at 100 %, at 125 % and 150 %, and on HD, 2K and 4K
+  screens, with Arabic everywhere. **FreeSans**,
   **FreeSerif**, **FreeMono** (GNU FreeFont) or a font file are the other
   choices (`setUiFont`, or the user in `appearanceSettings`; see "The
   fonts" below). 328 pixel icons in
@@ -474,7 +475,7 @@ app "Hello", 320, 120:
 
 ```sh
 nim c -r -d:release -d:useMalloc hello.nim   # or: retrokit run hello.nim
-retrokit small hello.nim          # optimized for size, LTO, stripped: about 3.7 MB, one file
+retrokit small hello.nim          # optimized for size, LTO, stripped: about 3.6 MB, one file
 retroapk hello.nim --install      # on a phone in Termux
 ```
 
@@ -668,8 +669,8 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   large title -- [docs/customizing.md](docs/customizing.md) goes through
   them, then through putting controls together and drawing your own, with
   BMI Studio (`examples/bmi.nim`) as the worked example.
-  Text is the system's font (the default; Suhar App for what it lacks),
-  Suhar App (paragraphs in Suhar App Read), FreeSans,
+  Text is the system's font (the default; FreeSans for what it lacks),
+  FreeSans (its Arabic RetroSans's),
   FreeSerif or FreeMono -- built in, each in its four styles, Arabic
   everywhere -- or a font file
   (`setUiFont`, `loadUiFontFile`); icons are
@@ -999,8 +1000,8 @@ image(x, y, glyphIcon(nfFolder, color(222, 170, 40), 24))   # as an Icon
 ```
 
 `TextStyle` has `bold`, `italic` (the font's own italic, not a slanted
-copy), `mono` (FreeMono), `serif` (FreeSerif), `read` (a paragraph's text:
-Suhar App Read), `underline`, `strike`, `size` (times the UI's text size)
+copy), `mono` (FreeMono), `serif` (FreeSerif), `read` (a paragraph's text;
+the UI's font), `underline`, `strike`, `size` (times the UI's text size)
 and `rtl`. `textWidth`, `lineHeight` and
 `FontH` measure. The icon constants (`nfFolder`, `nfCog`, `nfGithub`...,
 `nerdIconNames` lists them all) come from Font Awesome, Material Design,
@@ -1039,28 +1040,25 @@ Transform 25 ms.
 it chooses otherwise -- Segoe UI on Windows, San Francisco on macOS, the
 desktop's own on Linux (KDE's, GNOME's or MATE's setting, else fontconfig's
 sans-serif), Android's (Roboto, or its maker's), San Francisco on iOS where
-its files can be read -- with its bold and italic, and **Suhar App** for the
+its files can be read -- with its bold and italic, and **FreeSans** for the
 letters it lacks (Arabic, most often) and on the web or wherever no font of
 the system's can be read (`ufSystem`, `systemFontRead()`, `systemFontName()`;
-`setUiFont(ufSuhar)` before `app` for Suhar App always; `RETRO_FONT=suhar`
+`setUiFont(ufSans)` before `app` for FreeSans always; `RETRO_FONT=sans`
 to try; tests and the guide's pictures build with `-d:retroNoSystemFont`).
-Suhar, my own typeface, cut for apps -- Latin and Arabic drawn
-together, of one size and weight in a mixed line, with Greek, Cyrillic,
-Hebrew and the Vietnamese letters -- built into the app in its regular,
-bold, italic and bold italic (Arabic has an italic too). Paragraphs --
-`paragraph`, Markdown's text, `style(read = true)` -- are in **Suhar App
-Read**, its cut for reading. The symbols the kit writes or names that Suhar
-had not drawn -- ∀ ∂ ∃ ∅ ∆ ∇ ∈ ∉ ∋ ∏ ∗ ∝ ⌀ ⟨ ⟩ ⁁ ▁ ☎ ♀ ♂ ♭ ♮ ♯ -- are drawn into
-its eight faces in each face's weight and slant (`tools/suharsymbols.py`:
-from its own letters where one is the symbol turned or moved -- ∀ its A
-turned round, ∂ its 6 mirrored --, in its strokes where none is); a letter
-it has not drawn (Thai) comes from GNU FreeFont in the same style. Suhar's Arabic is shaped by its
-own OpenType tables: the joining forms from GSUB, the vowels and marks where
-GPOS puts them. Suhar is under the SIL Open Font License 1.1
-(src/retroui/fonts/LICENSE-Suhar.txt; `tools/gensuharfont.py` makes the
-kit's files from the fonts).
+FreeSans's Arabic is **RetroSans**'s, my own, drawn to FreeSans's weight,
+heights and baseline -- Latin and Arabic of one size and weight in a mixed
+line -- in its regular, bold, oblique and bold oblique (the Arabic has an
+italic too), merged into the kit's FreeSans by `tools/genfreefont.py
+--arabic` with FreeSans's Latin, Greek, Cyrillic and Hebrew as they were.
+Its Arabic is shaped by its own OpenType tables: the joining forms from
+GSUB, the vowels and marks where GPOS puts them. Paragraphs (`paragraph`,
+Markdown's text, `style(read = true)`) and large numbers (`style(light =
+true)`) are in the UI's font. A letter a face has not drawn (Thai, a symbol
+in the bold) comes from GNU FreeFont in the same style, else its regular.
+Suhar App, the kit's font from 0.81 to 0.94, is gone (0.95): `ufSuhar` and
+the `fSuhar` faces are FreeSans's, and a look kept with it is FreeSans.
 
-GNU FreeFont stays built in, to be chosen in Appearance or by the app:
+GNU FreeFont is built in, to be chosen in Appearance or by the app:
 `setUiFont(ufSans)` gives **FreeSans** (in the manner of Helvetica and
 Arial), `setUiFont(ufSerif)` **FreeSerif** (in the manner of Times),
 `setUiFont(ufMono)` **FreeMono** (in the manner of Courier); monospaced
@@ -1069,9 +1067,9 @@ serif families in HTML, on the canvas and in documents are FreeSerif.
 Italic and bold italic are the fonts' own italics, not slanted copies.
 `setUiFontFile` takes a font of your own (its four styles in four files),
 `setUiFontVariable` one variable font file for all of them (its weights,
-its italic, its optical size following the text's size -- tested with
-Suhar's own `Suhar[opsz,wght].ttf`: narrower letters at 64 pixels than at
-12).
+its italic, its optical size following the text's size -- tested with a
+font of weights and optical sizes, `SansVar-Test.ttf`: narrower letters at
+64 pixels than at 12).
 A font with Arabic and GSUB's joining forms is shaped by its own tables,
 with presentation forms or without them; its marks go where its GPOS puts
 them, and where it has none the kit places them above or below their
@@ -1080,20 +1078,20 @@ baseline). Fully vowelled text -- a shadda and a vowel over a tall letter,
 tanween under a deep one -- reaches past a font's line: a `label`, a
 `paragraph`, `styledText` and a `heading` grow by what it reaches
 (`inkReach`; a pixel past the line is left alone: of the interface's own
-Arabic at 12 pixels two lines grow in Suhar App and eighteen in its bold, by
-two or three pixels -- a kasratan under a letter, a vowel over a hamza), and `setTallLines(true)` makes every line, row and
+Arabic at 12 pixels a few lines grow, by two or three pixels -- a kasratan
+under a letter, a vowel over a hamza), and `setTallLines(true)` makes every line, row and
 field tall enough for it. A right-to-left paragraph in a left-to-right
 interface sets its lines from the right (`lineStart`). In the rich editor a
 color or a link in the middle of a word keeps the font's kerning and forms
 across its edges: the word is measured and drawn whole, cut to each piece.
-**Arabic is everywhere:** FreeSans has none of its own, so its Arabic --
-in every style -- is FreeSerif's (FreeSerif Bold's in bold text), joined,
-lam-alef as one letter, right to left among Latin text, mirrored brackets;
-FreeMono draws its own in its regular and FreeSerif's in its other styles;
-a font of the user's without Arabic gets FreeSerif's the same way. The
-same holds in text boxes, the rich editor, `htmlView`, the canvas, PDF
-files and reports, and in documents (`retroui/textengine`: FreeSerif's
-OpenType tables set the Arabic, as Amiri did before). Characters no
+**Arabic is everywhere:** FreeSans's own (RetroSans's) and FreeSerif's
+in every style, joined, lam-alef as one letter, right to left among Latin
+text, mirrored brackets; FreeMono draws its own in its regular and
+FreeSans's in its other styles; a font of the user's or the system's
+without Arabic gets FreeSans's in the same style. The same holds in text boxes,
+the rich editor, `htmlView`, the canvas, PDF files and reports, and in
+documents (`retroui/textengine`: FreeSans's and FreeSerif's OpenType
+tables set the Arabic). Characters no
 built-in font has (CJK, emoji) are drawn by the platform.
 
 **Right to left** is the whole Unicode bidirectional algorithm (UAX #9):
@@ -1120,15 +1118,16 @@ maps, the media controls (play, the time bar) and pictures their sides.
 
 The fonts are subsets of GNU FreeFont 0412 made by `tools/genfreefont.py`
 from the fonts GNU publishes: Latin (with Latin-1, Extended-A and -B,
-IPA, Vietnamese), Greek, Cyrillic, Hebrew, Arabic (FreeSerif, FreeMono),
+IPA, Vietnamese), Greek, Cyrillic, Hebrew, Arabic (FreeSans's RetroSans's,
+FreeSerif, FreeMono),
 Thai (FreeSerif: its vowels and tone marks stacked over and under their
 letter by the kit, in labels and in documents alike), punctuation,
 currency, arrows, mathematical operators, box drawing, geometric shapes
 and the symbols the kit's own text uses -- the bold and italic styles the
 letters, their symbols coming from the regular -- with their OpenType
 kerning, marks, ligatures and Arabic forms, without the TrueType hinting.
-FreeFont's twelve files take 0.88 MB in every app and Suhar's eight 0.8 MB
-(packed with LZMA by `tools/packlzma.py`, unpacked when a face is first
+FreeFont's twelve files take 1.37 MB in every app, FreeSans's Arabic 0.49 MB
+of it -- 0.43 MB less than with Suhar App (packed with LZMA by `tools/packlzma.py`, unpacked when a face is first
 used; the faces every program unpacks as it starts, the UI's text, its bold
 and the icons, with zlib, five times as fast to unpack).
 An app that wants more for its documents' type carries Dastkhat
@@ -1196,16 +1195,17 @@ face of a .ttc; its bold, italic and bold italic beside it when they are,
 `-d:retroAppFont=path/X-Regular.ttf` carries its own and starts with it
 (`useAppFont`). Choose before `app` for one app's default, or at any
 time; `uiFont()` tells which is on; `appearanceSettings` puts the choice
-in an app's Settings -- the system's ("System (its name)"), Suhar App,
+in an app's Settings -- the system's ("System (its name)"),
 FreeSans, FreeSerif, FreeMono, a font the system has (`installedFonts()`) or
 a font file -- and `storeAppearance` / `restoreAppearance` keep it (a choice stored
-before FreeFont is Suhar now, and so is FreeSans kept when it was the
-default; a font file stays one). `builtinUiFonts` lists
+before FreeFont, or a font kept when it was the default, is the default now;
+Suhar App chosen is FreeSans; a font file stays one). `builtinUiFonts` lists
 the built-in fonts for a menu of an app's own, `uiFontKey` / `uiFontOfKey`
-name them in its settings ("suhar", "sans", "serif", "mono"; the words
-of before -- "w98", "kawkab"... -- still read). The fonts' names of before
-compile for one release as deprecated aliases: `ufW98`, `ufRetro`,
-`ufSmooth`, `ufOpenSans` are `ufSans`, `ufKawkab`, `ufFixedsys` `ufMono`.
+name them in its settings ("system", "sans", "serif", "mono"; the words
+of before -- "suhar", "w98", "kawkab"... -- still read). The fonts' names of before
+compile for one release as deprecated aliases: `ufSuhar`, `ufW98`, `ufRetro`,
+`ufSmooth`, `ufOpenSans` are `ufSans`, `ufKawkab`, `ufFixedsys` `ufMono`; the
+faces `fSuhar`... FreeSans's.
 
 **Licences.** GNU FreeFont is under the GNU GPL v3 or later with the
 font exception ("if you create a document which uses this font, and embed
@@ -4003,7 +4003,7 @@ stripped):
 
 | App | Size |
 |---|---|
-| `examples/hello.nim` | 3.7 MB |
+| `examples/hello.nim` | 3.6 MB |
 | `examples/ledger.nim` (grids, forms, CSV) | 4.1 MB |
 | `examples/taskman.nim` (Retro Task Manager) | 4.1 MB |
 | `examples/charts.nim` (Chart Viewer) | 4.3 MB |
@@ -4018,9 +4018,9 @@ stripped):
 | `examples/photo.nim` (Retro Atelier) | 21.4 MB |
 
 Only what an app calls is linked: an app without the map, the 3D view or
-PDF does not carry them. The fonts (Suhar App and Suhar App Read, FreeSans,
-FreeSerif and FreeMono, in four styles each) are about 1.7 MB of every app
-(`-d:retroFonts=ui`: 0.33 MB), the Nerd icons 52 KB and the
+PDF does not carry them. The fonts (FreeSans -- its Arabic RetroSans's --,
+FreeSerif and FreeMono, in four styles each) are about 1.4 MB of every app
+(`-d:retroFonts=ui`: 0.42 MB), the Nerd icons 52 KB and the
 328 pixel icons 32 KB, all stored compressed and unpacked when first used.
 
 **Beside other toolkits.** `tools/compare/compare.sh` builds the same
@@ -4250,10 +4250,10 @@ a sandbox: the security holes they can show, each with its proof.
 |---|---|
 | `test_widgets` | clicks, slide-off, default button, typing and the clipboard, Tab and Space, mnemonics, lists, modal dialogs, pixels, frame skipping, hover (mouse yes, finger no), Back versus Exit |
 | `test_business` | dates, number formats, sorting; the grid (selection, multi-select, sorting, editing, resizing, every cell kind, cell colours, record indicator, totals); tree; icon view; calendar and date picker; check list; number fields; auto-complete; splitter; dialogs |
-| `test_text` | fonts (Suhar App the tests' default and FreeSans to choose, its real bold, oblique and bold oblique, GPOS kerning, crisp stems at 100 %, 125 %, 150 % and 2x, Arabic joined in every face and in a font file, the settings of before), Arabic joining and lam-alef, bidi order, the rasterizer, sizes, rows, `spring`, `adaptive`, forms, page scrolling both ways with the standard scroll bars, Tab scrolling into view, Markdown (right to left in Arabic: lists and tables), the wrap that carries a line's width on (`LineMeter`) giving the very lines of the one that measured each line again, for 7,800 paragraphs and widths |
-| `test_bidi` | the bidi algorithm against Unicode's (a corpus of Arabic, Persian and mixed lines, explicit embeddings and isolates, every line of Unicode 18's BidiTest and BidiCharacterTest: 861,948 cases), the joiners, Arabic in text boxes and the rich editor (caret, marks, Backspace and Delete, selections, the clipboard; a colored piece of a word as wide as the word whole, in Suhar and FreeSerif), PDF read back in reading order, right-to-left Excel sheets, the Arabic interface's text boxes and charts |
+| `test_text` | fonts (FreeSans the tests' default, its Arabic its own, its real bold, oblique and bold oblique, GPOS kerning, crisp stems at 100 %, 125 %, 150 % and 2x, Arabic joined in every face and in a font file, the settings of before), Arabic joining and lam-alef, bidi order, the rasterizer, sizes, rows, `spring`, `adaptive`, forms, page scrolling both ways with the standard scroll bars, Tab scrolling into view, Markdown (right to left in Arabic: lists and tables), the wrap that carries a line's width on (`LineMeter`) giving the very lines of the one that measured each line again, for 7,800 paragraphs and widths |
+| `test_bidi` | the bidi algorithm against Unicode's (a corpus of Arabic, Persian and mixed lines, explicit embeddings and isolates, every line of Unicode 18's BidiTest and BidiCharacterTest: 861,948 cases), the joiners, Arabic in text boxes and the rich editor (caret, marks, Backspace and Delete, selections, the clipboard; a colored piece of a word as wide as the word whole, in FreeSans and FreeSerif), PDF read back in reading order, right-to-left Excel sheets, the Arabic interface's text boxes and charts |
 | `test_uifonts` | the font choices and their settings words, a .ttc collection read and used as the UI's font, the canvas's font names, every character of the kit's strings and the Arabic translations in the fonts |
-| `test_suhar` | Suhar App the default font where the system's is not read (the tests) and Suhar App Read a paragraph's, FreeFont's three to choose, a look kept before Suhar, a letter Suhar has not drawn from FreeFont; marks whose outline crosses the baseline drawn where they go (by the font's GPOS and by the kit without one); a font with Arabic and GSUB's joining but no presentation forms drawing its own Arabic, joined; tall lines for vowelled Arabic, and text as tall as its marks (`inkReach`: a large vowelled line's ink all in its place, the interface's Arabic its line's height); `setRightToLeft` mirroring the layout, `setRtlInterface` the text alone, an Arabic paragraph in an English interface set from the right; one variable font file as the UI's font, its bold the font at weight 700, and Suhar's own variable font's optical sizes (narrower letters at 64 pixels than at 12; `opticalSize = false` the font's own); the 23 symbols drawn into Suhar App's eight faces, none from FreeFont, the bold's heavier |
+| `test_sansarabic` | FreeSans the default font where the system's is not read (the tests), a paragraph's and a large number's text in it too, FreeFont's three to choose and no other built in, a look kept with Suhar App FreeSans; FreeSans's Arabic (RetroSans's) its own in its four faces, joined, by its tables, its bold heavier, a letter it has not drawn (Thai) from FreeFont, the symbols the kit names drawn; marks whose outline crosses the baseline drawn where they go (by the font's GPOS and by the kit without one); a font with Arabic and GSUB's joining but no presentation forms drawing its own Arabic, joined; tall lines for vowelled Arabic, and text as tall as its marks (`inkReach`: a large vowelled line's ink all in its place, the interface's Arabic its line's height); `setRightToLeft` mirroring the layout, `setRtlInterface` the text alone, an Arabic paragraph in an English interface set from the right; one variable font file as the UI's font, its bold the font at weight 700, and a font's optical sizes (narrower letters at 64 pixels than at 12; `opticalSize = false` the font's own) |
 | `test_input` | every kind of input on the widgets that take it: the slide switch, the tab strip, chips, the bottom bar, the menu key, the mouse's side buttons, a tall dialog on a touch screen |
 | `test_files` | listings (quick and full), natural sorting, copy / move / delete / zip / unzip jobs with conflicts, links and cancelling, JPEG decoding, big text and hex files, worker threads, what the window asks of a disk answered on a thread (`later`: six questions held up by pipes nobody writes to hold up neither the window nor a folder's listing), thousands of damaged files, zip bombs, names that climb out, a FIFO and /dev/zero left as they are by a copy, a move and a zip (said, the rest done) |
 | `test_apps` | settings rows, appearance, avatars, steps, pages, banners, the bottom bar, the folder model, the file list, thumbnails, the preview, text and hex views, properties, file jobs |
@@ -4506,10 +4506,10 @@ video use the system's audio and, for compressed formats, GStreamer when
 it is there.
 
 **How big is an app?**
-About 3.7 MB for "hello" (`retrokit small`; 1.7 MB of it the fonts), 7.7 MB
+About 3.6 MB for "hello" (`retrokit small`; 1.4 MB of it the fonts), 7.7 MB
 for a full file manager, 3.1 MB as an APK. Only what the app calls is
 linked: an app without the map does not carry the map. With fewer fonts
-built in (`-d:retroFonts=ui`: Suhar App and its bold, and FreeSans; `sans`; `none`) hello
+built in (`-d:retroFonts=ui`: FreeSans and its bold; `sans`; `none`) hello
 is 2.4 MB; the faces left out are read from `fonts/` beside the program
 when they are there.
 
@@ -4607,13 +4607,15 @@ says how.
   sizes and text follow the scale exactly, lines do not.
 - Text shaping covers Latin (Vietnamese too), Greek, Cyrillic, Hebrew,
   Arabic (with Persian and Urdu letters) and Thai (its vowels and tone
-  marks stacked by the kit); in the UI marks are placed without the font's
-  positioning tables (documents use them). The Indic scripts, Khmer,
+  marks stacked by the kit); in the UI a font's own tables place Arabic's
+  marks only where they shape its Arabic (FreeSans, a font file with GSUB's
+  joining) -- FreeSerif and FreeMono are joined by the kit, their marks
+  placed by it (documents use their tables). The Indic scripts, Khmer,
   Myanmar and Lao are not shaped (their letters are drawn one by one, in a
   font of yours that has them, or the platform's text where it has one).
-  A font file is drawn with its Arabic only when it has the joined forms
-  (presentation forms) in its character map; else FreeSerif's Arabic
-  stands in.
+  A font file is drawn with its own Arabic when it has GSUB's joining or
+  the joined forms (presentation forms) in its character map; else
+  FreeSans's Arabic stands in.
 - `webView`'s system engine is a window of the system's over the app's:
   under the app's menus and dialogs it steps aside and a picture of the
   page stands in, so a page that changes then (a video) is still until

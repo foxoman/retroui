@@ -34,7 +34,7 @@ proc useHeadless*(w = 1280; h = 800) =
   ## `headlessInput`, its clock moving on a frame (16 ms) each time it is asked.
   headlessW = max(1, w)
   headlessH = max(1, h)
-  systemFontOff = true                   # (the same text on every computer: Suhar App)
+  systemFontOff = true                   # (the same text on every computer: FreeSans)
   headlessFrames = true                  # (a scheme faded to is there in the next picture)
   headlessPixels = newSeq[uint32](headlessW * headlessH)
   windowRelays.createWindow = proc (l: var ScreenLayout; icon: pointer; iconLen: int) =

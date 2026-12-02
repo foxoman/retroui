@@ -6,19 +6,18 @@
 ## Arabic letters take their joined forms (and lam + alef its ligature),
 ## mixed Arabic/Latin lines follow the Unicode bidirectional algorithm
 ## (paragraph direction from the first strong letter), and characters a
-## face lacks come from the others: Arabic and Thai from FreeSerif (its bold
-## for bold text), symbols from the regular of the family, then FreeSans and
-## FreeSerif, icons from the Nerd Fonts symbols. Thai's vowels and tone
-## marks are stacked over and under their letter here (`thaiMark`).
+## face lacks come from the others: Arabic from FreeSans in the text's style
+## (FreeSerif's in serif text), Thai from FreeSerif, symbols from the regular
+## of the family, then FreeSans and FreeSerif, icons from the Nerd Fonts
+## symbols. Thai's vowels and tone marks are stacked over and under their
+## letter here (`thaiMark`).
 ##
-## The faces are Suhar App -- the UI's, Sultan Al Isaiee's own, Latin and
-## Arabic drawn together -- and Suhar App Read, its cut for paragraphs
-## (`tools/gensuharfont.py`), GNU FreeFont -- FreeSans, FreeSerif and
-## FreeMono (`tools/genfreefont.py` cuts them down) --, each in its regular,
-## bold, italic (oblique) and bold italic, built into every app, and a font
-## from a file (`fUser`). A style a font does not have is made from its
-## regular (`fauxStyle`). Arabic in a face with its own OpenType tables (Suhar,
-## a font from a file) is shaped by them (`otshape`): its joining forms from
+## The faces are GNU FreeFont -- FreeSans, its Arabic Sultan Al Isaiee's RetroSans
+## drawn for it (0.95), FreeSerif and FreeMono; `tools/genfreefont.py` cuts them down and
+## gives FreeSans its Arabic --, each in its regular, bold, italic (oblique) and bold italic,
+## built into every app, and a font from a file (`fUser`). A style a font does not have is
+## made from its regular (`fauxStyle`). Arabic in a face with its own OpenType tables
+## (FreeSans, a font from a file) is shaped by them (`otshape`): its joining forms from
 ## GSUB, its marks where GPOS puts them.
 
 import std/[tables, unicode, locks, algorithm]
@@ -29,12 +28,6 @@ type
     fSans, fSansBold, fSansItalic, fSansBoldItalic,       ## FreeSans (Oblique, Bold Oblique)
     fSerif, fSerifBold, fSerifItalic, fSerifBoldItalic,   ## FreeSerif
     fMono, fMonoBold, fMonoItalic, fMonoBoldItalic,       ## FreeMono (Oblique, Bold Oblique)
-    fSuhar, fSuharBold, fSuharItalic, fSuharBoldItalic,   ## Suhar App: the UI's own
-    fSuharRead, fSuharReadBold, fSuharReadItalic, fSuharReadBoldItalic,
-      ## Suhar App Read: Suhar for paragraphs
-    fSuharLight, fSuharLightBold, fSuharLightItalic, fSuharLightBoldItalic,
-      ## Suhar App Light: its light cut, for large numbers (its bold: Suhar App's regular;
-      ## its italic: slanted)
     fUser, fUserBold, fUserItalic, fUserBoldItalic,       ## a font from a file (`setUserFont`)
     fIcons                                                ## the icons (Nerd Fonts symbols)
 
@@ -51,13 +44,25 @@ type
     rtl*: bool               ## the text reads right to left
 
 const
-  faceFiles: array[fSans .. fSuharLight, string] = [
+  deprecatedSuhar = "Suhar App is gone from the kit (0.95): FreeSans, its Arabic RetroSans's"
+  fSuhar* {.deprecated: deprecatedSuhar.} = fSans                 ## (FreeSans)
+  fSuharBold* {.deprecated: deprecatedSuhar.} = fSansBold
+  fSuharItalic* {.deprecated: deprecatedSuhar.} = fSansItalic
+  fSuharBoldItalic* {.deprecated: deprecatedSuhar.} = fSansBoldItalic
+  fSuharRead* {.deprecated: deprecatedSuhar.} = fSans
+  fSuharReadBold* {.deprecated: deprecatedSuhar.} = fSansBold
+  fSuharReadItalic* {.deprecated: deprecatedSuhar.} = fSansItalic
+  fSuharReadBoldItalic* {.deprecated: deprecatedSuhar.} = fSansBoldItalic
+  fSuharLight* {.deprecated: deprecatedSuhar.} = fSans
+  fSuharLightBold* {.deprecated: deprecatedSuhar.} = fSansBold
+  fSuharLightItalic* {.deprecated: deprecatedSuhar.} = fSansItalic
+  fSuharLightBoldItalic* {.deprecated: deprecatedSuhar.} = fSansBoldItalic
+
+const
+  faceFiles: array[fSans .. fMonoBoldItalic, string] = [
     "FreeSans", "FreeSansBold", "FreeSansOblique", "FreeSansBoldOblique",
     "FreeSerif", "FreeSerifBold", "FreeSerifItalic", "FreeSerifBoldItalic",
-    "FreeMono", "FreeMonoBold", "FreeMonoOblique", "FreeMonoBoldOblique",
-    "SuharApp", "SuharAppBold", "SuharAppItalic", "SuharAppBoldItalic",
-    "SuharAppRead", "SuharAppReadBold", "SuharAppReadItalic", "SuharAppReadBoldItalic",
-    "SuharAppLight"]
+    "FreeMono", "FreeMonoBold", "FreeMonoOblique", "FreeMonoBoldOblique"]
   iconsPacked = staticRead("fonts/Icons.ttf.z")
   IconCell = 1.25'f32        ## icons sit centered in cells this many ems wide
   FauxBoldEm* = 1'f32 / 24   ## a style made bold: its strokes this much thicker, its letters wider
@@ -66,23 +71,23 @@ const
 when defined(wasm):
   # (a web page: the fonts are files beside the page, fetched when a face
   # is first used -- a PDF, the canvas's text; the page's own text is the
-  # browser's -- so an app's WebAssembly does not carry their 1.8 MB)
+  # browser's -- so an app's WebAssembly does not carry their 1.4 MB)
   proc packedFont(id: FaceId): string =
     try: readFile("/kit/fonts/" & faceFiles[id] & ".ttf.z")
     except IOError, OSError: ""
 else:
   const retroFonts {.strdefine.} = "all"
     ## Which faces are built into the program (`-d:retroFonts=...`):
-    ## "all" (the twenty: 1.7 MB), "sans" (Suhar App's four and FreeSans's
-    ## four: 0.65 MB), "ui" (Suhar App and its bold, FreeSans for the letters
-    ## Suhar has not: 0.33 MB), "none". The others are read from `fonts/`
+    ## "all" (the twelve: 1.4 MB), "sans" (FreeSans's four: 0.7 MB), "ui"
+    ## (FreeSans and its bold: 0.4 MB), "none". The others are read from `fonts/`
     ## beside the program (or $RETRO_FONTS) when they are there -- the .ttf.z
     ## files of src/retroui/fonts -- else drawn with FreeSans in the same
-    ## style. Suhar has its own Arabic; FreeSans's Arabic comes from FreeSerif.
+    ## style. FreeSans has its own Arabic (RetroSans's, 0.95), FreeSerif and
+    ## FreeMono theirs.
   const builtin: set[FaceId] =
-    when retroFonts == "all": {fSans .. fSuharReadBoldItalic, fSuharLight}
-    elif retroFonts == "sans": {fSans .. fSansBoldItalic, fSuhar .. fSuharBoldItalic}
-    elif retroFonts == "ui": {fSans, fSuhar, fSuharBold}
+    when retroFonts == "all": {fSans .. fMonoBoldItalic}
+    elif retroFonts == "sans": {fSans .. fSansBoldItalic}
+    elif retroFonts == "ui": {fSans, fSansBold}
     elif retroFonts == "none": {}
     else: {.error: "retroFonts: all, sans, ui or none (not " & retroFonts & ")".}
 
@@ -90,18 +95,14 @@ else:
     if id in builtin: staticRead("fonts/" & faceFiles[id] & ".ttf.z") else: ""
 
   const
-    fontPacked: array[fSans .. fSuharLight, string] =
-      # the fonts, packed (tools/genfreefont.py, tools/gensuharfont.py): 3.8 MB
-      # of TrueType take 1.7 MB in every app, and a face is unpacked when it
-      # is first used
+    fontPacked: array[fSans .. fMonoBoldItalic, string] =
+      # the fonts, packed (tools/genfreefont.py): 4 MB of TrueType take 1.4 MB in every
+      # app, and a face is unpacked when it is first used
       [packedAt(fSans), packedAt(fSansBold), packedAt(fSansItalic), packedAt(fSansBoldItalic),
        packedAt(fSerif), packedAt(fSerifBold), packedAt(fSerifItalic), packedAt(fSerifBoldItalic),
-       packedAt(fMono), packedAt(fMonoBold), packedAt(fMonoItalic), packedAt(fMonoBoldItalic),
-       packedAt(fSuhar), packedAt(fSuharBold), packedAt(fSuharItalic), packedAt(fSuharBoldItalic),
-       packedAt(fSuharRead), packedAt(fSuharReadBold), packedAt(fSuharReadItalic),
-       packedAt(fSuharReadBoldItalic), packedAt(fSuharLight)]
+       packedAt(fMono), packedAt(fMonoBold), packedAt(fMonoItalic), packedAt(fMonoBoldItalic)]
 
-  when builtin == {fSans .. fSuharReadBoldItalic, fSuharLight}:
+  when builtin == {fSans .. fMonoBoldItalic}:
     proc packedFont(id: FaceId): string = fontPacked[id]
   else:
     import std/os
@@ -117,11 +118,6 @@ else:
           try: return readFile(f)
           except IOError, OSError: discard
       let same = FaceId(ord(id) mod 4)                    # (FreeSans in this style)
-      if id in fSuhar .. fSuharLight:
-        # (Suhar left out: Suhar App in the same style, else in its weight, else its regular)
-        let st = ord(id) mod 4
-        for app in [FaceId(ord(fSuhar) + st), FaceId(ord(fSuhar) + (st and 1)), fSuhar]:
-          if app in builtin: return fontPacked[app]
       if id != same: return packedFont(same)
       if id != fSans: return packedFont(fSans)
       ""
@@ -164,12 +160,12 @@ proc styled*(id: FaceId; bold, italic: bool): FaceId {.inline.} =
   else: FaceId(ord(regularOf(id)) + ord(bold) + 2 * ord(italic))
 
 proc builtinFace*(id: FaceId): bool {.inline.} =
-  ## Face `id` is one of the program's own (FreeFont, Suhar App, the icons).
-  id == fIcons or id <= fSuharLight
+  ## Face `id` is one of the program's own (GNU FreeFont, the icons).
+  id == fIcons or id <= fMonoBoldItalic
 
-proc suharFace*(id: FaceId): bool {.inline.} =
-  ## Face `id` is Suhar App, Suhar App Read or Suhar App Light.
-  id in fSuhar .. fSuharLightBoldItalic
+proc suharFace*(id: FaceId): bool {.inline, deprecated: deprecatedSuhar.} =
+  ## (Suhar App is gone, 0.95: no face is)
+  false
 
 proc lastResort(id: FaceId): FaceId =
   ## (a face with no font of its own, none of its family either: drawn as)
@@ -183,11 +179,6 @@ proc resolve(id: FaceId) =
   resolved[id] = true
   standIn[id] = id
   faux[id] = (false, false)
-  case id                                 # (Suhar App Light has one face of its own)
-  of fSuharLightBold: standIn[id] = fSuhar; return
-  of fSuharLightItalic: (standIn[id], faux[id]) = (fSuharLight, (false, true)); return
-  of fSuharLightBoldItalic: standIn[id] = fSuharItalic; return
-  else: discard
   if builtinFace(id) or given[id].len > 0: return
   let bold = isBold(id)
   let italic = isItalic(id)
@@ -351,6 +342,13 @@ proc setUserFont*(regular: string; bold = ""; italic = ""; boldItalic = "") =
   given[fUserBoldItalic] = boldItalic
   for id in fUser .. fUserBoldItalic: userVar[id] = @[]
   forgetFaces([fUser, fUserBold, fUserItalic, fUserBoldItalic])
+
+proc userFontBytes*(): int64 =
+  ## The bytes of the fonts handed over from files (`setUserFont`, `setUserFontVariable`; the
+  ## system's own, read as one): what the UI's font holds while it is in use -- a font of tens
+  ## of megabytes chosen in Appearance is the user's choice, not memory the app grew by (a
+  ## soak's count takes it off, `memwatch`; 0.95).
+  for id in fUser .. fUserBoldItalic: result += int64(given[id].len)
 
 proc setUserFontVariable*(data: string; regular, bold, italic, boldItalic: seq[(string, float)]) =
   ## A variable font from a file as the faces `fUser` .. `fUserBoldItalic`: one file, each
@@ -739,10 +737,10 @@ proc joinsAt*(s: string; i: int): bool =
     q += r.size
   false
 
-proc arabicSource*(bold: bool): FaceId =
+proc arabicSource*(bold: bool; italic = false): FaceId =
   ## The face Arabic letters come from when the text's face has none:
-  ## FreeSerif (its bold for bold text).
-  if bold: fSerifBold else: fSerif
+  ## FreeSans, its Arabic RetroSans's, in the text's style (FreeSerif before 0.95).
+  styled(fSans, bold, italic)
 
 proc shapeArabic(cps: var seq[int]) =
   ## Replaces the Arabic letters of `cps` (logical order) by their joined
@@ -1152,11 +1150,8 @@ proc chainOf(base: FaceId): lent seq[FaceId] =
     add base
     add styled(base, b, false)
     add regularOf(base)
-    if base in fUser .. fUserBoldItalic:
-      # (a font from a file or the system's: the letters it has not drawn -- Arabic in Roboto --
-      # from Suhar App, the kit's own, before FreeFont)
-      add styled(fSuhar, b, i)
-      add styled(fSuhar, b, false)
+    # (a font from a file or the system's: the letters it has not drawn -- Arabic in Roboto --
+    # from FreeSans, its Arabic RetroSans's, then FreeSerif)
     for fam in [fSans, fSerif]:
       add styled(fam, b, i)
       add styled(fam, b, false)
@@ -1198,10 +1193,13 @@ proc pick(base: FaceId; cp: int): (FaceId, int) =
   if isArabic(cp) and not isMark(cp) and cp != 0x0640 and cp notin 0x0660 .. 0x066D and
      cp notin [0x060C, 0x061B, 0x061F]:
     # Arabic letters: from the text's own face when it joins them, else
-    # from the Arabic face -- FreeSerif, bold or not -- never from another
-    # style of the family (FreeMono's Arabic is its regular's only), and
-    # all of a word from one font
-    for id in [base, arabicSource(isBold(base)), arabicSource(false)]:
+    # from the Arabic face -- FreeSans, bold or not; FreeSerif's upright in
+    # serif text -- never from another style of the family (FreeMono's
+    # Arabic is its regular's only), and all of a word from one font
+    let serif = base in fSerif .. fSerifBoldItalic
+    for id in [base, (if serif: base else: arabicSource(isBold(base), isItalic(base))),
+               (if serif: styled(fSerif, isBold(base), false) else: arabicSource(isBold(base))),
+               (if serif: fSerif else: arabicSource(false))]:
       if hasArabicForms(id):
         let g = glyphIn(id, cp)
         if g != 0: return (id, g)
@@ -1306,12 +1304,12 @@ proc thaiMark(r: var Run; cps, at: seq[int]; li, b: int) =
 proc shapesOwnArabic*(id: FaceId): bool =
   ## Face `id` shapes Arabic with its own OpenType tables (`otshape`): it has
   ## the letters (U+0621 .. U+064A in its map) and GSUB's joining forms --
-  ## Suhar App, a font from a file. Its joined forms come from GSUB, not from
-  ## the presentation forms (a font may have none), its marks where GPOS puts
-  ## them. GNU FreeFont keeps the kit's own joining.
+  ## FreeSans (its Arabic RetroSans's, 0.95), a font from a file. Its joined forms come
+  ## from GSUB, not from the presentation forms (a font may have none), its marks where GPOS
+  ## puts them. FreeSerif and FreeMono keep the kit's own joining.
   if ownArabic[id] < 0:
     var yes = false
-    if id != fIcons and id notin fSans .. fMonoBoldItalic:
+    if id != fIcons and id notin fSerif .. fMonoBoldItalic:
       let f = face(id)
       if f.glyphOf(0x0628) != 0 and f.glyphOf(0x0644) != 0 and f.glyphOf(0x0645) != 0:
         let tags = f.featureTags

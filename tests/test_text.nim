@@ -13,12 +13,13 @@ startApp("text", W, H)
 # ---- fonts -----------------------------------------------------------------------------
 
 block faces:
-  # FreeSans: 1000 units to the em, Latin and the rest, no Arabic of its
-  # own (FreeSerif's stands in); kerning from GPOS (the legacy table is
-  # gone from the subsets)
+  # FreeSans: 1000 units to the em, Latin and the rest, its Arabic
+  # RetroSans's (0.95); kerning from GPOS (the legacy table is gone from the
+  # subsets)
   let f = face(fSans)
   doAssert f.unitsPerEm == 1000 and f.family == "FreeSans"
-  doAssert f.glyphOf(ord('A')) != 0 and f.glyphOf(0x0628) == 0, "Latin, and no Arabic of its own"
+  doAssert f.glyphOf(ord('A')) != 0 and f.glyphOf(0x0628) != 0 and f.glyphOf(0xFE91) != 0,
+           "Latin, and its Arabic"
   doAssert face(fSerif).glyphOf(0x0628) != 0 and face(fSerif).glyphOf(0xFE91) != 0, "FreeSerif's Arabic"
   doAssert face(fIcons).glyphOf(0xF07B) != 0, "the folder icon"
   doAssert f.tableRange("kern").at < 0 and f.hasKerning
@@ -54,18 +55,19 @@ block widths:
   doAssert textWidth(nfFolder) > 0, "icons have width"
 
 block arabic:
-  let r = shape("بب")                  # beh beh: initial + final
-  doAssert r.glyphs.len == 2 and r.rtl and not r.missing
-  let f = face(fSerif)                  # (FreeSans has no Arabic: FreeSerif's)
-  var gids: seq[int]
-  for g in r.glyphs:
-    gids.add int(g.gid)
-    doAssert g.face == fSerif, $g.face
-  doAssert f.glyphOf(0xFE91) in gids and f.glyphOf(0xFE90) in gids, $gids
-  # visual order: the first letter (initial form) is on the right
-  doAssert r.glyphs[0].gid == uint16(f.glyphOf(0xFE90))
-  let la = shape("لا")                 # lam alef: one ligature
-  doAssert la.glyphs.len == 1 and int(la.glyphs[0].gid) == f.glyphOf(0xFEFB)
+  for base in [fSans, fSerif]:          # (FreeSans's Arabic RetroSans's; FreeSerif's its own)
+    let r = shape("بب", base)           # beh beh: initial + final
+    doAssert r.glyphs.len == 2 and r.rtl and not r.missing
+    let f = face(base)
+    var gids: seq[int]
+    for g in r.glyphs:
+      gids.add int(g.gid)
+      doAssert g.face == base, $g.face
+    doAssert f.glyphOf(0xFE91) in gids and f.glyphOf(0xFE90) in gids, $base & ": " & $gids
+    # visual order: the first letter (initial form) is on the right
+    doAssert r.glyphs[0].gid == uint16(f.glyphOf(0xFE90))
+    let la = shape("لا", base)         # lam alef: one ligature
+    doAssert la.glyphs.len == 1 and int(la.glyphs[0].gid) == f.glyphOf(0xFEFB), $base
   doAssert textIsRtl("مرحبا hello")
   doAssert not textIsRtl("hello مرحبا")
   doAssert not textIsRtl("123")
@@ -589,11 +591,11 @@ block freeSans:
   view = proc () = discard
   setZoom(0)
   setTextScale(100)
-  doAssert uiFont() == ufSystem and not systemFontRead() and fontName(faceOf(TextStyle())) == "Suhar App",
-           "the default font: the system's -- Suhar App in the tests (-d:retroNoSystemFont)"
-  setUiFont(ufSans)             # (FreeSans: what this test looks at; test_suhar has Suhar)
+  doAssert uiFont() == ufSystem and not systemFontRead() and fontName(faceOf(TextStyle())) == "FreeSans",
+           "the default font: the system's -- FreeSans in the tests (-d:retroNoSystemFont)"
+  setUiFont(ufSans)             # (FreeSans: what this test looks at; test_sansarabic its Arabic)
   doAssert $ufSans == "FreeSans" and $ufSerif == "FreeSerif" and $ufMono == "FreeMono"
-  doAssert builtinUiFonts == @[ufSuhar, ufSans, ufSerif, ufMono]
+  doAssert builtinUiFonts == @[ufSans, ufSerif, ufMono]
   doAssert fontName(faceOf(TextStyle())) == "FreeSans" and builtinFace(fSans)
   run(2)
   # the line from the font: FreeSans's ascent, descent and line gap
@@ -678,14 +680,13 @@ block crisp:
   run(2)
 
 block arabicEverywhere:
-  # Arabic in every face draws real glyphs, joined: FreeSerif's for FreeSans
-  # (its bold for bold), FreeMono's own in its regular, FreeSerif's in its
-  # other styles
+  # Arabic in every face draws real glyphs, joined: FreeSans's own (RetroSans's) in its four
+  # styles, FreeSerif's in its, FreeMono's own in its regular, FreeSans's in its other styles
   let word = "مرحبا بكم"
-  for (base, want) in [(fSans, fSerif), (fSansBold, fSerifBold), (fSansItalic, fSerif),
-                       (fSansBoldItalic, fSerifBold), (fSerif, fSerif), (fSerifBold, fSerifBold),
-                       (fSerifItalic, fSerif), (fMono, fMono), (fMonoBold, fSerifBold),
-                       (fMonoItalic, fSerif), (fMonoBoldItalic, fSerifBold)]:
+  for (base, want) in [(fSans, fSans), (fSansBold, fSansBold), (fSansItalic, fSansItalic),
+                       (fSansBoldItalic, fSansBoldItalic), (fSerif, fSerif), (fSerifBold, fSerifBold),
+                       (fSerifItalic, fSerif), (fMono, fMono), (fMonoBold, fSansBold),
+                       (fMonoItalic, fSansItalic), (fMonoBoldItalic, fSansBoldItalic)]:
     let r = shape(word, base)
     doAssert not r.missing and r.rtl, $base
     for g in r.glyphs:
@@ -834,14 +835,14 @@ block fontFile:
   doAssert fauxStyle(fUserBoldItalic) == (false, true), "made from its bold"
   for g in shape("مرحبا", fUser).glyphs: doAssert g.face == fUser
   doAssert textWidth("Hello", bold = true) > 0
-  # a font without Arabic: FreeSerif's stands in, joined
-  setUiFontFile(readFile(dir / "FreeSans.ttf"))
+  # a font without Arabic: FreeSans's stands in, joined
+  setUiFontFile(readFile(currentSourcePath().parentDir / "data" / "fonts" / "FreeSerif-KernOnly.ttf"))
   doAssert fauxStyle(fUserBold) == (true, false), "no bold given: the regular thickened"
   doAssert widthEm("Hello", fUserBold) > widthEm("Hello", fUser), "a little wider, as FreeType makes it"
   let r = shape("بكم", fUser)
   doAssert not r.missing
-  for g in r.glyphs: doAssert g.face == fSerif
-  for g in shape("بكم", fUserBold).glyphs: doAssert g.face == fSerifBold
+  for g in r.glyphs: doAssert g.face == fSans
+  for g in shape("بكم", fUserBold).glyphs: doAssert g.face == fSansBold
   view = proc () = text(10, 10, "مرحبا Hello", color(0, 0, 0), style(bold = true))
   run(3)
   var ink = 0

@@ -170,17 +170,18 @@ controls growing with it; `setBaseTextSize(14)` changes the size at 100%
 
 ## Fonts
 
-Text is **Suhar App** unless the app chooses another font: Suhar, my own
-typeface, cut for apps -- Latin and Arabic drawn together, of one size and
-weight in a mixed line -- built in with its bold, italic and bold italic,
-drawn smooth in gray with the font's own line gap. Paragraphs (`paragraph`,
-Markdown's text, `style(read = true)`) are in **Suhar App Read**, its cut for
-reading; a letter Suhar has not drawn comes from GNU FreeFont.
-`setUiFont(ufSans)` gives **FreeSans** (in the manner of Helvetica),
+Text is the **system's own font** unless the app chooses another (Segoe UI,
+San Francisco, Cantarell, Roboto...: `systemFontName`); where it can't be read
+-- a web page, these pictures -- it is **FreeSans** (in the manner of
+Helvetica), built in with its bold, oblique and bold oblique, drawn smooth in
+gray with the font's own line gap. FreeSans's Arabic is RetroSans's, my own,
+drawn to its weight, heights and baseline: Latin and Arabic of one size and
+weight in a mixed line. `setUiFont(ufSans)` chooses it,
 `setUiFont(ufSerif)` **FreeSerif** (in the manner of Times),
 `setUiFont(ufMono)` **FreeMono** (in the manner of Courier); code, editors
-and hex are FreeMono whatever the UI's font. Arabic is everywhere, joined
-and right to left (Suhar's own; FreeSerif's with FreeFont).
+and hex are FreeMono whatever the UI's font. A letter a font has not drawn
+comes from GNU FreeFont. Arabic is everywhere, joined and right to left
+(FreeSans's and FreeSerif's own, by their OpenType tables).
 
 **A font file:** `loadUiFontFile("fonts/MyFont-Regular.ttf")` (its bold
 and italic beside it are found by their names), or build the app with
@@ -192,17 +193,13 @@ and italic beside it are found by their names), or build the app with
 screen's red, green and blue strips, three times as fine across, as
 Windows' ClearType does. It is off by default.
 
-| Suhar App (ufSuhar, the default) | FreeSans (ufSans) |
+| FreeSans (ufSans; the default where the system's font can't be read) | FreeSerif (ufSerif) |
 |---|---|
-| ![Fonts: Suhar App (ufSuhar, the default)](../controls/fonts-suhar-app-ufsuhar-the-default.png) | ![Fonts: FreeSans (ufSans)](../controls/fonts-freesans-ufsans.png) |
+| ![Fonts: FreeSans (ufSans)](../controls/fonts-freesans-ufsans.png) | ![Fonts: FreeSerif (ufSerif)](../controls/fonts-freeserif-ufserif.png) |
 
-| FreeSerif (ufSerif) | FreeMono (ufMono) |
+| FreeMono (ufMono) | Sharp text (setSubpixelText) |
 |---|---|
-| ![Fonts: FreeSerif (ufSerif)](../controls/fonts-freeserif-ufserif.png) | ![Fonts: FreeMono (ufMono)](../controls/fonts-freemono-ufmono.png) |
-
-| Sharp text (setSubpixelText) |
-|---|
-| ![Fonts: Sharp text (setSubpixelText)](../controls/fonts-sharp-text-setsubpixeltext.png) |
+| ![Fonts: FreeMono (ufMono)](../controls/fonts-freemono-ufmono.png) | ![Fonts: Sharp text (setSubpixelText)](../controls/fonts-sharp-text-setsubpixeltext.png) |
 
 ## The window's frame
 

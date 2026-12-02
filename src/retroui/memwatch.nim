@@ -45,6 +45,7 @@
 
 import std/[strutils, monotimes, times, envvars]
 import core
+from typeset import userFontBytes
 
 when not defined(useMalloc) and not defined(retroNimAlloc) and not defined(nimscript):
   {.warning: "retroui: build with -d:useMalloc (the program's memory otherwise only grows: Nim's " &
@@ -286,7 +287,8 @@ proc tell(level: MemoryPressure) =
 var heldAccounted*: proc (): int64 {.closure.}
   ## What the program holds on purpose and knows the size of -- its open documents, their
   ## undo steps --: `tools/soak.sh` takes it off what it holds (`RETRO_HELD_LOG`), so a run of
-  ## random clicks that opens a big picture is not taken for a leak. nil: nothing.
+  ## random clicks that opens a big picture is not taken for a leak. nil: nothing. The UI's font
+  ## from a file is taken off by the kit itself (`userFontBytes`, 0.95).
 
 let heldLog = getEnv("RETRO_HELD_LOG")
   ## (RETRO_HELD_LOG=FILE: every 20 seconds the caches let go of what can be made again, then a
@@ -303,7 +305,9 @@ proc logHeld(now: MonoTime) =
   let held = heapHeld()
   if held <= 0: return
   measured = false
-  let acc = if heldAccounted != nil: heldAccounted() else: 0'i64
+  # (what the app holds on purpose, and the UI's font from a file -- read and laid out, about
+  # twice its bytes)
+  let acc = (if heldAccounted != nil: heldAccounted() else: 0'i64) + 2 * userFontBytes()
   try:
     var f: File
     if open(f, heldLog, fmAppend):

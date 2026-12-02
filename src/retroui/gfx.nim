@@ -31,7 +31,6 @@ export coords.Rect, coords.rect, coords.Point, coords.point, coords.contains
 export screen.Color, screen.color
 
 const
-  suharName = "Suhar"
   sansName = "FreeSans"
   serifName = "FreeSerif"
   monoName = "FreeMono"
@@ -68,17 +67,15 @@ type
     rtl*: bool           ## a right-to-left paragraph (else: from the text)
     size*: float32       ## times the UI's text size (0 or 1: the same)
     serif*: bool         ## in the serif font (FreeSerif), whatever the UI's
-    read*: bool          ## a paragraph's text: in the UI font's cut for reading (Suhar App
-                         ## Read, when the UI's font is Suhar; the same font otherwise)
-    light*: bool         ## in the UI font's light cut (Suhar App Light, when the UI's font is
-                         ## Suhar; the same font otherwise): large numbers, a word drawn big
+    read*: bool          ## a paragraph's text (drawn in the UI's font: its cut for reading went
+                         ## with Suhar App, 0.95)
+    light*: bool         ## large numbers, a word drawn big (drawn in the UI's font: its light
+                         ## cut went with Suhar App, 0.95)
 
   UiFont* = enum
     ## The font of the UI's text (see `setUiFont`).
-    ufSuhar = suharName        ## Suhar App, the default: Sultan Al Isaiee's Suhar for apps --
-                               ## Latin and Arabic drawn together --, Suhar App Read its
-                               ## paragraphs (`TextStyle.read`)
-    ufSans = sansName          ## FreeSans: GNU FreeFont's Helvetica-like sans
+    ufSans = sansName          ## FreeSans: GNU FreeFont's Helvetica-like sans, its Arabic
+                               ## Sultan Al Isaiee's RetroSans, drawn for it (0.95)
     ufSerif = serifName        ## FreeSerif: GNU FreeFont's Times-like serif
     ufMono = monoName          ## FreeMono: GNU FreeFont's Courier-like monospaced font
     ufFile = "Font File"       ## a font from a file (`setUiFontFile`): one of the user's,
@@ -86,7 +83,7 @@ type
     ufSystem = "System"        ## the system's own font (0.92, the default): Segoe UI on
                                ## Windows, San Francisco on macOS and iOS, the desktop's on
                                ## Linux, Roboto or the maker's on Android; where it can't be read
-                               ## (a web page) Suhar App. A letter it has not drawn from Suhar App
+                               ## (a web page) FreeSans. A letter it has not drawn from FreeSans
 
   Bitmap* = ref object
     ## A picture of any size (a photo, a thumbnail), 0xAARRGGBB per pixel.
@@ -134,7 +131,7 @@ var
   sysFontSize = 0
   textEm = 12'f32       ## the UI's text size: logical pixels per em
   uiFontSel = ufSystem
-    ## the UI's font (the system's, read when the app starts: Suhar App until then, and where it
+    ## the UI's font (the system's, read when the app starts: FreeSans until then, and where it
     ## can't be read)
   systemFontIn = false
     ## (the system's font read into the font from a file's faces: `ufSystem` draws with them)
@@ -510,10 +507,10 @@ proc patchFill*(i: int; r: Rect; c: Color) =
 
 # ---- Text -------------------------------------------------------------------
 #
-# The UI's text is Suhar App (the default; paragraphs in Suhar App Read),
-# FreeSans, FreeSerif or FreeMono -- built in, each in its four styles -- or a
-# font from a file; monospaced text is FreeMono, a letter a face lacks
-# FreeFont's (Arabic FreeSerif's for FreeFont), icons the Nerd Fonts symbols. Glyphs are rendered at the screen's own
+# The UI's text is the system's font (the default), FreeSans -- its Arabic RetroSans's --,
+# FreeSerif or FreeMono -- built in, each in its four styles -- or a font from a file;
+# monospaced text is FreeMono, a letter a face lacks FreeFont's (FreeSans's first), icons the
+# Nerd Fonts symbols. Glyphs are rendered at the screen's own
 # resolution by the kit's TrueType engine (ttf.nim) -- gray, their heights
 # on whole pixels at small sizes, their strokes as the font draws them (see
 # `renderGlyph`; "Sharp" text in the screen's color strips is a choice) --
@@ -528,6 +525,8 @@ const
   ufOpenSans* {.deprecated: deprecatedFont.} = ufSans     ## (Open Sans is gone: FreeSans)
   ufKawkab* {.deprecated: deprecatedFont.} = ufMono       ## (Kawkab Mono is gone: FreeMono)
   ufFixedsys* {.deprecated: deprecatedFont.} = ufMono     ## (Fixedsys Excelsior is gone: FreeMono)
+  ufSuhar* {.deprecated: "Suhar App is gone from the kit (0.95): FreeSans, its Arabic " &
+             "RetroSans's".} = ufSans                     ## (Suhar App is gone: FreeSans)
 
 var hdTextOn = true
   ## pixel icons and small shapes at the screen's own resolution on HD
@@ -538,12 +537,11 @@ var fontGen = 0'u64
 
 proc familyOf(f: UiFont): FaceId {.inline.} =
   case f
-  of ufSuhar: fSuhar
   of ufSans: fSans
   of ufSerif: fSerif
   of ufMono: fMono
   of ufFile: fUser
-  of ufSystem: (if systemFontIn: fUser else: fSuhar)
+  of ufSystem: (if systemFontIn: fUser else: fSans)
 
 proc uiBase(): FaceId {.inline.} =
   ## The face of the UI's plain text.
@@ -553,7 +551,7 @@ var tallLinesOn = false   # (`setTallLines`)
 
 proc lineK(): float32 =
   ## (the UI's lines: the font's height with its line gap, as a font file's
-  ## always were -- FreeSans 1.2 em, Suhar 1.3 --, and a little more; tall lines: room for
+  ## always were -- FreeSans 1.2 em --, and a little more; tall lines: room for
   ## fully vowelled Arabic, 1.3 em over the baseline and 0.72 under it)
   let f = lineFactor(uiBase(), withGap = true)
   if tallLinesOn:
@@ -626,7 +624,7 @@ proc tallLines*(): bool = tallLinesOn
 
 var defaultUiFont* = ufSystem
   ## The font an app's text is in until the user chooses another (`appearanceSettings`): the
-  ## system's own (0.92; Suhar App before). An app that wants another sets it, or calls
+  ## system's own (0.92). An app that wants another sets it, or calls
   ## `setUiFont`, before it starts.
 
 var appStarted* = false
@@ -636,37 +634,36 @@ var loadSystemFont*: proc (): bool {.nimcall.}
   ## (`retroui/platform`'s: the system's font read into the font from a file's faces --
   ## `setUiFontFile`, `setUiFontVariable` --, true when it could be)
 var systemFontOff* = defined(retroNoSystemFont)
-  ## The system's font never read: `ufSystem` is Suhar App (a program drawn without a window --
+  ## The system's font never read: `ufSystem` is FreeSans (a program drawn without a window --
   ## `useHeadless` -- and the tests, `-d:retroNoSystemFont`: the same pictures on every
   ## computer).
 
 proc setUiFont*(f: UiFont) =
   ## The font of every app's text: `ufSystem` (the system's own, the default since 0.92 -- see
-  ## `systemFontName` for where it can be read; Suhar App where it can't), `ufSuhar` (Suhar
-  ## App -- its paragraphs in Suhar App Read --, Latin and Arabic drawn together; a letter it
-  ## has not drawn from GNU FreeFont), `ufSans` (FreeSans), `ufSerif` (FreeSerif),
-  ## `ufMono` (FreeMono) -- GNU FreeFont, with Arabic (FreeSerif's) --, all built
+  ## `systemFontName` for where it can be read; FreeSans where it can't), `ufSans` (FreeSans,
+  ## its Arabic Sultan Al Isaiee's RetroSans, drawn for it: Latin and Arabic on one line),
+  ## `ufSerif` (FreeSerif), `ufMono` (FreeMono) -- GNU FreeFont, each with Arabic --, all built
   ## in, or `ufFile` (a font file: `setUiFontFile`).
   ## Call it before `app` (or `startApp`) to choose an app's font, or at any
   ## time; `appearanceSettings` lets the user choose, `storeAppearance`
   ## keeps it. Monospaced text (code, hex) is FreeMono. The letters a font from a file or the
-  ## system's has not drawn -- Arabic in Roboto, say -- come from Suhar App.
+  ## system's has not drawn -- Arabic in Roboto, say -- come from FreeSans.
   if f == ufSystem and not systemFontIn and not systemFontOff and loadSystemFont != nil:
     # (read now: it takes the font from a file's faces, `ufFile` for a moment)
     systemFontIn = loadSystemFont()
-    uiFontSel = ufSuhar                  # (made to apply again)
+    uiFontSel = ufSans                   # (made to apply again)
   if not appStarted: defaultUiFont = f   # (chosen before the app started: its own default)
   if f == uiFontSel: return
   uiFontSel = f
   setTextSize(float(textEm))
 
 proc systemFontRead*(): bool = systemFontIn
-  ## The system's font was read: `ufSystem` draws in it (not Suhar App).
+  ## The system's font was read: `ufSystem` draws in it (not FreeSans).
 
 proc uiFont*(): UiFont = uiFontSel
   ## The font of the UI's text (see `setUiFont`).
 
-const builtinUiFonts*: seq[UiFont] = @[ufSuhar, ufSans, ufSerif, ufMono]
+const builtinUiFonts*: seq[UiFont] = @[ufSans, ufSerif, ufMono]
   ## The fonts the kit carries, in the order a menu offers them (`$f` is a
   ## font's name; a font from a file, `ufFile`, is not among them).
 
@@ -691,7 +688,7 @@ proc setUiFontFile*(regular: string; bold = ""; italic = ""; boldItalic = "") =
   setUserFont(regular, bold, italic, boldItalic)
   forgetGlyphs()
   inc fontGen
-  uiFontSel = ufSuhar                    # (made to apply again)
+  uiFontSel = ufSans                     # (made to apply again)
   setUiFont(ufFile)
 
 proc setUiFontVariable*(data: string; regular = 400.0; bold = 700.0; opticalSize = true) =
@@ -710,7 +707,7 @@ proc setUiFontVariable*(data: string; regular = 400.0; bold = 700.0; opticalSize
   varStyles()
   forgetGlyphs()
   inc fontGen
-  uiFontSel = ufSuhar                    # (made to apply again)
+  uiFontSel = ufSans                     # (made to apply again)
   setUiFont(ufFile)
 
 proc setPixelFont*(on: bool) {.deprecated: "the pixel fonts are gone: setUiFont(ufSans)".} =
@@ -723,8 +720,8 @@ proc usesPixelFont*(): bool {.deprecated: "the pixel fonts are gone".} = false
 proc style*(bold = false; italic = false; mono = false; size = 1.0;
             underline = false; strike = false; serif = false; read = false;
             light = false): TextStyle =
-  ## A text style (`size` scales the UI font's size; `read`: a paragraph's text, in the
-  ## UI font's cut for reading -- Suhar App Read; `light`: in its light cut -- Suhar App Light).
+  ## A text style (`size` scales the UI font's size; `read`: a paragraph's text; `light`:
+  ## large numbers -- both in the UI's font since 0.95, their cuts gone with Suhar App).
   TextStyle(bold: bold, italic: italic, mono: mono, size: size,
             underline: underline, strike: strike, serif: serif, read: read, light: light)
 
@@ -737,8 +734,6 @@ proc faceOf*(st: TextStyle): FaceId =
   ## slanted); FreeMono for `mono`, FreeSerif for `serif`.
   let fam = if st.mono: fMono
             elif st.serif: fSerif
-            elif st.light and familyOf(uiFontSel) == fSuhar: fSuharLight
-            elif st.read and familyOf(uiFontSel) == fSuhar: fSuharRead
             else: familyOf(uiFontSel)
   styled(fam, st.bold, st.italic)
 
@@ -1040,8 +1035,8 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
     top = max(top, (float32(b.y1) / upm + g.y) * em)
     foot = min(foot, (float32(b.y0) / upm + g.y) * em)
   # (a pixel of soft edge is the line's own, and a pixel more past it left alone: lines of the
-  # UI's text do not move by a pixel for a damma -- Suhar App's 1.3 em hold most vowelled Arabic
-  # to within one at the UI's sizes)
+  # UI's text do not move by a pixel for a damma -- the UI's lines hold most vowelled Arabic
+  # to within one at its sizes)
   let up = int(ceil(top - base - 1))
   let down = int(ceil(-foot - (lh - base) - 1))
   result.above = if up >= 2: up else: 0

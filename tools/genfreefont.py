@@ -25,6 +25,17 @@ kerning or layout (the kit places Thai's marks itself, `thaiPlace` in
 typeset.nim). A newer release cut whole is bigger for the same letters
 (more glyphs): this keeps every app about as small as it was.
 
+    python3 tools/genfreefont.py --arabic RETROSANS/fonts
+
+gives FreeSans's four faces the Arabic of RetroSans (Sultan Al Isaiee's sans
+Arabic drawn for FreeSans -- its weight, its heights, its baseline; GNU GPL
+v3 or later with the font exception, as FreeFont: RetroSans-Regular, -Bold,
+-Italic and -BoldItalic.ttf in the folder), with the tables that shape it:
+GSUB's joining forms and lam-alef, GPOS's marks and kerning, for `arab`. What
+each face had stays as it is, its line metrics too (0.95: FreeSans drew its
+Arabic with FreeSerif's before). Run it again after a full cut, which
+brings none (a face that has it already is refused).
+
 What is kept:
 
 * the regular of each family (the faces every style falls back to):
@@ -59,7 +70,7 @@ GNU FreeFont is free software under the GNU GPL v3 or later with the font
 exception (see src/retroui/fonts/LICENSE-FreeFont.txt): an app that embeds
 these files is not made a derivative of them.
 """
-import copy, io, os, sys, zlib
+import copy, io, os, re, sys, zlib
 from fontTools.ttLib import TTFont
 from fontTools import subset
 
@@ -218,7 +229,84 @@ def grow(dst, src):
     return len(new)
 
 
+# (FreeSans's Arabic: RetroSans's, the style each face is -- `--arabic`)
+RETROSANS = [("FreeSans", "Regular"), ("FreeSansBold", "Bold"),
+             ("FreeSansOblique", "Italic"), ("FreeSansBoldOblique", "BoldItalic")]
+
+
+def arabic(dst, src):
+    """Face `dst` (a checked-in FreeSans subset) given the Arabic of RetroSans
+    face `src` -- Sultan Al Isaiee's sans Arabic drawn for FreeSans: its
+    weight, heights and baseline --, with the tables that shape it (GSUB's
+    joining forms and lam-alef, GPOS's marks and kerning, for the script
+    `arab` alone). What `dst` has stays as it is: every glyph, its line
+    metrics (RetroSans's line box is deeper), its names; its copyright says
+    whose the Arabic is."""
+    import tempfile
+    from fontTools.merge import Merger
+    font = TTFont(dst)
+    if font.getBestCmap().get(0x0628):
+        sys.exit(dst + " has Arabic already: give it FreeSans's subset again first (git checkout)")
+    keep = {"hhea": (font["hhea"].ascent, font["hhea"].descent, font["hhea"].lineGap),
+            "OS/2": (font["OS/2"].sTypoAscender, font["OS/2"].sTypoDescender,
+                     font["OS/2"].sTypoLineGap, font["OS/2"].usWinAscent,
+                     font["OS/2"].usWinDescent)}
+    names = copy.deepcopy(font["name"])
+    font["post"].formatType = 2.0          # (the merger joins glyphs by name)
+    font["post"].extraNames = []
+    font["post"].mapping = {}
+    ar = TTFont(src)
+    rights = ar["name"].getDebugName(0) or ""
+    version = (ar["name"].getDebugName(5) or "").replace("Version ", "")
+    opt = subset.Options()
+    opt.layout_features = FEATURES + ["mset"]
+    opt.layout_scripts = ["arab"]
+    opt.hinting = False
+    opt.legacy_kern = False
+    opt.glyph_names = True
+    opt.notdef_outline = True
+    opt.name_IDs = [0, 1, 2]
+    opt.name_languages = [0x409]
+    opt.drop_tables += ["FFTM", "gasp", "MATH", "BASE", "kern"]
+    sub = subset.Subsetter(opt)
+    sub.populate(unicodes=sorted(wanted(ARABIC)))
+    sub.subset(ar)
+    with tempfile.TemporaryDirectory() as tmp:
+        a, b = os.path.join(tmp, "kit.ttf"), os.path.join(tmp, "arabic.ttf")
+        font.save(a)
+        ar.save(b)
+        merged = Merger().merge([a, b])
+        h = merged["hhea"]
+        h.ascent, h.descent, h.lineGap = keep["hhea"]
+        o = merged["OS/2"]
+        (o.sTypoAscender, o.sTypoDescender, o.sTypoLineGap, o.usWinAscent,
+         o.usWinDescent) = keep["OS/2"]
+        merged["name"] = names
+        whose = re.search(r"Copyright (\d{4}(?:-\d{4})?) Sultan Al Isaiee(.*)$", rights)
+        if whose:
+            merged["name"].setName((names.getDebugName(0) or "") + " Its Arabic from RetroSans " +
+                                   version + ": Copyright " + whose.group(1) + " Sultan Al Isaiee" +
+                                   whose.group(2), 0, 3, 1, 0x409)
+        merged["post"].formatType = 3.0     # (no glyph names in the app)
+        out = io.BytesIO()
+        merged.save(out)
+    data = out.getvalue()
+    with open(dst, "wb") as f:
+        f.write(data)
+    packed = packed_font(dst, data)
+    with open(dst + ".z", "wb") as f:
+        f.write(packed)
+    return len(data), len(packed), TTFont(io.BytesIO(data))["maxp"].numGlyphs
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--arabic":
+        # (FreeSans's four faces given RetroSans's Arabic: its fonts/ folder, RetroSans-*.ttf)
+        for name, style in RETROSANS:
+            n, z, g = arabic(os.path.join(FONTS, name + ".ttf"),
+                             os.path.join(sys.argv[2], "RetroSans-" + style + ".ttf"))
+            print("%-24s %5d glyphs %8d bytes, %7d compressed" % (name, g, n, z))
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--add":
         # (the letters the ranges gained since the subsets were cut, from any
         # FreeFont release, the subsets otherwise kept as they are)

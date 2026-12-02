@@ -2,6 +2,21 @@
 
 ## Not released yet
 
+- **FreeSans speaks Arabic -- RetroSans's**: my own sans Arabic, drawn to FreeSans's weight,
+  heights and baseline, is in the kit's FreeSans now, in its four styles -- Latin and Arabic on
+  one line, of one size and weight, shaped by the font's own tables (its joining, lam-alef, its
+  marks where they go). **Suhar App is gone from the kit**: the built-in fonts are FreeSans,
+  FreeSerif and FreeMono. Where the system's font can't be read -- a web page, the tests, the
+  guide's pictures -- the text is FreeSans; a system's font without Arabic (Roboto, Segoe UI, a
+  font of the user's) takes FreeSans's in the same style, and serif text keeps FreeSerif's.
+  **Every app is 0.43 MB smaller** (its fonts 1.4 MB, where they were 1.8). Paragraphs
+  (`style(read = true)`) and large numbers (`style(light = true)`) are in the UI's font: their
+  cuts went with Suhar. `ufSuhar` and the `fSuhar` faces compile for one release as FreeSans; a
+  look kept with Suhar App chosen opens in FreeSans, and so does `RETRO_FONT=suhar`.
+- Tests: `test_sansarabic` (in place of `test_suhar`): FreeSans the default where the system's
+  font isn't read, its Arabic in its four faces, joined, a look kept with Suhar App, and the
+  Arabic and variable-font checks of before on fonts cut from FreeSans
+  (`tools/gensanstestfonts.py`: a font of weights and optical sizes among them).
 - **Gloss takes what the other newer looks have**, in its own shapes -- on the desktop, a phone
   and a tablet alike:
   - **The press**: a button a little smaller while pressed (96%), and a soft light where the
@@ -59,8 +74,8 @@
   system's own apps' text at the size the person chose. iOS's body (17 points), Android's 16 sp
   (its larger sizes growing less, as Android's own text does), a Mac's 13 points, GNOME's
   interface font (11 points, times its Text scaling), KDE's, Xfce's and MATE's (10), Windows' 9
-  points times its Text size. The controls grow with it. In Appearance the size is marked
-  (System); A- and A+ make it smaller or larger from there and A brings it back -- and that step
+  points times its Text size. The controls grow with it. In Appearance it reads System;
+  A- and A+ make it smaller or larger from there and A brings it back -- and that step
   is what the app keeps, so when the system's size changes the text follows, still that much
   larger or smaller (`systemText`). A size chosen in 0.94 stays, unless it was the old default.
   Tests and the guide's pictures stay at 100 %.
@@ -94,8 +109,10 @@
     offset past 2 GB stopped the program. Each is refused as on 64 bits.
   - **A Photoshop file of a hundred bytes** could say a picture of millions of CMYK pixels and
     keep the reader busy for seconds: a merged picture its bytes cannot hold is refused.
-  - **Retro Files' soak**: what the viewer holds of the file it shows -- a .tar.gz unpacked, a
-    sheet, a model -- is counted as an open document, not as memory the app grew by.
+  - **Retro Files' and the Control Gallery's soaks**: what the viewer holds of the file it shows
+    -- a .tar.gz unpacked, a sheet, a model -- is counted as an open document, and a font chosen
+    from the system's as the UI's font as the user's choice (`userFontBytes`), not as memory
+    the app grew by: random clicks in Appearance picked a CJK font of tens of megabytes.
 - **CI**:
   - **Retro Music is built with the release** for every system, and its APK in the emulator
     with the other apps on every push.

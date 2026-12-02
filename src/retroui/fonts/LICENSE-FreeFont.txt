@@ -1,7 +1,7 @@
 GNU FreeFont -- FreeSans, FreeSerif and FreeMono
 ================================================
 
-The files Free*.ttf (and their zlib-compressed copies Free*.ttf.z) in this
+The files Free*.ttf (and their compressed copies Free*.ttf.z) in this
 folder are subsets of GNU FreeFont, release 0412 (2012-05-03), made by
 tools/genfreefont.py from the fonts as GNU publishes them: each keeps the
 characters an app needs (Latin, Greek, Cyrillic, Hebrew, the Arabic of
@@ -10,9 +10,18 @@ kerning, marks, ligatures and the Arabic forms, and drops the TrueType
 hinting and the glyph names. The outlines, advances, kerning and metrics
 are unchanged.
 
+FreeSans, FreeSans Bold, FreeSans Oblique and FreeSans Bold Oblique carry
+the Arabic of RetroSans 1.300 (Regular, Bold, Italic, Bold Italic) -- an
+Arabic drawn to FreeSans's weight, heights and baseline, its letters,
+marks and their OpenType layout -- merged in by tools/genfreefont.py
+--arabic; FreeSans's own glyphs and metrics are as above. RetroSans is
+derived from GNU FreeFont and is under the same licence and exception.
+
   Copyright 2002, 2003, 2005, 2008, 2009, 2010, 2012 GNU Freefont
   contributors (Steve White and the many others named on the project's
   page).
+
+  RetroSans: Copyright 2026 Sultan Al Isaiee (www.foxoman.net).
 
   Home page:      https://www.gnu.org/software/freefont/
   Fonts (TTF):    https://ftp.gnu.org/gnu/freefont/freefont-ttf-20120503.zip

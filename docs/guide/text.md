@@ -2,13 +2,13 @@
 
 [The guide](../controls.md) · Before: [Layout](layout.md) · Next: [Buttons](buttons.md)
 
-Text, headings, links, icons and tips. Text is Suhar App unless the app
-chooses another font (see [Looks](looks.md)), paragraphs Suhar App Read; Arabic
-is joined and runs right to left everywhere.
+Text, headings, links, icons and tips. Text is the system's own font unless
+the app chooses another (see [Looks](looks.md)) -- FreeSans in these pictures;
+Arabic is joined and runs right to left everywhere.
 
 ## label, paragraph, heading
 
-Static text. A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI font's reading cut (Suhar App Read). A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).
+Static text. A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI's font. A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -44,7 +44,7 @@ proc paragraph*(s: string; w = 0; color = Color())
 ```
 
 Word-wrapped text as wide as the space it is in (or `w`), in the UI font's cut for
-reading (Suhar App Read: `TextStyle.read`); a right-to-left paragraph (Arabic) set from the
+reading (`TextStyle.read`); a right-to-left paragraph (Arabic) set from the
 right.
 
 ```nim

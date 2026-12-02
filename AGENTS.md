@@ -1306,29 +1306,27 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   new or changed control: `python3 tools/gendesigner.py`
   too, and `tests/test_designer.nim` must still pass (every control of the
   Widget Box dropped into one app has to compile).
-- **The built-in fonts** are Suhar App, Suhar App Read and Suhar App Light (the
-  UI's, paragraphs' and large numbers' -- `TextStyle.light`, its one face
-  `fSuharLight`, the family's other three stand-ins: bold is Suhar App's
-  regular, italic slanted; made by `tools/gensuharlight.py` from Suhar's
-  variable font, extrapolated half way past the regular away from the bold at
-  optical size 14), Sultan's own typeface, SIL OFL 1.1; `tools/gensuharfont.py`
-  makes the kit's files from the release he gives -- never edit their
-  glyphs here; the symbols the kit needs that Suhar lacks are drawn into each
-  face by `tools/suharsymbols.py`, which `gensuharfont.py` runs, never
-  replacing a glyph Suhar has) and GNU FreeFont 0412 cut by
-  `tools/genfreefont.py`; letters added since (Vietnamese, Thai) come with
-  `--add` from any FreeFont release, the rest of each face kept as it is:
-  a newer release cut whole is bigger for the same letters. An app's font
-  is the system's (`ufSystem`, 0.92: read by `startApp` through
-  `platform.readSystemFont` -- Segoe UI, San Francisco, the Linux desktop's,
-  Android's fonts.xml), Suhar App where none can be read and for the
-  letters it lacks (`chainOf` puts Suhar after a font of the user's), then
-  FreeFont. Tests, the guide's pictures and every tool build with
+- **The built-in fonts** are GNU FreeFont 0412 alone -- FreeSans, FreeSerif,
+  FreeMono, four styles each -- cut by `tools/genfreefont.py`; letters added
+  since (Vietnamese, Thai) come with `--add` from any FreeFont release, the
+  rest of each face kept as it is: a newer release cut whole is bigger for
+  the same letters. FreeSans's Arabic is RetroSans's (Sultan's own, drawn to
+  FreeSans; GPL 3 with the font exception, as FreeFont): `genfreefont.py
+  --arabic DIR` merges the Arabic of the RetroSans release he gives (its
+  `fonts/` folder) into the four FreeSans faces, their Latin and metrics kept
+  -- never edit those glyphs here. Suhar App is gone (0.95): no Suhar file,
+  test font or tool comes back; `ufSuhar` and `fSuhar...` are deprecated
+  aliases of FreeSans, and `TextStyle.read` / `light` draw in the UI's font.
+  An app's font is the system's (`ufSystem`, 0.92: read by `startApp`
+  through `platform.readSystemFont` -- Segoe UI, San Francisco, the Linux
+  desktop's, Android's fonts.xml), FreeSans where none can be read; the
+  letters a font lacks come from FreeSans in the same style (Arabic:
+  `arabicSource`; FreeSerif's in serif text), then FreeFont (`chainOf`). Tests, the guide's pictures and every tool build with
   `-d:retroNoSystemFont` (tests/config.nims, tools/config.nims; headless
   sets `systemFontOff`): a picture never depends on the machine's fonts.
-  A face with its own Arabic tables (Suhar, a font from a file:
-  `shapesOwnArabic`) is shaped by `otshape` in `typeset.build`; FreeFont
-  keeps the kit's presentation forms. Tests about FreeSans's own metrics
+  A face with its own Arabic tables (FreeSans, a font from a file:
+  `shapesOwnArabic`) is shaped by `otshape` in `typeset.build`; FreeSerif
+  and FreeMono keep the kit's presentation forms. Tests about FreeSans's own metrics
   choose it (`setUiFont(ufSans)`) first.
 - **Looks:** the Windows 3.1 look and the UI's font drawn in gray (its heights
   on whole pixels, its strokes as the font has them; "Sharp" text is an

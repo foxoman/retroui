@@ -1,10 +1,9 @@
 ## The glass material (0.86): a pane is its body, a band of light from its lower left to its
 ## upper right, the accent glowing up from under its foot, a grain that stays put frame to frame,
 ## a hairline rim, squircle corners; solid with `gsSolid`; milky on a light page. Controls on it
-## (`onMaterial`) take its accent; Suhar App Light draws `style(light = true)`.
+## (`onMaterial`) take its accent; `style(light = true)` in the UI's own font.
 
 import retroui
-import retroui/typeset
 import harness
 
 fakeDriver()
@@ -130,11 +129,12 @@ withTheme(GlassLight):
   let under = avg(rect(card.x + 40, card.y + card.h + 3, 40, 4))
   check under.l < 214, "a soft shadow under it on a light page: " & $under.l
 
-# ---- Suhar App Light ------------------------------------------------------------------------
-check faceOf(style(light = true)) == fSuharLight, "style(light = true) is Suhar App Light"
-check faceOf(style(light = true, bold = true)) == fSuharLightBold, "... its bold a face of its own"
+# ---- large numbers --------------------------------------------------------------------------
+# (their light cut went with Suhar App, 0.95: the UI's own font)
+check faceOf(style(light = true)) == faceOf(style()), "style(light = true): the UI's font"
+check faceOf(style(light = true, bold = true)) == faceOf(style(bold = true)), "... its bold the bold"
 let wl = textWidth("21.8 km/h", style(light = true, size = 3.0))
 let wr = textWidth("21.8 km/h", style(size = 3.0))
-check wl > 0 and wl != wr, "it is drawn in its own cut: " & $wl & " vs " & $wr
+check wl > 0 and wl == wr, "as wide as the UI's text: " & $wl & " vs " & $wr
 
 echo "test_glass: ", passed, " checks passed"

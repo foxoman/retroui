@@ -1,16 +1,20 @@
-## Suhar App, the UI's font, and the faults found with Suhar (tests/data/fonts/Suhar*-Test.ttf,
-## cut from Suhar App by tools/gensuhartestfonts.py; Suhar is under the SIL Open Font License,
-## tests/data/fonts/Suhar-OFL.txt):
+## FreeSans with RetroSans's Arabic, the UI's font where the system's can't be read (0.95: Suhar
+## App gone from the kit), and the faults found with Arabic (tests/data/fonts/Sans*-Test.ttf, cut
+## from the kit's FreeSans by tools/gensanstestfonts.py; GPL 3 with the font exception,
+## src/retroui/fonts/LICENSE-FreeFont.txt):
 ##
-## - Suhar App is the default font, Suhar App Read a paragraph's (`TextStyle.read`), FreeFont's
-##   three still to choose; a letter Suhar has not drawn comes from FreeFont;
+## - FreeSans the default where the system's font isn't read, a paragraph's and a large number's
+##   text in it too; FreeSerif and FreeMono still to choose; a look kept with Suhar App: FreeSans;
+## - FreeSans's Arabic, RetroSans's, in its four faces: its own, joined, by its tables; a letter
+##   it has not drawn from FreeFont;
 ## - a combining mark is drawn where it goes when its outline crosses the baseline (a damma's
 ##   foot under it, a kasra's top over it): by the font's GPOS, and by the kit without one;
 ## - a font with Arabic and GSUB's joining forms but no presentation forms draws its own Arabic,
 ##   joined (it fell back to the built-in font);
 ## - tall lines: room for fully vowelled Arabic;
 ## - `setRightToLeft`: the layout mirrored, not only the text's direction;
-## - one variable font file as the UI's font, its bold the font at another weight.
+## - one variable font file as the UI's font, its bold the font at another weight, its optical
+##   size the text's.
 
 import std/[os, unicode, strutils]
 import retroui, retroui/[typeset, ttf]
@@ -23,76 +27,86 @@ template check(cond: bool; what: string) =
   echo "  ok   ", what
 
 fakeDriver()
-startApp("suhar", W, H)
+startApp("sansarabic", W, H)
 view = proc () = discard
 run(2)
 
 let fonts = currentSourcePath().parentDir / "data" / "fonts"
 
-# ---- Suhar App, the default; Suhar App Read for paragraphs; FreeFont to choose ------------------------
+# ---- FreeSans, the default where the system's font isn't read ----------------------------------------
 
-check uiFont() == ufSystem and fontName(faceOf(style())) == "Suhar App",
-      "the UI's font: the system's by default, Suhar App where it is not read (the tests)"
-check fontName(faceOf(style(bold = true))) == "Suhar App" and isBold(faceOf(style(bold = true))),
+check uiFont() == ufSystem and fontName(faceOf(style())) == "FreeSans",
+      "the UI's font: the system's by default, FreeSans where it is not read (the tests)"
+check fontName(faceOf(style(bold = true))) == "FreeSans" and isBold(faceOf(style(bold = true))),
       "its bold its own"
-check fontName(faceOf(style(read = true))) == "Suhar App Read", "a paragraph's text: Suhar App Read"
-check ufSuhar in builtinUiFonts and ufSans in builtinUiFonts and ufSerif in builtinUiFonts and
-      ufMono in builtinUiFonts, "FreeSans, FreeSerif and FreeMono still to choose"
-setUiFont(ufSans)
-check fontName(faceOf(style())) == "FreeSans" and fontName(faceOf(style(read = true))) == "FreeSans",
-      "FreeSans chosen: its paragraphs FreeSans too"
-setUiFont(ufSuhar)
-block:
-  var s = loadSettings("suhar-test")
-  s["look.font"] = "sans"
-  s["look.fontv"] = "3"                 # (kept before Suhar: FreeSans was the default)
+check faceOf(style(read = true)) == faceOf(style()) and faceOf(style(light = true)) == faceOf(style()) and
+      faceOf(style(light = true, bold = true)) == faceOf(style(bold = true)),
+      "a paragraph's text and a large number's: the UI's font (their cuts went with Suhar App)"
+check builtinUiFonts == @[ufSans, ufSerif, ufMono], "FreeSans, FreeSerif and FreeMono to choose"
+block builtins:
+  var names: seq[string]
+  for id in fSans .. fMonoBoldItalic:
+    check builtinFace(id), $id & ": built in"
+    if fontName(id) notin names: names.add fontName(id)
+  check names == @["FreeSans", "FreeSerif", "FreeMono"] and not builtinFace(succ(fMonoBoldItalic)),
+        "the built-in text faces: FreeSans, FreeSerif, FreeMono -- no other"
+block kept:
+  var s = loadSettings("sansarabic-test")
+  s["look.font"] = "suhar"
+  s["look.fontv"] = "5"                 # (Suhar App chosen in 0.92 to 0.94)
   restoreAppearance(s)
-  check uiFont() == defaultUiFont, "a look kept before Suhar, its font the old default: the default now"
-  s["look.font"] = "serif"
+  check uiFont() == ufSans, "a look kept with Suhar App chosen: FreeSans, its Arabic RetroSans's"
+  s["look.fontv"] = "4"                 # (kept when Suhar App was the default)
   restoreAppearance(s)
-  check uiFont() == ufSerif, "... a font chosen then (FreeSerif): kept"
-  setUiFont(ufSuhar)
+  check uiFont() == defaultUiFont, "... kept when Suhar App was the default: the default now"
+  setUiFont(ufSans)
   storeAppearance(s)
-  check s.getOrDefault("look.font", "") == "suhar", "Suhar kept as \"suhar\""
-let thai = shape("ภาษา", fSuhar)
-check not thai.missing and thai.glyphs.len > 0 and thai.glyphs[0].face != fSuhar,
-      "a letter Suhar has not drawn (Thai): drawn, from FreeFont"
-let ar = shape("مرحبا بكم", fSuhar)
-check not ar.missing and shapesOwnArabic(fSuhar), "Suhar's Arabic: its own, shaped by its tables"
-var allSuhar = true
-for g in ar.glyphs:
-  if g.face != fSuhar: allSuhar = false
-check allSuhar, "... every letter from Suhar"
-check textWidth("Sohar, صحار", style(read = true)) > 0, "the reading cut measures"
+  check s.getOrDefault("look.font", "") == "sans", "FreeSans kept as \"sans\""
+  var g = ufMono
+  check uiFontOfKey("suhar", g) and g == ufSans, "\"suhar\" of before: FreeSans"
+setUiFont(ufSans)
 
-# ---- the symbols drawn into Suhar App (tools/suharsymbols.py) ------------------------------------------------
+# ---- FreeSans's Arabic ----------------------------------------------------------------------------------
 
-block symbols:
-  const drawn = "∀∂∃∅∆∇∈∉∋∏∗∝⌀▁☎♀♂♭♮♯⟨⟩⁁"
-  var fromSuhar = true
-  var what = ""
-  for id in [fSuhar, styled(fSuhar, true, false), styled(fSuhar, false, true), styled(fSuhar, true, true),
-             fSuharRead, styled(fSuharRead, true, false), styled(fSuharRead, false, true),
-             styled(fSuharRead, true, true)]:
-    for r in drawn.runes:
-      let run = shape($r, id)
-      if run.missing or run.glyphs.len != 1 or run.glyphs[0].face != id or run.glyphs[0].gid == 0:
-        fromSuhar = false
-        what = $r & " in " & fontName(id)
-  check fromSuhar, "the symbols the kit writes or names drawn in Suhar App's eight faces, none from FreeFont" &
-                   (if what.len > 0: " (" & what & ")" else: "")
-  for r in drawn.runes:
-    let f = face(fSuhar)
-    let b = f.bounds(f.glyphOf(int(r)))
-    doAssert b.x1 > b.x0 and b.y1 > b.y0, $r & ": an outline"
-  check true, "... each with an outline"
+for (b, i) in [(false, false), (true, false), (false, true), (true, true)]:
+  let id = styled(fSans, b, i)
+  let ar = shape("مرحبا بكم", id)
+  var own = not ar.missing and ar.glyphs.len > 0
+  for g in ar.glyphs:
+    if g.face != id or g.gid == 0: own = false
+  check own and shapesOwnArabic(id), fontName(id) & " " & (if b: "Bold " else: "") &
+        (if i: "Oblique" else: "") & ": its Arabic its own, shaped by its tables"
+block joined:
+  let f = face(fSans)
+  let r = shape("بب", fSans)
+  check r.glyphs.len == 2 and int(r.glyphs[0].gid) != f.glyphOf(0x0628) and
+        int(r.glyphs[1].gid) != f.glyphOf(0x0628) and r.glyphs[0].gid != r.glyphs[1].gid,
+        "joined: two ب, final and initial, neither the letter alone"
+block weights:
   proc inkOf(s: string; st: TextStyle): int =
     view = proc () = styledText(s, st)
     run(2)
     for p in pixels:
       if (p and 0xFF) < 128: inc result
-  check inkOf("♀", style(bold = true, size = 4)) > inkOf("♀", style(size = 4)),
-        "... drawn in each face's weight: the bold's heavier"
+  check inkOf("صحار", style(bold = true, size = 4)) > inkOf("صحار", style(size = 4)),
+        "its Arabic bold: heavier"
+check lineHeight(style()) == FontH and textWidth("Sohar, صحار") > textWidth("Sohar, "),
+      "Latin and Arabic on one line, its own"
+let thai = shape("ภาษา", fSans)
+check not thai.missing and thai.glyphs.len > 0 and thai.glyphs[0].face != fSans,
+      "a letter FreeSans has not drawn (Thai): drawn, from FreeFont"
+block symbols:
+  const named = "∀∂∃∅∆∇∈∉∋∏∗∝⌀▁☎♀♂♭♮♯⟨⟩⁁"
+  var drawn = true
+  var what = ""
+  for id in [fSans, styled(fSans, true, false), styled(fSans, false, true), styled(fSans, true, true)]:
+    for r in named.runes:
+      let run = shape($r, id)
+      if run.missing or run.glyphs.len != 1 or run.glyphs[0].gid == 0:
+        drawn = false
+        what = $r & " in " & fontName(id)
+  check drawn, "the symbols the kit writes or names drawn in FreeSans's four faces (FreeFont's)" &
+               (if what.len > 0: " (" & what & ")" else: "")
 
 # ---- marks that cross the baseline ------------------------------------------------------------------------
 
@@ -122,17 +136,17 @@ proc inkOf(s: string): int =
   for p in pixels:
     if (p and 0xFF) < 128: inc result
 
-setUiFontFile(readFile(fonts / "SuharMarks-Test.ttf"))
+setUiFontFile(readFile(fonts / "SansMarks-Test.ttf"))
 markOk(fUserBold, "a font with GPOS")
 markOk(fUser, "its regular")
 check inkOf("بُ") > inkOf("ب") + 20, "the damma's ink there, not hidden in its letter"
-setUiFontFile(readFile(fonts / "SuharMarksNoLayout-Test.ttf"))
+setUiFontFile(readFile(fonts / "SansMarksNoLayout-Test.ttf"))
 markOk(fUser, "a font without GSUB and GPOS (placed by the kit)")
 check inkOf("بِ") > inkOf("ب") + 20, "... the kasra's ink there"
 
 # ---- Arabic without presentation forms -------------------------------------------------------------------
 
-setUiFontFile(readFile(fonts / "SuharNoForms-Test.ttf"))
+setUiFontFile(readFile(fonts / "SansNoForms-Test.ttf"))
 check face(fUser).glyphOf(0xFE91) == 0 and shapesOwnArabic(fUser),
       "a font with no presentation forms, GSUB's joining: its own Arabic"
 let own = shape("بكم", fUser)
@@ -143,9 +157,9 @@ check not own.missing and fromIt, "Arabic drawn in it, not in the built-in font"
 let f = face(fUser)
 check int(own.glyphs[^1].gid) != f.glyphOf(0x0628), "joined: the ب at its start in its initial form"
 let ownW = textWidth("بكم")
-setUiFont(ufSans)
+setUiFont(ufSerif)
 check ownW != textWidth("بكم"), "its width, not FreeSerif's"
-setUiFont(ufSuhar)
+setUiFont(ufSans)
 
 # ---- tall lines --------------------------------------------------------------------------------------------
 
@@ -175,7 +189,7 @@ block byInk:
           inkFoot = max(inkFoot, y)
     # (a pixel of the letters' soft edge may be past it)
     check tr.h > lineHeight(st) and inkTop >= tr.y - 1 and inkFoot <= tr.y + tr.h,
-          "vowelled Arabic, large" & (if st.read: " (Suhar App Read)" else: "") &
+          "vowelled Arabic, large" & (if st.read: " (a paragraph's)" else: "") &
           ": its place as tall as its marks reach -- all its ink inside it"
   view = proc () =
     styledText("Sohar", style(size = 4))
@@ -278,12 +292,12 @@ setTextSize(24)
 check face(fUserBold).varCoords.len > 0, "a size changed: its styles made again"
 setTextSize(12)
 
-# ---- Suhar's variable font: weights and optical sizes (SuharVar-Test.ttf, cut from Suhar 2.8's
-# Suhar[opsz,wght].ttf: wght 400..700, opsz 8..72 points) ------------------------------------------------
+# ---- a variable font's weights and optical sizes (SansVar-Test.ttf: FreeSans's Latin, wght
+# 400..700, opsz 8..72 points) ------------------------------------------------------------------
 
-setUiFontVariable(readFile(fonts / "SuharVar-Test.ttf"))
+setUiFontVariable(readFile(fonts / "SansVar-Test.ttf"))
 let vf = face(fUser)
-check "wght" in userFontAxes() and "opsz" in userFontAxes(), "Suhar's variable font: its weights and optical sizes"
+check "wght" in userFontAxes() and "opsz" in userFontAxes(), "a variable font's weights and optical sizes"
 proc advOf(id: FaceId; c: char): int = face(id).advance(face(id).glyphOf(ord(c)))
 let small = advOf(fUser, 'a')
 let smallBold = advOf(fUserBold, 'a')
@@ -297,12 +311,12 @@ check advOf(fUserBold, 'a') != large, "... its bold too"
 check inkStyled("an", style(size = 1)) > 0, "drawn at the large size"
 setTextSize(12)
 check advOf(fUser, 'a') == small, "back at 12: the small size's letters again"
-setUiFontVariable(readFile(fonts / "SuharVar-Test.ttf"), opticalSize = false)
+setUiFontVariable(readFile(fonts / "SansVar-Test.ttf"), opticalSize = false)
 setTextSize(64)
 let fixedLarge = advOf(fUser, 'a')
 setTextSize(12)
 check advOf(fUser, 'a') == fixedLarge, "opticalSize = false: the font's own optical size at every text size"
 discard vf
-setUiFont(ufSuhar)
+setUiFont(ufSans)
 
-echo "suhar: ", passed, " ok"
+echo "sansarabic: ", passed, " ok"

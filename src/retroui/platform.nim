@@ -184,7 +184,7 @@ var
 proc systemFontName*(): string = systemFontNameNow
   ## The name of the system's font as read (`ufSystem`): "Segoe UI", "Roboto", "HarmonyOS
   ## Sans"...; "" while it isn't -- not read yet, or this system gives no font to read (a web
-  ## page): `ufSystem` is Suhar App then.
+  ## page): `ufSystem` is FreeSans then.
 
 proc systemFontFile*(): string = systemFontFileNow
   ## The file the system's font was read from ("" when it wasn't).
@@ -387,10 +387,9 @@ proc useAppFont*() =
     except CatchableError: discard
 
 proc uiFontKey*(f: UiFont): string =
-  ## The word settings keep font `f` as: "system", "suhar", "sans", "serif", "mono", "file"
+  ## The word settings keep font `f` as: "system", "sans", "serif", "mono", "file"
   ## (what `storeAppearance` writes; `uiFontOfKey` reads it back).
   case f
-  of ufSuhar: "suhar"
   of ufSans: "sans"
   of ufSerif: "serif"
   of ufMono: "mono"
@@ -398,13 +397,12 @@ proc uiFontKey*(f: UiFont): string =
   of ufSystem: "system"
 
 proc uiFontOfKey*(key: string; f: var UiFont): bool =
-  ## The font `key` names (a word of `uiFontKey`, or one of before: "w98",
+  ## The font `key` names (a word of `uiFontKey`, or one of before: "suhar", "w98",
   ## "retro", "smooth" and "opensans" are FreeSans now, "kawkab" and
   ## "fixedsys" FreeMono), into `f`; false for an unknown word or "file" (a
   ## font from a file: `loadUiFontFile`).
   case key
-  of "suhar": f = ufSuhar
-  of "sans", "w98", "retro", "smooth", "opensans": f = ufSans
+  of "sans", "suhar", "w98", "retro", "smooth", "opensans": f = ufSans
   of "serif": f = ufSerif
   of "mono", "kawkab", "fixedsys": f = ufMono
   of "system": f = ufSystem          # (0.92: the system's own; once before, FreeSans)
@@ -562,7 +560,8 @@ proc restoreAppearance*(s: Settings) =
   # (stored before FreeFont -- "look.fontv" under 3 -- a built-in font was
   # one of the old ones, gone now: the default again; stored before
   # Suhar -- under 4 -- FreeSans was the default; before the system's font -- under 5 --
-  # Suhar was: the default now, the system's; a font from a file stays one)
+  # Suhar was: the default now, the system's; Suhar chosen since is FreeSans, its Arabic
+  # RetroSans's (0.95); a font from a file stays one)
   let font = s.getOrDefault("look.font", "")
   let fv = s.getInt("look.fontv", 0)
   let current = fv >= 3 and (font != "sans" or fv >= 4) and (font != "suhar" or fv >= 5)
