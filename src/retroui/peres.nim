@@ -23,18 +23,19 @@ type
 proc bad(m: string) {.noreturn.} = raise newException(PeError, m)
 
 proc u16(s: string; at: int): int =
-  if at < 0 or at + 2 > s.len: bad("the file ends early")
+  if at < 0 or at > s.len - 2: bad("the file ends early")
   ord(s[at]) or (ord(s[at + 1]) shl 8)
 
 proc u32(s: string; at: int): int =
-  if at < 0 or at + 4 > s.len: bad("the file ends early")
+  ## (on 32 bits a value of 2^31 or more comes out negative: what takes it refuses that)
+  if at < 0 or at > s.len - 4: bad("the file ends early")
   ord(s[at]) or (ord(s[at + 1]) shl 8) or (ord(s[at + 2]) shl 16) or (ord(s[at + 3]) shl 24)
 
 proc isPe*(data: string): bool =
   ## Whether `data` is a PE file (a Windows program or library).
   if data.len < 0x40 or data[0 ..< 2] != "MZ": return false
   let pe = u32(data, 0x3C)
-  pe > 0 and pe + 4 <= data.len and data[pe ..< pe + 4] == "PE\0\0"
+  pe > 0 and pe <= data.len - 4 and data[pe ..< pe + 4] == "PE\0\0"
 
 proc peMachine*(data: string): int =
   ## The processor a PE file is made for: 0x14C x86, 0x8664 x64, 0xAA64 ARM64 (0: not a PE file).
@@ -64,7 +65,7 @@ proc peResources*(data: string): seq[PeResource] =
   proc fileAt(rva: int): int =
     for (va, size, raw) in secs:
       # (by taking away: a damaged section's numbers never overflow, in 32 bits)
-      if rva >= va and rva - va < size and raw >= 0 and raw <= data.len and
+      if va >= 0 and size >= 0 and rva >= va and rva - va < size and raw >= 0 and raw <= data.len and
          rva - va <= data.len - raw: return raw + (rva - va)
     -1
   let base = fileAt(resRva)

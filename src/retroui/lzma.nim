@@ -163,7 +163,7 @@ proc unlzma*(packed: string): string =
       let base = 0x300 * ls
       var sym = 1'u32
       if state >= 7:
-        if int(rep0) + 1 > pos: return ""
+        if rep0.int64 + 1 > pos.int64: return ""   # (in 64 bits: on 32 bits a distance of 2^31 or more is negative as an int)
         var mb = uint32(o[pos - int(rep0) - 1].byte)
         while sym < 0x100:
           let mbit = (mb shr 7) and 1
@@ -184,7 +184,7 @@ proc unlzma*(packed: string): string =
         if d.bit(isRep0Long[(state shl PosBitsMax) + posState]) == 0:
           # (one byte, at the last distance)
           state = if state < 7: 9 else: 11
-          if int(rep0) + 1 > pos: return ""
+          if rep0.int64 + 1 > pos.int64: return ""   # (in 64 bits: on 32 bits a distance of 2^31 or more is negative as an int)
           o[pos] = o[pos - int(rep0) - 1]
           inc pos
           continue
@@ -221,7 +221,7 @@ proc unlzma*(packed: string): string =
           dist += d.reverse(align, 0, AlignBits)
         rep0 = dist
       if rep0 == 0xFFFFFFFF'u32: break          # (the end marker)
-      if rep0 >= dict or int(rep0) >= pos: return ""
+      if rep0 >= dict or rep0.int64 >= pos.int64: return ""
     # the match: copied byte by byte (it may overlap where it is written)
     let n = int(len) + MatchMinLen
     if pos + n > size: return ""

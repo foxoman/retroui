@@ -954,6 +954,18 @@ proc closeViewer(force = false) =
   if focusBeforeViewer != 0: ui.focus = focusBeforeViewer
   ui.redraw = true
 
+heldAccounted = proc (): int64 =
+  ## (what the viewer holds of the file it shows, for a soak's count: random clicks open the
+  ## system's big archives -- a .tar.gz unpacked in memory --, sheets, documents and models,
+  ## held on purpose while they are shown and let go when the viewer closes)
+  if viewer == vkNone: return 0
+  result = int64(viewText.len) + int64(viewTar.byteSize)
+  if viewPic != nil: result += int64(viewPic.w) * int64(viewPic.h) * 4
+  for sh in viewSheets:
+    for row in sh.rows:
+      for c in row: result += int64(c.len) + 16
+  if viewer in {vkModel, vkPdf, vkFont, vkApk}: result += viewInfo.size
+
 proc saveViewer() =
   try:
     vWriteFile(viewInfo.path, viewText)          # (another app's document too)

@@ -89,6 +89,11 @@
     refused as they are on 64 bits.
   - **An animated WebP of a few hundred bytes** could ask for gigabytes and seconds: its frames,
     each the whole canvas and all held, are at most 512 MB in all.
+  - **On 32 bits (a web page's)**: an LZMA stream's distance past 2 GB read outside its buffer; a
+    Photoshop brush's bounds far apart, a Windows program's damaged sections and a TIFF's
+    offset past 2 GB stopped the program. Each is refused as on 64 bits.
+  - **Retro Files' soak**: what the viewer holds of the file it shows -- a .tar.gz unpacked, a
+    sheet, a model -- is counted as an open document, not as memory the app grew by.
 - **CI**:
   - **Retro Music is built with the release** for every system, and its APK in the emulator
     with the other apps on every push.
@@ -96,6 +101,8 @@
     it fails when Back never reaches the app.
   - The sanitizers' report of a test that failed shows where the memory went wrong, not the
     end of its shadow bytes; a speed check allows for their slowness.
+  - What the fuzzers find is told in the log -- the Defect, the sanitizer's report, the input
+    too slow -- as is where a 32-bit replay stopped.
 
 ## 0.94.0
 

@@ -25,6 +25,13 @@ proc u8(s: string; at: int): int =
 
 proc signed32(v: int): int = int(cast[int32](uint32(int64(v) and 0xFFFF_FFFF'i64)))
 
+proc span(a, b: int): int =
+  ## `b - a`, a brush's width or height from its bounds: worked out in 64 bits -- two damaged
+  ## bounds far apart overflow an int of 32 bits (a web page's) -- and refused past 30,000.
+  let d = b.int64 - a.int64
+  if d <= 0 or d > 30_000: raise newException(ValueError, "a brush too big")
+  int(d)
+
 const MaxSide = 1024               ## (a bigger brush's picture is kept this size, painted at its own)
 
 proc fitTip(px: seq[uint8]; w, h: int): (seq[uint8], int, int) =
@@ -136,8 +143,8 @@ proc readAbrV12(s: string; version: int): seq[BrushTip] =
       let depth = be16(s, p + 16)
       let rle = u8(s, p + 18) != 0
       p += 19
-      let w = right - left
-      let h = bottom - top
+      let w = span(left, right)
+      let h = span(top, bottom)
       let px = sample(s, p, w, h, depth, rle)
       result.add tipOf(if name.len > 0: name.strip(chars = {'\0', ' '}) else: "Brush " & $(i + 1), px, w, h,
                        if spacing > 0: spacing else: 25)
@@ -174,8 +181,8 @@ proc readAbrV6(s: string): seq[BrushTip] =
       p += 19
       inc k
       try:
-        let w = right - left
-        let h = bottom - top
+        let w = span(left, right)
+        let h = span(top, bottom)
         let px = sample(s, p, w, h, depth, rle)
         result.add tipOf("Sampled Brush " & $k, px, w, h, 25)
       except ValueError: discard

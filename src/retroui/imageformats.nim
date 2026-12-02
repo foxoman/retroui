@@ -662,11 +662,12 @@ type
     alphaAt*: int                ## which sample is the alpha (-1: none)
 
 proc tiff16(data: openArray[char]; le: bool; at: int): int =
-  if at < 0 or at + 2 > data.len: fail("TIFF: cut short")
+  if at < 0 or at > data.len - 2: fail("TIFF: cut short")
   if le: ord(data[at]) or (ord(data[at + 1]) shl 8) else: (ord(data[at]) shl 8) or ord(data[at + 1])
 
 proc tiff32(data: openArray[char]; le: bool; at: int): int =
-  if at < 0 or at + 4 > data.len: fail("TIFF: cut short")
+  ## (on 32 bits a value of 2^31 or more comes out negative: an offset that does is refused)
+  if at < 0 or at > data.len - 4: fail("TIFF: cut short")
   if le: ord(data[at]) or (ord(data[at + 1]) shl 8) or (ord(data[at + 2]) shl 16) or (ord(data[at + 3]) shl 24)
   else: (ord(data[at]) shl 24) or (ord(data[at + 1]) shl 16) or (ord(data[at + 2]) shl 8) or ord(data[at + 3])
 
@@ -685,6 +686,7 @@ proc tiffValues(data: openArray[char]; le: bool; entries: seq[TiffEntry]; tag: i
     # reason to take gigabytes)
     if e.count < 0 or sz.int64 * e.count.int64 > data.len.int64: fail("TIFF: cut short")
     let at = if sz * e.count <= 4: e.value else: tiff32(data, le, e.value)
+    if at < 0 or at > data.len: fail("TIFF: cut short")
     for k in 0 ..< e.count:
       case e.kind
       of 1, 7:

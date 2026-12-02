@@ -132,6 +132,10 @@ proc readTar*(path: string): Tar =
   if getFileSize(path) > MaxTarBytes: raise newException(IOError, "the archive is too big")
   tarFrom(readFile(path))
 
+proc byteSize*(t: Tar): int =
+  ## The bytes the archive holds in memory (unpacked: a .tar.gz's are more than its file's).
+  t.data.len
+
 proc fileOf*(t: Tar; e: TarEntry): string =
   ## The bytes of file `e` of archive `t`.
   if e.isDir or e.isLink or e.offset + int(e.size) > t.data.len: return ""
