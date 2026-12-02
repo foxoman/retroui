@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## 0.95.0
 
 - **FreeSans speaks Arabic -- RetroSans's**: my own sans Arabic, drawn to FreeSans's weight,
   heights and baseline, is in the kit's FreeSans now, in its four styles -- Latin and Arabic on
@@ -125,6 +125,8 @@
   - **Twelve tests CI never ran** -- 0.89's to 0.94's, the glass, an app's own drawing, the
     Apple and Android audits', Gloss's feel, the system's text size -- are in its list now, and
     a test left out of it fails the run.
+- Retro Music 2.2.4 (no crash as it closes during a download, Glass on phones, Back on
+  Android 16, FreeSans's Arabic), the Gallery 0.95.0.
 
 ## 0.94.0
 

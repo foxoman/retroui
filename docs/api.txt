@@ -1118,6 +1118,7 @@ module retroui/core
   proc sizeGrip(): Rect
   proc sizesFromEnv(): string
   proc skipDown(px: int)
+  proc smallText(k: float): float32
   proc smokeOn(): bool
   proc space(px = Gap; scaled = false)
   proc splitMnemonic(label: string): tuple[text: string, at: int]
@@ -1240,7 +1241,9 @@ module retroui/core
   var idlePollers
   var inBarNow
   var inputAs
+  var macTextKeys
   var mainScroll
+  var moreContrast
   var optionLetters
   var pageBar
   var pageBarX
@@ -2132,6 +2135,7 @@ module retroui/gfx
   const ufOpenSans
   const ufRetro
   const ufSmooth
+  const ufSuhar
   const ufW98
   proc add(m: var LineMeter; s: openArray[char])
   proc addPageReader(exts: openArray[string]; read: PageReader)
@@ -2287,7 +2291,7 @@ module retroui/gfx
   type PageReader
   type PictureReader
   type TextStyle fields: bold italic mono underline strike rtl size serif read light
-  type UiFont enum: ufSuhar ufSans ufSerif ufMono ufFile ufSystem
+  type UiFont enum: ufSans ufSerif ufMono ufFile ufSystem
   var FontAscent
   var FontH
   var appStarted
@@ -3094,6 +3098,8 @@ module retroui/lzma
   proc unlzma(packed: string): string
 
 module retroui/macmenu
+  proc macRoleOf(label: string): MacRole
+  type MacRole enum: mrNone mrAbout mrSettings mrQuit
   var macMenuBar
 
 module retroui/mailauth
@@ -3578,8 +3584,11 @@ module retroui/native
   proc androidVersion(): tuple[release: string, sdk: int]
   proc batteryLevel(): int
   proc beepSystem()
+  proc contentSizeScale(category: string): float
+  proc desktopFontScale(points: float): float
   proc deviceModel(): string
   proc deviceName(): string
+  proc fontSizeOf(setting: string): float
   proc inTermux(): bool
   proc isNil(o: JObject): bool
   proc jactivity(): JArg
@@ -3604,6 +3613,7 @@ module retroui/native
   proc osVersion(): string
   proc pageLink(): string
   proc pageUrl(path: string): string
+  proc prefsOfGnome(o: string): SystemPrefs
   proc setPageLink(link: string; step = true)
   proc showAndroidToast(text: string; long = false): bool
   proc systemDarkMode(): bool
@@ -6385,6 +6395,7 @@ module retroui/platform
   type Settings
   type SystemFontFiles
   var followSystemContrast
+  var systemText
   var uiFontPath
 
 module retroui/pmtiles
@@ -7028,6 +7039,7 @@ module retroui/systemimage
 
 module retroui/tar
   const MaxTarBytes
+  proc byteSize(t: Tar): int
   proc fileOf(t: Tar; e: TarEntry): string
   proc gunzip(data: string; maxOut = MaxTarBytes): string
   proc isTarName(name: string): bool
@@ -7509,9 +7521,21 @@ module retroui/typeforms
 
 module retroui/typeset
   const FauxBoldEm
+  const fSuhar
+  const fSuharBold
+  const fSuharBoldItalic
+  const fSuharItalic
+  const fSuharLight
+  const fSuharLightBold
+  const fSuharLightBoldItalic
+  const fSuharLightItalic
+  const fSuharRead
+  const fSuharReadBold
+  const fSuharReadBoldItalic
+  const fSuharReadItalic
   iterator asciiGlyphs(s: openArray[char]; base: FaceId): PGlyph
   proc advanceFactor(id: FaceId): float32
-  proc arabicSource(bold: bool): FaceId
+  proc arabicSource(bold: bool; italic = false): FaceId
   proc ascentFactor(): float32
   proc ascentFactor(id: FaceId; withGap = false): float32
   proc asciiCarry(em: var float32; prev: var int; s: openArray[char]; base = fSans)
@@ -7549,10 +7573,11 @@ module retroui/typeset
   proc threadFace(id: FaceId): Face
   proc unpackFacesSoon(ids: openArray[FaceId])
   proc userFontAxes(): seq[string]
+  proc userFontBytes(): int64
   proc visualCodepoints(s: string): seq[tuple[cp: int, rtl: bool]]
   proc visualOrderOf(levels: openArray[int8]): seq[int]
   proc widthEm(s: string; base = fSans; rtl = -1): float32
-  type FaceId enum: fSans fSansBold fSansItalic fSansBoldItalic fSerif fSerifBold fSerifItalic fSerifBoldItalic fMono fMonoBold fMonoItalic fMonoBoldItalic fSuhar fSuharBold fSuharItalic fSuharBoldItalic fSuharRead fSuharReadBold fSuharReadItalic fSuharReadBoldItalic fSuharLight fSuharLightBold fSuharLightItalic fSuharLightBoldItalic fUser fUserBold fUserItalic fUserBoldItalic fIcons
+  type FaceId enum: fSans fSansBold fSansItalic fSansBoldItalic fSerif fSerifBold fSerifItalic fSerifBoldItalic fMono fMonoBold fMonoItalic fMonoBoldItalic fUser fUserBold fUserItalic fUserBoldItalic fIcons
   type PGlyph fields: face gid x y
   type Run fields: glyphs width missing rtl
 
@@ -8357,6 +8382,7 @@ module retroui/widgets
   proc glyphPic(glyph: string; size = 1.25): ButtonPic
   proc goodBack(): Color
   proc goodColor(): Color
+  proc goodInk(): Color
   proc hdDetail(): bool
   proc hideMenu(s: MenuShown)
   proc hotFace(): Color
@@ -8425,6 +8451,7 @@ module retroui/widgets
   proc scrollLine(r: Rect; y: int; maxY: int; alpha = 1.0; vert = true)
   proc scrollbarAt(id: Id; r: Rect; vert: bool; v: var int; lo: int; hi: int; page: int; enabled = true; step = 1): bool
   proc scrubLabel(s: string; v: var int; lo: int; hi: int; step = 1): bool
+  proc secondaryText(): Color
   proc selectFill(r: Rect; glow = false)
   proc separator()
   proc setTabLook(look: TabLook)
