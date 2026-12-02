@@ -87,6 +87,8 @@
     program; once it ends no job starts, and those running get two seconds to finish.
   - **A GIMP brush with a damaged header** crashed a 32-bit program (a web page's): its sizes are
     refused as they are on 64 bits.
+  - **An animated WebP of a few hundred bytes** could ask for gigabytes and seconds: its frames,
+    each the whole canvas and all held, are at most 512 MB in all.
 - **CI**:
   - **Retro Music is built with the release** for every system, and its APK in the emulator
     with the other apps on every push.

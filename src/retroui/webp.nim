@@ -2073,6 +2073,11 @@ proc webpFrames(data: string; first: bool): seq[tuple[bmp: Bitmap; delayMs: int]
     return @[(toBitmap(f.w, f.h, decodeFramePixels(data, f)), 0)]
   let w = file.w
   let h = file.h
+  # (every frame is a picture of the whole canvas, all of them held: a few hundred bytes can
+  # ask for gigabytes -- a canvas of 513 x 327,684 in two frames. At most 2^27 pixels in all,
+  # 512 MB: a sticker's hundreds of frames, a full HD's sixty, 0.95)
+  if not first and file.frames.len.int64 * w.int64 * h.int64 > (1 shl 27):
+    fail("WebP animation too large to hold (" & $file.frames.len & " frames of " & $w & "x" & $h & ")")
   var canvas = newSeq[uint32](w * h)
   var disposed = newSeq[uint32](w * h)       # the previous canvas, its frame disposed of
   var prev: WFrame
