@@ -1072,10 +1072,72 @@ proc glyphProc(face: FaceId; gid: int): string =
 
 # ---- characters back from glyphs (for copying and searching) ------------------------------------
 
-var unicodeOf: array[FaceId, Table[uint16, int32]]
+var unicodeOf: array[FaceId, Table[uint16, string]]
 var unicodeDone: array[FaceId, bool]
 
-proc charOf(face: FaceId; gid: uint16): int =
+proc gsubSources(f: Face): seq[tuple[made: int; src: seq[int]]] =
+  ## The glyphs the font's GSUB makes and what each is made from (single,
+  ## alternate and ligature substitutions; through an extension too): a
+  ## glyph its map has no character for -- a joined or contextual shape --
+  ## reads as the letters it stands for.
+  let (gs, glen) = f.tableRange("GSUB")
+  if gs < 0 or glen < 10: return
+  let data = f.fontData
+  proc u16(i: int): int = (if i >= 0 and i + 1 < data.len: (ord(data[i]) shl 8) or ord(data[i + 1]) else: 0)
+  proc u32(i: int): int = (u16(i) shl 16) or u16(i + 2)
+  proc covered(at: int): seq[int] =
+    ## (a coverage table's glyphs, in their order)
+    case u16(at)
+    of 1:
+      for i in 0 ..< min(u16(at + 2), 65536): result.add u16(at + 4 + 2 * i)
+    of 2:
+      for i in 0 ..< u16(at + 2):
+        let r = at + 4 + 6 * i
+        let (a, b) = (u16(r), u16(r + 2))
+        if b >= a and b - a < 65536 and result.len < 65536:
+          for g in a .. b: result.add g
+    else: discard
+  var made: seq[tuple[made: int; src: seq[int]]]
+  proc sub(made: var seq[tuple[made: int; src: seq[int]]]; kind, at: int; depth = 0) =
+    if made.len > 200_000: return
+    case kind
+    of 1:
+      let cov = covered(at + u16(at + 2))
+      if u16(at) == 1:
+        let delta = u16(at + 4)
+        for g in cov: made.add ((g + delta) and 0xFFFF, @[g])
+      elif u16(at) == 2:
+        for i, g in cov:
+          if i < u16(at + 4): made.add (u16(at + 6 + 2 * i), @[g])
+    of 3:
+      let cov = covered(at + u16(at + 2))
+      for i, g in cov:
+        if i >= u16(at + 4): break
+        let alt = at + u16(at + 6 + 2 * i)
+        for k in 0 ..< u16(alt): made.add (u16(alt + 2 + 2 * k), @[g])
+    of 4:
+      let cov = covered(at + u16(at + 2))
+      for i, g in cov:
+        if i >= u16(at + 4): break
+        let ls = at + u16(at + 6 + 2 * i)
+        for k in 0 ..< u16(ls):
+          let lig = ls + u16(ls + 2 + 2 * k)
+          var src = @[g]
+          for c in 1 ..< u16(lig + 2): src.add u16(lig + 4 + 2 * (c - 1))
+          made.add (u16(lig), src)
+    of 7:
+      if depth == 0 and u16(at) == 1: sub(made, u16(at + 2), at + u32(at + 4), 1)
+    else: discard
+  let list = gs + u16(gs + 8)
+  for li in 0 ..< u16(list):
+    let lk = list + u16(list + 2 + 2 * li)
+    for si in 0 ..< u16(lk + 4):
+      sub(made, u16(lk), lk + u16(lk + 6 + 2 * si))
+  made
+
+proc textOf(face: FaceId; gid: uint16): string =
+  ## The characters glyph `gid` of `face` stands for ("" none): from its map, else from what
+  ## the font's substitutions made it of.
   if not unicodeDone[face]:
     unicodeDone[face] = true
     let f = typeset.face(face)
@@ -1088,8 +1150,26 @@ proc charOf(face: FaceId; gid: uint16): int =
       for cp in a .. b:
         let g = f.glyphOf(cp)
         if g != 0 and not unicodeOf[face].hasKey(uint16(g)):
-          unicodeOf[face][uint16(g)] = int32(cp)
-  int(unicodeOf[face].getOrDefault(gid, 0))
+          unicodeOf[face][uint16(g)] = $Rune(cp)
+    # (a shape only the substitutions reach -- FreeSans's Arabic's contextual forms --: the
+    # letters it is made from, a pass for each step of a chain)
+    let made = gsubSources(f)
+    for pass in 0 ..< 4:
+      var more = false
+      for (g, src) in made:
+        if g <= 0 or g >= 65536 or unicodeOf[face].hasKey(uint16(g)): continue
+        var t = ""
+        for s in src:
+          let u = unicodeOf[face].getOrDefault(uint16(s), "")
+          if u.len == 0:
+            t = ""
+            break
+          t.add u
+        if t.len > 0:
+          unicodeOf[face][uint16(g)] = t
+          more = true
+      if not more: break
+  unicodeOf[face].getOrDefault(gid, "")
 
 proc toUnicodeCMap(f: T3Font): string =
   result = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" &
@@ -1098,12 +1178,12 @@ proc toUnicodeCMap(f: T3Font): string =
     "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
   var entries: seq[string]
   for code, gid in f.gids:
-    let cp = charOf(f.face, gid)
-    if cp <= 0: continue
+    let t = textOf(f.face, gid)
+    if t.len == 0: continue
     # (an Arabic letter's joined shape maps to the letter itself, a ligature
     # to its letters: the text copied is the text, not its presentation forms)
     var u = ""
-    for r in plainLetters($Rune(cp)).runes:
+    for r in plainLetters(t).runes:
       let c = int(r)
       if c > 0xFFFF:
         u.add toHex(0xD800 + ((c - 0x10000) shr 10), 4) & toHex(0xDC00 + ((c - 0x10000) and 0x3FF), 4)
