@@ -898,7 +898,7 @@ template `redraw=`*(u: var Ctx; v: bool) =
     const at = instantiationInfo(-1)
     redrawSite = (at.filename, at.line)
 
-ui.theme = when defined(android) or defined(ios): GlossLight else: Classic
+ui.theme = when defined(android) or defined(ios): GlassLight else: Classic
   # (a phone's or a tablet's app in Gloss's own colors, a computer's in 3.1's: `uiLook`)
 ui.m = DesktopMetrics
 ui.k = 1
@@ -1542,9 +1542,10 @@ type UiLook* = enum
 const lookMatte* {.deprecated: "the Matte look is gone (0.87): it is drawn as Glass".} = lookGlass
   ## (the Matte look, gone in 0.87: an app that asks for it gets Glass)
 
-var uiLook* = when defined(android) or defined(ios): lookGloss else: lookClassic
-  ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, iOS 6's Gloss
-  ## (in `GlossLight` or `GlossDark`, as the system is light or dark) on Android and iOS. Set it
+var uiLook* = when defined(android) or defined(ios): lookGlass else: lookClassic
+  ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, Glass (in
+  ## `GlassLight` or `GlassDark`, as the system is light or dark) on Android and iOS -- as phones
+  ## draw their controls now; Gloss, iOS 6's, one choice away (0.95: Gloss before). Set it
   ## before `startApp` for the app's own default (with its own schemes: `lookSchemes`); the
   ## user's choice ("Look" in `appearanceSettings`) is kept with the look (`storeAppearance`)
   ## and wins.

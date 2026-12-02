@@ -1054,8 +1054,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   address can change between frames (the sanitizers move the stack), so a
   settings row filled from a local each frame is known by its title
   (`settingToggle`, `settingCombo`).
-- **The default look is Classic on computers and the web, Gloss on Android
-  and iOS** (`uiLook`, `ui.theme` in core.nim). A phone control takes its
+- **The default look is Classic on computers and the web, Glass on Android
+  and iOS** (`uiLook`, `ui.theme` in core.nim; Gloss before 0.95 -- Apple's
+  guidance has iOS 6's gradients for a brand an app chooses, not a current
+  phone's default). A phone control takes its
   colors from the scheme -- in Gloss's own schemes (`glossOwnScheme`) iOS
   6's steel blue and black, in any other the scheme's (`glossBarColors`,
   `glossDarkFace`); the status bar over the app's bars is `statusBarColor`

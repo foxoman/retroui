@@ -768,6 +768,27 @@ proc elevation*(r: Rect; radius: float; level: Elevation; hollow = true; ink = C
 var pressFx: tuple[id: Id; x, y, down, up: int; r: Rect; rad: float]
   # (the press under a finger or the pointer: where it came, when it came and went, 0.94)
 
+proc roundBands(r: Rect; radius: float): seq[Rect] =
+  ## (a rounded shape as bands of rows, each as wide as the shape is there -- to clip a light to
+  ## it: the straight middle one band, the rounded ends a band a design pixel; 0.95)
+  let rad = max(0.0, min(radius, float(min(r.w, r.h)) / 2))
+  if rad < 1: return @[r]
+  let step = max(1, dp(1))
+  var yy = r.y
+  while yy < r.y + r.h:
+    let mid = float(yy) + float(step) / 2
+    let d = if mid < float(r.y) + rad: float(r.y) + rad - mid
+            elif mid > float(r.y + r.h) - rad: mid - (float(r.y + r.h) - rad)
+            else: 0.0
+    if d == 0.0:
+      let y1 = r.y + r.h - int(ceil(rad))
+      result.add rect(r.x, yy, r.w, max(step, y1 - yy))
+      yy = max(yy + step, y1)
+      continue
+    let cut = int(ceil(rad - sqrt(max(0.0, rad * rad - d * d))))
+    if r.w - 2 * cut > 0: result.add rect(r.x + cut, yy, r.w - 2 * cut, min(step, r.y + r.h - yy))
+    yy += step
+
 proc pressLight*(r: Rect; radius: float; onLight = true) =
   ## The newer looks' press, on the control drawn last (`ui.lastId`) -- a soft light where the
   ## finger or the pointer came down, held while it is down, and on letting go a wave of it out
@@ -790,27 +811,9 @@ proc pressLight*(r: Rect; radius: float; onLight = true) =
   # colored one, light)
   let ink = if onLight: black else: white
   let strength = if onLight: 12.0 else: 60.0
-  # (kept inside the control's own shape: its rounded ends by bands of rows, each as wide as the
-  # shape is there -- a square clip would light the window past a capsule's end, 0.95)
-  let rad = max(0.0, min(radius, float(min(r.w, r.h)) / 2))
-  let step = max(1, dp(1))
-  var bands: seq[Rect]
-  var yy = if rad < 1: r.y + r.h else: r.y
-  if rad < 1: bands.add r
-  while yy < r.y + r.h:
-    let mid = float(yy) + float(step) / 2
-    let d = if mid < float(r.y) + rad: float(r.y) + rad - mid
-            elif mid > float(r.y + r.h) - rad: mid - (float(r.y + r.h) - rad)
-            else: 0.0
-    if d == 0.0 and rad > 0:
-      # (the straight part: one band)
-      let y1 = r.y + r.h - int(ceil(rad))
-      bands.add rect(r.x, yy, r.w, max(step, y1 - yy))
-      yy = max(yy + step, y1)
-      continue
-    let cut = int(ceil(rad - sqrt(max(0.0, rad * rad - d * d))))
-    if r.w - 2 * cut > 0: bands.add rect(r.x + cut, yy, r.w - 2 * cut, min(step, r.y + r.h - yy))
-    yy += step
+  # (kept inside the control's own shape: a square clip would light the window past a capsule's
+  # end, 0.95)
+  let bands = roundBands(r, radius)
   template inShape(body: untyped) =
     for band in bands:
       pushClip(band)
@@ -845,20 +848,61 @@ proc pressShape*(r: Rect; pressed: bool): Rect =
   rect(r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy)
 
 proc rimLight*(r: Rect; radius: float) =
-  ## Glass and Gloss, with a mouse: a light along a card's rim where the pointer is near it --
-  ## brightest by the pointer, fading along the edge -- as a surface catches a lamp (0.94). Not
-  ## with a finger (no hover), not in Harmony (flat).
+  ## Glass and Gloss, with a mouse: a card catching the pointer's light, as today's glass does
+  ## (0.95; a light along its rim, 0.94) -- a faint glow on its surface under the pointer, and
+  ## its edge lit there, the light fading smoothly along the rim away from it: white on a dark
+  ## card; on a light one, where white would not show, its edge a little firmer and the glow a
+  ## breath of the accent. Not with a finger (no hover), not in Harmony (flat), not with less
+  ## movement asked.
   if not glassLook() or flatLook() or ui.touch or not canHover() or r.w <= 0 or r.h <= 0: return
+  if not smoothScrolling: return
   let p = point(ui.mx, ui.my)
-  let near = dp(48)
+  let near = dp(56)
   if p.x < r.x - near or p.x > r.x + r.w + near or p.y < r.y - near or p.y > r.y + r.h + near: return
   let dark = onDark()
-  # (white on a dark card; on a light one -- where white would not show -- the accent's)
-  let ink = if dark: white else: accentColor()
-  for (reach, a) in [(dp(110), 30), (dp(64), 55), (dp(30), 90)]:
-    pushClip(rect(p.x - reach, p.y - reach, 2 * reach, 2 * reach))
-    roundFrame(r, radius, float(max(1, dp(1))) * 1.25, withAlpha(ink, if dark: a else: a * 2 div 3))
-    popClip()
+  # (the glow: a soft round light under the pointer, kept to the card's own rounded shape)
+  if mouseIn(r):
+    let g = float(dp(90))
+    for band in roundBands(r, radius):
+      pushClip(band)
+      softRoundRect(rect(p.x - int(g), p.y - int(g), int(2 * g), int(2 * g)), g, g * 1.2,
+                    if dark: withAlpha(white, 18) else: withAlpha(accentColor(), 12))
+      popClip()
+  # (the edge: short pieces, each as bright as it is near the pointer -- fading smoothly along
+  # the rim, nothing past 160 design pixels; the corners each a piece)
+  let ink = if dark: white else: th.text
+  let peak = if dark: 130.0 else: 50.0
+  let lw = max(1, dp(1))
+  let reach = float(dp(160))
+  let rr = int(ceil(max(0.0, min(radius, float(min(r.w, r.h)) / 2))))
+  proc lit(x, y: int): int =
+    let d = sqrt(float((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y)))
+    let k = max(0.0, 1.0 - d / reach)
+    int(peak * k * k)
+  let seg = max(2, dp(3))
+  var x = r.x + rr
+  while x < r.x + r.w - rr:
+    let w = min(seg, r.x + r.w - rr - x)
+    let at = lit(x + w div 2, r.y)
+    if at > 0: fill(rect(x, r.y, w, lw), withAlpha(ink, at))
+    let ab = lit(x + w div 2, r.y + r.h)
+    if ab > 0: fill(rect(x, r.y + r.h - lw, w, lw), withAlpha(ink, ab))
+    x += w
+  var y = r.y + rr
+  while y < r.y + r.h - rr:
+    let h = min(seg, r.y + r.h - rr - y)
+    let al = lit(r.x, y + h div 2)
+    if al > 0: fill(rect(r.x, y, lw, h), withAlpha(ink, al))
+    let ar = lit(r.x + r.w, y + h div 2)
+    if ar > 0: fill(rect(r.x + r.w - lw, y, lw, h), withAlpha(ink, ar))
+    y += h
+  if rr > 0:
+    for (cx, cy) in [(r.x, r.y), (r.x + r.w - rr, r.y), (r.x, r.y + r.h - rr), (r.x + r.w - rr, r.y + r.h - rr)]:
+      let a = lit(cx + rr div 2, cy + rr div 2)
+      if a > 0:
+        pushClip(rect(cx, cy, rr, rr))
+        roundFrame(r, radius, float(lw), withAlpha(ink, a))
+        popClip()
 
 proc tabularWidth*(s: string; st = TextStyle()): int =
   ## How wide `s` is with its digits all as wide as the widest (`drawTabular`).

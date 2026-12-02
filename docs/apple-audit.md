@@ -177,13 +177,17 @@ names for a screen reader --, stay current, in every look. This audit was mostly
   the floating tab bar, menus, sheets, the tool bar's capsules --; cards, lists and fields are
   opaque surfaces with shadows. Reduce Transparency makes the glass solid (`glassSolid`), from the
   system's setting on every system. That is Apple's rule for its glass (Lens 2, both).
-- **One accessory to question** (my judgment): Glass's rim light on cards (`rimLight`, 0.94) is a
-  light on content that only the pointer brings. It is quiet, and gone with a finger; if anything
-  in the newer looks can go without loss, it is this.
-- **Gloss on an iPhone by default**: the kit starts in Gloss on iOS and Android. Apple's guidance
-  lists the realistic textures and gradients of Aqua to iOS 6 as superseded -- an app may choose
-  them as its brand, but by default they read as dated on a current iPhone. A choice for the
-  kit's author: Glass as the default there, Gloss one choice away.
+- **One accessory questioned**: Glass's rim light on cards (`rimLight`, 0.94) was an outline in
+  the accent, lit in three square steps round the pointer -- on a light card it read as a focus
+  ring. Kept, and drawn as today's glass catches light (0.95): a faint glow on the card under the
+  pointer, kept to its rounded shape, and its edge lit there, fading smoothly along the rim --
+  white on a dark card, the edge a little firmer on a light one. Not with a finger, not with less
+  movement asked; 0.15 ms a frame while the pointer is over a card.
+- **Gloss on an iPhone by default** -- changed: the kit started in Gloss on iOS and Android.
+  Apple's guidance lists the realistic textures and gradients of Aqua to iOS 6 as superseded -- an
+  app may choose them as its brand, but by default they read as dated on a current phone. Glass
+  is the default there now (0.95), Gloss one choice away in Appearance; an app that sets
+  `uiLook = lookGloss` -- Retro Music, Mail, Retro DNS, Tasks -- keeps it.
 
 ## What works -- keep it
 
@@ -211,7 +215,7 @@ names for a screen reader --, stay current, in every look. This audit was mostly
   the Mac's text keys, Dark and light as the Mac is, Increase Contrast answered in the look.
   Glass is the look nearest a current Mac; the 3.1 look and Gloss are brands an app chooses.
 - **On an iPhone**: the text as big as the system's, the safe areas, Back by a swipe, sheets with
-  a handle, 44-point targets. Gloss by default (see Craft notes).
+  a handle, 44-point targets. Glass by default (see Craft notes).
 - **On an iPad**: the same, with the room of a desktop -- the layout from the window's size, a
   hardware keyboard's Mac keys --; the pointer's hover still to come (see Improvements).
 

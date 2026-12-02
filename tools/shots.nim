@@ -2113,9 +2113,9 @@ a navigation bar, a tab bar, a side menu, rows in groups, a search bar, picker w
 with - and +, page dots, rows with actions behind them, an action sheet, a bottom sheet, a
 popover, an alert and more. They are drawn in every look and work with the mouse, the keys,
 fingers and screen readers. Each control's pictures show Classic -- as it is, on a touch screen,
-in a dark scheme -- and then the phone's looks: **Gloss**, iOS 6's glossy look, the default on
-Android and iOS (in Gloss Light, Gloss Dark when the phone is dark); **Glass**, as phones draw
-them now. In a scheme that is not Gloss's own the bars, the tab bar
+in a dark scheme -- and then the phone's looks: **Gloss**, iOS 6's glossy look; **Glass**, as
+phones draw them now -- the default on Android and iOS (in Glass Light, Glass Dark when the phone
+is dark; 0.95, Gloss before). In a scheme that is not Gloss's own the bars, the tab bar
 and the side menu take that scheme's colors (Dusk below); `MobileStyle` gives them colors and
 sizes of the app's own.
 
@@ -2438,7 +2438,7 @@ opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony, dark", lookHarmony, 
                lookOf("Gloss", lookGloss), lookOf("Classic", lookClassic)])
 
 example("feel", "A press, shadows in layers, digits as wide: the newer looks' feel",
-        "What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94; Gloss's press and rim light 0.95). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's cards catch the pointer's light along their rim (`rimLight`; Gloss's too). Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.",
+        "What makes a control of your own feel as the kit's do in Glass, Gloss and Harmony (0.94; Gloss's press and rim light 0.95). Its shadows in layers, close and crisp then wider and fainter, drawn before it: `elevation(r, radius, elControl | elCard | elFloat)` -- stronger on a dark window; Glass's and Gloss's cards catch the pointer's light (`rimLight`): a faint glow under it, the rim lit there and fading along it. Pressed, it is drawn 96% of its size (`pressShape`) and a soft light comes where the press did, a wave of it out to its edge on letting go (`pressLight`). Its movements timed by what they are (`motionFor`: `mkPress` 140 ms, `mkState` 200, `mkPopover` 260, `mkPage` 450; what goes leaves in two thirds of the time), so `MobileStyle.motion` scales them with the kit's -- none with less movement asked. A pill inside a rounded box has the box's corners less the room round it (`pillRadius`); a number that changes as it is looked at keeps its digits as wide as each other (`drawTabular`, `tabularWidth`); a picture has a faint line just inside it, so a pale one doesn't run into the page (`pictureEdge`). None of it in the 3.1 look.",
         360, 250, ["elevation", "Elevation", "rimLight", "pressShape", "pressLight", "motionFor",
                    "MotionKind", "pillRadius", "drawTabular", "tabularWidth", "pictureEdge"], std3):
   var feelCount = 12

@@ -310,7 +310,7 @@ button, a chosen row (a pill in its card), the chosen segment, a switch
 on. On a phone or a tablet its navigation bar's buttons are pills of glass,
 its tab bar a capsule floating over the window's foot, its side menu a card
 of frosted glass over the page, its sheets and alerts white or smoked glass
-as the scheme is. On Android and iOS it acts as Gloss does: touch sizes on
+as the scheme is. On Android and iOS -- the default there since 0.95 --: touch sizes on
 a tablet too, dialogs as pages.
 
 **The modern glass effect.** In Glass, `glassEffect` (on by default; "Glass
@@ -334,8 +334,9 @@ taking input with the window's (`inputAs`). Off, Glass is drawn as 0.81 drew
 it.
 
 **The default look.** `uiLook` is Classic (Windows 3.1's) on Windows, macOS,
-Linux and the web, and Gloss (iOS 6's) on Android and iOS, in Gloss Light or
-Gloss Dark; an app sets its own before it starts (`uiLook = lookClassic`:
+Linux and the web, and Glass on Android and iOS, in Glass Light or Glass Dark
+(0.95: Gloss, iOS 6's, before -- one choice away in Appearance); an app sets
+its own before it starts (`uiLook = lookClassic`:
 Retro Atelier and BMI Studio keep their own looks on a tablet too), and the
 user's choice in Appearance wins.
 
@@ -800,7 +801,7 @@ kept with the look. `RETRO_TOUCH=1` is a finger on any screen: finger-sized
 controls, no hover, tooltips above the finger; `RETRO_CONTROLS=touch`,
 `desktop` or `auto` sets the sizes alone (`retrokit run --touch`,
 `--controls:touch`). Both win over what the user kept. Dialogs open as pages
-of the app in the Gloss look on Android and iOS (`dialogPages`);
+of the app on Android and iOS (`dialogPages`);
 `RETRO_DIALOGS=pages` tries that on a desktop, `RETRO_DIALOGS=windows` keeps
 them windows everywhere.
 

@@ -15,6 +15,14 @@
   - **Check boxes and radio buttons** tinted under the pointer.
   - Already its: the layered shadows, movement timed by what it is for, digits as wide, a
     picture's edge, the rounded tooltip, a form's checks, a row's Move menu.
+- **Glass is the default look on Android and iOS** (Gloss before): as phones draw their controls
+  now -- Apple's guidance has iOS 6's gradients for a brand an app chooses, not a current phone's
+  default. Gloss is one choice away in Appearance; an app that sets `uiLook = lookGloss` keeps it.
+- **A card catching the pointer's light, as today's glass does** (`rimLight`, Glass and Gloss): a
+  faint glow on the card under the pointer, kept to its rounded shape, and its edge lit there,
+  fading smoothly along the rim -- where it was an outline in the accent, lit in square steps.
+  White on a dark card; on a light one the edge a little firmer and the glow a breath of the
+  accent. Not with less movement asked.
 - **The chosen card on a board** shows the focus as the newer looks' other controls do -- a ring
   outside it while the keys move, not the 3.1 look's dotted line inside --, in Glass, Gloss and
   Harmony.

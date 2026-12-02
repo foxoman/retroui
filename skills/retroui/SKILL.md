@@ -932,7 +932,7 @@ costs what its visible rows cost.
   are the phone's (`phoneLook()`): touch sizes on a tablet, dialogs as pages; and the look's own
   colors follow the system's dark theme (`systemColors`, on there and on a Mac by default;
   `followSystemColors()` runs in `appFrameDone`) -- don't fix a phone app to a light scheme.
-  The default look is Classic on computers and the web, Gloss on Android and iOS (set
+  The default look is Classic on computers and the web, Glass on Android and iOS (0.95; set
   `uiLook` before the app starts for a look of the app's own). In Gloss a scheme not of its
   own (`glossOwnScheme()`) colors the bars, the tab bar and the side menu; the status bar
   over the app's bars is the top bar's color, darker (`statusBarColor()`).

@@ -390,7 +390,7 @@ app "Retro Nim UI", 1100, 760, look = "retrosite", id = "retrosite", icon = site
     started = true
     loadContents()
     # (a phone: its own look, unless one was chosen)
-    if phoneUi() and uiLook == lookClassic: setLook(lookGloss, themeIsDark(ui.theme))
+    if phoneUi() and uiLook == lookClassic: setLook(lookGlass, themeIsDark(ui.theme))
   when defined(wasm): followAddress()        # (a browser's address: where it was opened, Back)
   if phoneUi(): phone()
   else: desktop()
