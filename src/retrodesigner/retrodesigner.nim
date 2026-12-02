@@ -15,6 +15,17 @@ import std/[os, strutils, tables, osproc, sequtils, math, algorithm]
 import compiler/[ast, idents]
 import retroui
 import source, registry, values, model, evaluate, lock
+import std/macros
+
+const retroDesignerPackages {.strdefine.} = ""
+  ## (the Retro packages' designer modules, apart by |: `retrokit designer` builds it with them)
+
+macro importPackages(list: static string): untyped =
+  result = newStmtList()
+  for p in list.split('|'):
+    if p.len > 0: result.add nnkImportStmt.newTree(newLit(p))
+
+importPackages(retroDesignerPackages)
 
 const
   SettingsName = "retrodesigner"
@@ -1843,6 +1854,7 @@ proc chooseView(v: View) =
 
 proc main() =
   initRegistry()
+  for p in packageControls: p()
   # (a web view in the design is drawn the kit's way: the system's engine
   #  would be a window of its own over the designer)
   webEngine = weKit

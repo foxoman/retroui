@@ -121,6 +121,15 @@ else:
       if id != same: return packedFont(same)
       if id != fSans: return packedFont(fSans)
       ""
+
+proc packedFontFile*(file: string): string =
+  ## The kit's packed font file named `file` ("FreeSans.ttf.z", as src/retroui/fonts has it),
+  ## "" for another name: the Retro Player hands its program the fonts a page reads from
+  ## /kit/fonts (`retroui/player`).
+  for id in fSans .. fMonoBoldItalic:
+    if faceFiles[id] & ".ttf.z" == file: return packedFont(id)
+  ""
+
 var
   fontFiles: array[FaceId, string]          # unpacked or read, kept for the app's life
   faces: array[FaceId, Face]

@@ -102,6 +102,32 @@ proc webCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   readSize()
   layout = layoutNow()
 
+var rgba: seq[uint32]               # (a rect of the frame as the page's ImageData has it)
+
+proc webRgba(px: ptr UncheckedArray[uint32]; stride, x, y, w, h: cint): pointer
+    {.exportc: "retro_rgba", cdecl.} =
+  ## The rect `x`, `y`, `w`, `h` of the frame at `px` with its bytes as a canvas's ImageData
+  ## wants them (R, G, B, A): the page copies it as it is. The swap is done here, where clang
+  ## makes it SIMD, not in a JavaScript loop over every pixel (0.96).
+  rgba.setLen(max(0, int(w) * int(h)))
+  if rgba.len == 0: return nil
+  var k = 0
+  for row in int(y) ..< int(y) + int(h):
+    var i = row * int(stride) + int(x)
+    for col in 0 ..< int(w):
+      let p = px[i]
+      rgba[k] = 0xff000000'u32 or ((p and 0xff) shl 16) or (p and 0xff00) or ((p shr 16) and 0xff)
+      inc k
+      inc i
+  addr rgba[0]
+
+proc webSwapRB(px: ptr UncheckedArray[uint32]; n: cint) {.exportc: "retro_swap_rb", cdecl.} =
+  ## The `n` pixels at `px` with their red and blue swapped, in place: a picture the page read
+  ## as R, G, B, A made the program's B, G, R, A (a video's frame, the camera's).
+  for i in 0 ..< int(n):
+    let p = px[i]
+    px[i] = (p and 0xff00ff00'u32) or ((p and 0xff) shl 16) or ((p shr 16) and 0xff)
+
 proc webRefresh() =
   let d = pb.takeDamage()
   if d.w <= 0 or d.h <= 0 or frame.len == 0: return

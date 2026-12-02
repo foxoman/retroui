@@ -103,6 +103,7 @@ what it needs (see "What the app declares").
 | shortcuts of the whole desktop (`globalHotkey`) | ✓ X11 *(not Wayland)* | ✓ | ✓ | – | – | – |
 | a folder watched (`watchFolder`) | ✓ | ✓ | ✓ | ✓ the app's files | ✓ the app's files | – |
 | installed for the user alone (`retroui/install`) | ✓ ~/.local | ✓ %LOCALAPPDATA%, Start menu, Settings | ✓ ~/Applications | – | – | – |
+| a Retro package's own code (`retroui/glue`: `glueCall`, `onGlue`, `glueView`; docs/packages.md) | its C (`retro_glue_post`) | its C | its C, Objective-C | ✓ its Java, its views over the window | its C, Objective-C | ✓ its scripts, its elements over the canvas |
 
 ### What the app declares
 

@@ -1124,6 +1124,9 @@ retrokit web app.nim                                           # a web page (cla
 retrokit web app.nim --threads                                 # ... and a build with threads where the browser allows
 retrokit run --web --watch app.nim                             # ... served, rebuilt on every save
 retrokit web site.nim --files:pages --lazy-files --html:intro.html   # a site: pages read as opened, words for search engines
+retrokit web tool.nim --wasi                                   # a WASI program (Wasmtime, Wasmer, WAMR, Node): no window
+retrokit web app.nim --player && retrokit play build/player/app.wasm   # the Retro Player: the app in its window, sandboxed
+retrokit package new retro_maps                                # a Retro package to start from (docs/packages.md)
 nim c -d:release -d:retroFonts=ui app.nim                      # fewer fonts built in: a smaller program
 ```
 
@@ -1216,7 +1219,22 @@ its start (`RETRO_THEME`, `RETRO_SCALE`...): drive one (`RETRO_DRIVE`) built wit
 `--debuggable`. A notification's buttons and the widget's carry the app's own key; an action
 without it is not taken.
 `retrokit run --web --threads` builds once; `--lto:thin` links a web page
-with much less memory. Details per OS in BUILDING.md.
+with much less memory. A page runs under a CSP -- its own scripts, no inline
+script: an app with a script in its `--html`/`--head` builds with `--no-csp`
+--, each file with its hash; `--size-report` says what fills `app.wasm`.
+Details per OS in BUILDING.md.
+
+**Retro packages** (docs/packages.md): a Nimble package an app imports and
+has nothing else to do for -- `import retro_gauges` (`dial`, a dial gauge),
+`import retro_exoplayer` (`exoView`: ExoPlayer on Android, `videoView`
+elsewhere). A package's module calls the system's own code through
+`retroui/glue`: `retroGlue(android = "android", web = "web")` names its
+folders (its `classes.dex`, its `.js`), `glueCall(target, what, args)` calls
+its Java's static `call` or its script's registered function ("" elsewhere),
+`onGlue(channel, handler)` hears what they post (any thread, between
+frames), `glueView(key, rect)` lays its own view over the window every frame
+it is drawn. `retrokit designer` builds the designer with the controls of
+the packages the file imports (their `designer.nim`).
 
 ## 10. Check your work
 

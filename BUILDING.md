@@ -667,7 +667,13 @@ what the other apps play (`mediaSessions`: the listener the user gives
 "Notification access"; added by itself when the code reads them).
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
-`retroapk --help` lists every option. The examples have tasks:
+`retroapk --help` lists every option.
+
+The Java of the Retro packages the app imports goes in by itself
+(docs/packages.md): `retroapk` reads the app's C for their marks and puts
+each package's `classes.dex` (and its `manifest.txt`) in the APK, as
+`--java` would -- `a package's Java: ...` in what it prints. A package whose
+dex was not made yet is left out, with a line saying so. The examples have tasks:
 `nimble galleryapk`, `nimble photoapk`, `nimble apk` (Retro Files),
 `nimble mailapk`, `nimble boardapk`, `nimble taskmanapk`, `nimble apks` (all), into `build/`.
 `nimble ndk` fetches the NDK now, for machines that will use it.
@@ -1025,6 +1031,29 @@ user, on Windows, Linux and macOS, with no package at all: `retroui/install`
 Google Play: `retroapk --aab` (above, "For Google Play"). The App Store:
 `retroios --ipa` (above). The web: `retrokit web` (above).
 
+**The page's safety**: `index.html` carries a Content Security Policy -- the
+page's own scripts alone (no inline script, no `eval`), WebAssembly
+compiled, no plugin; pictures, sounds, videos, frames and fetches from
+anywhere -- and each script and `.wasm` its SHA-256 (`integrity`): a copy
+changed by a server or a cache on the way is refused. A page whose
+`--html` or `--head` has a script of its own: `--no-csp`. A server's own
+`Content-Security-Policy` header is stricter still, if you want one.
+
+**Smaller**: the function names are left out of `app.wasm` (`--debug` keeps
+them); `wasm-opt` (Binaryen) is used when it is on the PATH;
+`--size-report` lists what takes the room, by module, before they are left
+out.
+
+**Outside the browser**: `retrokit web tool.nim --wasi` makes
+`build/wasi/app.wasm`, a WASI program -- `wasmtime run --dir=. app.wasm`,
+`wasmer run --dir=. app.wasm`, `iwasm --dir=. app.wasm`, or Node's
+`node:wasi` --, its files through the folders the runtime gives it, no
+window. `retrokit web app.nim --player` makes `build/player/app.wasm` for
+the Retro Player (`retrokit play build/player/app.wasm`): the app in the
+Player's window, its folder read-only at `/app` (an `app` folder beside the
+.wasm, else its own), a home of its own in the Player's data folder. The
+Player is released with the apps, for every system and Android.
+
 **Live on GitHub Pages**: `.github/workflows/pages.yml` builds the kit's site when main is
 pushed (or by hand: Actions > Pages > Run workflow) and puts it on the repository's Pages site
 -- https://foxoman.github.io/retroui/: `sh tools/site.sh` makes the site's app
@@ -1155,6 +1184,7 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_INSPECT=1` | the inspector shown from the start (F12 in any build) |
 | `RETRO_DRIVE=PORT` | the driver: a program on this machine uses the app by its controls' names (`retrokit drive`) |
 | `RETRO_ACCESS=1` | the screen readers' tree made with no screen reader |
+| `RETRO_PLAYER=1` | set by the Retro Player in the app it runs (`retroui/player`): the app knows it runs there |
 | `RETRO_SMOKE=SECONDS`, `RETRO_SMOKE_OUT=FILE` | the smoke run: the first frame timed, 3 s untouched measured, then clicks and keys |
 | `RETRO_HELD_LOG=FILE` | what the program holds and holds on purpose, written there as it goes (`retroui/memwatch`; `tools/soak.sh` reads it) |
 | `RETRO_DEVICE_MB=N` | the device taken to have N MB, the program alone on it: the caches' budgets and the memory pressure (`retroui/memwatch`) as on a small phone |

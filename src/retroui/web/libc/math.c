@@ -7,12 +7,17 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef RL_CMATH
+/* (no browser underneath -- the Retro Player, WASI --: the same in C) */
+#include "cmath.c"
+#else
 #define JS1(n) RL_IMPORT(m_##n) double js_##n(double);
 #define JS2(n) RL_IMPORT(m_##n) double js_##n(double, double);
 JS1(sin) JS1(cos) JS1(tan) JS1(asin) JS1(acos) JS1(atan) JS1(sinh) JS1(cosh) JS1(tanh)
 JS1(asinh) JS1(acosh) JS1(atanh) JS1(exp) JS1(expm1) JS1(log) JS1(log2) JS1(log10)
 JS1(log1p) JS1(cbrt)
 JS2(atan2) JS2(pow) JS2(fmod) JS2(hypot)
+#endif
 
 #define WRAP1(n) double n(double x) { return js_##n(x); } \
   float n##f(float x) { return (float)js_##n(x); }

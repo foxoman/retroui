@@ -39,6 +39,8 @@
 ##   retrokit model FILE              a 3D model (.blend, .gltf, .obj, .stl) as .glb
 ##   retrokit designer [app.nim]      Retro Designer: the app's windows, designed
 ##                                    (built once for this machine, then run)
+##   retrokit play [app.wasm]         the Retro Player: an app built for it
+##                                    (`retrokit web --player`), sandboxed
 ##   retrokit symbolize REPORT [SYMBOLS]  a crash report's frames named
 ##   retrokit drive PORT COMMAND...   an app started with RETRO_DRIVE=PORT,
 ##                                    driven: click, type, key, wait, tree
@@ -108,6 +110,10 @@ retrokit -- start, check and build Retro Nim UI apps
                        most 4 in Termux, where Android stops builds with
                        too many: "signal 9")
         --lto:K        full, thin (much less memory: Termux's default) or none
+        --no-csp       no Content Security Policy (a page with scripts in its HTML)
+        --size-report  what takes the room in app.wasm, by module
+        --wasi         a WASI program (build/wasi): Wasmtime, Wasmer, WAMR, Node
+        --player       an app for the Retro Player (build/player): retrokit play
   retrokit apk APP.nim [...]   an Android APK (same options as retroapk)
   retrokit aab APP.nim [...]   an Android App Bundle (.aab) for Google Play,
       signed with your upload key (--key, --cert)
@@ -129,11 +135,19 @@ retrokit -- start, check and build Retro Nim UI apps
   retrokit update-sign update.json [--key:update-key.secret]
       the update file's sizes and SHA-256s filled in, signed (update.json.sig)
   (each with --help for all its options)
-  retrokit designer [APP.nim] [--rebuild]
+  retrokit play [APP.wasm] [--rebuild]
+      the Retro Player: an app built for it (retrokit web --player APP.nim makes
+      build/player/app.wasm) run sandboxed -- its folder, a home of its own.
+      Built once for this machine
+  retrokit designer [APP.nim] [--package:DIR]... [--rebuild]
       Retro Designer: the file's windows drawn with the real controls, to
       design by dragging and setting properties; every change written into
       the same file. Built once for this machine (it needs Nim's compiler
-      sources: a normal Nim has them; else `nimble install compiler`)
+      sources: a normal Nim has them; else `nimble install compiler`); with
+      the controls of the Retro packages the file imports (and --package's)
+  retrokit package new NAME [--dir:DIR]
+      a Retro package to start from: its module, its Java and its page's
+      script, a test, a README (docs/packages.md)
   retrokit symbolize REPORT.txt [SYMBOLS]
       an app's crash report (the "stopped" screen's Copy, or Android's
       logcat) with each frame in its library named: SYMBOLS is the folder
@@ -709,6 +723,48 @@ const RetroVersion = block:
   let k = core.find("RetroVersion* = \"")
   if k < 0: "0" else: core[k + 17 ..< core.find('"', k + 17)]
 
+proc playerSource(): string =
+  ## The Retro Player's source: beside retrokit's, else where nimble says retroui is.
+  let here = currentSourcePath().parentDir / "retroplayer.nim"
+  if fileExists(here): return here
+  try:
+    let (o, code) = execCmdEx("nimble path retroui")
+    if code == 0:
+      for l in o.splitLines:
+        if l.strip.len > 0 and fileExists(l.strip / "retroplayer.nim"): return l.strip / "retroplayer.nim"
+  except OSError: discard
+  ""
+
+proc player(args: seq[string]): int =
+  ## (the Retro Player built once for this machine -- again when the kit changed -- then run)
+  let src = playerSource()
+  if src.len == 0: quit "retrokit: the Retro Player's source is not here (nimble install retroui)"
+  var h = hash(src)
+  for f in walkDirRec(src.parentDir / "retroui"):
+    if f.endsWith(".nim") or f.endsWith(".c"):
+      try: h = h !& hash(f) !& hash(getLastModificationTime(f).toUnixFloat)
+      except OSError: discard
+  let dir = getCacheDir("retroui") / ("player-" & RetroVersion & "-" & $(!$h and 0xffffff))
+  let exe = dir / ("retroplayer" & ExeExt)
+  if "--rebuild" in args or not fileExists(exe):
+    createDir(dir)
+    echo "retrokit: building the Retro Player for this machine (once; a minute or two)..."
+    var b = @["c", "-d:release", "-d:useMalloc", "--hints:off", "--path:" & src.parentDir,
+              "--nimcache:" & dir / "cache", "-o:" & exe]
+    when defined(windows): b.add "--app:gui"
+    b.add src
+    let p = startProcess(findExe("nim"), args = b, options = {poParentStreams})
+    let code = p.waitForExit()
+    p.close()
+    if code != 0: quit "retrokit: the Retro Player did not build (see above)"
+    removeDir(dir / "cache")
+  var files: seq[string]
+  for a in args:
+    if a != "--rebuild": files.add a
+  let p = startProcess(exe, args = files, workingDir = getCurrentDir(), options = {poParentStreams})
+  result = p.waitForExit()
+  p.close()
+
 proc designerSource(): string =
   ## Retro Designer's sources: beside retrokit's (in the repository and where
   ## nimble installs Retro Nim UI), else where nimble says retroui is.
@@ -909,12 +965,54 @@ proc compilerSources(): string =
     echo "retrokit: Nim's parser does not build from ", roots[0], ": ", why
   ""
 
+proc packageDesigner(dir: string): string =
+  ## (a Retro package's designer module, in its folder -- the package's, its src, its module's)
+  if fileExists(dir) and dir.endsWith(".nim"): return absolutePath(dir)
+  if fileExists(dir / "designer.nim"): return absolutePath(dir / "designer.nim")
+  for pat in [dir / "*" / "designer.nim", dir / "src" / "*" / "designer.nim"]:
+    for f in walkPattern(pat): return absolutePath(f)
+  ""
+
+proc designerPackages(files, given: seq[string]): seq[string] =
+  ## The designer modules of the packages the files import (found with `nimble path`) and of
+  ## those given (--package).
+  for d in given:
+    let f = packageDesigner(d)
+    if f.len == 0: echo "retrokit: ", d, " has no designer.nim (docs/packages.md)"
+    elif f notin result: result.add f
+  var names: seq[string]
+  for file in files:
+    let text = try: readFile(file) except IOError: ""
+    for l in text.splitLines:
+      let t = l.strip
+      if not t.startsWith("import "): continue
+      for w in t[7 .. ^1].split({',', ' ', '[', ']'}):
+        if w.len > 0 and '/' notin w and w notin ["std", "retroui", "pkg"] and w notin names:
+          names.add w
+  for n in names:
+    if not n.startsWith("retro_"): continue        # (a Retro package's name: retro_...)
+    let (o, code) = try: execCmdEx("nimble path " & quoteShell(n)) except OSError: ("", 1)
+    if code != 0: continue
+    let f = packageDesigner(o.strip.splitLines[^1].strip)
+    if f.len > 0 and f notin result: result.add f
+
 proc designer(args: seq[string]): int =
   let src = designerSource()
   if src.len == 0: quit "retrokit: Retro Designer's sources are not here (nimble install retroui)"
   let nimVer = block:
     try: execCmdEx("nim --version")[0].splitLines[0] except OSError: ""
-  var h = hash(nimVer & src)
+  var given, files: seq[string]
+  for a in args:
+    if a.startsWith("--package:") or a.startsWith("--package="): given.add a[10 .. ^1]
+    elif a != "--rebuild": files.add a
+  let packages = designerPackages(files, given)
+  for p in packages: echo "retrokit: with the package's controls: ", p
+  var h = hash(nimVer & src & packages.join("|"))
+  for p in packages:
+    for f in walkDirRec(p.parentDir.parentDir):
+      if f.endsWith(".nim"):
+        try: h = h !& hash(f) !& hash(getLastModificationTime(f).toUnixFloat)
+        except OSError: discard
   for f in walkDirRec(src.parentDir.parentDir):    # (its sources and the toolkit's: a
     if f.endsWith(".nim"):                         #  changed file is built again)
       try: h = h !& hash(f) !& hash(getLastModificationTime(f).toUnixFloat)
@@ -943,18 +1041,206 @@ proc designer(args: seq[string]): int =
     var b = @["c", "-d:release", "-d:useMalloc", "--hints:off", "--warnings:off",
               "--path:" & nimSrc, "--path:" & src.parentDir.parentDir, "--nimcache:" & dir / "cache", "-o:" & exe]
     when defined(windows): b.add "--app:gui"
+    if packages.len > 0: b.add "-d:retroDesignerPackages=" & packages.join("|")
     b.add src
     let p = startProcess(findExe("nim"), args = b, options = {poParentStreams})
     let code = p.waitForExit()
     p.close()
     if code != 0: quit "retrokit: Retro Designer did not build (see above)"
     removeDir(dir / "cache")
-  var files: seq[string]
-  for a in args:
-    if a != "--rebuild": files.add a
   let p = startProcess(exe, args = files, workingDir = getCurrentDir(), options = {poParentStreams})
   result = p.waitForExit()
   p.close()
+
+# ---- package new: a Retro package to start from (docs/packages.md) ---------------------------------
+
+const
+  pkgNimble = """# A Retro package: Nim, and code of its own for the systems that need it (docs/packages.md of
+# Retro Nim UI)
+version       = "0.1.0"
+author        = "AUTHOR"
+description   = "NAME: a Retro package"
+license       = "MIT"
+srcDir        = "src"
+
+requires "nim >= 2.0.0", "retroui >= 0.96.0"
+
+task test, "the package's checks":
+  exec "nim c -r --hints:off --path:src tests/test_NAME.nim"
+"""
+  pkgModule = """## NAME: a Retro package (docs/packages.md of Retro Nim UI). Import it and its controls are
+## the app's -- its Java in the app's APK, its script in the app's page, nothing to set up.
+##
+## .. code-block:: nim
+##   import retroui, NAME
+##   app "Hello", 320, 120:
+##     greetingLabel()
+
+import retroui, retroui/glue
+
+# (its folders beside this module: android/ -- classes.dex, made by android/build-dex.sh from
+# its Java --, web/ -- the scripts put in the app's page)
+retroGlue(android = "android", web = "web")
+
+const glueClass = "JAVAPKG.Glue"
+  ## (its Java's class; the page's script registers the same name)
+
+var lastEvent* = ""
+  ## What the package's code said last (`onGlue` below).
+
+proc greeting*(): string =
+  ## A greeting from the system's own code: Android's Java, the page's JavaScript; Nim's
+  ## elsewhere.
+  result = glueCall(glueClass, "hello", "Nim")
+  if result.len == 0: result = "Hello from Nim"
+
+proc greetingLabel*() =
+  ## A control of the package: the greeting, as a label.
+  label greeting()
+
+onGlue("NAME", proc (event, data: string) =
+  lastEvent = event & ": " & data)
+"""
+  pkgJava = """package JAVAPKG;
+
+import android.app.Activity;
+import android.os.Build;
+import org.retro.RetroGlue;
+
+/** NAME's Java: the app's Nim calls call(); what happens later is posted back with
+ *  RetroGlue.post(channel, event, data) (any thread) and heard by onGlue. A view of its own
+ *  goes over the app's window with RetroGlue.view(activity, key, view) and glueView(key, rect). */
+public final class Glue {
+  public static String call(Activity a, String what, String[] args) {
+    if (what.equals("hello")) {
+      RetroGlue.post("NAME", "greeted", args.length > 0 ? args[0] : "");
+      return "Hello from Android " + Build.VERSION.RELEASE + " (" + Build.MODEL + ")";
+    }
+    return "";
+  }
+}
+"""
+  pkgBuildDex = """#!/bin/sh
+# Makes classes.dex in this folder from its Java -- what `retroapk` puts in the APK of an app that
+# imports the package. Run it after a change to the Java and keep the dex beside it (the
+# package's users build no Java). Needs java and javac (11 or newer), curl and an android.jar
+# (ANDROID_JAR, or the newest platform of the Android SDK in ANDROID_HOME). A library from
+# Google's Maven -- an AAR -- goes in the same way: see retro_exoplayer's build-dex.sh.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+R8=${R8:-9.5.34}
+jar=${ANDROID_JAR:-$(ls "${ANDROID_HOME:-$HOME/Android/Sdk}"/platforms/*/android.jar | sort -V | tail -1)}
+[ -f "$jar" ] || { echo "no android.jar: set ANDROID_JAR"; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/stub/org/retro" "$work/stubc" "$work/classes" "$work/out"
+curl -sfL -o "$work/r8.jar" "https://dl.google.com/android/maven2/com/android/tools/r8/$R8/r8-$R8.jar"
+# (the kit's RetroGlue, compiled against only: every retro APK has it)
+cat > "$work/stub/org/retro/RetroGlue.java" <<'JAVA'
+package org.retro;
+public final class RetroGlue {
+  public static void post(String channel, String event, String data) {}
+  public static void view(android.app.Activity a, String key, android.view.View v) {}
+  public static void forget(android.app.Activity a, String key) {}
+}
+JAVA
+javac -nowarn -source 8 -target 8 -bootclasspath "$jar" -d "$work/stubc" "$work/stub/org/retro/RetroGlue.java"
+javac -nowarn -source 8 -target 8 -bootclasspath "$jar" -cp "$work/stubc" -d "$work/classes" "$here"/*.java
+(cd "$work/classes" && jar cf "$work/glue.jar" .)
+(cd "$work/stubc" && jar cf "$work/retroglue.jar" .)
+java -cp "$work/r8.jar" com.android.tools.r8.D8 --release --min-api 24 --lib "$jar" \
+  --classpath "$work/retroglue.jar" --output "$work/out" "$work/glue.jar"
+cp "$work/out/classes.dex" "$here/classes.dex"
+echo "wrote $here/classes.dex"
+"""
+  pkgJs = """// NAME's script, put in the page of an app that imports the package (before the app
+// starts): what the app's glueCall("JAVAPKG.Glue", what, ...) calls, by `what`; what it posts
+// is heard by onGlue; Retro.glue.view(key, element) gives an element glueView shows.
+Retro.glue.register("JAVAPKG.Glue", {
+  hello(name) {
+    Retro.glue.post("NAME", "greeted", name);
+    return "Hello from the page (" + navigator.language + ")";
+  },
+});
+"""
+  pkgDesigner = """## NAME in Retro Designer: its controls, which `retrokit designer` builds into the designer
+## when the app imports the package (docs/packages.md).
+
+import std/tables
+import retrodesigner/[registry, values]
+import ../NAME
+
+proc callGreetingLabel(a: var Args): Value =
+  greetingLabel()
+  Value()
+
+packageControls.add proc () =
+  controls["greetingLabel"] = Control(name: "greetingLabel", module: "NAME",
+    doc: "A greeting from the system's own code, as a label.",
+    overloads: @[Overload(params: @[], call: callGreetingLabel)])
+  widgetBox.add Example(name: "greetingLabel", title: "Greeting (NAME)",
+    about: "The package's control.", part: "Packages", w: 240, h: 40,
+    code: "greetingLabel()", decls: "", imports: @["NAME"])
+"""
+  pkgTest = """import NAME
+
+doAssert greeting().len > 0
+echo "NAME: ", greeting()
+"""
+  pkgReadme = """# NAME
+
+A Retro package for [Retro Nim UI](https://github.com/foxoman/retroui) apps
+(docs/packages.md there): `import NAME` and its controls are the app's, its Java in the app's
+APK and its script in the app's page, nothing to set up.
+
+```nim
+import retroui, NAME
+app "Hello", 320, 120:
+  greetingLabel()
+```
+
+- `src/NAME.nim` -- the module: `retroGlue(android = "android", web = "web")` names its folders.
+- `src/android/` -- its Java (`Glue.java`); `build-dex.sh` makes `classes.dex`, which is kept
+  in the package.
+- `src/web/` -- its scripts, put in the page.
+- `src/NAME/designer.nim` -- its controls in Retro Designer.
+- `nimble test` -- its checks.
+"""
+
+proc packageNew(args: seq[string]): int =
+  ## `retrokit package new NAME [--dir:DIR]`: a Retro package's folder, ready to grow.
+  var name, dir = ""
+  for a in args:
+    if a.startsWith("--dir:") or a.startsWith("--dir="): dir = a[6 .. ^1]
+    elif not a.startsWith("-") and name.len == 0: name = a
+  if name.len == 0 or not name.validIdentifier:
+    echo "retrokit package new NAME: NAME is a Nim module's name (retro_maps, retro_charts...)"
+    return 1
+  let root = (if dir.len > 0: dir else: getCurrentDir()) / name
+  if dirExists(root):
+    echo "retrokit: ", root, " is there already"
+    return 1
+  let javaPkg = "org.retro." & name.toLowerAscii.replace("_", "")
+  proc put(rel, text: string) =
+    createDir((root / rel).parentDir)
+    writeFile(root / rel, text.multiReplace(("JAVAPKG", javaPkg), ("NAME", name),
+                                            ("AUTHOR", getEnv("USER", "you"))))
+  put(name & ".nimble", pkgNimble)
+  put("src" / name & ".nim", pkgModule)
+  put("src" / "android" / "Glue.java", pkgJava)
+  put("src" / "android" / "build-dex.sh", pkgBuildDex)
+  put("src" / "web" / name & ".js", pkgJs)
+  put("src" / name / "designer.nim", pkgDesigner)
+  put("tests" / "test_" & name & ".nim", pkgTest)
+  put("README.md", pkgReadme)
+  try: setFilePermissions(root / "src" / "android" / "build-dex.sh",
+                          {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec,
+                           fpOthersRead, fpOthersExec})
+  except OSError: discard
+  echo "retrokit: a Retro package in ", root
+  echo "  its Java: sh ", root / "src" / "android" / "build-dex.sh", " (once, and after a change)"
+  echo "  its checks: cd ", root, " && nimble test"
+  echo "  in an app: nimble install (or --path:", root / "src", "), then import ", name
 
 proc runOptions(args: openArray[string]): seq[string] =
   ## `run`'s own options, put in the environment the app starts with; what
@@ -1094,8 +1380,13 @@ proc main() =
     if code == 0 and fileExists(exe):
       echo exe, ": ", getFileSize(exe) div 1024, " KB"
     quit code
+  of "play":
+    quit player(args[1 .. ^1])
   of "designer":
     quit designer(args[1 .. ^1])
+  of "package":
+    if args.len < 2 or args[1] != "new": quit "retrokit package new NAME [--dir:DIR]"
+    quit packageNew(args[2 .. ^1])
   of "apk", "aab":
     let tool = findExe("retroapk")
     if tool.len == 0: quit "retrokit: retroapk is not installed (nimble install retroui)"

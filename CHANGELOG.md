@@ -1,5 +1,54 @@
 # Changes
 
+## 0.96.0
+
+- **Retro packages** (docs/packages.md): a Nimble package that adds to Retro apps -- controls of
+  Nim only, or code of a system's own, Java on Android, JavaScript in a page, C, C++ and
+  Objective-C anywhere -- imported like any Nim module, nothing else to do: `retroapk` puts the
+  package's Java in the APK, `retroweb` its scripts in the page, `retrokit designer` its controls
+  in the Widget Box. A package's module names its folders with `retroGlue(android = "android",
+  web = "web")`; only the packages an app imports go in.
+  - **Nim and the system's code, both ways** (`retroui/glue`): `glueCall(target, what, args)`
+    calls the package's Java (its class's static `call`) or what its script registered;
+    `onGlue(channel, handler)` hears what the package's code posts, from any thread --
+    `RetroGlue.post` in Java, `Retro.glue.post` in a page, `retro_glue_post` in C --, between
+    frames; `glueView(key, rect)` lays the package's own view over the window where the app draws
+    it -- a video, a map --, hidden under menus and dialogs, as `videoView`'s video is.
+  - **`retrokit package new NAME`**: a package to start from -- its module, its Java and the
+    script that makes its dex, its page's script, its designer module, a test, a README.
+  - **Retro Designer lists the packages' controls**: `retrokit designer app.nim` finds the
+    packages the file imports and builds the designer with them (`--package:DIR` for one not
+    installed); a package adds its controls and Widget Box examples in its `designer.nim`.
+  - **Two packages in `packages/`**: **retro_gauges** -- `dial`, a dial gauge with zones, Nim only,
+    in the designer too -- and **retro_exoplayer** -- `exoView`, Media3's ExoPlayer on Android
+    (HLS, DASH, MP4, WebM...) with the kit's controls under its picture, the kit's `videoView`
+    elsewhere; its Java with ExoPlayer in it is 1.1 MB of dex, shrunk by R8 and kept apart from
+    another package's copy of the same library.
+- **Apps outside the browser** (docs: Apps as web pages):
+  - **WASI**: `retrokit web app.nim --wasi` makes `build/wasi/app.wasm`, a program for
+    Wasmtime, Wasmer, WAMR's iwasm and Node -- its files through WASI's folders, its math
+    in C (no JavaScript under it). A program with a window has none there; a tool, a converter, a
+    server's job runs as on a computer.
+  - **The Retro Player** (`retrokit play app.wasm`, `nimble player`, and a release of its own on
+    every system and on phones): runs a retro app built for it (`retrokit web app.nim --player`)
+    in its window, sandboxed -- its folder read-only at `/app`, a home of its own, the kit's fonts
+    from the Player's --, on wasm3, an interpreter of WebAssembly carried in the Player (MIT).
+- **The web, faster**: a frame goes to the canvas with its colors put in the browser's order by
+  the WebAssembly (`retro_rgba`), not by JavaScript a pixel at a time; a video's and a camera's
+  pictures come by WebCodecs where the browser has it (`VideoFrame.copyTo`), not through a
+  canvas. **Less memory**: a page starts with 16 MB, grown as the app asks (32 before).
+  **Smaller**: the function names left out of `app.wasm` (`--debug` keeps them); `wasm-opt`
+  used when it is on the computer; `--size-report` says what takes the room, by module.
+  **Safer**: a Content Security Policy in the page -- its own scripts alone, no inline script, no
+  plugin; `--no-csp` for a page with scripts of its own in its HTML --; every script and every
+  `.wasm` with its hash (Subresource Integrity), a copy changed on the way refused; a web view's
+  frame sandboxed; a browser without WebAssembly gets a message, not a blank page.
+- Tests: `test_glue` (the marks, a post from another thread, `glueCall` on a desktop,
+  `retrokit package new`, an app importing three packages, the packages' designer modules,
+  `dial` drawn), `test_player` (an app built for the Player run in it: drawn, clicked, typed
+  into, its files in its home); `tests/web/run.sh` checks a package's script in a real browser --
+  called, its post heard, its element shown -- and the page's CSP and hashes.
+
 ## 0.95.0
 
 - **FreeSans speaks Arabic -- RetroSans's**: my own sans Arabic, drawn to FreeSans's weight,

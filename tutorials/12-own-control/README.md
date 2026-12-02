@@ -131,7 +131,9 @@ app "Gauge", 220, 190:
 control of your own -- the options that change a control of the kit's
 (colours, a text style, a height, a look), controls put together in a proc
 -- and what a control you draw owes its user, in one table; BMI Studio
-(`examples/bmi.nim`) is its worked example.
+(`examples/bmi.nim`) is its worked example. A control worth sharing goes in a
+Retro package ([docs/packages.md](../../docs/packages.md)): `retrokit package
+new retro_knobs`, and any app has it with one `import`.
 
 ## Try it
 

@@ -1225,6 +1225,7 @@ module retroui/core
   var dropKeyText
   var endFrameHooks
   var endHooks
+  var eventTap
   var fadeScrolling
   var fingerDragOut
   var focusRing
@@ -2427,6 +2428,19 @@ module retroui/gltf
   proc readGltf(json: string; bin = ""; baseDir = ""): Scene3
   proc toGlb(scene: Scene3): string
   type GltfError
+
+module retroui/glue
+  macro retroGlue(folders: varargs[untyped]): untyped
+  proc closeGlueView(key: string)
+  proc glueCall(target: string; what: string; args: varargs[string]): string
+  proc gluePostAddress(): pointer
+  proc glueView(key: string; r: Rect)
+  proc onGlue(channel: string; handler: proc (event, data: string) {.closure.})
+
+module retroui/gluemarks
+  const glueMark
+  proc glueDirs(caches: openArray[string]; kind: string): seq[string]
+  proc glueMarkOf(kind: string; dir: string): string
 
 module retroui/gmicbridge
   proc gmicCommand(f: GmicFilter; vals: seq[float]): string
@@ -6398,6 +6412,13 @@ module retroui/platform
   var systemText
   var uiFontPath
 
+module retroui/player
+  proc loadGuest(wasm: string; appDir: string; home: string): Guest
+  proc run(g: Guest)
+  proc start(g: Guest)
+  proc stop(g: Guest)
+  type Guest fields: appDir home frame title output ended exitCode
+
 module retroui/pmtiles
   proc close(m: Mbtiles)
   proc close(p: Pmtiles)
@@ -7555,6 +7576,7 @@ module retroui/typeset
   proc lineFactor(): float32
   proc lineFactor(id: FaceId; withGap = false): float32
   proc mirrored(cp: int): int
+  proc packedFontFile(file: string): string
   proc plainAscii(s: openArray[char]): bool
   proc plainLetters(s: string): string
   proc regularOf(id: FaceId): FaceId

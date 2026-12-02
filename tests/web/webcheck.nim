@@ -12,6 +12,8 @@ import std/[os, strutils]
 import retroui
 import retroui/[htmlview, http, imaging, media, system, capture, mediasession, secrets, view3d]
 import retroui/uirelays/screen
+import retroui/glue
+import glue/webglue           # (a Retro package with a script of its own: put in the page)
 
 var
   step = 0
@@ -35,6 +37,9 @@ var
   show3d = false
   scene3: Scene3
   cam3 = camera3()
+  glued: seq[string]
+  showGlue = false
+  glueAt = 0
 
 for i in 1 .. 50: items.add "Row " & $i
 
@@ -76,6 +81,9 @@ app "webcheck", 640, 480:
     if cam.ready: inc camFrames
   if show3d:
     view3d(scene3, cam3, height = 120, key = "web3d")
+  if showGlue:
+    let r = place(0, 40, fill = true)
+    glueView("box", r)
   case step
   of 0:
     if stepFrames > 3:
@@ -208,6 +216,22 @@ app "webcheck", 640, 480:
       show3d = false
       next()
   of 11:
+    # a Retro package's script: called, heard, its element over the canvas
+    if stepFrames == 1:
+      onGlue("webglue", proc (event, data: string) = glued.add event & " " & data)
+      check(glueCall("test.Glue", "echo", "hi") == "page:hi", "a package's script called: " &
+            glueCall("test.Glue", "echo", "hi"))
+      check(glueCall("test.Nothing", "echo") == "", "a script that is not there answers \"\"")
+      showGlue = true
+    if glueAt == 0 and (glued.len >= 2 or stepFrames > 300):
+      check(glued.len >= 1 and glued[0] == "echoed hi!", "what the package's script posted, heard: " &
+            glued.join(", "))
+      echo "NEXT glueview"
+      glueAt = stepFrames
+    if glueAt > 0 and stepFrames > glueAt + 60:     # (run.js looks at its element meanwhile)
+      showGlue = false
+      next()
+  of 12:
     # (no caret blinking: the frame and the canvas compared a moment apart)
     if stepFrames == 1: ui.focus = Id(0)
     if stepFrames > 10:

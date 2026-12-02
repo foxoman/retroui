@@ -37,7 +37,15 @@
 ##   --gpu            its frames drawn with the GPU where the browser has a
 ##                    real one (the canvas's WebGL 2; the CPU's else, and
 ##                    without it -- `?gpu=1` in the address tries it anyway)
-##   --debug          checks and stack traces kept (slower, bigger)
+##   --debug          checks and stack traces kept (slower, bigger; the function
+##                    names kept in app.wasm)
+##   --no-csp         no Content Security Policy in the page (one with scripts of
+##                    its own in --html or --head)
+##   --size-report    what takes the room in app.wasm, by module, biggest first
+##   --wasi           a WASI program (build/wasi/app.wasm) for Wasmtime, Wasmer,
+##                    WAMR, Node: no page, no window, its files through WASI
+##   --player         an app for the Retro Player (build/player/app.wasm):
+##                    `retrokit play build/player/app.wasm`
 ##   --memory:MB      the most memory the build with threads may have (1024, 256
 ##                    to 4096: a big app's -- a big picture --, where a browser
 ##                    gives it; one that will not gets half as much, down to 256
@@ -59,8 +67,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, osproc, strutils, hashes, times, asynchttpserver, asyncdispatch, uri, streams]
-import retroui/[codec, buildjobs]
+import std/[os, osproc, strutils, hashes, times, asynchttpserver, asyncdispatch, uri, streams,
+            tables, algorithm, base64]
+import retroui/[codec, buildjobs, sha2, gluemarks]
 
 const
   # (joined with "/": read while compiling, on this system, whatever system
@@ -69,8 +78,8 @@ const
     let p = currentSourcePath()
     p[0 ..< p.rfind({'/', '\\'})]
   webDir = srcDir & "/retroui/web"
-  libcSources = ["alloc.c", "string.c", "strconv.c", "printf.c", "stdio.c", "math.c",
-                 "sys.c", "threads.c", "more.c", "retrolibc.c"]
+  libcSources = ["alloc.c", "string.c", "strconv.c", "printf.c", "stdio.c", "math.c", "cmath.c",
+                 "sys.c", "threads.c", "more.c", "wasi.c", "retrolibc.c"]
   libcHeaders = ["_rl.h", "arpa/inet.h", "assert.h", "ctype.h", "dirent.h", "dlfcn.h",
     "errno.h", "fcntl.h", "grp.h", "iconv.h", "inttypes.h", "limits.h", "locale.h", "malloc.h",
     "math.h", "net/if.h", "netdb.h", "netinet/in.h", "netinet/tcp.h", "poll.h",
@@ -132,16 +141,27 @@ proc run(exe: string; args: openArray[string]; quiet = false): (string, int) =
   except OSError as e:
     (e.msg, -1)
 
-proc cflagsFor(threads: bool): seq[string] =
-  ## (with threads: WebAssembly's atomics, a memory shared by the workers)
-  for f in cflags: result.add(if threads and f == "-mno-atomics": "-matomics" else: f)
+proc cflagsFor(threads: bool; flavor = ""): seq[string] =
+  ## (with threads: WebAssembly's atomics, a memory shared by the workers; for the Retro Player
+  ## and the runtimes outside the browser -- "player", "wasi" -- no SIMD: WAMR's interpreter
+  ## and wasm3 have none; WASI's C library over WASI's calls, not the page's)
+  for f in cflags:
+    if f == "-msimd128" and flavor.len > 0: continue
+    result.add(if threads and f == "-mno-atomics": "-matomics" else: f)
+  if flavor == "wasi": result.add "-DRL_WASI"
+  if flavor.len > 0: result.add "-DRL_CMATH"
 
-proc prepare(cc: string; threads = false): string =
+proc libcObject(threads: bool; flavor: string): string =
+  if flavor.len > 0: "retrolibc-" & flavor & ".o"
+  elif threads: "retrolibc-threads.o"
+  else: "retrolibc.o"
+
+proc prepare(cc: string; threads = false; flavor = ""): string =
   ## The C library, its headers and the empty libraries Nim asks for, in the
-  ## cache; the library compiled (once with threads, once without). The
-  ## cache folder.
+  ## cache; the library compiled (once with threads, once without, once for each other
+  ## flavor). The cache folder.
   let dir = cacheDir()
-  let obj = dir / (if threads: "retrolibc-threads.o" else: "retrolibc.o")
+  let obj = dir / libcObject(threads, flavor)
   if fileExists(obj): return dir
   createDir(dir)
   for (n, d) in files:
@@ -150,7 +170,7 @@ proc prepare(cc: string; threads = false): string =
   createDir(dir / "lib")
   for l in ["m", "dl", "pthread", "rt"]: writeFile(dir / "lib" / "lib" & l & ".a", "!<arch>\n")
   let (res, _) = run(cc, ["-print-resource-dir"])
-  let args = cflagsFor(threads) & @["-O2", "-fno-builtin", "-nostdinc", "-isystem", dir / "libc" / "include",
+  let args = cflagsFor(threads, flavor) & @["-O2", "-fno-builtin", "-nostdinc", "-isystem", dir / "libc" / "include",
              "-isystem", res.strip / "include", "-c", dir / "libc" / "retrolibc.c", "-o", obj]
   let (o, code) = run(cc, args)
   if code != 0:
@@ -236,6 +256,10 @@ type WebOptions* = object
                             ## page says before it starts, and to search engines), and in its head
   lazyFiles*: bool          ## the app's files not kept for offline use until they are read
   small*, debug*, dev*, noOpen*, threadsOnly*, gpu*: bool
+  noCsp*: bool              ## no Content-Security-Policy in the page (its own scripts inline)
+  sizeReport*: bool         ## what takes the room in app.wasm, by module, said after the build
+  wasi*: bool               ## a WASI program for runtimes outside the browser (`buildWasi`)
+  player*: bool             ## the build the Retro Player runs (`retroui/player`): no SIMD, no threads
   threadsSet*: bool         ## --threads, --threads-only or --no-threads given (else: threads for
                             ## a page built, none for one tried with `run --web`)
   jobs*: int               ## C compilers at once (0: as the memory allows, see buildjobs)
@@ -276,6 +300,10 @@ proc parseWebOptions*(args: openArray[string]; app: var string): WebOptions =
       result.threadsSet = true
     of "debug": result.debug = true
     of "gpu": result.gpu = true
+    of "no-csp": result.noCsp = true
+    of "size-report": result.sizeReport = true
+    of "wasi": result.wasi = true
+    of "player": result.player = true
     of "jobs": result.jobs = (try: max(1, parseInt(value)) except ValueError: 0)
     of "memory": result.memoryMb = (try: clamp(parseInt(value), 256, 4096) except ValueError: 0)
     of "lto":
@@ -287,6 +315,135 @@ proc parseWebOptions*(args: openArray[string]; app: var string): WebOptions =
     else:
       if a.endsWith(".nim") and app.len == 0: app = a
       else: result.extra.add a
+
+proc leb(s: string; i: var int): int =
+  ## (an unsigned LEB128 number of a WebAssembly file at `i`, `i` past it)
+  var shift = 0
+  while i < s.len and shift < 35:
+    let b = ord(s[i])
+    inc i
+    result = result or ((b and 0x7f) shl shift)
+    if (b and 0x80) == 0: break
+    shift += 7
+
+proc wasmSections(s: string): seq[tuple[id: int; name: string; at, len, start: int]] =
+  ## (the sections of a WebAssembly file: their id, a custom one's name, where the body is and
+  ## where the section starts)
+  var i = 8
+  while i < s.len:
+    let start = i
+    let id = ord(s[i])
+    inc i
+    let n = leb(s, i)
+    var name = ""
+    if id == 0:
+      var j = i
+      let nl = leb(s, j)
+      name = s[j ..< min(s.len, j + nl)]
+    if i + n > s.len: break
+    result.add (id, name, i, n, start)
+    i += n
+
+proc moduleOfName(n: string): string =
+  ## (the module a function comes from, by its name: Nim's `proc_u12__OOZsrcZretrouiZgfx` is
+  ## retroui/gfx; the rest is C -- the kit's libc, clang's own)
+  let at = n.rfind("__")
+  if at < 0 or at + 2 >= n.len: return "C (the kit's libc, clang's)"
+  var m = n[at + 2 .. ^1].replace("OO", "..").replace("Z", "/")
+  while m.startsWith("../"): m = m[3 .. ^1]
+  if m.startsWith("src/"): m = m[4 .. ^1]
+  m
+
+proc sizeReport*(wasm: string): seq[tuple[module: string; bytes: int]] =
+  ## The code of a WebAssembly file built with its names, by the module it comes from, the
+  ## biggest first (`retrokit web --size-report`).
+  var imported = 0
+  var bodies: seq[int]
+  var names: seq[(int, string)]
+  for (id, name, at, len, _) in wasmSections(wasm):
+    var i = at
+    if id == 2:                              # (imports: the functions numbered first)
+      for _ in 0 ..< leb(wasm, i):
+        for _ in 0 .. 1: i += leb(wasm, i)  # (module and field names)
+        let kind = ord(wasm[i])
+        inc i
+        case kind
+        of 0: (discard leb(wasm, i); inc imported)
+        of 1: (i += 1; (let f = ord(wasm[i]); inc i; discard leb(wasm, i); if (f and 1) != 0: discard leb(wasm, i)))
+        of 2: (let f = ord(wasm[i]); inc i; discard leb(wasm, i); if (f and 1) != 0: discard leb(wasm, i))
+        of 3: i += 2
+        else: i += 1
+    elif id == 10:                           # (the functions' bodies)
+      for _ in 0 ..< leb(wasm, i):
+        let n = leb(wasm, i)
+        bodies.add n
+        i += n
+    elif id == 0 and name == "name":
+      i += 1 + name.len                      # (its name)
+      while i < at + len:
+        let sub = ord(wasm[i])
+        inc i
+        let n = leb(wasm, i)
+        if sub == 1:
+          var j = i
+          for _ in 0 ..< leb(wasm, j):
+            let idx = leb(wasm, j)
+            let l = leb(wasm, j)
+            names.add (idx, wasm[j ..< j + l])
+            j += l
+        i += n
+  var byModule: Table[string, int]
+  var named = 0
+  for (idx, n) in names:
+    let k = idx - imported
+    if k in 0 ..< bodies.len:
+      byModule.mgetOrPut(moduleOfName(n), 0) += bodies[k]
+      named += bodies[k]
+  var all = 0
+  for b in bodies: all += b
+  if all > named: byModule.mgetOrPut("(no name)", 0) += all - named
+  for m, b in byModule: result.add (m, b)
+  result.sort(proc (a, b: (string, int)): int = cmp(b[1], a[1]))
+
+proc stripNames(wasm: string): string =
+  ## (the file without its custom sections of names and tools: what a page needs to run it)
+  result = wasm[0 ..< 8]
+  for (id, name, at, len, start) in wasmSections(wasm):
+    if id == 0 and name in ["name", "producers", "target_features", "external_debug_info"]: continue
+    result.add wasm[start ..< at + len]
+
+proc finishWasm(file: string; o: WebOptions; threads: bool) =
+  ## (after the link: what takes the room, said; the names left out; binaryen's wasm-opt over
+  ## it where it is installed -- 10 to 30 % smaller, optional: clang alone makes the page)
+  if not fileExists(file): return
+  var wasm = readFile(file)
+  if o.sizeReport:
+    let r = sizeReport(wasm)
+    var all = 0
+    for (_, b) in r: all += b
+    say file.extractFilename & ": its code " & $(all div 1024) & " KB, by module:"
+    for k, (m, b) in r:
+      if k >= 25: break
+      say "  " & align($(b div 1024), 6) & " KB  " & align(formatFloat(100 * b / max(all, 1), ffDecimal, 1), 5) &
+          " %  " & m
+    if not o.debug: wasm = stripNames(wasm)
+    writeFile(file, wasm)
+  let opt = findExe("wasm-opt")
+  if opt.len > 0 and not o.debug:
+    let flags = @[(if o.small: "-Oz" else: "-O3"), "--enable-bulk-memory", "--enable-sign-ext",
+                  "--enable-nontrapping-float-to-int", "--enable-mutable-globals"] &
+                (if o.player: @[] else: @["--enable-simd"]) &
+                (if threads: @["--enable-threads"] else: @[])
+    let (outp, code) = execCmdEx(quoteShell(opt) & " " & flags.join(" ") & " " & quoteShell(file) &
+                                 " -o " & quoteShell(file & ".opt"))
+    if code == 0 and fileExists(file & ".opt"):
+      let before = wasm.len
+      moveFile(file & ".opt", file)
+      say file.extractFilename & ": wasm-opt " & $(before div 1024) & " -> " &
+          $(getFileSize(file) div 1024) & " KB"
+    else:
+      removeFile(file & ".opt")
+      say "wasm-opt failed (the file is as clang made it): " & outp.strip.splitLines()[^1]
 
 proc maxMemory(o: WebOptions): int =
   ## (the build with threads: its most memory, whole 64 KB pages)
@@ -310,7 +467,8 @@ proc buildWeb*(app: string; o: WebOptions): int =
      findExe("wasm-ld-19").len == 0 and findExe("ld.lld").len == 0:
     say "wasm-ld is needed (LLVM's lld: apt install lld; brew install lld)"
     return 1
-  let outDir = if o.outDir.len > 0: o.outDir else: app.parentDir / "build" / "web"
+  let outDir = if o.outDir.len > 0: o.outDir
+               else: app.parentDir / "build" / (if o.wasi: "wasi" elif o.player: "player" else: "web")
   createDir(outDir)
   let (res, _) = run(cc, ["-print-resource-dir"])
   # (how hard the build pushes the computer: a phone or a tablet stops a
@@ -323,10 +481,15 @@ proc buildWeb*(app: string; o: WebOptions): int =
             elif inTermux() or free in 0 ..< 3000: "thin"   # (a link in pieces: far less memory)
             else: "full"
 
+  # (outside the browser: a WASI program -- its own main, the files through WASI -- or the build
+  # the Retro Player runs: the page's, without SIMD and threads)
+  let flavor = if o.wasi: "wasi" elif o.player: "player" else: ""
+  var caches: seq[string]                     # (the builds' C: the packages' glue marks)
+
   proc compile(threads: bool; wasmName: string): int =
-    let kit = prepare(cc, threads)
-    var passC = cflagsFor(threads) & @["-nostdinc", "-isystem", kit / "libc" / "include",
-                                       "-isystem", res.strip / "include"]
+    let kit = prepare(cc, threads, flavor)
+    var passC = cflagsFor(threads, flavor) & @["-nostdinc", "-isystem", kit / "libc" / "include",
+                                               "-isystem", res.strip / "include"]
     case lto
     of "full": passC.add "-flto"
     of "thin": passC.add "-flto=thin"
@@ -334,11 +497,18 @@ proc buildWeb*(app: string; o: WebOptions): int =
     if o.small: passC.add "-Oz"
     let cache = app.parentDir / "build" / ("web-nimcache-" & app.splitFile.name &
                                            (if threads: "-threads" else: "") &
+                                           (if flavor.len > 0: "-" & flavor else: "") &
                                            (if lto == "full": "" else: "-" & lto))
-    var exports = @["NimMain", "retro_frame", "retro_audio", "malloc", "free"]
-    var passL = @["--target=wasm32", "-nostdlib", "-L" & kit / "lib", "-Wl,--no-entry",
+    caches.add cache
+    var exports = @["NimMain", "retro_frame", "retro_audio", "retro_rgba", "retro_swap_rb",
+                    "retro_glue_post", "malloc", "free"]
+    if o.wasi: exports = @[]                  # (a WASI program: _start, its memory)
+    # (16 MB to start, grown as the program asks: a phone's browser keeps less for a page that
+    # needs little -- 32 MB before 0.96)
+    var passL = @["--target=wasm32", "-nostdlib", "-L" & kit / "lib",
                   "-Wl,--gc-sections", "-Wl,-z,stack-size=2097152", "-Wl,--allow-undefined",
-                  "-Wl,--initial-memory=33554432"]
+                  "-Wl,--initial-memory=16777216"]
+    if not o.wasi: passL.add "-Wl,--no-entry"
     if threads:
       # (one memory for the page and its workers, made by the page; each
       # worker its own stack and thread-local storage)
@@ -346,8 +516,9 @@ proc buildWeb*(app: string; o: WebOptions): int =
       exports.add ["__stack_pointer", "__wasm_init_tls", "__tls_size", "__tls_align",
                    "retro_thread_entry", "retro_thread_reap"]
     for e in exports: passL.add "-Wl,--export-if-defined=" & e
-    if not o.debug:
-      # (the names section left out: a release needs no function names)
+    if not o.debug and not o.sizeReport:
+      # (the names section left out: a release needs no function names; --size-report reads
+      # them first, then leaves them out)
       passL.add "-Wl,--strip-all"
     case lto
     of "full":
@@ -358,10 +529,10 @@ proc buildWeb*(app: string; o: WebOptions): int =
       passL.add ["-flto=thin", (if o.small: "-Wl,--lto-O2" else: "-Wl,--lto-O3"),
                  "-Wl,--thinlto-jobs=" & $jobs]
     else: discard
-    passL.add kit / (if threads: "retrolibc-threads.o" else: "retrolibc.o")
+    passL.add kit / libcObject(threads, flavor)
     var args = @["c", "--cpu:wasm32", "--os:linux", "-d:wasm", "-d:useMalloc",
                  (if threads: "--threads:on" else: "--threads:off"),
-                 "--mm:orc", "--noMain", "--cc:clang", "--clang.exe:" & cc, "--clang.linkerexe:" & cc,
+                 "--mm:orc", "--cc:clang", "--clang.exe:" & cc, "--clang.linkerexe:" & cc,
                  "--hints:off", "--parallelBuild:" & $jobs,
                  # (one for each app and each build: several built at once in one folder)
                  "--nimcache:" & cache,
@@ -369,9 +540,13 @@ proc buildWeb*(app: string; o: WebOptions): int =
                  "-o:" & (outDir / wasmName)]
     if not o.debug: args.add "-d:release"
     if o.small: args.add "--opt:size"
+    args.add "--noMain"                       # (WASI's start is the C library's: wasi.c)
+    if o.wasi: args.add "-d:retroWasi"
+    if o.player: args.add "-d:retroPlayer"
     args.add o.extra
     args.add app
-    say "building " & app & " for the web" & (if threads: " (with threads)" else: "") &
+    say "building " & app & (if o.wasi: " for WASI" elif o.player: " for the Retro Player" else: " for the web") &
+        (if threads: " (with threads)" else: "") &
         " -- " & $jobs & " compiler" & (if jobs == 1: "" else: "s") & " at once" &
         (case lto
          of "full": ", optimized as one"
@@ -383,6 +558,17 @@ proc buildWeb*(app: string; o: WebOptions): int =
     result = p.waitForExit()
     p.close()
     buildEnded(cache)
+    if result == 0: finishWasm(outDir / wasmName, o, threads)
+
+  if o.wasi or o.player:
+    # (one program, no page: app.wasm, for a runtime -- `wasmtime run app.wasm` -- or the Retro
+    # Player -- `retrokit play app.wasm`)
+    result = compile(false, "app.wasm")
+    if result == 0:
+      say outDir / "app.wasm" & ": " & $(getFileSize(outDir / "app.wasm") div 1024) & " KB" &
+          (if o.wasi: " (run it: wasmtime run --dir=. app.wasm; wasmer, WAMR's iwasm, node)"
+           else: " (run it: retrokit play " & outDir / "app.wasm" & ")")
+    return
 
   if o.threadsOnly:
     removeFile(outDir / "app.wasm")
@@ -410,6 +596,16 @@ proc buildWeb*(app: string; o: WebOptions): int =
       writeFile(outDir / n, d)
       kitList.add (if kitList.len > 0: ", " else: "") & "[" & jsonStr(n) & ", " & $d.len & "]"
       kitFiles.add n
+  # (the packages the app imports: their scripts, before the app starts -- `retroGlue(web = ..)`)
+  var glueFiles: seq[string]
+  removeDir(outDir / "glue")
+  for i, d in glueDirs(caches, "web"):
+    for f in walkFiles(d / "*.js"):
+      let rel = "glue/" & $i & "-" & d.parentDir.lastPathPart & "/" & f.extractFilename
+      createDir((outDir / rel).parentDir)
+      copyFile(f, outDir / rel)
+      glueFiles.add rel
+      say "  a package's script: " & f
   var appFiles: seq[string]
   var fileList = ""
   if o.filesDir.len > 0 and dirExists(o.filesDir):
@@ -434,12 +630,14 @@ proc buildWeb*(app: string; o: WebOptions): int =
   ]
 }
 """ % jsonStr(name))
-  var cached = @["./", "index.html", "retro.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"]
+  var cached = @["./", "index.html", "retro.js", "boot.js", "manifest.webmanifest", "icon-192.png",
+                 "icon-512.png"]
   if not o.threadsOnly: cached.add "app.wasm"
   if o.threads >= 0: cached.add "app-threads.wasm"
   # (the kit's fonts -- under a megabyte -- kept at once: a page whose first visit read one before
   # its service worker had it, then went offline, would find it missing)
   for f in kitFiles: cached.add f
+  for f in glueFiles: cached.add f
   if not o.lazyFiles:
     for f in appFiles:
       if getFileSize(outDir / f) <= 1 shl 20: cached.add f
@@ -479,7 +677,7 @@ self.addEventListener("fetch", (e) => {
   // (this page's files alone: another app's page in a folder below it -- a site's apps -- is
   // its own service worker's)
   const rel = url.pathname.startsWith(SCOPE) ? url.pathname.slice(SCOPE.length) : "";
-  if (rel.includes("/") && !/^(app|kit)\//.test(rel)) return;
+  if (rel.includes("/") && !/^(app|kit|glue)\//.test(rel)) return;
   e.respondWith(caches.match(req).then((r) => r || fetch(req).then((res) => {
     if (res.ok && res.status === 200 && /\/(app|kit)\//.test(new URL(req.url).pathname)) {
       const copy = res.clone();
@@ -506,32 +704,53 @@ self.addEventListener("fetch", (e) => {
 """)
   let devPoll = if o.dev: """
 <script>(function(){let v=null;setInterval(async()=>{try{const r=await fetch("__retro_version");const t=await r.text();if(v!==null&&t!==v)location.reload();v=t;}catch(e){}},700);})();</script>""" else: ""
+  # (each file the page runs with its hash: a copy changed on the way -- a server's, a cache's
+  # -- is refused, not run)
+  proc sri(file: string): string =
+    if fileExists(outDir / file): "sha256-" & encode(sha256(readFile(outDir / file))) else: ""
+  var integrity = ""
+  for w in ["app.wasm", "app-threads.wasm"]:
+    if fileExists(outDir / w): integrity.add (if integrity.len > 0: ", " else: "") & jsonStr(w) & ": " & jsonStr(sri(w))
+  writeFile(outDir / "boot.js", "Retro.boot({ wasm: \"app.wasm\", name: $1, files: [$2], kit: [$3]$4$5, integrity: { $6 } })" %
+    [jsonStr(app.splitFile.name), fileList, kitList,
+     (if o.dev: "" else: ", serviceWorker: \"sw.js\"") & (if o.gpu: ", gpu: true" else: ""),
+     (if o.threads < 0: "" else: ", threads: { wasm: \"app-threads.wasm\", workers: " & $o.threads &
+        ", memory: [" & $(16777216 div 65536) & ", " & $(o.maxMemory div 65536) & "]" &
+        (if o.threadsOnly: ", only: true" else: "") & " }"), integrity] &
+    ".catch((e) => console.error(e));\n")
+  # (what the page may run and reach: its own scripts alone, WebAssembly compiled, no inline
+  # script, no plugin; pictures, sounds, videos, pages in frames and fetches from anywhere --
+  # an app's -- `--no-csp` for a page with scripts of its own in its HTML)
+  var glueTags = ""
+  for f in glueFiles: glueTags.add "\n<script src=\"" & f & "\" integrity=\"" & sri(f) & "\"></script>"
+  let csp = if o.dev or o.noCsp: "" else:
+    "\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; " &
+    "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; " &
+    "img-src * data: blob:; media-src * data: blob:; font-src 'self' data:; connect-src * data: blob:; " &
+    "frame-src *; object-src 'none'; base-uri 'self'; form-action 'self'\">"
   writeFile(outDir / "index.html", """<!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8">
+<meta charset="utf-8">$7
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000080">
 <title>$1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#c0c0c0}#retro{position:fixed;inset:0}#retro:empty{pointer-events:none}#retro-text{position:fixed;inset:0;overflow:auto}</style>$8
-</head><body>$9
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#c0c0c0}#retro{position:fixed;inset:0}#retro:empty{pointer-events:none}#retro-text{position:fixed;inset:0;overflow:auto}</style>$3
+</head><body>$4
 <div id="retro"></div>
 <noscript>This app needs JavaScript and WebAssembly.</noscript>
-<script src="retro.js"></script>
-<script>Retro.boot({ wasm: "app.wasm", name: $2, files: [$3], kit: [$6]$4$7 }).catch((e) => console.error(e));</script>$5
+<script src="retro.js" integrity="$5"></script>$8
+<script src="boot.js" integrity="$6"></script>$2
 </body></html>
-""" % [htmlEsc(name), jsonStr(app.splitFile.name), fileList,
-       (if o.dev: "" else: ", serviceWorker: \"sw.js\"") & (if o.gpu: ", gpu: true" else: ""), devPoll, kitList,
-       (if o.threads < 0: "" else: ", threads: { wasm: \"app-threads.wasm\", workers: " & $o.threads &
-          ", memory: [" & $(33554432 div 65536) & ", " & $(o.maxMemory div 65536) & "]" &
-          (if o.threadsOnly: ", only: true" else: "") & " }"),
+""" % [htmlEsc(name), devPoll,
        # (the page's own HTML: in its head; in its body under the app, seen until it starts --
        # and by search engines, and without JavaScript)
        (if o.head.len > 0 and fileExists(o.head): "\n" & readFile(o.head).strip else: ""),
        (if o.html.len > 0 and fileExists(o.html):
-          "\n<div id=\"retro-text\">\n" & readFile(o.html).strip & "\n</div>" else: "")])
+          "\n<div id=\"retro-text\">\n" & readFile(o.html).strip & "\n</div>" else: ""),
+       sri("retro.js"), sri("boot.js"), csp, glueTags])
   # (beside it, gzipped: for servers that hand out such copies -- nginx's
   # gzip_static, `retrokit run --web`; GitHub Pages and the like compress
   # by themselves)
@@ -668,7 +887,8 @@ when isMainModule:
   let args = commandLineParams()
   if args.len == 0 or args[0] in ["-h", "--help"]:
     echo "retroweb APP.nim [--out:DIR] [--files:DIR] [--lazy-files] [--html:FILE] [--head:FILE] [--icon:FILE.png] [--name:TEXT] [--small] [--threads[:N]] [--debug]"
-    echo "         [--memory:MB] [--jobs:N] [--lto:full|thin|none]"
+    echo "         [--memory:MB] [--jobs:N] [--lto:full|thin|none] [--no-csp] [--size-report]"
+    echo "         [--wasi | --player]   (outside the browser: a WASI program, an app for the Retro Player)"
     echo "         [--serve] [--watch] [--port:N] [--no-open]   (built, served, opened in a browser)"
     quit 0
   var serveIt, watchIt = false

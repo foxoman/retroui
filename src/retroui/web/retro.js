@@ -1111,6 +1111,29 @@ registerProcessor("retro-sound", RetroSound);`;
     const json = () => { try { return JSON.parse(arg || "{}"); } catch (e) { return {}; } };
     const st = this.sys = this.sys || {};
     switch (name) {
+    // Retro packages' glue (retroui/glue): what a package's script registered, called; what it
+    // posted, taken; its element shown over the canvas where the app lays it out
+    case "glue.call": {
+      const [target, what, ...args] = String(arg).split("\t");
+      const o = Retro.glue.registered[target];
+      if (!o || typeof o[what] !== "function") return undefined;
+      const r = o[what](...args);
+      return r === undefined || r === null ? "" : String(r);
+    }
+    case "glue.take": {
+      const q = Retro.glue.posted.splice(0);
+      return q.map((e) => e.join("\u0002")).join("\u0001");
+    }
+    case "glue.show": case "glue.hide": {
+      const [key, x, y, w, h] = String(arg).split("\t");
+      const el = Retro.glue.views[key];
+      if (!el) return undefined;
+      if (name === "glue.hide") { el.style.display = "none"; return "1"; }
+      if (!el.parentNode) { el.style.position = "absolute"; this.root.appendChild(el); }
+      const k = this.dpr();                       // (the app's pixels are the screen's: CSS's are bigger)
+      Object.assign(el.style, { display: "", left: x / k + "px", top: y / k + "px", width: w / k + "px", height: h / k + "px" });
+      return "1";
+    }
     case "notify": {
       if (typeof Notification === "undefined") return "0";
       const o = json();
@@ -1999,6 +2022,54 @@ registerProcessor("retro-sound", RetroSound);`;
     }
     return this.mctx;
   }
+  // A <video>'s picture -- a player's, the camera's -- into the program's memory at `px`, `w` x
+  // `h`, in its byte order (B, G, R, A). With WebCodecs the GPU scales it and it is read back
+  // off the canvas's way, a frame late: no getImageData stall, no loop over the pixels here
+  // (0.96); else drawn and read as before. 0: no new picture yet.
+  frameInto(pl, v, px, w, h) {
+    const rt = this.rt;
+    const plain = (f) => /^(BGR|RGB)[AX]$/.test(f || "");
+    if (pl.fast !== false && typeof VideoFrame === "function" && typeof createImageBitmap === "function") {
+      if (!pl.busy && pl.frames !== pl.asked) {
+        pl.busy = true;
+        pl.asked = pl.frames;
+        const n = pl.frames;
+        createImageBitmap(v, { resizeWidth: w, resizeHeight: h }).then((bm) => {
+          const f = new VideoFrame(bm, { timestamp: 0 });
+          bm.close();
+          const buf = pl.buf && pl.buf.byteLength === w * h * 4 ? pl.buf : new Uint8Array(w * h * 4);
+          return f.copyTo(buf).then(() => {
+            pl.fmt = f.format;
+            f.close();
+            Object.assign(pl, { buf, bw: w, bh: h, got: n, busy: false });
+            this.schedule();
+          }, (e) => { f.close(); throw e; });
+        }).catch(() => { pl.fast = false; pl.busy = false; this.schedule(); });
+      }
+      if (pl.buf && pl.bw === w && pl.bh === h && pl.got !== pl.used && plain(pl.fmt)) {
+        new Uint8Array(rt.mem.buffer, px, w * h * 4).set(pl.buf);
+        if (pl.fmt[0] === "R") rt.instance.exports.retro_swap_rb(px, w * h);
+        pl.used = pl.got;
+        pl.seen = pl.frames;
+        return w;
+      }
+      if (!pl.fmt || plain(pl.fmt)) return 0;           // (the first picture on its way)
+      pl.fast = false;                                  // (a frame in YUV: the old way)
+    }
+    if (!pl.canvas || pl.canvas.width !== w || pl.canvas.height !== h) {
+      pl.canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : document.createElement("canvas");
+      pl.canvas.width = w;
+      pl.canvas.height = h;
+      pl.ctx = pl.canvas.getContext("2d", { willReadFrequently: true });
+    }
+    pl.ctx.drawImage(v, 0, 0, w, h);
+    let d;
+    try { d = pl.ctx.getImageData(0, 0, w, h).data; } catch (e) { pl.failed = true; return 0; }
+    new Uint8Array(rt.mem.buffer, px, w * h * 4).set(d);
+    rt.instance.exports.retro_swap_rb(px, w * h);       // (bytes R, G, B, A -> B, G, R, A)
+    pl.seen = pl.frames;
+    return w;
+  }
   // pages: iframes over the canvas
   page(key) {
     let p = this.pages.get(key);
@@ -2006,6 +2077,11 @@ registerProcessor("retro-sound", RetroSound);`;
       const f = document.createElement("iframe");
       f.style.cssText = "position:absolute;border:0;background:#fff;display:none";
       f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+      // (a page in the app may run, sign in, fill forms and open windows, but never take the
+      // app's own page somewhere else -- no top navigation -- nor lock the pointer, 0.96)
+      f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups " +
+                     "allow-popups-to-escape-sandbox allow-modals allow-downloads " +
+                     "allow-storage-access-by-user-activation");
       p = { frame: f, url: "", title: "", progress: 0, notes: [], blocked: [], hosts: [], allow: -1 };
       f.addEventListener("load", () => {
         p.progress = 100;
@@ -2027,6 +2103,7 @@ registerProcessor("retro-sound", RetroSound);`;
   imports(rt) {
     const self = this;
     this.rt = rt;
+    if (typeof Retro !== "undefined" && Retro.glue) Retro.glue.wake = () => self.schedule();
     if (!this.messages && typeof addEventListener !== "undefined") {
       this.messages = true;
       addEventListener("message", (e) => {
@@ -2055,17 +2132,11 @@ registerProcessor("retro-sound", RetroSound);`;
         if (fullW !== self.canvas.width || fullH !== self.canvas.height) return;
         if (self.gl) { self.presentGl(px, stride, x, y, w, h, fullW, fullH); return; }
         if (!self.img || self.img.width !== w || self.img.height !== h) self.img = self.ctx2d.createImageData(w, h);
-        const src = new Uint32Array(rt.mem.buffer, px, stride * (y + h));
-        const dst = new Uint32Array(self.img.data.buffer);
-        let k = 0;
-        for (let row = y; row < y + h; row++) {
-          let i = row * stride + x;
-          for (let col = 0; col < w; col++, i++) {
-            const p = src[i];
-            // 0x..RRGGBB (little-endian B,G,R,x) -> bytes R,G,B,A
-            dst[k++] = 0xff000000 | ((p & 0xff) << 16) | (p & 0xff00) | ((p >>> 16) & 0xff);
-          }
-        }
+        // (the rect's bytes swapped to R, G, B, A by the program -- retro_rgba, SIMD --: copied
+        // as they are, no loop over the pixels here)
+        const at = rt.instance.exports.retro_rgba(px, stride, x, y, w, h);
+        if (!at) return;
+        self.img.data.set(new Uint8Array(rt.mem.buffer, at, w * h * 4));
         self.ctx2d.putImageData(self.img, x, y);
       },
       rw_title: (p) => { if (typeof document !== "undefined") document.title = str(p); },
@@ -2350,21 +2421,7 @@ registerProcessor("retro-sound", RetroSound);`;
         const th = Math.max(1, Math.round(v.videoHeight * tw / v.videoWidth));
         if (!px) return w === -1 ? th : tw;
         if (cam.seen === cam.frames) return 0;
-        if (!cam.canvas || cam.canvas.width !== w || cam.canvas.height !== h) {
-          cam.canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : document.createElement("canvas");
-          cam.canvas.width = w;
-          cam.canvas.height = h;
-          cam.ctx = cam.canvas.getContext("2d", { willReadFrequently: true });
-        }
-        cam.ctx.drawImage(v, 0, 0, w, h);
-        const d = cam.ctx.getImageData(0, 0, w, h).data;
-        const src = new Uint32Array(d.buffer), dst = new Uint32Array(rt.mem.buffer, px, w * h);
-        for (let i = 0; i < w * h; i++) {
-          const p = src[i];
-          dst[i] = 0xff000000 | ((p & 0xff) << 16) | (p & 0xff00) | ((p >>> 16) & 0xff);
-        }
-        cam.seen = cam.frames;
-        return w;
+        return self.frameInto(cam, v, px, w, h);
       },
       rw_video_frame: (id, px, w, h) => {
         const pl = self.videos && self.videos.get(id);
@@ -2373,22 +2430,7 @@ registerProcessor("retro-sound", RetroSound);`;
         const tw = Math.min(v.videoWidth, 1280);
         const th = Math.max(1, Math.round(v.videoHeight * tw / v.videoWidth));
         if (!px) return w === -1 ? th : tw;
-        if (!pl.canvas || pl.canvas.width !== w || pl.canvas.height !== h) {
-          pl.canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : document.createElement("canvas");
-          pl.canvas.width = w;
-          pl.canvas.height = h;
-          pl.ctx = pl.canvas.getContext("2d", { willReadFrequently: true });
-        }
-        pl.ctx.drawImage(v, 0, 0, w, h);
-        let d;
-        try { d = pl.ctx.getImageData(0, 0, w, h).data; } catch (e) { pl.failed = true; return 0; }
-        const src = new Uint32Array(d.buffer), dst = new Uint32Array(rt.mem.buffer, px, w * h);
-        for (let i = 0; i < w * h; i++) {
-          const p = src[i];                     // bytes R,G,B,A -> 0xAARRGGBB
-          dst[i] = 0xff000000 | ((p & 0xff) << 16) | (p & 0xff00) | ((p >>> 16) & 0xff);
-        }
-        pl.seen = pl.frames;
-        return w;
+        return self.frameInto(pl, v, px, w, h);
       },
       rw_web_show: (key, url, x, y, w, h, zoom, allow) => {
         const p = self.page(str(key)), f = p.frame, k = self.dpr(), u = str(url);
@@ -2618,7 +2660,15 @@ async function boot(opts) {
   }
   rt.driver.appName = opts.name || "app";
   await rt.driver.openSecrets().catch(() => {});
-  const wasm = await fetch(threads ? threads.wasm : opts.wasm || "app.wasm");
+  if (typeof WebAssembly !== "object") {
+    rt.driver.fail("This app needs WebAssembly: a browser of the last few years (Chrome, Edge, " +
+                   "Firefox, Safari), with WebAssembly not turned off.");
+    return rt;
+  }
+  // (with the hash the build wrote: a copy changed on the way is refused)
+  const wasmUrl = threads ? threads.wasm : opts.wasm || "app.wasm";
+  const sum = opts.integrity && opts.integrity[wasmUrl];
+  const wasm = await fetch(wasmUrl, sum ? { integrity: sum } : undefined);
   try {
     await rt.start(wasm.headers.get("content-type") === "application/wasm" ? wasm
                    : await wasm.arrayBuffer(), threads);
@@ -2875,6 +2925,18 @@ if (isWorker && typeof document === "undefined") {
 }
 
 Retro.boot = boot;
+// Retro packages' glue (retroui/glue): a package's script -- put in the page before the app
+// starts -- registers what the app's glueCall calls, posts what its onGlue hears (a frame is
+// run for it), and gives the elements its glueView shows over the canvas
+Retro.glue = {
+  registered: {}, posted: [], views: {}, wake: null,
+  register(name, obj) { this.registered[name] = obj; },
+  post(channel, event, data) {
+    this.posted.push([String(channel), String(event), data == null ? "" : String(data)]);
+    if (this.wake) this.wake();
+  },
+  view(key, el) { this.views[key] = el; },
+};
 root.Retro = Retro;
 root.RetroFS = RetroFS;
 root.RetroWeb = RetroWeb;

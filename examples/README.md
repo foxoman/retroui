@@ -44,6 +44,13 @@ hello, notepad, ledger, charts, invoice, then the apps.
 | [site](#the-kits-site) | the kit's own site: its guides, tutorials and examples, as a 3.1 program and a phone's app |
 | [androidapis](#android-apis) | a page for each of the phone's features an app reaches: links, the screen lock, motion, purchases... |
 
+Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
+runs an app built for it (`retrokit web app.nim --player`) in its window,
+sandboxed; and `packages/` holds two Retro packages an app imports for more
+controls -- retro_gauges (`dial`, a dial gauge) and retro_exoplayer (`exoView`,
+ExoPlayer on Android) -- with [docs/packages.md](../docs/packages.md) on
+making your own.
+
 The pictures of hello, the gallery (and its Forms & Code page), charts,
 native, HR Book, the magazine, 7GUIs, Retro Navigator, Retro DNS, Retro
 Podcast, Grow, BMI Studio and the guidelines' two apps are made by

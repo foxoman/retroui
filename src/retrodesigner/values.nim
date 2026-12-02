@@ -160,3 +160,7 @@ proc `$`*(v: Value): string =
   of vkSet: "{" & v.ss.join(", ") & "}"
   of vkColor: "color(" & $v.c.r & ", " & $v.c.g & ", " & $v.c.b & ")"
   of vkRect: "rect(" & $v.r.x & ", " & $v.r.y & ", " & $v.r.w & ", " & $v.r.h & ")"
+
+var packageControls*: seq[proc () {.nimcall.}]
+  ## What the Retro packages' designer modules add -- their controls, their examples in the
+  ## Widget Box -- once the kit's are in (`retrokit designer --package`, docs/packages.md).

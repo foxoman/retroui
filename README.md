@@ -143,6 +143,7 @@ every module is in `docs/api/` (open `docs/api/retro.html`).
 [Image editing](#image-editing) · [Web and HTML](#web-and-html) · [Sound and video](#sound-and-video) ·
 [Camera and microphone](#camera-and-microphone) · [More windows](#more-windows) ·
 [The system's features](#the-systems-features) · [The device](#the-device) · [The system's own APIs](#the-systems-own-apis) ·
+[Retro packages](#retro-packages) ·
 [Updates inside the app](#updates-inside-the-app) · [Platform services](#platform-services) · [Android](#android) · [iOS](#ios) ·
 [Apps as web pages](#apps-as-web-pages) · [Screens without a desktop](#screens-without-a-desktop) ·
 [Shipping to the stores](#shipping-to-the-stores) ·
@@ -190,7 +191,9 @@ cd myapp && nimble run
 | `retrokit mac app` | a macOS `.app`, signed ad hoc here or with your Developer ID, notarized and stapled on a Mac |
 | `retrokit ipa App.app` | an iOS app as the `.ipa` TestFlight and the App Store take |
 | `retrokit model car.blend` | a 3D model (Blender's, glTF, OBJ, STL) as the `.glb` an app carries, its parts and clips named |
-| `retrokit designer app.nim` | [Retro Designer](#retro-designer): the file's windows to design, every change written into the file (built once for this computer) |
+| `retrokit designer app.nim` | [Retro Designer](#retro-designer): the file's windows to design, every change written into the file (built once for this computer); with the controls of the Retro packages it imports |
+| `retrokit package new NAME` | a [Retro package](#retro-packages) to start from: its module, its Java, its page's script, its designer module, a test |
+| `retrokit play app.wasm` | the Retro Player: an app built with `retrokit web app.nim --player`, run in its window, sandboxed ([outside the browser](#apps-as-web-pages)) |
 
 From a clone of this repository (the examples are built only when you ask,
 one at a time; `nimble install retroui` installs only the toolkit and its
@@ -3613,6 +3616,35 @@ when defined(windows):                              # Win32 and COM
 Nim also compiles to C, so `{.importc.}` and C headers work as in any Nim
 program; `examples/native.nim` shows each platform.
 
+## Retro packages
+
+A wrapper written once -- ExoPlayer, a maps SDK, a payment library, a control of Nim only --
+lives in its own Nimble package, and any app has it with one `import`: `retroapk` puts the
+package's Java in the APK, `retroweb` its scripts in the page, `retrokit designer` its controls
+in the Widget Box. Nothing to copy, no build file to edit ([docs/packages.md](docs/packages.md)).
+
+```nim
+import retroui, retro_gauges, retro_exoplayer
+
+app "Car", 640, 480:
+  dial(72, hi = 180, label = "Speed", unit = "km/h", w = 160, h = 130)
+  discard exoView("https://example.com/film.m3u8", height = 240)   # ExoPlayer on Android
+```
+
+```nim
+# a package's module: its Java, its page's script, beside it
+import retroui, retroui/glue
+retroGlue(android = "android", web = "web")
+
+let answer = glueCall("org.retro.maps.Glue", "open", "23.58,58.38")  # Java's call(), the script's
+onGlue("maps", proc (event, data: string) = echo event, " ", data)   # what they post, any thread
+glueView("map-1", rect(x, y, w, h))                                  # their view over the window
+```
+
+`retrokit package new retro_maps` makes one to start from. `packages/` has two:
+**retro_gauges** (`dial`, a dial gauge, Nim only) and **retro_exoplayer** (`exoView`: Media3's
+ExoPlayer on Android, the kit's player elsewhere).
+
 ## Updates inside the app
 
 `retroui/update`: the app reads the update file you publish, checks its
@@ -3863,10 +3895,24 @@ memory, real locks. The page keeps itself apart from other sites
 that will not runs the build without threads. **Small:** SIMD,
 link-time optimization, the fonts beside the page (fetched when used), a
 gzipped copy; `--small` for the least. What a page cannot do: other
-programs and raw sockets. `tests/web/run.sh` checks it all in a real
+programs and raw sockets. **Safe:** a Content Security Policy in the page
+(its own scripts alone; `--no-csp` for a page with scripts in its HTML),
+each script and `.wasm` with its hash, a web view's frame sandboxed; a
+frame's colors swapped by the WebAssembly, video by WebCodecs; 16 MB to
+start; `--size-report` says what takes the room. `tests/web/run.sh` checks it all in a real
 Chromium (at 100 % and 200 %, with and without threads, the GPU's frame
 against the CPU's), and
 `tests/web/node.sh` runs the headless tests as WebAssembly under Node.
+
+**Outside the browser:** `--wasi` makes a WASI program (Wasmtime, Wasmer,
+WAMR, Node: its files through WASI, no window); `--player` makes an app for
+the **Retro Player**, which runs it in its window, sandboxed, on a computer
+or a phone (wasm3 inside it):
+
+```sh
+retrokit web tool.nim --wasi && wasmtime run --dir=. build/wasi/app.wasm
+retrokit web app.nim --player && retrokit play build/player/app.wasm
+```
 
 ## Screens without a desktop
 
@@ -3922,6 +3968,8 @@ installed and removed) and by macOS (`codesign --verify --deep --strict`).
 | Android 7+ | NativeActivity | `retroapk app.nim` (`--aab` for Google Play) | built, signed, verified with `apksigner`, `aapt`, `jarsigner` and `bundletool`; built without the NDK (clang + lld, zig); run on a tablet; the driver against a simulated Android; GitHub: the live check in the emulator |
 | iOS 14+ | UIKit | `retroios app.nim` (`--ipa` for the App Store) | linked against the iOS SDK; GitHub: the live check in the Simulator |
 | The web | WebAssembly (clang and wasm-ld, the kit's own C library) | `retrokit web app.nim` | Chromium (Playwright), 100 % and 200 %, here and on GitHub |
+| WASI (Wasmtime, Wasmer, WAMR, Node) | none: a program without a window, its files through WASI | `retrokit web tool.nim --wasi` | Node's `node:wasi`, here and on GitHub; Wasmtime and WAMR's iwasm here |
+| the Retro Player | the Player's window (wasm3 inside it) | `retrokit web app.nim --player`, `retrokit play app.wasm` | drawn, clicked and typed into under the tests' driver (`test_player`); the Player built for Android |
 | anywhere | SDL3 | `nim c -d:release -d:sdl3 app.nim` (needs the `sdl3` wrapper package) | built |
 
 "GitHub" is the *Every system* workflow (`.github/workflows/systems.yml`),
@@ -4386,6 +4434,8 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_apple` | the Apple audit's fixes (0.95): iOS's text size categories as the kit's text scale (17 at the standard size, 14 to 53); small words never under 10 points on a desktop, 11 with a finger; a desktop list row 20 pixels; secondary words 4.5 to 1 on the window and the fields of every built-in scheme (7 with More contrast), green words readable, Glass Light's link; More contrast darkening a Glass text box's edge; a Mac menu's About, Settings and Exit placed by their words; the Mac's keys in a text box (Command+Left and Right the line's ends, Option+Right to a word's end, Control+A, Option+ and Command+Backspace), Ctrl+Left a word elsewhere |
 | `test_androidaudit` | the Android audit's fixes (0.95, read from the sources): APKs made for Android 16 (API 36); Back as Android 16 sends it -- the activity's listener, a web page's window's and a video's full screen's -- given to the app as the key always came; a camera's cutout over the bars' margins; the kit's pointer for each cursor, a mouse's hover through the window's views; a release APK's start taking only its look's RETRO_ settings; notification and widget buttons taken only with the app's own key; Android's text at its 16 sp body |
 | `test_systemtext` | the system's text size (0.95): GNOME's, KDE's, Xfce's font settings read as points and as the kit's scale (11 pt 122 %, 10 pt 111 %), gsettings' answers with the font; the user's size kept as a step larger or smaller than the system's and followed with it, 0.94's sizes; Appearance's A back to the system's size, A+ ten larger |
+| `test_glue` | Retro packages (0.96): the marks a package's `retroGlue` leaves in an app's C, found once and only for the packages it imports; a post from another thread heard by `onGlue` between frames; `glueCall` answering "" on a desktop; `retrokit package new`; an app importing retro_exoplayer, retro_gauges and a new package -- their Java and script found --; the packages' designer modules; `dial` drawn with its zones and needle |
+| `test_player` | the Retro Player (0.96): an app built for it (`retrokit web --player`) run in its window on wasm3 -- its picture drawn in the kit's fonts, clicks and typing handed to it, its files written in its own home, an import the Player has no answer for answered 0 |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
 | `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Gloss light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |
@@ -4437,6 +4487,8 @@ it is and how to run it.
 | `examples/retrodns.nim` | Retro DNS: a DNS changer with 47 public servers, what each is good for, speed tests and your own -- on Android a VPN of its own Java (`--java`), on Windows, Linux and macOS the computer's DNS as its administrator (`retroui/admin`), on macOS and iOS a profile of encrypted DNS |
 | `examples/music.nim` | Retro Music: your own music (songs, albums, artists, genres, playlists, Up Next, an equalizer, a sleep timer, on in the background); free music with nothing to set up -- YouTube Music (through Piped and Invidious, in YouTube's own player; a playlist's link pasted stays), radio stations (Radio Browser), Audius, the Internet Archive --; your own Subsonic server (Navidrome, Airsonic, Gonic); Spotify Connect (Premium); lyrics from LrcLib timed to the song, over the cover on Now Playing; a side menu on a phone, the places down the left on a tablet (also an APK: `RETRO_APP=music nimble appapk`; released with the apps) |
 | `examples/podcast.nim` | Retro Podcast: a podcast player for every system and the web -- shows found by name or by feed, OPML, any speed, where you left off, downloads, a queue, a sleep timer, the system's media controls, the sound playing on in the background, a tray icon (also an APK: `RETRO_APP=podcast nimble appapk`; released with the apps) |
+| `src/retroplayer.nim` | the Retro Player: runs a retro app built for it (`retrokit web app.nim --player`) in its window, sandboxed, on a computer or a phone (`retrokit play app.wasm`, `nimble player`; released with the apps) |
+| `packages/` | two Retro packages (docs/packages.md): retro_gauges (`dial`, a dial gauge, Nim only) and retro_exoplayer (`exoView`: Media3's ExoPlayer on Android, the kit's player elsewhere) |
 | `examples/tasks.nim` | Retro Tasks: tasks and notes for a phone -- lists ticked off and put in order, a day and time on wheels, reminders also with the app closed, Today, Upcoming, Flagged, Completed, notes, a search (also an APK: `RETRO_APP=tasks nimble appapk`; [lesson 17](tutorials/17-whole-app/) builds it) |
 | `examples/grow.nim` | Grow: a savings goal planner for phones -- the plan, then its result counted up, a ring, a 3D bar for each year rising one after another, a gold coin, Share (also an APK: `RETRO_APP=grow nimble appapk`) |
 | `examples/bmi.nim` | BMI Studio: a window with a look of its own made of the kit's styling, nothing drawn by hand -- the Glass look, cards of the glass material glowing in the result's colour, a segmented choice, large light digits, a capsule button of its own style, a dial in bands -- light or dark, on a desktop and a phone; the worked example of docs/customizing.md (`nimble bmi`; also an APK: `RETRO_APP=bmi nimble appapk`) |

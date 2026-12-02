@@ -41,10 +41,12 @@ app "Notes", 380, 200:
 - Threads: a job runs between frames in a page; `retrokit web --threads` adds a build with real workers (Web Workers sharing memory), taken where the browser allows them -- the server must send the cross-origin isolation headers (COOP and COEP).
 - The GPU: `retrokit web --gpu` draws the frames with the browser's GPU (WebGL 2) where it is a real one, as the desktop does; without it (or on a software GPU) the CPU draws them. Add `?gpu=1` to the page's address to try it on any browser.
 - Sound, video, the media keys, the camera, notifications and screen readers (ARIA) work in the page.
+- The page runs only its own scripts (a Content Security Policy, each file with its hash): HTML of yours given with `--html` that has a `<script>` needs `--no-csp`.
+- Outside the browser: `retrokit web app.nim --player` and `retrokit play build/player/app.wasm` run it in the Retro Player's window; `--wasi` makes a program without a window for Wasmtime, Wasmer or Node.
 
 ## What you learned
 
-- `retrokit web`; `when defined(wasm)`; CORS; `--threads`; `--gpu`.
+- `retrokit web`; `when defined(wasm)`; CORS; `--threads`; `--gpu`; `--no-csp`; `--player`, `--wasi`.
 
 ## Try it
 

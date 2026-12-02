@@ -1,0 +1,12 @@
+classes.dex holds, besides ExoGlue.java, parts of:
+
+AndroidX Media3 (ExoPlayer) 1.11.1 -- https://github.com/androidx/media
+Copyright The Android Open Source Project. Licensed under the Apache License, Version 2.0.
+
+AndroidX ExifInterface 1.3.6 -- https://developer.android.com/jetpack/androidx/releases/exifinterface
+Copyright The Android Open Source Project. Licensed under the Apache License, Version 2.0.
+
+Guava 33.3.1-android (with failureaccess) -- https://github.com/google/guava
+Copyright The Guava Authors. Licensed under the Apache License, Version 2.0.
+
+The Apache License, Version 2.0: LICENSE-Apache-2.0.txt, beside this file.

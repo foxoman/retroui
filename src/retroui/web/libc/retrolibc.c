@@ -8,3 +8,6 @@
 #include "math.c"
 #include "sys.c"
 #include "more.c"
+#ifdef RL_WASI
+#include "wasi.c"
+#endif

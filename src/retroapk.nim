@@ -31,7 +31,7 @@
 
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs]
+import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks]
 from retroui/sign import jarSign, SignError
 
 const Usage = """
@@ -1647,6 +1647,15 @@ proc main() =
       run(quoteShellCommand([strip, "--strip-all", lib]), "stripping the library")
       symbolsKept = outPath.changeFileExt("") & "-symbols"
     libs.add ("lib/" & abi.name & "/libmain.so", lib)
+  # (the Java of the Retro packages the app imports -- `retroGlue(android = ...)` -- as if each
+  # folder were given with --java)
+  for d in glueDirs(caches, "android"):
+    if d in javaDirs: continue
+    if not fileExists(d / "classes.dex") and not fileExists(d / "manifest.txt"):
+      echo "  a package's Java not built yet (its build-dex.sh makes classes.dex): ", d
+      continue
+    javaDirs.add d
+    echo "  a package's Java: ", d
   # (what the code uses asks for its permission when it is first used: the
   # manifest lists them, or Android refuses at once)
   if autoPermissions:

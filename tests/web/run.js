@@ -98,6 +98,26 @@ const { chromium } = require("playwright");
       if (sealed.length > 20 && !sealed.includes("s3cr")) console.log("PASS the secrets sealed in the page's storage");
       else { console.log("FAIL the secrets as stored: " + sealed); failures++; }
     }
+    await waitFor("NEXT glueview", 40000);
+    {
+      // a Retro package's element (glueView) over the canvas, where the app laid it out
+      const box = await page.evaluate(() => {
+        const b = document.getElementById("webglue-box");
+        if (!b) return "none";
+        const r = b.getBoundingClientRect();
+        return b.style.display !== "none" && r.width > 100 && r.height > 20 ? "shown" : b.style.display + " " + r.width + "x" + r.height;
+      });
+      if (box === "shown") console.log("PASS a package's element shown over the canvas");
+      else { console.log("FAIL the package's element: " + box); failures++; }
+      // (the page's own scripts alone: the CSP; each with its hash)
+      const csp = await page.evaluate(() => {
+        const m = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+        const s = [...document.scripts].filter((x) => x.src);
+        return (m ? "csp " : "") + s.filter((x) => x.integrity.startsWith("sha256-")).length + "/" + s.length;
+      });
+      if (/^csp (\d+)\/\1$/.test(csp)) console.log("PASS the page's scripts under its CSP, each with its hash: " + csp);
+      else { console.log("FAIL the CSP and the scripts' hashes: " + csp); failures++; }
+    }
     const done = await waitFor("DONE", 40000);
     failures += +done.split(" ")[1];
     // the canvas: the frame the app drew, pixel for pixel

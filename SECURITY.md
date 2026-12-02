@@ -53,6 +53,12 @@ The README's "Safety" section has the whole list; in short:
   never reaches the network. The system's web view (`webView`) is the
   system's browser engine, with its own protections; an app decides what
   it opens.
+- **A web page runs only what it was built with** (0.96). Its Content
+  Security Policy lets in the page's own scripts alone -- no inline script,
+  no `eval`, no plugin --; each script and `.wasm` carries its SHA-256, and
+  a copy changed on the way (a server, a cache) is refused; a web view's
+  frame is sandboxed. The Retro Player runs an app's WebAssembly in an
+  interpreter, its files kept to its own folders.
 - **Secrets stay the user's.** `retroui/secrets` keeps tokens in the
   system's keychain (DPAPI on Windows, the keychain on macOS, the desktop
   keyring on Linux), or encrypted (XChaCha20-Poly1305) in a file only

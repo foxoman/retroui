@@ -54,7 +54,8 @@ code_files = (glob.glob("src/**/*.nim", recursive=True) + glob.glob("tools/**/*.
               glob.glob("src/**/*.c", recursive=True) + glob.glob("src/**/*.m", recursive=True) +
               glob.glob("tools/**/*.java", recursive=True) + glob.glob("tools/**/*.sh", recursive=True) +
               glob.glob("tests/**/*.sh", recursive=True) + glob.glob("tools/**/*.py", recursive=True) +
-              glob.glob(".github/workflows/*.yml") + ["retroui.nimble"])
+              glob.glob(".github/workflows/*.yml") + ["retroui.nimble"] +
+              glob.glob("packages/**/*.nim", recursive=True))   # (the Retro packages: docs/packages.md)
 code = {p: read(p) for p in code_files if os.path.isfile(p)}
 allcode = "\n".join(code.values())
 kitcode = "\n".join(v for p, v in code.items() if p.startswith("src/"))

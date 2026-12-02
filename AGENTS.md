@@ -606,7 +606,37 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   frame). The system's features (`retroui/system`, `docs/system.md`): a
   new one is a `call` name in retro.js, a branch in each system's part of
   the proc, a line in docs/system.md's table, and a check in
-  `tests/web/webcheck.nim` and `tests/test_system.nim`.
+  `tests/web/webcheck.nim` and `tests/test_system.nim`. The page (0.96) runs
+  under a CSP (`script-src 'self' 'wasm-unsafe-eval'`): nothing of retro.js
+  may need `eval`, `new Function` or an inline script; each script and
+  `.wasm` carries its hash (`sri` in retroweb.nim) -- a file written into the
+  page after the hashes are made would be refused. A frame's colors are
+  swapped by the WebAssembly (`retro_rgba`, `retro_swap_rb` in
+  web_driver.nim), not by JavaScript. Flavors of the build (`cflagsFor`,
+  `libcObject`): the page's, threads, `player` (no SIMD, no threads, the
+  math in C: `RL_CMATH`, `cmath.c`) and `wasi` (`RL_WASI`: `wasi.c` is the
+  C library's files and its `_start`; no import of the page). A function the
+  C library adds for the page must have its WASI side in `wasi.c`, or a WASI
+  program links an import no runtime has.
+- **Outside the browser** (0.96): `retroui/player` runs a `--player` build on
+  wasm3 (`src/retroui/vendor/wasm3`, MIT, as it came; `playerlink.c` links
+  every import the Player answers, the others answered 0): the page's
+  `rl_*` and `rw_*` imports done by Nim in `player.nim` -- a new import the
+  page gets needs its line there, or a Player app gets 0 from it.
+  `src/retroplayer.nim` is the Player's window; `retrokit play` builds it.
+- **Retro packages** (0.96, docs/packages.md): `retroui/glue` (`retroGlue`,
+  `glueCall`, `onGlue`, `glueView`) and `retroui/gluemarks` (the marks in
+  an app's C, read by `retroapk` and `retroweb`: only an imported package
+  leaves one). Android's side is `tools/android/RetroGlue.java` (the
+  `glue.*` calls; `RetroGlue.post`, `view`, `forget` are what packages'
+  Java calls -- keep their signatures, packages are built against them);
+  the page's is `Retro.glue` and the `glue.*` cases of retro.js's `call`.
+  The packages in `packages/` are separate Nimble packages: the kit never
+  imports them; a package's `classes.dex` is made by its `build-dex.sh` and
+  kept (`retro_exoplayer`'s holds Media3 and Guava, shrunk and moved under
+  its own name by R8: its NOTICE.txt and THIRD-PARTY-NOTICES.md say so).
+  Retro Designer adds a package's controls from its `designer.nim`
+  (`packageControls` in values.nim), built in by `retrokit designer`.
 - **Maps:** `tilemap.nim` (the widget, sources, cache, workers), `geo.nim`
   (services: each provider's request and answer in one `case`, the tests'
   answers in `tests/test_tilemap.nim`), `mvt.nim`, `pmtiles.nim`. A new
@@ -1411,4 +1441,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **Third parties:** a part of someone else's (a font, data, code) goes
   into `THIRD-PARTY-NOTICES.md` with its license text beside it; nothing
   GPL is linked into apps (FreeFont's font exception covers the fonts).
+  A package's dex with a library in it (Media3, Guava) keeps the library's
+  notice beside the dex (`NOTICE.txt`); a library whose license does not
+  let it be passed on does not go in a dex kept here.
 - **Commits and pushes:** only the developer pushes.

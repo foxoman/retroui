@@ -2,8 +2,8 @@ name: Release
 
 # The example apps I use and work on every day -- Retro Gallery, Retro
 # Files, Retro Atelier, Retro Board, Retro Mail, Retro Navigator, Retro DNS,
-# 7GUIs, Retro Podcast and Retro Music -- built for every system and put on a
-# GitHub release, so users find them ready to run:
+# 7GUIs, Retro Podcast, Retro Music and the Retro Player -- built for every
+# system and put on a GitHub release, so users find them ready to run:
 #
 #   Linux    an AppImage (one file, runs on most distributions)
 #   Windows  an .exe (with its icon and version)
@@ -34,7 +34,7 @@ on:
       apps:
         description: "The apps, by their keys in retroui.nimble"
         required: false
-        default: "gallery files photo board mail navigator dns sevenguis podcast music"
+        default: "gallery files photo board mail navigator dns sevenguis podcast music player"
 
 # Retro Mail's app registrations (examples/mail/appids.nim) and Retro Music's Google client
 # (examples/music/appids.nim; Mail's when it has none): repository secrets, so the packages
@@ -57,7 +57,7 @@ jobs:
     steps:
       - id: plan
         env:
-          APPS: ${{ inputs.apps || 'gallery files photo board mail navigator dns sevenguis podcast music' }}
+          APPS: ${{ inputs.apps || 'gallery files photo board mail navigator dns sevenguis podcast music player' }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
           echo "apps=$(printf '%s\n' $APPS | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"

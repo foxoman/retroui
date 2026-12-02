@@ -22,7 +22,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.95.0"
+const RetroVersion* = "0.96.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -4373,11 +4373,16 @@ proc feedEvent*(e: Event) =
 proc eventsWaiting*(): int = deferred.len
   ## The events fed (`feedEvent`) and not taken yet.
 
+var eventTap*: proc (e: Event): bool {.closure.}
+  ## Sees each event of the app's window before the kit does: true, it took it and the kit
+  ## leaves it (the Retro Player hands its program the clicks and keys, `retroui/player`).
+
 proc takeEvent(e: Event): bool =
   if e.window != 0:
     # (another window's: kept for its frame, which runs in this one)
     routeToWindow(e)
     return false
+  if eventTap != nil and eventTap(e): return true
   applyEvent(e)
 
 proc pump(waitMs: int) =

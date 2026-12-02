@@ -17,6 +17,7 @@ you ship one. Every license text is in the repository beside the part.
 | Natural Earth country outlines (through world-atlas) | `src/retroui/worlddata.nim`, `fonts/LICENSE-NaturalEarth.txt` | public domain (world-atlas: ISC) | the map view's world |
 | uirelays | `src/retroui/uirelays/`, `LICENSE.md`, my changes in `RETRO.md` | MIT | the drivers' interface |
 | SQLite | `src/retroui/vendor/sqlite/` | public domain | `retroui/db` |
+| wasm3 (Volodymyr Shymanskyy, Steven Massey) | `src/retroui/vendor/wasm3/` (as it came), its `LICENSE` | MIT | `retroui/player`: the Retro Player's WebAssembly interpreter |
 | Monocypher (and its Ed25519) | `src/retroui/vendor/monocypher.c`, `monocypher-ed25519.c`, `LICENCE-Monocypher.md` | 2-clause BSD or CC0 | `retroui/vault`, the chat's end-to-end encryption, `retroui/update`'s signatures, an encrypted database (`retroui/db`, `cryptvfs.c`), mail's Ed25519 DKIM signatures (`retroui/mailauth`) |
 | The Public Suffix List (Mozilla Foundation and its contributors) | `src/retroui/vendor/public_suffix_list.dat` (its notice at its top; its comments left out) and the same packed, `public_suffix_list.dat.z` | Mozilla Public License 2.0 | `retroui/domains`: the part of a name someone registered (who a message is from, links that are not what they say) |
 | Unicode's confusable characters (UTS #39, `confusables.txt`, version 18.0.0) | `src/retroui/vendor/confusables-ascii.txt` (only those that look like ASCII letters and digits; its notice at its top) | Unicode License v3 | `retroui/domains`: names made to look like other names |
@@ -81,6 +82,15 @@ it. Nothing of libjxl is in it.
 | Android's headers and stub libraries (bionic, the NDK's platform headers, liblog) and LLVM's compiler-rt builtins, for APKs without the NDK | `tools/android/sysroot.tar.gz` (its `licenses/` folder has each NOTICE) | Apache 2.0, BSD; compiler-rt: Apache 2.0 with LLVM's exceptions |
 | The Java activity in every APK | `tools/android/*.java`, built into `retroui/androiddex` | mine (MIT) |
 | The C library of a web build | `src/retroui/web/libc` | mine (MIT) |
+
+## In the Retro packages of `packages/` (only in an app that imports one)
+
+| Part | Where | License | What it is for |
+|---|---|---|---|
+| AndroidX Media3 (ExoPlayer) 1.11.1, AndroidX ExifInterface 1.3.6 (The Android Open Source Project), Guava 33.3.1-android with failureaccess (The Guava Authors) -- shrunk by R8 to what retro_exoplayer uses | `packages/retro_exoplayer/src/android/classes.dex`, `NOTICE.txt` and `LICENSE-Apache-2.0.txt` beside it | Apache License 2.0 | retro_exoplayer: `exoView` on Android |
+
+An APK of an app that imports retro_exoplayer carries them: say so in the
+app's notices (the NOTICE.txt's lines will do).
 
 An APK links compiler-rt's builtins statically; LLVM's exception says
 that needs no notice. The stub libraries are only linked against: the

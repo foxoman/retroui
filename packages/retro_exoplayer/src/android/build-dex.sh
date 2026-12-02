@@ -1,0 +1,83 @@
+#!/bin/sh
+# Makes classes.dex in this folder: ExoGlue.java with Media3's ExoPlayer, shrunk by R8 to what
+# it uses -- what `retroapk` puts in the APK of an app that imports retro_exoplayer. Run it after
+# a change to ExoGlue.java or for a newer Media3 (MEDIA3=1.11.1), and keep the dex it makes
+# beside it (the package's users build no Java).
+#
+# Needs java and javac (11 or newer), curl, unzip and an android.jar (ANDROID_JAR, or the newest
+# platform of the Android SDK in ANDROID_HOME). Media3 and R8 come from Google's Maven, Guava
+# from Maven Central -- GUAVA_JAR, a guava jar of your own (with failureaccess in it or beside it
+# as FAILUREACCESS_JAR), for a computer that cannot reach it.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+MEDIA3=${MEDIA3:-1.11.1}
+R8=${R8:-9.5.34}
+GUAVA=${GUAVA:-33.3.1-android}
+google=https://dl.google.com/android/maven2
+central=https://repo1.maven.org/maven2
+jar=${ANDROID_JAR:-$(ls "${ANDROID_HOME:-$HOME/Android/Sdk}"/platforms/*/android.jar | sort -V | tail -1)}
+[ -f "$jar" ] || { echo "no android.jar: set ANDROID_JAR"; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/jars" "$work/rules" "$work/stub/org/retro" "$work/stubc" "$work/classes" "$work/out"
+
+# Media3's parts ExoPlayer needs (their AARs' classes and their R8 rules), and AndroidX's
+# ExifInterface they use
+aar() {  # group artifact version
+  path=$(echo "$1" | tr . /)/$2/$3/$2-$3.aar
+  curl -sfL -o "$work/$2.aar" "$google/$path" || { echo "cannot get $2 $3"; exit 1; }
+  unzip -q -o "$work/$2.aar" classes.jar -d "$work/$2" && mv "$work/$2/classes.jar" "$work/jars/$2.jar"
+  unzip -q -o "$work/$2.aar" proguard.txt -d "$work/$2" 2>/dev/null &&
+    mv "$work/$2/proguard.txt" "$work/rules/$2.pro" || true
+}
+for a in common container datasource decoder extractor database exoplayer; do
+  aar androidx.media3 "media3-$a" "$MEDIA3"
+done
+aar androidx.exifinterface exifinterface 1.3.6
+if [ -n "$GUAVA_JAR" ]; then
+  cp "$GUAVA_JAR" "$work/jars/guava.jar"
+  [ -n "$FAILUREACCESS_JAR" ] && cp "$FAILUREACCESS_JAR" "$work/jars/failureaccess.jar"
+else
+  curl -sfL -o "$work/jars/guava.jar" "$central/com/google/guava/guava/$GUAVA/guava-$GUAVA.jar"
+  curl -sfL -o "$work/jars/failureaccess.jar" "$central/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar"
+fi
+curl -sfL -o "$work/r8.jar" "$google/com/android/tools/r8/$R8/r8-$R8.jar"
+
+# the kit's RetroGlue, compiled against only (every retro APK has it)
+cat > "$work/stub/org/retro/RetroGlue.java" <<'JAVA'
+package org.retro;
+public final class RetroGlue {
+  public static void post(String channel, String event, String data) {}
+  public static void view(android.app.Activity a, String key, android.view.View v) {}
+  public static void forget(android.app.Activity a, String key) {}
+}
+JAVA
+javac -nowarn --release 8 -cp "$jar" -d "$work/stubc" "$work/stub/org/retro/RetroGlue.java" 2>/dev/null ||
+  javac -nowarn -source 8 -target 8 -bootclasspath "$jar" -d "$work/stubc" "$work/stub/org/retro/RetroGlue.java"
+(cd "$work/stubc" && jar cf "$work/retroglue.jar" .)
+cp=$(ls "$work"/jars/*.jar | tr '\n' ':')
+javac -nowarn -source 8 -target 8 -bootclasspath "$jar" -cp "$cp$work/retroglue.jar" -d "$work/classes" "$here"/*.java
+(cd "$work/classes" && jar cf "$work/exoglue.jar" .)
+
+# R8: only what ExoGlue reaches, its classes moved under org.retro.exoplayer.lib (another
+# package's copy of Guava or Media3 in the same APK cannot clash with this one's)
+cat > "$work/rules/exoglue.pro" <<'PRO'
+-keep class org.retro.exoplayer.ExoGlue { public static java.lang.String call(android.app.Activity, java.lang.String, java.lang.String[]); }
+-repackageclasses org.retro.exoplayer.lib
+-allowaccessmodification
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
+-dontwarn com.google.errorprone.**
+-dontwarn com.google.j2objc.**
+-dontwarn kotlin.**
+-dontwarn androidx.annotation.**
+-dontwarn java.lang.reflect.AnnotatedType
+-dontwarn sun.misc.**
+PRO
+pg=""
+for r in "$work"/rules/*.pro; do pg="$pg --pg-conf $r"; done
+java -cp "$work/r8.jar" com.android.tools.r8.R8 --release --min-api 24 --map-diagnostics info none --lib "$jar" \
+  --lib "$work/retroglue.jar" $pg --output "$work/out" "$work/exoglue.jar" "$work"/jars/*.jar
+[ -f "$work/out/classes2.dex" ] && { echo "more than one dex: retroapk takes one per package"; exit 1; }
+cp "$work/out/classes.dex" "$here/classes.dex"
+echo "wrote $here/classes.dex ($(($(wc -c < "$here/classes.dex") / 1024)) KB, Media3 $MEDIA3)"

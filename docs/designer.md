@@ -44,6 +44,14 @@ says which of these your Nim needs.
 It runs where Retro Nim UI runs on a desktop: Windows, macOS, Linux and BSD
 (X11), and Termux on Android with Termux:X11.
 
+**The controls of Retro packages** (docs/packages.md): `retrokit designer
+app.nim` looks at what the file imports; for each `retro_...` package
+installed (`nimble path`) with a `designer.nim`, it builds the designer with
+that package's controls -- in the Widget Box under **Packages**, in the
+inspector with their parameters, drawn as the app will draw them. A package
+not installed: `--package:DIR` (its folder, or its `designer.nim`). A
+designer with other packages is built once more, beside the first.
+
 ## The window
 
 ![Designing Hello: a button chosen, its properties at the right](designer/hello.png)
@@ -258,6 +266,11 @@ with what is written there:
   from `tools/shots.nim`) -- is made by `python3 tools/gendesigner.py`, which
   reads the API with `nim jsondoc` and leaves out what does not compile. Run
   it after adding or changing a control.
+- A Retro package's `designer.nim` adds to the same tables once the kit's
+  are in: it appends a proc to `packageControls` (values.nim) that fills
+  `controls` and `widgetBox`; `retrokit designer` imports it into the
+  designer with `-d:retroDesignerPackages=path|path`
+  (`importPackages` in retrodesigner.nim).
 - The toolkit's parts it stands on are public: `windowBox` (a window drawn
   in a rectangle of this one), `inert` (drawn without input, its dialogs
   and menus not taking the window's), `showMenu` / `hideMenu`,
