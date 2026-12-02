@@ -2837,13 +2837,16 @@ proc appearanceRows(): bool =
                          if framed: "" else: "The glass solid: nothing shows through bars, menus and buttons"):
           invalidate()
           result = true
+  # (the text's size: the system's to begin with -- marked so --, then larger or smaller by the
+  # user's steps, 0.95)
+  let textNow = $textScale() & "%" & (if textScale() == systemText: " (" & tr("System") & ")" else: "")
   framedGroup("Sizes", ""):
     if framed:
       case stepRow("Size of everything", $uiScale() & "%")
       of -1: setUiScale(scaleStep(-1)); result = true
       of 1: setUiScale(scaleStep(1)); result = true
       else: discard
-      case stepRow("Size of the text", $textScale() & "%")
+      case stepRow("Size of the text", textNow)
       of -1: setTextScale(textScale() - 10); result = true
       of 1: setTextScale(textScale() + 10); result = true
       else: discard
@@ -2862,15 +2865,15 @@ proc appearanceRows(): bool =
                                  "Desktop sizes (mouse, pen)", "Touch sizes (fingers)"], cs):
       setControlSizes(ControlSizes(cs))
       result = true
-    if framed and (uiScale() != 100 or textScale() != 100):
+    if framed and (uiScale() != 100 or textScale() != systemText):
       if tableButton("Normal Sizes"):
         setUiScale(100)
-        setTextScale(100)
+        setTextScale(systemText)        # (the system's text size, 0.95)
         result = true
     if not framed:
-      case settingButtons("Size of the text", ["A-", "A", "A+"], $textScale() & "%")
+      case settingButtons("Size of the text", ["A-", "A", "A+"], textNow)
       of 1: setTextScale(textScale() - 10); result = true
-      of 2: setTextScale(100); result = true
+      of 2: setTextScale(systemText); result = true       # (as the system's, 0.95)
       of 3: setTextScale(textScale() + 10); result = true
       else: discard
   framedGroup(if framed: "Text" else: "", ""):

@@ -6218,7 +6218,9 @@ proc frameFinish(main: bool) =
       when defined(macosx) and not defined(ios):
         if ui.mods * {ShiftPressed, AltPressed, GuiPressed} == {}: requestClose()
     else: discard
-  if ui.cursor != ui.shownCursor and not ui.touch:
+  # (a touch screen's mouse too -- a tablet's, Android's desktop windows, DeX --: its pointer,
+  # 0.95)
+  if ui.cursor != ui.shownCursor and (not ui.touch or ui.hovering):
     ui.shownCursor = ui.cursor
     setCursor(ui.cursor)
   finishHelp()

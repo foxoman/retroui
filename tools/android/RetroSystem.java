@@ -178,7 +178,15 @@ public class RetroSystem {
     catch (Throwable t) { }
     try { contrast = android.provider.Settings.Secure.getInt(a.getContentResolver(), "high_text_contrast_enabled", 0); }
     catch (Throwable t) { }
+    // (the text's size as Android's own apps have it: their body text, 16 sp, at the font size
+    // the person chose -- larger sizes grow less from Android 14 on, as its own text does --,
+    // over the kit's 15)
     float scale = a.getResources().getConfiguration().fontScale;
+    try {
+      android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
+      float body = android.util.TypedValue.applyDimension(2, 16f, dm);   // COMPLEX_UNIT_SP
+      if (dm.density > 0 && body > 0) scale = body / dm.density / 15f;
+    } catch (Throwable t) { }
     return (anim == 0f ? "1" : "0") + " " + (contrast != 0 ? "1" : "0") + " " + scale;
   }
 

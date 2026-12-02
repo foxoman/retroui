@@ -26,6 +26,10 @@ them where they differ from this file:
 4. https://github.com/foxoman/retroui/blob/main/BUILDING.md -- desktop (Windows, macOS, Linux), Android and iOS builds, signing
 5. https://github.com/foxoman/retroui/blob/main/AGENTS.md -- rules for working on the kit itself
 6. https://github.com/foxoman/retroui/blob/main/skills/retroui/SKILL.md -- the newest copy of this skill
+7. The audits, for what the kit already does on each system and what is left to a device:
+   docs/desktop-audit.md (a desktop's controls, per look), docs/apple-audit.md (Apple's
+   guidelines: a Mac, an iPhone, an iPad) and docs/android-audit.md (Google's Android skills,
+   Android 16, the system's text size on every system)
 
 In a clone, read the same files locally; `nimble docs` makes the full API
 reference in `docs/api`. When you are unsure of a proc's parameters, look
@@ -832,9 +836,17 @@ costs what its visible rows cost.
   `largeTitle`; `gauge`, `rangeBar` and `pill` are drawn for the Glass look by the kit
   (0.88: round-ended arcs and a knob, rounded tinted cells, a capsule).
 - Text size: 12 pixels per em at 100 % on desktops and tablets, 15 on
-  phones; controls grow with the text. `setTextScale(120)` (the user's text
-  size), `setUiScale(125)` (everything), `setBaseTextSize(14)` (your app's
-  100 %).
+  phones; controls grow with the text. An app starts at the system's text size, as iOS's apps
+  do (0.95, `systemText`): the size of the system's own apps' text at the size the person chose
+  -- iOS's body (17 points: 113 %), Android's (16 sp: 107 %, its larger sizes growing less, as
+  Android's own), a Mac's 13 points (108 %), GNOME's interface font (11 points: 122 %), KDE's,
+  Xfce's and MATE's (10: 111 %), Windows' 9 points (100 %) times its Text size --, followed as
+  it changes. The user makes it larger or smaller from there in `appearanceSettings` (A-, A+,
+  A back to the system's); that step is what `look = "..."` keeps. `setTextScale(120)` sets it
+  (don't set 100 at the start: it throws away the size the person chose), `setUiScale(125)`
+  everything, `setBaseTextSize(14)` your app's 100 %. Tests and pictures stay at 100 %
+  (`-d:retroNoSystemFont`). `systemPrefs().textScale` says the system's; `fontSizeOf` and
+  `desktopFontScale` read a desktop's font setting.
 - Fonts: the system's by default (0.92, `ufSystem`: Segoe UI, San Francisco, the Linux
   desktop's, Android's; Suhar App for the letters it lacks, and on the web or where none is
   found; `systemFontRead()`, `systemFontName()`, `installedFonts()`; `setUiFont(ufSuhar)`
@@ -898,9 +910,21 @@ costs what its visible rows cost.
   elCard | elFloat)` its shadows in layers, drawn before it; `pressShape(r, pressed)` the rect it
   is drawn in (96% while pressed), `pressLight(r, radius, onLight)` after its face; `pillRadius()`
   a chosen row's corners inside a rounded box; `drawTabular(x, y, s, c)` a number that changes as
-  it is looked at; `pictureEdge(r)` over a picture you draw. A button that is an icon alone gets
-  its tip (`toolButton(nfSave, "Save")`) -- the kit names its own glyphs, and a debug build
-  writes the buttons it can't name.
+  it is looked at; `pictureEdge(r)` over a picture you draw; `rimLight(r, radius)` a card's edge
+  lit where the pointer is near (a soft glow kept inside its rounded shape, the rim lit there,
+  fading; nothing with less movement). A button that is an icon alone gets its tip
+  (`toolButton(nfSave, "Save")`) -- the kit names its own glyphs, and a debug build writes the
+  buttons it can't name.
+- Words that read, in every scheme and look (0.95, the Apple audit): `secondaryText()` for
+  dates, details, counts, hints -- 4.5 to 1 on the window and the fields (7 with `moreContrast`),
+  never `th.gray`, which is for what can't be used now --; `goodInk()` for green words (done,
+  paid, online); `style(size = smallText(0.8))` for small words (never under 10 points on a
+  desktop, 11 with a finger); `moreContrast` (More contrast in Appearance, and Apple's Increase
+  Contrast) firms the newer looks' edges and words, the look kept. On a Mac (`macTextKeys`, on by
+  default there) a text box takes the Mac's keys -- Command with the arrows the line's and the
+  text's ends, Option a word, Control+A and E --, and the menu bar's About, Options/Settings/
+  Preferences and Exit go where a Mac has them by their words (`macRoleOf`): write the menus
+  once, as on Windows. iOS's text size: `contentSizeScale(category)`.
 - A form's field: `inputField("Email", s, caption = "...", icon = nfEnvelope, error = why)`
   (its label and caption over and under it, an error in red, `password = true` an eye);
   `check = proc (s: string): string` says what is wrong once the box is left, `required = true`
@@ -1176,6 +1200,21 @@ symbolize report.txt APP-symbols` names a crash report's frames
 (`--debuggable` leaves them in the APK). The activity is `singleTask`:
 the app's start runs once in a process, so an app's globals are set up
 once.
+
+An APK is made for Android 16 (API 36: Google Play's floor for new apps and updates since
+August 2026; `--target-sdk:N` for another). What that means for an app (0.95,
+docs/android-audit.md): Back is not a key on Android 16 -- the kit's activity listens for it
+and gives it to the app as the key always came (`backPressed`, Esc), so nothing changes in the
+app; Java of the app's own (`--java:DIR`) that shows a view in a window of its own listens with
+`RetroActivity.onBackOfView(view, runnable)`, never for `KEYCODE_BACK`. A tablet turns and sizes
+the app as the person holds it whatever `--orientation` says (a phone's only): lay out for every
+size. The app is laid out under the bars and the camera's cutout, and told where they are: the
+kit keeps its window's content out of them (`ui.safe`, for a part you place yourself). With a
+mouse the pointer is the kit's (text, hand, sizing arrows). Any app may start another's
+activity, so an APK made without `--debuggable` takes only its look's `RETRO_` settings from
+its start (`RETRO_THEME`, `RETRO_SCALE`...): drive one (`RETRO_DRIVE`) built with
+`--debuggable`. A notification's buttons and the widget's carry the app's own key; an action
+without it is not taken.
 `retrokit run --web --threads` builds once; `--lto:thin` links a web page
 with much less memory. Details per OS in BUILDING.md.
 
@@ -1193,6 +1232,8 @@ with much less memory. Details per OS in BUILDING.md.
 - Headless tests: the kit's fake driver (`tests/harness.nim` in the repo:
   `fakeDriver()`, `startApp`, `run()`, `click`, `key`, `px(x, y)`) drives an
   app without a screen.
+- Try the text at the sizes people choose: `setTextScale(200)` (or the system's own setting:
+  the app follows it) -- rows grow, nothing that matters is cut, nothing overlaps.
 - `RETRO_SIZE=420x840 RETRO_TOUCH=1 ./app` tries a phone's size on a desktop;
   `RETRO_TOUCH=1` alone gives finger-sized controls on a tablet or a desktop
   (`RETRO_CONTROLS=touch|desktop|auto` for the sizes only). Put
@@ -1244,6 +1285,15 @@ with much less memory. Details per OS in BUILDING.md.
 - A shortcut written only in `menuItem(..., "Ctrl+S")`: it is a label; handle it
   with `hotkeyPressed("Ctrl+S")`.
 - Passing `RetroCredit` to `aboutBox`: it is there already (it would show twice).
+- `setTextScale(100)` (or any fixed size) as the app starts: it throws away the text size the
+  person chose for every app. Use `setBaseTextSize` for your app's own 100 %, and let
+  `appearanceSettings` change the rest.
+- Secondary words (a date, a count, a hint) in `th.gray`: that is the grayed color, for what
+  can't be used now, and it is too faint to read in most schemes. Use `secondaryText()`.
+- A menu written twice, once for the Mac (About in the app's menu, Settings…) and once for the
+  rest: write it once, as on Windows -- the kit places About, Options and Exit on a Mac.
+- Driving an APK with `--es RETRO_DRIVE 7000` built without `--debuggable`: it takes only the
+  look's settings from its start. Build it with `--debuggable`.
 - `paramCount`, `paramStr` or `commandLineParams` in an app: an Android or
   iOS app and a web page have no command line, Nim raises, and the app
   closes at its start. `appArguments()` gives none there.

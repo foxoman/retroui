@@ -125,14 +125,20 @@ proc keepLook*(name: string) =
 var contrastAsked = false        # (the system's high contrast is asked as the app goes)
 var contrastSeen = false         # (Apple's Increase Contrast, as last seen: followed as it changes)
 
+proc systemTextOf(p: SystemPrefs): int =
+  ## (the system's text size, percent -- not read where the system's font is not either: a
+  ## program drawn without a window, the tests: the same pictures on every computer)
+  if systemFontOff: 100 else: clamp(int(p.textScale * 100 + 0.5), 50, 300)
+
 proc followSystemText() =
   ## (the system's text size changed while the app runs -- the person in Settings, the app in
-  ## the background --: the text follows, unless the user chose a size of the app's own; asked
-  ## every 10 seconds at most, as the other settings -- 0.95)
-  let now = clamp(int(systemPrefs().textScale * 100 + 0.5), 50, 300)
+  ## the background --: the text follows, larger or smaller by as much as the user made the
+  ## app's own; asked every 10 seconds at most, as the other settings -- 0.95)
+  let now = systemTextOf(systemPrefs())
   if now == systemText: return
-  if textScale() == systemText: setTextScale(now)
+  let step = textScale() - systemText      # (the user's own: larger or smaller than the system's)
   systemText = now
+  setTextScale(now + step)
 
 proc followContrast(start: bool) =
   ## (`followSystemContrast`: the High Contrast colors while the system's setting is on, the
@@ -222,7 +228,7 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   if sp.reduceMotion: setSmoothScrolling(false)
   if sp.reduceTransparency: glassSolid = true
   # (the system's text size, smaller too -- iOS's and Android's go both ways --, 0.95)
-  systemText = clamp(int(sp.textScale * 100 + 0.5), 50, 300)
+  systemText = systemTextOf(sp)
   if systemText != 100: setTextScale(systemText)
   appLook = look
   if look.len > 0:

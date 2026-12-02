@@ -973,7 +973,7 @@ The value `animatedAt(id, ...)` moves is still on its way (a frame more is comin
 
 ## appearanceSettings
 
-The look of every app in a few rows: the color scheme, the size of everything, the size of the text, controls for a mouse or fingers, the window's frame, the title bars' buttons and the font. `app`'s `look` keeps the user's choice by itself.
+The look of every app in a few rows: the color scheme, the size of everything, the size of the text -- the system's to begin with, marked so, A- and A+ smaller and larger from there, A back to it --, controls for a mouse or fingers, the window's frame, the title bars' buttons and the font. `app`'s `look` keeps the user's choice by itself (the text's as a step from the system's, followed as the system's changes).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|

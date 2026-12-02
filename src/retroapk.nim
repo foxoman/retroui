@@ -46,7 +46,8 @@ Options:
   --icon:FILE.png    launcher icon (default: a drawn 3.1 window)
   --abi:LIST         arm64-v8a (default), x86_64; comma separated (armeabi-v7a
                      and x86, 32-bit, build with the NDK only)
-  --orientation:O    any (default), portrait, landscape
+  --orientation:O    any (default), portrait, landscape (a phone's: Android 16
+                     turns a tablet's and a big screen's as the person holds it)
   --permission:NAME  add a permission, e.g. INTERNET (repeatable); the ones
                      the app's code needs -- the camera, the microphone,
                      notifications, the place, a buzz, the network -- are
@@ -96,8 +97,13 @@ Options:
                      it Android 9 and later refuse them, and the kit asks
                      for https instead
   --min-sdk:N        lowest Android API level (default 24, Android 7)
-  --target-sdk:N     API level the app is made for (default 35)
-  --debuggable       allow debugging (run-as, logcat of the app); its library
+  --target-sdk:N     API level the app is made for (default 36, Android 16:
+                     what Google Play asks of new apps and updates; Back
+                     comes to the app as Android 16 says it, the gesture's
+                     and the button's alike)
+  --debuggable       allow debugging (run-as, logcat of the app; RETRO_ settings
+                     in its start's extras -- RETRO_DRIVE, RETRO_SCRIPT...: without
+                     it only those that change the look are taken); its library
                      not stripped, a crash's report names the functions,
                      Nim's stack traces on
                      (without it the library in the APK is stripped and a
@@ -1472,7 +1478,7 @@ proc main() =
     version = "1.0"
     code = 1
     minSdk = 24
-    targetSdk = 35
+    targetSdk = 36      # (Android 16: Google Play's floor for apps and updates from August 2026)
     abiList = @["arm64-v8a"]
     orientation = "any"
     permissions: seq[string]

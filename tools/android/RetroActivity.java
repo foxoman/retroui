@@ -77,13 +77,18 @@ public class RetroActivity extends NativeActivity {
     });
     // (the RETRO_ settings given to the app's start, as a program on a
     // desktop gets them from its environment -- before the native library
-    // reads them: adb shell am start -n PACKAGE/ACTIVITY --es RETRO_DRIVE 7000)
+    // reads them: adb shell am start -n PACKAGE/ACTIVITY --es RETRO_DRIVE 7000.
+    // Any app may start this one: an APK made without --debuggable takes only
+    // those that change how it looks -- never one that drives it, runs a
+    // script or names a file or a command)
     try {
       Bundle extras = getIntent() != null ? getIntent().getExtras() : null;
+      boolean debuggable = (getApplicationInfo().flags & 2) != 0;     // FLAG_DEBUGGABLE
       if (extras != null) {
         for (String k : extras.keySet()) {
           Object v = extras.get(k);
-          if (k.startsWith("RETRO_") && v != null) android.system.Os.setenv(k, v.toString(), true);
+          if (k.startsWith("RETRO_") && v != null && (debuggable || lookSetting(k)))
+            android.system.Os.setenv(k, v.toString(), true);
         }
       }
     } catch (Throwable ignored) { }
@@ -99,10 +104,92 @@ public class RetroActivity extends NativeActivity {
             windowInsets[1] = in.getSystemWindowInsetLeft();
             windowInsets[2] = in.getSystemWindowInsetBottom();
             windowInsets[3] = in.getSystemWindowInsetRight();
+            cutoutInsets(in, windowInsets);
             sendInsets();
             return v.onApplyWindowInsets(in);
           }
         });
+    // (Back: the key no longer comes to an app made for Android 16 on Android 16 -- the
+    // system calls this instead, for the gesture and the button alike --; it comes to the app as
+    // the key always did. Where the key still comes, this is never called.)
+    onBack(this, new Runnable() {
+      public void run() {
+        try {
+          nativeKey(4, true);                    // KEYCODE_BACK, pressed and let go
+          nativeKey(4, false);
+        } catch (UnsatisfiedLinkError e) { }
+      }
+    });
+  }
+
+  /** The RETRO_ settings that only change how the app looks: an APK made without
+   *  --debuggable takes these alone from its start (any app may start it). */
+  static boolean lookSetting(String k) {
+    switch (k) {
+      case "RETRO_THEME": case "RETRO_LOOK": case "RETRO_SCALE": case "RETRO_ZOOM":
+      case "RETRO_TEXT": case "RETRO_LANG": case "RETRO_CONTROLS": case "RETRO_TOUCH":
+      case "RETRO_FRAME": case "RETRO_CAPTION": case "RETRO_STATS": case "RETRO_SYSTEM_DARK":
+      case "RETRO_SYSTEM_CONTRAST": case "RETRO_WINDOW_SURFACE":
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** (a camera's cutout in the screen: the app is laid out under it -- Android 15 on, every app
+   *  is --, and what it says of the cutout's safe margins comes over the bars', side by side:
+   *  nothing of the app under a camera in landscape) */
+  static void cutoutInsets(WindowInsets in, int[] into) {
+    if (Build.VERSION.SDK_INT < 28) return;
+    try {
+      Object c = WindowInsets.class.getMethod("getDisplayCutout").invoke(in);
+      if (c == null) return;
+      String[] sides = {"getSafeInsetTop", "getSafeInsetLeft", "getSafeInsetBottom", "getSafeInsetRight"};
+      for (int k = 0; k < 4; k++)
+        into[k] = Math.max(into[k], (Integer) c.getClass().getMethod(sides[k]).invoke(c));
+    } catch (Throwable t) { }
+  }
+
+  /** Back, as Android 13 on says it (OnBackInvokedCallback): `run` when Back is pressed -- the
+   *  gesture or the button -- in the window of `owner`, an activity or a view in a window of
+   *  its own (once it is in its window). The system calls it instead of sending the Back key to
+   *  an app made for Android 16, on Android 16 on; before, and for an app made for an older
+   *  Android, the key comes as it always did and this is never called. */
+  static void onBack(Object owner, final Runnable run) {
+    if (Build.VERSION.SDK_INT < 33 || owner == null) return;
+    try {
+      Object d = owner instanceof android.app.Activity
+          ? android.app.Activity.class.getMethod("getOnBackInvokedDispatcher").invoke(owner)
+          : View.class.getMethod("findOnBackInvokedDispatcher").invoke(owner);
+      if (d == null) return;
+      Class<?> cb = Class.forName("android.window.OnBackInvokedCallback");
+      Object callback = java.lang.reflect.Proxy.newProxyInstance(RetroActivity.class.getClassLoader(),
+          new Class<?>[] {cb}, new java.lang.reflect.InvocationHandler() {
+            public Object invoke(Object self, Method m, Object[] a) {
+              String n = m.getName();
+              if (n.equals("onBackInvoked")) {
+                run.run();
+                return null;
+              }
+              if (n.equals("hashCode")) return System.identityHashCode(self);
+              if (n.equals("equals")) return a != null && a.length == 1 && a[0] == self;
+              if (n.equals("toString")) return "RetroBack";
+              return null;
+            }
+          });
+      Class.forName("android.window.OnBackInvokedDispatcher")
+          .getMethod("registerOnBackInvokedCallback", int.class, cb).invoke(d, 0, callback);
+    } catch (Throwable t) { }
+  }
+
+  /** Back for a view in a window of its own (a web page's, a video's full screen), as it goes
+   *  into its window: `onBack`. */
+  static void onBackOfView(final View v, final Runnable run) {
+    if (Build.VERSION.SDK_INT < 33) return;
+    v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      public void onViewAttachedToWindow(View w) { onBack(w, run); }
+      public void onViewDetachedFromWindow(View w) { }
+    });
   }
 
   /** The app's picture in a surface view in the window's own views, not the window's surface
@@ -267,6 +354,33 @@ public class RetroActivity extends NativeActivity {
           w.setStatusBarColor(top | 0xFF000000);
           w.setNavigationBarColor(bottom | 0xFF000000);
         }
+      }
+    });
+  }
+
+  private int pointerNow = -1;
+
+  /** The mouse's pointer over the app's picture (Android 7 on: a mouse or a touchpad -- a
+   *  tablet's, DeX, a desktop window): `kind` one of uirelays' CursorKind, in its order --
+   *  default, arrow, text, wait, crosshair, hand, the four sizing arrows, move. android_glue.c
+   *  calls it as the app's pointer changes, and leaves the mouse's moves to the window's views
+   *  too, which choose the pointer. */
+  public void pointer(final int kind) {
+    if (Build.VERSION.SDK_INT < 24 || kind == pointerNow) return;
+    pointerNow = kind;
+    // (PointerIcon's TYPE_ARROW, TEXT, WAIT, CROSSHAIR, HAND, VERTICAL_ and HORIZONTAL_DOUBLE_ARROW,
+    // TOP_LEFT_ and TOP_RIGHT_DIAGONAL_DOUBLE_ARROW, ALL_SCROLL)
+    final int[] types = {1000, 1000, 1008, 1004, 1007, 1002, 1015, 1014, 1017, 1016, 1013};
+    if (kind < 0 || kind >= types.length) return;
+    runOnUiThread(new Runnable() {
+      public void run() {
+        try {
+          Class<?> pi = Class.forName("android.view.PointerIcon");
+          Object icon = pi.getMethod("getSystemIcon", Context.class, int.class)
+              .invoke(null, RetroActivity.this, types[kind]);
+          View v = surface != null ? surface : getWindow().getDecorView();
+          View.class.getMethod("setPointerIcon", pi).invoke(v, icon);
+        } catch (Throwable t) { }
       }
     });
   }
@@ -551,12 +665,33 @@ public class RetroActivity extends NativeActivity {
   // taken by the native side with "notifyActions"; the notification goes.
   static final java.util.ArrayList<String> notifyActions = new java.util.ArrayList<String>();
   static final String ActionExtra = "org.retro.notifyAction";
+  static final String KeyExtra = "org.retro.actionKey";
+
+  /** The app's own key, put in its notifications' and its widget's buttons: a button is taken
+   *  only with it -- another app starting this one with an action in its intent is not the
+   *  user pressing one of the app's buttons. Made once, kept in the app's own settings. */
+  static String actionKey(Context c) {
+    android.content.SharedPreferences p = c.getSharedPreferences("org.retro", Context.MODE_PRIVATE);
+    String k = p.getString("actionKey", null);
+    if (k == null) {
+      byte[] b = new byte[16];
+      new java.security.SecureRandom().nextBytes(b);
+      StringBuilder h = new StringBuilder();
+      for (byte x : b) h.append(String.format("%02x", x & 255));
+      k = h.toString();
+      p.edit().putString("actionKey", k).commit();
+    }
+    return k;
+  }
 
   void takeAction(Intent i) {
     if (i == null) return;
     String a = i.getStringExtra(ActionExtra);
     if (a == null) return;
+    String key = i.getStringExtra(KeyExtra);
     i.removeExtra(ActionExtra);
+    i.removeExtra(KeyExtra);
+    if (key == null || !key.equals(actionKey(this))) return;
     synchronized (notifyActions) { notifyActions.add(a); }
     try {
       int tab = a.indexOf('\t');
@@ -579,6 +714,7 @@ public class RetroActivity extends NativeActivity {
         Intent it = new Intent(launch);
         it.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         it.putExtra(ActionExtra, tag + "\t" + as[k]);
+        it.putExtra(KeyExtra, actionKey(c));
         int code = (tag + "\t" + as[k]).hashCode() & 0x7fffffff;
         android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, code, it,
             0x04000000 | 0x08000000);         // IMMUTABLE, UPDATE_CURRENT

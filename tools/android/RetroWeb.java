@@ -166,6 +166,8 @@ public final class RetroWeb {
         return super.dispatchKeyEvent(e);
       }
     };
+    // (Back as Android 16 says it: RetroActivity.onBack)
+    RetroActivity.onBackOfView(box, new Runnable() { public void run() { endFull(a); } });
     box.setBackgroundColor(0xFF000000);
     box.addView(view, new FrameLayout.LayoutParams(-1, -1));
     WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -262,16 +264,19 @@ public final class RetroWeb {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
       if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-        if (e.getAction() == KeyEvent.ACTION_UP) {
-          if (web.view.canGoBack()) web.view.goBack();
-          else {
-            web.backOut = true;
-            focusable(web, false);
-          }
-        }
+        if (e.getAction() == KeyEvent.ACTION_UP) back();
         return true;
       }
       return super.dispatchKeyEvent(e);
+    }
+
+    /** (Back in the page: its page before, or, at its first, back out to the app) */
+    void back() {
+      if (web.view.canGoBack()) web.view.goBack();
+      else {
+        web.backOut = true;
+        focusable(web, false);
+      }
     }
   }
 
@@ -466,6 +471,9 @@ public final class RetroWeb {
     v.addJavascriptInterface(new Bridge(nw), "retro");
     nw.view = v;
     nw.root = new Root(a, nw);
+    // (Back as Android 16 says it, while the page has the keys: RetroActivity.onBack)
+    final Root root = nw.root;
+    RetroActivity.onBackOfView(root, new Runnable() { public void run() { root.back(); } });
     nw.root.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                                                     ViewGroup.LayoutParams.MATCH_PARENT));
     WindowManager.LayoutParams lp = new WindowManager.LayoutParams(

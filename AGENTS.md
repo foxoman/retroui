@@ -477,6 +477,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   guideline, the fix and its test (`tests/test_apple.nim`); what is kept, what isn't fixed, what
   wasn't tried; the kit on a Mac, an iPhone and an iPad, and what that brings to every system. A
   change to a scheme's colors, the text's sizes or the Mac's menu and keys keeps it true.
+- `docs/android-audit.md` -- the kit against Google's Android skills and Android 16 (0.95):
+  each finding with what, why, the fix and its test (`tests/test_androidaudit.nim`, read from
+  the Java, the glue and `retroapk`), what is left as it is, what works, what wasn't tried on a
+  phone; and the table of the system's text size on every system (`tests/test_systemtext.nim`).
+  A change to the APK's Java, the manifest, the target API level, Back, the insets, the start's
+  extras, a notification's buttons or how a system's text size is read keeps it true.
 - `docs/desktop-audit.md` -- the desktop audit (0.94): what was checked of the mouse, the keys,
   the menus, the windows in the app, the focus, the tooltips and the names, how
   (`tests/audit_desktop.nim`: every probe in each of the four looks, PASS or FINDING with the
@@ -533,7 +539,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   an android.jar of API 23, dx or dalvik-exchange): run it after changing
   one -- `classesDexOf` there is the SHA-256 of the Java it was made from,
   and `test_apk` fails while it is not the Java's now (0.77.0's Java
-  reached no APK) -- and use only calls API 23 has (the APKs start on Android 7). An
+  reached no APK) -- and use only calls API 23 has (the APKs start on Android 7; a later
+  Android's by reflection, or against `tools/android/stubs`). The APKs are made for Android 16
+  (API 36, Google Play's floor): Back never comes as `KEYCODE_BACK` there -- a view the Java puts
+  in a window of its own listens with `RetroActivity.onBackOfView`, the activity's own listener
+  sends the native side the key --; the start's `RETRO_` extras are taken only by a debuggable
+  APK, but for the look's (`lookSetting`); a button that opens the app with an action carries
+  `actionKey` (docs/android-audit.md). An
   app's own Java goes in with `retroapk --java:DIR`
   (`examples/retrodns/glue`): its `classes.dex` is committed too, made
   again by `sh examples/retrodns/build.sh dex` after its Java changes
@@ -996,6 +1008,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   to 1 on window and fields in every scheme), never `Theme.gray` -- that
   is for what can't be used now; small words in `smallText(k)`; a new
   scheme is checked by `tests/test_apple.nim` (docs/apple-audit.md).
+  The text starts at the system's size (`systemText`, read by `systemPrefs` on every system:
+  docs/android-audit.md has the table), and the user's step larger or smaller is what
+  `storeAppearance` keeps (`look.textstep`): an example never sets a fixed `setTextScale` as it
+  starts, and "back to normal" means `systemText`, not 100. `systemFontOff` (the tests, the
+  pictures, a program drawn without a window) keeps 100 %.
   Glass draws itself from `glassPlate` (a card's face and soft shadow) and
   `glassBlue` (the highlight lit, glowing): a sheet's glass is the scheme's
   (`sheetGlass`: smoked on a dark window, never a light card there), and a

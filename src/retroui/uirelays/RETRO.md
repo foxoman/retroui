@@ -36,8 +36,12 @@ is in `docs/uirelays-pr.md`.
   keyboard's own characters), the frame put in the window with
   `ANativeWindow_lock`, clipboard, links, system-font text (Arabic shaped),
   OpenGL ES through EGL. `drivers/android/UiRelaysActivity.java` is an
-  optional activity for text without key codes, the keyboard, insets and the
-  system bars; retro's own is `tools/android/RetroActivity.java`, which also
+  optional activity for text without key codes, the keyboard, insets (a
+  camera's cutout's too) and the system bars, Back as Android 16 sends it to an
+  app made for it (to its Back listener, not as a key: given to the app as the
+  key) and the mouse's pointer (`windowRelays.setCursor`: an activity's
+  `pointer(int)`, Android 7 on; a mouse's hover goes through the window's views
+  too, which show it); retro's own is `tools/android/RetroActivity.java`, which also
   answers `uirelaysCall` (documents of other apps, media, printing...).
   When the system makes the activity again for a change of the phone's
   look (`isChangingConfigurations`: a new theme, its resources), the app

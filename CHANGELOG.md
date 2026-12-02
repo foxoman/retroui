@@ -35,9 +35,8 @@
 - **The Apple audit** (docs/apple-audit.md): the kit against Apple's Human Interface Guidelines,
   lens by lens, with the numbers measured -- and what it changed, for every system:
   - **The text's size as the system's**: iOS's text size read (`contentSizeScale`: its body text's
-    size, 17 at the standard one), and on every system that has the setting -- iOS, Android,
-    Windows, GNOME -- followed as it changes, smaller sizes too; a size the user picks in the app
-    kept apart from the system's (it was kept over it from the first run).
+    size, 17 at the standard one), and on every system that has the setting followed as it
+    changes, smaller sizes too.
   - **Secondary words that read**: a detail, a date, a count, a hint, a chart's axis, a menu's
     shortcut in `secondaryText()` -- 4.5 to 1 on the window and the fields in every scheme, where
     the grayed color gave 2.4 to 4.5 --; green words in `goodInk()`; the accent's words on a
@@ -56,6 +55,31 @@
   - **Dark on a Mac**: the colors follow its Light and Dark appearance by default (`systemColors`).
   - **A list's row 20 pixels high on a desktop** (18 before): the least target for a pointer.
   - **A page's Back by a flick** from its left edge, not only past a third of its width.
+- **The text starts at the system's size, everywhere** -- as iOS's apps do: as big as the
+  system's own apps' text at the size the person chose. iOS's body (17 points), Android's 16 sp
+  (its larger sizes growing less, as Android's own text does), a Mac's 13 points, GNOME's
+  interface font (11 points, times its Text scaling), KDE's, Xfce's and MATE's (10), Windows' 9
+  points times its Text size. The controls grow with it. In Appearance the size is marked
+  (System); A- and A+ make it smaller or larger from there and A brings it back -- and that step
+  is what the app keeps, so when the system's size changes the text follows, still that much
+  larger or smaller (`systemText`). A size chosen in 0.94 stays, unless it was the old default.
+  Tests and the guide's pictures stay at 100 %.
+- **The Android audit** (docs/android-audit.md): the kit against Google's Android skills and
+  Android 16:
+  - **APKs made for Android 16** (`--target-sdk` 36 by default): Google Play takes nothing older
+    for new apps and updates since August 31.
+  - **Back as Android 16 sends it**: not as a key any more, but to the app's Back listener -- the
+    kit's activity has one and gives the app Back as it always came; a web page's window and a
+    video's full screen too. Nothing to change in an app; Android 13 to 15 send the key as before.
+  - **No app can drive yours**: an APK made without `--debuggable` takes only its look's
+    `RETRO_` settings from its start -- another app could start one with `RETRO_DRIVE` and press
+    its buttons, or give it a script or a command. Build with `--debuggable` to drive it.
+  - **A notification's buttons and the widget's** carry the app's own key: another app starting
+    yours with an action in its intent no longer presses one.
+  - **A camera's cutout** kept clear: a phone on its side lays the app under it since Android 15.
+  - **The mouse's pointer** on Android -- a text cursor over text, a hand over links, the sizing
+    arrows on edges --, with a mouse or a touchpad on a tablet, in DeX, in a desktop window.
+  - uirelays' own Android activity has Back, the cutout and the pointer too.
 
 ## 0.94.0
 

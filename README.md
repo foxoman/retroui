@@ -678,7 +678,10 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   (Xft.dpi, GDK_SCALE, the monitor's real size, Android's density, Windows
   per-monitor DPI), in whole pixels so lines stay sharp. Users can make
   everything larger (Ctrl + / − / 0, `setUiScale`) or just the text
-  (`setTextScale`). Touch screens get finger-sized metrics.
+  (`setTextScale`). The text starts at the system's size, as iOS's apps
+  do -- iOS's, Android's, a Mac's, Windows', GNOME's, KDE's, Xfce's --, and
+  the user makes it larger or smaller from there (`systemText`, 0.95).
+  Touch screens get finger-sized metrics.
 - **Content larger than its place scrolls**, with the standard 3.1 scroll
   bar: the window's page (both ways), dialogs, panes, lists, grids, MDI
   windows, the details pane. A finger drags the content too; on a touch
@@ -788,7 +791,12 @@ sharp (2x, 3x) and the text and controls make up the rest (a 1.33x tablet
 gets 1x lines and 1.33x text). `setUiScale(125)` (and Ctrl + / - / 0, and
 the phone title bar's menu) scales everything; `setTextScale(120)` only
 the text (controls grow with it); `setBaseTextSize(14)` changes the 100%
-size (12 pixels per em on desktops and tablets, 15 on phones).
+size (12 pixels per em on desktops and tablets, 15 on phones). An app starts
+at the system's text size (`systemText`: an iPhone's body 17 points is 113 %,
+Android's 16 sp 107 %, a Mac's 13 points 108 %, GNOME's 11-point font 122 %,
+KDE's and Xfce's 10 points 111 %, Windows' 9 points 100 % times its Text
+size); Appearance's A- and A+ step from it, A goes back to it, and the step is
+what `storeAppearance` keeps (0.95, docs/android-audit.md).
 [docs/syntax.md](docs/syntax.md#widths-in-a-row) shows each kind of width
 with the pixels it came to. Try layouts on a desktop with `RETRO_SIZE=420x840`, `RETRO_TOUCH=1`,
 `RETRO_CAPTION=1` (the phone title bar), `RETRO_SCALE=150`, `RETRO_ZOOM=2`.
@@ -1428,7 +1436,9 @@ did. Only the machine itself can connect, only an app started with
 and while it waits it draws nothing. On
 Android: `adb shell am start -n PACKAGE/ACTIVITY --es RETRO_DRIVE 7000`,
 then `adb forward tcp:7000 tcp:7000` (an APK built with
-`--permission:INTERNET`). Not in web pages.
+`--permission:INTERNET --debuggable`: any app may start another's activity,
+so an APK made without `--debuggable` takes only the settings of its look
+from its start -- 0.95). Not in web pages.
 
 `sh tests/drive/run.sh` drives the examples so: every tab clicked, every
 menu opened and closed (its "..." dialogs too, closed by Esc), every page
@@ -4371,6 +4381,8 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v094` | what 0.94 adds and fixes: the focus to its neighbour when the control that has it goes (the one that took its place, the one before the last, the one after the first -- never the window's first), a tooltip put away by Esc and the key not passed on, then the app's; a tip for the control Shift+Tab brought the focus to; an icon alone named by its glyph ("Save", "Folder open"), a tip winning; `motionFor`'s times, two thirds going, scaled by `MobileStyle.motion`, none with less movement; a pill concentric with its box, a press 96% round its middle (not in the 3.1 look, not with less movement), digits as wide as each other, a card's shadows in layers, a picture's edge (dark on light, light on dark, none in the 3.1 look); a form's checks (nothing while typing, said once when left, again when wrong after right, every box's on `checkFields`, a required box's name); a list's row moved by its menu (Move to Top; a grayed Move Up does nothing and the menu stays) |
 | `test_glossfeel` | what Gloss takes of the newer looks (0.95): a pressed button 96% round its middle, as it is with less movement; the light where the finger came, on Gloss Light's blue (pressed or the default button), Onyx's and Gloss Dark's, never past the pill's rounded end (Glass Dark's too); a card's rim lit by the pointer (not in Harmony); a check box and a radio tinted under the pointer; a row picked up by Space a card wider than its row, moved by Down and dropped; a pill concentric with its box, digits as wide, a picture's edge |
 | `test_apple` | the Apple audit's fixes (0.95): iOS's text size categories as the kit's text scale (17 at the standard size, 14 to 53); small words never under 10 points on a desktop, 11 with a finger; a desktop list row 20 pixels; secondary words 4.5 to 1 on the window and the fields of every built-in scheme (7 with More contrast), green words readable, Glass Light's link; More contrast darkening a Glass text box's edge; a Mac menu's About, Settings and Exit placed by their words; the Mac's keys in a text box (Command+Left and Right the line's ends, Option+Right to a word's end, Control+A, Option+ and Command+Backspace), Ctrl+Left a word elsewhere |
+| `test_androidaudit` | the Android audit's fixes (0.95, read from the sources): APKs made for Android 16 (API 36); Back as Android 16 sends it -- the activity's listener, a web page's window's and a video's full screen's -- given to the app as the key always came; a camera's cutout over the bars' margins; the kit's pointer for each cursor, a mouse's hover through the window's views; a release APK's start taking only its look's RETRO_ settings; notification and widget buttons taken only with the app's own key; Android's text at its 16 sp body |
+| `test_systemtext` | the system's text size (0.95): GNOME's, KDE's, Xfce's font settings read as points and as the kit's scale (11 pt 122 %, 10 pt 111 %), gsettings' answers with the font; the user's size kept as a step larger or smaller than the system's and followed with it, 0.94's sizes; Appearance's A back to the system's size, A+ ten larger |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
 | `test_glosstouch` | Gloss on a touch screen: a flick into a page's top goes on past it and springs back; pull to refresh's drop and fresh content asked once; a toast as the black banner at the top; `slideToConfirm` (part way: nothing, back; all the way: once); `bigButton`; a row's count capsule; the Glass focus ring only while the keys move the focus |
 | `test_reach` | how the controls take the mouse, the keys and a finger: a finger's press just beside a small button or a round button is its, not far off, not beside a list it is on, the nearer of two, the gesture with it; a mouse not moved so; a tap or a drag by 8 points at 100 % and 200 %; a finger held on a word chooses it (Copy gives the word); a right click on a list's row chooses it; a breadcrumb by the keys; a drop-down list's wheel only with the focus; Glass and Gloss light a text box, a check box, a radio button under the mouse, 3.1 not; a chip's cross for a finger |

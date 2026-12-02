@@ -90,7 +90,7 @@ on a dark scheme. `goodColor()` is the scheme's.
 | a button's label | `button("Go", style = style(bold = true, size = 1.3))` |
 | a text box's, a number box's text | `edit(name, style = style(size = 1.3))`, `spin(n, 0, 99, style = ...)`, `intEdit`, `numberEdit` |
 | everything in a part | `withTextStyle(style(size = 1.2)): ...` |
-| the whole app larger | `setTextScale(130)`, `setUiScale(125)` -- the system's text size is followed by itself (0.95: iOS's, Android's, Windows', GNOME's, as they change) |
+| the whole app larger | `setTextScale(130)`, `setUiScale(125)` -- the text starts at the system's size by itself and follows it as it changes (0.95: iOS's, Android's, a Mac's, Windows', GNOME's, KDE's, Xfce's; `systemText`); `setBaseTextSize` for your app's own 100 % |
 | secondary words -- a detail, a date, a hint | `text(x, y, s, secondaryText())`, `label(s, color = secondaryText())`: 4.5 to 1 on the window and the fields in every scheme (0.95; `Theme.gray` is for what can't be used now) |
 | small words -- a badge, an axis | `style(size = smallText(0.75))`: never under 10 points on a desktop, 11 with a finger (0.95) |
 | the look firmer, for people who need more contrast | `moreContrast = true` (the user's "More contrast" in Appearance; a Mac's and iOS's own setting gives it): secondary words at 7 to 1, stronger edges round fields and cards (0.95) |

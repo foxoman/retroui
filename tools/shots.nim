@@ -2062,7 +2062,7 @@ do:
   fill(rect(r.x, r.y, int(float(r.w) * clamp(w, 0.0, 1.2)), r.h), ui.theme.select)
 
 example("appearance", "appearanceSettings",
-        "The look of every app in a few rows: the color scheme, the size of everything, the size of the text, controls for a mouse or fingers, the window's frame, the title bars' buttons and the font. `app`'s `look` keeps the user's choice by itself.",
+        "The look of every app in a few rows: the color scheme, the size of everything, the size of the text -- the system's to begin with, marked so, A- and A+ smaller and larger from there, A back to it --, controls for a mouse or fingers, the window's frame, the title bars' buttons and the font. `app`'s `look` keeps the user's choice by itself (the text's as a step from the system's, followed as the system's changes).",
         460, 610, ["appearanceSettings", "storeAppearance", "restoreAppearance"], std3):
   appearanceSettings()
 opts(looks = phoneLooks.sized(380, 960, glossOnly = false), both = true)

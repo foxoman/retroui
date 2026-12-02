@@ -160,7 +160,7 @@ from outside by its controls' names: `retrokit drive 7000 click OK`,
 "The inspector and the driver"). Only 127.0.0.1 can connect. On Android:
 
 ```sh
-retroapk app.nim --permission:INTERNET --install    # (sockets, even to the phone itself)
+retroapk app.nim --permission:INTERNET --debuggable --install   # (sockets, even to the phone itself)
 adb shell am start -n org.example.app/org.retro.RetroActivity --es RETRO_DRIVE 7000
 adb forward tcp:7000 tcp:7000
 retrokit drive 7000 tree
@@ -699,6 +699,13 @@ In Play Console, let Google keep the app's signing key (Play App
 Signing) and upload `app.aab`; register `upload.der` as the upload key the
 first time.
 
+Every APK and bundle is made for Android 16 (API 36, `--target-sdk`), what
+Play asks of new apps and updates since August 31, 2026. Android 16 sends such
+an app Back not as a key but to the app's Back listener: the kit's activity
+has one, and gives it to the app as the key always came (the gesture and the
+button alike); its tablets turn and size the app as the person holds them
+(`--orientation` is a phone's). docs/android-audit.md has the rest.
+
 **Purchases in the app** (`storeStart`, `storeBuy`... in `retroui/device`)
 go through Google's Play Billing library, which the app brings itself --
 the kit reaches it by name, so nothing of Google's is in the kit: its
@@ -1107,7 +1114,11 @@ detector and reader.
 An app built with the kit reads these from its environment when it starts
 (none is needed: each has a default). On Android an app has no
 environment of its own: `adb shell am start -n PACKAGE/org.retro.RetroActivity
---es RETRO_DRIVE 7000` gives it the settings its start names.
+--es RETRO_DRIVE 7000` gives it the settings its start names -- every one to an
+APK made with `--debuggable`; without it, since any app may start another's
+activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
+`TEXT`, `LANG`, `CONTROLS`, `TOUCH`, `FRAME`, `CAPTION`, `STATS`,
+`SYSTEM_DARK`, `SYSTEM_CONTRAST`, `WINDOW_SURFACE`; 0.95).
 
 **The window and the look**
 

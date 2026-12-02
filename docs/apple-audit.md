@@ -46,7 +46,8 @@ names for a screen reader --, stay current, in every look. This audit was mostly
 - **Fix**: iOS's size category read (`contentSizeScale`): the kit's text as big as iOS's own body
   text at the person's size -- 17 at the standard size, 14 to 53 across them. Followed while the
   app runs, on every system that has the setting (iOS, Android, Windows, GNOME), smaller sizes
-  too; the user's own size in the app (`appearanceSettings`) kept apart from the system's.
+  too; the user's own size in the app (`appearanceSettings`) kept as a step larger or smaller
+  than the system's -- and the system's size on every system, docs/android-audit.md.
 - **Tested**: `test_apple` (the sizes); a phone's setting changing while the app runs: not tried
   here.
 
@@ -223,8 +224,9 @@ names for a screen reader --, stay current, in every look. This audit was mostly
 
 What this audit changed is the kit's, not the Mac's or iOS's -- every system gets it:
 
-- **The system's text size followed as it changes**, on Android, Windows and GNOME too, and a
-  size the user picks in the app kept apart from it.
+- **The system's text size followed as it changes**, on every system that has one (a Mac's 13
+  points, Android's 16 sp, the Linux desktops' fonts: docs/android-audit.md), and the user's own
+  step larger or smaller kept with it.
 - **More contrast** as a choice on every system: the look kept, its edges and words firmer --
   beside the system's own high contrast colors where the system has them.
 - **Secondary words that read** in every scheme, and **small words never under the least size**.

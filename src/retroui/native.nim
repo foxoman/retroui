@@ -902,9 +902,32 @@ type
     reduceMotion*: bool   ## less movement: no glides or animations
     highContrast*: bool   ## strong contrast
     reduceTransparency*: bool  ## nothing seen through bars and menus (`glassSolid`)
-    textScale*: float     ## text this much larger (1: as it is)
+    textScale*: float
+      ## the system's text size as the kit's text scale (1: the kit's own, 12 pixels a desktop,
+      ## 15 a phone): the size of the system's own apps' text over the kit's, as the person set
+      ## it -- iOS's body (17 at the standard size), Android's (16 sp at its font size), a Mac's
+      ## (13 points), GNOME's, KDE's, Xfce's or MATE's interface font times its scaling, Windows'
+      ## 9 points times its Text size (0.95)
 
 var prefsCache: tuple[at: float; v: SystemPrefs] = (-100.0, SystemPrefs(textScale: 1.0))
+
+proc fontSizeOf*(setting: string): float =
+  ## The size in points of a desktop's font setting -- GNOME's and MATE's "'Adwaita Sans 11'",
+  ## Xfce's "Sans 10", KDE's "Noto Sans,10,-1,5,400,..." --; 0 when there is none (0.95).
+  var s = setting.strip
+  if s.len >= 2 and s[0] in {'\'', '"'} and s[^1] == s[0]: s = s[1 .. ^2]
+  let comma = s.find(',')
+  let num = if comma >= 0: s[comma + 1 .. ^1].split(',')[0].strip
+            else: (let sp = s.rfind(' '); if sp >= 0: s[sp + 1 .. ^1] else: "")
+  result = try: parseFloat(num) except ValueError: 0.0
+  if result < 4 or result > 72: result = 0
+
+proc desktopFontScale*(points: float): float =
+  ## A Linux desktop's font of `points` (at 96 pixels an inch, as they are) as the kit's text
+  ## scale: over the kit's 12 pixels, a Windows desktop's 9 points -- GNOME's 11 points 1.22,
+  ## KDE's 10 1.11; 1 for no size (0.95).
+  if points <= 0: 1.0 else: points * 96 / 72 / 12
+
 
 proc contentSizeScale*(category: string): float =
   ## iOS's text size -- a `UIContentSizeCategory`, "UICTContentSizeCategoryL" -- as the kit's text
@@ -922,13 +945,40 @@ proc contentSizeScale*(category: string): float =
 when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm) or androidApp):
   var prefsAsk: Process
 
-proc prefsOfGnome(o: string): SystemPrefs =
-  ## (gsettings' three answers: animations, the text's scale, high contrast)
+  proc linuxDesktop(): string =
+    ## (the desktop the app runs on, as its session says: "gnome", "kde", "xfce", "mate"... or "")
+    let d = getEnv("XDG_CURRENT_DESKTOP").toLowerAscii
+    for (key, name) in [("kde", "kde"), ("xfce", "xfce"), ("mate", "mate"), ("cinnamon", "cinnamon"),
+                        ("gnome", "gnome"), ("unity", "gnome"), ("budgie", "gnome"),
+                        ("pantheon", "gnome")]:
+      if key in d: return name
+    ""
+
+  proc kdeFontScale(): float =
+    ## (KDE's interface font -- kdeglobals' [General] font, 10 points when not set -- as a scale)
+    let base = getEnv("XDG_CONFIG_HOME")
+    let file = (if base.len > 0: base else: getHomeDir() / ".config") / "kdeglobals"
+    var general = false
+    var points = 10.0
+    try:
+      for line in lines(file):
+        let l = line.strip
+        if l.startsWith("["): general = l == "[General]"
+        elif general and l.startsWith("font="):
+          let p = fontSizeOf(l[5 .. ^1])
+          if p > 0: points = p
+    except CatchableError: discard
+    desktopFontScale(points)
+
+proc prefsOfGnome*(o: string): SystemPrefs =
+  ## (gsettings' answers: animations, the text's scale, high contrast, then the desktop's
+  ## interface font -- its size times the scale, the text's size, 0.95)
   result.textScale = 1.0
   let l = o.splitLines
   if l.len >= 1: result.reduceMotion = l[0].strip == "false"
   if l.len >= 2: result.textScale = (try: clamp(parseFloat(l[1].strip), 0.5, 3.0) except ValueError: 1.0)
   if l.len >= 3: result.highContrast = l[2].strip == "true"
+  if l.len >= 4: result.textScale = clamp(result.textScale * desktopFontScale(fontSizeOf(l[3])), 0.5, 3.0)
 
 proc askedPrefs(): SystemPrefs =
   when defined(wasm):
@@ -982,6 +1032,10 @@ proc askedPrefs(): SystemPrefs =
             p.reduceMotion = objcSend(bool, ws, "accessibilityDisplayShouldReduceMotion")
             p.highContrast = objcSend(bool, ws, "accessibilityDisplayShouldIncreaseContrast")
             p.reduceTransparency = objcSend(bool, ws, "accessibilityDisplayShouldReduceTransparency")
+          # (a Mac's text: its system font's size, 13 points -- the kit's 12 a Windows desktop's,
+          # 0.95)
+          let size = objcSend(float64, objcClass("NSFont"), "systemFontSize")
+          if size >= 8 and size <= 40: p.textScale = size / 12
       elif androidApp:
         if javaAvailable():
           let a = javaStatic("org.retro.RetroSystem", "prefs", jactivity()).split(' ')
@@ -990,10 +1044,22 @@ proc askedPrefs(): SystemPrefs =
             p.highContrast = a[1] == "1"
             p.textScale = (try: clamp(parseFloat(a[2]), 0.5, 3.0) except ValueError: 1.0)
       else:
-        const keys = "gsettings get org.gnome.desktop.interface enable-animations; " &
-                     "gsettings get org.gnome.desktop.interface text-scaling-factor; " &
-                     "gsettings get org.gnome.desktop.a11y.interface high-contrast"
-        if findExe("gsettings").len == 0: discard
+        # (GNOME's settings, then the desktop's interface font -- GNOME's, MATE's, Xfce's; KDE's
+        # is read from its file --, each line there even when one is missing, 0.95)
+        let desk = linuxDesktop()
+        let fontKey = case desk
+          of "gnome": "gsettings get org.gnome.desktop.interface font-name"
+          of "cinnamon": "gsettings get org.cinnamon.desktop.interface font-name"
+          of "mate": "gsettings get org.mate.interface font-name"
+          of "xfce": "xfconf-query -c xsettings -p /Gtk/FontName"
+          else: "echo"
+        let scaleKey = if desk == "cinnamon": "org.cinnamon.desktop.interface" else: "org.gnome.desktop.interface"
+        let keys = "exec 2>/dev/null; " &
+                   "gsettings get org.gnome.desktop.interface enable-animations || echo; " &
+                   "gsettings get " & scaleKey & " text-scaling-factor || echo; " &
+                   "gsettings get org.gnome.desktop.a11y.interface high-contrast || echo; " &
+                   fontKey & " || echo"
+        if findExe("gsettings").len == 0 and findExe("xfconf-query").len == 0: discard
         elif prefsAsk != nil:
           # (asked before: taken when it has come)
           if prefsAsk.peekExitCode() == -1: return prefsCache.v
@@ -1003,10 +1069,11 @@ proc askedPrefs(): SystemPrefs =
           p = prefsOfGnome(o)
         elif prefsCache.at < 0:
           # (the first time: waited for, the app starts with them)
-          p = prefsOfGnome(execCmdEx("sh -c " & quoteShell(keys & " 2>/dev/null")).output)
+          p = prefsOfGnome(execCmdEx("sh -c " & quoteShell(keys)).output)
         else:
-          prefsAsk = startProcess("/bin/sh", args = ["-c", keys & " 2>/dev/null"])
+          prefsAsk = startProcess("/bin/sh", args = ["-c", keys])
           return prefsCache.v
+        if desk == "kde": p.textScale = clamp(p.textScale * kdeFontScale(), 0.5, 3.0)
     except CatchableError, Defect:
       discard
     prefsCache = (now, p)

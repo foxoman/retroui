@@ -592,8 +592,9 @@ Pick the chart by the question it answers (`chart` and its `ChartKind`):
 
 The kit's controls are read by screen readers (Narrator, VoiceOver, TalkBack, Orca: their names,
 roles and states), work by the keyboard alone, show where the focus is, and follow the system's
-settings: the text's size (`setTextScale`; iOS's, Android's, Windows' and GNOME's, followed as
-they change, a size the user picks in the app kept apart -- 0.95), less motion
+settings: the text's size (`setTextScale`; the system's on every system -- iOS's, Android's, a
+Mac's, Windows', GNOME's, KDE's, Xfce's, MATE's --, followed as they change, the user's own step
+larger or smaller kept with it -- 0.95), less motion
 (`smoothScrolling`), reduced transparency (`glassSolid`), dark or light (`systemColors`: on by
 default on phones and a Mac), and high contrast -- the High Contrast colors, white on black or
 black on white, while the system's setting is on, the user's own back once it is off

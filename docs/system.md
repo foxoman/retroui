@@ -77,7 +77,7 @@ what it needs (see "What the app declares").
 | `online` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `metered` | ✓ NetworkManager | ✓ *Windows 10 2004* | – | ✓ | – | ✓ *Data Saver, a phone's data* |
 | `systemWoke` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `systemPrefs` (less movement, contrast, text size) | ✓ GNOME | ✓ | ✓ | ✓ | ✓ | ✓ *(no text size)* |
+| `systemPrefs` (less movement, contrast, text size) | ✓ GNOME, KDE, Xfce, MATE *(text size)* | ✓ | ✓ | ✓ | ✓ | ✓ *(no text size)* |
 | `systemLanguage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `battery`, `batteryLevel` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ *(Chrome)* |
 | `systemDarkMode` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -332,8 +332,13 @@ if p.reduceMotion: animate = false
 `metered` is true on a phone's data, a hotspot or a network the user marked
 metered (Windows, NetworkManager, Android, a browser's Data Saver). The kit
 follows `systemPrefs` as an app starts: no glides when the user wants less
-movement, solid glass when less transparency, larger text when the system's
-is larger (the app's own Appearance settings come over them); and high
+movement, solid glass when less transparency, and the text at the system's
+size -- as big as the system's own apps' text at the size the person chose:
+iOS's body (17 points at the standard size), Android's (16 sp), a Mac's 13
+points, GNOME's, KDE's, Xfce's or MATE's interface font, Windows' 9 points
+times its Text size (`systemText`, 0.95; docs/android-audit.md has the table).
+In Appearance the user makes it larger or smaller from there, and that step is
+what is kept: the system's changes are followed with it. And high
 contrast -- the High Contrast colors, white on black or black on white, from
 the start and as the setting changes (`followSystemContrast`, false to keep
 the app's own; `contrastFollowed` says they are on). They are not kept as the

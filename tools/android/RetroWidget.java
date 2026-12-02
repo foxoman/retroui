@@ -81,6 +81,7 @@ public class RetroWidget extends AppWidgetProvider {
           Intent it = new Intent(launch);
           it.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
           it.putExtra(RetroActivity.ActionExtra, "widget\t" + bs[k]);
+          it.putExtra(RetroActivity.KeyExtra, RetroActivity.actionKey(c));
           v.setOnClickPendingIntent(b, PendingIntent.getActivity(c,
               ("widget\t" + bs[k]).hashCode() & 0x7fffffff, it, 0x04000000 | 0x08000000));
         } else {

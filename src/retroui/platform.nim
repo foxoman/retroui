@@ -25,9 +25,11 @@ proc isMobile*(): bool =
 type Settings* = OrderedTable[string, string]
 
 var systemText* = 100
-  ## The system's text size, percent, as the app last read it (`systemPrefs`; 100 where the
-  ## system has none): the text is that big until the user picks a size of the app's own
-  ## (`appearanceSettings`), which is kept apart -- the system's own changes followed (0.95).
+  ## The system's text size, percent, as the app last read it (`systemPrefs`: the size of the
+  ## system's own apps' text over the kit's -- 113 on an iPhone at its standard size, 107 on
+  ## Android, 108 on a Mac, 122 on GNOME --; 100 where the system has none): the text starts that
+  ## big, and the user makes it larger or smaller from there (`appearanceSettings`) -- that step
+  ## kept, `storeAppearance`, and the system's changes followed with it (0.95).
 
 proc settingsFiles(app: string): tuple[file, before: string] =
   ## Where `app`'s settings are kept, and where they were before ("": the
@@ -458,10 +460,11 @@ proc storeAppearance*(s: var Settings) =
     s["look.colors"] = $t
     s["look.scheme"] = builtinThemes[t].name      # (by its name too: 0.87)
   s["look.size"] = $uiScale()
-  # (the text's size kept only when the user chose one of the app's own: the system's is
-  # followed, as it changes -- 0.95)
-  if textScale() != systemText: s["look.text"] = $textScale()
-  else: s.del("look.text")
+  # (the text's size: how much larger or smaller than the system's the user made it -- the
+  # system's own followed as it changes, the user's step kept with it; 0.95)
+  s.del("look.text")
+  if textScale() != systemText: s["look.textstep"] = $(textScale() - systemText)
+  else: s.del("look.textstep")
   s["look.smooth"] = $smoothScrolling
   s["look.more"] = $moreContrast
   s["look.buttons"] = $captionButtons
@@ -505,7 +508,8 @@ proc restoreAppearance*(s: Settings) =
   themeFromEnv()
   # ($RETRO_SCALE, when set, wins over what was kept -- as $RETRO_THEME does)
   if s.hasKey("look.size") and not existsEnv("RETRO_SCALE"): setUiScale(s.getInt("look.size", 100))
-  if s.hasKey("look.text"): setTextScale(s.getInt("look.text", 100))
+  if s.hasKey("look.textstep"): setTextScale(systemText + s.getInt("look.textstep", 0))
+  elif s.getInt("look.text", 100) != 100: setTextScale(s.getInt("look.text", 100))  # (0.94's)
   if s.hasKey("look.smooth"): setSmoothScrolling(s.getBool("look.smooth", true))
   if s.hasKey("look.more"): moreContrast = s.getBool("look.more", false)
   case s.getOrDefault("look.buttons", "")
