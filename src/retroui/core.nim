@@ -997,10 +997,10 @@ proc fitMetrics() =
       Metrics(pad: dp(8), gap: dp(8), ctrlH: L + dp(16), editH: L + dp(14),
               itemH: L + dp(12), menuH: L + dp(14), sbW: dp(22))
     else:
-      # (a list's row 20 at 100 %: the least a pointer's target is on a desktop, Apple's -- 18
-      # before 0.95)
+      # (a list's row 20 at 100 % at the least, whatever the font's line: the least a pointer's
+      # target is on a desktop, Apple's -- 18 before 0.95)
       Metrics(pad: dp(8), gap: dp(6), ctrlH: L + dp(9), editH: L + dp(6),
-              itemH: L + dp(4), menuH: L + dp(6), sbW: dp(17))
+              itemH: max(L + dp(4), dp(20)), menuH: L + dp(6), sbW: dp(17))
   if ui.bare: m.pad = 0
   # (a size the app changed itself -- `ui.m.pad = 0` -- stays as it set it: a new window
   # size, a new text size give the others anew)
