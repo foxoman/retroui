@@ -69,7 +69,8 @@ block rightClickMoves:
   run(2)
   doAssert openA > 0 and openB == 0, "A's menu"
   openA = 0
-  rclick(b.x + 5, b.y + 5)
+  # (at B's foot: A's menu, opened under its corner, reaches over B's top in some fonts)
+  rclick(b.x + 5, b.y + b.h - 3)
   run(3)
   doAssert openB > 0, "one right click on B: A's menu closes, B's opens"
   doAssert openA == 0 or ui.popup != 0, "A's is gone"
