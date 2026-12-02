@@ -63,6 +63,17 @@ if [ $# -gt 0 ]; then
   tests="$*"
 else
   tests="$(tr '\n' ' ' < retroui.nimble | sed -n 's/.*task test,[^[]*\[\([^]]*\)\].*/\1/p' | tr -d '",') test_fontsoption-ui"
+  # (every test in the list: one left out was never run by CI -- 0.89's to 0.94's were not, until
+  # 0.95; test_uia is Windows' own, run there)
+  left=""
+  for f in tests/test_*.nim; do
+    t=$(basename "$f" .nim)
+    case " $tests test_uia " in *" $t "*) ;; *) left="$left $t" ;; esac
+  done
+  if [ -n "$left" ]; then
+    echo "not in retroui.nimble's test list (CI would never run them):$left"
+    exit 1
+  fi
 fi
 jobs=${RETRO_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)}
 repeat=${RETRO_REPEAT:-1}

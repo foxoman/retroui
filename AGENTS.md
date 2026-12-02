@@ -665,7 +665,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    `nimble test` (all must pass before a commit; `sh tests/runall.sh`,
    as many at once as there are cores, a log each in `build/tests`; a
    test named "flaky" failed with the others running: find why -- a
-   fixed port, a shared file, a timing -- rather than leave it). A
+   fixed port, a shared file, a timing -- rather than leave it). A new
+   test goes into `retroui.nimble`'s test list, or CI never runs it:
+   `tests/runall.sh` fails on a `tests/test_*.nim` left out of it
+   (`test_uia` alone, Windows' own). A
    change to the
    Android driver (`uirelays/drivers/android*`): `sh
    tests/android_mock/run.sh` too (the driver on a fake Android; a new

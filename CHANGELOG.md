@@ -105,6 +105,9 @@
     end of its shadow bytes; a speed check allows for their slowness.
   - What the fuzzers find is told in the log -- the Defect, the sanitizer's report, the input
     too slow -- as is where a 32-bit replay stopped.
+  - **Twelve tests CI never ran** -- 0.89's to 0.94's, the glass, an app's own drawing, the
+    Apple and Android audits', Gloss's feel, the system's text size -- are in its list now, and
+    a test left out of it fails the run.
 
 ## 0.94.0
 
