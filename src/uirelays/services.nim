@@ -5,6 +5,7 @@
 # platform does differently.
 
 import std/[os, strutils, times, exitprocs]
+import drivers/winimport   # (Windows' functions in the import table: winapi)
 import target
 when not defined(windows) and not androidApp and not defined(ios):
   import std/osproc
@@ -173,7 +174,7 @@ proc defaultDataDir(app: string): string =
 
 when defined(windows):
   proc shellExecuteW(hwnd: pointer; op, file, params, dir: WideCString;
-                     show: int32): int {.stdcall, dynlib: "shell32",
+                     show: int32): int {.stdcall, winapi: "shell32",
                      importc: "ShellExecuteW".}
 
 proc defaultOpenUrl(url: string): bool =
@@ -217,8 +218,8 @@ when defined(windows):
     d4: array[8, uint8]
   proc shGetKnownFolderPath(id: ptr KnownFolderId; flags: uint32; token: pointer;
                             path: ptr ptr UncheckedArray[uint16]): int32
-    {.stdcall, dynlib: "shell32", importc: "SHGetKnownFolderPath".}
-  proc coTaskMemFree(p: pointer) {.stdcall, dynlib: "ole32", importc: "CoTaskMemFree".}
+    {.stdcall, winapi: "shell32", importc: "SHGetKnownFolderPath".}
+  proc coTaskMemFree(p: pointer) {.stdcall, winapi: "ole32", importc: "CoTaskMemFree".}
 
   proc knownFolder(id: KnownFolderId): string =
     ## Where Windows has one of the user's folders (moved to another drive,
