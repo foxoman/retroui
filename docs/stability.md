@@ -43,6 +43,7 @@ their parameters in a minor version.
 | the Apple audit's parts: `secondaryText`, `goodInk`, `smallText`, `moreContrast`, `macTextKeys`, `macRoleOf`, `contentSizeScale`, `systemText` | new in 0.95: what they reach for (the schemes, the systems' settings, a Mac's menu) may grow |
 | the newer looks' parts for a control of your own: `liftedFace`, `focusHalo`, `softRoundRect`, `elevation`, `pressShape`, `pressLight`, `rimLight`, `motionFor`, `pillRadius`, `pictureEdge`, `MobileStyle`'s tokens | new in 0.93 and 0.94: they take more options as the looks grow; what they draw follows the looks |
 | `glue`, `gluemarks` and a Retro package's folders (`retroGlue`, `glueCall`, `onGlue`, `glueView`; Java's `RetroGlue.post`, `view`, `forget`; the page's `Retro.glue`) | new in 0.96: Retro packages may need more ways in (iOS's views); what is there keeps its shape, as packages are built against it |
+| `uirelays/drivers/winimport` (`winapi: "user32"`, in place of `dynlib` for Windows' functions) | new in 0.96.1: it keeps its shape; Windows' DLLs without an import library in MinGW stay `dynlib` |
 | `player`, the WASI and Player builds (`retrokit web --wasi`, `--player`, `retrokit play`) | new in 0.96: the imports a Player app may use grow with the page's |
 | the words that read and the system's sizes: `secondaryText`, `goodInk`, `smallText`, `moreContrast`, `macTextKeys`, `macRoleOf`, `contentSizeScale`, `systemText`, `fontSizeOf`, `desktopFontScale` | new in 0.95: their colors follow the schemes and the guidelines; a system's size is read where more systems say it |
 

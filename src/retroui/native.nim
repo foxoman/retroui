@@ -33,6 +33,7 @@
 ##     echo windowsDocumentsFolder()
 
 import std/[os, strutils, dynlib, times]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services
 when defined(macosx) or defined(ios):
@@ -426,20 +427,20 @@ when defined(windows):
       size, major, minor, build, platform: uint32
       csd: array[128, uint16]
 
-  proc MessageBeep(kind: uint32): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetUserNameW(buf: pointer; n: ptr uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
-  proc GetComputerNameW(buf: pointer; n: ptr uint32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetSystemPowerStatus(s: ptr PowerStatus): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc SetThreadExecutionState(flags: uint32): uint32 {.stdcall, dynlib: "kernel32", importc.}
+  proc MessageBeep(kind: uint32): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetUserNameW(buf: pointer; n: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
+  proc GetComputerNameW(buf: pointer; n: ptr uint32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetSystemPowerStatus(s: ptr PowerStatus): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc SetThreadExecutionState(flags: uint32): uint32 {.stdcall, winapi: "kernel32", importc.}
   proc SHGetKnownFolderPath(id: ptr WinGuid; flags: uint32; token: pointer;
-                            path: ptr pointer): int32 {.stdcall, dynlib: "shell32", importc.}
-  proc CoTaskMemFree(p: pointer) {.stdcall, dynlib: "ole32", importc.}
-  proc CoInitializeEx(r: pointer; model: uint32): int32 {.stdcall, dynlib: "ole32", importc.}
+                            path: ptr pointer): int32 {.stdcall, winapi: "shell32", importc.}
+  proc CoTaskMemFree(p: pointer) {.stdcall, winapi: "ole32", importc.}
+  proc CoInitializeEx(r: pointer; model: uint32): int32 {.stdcall, winapi: "ole32", importc.}
   proc CoCreateInstance(clsid: ptr WinGuid; outer: pointer; ctx: uint32; iid: ptr WinGuid;
-                        obj: ptr pointer): int32 {.stdcall, dynlib: "ole32", importc.}
+                        obj: ptr pointer): int32 {.stdcall, winapi: "ole32", importc.}
   proc RegGetValueW(key: uint; subKey, value: WideCString; flags: uint32; kind: pointer;
-                    data: pointer; size: ptr uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
-  proc GetActiveWindow(): pointer {.stdcall, dynlib: "user32", importc.}
+                    data: pointer; size: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
+  proc GetActiveWindow(): pointer {.stdcall, winapi: "user32", importc.}
 
   proc wideText(buf: openArray[uint16]): string =
     ## A NUL-terminated UTF-16 buffer as UTF-8.
@@ -998,7 +999,7 @@ proc askedPrefs(): SystemPrefs =
           size, flags: uint32
           scheme: pointer
         proc SystemParametersInfoW(action, uParam: uint32; pv: pointer; winIni: uint32): int32
-          {.stdcall, dynlib: "user32", importc.}
+          {.stdcall, winapi: "user32", importc.}
         var anim: int32 = 1
         if SystemParametersInfoW(0x1042, 0, addr anim, 0) != 0: p.reduceMotion = anim == 0
         var tr: uint32

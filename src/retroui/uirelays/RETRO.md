@@ -54,6 +54,12 @@ is in `docs/uirelays-pr.md`.
   frame (no wait for the GPU each frame).
 - `drivers/uikit_driver.nim`, `drivers/uikit_backend.m` -- iOS with UIKit.
 - `drivers/surface_driver.nim` -- the relays both phone drivers share.
+- `drivers/winimport.nim` -- `winapi: "user32"`, in place of `dynlib`: a
+  Windows function in the program's import table, called through its slot
+  there as a C program calls it, not looked up by name as the program
+  starts (LoadLibrary and GetProcAddress: a loader's way, which virus
+  scanners hold against a program); 64-bit Windows (32-bit: `dynlib`). The
+  WinAPI driver and `services.nim` declare Windows' functions with it.
 - `services.nim` -- `systemRelays`: data folder, links, files, places,
   storage access, photo decoding, `systemCall`.
 - `target.nim` -- `androidApp` (an APK: the NativeActivity driver) and

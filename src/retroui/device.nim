@@ -18,6 +18,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, math, atomics]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 when not compileOption("threads") or defined(ios):
   import std/times     # (epochTime: the inbox looked at without a watcher, a shake)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
@@ -81,13 +82,13 @@ const TokenMark = "\x01xdg-activation:"  # (what a hand-over that is a token sta
 # ---- the window brought forward -------------------------------------------------------------------
 
 when defined(windows):
-  proc EnumWindows(cb: proc (h: pointer; lp: int): int32 {.stdcall.}; lp: int): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetWindowThreadProcessId(h: pointer; pid: ptr uint32): uint32 {.stdcall, dynlib: "user32", importc.}
-  proc IsWindowVisible(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc IsIconic(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc ShowWindow(h: pointer; cmd: int32): int32 {.stdcall, dynlib: "user32", importc.}
-  proc SetForegroundWindow(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc AllowSetForegroundWindow(pid: uint32): int32 {.stdcall, dynlib: "user32", importc.}
+  proc EnumWindows(cb: proc (h: pointer; lp: int): int32 {.stdcall.}; lp: int): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetWindowThreadProcessId(h: pointer; pid: ptr uint32): uint32 {.stdcall, winapi: "user32", importc.}
+  proc IsWindowVisible(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc IsIconic(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc ShowWindow(h: pointer; cmd: int32): int32 {.stdcall, winapi: "user32", importc.}
+  proc SetForegroundWindow(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc AllowSetForegroundWindow(pid: uint32): int32 {.stdcall, winapi: "user32", importc.}
   var ownWindows: seq[pointer]
   proc collect(h: pointer; lp: int): int32 {.stdcall.} =
     var pid: uint32

@@ -14,6 +14,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 when defined(windows):
   import std/[strutils, widestrs, dynlib]
 
@@ -71,12 +72,12 @@ when defined(windows):
       o, addr g, addr r)) and r != nil
 
   proc CoInitializeEx(reserved: pointer; coInit: uint32): HRESULT
-    {.stdcall, dynlib: "ole32", importc.}
+    {.stdcall, winapi: "ole32", importc.}
   proc CoCreateInstance(clsid: ptr Guid; outer: pointer; ctx: uint32; iid: ptr Guid;
-                        o: ptr Com): HRESULT {.stdcall, dynlib: "ole32", importc.}
-  proc CoTaskMemFree(p: pointer) {.stdcall, dynlib: "ole32", importc.}
-  proc SysAllocString(s: WideCString): pointer {.stdcall, dynlib: "oleaut32", importc.}
-  proc SysFreeString(s: pointer) {.stdcall, dynlib: "oleaut32", importc.}
+                        o: ptr Com): HRESULT {.stdcall, winapi: "ole32", importc.}
+  proc CoTaskMemFree(p: pointer) {.stdcall, winapi: "ole32", importc.}
+  proc SysAllocString(s: WideCString): pointer {.stdcall, winapi: "oleaut32", importc.}
+  proc SysFreeString(s: pointer) {.stdcall, winapi: "oleaut32", importc.}
 
   var comReady {.threadvar.}: bool
 

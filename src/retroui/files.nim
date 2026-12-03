@@ -18,6 +18,7 @@
 ## ```
 
 import std/[os, times, strutils, algorithm, monotimes]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import gfx, icons, business, zip, tar, docfs, core, digest
 import std/tables
 when compileOption("threads") and not defined(wasm):
@@ -68,13 +69,13 @@ type
 
 when defined(windows):
   proc getFileAttributesW(path: WideCString): uint32
-    {.stdcall, dynlib: "kernel32", importc: "GetFileAttributesW".}
+    {.stdcall, winapi: "kernel32", importc: "GetFileAttributesW".}
   type WinFileData = object
     attrs: uint32
     created, accessed, written: array[2, uint32]     # (FILETIME: its low half, its high half)
     sizeHigh, sizeLow: uint32
   proc getFileAttributesExW(path: WideCString; level: int32; data: ptr WinFileData): int32
-    {.stdcall, dynlib: "kernel32", importc: "GetFileAttributesExW".}
+    {.stdcall, winapi: "kernel32", importc: "GetFileAttributesExW".}
   const
     WinNone = 0xFFFFFFFF'u32
     WinReadOnly = 0x1'u32
@@ -873,7 +874,7 @@ proc diskSpace*(path: string): tuple[free, total: int64] =
   ## Free and total bytes of the disk that holds `path` (0, 0 if unknown).
   when defined(windows):
     proc getDiskFreeSpaceExW(dir: WideCString; avail, total, free: ptr int64): int32
-      {.stdcall, dynlib: "kernel32", importc: "GetDiskFreeSpaceExW".}
+      {.stdcall, winapi: "kernel32", importc: "GetDiskFreeSpaceExW".}
     var a, t, f: int64
     if getDiskFreeSpaceExW(newWideCString(path), addr a, addr t, addr f) != 0:
       result = (a, t)
@@ -986,7 +987,7 @@ proc moveToTrash*(path: string): string =
       hNameMappings: pointer
       lpszProgressTitle: pointer
     proc shFileOperationW(op: ptr SHFILEOPSTRUCTW): int32
-      {.stdcall, dynlib: "shell32", importc: "SHFileOperationW".}
+      {.stdcall, winapi: "shell32", importc: "SHFileOperationW".}
     let w = newWideCString(absolutePath(path) & "\0")   # (a list: two NULs)
     var op = SHFILEOPSTRUCTW(wFunc: 3,                    # FO_DELETE
                              fFlags: 0x40 or 0x10 or 0x4 or 0x400)

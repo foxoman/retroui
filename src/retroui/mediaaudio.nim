@@ -14,6 +14,7 @@
 ## ```
 
 import std/[locks, math, hashes]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when (defined(linux) and not androidApp) or defined(macosx) or defined(ios):
   import std/dynlib       # (PulseAudio or ALSA; AudioToolbox)
@@ -446,13 +447,13 @@ elif defined(windows):
       lpNext: pointer
       reserved: uint
   proc waveOutOpen(h: ptr pointer; dev: uint32; fmt: ptr WaveFormatEx; cb, inst: uint;
-                   flags: uint32): uint32 {.stdcall, dynlib: "winmm", importc.}
-  proc waveOutPrepareHeader(h: pointer; hdr: ptr WaveHdr; size: uint32): uint32 {.stdcall, dynlib: "winmm", importc.}
-  proc waveOutUnprepareHeader(h: pointer; hdr: ptr WaveHdr; size: uint32): uint32 {.stdcall, dynlib: "winmm", importc.}
-  proc waveOutWrite(h: pointer; hdr: ptr WaveHdr; size: uint32): uint32 {.stdcall, dynlib: "winmm", importc.}
-  proc waveOutReset(h: pointer): uint32 {.stdcall, dynlib: "winmm", importc.}
-  proc waveOutClose(h: pointer): uint32 {.stdcall, dynlib: "winmm", importc.}
-  proc sleepMs(ms: uint32) {.stdcall, dynlib: "kernel32", importc: "Sleep".}
+                   flags: uint32): uint32 {.stdcall, winapi: "winmm", importc.}
+  proc waveOutPrepareHeader(h: pointer; hdr: ptr WaveHdr; size: uint32): uint32 {.stdcall, winapi: "winmm", importc.}
+  proc waveOutUnprepareHeader(h: pointer; hdr: ptr WaveHdr; size: uint32): uint32 {.stdcall, winapi: "winmm", importc.}
+  proc waveOutWrite(h: pointer; hdr: ptr WaveHdr; size: uint32): uint32 {.stdcall, winapi: "winmm", importc.}
+  proc waveOutReset(h: pointer): uint32 {.stdcall, winapi: "winmm", importc.}
+  proc waveOutClose(h: pointer): uint32 {.stdcall, winapi: "winmm", importc.}
+  proc sleepMs(ms: uint32) {.stdcall, winapi: "kernel32", importc: "Sleep".}
   const NBuf = 4
   type WaveRing = object
     hdrs: array[NBuf, WaveHdr]

@@ -1201,6 +1201,19 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   is a window that does not answer (Windows' hang report, Android's "not
   responding"). `downloadFile` does so; a blocking call into the system
   (Android's Java part) is made from a thread of its own meanwhile.
+- **Windows' functions with `winapi`, never `dynlib`** (0.96.1, issue
+  #11): `proc GetKeyState(k: int32): int16 {.stdcall, winapi: "user32",
+  importc.}` (`uirelays/drivers/winimport`) puts it in the program's import
+  table; `dynlib` looks it up by name as the program starts -- a nearly
+  empty import table and Windows' names as text, a loader's shape, which
+  antivirus programs called Cobalt Strike. `dynlib` stays for a DLL without
+  an import library in MinGW (`combase`'s WinRT), and a function only newer
+  Windows has is looked up where it is used (LoadLibrary, GetProcAddress).
+  No SuspendThread, GetThreadContext, ReadProcessMemory, GetAsyncKeyState,
+  SetWindowsHookEx in what every app has (`hangwatch`'s stack reading is
+  `-d:retroHangStacks`), and nothing appended after a program's end.
+  `tests/test_winimports.nim` and `tools/winimports.py --check` (the CI's
+  and the release's Windows builds) hold it.
 - **No console program on Windows for the kit's own work:** a program
   started there opens a window of its own (curl did, for every download).
   Use Windows' own API (WinHTTP: `httpRequest`, `winDownload`), and where a

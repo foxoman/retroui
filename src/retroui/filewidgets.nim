@@ -27,6 +27,7 @@
 ##     if ev.activated and ev.item.isDir: folder.open(ev.item.path)
 
 import std/[os, strutils, times, tables, sets, algorithm, monotimes, sequtils]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, core, widgets, business, extras, nerdicons, pixelicons, platform, files,
        imaging, background, textfile, docfs, memwatch, apkinfo
@@ -2110,7 +2111,7 @@ proc forgetFolderTree*() =
   forgetLater(akHasFolders)
 
 when defined(windows):
-  proc logicalDrives(): uint32 {.stdcall, dynlib: "kernel32", importc: "GetLogicalDrives".}
+  proc logicalDrives(): uint32 {.stdcall, winapi: "kernel32", importc: "GetLogicalDrives".}
 
   proc drivePlaces(): seq[tuple[name, path: string]] =
     ## (the drives there are, by their letters: asked of Windows' own list,

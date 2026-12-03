@@ -23,6 +23,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/locks
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core
 
 type
@@ -117,28 +118,28 @@ when defined(windows):
       biXPelsPerMeter, biYPelsPerMeter: int32
       biClrUsed, biClrImportant: uint32
 
-  proc Shell_NotifyIconW(msg: uint32; data: ptr NotifyIconData): int32 {.stdcall, dynlib: "shell32", importc.}
-  proc RegisterClassExW(wc: ptr WndClassEx): uint16 {.stdcall, dynlib: "user32", importc.}
+  proc Shell_NotifyIconW(msg: uint32; data: ptr NotifyIconData): int32 {.stdcall, winapi: "shell32", importc.}
+  proc RegisterClassExW(wc: ptr WndClassEx): uint16 {.stdcall, winapi: "user32", importc.}
   proc CreateWindowExW(ex: uint32; cls, name: pointer; style: uint32; x, y, w, h: int32;
-                       parent, menu, inst, param: pointer): pointer {.stdcall, dynlib: "user32", importc.}
-  proc DefWindowProcW(h: pointer; msg: uint32; wp: uint; lp: int): int {.stdcall, dynlib: "user32", importc.}
-  proc GetMessageW(m: ptr WinMsg; h: pointer; lo, hi: uint32): int32 {.stdcall, dynlib: "user32", importc.}
-  proc TranslateMessage(m: ptr WinMsg): int32 {.stdcall, dynlib: "user32", importc.}
-  proc DispatchMessageW(m: ptr WinMsg): int {.stdcall, dynlib: "user32", importc.}
-  proc PostMessageW(h: pointer; msg: uint32; wp: uint; lp: int): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetModuleHandleW(name: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc CreatePopupMenu(): pointer {.stdcall, dynlib: "user32", importc.}
-  proc AppendMenuW(m: pointer; flags: uint32; id: uint; text: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc TrackPopupMenu(m: pointer; flags: uint32; x, y, r: int32; h: pointer; rc: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc DestroyMenu(m: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetCursorPos(p: ptr WinPoint): int32 {.stdcall, dynlib: "user32", importc.}
-  proc SetForegroundWindow(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc CreateIconIndirect(ii: ptr IconInfo): pointer {.stdcall, dynlib: "user32", importc.}
-  proc DestroyIcon(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc CreateBitmap(w, h: int32; planes, bits: uint32; data: pointer): pointer {.stdcall, dynlib: "gdi32", importc.}
+                       parent, menu, inst, param: pointer): pointer {.stdcall, winapi: "user32", importc.}
+  proc DefWindowProcW(h: pointer; msg: uint32; wp: uint; lp: int): int {.stdcall, winapi: "user32", importc.}
+  proc GetMessageW(m: ptr WinMsg; h: pointer; lo, hi: uint32): int32 {.stdcall, winapi: "user32", importc.}
+  proc TranslateMessage(m: ptr WinMsg): int32 {.stdcall, winapi: "user32", importc.}
+  proc DispatchMessageW(m: ptr WinMsg): int {.stdcall, winapi: "user32", importc.}
+  proc PostMessageW(h: pointer; msg: uint32; wp: uint; lp: int): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetModuleHandleW(name: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc CreatePopupMenu(): pointer {.stdcall, winapi: "user32", importc.}
+  proc AppendMenuW(m: pointer; flags: uint32; id: uint; text: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc TrackPopupMenu(m: pointer; flags: uint32; x, y, r: int32; h: pointer; rc: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc DestroyMenu(m: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetCursorPos(p: ptr WinPoint): int32 {.stdcall, winapi: "user32", importc.}
+  proc SetForegroundWindow(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc CreateIconIndirect(ii: ptr IconInfo): pointer {.stdcall, winapi: "user32", importc.}
+  proc DestroyIcon(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc CreateBitmap(w, h: int32; planes, bits: uint32; data: pointer): pointer {.stdcall, winapi: "gdi32", importc.}
   proc CreateDIBSection(dc: pointer; bi: ptr BitmapInfoHeader; usage: uint32; bits: ptr pointer;
-                        sec: pointer; off: uint32): pointer {.stdcall, dynlib: "gdi32", importc.}
-  proc DeleteObject(o: pointer): int32 {.stdcall, dynlib: "gdi32", importc.}
+                        sec: pointer; off: uint32): pointer {.stdcall, winapi: "gdi32", importc.}
+  proc DeleteObject(o: pointer): int32 {.stdcall, winapi: "gdi32", importc.}
 
   const
     WmApp = 0x8000'u32

@@ -23,6 +23,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, osproc, times]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/[target, services]
 when defined(linux) and not androidApp: import std/uri
 import core
@@ -49,7 +50,7 @@ proc runQuiet(exe: string; args: openArray[string]) =
 
 when defined(windows):
   proc shChangeNotify(ev: int32; flags: uint32; a, b: pointer)
-    {.stdcall, dynlib: "shell32", importc: "SHChangeNotify".}
+    {.stdcall, winapi: "shell32", importc: "SHChangeNotify".}
 
 proc canFileTypes*(): bool =
   ## The app can make itself the opener of its kinds of file here (`registerFileTypes`).
@@ -126,7 +127,7 @@ proc openedFiles*(): seq[string] =
 
 when defined(windows):
   proc shAddToRecentDocs(flags: uint32; pv: WideCString)
-    {.stdcall, dynlib: "shell32", importc: "SHAddToRecentDocs".}
+    {.stdcall, winapi: "shell32", importc: "SHAddToRecentDocs".}
 
 proc recentPath(): string = dataDir(getAppFilename().splitFile.name) / "recent.txt"
 
@@ -278,9 +279,9 @@ when defined(windows):
     IidPropStore = jg(0x886D8EEB'u32, 0x8CF2, 0x4446, [0x8D'u8, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99])
     KeyTitle = PropKey(fmtid: jg(0xF29F85E0'u32, 0x4FF9, 0x1068, [0xAB'u8, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9]),
                        pid: 2)
-  proc jCoInit(r: pointer; f: uint32): int32 {.stdcall, dynlib: "ole32", importc: "CoInitializeEx".}
+  proc jCoInit(r: pointer; f: uint32): int32 {.stdcall, winapi: "ole32", importc: "CoInitializeEx".}
   proc jCreate(c: ptr JGuid; o: pointer; ctx: uint32; i: ptr JGuid; r: ptr pointer): int32
-    {.stdcall, dynlib: "ole32", importc: "CoCreateInstance".}
+    {.stdcall, winapi: "ole32", importc: "CoCreateInstance".}
   template jcall(o: JObj; i: int; T: typedesc): untyped = cast[T](o.vt[i])
   proc jrelease(o: JObj) =
     if o != nil: discard jcall(o, 2, proc (s: JObj): uint32 {.stdcall.})(o)
@@ -393,7 +394,7 @@ when defined(windows):
     acLine, batteryFlag, percent, saver: uint8
     lifeTime, fullLifeTime: uint32
   proc getSystemPowerStatus3(s: ptr PowerStatus3): int32
-    {.stdcall, dynlib: "kernel32", importc: "GetSystemPowerStatus".}
+    {.stdcall, winapi: "kernel32", importc: "GetSystemPowerStatus".}
 
 var batCache: tuple[at: float; v: bool] = (-100.0, false)
 

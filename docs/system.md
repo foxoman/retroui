@@ -448,9 +448,10 @@ a thread of its own (a piece a frame on the web).
 
 On Windows every app has a watch on its own window (`retroui/hangwatch`,
 nothing to call): when the window has not taken its messages for five
-seconds -- Windows would write "Not responding" on it -- the procs its
-thread is in go to the fault log, the innermost first, and the next
-start's Report a Problem box (`problemBox`) shows them:
+seconds -- Windows would write "Not responding" on it -- the fault log
+says so, and the next start's Report a Problem box (`problemBox`) shows
+it. Built with `-d:retroHangStacks` (`RETRO_HANG_STACKS=1 nimble exe`), the
+procs its thread is in are in it too, the innermost first:
 
 ```
 --- the window did not answer for 5 seconds: its thread was in
@@ -460,8 +461,13 @@ start's Report a Problem box (`problemBox`) shows them:
   folderNode@filewidgets  (RetroFiles.exe+24e41b)
 ```
 
-The names come from the table of the program's procs that `nimble exe`
-puts at the program's end (tools/winsym.py). What such a report names is
+The names come from the table of the program's procs that
+`RETRO_HANG_STACKS=1 nimble exe` puts at the program's end (tools/winsym.py).
+It is off by default (0.96.1): reading another thread's stack means holding
+it still and reading its memory (SuspendThread, GetThreadContext,
+ReadProcessMemory), and a table packed after a program's end is how a
+dropper carries what it drops -- virus scanners judge a program by both
+(BUILDING.md, "Windows: an antivirus says the program is a virus"). What such a report names is
 what to move off the window's thread: a disk asked (`later`, `askNow` of
 `retroui/background`), a long piece of work (`retroui/jobs`, `busy`).
 

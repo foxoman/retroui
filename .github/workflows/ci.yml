@@ -173,8 +173,8 @@ jobs:
     # clang as the release builds it, every module optimized with the others
     # by LLVM (ThinLTO; RetroAtelier-windows; zig 0.15: 0.16 and 0.17 cannot
     # link a Windows program optimized so), and with MinGW's GCC
-    # (RetroAtelier-windows-gcc: for Windows before 10, and a table of the
-    # program's procs)
+    # (RetroAtelier-windows-gcc: for Windows before 10); both read for what a
+    # virus scanner sees in them (tools/winimports.py, issue #11)
     strategy:
       fail-fast: false
       matrix:
@@ -203,6 +203,8 @@ jobs:
         run: pip install ziglang==0.15.2
       - name: Retro Atelier for Windows
         run: RETRO_WINCC=${{ matrix.cc }} RETRO_APP=photo nimble exe -y
+      - name: What a virus scanner sees in it (issue #11)
+        run: for f in build/win/*.exe; do python3 tools/winimports.py --check "$f"; done
       - uses: actions/upload-artifact@v6
         with:
           name: RetroAtelier-windows${{ matrix.cc == 'gcc' && '-gcc' || '' }}

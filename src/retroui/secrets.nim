@@ -28,6 +28,7 @@
 ## Safe on any thread.
 
 import std/[os, strutils, locks]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services, sha2
 when defined(windows):
@@ -117,11 +118,11 @@ when defined(windows):
 
   proc CryptProtectData(input: ptr DataBlob; descr: WideCString; entropy: ptr DataBlob;
                         reserved, prompt: pointer; flags: uint32; output: ptr DataBlob): int32 {.
-                        stdcall, dynlib: "crypt32.dll", importc.}
+                        stdcall, winapi: "crypt32.dll", importc.}
   proc CryptUnprotectData(input: ptr DataBlob; descr: pointer; entropy: ptr DataBlob;
                           reserved, prompt: pointer; flags: uint32; output: ptr DataBlob): int32 {.
-                          stdcall, dynlib: "crypt32.dll", importc.}
-  proc LocalFree(p: pointer): pointer {.stdcall, dynlib: "kernel32.dll", importc.}
+                          stdcall, winapi: "crypt32.dll", importc.}
+  proc LocalFree(p: pointer): pointer {.stdcall, winapi: "kernel32.dll", importc.}
 
   const uiForbidden = 1'u32
 

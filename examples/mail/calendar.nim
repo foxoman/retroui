@@ -14,6 +14,7 @@
 
 import std/[json, strutils, times, os, sysrand, tables, algorithm]
 import retroui/[http, mime]
+import retroui/uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import api, store, ical
 
 type
@@ -54,7 +55,7 @@ when defined(windows):
     keyName: array[128, uint16]
     dynamicDisabled: uint8
   proc getDynamicTimeZoneInformation(z: ptr DynZone): uint32
-    {.stdcall, dynlib: "kernel32", importc: "GetDynamicTimeZoneInformation".}
+    {.stdcall, winapi: "kernel32", importc: "GetDynamicTimeZoneInformation".}
 elif defined(android):
   proc systemPropertyGet(name, value: cstring): cint
     {.importc: "__system_property_get", header: "<sys/system_properties.h>".}

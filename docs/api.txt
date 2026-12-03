@@ -7767,6 +7767,9 @@ module retroui/uirelays/drivers/wayland_driver
   proc wlAvailable(): bool
   proc wlWake()
 
+module retroui/uirelays/drivers/winimport
+  macro winapi(lib: static[string]; def: untyped): untyped
+
 module retroui/uirelays/drivers/wlwire
   proc arr(m: var WlMsg): string
   proc close(c: WlConn)

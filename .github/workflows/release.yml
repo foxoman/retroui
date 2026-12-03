@@ -121,6 +121,10 @@ jobs:
         run: pip install ziglang==0.15.2 || sh tools/apt.sh mingw-w64
       - name: Windows program
         run: RETRO_APP=${{ matrix.app }} nimble exe -y
+      - name: What a virus scanner sees in it (issue #11)
+        # (its Windows functions in its import table, nothing that takes a
+        # thread or logs keys, nothing after its end: tools/winimports.py)
+        run: for f in build/win/*.exe; do python3 tools/winimports.py --check "$f"; done
       - name: Signed, when the secrets hold a code signing certificate
         # (Authenticode, by retrokit, with a time stamp: Windows and the
         # antivirus programs trust a signed program -- an unsigned Nim

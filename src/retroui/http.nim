@@ -30,6 +30,7 @@
 ## to connect, or for the next bytes -- not the length of a whole download.
 
 import std/[strutils, uri]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when defined(windows):
   import std/[locks, widestrs, os, atomics, monotimes, times]
@@ -165,33 +166,33 @@ when defined(windows):
   type HInternet = pointer
 
   proc WinHttpOpen(agent: WideCString; access: uint32; proxy, bypass: WideCString;
-                   flags: uint32): HInternet {.stdcall, dynlib: "winhttp.dll", importc.}
+                   flags: uint32): HInternet {.stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpConnect(s: HInternet; server: WideCString; port: uint16;
-                      reserved: uint32): HInternet {.stdcall, dynlib: "winhttp.dll", importc.}
+                      reserved: uint32): HInternet {.stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpOpenRequest(c: HInternet; verb, obj, version, referrer: WideCString;
                           accept: pointer; flags: uint32): HInternet {.
-                          stdcall, dynlib: "winhttp.dll", importc.}
+                          stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpSetTimeouts(h: HInternet; resolve, connect, send, receive: int32): int32 {.
-                          stdcall, dynlib: "winhttp.dll", importc.}
+                          stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpSetOption(h: HInternet; option: uint32; buf: pointer; len: uint32): int32 {.
-                        stdcall, dynlib: "winhttp.dll", importc.}
+                        stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpAddRequestHeaders(h: HInternet; headers: WideCString; len: uint32;
-                                modifiers: uint32): int32 {.stdcall, dynlib: "winhttp.dll", importc.}
+                                modifiers: uint32): int32 {.stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpSendRequest(h: HInternet; headers: WideCString; headersLen: uint32;
                           data: pointer; dataLen, totalLen: uint32; context: uint): int32 {.
-                          stdcall, dynlib: "winhttp.dll", importc.}
+                          stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpReceiveResponse(h: HInternet; reserved: pointer): int32 {.
-                              stdcall, dynlib: "winhttp.dll", importc.}
+                              stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpQueryHeaders(h: HInternet; level: uint32; name: WideCString; buf: pointer;
                            len: ptr uint32; index: ptr uint32): int32 {.
-                           stdcall, dynlib: "winhttp.dll", importc.}
+                           stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpReadData(h: HInternet; buf: pointer; toRead: uint32; read: ptr uint32): int32 {.
-                       stdcall, dynlib: "winhttp.dll", importc.}
-  proc WinHttpCloseHandle(h: HInternet): int32 {.stdcall, dynlib: "winhttp.dll", importc.}
-  proc GetLastError(): uint32 {.stdcall, dynlib: "kernel32.dll", importc.}
-  proc GetModuleHandleW(name: WideCString): pointer {.stdcall, dynlib: "kernel32.dll", importc.}
+                       stdcall, winapi: "winhttp.dll", importc.}
+  proc WinHttpCloseHandle(h: HInternet): int32 {.stdcall, winapi: "winhttp.dll", importc.}
+  proc GetLastError(): uint32 {.stdcall, winapi: "kernel32.dll", importc.}
+  proc GetModuleHandleW(name: WideCString): pointer {.stdcall, winapi: "kernel32.dll", importc.}
   proc FormatMessageW(flags: uint32; source: pointer; id, lang: uint32; buf: pointer;
-                      size: uint32; args: pointer): uint32 {.stdcall, dynlib: "kernel32.dll", importc.}
+                      size: uint32; args: pointer): uint32 {.stdcall, winapi: "kernel32.dll", importc.}
 
   const
     accessAutomatic = 4'u32           # WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY (8.1 and newer)

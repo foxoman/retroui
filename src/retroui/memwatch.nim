@@ -44,6 +44,7 @@
 ##     if level == mpCritical: myCache.clear() else: myCache.trimHalf())
 
 import std/[strutils, monotimes, times, envvars]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core
 from typeset import userFontBytes
 
@@ -96,11 +97,11 @@ when defined(windows):
       cb, pageFaultCount: uint32
       peakWorkingSetSize, workingSetSize, quotaPeakPagedPoolUsage, quotaPagedPoolUsage,
         quotaPeakNonPagedPoolUsage, quotaNonPagedPoolUsage, pagefileUsage, peakPagefileUsage: uint
-  proc globalMemoryStatusEx(p: ptr MemStatusEx): int32 {.stdcall, dynlib: "kernel32",
+  proc globalMemoryStatusEx(p: ptr MemStatusEx): int32 {.stdcall, winapi: "kernel32",
     importc: "GlobalMemoryStatusEx".}
-  proc getCurrentProcess(): int {.stdcall, dynlib: "kernel32", importc: "GetCurrentProcess".}
+  proc getCurrentProcess(): int {.stdcall, winapi: "kernel32", importc: "GetCurrentProcess".}
   proc k32GetProcessMemoryInfo(h: int; p: ptr ProcessCounters; cb: uint32): int32 {.stdcall,
-    dynlib: "kernel32", importc: "K32GetProcessMemoryInfo".}
+    winapi: "kernel32", importc: "K32GetProcessMemoryInfo".}
 elif defined(macosx) or defined(ios):
   proc sysctlbyname(name: cstring; oldp: pointer; oldlenp: ptr csize_t; newp: pointer;
                     newlen: csize_t): cint {.importc, header: "<sys/sysctl.h>".}

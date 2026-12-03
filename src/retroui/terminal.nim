@@ -24,6 +24,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[deques, strutils, os, uri, monotimes, times, tables, base64, sequtils]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 from std/unicode import Rune, toUtf8, runeLen
 import core, widgets, codec, imaging
 from typeset import bidiInfo, visualOrderOf
@@ -67,26 +68,26 @@ when defined(windows):
     CreatePcProc = proc (size: Coord; hin, hout: pointer; flags: int32; pc: ptr pointer): int32 {.stdcall, gcsafe.}
     ResizePcProc = proc (pc: pointer; size: Coord): int32 {.stdcall, gcsafe.}
     ClosePcProc = proc (pc: pointer) {.stdcall, gcsafe.}
-  proc CreatePipe(r, w: ptr pointer; sa: pointer; size: int32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc CloseHandle(h: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
+  proc CreatePipe(r, w: ptr pointer; sa: pointer; size: int32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc CloseHandle(h: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
   proc ReadFile(h: pointer; buf: pointer; n: int32; got: ptr int32; ov: pointer): int32 {.
-    stdcall, dynlib: "kernel32", importc.}
+    stdcall, winapi: "kernel32", importc.}
   proc WriteFile(h: pointer; buf: pointer; n: int32; put: ptr int32; ov: pointer): int32 {.
-    stdcall, dynlib: "kernel32", importc.}
+    stdcall, winapi: "kernel32", importc.}
   proc PeekNamedPipe(h: pointer; buf: pointer; n: int32; got, avail, left: ptr int32): int32 {.
-    stdcall, dynlib: "kernel32", importc.}
+    stdcall, winapi: "kernel32", importc.}
   proc InitializeProcThreadAttributeList(list: pointer; count, flags: int32; size: ptr csize_t): int32 {.
-    stdcall, dynlib: "kernel32", importc.}
+    stdcall, winapi: "kernel32", importc.}
   proc UpdateProcThreadAttribute(list: pointer; flags: int32; attr: uint; value: pointer; size: csize_t;
-                                 prev, retSize: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc DeleteProcThreadAttributeList(list: pointer) {.stdcall, dynlib: "kernel32", importc.}
+                                 prev, retSize: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc DeleteProcThreadAttributeList(list: pointer) {.stdcall, winapi: "kernel32", importc.}
   proc CreateProcessW(app: pointer; cmd: WideCString; pa, ta: pointer; inherit, flags: int32; env: pointer;
                       cwd: WideCString; si: pointer; pi: ptr ProcessInformation): int32 {.
-    stdcall, dynlib: "kernel32", importc.}
-  proc WaitForSingleObject(h: pointer; ms: int32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetExitCodeProcess(h: pointer; code: ptr int32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc TerminateProcess(h: pointer; code: int32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetLastError(): int32 {.stdcall, dynlib: "kernel32", importc.}
+    stdcall, winapi: "kernel32", importc.}
+  proc WaitForSingleObject(h: pointer; ms: int32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetExitCodeProcess(h: pointer; code: ptr int32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc TerminateProcess(h: pointer; code: int32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetLastError(): int32 {.stdcall, winapi: "kernel32", importc.}
   var conPty: tuple[tried: bool; create: CreatePcProc; resize: ResizePcProc; close: ClosePcProc]
     ## (Windows 10's pseudo-console, 1809 and later: looked up, so the program starts on an older one)
 

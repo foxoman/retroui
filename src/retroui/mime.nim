@@ -23,6 +23,7 @@
 ## characters.
 
 import std/[strutils, base64, sysrand, times, random, math, algorithm, os]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import codepages
 
 const
@@ -385,7 +386,7 @@ proc decode8(s: string; t: ptr Table8): string =
 # the rest, through the system where it can
 when defined(windows):
   proc MultiByteToWideChar(cp, flags: uint32; src: cstring; srcLen: cint; dst: ptr uint16;
-                           dstLen: cint): cint {.importc, stdcall, dynlib: "kernel32".}
+                           dstLen: cint): cint {.importc, stdcall, winapi: "kernel32".}
 
   proc systemDecode(s, cs: string; ok: var bool): string =
     let cp = case cs

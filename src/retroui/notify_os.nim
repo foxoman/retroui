@@ -2,6 +2,7 @@
 # documentation)
 
 import std/[os, strutils, locks, typedthreads, times]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 when not defined(ios):
@@ -318,28 +319,28 @@ when defined(windows):
   when sizeof(pointer) == 8:
     static: doAssert sizeof(NotifyIconData) == 976
 
-  proc Shell_NotifyIconW(msg: uint32; data: ptr NotifyIconData): int32 {.stdcall, dynlib: "shell32", importc.}
-  proc RegisterClassExW(wc: ptr WndClassEx): uint16 {.stdcall, dynlib: "user32", importc.}
+  proc Shell_NotifyIconW(msg: uint32; data: ptr NotifyIconData): int32 {.stdcall, winapi: "shell32", importc.}
+  proc RegisterClassExW(wc: ptr WndClassEx): uint16 {.stdcall, winapi: "user32", importc.}
   proc CreateWindowExW(ex: uint32; cls, name: pointer; style: uint32; x, y, w, h: int32;
-                       parent, menu, inst, param: pointer): pointer {.stdcall, dynlib: "user32", importc.}
-  proc DefWindowProcW(h: pointer; msg: uint32; wp: uint; lp: int): int {.stdcall, dynlib: "user32", importc.}
-  proc GetMessageW(m: ptr WinMsg; h: pointer; lo, hi: uint32): int32 {.stdcall, dynlib: "user32", importc.}
-  proc TranslateMessage(m: ptr WinMsg): int32 {.stdcall, dynlib: "user32", importc.}
-  proc DispatchMessageW(m: ptr WinMsg): int {.stdcall, dynlib: "user32", importc.}
-  proc PostMessageW(h: pointer; msg: uint32; wp: uint; lp: int): int32 {.stdcall, dynlib: "user32", importc.}
-  proc LoadIconW(inst: pointer; name: pointer): pointer {.stdcall, dynlib: "user32", importc.}
+                       parent, menu, inst, param: pointer): pointer {.stdcall, winapi: "user32", importc.}
+  proc DefWindowProcW(h: pointer; msg: uint32; wp: uint; lp: int): int {.stdcall, winapi: "user32", importc.}
+  proc GetMessageW(m: ptr WinMsg; h: pointer; lo, hi: uint32): int32 {.stdcall, winapi: "user32", importc.}
+  proc TranslateMessage(m: ptr WinMsg): int32 {.stdcall, winapi: "user32", importc.}
+  proc DispatchMessageW(m: ptr WinMsg): int {.stdcall, winapi: "user32", importc.}
+  proc PostMessageW(h: pointer; msg: uint32; wp: uint; lp: int): int32 {.stdcall, winapi: "user32", importc.}
+  proc LoadIconW(inst: pointer; name: pointer): pointer {.stdcall, winapi: "user32", importc.}
   proc LoadImageW(inst: pointer; name: pointer; kind: uint32; cx, cy: int32;
-                  flags: uint32): pointer {.stdcall, dynlib: "user32", importc.}
-  proc EnumWindows(cb: proc (h: pointer; lp: int): int32 {.stdcall.}; lp: int): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetWindowThreadProcessId(h: pointer; pid: ptr uint32): uint32 {.stdcall, dynlib: "user32", importc.}
-  proc IsWindowVisible(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetWindow(h: pointer; cmd: uint32): pointer {.stdcall, dynlib: "user32", importc.}
-  proc IsIconic(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc ShowWindow(h: pointer; cmd: int32): int32 {.stdcall, dynlib: "user32", importc.}
-  proc SetForegroundWindow(h: pointer): int32 {.stdcall, dynlib: "user32", importc.}
-  proc GetModuleHandleW(name: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc GetCurrentProcessId(): uint32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetTickCount(): uint32 {.stdcall, dynlib: "kernel32", importc.}
+                  flags: uint32): pointer {.stdcall, winapi: "user32", importc.}
+  proc EnumWindows(cb: proc (h: pointer; lp: int): int32 {.stdcall.}; lp: int): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetWindowThreadProcessId(h: pointer; pid: ptr uint32): uint32 {.stdcall, winapi: "user32", importc.}
+  proc IsWindowVisible(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetWindow(h: pointer; cmd: uint32): pointer {.stdcall, winapi: "user32", importc.}
+  proc IsIconic(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc ShowWindow(h: pointer; cmd: int32): int32 {.stdcall, winapi: "user32", importc.}
+  proc SetForegroundWindow(h: pointer): int32 {.stdcall, winapi: "user32", importc.}
+  proc GetModuleHandleW(name: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc GetCurrentProcessId(): uint32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetTickCount(): uint32 {.stdcall, winapi: "kernel32", importc.}
 
   const
     WmApp = 0x8000'u32

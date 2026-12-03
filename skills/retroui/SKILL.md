@@ -1136,6 +1136,7 @@ to the stores"):
 ```sh
 retrokit aab app.nim --key:upload.pem --cert:upload.der        # Google Play (an App Bundle)
 retrokit sign app.exe --key:k.pem --cert:c.pem --timestamp:http://timestamp.digicert.com
+python3 tools/winimports.py --check app.exe                    # what an antivirus sees: its import table, nothing held against it
 retrokit msix app.exe --name:Company.App --version:1.2.0.0 --key:k.pem --cert:c.pem
 retrokit mac app --name:"My App" --id:com.me.app               # .app signed ad hoc (any system)
 retrokit mac app --sign:"Developer ID Application: ..." --notarize:PROFILE   # on a Mac
@@ -1218,6 +1219,10 @@ activity, so an APK made without `--debuggable` takes only its look's `RETRO_` s
 its start (`RETRO_THEME`, `RETRO_SCALE`...): drive one (`RETRO_DRIVE`) built with
 `--debuggable`. A notification's buttons and the widget's carry the app's own key; an action
 without it is not taken.
+A Windows function an app declares itself: `{.stdcall, winapi: "user32",
+importc.}` (`import retroui/uirelays/drivers/winimport`), not `dynlib` --
+looked up by name as it starts is how a loader hides what it calls, and
+antivirus programs call such a program a virus (BUILDING.md).
 `retrokit run --web --threads` builds once; `--lto:thin` links a web page
 with much less memory. A page runs under a CSP -- its own scripts, no inline
 script: an app with a script in its `--html`/`--head` builds with `--no-csp`

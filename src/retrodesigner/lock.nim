@@ -11,6 +11,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times, osproc]
+import retroui/uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 when defined(windows):
   import std/widestrs
 else:
@@ -48,8 +49,8 @@ proc alive(pid: int): bool =
 
 when defined(windows):
   proc CreateFileW(name: WideCString; access, share: uint32; sa: pointer; disp, flags: uint32;
-                   tmpl: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc CloseHandle(h: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
+                   tmpl: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc CloseHandle(h: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
   const
     GenericRead = 0x80000000'u32
     FileShareRead = 0x1'u32

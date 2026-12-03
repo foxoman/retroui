@@ -17,6 +17,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import gfx, photofx, peres
 
 type
@@ -129,16 +130,16 @@ when defined(windows):
       size: int32
     PHandle = ptr HandleRec
 
-  proc GetProcAddress(m: pointer; name: cstring): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc LoadLibraryW(name: WideCString): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc FreeLibrary(m: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GlobalSize(h: pointer): uint {.stdcall, dynlib: "kernel32", importc.}
-  proc GlobalLock(h: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc GlobalUnlock(h: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GlobalFree(h: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc GetActiveWindow(): pointer {.stdcall, dynlib: "user32", importc.}
+  proc GetProcAddress(m: pointer; name: cstring): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc LoadLibraryW(name: WideCString): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc FreeLibrary(m: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GlobalSize(h: pointer): uint {.stdcall, winapi: "kernel32", importc.}
+  proc GlobalLock(h: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc GlobalUnlock(h: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GlobalFree(h: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc GetActiveWindow(): pointer {.stdcall, winapi: "user32", importc.}
   proc SetDIBitsToDevice(hdc: pointer; x, y: int32; w, h: uint32; sx, sy: int32; start, lines: uint32;
-                         bits: pointer; bmi: pointer; usage: uint32): int32 {.stdcall, dynlib: "gdi32", importc.}
+                         bits: pointer; bmi: pointer; usage: uint32): int32 {.stdcall, winapi: "gdi32", importc.}
 
   type PluginMain = proc (selector: int16; rec: pointer; data: ptr int; result: ptr int16) {.cdecl.}
 

@@ -35,6 +35,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[locks, atomics]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core, http, fetch
 when compileOption("threads"):
   import std/[monotimes, times]
@@ -47,7 +48,7 @@ when compileOption("threads"):
   # the frames look a few times a second)
   when defined(windows):
     import uirelays/drivers/winapi_driver
-    proc PostMessageW(h: pointer; msg: uint32; wp: uint; lp: int): int32 {.stdcall, dynlib: "user32", importc.}
+    proc PostMessageW(h: pointer; msg: uint32; wp: uint; lp: int): int32 {.stdcall, winapi: "user32", importc.}
   elif (defined(linux) or defined(bsd)) and not defined(android):
     import std/posix
     import uirelays/input

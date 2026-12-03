@@ -50,6 +50,7 @@
 ##     let v = videoView("intro.mp4", height = 200)
 
 import std/[os, strutils, sequtils, tables, hashes, times, osproc, streams, locks]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 from std/math import round
 import gfx, core, widgets, platform, pixelicons, imaging, simdkit
@@ -112,7 +113,7 @@ proc cacheDir(): string =
 
 when defined(windows):
   proc mciSendStringW(cmd: WideCString; ret: WideCString; retLen: uint32;
-                      cb: pointer): uint32 {.stdcall, dynlib: "winmm", importc.}
+                      cb: pointer): uint32 {.stdcall, winapi: "winmm", importc.}
   proc mci(cmd: string): string =
     var buf = newWideCString(newString(128))
     if mciSendStringW(newWideCString(cmd), buf, 128, nil) != 0: return "\0"

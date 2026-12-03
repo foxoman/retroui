@@ -25,6 +25,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, osproc, times, streams]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target
 when not (defined(windows) or (defined(macosx) and not defined(ios))): import std/math
 when not (androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm)):
@@ -204,9 +205,9 @@ when defined(windows):
                          d4: [0xA7'u8, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6])
     IidEndpointVolume = Guid(d1: 0x5CDF2C82'u32, d2: 0x841E, d3: 0x4546,
                              d4: [0x97'u8, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A])
-  proc coInitializeEx(r: pointer; c: uint32): int32 {.stdcall, dynlib: "ole32", importc: "CoInitializeEx".}
+  proc coInitializeEx(r: pointer; c: uint32): int32 {.stdcall, winapi: "ole32", importc: "CoInitializeEx".}
   proc coCreateInstance(c: ptr Guid; o: pointer; ctx: uint32; i: ptr Guid; p: ptr pointer): int32
-    {.stdcall, dynlib: "ole32", importc: "CoCreateInstance".}
+    {.stdcall, winapi: "ole32", importc: "CoCreateInstance".}
   var endpoint: ComObj
   proc release(o: ComObj) =
     if o != nil: discard cast[proc (s: ComObj): uint32 {.stdcall.}](o.vt[2])(o)
@@ -543,13 +544,13 @@ proc sensor*(kind: SensorKind): float =
 
 when defined(windows):
   proc openInputDesktop(flags: uint32; inherit: int32; access: uint32): pointer
-    {.stdcall, dynlib: "user32", importc: "OpenInputDesktop".}
-  proc closeDesktop(h: pointer): int32 {.stdcall, dynlib: "user32", importc: "CloseDesktop".}
+    {.stdcall, winapi: "user32", importc: "OpenInputDesktop".}
+  proc closeDesktop(h: pointer): int32 {.stdcall, winapi: "user32", importc: "CloseDesktop".}
   type PowerStatus2 = object
     acLine, batteryFlag, percent, saver: uint8
     lifeTime, fullLifeTime: uint32
   proc getSystemPowerStatus2(s: ptr PowerStatus2): int32
-    {.stdcall, dynlib: "kernel32", importc: "GetSystemPowerStatus".}
+    {.stdcall, winapi: "kernel32", importc: "GetSystemPowerStatus".}
 when defined(macosx) and not defined(ios):
   type CFRef = pointer
   var cgSession: proc (): CFRef {.cdecl.}

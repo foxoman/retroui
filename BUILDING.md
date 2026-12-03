@@ -100,7 +100,8 @@ packages.
 0.15's clang when there is one -- `pip install ziglang==0.15.2`, or
 `RETRO_ZIG` the path of one -- every module optimized with the others,
 ThinLTO, for Windows 10 and 11; else with MinGW, or `RETRO_WINCC=gcc`
-whatever there is: every Windows, and a table of the program's procs),
+whatever there is: every Windows; `RETRO_HANG_STACKS=1`: a window that
+stops answering tells what it was doing, below),
 `RETRO_APP=photo nimble appimage`, `RETRO_APP=photo nimble macapp` (on a
 Mac), `RETRO_APP=photo nimble appapk`; the apps are listed in
 `retroui.nimble` (`RetroApps`). `nimble apps` builds every one of them
@@ -977,6 +978,35 @@ release's own programs, can be called so. What helps, from the most:
   positive.
 - **Build it yourself** from the source, and allow that folder in the
   antivirus, if it still blocks it.
+
+**What the kit does about it** (0.96.1): an antivirus judges a program by
+how it calls Windows, before it ever runs it, and a Nim program used to
+look like a loader that hides what it calls -- every Windows function
+looked up by name as it starts (Nim's `dynlib`: LoadLibrary and
+GetProcAddress), its import table nearly empty. Now:
+
+- **Windows' functions are in the program's import table**, called through
+  it as a C program calls them: the kit declares them with `winapi:
+  "user32"` (`uirelays/drivers/winimport`), not `dynlib` -- Retro
+  Navigator's import table went from 21 functions to 246, and what it looks
+  up by name from 260 to Nim's own library's few (its files, threads and
+  clock). On 32-bit Windows they stay `dynlib`.
+- **Nothing that takes a thread or logs keys**: a window that stops
+  answering is told without holding its thread still to read its stack
+  (SuspendThread, GetThreadContext, ReadProcessMemory: `-d:retroHangStacks`,
+  or `RETRO_HANG_STACKS=1 nimble exe`, when you want the procs it was in);
+  Esc during a drag is read with GetKeyState, not GetAsyncKeyState.
+- **Nothing after the program's end**: `nimble exe` with MinGW strips it
+  and adds no table of its procs (only with `RETRO_HANG_STACKS=1`).
+- **Checked on every build of the CI and the release**:
+  `python3 tools/winimports.py --check app.exe` fails when a program looks
+  up Windows by name, names one of those calls, or carries data after its
+  end (`python3 tools/winimports.py app.exe` lists its import table).
+
+Your own declarations of Windows functions: `winapi: "kernel32"` in place
+of `dynlib: "kernel32"` (`import retroui/uirelays/drivers/winimport`), and
+for a function only newer Windows has, LoadLibrary and GetProcAddress where
+you use it, as before.
 
 ### macOS: an app signed, notarized, stapled
 

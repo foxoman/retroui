@@ -7,6 +7,7 @@
 ## changed.
 
 import std/[tables, math, strutils, algorithm, hashes]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/os import getEnv, fileExists, removeFile, createDir, parentDir
 
@@ -144,7 +145,7 @@ var
 
 when defined(windows) and not defined(retroFake):
   proc SystemParametersInfoW(action, param: uint32; pv: pointer; winIni: uint32): int32 {.
-    stdcall, dynlib: "user32", importc.}
+    stdcall, winapi: "user32", importc.}
 
 proc screenStripsBgr(): bool =
   ## The screen's color strips are blue, green, red from the left (Windows

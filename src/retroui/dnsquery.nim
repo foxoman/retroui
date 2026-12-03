@@ -26,6 +26,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, os, json, uri, times, tables]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import http
 const Sockets = not defined(wasm) and not defined(js)
 when Sockets:
@@ -176,7 +177,7 @@ when defined(windows):
       nodeType: uint32
       scopeId: array[260, char]
       enableRouting, enableProxy, enableDns: uint32
-  proc GetNetworkParams(info: pointer; size: ptr uint32): uint32 {.stdcall, dynlib: "iphlpapi.dll", importc.}
+  proc GetNetworkParams(info: pointer; size: ptr uint32): uint32 {.stdcall, winapi: "iphlpapi.dll", importc.}
 
 proc servers*(): seq[tuple[host: string; port: int]] =
   ## The resolvers this system asks (RETRO_DNS alone when it is set).

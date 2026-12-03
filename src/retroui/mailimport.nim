@@ -21,12 +21,13 @@
 ## Folder names come out as UTF-8, with "/" between a folder and a folder in it.
 
 import std/[os, strutils, algorithm, sets, tables, times]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 from std/unicode import nil
 import mime
 
 when defined(windows):
   import std/registry
-  proc GetACP(): cuint {.importc, stdcall, dynlib: "kernel32".}
+  proc GetACP(): cuint {.importc, stdcall, winapi: "kernel32".}
 
 type
   ImportedMail* = object

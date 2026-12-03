@@ -42,6 +42,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, tables, times, locks, algorithm]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not defined(wasm):
   import std/os
@@ -457,26 +458,26 @@ elif defined(windows):
       lifeTime, fullLifeTime: uint32
 
   proc NtQuerySystemInformation(cls: int32; buf: pointer; len: uint32; got: ptr uint32): int32
-    {.stdcall, dynlib: "ntdll.dll", importc.}
-  proc GetSystemTimes(idle, kernel, user: ptr int64): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GlobalMemoryStatusEx(m: ptr MemoryStatusEx): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetTickCount64(): uint64 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetSystemPowerStatus(s: ptr PowerStatus): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc OpenProcess(access: uint32; inherit: int32; pid: uint32): pointer {.stdcall, dynlib: "kernel32", importc.}
-  proc CloseHandle(h: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc TerminateProcess(h: pointer; code: uint32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc SetPriorityClass(h: pointer; cls: uint32): int32 {.stdcall, dynlib: "kernel32", importc.}
+    {.stdcall, winapi: "ntdll.dll", importc.}
+  proc GetSystemTimes(idle, kernel, user: ptr int64): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GlobalMemoryStatusEx(m: ptr MemoryStatusEx): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetTickCount64(): uint64 {.stdcall, winapi: "kernel32", importc.}
+  proc GetSystemPowerStatus(s: ptr PowerStatus): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc OpenProcess(access: uint32; inherit: int32; pid: uint32): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc CloseHandle(h: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc TerminateProcess(h: pointer; code: uint32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc SetPriorityClass(h: pointer; cls: uint32): int32 {.stdcall, winapi: "kernel32", importc.}
   proc QueryFullProcessImageNameW(h: pointer; flags: uint32; buf: ptr uint16; size: ptr uint32): int32
-    {.stdcall, dynlib: "kernel32", importc.}
-  proc GetLogicalDrives(): uint32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetDriveTypeW(root: WideCString): uint32 {.stdcall, dynlib: "kernel32", importc.}
+    {.stdcall, winapi: "kernel32", importc.}
+  proc GetLogicalDrives(): uint32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetDriveTypeW(root: WideCString): uint32 {.stdcall, winapi: "kernel32", importc.}
   proc GetDiskFreeSpaceExW(root: WideCString; avail, total, free: ptr uint64): int32
-    {.stdcall, dynlib: "kernel32", importc.}
-  proc GetIfTable(t: pointer; size: ptr uint32; order: int32): uint32 {.stdcall, dynlib: "iphlpapi", importc.}
+    {.stdcall, winapi: "kernel32", importc.}
+  proc GetIfTable(t: pointer; size: ptr uint32; order: int32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
   proc CreateFileW(name: WideCString; access, share: uint32; sec: pointer; disp, flags: uint32;
-                   tmpl: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
+                   tmpl: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
   proc DeviceIoControl(h: pointer; code: uint32; inBuf: pointer; inSize: uint32; outBuf: pointer;
-                       outSize: uint32; got: ptr uint32; ov: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
+                       outSize: uint32; got: ptr uint32; ov: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
 
   type DiskPerformance = object   # DISK_PERFORMANCE
     bytesRead, bytesWritten, readTime, writeTime, idleTime: int64
@@ -1135,16 +1136,16 @@ when not defined(wasm):
       elif inEntry and t.startsWith(key & "="): return t[key.len + 1 .. ^1].strip
 
 when defined(windows) and not defined(wasm):
-  proc RegOpenKeyExW(key: int; sub: WideCString; opts, sam: uint32; res: ptr int): int32 {.stdcall, dynlib: "advapi32", importc.}
+  proc RegOpenKeyExW(key: int; sub: WideCString; opts, sam: uint32; res: ptr int): int32 {.stdcall, winapi: "advapi32", importc.}
   proc RegEnumValueW(key: int; index: uint32; name: WideCString; nameLen: ptr uint32; reserved: pointer;
-                     kind: ptr uint32; data: pointer; dataLen: ptr uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
+                     kind: ptr uint32; data: pointer; dataLen: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
   proc RegQueryValueExW(key: int; name: WideCString; reserved: pointer; kind: ptr uint32;
-                        data: pointer; dataLen: ptr uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
+                        data: pointer; dataLen: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
   proc RegSetValueExW(key: int; name: WideCString; reserved, kind: uint32; data: pointer;
-                      dataLen: uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
+                      dataLen: uint32): int32 {.stdcall, winapi: "advapi32", importc.}
   proc RegCreateKeyExW(key: int; sub: WideCString; reserved: uint32; class: pointer; opts, sam: uint32;
-                       sec: pointer; res: ptr int; disp: ptr uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
-  proc RegCloseKey(key: int): int32 {.stdcall, dynlib: "advapi32", importc.}
+                       sec: pointer; res: ptr int; disp: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
+  proc RegCloseKey(key: int): int32 {.stdcall, winapi: "advapi32", importc.}
   const
     hkcu = int(0x80000001'u32)
     hklm = int(0x80000002'u32)
@@ -1356,9 +1357,9 @@ proc connections*(): tuple[list: seq[Connection]; why: string] =
     if not any: result.why = "the system shows this app no connections (Android 10 and later)"
   elif defined(windows):
     proc GetExtendedTcpTable(table: pointer; size: ptr uint32; order: int32; af: uint32;
-                             cls: int32; reserved: uint32): uint32 {.stdcall, dynlib: "iphlpapi", importc.}
+                             cls: int32; reserved: uint32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
     proc GetExtendedUdpTable(table: pointer; size: ptr uint32; order: int32; af: uint32;
-                             cls: int32; reserved: uint32): uint32 {.stdcall, dynlib: "iphlpapi", importc.}
+                             cls: int32; reserved: uint32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
     const winStates = ["", "Closed", "Listening", "SYN sent", "SYN received", "Established",
                        "FIN wait 1", "FIN wait 2", "Close wait", "Closing", "Last ACK", "Time wait",
                        "Delete TCB"]

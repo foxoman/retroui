@@ -1,5 +1,32 @@
 # Changes
 
+## 0.96.1
+
+- **Windows programs that do not look like malware** (issue #11: an antivirus
+  called Retro Navigator "Backdoor/CobaltStrike"). An antivirus judges a
+  program by how it calls Windows before it runs it, and ours looked like a
+  loader that hides what it calls: every Windows function looked up by name
+  as it started (Nim's `dynlib`), its import table nearly empty, and among
+  the names a thread held still and read, the keyboard read wherever it is.
+  - **Windows' functions in the import table**: the kit declares them with
+    `winapi: "user32"` (`uirelays/drivers/winimport`), called through the
+    import table as a C program calls them -- Retro Navigator's import table
+    went from 21 functions to 246, what it looks up by name from 260 to Nim's
+    own library's few. 64-bit Windows; 32-bit stays `dynlib`.
+  - **A window that stops answering** is told without reading its thread's
+    stack (SuspendThread, GetThreadContext, ReadProcessMemory):
+    `-d:retroHangStacks`, or `RETRO_HANG_STACKS=1 nimble exe`, for the procs
+    it was in. `nimble exe` with MinGW adds nothing after the program's end
+    unless asked so.
+  - Esc during a drag is read with GetKeyState, not GetAsyncKeyState.
+  - **`tools/winimports.py`** lists a Windows program's import table and,
+    with `--check`, fails on a program that looks up Windows by name, names a
+    thread-taking or key-logging call, or carries data after its end: the
+    CI's and the release's Windows builds are checked with it.
+- Tests: `test_winimports` (no Windows DLL with an import library looked up
+  by name in the sources; an app's C for Windows; `-d:retroHangStacks`;
+  32-bit Windows; with MinGW, hello.exe read by tools/winimports.py).
+
 ## 0.96.0
 
 - **Retro packages** (docs/packages.md): a Nimble package that adds to Retro apps -- controls of

@@ -32,6 +32,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 
 when not defined(windows):
   import std/monotimes
@@ -195,8 +196,8 @@ when defined(windows):
   proc windowsCreateString(s: WideCString; n: uint32; h: ptr HString): int32
     {.stdcall, dynlib: "combase", importc: "WindowsCreateString".}
   proc windowsDeleteString(h: HString): int32 {.stdcall, dynlib: "combase", importc: "WindowsDeleteString".}
-  proc getActiveWindowS(): pointer {.stdcall, dynlib: "user32", importc: "GetActiveWindow".}
-  proc sleepMs(ms: uint32) {.stdcall, dynlib: "kernel32", importc: "Sleep".}
+  proc getActiveWindowS(): pointer {.stdcall, winapi: "user32", importc: "GetActiveWindow".}
+  proc sleepMs(ms: uint32) {.stdcall, winapi: "kernel32", importc: "Sleep".}
   proc hstr(s: string): HString =
     let w = newWideCString(s)
     discard windowsCreateString(w, uint32(w.len), addr result)
@@ -859,10 +860,10 @@ proc appId(app: string): string =
 
 when defined(windows):
   proc RegSetKeyValueW(key: int; sub, name: WideCString; kind: uint32; data: pointer;
-                       size: uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
-  proc RegDeleteKeyValueW(key: int; sub, name: WideCString): int32 {.stdcall, dynlib: "advapi32", importc.}
+                       size: uint32): int32 {.stdcall, winapi: "advapi32", importc.}
+  proc RegDeleteKeyValueW(key: int; sub, name: WideCString): int32 {.stdcall, winapi: "advapi32", importc.}
   proc RegGetValueW(key: int; sub, name: WideCString; flags: uint32; kind: ptr uint32;
-                    data: pointer; size: ptr uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
+                    data: pointer; size: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
   const
     HkeyCurrentUser = int(0x80000001'u32)
     RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
@@ -959,7 +960,7 @@ proc online*(): bool =
   elif androidApp:
     not javaAvailable() or javaStatic("org.retro.RetroSystem", "online", jactivity()) != "0"
   elif defined(windows):
-    proc InternetGetConnectedState(flags: ptr uint32; reserved: uint32): int32 {.stdcall, dynlib: "wininet", importc.}
+    proc InternetGetConnectedState(flags: ptr uint32; reserved: uint32): int32 {.stdcall, winapi: "wininet", importc.}
     var f: uint32
     InternetGetConnectedState(addr f, 0) != 0
   elif defined(linux):
@@ -1017,7 +1018,7 @@ var wokeAt: tuple[wall, mono: float] = (-1.0, -1.0)
 proc awakeClock(): float =
   ## (seconds of a clock that stops while the computer sleeps)
   when defined(windows):
-    proc QueryUnbiasedInterruptTime(t: ptr uint64): int32 {.stdcall, dynlib: "kernel32", importc.}
+    proc QueryUnbiasedInterruptTime(t: ptr uint64): int32 {.stdcall, winapi: "kernel32", importc.}
     var t: uint64
     discard QueryUnbiasedInterruptTime(addr t)
     t.float / 10_000_000
@@ -1048,7 +1049,7 @@ proc systemLanguage*(): string =
         if langs != nil and objcSend(int, langs, "count") > 0:
           result = toNim(objcSend(ObjcId, langs, "objectAtIndex:", 0))
     elif defined(windows):
-      proc GetUserDefaultLocaleName(buf: ptr uint16; n: int32): int32 {.stdcall, dynlib: "kernel32", importc.}
+      proc GetUserDefaultLocaleName(buf: ptr uint16; n: int32): int32 {.stdcall, winapi: "kernel32", importc.}
       var buf: array[85, uint16]
       let n = GetUserDefaultLocaleName(addr buf[0], int32(buf.len))
       for i in 0 ..< max(0, n - 1): result.add char(buf[i] and 0x7F)

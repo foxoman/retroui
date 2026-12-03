@@ -9,6 +9,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, widestrs, algorithm, options]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import imaging
 import uirelays/drivers/winapi_driver
 
@@ -49,20 +50,20 @@ var
   wvHandlerVtbl: array[4, pointer]
 
 proc CoInitializeEx(reserved: pointer; coInit: uint32): HRESULT
-  {.stdcall, dynlib: "ole32", importc.}
-proc CoTaskMemFree(p: pointer) {.stdcall, dynlib: "ole32", importc.}
-proc LoadLibraryW(name: WideCString): pointer {.stdcall, dynlib: "kernel32", importc.}
-proc GetProcAddress(m: pointer; name: cstring): pointer {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "ole32", importc.}
+proc CoTaskMemFree(p: pointer) {.stdcall, winapi: "ole32", importc.}
+proc LoadLibraryW(name: WideCString): pointer {.stdcall, winapi: "kernel32", importc.}
+proc GetProcAddress(m: pointer; name: cstring): pointer {.stdcall, winapi: "kernel32", importc.}
 proc RegGetValueW(key: uint; subKey, value: WideCString; flags: uint32; kind: ptr uint32;
                   data: pointer; size: ptr uint32): int32
-  {.stdcall, dynlib: "advapi32", importc.}
-proc GetDpiForWindow(w: pointer): uint32 {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "advapi32", importc.}
+proc GetDpiForWindow(w: pointer): uint32 {.stdcall, winapi: "user32", importc.}
 proc CreateStreamOnHGlobal(h: pointer; deleteOnRelease: WBOOL; s: ptr Com): HRESULT
-  {.stdcall, dynlib: "ole32", importc.}
-proc GetHGlobalFromStream(s: Com; h: ptr pointer): HRESULT {.stdcall, dynlib: "ole32", importc.}
-proc GlobalLock(h: pointer): pointer {.stdcall, dynlib: "kernel32", importc.}
-proc GlobalUnlock(h: pointer): WBOOL {.stdcall, dynlib: "kernel32", importc.}
-proc GlobalSize(h: pointer): uint {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "ole32", importc.}
+proc GetHGlobalFromStream(s: Com; h: ptr pointer): HRESULT {.stdcall, winapi: "ole32", importc.}
+proc GlobalLock(h: pointer): pointer {.stdcall, winapi: "kernel32", importc.}
+proc GlobalUnlock(h: pointer): WBOOL {.stdcall, winapi: "kernel32", importc.}
+proc GlobalSize(h: pointer): uint {.stdcall, winapi: "kernel32", importc.}
 
 const
   HkeyCurrentUser = 0x80000001'u

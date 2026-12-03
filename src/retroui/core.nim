@@ -10,6 +10,7 @@
 ## and the widgets.
 
 import std/[tables, sets, os, math, strutils, monotimes, times, hashes]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/algorithm import sort
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
@@ -22,7 +23,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 export busy
 
-const RetroVersion* = "0.96.0"
+const RetroVersion* = "0.96.1"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5028,8 +5029,8 @@ when defined(windows):
   type SmokeFileTime = object
     lo, hi: uint32
   proc smokeProcessTimes(p: int; c, e, k, u: var SmokeFileTime): int32 {.
-    importc: "GetProcessTimes", stdcall, dynlib: "kernel32".}
-  proc smokeThisProcess(): int {.importc: "GetCurrentProcess", stdcall, dynlib: "kernel32".}
+    importc: "GetProcessTimes", stdcall, winapi: "kernel32".}
+  proc smokeThisProcess(): int {.importc: "GetCurrentProcess", stdcall, winapi: "kernel32".}
 
 proc processSeconds(): float =
   ## (the processor's time this process has had, all its threads: on Windows

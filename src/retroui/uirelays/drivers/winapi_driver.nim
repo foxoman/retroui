@@ -3,6 +3,7 @@
 # BitBlt to window on refresh.
 
 import ../coords, ../input, ../screen, ../services, ../access, ../waitinterrupt
+import winimport   # (Windows' functions in the import table: winapi)
 import penaxes
 import std/[widestrs, strutils, os, dynlib, unicode]
 
@@ -355,236 +356,236 @@ type
 # ---- Win32 API imports ----
 
 proc GetModuleHandleW(lpModuleName: ptr uint16): HINSTANCE
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GetLastError(): DWORD
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GetTickCount64(): uint64
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GetDoubleClickTime(): UINT
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetSystemMetrics(index: int32): int32
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc TrackMouseEvent(tme: ptr TrackMouseInfo): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ImmGetContext(hwnd: HWND): HANDLE
-  {.stdcall, dynlib: "imm32", importc.}
+  {.stdcall, winapi: "imm32", importc.}
 proc ImmReleaseContext(hwnd: HWND; imc: HANDLE): BOOL
-  {.stdcall, dynlib: "imm32", importc.}
+  {.stdcall, winapi: "imm32", importc.}
 proc ImmSetCompositionWindow(imc: HANDLE; form: ptr COMPOSITIONFORM): BOOL
-  {.stdcall, dynlib: "imm32", importc.}
+  {.stdcall, winapi: "imm32", importc.}
 proc ImmSetCandidateWindow(imc: HANDLE; form: ptr CANDIDATEFORM): BOOL
-  {.stdcall, dynlib: "imm32", importc.}
+  {.stdcall, winapi: "imm32", importc.}
 proc ImmGetCompositionStringW(imc: HANDLE; index: DWORD; buf: pointer; len: DWORD): LONG
-  {.stdcall, dynlib: "imm32", importc.}
+  {.stdcall, winapi: "imm32", importc.}
 proc Sleep(dwMilliseconds: DWORD)
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc CreateEventW(lpEventAttributes: pointer; bManualReset, bInitialState: BOOL;
                   lpName: ptr uint16): HANDLE
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc SetEvent(hEvent: HANDLE): BOOL
-  {.stdcall, dynlib: "kernel32", importc, gcsafe.}
+  {.stdcall, winapi: "kernel32", importc, gcsafe.}
 proc GlobalAlloc(uFlags: UINT; dwBytes: uint): HGLOBAL
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GlobalLock(hMem: HGLOBAL): pointer
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GlobalUnlock(hMem: HGLOBAL): BOOL
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GlobalSize(hMem: HGLOBAL): uint
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 
 proc RegisterClassExW(lpwcx: ptr WNDCLASSEXW): ATOM
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetSystemMenu(hWnd: HWND; bRevert: BOOL): HMENU
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc AppendMenuW(hMenu: HMENU; uFlags: UINT; uIDNewItem: uint; lpNewItem: ptr uint16): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ModifyMenuW(hMnu: HMENU; uPosition, uFlags: UINT; uIDNewItem: uint;
                  lpNewItem: ptr uint16): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc DeleteMenu(hMenu: HMENU; uPosition, uFlags: UINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc CreateWindowExW(dwExStyle: DWORD; lpClassName, lpWindowName: ptr uint16;
   dwStyle: DWORD; x, y, nWidth, nHeight: int32;
   hWndParent: HWND; hMenu: HMENU; hInstance: HINSTANCE;
   lpParam: pointer): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ShowWindow(hWnd: HWND; nCmdShow: int32): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc AdjustWindowRectEx(lpRect: pointer; dwStyle: DWORD; bMenu: BOOL; dwExStyle: DWORD): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SystemParametersInfoW(uiAction, uiParam: UINT; pvParam: pointer; fWinIni: UINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc RegGetValueW(hkey: pointer; subKey, value: ptr uint16; flags: DWORD; typ: ptr DWORD;
                   data: pointer; size: ptr DWORD): int32
-  {.stdcall, dynlib: "advapi32", importc.}
+  {.stdcall, winapi: "advapi32", importc.}
 proc UpdateWindow(hWnd: HWND): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc DestroyWindow(hWnd: HWND): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc PostQuitMessage(nExitCode: int32)
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc DefWindowProcW(hWnd: HWND; msg: UINT; wParam: WPARAM; lParam: LPARAM): LRESULT
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc PeekMessageW(lpMsg: ptr MSG; hWnd: HWND; wMsgFilterMin, wMsgFilterMax: UINT;
   wRemoveMsg: UINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc TranslateMessage(lpMsg: ptr MSG): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc DispatchMessageW(lpMsg: ptr MSG): LRESULT
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetClientRect(hWnd: HWND; lpRect: ptr WINAPIRECT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc InvalidateRect(hWnd: HWND; lpRect: ptr WINAPIRECT; bErase: BOOL): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc BeginPaint(hWnd: HWND; lpPaint: ptr PAINTSTRUCT): HDC
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc EndPaint(hWnd: HWND; lpPaint: ptr PAINTSTRUCT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetDC(hWnd: HWND): HDC
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ReleaseDC(hWnd: HWND; hDC: HDC): int32
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetWindowTextW(hWnd: HWND; lpString: ptr uint16): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc LoadCursorW(hInstance: HINSTANCE; lpCursorName: ptr uint16): HCURSOR
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc LoadIconW(hInstance: HINSTANCE; lpIconName: ptr uint16): HICON
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetCursorWin(hCursor: HCURSOR): HCURSOR
-  {.stdcall, dynlib: "user32", importc: "SetCursor".}
+  {.stdcall, winapi: "user32", importc: "SetCursor".}
 proc GetKeyState(nVirtKey: int32): int16
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetCapture(hWnd: HWND): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetFocus(): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetFocus(hWnd: HWND): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ReleaseCapture(): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc OpenClipboard(hWndNewOwner: HWND): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc CloseClipboard(): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc EmptyClipboard(): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetClipboardData(uFormat: UINT): HANDLE
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetClipboardData(uFormat: UINT; hMem: HANDLE): HANDLE
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc MsgWaitForMultipleObjects(nCount: DWORD; pHandles: pointer;
   fWaitAll: BOOL; dwMilliseconds: DWORD; dwWakeMask: DWORD): DWORD
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 
 proc CreateCompatibleDC(hdc: HDC): HDC
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc CreateCompatibleBitmap(hdc: HDC; cx, cy: int32): HBITMAP
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SelectObject(hdc: HDC; h: HGDIOBJ): HGDIOBJ
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc DeleteObject(ho: HGDIOBJ): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc DeleteDC(hdc: HDC): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc BitBlt(hdc: HDC; x, y, cx, cy: int32; hdcSrc: HDC;
   x1, y1: int32; rop: DWORD): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SetBkMode(hdc: HDC; mode: int32): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SetBkColor(hdc: HDC; color: COLORREF): COLORREF
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SetTextColor(hdc: HDC; color: COLORREF): COLORREF
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc TextOutW(hdc: HDC; x, y: int32; lpString: ptr uint16; c: int32): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc GdiFlush(): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc GetTextExtentPoint32W(hdc: HDC; lpString: ptr uint16; c: int32;
   lpSize: ptr SIZE): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc GetTextMetricsW(hdc: HDC; lptm: ptr TEXTMETRICW): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc CreateFontW(cHeight, cWidth, cEscapement, cOrientation, cWeight: int32;
   bItalic, bUnderline, bStrikeOut: DWORD;
   iCharSet: DWORD; iOutPrecision, iClipPrecision, iQuality: DWORD;
   iPitchAndFamily: DWORD; pszFaceName: ptr uint16): HFONT
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc CreateSolidBrush(color: COLORREF): HBRUSH
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc FillRectGdi(hDC: HDC; lprc: ptr WINAPIRECT; hbr: HBRUSH): int32
-  {.stdcall, dynlib: "user32", importc: "FillRect".}
+  {.stdcall, winapi: "user32", importc: "FillRect".}
 proc MoveToEx(hdc: HDC; x, y: int32; lppt: ptr WINAPIPOINT): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc LineTo(hdc: HDC; x, y: int32): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc CreatePen(iStyle, cWidth: int32; color: COLORREF): HGDIOBJ
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SetPixel(hdc: HDC; x, y: int32; color: COLORREF): COLORREF
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc StretchDIBits(hdc: HDC; xDest, yDest, destW, destH: int32;
   xSrc, ySrc, srcW, srcH: int32; lpBits: pointer; lpbmi: pointer;
   iUsage: uint32; rop: DWORD): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SaveDC(hdc: HDC): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 type BlendFunction {.bycopy.} = object
   operation, flags, alpha, format: uint8
 
 proc AlphaBlend(dst: HDC; x, y, w, h: int32; src: HDC;
                 sx, sy, sw, sh: int32; blend: BlendFunction): BOOL
-  {.stdcall, dynlib: "msimg32", importc.}
+  {.stdcall, winapi: "msimg32", importc.}
 proc CreateDIBSection(dc: HDC; info: ptr BITMAPINFO; usage: UINT;
                       bits: ptr pointer; section: HANDLE; offset: DWORD): HBITMAP
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc RestoreDC(hdc: HDC; nSavedDC: int32): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc IntersectClipRect(hdc: HDC; left, top, right, bottom: int32): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SelectClipRgn(hdc: HDC; hrgn: HRGN): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc CreateRectRgn(x1, y1, x2, y2: int32): HRGN
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc AddFontResourceExW(name: ptr uint16; fl: DWORD; res: pointer): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc RemoveFontResourceExW(name: ptr uint16; fl: DWORD; res: pointer): BOOL
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 
 proc SendMessageW(hWnd: HWND; msg: UINT; wParam: WPARAM; lParam: LPARAM): LRESULT
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc DragAcceptFiles(hWnd: HWND; accept: BOOL)
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc DragQueryFileW(drop: HANDLE; i: UINT; file: ptr uint16; n: UINT): UINT
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc DragQueryPoint(drop: HANDLE; pt: ptr WINAPIPOINT): BOOL
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc DragFinish(drop: HANDLE)
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc GetCursorPos(lpPoint: ptr WINAPIPOINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc IsZoomed(hWnd: HWND): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetActiveWindow(): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc MonitorFromWindow(hWnd: HWND; flags: DWORD): HANDLE
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetMonitorInfoW(monitor: HANDLE; info: ptr MONITORINFO): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetWindowPos(hWnd, after: HWND; x, y, cx, cy: int32; flags: UINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetWindowPlacement(hWnd: HWND; wp: ptr WINDOWPLACEMENT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc SetWindowPlacement(hWnd: HWND; wp: ptr WINDOWPLACEMENT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 when sizeof(int) == 8:
   proc GetWindowLongPtrW(hWnd: HWND; index: int32): int
-    {.stdcall, dynlib: "user32", importc.}
+    {.stdcall, winapi: "user32", importc.}
   proc SetWindowLongPtrW(hWnd: HWND; index: int32; value: int): int
-    {.stdcall, dynlib: "user32", importc.}
+    {.stdcall, winapi: "user32", importc.}
 else:
   proc GetWindowLongPtrW(hWnd: HWND; index: int32): int
-    {.stdcall, dynlib: "user32", importc: "GetWindowLongW".}
+    {.stdcall, winapi: "user32", importc: "GetWindowLongW".}
   proc SetWindowLongPtrW(hWnd: HWND; index: int32; value: int): int
-    {.stdcall, dynlib: "user32", importc: "SetWindowLongW".}
+    {.stdcall, winapi: "user32", importc: "SetWindowLongW".}
 
 type WinSize {.bycopy.} = object
   cx, cy: int32
@@ -592,7 +593,7 @@ type WinSize {.bycopy.} = object
 proc UpdateLayeredWindow(hWnd: HWND; dst: HDC; pos: ptr WINAPIPOINT; size: ptr WinSize;
                          src: HDC; srcPos: ptr WINAPIPOINT; key: COLORREF;
                          blend: ptr BlendFunction; flags: DWORD): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 
 var gClear = false   ## the window shows what is behind it: a layered window, its pixels' alpha
 
@@ -664,15 +665,15 @@ type
     dwLayerMask, dwVisibleMask, dwDamageMask: DWORD
 
 proc ChoosePixelFormat(hdc: HDC; pfd: ptr PIXELFORMATDESCRIPTOR): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SetPixelFormat(hdc: HDC; fmt: int32; pfd: ptr PIXELFORMATDESCRIPTOR): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc SwapBuffers(hdc: HDC): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 proc LoadLibraryA(name: cstring): pointer
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 proc GetProcAddress(m: pointer; name: cstring): pointer
-  {.stdcall, dynlib: "kernel32", importc.}
+  {.stdcall, winapi: "kernel32", importc.}
 
 var
   gGlLib: pointer               # opengl32.dll
@@ -748,7 +749,7 @@ proc pushEvent(e: input.Event) =
 const LOGPIXELSX = 88.int32
 
 proc GetDeviceCaps(hdc: HDC; index: int32): int32
-  {.stdcall, dynlib: "gdi32", importc.}
+  {.stdcall, winapi: "gdi32", importc.}
 
 proc uiScaleFromDpi(dpi: int): int {.inline.} =
   ## 96 dpi is Windows' 100%; the usual steps are 120, 144 and 192 dpi, which
@@ -762,7 +763,7 @@ proc currentUiScale(): int =
   if gHwnd != nil:
     try:
       proc GetDpiForWindow(hwnd: HWND): UINT
-        {.stdcall, dynlib: "user32", importc.}
+        {.stdcall, winapi: "user32", importc.}
       return uiScaleFromDpi(GetDpiForWindow(gHwnd).int)
     except: discard
   # Before Windows 10 1607 there is only the one system-wide DPI.
@@ -921,11 +922,11 @@ type
   GetPointerPenInfoProc = proc (id: UINT; info: ptr POINTER_PEN_INFO): BOOL {.stdcall.}
 
 proc ScreenToClient(hWnd: HWND; lpPoint: ptr WINAPIPOINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ClientToScreen(hWnd: HWND; lpPoint: ptr WINAPIPOINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc IsIconic(hWnd: HWND): BOOL
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 
 var
   gPointerApi = 0     ## 0: not looked up yet; 1: there; -1: not there
@@ -2331,7 +2332,7 @@ type FlashInfo = object
   hwnd: HWND
   flags, count, timeout: uint32
 
-proc FlashWindowEx(fi: ptr FlashInfo): int32 {.stdcall, dynlib: "user32", importc.}
+proc FlashWindowEx(fi: ptr FlashInfo): int32 {.stdcall, winapi: "user32", importc.}
 
 proc winCall(name, arg: string): string =
   ## `SystemRelays.call`: "attention" (the taskbar's button flashes until
@@ -2429,30 +2430,28 @@ const
                          d4: [0xC0'u8, 0, 0, 0, 0, 0, 0, 0x46])
 
 proc OleInitialize(reserved: pointer): HRESULT
-  {.stdcall, dynlib: "ole32", importc.}
+  {.stdcall, winapi: "ole32", importc.}
 proc DoDragDrop(dataObj, dropSource: pointer; okEffects: DWORD;
                 effect: ptr DWORD): HRESULT
-  {.stdcall, dynlib: "ole32", importc.}
+  {.stdcall, winapi: "ole32", importc.}
 proc ReleaseStgMedium(medium: ptr STGMEDIUM)
-  {.stdcall, dynlib: "ole32", importc.}
+  {.stdcall, winapi: "ole32", importc.}
 proc SHCreateStdEnumFmtEtc(n: UINT; fmts: ptr FORMATETC; enumOut: ptr pointer): HRESULT
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc RegisterClipboardFormatW(name: WideCString): UINT
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc WindowFromPoint(pt: WINAPIPOINT): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc GetAncestor(hWnd: HWND; flags: UINT): HWND
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
 proc ILCreateFromPathW(path: WideCString): pointer
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc ILGetSize(idl: pointer): UINT
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc ILFree(idl: pointer)
-  {.stdcall, dynlib: "shell32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 proc ILFindLastID(idl: pointer): pointer
-  {.stdcall, dynlib: "shell32", importc.}
-proc GetAsyncKeyState(vKey: int32): int16
-  {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "shell32", importc.}
 
 var
   gOle = 0                  ## OLE on this thread: 0 not tried, 1 started, -1 cannot
@@ -2607,9 +2606,10 @@ proc pointerBackInside(): bool =
   pt.x >= m and pt.y >= m and pt.x < gWidth - m and pt.y < gHeight - m
 
 proc sourceQueryContinueDrag(this: ptr ComObject; escape: BOOL; keys: DWORD): HRESULT {.stdcall.} =
-  # (Esc: OLE sees it when the keyboard is this thread's; the key itself is
-  # asked too, wherever the keyboard went)
-  if escape != 0 or GetAsyncKeyState(VK_ESCAPE.int32) < 0: return DRAGDROP_S_CANCEL
+  # (Esc: OLE sees it when the keyboard is this thread's; the key's state as
+  # this thread last saw it too -- not GetAsyncKeyState, the keyboard's
+  # state wherever it is, which virus scanners take for a key logger's)
+  if escape != 0 or GetKeyState(VK_ESCAPE.int32) < 0: return DRAGDROP_S_CANCEL
   if (keys and MK_LBUTTON) == 0: return DRAGDROP_S_DROP
   if gOutBack and pointerBackInside():
     gOutCameBack = true
@@ -2853,8 +2853,8 @@ proc winGetClipboardImage(): ClipImage =
   discard CloseClipboard()
 
 proc RegisterHotKey(hWnd: HWND; id: int32; mods, vk: UINT): BOOL
-  {.stdcall, dynlib: "user32", importc.}
-proc UnregisterHotKey(hWnd: HWND; id: int32): BOOL {.stdcall, dynlib: "user32", importc.}
+  {.stdcall, winapi: "user32", importc.}
+proc UnregisterHotKey(hWnd: HWND; id: int32): BOOL {.stdcall, winapi: "user32", importc.}
 
 proc winRegisterGlobalKey(id: int; key: input.KeyCode; mods: set[Modifier]): bool =
   ## (RegisterHotKey: WM_HOTKEY to the window, whoever is in front)
@@ -2901,14 +2901,14 @@ proc setDpiAware() =
   type DPI_AWARENESS_CONTEXT = HANDLE
   try:
     proc SetProcessDpiAwarenessContext(value: DPI_AWARENESS_CONTEXT): BOOL
-      {.stdcall, dynlib: "user32", importc.}
+      {.stdcall, winapi: "user32", importc.}
     let DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = cast[DPI_AWARENESS_CONTEXT](-4)
     if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0:
       return
   except: discard
   try:
     proc SetProcessDPIAware(): BOOL
-      {.stdcall, dynlib: "user32", importc.}
+      {.stdcall, winapi: "user32", importc.}
     discard SetProcessDPIAware()
   except: discard
 

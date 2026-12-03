@@ -26,6 +26,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/strutils
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 const posixDesktop = not (androidApp or defined(ios) or defined(wasm) or defined(js) or
                           defined(windows))
@@ -115,13 +116,13 @@ when defined(windows) and not defined(js):
     dwHotKey: uint32
     hIconOrMonitor, hProcess: pointer
 
-  proc ShellExecuteExW(info: ptr ShellExecuteInfoW): int32 {.stdcall, dynlib: "shell32", importc.}
-  proc WaitForSingleObject(h: pointer; ms: uint32): uint32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetExitCodeProcess(h: pointer; code: ptr uint32): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc CloseHandle(h: pointer): int32 {.stdcall, dynlib: "kernel32", importc.}
-  proc GetLastError(): uint32 {.stdcall, dynlib: "kernel32", importc.}
-  proc CoInitializeEx(r: pointer; flags: uint32): int32 {.stdcall, dynlib: "ole32", importc.}
-  proc CoUninitialize() {.stdcall, dynlib: "ole32", importc.}
+  proc ShellExecuteExW(info: ptr ShellExecuteInfoW): int32 {.stdcall, winapi: "shell32", importc.}
+  proc WaitForSingleObject(h: pointer; ms: uint32): uint32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetExitCodeProcess(h: pointer; code: ptr uint32): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc CloseHandle(h: pointer): int32 {.stdcall, winapi: "kernel32", importc.}
+  proc GetLastError(): uint32 {.stdcall, winapi: "kernel32", importc.}
+  proc CoInitializeEx(r: pointer; flags: uint32): int32 {.stdcall, winapi: "ole32", importc.}
+  proc CoUninitialize() {.stdcall, winapi: "ole32", importc.}
 
 proc runNow(exe: string; args: seq[string]; why: string): AdminRun =
   ## (the command run as the administrator, waited for: on the job's thread)

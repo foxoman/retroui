@@ -24,6 +24,7 @@
 ## ```
 
 import std/[os, strutils]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, imaging
 when androidApp:
@@ -722,11 +723,11 @@ elif defined(windows):
       vt, r1, r2, r3: uint16
       value: array[2, uint64]   # (the union; a float is its first 4 bytes)
 
-  proc CoInitializeEx(r: pointer; model: uint32): int32 {.stdcall, dynlib: "ole32", importc.}
-  proc CoUninitialize() {.stdcall, dynlib: "ole32", importc.}
+  proc CoInitializeEx(r: pointer; model: uint32): int32 {.stdcall, winapi: "ole32", importc.}
+  proc CoUninitialize() {.stdcall, winapi: "ole32", importc.}
   proc CoCreateInstance(clsid: ptr WinGuid; outer: pointer; ctx: uint32; iid: ptr WinGuid;
-                        obj: ptr pointer): int32 {.stdcall, dynlib: "ole32", importc.}
-  proc SHCreateMemStream(p: pointer; n: uint32): pointer {.stdcall, dynlib: "shlwapi", importc.}
+                        obj: ptr pointer): int32 {.stdcall, winapi: "ole32", importc.}
+  proc SHCreateMemStream(p: pointer; n: uint32): pointer {.stdcall, winapi: "shlwapi", importc.}
 
   const
     ClsidWicImagingFactory = WinGuid(d1: 0xcacaf262'u32, d2: 0x9370, d3: 0x4615,

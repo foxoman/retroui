@@ -24,6 +24,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/os
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 from core import appArguments
 when defined(windows):
   import std/[widestrs, osproc]
@@ -77,16 +78,16 @@ when defined(windows):
       d4: array[8, uint8]
     Com = ptr object
       vtbl: ptr UncheckedArray[pointer]
-  proc CoInitializeEx(r: pointer; mode: uint32): int32 {.stdcall, dynlib: "ole32", importc.}
+  proc CoInitializeEx(r: pointer; mode: uint32): int32 {.stdcall, winapi: "ole32", importc.}
   proc CoCreateInstance(clsid: ptr Guid; outer: pointer; ctx: uint32; iid: ptr Guid;
-                        obj: ptr Com): int32 {.stdcall, dynlib: "ole32", importc.}
+                        obj: ptr Com): int32 {.stdcall, winapi: "ole32", importc.}
   proc RegCreateKeyExW(key: uint; sub: WideCString; reserved: uint32; class: pointer;
                        options, sam: uint32; sec: pointer; res: ptr uint; disp: ptr uint32): int32
-    {.stdcall, dynlib: "advapi32", importc.}
+    {.stdcall, winapi: "advapi32", importc.}
   proc RegSetValueExW(key: uint; name: WideCString; reserved, kind: uint32; data: pointer;
-                      size: uint32): int32 {.stdcall, dynlib: "advapi32", importc.}
-  proc RegCloseKey(key: uint): int32 {.stdcall, dynlib: "advapi32", importc.}
-  proc RegDeleteTreeW(key: uint; sub: WideCString): int32 {.stdcall, dynlib: "advapi32", importc.}
+                      size: uint32): int32 {.stdcall, winapi: "advapi32", importc.}
+  proc RegCloseKey(key: uint): int32 {.stdcall, winapi: "advapi32", importc.}
+  proc RegDeleteTreeW(key: uint; sub: WideCString): int32 {.stdcall, winapi: "advapi32", importc.}
 
   const HKCU = 0x80000001'u
   proc uninstallKey(i: InstallInfo): string =

@@ -35,6 +35,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils]
+import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when androidApp:
   import std/base64
@@ -113,22 +114,20 @@ proc fail(msg: string) {.noreturn.} = raise newException(NetError, msg)
 # ---- Windows: SChannel ---------------------------------------------------------------------------
 
 when defined(windows) and not defined(wasm):
-  {.push stdcall, dynlib: "secur32.dll".}
   proc AcquireCredentialsHandleW(principal, package: WideCString; credentialUse: uint32;
                                  logonId, authData, getKeyFn, getKeyArg: pointer;
-                                 cred: ptr SecHandle; expiry: ptr TimeStamp): int32 {.importc.}
+                                 cred: ptr SecHandle; expiry: ptr TimeStamp): int32 {.stdcall, winapi: "secur32", importc.}
   proc InitializeSecurityContextW(cred, ctx: ptr SecHandle; target: WideCString;
                                   req, reserved1, rep: uint32; input: ptr SecBufferDesc;
                                   reserved2: uint32; newCtx: ptr SecHandle;
                                   output: ptr SecBufferDesc; attrs: ptr uint32;
-                                  expiry: ptr TimeStamp): int32 {.importc.}
-  proc DeleteSecurityContext(ctx: ptr SecHandle): int32 {.importc.}
-  proc FreeCredentialsHandle(cred: ptr SecHandle): int32 {.importc.}
-  proc FreeContextBuffer(p: pointer): int32 {.importc.}
-  proc QueryContextAttributesW(ctx: ptr SecHandle; attr: uint32; buf: pointer): int32 {.importc.}
-  proc EncryptMessage(ctx: ptr SecHandle; qop: uint32; msg: ptr SecBufferDesc; seq: uint32): int32 {.importc.}
-  proc DecryptMessage(ctx: ptr SecHandle; msg: ptr SecBufferDesc; seq: uint32; qop: ptr uint32): int32 {.importc.}
-  {.pop.}
+                                  expiry: ptr TimeStamp): int32 {.stdcall, winapi: "secur32", importc.}
+  proc DeleteSecurityContext(ctx: ptr SecHandle): int32 {.stdcall, winapi: "secur32", importc.}
+  proc FreeCredentialsHandle(cred: ptr SecHandle): int32 {.stdcall, winapi: "secur32", importc.}
+  proc FreeContextBuffer(p: pointer): int32 {.stdcall, winapi: "secur32", importc.}
+  proc QueryContextAttributesW(ctx: ptr SecHandle; attr: uint32; buf: pointer): int32 {.stdcall, winapi: "secur32", importc.}
+  proc EncryptMessage(ctx: ptr SecHandle; qop: uint32; msg: ptr SecBufferDesc; seq: uint32): int32 {.stdcall, winapi: "secur32", importc.}
+  proc DecryptMessage(ctx: ptr SecHandle; msg: ptr SecBufferDesc; seq: uint32; qop: ptr uint32): int32 {.stdcall, winapi: "secur32", importc.}
 
   const
     SecbufferEmpty = 0'u32
