@@ -127,4 +127,31 @@ block aFontFolder:
   check fontFace("Old Type1 Test", "Regular").face.glyphOf(ord('Q')) != 0, "a font folder: Type 1 drawn"
   removeDir(tmp)
 
+block mappedFromTheDisk:
+  # (0.98: a TrueType file mapped, not copied -- the same glyphs, advances and names as read whole;
+  # the other kinds read and made TrueType; a file that is not there: IOError)
+  let dir = currentSourcePath().parentDir / "data" / "fonts"
+  for n in ["EBGaramond-Subset.ttf", "FreeSerif-KernOnly.ttf", "VarTest.ttf"]:
+    let whole = parseFace(readFile(dir / n))
+    let mapped = openFace(dir / n)
+    var same = mapped.fontMapped and not whole.fontMapped and mapped.family == whole.family and
+               mapped.numGlyphs == whole.numGlyphs and mapped.fontData == whole.fontData
+    for cp in [ord('A'), ord('g'), ord('Q'), 0x00E9]:
+      let g = mapped.glyphOf(cp)
+      same = same and g == whole.glyphOf(cp) and mapped.advance(g) == whole.advance(g) and
+             mapped.render(g, 24).a == whole.render(g, 24).a
+    check same, n & ": mapped from the disk, the very glyphs of the whole file read"
+  let woff = openFace(dir / "ArabicNoLayout-Test.woff")
+  check not woff.fontMapped and woff.numGlyphs > 0, "a WOFF font: read and made TrueType, not mapped"
+  let cffFace = openFace(dir / "NotoSansArabic-Subset-CFF.otf")
+  check not cffFace.fontMapped and cffFace.glyphOf(0x0628) != 0, "PostScript outlines: made TrueType"
+  var refused = false
+  try: discard openFace(dir / "no-such-font.ttf")
+  except IOError: refused = true
+  check refused, "a file that is not there: IOError"
+  var notFont = false
+  try: discard openFace(dir / "EBGaramond-OFL.txt")
+  except FontError: notFont = true
+  check notFont, "a file that is not a font: FontError"
+
 echo "test_fontkinds: ", passed, " passed"

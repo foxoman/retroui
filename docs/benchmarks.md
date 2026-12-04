@@ -39,6 +39,8 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 | Springs: 500 values springing to new places every second | 1.22 ms | 61.8 | 17.1 ms | 14.8 MB | 500 |
 | A spinner: a window of 300 still controls, a spinner turning beside them | 0.27 ms | 62.4 | 16.8 ms | 14.2 MB | 200 |
 | Memo: the same, the still part in a `memo` | 0.14 ms | 63.1 | 16.6 ms | 15.0 MB | 4 |
+| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D), 0.98 | 3.3 ms | 61.8 | 17.1 ms | 18.1 MB | 2,361 |
+| Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size, 0.98 | 27.5 ms | 33.6 | 39.7 ms | 15.8 MB | 0 |
 
 The processor's time is the whole process's (every thread). The frame rate
 stops at the 62 frames a second the scenes ask for (one each 16 ms); the
@@ -213,6 +215,28 @@ instructions counted by Valgrind for the scenes both have:
 | A window of controls, a dashboard, a feed, a spinner, 200 sprites: allocations a frame | up to 100 | none (`tests/test_noalloc.nim`) |
 | A document wrapped anew every frame: memory at most | 16.8 MB | 17.9 MB (the wrapped texts kept: the 1,024 used last) |
 
+
+## 0.98 against 0.97
+
+The same machine; the processor's instructions counted by Valgrind (Callgrind) -- the clock of a
+busy machine of two cores spreads a run by a fifth -- and each kernel giving its plain loop's
+very bytes (`tests/test_simdkit.nim`):
+
+| | 0.97.0 | 0.98.0 |
+|---|---|---|
+| Lottie: 12 animations of 200 x 200 (the `lottie` scene, a frame of the processor) | 3.85 ms | 3.3 to 3.5 ms |
+| One Lottie animation of 400 x 400, a frame | 0.80 ms | 0.59 ms |
+| Turned: 2,000 sprites drawn smooth (the `turned` scene, a frame) | 50 ms | 27.5 ms |
+| A lossy WebP photo of 2000 x 1500 read | 555 million instructions | 350 million |
+| A lossless WebP photo of 2000 x 1500 read | 439 million | 237 million |
+| A GIF of 20 frames of 600 x 400 read | 277 million | 234 million |
+| 122 of Linux's TrueType fonts opened, three letters of each drawn: the program's memory | 115 MB | 13 MB (and 23 MB of the files' pages, mapped) |
+| `retrokit run --watch`: a build after an edit | the whole app (75 s) | 2 to 3 s (Nim's incremental compiler) |
+
+What was measured and left as it was: the raster's coverage (a sum carried pixel to pixel --
+done four at a time it would add in another order and differ in the last bit), the software 3D
+view (its frames go to setting up small triangles, not to filling them), a video's colors made
+YUV (its luma was eight at a time already) and the sound mixer (a hundredth of a core).
 
 ## Beside the systems' own toolkits
 

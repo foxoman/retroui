@@ -2821,7 +2821,9 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
     result = true
 
 var picker: tuple[model: FolderModel; name: string; msg: string; opened: bool;
-                  pattern: int; focusName: bool; key: string; access: bool]
+                  pattern: int; focusName: bool; key: string; access: bool; owner: pointer]
+  # (`owner`: the `open` of the picker that opened it -- another closed one with the same mode
+  # and title, a flow's and the menu's Save As, does not start it again each frame: 0.98)
 
 proc picturesDir*(): string =
   ## Where pictures are kept: the phone's Pictures folder (with the access
@@ -2920,10 +2922,11 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
     if mode == fmFolder and systemFoldersOn(): return systemFolderDialog(open, path, key)
     pumpSystemFiles()
   if not open:
-    if picker.key == key: picker.opened = false
+    if picker.key == key and picker.owner == cast[pointer](addr open): picker.opened = false
     return false
-  if not picker.opened or picker.key != key:
+  if not picker.opened or picker.key != key or picker.owner != cast[pointer](addr open):
     picker.key = key
+    picker.owner = cast[pointer](addr open)
     picker.opened = true
     picker.msg = ""
     picker.focusName = mode == fmSave and not ui.touch  # (saving: the name is typed first)

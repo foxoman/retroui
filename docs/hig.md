@@ -396,7 +396,8 @@ app "Retro Groceries", 390, 760:
 ![Rows a finger can tap](controls/tablegroup-gloss.png)
 
 Everything a finger taps is at least 44 points across (the kit's controls are: `fingers()`
-makes them so on touch screens).
+makes them so on touch screens), and two targets are 8 points apart at least -- under a menu
+bar the kit leaves the room (0.98); `build/drive/tour --touch` finds those that are not.
 
 | Gesture | Does (the kit's controls) |
 |---|---|
@@ -507,6 +508,9 @@ a long press opens their menu: Cut, Copy, Paste, Delete, Select All.
 - **Never quit**: the app doesn't end itself; when something it needs is missing, it says so on
   its page and what to do (`emptyState`).
 - A popover dismissed by a tap beside it keeps what was typed in it.
+- On a desktop, the question before a document with changes closes is asked once, in the kit's
+  words (`saveChangesBox`; in a flow `keepChanges`), and an untitled document's Save goes on to
+  close after Save As.
 
 ## The device
 
@@ -514,14 +518,14 @@ a long press opens their menu: Cut, Copy, Paste, Delete, Select All.
 |---|---|
 | Tell the user of something new, while it is closed too | `notify` (buttons: `actions`), `scheduleBackgroundCheck`, `setBadge` |
 | Open from a link of its own (myapp://song/12) | `takeLink`; `retroapk --links`, `retroios --links` |
-| Ask the owner before something private | `askUnlock`, `unlockAnswer` (fingerprint, face, PIN: the system's biometric sheet from Android 9) |
+| Ask the owner before something private | `askUnlock`, `unlockAnswer` (fingerprint, face, PIN: the system's biometric sheet from Android 9); in a flow, `unlocked(reason)` (`retroui/flowkit`) |
 | Feel a tap | `haptic` (after a snap, a success, an error -- not every tap) |
 | Know how it is held, and a shake | `motion`, `shaken` |
 | Go on in a small window over other apps | `pictureInPicture` (`retroapk --pip`) |
 | Share and take shared things | `share`, `sharedIn` (`retroapk --share-target`) |
 | Drag to the app beside it, take its drops | `dragToApps`, `fileDragSource`, `droppedFromApps` |
 | Read a code | `scannerView`, `qrRead`, `barcodeRead` |
-| Sell in the app | `storeStart`, `storeProducts`, `storeBuy`, `storeEvent`, `storeFinish` |
+| Sell in the app | `storeStart`, `storeProducts`, `storeBuy`, `storeEvent`, `storeFinish`; in a flow, `bought(id)` |
 
 [examples/androidapis.nim](../examples/androidapis.nim) tries each of these on its own page.
 

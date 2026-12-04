@@ -30,7 +30,7 @@
 ##     echo frame.w, "x", frame.h, " for ", ms, " ms"
 
 import std/[math, bitops, algorithm]
-import gfx
+import gfx, simdkit
 
 type
   WebpError* = object of CatchableError
@@ -290,25 +290,31 @@ proc avg2(a, b: uint32): uint32 {.inline.} = (((a xor b) and 0xFEFEFEFE'u32) shr
 proc clip255(v: int): uint32 {.inline.} = uint32(if v < 0: 0 elif v > 255: 255 else: v)
 
 proc selectPred(t, l, tl: uint32): uint32 {.inline.} =
-  var s = 0
-  for sh in [24, 16, 8, 0]:
-    let a = int((t shr sh) and 255)
-    let b = int((l shr sh) and 255)
-    let c = int((tl shr sh) and 255)
-    s += abs(b - c) - abs(a - c)
-  if s <= 0: t else: l
+  when kitSimd: selectPredPx(t, l, tl)
+  else:
+    var s = 0
+    for sh in [24, 16, 8, 0]:
+      let a = int((t shr sh) and 255)
+      let b = int((l shr sh) and 255)
+      let c = int((tl shr sh) and 255)
+      s += abs(b - c) - abs(a - c)
+    if s <= 0: t else: l
 
 proc clampAddSubFull(a, b, c: uint32): uint32 {.inline.} =
-  for sh in [24, 16, 8, 0]:
-    let v = int((a shr sh) and 255) + int((b shr sh) and 255) - int((c shr sh) and 255)
-    result = result or (clip255(v) shl sh)
+  when kitSimd: clampFullPx(a, b, c)
+  else:
+    for sh in [24, 16, 8, 0]:
+      let v = int((a shr sh) and 255) + int((b shr sh) and 255) - int((c shr sh) and 255)
+      result = result or (clip255(v) shl sh)
 
 proc clampAddSubHalf(a, b, c: uint32): uint32 {.inline.} =
-  let ave = avg2(a, b)
-  for sh in [24, 16, 8, 0]:
-    let x = int((ave shr sh) and 255)
-    let y = int((c shr sh) and 255)
-    result = result or (clip255(x + (x - y) div 2) shl sh)
+  when kitSimd: clampHalfPx(a, b, c)
+  else:
+    let ave = avg2(a, b)
+    for sh in [24, 16, 8, 0]:
+      let x = int((ave shr sh) and 255)
+      let y = int((c shr sh) and 255)
+      result = result or (clip255(x + (x - y) div 2) shl sh)
 
 proc predict(mode: int; p: ptr UncheckedArray[uint32]; i, w: int): uint32 {.inline.} =
   ## The prediction of pixel `i` (not on the first row or column) by `mode`.
@@ -342,35 +348,58 @@ proc unpredict(px: var seq[uint32]; w, h, bits: int; modes: seq[uint32]) =
     while x < w:
       let mode = int((modes[mrow + (x shr bits)] shr 8) and 15)
       let xe = min(w, (x and not (tw - 1)) + tw)
+      # (a loop of its own for each mode, its prediction worked out in it: those that read only
+      # the row above made several pixels at a time by the compiler, 0.98)
+      template each(pred: untyped) =
+        for i {.inject.} in row + x ..< row + xe: p[i] = addPixels(p[i], pred)
       case mode
-      of 1:
-        for i in row + x ..< row + xe: p[i] = addPixels(p[i], p[i - 1])
-      of 2:
-        for i in row + x ..< row + xe: p[i] = addPixels(p[i], p[i - w])
-      of 0, 14, 15:
-        for i in row + x ..< row + xe: p[i] = addPixels(p[i], 0xFF000000'u32)
-      else:
-        for i in row + x ..< row + xe: p[i] = addPixels(p[i], predict(mode, p, i, w))
+      of 1: each(p[i - 1])
+      of 2: each(p[i - w])
+      of 3: each(p[i - w + 1])
+      of 4: each(p[i - w - 1])
+      of 5: each(avg2(avg2(p[i - 1], p[i - w + 1]), p[i - w]))
+      of 6: each(avg2(p[i - 1], p[i - w - 1]))
+      of 7: each(avg2(p[i - 1], p[i - w]))
+      of 8: each(avg2(p[i - w - 1], p[i - w]))
+      of 9: each(avg2(p[i - w], p[i - w + 1]))
+      of 10: each(avg2(avg2(p[i - 1], p[i - w - 1]), avg2(p[i - w], p[i - w + 1])))
+      of 11: each(selectPred(p[i - w], p[i - 1], p[i - w - 1]))
+      of 12: each(clampAddSubFull(p[i - 1], p[i - w], p[i - w - 1]))
+      of 13: each(clampAddSubHalf(p[i - 1], p[i - w], p[i - w - 1]))
+      else: each(0xFF000000'u32)
       x = xe
 
 proc uncross(px: var seq[uint32]; w, h, bits: int; data: seq[uint32]) =
   let tiles = subSize(w, bits)
-  for y in 0 ..< h:
-    let mrow = (y shr bits) * tiles
-    for x in 0 ..< w:
-      let m = data[mrow + (x shr bits)]
-      let g2r = int(cast[int8](m and 255))
-      let g2b = int(cast[int8]((m shr 8) and 255))
-      let r2b = int(cast[int8]((m shr 16) and 255))
-      let i = y * w + x
-      let argb = px[i]
-      let g = int(cast[int8]((argb shr 8) and 255))
-      var r = int((argb shr 16) and 255)
-      var b = int(argb and 255)
-      r = (r + ((g2r * g) shr 5)) and 255
-      b = (b + ((g2b * g) shr 5)) and 255
-      b = (b + ((r2b * int(cast[int8](r))) shr 5)) and 255
-      px[i] = (argb and 0xFF00FF00'u32) or (uint32(r) shl 16) or uint32(b)
+  when kitSimd:
+    # (each tile's run of a row at once, four pixels at a time: the same values, 0.98)
+    if px.len < w * h or data.len < subSize(h, bits) * tiles:
+      fail("damaged lossless WebP (a color transform cut short)")
+    let tw = 1 shl bits
+    for y in 0 ..< h:
+      let mrow = (y shr bits) * tiles
+      var x = 0
+      while x < w:
+        let xe = min(w, x + tw)
+        uncrossRow(addr px[y * w + x], xe - x, data[mrow + (x shr bits)])
+        x = xe
+  else:
+    for y in 0 ..< h:
+      let mrow = (y shr bits) * tiles
+      for x in 0 ..< w:
+        let m = data[mrow + (x shr bits)]
+        let g2r = int(cast[int8](m and 255))
+        let g2b = int(cast[int8]((m shr 8) and 255))
+        let r2b = int(cast[int8]((m shr 16) and 255))
+        let i = y * w + x
+        let argb = px[i]
+        let g = int(cast[int8]((argb shr 8) and 255))
+        var r = int((argb shr 16) and 255)
+        var b = int(argb and 255)
+        r = (r + ((g2r * g) shr 5)) and 255
+        b = (b + ((g2b * g) shr 5)) and 255
+        b = (b + ((r2b * int(cast[int8](r))) shr 5)) and 255
+        px[i] = (argb and 0xFF00FF00'u32) or (uint32(r) shl 16) or uint32(b)
 
 type
   LTransform = object
@@ -1324,12 +1353,20 @@ proc needsFilter2(p: Work; i, s, t, it: int): bool {.inline.} =
 proc simpleFilter(p: Work; i, s, along, n, thresh: int) =
   ## The simple filter across an edge: `n` places from `i`, `along` apart,
   ## the edge between `- s` and 0.
+  when kitSimd:
+    if (n == 8 or n == 16) and (s == 1 or along == 1):   # (eight places at a time: the same values, 0.98)
+      vp8Filter(cast[ptr uint8](p), i, s, along, n, thresh, 0, 0, 0)
+      return
   let t2 = 2 * thresh + 1
   for k in 0 ..< n:
     let j = i + k * along
     if needsFilter(p, j, s, t2): filter2(p, j, s)
 
 proc edgeFilter(p: Work; i, s, along, n, thresh, ithresh, hevT: int; mbEdge: bool) =
+  when kitSimd:
+    if (n == 8 or n == 16) and (s == 1 or along == 1):
+      vp8Filter(cast[ptr uint8](p), i, s, along, n, thresh, ithresh, hevT, if mbEdge: 2 else: 1)
+      return
   let t2 = 2 * thresh + 1
   for k in 0 ..< n:
     let j = i + k * along
@@ -1802,45 +1839,50 @@ proc yuvToArgb(y, u, v: int): uint32 {.inline.} =
   let b = clipRgb(yy + ((u * 33050) shr 8) - 17685)
   0xFF000000'u32 or (r shl 16) or (g shl 8) or b
 
+when kitSimd:
+  var uvRows {.threadvar.}: seq[uint8]
+
 proc upsamplePair(ty, by: Work; tu, tv, cu, cv: Work; td, bd: ptr UncheckedArray[uint32];
                   len: int) =
   ## Two rows of pixels (the bottom one when `by` is not nil) from the chroma
   ## rows above (`tu`, `tv`) and below (`cu`, `cv`) them; libwebp's way.
   template uv(u, v: Work; i: int): uint32 = uint32(u[i]) or (uint32(v[i]) shl 16)
+  when kitSimd:
+    # (each pixel's u and v worked out here, the rows then made ARGB four pixels at a time: 0.98)
+    if uvRows.len < 4 * len: uvRows.setLen(4 * len)
+    let rows = cast[Work](addr uvRows[0])
+    template put(top: bool; i: int; uvv: uint32) =
+      let o = if top: 0 else: 2 * len
+      rows[o + i] = uint8(uvv and 255)
+      rows[o + len + i] = uint8((uvv shr 16) and 255)
+  else:
+    template put(top: bool; i: int; uvv: uint32) =
+      if top: td[i] = yuvToArgb(int(ty[i]), int(uvv and 255), int(uvv shr 16))
+      else: bd[i] = yuvToArgb(int(by[i]), int(uvv and 255), int(uvv shr 16))
   let last = (len - 1) shr 1
   var tl = uv(tu, tv, 0)
   var l = uv(cu, cv, 0)
-  block:
-    let uv0 = (3'u32 * tl + l + 0x00020002'u32) shr 2
-    td[0] = yuvToArgb(int(ty[0]), int(uv0 and 255), int(uv0 shr 16))
-  if by != nil:
-    let uv0 = (3'u32 * l + tl + 0x00020002'u32) shr 2
-    bd[0] = yuvToArgb(int(by[0]), int(uv0 and 255), int(uv0 shr 16))
+  put(true, 0, (3'u32 * tl + l + 0x00020002'u32) shr 2)
+  if by != nil: put(false, 0, (3'u32 * l + tl + 0x00020002'u32) shr 2)
   for x in 1 .. last:
     let t = uv(tu, tv, x)
     let cur = uv(cu, cv, x)
     let avg = tl + t + l + cur + 0x00080008'u32
     let diag12 = (avg + 2'u32 * (t + l)) shr 3
     let diag03 = (avg + 2'u32 * (tl + cur)) shr 3
-    block:
-      let uv0 = (diag12 + tl) shr 1
-      let uv1 = (diag03 + t) shr 1
-      td[2 * x - 1] = yuvToArgb(int(ty[2 * x - 1]), int(uv0 and 255), int(uv0 shr 16))
-      td[2 * x] = yuvToArgb(int(ty[2 * x]), int(uv1 and 255), int(uv1 shr 16))
+    put(true, 2 * x - 1, (diag12 + tl) shr 1)
+    put(true, 2 * x, (diag03 + t) shr 1)
     if by != nil:
-      let uv0 = (diag03 + l) shr 1
-      let uv1 = (diag12 + cur) shr 1
-      bd[2 * x - 1] = yuvToArgb(int(by[2 * x - 1]), int(uv0 and 255), int(uv0 shr 16))
-      bd[2 * x] = yuvToArgb(int(by[2 * x]), int(uv1 and 255), int(uv1 shr 16))
+      put(false, 2 * x - 1, (diag03 + l) shr 1)
+      put(false, 2 * x, (diag12 + cur) shr 1)
     tl = t
     l = cur
   if (len and 1) == 0:
-    block:
-      let uv0 = (3'u32 * tl + l + 0x00020002'u32) shr 2
-      td[len - 1] = yuvToArgb(int(ty[len - 1]), int(uv0 and 255), int(uv0 shr 16))
-    if by != nil:
-      let uv0 = (3'u32 * l + tl + 0x00020002'u32) shr 2
-      bd[len - 1] = yuvToArgb(int(by[len - 1]), int(uv0 and 255), int(uv0 shr 16))
+    put(true, len - 1, (3'u32 * tl + l + 0x00020002'u32) shr 2)
+    if by != nil: put(false, len - 1, (3'u32 * l + tl + 0x00020002'u32) shr 2)
+  when kitSimd:
+    yuvRow(addr td[0], addr ty[0], addr rows[0], addr rows[len], len)
+    if by != nil: yuvRow(addr bd[0], addr by[0], addr rows[2 * len], addr rows[3 * len], len)
 
 proc toArgb(dec: Vp8): seq[uint32] =
   let w = dec.w

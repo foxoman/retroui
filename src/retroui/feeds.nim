@@ -6,7 +6,7 @@
 ## .. code-block:: nim
 ##   import retroui, retroui/[jobs, feeds]
 ##   var get = fetch("https://feeds.example.com/show.xml")
-##   var show: Feed
+##   var show: NewsFeed
 ##   app "Show", 400, 300:
 ##     if get != nil and get.done:
 ##       show = parseFeed(get.value.body, "https://feeds.example.com/show.xml")
@@ -33,9 +33,9 @@ type
     season*, number*: int    ## its season and number (0: not said)
     chapters*: string        ## the address of its chapters (Podcasting 2.0)
     transcript*: string      ## the address of its transcript (Podcasting 2.0)
-  Feed* = object
+  NewsFeed* = object
     ## A feed read: what it is about and its items, newest first as the
-    ## feed lists them.
+    ## feed lists them. (`Feed` before 0.98: that name is `retroui/feed`'s list now.)
     url*: string             ## where it was read from
     title*, link*, author*, description*, image*, language*: string
     episodes*: seq[Episode]
@@ -46,6 +46,8 @@ type
     start*: float            ## where it starts, in seconds
     title*: string
     url*, image*: string     ## a link and a picture it has ("": none)
+
+type Feed* {.deprecated: "NewsFeed -- Feed is retroui/feed's list".} = NewsFeed
 
 proc parseDuration*(s: string): int =
   ## A length as feeds write it -- "1:02:03", "62:03", "3723", "3723.5" --
@@ -163,7 +165,7 @@ proc readXml(xml: string): XmlNode =
   except CatchableError:
     result = nil
 
-proc parseFeed*(xml: string; url = ""): Feed =
+proc parseFeed*(xml: string; url = ""): NewsFeed =
   ## The feed in `xml` (RSS or Atom), read from `url`. Raises ValueError
   ## when it is neither (a web page, an error page).
   result.url = url

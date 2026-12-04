@@ -24,7 +24,7 @@ import gfx, busy, hangwatch, frameprof
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.97.0"
+const RetroVersion* = "0.98.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1375,9 +1375,14 @@ proc keyHit*(k: KeyCode): bool =
     true
   else: false
 
+var wakeFloorMs*: int
+  ## The shortest wait for a frame by the clock (`wakeIn`): 0, or 33 while the device saves power
+  ## (`retroui/powerwatch`): what moves by itself -- an animation, a fling, a spinner -- at 30
+  ## frames a second then; input as quick as ever (0.98).
+
 proc wakeInFrom*(ms: int; file: string; line: int): bool {.discardable.} =
   ## `wakeIn`, told where it was called (for the inspector); true when it is the soonest asked.
-  let t = ui.now + max(1, ms)
+  let t = ui.now + max(max(1, ms), wakeFloorMs)
   if ui.wakeAt == 0 or t <= ui.wakeAt:
     result = true
     ui.wakeAt = t

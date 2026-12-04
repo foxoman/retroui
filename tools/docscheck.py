@@ -151,7 +151,7 @@ free malloc printf puts main exec execProcess startProcess waitForExit cmd nim n
 code_ids = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", allcode))
 # (the app's own procs in the pages' examples: what an app of yours does)
 APPS_OWN = set("""addCustomer deleteIt drawSales isLate lanes openIt openOrder saveCustomer saveIt
-saveToTemp showCountry showRegion editPerson showOnMap""".split())
+saveToTemp showCountry showRegion editPerson showOnMap loadMore jump""".split())
 skip_pages = {"CHANGELOG.md (newest)", "docs/nim-bugs.md", "SECURITY.md"}
 for page, t in texts.items():
     if page in skip_pages:

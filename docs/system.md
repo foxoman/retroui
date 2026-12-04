@@ -729,6 +729,11 @@ if screenLocked() or not screenOn(): return   # nobody sees it now
 | `screenOn`, `screenLocked` | ✓ | ✓ | ✓ | ✓ | ✓ logind |
 | `powerSaving` | ✓ | ✓ | ✓ | ✓ battery saver | ✓ power-profiles |
 
+While the device saves power, every app of the kit runs what moves by itself -- an animation, a
+fling, a spinner -- at 30 frames a second (`retroui/powerwatch`, 0.98: `powerSavingNow` looked at
+every ten seconds; on Linux the firmware's platform profile, "low-power"); input is as quick as
+ever. `followPowerSaving = false` keeps every frame asked (a game).
+
 ## The desktop's shell (`retroui/shell`)
 
 ```nim

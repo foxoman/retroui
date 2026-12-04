@@ -1239,6 +1239,28 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **No file read, no download started, no slow work in a frame**: `RETRO_STRICT=1` says each one
   (`strictIo` in `loadPicture`, `listFolder`, `fetchNow`) and each frame over 8 ms. Pictures go
   through `retroui/picture` or `pictureAsync`.
+- **A kernel is tested against its plain loop, and measured before it stays** (0.98): every
+  kernel in `simdkit.h` has a block in `tests/test_simdkit.nim` that runs it against the plain
+  Nim it stands for -- every length, the edge values (all 256 alphas; a WebP loop filter's
+  sharp and smooth planes) -- and a value proven for all inputs is proven by trying all of them
+  (the YUV conversion's 16-bit form, the reciprocal table of `ruk_unpremul_row`). A kernel that
+  does not lower the instructions in Callgrind (`valgrind --tool=callgrind`, `callgrind_annotate`)
+  goes out again; a reordering that changes a result (a float prefix sum) is not one. Kernels
+  are written once with the kit's own vectors (`ruk_s8`, `ruk_i4`, `RUK_SH16`) -- SSE2, NEON and
+  SIMD128 alike -- and an SSE2 form only where the vectors cannot say it (`_mm_mulhi_epu16`,
+  `_mm_sad_epu8`), the plain loop beside it.
+- **A wait in an app is a flow** (0.98): a question, a file picked, the screen lock, a purchase,
+  a permission, a sign-in, an update, a download -- `retroui/flows` and `retroui/flowkit`
+  (`keepChanges`, `unlocked`, `bought`, `allowed`, `signedIn`, `updateFound`, `fetchedUpdate`,
+  `downloaded`), not a flag kept across frames. A new wait of the kit gets its flow step there.
+- **Every reader of outside bytes is a fuzz target** (0.98: `gif`, `lottie`): a new reader goes
+  in `tests/fuzz/targets.nim`'s `fuzzTargets` with a seed in `tests/fuzz/makeseeds.nim`; what
+  the fuzzer finds is kept in tests/data/fuzz, named for its target (`lottie-notalist.bin`;
+  `tests/test_v091.nim` reads it again). A JSON reader iterates with `getElems` -- `items` on a node that is not a list is a
+  crash in a release build.
+- **Touch tours after a layout change** (0.98): `sh tests/drive/run.sh` with Xvfb, then
+  `build/drive/tour --touch` on the apps with menus -- a menu and a control under it closer
+  than 8 points is a finding.
 - **No console program on Windows for the kit's own work:** a program
   started there opens a window of its own (curl did, for every download).
   Use Windows' own API (WinHTTP: `httpRequest`, `winDownload`), and where a

@@ -194,7 +194,7 @@ The value at `at` milliseconds of a line of keyframes -- each a time and a value
 
 ## lottie: After Effects' animations
 
-A Lottie animation -- After Effects' through Bodymovin, LottieFiles' -- played in the layout, drawn crisp at any size: shape layers, gradients, precompositions, parents, eased and held keyframes. `readLottie` reads a file, `drawLottie` draws a frame on a canvas; with less movement asked, a still frame.
+A Lottie animation -- After Effects' through Bodymovin, LottieFiles' -- played in the layout, drawn crisp at any size: shape layers, gradients, precompositions, parents, eased and held keyframes, masks, track mattes and trim paths. `readLottie` reads a file, `drawLottie` draws a frame on a canvas; with less movement asked, a still frame.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|

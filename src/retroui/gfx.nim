@@ -3148,6 +3148,12 @@ proc tinted(q, t: uint32): uint32 {.inline.} =
   let b = (q and 255) * (t and 255) div 255
   (q and 0xFF000000'u32) or (r shl 16) or (g shl 8) or b
 
+type TurnedCol = object
+  ex: float32           # (how far in from the left and right edges, device pixels)
+  i0, i1: int32         # (the picture's two columns it falls between)
+  tx: uint32            # (how far to the second, of 256)
+var turnedCols {.threadvar.}: seq[TurnedCol]
+
 proc rasterTurned(c: Cmd) =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
   ## its four nearest -- or the nearest, not smooth --, its edges soft. Each row only where the
@@ -3219,6 +3225,13 @@ proc rasterTurned(c: Cmd) =
       return
   let hw = t.w / 2 + 0.5
   let hh = t.h / 2 + 0.5
+  template clampI(v, lo, hi: int): int = (if v < lo: lo elif v > hi: hi else: v)
+  # (upright and smooth -- a picture at another size --: each column's place in the picture is
+  # the same in every row, worked out once, the very same values: 0.98)
+  let upright = t.si == 0 and t.co == 1 and not nearest
+  var colsX0 = 0
+  var colsX1 = -1
+  let bp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
   for y in d.y ..< d.y + d.h:
     let fy = float32(y) + 0.5 - t.cy
     # (the row's span inside the picture: |lx| <= hw and |ly| <= hh, both straight in x)
@@ -3242,6 +3255,56 @@ proc rasterTurned(c: Cmd) =
     var lx = fx * t.co + fy * t.si
     var ly = -fx * t.si + fy * t.co
     let row = y * fbW
+    if upright:
+      if x0 != colsX0 or x1 != colsX1:
+        turnedCols.setLen(x1 - x0 + 1)
+        var cx = lx
+        for x in x0 .. x1:
+          var u = (cx + t.w / 2) / kx - 0.5
+          if flipX: u = float32(t.sw - 1) - u
+          let fu = floor(u)
+          let i0 = t.sx + clampI(int(fu), 0, t.sw - 1)
+          turnedCols[x - x0] = TurnedCol(ex: t.w / 2 - abs(cx), i0: int32(i0),
+                                         i1: int32(min(i0 + 1, t.sx + t.sw - 1)),
+                                         tx: uint32(clampI(int((u - fu) * 256), 0, 256)))
+          cx += t.co
+        colsX0 = x0
+        colsX1 = x1
+      let ey = t.h / 2 - abs(ly)
+      if not (ey > -0.5): continue
+      var v = (ly + t.h / 2) / ky - 0.5
+      if flipY: v = float32(t.sh - 1) - v
+      let fv = floor(v)
+      let j0 = t.sy + clampI(int(fv), 0, t.sh - 1)
+      let j1 = min(j0 + 1, t.sy + t.sh - 1)
+      let ty = uint32(clampI(int((v - fv) * 256), 0, 256))
+      let r0 = j0 * b.w
+      let r1 = j1 * b.w
+      for x in x0 .. x1:
+        let cc = turnedCols[x - x0]
+        if not (cc.ex > -0.5): continue
+        let tx = cc.tx
+        let q00 = bp[r0 + cc.i0]
+        let q10 = bp[r0 + cc.i1]
+        let q01 = bp[r1 + cc.i0]
+        let q11 = bp[r1 + cc.i1]
+        var a: uint32
+        if b.opaque: a = 255
+        else:
+          if ((q00 or q10 or q01 or q11) shr 24) == 0: continue
+          let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
+          let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
+          a = (a0 * (256 - ty) + a1 * ty) shr 16
+        var col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+        if not plain: col = tinted(col, tint)
+        if cc.ex < 0.5 or ey < 0.5:
+          let edge = min(clamp(cc.ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
+          a = uint32(float32(a * al div 255) * edge)
+        elif al < 255: a = a * al div 255
+        if a > 0:
+          let i = row + x
+          p[i] = if a >= 255: col or 0xFF000000'u32 else: blend(p[i], col, a)
+      continue
     for x in x0 .. x1:
       let ex = t.w / 2 - abs(lx)           # (how far in from its edges, device pixels)
       let ey = t.h / 2 - abs(ly)
@@ -3253,22 +3316,22 @@ proc rasterTurned(c: Cmd) =
         var col: uint32
         var a: uint32
         if nearest:
-          let q = b.px[(t.sy + clamp(int(v + 0.5), 0, t.sh - 1)) * b.w + t.sx + clamp(int(u + 0.5), 0, t.sw - 1)]
+          let q = bp[(t.sy + clampI(int(v + 0.5), 0, t.sh - 1)) * b.w + t.sx + clampI(int(u + 0.5), 0, t.sw - 1)]
           col = q
           a = if b.opaque: 255'u32 else: q shr 24
         else:
           let fu = floor(u)
           let fv = floor(v)
-          let i0 = t.sx + clamp(int(fu), 0, t.sw - 1)
-          let j0 = t.sy + clamp(int(fv), 0, t.sh - 1)
+          let i0 = t.sx + clampI(int(fu), 0, t.sw - 1)
+          let j0 = t.sy + clampI(int(fv), 0, t.sh - 1)
           let i1 = min(i0 + 1, t.sx + t.sw - 1)
           let j1 = min(j0 + 1, t.sy + t.sh - 1)
-          let tx = uint32(clamp(int((u - fu) * 256), 0, 256))
-          let ty = uint32(clamp(int((v - fv) * 256), 0, 256))
-          let q00 = b.px[j0 * b.w + i0]
-          let q10 = b.px[j0 * b.w + i1]
-          let q01 = b.px[j1 * b.w + i0]
-          let q11 = b.px[j1 * b.w + i1]
+          let tx = uint32(clampI(int((u - fu) * 256), 0, 256))
+          let ty = uint32(clampI(int((v - fv) * 256), 0, 256))
+          let q00 = bp[j0 * b.w + i0]
+          let q10 = bp[j0 * b.w + i1]
+          let q01 = bp[j1 * b.w + i0]
+          let q11 = bp[j1 * b.w + i1]
           if b.opaque: a = 255
           else:
             if ((q00 or q10 or q01 or q11) shr 24) == 0:

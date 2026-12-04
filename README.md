@@ -906,7 +906,13 @@ app "Notes", 420, 300:
 - **Flows that wait** (`retroui/flows`): `flow("close"): case ask("Save
   changes?", ["&Yes", "&No", "Cancel"]) ...` -- a question, a file picked,
   work on a worker, a condition, each waited for, written one after
-  another; the window goes on meanwhile.
+  another; the window goes on meanwhile. The kit's own waits are steps of
+  a flow too (`retroui/flowkit`, 0.98): `if not unlocked("To show the
+  passwords"): return` (the screen lock), `bought(id)` (the store's sheet),
+  `allowed(acContacts)`, `signedIn(provider)`, `updateFound(...)`,
+  `downloaded(url, dest)`, and `keepChanges(doc.name, saveDoc(doc))` -- the
+  question before a document with changes closes; a Close All is a loop
+  of it.
 - **Font folders of your own** (`retroui/fontfolders`): `useFontFolders(app)`
   at the start, `fontFoldersPanel(app)` in a settings page -- a folder of
   fonts on a desktop, a phone (the system's picker) or in a web page.
@@ -2437,8 +2443,10 @@ where it is sent -- a spring (`springBouncy`) or a timed curve (`ease(300, cvBac
 `animateChanges(how): body` makes every control in it glide when the layout moves it, as
 SwiftUI's `withAnimation` does; `keyframes([(0, 0.0), (300, -24.0), (600, 0.0)])` for a hop or a
 pulse. **Lottie** animations -- After Effects' through Bodymovin, LottieFiles' -- play with
-`lottie(readLottie("hello.json"), 240, 240)` (`retroui/lottie`), drawn crisp at any size. With
-less movement asked, each is at its end, or a still frame, at once.
+`lottie(readLottie("hello.json"), 240, 240)` (`retroui/lottie`), drawn crisp at any size, with
+their masks, track mattes and trim paths (0.98). With less movement asked, each is at its end,
+or a still frame, at once; while the device saves power, what moves by itself runs at 30 frames
+a second (`retroui/powerwatch`, 0.98).
 
 ## Whiteboard
 
@@ -4045,7 +4053,10 @@ change is drawn on the app's own thread; a big one on all the cores. When
 nothing happens the app sleeps: no frame, no CPU, until input or a timer.
 Glyphs are rendered once per size and kept, and mixed into the screen
 four pixels at a time in 16-bit lanes (SSE2 multiplies eight of those at
-once); a paragraph is wrapped with each word measured once, the line's
+once); Canvas 2D's fills and its pictures made for the screen, WebP's loop
+filter and colors, and pictures drawn smooth at another size go several
+pixels at a time too (0.98), each kernel giving its plain loop's very
+bytes; fonts on the disk are mapped, not copied into memory (`openFace`); a paragraph is wrapped with each word measured once, the line's
 width carried on (`LineMeter`), not the line measured again for every
 word -- the document of the benchmarks wraps in half the time it took in
 0.70. Maps, 3D scenes, canvases and

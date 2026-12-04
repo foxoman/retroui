@@ -1,9 +1,10 @@
 ## retroui/lottie (0.97): a Lottie file read and its frames drawn -- a square moving along its
 ## keyframes (linear, eased, held), a group's transform and opacity, an ellipse's stroke, a
 ## layer moved by its parent, a precomposition's own layers, a solid layer, a gradient --, and
-## played in the layout: frames asked only while it plays, one still frame with less movement.
+## played in the layout: frames asked only while it plays, one still frame with less movement;
+## masks that add and take away, track mattes and inverted ones, a trim path (0.98).
 
-import std/math
+import std/[math, strutils]
 import retroui
 import retroui/[lottie, canvas2d]
 import harness
@@ -79,6 +80,44 @@ check (gl shr 16) > 150'u32 and (gl and 255) < 100'u32 and (gr and 255) > 150'u3
       "a gradient from red to blue across its rectangle"
 let big = frame(0, 200)
 check rgb(big, 40, 40) == 0xFF0000'u32 and rgb(big, 150, 150) == 0xFFFF00'u32, "drawn at twice its size, crisp"
+
+# ---- masks, track mattes, trim paths (0.98) ---------------------------------------------------------
+
+const Solid = """{"ty":1,"ind":IND,"ip":0,"op":60,"st":0,"sr":1,"sc":"COLOR","sw":100,"sh":100,TT
+   "ks":{"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}MASKS}"""
+const LeftHalf = """{"c":true,"v":[[0,0],[50,0],[50,100],[0,100]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}"""
+proc solid(ind: int; color: string; tt = ""; masks = ""): string =
+  Solid.replace("IND", $ind).replace("COLOR", color).replace("TT", tt).replace("MASKS", masks)
+proc docOf(layers: varargs[string]): Lottie =
+  loadLottie("""{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"layers":[""" & layers.join(",") & "]}")
+proc drawn(a: Lottie): Bitmap =
+  let c = newCanvas2D(100, 100)
+  drawLottie(c, a, 0, 0, 0, 100, 100)
+  c.toBitmap
+proc alphaAt(b: Bitmap; x, y: int): uint32 = b.px[y * b.w + x] shr 24
+
+let added = drawn(docOf(solid(1, "#ff0000", masks = ""","masksProperties":[{"mode":"a","inv":false,"pt":{"a":0,"k":""" & LeftHalf & "}}]")))
+check rgb(added, 25, 50) == 0xFF0000'u32 and alphaAt(added, 75, 50) == 0,
+      "a mask that adds: the layer only inside it"
+let taken = drawn(docOf(solid(1, "#ff0000", masks = ""","masksProperties":[{"mode":"s","inv":false,"pt":{"a":0,"k":""" & LeftHalf & "}}]")))
+check alphaAt(taken, 25, 50) == 0 and rgb(taken, 75, 50) == 0xFF0000'u32,
+      "a mask that takes away: the layer only outside it"
+let matte = """{"ty":4,"ind":1,"td":1,"ip":0,"op":60,"st":0,"sr":1,
+   "ks":{"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+   "shapes":[{"ty":"sh","ks":{"a":0,"k":""" & LeftHalf & """}},{"ty":"fl","c":{"a":0,"k":[1,1,1,1]},"o":{"a":0,"k":100}}]}"""
+let matted = drawn(docOf(matte, solid(2, "#0000ff", tt = "\"tt\":1,")))
+check rgb(matted, 25, 50) == 0x0000FF'u32 and alphaAt(matted, 75, 50) == 0,
+      "a track matte: the layer under it only where its matte is, the matte itself not drawn"
+let inverted = drawn(docOf(matte, solid(2, "#0000ff", tt = "\"tt\":2,")))
+check alphaAt(inverted, 25, 50) == 0 and rgb(inverted, 75, 50) == 0x0000FF'u32,
+      "...inverted: only where it is not"
+let trimmed = drawn(docOf("""{"ty":4,"ind":1,"ip":0,"op":60,"st":0,"sr":1,
+   "ks":{"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+   "shapes":[{"ty":"sh","ks":{"a":0,"k":{"c":false,"v":[[10,50],[90,50]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+             {"ty":"tm","s":{"a":0,"k":0},"e":{"a":0,"k":50},"o":{"a":0,"k":0},"m":1},
+             {"ty":"st","c":{"a":0,"k":[0,1,0,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":6},"lc":1,"lj":1}]}"""))
+check rgb(trimmed, 30, 50) == 0x00FF00'u32 and alphaAt(trimmed, 70, 50) == 0,
+      "a trim path: the stroke from its start to half its length"
 
 # ---- in the layout ---------------------------------------------------------------------------------
 

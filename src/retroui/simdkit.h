@@ -332,6 +332,376 @@ static inline void ruk_over_row(uint32_t* fp, const uint32_t* sp, intptr_t n) {
   }
 }
 
+/* ---- Canvas 2D's premultiplied pixels (0.98) ------------------------------------------------ */
+
+/* a premultiplied pixel made straight again: each color times 255 / its alpha, as canvas2d's
+   unpremul does it -- four at a time where they are all opaque or all clear (the common case:
+   a canvas's insides and its empty parts), the rest one by one, the very same values */
+/* 255 x 65536 over a, rounded up: c 255 / a, rounded down, is c times this over 65536 for every
+   c and a of a byte (each pair tried) -- a multiply where a divide was */
+static const uint32_t ruk_unpremul_k[256] = {
+  0u, 16711680u, 8355840u, 5570560u, 4177920u, 3342336u, 2785280u, 2387383u,
+  2088960u, 1856854u, 1671168u, 1519244u, 1392640u, 1285514u, 1193692u, 1114112u,
+  1044480u, 983040u, 928427u, 879563u, 835584u, 795795u, 759622u, 726595u,
+  696320u, 668468u, 642757u, 618952u, 596846u, 576265u, 557056u, 539087u,
+  522240u, 506415u, 491520u, 477477u, 464214u, 451668u, 439782u, 428505u,
+  417792u, 407602u, 397898u, 388644u, 379811u, 371371u, 363298u, 355568u,
+  348160u, 341055u, 334234u, 327680u, 321379u, 315315u, 309476u, 303849u,
+  298423u, 293188u, 288133u, 283249u, 278528u, 273962u, 269544u, 265265u,
+  261120u, 257103u, 253208u, 249429u, 245760u, 242199u, 238739u, 235376u,
+  232107u, 228928u, 225834u, 222823u, 219891u, 217035u, 214253u, 211541u,
+  208896u, 206318u, 203801u, 201346u, 198949u, 196608u, 194322u, 192089u,
+  189906u, 187772u, 185686u, 183645u, 181649u, 179696u, 177784u, 175913u,
+  174080u, 172286u, 170528u, 168805u, 167117u, 165463u, 163840u, 162250u,
+  160690u, 159159u, 157658u, 156184u, 154738u, 153319u, 151925u, 150556u,
+  149212u, 147891u, 146594u, 145319u, 144067u, 142835u, 141625u, 140435u,
+  139264u, 138114u, 136981u, 135868u, 134772u, 133694u, 132633u, 131589u,
+  130560u, 129548u, 128552u, 127571u, 126604u, 125652u, 124715u, 123791u,
+  122880u, 121984u, 121100u, 120228u, 119370u, 118523u, 117688u, 116865u,
+  116054u, 115253u, 114464u, 113685u, 112917u, 112159u, 111412u, 110674u,
+  109946u, 109227u, 108518u, 107818u, 107127u, 106444u, 105771u, 105105u,
+  104448u, 103800u, 103159u, 102526u, 101901u, 101283u, 100673u, 100070u,
+  99475u, 98886u, 98304u, 97730u, 97161u, 96600u, 96045u, 95496u,
+  94953u, 94417u, 93886u, 93362u, 92843u, 92330u, 91823u, 91321u,
+  90825u, 90334u, 89848u, 89368u, 88892u, 88422u, 87957u, 87496u,
+  87040u, 86590u, 86143u, 85701u, 85264u, 84831u, 84403u, 83979u,
+  83559u, 83143u, 82732u, 82324u, 81920u, 81521u, 81125u, 80733u,
+  80345u, 79961u, 79580u, 79203u, 78829u, 78459u, 78092u, 77729u,
+  77369u, 77013u, 76660u, 76310u, 75963u, 75619u, 75278u, 74941u,
+  74606u, 74275u, 73946u, 73620u, 73297u, 72977u, 72660u, 72345u,
+  72034u, 71724u, 71418u, 71114u, 70813u, 70514u, 70218u, 69924u,
+  69632u, 69344u, 69057u, 68773u, 68491u, 68211u, 67934u, 67659u,
+  67386u, 67116u, 66847u, 66581u, 66317u, 66055u, 65795u, 65536u
+};
+static inline uint32_t ruk_unpremul1(uint32_t c) {
+  uint32_t a = c >> 24;
+  if (a == 255) return c;
+  if (a == 0) return 0;
+  uint32_t k = ruk_unpremul_k[a];
+  uint32_t r = (((c >> 16) & 255) * k) >> 16, g = (((c >> 8) & 255) * k) >> 16, b = ((c & 255) * k) >> 16;
+  if (r > 255) r = 255;
+  if (g > 255) g = 255;
+  if (b > 255) b = 255;
+  return (a << 24) | (r << 16) | (g << 8) | b;
+}
+static inline void ruk_unpremul_row(uint32_t* d, const uint32_t* s, intptr_t n) {
+  intptr_t i = 0;
+#if defined(__SSE2__)
+  /* four at a time: all opaque, copied; all clear, zero; else one by one */
+  const __m128i z = _mm_setzero_si128(), am = _mm_set1_epi32((int)0xFF000000u);
+  for (; i + 4 <= n; i += 4) {
+    __m128i p = _mm_loadu_si128((const __m128i*)(s + i));
+    __m128i a = _mm_and_si128(p, am);
+    if (_mm_movemask_epi8(_mm_cmpeq_epi32(a, am)) == 0xFFFF) { _mm_storeu_si128((__m128i*)(d + i), p); continue; }
+    if (_mm_movemask_epi8(_mm_cmpeq_epi32(a, z)) == 0xFFFF) { _mm_storeu_si128((__m128i*)(d + i), z); continue; }
+    for (int k = 0; k < 4; k++) d[i + k] = ruk_unpremul1(s[i + k]);
+  }
+#else
+  for (; i + 4 <= n; i += 4) {
+    ruk_u4 p = ruk_load4(s + i);
+    ruk_u4 a = p >> 24;
+    ruk_u4 full = (ruk_u4)(a == 255u), none = (ruk_u4)(a == 0u);
+    if (((full[0] & full[1]) & (full[2] & full[3])) != 0) { ruk_store4(d + i, p); continue; }
+    if (((none[0] & none[1]) & (none[2] & none[3])) != 0) {
+      const ruk_u4 zz = {0, 0, 0, 0};
+      ruk_store4(d + i, zz);
+      continue;
+    }
+    for (int k = 0; k < 4; k++) d[i + k] = ruk_unpremul1(s[i + k]);
+  }
+#endif
+  for (; i < n; i++) d[i] = ruk_unpremul1(s[i]);
+}
+
+/* a premultiplied color over a run of premultiplied pixels: each channel of the pixel times
+   255 - its alpha (c k + 128, plus that over 256, over 256), the color added -- canvas2d's
+   `over` with one source, in 16-bit lanes */
+static inline void ruk_over_const_pm(uint32_t* d, intptr_t n, uint32_t s) {
+  uint32_t k = 255u - (s >> 24);
+  intptr_t i = 0;
+  if (k == 0) { for (; i < n; i++) d[i] = s; return; }
+#if defined(__SSE2__)
+  const __m128i z = _mm_setzero_si128();
+  const __m128i kk = _mm_set1_epi16((short)k), k128 = _mm_set1_epi16(128);
+  const __m128i sv = _mm_set1_epi32((int)s);
+  for (; i + 4 <= n; i += 4) {
+    __m128i q = _mm_loadu_si128((const __m128i*)(d + i));
+    __m128i ql = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(q, z), kk), k128);
+    __m128i qh = _mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(q, z), kk), k128);
+    ql = _mm_srli_epi16(_mm_add_epi16(ql, _mm_srli_epi16(ql, 8)), 8);
+    qh = _mm_srli_epi16(_mm_add_epi16(qh, _mm_srli_epi16(qh, 8)), 8);
+    _mm_storeu_si128((__m128i*)(d + i), _mm_add_epi32(_mm_packus_epi16(ql, qh), sv));
+  }
+#endif
+  for (; i < n; i++) {
+    uint32_t c = d[i];
+    uint32_t rb = (c & 0x00FF00FFu) * k + 0x00800080u;
+    uint32_t ag = ((c >> 8) & 0x00FF00FFu) * k + 0x00800080u;
+    d[i] = s + ((((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu) |
+                ((ag + ((ag >> 8) & 0x00FF00FFu)) & 0xFF00FF00u));
+  }
+}
+
+/* ---- WebP (VP8): the loop filter (0.98) ------------------------------------------------------ */
+
+/* webp.nim's loop filter across one edge at n places (8 or 16): the eight pixels across the edge
+   at each place (p3 .. q3) gathered side by side, eight places to a vector of 16-bit lanes, every
+   filter worked out for all of them and the one each place takes picked by masks -- the very
+   values of the plain loop. mode 0: the simple filter; 1: an edge inside a macroblock (filter4);
+   2: a macroblock's edge (filter6). */
+typedef uint8_t ruk_b8u __attribute__((vector_size(8), aligned(1)));   /* (eight bytes anywhere) */
+#if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 12)
+#define RUK_SH16(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
+#else
+#define RUK_SH16(a, b, ...) __builtin_shuffle(a, b, (ruk_s8){__VA_ARGS__})
+#endif
+static inline ruk_s8 ruk_sel16(ruk_s8 m, ruk_s8 a, ruk_s8 b) { return (a & m) | (b & ~m); }
+static inline ruk_s8 ruk_abs16(ruk_s8 x) { ruk_s8 m = x >> 15; return (x ^ m) - m; }
+static inline ruk_s8 ruk_clip16(ruk_s8 x, int16_t lo, int16_t hi) {
+  ruk_s8 l = (ruk_s8){0, 0, 0, 0, 0, 0, 0, 0} + lo, h = (ruk_s8){0, 0, 0, 0, 0, 0, 0, 0} + hi;
+  x = ruk_sel16(x < l, l, x);
+  return ruk_sel16(x > h, h, x);
+}
+static inline ruk_s8 ruk_ld8(const uint8_t* q) { return __builtin_convertvector(*(const ruk_b8u*)q, ruk_s8); }
+static inline void ruk_st8(uint8_t* q, ruk_s8 v) { *(ruk_b8u*)q = __builtin_convertvector(v, ruk_b8); }
+/* eight rows of eight made eight columns */
+static inline void ruk_tr8(ruk_s8 r[8]) {
+  ruk_s8 t0 = RUK_SH16(r[0], r[1], 0, 8, 1, 9, 2, 10, 3, 11), t1 = RUK_SH16(r[0], r[1], 4, 12, 5, 13, 6, 14, 7, 15);
+  ruk_s8 t2 = RUK_SH16(r[2], r[3], 0, 8, 1, 9, 2, 10, 3, 11), t3 = RUK_SH16(r[2], r[3], 4, 12, 5, 13, 6, 14, 7, 15);
+  ruk_s8 t4 = RUK_SH16(r[4], r[5], 0, 8, 1, 9, 2, 10, 3, 11), t5 = RUK_SH16(r[4], r[5], 4, 12, 5, 13, 6, 14, 7, 15);
+  ruk_s8 t6 = RUK_SH16(r[6], r[7], 0, 8, 1, 9, 2, 10, 3, 11), t7 = RUK_SH16(r[6], r[7], 4, 12, 5, 13, 6, 14, 7, 15);
+  ruk_s8 u0 = RUK_SH16(t0, t2, 0, 1, 8, 9, 2, 3, 10, 11), u1 = RUK_SH16(t0, t2, 4, 5, 12, 13, 6, 7, 14, 15);
+  ruk_s8 u2 = RUK_SH16(t1, t3, 0, 1, 8, 9, 2, 3, 10, 11), u3 = RUK_SH16(t1, t3, 4, 5, 12, 13, 6, 7, 14, 15);
+  ruk_s8 u4 = RUK_SH16(t4, t6, 0, 1, 8, 9, 2, 3, 10, 11), u5 = RUK_SH16(t4, t6, 4, 5, 12, 13, 6, 7, 14, 15);
+  ruk_s8 u6 = RUK_SH16(t5, t7, 0, 1, 8, 9, 2, 3, 10, 11), u7 = RUK_SH16(t5, t7, 4, 5, 12, 13, 6, 7, 14, 15);
+  r[0] = RUK_SH16(u0, u4, 0, 1, 2, 3, 8, 9, 10, 11); r[1] = RUK_SH16(u0, u4, 4, 5, 6, 7, 12, 13, 14, 15);
+  r[2] = RUK_SH16(u1, u5, 0, 1, 2, 3, 8, 9, 10, 11); r[3] = RUK_SH16(u1, u5, 4, 5, 6, 7, 12, 13, 14, 15);
+  r[4] = RUK_SH16(u2, u6, 0, 1, 2, 3, 8, 9, 10, 11); r[5] = RUK_SH16(u2, u6, 4, 5, 6, 7, 12, 13, 14, 15);
+  r[6] = RUK_SH16(u3, u7, 0, 1, 2, 3, 8, 9, 10, 11); r[7] = RUK_SH16(u3, u7, 4, 5, 6, 7, 12, 13, 14, 15);
+}
+/* the filters on eight places: v[0 .. 7] the pixels p3 .. q3 across the edge, a lane a place */
+static inline __attribute__((always_inline)) void ruk_vp8_eight(ruk_s8 v[8], int16_t t2, int16_t it,
+                                                                 int16_t ht, int mode) {
+  ruk_s8 P3 = v[0], P2 = v[1], P1 = v[2], P0 = v[3], Q0 = v[4], Q1 = v[5], Q2 = v[6], Q3 = v[7];
+  ruk_s8 m = (ruk_abs16(P0 - Q0) * 4 + ruk_abs16(P1 - Q1)) <= t2;
+  ruk_s8 hv = m | ~m;
+  if (mode != 0) {
+    m &= (ruk_abs16(P3 - P2) <= it) & (ruk_abs16(P2 - P1) <= it) & (ruk_abs16(P1 - P0) <= it) &
+         (ruk_abs16(Q3 - Q2) <= it) & (ruk_abs16(Q2 - Q1) <= it) & (ruk_abs16(Q1 - Q0) <= it);
+    hv = (ruk_abs16(P1 - P0) > ht) | (ruk_abs16(Q1 - Q0) > ht);
+  }
+  /* filter2 where the edge is sharp (all of the simple filter's) */
+  ruk_s8 a = (Q0 - P0) * 3 + ruk_clip16(P1 - Q1, -128, 127);
+  ruk_s8 a1 = ruk_clip16((a + 4) >> 3, -16, 15), a2 = ruk_clip16((a + 3) >> 3, -16, 15);
+  ruk_s8 m2 = m & hv, mo = m & ~hv;
+  ruk_s8 nP2 = P2, nP1 = P1, nP0 = ruk_sel16(m2, P0 + a2, P0), nQ0 = ruk_sel16(m2, Q0 - a1, Q0), nQ1 = Q1, nQ2 = Q2;
+  if (mode == 1) {
+    a = (Q0 - P0) * 3;
+    a1 = ruk_clip16((a + 4) >> 3, -16, 15);
+    a2 = ruk_clip16((a + 3) >> 3, -16, 15);
+    ruk_s8 a3 = (a1 + 1) >> 1;
+    nP1 = ruk_sel16(mo, P1 + a3, nP1); nP0 = ruk_sel16(mo, P0 + a2, nP0);
+    nQ0 = ruk_sel16(mo, Q0 - a1, nQ0); nQ1 = ruk_sel16(mo, Q1 - a3, nQ1);
+  } else if (mode == 2) {
+    a = ruk_clip16((Q0 - P0) * 3 + ruk_clip16(P1 - Q1, -128, 127), -128, 127);
+    a1 = (a * 27 + 63) >> 7;
+    a2 = (a * 18 + 63) >> 7;
+    ruk_s8 a3 = (a * 9 + 63) >> 7;
+    nP2 = ruk_sel16(mo, P2 + a3, nP2); nP1 = ruk_sel16(mo, P1 + a2, nP1); nP0 = ruk_sel16(mo, P0 + a1, nP0);
+    nQ0 = ruk_sel16(mo, Q0 - a1, nQ0); nQ1 = ruk_sel16(mo, Q1 - a2, nQ1); nQ2 = ruk_sel16(mo, Q2 - a3, nQ2);
+  }
+  v[1] = ruk_clip16(nP2, 0, 255); v[2] = ruk_clip16(nP1, 0, 255); v[3] = ruk_clip16(nP0, 0, 255);
+  v[4] = ruk_clip16(nQ0, 0, 255); v[5] = ruk_clip16(nQ1, 0, 255); v[6] = ruk_clip16(nQ2, 0, 255);
+}
+static inline __attribute__((always_inline)) void ruk_vp8_do(uint8_t* p, intptr_t i, intptr_t s, intptr_t along,
+                                                             int n, int thresh, int ithresh, int hevT, int mode) {
+  const int16_t t2 = (int16_t)(2 * thresh + 1), it = (int16_t)ithresh, ht = (int16_t)hevT;
+  for (int h = 0; h < n; h += 8) {
+    ruk_s8 v[8];
+    if (along == 1) {
+      /* an edge between rows: each pixel across it a row's eight bytes */
+      uint8_t* q = p + i + h;
+      for (int j = 0; j < 8; j++) v[j] = ruk_ld8(q + (j - 4) * s);
+      ruk_vp8_eight(v, t2, it, ht, mode);
+      for (int j = 1; j < 7; j++) ruk_st8(q + (j - 4) * s, v[j]);
+    } else {
+      /* an edge between columns (s = 1): each place's eight bytes in a row, turned to columns
+         and back */
+      uint8_t* q = p + i + h * along - 4;
+      for (int k = 0; k < 8; k++) v[k] = ruk_ld8(q + k * along);
+      ruk_tr8(v);
+      ruk_vp8_eight(v, t2, it, ht, mode);
+      ruk_tr8(v);
+      for (int k = 0; k < 8; k++) ruk_st8(q + k * along, v[k]);
+    }
+  }
+}
+/* (the simple filter reads only p1 .. q1, but its edges always have four pixels on each side
+   in webp.nim: an edge 4, 8, 12 or 16 pixels in from a macroblock's corner) */
+static inline void ruk_vp8_filter(uint8_t* p, intptr_t i, intptr_t s, intptr_t along, int n,
+                                  int thresh, int ithresh, int hevT, int mode) {
+  if (s != 1 && along != 1) return;
+  switch (mode) {
+    case 0: ruk_vp8_do(p, i, s, along, n, thresh, ithresh, hevT, 0); break;
+    case 1: ruk_vp8_do(p, i, s, along, n, thresh, ithresh, hevT, 1); break;
+    default: ruk_vp8_do(p, i, s, along, n, thresh, ithresh, hevT, 2); break;
+  }
+}
+
+typedef uint8_t ruk_b4u __attribute__((vector_size(4), aligned(1)));   /* (four bytes anywhere) */
+/* a row of YUV made ARGB, opaque: webp.nim's yuvToArgb (libwebp's 14-bit fixed point), four
+   pixels at a time in 32-bit lanes -- y, u and v each a byte a pixel */
+static inline void ruk_yuv_row(uint32_t* d, const uint8_t* y, const uint8_t* u, const uint8_t* v, intptr_t n) {
+  intptr_t i = 0;
+#if defined(__SSE2__)
+  /* eight at a time in 16-bit lanes: each byte 256 times over, so the high half of its product
+     is the product over 256; the sums kept inside 16 bits (blue's added saturating: past 16383
+     it is 255 all the same), over 64 and packed to bytes 0 .. 255 -- the very clip */
+  const __m128i zz = _mm_setzero_si128(), ff = _mm_set1_epi8((char)0xFF);
+  for (; i + 8 <= n; i += 8) {
+    __m128i Y = _mm_unpacklo_epi8(zz, _mm_loadl_epi64((const __m128i*)(y + i)));
+    __m128i U = _mm_unpacklo_epi8(zz, _mm_loadl_epi64((const __m128i*)(u + i)));
+    __m128i V = _mm_unpacklo_epi8(zz, _mm_loadl_epi64((const __m128i*)(v + i)));
+    __m128i yy = _mm_mulhi_epu16(Y, _mm_set1_epi16(19077));
+    __m128i r = _mm_adds_epi16(_mm_sub_epi16(yy, _mm_set1_epi16(14234)), _mm_mulhi_epu16(V, _mm_set1_epi16(26149)));
+    __m128i g = _mm_sub_epi16(_mm_sub_epi16(_mm_add_epi16(yy, _mm_set1_epi16(8708)),
+                                            _mm_mulhi_epu16(U, _mm_set1_epi16(6419))),
+                              _mm_mulhi_epu16(V, _mm_set1_epi16(13320)));
+    __m128i b = _mm_adds_epi16(_mm_sub_epi16(_mm_mulhi_epu16(U, _mm_set1_epi16((short)33050)), _mm_set1_epi16(17685)), yy);
+    __m128i r8 = _mm_packus_epi16(_mm_srai_epi16(r, 6), zz);
+    __m128i g8 = _mm_packus_epi16(_mm_srai_epi16(g, 6), zz);
+    __m128i b8 = _mm_packus_epi16(_mm_srai_epi16(b, 6), zz);
+    __m128i bg = _mm_unpacklo_epi8(b8, g8), ra = _mm_unpacklo_epi8(r8, ff);
+    _mm_storeu_si128((__m128i*)(d + i), _mm_unpacklo_epi16(bg, ra));
+    _mm_storeu_si128((__m128i*)(d + i + 4), _mm_unpackhi_epi16(bg, ra));
+  }
+#else
+  const ruk_i4 z = {0, 0, 0, 0};
+  const ruk_i4 top = z + 16383;
+  for (; i + 4 <= n; i += 4) {
+    ruk_i4 Y = __builtin_convertvector(*(const ruk_b4u*)(y + i), ruk_i4);
+    ruk_i4 U = __builtin_convertvector(*(const ruk_b4u*)(u + i), ruk_i4);
+    ruk_i4 V = __builtin_convertvector(*(const ruk_b4u*)(v + i), ruk_i4);
+    ruk_i4 yy = (Y * 19077) >> 8;
+    ruk_i4 r = yy + ((V * 26149) >> 8) - 14234;
+    ruk_i4 g = yy - ((U * 6419) >> 8) - ((V * 13320) >> 8) + 8708;
+    ruk_i4 b = yy + ((U * 33050) >> 8) - 17685;
+    r = (r & ~(r >> 31)); r = ((r & (r <= top)) | (top & (r > top))) >> 6;
+    g = (g & ~(g >> 31)); g = ((g & (g <= top)) | (top & (g > top))) >> 6;
+    b = (b & ~(b >> 31)); b = ((b & (b <= top)) | (top & (b > top))) >> 6;
+    ruk_u4 o = (ruk_u4)((r << 16) | (g << 8) | b) | 0xFF000000u;
+    ruk_store4(d + i, o);
+  }
+#endif
+  for (; i < n; i++) {
+    int yy = (y[i] * 19077) >> 8;
+    int r = yy + ((v[i] * 26149) >> 8) - 14234;
+    int g = yy - ((u[i] * 6419) >> 8) - ((v[i] * 13320) >> 8) + 8708;
+    int b = yy + ((u[i] * 33050) >> 8) - 17685;
+    r = r < 0 ? 0 : r > 16383 ? 255 : r >> 6;
+    g = g < 0 ? 0 : g > 16383 ? 255 : g >> 6;
+    b = b < 0 ? 0 : b > 16383 ? 255 : b >> 6;
+    d[i] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+  }
+}
+
+/* WebP lossless's color transform undone on n pixels sharing one tile's multipliers (m: green to
+   red, green to blue, red to blue, signed bytes): webp.nim's uncross, four pixels at a time --
+   each product a signed byte times a signed byte, inside 16 bits, over 32 */
+static inline void ruk_uncross_row(uint32_t* px, intptr_t n, uint32_t m) {
+  intptr_t i = 0;
+  const int g2r = (int8_t)(m & 255), g2b = (int8_t)((m >> 8) & 255), r2b = (int8_t)((m >> 16) & 255);
+#if defined(__SSE2__)
+  const __m128i kgr = _mm_set1_epi32(g2r & 0xFFFF), kgb = _mm_set1_epi32(g2b & 0xFFFF);
+  const __m128i krb = _mm_set1_epi32(r2b & 0xFFFF), ff = _mm_set1_epi32(255);
+  const __m128i keep = _mm_set1_epi32((int)0xFF00FF00u);
+  for (; i + 4 <= n; i += 4) {
+    __m128i p = _mm_loadu_si128((const __m128i*)(px + i));
+    __m128i g = _mm_srai_epi32(_mm_slli_epi32(p, 16), 24);                 /* (green, signed) */
+    __m128i r = _mm_and_si128(_mm_srli_epi32(p, 16), ff);
+    __m128i b = _mm_and_si128(p, ff);
+    r = _mm_and_si128(_mm_add_epi32(r, _mm_srai_epi16(_mm_mullo_epi16(g, kgr), 5)), ff);
+    __m128i rs = _mm_srai_epi32(_mm_slli_epi32(r, 24), 24);                /* (the new red, signed) */
+    b = _mm_add_epi32(b, _mm_srai_epi16(_mm_mullo_epi16(g, kgb), 5));
+    b = _mm_and_si128(_mm_add_epi32(b, _mm_srai_epi16(_mm_mullo_epi16(rs, krb), 5)), ff);
+    __m128i o = _mm_or_si128(_mm_and_si128(p, keep), _mm_or_si128(_mm_slli_epi32(r, 16), b));
+    _mm_storeu_si128((__m128i*)(px + i), o);
+  }
+#else
+  for (; i + 4 <= n; i += 4) {
+    ruk_u4 p = ruk_load4(px + i);
+    ruk_i4 g = ((ruk_i4)(p << 16)) >> 24;
+    ruk_i4 r = (ruk_i4)((p >> 16) & 255u), b = (ruk_i4)(p & 255u);
+    r = (r + ((g * g2r) >> 5)) & 255;
+    ruk_i4 rs = (r << 24) >> 24;
+    b = (b + ((g * g2b) >> 5) + ((rs * r2b) >> 5)) & 255;
+    ruk_store4(px + i, (p & 0xFF00FF00u) | ((ruk_u4)r << 16) | (ruk_u4)b);
+  }
+#endif
+  for (; i < n; i++) {
+    uint32_t argb = px[i];
+    int g = (int8_t)((argb >> 8) & 255);
+    int r = (int)((argb >> 16) & 255), b = (int)(argb & 255);
+    r = (r + ((g2r * g) >> 5)) & 255;
+    b = (b + ((g2b * g) >> 5)) & 255;
+    b = (b + ((r2b * (int8_t)r) >> 5)) & 255;
+    px[i] = (argb & 0xFF00FF00u) | ((uint32_t)r << 16) | (uint32_t)b;
+  }
+}
+
+/* WebP lossless's three predictions that weigh each byte (webp.nim's selectPred,
+   clampAddSubFull, clampAddSubHalf), one pixel's four bytes at once */
+static inline uint32_t ruk_select_pred(uint32_t t, uint32_t l, uint32_t tl) {
+#if defined(__SSE2__)
+  /* the sum of the bytes' distances, in one instruction each */
+  __m128i T = _mm_cvtsi32_si128((int)t), L = _mm_cvtsi32_si128((int)l), C = _mm_cvtsi32_si128((int)tl);
+  int s = _mm_cvtsi128_si32(_mm_sad_epu8(L, C)) - _mm_cvtsi128_si32(_mm_sad_epu8(T, C));
+#else
+  int s = 0;
+  for (int sh = 0; sh < 32; sh += 8) {
+    int a = (t >> sh) & 255, b = (l >> sh) & 255, c = (tl >> sh) & 255;
+    s += abs(b - c) - abs(a - c);
+  }
+#endif
+  return s <= 0 ? t : l;
+}
+static inline uint32_t ruk_clamp_full(uint32_t a, uint32_t b, uint32_t c) {
+#if defined(__SSE2__)
+  const __m128i z = _mm_setzero_si128();
+  __m128i A = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)a), z), B = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)b), z);
+  __m128i C = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)c), z);
+  __m128i r = _mm_sub_epi16(_mm_add_epi16(A, B), C);
+  return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(r, r));
+#else
+  uint32_t o = 0;
+  for (int sh = 0; sh < 32; sh += 8) {
+    int v = (int)((a >> sh) & 255) + (int)((b >> sh) & 255) - (int)((c >> sh) & 255);
+    o |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << sh;
+  }
+  return o;
+#endif
+}
+static inline uint32_t ruk_clamp_half(uint32_t a, uint32_t b, uint32_t c) {
+  uint32_t ave = (((a ^ b) & 0xFEFEFEFEu) >> 1) + (a & b);
+#if defined(__SSE2__)
+  /* x + (x - y) / 2, the half rounded toward zero as Nim's div is */
+  const __m128i z = _mm_setzero_si128();
+  __m128i X = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)ave), z), Y = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)c), z);
+  __m128i d = _mm_sub_epi16(X, Y);
+  __m128i h = _mm_srai_epi16(_mm_add_epi16(d, _mm_srli_epi16(d, 15)), 1);
+  __m128i r = _mm_add_epi16(X, h);
+  return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(r, r));
+#else
+  uint32_t o = 0;
+  for (int sh = 0; sh < 32; sh += 8) {
+    int x = (int)((ave >> sh) & 255), y = (int)((c >> sh) & 255);
+    int v = x + (x - y) / 2;
+    o |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << sh;
+  }
+  return o;
+#endif
+}
+
 /* ---- JPEG: the inverse DCT ------------------------------------------------------------------ */
 
 /* jpeg.nim's IDCT (stb_image's, after the IJG's jidctint: 12-bit fixed point, columns then rows)

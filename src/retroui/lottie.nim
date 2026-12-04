@@ -15,9 +15,11 @@
 ## layers as parents, precompositions (their own layers, their own time), each layer's
 ## transform -- anchor, position (one value or x and y apart, along its motion path), scale,
 ## rotation, opacity --, keyframes linear, held or eased by their curves, in and out points,
-## start times and stretch. What it leaves out: masks and track mattes (the layer used as a matte
-## is not drawn; the one under it is drawn whole), trim paths, repeaters, text and image layers,
-## effects and expressions -- a file that needs them draws what it can.
+## start times and stretch; masks (adding, taking away, intersecting, inverted: as clips, their
+## feather and opacity left out), track mattes (alpha and inverted alpha; a luma matte taken by
+## its alpha) and trim paths (all the paths together or each apart, with the offset: 0.98).
+## What it leaves out: repeaters, text and image layers, effects and expressions -- a file that
+## needs them draws what it can.
 ##
 ## With less movement asked (the system's or `setSmoothScrolling(false)`), an animation shows one
 ## still frame (`still`). Frames are asked only while it is on the screen and playing.
@@ -50,9 +52,9 @@ type
     a, p, s, r, o, px, py: Prop
     split: bool
 
-  ItemKind = enum ikGroup, ikPath, ikRect, ikEllipse, ikFill, ikStroke, ikGFill, ikGStroke, ikOther
+  ItemKind = enum ikGroup, ikPath, ikRect, ikEllipse, ikFill, ikStroke, ikGFill, ikGStroke, ikTrim, ikOther
 
-  Item = ref object
+  Item {.acyclic.} = ref object      # (trees, made once: ORC never walks them, 0.98)
     kind: ItemKind
     hidden: bool
     items: seq[Item]
@@ -60,8 +62,15 @@ type
     hasTr: bool
     shape, p, s, r, c, o, w, g, gs, ge: Prop
     cap, join, rule, stops, gtype: int
+    ts, te, toff: Prop           # (a trim path's start, end and offset; `tmode` 2: each path apart)
+    tmode: int
 
-  Layer = ref object
+  Mask = object
+    mode: char                   # (a add, s subtract, i intersect, n none)
+    inv: bool
+    pt: Prop
+
+  Layer {.acyclic.} = ref object
     ty, ind, parent: int
     ip, op, st, sr: float
     ks: Tr
@@ -70,6 +79,8 @@ type
     solid: Color
     sw, sh: float
     hidden, matte: bool
+    tt: int                      # (its track matte: 1 alpha, 2 alpha inverted, 3 luma, 4 luma inverted)
+    masks: seq[Mask]
 
   LottieObj = object
     w*, h*: float              ## its size
@@ -132,7 +143,7 @@ proc propOf(n: JsonNode; shape = false): Prop =
     if shape: result.stillShape = pathOf(k)
     else: result.still = nums(k)
     return
-  for kf in k:
+  for kf in k.getElems:              # (an animated value whose keyframes are not a list: none)
     var key = Key(t: kf{"t"}.getFloat(0), hold: kf{"h"}.getInt(0) == 1,
                   ox: first(kf{"o"}{"x"}, 0), oy: first(kf{"o"}{"y"}, 0),
                   ix: first(kf{"i"}{"x"}, 1), iy: first(kf{"i"}{"y"}, 1),
@@ -166,7 +177,7 @@ proc itemOf(n: JsonNode): Item =
   case n{"ty"}.getStr
   of "gr":
     result.kind = ikGroup
-    for it in n{"it"}:
+    for it in n{"it"}.getElems:
       if it{"ty"}.getStr == "tr":
         result.tr = trOf(it)
         result.hasTr = true
@@ -194,6 +205,10 @@ proc itemOf(n: JsonNode): Item =
       result.g = propOf(n{"g"}{"k"})
       result.gs = propOf(n{"s"}); result.ge = propOf(n{"e"})
       result.gtype = n{"t"}.getInt(1)
+  of "tm":
+    result.kind = ikTrim
+    result.ts = propOf(n{"s"}); result.te = propOf(n{"e"}); result.toff = propOf(n{"o"})
+    result.tmode = n{"m"}.getInt(1)
   else: result.kind = ikOther
 
 proc itemsOf(n: JsonNode): seq[Item] =
@@ -215,8 +230,12 @@ proc layersOf(n: JsonNode; assets: Table[string, JsonNode]; depth: int): seq[Lay
     let y = Layer(ty: l{"ty"}.getInt(-1), ind: l{"ind"}.getInt(-1), parent: l{"parent"}.getInt(-1),
                   ip: l{"ip"}.getFloat(0), op: l{"op"}.getFloat(1e9), st: l{"st"}.getFloat(0),
                   sr: l{"sr"}.getFloat(1), ks: trOf(l{"ks"}), hidden: l{"hd"}.getBool(false),
-                  matte: l{"td"}.getInt(0) != 0)
+                  matte: l{"td"}.getInt(0) != 0, tt: l{"tt"}.getInt(0))
     if y.sr == 0: y.sr = 1
+    for mk in l{"masksProperties"}.getElems:
+      let mode = mk{"mode"}.getStr("a")
+      y.masks.add Mask(mode: (if mode.len > 0: mode[0] else: 'a'), inv: mk{"inv"}.getBool(false),
+                       pt: propOf(mk{"pt"}, shape = true))
     case y.ty
     of 4: y.shapes = itemsOf(l{"shapes"})
     of 1:
@@ -343,7 +362,44 @@ proc colorAt(p: Prop; t, alpha: float): Color =
   color(uint8(clamp(c[0] * k, 0, 255)), uint8(clamp(c[1] * k, 0, 255)), uint8(clamp(c[2] * k, 0, 255)),
         uint8(clamp(alpha * 255, 0, 255)))
 
-proc addGeometry(ctx: Canvas2D; items: openArray[Item]; t: float; m: Mat) =
+type Flat = ref object
+  ## (paths flattened to lines -- for a trim path, which cuts them by their length)
+  polys: seq[seq[array[2, float]]]
+  closed: seq[bool]
+
+proc moveTo(f: Flat; x, y: float) =
+  f.polys.add @[[x, y]]
+  f.closed.add false
+proc lineTo(f: Flat; x, y: float) =
+  if f.polys.len == 0: f.moveTo(x, y) else: f.polys[^1].add [x, y]
+proc bezierCurveTo(f: Flat; ax, ay, bx, by, x, y: float) =
+  if f.polys.len == 0: f.moveTo(ax, ay)
+  let p = f.polys[^1][^1]
+  const N = 16
+  for k in 1 .. N:
+    let u = k / N
+    let v = 1 - u
+    f.polys[^1].add [v * v * v * p[0] + 3 * v * v * u * ax + 3 * v * u * u * bx + u * u * u * x,
+                     v * v * v * p[1] + 3 * v * v * u * ay + 3 * v * u * u * by + u * u * u * y]
+proc closePath(f: Flat) =
+  if f.closed.len > 0: f.closed[^1] = true
+
+proc addShape[S](ctx: S; s: PathData; m: Mat) =
+  ## (one path, its curves, by `m`)
+  if s.v.len == 0: return
+  let p0 = ap(m, s.v[0][0], s.v[0][1])
+  ctx.moveTo(p0[0], p0[1])
+  let n = s.v.len
+  for j in 0 ..< (if s.closed: n else: n - 1):
+    let a = s.v[j]
+    let b = s.v[(j + 1) mod n]
+    let c1 = ap(m, a[0] + s.o[j][0], a[1] + s.o[j][1])
+    let c2 = ap(m, b[0] + s.i[(j + 1) mod n][0], b[1] + s.i[(j + 1) mod n][1])
+    let e = ap(m, b[0], b[1])
+    ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1])
+  if s.closed: ctx.closePath()
+
+proc addGeometry[S](ctx: S; items: openArray[Item]; t: float; m: Mat) =
   ## (the paths of `items` -- and of the groups among them, by their transforms -- added to the
   ## canvas's path, in the canvas's own pixels)
   for it in items:
@@ -352,19 +408,7 @@ proc addGeometry(ctx: Canvas2D; items: openArray[Item]; t: float; m: Mat) =
     of ikGroup:
       addGeometry(ctx, it.items, t, if it.hasTr: mul(m, trMat(it.tr, t)) else: m)
     of ikPath:
-      let s = shapeAt(it.shape, t)
-      if s.v.len == 0: continue
-      let p0 = ap(m, s.v[0][0], s.v[0][1])
-      ctx.moveTo(p0[0], p0[1])
-      let n = s.v.len
-      for j in 0 ..< (if s.closed: n else: n - 1):
-        let a = s.v[j]
-        let b = s.v[(j + 1) mod n]
-        let c1 = ap(m, a[0] + s.o[j][0], a[1] + s.o[j][1])
-        let c2 = ap(m, b[0] + s.i[(j + 1) mod n][0], b[1] + s.i[(j + 1) mod n][1])
-        let e = ap(m, b[0], b[1])
-        ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1])
-      if s.closed: ctx.closePath()
+      addShape(ctx, shapeAt(it.shape, t), m)
     of ikRect, ikEllipse:
       let cx = valueAt(it.p, t, 0, 0)
       let cy = valueAt(it.p, t, 1, 0)
@@ -416,6 +460,67 @@ proc addGeometry(ctx: Canvas2D; items: openArray[Item]; t: float; m: Mat) =
           ctx.closePath()
     else: discard
 
+proc addTrimmed(ctx: Canvas2D; items: openArray[Item]; tm: Item; t: float; m: Mat) =
+  ## (the paths of `items` cut by the trim path `tm`: from its start to its end, of their length
+  ## together -- or of each apart --, turned by its offset)
+  let f = Flat()
+  addGeometry(f, items, t, m)
+  var a = clamp(valueAt(tm.ts, t, 0, 0) / 100, 0, 1)
+  var b = clamp(valueAt(tm.te, t, 0, 100) / 100, 0, 1)
+  if a > b: swap(a, b)
+  if b - a <= 1e-9: return
+  let off = valueAt(tm.toff, t, 0, 0) / 360
+  var spans: seq[(float, float)]
+  if b - a >= 1 - 1e-9: spans.add (0.0, 1.0)
+  else:
+    let s0 = (a + off) - floor(a + off)
+    let s1 = s0 + (b - a)
+    if s1 <= 1: spans.add (s0, s1)
+    else:
+      spans.add (s0, 1.0)
+      spans.add (0.0, s1 - 1)
+  # each path's points, closed ones back to their start
+  var paths: seq[seq[array[2, float]]]
+  for i, p in f.polys:
+    var q = p
+    if f.closed[i] and q.len > 1: q.add q[0]
+    if q.len > 1: paths.add q
+  proc lenOf(q: seq[array[2, float]]): float =
+    for k in 1 ..< q.len: result += hypot(q[k][0] - q[k - 1][0], q[k][1] - q[k - 1][1])
+  proc emit(ctx: Canvas2D; q: seq[array[2, float]]; d0, d1: float) =
+    ## (the part of `q` from `d0` to `d1` along it)
+    var d = 0.0
+    var drawing = false
+    for k in 1 ..< q.len:
+      let seg = hypot(q[k][0] - q[k - 1][0], q[k][1] - q[k - 1][1])
+      if seg <= 0: continue
+      let e0 = max(d0, d)
+      let e1 = min(d1, d + seg)
+      if e1 > e0:
+        let u0 = (e0 - d) / seg
+        let u1 = (e1 - d) / seg
+        if not drawing:
+          ctx.moveTo(q[k - 1][0] + (q[k][0] - q[k - 1][0]) * u0, q[k - 1][1] + (q[k][1] - q[k - 1][1]) * u0)
+          drawing = true
+        ctx.lineTo(q[k - 1][0] + (q[k][0] - q[k - 1][0]) * u1, q[k - 1][1] + (q[k][1] - q[k - 1][1]) * u1)
+      d += seg
+      if d >= d1: break
+  if tm.tmode == 2:
+    for q in paths:
+      let L = lenOf(q)
+      for (s0, s1) in spans: emit(ctx, q, s0 * L, s1 * L)
+  else:
+    var total = 0.0
+    for q in paths: total += lenOf(q)
+    var at = 0.0
+    for q in paths:
+      let L = lenOf(q)
+      for (s0, s1) in spans:
+        let d0 = s0 * total - at
+        let d1 = s1 * total - at
+        if d1 > 0 and d0 < L: emit(ctx, q, max(0.0, d0), min(L, d1))
+      at += L
+
 proc gradientOf(ctx: Canvas2D; it: Item; t: float; m: Mat; alpha: float): CanvasGradient =
   let s = ap(m, valueAt(it.gs, t, 0, 0), valueAt(it.gs, t, 1, 0))
   let e = ap(m, valueAt(it.ge, t, 0, 0), valueAt(it.ge, t, 1, 0))
@@ -442,7 +547,7 @@ proc drawItems(ctx: Canvas2D; items: seq[Item]; t: float; m: Mat; alpha: float) 
   ## (a group's items, the last first -- under the ones before it --: each group drawn as it
   ## comes, each fill or stroke painting the paths before it)
   for idx in countdown(items.high, 0):
-    let it = items[idx]
+    let it {.cursor.} = items[idx]          # (no count kept: the tree stays as it is, 0.98)
     if it.hidden: continue
     case it.kind
     of ikGroup:
@@ -453,7 +558,13 @@ proc drawItems(ctx: Canvas2D; items: seq[Item]; t: float; m: Mat; alpha: float) 
       let a = alpha * clamp(valueAt(it.o, t, 0, 100) / 100, 0, 1)
       if a <= 0: continue
       ctx.beginPath()
-      addGeometry(ctx, items.toOpenArray(0, idx - 1), t, m)
+      var trim = -1                          # (a trim path among those before it: the last)
+      for k in countdown(idx - 1, 0):
+        if items[k].kind == ikTrim and not items[k].hidden:
+          trim = k
+          break
+      if trim < 0: addGeometry(ctx, items.toOpenArray(0, idx - 1), t, m)
+      else: addTrimmed(ctx, items.toOpenArray(0, idx - 1), items[trim], t, m)
       case it.kind
       of ikFill:
         ctx.fillStyle = colorAt(it.c, t, a)
@@ -484,29 +595,79 @@ proc worldOf(layers: seq[Layer]; l: Layer; frame: float; depth = 0): Mat =
       if p.ind == l.parent and p != l:
         return mul(worldOf(layers, p, frame, depth + 1), result)
 
+proc drawLayers(ctx: Canvas2D; layers: seq[Layer]; frame: float; base: Mat; alpha: float; depth = 0)
+
+proc applyMasks(ctx: Canvas2D; l: Layer; t: float; m: Mat) =
+  ## (a layer's masks as clips: those that add, together; those that take away or are turned
+  ## inside out, each the rest of the canvas; those that intersect, each its own)
+  var adds = false
+  for mk in l.masks:
+    if mk.mode == 'a' and not mk.inv: adds = true
+  if adds:
+    ctx.beginPath()
+    for mk in l.masks:
+      if mk.mode == 'a' and not mk.inv: addShape(ctx, shapeAt(mk.pt, t), m)
+    ctx.clip()
+  for mk in l.masks:
+    if mk.mode == 's' or (mk.mode == 'a' and mk.inv) or (mk.mode == 'i' and mk.inv):
+      ctx.beginPath()
+      ctx.rect(-1e6, -1e6, 2e6, 2e6)
+      addShape(ctx, shapeAt(mk.pt, t), m)
+      ctx.clip(frEvenOdd)
+    elif mk.mode == 'i':
+      ctx.beginPath()
+      addShape(ctx, shapeAt(mk.pt, t), m)
+      ctx.clip()
+
+proc drawOne(ctx: Canvas2D; layers: seq[Layer]; i: int; frame: float; base: Mat; alpha: float;
+             depth: int; asMatte = false) =
+  ## (layer `i` of `layers`; `asMatte`: the one used as a matte, else never drawn)
+  let l {.cursor.} = layers[i]
+  if l.hidden or (l.matte and not asMatte) or l.ty == 3 or frame < l.ip or frame >= l.op: return
+  let t = (frame - l.st) / l.sr
+  let a = alpha * opacityAt(l.ks, t)
+  if a <= 0: return
+  let m = mul(base, worldOf(layers, l, frame))
+  let masked = l.masks.len > 0
+  if masked:
+    ctx.save()
+    applyMasks(ctx, l, t, m)
+  case l.ty
+  of 4: drawItems(ctx, l.shapes, t, m, a)
+  of 1:
+    ctx.beginPath()
+    let p = [ap(m, 0, 0), ap(m, l.sw, 0), ap(m, l.sw, l.sh), ap(m, 0, l.sh)]
+    ctx.moveTo(p[0][0], p[0][1])
+    for q in 1 .. 3: ctx.lineTo(p[q][0], p[q][1])
+    ctx.closePath()
+    var c = l.solid
+    c.a = uint8(clamp(a * 255, 0, 255))
+    ctx.fillStyle = c
+    ctx.fill()
+  of 0:
+    if depth < 8: drawLayers(ctx, l.comp, t, m, a, depth + 1)
+  else: discard
+  if masked: ctx.restore()
+
 proc drawLayers(ctx: Canvas2D; layers: seq[Layer]; frame: float; base: Mat; alpha: float; depth = 0) =
   for i in countdown(layers.high, 0):
-    let l = layers[i]
-    if l.hidden or l.matte or l.ty == 3 or frame < l.ip or frame >= l.op: continue
-    let t = (frame - l.st) / l.sr
-    let a = alpha * opacityAt(l.ks, t)
-    if a <= 0: continue
-    let m = mul(base, worldOf(layers, l, frame))
-    case l.ty
-    of 4: drawItems(ctx, l.shapes, t, m, a)
-    of 1:
-      ctx.beginPath()
-      let p = [ap(m, 0, 0), ap(m, l.sw, 0), ap(m, l.sw, l.sh), ap(m, 0, l.sh)]
-      ctx.moveTo(p[0][0], p[0][1])
-      for q in 1 .. 3: ctx.lineTo(p[q][0], p[q][1])
-      ctx.closePath()
-      var c = l.solid
-      c.a = uint8(clamp(a * 255, 0, 255))
-      ctx.fillStyle = c
-      ctx.fill()
-    of 0:
-      if depth < 8: drawLayers(ctx, l.comp, t, m, a, depth + 1)
-    else: discard
+    let l {.cursor.} = layers[i]
+    if l.tt > 0 and i > 0 and layers[i - 1].matte and not l.hidden and frame >= l.ip and frame < l.op:
+      # (a track matte: the layer drawn on a canvas of its own, kept where the layer above it --
+      # its matte -- is (or is not, inverted), then put on this one; a luma matte is taken by
+      # its alpha)
+      let content = newCanvas2D(int(ceil(ctx.width)), int(ceil(ctx.height)), ctx.pixelRatio)
+      drawOne(content, layers, i, frame, base, alpha, depth)
+      let mc = newCanvas2D(int(ceil(ctx.width)), int(ceil(ctx.height)), ctx.pixelRatio)
+      drawOne(mc, layers, i - 1, frame, base, 1.0, depth, asMatte = true)
+      content.globalCompositeOperation = if l.tt in {2, 4}: coDestinationOut else: coDestinationIn
+      content.drawImage(mc.toBitmap, 0, 0, content.width, content.height)
+      ctx.save()
+      ctx.resetTransform()
+      ctx.drawImage(content.toBitmap, 0, 0, content.width, content.height)
+      ctx.restore()
+    else:
+      drawOne(ctx, layers, i, frame, base, alpha, depth)
 
 proc drawLottie*(ctx: Canvas2D; a: Lottie; frame: float; x = 0.0; y = 0.0; w = -1.0; h = -1.0) =
   ## Frame `frame` of `a` (its own frame numbers: `ip` ..< `op`) drawn on a canvas, `w` x `h`

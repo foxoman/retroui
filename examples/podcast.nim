@@ -22,12 +22,12 @@
 
 import std/[os, json, tables, strutils]
 import retroui
-import retroui/[jobs, tray, mediasession]
+import retroui/[jobs, tray, mediasession, picture]
 from retroui/system import sharedIn, homeWidget, notificationActions
 import podcast/library
 
 const
-  PodcastVersion = "1.2.2"
+  PodcastVersion = "1.2.3"
   IconPng = staticRead("assets/podcast-icon.png")
   PlayerKey = "podcast-player"
   Speeds = [0.75, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
@@ -52,7 +52,7 @@ var
   query = ""
   found: seq[Found]
   searching: Job[seq[Found]]
-  refreshing: Table[string, Job[Feed]]     # by the feed's address
+  refreshing: Table[string, Job[NewsFeed]]     # by the feed's address
   downloading: Table[string, Job[string]]  # by the episode's sound address
   fetchingArt: Table[string, Job[string]]  # by the picture's address
   status = "Ready"
@@ -87,7 +87,7 @@ proc refresh(url: string) =
   ## Reads the show's feed again (on a worker).
   if url in refreshing and not refreshing[url].ended: return
   let proxy = proxied()
-  refreshing[url] = job(proc (): Feed = readFeedAt(url, proxy))
+  refreshing[url] = job(proc (): NewsFeed = readFeedAt(url, proxy))
 
 proc refreshAll() =
   for s in lib.shows: refresh(s.url)
@@ -305,7 +305,7 @@ proc playerBar() =
   let show = if si >= 0: lib.shows[si].title else: ""
   let art = if si >= 0: artOf(if ep.image.len > 0: ep.image else: lib.shows[si].image) else: ""
   row:
-    if art.len > 0: pictureBox(art, CtrlH, CtrlH)
+    if art.len > 0: picture(art, CtrlH, CtrlH)     # (decoded at its size, in the background)
     if button("« " & $lib.skipBack & " s"): skip(-lib.skipBack)
     tooltip "Back (Ctrl+Left)"
     if button($lib.skipAhead & " s »"): skip(lib.skipAhead)
@@ -395,7 +395,7 @@ proc showView() =
   let s = lib.shows[showSel]
   row:
     let art = artOf(s.image)
-    if art.len > 0: pictureBox(art, dp(64), dp(64))
+    if art.len > 0: picture(art, dp(64), dp(64))
     col:
       label s.title, bold = true
       if s.author.len > 0: label s.author, color = ui.theme.gray

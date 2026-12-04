@@ -590,7 +590,12 @@ every save of a `.nim` file in its folder, starting the new one where the
 window was (code that does not build leaves the old one running).
 `--watch` alone does that on any desktop: Windows, macOS, Linux. The app's
 variables start fresh each time but for what it names with `keep`
-(`retroui/keep`, through `RETRO_KEEP_STATE`). `retrokit run --android app.nim`
+(`retroui/keep`, through `RETRO_KEEP_STATE`). With Nim 2.4 `--watch` builds with
+Nim's incremental compiler (0.98): the first build keeps every module in a cache
+of its own, the next build only what changed -- an app of the kit took 75 s the
+first time and 2 to 3 s after an edit here. Where the incremental compiler fails
+it builds again without it and leaves it out for the session; `RETRO_IC=0`
+never uses it. `retrokit run --android app.nim`
 builds the APK (retroapk, its options with it), installs it on the phone adb
 sees, starts it and shows its log here; with `--watch`, again on every save.
 
@@ -1206,6 +1211,7 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |
 | `RETRO_KEEP_STATE=FILE` | where the values `keep` names are kept between runs (`retrokit run --watch`, `retroui/keep`) |
+| `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
 | `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL |
 | `RETRO_GPU_KEEP=0` | the GPU keeps no pictures between frames (to compare) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |

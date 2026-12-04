@@ -95,7 +95,7 @@ proc source*(lib: Library; audio: string): string =
 proc dateText*(t: int64): string =
   if t <= 0: "" else: fromUnix(t).local.format("d MMM yyyy")
 
-proc merge*(old: Show; f: Feed): Show =
+proc merge*(old: Show; f: NewsFeed): Show =
   ## A show read again: its new feed, the order the feed gives.
   result = old
   result.url = if f.url.len > 0: f.url else: old.url
@@ -110,7 +110,7 @@ proc merge*(old: Show; f: Feed): Show =
   result.episodes = eps
   result.refreshed = getTime().toUnix
 
-proc readFeedAt*(url, proxy: string): Feed {.gcsafe.} =
+proc readFeedAt*(url, proxy: string): NewsFeed {.gcsafe.} =
   ## The feed at `url` (a web address, or a file), read now (on a worker).
   if url.startsWith("http://") or url.startsWith("https://"):
     let r = httpRequest("GET", proxy & url, {"User-Agent": "RetroPodcast/1.0"}, timeoutSec = 30)

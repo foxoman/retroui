@@ -49,6 +49,9 @@ their parameters in a minor version.
 | `game` (`gameScreen`, `gameSteps`, `Sprite`, `drawSprites`, `pad`, `TileLayer`, `moveBy`, `Particles`) | new in 0.97: a game's parts will grow (more controllers' buttons, rumble, sounds of its own); what is there keeps its shape |
 | `motion`'s `animate`, `animateChanges`, `keyframes`, `ease`; `lottie` | new in 0.97: `lottie` draws more of the format as it grows (masks, mattes, trim paths); a file it drew stays drawn the same |
 | `drawBitmapPart`, `ui.keysHeld`, `placeGlide`, `smallTargets`, `inputToScreenMs`, `RETRO_STRICT` | new in 0.97: for a control or a tool of your own; they keep their shape |
+| `flowkit` (`unlocked`, `bought`, `allowed`, `signedIn`, `updateFound`, `fetchedUpdate`, `downloaded`, `keepChanges`) | new in 0.98: more of the kit's waits will come as steps; what is there keeps its shape |
+| `powerwatch` (`followPowerSaving`, `savingNow`, `pretendPowerSaving`, core's `wakeFloorMs`) | new in 0.98: how few frames a saving device gets may be tuned |
+| `openFace`, `fontMapped` | new in 0.98: more kinds of font may be mapped instead of read |
 | the words that read and the system's sizes: `secondaryText`, `goodInk`, `smallText`, `moreContrast`, `macTextKeys`, `macRoleOf`, `contentSizeScale`, `systemText`, `fontSizeOf`, `desktopFontScale` | new in 0.95: their colors follow the schemes and the guidelines; a system's size is read where more systems say it |
 
 ## How a change reaches you

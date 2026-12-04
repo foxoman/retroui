@@ -363,6 +363,14 @@ app "Staff", 520, 420:
   `onWorker(T, work)`, `pause(ms)`, `nextFrame()`; `ownedFlow(owner, name)`
   with `cancelFlows(owner)` when its window closes. Not state flags kept
   across frames for a question and its answer.
+- `retroui/flowkit` (0.98): the kit's waits as steps of a flow --
+  `if not unlocked("To show the passwords"): return`, `let p = bought("pro")`
+  (an `sePurchase` or `seError`), `allowed(acContacts)`, `signedIn(provider)`,
+  `updateFound(url, key, version)`, `fetchedUpdate(u)`, `downloaded(url, dest)`
+  ("" when it came), `keepChanges(doc.name, saveDoc(doc))` -- the "Save
+  changes?" question in `saveChangesBox`'s words (true: it may close). An
+  untitled document's save in it: `(let p = pickFile(fmSave, ["*.txt"]);
+  p.len > 0 and writeDoc(p))` -- the flow goes on to close after Save As.
 - `retroui/fontfolders`: `useFontFolders(app)` at the start,
   `fontFoldersPanel(app)` in settings -- the user's own font folders on
   every system; any font file Windows has is read (.ttf, .otf, .ttc, CFF2,
@@ -770,7 +778,10 @@ scrollTo(news, 0)                              # scrollBy, inserted(news, at, n)
 the inputs change). `animate(target, ease(200))` / `animate(target, springBouncy)` for a
 number, a `Color` or a `Rect`; `animateChanges(springSmooth): body` -- the controls in it glide
 when the layout moves them (wrap a list's rows in `withId(key)`); `keyframes([(0, 0.0), (300,
--24.0), (600, 0.0)])`; `lottie(readLottie("a.json"), 200, 200)` (`retroui/lottie`). A game
+-24.0), (600, 0.0)])`; `lottie(readLottie("a.json"), 200, 200)` (`retroui/lottie`: masks,
+track mattes and trim paths too). While the device saves power, what moves by itself gets 30
+frames a second (`retroui/powerwatch`, every app; `followPowerSaving = false` for a game that
+needs every frame). A game
 (`retroui/game`):
 
 ```nim

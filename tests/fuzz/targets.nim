@@ -8,14 +8,15 @@ import retroui/[imaging, jpeg, codec, markdown, webp, htmldom, pdfread, gltf, mv
     board, audiotags, abr, adobefiles, apng, cff, exr, iccprofile, imageformats, jxl, photohdr,
     psd, svgimport, ttf, mime, dnsquery, photodevelop, uistrings, quran, rawformats, rawphoto,
     peres, pshost, filterfactory, otherpresets, citations, photofx, photofiles, nif, assetstore,
-    htmlcss, otshape, photo, arrowtool, platform]
+    htmlcss, otshape, photo, arrowtool, platform, mediagif, lottie, canvas2d]
 
 const fuzzTargets* = ["png", "bmp", "jpg", "webp", "inflate", "md", "html", "pdf", "gltf", "mvt",
     "lzma", "feed", "chapters", "transcript", "board", "audiotags", "tga", "tiff", "apng", "jxl",
     "exr", "hdr", "pfm", "psd", "raw", "dng", "icc", "svg", "font", "cff", "mime", "dns", "abr",
     "gbr", "aco", "ase", "acb", "acv", "alv", "grd", "pat", "patterns", "descriptor", "enginedata",
     "develop", "xmp", "atn", "asl", "csh", "lut", "afs", "parm", "factory", "pe", "pipl", "bib",
-    "uistrings", "quran", "webpanim", "jxlanim", "tifflayers", "nif", "opml", "assets", "css", "arrow", "fontsxml"]
+    "uistrings", "quran", "webpanim", "jxlanim", "tifflayers", "nif", "opml", "assets", "css", "arrow", "fontsxml",
+    "gif", "lottie"]
   ## (every target; tests/fuzz/libfuzz.sh runs them, the nightly run too)
 
 template tried(body: untyped) =
@@ -123,6 +124,13 @@ proc fuzzOne*(target, s: string) =
   of "uistrings": discard parseUiStrings(s)
   of "quran": discard parseQuran(s)
   of "webpanim": discard decodeWebpFrames(s)
+  of "gif": discard loadGif(s)
+  of "lottie":
+    # (an animation read, then three of its frames drawn small: its paths, fills and strokes)
+    let a = loadLottie(s)                 # (nil: not an animation -- its refusal)
+    if a != nil:
+      let c = newCanvas2D(48, 48)
+      for f in [a.ip, (a.ip + a.op) / 2, a.op - 1]: drawLottie(c, a, f)
   of "jxlanim": discard decodeJxlFrames(s)
   of "tifflayers": discard docOfLayeredTiff(s)
   of "nif": discard parseNif(s)

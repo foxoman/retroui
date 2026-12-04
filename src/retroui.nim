@@ -101,11 +101,11 @@ export core, widgets, business, extras, markdown, icons, nerdicons, pixelicons,
 import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
                 report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect,
                 drive, undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
-                modern, nif, persist, appstate]
+                modern, nif, persist, appstate, powerwatch]
 export records, desktop, planning, view3d, mapview, htmlview, native, media,
        report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect, drive,
        undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
-       persist, appstate
+       persist, appstate, powerwatch
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)

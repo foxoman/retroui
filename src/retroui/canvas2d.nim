@@ -60,7 +60,7 @@
 ## 20000 pieces in one stroke draws a solid line.
 
 import std/[math, strutils, tables, hashes, algorithm]
-import gfx, core, widgets, ttf, typeset, imaging
+import gfx, core, widgets, ttf, typeset, imaging, simdkit
 
 type
   Vec = tuple[x, y: float]
@@ -101,7 +101,7 @@ type
     coLighten = "lighten", coDifference = "difference"
 
   GradientKind = enum gkLinear, gkRadial, gkConic, gkBox
-  CanvasGradient* = ref object
+  CanvasGradient* {.acyclic.} = ref object
     ## A gradient made by `createLinearGradient`, `createRadialGradient`,
     ## `createConicGradient` or `createBoxGradient`; give it colors with
     ## `addColorStop`, then make it a `fillStyle` or `strokeStyle`.
@@ -111,7 +111,7 @@ type
     lut: seq[uint32]                           # premultiplied
     version: int
 
-  CanvasPattern* = ref object
+  CanvasPattern* {.acyclic.} = ref object
     ## A picture repeated as a fill (`createPattern`).
     img: Bitmap
     repeatX, repeatY: bool
@@ -123,7 +123,7 @@ type
     grad: CanvasGradient
     pat: CanvasPattern
 
-  ImageData* = ref object
+  ImageData* {.acyclic.} = ref object
     ## Pixels as `getImageData` gives them: `width` x `height`, four bytes
     ## per pixel (red, green, blue, alpha; not premultiplied), row by row.
     width*, height*: int            ## its size in pixels
@@ -141,7 +141,7 @@ type
       ## the font's ascent and descent from the `textBaseline` (the same for
       ## any text in that font)
 
-  ClipMask = ref object
+  ClipMask {.acyclic.} = ref object
     a: seq[uint8]           # coverage per backing pixel
 
   State = object
@@ -185,7 +185,7 @@ type
     f: array[8, float]
     radii: seq[float]
 
-  Path2D* = ref object
+  Path2D* {.acyclic.} = ref object
     ## A path kept to fill, stroke or hit-test later (and again), like the
     ## browser's Path2D: build it with the same calls as the context's own
     ## path, in its own coordinates; the context's transform applies when
@@ -235,7 +235,9 @@ type
     typed*: string          ## text typed this frame while focused
     finger*: bool           ## the press is a finger's
 
-  Canvas2D* = ref object
+  Canvas2D* {.acyclic.} = ref object
+    # (these are trees: a canvas's layers are canvases of their own, none of them it, 0.98 --
+    # ORC never walks them)
     ## A canvas and its drawing context (one object, as in the browser
     ## `canvas.getContext("2d")`). Draw with the procs below.
     w, h: int               # backing pixels
@@ -471,9 +473,11 @@ const LutN = 512
 proc buildLut(g: CanvasGradient) =
   g.lut = newSeq[uint32](LutN)
   if g.stops.len == 0: return
+  var k = 0                     # (t only grows: the stop it is under found from the last one's)
+  var pk = -1
+  var pa, pb: uint32
   for i in 0 ..< LutN:
     let t = float(i) / float(LutN - 1)
-    var k = 0
     while k < g.stops.len and g.stops[k].t <= t: inc k
     var c: uint32
     if k == 0: c = premul(g.stops[0].c)
@@ -483,8 +487,10 @@ proc buildLut(g: CanvasGradient) =
       let b = g.stops[k]
       let span = b.t - a.t
       let u = if span <= 0: 1.0 else: (t - a.t) / span
-      let pa = premul(a.c)
-      let pb = premul(b.c)
+      if k != pk:
+        pa = premul(a.c)
+        pb = premul(b.c)
+        pk = k
       var v: uint32
       for sh in [0'u32, 8, 16, 24]:
         let ca = float((pa shr sh) and 255)
@@ -1115,7 +1121,7 @@ proc coverage(ps: openArray[seq[Vec]]; ar: Area; rule: CanvasFillRule; cov: var 
       a[ro + x] = 0
       var v = abs(s)
       if rule == frEvenOdd:
-        v = v mod 2
+        v = v - 2 * floor(v * 0.5)          # (v mod 2, without fmod's call: 0.98)
         if v > 1: v = 2 - v
       cov[co + x] = uint8(min(1'f32, v) * 255 + 0.5)
     a[ro + ar.w] = 0
@@ -1155,7 +1161,7 @@ proc fillDirect(pm: ptr UncheckedArray[uint32]; cw: int; clip: ptr UncheckedArra
       if rule == frNonZero:
         k = if v >= 0.998'f32: 255'u32 else: uint32(v * 255 + 0.5)
       else:
-        v = v mod 2
+        v = v - 2 * floor(v * 0.5)          # (v mod 2, without fmod's call: 0.98)
         if v > 1: v = 2 - v
         k = uint32(v * 255 + 0.5)
       if k != 0:
@@ -1164,16 +1170,20 @@ proc fillDirect(pm: ptr UncheckedArray[uint32]; cw: int; clip: ptr UncheckedArra
             let kk = (k * uint32(clip[i]) + 127) div 255
             if kk != 0: pm[i] = over(scaleA(src, kk), pm[i])
         elif k == 255 and opaque:
-          for i in row + x ..< row + e: pm[i] = src
+          when kitSimd: fill32(addr pm[row + x], e - x, src)
+          else:
+            for i in row + x ..< row + e: pm[i] = src
         else:
           let sk = scaleA(src, k)
-          let ik = 255'u32 - (sk shr 24)
-          for i in row + x ..< row + e:
-            let d = pm[i]
-            let rb = (d and 0x00FF00FF'u32) * ik + 0x00800080'u32
-            let ag = ((d shr 8) and 0x00FF00FF'u32) * ik + 0x00800080'u32
-            pm[i] = sk + ((((rb + ((rb shr 8) and 0x00FF00FF'u32)) shr 8) and 0x00FF00FF'u32) or
-                          ((ag + ((ag shr 8) and 0x00FF00FF'u32)) and 0xFF00FF00'u32))
+          when kitSimd: overConstPm(addr pm[row + x], e - x, sk)   # (four at a time: 0.98)
+          else:
+            let ik = 255'u32 - (sk shr 24)
+            for i in row + x ..< row + e:
+              let d = pm[i]
+              let rb = (d and 0x00FF00FF'u32) * ik + 0x00800080'u32
+              let ag = ((d shr 8) and 0x00FF00FF'u32) * ik + 0x00800080'u32
+              pm[i] = sk + ((((rb + ((rb shr 8) and 0x00FF00FF'u32)) shr 8) and 0x00FF00FF'u32) or
+                            ((ag + ((ag shr 8) and 0x00FF00FF'u32)) and 0xFF00FF00'u32))
       x = e
     a[ro + ar.w] = 0
     a[ro + ar.w + 1] = 0
@@ -1912,8 +1922,11 @@ proc fillPolys(c: Canvas2D; ps: seq[seq[Vec]]; rule: CanvasFillRule; p: Paint) =
       let x1 = clamp(int(max(xs)), 0, c.w)
       let y0 = clamp(int(min(ys)), 0, c.h)
       let y1 = clamp(int(max(ys)), 0, c.h)
-      for y in y0 ..< y1:
-        for x in x0 ..< x1: c.pm[y * c.w + x] = col
+      if x1 > x0:
+        for y in y0 ..< y1:
+          when kitSimd: fill32(addr c.pm[y * c.w + x0], x1 - x0, col)
+          else:
+            for x in x0 ..< x1: c.pm[y * c.w + x] = col
       if x1 > x0 and y1 > y0: c.dirty = true
       return
   if p.kind == paColor and st.op == coSourceOver and (st.shadowColor shr 24) == 0 and
@@ -2493,7 +2506,7 @@ proc startPainting(c: Canvas2D) =
   ## In a window, mid-frame (image data asked for): the pixels are made now
   ## from what was drawn so far, and the rest of the frame paints directly.
   if c.painting: return
-  for p in c.pm.mitems: p = 0
+  if c.pm.len > 0: zeroMem(addr c.pm[0], c.pm.len * sizeof(uint32))
   # the frame's operations again, painting: the state and the path come
   # out as they were (now with the clip, which only painting makes)
   c.st = defaultState(c.ratio)
@@ -3011,7 +3024,7 @@ proc isPointInStroke*(c: Canvas2D; path: Path2D; x, y: float): bool =
 proc reset*(c: Canvas2D) =
   ## Clears the pixels, the path and the state (as a new canvas).
   if c.deferred: c.startPainting()
-  for p in c.pm.mitems: p = 0
+  if c.pm.len > 0: zeroMem(addr c.pm[0], c.pm.len * sizeof(uint32))
   c.st = defaultState(c.ratio)
   c.stack.setLen(0)
   c.path = PathB()
@@ -3021,7 +3034,10 @@ proc toBitmap*(c: Canvas2D): Bitmap =
   ## The picture as a kit `Bitmap` (straight alpha, the canvas's pixels).
   if c.deferred: c.startPainting()
   result = newBitmap(c.w, c.h)
-  for i in 0 ..< c.pm.len: result.px[i] = unpremul(c.pm[i])
+  if c.pm.len > 0:
+    when kitSimd: unpremulRow(addr result.px[0], addr c.pm[0], c.pm.len)
+    else:
+      for i in 0 ..< c.pm.len: result.px[i] = unpremul(c.pm[i])
 
 proc savePng*(c: Canvas2D; path: string): bool {.discardable.} =
   ## Saves the picture as a PNG file; false when it cannot be written.
@@ -3121,7 +3137,10 @@ proc endCanvas2D*(c: Canvas2D) =
     c.painting = false
   if c.dirty or c.bmp == nil or c.bmp.w != c.w or c.bmp.h != c.h:
     if c.bmp == nil or c.bmp.w != c.w or c.bmp.h != c.h: c.bmp = newBitmap(c.w, c.h)
-    for i in 0 ..< c.pm.len: c.bmp.px[i] = unpremul(c.pm[i])
+    if c.pm.len > 0:
+      when kitSimd: unpremulRow(addr c.bmp.px[0], addr c.pm[0], c.pm.len)   # (0.98)
+      else:
+        for i in 0 ..< c.pm.len: c.bmp.px[i] = unpremul(c.pm[i])
     changed(c.bmp)
     c.dirty = false
   drawBitmap(c.screen, c.bmp)
@@ -3136,7 +3155,7 @@ proc layerCanvas*(c: Canvas2D; key: string; version: int): tuple[layer: Canvas2D
     return (had.c, false)
   let lc = if had.c != nil and had.c.w == c.w and had.c.h == c.h: had.c
            else: newCanvas2D(int(c.width), int(c.height), c.ratio)
-  for p in lc.pm.mitems: p = 0
+  if lc.pm.len > 0: zeroMem(addr lc.pm[0], lc.pm.len * sizeof(uint32))
   lc.st = defaultState(lc.ratio)
   lc.stack.setLen(0)
   lc.path = PathB()
@@ -3149,7 +3168,10 @@ proc putLayer*(c: Canvas2D; key: string; fresh: bool) =
   if key notin c.layers: return
   let e = c.layers[key]
   if fresh:
-    for i in 0 ..< e.c.pm.len: e.bmp.px[i] = unpremul(e.c.pm[i])
+    if e.c.pm.len > 0:
+      when kitSimd: unpremulRow(addr e.bmp.px[0], addr e.c.pm[0], e.c.pm.len)
+      else:
+        for i in 0 ..< e.c.pm.len: e.bmp.px[i] = unpremul(e.c.pm[i])
     e.bmp.opaque = false
     changed(e.bmp)
   c.save()

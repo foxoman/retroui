@@ -124,6 +124,51 @@ for avx in [0'i32, 1]:
       if n > 0: overRow(addr fp[0], addr sp[0], n)
       doAssert fp == want, "over " & $n
 
+  block canvasPixels:
+    # (0.98: Canvas 2D's premultiplied pixels made straight, and a color over them)
+    proc pmPx(): uint32 =
+      let a = case r.rand(3)
+              of 0: 0'u32
+              of 1: 255'u32
+              else: uint32(r.rand(255))
+      let c = px()
+      (a shl 24) or ((((c shr 16) and 255) * a div 255) shl 16) or
+        ((((c shr 8) and 255) * a div 255) shl 8) or ((c and 255) * a div 255)
+    proc unpremulRef(c: uint32): uint32 =
+      let a = c shr 24
+      if a == 255 or a == 0: return (if a == 0: 0'u32 else: c)
+      let rr = min(255'u32, ((c shr 16) and 255) * 255 div a)
+      let gg = min(255'u32, ((c shr 8) and 255) * 255 div a)
+      let bb = min(255'u32, (c and 255) * 255 div a)
+      (a shl 24) or (rr shl 16) or (gg shl 8) or bb
+    for n in lengths:
+      var src = newSeq[uint32](n + 1)
+      for i in 0 ..< src.len: src[i] = pmPx()
+      if n >= 12:
+        for i in 0 ..< 4: src[i] = 0xFF000000'u32 or (src[i] and 0xFFFFFF)
+        for i in 4 ..< 8: src[i] = 0
+      var dst = newSeq[uint32](n + 1)
+      var want = dst
+      for i in 0 ..< n: want[i] = unpremulRef(src[i])
+      if n > 0: unpremulRow(addr dst[0], addr src[0], n)
+      doAssert dst == want, "unpremul " & $n
+      for trial in 0 ..< 4:
+        let sc = pmPx()
+        var d = newSeq[uint32](n + 1)
+        for i in 0 ..< d.len: d[i] = pmPx()
+        var w = d
+        let k = 255'u32 - (sc shr 24)
+        for i in 0 ..< n:
+          if k == 0: w[i] = sc
+          else:
+            let c = w[i]
+            let rb = (c and 0x00FF00FF'u32) * k + 0x00800080'u32
+            let ag = ((c shr 8) and 0x00FF00FF'u32) * k + 0x00800080'u32
+            w[i] = sc + ((((rb + ((rb shr 8) and 0x00FF00FF'u32)) shr 8) and 0x00FF00FF'u32) or
+                         ((ag + ((ag shr 8) and 0x00FF00FF'u32)) and 0xFF00FF00'u32))
+        if n > 0: overConstPm(addr d[0], n, sc)
+        doAssert d == w, "over a premultiplied color " & $n
+
   block widened:
     for k in 1 .. 4:
       for n in lengths:
@@ -397,4 +442,114 @@ for n in lengths:
     let tx = uint32(xs3[3 * i + 2])
     doAssert o[i] == mixRef(mixRef(r0[x0], r0[x1], tx), mixRef(r1[x0], r1[x1], tx), ty),
              "bilerpRow " & $n & " at " & $i
+block vp8Filters:
+  # (webp.nim's loop filters as they are, place by place, against the kernel's eight at a time:
+  # smooth planes, so the filters are taken, and rough ones, so they are not)
+  proc sclip1(v: int): int = (if v < -128: -128 elif v > 127: 127 else: v)
+  proc sclip2(v: int): int = (if v < -16: -16 elif v > 15: 15 else: v)
+  proc clip8(v: int): uint8 = uint8(if v < 0: 0 elif v > 255: 255 else: v)
+  proc refFilter(p: var seq[uint8]; i, s, along, n, thresh, ithresh, hevT, mode: int) =
+    let t2 = 2 * thresh + 1
+    for k in 0 ..< n:
+      let j = i + k * along
+      template at(o: int): int = int(p[j + o * s])
+      let (p3, p2, p1, p0, q0, q1, q2, q3) = (at(-4), at(-3), at(-2), at(-1), at(0), at(1), at(2), at(3))
+      if 4 * abs(p0 - q0) + abs(p1 - q1) > t2: continue
+      var hev = true
+      if mode != 0:
+        if not (abs(p3 - p2) <= ithresh and abs(p2 - p1) <= ithresh and abs(p1 - p0) <= ithresh and
+                abs(q3 - q2) <= ithresh and abs(q2 - q1) <= ithresh and abs(q1 - q0) <= ithresh): continue
+        hev = abs(p1 - p0) > hevT or abs(q1 - q0) > hevT
+      if hev:
+        let a = 3 * (q0 - p0) + sclip1(p1 - q1)
+        p[j - s] = clip8(p0 + sclip2((a + 3) shr 3))
+        p[j] = clip8(q0 - sclip2((a + 4) shr 3))
+      elif mode == 1:
+        let a = 3 * (q0 - p0)
+        let a1 = sclip2((a + 4) shr 3)
+        let a2 = sclip2((a + 3) shr 3)
+        let a3 = (a1 + 1) shr 1
+        p[j - 2 * s] = clip8(p1 + a3); p[j - s] = clip8(p0 + a2)
+        p[j] = clip8(q0 - a1); p[j + s] = clip8(q1 - a3)
+      else:
+        let a = sclip1(3 * (q0 - p0) + sclip1(p1 - q1))
+        let a1 = (27 * a + 63) shr 7
+        let a2 = (18 * a + 63) shr 7
+        let a3 = (9 * a + 63) shr 7
+        p[j - 3 * s] = clip8(p2 + a3); p[j - 2 * s] = clip8(p1 + a2); p[j - s] = clip8(p0 + a1)
+        p[j] = clip8(q0 - a1); p[j + s] = clip8(q1 - a2); p[j + 2 * s] = clip8(q2 - a3)
+  const W = 40
+  for round in 0 ..< 3000:
+    var plane = newSeq[uint8](W * W)
+    let base = r.rand(255)
+    let spread = [2, 6, 20, 255][r.rand(3)]
+    for v in plane.mitems: v = uint8(clamp(base + r.rand(spread) - spread div 2, 0, 255))
+    let n = if r.rand(1) == 0: 8 else: 16
+    let across = r.rand(1) == 0              # (an edge between columns, else between rows)
+    let (s, along) = if across: (1, W) else: (W, 1)
+    let i = 8 * W + 8
+    let mode = r.rand(2)
+    let (th, it, ht) = (r.rand(70), r.rand(70), r.rand(3))
+    var want = plane
+    refFilter(want, i, s, along, n, th, it, ht, mode)
+    vp8Filter(addr plane[0], i, s, along, n, th, it, ht, mode)
+    doAssert plane == want, "vp8Filter mode " & $mode & ", " & $n & " places, round " & $round
+block yuvRows:
+  # (webp.nim's yuvToArgb, pixel by pixel, against the kernel's eight or four at a time)
+  proc clipRgb(v: int): uint32 = uint32(if (v and not 16383) == 0: v shr 6 elif v < 0: 0 else: 255)
+  proc yuvRef(y, u, v: int): uint32 =
+    let yy = (y * 19077) shr 8
+    0xFF000000'u32 or (clipRgb(yy + ((v * 26149) shr 8) - 14234) shl 16) or
+      (clipRgb(yy - ((u * 6419) shr 8) - ((v * 13320) shr 8) + 8708) shl 8) or
+      clipRgb(yy + ((u * 33050) shr 8) - 17685)
+  for n in 0 .. 40:
+    var y, u, v = newSeq[uint8](n + 1)
+    for i in 0 ..< n:
+      y[i] = uint8(r.rand(255)); u[i] = uint8(r.rand(255)); v[i] = uint8(r.rand(255))
+    var o = newSeq[uint32](n + 1)
+    yuvRow(addr o[0], addr y[0], addr u[0], addr v[0], n)
+    for i in 0 ..< n:
+      doAssert o[i] == yuvRef(int(y[i]), int(u[i]), int(v[i])), "yuvRow " & $n & " at " & $i
+block uncrossRows:
+  # (webp.nim's uncross, pixel by pixel, against the kernel's four at a time)
+  proc uncrossRef(argb, m: uint32): uint32 =
+    let g2r = int(cast[int8](m and 255))
+    let g2b = int(cast[int8]((m shr 8) and 255))
+    let r2b = int(cast[int8]((m shr 16) and 255))
+    let g = int(cast[int8]((argb shr 8) and 255))
+    var rr = int((argb shr 16) and 255)
+    var b = int(argb and 255)
+    rr = (rr + ((g2r * g) shr 5)) and 255
+    b = (b + ((g2b * g) shr 5)) and 255
+    b = (b + ((r2b * int(cast[int8](rr))) shr 5)) and 255
+    (argb and 0xFF00FF00'u32) or (uint32(rr) shl 16) or uint32(b)
+  for n in 0 .. 40:
+    for round in 0 ..< 20:
+      let m = px()
+      var a = newSeq[uint32](n + 1)
+      for v in a.mitems: v = px()
+      var b = a
+      uncrossRow(addr b[0], n, m)
+      for i in 0 ..< n:
+        doAssert b[i] == uncrossRef(a[i], m), "uncrossRow " & $n & " at " & $i
+      doAssert b[n] == a[n]
+block losslessPredictions:
+  # (webp.nim's byte-weighing predictions as they are, against the kernels: random pixels)
+  proc clip255(v: int): uint32 = uint32(if v < 0: 0 elif v > 255: 255 else: v)
+  for round in 0 ..< 200_000:
+    let (a, b, c) = (px(), px(), px())
+    var s = 0
+    var full, half: uint32
+    let ave = (((a xor b) and 0xFEFEFEFE'u32) shr 1) + (a and b)
+    for sh in [24, 16, 8, 0]:
+      let x = int((a shr sh) and 255)
+      let y = int((b shr sh) and 255)
+      let z = int((c shr sh) and 255)
+      s += abs(y - z) - abs(x - z)
+      full = full or (clip255(x + y - z) shl sh)
+      let m = int((ave shr sh) and 255)
+      half = half or (clip255(m + (m - z) div 2) shl sh)
+    doAssert selectPredPx(a, b, c) == (if s <= 0: a else: b), "selectPredPx"
+    doAssert clampFullPx(a, b, c) == full, "clampFullPx"
+    doAssert clampHalfPx(a, b, c) == half, "clampHalfPx"
 echo "simdkit ok (AVX2 here: ", kitHasAvx2(), ")"

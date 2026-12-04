@@ -75,6 +75,9 @@ def main():
         except ValueError:
             continue
         for e in d.get("entries", []):
+            # (a deprecated name kept for a release while apps move to the new one: not counted)
+            if "deprecated" in e.get("code", ""):
+                continue
             if e.get("type") in ("skType", "skConst", "skVar", "skLet"):
                 defs[e["name"]].add(m)
                 kinds[e["name"]] = e["type"][2:].lower()

@@ -24,7 +24,7 @@ import json, os, platform, shutil, statistics, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
 SCENES = ["rest", "list", "dashboard", "document", "type", "phone", "feed", "gallery",
-          "bunnymark", "springs", "spinner", "memo"]
+          "bunnymark", "springs", "spinner", "memo", "lottie", "turned"]
 BUSY = SCENES[1:]
 NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame",
          "dashboard": "A dashboard: 600 cells, each its own color and a number changing every frame",
@@ -36,7 +36,9 @@ NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame
          "bunnymark": "Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`)",
          "springs": "Springs: 500 values springing to new places every second",
          "spinner": "A spinner: a window of 300 still controls, a spinner turning beside them",
-         "memo": "Memo: the same, the still part in a `memo`"}
+         "memo": "Memo: the same, the still part in a `memo`",
+         "turned": "Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size",
+         "lottie": "Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D)"}
 BUDGET_REST_KB = 20 * 1024     # (a plain window at rest on Linux: 14 to 16 MB in 0.97)
 # (what --check holds a scene to: no more than 10% worse, and worse by more than the noise)
 GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memory at most"),

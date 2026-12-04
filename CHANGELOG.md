@@ -1,5 +1,84 @@
 # Changes
 
+## 0.98.0
+
+A release for speed and safety: more of the kit's drawing and reading several pixels at a time,
+fonts mapped from the disk, frames at 30 a second while the device saves power, the kit's waits
+as steps of a flow, Lottie's masks, mattes and trim paths -- and its readers fuzzed, its
+memory checked, its apps toured again with a mouse and a finger.
+
+- **Quicker rebuilds while you work**: `retrokit run --watch` builds with Nim 2.4's incremental
+  compiler -- the first build keeps every module, the next build only what changed (an app of
+  the kit: 75 s the first time, 2 to 3 s after an edit, on the test machine). Where the
+  incremental compiler fails, it builds again without it and leaves it out for the session;
+  `RETRO_IC=0` never uses it.
+- **Canvas 2D four pixels at a time**: a run of one color filled or painted over in one call,
+  the canvas made straight for the screen four pixels at a time (a multiply where a divide
+  was), the canvas cleared at once, gradients' tables made from the stop before. A new bench
+  scene, `lottie` (12 Lottie animations of 200 x 200, each on another frame every frame): a
+  frame 3.85 ms of the processor before, 3.3 to 3.5 now (Linux, Xvfb); one animation of
+  400 x 400 drawn in 0.59 ms (0.80 before).
+- **Smooth pictures at another size, quicker**: a picture drawn between its pixels, upright at
+  another size (a sprite grown, a photo shrunk smooth), works out each column's place in the
+  picture once, not again in every row -- the very same pixels. A new bench scene, `turned`
+  (2,000 sprites drawn smooth, half turning, half one and a half times their size): a frame
+  50 ms of the processor before, 27.5 now, drawn by the processor (Linux, Xvfb).
+- **WebP and GIF read quicker**, the very same pixels: WebP's loop filter on eight places at a
+  time and its colors made four or eight pixels at a time (a lossy photo of 2000 x 1500: 37%
+  fewer instructions); a lossless one's color transform four pixels at a time and its
+  predictions each in a loop of their own (46% fewer). GIF's codes written straight where they
+  go, row by row (16% fewer).
+- **Fonts mapped from the disk** (`openFace`): a TrueType font file, or a collection of them,
+  is mapped, not copied into the program's memory -- its pages read as its glyphs need them and
+  shared with the other programs using it. The text engine's fonts (the families of a document,
+  a font menu's previews) open so: 122 of Linux's fonts drawn, 115 MB of the program's memory
+  before, 13 MB now (and 23 MB of the files' pages, the system's to take back). WOFF, Type 1,
+  bitmap and PostScript-outlined fonts are read and made TrueType as before; `fontMapped` says.
+- **Frames by the device's power** (`retroui/powerwatch`, in every app): while the device saves
+  power -- Android's battery saver, iOS's and macOS's Low Power Mode, Windows' battery saver,
+  Linux's low-power platform profile -- what moves by itself runs at 30 frames a second (core's
+  `wakeFloorMs`), input as quick as ever; looked at every ten seconds, nothing allocated.
+  `followPowerSaving = false` keeps every frame asked; `pretendPowerSaving` tries it.
+- **Lottie: masks, track mattes, trim paths**: masks that add, take away, intersect or are
+  inverted (as clips: their feather and opacity left out), track mattes (alpha, inverted; a luma
+  matte by its alpha), trim paths (all the paths together or each apart, with the offset).
+- **The kit's waits as steps of a flow** (`retroui/flowkit`): `unlocked(reason)` (the screen
+  lock), `bought(id)` (the store's sheet), `allowed(acContacts)` (and the calendar, the photos,
+  the music), `signedIn(provider)`, `updateFound(...)` and `fetchedUpdate(u)` on a worker,
+  `downloaded(url, dest)`, `keepChanges(name, save)` (the question before a document with
+  changes closes, `saveChangesBox`'s words) -- each one line in a flow, read top to bottom; a
+  desktop's Close All is a loop of `keepChanges`.
+- **Memory**: the kit built with ARC (no cycle collector) and run under Valgrind's leak check
+  through the feed, picture, game, Lottie, Canvas 2D, animation and speed app tests: nothing
+  lost. Canvas 2D's canvases, gradients, patterns, paths and Lottie's layers are marked
+  `{.acyclic.}` (ORC never walks them), Lottie's drawing reads its tree without counting.
+- **Two more readers under the fuzzer**: GIF (`gif`) and Lottie (`lottie`: an animation read and
+  three of its frames drawn) in tests/fuzz/libfuzz.sh, with their seeds. It found one: a Lottie
+  file whose keyframes, or a group's items, were not a list ended the program -- read as none now
+  (tests/data/fuzz/lottie-notalist.bin).
+- **The examples, with the kit's newest parts**: the gallery's Motion page has `animateChanges`
+  and `keyframes` and a Lottie animation (a ring drawn by a trim path, a dot through a mask);
+  Retro Podcast 1.2.3 draws its shows' pictures with `picture` (decoded at their size, in the
+  background); every app runs at 30 frames a second while the device saves power.
+- **Notepad** asks its "Save changes?" with `keepChanges`, in a flow: Exit, New and the close box
+  on an untitled text go to Save As and then on to what was asked (before, Exit stopped after
+  Save As and had to be chosen again).
+
+Changed:
+
+- `retroui/feeds`' RSS and Atom feed is `NewsFeed` (`Feed` before): an app that imported it and
+  `retroui/feed` -- whose list's state is `Feed` -- could not name either. `Feed` stays in
+  `retroui/feeds` for this release, deprecated.
+
+Fixed:
+
+- Finger-sized controls: 4 points more under the menu bar, so its menus and the tool bar or the
+  controls under it are 8 points apart at least (the touch tours found Retro Podcast's and Retro
+  DNS's 4 apart).
+- A file picker opened by a flow beside the app's own of the same mode and title (Save As and
+  Save As) lost what was typed every frame, and Save did nothing: the closed one no longer starts
+  the open one again (found driving Notepad).
+
 ## 0.97.0
 
 A release for speed: less work in every frame, less memory, frames timed by the display, and

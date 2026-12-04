@@ -82,7 +82,9 @@ retrokit -- start, check and build Retro Nim UI apps
         --watch       on every save of a .nim file in the app's folder, built
                       again and started again where the window was, what
                       `keep` names as it was (retroui/keep); the old one
-                      runs on while the code does not build
+                      runs on while the code does not build. Built with
+                      Nim's incremental compiler (a change in seconds;
+                      RETRO_IC=0: as before)
         --live        --window and --watch together
         --web         as a web page, served on localhost and opened in the
                       browser (with --watch: built again on every save, the
@@ -644,22 +646,40 @@ proc watchRun(app: string; extra: seq[string]): int =
   var running: Process = nil
   var slot = 0
   var builds = 0
+  # (Nim 2.4's incremental compiling -- each module kept as NIF, only those a save changed made
+  # again: a change to an app built in a few seconds, not tens. Its cache is the app's own and
+  # stays for the next session; RETRO_IC=0, or --incremental:off, builds as before. 0.98)
+  var ic = getEnv("RETRO_IC") != "0" and "--incremental:off" notin extra and
+           "--incremental:on" notin extra and NimMajor * 100 + NimMinor >= 204
+  let icCache = getTempDir() / ("retrokit-ic-" & name & "-" & $(hash(dir) and 0xFFFFFF))
 
   proc buildOnce(): string =
     ## The app built again; its file, or "" when it does not build.
     slot = 1 - slot
     let exe = work / (name & $slot & ExeExt)
-    var args = @["c", "-d:release", "-d:useMalloc", "--hints:off", "-o:" & exe]
-    for e in extra: args.add e
-    args.add app
-    if builds == 0: echo "nim ", args.join(" ")
-    inc builds
+    proc compile(incremental: bool): int =
+      var args = @["c", "-d:release", "-d:useMalloc", "--hints:off", "-o:" & exe]
+      if incremental: args.add ["--incremental:on", "--nimcache:" & icCache]
+      for e in extra: args.add e
+      args.add app
+      if builds == 0: echo "nim ", args.join(" ")
+      let p = startProcess(findExe("nim"), args = args, options = {poParentStreams})
+      result = p.waitForExit()
+      p.close()
     let t0 = epochTime()
-    let p = startProcess(findExe("nim"), args = args, options = {poParentStreams})
-    let code = p.waitForExit()
-    p.close()
+    var code = compile(ic)
+    if code != 0 and ic:
+      # (the incremental compiler is new: what it does not build, the usual one may -- a
+      # mistake in the code fails both, and then the usual one's message is the one read)
+      echo "retrokit: built again without the incremental compiler ..."
+      code = compile(false)
+      if code == 0:
+        ic = false
+        echo "retrokit: the incremental compiler left out for this session (RETRO_IC=0 always)"
+    inc builds
     if code != 0: return ""
-    echo "retrokit: built in ", formatFloat(epochTime() - t0, ffDecimal, 1), " s"
+    echo "retrokit: built in ", formatFloat(epochTime() - t0, ffDecimal, 1), " s",
+         (if ic and builds == 1: " (the first build keeps every module: the next are quicker)" else: "")
     exe
 
   proc start(exe: string) =

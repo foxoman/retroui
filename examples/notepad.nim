@@ -1,6 +1,8 @@
 ## A Notepad in the manner of Windows 3.1: open and save files, cut, copy,
 ## paste, select all, the time and date (F5), find (Ctrl+F, F3), print to a
-## PDF (Ctrl+P), a status bar and a "Save changes?" box on exit.
+## PDF (Ctrl+P), a status bar and a "Save changes?" box on exit -- a flow
+## (`retroui/flowkit`'s `keepChanges`): an untitled text goes to Save As, then
+## the app goes on to what was asked.
 ## nim c -r examples/notepad.nim
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
@@ -8,14 +10,12 @@
 import std/[os, strutils, times]
 from retroui/system import sharedIn
 import retroui
-import retroui/report
+import retroui/[report, flowkit]
 
 var
   text = "Welcome to Retro Notepad.\n\nOpen a text file with File > Open, or type here.\n"
   saved = text
   path = ""
-  askExit = false
-  askNew = false
   showAbout = false
   openDlg = false
   saveDlg = false
@@ -65,6 +65,29 @@ proc save(): bool =
     saveDlg = true
     false
   else: saveTo(path)
+
+template savedNow(): bool =
+  ## (in a flow: saved to its file, or to one picked in Save As; false when none was)
+  (block:
+    var p = path
+    if p.len == 0: p = pickFile(fmSave, ["*.txt"], "Save As")
+    p.len > 0 and saveTo(p))
+
+proc leave() =
+  ## Exit, the close box: the changes saved or left first -- Cancel stays.
+  if flowRunning("exit"): return
+  discard flow("exit"):
+    if text != saved and not keepChanges(docName(), savedNow()): return
+    quitApp()
+
+proc startNew() =
+  ## File > New: the changes saved or left first.
+  if flowRunning("new"): return
+  discard flow("new"):
+    if text != saved and not keepChanges(docName(), savedNow()): return
+    text = ""
+    saved = ""
+    path = ""
 
 proc printToPdf(p: string) =
   ## The text on A4 pages, in FreeMono, as a PDF.
@@ -120,16 +143,11 @@ app "Notepad", 620, 420:
   if ui.title != wanted: setTitle(wanted)
   if closeRequested() and text != saved:
     cancelClose()
-    askExit = true
+    leave()
 
   menubar:
     menu "&File":
-      if menuItem("&New"):
-        if text != saved: askNew = true
-        else:
-          text = ""
-          saved = ""
-          path = ""
+      if menuItem("&New"): startNew()
       if menuItem("&Open...", "Ctrl+O"): openDlg = true
       if menuItem("&Save", "Ctrl+S"): discard save()
       if menuItem("Save &As..."): saveDlg = true
@@ -138,8 +156,7 @@ app "Notepad", 620, 420:
         picked = (if path.len > 0: path.changeFileExt(".pdf") else: "Untitled.pdf")
         pdfDlg = true
       menuSeparator()
-      if menuItem("E&xit"):
-        if text != saved: askExit = true else: quitApp()
+      if menuItem("E&xit"): leave()
     menu "&Edit":
       let (a, b) = selection()
       if menuItem("Cu&t", "Ctrl+X", enabled = b > a):
@@ -197,23 +214,6 @@ app "Notepad", 620, 420:
     discard saveTo(picked)
   if filePicker(pdfDlg, picked, fmSave, ["*.pdf"], "Print to PDF"):
     printToPdf(picked)
-
-  case msgBox(askExit, "Notepad", "The text in " & docName() &
-              " has changed.\n\nSave the changes?",
-              ["&Yes", "&No", "Cancel"], miWarning)
-  of 1:
-    if save(): quitApp()
-  of 2: quitApp()
-  else: discard
-
-  case msgBox(askNew, "Notepad", "The text in " & docName() &
-              " has changed.\n\nStart a new one without saving?",
-              ["&Yes", "&No"], miQuestion)
-  of 1:
-    text = ""
-    saved = ""
-    path = ""
-  else: discard
 
   aboutBox(showAbout, "Notepad", RetroVersion,
            ["A small text editor made with Retro Nim UI."],

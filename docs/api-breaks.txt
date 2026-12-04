@@ -4,3 +4,5 @@
 #   retroui/widgets oldThing    # 0.90: deprecated in 0.89; use newThing(...)
 retroui/gfx UiFont        # 0.95: Suhar App is gone from the kit -- ufSuhar is no value of the enum now, a deprecated constant equal to ufSans: write ufSans
 retroui/typeset FaceId    # 0.95: Suhar App is gone -- fSuhar, fSuharRead, fSuharLight and their styles are no values of the enum now, deprecated constants of FreeSans's faces: write fSans, fSansBold...
+retroui/core wakeInFrom   # 0.97: gives true when it is the soonest asked (discardable): a call as before builds as before
+retroui/core wakeInShown  # 0.97: a template now, with `what` (for the inspector) after `ms`: a call as before builds as before

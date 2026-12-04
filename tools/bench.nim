@@ -31,6 +31,10 @@
 ##   spinner    a window of 300 labels, fields and buttons that do not change, a spinner turning
 ##              beside them (what each frame costs while only the spinner moves)
 ##   memo       the same, the still part in a `memo` (drawn from what it kept, not run again)
+##   turned     2,000 sprites drawn smooth (between a picture's pixels): half turning, half at
+##              one and a half times their size, upright
+##   lottie     12 Lottie animations of 200 x 200 (a turning square, a circle crossing, a stroked
+##              ring, a gradient bar), each on another frame every frame: Canvas 2D's drawing
 ##
 ## Every scene also counts what a frame allocates (`allocsPerFrame`: the last 120 frames, after
 ## the first 480 warmed the caches up; built with -d:nimAllocStats, else 0).
@@ -43,15 +47,39 @@
 
 import std/[os, strutils, times, monotimes, algorithm, json]
 import retroui
-import retroui/[frameprof, motion, feed, game]
+import retroui/[frameprof, motion, feed, game, lottie]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
-                   "springs", "spinner", "memo", "phone"]
+                   "springs", "spinner", "memo", "phone", "lottie", "turned"]
 let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
   ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
   ## after another, in one run)
 var queue = if wanted == "all": @AllScenes else: @[wanted]
 var scene = queue[0]
+const LottieDoc = """
+{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"layers":[
+ {"ty":4,"ind":1,"ip":0,"op":60,"st":0,"sr":1,
+  "ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"o":{"a":0,"k":100},
+        "r":{"a":1,"k":[{"t":0,"s":[0],"o":{"x":0,"y":0},"i":{"x":1,"y":1}},{"t":60,"s":[360]}]}},
+  "shapes":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[44,44]},"r":{"a":0,"k":6}},
+            {"ty":"fl","c":{"a":0,"k":[0.2,0.5,0.9,1]},"o":{"a":0,"k":80}}]},
+ {"ty":4,"ind":2,"ip":0,"op":60,"st":0,"sr":1,
+  "ks":{"p":{"a":1,"k":[{"t":0,"s":[10,80],"o":{"x":0.4,"y":0},"i":{"x":0.6,"y":1}},{"t":30,"s":[90,80]},{"t":60,"s":[10,80]}]},
+        "a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+  "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[18,18]}},
+            {"ty":"fl","c":{"a":0,"k":[0.95,0.4,0.2,1]},"o":{"a":0,"k":100}}]},
+ {"ty":4,"ind":3,"ip":0,"op":60,"st":0,"sr":1,
+  "ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[0,0]},"r":{"a":0,"k":0},"o":{"a":0,"k":100},
+        "s":{"a":1,"k":[{"t":0,"s":[60,60],"o":{"x":0,"y":0},"i":{"x":1,"y":1}},{"t":30,"s":[110,110]},{"t":60,"s":[60,60]}]}},
+  "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[70,70]}},
+            {"ty":"st","c":{"a":0,"k":[0.1,0.7,0.4,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4},"lc":2,"lj":2}]},
+ {"ty":4,"ind":4,"ip":0,"op":60,"st":0,"sr":1,
+  "ks":{"p":{"a":0,"k":[50,12]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+  "shapes":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[80,10]},"r":{"a":0,"k":5}},
+            {"ty":"gf","o":{"a":0,"k":100},"r":1,"t":1,"s":{"a":0,"k":[-40,0]},"e":{"a":0,"k":[40,0]},
+             "g":{"p":2,"k":{"a":0,"k":[0,1,0.8,0,1,0.3,0,0.9]}}}]}]}
+"""
+var lottieAnim: Lottie
 let restMs = parseInt(getEnv("RETRO_BENCH_REST", "5000"))
   ## (how long a scene waits at rest before it starts: 5 s, the "rest" scene's measure)
 
@@ -136,6 +164,8 @@ type Bunny = object
 var bunnies: seq[Bunny]
 var bunnySprites: seq[Sprite]
 var bunnySheet: Sheet
+var turnedSprites: seq[Sprite]
+var turnedSheet: Sheet
 var news: Feed
 var allocs0: AllocStats
 const Names = ["Amal", "Badr", "Huda", "Khalid", "Maryam", "Nasser", "Salma", "Yusuf"]
@@ -163,7 +193,7 @@ proc setUp() =
     ui.theme = GlossLight
   if scene in ["feed", "gallery"] and photos.len == 0:
     for i in 0 ..< 4: photos.add makePhoto(i)
-  if scene == "bunnymark" and bunny == nil:
+  if scene in ["bunnymark", "turned"] and bunny == nil:
     bunny = newBitmap(26, 37)
     for y in 0 ..< 37:
       for x in 0 ..< 26:
@@ -179,6 +209,8 @@ proc setUp() =
       bunnies.add Bunny(x: rnd() * 700, y: rnd() * 500, vx: rnd() * 8 - 4, vy: rnd() * 4 - 2)
     bunnySprites.setLen(bunnies.len)
     bunnySheet = spriteSheet(bunny)
+    turnedSheet = spriteSheet(bunny, smooth = true)
+    turnedSprites.setLen(2000)
 
 proc post(i: int; w: int) =
   ## (one post of the feed)
@@ -374,6 +406,28 @@ app "Bench", 800, 600:
       let x = sprung(target, key = $i)
       fill(rect(area.x + int(x), area.y + (i mod 100) * lane, 24, lane - 1),
            color(uint8(i * 37 mod 256), uint8(120 + i mod 100), 200))
+  of "turned":
+    let area = place(0, remainingH(), fill = true)
+    for i in 0 ..< 2000:
+      let b = bunnies[i]
+      var sp = Sprite(x: float(area.x) + b.x + float((n * 3 + i) mod 40), y: float(area.y) + b.y)
+      if i mod 2 == 0: sp.angle = float(n) * 0.02 + float(i)
+      else:
+        sp.w = 39
+        sp.h = 55.5
+      turnedSprites[i] = sp
+    drawSprites(turnedSheet, turnedSprites)
+  of "lottie":
+    # (each animation its own frame, a new one every frame: drawn again, not kept)
+    if lottieAnim == nil: lottieAnim = loadLottie(LottieDoc)
+    let cols = max(1, available() div 204)
+    var i = 0
+    while i < 12:
+      row:
+        for c in 0 ..< cols:
+          if i < 12:
+            lottieAt(Id(9000 + i), lottieAnim, 200, 200, playing = false, still = float((n + i * 7) mod 60))
+            inc i
   of "spinner", "memo":
     proc still() =
       for i in 0 ..< 100:

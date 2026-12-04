@@ -3476,7 +3476,7 @@ do:
   label "A hop: " & $int(keyframes([(0, 0.0), (300, -24.0), (600, 0.0)], playing = false))
 
 example("lottie", "lottie: After Effects' animations",
-        "A Lottie animation -- After Effects' through Bodymovin, LottieFiles' -- played in the layout, drawn crisp at any size: shape layers, gradients, precompositions, parents, eased and held keyframes. `readLottie` reads a file, `drawLottie` draws a frame on a canvas; with less movement asked, a still frame.",
+        "A Lottie animation -- After Effects' through Bodymovin, LottieFiles' -- played in the layout, drawn crisp at any size: shape layers, gradients, precompositions, parents, eased and held keyframes, masks, track mattes and trim paths. `readLottie` reads a file, `drawLottie` draws a frame on a canvas; with less movement asked, a still frame.",
         200, 140, ["lottie.lottie", "lottie.readLottie", "lottie.loadLottie", "lottie.drawLottie", "lottie.Lottie", "lottie.durationMs"], std3):
   discard
 do:

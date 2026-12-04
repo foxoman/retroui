@@ -7247,7 +7247,9 @@ proc beginMenubar*() =
   barRow = 0
   barIds.setLen(0)
   menuSwitch = 0
-  shiftContent(MenuH * barRows + 1)
+  # (finger-sized: room under the bar, so a menu and the control under it are not a finger's
+  # mistake apart -- 8 points at least, as the touch tours ask; 0.98)
+  shiftContent(MenuH * barRows + 1 + (if fingers(): dp(4) else: 0))
   if accessOn: accessBegin(arMenuBar, "", r)
   walkDepth = 0
   walkPath.setLen(0)
@@ -7265,7 +7267,7 @@ proc endMenubar*() =
   popLayer()
   walkDepth = 0
   if menubarHooks.after != nil: menubarHooks.after()
-  ui.barY += MenuH * barRowsOf[inWindow()] + 1
+  ui.barY += MenuH * barRowsOf[inWindow()] + 1 + (if fingers(): dp(4) else: 0)   # (a tool bar under it too)
   if barRow + 1 != barRowsOf[inWindow()]:
     barRowsOf[inWindow()] = barRow + 1   # (the rows its menus took: the bar that tall next frame)
     ui.redraw = true

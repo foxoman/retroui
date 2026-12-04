@@ -84,7 +84,10 @@ Open it to see what a control looks like and how it behaves -- with the
 mouse, the keyboard alone, a screen reader -- before you use it; the guide, [docs/controls.md](../docs/controls.md), has each
 one's code. View, This Page's Code (Ctrl+U) shows how the page in front
 is made, from the gallery's own source, in a read-only `codeEdit` with
-Copy.
+Copy. Its Forms & Code > Motion page has every part of `retroui/motion` --
+springs, glides, `animateChanges` and `keyframes` -- and a Lottie
+animation drawn by Canvas 2D (a ring drawn by a trim path, a dot through a
+mask).
 
 ![The Gallery's Forms & Code page: a form made from a Nim object, and a grid of them](../docs/examples/gallery-forms.png)
 
@@ -139,8 +142,10 @@ nimble galleryapk           # an Android APK
 
 `notepad.nim` is the Notepad of Windows 3.1: open and save files, cut,
 copy and paste, the time and date (F5), find (Ctrl+F, F3), print to a
-PDF (Ctrl+P), a status bar, and "Save changes?" when you close it. A
-small, complete app to start from.
+PDF (Ctrl+P), a status bar, and "Save changes?" when you close it -- a
+flow (`retroui/flowkit`'s `keepChanges`): an untitled text goes to Save As,
+then the app goes on to close or start a new one. A small, complete app to
+start from.
 
 ```sh
 nimble notepad              # or: nim c -r examples/notepad.nim
@@ -1229,7 +1234,9 @@ and OPML, `retroui/jobs` reads them, asks the directory and downloads on
 worker threads, `audioView` plays (`speed`, `seekVideo`, `playVideo`),
 `pageView` and `listDetail` lay it out -- the shows beside their episodes
 on a desktop, one over the other on a phone -- `UndoStack` keeps its
-history and `retroui/tray` its icon. Its library (`podcast/library.nim`)
+history and `retroui/tray` its icon; its shows' pictures are drawn with
+`picture` (`retroui/picture`: decoded in the background at the size they
+are shown, 1.2.3). Its library (`podcast/library.nim`)
 is JSON in the app's data folder.
 
 ```sh

@@ -60,13 +60,16 @@ proc lzw(r: var Reader; minCode: int; outBuf: var seq[uint8]; need: int): int =
     return 0
   var prefix: array[4096, int16]
   var suffix, first: array[4096, uint8]
+  var lens: array[4096, uint16]          # (how long each code's string is: 0.98)
   var stack: array[4097, uint8]
+  let need = min(need, outBuf.len)
   let clear = 1 shl minCode
   let eoi = clear + 1
   for i in 0 ..< clear:
     prefix[i] = -1
     suffix[i] = uint8(i)
     first[i] = uint8(i)
+    lens[i] = 1
   var codeSize = minCode + 1
   var next = eoi + 1
   var prev = -1
@@ -109,27 +112,41 @@ proc lzw(r: var Reader; minCode: int; outBuf: var seq[uint8]; need: int): int =
             prefix[next] = int16(prev)
             suffix[next] = first[code]
             first[next] = first[prev]
+            lens[next] = lens[prev] + 1
             inc next
         elif code == next and next < 4096:
           prefix[next] = int16(prev)
           suffix[next] = first[prev]
           first[next] = first[prev]
+          lens[next] = lens[prev] + 1
           inc next
           c = code
         else:
           done = true
           break
-        # the string of `c`, last character first
-        var sp = 0
-        var k = c
-        while k >= 0 and sp < stack.len:
-          stack[sp] = suffix[k]
-          inc sp
-          k = if k < clear: -1 else: int(prefix[k])
-        while sp > 0 and n < need:
-          dec sp
-          outBuf[n] = stack[sp]
-          inc n
+        let L = int(lens[c])
+        if L > 0 and n + L <= need:
+          # (the string of `c` written where it goes, last character first: no stack, 0.98)
+          var k = c
+          var o = n + L - 1
+          while o > n:
+            outBuf[o] = suffix[k]
+            k = int(prefix[k])
+            dec o
+          outBuf[n] = suffix[k]
+          n += L
+        else:
+          # the string of `c`, last character first (the end of the picture: only what fits)
+          var sp = 0
+          var k = c
+          while k >= 0 and sp < stack.len:
+            stack[sp] = suffix[k]
+            inc sp
+            k = if k < clear: -1 else: int(prefix[k])
+          while sp > 0 and n < need:
+            dec sp
+            outBuf[n] = stack[sp]
+            inc n
         if next >= (1 shl codeSize) and codeSize < 12: inc codeSize
         prev = code
     if done:
@@ -213,13 +230,22 @@ proc loadGif*(data: string): seq[GifFrame] =
               y += step
         else:
           for y in 0 ..< fh: rowOf[y] = y
-        for i in 0 ..< min(got, need):
-          let ci = int(indices[i])
-          if ci == transparent or ci >= table.len: continue
-          let x = fx + i mod fw
-          let y = fy + rowOf[i div fw]
-          if x < w and y < h: canvas[y * w + x] = table[ci]
-        let b = newBitmap(w, h)
+        let ng = min(got, need)
+        var i = 0
+        for k in 0 ..< fh:                 # (row by row: no division a pixel, 0.98)
+          if i >= ng: break
+          let y = fy + rowOf[k]
+          let e = min(ng, i + fw)
+          if y < h:
+            let base = y * w + fx
+            for j in i ..< e:
+              let ci = int(indices[j])
+              if ci == transparent or ci >= table.len or fx + j - i >= w: continue
+              canvas[base + j - i] = table[ci]
+          i += fw
+        let b = newBitmap(0, 0)            # (the canvas's copy its pixels: none zeroed first)
+        b.w = w
+        b.h = h
         b.px = canvas
         b.changed()
         result.add (b, delay)

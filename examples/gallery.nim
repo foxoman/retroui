@@ -7,7 +7,7 @@
 import std/[strutils, os, json, math, times]
 import retroui
 import retroui/[tilemap, system, capture, secrets, jobs, tray, motion, forcegraph, queries, terminal,
-                floating, mediasession, canvas2d, hardware, shell, personal]
+                floating, mediasession, canvas2d, hardware, shell, personal, lottie]
 
 const
   languages = ["English", "Deutsch", "Français", "Español", "Italiano",
@@ -1266,6 +1266,8 @@ var
   travelPick = -1
   noteShown = false
   glideRows = @["Mail", "Files", "Atelier", "Board", "Navigator"]
+  changeRows = @["Notepad", "Podcast", "Music", "Tasks"]
+  galleryLottie: Lottie
   dropAt = -1
   staggerRound = 0
   ballOn = false
@@ -2226,6 +2228,21 @@ proc graphPage() =
       discard graphView(mindMap, dp(260), look = nlBox)
       label("Settles by itself; frames only while it moves.", color = ui.theme.gray)
 
+const GalleryLottie = """{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"layers":[
+ {"ty":4,"ind":1,"ip":0,"op":60,"st":0,"sr":1,
+  "ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"o":{"a":0,"k":100},
+        "r":{"a":1,"k":[{"t":0,"s":[0],"o":{"x":0,"y":0},"i":{"x":1,"y":1}},{"t":60,"s":[360]}]}},
+  "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[70,70]}},
+            {"ty":"tm","s":{"a":0,"k":0},"e":{"a":1,"k":[{"t":0,"s":[10],"o":{"x":0.4,"y":0},"i":{"x":0.6,"y":1}},
+                                                     {"t":30,"s":[80]},{"t":60,"s":[10]}]},"o":{"a":0,"k":0},"m":1},
+            {"ty":"st","c":{"a":0,"k":[0.2,0.5,0.9,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":8},"lc":2,"lj":2}]},
+ {"ty":1,"ind":2,"ip":0,"op":60,"st":0,"sr":1,"sc":"#e07828","sw":100,"sh":100,
+  "masksProperties":[{"mode":"a","inv":false,"pt":{"a":1,"k":[
+    {"t":0,"s":[{"c":true,"v":[[40,40],[60,40],[60,60],[40,60]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}],"o":{"x":0.4,"y":0},"i":{"x":0.6,"y":1}},
+    {"t":30,"s":[{"c":true,"v":[[46,46],[54,46],[54,54],[46,54]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}]},
+    {"t":60,"s":[{"c":true,"v":[[40,40],[60,40],[60,60],[40,60]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}]}]}}],
+  "ks":{"p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}]}"""
+
 proc motionPage() =
   ## (retroui/motion: springs, in and out, glides, drag and snap, one after another, a simulation)
   label("With less movement asked (the system's setting, or Smooth scrolling off) each is at its " &
@@ -2326,6 +2343,25 @@ proc motionPage() =
           text(r.x + dp(6), r.y + dp(4), n, if travelPick == i: ui.theme.selectText else: ui.theme.text)
           if travelPick != i and interact(idOf("travel" & n), at, focusable = false).clicked: travelPick = i
         label("Click a row: it flies into the box; another sends it back.", color = ui.theme.gray)
+    group "animateChanges and keyframes: the layout's changes glide":
+      if button("&Sort them again"): changeRows = changeRows[1 .. ^1] & changeRows[0]
+      animateChanges(springSmooth):
+        for name in changeRows:
+          withId(name):
+            let r = place(0, dp(22))
+            fill(r, ui.theme.face2)
+            box(r, ui.theme.shadow)
+            text(r.x + dp(6), r.y + dp(4), name, ui.theme.text)
+      let hopY = keyframes([(0, 0.0), (300, -10.0), (600, 0.0), (1400, 0.0)], cvSine)
+      let hopLane = place(0, dp(28))
+      disc(float(hopLane.x + dp(14)), float(hopLane.y + dp(18)) + hopY, dp(6).float, color(200, 120, 40))
+      label("Each row known by its withId slides from where it was; the dot hops on its keyframes.",
+            color = ui.theme.gray)
+    group "lottie: an animation from a designer's tool":
+      if galleryLottie == nil: galleryLottie = loadLottie(GalleryLottie)
+      lottie(galleryLottie, 120, 120)
+      label("A Lottie file drawn by Canvas 2D: a ring drawn by a trim path, a dot through a mask.",
+            color = ui.theme.gray)
 
 var
   # (the Guidelines page: the parts docs/hig.md asks for)

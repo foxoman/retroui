@@ -395,8 +395,9 @@ proc entryFace(e: FontEntry): Face =
     loadedUse[key] = useClock
     return f[]
   try:
-    let data = if e.path.startsWith("<") and fontReader != nil: fontReader(e.path) else: readFile(e.path)
-    result = parseFace(data, e.index)
+    # (a file on the disk mapped, not copied into memory: `openFace`, 0.98)
+    result = if e.path.startsWith("<") and fontReader != nil: parseFace(fontReader(e.path), e.index)
+             else: openFace(e.path, e.index)
   except CatchableError, Defect:
     # (drawn in FreeSans instead -- and said: `fontProblem`)
     let x = getCurrentException()

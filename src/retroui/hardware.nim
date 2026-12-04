@@ -639,3 +639,22 @@ proc powerSaving*(): bool =
   else:
     let pp = findExe("powerprofilesctl")
     pp.len > 0 and outOf(pp, ["get"], 800) == "power-saver"
+
+proc powerSavingNow*(): bool =
+  ## `powerSaving`, quick enough to ask every few seconds from the frames: on Linux the firmware's
+  ## platform profile only ("low-power" -- what the power profiles' power-saver sets where the
+  ## machine has one), the power profiles' program not run (0.98).
+  when androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm):
+    powerSaving()
+  else:
+    # (read into a buffer of its own: nothing allocated, it is asked from the frames)
+    var f: File
+    if not open(f, "/sys/firmware/acpi/platform_profile"): return false
+    var buf: array[16, char]
+    let n = readBuffer(f, addr buf[0], buf.len)
+    close(f)
+    const want = "low-power"
+    if n < want.len: return false
+    for i, c in want:
+      if buf[i] != c: return false
+    n == want.len or buf[want.len] in {'\n', ' ', '\0'}

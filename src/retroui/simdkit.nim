@@ -26,6 +26,12 @@ proc blendMaskRow*(fp: ptr uint32; m: ptr uint8; n: int; col: uint32; lut: ptr u
   ## A glyph's row: `n` pixels of `fp` mixed with `col` by the coverages `m` (through `lut`,
   ## when not nil), as the screen's `blend` does it.
 
+proc unpremulRow*(d, s: ptr uint32; n: int) {.importc: "ruk_unpremul_row", header: kitKernels, cdecl.}
+  ## `n` premultiplied pixels of `s` made straight into `d` (Canvas 2D's: 0.98).
+
+proc overConstPm*(d: ptr uint32; n: int; s: uint32) {.importc: "ruk_over_const_pm", header: kitKernels, cdecl.}
+  ## The premultiplied color `s` over `n` premultiplied pixels from `d` (Canvas 2D's: 0.98).
+
 proc blendConstRow*(fp: ptr uint32; n: int; col: uint32; a: uint32)
   {.importc: "ruk_blend_const", header: kitKernels, cdecl.}
   ## `n` pixels of `fp` mixed with `col` by one coverage `a` (a see-through color's span): the
@@ -96,3 +102,20 @@ proc kitHasAvx2*(): cint {.importc: "ruk_has_avx2", header: kitKernels, cdecl.}
 proc kitForceAvx2*(on: cint) {.importc: "ruk_force_avx2", header: kitKernels, cdecl.}
   ## For a test: 0 the narrower kernels, 1 the AVX2 ones (where the processor has it), -1 as it
   ## says.
+
+proc vp8Filter*(p: ptr uint8; i, s, along, n, thresh, ithresh, hevT, mode: int) {.
+  importc: "ruk_vp8_filter", header: kitKernels, cdecl.}
+  ## WebP's (VP8's) loop filter across an edge at `n` places (8 or 16): mode 0 the simple one,
+  ## 1 an edge inside a macroblock, 2 a macroblock's edge (0.98)
+
+proc yuvRow*(d: ptr uint32; y, u, v: ptr uint8; n: int) {.importc: "ruk_yuv_row", header: kitKernels, cdecl.}
+  ## `n` pixels of YUV (a byte each, u and v a pixel's own) made opaque ARGB as WebP's lossy
+  ## pictures are (0.98)
+
+proc uncrossRow*(px: ptr uint32; n: int; m: uint32) {.importc: "ruk_uncross_row", header: kitKernels, cdecl.}
+  ## WebP lossless's color transform undone on `n` pixels of one tile's multipliers `m` (0.98)
+
+proc selectPredPx*(t, l, tl: uint32): uint32 {.importc: "ruk_select_pred", header: kitKernels, cdecl.}
+proc clampFullPx*(a, b, c: uint32): uint32 {.importc: "ruk_clamp_full", header: kitKernels, cdecl.}
+proc clampHalfPx*(a, b, c: uint32): uint32 {.importc: "ruk_clamp_half", header: kitKernels, cdecl.}
+  ## WebP lossless's predictions that weigh each byte, a pixel's four bytes at once (0.98)

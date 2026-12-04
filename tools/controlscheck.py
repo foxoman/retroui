@@ -81,6 +81,9 @@ NOT_CONTROLS = {
         "frameLayout", "framePartAt", "systemPart", "sizingBorder", "sizeGripMark",
         # a converter, and the picture of a button
         "toButtonPic",
+        # a panel's scroll moved and read from code (what `feed` does), and the count of texts
+        # wrapped (for the tests)
+        "panelScrollBy", "panelScrollTo", "panelScrollY", "wrapsMade",
     },
     "business": {
         # Date, the plain value the date controls edit

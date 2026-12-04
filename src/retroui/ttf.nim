@@ -20,6 +20,9 @@ from std/os import fileExists, createDir, moveFile, `/`, getCurrentProcessId
 from std/strutils import toHex
 import raster, cff, arabicdata, fontconv, pdfencodings
 
+const canMap = not defined(wasm) and not defined(nimscript)
+when canMap: import std/memfiles
+
 var fontCacheDir* = ""
   ## A folder where fonts with PostScript (CFF) outlines are kept once made TrueType ones (0.97):
   ## the making takes tens of milliseconds for a Latin font and seconds for a Chinese, Japanese
@@ -66,9 +69,17 @@ type
   FontError* = object of CatchableError
     ## Raised when a font file cannot be read (damaged, or not TrueType/CFF).
 
-  FontSrc = ref object
-    ## The bytes of a font file (shared by a face and its variations).
-    bytes: string
+  FontSrcObj = object
+    ## The bytes of a font file (shared by a face and its variations): its own copy, or the file
+    ## mapped from the disk (`openFace`: the system's pages, read as they are needed, not copied
+    ## into the program's memory; 0.98).
+    own: string
+    p: ptr UncheckedArray[char]
+    n: int
+    when canMap:
+      mf: MemFile
+      mapped: bool
+  FontSrc = ref FontSrcObj
 
   VarAxis = object
     tag: string
@@ -139,16 +150,49 @@ type
     lcd*: bool       ## three per pixel (red, green, blue: the screen's strips)
 
 
+when canMap:
+  proc `=destroy`(s: FontSrcObj) =
+    if s.mapped:
+      var m = s.mf
+      try: m.close()
+      except OSError: discard
+    `=destroy`(s.own)
+  proc `=copy`(a: var FontSrcObj; b: FontSrcObj) {.error.}
+
+proc srcOf(data: sink string): FontSrc =
+  ## (bytes of the program's own)
+  result = FontSrc(own: data)
+  result.n = result.own.len
+  if result.n > 0: result.p = cast[ptr UncheckedArray[char]](addr result.own[0])
+
+proc len(s: FontSrc): int {.inline.} = s.n
+proc `[]`(s: FontSrc; i: int): char {.inline.} = s.p[i]
+  ## (not checked: only `u8` and `u16` read single bytes, after their own check of `i`)
+proc `[]`(s: FontSrc; r: HSlice[int, int]): string =
+  ## (a copy of bytes `r`, as a string's slice gives)
+  let a = r.a
+  let b = r.b
+  if b < a: return ""
+  if a < 0 or b >= s.n: raise newException(IndexDefect, "font bytes " & $a & ".." & $b & " of " & $s.n)
+  result = newString(b - a + 1)
+  copyMem(addr result[0], addr s.p[a], b - a + 1)
+
 proc fontData*(f: Face): string =
-  ## The font file's bytes (as it is embedded in a PDF).
-  f.src.bytes
+  ## The font file's bytes (as it is embedded in a PDF): a copy when the file is mapped.
+  if f.src.n == 0: ""
+  elif f.src.own.len == f.src.n: f.src.own
+  else: f.src[0 ..< f.src.n]
 
 proc fontBytes*(f: Face): tuple[p: ptr UncheckedArray[uint8]; len: int] =
   ## The font file's bytes, not copied (for the readers of more tables, as
   ## otshape's GSUB, GPOS and GDEF): valid while the face (or a variation
   ## of it) lives.
-  if f.src.bytes.len == 0: return (nil, 0)
-  (cast[ptr UncheckedArray[uint8]](unsafeAddr f.src.bytes[0]), f.src.bytes.len)
+  if f.src.n == 0: return (nil, 0)
+  (cast[ptr UncheckedArray[uint8]](f.src.p), f.src.n)
+
+proc fontMapped*(f: Face): bool =
+  ## Its bytes are the file's, mapped from the disk (`openFace`), not a copy (0.98).
+  when canMap: f.src.mapped else: false
 
 proc tableRange*(f: Face; tag: string): tuple[at, len: int] =
   ## Where table `tag` ("GSUB", "GPOS"...) is in `fontBytes`: (-1, 0) when
@@ -160,10 +204,10 @@ proc fail(msg: string) {.noreturn.} = raise newException(FontError, msg)
 # (a read outside the file is 0: a damaged font's offsets read as nothing -- its glyph drawn
 # empty, its table left out -- never a crash; the checks of whole tables are in `parseFace`)
 proc u8(f: Face; i: int): int {.inline.} =
-  if i < 0 or i >= f.src.bytes.len: 0 else: ord(f.src.bytes[i])
+  if i < 0 or i >= f.src.len: 0 else: ord(f.src[i])
 proc u16(f: Face; i: int): int {.inline.} =
-  if i < 0 or i + 2 > f.src.bytes.len: 0
-  else: (ord(f.src.bytes[i]) shl 8) or ord(f.src.bytes[i+1])
+  if i < 0 or i + 2 > f.src.len: 0
+  else: (ord(f.src[i]) shl 8) or ord(f.src[i+1])
 proc i16(f: Face; i: int): int {.inline.} =
   let v = f.u16(i)
   if v >= 0x8000: v - 0x10000 else: v
@@ -215,7 +259,7 @@ proc glyphOf*(f: Face; cp: int): int =
           let ro = f.u16(ranges + 2 * m)
           if ro == 0: return (cp + delta) and 0xFFFF
           let at = ranges + 2 * m + ro + 2 * (cp - s)
-          if at + 1 >= f.src.bytes.len: return 0
+          if at + 1 >= f.src.len: return 0
           let g = f.u16(at)
           return if g == 0: 0 else: (g + delta) and 0xFFFF
     0
@@ -451,7 +495,7 @@ proc subtableGlyph(f: Face; t, code: int): int =
   ## (a character map subtable of format 0, 4 or 6: the glyph of `code`)
   case f.u16(t)
   of 0:
-    if code in 0 .. 255 and t + 6 + code < f.src.bytes.len: f.u8(t + 6 + code) else: 0
+    if code in 0 .. 255 and t + 6 + code < f.src.len: f.u8(t + 6 + code) else: 0
   of 6:
     let first = f.u16(t + 6)
     let n = f.u16(t + 8)
@@ -470,7 +514,7 @@ proc subtableGlyph(f: Face; t, code: int): int =
       let ro = f.u16(ranges + 2 * m)
       if ro == 0: return (code + delta) and 0xFFFF
       let at = ranges + 2 * m + ro + 2 * (code - st)
-      if at + 1 >= f.src.bytes.len: return 0
+      if at + 1 >= f.src.len: return 0
       let g = f.u16(at)
       return if g == 0: 0 else: (g + delta) and 0xFFFF
     0
@@ -481,14 +525,14 @@ proc codeGlyph*(f: Face; code: int): int =
   ## `code`: its Windows symbol map (0xF000 + code), then its Mac map, then
   ## the plain code -- 0 none. (For text use `glyphOf`.)
   let cm = f.cmapTable
-  if cm < 0 or cm + 4 > f.src.bytes.len: return 0
+  if cm < 0 or cm + 4 > f.src.len: return 0
   for want in [(3, 0), (1, 0), (3, 1)]:
     for i in 0 ..< f.u16(cm + 2):
       let r = cm + 4 + 8 * i
-      if r + 8 > f.src.bytes.len: break
+      if r + 8 > f.src.len: break
       if f.u16(r) != want[0] or f.u16(r + 2) != want[1]: continue
       let t = cm + f.u32(r + 4)
-      if t + 6 > f.src.bytes.len: continue
+      if t + 6 > f.src.len: continue
       var g = 0
       if want == (3, 0):
         g = f.subtableGlyph(t, 0xF000 + code)
@@ -511,7 +555,7 @@ proc charMap*(f: Face; most = 200_000): seq[tuple[cp, gid: int]] =
     result.sort(proc (a, b: tuple[cp, gid: int]): int = cmp(a.cp, b.cp))
     return
   let t = f.cmap
-  let n = f.src.bytes.len
+  let n = f.src.len
   template add1(cp: int) =
     if result.len < most:
       let g = f.glyphOf(cp)
@@ -669,8 +713,8 @@ proc colorPicture*(f: Face; gid: int; ppem: float): tuple[png: string; strike: i
     if best >= 0 and best + 4 + (gid + 2) * 4 <= s + slen:
       let a = best + f.u32(best + 4 + gid * 4)
       let b = best + f.u32(best + 4 + (gid + 1) * 4)
-      if b > a + 8 and b <= s + slen and f.src.bytes[a + 4 ..< a + 8] == "png ":
-        let png = f.src.bytes[a + 8 ..< b]
+      if b > a + 8 and b <= s + slen and f.src[a + 4 ..< a + 8] == "png ":
+        let png = f.src[a + 8 ..< b]
         if png.len > 24 and png[0 .. 3] == "\x89PNG":
           let w = (f.u16(a + 8 + 16) shl 16) or f.u16(a + 8 + 18)
           let h = (f.u16(a + 8 + 20) shl 16) or f.u16(a + 8 + 22)
@@ -727,7 +771,7 @@ proc colorPicture*(f: Face; gid: int; ppem: float): tuple[png: string; strike: i
       let by = float32(f.s8(a + 3))
       let n = f.u32(a + 5)
       if a + 9 + n > b: return
-      return (f.src.bytes[a + 9 ..< a + 9 + n], bestPpem, bx, -by, float32(w), float32(h))
+      return (f.src[a + 9 ..< a + 9 + n], bestPpem, bx, -by, float32(w), float32(h))
     of 18:
       let h = f.u8(a)
       let w = f.u8(a + 1)
@@ -735,7 +779,7 @@ proc colorPicture*(f: Face; gid: int; ppem: float): tuple[png: string; strike: i
       let by = float32(f.s8(a + 3))
       let n = f.u32(a + 8)
       if a + 12 + n > b: return
-      return (f.src.bytes[a + 12 ..< a + 12 + n], bestPpem, bx, -by, float32(w), float32(h))
+      return (f.src[a + 12 ..< a + 12 + n], bestPpem, bx, -by, float32(w), float32(h))
     else: return
 
 proc isColorGlyphId*(f: Face; gid: int): bool =
@@ -883,13 +927,13 @@ proc utf16be(s: string): string =
 
 proc readNames(f: Face; nameTab: int) =
   ## The family and style names (the typographic ones when there are).
-  if nameTab < 0 or nameTab + 6 > f.src.bytes.len: return
+  if nameTab < 0 or nameTab + 6 > f.src.len: return
   let count = f.u16(nameTab + 2)
   let strings = nameTab + f.u16(nameTab + 4)
   var best: array[4, tuple[score: int; s: string]]   # name ids 1, 2, 16, 17
   for i in 0 ..< count:
     let r = nameTab + 6 + 12 * i
-    if r + 12 > f.src.bytes.len: break
+    if r + 12 > f.src.len: break
     let pid = f.u16(r)
     let eid = f.u16(r + 2)
     let lang = f.u16(r + 4)
@@ -902,8 +946,8 @@ proc readNames(f: Face; nameTab: int) =
                of 16: 2
                of 17: 3
                else: -1
-    if slot < 0 or off + len > f.src.bytes.len: continue
-    let raw = f.src.bytes[off ..< off + len]
+    if slot < 0 or off + len > f.src.len: continue
+    let raw = f.src[off ..< off + len]
     var score = 0
     var text = ""
     if pid == 3 and (eid == 1 or eid == 10 or eid == 0):
@@ -1023,7 +1067,7 @@ proc faceInfoOf(readAt: proc (pos, n: int): string {.gcsafe.}; size: int): seq[F
       elif tag == "fvar": fvar = true
       elif tag == "cmap": cmapAt = be32(dir, 16 * i + 8)
     if not glyf or nameLen <= 0 or nameLen > 1_000_000: continue
-    let fake = Face(src: FontSrc(bytes: readAt(nameAt, nameLen)))
+    let fake = Face(src: srcOf(readAt(nameAt, nameLen)))
     fake.readNames(0)
     if fake.family.len == 0: continue
     var weight = 400
@@ -1063,6 +1107,8 @@ proc faceInfo*(path: string): seq[FaceInfo] =
   defer: close(f)
   faceInfo(f)
 
+proc faceOf(src: FontSrc; index: int; loose: bool): Face
+
 proc parseFace*(data: string; index = 0; loose = false): Face =
   ## A face from the bytes of a .ttf file (or the `index`th of a .ttc).
   ## `loose`: a font cut down to what a document uses (a PDF's), which may
@@ -1082,22 +1128,29 @@ proc parseFace*(data: string; index = 0; loose = false): Face =
     let s = type1ToSfnt(data)
     if s.len == 0: fail("a damaged PostScript Type 1 font")
     return parseFace(s, 0, loose)
-  let f = Face(src: FontSrc(bytes: data))
+  faceOf(srcOf(data), index, loose)
+
+proc faceOf(src: FontSrc; index: int; loose: bool): Face =
+  ## (`parseFace` from bytes that are a TrueType face or a collection of them: its own, or a
+  ## file mapped)
+  if src.len < 12: fail("not a font file")
+  let f = Face(src: src)
+  template data: untyped = src           # (its bytes: `len`, a byte, a slice -- as a string's)
   var at = 0
   if data[0 .. 3] == "ttcf":
-    if index < 0 or index >= fontCount(data) or 12 + 4 * index + 4 > data.len: fail("no such face")
+    if index < 0 or index >= f.u32(8) or 12 + 4 * index + 4 > data.len: fail("no such face")
     at = f.u32(12 + 4 * index)
     if at + 12 > data.len: fail("damaged font collection")
   let tag0 = data[at .. at + 3]
   if tag0 == "OTTO":
     # (PostScript outlines: the font made one with TrueType outlines -- `cff`)
-    let src = sfntOf(data, index)
-    let conv = otfMadeTtf(src)
+    let one = sfntOf(data[0 ..< data.len], index)
+    let conv = otfMadeTtf(one)
     if conv.len == 0: fail("its PostScript (CFF) outlines could not be read")
     if fontCacheDir.len == 0: return parseFace(conv, 0, loose)
     try: return parseFace(conv, 0, loose)
     except CatchableError:                       # (a kept one damaged on the disk: made again)
-      return parseFace(otfToTtf(src), 0, loose)
+      return parseFace(otfToTtf(one), 0, loose)
   if tag0 != "\x00\x01\x00\x00" and tag0 != "true":
     fail("only TrueType and CFF outlines are supported")
   var tables: Table[string, int]
@@ -1286,6 +1339,30 @@ proc parseFace*(data: string; index = 0; loose = false): Face =
   f
 
 
+proc openFace*(path: string; index = 0): Face =
+  ## The face of the font file at `path` (the `index`th of a .ttc): a TrueType face, or a
+  ## collection of them, mapped from the disk -- its bytes the system's pages, read as its
+  ## glyphs need them and shared with the other programs that use it, not copied into this
+  ## program's memory (a Noto CJK file is 20 MB) --; the other kinds (WOFF, a Type 1 font, a
+  ## bitmap .fon, PostScript outlines) read and made TrueType as `parseFace` does (0.98).
+  ## Raises `FontError` when it is not a font we read, `IOError` when it cannot be read.
+  when canMap:
+    var mf: MemFile
+    var opened = false
+    try:
+      mf = memfiles.open(path)
+      opened = true
+    except OSError, IOError: discard
+    if opened:
+      if mf.size >= 12:
+        let p = cast[ptr UncheckedArray[char]](mf.mem)
+        let tag = $p[0] & $p[1] & $p[2] & $p[3]
+        if tag in ["\x00\x01\x00\x00", "true", "ttcf"]:
+          return faceOf(FontSrc(p: p, n: mf.size, mf: mf, mapped: true), index, false)
+      try: mf.close()
+      except OSError: discard
+  parseFace(readFile(path), index)
+
 proc fontProblemOf*(data: string): string =
   ## Why the bytes of a file are no font the kit can draw -- a kind it does not read, a damaged
   ## one --, in a few words; "" when they are one.
@@ -1312,21 +1389,21 @@ proc fontName*(f: Face; nameId: int): string =
   ## The string the `name` table gives `nameId` (an English Windows one
   ## when there is), "" when it has none.
   let (tab, _) = f.tableRange("name")
-  if tab < 0 or tab + 6 > f.src.bytes.len: return
+  if tab < 0 or tab + 6 > f.src.len: return
   let count = f.u16(tab + 2)
   let strings = tab + f.u16(tab + 4)
   var best = 0
   for i in 0 ..< count:
     let r = tab + 6 + 12 * i
-    if r + 12 > f.src.bytes.len: break
+    if r + 12 > f.src.len: break
     if f.u16(r + 6) != nameId: continue
     let pid = f.u16(r)
     let eid = f.u16(r + 2)
     let lang = f.u16(r + 4)
     let len = f.u16(r + 8)
     let off = strings + f.u16(r + 10)
-    if off + len > f.src.bytes.len: continue
-    let raw = f.src.bytes[off ..< off + len]
+    if off + len > f.src.len: continue
+    let raw = f.src[off ..< off + len]
     var score = 0
     var text = ""
     if pid == 3 and (eid == 1 or eid == 10 or eid == 0):
@@ -1351,7 +1428,7 @@ proc fontName*(f: Face; nameId: int): string =
 proc readGposKern(f: Face) =
   f.gposRead = true
   let (g, glen) = f.tableRange("GPOS")
-  let n = f.src.bytes.len
+  let n = f.src.len
   if g < 0 or glen < 10 or g + 10 > n or f.u16(g) != 1: return
   let featAt = g + f.u16(g + 6)
   let lookAt = g + f.u16(g + 8)
@@ -1360,7 +1437,7 @@ proc readGposKern(f: Face) =
   for i in 0 ..< f.u16(featAt):
     let r = featAt + 2 + 6 * i
     if r + 6 > n: break
-    if f.src.bytes[r ..< r + 4] != "kern": continue
+    if f.src[r ..< r + 4] != "kern": continue
     let ft = featAt + f.u16(r + 4)
     if ft + 4 > n: continue
     for k in 0 ..< f.u16(ft + 2):
@@ -1386,7 +1463,7 @@ proc readGposKern(f: Face) =
 
 proc coverageIndex(f: Face; at, g: int): int =
   ## Where glyph `g` is in the coverage table at `at` (-1 not there).
-  let n = f.src.bytes.len
+  let n = f.src.len
   if at + 4 > n: return -1
   let count = f.u16(at + 2)
   case f.u16(at)
@@ -1414,7 +1491,7 @@ proc coverageIndex(f: Face; at, g: int): int =
 
 proc classOf(f: Face; at, g: int): int =
   ## The class glyph `g` has in the class definition at `at` (0 none).
-  let n = f.src.bytes.len
+  let n = f.src.len
   if at + 6 > n: return 0
   case f.u16(at)
   of 1:
@@ -1447,7 +1524,7 @@ proc xKern(f: Face; at, fmt1, fmt2: int): int =
   if (fmt2 and 1) != 0: result += f.i16(p)
 
 proc gposKerning(f: Face; left, right: int): int =
-  let n = f.src.bytes.len
+  let n = f.src.len
   var i = 0
   while i < f.gposPairs.len:
     # (the subtables of one lookup: the first that has the pair applies)
@@ -1504,7 +1581,7 @@ proc kerningTable*(f: Face; glyphs: openArray[int]): seq[int] =
     return
   if not f.gposRead: f.readGposKern()
   if f.gposPairs.len == 0: return
-  let n = f.src.bytes.len
+  let n = f.src.len
   var done = newSeq[bool](m * m)
   var cov = newSeq[int](m)
   var cls = newSeq[int](m)
@@ -1588,7 +1665,7 @@ proc varFont(f: Face): VarFont =
   if f.vf != nil: return f.vf
   let v = VarFont(avar: -1, gvar: -1, hvar: -1, hvarStore: -1, hvarAdvMap: -1)
   f.vf = v
-  let n = f.src.bytes.len
+  let n = f.src.len
   let (fv, _) = f.tableRange("fvar")
   if fv >= 0 and fv + 16 <= n:
     let axesAt = fv + f.u16(fv + 4)
@@ -1600,7 +1677,7 @@ proc varFont(f: Face): VarFont =
       for i in 0 ..< count:
         let r = axesAt + i * size
         if r + 20 > n: break
-        v.axes.add VarAxis(tag: f.src.bytes[r ..< r + 4], minV: f.fixed1616(r + 4),
+        v.axes.add VarAxis(tag: f.src[r ..< r + 4], minV: f.fixed1616(r + 4),
                            defV: f.fixed1616(r + 8), maxV: f.fixed1616(r + 12),
                            nameId: f.u16(r + 18))
       if isize >= 4 + 4 * v.axes.len:
@@ -1699,7 +1776,7 @@ proc normalized(f: Face; coords: openArray[(string, float)]): seq[int] =
       break
   if v.avar >= 0:
     var p = v.avar + 8
-    let n = f.src.bytes.len
+    let n = f.src.len
     for k in 0 ..< min(f.u16(v.avar + 6), v.axes.len):
       if p + 2 > n: break
       let count = f.u16(p)
@@ -1721,7 +1798,7 @@ proc regionScalar(f: Face; list, region: int; coords: openArray[int]): float32 =
   result = 1
   for k in 0 ..< axisCount:
     let at = list + 4 + 6 * (region * axisCount + k)
-    if at + 6 > f.src.bytes.len: return 0
+    if at + 6 > f.src.len: return 0
     let start = f.i16(at)
     let peak = f.i16(at + 2)
     let stop = f.i16(at + 4)
@@ -1739,7 +1816,7 @@ proc varStoreDelta*(f: Face; store, outer, inner: int): float32 =
   ## or HVAR's) gives item (`outer`, `inner`) at this face's axis values;
   ## 0 at the default instance.
   if f.coords.len == 0 or store < 0: return 0
-  let n = f.src.bytes.len
+  let n = f.src.len
   if store + 8 > n or outer >= f.u16(store + 6) or store + 12 + 4 * outer > n: return 0
   let list = store + f.u32(store + 2)
   let data = store + f.u32(store + 8 + 4 * outer)
@@ -1848,7 +1925,7 @@ proc applyGvar(f: Face; g: int; pts: var seq[(float32, float32)]; ends: seq[int]
   ## `ends`: the index after each contour's last point (simple glyphs).
   let v = f.varFont
   if v.gvar < 0 or g >= f.numGlyphs: return
-  let n = f.src.bytes.len
+  let n = f.src.len
   if v.gvarOffsets + (if v.gvarLong: 4 else: 2) * (g + 2) > n: return
   let o0 = if v.gvarLong: f.u32(v.gvarOffsets + 4 * g) else: 2 * f.u16(v.gvarOffsets + 2 * g)
   let o1 = if v.gvarLong: f.u32(v.gvarOffsets + 4 * g + 4) else: 2 * f.u16(v.gvarOffsets + 2 * g + 2)
@@ -1950,7 +2027,7 @@ proc varGlyph(f: Face; g, depth: int; o: var Outline; ph, ph0: var array[4, (flo
     adv = f.u16(f.hmtx + 4 * i)
     let at = if g < f.numHMetrics: f.hmtx + 4 * g + 2
              else: f.hmtx + 4 * f.numHMetrics + 2 * (g - f.numHMetrics)
-    if at + 2 <= f.src.bytes.len: lsb = f.i16(at)
+    if at + 2 <= f.src.len: lsb = f.i16(at)
   let xMin = if b - a >= 10: f.i16(a + 2) else: 0
   let x0 = float32(xMin - lsb)
   ph = [(x0, 0'f32), (x0 + float32(adv), 0'f32), (0'f32, 0'f32), (0'f32, 0'f32)]
@@ -2046,7 +2123,7 @@ proc varAdvance(f: Face; g: int): int =
     var outer = 0
     var inner = g
     let m = v.hvarAdvMap
-    if m >= 0 and m + 6 <= f.src.bytes.len:
+    if m >= 0 and m + 6 <= f.src.len:
       let fmt = f.u8(m)
       let entry = f.u8(m + 1)
       let count = if fmt == 0: f.u16(m + 2) else: f.u32(m + 2)
@@ -2057,7 +2134,7 @@ proc varAdvance(f: Face; g: int): int =
         let k = min(g, count - 1)
         var x = 0
         for j in 0 ..< size:
-          if at + k * size + j < f.src.bytes.len: x = (x shl 8) or f.u8(at + k * size + j)
+          if at + k * size + j < f.src.len: x = (x shl 8) or f.u8(at + k * size + j)
         outer = x shr innerBits
         inner = x and ((1 shl innerBits) - 1)
     r = plain + halfUp(f.varStoreDelta(v.hvarStore, outer, inner))
