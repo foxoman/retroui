@@ -64,6 +64,8 @@ proc androidKey(code: int32): KeyCode =
   of 161: KeyEqual                                # NUMPAD_EQUALS
   else: KeyNone
 
+proc urHeat(): cint {.importc: "uirelays_heat", cdecl.}
+proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
 proc urGlStart(): cint {.importc: "uirelays_gl_start", cdecl.}
 proc urGlStop() {.importc: "uirelays_gl_stop", cdecl.}
 proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
@@ -141,6 +143,9 @@ proc initAndroidDriver*() =
       if systemRelays.call("access.enabled", "") == "1": accessListening = true
       true,
     update: androidAccessUpdate)
+  # how hot the device is (Android 11 on: its thermal status, asked every 5 s)
+  systemRelays.heatLevel = proc (): int = int(urHeat())
+  systemRelays.memoryWarning = proc (): int = int(urMemoryWarning())
   # a window that shows what is behind it: its buffers and the GPU's context with alpha
   windowRelays.setTransparent = proc (on: bool): bool = urSetAlpha(cint(ord(on))) != 0
   # the mouse's pointer (a mouse or a touchpad on a tablet, DeX, a desktop window): the

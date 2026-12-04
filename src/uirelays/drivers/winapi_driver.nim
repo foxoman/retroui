@@ -2947,12 +2947,15 @@ proc initWinapiDriver*() =
     gpuGeneration: proc (): int = 0,
     gpuReady: proc (): bool = gGpu)
   setDpiAware()
+  proc DwmFlush(): int32 {.stdcall, winapi: "dwmapi", importc.}
   windowRelays = WindowRelays(
     createWindow: winCreateWindow, getWindowLayout: winGetWindowLayout,
     refresh: winRefresh,
     saveState: winSaveState, restoreState: winRestoreState,
     setClipRect: winSetClipRect, setCursor: winSetCursor,
     pointerHeight: winPointerHeight,
+    # (the compositor's next frame waited for: what moves drawn in step with the screen, 0.97)
+    waitVblank: proc (): bool = DwmFlush() == 0,
     setWindowTitle: winSetWindowTitle,
     setTransparent: proc (on: bool): bool =
       # (a layered window: drawn whole with its alpha, `winRefresh`; by the CPU)

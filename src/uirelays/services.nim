@@ -29,6 +29,12 @@ type
       ## The app may read and write the shared storage (Android asks).
     requestStorageAccess*: proc () {.nimcall.}
       ## Ask the user for that (Android opens its settings page).
+    memoryWarning*: proc (): int {.nimcall.}
+      ## The system said memory is short since it was asked last: 0 no, 1 low, 2 very (Android's
+      ## onLowMemory, iOS's memory warning). nil: it does not say here.
+    heatLevel*: proc (): int {.nimcall.}
+      ## How hot the device is: 0 not at all .. 6 about to shut down, -1 not known (Android 11
+      ## on: its thermal status). nil: not known here.
     decodeImage*: proc (path: string; maxW, maxH: int):
                        tuple[w, h: int; px: seq[uint32]] {.nimcall.}
       ## A picture (JPEG, WebP, HEIC...) the platform decodes, about

@@ -61,12 +61,14 @@ proc initUIKitAccess*()
 
 proc urComposeTake(caret: ptr cint): cstring {.importc: "uirelays_compose_take", cdecl.}
 proc urTextCaret(x, y, w, h: cint) {.importc: "uirelays_text_caret", cdecl.}
+proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
 proc cFreeText(p: pointer) {.importc: "free", header: "<stdlib.h>".}
 
 proc initUIKitDriver*() =
   ## Points the relays at iOS (the surface driver's, with its keys).
   initSurfaceDriver(hidKey)
   initUIKitAccess()
+  systemRelays.memoryWarning = proc (): int = int(urMemoryWarning())
   # what an input method composes (UITextInput), and where the box's caret
   # is for its suggestions
   composeTake = proc (caret: var int): string =
