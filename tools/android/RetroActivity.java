@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.view.KeyEvent;
+import android.graphics.PixelFormat;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -212,19 +213,53 @@ public class RetroActivity extends NativeActivity {
         return;
       }
       surface = sv;
-      RetroDevice.listenDrops(this, sv);        // (what other apps drop on it)
-      // (its place in the window after every layout: a title bar over it, the bars beside it)
-      sv.getViewTreeObserver().addOnGlobalLayoutListener(
-          new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-            public void onGlobalLayout() {
-              underBars(!inMultiWindow());
-              sendInsets();
-            }
-          });
+      watchPicture(sv);
     } catch (Throwable t) {
       return;
     }
     underBars(!inMultiWindow());
+  }
+
+  /** (the picture's surface view watched: what other apps drop on it, its place in the window
+   *  after every layout -- a title bar over it, the bars beside it) */
+  private void watchPicture(SurfaceView sv) {
+    RetroDevice.listenDrops(this, sv);
+    sv.getViewTreeObserver().addOnGlobalLayoutListener(
+        new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+          public void onGlobalLayout() {
+            underBars(!inMultiWindow());
+            sendInsets();
+          }
+        });
+  }
+
+  /** The app's picture in front of the window's views, see-through where it is clear (0.99,
+   *  RetroUnder): its surface view made again in front of the window -- a media overlay, with
+   *  alpha -- so a video, a web page or a view of the app's own laid in the window's views
+   *  beneath it shows where the app draws a hole, and the app draws on it. Once on, it stays. */
+  boolean pictureOverOn;
+  void pictureOver(boolean on) {
+    if (on == pictureOverOn || surface == null) return;
+    try {
+      SurfaceView old = surface;
+      ViewGroup parent = (ViewGroup) old.getParent();
+      if (parent == null) return;
+      SurfaceView sv = new SurfaceView(this);
+      if (on) {
+        sv.setZOrderMediaOverlay(true);            // (in front of the window, behind dialogs' own)
+        sv.getHolder().setFormat(PixelFormat.TRANSLUCENT);
+      }
+      sv.getHolder().addCallback(this);            // (NativeActivity's: the new surface to the app)
+      int i = parent.indexOfChild(old);
+      ViewGroup.LayoutParams lp = old.getLayoutParams();
+      parent.removeView(old);                      // (its surface gone: the app waits for the new)
+      parent.addView(sv, i, lp);
+      surface = sv;
+      watchPicture(sv);
+      pictureOverOn = on;
+    } catch (Throwable t) {
+      // (left as it was: the views stay over the picture, as before)
+    }
   }
 
   /** The surface view the app draws in (`pictureInView`); null: the window's surface. */
@@ -299,6 +334,20 @@ public class RetroActivity extends NativeActivity {
       int f = d.getSystemUiVisibility();
       d.setSystemUiVisibility(on ? (f | bits) : (f & ~bits));
     } catch (Throwable t) { }
+  }
+
+  /** The user leaves the app (Home, the recent apps): into the small window by itself when the
+   *  app asked (`setAutoPip`, Android 8 to 11). */
+  @Override
+  protected void onUserLeaveHint() {
+    super.onUserLeaveHint();
+    RetroDevice.leaving(this);
+  }
+
+  /** Into the small window, or out of it (Android 7 and later call it; built against an older
+   *  SDK, so no super: Activity's own is empty). */
+  public void onPictureInPictureModeChanged(boolean in) {
+    RetroDevice.pipChanged(in);
   }
 
   @Override
@@ -666,6 +715,7 @@ public class RetroActivity extends NativeActivity {
   static final java.util.ArrayList<String> notifyActions = new java.util.ArrayList<String>();
   static final String ActionExtra = "org.retro.notifyAction";
   static final String KeyExtra = "org.retro.actionKey";
+  static final String ShortcutExtra = "org.retro.shortcut";
 
   /** The app's own key, put in its notifications' and its widget's buttons: a button is taken
    *  only with it -- another app starting this one with an action in its intent is not the
@@ -686,6 +736,13 @@ public class RetroActivity extends NativeActivity {
 
   void takeAction(Intent i) {
     if (i == null) return;
+    // (a shortcut on the app's icon -- retroapk --shortcut --: "shortcut\taction"; nothing a
+    // launcher could not start anyway, so no key)
+    String sc = i.getStringExtra(ShortcutExtra);
+    if (sc != null) {
+      i.removeExtra(ShortcutExtra);
+      synchronized (notifyActions) { notifyActions.add("shortcut\t" + sc); }
+    }
     String a = i.getStringExtra(ActionExtra);
     if (a == null) return;
     String key = i.getStringExtra(KeyExtra);

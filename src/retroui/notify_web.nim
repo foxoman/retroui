@@ -22,14 +22,16 @@ proc notifyAvailable*(): bool =
   systemCall("notify.allowed", "") notin ["no", "denied", "\0"]
 
 proc notify*(title, body: string; app = ""; icon = ""; tag = "";
-             actions: openArray[string] = []): bool {.discardable.} =
+             actions: openArray[string] = []; progress = -1.0; ongoing = false;
+             silent = false): bool {.discardable.} =
   ## A notification of the browser (it asks the user the first time; its
   ## `actions` left out: a page's notifications have no buttons without a
-  ## service worker).
+  ## service worker; `progress` and `ongoing` too -- a page's have no bar; `silent` kept).
   if title.len == 0 and body.len == 0: return false
   systemCall("notify", "{\"title\":" & jsonText(title[0 ..< min(title.len, 120)]) &
              ",\"body\":" & jsonText(body[0 ..< min(body.len, 600)]) &
-             ",\"tag\":" & jsonText(tag) & "}") == "1"
+             ",\"tag\":" & jsonText(tag) & (if silent or progress >= 0: ",\"silent\":true" else: "") &
+             "}") == "1"
 
 proc notificationActions*(): seq[tuple[tag, action: string]] =
   ## (none in a web page: `notify`'s actions are left out)

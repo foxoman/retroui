@@ -784,12 +784,37 @@ proc colorRow(d: ptr Decoder; y, k: int; xm: ptr array[4, seq[int32]]; cbRow, cr
       o[x] = 0xFF000000'u32 or (uint32(r) shl 16) or (uint32(g) shl 8) or uint32(b)
 {.pop.}
 
-proc toBitmap(d: var Decoder): Bitmap =
+proc grayOf(c: uint32): uint32 {.inline.} =
+  ## (a color's brightness, 0..255: Rec. 601's weights, as JPEG's own Y)
+  ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29 + 128) shr 8
+
+proc toBitmap(d: var Decoder; format = bfArgb32): Bitmap =
   let k = d.scale
   let w = max(1, (d.width + k - 1) div k)
   let h = max(1, (d.height + k - 1) div k)
-  result = newBitmap(w, h)
   var xmap = d.xmapOf(w, k)
+  if format != bfArgb32:
+    # (packed as each row is made, 0.99: no picture of four bytes a pixel on the way --
+    # bfRgb565 its colors, bfAlpha8 its brightness)
+    result = packedBitmap(w, h, format)
+    let dp = addr d
+    let pp = cast[ptr UncheckedArray[byte]](addr result.packed[0])
+    let xm = addr xmap
+    parallelChunks(h, lo, hi):
+      var cbRow = newSeq[uint8](w + 2)
+      var crRow = newSeq[uint8](w + 2)
+      var line = newSeq[uint32](w)
+      for y in lo ..< hi:
+        colorRow(dp, y, k, xm, cbRow, crRow, cast[ptr UncheckedArray[uint32]](addr line[0]), 0, w)
+        if format == bfRgb565:
+          for x in 0 ..< w:
+            let v = rgb565Of(line[x])
+            pp[2 * (y * w + x)] = byte(v and 255)
+            pp[2 * (y * w + x) + 1] = byte(v shr 8)
+        else:
+          for x in 0 ..< w: pp[y * w + x] = byte(grayOf(line[x]))
+    return
+  result = newBitmap(w, h)
   # (the rows shared out among the cores)
   let dp = addr d
   let op = cast[ptr UncheckedArray[uint32]](addr result.px[0])
@@ -853,9 +878,11 @@ proc jpegSize*(data: string): tuple[w, h: int] =
       continue
     i += 2 + ((ord(data[i + 2]) shl 8) or ord(data[i + 3]))
 
-proc decodeJpeg*(data: string; scale = 1): Bitmap =
+proc decodeJpeg*(data: string; scale = 1; format = bfArgb32): Bitmap =
   ## A JPEG picture; `scale` 2, 4 or 8 gives it at a half, a quarter or an eighth of its size --
-  ## quicker, and that much less memory (0.97: a half and a quarter too).
+  ## quicker, and that much less memory (0.97: a half and a quarter too). `format` (0.99):
+  ## bfRgb565 keeps it in two bytes a pixel -- half the memory, for drawing (a poster) --,
+  ## bfAlpha8 its brightness in one (a mask kept as a JPEG); packed as it is decoded.
   if data.len < 4 or data[0] != '\xFF' or data[1] != '\xD8': fail("not a JPEG file")
   var d = Decoder(data: cast[ptr UncheckedArray[char]](unsafeAddr data[0]), dataLen: data.len, pos: 2,
                   adobe: -1, scale: if scale >= 8: 8 elif scale >= 4: 4 elif scale >= 2: 2 else: 1)
@@ -885,9 +912,17 @@ proc decodeJpeg*(data: string; scale = 1): Bitmap =
   if not frame: fail("no picture in the JPEG file")
   if onUiThread(): busyFraction = -1
   if d.progressive: d.finishProgressive()
-  result = d.toBitmap()
+  let turned = d.orientation > 1 and d.orientation <= 8
+  result = d.toBitmap(if turned: bfArgb32 else: format)
   result.changed()
   result = orient(result, d.orientation)
+  if result.format != format:
+    # (a turned picture: turned whole, then packed)
+    if format == bfAlpha8:
+      let g = packedBitmap(result.w, result.h, bfAlpha8)
+      for i in 0 ..< result.px.len: g.packed[i] = byte(grayOf(result.px[i]))
+      result = g
+    else: result = toFormat(result, format)
 
 proc exifTurned*(b: Bitmap; orientation: int): Bitmap =
   ## `b` turned the way an EXIF orientation (1 .. 8) says: `b` itself for 1.

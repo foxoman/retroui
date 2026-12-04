@@ -1414,6 +1414,8 @@ type
                          ## frame (where the engine tells: WebView2, Android)
     fullscreen*: bool    ## the page has an element in full screen (a video's own
                          ## button): the app may give the view the whole window
+    ready*: bool         ## (0.99) the page finished loading this frame: once a page --
+                         ## run a script on it, show it, take a placeholder away
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
     asked: string        ## the address the app gave last
@@ -1422,6 +1424,10 @@ type
     drawn: int           ## the frame it was last drawn in
     mode: WebMode        ## who shows it
     shown: bool          ## the system's view is on screen
+    under: bool          ## under the app's drawing (Android, 0.99): told to the system's side
+    underSent: bool
+    readyFor: string     ## (0.99) the page last said `ready`
+    muted: int           ## (0.99) `webMute`: 0 not asked, 1 muted, 2 sound back
     sent: string         ## ... with this address
     rect: Rect           ## ... at this place, in screen pixels
     zoomSent: float      ## ... at this zoom
@@ -1875,6 +1881,29 @@ proc webAppUrl*(path = "index.html"): string =
   ##   webView(webAppUrl("index.html"), key = "ui", engine = weSystem)
   webNativeAppUrl(path)
 
+proc muteScript(on: bool): string =
+  ## (the page's sounds muted or back: its video and audio now, and those it adds)
+  "(function(m){window.__retroMute=m;function f(e){try{e.muted=m}catch(x){}}" &
+  "document.querySelectorAll('video,audio').forEach(f);" &
+  "if(!window.__retroMuteSeen){window.__retroMuteSeen=1;document.addEventListener('play'," &
+  "function(e){if(window.__retroMute&&e.target)try{e.target.muted=true}catch(x){}},true);" &
+  "new MutationObserver(function(){if(window.__retroMute)document.querySelectorAll('video,audio')" &
+  ".forEach(function(e){e.muted=true})}).observe(document.documentElement,{childList:true,subtree:true})}" &
+  "})(" & (if on: "true" else: "false") & ")"
+
+proc webMute*(key: string; on: bool) =
+  ## The sound of the page of the `webView` with `key` off (0.99) -- its videos and audio, those
+  ## it adds later, each page it goes to -- or back on; the system's engine.
+  let w = webOf(key)
+  w.muted = if on: 1 else: 2
+  discard webRun(key, muteScript(on))
+
+proc webAutoplay*(key: string; on: bool) =
+  ## The pages of the `webView` with `key` play their video and sound without a tap first (0.99):
+  ## from the next page loaded. Android's engine (the app's own "html:" pages always do);
+  ## elsewhere each engine's own rule stands.
+  if useSystemWebView: discard systemCall("web.autoplay", key & "\t" & (if on: "1" else: "0"))
+
 proc webStartScript*(key: string; js: string) =
   ## A script run in every page of the `webView` with `key` before the
   ## page's own, when the system's engine shows it: an ad blocker, a style
@@ -2218,7 +2247,8 @@ proc webFallback(r: Rect; url: string; ev: var WebEvent) =
       if openUrl(url): ev.opened = true
     discard popFrame()
 
-proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent {.discardable.} =
+proc webView*(url: string; height = -1; key = ""; engine = webEngine;
+              under = false): WebEvent {.discardable.} =
   ## A web page in the window, `height` pixels high (-1: the room left).
   ## `url` is "https://...", a "file://" address or a path, or "html:" and
   ## the HTML itself; giving another address shows that page. `engine`
@@ -2248,6 +2278,12 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent 
   ## no network; links to other local pages are followed, others open in
   ## the browser), and pages on the web get a button that opens them in the
   ## browser.
+  ##
+  ## `under` (0.99, Android's engine): the page goes under the app's drawing instead of over it --
+  ## a part of the app's own layout: what the app draws after `webView` (its own bar, buttons, a
+  ## card) is drawn on the page, a menu or a dialog over it leaves it shown, and a press no
+  ## control of the app takes there goes to the page, its scrolls and taps with it; the
+  ## on-screen keyboard types into its boxes (`underView`).
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   let w = webOf(key)
   # who shows it
@@ -2275,15 +2311,25 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent 
     w.snapshot = nil
     w.progress = if w.mode != wmKit: 0 else: 100
   w.drawn = ui.frameNo
+  let underNow = under and w.mode == wmRelay
+  if underNow != w.under or not w.underSent:
+    if w.mode == wmRelay and (underNow or w.underSent):
+      discard systemCall("web.under", key & "\t" & (if underNow: "1" else: "0"))
+      if w.shown: w.engHide(key)          # (shown again where it goes now)
+      w.shown = false
+    w.under = underNow
+    w.underSent = true
   if w.mode != wmKit:
     let page = w.pageBars(key, r)
-    webPlaceholder(page, w)
-    # only the part of it on screen; hidden under the app's menus and dialogs
+    # only the part of it on screen; hidden under the app's menus and dialogs -- or, under the
+    # app's drawing, shown with them over it
     let vis = intersect(page, clipRect())
-    let covered = vis.w <= 0 or vis.h <= 0 or ui.inertDepth > 0 or
+    if w.under: underView("web:" & key, vis)
+    else: webPlaceholder(page, w)
+    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and (ui.inertDepth > 0 or
                   (ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
                   (ui.popup != 0 and meets(ui.popupRect, vis)) or
-                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)   # (a drop-down)
+                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))   # (a drop-down)
     if covered:
       w.wasCovered = true
       if w.shown:
@@ -2300,7 +2346,8 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent 
       w.wasCovered = false
       ui.redraw = true
     else:
-      let dr = rect(vis.x * pxScale, vis.y * pxScale, vis.w * pxScale, vis.h * pxScale)
+      let sv = if w.under: onScreenRect(vis) else: vis
+      let dr = rect(sv.x * pxScale, sv.y * pxScale, sv.w * pxScale, sv.h * pxScale)
       let zoom = if w.zoom > 0: w.zoom else: 1.0
       # (the address the app asked: a page the engine went on to is not loaded
       #  again when the view only moves)
@@ -2378,6 +2425,11 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent 
     w.kept = 0
     result.fullscreen = w.fullscreen
     w.backOut = false
+    if not result.loading and w.cur.len > 0 and w.cur != w.readyFor:
+      # (a page loaded: said once; a muted view's new page muted again)
+      w.readyFor = w.cur
+      result.ready = true
+      if w.muted != 0: discard webRun(key, muteScript(w.muted == 1))
     ui.lastRect = r
     return
   # the kit shows it itself (it runs no scripts)

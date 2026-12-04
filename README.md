@@ -715,7 +715,7 @@ each state, is **[docs/controls.md](docs/controls.md)**. In short:
 | Help | `tooltip`, `helpText` (What's This? -- Shift+F1, `startHelpMode` -- and F1), `menuItem(hint = ...)` in the status bar (`menuHint`), the keys' sheet (Ctrl held, `shortcutSheet`), the command search (Ctrl+Shift+P) |
 | Desktop | `mdiArea` / `mdiWindow`, `mdiWindowMenu`, `hotkeyPressed`, `findIn`, `replaceAllIn` |
 | App parts | `settingToggle`, `settingChoice`, `settingSlider`, `settingButtons`, `settingCombo`, `settingLink`, `appearanceSettings`, `avatar`, `factList`, `bottomNav`, `fab`, `captionBar` |
-| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
+| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
 | Business views | `chart` (21 kinds), `gauge`, `kanbanBoard`, `ganttView`, `agendaView`, `kpiTile`, `statCard`, `orgChart`, `reportView` |
 | Files | `fileList`, `filePreview`, `folderTree`, `placesView`, `trashList`, `driveBar`, `pathBar`, `textFileView`, `hexFileView`, `runJobDialog` |
 | Media and more | `mapView`, `view3d`, `canvas2d`, `htmlView`, `webView`, `markdownView`, `imageView`, `animation`, `videoView`, `audioView` (any speed) |
@@ -961,7 +961,10 @@ app "Notes", 420, 300:
   compare any model with onnxruntime. Their big matrix products go to the
   GPU (`retroui/gpucompute`) where there is a real one and a product timed
   both ways found it quicker -- `setNetGpu`, or `RETRO_NET_GPU` at the
-  start: 1 any GPU, a software one too, -1 the CPU only.
+  start: 1 any GPU, a software one too, -1 the CPU only. The GPU is
+  Vulkan's first (0.99, `retroui/vulkan`: loaded at run time, nothing to
+  build with -- Windows, Linux, Android, macOS with MoltenVK; any thread),
+  else an OpenGL ES context of the thread's own.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -1807,7 +1810,15 @@ while job.state == jsRunning: job.run(12)                   # jkZip, jkUnzip, jk
 zipFolder("photos", "photos.zip"); extractZip("photos.zip", "out")
 let pic = loadPicture("IMG_0001.jpg", 1600, 1600)   # PNG, JPEG (baseline, progressive,
 drawBitmap(rect(10, 10, 160, 120), pic)              # EXIF turned), BMP; more on phones
+let poster = decodeJpeg(data, scale = 2, format = bfRgb565)   # two bytes a pixel (0.99)
+drawBitmapCover(card, poster)                        # filling the card, its shape kept
 ```
+
+A picture only drawn -- a poster, a backdrop -- can be kept in half the memory as `bfRgb565`
+(`toFormat(b, bfRgb565)`, `decodeJpeg(format = bfRgb565)`), and a mask or a shade in a quarter as
+`bfAlpha8` (drawn in its `ink`); `bitmapBytes(b)` says what one takes. They are for drawing
+(`drawBitmap`, `drawBitmapCover`, on the CPU and the GPU alike); `toFormat(b, bfArgb32)` gives
+the kit's other tools one they read.
 
 File jobs work in slices so the window stays alive, never follow links
 out of a folder they delete, refuse to copy a folder into itself, and
@@ -3819,7 +3830,9 @@ in the other apps' share sheets (`sharedIn`: Files, Photo, Board, Notepad
 and Podcast are there), `--opens` in a file manager's "Open with" (Retro
 Atelier: pictures, PSD, PDF, AI, IDML), and `notify(..., actions = ["Mark as read"])`
 puts buttons on a notification (`notificationActions`). Retro DNS adds a
-tile to the quick settings with Java of its own (`--java`).
+tile to the quick settings with Java of its own (`--java`). `--icon-fg` and `--icon-bg` make
+the icon Android 8's adaptive one, `--shortcut:"New list=new"` a shortcut on the icon (its
+press: the tag "shortcut"), and `--tv` puts the app on a TV box's home row (`--banner`).
 
 **When an app stops:** a crash of its Nim code, of its native code (a
 signal) or of Java is written to its fault log; the next start shows it
@@ -4769,7 +4782,9 @@ says how.
 - `webView`'s system engine is a window of the system's over the app's:
   under the app's menus and dialogs it steps aside and a picture of the
   page stands in, so a page that changes then (a video) is still until
-  the menu closes. It is used with the X11 driver (and Termux:X11),
+  the menu closes. In an Android app, `webView(under = true)` puts it under
+  the app's drawing instead (as `videoView(under = true)` does a video):
+  the app's menus, dialogs and own controls are drawn on the live page. It is used with the X11 driver (and Termux:X11),
   WinAPI, Cocoa and UIKit; on Wayland's own driver, SDL, GTK 4 and Siwin
   the kit's engine shows pages. WebKitGTK was run end to end on X11;
   WebView2 and WKWebView run in the live check on GitHub: on Windows,

@@ -1,0 +1,27 @@
+#version 450
+// C (m x n) = A (m x k) * B (k x n), row by row: tiles of 16 x 16 through shared memory
+// (retroui/vulkan's compute; compiled with tools/vulkan/build_spv.sh into src/retroui/vulkanspv.nim)
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 0) readonly buffer A { float a[]; };
+layout(std430, set = 0, binding = 1) readonly buffer B { float b[]; };
+layout(std430, set = 0, binding = 2) writeonly buffer C { float c[]; };
+layout(push_constant) uniform P { uint m; uint k; uint n; } p;
+shared float ta[16][16];
+shared float tb[16][16];
+void main() {
+  uint row = gl_GlobalInvocationID.y;
+  uint col = gl_GlobalInvocationID.x;
+  uint ly = gl_LocalInvocationID.y;
+  uint lx = gl_LocalInvocationID.x;
+  float acc = 0.0;
+  for (uint t = 0u; t < p.k; t += 16u) {
+    uint ac = t + lx;
+    uint br = t + ly;
+    ta[ly][lx] = (row < p.m && ac < p.k) ? a[row * p.k + ac] : 0.0;
+    tb[ly][lx] = (br < p.k && col < p.n) ? b[br * p.n + col] : 0.0;
+    barrier();
+    for (uint i = 0u; i < 16u; i++) acc += ta[ly][i] * tb[i][lx];
+    barrier();
+  }
+  if (row < p.m && col < p.n) c[row * p.n + col] = acc;
+}

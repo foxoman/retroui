@@ -24,7 +24,7 @@ import gfx, busy, hangwatch, frameprof
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.98.0"
+const RetroVersion* = "0.99.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1084,6 +1084,12 @@ proc peekId*(seed: uint32): Id =
       h = mixId(h, uint32(ui.occ[slot].n + 1))
       break
     slot = (slot + 1) and 511
+  if h == 0: 1 else: h
+
+proc firstId*(seed: uint32): Id =
+  ## The id the first widget of `seed` gets in the current id scope, every frame -- before it is
+  ## drawn or after (0.99: a panel's scroll read from outside it, `panelScrollOf`).
+  let h = mixId(seed, if ui.idStack.len > 0: ui.idStack[^1] else: 0)
   if h == 0: 1 else: h
 
 proc idOf*(label: string): Id = makeId(fnv(label))
@@ -2766,6 +2772,10 @@ proc drawFocusRing() =
   popClip()
   popLayer()
 
+var underOn = false
+  ## (a system view was laid under the app's drawing, 0.99: see-through, and where the controls
+  ## are kept -- a press on one is the app's, not the view's)
+
 proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
   ## controls and takes the presses they leave (a feed's row): a finger's press beside a small
@@ -2785,7 +2795,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
     result.focused = focusable
     result.clicked = true
     return
-  if ui.touch and canInput() and not backdrop:
+  if (ui.touch or underOn) and canInput() and not backdrop:
     # (where a finger may press next frame: a press just beside a small one is its)
     let seen = intersect(r, clipRect())
     if seen.w > 0 and seen.h > 0: ui.targetsNow.add (seen, min(r.w, r.h) < dp(TouchTarget))
@@ -4297,11 +4307,78 @@ proc inputToScreenMs*(): tuple[last, lately: float] = (inputLatencyLast, inputLa
   ## average), in milliseconds -- the kit's part of what a person feels as lag; the system's
   ## part (the touch screen, the compositor, the display) comes on top (0.97).
 
+# ---- system views under the app's drawing (0.99) ---------------------------------------------------
+
+type UnderSpot = tuple[key: string; r: Rect; after: int; dialog: Id]
+var
+  underNow, underLast: seq[UnderSpot]    # (this frame's, the last frame's: where, and the
+                                         # targets placed before each -- those after are over it)
+  underHeld = ""                         # (the view a press went to: its moves and its end too)
+  underForward*: proc (key: string; action, x, y: int) {.nimcall.}
+    ## (the platform's: a pointer handed to the system view `key` under the app's drawing --
+    ## action 0 down, 1 up, 2 move, 3 cancel; `x`, `y` the screen's device pixels. Android's.)
+
+proc underView*(key: string; r: Rect) =
+  ## A system view -- a video, a web page, a view of a package's own -- under the app's drawing at
+  ## `r` (on Android: `videoView(under = true)`, `webView(under = true)`, `glueView(under =
+  ## true)` call it): `r` made see-through (`hole`), and a press there that no control drawn after
+  ## it this frame takes goes to the view, its moves and its end with it. What is drawn after it
+  ## -- a play button, a caption, a card -- is drawn on it.
+  if not underOn:
+    # (the first: the app's picture see-through from now on, its alpha kept -- the system's
+    # side puts the picture in front of its views as it lays the first one under it)
+    underOn = true
+    when androidApp:
+      if windowRelays.setTransparent != nil and windowRelays.setTransparent(true):
+        transparentFrame = true
+        ui.force = true                  # (every pixel drawn again, with its alpha)
+        ui.redraw = true
+  hole(r)
+  if ui.inertDepth == 0: underNow.add (key, r, ui.targetsNow.len, ui.curDialog)
+
+when androidApp:
+  underForward = proc (key: string; action, x, y: int) {.nimcall.} =
+    discard systemCall("under.touch", key & "\t" & $action & "\t" & $x & "\t" & $y)
+
+proc underTake(e: Event): bool =
+  ## (a pointer event for a view under the app's drawing: handed to it, not the app's)
+  let x = mirroredX(e.x div zoom)
+  let y = e.y div zoom
+  let s = max(1, pxScale)
+  template send(key: string; action: int) =
+    underForward(key, action, (e.x div zoom) * s, (e.y div zoom) * s)   # (the screen's, unmirrored)
+  if underHeld.len > 0:
+    case e.kind
+    of MouseMoveEvent:
+      send(underHeld, 2)
+      return true
+    of MouseUpEvent:
+      if e.button == LeftButton:
+        send(underHeld, 1)
+        underHeld = ""
+        return true
+    else: discard
+    return false
+  if e.kind != MouseDownEvent or e.button != LeftButton: return false
+  for i in countdown(underLast.high, 0):
+    let u = underLast[i]
+    if not contains(u.r, point(x, y)): continue
+    for t in u.after ..< ui.targets.len:
+      if contains(ui.targets[t].r, point(x, y)): return false   # (a control drawn on it takes it)
+    if ui.popup != 0 or (ui.dialogTop != 0 and u.dialog != ui.dialogTop): return false
+    underHeld = u.key
+    send(u.key, 0)
+    return true
+  false
+
 proc applyEvent(e: Event): bool =
   ## An event into `ui` (the window's whose frame runs); true when the frame
   ## starts with it -- a press, a key, a close -- and the events after it
   ## wait for the next.
   inc frameEvents
+  if underForward != nil and (underHeld.len > 0 or underLast.len > 0) and
+     e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent} and underTake(e):
+    return false
   if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
                 TextInputEvent} and inputAt == MonoTime():
     inputAt = getMonoTime()
@@ -5489,6 +5566,8 @@ proc frameSetup(main: bool) =
   # across (phones make their targets so); the rest of the gesture with it
   swap(ui.targets, ui.targetsNow)
   ui.targetsNow.setLen(0)
+  swap(underLast, underNow)
+  underNow.setLen(0)
   if ui.pressed and ui.fingerDown: snapPress()
   elif not ui.mouseDown and not ui.released: ui.snapOn = false
   if ui.snapOn:

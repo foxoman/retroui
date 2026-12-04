@@ -392,6 +392,7 @@ type
     sound: SoundId           # (played by `playSound` where nothing else can)
     gst: MediaPlayer         # the system's player, drawn by the kit (`mediaplayer`)
     tried: bool
+    under: bool              # under the app's drawing (Android: `videoView(under = true)`, 0.99)
     shown: bool              # the system's view is over the window
     shownRect: Rect
     drawnFrame: int
@@ -428,7 +429,7 @@ proc hideCovered() =
     if v.headless: continue
     let drawn = v.drawnFrame == ui.frameNo
     let dlg = if ui.dialogTopNow != 0: ui.dialogTopNow else: ui.dialogTop
-    let covered = ui.popup != 0 or (dlg != 0 and v.drawnDialog != dlg)
+    let covered = not v.under and (ui.popup != 0 or (dlg != 0 and v.drawnDialog != dlg))
     if v.shown and (not drawn or covered):
       v.shown = false
       discard systemCall("media.videoHide", key)
@@ -464,7 +465,7 @@ proc playerMode(path: string; exists, audio: bool): int =
 proc fmtGain(g: float): string = formatFloat(g, ffDecimal, 2)
 
 proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: bool;
-                seekTo0: int; speed: float; dr, area: Rect; covered: bool): bool =
+                seekTo0: int; speed: float; dr, area: Rect; covered: bool; under = false): bool =
   ## (a frame of the player of `v`: what was asked for done -- play, pause, a place, the speed,
   ## the volume, the equalizer --, where it is read back; true: it ended in this frame)
   var seekTo = seekTo0
@@ -474,7 +475,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
     if not covered and (not v.shown or dr != v.shownRect):
       if systemCall("media.videoShow", k & "\t" & $dr.x & "\t" & $dr.y & "\t" & $dr.w & "\t" &
                     $dr.h & "\t" & v.path & "\t" & (if autoplay and not v.tried: "1" else: "0") &
-                    (if v.audio: "\ta" else: "")) == "\0":
+                    "\t" & (if v.audio: "a" else: "") & (if under: "\tu" else: "")) == "\0":
         v.error = "The system cannot show this video."
       else:
         v.shown = true
@@ -584,7 +585,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
   else: discard
 
 proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true;
-                key = ""; audio = false; speed = 1.0; title = ""): VideoEvent {.discardable.} =
+                key = ""; audio = false; speed = 1.0; title = ""; under = false): VideoEvent {.discardable.} =
   ## A video in the window, with play / pause, a position bar and the time
   ## under it (`controls`); Space plays and pauses, Left / Right go back
   ## and on 5 seconds, Home to the start, when it has the focus; a click on
@@ -600,6 +601,12 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   ## the system's player plays it (Android's sounds, GStreamer, Media
   ## Foundation, AVFoundation, the browser). `title`: the name shown (and
   ## read by screen readers) instead of the file's.
+  ##
+  ## `under` (0.99): in an Android app the system's view goes under the app's drawing instead of
+  ## over it -- what the app draws after `videoView` (its own buttons, Skip Intro, a card, the
+  ## subtitles) is drawn on the picture, and a menu or a dialog over it leaves it playing; a
+  ## press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
+  ## and what is drawn after it is on it anyway.
   let k = if key.len > 0: key else: path
   let shownName = if title.len > 0: title else: path.extractFilename
   var v = videos.getOrDefault(k)
@@ -635,14 +642,19 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
     elif keyHit(KeyRight): seekTo = min(max(0, v.dur - 100), v.pos + 5000)
     elif keyHit(KeyHome): toStart = true
   let mode = playerMode(path, exists, audio)
-  let covered = ui.popup != 0 or
-                ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0)
-  let dr = if audio: deviceRect(rect(area.x, area.y, 1, 1)) else: deviceRect(area)
-  if stepPlayer(v, k, mode, autoplay, toggle, toStart, seekTo, speed, dr, area, covered):
+  let under1 = under and mode == 1 and not audio
+  v.under = under1
+  let covered = not under1 and (ui.popup != 0 or
+                ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0))
+  let dr = if audio: deviceRect(rect(area.x, area.y, 1, 1))
+           elif under1: deviceRect(onScreenRect(area))
+           else: deviceRect(area)
+  if stepPlayer(v, k, mode, autoplay, toggle, toStart, seekTo, speed, dr, area, covered, under1):
     result.ended = true
   case mode
   of 1:
-    fill(area, color(0, 0, 0))
+    if under1: underView("video:" & k, area)      # (see-through: the system's picture under it)
+    else: fill(area, color(0, 0, 0))
   of 2:
     fill(area, color(0, 0, 0))
     let g = v.gst

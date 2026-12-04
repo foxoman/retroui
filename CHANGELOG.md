@@ -1,5 +1,76 @@
 # Changes
 
+## 0.99.0
+
+A release made from what Ramsa TV, my IPTV player, needed of the kit: a video and a web page
+under the app's own drawing on Android, a film service's shelves and pages, pictures in less
+memory, streams read as they come -- and Vulkan, loaded when the machine has it.
+
+- **Vulkan**: `retroui/vulkan` loads Vulkan when it is first asked for -- `libvulkan`, `vulkan-1.dll`,
+  the macOS loader or MoltenVK; nothing linked, nothing to build with -- picks the best device and
+  computes there. The GPU's products of matrices (`retroui/gpucompute`, the image models' runner)
+  go to it first: GPU compute on Windows and macOS now, as on Linux and Android, from any thread.
+  Its shader is compiled ahead into the kit (`tools/vulkan/build_spv.sh`). `RETRO_VULKAN=0` leaves
+  it out. The frames are still drawn with OpenGL or the CPU.
+- **Draw over a video, a web page or a package's view on Android**: `videoView(under = true)`,
+  `webView(under = true)` and `glueView(key, r, under = true)` put the system's view under the
+  app's drawing instead of over it. What the app draws after it -- its own play button, Skip
+  Intro, subtitles, a card, a bar -- is drawn on the picture; a menu or a dialog over it leaves
+  it playing; a press that no control of the app takes there goes to the view, its moves and
+  its end with it, so a page scrolls and its boxes take the keyboard. `underView(key, r)` is
+  what they call (the spot made see-through with `hole(r)`, the press handed on), for a view of
+  your own.
+- **retroapk: the adaptive icon, shortcuts, TV**: `--icon-fg` and `--icon-bg` (a picture or one
+  color) give Android 8 and later the icon of two layers, cut to the launcher's own shape;
+  `--shortcut:"Label=action"` puts shortcuts on the app's icon -- their press comes as
+  `notificationActions()` with the tag "shortcut"; `--tv` puts the app on Android TV's home
+  row, with `--banner` as its picture there; a `--java` folder's `lib/<abi>/*.so` go in beside
+  the app's library.
+- **Pictures in less memory**: a `Bitmap` may be `bfRgb565` (two bytes a pixel: a poster, a
+  backdrop, in half the memory) or `bfAlpha8` (one: a mask or a shade, drawn in its `ink`).
+  `drawBitmap` draws them on the CPU and the GPU as it draws the others; `decodeJpeg(data,
+  scale, format = bfRgb565)` packs as it decodes, with no picture of four bytes a pixel on the
+  way; `toFormat`, `pixelOf`, `bitmapBytes`, `packedBitmap`. `drawBitmapCover(r, b)` fills `r`
+  with a picture, its shape kept, what passes `r` cut off.
+- **Shelves, as a film service lays out its home** (`retroui/shelves`, drawn for Ramsa TV):
+  `posterShelf` -- tall, wide or square pictures slid sideways under their heading, the ten
+  best numbered, a line of how much was watched, a gray line under each name, "See All", the
+  left and right keys along it; only the posters on the screen asked for, the pictures of the
+  next ones fetched before they are slid to --, `logoShelf` (round logos with their names) and
+  `backdropHeader` (a film page's picture that drifts a third as fast as the page and fades into
+  it).
+- **A picture moving from one page to the next**: `sharedRect("poster:42", r)` on the list and on
+  the film's page, and as the page opens the poster grows from its place in the list to its place
+  on the page (and back as it closes). `pagesChanged()` for an app switching pages its own way.
+- **The page under the app's own bar**: `barOver(r): ...` lays the app's bar over the page -- a
+  plain panel right under it runs on up under it, showing through where it is see-through --,
+  and `panelScrollOf(key)` reads how far a panel is scrolled before it is drawn.
+- **Answers as they come, downloads you can follow and stop**: `httpRequest(..., onChunk =
+  proc (data: string; total: int64): bool)` gives the body a piece at a time -- a playlist of
+  50 MB read as it arrives, never whole in memory -- and false stops it. `httpDownload(url, dest,
+  ctl)` inside a job tells its progress (by the size the server says) and stops when the job is
+  cancelled, what came kept for the next time (`resume`); the `download` job does the same.
+- **A file read where it lies**: `mapFile(path)` (`retroui/mapfile`) maps a file read-only --
+  `bytes` as an `openArray[char]`, `lineSpans`, `text`, `startsWith`, `find` -- nothing copied.
+- **Notifications with a bar**: `notify(..., progress = 0.6, ongoing = true, silent = true)` -- a
+  download's progress updated silently under its tag, kept until the app takes it away (Android;
+  Linux gives the desktop the hints, GNOME and KDE draw the bar).
+- **Picture in picture by itself**: `setAutoPip(true, 16, 9)` while a video plays, and the app
+  goes into its small window as the user leaves it (Android 8 and later); `pipChanged()` says it
+  went in or came out; `pictureInPicture(16, 9)` takes the shape.
+- **Smaller things**: `withAlpha(c, 0)` draws nothing (it drew `c` whole -- a fade that reached
+  0 flashed); `gradientFill(r, top, bottom)` fades the alpha too (a picture's foot into the page),
+  on the CPU and the GPU; `textOutlined` (letters with an outline: a caption on a picture, a large
+  numeral); `label(s, size)`. A web view's `ready` (its page loaded, once a page), `webMute`
+  (its sound off, on every page it goes to) and `webAutoplay` (its media without a tap: Android).
+  `singleInstance` no longer hands what the app was opened with to a first copy that is being
+  killed or hangs: after two seconds untaken, this copy runs. `retroapk --screenshot:shot.png,4`
+  starts the app on the device and saves its screen.
+- **retroapk --aar**: an Android library (a Cast sender, MediaRouter...) goes in as Gradle puts
+  it: its classes as dex (d8), its manifest's entries in the app's, its resources linked with
+  the app's (aapt2) and its R classes made for them, its native libraries and assets -- in an
+  APK and in an App Bundle. The app's own resources keep their ids.
+
 ## 0.98.0
 
 A release for speed and safety: more of the kit's drawing and reading several pixels at a time,

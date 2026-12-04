@@ -35,12 +35,13 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[locks, atomics]
+from std/strutils import parseBiggestInt
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core, http, fetch
 when compileOption("threads"):
   import std/[monotimes, times]
   from std/os import nil
-export http, fetch.downloadedSoFar
+export http, fetch.downloadedSoFar, fetch.stopDownload
 when compileOption("threads"):
   import std/typedthreads
   # (a job's end wakes the window at once: a byte on a pipe the X11 and
@@ -317,14 +318,64 @@ proc fetch*(url: string; meth = "GET"; headers: openArray[(string, string)] = []
   let hs = @headers
   job(proc (): HttpResponse {.gcsafe.} = httpRequest(meth, url, hs, body, timeoutSec), onDone)
 
+when compileOption("threads"):
+  type Fetching = object
+    url, dest, error: string
+    headers: seq[(string, string)]
+    resume: bool
+    timeoutSec: int
+    done: Atomic[bool]
+
+  proc fetching(f: ptr Fetching) {.thread.} =
+    {.cast(gcsafe).}:
+      f.error = downloadFile(f.url, f.dest, timeoutSec = f.timeoutSec, headers = f.headers,
+                             resume = f.resume)
+    f.done.store(true)
+
+proc httpDownload*(url, dest: string; ctl: JobCtl; headers: openArray[(string, string)] = [];
+                   resume = true; size = -1'i64; timeoutSec = 0): string {.gcsafe.} =
+  ## Inside a `job` (0.99): `url` into the file `dest`, straight to the disk, telling `ctl` how far
+  ## it is -- by `size`, or the size the server says when asked first -- and stopped when the job
+  ## is cancelled. With `resume`, what came is kept when it stops or is cut off, and the next
+  ## download of it goes on from there (the server permitting). "" when it is whole, else what
+  ## went wrong ("stopped": cancelled). `timeoutSec` 0: no limit on the whole, only on a minute
+  ## with nothing coming.
+  var total = size
+  if total < 0:
+    let h = httpRequest("HEAD", url, headers, timeoutSec = 20)
+    if h.ok:
+      total = try: int64(parseBiggestInt(h.header("content-length"))) except ValueError: -1'i64
+  when compileOption("threads"):
+    # (the download on a thread of its own; its progress and a cancel looked at here)
+    var f = Fetching(url: url, dest: dest, headers: @headers, resume: resume, timeoutSec: timeoutSec)
+    var th: Thread[ptr Fetching]
+    createThread(th, fetching, addr f)
+    var asked = false
+    while not f.done.load:
+      if ctl.head != nil:
+        if ctl.cancelled and not asked:
+          stopDownload(dest)
+          asked = true
+        if total > 0: ctl.progress(float(downloadedSoFar(dest)) / float(total) * 0.999)
+      os.sleep(100)
+    joinThread(th)
+    result = f.error
+  else:
+    result = downloadFile(url, dest, timeoutSec = timeoutSec, headers = headers, resume = resume)
+  if result == "estopped": result = "stopped"
+  if result.len == 0 and ctl.head != nil: ctl.progress(1.0)
+
 proc download*(url, dest: string; headers: openArray[(string, string)] = [];
-               timeoutSec = 120; onDone: proc () {.closure.} = nil): Job[string] =
+               timeoutSec = 120; onDone: proc () {.closure.} = nil; resume = false;
+               size = -1'i64): Job[string] =
   ## `downloadFile` as a job: `url` into the file `dest` on a worker thread,
   ## straight to the disk (a podcast's episode, a big file: not through
   ## memory); the job's `value` is `dest` once it is `done`, its `error` what
-  ## went wrong. `downloadedSoFar(dest)` says how far it is while it runs.
+  ## went wrong. Its `progress` says how far it is (0.99: by `size`, or the size the server
+  ## says), `cancel` stops it -- with `resume`, what came is kept for the next time
+  ## (`httpDownload`). `downloadedSoFar(dest)` says how many bytes are there.
   let hs = @headers
-  job(proc (): string {.gcsafe.} =
-    let err = downloadFile(url, dest, timeoutSec = timeoutSec, headers = hs)
+  job(proc (c: JobCtl): string {.gcsafe.} =
+    let err = httpDownload(url, dest, c, hs, resume, size, timeoutSec)
     if err.len > 0: raise newException(IOError, err)
     dest, onDone)

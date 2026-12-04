@@ -126,6 +126,22 @@ when not defined(windows):
     doAssert a[5] == "@as []" and a[6] == "@a{sv} {}" and a[7] == "int32 -1", $a
     doAssert not fileExists(root / "pwned"), "the shell ran a part of the title"
 
+  block progressHints:
+    # (0.99: a bar of how far, kept, no sound -- the desktop's hints)
+    fresh()
+    doAssert notify("Downloading", "Episode 12", tag = "dl", progress = 0.62, ongoing = true)
+    doAssert notifyWait()
+    let c = lastCall()
+    let a = c[c.find("--method") + 2 .. ^1]
+    doAssert "'value': <int32 62>" in a[6] and "'suppress-sound': <true>" in a[6] and
+             "'resident': <true>" in a[6] and a[7] == "int32 0", $a
+    fresh()
+    doAssert notify("Quiet", "no sound", silent = true)
+    doAssert notifyWait()
+    let q = lastCall()
+    let qa = q[q.find("--method") + 2 .. ^1]
+    doAssert "'suppress-sound': <true>" in qa[6] and "value" notin qa[6] and qa[7] == "int32 -1", $qa
+
   block tags:
     fresh()
     notify("New mail", "one", tag = "inbox")

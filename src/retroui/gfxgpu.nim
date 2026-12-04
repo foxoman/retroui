@@ -469,7 +469,7 @@ proc flushDraw() =
   verts.setLen(0)
   batches.setLen(0)
 
-var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32]
+var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a1: uint32]
   ## (a shaded shape being drawn: its top's and foot's rows and colors, for `quad`)
 
 proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
@@ -509,7 +509,9 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
     template at(y: float32): array[4, uint8] =
       (let t = uint32(clamp((y - shadeNow.y0) / max(1'f32, shadeNow.y1 - shadeNow.y0), 0, 1) * 256);
        let m = mixPx(shadeNow.c0, shadeNow.c1, t);
-       [uint8((m shr 16) and 255), uint8((m shr 8) and 255), uint8(m and 255), alpha])
+       let fa = if shadeNow.fade: (shadeNow.a0 * (256 - t) + shadeNow.a1 * t + 128) shr 8 else: 255'u32;
+       [uint8((m shr 16) and 255), uint8((m shr 8) and 255), uint8(m and 255),
+        uint8(uint32(alpha) * fa div 255)])
     c = at(cy0)
     c2 = at(cy1)
   let md = [mode, p1, 0'u8, 0'u8]
@@ -793,7 +795,8 @@ proc gpuPath(c: Cmd; screen: Rect) =
     # (shaded: the corners' colors from its top's to its foot's -- the GPU between them)
     let ks = float32(max(1, pxScale))
     shadeNow = (true, float32(c.r.y) * ks, float32(c.r.y + c.r.h) * ks, c.color and 0xFFFFFF'u32,
-                cast[uint32](c.mag) and 0xFFFFFF'u32)
+                cast[uint32](c.mag) and 0xFFFFFF'u32, (c.flags and 64) != 0,   # (PathFade: its alphas too)
+                uint32(c.flags shr 8), cast[uint32](c.mag) shr 24)
   defer: shadeNow.on = false
   if (c.flags and PathRound) != 0 and gpuRound(c, clip): return
   # (a see-through rectangle, as `fill` makes them: a rectangle)
@@ -985,8 +988,18 @@ proc syncBitmap(b: Bitmap): ptr TexEntry =
   ## sent again, when that is all).
   let key = cast[pointer](b)
   result = addr texCache.mgetOrPut(key, TexEntry())
-  let px = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
-  if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
+  var unpacked: seq[uint32]
+  if b.format != bfArgb32 and (result.whole != b.whole or result.stamp != b.stamp or
+                               result.tiles.len == 0 or result.w != b.w or result.h != b.h):
+    # (a packed picture, 0.99: unpacked for the moment it is sent -- the GPU keeps it whole)
+    unpacked = newSeq[uint32](b.w * b.h)
+    for y in 0 ..< b.h:
+      for x in 0 ..< b.w: unpacked[y * b.w + x] = b.pixelOf(x, y)
+  let px = if b.format == bfArgb32: cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
+           elif unpacked.len > 0: cast[ptr UncheckedArray[uint32]](addr unpacked[0])
+           else: nil
+  if px == nil: discard
+  elif result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
     syncPixels(result[], px, b.w, b.h, rect(0, 0, 0, 0), true)
     result.whole = b.whole
     result.stamp = b.stamp
@@ -1010,7 +1023,7 @@ proc gpuImage*(key: uint64; w, h: int; px: ptr UncheckedArray[uint32]; changed: 
 
 proc gpuBitmap(c: Cmd; clip: Rect) =
   let b = frameBitmaps[c.a]
-  if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
+  if not b.pixelsReady: return
   let cl = intersect(clip, devClip(c.clip))
   let s = float32(pxScale)
   let dx = float32(c.r.x) * s
@@ -1285,6 +1298,14 @@ proc gpuCmd(c: Cmd) =
   of ckFill:
     quad(float32(c.r.x * pxScale), float32(c.r.y * pxScale), float32((c.r.x + c.r.w) * pxScale),
          float32((c.r.y + c.r.h) * pxScale), 0, 0, 0, 0, c.color, 255, ModeSolid, screen)
+  of ckHole:
+    # (clear, its alpha too: drawn with no blending, alone in its batch; 0.99)
+    flushDraw()
+    gl.disable(GL_BLEND)
+    quad(float32(c.r.x * pxScale), float32(c.r.y * pxScale), float32((c.r.x + c.r.w) * pxScale),
+         float32((c.r.y + c.r.h) * pxScale), 0, 0, 0, 0, 0'u32, 0, ModeSolid, screen)
+    flushDraw()
+    gl.enable(GL_BLEND)
   of ckVText: gpuVText(c, devClip(c.clip))
   of ckPath: gpuPath(c, screen)
   of ckDots: gpuDots(c, screen)

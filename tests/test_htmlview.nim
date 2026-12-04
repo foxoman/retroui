@@ -303,6 +303,61 @@ block webOnAndroid:
   doAssert calls == @["web.script and\twindow.x = 1;\tdone()", "web.clear "], $calls
   useSystemWebView = false
 
+block webReadyMuteAutoplay:
+  # (0.99: a page loaded said once; its sound off, kept off on its next page; its media without a tap)
+  useSystemWebView = true
+  var ev: WebEvent
+  var readies = 0
+  view = proc () =
+    ev = webView("https://a.example/", height = 200, key = "rdy")
+    if ev.ready: inc readies
+  info = "https://a.example/\tA\t40\t1\t0"
+  calls.setLen(0)
+  run(3)
+  doAssert readies == 0, "still loading: not ready"
+  info = "https://a.example/\tA\t100\t1\t0"
+  harness.ticks += 1000
+  run(3)
+  harness.ticks += 1000
+  run(3)
+  doAssert readies == 1, "loaded: ready once (" & $readies & ")"
+  calls.setLen(0)
+  webMute("rdy", true)
+  doAssert calls.anyIt(it.startsWith("web.run rdy") and "__retroMute" in it), $calls
+  calls.setLen(0)
+  info = "https://a.example/b\tB\t100\t1\t0"
+  harness.ticks += 1000
+  run(3)
+  doAssert readies == 2 and calls.anyIt(it.startsWith("web.run rdy") and "__retroMute" in it),
+    "the next page: ready, muted again " & $calls
+  calls.setLen(0)
+  webAutoplay("rdy", true)
+  doAssert calls == @["web.autoplay rdy\t1"], $calls
+  webClose("rdy")
+  info = "https://a.example/\tA page\t40\t1\t0"
+  useSystemWebView = false
+
+block webUnderTheDrawing:
+  # (0.99: the page under the app's drawing -- told once, shown where it is, kept under a dialog)
+  useSystemWebView = true
+  var dlg = false
+  view = proc () =
+    discard webView("https://a.example/", height = 200, key = "und", under = true)
+    dialog(dlg, "Over it", 200):
+      label "A dialog"
+  calls.setLen(0)
+  run(3)
+  doAssert "web.under und\t1" in calls, $calls
+  doAssert calls.anyIt(it.startsWith("web.show und\t")), $calls
+  calls.setLen(0)
+  dlg = true
+  run(3)
+  doAssert not calls.anyIt(it.startsWith("web.hide und")), $calls
+  dlg = false
+  run(2)
+  webClose("und")
+  useSystemWebView = false
+
 block pageScrollBars:
   # the page's own scroll bar drawn by the kit beside the view (3.1's): it
   # follows the page and scrolls it

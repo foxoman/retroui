@@ -296,6 +296,8 @@ var load: Job[HttpResponse]
 app "Staff", 520, 420:
   menubar:
     menu "&Edit": undoMenuItems(history)            # "Undo Add", grayed when nothing
+  # (a picture on both pages moves from one to the other: draw it at
+  # sharedRect("poster:" & $id, r) on each -- 0.99)
   pageView(nav):                                    # pages over pages; Back: Esc, Alt+Left, the phone's
     case nav.page
     of "list":
@@ -485,6 +487,9 @@ app "Staff", 520, 420:
   Android the system's player in a window of its own over the app (nothing of the app's drawn
   over its picture: put a player's bars above and below it); `videoFullScreen("tv", true)`
   while it is drawn as big as the window (the phone on its side, the bars away).
+  `under = true` (0.99, Android; `webView` and `glueView` take it too): the system's view goes
+  under the app's drawing -- draw your own play button, captions, a card after it and they
+  are on the picture; a press no control takes there goes to the view (`underView`, `hole`).
 - Sound: `audioView(url, speed = 1.5, title = "...", key = "player")`,
   `seekVideo("player", ms)`, `playVideo("player")`; it plays on in the
   background on Android (retroapk adds the service) and iOS. A player the app
@@ -515,7 +520,12 @@ app "Staff", 520, 420:
   read"])` puts buttons on a notification and `notificationActions()`
   (each frame) gives the presses as (tag, action); `retroapk --widget`
   gives the app a home-screen widget that `homeWidget(title, text,
-  ["Pause"])` fills (its presses: the tag "widget"); `installApk(path)`
+  ["Pause"])` fills (its presses: the tag "widget"); `--shortcut:"Label=action"`
+  a shortcut on the app's icon (its press: the tag "shortcut"); `--icon-fg`,
+  `--icon-bg` the adaptive icon; `--tv` (and `--banner`) a TV box's home row;
+  `--aar:lib.aar` (or a folder of them, with their dependencies) an Android
+  library -- its classes, manifest, resources and R, native libraries --
+  (needs the SDK's aapt2, d8 and android.jar, and javac); `installApk(path)`
   hands a package to the installer (`--permission:REQUEST_INSTALL_PACKAGES`),
   `retroui/apkinfo`'s `readApk` reads one. The camera: `cameraCaps`,
   `cameraZoom`, `cameraFlash`, `cameraFocus`, `cameraExposure`; on
@@ -1115,6 +1125,28 @@ app "Game", 960, 540:
   `glassRecipeDark` / `glassRecipeLight` (change them before drawing). `style(light = true)`
   marks large numbers (in the UI's font). With the glass effect the Glass look's cards, groups,
   sheets, menus and bars are made of it.
+- Vulkan (0.99, `retroui/vulkan`): `vulkanReady()`, `vulkanDevice()`, `vulkanSoftware()`,
+  `vulkanMatmul(a, b, m, k, n)`; `gpuMatmul` goes there first (`computeVulkan = false`: the OpenGL
+  ES way only; `RETRO_VULKAN=0`).
+- Streaming (0.99): `httpRequest("GET", url, onChunk = proc (data: string; total: int64): bool =
+  parse(data); true)` (body empty; false stops); `httpDownload(url, dest, ctl)` in a `job` -- its
+  progress, stopped by `cancel`, `resume`; `download(url, dest, resume = true)` does it as a job.
+  `mapFile(path)` (`retroui/mapfile`): `m.bytes`, `m.lineSpans`, `m.text(span)`, `m.close()`.
+  `notify(title, body, tag = "dl", progress = 0.4, ongoing = true, silent = true)`;
+  `setAutoPip(playing, 16, 9)`, `pipChanged()`, `inPictureInPicture()` (`retroapk --pip`).
+- A film or music service's home (0.99, `retroui/shelves`): `posterShelf(title, count, item =
+  proc (i): ShelfItem, key, shape = ssPoster|ssWide|ssSquare, numbered, seeAll, wantPicture =
+  proc (i))` -- only what shows is asked for, the next pictures ahead; `ShelfItem(title, subtitle,
+  picture, progress, dim, badge, shared)`; its `ShelfHit` (hit, held, seeAll, first, last);
+  `logoShelf`, `backdropHeader(picture, height)` (drifts as the page scrolls, fades into it).
+  `barOver(r): body` lays the app's own bar over the page (a plain panel runs up under it),
+  `panelScrollOf(key)` reads a panel's scroll before it is drawn. `gradientFill(r, top, bottom)`
+  fades alpha too; `textOutlined(x, y, s, fill, outline, st, width)`; `label(s, size)`;
+  `withAlpha(c, 0)` draws nothing.
+- Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
+  pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
+  (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,
+  `drawBitmapCover(r, b)`: filling `r`, its shape kept) -- `toFormat(b, bfArgb32)` for the rest.
 - Pictures: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` (turned and scaled, smooth, the
   GPU's where it draws; `smooth = false` while it moves), `drawBitmapRound(b, cx, cy, r, angle)`
   (cut into a disc once, turned), `marqueeText(r, text)` / `marquee(text)` (glides when it
@@ -1297,7 +1329,7 @@ folders (its `classes.dex`, its `.js`), `glueCall(target, what, args)` calls
 its Java's static `call` or its script's registered function ("" elsewhere),
 `onGlue(channel, handler)` hears what they post (any thread, between
 frames), `glueView(key, rect)` lays its own view over the window every frame
-it is drawn. `retrokit designer` builds the designer with the controls of
+it is drawn (`under = true`, Android: under the app's drawing, the app's controls on it). `retrokit designer` builds the designer with the controls of
 the packages the file imports (their `designer.nim`).
 
 ## 10. Check your work

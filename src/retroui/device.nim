@@ -287,7 +287,9 @@ proc singleInstance*(id = ""): bool =
   ## running (keep going); false when another one runs -- what this one was opened with (a link,
   ## files) has been handed to it, and it is brought forward: quit then. Opening the app again
   ## brings its window back instead of a second one, as the guide asks. True on phones (one copy
-  ## always). `id`: the app's own name for it (its data folder's).
+  ## always). `id`: the app's own name for it (its data folder's). A first copy that takes
+  ## nothing within two seconds -- being killed, hung -- is not waited for: this one runs
+  ## (0.99).
   when androidApp or defined(ios) or defined(wasm): return true
   else:
     let dir = instanceDir(id)
@@ -324,12 +326,14 @@ proc singleInstance*(id = ""): bool =
       # (another runs: what this one was opened with, to it -- it looks three times a second --,
       # and leave to come forward given to it: the system lets the app in front give it)
       when defined(windows): discard AllowSetForegroundWindow(uint32(other))
+      var handed: seq[string]
       proc handOver(n: int; text: string): bool =
         # (written beside, then renamed: the first copy never reads one half written)
         let name = dir / ($getCurrentProcessId() & "-" & $n)
         try:
           writeFile(name & ".part", text)
           moveFile(name & ".part", name & ".link")
+          handed.add name & ".link"
           true
         except CatchableError: false
       var sent = false
@@ -341,7 +345,20 @@ proc singleInstance*(id = ""): bool =
       for i, a in appArguments():
         if handOver(i, if looksLikeLink(a) or not fileExists(a): a else: absolutePath(a)): sent = true
       if not sent: discard handOver(-1, "")       # (nothing to hand over: just come forward)
-      return false
+      # (0.99: the first copy takes what was handed within a moment -- it looks three times a
+      # second. One being killed, or hung, takes nothing: after two seconds, or once it is gone,
+      # what was handed is taken back and this copy is the one that runs)
+      var waited = 0
+      while waited < 2000:
+        var left = false
+        for f in handed:
+          if fileExists(f): left = true
+        if not left: return false
+        if not alive(other): break
+        sleep(50)
+        waited += 50
+      for f in handed:
+        try: removeFile(f) except CatchableError: discard
     try: writeFile(pidFile, $getCurrentProcessId())
     except CatchableError: discard
     inboxPath = dir
@@ -569,12 +586,41 @@ proc shaken*(): bool =
 
 # ---- picture in picture ----------------------------------------------------------------------------
 
-proc pictureInPicture*(): bool {.discardable.} =
+proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
   ## The app goes on in a small window over the others -- a video, a call, a timer keep showing
   ## while the user is elsewhere (Android 7 and later, an APK made with `retroapk --pip`). False
-  ## where it can't: then `minimizeApp` is the nearest.
+  ## where it can't: then `minimizeApp` is the nearest. `aspectW`:`aspectH` (0.99): its shape (a
+  ## film's 16:9; Android 8 and later).
   when androidApp:
-    javaAvailable() and javaStatic("org.retro.RetroDevice", "enterPip", jactivity()) == "1"
+    if not javaAvailable(): return false
+    if aspectW > 0 and aspectH > 0:
+      discard javaStatic("org.retro.RetroDevice", "setAutoPip", jactivity(), "", $aspectW, $aspectH)
+    javaStatic("org.retro.RetroDevice", "enterPip", jactivity()) == "1"
+  else:
+    discard (aspectW, aspectH)
+    false
+
+proc setAutoPip*(on: bool; aspectW = 16; aspectH = 9) =
+  ## While `on`, the app goes into its small window by itself as the user leaves it -- Home, the
+  ## recent apps -- as a video app does while it plays (0.99; Android 8 and later, an APK made
+  ## with `retroapk --pip`): its shape `aspectW`:`aspectH`. Off again when nothing plays.
+  when androidApp:
+    if javaAvailable():
+      discard javaStatic("org.retro.RetroDevice", "setAutoPip", jactivity(), (if on: "1" else: "0"),
+                         $aspectW, $aspectH)
+  else: discard (on, aspectW, aspectH)
+
+var pipSeen = 0
+
+proc pipChanged*(): bool =
+  ## The app went into its small window, or came out of it, since this was last asked (0.99):
+  ## `inPictureInPicture` says which -- its video alone in it, the controls back out of it.
+  when androidApp:
+    if not javaAvailable(): return false
+    let e = javaStatic("org.retro.RetroDevice", "pipEvents").split('\t')
+    let n = try: parseInt(e[0]) except ValueError: 0
+    result = n != pipSeen
+    pipSeen = n
   else: false
 
 proc inPictureInPicture*(): bool =

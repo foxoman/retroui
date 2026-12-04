@@ -570,6 +570,19 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   them (the same `webNative*` proc, a `web.` call in the Java) and into the
   fake. The page's side is `retro.post(text)` and a `retro` event on
   `window`, the same everywhere.
+- Vulkan (0.99, `src/retroui/vulkan.nim`): loaded at run time (`dlopen`), its structures written
+  out by hand -- check a struct against the Vulkan headers before adding one; a property read from
+  `VkPhysicalDeviceProperties` by its offset says where it came from. The shaders are
+  `tools/vulkan/*.comp`, compiled into `src/retroui/vulkanspv.nim` by `tools/vulkan/build_spv.sh`
+  (glslangValidator); `tests/test_vulkan.nim` fails when a shader changed and its words were not
+  made again. lavapipe (Mesa's Vulkan on the CPU) runs the tests where there is no GPU.
+- Views under the app's drawing (0.99, Android): `underView` in `core.nim` makes the spot
+  see-through (`hole`, `ckHole` in `gfx.nim` and `gfxgpu.nim`) and hands a press no control
+  took to `systemCall("under.touch")`; `tools/android/RetroUnder.java` lays the view in the
+  window's content behind the app's SurfaceView, which `RetroActivity.pictureOver` makes again
+  as a see-through media overlay. `RetroMedia` (a Show's "u"), `RetroGlue` (a show's "u") and
+  `RetroWeb` (`web.under`) use it; `tests/test_under.nim` and the fake in
+  `tests/test_htmlview.nim` check the kit's side.
 - The drivers without a library under them: `drivers/wayland_driver.nim`
   (Wayland's protocol in `wlwire.nim`, shared memory in `pixbuf.nim`,
   fonts through `ftfonts.nim`, keys through `xkbload.nim`; cursors and key

@@ -681,6 +681,30 @@ never seen, not in the recent apps), and `--media-sessions` lets it read
 what the other apps play (`mediaSessions`: the listener the user gives
 "Notification access"; added by itself when the code reads them).
 
+The icon on Android 8 and later (0.99): `--icon-fg:front.png --icon-bg:back.png` (or
+`--icon-bg:"#203040"`, one color) are its two layers -- 108 dp square, the middle 72 dp always
+seen, the launcher's own shape cut round them --; `--icon` stays the icon before Android 8.
+`--shortcut:"New list=new"` (repeatable) puts a shortcut on the app's icon (a long press on it):
+it starts the app, and `notificationActions()` gives ("shortcut", "new"). `--tv` puts the app
+on a TV box's home row too (Android TV's launcher; no touch screen needed), with
+`--banner:banner.png` (320 x 180) as its picture there, else the icon. A `--java` folder's own
+native libraries, `DIR/lib/<abi>/*.so` (what its Java loads: a decoder), go in beside the app's.
+
+`--screenshot:shot.png,4` (repeatable) installs the app, starts it and saves the device's screen
+four seconds later (adb) -- a quick look at a build without picking the phone up.
+
+**Android libraries (`--aar`, 0.99).** `--aar:play-services-cast-framework.aar` (repeatable, or a
+folder of them) puts an Android library in the app as Gradle would: its classes (and its
+`libs/*.jar`) made dex by d8, its manifest's entries in the app's (`${applicationId}` filled, the
+merger's `tools:node="remove"` honored), its resources linked with the app's by aapt2 -- the
+app's own keep the ids retroapk gives them -- and its R classes made for the ids they got
+(javac), its native libraries (`jni/<abi>`) and assets in. Give its dependencies too (a Cast
+sender needs MediaRouter, AppCompat and the rest: their `.aar` and `.jar` files from
+dl.google.com/android/maven2 in one folder). It needs the Android SDK's tools: aapt2 and d8
+(build-tools) and a platform's `android.jar`, found in `$ANDROID_HOME` -- or
+`$RETRO_AAPT2`, `$RETRO_D8` (or `$RETRO_R8_JAR`: `java -cp r8.jar ... D8`),
+`$RETRO_ANDROID_JAR` --, and a JDK's `javac`. An App Bundle (`--aab`) takes them too.
+
 A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
 and faster code for a minute more of building; `--no-lto` leaves it out.
 
@@ -1214,6 +1238,7 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
 | `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL |
 | `RETRO_GPU_KEEP=0` | the GPU keeps no pictures between frames (to compare) |
+| `RETRO_VULKAN=0` | Vulkan left out: numbers on the GPU (`retroui/gpucompute`) the OpenGL ES way, or the CPU (0.99) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
 | `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame) |
 | `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots) |

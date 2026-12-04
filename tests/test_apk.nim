@@ -1,7 +1,7 @@
 ## Unit checks of the APK builder's own SHA-256, CRC-32 and PNG writer, and
 ## of the Android sysroot it carries (APKs without the NDK).
 
-import std/[strutils, os, osproc, algorithm]
+import std/[strutils, os, osproc, algorithm, sequtils]
 import ../src/retroapk {.all.}
 import retroui/[appicon, rsa, zip, androiddex]
 from retroui/sign import jarSign
@@ -425,3 +425,143 @@ block permissionsFromCode:
   doAssert "BIND_NOTIFICATION_LISTENER_SERVICE" in names, "the sessions' listener: " & $names
   removeDir(dir)
 echo "apk: permissions from the code ok"
+
+# ---- the adaptive icon, a TV's banner, the launcher's shortcuts (0.99) ---------------------------
+
+proc arscValues(t: Bytes): seq[tuple[typ, entry, density, sdk: int; kind: int; data: uint32]] =
+  ## (every value of a resources.arsc: its type, entry, configuration's density and version)
+  proc u16(at: int): int = int(t[at]) or int(t[at + 1]) shl 8
+  proc u32(at: int): uint32 = uint32(u16(at)) or uint32(u16(at + 2)) shl 16
+  var at = u16(2)                                # (after the table's header)
+  at += int(u32(at + 4))                         # (the values' strings)
+  let pkgEnd = at + int(u32(at + 4))
+  at += u16(at + 2)                              # (the package's header)
+  while at < pkgEnd:
+    let kind = u16(at)
+    let size = int(u32(at + 4))
+    if kind == 0x0201:
+      let typ = int(t[at + 8])
+      let n = int(u32(at + 12))
+      let start = int(u32(at + 16))
+      let density = u16(at + 20 + 14)
+      let sdk = u16(at + 20 + 24)
+      let hdr = u16(at + 2)
+      for i in 0 ..< n:
+        let off = u32(at + hdr + 4 * i)
+        if off == 0xFFFFFFFF'u32: continue
+        let e = at + start + int(off)
+        result.add (typ, i, density, sdk, int(t[e + 8 + 3]), u32(e + 8 + 4))
+    at += size
+
+block adaptiveBannerShortcuts:
+  let o = ResOptions(adaptive: true, banner: true, shortcuts: @["New tab", "قائمة"])
+  doAssert resId(o, "drawable", "icon") == int(IconRes)
+  doAssert resId(o, "drawable", "icon_fg") == 0x7f010001 and resId(o, "drawable", "banner") == 0x7f010003
+  doAssert resId(o, "xml", "shortcuts") == 0x7f020000 and resId(o, "string", "shortcut1") == 0x7f030001
+  let w = ResOptions(widget: true, shortcuts: @["A"])
+  doAssert resId(w, "xml", "retro_widget") == WidgetInfoRes and resId(w, "xml", "shortcuts") == WidgetInfoRes + 1,
+    "the widget's ids as they were"
+  let vals = arscValues(resourceTable("org.retro.t", o))
+  # the icon: a PNG anywhere, the adaptive icon's XML on Android 8 and later at any density
+  doAssert vals.countIt(it.typ == 1 and it.entry == 0) == 2
+  doAssert vals.anyIt(it.typ == 1 and it.entry == 0 and it.density == 0 and it.sdk == 0)
+  doAssert vals.anyIt(it.typ == 1 and it.entry == 0 and it.density == 0xFFFE and it.sdk == 26)
+  doAssert vals.anyIt(it.typ == 1 and it.entry == 1 and it.density == 0xFFFF), "its layers not scaled"
+  doAssert vals.countIt(it.typ == 3 and it.kind == int(TString)) == 2, "the shortcuts' labels: strings"
+  doAssert resourceTable("org.retro.t", ResOptions(widget: true)) == resourceTable("org.retro.t", true)
+  # the adaptive icon's layers, the shortcuts' intents
+  let ax = adaptiveIconXml(o)
+  doAssert ax.name == "adaptive-icon" and ax.kids[0].name == "background" and
+           ax.kids[0].attrs[0].resId == 0x01010199'u32 and ax.kids[1].attrs[0].data == 0x7f010001
+  let sx = shortcutsXml(o, "org.retro.t", ["newtab", "list"])
+  doAssert sx.kids.len == 2 and sx.kids[1].attrs[3].data == 0x7f030001
+  let extra = sx.kids[0].kids[0].kids[0]
+  doAssert extra.name == "extra" and extra.attrs[0].str == ShortcutExtra and extra.attrs[1].str == "newtab"
+  doAssert axml(sx).len > 0 and axml(ax).len > 0
+  # the bundle's: the same entries, the icon in two configurations
+  let pp = protoResources("org.retro.t", o).toStr.pbOne(2)
+  let dr = pp.pbAll(3)[0]
+  let iconEntry = dr.pbAll(3)[0]
+  doAssert iconEntry.pbOne(2) == "icon" and iconEntry.pbAll(6).len == 2
+  let v26 = iconEntry.pbAll(6)[1].pbOne(1)
+  doAssert v26.pbInt(18) == 0xFFFE and v26.pbInt(24) == 26
+  let strs = pp.pbAll(3)[2]
+  doAssert strs.pbOne(2) == "string" and
+           strs.pbAll(3)[1].pbOne(6).pbOne(2).pbOne(4).pbOne(2).pbOne(1) == "قائمة"
+  let aapt = findExe("aapt2")
+  if aapt.len > 0:
+    let dir = getTempDir() / "retro-adaptive-" & $getCurrentProcessId()
+    createDir(dir)
+    var z: ZipFile
+    let man = XNode(name: "manifest", attrs: @[
+      XAttr(name: "package", kind: TString, str: "org.retro.t"),
+      iAttr("versionCode", 0x0101021b, 1)],
+      kids: @[XNode(name: "application", attrs: @[iAttr("icon", 0x01010002, int(IconRes), TRef)])])
+    z.addFile("AndroidManifest.xml", axml(man))
+    z.addFile("resources.arsc", resourceTable("org.retro.t", o), compress = false)
+    z.addFile(IconPath, iconPng(48), compress = false)
+    for p in [IconFgPath, IconBgPath, BannerPath]: z.addFile(p, iconPng(48), compress = false)
+    z.addFile(AdaptiveIcon, axml(ax))
+    z.addFile(ShortcutsXml, axml(sx))
+    writeFile(dir / "a.apk", z.finish.toStr)
+    let (res, c1) = execCmdEx(quoteShellCommand([aapt, "dump", "resources", dir / "a.apk"]))
+    doAssert c1 == 0 and "anydpi-v26" in res and "nodpi" in res and "string/shortcut1" in res, res
+    removeDir(dir)
+  echo "apk: the adaptive icon, a TV's banner, the shortcuts ok"
+
+# ---- Android libraries (--aar): their manifests, resources and R classes (0.99) -------------------
+
+block androidLibraries:
+  let dir = getTempDir() / "retro-aar-" & $getCurrentProcessId()
+  createDir(dir)
+  var w = newZipWriter()
+  w.addFile("AndroidManifest.xml", """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" package="org.lib.cast">
+  <uses-sdk android:minSdkVersion="21" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="${applicationId}.PRIVATE" />
+  <application>
+    <service android:name="org.lib.cast.Media" android:exported="false" tools:ignore="Foo" />
+    <receiver android:name="org.lib.cast.Gone" tools:node="remove" />
+    <meta-data android:name="org.lib.cast.OPTIONS" android:value="@string/lib_name" />
+  </application>
+</manifest>""")
+  w.addFile("res/values/values.xml", """<resources><string name="lib_name">Cast</string>
+<color name="lib_color">#ff102030</color></resources>""")
+  writeFile(dir / "cast.aar", w.finish)
+  var a = openAar(dir / "cast.aar", dir / "work", "org.retro.t")
+  doAssert a.pkg == "org.lib.cast" and a.hasRes
+  doAssert a.inManifest.len == 2 and "org.retro.t.PRIVATE" in a.inManifest[1], $a.inManifest
+  doAssert a.inApp.len == 2 and "tools:" notin a.inApp[0] and "Gone" notin a.inApp.join, $a.inApp
+  # (a binary manifest read back as retroapk's own tree)
+  let back = fromBinaryXml(axml(XNode(name: "manifest", kids: @[
+    XNode(name: "uses-permission", attrs: @[sAttr("name", 0x01010003, "a.B")]),
+    XNode(name: "application", kids: @[XNode(name: "service", attrs: @[bAttr("exported", 0x01010010, false)])])])).toStr)
+  doAssert back.name == "manifest" and back.kids.len == 2 and back.kids[1].kids[0].name == "service" and
+           back.kids[1].kids[0].attrs[0].resId == 0x01010010'u32
+  let aapt = sdkTool("RETRO_AAPT2", ["aapt2"], "build-tools")
+  let jar = androidJar()
+  if aapt.len > 0 and jar.len > 0:
+    # the library's resources linked with the app's: the app's keep their ids
+    let o = ResOptions(widget: true, shortcuts: @["New"])
+    let sx = shortcutsXml(o, "org.retro.t", ["new"])
+    let l = linkAars(@[a], o, "org.retro.t", 24, 36, @[], @[(ShortcutsXml, sx)], iconPng(48),
+                     dir / "work", aapt, jar, false)
+    doAssert l.resources.len > 0 and l.files.anyIt(it[0] == ShortcutsXml and it[1] == axml(sx).toStr)
+    var m = l.manifest
+    doAssert m.kids.anyIt(it.name == "uses-permission") and
+             m.kids.anyIt(it.name == "application" and it.kids.len == 2)
+    let r = readFile(l.rDir / "org" / "lib" / "cast" / "R.java")
+    doAssert "lib_name" in r, r
+    var z: ZipFile
+    z.addFile("AndroidManifest.xml", axml(m))
+    z.addFile("resources.arsc", l.resources.toBytes, compress = false)
+    for (p, d) in l.files: z.addFile(p, d.toBytes)
+    writeFile(dir / "l.apk", z.finish.toStr)
+    let (res, code) = execCmdEx(quoteShellCommand([aapt, "dump", "resources", dir / "l.apk"]))
+    doAssert code == 0 and "0x7f040001 xml/shortcuts" in res and "0x7f020000 id/box" in res and
+             "string/lib_name" in res, res
+    echo "apk: an Android library linked (aapt2)"
+  removeDir(dir)
+  echo "apk: Android libraries ok"

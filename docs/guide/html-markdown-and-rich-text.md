@@ -86,7 +86,7 @@ left out.
 
 ## webView, webRun, webPost
 
-A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
+A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away and let its media play without a tap (`ready` says a page has loaded), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -107,7 +107,8 @@ row([70, 70, -1]):
 **API**
 
 ```nim
-proc webView*(url: string; height = -1; key = ""; engine = webEngine): WebEvent {.discardable.}
+proc webView*(url: string; height = -1; key = ""; engine = webEngine;
+              under = false): WebEvent {.discardable.}
 ```
 
 A web page in the window, `height` pixels high (-1: the room left).
@@ -139,6 +140,12 @@ The kit's own engine shows local pages itself (`htmlView`: no scripts,
 no network; links to other local pages are followed, others open in
 the browser), and pages on the web get a button that opens them in the
 browser.
+
+`under` (0.99, Android's engine): the page goes under the app's drawing instead of over it --
+a part of the app's own layout: what the app draws after `webView` (its own bar, buttons, a
+card) is drawn on the page, a menu or a dialog over it leaves it shown, and a press no
+control of the app takes there goes to the page, its scrolls and taps with it; the
+on-screen keyboard types into its boxes (`underView`).
 
 ```nim
 proc webGoBack*(key = ""): bool {.discardable.}
@@ -205,6 +212,21 @@ proc webZoom*(key: string; zoom: float)
 
 The size of the page of the `webView` with `key`, text and pictures:
 1.0 as it is (0.5 .. 3.0); the system's engine.
+
+```nim
+proc webMute*(key: string; on: bool)
+```
+
+The sound of the page of the `webView` with `key` off (0.99) -- its videos and audio, those
+it adds later, each page it goes to -- or back on; the system's engine.
+
+```nim
+proc webAutoplay*(key: string; on: bool)
+```
+
+The pages of the `webView` with `key` play their video and sound without a tap first (0.99):
+from the next page loaded. Android's engine (the app's own "html:" pages always do);
+elsewhere each engine's own rule stands.
 
 ```nim
 proc webClose*(key = "")

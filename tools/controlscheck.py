@@ -24,6 +24,7 @@ MODULES = [
     "mapview", "view3d", "htmlview", "markdown", "richedit", "media",
     "qrcode", "canvas2d", "report", "pdfview", "board", "tilemap",
     "capture", "mediasession", "mobile", "modern", "barcode", "scanner",
+    "shelves",
 ]
 # Not in the list: calendar (there is no calendar.nim: `calendar` is in
 # business), photowidgets (Retro Atelier's own panels, not for other apps),
@@ -84,6 +85,9 @@ NOT_CONTROLS = {
         # a panel's scroll moved and read from code (what `feed` does), and the count of texts
         # wrapped (for the tests)
         "panelScrollBy", "panelScrollTo", "panelScrollY", "wrapsMade",
+        # ... read from outside the panel, and the app's own bar laid over a page (a container
+        # for what the app draws, shown with `posterShelf`'s and the bars' own)
+        "panelScrollOf", "barOver",
     },
     "business": {
         # Date, the plain value the date controls edit

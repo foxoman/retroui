@@ -2318,6 +2318,141 @@ sidebar in the newer looks). `w`: its width (80 design pixels); it takes the hei
 `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
 the focus, Enter or Space chooses. True when `sel` changed.
 
+## posterShelf, logoShelf
+
+Shelves of pictures, as a film or music service lays out its home (`retroui/shelves`): posters the finger slides sideways under their heading -- tall, wide or square, the ten best numbered, a line of how much was watched along each, a gray line under its name, "See All" by the heading -- and a row of round logos with their names. Only the posters on the screen are asked for, and the pictures of the next few before they are slid to. The left and right keys go along a shelf, as a TV's remote does; a poster with a `shared` key moves to the page it opens (`sharedRect`).
+
+| Gloss | Glass |
+|---|---|
+| ![posterShelf, logoShelf: Gloss](../controls/postershelf-gloss.png) | ![posterShelf, logoShelf: Glass](../controls/postershelf-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![posterShelf, logoShelf: Gloss, dark](../controls/postershelf-gloss-dark.png) | ![posterShelf, logoShelf: Harmony](../controls/postershelf-harmony.png) |
+
+```nim
+let shelfPics = @[samplePicture(80, 120, 0), samplePicture(80, 120, 1),
+                  samplePicture(80, 120, 2), samplePicture(80, 120, 3)]
+let filmNames = ["Harbour", "The Dunes", "Night Train", "Salt", "Monsoon",
+                 "Old Town"]
+
+discard posterShelf("Continue Watching", 6, proc (i: int): ShelfItem =
+  let pic = if i < 4:
+    shelfPics[i]
+  else:
+    nil
+  ShelfItem(title: filmNames[i], subtitle: $(20 + 7 * i) & " min left",
+            picture: pic, progress: 0.2 + 0.12 * float(i)), key = "continue",
+                    seeAll = true)
+discard posterShelf("Top 10", 6, proc (i: int): ShelfItem =
+  ShelfItem(title: filmNames[5 - i], picture: shelfPics[(i + 1) mod 4]),
+                    key = "top", numbered = true, width = dp(70))
+discard logoShelf([ShelfItem(title: "News"),
+                   ShelfItem(title: "Sport", progress: 0.4),
+                   ShelfItem(title: "Films", picture: shelfPics[2]),
+                   ShelfItem(title: "Music")], "channels", size = dp(48))
+```
+
+**API**
+
+```nim
+proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key: string;
+                  shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3;
+                  wantPicture: proc (i: int) = nil): ShelfHit
+```
+
+A shelf of `count` pictures under `title` ("": no heading), slid sideways by a finger, the
+wheel or the keys; `item(i)` asked only for those on the screen, `wantPicture(i)` for the
+`ahead` past them -- their pictures fetched before they are slid to. `numbered`: each with
+its place before it, large (the ten best). `width`: a picture's width (0: the shape's own).
+
+```nim
+proc posterShelf*(title: string; items: openArray[ShelfItem]; key: string; shape = ssPoster;
+                  numbered = false; seeAll = false; width = 0): ShelfHit
+```
+
+A shelf of `items` (see the other `posterShelf`).
+
+```nim
+proc logoShelf*(items: openArray[ShelfItem]; key: string; size = 0): int
+```
+
+A row of round logos, their names under them -- as many as fit: channels, people. The one
+tapped (-1 none). `size`: a logo's width (0: 62 points).
+
+```nim
+proc shelfHeading*(title: string; seeAll = false): bool
+```
+
+A shelf's heading: its title, bold, and "See All" at its end -- true when that was pressed.
+
+```nim
+proc shelfPicture*(r: Rect; it: ShelfItem; corner: float)
+```
+
+One of a shelf's pictures in `r`: its picture filling it (or its color and first letter),
+darkened when `dim`, its progress line, its badge.
+
+```nim
+proc bigNumeral*(r: Rect; n: int)
+```
+
+A place among the ten best: its numeral large and hollow -- an outline, the page's color in
+it -- at the foot of `r`, as the film services draw them.
+
+## backdropHeader
+
+A picture across the top of a page -- a film's -- inside its panel: as the page scrolls the picture drifts a third as fast, and its foot fades into the page (`gradientFill`). It gives its rectangle: the poster and the title go on it. Without a picture, its color shaded.
+
+| Gloss | Glass |
+|---|---|
+| ![backdropHeader: Gloss](../controls/backdropheader-gloss.png) | ![backdropHeader: Glass](../controls/backdropheader-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![backdropHeader: Gloss, dark](../controls/backdropheader-gloss-dark.png) | ![backdropHeader: Harmony](../controls/backdropheader-harmony.png) |
+
+```nim
+let backPic = samplePicture(380, 200, 1)
+
+beginPanel(-1, "film-page", plain = true)
+let top = backdropHeader(backPic, dp(170))
+textOutlined(top.x + dp(12), top.y + top.h - dp(44), "Harbour",
+             color(255, 255, 255), color(0, 0, 0),
+             style(bold = true, size = 1.6), 1)
+label("2026 · Drama · 1 h 52 min", 0.9)
+label("A town by the sea, a ship that never came in, and the people who waited for it.")
+endPanel()
+```
+
+**API**
+
+```nim
+proc backdropHeader*(b: Bitmap; height: int; drift = 3; tint = Color()): Rect
+```
+
+A picture across the top of a page, `height` high -- a film's page --, inside its `panel`:
+as the page scrolls it drifts `drift` times slower than the page (3: a third as fast), and
+its foot fades into the page. Without a picture: `tint` (or the page's face) shaded. Its
+rectangle: draw the poster, the title on it.
+
+```nim
+proc gradientFill*(r: Rect; top, bottom: Color; radius = 0.0; smooth = smoothCorners)
+```
+
+`r` filled from `top` at its top to `bottom` at its foot, their colors and their alphas
+both between them (0.99): a picture fading into the page (`withAlpha(page, 0)` to `page`),
+a shade under a caption. Its corners rounded `radius`. An alpha of 0 (`Color()`) is opaque,
+as everywhere; `withAlpha(c, 0)` clear.
+
+```nim
+proc textOutlined*(x, y: int; s: string; fill, outline: Color; st: TextStyle; width = 1)
+```
+
+`s` in `fill` with an outline of `outline` round its letters, `width` logical pixels thick
+(0.99): a caption on a picture, a place's large numeral. Hollow letters: `fill` the color
+of what is under them; the outline alone: `withAlpha(fill, 0)`.
+
 ---
 
 [The guide](../controls.md) · Before: [App parts](app-parts.md) · Next: [Files](files.md)

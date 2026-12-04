@@ -131,6 +131,7 @@ module retroui/aivector
 module retroui/apkinfo
   proc apkFrom(manifest: string; table: string; entries: openArray[string] = []; readFile: proc (name: string): string = nil): ApkInfo
   proc readApk(path: string): ApkInfo
+  proc xmlElements(x: string): seq[tuple[name: string, depth: int, attrs: seq[ tuple[name: string, resId: uint32, kind: uint8, data: uint32, str: string]]]]
   type ApkInfo fields: ok error package label versionName versionCode minSdk targetSdk permissions abis activities services icon
 
 module retroui/apng
@@ -1008,6 +1009,7 @@ module retroui/core
   proc finger(): bool
   proc fingers(): bool
   proc firstFrameMs(): int
+  proc firstId(seed: uint32): Id
   proc flatLook(): bool
   proc flingHitEnd(id: Id): float
   proc fnv(s: string; h = 2166136261'u32): uint32
@@ -1178,6 +1180,7 @@ module retroui/core
   proc trn(n: int; one: string; many: string): string
   proc uiLanguageCode(): string
   proc uiScale(): int
+  proc underView(key: string; r: Rect)
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
   proc wheelLatched(id: Id; sideways = false): bool
@@ -1293,6 +1296,7 @@ module retroui/core
   var trustedSchemes
   var ui
   var uiLook
+  var underForward
   var userFrameChoice
   var wakeFloorMs
   var wakeRect
@@ -1434,8 +1438,10 @@ module retroui/device
   proc droppedFromApps(): AppDrop
   proc inPictureInPicture(): bool
   proc motion(): Motion
-  proc pictureInPicture(): bool
+  proc pictureInPicture(aspectW = 0; aspectH = 0): bool
+  proc pipChanged(): bool
   proc registerLinks(schemes: openArray[string]; app = ""): bool
+  proc setAutoPip(on: bool; aspectW = 16; aspectH = 9)
   proc shaken(): bool
   proc singleInstance(id = ""): bool
   proc startMotion(): bool
@@ -1758,7 +1764,7 @@ module retroui/feeds
   proc clockText(seconds: int): string
   proc parseChapters(text: string): seq[Chapter]
   proc parseDuration(s: string): int
-  proc parseFeed(xml: string; url = ""): Feed
+  proc parseFeed(xml: string; url = ""): NewsFeed
   proc parseFeedDate(s: string): int64
   proc parseOpml(xml: string): seq[FeedLink]
   proc plainText(html: string): string
@@ -1766,8 +1772,9 @@ module retroui/feeds
   proc transcriptText(text: string): string
   type Chapter fields: start title url image
   type Episode fields: title guid link audio mime bytes notes image seconds published season number chapters transcript
-  type Feed fields: url title link author description image language episodes
+  type Feed
   type FeedLink
+  type NewsFeed fields: url title link author description image language episodes
 
 module retroui/fetch
   const defaultAgent
@@ -2250,12 +2257,14 @@ module retroui/gfx
   proc add(m: var LineMeter; s: openArray[char])
   proc addPageReader(exts: openArray[string]; read: PageReader)
   proc addPictureReader(exts: openArray[string]; read: PictureReader)
+  proc argbOf565(v: uint16): uint32
   proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
   proc beginDraw(w: int; h: int; clear: Color)
   proc beginMask(r: Rect; corner: float)
   proc beginNoMirror(area: Rect)
   proc beginRecording(): RecordMark
   proc beginTextStyle(st: TextStyle)
+  proc bitmapBytes(b: Bitmap): int
   proc box(r: Rect; c: Color; t = 1)
   proc changed(b: Bitmap)
   proc changed(b: Bitmap; r: Rect)
@@ -2268,6 +2277,7 @@ module retroui/gfx
   proc discShaded(cx: float; cy: float; r: float; top: Color; bottom: Color)
   proc dots(r: Rect; c: Color)
   proc drawBitmap(r: Rect; b: Bitmap)
+  proc drawBitmapCover(r: Rect; b: Bitmap)
   proc drawBitmapPart(b: Bitmap; src: Rect; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32)
   proc drawBitmapRound(b: Bitmap; cx: float; cy: float; r: float; angle = 0.0; alpha = 255; smooth = true)
   proc drawBitmapTurned(b: Bitmap; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true)
@@ -2305,9 +2315,11 @@ module retroui/gfx
   proc gpuSnapshot(): seq[uint32]
   proc gpuStampDabs(pre: openArray[uint32]; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; erase = false): seq[uint32]
   proc gpuWarpMesh(px: openArray[uint32]; w: int; h: int; dx: openArray[float32]; dy: openArray[float32]; meshW: int; meshH: int; step: float; ox = 0.0; oy = 0.0; scale = 1.0; extend = true): seq[uint32]
+  proc gradientFill(r: Rect; top: Color; bottom: Color; radius = 0.0; smooth = smoothCorners)
   proc hashF(x: float): Hash
   proc hdText(): bool
   proc hline(x: int; y: int; w: int; c: Color)
+  proc hole(r: Rect)
   proc image(x: int; y: int; ic: Icon; mag = 1)
   proc inkReach(s: string; bold = false): tuple[above, below: int]
   proc inkReach(s: string; st: TextStyle): tuple[above, below: int]
@@ -2325,7 +2337,9 @@ module retroui/gfx
   proc newBitmap(w: int; h: int; fill = 0'u32): Bitmap
   proc noteScrolled(area: Rect; offset: int; mark: int; flat: bool)
   proc noteState(v: uint64)
+  proc onScreenRect(r: Rect): Rect
   proc overlayNow(r: Rect; body: proc ())
+  proc packedBitmap(w: int; h: int; format: BitmapFormat; ink = 0'u32): Bitmap
   proc pageReaderFor(path: string): PageReader
   proc patchBlur(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0)
   proc patchFill(i: int; r: Rect; c: Color)
@@ -2335,6 +2349,8 @@ module retroui/gfx
   proc pieSlice(cx: float; cy: float; r: float; a0: float; a1: float; c: Color)
   proc pixelIconAt(r: Rect; glyph: string; disabled = false)
   proc pixelIconChar(i: int): string
+  proc pixelOf(b: Bitmap; x: int; y: int): uint32
+  proc pixelsReady(b: Bitmap): bool
   proc polygon(pts: openArray[(float, float)]; c: Color)
   proc polygonShaded(pts: openArray[(float, float)]; top: Color; bottom: Color)
   proc popClip()
@@ -2348,6 +2364,7 @@ module retroui/gfx
   proc replay(rec: Recording): bool
   proc reserveFill(): int
   proc resetClip()
+  proc rgb565Of(argb: uint32): uint16
   proc ring(cx: float; cy: float; r: float; width: float; c: Color)
   proc roundFrame(r: Rect; radius: float; width: float; c: Color; smooth = smoothCorners)
   proc roundRect(r: Rect; radius: float; c: Color; smooth = smoothCorners)
@@ -2383,12 +2400,14 @@ module retroui/gfx
   proc text(x: int; y: int; s: string; c: Color; bold = false; mag = 1)
   proc text(x: int; y: int; s: string; c: Color; st: TextStyle)
   proc textCells(x: int; y: int; s: string; c: Color; st: TextStyle; cellW: int)
+  proc textOutlined(x: int; y: int; s: string; fill: Color; outline: Color; st: TextStyle; width = 1)
   proc textScaleNow(): float32
   proc textSize(): float
   proc textStyleNow(): TextStyle
   proc textWidth(s: string; bold = false; mag = 1): int
   proc textWidth(s: string; st: TextStyle): int
   proc thickLine(x1: float; y1: float; x2: float; y2: float; width: float; c: Color)
+  proc toFormat(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap
   proc uiFont(): UiFont
   proc union(a: Rect; b: Rect): Rect
   proc usesPixelFont(): bool
@@ -2397,7 +2416,8 @@ module retroui/gfx
   template masked(r: Rect; corner: float; body: untyped)
   template offscreen(r: Rect; body: untyped): Bitmap
   template withTextStyle(st: TextStyle; body: untyped)
-  type Bitmap fields: w h px opaque
+  type Bitmap fields: w h px opaque format packed ink
+  type BitmapFormat enum: bfArgb32 bfRgb565 bfAlpha8
   type DrawMark
   type FrameState fields: extra
   type GpuMode enum: gmAuto gmGpu gmCpu
@@ -2553,7 +2573,7 @@ module retroui/glue
   proc closeGlueView(key: string)
   proc glueCall(target: string; what: string; args: varargs[string]): string
   proc gluePostAddress(): pointer
-  proc glueView(key: string; r: Rect)
+  proc glueView(key: string; r: Rect; under = false)
   proc onGlue(channel: string; handler: proc (event, data: string) {.closure.})
 
 module retroui/gluemarks
@@ -2580,6 +2600,7 @@ module retroui/gpucompute
   proc gpuMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int): seq[float32]
   var computeNoFloats
   var computeOff
+  var computeVulkan
 
 module retroui/hangwatch
   const HangWatched
@@ -2725,6 +2746,7 @@ module retroui/htmlview
   proc webAllow(key: string; hosts: openArray[string])
   proc webAppFolder(folder: string)
   proc webAppUrl(path = "index.html"): string
+  proc webAutoplay(key: string; on: bool)
   proc webBlockList(hosts: openArray[string]; patterns: openArray[string] = []; spared: openArray[string] = [])
   proc webBroadcast(event: string; value: JsonNode = newJNull())
   proc webClearData()
@@ -2733,6 +2755,7 @@ module retroui/htmlview
   proc webGoBack(key = ""): bool
   proc webGoForward(key = ""): bool
   proc webHandle(name: string; handler: WebHandler)
+  proc webMute(key: string; on: bool)
   proc webPermit(key: string; allowed: set[WebPermission])
   proc webPost(key: string; message: string)
   proc webPrint(key: string)
@@ -2744,14 +2767,14 @@ module retroui/htmlview
   proc webStartScript(key: string; js: string)
   proc webStop(key = "")
   proc webTrust(key: string; origins: openArray[string])
-  proc webView(url: string; height = -1; key = ""; engine = webEngine): WebEvent
+  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false): WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages
   type HtmlImageSource
   type HtmlPageInfo fields: height right text words links images wantedImages
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
-  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen
+  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready
   type WebHandler
   type WebResult fields: id value error
   var useSystemWebView
@@ -2761,10 +2784,11 @@ module retroui/http
   proc formDecode(s: string): seq[(string, string)]
   proc formEncode(fields: openArray[(string, string)]): string
   proc header(r: HttpResponse; name: string): string
-  proc httpRequest(meth: string; url: string; headers: openArray[(string, string)] = []; body = ""; timeoutSec = 60; followRedirects = true): HttpResponse
+  proc httpRequest(meth: string; url: string; headers: openArray[(string, string)] = []; body = ""; timeoutSec = 60; followRedirects = true; onChunk: ChunkProc = nil): HttpResponse
   proc ok(r: HttpResponse): bool
   proc urlDecode(s: string): string
   proc urlEncode(s: string): string
+  type ChunkProc
   type HttpResponse fields: status headers body error
 
 module retroui/hyphenate
@@ -3080,11 +3104,12 @@ module retroui/jobs
   proc cancel(j: Job[T])
   proc cancelled(c: JobCtl): bool
   proc done(j: Job[T]): bool
-  proc download(url: string; dest: string; headers: openArray[(string, string)] = []; timeoutSec = 120; onDone: proc () {.closure.} = nil): Job[string]
+  proc download(url: string; dest: string; headers: openArray[(string, string)] = []; timeoutSec = 120; onDone: proc () {.closure.} = nil; resume = false; size = -1'i64): Job[string]
   proc ended(j: Job[T]): bool
   proc error(j: Job[T]): string
   proc failed(j: Job[T]): bool
   proc fetch(url: string; meth = "GET"; headers: openArray[(string, string)] = []; body = ""; timeoutSec = 60; onDone: proc () {.closure.} = nil): Job[HttpResponse]
+  proc httpDownload(url: string; dest: string; ctl: JobCtl; headers: openArray[(string, string)] = []; resume = true; size = -1'i64; timeoutSec = 0): string
   proc job(work: proc (): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil): Job[T]
   proc job(work: proc (c: JobCtl): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil): Job[T]
   proc jobsRunning(): int
@@ -3098,7 +3123,7 @@ module retroui/jobs
   type JobState enum: jsWaiting jsRunning jsDone jsFailed jsCancelled
 
 module retroui/jpeg
-  proc decodeJpeg(data: string; scale = 1): Bitmap
+  proc decodeJpeg(data: string; scale = 1; format = bfArgb32): Bitmap
   proc encodeJpeg(b: Bitmap; quality = 85; chroma420 = false; dpi = 0): string
   proc exifTurned(b: Bitmap; orientation: int): Bitmap
   proc jpegBands(data: ptr UncheckedArray[char]; len: int; scale: int; y0: int; y1: int; x0: int; x1: int; row: JpegRow; progress: JpegProgress = nil; budget = 256 shl 20)
@@ -3296,6 +3321,21 @@ module retroui/mailsetup
   type MailServer fields: host port security user
   type MailServers fields: imap smtp found source oauthOnly pop3 jmap appPassword
 
+module retroui/mapfile
+  iterator lineSpans(m: MappedFile): Slice[int]
+  proc `[]`(m: MappedFile; i: int): char
+  proc close(m: var MappedFile)
+  proc dataPtr(m: MappedFile): ptr UncheckedArray[char]
+  proc find(m: MappedFile; c: char; start = 0): int
+  proc find(m: MappedFile; s: string; start = 0): int
+  proc len(m: MappedFile): int
+  proc mapFile(path: string): MappedFile
+  proc startsWith(m: MappedFile; at: int; s: string): bool
+  proc text(m: MappedFile; s: Slice[int]): string
+  template bytes(m: MappedFile): openArray[char]
+  template bytes(m: MappedFile; s: Slice[int]): openArray[char]
+  type MappedFile fields: ok error
+
 module retroui/mapview
   proc cityLatLon(name: string): tuple[found: bool, lat, lon: float]
   proc cityMarker(name: string; label = "\x00"; size = 0.0; color = Color(); info = ""): MapMarker
@@ -3398,7 +3438,7 @@ module retroui/media
   proc videoFullScreen(key: string; on: bool)
   proc videoInfo(path: string): VideoInfo
   proc videoPlaysInWindow(): bool
-  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""): VideoEvent
+  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; under = false): VideoEvent
   type SoundId
   type UiSound enum: usClick usNotify usSuccess usWarning usError
   type VideoEvent fields: playing ended positionMs durationMs error
@@ -4179,7 +4219,7 @@ module retroui/notify
   proc badgeCount(): int
   proc clearNotification(tag = "")
   proc notificationActions(): seq[tuple[tag, action: string]]
-  proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []): bool
+  proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []; progress = -1.0; ongoing = false; silent = false): bool
   proc notifyAvailable(): bool
   proc notifyWait(timeoutMs = 3000): bool
   proc setBadge(count: int)
@@ -4310,8 +4350,11 @@ module retroui/pages
   proc pageHeader(p: var PageStack; title: string)
   proc pageOffset(p: var PageStack; width: int): int
   proc pageSwipe(p: var PageStack; area: Rect): int
+  proc pagesChanged()
   proc pop(p: var PageStack): bool
   proc push(p: var PageStack; name: string)
+  proc sharedMoving(key: string): bool
+  proc sharedRect(key: string; r: Rect; ms = 360): Rect
   template listDetail(showDetail: var bool; listW: int; list: untyped; detail: untyped)
   template pageView(p: var PageStack; body: untyped)
   template pageView(p: var PageStack; height: int; body: untyped)
@@ -7014,6 +7057,18 @@ module retroui/shell
   proc registerFileTypes(exts: openArray[string]; description: string; icon = ""): bool
   proc setDockMenu(items: openArray[string]): bool
 
+module retroui/shelves
+  proc backdropHeader(b: Bitmap; height: int; drift = 3; tint = Color()): Rect
+  proc bigNumeral(r: Rect; n: int)
+  proc logoShelf(items: openArray[ShelfItem]; key: string; size = 0): int
+  proc posterShelf(title: string; count: int; item: proc (i: int): ShelfItem; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3; wantPicture: proc (i: int) = nil): ShelfHit
+  proc posterShelf(title: string; items: openArray[ShelfItem]; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0): ShelfHit
+  proc shelfHeading(title: string; seeAll = false): bool
+  proc shelfPicture(r: Rect; it: ShelfItem; corner: float)
+  type ShelfHit fields: hit held seeAll first last
+  type ShelfItem fields: title subtitle picture tint progress dim badge shared
+  type ShelfShape enum: ssPoster ssWide ssSquare
+
 module retroui/signals
   proc computed(fn: proc (): T): Computed[T]
   proc effect(fn: proc ()): Effect
@@ -8390,6 +8445,17 @@ module retroui/vision
   type StopFn
   type TextLine fields: text corners score
 
+module retroui/vulkan
+  proc vulkanDevice(): string
+  proc vulkanError(): string
+  proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int): seq[float32]
+  proc vulkanReady(): bool
+  proc vulkanSoftware(): bool
+
+module retroui/vulkanspv
+  const matmulSource
+  const matmulSpv
+
 module retroui/webbind
   const FromOpts
   const ToOpts
@@ -8604,6 +8670,7 @@ module retroui/widgets
   proc infoBack(): Color
   proc infoColor(): Color
   proc label(s: string; bold = false; color = Color(); enabled = true; literal = false)
+  proc label(s: string; size: float; bold = false; color = Color(); enabled = true)
   proc labeledSize(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH): (int, int)
   proc liftedFace(r: Rect; face: Color; radius = -1.0; sunk = false; pressed = false; shade = true; lift = true)
   proc lineStart(r: Rect; lineW: int; rtlText: bool): int
@@ -8639,6 +8706,7 @@ module retroui/widgets
   proc paletteTabFace(r: Rect; front: bool; hover: bool): Color
   proc paletteTabH(): int
   proc panelScrollBy(dy: int)
+  proc panelScrollOf(key: string): int
   proc panelScrollTo(y: int)
   proc panelScrollY(): int
   proc paragraph(s: string; w = 0; color = Color())
@@ -8712,6 +8780,7 @@ module retroui/widgets
   proc withAlpha(c: Color; a: int): Color
   proc wrapLines(s: string; maxW: int; bold = false): seq[string]
   proc wrapsMade(): int
+  template barOver(area: Rect; body: untyped)
   template boxH(): int
   template contextMenu(body: untyped)
   template dialog(open: var bool; title: string; width: int; body: untyped)

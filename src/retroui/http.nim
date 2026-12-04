@@ -62,12 +62,39 @@ const
     "RetroNimUI/" & core[k ..< core.find('"', k)]
   maxRedirects = 10
 
+type ChunkProc* = proc (data: string; total: int64): bool {.gcsafe.}
+  ## (0.99) An answer's body as it comes, a piece at a time (`httpRequest`'s `onChunk`): `total`
+  ## its whole size when the server said it, else -1; false stops the request there.
+
+var
+  chunkTo {.threadvar.}: ChunkProc     # (this thread's request is giving its body to it)
+  chunkSent {.threadvar.}: bool        # (... and it went there as it came)
+  chunkStop {.threadvar.}: bool        # (... and it said stop)
+
+proc lengthOf(r: HttpResponse): int64
+
+proc toChunks(r: ptr HttpResponse; p: pointer; len: int): bool =
+  ## (a piece of an answer's body to `chunkTo`; false: stop)
+  chunkSent = true
+  var piece = newString(len)
+  if len > 0: copyMem(addr piece[0], p, len)
+  if not chunkTo(piece, r[].lengthOf):
+    chunkStop = true
+    return false
+  true
+
 proc header*(r: HttpResponse; name: string): string =
   ## The value of the answer's header `name` (any case); "" when it has
   ## none. Of a header that came more than once, the first.
   for (k, v) in r.headers:
     if cmpIgnoreCase(k, name) == 0: return v
   ""
+
+proc lengthOf(r: HttpResponse): int64 =
+  ## (its Content-Length; -1 none)
+  for (k, v) in r.headers:
+    if k == "content-length": return (try: int64(parseBiggestInt(v)) except ValueError: -1'i64)
+  -1
 
 proc ok*(r: HttpResponse): bool =
   ## The server answered with a success (200..299).
@@ -346,6 +373,9 @@ when defined(windows):
       if toFile:
         if f.writeBuffer(addr chunk[0], int(got)) != int(got):
           result = HttpResponse(status: 0, error: "the disk is full"); return
+      elif chunkTo != nil and result.status in 200 .. 299:
+        {.cast(gcsafe).}:
+          if not toChunks(addr result, addr chunk[0], int(got)): return
       else:
         let at = result.body.len
         result.body.setLen(at + int(got))
@@ -642,12 +672,17 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     if not keep: curl.cleanup(h)
 
   proc onBody(p: ptr char; size, n: csize_t; user: pointer): csize_t {.cdecl, gcsafe.} =
-    let s = cast[ptr string](user)
+    let r = cast[ptr HttpResponse](user)
     let len = int(size * n)
     if len > 0:
-      let at = s[].len
-      s[].setLen(at + len)
-      copyMem(addr s[][at], p, len)
+      if chunkTo != nil:
+        # (0.99: given as it comes; 0 back stops curl)
+        {.cast(gcsafe).}:
+          if not toChunks(r, p, len): return 0
+        return csize_t(len)
+      let at = r[].body.len
+      r[].body.setLen(at + len)
+      copyMem(addr r[].body[at], p, len)
     csize_t(len)
 
   proc onHeader(p: ptr char; size, n: csize_t; user: pointer): csize_t {.cdecl, gcsafe.} =
@@ -680,7 +715,7 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     discard c(h, optErrorBuffer, addr errBuf[0])
     discard c(h, optHttpHeader, list)
     discard c(h, optWriteFunction, cast[pointer](WriteCallback(onBody)))
-    discard c(h, optWriteData, addr result.body)
+    discard c(h, optWriteData, addr result)
     discard c(h, optHeaderFunction, cast[pointer](WriteCallback(onHeader)))
     discard c(h, optHeaderData, addr result)
     let empty: cstring = ""
@@ -788,17 +823,8 @@ proc sameHost(a, b: string): bool =
   let y = try: parseUri(b) except UriParseError: Uri()
   cmpIgnoreCase(x.hostname, y.hostname) == 0
 
-proc httpRequest*(meth, url: string; headers: openArray[(string, string)] = [];
-                  body = ""; timeoutSec = 60; followRedirects = true): HttpResponse {.gcsafe.} =
-  ## Sends a `meth` request ("GET", "POST", "PATCH"...) for `url` with
-  ## `headers` and `body` (any bytes) and waits for the answer. `status` is
-  ## 0 when none came (no network, no such server, `timeoutSec` passed with
-  ## no word from the server...) and `error` says why; an HTTP error such
-  ## as 404 or 500 is an answer: its status, headers and body are there.
-  ## In a web page (`retrokit web`) an address of the page's own site can be
-  ## short ("data/prices.json"), and another site must allow the page (CORS).
-  ## With `followRedirects` off a redirect (301, 302...) comes back as it
-  ## is. Any thread may call it, many at once.
+proc plainRequest(meth, url: string; headers: openArray[(string, string)];
+                  body: string; timeoutSec: int; followRedirects: bool): HttpResponse {.gcsafe.} =
   result = HttpResponse()         # (a value at once: see tools/writecheck.py)
   var meth = meth.toUpperAscii
   if meth.len == 0 or not meth.allCharsInSet({'A'..'Z', '-', '_'}):
@@ -860,6 +886,39 @@ proc httpRequest*(meth, url: string; headers: openArray[(string, string)] = [];
           result = curlRequest(meth, url, hs, body, timeoutSec, followRedirects)
         else:
           result = commandRequest(meth, url, hs, body, timeoutSec, followRedirects)
+
+proc httpRequest*(meth, url: string; headers: openArray[(string, string)] = [];
+                  body = ""; timeoutSec = 60; followRedirects = true;
+                  onChunk: ChunkProc = nil): HttpResponse {.gcsafe.} =
+  ## Sends a `meth` request ("GET", "POST", "PATCH"...) for `url` with
+  ## `headers` and `body` (any bytes) and waits for the answer. `status` is
+  ## 0 when none came (no network, no such server, `timeoutSec` passed with
+  ## no word from the server...) and `error` says why; an HTTP error such
+  ## as 404 or 500 is an answer: its status, headers and body are there.
+  ## In a web page (`retrokit web`) an address of the page's own site can be
+  ## short ("data/prices.json"), and another site must allow the page (CORS).
+  ## With `followRedirects` off a redirect (301, 302...) comes back as it
+  ## is. Any thread may call it, many at once.
+  ##
+  ## `onChunk` (0.99): the body given to it as it comes, a piece at a time -- a playlist of
+  ## 50 MB read as it arrives, never all of it in memory -- with its whole size when the server
+  ## said it (-1 else); `body` stays empty. False from it stops the request there (`error`
+  ## "stopped"). The answer's status says, at its end, whether what came was the thing asked
+  ## for (a 404's page comes the same way). libcurl and WinHTTP give it as it comes; Android's,
+  ## iOS's and a web page's HTTP give the body whole first, then it to `onChunk` in one piece.
+  if onChunk == nil: return plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
+  chunkTo = onChunk
+  chunkSent = false
+  chunkStop = false
+  result = plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
+  chunkTo = nil
+  if chunkStop:
+    result.error = "stopped"
+  elif not chunkSent and result.body.len > 0:
+    # (an HTTP that gives the body whole: in one piece)
+    let all = move result.body
+    if not onChunk(all, int64(all.len)): result.error = "stopped"
+  result.body = ""
 
 when defined(windows):
   proc winDownload*(url, part: string; headers: openArray[(string, string)] = [];

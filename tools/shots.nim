@@ -21,7 +21,7 @@ import retroui
 import retroui/[barcode, scanner, device]
 import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, mediasession, system,
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
-                textengine, floating, feed, picture, game, lottie, jpeg]
+                textengine, floating, feed, picture, game, lottie, jpeg, shelves]
 import retroui/uirelays/[coords, screen, input, services]
 include "../tests/carscene"
 
@@ -2691,6 +2691,40 @@ do:
       label("The page of the place chosen.")
 opts(looks = phoneLooks)
 
+example("postershelf", "posterShelf, logoShelf",
+        "Shelves of pictures, as a film or music service lays out its home (`retroui/shelves`): posters the finger slides sideways under their heading -- tall, wide or square, the ten best numbered, a line of how much was watched along each, a gray line under its name, \"See All\" by the heading -- and a row of round logos with their names. Only the posters on the screen are asked for, and the pictures of the next few before they are slid to. The left and right keys go along a shelf, as a TV's remote does; a poster with a `shared` key moves to the page it opens (`sharedRect`).",
+        420, 400, ["posterShelf", "logoShelf", "shelfHeading", "shelfPicture", "bigNumeral", "ShelfItem", "ShelfHit", "ShelfShape"], std3):
+  let shelfPics = @[samplePicture(80, 120, 0), samplePicture(80, 120, 1), samplePicture(80, 120, 2),
+                    samplePicture(80, 120, 3)]
+  let filmNames = ["Harbour", "The Dunes", "Night Train", "Salt", "Monsoon", "Old Town"]
+do:
+  discard posterShelf("Continue Watching", 6, proc (i: int): ShelfItem =
+    let pic = if i < 4: shelfPics[i] else: nil       # (nil: still coming)
+    ShelfItem(title: filmNames[i], subtitle: $(20 + 7 * i) & " min left", picture: pic,
+              progress: 0.2 + 0.12 * float(i)),
+    key = "continue", seeAll = true)
+  discard posterShelf("Top 10", 6, proc (i: int): ShelfItem =
+    ShelfItem(title: filmNames[5 - i], picture: shelfPics[(i + 1) mod 4]),
+    key = "top", numbered = true, width = dp(70))
+  discard logoShelf([ShelfItem(title: "News"), ShelfItem(title: "Sport", progress: 0.4),
+                     ShelfItem(title: "Films", picture: shelfPics[2]), ShelfItem(title: "Music")],
+                    "channels", size = dp(48))
+opts(looks = phoneLooks)
+
+example("backdropheader", "backdropHeader",
+        "A picture across the top of a page -- a film's -- inside its panel: as the page scrolls the picture drifts a third as fast, and its foot fades into the page (`gradientFill`). It gives its rectangle: the poster and the title go on it. Without a picture, its color shaded.",
+        380, 300, ["backdropHeader", "gradientFill", "textOutlined"], std3):
+  let backPic = samplePicture(380, 200, 1)
+do:
+  beginPanel(-1, "film-page", plain = true)
+  let top = backdropHeader(backPic, dp(170))
+  textOutlined(top.x + dp(12), top.y + top.h - dp(44), "Harbour", color(255, 255, 255),
+               color(0, 0, 0), style(bold = true, size = 1.6), 1)
+  label("2026 \u00B7 Drama \u00B7 1 h 52 min", 0.9)
+  label("A town by the sea, a ship that never came in, and the people who waited for it.")
+  endPanel()
+opts(looks = phoneLooks)
+
 # ======================================================================================================
 # Files
 # ======================================================================================================
@@ -3201,9 +3235,9 @@ example("htmlview", "htmlView, htmlBlock",
            "<ul><li>North<li>South</ul>", height = 210)
 
 example("webview", "webView, webRun, webPost",
-        "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
+        "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away and let its media play without a tap (`ready` says a page has loaded), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
         420, 220, ["webView", "webGoBack", "webGoForward", "webReload", "webStop", "webRun",
-                   "webPost", "webAllow", "webZoom", "webClose", "webPermit", "webPrint",
+                   "webPost", "webAllow", "webZoom", "webMute", "webAutoplay", "webClose", "webPermit", "webPrint",
                    "webStartScript", "webBlockList", "webScrollBars", "webClearData", "webAppFolder", "webAppUrl",
                    "webSnapshot", "webSnapshotNow", "webHandle", "webEmit", "webBroadcast",
                    "webTrust"], std3):
@@ -4138,7 +4172,7 @@ const apiModules = ["widgets", "extras", "business", "morecontrols", "records", 
   "view3d", "htmlview", "markdown", "richedit", "media", "qrcode", "pdfview", "core", "gfx",
   "platform", "files", "textfile", "mediagif", "imaging", "templates", "native", "canvas2d",
   "report", "tilemap", "gltf", "capture", "mediasession", "motion", "forcegraph", "forcelayout", "assistant", "aichat", "aiimage", "modelstore", "devicemodel", "llm", "meaning", "terminal", "mobile", "textengine", "modern", "barcode", "scanner",
-  "device", "persist", "nif", "appstate", "commandhud", "system"]
+  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves"]
   ## Where the API is read from; a name in several is shown from the first
   ## (or as "module.name").
 

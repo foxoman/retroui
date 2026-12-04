@@ -30,6 +30,19 @@ proc worst(x, y: seq[float32]; scale: seq[float32] = @[]): float =
   for v in y: big = max(big, abs(v.float))
   for i in 0 ..< x.len: result = max(result, abs(x[i].float - y[i].float) / big)
 
+# (0.99: Vulkan's compute where it is -- the products, from any thread; the OpenGL ES way's own
+# checks below, with Vulkan left out)
+if computeReady() and computeRenderer().startsWith("Vulkan"):
+  for (m, k, n) in [(2, 3, 2), (17, 300, 9), (64, 700, 33)]:
+    var a, b: seq[float32]
+    for i in 0 ..< m * k: a.add float32((i mod 13) - 6) / 7
+    for i in 0 ..< k * n: b.add float32((i mod 11) - 5) / 9
+    let g = gpuMatmul(a, b, m, k, n)
+    check g.len == m * n and worst(g, cpuMatmul(a, b, m, k, n)) < 1e-5,
+          "Vulkan: " & $m & "x" & $k & " by " & $k & "x" & $n & " the CPU's within rounding"
+  check computeFloats() and computeMaxSide() > 0, "Vulkan: floats as they are"
+computeVulkan = false
+
 if not computeReady():
   echo "  (no OpenGL here: numbers on the GPU not tried)"
   echo "test_gpucompute: all passed"

@@ -6,6 +6,7 @@
 - GET /redirect: 302 to /file.bin
 - GET /missing: 404
 - GET /slow: 64 KB every half second, for a minute (a download to stop or cancel)
+- HEAD /file.bin, /slow: their sizes
 
     python3 dlmock.py [port]       (0 or none: any free port, said on the first line)
 """
@@ -19,6 +20,17 @@ DATA = bytes((i * 7 + (i >> 8)) & 255 for i in range(3 * 1024 * 1024))
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def do_HEAD(self):
+        # (the size, as a server says it before a download: `httpDownload`'s progress)
+        sizes = {"/file.bin": len(DATA), "/slow": 65536 * 120}
+        if self.path in sizes:
+            self.send_response(200)
+            self.send_header("Content-Length", str(sizes[self.path]))
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):
         if self.path == "/redirect":

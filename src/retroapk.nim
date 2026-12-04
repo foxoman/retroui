@@ -29,9 +29,11 @@
 ##
 ## Run `retroapk --help` for every option.
 
-import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables]
+import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
+import std/[xmltree, xmlparser, strtabs]
 import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks]
+from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
 const Usage = """
@@ -44,6 +46,16 @@ Options:
   --id:PACKAGE       package id, e.g. org.me.myapp (default: org.retro.<file>)
   --version:X.Y      version name (default 1.0); --code:N version code (default 1)
   --icon:FILE.png    launcher icon (default: a drawn 3.1 window)
+  --icon-fg:FILE.png --icon-bg:FILE.png|#RRGGBB   the icon's two layers for
+                     Android 8 and later (an adaptive icon: 108 dp square, its
+                     middle 72 dp always seen; the launcher cuts its own shape
+                     round them); --icon stays the icon before Android 8
+  --shortcut:"Label=action"   a shortcut on the app's icon (a long press on it;
+                     repeatable, at most 4 shown): it starts the app, which gets
+                     ("shortcut", action) from retroui/notify's notificationActions
+  --tv               the app is on a TV box's home row too (Android TV's leanback
+                     launcher; a touch screen not needed)
+  --banner:FILE.png  its banner there (320 x 180; default: the icon)
   --abi:LIST         arm64-v8a (default), x86_64; comma separated (armeabi-v7a
                      and x86, 32-bit, build with the NDK only)
   --orientation:O    any (default), portrait, landscape (a phone's: Android 16
@@ -59,11 +71,19 @@ Options:
   --storage          the app works with all the user's files (a file
                      manager): asks for "All files access"
   --java:DIR         the app's own Java: DIR/classes.dex (compiled ahead:
-                     javac, then d8 or dx) goes in as classes2.dex, and the
+                     javac, then d8 or dx) goes in as classes2.dex, the
                      entries of DIR/manifest.txt into the manifest (a
-                     service, a receiver; the file says how to write them);
-                     repeatable
+                     service, a receiver; the file says how to write them),
+                     and DIR/lib/<abi>/*.so beside the app's library (what
+                     its Java loads: a decoder); repeatable
   --manifest:FILE    entries for the manifest, as a manifest.txt is written
+  --aar:FILE.aar     an Android library (or a folder of them; repeatable): its
+                     classes (d8), its manifest's entries, its resources (linked
+                     with the app's by aapt2, its R classes made: javac), its
+                     native libraries and assets -- give its dependencies too
+                     (the Android SDK's build-tools and a platform's android.jar,
+                     found in $ANDROID_HOME, or $RETRO_AAPT2, $RETRO_D8 or
+                     $RETRO_R8_JAR, $RETRO_ANDROID_JAR)
   --background       the app checks while it is closed (retroui/bgcheck): its
                      job service, kept across reboots
   --share-target:TYPES  the app is in other apps' share sheets for these
@@ -123,6 +143,9 @@ Options:
   -o:FILE.apk        output (default: <file>.apk, or .aab, next to the source)
   --install          install it (adb, or Termux's package installer)
   --run              start it after installing (adb)
+  --screenshot:FILE.png[,SECONDS]   start it (adb, as --run) and save the
+                     device's screen into FILE.png when SECONDS (default 4) have
+                     passed -- repeatable, each after the one before
   --nim:FLAG         pass a flag to the Nim compiler (repeatable)
   --verbose          show the commands
   --jobs:N           N C compilers at once (else one a core while the memory
@@ -574,34 +597,91 @@ proc axml(root: XNode): Bytes =
 const IconRes = 0x7f010000'u32
 const IconPath = "res/drawable/icon.png"
 
-type ResEntry = object
-  key: string
-  kind: uint8           ## TString: a file, `path`; else the value `data`
-  path: string
-  data: uint32
+type
+  ResConfig = enum
+    ## (where a value is for: any device; any, its pictures never scaled to the screen's
+    ## density; Android 8 and later, any density -- an adaptive icon)
+    rcAny, rcNoDpi, rcV26
+  ResEntry = object
+    key: string
+    kind: uint8           ## TString: a file, `path` (or a string's own text there); else `data`
+    path: string
+    data: uint32
+    cfg: ResConfig
+  ResOptions = object
+    ## (what the app's resources hold besides the icon)
+    widget*: bool          ## --widget: its views' ids, its layout and its info
+    adaptive*: bool        ## --icon-fg: the icon's two layers for Android 8 and later
+    banner*: bool          ## --banner: a TV's banner
+    shortcuts*: seq[string]   ## --shortcut: the launcher's shortcuts' labels
 
 const
   WidgetIds = ["box", "icon", "title", "text", "button1", "button2"]
   WidgetLayout = "res/layout/retro_widget.xml"
   WidgetInfo = "res/xml/retro_widget.xml"
+  AdaptiveIcon = "res/drawable-anydpi-v26/icon.xml"
+  IconFgPath = "res/drawable-nodpi/icon_fg.png"
+  IconBgPath = "res/drawable-nodpi/icon_bg.png"
+  BannerPath = "res/drawable-nodpi/banner.png"
+  ShortcutsXml = "res/xml/shortcuts.xml"
 
-proc resTypes(widget: bool): seq[(string, seq[ResEntry])] =
+proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
   ## The app's resources, a type at a time (ids 0x7f01..., 0x7f02...): the
-  ## icon; with the widget, its views' ids, its layout and its info.
-  result.add ("drawable", @[ResEntry(key: "icon", kind: TString, path: IconPath)])
-  if widget:
+  ## icon (its layers, a TV's banner); with the widget, its views' ids, its
+  ## layout and its info; the launcher's shortcuts and their labels.
+  var drawables = @[ResEntry(key: "icon", kind: TString, path: IconPath)]
+  if o.adaptive:
+    drawables.add ResEntry(key: "icon", kind: TString, path: AdaptiveIcon, cfg: rcV26)
+    drawables.add ResEntry(key: "icon_fg", kind: TString, path: IconFgPath, cfg: rcNoDpi)
+    drawables.add ResEntry(key: "icon_bg", kind: TString, path: IconBgPath, cfg: rcNoDpi)
+  if o.banner: drawables.add ResEntry(key: "banner", kind: TString, path: BannerPath, cfg: rcNoDpi)
+  result.add ("drawable", drawables)
+  var xmls: seq[ResEntry]
+  if o.widget:
     var ids: seq[ResEntry]
     for k in WidgetIds: ids.add ResEntry(key: k, kind: TBool, data: 0)
     result.add ("id", ids)
     result.add ("layout", @[ResEntry(key: "retro_widget", kind: TString, path: WidgetLayout)])
-    result.add ("xml", @[ResEntry(key: "retro_widget", kind: TString, path: WidgetInfo)])
+    xmls.add ResEntry(key: "retro_widget", kind: TString, path: WidgetInfo)
+  if o.shortcuts.len > 0: xmls.add ResEntry(key: "shortcuts", kind: TString, path: ShortcutsXml)
+  if xmls.len > 0: result.add ("xml", xmls)
+  if o.shortcuts.len > 0:
+    var labels: seq[ResEntry]
+    for i, l in o.shortcuts: labels.add ResEntry(key: "shortcut" & $i, kind: TString, path: l)
+    result.add ("string", labels)
+
+proc resTypes(widget: bool): seq[(string, seq[ResEntry])] = resTypes(ResOptions(widget: widget))
+
+proc keysOf(es: seq[ResEntry]): seq[string] =
+  ## (a type's entries, each once: their ids in order)
+  for e in es:
+    if e.key notin result: result.add e.key
+
+proc resId(o: ResOptions; typ, key: string): int =
+  ## The id of resource `typ`/`key` among the app's.
+  for ti, (t, es) in resTypes(o):
+    if t == typ:
+      let k = es.keysOf.find(key)
+      if k >= 0: return 0x7f000000 + (ti + 1) shl 16 + k
+  raiseAssert "no resource " & typ & "/" & key
 
 proc widgetId(name: string): int = 0x7f020000 + WidgetIds.find(name)
 const WidgetLayoutRes = 0x7f030000
 const WidgetInfoRes = 0x7f040000
 
-proc resourceTable(pkg: string; widget = false): Bytes =
-  let types = resTypes(widget)
+proc configBytes(c: ResConfig): Bytes =
+  ## (a ResTable_config: its density at 14, its SDK version at 24)
+  result = newSeq[byte](64)
+  result[0] = 64
+  let density = case c
+    of rcAny: 0
+    of rcNoDpi: 0xFFFF
+    of rcV26: 0xFFFE                  # (any density)
+  result[14] = byte(density and 0xFF); result[15] = byte(density shr 8)
+  if c == rcV26: result[24] = 26
+
+proc resourceTable(pkg: string; o: ResOptions): Bytes =
+  let types = resTypes(o)
   var typeNames, keys, values: seq[string]
   for (t, es) in types:
     typeNames.add t
@@ -613,24 +693,48 @@ proc resourceTable(pkg: string; widget = false): Bytes =
   let keyStrings = stringPool(keys, utf8 = true)
   var chunks: Bytes
   for ti, (t, es) in types:
-    let n = es.len
+    let tk = es.keysOf
+    let n = tk.len
     var spec: Bytes
     spec.u16(0x0202); spec.u16(16); spec.u32(16 + 4 * n)
     spec.u8(ti + 1); spec.u8(0); spec.u16(0); spec.u32(n)
-    for _ in 0 ..< n: spec.u32(0)
-    var typ: Bytes
-    let hdr = 20 + 64
-    typ.u16(0x0201); typ.u16(hdr); typ.u32(hdr + 4 * n + 16 * n)
-    typ.u8(ti + 1); typ.u8(0); typ.u16(0); typ.u32(n); typ.u32(hdr + 4 * n)
-    typ.u32(64)                                   # ResTable_config: any
-    for _ in 0 ..< 60: typ.add 0
-    for i in 0 ..< n: typ.u32(16 * i)             # offsets of the entries
-    for e in es:
-      typ.u16(8); typ.u16(0); typ.u32(keys.find(e.key))
-      typ.u16(8); typ.u8(0); typ.u8(e.kind)
-      typ.u32(if e.kind == TString: uint32(values.find(e.path)) else: e.data)
+    for k in tk:
+      # (what its values differ in: the density, the version -- as aapt2 marks them)
+      var flags = 0
+      for e in es:
+        if e.key == k:
+          case e.cfg
+          of rcAny: discard
+          of rcNoDpi: flags = flags or 0x0100
+          of rcV26: flags = flags or 0x0500
+      spec.u32(flags)
     chunks.add spec
-    chunks.add typ
+    for c in ResConfig:
+      var here: seq[ResEntry]
+      for e in es:
+        if e.cfg == c: here.add e
+      if here.len == 0: continue
+      var typ: Bytes
+      let hdr = 20 + 64
+      typ.u16(0x0201); typ.u16(hdr); typ.u32(hdr + 4 * n + 16 * here.len)
+      typ.u8(ti + 1); typ.u8(0); typ.u16(0); typ.u32(n); typ.u32(hdr + 4 * n)
+      typ.add configBytes(c)
+      var at = 0
+      for k in tk:                                # offsets of the entries (none: not here)
+        var found = false
+        for e in here:
+          if e.key == k: found = true
+        if found:
+          typ.u32(16 * at)
+          inc at
+        else: typ.u32(0xFFFFFFFF'u32)
+      for k in tk:
+        for e in here:
+          if e.key != k: continue
+          typ.u16(8); typ.u16(0); typ.u32(keys.find(e.key))
+          typ.u16(8); typ.u8(0); typ.u8(e.kind)
+          typ.u32(if e.kind == TString: uint32(values.find(e.path)) else: e.data)
+      chunks.add typ
   const header = 288
   p.u16(0x0200); p.u16(header)
   p.u32(header + typeStrings.len + keyStrings.len + chunks.len)
@@ -651,6 +755,35 @@ proc resourceTable(pkg: string; widget = false): Bytes =
   result.u32(1)
   result.add valuePool
   result.add p
+
+proc resourceTable(pkg: string; widget = false): Bytes =
+  resourceTable(pkg, ResOptions(widget: widget))
+
+proc adaptiveIconXml(o: ResOptions): XNode =
+  ## (Android 8 and later: the icon of two layers, the launcher's own shape cut round them)
+  XNode(name: "adaptive-icon", kids: @[
+    XNode(name: "background", attrs: @[iAttr("drawable", 0x01010199, resId(o, "drawable", "icon_bg"), TRef)]),
+    XNode(name: "foreground", attrs: @[iAttr("drawable", 0x01010199, resId(o, "drawable", "icon_fg"), TRef)])])
+
+const ShortcutExtra = "org.retro.shortcut"
+
+proc shortcutsXml(o: ResOptions; pkg: string; actions: openArray[string]): XNode =
+  ## (the launcher's shortcuts -- a long press on the app's icon --: each starts the app with
+  ## its action, which the app reads as notificationActions' ("shortcut", action))
+  result = XNode(name: "shortcuts")
+  for i, a in actions:
+    result.kids.add XNode(name: "shortcut", attrs: @[
+      sAttr("shortcutId", 0x01010528, "s" & $i),
+      bAttr("enabled", 0x0101000e, true),
+      iAttr("icon", 0x01010002, int(IconRes), TRef),
+      iAttr("shortcutShortLabel", 0x01010529, resId(o, "string", "shortcut" & $i), TRef)],
+      kids: @[XNode(name: "intent", attrs: @[
+        sAttr("action", 0x0101002d, "android.intent.action.VIEW"),
+        sAttr("targetPackage", 0x01010021, pkg),
+        sAttr("targetClass", 0x0101002f, "org.retro.RetroActivity")],
+        kids: @[XNode(name: "extra", attrs: @[
+          sAttr("name", 0x01010003, ShortcutExtra),
+          sAttr("value", 0x01010024, a)])])])
 
 proc widgetLayout(): XNode =
   ## The widget (RemoteViews' views only): a dark line round a grey face,
@@ -788,32 +921,49 @@ proc protoXml(n: XNode; root = true): Bytes =
   for k in n.kids: el.pbBytes(5, protoXml(k, false))
   result.pbBytes(1, el)
 
-proc protoResources(pkg: string; widget = false): Bytes =
+proc protoResources(pkg: string; o: ResOptions): Bytes =
   ## resources.pb: the resources of resourceTable, as aapt2 writes them.
   var package, pid: Bytes
   pid.pbInt(1, 0x7f)
   package.pbBytes(1, pid); package.pbStr(2, pkg)
-  for ti, (t, es) in resTypes(widget):
+  for ti, (t, es) in resTypes(o):
     var typ, tid: Bytes
     tid.pbInt(1, uint64(ti + 1))
     typ.pbBytes(1, tid); typ.pbStr(2, t)
-    for ei, e in es:
-      var item, value, config, entry, eid: Bytes
-      if e.kind == TString:
-        var file: Bytes
-        file.pbStr(1, e.path)
-        file.pbInt(2, if e.path.endsWith(".png"): 1 else: 3)   # PNG, proto XML
-        item.pbBytes(5, file)
-      else:
-        item.pbBytes(6, @[])                      # Id
-      value.pbBytes(4, item)
-      config.pbBytes(1, @[])                      # (any configuration)
-      config.pbBytes(2, value)
+    for ei, k in es.keysOf:
+      var entry, eid: Bytes
       eid.pbInt(1, uint64(ei))
-      entry.pbBytes(1, eid); entry.pbStr(2, e.key); entry.pbBytes(6, config)
+      entry.pbBytes(1, eid); entry.pbStr(2, k)
+      for e in es:
+        if e.key != k: continue
+        var item, value, cv, cfg: Bytes
+        if e.kind == TString and t == "string":
+          var str: Bytes
+          str.pbStr(1, e.path)
+          item.pbBytes(2, str)                    # String
+        elif e.kind == TString:
+          var file: Bytes
+          file.pbStr(1, e.path)
+          file.pbInt(2, if e.path.endsWith(".png"): 1 else: 3)   # PNG, proto XML
+          item.pbBytes(5, file)
+        else:
+          item.pbBytes(6, @[])                    # Id
+        value.pbBytes(4, item)
+        case e.cfg                                # Configuration: density 18, sdk_version 24
+        of rcAny: discard
+        of rcNoDpi: cfg.pbInt(18, 0xFFFF)
+        of rcV26:
+          cfg.pbInt(18, 0xFFFE)
+          cfg.pbInt(24, 26)
+        cv.pbBytes(1, cfg)
+        cv.pbBytes(2, value)
+        entry.pbBytes(6, cv)
       typ.pbBytes(3, entry)
     package.pbBytes(3, typ)
   result.pbBytes(2, package)
+
+proc protoResources(pkg: string; widget = false): Bytes =
+  protoResources(pkg, ResOptions(widget: widget))
 
 proc bundleConfig(): Bytes =
   ## BundleConfig.pb: the bundletool it is made for, and the native
@@ -1473,6 +1623,261 @@ proc debugKey(): tuple[key, cert: string] =
 
 # ---- main ---------------------------------------------------------------------------------
 
+# ---- an .aar (--aar): its classes, manifest, resources, native libraries, assets -------------------
+#
+# An Android library's archive: classes.jar (and libs/*.jar), AndroidManifest.xml, res/, jni/<abi>/
+# and assets/. Its classes go in as dex (d8); its manifest's entries into the app's; its resources
+# are linked with the app's by aapt2, the app's own kept at the ids retroapk gives them (stable
+# ids) -- the app's XML files put back as retroapk writes them --, and its R classes made for the
+# ids they got. The tools are the Android SDK's (build-tools, a platform's android.jar), found as
+# the NDK is, or named: $RETRO_AAPT2, $RETRO_D8 (or $RETRO_R8_JAR), $RETRO_ANDROID_JAR.
+
+type Aar = object
+  name*, dir*, pkg*: string
+  jars*: seq[string]
+  inManifest*, inApp*: seq[string]   ## (its manifest's entries, as XML text)
+  hasRes*: bool
+
+proc sdkTool(env: string; names: openArray[string]; sub: string): string =
+  ## (a tool of the Android SDK: $env, the PATH, or the newest of $ANDROID_HOME/<sub>/*)
+  let e = getEnv(env)
+  if e.len > 0: return e
+  for n in names:
+    let f = findExe(n)
+    if f.len > 0: return f
+  for v in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
+    let d = getEnv(v) / sub
+    if getEnv(v).len == 0 or not dirExists(d): continue
+    var best = ""
+    for kind, p in walkDir(d):
+      if kind in {pcDir, pcLinkToDir}:
+        for n in names:
+          if fileExists(p / n) and p > best.parentDir: best = p / n
+    if best.len > 0: return best
+  ""
+
+proc androidJar(): string =
+  ## (the newest platform's android.jar: what aapt2 links against, d8 and javac read)
+  let e = getEnv("RETRO_ANDROID_JAR")
+  if e.len > 0: return e
+  var best = (0, "")
+  for v in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
+    if getEnv(v).len == 0: continue
+    for kind, p in walkDir(getEnv(v) / "platforms"):
+      let n = try: parseInt(p.extractFilename.replace("android-", "")) except ValueError: 0
+      if n > best[0] and fileExists(p / "android.jar"): best = (n, p / "android.jar")
+  best[1]
+
+proc d8Command(): seq[string] =
+  let jar = getEnv("RETRO_R8_JAR")
+  if jar.len > 0: return @["java", "-cp", jar, "com.android.tools.r8.D8"]
+  let d8 = sdkTool("RETRO_D8", ["d8"], "build-tools")
+  if d8.len > 0: @[d8] else: @[]
+
+proc withoutTools(n: XmlNode): XmlNode =
+  ## (an element of a library's manifest as the app's takes it: the manifest merger's tools:
+  ## attributes left out, an element it says to remove dropped)
+  if n.kind != xnElement: return n
+  if n.attr("tools:node") in ["remove", "removeAll"]: return nil
+  result = newElement(n.tag)
+  if n.attrs != nil:
+    var keep: seq[(string, string)]
+    for k, v in n.attrs:
+      if not k.startsWith("tools:") and k != "xmlns:tools": keep.add (k, v)
+    result.attrs = keep.toXmlAttributes
+  for k in n:
+    let c = withoutTools(k)
+    if c != nil and c.kind == xnElement: result.add c
+
+proc aarManifest(a: var Aar; text, appId: string) =
+  ## (the library's package, and the entries of its manifest -- for <manifest>, for <application>
+  ## -- with ${applicationId} filled)
+  let root = try: parseXml(text) except XmlError, ValueError: die a.name & ": its AndroidManifest.xml cannot be read"
+  a.pkg = root.attr("package")
+  let name = a.name
+  proc textOf(n: XmlNode): string =
+    result = $n
+    result = result.replace("${applicationId}", appId)
+    if "${" in result:
+      die name & ": its manifest wants " & result[result.find("${") .. ^1].split('}')[0] &
+          "}, which retroapk does not fill"
+  for k in root:
+    if k.kind != xnElement or k.tag == "uses-sdk": continue
+    if k.tag == "application":
+      for e in k:
+        let c = withoutTools(e)
+        if c != nil and c.kind == xnElement: a.inApp.add textOf(c)
+    else:
+      let c = withoutTools(k)
+      if c != nil: a.inManifest.add textOf(c)
+
+proc openAar(path, work, appId: string): Aar =
+  ## (the library unpacked into the work folder)
+  result.name = path.extractFilename
+  if not fileExists(path): die "--aar:" & path & ": no such file"
+  result.dir = work / "aar" / path.splitFile.name
+  removeDir(result.dir)
+  createDir(result.dir)
+  try: extractZip(path, result.dir)
+  except CatchableError as e: die path & ": " & e.msg
+  if fileExists(result.dir / "classes.jar"): result.jars.add result.dir / "classes.jar"
+  for f in walkFiles(result.dir / "libs" / "*.jar"): result.jars.add f
+  if fileExists(result.dir / "AndroidManifest.xml"):
+    result.aarManifest(readFile(result.dir / "AndroidManifest.xml"), appId)
+  if dirExists(result.dir / "res"):
+    for f in walkDirRec(result.dir / "res"):
+      result.hasRes = true
+      break
+
+proc xmlText(s: string): string =
+  ## (a string resource's text as aapt2 reads it: its quotes, backslashes, a leading @ or ?)
+  for i, c in s:
+    case c
+    of '\\': result.add "\\\\"
+    of '"': result.add "\\\""
+    of '\'': result.add "\\'"
+    of '\n': result.add "\\n"
+    of '&': result.add "&amp;"
+    of '<': result.add "&lt;"
+    of '@', '?':
+      if i == 0: result.add '\\'
+      result.add c
+    else: result.add c
+
+proc fromBinaryXml(x: string): XNode =
+  ## (a binary XML file -- aapt2's manifest -- as retroapk's own tree)
+  var stack: seq[XNode]
+  for e in xmlElements(x):
+    var n = XNode(name: e.name)
+    for a in e.attrs:
+      n.attrs.add XAttr(android: a.resId != 0, name: a.name, resId: a.resId, kind: a.kind,
+                        data: a.data, str: a.str)
+    while stack.len > max(1, e.depth):            # (its parent last on the stack)
+      let k = stack.pop()
+      stack[^1].kids.add k
+    stack.add n
+  while stack.len > 1:
+    let k = stack.pop()
+    stack[^1].kids.add k
+  if stack.len == 1: stack[0] else: XNode()
+
+type AarLinked = object
+  resources*: string                 ## resources.arsc (or resources.pb)
+  files*: seq[(string, string)]      ## res/... as aapt2 wrote them
+  manifest*: XNode                   ## its manifest, with the libraries' entries
+  rDir*: string                      ## the R classes' sources
+
+proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: int;
+              resFiles: seq[(string, Bytes)]; resXml: seq[(string, XNode)];
+              icon: Bytes; work, aapt2, jar: string; proto: bool): AarLinked =
+  ## (aapt2: the libraries' resources and the app's linked, the app's at the ids it has)
+  let dir = work / (if proto: "aar-link-pb" else: "aar-link")
+  removeDir(dir)
+  createDir(dir / "app" / "values")
+  # the app's own: its pictures, its strings and ids; for its XML files a stand-in of the same
+  # kind (they are put back as retroapk writes them)
+  proc put(path: string; data: string) =
+    createDir((dir / "app" / path.substr(4)).parentDir)
+    writeFile(dir / "app" / path.substr(4), data)
+  put(IconPath, icon.toStr)
+  for (path, data) in resFiles: put(path, data.toStr)
+  for (path, x) in resXml:
+    let stand = case x.name
+      of "adaptive-icon":
+        "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">" &
+          "<background android:drawable=\"@drawable/icon_bg\"/><foreground android:drawable=\"@drawable/icon_fg\"/></adaptive-icon>"
+      of "shortcuts": "<shortcuts/>"
+      of "appwidget-provider": "<appwidget-provider/>"
+      else: "<FrameLayout/>"
+    put(path, stand)
+  var values = "<resources>\n"
+  var ids = ""
+  for ti, (t, es) in resTypes(res):
+    for k, key in es.keysOf:
+      ids.add id & ":" & t & "/" & key & " = 0x" & toHex(0x7f000000 + (ti + 1) shl 16 + k, 8).toLowerAscii & "\n"
+      if t == "id": values.add "  <item type=\"id\" name=\"" & key & "\"/>\n"
+      if t == "string":
+        for e in es:
+          if e.key == key: values.add "  <string name=\"" & key & "\">" & xmlText(e.path) & "</string>\n"
+  writeFile(dir / "app" / "values" / "retro.xml", values & "</resources>\n")
+  writeFile(dir / "ids.txt", ids)
+  run(quoteShellCommand([aapt2, "compile", "--dir", dir / "app", "-o", dir / "app.zip"]),
+      "aapt2 compile (the app's resources)")
+  var inputs: seq[string]
+  for i, a in aars:
+    if not a.hasRes: continue
+    let z = dir / $i & ".zip"
+    run(quoteShellCommand([aapt2, "compile", "--dir", a.dir / "res", "-o", z]),
+        "aapt2 compile (" & a.name & ")")
+    inputs.add ["-R", z]
+  inputs.add ["-R", dir / "app.zip"]                 # (the app's last: its own win)
+  var m = "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"" & id &
+          "\">\n<uses-sdk android:minSdkVersion=\"" & $minSdk & "\" android:targetSdkVersion=\"" &
+          $targetSdk & "\"/>\n"
+  for a in aars:
+    for e in a.inManifest: m.add e & "\n"
+  m.add "<application>\n"
+  for a in aars:
+    for e in a.inApp: m.add e & "\n"
+  m.add "</application>\n</manifest>\n"
+  writeFile(dir / "AndroidManifest.xml", m)
+  var pkgs: seq[string]
+  for a in aars:
+    if a.pkg.len > 0 and a.pkg != id and a.pkg notin pkgs: pkgs.add a.pkg
+  var args = @[aapt2, "link", "-o", dir / "linked.apk", "-I", jar, "--manifest", dir / "AndroidManifest.xml",
+               "--stable-ids", dir / "ids.txt", "--auto-add-overlay", "--java", dir / "gen",
+               "--min-sdk-version", $minSdk, "--target-sdk-version", $targetSdk]
+  if pkgs.len > 0: args.add ["--extra-packages", pkgs.join(":")]
+  if proto: args.add "--proto-format"
+  args.add inputs
+  run(quoteShellCommand(args), "aapt2 link (the libraries' resources)")
+  result.rDir = dir / "gen"
+  let linked = dir / "linked.apk"
+  let ours = resXml.mapIt(it[0])
+  for e in zipEntries(linked):
+    if e.name == "AndroidManifest.xml":
+      if not proto: result.manifest = fromBinaryXml(readEntry(linked, e))
+    elif e.name == "resources.arsc" or e.name == "resources.pb": result.resources = readEntry(linked, e)
+    elif e.name.startsWith("res/"):
+      if e.name in ours: continue                   # (the app's own, put back below)
+      result.files.add (e.name, readEntry(linked, e))
+  # (the app's XML files: aapt2 keeps their paths)
+  for (path, x) in resXml: result.files.add (path, (if proto: protoXml(x) else: axml(x)).toStr)
+
+proc aarDex(aars: seq[Aar]; rDir, work, jar: string; minSdk: int): seq[string] =
+  ## (the libraries' classes and their R classes as dex: d8)
+  let d8 = d8Command()
+  if d8.len == 0:
+    die "--aar needs d8 (the Android SDK's build-tools; or $RETRO_D8, $RETRO_R8_JAR)"
+  var jars: seq[string]
+  for a in aars: jars.add a.jars
+  if rDir.len > 0 and dirExists(rDir):
+    let javac = findExe("javac")
+    if javac.len == 0: die "--aar needs javac (a JDK) for the libraries' R classes"
+    let classes = work / "aar-r"
+    removeDir(classes)
+    createDir(classes)
+    var srcs: seq[string]
+    for f in walkDirRec(rDir):
+      if f.endsWith(".java"): srcs.add f
+    if srcs.len > 0:
+      run(quoteShellCommand(@[javac, "-nowarn", "-source", "8", "-target", "8", "-Xlint:-options",
+                              "-cp", jar, "-d", classes] & srcs), "javac (the R classes)")
+      zipFolder(classes, work / "aar-r.jar")
+      jars.add work / "aar-r.jar"
+  if jars.len == 0: return
+  let outDir = work / "aar-dex"
+  removeDir(outDir)
+  createDir(outDir)
+  var args = d8 & @["--release", "--min-api", $minSdk, "--output", outDir]
+  if jar.len > 0: args.add ["--lib", jar]
+  args.add jars
+  run(quoteShellCommand(args), "d8 (the libraries' classes)")
+  var i = 1
+  while fileExists(outDir / (if i == 1: "classes.dex" else: "classes" & $i & ".dex")):
+    result.add readFile(outDir / (if i == 1: "classes.dex" else: "classes" & $i & ".dex"))
+    inc i
+
 proc main() =
   var
     src, name, id, outPath, iconPath, cc, keyPem, certDer = ""
@@ -1487,10 +1892,15 @@ proc main() =
     nimFlags: seq[string]
     noLto = false          # (--no-lto: not optimized as one program -- quicker to build)
     javaDirs, manifestFiles: seq[string]
+    aarPaths: seq[string]   ## (--aar: Android libraries, or folders of them)
     debuggable, install, runIt, storage, background, clean, aab, cleartext, widget = false
     overlay, floatOnly, mediaWatch = false
     shareTypes, openTypes, linkSchemes: seq[string]
     pip = false
+    tvApp = false
+    shots: seq[(string, int)]   ## (--screenshot: the file, the seconds before it)
+    iconFg, iconBg, bannerPath = ""
+    shortcuts: seq[(string, string)]   ## (label, action)
     signer = "auto"
     workDir = ""
     toolchain = getEnv("RETRO_ANDROID_TOOLCHAIN", "auto").toLowerAscii
@@ -1504,6 +1914,14 @@ proc main() =
       of "version": version = val
       of "code": code = parseInt(val)
       of "icon": iconPath = val
+      of "iconfg": iconFg = val
+      of "iconbg": iconBg = val
+      of "banner": bannerPath = val
+      of "tv": tvApp = true
+      of "shortcut":
+        let eq = val.find('=')
+        if eq <= 0 or eq == val.high: die "--shortcut:\"Label=action\" (not " & val & ")"
+        shortcuts.add (val[0 ..< eq].strip, val[eq + 1 .. ^1].strip)
       of "abi": abiList = val.split(',')
       of "orientation": orientation = val.toLowerAscii
       of "permission":
@@ -1527,6 +1945,7 @@ proc main() =
       of "floatonly": floatOnly = true; overlay = true
       of "mediasessions": mediaWatch = true
       of "java": javaDirs.add val
+      of "aar": aarPaths.add val
       of "manifest": manifestFiles.add val
       of "minsdk": minSdk = parseInt(val)
       of "targetsdk": targetSdk = parseInt(val)
@@ -1541,6 +1960,13 @@ proc main() =
       of "o", "out", "output": outPath = val
       of "install": install = true
       of "run": install = true; runIt = true
+      of "screenshot":
+        install = true
+        runIt = true
+        let p = val.rsplit(',', 1)
+        let secs = if p.len == 2: (try: parseInt(p[1].strip) except ValueError: -1) else: 4
+        if p[0].len == 0 or secs < 0: die "--screenshot:FILE.png[,SECONDS] (not " & val & ")"
+        shots.add (p[0], secs)
       of "nim": nimFlags.add val
       of "verbose", "v": verbose = true
       of "jobs": jobsAsked = (try: max(1, parseInt(val)) except ValueError: 0)
@@ -1664,6 +2090,34 @@ proc main() =
       continue
     javaDirs.add d
     echo "  a package's Java: ", d
+  # (a --java folder's own native libraries -- DIR/lib/<abi>/*.so, what its Java loads with
+  # System.loadLibrary: a decoder, say -- go in beside libmain.so)
+  for d in javaDirs:
+    for an in abiList:
+      for f in walkFiles(d / "lib" / an.strip / "*.so"):
+        let inZip = "lib/" & an.strip & "/" & f.extractFilename
+        if inZip == "lib/" & an.strip & "/libmain.so": die f & ": the app's own library has that name"
+        if libs.anyIt(it[0] == inZip): continue
+        libs.add (inZip, f)
+        echo "  a native library: ", f
+  # (Android libraries, --aar: unpacked; their native libraries and assets go in as they are)
+  var aars: seq[Aar]
+  var assets: seq[(string, string)]          ## (in the package, the file)
+  for p in aarPaths:
+    if dirExists(p):
+      for f in walkFiles(p / "*.aar"): aars.add openAar(f, work, id)
+    else: aars.add openAar(p, work, id)
+  for a in aars:
+    echo "  a library: ", a.name, (if a.pkg.len > 0: " (" & a.pkg & ")" else: "")
+    for an in abiList:
+      for f in walkFiles(a.dir / "jni" / an.strip / "*.so"):
+        let inZip = "lib/" & an.strip & "/" & f.extractFilename
+        if inZip == "lib/" & an.strip & "/libmain.so": die f & ": the app's own library has that name"
+        if not libs.anyIt(it[0] == inZip): libs.add (inZip, f)
+    if dirExists(a.dir / "assets"):
+      for f in walkDirRec(a.dir / "assets"):
+        let inZip = "assets/" & f.relativePath(a.dir / "assets").replace('\\', '/')
+        if not assets.anyIt(it[0] == inZip): assets.add (inZip, f)
   # (what the code uses asks for its permission when it is first used: the
   # manifest lists them, or Android refuses at once)
   if autoPermissions:
@@ -1678,6 +2132,9 @@ proc main() =
     permissions.add "android.permission.SYSTEM_ALERT_WINDOW"
 
   # 2. manifest, resources, icon
+  if iconBg.len > 0 and iconFg.len == 0: die "--icon-bg goes with --icon-fg (the icon's front layer)"
+  let res = ResOptions(widget: widget, adaptive: iconFg.len > 0, banner: bannerPath.len > 0,
+                       shortcuts: shortcuts.mapIt(it[0]))
   let orient = case orientation
     of "portrait": 7         # sensorPortrait
     of "landscape": 6        # sensorLandscape
@@ -1714,6 +2171,14 @@ proc main() =
           sAttr("name", 0x01010003, "android.intent.action.MAIN")]),
         XNode(name: "category", attrs: @[
           sAttr("name", 0x01010003, "android.intent.category.LAUNCHER")])])])
+  if tvApp:
+    # (a TV box's home row: the app offered there too, its banner its picture)
+    activity.kids[^1].kids.add XNode(name: "category", attrs: @[
+      sAttr("name", 0x01010003, "android.intent.category.LEANBACK_LAUNCHER")])
+  if shortcuts.len > 0:
+    activity.kids.add XNode(name: "meta-data", attrs: @[
+      sAttr("name", 0x01010003, "android.app.shortcuts"),
+      iAttr("resource", 0x01010025, resId(res, "xml", "shortcuts"), TRef)])
   if orient >= 0:
     activity.attrs.add iAttr("screenOrientation", 0x0101001e, orient)
   if shareTypes.len > 0:
@@ -1821,6 +2286,9 @@ proc main() =
         XNode(name: "meta-data", attrs: @[
           sAttr("name", 0x01010003, "android.appwidget.provider"),
           iAttr("resource", 0x01010025, WidgetInfoRes, TRef)])])
+  if tvApp:
+    app.attrs.add iAttr("banner", 0x010103f2,
+                        if res.banner: resId(res, "drawable", "banner") else: int(IconRes), TRef)
   if debuggable: app.attrs.add bAttr("debuggable", 0x0101000f, true)
   if cleartext: app.attrs.add bAttr("usesCleartextTraffic", 0x010104ec, true)
   var manifest = XNode(name: "manifest", attrs: @[
@@ -1857,6 +2325,7 @@ proc main() =
       features.add ["android.hardware.location", "android.hardware.location.gps",
                     "android.hardware.location.network"]
     else: discard
+  if tvApp: features.add ["android.software.leanback", "android.hardware.touchscreen"]
   for f in features.deduplicate:
     manifest.kids.add XNode(name: "uses-feature", attrs: @[sAttr("name", 0x01010003, f),
                                                            bAttr("required", 0x0101028e, false)])
@@ -1883,9 +2352,52 @@ proc main() =
                   except ValueError as e: die f & ": " & e.msg
     let n = manifest.mergeEntries(entries)
     echo "  ", f, ": ", n, " manifest entr", (if n == 1: "y" else: "ies")
-  let icon = if iconPath.len > 0: readFile(iconPath).toBytes else: iconPng(192)
-  if icon.len < 8 or icon[1] != byte('P') or icon[2] != byte('N'):
-    die "the icon must be a PNG file"
+  proc pngFile(path, what: string): Bytes =
+    result = try: readFile(path).toBytes except IOError: die "cannot read " & path
+    if result.len < 8 or result[1] != byte('P') or result[2] != byte('N'):
+      die what & " must be a PNG file: " & path
+  let icon = if iconPath.len > 0: pngFile(iconPath, "the icon") else: iconPng(192)
+  # (the files of the resources besides the icon: the adaptive icon's, the banner, the shortcuts)
+  var resFiles: seq[(string, Bytes)]
+  var resXml: seq[(string, XNode)]
+  if res.adaptive:
+    resFiles.add (IconFgPath, pngFile(iconFg, "--icon-fg"))
+    resFiles.add (IconBgPath,
+      if iconBg.len == 0: png(1, 1, [0xFFFFFFFF'u32])      # (white)
+      elif iconBg.startsWith("#") and iconBg.len == 7:
+        let c = try: uint32(parseHexInt(iconBg[1 .. ^1])) except ValueError: die "--icon-bg:" & iconBg
+        png(1, 1, [0xFF000000'u32 or c])
+      else: pngFile(iconBg, "--icon-bg"))
+    resXml.add (AdaptiveIcon, adaptiveIconXml(res))
+  if res.banner: resFiles.add (BannerPath, pngFile(bannerPath, "--banner"))
+  if shortcuts.len > 0: resXml.add (ShortcutsXml, shortcutsXml(res, id, shortcuts.mapIt(it[1])))
+  if widget:
+    resXml.add (WidgetLayout, widgetLayout())
+    resXml.add (WidgetInfo, widgetInfo())
+  # the libraries' (--aar): their resources linked with the app's, their manifests' entries in
+  # the app's, their classes as dex
+  var linked: AarLinked
+  if aars.len > 0:
+    let jar = androidJar()
+    if aars.anyIt(it.hasRes or it.inManifest.len > 0 or it.inApp.len > 0):
+      let aapt2 = sdkTool("RETRO_AAPT2", ["aapt2"], "build-tools")
+      if aapt2.len == 0: die "--aar needs aapt2 (the Android SDK's build-tools; or $RETRO_AAPT2)"
+      if jar.len == 0:
+        die "--aar needs a platform's android.jar ($ANDROID_HOME/platforms/android-NN; or $RETRO_ANDROID_JAR)"
+      linked = linkAars(aars, res, id, minSdk, targetSdk, resFiles, resXml, icon, work, aapt2, jar, false)
+      var entries: seq[XNode]
+      for k in linked.manifest.kids:
+        if k.name == "application": entries.add k.kids
+        elif k.name != "uses-sdk": entries.add k
+      let n = manifest.mergeEntries(entries)
+      echo "  the libraries' manifests: ", n, " entr", (if n == 1: "y" else: "ies")
+      if aab:
+        let pb = linkAars(aars, res, id, minSdk, targetSdk, resFiles, resXml, icon, work, aapt2, jar, true)
+        linked.resources = pb.resources
+        linked.files = pb.files
+    let more = aarDex(aars, linked.rDir, work, jar, minSdk)
+    dexes.add more
+    echo "  the libraries' classes: ", more.len, " dex file", (if more.len == 1: "" else: "s")
 
   if aab:
     # 3. the bundle: Google Play makes the APKs of it (bundletool's layout,
@@ -1900,13 +2412,17 @@ proc main() =
                except IOError: die "cannot read the certificate " & certDer
     var files = @[("BundleConfig.pb", bundleConfig().toStr),
                   ("base/manifest/AndroidManifest.xml", protoXml(manifest).toStr),
-                  ("base/resources.pb", protoResources(id, widget).toStr),
+                  ("base/resources.pb",
+                   if linked.resources.len > 0: linked.resources else: protoResources(id, res).toStr),
                   ("base/dex/classes.dex", classesDex)]
     for i, dex in dexes: files.add ("base/dex/classes" & $(i + 2) & ".dex", dex)
-    files.add ("base/" & IconPath, icon.toStr)
-    if widget:
-      files.add ("base/" & WidgetLayout, protoXml(widgetLayout()).toStr)
-      files.add ("base/" & WidgetInfo, protoXml(widgetInfo()).toStr)
+    if linked.resources.len > 0:
+      for (path, data) in linked.files: files.add ("base/" & path, data)
+    else:
+      files.add ("base/" & IconPath, icon.toStr)
+      for (path, data) in resFiles: files.add ("base/" & path, data.toStr)
+      for (path, x) in resXml: files.add ("base/" & path, protoXml(x).toStr)
+    for (inZip, path) in assets: files.add ("base/" & inZip, readFile(path))
     for (inZip, path) in libs: files.add ("base/" & inZip, readFile(path))
     let meta = try: jarSign(files, key, cert)
                except SignError as e: die "signing the bundle: " & e.msg
@@ -1925,11 +2441,15 @@ proc main() =
   z.addFile("AndroidManifest.xml", axml(manifest))
   z.addFile("classes.dex", classesDex.toBytes)
   for i, dex in dexes: z.addFile("classes" & $(i + 2) & ".dex", dex.toBytes)
-  z.addFile("resources.arsc", resourceTable(id, widget), compress = false)  # Android 11+
-  z.addFile(IconPath, icon, compress = false)
-  if widget:
-    z.addFile(WidgetLayout, axml(widgetLayout()))
-    z.addFile(WidgetInfo, axml(widgetInfo()))
+  if linked.resources.len > 0:
+    z.addFile("resources.arsc", linked.resources.toBytes, compress = false)  # Android 11+
+    for (path, data) in linked.files: z.addFile(path, data.toBytes, compress = not path.endsWith(".png"))
+  else:
+    z.addFile("resources.arsc", resourceTable(id, res), compress = false)  # Android 11+
+    z.addFile(IconPath, icon, compress = false)
+    for (path, data) in resFiles: z.addFile(path, data, compress = false)
+    for (path, x) in resXml: z.addFile(path, axml(x))
+  for (inZip, path) in assets: z.addFile(inZip, readFile(path).toBytes)
   for (inZip, path) in libs: z.addFile(inZip, readFile(path).toBytes, 16384)
 
   # 4. sign
@@ -1964,6 +2484,18 @@ proc main() =
       if runIt:
         run(quoteShellCommand([adb, "shell", "am", "start", "-n",
                                id & "/org.retro.RetroActivity"]), "starting it")
+        for (file, secs) in shots:
+          # (the device's screen as a PNG, straight from adb: nothing left on the device)
+          sleep(secs * 1000)
+          let p = startProcess(adb, args = ["exec-out", "screencap", "-p"], options = {})
+          let png = p.outputStream.readAll()
+          let code = p.waitForExit()
+          p.close()
+          if code != 0 or not png.startsWith("\x89PNG"):
+            echo "  no screenshot (adb exec-out screencap failed)"
+          else:
+            writeFile(file, png)
+            echo "  the screen: ", file
     elif inTermux():
       # Android's package installer asks the user; Termux hands the file over
       let opener = findExe("termux-open")

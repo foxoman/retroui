@@ -24,6 +24,8 @@ type
   Job = object
     kind: JobKind
     title, body, app, icon, tag: string
+    progress: float           # (0.99: -1 none)
+    ongoing, silent: bool
 
 var
   lock: Lock
@@ -187,9 +189,16 @@ when not defined(windows) and not defined(ios):
         let gd = findExe("gdbus")
         if gd.len > 0:
           let replaces = if j.tag.len > 0: w.ids.getOrDefault(j.tag, 0'u32) else: 0'u32
+          # (0.99: its hints -- no sound, kept, how far it is: the freedesktop ones, and "value",
+          # which GNOME's and KDE's draw as a bar)
+          var hints: seq[string]
+          if j.silent or j.progress >= 0: hints.add "'suppress-sound': <true>"
+          if j.ongoing: hints.add "'resident': <true>"
+          if j.progress >= 0: hints.add "'value': <int32 " & $int(clamp(j.progress, 0.0, 1.0) * 100) & ">"
+          let hv = if hints.len == 0: "@a{sv} {}" else: "{" & hints.join(", ") & "}"
           let args = " " & sq(gv(j.app)) & " " & sq("uint32 " & $replaces) & " " & sq(gv(j.icon)) &
-                     " " & sq(gv(j.title)) & " " & sq(gv(markup(j.body))) & " '@as []' '@a{sv} {}'" &
-                     " 'int32 -1'"
+                     " " & sq(gv(j.title)) & " " & sq(gv(markup(j.body))) & " '@as []' " & sq(hv) &
+                     " " & sq(if j.ongoing: "int32 0" else: "int32 -1")
           let (o, code) = gdbusCall(gd, "Notify", args)
           if code == 0:
             let id = idOf(o)
@@ -568,7 +577,10 @@ proc androidAllowed(nm: JObject): bool =
     return false
   javaCall(nm, "areNotificationsEnabled") != "false"
 
-proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArray[string] = []): bool =
+var aQuiet = false   # (the quiet channel made: progress, silent)
+
+proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArray[string] = [];
+                   progress = -1.0; ongoing = false; silent = false): bool =
   let nm = javaActivityObj("getSystemService", "notification")
   if nm.isNil: return false
   if not androidAllowed(nm):
@@ -582,7 +594,18 @@ proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArra
       discard javaCall(nm, "createNotificationChannel", ch)
       aChannel = javaError().len == 0
       javaRelease(ch)
-  let b = if modern: javaNew("android.app.Notification$Builder", jactivity(), ChannelId)
+  # (0.99: one that makes no sound -- a download going on, `silent` -- on a quiet channel of its
+  # own: on Android 8 and later a channel's importance is what sounds)
+  let quiet = silent or progress >= 0
+  if modern and quiet and not aQuiet:
+    let ch = javaNew("android.app.NotificationChannel", ChannelId & ".quiet", "Progress", 2)  # IMPORTANCE_LOW
+    if not ch.isNil:
+      discard javaCall(ch, "setShowBadge", false)
+      discard javaCall(nm, "createNotificationChannel", ch)
+      aQuiet = javaError().len == 0
+      javaRelease(ch)
+  let channel = if quiet: ChannelId & ".quiet" else: ChannelId
+  let b = if modern: javaNew("android.app.Notification$Builder", jactivity(), channel)
           else: javaNew("android.app.Notification$Builder", jactivity())
   if b.isNil:
     javaRelease(nm)
@@ -601,8 +624,12 @@ proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArra
       discard javaCall(style, "bigText", body)
       discard javaCall(b, "setStyle", style)
     javaRelease(style)
-  discard javaCall(b, "setAutoCancel", true)
-  if badge > 0: discard javaCall(b, "setNumber", badge)
+  discard javaCall(b, "setAutoCancel", not ongoing)
+  if ongoing: discard javaCall(b, "setOngoing", true)
+  if quiet: discard javaCall(b, "setOnlyAlertOnce", true)   # (an update makes no sound again)
+  if progress >= 0:
+    discard javaCall(b, "setProgress", 1000, int(clamp(progress, 0.0, 1.0) * 1000), false)
+  if badge > 0 and not quiet: discard javaCall(b, "setNumber", badge)
   var large = JObject(0)
   if icon.len > 0 and fileExists(icon):
     large = javaStaticObj("android.graphics.drawable.Icon", "createWithFilePath", icon)
@@ -768,7 +795,8 @@ proc notifyAvailable*(): bool =
       result = s != 2
 
 proc notify*(title, body: string; app = ""; icon = ""; tag = "";
-             actions: openArray[string] = []): bool {.discardable.} =
+             actions: openArray[string] = []; progress = -1.0; ongoing = false;
+             silent = false): bool {.discardable.} =
   ## A notification of the system (the bubble or banner outside the window):
   ## `title` ("New mail"), `body` (who and what), `app` (the app's name,
   ## where the system shows one), `icon` (a picture file: PNG on Android
@@ -779,6 +807,12 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## `notificationActions` says (the notification needs a `tag`; elsewhere
   ## they are left out). False when the system has none here (the app then
   ## shows a `toast`); it never waits for the system.
+  ##
+  ## 0.99: `progress` (0.0 .. 1.0; -1 none) a bar of how far something is -- a download --,
+  ## updated by calling again with the same `tag`, silently; `ongoing`: it stays until the app
+  ## takes it away (`clearNotification`), not swiped off; `silent`: no sound, no buzz. Android
+  ## draws all three; Linux gives the desktop their hints (GNOME and KDE draw the bar);
+  ## elsewhere the notification is shown without them.
   let t = cleanText(title, MaxTitle)
   let b = cleanText(body, MaxBody)
   if t.len == 0 and b.len == 0: return false
@@ -786,20 +820,22 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   else:
     when androidApp:
       if javaAvailable():
-        try: return androidNotify(t, b, icon, tag, badgeNow, actions)
+        try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent)
         except CatchableError: return false
     when defined(windows):
       if not windowsRoute() or stateNow() == 2: return false
     else:
       if not posixRoute() or stateNow() == 2: return false
-    submit(Job(kind: jkShow, title: t, body: b, app: cleanText(app, 60), icon: icon, tag: tag))
+    submit(Job(kind: jkShow, title: t, body: b, app: cleanText(app, 60), icon: icon, tag: tag,
+               progress: progress, ongoing: ongoing, silent: silent))
     true
 
 proc notificationActions*(): seq[tuple[tag, action: string]] =
   ## The buttons of the app's notifications pressed since it was last asked
   ## (`notify`'s `actions`), taken: the notification's tag and the button's
   ## text -- the home screen's widget's buttons too, with the tag "widget"
-  ## (retroui/system's `homeWidget`). The press opened the app (or brought
+  ## (retroui/system's `homeWidget`), and the shortcuts on the app's icon
+  ## with the tag "shortcut" and their action (`retroapk --shortcut`). The press opened the app (or brought
   ## it up); ask each frame, the first frames too. Empty elsewhere than in
   ## an Android app.
   when defined(ios): discard

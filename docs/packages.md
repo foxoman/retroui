@@ -166,6 +166,12 @@ It is hidden in a frame that does not draw it, and while a menu or a dialog is o
 above the kit's drawing), as `videoView`'s video is. On Android it does not take touches: the
 app's controls around it do.
 
+`glueView(key, r, under = true)` (0.99, Android) lays it under the app's drawing instead: what
+the app draws after it -- a player's controls, subtitles, a card -- is drawn on it, a menu or a
+dialog over it leaves it shown, and a press no control of the app takes there goes to the view,
+its moves and its end with it (`underView`). A SurfaceView of the package's own keeps its
+default order there (not `setZOrderMediaOverlay`): the app's picture is the one in front.
+
 ### Android: the package's dex
 
 A package's `retro_hello/src/android/` holds `classes.dex` -- what the APK gets -- and, if the package needs entries in

@@ -23,7 +23,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/math
+import std/[math, tables]
 import gfx, core, widgets, desktop, pixelicons
 
 type PageStack* = object
@@ -38,6 +38,64 @@ type PageStack* = object
   lastX, lastT: int
 
 const SlideMs = 220
+
+# ---- a picture on both pages: moved from one to the other (0.99) --------------------------------
+
+type SharedSpot = object
+  r: Rect                     # (where it was drawn last)
+  gen, at, frame: int         # (in which pages, when)
+  fromR: Rect                 # (moving: from here)
+  t0: int                     # (moving since; 0: still)
+
+var
+  sharedSpots: Table[string, SharedSpot]
+  pageGen = 0                 # (the pages shown changed: a push, a pop)
+
+proc pagesChanged*() =
+  ## The page shown changed (0.99): what `sharedRect` draws on both moves. `push`, `pop` and
+  ## `goHome` say it themselves; an app switching its pages its own way says it.
+  inc pageGen
+
+proc sharedRect*(key: string; r: Rect; ms = 360): Rect =
+  ## Where to draw the picture `key` -- a poster, a face -- this frame (0.99, a shared element):
+  ## drawn with the same key on the page before and on this one, it moves from where it was there
+  ## to `r` as the page opens, growing or shrinking on its way, and back as it closes. Where
+  ## nothing of that key was on the page before (or with less movement asked for): `r`.
+  ##
+  ## .. code-block:: nim
+  ##   # the list: each poster with its key
+  ##   drawBitmapCover(sharedRect("poster:" & $film.id, cell), film.poster)
+  ##   # the film's page: the same key, its place there
+  ##   drawBitmapCover(sharedRect("poster:" & $film.id, rect(x, y, 140, 210)), film.poster)
+  var s = sharedSpots.getOrDefault(key)
+  result = r
+  if s.frame > 0 and s.gen != pageGen and ui.now - s.at < 1000 and s.r != r and smoothScrolling:
+    s.fromR = s.r
+    s.t0 = max(1, ui.now)
+  if s.t0 != 0:
+    let d = ui.now - s.t0
+    if d >= ms or d < 0: s.t0 = 0
+    else:
+      let k = 1.0 - pow(1.0 - d / ms, 3)        # (fast, then slowing)
+      template mixed(a, b: int): int = a + int(round(float(b - a) * k))
+      result = rect(mixed(s.fromR.x, r.x), mixed(s.fromR.y, r.y), mixed(s.fromR.w, r.w),
+                    mixed(s.fromR.h, r.h))
+      wakeIn(16)
+  s.r = result
+  s.gen = pageGen
+  s.at = ui.now
+  s.frame = ui.frameNo
+  sharedSpots[key] = s
+  if sharedSpots.len > 400:
+    # (the spots not drawn for a while let go)
+    var old: seq[string]
+    for k, v in sharedSpots:
+      if ui.now - v.at > 5000: old.add k
+    for k in old: sharedSpots.del k
+
+proc sharedMoving*(key: string): bool =
+  ## The picture `key` is on its way from the page before (`sharedRect`).
+  sharedSpots.getOrDefault(key).t0 != 0
 
 proc initPages*(home: string): PageStack =
   ## A stack with its home page alone.
@@ -56,6 +114,7 @@ proc push*(p: var PageStack; name: string) =
   p.slide = 1
   p.t0 = ui.now
   ui.redraw = true
+  pagesChanged()
 
 proc pop*(p: var PageStack): bool {.discardable.} =
   ## Back to the page before (it slides in from the left); false at home.
@@ -64,6 +123,7 @@ proc pop*(p: var PageStack): bool {.discardable.} =
   p.slide = -1
   p.t0 = ui.now
   ui.redraw = true
+  pagesChanged()
   true
 
 proc goHome*(p: var PageStack) =
@@ -73,6 +133,7 @@ proc goHome*(p: var PageStack) =
     p.slide = -1
     p.t0 = ui.now
     ui.redraw = true
+    pagesChanged()
 
 proc pageOffset*(p: var PageStack; width: int): int =
   ## (how far the page shown is from its place now, sliding in: 0 once it

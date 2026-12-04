@@ -39,7 +39,7 @@ const
 type
   CmdKind = enum ckFill, ckDots, ckImage, ckSysText, ckLine, ckBitmap,
     ckVText, ckPath, ckPixIcon, ckAnts, ckTex, ckChecker, ckTurned,
-    ckBlur, ckMaskSave, ckMaskCut
+    ckBlur, ckMaskSave, ckMaskCut, ckHole
       ## (the last three read what is drawn before them: `backdropBlur`, `beginMask`)
   Cmd = object
     kind: CmdKind
@@ -87,14 +87,27 @@ type
                                ## Linux, Roboto or the maker's on Android; where it can't be read
                                ## (a web page) FreeSans. A letter it has not drawn from FreeSans
 
+  BitmapFormat* = enum
+    ## How a `Bitmap` keeps its pixels (0.99).
+    bfArgb32     ## 0xAARRGGBB a pixel in `px` (the default: what every tool of the kit reads)
+    bfRgb565     ## two bytes a pixel in `packed` (red 5 bits, green 6, blue 5, little-endian):
+                 ## an opaque photo -- a poster, a backdrop -- in half the memory
+    bfAlpha8     ## one byte a pixel in `packed`: how much of `ink` shows there -- a mask, a
+                 ## shade, a shadow -- in a quarter of the memory
+
   Bitmap* {.acyclic.} = ref object     # (no cycles: ORC never walks them, 0.97)
     ## A picture of any size (a photo, a thumbnail), 0xAARRGGBB per pixel.
     ## Drawn scaled at the screen's full resolution. Call `changed` after
     ## editing `px` (with the rectangle that changed, when it is a part:
-    ## only that part of the screen is drawn again).
+    ## only that part of the screen is drawn again). A bitmap of `bfRgb565` or `bfAlpha8`
+    ## keeps its pixels in `packed` instead: for drawing (`drawBitmap`, `drawBitmapCover`);
+    ## `toFormat(b, bfArgb32)` gives the kit's other tools one they read.
     w*, h*: int
     px*: seq[uint32]
     opaque*: bool        ## every pixel's alpha is 255 (drawn by copying)
+    format*: BitmapFormat   ## (0.99) bfArgb32: `px`; the others: `packed`
+    packed*: seq[byte]      ## (0.99) the pixels of bfRgb565 and bfAlpha8
+    ink*: uint32            ## (0.99) bfAlpha8's color, 0xRRGGBB (black by default)
     stamp: uint64        ## any change
     whole: uint64        ## the last change of all of it
     dirty: Rect          ## what changed since the screen last showed it
@@ -334,6 +347,12 @@ proc mirrorRect(r: var Rect) {.inline.} =
   if noMirror.len > 0: r.x += noMirror[^1]
   else: r.x = mirrorW - r.x - r.w
 
+proc onScreenRect*(r: Rect): Rect =
+  ## Where `r` of the layout is on the screen: the same, or across it in a right-to-left
+  ## interface (a system view laid where a control is: 0.99).
+  result = r
+  if mirrorW > 0: mirrorRect(result)
+
 proc mirrorCmd(c: var Cmd) =
   ## (a command drawn in the mirrored frame)
   case c.kind
@@ -384,7 +403,7 @@ proc mirrorCmd(c: var Cmd) =
           put(i + 4, m - at(i + 4))
     mirrorRect(c.r)
   else: mirrorRect(c.r)
-  if c.kind != ckFill and c.clip.w > 0: mirrorRect(c.clip)
+  if c.kind notin {ckFill, ckHole} and c.clip.w > 0: mirrorRect(c.clip)
 
 proc add(c: Cmd) =
   var c = c
@@ -633,6 +652,7 @@ proc polygon*(pts: openArray[(float, float)]; c: Color)
 proc fill*(r: Rect; c: Color) =
   ## A solid rectangle (see-through when the color's alpha is not 0 or
   ## 255: a selection's highlight over a picture).
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let rr = intersect(r, curClip)
   if rr.w > 0 and rr.h > 0:
     if c.a != 0 and c.a != 255:
@@ -640,6 +660,14 @@ proc fill*(r: Rect; c: Color) =
                ((rr.x + rr.w).float, (rr.y + rr.h).float), (rr.x.float, (rr.y + rr.h).float)], c)
     else:
       add Cmd(kind: ckFill, color: pack(c), r: rr)
+
+proc hole*(r: Rect) =
+  ## `r` made see-through: what is under the app's window shows there -- a video or a web page
+  ## put under the app's drawing (`videoView(under = true)`, `webView(under = true)` on Android),
+  ## the desktop under a clear window (`setTransparentWindow`). What is drawn after it is drawn
+  ## over it. In a window that is not clear, black (0.99).
+  let rr = intersect(r, curClip)
+  if rr.w > 0 and rr.h > 0: add Cmd(kind: ckHole, r: rr)
 
 proc fill*(x, y, w, h: int; c: Color) {.inline.} = fill(rect(x, y, w, h), c)
   ## A solid rectangle at `x`, `y`, `w` x `h`.
@@ -658,6 +686,7 @@ proc box*(r: Rect; c: Color; t = 1) =
 
 proc line*(x1, y1, x2, y2: int; c: Color) =
   ## A one-pixel line in any direction.
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let bb = rect(min(x1, x2), min(y1, y2), abs(x2 - x1) + 1, abs(y2 - y1) + 1)
   if intersect(bb, curClip).w > 0:
     add Cmd(kind: ckLine, color: pack(c), r: rect(x1, y1, x2, y2),
@@ -1306,6 +1335,7 @@ proc iconText(x, y: int; s: string; c: Color; st: TextStyle) =
 
 proc text*(x, y: int; s: string; c: Color; st: TextStyle) =
   ## Draw `s` in style `st`, the top-left corner of its line at `x`, `y`.
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   if s.len == 0: return
   if hasPixIcons(s):
     iconText(x, y, s, c, st)
@@ -1325,6 +1355,21 @@ proc text*(x, y: int; s: string; c: Color; st: TextStyle) =
   var th = 0xcbf29ce484222325'u64
   for ch in s: th = (th xor ord(ch).uint64) * 0x100000001B3'u64
   mixLast(th)
+
+proc textOutlined*(x, y: int; s: string; fill, outline: Color; st: TextStyle; width = 1) =
+  ## `s` in `fill` with an outline of `outline` round its letters, `width` logical pixels thick
+  ## (0.99): a caption on a picture, a place's large numeral. Hollow letters: `fill` the color
+  ## of what is under them; the outline alone: `withAlpha(fill, 0)`.
+  if s.len == 0: return
+  let w = max(1, width)
+  if outline.a != 1:
+    # (the letters drawn round their place, a pixel apart out to the outline's width: the
+    # outline is their union)
+    for dy in -w .. w:
+      for dx in -w .. w:
+        if (dx != 0 or dy != 0) and dx * dx + dy * dy <= w * w + w:
+          text(x + dx, y + dy, s, outline, st)
+  text(x, y, s, fill, st)
 
 proc text*(x, y: int; s: string; c: Color; bold = false; mag = 1) =
   ## Draw `s` with its top-left corner at `x`, `y` (transparent background).
@@ -1412,6 +1457,8 @@ const
   PathSmooth = 8'u8     ## (with PathRound: its corners a squircle's continuous curve)
   PathSoft = 16'u8      ## (with PathRound: its edge fading out over `mag` / 256 pixels: a shadow)
   PathHollow = 32'u8    ## (with PathSoft: none of it where it is whole -- what covers it is there)
+  PathFade = 64'u8      ## (with PathShaded: its alpha from `flags`' high byte at its top to `mag`'s
+                        ## high byte at its foot -- `color`'s own alpha unused -- 0.99)
 
 var headlessFrames* = false
   ## The window is kept in memory (`retroui/headless`): pictures made of it are not caught in
@@ -1425,7 +1472,7 @@ var smoothCorners* = false
   ## `smooth` itself.
 
 proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false;
-             soft = 0.0; hollow = false) =
+             soft = 0.0; hollow = false; fade = false) =
   ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
   ## `round` >= 0: the points are a rectangle with corners rounded that much -- and with
   ## `frameW` its outline that thick, or with `soft` its edge fading out over that many pixels --
@@ -1458,12 +1505,16 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
     pathArena.setLen(a)
     return
   # (a color's alpha, when it is not 0 or 255: the shape see-through)
-  let al = if c.a == 0 or c.a == 255: 0'u32 else: uint32(c.a)
-  var fl = 0'u8
+  let al = if c.a == 0 or c.a == 255 or fade: 0'u32 else: uint32(c.a)
+  var fl = 0'u16
   var mag = 0'i32
   if bottom.a != 0:
     fl = PathShaded
     mag = cast[int32](pack(bottom))
+    if fade:
+      # (its alphas: the top's in the flags' high byte, the foot's in `mag`'s)
+      fl = fl or PathFade or (uint16(c.a) shl 8)
+      mag = cast[int32](pack(bottom) or (uint32(if bottom.a == 1: 0'u8 else: bottom.a) shl 24))
   if round >= 0:
     fl = fl or PathRound
     if smooth: fl = fl or PathSmooth
@@ -1494,6 +1545,7 @@ proc closeContour() {.inline.} =
 
 proc polygon*(pts: openArray[(float, float)]; c: Color) =
   ## A filled polygon (any shape; where it crosses itself, it is filled).
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let a = beginPath()
   # (the arena made long enough once, the points written in)
   pathArena.setLen(a + 2 * pts.len + 2)
@@ -1542,6 +1594,7 @@ proc circlePoints(cx, cy, r: float; reverse = false) =
 
 proc disc*(cx, cy, r: float; c: Color) =
   ## A filled circle centered at `cx`, `cy`.
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   if r <= 0: return
   let a = beginPath()
   circlePoints(cx, cy, r)
@@ -1549,6 +1602,7 @@ proc disc*(cx, cy, r: float; c: Color) =
 
 proc ring*(cx, cy, r, width: float; c: Color) =
   ## A circle's outline, `width` thick, inside radius `r`.
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   if r <= 0 or width <= 0: return
   let a = beginPath()
   circlePoints(cx, cy, r)
@@ -1574,6 +1628,7 @@ proc discShaded*(cx, cy, r: float; top, bottom: Color) =
 
 proc thickLine*(x1, y1, x2, y2, width: float; c: Color) =
   ## A line `width` thick between two points (square ends).
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let dx = x2 - x1
   let dy = y2 - y1
   let l = sqrt(dx * dx + dy * dy)
@@ -1625,6 +1680,7 @@ proc roundPoints(x0, y0, x1, y1, rad: float; back = false; smooth = false) =
 
 proc roundRect*(r: Rect; radius: float; c: Color; smooth = smoothCorners) =
   ## A filled rectangle with rounded corners (`smooth`: a squircle's, `smoothCorners`).
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let rad = min(radius, min(r.w, r.h) / 2)
   if rad <= 0.5:
     fill(r, c)
@@ -1673,12 +1729,34 @@ proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color; smooth = smoot
   endPath(a, top, Color(r: bottom.r, g: bottom.g, b: bottom.b, a: 255), round = max(0.0, rad),
           smooth = smooth)
 
+proc gradientFill*(r: Rect; top, bottom: Color; radius = 0.0; smooth = smoothCorners) =
+  ## `r` filled from `top` at its top to `bottom` at its foot, their colors and their alphas
+  ## both between them (0.99): a picture fading into the page (`withAlpha(page, 0)` to `page`),
+  ## a shade under a caption. Its corners rounded `radius`. An alpha of 0 (`Color()`) is opaque,
+  ## as everywhere; `withAlpha(c, 0)` clear.
+  if r.w <= 0 or r.h <= 0: return
+  template alphaOf(c: Color): uint8 = (if c.a == 0: 255'u8 elif c.a == 1: 0'u8 else: c.a)
+  let a0 = alphaOf(top)
+  let a1 = alphaOf(bottom)
+  if a0 == 0 and a1 == 0: return
+  let rad = min(radius, min(r.w, r.h) / 2)
+  let a = beginPath()
+  if rad <= 0.5:
+    pt(float(r.x), float(r.y)); pt(float(r.x + r.w), float(r.y))
+    pt(float(r.x + r.w), float(r.y + r.h)); pt(float(r.x), float(r.y + r.h))
+    closeContour()
+  else: roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
+  endPath(a, Color(r: top.r, g: top.g, b: top.b, a: a0),
+          Color(r: bottom.r, g: bottom.g, b: bottom.b, a: max(1'u8, a1)), round = max(0.0, rad),
+          smooth = smooth, fade = true)
+
 proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false) =
   ## A shadow: a rectangle with rounded corners whose edge fades out over `blur` pixels -- half of
   ## them outside `r`, half inside --, drawn by spans as one shape: the soft shadow under a card,
   ## a menu, a lifted row, a glow round a chosen item, in one command where rings of fainter
   ## outlines took several (0.93). `hollow`: only its fading edge, none of it where it is whole
   ## -- under a surface that covers that, not drawn twice. `blur` under a pixel: `roundRect`.
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   if r.w <= 0 or r.h <= 0: return
   if blur < 1:
     roundRect(r, radius, c, smooth = false)
@@ -1691,6 +1769,7 @@ proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false) =
 proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners) =
   ## The outline of a rectangle with rounded corners, `width` thick, inside `r` (a hairline:
   ## 1) -- what is in it left as it is. `smooth`: a squircle's corners.
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let rad = min(radius, min(r.w, r.h) / 2)
   if r.w <= 0 or r.h <= 0: return
   let a = beginPath()
@@ -1705,6 +1784,7 @@ proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners
 proc pieSlice*(cx, cy, r, a0, a1: float; c: Color) =
   ## A slice of a disc from angle `a0` to `a1` (radians, clockwise from
   ## the right, as the screen's y grows down).
+  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   if r <= 0 or a1 <= a0: return
   let a = beginPath()
   pt(cx, cy)
@@ -1827,6 +1907,82 @@ proc pageReaderFor*(path: string): PageReader =
     for (x, r) in pageReaders:
       if x == e: return r
 
+proc pixelsReady*(b: Bitmap): bool {.inline.} =
+  ## `b` holds all its pixels, in its format.
+  b != nil and b.w > 0 and b.h > 0 and (case b.format
+    of bfArgb32: b.px.len >= b.w * b.h
+    of bfRgb565: b.packed.len >= 2 * b.w * b.h
+    of bfAlpha8: b.packed.len >= b.w * b.h)
+
+proc bitmapBytes*(b: Bitmap): int =
+  ## The memory `b`'s pixels take (0.99): 4, 2 or 1 bytes a pixel by its format.
+  if b == nil: 0
+  else: (case b.format
+    of bfArgb32: 4
+    of bfRgb565: 2
+    of bfAlpha8: 1) * b.w * b.h
+
+proc rgb565Of*(argb: uint32): uint16 {.inline.} =
+  ## A color as bfRgb565 keeps it (rounded to the nearest).
+  let r = (argb shr 16) and 255
+  let g = (argb shr 8) and 255
+  let bl = argb and 255
+  uint16(((r * 31 + 127) div 255) shl 11 or ((g * 63 + 127) div 255) shl 5 or ((bl * 31 + 127) div 255))
+
+proc argbOf565*(v: uint16): uint32 {.inline.} =
+  ## A bfRgb565 pixel as 0xFFRRGGBB.
+  let r = (uint32(v) shr 11) and 31
+  let g = (uint32(v) shr 5) and 63
+  let b = uint32(v) and 31
+  0xFF000000'u32 or ((r shl 3 or r shr 2) shl 16) or ((g shl 2 or g shr 4) shl 8) or (b shl 3 or b shr 2)
+
+proc pixelOf*(b: Bitmap; x, y: int): uint32 =
+  ## The pixel at `x`, `y` as 0xAARRGGBB, whatever `b`'s format (bfAlpha8: `ink` at that much
+  ## alpha, premultiplied as the kit's pictures are not -- straight); 0 outside.
+  if not b.pixelsReady or x < 0 or y < 0 or x >= b.w or y >= b.h: return 0
+  let i = y * b.w + x
+  case b.format
+  of bfArgb32: b.px[i]
+  of bfRgb565: argbOf565(uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8)
+  of bfAlpha8: (uint32(b.packed[i]) shl 24) or (b.ink and 0xFFFFFF'u32)
+
+proc packedBitmap*(w, h: int; format: BitmapFormat; ink = 0'u32): Bitmap =
+  ## A `w` x `h` bitmap of `format` (0.99): bfRgb565 black, bfAlpha8 clear (`ink` its color).
+  let stamp = uint64(atomicInc(bitmapStamps))
+  result = Bitmap(w: max(0, w), h: max(0, h), stamp: stamp, whole: stamp, format: format,
+                  ink: ink and 0xFFFFFF'u32)
+  case format
+  of bfArgb32: result.px = newSeq[uint32](result.w * result.h)
+  of bfRgb565:
+    result.packed = newSeq[byte](2 * result.w * result.h)
+    result.opaque = true
+  of bfAlpha8: result.packed = newSeq[byte](result.w * result.h)
+
+proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
+  ## `b` in another format (0.99): bfRgb565 keeps the colors (on black where `b` is see-through,
+  ## rounded to 5 and 6 bits), bfAlpha8 the alpha (`ink` its color), bfArgb32 all of it. `b` itself
+  ## when it is in that format already.
+  if b == nil or (b.format == format and (format != bfAlpha8 or ink == 0 or ink == b.ink)): return b
+  result = packedBitmap(b.w, b.h, format, if format == bfAlpha8 and ink == 0: b.ink else: ink)
+  if not b.pixelsReady: return
+  let n = b.w * b.h
+  case format
+  of bfArgb32:
+    for i in 0 ..< n: result.px[i] = b.pixelOf(i mod b.w, i div b.w)
+    result.opaque = b.format == bfRgb565
+  of bfRgb565:
+    for i in 0 ..< n:
+      var p = b.pixelOf(i mod b.w, i div b.w)
+      let a = p shr 24
+      if a < 255:                                   # (over black)
+        p = (((p shr 16 and 255) * a div 255) shl 16) or (((p shr 8 and 255) * a div 255) shl 8) or
+            ((p and 255) * a div 255)
+      let v = rgb565Of(p)
+      result.packed[2 * i] = byte(v and 255)
+      result.packed[2 * i + 1] = byte(v shr 8)
+  of bfAlpha8:
+    for i in 0 ..< n: result.packed[i] = byte(b.pixelOf(i mod b.w, i div b.w) shr 24)
+
 proc changed*(b: Bitmap) =
   ## Tell the screen that `b.px` changed.
   b.stamp = uint64(atomicInc(bitmapStamps))
@@ -1905,10 +2061,10 @@ proc drawBitmap*(r: Rect; b: Bitmap) =
   ## full resolution, so a photo stays sharp at any zoom. A big picture drawn
   ## at a quarter of its size or less, the same two frames running, is drawn
   ## from a copy made at that size (`smallCopyBudget`).
-  if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or r.w <= 0 or
-     r.h <= 0 or intersect(r, curClip).w == 0: return
+  if not b.pixelsReady or r.w <= 0 or r.h <= 0 or intersect(r, curClip).w == 0: return
   if b.stamp == 0: changed(b)
-  let small = smallCopyOf(b, r)
+  # shortcut: a packed picture (bfRgb565, bfAlpha8) is drawn small from itself -- no small copy
+  let small = if b.format == bfArgb32: smallCopyOf(b, r) else: nil
   if small != nil:
     frameBitmaps.add small
     add Cmd(kind: ckBitmap, r: r, clip: curClip, a: int32(frameBitmaps.high))
@@ -1921,6 +2077,17 @@ proc drawBitmap*(r: Rect; b: Bitmap) =
   # drawn again, see `present`)
   mixLast(b.whole xor (cast[uint64](b) shl 1))
   mix(frameHash, b.stamp)
+
+proc drawBitmapCover*(r: Rect; b: Bitmap) =
+  ## `b` filling `r` with its shape kept: as large as it must be to cover `r`, its middle in
+  ## `r`'s, what passes `r` cut off -- a poster in a card, a backdrop (0.99).
+  if not b.pixelsReady or r.w <= 0 or r.h <= 0: return
+  let k = max(r.w / b.w, r.h / b.h)
+  let w = max(1, int(ceil(b.w.float * k)))
+  let h = max(1, int(ceil(b.h.float * k)))
+  pushClip(r)
+  drawBitmap(rect(r.x + (r.w - w) div 2, r.y + (r.h - h) div 2, w, h), b)
+  popClip()
 
 proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alpha = 255;
                      smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32) =
@@ -2805,6 +2972,16 @@ proc shadeAt(c: Cmd; y: int): uint32 {.inline.} =
   let t = uint32(clamp(((y - y0) * 2 + 1) * 128 div h, 0, 256))
   mixPx(c.color and 0xFFFFFF'u32, cast[uint32](c.mag) and 0xFFFFFF'u32, t)
 
+proc fadeAt(c: Cmd; y: int): uint32 {.inline.} =
+  ## (a fading shape's alpha at device row `y`: between its top's and its foot's)
+  let s = max(1, pxScale)
+  let y0 = c.r.y * s
+  let h = max(1, c.r.h * s)
+  let t = uint32(clamp(((y - y0) * 2 + 1) * 128 div h, 0, 256))
+  let a0 = uint32(c.flags shr 8)
+  let a1 = cast[uint32](c.mag) shr 24
+  (a0 * (256 - t) + a1 * t + 128) shr 8
+
 proc blendRow(y, x, n: int; m: ptr UncheckedArray[uint8]; col: uint32) {.inline.} =
   ## (`n` pixels of row `y` from `x` mixed with `col` by the coverages `m`)
   if n <= 0: return
@@ -2824,13 +3001,19 @@ proc rasterRound(c: Cmd; clip: Rect) =
   ## skipped), its ends mixed in by their coverage -- not a coverage worked out for every pixel
   ## of it, as any shape's is.
   let g = roundGeom(c)
-  let al = c.color shr 24
+  let fade = (c.flags and PathFade) != 0
+  var al = c.color shr 24
   let xa = clip.x
   let xb = clip.x + clip.w
   if roundBuf.len < clip.w: roundBuf.setLen(clip.w)
   let buf = cast[ptr UncheckedArray[uint8]](addr roundBuf[0])
   for y in clip.y ..< clip.y + clip.h:
     let col = if (c.flags and PathShaded) != 0: c.shadeAt(y) else: c.color and 0xFFFFFF'u32
+    if fade:
+      # (its alpha at this row: between its top's and its foot's, 0.99)
+      let a = c.fadeAt(y)
+      if a == 0: continue
+      al = if a == 255: 0'u32 else: a
     let (a, b, mid0) = g.roundRow(y, xa, xb, buf)
     if al != 0:
       for x in xa ..< a: buf[x - xa] = uint8(uint32(buf[x - xa]) * al div 255)
@@ -2988,7 +3171,28 @@ proc rasterBitmap(c: Cmd) =
   let dw = c.r.w * s
   let dh = c.r.h * s
   let cl = intersect(devClip(c.clip), rect(dx, dy, dw, dh))
-  if cl.w <= 0 or cl.h <= 0 or b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
+  if cl.w <= 0 or cl.h <= 0 or not b.pixelsReady: return
+  if b.format != bfArgb32:
+    # (a packed picture, 0.99: each screen pixel's nearest, unpacked as it is drawn -- bfRgb565
+    # copied, bfAlpha8 its ink mixed in by its alpha)
+    let fp = fbPtr()
+    let pk = cast[ptr UncheckedArray[byte]](unsafeAddr b.packed[0])
+    bitmapCols.setLen(cl.w)
+    for i in 0 ..< cl.w: bitmapCols[i] = int32((cl.x + i - dx) * b.w div dw)
+    let ink = b.ink and 0xFFFFFF'u32
+    for y in cl.y ..< cl.y + cl.h:
+      let src = ((y - dy) * b.h div dh) * b.w
+      let row = y * fbW + cl.x
+      if b.format == bfRgb565:
+        for i in 0 ..< cl.w:
+          let k = 2 * (src + int(bitmapCols[i]))
+          fp[row + i] = argbOf565(uint16(pk[k]) or uint16(pk[k + 1]) shl 8)
+      else:
+        for i in 0 ..< cl.w:
+          let a = uint32(pk[src + int(bitmapCols[i])])
+          if a == 255: fp[row + i] = 0xFF000000'u32 or ink
+          elif a != 0: fp[row + i] = blend(fp[row + i], (a shl 24) or ink, a)
+    return
   let fp0 = fbPtr()
   if dw == b.w and dh == b.h and b.opaque:
     # one bitmap pixel to one screen pixel: rows copied (on a clear frame, opaque: a picture
@@ -3356,7 +3560,7 @@ proc rasterTurned(c: Cmd) =
 proc cmdBox(c: Cmd): Rect =
   ## The logical rectangle command `c` can touch.
   case c.kind
-  of ckFill: c.r
+  of ckFill, ckHole: c.r
   of ckPixIcon:
     intersect(rect(c.r.x - 2, c.r.y - c.r.h div 2, c.r.w + 4, c.r.h * 2), c.clip)
   of ckVText, ckSysText:
@@ -3396,6 +3600,19 @@ proc rasterCmd(c: Cmd): bool =
   of ckFill:
     rfill(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale,
           c.r.h * pxScale, c.color, bandClip)
+  of ckHole:
+    # (clear: 0, alpha too -- in a window that keeps no alpha, black)
+    let x0 = max(c.r.x * pxScale, bandClip.x)
+    let y0 = max(c.r.y * pxScale, bandClip.y)
+    let x1 = min((c.r.x + c.r.w) * pxScale, bandClip.x + bandClip.w)
+    let y1 = min((c.r.y + c.r.h) * pxScale, bandClip.y + bandClip.h)
+    if x1 > x0 and y1 > y0:
+      let p = fbPtr()
+      let v = if transparentFrame: 0'u32 else: 0xFF000000'u32
+      for yy in y0 ..< y1:
+        when kitSimd: fill32(addr p[yy * fbW + x0], x1 - x0, v)
+        else:
+          for xx in x0 ..< x1: p[yy * fbW + xx] = v
   of ckVText: rasterVText(c)
   of ckPath: rasterPath(c)
   of ckDots: rasterDots(c)
@@ -3450,12 +3667,12 @@ proc coverOf(c: Cmd): Rect =
   ## (the device pixels command `c` paints whole, each of them: a fill's, an opaque picture's;
   ## none for the others)
   case c.kind
-  of ckFill:
+  of ckFill, ckHole:
     let s = pxScale
     rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
   of ckBitmap:
     let b = unsafeAddr frameBitmaps[c.a]
-    if not b[].opaque or b[].w <= 0 or b[].h <= 0 or b[].px.len < b[].w * b[].h: return
+    if not b[].opaque or not b[].pixelsReady: return
     let s = pxScale
     intersect(devClip(c.clip), rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
   else: Rect()
@@ -3699,7 +3916,7 @@ proc drawRegion(d: Rect; band, item: int): bool =
     # (only what paints inside its own box is left out: a fill, a picture -- a text's glyphs or
     # a line's ends may reach past theirs)
     let kind = layers[l][i].kind
-    for q in 0 ..< (if kind in {ckFill, ckBitmap, ckChecker}: ncov else: 0):
+    for q in 0 ..< (if kind in {ckFill, ckHole, ckBitmap, ckChecker}: ncov else: 0):
       let cv = covers[q]
       if cv.x <= box.x and cv.y <= box.y and cv.x + cv.w >= box.x + box.w and cv.y + cv.h >= box.y + box.h:
         under = true

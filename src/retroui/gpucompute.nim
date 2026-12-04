@@ -21,7 +21,7 @@
 
 when not defined(wasm):
   import std/[strutils, locks]
-  import glapi
+  import glapi, vulkan
   import uirelays/eglload
 
   const
@@ -140,6 +140,9 @@ void main() {
     openLock: Lock                  # (EGL's library loaded by one thread at a time)
     computeOff* = false
       ## No GPU for numbers at all (a test, a comparison): `computeReady` false.
+    computeVulkan* = true
+      ## Vulkan's compute first where it is (0.99); false: the OpenGL ES way only (a test, a
+      ## comparison).
     computeNoFloats* {.threadvar.}: bool
       ## This thread's context made without float textures (the 8-bit way: a test). Before its first
       ## `computeReady`.
@@ -224,25 +227,44 @@ void main() {
     c.ok = true
     true
 
-  proc computeReady*(): bool =
-    ## This thread can work out numbers on the GPU (its context made the first time it asks).
-    if not here.tried: discard here.open()
-    here.ok and not computeOff
-
-  proc computeRenderer*(): string =
-    ## The GPU this thread's numbers are worked out on ("" without one).
-    if computeReady(): $cast[cstring](addr here.renderer[0]) else: ""
-
-  proc computeSoftware*(): bool =
-    ## The "GPU" is the processor drawing (llvmpipe, softpipe, SwiftShader...): slower than the CPU's
-    ## own vectors for numbers.
-    let r = computeRenderer().toLowerAscii
+  proc eglSoftware(): bool =
+    let r = ($cast[cstring](addr here.renderer[0])).toLowerAscii
     r.len > 0 and ("llvmpipe" in r or "softpipe" in r or "swiftshader" in r or "software" in r or
                    "swrast" in r)
 
+  proc useVulkan(): bool =
+    ## (0.99: Vulkan's compute first -- Windows, Linux, Android, macOS with MoltenVK; any thread --
+    ## unless it is the processor's and this thread has a GPU of OpenGL ES)
+    if computeOff or not computeVulkan or computeNoFloats or not vulkanReady(): return false
+    if not vulkanSoftware(): return true
+    if not here.tried: discard here.open()
+    not here.ok or eglSoftware()
+
+  proc computeReady*(): bool =
+    ## This thread can work out numbers on the GPU: Vulkan's device (0.99), else an OpenGL ES
+    ## context of the thread's own (made the first time it asks).
+    if computeOff: return false
+    if useVulkan(): return true
+    if not here.tried: discard here.open()
+    here.ok
+
+  proc computeRenderer*(): string =
+    ## The GPU this thread's numbers are worked out on ("" without one).
+    if useVulkan(): "Vulkan: " & vulkanDevice()
+    elif computeReady(): $cast[cstring](addr here.renderer[0])
+    else: ""
+
+  proc computeSoftware*(): bool =
+    ## The "GPU" is the processor drawing (llvmpipe, lavapipe, softpipe, SwiftShader...): slower than
+    ## the CPU's own vectors for numbers.
+    if useVulkan(): vulkanSoftware()
+    else: computeReady() and eglSoftware()
+
   proc computeMaxSide*(): int =
     ## The longest side of a matrix the GPU takes (0 without one).
-    if computeReady(): here.maxTex else: 0
+    if useVulkan(): 1 shl 20
+    elif computeReady(): here.maxTex
+    else: 0
 
   proc texOf(gl: GlTable; w, h: int; data: pointer): GLuint =
     gl.genTextures(1, addr result)
@@ -255,8 +277,9 @@ void main() {
     gl.texImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA), GLsizei(w), GLsizei(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
 
   proc computeFloats*(): bool =
-    ## This thread's GPU works on float textures (four floats a texel: quicker), else on 8-bit ones.
-    computeReady() and here.floats
+    ## This thread's GPU works on float textures (four floats a texel: quicker), else on 8-bit ones;
+    ## Vulkan's, on floats as they are.
+    useVulkan() or (computeReady() and here.floats)
 
   proc floatTex(gl: GlTable; w, h: int; data: pointer): GLuint =
     gl.genTextures(1, addr result)
@@ -357,7 +380,10 @@ void main() {
     ## here, a side longer than the GPU takes: `computeMaxSide`).
     result = @[]         # (a value at once: see tools/writecheck.py)
     if m <= 0 or n <= 0 or k <= 0 or a.len < m * k or b.len < k * n: return
-    if not computeReady(): return
+    if useVulkan():
+      result = vulkanMatmul(a, b, m, k, n)
+      if result.len > 0: return
+    if not computeReady() or not here.ok: return
     if here.floats:
       result = matmul4(a, b, m, k, n)
       return
@@ -435,6 +461,9 @@ when defined(wasm):
   var
     computeOff* = false
       ## No GPU for numbers at all (a test, a comparison): `computeReady` false.
+    computeVulkan* = true
+      ## Vulkan's compute first where it is (0.99); false: the OpenGL ES way only (a test, a
+      ## comparison).
     computeNoFloats* {.threadvar.}: bool
       ## (natively, the 8-bit way; a page's WebGPU always has floats)
     pageThread = -1

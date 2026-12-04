@@ -136,13 +136,73 @@ public class RetroDevice {
   }
 
   // ---- picture in picture ----
+  static volatile boolean autoPip;            // (0.99: into the small window as the user leaves)
+  static volatile int pipW = 16, pipH = 9;     // (its shape)
+  static volatile int pipChanges;             // (into it or out of it: how many times)
+  static volatile boolean pipNow;
+
+  /** (Android 8 and later: the small window's settings -- its shape, whether it is gone into by
+   *  itself as the user leaves, Android 12 and later) */
+  static Object pipParams() throws Exception {
+    Class<?> bc = Class.forName("android.app.PictureInPictureParams$Builder");
+    Object b = bc.getConstructor().newInstance();
+    Class<?> rc = Class.forName("android.util.Rational");
+    // (Android takes a shape between 1:2.39 and 2.39:1)
+    int w = Math.max(1, pipW), h = Math.max(1, pipH);
+    if (w * 100 > h * 239) w = h * 239 / 100;
+    if (h * 100 > w * 239) h = w * 239 / 100;
+    bc.getMethod("setAspectRatio", rc).invoke(b, rc.getConstructor(int.class, int.class).newInstance(w, h));
+    if (Build.VERSION.SDK_INT >= 31) bc.getMethod("setAutoEnterEnabled", boolean.class).invoke(b, autoPip);
+    return bc.getMethod("build").invoke(b);
+  }
+
+  static void enterNow(Activity a) {
+    try {
+      if (Build.VERSION.SDK_INT >= 26) {
+        Class<?> pc = Class.forName("android.app.PictureInPictureParams");
+        Activity.class.getMethod("enterPictureInPictureMode", pc).invoke(a, pipParams());
+      } else Activity.class.getMethod("enterPictureInPictureMode").invoke(a);
+    } catch (Throwable t) { }
+  }
+
   public static String enterPip(final Activity a) {
     if (Build.VERSION.SDK_INT < 24) return "0";
-    a.runOnUiThread(new Runnable() { public void run() {
-      try { Activity.class.getMethod("enterPictureInPictureMode").invoke(a); } catch (Throwable t) { }
-    }});
+    a.runOnUiThread(new Runnable() { public void run() { enterNow(a); }});
     return "1";
   }
+
+  /** on: the app goes into its small window by itself as the user leaves it (Home, another app),
+   *  w:h its shape. Android 12 and later do it themselves (smoothly); 8 to 11 when the activity
+   *  hears the user leave (`leaving`). */
+  public static String setAutoPip(final Activity a, String on, String w, String h) {
+    if (Build.VERSION.SDK_INT < 24) return "0";
+    autoPip = on.equals("1");
+    try { pipW = Integer.parseInt(w); pipH = Integer.parseInt(h); } catch (NumberFormatException e) { }
+    if (Build.VERSION.SDK_INT >= 26) {
+      a.runOnUiThread(new Runnable() { public void run() {
+        try {
+          Class<?> pc = Class.forName("android.app.PictureInPictureParams");
+          Activity.class.getMethod("setPictureInPictureParams", pc).invoke(a, pipParams());
+        } catch (Throwable t) { }
+      }});
+    }
+    return "1";
+  }
+
+  /** (RetroActivity: the user is leaving the app -- Home, the recent apps --, Android 8 to 11) */
+  static void leaving(Activity a) {
+    if (autoPip && Build.VERSION.SDK_INT >= 24 && Build.VERSION.SDK_INT < 31) enterNow(a);
+  }
+
+  /** (RetroActivity: into the small window, or out of it) */
+  static void pipChanged(boolean now) {
+    pipNow = now;
+    pipChanges++;
+  }
+
+  /** "changes\tnow": how many times it went into the small window or came out, and whether it is
+   *  in it */
+  public static String pipEvents() { return pipChanges + "\t" + (pipNow ? "1" : "0"); }
 
   public static String inPip(Activity a) {
     if (Build.VERSION.SDK_INT < 24) return "0";

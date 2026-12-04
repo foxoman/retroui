@@ -164,7 +164,7 @@ videoView(movie, height = 260)
 
 ```nim
 proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true;
-                key = ""; audio = false; speed = 1.0; title = ""): VideoEvent {.discardable.}
+                key = ""; audio = false; speed = 1.0; title = ""; under = false): VideoEvent {.discardable.}
 ```
 
 A video in the window, with play / pause, a position bar and the time
@@ -182,6 +182,12 @@ none it shows a button that opens the file in the system's player.
 the system's player plays it (Android's sounds, GStreamer, Media
 Foundation, AVFoundation, the browser). `title`: the name shown (and
 read by screen readers) instead of the file's.
+
+`under` (0.99): in an Android app the system's view goes under the app's drawing instead of
+over it -- what the app draws after `videoView` (its own buttons, Skip Intro, a card, the
+subtitles) is drawn on the picture, and a menu or a dialog over it leaves it playing; a
+press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
+and what is drawn after it is on it anyway.
 
 ```nim
 proc closeVideo*(key: string)

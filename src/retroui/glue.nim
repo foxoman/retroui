@@ -106,6 +106,7 @@ proc glueCall*(target, what: string; args: varargs[string]): string =
 
 type ViewState = object
   shown: bool
+  under: bool
   at: Rect
   drawn, tries: int
   dialog: Id
@@ -118,14 +119,20 @@ proc hideCoveredViews() =
   ## above the kit's drawing)
   let dlg = if ui.dialogTopNow != 0: ui.dialogTopNow else: ui.dialogTop
   for key, v in views.mpairs:
-    if v.shown and (v.drawn != ui.frameNo or ui.popup != 0 or (dlg != Id(0) and v.dialog != dlg)):
+    let covered = not v.under and (ui.popup != 0 or (dlg != Id(0) and v.dialog != dlg))
+    if v.shown and (v.drawn != ui.frameNo or covered):
       v.shown = false
       discard systemCall("glue.hide", key)
 
-proc glueView*(key: string; r: Rect) =
+proc glueView*(key: string; r: Rect; under = false) =
   ## The view the package's code gave as `key` shown over the window at `r` (this frame's
   ## layout), hidden when it is not drawn or a menu is over it. Android and a page; elsewhere a
   ## package draws its pictures itself (`drawBitmap`).
+  ##
+  ## `under` (0.99, Android): the view goes under the app's drawing instead -- what the app draws
+  ## after it (a player's controls, subtitles, a card) is drawn on it, a menu or a dialog over
+  ## it leaves it shown, and a press no control takes there goes to the view (`underView`). A
+  ## surface view of the package's own keeps its default order (not `setZOrderMediaOverlay`).
   when defined(android) or defined(wasm):
     if not viewHook:
       viewHook = true
@@ -133,11 +140,17 @@ proc glueView*(key: string; r: Rect) =
     var v = views.getOrDefault(key)
     v.drawn = ui.frameNo
     v.dialog = ui.curDialog
-    let dr = rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale)
-    let covered = ui.popup != 0 or ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0)
+    let sr = if under and defined(android): onScreenRect(r) else: r
+    let dr = rect(sr.x * pxScale, sr.y * pxScale, sr.w * pxScale, sr.h * pxScale)
+    let covered = not under and
+                  (ui.popup != 0 or ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0))
+    if under != v.under: v.shown = false            # (moved under the drawing, or back over it)
+    v.under = under
+    when defined(android):
+      if under: underView("glue:" & key, r)
     if not covered and (not v.shown or dr != v.at):
       v.shown = systemCall("glue.show", key & "\t" & $dr.x & "\t" & $dr.y & "\t" & $dr.w & "\t" &
-                           $dr.h) != "\0"
+                           $dr.h & (if under: "\tu" else: "")) != "\0"
       v.at = dr
       # (its code gives the view a moment after it is asked for -- Java on its main thread --:
       # asked again for some seconds)

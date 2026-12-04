@@ -24,6 +24,7 @@ public final class RetroGlue {
     FrameLayout box;
     WindowManager.LayoutParams lp;
     boolean added;
+    boolean under;                     // (under the app's picture: RetroUnder, 0.99)
   }
   private static final HashMap<String, Panel> panels = new HashMap<String, Panel>();
 
@@ -39,7 +40,8 @@ public final class RetroGlue {
   public static void view(final Activity a, final String key, final View view) {
     a.runOnUiThread(new Runnable() { public void run() {
       Panel p = panels.get(key);
-      if (p != null && p.added) a.getWindowManager().removeView(p.box);
+      if (p != null && p.under) RetroUnder.remove("glue:" + key);
+      else if (p != null && p.added) a.getWindowManager().removeView(p.box);
       p = new Panel();
       p.view = view;
       p.box = new FrameLayout(a);
@@ -59,7 +61,8 @@ public final class RetroGlue {
   public static void forget(final Activity a, final String key) {
     a.runOnUiThread(new Runnable() { public void run() {
       Panel p = panels.remove(key);
-      if (p != null && p.added) a.getWindowManager().removeView(p.box);
+      if (p != null && p.under) RetroUnder.remove("glue:" + key);
+      else if (p != null && p.added) a.getWindowManager().removeView(p.box);
     }});
   }
 
@@ -88,9 +91,24 @@ public final class RetroGlue {
     if (what.equals("show") && args.length >= 5) {
       final int x = Integer.parseInt(args[1]), y = Integer.parseInt(args[2]);
       final int w = Integer.parseInt(args[3]), h = Integer.parseInt(args[4]);
+      final boolean under = args.length > 5 && args[5].equals("u");
       a.runOnUiThread(new Runnable() { public void run() {
         Panel p = panels.get(key);
         if (p == null) return;
+        if (under) {
+          // (in the window's views, behind the app's picture: the app draws on it -- 0.99)
+          if (!p.under && p.added) {
+            a.getWindowManager().removeView(p.box);
+            p.added = false;
+          }
+          if (RetroUnder.place(a, "glue:" + key, p.box, x, y, w, h)) {
+            p.under = true;
+            return;
+          }
+        } else if (p.under) {
+          RetroUnder.remove("glue:" + key);
+          p.under = false;
+        }
         p.lp.x = x + RetroActivity.surfaceX;          // (the app's picture's place in the window)
         p.lp.y = y + RetroActivity.surfaceY;
         p.lp.width = Math.max(1, w);

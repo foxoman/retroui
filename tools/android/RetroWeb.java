@@ -66,6 +66,8 @@ public final class RetroWeb {
     WindowManager.LayoutParams lp;
     boolean added;
     boolean hidden;                    // added, but out of sight and out of the touches' way
+    boolean placedUnder;               // laid under the app's picture (RetroUnder, 0.99)
+    String key = "";
     String loaded = "";
     volatile String url = "", title = "";
     volatile int progress = 100;
@@ -332,6 +334,11 @@ public final class RetroWeb {
     return r;
   }
 
+  /** The pages asked under the app's picture ("web.under", 0.99). */
+  static final java.util.HashSet<String> underKeys = new java.util.HashSet<String>();
+  static final java.util.HashSet<String> autoplayKeys = new java.util.HashSet<String>();
+    // (0.99: the pages whose media play without a tap -- `webAutoplay`)
+
   /** The page with `key`, made the first time (on the UI thread). */
   static Web webOf(final Activity a, String key) {
     Web w;
@@ -340,6 +347,7 @@ public final class RetroWeb {
     watch(a);
     final Web nw = new Web();
     nw.act = a;
+    nw.key = key;
     synchronized (starts) { String st = starts.get(key); if (st != null) nw.start = st; }
     WebView v = new WebView(a);
     WebSettings s = v.getSettings();
@@ -493,7 +501,9 @@ public final class RetroWeb {
     w.view.getSettings().setAllowFileAccess(url.startsWith("file:") || url.startsWith("/"));
     // (the app's own page plays when the app says so -- YouTube's player started by Retro Music's
     // Play and Next, not a tap on the page; a website still waits for a tap before it plays sound)
-    w.view.getSettings().setMediaPlaybackRequiresUserGesture(!url.startsWith("html:"));
+    boolean auto;
+    synchronized (autoplayKeys) { auto = autoplayKeys.contains(w.key); }
+    w.view.getSettings().setMediaPlaybackRequiresUserGesture(!url.startsWith("html:") && !auto);
     if (url.startsWith("html:")) {
       // (from the app's address -- https:// and its package --: the Referer YouTube's player asks
       // for, else it says "Watch on YouTube" and plays nothing)
@@ -505,6 +515,11 @@ public final class RetroWeb {
   }
 
   static void remove(Web w) {
+    if (w.placedUnder) {
+      RetroUnder.remove("web:" + w.key);
+      w.placedUnder = false;
+      w.hidden = false;
+    }
     if (!w.added) return;
     try { w.act.getWindowManager().removeViewImmediate(w.root); } catch (Throwable t) { }
     w.added = false;
@@ -522,6 +537,15 @@ public final class RetroWeb {
    *  engine moved them after their window was gone.) No touch or key goes
    *  to it meanwhile. */
   static void hide(Web w) {
+    if (w.placedUnder) {
+      if (w.hidden) return;
+      w.hidden = true;
+      try {
+        w.view.clearFocus();
+        w.root.setVisibility(View.INVISIBLE);
+      } catch (Throwable t) { }
+      return;
+    }
     if (!w.added || w.hidden) return;
     w.hidden = true;
     try {
@@ -583,6 +607,20 @@ public final class RetroWeb {
       });
       return "";
     }
+    if (what.equals("autoplay")) {
+      // key, 1 or 0: its pages' media play without a tap from the next page loaded (0.99)
+      synchronized (autoplayKeys) {
+        if (a.length > 1 && a[1].equals("1")) autoplayKeys.add(key); else autoplayKeys.remove(key);
+      }
+      return "";
+    }
+    if (what.equals("under")) {
+      // key, 1 or 0: its page under the app's picture from its next show (0.99)
+      synchronized (underKeys) {
+        if (a.length > 1 && a[1].equals("1")) underKeys.add(key); else underKeys.remove(key);
+      }
+      return "";
+    }
     if (what.equals("show")) {
       if (a.length < 6) return null;
       final int x = Integer.parseInt(a[1]), y = Integer.parseInt(a[2]);
@@ -594,6 +632,30 @@ public final class RetroWeb {
         public void run() {
           try {
             Web wb = webOf(act, key);
+            boolean under;
+            synchronized (underKeys) { under = underKeys.contains(key); }
+            if (under) {
+              // (in the window's views, behind the app's picture: the app draws on the page, and
+              // the presses no control of the app takes are handed to it -- 0.99)
+              if (wb.added) {
+                try { act.getWindowManager().removeViewImmediate(wb.root); } catch (Throwable t) { }
+                wb.added = false;
+              }
+              boolean first = !wb.placedUnder;
+              if (RetroUnder.place(act, "web:" + key, wb.root, x, y, w, h)) {
+                wb.placedUnder = true;
+                if (first || wb.hidden) {
+                  wb.hidden = false;
+                  wb.root.setVisibility(View.VISIBLE);
+                  wb.view.onResume();
+                }
+                if (!url.equals(wb.loaded)) load(wb, url);
+                return;
+              }
+            } else if (wb.placedUnder) {
+              RetroUnder.remove("web:" + key);
+              wb.placedUnder = false;
+            }
             wb.lp.x = x + RetroActivity.surfaceX;     // (the app's picture's place in the window)
             wb.lp.y = y + RetroActivity.surfaceY;
             wb.lp.width = w;

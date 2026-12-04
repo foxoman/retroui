@@ -54,6 +54,8 @@ public class RetroMedia {
     FrameLayout box;
     WindowManager.LayoutParams lp;
     boolean added;
+    boolean under;                     // (under the app's picture: RetroUnder, 0.99)
+    String key;
     String path;
     volatile boolean playing, ended;
     volatile int pos, dur;
@@ -62,6 +64,10 @@ public class RetroMedia {
 
   static void dropVideo(Activity a, Video v) {
     try { v.view.stopPlayback(); } catch (Throwable t) { }
+    if (v.under) {
+      RetroUnder.remove("video:" + v.key);
+      v.added = false;
+    }
     if (v.added) {
       try { a.getWindowManager().removeViewImmediate(v.box); } catch (Throwable t) { }
       v.added = false;
@@ -1003,13 +1009,17 @@ public class RetroMedia {
           int x = Integer.parseInt(args[1]), y = Integer.parseInt(args[2]);
           int w = Integer.parseInt(args[3]), h = Integer.parseInt(args[4]);
           String path = args[5];
-          if (v == null || !path.equals(v.path)) {
+          boolean under = args.length > 8 && args[8].equals("u");
+          if (v == null || !path.equals(v.path) || v.under != under) {
             if (v != null) dropVideo(a, v);
             final Video nv = new Video();
             nv.path = path;
+            nv.key = key;
+            nv.under = under;
             nv.view = new VideoView(a);
-            // its picture over its panel, the panel black round it (the picture in its own shape)
-            nv.view.setZOrderMediaOverlay(true);
+            // its picture over its panel, the panel black round it (the picture in its own shape);
+            // under the app's picture: behind the window, in the hole the window's views leave
+            if (!under) nv.view.setZOrderMediaOverlay(true);
             nv.box = new FrameLayout(a);
             nv.box.setBackgroundColor(0xFF000000);
             nv.box.addView(nv.view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1040,6 +1050,12 @@ public class RetroMedia {
               v.playing = true;
             }
           }
+          if (v.under) {
+            // (in the window's views, behind the app's picture: the app draws on it)
+            if (RetroUnder.place(a, "video:" + v.key, v.box, x, y, w, h)) return;
+            v.under = false;                          // (the window's own surface: over it)
+            v.view.setZOrderMediaOverlay(true);
+          }
           v.lp.x = x + RetroActivity.surfaceX;        // (the app's picture's place in the window)
           v.lp.y = y + RetroActivity.surfaceY;
           v.lp.width = Math.max(1, w);
@@ -1055,7 +1071,7 @@ public class RetroMedia {
           if (what.equals("Hide")) {
             if (v.view.isPlaying()) v.view.pause();
             v.playing = false;
-            v.box.setVisibility(View.GONE);
+            v.box.setVisibility(View.GONE);           // (under the picture too: RetroUnder's view)
           } else if (what.equals("Play")) {
             v.ended = false;
             v.view.start();

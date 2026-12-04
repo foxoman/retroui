@@ -243,8 +243,10 @@ proc softLight*(): Color =
 # menus, dialogs and dropped lists of frosted glass, what is under them blurred: `frostedGlass`)
 
 proc withAlpha*(c: Color; a: int): Color {.inline.} =
-  ## `c` with alpha `a` (0..255): drawn see-through.
-  Color(r: c.r, g: c.g, b: c.b, a: uint8(clamp(a, 0, 255)))
+  ## `c` with alpha `a` (0..255): drawn see-through; 0 (or less): nothing drawn (0.99 -- an
+  ## alpha of 0 in a `Color` is opaque, as a color made without one is: what fades out to 0 no
+  ## longer comes back whole at its end).
+  Color(r: c.r, g: c.g, b: c.b, a: uint8(clamp(a, 1, 255)))
 
 proc glassHair*(): Color =
   ## The hairline round a surface of the Glass look.
@@ -1978,6 +1980,9 @@ var glassBand*: tuple[r: Rect; frame: int]
   ## drawn this `frame` over `r`: a plain panel starting under them runs on up under the glass,
   ## what scrolls up there showing through it blurred)
 
+var ownBand = -1
+  ## (the frame a bar of the app's own was laid over the content in: `barOver`)
+
 var
   glassUnders: seq[tuple[x, frame: int]]   # (the bars, by their left edge, something went under)
   glassEdges: tuple[frame: int; xs: seq[int]]   # (... whose hairline is drawn this frame)
@@ -2018,6 +2023,7 @@ proc glassBandAbove*(r: Rect): int =
   if glassBand.frame != ui.frameNo or r.y < b.y + b.h - Pad - 2 or r.y > b.y + b.h + Gap + Pad or
      r.x >= b.x + b.w or r.x + r.w <= b.x: return 0
   result = r.y - b.y
+  if ownBand == ui.frameNo: return           # (the app's own bar: its edge is its own)
   if glassEdges.frame != ui.frameNo: glassEdges = (ui.frameNo, @[])
   if b.x notin glassEdges.xs and glassUnder(b.x):
     # (something under the glass: a hairline at its foot, once, over the bars; the glass
@@ -2896,6 +2902,47 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
     if literal: text(x, y, line, c, bold)
     else: drawLabel(x, y, line, c, bold)
     y += FontH + reaches[i].below
+
+proc label*(s: string; size: float; bold = false; color = Color(); enabled = true) =
+  ## A label at `size` times the UI's text (0.99: 1.4 a large line, 0.85 a small one); as the
+  ## other `label` -- translated, wrapped in the room it has, each line from its own side.
+  if size == 1.0 or size <= 0:
+    label(s, bold, color, enabled)
+    return
+  let st = style(bold = bold, size = size)
+  let shown = tr(s)
+  let room = cellRoom()
+  var lines: seq[string]
+  for para in shown.split('\n'):
+    # (words to the line while they fit)
+    var line = ""
+    for word in para.split(' '):
+      let tryLine = if line.len == 0: word else: line & " " & word
+      if line.len > 0 and room > dp(40) and textWidth(tryLine, st) > room:
+        lines.add line
+        line = word
+      else: line = tryLine
+    lines.add line
+  var w = 0
+  for l in lines: w = max(w, textWidth(l, st))
+  let lh = lineHeight(st)
+  var reaches: seq[tuple[above, below: int]]
+  var h = 0
+  for l in lines:
+    reaches.add inkReach(l, st)
+    h += lh + reaches[^1].above + reaches[^1].below
+  let r = place(max(1, min(w, max(room, w))), h)
+  ui.lastId = 0
+  ui.lastRect = r
+  if accessOn:
+    accessLabelFor(shown)
+    accessNode(arLabel, shown, id = 0, r = r, states = offWhen(enabled))
+  let c = if not enabled: th.gray elif color.a == 0: th.text else: color
+  var y = r.y
+  for i, l in lines:
+    y += reaches[i].above
+    text(lineStart(r, textWidth(l, st), textIsRtl(l)), y, l, c, st)
+    y += lh + reaches[i].below
 
 proc wrapAscii(para: string; maxW: int; bold: bool; lines: var seq[string]) =
   ## (`wrapUncached` for a paragraph of plain ASCII: the same lines, each word measured once and
@@ -6991,6 +7038,29 @@ proc panelScrollTo*(y: int) =
 proc panelScrollY*(): int =
   ## Inside a `panel` (or `pane`): how far its content is scrolled, in pixels (0.97).
   if panelStack.len == 0: 0 else: state(panelStack[^1].id).scrollY
+
+proc panelScrollOf*(key: string): int =
+  ## How far the `panel` (or `pane`) of `key` is scrolled, in pixels -- read anywhere, before it
+  ## is drawn this frame too: a bar over it growing solid as the page goes up under it (0.99).
+  state(firstId(fnv(key, fnv("panel")))).scrollY
+
+template barOver*(area: Rect; body: untyped) =
+  ## The app's own bar at `area` -- where `place` put it, above the page -- drawn over the page's
+  ## content (0.99): a plain panel (`pane`, `beginPanel(plain = true)`, `pageView`) starting right
+  ## under it runs on up under it, what scrolls up showing through where the bar is see-through
+  ## (`withAlpha`, `gradientFill`); presses on the bar are its own, none go to what is under it.
+  ## `panelScrollOf` says how far the page under it has gone, to shade the bar by it.
+  block:
+    let barWas = layer()
+    setLayer(LayerDialog)
+    inputAs = LayerBase
+    body
+    inputAs = -1
+    setLayer(barWas)
+    ui.blockers.add area
+    glassBand.r = area
+    glassBand.frame = ui.frameNo
+    ownBand = ui.frameNo
 
 proc revealInPanel*(r: Rect; glide = true) =
   ## Inside a `panel` (or `pane`): scrolls it so that `r` (drawn this frame)

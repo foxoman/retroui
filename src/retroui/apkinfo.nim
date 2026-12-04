@@ -158,6 +158,15 @@ proc elements(x: string): seq[XElement] =
     else: discard
     at += size
 
+proc xmlElements*(x: string): seq[tuple[name: string; depth: int;
+    attrs: seq[tuple[name: string; resId: uint32; kind: uint8; data: uint32; str: string]]]] =
+  ## Every element of a binary XML file (an APK's AndroidManifest.xml), in order: its name, how
+  ## deep it is, its attributes -- their resource ids, values' kinds and data, text (0.99).
+  for e in elements(x):
+    var attrs: seq[tuple[name: string; resId: uint32; kind: uint8; data: uint32; str: string]]
+    for a in e.attrs: attrs.add (a.name, a.resId, a.kind, a.data, a.str)
+    result.add (e.name, e.depth, attrs)
+
 proc attr(e: XElement; id: uint32; name: string): XAttr =
   ## (by its resource id, else by its name: shrunk APKs drop the names)
   for a in e.attrs:
