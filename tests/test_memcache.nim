@@ -6,6 +6,7 @@
 import std/[os, strutils, times, random]
 import retroui, retroui/[memwatch, thumbcache]
 import harness
+import retroui/uirelays/services
 
 fakeDriver()
 startApp("memcache", W, H)
@@ -137,6 +138,17 @@ block longSession:
     most = max(most, c.pixelsKept)
   doAssert most <= 30 * 160 * 120 + 8 * 160 * 120, $most
   echo "long session: ok (most ", most div 1000, "k pixels)"
+
+block systemWarning:
+  # (0.97: a phone's own memory warning -- Android's onLowMemory, iOS's -- is very short at once)
+  var said = 2
+  systemRelays.memoryWarning = proc (): int =
+    result = said
+    said = 0
+  doAssert memoryPressure() == mpCritical, "the system's warning: very short"
+  doAssert memoryPressure() == mpCritical, "...for a while after it"
+  systemRelays.memoryWarning = nil
+  echo "system warning: ok"
 
 removeDir(root)
 echo "memory and cache tests passed"

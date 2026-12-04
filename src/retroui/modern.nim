@@ -76,7 +76,13 @@ proc skeletonFace(r: Rect; radius: float) =
     if a > 0 and x + k >= r.x and x + k < r.x + r.w:
       vline(x + k, r.y, r.h, withAlpha(th.window, a))
   popClip()
-  wakeInShown(r, 33)
+  wakeInShown(r, 33, "a placeholder shimmering")
+
+proc shimmer*(r: Rect; radius = -1.0) =
+  ## A gray placeholder in `r` where something is still coming, a band of light sweeping across
+  ## it (unless motion is reduced) -- frames asked for only while it is in view (0.97: what a
+  ## picture shows until it is decoded). `radius` -1: 6 design pixels.
+  skeletonFace(r, if radius < 0: float(dp(6)) else: radius)
 
 proc skeletonBlock*(w, h: int; round = false) =
   ## A gray placeholder `w` x `h` where content is still coming (0 `w`: the row's width), a light

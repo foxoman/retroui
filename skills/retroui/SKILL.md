@@ -746,6 +746,54 @@ The `GridEvent` fields: `selChanged`, `activated`, `sorted` (`sortColumn`,
 Rows on screen are the only ones `cell` is asked for, so a large table
 costs what its visible rows cost.
 
+**Long feeds, pictures, games, animation (0.97).** A list of thousands of rows of any height
+is a `feed` -- only the rows near the screen run, each measured once; never a plain loop over
+all of them in a `panel`. Pictures in it are `picture(src, w, h)` (decoded in the background at
+the size drawn, kept under `pictureBudget`), never `loadPicture` in the frame:
+
+```nim
+import retroui/[feed, picture]
+var news: Feed                                 # (a global: the feed's own state)
+for i in feed(posts.len, news):                # rowH = an estimate of a row's height
+  withId(posts[i].id):                         # (each row by its own key)
+    label posts[i].who, bold = true
+    paragraph posts[i].text
+    if posts[i].photo.len > 0: picture(posts[i].photo, h = 240)
+    if i mod 10 == 5: listVideo(posts[i].clip)  # (the one most in view plays)
+if news.refresh: reload()                      # (pulled down)
+if news.more: loadMore()                       # (near the end, once)
+news.loading = fetching                        # (its skeleton rows); news.error = "..."
+scrollTo(news, 0)                              # scrollBy, inserted(news, at, n), removed
+```
+
+`memo("summary", total, count): body` keeps a part that did not change (its code runs again when
+the inputs change). `animate(target, ease(200))` / `animate(target, springBouncy)` for a
+number, a `Color` or a `Rect`; `animateChanges(springSmooth): body` -- the controls in it glide
+when the layout moves them (wrap a list's rows in `withId(key)`); `keyframes([(0, 0.0), (300,
+-24.0), (600, 0.0)])`; `lottie(readLottie("a.json"), 200, 200)` (`retroui/lottie`). A game
+(`retroui/game`):
+
+```nim
+import retroui/game
+let sheet = spriteSheet(loadPicture("sprites.png"), 16, 16)   # (at the start, not in the frame)
+var hero = Sprite(x: 40, y: 120)              # frame, angle, flipX, tint, fade, depth, fixed
+app "Game", 960, 540:
+  gameScreen(320, 180)                        # the game's pixels, whole-pixel scaled
+  for step in gameSteps():                    # 60 a second: the logic here, not per frame
+    if held(KeyRight) or pad().right: hero.x += 1.5
+    if pressed(KeySpace) or padPressed(pbA): jump()
+  follow(hero.x, hero.y, worldW = 2000)       # (camera)
+  drawTiles(sheet, level)                     # TileLayer: tileLayer(cols, rows, 16)
+  drawSprites(sheet, [hero])                  # one batch; drawParticles(sparks)
+```
+
+`moveBy(level, box, dx, dy)` walks a box against solid tiles; `overlaps(a, b)`,
+`SpatialGrid` for many things; `Particles` (`burst`, `step`); `playSound(makeTone(880, 80))`.
+
+**Speed.** Run `python3 tools/bench.py --compare HEAD~1 --check` after a change to drawing.
+`RETRO_STRICT=1 ./app` names frames over 8 ms and files read in a frame. `retrokit fast app.nim
+--pgo` for the fastest build.
+
 ## 7. Files, settings and CSV
 
 - **Where to keep files:** `dataDir("myapp") / "people.csv"` -- a folder

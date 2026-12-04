@@ -138,7 +138,8 @@ every module is in `docs/api/` (open `docs/api/retro.html`).
 [The inspector and the driver](#the-inspector-and-the-driver) · [Business apps](#business-apps) ·
 [Charts](#charts) · [Reports, PDF and printing](#reports-pdf-and-printing) ·
 [Planning views](#planning-views) · [Desktop apps](#desktop-apps) ·
-[Files](#files) · [Maps](#maps) · [3D](#3d-view) · [Canvas](#canvas) · [Whiteboard](#whiteboard) ·
+[Files](#files) · [Maps](#maps) · [3D](#3d-view) · [Canvas](#canvas) ·
+[Feeds, games and animation](#feeds-games-and-animation) · [Whiteboard](#whiteboard) ·
 [What the computer is doing](#what-the-computer-is-doing) ·
 [Image editing](#image-editing) · [Web and HTML](#web-and-html) · [Sound and video](#sound-and-video) ·
 [Camera and microphone](#camera-and-microphone) · [More windows](#more-windows) ·
@@ -2386,6 +2387,59 @@ In a web page (`retrokit web --threads`) the connection is a WebSocket
 (RFC 7395) to the address the server's host-meta names (Prosody's
 `mod_websocket`, ejabberd's `ejabberd_http_ws`).
 
+## Feeds, games and animation
+
+**A feed** (`retroui/feed`, 0.97) is a list of thousands of rows of any height -- posts with
+photos, messages, a store's items -- where only the rows near the screen run: each row is
+measured once and kept, the one at the top of the screen stays put while rows above it change
+size (a photo coming in), and pull to refresh, more near the end, loading, empty and error states
+are part of it. **Pictures** for it (`retroui/picture`) come from a file or the web, are decoded in
+the background at the size they are drawn, kept under a budget, and dropped from the queue when
+scrolled past before their turn; the video most in view plays (`listVideo`):
+
+```nim
+import retroui, retroui/[feed, picture]
+var news: Feed
+app "News", 420, 800:
+  for i in feed(posts.len, news):
+    label posts[i].who, bold = true
+    paragraph posts[i].text
+    if posts[i].photo.len > 0: picture(posts[i].photo, h = 240)
+  if news.refresh: reload()
+  if news.more: loadMore()
+```
+
+`memo(key, inputs): body` keeps a part of the window that has not changed: its code does not
+run again until `inputs` do (or the pointer or a key is in it), and it is drawn from what it
+kept -- a dashboard's still half, a long form beside a spinner.
+
+**Games** (`retroui/game`) run in the window's frame like any other part of an app: a screen
+of the game's own pixels made as big as whole pixels allow, a fixed step whatever the display,
+the keyboard and game controllers on every system (XInput, Game Controller, evdev, Android's and
+the browser's), sprites from a sheet drawn in one batch, a camera, tile layers, collisions,
+particles and sounds. `examples/starcatch.nim` is a whole game:
+
+```nim
+import retroui, retroui/game
+let sheet = spriteSheet(loadPicture("hero.png"), 16, 16)
+var hero = Sprite(x: 40, y: 120)
+app "Runner", 960, 540:
+  gameScreen(320, 180, color(20, 24, 40))
+  for step in gameSteps():                  # 60 a second
+    if held(KeyRight) or pad().right: hero.x += 1.5
+    hero.frame = animFrame(0, 4, fps = 8)
+  follow(hero.x, hero.y, worldW = 2000)
+  drawSprites(sheet, [hero])
+```
+
+**Animations** (`retroui/motion`): `animate(target, how)` takes a number, a color or a box to
+where it is sent -- a spring (`springBouncy`) or a timed curve (`ease(300, cvBack)`);
+`animateChanges(how): body` makes every control in it glide when the layout moves it, as
+SwiftUI's `withAnimation` does; `keyframes([(0, 0.0), (300, -24.0), (600, 0.0)])` for a hop or a
+pulse. **Lottie** animations -- After Effects' through Bodymovin, LottieFiles' -- play with
+`lottie(readLottie("hello.json"), 240, 240)` (`retroui/lottie`), drawn crisp at any size. With
+less movement asked, each is at its end, or a still frame, at once.
+
 ## Whiteboard
 
 `retroui/board` is a whiteboard's document, in the manner of tldraw: pages
@@ -4099,11 +4153,27 @@ here.
 **Busy.** `python3 tools/bench.py` measures the kit at rest and busy --
 a list of 100,000 rows scrolling, 600 cells changing every frame, a
 document wrapped anew every frame, a page of type in 48 sizes and four
-faces -- and writes [docs/benchmarks.md](docs/benchmarks.md) (`--profile`:
-where each frame's time goes too). On a 2-core Xeon with no graphics card:
-a stripped program of 3.4 MB, its first frame 61 ms after it started, 11 MB
-of memory and 0.01 % of a core at rest, and 0.69 to 2.2 ms of the
-processor a frame.
+faces, a phone's page, a feed of 5,000 posts, a gallery of 10,000 photos,
+10,000 sprites, 500 springs, a spinner beside a still window with and
+without `memo` -- and writes [docs/benchmarks.md](docs/benchmarks.md)
+(`--profile`: where each frame's time goes too; `--compare REF`: against
+another commit). On a 2-core Xeon with no graphics card: a stripped program
+of 5.1 MB, its first frame 51 ms after it started, 14.5 MB of memory and
+0.01 % of a core at rest, and 0.14 to 1.2 ms of the processor a frame
+(10,000 sprites: 7 ms).
+
+**What 0.97 did for speed.** A scrolled view's pixels are moved instead of drawn again where
+that is cheaper on the machine; a big picture drawn small twice running is drawn from a copy at
+that size; pictures with soft edges are mixed eight pixels at a time (AVX2) -- bunnymark went
+from 11,900 to 22,500 sprites in a 60 Hz frame on the processor --; the caches of text keep the
+most recently used; a window of controls, a dashboard, a feed scrolling, a spinner and a game's
+sprites make no allocation in a frame; frames come with the display on Android, Windows and
+Wayland; fonts with PostScript outlines are made TrueType once and kept. `retrokit fast app.nim`
+builds with link-time optimization (`--pgo`: taught by a run of the app); `RETRO_STRICT=1` says
+which frames took over 8 ms and which read a file. The **Performance** workflow measures every
+push against the one before on Linux, Windows, macOS, Android and in Chromium, and fails one that
+makes a scene slower or bigger; `tools/benchnative.py` puts the same list in GTK 4, Qt 6, Win32,
+SwiftUI and Flutter beside the kit's (docs/benchmarks.md).
 
 **Where a frame's time goes.** `retroui/frameprof` is a frame profiler:
 `RETRO_TRACE=trace.json` (or `startTrace`) and every frame is written as a
@@ -4382,7 +4452,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_textcompose` | each paragraph its own format (kept when paragraphs are split and joined, an empty last one's, saved), the Paragraph Composer's even spaces, glyph scaling and letter spacing, Keep Lines Together, Keep with Next and Start Paragraph, Span Columns (the columns above balanced) and Split Column (right to left too: in the box, the first at the right), Balance Columns, Inset Spacing, Vertical Justification, nested styles (words, up to a letter) and GREP styles; nested line styles (repeated, a nested style over them); Roman Hanging Punctuation and Optical Margin Alignment (a quote out of the box's edge, a justified line out by its period, Ignore Optical Margin, a right-aligned line, saved); tab stops (left, centre, right, on a decimal point, past them every two ems, leaders, right to left and its decimals, a Right Indent Tab, saved) |
 | `test_hyperlinks` | hyperlinks kept with the text; text variables (the file's name, the date, a running header, a cross-reference in a document and across a book's pages, saved and read back; the Hijri date as Umm al-Qura has it, in English, in numbers, the Arabic date with the Levant's months, a date format of its own); the PDF's links to an address, a page and a destination, and its bookmarks under bookmarks |
 | `test_simd` | the four- and eight-lane kernels give the plain loops' pixels, with AVX2 and without: the mix over opaque pixels and over any pixels (masks, clipping, Blend If, opacity, fill; every separable mode), the tables' lookups and a CMYK proof exactly, resampling a flat color and keeping transparent colors out, Box Blur's means, a gaussian blur of a flat color |
-| `test_simdkit` | the kit's own kernels give the plain loops' very bytes, with AVX2 and without: the UI renderer's fills, blends, masks and opaque runs; JPEG's inverse DCT (big values left to the loop, a block of its DC alone), its colors and 4:2:0 upsampling; PNG's five filters and the sums that choose them, Adler-32 and CRC-32; the camera's YUYV and video's luma; a glyph's coverage mixed in 16-bit lanes, every coverage through no table and two, with SSE2 and the lanes of any other system; a see-through span's one coverage (the mask's values) |
+| `test_simdkit` | the kit's own kernels give the plain loops' very bytes, with AVX2 and without: the UI renderer's fills, blends, masks and opaque runs; JPEG's inverse DCT (big values left to the loop, a block of its DC alone), its colors and 4:2:0 upsampling; PNG's five filters and the sums that choose them, Adler-32 and CRC-32; the camera's YUYV and video's luma; a glyph's coverage mixed in 16-bit lanes, every coverage through no table and two, with SSE2 and the lanes of any other system; a see-through span's one coverage (the mask's values); a picture's row mixed in 16-bit lanes and eight at a time (0.97), a blur's last step |
 | `test_textchanges` | paragraph shading (the column's width or the text's) and borders, saved; conditional text (hidden, shown, under several conditions, saved, hidden as the document prints); track changes (typed and deleted, shown underlined and struck, accepted and rejected), notes on words |
 | `test_mathtype` | equations as TeX writes them: variables in italic, sub- and superscripts, fractions, roots (a cube root's index), sums and limits with what goes over and under them, Greek letters, brackets as tall as what they hold, words; a source that cannot be read told |
 | `test_flexlayout` | Flex Layout: rows and columns, reversed, justified, aligned and stretched, growing and shrinking, wrapping, gaps and padding, a box that hugs what it holds, saved |
@@ -4406,7 +4476,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_touchsizes` | `RETRO_TOUCH` and `RETRO_CONTROLS`: finger-sized controls on a tablet's screen when asked, desktop and automatic sizes |
 | `test_shm` | the frame drawn into memory shared with the X server and what the window then shows, with and without it (`RETRO_SURFACE=0`) |
 | `test_designer` | Retro Designer: every example app read and drawn, each of their controls deleted and the file still Nim, every control of the Widget Box dropped into one app that compiles, moves, groups, events, properties, renames, undo, the lock on the file; several controls chosen with a box (and Ctrl, Shift, Ctrl+A) and a property set, moved, grouped and deleted on all of them at once; `windowBox`, `inert`, `showMenu` |
-| `test_cff` | .otf fonts with PostScript outlines: each glyph drawn as the same TrueType font draws it, its advances, Arabic shaped the same, its faces named, a PDF made with it; what is not such a font refused |
+| `test_cff` | .otf fonts with PostScript outlines: each glyph drawn as the same TrueType font draws it, its advances, Arabic shaped the same, its faces named, a PDF made with it; what is not such a font refused; made TrueType once and kept on the disk, read back, made again when the kept one is damaged (0.97) |
 | `test_fontkinds` | the other kinds of font file against the fonts they were made from: WOFF, a Windows bitmap font (each size a face, on the pixel grid, sharp at its size), PostScript Type 1 (outlines and advances as FreeSerif's, an accented letter made of two), a symbol font typed as Windows types it, CFF2 at its default, variation sequences (cmap 14), an Arabic font of before Unicode; all of them listed from a font folder |
 | `test_commandhud` | the command search in a window with menus: its keys open it, every menu and submenu walked without being drawn, a few letters of each word find a command, Enter does it, the one done last first, a command that cannot be chosen now not done, Esc closes it |
 | `test_lorem` | placeholder text: as many paragraphs as asked, Lorem Ipsum, Arabic (no Latin letters, Arabic-Indic digits) or the two in turn, three to five sentences each, neighbours not alike, the same each time; a few words; cut at a sentence's end |
@@ -4435,6 +4505,20 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_androidaudit` | the Android audit's fixes (0.95, read from the sources): APKs made for Android 16 (API 36); Back as Android 16 sends it -- the activity's listener, a web page's window's and a video's full screen's -- given to the app as the key always came; a camera's cutout over the bars' margins; the kit's pointer for each cursor, a mouse's hover through the window's views; a release APK's start taking only its look's RETRO_ settings; notification and widget buttons taken only with the app's own key; Android's text at its 16 sp body |
 | `test_systemtext` | the system's text size (0.95): GNOME's, KDE's, Xfce's font settings read as points and as the kit's scale (11 pt 122 %, 10 pt 111 %), gsettings' answers with the font; the user's size kept as a step larger or smaller than the system's and followed with it, 0.94's sizes; Appearance's A back to the system's size, A+ ten larger |
 | `test_glue` | Retro packages (0.96): the marks a package's `retroGlue` leaves in an app's C, found once and only for the packages it imports; a post from another thread heard by `onGlue` between frames; `glueCall` answering "" on a desktop; `retrokit package new`; an app importing retro_exoplayer, retro_gauges and a new package -- their Java and script found --; the packages' designer modules; `dial` drawn with its zones and needle |
+| `test_lru` | the caches that keep the most recently used (0.97): found, added and dropped in the same time however many it keeps, the oldest used let go for a new one, a key kept once |
+| `test_feed` | `feed` (0.97): only the rows near the screen run, each measured once, the first on the screen kept in place while rows above change size, `scrollTo` and `scrollBy` (a fling kept), rows inserted and removed, more asked once near the end, pull to refresh, the loading, empty and error states |
+| `test_feedsizes` | a feed at a phone's, a tablet's and a desktop's sizes: nothing past its edge, rows a finger taps at least 44 points tall, a small control's press taken beside it, the states in the room there is |
+| `test_picture` | `picture` (0.97): JPEGs decoded at a half, a quarter and an eighth as the whole one made smaller, a photo cut to cover its cell, only the pictures near the screen decoded, each at its size, none decoded again scrolled back, those passed by dropped from the queue, the budget kept, a dark scheme's own; the video most in view plays |
+| `test_memo` | `memo` (0.97): a part not run again while a spinner turns beside it, the same pixels as its code draws, the control after it keeps its id, run again when its inputs change, a click inside it, a key; a spinner scrolled out of view asks for no frames, the inspector names one in view |
+| `test_idle` | every example of the guide drawn and left: none asks for frames at rest but those that show something moving |
+| `test_scrollmove` | a scrolled view's pixels moved instead of drawn again: the same pixels as drawn, a scroll bar and what is over it drawn, a band at each edge drawn |
+| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation |
+| `test_strict` | `RETRO_STRICT=1`: a slow frame named with where it was, a file read in a frame said |
+| `test_latency` | input to the screen: `inputToScreenMs`, a drag drawn ahead of the finger, a fling from where it shows |
+| `test_game` | `retroui/game` (0.97): the game's screen in whole pixels, sprites from a sheet's frames -- mirrored, tinted, faded, turned, by depth --, the camera, a point of the window in the game, 60 and 30 steps a second, none paused, an animation's frames, keys held and let go, a box landing on tiles and stopped by a wall, a grid of many things, particles |
+| `test_animate` | `animate` (a timed curve, a color's channels), `animateChanges` (a row added above: the one below gliding down; sorted again: each row by its id; less movement: at once), `keyframes` |
+| `test_lottie` | Lottie (0.97): a file read, its frames drawn -- keyframes linear, eased and held, a group's transform, an ellipse's stroke, a parent, a precomposition, a solid, a gradient, twice its size --; played in the layout, frames only while it plays, a still frame with less movement |
+| `test_speedapp` | the speed example as a design: nothing past the edge at four widths, no sideways scroll, its text 4.5 to 1 in light and dark, no frames at rest, frames scrolling by itself |
 | `test_winimports` | Windows programs that do not look like malware (0.96.1): the kit's Windows functions declared with `winapi`, in the import table, none looked up by name in the sources; an app's C for Windows without the thread-taking calls (`-d:retroHangStacks` has them) or GetAsyncKeyState; 32-bit Windows' `dynlib`; with MinGW, hello.exe read by `tools/winimports.py --check` |
 | `test_player` | the Retro Player (0.96): an app built for it (`retrokit web --player`) run in its window on wasm3 -- its picture drawn in the kit's fonts, clicks and typing handed to it, its files written in its own home, an import the Player has no answer for answered 0 |
 | `test_phoneparts` | the phone's newer parts in every look: round buttons (a click, Space, disabled; Gloss's green inside a white ring), the index down a list (the letter under the finger, dragged past its foot, -1 let go), bubbles (the other's gray on the left, yours pale blue on the right), the clock (its red second hand, the hour hand at three), app icons (a click, Enter, the badge), the textures (their colors, the same grain each frame); Gloss's colors (iOS 6's own in Gloss Light, green in a green scheme) and the window plain by default, its pinstripes when asked for; a row in a row after one that took the line, side by side on the next; `vslider` dragged past its top and its keys, `ratingStars` (a tap, the same again, the keys, a digit), `editRow` (the minus alone deletes nothing, then Delete; a grip dragged two rows down; Alt+Down), `coverFlow` (the middle one tapped, Right, a tap at a side, a drag, End); the About box at touch sizes in Gloss and Glass a phone's page (Website, Copy Info putting its facts on the clipboard), in Classic the desktop's; a settings row's page of choices in a dialog drawn over it (the dialog's rows not through it, one tapped chosen); a page's status bar the bar's color, darker; Glass's modern glass effect -- the tab bar floating over the content, which runs to the foot, scrolls its end out from under it and shows through it blurred, takes no tap under it; without it, the band; Glass effect in Appearance, kept with the look; a page its panel fills not scrolling for the capsule; the navigation bar of glass, a panel scrolled up under it seen through it blurred, no tap reaching it there, its Back still tapped |
@@ -4478,6 +4562,8 @@ it is and how to run it.
 | `examples/charts.nim` | Chart Viewer: open a CSV, pick a chart, save a PNG |
 | `examples/invoice.nim` | an invoice from an HTML template: preview, PDF, print |
 | `examples/native.nim` | calling the system's own APIs on each platform |
+| `examples/speed.nim` | Retro Speed: a feed of 5,000 posts with photos and a gallery of 10,000, with its start, frames a second and memory over them |
+| `examples/starcatch.nim` | Star Catch: a small game with `retroui/game` -- sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
 | `examples/photo.nim` | Retro Atelier 5: an image editor of 1994 that also lays out books and magazines, laid out as today's image editors -- layers and groups, Smart Objects, 62 tools, filters, Neural Filters, PDF for print, Arabic type, panoramas, raw photos |
 | `examples/magazine.nim` | a three-page magazine made with Retro Atelier's engine, tool by tool, saved as .rpd and PDF |
 | `examples/book.nim` | a small Arabic book made with the layout engine (`retroui/photobook`): bound on the right, facing pages, a title page of its own margins, its title justified with kashidas, masters with a running head under a paragraph rule and page numbers, a story through as many pages as it needs, round a picture, with footnotes, a sorted table; saved as .rpb, PDF and pictures of its spreads |

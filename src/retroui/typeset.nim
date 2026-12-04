@@ -21,7 +21,7 @@
 ## GSUB, its marks where GPOS puts them.
 
 import std/[tables, unicode, locks, algorithm]
-import ttf, arabicdata, unpacking, otshape
+import ttf, arabicdata, unpacking, otshape, lru
 
 type
   FaceId* = enum
@@ -139,7 +139,8 @@ var
   faux: array[FaceId, tuple[bold, italic: bool]]  # ... made bold or slanted from it
   asciiAdv: array[FaceId, array[128, float32]]
   asciiKern: array[FaceId, seq[float32]]   ## 96 x 96 pairs of 32..127, in ems
-  runCache, rtlCache: array[FaceId, Table[string, Run]]
+  runCache, rtlCache: array[FaceId, LruCache[string, Run]]
+    ## (the lines shaped, the 4,096 used most recently of each face: 0.97)
   joinsArabic: array[FaceId, int8]          # the face has Arabic's joined forms: 1 yes, 0 no, -1 not known
   chains: array[FaceId, seq[FaceId]]        # the faces characters are looked for in (`chainOf`)
   boldExtra: array[FaceId, float32]         # a faux bold's extra advance, in ems
@@ -585,7 +586,7 @@ proc scanText(cps: openArray[int]): tuple[arabic, rtl, bidi: bool] =
     else: discard
 
 var rtlInterface = false   # (`setRtlInterface`)
-var visualCache: Table[string, seq[tuple[cp: int; rtl: bool]]]
+var visualCache = initLru[string, seq[tuple[cp: int; rtl: bool]]](2048)
 
 proc textIsRtl*(s: string): bool =
   ## Whether `s` reads right to left: its first letter is Arabic or Hebrew
@@ -1119,8 +1120,8 @@ proc visualCodepoints*(s: string): seq[tuple[cp: int; rtl: bool]] =
   ## invisible controls left out -- for drawing with a font of one's own (a
   ## bitmap font, a system's text call that does no shaping). `rtl`:
   ## the character is in a right-to-left run (its marks come before it).
-  visualCache.withValue(s, v):
-    return v[]
+  let kept = visualCache.lookup(s)
+  if kept != nil: return kept[]
   var cps: seq[int]
   for r in s.runes: cps.add int(r)
   let sc = scanText(cps)
@@ -1140,8 +1141,7 @@ proc visualCodepoints*(s: string): seq[tuple[cp: int; rtl: bool]] =
     let odd = levels.len > 0 and (levels[li] and 1) == 1
     if odd: cp = mirror(cp)
     result.add (cp, odd)
-  if visualCache.len > 2000: visualCache.clear()
-  visualCache[s] = result
+  discard visualCache.put(s, result)
 
 # ---- runs ---------------------------------------------------------------------------------
 
@@ -1513,16 +1513,22 @@ proc plainLetters*(s: string): string =
     let t = back.getOrDefault(int(r), "")
     if t.len > 0: result.add t else: result.add r
 
+var shapesDone = 0
+
+proc shapesMade*(): int = shapesDone
+  ## How many lines were shaped (not found among those kept) since the program started (0.97):
+  ## a frame that shapes none found every line it drew kept.
+
 proc shapeCached*(s: string; base = fSans; rtl = -1): ptr Run =
   ## `shape`, the run kept in the cache itself rather than a copy of it --
   ## for reading at once (its width, its glyphs): it stays valid only until
   ## the next string is shaped. `rtl` 1 or -1 (0 is never kept: see `shape`).
   let cache = if rtl == 1: addr rtlCache[base] else: addr runCache[base]
-  if cache[].len > 4000: cache[].clear()
-  cache[].withValue(s, r):
-    return r
-  cache[][s] = build(s, base, rtl)
-  addr cache[][s]
+  if cache[].capacity == 0: cache[] = initLru[string, Run](4096)
+  let kept = cache[].lookup(s)
+  if kept != nil: return kept
+  inc shapesDone
+  cache[].put(s, build(s, base, rtl))
 
 proc shape*(s: string; base = fSans; rtl = -1): Run =
   ## The glyphs of `s` (one line) in `base`'s style; `rtl` 1 makes it a

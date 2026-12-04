@@ -448,7 +448,14 @@ makes them so on touch screens).
 - Long lists have an index down their side (`indexBar`) and a search bar.
 - While rows load: placeholders where they will be (`skeletonRows`); the old rows stay while new
   ones come. Nothing there: say so, and what to do (`emptyState`).
-- Rows of one height in a plain list; changes to it animate (`staggered`, `presence`).
+- Rows of one height in a plain list; changes to it animate (`staggered`, `presence`,
+  `animateChanges`).
+- **A feed** -- posts, messages, a store's items, rows of any height -- is a `feed` (0.97): rows a
+  finger taps at least 44 points tall, the row at the top kept in place while photos come in
+  above it, pull to refresh, more near the end, its loading, empty and error states; photos with
+  `picture` (a shimmer while each comes), the video most in view playing (`listVideo`). Checked
+  as `examples/speed.nim` is: nothing past the edge at a small phone's width, its text 4.5 to 1,
+  no frames asked at rest.
 
 ## Modal views
 

@@ -77,6 +77,25 @@ block inAPdf:
   check sub.len > 100 and parseFace(sub, loose = true).numGlyphs == b.numGlyphs,
         "cut down for a PDF as a TrueType font is (" & $sub.len & " bytes)"
 
+block keptOnDisk:
+  # (0.97: made TrueType once, kept in `fontCacheDir`; the next start reads it back)
+  let dir = getTempDir() / "retro-cff-kept"
+  removeDir(dir)
+  fontCacheDir = dir
+  let first = parseFace(otfData)
+  var kept: seq[string]
+  for f in walkFiles(dir / "*.ttf"): kept.add f
+  check kept.len == 1, "made once, kept on disk: " & $kept.len & " file"
+  writeFile(kept[0], readFile(kept[0])[0 .. ^1])
+  let again = parseFace(otfData)
+  check again.numGlyphs == first.numGlyphs and again.family == first.family and
+        again.render(b.glyphOf(0x0628), 32, hint = false).w == first.render(b.glyphOf(0x0628), 32, hint = false).w,
+        "read back the next time: the same font"
+  writeFile(kept[0], "broken")
+  check parseFace(otfData).numGlyphs == first.numGlyphs, "a damaged kept one: made again"
+  fontCacheDir = ""
+  removeDir(dir)
+
 if failures > 0:
   echo "test_cff: ", failures, " failed"
   quit(1)

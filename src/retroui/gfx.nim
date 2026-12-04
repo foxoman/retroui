@@ -6,7 +6,7 @@
 ## same pixels on every platform, nothing drawn or sent when nothing
 ## changed.
 
-import std/[tables, math, strutils, algorithm, hashes]
+import std/[tables, math, strutils, algorithm, hashes, monotimes, times]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/os import getEnv, fileExists, removeFile, createDir, parentDir
@@ -18,7 +18,7 @@ when (defined(gcc) or defined(clang)) and not defined(retroSizeOnly):
   {.localPassC: "-O3".}
 from std/strutils import toLowerAscii, contains
 import uirelays/[coords, screen]
-import ttf, typeset, raster, parallel, simdkit, frameprof
+import ttf, typeset, raster, parallel, simdkit, frameprof, lru
 
 proc hashF*(x: float): Hash {.inline.} =
   ## A float's hash from all its bits. (Nim's `hash(float)` keeps only the
@@ -52,6 +52,7 @@ type
     r: Rect               ## fill rect, text origin, dots rect, image dst
     clip: Rect
     a, b: int32           ## text: arena range -- image: pixel offset, width
+    ch: uint64            ## what it draws besides where (`mixLast`): text, pixels (0.97)
 
   Icon* = object
     ## A small picture, 0xAARRGGBB per pixel; alpha 0 is transparent. Or,
@@ -86,7 +87,7 @@ type
                                ## Linux, Roboto or the maker's on Android; where it can't be read
                                ## (a web page) FreeSans. A letter it has not drawn from FreeSans
 
-  Bitmap* = ref object
+  Bitmap* {.acyclic.} = ref object     # (no cycles: ORC never walks them, 0.97)
     ## A picture of any size (a photo, a thumbnail), 0xAARRGGBB per pixel.
     ## Drawn scaled at the screen's full resolution. Call `changed` after
     ## editing `px` (with the rectangle that changed, when it is a part:
@@ -222,8 +223,11 @@ var
   layerStack: seq[tuple[layer: int, clip: Rect]]
   screenRect: Rect
 
+var drawCount = 0    # (frames begun: `beginDraw`)
+
 proc beginDraw*(w, h: int; clear: Color) =
   ## Start a frame of `w` x `h` logical pixels.
+  inc drawCount
   for l in layers.mitems: l.setLen(0)
   arena.setLen(0)
   imgArena.setLen(0)
@@ -389,6 +393,109 @@ proc add(c: Cmd) =
   mix(frameHash, c.h xor (uint64(curLayer) shl 61))
   layers[curLayer].add c
 
+# ---- a part of the frame recorded, drawn again as it was (`memo`, 0.97) ---------------------------
+
+type
+  RecordMark* = object
+    ## (where a recording started: the commands and the data they point at so far)
+    layerLens: array[MaxLayers, int]
+    layer: int
+    text, img, path, bmps: int
+    clip: Rect
+    mirror: int
+  Recording* = object
+    ## The drawing commands a part of a frame made, with what they draw (text, pixels, paths,
+    ## pictures): drawn again by `replay` without running the code that made them.
+    ok*: bool
+    cmds: seq[Cmd]
+    text: string
+    img: seq[uint32]
+    path: seq[float32]
+    bmps: seq[tuple[b: Bitmap; stamp: uint64]]
+    clip: Rect
+    layer, mirror: int
+    text0, img0, path0, bmps0: int
+
+proc beginRecording*(): RecordMark =
+  ## Marks where a part of the frame starts (`endRecording` takes what it drew).
+  for i in 0 ..< MaxLayers: result.layerLens[i] = layers[i].len
+  result.layer = curLayer
+  result.text = arena.len
+  result.img = imgArena.len
+  result.path = pathArena.len
+  result.bmps = frameBitmaps.len
+  result.clip = curClip
+  result.mirror = mirrorW
+
+proc endRecording*(m: RecordMark): Recording =
+  ## What was drawn since `m`, to be drawn again with `replay`; `ok` false when it cannot be --
+  ## it drew on another layer (a menu), blurred or masked what was under it, or used data drawn
+  ## before it.
+  result.clip = m.clip
+  result.layer = m.layer
+  result.mirror = m.mirror
+  if curLayer != m.layer or curClip != m.clip: return
+  for i in 0 ..< MaxLayers:
+    if i != m.layer and layers[i].len != m.layerLens[i]: return
+  let L = addr layers[m.layer]
+  if L[].len < m.layerLens[m.layer]: return
+  for i in m.layerLens[m.layer] ..< L[].len:
+    let c = L[][i]
+    case c.kind
+    of ckBlur, ckMaskSave, ckMaskCut: return
+    of ckSysText, ckVText:
+      if c.a < m.text: return
+    of ckImage, ckAnts, ckTex, ckChecker:
+      if c.a < m.img: return
+    of ckPath:
+      if c.a < m.path: return
+    of ckBitmap:
+      if c.a < m.bmps: return
+    of ckTurned:
+      if c.a < m.img or c.b < m.bmps: return
+    else: discard
+    result.cmds.add c
+  result.text = arena[m.text ..< arena.len]
+  result.img = imgArena[m.img ..< imgArena.len]
+  result.path = pathArena[m.path ..< pathArena.len]
+  for i in m.bmps ..< frameBitmaps.len: result.bmps.add (frameBitmaps[i], frameBitmaps[i].stamp)
+  result.text0 = m.text
+  result.img0 = m.img
+  result.path0 = m.path
+  result.bmps0 = m.bmps
+  result.ok = true
+
+proc replay*(rec: Recording): bool =
+  ## `rec`'s commands drawn again here, as they were -- false (nothing drawn) when they cannot
+  ## be: another clip, another layer, mirrored otherwise, or a picture in them changed.
+  if not rec.ok or curLayer != rec.layer or curClip != rec.clip or mirrorW != rec.mirror: return
+  for (b, st) in rec.bmps:
+    if b.stamp != st: return
+  let dt = int32(arena.len - rec.text0)
+  let di = int32(imgArena.len - rec.img0)
+  let dp = int32(pathArena.len - rec.path0)
+  let db = int32(frameBitmaps.len - rec.bmps0)
+  arena.add rec.text
+  imgArena.add rec.img
+  pathArena.add rec.path
+  for (b, st) in rec.bmps:
+    frameBitmaps.add b
+    mix(frameHash, st)
+  for c0 in rec.cmds:
+    var c = c0
+    case c.kind
+    of ckSysText, ckVText: c.a += dt
+    of ckImage, ckAnts, ckTex, ckChecker: c.a += di
+    of ckPath: c.a += dp
+    of ckBitmap: c.a += db
+    of ckTurned:
+      c.a += di
+      c.b += db
+    else: discard
+    mix(frameHash, c.h xor (uint64(curLayer) shl 61))
+    layers[curLayer].add c
+  true
+
 proc cmdMark*(): int =
   ## How many drawing commands the current layer has so far (to mark where
   ## a part of the frame starts and ends, see `reorderSpans`).
@@ -443,6 +550,82 @@ proc mixLast(v: uint64) {.inline.} =
   ## Content of the command just added (text, pixels) into its hash.
   mix(frameHash, v)
   mix(layers[curLayer][^1].h, v)
+  mix(layers[curLayer][^1].ch, v)
+
+# ---- a scrolled view moved, not drawn again (0.97) ---------------------------------------------------
+#
+# A view whose content only moved since the last frame (scrolled: the same commands, each as far
+# from the content's top) has its pixels moved on the CPU's framebuffer, and only what came into
+# view drawn -- a flick costs the strip it uncovers, not the whole view.
+
+type
+  ScrollNote = object
+    area: Rect                    # (the view, logical pixels)
+    offset: int                   # (how far its content is scrolled, logical pixels)
+    local: seq[tuple[h: uint64; r: Rect]]   # (its commands: each hashed, and where, in the content)
+    layer, a, b: int              # (its commands: layer `layer`, a ..< b)
+    ok: bool                      # (flat under it, its commands all movable)
+    frame: int                    # (the frame it was noted in: `drawCount`)
+  ScrollKept = object
+    offset: int
+    local: seq[tuple[h: uint64; r: Rect]]
+    over: seq[Rect]               # (device: what was drawn over it then -- a scroll bar, a fade)
+    outer: Table[int, uint64]     # (the tiles it reaches into from round it: what else was drawn there)
+    seen: int
+var
+  scrollNotes: seq[ScrollNote]
+  scrollNoteCount = 0                # (this frame's notes: the first of `scrollNotes`)
+  scrollKept: Table[Rect, ScrollKept]
+  scrollMoves*: int
+    ## How many times a scrolled view's pixels were moved instead of drawn again (0.97).
+
+proc cmdBox(c: Cmd): Rect
+
+proc noteScrolled*(area: Rect; offset, mark: int; flat: bool) =
+  ## A view in `area` (logical pixels) whose content, scrolled `offset` pixels, is the commands of
+  ## the current layer from `mark` to now, a flat color under it (`flat`): when only its scroll
+  ## changed by the next frame, its pixels are moved there and the strip uncovered drawn (the CPU's
+  ## frame; `endPanel` notes its views).
+  if scrollNoteCount > 0 and scrollNotes[0].frame != drawCount: scrollNoteCount = 0
+  # (the notes kept from frame to frame, their lists' room too: nothing allocated, 0.97)
+  if scrollNoteCount == scrollNotes.len: scrollNotes.setLen(scrollNoteCount + 1)
+  template n: untyped = scrollNotes[scrollNoteCount]
+  n.area = area
+  n.offset = offset
+  n.layer = curLayer
+  n.a = mark
+  n.b = layers[curLayer].len
+  n.ok = flat and mirrorW == 0
+  n.frame = drawCount
+  n.local.setLen(0)
+  if n.ok:
+    for i in n.a ..< n.b:
+      var c = layers[curLayer][i]
+      var k = 0x9E3779B97F4A7C15'u64
+      case c.kind
+      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur, ckMaskSave, ckMaskCut:
+        n.ok = false                    # (where they are is in their data too)
+        break
+      of ckPath:
+        # (its points where they are in the content, to a 256th of a pixel: the same shape a few
+        # rows lower is the same; its own hash has them where they are in the view)
+        for j in c.a ..< c.a + c.b:
+          let v = pathArena[j]
+          let w = if (j - c.a) mod 2 == 1 and v == v: float(v) + float(offset) else: float(v)
+          mix(k, if w == w: uint64(cast[uint64](int64(round(w * 256)))) else: 0x7FF'u64)
+      of ckDots:
+        mix(k, c.ch)
+        mix(k, uint64(c.r.y and 1))       # (its dots on every other pixel of the screen, not the content)
+      else: mix(k, c.ch)
+      var box = cmdBox(c)                # (what the view shows of it, where it is in the content)
+      box.y += offset
+      c.r.y += offset
+      if c.kind == ckLine: c.r.h += offset      # (a line's second point)
+      mix(k, cmdHash(c))
+      n.local.add (k, box)
+  if n.ok: inc scrollNoteCount
+
+
 
 proc polygon*(pts: openArray[(float, float)]; c: Color)
   ## A filled polygon (any shape; where it crosses itself, it is filled).
@@ -1009,7 +1192,7 @@ proc textWidth*(s: string; st: TextStyle): int =
   let em = widthEm(s, f, if st.rtl: 1 else: -1)
   int(ceil(em * emOf(st, f) - 0.01))
 
-var inkReachCache: Table[(string, uint16, float32, float32, int), tuple[above, below: int]]
+var inkReachCache = initLru[(string, uint16, float32, float32, int), tuple[above, below: int]](4096)
 
 proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   ## How far the ink of `s`, one line in style `st`, reaches over the top of its line and under
@@ -1020,7 +1203,8 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   let f = faceOf(st)
   if not hasGlyphs(s, f): return
   let key = (s, flagsOf(st), sizeOf(st), textEm, FontH)
-  if key in inkReachCache: return inkReachCache[key]
+  let kept = inkReachCache.lookup(key)
+  if kept != nil: return kept[]
   let em = emOf(st, f)
   let lh = float32(lineHeight(st))
   let mf = uiBase()
@@ -1042,8 +1226,7 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   let down = int(ceil(-foot - (lh - base) - 1))
   result.above = if up >= 2: up else: 0
   result.below = if down >= 2: down else: 0
-  if inkReachCache.len > 4096: inkReachCache.clear()
-  inkReachCache[key] = result
+  discard inkReachCache.put(key, result)
 
 proc plainStyle(bold: bool; mag: int): TextStyle {.inline.} =
   ## (what plain text is in: the UI's, or `withTextStyle`'s)
@@ -1658,17 +1841,132 @@ proc changed*(b: Bitmap; r: Rect) =
   b.stamp = uint64(atomicInc(bitmapStamps))
   b.dirty = union(b.dirty, c)
 
+# ---- a big picture drawn small: a copy at that size kept (0.97) -----------------------------------
+
+var
+  smallCopies = initLru[(uint64, int, int), Bitmap](512)
+  smallBytes = 0'i64
+  smallWanted: tuple[key: (uint64, int, int); frame: int]   # (drawn so last frame: made if again)
+  smallMadeAt = -1                                          # (one made a frame at most)
+  smallCopyBudget* = 32'i64 shl 20
+    ## Bytes of smaller copies of big pictures kept: a picture drawn at a quarter of its size or
+    ## less, at the same size two frames running, is drawn from a copy made at that size --
+    ## not sampled again from all its pixels each frame (a gallery of camera photos scrolled,
+    ## 0.97). 0: none kept.
+
+proc shrunk(b: Bitmap; w, h: int): Bitmap =
+  ## (`b` made `w` x `h`, each pixel the average of those it covers -- the rows on all the cores)
+  result = newBitmap(w, h)
+  let src = cast[ptr UncheckedArray[uint32]](addr b.px[0])
+  let dst = cast[ptr UncheckedArray[uint32]](addr result.px[0])
+  let (bw, bh) = (b.w, b.h)
+  parallelChunks(h, lo, hi):
+    for y in lo ..< hi:
+      let sy0 = y * bh div h
+      let sy1 = max(sy0 + 1, (y + 1) * bh div h)
+      for x in 0 ..< w:
+        let sx0 = x * bw div w
+        let sx1 = max(sx0 + 1, (x + 1) * bw div w)
+        var a, r, g, bl = 0'u32
+        for sy in sy0 ..< sy1:
+          for sx in sx0 ..< sx1:
+            let p = src[sy * bw + sx]
+            a += p shr 24
+            r += (p shr 16) and 255
+            g += (p shr 8) and 255
+            bl += p and 255
+        let n = uint32((sy1 - sy0) * (sx1 - sx0))
+        dst[y * w + x] = ((a div n) shl 24) or ((r div n) shl 16) or ((g div n) shl 8) or (bl div n)
+  result.opaque = b.opaque
+  changed(result)
+
+proc smallCopyOf(b: Bitmap; r: Rect): Bitmap =
+  ## (the copy of big `b` at `r`'s size on the screen, when one is kept or made now; nil: `b`)
+  if smallCopyBudget <= 0: return nil
+  let s = max(1, pxScale)
+  let (dw, dh) = (r.w * s, r.h * s)
+  if b.w < 4 * dw or b.h < 4 * dh or dw <= 0 or dh <= 0: return nil
+  let key = (b.stamp, dw, dh)
+  let kept = smallCopies.lookup(key)
+  if kept != nil: return kept[]
+  if smallWanted.key == key and smallWanted.frame == drawCount - 1 and smallMadeAt != drawCount:
+    smallMadeAt = drawCount
+    result = shrunk(b, dw, dh)
+    discard smallCopies.put(key, result)
+    smallBytes += int64(dw * dh * 4)
+    while smallBytes > smallCopyBudget and smallCopies.len > 1:
+      let (_, old) = smallCopies.popOldest()
+      smallBytes -= int64(old.px.len * 4)
+    return
+  if smallWanted.frame != drawCount: smallWanted = (key, drawCount)
+
 proc drawBitmap*(r: Rect; b: Bitmap) =
   ## Draw `b` stretched into `r`; the pixels are sampled at the screen's
-  ## full resolution, so a photo stays sharp at any zoom.
+  ## full resolution, so a photo stays sharp at any zoom. A big picture drawn
+  ## at a quarter of its size or less, the same two frames running, is drawn
+  ## from a copy made at that size (`smallCopyBudget`).
   if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or r.w <= 0 or
      r.h <= 0 or intersect(r, curClip).w == 0: return
   if b.stamp == 0: changed(b)
+  let small = smallCopyOf(b, r)
+  if small != nil:
+    frameBitmaps.add small
+    add Cmd(kind: ckBitmap, r: r, clip: curClip, a: int32(frameBitmaps.high))
+    mixLast(small.whole xor (cast[uint64](small) shl 1))
+    mix(frameHash, small.stamp)
+    return
   frameBitmaps.add b
   add Cmd(kind: ckBitmap, r: r, clip: curClip, a: int32(frameBitmaps.high))
   # (the command is the same while only parts change: those parts are
   # drawn again, see `present`)
   mixLast(b.whole xor (cast[uint64](b) shl 1))
+  mix(frameHash, b.stamp)
+
+proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alpha = 255;
+                     smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32) =
+  ## The part `src` of `b` (its pixels) drawn `w` x `h` logical pixels with its middle at `cx`,
+  ## `cy`, turned `angle` radians, `alpha` of it showing, mirrored across (`flipX`) or upside
+  ## down (`flipY`), its colors times `tint`'s (white: as they are): a sprite of a sheet
+  ## (`retroui/game`). Each pixel the part's nearest unless `smooth`; not turned, at a whole
+  ## pixel, rows of it are mixed in four or eight pixels at a time. Parts of the same picture,
+  ## one after another, are one draw for the GPU (0.97).
+  if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or w <= 0 or h <= 0 or
+     alpha <= 0: return
+  let sr = intersect(src, rect(0, 0, b.w, b.h))
+  if sr.w <= 0 or sr.h <= 0: return
+  let co = if angle == 0: 1.0 else: cos(angle)
+  let si = if angle == 0: 0.0 else: sin(angle)
+  var box: Rect
+  if angle == 0:
+    # (straight: its own box -- half a pixel more round it when smooth, for its soft edge)
+    let m = if smooth: 0.5 else: 0.0
+    let x0 = int(floor(cx - w / 2 - m))
+    let y0 = int(floor(cy - h / 2 - m))
+    box = rect(x0, y0, int(ceil(cx + w / 2 + m)) - x0, int(ceil(cy + h / 2 + m)) - y0)
+  else:
+    let ex = abs(w / 2 * co) + abs(h / 2 * si)
+    let ey = abs(w / 2 * si) + abs(h / 2 * co)
+    box = rect(int(floor(cx - ex)) - 1, int(floor(cy - ey)) - 1, int(ceil(2 * ex)) + 3,
+               int(ceil(2 * ey)) + 3)
+  if intersect(box, curClip).w == 0: return
+  if b.stamp == 0: changed(b)
+  frameBitmaps.add b
+  let s = float(max(1, pxScale))
+  let a = imgArena.len
+  for v in [cx * s, cy * s, w * s, h * s, co, si]: imgArena.add cast[uint32](float32(v))
+  imgArena.add uint32(sr.x)
+  imgArena.add uint32(sr.y)
+  imgArena.add uint32(sr.w)
+  imgArena.add uint32(sr.h)
+  imgArena.add tint
+  add Cmd(kind: ckTurned, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
+          mag: int32(clamp(alpha, 0, 255)),
+          flags: uint16(ord(not smooth)) or uint16(ord(flipX) shl 1) or uint16(ord(flipY) shl 2))
+  mixLast(b.whole xor (cast[uint64](b) shl 1) xor uint64(cast[uint32](float32(cx * 64))) xor
+          (uint64(cast[uint32](float32(cy * 64))) shl 21) xor
+          (uint64(cast[uint32](float32(angle * 4096 + w * 7 + h * 13))) shl 40) xor uint64(alpha) xor
+          (uint64(tint) shl 13) xor (uint64(sr.x * 31 + sr.y * 1021 + sr.w * 7 + sr.h * 3) shl 29) xor
+          (uint64(ord(flipX) + 2 * ord(flipY)) shl 62))
   mix(frameHash, b.stamp)
 
 proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255; smooth = true) =
@@ -1677,26 +1975,8 @@ proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255;
   ## spins, a picture that grows as it opens, a needle on a dial. Smooth at any size and angle,
   ## its edges soft; drawn by the GPU where it draws the window, else by the CPU. `smooth`
   ## false: each pixel the picture's nearest -- less work for the CPU while it moves (0.87).
-  if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or w <= 0 or h <= 0 or
-     alpha <= 0: return
-  let co = cos(angle)
-  let si = sin(angle)
-  let ex = abs(w / 2 * co) + abs(h / 2 * si)
-  let ey = abs(w / 2 * si) + abs(h / 2 * co)
-  let box = rect(int(floor(cx - ex)) - 1, int(floor(cy - ey)) - 1, int(ceil(2 * ex)) + 3,
-                 int(ceil(2 * ey)) + 3)
-  if intersect(box, curClip).w == 0: return
-  if b.stamp == 0: changed(b)
-  frameBitmaps.add b
-  let s = float(max(1, pxScale))
-  let a = imgArena.len
-  for v in [cx * s, cy * s, w * s, h * s, co, si]: imgArena.add cast[uint32](float32(v))
-  add Cmd(kind: ckTurned, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
-          mag: int32(clamp(alpha, 0, 255)), flags: uint16(ord(not smooth)))
-  mixLast(b.whole xor (cast[uint64](b) shl 1) xor uint64(cast[uint32](float32(cx * 64))) xor
-          (uint64(cast[uint32](float32(cy * 64))) shl 21) xor
-          (uint64(cast[uint32](float32(angle * 4096 + w * 7 + h * 13))) shl 40) xor uint64(alpha))
-  mix(frameHash, b.stamp)
+  if b == nil: return
+  drawBitmapPart(b, rect(0, 0, b.w, b.h), cx, cy, w, h, angle, alpha, smooth)
 
 var roundCuts: Table[uint64, tuple[pic: Bitmap; stamp: uint64; used: int]]
 var roundUse: int
@@ -1748,10 +2028,13 @@ proc drawBitmapRound*(b: Bitmap; cx, cy, r: float; angle = 0.0; alpha = 255; smo
   let side = max(2, int(ceil(2 * r * float(max(1, pxScale)))))
   drawBitmapTurned(roundCut(b, side), cx, cy, 2 * r, 2 * r, angle, alpha, smooth)
 
-proc turnedOf(c: Cmd): tuple[cx, cy, w, h, co, si: float32] =
-  ## (a turned picture's middle and size, device pixels, and its turn)
-  template f(i: int): float32 = cast[float32](imgArena[c.a + i])
-  (f(0), f(1), f(2), f(3), f(4), f(5))
+proc turnedOf(c: Cmd): tuple[cx, cy, w, h, co, si: float32; sx, sy, sw, sh: int; tint: uint32] =
+  ## (a turned picture's middle and size, device pixels, and its turn; the part of the picture
+  ## drawn and its tint)
+  let p = cast[ptr UncheckedArray[uint32]](unsafeAddr imgArena[c.a + 10])   # (checked once)
+  template f(i: int): float32 = cast[float32](p[i - 10])
+  template n(i: int): int = int(p[i - 10])
+  (f(0), f(1), f(2), f(3), f(4), f(5), n(6), n(7), n(8), n(9), p[0])
 
 proc devBoxOf(d: Rect): Rect =
   ## The logical pixels device rectangle `d` touches.
@@ -2747,11 +3030,17 @@ proc rasterBitmap(c: Cmd) =
   for y in cl.y ..< cl.y + cl.h:
     let src = ((y - dy) * b.h div dh) * b.w
     let row = y * fbW + cl.x
-    for i in 0 ..< cl.w:
+    var i = 0
+    while i < cl.w:
+      when kitSimd:
+        # (the opaque pixels gathered four at a time, up to one with alpha, 0.97)
+        i += gatherOpaque(addr fp[row + i], addr bp[src], addr xs[i], cl.w - i)
+        if i >= cl.w: break
       let p = bp[src + int(xs[i])]
       let a = p shr 24
       if a == 255: fp[row + i] = p
       elif a != 0: fp[row + i] = blend(fp[row + i], p, a)
+      inc i
 
 proc rasterAnts(c: Cmd) =
   ## Dotted runs: black and white in fours, along x + y, moved by the phase.
@@ -2852,22 +3141,82 @@ var
     ## each command's device box on the screen, worked out once a frame
     ## (`tileRuns`) for all that looks where commands are
 
+proc tinted(q, t: uint32): uint32 {.inline.} =
+  ## (a pixel's colors times a tint's, its alpha kept)
+  let r = ((q shr 16) and 255) * ((t shr 16) and 255) div 255
+  let g = ((q shr 8) and 255) * ((t shr 8) and 255) div 255
+  let b = (q and 255) * (t and 255) div 255
+  (q and 0xFF000000'u32) or (r shl 16) or (g shl 8) or b
+
 proc rasterTurned(c: Cmd) =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
   ## its four nearest -- or the nearest, not smooth --, its edges soft. Each row only where the
-  ## picture is, stepped along it: 0.87)
+  ## picture is, stepped along it: 0.87. A part of it -- a sprite of a sheet --, mirrored,
+  ## tinted; not turned and the nearest, or one to one at a whole pixel: rows of it, 0.97)
   # (no reference counted: the bands are drawn on several threads at once, and a count changed
   # by two of them at the same time can be lost -- the picture let go of while still shown: 0.88)
   let bmp = unsafeAddr frameBitmaps[c.b]
   template b: untyped = bmp[]
   let t = turnedOf(c)
   let d = intersect(devClip(c.r), devClip(c.clip))
-  if d.w <= 0 or d.h <= 0 or t.w <= 0 or t.h <= 0: return
+  if d.w <= 0 or d.h <= 0 or t.w <= 0 or t.h <= 0 or t.sw <= 0 or t.sh <= 0 or
+     t.sx + t.sw > b.w or t.sy + t.sh > b.h: return
   let p = fbPtr()
-  let kx = t.w / float32(b.w)            # (device pixels per picture pixel)
-  let ky = t.h / float32(b.h)
+  let kx = t.w / float32(t.sw)           # (device pixels per picture pixel)
+  let ky = t.h / float32(t.sh)
   let al = uint32(c.mag)
   let nearest = (c.flags and 1) != 0
+  let flipX = (c.flags and 2) != 0
+  let flipY = (c.flags and 4) != 0
+  let tint = t.tint
+  let plain = tint == 0xFFFFFFFF'u32
+  if t.si == 0 and t.co == 1:
+    let left = t.cx - t.w / 2
+    let top = t.cy - t.h / 2
+    template iround(v: float32): int = (if v >= 0: int(v + 0.5) else: -int(0.5 - v))
+    if nearest or (kx == 1 and ky == 1 and float32(iround(left)) == left and
+                   float32(iround(top)) == top):
+      # (straight: each row of the box from one row of the part, each pixel its nearest)
+      let L = iround(left)
+      let T = iround(top)
+      let dw = max(1, iround(t.w))
+      let dh = max(1, iround(t.h))
+      let r = intersect(rect(L, T, dw, dh), d)
+      if r.w <= 0 or r.h <= 0: return
+      let bp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
+      if dw == t.sw and dh == t.sh and not flipX and not flipY and plain and al == 255:
+        # (one to one: rows of it mixed in, or copied when it is opaque)
+        var src = (t.sy + r.y - T) * b.w + t.sx + r.x - L
+        var row = r.y * fbW + r.x
+        for y in 0 ..< r.h:
+          if b.opaque:                  # (its alpha bytes may be unset: made whole)
+            for x in 0 ..< r.w: p[row + x] = bp[src + x] or 0xFF000000'u32
+          else:
+            when kitSimd: overRow(addr p[row], addr bp[src], r.w)
+            else:
+              for x in 0 ..< r.w:
+                let q = bp[src + x]
+                let a = q shr 24
+                if a == 255: p[row + x] = q
+                elif a != 0: p[row + x] = blend(p[row + x], q, a)
+          src += b.w
+          row += fbW
+        return
+      for y in r.y ..< r.y + r.h:
+        var j = (y - T) * t.sh div dh
+        if flipY: j = t.sh - 1 - j
+        let src = (t.sy + j) * b.w + t.sx
+        let row = y * fbW
+        for x in r.x ..< r.x + r.w:
+          var i = (x - L) * t.sw div dw
+          if flipX: i = t.sw - 1 - i
+          var q = bp[src + i]
+          var a = if b.opaque: 255'u32 else: q shr 24
+          if a == 0: continue
+          if not plain: q = tinted(q, tint)
+          if al < 255: a = a * al div 255
+          p[row + x] = if a >= 255: q or 0xFF000000'u32 else: blend(p[row + x], q, a)
+      return
   let hw = t.w / 2 + 0.5
   let hh = t.h / 2 + 0.5
   for y in d.y ..< d.y + d.h:
@@ -2897,21 +3246,23 @@ proc rasterTurned(c: Cmd) =
       let ex = t.w / 2 - abs(lx)           # (how far in from its edges, device pixels)
       let ey = t.h / 2 - abs(ly)
       if ex > -0.5 and ey > -0.5:
-        let u = (lx + t.w / 2) / kx - 0.5
-        let v = (ly + t.h / 2) / ky - 0.5
+        var u = (lx + t.w / 2) / kx - 0.5
+        var v = (ly + t.h / 2) / ky - 0.5
+        if flipX: u = float32(t.sw - 1) - u
+        if flipY: v = float32(t.sh - 1) - v
         var col: uint32
         var a: uint32
         if nearest:
-          let q = b.px[clamp(int(v + 0.5), 0, b.h - 1) * b.w + clamp(int(u + 0.5), 0, b.w - 1)]
+          let q = b.px[(t.sy + clamp(int(v + 0.5), 0, t.sh - 1)) * b.w + t.sx + clamp(int(u + 0.5), 0, t.sw - 1)]
           col = q
           a = if b.opaque: 255'u32 else: q shr 24
         else:
           let fu = floor(u)
           let fv = floor(v)
-          let i0 = clamp(int(fu), 0, b.w - 1)
-          let j0 = clamp(int(fv), 0, b.h - 1)
-          let i1 = min(i0 + 1, b.w - 1)
-          let j1 = min(j0 + 1, b.h - 1)
+          let i0 = t.sx + clamp(int(fu), 0, t.sw - 1)
+          let j0 = t.sy + clamp(int(fv), 0, t.sh - 1)
+          let i1 = min(i0 + 1, t.sx + t.sw - 1)
+          let j1 = min(j0 + 1, t.sy + t.sh - 1)
           let tx = uint32(clamp(int((u - fu) * 256), 0, 256))
           let ty = uint32(clamp(int((v - fv) * 256), 0, 256))
           let q00 = b.px[j0 * b.w + i0]
@@ -2928,6 +3279,7 @@ proc rasterTurned(c: Cmd) =
             let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
             a = (a0 * (256 - ty) + a1 * ty) shr 16
           col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+        if not plain: col = tinted(col, tint)
         if ex < 0.5 or ey < 0.5:
           let edge = min(clamp(ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
           a = uint32(float32(a * al div 255) * edge)
@@ -3382,6 +3734,12 @@ proc cpuBarrier(c: Cmd; d: Rect) =
         let r0 = j0 * k.sw
         let r1 = j1 * k.sw
         let row = y * fbW
+        when kitSimd:
+          if ta == 0 and not round:
+            # (the common pane: no tint, no corners in this row's part -- four pixels a step, 0.97)
+            bilerpRow(addr fbMem[row + part.x], addr sm[r0], addr sm[r1], addr blurXs[0], part.w,
+                      uint32(ty))
+            continue
         for j in 0 ..< part.w:
           let i0 = int(blurXs[3 * j])
           let i1 = int(blurXs[3 * j + 1])
@@ -3466,6 +3824,128 @@ template eachTile(d: Rect; t: untyped; body: untyped) =
         let t = ty * tilesX + tx
         body
 
+var
+  scrollSends: seq[Rect]          # (views moved this frame: sent whole)
+  scrollOver: seq[Rect]           # (`moveScrolled`'s lists, reused)
+  scrollOuter: Table[int, uint64]
+  drawNsPx = 0.0                  # (a pixel drawn, lately: ns)
+  moveNsPx = 0.4                  # (a pixel moved, lately: ns -- a guess until measured)
+  scrollMovesAlways* = false
+    ## true: a scrolled view's pixels moved whenever they can be (to see and test it); false (the
+    ## default): when that costs this machine less than drawing them (0.97)
+  cpuFrame: bool                  # (the CPU draws this frame: its framebuffer is the screen's)
+
+proc moveScrolled() =
+  ## (the CPU's framebuffer, before its tiles are drawn: each view that only scrolled has its
+  ## pixels moved, the tiles they cover claimed as drawn -- the strip it uncovered drawn on its own
+  ## -- and sent)
+  for ni in 0 ..< scrollNoteCount:
+    template n: untyped = scrollNotes[ni]
+    if n.frame != drawCount: continue
+    let s = max(1, pxScale)
+    let ad = intersect(rect(n.area.x * s, n.area.y * s, n.area.w * s, n.area.h * s), rect(0, 0, fbW, fbH))
+    # (what is drawn over it: after its commands, on its layer and those above -- kept in lists
+    # reused from frame to frame: nothing allocated)
+    template over: untyped = scrollOver
+    template outer: untyped = scrollOuter
+    over.setLen(0)
+    outer.clear()
+    for l in n.layer ..< MaxLayers:
+      for i in (if l == n.layer: n.b else: 0) ..< layers[l].len:
+        let d = cmdDev[l][i]
+        if intersects(d, ad): over.add d
+    # (the tiles it reaches into from round it: what else is drawn in them, hashed)
+    if ad.w > 0 and ad.h > 0:
+      for ty in max(0, ad.y div BandH) .. min(tilesY - 1, (ad.y + ad.h - 1) div BandH):
+        for tx in max(0, ad.x div TileW) .. min(tilesX - 1, (ad.x + ad.w - 1) div TileW):
+          let tr = rect(tx * TileW, ty * BandH, TileW, BandH)
+          if tr.x < ad.x or tr.y < ad.y or tr.x + tr.w > ad.x + ad.w or tr.y + tr.h > ad.y + ad.h:
+            outer[ty * tilesX + tx] = 0xcbf29ce484222325'u64
+      if outer.len > 0:
+        let edge = rect(ad.x - TileW, ad.y - BandH, ad.w + 2 * TileW, ad.h + 2 * BandH)
+        for l in 0 ..< MaxLayers:
+          for i in 0 ..< layers[l].len:
+            if l == n.layer and i >= n.a and i < n.b: continue
+            let cd = cmdDev[l][i]
+            if not intersects(cd, edge): continue
+            let hh = layers[l][i].h xor (uint64(l) shl 61)
+            eachTile(cd, t):
+              outer.withValue(t, v): mix(v[], hh)
+    let kp = addr scrollKept.mgetOrPut(n.area, ScrollKept())
+    template k: untyped = kp[]
+    let d = (n.offset - k.offset) * s            # (> 0: its content went up)
+    # (the same commands, in the same order, where the view showed them both times: what came in
+    # at one edge and went out at the other does not count)
+    # (moved only where that is cheaper than drawing: a fast processor drawing plain text draws
+    # about as fast as it moves memory; a phone drawing photos and glass does not)
+    var same = k.seen > 0 and k.seen != drawCount and d != 0 and abs(d) < ad.h div 2 and ad.w > 0 and fbMem != nil and
+               (scrollMovesAlways or moveNsPx < drawNsPx * 0.8)
+    # (a band at each edge of what both showed is left out, and drawn: what reaches into it from
+    # outside -- a line's ink below its height, culled in one frame and not the other -- is not
+    # compared)
+    let m = (BandH + s - 1) div s
+    if same:
+      let lo = max(n.offset, k.offset) + n.area.y + m
+      let hi = min(n.offset, k.offset) + n.area.y + n.area.h - m
+      var i, j = 0
+      while same:
+        while i < n.local.len and (n.local[i].r.y + n.local[i].r.h <= lo or n.local[i].r.y >= hi): inc i
+        while j < k.local.len and (k.local[j].r.y + k.local[j].r.h <= lo or k.local[j].r.y >= hi): inc j
+        if i >= n.local.len or j >= k.local.len:
+          same = i >= n.local.len and j >= k.local.len
+          break
+        if n.local[i].h != k.local[j].h: same = false
+        inc i
+        inc j
+    if same:
+      # (the rows moved: up when it scrolled down)
+      let tMove = profBegin("CPU: move")
+      let moveFrom = getMonoTime()
+      if d > 0:
+        for y in ad.y ..< ad.y + ad.h - d:
+          moveMem(addr fbMem[y * fbW + ad.x], addr fbMem[(y + d) * fbW + ad.x], ad.w * 4)
+      else:
+        for y in countdown(ad.y + ad.h - 1, ad.y - d):
+          moveMem(addr fbMem[y * fbW + ad.x], addr fbMem[(y + d) * fbW + ad.x], ad.w * 4)
+      profEnd("CPU: move", tMove)
+      let mns = float((getMonoTime() - moveFrom).inNanoseconds) / float(max(1, ad.w * (ad.h - abs(d))))
+      moveNsPx = moveNsPx * 0.9 + mns * 0.1
+      # (the rows that only moved: not the strip it uncovered, nor the bands at the edges)
+      let M = m * s
+      let goodY0 = (if d > 0: ad.y else: ad.y - d) + M
+      let goodY1 = (if d > 0: ad.y + ad.h - d else: ad.y + ad.h) - M
+      # (each tile it touches: as it should be now when wholly in those rows -- but one under what
+      # is drawn over it now or was then, or one it reaches into whose other drawing changed:
+      # drawn again)
+      eachTile(ad, t):
+        let tr = rect((t mod tilesX) * TileW, (t div tilesX) * BandH, TileW, BandH)
+        let inner = intersect(tr, ad)
+        let src = rect(inner.x, inner.y + d, inner.w, inner.h)
+        var clean = tr.y >= goodY0 and tr.y + tr.h <= goodY1
+        for o in over:
+          if intersects(o, tr):
+            clean = false
+            break
+        if clean:
+          for o in k.over:
+            if intersects(o, src) or intersects(o, tr):
+              clean = false
+              break
+        if clean and t in outer and k.outer.getOrDefault(t, 1) != outer[t]: clean = false
+        shownTiles[t] = if clean: tileHash[t] else: 0
+      scrollSends.add ad
+      inc scrollMoves
+    k.offset = n.offset
+    swap(k.local, n.local)              # (this frame's lists kept, the last one's room reused)
+    swap(k.over, scrollOver)
+    swap(k.outer, scrollOuter)
+    k.seen = drawCount
+  # (views not seen this frame forgotten)
+  var gone: seq[Rect]
+  for a, k in scrollKept.mpairs:        # (not `pairs`: each kept view copied, every frame)
+    if k.seen != drawCount: gone.add a
+  for a in gone: scrollKept.del a
+
 proc tileRuns(force: var bool; result: var seq[Rect]) =
   ## The tiles whose drawing changed since the screen got them (all of them
   ## when `force`, or when the grid is made anew for another size: then
@@ -3534,6 +4014,11 @@ proc tileRuns(force: var bool; result: var seq[Rect]) =
     c.a = cast[int32](uint32(h and 0xFFFFFFFF'u64))
     c.b = cast[int32](uint32(h shr 32))
     blurKept.withValue(blurKey(c), k): k.used = frameNo     # (its lens and corners in its key)
+  scrollSends.setLen(0)
+  if cpuFrame and not force:
+    let tm = profBegin("CPU: scrolled")
+    moveScrolled()
+    profEnd("CPU: scrolled", tm)
   tileWant.setLen(n)
   for t in 0 ..< n: tileWant[t] = force or tileHash[t] != shownTiles[t]
   if not force and barriers.len > 0:
@@ -3815,7 +4300,9 @@ proc present*(devW, devH: int; force: bool): bool =
       tilesX = 0
       force = true
     fbMem = cast[ptr UncheckedArray[uint32]](addr fb[0])
+  cpuFrame = true
   tileRuns(force, frameRuns)
+  cpuFrame = false
   template runs: untyped = frameRuns
   let nx = tilesX
   let ny = tilesY
@@ -3881,6 +4368,7 @@ proc present*(devW, devH: int; force: bool): bool =
     profCount("CPU pixels drawn", area)
     profCount("CPU bands", items.len)
   let tDraw = profBegin("CPU: draw")
+  let drawFrom = getMonoTime()
   # (in phases: up to each blur or mask end in the tiles drawn, then it)
   phaseKeys.setLen(0)
   for (l, i) in barriers:
@@ -3916,17 +4404,23 @@ proc present*(devW, devH: int; force: bool): bool =
   phaseHi = high(uint32)
   phaseFirst = true
   profEnd("CPU: draw", tDraw)
+  if area > 4096:
+    # (what a pixel costs this machine to draw, lately: what moving a scrolled view's is weighed
+    # against)
+    let ns = float((getMonoTime() - drawFrom).inNanoseconds) / float(area)
+    drawNsPx = if drawNsPx <= 0: ns else: drawNsPx * 0.9 + ns * 0.1
   var hasSys = false
   for v in sys: hasSys = hasSys or v
   takeScreenPixel(fbMem)              # (an eyedropper's, from the frame as drawn)
   let tSend = profBegin("CPU: send")
   for r in runs: send(r)
+  for r in scrollSends: send(r)        # (a view's pixels moved: sent, not drawn)
   for t in 0 ..< n: shownTiles[t] = tileHash[t]
   if hasSys: drawSysTexts(runs)
-  if runs.len > 0: refresh()
+  if runs.len > 0 or scrollSends.len > 0: refresh()
   profEnd("CPU: send", tSend)
   shownHash = frameHash
-  result = runs.len > 0
+  result = runs.len > 0 or scrollSends.len > 0
 
 {.pop.}
 

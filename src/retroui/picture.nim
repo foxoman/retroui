@@ -1,0 +1,281 @@
+## Pictures in long lists (0.97): a photo, a face, a poster -- from a file or a web address --
+## loaded only when it comes near the screen, decoded on the workers at the size it is drawn
+## (a JPEG at a half, a quarter or an eighth of its pixels when that is enough), kept while it
+## is used and let go first when it is not, dropped from the queue when it is scrolled away
+## before its turn. Until it is there its place shimmers; nothing moves when it comes.
+##
+## .. code-block:: nim
+##   import retroui, retroui/[feed, picture]
+##   for i in feed(posts.len, news):
+##     label posts[i].author, bold = true
+##     picture(posts[i].photo, h = 220)                       # (the column's width, 220 tall)
+##     picture(posts[i].photo, 64, 64, dark = posts[i].photoNight, round = true)
+##
+## - The screen after the one in view is loaded ahead (a `feed` runs its rows), the rest not at all.
+## - `fit`: `pfCover` (the default) fills the place, its middle kept; `pfContain` shows all of it.
+## - `dark`: the picture to show under a dark color scheme (a logo, a diagram drawn for one) --
+##   the kit never dims or tints photos itself in dark schemes.
+## - What is kept: `pictureBudget` bytes of decoded pixels (a share of the device's memory),
+##   the least recently drawn let go first; all of it when the device runs short of memory.
+## - A web address is downloaded once into the kit's cache folder (`retroui/assetfetch`).
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+import std/[tables, strutils, math]
+import core, gfx, widgets, modern, background, lru, assetfetch, memwatch, nerdicons
+import systemimage   # (the system's own JPEG decoder where it has one: `systemJpegDecoder`)
+import media
+
+template th: untyped = ui.theme
+
+type
+  PictureFit* = enum
+    pfCover      ## fills its place, cut to it (its middle kept)
+    pfContain    ## all of it, as big as fits, in the middle of its place
+
+  PicKey = tuple[src: string; w, h: int; cover: bool]
+
+  Want = object
+    ticket: int          # (the decode asked for, 0: none yet)
+    fetching: bool       # (a web address: downloading)
+    file: string         # (... where it came)
+    seen: int            # (the frame it was last drawn or near)
+    failed: bool
+
+const
+  PictureGroup = 970_101     ## (the workers' group of these decodes)
+  FetchGroup = 970_102       ## (... and of these downloads)
+
+var
+  pictureBudget* = cacheBudget(0.04, 24 shl 20, 256 shl 20)
+    ## How many bytes of decoded pictures `picture` keeps (a share of the device's memory).
+  kept = initLru[PicKey, Bitmap](100_000)
+  keptBytes = 0'i64
+  lastOf: Table[string, PicKey]        # (the last size each picture was kept at: shown while another comes)
+  wants: Table[PicKey, Want]
+  urls: Table[string, string]          # (a web address -> the file it came into)
+  hooked = false
+  picturesMade = 0
+
+proc picturesDecoded*(): int = picturesMade
+  ## How many pictures `picture` had decoded since the program started: one scrolled back to that
+  ## was kept costs none (0.97).
+
+proc keptPictureBytes*(): int64 = keptBytes
+  ## The bytes of decoded pictures `picture` keeps now.
+
+proc trimTo(budget: int64) =
+  while keptBytes > budget and kept.len > 0:
+    let (k, b) = kept.popOldest()
+    keptBytes -= int64(b.px.len) * 4
+    if lastOf.getOrDefault(k.src) == k: lastOf.del k.src
+
+proc dropPictures*() =
+  ## Every decoded picture let go (they are decoded again as they are drawn).
+  trimTo(0)
+
+proc endOfFrame() =
+  ## (asked for, not started, and neither seen nor near for two frames: dropped from the queue)
+  var gone: seq[PicKey]
+  var tickets: seq[int]
+  for k, w in wants:
+    if w.seen < ui.frameNo - 1 and not w.failed:
+      if w.ticket != 0: tickets.add w.ticket
+      elif not w.fetching: gone.add k
+  for k in gone: wants.del k
+  for t in tickets: discard cancelTask(t)     # (its callback takes it out of `wants`)
+  if wants.len > 0: fetchPump()
+
+proc hook() =
+  if hooked: return
+  hooked = true
+  endFrameHooks.add endOfFrame
+  idlePollers.add proc (): bool =
+    fetchPump()
+    false
+  onMemoryPressure(proc (level: MemoryPressure) =
+    trimTo(if level == mpCritical: 0'i64 else: pictureBudget div 2))
+  fetchHook(FetchGroup, proc (r: FetchResult) =
+    if r.path.len > 0: urls[r.url] = r.path
+    for k, w in wants.mpairs:
+      if k.src == r.url and w.fetching:
+        w.fetching = false
+        if r.path.len > 0: w.file = r.path else: w.failed = true
+    ui.redraw = true)
+
+proc ask(k: PicKey; file: string; priority: int) =
+  let key = k
+  wants[k].ticket = pictureAsync(file, k.w, k.h, priority = priority, group = PictureGroup,
+                                 cover = k.cover, onDone = proc (r: var TaskResult) =
+    if r.cancelled:
+      wants.del key
+      return
+    let b = toBitmap(move r)
+    if b == nil:
+      wants.withValue(key, w): w.failed = true
+      return
+    wants.del key
+    inc picturesMade
+    b.opaque = true
+    for p in b.px:
+      if (p shr 24) != 255:
+        b.opaque = false
+        break
+    if kept.len > 0 and kept.lookup(key) != nil: return
+    discard kept.put(key, b)
+    keptBytes += int64(b.px.len) * 4
+    lastOf[key.src] = key
+    trimTo(pictureBudget)
+    ui.redraw = true)
+
+proc darkScheme(): bool {.inline.} = lumaOfColor(th.window) < 128
+
+proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false;
+              ratio = 0.0): Rect {.discardable.} =
+  ## The picture in the file or at the web address `src`, `w` x `h` logical pixels (`w` 0: the
+  ## column's width; `h` 0: `w` divided by `ratio`, else three quarters of `w`); where it was
+  ## put. `dark`: the one to show under a dark color scheme. `round`: in a circle (a face).
+  let ww = if w > 0: w else: available()
+  let hh = if h > 0: h elif ratio > 0: max(1, int(float(ww) / ratio)) else: ww * 3 div 4
+  let r = place(ww, hh, fill = w <= 0)
+  result = r
+  ui.lastId = 0
+  ui.lastRect = r
+  let which = if dark.len > 0 and darkScheme(): dark else: src
+  if which.len == 0 or r.w <= 0 or r.h <= 0: return
+  hook()
+  let s = max(1, pxScale)
+  let k: PicKey = (which, r.w * s, r.h * s, fit == pfCover)
+  let clip = clipRect()
+  let seen = intersect(r, clip)
+  let radius = if round: float(min(r.w, r.h)) / 2 else: -1.0
+  proc show(b: Bitmap) =
+    var at = r
+    if fit == pfContain and b.w > 0 and b.h > 0:
+      let q = min(r.w / b.w, r.h / b.h)
+      let dw = max(1, int(float(b.w) * q))
+      let dh = max(1, int(float(b.h) * q))
+      at = rect(r.x + (r.w - dw) div 2, r.y + (r.h - dh) div 2, dw, dh)
+    if round:
+      drawBitmapRound(b, float(at.x) + float(at.w) / 2, float(at.y) + float(at.h) / 2,
+                      float(min(at.w, at.h)) / 2)
+    else: drawBitmap(at, b)
+  let got = kept.lookup(k)
+  if got != nil:
+    if seen.w > 0: show(got[])
+    return
+  # (near enough to load: in view, or within a screen of it -- the rows a feed runs ahead)
+  let near = r.y < clip.y + 2 * clip.h and r.y + r.h > clip.y - clip.h and
+             r.x < clip.x + 2 * clip.w and r.x + r.w > clip.x - clip.w
+  if seen.w > 0:
+    # (another size of it kept -- the window grew --: shown until this one comes)
+    let other = lastOf.getOrDefault(which)
+    let o = if other.src.len > 0: kept.lookup(other) else: nil
+    if o != nil: show(o[])
+    else:
+      let failed = wants.getOrDefault(k).failed
+      if failed:
+        fill(r, mixColor(th.window, th.text, if darkScheme(): 0.12 else: 0.07))
+        let g = nfImage
+        text(r.x + (r.w - textWidth(g)) div 2, r.y + (r.h - FontH) div 2, g, secondaryText())
+      else: shimmer(r, radius)
+  if not near: return
+  var w = wants.getOrDefault(k)
+  w.seen = ui.frameNo
+  wants[k] = w
+  if w.failed or w.ticket != 0 or w.fetching: return
+  let web = which.startsWith("http://") or which.startsWith("https://")
+  var file = if web: urls.getOrDefault(which) else: which
+  if web and file.len == 0:
+    wants[k].fetching = true
+    discard fetchAsync(which, group = FetchGroup, priority = (if seen.w > 0: 10 else: 0))
+    return
+  ask(k, file, if seen.w > 0: 10 else: 0)
+
+# ---- videos in a list: only the most seen plays -----------------------------------------------------
+
+type ListVideo = object
+  seen: float          # (how much of it is in view, this frame: 0..1)
+  frame: int           # (the frame it was last drawn in)
+  pos: int             # (where it was when it stopped, ms)
+  open: bool           # (its player made: the one that plays)
+  order: int           # (drawn as the how manyth this frame: of two as much in view, the first plays)
+
+var
+  listVideos: Table[string, ListVideo]
+  listChosen: string             # (the one that plays: the most seen last frame, half of it at least)
+  listDrawn: tuple[frame, n: int]
+  listHooked = false
+
+proc listVideoEnd() =
+  ## (after a frame: the most seen of the videos drawn plays; another that played stops where it
+  ## is, its player let go -- only one decoder at a time)
+  var best = ""
+  var most = 0.5
+  var first = high(int)
+  for k, v in listVideos:
+    if v.frame == ui.frameNo and (v.seen > most + 0.001 or (v.seen >= most - 0.001 and v.order < first)):
+      best = k
+      most = max(most, v.seen)
+      first = v.order
+  if best != listChosen:
+    if listChosen.len > 0:
+      listVideos.withValue(listChosen, v):
+        if v.open:
+          closeVideo(listChosen)
+          v.open = false
+    listChosen = best
+    ui.redraw = true
+  var gone: seq[string]
+  for k, v in listVideos:
+    if v.frame < ui.frameNo - 600 and not v.open: gone.add k     # (long out of sight: forgotten)
+  for k in gone: listVideos.del k
+
+proc listVideoPlaying*(): string = listChosen
+  ## The `listVideo` playing now (its key), "" none.
+
+proc listVideo*(path: string; h = 0; key = ""; muted = true; ratio = 16 / 9): VideoEvent {.discardable.} =
+  ## A video in a feed or a list (0.97): only the one most in view plays -- at least half of it --,
+  ## `muted` unless the app says; the others show a still picture of it and have no player; one
+  ## scrolled away stops where it is, its player let go, and goes on from there when it is the
+  ## one most in view again. `h` 0: the column's width over `ratio`. `key` tells the same video
+  ## in two places apart.
+  let k = if key.len > 0: key else: path
+  if not listHooked:
+    listHooked = true
+    endFrameHooks.add listVideoEnd
+  let ww = available()
+  let hh = if h > 0: h else: max(1, int(float(ww) / ratio))
+  let r = place(0, hh, fill = true)
+  let s = intersect(r, clipRect())
+  var v = listVideos.getOrDefault(k)
+  v.seen = if r.w > 0 and r.h > 0: float(s.w * s.h) / float(r.w * r.h) else: 0
+  v.frame = ui.frameNo
+  if listDrawn.frame != ui.frameNo: listDrawn = (ui.frameNo, 0)
+  inc listDrawn.n
+  v.order = listDrawn.n
+  if k == listChosen and s.w > 0:
+    pushFrame(r)
+    let fresh = not v.open
+    if fresh and v.pos > 0: seekVideo(k, v.pos)
+    result = videoView(path, height = hh, autoplay = true, controls = false, key = k)
+    discard popFrame()
+    if fresh:
+      setPlayerVolume(k, if muted: 0.0 else: 1.0)
+      playVideo(k, true)
+    v.open = true
+    if result.positionMs > 0: v.pos = result.positionMs
+    if result.ended: v.pos = 0
+  else:
+    if v.open:
+      closeVideo(k)
+      v.open = false
+    # (a still of it -- decoded on the workers where a video's picture can be --, the play mark)
+    pushFrame(r)
+    discard picture(path, h = hh)
+    discard popFrame()
+    if s.w > 0:
+      let d = min(r.h div 4, dp(44))
+      disc(float(r.x + r.w div 2), float(r.y + r.h div 2), float(d) / 2, color(0, 0, 0, 140))
+      text(r.x + (r.w - textWidth("▶")) div 2, r.y + (r.h - FontH) div 2, "▶", color(255, 255, 255))
+  listVideos[k] = v

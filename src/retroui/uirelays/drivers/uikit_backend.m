@@ -190,8 +190,14 @@ static void ensureShadow(void) {
              name:UIKeyboardWillChangeFrameNotification object:nil];
   [nc addObserver:self selector:@selector(keyboardChanged:)
              name:UIKeyboardWillHideNotification object:nil];
+  [nc addObserver:self selector:@selector(memoryWarned:)
+             name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
   return self;
 }
+
+/* (the system short of memory: told to the app's caches by uirelays_memory_warning) */
+static volatile int memWarn;
+- (void)memoryWarned:(NSNotification *)n { (void)n; memWarn = 2; }
 
 - (void)keyboardChanged:(NSNotification *)n {
   int inset = 0;
@@ -936,6 +942,9 @@ char *uirelays_compose_take(int *caret) {
   *caret = composeCaret;
   return composeText && composeText[0] ? strdup(composeText) : NULL;
 }
+
+/* The system's memory warning since asked last: 2, else 0. */
+int uirelays_memory_warning(void) { int w = memWarn; memWarn = 0; return w; }
 
 /* Where the box being typed in has its caret (pixels): an input method's
  * suggestions go by it. */

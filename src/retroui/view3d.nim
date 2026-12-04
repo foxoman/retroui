@@ -2160,7 +2160,7 @@ proc view3d*(scene: var Scene3; cam: var Camera3; height = -1; w = 0; key = "";
     if nd >= 0 and nd < scene.nodes.len:
       result.node = nd
       result.nodeName = scene.nodes[nd].name
-  if scene.isPlaying(): wakeIn(15)
+  if scene.isPlaying(): wakeInShown(r, 15, "a 3D animation")   # (only while it can be seen, 0.97)
   # pictures of views not shown for a while are let go
   if caches.len > 1:
     var gone: seq[Id]

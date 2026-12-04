@@ -18,7 +18,7 @@ import std/[strutils, tables, math, hashes, monotimes, times]
 from std/os import getEnv
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/input
-import core, nerdicons, pixelicons, busy, memwatch
+import core, nerdicons, pixelicons, busy, memwatch, lru
 from typeset import bidiInfo, visualOrderOf, isMark, shownRtl, plainLetters, joinsAt, plainAscii, textIsRtl
 
 template th: untyped = ui.theme
@@ -2805,7 +2805,7 @@ proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed =
   text(r.x - off, ty, s, ink, st)
   if off > tw + gap - r.w: text(r.x - off + tw + gap, ty, s, ink, st)
   popClip()
-  wakeInShown(r, if t < pause: max(16, pause - t) else: 33)
+  wakeInShown(r, if t < pause: max(16, pause - t) else: 33, "a marquee")
 
 proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0) =
   ## A label of one line (`marqueeText`) in the layout, `w` wide (0: the room left): it glides
@@ -3005,24 +3005,39 @@ proc wrapUncached(s: string; maxW: int; bold: bool): seq[string] =
           result[i] = (if rtl: "\u200F" else: "\u200E") & result[i]
 
 # Lists and icon views wrap the same names every frame: what was wrapped is
-# kept (a thousand texts at most), and forgotten when the font changes.
+# kept (the 1,024 used most recently: a feed scrolled back finds its posts
+# kept, 0.97 -- more held a document's every width as it was resized), and forgotten when the font
+# changes.
 var
-  wrapMemo: Table[(string, int, bool), seq[string]]
+  wrapMemo = initLru[(Hash, int, bool), tuple[s: string; lines: seq[string]]](1024)
+    ## (keyed by the text's hash: looked up without the text copied; the text kept beside its
+    ## lines, compared)
+  wrapsDone = 0
   wrapFont: tuple[frame, w: int] = (-1, 0)
+
+proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string]
 
 proc wrapLines*(s: string; maxW: int; bold = false): seq[string] =
   ## Word-wrap `s` to `maxW` pixels; a word longer than a line is broken.
+  wrapLinesKept(s, maxW, bold)[]
+
+proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string] =
+  ## (`wrapLines`' lines where they are kept -- nothing copied: a paragraph drawn every frame
+  ## allocates nothing, 0.97; it holds until the next text is wrapped)
   if wrapFont.frame != ui.frameNo:
     let w = textWidth("The quick brown fox, 0123456789!") +
             1000 * textWidth("Wide WM", true)
     if w != wrapFont.w: wrapMemo.clear()
     wrapFont = (ui.frameNo, w)
-  let key = (s, maxW, bold)
-  wrapMemo.withValue(key, v):
-    return v[]
-  result = wrapUncached(s, maxW, bold)
-  if wrapMemo.len >= 1024: wrapMemo.clear()
-  wrapMemo[key] = result
+  let key = (hash(s), maxW, bold)
+  let kept = wrapMemo.lookup(key)
+  if kept != nil and kept.s == s: return addr kept.lines
+  inc wrapsDone
+  addr wrapMemo.put(key, (s, wrapUncached(s, maxW, bold))).lines
+
+proc wrapsMade*(): int = wrapsDone
+  ## How many texts were wrapped (not found among those kept) since the program started (0.97):
+  ## a frame that wraps none found all its paragraphs kept.
 
 proc ellipsize*(s: string; maxW: int; st = TextStyle()): string =
   ## `s`, cut short with "..." to fit `maxW` pixels.
@@ -3073,18 +3088,16 @@ proc ellipsizePath*(path: string; maxW: int; st = TextStyle()): string =
   result = head & tail
   if textWidth(result, st) > maxW: result = ellipsizeMiddle(result, maxW, st)
 
-proc paragraph*(s: string; w = 0; color = Color()) =
-  ## Word-wrapped text as wide as the space it is in (or `w`), in the UI font's cut for
-  ## reading (`TextStyle.read`); a right-to-left paragraph (Arabic) set from the
-  ## right.
-  let maxW = if w > 0: w else: available()
+var paraReach: seq[tuple[above, below: int]]   # (`paragraph`'s, kept from frame to frame)
+
+proc paragraphOf(t: string; maxW: int; color: Color) =
   withTextStyle(style(read = true)):
-    let t = tr(s)
-    let lines = wrapLines(t, maxW)
+    let lines = wrapLinesKept(t, maxW)
     # (each line taller by what its marks reach out of it: vowelled Arabic -- `inkReach`)
-    var reaches: seq[tuple[above, below: int]]
+    paraReach.setLen(0)
+    template reaches: untyped = paraReach
     var h = 0
-    for line in lines:
+    for line in lines[]:
       reaches.add inkReach(line)
       h += FontH + reaches[^1].above + reaches[^1].below
     let r = place(maxW, h)
@@ -3094,11 +3107,20 @@ proc paragraph*(s: string; w = 0; color = Color()) =
     let c = if color.a == 0: th.text else: color
     let rtl = textIsRtl(t)
     var y = r.y
-    for i, line in lines:
+    for i, line in lines[]:
       let x = if rtl: lineStart(r, textWidth(line), rtl) else: r.x
       y += reaches[i].above
       text(x, y, line, c)
       y += FontH + reaches[i].below
+
+proc paragraph*(s: string; w = 0; color = Color()) =
+  ## Word-wrapped text as wide as the space it is in (or `w`), in the UI font's cut for
+  ## reading (`TextStyle.read`); a right-to-left paragraph (Arabic) set from the
+  ## right.
+  let maxW = if w > 0: w else: available()
+  # (in English, nothing to look up: the text itself, not a copy of it, 0.97)
+  if uiLanguageCode() in ["", "en"]: paragraphOf(s, maxW, color)
+  else: paragraphOf(tr(s), maxW, color)
 
 proc separator*() =
   ## A horizontal etched line.
@@ -3895,9 +3917,10 @@ type VLine = tuple[a, b: int; soft: bool]
   ## A line as shown in a multi-line text box: bytes `a ..< b` of the
   ## text; `soft` when it was wrapped (the next one goes on at `b`).
 
-var wrapCache: Table[Id, tuple[text: string; w: int; look: Hash; lines: seq[VLine]]]
+var wrapCache = initLru[Id, tuple[text: string; w: int; look: Hash; lines: seq[VLine]]](64)
   ## (the text kept as it was wrapped: a change is found by comparing, and
-  ## only the lines of the text it touched are wrapped again)
+  ## only the lines of the text it touched are wrapped again; the 64 boxes
+  ## used most recently)
 
 proc wrapInto(s: string; w: int; first, last: int; res: var seq[VLine]) =
   ## The lines as shown (`visualLines`) of the text's lines from the one
@@ -3979,7 +4002,8 @@ proc linesOf(id: Id; s: string; w: int): seq[VLine] =
   ## when the text changed, only the lines of it the change touched are
   ## wrapped again (typing in a long text costs what its line costs).
   let look = wrapLook()
-  wrapCache.withValue(id, c):
+  let c = wrapCache.lookup(id)
+  if c != nil:
     if c.w == w and c.look == look:
       if c.text == s: return c.lines
       let o = c.text.len
@@ -4013,8 +4037,7 @@ proc linesOf(id: Id; s: string; w: int): seq[VLine] =
       c.lines = lines
       return lines
   result = visualLines(s, w)
-  if wrapCache.len > 64: wrapCache.clear()
-  wrapCache[id] = (s, w, look, result)
+  discard wrapCache.put(id, (s, w, look, result))
 
 var editLines: seq[VLine]   # (the lines of the text box being drawn)
 
@@ -4043,7 +4066,8 @@ proc shownLines(dst: var seq[VLine]; id: Id; s: string; w: int; multi: bool) =
     return
   let look = wrapLook()
   var hit = false
-  wrapCache.withValue(id, c):
+  let c = wrapCache.lookup(id)
+  if c != nil:
     if c.w == w and c.look == look and c.text == s:
       dst.setLen(c.lines.len)
       for i in 0 ..< c.lines.len: dst[i] = c.lines[i]
@@ -6645,6 +6669,7 @@ template scrollPanel*(height: int; body: untyped) =
   endScroll()
 
 var panelStack: seq[tuple[id: Id; inner: Rect; top, reveal: int; glide: bool; underX, mark: int]]
+var panelOffsets: seq[int]   # (beside `panelStack`: how far each one's content is scrolled, as drawn)
 
 # ---- touch: the ends stretched, pull to refresh, the fast-scroll thumb ---------------------------
 
@@ -6697,15 +6722,19 @@ proc pullRefresh*(refreshing: bool): bool =
     let x = float(cx)
     let y0 = float(inner.y + dp(6)) + r0
     let y1 = max(y0, float(inner.y + room - dp(6)) - r1)
-    proc drop(g: float): seq[(float, float)] =
+    # (a template, not a closure: its room is not made on every call -- a frame of a panel
+    # allocates nothing, 0.97)
+    template drop(g: float): seq[(float, float)] =
+      var res: seq[(float, float)]
       for i in 0 .. 20:
         let a = PI + PI * float(i) / 20          # (the top half of the head)
-        result.add (x + cos(a) * (r0 + g), y0 + sin(a) * (r0 + g))
+        res.add (x + cos(a) * (r0 + g), y0 + sin(a) * (r0 + g))
       for i in 0 .. 20:
         # (the lower half: from the head's width at its middle down to the foot, narrowing)
         let a = PI * float(i) / 20
         let w = (r1 + g) + (r0 - r1) * (1 - sin(a))
-        result.add (x + cos(a) * w, y0 + sin(a) * (y1 - y0 + r1 + g))
+        res.add (x + cos(a) * w, y0 + sin(a) * (y1 - y0 + r1 + g))
+      res
     let slate = if onDark(): color(120, 126, 138) else: glossTint(color(146, 154, 167))
     polygon(drop(1.0), mixColor(slate, black, 0.35))
     polygonShaded(drop(0.0), mixColor(slate, white, 0.3), slate)
@@ -6728,7 +6757,7 @@ proc pullRefresh*(refreshing: bool): bool =
     thickLine(float(cx) + cos(a) * r0, float(cy) + sin(a) * r0, float(cx) + cos(a) * r1,
               float(cy) + sin(a) * r1, float(max(2, dp(2))), withAlpha(ink, fade))
   popClip()
-  if refreshing: wakeIn(80)
+  if refreshing: wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 80, "a pull to refresh's spinner")
 
 proc pullStep(id: Id; inner: Rect; y: var int; maxY: int) =
   ## (endPanel's: the finger's pull past either end -- a pan up or down begun in it, no widget
@@ -6830,14 +6859,19 @@ proc fastScroll(id: Id; r: Rect; y: var int; maxY: int): bool =
     if age < 1500: wakeIn(40)
   fastThumbs[id] = ft
 
-proc beginPanel*(height = -1; key = ""; plain = false) =
+proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
   ## Starts a `panel`: a framed white area (as a list's) whose content sits
   ## `Pad` in from every side and scrolls when it is taller, with a scroll
   ## bar only then. `height` -1: down to the bottom of the pane or window.
-  ## `plain`: no frame, no white (a `pane`: the dialog's own face).
+  ## `plain`: no frame, no white (a `pane`: the dialog's own face). `scrollBy`: its content
+  ## scrolled that many pixels on from where it was, this frame (0.97).
   let r = place(0, (if height <= 0: remainingH() else: height), fill = true)
-  let id = makeId(fnv("panel" & key))
-  let st = state(id)
+  let id = makeId(fnv(key, fnv("panel")))     # (fnv("panel" & key), nothing allocated)
+  var st = state(id)
+  if scrollBy != 0 and st.aux != 0:
+    st.scrollY = max(0, st.scrollY + scrollBy)
+    state(id) = st
+    scrollShift(id, scrollBy)
   if not plain:
     fill(r, th.window)
     fieldFrame(r)
@@ -6862,6 +6896,7 @@ proc beginPanel*(height = -1; key = ""; plain = false) =
   beginClipped()
   ui.focusRect = rect(0, 0, 0, 0)
   panelStack.add (id, inner, inner.y + Pad - y, -1, true, (if up > 0: glassBand.r.x else: -1), mark)
+  panelOffsets.add y - pull
   pushFrame(rect(inner.x + Pad, inner.y + Pad - y + pull,
                  inner.w - 2 * Pad - (if over and not overlayBars(): SbW else: 0), inner.h - 2 * Pad))
 
@@ -6871,6 +6906,9 @@ proc endPanel*() =
   endClipped()
   popClip()
   let (id, inner, _, reveal, glide, underX, mark) = panelStack.pop()
+  # (its content's commands noted: only scrolled by the next frame, its pixels are moved, 0.97)
+  var flatC: Color
+  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark))
   let underBand = underX >= 0      # (it runs on up under the glass effect's bars at `underX`)
   # (down to the window's foot, under glass floating over it -- Glass's tab bar --: room to
   # scroll its end out from under it)
@@ -6927,6 +6965,33 @@ proc endPanel*() =
     ui.redraw = true
   state(id) = st
 
+proc panelScrollBy*(dy: int) =
+  ## Inside a `panel` (or `pane`): its content scrolled `dy` pixels from where it is, from the next
+  ## frame, a flick going on as it was (0.97) -- what is in view kept in its place when what is
+  ## above it grew, shrank or came in (`feed`).
+  if panelStack.len == 0 or dy == 0: return
+  let id = panelStack[^1].id
+  var st = state(id)
+  st.scrollY = max(0, st.scrollY + dy)
+  state(id) = st
+  scrollShift(id, dy)
+  ui.redraw = true
+
+proc panelScrollTo*(y: int) =
+  ## Inside a `panel` (or `pane`): its content scrolled to `y` pixels from its top at once, from the
+  ## next frame (0.97) -- a long way, where a glide would only blur (`feed`'s `scrollTo`).
+  if panelStack.len == 0: return
+  let id = panelStack[^1].id
+  var st = state(id)
+  scrollStop(id)
+  st.scrollY = max(0, y)
+  state(id) = st
+  ui.redraw = true
+
+proc panelScrollY*(): int =
+  ## Inside a `panel` (or `pane`): how far its content is scrolled, in pixels (0.97).
+  if panelStack.len == 0: 0 else: state(panelStack[^1].id).scrollY
+
 proc revealInPanel*(r: Rect; glide = true) =
   ## Inside a `panel` (or `pane`): scrolls it so that `r` (drawn this frame)
   ## comes to its top, or as near as it can: a message picked in a
@@ -6952,7 +7017,7 @@ template panel*(height: int; body: untyped) =
 
 # ---- rows in view -------------------------------------------------------------------------------
 
-type RowsMemo = ref object
+type RowsMemo {.acyclic.} = ref object
   pitch: int              ## same height: a row's height and the gap after it, as drawn
   heights: seq[int32]     ## varying: each row's, when it was last drawn (0: not yet)
 

@@ -88,6 +88,10 @@ type
       ## How tall the mouse pointer is drawn, in window pixels (the user's
       ## pointer size and the display's scale in it); 0 or nil: not known.
       ## Tool tips go under it, where it does not cover them.
+    waitVblank*: proc (): bool {.nimcall.}
+      ## Waits for the display's next refresh -- what moves is then drawn in step with the
+      ## screen, not a timer that drifts against it (Windows: DwmFlush). False, or nil: it cannot
+      ## here.
     setWindowTitle*: proc (title: string) {.nimcall.}
       ## What the window says it is *showing* -- a document name, typically,
       ## and it changes as often as that does. What it says it *is* is

@@ -194,6 +194,8 @@ proc lineText(s: string; starts: seq[int]; k: int): string =
 proc indentOf(line: string): int =
   while result < line.len and line[result] == ' ': inc result
 
+var caretMoved: Table[Id, int]   # (when each editor's caret last moved: it blinks a while from there)
+
 proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
                lineNumbers = true; find = ""; tabSize = 2): bool {.discardable.} =
   ## A code editor bound to `s` (see the module's notes), `lines` lines
@@ -209,6 +211,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   let hit = interact(id, r)
   if hit.focused: ui.editsText = true     # (a caret in it: the arrows are its own)
   var starts = lineStarts(s)
+  if not caretMoved.hasKey(id): caretMoved[id] = ui.now
   let cw = max(1, textWidth("M", mono))
   let gutter = if lineNumbers: textWidth($starts.len, mono) + dp(12) else: dp(4)
   let sb = SbW
@@ -467,6 +470,8 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
 
   # the caret in view
   let ck = caretLine()
+  if moved or changed: caretMoved[id] = ui.now
+  let caretAt = caretMoved.getOrDefault(id, ui.now)
   let maxY = max(0, starts.len * lh - inner.h + lh div 2)
   if moved:
     if ck * lh < st.scrollY: st.scrollY = ck * lh
@@ -537,11 +542,14 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       if sbb > sa:
         text(x0 + textWidth(ln[0 ..< sa], mono), y, ln[sa ..< sbb], th.selectText, mono)
     if focused and ui.active31 and k == ck and
-       ((ui.now div 530) mod 2 == 0 or moved or changed):
+       ((ui.now div 530) mod 2 == 0 or moved or changed or ui.now - caretAt >= CaretBlinkFor):
       vline(x0 + textWidth(ln[0 ..< clamp(st.caret - la, 0, ln.len)], mono), y, lh, th.fieldText)
     popClip()
   popClip()
-  if focused: wakeIn(530 - ui.now mod 530)
+  # (it blinks a while after it last moved, then stays: no frames for an editor nobody types in,
+  # as a text box's, 0.97)
+  if focused and ui.now - caretAt < CaretBlinkFor:
+    wakeInShown(r, min(530 - ui.now mod 530, CaretBlinkFor - (ui.now - caretAt)), "a caret blinking")
   if focused:
     noteTextCaret(rect(globalX(textX - st.scrollX + xOfPos(st.caret)),
                        inner.y + ck * lh - st.scrollY, 1, lh))

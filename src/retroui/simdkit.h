@@ -205,30 +205,6 @@ static inline void ruk_blend_const(uint32_t* fp, intptr_t n, uint32_t col, uint3
   for (; i < n; i++) fp[i] = ruk_blend1(fp[i], col, a);
 }
 
-/* a picture's row over the screen's: each source pixel's alpha mixes it in (255: copied;
-   0: left alone) */
-static inline void ruk_over_row(uint32_t* fp, const uint32_t* sp, intptr_t n) {
-  intptr_t i = 0;
-  for (; i + 4 <= n; i += 4) {
-    ruk_u4 p = ruk_load4(sp + i);
-    ruk_u4 a = p >> 24;
-    ruk_u4 full = (ruk_u4)(a == 255u);
-    ruk_u4 none = (ruk_u4)(a == 0u);
-    if (((full[0] & full[1]) & (full[2] & full[3])) != 0) { ruk_store4(fp + i, p); continue; }
-    if (((none[0] & none[1]) & (none[2] & none[3])) != 0) continue;
-    ruk_u4 q = ruk_load4(fp + i);
-    ruk_u4 r = ruk_blend4(q, p, a);
-    r = (r & ~full & ~none) | (p & full) | (q & none);
-    ruk_store4(fp + i, r);
-  }
-  for (; i < n; i++) {
-    uint32_t p = sp[i];
-    uint32_t a = p >> 24;
-    if (a == 255) fp[i] = p;
-    else if (a != 0) fp[i] = ruk_blend1(fp[i], p, a);
-  }
-}
-
 /* a row of a picture drawn k times as wide (k = 2, 3, 4: each pixel repeated), its alpha byte
    made whole -- an opaque picture at the screen's scale */
 static inline void ruk_widen_row(uint32_t* dst, const uint32_t* src, intptr_t n, int k) {
@@ -282,6 +258,78 @@ static inline void ruk_force_avx2(int on) {
   if (on < 0) { ruk_avx2_state = -1; (void)ruk_has_avx2(); }
   else if (on == 0) ruk_avx2_state = 0;
   else { ruk_avx2_state = -1; if (ruk_has_avx2()) ruk_avx2_state = 1; }
+}
+
+/* a picture's row over the screen's: each source pixel's alpha mixes it in (255: copied;
+   0: left alone). The very values of ruk_blend1, in 16-bit lanes -- c a + q (255 - a) + 128 fits
+   in one, and SSE2 multiplies eight of those at once where it has no multiply of 32-bit lanes
+   (the 32-bit way, below, for the others: NEON and SIMD128 have one) --, eight pixels at a
+   time with AVX2: a sprite's, a picture's with soft edges (0.97) */
+#if defined(__SSE2__)
+#define RUK_OVER16(LOAD, STORE, UNLO, UNHI, SHLO, SHHI, MUL, ADD, SUB, SRL, PACK, OR, ALL, CMP32, SET32, SET16, ZERO, SRL32, MASK, V, W) \
+  const V z = ZERO();                                                                         \
+  const V k255 = SET16(255), k128 = SET16(128), am = SET32((int)0xFF000000u), k255d = SET32(255); \
+  for (; i + W <= n; i += W) {                                                                \
+    V p = LOAD((const V*)(sp + i));                                                           \
+    V a32 = SRL32(p, 24);                                                                     \
+    if (MASK(CMP32(a32, k255d)) == ALL) { STORE((V*)(fp + i), p); continue; }                 \
+    if (MASK(CMP32(a32, z)) == ALL) continue;                                                 \
+    V q = LOAD((const V*)(fp + i));                                                           \
+    V c = OR(p, am);                                                                          \
+    V pl = UNLO(p, z), ph = UNHI(p, z);                                                       \
+    V al = SHHI(SHLO(pl, 0xFF), 0xFF), ah = SHHI(SHLO(ph, 0xFF), 0xFF);                       \
+    V xl = ADD(ADD(MUL(UNLO(c, z), al), MUL(UNLO(q, z), SUB(k255, al))), k128);               \
+    V xh = ADD(ADD(MUL(UNHI(c, z), ah), MUL(UNHI(q, z), SUB(k255, ah))), k128);               \
+    xl = SRL(ADD(xl, SRL(xl, 8)), 8);                                                         \
+    xh = SRL(ADD(xh, SRL(xh, 8)), 8);                                                         \
+    STORE((V*)(fp + i), PACK(xl, xh));                                                        \
+  }
+#endif
+
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+__attribute__((target("avx2"))) static intptr_t ruk_over_row2(uint32_t* fp, const uint32_t* sp, intptr_t n) {
+  intptr_t i = 0;
+  RUK_OVER16(_mm256_loadu_si256, _mm256_storeu_si256, _mm256_unpacklo_epi8, _mm256_unpackhi_epi8,
+             _mm256_shufflelo_epi16, _mm256_shufflehi_epi16, _mm256_mullo_epi16, _mm256_add_epi16,
+             _mm256_sub_epi16, _mm256_srli_epi16, _mm256_packus_epi16, _mm256_or_si256, -1,
+             _mm256_cmpeq_epi32, _mm256_set1_epi32, _mm256_set1_epi16, _mm256_setzero_si256,
+             _mm256_srli_epi32, _mm256_movemask_epi8, __m256i, 8)
+  return i;
+}
+#endif
+
+static inline void ruk_over_row(uint32_t* fp, const uint32_t* sp, intptr_t n) {
+  intptr_t i = 0;
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+  if (n >= 8 && ruk_has_avx2()) i = ruk_over_row2(fp, sp, n);
+#endif
+#if defined(__SSE2__)
+  RUK_OVER16(_mm_loadu_si128, _mm_storeu_si128, _mm_unpacklo_epi8, _mm_unpackhi_epi8,
+             _mm_shufflelo_epi16, _mm_shufflehi_epi16, _mm_mullo_epi16, _mm_add_epi16,
+             _mm_sub_epi16, _mm_srli_epi16, _mm_packus_epi16, _mm_or_si128, 0xFFFF,
+             _mm_cmpeq_epi32, _mm_set1_epi32, _mm_set1_epi16, _mm_setzero_si128,
+             _mm_srli_epi32, _mm_movemask_epi8, __m128i, 4)
+#else
+  for (; i + 4 <= n; i += 4) {
+    ruk_u4 p = ruk_load4(sp + i);
+    ruk_u4 a = p >> 24;
+    ruk_u4 full = (ruk_u4)(a == 255u);
+    ruk_u4 none = (ruk_u4)(a == 0u);
+    if (((full[0] & full[1]) & (full[2] & full[3])) != 0) { ruk_store4(fp + i, p); continue; }
+    if (((none[0] & none[1]) & (none[2] & none[3])) != 0) continue;
+    ruk_u4 q = ruk_load4(fp + i);
+    ruk_u4 r = ruk_blend4(q, p, a);
+    r = (r & ~full & ~none) | (p & full) | (q & none);
+    ruk_store4(fp + i, r);
+  }
+#endif
+  for (; i < n; i++) {
+    uint32_t p = sp[i];
+    uint32_t a = p >> 24;
+    if (a == 255) fp[i] = p;
+    else if (a != 0) fp[i] = ruk_blend1(fp[i], p, a);
+  }
 }
 
 /* ---- JPEG: the inverse DCT ------------------------------------------------------------------ */
@@ -751,6 +799,43 @@ static inline intptr_t ruk_last_alpha(const uint32_t* p, intptr_t n) {
   }
   for (i = i - 1; i >= 0; i--) if (p[i] >> 24) return i;
   return -1;
+}
+
+
+/* A row between two rows of a smaller picture (0.97: glass's blur made big again): each pixel
+   the four round it weighed -- xs3: for each, the left and right column and the weight of the
+   right (0..256) -- the two rows by ty (0..256). Four pixels a step: their weighing in vectors,
+   the 16-bit channel pairs of each as `ruk_mixpx1` takes them. */
+static inline uint32_t ruk_mixpx1(uint32_t a, uint32_t b, uint32_t t) {
+  uint32_t u = 256u - t;
+  uint32_t rb = ((a & 0xFF00FFu) * u + (b & 0xFF00FFu) * t) >> 8;
+  uint32_t ag = (((a >> 8) & 0xFF00FFu) * u + ((b >> 8) & 0xFF00FFu) * t) >> 8;
+  return (rb & 0xFF00FFu) | ((ag & 0xFF00FFu) << 8);
+}
+static inline ruk_u4 ruk_mixpx4(ruk_u4 a, ruk_u4 b, ruk_u4 t) {
+  ruk_u4 u = 256u - t;
+  ruk_u4 rb = ((a & 0xFF00FFu) * u + (b & 0xFF00FFu) * t) >> 8;
+  ruk_u4 ag = (((a >> 8) & 0xFF00FFu) * u + ((b >> 8) & 0xFF00FFu) * t) >> 8;
+  return (rb & 0xFF00FFu) | ((ag & 0xFF00FFu) << 8);
+}
+static inline void ruk_bilerp_row(uint32_t* o, const uint32_t* r0, const uint32_t* r1,
+                                  const int32_t* xs3, intptr_t n, uint32_t ty) {
+  intptr_t i = 0;
+  ruk_u4 tyv = {ty, ty, ty, ty};
+  for (; i + 4 <= n; i += 4) {
+    const int32_t* x = xs3 + 3 * i;
+    ruk_u4 a0 = {r0[x[0]], r0[x[3]], r0[x[6]], r0[x[9]]};
+    ruk_u4 a1 = {r0[x[1]], r0[x[4]], r0[x[7]], r0[x[10]]};
+    ruk_u4 b0 = {r1[x[0]], r1[x[3]], r1[x[6]], r1[x[9]]};
+    ruk_u4 b1 = {r1[x[1]], r1[x[4]], r1[x[7]], r1[x[10]]};
+    ruk_u4 tx = {(uint32_t)x[2], (uint32_t)x[5], (uint32_t)x[8], (uint32_t)x[11]};
+    ruk_store4(o + i, ruk_mixpx4(ruk_mixpx4(a0, a1, tx), ruk_mixpx4(b0, b1, tx), tyv));
+  }
+  for (; i < n; i++) {
+    const int32_t* x = xs3 + 3 * i;
+    o[i] = ruk_mixpx1(ruk_mixpx1(r0[x[0]], r0[x[1]], (uint32_t)x[2]),
+                      ruk_mixpx1(r1[x[0]], r1[x[1]], (uint32_t)x[2]), ty);
+  }
 }
 
 #endif

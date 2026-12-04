@@ -108,6 +108,7 @@ var
   nextWinId = 1
   eventQueue: seq[input.Event]
   syncDone: seq[uint32]           ## callbacks that came back
+  frameCb: uint32                 ## the last frame's callback (0: none asked)
   failedOnce = false
 
   # the seat
@@ -380,6 +381,13 @@ proc present(w: WlWin) =
     if s != w.bufScale and compositorVersion >= 3:
       conn.send(w.surface, 8, wi(s))                          # set_buffer_scale
       w.bufScale = s
+  # (the compositor's word when it wants the next frame: `wlWaitVblank` waits for it; the
+  # word for a frame not waited for is let go)
+  let old = syncDone.find(frameCb)
+  if old >= 0: syncDone.delete(old)
+  if syncDone.len > 32: syncDone.delete(0)
+  frameCb = newObj(okCallback)
+  conn.send(w.surface, 3, wu(frameCb))                        # frame
   conn.send(w.surface, 6)                                     # commit
   w.bufs[i].busy = true
   for j in 0 ..< w.bufs.len:
@@ -1378,6 +1386,19 @@ proc wlGetWindowLayout(): ScreenLayout =
 proc wlRefresh() =
   present(cur)
 
+proc wlWaitVblank(): bool =
+  ## (an animation's next frame when the compositor wants it -- its frame callback, the
+  ## display's beat, none while the window is hidden -- at most 34 ms: 0.97)
+  if conn == nil or conn.failed or frameCb == 0: return false
+  let t0 = wlTicks()
+  while frameCb notin syncDone:
+    let left = 34 - (wlTicks() - t0)
+    if left <= 0 or conn.failed: return false
+    if conn.readSome(left): dispatch()
+  syncDone.delete(syncDone.find(frameCb))
+  frameCb = 0
+  true
+
 proc wlSetWindowTitle(title: string) =
   appTitle = title
   if wins.len > 0 and wins[0].toplevel != 0:
@@ -1665,7 +1686,7 @@ proc initWaylandDriver*() =
                                 target: wlTarget, framed: wlWindowFramed)
   windowRelays = WindowRelays(
     createWindow: wlCreateWindow, getWindowLayout: wlGetWindowLayout,
-    refresh: wlRefresh, saveState: wlSaveState, restoreState: wlRestoreState,
+    refresh: wlRefresh, waitVblank: wlWaitVblank, saveState: wlSaveState, restoreState: wlRestoreState,
     setClipRect: wlSetClipRect, setCursor: wlSetCursor, pointerHeight: wlPointerHeight,
     setWindowTitle: wlSetWindowTitle, setTransparent: wlSetTransparent)
   fontRelays = ftFontRelays()

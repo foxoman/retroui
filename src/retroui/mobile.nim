@@ -3850,7 +3850,7 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
       text(tx, ty, label, withAlpha(white, int(235 * fade)), tst)
       popClip()
       popClip()
-      wakeIn(33)
+      wakeInShown(r, 33, "a shining label")
     let kr = float(dp(8))
     if flatLook():
       # (Harmony: white, a hairline round it)
@@ -4515,7 +4515,7 @@ proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[strin
     let goal = float(sel)
     fs.at += (goal - fs.at) * (1 - exp(-dt / 70))
     if abs(goal - fs.at) < 0.002: fs.at = goal
-    else: wakeInShown(r, 15)
+    else: wakeInShown(r, 15, "a cover flow gliding")
   flows[id] = fs
   # drawing: black, the covers farthest first, the middle one last
   fill(r, black)

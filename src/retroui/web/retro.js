@@ -2139,6 +2139,28 @@ registerProcessor("retro-sound", RetroSound);`;
         self.img.data.set(new Uint8Array(rt.mem.buffer, at, w * h * 4));
         self.ctx2d.putImageData(self.img, x, y);
       },
+      rw_pads: (bp, ap, most) => {
+        // (the game controllers as the standard layout has them -- each one's buttons, bit 31:
+        // there is one; its sticks, y down, and triggers: retroui/game's `pad`)
+        const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
+        const dv = new DataView(rt.mem.buffer);
+        let n = 0;
+        for (let i = 0; i < most; i++) {
+          const g = pads[i];
+          let bits = 0;
+          const ax = [0, 0, 0, 0, 0, 0];
+          if (g && g.connected) {
+            bits = 0x80000000;
+            for (let k = 0; k < Math.min(17, g.buttons.length); k++) if (g.buttons[k].pressed) bits |= 1 << k;
+            for (let k = 0; k < Math.min(4, g.axes.length); k++) ax[k] = g.axes[k];
+            if (g.buttons.length > 7) { ax[4] = g.buttons[6].value; ax[5] = g.buttons[7].value; }
+            n = i + 1;
+          }
+          dv.setUint32(bp + i * 4, bits >>> 0, true);
+          for (let k = 0; k < 6; k++) dv.setFloat32(ap + (i * 6 + k) * 4, ax[k], true);
+        }
+        return n;
+      },
       rw_title: (p) => { if (typeof document !== "undefined") document.title = str(p); },
       rw_cursor: (k) => { self.canvas.style.cursor = CURSORS[k] || "default"; },
       rw_event: (out) => {

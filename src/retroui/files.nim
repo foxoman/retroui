@@ -19,7 +19,7 @@
 
 import std/[os, times, strutils, algorithm, monotimes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
-import gfx, icons, business, zip, tar, docfs, core, digest
+import gfx, icons, business, zip, tar, docfs, core, digest, busy
 import std/tables
 when compileOption("threads") and not defined(wasm):
   import std/[typedthreads, cpuinfo]
@@ -551,6 +551,7 @@ proc listFolder*(dir: string; showHidden = false; quick = false): seq[FileItem] 
   ## by the provider. `quick`: names and kinds only, no `stat` (items are
   ## `stub`) -- many times faster on slow storage (a phone's shared
   ## storage, network drives), for showing a folder at once.
+  strictIo("a folder listed", dir)   # (RETRO_STRICT: `folderAsync` would not)
   if isDocPath(dir):
     for e in docList(dir):
       if not showHidden and e.name.startsWith("."): continue

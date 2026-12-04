@@ -31,6 +31,7 @@ if [ "${1:-}" = "--one" ]; then
   flags=""
   case $job in
     test_fontsoption-ui) src=test_fontsoption; flags="-d:retroFonts=ui" ;;
+    test_noalloc) flags="-d:nimAllocStats" ;;
   esac
   log="$OUT/$job.log"
   # (a short path, in the system's temporary folder: tests lay out paths

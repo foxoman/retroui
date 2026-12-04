@@ -101,6 +101,7 @@ type
     priority: int
     page: int
     ask: AskKind
+    cover: bool        # (a picture made to cover maxW x maxH, cut to it: `pictureAsync`'s `cover`)
 
 type
   Shared = object
@@ -199,8 +200,10 @@ proc runTask(t: Task) =
           # it is there, kept there when it is made -- `retroui/thumbcache`)
           let side = max(t.maxW, t.maxH)
           let keep = side <= thumbMaxSide and thumbCacheOn() and worthKeeping(t.path)
-          var b = if keep: cachedThumb(t.path, side) else: nil
-          if b == nil:
+          var b = if keep and not t.cover: cachedThumb(t.path, side) else: nil
+          if b == nil and t.cover:
+            b = coverPicture(t.path, t.maxW, t.maxH)
+          elif b == nil:
             b = loadPicture(t.path, t.maxW, t.maxH)
             if keep and b != nil: keepThumb(t.path, side, b)
           if b == nil: r.error = "this picture cannot be read"
@@ -311,13 +314,15 @@ proc submit(t: sink Task; onDone: TaskDone): int =
   wakeIn(15)
 
 proc pictureAsync*(path: string; maxW, maxH: int; priority = 0; group = 0;
-                   onDone: TaskDone = nil): int =
+                   onDone: TaskDone = nil; cover = false): int =
   ## Decodes the picture `path` (no larger than `maxW` x `maxH`) on a worker
   ## thread; returns the ticket its `TaskResult` will carry. Higher
   ## `priority` goes first; of the same priority the newest goes first.
-  ## With `onDone` the result goes there, else to `finished`.
+  ## With `onDone` the result goes there, else to `finished`. `cover`: made to
+  ## cover `maxW` x `maxH` and cut to it, its middle kept (a photo in a cell of
+  ## its own shape, 0.97) -- decoded no larger than that needs.
   submit(Task(kind: tkPicture, path: path, maxW: maxW, maxH: maxH,
-              priority: priority, group: group), onDone)
+              priority: priority, group: group, cover: cover), onDone)
 
 proc pageAsync*(path: string; page, maxW, maxH: int; priority = 0; group = 0;
                 onDone: TaskDone = nil): int =
@@ -391,6 +396,27 @@ proc cancelTasks*(kind: TaskKind; group = -1) =
       var r = TaskResult(kind: t.kind, ticket: t.ticket, group: t.group, path: t.path,
                          cancelled: true, error: "cancelled", page: t.page)
       cb(r)
+
+proc cancelTask*(ticket: int): bool {.discardable.} =
+  ## Drops the request `ticket` when it has not started yet (a picture scrolled away before it
+  ## was decoded, 0.97): true when it was dropped -- its callback runs with `cancelled` set.
+  if not started: return
+  var gone: Task
+  withLock lock:
+    for i in 0 ..< todo.len:
+      if todo[i].ticket == ticket:
+        gone = move todo[i]
+        todo.delete(i)
+        result = true
+        break
+  if not result: return
+  dec pendingCount
+  let cb = callbacks.getOrDefault(ticket, nil)
+  if cb != nil:
+    callbacks.del ticket
+    var r = TaskResult(kind: gone.kind, ticket: ticket, group: gone.group, path: gone.path,
+                       cancelled: true, error: "cancelled", page: gone.page)
+    cb(r)
 
 proc tasksAsked*(): int =
   ## How many requests were made so far (each `pictureAsync`, `folderAsync`, `later`...): what a

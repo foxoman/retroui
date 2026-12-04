@@ -112,6 +112,7 @@ when defined(macosx) and not defined(ios):
   export macmenu
 
 import std/[macros, os]
+from retroui/ttf import fontCacheDir
 
 var appLook = ""   # (the settings `app`'s `look` keeps the look in)
 
@@ -221,6 +222,7 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   core.captionIcon = captionIcon
   core.captionAlign = captionAlign
   core.captionStyle = captionStyle
+  if fontCacheDir.len == 0: fontCacheDir = cacheFolder("retro-fonts")   # (CFF fonts made once: 0.97)
   startApp(title, w, h, theme, zoom)
   # (the system's settings for every app: less movement, larger text --
   # what the user chose in the app's own look, below, comes over them)

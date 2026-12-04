@@ -61,6 +61,8 @@ designer with other packages is built once more, beside the first.
   then click on the window where it goes -- or drag it there. What it needs
   comes with it: its variables (named so that they are new in your file)
   and the modules it uses (`import retroui/richedit`, `import std/os`).
+  The part **Feeds, games and animation** (0.97) has `feed`, `picture`, `memo`, `animate`,
+  `lottie` and a game's sprites.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark

@@ -7,7 +7,8 @@
 ##   let photo = loadPicture("/sdcard/DCIM/Camera/IMG_0001.jpg", 1600, 1600)
 ##   if photo != nil: drawBitmap(rect(10, 10, 160, 120), photo)
 
-import gfx, codec, jpeg, appicon, bigpicture, simdkit
+import std/math
+import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy
 import uirelays/[services, input]
 
 export jpeg.decodeJpeg, jpeg.jpegSize, jpeg.JpegError
@@ -227,12 +228,19 @@ proc readBigPicture*(path: string; maxW, maxH: int): tuple[read: bool; b: Bitmap
   if ow.int64 * oh.int64 > maxPicturePixels.int64: return    # (that big: refused, as ever)
   result.b = readScaled(path, maxW, maxH)
 
+var systemJpegDecoder*: proc (path: string; maxW, maxH: int): Bitmap {.nimcall.}
+  ## The system's own decoder of JPEGs made smaller as they are read (0.97: macOS's and iOS's
+  ## ImageIO, Windows' WIC -- set by `retroui/systemimage`, which `retroui/picture` imports):
+  ## `loadPicture` asks it first, the kit's decoder when it gives nil. On Android the system's
+  ## (BitmapFactory, at a power of two) is asked through the driver, as before.
+
 proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
   ## The picture in the file `path`, no larger than `maxW` x `maxH`; nil
   ## when it cannot be read or decoded here. (Kinds of file a program
   ## taught it, `addPictureReader`, first.) A big PNG, JPEG or BMP is read
   ## a band at a time (`bigPictureBytes`).
   result = nil         # (a value at once: see tools/writecheck.py)
+  strictIo("a picture decoded", path)   # (RETRO_STRICT: `pictureAsync` or `picture` would not)
   try:
     let rd = pictureReaderFor(path)
     if rd != nil:
@@ -259,6 +267,9 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
       let big = readBigPicture(path, maxW, maxH)
       if big.read: result = big.b; return
       result = thumbnail(decodeBmp(readFile(path)), maxW, maxH); return
+    if n >= 2 and head[0] == '\xFF' and head[1] == '\xD8' and systemJpegDecoder != nil:
+      let b = systemJpegDecoder(path, maxW, maxH)
+      if b != nil: result = thumbnail(b, maxW, maxH); return
     var d = systemRelays.decodeImage(path, maxW, maxH)
     if d.w > 0 and d.h > 0 and d.px.len >= d.w * d.h:
       result = newBitmap(d.w, d.h)
@@ -270,11 +281,46 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
       if big.read: result = big.b; return
       let data = readFile(path)
       let (w, h) = jpegSize(data)
-      # much bigger than wanted: only the blocks' averages (8 times faster)
-      let scale = if w div 8 >= maxW or h div 8 >= maxH: 8 else: 1
+      # (bigger than wanted: decoded at an eighth, a quarter or a half -- the most it can be made
+      # smaller while still as big as wanted, 0.97)
+      var scale = 1
+      for s in [8, 4, 2]:
+        if w div s >= maxW or h div s >= maxH:
+          scale = s
+          break
       result = thumbnail(decodeJpeg(data, scale), maxW, maxH); return
   except CatchableError:
     result = nil
+
+proc coverPicture*(path: string; w, h: int): Bitmap =
+  ## The picture in `path` made just big enough to cover `w` x `h` and cut to it, its middle kept
+  ## (a photo in a cell of another shape: a feed's, a gallery's, 0.97); decoded no larger than
+  ## that needs (a JPEG at an eighth, a quarter, a half). nil when it cannot be read.
+  if w <= 0 or h <= 0: return nil
+  let (pw, ph) = pictureSize(path)
+  # (its size not known from its header -- a kind the system reads: fitted into a box as big as
+  # the cell's longer side twice over, then cut)
+  let (fw, fh) = if pw > 0 and ph > 0:
+                   let k = max(w / pw, h / ph)
+                   (max(w, int(ceil(pw.float * k))), max(h, int(ceil(ph.float * k))))
+                 else: (2 * max(w, h), 2 * max(w, h))
+  let b = loadPicture(path, fw, fh)
+  if b == nil: return nil
+  if b.w == w and b.h == h: return b
+  # (the decoded one scaled to cover, then its middle; a little short of it: stretched)
+  let k = max(w / b.w, h / b.h)
+  let sw = max(w, int(round(b.w.float * k)))
+  let sh = max(h, int(round(b.h.float * k)))
+  let s = if sw < b.w or sh < b.h: thumbnail(b, sw, sh) else: b
+  result = newBitmap(w, h)
+  let ox = max(0, (s.w - w) div 2)
+  let oy = max(0, (s.h - h) div 2)
+  for y in 0 ..< h:
+    let sy = min(s.h - 1, oy + y * min(s.h, h) div h)
+    for x in 0 ..< w:
+      result.px[y * w + x] = s.px[sy * s.w + min(s.w - 1, ox + x * min(s.w, w) div w)]
+  result.opaque = s.opaque
+  result.changed()
 
 proc pngColors*(px: openArray[uint32]): tuple[gray, alpha: bool] =
   ## Whether a picture is all grays, whether it has transparency (what a

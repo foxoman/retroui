@@ -1,6 +1,6 @@
 # Sound and video
 
-[The guide](../controls.md) · Before: [Canvas and reports](canvas-and-reports.md) · Next: [The system's features](the-systems-features.md)
+[The guide](../controls.md) · Before: [Feeds, games and animation](feeds-games-and-animation.md) · Next: [The system's features](the-systems-features.md)
 
 `playSound` plays a WAV file or its bytes, `tone` and `beep` make a sound
 of their own, and `uiSound` plays the system's sounds for a message or an
@@ -608,4 +608,4 @@ app with `musicAccess`), the user's Music on a desktop (else the home folder).
 
 ---
 
-[The guide](../controls.md) · Before: [Canvas and reports](canvas-and-reports.md) · Next: [The system's features](the-systems-features.md)
+[The guide](../controls.md) · Before: [Feeds, games and animation](feeds-games-and-animation.md) · Next: [The system's features](the-systems-features.md)

@@ -321,6 +321,21 @@ app "Shop", 420, 300:
 | `dragToApps`, `droppedFromApps` | – | – | – | ✓ (Android 7+) | – |
 | `storeStart`, `storeBuy` | – | – | – | ✓ (Play Billing) | ✓ (StoreKit) |
 
+**Frames, heat and memory** (0.97): the kit asks for each of its own frames when the display
+has one while something moves -- Android's Choreographer, with 120 Hz asked for then and the
+screen's own rate at rest (`ANativeWindow_setFrameRate`); Windows' DWM (`DwmFlush`); Wayland's
+frame callback --, and on a hot phone (Android 11's thermal status, 3 and above) draws with one
+thread. The system's own word that memory is short -- Android's `onLowMemory`, iOS's memory
+warning -- tells the caches at once (`memoryPressure` is `mpCritical` for ten seconds after it;
+`onMemoryPressure`'s procs are called).
+
+**Game controllers** (`retroui/game`'s `pad(i)`): the same buttons and sticks everywhere, in the
+web's standard layout:
+
+| Linux | Windows | macOS | Android | iOS | A page |
+|---|---|---|---|---|---|
+| ✓ (evdev: /dev/input, a pad the user may read -- logind gives the one at the seat) | ✓ (XInput: Xbox's and those like it) | ✓ (Game Controller) | ✓ (the activity's input) | ✓ (Game Controller) | ✓ (the Gamepad API, after a button is pressed) |
+
 ## The network, sleep, the user's settings
 
 ```nim

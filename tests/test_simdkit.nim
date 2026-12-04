@@ -369,4 +369,32 @@ for avx in [0'i32, 1]:
         doAssert got == want, "luma " & $n
 
 kitForceAvx2(-1)
+# ---- a row between two rows of a smaller picture (0.97: glass's blur made big again) ----------------
+
+proc mixRef(a, b, t: uint32): uint32 =
+  let u = 256'u32 - t
+  let rb = ((a and 0xFF00FF'u32) * u + (b and 0xFF00FF'u32) * t) shr 8
+  let ag = (((a shr 8) and 0xFF00FF'u32) * u + ((b shr 8) and 0xFF00FF'u32) * t) shr 8
+  (rb and 0xFF00FF'u32) or ((ag and 0xFF00FF'u32) shl 8)
+
+for n in lengths:
+  var r0, r1: seq[uint32]
+  for i in 0 ..< 40:
+    r0.add px()
+    r1.add px()
+  var xs3: seq[int32]
+  for i in 0 ..< max(1, n):
+    let a = int32(r.rand(38))
+    xs3.add a
+    xs3.add a + 1
+    xs3.add int32(r.rand(256))
+  let ty = uint32(r.rand(256))
+  var o = newSeq[uint32](max(1, n))
+  if n > 0: bilerpRow(addr o[0], addr r0[0], addr r1[0], addr xs3[0], n, ty)
+  for i in 0 ..< n:
+    let x0 = int(xs3[3 * i])
+    let x1 = int(xs3[3 * i + 1])
+    let tx = uint32(xs3[3 * i + 2])
+    doAssert o[i] == mixRef(mixRef(r0[x0], r0[x1], tx), mixRef(r1[x0], r1[x1], tx), ty),
+             "bilerpRow " & $n & " at " & $i
 echo "simdkit ok (AVX2 here: ", kitHasAvx2(), ")"

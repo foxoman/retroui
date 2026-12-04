@@ -286,9 +286,13 @@ proc autocomplete*(s: var string; choices: openArray[string]; w = 0; rows = 6;
   ## one, Esc closes it. True when the text changed.
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
   let id = idOf(s, "auto")
-  var st = state(id)
   let before = s
   if editAt(id, s, r, false, false, enabled): result = true
+  # (the list's own state -- which is picked, whether it is closed --, apart from the text box's,
+  # which keeps whether it has just been given the focus: 0.97, its caret no longer reset every
+  # frame)
+  let lid = id + 61'u32
+  var st = state(lid)
   if s != before: st.aux = 0            # (typed: the list again, the first picked)
   let focused = ui.focus == id
   var shown: seq[string]
@@ -300,7 +304,7 @@ proc autocomplete*(s: var string; choices: openArray[string]; w = 0; rows = 6;
       if q in c.toLowerAscii and not c.toLowerAscii.startsWith(q) and c != s: shown.add c
   if shown.len == 0:
     if s != before: st.aux2 = 0
-    state(id) = st
+    state(lid) = st
     return
   let vis = min(rows, shown.len)
   var lr = rect(r.x, r.y + r.h, r.w, vis * ItemH + 2)
@@ -343,7 +347,7 @@ proc autocomplete*(s: var string; choices: openArray[string]; w = 0; rows = 6;
         text(ir.x + dp(4), ir.y + (ItemH - FontH) div 2, shown[i], th.fieldText)
     popLayer()
   if s != before and st.aux2 == 1 and result and not picking: discard
-  state(id) = st
+  state(lid) = st
 
 # ---- a knob --------------------------------------------------------------------------------------------
 

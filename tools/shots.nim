@@ -21,7 +21,7 @@ import retroui
 import retroui/[barcode, scanner, device]
 import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, mediasession, system,
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
-                textengine, floating]
+                textengine, floating, feed, picture, game, lottie, jpeg]
 import retroui/uirelays/[coords, screen, input, services]
 include "../tests/carscene"
 
@@ -3407,6 +3407,99 @@ do:
   label "www.foxoman.net"
 
 # ======================================================================================================
+# Feeds, games and animation
+# ======================================================================================================
+
+part("Feeds, games and animation", """
+A list of thousands of rows of any height is a `feed`: only the rows near the
+screen run, each measured once, the one at the top kept in place while rows
+above it change size. Pictures in it come with `picture` -- decoded in the
+background at the size drawn, kept under a budget. `memo` keeps a part of the
+window that did not change. `animate`, `animateChanges` and `keyframes` move
+things, `lottie` plays After Effects' animations, and `retroui/game` has a
+game's screen, its steps, sprites and controllers (0.97).
+""")
+
+const shotLottie = """{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"layers":[
+ {"ty":4,"ind":1,"ip":0,"op":60,"st":0,"sr":1,"ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[0,0]},
+  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":20},"o":{"a":0,"k":100}},
+  "shapes":[{"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[50,50]},"r":{"a":0,"k":10}},
+   {"ty":"gf","o":{"a":0,"k":100},"r":1,"t":1,"s":{"a":0,"k":[-25,0]},"e":{"a":0,"k":[25,0]},
+    "g":{"p":2,"k":{"a":0,"k":[0,1,0.4,0.2,1,0.3,0.2,0.9]}}}]},
+ {"ty":4,"ind":2,"ip":0,"op":60,"st":0,"sr":1,"ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[0,0]},
+  "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+  "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[86,86]}},
+   {"ty":"st","c":{"a":0,"k":[0.2,0.5,0.9,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4},"lc":2,"lj":2}]}]}"""
+let shotLottieAnim = loadLottie(shotLottie)
+
+example("feed", "feed: thousands of rows",
+        "Rows of any height -- posts, messages, a store's items -- of which only those near the screen run, each measured once and kept; the first on the screen stays put while the rows above it change size; pull to refresh, more near the end, its loading, empty and error states; `scrollTo`, `scrollBy`, `inserted`, `removed`. On a phone, a row a finger taps is at least 44 points tall.",
+        320, 220, ["feed.feed", "feed.Feed", "feed.scrollTo", "feed.scrollBy", "feed.inserted", "feed.removed"], std3):
+  var shotFeed: Feed
+do:
+  for i in feed(5000, shotFeed, height = 200):
+    label ["Amal", "Badr", "Huda"][i mod 3] & " · " & $(i + 1) & "m", bold = true
+    paragraph(if i mod 2 == 0: "The sea was calm this morning." else: "Three photos from the trip, and the boats coming in at noon.")
+
+example("picture", "picture: photos for lists",
+        "A picture from a file or a web address, decoded in the background at the size it is drawn, kept under `pictureBudget` (the least recently drawn let go), a shimmer while it comes; scrolled past before its turn, it is never decoded. `dark` is a dark scheme's own picture, `fit` covers or contains, `round` a disc. `listVideo` plays the video most in view in a feed, the others a still.",
+        320, 150, ["picture.picture", "picture.PictureFit", "picture.pictureBudget", "picture.listVideo", "picture.listVideoPlaying", "modern.shimmer"], std3):
+  let shotPhoto = sampleRoot / "photo.jpg"
+  if not fileExists(shotPhoto):
+    createDir(sampleRoot)
+    writeFile(shotPhoto, encodeJpeg(samplePicture(360, 240, 3), 85))
+do:
+  row:
+    picture(shotPhoto, w = 180, h = 120)
+    shimmer(place(100, 120))
+opts(settle = 40)
+
+example("memo", "memo: a part kept",
+        "A part of the window whose code runs again only when `inputs` change -- or the pointer or a key is in it --, drawn from what it kept in between, its controls' ids the same: a dashboard's still half, a long form beside a spinner.",
+        320, 110, ["core.memo", "core.memosReplayed"], std3):
+  var shotTotal = 12
+do:
+  memo("summary", shotTotal):
+    label "Orders today: " & $shotTotal, bold = true
+    label "Kept: drawn again only when the total changes"
+  spinner()
+
+example("animate", "animate, animateChanges, keyframes",
+        "`animate(target, how)` takes a number, a color or a box where it is sent -- a spring (`springBouncy`) or a timed curve (`ease(300, cvBack)`); `animateChanges(how): body` makes every control in it glide when the layout moves it (a row added above, a list sorted), each known by its `withId`; `keyframes` plays a line of values (a hop, a pulse). With less movement asked, each is at its end at once.",
+        320, 120, ["motion.animate", "motion.Animation", "motion.ease", "motion.animateChanges", "motion.keyframes", "motion.keyframeValue"], std3):
+  var shotOn = true
+do:
+  fill(place(240, 24), animate(if shotOn: color(40, 140, 90) else: color(200, 60, 60), ease(200)))
+  animateChanges(springSmooth):
+    for t in ["Milk", "Bread", "Eggs"]:
+      withId(t): label t
+  label "A hop: " & $int(keyframes([(0, 0.0), (300, -24.0), (600, 0.0)], playing = false))
+
+example("lottie", "lottie: After Effects' animations",
+        "A Lottie animation -- After Effects' through Bodymovin, LottieFiles' -- played in the layout, drawn crisp at any size: shape layers, gradients, precompositions, parents, eased and held keyframes. `readLottie` reads a file, `drawLottie` draws a frame on a canvas; with less movement asked, a still frame.",
+        200, 140, ["lottie.lottie", "lottie.readLottie", "lottie.loadLottie", "lottie.drawLottie", "lottie.Lottie", "lottie.durationMs"], std3):
+  discard
+do:
+  lottie(shotLottieAnim, 120, 120, playing = false)
+
+example("sprites", "game: sprites, a game's screen",
+        "`gameScreen(w, h)` is a game's own pixels made as big as whole pixels allow; `gameSteps()` its logic 60 times a second whatever the display; `held`, `pressed` and `pad()` the keys and game controllers; `drawSprites` a sheet's frames -- turned, mirrored, tinted, faded, by depth -- in one batch; `drawTiles`, `moveBy`, `Particles`, `follow`.",
+        320, 190, ["game.gameScreen", "game.gameSteps", "game.Sprite", "game.spriteSheet", "game.drawSprites", "game.drawTiles", "game.pad", "game.held", "game.moveBy", "game.burst"], std3):
+  let shotSheet = block:
+    let b = newBitmap(32, 16)
+    for y in 0 ..< 16:
+      for x in 0 ..< 32:
+        let dx = float(x mod 16) - 7.5
+        let dy = float(y) - 7.5
+        if dx * dx + dy * dy < 49: b.px[y * 32 + x] = if x < 16: 0xFFF0C040'u32 else: 0xFF50A0F0'u32
+    changed(b)
+    spriteSheet(b, 16, 16)
+do:
+  discard gameScreen(80, 45, color(16, 20, 36))
+  drawSprites(shotSheet, [Sprite(x: 10, y: 15), Sprite(x: 32, y: 10, frame: 1, angle: 0.5),
+                          Sprite(x: 54, y: 18, tint: color(255, 120, 120, 255))])
+
+# ======================================================================================================
 # Sound and video
 # ======================================================================================================
 
@@ -4564,12 +4657,41 @@ proc main() =
   let outDir = "docs" / "controls"
   let only = getEnv("SHOTS_ONLY").split(',').filterIt(it.len > 0)
   createDir(outDir)
-  if only.len == 0:
+  # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's or SHOTS_PROBE's
+  # runs, which make none)
+  if only.len == 0 and getEnv("SHOTS_IDLE").len == 0 and getEnv("SHOTS_PROBE").len == 0:
     for f in walkFiles(outDir / "*.png"): removeFile(f)
   fakeDriver()
   pixels = newSeq[uint32](W * H)
   view = proc () = discard
   startApp("shots", W, H)
+  if getEnv("SHOTS_IDLE").len > 0:
+    # (SHOTS_IDLE=file, 0.97: each example drawn, then left alone -- what still asks for frames
+    # at rest written there, a line each: its name and what asked; tests/test_idle.nim reads it)
+    var lines: seq[string]
+    whyFrames = true
+    for s in shots:
+      if only.len > 0 and s.name notin only: continue
+      if s.noPicture.len > 0: continue
+      view = s.draw
+      settle(s.settle)
+      run(8)
+      # (half a minute later: what a control does a while after it is shown -- a caret's
+      # blinking, a bar's fading -- is over)
+      ticks += 30_000
+      run(3)
+      ui.wakeAt = 0
+      ui.redraw = false
+      wakeWhat = ""
+      run(3)
+      if ui.redraw or ui.wakeAt > 0:
+        lines.add s.name & "	" & (if ui.redraw: "ui.redraw at " & redrawSite.file & ":" & $redrawSite.line
+                                   elif wakeWhat.len > 0: wakeWhat
+                                   else: "wakeIn at " & wakeSite.file & ":" & $wakeSite.line)
+    writeFile(getEnv("SHOTS_IDLE"), lines.join("\n") & (if lines.len > 0: "\n" else: ""))
+    echo shots.len, " examples left alone; ", lines.len, " still asking for frames"
+    removeDir(sampleRoot)
+    return
   let probeOut = getEnv("SHOTS_PROBE")
   if probeOut.len > 0:
     # (SHOTS_PROBE=file: each example tried with the mouse, the keys, the wheel and a finger;

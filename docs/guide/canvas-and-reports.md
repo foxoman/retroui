@@ -1,6 +1,6 @@
 # Canvas and reports
 
-[The guide](../controls.md) · Before: [HTML, Markdown and rich text](html-markdown-and-rich-text.md) · Next: [Sound and video](sound-and-video.md)
+[The guide](../controls.md) · Before: [HTML, Markdown and rich text](html-markdown-and-rich-text.md) · Next: [Feeds, games and animation](feeds-games-and-animation.md)
 
 ## canvas: your own drawing
 
@@ -96,7 +96,9 @@ proc drawBitmap*(r: Rect; b: Bitmap)
 ```
 
 Draw `b` stretched into `r`; the pixels are sampled at the screen's
-full resolution, so a photo stays sharp at any zoom.
+full resolution, so a photo stays sharp at any zoom. A big picture drawn
+at a quarter of its size or less, the same two frames running, is drawn
+from a copy made at that size (`smallCopyBudget`).
 
 ```nim
 proc readScreenPixel*(x, y: int)
@@ -746,4 +748,4 @@ bytes at L, 2331 at M, 1663 at Q, 1273 at H; more digits).
 
 ---
 
-[The guide](../controls.md) · Before: [HTML, Markdown and rich text](html-markdown-and-rich-text.md) · Next: [Sound and video](sound-and-video.md)
+[The guide](../controls.md) · Before: [HTML, Markdown and rich text](html-markdown-and-rich-text.md) · Next: [Feeds, games and animation](feeds-games-and-animation.md)

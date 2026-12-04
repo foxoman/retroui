@@ -32,7 +32,7 @@ import controlscheck as cc  # noqa: E402
 OUT = os.path.join(ROOT, "src", "retrodesigner", "registry.nim")
 EXTRA = ["textwidgets", "richedit", "qrcode", "pdfview",    # not in `import retroui`
          "tilemap", "gltf", "capture", "mediasession", "forcegraph", "barcode", "scanner",
-         "device"]
+         "device", "feed", "picture", "game", "lottie"]
 # Layout from core that the designer offers (the rest of core is the frame
 # loop, input, ids).
 CORE = {"row", "col", "rowPx", "spring", "space", "withId", "adaptive",
@@ -88,7 +88,8 @@ STD = {
     "retroui/update": {"checkForUpdate", "downloadUpdate", "installUpdate", "restartApp"},
     # (movement: values that move, not controls to drop)
     "retroui/motion": {"sprung", "presence", "glided", "dragSnap", "staggered", "fixedSteps",
-                       "springSmooth", "springSnappy", "springBouncy", "reducedMotion"},
+                       "springSmooth", "springSnappy", "springBouncy", "reducedMotion",
+                       "animate", "animateChanges", "keyframes", "ease"},
 }
 
 # Examples of the guide that are about showing a window, not a control to drop.

@@ -45,6 +45,10 @@ their parameters in a minor version.
 | `glue`, `gluemarks` and a Retro package's folders (`retroGlue`, `glueCall`, `onGlue`, `glueView`; Java's `RetroGlue.post`, `view`, `forget`; the page's `Retro.glue`) | new in 0.96: Retro packages may need more ways in (iOS's views); what is there keeps its shape, as packages are built against it |
 | `uirelays/drivers/winimport` (`winapi: "user32"`, in place of `dynlib` for Windows' functions) | new in 0.96.1: it keeps its shape; Windows' DLLs without an import library in MinGW stay `dynlib` |
 | `player`, the WASI and Player builds (`retrokit web --wasi`, `--player`, `retrokit play`) | new in 0.96: the imports a Player app may use grow with the page's |
+| `feed`, `picture` (`feed`, `Feed`, `picture`, `listVideo`, `pictureBudget`), `memo`, `lru` | new in 0.97: their names and parameters stay; what they keep and when they decode is tuned from release to release |
+| `game` (`gameScreen`, `gameSteps`, `Sprite`, `drawSprites`, `pad`, `TileLayer`, `moveBy`, `Particles`) | new in 0.97: a game's parts will grow (more controllers' buttons, rumble, sounds of its own); what is there keeps its shape |
+| `motion`'s `animate`, `animateChanges`, `keyframes`, `ease`; `lottie` | new in 0.97: `lottie` draws more of the format as it grows (masks, mattes, trim paths); a file it drew stays drawn the same |
+| `drawBitmapPart`, `ui.keysHeld`, `placeGlide`, `smallTargets`, `inputToScreenMs`, `RETRO_STRICT` | new in 0.97: for a control or a tool of your own; they keep their shape |
 | the words that read and the system's sizes: `secondaryText`, `goodInk`, `smallText`, `moreContrast`, `macTextKeys`, `macRoleOf`, `contentSizeScale`, `systemText`, `fontSizeOf`, `desktopFontScale` | new in 0.95: their colors follow the schemes and the guidelines; a system's size is read where more systems say it |
 
 ## How a change reaches you

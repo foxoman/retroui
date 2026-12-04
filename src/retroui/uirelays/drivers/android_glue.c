@@ -1646,8 +1646,90 @@ static int hoverHandled(void) {
   return (g.pointerMethod && g_mouse) ? 0 : 1;
 }
 
+/* Game controllers (an InputDevice that is a gamepad or a joystick): their sticks, triggers and
+ * buttons kept as they are now, for uirelays_pads -- the order of the web's standard gamepad:
+ * A B X Y, bumpers, triggers, back start, the sticks pressed, up down left right, the guide. */
+#define UR_PADS 4
+static struct { int id; uint32_t btn; float axes[6]; float hatX, hatY; } g_pads[UR_PADS];
+
+static int padSlot(int dev) {
+  for (int i = 0; i < UR_PADS; i++) if (g_pads[i].id == dev) return i;
+  for (int i = 0; i < UR_PADS; i++)
+    if (!g_pads[i].id) { memset(&g_pads[i], 0, sizeof g_pads[i]); g_pads[i].id = dev; return i; }
+  return -1;
+}
+
+static int padBit(int code) {
+  switch (code) {
+  case AKEYCODE_BUTTON_A: return 0;       case AKEYCODE_BUTTON_B: return 1;
+  case AKEYCODE_BUTTON_X: return 2;       case AKEYCODE_BUTTON_Y: return 3;
+  case AKEYCODE_BUTTON_L1: return 4;      case AKEYCODE_BUTTON_R1: return 5;
+  case AKEYCODE_BUTTON_L2: return 6;      case AKEYCODE_BUTTON_R2: return 7;
+  case AKEYCODE_BUTTON_SELECT: return 8;  case AKEYCODE_BUTTON_START: return 9;
+  case AKEYCODE_BUTTON_THUMBL: return 10; case AKEYCODE_BUTTON_THUMBR: return 11;
+  case AKEYCODE_DPAD_UP: return 12;       case AKEYCODE_DPAD_DOWN: return 13;
+  case AKEYCODE_DPAD_LEFT: return 14;     case AKEYCODE_DPAD_RIGHT: return 15;
+  case AKEYCODE_BUTTON_MODE: return 16;
+  }
+  return -1;
+}
+
+/* (a pad's event kept; 1 when it is a pad's motion -- nothing else of the app's) */
+static int padEvent(AInputEvent *ev, int type) {
+  int src = AInputEvent_getSource(ev);
+  int isPad = (src & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD ||
+              (src & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK;
+  if (!isPad) return 0;
+  int s = padSlot(AInputEvent_getDeviceId(ev));
+  if (s < 0) return 0;
+  if (type == AINPUT_EVENT_TYPE_KEY) {
+    int bit = padBit(AKeyEvent_getKeyCode(ev));
+    if (bit >= 0) {
+      if (AKeyEvent_getAction(ev) == AKEY_EVENT_ACTION_UP) g_pads[s].btn &= ~(1u << bit);
+      else g_pads[s].btn |= 1u << bit;
+    }
+    return 0;                 /* (its keys still the app's: a menu walked with the cross) */
+  }
+  if ((src & AINPUT_SOURCE_JOYSTICK) != AINPUT_SOURCE_JOYSTICK) return 0;
+  static const int axis[6] = {AMOTION_EVENT_AXIS_X, AMOTION_EVENT_AXIS_Y, AMOTION_EVENT_AXIS_Z,
+                              AMOTION_EVENT_AXIS_RZ, AMOTION_EVENT_AXIS_LTRIGGER,
+                              AMOTION_EVENT_AXIS_RTRIGGER};
+  for (int k = 0; k < 6; k++) g_pads[s].axes[k] = AMotionEvent_getAxisValue(ev, axis[k], 0);
+  /* (some pads give their triggers as the brake and the gas) */
+  if (g_pads[s].axes[4] == 0) g_pads[s].axes[4] = AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_BRAKE, 0);
+  if (g_pads[s].axes[5] == 0) g_pads[s].axes[5] = AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_GAS, 0);
+  g_pads[s].hatX = AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_HAT_X, 0);
+  g_pads[s].hatY = AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_HAT_Y, 0);
+  return 1;
+}
+
+/* The game controllers as they are now: each one's buttons (bit 31: there is one) and its six
+ * axes -- the sticks -1..1, y down, the triggers 0..1 --; how many slots were filled. */
+int uirelays_pads(uint32_t *buttons, float *axes, int most) {
+  int n = 0;
+  for (int i = 0; i < most; i++) {
+    uint32_t b = 0;
+    float a[6] = {0, 0, 0, 0, 0, 0};
+    if (i < UR_PADS && g_pads[i].id) {
+      b = g_pads[i].btn | 0x80000000u;
+      if (g_pads[i].hatX < -0.5f) b |= 1u << 14;
+      if (g_pads[i].hatX > 0.5f) b |= 1u << 15;
+      if (g_pads[i].hatY < -0.5f) b |= 1u << 12;
+      if (g_pads[i].hatY > 0.5f) b |= 1u << 13;
+      if (g_pads[i].axes[4] > 0.12f) b |= 1u << 6;
+      if (g_pads[i].axes[5] > 0.12f) b |= 1u << 7;
+      memcpy(a, g_pads[i].axes, sizeof a);
+      n = i + 1;
+    }
+    buttons[i] = b;
+    memcpy(axes + i * 6, a, sizeof a);
+  }
+  return n;
+}
+
 static int translate(AInputEvent *ev) {
   int type = AInputEvent_getType(ev);
+  if (padEvent(ev, type)) return 1;
   if (type == AINPUT_EVENT_TYPE_MOTION) {
     int action = AMotionEvent_getAction(ev);
     int a = action & AMOTION_EVENT_ACTION_MASK;
@@ -1872,11 +1954,90 @@ static void processInput(void) {
   }
 }
 
+/* ---- the display's own beat (0.97) -----------------------------------------------------------
+ * While something moves (a frame asked for within two beats), the next frame waits for the
+ * display's vsync -- Choreographer, Android 7 on --, not a timer: frames at the screen's own
+ * 60, 90 or 120 Hz, in step with it. The window is told the rate it wants while things move and
+ * at rest (ANativeWindow_setFrameRate, Android 11 on), and the device's heat is asked now and
+ * then (AThermal, Android 11 on): how hot the device is, for an app to do less (`uirelays_heat`). Each looked up
+ * as the app runs: nothing missing on older Androids. */
+typedef void (*UrFrameCb64)(int64_t frameTimeNanos, void *data);
+typedef void (*UrFrameCb)(long frameTimeNanos, void *data);
+static struct {
+  int tried;
+  void *(*getInstance)(void);
+  void (*post64)(void *ch, UrFrameCb64 cb, void *data);
+  void (*post)(void *ch, UrFrameCb cb, void *data);
+  int32_t (*setFrameRate)(ANativeWindow *w, float rate, int8_t compat);
+  void *(*thermalAcquire)(void);
+  int (*thermalStatus)(void *mgr);
+  void *thermal;
+  int pending, fired;
+  float rateAsked;
+  int64_t heatAt;
+  int heat;
+} vs;
+
+static void vsTry(void) {
+  if (vs.tried) return;
+  vs.tried = 1;
+  void *lib = dlopen("libandroid.so", RTLD_NOW);
+  if (!lib) return;
+  *(void **)&vs.getInstance = dlsym(lib, "AChoreographer_getInstance");
+  *(void **)&vs.post64 = dlsym(lib, "AChoreographer_postFrameCallback64");
+  *(void **)&vs.post = dlsym(lib, "AChoreographer_postFrameCallback");
+  *(void **)&vs.setFrameRate = dlsym(lib, "ANativeWindow_setFrameRate");
+  *(void **)&vs.thermalAcquire = dlsym(lib, "AThermal_acquireManager");
+  *(void **)&vs.thermalStatus = dlsym(lib, "AThermal_getCurrentThermalStatus");
+}
+static void onVsync64(int64_t t, void *d) { (void)t; (void)d; vs.pending = 0; vs.fired = 1; }
+static void onVsync(long t, void *d) { (void)t; (void)d; vs.pending = 0; vs.fired = 1; }
+
+/* A frame wanted at the next vsync: 1 when it will come so. */
+static int askVsync(void) {
+  vsTry();
+  if (vs.pending) return 1;
+  void *ch = vs.getInstance ? vs.getInstance() : NULL;
+  if (!ch) return 0;
+  if (vs.post64) vs.post64(ch, onVsync64, NULL);
+  else if (vs.post) vs.post(ch, onVsync, NULL);
+  else return 0;
+  vs.pending = 1;
+  return 1;
+}
+
+/* The rate the window would have: high while things move, the system's at rest. */
+static void askRate(int moving) {
+  vsTry();
+  float want = moving ? 120.0f : 0.0f;
+  if (!vs.setFrameRate || !g.window || want == vs.rateAsked) return;
+  vs.rateAsked = want;
+  vs.setFrameRate(g.window, want, 0);       /* ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT */
+}
+
+/* How hot the device is (AThermal: 0 none .. 6 shutdown; -1 not known), asked every 5 s. */
+int uirelays_heat(void) {
+  vsTry();
+  if (!vs.thermalAcquire || !vs.thermalStatus) return -1;
+  int64_t t = nowMs();
+  if (vs.heatAt && t - vs.heatAt < 5000) return vs.heat;
+  vs.heatAt = t;
+  if (!vs.thermal) vs.thermal = vs.thermalAcquire();
+  vs.heat = vs.thermal ? vs.thermalStatus(vs.thermal) : -1;
+  return vs.heat;
+}
+
 /* The next event, waiting up to `timeoutMs` (-1: for ever). */
 int uirelays_wait(UrEvent *out, int timeoutMs) {
   int64_t deadline = timeoutMs < 0 ? -1 : nowMs() + timeoutMs;
+  /* (something moves: the frame comes with the display's next beat, the deadline as a fallback) */
+  int moving = timeoutMs > 0 && timeoutMs <= 34;
+  askRate(moving);
+  if (moving && askVsync()) deadline = nowMs() + 50;
+  vs.fired = 0;
   for (;;) {
     if (pop(out)) return 1;
+    if (vs.fired) { vs.fired = 0; return pop(out); }
     int t = -1;
     if (deadline >= 0) {
       int64_t left = deadline - nowMs();
@@ -2176,6 +2337,12 @@ static void onConfigurationChanged(ANativeActivity *a) {
 static void onStart(ANativeActivity *a) { if (a == g.activity) writeCmd(CMD_START); }
 static void onStop(ANativeActivity *a) { if (a == g.activity) writeCmd(CMD_STOP); }
 
+/* The system short of memory (onLowMemory): told to the app's caches by uirelays_memory_warning,
+ * the next frame or poll. */
+static volatile int g_memWarn;
+static void onLowMemory(ANativeActivity *a) { if (a == g.activity) g_memWarn = 2; }
+int uirelays_memory_warning(void) { int w = g_memWarn; g_memWarn = 0; return w; }
+
 /* (a relaunch's new activity came in time, or the app ended: nothing to do) */
 static void *relaunchWatch(void *arg) {
   (void)arg;
@@ -2257,6 +2424,7 @@ static void setCallbacks(ANativeActivity *activity) {
   activity->callbacks->onDestroy = onDestroy;
   activity->callbacks->onStart = onStart;
   activity->callbacks->onStop = onStop;
+  activity->callbacks->onLowMemory = onLowMemory;
   activity->callbacks->onConfigurationChanged = onConfigurationChanged;
   activity->callbacks->onWindowFocusChanged = onWindowFocusChanged;
   activity->callbacks->onNativeWindowCreated = onNativeWindowCreated;

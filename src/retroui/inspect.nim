@@ -152,6 +152,9 @@ proc inspectDraw() =
   let next =
     if ui.redraw: "Next: right away -- ui.redraw = true at " & redrawSite.file & ":" &
                   $redrawSite.line
+    elif ui.wakeAt > 0 and wakeWhat.len > 0:
+      "Next: in " & $max(0, ui.wakeAt - ui.now) & " ms -- " & wakeWhat & " (" & wakeSite.file & ":" &
+        $wakeSite.line & ")"
     elif ui.wakeAt > 0: "Next: in " & $max(0, ui.wakeAt - ui.now) & " ms -- wakeIn at " &
                         wakeSite.file & ":" & $wakeSite.line
     else: "Next: when something happens (at rest)"

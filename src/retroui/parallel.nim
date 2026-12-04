@@ -88,6 +88,11 @@ proc threadCount*(): int =
     if n <= 0: n = countProcessors()
     clamp(n, 1, 16)
 
+var deviceHot* = false
+  ## The device says it is hot (Android's thermal status severe or worse, 0.97): the work is done
+  ## on the calling thread alone until it cools, not on all the cores -- less heat, and the system
+  ## does not slow the app down harder.
+
 proc setThreadCount*(n: int) =
   ## At most `n` threads (0: one per core). Takes effect before the first
   ## `parallelFor` (the pool is made once).
@@ -119,7 +124,7 @@ proc parallelFor*(n: int; body: proc (lo, hi: int) {.closure.}; grain = 1; keepA
   template alone() =
     try: body(0, n)
     except CatchableError as e: raise newException(ValueError, "a parallel piece failed: " & e.msg)
-  if inJob or waiting or threadCount() <= 1 or n < 2 * max(1, grain):
+  if inJob or waiting or threadCount() <= 1 or n < 2 * max(1, grain) or deviceHot:
     alone()
     if keepAlive and onUiThread() and not inJob and not waiting:
       busyTick()

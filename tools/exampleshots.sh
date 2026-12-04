@@ -19,7 +19,7 @@
 # Retro Navigator's picture, WebKitGTK too (libwebkit2gtk-4.1-0).
 set -eu
 cd "$(dirname "$0")/.."
-apps=${*:-hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone site}
+apps=${*:-hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone site starcatch speed}
 out=docs/examples
 mkdir -p "$out" build/shots
 case " $apps " in
@@ -39,6 +39,31 @@ for app in $apps; do
         "$home/mag/Retro-04-page3.png" -resize x700 +append -bordercolor white -border 12 \
         "$out/magazine.png"
       rm -rf "$home"
+      continue ;;
+    starcatch)
+      # (a game: never at rest -- the picture taken three seconds in)
+      nim c -d:release --hints:off -o:build/shots/$app examples/$app.nim > build/shots/$app.txt 2>&1
+      env -u DISPLAY -u RETRO_FRAME RETRO_SIZE=960x600 RETRO_DRIVER=fb RETRO_FB_FILE=build/shots/$app.raw \
+        RETRO_SNAPSHOT=build/shots/$app-end.png RETRO_SCRIPT="wait:3;shot:$out/$app.png;quit" \
+        timeout 60 build/shots/$app > /dev/null 2>&1
+      rm -f build/shots/$app-end.png build/shots/$app.raw
+      rm -rf "$home"
+      ls -l "$out/$app.png"
+      continue ;;
+    speed)
+      # (the feed, then the gallery scrolling by itself, side by side)
+      nim c -d:release --hints:off -o:build/shots/speed examples/speed.nim > build/shots/speed.txt 2>&1
+      for v in "1 wait:3" "2 click:Gallery;click:Scroll_by_itself;wait:4"; do
+        set -- $v
+        env -u DISPLAY -u RETRO_FRAME RETRO_SIZE=480x820 RETRO_DRIVER=fb RETRO_FB_FILE=build/shots/speed.raw \
+          RETRO_SNAPSHOT=build/shots/speed-end.png \
+          RETRO_SCRIPT="$(echo "$2" | tr _ ' ');shot:build/shots/speed$1.png;quit" \
+          timeout 120 build/shots/speed > /dev/null 2>&1
+      done
+      convert build/shots/speed1.png build/shots/speed2.png -bordercolor white -border 6 +append "$out/speed.png"
+      rm -f build/shots/speed1.png build/shots/speed2.png build/shots/speed-end.png build/shots/speed.raw
+      rm -rf "$home"
+      ls -l "$out/speed.png"
       continue ;;
     bmi)
       # (the Glass look on a desktop, light and dark, and on a phone: nothing changed in the app)

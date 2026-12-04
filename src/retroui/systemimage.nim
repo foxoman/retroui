@@ -23,10 +23,13 @@
 ##   writeFile("out.avif", encodeWithSystem(b, "avif", 80))
 ## ```
 
+{.used.}                     # (imported for what it sets too: `systemJpegDecoder`)
+
 import std/[os, strutils]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, imaging
+when defined(windows): from jpeg import jpegOrientation   # (WIC's scaler: the photo turned as shot)
 when androidApp:
   import uirelays/services
 else:
@@ -549,6 +552,12 @@ elif defined(macosx) or defined(ios):
   proc CGImageSourceCreateWithData(data: pointer; opts: pointer): pointer {.importc, cdecl.}
   proc CGImageSourceCreateImageAtIndex(src: pointer; i: csize_t; opts: pointer): pointer {.importc, cdecl.}
   proc CGImageSourceCopyPropertiesAtIndex(src: pointer; i: csize_t; opts: pointer): pointer {.importc, cdecl.}
+  proc CGImageSourceCreateThumbnailAtIndex(src: pointer; i: csize_t; opts: pointer): pointer {.importc, cdecl.}
+  var
+    kCGImageSourceCreateThumbnailFromImageAlways {.importc.}: pointer
+    kCGImageSourceThumbnailMaxPixelSize {.importc.}: pointer
+    kCGImageSourceCreateThumbnailWithTransform {.importc.}: pointer
+    kCFBooleanTrue {.importc.}: pointer
   proc CGImageGetWidth(img: pointer): csize_t {.importc, cdecl.}
   proc CGImageGetHeight(img: pointer): csize_t {.importc, cdecl.}
   proc CGImageGetBitsPerComponent(img: pointer): csize_t {.importc, cdecl.}
@@ -698,6 +707,52 @@ elif defined(macosx) or defined(ios):
   proc decodeWithLibraries(data: string; ext: string; hi: ptr seq[uint16]): Bitmap =
     imageIODecode(data, hi)
 
+  proc imageIOScaled(path: string; maxW, maxH: int): Bitmap {.nimcall.} =
+    ## (a JPEG made no larger than its longer side needs as ImageIO reads it -- Apple's decoder,
+    ## in hardware on Apple's chips --, turned as the camera wrote: 0.97)
+    result = nil
+    var data = ""
+    try: data = readFile(path)
+    except IOError, OSError: return
+    if data.len == 0: return
+    let cfData = CFDataCreate(nil, unsafeAddr data[0], clong(data.len))
+    if cfData == nil: return
+    defer: CFRelease(cfData)
+    let src = CGImageSourceCreateWithData(cfData, nil)
+    if src == nil: return
+    defer: CFRelease(src)
+    var side = int32(clamp(max(maxW, maxH), 1, MaxSide))
+    let num = CFNumberCreate(nil, kCFNumberSInt32Type, addr side)
+    if num == nil: return
+    defer: CFRelease(num)
+    var keys = [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceThumbnailMaxPixelSize,
+                kCGImageSourceCreateThumbnailWithTransform]
+    var values = [kCFBooleanTrue, num, kCFBooleanTrue]
+    let opts = CFDictionaryCreate(nil, addr keys[0], addr values[0], 3,
+                                  addr kCFTypeDictionaryKeyCallBacks,
+                                  addr kCFTypeDictionaryValueCallBacks)
+    if opts == nil: return
+    defer: CFRelease(opts)
+    let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
+    if img == nil: return
+    defer: CGImageRelease(img)
+    let w = CGImageGetWidth(img).int
+    let h = CGImageGetHeight(img).int
+    if not sizeOk(w, h): return
+    let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB)
+    if space == nil: return
+    defer: CGColorSpaceRelease(space)
+    var b = newBitmap(w, h)
+    let ctx = CGBitmapContextCreate(addr b.px[0], csize_t(w), csize_t(h), 8, csize_t(w * 4),
+                                    space, BitmapBgrxOpaque)
+    if ctx == nil: return
+    CGContextDrawImage(ctx, CGRect(x: 0, y: 0, w: cdouble(w), h: cdouble(h)), img)
+    CGContextRelease(ctx)
+    for p in b.px.mitems: p = p or 0xFF000000'u32     # (a JPEG is opaque: what Core Graphics skipped)
+    result = finished(b)
+
+  systemJpegDecoder = imageIOScaled
+
   proc encodeWithLibraries(b: Bitmap; kind: string; quality: int): string =
     imageIOEncode(b, kind, quality)
 
@@ -797,6 +852,65 @@ elif defined(windows):
            conv, nil, w * 4, w * h * 4, addr b.px[0]) != 0: return
       res = finished(b))
     res
+
+  proc wicScaled(path: string; maxW, maxH: int): Bitmap {.nimcall.} =
+    ## (a JPEG made no larger than `maxW` x `maxH` needs as WIC reads it -- its scaler asks the
+    ## JPEG decoder for a half, a quarter, an eighth --, turned as the camera wrote: 0.97)
+    var data = ""
+    try: data = readFile(path)
+    except IOError, OSError: return nil
+    if data.len == 0 or data.len > high(int32): return nil
+    var res: Bitmap = nil
+    let bytes = unsafeAddr data[0]
+    let n = uint32(data.len)
+    let o = jpegOrientation(data)
+    # (turned a quarter by its EXIF: made to fit the box turned the same way)
+    let (bw, bh) = if o >= 5: (maxH, maxW) else: (maxW, maxH)
+    withWic(proc (factory: pointer) =
+      let stream = SHCreateMemStream(bytes, n)
+      if stream == nil: return
+      defer: comRelease(stream)
+      var decoder, frame, scaler, conv: pointer
+      defer:
+        comRelease(conv)
+        comRelease(scaler)
+        comRelease(frame)
+        comRelease(decoder)
+      if comFn(factory, 4, proc (this, stream: pointer; vendor: pointer; opts: uint32;
+                                  dec: ptr pointer): int32 {.stdcall.})(
+           factory, stream, nil, 0, addr decoder) != 0 or decoder == nil: return
+      if comFn(decoder, 13, proc (this: pointer; i: uint32; f: ptr pointer): int32 {.stdcall.})(
+           decoder, 0, addr frame) != 0 or frame == nil: return
+      var w, h: uint32
+      if comFn(frame, 3, proc (this: pointer; w, h: ptr uint32): int32 {.stdcall.})(
+           frame, addr w, addr h) != 0 or not sizeOk(w.int, h.int): return
+      var src = frame
+      var (fw, fh) = (w.int, h.int)
+      let k = min(1.0, min(bw / w.int, bh / h.int))
+      if k < 1.0:
+        fw = max(1, int(w.float * k))
+        fh = max(1, int(h.float * k))
+        # IWICImagingFactory::CreateBitmapScaler, IWICBitmapScaler::Initialize (Fant: smooth)
+        if comFn(factory, 11, proc (this: pointer; s: ptr pointer): int32 {.stdcall.})(
+             factory, addr scaler) != 0 or scaler == nil: return
+        if comFn(scaler, 8, proc (this, src: pointer; w, h: uint32; mode: int32): int32 {.stdcall.})(
+             scaler, frame, uint32(fw), uint32(fh), 3) != 0: return
+        src = scaler
+      if comFn(factory, 10, proc (this: pointer; c: ptr pointer): int32 {.stdcall.})(
+           factory, addr conv) != 0 or conv == nil: return
+      var fmt = WicPixelFormat32bppBGRA
+      if comFn(conv, 8, proc (this, src: pointer; dst: ptr WinGuid; dither: int32; palette: pointer;
+                               alpha: cdouble; paletteKind: int32): int32 {.stdcall.})(
+           conv, src, addr fmt, 0, nil, 0.0, 0) != 0: return
+      let b = newBitmap(fw, fh)
+      if comFn(conv, 7, proc (this: pointer; rect: pointer; stride, size: uint32;
+                               buf: pointer): int32 {.stdcall.})(
+           conv, nil, uint32(fw * 4), uint32(fw * fh * 4), addr b.px[0]) != 0: return
+      res = finished(b))
+    if res != nil: res = orientBitmap(res, nil, o)
+    res
+
+  systemJpegDecoder = wicScaled
 
   proc wicEncode(b: Bitmap; container: WinGuid; quality: int): string =
     ## `b` by the WIC encoder of `container`; "" when Windows has none.

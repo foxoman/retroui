@@ -45,6 +45,15 @@ same pixels and bytes either way); NEON on ARM; nothing to add.
 built with SIMD128 (`retrokit web` passes `-msimd128` itself; every
 browser of the last years runs it).
 
+**The fastest build** (0.97): `retrokit fast app.nim` -- for speed (`-O3`), link-time
+optimization (thin in Termux and where memory is short), stripped; `--pgo` builds it twice, the
+first one run for `--seconds:N` (20) with `RETRO_SMOKE` clicking through it, and the compiler
+uses what that run taught it of which way the branches go (GCC's `-fprofile-use`, clang's
+llvm-profdata); `--native` for this processor alone (not a program to give others). The kit
+stays built for any x86-64 and any ARMv8 processor -- AVX2 is picked as the program runs.
+`RETRO_STRICT=1 ./app` says each frame over 8 ms, and each file read or download started inside
+a frame, with where it was.
+
 **Windows, on Windows:** the Nim zip for Windows comes with MinGW;
 `nim c -d:release -d:useMalloc --app:gui app.nim` makes `app.exe`
 (`--app:gui`: no console window).
@@ -667,6 +676,9 @@ never seen, not in the recent apps), and `--media-sessions` lets it read
 what the other apps play (`mediaSessions`: the listener the user gives
 "Notification access"; added by itself when the code reads them).
 
+A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
+and faster code for a minute more of building; `--no-lto` leaves it out.
+
 `--aab` makes an Android App Bundle for Google Play instead (below).
 `retroapk --help` lists every option.
 
@@ -1222,7 +1234,9 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_STATS=1` | the frames' times and counts on stderr, every 2 seconds, and each frame of 250 ms or more (where the mouse was, the key) |
 | `RETRO_TRACE=FILE` | the frame profiler on (`retroui/frameprof`): each frame's spans -- the app's code, laying out, drawing, the GPU's draw and swap -- and counters (draw calls, vertices, bytes and pictures sent) written to FILE as a Chrome trace (chrome://tracing, ui.perfetto.dev, Speedscope) |
 | `RETRO_LANG=pseudo` | every text stretched a third and marked ("[Šåvé ··]"): the layouts too tight for longer words, and the words not translated, seen at once |
-| `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type) and where its numbers go (`python3 tools/bench.py` runs them all) |
+| `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type, phone, feed, gallery, bunnymark, springs, spinner, memo; `all`: one after another, the default on Android and in a page) and where its numbers go (`python3 tools/bench.py` runs them all; `--compare REF --check` against another commit) |
+| `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
+| `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97) |
 | `RETRO_BENCH_PROFILE=1` | tools/bench.nim's numbers with the frame profiler's: each span's average and longest time, each counter's average (`python3 tools/bench.py --profile`) |
 | `RETRO_THREADS=N` | the worker threads (else one a processor, at most 16); the language models' and the picture models' own threads too |
 | `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps) |

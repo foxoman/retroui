@@ -1214,6 +1214,31 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `-d:retroHangStacks`), and nothing appended after a program's end.
   `tests/test_winimports.nim` and `tools/winimports.py --check` (the CI's
   and the release's Windows builds) hold it.
+- **Speed is measured, not guessed** (0.97): a change to drawing, layout, text or the frame loop
+  is run against the commit before it -- `python3 tools/bench.py --compare HEAD~1 --check` --
+  and the Performance workflow (`.github/workflows/perf.yml`) holds every push to it on Linux,
+  Windows, macOS, Android and Chromium: a scene more than 10% slower, bigger or allocating fails
+  it, and a window at rest on Linux over 20 MB (`BUDGET_REST_KB`). A new scene goes in
+  `tools/bench.nim`'s `AllScenes` and `tools/bench.py`'s `SCENES` and `NAMES`. "Faster than
+  native" is written only where `tools/benchnative.py`'s numbers show it.
+- **A frame that only draws allocates nothing** (0.97, `tests/test_noalloc.nim`, built with
+  `-d:nimAllocStats`): no string made per frame for a key (`pushId(int)` hashes the digits; a
+  literal key), no closure made per call (a template), no `getOrDefault` copy of an object with
+  seqs (`mgetOrPut`, or `mpairs` -- `pairs` over a table of objects copies each value),
+  buffers kept and swapped, caches that keep the most recently used (`retroui/lru`) instead of
+  tables emptied when full. Find an allocation's place with a wrapped `malloc` and `backtrace`.
+- **A C header the kit compiles (`simdkit.h`, `simdkern.h`) changed: build with `-f`** -- Nim does
+  not see the header change and keeps the old object (a benchmark of the old code). Its kernels
+  give the plain loop's very bytes, with AVX2 and without (`tests/test_simdkit.nim`); an AVX2
+  version is a `target("avx2")` function picked at run time (`ruk_has_avx2`), never a raised
+  baseline -- x86-64-v2 or armv8.2-a would stop old computers and Cortex-A53 phones.
+- **Animations ask for frames only where they are seen** (0.97): `wakeInShown(rect, ms, "what")`
+  -- a spinner scrolled out of view asks for none, and the inspector names what asked
+  (`wakeWhat`). `tests/test_idle.nim` draws every example of the guide and fails one that asks
+  for frames at rest that is not in its list of things that move.
+- **No file read, no download started, no slow work in a frame**: `RETRO_STRICT=1` says each one
+  (`strictIo` in `loadPicture`, `listFolder`, `fetchNow`) and each frame over 8 ms. Pictures go
+  through `retroui/picture` or `pictureAsync`.
 - **No console program on Windows for the kit's own work:** a program
   started there opens a window of its own (curl did, for every download).
   Use Windows' own API (WinHTTP: `httpRequest`, `winDownload`), and where a

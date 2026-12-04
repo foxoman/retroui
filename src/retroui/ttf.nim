@@ -16,7 +16,51 @@
 ## keeps text crisp on 1x screens; 2x and 4K screens need none.
 
 import std/[tables, math, algorithm, bitops]
+from std/os import fileExists, createDir, moveFile, `/`, getCurrentProcessId
+from std/strutils import toHex
 import raster, cff, arabicdata, fontconv, pdfencodings
+
+var fontCacheDir* = ""
+  ## A folder where fonts with PostScript (CFF) outlines are kept once made TrueType ones (0.97):
+  ## the making takes tens of milliseconds for a Latin font and seconds for a Chinese, Japanese
+  ## or Korean one (Noto Sans CJK, Source Han), at every start where the system's font is one;
+  ## kept, the next start reads it back. Set by `openApp` to the system's folder for caches;
+  ## "" (a test, a tool): made each time.
+
+const CffMade = "1"           ## (what `cff` makes: a new one when that changes, the kept ones unused)
+
+proc sampledKey(s: string): string =
+  ## (a font's bytes known by their length and a hash of their first and last 64 KB and a slice
+  ## of every 64 KB between -- quick for a font of 20 MB, and no two fonts alike)
+  var h = 0xCBF29CE484222325'u64
+  template take(a, b: int) =
+    for i in max(0, a) ..< min(s.len, b):
+      h = (h xor uint64(ord(s[i]))) * 0x100000001B3'u64
+  take(0, 65536)
+  var i = 65536
+  while i < s.len - 65536:
+    take(i, i + 256)
+    i += 65536
+  take(s.len - 65536, s.len)
+  CffMade & "-" & toHex(h) & "-" & $s.len
+
+proc otfMadeTtf(src: string): string =
+  ## (the CFF font `src` as a TrueType one: kept in `fontCacheDir`, read back from there)
+  if fontCacheDir.len == 0: return otfToTtf(src)
+  let path = fontCacheDir / sampledKey(src) & ".ttf"
+  try:
+    if fileExists(path):
+      let kept = readFile(path)
+      if kept.len > 12 and kept[0 .. 3] == "\x00\x01\x00\x00": return kept
+  except IOError, OSError: discard
+  result = otfToTtf(src)
+  if result.len > 0:
+    try:
+      createDir(fontCacheDir)
+      let tmp = path & "." & $getCurrentProcessId() & ".part"   # (whole or not there: two apps at once)
+      writeFile(tmp, result)
+      moveFile(tmp, path)
+    except IOError, OSError: discard
 
 type
   FontError* = object of CatchableError
@@ -1047,9 +1091,13 @@ proc parseFace*(data: string; index = 0; loose = false): Face =
   let tag0 = data[at .. at + 3]
   if tag0 == "OTTO":
     # (PostScript outlines: the font made one with TrueType outlines -- `cff`)
-    let conv = otfToTtf(sfntOf(data, index))
+    let src = sfntOf(data, index)
+    let conv = otfMadeTtf(src)
     if conv.len == 0: fail("its PostScript (CFF) outlines could not be read")
-    return parseFace(conv, 0, loose)
+    if fontCacheDir.len == 0: return parseFace(conv, 0, loose)
+    try: return parseFace(conv, 0, loose)
+    except CatchableError:                       # (a kept one damaged on the disk: made again)
+      return parseFace(otfToTtf(src), 0, loose)
   if tag0 != "\x00\x01\x00\x00" and tag0 != "true":
     fail("only TrueType and CFF outlines are supported")
   var tables: Table[string, int]

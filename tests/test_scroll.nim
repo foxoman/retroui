@@ -135,7 +135,8 @@ block fingerFlicks:
   let before = v
   move(100, 200)
   run(1)
-  doAssert v - before == 40, "the content follows the finger: " & $(v - before)
+  # (drawn a little ahead of it as it moves -- what a frame takes to reach the screen: 0.97)
+  doAssert v - before >= 40 and v - before <= 40 + 24, "the content follows the finger: " & $(v - before)
   # ... and a flick keeps it going, slower and slower
   for y in countdown(180, 60, 20):
     move(100, y)

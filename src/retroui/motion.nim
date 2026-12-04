@@ -17,12 +17,16 @@
 ##   let a = staggered(i)                                      # row i comes in after row i - 1
 ##   let s = fixedSteps(1000 / 60, running = playing)          # a game's steps this frame
 ##   for _ in 0 ..< s.n: world.step()
+##   let c = animate(if hot: red else: grey, ease(200))        # a color, a rectangle, a number
+##   animateChanges(springBouncy):                             # the controls in it glide when
+##     for t in tasks: withId(t.name): taskRow(t)              # the layout moves them
+##   let y = keyframes([(0, 0.0), (400, -30.0), (800, 0.0)])   # a hop, again and again
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[tables, math, hashes]
 import core
-import uirelays/coords
+import uirelays/[coords, screen]
 
 type
   Spring* = object
@@ -118,7 +122,7 @@ template sprung*(target: float; spec = springSmooth; key = ""; start = NaN): flo
   ## (and `key`, for one call in a loop).
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  sprungAt(idOf(site & key), target, spec, start)
+  sprungAt(makeId(fnv(key, static(fnv(site)))), target, spec, start)
 
 proc springSet(id: Id; x, v: float) =
   ## (a spring put where a finger has it, with its speed: let go, it goes on from there)
@@ -178,7 +182,7 @@ template presence*(shown: bool; ms = 180; msOut = -1; key = ""; enter = false): 
   ##     fill(r, withAlpha(ui.theme.tip, uint8(255 * p.t)))
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  presenceAt(idOf(site & key), shown, ms, msOut, enter)
+  presenceAt(makeId(fnv(key, static(fnv(site)))), shown, ms, msOut, enter)
 
 # ---- boxes the layout moved, gliding there -------------------------------------------------------
 
@@ -205,7 +209,7 @@ template glided*(r: Rect; key = ""; spec = springSmooth): Rect =
   ##     drawTask(r, t)
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  glidedAt(idOf(site & key), r, layoutOrigin(), spec)
+  glidedAt(makeId(fnv(key, static(fnv(site)))), r, layoutOrigin(), spec)
 
 # ---- dragged, and sprung to where it is let go -----------------------------------------------------
 
@@ -311,7 +315,7 @@ template dragSnap*(r: Rect; snaps: openArray[(int, int)] = []; key = ""; spec = 
   ##   fill(d.r, if d.dragging: ui.theme.select else: ui.theme.face)
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  dragSnapAt(idOf(site & key), r, snaps, layoutOrigin(), spec)
+  dragSnapAt(makeId(fnv(key, static(fnv(site)))), r, snaps, layoutOrigin(), spec)
 
 # ---- rows one after another ------------------------------------------------------------------------
 
@@ -339,7 +343,7 @@ template staggered*(i: int; ms = 220; step = 40; maxDelay = 400; key = ""): floa
   ##     drawMail(rect(r.x + int(24 * (1 - a)), r.y, r.w, r.h), m, alpha = a)
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  staggeredAt(Id(hash(site & key) and 0x7FFFFFFF) + 1, i, ms, step, maxDelay)
+  staggeredAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, i, ms, step, maxDelay)
 
 # ---- a fixed time step -----------------------------------------------------------------------------
 
@@ -373,7 +377,7 @@ template fixedSteps*(stepMs = 1000 / 60; running = true; maxSteps = 8; key = "")
   ## movement does not change it: a simulation is not a decoration.
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  fixedStepsAt(Id(hash(site & key) and 0x7FFFFFFF) + 1, stepMs, running, maxSteps)
+  fixedStepsAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, stepMs, running, maxSteps)
 
 # ---- timed steps, one after another: played forward and back -----------------------------------
 
@@ -474,7 +478,7 @@ template easedTo*(target: float; ms = 250; curve = cvCubic; side = easeEnd; key 
   ## value, by where it is in the code (and `key`); `easedToAt` takes an id of your own.
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  easedToAt(idOf(site & key), target, ms, curve, side, start)
+  easedToAt(makeId(fnv(key, static(fnv(site)))), target, ms, curve, side, start)
 
 proc movingAt*(id: Id): bool =
   ## A value of id `id` -- `easedToAt`, `sprungAt` or `animatedAt` -- is still on its way: draw
@@ -534,7 +538,7 @@ template played*(forward: bool; steps: openArray[Tween]; together = false; loop 
   ##   let spin = played(busy, [tween(0, 360, 1200, cvLinear)], loop = true)[0]
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  playedAt(Id(hash(site & key) and 0x7FFFFFFF) + 1, forward, steps, together, loop)
+  playedAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, forward, steps, together, loop)
 
 # ---- a box that travels between places of the window --------------------------------------------
 
@@ -554,3 +558,141 @@ template travelled*(r: Rect; key: string; spec = springSmooth): Rect =
   ##     dialog(open, "Card"): drawCard(travelled(place(dp(200), dp(200)), "card" & $i), i)
   ##   else: drawCard(travelled(place(dp(96), dp(96)), "card" & $i), i)
   travelledAt(idOf("travelled:" & key), r, spec)
+
+# ---- one way to say how: a spring or a timed curve -------------------------------------------------
+
+type
+  Animation* = object
+    ## How a value goes to where it is sent (`animate`, `animateChanges`): a spring's way
+    ## (`ms` 0: `springSmooth`, `springSnappy`, `springBouncy`, your own), or in `ms` milliseconds
+    ## along `curve` (`ease`).
+    spring*: Spring
+    ms*: int
+    curve*: Curve
+    side*: EaseSide
+
+proc ease*(ms = 250; curve = cvCubic; side = easeEnd): Animation =
+  ## A timed way: `ms` milliseconds along `curve` (0.97).
+  Animation(ms: max(1, ms), curve: curve, side: side)
+
+converter toAnimation*(s: Spring): Animation = Animation(spring: s)
+  ## (a spring where an `Animation` is asked: `animate(x, springBouncy)`)
+
+proc animateAt*(id: Id; target: float; how: Animation = springSmooth): float =
+  ## `animate` for a value of your own id (`idOf`).
+  if how.ms > 0: easedToAt(id, target, how.ms, how.curve, how.side)
+  else: sprungAt(id, target, how.spring)
+
+proc animateAt*(id: Id; target: Color; how: Animation = springSmooth): Color =
+  ## `animate` for a color of your own id: each channel on its way.
+  template ch(k: uint32; v: uint8): uint8 =
+    uint8(clamp(round(animateAt(mixId(id, k), float(v), how)), 0.0, 255.0))
+  Color(r: ch(1, target.r), g: ch(2, target.g), b: ch(3, target.b), a: ch(4, target.a))
+
+proc animateAt*(id: Id; target: Rect; how: Animation = springSmooth): Rect =
+  ## `animate` for a box of your own id: its place and size on their way.
+  rect(int(round(animateAt(mixId(id, 1), float(target.x), how))),
+       int(round(animateAt(mixId(id, 2), float(target.y), how))),
+       int(round(animateAt(mixId(id, 3), float(target.w), how))),
+       int(round(animateAt(mixId(id, 4), float(target.h), how))))
+
+template animate*[T: float | Color | Rect](target: T; how: Animation = springSmooth; key = ""): T =
+  ## `target` -- a number, a color, a box -- reached the way `how` says (0.97): a spring
+  ## (`springSmooth`, the default; `springBouncy`...) or a timed curve (`ease(300, cvBack)`).
+  ## Sent somewhere else on the way, it goes on from where it is. The first time it is there at
+  ## once; frames are asked only while it moves; with less movement asked, there at once. Each
+  ## call is its own value by where it is in the code (and `key`, in a loop).
+  ##
+  ## .. code-block:: nim
+  ##   fill(r, animate(if hovered: th.accent else: th.face, ease(150)))
+  ##   let x = animate(if open: 0.0 else: -260.0, springSnappy)
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  animateAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, target, how)
+
+# ---- the layout's changes, animated ----------------------------------------------------------------
+
+var changeWays: seq[Animation]
+const ChangeKey = 0x6C61_7952'u32     # (each box placed: its own spring, the n-th of its scope)
+
+proc glideTo(r: Rect): Rect {.nimcall.} =
+  let id = makeId(ChangeKey)
+  let (ox, oy) = layoutOrigin()
+  let g = animateAt(id, rect(r.x - ox, r.y - oy, r.w, r.h), changeWays[^1])
+  rect(g.x + ox, g.y + oy, g.w, g.h)
+
+template animateChanges*(how: Animation = springSmooth; body: untyped) =
+  ## Every control `body` places glides to where the layout puts it when that changes -- a row
+  ## added above pushes the others down smoothly, a panel that opens moves what is under it, a
+  ## list sorted again goes to its new order -- the way `how` says (0.97), as SwiftUI's
+  ## withAnimation and Compose's animateContentSize do. Each control is known by its place among
+  ## the boxes of its scope: wrap a list's rows in `withId(key)` (their names, not their
+  ## indexes) and a row keeps its own as it moves. The layout itself goes on from where they
+  ## are, at once: a click lands where the control is drawn; a scroll moves them at once. With
+  ## less movement asked, all at their places at once.
+  ##
+  ## .. code-block:: nim
+  ##   animateChanges(springBouncy):
+  ##     for t in tasks:                     # (sorted, filtered, added to: each row glides)
+  ##       withId(t.name):
+  ##         checkbox t.name, t.done
+  block:
+    let before = placeGlide
+    changeWays.add how
+    placeGlide = glideTo
+    try:
+      body
+    finally:
+      changeWays.setLen(changeWays.len - 1)
+      placeGlide = before
+
+# ---- keyframes -----------------------------------------------------------------------------------------
+
+proc keyframeValue*(frames: openArray[tuple[ms: int; value: float]]; at: float;
+                    curve = cvCubic; side = easeBoth): float =
+  ## The value at `at` milliseconds of a line of keyframes -- each a time and a value, in order
+  ## --, eased between each two along `curve`; before the first its value, after the last its.
+  if frames.len == 0: return 0
+  if at <= float(frames[0].ms): return frames[0].value
+  for i in 0 ..< frames.len - 1:
+    let a = frames[i]
+    let b = frames[i + 1]
+    if at < float(b.ms):
+      let span = float(b.ms - a.ms)
+      if span <= 0: return b.value
+      return mix(a.value, b.value, eased((at - float(a.ms)) / span, curve, side))
+  frames[^1].value
+
+var timelines: Table[Id, tuple[t0, seen: int]]
+
+proc keyframesAt*(id: Id; frames: openArray[tuple[ms: int; value: float]]; curve = cvCubic;
+                  side = easeBoth; loop = true; playing = true): float =
+  ## `keyframes` for a line of your own id (`idOf`).
+  if frames.len == 0: return 0
+  let now = ui.now
+  let last = frames[^1].ms
+  if not playing or reducedMotion() or last <= 0:
+    timelines.del id
+    return frames[0].value
+  let s = timelines.mgetOrPut(id, (now, now))
+  timelines[id].seen = now
+  forget(timelines)
+  var at = float(now - s.t0)
+  if loop: at = at mod float(last)
+  elif at >= float(last): return frames[^1].value
+  wakeIn(16)
+  keyframeValue(frames, at, curve, side)
+
+template keyframes*(frames: openArray[tuple[ms: int; value: float]]; curve = cvCubic;
+                    side = easeBoth; loop = true; playing = true; key = ""): float =
+  ## A value along a line of keyframes -- `(ms, value)` each, in order -- played from the frame it
+  ## is first asked (0.97): eased between each two along `curve`, again and again while `loop`
+  ## (else it stays at the last); not `playing`, or with less movement asked, its first value
+  ## and no frames asked. A bounce, a pulse, a shake: what one curve is not enough for.
+  ##
+  ## .. code-block:: nim
+  ##   let y = keyframes([(0, 0.0), (300, -24.0), (600, 0.0), (1400, 0.0)])   # a hop, a rest
+  ##   let s = keyframes([(0, 1.0), (500, 1.15), (1000, 1.0)], cvSine)        # a pulse
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  keyframesAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, frames, curve, side, loop, playing)

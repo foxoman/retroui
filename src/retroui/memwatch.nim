@@ -45,6 +45,7 @@
 
 import std/[strutils, monotimes, times, envvars]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
+import uirelays/services          # (the system's memory warning: `memoryWarning`)
 import core
 from typeset import userFontBytes
 
@@ -235,9 +236,14 @@ proc pressureOf(n: MemoryNumbers): MemoryPressure =
     if p > 0.6: result = mpCritical; return
     if p > 0.4: result = mpLow
 
+var warnedAt = MonoTime()        # (the system's own warning: Android's onLowMemory, iOS's)
+
 proc memoryPressure*(): MemoryPressure =
-  ## How short the device is of memory now.
+  ## How short the device is of memory now -- what the system says too (a phone's memory
+  ## warning: very short for ten seconds after it).
   if testLevel >= 0: return MemoryPressure(testLevel)
+  if systemRelays.memoryWarning != nil and systemRelays.memoryWarning() > 0: warnedAt = getMonoTime()
+  if warnedAt != MonoTime() and (getMonoTime() - warnedAt).inSeconds < 10: return mpCritical
   pressureOf(memoryNumbers())
 
 proc pretendMemoryPressure*(level: MemoryPressure; on = true) =

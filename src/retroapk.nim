@@ -101,6 +101,7 @@ Options:
                      what Google Play asks of new apps and updates; Back
                      comes to the app as Android 16 says it, the gesture's
                      and the button's alike)
+  --no-lto           not optimized as one program (release builds are, thin: 0.97) -- quicker
   --debuggable       allow debugging (run-as, logcat of the app; RETRO_ settings
                      in its start's extras -- RETRO_DRIVE, RETRO_SCRIPT...: without
                      it only those that change the look are taken); its library
@@ -1484,6 +1485,7 @@ proc main() =
     permissions: seq[string]
     queries: seq[string]
     nimFlags: seq[string]
+    noLto = false          # (--no-lto: not optimized as one program -- quicker to build)
     javaDirs, manifestFiles: seq[string]
     debuggable, install, runIt, storage, background, clean, aab, cleartext, widget = false
     overlay, floatOnly, mediaWatch = false
@@ -1529,6 +1531,7 @@ proc main() =
       of "minsdk": minSdk = parseInt(val)
       of "targetsdk": targetSdk = parseInt(val)
       of "debuggable": debuggable = true
+      of "nolto": noLto = true
       of "cc": cc = val
       of "toolchain": toolchain = val.toLowerAscii
       of "key": keyPem = val
@@ -1586,6 +1589,11 @@ proc main() =
     # package -- <app>-symbols/<abi>/libmain.so, for `retrokit symbolize` --
     # and stripped in it; --debuggable keeps them in it)
     let strip = if debuggable: "" else: stripTool(tc)
+    # (a release build optimized as one program, thin -- quick and light on memory -- unless the
+    # call says otherwise or --no-lto: 0.97)
+    if not debuggable and not noLto and not nimFlags.anyIt(it.toLowerAscii.endsWith(":lto") or
+                                                       it.toLowerAscii.endsWith(":lto_incremental")):
+      nimFlags.add "-d:lto_incremental"
     let ltoLink =
       if nimFlags.anyIt(it.toLowerAscii.endsWith(":lto_incremental")): " -flto=thin"
       elif nimFlags.anyIt(it.toLowerAscii.endsWith(":lto")): " -flto"

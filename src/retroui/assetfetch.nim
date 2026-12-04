@@ -21,11 +21,11 @@
 ## Java's own HTTP (tools/android/RetroNet.java, which any thread may call;
 ## the APK needs the INTERNET permission).
 
-import std/[os, strutils, times, locks, algorithm, sequtils]
+import std/[os, strutils, times, locks, algorithm, sequtils, tables]
 when compileOption("threads"):
   import std/typedthreads
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
-import core
+import core, busy
 import uirelays/services       # (privateTempDir; on Android its system calls too)
 when not androidApp:
   import fetch
@@ -257,6 +257,7 @@ proc fetchNow*(url: string; dest: string; timeoutSec = 120): string =
   ## Downloads `url` into the file `dest` and waits for it (for the
   ## full-size file the user picked; a busy box can show meanwhile): "" when
   ## it worked, else what went wrong. A fresh copy in the cache is copied.
+  strictIo("a file fetched", url)   # (RETRO_STRICT: `fetchAsync` would not)
   let hit = cachedPath(url)
   if hit.len > 0:
     try:
@@ -339,6 +340,13 @@ proc start() =
     workers.setLen(n)
     for i in 0 ..< n: createThread(workers[i], work)
 
+var groupHooks: Table[int, proc (r: FetchResult) {.closure.}]
+
+proc fetchHook*(group: int; handler: proc (r: FetchResult) {.closure.}) =
+  ## The results of the requests in `group` handed to `handler` (on the UI thread, between frames)
+  ## instead of `fetchDone` -- a module's own downloads (`retroui/picture`'s, 0.97).
+  groupHooks[group] = handler
+
 proc pump() =
   ## Moves what the workers finished to the UI thread's side and keeps the
   ## frames coming while downloads wait or run.
@@ -355,7 +363,17 @@ proc pump() =
   if busy: wakeIn(30)
   if got.len > 0:
     ui.redraw = true
-    ready.add got
+    for r in got:
+      let cb = groupHooks.getOrDefault(r.group, nil)
+      if cb != nil:
+        dec pendingCount
+        cb(r)
+      else: ready.add r
+
+proc fetchPump*() =
+  ## What the workers finished handed on now -- to `fetchHook`'s handlers, the rest kept for
+  ## `fetchDone` (a module that takes its own results, between frames, 0.97).
+  pump()
 
 proc fetchAsync*(url: string; group = 0; priority = 0; maxAgeSec = 7 * 24 * 3600): int =
   ## Downloads `url` into the cache on a worker thread; returns the ticket

@@ -21,6 +21,19 @@
 ##              atlas grown or emptied)
 ##   phone      a phone's settings page in the Gloss look -- bars, glossy tiles,
 ##              a switch, a slider, two groups of rows -- a pixel lower each frame
+##   feed       5,000 posts (a face, a name, a paragraph, every third a 1600 x 1200
+##              photo, every tenth a video's still) scrolled 8 pixels a frame
+##   gallery    10,000 photos (1600 x 1200 each) in 200-pixel cells, scrolled 8
+##              pixels a frame
+##   bunnymark  10,000 sprites (retroui/game) moving and bouncing, every one drawn each
+##              frame (how many a 60 Hz frame holds: `spritesAt60`)
+##   springs    500 springs, their targets changed every second
+##   spinner    a window of 300 labels, fields and buttons that do not change, a spinner turning
+##              beside them (what each frame costs while only the spinner moves)
+##   memo       the same, the still part in a `memo` (drawn from what it kept, not run again)
+##
+## Every scene also counts what a frame allocates (`allocsPerFrame`: the last 120 frames, after
+## the first 480 warmed the caches up; built with -d:nimAllocStats, else 0).
 ##
 ## RETRO_BENCH_PROFILE=1: the frame profiler (`retroui/frameprof`) on for the scene, its spans
 ## and counters over the last frames added to the numbers ("profile": each span's average and
@@ -30,20 +43,72 @@
 
 import std/[os, strutils, times, monotimes, algorithm, json]
 import retroui
-import retroui/frameprof
+import retroui/[frameprof, motion, feed, game]
 
-let scene = getEnv("RETRO_BENCH", "rest")
+const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
+                   "springs", "spinner", "memo", "phone"]
+let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
+  ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
+  ## after another, in one run)
+var queue = if wanted == "all": @AllScenes else: @[wanted]
+var scene = queue[0]
+let restMs = parseInt(getEnv("RETRO_BENCH_REST", "5000"))
+  ## (how long a scene waits at rest before it starts: 5 s, the "rest" scene's measure)
+
+when defined(windows):
+  type ProcMem {.importc: "PROCESS_MEMORY_COUNTERS", header: "<psapi.h>".} = object
+    cb: int32
+    PageFaultCount: int32
+    PeakWorkingSetSize, WorkingSetSize: csize_t
+  proc getProcessMemoryInfo(p: pointer; m: ptr ProcMem; cb: int32): int32
+    {.importc: "K32GetProcessMemoryInfo", header: "<psapi.h>", stdcall.}
+  proc getCurrentProcess(): pointer {.importc: "GetCurrentProcess", header: "<windows.h>", stdcall.}
+  type FileTime {.importc: "FILETIME", header: "<windows.h>".} = object
+    dwLowDateTime, dwHighDateTime: uint32
+  proc getProcessTimes(p: pointer; a, b, k, u: ptr FileTime): int32
+    {.importc: "GetProcessTimes", header: "<windows.h>", stdcall.}
+elif defined(macosx):
+  {.emit: """/*INCLUDESECTION*/
+#include <mach/mach.h>
+static long long retroBenchRss(void) {
+  struct mach_task_basic_info i; mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT;
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&i, &n) != KERN_SUCCESS) return -1;
+  return (long long)i.resident_size;
+}
+static long long retroBenchPeak(void) {
+  struct mach_task_basic_info i; mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT;
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&i, &n) != KERN_SUCCESS) return -1;
+  return (long long)i.resident_size_max;
+}
+""".}
+  proc retroBenchRss(): clonglong {.importc, nodecl.}
+  proc retroBenchPeak(): clonglong {.importc, nodecl.}
 
 proc memKb(field: string): int =
-  ## (the process's memory: /proc's VmRSS or VmHWM, in KB; -1 elsewhere)
-  try:
-    for line in lines("/proc/self/status"):
-      if line.startsWith(field & ":"):
-        return parseInt(line.splitWhitespace()[1])
-  except CatchableError: discard
-  -1
+  ## (the process's memory in KB, resident now ("VmRSS") or at its most ("VmHWM"): /proc on
+  ## Linux and Android, the working set on Windows, the task's on macOS; -1 elsewhere)
+  when defined(windows):
+    var m = ProcMem(cb: int32(sizeof(ProcMem)))
+    if getProcessMemoryInfo(getCurrentProcess(), addr m, m.cb) == 0: return -1
+    int(if field == "VmHWM": m.PeakWorkingSetSize else: m.WorkingSetSize) div 1024
+  elif defined(macosx):
+    int(if field == "VmHWM": retroBenchPeak() else: retroBenchRss()) div 1024
+  else:
+    try:
+      for line in lines("/proc/self/status"):
+        if line.startsWith(field & ":"):
+          return parseInt(line.splitWhitespace()[1])
+    except CatchableError: discard
+    -1
 
-proc cpuSeconds(): float = cpuTime()   # (the process's processor time, all its threads, on Linux)
+proc cpuSeconds(): float =
+  ## (the process's processor time, all its threads)
+  when defined(windows):
+    var c, e, k, u: FileTime
+    discard getProcessTimes(getCurrentProcess(), addr c, addr e, addr k, addr u)
+    proc secs(t: FileTime): float = float(uint64(t.dwHighDateTime) shl 32 or uint64(t.dwLowDateTime)) / 1e7
+    secs(k) + secs(u)
+  else: cpuTime()
 
 var
   phase = 0                      # 0 starting, 1 at rest, 2 the scene, 3 done
@@ -61,6 +126,74 @@ var
 
 var phoneTab, phoneLevel = 0
 var phoneOn = false
+
+# (feed, gallery: photos as big as a phone's camera's, drawn far smaller; bunnymark: a small
+# picture with a soft edge, many times)
+var photos: seq[Bitmap]
+var bunny: Bitmap
+type Bunny = object
+  x, y, vx, vy: float
+var bunnies: seq[Bunny]
+var bunnySprites: seq[Sprite]
+var bunnySheet: Sheet
+var news: Feed
+var allocs0: AllocStats
+const Names = ["Amal", "Badr", "Huda", "Khalid", "Maryam", "Nasser", "Salma", "Yusuf"]
+const Texts = ["A short note on the day.",
+  "The sea was calm this morning and the boats went out early; by noon the market was full " &
+    "of fish and the smell of coffee from the shops along the corniche.",
+  "Three photos from the trip, and a video of the waves.",
+  "Work went late again, but the new build is out and the numbers look good: faster on every " &
+    "phone we tried, and lighter on the battery too. More next week."]
+
+proc makePhoto(seed: int): Bitmap =
+  result = newBitmap(1600, 1200)
+  for y in 0 ..< 1200:
+    for x in 0 ..< 1600:
+      let r = uint32((x * 255 div 1600 + seed * 40) and 255)
+      let g = uint32((y * 255 div 1200 + seed * 70) and 255)
+      let b = uint32(((x xor y) shr 3 + seed * 20) and 255)
+      result.px[y * 1600 + x] = 0xFF000000'u32 or (r shl 16) or (g shl 8) or b
+  result.opaque = true
+  changed(result)
+
+proc setUp() =
+  if scene == "phone":          # (last of all: the looks after it would be its own)
+    uiLook = lookGloss
+    ui.theme = GlossLight
+  if scene in ["feed", "gallery"] and photos.len == 0:
+    for i in 0 ..< 4: photos.add makePhoto(i)
+  if scene == "bunnymark" and bunny == nil:
+    bunny = newBitmap(26, 37)
+    for y in 0 ..< 37:
+      for x in 0 ..< 26:
+        let d = abs(x - 13) + abs(y - 18)
+        let a = uint32(clamp(255 - d * 9, 0, 255))
+        bunny.px[y * 26 + x] = (a shl 24) or 0x00F0E0D0'u32
+    changed(bunny)
+    var s = 1'u32
+    proc rnd(): float =
+      s = s * 1664525'u32 + 1013904223'u32
+      float(s shr 8) / float(1 shl 24)
+    for i in 0 ..< 10_000:
+      bunnies.add Bunny(x: rnd() * 700, y: rnd() * 500, vx: rnd() * 8 - 4, vy: rnd() * 4 - 2)
+    bunnySprites.setLen(bunnies.len)
+    bunnySheet = spriteSheet(bunny)
+
+proc post(i: int; w: int) =
+  ## (one post of the feed)
+  withId(i):
+    row:
+      avatar(Names[i mod Names.len], size = dp(36))
+      label Names[i mod Names.len] & " · " & $(i mod 59 + 1) & "m", bold = true
+    paragraph(Texts[(i * 7) mod Texts.len], w = w)
+    if i mod 3 == 0:
+      drawBitmap(place(0, w * 9 div 16, fill = true), photos[i mod photos.len])
+    elif i mod 10 == 5:
+      let r = place(0, w * 9 div 16, fill = true)
+      fill(r, color(20, 20, 24))
+      text(r.x + r.w div 2 - dp(6), r.y + r.h div 2 - FontH div 2, "▶", color(240, 240, 240))
+    space()
 
 const SceneFrames = 600
 
@@ -81,7 +214,7 @@ proc finish() =
     res["p99Ms"] = %gaps[min(gaps.high, int(gaps.len.float * 0.99))]
     let span = (frameStarts[^1] - frameStarts[0]).inNanoseconds.float / 1e9
     res["fps"] = %(gaps.len.float / max(1e-9, span))
-  res["peakKb"] = %memKb("VmHWM")
+  res["peakKb"] = %memKb(if wanted == "all": "VmRSS" else: "VmHWM")   # (all: the process's most is the earlier scenes' too)
   if profOn:
     let s = summary(lastFrames())
     var spans = newJObject()
@@ -96,10 +229,24 @@ proc finish() =
     h.writeLine line
     h.close()
   else: echo line
-  quit 0
+  if queue.len <= 1:
+    echo "bench: done"            # (benchdevice.py waits for it in a phone's log, a page's console)
+    quit 0
+  # (all: the next scene, in the same window)
+  queue.delete(0)
+  scene = queue[0]
+  res = %*{"scene": scene}
+  frameStarts.setLen(0)
+  if profOn: stopTrace()
+  phase = 1
+  restFrom = getMonoTime()
+  restCpu0 = cpuSeconds()
+  setUp()
+  wakeIn(16)
 
 app "Bench", 800, 600:
   inc count
+  if count == 1: setUp()
   case phase
   of 0:
     wakeIn(16)                   # (until the first frame is on the screen)
@@ -108,13 +255,13 @@ app "Bench", 800, 600:
       res["startupMs"] = %firstFrameMs()
       restFrom = getMonoTime()
       restCpu0 = cpuSeconds()
-      wakeIn(5000)
+      wakeIn(restMs)
   of 1:
     let rested = (getMonoTime() - restFrom).inMilliseconds
-    if rested < 5000: wakeIn(int(5000 - rested))
+    if rested < restMs: wakeIn(int(restMs - rested))
     else:
       res["restKb"] = %memKb("VmRSS")
-      res["restCpuPct"] = %((cpuSeconds() - restCpu0) / 5.0 * 100)
+      res["restCpuPct"] = %((cpuSeconds() - restCpu0) / max(0.001, rested.float / 1000) * 100)
       if scene == "rest": finish()
       phase = 2
       if getEnv("RETRO_BENCH_PROFILE") == "1": startTrace()
@@ -122,8 +269,16 @@ app "Bench", 800, 600:
       wakeIn(16)
   of 2:
     frameStarts.add getMonoTime()
+    if frameStarts.len == SceneFrames - 120: allocs0 = getAllocStats()
     if frameStarts.len > SceneFrames:
       res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float)
+      let d = getAllocStats() - allocs0
+      let ds = $d                    # ("(allocCount: n, deallocCount: m)": its fields are private)
+      let a = ds.find("allocCount: ") + 12
+      res["allocsPerFrame"] = %(float(parseInt(ds[a ..< ds.find(',', a)])) / 121.0)
+      if scene == "bunnymark":
+        res["spritesAt60"] = %int(float(bunnies.len) * 16.6 /
+                                  max(0.01, (cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float))
       finish()
     wakeIn(16)
   else: discard
@@ -153,9 +308,6 @@ app "Bench", 800, 600:
   of "phone":
     # (a phone's settings page in the Gloss look, its rows a pixel lower each frame: every
     # banded bar, glossy tile, switch and slider drawn again)
-    if count == 1:
-      uiLook = lookGloss
-      ui.theme = GlossLight
     discard bottomNav([(nfHome, "Home"), (nfSearch, "Search"), (nfCog, "Settings")], phoneTab)
     discard navBar("Settings", back = "Home", action = "Edit")
     space(n mod 40)
@@ -176,6 +328,64 @@ app "Bench", 800, 600:
                          serif: k div 96 == 1)
       text(area.x + 4, area.y + i * (area.h div 24), "Sphinx of black quartz, judge my vow 0123456789",
            ui.theme.text, st)
+  of "feed":
+    # (0.97's `feed`: the rows in view and the screen after them run, each kept at its height)
+    if phase == 2: scrollBy(news, 8)
+    for i in feed(5000, news, rowH = 300): post(i, available())
+  of "gallery":
+    let area = place(0, remainingH(), fill = true)
+    const cell = 200
+    let cols = max(1, area.w div cell)
+    let y0 = n * 8
+    let first = y0 div cell
+    pushClip(area)
+    for r in first .. first + area.h div cell + 1:
+      for c in 0 ..< cols:
+        let i = r * cols + c
+        if i >= 10_000: break
+        drawBitmap(rect(area.x + c * cell + 2, area.y + r * cell - y0 + 2, cell - 4, (cell - 4) * 3 div 4),
+                   photos[i mod photos.len])
+    popClip()
+  of "bunnymark":
+    let area = place(0, remainingH(), fill = true)
+    for b in bunnies.mitems:
+      if phase == 2:
+        b.x += b.vx
+        b.y += b.vy
+        b.vy += 0.5
+        if b.x < 0 or b.x > float(area.w - 26):
+          b.vx = -b.vx
+          b.x = clamp(b.x, 0, float(area.w - 26))
+        if b.y > float(area.h - 37):
+          b.vy *= -0.85
+          b.y = float(area.h - 37)
+        elif b.y < 0:
+          b.vy = 0
+          b.y = 0
+    for i, b in bunnies:
+      bunnySprites[i].x = float(area.x) + b.x
+      bunnySprites[i].y = float(area.y) + b.y
+    drawSprites(bunnySheet, bunnySprites)     # (one batch: retroui/game)
+  of "springs":
+    let area = place(0, remainingH(), fill = true)
+    let lane = max(3, area.h div 100)
+    for i in 0 ..< 500:
+      let target = if ((n div 60) + i) mod 2 == 0: 0.0 else: float(area.w - 24)
+      let x = sprung(target, key = $i)
+      fill(rect(area.x + int(x), area.y + (i mod 100) * lane, 24, lane - 1),
+           color(uint8(i * 37 mod 256), uint8(120 + i mod 100), 200))
+  of "spinner", "memo":
+    proc still() =
+      for i in 0 ..< 100:
+        row:
+          label "Setting " & $i
+          discard button("Change")
+          label "A value that does not change"
+    spinner()
+    if scene == "memo":
+      memo("still", 1):
+        still()
+    else: still()
   else:
     label $count, bold = true
     row:

@@ -136,7 +136,7 @@ template graphView*(g: var ForceGraph; h: int; sel: var int; look = nlDot; key =
   ## loop).
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  graphViewAt(g, idOf(site & key), h, sel, look)
+  graphViewAt(g, makeId(fnv(key, static(fnv(site)))), h, sel, look)
 
 template graphView*(g: var ForceGraph; h: int; look = nlDot; key = ""): GraphEvent =
   ## `graphView` without a node kept selected.

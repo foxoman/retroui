@@ -51,6 +51,32 @@ proc markUiThread*() =
 proc onUiThread*(): bool {.inline.} = uiThread
   ## This thread draws (see `markUiThread`).
 
+# ---- the disk or the network asked during a frame, said while developing (0.97) -------------------
+
+from std/envvars import getEnv
+
+var
+  strictOn* = getEnv("RETRO_STRICT") == "1"
+    ## RETRO_STRICT=1 (as Android's StrictMode): a frame longer than 8 ms is said on the standard
+    ## error -- how long, and how much of it was the app's code and how much the drawing --, and
+    ## so is the disk or the network asked on the window's thread while a frame runs: a picture
+    ## decoded, a folder listed, a file fetched there (the kit's own calls say it as they start).
+  inFrameNow* = false
+    ## (a frame runs now: from `beginFrame` to its drawing; `core` sets it under RETRO_STRICT)
+
+proc strictSay*(what, detail: string; file: string; line: int) =
+  ## (`strictIo`'s report)
+  stderr.writeLine "RETRO_STRICT: " & what & " on the window's thread during a frame" &
+                   (if detail.len > 0: ": " & detail else: "") & " (" & file & ":" & $line & ")"
+
+template strictIo*(what: string; detail = "") =
+  ## The disk or the network asked here (in the kit's file, picture and fetch calls): said under
+  ## RETRO_STRICT=1 when it is on the window's thread while a frame runs -- where it holds the
+  ## window up.
+  if strictOn and inFrameNow and onUiThread():
+    const at = instantiationInfo(-1)
+    strictSay(what, detail, at.filename, at.line)
+
 proc busyNow*(): int64 =
   ## A clock for timing work, in milliseconds.
   getMonoTime().ticks div 1_000_000

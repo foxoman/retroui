@@ -92,6 +92,13 @@ retrokit -- start, check and build Retro Nim UI apps
                       every save); retroapk's options (--id:...) go with it
       anything else goes to the Nim compiler (-d:..., --opt:...)
   retrokit small APP.nim       the smallest build: optimized for size, stripped
+  retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
+      the fastest build (0.97): optimized for speed as one program (LTO; thin
+      in Termux); --pgo: built once to learn, run N seconds (12) as people
+      use it -- its window shown, left alone, clicked and typed at
+      (RETRO_SMOKE) --, then built again from what it learned (the
+      compiler's profile-guided optimization: GCC or Clang); --native: for
+      this machine's processor alone (-march=native: not for others)
   retrokit web APP.nim [options]
       the app as a web page in build/web (index.html, app.wasm, retro.js,
       the manifest, icons and a service worker: installable, offline):
@@ -541,6 +548,57 @@ proc build(app: string; extra: openArray[string]; run: bool): int =
   result = p.waitForExit()
   p.close()
   buildEnded(cache)
+
+# ---- fast: optimized as one program, and from how it runs (0.97) ----------------------------
+
+proc fastBuild(app: string; extra: openArray[string]): int =
+  ## (`retrokit fast`: LTO -- thin in Termux, where memory is short --, and with --pgo the
+  ## compiler's profile-guided optimization from a smoke run of the app)
+  let lto = if existsEnv("TERMUX_VERSION"): "-d:lto_incremental" else: "-d:lto"
+  var rest: seq[string]
+  var pgo = false
+  var secs = 12
+  for e in extra:
+    if e == "--pgo": pgo = true
+    elif e.startsWith("--seconds:"): secs = (try: parseInt(e[10 .. ^1]) except ValueError: 12)
+    elif e == "--native": rest.add "--passC:-march=native"
+    else: rest.add e
+  if not pgo: return build(app, @["--opt:speed", lto] & rest, false)
+  let clang = defined(macosx) or existsEnv("TERMUX_VERSION") or rest.anyIt(it == "--cc:clang")
+  let dir = getTempDir() / ("retro-pgo-" & app.splitFile.name)
+  removeDir(dir)
+  createDir(dir)
+  let learner = dir / app.splitFile.name.addFileExt(ExeExt)
+  echo "retrokit: built to learn how it runs ..."
+  result = build(app, @["--opt:speed", lto, "--passC:-fprofile-generate=" & dir,
+                        "--passL:-fprofile-generate=" & dir, "-o:" & learner] & rest, false)
+  if result != 0: return
+  echo "retrokit: run ", secs, " seconds as people use it (its window shown, clicked, typed at) ..."
+  putEnv("RETRO_SMOKE", $secs)
+  putEnv("LLVM_PROFILE_FILE", dir / "app-%p.profraw")
+  let p = startProcess(learner, workingDir = getTempDir(), options = {poParentStreams})
+  discard p.waitForExit(max(60, secs * 4) * 1000)
+  p.close()
+  delEnv("RETRO_SMOKE")
+  var use: seq[string]
+  if clang:
+    let merge = findExe("llvm-profdata")
+    if merge.len == 0:
+      echo "retrokit: no llvm-profdata (Clang's profiles are merged by it): built without them"
+      return build(app, @["--opt:speed", lto] & rest, false)
+    var raws: seq[string]
+    for f in walkFiles(dir / "*.profraw"): raws.add f
+    let prof = dir / "app.profdata"
+    if execCmd(quoteShellCommand(@[merge, "merge", "-o", prof] & raws)) != 0 or not fileExists(prof):
+      echo "retrokit: its profile not merged: built without it"
+      return build(app, @["--opt:speed", lto] & rest, false)
+    use = @["--passC:-fprofile-use=" & prof, "--passL:-fprofile-use=" & prof,
+            "--passC:-Wno-profile-instr-unprofiled", "--passC:-Wno-profile-instr-out-of-date"]
+  else:
+    use = @["--passC:-fprofile-use=" & dir, "--passC:-fprofile-partial-training",
+            "--passC:-Wno-missing-profile", "--passL:-fprofile-use=" & dir]
+  echo "retrokit: built again from what it learned ..."
+  result = build(app, @["--opt:speed", lto] & use & rest, false)
 
 # ---- run --watch: built again on every save ------------------------------------------------
 #
@@ -1380,6 +1438,9 @@ proc main() =
     if code == 0 and fileExists(exe):
       echo exe, ": ", getFileSize(exe) div 1024, " KB"
     quit code
+  of "fast":
+    if args.len < 2: quit usage
+    quit fastBuild(args[1], args[2 .. ^1])
   of "play":
     quit player(args[1 .. ^1])
   of "designer":

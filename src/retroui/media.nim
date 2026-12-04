@@ -370,7 +370,7 @@ proc animation*(frames: openArray[GifFrame]; height = 0; w = 0; paused = false;
     at += max(10, frames[k].delayMs)
     inc k
   if not paused and frames.len > 1:
-    wakeInShown(r, at + max(10, frames[k].delayMs) - t)    # (out of view: no frames)
+    wakeInShown(r, at + max(10, frames[k].delayMs) - t, "an animation (GIF)")   # (out of view: no frames)
   state(id) = st
   drawBitmap(r, frames[k].image)
   ui.lastId = id
@@ -561,7 +561,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
       if v.dur == 0: v.dur = g.durationMs
       if v.playing or (g.frame == nil and not v.audio):
         if v.audio: wakeIn(250)            # (sound plays on when scrolled away)
-        else: wakeInShown(area, 15)
+        else: wakeInShown(area, 15, "a video playing")
   of 3:
     # a sound where only `playSound` plays it (no position: from the start)
     if toggle or toStart:

@@ -360,7 +360,7 @@ proc readFrame(d: var Decoder) =
   if d.width <= 0 or d.height <= 0 or (not d.stream and (d.width > 16384 or d.height > 16384)):
     fail("bad JPEG size")
   if n notin [1, 3, 4]: fail("unsupported number of JPEG components")
-  let k = if d.scale == 8: 8 else: 1
+  let k = d.scale
   # (progressive pictures keep every coefficient, whatever the scale)
   if not d.stream and ((d.width div k) * (d.height div k) > maxJpegPixels or
      (d.progressive and d.width * d.height > maxJpegPixels)):
@@ -385,18 +385,37 @@ proc readFrame(d: var Decoder) =
     c.cw = c.bw
     if d.stream: continue              # (`jpegBands` keeps what it needs itself)
     if d.progressive: c.coefs = newSeq[int16](c.bw * c.bh * 64)
-    let k = if d.scale == 8: 1 else: 8
+    let k = 8 div d.scale             # (a block's pixels a side: 8, 4, 2 or 1)
     c.pixels = newSeq[uint8](c.bw * k * c.bh * k)
 
 # ---- decoding blocks --------------------------------------------------------------------------
 
+var blockPx {.threadvar.}: seq[uint8]   # (a block's 8 x 8 pixels, made smaller: 1/2, 1/4)
+
 proc putBlock(d: var Decoder; c: var Component; bx, by: int; blk: array[64, int32]) =
   ## Dequantized coefficients (natural order) -> pixels of block bx, by.
-  if d.scale == 8:
+  case d.scale
+  of 8:
     let dc = int(blk[0])
     c.pixels[(by - c.rowBase) * c.bw + bx] = clampByte((if dc >= 0: dc + 4 else: dc - 4) div 8 + 128)
-  else:
+  of 1:
     idct(blk, c.pixels, (by * 8 - c.rowBase) * c.bw * 8 + bx * 8, c.bw * 8)
+  else:
+    # (1/2, 1/4: the block's pixels, each 2 x 2 or 4 x 4 of them averaged -- the planes, their
+    # colors and the picture made that much smaller, its memory a quarter or a sixteenth)
+    let f = d.scale
+    let bs = 8 div f
+    if blockPx.len != 64: blockPx.setLen(64)
+    idct(blk, blockPx, 0, 8)
+    let stride = c.bw * bs
+    let at = (by * bs - c.rowBase) * stride + bx * bs
+    let half = f * f div 2
+    for yy in 0 ..< bs:
+      for xx in 0 ..< bs:
+        var sum = 0
+        for sy in 0 ..< f:
+          for sx in 0 ..< f: sum += int(blockPx[(yy * f + sy) * 8 + xx * f + sx])
+        c.pixels[at + yy * stride + xx] = uint8((sum + half) div (f * f))
 
 {.push boundChecks: off, overflowChecks: off.}
 proc baselineCoefs(d: var Decoder; c: var Component; blk: var array[64, int32]) =
@@ -766,7 +785,7 @@ proc colorRow(d: ptr Decoder; y, k: int; xm: ptr array[4, seq[int32]]; cbRow, cr
 {.pop.}
 
 proc toBitmap(d: var Decoder): Bitmap =
-  let k = if d.scale == 8: 8 else: 1
+  let k = d.scale
   let w = max(1, (d.width + k - 1) div k)
   let h = max(1, (d.height + k - 1) div k)
   result = newBitmap(w, h)
@@ -780,6 +799,23 @@ proc toBitmap(d: var Decoder): Bitmap =
     var crRow = newSeq[uint8](w + 2)
     for y in lo ..< hi:
       colorRow(dp, y, k, xm, cbRow, crRow, cast[ptr UncheckedArray[uint32]](addr op[y * w]), 0, w)
+
+proc jpegOrientation*(data: string): int =
+  ## The EXIF orientation a camera wrote in the JPEG `data` (1..8; 1 when it wrote none) -- for a
+  ## JPEG another decoder reads (the system's, 0.97), which leaves turning it to the caller.
+  result = 1
+  if data.len < 4 or data[0] != '\xFF' or data[1] != '\xD8': return
+  let p = cast[ptr UncheckedArray[char]](unsafeAddr data[0])
+  var i = 2
+  while i + 4 <= data.len:
+    if data[i] != '\xFF': return
+    let m = ord(data[i + 1])
+    if m == 0xDA or m == 0xD9: return              # (the picture's data: no EXIF before it)
+    let len = (ord(data[i + 2]) shl 8) or ord(data[i + 3])
+    let stop = min(data.len, i + 2 + len)
+    if m == 0xE1 and len > 20 and i + 10 <= data.len and data[i + 4 ..< i + 10] == "Exif\0\0":
+      return exifOrientation(p, i + 10, stop)
+    i = stop
 
 proc orient(b: Bitmap; o: int): Bitmap =
   ## The picture turned the way the camera's EXIF orientation says.
@@ -818,10 +854,11 @@ proc jpegSize*(data: string): tuple[w, h: int] =
     i += 2 + ((ord(data[i + 2]) shl 8) or ord(data[i + 3]))
 
 proc decodeJpeg*(data: string; scale = 1): Bitmap =
-  ## A JPEG picture; `scale` 8 gives it at an eighth of its size (fast).
+  ## A JPEG picture; `scale` 2, 4 or 8 gives it at a half, a quarter or an eighth of its size --
+  ## quicker, and that much less memory (0.97: a half and a quarter too).
   if data.len < 4 or data[0] != '\xFF' or data[1] != '\xD8': fail("not a JPEG file")
   var d = Decoder(data: cast[ptr UncheckedArray[char]](unsafeAddr data[0]), dataLen: data.len, pos: 2,
-                  adobe: -1, scale: if scale >= 8: 8 else: 1)
+                  adobe: -1, scale: if scale >= 8: 8 elif scale >= 4: 4 elif scale >= 2: 2 else: 1)
   var frame = false
   while d.pos < data.len:
     # next marker

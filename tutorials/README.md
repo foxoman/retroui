@@ -1,6 +1,6 @@
 # Tutorials
 
-Step-by-step lessons, from a first window to your own controls, the stores, a whole phone app and a desktop app by the guidelines. Each step is a whole program you can run, with a picture of what it draws; the pictures are made from the very programs (`sh tools/tutorialshots/make.sh`), so code and pictures never drift apart. Start with [Start here](00-start-here/), then go in order, or jump to what you need.
+Step-by-step lessons, from a first window to your own controls, the stores, a whole phone app, a desktop app by the guidelines and a game. Each step is a whole program you can run, with a picture of what it draws; the pictures are made from the very programs (`sh tools/tutorialshots/make.sh`), so code and pictures never drift apart. Start with [Start here](00-start-here/), then go in order, or jump to what you need.
 
 | | Lesson | You make | Time |
 |---|---|---|---|
@@ -23,6 +23,7 @@ Step-by-step lessons, from a first window to your own controls, the stores, a wh
 | | [16 Shipping](16-shipping/) | packages for every store, signed updates inside the app | 30 min |
 | **A whole app** | [17 A whole phone app](17-whole-app/) | tasks and notes: a tab bar, pages with Back, a list edited in place, its APK | 45 min |
 | | [18 A desktop app by the guidelines](18-guidelines/) | menus that say what they do, a property sheet, a check box of three states, Undo, "Save changes?" | 30 min |
+| **A game** | [19 A game](19-game/) | a game's own screen, a fixed step, sprites, the keys and a controller, sparks and sounds | 30 min |
 
 | | | |
 |---|---|---|

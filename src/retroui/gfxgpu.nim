@@ -175,7 +175,7 @@ void main() {
     gl_FragColor = vec4(t.rgb, t.a * vCol.a);
   } else if (m < 3.5) {
     vec4 t = texture2D(uBitmap, vUv).bgra;
-    gl_FragColor = vec4(t.rgb, t.a * vCol.a);
+    gl_FragColor = vec4(t.rgb * (1.0 - vCol.rgb), t.a * vCol.a);
   } else if (m < 4.5) {
     // (the pixel's own place, from the top left, as the CPU counts: not
     // gl_FragCoord, whose rows a driver may count from either end)
@@ -1025,7 +1025,8 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
          dy + float32(t.y + t.h) * ky, 0, 0, 1, 1, 0, 255, ModeBitmap, cl, tex = t.tex, filter = filter)
 
-proc polyTex(pts: openArray[array[4, float32]]; tex: GLuint; filter: GLint; alpha: uint8) =
+proc polyTex(pts: openArray[array[4, float32]]; tex: GLuint; filter: GLint; alpha: uint8;
+             col = 0'u32) =
   ## (a convex shape of a picture's texture -- each corner x, y, u, v -- as a fan of quads)
   if pts.len < 3: return
   if batches.len > 0 and batches[^1].lcd != 0:
@@ -1036,7 +1037,7 @@ proc polyTex(pts: openArray[array[4, float32]]; tex: GLuint; filter: GLint; alph
       batches[^1].filter = filter
     else:
       batches.add (verts.len, 0, tex, filter, 0'u32)
-  let c = [0'u8, 0'u8, 0'u8, alpha]
+  let c = [uint8((col shr 16) and 255), uint8((col shr 8) and 255), uint8(col and 255), alpha]
   let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
   template v(p: array[4, float32]) =
     verts.add Vtx(x: p[0], y: p[1], u: p[2], v: p[3], col: c, mode: md)
@@ -1066,33 +1067,58 @@ proc clipPoly(pts: seq[array[4, float32]]; cl: Rect): seq[array[4, float32]] =
         for k in 0 .. 3: m[k] = a[k] + (b[k] - a[k]) * t
         result.add m
 
+var turnedPts: seq[array[4, float32]]
+
 proc gpuTurned(c: Cmd; clip: Rect) =
-  ## A picture turned and scaled (`drawBitmapTurned`): each of its tiles a turned quad, cut to
-  ## the clip.
+  ## A picture turned and scaled (`drawBitmapTurned`), or a part of it mirrored and tinted
+  ## (`drawBitmapPart`, a sprite): each of its tiles under the part a turned quad, cut to the
+  ## clip. Parts of one picture one after another: one batch, one draw.
   let b = frameBitmaps[c.b]
   if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
   let cl = intersect(clip, devClip(c.clip))
   if cl.w <= 0 or cl.h <= 0: return
   let t = turnedOf(c)
+  if t.sw <= 0 or t.sh <= 0: return
   let e = syncBitmap(b)
-  let kx = t.w / float32(b.w)
-  let ky = t.h / float32(b.h)
+  let kx = t.w / float32(t.sw)
+  let ky = t.h / float32(t.sh)
   let al = uint8(clamp(c.mag, 0, 255))
+  let flipX = (c.flags and 2) != 0
+  let flipY = (c.flags and 4) != 0
+  let filter = if (c.flags and 1) != 0: GL_NEAREST else: GL_LINEAR
+  # (the tint as the vertex's colors: white none -- the shader takes them away from one)
+  let tint = 0xFFFFFF'u32 and not t.tint
   template at(px, py: float32): array[2, float32] =
-    (let lx = px * kx - t.w / 2; let ly = py * ky - t.h / 2;
+    # (a point of the picture, its pixels, to the screen)
+    (let ux = (if flipX: float32(t.sx + t.sw) - px else: px - float32(t.sx));
+     let uy = (if flipY: float32(t.sy + t.sh) - py else: py - float32(t.sy));
+     let lx = ux * kx - t.w / 2; let ly = uy * ky - t.h / 2;
      [t.cx + lx * t.co - ly * t.si, t.cy + lx * t.si + ly * t.co])
   for tl in e.tiles:
-    let x0 = float32(tl.x)
-    let y0 = float32(tl.y)
-    let x1 = float32(tl.x + tl.w)
-    let y1 = float32(tl.y + tl.h)
-    let p0 = at(x0, y0)
-    let p1 = at(x1, y0)
-    let p2 = at(x1, y1)
-    let p3 = at(x0, y1)
-    let shape = clipPoly(@[[p0[0], p0[1], 0'f32, 0'f32], [p1[0], p1[1], 1'f32, 0'f32],
-                           [p2[0], p2[1], 1'f32, 1'f32], [p3[0], p3[1], 0'f32, 1'f32]], cl)
-    polyTex(shape, tl.tex, GL_LINEAR, al)
+    let x0 = max(tl.x, t.sx)
+    let y0 = max(tl.y, t.sy)
+    let x1 = min(tl.x + tl.w, t.sx + t.sw)
+    let y1 = min(tl.y + tl.h, t.sy + t.sh)
+    if x0 >= x1 or y0 >= y1: continue
+    let u0 = float32(x0 - tl.x) / float32(tl.w)
+    let v0 = float32(y0 - tl.y) / float32(tl.h)
+    let u1 = float32(x1 - tl.x) / float32(tl.w)
+    let v1 = float32(y1 - tl.y) / float32(tl.h)
+    let p0 = at(float32(x0), float32(y0))
+    let p1 = at(float32(x1), float32(y0))
+    let p2 = at(float32(x1), float32(y1))
+    let p3 = at(float32(x0), float32(y1))
+    if t.si == 0 and t.co == 1 and not flipX and not flipY:
+      # (straight: a quad cut to the clip, no shape to cut)
+      quad(p0[0], p0[1], p2[0], p2[1], u0, v0, u1, v1, tint, al, ModeBitmap, cl, tex = tl.tex,
+           filter = filter)
+      continue
+    turnedPts.setLen(4)
+    turnedPts[0] = [p0[0], p0[1], u0, v0]
+    turnedPts[1] = [p1[0], p1[1], u1, v0]
+    turnedPts[2] = [p2[0], p2[1], u1, v1]
+    turnedPts[3] = [p3[0], p3[1], u0, v1]
+    polyTex(clipPoly(turnedPts, cl), tl.tex, filter, al, tint)
 
 proc gpuTex(c: Cmd; clip: Rect) =
   ## A picture sent with `gpuImage`, at its device rectangle.

@@ -21,9 +21,10 @@ export access
 when (defined(linux) or defined(bsd)) and not defined(android):
   import uirelays/atspi           # (screen readers told the toolkit's and the app's name)
 import gfx, busy, hangwatch, frameprof
+from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.96.1"
+const RetroVersion* = "0.97.0"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -745,6 +746,8 @@ type Ctx* = object
   key*: KeyCode                  ## the key pressed this frame (KeyNone: none)
   mods*: set[Modifier]           ## Ctrl, Alt, Shift held now
   keyUp*: KeyCode                ## the key let go this frame
+  keysHeld*: set[KeyCode]        ## the keys down now, pressed and not yet let go (a game's:
+                                 ## `retroui/game.held`); none once the window loses the focus
   keyUsed*: bool                 ## a widget handled `key` already
   typed*: string                 ## the text typed this frame (UTF-8)
   mnemonic*: char                ## Alt + this letter was pressed ('\0': none)
@@ -885,6 +888,8 @@ var
     ## Note who asks for frames (the inspector does): `frameCause`.
   redrawSite*: FrameSite             ## the last `ui.redraw = true` (while `whyFrames`)
   wakeSite*: FrameSite               ## the `wakeIn` that set the next timer (while `whyFrames`)
+  wakeWhat*: string                  ## ... what asked, when a control said (`wakeInShown`'s `what`)
+  wakeRect*: Rect                    ## ... where it is drawn
   frameEvents*: int                  ## the input events this frame took
   frameCause*: string                ## why this frame ran (while `whyFrames`)
 
@@ -954,6 +959,12 @@ proc dpf*(v: float): float = v * ui.k
 
 proc glossLook*(): bool {.inline.}
 proc phoneLook*(): bool {.inline.}
+
+proc smallTargets*(): seq[Rect] =
+  ## On a touch screen, the controls in view last frame smaller than a finger (44 points across)
+  ## -- what a phone's layout is checked for (0.97); a press just beside one is still its.
+  for t in ui.targets:
+    if t.small: result.add t.r
 
 proc fingers*(): bool {.inline.} =
   ## Controls are finger-sized: on a phone (automatic sizes), or always
@@ -1033,10 +1044,23 @@ proc mixId*(a, b: uint32): uint32 {.inline.} =
   h = h xor (h shr 15)
   h * 0x2c1b3c6d'u32
 
+var memoKeys: seq[uint32]      # (the ids' keys made while a `memo` records: made again when it replays)
+var memoIds: seq[Id]           # (... and the ids they gave)
+var memoRecording = 0
+
+proc idFromKey(h0: uint32): Id
+
 proc makeId*(seed: uint32): Id =
   ## A widget id: `seed` within the current id scope, plus how many times
   ## the same seed was already used this frame (two "OK" buttons differ).
-  var h = mixId(seed, if ui.idStack.len > 0: ui.idStack[^1] else: 0)
+  let h0 = mixId(seed, if ui.idStack.len > 0: ui.idStack[^1] else: 0)
+  result = idFromKey(h0)
+  if memoRecording > 0:
+    memoKeys.add h0
+    memoIds.add result
+
+proc idFromKey(h0: uint32): Id =
+  var h = h0
   var slot = int(h and 511)
   for _ in 0 ..< 512:
     if ui.occ[slot].gen != ui.gen:
@@ -1094,8 +1118,41 @@ proc pushId*(key: string) =
   ## list drawn with the same code; see `withId`).
   let id = mixId(fnv(key), if ui.idStack.len > 0: ui.idStack[^1] else: 0)   # (first: tools/addcheck.py)
   ui.idStack.add id
-proc pushId*(key: int) = pushId($key)
+proc pushId*(key: int) =
   ## `pushId` with a number (a row's index).
+  # (the number's digits hashed where they are made: the same id as `pushId($key)`, nothing
+  # allocated -- a feed's rows, every frame, 0.97)
+  var buf: array[24, char]
+  var n = 0
+  var v = if key < 0: -(key + 1) else: key        # (low(int) too)
+  var digits: array[24, char]
+  var d = 0
+  while true:
+    digits[d] = char(ord('0') + v mod 10)
+    inc d
+    v = v div 10
+    if v == 0: break
+  if key < 0:
+    buf[0] = '-'
+    n = 1
+    # (-(key + 1) is one less than |key|: its last digit put right)
+    var i = 0
+    var carry = 1
+    while carry > 0 and i < d:
+      let c = ord(digits[i]) - ord('0') + carry
+      digits[i] = char(ord('0') + c mod 10)
+      carry = c div 10
+      inc i
+    if carry > 0:
+      digits[d] = '1'
+      inc d
+  for i in countdown(d - 1, 0):
+    buf[n] = digits[i]
+    inc n
+  var h = 2166136261'u32
+  for i in 0 ..< n: h = (h xor ord(buf[i]).uint32) * 16777619'u32
+  let id = mixId(h, if ui.idStack.len > 0: ui.idStack[^1] else: 0)
+  ui.idStack.add id
 proc popId*() =
   ## Ends a `pushId`.
   if ui.idStack.len > 0: discard ui.idStack.pop()
@@ -1318,23 +1375,33 @@ proc keyHit*(k: KeyCode): bool =
     true
   else: false
 
-proc wakeInFrom*(ms: int; file: string; line: int) =
-  ## `wakeIn`, told where it was called (for the inspector).
+proc wakeInFrom*(ms: int; file: string; line: int): bool {.discardable.} =
+  ## `wakeIn`, told where it was called (for the inspector); true when it is the soonest asked.
   let t = ui.now + max(1, ms)
   if ui.wakeAt == 0 or t <= ui.wakeAt:
+    result = true
     ui.wakeAt = t
-    if whyFrames: wakeSite = (file, line)
+    if whyFrames:
+      wakeSite = (file, line)
+      wakeWhat = ""
+      wakeRect = Rect()
 
 template wakeIn*(ms: int) =
   ## Run another frame after `ms` milliseconds even without input.
   const at = instantiationInfo(-1)
   wakeInFrom(ms, at.filename, at.line)
 
-proc wakeInShown*(r: Rect; ms: int) =
+template wakeInShown*(r: Rect; ms: int; what = "") =
   ## `wakeIn` for what changes by itself where it is drawn (an animation, a
   ## clock): only while `r` can be seen -- scrolled out of view or clipped
-  ## away, it wakes nothing, and an app at rest takes no time.
-  if intersects(r, clipRect()) and intersects(r, rect(0, 0, ui.w, ui.h)): wakeIn(ms)
+  ## away, it wakes nothing, and an app at rest takes no time. `what`: what
+  ## it is ("a spinner"), for the inspector's "why a frame runs" (0.97).
+  let wr = r
+  if intersects(wr, clipRect()) and intersects(wr, rect(0, 0, ui.w, ui.h)):
+    const at = instantiationInfo(-1)
+    if wakeInFrom(ms, at.filename, at.line) and whyFrames:
+      wakeWhat = what
+      wakeRect = wr
 
 # ---- a box shown for the first time, a box of another size --------------------------------------
 
@@ -1388,7 +1455,7 @@ template appeared*(r: Rect; key = ""): bool =
   ##     drawThumb(r, p)
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  appearedAt(idOf(site & key), r)
+  appearedAt(makeId(fnv(key, static(fnv(site)))), r)
 
 template resized*(r: Rect; key = ""): bool =
   ## True the frame the box at `r` is laid out at another size than the frame before (the
@@ -1397,7 +1464,7 @@ template resized*(r: Rect; key = ""): bool =
   ## frame. Not the first time it is laid out.
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  resizedAt(idOf(site & key), r)
+  resizedAt(makeId(fnv(key, static(fnv(site)))), r)
 
 # ---- smooth scrolling ------------------------------------------------------------
 #
@@ -1510,7 +1577,7 @@ template animated*(target: float; ms = 200; key = ""; start = NaN): float =
   ##   let n = animated(score.float, 800, start = 0)      # counting up
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
-  animatedAt(idOf(site & key), target, ms, start)
+  animatedAt(makeId(fnv(key, static(fnv(site)))), target, ms, start)
 
 type CaptionButtons* = enum
   ## The buttons at the right of the title bars the toolkit draws: the 3.1
@@ -1742,6 +1809,18 @@ proc scrollStop*(id: Id) =
   ## Stops whatever moves the scroller `id` (it stays where it is).
   scrollAnims.del(uint32(id))
 
+proc scrollShift*(id: Id; dy: int) =
+  ## The scroller `id`'s glide, flick or finger moved `dy` pixels with its content, going on as
+  ## it was (0.97): rows above what is in view grew or shrank, or came in, and what is in view
+  ## keeps its place on the screen without stopping a flick (`feed`).
+  let k = uint32(id)
+  if dy == 0 or not scrollAnims.hasKey(k): return
+  let a = addr scrollAnims[k]
+  a.pos += float(dy)
+  a.fromPos += float(dy)
+  a.target += float(dy)
+  a.shown += dy
+
 proc scrollTo*(id: Id; v: var int; target, hi: int) =
   ## Moves the scroll position `v` (0 .. `hi` pixels) of the scroller `id` to
   ## `target`: a glide with `smoothScrolling` (`scrollTick` moves it on, each
@@ -1895,19 +1974,40 @@ proc fingerSpeed(a: ScrollAnim): float =
       first = min(first, a.samples[i].t)
   sum / float(max(16, ui.now - first + 16))
 
+const PredictMs = 8.0
+  ## (how far ahead of the finger content dragged by it is drawn: what a frame takes to reach the
+  ## screen hidden -- the finger's speed lately, this many milliseconds on, 0.97)
+
 proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
   let k = uint32(id)
   var a = scrollAnims.getOrDefault(k)
   if d != 0:
     if a.mode != smFinger:
       a = ScrollAnim(mode: smFinger)
-    v = clamp(v + d, 0, max(0, hi))
-    a.pos = float(v)
-    a.shown = v
+      a.pos = float(v)
+    # (`pos`: where the finger has it; shown a little ahead of that, where it will be when the
+    # frame is on the screen -- never past an end, and not more than 24 points ahead)
+    a.pos = clamp(a.pos + float(d), 0, float(max(0, hi)))
     a.noteFinger(float(d))
+    let ahead = if finger(): clamp(a.fingerSpeed() * PredictMs, -float(dp(24)), float(dp(24))) else: 0.0
+    v = clamp(int(round(a.pos + ahead)), 0, max(0, hi))
+    # (an end reached by the guess is reached: the rest of the drag goes on to the scroller round
+    # it, and the content does not step back from its end when the finger slows)
+    if v <= 0 or v >= hi: a.pos = float(v)
+    a.shown = v
     scrollAnims[k] = a
+  elif a.mode == smFinger and ui.mouseDown and not ui.released:
+    # (held still: the guess ahead of it taken back as the finger's speed falls)
+    let ahead = if finger(): clamp(a.fingerSpeed() * PredictMs, -float(dp(24)), float(dp(24))) else: 0.0
+    let nv = clamp(int(round(a.pos + ahead)), 0, max(0, hi))
+    if nv != v:
+      v = nv
+      a.shown = v
+      scrollAnims[k] = a
+      ui.redraw = true
   elif a.mode == smFinger and (ui.released or not ui.mouseDown):
-    # lifted: a flick goes on
+    # lifted: a flick goes on, from where it is shown (the guess ahead was where it was going);
+    # no flick: where it is shown -- a few pixels past the finger at most, no step back
     let s = a.fingerSpeed()
     if smoothScrolling and abs(s) > FlingMin and hi > 0:
       a.mode = smFling
@@ -1918,6 +2018,7 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
       scrollAnims[k] = a
       wakeIn(StepMs)
     else:
+      v = clamp(if a.shown >= 0: a.shown else: int(round(a.pos)), 0, max(0, hi))
       scrollAnims.del(k)
 
 proc scrollPan2*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
@@ -2660,8 +2761,10 @@ proc drawFocusRing() =
   popClip()
   popLayer()
 
-proc interact*(id: Id; r: Rect; focusable = true; enabled = true): Hit =
-  ## Mouse and focus handling shared by every clickable widget.
+proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false): Hit =
+  ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
+  ## controls and takes the presses they leave (a feed's row): a finger's press beside a small
+  ## control on it is still the small control's (0.97).
   ui.lastId = id
   ui.lastRect = r
   if accessOn: accessAtInteract = accessTree.len
@@ -2677,7 +2780,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true): Hit =
     result.focused = focusable
     result.clicked = true
     return
-  if ui.touch and canInput():
+  if ui.touch and canInput() and not backdrop:
     # (where a finger may press next frame: a press just beside a small one is its)
     let seen = intersect(r, clipRect())
     if seen.w > 0 and seen.h > 0: ui.targetsNow.add (seen, min(r.w, r.h) < dp(TouchTarget))
@@ -3156,6 +3259,10 @@ proc endCell*(r: Rect; h: int; natural = -1) =
     let ln = min(f.lineNo, f.lineNat.high)
     f.lineNat[ln] = max(f.lineNat[ln], int32(if natural >= 0: natural else: h))
 
+var placeGlide*: proc (r: Rect): Rect {.nimcall.}
+  ## (where each box `place` gives is drawn instead, while it is set -- `motion.animateChanges`
+  ## springs them from where they were: the layout goes on from where they are)
+
 proc place*(w, h: int; fill = false): Rect =
   ## A cell for a leaf widget of natural size `w` x `h`. In a row, widgets
   ## lower than the row height are centered on it.
@@ -3167,6 +3274,7 @@ proc place*(w, h: int; fill = false): Rect =
     endCell(result, f.rowH)
   else:
     endCell(result, h)
+  if placeGlide != nil: result = placeGlide(result)
 
 proc cellRoom*(): int =
   ## The widest the next cell can be: a fixed width of the row it is in,
@@ -4174,11 +4282,24 @@ var dropKeyText* = false
   ## The text of this frame's key is not typed when it comes (a menu took
   ## the letter): set by the menus.
 
+var
+  inputAt: MonoTime              # (when this frame's first input came in: 0 none)
+  inputLatency = 0.0             # (input to the screen, lately: ms)
+  inputLatencyLast = 0.0
+
+proc inputToScreenMs*(): tuple[last, lately: float] = (inputLatencyLast, inputLatency)
+  ## How long the last input took from coming in to its frame on the screen, and lately (an
+  ## average), in milliseconds -- the kit's part of what a person feels as lag; the system's
+  ## part (the touch screen, the compositor, the display) comes on top (0.97).
+
 proc applyEvent(e: Event): bool =
   ## An event into `ui` (the window's whose frame runs); true when the frame
   ## starts with it -- a press, a key, a close -- and the events after it
   ## wait for the next.
   inc frameEvents
+  if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
+                TextInputEvent} and inputAt == MonoTime():
+    inputAt = getMonoTime()
   case e.kind
   of MouseMoveEvent:
     if e.hasMods: ui.mods = e.mods
@@ -4192,6 +4313,7 @@ proc applyEvent(e: Event): bool =
     if not ui.mouseDown and (e.fromMouse or not ui.touch): ui.hovering = true
   of WindowFocusGainedEvent, WindowFocusLostEvent:
     ui.active31 = e.kind == WindowFocusGainedEvent
+    ui.keysHeld = {}                 # (let go of elsewhere: no word of it comes here)
   of MouseWheelEvent:
     if e.hasMods: ui.mods = e.mods
     ui.wheel += e.y
@@ -4235,12 +4357,14 @@ proc applyEvent(e: Event): bool =
     applyLayout(l)
   of AppPauseEvent:
     ui.paused = true
+    ui.keysHeld = {}
     for hook in pauseHooks: hook()
   of AppResumeEvent:
     ui.paused = false
     ui.force = true
   of WindowHiddenEvent:
     ui.hidden = true
+    ui.keysHeld = {}
   of WindowShownEvent:
     ui.hidden = false
     ui.force = true
@@ -4314,6 +4438,7 @@ proc applyEvent(e: Event): bool =
       return true
   of KeyDownEvent:
     dropKeyText = false
+    ui.keysHeld.incl e.key
     if helpCard.on:
       helpCard.on = false
       ui.redraw = true
@@ -4350,6 +4475,7 @@ proc applyEvent(e: Event): bool =
     dropKeyText = false
     if e.hasMods: ui.mods = e.mods
     ui.keyUp = e.key
+    ui.keysHeld.excl e.key
     if ui.altArmed and e.key == KeyNone and AltPressed notin e.mods:
       ui.altTapped = true            # (let go with nothing between: the menu bar)
     ui.altArmed = false
@@ -5574,6 +5700,8 @@ proc fadeThemeEnd() =
   ## (a frame ends: the app's scheme back -- unless the app set another in it)
   if fadeTheme.on and ui.theme == fadeTheme.mixed: ui.theme = fadeTheme.to
 
+var strictFrameAt, strictAppEnd: MonoTime   # (RETRO_STRICT: `busy`'s `strictOn`, `strictIo`)
+
 proc beginFrame*(): bool =
   ## Wait for input (or a timer) and start a frame. False once the app ends.
   if not ui.running and smokeStay and smoke.secs > 0 and smoke.phase < 3:
@@ -5585,6 +5713,11 @@ proc beginFrame*(): bool =
     return false
   applyIconStyle()
   frameReset()
+  if strictOn:
+    inFrameNow = true
+    strictFrameAt = getMonoTime()
+  # (the device hot -- severe or worse --: the kit's work on one thread until it cools, 0.97)
+  if systemRelays.heatLevel != nil: deviceHot = systemRelays.heatLevel() >= 3
   when not (androidApp or defined(ios) or defined(emscripten) or defined(wasm)):
     # (maximized or not, kept for the next start: `windowPlaceKept`)
     if windowPlaceKept and resizableWanted and windowMaximized() != maxKept:
@@ -5606,6 +5739,9 @@ proc beginFrame*(): bool =
       elif busy and ui.force: "drawn anew (the window, the theme)"
       elif busy: "ui.redraw = true at " & redrawSite.file & ":" & $redrawSite.line
       elif polledAwake: "a poller (idlePollers): something came from outside"
+      elif waitMs >= 0 and wakeWhat.len > 0:
+        wakeWhat & " at " & $wakeRect.x & "," & $wakeRect.y & " (" & $wakeRect.w & " x " & $wakeRect.h &
+          ", " & wakeSite.file & ":" & $wakeSite.line & ")"
       elif waitMs >= 0 and wakeSite.file.len > 0: "wakeIn at " & wakeSite.file & ":" & $wakeSite.line
       elif waitMs >= 0: "wakeIn (asked before the inspector was shown)"
       else: "the system (the window shown, sized or put back)"
@@ -6259,9 +6395,22 @@ proc frameFinish(main: bool) =
   ui.closeAsked = false
   if main: accessFrameEnd()
 
+proc strictFrameEnd(presentAt: MonoTime) =
+  ## (RETRO_STRICT: a frame longer than 8 ms said, its parts)
+  let total = (getMonoTime() - strictFrameAt).inMicroseconds
+  if total > 8000:
+    let app = (strictAppEnd - strictFrameAt).inMicroseconds
+    let draw = (getMonoTime() - presentAt).inMicroseconds
+    stderr.writeLine "RETRO_STRICT: a frame of " & formatFloat(total.float / 1000, ffDecimal, 1) &
+                     " ms -- the app's code " & formatFloat(app.float / 1000, ffDecimal, 1) &
+                     " ms, drawing it " & formatFloat(draw.float / 1000, ffDecimal, 1) & " ms" &
+                     (if frameCause.len > 0: " (why it ran: " & frameCause & ")" else: "")
+
 proc endFrame*() =
   ## Finish the frame: keyboard focus, popups, tooltips, then put it on
   ## screen (only if it changed).
+  if strictOn:
+    strictAppEnd = getMonoTime()
   profEnd("app", appSpan)
   appSpan = MonoTime()
   profiled("finish"): frameFinish(true)
@@ -6286,12 +6435,161 @@ proc endFrame*() =
     return
   if ui.paused or ui.hidden: return     # (nobody sees it: not drawn)
   let tShow = profBegin("present")
+  let presentAt = if strictOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
   profEnd("present", tShow)
+  if strictOn:
+    inFrameNow = false
+    strictFrameEnd(presentAt)
+  if inputAt != MonoTime() and (shown or not ui.redraw):
+    # (the input came in, its frame is on the screen -- or nothing changed: then measured too)
+    inputLatencyLast = float((getMonoTime() - inputAt).inMicroseconds) / 1000
+    inputLatency = if inputLatency <= 0: inputLatencyLast else: inputLatency * 0.9 + inputLatencyLast * 0.1
+    if profOn: profCount("input to screen (ms)", inputLatencyLast)
+    inputAt = MonoTime()
   if shown:
     ui.lastPresent = ui.now
+    # (something moving -- the next frame due within two beats --: the screen's next refresh
+    # waited for, so frames come in step with it, 0.97; where the system can: Windows)
+    if ui.wakeAt > 0 and ui.wakeAt - ui.now <= 34 and windowRelays.waitVblank != nil and
+       not drawnWithGpu():
+      discard windowRelays.waitVblank()
   ui.force = false
   noteFrame(true)
+
+# ---- a part of the window not run again while what it shows is the same (0.97) -------------------
+
+type
+  MemoEntry = object
+    inputs, look: Hash
+    at: Rect
+    rec: Recording
+    keys: seq[uint32]
+    ids: seq[Id]
+    targets: seq[tuple[r: Rect; small: bool]]
+    over: bool             # (the pointer was over it: it runs again as it leaves)
+    focus: Id              # (the control in it that had the focus as it was drawn, 0 none)
+    cues: bool             # (... its ring shown)
+    frame: int
+  MemoOpen = object
+    key: string
+    inputs, look: Hash
+    cell: Rect
+    mark: RecordMark
+    keys0, targets0: int
+    wake0: int
+    redraw0: bool
+
+var
+  memos: Table[string, MemoEntry]
+  memoStack: seq[MemoOpen]
+  memoReplays, memoRuns: int
+
+proc memosReplayed*(): tuple[replayed, ran: int] = (memoReplays, memoRuns)
+  ## How many `memo` blocks were drawn from what they kept, and how many ran their code, since
+  ## the program started (0.97).
+
+proc lookHash(): Hash =
+  ## (what every part is drawn by: the colors, the look, the scale, the text's size, the side)
+  var h: Hash = 0
+  h = h !& hash(cast[ptr array[sizeof(Theme), byte]](addr ui.theme)[])
+  h = h !& ord(uiLook) !& pxScale !& FontH !& ord(ui.rtl) !& int(ui.k * 1000)
+  !$h
+
+proc memoReplayed*(key: string; inputs: Hash): bool =
+  ## (`memo`'s first half: true when the part `key` was drawn as it was kept -- its code is not
+  ## run; else its recording begun: run the code, then `memoEnd`)
+  let cell = beginCell(0, fill = true)
+  let look = lookHash()
+  let over = cell.w > 0 and ui.mx >= cell.x and ui.mx < cell.x + cell.w and ui.my >= cell.y
+  var e = memos.getOrDefault(key)
+  block tryIt:
+    if e.rec.ok and e.inputs == inputs and e.look == look and e.at.x == cell.x and
+       e.at.y == cell.y and e.at.w == cell.w and not accessOn and not ui.measuring and
+       not ui.focusWanted and ui.key == KeyNone and ui.typed.len == 0 and not ui.drag.active:
+      let inside = over and ui.my < cell.y + e.at.h
+      if inside or e.over: break tryIt
+      # (the focus in it: drawn from what it kept only with the same control focused, as it was)
+      if ui.focus != e.focus and ((ui.focus != 0 and ui.focus in e.ids) or e.focus != 0): break tryIt
+      if e.focus != 0 and e.cues != ui.focusCues: break tryIt
+      if ui.active != 0 and ui.active in e.ids: break tryIt
+      if ui.popup != 0 and ui.popup in e.ids: break tryIt
+      if not replay(e.rec): break tryIt
+      for k in e.keys:
+        let id = idFromKey(k)
+        if memoRecording > 0:
+          memoKeys.add k
+          memoIds.add id
+      for t in e.targets: ui.targetsNow.add t
+      endCell(cell, e.at.h)
+      ui.lastId = 0
+      ui.lastRect = e.at
+      memos[key].frame = ui.frameNo
+      memos[key].over = false
+      inc memoReplays
+      return true
+  inc memoRuns
+  memoStack.add MemoOpen(key: key, inputs: inputs, look: look, cell: cell, mark: beginRecording(),
+                         keys0: memoKeys.len, targets0: ui.targetsNow.len, wake0: ui.wakeAt,
+                         redraw0: ui.redrawNow)
+  inc memoRecording
+  pushFrame(rect(cell.x, cell.y, cell.w, 0), inPage = true)
+  false
+
+proc memoEnd*() =
+  ## (`memo`'s second half: the part's code ran; what it drew kept for the frames after, when it
+  ## did not ask for another frame itself -- an animation is not kept)
+  let o = memoStack.pop()
+  let h = popFrame()
+  endCell(o.cell, h)
+  dec memoRecording
+  var e = MemoEntry(inputs: o.inputs, look: o.look, at: rect(o.cell.x, o.cell.y, o.cell.w, h),
+                    frame: ui.frameNo)
+  e.rec = endRecording(o.mark)
+  if ui.wakeAt != o.wake0 or (ui.redrawNow and not o.redraw0): e.rec.ok = false
+  e.keys = memoKeys[o.keys0 ..< memoKeys.len]
+  e.ids = memoIds[o.keys0 ..< memoIds.len]
+  # (drawn with the focus, a press or the pointer on one of its controls: not kept -- drawn so
+  # again later, it would show them there after they went)
+  if (ui.active != 0 and ui.active in e.ids) or (ui.hot != 0 and ui.hot in e.ids):
+    e.rec.ok = false
+  if ui.focus != 0 and ui.focus in e.ids:
+    e.focus = ui.focus
+    e.cues = ui.focusCues
+  e.targets = ui.targetsNow[o.targets0 ..< ui.targetsNow.len]
+  e.over = ui.mx >= e.at.x and ui.mx < e.at.x + e.at.w and ui.my >= e.at.y and ui.my < e.at.y + h
+  if memoRecording == 0:
+    memoKeys.setLen(0)
+    memoIds.setLen(0)
+  memos[o.key] = e
+  ui.lastId = 0
+  ui.lastRect = e.at
+  # (parts not drawn for a while are forgotten)
+  if memos.len > 4096:
+    var gone: seq[string]
+    for k, v in memos:
+      if v.frame < ui.frameNo - 600: gone.add k
+    for k in gone: memos.del k
+
+template memo*(key: string; inputs: typed; body: untyped) =
+  ## A part of the window whose code runs again only when `inputs` changed (React's memo,
+  ## Compose's skipping; 0.97): while they are the same, what it drew last is drawn again as it
+  ## was -- its code is not run -- so an animation elsewhere in the window, a caret blinking, a
+  ## video playing re-run their own parts, not this one. It runs as usual when the pointer is
+  ## over it, a key is pressed, it has the focus, a screen reader reads the window, its place,
+  ## its width, the colors or the look changed, or it asked for a frame itself (an animation).
+  ## `inputs`: everything it shows (a tuple of them, an object) -- what it reads that is not in
+  ## them is not seen to change. `key`: tells this part from the others.
+  ##
+  ## .. code-block:: nim
+  ##   memo("post:" & $p.id, (p.text, p.likes, p.liked)):
+  ##     label p.author, bold = true
+  ##     paragraph p.text
+  if not memoReplayed(key, hash(inputs)):
+    body
+    memoEnd()
+
+# ---- a slow frame said while developing (RETRO_STRICT=1, 0.97) ----------------------------------
 
 var stopAppHooks*: seq[proc () {.nimcall.}]
   ## Run first in `stopApp`, while the window is still there: what a module

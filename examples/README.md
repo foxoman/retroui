@@ -43,6 +43,8 @@ hello, notepad, ledger, charts, invoice, then the apps.
 | [higphone](#retro-report-and-retro-groceries) | Retro Groceries: the phone app of the interface guidelines |
 | [site](#the-kits-site) | the kit's own site: its guides, tutorials and examples, as a 3.1 program and a phone's app |
 | [androidapis](#android-apis) | a page for each of the phone's features an app reaches: links, the screen lock, motion, purchases... |
+| [speed](#retro-speed) | Retro Speed: a feed of 5,000 posts with photos and a gallery of 10,000 photos, with its start, frames a second and memory |
+| [starcatch](#star-catch) | Star Catch, a small game: sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,
@@ -53,7 +55,7 @@ making your own.
 
 The pictures of hello, the gallery (and its Forms & Code page), charts,
 native, HR Book, the magazine, 7GUIs, Retro Navigator, Retro DNS, Retro
-Podcast, Grow, BMI Studio and the guidelines' two apps are made by
+Podcast, Grow, BMI Studio, the guidelines' two apps, Retro Speed and Star Catch are made by
 `sh tools/exampleshots.sh`;
 the others are the main README's.
 
@@ -1424,4 +1426,38 @@ you need. On a desktop it runs too, each page saying what it does there.
 ```sh
 retroapk examples/androidapis.nim --name:"Android APIs" --id:org.retro.apis --links:retroapis \
   --widget --share-target:text/plain,image/* --background --pip
+```
+
+## Retro Speed
+
+![Retro Speed: the feed and the gallery](../docs/examples/speed.png)
+
+`speed.nim` shows how fast the kit is on the device it runs on, in an app like the ones people
+use every day: a feed of 5,000 posts -- faces, text, a photo every third post (and a video,
+given one: `speed clip.mp4`) -- and a gallery of 10,000 photos four in a row (`retroui/feed`,
+`retroui/picture`). Each photo is decoded in the background at the size it is drawn and kept.
+Over them: how long the app took to show its first frame, the frames a second, a frame's
+milliseconds and the memory it holds; "Scroll by itself" scrolls without a hand, for numbers to
+compare between devices. Its photos are made the first time it runs (24 of a phone camera's
+size, in the system's folder for caches). `tests/test_speedapp.nim` checks it at a small
+phone's, a phone's, a tablet's and a desktop's widths.
+
+```sh
+nim c -r -d:release examples/speed.nim
+retroapk examples/speed.nim                  # on a phone
+```
+
+## Star Catch
+
+![Star Catch: the ship, the stars, the rocks](../docs/examples/starcatch.png)
+
+`starcatch.nim` is a whole game in 200 lines of `retroui/game`: the ship at the foot of the
+screen catches the stars that fall and dodges the rocks. The game's 320 x 180 pixels are made as
+big as whole pixels allow (`gameScreen`), its logic runs 60 times a second whatever the display
+(`gameSteps`), the ship moves with the arrows, A and D, a game controller's stick or cross, or a
+finger on a phone; a star caught bursts into sparks (`Particles`) with a chime (`makeTone`). Its
+pictures are drawn by its own code into one sheet (`spriteSheet`): no files.
+
+```sh
+nim c -r -d:release examples/starcatch.nim
 ```

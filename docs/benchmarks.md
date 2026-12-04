@@ -6,8 +6,8 @@ taking turns. Run it on your own machine for your own numbers.
 
 | | |
 |---|---|
-| Machine | Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores |
-| System | Linux 6.18.44-fc-v880 |
+| Machine | Intel(R) Xeon(R) Processor @ 2.30GHz, 2 cores |
+| System | Linux 6.18.44-fc-v1252 |
 | Compiler | Nim Compiler Version 2.4.2 [Linux: amd64], `-d:release -d:useMalloc -d:strip` |
 | Drawn on | Xvfb (no graphics card: drawn by the processor) |
 
@@ -17,38 +17,33 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 
 | | |
 |---|---|
-| The program (stripped) | 3.8 MB |
-| Start to the first frame on screen | 74 ms |
-| Memory at rest (resident) | 12.0 MB |
+| The program (stripped) | 5.1 MB |
+| Start to the first frame on screen | 51 ms |
+| Memory at rest (resident) | 14.5 MB |
 | Processor at rest | 0.01% of a core |
 
 ## Busy
 
 600 frames, each asked for 16 ms after the last, as a 60 Hz screen would.
 
-| Scene | Processor a frame | Frames a second | Slowest frames (99th percentile) | Most memory |
-|---|---|---|---|---|
-| A list: 100,000 rows of three texts, scrolled 8 pixels a frame | 0.51 ms | 61.7 | 17.1 ms | 12.3 MB |
-| A dashboard: 600 cells, each its own color and a number changing every frame | 0.81 ms | 62.1 | 17.0 ms | 12.0 MB |
-| A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 0.94 ms | 61.9 | 17.1 ms | 14.1 MB |
-| Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.15 ms | 61.8 | 17.0 ms | 18.0 MB |
-| A phone: a settings page in the Gloss look, a pixel lower every frame | 0.58 ms | 61.9 | 17.0 ms | 12.5 MB |
+| Scene | Processor a frame | Frames a second | Slowest frames (99th percentile) | Most memory | Allocations a frame |
+|---|---|---|---|---|---|
+| A list: 100,000 rows of three texts, scrolled 8 pixels a frame | 0.52 ms | 62.0 | 17.0 ms | 14.4 MB | 220 |
+| A dashboard: 600 cells, each its own color and a number changing every frame | 0.84 ms | 61.9 | 17.1 ms | 15.1 MB | 600 |
+| A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 1.00 ms | 61.8 | 17.1 ms | 17.9 MB | 451 |
+| Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.16 ms | 61.8 | 17.1 ms | 20.5 MB | 105 |
+| A phone: a settings page in the Gloss look, a pixel lower every frame | 0.81 ms | 61.8 | 17.1 ms | 15.8 MB | 185 |
+| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.69 ms | 66.0 | 17.1 ms | 45.1 MB | 47 |
+| A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame | 0.38 ms | 61.9 | 16.9 ms | 43.6 MB | 0 |
+| Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`) | 7.00 ms | 61.8 | 17.4 ms | 17.6 MB | 0 |
+| Springs: 500 values springing to new places every second | 1.22 ms | 61.8 | 17.1 ms | 14.8 MB | 500 |
+| A spinner: a window of 300 still controls, a spinner turning beside them | 0.27 ms | 62.4 | 16.8 ms | 14.2 MB | 200 |
+| Memo: the same, the still part in a `memo` | 0.14 ms | 63.1 | 16.6 ms | 15.0 MB | 4 |
 
 The processor's time is the whole process's (every thread). The frame rate
 stops at the 62 frames a second the scenes ask for (one each 16 ms); the
-slowest frames are the time between frames as each starts.
-
-## Where a frame's time goes
-
-The same scenes with the frame profiler on (`--profile`, `retroui/frameprof`):
-a frame's time in its parts, averages of the last 120 frames, ms.
-
-| Scene | A frame | The app's code | Finishing the frame | On the screen | of it, the CPU drawing | the CPU sending |
-|---|---|---|---|---|---|---|
-| A list | 0.790 | 0.068 | 0.003 | 0.694 | 0.329 | 0.030 |
-| A dashboard | 0.981 | 0.109 | 0.003 | 0.849 | 0.470 | 0.030 |
-| A document | 1.121 | 0.451 | 0.008 | 0.614 | 0.300 | 0.021 |
-| Type | 1.185 | 0.019 | 0.004 | 1.141 | 0.654 | 0.032 |
+slowest frames are the time between frames as each starts. Bunnymark's
+pictures in a 60 Hz frame, at this rate: 23718.
 
 ## The Glass look and the terminal
 
@@ -202,6 +197,42 @@ on one machine:
 
 A whole window of `tests/bench_glass.nim` costs what it did -- its runs spread by a tenth and
 more: Glass 3.3 ms in both (the best of four), the 3.1 look 1.4, Gloss 2.8 (dark), Harmony 2.2.
+
+## 0.97 against 0.96.1
+
+The same machine, `python3 tools/bench.py --compare 9ad1279` (0.96.1) and the processor's
+instructions counted by Valgrind for the scenes both have:
+
+| | 0.96.1 | 0.97.0 |
+|---|---|---|
+| The list, the dashboard, the document, type, the phone's page | | the same work a frame (Valgrind: within 0.2% of the instructions); the times within the machine's noise |
+| Bunnymark: sprites in a 60 Hz frame on the processor | 11,900 (each a `drawBitmap`) | 22,500 (`drawSprites`: rows mixed eight pixels at a time) |
+| A gallery of 10,000 photos of 1600 x 1200 in 200-pixel cells | 0.64 ms a frame (each drawn from the whole photo) | 0.36 ms (drawn from copies at their size) |
+| A feed scrolling 8 pixels a frame: pixels drawn a frame | 399,000 | 105,000 (the rest moved) |
+| A spinner beside 300 still controls | 0.26 ms, 200 allocations a frame | 0.15 ms, 4 (the still part in a `memo`) |
+| A window of controls, a dashboard, a feed, a spinner, 200 sprites: allocations a frame | up to 100 | none (`tests/test_noalloc.nim`) |
+| A document wrapped anew every frame: memory at most | 16.8 MB | 17.9 MB (the wrapped texts kept: the 1,024 used last) |
+
+
+## Beside the systems' own toolkits
+
+The same list -- 100,000 rows of three texts, scrolled 8 pixels a frame for 600 frames after a
+second at rest -- made with each system's own toolkit (`bench/native/`) and measured the same way
+by `python3 tools/benchnative.py`: from the program's start to its first frame, the processor's
+time a frame while it scrolls (the whole process's, every thread), the memory it held at most.
+The Performance workflow runs it on Linux (GTK 4, Qt 6, Flutter), Windows (Win32's ListView) and
+macOS (SwiftUI's Table), in its summary. On the machine above, Linux on Xvfb -- no graphics card,
+each kit drawing as it does without one (GTK 4's renderer on the processor through Mesa):
+
+| Kit | Start to the first frame | A frame scrolling (processor) | Memory at most |
+|---|---|---|---|
+| Retro Nim UI | 33 ms | 0.69 ms | 14.3 MB |
+| Qt 6 (Widgets, QTableView) | 40 ms | 0.60 ms | 35.4 MB |
+| GTK 4 (GtkColumnView) | 197 ms | 9.02 ms | 204.8 MB |
+
+The kit starts sooner and holds less than both; Qt 6 scrolls this list with a little less of the
+processor than the kit does. Win32, SwiftUI and Flutter are measured on GitHub's machines; Android
+Views, Compose, UIKit, WinUI and React Native are not in the comparison yet.
 
 ## The apps
 

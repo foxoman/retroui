@@ -1,24 +1,174 @@
 #!/usr/bin/env python3
-"""The kit measured (Linux): tools/bench.nim built for release, stripped, each
-scene run 5 times (taking turns), the medians written to docs/benchmarks.md.
+"""The kit measured: tools/bench.nim built for release, stripped, each scene
+run 5 times (taking turns), the medians written to docs/benchmarks.md.
 
     python3 tools/bench.py            (from the repository's root)
     python3 tools/bench.py --runs 3   (fewer runs)
     python3 tools/bench.py --profile  (where each frame's time goes too: the
                                        frame profiler, retroui/frameprof)
+    python3 tools/bench.py --compare REF [--check] [--json FILE]
+                                      (this tree against git's REF -- HEAD~1,
+                                       a branch, a tag -- built and run in turn
+                                       on this machine; --check: 1 when a scene
+                                       got more than 10% slower, bigger or
+                                       allocates more a frame)
 
-What the page has after its busy scenes (the apps' table of
-tools/appbench.sh) is kept.
-
-On the screen there is ($DISPLAY), else on Xvfb (software drawing: what a
-machine with no graphics card does). Developed by Sultan Al Isaiee @foxoman
--- www.foxoman.net -- sultan@foxoman.net
+Linux, Windows and macOS: on Linux on the screen there is ($DISPLAY), else on
+Xvfb (software drawing: what a machine with no graphics card does). With
+--compare nothing is written to docs/benchmarks.md; the table goes to the
+standard output and, in a GitHub run, to the run's summary. Developed by
+Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 """
-import json, os, platform, statistics, subprocess, sys, time
+import json, os, platform, shutil, statistics, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
-SCENES = ["rest", "list", "dashboard", "document", "type", "phone"]
+SCENES = ["rest", "list", "dashboard", "document", "type", "phone", "feed", "gallery",
+          "bunnymark", "springs", "spinner", "memo"]
+BUSY = SCENES[1:]
+NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame",
+         "dashboard": "A dashboard: 600 cells, each its own color and a number changing every frame",
+         "document": "A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame",
+         "type": "Type: 24 lines, each in another of 48 sizes and four faces every frame",
+         "phone": "A phone: a settings page in the Gloss look, a pixel lower every frame",
+         "feed": "A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame",
+         "gallery": "A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame",
+         "bunnymark": "Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`)",
+         "springs": "Springs: 500 values springing to new places every second",
+         "spinner": "A spinner: a window of 300 still controls, a spinner turning beside them",
+         "memo": "Memo: the same, the still part in a `memo`"}
+BUDGET_REST_KB = 20 * 1024     # (a plain window at rest on Linux: 14 to 16 MB in 0.97)
+# (what --check holds a scene to: no more than 10% worse, and worse by more than the noise)
+GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memory at most"),
+         ("allocsPerFrame", 0.10, 5, "allocations a frame")]
+
+
+def build(src_root, exe):
+    """tools/bench.nim of `src_root` built for release (its own src), counting allocations."""
+    subprocess.run(["nim", "c", "--hints:off", "--warnings:off", "-d:release", "-d:useMalloc",
+                    "-d:strip", "-d:nimAllocStats", "--path:" + os.path.join(src_root, "src"),
+                    "-o:" + exe, os.path.join(src_root, "tools", "bench.nim")],
+                   cwd=src_root, check=True)
+
+
+def screen(env):
+    """(Linux with no screen: Xvfb's) the process started, or None"""
+    if platform.system() != "Linux" or env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
+        return None
+    env["DISPLAY"] = ":93"
+    p = subprocess.Popen(["Xvfb", ":93", "-screen", "0", "1280x800x24"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    return p
+
+
+def run(exe, scene, env, profile, rest_ms=None):
+    e = dict(env, RETRO_BENCH=scene, RETRO_BENCH_OUT="")
+    if profile:
+        e["RETRO_BENCH_PROFILE"] = "1"
+    if rest_ms is not None and scene != "rest":
+        e["RETRO_BENCH_REST"] = str(rest_ms)
+    try:
+        p = subprocess.run([exe], env=e, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return None
+    line = [l for l in p.stdout.splitlines() if l.startswith("{")]
+    return json.loads(line[-1]) if line else None
+
+
+def med(results, scene, key, scale=1.0):
+    v = [r[key] for r in results.get(scene, []) if r and key in r]
+    return statistics.median(v) * scale if v else float("nan")
+
+
+def exe_name(name):
+    return os.path.join(OUT, name + (".exe" if platform.system() == "Windows" else ""))
+
+
+def compare(ref, runs, check, out_json):
+    """This tree against `ref`, built and run in turn: the medians side by side."""
+    os.makedirs(OUT, exist_ok=True)
+    base_dir = os.path.join(OUT, "base")
+    if os.path.isdir(base_dir):
+        subprocess.run(["git", "worktree", "remove", "--force", base_dir], cwd=ROOT)
+        shutil.rmtree(base_dir, ignore_errors=True)
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", base_dir, ref], cwd=ROOT, check=True)
+    head, base = exe_name("bench-head"), exe_name("bench-base")
+    # (the scenes `ref`'s bench has: one it lacks would run its plain window instead)
+    base_src = open(os.path.join(base_dir, "tools", "bench.nim")).read()
+    base_scenes = {s for s in SCENES if s == "rest" or 'of "%s"' % s in base_src}
+    try:
+        build(ROOT, head)
+        build(base_dir, base)
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", base_dir], cwd=ROOT)
+    env = dict(os.environ)
+    xvfb = screen(env)
+    res = {"head": {s: [] for s in SCENES}, "base": {s: [] for s in SCENES}}
+    try:
+        for _ in range(runs):
+            for s in SCENES:
+                for which, exe in (("base", base), ("head", head)):
+                    if which == "base" and s not in base_scenes:
+                        continue
+                    r = run(exe, s, env, False, rest_ms=300)
+                    if r:
+                        res[which][s].append(r)
+    finally:
+        if xvfb:
+            xvfb.terminate()
+    worse = report(res, ref, platform.system())
+    # (and a budget of its own, whatever came before: a window at rest on Linux holds no more
+    # than BUDGET_REST_KB -- what a small phone's app may)
+    rest = med(res["head"], "rest", "restKb")
+    if platform.system() == "Linux" and rest == rest and rest > BUDGET_REST_KB:
+        worse.append("rest: %.1f MB at rest, over its budget of %.0f MB" % (rest / 1024, BUDGET_REST_KB / 1024))
+        print("bench: " + worse[-1])
+    if out_json:
+        with open(out_json, "w") as f:
+            json.dump({"system": platform.system(), "ref": ref, "results": res}, f)
+    if worse and check:
+        sys.exit(1)
+
+
+def shown(key, v):
+    """(a measure as the table shows it)"""
+    if key.endswith("Kb"):
+        return "%.1f MB" % (v / 1024)
+    if key.endswith("Ms") or key == "cpuMsPerFrame":
+        return "%.3f ms" % v if v < 100 else "%.0f ms" % v
+    return "%.0f" % v
+
+
+def report(res, ref, system):
+    """`res` ({"head"|"base": {scene: [results]}}) as a table, `ref`'s against this tree's, on the
+    standard output and in a GitHub run's summary; what got worse past the gates."""
+    rows = ["| Scene | | %s | this tree | |" % ref, "|---|---|---|---|---|"]
+    worse = []
+    for s in SCENES:
+        keys = [("startupMs", 0, 0, "to the first frame"), ("restKb", 0, 0, "memory at rest")] \
+            if s == "rest" else GATES
+        for key, rel, floor, what in keys:
+            b, h = med(res["base"], s, key), med(res["head"], s, key)
+            if h != h:      # (NaN: not measured)
+                continue
+            mark = ""
+            if b == b and key in [g[0] for g in GATES] and h > b * (1 + rel) and h - b > floor:
+                mark = "worse"
+                worse.append("%s: %s %.3g -> %.3g" % (s, what, b, h))
+            elif b == b and h < b * 0.9:
+                mark = "better"
+            rows.append("| %s | %s | %s | %s | %s |" % (s, what, shown(key, b) if b == b else "(new)",
+                                                       shown(key, h), mark))
+    table = "\n".join(rows)
+    print(table)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write("## Performance: %s, this tree against %s\n\n%s\n\n" % (system, ref, table))
+    if worse:
+        print("bench: worse than %s:\n  " % ref + "\n  ".join(worse))
+    return worse
 
 
 def main():
@@ -26,38 +176,29 @@ def main():
     profile = "--profile" in sys.argv
     if "--runs" in sys.argv:
         runs = int(sys.argv[sys.argv.index("--runs") + 1])
+    if "--compare" in sys.argv:
+        out_json = sys.argv[sys.argv.index("--json") + 1] if "--json" in sys.argv else None
+        compare(sys.argv[sys.argv.index("--compare") + 1], min(runs, 3) if "--runs" not in sys.argv else runs,
+                "--check" in sys.argv, out_json)
+        return
     os.makedirs(OUT, exist_ok=True)
-    exe = os.path.join(OUT, "bench")
-    subprocess.run(["nim", "c", "--hints:off", "-d:release", "-d:useMalloc", "-d:strip",
-                    "-o:" + exe, "tools/bench.nim"], cwd=ROOT, check=True)
+    exe = exe_name("bench")
+    build(ROOT, exe)
     env = dict(os.environ)
-    xvfb = None
-    if not env.get("DISPLAY"):
-        env["DISPLAY"] = ":93"
-        xvfb = subprocess.Popen(["Xvfb", ":93", "-screen", "0", "1280x800x24"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(1.5)
+    xvfb = screen(env)
     results = {s: [] for s in SCENES}
     try:
         for _ in range(runs):
             for s in SCENES:
-                e = dict(env, RETRO_BENCH=s, RETRO_BENCH_OUT="")
-                if profile:
-                    e["RETRO_BENCH_PROFILE"] = "1"
-                p = subprocess.run([exe], env=e, capture_output=True, text=True, timeout=90)
-                line = [l for l in p.stdout.splitlines() if l.startswith("{")]
-                if line:
-                    results[s].append(json.loads(line[-1]))
+                r = run(exe, s, env, profile)
+                if r:
+                    results[s].append(r)
     finally:
         if xvfb:
             xvfb.terminate()
 
-    def med(scene, key, scale=1.0):
-        v = [r[key] for r in results[scene] if key in r]
-        return statistics.median(v) * scale if v else float("nan")
-
     size = os.path.getsize(exe) / 1e6
-    cpu = "?"
+    cpu = platform.processor() or "?"
     try:
         for l in open("/proc/cpuinfo"):
             if l.startswith("model name"):
@@ -66,7 +207,7 @@ def main():
     except OSError:
         pass
     nim = subprocess.run(["nim", "-v"], capture_output=True, text=True).stdout.splitlines()[0]
-    shown = "the screen ($DISPLAY)" if not xvfb else "Xvfb (no graphics card: drawn by the processor)"
+    shown = "Xvfb (no graphics card: drawn by the processor)" if xvfb else "the screen"
     rest = "rest"
     lines = [
         "# Benchmarks",
@@ -89,39 +230,39 @@ def main():
         "| | |",
         "|---|---|",
         "| The program (stripped) | %.1f MB |" % size,
-        "| Start to the first frame on screen | %.0f ms |" % med(rest, "startupMs"),
-        "| Memory at rest (resident) | %.1f MB |" % med(rest, "restKb", 1 / 1024),
-        "| Processor at rest | %.2f%% of a core |" % med(rest, "restCpuPct"),
+        "| Start to the first frame on screen | %.0f ms |" % med(results, rest, "startupMs"),
+        "| Memory at rest (resident) | %.1f MB |" % med(results, rest, "restKb", 1 / 1024),
+        "| Processor at rest | %.2f%% of a core |" % med(results, rest, "restCpuPct"),
         "",
         "## Busy",
         "",
         "600 frames, each asked for 16 ms after the last, as a 60 Hz screen would.",
         "",
-        "| Scene | Processor a frame | Frames a second | Slowest frames (99th percentile) | Most memory |",
-        "|---|---|---|---|---|",
+        "| Scene | Processor a frame | Frames a second | Slowest frames (99th percentile) | Most memory | Allocations a frame |",
+        "|---|---|---|---|---|---|",
     ]
-    names = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame",
-             "dashboard": "A dashboard: 600 cells, each its own color and a number changing every frame",
-             "document": "A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame",
-             "type": "Type: 24 lines, each in another of 48 sizes and four faces every frame",
-             "phone": "A phone: a settings page in the Gloss look, a pixel lower every frame"}
-    for s in ["list", "dashboard", "document", "type", "phone"]:
-        lines.append("| %s | %.2f ms | %.1f | %.1f ms | %.1f MB |" % (
-            names[s], med(s, "cpuMsPerFrame"), med(s, "fps"), med(s, "p99Ms"),
-            med(s, "peakKb", 1 / 1024)))
+    for s in BUSY:
+        lines.append("| %s | %.2f ms | %.1f | %.1f ms | %.1f MB | %.0f |" % (
+            NAMES[s], med(results, s, "cpuMsPerFrame"), med(results, s, "fps"),
+            med(results, s, "p99Ms"), med(results, s, "peakKb", 1 / 1024),
+            med(results, s, "allocsPerFrame")))
     lines += ["",
               "The processor's time is the whole process's (every thread). The frame rate",
               "stops at the 62 frames a second the scenes ask for (one each 16 ms); the",
-              "slowest frames are the time between frames as each starts.",
+              "slowest frames are the time between frames as each starts. Bunnymark's",
+              "pictures in a 60 Hz frame, at this rate: %.0f." % med(results, "bunnymark", "spritesAt60"),
               ""]
     if profile:
-        lines += profile_lines(results, names)
+        lines += profile_lines(results)
     path = os.path.join(ROOT, "docs", "benchmarks.md")
     kept = ""
     try:
         old = open(path).read()
-        if "\n## The apps" in old:
-            kept = old[old.index("\n## The apps") + 1:]
+        # (the sections this does not write -- earlier releases' measures, the apps' -- kept)
+        for head in ["\n## The Glass look", "\n## The apps"]:
+            if head in old:
+                kept = old[old.index(head) + 1:]
+                break
     except OSError:
         pass
     open(path, "w").write("\n".join(lines) + ("\n" + kept if kept else ""))
@@ -134,14 +275,13 @@ SPANS = [("app", "The app's code"), ("finish", "Finishing the frame"), ("present
          ("GPU: draw", "the GPU drawing"), ("GPU: swap", "the GPU's swap")]
 
 
-def profile_lines(results, names):
+def profile_lines(results):
     """(the frame profiler's spans: each scene's medians of the spans' averages, ms)"""
     def span(scene, name):
         v = [r["profile"]["spans"][name]["avgMs"] for r in results[scene]
              if "profile" in r and name in r["profile"]["spans"]]
         return statistics.median(v) if v else None
-    scenes = ["list", "dashboard", "document", "type", "phone"]
-    cols = [(k, t) for k, t in SPANS if any(span(s, k) is not None for s in scenes)]
+    cols = [(k, t) for k, t in SPANS if any(span(s, k) is not None for s in BUSY)]
     out = ["## Where a frame's time goes",
            "",
            "The same scenes with the frame profiler on (`--profile`, `retroui/frameprof`):",
@@ -149,10 +289,10 @@ def profile_lines(results, names):
            "",
            "| Scene | A frame | " + " | ".join(t for _, t in cols) + " |",
            "|---" * (len(cols) + 2) + "|"]
-    for s in scenes:
+    for s in BUSY:
         f = span(s, "frame")
         cells = ["%.3f" % v if v is not None else "" for v in (span(s, k) for k, _ in cols)]
-        out.append("| %s | %s | %s |" % (names[s].split(":")[0], "%.3f" % f if f is not None else "",
+        out.append("| %s | %s | %s |" % (NAMES[s].split(":")[0], "%.3f" % f if f is not None else "",
                                         " | ".join(cells)))
     out.append("")
     return out

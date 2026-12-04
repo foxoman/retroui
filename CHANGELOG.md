@@ -1,5 +1,86 @@
 # Changes
 
+## 0.97.0
+
+A release for speed: less work in every frame, less memory, frames timed by the display, and
+numbers on every system to keep it so.
+
+- **Measured everywhere, kept so** (docs/benchmarks.md): `tools/bench.nim` has twelve scenes now --
+  a list, a dashboard, a document, type, a phone's page, a feed of 5,000 posts, a gallery of
+  10,000 photos, bunnymark (10,000 sprites), 500 springs, a spinner, the same with `memo` -- and
+  counts each frame's allocations (`-d:nimAllocStats`) and the memory on Windows and macOS too.
+  `tools/bench.py --compare REF --check` builds this tree and `REF` and runs them in turn; the
+  **Performance** workflow does it on every push on Linux, Windows, macOS, Android's emulator and
+  headless Chromium (`tools/benchdevice.py`), and fails a push that makes a scene more than 10%
+  slower, bigger or allocating -- and a window at rest on Linux over 20 MB.
+  - **Beside the systems' own toolkits** (`tools/benchnative.py`, `bench/native/`): the same list
+    of 100,000 rows in GTK 4, Qt 6, Win32, SwiftUI and Flutter, built where the machine has
+    them, measured the same way, in the workflow's summary. On Linux (Xvfb): the kit's first
+    frame in 33 ms (Qt 6 40, GTK 4 197), 14 MB (Qt 6 35, GTK 4 205), a frame scrolling 0.69 ms of
+    the processor (Qt 6 0.60, GTK 4 9.0) -- faster where the numbers say so, not everywhere.
+- **Long lists** (`retroui/feed`): `for i in feed(5000, news): post(i)` -- each row measured once
+  and kept, only those near the screen run, the first on the screen held in place while rows
+  above it change size (photos coming in), pull to refresh, more asked for near the end, loading,
+  empty and error states, `scrollTo`, `scrollBy`, `inserted`, `removed`; rows a finger taps at
+  least 44 points tall on a phone, a small control's press taken a little beside it.
+- **Pictures for lists** (`retroui/picture`): `picture(src, w, h)` -- a file or a web address,
+  decoded in the background at the size it is drawn (JPEGs at a half, a quarter, an eighth;
+  the system's decoder on macOS, iOS and Windows), kept under a budget (`pictureBudget`), the
+  ones scrolled past before their turn dropped, a dark scheme's own, cut to cover its cell.
+  `listVideo` plays the video most in view, the others a still. `shimmer` for what is loading.
+  A big picture drawn small twice running is drawn from a copy at that size (`smallCopyBudget`).
+- **Less work a frame**: `memo(key, inputs): body` -- a part of the window whose code runs again
+  only when its inputs change (or the pointer or a key is in it), drawn from what it kept, its
+  controls' ids the same; a scrolled view's pixels **moved, not drawn again**, where moving
+  is cheaper on that machine; animations only where they are seen (a spinner scrolled away asks
+  for no frames) and the inspector names what asks; carets stop blinking after a while; the
+  caches of text wrapped and shaped keep the most recently used (`retroui/lru`), not emptied
+  when full.
+- **Frames that allocate nothing**: a window of controls, a dashboard, a feed scrolling, a
+  spinner, a game's sprites -- no allocation at all a frame once warm (`test_noalloc`).
+- **Faster drawing**: pictures with soft edges mixed in 16-bit lanes (SSE2) and eight pixels at a
+  time (AVX2) -- bunnymark twice as fast, 22,000 sprites in a 60 Hz frame on the processor;
+  scaled pictures four pixels at a time; blurs' last step too.
+- **Games** (`retroui/game`, `examples/starcatch.nim`): `gameScreen(320, 180)` -- the game's own
+  pixels made as big as whole pixels allow; `for step in gameSteps(): update()` -- 60 steps a
+  second whatever the display, none while hidden or `gamePaused`; `held(KeyLeft)`, `pressed`;
+  `pad()` -- game controllers on Windows (XInput), macOS and iOS (Game Controller), Linux
+  (evdev), Android and in a browser (its Gamepad API); `spriteSheet`, `Sprite` (frame, turn,
+  mirror, tint, fade, depth) and `drawSprites` -- one batch for the GPU; `animFrame`; a camera
+  and `follow`; tile layers with parallax; boxes, circles, tiles to walk on (`moveBy`), a grid for
+  many things meeting; particles; the kit's sounds.
+- **Animations made easy** (`retroui/motion`): `animate(target, how)` for a number, a color, a
+  box -- a spring or `ease(300, cvBack)`; `animateChanges(springBouncy): body` -- every control in
+  it glides when the layout moves it (a row added above, a list sorted); `keyframes([(0, 0.0),
+  (300, -24.0), (600, 0.0)])`. **Lottie** (`retroui/lottie`): After Effects' animations from
+  Bodymovin and LottieFiles played in the layout -- shape layers, gradients, precompositions,
+  parents, eased and held keyframes; a still frame with less movement asked.
+- **Frames with the display**: Android waits for the display's next frame (Choreographer) while
+  something moves and asks for 120 Hz then, the screen's own rate at rest; Windows waits for DWM
+  (DwmFlush); Wayland for the compositor's frame callback. A hot phone (Android's thermal
+  status) draws with one thread.
+- **The finger followed closer**: a drag is drawn 8 ms ahead of the finger, a fling from where it
+  shows; `inputToScreenMs` says how long input takes to reach the screen.
+- **Starts sooner, holds less**: fonts with PostScript outlines (Noto Sans CJK, Source Han,
+  many Linux systems' UI fonts) made TrueType once and kept in the system's folder for caches;
+  the system's own memory warnings (Android's onLowMemory, iOS's) tell the caches at once.
+- **The fastest builds**: `retrokit fast app.nim` -- link-time optimization (thin in Termux),
+  `--pgo` (a run of the app teaches the compiler which way its branches go), `--native`;
+  `retroapk` builds release APKs with thin LTO (`--no-lto` to leave it out).
+- **`RETRO_STRICT=1`**: a frame over 8 ms, a file read or a download started in a frame, said on
+  the standard error with where it was -- for finding what makes an app stutter.
+- **`examples/speed.nim`**: Retro Speed -- a feed of 5,000 posts with photos and a gallery of
+  10,000, the time to the first frame, frames a second, a frame's milliseconds and memory over
+  them; checked at a small phone's, a phone's, a tablet's and a desktop's widths.
+- Fixed: an autocomplete's list reset its box's focus every frame (its caret blinked for ever).
+- Not in this release: Metal and Direct3D 11 drawing (OpenGL and OpenGL ES 2 as before), a
+  compositor thread, OffscreenCanvas in a page, macOS's and X11's display timing, fonts mapped
+  from the disk, Android Views, Compose, UIKit, WinUI and React Native in the comparison.
+- Tests: `test_lru`, `test_feed`, `test_feedsizes`, `test_picture`, `test_memo`, `test_idle`,
+  `test_scrollmove`, `test_noalloc`, `test_strict`, `test_latency`, `test_game`, `test_animate`,
+  `test_lottie`, `test_speedapp`; `test_cff` (fonts kept), `test_memcache` (the system's
+  warning), `test_simdkit` (rows mixed, blurs).
+
 ## 0.96.1
 
 - **Windows programs that do not look like malware** (issue #11: an antivirus

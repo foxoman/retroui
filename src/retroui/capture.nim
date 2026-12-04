@@ -654,7 +654,7 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
   if c.saved.len > 0:
     result.saved = c.saved
     c.saved = ""
-  if c.error.len == 0: wakeInShown(r, 33)
+  if c.error.len == 0: wakeInShown(r, 33, "a camera's picture")
   ui.lastRect = r
 
 proc cameraPhoto*(key = ""; path: string) =

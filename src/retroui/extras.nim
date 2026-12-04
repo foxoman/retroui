@@ -263,6 +263,8 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   ui.lastId = id
   ui.lastRect = whole
 
+var codeTyped: Table[Id, int]   # (when each code box was last typed in: its caret blinks a while from there)
+
 proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
                 label = "Code"): bool {.discardable.} =
   ## A one-time code's boxes (0.93): `digits` of them in a row, the code `s` a character in
@@ -270,6 +272,7 @@ proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
   ## fills them all. `numeric`: digits only, and a phone's keyboard of digits. One stop for Tab;
   ## true when the code changed (it is whole when `s.len == digits`).
   let id = idOf(s, "code:" & label)
+  let sBefore = s
   let gap = dp(8)
   let avail = cellRoom()
   let bw = max(FontH + dp(6), min(EditH + dp(8), (avail - gap * (digits - 1)) div max(1, digits)))
@@ -309,6 +312,8 @@ proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
     s = t
     result = true
   let st = style(bold = true, size = 1.25)
+  if s != sBefore or not codeTyped.hasKey(id): codeTyped[id] = ui.now
+  let typedAt = codeTyped[id]
   for i in 0 ..< digits:
     let b = rect(r.x + i * (bw + gap), r.y, bw, bh)
     let cur = focused and (i == t.len or (t.len == digits and i == digits - 1))
@@ -327,11 +332,13 @@ proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
       let cw = textWidth(c, st)
       text(b.x + (bw - cw) div 2, b.y + (bh - lineHeight(st)) div 2, c,
            if enabled: ui.theme.fieldText else: ui.theme.gray, st)
-    elif cur and (ui.now div 530) mod 2 == 0:
+    elif cur and ((ui.now div 530) mod 2 == 0 or ui.now - typedAt >= CaretBlinkFor):
       # (the caret, blinking in the box the next character goes in)
       fill(rect(b.x + bw div 2 - max(1, dp(1)) div 2, b.y + (bh - FontH) div 2, max(1, dp(1)) + 1, FontH),
            ui.theme.fieldText)
-  if focused: wakeIn(530 - ui.now mod 530)
+  # (it blinks a while after a digit was typed, then stays: no frames for a box nobody types in)
+  if focused and ui.now - typedAt < CaretBlinkFor:
+    wakeInShown(r, min(530 - ui.now mod 530, CaretBlinkFor - (ui.now - typedAt)), "a caret blinking")
   if accessOn:
     accessNode(arTextField, label, value = t, id = id, r = r, states = accessOff(enabled),
                help = $digits & " characters")
@@ -1150,7 +1157,7 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
   if retroIcons and not glassLook():
     let g = if (ui.now div 600) mod 2 == 0: pxHourglass else: pxHourglass2
     pixelIconAt(rect(cx - d div 2, cy - d div 2, d, d), g)
-    wakeIn(600 - ui.now mod 600)
+    wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 600 - ui.now mod 600, "a spinner")
     return
   if glossLook() or glassLook():
     # (Gloss, Glass: twelve spokes, the light going round them)
@@ -1164,7 +1171,7 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
       let k = 1.0 - float((step - i + 12) mod 12) / 12
       thickLine(float(cx) + r0 * cos(a), float(cy) + r0 * sin(a), float(cx) + r1 * cos(a),
                 float(cy) + r1 * sin(a), max(1.5, float(d) / 9), withAlpha(c, int(50 + 205 * k)))
-    wakeIn(83 - ui.now mod 83)
+    wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 83 - ui.now mod 83, "a spinner")
     return
   let c = if color.a == 0: th.select else: color
   let n = 10
@@ -1175,7 +1182,8 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
     let k = 1.0 - ((step - i + n) mod n) / n
     disc(float(cx) + rad * cos(a), float(cy) + rad * sin(a), d / 10 + d / 30 * k,
          mixColor(th.window, c, k))
-  wakeIn(90 - ui.now mod 90)
+  # (frames only while it can be seen: scrolled away or under another page, it costs nothing, 0.97)
+  wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 90 - ui.now mod 90, "a spinner")
 
 proc spinner*(size = 0; color = Color()) =
   ## A busy indicator: dots going round (animates by itself).

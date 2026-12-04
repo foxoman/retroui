@@ -1,0 +1,174 @@
+name: Performance
+
+# The kit's speed and memory kept (0.97): tools/bench.nim's scenes -- a list, a dashboard, a
+# document, type, a phone's page, a feed of 5,000 posts, a gallery of 10,000 photos, bunnymark,
+# 500 springs -- built from this push and from the one before it (a pull request: its base),
+# run in turn on the same machine, their medians side by side in the run's summary. A scene that
+# got more than 10% slower, bigger or allocates more a frame -- by more than the noise -- fails
+# the job (tools/bench.py --check):
+#
+#   desktop  Linux (Xvfb: drawn by the processor), Windows, macOS
+#   android  the emulator (x86_64, Android 15), every scene in one run of the APK
+#   web      headless Chromium, every scene in one run of the page
+#
+# By hand too (Actions > Performance > Run workflow), against any commit, branch or tag.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Against (a commit, branch or tag; empty: the one before)"
+        required: false
+
+env:
+  NIM_VERSION: "2.4.2"
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Xvfb
+        if: runner.os == 'Linux'
+        run: sh tools/apt.sh xvfb
+      - name: This push against the one before
+        shell: bash
+        run: |
+          REF="${{ github.event.inputs.ref || github.event.pull_request.base.sha || github.event.before }}"
+          case "$REF" in ""|0000000000000000000000000000000000000000) REF=HEAD~1 ;; esac
+          python3 tools/bench.py --compare "$REF" --runs 3 --check --json build/bench/perf.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: perf-${{ runner.os }}
+          path: build/bench/perf.json
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Against the one before
+        id: ref
+        run: |
+          REF="${{ github.event.inputs.ref || github.event.pull_request.base.sha || github.event.before }}"
+          case "$REF" in ""|0000000000000000000000000000000000000000) REF=HEAD~1 ;; esac
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+      - name: Every scene in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: python3 tools/benchdevice.py android --compare ${{ steps.ref.outputs.ref }} --check
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: clang, wasm-ld, Chromium
+        run: |
+          sh tools/apt.sh clang lld
+          npm install playwright
+          for try in 1 2 3; do npx playwright install --with-deps chromium && break; [ $try = 3 ] && exit 1; sleep 60; done
+      - name: Every scene in headless Chromium
+        run: |
+          REF="${{ github.event.inputs.ref || github.event.pull_request.base.sha || github.event.before }}"
+          case "$REF" in ""|0000000000000000000000000000000000000000) REF=HEAD~1 ;; esac
+          python3 tools/benchdevice.py web --compare "$REF" --check
+
+  # The same list made with each system's own toolkit beside the kit's (tools/benchnative.py,
+  # bench/native/): GTK 4, Qt 6 and Flutter on Linux, Win32 on Windows, SwiftUI on macOS -- the
+  # time to the first frame, a frame's processor time while it scrolls, the memory at most, in
+  # the run's summary. Told, not failed: they are other kits.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: GTK 4, Qt 6, Flutter's build tools
+        if: runner.os == 'Linux'
+        run: sh tools/apt.sh xvfb libgtk-4-dev qt6-base-dev clang cmake ninja-build libgtk-3-dev
+      - uses: subosito/flutter-action@v2
+        if: runner.os == 'Linux'
+        continue-on-error: true      # (no Flutter: the others still measured)
+        with:
+          channel: stable
+      - name: The same list in each kit
+        shell: bash
+        run: python3 tools/benchnative.py --runs 3 --json build/bench/native.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: native-${{ runner.os }}
+          path: build/bench/native.json

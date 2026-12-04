@@ -42,6 +42,12 @@ proc gatherOpaque*(dst, src: ptr uint32; xs: ptr int32; n: int): int
   ## `dst[i] = src[xs[i]]` from the first while `xs[i] >= 0` and the pixel is opaque: how many
   ## (a zoomed view's row; the caller does the one it stopped at).
 
+proc bilerpRow*(o, r0, r1: ptr uint32; xs3: ptr int32; n: int; ty: uint32)
+  {.importc: "ruk_bilerp_row", header: kitKernels, cdecl.}
+  ## `n` pixels into `o`, each between rows `r0` and `r1` of a smaller picture: its two columns
+  ## and the right one's weight (0..256) in `xs3` (three a pixel), the rows weighed by `ty`
+  ## (0..256) -- what is made big again (a blur), four at a time (0.97).
+
 proc firstAlpha*(p: ptr uint32; n: int): int {.importc: "ruk_first_alpha", header: kitKernels, cdecl.}
   ## The first of `n` pixels from `p` with some alpha (`n`: none).
 
