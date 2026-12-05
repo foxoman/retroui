@@ -7,10 +7,10 @@
 ## files read on every system, a .8bf's PiPL, raw developer presets, actions, styles, custom
 ## shapes, .3dl tables, the external filters of gmic.
 
-import std/[os, strutils, times, math, json]
-import retroui/[gfx, photo, photofx, photomore, photolooks, photorender, vectorplus, photoshapes, pathtools,
+import std/[os, strutils, times, math]
+import retroui/[gfx, photo, photofx, photomore, photolooks, photorender, vectorplus, photoshapes,
                 photopaint, geopatterns, calendarmaker, citations, flipbook, photobook, filterfactory, peres,
-                pshost, otherpresets, gmicbridge, psd, photofiles]
+                pshost, otherpresets, gmicbridge, psd]
 
 var passed = 0
 template check(cond: bool; what: string) =

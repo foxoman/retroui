@@ -1,5 +1,81 @@
 # Changes
 
+## 0.99.1
+
+What Ramsa TV asked of the kit next, and what 0.99 left: TV apps, long lists read as they come on
+every system, downloads that go on where they stopped, the frame shown by the GPU's own APIs, and
+the processor's busiest loops four pixels at a time.
+
+- **TV apps** ([docs/tv.md](docs/tv.md)): `isTv()` says the app runs on a TV; there `arrowFocus`
+  (the remote's arrows move the focus to the control nearest that way when the one with it does
+  not use them: down from a poster to the shelf under it) and `tvSafe` (the controls kept 48
+  points off the sides, 27 off the top and foot, where a set may cut the picture) are on by
+  themselves; an app for the keyboard alone can turn `arrowFocus` on too. `posterRow(title,
+  pictures, key)` is the simplest shelf. A shelf scrolled out of sight is not drawn, and the
+  pictures of those a screen away are asked for already.
+- **Pictures in less memory**: the picture cache keeps opaque photos in two bytes a pixel
+  (`compactPictures`, on: twice the posters in the same budget); a packed picture's small copy
+  is packed too, it goes to the GPU two bytes a pixel, and it is drawn turned, round or in parts
+  as the others are. On Android the kit lets its caches go (decoded pictures, small copies, the
+  GPU's pictures) when the system runs low or the app is put away (`onTrimMemory`).
+- **Answers as they come, everywhere**: `httpRequest(onChunk = ...)` now reads the body a piece
+  at a time on Android, iOS and in a browser page's threads too (the page's fetch worker streams
+  it). `retroui/lists` reads what comes that way: `lineChunks` splits the pieces into lines,
+  `m3uEntries` and `m3uChunks` read an M3U playlist, `xmltvProgrammes`, `xmltvChannels`,
+  `xmltvChunks` and `xmltvTime` a TV guide -- 50 MB of it as it arrives, never whole in memory.
+- **Downloads that go on** (`retroui/downloads`): `openDownloads("films", unmeteredOnly = true)`
+  is a queue kept in the app's data folder -- `add`, `pause`, `resume`, `remove`, and `tick` each
+  frame --: two at a time, each from where it stopped (from the start where the server cannot
+  give the rest), on Wi-Fi only when asked (`waitingForWifi`), its progress in a notification.
+- **Views under the app's drawing, more of them** (Android): two fingers go to the view (a page
+  or a map pinched), and the keys (`underFocus(key)`, `webFocus(key)`: a page's box takes the
+  typing, a TV remote's arrows move in it; Back gives them back to the app). `webMute` mutes a
+  page's frames too (all of them on WebView2 and WebKitGTK, by a message on WebKit, those of
+  its own site on Android); `webAutoplay` on WebKitGTK, WebKit, WebView2 and a browser page's
+  frame; `webFocus` on the desktop's engines.
+- **Outlined text in one draw**: `textOutlined` draws each letter's outline grown from it in the
+  glyph cache -- one draw on the CPU and the GPU where it was the text over and over.
+- **A notification's bar on Windows and macOS**: the taskbar button shows the progress, the Dock
+  icon "42%"; the bubble is shown once, not at every step.
+- **retroapk**: `--maven:group:artifact:version` fetches a library and what it needs from
+  Google's Maven or Maven Central (the newer version where two ask, as Gradle takes it) into a
+  cache and puts it in as `--aar` does; `--shrink` runs the libraries' classes through R8, what
+  nothing uses left out (`--keep-rules:FILE` for what your Java uses); the manifest merger takes
+  `tools:replace`, `tools:remove` and `tools:node`, and fills `${applicationId}` and the
+  `--placeholder:key=value` ones.
+- **Vulkan compute, further**: matrices kept on the GPU from call to call (`keepA`, `keepB`: a
+  model's weights sent once, known by their content), in the device's own memory on a graphics
+  card; `vulkanSoftmax` and `vulkanConv` (`gpuSoftmax`, `gpuConv`), which the image models'
+  runner uses.
+- **Four at a time**: the rasterizer's coverage, the software 3D view's triangles (about twice
+  as fast), a video's colors (YUV 4:2:0 to RGB) and the sound mixer -- SSE2 and NEON, each giving
+  its plain loop's very bytes (`tests/test_simdkit.nim`).
+- **Frames in step with the screen, without a copy**: `waitVblank` waits for the next refresh on
+  X11 (the Present extension) and macOS (CVDisplayLink) too; Android and macOS lend the window's
+  own pixels to the CPU, which draws straight into them, as Linux and Windows did; an OpenGL ES 3
+  context gets GLSL ES 3.00 (`gpuShaders()`; `RETRO_GLES2=1` keeps 1.00), and a tile GPU does
+  not keep the screen's depth and stencil past the frame; a framebuffer console's frame is put by
+  a thread of its own while the next is made (`presentThreadOn`).
+- **Frames shown by the GPU's own APIs** (`retroui/gpuframes`): `showFramesWithGpu()` (or
+  `RETRO_GPU_FRAMES=1`) puts the frame the CPU drew on the window through Vulkan (X11, Windows),
+  Direct3D 11 (Windows) or Metal (macOS) -- its changed rows only, in step with the display;
+  `framesShownWith`, `gpuFramesError`. uirelays' drivers say what their window is
+  (`windowRelays.nativeWindow`).
+- **Canvas 2D and Lottie on the GPU**: where the window is drawn by the GPU, a `Canvas2D`'s
+  shapes and a Lottie animation go to it as triangles (`canvasOnGpu`).
+- **Controllers through GameInput** (Windows 11): `RETRO_GAMEINPUT=1` reads a controller XInput
+  does not see -- a PlayStation's, a Switch's.
+- **The web**: `Retro.boot({ offscreen: true })` (or `?offscreen=1`) has a build with threads
+  put its frame from a worker of its own, through an OffscreenCanvas; a picture the kit does not
+  read itself (AVIF, ...) is decoded by the browser for a thread (`decodeWithSystem`) --
+  WebCodecs' ImageDecoder, else createImageBitmap.
+- **The list beside the phones' toolkits**: `bench/native/` has it in Android Views, Jetpack
+  Compose, UIKit, WinUI 3 and React Native, each measuring itself as the others do
+  ([docs/benchmarks.md](docs/benchmarks.md)).
+
+Built for their systems by the workflows and not yet run there by me: Direct3D 11's and Metal's
+frames, GameInput, iOS's answers as they come, macOS's lent pixels and CVDisplayLink.
+
 ## 0.99.0
 
 A release made from what Ramsa TV, my IPTV player, needed of the kit: a video and a web page

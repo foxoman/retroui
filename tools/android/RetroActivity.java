@@ -336,6 +336,16 @@ public class RetroActivity extends NativeActivity {
     } catch (Throwable t) { }
   }
 
+  /** The system short of memory (0.99.1): running low, or the app in the background and about to
+   *  be let go -- told to the kit as NativeActivity's low-memory call, which lets its caches go
+   *  (decoded pictures, small copies, the GPU's pictures). */
+  @Override
+  public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    // TRIM_MEMORY_RUNNING_LOW 10, RUNNING_CRITICAL 15, MODERATE 60, COMPLETE 80
+    if (level == 10 || level == 15 || level >= 60) onLowMemory();
+  }
+
   /** The user leaves the app (Home, the recent apps): into the small window by itself when the
    *  app asked (`setAutoPip`, Android 8 to 11). */
   @Override

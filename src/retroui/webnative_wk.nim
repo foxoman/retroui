@@ -376,6 +376,8 @@ proc askRules() =
   objcSend(void, store, "compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:",
            nsString("retro-blocked"), nsString(contentRules(b.hosts, b.patterns, b.spared)), addr rulesBlock)
 
+var wkAutoplay: seq[string]   # (the views whose pages play without a tap: made so)
+
 proc makeView(host: ObjcId; frame: CGRect; key: string): ObjcId =
   let config = objcSend(ObjcId, objcSend(ObjcId, objcClass("WKWebViewConfiguration"), "alloc"), "init")
   let ucc = objcSend(ObjcId, config, "userContentController")
@@ -386,6 +388,17 @@ proc makeView(host: ObjcId; frame: CGRect; key: string): ObjcId =
                                  startScriptOf(key)), 0, true)
   objcSend(void, ucc, "addUserScript:", script)
   objcSend(void, script, "release")
+  # (0.99.1: `webMute` reaching its frames -- this one in every frame, theirs too)
+  let frames = objcSend(ObjcId, objcSend(ObjcId, objcClass("WKUserScript"), "alloc"),
+                        "initWithSource:injectionTime:forMainFrameOnly:", nsString(frameMuteListener), 0, false)
+  objcSend(void, ucc, "addUserScript:", frames)
+  objcSend(void, frames, "release")
+  if key in wkAutoplay:
+    # (its video and sound without a tap first: macOS 10.12, iOS 10; inline on a phone)
+    if respondsTo(config, "setMediaTypesRequiringUserActionForPlayback:"):
+      objcSend(void, config, "setMediaTypesRequiringUserActionForPlayback:", 0)
+    when defined(ios):
+      objcSend(void, config, "setAllowsInlineMediaPlayback:", true)
   if wkRules != nil and respondsTo(ucc, "addContentRuleList:"):
     objcSend(void, ucc, "addContentRuleList:", wkRules)
   # a page's element in full screen (a video's button): WebKit's own (macOS
@@ -443,6 +456,27 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
       wkViews[i].zoom = z
       objcSend(void, wkViews[i].view, "setPageZoom:", z)
     if url != wkViews[i].url: wkViews[i].loadInto(url)
+
+proc webNativeMute*(key: string; on: bool): bool =
+  ## (WebKit has no mute of its own for a page: the page's script mutes it, its frames too)
+  false
+
+proc webNativeAutoplay*(key: string; on: bool) =
+  ## The page's video and sound play without a tap first: WebKit takes it as the view is made
+  ## (from the next `webClose` of a view made before).
+  if on and key notin wkAutoplay: wkAutoplay.add key
+  elif not on:
+    let k = wkAutoplay.find(key)
+    if k >= 0: wkAutoplay.del k
+
+proc webNativeFocus*(key: string) =
+  ## The keyboard to the page, as a press in it gives it.
+  let i = indexOf(key)
+  if i < 0 or wkViews[i].view == nil: return
+  when defined(ios): discard objcSend(bool, wkViews[i].view, "becomeFirstResponder")
+  else:
+    let win = objcSend(ObjcId, wkViews[i].view, "window")
+    if win != nil: discard objcSend(bool, win, "makeFirstResponder:", wkViews[i].view)
 
 proc webNativeHide*(key: string) =
   ## Hides the page (kept with its place in history).

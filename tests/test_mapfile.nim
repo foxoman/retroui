@@ -1,6 +1,6 @@
 ## A file read where it lies (retroui/mapfile, 0.99).
 
-import std/[os, strutils]
+import std/os
 import retroui/mapfile
 
 var passed = 0

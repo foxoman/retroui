@@ -614,6 +614,20 @@ public final class RetroWeb {
       }
       return "";
     }
+    if (what.equals("focus")) {
+      // (0.99.1) the keyboard to the page -- its keys come to it past the app (keysAway)
+      final Web w;
+      synchronized (webs) { w = webs.get(key); }
+      if (w == null) return "0";
+      act.runOnUiThread(new Runnable() {
+        public void run() {
+          w.view.setFocusable(true);
+          w.view.setFocusableInTouchMode(true);
+          w.view.requestFocus();
+        }
+      });
+      return "1";
+    }
     if (what.equals("under")) {
       // key, 1 or 0: its page under the app's picture from its next show (0.99)
       synchronized (underKeys) {

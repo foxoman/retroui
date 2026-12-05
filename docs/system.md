@@ -821,7 +821,9 @@ What a page can do depends on the browser:
 | big files (8 MB or more) | dropped, picked or kept: left in the browser's own storage (a Blob) and read 4 MB at a time, no copy in the page until the app writes to them |
 | working offline | after the first visit (the service worker keeps the page; big files stay in the browser's storage) |
 | numbers on the GPU (`retroui/gpucompute`, the image models' runner) | WebGPU beside WebGL 2, for the app's threads (a build with threads): a thread waits while the page works them out |
-| HTTP | `httpRequest` as everywhere; another site must allow the page (CORS) |
+| HTTP | `httpRequest` as everywhere; another site must allow the page (CORS); `onChunk` in a thread (0.99.1): the answer streamed by the thread's fetch worker, a piece at a time |
+| the frame from a worker (0.99.1) | `Retro.boot({ offscreen: true })` or `?offscreen=1`, a build with threads: the canvas an OffscreenCanvas in a worker of its own, which uploads the changed rows straight from the shared memory -- the page's thread only says which |
+| pictures the kit does not read (AVIF, ...) | `decodeWithSystem` in a thread (0.99.1): decoded by the browser -- WebCodecs' ImageDecoder, else createImageBitmap -- while the thread waits |
 | chat (XMPP) | over a WebSocket (RFC 7395): the server must offer one (Prosody's `mod_websocket`, ejabberd's `ejabberd_http_ws`) |
 | the 3D view | WebGL 2 (a context of its own) |
 | screen readers | the window's controls as ARIA elements over the canvas, the focus said as it moves (`Retro.boot({ accessible: false })` turns it off) |

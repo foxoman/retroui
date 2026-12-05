@@ -190,6 +190,13 @@ static inline uint32_t fromWindow(uint32_t c) {
   return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
 }
 
+/* The frame lent to the program (uirelays_lock_surface): drawn straight in the program's colors,
+ * 0x00RRGGBB -- put in the window's own in the one copy the screen's buffer needs (refresh), not
+ * copied in first. A picture put (uirelays_blit) is the frame in the window's colors again. */
+static int g_lent;
+static inline uint32_t shadowOf(uint32_t c) { return g_lent ? (c & 0xFFFFFFu) : toWindow(c); }
+static inline uint32_t colorOf(uint32_t s) { return g_lent ? (s & 0xFFFFFFu) : fromWindow(s); }
+
 static int64_t nowMs(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -793,6 +800,10 @@ void uirelays_keyboard(int show) {
 
 /* ---- UiRelaysActivity's services (app thread) ------------------------------- */
 
+/* The keys to the window's views, not the app (a view under the picture with the focus). */
+static volatile int g_keysAway;
+void uirelays_keys_away(int on) { g_keysAway = on; }
+
 /* The mouse's pointer over the picture, CursorKind's number (an activity with `pointer(int)`:
  * shown by its views; nothing without). */
 void uirelays_pointer(int kind) {
@@ -946,8 +957,8 @@ static void syncSystemBars(void) {
   if (!g.shadow || g.shH < 2) return;
   int yt, yb;
   barRows(g.shH, &yt, &yb);
-  reportSystemBars(fromWindow(g.shadow[(size_t)yt * g.shW + g.shW / 2]),
-                   fromWindow(g.shadow[(size_t)yb * g.shW + g.shW / 2]));
+  reportSystemBars(colorOf(g.shadow[(size_t)yt * g.shW + g.shW / 2]),
+                   colorOf(g.shadow[(size_t)yb * g.shW + g.shW / 2]));
 }
 
 void uirelays_finish(void) {
@@ -1004,6 +1015,7 @@ static void markDirty(int y0, int y1) {
  * the window's format: putting it on the screen is then a plain copy. */
 int uirelays_blit(const uint32_t *p, int w, int h, int dx, int dy) {
   ensureShadow();
+  g_lent = 0;     /* (the program draws in a buffer of its own again: all of it put, in the window's colors) */
   int x0 = dx < 0 ? 0 : dx, x1 = dx + w > g.shW ? g.shW : dx + w;
   int y0 = dy < 0 ? 0 : dy, y1 = dy + h > g.shH ? g.shH : dy + h;
   if (x0 >= x1 || y0 >= y1) return 1;
@@ -1034,17 +1046,17 @@ void uirelays_fill(int x, int y, int w, int h, uint32_t c) {
   if (x1 > g.shW) x1 = g.shW;
   if (y1 > g.shH) y1 = g.shH;
   if (x0 >= x1 || y0 >= y1) return;
-  uint32_t solid = toWindow(c & 0xFFFFFF);
+  uint32_t solid = shadowOf(c & 0xFFFFFF);
   for (int yy = y0; yy < y1; yy++) {
     uint32_t *dst = g.shadow + (size_t)yy * g.shW;
     for (int xx = x0; xx < x1; xx++) {
       if (a == 255) { dst[xx] = solid; continue; }
-      uint32_t d = fromWindow(dst[xx]), r = 0;
+      uint32_t d = colorOf(dst[xx]), r = 0;
       for (int s = 0; s <= 16; s += 8) {
         uint32_t cs = (c >> s) & 0xFF, ds = (d >> s) & 0xFF;
         r |= ((cs * a + ds * (255 - a) + 127) / 255) << s;
       }
-      dst[xx] = toWindow(r);
+      dst[xx] = shadowOf(r);
     }
   }
   markDirty(y0, y1);
@@ -1066,13 +1078,35 @@ void uirelays_refresh(void) {
     for (int y = top; y < bottom; y++) {
       uint32_t *dst = (uint32_t *)buf.bits + (size_t)y * buf.stride;
       if (y >= g.shH) { memset(dst, 0x80, (size_t)buf.width * 4); continue; }
-      memcpy(dst, g.shadow + (size_t)y * g.shW, (size_t)w * 4);
+      const uint32_t *src = g.shadow + (size_t)y * g.shW;
+      if (g_lent) {
+        /* (the program's colors made the window's on the way: the one copy) */
+        for (int x = 0; x < w; x++) {
+          uint32_t c = src[x];
+          dst[x] = 0xFF000000u | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        }
+      } else memcpy(dst, src, (size_t)w * 4);
       if (buf.width > w) memset(dst + w, 0x80, (size_t)(buf.width - w) * 4);
     }
     ANativeWindow_unlockAndPost(win);
     g.dirty0 = g.dirty1 = 0;
   }
   syncSystemBars();
+}
+
+/* (0.99.1) the frame lent to the program: its buffer when it is the window's size and the window
+ * is opaque (else NULL: pictures are put) */
+uint32_t *uirelays_lock_surface(int w, int h) {
+  if (alphaOn || !g.window) return NULL;
+  ensureShadow();
+  if (w != g.shW || h != g.shH) return NULL;
+  g_lent = 1;
+  return g.shadow;
+}
+
+void uirelays_present_surface(int x, int y, int w, int h) {
+  (void)x; (void)w;
+  markDirty(y, y + h);
 }
 
 void uirelays_clip(int x, int y, int w, int h) {
@@ -1152,7 +1186,7 @@ int uirelays_text_draw(const char *s, int n, int size, int x, int y, uint32_t fg
             for (int i = 0; i < w; i++) {
               int xx = x + i;
               if (xx < cx0 || xx >= cx1) continue;
-              g.shadow[(size_t)yy * g.shW + xx] = toWindow((uint32_t)px[j * w + i] & 0xFFFFFF);
+              g.shadow[(size_t)yy * g.shW + xx] = shadowOf((uint32_t)px[j * w + i] & 0xFFFFFF);
             }
           }
           (*env)->ReleaseIntArrayElements(env, arr, px, JNI_ABORT);
@@ -1594,6 +1628,14 @@ static int pointerIndex(AInputEvent *ev) {
 }
 
 /* Two fingers: where their middle is and how far apart they are. */
+/* The two fingers of the gesture now (the picture's pixels): a view under the picture is given
+ * them as they are (uirelays_fingers), a pinch in a web page or a map its own. */
+static volatile float g_fingers[4];
+int uirelays_fingers(float *xy) {
+  for (int i = 0; i < 4; i++) xy[i] = g_fingers[i];
+  return 2;
+}
+
 static int twoFingers(AInputEvent *ev, float *cx, float *cy, float *d) {
   size_t n = AMotionEvent_getPointerCount(ev);
   int ia = -1, ib = -1;
@@ -1605,6 +1647,7 @@ static int twoFingers(AInputEvent *ev, float *cx, float *cy, float *d) {
   if (ia < 0 || ib < 0) return 0;
   float ax = evX(ev, ia), ay = evY(ev, ia);
   float bx = evX(ev, ib), by = evY(ev, ib);
+  g_fingers[0] = ax; g_fingers[1] = ay; g_fingers[2] = bx; g_fingers[3] = by;
   *cx = (ax + bx) / 2;
   *cy = (ay + by) / 2;
   float dx = ax - bx, dy = ay - by;
@@ -1889,6 +1932,9 @@ static int translate(AInputEvent *ev) {
     int code = AKeyEvent_getKeyCode(ev);
     int action = AKeyEvent_getAction(ev);
     int meta = AKeyEvent_getMetaState(ev);
+    /* the keyboard a view's under the picture (keysAway): the window's views take the keys --
+     * the one with the focus -- but Back and Esc, which give it back */
+    if (g_keysAway && code != AKEYCODE_BACK && code != AKEYCODE_ESCAPE) return 0;
     switch (code) {        /* keys for the system and for other apps */
     case AKEYCODE_VOLUME_UP: case AKEYCODE_VOLUME_DOWN: case AKEYCODE_VOLUME_MUTE:
     case AKEYCODE_HOME: case AKEYCODE_POWER: case AKEYCODE_CAMERA:

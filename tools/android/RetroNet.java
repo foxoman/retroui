@@ -71,7 +71,17 @@ public class RetroNet {
       if (args.length < 7) return "emissing arguments";
       int ms = 60000;
       try { ms = Math.max(1000, Integer.parseInt(args[3].trim())); } catch (Throwable t) { }
-      return request(args[0], args[1], args[2], ms, args[4], args[5], args[6].equals("1"));
+      boolean keep = args.length > 7 && args[7].equals("1");
+      return request(args[0], args[1], args[2], ms, args[4], args[5], args[6].equals("1"), keep);
+    }
+    if (what.equals("read")) {
+      // (0.99.1: a kept answer's next piece to a file, its size back; 0 at its end)
+      if (args.length < 3) return "emissing arguments";
+      return readKept(args[0], args[1], args[2]);
+    }
+    if (what.equals("close")) {
+      if (args.length > 0) closeKept(args[0]);
+      return "";
     }
     if (what.equals("download")) {
       if (args.length < 2) return "eno address";
@@ -270,8 +280,55 @@ public class RetroNet {
     return m.equals(c.getRequestMethod());
   }
 
+  /** An answer read as it comes (`keep`): its connection, its body and how much of it is wanted. */
+  static final class Kept {
+    HttpURLConnection c;
+    InputStream in;
+    long want, got;
+  }
+  static final HashMap<Integer, Kept> kept = new HashMap<Integer, Kept>();
+  static int nextKept = 1;
+
+  static String readKept(String id, String path, String most) {
+    Kept k;
+    synchronized (kept) { k = kept.get(Integer.parseInt(id.trim())); }
+    if (k == null) return "ethe answer is closed";
+    int cap = 262144;
+    try { cap = Math.max(4096, Integer.parseInt(most.trim())); } catch (Throwable t) { }
+    byte[] buf = new byte[cap];
+    int n = 0;
+    try {
+      // (a few reads to fill it: fewer calls from Nim; one that gives nothing is the end)
+      while (n < cap) {
+        int r = k.in == null ? -1 : k.in.read(buf, n, cap - n);
+        if (r <= 0) break;
+        n += r;
+        if (k.in.available() <= 0) break;
+      }
+      k.got += n;
+      if (n == 0 && k.want >= 0 && k.got != k.want)
+        return "ethe answer was cut off (" + k.got + " of " + k.want + " bytes)";
+      OutputStream os = new FileOutputStream(path);
+      try { os.write(buf, 0, n); } finally { os.close(); }
+      return Integer.toString(n);
+    } catch (java.net.SocketTimeoutException t) {
+      return "eno answer from the server in time";
+    } catch (Throwable t) {
+      String m = t.getMessage();
+      return "e" + (m != null && m.length() > 0 ? m : t.toString());
+    }
+  }
+
+  static void closeKept(String id) {
+    Kept k;
+    synchronized (kept) { k = kept.remove(Integer.parseInt(id.trim())); }
+    if (k == null) return;
+    if (k.in != null) try { k.in.close(); } catch (Throwable t) { }
+    k.c.disconnect();
+  }
+
   static String request(String method, String url, String headers, int ms,
-                        String bodyPath, String outPath, boolean follow) {
+                        String bodyPath, String outPath, boolean follow, boolean keep) {
     HttpURLConnection c = null;
     File body = bodyPath.length() > 0 ? new File(bodyPath) : null;
     boolean dropType = false;
@@ -362,6 +419,19 @@ public class RetroNet {
           } catch (IOException e) {
             in = c.getErrorStream();
           }
+        }
+        if (keep) {
+          // (its body read by "read" as Nim takes it: the status line says which answer)
+          Kept k = new Kept();
+          k.c = c;
+          k.in = in;
+          k.want = want;
+          int id;
+          synchronized (kept) { id = nextKept++; kept.put(id, k); }
+          c = null;
+          int nl = b.indexOf("\n");
+          b.insert(nl, " " + id);
+          return b.toString();
         }
         OutputStream os = new FileOutputStream(outPath);
         try {

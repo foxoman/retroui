@@ -705,6 +705,17 @@ dl.google.com/android/maven2 in one folder). It needs the Android SDK's tools: a
 `$RETRO_AAPT2`, `$RETRO_D8` (or `$RETRO_R8_JAR`: `java -cp r8.jar ... D8`),
 `$RETRO_ANDROID_JAR` --, and a JDK's `javac`. An App Bundle (`--aab`) takes them too.
 
+**From Maven, shrunk (0.99.1).** `--maven:com.google.android.gms:play-services-cast-framework:22.1.0`
+(repeatable) fetches the library and what it needs from Google's Maven and Maven Central -- the
+POMs read, a library two ask for in two versions taken at the newer, as Gradle takes it -- into a
+cache (`$RETRO_MAVEN_CACHE`, else the user's cache folder) and puts each in as `--aar` does;
+`$RETRO_MAVEN_REPOS` names other repositories instead (space separated, `file://` ones too).
+`--shrink` runs the libraries' classes through R8 (`$RETRO_R8_JAR`, `r8` on the PATH, or the
+SDK's command-line tools): what nothing uses is left out, the libraries' own `proguard.txt`
+rules and aapt2's kept; `--keep-rules:FILE` adds yours, for the classes your Java reaches. The
+manifest merger takes the app's `tools:replace`, `tools:remove` and `tools:node`, and fills a
+library's `${applicationId}` and those you give with `--placeholder:key=value`.
+
 A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
 and faster code for a minute more of building; `--no-lto` leaves it out.
 
@@ -1239,6 +1250,10 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL |
 | `RETRO_GPU_KEEP=0` | the GPU keeps no pictures between frames (to compare) |
 | `RETRO_VULKAN=0` | Vulkan left out: numbers on the GPU (`retroui/gpucompute`) the OpenGL ES way, or the CPU (0.99) |
+| `RETRO_VULKAN_STAGED=1` | Vulkan's numbers sent through a staging buffer to the device's own memory on any device, as on a graphics card (tests, 0.99.1) |
+| `RETRO_GPU_FRAMES=1` / `vulkan` / `d3d11` / `metal` | the CPU's frame shown through the GPU's API (`retroui/gpuframes` imported, 0.99.1) |
+| `RETRO_GLES2=1` | an OpenGL ES 3 context's shaders compiled as GLSL ES 1.00, as before 0.99.1 |
+| `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
 | `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame) |
 | `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots) |

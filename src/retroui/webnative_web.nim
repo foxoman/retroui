@@ -16,8 +16,10 @@ proc rwWebNav(key: cstring; what: cint) {.importc: "rw_web_nav", cdecl.}
 proc rwWebRun(key, js: cstring) {.importc: "rw_web_run", cdecl.}
 proc rwWebAllow(key, hosts: cstring) {.importc: "rw_web_allow", cdecl.}
 proc rwWebState(key: cstring; buf: pointer; cap: cint): cint {.importc: "rw_web_state", cdecl.}
+proc rwWebFocus(key: cstring) {.importc: "rw_web_focus", cdecl.}
 
 var webPermits: Table[string, set[WebPermission]]
+var webAutoplays: seq[string]
 
 proc webNativeAvailable*(): bool = true
   ## Whether the system has a browser engine the kit can show pages in (a
@@ -27,6 +29,7 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
   ## The page `key` placed at `r` (window pixels), showing `url`.
   var allow = 0
   for p in webPermits.getOrDefault(key): allow = allow or (1 shl ord(p))
+  if key in webAutoplays: allow = allow or 32
   rwWebShow(cstring(key), cstring(url), cint(r.x), cint(r.y), cint(r.w), cint(r.h),
             cdouble(zoom), cint(allow))
 
@@ -49,6 +52,17 @@ proc webNativeAppUrl*(path: string): string =
   ## The address of the file `path` of the app's own web part (`app/` beside
   ## the program).
   "app/" & path.strip(chars = {'/'})
+proc webNativeMute*(key: string; on: bool): bool = false
+  ## (a browser has no mute of a frame: the page's script does what it can)
+proc webNativeAutoplay*(key: string; on: bool) =
+  ## Its video and sound without a tap first (its iframe's `allow`: the browser's own rule may
+  ## still ask for one).
+  if on and key notin webAutoplays: webAutoplays.add key
+  elif not on:
+    let k = webAutoplays.find(key)
+    if k >= 0: webAutoplays.del k
+proc webNativeFocus*(key: string) = rwWebFocus(cstring(key))
+  ## The keyboard to the page.
 proc webNativeShutdown*() = discard
 proc webNativeClearData*() = discard
 proc webNativeSuspend*(key: string) = discard

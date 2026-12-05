@@ -16,6 +16,7 @@
 import std/[locks, math, hashes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
+import simdkit
 when (defined(linux) and not androidApp) or defined(macosx) or defined(ios):
   import std/dynlib       # (PulseAudio or ALSA; AudioToolbox)
 when compileOption("threads"):
@@ -295,7 +296,16 @@ proc mixInto(dst: ptr UncheckedArray[int16]; n: int) {.gcsafe.} =
           if not ended:
             let ch = p.channels
             let g = v.vol * masterVol / 32768'f32
-            for f in 0 ..< frames:
+            var f0 = 0
+            when kitSimd:
+              # (0.99.1: a sound at the output's rate, from a whole sample -- most of them --
+              # added four at a time, the same sums; the rest as before)
+              if v.step == 1.0 and v.pos == floor(v.pos) and int(v.pos) < p.frames:
+                let run = min(frames, p.frames - int(v.pos))
+                mixAdd(addr acc[0], addr p.data[int(v.pos) * ch], run, g, cint(ord(ch == 1)))
+                v.pos += float64(run)
+                f0 = run
+            for f in f0 ..< frames:
               var i = int(v.pos)
               if i >= p.frames:
                 if v.loop:
@@ -319,12 +329,14 @@ proc mixInto(dst: ptr UncheckedArray[int16]; n: int) {.gcsafe.} =
             release(voices[k].pcm)
             voices.delete(k)
           else: inc k
-    for i in 0 ..< frames * OutChannels:
-      var x = acc[i]
-      # softly above full scale, instead of clipping hard
-      if x > 0.75'f32: x = 0.75'f32 + 0.25'f32 * tanh((x - 0.75'f32) * 4)
-      elif x < -0.75'f32: x = -0.75'f32 - 0.25'f32 * tanh((-x - 0.75'f32) * 4)
-      dst[done + i] = int16(clamp(x * 32767, -32768, 32767))
+    when kitSimd: mixOut(addr dst[done], addr acc[0], frames * OutChannels)   # (0.99.1)
+    else:
+      for i in 0 ..< frames * OutChannels:
+        var x = acc[i]
+        # softly above full scale, instead of clipping hard
+        if x > 0.75'f32: x = 0.75'f32 + 0.25'f32 * tanh((x - 0.75'f32) * 4)
+        elif x < -0.75'f32: x = -0.75'f32 - 0.25'f32 * tanh((-x - 0.75'f32) * 4)
+        dst[done + i] = int16(clamp(x * 32767, -32768, 32767))
     done += frames * OutChannels
   for i in done ..< n: dst[i] = 0
 

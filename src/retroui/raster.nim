@@ -10,6 +10,7 @@
 ## ```
 
 import std/math
+import simdkit
 
 type Raster* = object
   ## A canvas outlines are drawn into (`newRaster`), to measure how much of
@@ -104,23 +105,22 @@ proc quad*(r: var Raster; x0, y0, cx, cy, x1, y1: float32) =
 {.pop.}
 
 
-proc coverage*(r: Raster): seq[uint8] =
-  ## How much of each pixel the outlines cover, 0..255, row by row.
-  result = newSeq[uint8](r.w * r.h)
-  var acc = 0'f32
-  for i in 0 ..< r.w * r.h:
-    acc += r.acc[i]
-    result[i] = uint8(min(1'f32, abs(acc)) * 255 + 0.5)
-
-
 proc coverageInto*(r: Raster; dst: var seq[uint8]) =
   ## `coverage`, written into `dst` (made `w` x `h` long; its memory kept:
   ## for many shapes one after another).
   dst.setLen(r.w * r.h)
-  var acc = 0'f32
-  for i in 0 ..< r.w * r.h:
-    acc += r.acc[i]
-    dst[i] = uint8(min(1'f32, abs(acc)) * 255 + 0.5)
+  when kitSimd:
+    # (0.99.1: four at a time, the running sum in order -- the same bytes)
+    if r.w * r.h > 0: coverageRow(addr dst[0], unsafeAddr r.acc[0], r.w * r.h)
+  else:
+    var acc = 0'f32
+    for i in 0 ..< r.w * r.h:
+      acc += r.acc[i]
+      dst[i] = uint8(min(1'f32, abs(acc)) * 255 + 0.5)
+
+proc coverage*(r: Raster): seq[uint8] =
+  ## How much of each pixel the outlines cover, 0..255, row by row.
+  r.coverageInto(result)
 
 proc reset*(r: var Raster; w, h: int) =
   ## `w` x `h` and empty again, as `newRaster` makes it, keeping the memory

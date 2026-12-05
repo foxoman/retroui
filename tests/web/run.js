@@ -153,6 +153,12 @@ const { chromium } = require("playwright");
     });
     if (diff === 0) console.log("PASS the canvas shows the frame the app drew");
     else { console.log("FAIL the canvas and the frame differ: " + diff); failures++; }
+    if (/[?&]offscreen=1/.test(url)) {
+      // (0.99.1) asked for: the frame put by a worker of its own, through an OffscreenCanvas
+      const off = await page.evaluate(() => !!document.getElementById("retro").retro.driver.presenter);
+      if (off) console.log("PASS the frame put by a worker of its own (OffscreenCanvas)");
+      else { console.log("FAIL no OffscreenCanvas worker, though asked for"); failures++; }
+    }
     // a file written stays after a reload (IndexedDB)
     await page.waitForTimeout(800);
     lines.length = 0;

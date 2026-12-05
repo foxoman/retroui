@@ -30,8 +30,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-when defined(android): import std/strutils
 import uirelays/[target, screen, services]
+when androidApp: import std/strutils
 when androidApp: from uirelays/input import getTicks
 import core, gfx
 

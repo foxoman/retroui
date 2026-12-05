@@ -698,6 +698,8 @@ module retroui/canvas2d
   type ImageData fields: width height data
   type Path2D
   type TextMetrics fields: width actualBoundingBoxLeft actualBoundingBoxRight actualBoundingBoxAscent actualBoundingBoxDescent fontBoundingBoxAscent fontBoundingBoxDescent
+  var canvasGpuFrames
+  var canvasOnGpu
 
 module retroui/capture
   proc cameraCaps(key = ""): CameraCaps
@@ -1180,6 +1182,8 @@ module retroui/core
   proc trn(n: int; one: string; many: string): string
   proc uiLanguageCode(): string
   proc uiScale(): int
+  proc underFocus(key: string)
+  proc underHasKeys(): string
   proc underView(key: string; r: Rect)
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
@@ -1250,6 +1254,7 @@ module retroui/core
   var agentMarksLast
   var appIdent
   var appNavBars
+  var arrowFocus
   var autoFocus
   var beginFrameHooks
   var busyPicture
@@ -1294,9 +1299,11 @@ module retroui/core
   var themeFade
   var touchFeel
   var trustedSchemes
+  var tvSafe
   var ui
   var uiLook
   var underForward
+  var underForward2
   var userFrameChoice
   var wakeFloorMs
   var wakeRect
@@ -1310,6 +1317,14 @@ module retroui/cr3
   proc crxHeader(data: string; at: int; len: int): CrxHeader
   proc decodeCrx(data: string; h: CrxHeader; at: int; size: int): seq[uint16]
   type CrxHeader fields: version width height tileW tileH nBits nPlanes cfaLayout encType levels mdatHdrSize medianBits
+
+module retroui/d3d11frames
+  proc d3d11FramePresent(px: ptr UncheckedArray[uint32]; w: int; h: int; rows: openArray[tuple[y0, y1: int]]; whole: bool): bool
+  proc d3d11Frames(hwnd: pointer; w: int; h: int): bool
+  proc d3d11FramesError(): string
+  proc d3d11FramesOff()
+  proc d3d11FramesOn(): bool
+  proc d3d11FramesShown(): int
 
 module retroui/dastkhat
   const DastkhatFamily
@@ -1437,6 +1452,7 @@ module retroui/device
   proc dragToApps(paths: openArray[string]; text = ""): bool
   proc droppedFromApps(): AppDrop
   proc inPictureInPicture(): bool
+  proc isTv(): bool
   proc motion(): Motion
   proc pictureInPicture(aspectW = 0; aspectH = 0): bool
   proc pipChanged(): bool
@@ -1612,6 +1628,19 @@ module retroui/domains
   proc skeleton(s: string): string
   proc toAsciiHost(host: string): string
   proc toUnicodeHost(host: string): string
+
+module retroui/downloads
+  proc add(d: Downloads; url: string; dest: string; title = ""; id = ""; size = -1'i64): string
+  proc openDownloads(name = "downloads"; unmeteredOnly = false; most = 2; showProgress = true): Downloads
+  proc pause(d: Downloads; id: string)
+  proc progressOf(it: DownloadItem): float
+  proc remove(d: Downloads; id: string; deleteFile = false)
+  proc resume(d: Downloads; id: string)
+  proc tick(d: Downloads)
+  proc waitingForWifi(d: Downloads): bool
+  type DownloadItem fields: id url dest title state size error
+  type DownloadState enum: dsWaiting dsRunning dsPaused dsDone dsFailed
+  type Downloads fields: items unmeteredOnly most showProgress
 
 module retroui/drive
   proc driveAsk(command: string; done: proc (answer: string) {.closure.})
@@ -2311,6 +2340,7 @@ module retroui/gfx
   proc gpuInkImage(key: uint64; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; clear = true): bool
   proc gpuMaxTextureSize(): int
   proc gpuMode(): GpuMode
+  proc gpuShaders(): string
   proc gpuShowTexture(key: uint64; tex: GLuint; w: int; h: int)
   proc gpuSnapshot(): seq[uint32]
   proc gpuStampDabs(pre: openArray[uint32]; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; erase = false): seq[uint32]
@@ -2356,6 +2386,7 @@ module retroui/gfx
   proc popClip()
   proc popLayer()
   proc present(devW: int; devH: int; force: bool): bool
+  proc presentWait()
   proc pushClip(r: Rect)
   proc pushLayer(n: int)
   proc readScreenPixel(x: int; y: int)
@@ -2433,6 +2464,7 @@ module retroui/gfx
   var FontH
   var appStarted
   var defaultUiFont
+  var framePresenter
   var frameShown
   var glyphCacheBudget
   var gpuGuardPath
@@ -2440,6 +2472,8 @@ module retroui/gfx
   var headlessFrames
   var loadSystemFont
   var mirrorW
+  var presFrames
+  var presentThreadOn
   var pxScale
   var scrollMoves
   var scrollMovesAlways
@@ -2557,7 +2591,7 @@ module retroui/glapi
   type GLint
   type GLsizei
   type GLuint
-  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync
+  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer
 
 module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
@@ -2597,10 +2631,20 @@ module retroui/gpucompute
   proc computeReady(): bool
   proc computeRenderer(): string
   proc computeSoftware(): bool
-  proc gpuMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int): seq[float32]
+  proc gpuConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
+  proc gpuMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
+  proc gpuSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   var computeNoFloats
   var computeOff
   var computeVulkan
+
+module retroui/gpuframes
+  proc framesShownWith(): FrameApi
+  proc gpuFramesError(): string
+  proc gpuFramesShown(): int
+  proc showFramesTheDriversWay()
+  proc showFramesWithGpu(api = faAuto)
+  type FrameApi enum: faAuto faVulkan faDirect3D11 faMetal
 
 module retroui/hangwatch
   const HangWatched
@@ -2752,6 +2796,7 @@ module retroui/htmlview
   proc webClearData()
   proc webClose(key = "")
   proc webEmit(key: string; event: string; value: JsonNode = newJNull())
+  proc webFocus(key: string)
   proc webGoBack(key = ""): bool
   proc webGoForward(key = ""): bool
   proc webHandle(name: string; handler: WebHandler)
@@ -3171,6 +3216,25 @@ module retroui/layouttemplates
 
 module retroui/lineicons
   const lineTwins
+
+module retroui/lists
+  iterator m3uEntries(text: openArray[char]): M3uEntry
+  iterator xmltvChannels(text: openArray[char]): XmltvChannel
+  iterator xmltvProgrammes(text: openArray[char]): XmltvProgramme
+  proc feed(r: LineReader; data: openArray[char]): bool
+  proc feed(r: XmltvReader; data: openArray[char]): bool
+  proc finish(r: LineReader)
+  proc lineChunks(onLine: proc (line: string): bool {.gcsafe.}): LineReader
+  proc m3uChunks(onEntry: proc (e: M3uEntry): bool {.gcsafe.}): LineReader
+  proc m3uLine(p: var M3uParser; line: string; entry: var M3uEntry): bool
+  proc xmltvChunks(onProgramme: proc (p: XmltvProgramme): bool {.gcsafe.}; onChannel: proc (c: XmltvChannel): bool {.gcsafe.} = nil): XmltvReader
+  proc xmltvTime(s: string): int64
+  type LineReader fields: chunks
+  type M3uEntry fields: name url group logo id duration attrs
+  type M3uParser
+  type XmltvChannel fields: id name icon
+  type XmltvProgramme fields: channel start stop title subTitle desc category icon episode
+  type XmltvReader fields: chunks
 
 module retroui/liveeffects
   const CornerShapes
@@ -6228,6 +6292,7 @@ module retroui/picture
   proc picture(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false; ratio = 0.0): Rect
   proc picturesDecoded(): int
   type PictureFit enum: pfCover pfContain
+  var compactPictures
   var pictureBudget
 
 module retroui/pixelicons
@@ -7061,6 +7126,7 @@ module retroui/shelves
   proc backdropHeader(b: Bitmap; height: int; drift = 3; tint = Color()): Rect
   proc bigNumeral(r: Rect; n: int)
   proc logoShelf(items: openArray[ShelfItem]; key: string; size = 0): int
+  proc posterRow(title: string; pictures: openArray[(string, Bitmap)]; key: string; shape = ssPoster): int
   proc posterShelf(title: string; count: int; item: proc (i: int): ShelfItem; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3; wantPicture: proc (i: int) = nil): ShelfHit
   proc posterShelf(title: string; items: openArray[ShelfItem]; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0): ShelfHit
   proc shelfHeading(title: string; seeAll = false): bool
@@ -7110,8 +7176,10 @@ module retroui/simdkit
   proc bilerpRow(o: ptr uint32; r0: ptr uint32; r1: ptr uint32; xs3: ptr int32; n: int; ty: uint32)
   proc blendConstRow(fp: ptr uint32; n: int; col: uint32; a: uint32)
   proc blendMaskRow(fp: ptr uint32; m: ptr uint8; n: int; col: uint32; lut: ptr uint8)
+  proc chromaRow(u: ptr uint8; v: ptr uint8; r0: ptr uint32; r1: ptr uint32; n: int; ur: int32; ug: int32; ub: int32; vr: int32; vg: int32; vb: int32)
   proc clampFullPx(a: uint32; b: uint32; c: uint32): uint32
   proc clampHalfPx(a: uint32; b: uint32; c: uint32): uint32
+  proc coverageRow(o: ptr uint8; a: ptr float32; n: int)
   proc fancyRow(o: ptr uint8; near: ptr uint8; far: ptr uint8; vw: int; w: int; vs: cint)
   proc fill32(d: ptr uint32; n: int; c: uint32)
   proc firstAlpha(p: ptr uint32; n: int): int
@@ -7121,11 +7189,14 @@ module retroui/simdkit
   proc kitHasAvx2(): cint
   proc lastAlpha(p: ptr uint32; n: int): int
   proc lumaRow(o: ptr uint8; px: ptr uint32; n: int; cr: int32; cg: int32; cb: int32)
+  proc mixAdd(acc: ptr float32; s: ptr int16; frames: int; g: float32; mono: cint)
+  proc mixOut(dst: ptr int16; acc: ptr float32; n: int)
   proc overConstPm(d: ptr uint32; n: int; s: uint32)
   proc overRow(fp: ptr uint32; sp: ptr uint32; n: int)
   proc pngFilterRow(o: ptr uint8; cp: ptr uint8; up: ptr uint8; n: int; ch: cint; kind: cint)
   proc pngFilterSums(cp: ptr uint8; up: ptr uint8; n: int; ch: cint; sums: ptr int64)
   proc selectPredPx(t: uint32; l: uint32; tl: uint32): uint32
+  proc triRow(px: ptr uint32; z: ptr float32; n: int; t: ptr float32; flat: uint32; smooth: cint; rgb: uint32)
   proc uncrossRow(px: ptr uint32; n: int; m: uint32)
   proc unpremulRow(d: ptr uint32; s: ptr uint32; n: int)
   proc vp8Filter(p: ptr uint8; i: int; s: int; along: int; n: int; thresh: int; ithresh: int; hevT: int; mode: int)
@@ -8178,7 +8249,7 @@ module retroui/uirelays/screen
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch
   type SurfaceRelays fields: lockSurface presentSurface
   type TextExtent fields: w h
-  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank setWindowTitle setTransparent setAbove
+  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove nativeWindow
   type WindowsRelays fields: openWindow closeWindow setTitle layout target toFront framed
   var drawRelays
   var fontRelays
@@ -8446,15 +8517,29 @@ module retroui/vision
   type TextLine fields: text corners score
 
 module retroui/vulkan
+  proc vulkanConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
   proc vulkanDevice(): string
   proc vulkanError(): string
-  proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int): seq[float32]
+  proc vulkanFramePresent(px: ptr UncheckedArray[uint32]; w: int; h: int; rows: openArray[tuple[y0, y1: int]]; whole: bool): bool
+  proc vulkanFrames(kind: string; a: pointer; b: pointer): bool
+  proc vulkanFramesError(): string
+  proc vulkanFramesOff()
+  proc vulkanFramesOn(): bool
+  proc vulkanFramesShown(): int
+  proc vulkanKeptBytes(): int
+  proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
   proc vulkanReady(): bool
+  proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
+  var keptBudget
 
 module retroui/vulkanspv
+  const convSource
+  const convSpv
   const matmulSource
   const matmulSpv
+  const softmaxSource
+  const softmaxSpv
 
 module retroui/webbind
   const FromOpts
@@ -8466,6 +8551,7 @@ module retroui/webbind
   proc webClientTs(): string
 
 module retroui/webnative
+  const frameMuteListener
   proc allowedBy(hosts: openArray[string]; url: string): bool
   proc contentRules(hosts: openArray[string]; patterns: openArray[string]; spared: openArray[string] = []): string
   proc fileUrl(path: string): string
@@ -8475,11 +8561,14 @@ module retroui/webnative
   proc webNativeAllow(key: string; hosts: seq[string])
   proc webNativeAppFolder(folder: string)
   proc webNativeAppUrl(path: string): string
+  proc webNativeAutoplay(key: string; on: bool)
   proc webNativeAvailable(): bool
   proc webNativeBlock(hosts: openArray[string]; patterns: openArray[string]; spared: openArray[string] = [])
   proc webNativeClearData()
   proc webNativeClose(key: string)
+  proc webNativeFocus(key: string)
   proc webNativeHide(key: string)
+  proc webNativeMute(key: string; on: bool): bool
   proc webNativeNav(key: string; what: WebNav)
   proc webNativePermit(key: string; allowed: set[WebPermission])
   proc webNativeRun(key: string; js: string)

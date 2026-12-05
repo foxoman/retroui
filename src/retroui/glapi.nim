@@ -252,6 +252,8 @@ type
       ## `glClientWaitSync`
     deleteSync*: proc (sync: pointer) {.cdecl, gcsafe.}
       ## `glDeleteSync`
+    invalidateFramebuffer*: proc (target: GLenum; n: GLsizei; attachments: ptr GLenum) {.cdecl, gcsafe.}
+      ## `glInvalidateFramebuffer` (OpenGL ES 3, 0.99.1)
 
 proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.}; es: bool): bool =
   ## Every function from `getProc` (the driver's) into `t`; `es`: the driver
@@ -337,5 +339,6 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   opt(fenceSync, "glFenceSync")
   opt(clientWaitSync, "glClientWaitSync")
   opt(deleteSync, "glDeleteSync")
+  opt(invalidateFramebuffer, "glInvalidateFramebuffer")
   t.ok = not missing
   t.ok

@@ -148,6 +148,15 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
   let r = place(0, h0 + ws.aux * lh + (if ws.aux > 0: dp(5) else: 0), fill = true)
   let hi = max(0, total - r.w)
   var x = clamp(ws.scrollX, 0, hi)
+  let focusHere = ui.focus >= id + 7 and ui.focus < id + 7 + Id(count)
+  if not onScreen(r) and not focusHere:
+    # (0.99.1: scrolled out of sight -- nothing asked for, nothing drawn; within a screen of the
+    # page's edge, the pictures that will show first are wanted already)
+    let cl = clipRect()
+    if wantPicture != nil and r.y < cl.y + cl.h + cl.h and r.y + r.h > cl.y - cl.h:
+      let firstI = x div (cw + gap)
+      for i in firstI .. min(count - 1, (x + r.w) div (cw + gap) + ahead): wantPicture(i)
+    return
   if hi > 0:
     scrollPan(id, x, hi, r, sideways = true)
     if hover(r) and canInput() and (ui.wheelX != 0 or (ui.wheel != 0 and ShiftPressed in ui.mods)):
@@ -219,6 +228,16 @@ proc posterShelf*(title: string; items: openArray[ShelfItem]; key: string; shape
   for i in 0 ..< n: copy[i] = items[i]
   posterShelf(title, n, proc (i: int): ShelfItem = copy[i], key, shape, numbered, seeAll, width)
 
+proc posterRow*(title: string; pictures: openArray[(string, Bitmap)]; key: string;
+                shape = ssPoster): int =
+  ## The simplest shelf (0.99.1): `title` over pictures and their names -- the one tapped (-1
+  ## none). `posterShelf` for the rest (only what shows asked for, progress, held, See All).
+  let n = pictures.len
+  var copy = newSeq[(string, Bitmap)](n)
+  for i in 0 ..< n: copy[i] = pictures[i]
+  posterShelf(title, n, proc (i: int): ShelfItem = ShelfItem(title: copy[i][0], picture: copy[i][1]),
+              key, shape).hit
+
 proc logoShelf*(items: openArray[ShelfItem]; key: string; size = 0): int =
   ## A row of round logos, their names under them -- as many as fit: channels, people. The one
   ## tapped (-1 none). `size`: a logo's width (0: 62 points).
@@ -230,6 +249,7 @@ proc logoShelf*(items: openArray[ShelfItem]; key: string; size = 0): int =
   let st = style(size = 0.85)
   let r = place(0, d + lineHeight(st) + dp(14), fill = true)
   let base = idOf("logos:" & key)
+  if not onScreen(r) and not (ui.focus > base and ui.focus <= base + Id(n)): return   # (out of sight)
   for i in 0 ..< n:
     let it = items[i]
     let x0 = i * (d + gap)

@@ -1333,36 +1333,51 @@ proc iconText(x, y: int; s: string; c: Color; st: TextStyle) =
       text(cx, y, seg, c, st)
       cx += textWidth(seg, st)
 
-proc text*(x, y: int; s: string; c: Color; st: TextStyle) =
-  ## Draw `s` in style `st`, the top-left corner of its line at `x`, `y`.
-  if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
-  if s.len == 0: return
+const OutlineShift = 10
+  ## (a vector text command's flags from bit 10: its outline's width, logical pixels -- 0.99.1)
+
+proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool =
+  ## (`text`; `outline` > 0: its letters' outline that many logical pixels thick, drawn as one --
+  ## false when `s` is not the kit's own vector text: the caller draws it another way)
+  if c.a == 1: return true                 # (withAlpha(c, 0): nothing, 0.99)
+  if s.len == 0: return true
   if hasPixIcons(s):
+    if outline > 0: return false
     iconText(x, y, s, c, st)
-    return
+    return true
   let h = lineHeight(st)
   # (a line above or below the clip draws nothing: not measured, not kept --
   # the rows of a long page out of view)
-  if y >= curClip.y + curClip.h or y + h <= curClip.y: return
+  if y - outline >= curClip.y + curClip.h or y + h + outline <= curClip.y: return true
   let w = textWidth(s, st)
-  if intersect(rect(x, y, w, h), curClip).w == 0: return
+  if intersect(rect(x - outline, y - outline, w + 2 * outline, h + 2 * outline), curClip).w == 0: return true
+  let kind = if plainAscii(s) or hasGlyphs(s, faceOf(st)): ckVText else: ckSysText
+  if outline > 0 and kind != ckVText: return false
   let a = arena.len
   arena.add s
-  let kind = if plainAscii(s) or hasGlyphs(s, faceOf(st)): ckVText else: ckSysText
-  add Cmd(kind: kind, color: pack(c), bold: st.bold, flags: flagsOf(st),
+  add Cmd(kind: kind, color: pack(c), bold: st.bold, flags: flagsOf(st) or uint16(outline shl OutlineShift),
           size: sizeOf(st), r: rect(x, y, w, h), clip: curClip,
           a: a.int32, b: s.len.int32)
   var th = 0xcbf29ce484222325'u64
   for ch in s: th = (th xor ord(ch).uint64) * 0x100000001B3'u64
-  mixLast(th)
+  mixLast(th + uint64(outline))
+  true
+
+proc text*(x, y: int; s: string; c: Color; st: TextStyle) =
+  ## Draw `s` in style `st`, the top-left corner of its line at `x`, `y`.
+  discard textWith(x, y, s, c, st)
 
 proc textOutlined*(x, y: int; s: string; fill, outline: Color; st: TextStyle; width = 1) =
   ## `s` in `fill` with an outline of `outline` round its letters, `width` logical pixels thick
   ## (0.99): a caption on a picture, a place's large numeral. Hollow letters: `fill` the color
   ## of what is under them; the outline alone: `withAlpha(fill, 0)`.
+  ##
+  ## 0.99.1: the outline drawn once -- each letter's grown from it in the glyph cache (round, up to
+  ## 15 pixels thick), on the GPU as on the CPU; text the kit does not draw itself (the system's,
+  ## with icons in it) is still drawn round its place.
   if s.len == 0: return
-  let w = max(1, width)
-  if outline.a != 1:
+  let w = clamp(width, 1, 15)
+  if outline.a != 1 and not textWith(x, y, s, outline, st, w):
     # (the letters drawn round their place, a pixel apart out to the outline's width: the
     # outline is their union)
     for dy in -w .. w:
@@ -2047,12 +2062,16 @@ proc smallCopyOf(b: Bitmap; r: Rect): Bitmap =
   if kept != nil: return kept[]
   if smallWanted.key == key and smallWanted.frame == drawCount - 1 and smallMadeAt != drawCount:
     smallMadeAt = drawCount
-    result = shrunk(b, dw, dh)
+    if b.format == bfArgb32: result = shrunk(b, dw, dh)
+    else:
+      # (a packed picture, 0.99.1: its small copy packed the same way -- made from it unpacked
+      # for the moment)
+      result = toFormat(shrunk(toFormat(b, bfArgb32), dw, dh), b.format, b.ink)
     discard smallCopies.put(key, result)
-    smallBytes += int64(dw * dh * 4)
+    smallBytes += int64(bitmapBytes(result))
     while smallBytes > smallCopyBudget and smallCopies.len > 1:
       let (_, old) = smallCopies.popOldest()
-      smallBytes -= int64(old.px.len * 4)
+      smallBytes -= int64(bitmapBytes(old))
     return
   if smallWanted.frame != drawCount: smallWanted = (key, drawCount)
 
@@ -2063,8 +2082,7 @@ proc drawBitmap*(r: Rect; b: Bitmap) =
   ## from a copy made at that size (`smallCopyBudget`).
   if not b.pixelsReady or r.w <= 0 or r.h <= 0 or intersect(r, curClip).w == 0: return
   if b.stamp == 0: changed(b)
-  # shortcut: a packed picture (bfRgb565, bfAlpha8) is drawn small from itself -- no small copy
-  let small = if b.format == bfArgb32: smallCopyOf(b, r) else: nil
+  let small = smallCopyOf(b, r)
   if small != nil:
     frameBitmaps.add small
     add Cmd(kind: ckBitmap, r: r, clip: curClip, a: int32(frameBitmaps.high))
@@ -2089,6 +2107,25 @@ proc drawBitmapCover*(r: Rect; b: Bitmap) =
   drawBitmap(rect(r.x + (r.w - w) div 2, r.y + (r.h - h) div 2, w, h), b)
   popClip()
 
+var unpackedViews: seq[tuple[pic: Bitmap; stamp: uint64; view: Bitmap; used: int]]
+  ## (packed pictures drawn turned or in parts: unpacked while they are, the last four)
+
+proc unpackedView(b: Bitmap): Bitmap =
+  ## (a packed picture as 0xAARRGGBB, for the turned and part-drawing rasters; made once while it
+  ## is drawn so -- the four used last kept)
+  for e in unpackedViews.mitems:
+    if e.pic == b and e.stamp == b.stamp:
+      e.used = drawCount
+      return e.view
+  result = toFormat(b, bfArgb32)
+  changed(result)
+  if unpackedViews.len >= 4:
+    var oldest = 0
+    for i, e in unpackedViews:
+      if e.used < unpackedViews[oldest].used: oldest = i
+    unpackedViews.del oldest
+  unpackedViews.add (b, b.stamp, result, drawCount)
+
 proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alpha = 255;
                      smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32) =
   ## The part `src` of `b` (its pixels) drawn `w` x `h` logical pixels with its middle at `cx`,
@@ -2096,7 +2133,11 @@ proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alp
   ## down (`flipY`), its colors times `tint`'s (white: as they are): a sprite of a sheet
   ## (`retroui/game`). Each pixel the part's nearest unless `smooth`; not turned, at a whole
   ## pixel, rows of it are mixed in four or eight pixels at a time. Parts of the same picture,
-  ## one after another, are one draw for the GPU (0.97).
+  ## one after another, are one draw for the GPU (0.97). A packed picture (bfRgb565, bfAlpha8) is
+  ## unpacked while it is drawn so (0.99.1).
+  if b != nil and b.format != bfArgb32 and b.pixelsReady and b.stamp != 0:
+    drawBitmapPart(unpackedView(b), src, cx, cy, w, h, angle, alpha, smooth, flipX, flipY, tint)
+    return
   if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or w <= 0 or h <= 0 or
      alpha <= 0: return
   let sr = intersect(src, rect(0, 0, b.w, b.h))
@@ -2171,7 +2212,7 @@ proc roundCut(b: Bitmap; side: int): Bitmap =
       if cover <= 0: continue
       let sx = clamp(ox + int((float(x) + 0.5) * k), 0, b.w - 1)
       let sy = clamp(oy + int((float(y) + 0.5) * k), 0, b.h - 1)
-      let q = b.px[sy * b.w + sx]
+      let q = if b.format == bfArgb32: b.px[sy * b.w + sx] else: b.pixelOf(sx, sy)
       let a = uint32(float(if b.opaque: 255'u32 else: q shr 24) * cover + 0.5)
       result.px[y * side + x] = (a shl 24) or (q and 0xFFFFFF'u32)
   result.opaque = false
@@ -2190,7 +2231,7 @@ proc drawBitmapRound*(b: Bitmap; cx, cy, r: float; angle = 0.0; alpha = 255; smo
   ## `b` as a disc of radius `r` logical pixels round `cx`, `cy` -- its middle filling it, the
   ## edge soft --, turned `angle` radians: a record's label, an artwork that spins, a round
   ## avatar. The disc is cut once for the picture and its size, then only drawn (0.87).
-  if b == nil or b.w <= 0 or b.h <= 0 or r <= 0: return
+  if not b.pixelsReady or r <= 0: return
   if b.stamp == 0: changed(b)
   let side = max(2, int(ceil(2 * r * float(max(1, pxScale)))))
   drawBitmapTurned(roundCut(b, side), cx, cy, 2 * r, 2 * r, angle, alpha, smooth)
@@ -2591,15 +2632,34 @@ proc subpixelNow*(): bool {.inline.} = subpixelSel and pxScale == 1 and not tran
   ## Text drawn in the color strips at this moment (asked for, and the
   ## screen's pixels are not small).
 
-proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int): int32 =
+proc grown(m: Mask; r: int): Mask =
+  ## (0.99.1: a glyph's coverage spread `r` device pixels every way -- round, each pixel the
+  ## most the glyph has within `r` of it: its outline's, drawn under the glyph, kept in the
+  ## glyph cache as the glyph is)
+  result = Mask(w: m.w + 2 * r, h: m.h + 2 * r, left: m.left - r, top: m.top - r)
+  result.a = newSeq[uint8](result.w * result.h)
+  if m.w <= 0 or m.h <= 0: return
+  for dy in -r .. r:
+    let hw = int(sqrt(float(r * r + r - dy * dy)))
+    for sy in 0 ..< m.h:
+      let ty = sy + dy + r
+      let row = ty * result.w
+      for sx in 0 ..< m.w:
+        let v = m.a[sy * m.w + sx]
+        if v == 0: continue
+        for tx in sx + r - hw .. sx + r + hw:
+          if result.a[row + tx] < v: result.a[row + tx] = v
+
+proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int32 =
   ## The rendered glyph, from a cache where each glyph has two places (two
   ## array look-ups): its slot, or (when glyphs of this frame hold both) a
   ## copy of its own in `frameMasks` (-1, -2...). Not on worker threads.
-  let sq = uint64(round(size * 4))
-  let lcd = subpixelNow() and size <= 64
+  ## `grow` (0.99.1): its outline's, that many device pixels round it.
+  let sq = min(uint64(round(size * 4)), (1'u64 shl 17) - 1)
+  let lcd = subpixelNow() and size <= 64 and grow == 0
   let key = (uint64(gid) or (uint64(ord(f)) shl 16) or (uint64(phase) shl 24) or
-             (uint64(ord(lcd)) shl 26) or
-             (sq shl 27) or ((fontGen and 0x3FF) shl 50)) + 1
+             (uint64(ord(lcd)) shl 26) or (sq shl 27) or (uint64(min(grow, 63)) shl 44) or
+             ((fontGen and 0x3FF) shl 50)) + 1
   let s1 = int(((key * 0x9E3779B97F4A7C15'u64) shr 50) and (MaskSlots - 1))
   let s2 = int(((key * 0xC2B2AE3D27D4EB4F'u64) shr 50) and (MaskSlots - 1))
   if maskKeys[s1] == key:
@@ -2608,7 +2668,8 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int): int32 =
   if maskKeys[s2] == key:
     slotFrame[s2] = frameNo
     return int32(s2)
-  let m = renderGlyph(f, int(gid), size, float32(phase) / 4, lcd)
+  let m = if grow > 0: grown(renderGlyph(f, int(gid), size, float32(phase) / 4, false), min(grow, 63))
+          else: renderGlyph(f, int(gid), size, float32(phase) / 4, lcd)
   if profOn: profCount("CPU glyphs rendered", 1)
   # (its place: the one this frame does not use, the longer unused of the two -- a glyph
   # drawn frame after frame keeps its place)
@@ -2650,6 +2711,7 @@ proc prepVText(c: var Cmd) =
                                          ascentFactor(mf, true) * emDev))
   let x0 = float32(c.r.x * pxScale)
   let a = prepGlyphs.len
+  let grow = int((c.flags shr OutlineShift) and 0xF) * pxScale
   template one(g: PGlyph; gxAt: float32) =
     let gx = gxAt
     var ix = int(floor(gx))
@@ -2657,7 +2719,7 @@ proc prepVText(c: var Cmd) =
     if ph == 4:
       inc ix
       ph = 0
-    let k = prepMask(g.face, g.gid, emDev, ph)
+    let k = prepMask(g.face, g.gid, emDev, ph, grow)
     let m = maskAt(k)
     if m.w > 0:
       let my = base - int(round(g.y * emDev)) + m.top
@@ -2690,7 +2752,7 @@ proc blitVText(c: Cmd) =
     let m = maskAt(g.slot)
     if m.lcd: blendLcd(m[], int(g.x), int(g.y), c.color, clip, lut)
     else: blendMask(m[], int(g.x), int(g.y), c.color, clip, lut)
-  if st.underline or st.strike:
+  if (st.underline or st.strike) and (c.flags shr OutlineShift) == 0:
     let emDev = sp.emDev
     let base = int(sp.base)
     let t = max(1, int(round(emDev / 14)))
@@ -3564,7 +3626,7 @@ proc cmdBox(c: Cmd): Rect =
   of ckPixIcon:
     intersect(rect(c.r.x - 2, c.r.y - c.r.h div 2, c.r.w + 4, c.r.h * 2), c.clip)
   of ckVText, ckSysText:
-    let m = c.r.h div 2 + 2
+    let m = c.r.h div 2 + 2 + int(c.flags shr OutlineShift)
     intersect(rect(c.r.x - m, c.r.y - m, c.r.w + 2 * m, c.r.h + 2 * m), c.clip)
   of ckLine:
     intersect(rect(min(c.r.x, c.r.w), min(c.r.y, c.r.h), abs(c.r.w - c.r.x) + 1,
@@ -4083,6 +4145,86 @@ proc send(d: Rect) =
   let ok = if u == 1: blitRGBA(p, w, h, dst, fmt) else: drawRGBA(p, w, h, dst, fmt)
   if not ok: fallbackBlit(y0, y1)
 
+# ---- (0.99.1) the frame put on the screen by a thread of its own: a compositor thread ----------------
+#
+# Where the driver lets another thread put pictures (`presentAnyThread`: a framebuffer console,
+# whose memory is slow to write), the frame's changed parts are put by a thread of their own while
+# the program goes on with the next frame -- its events, its controls laid out, its drawing listed;
+# the next frame's pixels wait for the last to be put (`presentWait`). A frame with the system's own
+# text in it is put as before (the driver's text is the program's thread's).
+
+var presentThreadOn* = true
+  ## (0.99.1) The frame put by a thread of its own where the driver allows it; false: by the
+  ## program's thread, as before.
+
+var framePresenter*: proc (px: ptr UncheckedArray[uint32]; w, h: int;
+                           rows: openArray[tuple[y0, y1: int]]; whole: bool): bool {.nimcall, gcsafe.}
+  ## (0.99.1) The CPU's frame shown by a GPU's API instead of the driver (`retroui/gpuframes`):
+  ## its pixels (`w` x `h`), the rows that changed; false: it was not, the driver shows it. `px`
+  ## nil: the driver shows this frame (the system's own text in it). nil (the default): the
+  ## driver's way.
+var presentRows: seq[tuple[y0, y1: int]]
+
+proc presentWithApi(runs, more: openArray[Rect]): bool =
+  presentRows.setLen 0
+  for r in runs: presentRows.add (r.y, r.y + r.h)
+  for r in more: presentRows.add (r.y, r.y + r.h)
+  framePresenter(fbMem, fbW, fbH, presentRows, false)
+
+when compileOption("threads") and not defined(wasm):
+  import std/[locks, typedthreads]
+  var
+    presLock: Lock
+    presCond: Cond
+    presBusy: bool                 # (guarded by presLock)
+    presJob: seq[Rect]             # (written by the program's thread only while not busy)
+    presMade: bool
+    presThread: Thread[void]
+    presFrames*: int               # (frames put by the thread: tests)
+
+  proc presentLoop() {.thread.} =
+    while true:
+      acquire(presLock)
+      while not presBusy: wait(presCond, presLock)
+      release(presLock)
+      {.cast(gcsafe).}:
+        for r in presJob: send(r)
+        refresh()
+        inc presFrames
+      acquire(presLock)
+      presBusy = false
+      broadcast(presCond)
+      release(presLock)
+
+  proc presentWait*() =
+    ## (0.99.1) Waits for the last frame to be put on the screen by the compositor thread (at once
+    ## when there is none at work): before its pixels are drawn on again.
+    if not presMade: return
+    acquire(presLock)
+    while presBusy: wait(presCond, presLock)
+    release(presLock)
+
+  proc presentAsync(runs, more: openArray[Rect]): bool =
+    ## (the changed parts handed to the thread; false: not here)
+    if not presentThreadOn or not windowRelays.presentAnyThread: return false
+    if not presMade:
+      presMade = true
+      initLock(presLock)
+      initCond(presCond)
+      createThread(presThread, presentLoop)
+    presentWait()
+    presJob.setLen 0
+    presJob.add runs
+    presJob.add more
+    acquire(presLock)
+    presBusy = true
+    signal(presCond)
+    release(presLock)
+    true
+else:
+  proc presentWait*() = discard
+  proc presentAsync(runs, more: openArray[Rect]): bool = false
+
 proc forgetShown(dr: Rect) =
   ## The tiles under `dr` (device pixels) drawn again by the next frame.
   if tilesX == 0 or dr.w <= 0 or dr.h <= 0: return
@@ -4362,6 +4504,7 @@ proc overlayNow*(r: Rect; body: proc ()) =
   ## next frame draws those rows again.
   if (fbMem == nil and not gpuOn) or fbW <= 0 or fbH <= 0: return
   if not gpuOn and lentGone(): return
+  presentWait()
   var saved: array[MaxLayers, seq[Cmd]]
   for l in 0 ..< MaxLayers:
     saved[l] = move(layers[l])
@@ -4522,6 +4665,7 @@ proc present*(devW, devH: int; force: bool): bool =
   if not force and frameHash == shownHash and devW == fbW and devH == fbH and not screenPick.want and
      frameShown == shownBefore:
     return false
+  presentWait()                         # (the last frame put before this one is drawn: 0.99.1)
   var force = force
   if blurKept.len > 0: forgetBlurs()
   if devW != fbW or devH != fbH:
@@ -4562,7 +4706,7 @@ proc present*(devW, devH: int; force: bool): bool =
   # the window's own pixels when the driver lends them (nothing copied on
   # the way to the screen), else a buffer of our own
   let lent = if unitPx == 1 and surfaceRelays.lockSurface != nil and surfaceWanted and
-                not drawingExtra and not transparentFrame:
+                not drawingExtra and not transparentFrame and framePresenter == nil:
                surfaceRelays.lockSurface(fbW, fbH)
              else: nil
   if lent != nil:
@@ -4693,11 +4837,20 @@ proc present*(devW, devH: int; force: bool): bool =
   for v in sys: hasSys = hasSys or v
   takeScreenPixel(fbMem)              # (an eyedropper's, from the frame as drawn)
   let tSend = profBegin("CPU: send")
-  for r in runs: send(r)
-  for r in scrollSends: send(r)        # (a view's pixels moved: sent, not drawn)
+  if (runs.len > 0 or scrollSends.len > 0) and not hasSys and not fbSurface and not transparentFrame and
+     framePresenter != nil and presentWithApi(runs, scrollSends):
+    discard                            # (0.99.1: shown through Vulkan)
+  elif (runs.len > 0 or scrollSends.len > 0) and not hasSys and not fbSurface and not transparentFrame and
+     presentAsync(runs, scrollSends):
+    discard                            # (0.99.1: put by the compositor thread)
+  else:
+    if framePresenter != nil and (runs.len > 0 or scrollSends.len > 0):
+      discard framePresenter(nil, 0, 0, [], false)   # (the driver shows this one)
+    for r in runs: send(r)
+    for r in scrollSends: send(r)      # (a view's pixels moved: sent, not drawn)
+    if hasSys: drawSysTexts(runs)
+    if runs.len > 0 or scrollSends.len > 0: refresh()
   for t in 0 ..< n: shownTiles[t] = tileHash[t]
-  if hasSys: drawSysTexts(runs)
-  if runs.len > 0 or scrollSends.len > 0: refresh()
   profEnd("CPU: send", tSend)
   shownHash = frameHash
   result = runs.len > 0 or scrollSends.len > 0
@@ -4714,6 +4867,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   ## behind instead). Controls in it take the pointer and the keys at `r` as usual: draw the
   ## picture where they are. Drawn by the CPU, whatever draws the window; the system's own
   ## fonts are left out, and a frosted surface in it blurs only what is in it.
+  presentWait()
   let s = max(1, pxScale)
   let x0 = max(0, r.x)
   let y0 = max(0, r.y)

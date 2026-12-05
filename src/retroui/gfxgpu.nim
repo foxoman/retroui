@@ -48,6 +48,7 @@ type
     outside: bool              ## a texture of other code's (`gpuShowTexture`): not given back here
     stamp: uint64              ## ... and its last change
     used: int                  ## the frame it was last drawn in
+    packed: bool               ## (0.99.1) two bytes a pixel: a bfRgb565 or bfAlpha8 picture's
 
   Batch = tuple[first, count: int; tex: GLuint; filter: GLint; lcd: uint32]
     ## (`lcd`: 0, or text in the screen's color strips in that color or'd
@@ -192,14 +193,38 @@ void main() {
 }
 """
 
-proc compile(kind: GLenum; src: string; needHigh = false): GLuint =
-  ## (`needHigh`: a fragment shader that must have 32-bit floats: on an ES
-  ## GPU without them it does not compile)
+var glsl3 = false
+  ## (0.99.1: the context is OpenGL ES 3 -- the shaders compiled as GLSL ES 3.00, the same sources
+  ## through a few names; one it refuses is compiled as 1.00 as before. RETRO_GLES2=1: never.)
+
+proc compileAs(kind: GLenum; src: string; needHigh, three: bool): GLuint
+
+proc compilePair(vsrc, fsrc: string; needHigh = false): (GLuint, GLuint) =
+  ## (a program's two shaders, as GLSL ES 3.00 when the context is ES 3 -- both as 1.00 when it
+  ## refuses one: a program's shaders are of one version. `needHigh`: a fragment shader that must
+  ## have 32-bit floats: on an ES GPU without them it does not compile)
+  if glsl3:
+    let v = compileAs(GL_VERTEX_SHADER, vsrc, needHigh, true)
+    let f = compileAs(GL_FRAGMENT_SHADER, fsrc, needHigh, true)
+    if v != 0 and f != 0: return (v, f)
+    if v != 0: gl.deleteShader(v)
+    if f != 0: gl.deleteShader(f)
+    gpuDebug("GLSL ES 3.00 refused a shader: compiled as 1.00")
+  (compileAs(GL_VERTEX_SHADER, vsrc, needHigh, false), compileAs(GL_FRAGMENT_SHADER, fsrc, needHigh, false))
+
+proc compileAs(kind: GLenum; src: string; needHigh, three: bool): GLuint =
   let low = if needHigh and kind == GL_FRAGMENT_SHADER: "#error no highp floats\n"
             else: "precision mediump float;\n"
-  let head = if gl.es: "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n" &
-                       "#else\n" & low & "#endif\n"
-             else: "#version 110\n"
+  let head =
+    if three:
+      # (ES 3 has 32-bit floats everywhere; the 1.00 names made 3.00's)
+      "#version 300 es\nprecision highp float;\n" &
+        (if kind == GL_VERTEX_SHADER: "#define attribute in\n#define varying out\n"
+         else: "#define varying in\n#define texture2D texture\nout highp vec4 retroFragColor;\n" &
+               "#define gl_FragColor retroFragColor\n")
+    elif gl.es: "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n" &
+                "#else\n" & low & "#endif\n"
+    else: "#version 110\n"
   let full = head & src
   result = gl.createShader(kind)
   var cs = cstring(full)
@@ -216,8 +241,7 @@ proc compile(kind: GLenum; src: string; needHigh = false): GLuint =
     result = 0
 
 proc makeProgram(): bool =
-  let vs = compile(GL_VERTEX_SHADER, VertexSrc)
-  let fs = compile(GL_FRAGMENT_SHADER, FragmentSrc)
+  let (vs, fs) = compilePair(VertexSrc, FragmentSrc)
   if vs == 0 or fs == 0: return false
   prog = gl.createProgram()
   gl.attachShader(prog, vs)
@@ -983,23 +1007,91 @@ proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirt
       if dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
         uploadRows(t, px, w, dirty.y, dirty.y + dirty.h, false)
 
+const
+  GlRgb = 0x1907'u32
+  GlLuminanceAlpha = 0x190A'u32
+  GlShort565 = 0x8363'u32
+var scratch16: seq[uint16]
+
+proc uploadPacked(t: TexTile; b: Bitmap; y0, y1: int; full: bool) =
+  ## (0.99.1) Rows of a packed picture sent as they are kept, two bytes a pixel on the GPU too:
+  ## bfRgb565 its red and blue swapped (the shader reads the kit's pixels blue first), bfAlpha8
+  ## as white at its alpha -- its ink the quad's color.
+  let ra = if full: t.y else: max(y0, t.y)
+  let rb = if full: t.y + t.h else: min(y1, t.y + t.h)
+  if rb <= ra: return
+  scratch16.setLen(t.w * (rb - ra))
+  for y in ra ..< rb:
+    for x in 0 ..< t.w:
+      let i = y * b.w + t.x + x
+      scratch16[(y - ra) * t.w + x] =
+        if b.format == bfRgb565:
+          let v = uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8
+          (v and 0x07E0'u16) or (v shr 11) or ((v and 0x1F'u16) shl 11)
+        else: 0x00FF'u16 or (uint16(b.packed[i]) shl 8)          # (luminance 255, then alpha)
+  gl.bindTexture(GL_TEXTURE_2D, t.tex)
+  gl.pixelStorei(GL_UNPACK_ALIGNMENT, 2)
+  let (fmt, typ) = if b.format == bfRgb565: (GlRgb, GlShort565) else: (GlLuminanceAlpha, GL_UNSIGNED_BYTE)
+  if full:
+    gl.texImage2D(GL_TEXTURE_2D, 0, GLint(fmt), GLsizei(t.w), GLsizei(t.h), 0, fmt, typ, addr scratch16[0])
+  else:
+    gl.texSubImage2D(GL_TEXTURE_2D, 0, 0, GLint(ra - t.y), GLsizei(t.w), GLsizei(rb - ra), fmt, typ,
+                     addr scratch16[0])
+  gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
+
+proc syncPacked(e: var TexEntry; b: Bitmap; dirty: Rect; whole: bool) =
+  ## (as `syncPixels`, for a packed picture)
+  e.used = gpuFrame
+  e.packed = true
+  gl.activeTexture(GL_TEXTURE0 + 2)
+  if whole or e.w != b.w or e.h != b.h or e.tiles.len == 0:
+    for t in e.tiles:
+      var id = t.tex
+      gl.deleteTextures(1, addr id)
+    e.tiles.setLen(0)
+    e.w = b.w
+    e.h = b.h
+    let ts = max(64, maxTex)
+    var y = 0
+    while y < b.h:
+      var x = 0
+      let th = min(ts, b.h - y)
+      while x < b.w:
+        let tw = min(ts, b.w - x)
+        var id: GLuint
+        gl.genTextures(1, addr id)
+        gl.bindTexture(GL_TEXTURE_2D, id)
+        gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+        gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        let t: TexTile = (id, x, y, tw, th, GL_NEAREST)
+        uploadPacked(t, b, 0, 0, true)
+        e.tiles.add t
+        x += tw
+      y += th
+  elif dirty.w > 0 and dirty.h > 0:
+    for t in e.tiles:
+      if dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
+        uploadPacked(t, b, dirty.y, dirty.y + dirty.h, false)
+
 proc syncBitmap(b: Bitmap): ptr TexEntry =
   ## The bitmap's textures, brought up to date (only the rows that changed
   ## sent again, when that is all).
   let key = cast[pointer](b)
   result = addr texCache.mgetOrPut(key, TexEntry())
-  var unpacked: seq[uint32]
-  if b.format != bfArgb32 and (result.whole != b.whole or result.stamp != b.stamp or
-                               result.tiles.len == 0 or result.w != b.w or result.h != b.h):
-    # (a packed picture, 0.99: unpacked for the moment it is sent -- the GPU keeps it whole)
-    unpacked = newSeq[uint32](b.w * b.h)
-    for y in 0 ..< b.h:
-      for x in 0 ..< b.w: unpacked[y * b.w + x] = b.pixelOf(x, y)
-  let px = if b.format == bfArgb32: cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
-           elif unpacked.len > 0: cast[ptr UncheckedArray[uint32]](addr unpacked[0])
-           else: nil
-  if px == nil: discard
-  elif result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
+  if b.format != bfArgb32:
+    if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
+      syncPacked(result[], b, rect(0, 0, 0, 0), true)
+      result.whole = b.whole
+      result.stamp = b.stamp
+    elif result.stamp != b.stamp:
+      syncPacked(result[], b, (if b.dirty.w > 0: b.dirty else: rect(0, 0, b.w, b.h)), false)
+      result.stamp = b.stamp
+    result.used = gpuFrame
+    return
+  let px = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
+  if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
     syncPixels(result[], px, b.w, b.h, rect(0, 0, 0, 0), true)
     result.whole = b.whole
     result.stamp = b.stamp
@@ -1036,7 +1128,9 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
   let ky = dh / float32(b.h)
   for t in e.tiles:
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
-         dy + float32(t.y + t.h) * ky, 0, 0, 1, 1, 0, 255, ModeBitmap, cl, tex = t.tex, filter = filter)
+         dy + float32(t.y + t.h) * ky, 0, 0, 1, 1,
+         (if b.format == bfAlpha8: (b.ink and 0xFFFFFF'u32) xor 0xFFFFFF'u32 else: 0'u32),   # (its ink)
+         255, ModeBitmap, cl, tex = t.tex, filter = filter)
 
 proc polyTex(pts: openArray[array[4, float32]]; tex: GLuint; filter: GLint; alpha: uint8;
              col = 0'u32) =
@@ -1376,7 +1470,7 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
     var total = 0
     for k, e in texCache:
       var bytes = 0
-      for t in e.tiles: bytes += t.w * t.h * 4
+      for t in e.tiles: bytes += t.w * t.h * (if e.packed: 2 else: 4)
       if gpuFrame - e.used > 120 and gpuFrame mod 64 == 0: gone.add k
       else:
         total += bytes
@@ -1393,6 +1487,13 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
           var id = t.tex
           gl.deleteTextures(1, addr id)
       texCache.del k
+  if glsl3 and gl.invalidateFramebuffer != nil:
+    # (0.99.1: the screen's depth and stencil not kept past the frame -- a tile-based GPU, a
+    # phone's, writes none of them back to memory; its colors are kept, drawn in part next time)
+    # (GL_DEPTH, GL_STENCIL of the system's framebuffer; an iOS one is the app's own: its attachments)
+    var gone = if screenFb == 0: [0x1801'u32, 0x1802'u32] else: [0x8D00'u32, 0x8D20'u32]
+    gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(screenFb))
+    gl.invalidateFramebuffer(GL_FRAMEBUFFER, 2, addr gone[0])
   result = if changed.len > 0 and gpuRelays.swapGpuDamage != nil: gpuRelays.swapGpuDamage(changed)
            else: gpuRelays.swapGpu == nil or gpuRelays.swapGpu()
   if result and gpuFramesOk < 600:
@@ -1429,8 +1530,7 @@ proc makeBlit(): bool =
   if gl.genFramebuffers == nil or gl.bindFramebuffer == nil or gl.framebufferTexture2D == nil or
      gl.checkFramebufferStatus == nil or gl.deleteFramebuffers == nil or
      gl.disableVertexAttribArray == nil: return false
-  let vs = compile(GL_VERTEX_SHADER, BlitVertex)
-  let fs = compile(GL_FRAGMENT_SHADER, BlitFragment, needHigh = true)
+  let (vs, fs) = compilePair(BlitVertex, BlitFragment, needHigh = true)
   if vs == 0 or fs == 0:
     if vs != 0: gl.deleteShader(vs)
     if fs != 0: gl.deleteShader(fs)
@@ -1906,6 +2006,10 @@ proc startGpu(): bool =
     stopGpu()
     return false
   gpuRenderer = $gl.getString(GL_RENDERER)
+  block:
+    let v = $gl.getString(GL_VERSION)
+    glsl3 = es and v.startsWith("OpenGL ES 3") and getEnv("RETRO_GLES2") != "1"
+    gpuDebug("version: " & v & (if glsl3: " (GLSL ES 3.00)" else: ""))
   let lr = gpuRenderer.toLowerAscii
   gpuSoftware = "llvmpipe" in lr or "softpipe" in lr or "swiftshader" in lr or "software" in lr or
                 "swrast" in lr
@@ -2104,9 +2208,8 @@ proc gpuFiltersReady*(): bool =
 
 proc fxProgram(k: int): GLuint =
   if fxProgs[k] != 0 or fxFailed[k]: return fxProgs[k]
-  let vs = compile(GL_VERTEX_SHADER, FxVertex)
   # (the warp's coordinates want 32-bit floats: without them, the CPU)
-  let fs = compile(GL_FRAGMENT_SHADER, if k == 0: FxBlur elif k == 1: FxLut else: FxWarp, needHigh = k == 2)
+  let (vs, fs) = compilePair(FxVertex, if k == 0: FxBlur elif k == 1: FxLut else: FxWarp, needHigh = k == 2)
   if vs == 0 or fs == 0:
     fxFailed[k] = true
     return 0
@@ -2387,8 +2490,7 @@ var
 
 proc inkProgram(): GLuint =
   if inkProg != 0 or inkFailed: return inkProg
-  let vs = compile(GL_VERTEX_SHADER, InkVertex)
-  let fs = compile(GL_FRAGMENT_SHADER, InkFragment)
+  let (vs, fs) = compilePair(InkVertex, InkFragment)
   if vs == 0 or fs == 0:
     inkFailed = true
     return 0
@@ -2579,8 +2681,7 @@ proc gpuCompileProgram*(vertex, fragment: string; attribs: openArray[string]; ne
   ## 32-bit floats (an ES GPU without them fails it).
   {.cast(gcsafe).}:
     if not gpuOn or not gl.ok: return 0
-    let vs = compile(GL_VERTEX_SHADER, vertex)
-    let fs = compile(GL_FRAGMENT_SHADER, fragment, needHigh)
+    let (vs, fs) = compilePair(vertex, fragment, needHigh)
     if vs == 0 or fs == 0:
       if vs != 0: gl.deleteShader(vs)
       if fs != 0: gl.deleteShader(fs)
@@ -2602,6 +2703,14 @@ proc gpuCompileProgram*(vertex, fragment: string; attribs: openArray[string]; ne
       gl.deleteProgram(p)
       return 0
     p
+
+proc gpuShaders*(): string =
+  ## (0.99.1) The shading language the GPU's programs are compiled in: "GLSL ES 3.00" on an OpenGL ES
+  ## 3 context, else "GLSL ES 1.00" or "GLSL 1.10"; "" without the GPU.
+  if not gpuOn: ""
+  elif glsl3: "GLSL ES 3.00"
+  elif gl.es: "GLSL ES 1.00"
+  else: "GLSL 1.10"
 
 proc gpuBeginOffscreen*(): GLint =
   ## The state for drawing into textures (no blending, no scissor, all four

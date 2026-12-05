@@ -44,6 +44,8 @@ server=$!
 sleep 1
 echo "== with threads"
 node tests/web/run.js "http://127.0.0.1:$PORT/" 1 threads || failed=$((failed + 1))
+echo "== with threads, the frame put by a worker (OffscreenCanvas, 0.99.1)"
+node tests/web/run.js "http://127.0.0.1:$PORT/?offscreen=1" 1 threads || failed=$((failed + 1))
 kill $server 2> /dev/null
 "$OUT/retroweb" tests/web/threadcheck.nim --threads:4 --out:"$OUT/threadcheck" --path:src \
   > "$OUT/threadcheck.log" 2>&1 || { echo "FAIL threadcheck's build"; tail "$OUT/threadcheck.log"; exit 1; }

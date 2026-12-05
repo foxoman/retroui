@@ -1,0 +1,130 @@
+## A canvas of plain shapes drawn by the GPU as the window's own shapes (0.99.1, `canvasOnGpu`):
+## filled and stroked, turned, see-through -- no picture made by the CPU (`timesRasterized`), the
+## CPU's canvas's pixels within the edges' rounding; a gradient or text left to the CPU's picture.
+
+import std/[os, math]
+import retroui
+import retroui/[canvas2d, lottie]
+import retroui/uirelays/[eglload, screen]
+import harness
+
+var passed = 0
+template check(cond: bool; what: string) =
+  doAssert cond, what
+  inc passed
+  echo "  ok   ", what
+
+const Shapes = """
+{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"nm":"shapes",
+ "layers":[
+  {"ty":4,"ind":1,"nm":"mover","ip":0,"op":60,"st":0,"sr":1,
+   "ks":{"p":{"a":0,"k":[40,30]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":30},"o":{"a":0,"k":100}},
+   "shapes":[{"ty":"gr","it":[
+       {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[30,20]},"r":{"a":0,"k":4}},
+       {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},
+       {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}]}]},
+  {"ty":4,"ind":2,"nm":"ring","ip":0,"op":60,"st":0,"sr":1,
+   "ks":{"p":{"a":0,"k":[60,70]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},
+   "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[30,30]}},
+             {"ty":"st","c":{"a":0,"k":[0,0,1,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":3},"lc":2,"lj":2},
+             {"ty":"fl","c":{"a":0,"k":[0,1,0,1]},"o":{"a":0,"k":50}}]}]}
+"""
+let shapesAnim = loadLottie(Shapes)
+
+var kind = 0
+var last: Canvas2D
+proc scene() =
+  fill(rect(0, 0, W, H), Color(r: 255, g: 255, b: 255, a: 255))
+  if kind == 2:
+    discard lottie(shapesAnim, 100, 100, playing = false)
+    return
+  last = beginCanvas2D(300, 200, key = "shapes")
+  let ctx = last
+  ctx.fillStyle = "#3060c0"
+  ctx.fillRect(10, 10, 120, 80)
+  ctx.save()
+  ctx.translate(200, 100)
+  ctx.rotate(PI / 6)
+  ctx.fillStyle = "rgba(200, 40, 40, 0.5)"
+  ctx.beginPath()
+  ctx.arc(0, 0, 50, 0, 2 * PI)
+  ctx.fill()
+  ctx.restore()
+  ctx.strokeStyle = "#208020"
+  ctx.lineWidth = 6
+  ctx.beginPath()
+  ctx.moveTo(20, 150)
+  ctx.lineTo(150, 120)
+  ctx.lineTo(280, 180)
+  ctx.stroke()
+  if kind == 1:
+    ctx.fillStyle = "black"
+    ctx.fillText("text", 20, 40)
+  endCanvas2D(ctx)
+
+fakeDriver()
+startApp("Canvas GPU", W, H)
+view = scene
+run(2)
+let cpu = pixels
+let cpuTimes = last.timesRasterized
+
+putEnv("RETRO_GPU", "1")
+var egl: Egl
+if not egl.openOffscreen(W, H):
+  echo "  (no OpenGL here: not checked)"
+  quit 0
+eglload.current = egl
+gpuRelays = GpuRelays(
+  startGpu: proc (): bool = true,
+  stopGpu: proc () = discard,
+  swapGpu: proc (): bool = true,
+  gpuProc: proc (name: cstring): pointer = eglload.current.glProc(name),
+  gpuIsEs: proc (): bool = true,
+  gpuGeneration: proc (): int = 0,
+  gpuReady: proc (): bool = true)
+setGpuMode(gmGpu)
+invalidate()
+run(3)
+doAssert drawnWithGpu()
+let g = gpuSnapshot()
+let times = last.timesRasterized
+var off, worst = 0
+for y in 0 ..< 220:
+  for x in 0 ..< 320:
+    let a = cpu[y * W + x] and 0xFFFFFF'u32
+    let b = g[y * W + x] and 0xFFFFFF'u32
+    var d = 0
+    for k in 0 .. 2: d = max(d, abs(int((a shr (8 * k)) and 255) - int((b shr (8 * k)) and 255)))
+    worst = max(worst, d)
+    if d > 24: inc off
+check times == cpuTimes, "drawn by the GPU: no picture made by the CPU (" & $times & " times, as before)"
+check off < 200, "the CPU's canvas's pixels but at the shapes' edges (" & $off & " differ, " & $worst & " most)"
+check (g[50 * W + 60] and 0xFFFFFF'u32) == 0x3060C0'u32, "a filled rectangle: its color whole"
+kind = 1
+invalidate()
+run(2)
+check last.timesRasterized > times, "text in it: the CPU's picture again"
+# (a Lottie animation of shapes: drawn by the GPU, the CPU's pixels)
+kind = 2
+setGpuMode(gmCpu)
+invalidate()
+run(2)
+let lcpu = pixels
+setGpuMode(gmGpu)
+let before = canvasGpuFrames
+invalidate()
+run(2)
+let lg = gpuSnapshot()
+var loff = 0
+for y in 0 ..< 120:
+  for x in 0 ..< 120:
+    let a = lcpu[y * W + x] and 0xFFFFFF'u32
+    let b = lg[y * W + x] and 0xFFFFFF'u32
+    var d = 0
+    for k in 0 .. 2: d = max(d, abs(int((a shr (8 * k)) and 255) - int((b shr (8 * k)) and 255)))
+    if d > 24: inc loff
+check canvasGpuFrames > before and loff < 120, "a Lottie animation of shapes: drawn by the GPU, the CPU's pixels (" &
+      $loff & " differ at the edges)"
+setGpuMode(gmCpu)
+echo "canvasgpu: ", passed, " checks passed"

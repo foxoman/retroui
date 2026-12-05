@@ -40,6 +40,13 @@ Ending in ':', it names the field after it: in a row that wraps, the
 two go to the next line together (`keepWithNext`).
 
 ```nim
+proc label*(s: string; size: float; bold = false; color = Color(); enabled = true)
+```
+
+A label at `size` times the UI's text (0.99: 1.4 a large line, 0.85 a small one); as the
+other `label` -- translated, wrapped in the room it has, each line from its own side.
+
+```nim
 proc paragraph*(s: string; w = 0; color = Color())
 ```
 

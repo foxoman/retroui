@@ -4,7 +4,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils]
+when defined(android) or defined(ios): discard
+elif defined(windows) or defined(macosx): import std/os
+else: import std/[os, strutils]
 
 proc fontFolders*(): seq[string] =
   ## Where this system keeps its fonts: the system's first, then the user's.

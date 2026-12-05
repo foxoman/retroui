@@ -188,6 +188,9 @@ proc downloadFile*(url, dest: string; userAgent = defaultAgent; timeoutSec = 60;
           if not resume or (curl and code == 33):
             # (33: the server takes no range -- the part is of no use)
             try: removeFile(part) except OSError: discard
+            if resume:
+              # (0.99.1: so it starts again from the start, as the server can give it)
+              return downloadFile(url, dest, userAgent, timeoutSec, headers, resume)
           return (if outp.strip.len > 0: outp.strip else: "the download failed (" & $code & ")")
       try:
         moveFile(part, dest)

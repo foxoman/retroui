@@ -1882,9 +1882,15 @@ proc webAppUrl*(path = "index.html"): string =
   webNativeAppUrl(path)
 
 proc muteScript(on: bool): string =
-  ## (the page's sounds muted or back: its video and audio now, and those it adds)
+  ## (the page's sounds muted or back: its video and audio now, and those it adds; 0.99.1 its
+  ## frames' too -- those of the same site straight, the others by a message to each, which the
+  ## engine's start script there takes: WebView2's and WebKit's, every frame)
+  frameMuteListener &
   "(function(m){window.__retroMute=m;function f(e){try{e.muted=m}catch(x){}}" &
   "document.querySelectorAll('video,audio').forEach(f);" &
+  "(function d(w){for(var i=0;i<w.frames.length;i++){var c=w.frames[i];" &
+  "try{c.__retroMute=m;c.document.querySelectorAll('video,audio').forEach(f);d(c)}catch(x){}" &
+  "try{c.postMessage({__retroMute:m},'*')}catch(x){}}})(window);" &
   "if(!window.__retroMuteSeen){window.__retroMuteSeen=1;document.addEventListener('play'," &
   "function(e){if(window.__retroMute&&e.target)try{e.target.muted=true}catch(x){}},true);" &
   "new MutationObserver(function(){if(window.__retroMute)document.querySelectorAll('video,audio')" &
@@ -1894,15 +1900,34 @@ proc muteScript(on: bool): string =
 proc webMute*(key: string; on: bool) =
   ## The sound of the page of the `webView` with `key` off (0.99) -- its videos and audio, those
   ## it adds later, each page it goes to -- or back on; the system's engine.
+  ##
+  ## 0.99.1: its frames too -- all of them where the engine mutes a page itself (WebView2,
+  ## WebKitGTK), else those of its own site and those of other sites that take the message the
+  ## kit's start script sends (WebKit on macOS and iOS); on Android those of its own site.
   let w = webOf(key)
   w.muted = if on: 1 else: 2
+  if not useSystemWebView: discard webNativeMute(key, on)
   discard webRun(key, muteScript(on))
 
 proc webAutoplay*(key: string; on: bool) =
   ## The pages of the `webView` with `key` play their video and sound without a tap first (0.99):
-  ## from the next page loaded. Android's engine (the app's own "html:" pages always do);
-  ## elsewhere each engine's own rule stands.
+  ## from the next page loaded. Android's engine (the app's own "html:" pages always do); 0.99.1
+  ## WebKitGTK the same; WebKit on macOS and iOS for a view made after it (asked before the view
+  ## is first shown, or after a `webClose`); WebView2 for every page, asked before the first view
+  ## is made; a browser page's iframe by its `allow` (the browser's own rule may still ask).
   if useSystemWebView: discard systemCall("web.autoplay", key & "\t" & (if on: "1" else: "0"))
+  else: webNativeAutoplay(key, on)
+
+proc webFocus*(key: string) =
+  ## The keyboard to the page of the `webView` with `key` (0.99.1) -- its box takes the typing, a
+  ## TV remote's arrows and middle button move in it -- as a press in it gives it. Back (Esc)
+  ## gives the keyboard back to the app (Android); elsewhere a press on the app does.
+  if useSystemWebView:
+    let w = webOf(key)
+    if w.under: underFocus("web:" & key)
+    else:
+      if systemCall("web.focus", key) == "1": underFocus("web:" & key)
+  else: webNativeFocus(key)
 
 proc webStartScript*(key: string; js: string) =
   ## A script run in every page of the `webView` with `key` before the
@@ -2429,7 +2454,9 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
       # (a page loaded: said once; a muted view's new page muted again)
       w.readyFor = w.cur
       result.ready = true
-      if w.muted != 0: discard webRun(key, muteScript(w.muted == 1))
+      if w.muted != 0:
+        if not useSystemWebView: discard webNativeMute(key, w.muted == 1)
+        discard webRun(key, muteScript(w.muted == 1))
     ui.lastRect = r
     return
   # the kit shows it itself (it runs no scripts)

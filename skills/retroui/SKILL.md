@@ -1127,7 +1127,10 @@ app "Game", 960, 540:
   sheets, menus and bars are made of it.
 - Vulkan (0.99, `retroui/vulkan`): `vulkanReady()`, `vulkanDevice()`, `vulkanSoftware()`,
   `vulkanMatmul(a, b, m, k, n)`; `gpuMatmul` goes there first (`computeVulkan = false`: the OpenGL
-  ES way only; `RETRO_VULKAN=0`).
+  ES way only; `RETRO_VULKAN=0`). 0.99.1: `gpuMatmul(a, b, m, k, n, keepB = true)` keeps a model's
+  weights on the GPU (known by their content); `gpuSoftmax`, `gpuConv`.
+- The picture cache keeps opaque photos in two bytes a pixel (`compactPictures = false` for four;
+  0.99.1).
 - Streaming (0.99): `httpRequest("GET", url, onChunk = proc (data: string; total: int64): bool =
   parse(data); true)` (body empty; false stops); `httpDownload(url, dest, ctl)` in a `job` -- its
   progress, stopped by `cancel`, `resume`; `download(url, dest, resume = true)` does it as a job.
@@ -1143,6 +1146,23 @@ app "Game", 960, 540:
   `panelScrollOf(key)` reads a panel's scroll before it is drawn. `gradientFill(r, top, bottom)`
   fades alpha too; `textOutlined(x, y, s, fill, outline, st, width)`; `label(s, size)`;
   `withAlpha(c, 0)` draws nothing.
+- TV apps (0.99.1, docs/tv.md): `retroapk app.nim --tv --banner:banner.png`; `isTv()`; on a TV
+  `arrowFocus` (the arrows move the focus to the nearest control that way) and `tvSafe` (48 points
+  off the sides, 27 off top and foot) are on by themselves -- give a control you draw yourself
+  `focusFrame(r)`; `posterRow(title, pictures: openArray[(string, Bitmap)], key)` the simplest
+  shelf; `webFocus(key)` gives a page the remote's keys (Back takes them back).
+- Long lists and downloads (0.99.1): `let r = lineChunks(proc (line: string): bool = ...; true)`
+  then `httpRequest("GET", url, onChunk = proc (d: string; t: int64): bool = r.feed(d))` and
+  `r.finish()`; `m3uChunks(proc (e: M3uEntry): bool)`, `for e in m3uEntries(text)`,
+  `xmltvChunks(proc (p: XmltvProgramme): bool)`, `for p in xmltvProgrammes(text)`
+  (`retroui/lists`). `var dl = openDownloads("films", unmeteredOnly = true)`, `dl.add(url, dest,
+  title)`, `dl.tick()` each frame, `for it in dl.items: it.state, it.progressOf`, `pause`,
+  `resume`, `remove(id, deleteFile = true)` (`retroui/downloads`: kept across runs, resumed).
+- Frames shown by the GPU (0.99.1): `import retroui/gpuframes`; `showFramesWithGpu()` (Metal on
+  macOS, Direct3D 11 on Windows, Vulkan on X11; `faVulkan` etc. to choose; `RETRO_GPU_FRAMES=1`)
+  -- `framesShownWith()`, `gpuFramesError()`. `presentThreadOn` (a framebuffer console's frame put
+  by a thread of its own). Web: `Retro.boot({ offscreen: true })` for a threads build's frame from
+  a worker.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,

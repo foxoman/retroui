@@ -1,0 +1,198 @@
+## Downloads the app keeps (0.99.1): films and episodes saved for later, a queue that goes on
+## where it was after the app is closed and opened again -- each file from where it stopped,
+## the server permitting --, two at a time, on Wi-Fi only when asked (not on a phone's data), and
+## its progress in a notification the system shows (Android, Linux, Windows, macOS).
+##
+## .. code-block:: nim
+##   import retroui/downloads
+##
+##   var dl = openDownloads("films", unmeteredOnly = settings.wifiOnly)
+##   ...
+##   if button("Download"): dl.add(film.url, dataDir("MyApp") / film.id & ".mp4", film.name)
+##   dl.tick()                                  # each frame (or from a timer)
+##   for it in dl.items:
+##     label(it.title & "  " & $int(it.progressOf * 100) & " %")
+##     if it.state == dsRunning and button("Pause"): dl.pause(it.id)
+##
+## The list is kept in the app's data folder (`dataDir`), so a download cut by the app being
+## closed is there to go on with when it is opened again; `remove` takes one off (its file
+## too, when asked).
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+import std/[os, strutils]
+import jobs, notify
+import ./system as rsys   # (online, metered: the kit's system module, not Nim's)
+import uirelays/services
+
+type
+  DownloadState* = enum
+    ## Where a download is.
+    dsWaiting     ## in the queue (or waiting for a network that is not metered)
+    dsRunning
+    dsPaused      ## paused by the app (`pause`): what came is kept
+    dsDone
+    dsFailed      ## `error` says why; `resume` tries again from where it stopped
+
+  DownloadItem* = object
+    ## One download of the list.
+    id*: string                 ## the app's name for it (its address when none was given)
+    url*, dest*, title*: string
+    state*: DownloadState
+    size*: int64                ## its whole size when known, else -1
+    error*: string
+
+  Downloads* = ref object
+    ## A list of downloads (`openDownloads`).
+    items*: seq[DownloadItem]
+    unmeteredOnly*: bool        ## only on a network that is not metered (Wi-Fi, a cable)
+    most*: int                  ## how many at once
+    showProgress*: bool         ## the queue's progress in a notification
+    file: string
+    running: seq[(string, Job[string])]
+    dirty: bool
+    shown: string               # (what the notification last said)
+
+proc save(d: Downloads) =
+  var s = ""
+  for it in d.items:
+    let state = if it.state == dsRunning: dsWaiting else: it.state
+    for k, f in [it.id, it.url, it.dest, it.title, $ord(state), $it.size, it.error]:
+      if k > 0: s.add '\t'
+      s.add f.replace('\t', ' ').replace('\n', ' ')
+    s.add '\n'
+  try:
+    createDir(d.file.parentDir)
+    writeFile(d.file & ".new", s)
+    moveFile(d.file & ".new", d.file)
+  except CatchableError: discard
+  d.dirty = false
+
+proc openDownloads*(name = "downloads"; unmeteredOnly = false; most = 2;
+                    showProgress = true): Downloads =
+  ## The app's list of downloads called `name`, as it was left (those that were running wait to
+  ## go on).
+  result = Downloads(unmeteredOnly: unmeteredOnly, most: max(1, most), showProgress: showProgress)
+  result.file = dataDir("") / ".downloads" / name & ".list"
+  try:
+    for line in lines(result.file):
+      let f = line.split('\t')
+      if f.len < 7: continue
+      result.items.add DownloadItem(id: f[0], url: f[1], dest: f[2], title: f[3],
+        state: DownloadState(clamp((try: parseInt(f[4]) except ValueError: 0), 0, ord(high(DownloadState)))),
+        size: (try: parseBiggestInt(f[5]) except ValueError: -1), error: f[6])
+  except IOError, OSError: discard
+
+proc find(d: Downloads; id: string): int =
+  for i, it in d.items:
+    if it.id == id: return i
+  -1
+
+proc add*(d: Downloads; url, dest: string; title = ""; id = ""; size = -1'i64): string {.discardable.} =
+  ## Puts `url` in the queue, into the file `dest`; its id (`id`, else the address). One already
+  ## in the list is left as it is (tried again when it failed).
+  result = if id.len > 0: id else: url
+  let i = d.find(result)
+  if i >= 0:
+    if d.items[i].state == dsFailed: d.items[i].state = dsWaiting
+    d.dirty = true
+    return
+  d.items.add DownloadItem(id: result, url: url, dest: dest, title: (if title.len > 0: title else: url.extractFilename),
+                           state: dsWaiting, size: size)
+  d.dirty = true
+
+proc stopJob(d: Downloads; id: string) =
+  for k in countdown(d.running.high, 0):
+    if d.running[k][0] == id:
+      d.running[k][1].cancel()
+
+proc pause*(d: Downloads; id: string) =
+  ## Pauses it: what came is kept for `resume`.
+  let i = d.find(id)
+  if i < 0 or d.items[i].state notin {dsWaiting, dsRunning}: return
+  d.stopJob(id)
+  d.items[i].state = dsPaused
+  d.dirty = true
+
+proc resume*(d: Downloads; id: string) =
+  ## Puts a paused or failed one back in the queue, to go on from where it stopped.
+  let i = d.find(id)
+  if i < 0 or d.items[i].state notin {dsPaused, dsFailed}: return
+  d.items[i].state = dsWaiting
+  d.items[i].error = ""
+  d.dirty = true
+
+proc remove*(d: Downloads; id: string; deleteFile = false) =
+  ## Takes it off the list (stopped when it runs); with `deleteFile`, its file (and what came of
+  ## it) too.
+  let i = d.find(id)
+  if i < 0: return
+  d.stopJob(id)
+  if deleteFile:
+    for f in [d.items[i].dest, d.items[i].dest & ".part"]:
+      try: removeFile(f) except OSError: discard
+  d.items.delete(i)
+  d.dirty = true
+
+proc progressOf*(it: DownloadItem): float =
+  ## How far it is, 0 .. 1 (by its size when known; 0 when not).
+  if it.state == dsDone: return 1.0
+  if it.size <= 0: return 0.0
+  clamp(float(downloadedSoFar(it.dest)) / float(it.size), 0.0, 1.0)
+
+proc waitingForWifi*(d: Downloads): bool =
+  ## Some are in the queue and the network is metered (`unmeteredOnly`): they wait for another.
+  if not d.unmeteredOnly or not metered(): return false
+  for it in d.items:
+    if it.state == dsWaiting: return true
+  false
+
+proc tick*(d: Downloads) =
+  ## Each frame (or from a timer): what ended taken from its job, what waits started (as many as
+  ## `most`, on the network asked for), the list kept, the notification brought up to date.
+  for k in countdown(d.running.high, 0):
+    let (id, j) = d.running[k]
+    if not j.ended: continue
+    d.running.delete(k)
+    let i = d.find(id)
+    if i < 0: continue
+    if j.done:
+      d.items[i].state = dsDone
+      if d.items[i].size < 0:
+        d.items[i].size = (try: getFileSize(d.items[i].dest) except OSError: -1'i64)
+    elif d.items[i].state == dsRunning:
+      # (cancelled by `pause` or `remove` -- else it failed, or the network went: to go on later)
+      d.items[i].error = j.error
+      d.items[i].state = if online(): dsFailed else: dsWaiting
+    d.dirty = true
+  # (a metered network: the running ones paused for it, waiting again)
+  let canRun = online() and not (d.unmeteredOnly and metered())
+  if not canRun:
+    for it in d.items.mitems:
+      if it.state == dsRunning:
+        d.stopJob(it.id)
+        it.state = dsWaiting
+        d.dirty = true
+  else:
+    for it in d.items.mitems:
+      if d.running.len >= d.most: break
+      if it.state != dsWaiting: continue
+      it.state = dsRunning
+      d.running.add (it.id, download(it.url, it.dest, resume = true, size = it.size, timeoutSec = 0))
+      d.dirty = true
+  if d.dirty: d.save()
+  if d.showProgress:
+    var n = 0
+    var sum = 0.0
+    for it in d.items:
+      if it.state == dsRunning:
+        inc n
+        sum += it.progressOf
+    let say = if n == 0: "" else: $n & "\t" & $int(sum / float(n) * 100)
+    if say != d.shown:
+      d.shown = say
+      if n == 0: clearNotification("retro-downloads")
+      else:
+        notify(if n == 1: "Downloading 1 file" else: "Downloading " & $n & " files",
+               $int(sum / float(n) * 100) & " %", tag = "retro-downloads",
+               progress = sum / float(n), ongoing = true, silent = true)

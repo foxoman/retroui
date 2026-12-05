@@ -131,7 +131,7 @@ every module is in `docs/api/` (open `docs/api/retro.html`).
 
 ## Contents
 
-[The syntax, studied](docs/syntax.md) · [Tutorials](tutorials/) · [Interface guidelines](docs/hig.md) · [Install](#install) · [Your first app](#your-first-app) ·
+[The syntax, studied](docs/syntax.md) · [Tutorials](tutorials/) · [Interface guidelines](docs/hig.md) · [TV apps](docs/tv.md) · [Install](#install) · [Your first app](#your-first-app) ·
 [Retro Designer](#retro-designer) · [How it works](#how-it-works) · [Controls](#controls) · [Layout](#layout) ·
 [Text and icons](#text-and-icons) · [Jobs, undo, pages and words](#jobs-undo-pages-and-words) ·
 [Translating an app](#translating-an-app) · [Screen readers and input methods](#screen-readers-and-input-methods) ·
@@ -715,7 +715,7 @@ each state, is **[docs/controls.md](docs/controls.md)**. In short:
 | Help | `tooltip`, `helpText` (What's This? -- Shift+F1, `startHelpMode` -- and F1), `menuItem(hint = ...)` in the status bar (`menuHint`), the keys' sheet (Ctrl held, `shortcutSheet`), the command search (Ctrl+Shift+P) |
 | Desktop | `mdiArea` / `mdiWindow`, `mdiWindowMenu`, `hotkeyPressed`, `findIn`, `replaceAllIn` |
 | App parts | `settingToggle`, `settingChoice`, `settingSlider`, `settingButtons`, `settingCombo`, `settingLink`, `appearanceSettings`, `avatar`, `factList`, `bottomNav`, `fab`, `captionBar` |
-| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
+| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `posterRow`, the simplest; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
 | Business views | `chart` (21 kinds), `gauge`, `kanbanBoard`, `ganttView`, `agendaView`, `kpiTile`, `statCard`, `orgChart`, `reportView` |
 | Files | `fileList`, `filePreview`, `folderTree`, `placesView`, `trashList`, `driveBar`, `pathBar`, `textFileView`, `hexFileView`, `runJobDialog` |
 | Media and more | `mapView`, `view3d`, `canvas2d`, `htmlView`, `webView`, `markdownView`, `imageView`, `animation`, `videoView`, `audioView` (any speed) |
@@ -965,6 +965,18 @@ app "Notes", 420, 300:
   Vulkan's first (0.99, `retroui/vulkan`: loaded at run time, nothing to
   build with -- Windows, Linux, Android, macOS with MoltenVK; any thread),
   else an OpenGL ES context of the thread's own.
+- **Long lists as they come, downloads that go on** (`retroui/lists`,
+  `retroui/downloads`): `httpRequest(onChunk = ...)` hands the body over a
+  piece at a time on every system, the web's threads too; `lineChunks`,
+  `m3uEntries` and `xmltvProgrammes` read a playlist or a TV guide of 50 MB
+  as it arrives. `openDownloads` keeps a queue that goes on where it
+  stopped after the app is closed -- two at a time, on Wi-Fi only when
+  asked, its progress in a notification (0.99.1).
+- **Frames shown by the GPU's own APIs** (`retroui/gpuframes`, 0.99.1):
+  `showFramesWithGpu()` puts the frame the CPU drew on the window through
+  Vulkan, Direct3D 11 or Metal -- its changed rows only, in step with the
+  display. A TV's remote moves between the controls by itself (`isTv`,
+  `arrowFocus`, `tvSafe`: [TV apps](docs/tv.md)).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -4309,7 +4321,10 @@ times); `nimble fuzz` runs the fuzzers.
 `sh tools/warncheck.sh` checks that the kit's own files build without a
 warning as every system builds them (Linux, Termux, an Android app,
 Windows, macOS, iOS, the web with threads and without), and the examples
-and the tests too.
+and the tests too. A few need what a fake cannot be and are skipped
+without it: an X server for `test_x11present` (Xvfb has the Present
+extension) and `test_gpuframes`, which reads back the window Vulkan showed
+(lavapipe, Mesa's Vulkan on the CPU, and ImageMagick's `import`).
 
 **Every app on Android's emulator:** the systems workflow builds the main
 apps for the emulator (`nimble emuapks`) and `tests/android/apps.sh` opens

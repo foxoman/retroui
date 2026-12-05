@@ -131,4 +131,39 @@ run(2)
 queue.add Event(kind: MouseWheelEvent, y: -3)
 run(4)
 check panelScrollOf("film") > 0, "a film's page with its backdrop scrolls"
+
+# (0.99.1) shelves out of sight ask for nothing; the arrows go from a shelf to the one under it;
+# posterRow
+mode = 3
+var askedBy: array[3, int]
+var rowHit = -1
+var hits: array[3, int]
+view = proc () =
+  beginPanel(-1, "home", plain = true)
+  for s in 0 ..< 3:
+    let h = posterShelf("Shelf " & $s, 50, proc (i: int): ShelfItem =
+      inc askedBy[s]
+      ShelfItem(title: "P" & $i, picture: pic), key = "s" & $s)
+    if h.hit >= 0: hits[s] = h.hit + 1
+    for _ in 0 ..< (if s == 1: 30 else: 0): label("a line between the shelves")
+  rowHit = posterRow("Row", [("A", pic), ("B", pic)], "row")
+  endPanel()
+run(2)
+askedBy = [0, 0, 0]
+run(1)
+check askedBy[0] > 0 and askedBy[2] == 0, "a shelf out of sight asks for nothing (" & $askedBy & ")"
+arrowFocus = true
+click(rect(20, 80, 10, 10))
+hits = [0, 0, 0]
+key(KeyDown)
+run(2)
+key(KeyEnter)
+run(2)
+check hits[0] == 0 and hits[1] > 0, "Down from a poster: the shelf under it (" & $hits & ")"
+arrowFocus = false
+tvSafe = true
+setZoom(0)
+check ui.safe.left >= dp(48) and ui.safe.top >= dp(27), "a TV: the controls kept off its edges"
+tvSafe = false
+setZoom(0)
 echo "shelves: ", passed, " checks passed"

@@ -73,6 +73,17 @@ for y in 10 ..< 90:
     if p == 0: inc blacks
     elif p == 0xFFFFFF: inc whites
 check blacks > 100, "textOutlined: its outline"
+# (0.99.1: the outline drawn once, from each glyph grown round -- all round the letters: a ring of
+# black about the white, at the outline's width)
+var firstBlack = 999
+var firstWhiteLetter = 999
+for x in 10 ..< 120:
+  let p = px(x, 45)
+  if p == 0 and firstBlack == 999: firstBlack = x
+  if p == 0xFFFFFF and firstBlack < 999 and x > firstBlack and firstWhiteLetter == 999: firstWhiteLetter = x
+check firstBlack < firstWhiteLetter and firstWhiteLetter - firstBlack in 2 .. 6,
+      "textOutlined: the outline round the letter, about its width (" & $(firstWhiteLetter - firstBlack) & ")"
+let cpuOutline = blacks
 scene = 3
 invalidate()
 run(2)
@@ -103,6 +114,17 @@ if egl.openOffscreen(W, H):
   if drawnWithGpu():
     let g = gpuSnapshot()
     gradientChecks("GPU", proc (x, y: int): uint32 = g[y * W + x])
+  scene = 2
+  invalidate()
+  run(2)
+  if drawnWithGpu():
+    let g = gpuSnapshot()
+    var gb = 0
+    for y in 10 ..< 90:
+      for x in 10 ..< 120:
+        if (g[y * W + x] and 0xFFFFFF) == 0: inc gb
+    check abs(gb - cpuOutline) <= cpuOutline div 10, "textOutlined on the GPU: the CPU's outline (" &
+          $gb & " / " & $cpuOutline & ")"
   setGpuMode(gmCpu)
 else:
   echo "  (no OpenGL here: the GPU's frame not checked)"

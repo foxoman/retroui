@@ -23,7 +23,7 @@ when not compileOption("threads") or defined(ios):
   import std/times     # (epochTime: the inbox looked at without a watcher, a shake)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services
-from uirelays/input import interruptWaitEvent
+when not defined(wasm) or compileOption("threads"): from uirelays/input import interruptWaitEvent
 import gfx, core, widgets
 when androidApp or defined(ios) or defined(macosx):
   import native
@@ -261,7 +261,7 @@ proc takeLink*(): string =
   when androidApp:
     if javaAvailable(): return javaStatic("org.retro.RetroDevice", "takeLink")
   elif defined(ios):
-    return $uirelays_take_link()
+    result = $uirelays_take_link()
   else:
     when defined(macosx):
       hookMacLinks()
@@ -280,7 +280,7 @@ proc takeLink*(): string =
       let l = inboxLinks[0]
       inboxLinks.delete(0)
       return l
-  ""
+  when not defined(ios): ""
 
 proc singleInstance*(id = ""): bool =
   ## Call it first thing on Linux, Windows or macOS: true when this is the only copy of the app
@@ -600,6 +600,12 @@ proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
     discard (aspectW, aspectH)
     false
 
+proc isTv*(): bool =
+  ## The app runs on a TV -- Android TV, a box with its launcher (0.99.1): a remote's arrows, a
+  ## room's distance. The kit moves the focus with the arrows there by itself (`arrowFocus`).
+  when androidApp: systemCall("tv.is", "") == "1"
+  else: false
+
 proc setAutoPip*(on: bool; aspectW = 16; aspectH = 9) =
   ## While `on`, the app goes into its small window by itself as the user leaves it -- Home, the
   ## recent apps -- as a video app does while it plays (0.99; Android 8 and later, an APK made
@@ -783,14 +789,15 @@ proc storeStart*(): StoreState {.discardable.} =
                  "addTransactionObserver:", storeObserver)
       return if objcSend(bool, objcClass("SKPaymentQueue"), "canMakePayments"): ssReady else: ssUnavailable
     except CatchableError: return ssUnavailable
-  when androidApp:
-    if javaAvailable():
-      return case javaStatic("org.retro.RetroDevice", "billingStart", jactivity())
-             of "1": ssConnecting
-             of "2": ssReady
-             of "3": ssUnavailable
-             else: ssNone
-  ssUnavailable
+  else:
+    when androidApp:
+      if javaAvailable():
+        return case javaStatic("org.retro.RetroDevice", "billingStart", jactivity())
+               of "1": ssConnecting
+               of "2": ssReady
+               of "3": ssUnavailable
+               else: ssNone
+    ssUnavailable
 
 proc storeProducts*(ids: openArray[string]; subscriptions = false): bool {.discardable.} =
   ## Asks the store for the products `ids` (set up in its console): each comes as a `seProduct`

@@ -406,9 +406,11 @@ proc gpuWorth(m, n, k: int): bool =
   ## (a product of these sizes goes to the GPU: big enough, and a GPU worth it for this thread)
   m * n * k >= netGpuWork and k <= computeMaxSide() and n <= computeMaxSide() and netGpuUsed()
 
-proc gpuGemm(a, b, c: ptr UncheckedArray[float32]; m, n, k: int; accumulate: bool): bool =
-  ## (c (+)= a * b on the GPU; false: not done there)
-  let g = gpuMatmul(toOpenArray(a, 0, m * k - 1), toOpenArray(b, 0, k * n - 1), m, k, n)
+proc gpuGemm(a, b, c: ptr UncheckedArray[float32]; m, n, k: int; accumulate: bool;
+             keepA = false; keepB = false): bool =
+  ## (c (+)= a * b on the GPU; false: not done there. `keepA`, `keepB`: that one is weights --
+  ## kept on Vulkan's device, 0.99.1)
+  let g = gpuMatmul(toOpenArray(a, 0, m * k - 1), toOpenArray(b, 0, k * n - 1), m, k, n, keepA, keepB)
   if g.len != m * n: return false
   if accumulate:
     for i in 0 ..< m * n: c[i] += g[i]
@@ -551,6 +553,13 @@ proc conv*(x, w: Tensor; bias: Tensor; strides, pads, dilations: seq[int]; group
         gemm(wp, xp, op, ocg, places, icg, accumulate = true)     # (the input is its own columns)
         continue
       if gpuWorth(ocg, places, kk):
+        # (0.99.1: Vulkan's device straight from the picture -- no columns made --, the weights kept
+        # there)
+        let gc = gpuConv(toOpenArray(xp, 0, icg * h * wd - 1), toOpenArray(wp, 0, ocg * kk - 1),
+                         icg, h, wd, ocg, kh, kw, sh, sw, pt, pl, dh, dw, oh, ow)
+        if gc.len == ocg * places:
+          for i in 0 ..< ocg * places: op[i] += gc[i]
+          continue
         # (the GPU: every place's inputs gathered in columns, then one product there)
         var cols = newSeq[float32](kk * places)
         let cp = cast[ptr UncheckedArray[float32]](addr cols[0])
@@ -567,7 +576,7 @@ proc conv*(x, w: Tensor; bias: Tensor; strides, pads, dilations: seq[int]; group
               for ox in 0 ..< ow:
                 let ix = ox * sw - pl + kx * dw
                 if ix >= 0 and ix < wd: cp[row + ox] = xp[src + ix])
-        if gpuGemm(wp, cp, op, ocg, places, kk, accumulate = true): continue
+        if gpuGemm(wp, cp, op, ocg, places, kk, accumulate = true, keepA = true): continue
         gemm(wp, cp, op, ocg, places, kk, accumulate = true)
         continue
       # (strips of places: as many as keep a strip's columns some 256 KB)
@@ -847,6 +856,9 @@ proc softmaxLast(t: var Tensor; axis: int) =
   if n == 0 or outer == 0 or inner == 0: return
   let tp = cast[ptr UncheckedArray[float32]](addr t.f[0])
   if inner == 1:
+    # (0.99.1: many long rows -- attention's -- on Vulkan's device when the runner uses the GPU)
+    if outer * n >= netGpuWork div 64 and n >= 64 and netGpuUsed() and
+       gpuSoftmax(toOpenArray(tp, 0, outer * n - 1), outer, n): return
     netFor(outer, proc (lo, hi: int) =
       for a in lo ..< hi:
         when defined(retroNoSimd):

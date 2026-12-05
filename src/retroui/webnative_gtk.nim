@@ -28,7 +28,7 @@ proc skipWebKitTeardown() {.noconv.} =
 
 type
   GtkCmdKind = enum gcShow, gcHide, gcClose, gcNav, gcRun, gcAllow, gcQuit, gcPermit, gcClear,
-                    gcBlock, gcSnap
+                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus
   GtkCmd = object
     kind: GtkCmdKind
     key: string
@@ -98,6 +98,8 @@ var
   webkit_web_view_new_with_user_content_manager: proc (m: pointer): pointer {.cdecl, gcsafe.}
   webkit_web_view_get_settings: proc (v: pointer): pointer {.cdecl, gcsafe.}
   webkit_settings_set_enable_developer_extras: proc (s: pointer; on: cint) {.cdecl, gcsafe.}
+  webkit_settings_set_media_playback_requires_user_gesture: proc (s: pointer; on: cint) {.cdecl, gcsafe.}
+  webkit_web_view_set_is_muted: proc (v: pointer; on: cint) {.cdecl, gcsafe.}   # (2.30 and later)
   webkit_web_view_load_uri: proc (v: pointer; uri: cstring) {.cdecl, gcsafe.}
   webkit_web_view_load_html: proc (v: pointer; html, base: cstring) {.cdecl, gcsafe.}
   webkit_web_view_get_uri: proc (v: pointer): cstring {.cdecl, gcsafe.}
@@ -265,6 +267,9 @@ proc loadGtk(): bool =
   wk.get(webkit_web_view_new_with_user_content_manager, "webkit_web_view_new_with_user_content_manager")
   wk.get(webkit_web_view_get_settings, "webkit_web_view_get_settings")
   wk.get(webkit_settings_set_enable_developer_extras, "webkit_settings_set_enable_developer_extras")
+  wk.get(webkit_settings_set_media_playback_requires_user_gesture,
+         "webkit_settings_set_media_playback_requires_user_gesture", false)
+  wk.get(webkit_web_view_set_is_muted, "webkit_web_view_set_is_muted", false)
   wk.get(webkit_web_view_load_uri, "webkit_web_view_load_uri")
   wk.get(webkit_web_view_load_html, "webkit_web_view_load_html")
   wk.get(webkit_web_view_get_uri, "webkit_web_view_get_uri")
@@ -667,6 +672,20 @@ proc exec(c: GtkCmd) =
           g_object_unref(op)
     of gcRun:
       if gtkViews.hasKey(c.key): runJs(gtkViews[c.key].wv, c.text)
+    of gcMute:
+      # (0.99.1: the whole page, its frames of other sites too)
+      if gtkViews.hasKey(c.key) and webkit_web_view_set_is_muted != nil:
+        webkit_web_view_set_is_muted(gtkViews[c.key].wv, cint(c.x))
+    of gcAutoplay:
+      if gtkViews.hasKey(c.key) and webkit_settings_set_media_playback_requires_user_gesture != nil:
+        webkit_settings_set_media_playback_requires_user_gesture(
+          webkit_web_view_get_settings(gtkViews[c.key].wv), cint(1 - c.x))
+    of gcFocus:
+      if gtkViews.hasKey(c.key):
+        let v = gtkViews[c.key]
+        discard XSetInputFocus(gtkXDpy, v.xid, RevertToParent, 0)
+        discard XFlush(gtkXDpy)
+        gtk_widget_grab_focus(v.wv)
     of gcAllow:
       if gtkViews.hasKey(c.key): gtkViews[c.key].hosts = c.hosts
     of gcPermit:
@@ -831,6 +850,21 @@ proc webNativeRun*(key: string; js: string) = send GtkCmd(kind: gcRun, key: key,
 proc webNativeAllow*(key: string; hosts: seq[string]) =
   ## The hosts the page may open (none: any).
   send GtkCmd(kind: gcAllow, key: key, hosts: hosts)
+
+proc webNativeMute*(key: string; on: bool): bool =
+  ## The page's sound off or back, all of it -- its frames of other sites too (WebKitGTK 2.30
+  ## and later); false where the engine cannot (the page's script does what it can then).
+  if gtkState != 2 or webkit_web_view_set_is_muted == nil: return false
+  send GtkCmd(kind: gcMute, key: key, x: ord(on))
+  true
+
+proc webNativeAutoplay*(key: string; on: bool) =
+  ## The page's video and sound play without a tap first, or not (from its next play).
+  if gtkState == 2: send GtkCmd(kind: gcAutoplay, key: key, x: ord(on))
+
+proc webNativeFocus*(key: string) =
+  ## The keyboard to the page, as a press in it gives it.
+  if gtkState == 2: send GtkCmd(kind: gcFocus, key: key)
 
 proc webNativeTake*(key: string): WebNativeState =
   ## The page now, and what it posted since the last look.

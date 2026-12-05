@@ -88,7 +88,8 @@ if [ "${1:-}" != "quick" ]; then
   echo "the tests" >&2
   for f in tests/test_*.nim; do
     t=$(basename "$f" .nim)
-    check "$t" "$f"
+    # (test_noalloc counts allocations: built as nimble test builds it)
+    case $t in test_noalloc) check "$t" "$f" -d:nimAllocStats;; *) check "$t" "$f";; esac
   done
 fi
 sort -u $out/*.found | sed 's/^[^:]*: //' | sort -u > $out/all.txt

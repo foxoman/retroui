@@ -3,6 +3,7 @@ package org.retro;
 import android.app.Activity;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
@@ -76,10 +77,13 @@ final class RetroUnder {
 
   public static String call(final Activity a, String what, final String[] args) throws Exception {
     if (what.equals("touch") && args.length >= 4) {
-      // key, action (0 down, 1 up, 2 move, 3 cancel), x, y: the picture's pixels
+      // key, action (0 down, 1 up, 2 move, 3 cancel; 5 a second finger down, 6 one up), x, y
+      // [, x2, y2: two fingers -- 0.99.1]: the picture's pixels
       final String key = args[0];
       final int action = Integer.parseInt(args[1]);
       final int x = Integer.parseInt(args[2]), y = Integer.parseInt(args[3]);
+      final boolean two = args.length >= 6;
+      final int x2 = two ? Integer.parseInt(args[4]) : 0, y2 = two ? Integer.parseInt(args[5]) : 0;
       a.runOnUiThread(new Runnable() { public void run() {
         View v = views.get(key);
         int[] p = places.get(key);
@@ -89,9 +93,47 @@ final class RetroUnder {
           downAt = now;
           if (v.isFocusable()) v.requestFocus();     // (a web page's box takes the keyboard)
         }
-        MotionEvent e = MotionEvent.obtain(downAt, now, action, x - p[0], y - p[1], 0);
+        MotionEvent e;
+        if (two) {
+          MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[2];
+          MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[2];
+          for (int i = 0; i < 2; i++) {
+            pp[i] = new MotionEvent.PointerProperties();
+            pp[i].id = i;
+            pp[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            pc[i] = new MotionEvent.PointerCoords();
+            pc[i].x = (i == 0 ? x : x2) - p[0];
+            pc[i].y = (i == 0 ? y : y2) - p[1];
+            pc[i].pressure = 1;
+            pc[i].size = 1;
+          }
+          int act = (action == 5 || action == 6) ? action | (1 << 8) : action;  // (the second's)
+          e = MotionEvent.obtain(downAt, now, act, 2, pp, pc, 0, 0, 1, 1, 0, 0,
+                                 InputDevice.SOURCE_TOUCHSCREEN, 0);
+        } else {
+          e = MotionEvent.obtain(downAt, now, action, x - p[0], y - p[1], 0);
+          e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        }
         try { v.dispatchTouchEvent(e); } catch (Throwable t) { }
         e.recycle();
+      }});
+      return "1";
+    }
+    if (what.equals("focus")) {
+      // (0.99.1) the keyboard to the view `key` -- its keys come to it past the app's picture --,
+      // or back to the app ("")
+      final String key = args.length > 0 ? args[0] : "";
+      a.runOnUiThread(new Runnable() { public void run() {
+        View v = views.get(key);
+        if (v != null && v.getVisibility() == View.VISIBLE) {
+          v.setFocusable(true);
+          v.setFocusableInTouchMode(true);
+          v.requestFocus();
+        } else {
+          View f = a.getCurrentFocus();
+          if (f != null && views.containsValue(f)) f.clearFocus();
+          for (View w : views.values()) if (w.hasFocus()) w.clearFocus();
+        }
       }});
       return "1";
     }

@@ -259,6 +259,23 @@ proc webToolsWanted(): bool {.used.} =
   ## $RETRO_WEB_TOOLS=1, while making an app.
   getEnv("RETRO_WEB_TOOLS") == "1"
 
+# (0.99.1, in every frame where the engine puts the start script in each: `webMute` reaching
+# the page's frames of other sites -- the top's mute posted down to each, a frame made later
+# asking its parent; a frame of the same site is reached straight)
+const frameMuteListener* =
+  "(function(){if(window.__retroMuteL)return;window.__retroMuteL=1;" &
+  "function a(m){window.__retroMute=m;try{document.querySelectorAll('video,audio').forEach(" &
+  "function(e){try{e.muted=m}catch(x){}})}catch(x){}" &
+  "for(var i=0;i<frames.length;i++)try{frames[i].postMessage({__retroMute:m},'*')}catch(x){}}" &
+  "window.__retroMuteAll=a;" &
+  "addEventListener('message',function(e){var d=e.data;if(!d)return;" &
+  "if(typeof d.__retroMute==='boolean')a(d.__retroMute);" &
+  "else if(d.__retroMuteAsk&&typeof window.__retroMute==='boolean'&&e.source)" &
+  "try{e.source.postMessage({__retroMute:window.__retroMute},'*')}catch(x){}});" &
+  "document.addEventListener('play',function(e){if(window.__retroMute&&e.target)" &
+  "try{e.target.muted=true}catch(x){}},true);" &
+  "if(window.parent!==window)try{parent.postMessage({__retroMuteAsk:1},'*')}catch(x){}})();"
+
 proc shimFor(post: string): string {.used.} =
   ## The script put in every page before its own: `retro.post(text)`.
   "(function(){if(window.retro&&window.retro.post)return;" &
@@ -284,6 +301,9 @@ when androidApp:
   proc webNativePermit*(key: string; allowed: set[WebPermission]) = discard
   proc webNativeClearData*() = discard
     ## (the WebView's data: "web.clear", through `systemCall`)
+  proc webNativeMute*(key: string; on: bool): bool = false
+  proc webNativeAutoplay*(key: string; on: bool) = discard
+  proc webNativeFocus*(key: string) = discard
   proc webNativeSuspend*(key: string) = discard
   proc webNativeAppUrl*(path: string): string =
     ## (the WebView's own address for an app's files)
@@ -323,5 +343,8 @@ else:
   proc webNativeSnap*(key: string) = discard
   proc webNativePermit*(key: string; allowed: set[WebPermission]) = discard
   proc webNativeClearData*() = discard
+  proc webNativeMute*(key: string; on: bool): bool = false
+  proc webNativeAutoplay*(key: string; on: bool) = discard
+  proc webNativeFocus*(key: string) = discard
   proc webNativeSuspend*(key: string) = discard
   proc webNativeAppUrl*(path: string): string = "app://local/" & path.strip(chars = {'/'})

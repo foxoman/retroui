@@ -31,8 +31,9 @@
 import std/[os, strutils, times]
 import uirelays/target
 when androidApp: import std/base64
-else: import std/algorithm
-import core, gfx, imaging
+elif not defined(wasm): import std/algorithm
+import core, gfx
+when not defined(wasm): import imaging
 when androidApp or defined(ios) or defined(macosx):
   import native
 

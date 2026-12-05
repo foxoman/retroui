@@ -35,7 +35,7 @@
 
 import std/[math, tables, strutils, parseutils, os, algorithm]
 import uirelays/input
-import gfx, core, widgets, pixelicons, nerdicons, parallel
+import gfx, core, widgets, pixelicons, nerdicons, parallel, simdkit
 
 template th: untyped = ui.theme
 
@@ -1293,25 +1293,37 @@ proc fillTri(ctx: var RenderCtx; a0, b0, c0: SVert; col: Color; smooth: bool) =
   var py = y0.float32 + 0.5'f32
   let flat = pack(col, a.shade)
   let zp = cast[ptr UncheckedArray[float32]](unsafeAddr ctx.z[0])
+  when kitSimd:
+    let rgb = (uint32(col.r) shl 16) or (uint32(col.g) shl 8) or uint32(col.b)
+    var t: array[13, float32]
+    t[3] = e0dx; t[4] = e1dx; t[5] = e2dx; t[6] = inv
+    t[7] = a.iz; t[8] = b.iz; t[9] = c.iz; t[10] = a.shade; t[11] = b.shade; t[12] = c.shade
   for y in y0 .. y1:
-    var w0 = (px0 - b.x) * e0dx + (py - b.y) * e0dy
-    var w1 = (px0 - c.x) * e1dx + (py - c.y) * e1dy
-    var w2 = (px0 - a.x) * e2dx + (py - a.y) * e2dy
+    let w0 = (px0 - b.x) * e0dx + (py - b.y) * e0dy
+    let w1 = (px0 - c.x) * e1dx + (py - c.y) * e1dy
+    let w2 = (px0 - a.x) * e2dx + (py - a.y) * e2dy
     let row = y * ctx.w
-    for x in x0 .. x1:
-      if w0 >= 0 and w1 >= 0 and w2 >= 0:
-        let l0 = w0 * inv
-        let l1 = w1 * inv
-        let l2 = 1'f32 - l0 - l1
-        let iz = l0 * a.iz + l1 * b.iz + l2 * c.iz
-        let i = row + x
-        if iz > zp[i]:
-          zp[i] = iz
-          ctx.px[i] = if smooth: pack(col, l0 * a.shade + l1 * b.shade + l2 * c.shade)
-                      else: flat
-      w0 += e0dx
-      w1 += e1dx
-      w2 += e2dx
+    when kitSimd:
+      # (0.99.1: four pixels at a time -- the same pixels as below)
+      t[0] = w0; t[1] = w1; t[2] = w2
+      triRow(addr ctx.px[row + x0], addr zp[row + x0], x1 - x0 + 1, addr t[0], flat, cint(ord(smooth)), rgb)
+    else:
+      for x in x0 .. x1:
+        # (each pixel's edges from the row's start: its place times their steps, 0.99.1)
+        let fx = float32(x - x0)
+        let v0 = w0 + fx * e0dx
+        let v1 = w1 + fx * e1dx
+        let v2 = w2 + fx * e2dx
+        if v0 >= 0 and v1 >= 0 and v2 >= 0:
+          let l0 = v0 * inv
+          let l1 = v1 * inv
+          let l2 = 1'f32 - l0 - l1
+          let iz = l0 * a.iz + l1 * b.iz + l2 * c.iz
+          let i = row + x
+          if iz > zp[i]:
+            zp[i] = iz
+            ctx.px[i] = if smooth: pack(col, l0 * a.shade + l1 * b.shade + l2 * c.shade)
+                        else: flat
     py += 1
 
 proc drawLine(ctx: var RenderCtx; a, b: SVert; c: uint32; bias: float32) =

@@ -79,6 +79,8 @@ type WvGuid {.bycopy.} = object
 
 const Guid3 = WvGuid(d1: 0xA0D6DF20'u32, d2: 0x3B92, d3: 0x416D,
                      d4: [0xAA'u8, 0x0C, 0x43, 0x7A, 0x9C, 0x72, 0x78, 0x57])   # ICoreWebView2_3
+const Guid8 = WvGuid(d1: 0xE9632730'u32, d2: 0x6E1E, d3: 0x43AB,
+                     d4: [0xB7'u8, 0xB8, 0x7B, 0x2C, 0x9E, 0x62, 0xE0, 0x94])   # ICoreWebView2_8
 
 template call(o: Com; slot: int; T: typedesc): untyped =
   ## The method in `slot` of COM object `o`, as a proc of type `T`.
@@ -303,7 +305,7 @@ proc onController(view: int; err: HRESULT; c: Com) =
     settings.release()
   # `retro.post(text)` in every page, before its own scripts
   discard wv.call(27, proc (this: Com; js: WideCString; h: pointer): HRESULT {.stdcall.})(
-    wv, newWideCString(shimFor("window.chrome.webview.postMessage") & startScriptOf(v.key)),
+    wv, newWideCString(shimFor("window.chrome.webview.postMessage") & frameMuteListener & startScriptOf(v.key)),
     newHandler(hkNone))
   placeView(v)
   loadView(v)
@@ -548,6 +550,37 @@ proc webNativeAppUrl*(path: string): string =
 proc webNativeAllow*(key: string; hosts: seq[string]) =
   ## The hosts the page may open (none: any).
   wvViews[viewFor(key)].hosts = hosts
+
+proc webNativeMute*(key: string; on: bool): bool =
+  ## The page's sound off or back, all of it -- its frames of other sites too (ICoreWebView2_8's
+  ## IsMuted, WebView2 1.0.1072 and later); false where it cannot (not made yet, an older
+  ## engine): the page's script does what it can then.
+  let i = viewIndex(key)
+  if i < 0 or wvViews[i].webview == nil: return false
+  var iid8 = Guid8
+  var wv8: Com
+  if wvViews[i].webview.call(0, proc (this: Com; iid: ptr WvGuid; r: ptr Com): HRESULT {.stdcall.})(
+       wvViews[i].webview, addr iid8, addr wv8) >= 0 and wv8 != nil:
+    result = wv8.call(84, proc (this: Com; v: WBOOL): HRESULT {.stdcall.})(wv8, WBOOL(ord(on))) >= 0
+    release(wv8)
+
+proc webNativeAutoplay*(key: string; on: bool) =
+  ## The pages' video and sound play without a tap first: WebView2 takes it for all its pages,
+  ## and only before the first is made (Chromium's autoplay rule, given to its engine as it
+  ## starts); later it stays as it was.
+  if wvEnvState != 0: return
+  const flag = "--autoplay-policy=no-user-gesture-required"
+  var args = getEnv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+  if on and flag notin args: args = (args & " " & flag).strip
+  elif not on: args = args.replace(flag, "").strip
+  putEnv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args)
+
+proc webNativeFocus*(key: string) =
+  ## The keyboard to the page, as a press in it gives it (its controller's MoveFocus).
+  let i = viewIndex(key)
+  if i < 0 or wvViews[i].controller == nil: return
+  discard wvViews[i].controller.call(12, proc (this: Com; reason: int32): HRESULT {.stdcall.})(
+    wvViews[i].controller, 0)
 
 proc webNativeTake*(key: string): WebNativeState =
   ## The page now, and what it posted since the last look.

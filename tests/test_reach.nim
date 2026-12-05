@@ -7,7 +7,7 @@
 ## list's choice by the wheel only while it has the focus; the Glass look lights a text box, a
 ## check box and a radio button under the mouse (3.1 does not); a chip's cross for a finger.
 
-import std/[strutils, tables]
+import std/tables
 import retroui
 import retroui/uirelays/[coords, screen, input]
 import harness

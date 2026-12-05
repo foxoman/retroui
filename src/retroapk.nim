@@ -84,6 +84,15 @@ Options:
                      (the Android SDK's build-tools and a platform's android.jar,
                      found in $ANDROID_HOME, or $RETRO_AAPT2, $RETRO_D8 or
                      $RETRO_R8_JAR, $RETRO_ANDROID_JAR)
+  --maven:G:A:V      a library from Google's Maven or Maven Central
+                     (androidx.media3:media3-exoplayer:1.4.1; repeatable) and
+                     what it needs, each at the newest version asked for,
+                     fetched into a cache and put in as --aar (or a .jar)
+  --shrink           the libraries' classes through R8: what nothing uses left
+                     out (their own rules, the manifest's classes; nothing
+                     renamed); name what your Java uses with --keep-rules
+  --keep-rules:FILE  more ProGuard rules for --shrink (-keep class ...)
+  --placeholder:K=V  a library manifest's ${K} (beside ${applicationId})
   --background       the app checks while it is closed (retroui/bgcheck): its
                      job service, kept across reboots
   --share-target:TYPES  the app is in other apps' share sheets for these
@@ -471,18 +480,72 @@ proc nameOf(n: XNode): string =
   for a in n.attrs:
     if a.name == "name" and a.kind == TString: return a.str
 
+proc toolsAttr(n: XNode; name: string): string =
+  ## (an element's tools: attribute, as manifest.txt writes it: tools:replace=android:label)
+  for a in n.attrs:
+    if not a.android and a.name == "tools:" & name: return a.str
+
+proc sameValue(a, b: XAttr): bool =
+  a.kind == b.kind and a.data == b.data and a.str == b.str
+
+proc sameNode(a, b: XNode): bool =
+  ## (two elements alike: their names, attributes and children -- an intent-filter met twice)
+  if a.name != b.name or a.attrs.len != b.attrs.len or a.kids.len != b.kids.len: return false
+  for i in 0 ..< a.attrs.len:
+    if a.attrs[i].name != b.attrs[i].name or a.attrs[i].android != b.attrs[i].android or
+       not sameValue(a.attrs[i], b.attrs[i]): return false
+  for i in 0 ..< a.kids.len:
+    if not sameNode(a.kids[i], b.kids[i]): return false
+  true
+
+proc mergeInto(k: var XNode; e: XNode) =
+  ## (0.99.1, the manifest merger's way: a library's element `e` into the app's own `k` of the same
+  ## kind and name -- its attributes the app's lacks added, one both have the app's (`tools:replace`
+  ## says so; else it is said), those `tools:remove` names left out, its children merged the same
+  ## way; `tools:node="replace"` on the app's keeps the app's as it is)
+  if k.toolsAttr("node") in ["replace", "strict"]: return
+  let replace = k.toolsAttr("replace").split(',').mapIt(it.strip.replace("android:", ""))
+  let remove = k.toolsAttr("remove").split(',').mapIt(it.strip.replace("android:", ""))
+  for a in e.attrs:
+    if not a.android or a.name in remove: continue
+    var have = -1
+    for i, b in k.attrs:
+      if b.android and b.name == a.name: have = i
+    if have < 0: k.attrs.add a
+    elif not sameValue(k.attrs[have], a) and a.name notin replace:
+      echo "  the manifest: ", k.name, " ", nameOf(k), ": the app's android:", a.name,
+           " kept over a library's (tools:replace=android:", a.name, " to say so)"
+  if k.toolsAttr("node") == "mergeOnlyAttributes": return
+  for c in e.kids:
+    var at = -1
+    for i, kc in k.kids:
+      if kc.name == c.name and (nameOf(c).len > 0 and nameOf(kc) == nameOf(c) or
+                                nameOf(c).len == 0 and sameNode(kc, c)): at = i
+    if at < 0: k.kids.add c
+    elif nameOf(c).len > 0: mergeInto(k.kids[at], c)
+
+proc withoutToolsAttrs*(n: var XNode) =
+  ## (the merger's work done: the app's elements with tools:node="remove" taken out, and the
+  ## tools: attributes the app's own entries had for it -- not in the package)
+  n.attrs.keepItIf(it.android or not it.name.startsWith("tools:"))
+  n.kids.keepItIf(it.toolsAttr("node") notin ["remove", "removeAll"])
+  for k in n.kids.mitems: withoutToolsAttrs(k)
+
 proc mergeEntries*(manifest: var XNode; entries: openArray[XNode]): int =
-  ## Puts `entries` in `manifest` (in <manifest> or its <application>),
-  ## leaving out one whose kind and android:name are there already. How many
-  ## went in.
+  ## Puts `entries` in `manifest` (in <manifest> or its <application>). One whose kind and
+  ## android:name are there already is merged into the app's (0.99.1: `mergeInto`); the app's
+  ## with tools:node="remove" takes both away. How many went in.
   var app = -1
   for i, k in manifest.kids:
     if k.name == "application": app = i
   for e in entries:
     let inRoot = e.name in InManifest or app < 0
-    var there = false
-    for k in (if inRoot: manifest.kids else: manifest.kids[app].kids):
-      if k.name == e.name and nameOf(k) == nameOf(e) and nameOf(e).len > 0: there = true
+    proc mergedIn(list: var seq[XNode]; e: XNode): bool =
+      for i in 0 ..< list.len:
+        if list[i].name == e.name and nameOf(list[i]) == nameOf(e) and nameOf(e).len > 0:
+          if list[i].toolsAttr("node") notin ["remove", "removeAll"]: mergeInto(list[i], e)
+          return true
+    let there = if inRoot: mergedIn(manifest.kids, e) else: mergedIn(manifest.kids[app].kids, e)
     if there: continue
     if inRoot and app >= 0:
       manifest.kids.insert(e, app)                # (before <application>)
@@ -1635,6 +1698,7 @@ proc debugKey(): tuple[key, cert: string] =
 type Aar = object
   name*, dir*, pkg*: string
   jars*: seq[string]
+  rules*: string                     ## (its proguard.txt: what --shrink must keep of it)
   inManifest*, inApp*: seq[string]   ## (its manifest's entries, as XML text)
   hasRes*: bool
 
@@ -1689,18 +1753,19 @@ proc withoutTools(n: XmlNode): XmlNode =
     let c = withoutTools(k)
     if c != nil and c.kind == xnElement: result.add c
 
-proc aarManifest(a: var Aar; text, appId: string) =
+proc aarManifest(a: var Aar; text, appId: string; placeholders: seq[(string, string)] = @[]) =
   ## (the library's package, and the entries of its manifest -- for <manifest>, for <application>
-  ## -- with ${applicationId} filled)
+  ## -- with ${applicationId} filled, and the --placeholder ones: 0.99.1)
   let root = try: parseXml(text) except XmlError, ValueError: die a.name & ": its AndroidManifest.xml cannot be read"
   a.pkg = root.attr("package")
   let name = a.name
   proc textOf(n: XmlNode): string =
     result = $n
     result = result.replace("${applicationId}", appId)
+    for (k, v) in placeholders: result = result.replace("${" & k & "}", v)
     if "${" in result:
-      die name & ": its manifest wants " & result[result.find("${") .. ^1].split('}')[0] &
-          "}, which retroapk does not fill"
+      let what = result[result.find("${") + 2 .. ^1].split('}')[0]
+      die name & ": its manifest wants ${" & what & "}: give it with --placeholder:" & what & "=VALUE"
   for k in root:
     if k.kind != xnElement or k.tag == "uses-sdk": continue
     if k.tag == "application":
@@ -1711,7 +1776,7 @@ proc aarManifest(a: var Aar; text, appId: string) =
       let c = withoutTools(k)
       if c != nil: a.inManifest.add textOf(c)
 
-proc openAar(path, work, appId: string): Aar =
+proc openAar(path, work, appId: string; placeholders: seq[(string, string)] = @[]): Aar =
   ## (the library unpacked into the work folder)
   result.name = path.extractFilename
   if not fileExists(path): die "--aar:" & path & ": no such file"
@@ -1723,7 +1788,8 @@ proc openAar(path, work, appId: string): Aar =
   if fileExists(result.dir / "classes.jar"): result.jars.add result.dir / "classes.jar"
   for f in walkFiles(result.dir / "libs" / "*.jar"): result.jars.add f
   if fileExists(result.dir / "AndroidManifest.xml"):
-    result.aarManifest(readFile(result.dir / "AndroidManifest.xml"), appId)
+    result.aarManifest(readFile(result.dir / "AndroidManifest.xml"), appId, placeholders)
+  if fileExists(result.dir / "proguard.txt"): result.rules = result.dir / "proguard.txt"
   if dirExists(result.dir / "res"):
     for f in walkDirRec(result.dir / "res"):
       result.hasRes = true
@@ -1766,6 +1832,7 @@ type AarLinked = object
   files*: seq[(string, string)]      ## res/... as aapt2 wrote them
   manifest*: XNode                   ## its manifest, with the libraries' entries
   rDir*: string                      ## the R classes' sources
+  rules*: string                     ## (aapt2's keep rules for the classes its files name)
 
 proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: int;
               resFiles: seq[(string, Bytes)]; resXml: seq[(string, XNode)];
@@ -1829,6 +1896,9 @@ proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: in
                "--min-sdk-version", $minSdk, "--target-sdk-version", $targetSdk]
   if pkgs.len > 0: args.add ["--extra-packages", pkgs.join(":")]
   if proto: args.add "--proto-format"
+  else:
+    args.add ["--proguard", dir / "aapt-rules.pro"]   # (what --shrink must keep for the resources)
+    result.rules = dir / "aapt-rules.pro"
   args.add inputs
   run(quoteShellCommand(args), "aapt2 link (the libraries' resources)")
   result.rDir = dir / "gen"
@@ -1844,10 +1914,219 @@ proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: in
   # (the app's XML files: aapt2 keeps their paths)
   for (path, x) in resXml: result.files.add (path, (if proto: protoXml(x) else: axml(x)).toStr)
 
-proc aarDex(aars: seq[Aar]; rDir, work, jar: string; minSdk: int): seq[string] =
-  ## (the libraries' classes and their R classes as dex: d8)
-  let d8 = d8Command()
+# ---- libraries from Maven (--maven, 0.99.1) ---------------------------------------------------------
+#
+# group:artifact:version fetched from Google's Maven (Android's own: androidx, Material, Play
+# services) and Maven Central, with what each needs -- the POMs read, a library asked for in two
+# versions taken at the newer, as Gradle does --, kept in a cache folder; each is then an --aar
+# (or a plain .jar, whose classes go in as dex). $RETRO_MAVEN_REPOS: other repositories instead
+# (space separated; file:// ones too).
+
+type MavenId = tuple[group, artifact, version: string]
+
+proc mavenRepos(): seq[string] =
+  let e = getEnv("RETRO_MAVEN_REPOS")
+  if e.len > 0: return strutils.splitWhitespace(e).mapIt(it.strip(chars = {'/'}, leading = false))
+  @["https://dl.google.com/android/maven2", "https://repo1.maven.org/maven2"]
+
+proc mavenCache(): string =
+  let e = getEnv("RETRO_MAVEN_CACHE")
+  if e.len > 0: e else: getCacheDir() / "retroui" / "maven"
+
+proc fetchQuiet(url, file: string): bool =
+  ## (a file of a repository into the cache; false when it is not there)
+  createDir(file.parentDir)
+  if url.startsWith("file://"):
+    try: copyFile(url[7 .. ^1], file); return true
+    except OSError: return false
+  let tmp = file & ".part"
+  let cmd = if findExe("curl").len > 0: quoteShellCommand(["curl", "-fsSL", "--retry", "2", "-o", tmp, url])
+            elif findExe("wget").len > 0: quoteShellCommand(["wget", "-q", "-O", tmp, url])
+            else: die "--maven needs curl or wget"
+  if verbose: echo "+ ", cmd
+  if execCmdEx(cmd).exitCode != 0:
+    try: removeFile(tmp) except OSError: discard
+    return false
+  moveFile(tmp, file)
+  true
+
+proc mavenFile(m: MavenId; ext: string): string =
+  ## (the artifact's file of kind `ext` -- pom, aar, jar -- from the cache, else the first
+  ## repository that has it; "" when none has)
+  let rel = m.group.replace('.', '/') & "/" & m.artifact & "/" & m.version & "/" &
+            m.artifact & "-" & m.version & "." & ext
+  result = mavenCache() / rel
+  if fileExists(result): return
+  for r in mavenRepos():
+    if fetchQuiet(r & "/" & rel, result):
+      echo "  maven: ", r & "/" & rel
+      return
+  result = ""
+
+proc newerVersion(a, b: string): bool =
+  ## (version `a` after `b`: their numbers compared one by one, "1.10" after "1.9"; a release
+  ## after its alpha, beta and rc)
+  let pa = a.split({'.', '-'})
+  let pb = b.split({'.', '-'})
+  for i in 0 ..< max(pa.len, pb.len):
+    let x = if i < pa.len: pa[i] else: ""
+    let y = if i < pb.len: pb[i] else: ""
+    if x == y: continue
+    let xn = x.len > 0 and x.allCharsInSet(Digits)
+    let yn = y.len > 0 and y.allCharsInSet(Digits)
+    if xn and yn: return parseBiggestInt(x) > parseBiggestInt(y)
+    if x.len == 0: return y.len > 0 and not yn     # ("1.0" after "1.0-beta")
+    if y.len == 0: return xn                       # ("1.0.1" after "1.0"; "1.0" after "1.0-rc")
+    if xn != yn: return xn
+    return x > y
+  false
+
+type MavenPom = object
+  packaging: string
+  deps: seq[MavenId]
+
+proc readPom(m: MavenId; depth = 0): MavenPom =
+  ## (what a POM says: its packaging, and the libraries it needs at run time -- versions from its
+  ## properties or its parent's, a range "[1.2]" as its version)
+  let f = mavenFile(m, "pom")
+  if f.len == 0: die "--maven: " & m.group & ":" & m.artifact & ":" & m.version & " is in no repository"
+  let x = try: parseXml(readFile(f)) except XmlError, ValueError, IOError: die f & ": not a POM"
+  var props = newStringTable()
+  var managed: Table[string, string]
+  props["project.version"] = m.version
+  props["project.groupId"] = m.group
+  props["version"] = m.version
+  let parent = x.child("parent")
+  if parent != nil and depth < 5:
+    let pv = parent.child("version")
+    let pg = parent.child("groupId")
+    let pa = parent.child("artifactId")
+    if pv != nil and pg != nil and pa != nil:
+      props["project.parent.version"] = pv.innerText.strip
+      let pf = mavenFile((pg.innerText.strip, pa.innerText.strip, pv.innerText.strip), "pom")
+      if pf.len > 0:
+        let px = try: parseXml(readFile(pf)) except CatchableError: nil
+        if px != nil:
+          let pp = px.child("properties")
+          if pp != nil:
+            for e in pp:
+              if e.kind == xnElement: props[e.tag] = e.innerText.strip
+          let dm = px.child("dependencyManagement")
+          if dm != nil and dm.child("dependencies") != nil:
+            for d in dm.child("dependencies"):
+              if d.kind == xnElement and d.child("version") != nil:
+                managed[d.child("groupId").innerText.strip & ":" & d.child("artifactId").innerText.strip] =
+                  d.child("version").innerText.strip
+  let pp = x.child("properties")
+  if pp != nil:
+    for e in pp:
+      if e.kind == xnElement: props[e.tag] = e.innerText.strip
+  proc fill(v: string): string =
+    result = v
+    for _ in 0 .. 3:
+      let a = result.find("${")
+      if a < 0: break
+      let b = result.find('}', a)
+      if b < 0: break
+      let key = result[a + 2 ..< b]
+      result = result[0 ..< a] & (if props.hasKey(key): props[key] else: "") & result[b + 1 .. ^1]
+  let pk = x.child("packaging")
+  result.packaging = if pk != nil: pk.innerText.strip else: "jar"
+  let ds = x.child("dependencies")
+  if ds == nil: return
+  for d in ds:
+    if d.kind != xnElement or d.tag != "dependency": continue
+    let scope = if d.child("scope") != nil: d.child("scope").innerText.strip else: "compile"
+    if scope notin ["compile", "runtime"]: continue
+    if d.child("optional") != nil and d.child("optional").innerText.strip == "true": continue
+    let g = fill(d.child("groupId").innerText.strip)
+    let a = fill(d.child("artifactId").innerText.strip)
+    var v = if d.child("version") != nil: fill(d.child("version").innerText.strip) else: ""
+    if v.len == 0: v = fill(managed.getOrDefault(g & ":" & a))
+    v = v.strip(chars = {'[', ']', '(', ')'})
+    if ',' in v: v = v.split(',')[0].strip   # (a range: its lowest -- the newest asked wins anyway)
+    if v.len == 0:
+      echo "  maven: ", g, ":", a, " has no version said: left out"
+      continue
+    result.deps.add (g, a, v)
+
+proc parseMavenId(s: string): MavenId =
+  let p = s.split('@')[0].split(':')
+  if p.len != 3 or p.anyIt(it.len == 0): die "--maven:" & s & ": not group:artifact:version"
+  (p[0], p[1], p[2])
+
+proc resolveMaven*(roots: seq[string]): seq[(MavenId, string)] =
+  ## The libraries `roots` name and those they need, each at the newest version asked for: each
+  ## with its file in the cache (an .aar or a .jar).
+  var chosen: Table[string, string]               # (group:artifact -> version)
+  var pomOf: Table[string, MavenPom]              # (group:artifact:version -> what it says)
+  let rs = roots.mapIt(parseMavenId(it))
+  for r in rs:
+    let k = r.group & ":" & r.artifact
+    if k notin chosen or newerVersion(r.version, chosen[k]): chosen[k] = r.version
+  # (to a fixpoint: a newer version met later may need other things)
+  var order: seq[string]
+  for round in 0 .. 50:
+    var changed = false
+    order.setLen 0
+    var seen: seq[string]
+    var stack = rs.mapIt(it.group & ":" & it.artifact)
+    while stack.len > 0:
+      let k = stack.pop()
+      if k in seen: continue
+      seen.add k
+      order.add k
+      let ga = k.split(':')
+      let id = k & ":" & chosen[k]
+      if id notin pomOf: pomOf[id] = readPom((ga[0], ga[1], chosen[k]))
+      for d in pomOf[id].deps:
+        let dk = d.group & ":" & d.artifact
+        if dk notin chosen or newerVersion(d.version, chosen[dk]):
+          if dk in chosen: changed = true
+          chosen[dk] = d.version
+        stack.add dk
+    if not changed: break
+  for k in order:
+    let ga = k.split(':')
+    let m: MavenId = (ga[0], ga[1], chosen[k])
+    let pom = pomOf[k & ":" & chosen[k]]
+    if pom.packaging == "pom": continue          # (only what it names)
+    var f = mavenFile(m, if pom.packaging == "aar": "aar" else: "jar")
+    if f.len == 0: f = mavenFile(m, if pom.packaging == "aar": "jar" else: "aar")
+    if f.len == 0: die "--maven: " & k & ":" & chosen[k] & " has no .aar or .jar in the repositories"
+    result.add (m, f)
+
+proc jarAar(path: string): Aar =
+  ## (a plain .jar as a library: only its classes)
+  Aar(name: path.extractFilename, jars: @[path])
+
+proc r8Command(): seq[string] =
+  ## (R8, which shrinks: $RETRO_R8_JAR, r8 on the PATH, or the SDK's command-line tools')
+  let jar = getEnv("RETRO_R8_JAR")
+  if jar.len > 0: return @["java", "-cp", jar, "com.android.tools.r8.R8"]
+  let r8 = findExe("r8")
+  if r8.len > 0: return @[r8]
+  for v in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
+    let f = getEnv(v) / "cmdline-tools" / "latest" / "bin" / "r8"
+    if getEnv(v).len > 0 and fileExists(f): return @[f]
+  @[]
+
+proc manifestClasses*(n: XNode): seq[string] =
+  ## (every android:name of the manifest that may be a class -- its activities, services,
+  ## receivers, providers, an initializer named in a meta-data --: kept when shrinking)
+  for a in n.attrs:
+    if a.android and a.name in ["name", "targetActivity"] and a.kind == TString and '.' in a.str and
+       ' ' notin a.str and not a.str.startsWith("android."): result.add a.str
+  for k in n.kids: result.add manifestClasses(k)
+
+proc aarDex(aars: seq[Aar]; rDir, work, jar: string; minSdk: int; shrink = false;
+            keep: seq[string] = @[]; keepFiles: seq[string] = @[]): seq[string] =
+  ## (the libraries' classes and their R classes as dex: d8 -- with `shrink` R8, what nothing
+  ## keeps left out: the libraries' own rules, aapt2's for their resources, the manifest's
+  ## classes, `keep` (classes) and `keepFiles` (rules); nothing renamed)
+  let d8 = if shrink: r8Command() else: d8Command()
   if d8.len == 0:
+    if shrink: die "--shrink needs R8 ($RETRO_R8_JAR, r8 on the PATH, or the SDK's cmdline-tools)"
     die "--aar needs d8 (the Android SDK's build-tools; or $RETRO_D8, $RETRO_R8_JAR)"
   var jars: seq[string]
   for a in aars: jars.add a.jars
@@ -1871,8 +2150,19 @@ proc aarDex(aars: seq[Aar]; rDir, work, jar: string; minSdk: int): seq[string] =
   createDir(outDir)
   var args = d8 & @["--release", "--min-api", $minSdk, "--output", outDir]
   if jar.len > 0: args.add ["--lib", jar]
+  if shrink:
+    var rules = "-dontobfuscate\n-ignorewarnings\n" &
+                "-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions\n" &
+                "-keep class org.retro.** { *; }\n"
+    for c in keep: rules.add "-keep class " & c & " { <init>(...); }\n"
+    writeFile(work / "shrink-rules.pro", rules)
+    args.add ["--pg-conf", work / "shrink-rules.pro"]
+    for a in aars:
+      if a.rules.len > 0: args.add ["--pg-conf", a.rules]
+    for f in keepFiles:
+      if fileExists(f): args.add ["--pg-conf", f]
   args.add jars
-  run(quoteShellCommand(args), "d8 (the libraries' classes)")
+  run(quoteShellCommand(args), if shrink: "R8 (the libraries' classes, shrunk)" else: "d8 (the libraries' classes)")
   var i = 1
   while fileExists(outDir / (if i == 1: "classes.dex" else: "classes" & $i & ".dex")):
     result.add readFile(outDir / (if i == 1: "classes.dex" else: "classes" & $i & ".dex"))
@@ -1893,6 +2183,10 @@ proc main() =
     noLto = false          # (--no-lto: not optimized as one program -- quicker to build)
     javaDirs, manifestFiles: seq[string]
     aarPaths: seq[string]   ## (--aar: Android libraries, or folders of them)
+    mavenIds: seq[string]   ## (--maven: group:artifact:version, 0.99.1)
+    placeholders: seq[(string, string)]   ## (--placeholder:key=value: a library manifest's ${key})
+    shrink = false          ## (--shrink: the libraries' classes through R8)
+    keepRules: seq[string]  ## (--keep-rules:FILE)
     debuggable, install, runIt, storage, background, clean, aab, cleartext, widget = false
     overlay, floatOnly, mediaWatch = false
     shareTypes, openTypes, linkSchemes: seq[string]
@@ -1946,6 +2240,13 @@ proc main() =
       of "mediasessions": mediaWatch = true
       of "java": javaDirs.add val
       of "aar": aarPaths.add val
+      of "maven": mavenIds.add val
+      of "shrink": shrink = true
+      of "keeprules": keepRules.add val
+      of "placeholder":
+        let eq = val.find('=')
+        if eq <= 0: die "--placeholder:" & val & ": not key=value"
+        placeholders.add (val[0 ..< eq], val[eq + 1 .. ^1])
       of "manifest": manifestFiles.add val
       of "minsdk": minSdk = parseInt(val)
       of "targetsdk": targetSdk = parseInt(val)
@@ -2105,8 +2406,16 @@ proc main() =
   var assets: seq[(string, string)]          ## (in the package, the file)
   for p in aarPaths:
     if dirExists(p):
-      for f in walkFiles(p / "*.aar"): aars.add openAar(f, work, id)
-    else: aars.add openAar(p, work, id)
+      for f in walkFiles(p / "*.aar"): aars.add openAar(f, work, id, placeholders)
+    else: aars.add openAar(p, work, id, placeholders)
+  if mavenIds.len > 0:
+    # (--maven: the libraries and what they need, from the repositories -- kept in a cache)
+    for (m, f) in resolveMaven(mavenIds):
+      if aars.anyIt(it.name == f.extractFilename): continue
+      if f.endsWith(".aar"): aars.add openAar(f, work, id, placeholders)
+      else:
+        aars.add jarAar(f)
+        echo "  a library: ", f.extractFilename
   for a in aars:
     echo "  a library: ", a.name, (if a.pkg.len > 0: " (" & a.pkg & ")" else: "")
     for an in abiList:
@@ -2395,10 +2704,12 @@ proc main() =
         let pb = linkAars(aars, res, id, minSdk, targetSdk, resFiles, resXml, icon, work, aapt2, jar, true)
         linked.resources = pb.resources
         linked.files = pb.files
-    let more = aarDex(aars, linked.rDir, work, jar, minSdk)
+    let more = aarDex(aars, linked.rDir, work, jar, minSdk, shrink, manifestClasses(manifest),
+                      keepRules & (if linked.rules.len > 0: @[linked.rules] else: @[]))
     dexes.add more
     echo "  the libraries' classes: ", more.len, " dex file", (if more.len == 1: "" else: "s")
 
+  withoutToolsAttrs(manifest)
   if aab:
     # 3. the bundle: Google Play makes the APKs of it (bundletool's layout,
     # aapt2's proto formats), signed here with the upload key

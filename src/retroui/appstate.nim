@@ -74,6 +74,7 @@ proc keepStateWith*(name: string; make: proc (): string {.closure.}) =
 template keepState*(name: string; v: untyped) =
   ## Keeps `v` as the state `name`: written as NIF as the app is paused or ends, when it changed
   ## (`restoreState` reads it back). Call it every frame or once: `v` is read only then.
+  bind kept
   if name notin kept: keepStateWith(name, proc (): string = toNif(v))
 
 proc restoreState*[T](name: string; default: T): T =

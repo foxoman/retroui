@@ -15,7 +15,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[dynlib, locks, os, strutils]
+import std/[dynlib, locks, os]
 import vulkanspv
 
 when defined(windows):
@@ -229,6 +229,12 @@ type
     sType: int32
     pNext: pointer
     flags: VkFlags
+  VkMemoryBarrier = object
+    sType: int32
+    pNext: pointer
+    srcAccessMask, dstAccessMask: VkFlags
+  VkBufferCopy = object
+    srcOffset, dstOffset, size: uint64
 
 const
   StApplicationInfo = 0'i32
@@ -256,7 +262,20 @@ const
   BindCompute = 1'i32                   # VK_PIPELINE_BIND_POINT_COMPUTE
   HostVisible = 2'u32
   HostCoherent = 4'u32
+  DeviceLocal = 1'u32
   UsageStorage = 0x20'u32
+  UsageTransferSrc = 1'u32
+  UsageTransferDst = 2'u32
+  StMemoryBarrier = 46'i32
+  StageTransfer = 0x1000'u32            # (pipeline stages)
+  StageComputeShader = 0x800'u32
+  StageHost = 0x4000'u32
+  AccessShaderRead = 0x20'u32
+  AccessShaderWrite = 0x40'u32
+  AccessTransferRead = 0x800'u32
+  AccessTransferWrite = 0x1000'u32
+  AccessHostRead = 0x2000'u32
+  PushBytes = 64'u32                    # (the push constants every pipeline may use)
   PortabilityEnumeration = 1'u32        # (VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR: MoltenVK)
 
 type
@@ -308,6 +327,9 @@ type
     createFence: proc (dev: VkHandle; info: ptr VkFenceCreateInfo; alloc: pointer; f: ptr VkObj): VkResult {.vkcall.}
     waitForFences: proc (dev: VkHandle; n: uint32; f: ptr VkObj; all: uint32; timeout: uint64): VkResult {.vkcall.}
     resetFences: proc (dev: VkHandle; n: uint32; f: ptr VkObj): VkResult {.vkcall.}
+    cmdCopyBuffer: proc (c: VkHandle; src, dst: VkObj; n: uint32; regions: ptr VkBufferCopy) {.vkcall.}
+    cmdPipelineBarrier: proc (c: VkHandle; srcStage, dstStage, deps: VkFlags; nm: uint32; m: ptr VkMemoryBarrier;
+                              nb: uint32; b: pointer; ni: uint32; i: pointer) {.vkcall.}
 
   VkState = object
     tried, ok: bool
@@ -319,9 +341,14 @@ type
     kind: uint32                  ## (VkPhysicalDeviceType: 1 integrated, 2 discrete, 3 virtual, 4 the CPU)
     mem: VkPhysicalDeviceMemoryProperties
     setLayout, pipeLayout, pipe, pool, cmdPool, fence: VkObj
+    softmaxPipe, convPipe: VkObj       ## (0.99.1)
     cmd: VkHandle
     maxGroups: uint32
     error: string
+    staged: bool                       ## (0.99.1: a GPU of its own memory -- the numbers copied
+                                       ## there through buffers the CPU sees, and back)
+    surfaceExts: seq[string]           ## (0.99.1: the windows' surfaces the instance has)
+    swapchainOk: bool
 
 var
   vk: VkState
@@ -337,6 +364,9 @@ proc libNames(): seq[string] =
 proc fail(why: string): bool =
   vk.error = why
   false
+
+const SurfaceExts = ["VK_KHR_surface", "VK_KHR_xlib_surface", "VK_KHR_win32_surface",
+                     "VK_KHR_wayland_surface", "VK_KHR_android_surface"]
 
 proc open(): bool =
   ## (the library, an instance, the best device with compute, the matrices' pipeline)
@@ -362,9 +392,14 @@ proc open(): bool =
       var props = newSeq[VkExtensionProperties](n)
       discard vk.f.enumerateInstanceExtensionProperties(nil, addr n, addr props[0])
       for p in props:
-        if $cast[cstring](unsafeAddr p.extensionName[0]) == "VK_KHR_portability_enumeration":
+        let name = $cast[cstring](unsafeAddr p.extensionName[0])
+        if name == "VK_KHR_portability_enumeration":
           exts.add "VK_KHR_portability_enumeration"
           flags = PortabilityEnumeration
+        # (0.99.1: a window's surface, for frames shown through Vulkan -- `vulkanFrames`)
+        elif name in SurfaceExts:
+          exts.add cstring(SurfaceExts[SurfaceExts.find(name)])
+          vk.surfaceExts.add name
   var app = VkApplicationInfo(sType: StApplicationInfo, pApplicationName: "Retro Nim UI",
                               pEngineName: "Retro Nim UI", apiVersion: (1'u32 shl 22) or (1'u32 shl 12))
   var info = VkInstanceCreateInfo(sType: StInstanceCreateInfo, flags: flags, pApplicationInfo: addr app,
@@ -427,8 +462,12 @@ proc open(): bool =
       var ps = newSeq[VkExtensionProperties](m)
       discard vk.f.enumerateDeviceExtensionProperties(vk.phys, nil, addr m, addr ps[0])
       for p in ps:
-        if $cast[cstring](unsafeAddr p.extensionName[0]) == "VK_KHR_portability_subset":
+        let name = $cast[cstring](unsafeAddr p.extensionName[0])
+        if name == "VK_KHR_portability_subset":
           devExts.add "VK_KHR_portability_subset"   # (MoltenVK: asked for when there)
+        elif name == "VK_KHR_swapchain" and "VK_KHR_surface" in vk.surfaceExts:
+          devExts.add "VK_KHR_swapchain"            # (0.99.1: frames shown)
+          vk.swapchainOk = true
   var prio = 1'f32
   var qinfo = VkDeviceQueueCreateInfo(sType: StDeviceQueueCreateInfo, queueFamilyIndex: vk.family,
                                       queueCount: 1, pQueuePriorities: addr prio)
@@ -470,6 +509,8 @@ proc open(): bool =
   dev(createFence, "vkCreateFence")
   dev(waitForFences, "vkWaitForFences")
   dev(resetFences, "vkResetFences")
+  dev(cmdCopyBuffer, "vkCmdCopyBuffer")
+  dev(cmdPipelineBarrier, "vkCmdPipelineBarrier")
   vk.f.getDeviceQueue(vk.dev, vk.family, 0, addr vk.queue)
   # the products' pipeline: three storage buffers, m, k and n pushed
   var binds: array[3, VkDescriptorSetLayoutBinding]
@@ -480,23 +521,34 @@ proc open(): bool =
                                               pBindings: addr binds[0])
   if vk.f.createDescriptorSetLayout(vk.dev, addr linfo, nil, addr vk.setLayout) != 0:
     return fail("vkCreateDescriptorSetLayout failed")
-  var push = VkPushConstantRange(stageFlags: StageCompute, offset: 0, size: 12)
+  var push = VkPushConstantRange(stageFlags: StageCompute, offset: 0, size: PushBytes)
   var plinfo = VkPipelineLayoutCreateInfo(sType: StPipelineLayoutCreateInfo, setLayoutCount: 1,
                                           pSetLayouts: addr vk.setLayout, pushConstantRangeCount: 1,
                                           pPushConstantRanges: addr push)
   if vk.f.createPipelineLayout(vk.dev, addr plinfo, nil, addr vk.pipeLayout) != 0:
     return fail("vkCreatePipelineLayout failed")
-  var code = matmulSpv
-  var sinfo = VkShaderModuleCreateInfo(sType: StShaderModuleCreateInfo, codeSize: csize_t(code.len * 4),
-                                       pCode: addr code[0])
-  var module: VkObj
-  if vk.f.createShaderModule(vk.dev, addr sinfo, nil, addr module) != 0: return fail("the shader was refused")
-  var cinfo = VkComputePipelineCreateInfo(sType: StComputePipelineCreateInfo,
-    stage: VkPipelineShaderStageCreateInfo(sType: StPipelineShaderStageCreateInfo, stage: StageCompute,
-                                           module: module, pName: "main"),
-    layout: vk.pipeLayout, basePipelineIndex: -1)
-  if vk.f.createComputePipelines(vk.dev, 0, 1, addr cinfo, nil, addr vk.pipe) != 0:
-    return fail("vkCreateComputePipelines failed")
+  proc pipeline(words: openArray[uint32]; into: var VkObj): bool =
+    var code = @words
+    var sinfo = VkShaderModuleCreateInfo(sType: StShaderModuleCreateInfo, codeSize: csize_t(code.len * 4),
+                                         pCode: addr code[0])
+    var module: VkObj
+    if vk.f.createShaderModule(vk.dev, addr sinfo, nil, addr module) != 0: return false
+    var cinfo = VkComputePipelineCreateInfo(sType: StComputePipelineCreateInfo,
+      stage: VkPipelineShaderStageCreateInfo(sType: StPipelineShaderStageCreateInfo, stage: StageCompute,
+                                             module: module, pName: "main"),
+      layout: vk.pipeLayout, basePipelineIndex: -1)
+    vk.f.createComputePipelines(vk.dev, 0, 1, addr cinfo, nil, addr into) == 0
+  if not pipeline(matmulSpv, vk.pipe): return fail("the products' shader was refused")
+  # (0.99.1: softmax and convolutions; without them the CPU does those)
+  if not pipeline(softmaxSpv, vk.softmaxPipe): vk.softmaxPipe = 0
+  if not pipeline(convSpv, vk.convPipe): vk.convPipe = 0
+  # (0.99.1: a GPU with memory of its own -- device-local memory the CPU cannot see -- is given
+  # the numbers through staging buffers; one whose memory the CPU sees uses it as it is)
+  if vk.kind == 2:
+    for i in 0 ..< int(vk.mem.memoryTypeCount):
+      let f = vk.mem.memoryTypes[i].propertyFlags
+      if (f and DeviceLocal) != 0 and (f and HostVisible) == 0: vk.staged = true
+  if getEnv("RETRO_VULKAN_STAGED") == "1": vk.staged = true    # (the tests: that way on any device)
   var size = VkDescriptorPoolSize(typ: StorageBuffer, descriptorCount: 3)
   var poolInfo = VkDescriptorPoolCreateInfo(sType: StDescriptorPoolCreateInfo, maxSets: 1, poolSizeCount: 1,
                                             pPoolSizes: addr size)
@@ -535,82 +587,546 @@ proc vulkanError*(): string =
   discard vulkanReady()
   vk.error
 
-proc memoryType(bits: uint32): int =
-  ## (memory the CPU sees and writes straight into: host-visible and coherent)
+proc memoryType(bits: uint32; local: bool): int =
+  ## (memory the CPU sees and writes straight into -- host-visible and coherent --, or with
+  ## `local` the device's own)
   for i in 0 ..< int(vk.mem.memoryTypeCount):
-    if (bits and (1'u32 shl i)) != 0 and
-       (vk.mem.memoryTypes[i].propertyFlags and (HostVisible or HostCoherent)) == (HostVisible or HostCoherent):
-      return i
+    if (bits and (1'u32 shl i)) == 0: continue
+    let f = vk.mem.memoryTypes[i].propertyFlags
+    if local:
+      if (f and DeviceLocal) != 0: return i
+    elif (f and (HostVisible or HostCoherent)) == (HostVisible or HostCoherent): return i
   -1
 
 type GpuBuf = object
   buf, mem: VkObj
-  data: pointer
+  data: pointer                 ## (mapped: what the CPU writes and reads; nil for the device's own)
+  cap: int                      ## (its bytes)
+  local: bool
 
-proc newBuf(bytes: int): GpuBuf =
-  var info = VkBufferCreateInfo(sType: StBufferCreateInfo, size: uint64(max(4, bytes)), usage: UsageStorage)
-  if vk.f.createBuffer(vk.dev, addr info, nil, addr result.buf) != 0: return
-  var req: VkMemoryRequirements
-  vk.f.getBufferMemoryRequirements(vk.dev, result.buf, addr req)
-  let t = memoryType(req.memoryTypeBits)
-  if t < 0: return
-  var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(t))
-  if vk.f.allocateMemory(vk.dev, addr ainfo, nil, addr result.mem) != 0: return
-  if vk.f.bindBufferMemory(vk.dev, result.buf, result.mem, 0) != 0: return
-  if vk.f.mapMemory(vk.dev, result.mem, 0, not 0'u64, 0, addr result.data) != 0: result.data = nil
-
-proc freeBuf(b: GpuBuf) =
+proc freeBuf(b: var GpuBuf) =
   if b.data != nil: vk.f.unmapMemory(vk.dev, b.mem)
   if b.buf != 0: vk.f.destroyBuffer(vk.dev, b.buf, nil)
   if b.mem != 0: vk.f.freeMemory(vk.dev, b.mem, nil)
+  b = GpuBuf()
 
-proc vulkanMatmul*(a, b: openArray[float32]; m, k, n: int): seq[float32] =
+proc newBuf(bytes: int; local = false): GpuBuf =
+  result.cap = max(4, bytes)
+  result.local = local
+  var info = VkBufferCreateInfo(sType: StBufferCreateInfo, size: uint64(result.cap),
+                                usage: UsageStorage or UsageTransferSrc or UsageTransferDst)
+  if vk.f.createBuffer(vk.dev, addr info, nil, addr result.buf) != 0:
+    result = GpuBuf()
+    return
+  var req: VkMemoryRequirements
+  vk.f.getBufferMemoryRequirements(vk.dev, result.buf, addr req)
+  let t = memoryType(req.memoryTypeBits, local)
+  if t < 0:
+    freeBuf(result)
+    return
+  var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(t))
+  if vk.f.allocateMemory(vk.dev, addr ainfo, nil, addr result.mem) != 0 or
+     vk.f.bindBufferMemory(vk.dev, result.buf, result.mem, 0) != 0:
+    freeBuf(result)
+    return
+  if not local and vk.f.mapMemory(vk.dev, result.mem, 0, not 0'u64, 0, addr result.data) != 0:
+    freeBuf(result)
+
+# ---- (0.99.1) kept buffers: made once, grown as the work grows, used again by each call; the
+# device's own beside each where the GPU has memory of its own (`staged`); and matrices kept there
+# whole -- a network's weights, sent once and found again by what they hold
+
+var
+  slots: array[4, tuple[host, dev: GpuBuf]]
+  keptMats: seq[tuple[key: uint64; bytes: int; buf: GpuBuf; used: int]]
+  keptBytes = 0
+  keptTick = 0
+  keptBudget* = 256 shl 20
+    ## (0.99.1) how much of the device's memory matrices kept there (`keep`) may take: the ones
+    ## used least lately let go past it.
+
+proc slot(i, bytes: int): bool =
+  ## (slot `i` at least `bytes` big: grown -- half again more -- when it is smaller)
+  if slots[i].host.buf != 0 and slots[i].host.cap >= bytes: return true
+  let want = max(bytes, slots[i].host.cap + slots[i].host.cap div 2)
+  freeBuf(slots[i].host)
+  freeBuf(slots[i].dev)
+  slots[i].host = newBuf(want)
+  if slots[i].host.data == nil: return false
+  if vk.staged:
+    slots[i].dev = newBuf(want, local = true)
+    if slots[i].dev.buf == 0: return false
+  true
+
+template gpuSide(i: int): GpuBuf =
+  (if vk.staged: slots[i].dev else: slots[i].host)
+
+proc contentKey(p: pointer; bytes: int): uint64 =
+  ## (a matrix found again by what it holds: FNV-1a of its words, and its size)
+  result = 0xcbf29ce484222325'u64 xor uint64(bytes)
+  let w = cast[ptr UncheckedArray[uint32]](p)
+  for i in 0 ..< bytes div 4: result = (result xor w[i]) * 0x100000001B3'u64
+
+proc keptBuf(p: pointer; bytes: int; fresh: var bool): ptr GpuBuf =
+  ## (the device's copy of a matrix kept there: found by its content, else made -- `fresh`: its
+  ## numbers still to be sent)
+  let key = contentKey(p, bytes)
+  inc keptTick
+  for i in 0 ..< keptMats.len:
+    if keptMats[i].key == key and keptMats[i].bytes == bytes:
+      keptMats[i].used = keptTick
+      fresh = false
+      return addr keptMats[i].buf
+  while keptBytes + bytes > keptBudget and keptMats.len > 0:
+    var old = 0
+    for i in 1 ..< keptMats.len:
+      if keptMats[i].used < keptMats[old].used: old = i
+    keptBytes -= keptMats[old].bytes
+    freeBuf(keptMats[old].buf)
+    keptMats.del old
+  var b = newBuf(bytes, local = vk.staged)
+  if b.buf == 0: return nil
+  if not vk.staged: copyMem(b.data, p, bytes)
+  keptMats.add (key, bytes, b, keptTick)
+  keptBytes += bytes
+  fresh = vk.staged
+  addr keptMats[^1].buf
+
+proc vulkanKeptBytes*(): int = keptBytes
+  ## (0.99.1) The bytes of matrices kept on the device now.
+
+proc barrier(srcStage, dstStage, srcAccess, dstAccess: uint32) =
+  var mb = VkMemoryBarrier(sType: StMemoryBarrier, srcAccessMask: srcAccess, dstAccessMask: dstAccess)
+  vk.f.cmdPipelineBarrier(vk.cmd, srcStage, dstStage, 0, 1, addr mb, 0, nil, 0, nil)
+
+proc copyBuf(src, dst: GpuBuf; bytes: int) =
+  var r = VkBufferCopy(size: uint64(bytes))
+  vk.f.cmdCopyBuffer(vk.cmd, src.buf, dst.buf, 1, addr r)
+
+type Upload = tuple[host, dev: GpuBuf; bytes: int]
+
+proc run(pipe: VkObj; bufs: array[3, GpuBuf]; push: openArray[uint32]; gx, gy: int;
+         ups: openArray[Upload]; down: Upload): bool =
+  ## (one piece of work: its numbers sent -- copies to the device's own memory first when it has
+  ## its own --, the shader run on `gx` x `gy` workgroups, its answer brought back; waited for)
+  if vk.f.resetDescriptorPool(vk.dev, vk.pool, 0) != 0: return false
+  var set: VkObj
+  var ainfo = VkDescriptorSetAllocateInfo(sType: StDescriptorSetAllocateInfo, descriptorPool: vk.pool,
+                                          descriptorSetCount: 1, pSetLayouts: addr vk.setLayout)
+  if vk.f.allocateDescriptorSets(vk.dev, addr ainfo, addr set) != 0: return false
+  var infos: array[3, VkDescriptorBufferInfo]
+  var writes: array[3, VkWriteDescriptorSet]
+  for i in 0 .. 2:
+    infos[i] = VkDescriptorBufferInfo(buffer: bufs[i].buf, range: not 0'u64)
+    writes[i] = VkWriteDescriptorSet(sType: StWriteDescriptorSet, dstSet: set, dstBinding: uint32(i),
+                                     descriptorCount: 1, descriptorType: StorageBuffer,
+                                     pBufferInfo: addr infos[i])
+  vk.f.updateDescriptorSets(vk.dev, 3, addr writes[0], 0, nil)
+  if vk.f.resetCommandBuffer(vk.cmd, 0) != 0: return false
+  var begin = VkCommandBufferBeginInfo(sType: StCommandBufferBeginInfo, flags: 1)   # (one time)
+  if vk.f.beginCommandBuffer(vk.cmd, addr begin) != 0: return false
+  var copied = false
+  for u in ups:
+    if u.dev.buf != 0 and u.dev.buf != u.host.buf and u.bytes > 0:
+      copyBuf(u.host, u.dev, u.bytes)
+      copied = true
+  if copied: barrier(StageTransfer, StageComputeShader, AccessTransferWrite, AccessShaderRead)
+  vk.f.cmdBindPipeline(vk.cmd, BindCompute, pipe)
+  vk.f.cmdBindDescriptorSets(vk.cmd, BindCompute, vk.pipeLayout, 0, 1, addr set, 0, nil)
+  var words: array[16, uint32]
+  for i in 0 ..< min(16, push.len): words[i] = push[i]
+  vk.f.cmdPushConstants(vk.cmd, vk.pipeLayout, StageCompute, 0, uint32(push.len * 4), addr words[0])
+  vk.f.cmdDispatch(vk.cmd, uint32(gx), uint32(gy), 1)
+  if down.dev.buf != 0 and down.dev.buf != down.host.buf:
+    barrier(StageComputeShader, StageTransfer, AccessShaderWrite, AccessTransferRead)
+    copyBuf(down.dev, down.host, down.bytes)
+    barrier(StageTransfer, StageHost, AccessTransferWrite, AccessHostRead)
+  else: barrier(StageComputeShader, StageHost, AccessShaderWrite, AccessHostRead)
+  if vk.f.endCommandBuffer(vk.cmd) != 0: return false
+  var cmd = vk.cmd
+  var submit = VkSubmitInfo(sType: StSubmitInfo, commandBufferCount: 1, pCommandBuffers: addr cmd)
+  if vk.f.resetFences(vk.dev, 1, addr vk.fence) != 0: return false
+  if vk.f.queueSubmit(vk.queue, 1, addr submit, vk.fence) != 0: return false
+  # (a minute at most: a device that hangs gives the CPU the work back)
+  vk.f.waitForFences(vk.dev, 1, addr vk.fence, 1, 60_000_000_000'u64) == 0
+
+proc send(i: int; p: pointer; bytes: int): Upload =
+  ## (numbers into slot `i`: the buffer the CPU sees, and what the shader reads)
+  copyMem(slots[i].host.data, p, bytes)
+  (slots[i].host, gpuSide(i), bytes)
+
+proc vulkanMatmul*(a, b: openArray[float32]; m, k, n: int; keepA = false; keepB = false): seq[float32] =
   ## `a` (`m` x `k`) times `b` (`k` x `n`), both row by row, on the Vulkan device: `m` x `n`, row
   ## by row -- within rounding of the CPU's (the sums in another order). Empty when it cannot.
+  ## 0.99.1: `keepA`, `keepB`: that matrix kept on the device -- a network's weights --, found
+  ## again by what it holds the next time and not sent again; the buffers kept between calls.
   result = @[]
   if m <= 0 or n <= 0 or k <= 0 or a.len < m * k or b.len < k * n: return
   if not vulkanReady(): return
   if (n + 15) div 16 > int(vk.maxGroups) or (m + 15) div 16 > int(vk.maxGroups): return
   withLock vkLock:
     {.cast(gcsafe).}:
-      let ba = newBuf(m * k * 4)
-      let bb = newBuf(k * n * 4)
-      let bc = newBuf(m * n * 4)
-      defer:
-        freeBuf(ba)
-        freeBuf(bb)
-        freeBuf(bc)
-      if ba.data == nil or bb.data == nil or bc.data == nil: return
-      copyMem(ba.data, unsafeAddr a[0], m * k * 4)
-      copyMem(bb.data, unsafeAddr b[0], k * n * 4)
-      if vk.f.resetDescriptorPool(vk.dev, vk.pool, 0) != 0: return
-      var set: VkObj
-      var ainfo = VkDescriptorSetAllocateInfo(sType: StDescriptorSetAllocateInfo, descriptorPool: vk.pool,
-                                              descriptorSetCount: 1, pSetLayouts: addr vk.setLayout)
-      if vk.f.allocateDescriptorSets(vk.dev, addr ainfo, addr set) != 0: return
-      var infos = [VkDescriptorBufferInfo(buffer: ba.buf, range: not 0'u64),
-                   VkDescriptorBufferInfo(buffer: bb.buf, range: not 0'u64),
-                   VkDescriptorBufferInfo(buffer: bc.buf, range: not 0'u64)]
-      var writes: array[3, VkWriteDescriptorSet]
-      for i in 0 .. 2:
-        writes[i] = VkWriteDescriptorSet(sType: StWriteDescriptorSet, dstSet: set, dstBinding: uint32(i),
-                                         descriptorCount: 1, descriptorType: StorageBuffer,
-                                         pBufferInfo: addr infos[i])
-      vk.f.updateDescriptorSets(vk.dev, 3, addr writes[0], 0, nil)
-      if vk.f.resetCommandBuffer(vk.cmd, 0) != 0: return
-      var begin = VkCommandBufferBeginInfo(sType: StCommandBufferBeginInfo, flags: 1)   # (one time)
-      if vk.f.beginCommandBuffer(vk.cmd, addr begin) != 0: return
-      vk.f.cmdBindPipeline(vk.cmd, BindCompute, vk.pipe)
-      vk.f.cmdBindDescriptorSets(vk.cmd, BindCompute, vk.pipeLayout, 0, 1, addr set, 0, nil)
-      var sizes = [uint32(m), uint32(k), uint32(n)]
-      vk.f.cmdPushConstants(vk.cmd, vk.pipeLayout, StageCompute, 0, 12, addr sizes[0])
-      vk.f.cmdDispatch(vk.cmd, uint32((n + 15) div 16), uint32((m + 15) div 16), 1)
-      if vk.f.endCommandBuffer(vk.cmd) != 0: return
-      var cmd = vk.cmd
-      var submit = VkSubmitInfo(sType: StSubmitInfo, commandBufferCount: 1, pCommandBuffers: addr cmd)
-      if vk.f.resetFences(vk.dev, 1, addr vk.fence) != 0: return
-      if vk.f.queueSubmit(vk.queue, 1, addr submit, vk.fence) != 0: return
-      # (a minute at most: a device that hangs gives the CPU the work back)
-      if vk.f.waitForFences(vk.dev, 1, addr vk.fence, 1, 60_000_000_000'u64) != 0: return
+      if not slot(0, m * k * 4) or not slot(1, k * n * 4) or not slot(2, m * n * 4): return
+      var ups: seq[Upload]
+      var bufs: array[3, GpuBuf]
+      for (i, p, bytes, keep) in [(0, unsafeAddr a[0], m * k * 4, keepA), (1, unsafeAddr b[0], k * n * 4, keepB)]:
+        if keep:
+          var fresh = false
+          let kb = keptBuf(p, bytes, fresh)
+          if kb != nil:
+            bufs[i] = kb[]
+            if fresh:
+              copyMem(slots[i].host.data, p, bytes)
+              ups.add (slots[i].host, kb[], bytes)
+            continue
+        let u = send(i, p, bytes)
+        ups.add u
+        bufs[i] = u.dev
+      bufs[2] = gpuSide(2)
+      if not run(vk.pipe, bufs, [uint32(m), uint32(k), uint32(n)], (n + 15) div 16, (m + 15) div 16,
+                 ups, (slots[2].host, gpuSide(2), m * n * 4)): return
       result = newSeq[float32](m * n)
-      copyMem(addr result[0], bc.data, m * n * 4)
+      copyMem(addr result[0], slots[2].host.data, m * n * 4)
+
+proc vulkanSoftmax*(x: var openArray[float32]; rows, n: int): bool =
+  ## (0.99.1) Softmax of each of `rows` rows of `n` numbers of `x`, in place, on the device; false
+  ## when it cannot (the CPU then).
+  if rows <= 0 or n <= 0 or x.len < rows * n or not vulkanReady() or vk.softmaxPipe == 0: return false
+  withLock vkLock:
+    {.cast(gcsafe).}:
+      if not slot(3, rows * n * 4): return false
+      let u = send(3, addr x[0], rows * n * 4)
+      let perY = min(rows, int(vk.maxGroups))
+      let gy = (rows + perY - 1) div perY
+      if gy > int(vk.maxGroups): return false
+      if not run(vk.softmaxPipe, [u.dev, u.dev, u.dev], [uint32(n), uint32(rows), uint32(perY)], perY, gy,
+                 [u], u): return false
+      copyMem(addr x[0], slots[3].host.data, rows * n * 4)
+      result = true
+
+proc vulkanConv*(x, w: openArray[float32]; icg, h, wd, ocg, kh, kw, sh, sw, pt, pl, dh, dw, oh, ow: int):
+                 seq[float32] =
+  ## (0.99.1) A convolution of one group, straight from the picture on the device: `x` its `icg`
+  ## channels of `h` x `wd`, `w` its `ocg` x `icg` x `kh` x `kw` weights (kept on the device: found
+  ## again by what they hold), strides, paddings (top, left), dilations and the answer's size
+  ## `oh` x `ow` as ONNX's Conv has them; the `ocg` channels of the answer, row by row. Empty when
+  ## it cannot.
+  result = @[]
+  if icg <= 0 or ocg <= 0 or kh <= 0 or kw <= 0 or x.len < icg * h * wd or w.len < ocg * icg * kh * kw: return
+  if not vulkanReady() or vk.convPipe == 0: return
+  let places = oh * ow
+  if places <= 0 or (places + 63) div 64 > int(vk.maxGroups) or ocg > int(vk.maxGroups): return
+  withLock vkLock:
+    {.cast(gcsafe).}:
+      if not slot(0, icg * h * wd * 4) or not slot(1, w.len * 4) or not slot(2, ocg * places * 4): return
+      var ups = @[send(0, unsafeAddr x[0], icg * h * wd * 4)]
+      var fresh = false
+      let kb = keptBuf(unsafeAddr w[0], ocg * icg * kh * kw * 4, fresh)
+      var wb: GpuBuf
+      if kb != nil:
+        wb = kb[]
+        if fresh:
+          copyMem(slots[1].host.data, unsafeAddr w[0], ocg * icg * kh * kw * 4)
+          ups.add (slots[1].host, wb, ocg * icg * kh * kw * 4)
+      else:
+        let u = send(1, unsafeAddr w[0], ocg * icg * kh * kw * 4)
+        ups.add u
+        wb = u.dev
+      let push = [uint32(icg), uint32(h), uint32(wd), uint32(kh), uint32(kw), uint32(sh), uint32(sw),
+                  cast[uint32](int32(pt)), cast[uint32](int32(pl)), uint32(dh), uint32(dw), uint32(oh),
+                  uint32(ow), uint32(ocg)]
+      if not run(vk.convPipe, [ups[0].dev, wb, gpuSide(2)], push, (places + 63) div 64, ocg, ups,
+                 (slots[2].host, gpuSide(2), ocg * places * 4)): return
+      result = newSeq[float32](ocg * places)
+      copyMem(addr result[0], slots[2].host.data, ocg * places * 4)
+
+# ---- (0.99.1) frames shown through Vulkan: a window's swapchain ---------------------------------------
+#
+# The frame the CPU drew, put on the window by the GPU: its changed rows written into a buffer the
+# GPU reads (kept whole between frames), copied into the swapchain's image and presented -- in
+# step with the display (FIFO), the copy the GPU's, the window system given a finished image.
+# `vulkanFrames` makes the window's surface from what the driver says it is (X11, Windows,
+# Wayland, Android).
+
+type
+  VkSurfaceCaps = object
+    minImageCount, maxImageCount: uint32
+    currentW, currentH, minW, minH, maxW, maxH: uint32
+    maxImageArrayLayers, supportedTransforms, currentTransform, supportedCompositeAlpha,
+      supportedUsageFlags: uint32
+  VkSurfaceFormat = object
+    format, colorSpace: int32
+  VkSwapchainCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    surface: VkObj
+    minImageCount: uint32
+    imageFormat, imageColorSpace: int32
+    imageW, imageH: uint32
+    imageArrayLayers, imageUsage: uint32
+    imageSharingMode: int32
+    queueFamilyIndexCount: uint32
+    pQueueFamilyIndices: pointer
+    preTransform, compositeAlpha: uint32
+    presentMode: int32
+    clipped: uint32
+    oldSwapchain: VkObj
+  VkPresentInfo = object
+    sType: int32
+    pNext: pointer
+    waitSemaphoreCount: uint32
+    pWaitSemaphores: ptr VkObj
+    swapchainCount: uint32
+    pSwapchains: ptr VkObj
+    pImageIndices: ptr uint32
+    pResults: pointer
+  VkSemaphoreCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+  VkImageBarrier = object
+    sType: int32
+    pNext: pointer
+    srcAccessMask, dstAccessMask: uint32
+    oldLayout, newLayout: int32
+    srcQueueFamilyIndex, dstQueueFamilyIndex: uint32
+    image: VkObj
+    aspectMask, baseMipLevel, levelCount, baseArrayLayer, layerCount: uint32
+  VkBufferImageCopy = object
+    bufferOffset: uint64
+    bufferRowLength, bufferImageHeight: uint32
+    aspectMask, mipLevel, baseArrayLayer, layerCount: uint32
+    x, y, z: int32
+    w, h, d: uint32
+  VkPlatformSurfaceInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    a, b: pointer                 ## (Xlib: Display, Window; Win32: HINSTANCE, HWND; Wayland:
+                                  ## wl_display, wl_surface; Android: ANativeWindow, unused)
+
+  FrameFns = object
+    surfaceSupport: proc (pd: VkHandle; family: uint32; s: VkObj; ok: ptr uint32): VkResult {.vkcall.}
+    surfaceCaps: proc (pd: VkHandle; s: VkObj; c: ptr VkSurfaceCaps): VkResult {.vkcall.}
+    surfaceFormats: proc (pd: VkHandle; s: VkObj; n: ptr uint32; f: ptr VkSurfaceFormat): VkResult {.vkcall.}
+    destroySurface: proc (inst: VkHandle; s: VkObj; alloc: pointer) {.vkcall.}
+    createSwapchain: proc (dev: VkHandle; info: ptr VkSwapchainCreateInfo; alloc: pointer; s: ptr VkObj): VkResult {.vkcall.}
+    destroySwapchain: proc (dev: VkHandle; s: VkObj; alloc: pointer) {.vkcall.}
+    swapchainImages: proc (dev: VkHandle; s: VkObj; n: ptr uint32; imgs: ptr VkObj): VkResult {.vkcall.}
+    acquire: proc (dev: VkHandle; s: VkObj; timeout: uint64; sem, fence: VkObj; index: ptr uint32): VkResult {.vkcall.}
+    present: proc (q: VkHandle; info: ptr VkPresentInfo): VkResult {.vkcall.}
+    createSemaphore: proc (dev: VkHandle; info: ptr VkSemaphoreCreateInfo; alloc: pointer; s: ptr VkObj): VkResult {.vkcall.}
+    copyBufferToImage: proc (c: VkHandle; buf, img: VkObj; layout: int32; n: uint32; r: ptr VkBufferImageCopy) {.vkcall.}
+    deviceWaitIdle: proc (dev: VkHandle): VkResult {.vkcall.}
+
+const
+  LayoutUndefined = 0'i32
+  LayoutTransferDst = 7'i32
+  LayoutPresentSrc = 1000001002'i32
+  FormatB8G8R8A8Unorm = 44'i32
+  PresentFifo = 2'i32
+  UsageImageTransferDst = 1'u32
+  AspectColor = 1'u32
+  ErrorOutOfDate = -1000001004'i32
+  Suboptimal = 1000001003'i32
+
+var
+  fr: FrameFns
+  frSurface, frSwapchain, frAcquired, frDrawn, frFence: VkObj
+  frCmd: VkHandle
+  frImages: seq[VkObj]
+  frW, frH: int
+  frStage: GpuBuf
+  frStale = true                ## (the swapchain to be made again: sized, or out of date)
+  frOn = false
+  frError = ""
+  frShown = 0
+
+proc frameFail(why: string): bool =
+  frError = why
+  false
+
+proc vulkanFramesError*(): string = frError
+  ## (0.99.1) Why frames are not shown through Vulkan ("" when they are).
+
+proc vulkanFrames*(kind: string; a, b: pointer): bool =
+  ## (0.99.1) The window `kind` ("x11": `a` its Display, `b` its Window; "win32": its HINSTANCE and
+  ## HWND; "wayland": its wl_display and wl_surface; "android": its ANativeWindow) shown through
+  ## Vulkan from now on: false when it cannot be (no Vulkan, its device not able to show on that
+  ## window) -- `vulkanFramesError` says why.
+  if not vulkanReady(): return frameFail("no Vulkan: " & vulkanError())
+  withLock vkLock:
+    {.cast(gcsafe).}:
+      if not vk.swapchainOk: return frameFail("the device shows no windows (VK_KHR_swapchain)")
+      let (ext, fnName, sType) = case kind
+        of "x11": ("VK_KHR_xlib_surface", "vkCreateXlibSurfaceKHR", 1000004000'i32)
+        of "win32": ("VK_KHR_win32_surface", "vkCreateWin32SurfaceKHR", 1000009000'i32)
+        of "wayland": ("VK_KHR_wayland_surface", "vkCreateWaylandSurfaceKHR", 1000006000'i32)
+        of "android": ("VK_KHR_android_surface", "vkCreateAndroidSurfaceKHR", 1000008000'i32)
+        else: ("", "", 0'i32)
+      if ext.len == 0 or ext notin vk.surfaceExts: return frameFail("no " & kind & " surface here")
+      template inst(field: untyped; name: string) =
+        fr.field = cast[typeof(fr.field)](vk.f.getInstanceProc(vk.inst, name))
+        if fr.field == nil: return frameFail(name & " missing")
+      template dev(field: untyped; name: string) =
+        fr.field = cast[typeof(fr.field)](vk.f.getDeviceProc(vk.dev, name))
+        if fr.field == nil: return frameFail(name & " missing")
+      inst(surfaceSupport, "vkGetPhysicalDeviceSurfaceSupportKHR")
+      inst(surfaceCaps, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
+      inst(surfaceFormats, "vkGetPhysicalDeviceSurfaceFormatsKHR")
+      inst(destroySurface, "vkDestroySurfaceKHR")
+      dev(createSwapchain, "vkCreateSwapchainKHR")
+      dev(destroySwapchain, "vkDestroySwapchainKHR")
+      dev(swapchainImages, "vkGetSwapchainImagesKHR")
+      dev(acquire, "vkAcquireNextImageKHR")
+      dev(present, "vkQueuePresentKHR")
+      dev(createSemaphore, "vkCreateSemaphore")
+      dev(copyBufferToImage, "vkCmdCopyBufferToImage")
+      dev(deviceWaitIdle, "vkDeviceWaitIdle")
+      let create = cast[proc (inst: VkHandle; info: ptr VkPlatformSurfaceInfo; alloc: pointer;
+                              s: ptr VkObj): VkResult {.vkcall.}](vk.f.getInstanceProc(vk.inst, cstring(fnName)))
+      if create == nil: return frameFail(fnName & " missing")
+      var info = if kind == "android": VkPlatformSurfaceInfo(sType: sType, a: a)
+                 else: VkPlatformSurfaceInfo(sType: sType, a: a, b: b)
+      if create(vk.inst, addr info, nil, addr frSurface) != 0 or frSurface == 0:
+        return frameFail("the window's surface was refused")
+      var ok = 0'u32
+      if fr.surfaceSupport(vk.phys, vk.family, frSurface, addr ok) != 0 or ok == 0:
+        fr.destroySurface(vk.inst, frSurface, nil)
+        frSurface = 0
+        return frameFail("the device's queue does not show on this window")
+      var sinfo = VkSemaphoreCreateInfo(sType: 9)
+      if fr.createSemaphore(vk.dev, addr sinfo, nil, addr frAcquired) != 0 or
+         fr.createSemaphore(vk.dev, addr sinfo, nil, addr frDrawn) != 0:
+        return frameFail("vkCreateSemaphore failed")
+      var finfo = VkFenceCreateInfo(sType: StFenceCreateInfo)
+      if vk.f.createFence(vk.dev, addr finfo, nil, addr frFence) != 0: return frameFail("vkCreateFence failed")
+      var cbinfo = VkCommandBufferAllocateInfo(sType: StCommandBufferAllocateInfo, commandPool: vk.cmdPool,
+                                               level: 0, commandBufferCount: 1)
+      if vk.f.allocateCommandBuffers(vk.dev, addr cbinfo, addr frCmd) != 0: return frameFail("no command buffer")
+      frOn = true
+      frStale = true
+      frError = ""
+      result = true
+
+proc makeSwapchain(w, h: int): bool =
+  ## (the swapchain for a frame `w` x `h`, and the buffer its pixels go through)
+  var caps: VkSurfaceCaps
+  if fr.surfaceCaps(vk.phys, frSurface, addr caps) != 0: return frameFail("the surface's sizes not read")
+  var n = 0'u32
+  discard fr.surfaceFormats(vk.phys, frSurface, addr n, nil)
+  if n == 0: return frameFail("the surface has no formats")
+  var fmts = newSeq[VkSurfaceFormat](n)
+  discard fr.surfaceFormats(vk.phys, frSurface, addr n, addr fmts[0])
+  var fmt = -1
+  for i, f in fmts:
+    if f.format == FormatB8G8R8A8Unorm: fmt = i         # (the kit's own pixels: B, G, R, A in memory)
+  if fmt < 0: return frameFail("the surface takes no B8G8R8A8 pixels")
+  if (caps.supportedUsageFlags and UsageImageTransferDst) == 0:
+    return frameFail("the surface's images cannot be copied into")
+  let iw = if caps.currentW == 0xFFFFFFFF'u32: uint32(w) else: caps.currentW
+  let ih = if caps.currentH == 0xFFFFFFFF'u32: uint32(h) else: caps.currentH
+  if int(iw) != w or int(ih) != h: return frameFail("the window is " & $iw & "x" & $ih & ", the frame " & $w & "x" & $h)
+  var count = max(2'u32, caps.minImageCount)
+  if caps.maxImageCount > 0: count = min(count, caps.maxImageCount)
+  let alpha = if (caps.supportedCompositeAlpha and 1) != 0: 1'u32 else: caps.supportedCompositeAlpha and (not (caps.supportedCompositeAlpha - 1))
+  discard fr.deviceWaitIdle(vk.dev)
+  let old = frSwapchain
+  var info = VkSwapchainCreateInfo(sType: 1000001000, surface: frSurface, minImageCount: count,
+    imageFormat: fmts[fmt].format, imageColorSpace: fmts[fmt].colorSpace, imageW: iw, imageH: ih,
+    imageArrayLayers: 1, imageUsage: UsageImageTransferDst, preTransform: caps.currentTransform,
+    compositeAlpha: alpha, presentMode: PresentFifo, clipped: 1, oldSwapchain: old)
+  if fr.createSwapchain(vk.dev, addr info, nil, addr frSwapchain) != 0:
+    frSwapchain = old
+    return frameFail("vkCreateSwapchainKHR failed")
+  if old != 0: fr.destroySwapchain(vk.dev, old, nil)
+  var k = 0'u32
+  discard fr.swapchainImages(vk.dev, frSwapchain, addr k, nil)
+  frImages.setLen(k)
+  if k > 0: discard fr.swapchainImages(vk.dev, frSwapchain, addr k, addr frImages[0])
+  if frStage.cap < w * h * 4:
+    freeBuf(frStage)
+    frStage = newBuf(w * h * 4)
+    if frStage.data == nil: return frameFail("no buffer for the frame")
+  frW = w
+  frH = h
+  frStale = false
+  true
+
+proc imageBarrier(img: VkObj; src, dst: uint32; oldL, newL: int32; srcStage, dstStage: uint32) =
+  var b = VkImageBarrier(sType: 45, srcAccessMask: src, dstAccessMask: dst, oldLayout: oldL, newLayout: newL,
+                         srcQueueFamilyIndex: not 0'u32, dstQueueFamilyIndex: not 0'u32, image: img,
+                         aspectMask: AspectColor, levelCount: 1, layerCount: 1)
+  vk.f.cmdPipelineBarrier(frCmd, srcStage, dstStage, 0, 0, nil, 0, nil, 1, addr b)
+
+proc vulkanFramePresent*(px: ptr UncheckedArray[uint32]; w, h: int; rows: openArray[tuple[y0, y1: int]];
+                         whole: bool): bool =
+  ## (0.99.1) The frame `px` (`w` x `h`, 0x00RRGGBB) shown on the window `vulkanFrames` was given:
+  ## the rows changed (`rows`; `whole`: all of it) written into its buffer, the buffer copied into
+  ## the swapchain's next image and presented. False when it could not be (the caller shows it
+  ## its own way).
+  if not frOn or w <= 0 or h <= 0: return false
+  withLock vkLock:
+    {.cast(gcsafe).}:
+      var all = whole
+      if frStale or w != frW or h != frH:
+        if not makeSwapchain(w, h): return false
+        all = true
+      let dst = cast[ptr UncheckedArray[uint32]](frStage.data)
+      if all: copyMem(dst, px, w * h * 4)
+      else:
+        for (y0, y1) in rows:
+          let a = clamp(y0, 0, h)
+          let b = clamp(y1, a, h)
+          if b > a: copyMem(addr dst[a * w], addr px[a * w], (b - a) * w * 4)
+      var index = 0'u32
+      let r = fr.acquire(vk.dev, frSwapchain, 1_000_000_000'u64, frAcquired, 0, addr index)
+      if r == ErrorOutOfDate:
+        frStale = true
+        return false
+      if r != 0 and r != Suboptimal: return frameFail("vkAcquireNextImageKHR: " & $r)
+      if vk.f.resetCommandBuffer(frCmd, 0) != 0: return false
+      var begin = VkCommandBufferBeginInfo(sType: StCommandBufferBeginInfo, flags: 1)
+      if vk.f.beginCommandBuffer(frCmd, addr begin) != 0: return false
+      let img = frImages[int(index)]
+      imageBarrier(img, 0, AccessTransferWrite, LayoutUndefined, LayoutTransferDst, StageTransfer, StageTransfer)
+      var region = VkBufferImageCopy(bufferRowLength: uint32(w), bufferImageHeight: uint32(h),
+                                     aspectMask: AspectColor, layerCount: 1, w: uint32(w), h: uint32(h), d: 1)
+      fr.copyBufferToImage(frCmd, frStage.buf, img, LayoutTransferDst, 1, addr region)
+      imageBarrier(img, AccessTransferWrite, 0, LayoutTransferDst, LayoutPresentSrc, StageTransfer, 0x2000'u32)
+      if vk.f.endCommandBuffer(frCmd) != 0: return false
+      var cmd = frCmd
+      var waitStage = StageTransfer
+      var submit = VkSubmitInfo(sType: StSubmitInfo, waitSemaphoreCount: 1, pWaitSemaphores: addr frAcquired,
+                                pWaitDstStageMask: addr waitStage, commandBufferCount: 1, pCommandBuffers: addr cmd,
+                                signalSemaphoreCount: 1, pSignalSemaphores: addr frDrawn)
+      if vk.f.resetFences(vk.dev, 1, addr frFence) != 0: return false
+      if vk.f.queueSubmit(vk.queue, 1, addr submit, frFence) != 0: return frameFail("vkQueueSubmit failed")
+      var sc = frSwapchain
+      var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr frDrawn,
+                                swapchainCount: 1, pSwapchains: addr sc, pImageIndices: addr index)
+      let pr = fr.present(vk.queue, addr pinfo)
+      # (its buffer read before the next frame writes it)
+      discard vk.f.waitForFences(vk.dev, 1, addr frFence, 1, 1_000_000_000'u64)
+      if pr == ErrorOutOfDate or pr == Suboptimal: frStale = true
+      result = pr == 0 or pr == Suboptimal
+      if result: inc frShown
+
+proc vulkanFramesShown*(): int = frShown
+  ## (0.99.1) How many frames Vulkan has shown.
+
+proc vulkanFramesOn*(): bool = frOn
+  ## (0.99.1) Frames are shown through Vulkan.
+
+proc vulkanFramesOff*() =
+  ## (0.99.1) Frames shown the driver's way again; the swapchain let go.
+  if not frOn: return
+  withLock vkLock:
+    {.cast(gcsafe).}:
+      discard fr.deviceWaitIdle(vk.dev)
+      if frSwapchain != 0: fr.destroySwapchain(vk.dev, frSwapchain, nil)
+      if frSurface != 0: fr.destroySurface(vk.inst, frSurface, nil)
+      frSwapchain = 0
+      frSurface = 0
+      frOn = false

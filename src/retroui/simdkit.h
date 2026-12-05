@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 typedef uint32_t ruk_u4 __attribute__((vector_size(16)));
 typedef int32_t ruk_i4 __attribute__((vector_size(16)));
@@ -1099,6 +1100,200 @@ static inline void ruk_luma_row(uint8_t* o, const uint32_t* px, intptr_t n, int3
     int32_t y = ((cr * (int32_t)((p >> 16) & 255) + cg * (int32_t)((p >> 8) & 255) + cb * (int32_t)(p & 255) +
                   32768) >> 16) + 16;
     o[i] = (uint8_t)(y < 16 ? 16 : y > 235 ? 235 : y);
+  }
+}
+
+/* (0.99.1) a row pair -> a video's chroma bytes (4:2:0): each 2 x 2 block's sums of red, green
+   and blue, (c R + c G + c B + 131072) >> 18 + 128 clamped to 16 .. 240, as media.nim's loop --
+   four blocks at a time */
+static inline void ruk_chroma_row(uint8_t* u, uint8_t* v, const uint32_t* r0, const uint32_t* r1, intptr_t n,
+                                  int32_t ur, int32_t ug, int32_t ub, int32_t vr, int32_t vg, int32_t vb) {
+  intptr_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    ruk_i4 r = {0}, g = {0}, b = {0};
+    for (int k = 0; k < 4; k++) {
+      uint32_t a0 = r0[2 * (i + k)], a1 = r0[2 * (i + k) + 1], b0 = r1[2 * (i + k)], b1 = r1[2 * (i + k) + 1];
+      r[k] = (int32_t)(((a0 >> 16) & 255) + ((a1 >> 16) & 255) + ((b0 >> 16) & 255) + ((b1 >> 16) & 255));
+      g[k] = (int32_t)(((a0 >> 8) & 255) + ((a1 >> 8) & 255) + ((b0 >> 8) & 255) + ((b1 >> 8) & 255));
+      b[k] = (int32_t)((a0 & 255) + (a1 & 255) + (b0 & 255) + (b1 & 255));
+    }
+    ruk_i4 cu = ((ur * r + ug * g + ub * b + 131072) >> 18) + 128;
+    ruk_i4 cv = ((vr * r + vg * g + vb * b + 131072) >> 18) + 128;
+    for (int k = 0; k < 4; k++) {
+      u[i + k] = (uint8_t)(cu[k] < 16 ? 16 : cu[k] > 240 ? 240 : cu[k]);
+      v[i + k] = (uint8_t)(cv[k] < 16 ? 16 : cv[k] > 240 ? 240 : cv[k]);
+    }
+  }
+  for (; i < n; i++) {
+    uint32_t a0 = r0[2 * i], a1 = r0[2 * i + 1], b0 = r1[2 * i], b1 = r1[2 * i + 1];
+    int32_t r = (int32_t)(((a0 >> 16) & 255) + ((a1 >> 16) & 255) + ((b0 >> 16) & 255) + ((b1 >> 16) & 255));
+    int32_t g = (int32_t)(((a0 >> 8) & 255) + ((a1 >> 8) & 255) + ((b0 >> 8) & 255) + ((b1 >> 8) & 255));
+    int32_t b = (int32_t)((a0 & 255) + (a1 & 255) + (b0 & 255) + (b1 & 255));
+    int32_t cu = ((ur * r + ug * g + ub * b + 131072) >> 18) + 128;
+    int32_t cv = ((vr * r + vg * g + vb * b + 131072) >> 18) + 128;
+    u[i] = (uint8_t)(cu < 16 ? 16 : cu > 240 ? 240 : cu);
+    v[i] = (uint8_t)(cv < 16 ? 16 : cv > 240 ? 240 : cv);
+  }
+}
+
+/* (0.99.1) outlines' areas -> how much of each pixel they cover, 0..255: the running sum is kept
+   in order (the same floats as the plain loop), what is made of it four at a time */
+static inline void ruk_coverage(uint8_t* o, const float* a, intptr_t n) {
+  typedef float ruk_f4 __attribute__((vector_size(16)));
+  float acc = 0;
+  intptr_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    ruk_f4 s;
+    acc += a[i]; s[0] = acc;
+    acc += a[i + 1]; s[1] = acc;
+    acc += a[i + 2]; s[2] = acc;
+    acc += a[i + 3]; s[3] = acc;
+    ruk_u4 bits;
+    memcpy(&bits, &s, 16);
+    bits &= 0x7FFFFFFFu;                       /* (abs) */
+    memcpy(&s, &bits, 16);
+    ruk_u4 less = (ruk_u4)(s < 1.0f);          /* (the smaller of it and 1) */
+    bits = (bits & less) | (0x3F800000u & ~less);
+    memcpy(&s, &bits, 16);
+    s = s * 255.0f + 0.5f;
+    ruk_i4 q = __builtin_convertvector(s, ruk_i4);
+    o[i] = (uint8_t)q[0]; o[i + 1] = (uint8_t)q[1]; o[i + 2] = (uint8_t)q[2]; o[i + 3] = (uint8_t)q[3];
+  }
+  for (; i < n; i++) {
+    acc += a[i];
+    float v = acc < 0 ? -acc : acc;
+    if (!(v < 1.0f)) v = 1.0f;
+    o[i] = (uint8_t)(int32_t)(v * 255.0f + 0.5f);
+  }
+}
+
+/* (0.99.1) the mixer: `n` samples of a sound at its own rate added into the sums, times `g`
+   (`mono`: each one to both sides); and the sums as 16-bit samples -- softly past three quarters
+   of full scale (`tanhf`), four at a time where none is */
+static inline void ruk_mix_add(float* acc, const int16_t* s, intptr_t frames, float g, int mono) {
+  if (mono) {
+    for (intptr_t f = 0; f < frames; f++) {
+      float a = (float)s[f] * g;
+      acc[2 * f] += a;
+      acc[2 * f + 1] += a;
+    }
+  } else {
+    intptr_t i = 0, n = frames * 2;
+    typedef float ruk_f4 __attribute__((vector_size(16)));
+    for (; i + 4 <= n; i += 4) {
+      ruk_f4 x = {(float)s[i], (float)s[i + 1], (float)s[i + 2], (float)s[i + 3]}, d;
+      memcpy(&d, acc + i, 16);
+      d += x * g;
+      memcpy(acc + i, &d, 16);
+    }
+    for (; i < n; i++) acc[i] += (float)s[i] * g;
+  }
+}
+
+static inline void ruk_mix_out(int16_t* dst, const float* acc, intptr_t n) {
+  typedef float ruk_f4 __attribute__((vector_size(16)));
+  intptr_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    ruk_f4 x;
+    memcpy(&x, acc + i, 16);
+    if (x[0] > 0.75f || x[1] > 0.75f || x[2] > 0.75f || x[3] > 0.75f ||
+        x[0] < -0.75f || x[1] < -0.75f || x[2] < -0.75f || x[3] < -0.75f) break;
+    x = x * 32767.0f;
+    ruk_i4 q = __builtin_convertvector(x, ruk_i4);
+    dst[i] = (int16_t)q[0]; dst[i + 1] = (int16_t)q[1]; dst[i + 2] = (int16_t)q[2]; dst[i + 3] = (int16_t)q[3];
+  }
+  for (; i < n; i++) {
+    float x = acc[i];
+    if (x > 0.75f) x = 0.75f + 0.25f * tanhf((x - 0.75f) * 4);
+    else if (x < -0.75f) x = -0.75f - 0.25f * tanhf((-x - 0.75f) * 4);
+    float y = x * 32767.0f;
+    if (y < -32768.0f) y = -32768.0f;
+    if (y > 32767.0f) y = 32767.0f;
+    dst[i] = (int16_t)(int32_t)y;
+  }
+}
+
+/* (0.99.1) the software 3D view's triangles: a row's pixels inside one -- each pixel's edge
+   functions the row's start plus its place times their steps, as view3d's loop works them out
+   --, their depth tested and written, four at a time. `t`: w0 w1 w2 at the row's start, their
+   steps, 1 / area, the corners' 1 / depth and shades; `rgb` the color, `flat` its pixel when not
+   `smooth` */
+static inline void ruk_tri_row(uint32_t* px, float* zb, intptr_t n, const float* t, uint32_t flat, int smooth,
+                               uint32_t rgb) {
+  typedef float ruk_f4 __attribute__((vector_size(16)));
+  const float w0 = t[0], w1 = t[1], w2 = t[2];
+  const float e0 = t[3], e1 = t[4], e2 = t[5], inv = t[6];
+  const float az = t[7], bz = t[8], cz = t[9], as = t[10], bs = t[11], cs = t[12];
+  const float cr = (float)((rgb >> 16) & 255), cg = (float)((rgb >> 8) & 255), cb = (float)(rgb & 255);
+  const ruk_u4 top = {0x3F99999Au, 0x3F99999Au, 0x3F99999Au, 0x3F99999Au};   /* (1.2f) */
+  /* (where the row can be inside it at all: each edge's own bound, worked out, two pixels more
+     each way -- the test below decides each pixel itself) */
+  float lo = 0.0f, hi = (float)n;
+  const float ws[3] = {w0, w1, w2}, es[3] = {e0, e1, e2};
+  for (int k = 0; k < 3; k++) {
+    if (es[k] > 0.0f) { float b = -ws[k] / es[k]; if (b > lo) lo = b; }
+    else if (es[k] < 0.0f) { float b = -ws[k] / es[k]; if (b < hi) hi = b; }
+    else if (ws[k] < 0.0f) return;
+  }
+  if (!(lo <= hi + 4.0f)) return;               /* (none of it, or not a number) */
+  intptr_t x = lo > 2.0f ? (intptr_t)lo - 2 : 0;
+  if (hi + 3.0f < (float)n) n = (intptr_t)hi + 3;
+  if (x >= n) return;
+  ruk_f4 f = {(float)x, (float)(x + 1), (float)(x + 2), (float)(x + 3)};   /* (whole numbers: exact) */
+  for (; x + 4 <= n; x += 4, f += 4.0f) {
+    ruk_f4 v0 = w0 + f * e0, v1 = w1 + f * e1, v2 = w2 + f * e2;
+    ruk_i4 in = (v0 >= 0.0f) & (v1 >= 0.0f) & (v2 >= 0.0f);
+    if (!(in[0] | in[1] | in[2] | in[3])) continue;
+    ruk_f4 l0 = v0 * inv, l1 = v1 * inv;
+    ruk_f4 l2 = 1.0f - l0 - l1;
+    ruk_f4 iz = l0 * az + l1 * bz + l2 * cz;
+    ruk_f4 z;
+    memcpy(&z, zb + x, 16);
+    ruk_u4 pm = (ruk_u4)(in & (iz > z));
+    if (!(pm[0] | pm[1] | pm[2] | pm[3])) continue;
+    ruk_u4 zi, ii;
+    memcpy(&zi, &z, 16);
+    memcpy(&ii, &iz, 16);
+    zi = (ii & pm) | (zi & ~pm);
+    memcpy(zb + x, &zi, 16);
+    ruk_u4 c;
+    if (smooth) {
+      ruk_f4 q = l0 * as + l1 * bs + l2 * cs;
+      ruk_u4 lo = (ruk_u4)(q < 0.0f), hi = (ruk_u4)(q > 1.2f), qb;
+      memcpy(&qb, &q, 16);
+      qb = (qb & ~lo & ~hi) | (top & hi);
+      memcpy(&q, &qb, 16);
+      ruk_i4 r = __builtin_convertvector(q * cr, ruk_i4), g = __builtin_convertvector(q * cg, ruk_i4),
+             b = __builtin_convertvector(q * cb, ruk_i4);
+      ruk_i4 rm = r < 255, gm = g < 255, bm = b < 255;
+      r = (r & rm) | (255 & ~rm);
+      g = (g & gm) | (255 & ~gm);
+      b = (b & bm) | (255 & ~bm);
+      c = 0xFF000000u | ((ruk_u4)r << 16) | ((ruk_u4)g << 8) | (ruk_u4)b;
+    } else c = (ruk_u4){flat, flat, flat, flat};
+    ruk_u4 p;
+    memcpy(&p, px + x, 16);
+    p = (c & pm) | (p & ~pm);
+    memcpy(px + x, &p, 16);
+  }
+  for (; x < n; x++) {
+    float fx = (float)x;
+    float a0 = w0 + fx * e0, a1 = w1 + fx * e1, a2 = w2 + fx * e2;
+    if (a0 >= 0 && a1 >= 0 && a2 >= 0) {
+      float l0 = a0 * inv, l1 = a1 * inv;
+      float l2 = 1.0f - l0 - l1;
+      float iz = l0 * az + l1 * bz + l2 * cz;
+      if (iz > zb[x]) {
+        zb[x] = iz;
+        if (smooth) {
+          float q = l0 * as + l1 * bs + l2 * cs;
+          q = q < 0 ? 0 : q > 1.2f ? 1.2f : q;
+          int32_t r = (int32_t)(cr * q), g = (int32_t)(cg * q), b = (int32_t)(cb * q);
+          px[x] = 0xFF000000u | ((uint32_t)(r < 255 ? r : 255) << 16) | ((uint32_t)(g < 255 ? g : 255) << 8) |
+                  (uint32_t)(b < 255 ? b : 255);
+        } else px[x] = flat;
+      }
+    }
   }
 }
 

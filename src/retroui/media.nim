@@ -2138,16 +2138,24 @@ proc i420Of(px: openArray[uint32]; w, h: int; bt709: bool): string =
         let b = int(p and 255)
         result[y * w + x] = char(clamp((cyr * r + cyg * g + cyb * b + 32768) shr 16 + 16, 16, 235))
   for y in 0 ..< h div 2:
-    for x in 0 ..< w div 2:
-      var r, g, b = 0
-      for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)]:
-        let p = px[(2 * y + dy) * w + 2 * x + dx]
-        r += int((p shr 16) and 255)
-        g += int((p shr 8) and 255)
-        b += int(p and 255)
-      let i = y * (w div 2) + x
-      result[uOff + i] = char(clamp((cur * r + cug * g + cub * b + 131072) shr 18 + 128, 16, 240))
-      result[vOff + i] = char(clamp((cvr * r + cvg * g + cvb * b + 131072) shr 18 + 128, 16, 240))
+    when kitSimd:
+      # (0.99.1: four blocks at a time, the same bytes)
+      if w >= 2:
+        chromaRow(cast[ptr uint8](addr result[uOff + y * (w div 2)]),
+                  cast[ptr uint8](addr result[vOff + y * (w div 2)]),
+                  unsafeAddr px[2 * y * w], unsafeAddr px[(2 * y + 1) * w], w div 2,
+                  int32(cur), int32(cug), int32(cub), int32(cvr), int32(cvg), int32(cvb))
+    else:
+      for x in 0 ..< w div 2:
+        var r, g, b = 0
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)]:
+          let p = px[(2 * y + dy) * w + 2 * x + dx]
+          r += int((p shr 16) and 255)
+          g += int((p shr 8) and 255)
+          b += int(p and 255)
+        let i = y * (w div 2) + x
+        result[uOff + i] = char(clamp((cur * r + cug * g + cub * b + 131072) shr 18 + 128, 16, 240))
+        result[vOff + i] = char(clamp((cvr * r + cvg * g + cvb * b + 131072) shr 18 + 128, 16, 240))
 
 proc addFrame*(v: VideoWriter; b: Bitmap): bool {.discardable.} =
   ## Adds the next picture (shown 1 / fps seconds). A picture of another

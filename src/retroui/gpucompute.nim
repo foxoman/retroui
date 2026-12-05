@@ -374,14 +374,27 @@ void main() {
     gl.deleteTextures(1, addr tb)
     if good: result = ans
 
-  proc gpuMatmul*(a, b: openArray[float32]; m, k, n: int): seq[float32] =
+  proc gpuSoftmax*(x: var openArray[float32]; rows, n: int): bool =
+    ## (0.99.1) Softmax of each of `rows` rows of `n` numbers, in place, on Vulkan's device; false
+    ## when it cannot here (OpenGL ES: the CPU does it).
+    useVulkan() and vulkanSoftmax(x, rows, n)
+
+  proc gpuConv*(x, w: openArray[float32]; icg, h, wd, ocg, kh, kw, sh, sw, pt, pl, dh, dw, oh, ow: int):
+               seq[float32] =
+    ## (0.99.1) One group of a convolution straight from the picture (`vulkanConv`): its weights
+    ## kept on the device. Empty when it cannot here (OpenGL ES: columns and `gpuMatmul`).
+    result = @[]
+    if useVulkan(): result = vulkanConv(x, w, icg, h, wd, ocg, kh, kw, sh, sw, pt, pl, dh, dw, oh, ow)
+
+  proc gpuMatmul*(a, b: openArray[float32]; m, k, n: int; keepA = false; keepB = false): seq[float32] =
     ## `a` (`m` x `k`) times `b` (`k` x `n`), both row by row, on the GPU: `m` x `n`, row by row --
     ## within rounding of the CPU's (the sums in another order). Empty when the GPU cannot (none
-    ## here, a side longer than the GPU takes: `computeMaxSide`).
+    ## here, a side longer than the GPU takes: `computeMaxSide`). 0.99.1: `keepA`, `keepB` -- that
+    ## one kept on Vulkan's device (a network's weights), not sent again.
     result = @[]         # (a value at once: see tools/writecheck.py)
     if m <= 0 or n <= 0 or k <= 0 or a.len < m * k or b.len < k * n: return
     if useVulkan():
-      result = vulkanMatmul(a, b, m, k, n)
+      result = vulkanMatmul(a, b, m, k, n, keepA, keepB)
       if result.len > 0: return
     if not computeReady() or not here.ok: return
     if here.floats:
@@ -506,7 +519,14 @@ when defined(wasm):
     ## Floats as they are (WebGPU's storage buffers).
     computeReady()
 
-  proc gpuMatmul*(a, b: openArray[float32]; m, k, n: int): seq[float32] =
+  proc gpuSoftmax*(x: var openArray[float32]; rows, n: int): bool = false
+    ## (0.99.1: a page's WebGPU leaves it to the CPU)
+
+  proc gpuConv*(x, w: openArray[float32]; icg, h, wd, ocg, kh, kw, sh, sw, pt, pl, dh, dw, oh, ow: int):
+               seq[float32] = @[]
+    ## (0.99.1: a page's WebGPU: columns and `gpuMatmul`)
+
+  proc gpuMatmul*(a, b: openArray[float32]; m, k, n: int; keepA = false; keepB = false): seq[float32] =
     ## `a` (`m` x `k`) times `b` (`k` x `n`), both row by row, on the GPU: `m` x `n`, row by row --
     ## within rounding of the CPU's. Empty when the GPU cannot.
     result = @[]

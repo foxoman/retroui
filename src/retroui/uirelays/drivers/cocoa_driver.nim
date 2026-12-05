@@ -5,7 +5,7 @@
 # Requires macOS 10.15+ (Catalina). No external dependencies.
 
 {.compile("cocoa_backend.m", "-fobjc-arc").}
-{.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon".}
+{.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon -framework CoreVideo".}
 
 {.emit: """
 typedef struct {
@@ -34,6 +34,9 @@ proc prepareSiwinSurface*(width, height: cint; scale: cdouble): cint
 proc presentSiwinSurface*(pixels: pointer; width, height: cint): cint
   {.importc: "cocoa_presentSiwinSurface", cdecl.}
 proc detachSiwinSurface*() {.importc: "cocoa_detachSurface", cdecl.}
+proc cLockSurface(pw, ph: cint): ptr UncheckedArray[uint32] {.importc: "cocoa_lockSurface", cdecl.}
+proc cPresentSurface(x, y, w, h: cint) {.importc: "cocoa_presentSurface", cdecl.}
+proc cWaitVblank(): cint {.importc: "cocoa_waitVblank", cdecl.}
 
 # --- C bindings to cocoa_backend.m ---
 # All procs use {.importc.} with explicit C names to avoid Nim's
@@ -87,6 +90,7 @@ proc cCreateWindow(w, h: cint; outW, outH, outScaleX, outScaleY: ptr cint)
 proc cGetWindowLayout(outW, outH, outScaleX, outScaleY: ptr cint)
   {.importc: "cocoa_getWindowLayout", cdecl.}
 proc cRefresh() {.importc: "cocoa_refresh", cdecl.}
+proc cMainView(): pointer {.importc: "cocoa_mainView", cdecl.}
 proc cSetClear(on: cint): cint {.importc: "cocoa_setClear", cdecl.}
 proc cSetAbove(on: cint): cint {.importc: "cocoa_setAbove", cdecl.}
 proc cPollEvent(ev: ptr NEEvent): cint {.importc: "cocoa_pollEvent", cdecl.}
@@ -540,7 +544,15 @@ proc initCocoaDriver*() =
     setClipRect: cocoaSetClipRect, setCursor: cocoaSetCursor,
     setWindowTitle: cocoaSetWindowTitle,
     setTransparent: proc (on: bool): bool = cSetClear(cint(ord(on))) != 0,
-    setAbove: proc (on: bool): bool = cSetAbove(cint(ord(on))) != 0)
+    setAbove: proc (on: bool): bool = cSetAbove(cint(ord(on))) != 0,
+    waitVblank: proc (): bool = cWaitVblank() != 0,        # (0.99.1: CVDisplayLink)
+    nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
+      let v = cMainView()
+      if v == nil: ("", nil, nil) else: ("cocoa", v, nil))
+  # (0.99.1) the frame drawn on the CPU straight in the window's bitmap
+  surfaceRelays = SurfaceRelays(
+    lockSurface: proc (w, h: int): ptr UncheckedArray[uint32] = cLockSurface(cint(w), cint(h)),
+    presentSurface: proc (r: Rect) = cPresentSurface(cint(r.x), cint(r.y), cint(r.w), cint(r.h)))
   fontRelays = FontRelays(
     openFont: cocoaOpenFont, closeFont: cocoaCloseFont,
     getFontMetrics: cocoaGetFontMetrics, measureText: cocoaMeasureText,

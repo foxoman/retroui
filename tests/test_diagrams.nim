@@ -7,7 +7,7 @@
 ## slide; a ".rpd" keeping small layers only where they have pixels, read back the same.
 
 import std/[os, json, strutils]
-import retroui/[gfx, photo, photocc, diagrams, textengine, screenexport, zip]
+import retroui/[gfx, photo, diagrams, textengine, screenexport, zip]
 
 var passed = 0
 template check(cond: bool; what: string) =

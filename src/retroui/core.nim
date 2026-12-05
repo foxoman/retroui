@@ -24,7 +24,7 @@ import gfx, busy, hangwatch, frameprof
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.0"
+const RetroVersion* = "0.99.1"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -2195,6 +2195,17 @@ proc focusInControls*(): bool =
 var inBarNow* = false
   ## (in a tool bar: its controls are stops of Tab the focus does not start at)
 
+var
+  stopRects: seq[Rect]      ## (where each stop of Tab is this frame: the arrows' way between them)
+  arrowFocus* = false
+    ## The arrow keys -- a TV remote's -- move the focus to the control nearest that way when the
+    ## one with it does not use them (0.99.1): down from a poster to the shelf under it. On by
+    ## itself on a TV (`isTv`); an app for the keyboard alone turns it on too.
+  arrowFocusAsked = false
+  tvSafe* = false
+    ## The window's controls kept off its edges -- 48 points at the sides, 27 above and below,
+    ## where a TV set may cut the picture (0.99.1): on by itself on a TV, with `arrowFocus`.
+
 proc tabStop*(id: Id; r: Rect; first = true): bool {.discardable.} =
   ## Makes `id` a stop of Tab: for a widget that takes the keyboard but
   ## handles its clicks itself (a tab strip, a chip row). True when it has
@@ -2203,6 +2214,7 @@ proc tabStop*(id: Id; r: Rect; first = true): bool {.discardable.} =
   ## window opens with its list or its first box focused).
   if canInput():
     ui.tabOrder.add id
+    stopRects.add intersect(r, clipRect())
     ui.stopArea.add ui.areaNow
     ui.stopIndex.add int16(ui.nextTabIndex)
     ui.nextTabIndex = 0
@@ -2801,6 +2813,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
     if seen.w > 0 and seen.h > 0: ui.targetsNow.add (seen, min(r.w, r.h) < dp(TouchTarget))
   if focusable and canInput():
     ui.tabOrder.add id
+    stopRects.add intersect(r, clipRect())
     ui.stopArea.add ui.areaNow
     ui.stopIndex.add int16(ui.nextTabIndex)
     ui.nextTabIndex = 0
@@ -4166,6 +4179,10 @@ proc applyLayout(l: ScreenLayout) =
     ui.focusMoved = ui.frameNo
   ui.layoutSafe = (inset(l.safeTop), inset(l.safeLeft), inset(l.safeBottom),
                    inset(l.safeRight))
+  if tvSafe:
+    # (a TV: what is near its edges may be cut by the set -- Android TV's margins, 0.99.1)
+    ui.layoutSafe = (max(ui.layoutSafe.top, dp(27)), max(ui.layoutSafe.left, dp(48)),
+                     max(ui.layoutSafe.bottom, dp(27)), max(ui.layoutSafe.right, dp(48)))
   # (and the 3.1 frame's border all round, worked out again by `beginFrame`)
   let fb = ui.frameBorder
   ui.safe = (ui.layoutSafe.top + fb, ui.layoutSafe.left + fb,
@@ -4314,9 +4331,14 @@ var
   underNow, underLast: seq[UnderSpot]    # (this frame's, the last frame's: where, and the
                                          # targets placed before each -- those after are over it)
   underHeld = ""                         # (the view a press went to: its moves and its end too)
+  underPinch = false                     # (... and a second finger came: the gesture is its too)
+  underFocused = ""                      # (the view with the keyboard, 0.99.1)
   underForward*: proc (key: string; action, x, y: int) {.nimcall.}
     ## (the platform's: a pointer handed to the system view `key` under the app's drawing --
     ## action 0 down, 1 up, 2 move, 3 cancel; `x`, `y` the screen's device pixels. Android's.)
+  underForward2*: proc (key: string; action: int; xy: array[4, int]) {.nimcall.}
+    ## (0.99.1, the platform's: two fingers handed to the view -- action 5 the second came
+    ## down, 2 they moved, 6 one was lifted; `xy` both fingers' x and y. Android's.)
 
 proc underView*(key: string; r: Rect) =
   ## A system view -- a video, a web page, a view of a package's own -- under the app's drawing at
@@ -4339,6 +4361,24 @@ proc underView*(key: string; r: Rect) =
 when androidApp:
   underForward = proc (key: string; action, x, y: int) {.nimcall.} =
     discard systemCall("under.touch", key & "\t" & $action & "\t" & $x & "\t" & $y)
+  underForward2 = proc (key: string; action: int; xy: array[4, int]) {.nimcall.} =
+    discard systemCall("under.touch", key & "\t" & $action & "\t" & $xy[0] & "\t" & $xy[1] &
+                                      "\t" & $xy[2] & "\t" & $xy[3])
+
+proc underFocus*(key: string) =
+  ## The keyboard to the system view `key` under the app's drawing (0.99.1) -- a web page's box
+  ## takes the typing, a TV remote's arrows move in the page -- or back to the app (""). A press
+  ## in a web page laid under (`webView(under = true)`) gives it the keyboard by itself; a press
+  ## on the app's own controls, or Back (Esc), takes it back. Android's; elsewhere the system's
+  ## views are windows of their own, which a press gives the keyboard (`webFocus`).
+  if key == underFocused: return
+  underFocused = key
+  if key.len > 0: ui.focus = 0
+  if windowRelays.keysAway != nil: windowRelays.keysAway(key.len > 0)
+  when androidApp: discard systemCall("under.focus", key)
+
+proc underHasKeys*(): string = underFocused
+  ## The view under the app's drawing that has the keyboard ("": the app has it).
 
 proc underTake(e: Event): bool =
   ## (a pointer event for a view under the app's drawing: handed to it, not the app's)
@@ -4350,13 +4390,35 @@ proc underTake(e: Event): bool =
   if underHeld.len > 0:
     case e.kind
     of MouseMoveEvent:
-      send(underHeld, 2)
+      if e.x <= -50000:
+        underPinch = true                # (a second finger: the first one's press let go far away)
+        return true
+      if not underPinch: send(underHeld, 2)
       return true
     of MouseUpEvent:
       if e.button == LeftButton:
+        if e.x <= -50000 or underPinch:
+          underPinch = true
+          return true
         send(underHeld, 1)
         underHeld = ""
         return true
+    of GestureEvent:
+      # (0.99.1: both fingers to the view, as they are -- its own pinch and pan)
+      var f: array[4, float32]
+      if underForward2 != nil and windowRelays.fingers != nil and windowRelays.fingers(f) == 2:
+        let xy = [int(f[0]), int(f[1]), int(f[2]), int(f[3])]
+        case e.phase
+        of gsBegin: underForward2(underHeld, 5, xy)
+        of gsChange: underForward2(underHeld, 2, xy)
+        of gsEnd:
+          underForward2(underHeld, 6, xy)
+          # (the finger left is not a press of the app's: the view's gesture ends with it)
+          underForward(underHeld, 1, xy[0], xy[1])
+      if e.phase == gsEnd:
+        underHeld = ""
+        underPinch = false
+      return true
     else: discard
     return false
   if e.kind != MouseDownEvent or e.button != LeftButton: return false
@@ -4367,7 +4429,9 @@ proc underTake(e: Event): bool =
       if contains(ui.targets[t].r, point(x, y)): return false   # (a control drawn on it takes it)
     if ui.popup != 0 or (ui.dialogTop != 0 and u.dialog != ui.dialogTop): return false
     underHeld = u.key
+    underPinch = false
     send(u.key, 0)
+    if u.key.startsWith("web:"): underFocus(u.key)   # (a page's box takes the typing)
     return true
   false
 
@@ -4377,8 +4441,15 @@ proc applyEvent(e: Event): bool =
   ## wait for the next.
   inc frameEvents
   if underForward != nil and (underHeld.len > 0 or underLast.len > 0) and
-     e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent} and underTake(e):
+     e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, GestureEvent} and underTake(e):
     return false
+  if underFocused.len > 0:
+    # (the keyboard back to the app: a press on its own controls, or Back -- that Back is only
+    # this, not the app's too)
+    if e.kind == MouseDownEvent: underFocus("")
+    elif e.kind == KeyDownEvent and e.key == KeyEsc:
+      underFocus("")
+      return false
   if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
                 TextInputEvent} and inputAt == MonoTime():
     inputAt = getMonoTime()
@@ -5634,6 +5705,7 @@ proc frameSetup(main: bool) =
     else: LayerBase
   swap(ui.tabOrder, ui.stopsBefore)        # (last frame's stops kept: `focusInControls`)
   ui.tabOrder.setLen(0)
+  stopRects.setLen(0)
   ui.stopArea.setLen(0)
   ui.stopIndex.setLen(0)
   ui.nextTabIndex = 0
@@ -5797,6 +5869,14 @@ proc beginFrame*(): bool =
     return false
   applyIconStyle()
   frameReset()
+  if not arrowFocusAsked:
+    # (a TV: the remote's arrows move the focus between controls, 0.99.1)
+    arrowFocusAsked = true
+    when androidApp:
+      if systemCall("tv.is", "") == "1":
+        arrowFocus = true
+        tvSafe = true
+        applyLayout(getWindowLayout())
   if strictOn:
     inFrameNow = true
     strictFrameAt = getMonoTime()
@@ -6382,6 +6462,42 @@ proc frameFinish(main: bool) =
       ui.focusCues = true
       ui.spaceDown = false
       ui.redraw = true
+    elif arrowFocus and at >= 0 and not ui.keyUsed and at < stopRects.len and
+         ui.key in {KeyUp, KeyDown, KeyLeft, KeyRight} and ui.mods == {}:
+      # (0.99.1: the arrows' way -- the nearest stop that way, its middle's distance along the
+      # arrow counted once and across it three times, as a TV's remote goes)
+      let a = stopRects[at]
+      let ax = a.x + a.w div 2
+      let ay = a.y + a.h div 2
+      var best = -1
+      var bestCost = high(int)
+      for i, r in stopRects:
+        if i == at or r.w <= 0 or r.h <= 0: continue
+        let bx = r.x + r.w div 2
+        let by = r.y + r.h div 2
+        # (that way: its middle past this one's edge)
+        let that = case ui.key
+          of KeyDown: by >= a.y + a.h
+          of KeyUp: by <= a.y
+          of KeyRight: bx >= a.x + a.w
+          else: bx <= a.x
+        if not that: continue
+        let (along, across) = case ui.key
+          of KeyDown: (r.y - (a.y + a.h), abs(bx - ax))
+          of KeyUp: (a.y - (r.y + r.h), abs(bx - ax))
+          of KeyRight: (r.x - (a.x + a.w), abs(by - ay))
+          else: (a.x - (r.x + r.w), abs(by - ay))
+        let cost = max(0, along) + 3 * across
+        if cost < bestCost:
+          bestCost = cost
+          best = i
+      if best >= 0:
+        ui.focus = ui.tabOrder[best]
+        ui.focusMoved = ui.frameNo
+        ui.focusByKeys = true
+        ui.focusCues = true
+        ui.keyUsed = true
+        ui.redraw = true
     elif lostTo != 0:
       # (the control with the focus went -- a row deleted, a button taken away: the focus to
       # the one that took its place, else the one before it, where Tab would have been -- not

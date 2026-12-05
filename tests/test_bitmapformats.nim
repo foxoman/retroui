@@ -44,6 +44,11 @@ check a8.packed.len == 100 and a8.packed[50] == 100 and a8.pixelOf(0, 5) == (100
       "A8: the alpha kept, the ink its color, a quarter of the memory"
 check toFormat(p565, bfRgb565) == p565, "the same format: the same picture"
 
+let big = newBitmap(400, 300)
+for i in 0 ..< big.px.len: big.px[i] = 0xFF2060A0'u32
+big.changed()
+let big565 = toFormat(big, bfRgb565)
+
 # ---- drawn by the CPU -----------------------------------------------------------------------------
 
 fakeDriver()
@@ -55,7 +60,13 @@ view = proc () =
   of 0: drawBitmap(rect(10, 10, 80, 60), src)
   of 1: drawBitmap(rect(10, 10, 80, 60), p565)
   of 2: drawBitmap(rect(10, 10, 100, 100), a8)
-  else: drawBitmapCover(rect(200, 100, 60, 60), src)
+  of 3: drawBitmapCover(rect(200, 100, 60, 60), src)
+  of 4:
+    # (0.99.1: a packed picture drawn small -- its small copy --, turned, round)
+    drawBitmap(rect(10, 10, 20, 15), big565)
+    drawBitmapTurned(p565, 150, 60, 80, 60, 0.4)
+    drawBitmapRound(p565, 300, 60, 30)
+  else: discard
 run(2)
 let argbShot = pixels
 which = 1
@@ -84,6 +95,12 @@ check px(199, 130) == 0xFFFFFF and px(260, 130) == 0xFFFFFF and px(230, 99) == 0
       "drawBitmapCover: the square filled, nothing past it"
 # (a 40 x 30 picture in a square: as tall as the square, its middle third across in it)
 check near(px(230, 130), src.px[15 * 40 + 20], 12), "drawBitmapCover: its middle in the middle"
+
+which = 4
+invalidate()
+run(3)
+check near(px(15, 15), 0x2060A0'u32, 4) and px(150, 60) != 0xFFFFFF and px(300, 60) != 0xFFFFFF and
+      px(300, 60 - 34) == 0xFFFFFF, "packed: drawn small (its small copy), turned and round"
 
 # ---- decodeJpeg packing as it decodes ------------------------------------------------------------
 

@@ -257,8 +257,58 @@ elif defined(windows):
                  (0x0010'u16, pbStart), (0x0040'u16, pbLeftStick), (0x0080'u16, pbRightStick),
                  (0x0001'u16, pbUp), (0x0002'u16, pbDown), (0x0004'u16, pbLeft),
                  (0x0008'u16, pbRight)]
+  # (0.99.1) GameInput -- Windows 11's, or its redistributable's -- for a controller XInput does not
+  # see (a PlayStation's, a Switch's, any HID one): asked when $RETRO_GAMEINPUT=1 and XInput has none.
+  # Its COM interfaces by their places (GameInput.h, the first version): IGameInput's
+  # GetCurrentReading 4; IGameInputReading's GetGamepadState 22.
+  type
+    GiGamepad {.pure.} = object
+      buttons: uint32
+      leftTrigger, rightTrigger, lx, ly, rx, ry: float32
+    GiCom = ptr ptr UncheckedArray[pointer]
+  var
+    giState = 0                 # (0 not asked, 1 there, -1 none)
+    gi: GiCom
+  from std/os import getEnv
+  proc LoadLibraryW(name: WideCString): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc GetProcAddress(m: pointer; name: cstring): pointer {.stdcall, winapi: "kernel32", importc.}
+  proc giRead(): (bool, RawPad) =
+    if giState == 0:
+      giState = -1
+      if getEnv("RETRO_GAMEINPUT") == "1":
+        let lib = LoadLibraryW(newWideCString("GameInput.dll"))
+        let create = if lib != nil: cast[proc (g: ptr GiCom): int32 {.stdcall.}](GetProcAddress(lib, "GameInputCreate"))
+                     else: nil
+        if create != nil and create(addr gi) >= 0 and gi != nil: giState = 1
+    if giState < 0: return
+    var reading: GiCom
+    let getReading = cast[proc (this: GiCom; kind: uint32; device: pointer; r: ptr GiCom): int32 {.stdcall.}](gi[][4])
+    if getReading(gi, 0x00040000'u32, nil, addr reading) < 0 or reading == nil: return   # (GameInputKindGamepad)
+    var st: GiGamepad
+    let ok = cast[proc (this: GiCom; s: ptr GiGamepad): bool {.stdcall.}](reading[][22])(reading, addr st)
+    discard cast[proc (this: GiCom): uint32 {.stdcall.}](reading[][2])(reading)          # (Release)
+    if not ok: return
+    const GiBits = [(4'u32, pbA), (8'u32, pbB), (0x10'u32, pbX), (0x20'u32, pbY), (0x400'u32, pbLeftBumper),
+                    (0x800'u32, pbRightBumper), (2'u32, pbBack), (1'u32, pbStart), (0x1000'u32, pbLeftStick),
+                    (0x2000'u32, pbRightStick), (0x40'u32, pbUp), (0x80'u32, pbDown), (0x100'u32, pbLeft),
+                    (0x200'u32, pbRight)]
+    var b = 0x80000000'u32
+    for (bit, pb) in GiBits:
+      if (st.buttons and bit) != 0: b = b or (1'u32 shl ord(pb))
+    if st.leftTrigger > 0.12: b = b or (1'u32 shl ord(pbLeftTrigger))
+    if st.rightTrigger > 0.12: b = b or (1'u32 shl ord(pbRightTrigger))
+    (true, (b, [st.lx, -st.ly, st.rx, -st.ry, st.leftTrigger, st.rightTrigger]))
+
   proc readPads() =
     let now = getMonoTime()
+    defer:
+      # (no controller XInput sees: GameInput's, when asked for)
+      var none = true
+      for p in pads:
+        if p.buttons != 0: none = false
+      if none:
+        let (got, p) = giRead()
+        if got: pads[0] = p
     for i in 0 ..< 4:
       # (a slot with nothing in it is slow to ask: asked again every two seconds)
       if pads[i].buttons == 0 and padTried[i] != MonoTime() and

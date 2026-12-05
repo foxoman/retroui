@@ -2320,7 +2320,7 @@ the focus, Enter or Space chooses. True when `sel` changed.
 
 ## posterShelf, logoShelf
 
-Shelves of pictures, as a film or music service lays out its home (`retroui/shelves`): posters the finger slides sideways under their heading -- tall, wide or square, the ten best numbered, a line of how much was watched along each, a gray line under its name, "See All" by the heading -- and a row of round logos with their names. Only the posters on the screen are asked for, and the pictures of the next few before they are slid to. The left and right keys go along a shelf, as a TV's remote does; a poster with a `shared` key moves to the page it opens (`sharedRect`).
+Shelves of pictures, as a film or music service lays out its home (`retroui/shelves`): posters the finger slides sideways under their heading -- tall, wide or square, the ten best numbered, a line of how much was watched along each, a gray line under its name, "See All" by the heading -- and a row of round logos with their names. Only the posters on the screen are asked for, and the pictures of the next few before they are slid to. The left and right keys go along a shelf, as a TV's remote does (and with `arrowFocus`, on by itself on a TV, the up and down keys go between shelves); a poster with a `shared` key moves to the page it opens (`sharedRect`). A shelf scrolled out of sight is not drawn. `posterRow(title, pictures, key)` is the simplest: a heading over pictures you have and their names.
 
 | Gloss | Glass |
 |---|---|
@@ -2372,6 +2372,14 @@ proc posterShelf*(title: string; items: openArray[ShelfItem]; key: string; shape
 ```
 
 A shelf of `items` (see the other `posterShelf`).
+
+```nim
+proc posterRow*(title: string; pictures: openArray[(string, Bitmap)]; key: string;
+                shape = ssPoster): int
+```
+
+The simplest shelf (0.99.1): `title` over pictures and their names -- the one tapped (-1
+none). `posterShelf` for the rest (only what shows asked for, progress, held, See All).
 
 ```nim
 proc logoShelf*(items: openArray[ShelfItem]; key: string; size = 0): int
@@ -2452,6 +2460,10 @@ proc textOutlined*(x, y: int; s: string; fill, outline: Color; st: TextStyle; wi
 `s` in `fill` with an outline of `outline` round its letters, `width` logical pixels thick
 (0.99): a caption on a picture, a place's large numeral. Hollow letters: `fill` the color
 of what is under them; the outline alone: `withAlpha(fill, 0)`.
+
+0.99.1: the outline drawn once -- each letter's grown from it in the glyph cache (round, up to
+15 pixels thick), on the GPU as on the CPU; text the kit does not draw itself (the system's,
+with icons in it) is still drawn round its place.
 
 ---
 

@@ -12,10 +12,11 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, times, streams, math]
+import std/[strutils, math]
 when not (defined(android) or defined(ios) or defined(js) or defined(emscripten)):
-  import std/osproc
-import gfx, imaging, photofx, photo
+  import std/[os, osproc, times, streams]
+  import imaging
+import gfx, photofx, photo
 
 type
   GmicParam* = object

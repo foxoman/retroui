@@ -552,4 +552,99 @@ block losslessPredictions:
     doAssert selectPredPx(a, b, c) == (if s <= 0: a else: b), "selectPredPx"
     doAssert clampFullPx(a, b, c) == full, "clampFullPx"
     doAssert clampHalfPx(a, b, c) == half, "clampHalfPx"
+# ---- (0.99.1) a video's chroma, outlines' coverage, the mixer, the 3D view's triangles ---------------
+
+import std/math
+for n in lengths:
+  # (the chroma of 2 x 2 blocks: media.nim's loop)
+  var r0, r1: seq[uint32]
+  for i in 0 ..< 2 * n + 2:
+    r0.add px()
+    r1.add px()
+  let (cur, cug, cub, cvr, cvg, cvb) = (-9502'i32, -19432'i32, 28788'i32, 28788'i32, -24105'i32, -4683'i32)
+  var wu, wv: seq[uint8]
+  for x in 0 ..< n:
+    var sr, sg, sb = 0'i32
+    for q in [r0[2 * x], r0[2 * x + 1], r1[2 * x], r1[2 * x + 1]]:
+      sr += int32((q shr 16) and 255)
+      sg += int32((q shr 8) and 255)
+      sb += int32(q and 255)
+    wu.add uint8(clamp((cur * sr + cug * sg + cub * sb + 131072) shr 18 + 128, 16, 240))
+    wv.add uint8(clamp((cvr * sr + cvg * sg + cvb * sb + 131072) shr 18 + 128, 16, 240))
+  var gu = newSeq[uint8](n + 1)
+  var gv = newSeq[uint8](n + 1)
+  chromaRow(addr gu[0], addr gv[0], addr r0[0], addr r1[0], n, cur, cug, cub, cvr, cvg, cvb)
+  doAssert gu[0 ..< n] == wu and gv[0 ..< n] == wv, "chroma " & $n
+  # (coverage: retroui/raster's loop)
+  var a = newSeq[float32](n + 1)
+  for v in a.mitems: v = float32(r.rand(2.0) - 1.0) * (if r.rand(3) == 0: 3.0 else: 0.3)
+  var want = newSeq[uint8](n)
+  var acc = 0'f32
+  for i in 0 ..< n:
+    acc += a[i]
+    want[i] = uint8(min(1'f32, abs(acc)) * 255 + 0.5)
+  var got = newSeq[uint8](n + 1)
+  coverageRow(addr got[0], addr a[0], n)
+  doAssert got[0 ..< n] == want, "coverage " & $n
+  # (the mixer: mediaaudio's sums and its output)
+  for mono in [0'i32, 1]:
+    let frames = n
+    var src = newSeq[int16](frames * 2 + 2)
+    for v in src.mitems: v = int16(r.rand(65535) - 32768)
+    var sums = newSeq[float32](frames * 2 + 2)
+    for v in sums.mitems: v = float32(r.rand(1.0) - 0.5)
+    var wantS = sums
+    let g = 0.7'f32 / 32768'f32
+    for f in 0 ..< frames:
+      if mono == 1:
+        let x = (float32(src[f]) * (1 - 0'f32) + float32(src[f + 1]) * 0'f32) * g
+        wantS[f * 2] += x
+        wantS[f * 2 + 1] += x
+      else:
+        wantS[f * 2] += (float32(src[f * 2]) * (1 - 0'f32) + float32(src[f * 2 + 2]) * 0'f32) * g
+        wantS[f * 2 + 1] += (float32(src[f * 2 + 1]) * (1 - 0'f32) + float32(src[f * 2 + 3]) * 0'f32) * g
+    mixAdd(addr sums[0], addr src[0], frames, g, mono)
+    doAssert sums == wantS, "mixer sums " & $n & " " & $mono
+  var loud = newSeq[float32](n + 1)
+  for v in loud.mitems: v = float32(r.rand(2.4) - 1.2)
+  var wantO = newSeq[int16](n)
+  for i in 0 ..< n:
+    var x = loud[i]
+    if x > 0.75'f32: x = 0.75'f32 + 0.25'f32 * tanh((x - 0.75'f32) * 4)
+    elif x < -0.75'f32: x = -0.75'f32 - 0.25'f32 * tanh((-x - 0.75'f32) * 4)
+    wantO[i] = int16(clamp(x * 32767, -32768, 32767))
+  var gotO = newSeq[int16](n + 1)
+  mixOut(addr gotO[0], addr loud[0], n)
+  doAssert gotO[0 ..< n] == wantO, "mixer out " & $n
+  # (a triangle's row: view3d's loop)
+  for smooth in [0'i32, 1]:
+    var t: array[13, float32]
+    t[0] = float32(r.rand(4.0) - 2); t[1] = float32(r.rand(40.0) - 2); t[2] = float32(r.rand(40.0) - 20)
+    t[3] = 0.37; t[4] = -0.21; t[5] = 0.9; t[6] = 0.013
+    t[7] = 0.2; t[8] = 0.5; t[9] = 0.31; t[10] = 0.9; t[11] = 1.3; t[12] = 0.1
+    var zb = newSeq[float32](n + 1)
+    for v in zb.mitems: v = float32(r.rand(0.5))
+    var pxs = newSeq[uint32](n + 1)
+    var wz = zb
+    var wp = pxs
+    let col = (r: 200'u8, g: 120'u8, b: 40'u8)
+    for x in 0 ..< n:
+      let fx = float32(x)
+      let w0 = t[0] + fx * t[3]
+      let w1 = t[1] + fx * t[4]
+      let w2 = t[2] + fx * t[5]
+      if w0 >= 0 and w1 >= 0 and w2 >= 0:
+        let l0 = w0 * t[6]
+        let l1 = w1 * t[6]
+        let l2 = 1'f32 - l0 - l1
+        let iz = l0 * t[7] + l1 * t[8] + l2 * t[9]
+        if iz > wz[x]:
+          wz[x] = iz
+          if smooth == 1:
+            let k = clamp(l0 * t[10] + l1 * t[11] + l2 * t[12], 0, 1.2)
+            wp[x] = 0xFF000000'u32 or (uint32(min(255, int(col.r.float32 * k))) shl 16) or
+                    (uint32(min(255, int(col.g.float32 * k))) shl 8) or uint32(min(255, int(col.b.float32 * k)))
+          else: wp[x] = 0xFF123456'u32
+    triRow(addr pxs[0], addr zb[0], n, addr t[0], 0xFF123456'u32, smooth, 0xC87828'u32)
+    doAssert pxs == wp and zb == wz, "triangle row " & $n & " " & $smooth
 echo "simdkit ok (AVX2 here: ", kitHasAvx2(), ")"

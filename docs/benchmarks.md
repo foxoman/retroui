@@ -255,8 +255,15 @@ each kit drawing as it does without one (GTK 4's renderer on the processor throu
 | GTK 4 (GtkColumnView) | 197 ms | 9.02 ms | 204.8 MB |
 
 The kit starts sooner and holds less than both; Qt 6 scrolls this list with a little less of the
-processor than the kit does. Win32, SwiftUI and Flutter are measured on GitHub's machines; Android
-Views, Compose, UIKit, WinUI and React Native are not in the comparison yet.
+processor than the kit does. Win32, SwiftUI and Flutter are measured on GitHub's machines.
+
+The same list on phones and with Windows' newer toolkit (0.99.1): Android Views (a ListView,
+`android_views.java`), Jetpack Compose (a LazyColumn, `compose.kt`), UIKit (a UITableView,
+`uikit.swift`), WinUI 3 (a ListView, `winui.cs`) and React Native (a FlatList,
+`react_native.tsx`) are in `bench/native/`, each measuring itself as the others do and saying how
+it is built and read at its top. They need a phone, Xcode or Visual Studio's templates, so they
+are built and run by hand, not by the Performance workflow; their figures go here as they are
+measured.
 
 ## The apps
 

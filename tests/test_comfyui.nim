@@ -4,7 +4,7 @@
 ## is, the inpaint workflow), a remove (LaMa's workflow when it has it), a work that failed on the
 ## server (its words said), no server (said); the work size; the address as typed.
 
-import std/[net, json, strutils, os, locks]
+import std/[net, json, strutils, locks]
 import retroui, retroui/[comfyui, aiimage, imaging, http]
 
 var passed = 0

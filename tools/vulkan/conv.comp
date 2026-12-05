@@ -1,0 +1,34 @@
+#version 450
+// A convolution of one group's channels, straight from the picture -- no columns made first:
+// C (ocg x oh*ow) = W (ocg x icg*kh*kw) * the input's taps of each place (retroui/vulkan's;
+// compiled with tools/vulkan/build_spv.sh)
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer X { float x[]; };
+layout(std430, set = 0, binding = 1) readonly buffer W { float w[]; };
+layout(std430, set = 0, binding = 2) writeonly buffer C { float c[]; };
+layout(push_constant) uniform P {
+  uint icg; uint h; uint wd; uint kh; uint kw; uint sh; uint sw;
+  int pt; int pl; uint dh; uint dw; uint oh; uint ow; uint ocg;
+} p;
+void main() {
+  uint place = gl_GlobalInvocationID.x;
+  uint o = gl_GlobalInvocationID.y;
+  if (place >= p.oh * p.ow || o >= p.ocg) return;
+  int oy = int(place / p.ow);
+  int ox = int(place % p.ow);
+  float acc = 0.0;
+  uint wi = o * p.icg * p.kh * p.kw;
+  for (uint ci = 0u; ci < p.icg; ci++) {
+    for (uint ky = 0u; ky < p.kh; ky++) {
+      int iy = oy * int(p.sh) - p.pt + int(ky * p.dh);
+      if (iy < 0 || iy >= int(p.h)) { wi += p.kw; continue; }
+      uint row = (ci * p.h + uint(iy)) * p.wd;
+      for (uint kx = 0u; kx < p.kw; kx++) {
+        int ix = ox * int(p.sw) - p.pl + int(kx * p.dw);
+        if (ix >= 0 && ix < int(p.wd)) acc += w[wi] * x[row + uint(ix)];
+        wi++;
+      }
+    }
+  }
+  c[o * p.oh * p.ow + place] = acc;
+}

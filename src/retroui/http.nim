@@ -401,8 +401,10 @@ when androidApp:
       except IOError as e: return failed(e.msg)
     var hs: seq[string]
     for (k, v) in headers: hs.add k & ": " & v.replace('\t', ' ')
+    let stream = chunkTo != nil
     let r = systemCall("net.request", [meth, url, hs.join("\r"), $(max(1, timeoutSec) * 1000),
-                                       inPath, outPath, (if follow: "1" else: "0")].join("\t"))
+                                       inPath, outPath, (if follow: "1" else: "0"),
+                                       (if stream: "1" else: "0")].join("\t"))
     if inPath.len > 0:
       try: removeFile(inPath) except OSError: discard
     defer:
@@ -413,12 +415,31 @@ when androidApp:
     if r.len == 0: return failed("no answer")
     if r[0] == 'e': return failed(r[1 .. ^1])
     let nl = r.find('\n')
-    let first = if nl < 0: r else: r[0 ..< nl]
-    result.status = try: parseInt(first.strip) except ValueError: 0
-    if result.status == 0: result = failed("a strange answer from Java: " & first); return
+    let first = (if nl < 0: r else: r[0 ..< nl]).strip.split(' ')
+    result.status = try: parseInt(first[0]) except ValueError: 0
+    if result.status == 0: result = failed("a strange answer from Java: " & first.join(" ")); return
     if nl >= 0: result.headerLines(r[nl + 1 .. ^1])
-    try: result.body = readFile(outPath)
-    except IOError: discard
+    if first.len < 2:
+      try: result.body = readFile(outPath)
+      except IOError: discard
+      return
+    # (0.99.1: kept open, its body read a piece at a time as it comes -- never whole in memory)
+    let id = first[1]
+    defer: discard systemCall("net.close", id)
+    while true:
+      let n = systemCall("net.read", id & "\t" & outPath & "\t262144")
+      if n.len > 0 and n[0] == 'e':
+        result.error = n[1 .. ^1]
+        return
+      if (try: parseInt(n) except ValueError: 0) <= 0: return
+      var piece: string
+      try: piece = readFile(outPath)
+      except IOError as e:
+        result.error = e.msg
+        return
+      if result.status in 200 .. 299:
+        if not toChunks(addr result, addr piece[0], piece.len): return
+      else: result.body.add piece
 
 # ---- iOS: the system's NSURLSession ----------------------------------------------------------
 
@@ -458,10 +479,146 @@ when defined(ios):
     if error != nil: p.error = objc_retain(error)
     discard dispatch_semaphore_signal(p.sem)
 
+  proc makeRequest(meth, url: string; headers: openArray[(string, string)]; body: string;
+                   timeoutSec: int): ObjcId =
+    ## (an NSMutableURLRequest; nil: a bad address -- in an autorelease pool)
+    let u = objcSend(ObjcId, objcClass("NSURL"), "URLWithString:", nsString(url))
+    if u == nil: return nil
+    result = objcSend(ObjcId, objcClass("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:",
+                      u, 1, float(max(1, timeoutSec)))   # (reload, ignoring the cache)
+    objcSend(void, result, "setHTTPMethod:", nsString(meth))
+    var agent = false
+    for (k, v) in headers:
+      if cmpIgnoreCase(k, "User-Agent") == 0: agent = true
+      objcSend(void, result, "setValue:forHTTPHeaderField:", nsString(v), nsString(k))
+    if not agent:
+      objcSend(void, result, "setValue:forHTTPHeaderField:", nsString(defaultAgent), nsString("User-Agent"))
+    if body.len > 0:
+      let d = objcSend(ObjcId, objcClass("NSData"), "dataWithBytes:length:",
+                       cast[pointer](unsafeAddr body[0]), body.len)
+      objcSend(void, result, "setHTTPBody:", d)
+
+  proc readResponse(r: var HttpResponse; response: ObjcId) =
+    ## (its status and headers -- in an autorelease pool)
+    if response != nil and respondsTo(response, "statusCode"):
+      r.status = objcSend(int, response, "statusCode")
+      let fields = objcSend(ObjcId, response, "allHeaderFields")
+      let keys = objcSend(ObjcId, fields, "allKeys")
+      for i in 0 ..< objcSend(int, keys, "count"):
+        let k = objcSend(ObjcId, keys, "objectAtIndex:", i)
+        r.headers.add (toNim(k).toLowerAscii, toNim(objcSend(ObjcId, fields, "objectForKey:", k)))
+
+  # ---- (0.99.1) the body as it comes: a session of its own whose delegate hands each piece to the
+  # thread that waits, and waits for it to be taken -- the network never ahead of the app
+
+  type StreamPending = object
+    sem, taken: pointer
+    data, error: ObjcId
+    done: bool
+
+  proc class_createInstance(cls: pointer; extra: csize_t): ObjcId {.importc, cdecl.}
+  proc object_getIndexedIvars(o: ObjcId): pointer {.importc, cdecl.}
+  proc objc_allocateClassPair(super: pointer; name: cstring; extra: int): pointer {.importc, cdecl.}
+  proc objc_registerClassPair(cls: pointer) {.importc, cdecl.}
+  proc class_addMethod(cls, name, imp: pointer; types: cstring): bool {.importc, cdecl.}
+
+  proc pendingOf(self: ObjcId): ptr StreamPending =
+    cast[ptr ptr StreamPending](object_getIndexedIvars(self))[]
+
+  proc gotData(self, cmd, session, task, data: ObjcId) {.cdecl.} =
+    ## (on the session's queue: nothing of Nim's made here)
+    let p = pendingOf(self)
+    p.data = objc_retain(data)
+    discard dispatch_semaphore_signal(p.sem)
+    discard dispatch_semaphore_wait(p.taken, not 0'u64)
+
+  proc completed(self, cmd, session, task, error: ObjcId) {.cdecl.} =
+    let p = pendingOf(self)
+    if error != nil: p.error = objc_retain(error)
+    p.done = true
+    discard dispatch_semaphore_signal(p.sem)
+
+  proc streamClass(): pointer =
+    result = objcClass("RetroHttpStream")
+    if result != nil: return
+    let cls = objc_allocateClassPair(objcClass("NSObject"), "RetroHttpStream", 0)
+    if cls == nil: return objcClass("RetroHttpStream")   # (another thread made it first)
+    discard class_addMethod(cls, sel("URLSession:dataTask:didReceiveData:"), cast[pointer](gotData), "v@:@@@")
+    discard class_addMethod(cls, sel("URLSession:task:didCompleteWithError:"), cast[pointer](completed), "v@:@@@")
+    objc_registerClassPair(cls)
+    result = cls
+
+  proc iosStream(meth, url: string; headers: openArray[(string, string)]; body: string;
+                 timeoutSec: int): HttpResponse =
+    result = HttpResponse()
+    let p = cast[ptr StreamPending](allocShared0(sizeof(StreamPending)))
+    p.sem = dispatch_semaphore_create(0)
+    p.taken = dispatch_semaphore_create(0)
+    var session, task: ObjcId
+    autoreleasePool:
+      let req = makeRequest(meth, url, headers, body, timeoutSec)
+      if req == nil: result = failed("bad address: " & url)
+      else:
+        let delegate = class_createInstance(streamClass(), csize_t(sizeof(pointer)))
+        cast[ptr ptr StreamPending](object_getIndexedIvars(delegate))[] = p
+        let config = objcSend(ObjcId, objcClass("NSURLSessionConfiguration"), "defaultSessionConfiguration")
+        session = objcSend(ObjcId, objcClass("NSURLSession"), "sessionWithConfiguration:delegate:delegateQueue:",
+                           config, delegate, nil)
+        objc_release(delegate)                    # (the session keeps it until it is let go)
+        task = objcSend(ObjcId, session, "dataTaskWithRequest:", req)
+        if task != nil:
+          discard objc_retain(task)
+          objcSend(void, task, "resume")
+        else: result = failed("the system made no request")
+    if task == nil:
+      if session != nil: objcSend(void, session, "invalidateAndCancel")
+      dispatch_release(p.sem); dispatch_release(p.taken); deallocShared(p)
+      return
+    var headed, stopped = false
+    while true:
+      let until = dispatch_time(0, int64(max(1, timeoutSec) + 10) * 1_000_000_000)
+      if dispatch_semaphore_wait(p.sem, until) != 0:
+        # (its memory is left to the session, which may still come)
+        objcSend(void, task, "cancel")
+        result = failed("no answer in " & $timeoutSec & " s")
+        return
+      if p.done: break
+      autoreleasePool:
+        if not headed:
+          headed = true
+          result.readResponse(objcSend(ObjcId, task, "response"))
+        let n = objcSend(int, p.data, "length")
+        if n > 0 and not stopped:
+          let at = objcSend(pointer, p.data, "bytes")
+          if result.status in 200 .. 299:
+            if not toChunks(addr result, at, n):
+              stopped = true
+              objcSend(void, task, "cancel")
+          else:
+            let k = result.body.len
+            result.body.setLen(k + n)
+            copyMem(addr result.body[k], at, n)
+        objc_release(p.data)
+        p.data = nil
+      discard dispatch_semaphore_signal(p.taken)
+    autoreleasePool:
+      if not headed: result.readResponse(objcSend(ObjcId, task, "response"))
+      if p.error != nil and not stopped:
+        if result.status == 0: result = failed(toNim(objcSend(ObjcId, p.error, "localizedDescription")))
+        else: result.error = toNim(objcSend(ObjcId, p.error, "localizedDescription"))
+      if p.error != nil: objc_release(p.error)
+      if result.status == 0 and result.error.len == 0: result.error = "no answer"
+      objcSend(void, session, "finishTasksAndInvalidate")
+      objc_release(task)
+    dispatch_release(p.sem)
+    dispatch_release(p.taken)
+    deallocShared(p)
+
   proc iosRequest(meth, url: string; headers: openArray[(string, string)]; body: string;
                   timeoutSec: int): HttpResponse =
     ## Through NSURLSession's shared session (its redirects followed; the
     ## system's TLS, proxies and cookies), the thread waiting for it.
+    if chunkTo != nil: return iosStream(meth, url, headers, body, timeoutSec)
     result = HttpResponse()
     let pending = cast[ptr Pending](allocShared0(sizeof(Pending)))
     let blk = cast[ptr CompletionBlock](allocShared0(sizeof(CompletionBlock)))
@@ -473,23 +630,10 @@ when defined(ios):
     blk.pending = pending
     var started = false
     autoreleasePool:
-      let u = objcSend(ObjcId, objcClass("NSURL"), "URLWithString:", nsString(url))
-      if u == nil:
+      let req = makeRequest(meth, url, headers, body, timeoutSec)
+      if req == nil:
         result = failed("bad address: " & url)
       else:
-        let req = objcSend(ObjcId, objcClass("NSMutableURLRequest"), "requestWithURL:cachePolicy:timeoutInterval:",
-                           u, 1, float(max(1, timeoutSec)))   # (reload, ignoring the cache)
-        objcSend(void, req, "setHTTPMethod:", nsString(meth))
-        var agent = false
-        for (k, v) in headers:
-          if cmpIgnoreCase(k, "User-Agent") == 0: agent = true
-          objcSend(void, req, "setValue:forHTTPHeaderField:", nsString(v), nsString(k))
-        if not agent:
-          objcSend(void, req, "setValue:forHTTPHeaderField:", nsString(defaultAgent), nsString("User-Agent"))
-        if body.len > 0:
-          let d = objcSend(ObjcId, objcClass("NSData"), "dataWithBytes:length:",
-                           cast[pointer](unsafeAddr body[0]), body.len)
-          objcSend(void, req, "setHTTPBody:", d)
         let session = objcSend(ObjcId, objcClass("NSURLSession"), "sharedSession")
         let task = objcSend(ObjcId, session, "dataTaskWithRequest:completionHandler:", req,
                             cast[pointer](blk))
@@ -509,14 +653,7 @@ when defined(ios):
         if pending.error != nil and pending.response == nil:
           result = failed(toNim(objcSend(ObjcId, pending.error, "localizedDescription")))
         else:
-          if pending.response != nil and respondsTo(pending.response, "statusCode"):
-            result.status = objcSend(int, pending.response, "statusCode")
-            let fields = objcSend(ObjcId, pending.response, "allHeaderFields")
-            let keys = objcSend(ObjcId, fields, "allKeys")
-            for i in 0 ..< objcSend(int, keys, "count"):
-              let k = objcSend(ObjcId, keys, "objectAtIndex:", i)
-              result.headers.add (toNim(k).toLowerAscii,
-                                  toNim(objcSend(ObjcId, fields, "objectForKey:", k)))
+          result.readResponse(pending.response)
           if pending.data != nil:
             let n = objcSend(int, pending.data, "length")
             if n > 0:
@@ -536,6 +673,11 @@ when defined(wasm):
   proc rwHttpPart(h, part: cint; buf: pointer; cap: cint): cint {.importc: "rw_http_part", cdecl.}
   proc rwHttpFree(h: cint) {.importc: "rw_http_free", cdecl.}
   proc rwPageUrl(s: cstring; buf: pointer; cap: cint): cint {.importc: "rw_page_url", cdecl.}
+  proc rwStreamOk(): cint {.importc: "rw_stream_ok", cdecl.}
+  proc rwStreamOpen(meth, url, headers: cstring; body: pointer; bodyLen, timeoutMs, follow: cint): cint {.importc: "rw_stream_open", cdecl.}
+  proc rwStreamTake(h: cint; buf: pointer; cap: cint): cint {.importc: "rw_stream_take", cdecl.}
+  proc rwStreamPart(h, part: cint; buf: pointer; cap: cint): cint {.importc: "rw_stream_part", cdecl.}
+  proc rwStreamFree(h: cint) {.importc: "rw_stream_free", cdecl.}
 
   proc pageUrl(s: string): string =
     ## An address of the page's own site ("data/x.json", "/api") made whole.
@@ -548,12 +690,50 @@ when defined(wasm):
                   timeoutSec: int; follow: bool): HttpResponse =
     ## Through the page (the site must allow it: CORS); it waits for the
     ## answer, as everywhere.
+    result = HttpResponse()       # (a value at once: see tools/writecheck.py)
     var hs = ""
     for (k, v) in headers: hs.add k & ": " & v & "\r\n"
+    if chunkTo != nil and rwStreamOk() == 1:
+      # (0.99.1: in a thread, the body as it comes -- the fetch worker fetches it, this takes its pieces)
+      let h = rwStreamOpen(cstring(meth), cstring(url), cstring(hs),
+                           if body.len > 0: unsafeAddr body[0] else: nil, cint(body.len),
+                           cint(max(1, timeoutSec) * 1000), cint(follow))
+      if h <= 0:
+        result = failed("the page could not send it")
+        return
+      defer: rwStreamFree(h)
+      proc spart(h, which: cint): string =
+        let n = rwStreamPart(h, which, nil, 0)
+        if n <= 0: return ""
+        result = newString(n)
+        discard rwStreamPart(h, which, addr result[0], cint(n))
+      var buf = newString(262144)
+      var headed = false
+      while true:
+        let n = rwStreamTake(h, addr buf[0], cint(buf.len))
+        if n == -2: continue                     # (it waited a little for more)
+        if not headed:
+          headed = true
+          result.status = rwStreamPart(h, 0, nil, 0)
+          if result.status == 0:
+            let why = spart(h, 3)
+            result = failed(if why.len > 0: why else: "no answer (no network, or the site does not allow pages of other sites: CORS)")
+            return
+          result.headerLines(spart(h, 1))
+        if n == -1: return
+        if n < 0:
+          result.error = spart(h, 3)
+          return
+        if n > 0:
+          if result.status in 200 .. 299:
+            if not toChunks(addr result, addr buf[0], int(n)): return
+          else: result.body.add buf[0 ..< int(n)]
     let h = rwHttp(cstring(meth), cstring(url), cstring(hs),
                    if body.len > 0: unsafeAddr body[0] else: nil, cint(body.len),
                    cint(max(1, timeoutSec) * 1000), cint(follow))
-    if h <= 0: return failed("the page could not send it")
+    if h <= 0:
+      result = failed("the page could not send it")
+      return
     defer: rwHttpFree(h)
     proc part(h, which: cint): string =
       let n = rwHttpPart(h, which, nil, 0)

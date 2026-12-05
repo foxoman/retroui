@@ -4,7 +4,7 @@
 ## in it changed as it scrolled.
 
 import retroui
-import retroui/[feed, motion]
+import retroui/feed
 from retroui/gfx import scrollMoves, scrollMovesAlways
 import harness
 

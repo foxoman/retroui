@@ -99,6 +99,15 @@ is in `docs/uirelays-pr.md`.
   the changed rectangles painted, Cocoa redrawing only those; a program
   that does not lock it draws through `putRGBA` as before. X11 also takes the scale of the monitor
   the window is on (RandR).
+- Frames in step with the screen and without a copy: `waitVblank` on X11 through the Present
+  extension (its events from XCB's special event queue: Xlib drops them), on Cocoa through
+  CVDisplayLink, on WinAPI through DwmFlush; `SurfaceRelays` on Android (the window's buffer
+  locked: the frame drawn straight into it) and Cocoa (the view's own bitmap);
+  `presentAnyThread` says a driver lets another thread put the frame (the screen driver);
+  `nativeWindow` gives what a window is to its system -- X11's Display and Window, WinAPI's
+  HINSTANCE and HWND, Cocoa's NSView -- for Vulkan, Direct3D or Metal to show frames on it.
+- Android: two fingers' places for a view under the app (`fingers`), and the keys handed to
+  that view while it has the focus (`keysAway`), Back kept the app's.
 - Windows of another program's put inside the app's (a web view): a click
   in the app's window takes the keyboard back from them (X11, WinAPI;
   UIKit lets such a view keep it until its own view is touched);

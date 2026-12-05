@@ -565,3 +565,92 @@ block androidLibraries:
     echo "apk: an Android library linked (aapt2)"
   removeDir(dir)
   echo "apk: Android libraries ok"
+
+# ---- (0.99.1) a library manifest's placeholders, the manifest merger, libraries from Maven, R8 ------
+
+block libraries0991:
+  let dir = getTempDir() / "retro-lib-" & $getCurrentProcessId()
+  createDir(dir)
+  # --placeholder: a library manifest's ${key}
+  var w = newZipWriter()
+  w.addFile("AndroidManifest.xml", """<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.lib.auth">
+  <application><activity android:name="org.lib.auth.Redirect" android:exported="true">
+    <intent-filter><data android:scheme="${appAuthRedirectScheme}" /></intent-filter></activity>
+  </application></manifest>""")
+  writeFile(dir / "auth.aar", w.finish)
+  let a = openAar(dir / "auth.aar", dir / "work", "org.retro.t", @[("appAuthRedirectScheme", "net.foxoman.t")])
+  doAssert "net.foxoman.t" in a.inApp[0] and "${" notin a.inApp[0], $a.inApp
+  # the merger: a library's element into the app's of the same name -- its attributes added, the
+  # app's kept where both have one, tools:node="remove" taking both out, tools: attributes gone
+  var m = XNode(name: "manifest", kids: @[XNode(name: "application")])
+  discard m.mergeEntries(parseManifestEntries("""
+provider android:name=androidx.core.content.FileProvider android:authorities=org.retro.t.files tools:replace=android:authorities
+  meta-data android:name=android.support.FILE_PROVIDER_PATHS android:resource=@0x7f050000
+receiver android:name=org.lib.Boot tools:node=remove
+"""))
+  let lib = parseManifestEntries("""
+provider android:name=androidx.core.content.FileProvider android:authorities=lib.files android:exported=false android:grantUriPermissions=true
+receiver android:name=org.lib.Boot android:exported=true
+service android:name=org.lib.Sync
+""")
+  doAssert m.mergeEntries(lib) == 1                       # (the service: the others were there)
+  withoutToolsAttrs(m)
+  let app = m.kids[0]
+  doAssert app.kids.len == 2 and app.kids[0].name == "provider" and app.kids[1].name == "service", $app.kids.mapIt(it.name)
+  let prov = app.kids[0]
+  doAssert prov.attrs.anyIt(it.name == "authorities" and it.str == "org.retro.t.files") and
+           prov.attrs.anyIt(it.name == "exported") and prov.attrs.anyIt(it.name == "grantUriPermissions") and
+           not prov.attrs.anyIt(it.name.startsWith("tools:")) and prov.kids.len == 1, $prov.attrs.mapIt(it.name)
+  doAssert manifestClasses(m) == @["androidx.core.content.FileProvider", "org.lib.Sync"], $manifestClasses(m)
+  echo "apk: --placeholder, the manifest merger ok"
+  # --maven: a repository of the test's own -- a library needing two, one of them needing a newer
+  # version of the other's; a version from its parent's properties
+  let repo = dir / "repo"
+  proc pom(g, a, v, packaging: string; deps: openArray[(string, string, string)]; parent = ""): string =
+    result = "<project><groupId>" & g & "</groupId><artifactId>" & a & "</artifactId><version>" & v &
+             "</version><packaging>" & packaging & "</packaging>" & parent & "<dependencies>"
+    for (dg, da, dv) in deps:
+      result.add "<dependency><groupId>" & dg & "</groupId><artifactId>" & da & "</artifactId><version>" & dv &
+                 "</version></dependency>"
+    result.add "<dependency><groupId>t</groupId><artifactId>tests</artifactId><version>1</version><scope>test</scope></dependency>"
+    result.add "</dependencies></project>"
+  proc put(g, a, v, ext, text: string) =
+    let d = repo / g.replace('.', '/') / a / v
+    createDir(d)
+    writeFile(d / a & "-" & v & "." & ext, text)
+  put("org.t", "app", "1.0", "pom", pom("org.t", "app", "1.0", "aar", [("org.t", "dep", "1.0"), ("org.t", "mid", "${mid.version}")],
+      "<parent><groupId>org.t</groupId><artifactId>parent</artifactId><version>1</version></parent>"))
+  put("org.t", "parent", "1", "pom", "<project><properties><mid.version>3.1</mid.version></properties></project>")
+  put("org.t", "app", "1.0", "aar", "x")
+  put("org.t", "mid", "3.1", "pom", pom("org.t", "mid", "3.1", "jar", [("org.t", "dep", "[1.10]")]))
+  put("org.t", "mid", "3.1", "jar", "x")
+  for v in ["1.0", "1.9", "1.10"]:
+    put("org.t", "dep", v, "pom", pom("org.t", "dep", v, "jar", []))
+    put("org.t", "dep", v, "jar", "x")
+  putEnv("RETRO_MAVEN_REPOS", "file://" & repo)
+  putEnv("RETRO_MAVEN_CACHE", dir / "cache")
+  let got = resolveMaven(@["org.t:app:1.0", "org.t:dep:1.9"])
+  let names = got.mapIt(it[0].artifact & ":" & it[0].version).sorted
+  doAssert names == @["app:1.0", "dep:1.10", "mid:3.1"], $names
+  doAssert got.anyIt(it[1].endsWith("app-1.0.aar")) and fileExists(dir / "cache" / "org/t/dep/1.10/dep-1.10.jar")
+  doAssert newerVersion("1.10", "1.9") and newerVersion("1.0", "1.0-beta01") and not newerVersion("1.0-rc1", "1.0")
+  delEnv("RETRO_MAVEN_REPOS")
+  delEnv("RETRO_MAVEN_CACHE")
+  echo "apk: --maven (what each needs, the newest asked for) ok"
+  # --shrink: R8 leaves out what nothing keeps
+  let javac = findExe("javac")
+  if r8Command().len > 0 and javac.len > 0 and androidJar().len > 0:
+    createDir(dir / "src" / "org" / "lib")
+    writeFile(dir / "src" / "org" / "lib" / "Used.java", "package org.lib; public class Used { public Used() {} }")
+    writeFile(dir / "src" / "org" / "lib" / "Unused.java", "package org.lib; public class Unused { public int x() { return 1; } }")
+    createDir(dir / "cls")
+    doAssert execCmd(quoteShellCommand([javac, "-nowarn", "-source", "8", "-target", "8", "-Xlint:-options", "-d", dir / "cls",
+                                        dir / "src" / "org" / "lib" / "Used.java",
+                                        dir / "src" / "org" / "lib" / "Unused.java"])) == 0
+    zipFolder(dir / "cls", dir / "lib.jar")
+    createDir(dir / "w2")
+    let dex = aarDex(@[jarAar(dir / "lib.jar")], "", dir / "w2", androidJar(), 24, true, @["org.lib.Used"])
+    doAssert dex.len == 1 and "Lorg/lib/Used;" in dex[0] and "Lorg/lib/Unused;" notin dex[0]
+    echo "apk: --shrink (R8) ok"
+  else: echo "apk: (no R8, javac or android.jar here: --shrink not checked)"
+  removeDir(dir)

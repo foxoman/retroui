@@ -5,7 +5,7 @@
 ## finds again where the layer went); four line ends more; the image's view telling its tools the
 ## button went up after a drag.
 
-import std/[os, strutils, math, json, tables, sequtils]
+import std/[os, math, json, tables, sequtils]
 import retroui
 import retroui/[photo, photoshapes, photowidgets, arrowtool, platform]
 import harness

@@ -104,7 +104,9 @@ Call it first thing on Linux, Windows or macOS: true when this is the only copy 
 running (keep going); false when another one runs -- what this one was opened with (a link,
 files) has been handed to it, and it is brought forward: quit then. Opening the app again
 brings its window back instead of a second one, as the guide asks. True on phones (one copy
-always). `id`: the app's own name for it (its data folder's).
+always). `id`: the app's own name for it (its data folder's). A first copy that takes
+nothing within two seconds -- being killed, hung -- is not waited for: this one runs
+(0.99).
 
 ```nim
 proc registerLinks*(schemes: openArray[string]; app = ""): bool {.discardable.}
@@ -162,12 +164,13 @@ The device was shaken since this was asked last -- shake to undo, as phones do (
 with a question: "Undo Typing?"). Turns the sensors on the first time.
 
 ```nim
-proc pictureInPicture*(): bool {.discardable.}
+proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.}
 ```
 
 The app goes on in a small window over the others -- a video, a call, a timer keep showing
 while the user is elsewhere (Android 7 and later, an APK made with `retroapk --pip`). False
-where it can't: then `minimizeApp` is the nearest.
+where it can't: then `minimizeApp` is the nearest. `aspectW`:`aspectH` (0.99): its shape (a
+film's 16:9; Android 8 and later).
 
 ```nim
 proc inPictureInPicture*(): bool

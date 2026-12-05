@@ -5,7 +5,7 @@
 
 import std/os
 import retroui
-import retroui/uirelays/[eglload, screen]
+import retroui/uirelays/[eglload, screen, input]
 import harness
 
 var passed = 0
@@ -85,4 +85,47 @@ if egl.openOffscreen(W, H):
 else:
   echo "  (no OpenGL here: the GPU's frame not checked)"
 transparentFrame = false
+
+# (0.99.1) two fingers: the second's coming lets the first's press go far away (the driver's
+# way) -- kept the view's, both fingers handed to it as they are; and the keyboard to a web
+# page laid under, given back by Back or a press on the app
+var sent2: seq[string]
+underForward2 = proc (key: string; action: int; xy: array[4, int]) {.nimcall.} =
+  sent2.add key & " " & $action & " " & $xy
+var fingersNow = [210'f32, 150, 260, 170]
+windowRelays.fingers = proc (xy: var array[4, float32]): int =
+  xy = fingersNow
+  2
+var away: seq[bool]
+windowRelays.keysAway = proc (on: bool) = away.add on
+sent.setLen 0
+down(200, 150); run()
+queue.add Event(kind: MouseMoveEvent, x: -100000, y: -100000)
+queue.add Event(kind: MouseUpEvent, x: -100000, y: -100000, button: LeftButton)
+queue.add Event(kind: GestureEvent, x: 235, y: 160, scale: 1, phase: gsBegin)
+run()
+fingersNow = [200'f32, 145, 280, 175]
+queue.add Event(kind: GestureEvent, x: 240, y: 160, scale: 1.2, phase: gsChange)
+run()
+queue.add Event(kind: GestureEvent, x: 240, y: 160, scale: 1, phase: gsEnd)
+run()
+check sent == @["video:a 0 200,150", "video:a 1 200,145"] and
+      sent2 == @["video:a 5 [210, 150, 260, 170]", "video:a 2 [200, 145, 280, 175]",
+                 "video:a 6 [200, 145, 280, 175]"],
+      "two fingers on it: its gesture, both fingers as they are (" & $sent & " " & $sent2 & ")"
+check away.len == 0 and underHasKeys() == "", "a video's view takes no keys"
+var typed = ""
+view = proc () =
+  fill(rect(0, 0, W, H), Color(r: 200, g: 30, b: 30, a: 255))
+  underView("web:page", spot)
+  if buttonAt("app", rect(20, 400, 80, 30), "App"): typed.add "pressed"
+run(2)
+click(rect(200, 150, 10, 10), dx = 0, dy = 0)
+check underHasKeys() == "web:page" and away == @[true], "a press in a page laid under: the keyboard to it"
+key(KeyEsc)
+run()
+check underHasKeys() == "" and away == @[true, false], "Back (Esc): the keyboard back to the app"
+underFocus("web:page")
+click(rect(20, 400, 80, 30))
+check underHasKeys() == "" and typed == "pressed", "a press on the app's control: back to the app"
 echo "under: ", passed, " checks passed"

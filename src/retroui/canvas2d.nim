@@ -248,6 +248,7 @@ type
     stack: seq[State]
     path: PathB
     deferred, painting, dirty, retained: bool
+    direct: bool            ## (0.99.1: this frame's shapes drawn as the window's own -- by the GPU)
     ops: seq[Op]
     hash, lastHash: Hash
     rasterized: int         ## how many times it was rasterized (for tests)
@@ -1905,6 +1906,21 @@ proc toCov(f: seq[float32]): seq[uint8] =
   for i, v in f: result[i] = uint8(clamp(v, 0'f32, 1'f32) * 255 + 0.5)
 
 proc fillPolys(c: Canvas2D; ps: seq[seq[Vec]]; rule: CanvasFillRule; p: Paint) =
+  if c.direct:
+    # (0.99.1: the shape as the window's own, in its logical pixels -- the GPU draws it, its mask
+    # kept while it is the same)
+    let a = int((p.color shr 24) and 255'u32) * clamp(int(c.st.alpha * 255 + 0.5), 0, 255) div 255
+    if a <= 0 or ps.len == 0: return
+    var cs: seq[seq[(float, float)]]
+    let k = 1.0 / c.ratio
+    for q in ps:
+      if q.len < 3: continue
+      var cn = newSeq[(float, float)](q.len)
+      for i, v in q: cn[i] = (float(c.screen.x) + v.x * k, float(c.screen.y) + v.y * k)
+      cs.add cn
+    fillContours(cs, Color(r: uint8((p.color shr 16) and 255), g: uint8((p.color shr 8) and 255),
+                           b: uint8(p.color and 255), a: (if a >= 255: 0'u8 else: uint8(max(2, a)))))
+    return
   var ar = areaOf(ps, c.w, c.h)
   let st = c.st
   if ps.len == 1 and ps[0].len == 4 and p.kind == paColor and st.op == coSourceOver and
@@ -3126,10 +3142,56 @@ proc beginCanvas2D*(w, h: int; key = ""; retained = false; focusable = false;
   c.screen = r
   c
 
+var canvasOnGpu* = true
+  ## (0.99.1) A canvas whose frame is only plain shapes -- filled and stroked in plain colors, moved,
+  ## turned, see-through by `globalAlpha` -- drawn by the GPU as the window's own shapes when the GPU
+  ## draws the window (a Lottie animation of shapes too), not made into a picture by the CPU first.
+
+var canvasGpuFrames*: int
+  ## (0.99.1) How many canvases' frames were drawn so (tests, the inspector).
+
+proc directOk(c: Canvas2D): bool =
+  ## (this frame's drawing all of what the window's shapes can be)
+  if not c.deferred or c.painting or not canvasOnGpu or not drawnWithGpu(): return false
+  for o in c.ops:
+    case o.kind
+    of okSave, okRestore, okSetTransform, okTransform, okResetTransform, okLineWidth, okCap, okJoin,
+       okMiter, okDash, okDashOffset, okAlpha, okFont, okAlign, okBaseline, okDirection, okSmoothing,
+       okBeginPath, okPath, okStroke, okFillRect, okStrokeRect, okShadowBlur, okShadowX, okShadowY:
+      discard
+    of okFill:
+      if CanvasFillRule(o.n) != frNonZero: return false
+    of okFillStyle, okStrokeStyle:
+      if o.paint.kind != paColor: return false
+    of okComposite:
+      if CanvasCompositeOp(o.n) != coSourceOver: return false
+    of okShadowColor:
+      if (o.u shr 24) != 0: return false
+    else: return false
+  true
+
 proc endCanvas2D*(c: Canvas2D) =
   ## Shows the canvas: made again from this frame's drawing only when it
   ## changed (or when it is `retained` and was drawn on).
   if c == nil: return
+  if c.directOk:
+    # (0.99.1: its shapes drawn as the window's own, by the GPU; its picture not made)
+    c.st = defaultState(c.ratio)
+    c.stack.setLen(0)
+    c.path = PathB()
+    c.direct = true
+    c.painting = true
+    pushClip(c.screen)
+    for i in 0 ..< c.ops.len: c.exec(c.ops[i])
+    popClip()
+    c.direct = false
+    c.painting = false
+    inc canvasGpuFrames
+    c.lastHash = Hash(0)                  # (a picture made later is made whole)
+    if c.input.focused: focusDots(inset(c.screen, 1))
+    ui.lastId = c.id
+    ui.lastRect = c.screen
+    return
   if c.deferred:
     if not c.painting and (c.hash != c.lastHash or c.bmp == nil):
       c.startPainting()

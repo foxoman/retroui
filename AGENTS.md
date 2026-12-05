@@ -576,6 +576,18 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `tools/vulkan/*.comp`, compiled into `src/retroui/vulkanspv.nim` by `tools/vulkan/build_spv.sh`
   (glslangValidator); `tests/test_vulkan.nim` fails when a shader changed and its words were not
   made again. lavapipe (Mesa's Vulkan on the CPU) runs the tests where there is no GPU.
+  `RETRO_VULKAN_STAGED=1` takes the graphics card's way (a staging buffer) on any device.
+- Frames shown by the GPU's APIs (0.99.1, `src/retroui/gpuframes.nim`): gfx's `framePresenter`
+  is handed the CPU's frame and its changed rows where the driver would have been (`px` nil: the
+  driver shows this one -- the system's own text in it); the window's handle comes from
+  `WindowRelays.nativeWindow` (X11, Win32, Cocoa: a driver that has none leaves it nil). Vulkan's
+  swapchain is in `vulkan.nim` (`vulkanFrames`, `vulkanFramePresent`), Direct3D 11's in
+  `d3d11frames.nim` (COM by its vtable slots: check a slot against d3d11.h before adding one),
+  Metal's in `metalframes.m`. `tests/test_gpuframes.nim` reads the window back on Xvfb with
+  lavapipe; Direct3D and Metal are only built (the workflows), not run, here.
+- The compositor thread (0.99.1, `gfx.nim`'s `presentAsync`): only for a driver with
+  `presentAnyThread` (the framebuffer console); `presentWait` before the frame's pixels are
+  drawn on again, and before anything reads them (`pictureOf`, `overlayNow`).
 - Views under the app's drawing (0.99, Android): `underView` in `core.nim` makes the spot
   see-through (`hole`, `ckHole` in `gfx.nim` and `gfxgpu.nim`) and hands a press no control
   took to `systemCall("under.touch")`; `tools/android/RetroUnder.java` lays the view in the
@@ -606,7 +618,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   thread spins and serves the workers' calls, `rl_thread_serve`), the heap
   behind a lock (`alloc.c`), `RetroThreads` and `threadWorker` in retro.js
   (each worker a mailbox of shared memory; an import a worker does not do
-  itself the page does for it). Code that differs with threads:
+  itself the page does for it). Each worker has a fetch worker of its own (0.99.1: `fetchWorker`
+  in retro.js, reached through a MessageChannel): an answer streamed into a ring of shared memory
+  (`rw_stream_*`), a picture decoded (`rw_image_*`: WebCodecs' ImageDecoder first, whose frames
+  are copied as they are -- a canvas in a worker waits for the page's thread, which may be
+  waiting for this one). The OffscreenCanvas presenter (`presentWorker`, `?offscreen=1`) is
+  opt-in. Code that differs with threads:
   `compileOption("threads")` -- a build without them must still compile.
   A new import that a worker can do itself (no DOM) goes into its `local`
   list. The GPU renderer in a page (`--gpu`, `?gpu=1`):

@@ -96,6 +96,28 @@ proc lumaRow*(o: ptr uint8; px: ptr uint32; n: int; cr, cg, cb: int32)
   ## A video frame's luma bytes of `n` pixels: `(cr R + cg G + cb B + 32768) shr 16 + 16`, kept
   ## in 16 .. 235.
 
+proc chromaRow*(u, v: ptr uint8; r0, r1: ptr uint32; n: int; ur, ug, ub, vr, vg, vb: int32)
+  {.importc: "ruk_chroma_row", header: kitKernels, cdecl.}
+  ## (0.99.1) A video frame's chroma bytes of `n` 2 x 2 blocks of the rows `r0`, `r1`: each
+  ## block's sums of red, green and blue, `(c R + c G + c B + 131072) shr 18 + 128` in 16 .. 240.
+
+proc coverageRow*(o: ptr uint8; a: ptr float32; n: int)
+  {.importc: "ruk_coverage", header: kitKernels, cdecl.}
+  ## (0.99.1) Outlines' areas made how much of each pixel they cover, 0..255 (retroui/raster).
+
+proc mixAdd*(acc: ptr float32; s: ptr int16; frames: int; g: float32; mono: cint)
+  {.importc: "ruk_mix_add", header: kitKernels, cdecl.}
+  ## (0.99.1) A sound's samples at its own rate added into the mixer's stereo sums, times `g`.
+
+proc mixOut*(dst: ptr int16; acc: ptr float32; n: int)
+  {.importc: "ruk_mix_out", header: kitKernels, cdecl.}
+  ## (0.99.1) The mixer's sums as 16-bit samples, softly past three quarters of full scale.
+
+proc triRow*(px: ptr uint32; z: ptr float32; n: int; t: ptr float32; flat: uint32; smooth: cint; rgb: uint32)
+  {.importc: "ruk_tri_row", header: kitKernels, cdecl.}
+  ## (0.99.1) A row of a triangle of the software 3D view: its pixels inside it depth-tested and
+  ## written (`t`: the edge functions, their steps, 1 / area, the corners' 1 / depth and shades).
+
 proc kitHasAvx2*(): cint {.importc: "ruk_has_avx2", header: kitKernels, cdecl.}
   ## 1 when the processor has AVX2 and the kernels use it.
 

@@ -4,7 +4,7 @@
 ## the GPU draws them as the CPU does (where there is OpenGL).
 
 import std/os
-import retroui/uirelays/[coords, input, eglload, screen]
+import retroui/uirelays/[coords, eglload, screen]
 import retroui
 import harness
 

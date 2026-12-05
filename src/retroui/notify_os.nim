@@ -704,6 +704,32 @@ when defined(macosx):
       let label = if count > 0: nsString($count) else: ObjcId(nil)
       objcSend(void, tile, "setBadgeLabel:", label)
 
+# ---- (0.99.1) a notification's progress where its bubble has no bar: Windows' taskbar button, the
+# Dock's badge ---------------------------------------------------------------------------------------
+
+var progressTags: seq[string]    # (the tags whose progress shows there now)
+
+proc progressOutside(tag: string; progress: float): bool =
+  ## (true: the bubble of `tag` was shown already -- its progress moved, no new bubble)
+  when defined(windows) or (defined(macosx) and not defined(ios)):
+    let k = progressTags.find(tag)
+    if progress >= 0:
+      when defined(windows): taskbarProgress(clamp(progress, 0.0, 1.0))
+      else:
+        autoreleasePool:
+          let app = objcSend(ObjcId, objcClass("NSApplication"), "sharedApplication")
+          let tile = if app != nil: objcSend(ObjcId, app, "dockTile") else: nil
+          if tile != nil:
+            objcSend(void, tile, "setBadgeLabel:", nsString($int(clamp(progress, 0.0, 1.0) * 100) & "%"))
+      if k >= 0: return true
+      progressTags.add tag
+    elif k >= 0:
+      progressTags.del k
+      if progressTags.len == 0:
+        when defined(windows): taskbarProgress(-1)
+        else: dockBadge(badgeNow)
+  false
+
 # ---- iOS: the user's notifications (UserNotifications), 0.87 --------------------------------------
 
 when defined(ios):
@@ -812,12 +838,16 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## updated by calling again with the same `tag`, silently; `ongoing`: it stays until the app
   ## takes it away (`clearNotification`), not swiped off; `silent`: no sound, no buzz. Android
   ## draws all three; Linux gives the desktop their hints (GNOME and KDE draw the bar);
-  ## elsewhere the notification is shown without them.
+  ## elsewhere the notification is shown without them. 0.99.1: Windows shows the progress on the
+  ## app's taskbar button and macOS on its Dock icon ("42%"), the bubble shown once, not again
+  ## at each step; a call without `progress` (or `clearNotification`) takes it away.
   let t = cleanText(title, MaxTitle)
   let b = cleanText(body, MaxBody)
   if t.len == 0 and b.len == 0: return false
   when defined(ios): return iosNotify(t, b, tag, badgeNow)
   else:
+    when defined(windows) or defined(macosx):
+      if progressOutside(tag, progress): return true
     when androidApp:
       if javaAvailable():
         try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent)
@@ -862,6 +892,11 @@ proc clearNotification*(tag = "") =
       if javaAvailable():
         androidClear(tag)
         return
+    when defined(windows) or defined(macosx):
+      if tag.len > 0: discard progressOutside(tag, -1)
+      else:
+        let all = progressTags
+        for t in all: discard progressOutside(t, -1)
     if started: submit(Job(kind: jkClose, tag: tag))
 
 proc setBadge*(count: int) =

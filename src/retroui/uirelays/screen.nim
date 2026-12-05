@@ -104,9 +104,24 @@ type
       ## alpha. Some systems decide it as the window is made: called before
       ## `createWindow`, it is for the window about to be. `false`: the driver
       ## or the system cannot (no compositor). Optional.
+    presentAnyThread*: bool
+      ## `blitRGBA` and `refresh` may be called from another thread than the one that reads the
+      ## events (the program's frame is then put on the screen by a thread of its own while the
+      ## next one is made: a framebuffer console's slow memory). False: only from that one.
+    fingers*: proc (xy: var array[4, float32]): int {.nimcall.}
+      ## The two fingers of the gesture now (a GestureEvent's), in the picture's pixels: x, y of
+      ## each; how many (2), or 0 when it cannot say. Optional (Android).
+    keysAway*: proc (on: bool) {.nimcall.}
+      ## The keys go past the app to the system's view that has the focus -- a web page laid
+      ## under the app's picture -- (`on`), or to the app again; Back and Esc stay the app's.
+      ## Optional (Android).
     setAbove*: proc (on: bool): bool {.nimcall.}
       ## The window kept above the other apps' windows (`on`), or among them
       ## again. `false` where the system does not let a window ask. Optional.
+    nativeWindow*: proc (): tuple[kind: string; a, b: pointer] {.nimcall.}
+      ## What the window is to its system, for a GPU's API that shows frames on it (Vulkan):
+      ## "x11" (its Display, its Window), "win32" (its HINSTANCE, its HWND), "cocoa" (its NSView);
+      ## "" when there is none yet. Optional.
 
   FontRelays* = object
     openFont*: proc (path: string; size: int; style: FontStyles;

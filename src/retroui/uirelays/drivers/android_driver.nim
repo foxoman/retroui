@@ -7,7 +7,7 @@
 # and pack it into an APK whose activity is android.app.NativeActivity (or
 # android/UiRelaysActivity.java); see README.md.
 
-import ../input, ../screen, ../services, ../access
+import ../input, ../screen, ../services, ../access, ../coords
 import surface_driver
 
 {.compile: "android_glue.c".}
@@ -74,6 +74,10 @@ proc urGlGen(): cint {.importc: "uirelays_gl_gen", cdecl.}
 proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
 proc urSetAlpha(on: cint): cint {.importc: "uirelays_set_alpha", cdecl.}
 proc urPointer(kind: cint) {.importc: "uirelays_pointer", cdecl.}
+proc urKeysAway(on: cint) {.importc: "uirelays_keys_away", cdecl.}
+proc urFingers(xy: ptr float32): cint {.importc: "uirelays_fingers", cdecl.}
+proc urLockSurface(w, h: cint): ptr UncheckedArray[uint32] {.importc: "uirelays_lock_surface", cdecl.}
+proc urPresentSurface(x, y, w, h: cint) {.importc: "uirelays_present_surface", cdecl.}
 
 proc urAccessTake(action: ptr cint; id: ptr uint32; num: ptr float64; text: ptr cstring): cint
   {.importc: "uirelays_access_take", cdecl.}
@@ -148,9 +152,15 @@ proc initAndroidDriver*() =
   systemRelays.memoryWarning = proc (): int = int(urMemoryWarning())
   # a window that shows what is behind it: its buffers and the GPU's context with alpha
   windowRelays.setTransparent = proc (on: bool): bool = urSetAlpha(cint(ord(on))) != 0
+  windowRelays.keysAway = proc (on: bool) = urKeysAway(cint(ord(on)))
+  windowRelays.fingers = proc (xy: var array[4, float32]): int = int(urFingers(addr xy[0]))
   # the mouse's pointer (a mouse or a touchpad on a tablet, DeX, a desktop window): the
   # activity's `pointer`, Android 7 on
   windowRelays.setCursor = proc (c: CursorKind) = urPointer(cint(ord(c)))
+  # (0.99.1) the frame drawn on the CPU straight in the driver's buffer: one copy to the screen
+  surfaceRelays = SurfaceRelays(
+    lockSurface: proc (w, h: int): ptr UncheckedArray[uint32] = urLockSurface(cint(w), cint(h)),
+    presentSurface: proc (r: Rect) = urPresentSurface(cint(r.x), cint(r.y), cint(r.w), cint(r.h)))
   # OpenGL ES on the window (android_glue.c: EGL, opened at run time)
   gpuRelays = GpuRelays(
     startGpu: proc (): bool = urGlStart() != 0,

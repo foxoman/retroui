@@ -21,7 +21,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[tables, strutils, math]
+import std/[tables, strutils]
 import core, gfx, widgets, modern, background, lru, assetfetch, memwatch, nerdicons
 import systemimage   # (the system's own JPEG decoder where it has one: `systemJpegDecoder`)
 import media
@@ -57,6 +57,10 @@ var
   hooked = false
   picturesMade = 0
 
+var compactPictures* = true
+  ## Opaque photos kept in two bytes a pixel (`bfRgb565`, 0.99.1): half the memory, colors
+  ## rounded to 5 and 6 bits (a smooth sky may show steps); false: four bytes, as before.
+
 proc picturesDecoded*(): int = picturesMade
   ## How many pictures `picture` had decoded since the program started: one scrolled back to that
   ## was kept costs none (0.97).
@@ -67,7 +71,7 @@ proc keptPictureBytes*(): int64 = keptBytes
 proc trimTo(budget: int64) =
   while keptBytes > budget and kept.len > 0:
     let (k, b) = kept.popOldest()
-    keptBytes -= int64(b.px.len) * 4
+    keptBytes -= int64(bitmapBytes(b))
     if lastOf.getOrDefault(k.src) == k: lastOf.del k.src
 
 proc dropPictures*() =
@@ -110,7 +114,7 @@ proc ask(k: PicKey; file: string; priority: int) =
     if r.cancelled:
       wants.del key
       return
-    let b = toBitmap(move r)
+    var b = toBitmap(move r)
     if b == nil:
       wants.withValue(key, w): w.failed = true
       return
@@ -121,9 +125,13 @@ proc ask(k: PicKey; file: string; priority: int) =
       if (p shr 24) != 255:
         b.opaque = false
         break
+    if b.opaque and compactPictures:
+      # (0.99.1: a photo with nothing see-through kept in two bytes a pixel -- half the memory,
+      # twice the pictures in the same budget)
+      b = toFormat(b, bfRgb565)
     if kept.len > 0 and kept.lookup(key) != nil: return
     discard kept.put(key, b)
-    keptBytes += int64(b.px.len) * 4
+    keptBytes += int64(bitmapBytes(b))
     lastOf[key.src] = key
     trimTo(pictureBudget)
     ui.redraw = true)

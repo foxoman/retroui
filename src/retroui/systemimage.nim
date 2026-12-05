@@ -139,7 +139,7 @@ when not androidApp:
 # ---- Linux and the BSDs: libheif and libavif ------------------------------------
 
 const UseLibs = (defined(linux) or defined(freebsd) or defined(openbsd) or
-                 defined(netbsd) or defined(dragonfly)) and not androidApp
+                 defined(netbsd) or defined(dragonfly)) and not androidApp and not defined(wasm)
 
 when UseLibs:
   import std/dynlib
@@ -1009,6 +1009,25 @@ elif defined(windows):
             heicEncoder = 1
           comRelease(encoder))
       if heicEncoder == 1: result.add "heic"
+
+elif defined(wasm):
+  # ---- a browser page: the browser's own decoders (0.99.1) ------------------------------------
+  # (createImageBitmap, for a thread -- a job: the page's fetch worker decodes it while the thread
+  # waits; the page's own thread cannot wait, and is given nil)
+  proc rwImageDecode(p: pointer; n: cint; w, h: ptr cint): cint {.importc: "rw_image_decode", cdecl.}
+  proc rwImageTake(handle: cint; dst: pointer) {.importc: "rw_image_take", cdecl.}
+  proc decodeWithLibraries(data: string; ext: string; hi: ptr seq[uint16]): Bitmap =
+    result = nil
+    if data.len == 0: return
+    var w, h: cint
+    let handle = rwImageDecode(unsafeAddr data[0], cint(data.len), addr w, addr h)
+    if handle <= 0 or w <= 0 or h <= 0: return
+    result = newBitmap(int(w), int(h))
+    rwImageTake(handle, addr result.px[0])
+    result.opaque = allOpaque(result)
+    result.changed()
+  proc encodeWithLibraries(b: Bitmap; kind: string; quality: int): string = ""
+  proc encodeKinds(): seq[string] = @[]
 
 elif not androidApp:
   proc decodeWithLibraries(data: string; ext: string; hi: ptr seq[uint16]): Bitmap = nil

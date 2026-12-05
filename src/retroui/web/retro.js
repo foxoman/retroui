@@ -679,11 +679,29 @@ class RetroWeb {
     c.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;outline:none";
     c.tabIndex = -1;
     root.appendChild(c);
+    // (0.99.1) the frame put by a worker of its own: the canvas an OffscreenCanvas there, its
+    // WebGL 2 reading the program's memory -- shared, a build with threads -- the page's own thread
+    // only asking (`Retro.boot({ offscreen: true })`, `?offscreen=1`; not with the GPU renderer,
+    // which draws on the page's thread)
+    const env = this.rt.env || {};
+    const gpuWanted = this.rt.opts.gpu === true || env.RETRO_GPU === "1" || env.RETRO_GPU === "gpu";
+    const offAsked = this.rt.opts.offscreen === true ||
+                     (typeof location !== "undefined" && /[?&]offscreen=1/.test(location.search));
+    if (offAsked && !gpuWanted && this.rt.opts.gl !== false && typeof c.transferControlToOffscreen === "function" &&
+        this.rt.memory && typeof SharedArrayBuffer !== "undefined" && this.rt.memory.buffer instanceof SharedArrayBuffer) {
+      try {
+        const off = c.transferControlToOffscreen();
+        const pw = new Worker(scriptUrl, { name: "retro-present" });
+        pw.postMessage({ retroPresent: true, canvas: off, memory: this.rt.memory }, [off]);
+        this.presenter = pw;
+        this.cw = this.ch = 0;
+      } catch (e) { this.presenter = null; }
+    }
     // the frame through WebGL 2 (the changed rows uploaded straight from
     // the program's memory, no copy in script); a 2D canvas where there is
     // none (or `Retro.boot({ gl: false })`)
-    if (this.rt.opts.gl !== false) this.gl = this.startGl(c);
-    if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+    if (!this.presenter && this.rt.opts.gl !== false) this.gl = this.startGl(c);
+    if (!this.presenter && !this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
     c.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       this.glLost = true;
@@ -790,7 +808,14 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     const r = this.root.getBoundingClientRect();
     const k = this.dpr();
     const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
-    if (this.canvas.width !== w || this.canvas.height !== h) {
+    if (this.presenter) {
+      // (the canvas is the worker's: sized there)
+      if (this.cw !== w || this.ch !== h) {
+        this.cw = w;
+        this.ch = h;
+        this.presenter.postMessage({ size: [w, h] });
+      }
+    } else if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
       this.img = null;
@@ -2129,6 +2154,11 @@ registerProcessor("retro-sound", RetroSound);`;
         dv.setInt32(out + 12, touch ? 1 : 0, true);
       },
       rw_present: (px, stride, x, y, w, h, fullW, fullH) => {
+        if (self.presenter) {
+          // (0.99.1: the worker puts it, from the shared memory -- nothing copied here)
+          if (fullW === self.cw && fullH === self.ch) self.presenter.postMessage({ p: [px, stride, x, y, w, h, fullW, fullH] });
+          return;
+        }
         if (fullW !== self.canvas.width || fullH !== self.canvas.height) return;
         if (self.gl) { self.presentGl(px, stride, x, y, w, h, fullW, fullH); return; }
         if (!self.img || self.img.width !== w || self.img.height !== h) self.img = self.ctx2d.createImageData(w, h);
@@ -2323,6 +2353,16 @@ registerProcessor("retro-sound", RetroSound);`;
         return b.length;
       },
       rw_http_free: (h) => { if (self.http) self.http.delete(h); },
+      // (0.99.1) an answer as it comes (onChunk) is a thread's: its worker takes the pieces the
+      // fetch worker puts in their shared ring (streamFetch); the page's own thread cannot wait
+      // for one (rw_stream_ok 0: rw_http instead)
+      rw_stream_ok: () => 0,
+      rw_stream_open: () => 0,
+      rw_stream_take: () => -3,
+      rw_stream_part: () => 0,
+      rw_stream_free: () => {},
+      rw_image_decode: () => 0,       // (0.99.1: a thread's -- the page's own thread cannot wait)
+      rw_image_take: () => {},
       // a request that does not wait (map tiles): its state asked each frame
       rw_fetch_start: (url, headers) => {
         const id = (self.nextFetch = (self.nextFetch || 0) + 1);
@@ -2462,6 +2502,7 @@ registerProcessor("retro-sound", RetroSound);`;
           if (allow & 1) list.push("camera");
           if (allow & 2) list.push("microphone");
           if (allow & 4) list.push("geolocation");
+          if (allow & 32) list.push("autoplay");     // (0.99.1: webAutoplay)
           list.push("clipboard-write", "fullscreen");
           f.setAttribute("allow", list.join("; "));
         }
@@ -2474,6 +2515,11 @@ registerProcessor("retro-sound", RetroSound);`;
         f.style.display = "block";
       },
       rw_web_hide: (key) => { const p = self.pages.get(str(key)); if (p) p.frame.style.display = "none"; },
+      rw_web_focus: (key) => {
+        // (0.99.1: webFocus -- the keyboard to the page)
+        const p = self.pages.get(str(key));
+        if (p) try { p.frame.focus(); p.frame.contentWindow.focus(); } catch (e) {}
+      },
       rw_web_close: (key) => {
         const k = str(key), p = self.pages.get(k);
         if (p) { p.frame.remove(); self.pages.delete(k); }
@@ -2748,6 +2794,14 @@ class RetroThreads {
       const slot = { box, ctl: new Int32Array(box), vals: new Float64Array(box, BOX_VALS) };
       const w = new Worker(scriptUrl, { name: "retro-thread-" + this.slots.length });
       slot.w = w;
+      // (0.99.1: the fetch worker, one for every thread, its event loop free while a thread waits
+      // on what it fetches -- a thread's own cannot run, and the page's may be the one waiting)
+      if (!this.fetcher) {
+        this.fetcher = new Worker(scriptUrl, { name: "retro-fetch" });
+        this.fetcher.postMessage({ retroFetch: true });
+      }
+      const ch = new MessageChannel();
+      this.fetcher.postMessage({ port: ch.port2 }, [ch.port2]);
       w.onmessage = (e) => {
         const d = e.data;
         if (d === 0) { this.serve(); return; }
@@ -2767,7 +2821,7 @@ class RetroThreads {
       };
       w.onerror = (e) => { console.error("retro: a thread's worker did not start", e.message || e); bad(e); };
       w.postMessage({ retroThread: true, module: this.module, memory: this.rt.memory, box,
-                      origin: performance.timeOrigin });
+                      origin: performance.timeOrigin, fetchPort: ch.port1 }, [ch.port1]);
     });
   }
   spawn(t, top, tls) {
@@ -2825,12 +2879,311 @@ class RetroThreads {
   }
   stop() {
     for (const s of this.slots) s.w.terminate();
+    if (this.fetcher) { this.fetcher.terminate(); this.fetcher = null; }
     this.slots = [];
   }
 }
 
 // (in a thread's worker: this script, run there)
 class ThreadExit extends Error {}
+
+// ---- an answer as it comes, for a thread (0.99.1: httpRequest's onChunk) ------------------------
+// The fetch worker fetches it and puts its pieces in a ring shared with the thread's worker, which
+// waits on it (Atomics) -- never more than the ring ahead of what the thread took, the rest left
+// in the network. Int32 slots: 0 its state (0 asked, 1 its head came, 2 its end, 3 it failed),
+// 1 bytes written, 2 bytes read (both wrapping), 3 the status, 4 the headers' length, 5 the thread
+// let it go, 6 the error's length, 7 a count bumped at each change (what a waiting thread waits on).
+
+const S_HEAD = 64, S_HEADS = 32768, S_ERR = S_HEAD + S_HEADS, S_ERRS = 1024;
+const S_RING = S_ERR + S_ERRS, S_SIZE = 1 << 20;
+
+async function streamFetch(m) {
+  const ctl = new Int32Array(m.sab, 0, 16), ring = new Uint8Array(m.sab, S_RING, S_SIZE);
+  const put = (off, cap, text, at) => {
+    const b = textEncoder.encode(text).subarray(0, cap);
+    new Uint8Array(m.sab, off, cap).set(b);
+    ctl[at] = b.length;
+  };
+  const changed = () => { Atomics.add(ctl, 7, 1); Atomics.notify(ctl, 7); };
+  const tell = (state) => { Atomics.store(ctl, 0, state); changed(); };
+  const ac = new AbortController();
+  let timer = 0, why = "";
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      why = "no answer from the server in " + Math.round(m.timeoutMs / 1000) + " s";
+      ac.abort();
+    }, m.timeoutMs);
+  };
+  try {
+    const hs = new Headers();
+    for (const line of m.headers.split("\r\n")) {
+      const i = line.indexOf(":");
+      if (i <= 0 || /^user-agent$/i.test(line.slice(0, i).trim())) continue;
+      try { hs.append(line.slice(0, i).trim(), line.slice(i + 1).trim()); } catch (e) {}
+    }
+    const init = { method: m.meth, headers: hs, signal: ac.signal, cache: "no-store",
+                   redirect: m.follow ? "follow" : "manual" };
+    if (m.body) init.body = m.body;
+    arm();
+    const r = await fetch(m.url, init);
+    if (r.type === "opaqueredirect") throw new Error("a redirect the page cannot read");
+    let h = "";
+    r.headers.forEach((v, k) => { h += k + ": " + v + "\r\n"; });
+    put(S_HEAD, S_HEADS, h, 4);
+    ctl[3] = r.status;
+    tell(1);
+    if (r.body) {
+      const reader = r.body.getReader();
+      for (;;) {
+        arm();
+        const { value, done } = await reader.read();
+        clearTimeout(timer);
+        if (done) break;
+        let at = 0;
+        while (at < value.length) {
+          if (Atomics.load(ctl, 5)) { reader.cancel().catch(() => {}); tell(2); return; }
+          const w = Atomics.load(ctl, 1), r0 = Atomics.load(ctl, 2);
+          const free = S_SIZE - ((w - r0) | 0);
+          if (free <= 0) { Atomics.wait(ctl, 2, r0, 500); continue; }
+          const p = (w >>> 0) % S_SIZE;
+          const k = Math.min(free, value.length - at, S_SIZE - p);
+          ring.set(value.subarray(at, at + k), p);
+          at += k;
+          Atomics.store(ctl, 1, (w + k) | 0);
+          changed();
+        }
+      }
+    }
+    tell(2);
+  } catch (e) {
+    clearTimeout(timer);
+    if (!Atomics.load(ctl, 5)) put(S_ERR, S_ERRS, why || String(e && e.message || e), 6);
+    tell(3);
+  }
+}
+
+// (0.99.1) a picture the kit does not read itself (AVIF, HEIC where the browser reads it, ...)
+// decoded by the browser for a thread, off every thread that draws or runs the program: its size
+// first (ctl 0 -> 1), then its pixels into a buffer the thread made that size (-> 2); 3: it could
+// not. WebCodecs' ImageDecoder first: its frame's own pixels copied as they are (RGB, BGR, YUV
+// 4:2:0 turned RGB here) -- nothing that waits for the page's thread, which may be waiting for
+// this one --; createImageBitmap and a canvas where there is none.
+const decoded = new Map();
+function imageType(b) {
+  const at = (i, s) => [...s].every((ch, k) => b[i + k] === ch.charCodeAt(0));
+  if (b[0] === 0x89 && at(1, "PNG")) return "image/png";
+  if (b[0] === 0xFF && b[1] === 0xD8) return "image/jpeg";
+  if (at(0, "GIF8")) return "image/gif";
+  if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  if (at(0, "BM")) return "image/bmp";
+  if (at(4, "ftypavi")) return "image/avif";
+  if (at(4, "ftyphei") || at(4, "ftypmif1")) return "image/heic";
+  if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return "image/x-icon";
+  return "";
+}
+async function framePixels(f) {
+  // (R G B A, the frame's visible part; null: a layout not read here)
+  const fmt = f.format, w = f.visibleRect.width, h = f.visibleRect.height;
+  if (!/^(RGBA|RGBX|BGRA|BGRX|I420|I420A)$/.test(fmt || "")) return null;
+  const src = new Uint8Array(f.allocationSize());
+  const lay = await f.copyTo(src);
+  const out = new Uint8ClampedArray(w * h * 4);
+  if (fmt[0] === "R" || fmt[0] === "B") {
+    const bgr = fmt[0] === "B", alpha = fmt[3] === "A";
+    for (let y = 0; y < h; y++) {
+      let s = lay[0].offset + y * lay[0].stride, o = y * w * 4;
+      for (let x = 0; x < w; x++, s += 4, o += 4) {
+        out[o] = src[s + (bgr ? 2 : 0)]; out[o + 1] = src[s + 1]; out[o + 2] = src[s + (bgr ? 0 : 2)];
+        out[o + 3] = alpha ? src[s + 3] : 255;
+      }
+    }
+    return out;
+  }
+  // (YUV 4:2:0: its matrix and range as the frame says -- BT.709, else BT.601)
+  const cs = f.colorSpace || {}, full = cs.fullRange === true;
+  const k709 = cs.matrix === "bt709";
+  const kr = k709 ? 1.5748 : 1.402, kgu = k709 ? 0.1873 : 0.344136, kgv = k709 ? 0.4681 : 0.714136,
+        kb = k709 ? 1.8556 : 1.772;
+  const ys = full ? 1 : 255 / 219, cs2 = full ? 1 : 255 / 224;
+  for (let y = 0; y < h; y++) {
+    const yr = lay[0].offset + y * lay[0].stride, ur = lay[1].offset + (y >> 1) * lay[1].stride,
+          vr = lay[2].offset + (y >> 1) * lay[2].stride, ar = lay[3] ? lay[3].offset + y * lay[3].stride : -1;
+    for (let x = 0, o = y * w * 4; x < w; x++, o += 4) {
+      const Y = (src[yr + x] - (full ? 0 : 16)) * ys;
+      const U = (src[ur + (x >> 1)] - 128) * cs2, V = (src[vr + (x >> 1)] - 128) * cs2;
+      out[o] = Y + kr * V; out[o + 1] = Y - kgu * U - kgv * V; out[o + 2] = Y + kb * U;
+      out[o + 3] = ar >= 0 ? src[ar + x] : 255;
+    }
+  }
+  return out;
+}
+async function decodeFor(m) {
+  const ctl = new Int32Array(m.ctl);
+  try {
+    let data = null, w = 0, h = 0;
+    const type = imageType(m.bytes);
+    if (typeof ImageDecoder === "function" && type && await ImageDecoder.isTypeSupported(type)) {
+      try {
+        const dec = new ImageDecoder({ data: m.bytes, type });
+        const { image } = await dec.decode();
+        w = image.visibleRect.width;
+        h = image.visibleRect.height;
+        data = await framePixels(image);
+        image.close();
+        dec.close();
+      } catch (e) { data = null; }
+    }
+    if (!data) {
+      const bmp = await createImageBitmap(new Blob([m.bytes]));
+      const cv = new OffscreenCanvas(bmp.width, bmp.height);
+      const cx = cv.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(bmp, 0, 0);
+      data = cx.getImageData(0, 0, bmp.width, bmp.height).data;
+      w = bmp.width;
+      h = bmp.height;
+      bmp.close();
+    }
+    decoded.set(m.id, data);
+    ctl[1] = w;
+    ctl[2] = h;
+    Atomics.store(ctl, 0, 1);
+  } catch (e) {
+    Atomics.store(ctl, 0, 3);
+  }
+  Atomics.notify(ctl, 0);
+}
+
+// (0.99.1) the frame put by a worker of its own (an OffscreenCanvas): the page's WebGL 2 way --
+// RetroWeb's startGl and presentGl, run here on the canvas given -- reading the program's shared
+// memory where the page's thread says the changed rows are
+function presentWorker(d) {
+  const canvas = d.canvas;
+  const me = { rt: { mem: d.memory }, glLost: false, guUsed: false };
+  me.gl = RetroWeb.prototype.startGl.call(me, canvas);
+  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); me.glLost = true; });
+  canvas.addEventListener("webglcontextrestored", () => {
+    me.glLost = false;
+    me.gl = RetroWeb.prototype.startGl.call(me, canvas);
+  });
+  self.onmessage = (e) => {
+    const m = e.data;
+    if (m.size) {
+      canvas.width = m.size[0];
+      canvas.height = m.size[1];
+      me.texW = me.texH = 0;
+    } else if (m.p && me.gl) RetroWeb.prototype.presentGl.apply(me, m.p);
+  };
+}
+
+function fetchWorker() {
+  self.onmessage = (e) => {
+    if (e.data && e.data.port) e.data.port.onmessage = (x) => {
+      const m = x.data;
+      if (m.decode) { decodeFor(m); return; }
+      if (m.pixels) {
+        const data = decoded.get(m.id);
+        decoded.delete(m.id);
+        const ctl = new Int32Array(m.ctl);
+        if (data) new Uint8Array(m.pixels).set(data);
+        Atomics.store(ctl, 0, data ? 2 : 3);
+        Atomics.notify(ctl, 0);
+        return;
+      }
+      streamFetch(m);
+    };
+  };
+}
+
+function streamCalls(port, u8, str) {
+  // (a thread's side: rw_stream_*)
+  const streams = new Map();
+  let next = 0;
+  return {
+    rw_stream_ok: () => port ? 1 : 0,
+    rw_stream_open: (meth, url, headers, body, bodyLen, timeoutMs, follow) => {
+      if (!port) return 0;
+      const sab = new SharedArrayBuffer(S_RING + S_SIZE);
+      const id = ++next;
+      streams.set(id, { sab, ctl: new Int32Array(sab, 0, 16), told: false });
+      port.postMessage({ sab, meth: str(meth), url: str(url), headers: str(headers),
+                         body: bodyLen ? u8().slice(body, body + bodyLen) : null, timeoutMs, follow });
+      return id;
+    },
+    rw_stream_take: (h, buf, cap) => {
+      // (n bytes; 0 its head has come; -1 its end; -2 nothing yet (after a short wait); -3 it failed)
+      const s = streams.get(h);
+      if (!s) return -3;
+      const ctl = s.ctl, seen = Atomics.load(ctl, 7);
+      const w = Atomics.load(ctl, 1), r = Atomics.load(ctl, 2), have = (w - r) | 0;
+      if (have > 0) {
+        const ring = new Uint8Array(s.sab, S_RING, S_SIZE), m = u8();
+        let n = 0;
+        while (n < cap && n < have) {
+          const p = ((r + n) >>> 0) % S_SIZE, k = Math.min(cap - n, have - n, S_SIZE - p);
+          m.set(ring.subarray(p, p + k), buf + n);
+          n += k;
+        }
+        Atomics.store(ctl, 2, (r + n) | 0);
+        Atomics.notify(ctl, 2);
+        s.told = true;
+        return n;
+      }
+      const state = Atomics.load(ctl, 0);
+      if (state >= 1 && !s.told) { s.told = true; return 0; }
+      if (state === 2) return -1;
+      if (state === 3) return -3;
+      Atomics.wait(ctl, 7, seen, 100);
+      return -2;
+    },
+    rw_stream_part: (h, part, buf, cap) => {
+      const s = streams.get(h);
+      if (!s) return 0;
+      if (part === 0) return s.ctl[3];
+      const b = part === 1 ? new Uint8Array(s.sab, S_HEAD, s.ctl[4]) : new Uint8Array(s.sab, S_ERR, s.ctl[6]);
+      if (!buf) return b.length;
+      u8().set(b.subarray(0, Math.min(b.length, cap)), buf);
+      return b.length;
+    },
+    rw_stream_free: (h) => {
+      const s = streams.get(h);
+      if (!s) return;
+      Atomics.store(s.ctl, 5, 1);
+      Atomics.notify(s.ctl, 2);
+      streams.delete(h);
+    },
+    // (0.99.1) a picture decoded by the browser (decodeFor): its size, then its pixels taken
+    rw_image_decode: (p, n, wp, hp) => {
+      if (!port || typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") return 0;
+      const ctl = new SharedArrayBuffer(16), c = new Int32Array(ctl), id = ++next;
+      port.postMessage({ decode: true, id, ctl, bytes: u8().slice(p, p + n) });
+      // (a minute at most: a picture the browser never answers for is not waited for forever)
+      for (let t = 0; Atomics.load(c, 0) === 0 && t < 2; t++) Atomics.wait(c, 0, 0, 30000);
+      if (Atomics.load(c, 0) !== 1) return 0;
+      const w = c[1], h = c[2];
+      const pixels = new SharedArrayBuffer(w * h * 4);
+      Atomics.store(c, 0, 0);
+      port.postMessage({ pixels, id, ctl });
+      for (let t = 0; Atomics.load(c, 0) === 0 && t < 2; t++) Atomics.wait(c, 0, 0, 30000);
+      if (Atomics.load(c, 0) !== 2) return 0;
+      streams.set(id, { pixels });
+      const dv = new DataView(u8().buffer);
+      dv.setInt32(wp, w, true);
+      dv.setInt32(hp, h, true);
+      return id;
+    },
+    rw_image_take: (h, dst) => {
+      // (its R G B A made the kit's 0xAARRGGBB, little end first: B G R A)
+      const s = streams.get(h);
+      if (!s) return;
+      streams.delete(h);
+      const src = new Uint8Array(s.pixels), m = u8();
+      for (let i = 0; i < src.length; i += 4) {
+        m[dst + i] = src[i + 2]; m[dst + i + 1] = src[i + 1]; m[dst + i + 2] = src[i]; m[dst + i + 3] = src[i + 3];
+      }
+    },
+  };
+}
 
 function threadWorker(d) {
   const memory = d.memory, ctl = new Int32Array(d.box), vals = new Float64Array(d.box, BOX_VALS);
@@ -2904,6 +3257,8 @@ function threadWorker(d) {
       return b.length;
     },
     rw_http_free: (h) => { http.delete(h); },
+    // (0.99.1: an answer as it comes -- the fetch worker fetches it, this thread takes its pieces)
+    ...streamCalls(d.fetchPort, u8, str),
     m_fmod: (x, y) => x % y,
   };
   for (const f of ["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
@@ -2942,7 +3297,8 @@ if (isWorker && typeof document === "undefined") {
       self.onmessage = null;
       try { threadWorker(e.data); }
       catch (err) { postMessage({ error: String(err && err.stack || err) }); }
-    }
+    } else if (e.data && e.data.retroFetch) fetchWorker();
+    else if (e.data && e.data.retroPresent) presentWorker(e.data);
   };
 }
 

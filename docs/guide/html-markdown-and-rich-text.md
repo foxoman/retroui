@@ -86,7 +86,7 @@ left out.
 
 ## webView, webRun, webPost
 
-A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away and let its media play without a tap (`ready` says a page has loaded), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
+A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -220,13 +220,27 @@ proc webMute*(key: string; on: bool)
 The sound of the page of the `webView` with `key` off (0.99) -- its videos and audio, those
 it adds later, each page it goes to -- or back on; the system's engine.
 
+0.99.1: its frames too -- all of them where the engine mutes a page itself (WebView2,
+WebKitGTK), else those of its own site and those of other sites that take the message the
+kit's start script sends (WebKit on macOS and iOS); on Android those of its own site.
+
 ```nim
 proc webAutoplay*(key: string; on: bool)
 ```
 
 The pages of the `webView` with `key` play their video and sound without a tap first (0.99):
-from the next page loaded. Android's engine (the app's own "html:" pages always do);
-elsewhere each engine's own rule stands.
+from the next page loaded. Android's engine (the app's own "html:" pages always do); 0.99.1
+WebKitGTK the same; WebKit on macOS and iOS for a view made after it (asked before the view
+is first shown, or after a `webClose`); WebView2 for every page, asked before the first view
+is made; a browser page's iframe by its `allow` (the browser's own rule may still ask).
+
+```nim
+proc webFocus*(key: string)
+```
+
+The keyboard to the page of the `webView` with `key` (0.99.1) -- its box takes the typing, a
+TV remote's arrows and middle button move in it -- as a press in it gives it. Back (Esc)
+gives the keyboard back to the app (Android); elsewhere a press on the app does.
 
 ```nim
 proc webClose*(key = "")
