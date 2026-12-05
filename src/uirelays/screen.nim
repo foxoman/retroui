@@ -120,8 +120,9 @@ type
       ## again. `false` where the system does not let a window ask. Optional.
     nativeWindow*: proc (): tuple[kind: string; a, b: pointer] {.nimcall.}
       ## What the window is to its system, for a GPU's API that shows frames on it (Vulkan):
-      ## "x11" (its Display, its Window), "win32" (its HINSTANCE, its HWND), "cocoa" (its NSView);
-      ## "" when there is none yet. Optional.
+      ## "x11" (its Display, its Window), "win32" (its HINSTANCE, its HWND), "cocoa" (its NSView),
+      ## "android" (its ANativeWindow); "" when there is none (yet, or while the app is in the
+      ## background). Optional.
 
   FontRelays* = object
     openFont*: proc (path: string; size: int; style: FontStyles;

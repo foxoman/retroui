@@ -75,6 +75,7 @@ proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
 proc urSetAlpha(on: cint): cint {.importc: "uirelays_set_alpha", cdecl.}
 proc urPointer(kind: cint) {.importc: "uirelays_pointer", cdecl.}
 proc urKeysAway(on: cint) {.importc: "uirelays_keys_away", cdecl.}
+proc urNativeWindow(): pointer {.importc: "uirelays_native_window", cdecl.}
 proc urFingers(xy: ptr float32): cint {.importc: "uirelays_fingers", cdecl.}
 proc urLockSurface(w, h: cint): ptr UncheckedArray[uint32] {.importc: "uirelays_lock_surface", cdecl.}
 proc urPresentSurface(x, y, w, h: cint) {.importc: "uirelays_present_surface", cdecl.}
@@ -154,6 +155,10 @@ proc initAndroidDriver*() =
   windowRelays.setTransparent = proc (on: bool): bool = urSetAlpha(cint(ord(on))) != 0
   windowRelays.keysAway = proc (on: bool) = urKeysAway(cint(ord(on)))
   windowRelays.fingers = proc (xy: var array[4, float32]): int = int(urFingers(addr xy[0]))
+  # (0.99.2) the window, for Vulkan (none while the app is in the background)
+  windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] =
+    let w = urNativeWindow()
+    if w == nil: ("", nil, nil) else: ("android", w, nil)
   # the mouse's pointer (a mouse or a touchpad on a tablet, DeX, a desktop window): the
   # activity's `pointer`, Android 7 on
   windowRelays.setCursor = proc (c: CursorKind) = urPointer(cint(ord(c)))
