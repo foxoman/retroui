@@ -977,6 +977,15 @@ app "Notes", 420, 300:
   Vulkan, Direct3D 11 or Metal -- its changed rows only, in step with the
   display. A TV's remote moves between the controls by itself (`isTv`,
   `arrowFocus`, `tvSafe`: [TV apps](docs/tv.md)).
+- **Frames drawn by Vulkan, Direct3D 11 and Metal** (0.99.2): `drawWithVulkan()`
+  (or `RETRO_GPU_API=vulkan`) has the GPU renderer draw with Vulkan -- pictures,
+  text, frosted glass, Retro Atelier's filters -- on X11, Windows and Android;
+  `drawWithAngle()` draws through ANGLE (Direct3D 11 on Windows, Metal on macOS)
+  where the app has its libEGL and libGLESv2 beside it. Frosted glass is blurred
+  on the GPU with nothing read back, the same pixels as the CPU's. On Android a
+  video goes into a GPU texture and is drawn as any picture
+  (`retroui/videotexture`); in a browser the frame goes up from a worker by
+  default, or through WebGPU (`?webgpu=1`).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -4324,7 +4333,10 @@ Windows, macOS, iOS, the web with threads and without), and the examples
 and the tests too. A few need what a fake cannot be and are skipped
 without it: an X server for `test_x11present` (Xvfb has the Present
 extension) and `test_gpuframes`, which reads back the window Vulkan showed
-(lavapipe, Mesa's Vulkan on the CPU, and ImageMagick's `import`).
+(lavapipe, Mesa's Vulkan on the CPU, and ImageMagick's `import`);
+`test_vkgl`, `test_vkwindow` and `test_vkfilters` have the GPU renderer draw
+with Vulkan (lavapipe too), `test_angle` through EGL found as ANGLE's
+would be, and `RETRO_TEST_GPU_API=vulkan` runs any GPU test the Vulkan way.
 
 **Every app on Android's emulator:** the systems workflow builds the main
 apps for the emulator (`nimble emuapks`) and `tests/android/apps.sh` opens

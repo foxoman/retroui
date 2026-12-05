@@ -24,7 +24,7 @@ import gfx, busy, hangwatch, frameprof
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.1"
+const RetroVersion* = "0.99.2"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"

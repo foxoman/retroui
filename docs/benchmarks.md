@@ -238,6 +238,41 @@ done four at a time it would add in another order and differ in the last bit), t
 view (its frames go to setting up small triangles, not to filling them), a video's colors made
 YUV (its luma was eight at a time already) and the sound mixer (a hundredth of a core).
 
+## 0.99.2 against 0.99 and 0.99.1
+
+The same machine (two cores, Xvfb), `python3 tools/bench.py --compare 57ce0b9` (0.99.0) and
+`--compare 2f819d3` (0.99.1); the processor's time a frame, the medians of five runs:
+
+| | 0.99.0 | 0.99.1 | 0.99.2 |
+|---|---|---|---|
+| The list | 0.54 ms | 0.85 ms | 0.62 to 0.66 ms |
+| The dashboard | 0.79 ms | 1.04 ms | 0.89 to 0.91 ms |
+| The document | 0.99 ms | 1.17 ms | 0.97 to 1.03 ms |
+| The phone's page | 0.79 ms | 1.03 ms | 0.78 to 0.87 ms |
+| The gallery | 0.38 ms | 0.71 ms | 0.45 ms |
+| Lottie: 12 animations | 3.37 ms | 3.22 ms | 2.94 to 3.20 ms |
+
+0.99.1 began waiting for X11's refresh (the Present extension) and looked for it every
+millisecond -- sixteen wakes a frame. 0.99.2 sleeps until just before the refresh is due, and a
+build of it with the wait left out gives 0.99.0's times (the list 0.54 ms against 0.52, the
+gallery 0.35 against 0.36, the phone 0.71 against 0.71): the tenth of a millisecond left is what
+asking the X server for its refresh costs, the price of frames in step with the screen at 60 a
+second. The turned scene's 22 allocations a frame are no frame's: its frames are long, and the
+checks made every ten seconds (the system's text size, the memory) fall inside what it measures.
+
+A whole window of `tests/bench_glass.nim` in Glass, counted by Valgrind: 3.526 billion
+instructions in 0.99.1, 3.244 billion in 0.99.2 (8 % less) -- a rounded shape's middle rows
+worked out once, a squircle frame's corners by their reach -- every pixel the same.
+
+What was measured and left: a build taught by a run of the app (`retrokit fast --pgo`) is 2 to 7
+% quicker on these scenes (the document and the 3D view 7 %, Lottie 3 %, the dashboard 2 %, the
+list within the noise) -- there for an app to use; the kit's own releases are built for other
+systems and stay without it. The GPU renderer makes one draw call a frame (the dashboard: 9,300
+vertices, 224 KB; the list 101 KB), so vertex arrays, instancing and uniform buffers would take
+nothing off it. Frosted glass is now blurred on the GPU with nothing read back (where it waited
+for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
+one, so the two draw the same pixels.
+
 ## Beside the systems' own toolkits
 
 The same list -- 100,000 rows of three texts, scrolled 8 pixels a frame for 600 frames after a

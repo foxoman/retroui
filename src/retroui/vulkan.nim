@@ -15,8 +15,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[dynlib, locks, os]
-import vulkanspv
+import std/[dynlib, locks, os, strutils]
+import vulkanspv, vkglspv, glapi
+import uirelays/screen
 
 when defined(windows):
   {.pragma: vkcall, stdcall.}
@@ -348,6 +349,7 @@ type
     staged: bool                       ## (0.99.1: a GPU of its own memory -- the numbers copied
                                        ## there through buffers the CPU sees, and back)
     surfaceExts: seq[string]           ## (0.99.1: the windows' surfaces the instance has)
+    graphics: bool                     ## (0.99.2: its queue draws too)
     swapchainOk: bool
 
 var
@@ -434,10 +436,13 @@ proc open(): bool =
     var fp = newSeq[VkQueueFamilyProperties](fams)
     vk.f.getPhysicalDeviceQueueFamilyProperties(d, addr fams, addr fp[0])
     var family = -1
+    var graphics = false
     for j, f in fp:
-      if (f.queueFlags and QueueCompute) != 0 and f.queueCount > 0:
+      # (0.99.2: a queue that draws too where there is one -- the renderer's Vulkan way)
+      if (f.queueFlags and QueueCompute) != 0 and f.queueCount > 0 and
+         (family < 0 or (not graphics and (f.queueFlags and 1'u32) != 0)):
         family = j
-        break
+        graphics = (f.queueFlags and 1'u32) != 0
     if family < 0: continue
     let rank = case kind
       of 2: 4                                  # discrete
@@ -449,6 +454,7 @@ proc open(): bool =
       bestRank = rank
       best = i
       vk.family = uint32(family)
+      vk.graphics = graphics
       vk.kind = kind
       vk.name = $cast[cstring](addr props[20])
       vk.maxGroups = cast[ptr uint32](addr props[296 + 220])[]   # (limits.maxComputeWorkGroupCount[0])
@@ -610,11 +616,10 @@ proc freeBuf(b: var GpuBuf) =
   if b.mem != 0: vk.f.freeMemory(vk.dev, b.mem, nil)
   b = GpuBuf()
 
-proc newBuf(bytes: int; local = false): GpuBuf =
+proc newBuf(bytes: int; local = false; usage = UsageStorage or UsageTransferSrc or UsageTransferDst): GpuBuf =
   result.cap = max(4, bytes)
   result.local = local
-  var info = VkBufferCreateInfo(sType: StBufferCreateInfo, size: uint64(result.cap),
-                                usage: UsageStorage or UsageTransferSrc or UsageTransferDst)
+  var info = VkBufferCreateInfo(sType: StBufferCreateInfo, size: uint64(result.cap), usage: usage)
   if vk.f.createBuffer(vk.dev, addr info, nil, addr result.buf) != 0:
     result = GpuBuf()
     return
@@ -943,6 +948,25 @@ var
   frError = ""
   frShown = 0
 
+proc makeSurface(kind: string; a, b: pointer): (VkObj, string) =
+  ## (the window's surface: "x11" a Display and a Window, "win32" an HINSTANCE and an HWND,
+  ## "wayland" a wl_display and a wl_surface, "android" an ANativeWindow)
+  let (ext, fnName, sType) = case kind
+    of "x11": ("VK_KHR_xlib_surface", "vkCreateXlibSurfaceKHR", 1000004000'i32)
+    of "win32": ("VK_KHR_win32_surface", "vkCreateWin32SurfaceKHR", 1000009000'i32)
+    of "wayland": ("VK_KHR_wayland_surface", "vkCreateWaylandSurfaceKHR", 1000006000'i32)
+    of "android": ("VK_KHR_android_surface", "vkCreateAndroidSurfaceKHR", 1000008000'i32)
+    else: ("", "", 0'i32)
+  if ext.len == 0 or ext notin vk.surfaceExts: return (0'u64, "no " & kind & " surface here")
+  let create = cast[proc (inst: VkHandle; info: ptr VkPlatformSurfaceInfo; alloc: pointer;
+                          s: ptr VkObj): VkResult {.vkcall.}](vk.f.getInstanceProc(vk.inst, cstring(fnName)))
+  if create == nil: return (0'u64, fnName & " missing")
+  var info = if kind == "android": VkPlatformSurfaceInfo(sType: sType, a: a)
+             else: VkPlatformSurfaceInfo(sType: sType, a: a, b: b)
+  var s: VkObj
+  if create(vk.inst, addr info, nil, addr s) != 0 or s == 0: return (0'u64, "the window's surface was refused")
+  (s, "")
+
 proc frameFail(why: string): bool =
   frError = why
   false
@@ -959,13 +983,6 @@ proc vulkanFrames*(kind: string; a, b: pointer): bool =
   withLock vkLock:
     {.cast(gcsafe).}:
       if not vk.swapchainOk: return frameFail("the device shows no windows (VK_KHR_swapchain)")
-      let (ext, fnName, sType) = case kind
-        of "x11": ("VK_KHR_xlib_surface", "vkCreateXlibSurfaceKHR", 1000004000'i32)
-        of "win32": ("VK_KHR_win32_surface", "vkCreateWin32SurfaceKHR", 1000009000'i32)
-        of "wayland": ("VK_KHR_wayland_surface", "vkCreateWaylandSurfaceKHR", 1000006000'i32)
-        of "android": ("VK_KHR_android_surface", "vkCreateAndroidSurfaceKHR", 1000008000'i32)
-        else: ("", "", 0'i32)
-      if ext.len == 0 or ext notin vk.surfaceExts: return frameFail("no " & kind & " surface here")
       template inst(field: untyped; name: string) =
         fr.field = cast[typeof(fr.field)](vk.f.getInstanceProc(vk.inst, name))
         if fr.field == nil: return frameFail(name & " missing")
@@ -984,13 +1001,9 @@ proc vulkanFrames*(kind: string; a, b: pointer): bool =
       dev(createSemaphore, "vkCreateSemaphore")
       dev(copyBufferToImage, "vkCmdCopyBufferToImage")
       dev(deviceWaitIdle, "vkDeviceWaitIdle")
-      let create = cast[proc (inst: VkHandle; info: ptr VkPlatformSurfaceInfo; alloc: pointer;
-                              s: ptr VkObj): VkResult {.vkcall.}](vk.f.getInstanceProc(vk.inst, cstring(fnName)))
-      if create == nil: return frameFail(fnName & " missing")
-      var info = if kind == "android": VkPlatformSurfaceInfo(sType: sType, a: a)
-                 else: VkPlatformSurfaceInfo(sType: sType, a: a, b: b)
-      if create(vk.inst, addr info, nil, addr frSurface) != 0 or frSurface == 0:
-        return frameFail("the window's surface was refused")
+      let (s, why) = makeSurface(kind, a, b)
+      if s == 0: return frameFail(why)
+      frSurface = s
       var ok = 0'u32
       if fr.surfaceSupport(vk.phys, vk.family, frSurface, addr ok) != 0 or ok == 0:
         fr.destroySurface(vk.inst, frSurface, nil)
@@ -1009,6 +1022,25 @@ proc vulkanFrames*(kind: string; a, b: pointer): bool =
       frStale = true
       frError = ""
       result = true
+
+proc presentModeFor(s: VkObj): int32 =
+  ## (FIFO, in step with the display; with RETRO_VULKAN_MAILBOX=1, MAILBOX where the surface has
+  ## it: the newest frame shown at the next refresh, none waited for)
+  result = PresentFifo
+  if getEnv("RETRO_VULKAN_MAILBOX") != "1": return
+  let f = cast[proc (pd: VkHandle; s: VkObj; n: ptr uint32; m: ptr int32): VkResult {.vkcall.}](
+    vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceSurfacePresentModesKHR"))
+  if f == nil: return
+  var n = 0'u32
+  discard f(vk.phys, s, addr n, nil)
+  var modes = newSeq[int32](n)
+  if n > 0: discard f(vk.phys, s, addr n, addr modes[0])
+  if 1'i32 in modes: result = 1
+
+proc upright(caps: VkSurfaceCaps): uint32 =
+  ## (the swapchain's images shown as they are -- the system turns them for a phone held
+  ## sideways -- where it may; else as the screen is now)
+  if (caps.supportedTransforms and 1) != 0: 1'u32 else: caps.currentTransform
 
 proc makeSwapchain(w, h: int): bool =
   ## (the swapchain for a frame `w` x `h`, and the buffer its pixels go through)
@@ -1035,8 +1067,8 @@ proc makeSwapchain(w, h: int): bool =
   let old = frSwapchain
   var info = VkSwapchainCreateInfo(sType: 1000001000, surface: frSurface, minImageCount: count,
     imageFormat: fmts[fmt].format, imageColorSpace: fmts[fmt].colorSpace, imageW: iw, imageH: ih,
-    imageArrayLayers: 1, imageUsage: UsageImageTransferDst, preTransform: caps.currentTransform,
-    compositeAlpha: alpha, presentMode: PresentFifo, clipped: 1, oldSwapchain: old)
+    imageArrayLayers: 1, imageUsage: UsageImageTransferDst, preTransform: upright(caps),
+    compositeAlpha: alpha, presentMode: presentModeFor(frSurface), clipped: 1, oldSwapchain: old)
   if fr.createSwapchain(vk.dev, addr info, nil, addr frSwapchain) != 0:
     frSwapchain = old
     return frameFail("vkCreateSwapchainKHR failed")
@@ -1130,3 +1162,5 @@ proc vulkanFramesOff*() =
       frSwapchain = 0
       frSurface = 0
       frOn = false
+
+include vkgl

@@ -681,13 +681,18 @@ class RetroWeb {
     root.appendChild(c);
     // (0.99.1) the frame put by a worker of its own: the canvas an OffscreenCanvas there, its
     // WebGL 2 reading the program's memory -- shared, a build with threads -- the page's own thread
-    // only asking (`Retro.boot({ offscreen: true })`, `?offscreen=1`; not with the GPU renderer,
-    // which draws on the page's thread)
+    // only asking. Not with the GPU renderer, which draws on the page's thread. (0.99.2) Where it
+    // can be, always: `Retro.boot({ offscreen: false })` or `?offscreen=0` keeps it on the page.
     const env = this.rt.env || {};
     const gpuWanted = this.rt.opts.gpu === true || env.RETRO_GPU === "1" || env.RETRO_GPU === "gpu";
-    const offAsked = this.rt.opts.offscreen === true ||
-                     (typeof location !== "undefined" && /[?&]offscreen=1/.test(location.search));
-    if (offAsked && !gpuWanted && this.rt.opts.gl !== false && typeof c.transferControlToOffscreen === "function" &&
+    const search = typeof location !== "undefined" ? location.search : "";
+    const offAsked = this.rt.opts.offscreen !== false && !/[?&]offscreen=0/.test(search);
+    // (0.99.2) the frame put through WebGPU, on the page's thread: `Retro.boot({ webgpu: true })`,
+    // `?webgpu=1` (WebGL 2 where it has no adapter)
+    const gpuAsked = (this.rt.opts.webgpu === true || /[?&]webgpu=1/.test(search)) && !gpuWanted &&
+                     typeof navigator !== "undefined" && !!navigator.gpu;
+    if (gpuAsked) this.startGpuPresent(c);
+    if (offAsked && !gpuAsked && !gpuWanted && this.rt.opts.gl !== false && typeof c.transferControlToOffscreen === "function" &&
         this.rt.memory && typeof SharedArrayBuffer !== "undefined" && this.rt.memory.buffer instanceof SharedArrayBuffer) {
       try {
         const off = c.transferControlToOffscreen();
@@ -700,8 +705,8 @@ class RetroWeb {
     // the frame through WebGL 2 (the changed rows uploaded straight from
     // the program's memory, no copy in script); a 2D canvas where there is
     // none (or `Retro.boot({ gl: false })`)
-    if (!this.presenter && this.rt.opts.gl !== false) this.gl = this.startGl(c);
-    if (!this.presenter && !this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+    if (!this.presenter && !this.gp && this.rt.opts.gl !== false) this.gl = this.startGl(c);
+    if (!this.presenter && !this.gp && !this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
     c.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       this.glLost = true;
@@ -769,6 +774,50 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.texW = this.texH = 0;
     return gl;
+  }
+  startGpuPresent(c) {
+    // (0.99.2) WebGPU's device, asked for once: until it comes the frames go nowhere, then all of
+    // the frame is drawn again; with none, WebGL 2 (or a 2D canvas) as without it
+    const g = this.gp = { ready: false, dev: null, ctx: null, tex: null, w: 0, h: 0 };
+    const fallBack = () => {
+      if (this.gp !== g) return;
+      this.gp = null;
+      if (this.rt.opts.gl !== false) this.gl = this.startGl(c);
+      if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+      this.push({ kind: EV.resize, full: true });
+    };
+    navigator.gpu.requestAdapter().then((a) => (a ? a.requestDevice() : null)).then((dev) => {
+      if (!dev) { fallBack(); return; }
+      const ctx = c.getContext("webgpu");
+      // (the program's pixels are bytes B, G, R, x: bgra8unorm as they are; the canvas opaque)
+      ctx.configure({ device: dev, format: "bgra8unorm", alphaMode: "opaque",
+                      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+      g.dev = dev;
+      g.ctx = ctx;
+      g.ready = true;
+      dev.lost.then(() => { g.ready = false; });
+      this.push({ kind: EV.resize, full: true });
+    }).catch(fallBack);
+  }
+  presentGpu(px, stride, x, y, w, h, fullW, fullH) {
+    // (the changed rows written into the frame's texture straight from the program's memory, the
+    // texture copied into the canvas's)
+    const g = this.gp;
+    if (!g.ready) return;
+    if (!g.tex || g.w !== fullW || g.h !== fullH) {
+      if (g.tex) g.tex.destroy();
+      g.tex = g.dev.createTexture({ size: [fullW, fullH], format: "bgra8unorm",
+                                    usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+      g.w = fullW;
+      g.h = fullH;
+      x = 0; y = 0; w = fullW; h = fullH;               // (all of it, the first time)
+    }
+    g.dev.queue.writeTexture({ texture: g.tex, origin: [x, y] },
+                             new Uint8Array(this.rt.mem.buffer, px + (y * stride + x) * 4, ((h - 1) * stride + w) * 4),
+                             { bytesPerRow: stride * 4 }, [w, h]);
+    const enc = g.dev.createCommandEncoder();
+    enc.copyTextureToTexture({ texture: g.tex }, { texture: g.ctx.getCurrentTexture() }, [fullW, fullH]);
+    g.dev.queue.submit([enc.finish()]);
   }
   presentGl(px, stride, x, y, w, h, fullW, fullH) {
     const gl = this.gl;
@@ -2160,6 +2209,7 @@ registerProcessor("retro-sound", RetroSound);`;
           return;
         }
         if (fullW !== self.canvas.width || fullH !== self.canvas.height) return;
+        if (self.gp) { self.presentGpu(px, stride, x, y, w, h, fullW, fullH); return; }
         if (self.gl) { self.presentGl(px, stride, x, y, w, h, fullW, fullH); return; }
         if (!self.img || self.img.width !== w || self.img.height !== h) self.img = self.ctx2d.createImageData(w, h);
         // (the rect's bytes swapped to R, G, B, A by the program -- retro_rgba, SIMD --: copied

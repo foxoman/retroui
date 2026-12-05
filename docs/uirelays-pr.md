@@ -37,13 +37,74 @@ This adds two phone drivers (Android and iOS), pen input for the desktop drivers
 15. **iOS driver (UIKit).** Touch, the keyboard, hardware keys, the clipboard and CoreText text. It shares `surface_driver.nim` with Android.
 16. **README and doc/drivers.md:** the new relays, events and layout fields, and how to build for Android and iOS.
 
+## Later commits
+
+The branch went on after these, each commit again on its own (the merges of nim-lang/uirelays master left out):
+
+17. Frames an app draws itself, and files dropped on the window
+18. Files dragged out of the window, and Android's start for a background job
+19. KeySlash for x11 backend (#68)
+20. Figdraw driver: open one mask per clip change, not one per draw op (#69)
+21. Add precise wheel lines; figdraw driver: fix touchpad scrolling (#70)
+22. Partial frames, window frames, input and services fixes in the drivers
+23. Android: an app or a program run from a shell (Termux)
+24. X11 on Android (Termux:X11): the device's density
+25. X11 on Android (Termux:X11): the server started, the screen filled
+26. X11: x11EventHook, x11Display, x11Window, x11Wake for programs that share the connection; _NET_WM_PID and WM_CLIENT_MACHINE; Termux:X11 brought forward only without a window manager
+27. X11: cursors drawn in the classic shapes at the screen's scale (x11DrawnCursors, x11ClassicCursor, classicCursorArt), one of each kept
+28. Screen readers, input methods, the window's own pixels, X11 per-monitor scale
+29. Cocoa: weak stand-ins for the program's VoiceOver calls, so the backend builds on its own (tests/cocoargbatest.m)
+30. X11, winapi: the keyboard comes back when the window is clicked while a window put inside it (a web view) has it; winWindow
+31. UIKit: a view put inside the app's view (a web view) keeps the keys it was given until the app's view is touched
+32. Screen, input: more windows than the program's own
+33. Wayland: a driver that speaks the protocol itself
+34. Wayland: builds on the BSDs (their socket types)
+35. A browser page (web_driver, -d:wasm) and a screen with no windowing system (fb_driver: DRM/KMS or the framebuffer, evdev input; -d:kiosk, or taken on a console); no return after result in atspi, dbus and layout
+36. The system's calls in drivers: a window that asks for attention (X11's urgency, FlashWindowEx), a browser page's calls (rw_call), its places, the accessibility tree as ARIA in the page
+37. Web: the app's data folder made on demand, as on every system
+38. Drivers: no import left unused (Android, UIKit)
+39. Minimized windows: WindowHiddenEvent and WindowShownEvent (X11, WinAPI, macOS)
+40. MacOS: an event goes to the app again (sendOne called itself)
+41. Covered windows: hidden too (X11, macOS, Wayland)
+42. Android: NimMain runs once at a time in a process
+43. Android: a running app goes on in an activity made beside it
+44. X11: one frame where there were two
+45. SDL 2 and SDL 3: input methods drawn in the box, whole words typed; SDL 2 and GTK 4 wait without waking; std/unicode's strip left out
+46. IOS: UITextInput, the input method composing in the view; a node's underlined letter
+47. A value for result at once where a loop fills it (Nim 2.2 frees it otherwise not)
+48. Snap layouts over the maximize button of a frame the app draws
+49. Full screen, pictures on the clipboard, shortcuts of the whole desktop
+50. The Cocoa test links Carbon (the hot keys)
+51. Android: a folder for temporary files
+52. Wait sources: other sockets the X11 and Wayland drivers wait on
+53. Android: go on when the activity is made again
+54. EGL: OpenGL ES 3 off screen, a display others share, contextCurrentHere
+55. Web: OpenGL ES 2 on the canvas's WebGL 2, for a program that draws with the GPU
+56. GTK 4: the input method's preedit typed as GTK's header has it
+57. InterruptWaitEvent relay: wake a blocked waitEvent from any thread (#71)
+58. Android: dark status bar icons on light windows again
+59. Keyboards that fit each text field
+60. Android: touches and insets follow where the picture is in its window
+61. Android: a touch beside the picture is the window's frame's
+62. IOS: the links the app is opened with
+63. Wayland: a window brought to the front with a token; the window's place written at most twice a second
+64. Windows you see through, and windows kept above the others
+65. Android: the GPU kept when the picture moves; the web: a touch screen said
+66. A temporary folder of the user's own; the window's place written safely at the end
+67. Android: Back as Android 16 sends it, a camera's cutout, the mouse's pointer
+68. The web: a frame's colors put in the page's order by the WebAssembly
+69. Windows: its functions in the program's import table (winapi), not looked up by name
+70. Frames with the display (Android's Choreographer and frame rate, Windows' DWM, Wayland's frame callback), the device's heat, the system's memory warning, game controllers on Android
+71. Frames in step and without a copy: X11's Present, macOS' CVDisplayLink and bitmap, Android's window buffer lent; another thread may put the frame; the window's native handle; two fingers and the keys for a view under the app on Android
+72. Android's window for Vulkan; X11's refresh waited for asleep, not by polling every millisecond; ANGLE's EGL opened on any system's window (eglload's openAngle)
+
 ## Compatibility
 
 - **New enum values** in `KeyCode`, `EventKind`, `MouseButton` and `CursorKind`. A `case` over these enums with no `else` branch needs the new values.
 - **New fields** in `Event` and `ScreenLayout` default to zero or false. Drivers that do not set them behave as before.
 - **WinAPI:** Alt+key and F10 now come to the app as key events (Alt+F4 still closes the window). The window's client area is the size asked for; before, the title bar and borders were taken out of it.
 - **X11:** `drawRGBA` no longer hashes pixels (see commit 7).
-- `gpuRelays` and `systemRelays` are optional.
+- `gpuRelays` and `systemRelays` are optional, and so is every relay added later (`interruptWaitEvent`, `waitVblank`, `nativeWindow`, the surface's): a driver without one behaves as before.
 
 ## Testing
 

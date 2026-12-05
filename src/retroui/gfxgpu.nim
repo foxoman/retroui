@@ -153,7 +153,8 @@ void main() {
   vUv = aUv;
   vPos = aPos;
   vCol = aCol;
-  vMode = aMode;
+  vMode = floor(aMode * 255.0 + 0.5);   // (0.99.2: its bytes as 0..1, made whole again: Vulkan's
+                                        // devices need not take bytes as 0..255)
 }
 """
 
@@ -282,6 +283,8 @@ proc initAtlas(a: var Atlas; size, most: int; fmt: GLenum) =
   a.map.clear()
 
 var
+  partScissor: Rect
+    ## (the part of the frame `drawFrameParts` draws now, clipped to: none, the whole)
   frameTexs: seq[GLuint]
     ## (the blurs' and the masks' textures: kept to the next frame, which `gpuOverlay` may draw
     ## again)
@@ -289,9 +292,20 @@ var
   blurRead, texPx: seq[uint32]
   gpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[uint32]]]
 
+proc dropFilterState()
+
+proc forgetGpuBlurs() =
+  ## (the blurs made by shaders, whose texture is gone, forgotten: made again, the frame under
+  ## them drawn again)
+  var gone: seq[uint64]
+  for key, k in blurKept:
+    if k.tex == 0 and k.px.len == 0: gone.add key
+  for key in gone: blurKept.del key
+
 proc dropGpuState() =
   ## Everything made on the GPU forgotten (a lost context: it is gone).
   inc gpuEpochN
+  dropFilterState()
   prog = 0
   vbo = 0
   ibo = 0
@@ -301,6 +315,7 @@ proc dropGpuState() =
   tempTextures.setLen(0)
   frameTexs.setLen(0)
   for k in blurKept.mvalues: k.tex = 0
+  forgetGpuBlurs()
   gpuMasks.setLen(0)
   lastVerts.setLen(0)
   lastBatches.setLen(0)
@@ -359,6 +374,7 @@ proc trimGpuCaches() =
       var id = GLuint(k.tex)
       gl.deleteTextures(1, addr id)
       k.tex = 0
+  forgetGpuBlurs()
   for t in frameTexs:
     var id = t
     gl.deleteTextures(1, addr id)
@@ -439,7 +455,7 @@ proc flushDraw() =
       gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, st, cast[pointer](off))
       gl.vertexAttribPointer(1, 2, GL_FLOAT, 0, st, cast[pointer](off + 8))
       gl.vertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 16))
-      gl.vertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 0, st, cast[pointer](off + 20))
+      gl.vertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 20))
   pointAt(0)
   for i in 0'u32 .. 3'u32: gl.enableVertexAttribArray(i)
   gl.activeTexture(GL_TEXTURE0 + 2)
@@ -1297,9 +1313,14 @@ proc frameTexture(w, h: int; px: var seq[uint32]; filter: GLint): GLuint =
   result = newTexture(w, h, GL_RGBA, filter, addr px[0])
   frameTexs.add result
 
+proc glassReady(): bool
+proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool
+proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32)
+
 proc gpuBarrier(c: Cmd) =
   ## A blur, or a mask's end: what was drawn before it read back, and put back blurred or
-  ## where the mask's corners keep it (as `cpuBarrier`).
+  ## where the mask's corners keep it (as `cpuBarrier`). A blur with no lens on an opaque frame
+  ## is made and drawn by shaders where the GPU can (0.99.2): nothing read back.
   let s = max(1, pxScale)
   let d = intersect(devBox(c), rect(0, 0, fbW, fbH))
   if d.w <= 0 or d.h <= 0: return
@@ -1310,6 +1331,10 @@ proc gpuBarrier(c: Cmd) =
   of ckBlur:
     let src = blurSrc(d, c)
     let key = blurKey(c)
+    let shaders = not transparentFrame and glassReady()
+    if key notin blurKept and shaders and (c.flags and 0xFF) == 0:
+      var k = BlurKept(src: src, used: frameNo)
+      if glassMake(c, src, k): blurKept[key] = move k
     if key notin blurKept:
       # (what is under it changed: the frame is drawn whole, up to it -- read back)
       blurRead.setLen(0)
@@ -1322,6 +1347,10 @@ proc gpuBarrier(c: Cmd) =
       if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
       blurKept[key] = move k
     let k = addr blurKept[key]
+    if shaders:
+      glassDraw(c, k[], d, dr, rad)
+      return
+    if k.px.len == 0: return            # (made by shaders: not drawn without them)
     if k.tex == 0:
       texPx.setLen(k.px.len)
       for i in 0 ..< k.px.len: texPx[i] = k.px[i] or 0xFF000000'u32
@@ -1721,6 +1750,7 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
   gl.enable(GL_SCISSOR_TEST)
   for p in parts:
     gl.scissor(GLint(p.x), GLint(fbH - p.y - p.h), GLsizei(p.w), GLsizei(p.h))
+    partScissor = p
     gl.colorMask(1, 1, 1, 1)
     gl.clear(GL_COLOR_BUFFER_BIT)
     maskAlpha()
@@ -1728,6 +1758,7 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
       for i in 0 ..< layers[l].len:
         if intersects(cmdDev[l][i], p): gpuCmd(layers[l][i])
     flushDraw()
+  partScissor = Rect()
   gl.disable(GL_SCISSOR_TEST)
   for l in 0 ..< MaxLayers:
     for i in 0 ..< layers[l].len:
@@ -1977,9 +2008,27 @@ proc hasGpuDevice(): bool =
     false
   else: true
 
+var gpuRendererRelays*: proc (): GpuRelays {.nimcall.}
+  ## (0.99.2) Relays the GPU renderer tries before the driver's own when it starts -- Vulkan's
+  ## (`retroui/gpuframes`' `drawWithVulkan`); nil: the driver's alone.
+
+proc startWith(): bool
+
 proc startGpu(): bool =
-  ## OpenGL tried (once): the context, the functions, the program, a test.
+  ## The GPU tried (once): the renderer's own relays first when it has them (Vulkan), else, or
+  ## when they cannot, the driver's OpenGL.
   gpuTried = true
+  if gpuWanted == gmCpu: return false
+  if gpuRendererRelays != nil:
+    let driver = gpuRelays
+    gpuRelays = gpuRendererRelays()
+    if startWith(): return true
+    gpuRelays = driver
+    gpuTried = true
+  startWith()
+
+proc startWith(): bool =
+  ## (the context, the functions, the program, a test -- through `gpuRelays`)
   if gpuWanted == gmCpu or gpuRelays.startGpu == nil or gpuRelays.gpuProc == nil: return false
   let forced = getEnv("RETRO_GPU").toLowerAscii in ["1", "gpu"]
   if gpuWanted == gmAuto and not forced and not hasGpuDevice():
@@ -2090,9 +2139,9 @@ proc gpuHasImage*(key: uint64): bool =
 # is too big for its textures: nil, the CPU does it.
 
 var
-  fxProgs: array[3, GLuint]
+  fxProgs: array[6, GLuint]
   fxVbo: GLuint
-  fxFailed: array[3, bool]
+  fxFailed: array[6, bool]
 
 const FxVertex = """
 attribute vec2 aPos;
@@ -2198,6 +2247,107 @@ void main() {
 }
 """
 
+# (frosted glass, 0.99.2: the blur `shrinkBlur` makes on the CPU, made by the GPU with no frame
+# read back -- each small pixel the average of its square, three box passes each way -- and
+# drawn as `cpuBarrier` draws it, its corners and tint too: whole levels summed and divided as
+# the CPU's integers are, so the two draw the same pixels)
+const FxDown = """
+uniform sampler2D uTex;
+uniform vec2 uSrc;
+uniform float uF;
+uniform float uSh;
+void main() {
+  float i = floor(gl_FragCoord.x);
+  float j = uSh - 1.0 - floor(gl_FragCoord.y);
+  float x0 = i * uF;
+  float x1 = min(uSrc.x, x0 + uF);
+  float y0 = j * uF;
+  float y1 = min(uSrc.y, y0 + uF);
+  vec3 acc = vec3(0.0);
+  for (int b = 0; b < 16; b++) {
+    float y = y0 + float(b);
+    if (y >= y1) break;
+    float ty = (uSrc.y - y - 0.5) / uSrc.y;
+    for (int a = 0; a < 16; a++) {
+      float x = x0 + float(a);
+      if (x >= x1) break;
+      acc += floor(texture2D(uTex, vec2((x + 0.5) / uSrc.x, ty)).rgb * 255.0 + 0.5);
+    }
+  }
+  gl_FragColor = vec4(floor((acc + 0.5) / ((x1 - x0) * (y1 - y0))) / 255.0, 1.0);
+}
+"""
+
+const FxBox = """
+uniform sampler2D uTex;
+uniform vec2 uSize;
+uniform vec2 uDir;
+uniform float uHs;
+void main() {
+  vec2 p = floor(gl_FragCoord.xy);
+  vec3 acc = vec3(0.0);
+  for (int k = 0; k < 129; k++) {
+    float o = float(k) - uHs;
+    if (o > uHs) break;
+    vec2 q = clamp(p + uDir * o, vec2(0.0), uSize - 1.0);
+    acc += floor(texture2D(uTex, (q + 0.5) / uSize).rgb * 255.0 + 0.5);
+  }
+  gl_FragColor = vec4(floor((acc + 0.5) / (2.0 * uHs + 1.0)) / 255.0, 1.0);
+}
+"""
+
+const FxGlass = """
+uniform sampler2D uTex;
+uniform vec2 uSmall;
+uniform vec4 uSrc;
+uniform vec4 uTint;
+uniform vec4 uRect;
+uniform vec2 uRad;
+uniform float uKit;
+vec3 px(float i, float j) {
+  if (uKit > 0.5) return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (j + 0.5) / uSmall.y)).bgr * 255.0 + 0.5);
+  return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (uSmall.y - j - 0.5) / uSmall.y)).rgb * 255.0 + 0.5);
+}
+vec2 at(float k, float n) {
+  float u = floor(((2.0 * k + 1.0) * 128.0 + 0.5) / uSrc.z) - 128.0;
+  if (u <= 0.0) return vec2(0.0);
+  float i0 = floor(u / 256.0);
+  return vec2(min(i0, n - 1.0), u - i0 * 256.0);
+}
+vec3 mixp(vec3 a, vec3 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
+float cover(vec2 p) {
+  float r = uRad.x;
+  if (r < 0.5) return 256.0;
+  float l = uRect.x + r;
+  float rr = uRect.x + uRect.z - r;
+  float t = uRect.y + r;
+  float b = uRect.y + uRect.w - r;
+  if (p.x >= l && p.x <= rr) return 256.0;
+  if (p.y >= t && p.y <= b) return 256.0;
+  vec2 d = p - vec2(p.x < l ? l : rr, p.y < t ? t : b);
+  float e;
+  if (uRad.y > 0.5) {
+    vec2 a = abs(d) / max(r, 0.001);
+    e = r * sqrt(sqrt(a.x * a.x * a.x * a.x + a.y * a.y * a.y * a.y));
+  } else e = length(d);
+  return clamp(floor((r - e + 0.5) * 256.0), 0.0, 256.0);
+}
+void main() {
+  float x = floor(gl_FragCoord.x);
+  float y = uSrc.w - 1.0 - floor(gl_FragCoord.y);
+  vec2 ax = at(x - uSrc.x, uSmall.x);
+  vec2 ay = at(y - uSrc.y, uSmall.y);
+  float i1 = min(ax.x + 1.0, uSmall.x - 1.0);
+  float j1 = min(ay.x + 1.0, uSmall.y - 1.0);
+  vec3 c = mixp(mixp(px(ax.x, ay.x), px(i1, ay.x), ax.y), mixp(px(ax.x, j1), px(i1, j1), ax.y), ay.y);
+  if (uTint.a > 0.0) {
+    vec3 v = uTint.rgb * uTint.a + c * (255.0 - uTint.a) + 128.0;
+    c = floor((v + floor(v / 256.0)) / 256.0);
+  }
+  gl_FragColor = vec4(c / 255.0, cover(vec2(x + 0.5, y + 0.5)) / 256.0);
+}
+"""
+
 proc gpuFiltersReady*(): bool =
   ## Filters can be worked out on the GPU now (frames drawn with it, on
   ## this thread, the driver able to draw into a texture).
@@ -2208,8 +2358,9 @@ proc gpuFiltersReady*(): bool =
 
 proc fxProgram(k: int): GLuint =
   if fxProgs[k] != 0 or fxFailed[k]: return fxProgs[k]
-  # (the warp's coordinates want 32-bit floats: without them, the CPU)
-  let (vs, fs) = compilePair(FxVertex, if k == 0: FxBlur elif k == 1: FxLut else: FxWarp, needHigh = k == 2)
+  # (the warp's coordinates, and frosted glass's sums of whole levels, want 32-bit floats:
+  # without them, the CPU)
+  let (vs, fs) = compilePair(FxVertex, [FxBlur, FxLut, FxWarp, FxDown, FxBox, FxGlass][k], needHigh = k >= 2)
   if vs == 0 or fs == 0:
     fxFailed[k] = true
     return 0
@@ -2233,6 +2384,13 @@ proc maxTexture(): int =
   var v: GLint
   gl.getIntegerv(GL_MAX_TEXTURE_SIZE, addr v)
   int(v)
+
+proc scissorBack() =
+  ## (the part of the frame being drawn clipped to again, after a filter's passes: `partScissor`)
+  if partScissor.w > 0:
+    gl.enable(GL_SCISSOR_TEST)
+    gl.scissor(GLint(partScissor.x), GLint(fbH - partScissor.y - partScissor.h), GLsizei(partScissor.w),
+               GLsizei(partScissor.h))
 
 template withFx(w, h: int; body: untyped) =
   ## (the GPU's state kept, a quad over `w` x `h`, put back after `body`)
@@ -2258,6 +2416,7 @@ template withFx(w, h: int; body: untyped) =
     gl.enable(GL_BLEND)
     gl.viewport(0, 0, GLsizei(fbW), GLsizei(fbH))
     gl.activeTexture(GL_TEXTURE0)
+    scissorBack()
 
 proc fxTarget(tex: GLuint): GLuint =
   gl.genFramebuffers(1, addr result)
@@ -2266,6 +2425,114 @@ proc fxTarget(tex: GLuint): GLuint =
   if gl.checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE:
     gl.deleteFramebuffers(1, addr result)
     result = 0
+
+proc glassReady(): bool =
+  ## (frosted glass made and drawn by shaders: the driver can copy the frame into a texture and
+  ## draw into one, the programs compiled)
+  gpuFiltersReady() and gl.copyTexSubImage2D != nil and fxProgram(3) != 0 and fxProgram(4) != 0 and
+    fxProgram(5) != 0
+
+proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
+  ## (the blur under frosted glass made on the GPU as `shrinkBlur` makes it on the CPU: the frame
+  ## under it copied into a texture, made `f` times smaller, three box passes each way -- into
+  ## `k.tex`, nothing read back; false when it cannot be)
+  let rd = blurReach(c)
+  let f = clamp(rd div 4, 1, 16)
+  let sw = max(1, (src.w + f - 1) div f)
+  let sh = max(1, (src.h + f - 1) div f)
+  let hs = max(1, (rd - f + (3 * f) div 2) div (3 * f))
+  if hs > 64 or src.w > maxTex or src.h > maxTex: return false
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  var texA = newTexture(src.w, src.h, GL_RGBA, GL_NEAREST)
+  gl.copyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GLint(src.x), GLint(fbH - src.y - src.h), GLsizei(src.w),
+                       GLsizei(src.h))
+  var texB = newTexture(sw, sh, GL_RGBA, GL_NEAREST)
+  var texC = newTexture(sw, sh, GL_RGBA, GL_NEAREST)
+  var fbB, fbC: GLuint
+  withFx(sw, sh):
+    fbB = fxTarget(texB)
+    fbC = fxTarget(texC)
+    if fbB != 0 and fbC != 0:
+      let pd = fxProgram(3)
+      gl.useProgram(pd)
+      gl.uniform1i(gl.getUniformLocation(pd, "uTex"), 3)
+      gl.uniform2f(gl.getUniformLocation(pd, "uSrc"), GLf32(src.w), GLf32(src.h))
+      gl.uniform1f(gl.getUniformLocation(pd, "uF"), GLf32(f))
+      gl.uniform1f(gl.getUniformLocation(pd, "uSh"), GLf32(sh))
+      gl.bindFramebuffer(GL_FRAMEBUFFER, fbB)
+      gl.bindTexture(GL_TEXTURE_2D, texA)
+      gl.drawArrays(GL_TRIANGLES, 0, 6)
+      let pb = fxProgram(4)
+      gl.useProgram(pb)
+      gl.uniform1i(gl.getUniformLocation(pb, "uTex"), 3)
+      gl.uniform2f(gl.getUniformLocation(pb, "uSize"), GLf32(sw), GLf32(sh))
+      gl.uniform1f(gl.getUniformLocation(pb, "uHs"), GLf32(hs))
+      let dir = gl.getUniformLocation(pb, "uDir")
+      for pass in 0 ..< 3:
+        gl.bindFramebuffer(GL_FRAMEBUFFER, fbC)
+        gl.bindTexture(GL_TEXTURE_2D, texB)
+        gl.uniform2f(dir, 1, 0)
+        gl.drawArrays(GL_TRIANGLES, 0, 6)
+        gl.bindFramebuffer(GL_FRAMEBUFFER, fbB)
+        gl.bindTexture(GL_TEXTURE_2D, texC)
+        gl.uniform2f(dir, 0, 1)
+        gl.drawArrays(GL_TRIANGLES, 0, 6)
+      gl.bindTexture(GL_TEXTURE_2D, 0)
+      result = gl.getError() == GL_NO_ERROR
+  for fb in [fbB, fbC]:
+    if fb != 0:
+      var id = fb
+      gl.deleteFramebuffers(1, addr id)
+  for t in [texA, texC]:
+    var id = t
+    gl.deleteTextures(1, addr id)
+  if result:
+    k.tex = uint32(texB)
+    k.f = f
+    k.sw = sw
+    k.sh = sh
+    k.src = src
+  else:
+    gl.deleteTextures(1, addr texB)
+
+proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
+  ## (a frosted glass's blur drawn at device rectangle `d` -- of `dr`, its corners rounded `rad`
+  ## -- by a shader as `cpuBarrier` draws it: each pixel between the four small ones round it,
+  ## the tint over it, the corners' edges smooth)
+  if k.tex == 0:
+    if k.px.len == 0: return
+    texPx.setLen(k.px.len)
+    for i in 0 ..< k.px.len: texPx[i] = k.px[i] or 0xFF000000'u32
+    gl.activeTexture(GL_TEXTURE0 + 3)
+    gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
+    k.tex = uint32(newTexture(k.sw, k.sh, GL_RGBA, GL_NEAREST, addr texPx[0]))
+  let x0 = GLf32(d.x) / GLf32(fbW) * 2 - 1
+  let x1 = GLf32(d.x + d.w) / GLf32(fbW) * 2 - 1
+  let y0 = 1 - GLf32(d.y) / GLf32(fbH) * 2
+  let y1 = 1 - GLf32(d.y + d.h) / GLf32(fbH) * 2
+  var v = [x0, y1, x1, y1, x0, y0, x0, y0, x1, y1, x1, y0]
+  let p = fxProgram(5)
+  withFx(fbW, fbH):
+    gl.bufferData(GL_ARRAY_BUFFER, sizeof(v), addr v[0], GL_STREAM_DRAW)
+    gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, 8, nil)
+    gl.enable(GL_BLEND)
+    blendOver()
+    maskAlpha()
+    scissorBack()
+    gl.useProgram(p)
+    gl.uniform1i(gl.getUniformLocation(p, "uTex"), 3)
+    gl.uniform2f(gl.getUniformLocation(p, "uSmall"), GLf32(k.sw), GLf32(k.sh))
+    gl.uniform4f(gl.getUniformLocation(p, "uSrc"), GLf32(k.src.x), GLf32(k.src.y), GLf32(k.f), GLf32(fbH))
+    gl.uniform4f(gl.getUniformLocation(p, "uTint"), GLf32((c.color shr 16) and 255),
+                 GLf32((c.color shr 8) and 255), GLf32(c.color and 255), GLf32(c.color shr 24))
+    gl.uniform4f(gl.getUniformLocation(p, "uRect"), GLf32(dr.x), GLf32(dr.y), GLf32(dr.w), GLf32(dr.h))
+    gl.uniform2f(gl.getUniformLocation(p, "uRad"), GLf32(if rad >= 0.5: rad else: 0),
+                 GLf32(ord((c.flags and BlurSquircle) != 0)))
+    gl.uniform1f(gl.getUniformLocation(p, "uKit"), GLf32(ord(k.px.len > 0)))
+    gl.activeTexture(GL_TEXTURE0 + 3)
+    gl.bindTexture(GL_TEXTURE_2D, GLuint(k.tex))
+    gl.drawArrays(GL_TRIANGLES, 0, 6)
+    gl.bindTexture(GL_TEXTURE_2D, 0)
 
 proc gpuSeparable(px: openArray[uint32]; w, h: int; wts: array[64, GLf32]; r: int): seq[uint32] =
   ## (a blur by a kernel the same both ways and on both sides -- `wts[0]` the middle, `wts[i]`
@@ -2487,6 +2754,16 @@ var
   inkProg: GLuint
   inkFailed: bool
   inkVbo: GLuint
+
+proc dropFilterState() =
+  ## (0.99.2: the filters' and the ink's programs forgotten with the context they were made in --
+  ## a lost one, or another API's: they were kept, and drew nothing on the new)
+  for p in fxProgs.mitems: p = 0
+  for f in fxFailed.mitems: f = false
+  fxVbo = 0
+  inkProg = 0
+  inkFailed = false
+  inkVbo = 0
 
 proc inkProgram(): GLuint =
   if inkProg != 0 or inkFailed: return inkProg

@@ -1,6 +1,8 @@
 ## EGL, loaded at run time (libEGL.so.1): an OpenGL ES 2 context on an X11
 ## window, or off screen (a pbuffer, for tests). Nothing is linked: a
-## machine without EGL simply has no GPU drawing.
+## machine without EGL simply has no GPU drawing. `openAngle` (0.99.2): ANGLE's
+## EGL, from the files an app names, on a window of any system (an HWND, a
+## Core Animation layer, an X11 window), drawn by Direct3D 11, Metal...
 
 import std/dynlib
 import target
@@ -34,6 +36,11 @@ const
   EGL_PLATFORM_SURFACELESS_MESA = 0x31DD'u32
   EGL_EXTENSIONS = 0x3055'i32
   EGL_BUFFER_AGE_EXT = 0x313D'i32
+  EGL_PLATFORM_ANGLE_ANGLE = 0x3202'u32
+  EGL_PLATFORM_ANGLE_TYPE_ANGLE = 0x3203'i32
+  EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE* = 0x3206'i32  ## `openAngle`: ANGLE's choice
+  EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE* = 0x3208'i32    ## `openAngle`: Direct3D 11 (Windows)
+  EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE* = 0x3489'i32    ## `openAngle`: Metal (macOS)
   EGL_SUCCESS* = 0x3000'i32       ## `eglGetError`: no error
   EGL_CONTEXT_LOST* = 0x300E'i32  ## `eglGetError`: the context is gone (power event); make it again
 
@@ -79,17 +86,24 @@ type
                           n: EGLint): EGLBoolean {.cdecl, gcsafe.}
       ## eglSwapBuffersWithDamageKHR (or EXT): nil without the extension
     hasAge: bool           ## EGL_EXT_buffer_age: the back buffer's age can be asked
+    gles: LibHandle        ## (`openAngle`: its libGLESv2, where the GL functions are)
 
 var glesLib: LibHandle
 
 var current*: Egl
   ## The context the GPU renderer draws with (one window).
 
-proc loadEgl(e: var Egl): bool =
-  e.lib = loadLib("libEGL.so.1")
-  # (in Termux "libEGL.so" is Android's own, which knows no X11 windows: a
-  # Mesa one, "libEGL.so.1", or none)
-  if e.lib == nil and not androidShell: e.lib = loadLib("libEGL.so")
+proc loadEgl(e: var Egl; files: openArray[string] = []): bool =
+  ## (`files`: where the library may be, the first found taken; else the system's)
+  if files.len > 0:
+    for f in files:
+      e.lib = loadLib(f)
+      if e.lib != nil: break
+  else:
+    e.lib = loadLib("libEGL.so.1")
+    # (in Termux "libEGL.so" is Android's own, which knows no X11 windows: a
+    # Mesa one, "libEGL.so.1", or none)
+    if e.lib == nil and not androidShell: e.lib = loadLib("libEGL.so")
   if e.lib == nil: return false
   template sym(field: untyped; name: string) =
     e.field = cast[typeof(e.field)](symAddr(e.lib, name))
@@ -221,6 +235,45 @@ proc openOffscreen*(e: var Egl; w, h: int; version = 2): bool =
   e.ok = true
   true
 
+proc openAngle*(e: var Egl; eglFiles, glesFiles: openArray[string]; backend: EGLint;
+                nativeDisplay, window: pointer): bool =
+  ## ANGLE's EGL -- its libEGL the first of `eglFiles` there, its libGLESv2 of `glesFiles` --
+  ## drawing on `window` (an HWND; a CALayer; an X11 window, `nativeDisplay` its Display) by
+  ## `backend` (`EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE`...): an OpenGL ES 3 context, else 2.
+  if not loadEgl(e, eglFiles): return false
+  for f in glesFiles:
+    e.gles = loadLib(f)
+    if e.gles != nil: break
+  if e.getPlatformDisplay != nil:
+    var attrs = [EGL_PLATFORM_ANGLE_TYPE_ANGLE, backend, EGL_NONE]
+    e.dpy = e.getPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nativeDisplay, addr attrs[0])
+  # (an EGL that is not ANGLE's: its own display -- RETRO_ANGLE_DIR pointed at another, to try)
+  if e.dpy == nil: e.dpy = e.getDisplay(nativeDisplay)
+  if e.dpy == nil: return false
+  var ma, mi: EGLint
+  if e.initialize(e.dpy, addr ma, addr mi) == 0:
+    e.dpy = nil
+    return false
+  if not ((e.pickConfig(EGL_WINDOW_BIT, 0, 3) and e.makeContext(3)) or
+          (e.pickConfig(EGL_WINDOW_BIT, 0, 2) and e.makeContext(2))):
+    e.close()
+    return false
+  e.surf = e.createWindowSurface(e.dpy, e.cfg, window, nil)
+  if e.surf == nil or e.makeCurrent(e.dpy, e.surf, e.surf, e.ctx) == 0:
+    e.close()
+    return false
+  discard e.swapInterval(e.dpy, 1)
+  e.findDamageCalls()
+  e.ok = true
+  true
+
+proc surfaceHeight*(e: Egl): int =
+  ## The surface's height in pixels (0 when it cannot be asked).
+  if not e.ok: return 0
+  var v: EGLint
+  if e.querySurface(e.dpy, e.surf, EGL_HEIGHT, addr v) == 0: return 0
+  int(v)
+
 var currentLib: LibHandle
 
 proc contextCurrentHere*(): bool =
@@ -236,6 +289,7 @@ proc contextCurrentHere*(): bool =
 proc glProc*(e: Egl; name: cstring): pointer =
   ## A GL function: from EGL, else from the GL ES library itself.
   result = e.getProcAddress(name)
+  if result == nil and e.gles != nil: result = symAddr(e.gles, name)
   if result == nil:
     if glesLib == nil:
       glesLib = loadLib("libGLESv2.so.2")

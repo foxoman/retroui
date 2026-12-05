@@ -2882,7 +2882,7 @@ proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tup
              else: 0'f32
   let ml = max(xa, int(ceil(g.x0 + side)))
   let mr = min(xb, int(floor(g.x1 - side)))
-  let corner = g.rad > 0 and not g.smooth and not g.soft and (cy < g.y0 + g.rad or cy > g.y1 - g.rad) and
+  let corner = g.rad > 0 and not g.soft and (cy < g.y0 + g.rad or cy > g.y1 - g.rad) and
                (not g.frame or g.irad > 0)
   if corner and (g.frame or ml >= mr):
     # (a corner's row of a frame, or of a shape as narrow as its corners: each pixel by its
@@ -2890,8 +2890,11 @@ proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tup
     # known without measuring; near them measured, the same coverage as `roundAt`'s)
     let ky = if cy < g.y0 + g.rad: g.y0 + g.rad else: g.y1 - g.rad
     let dy2 = (cy - ky) * (cy - ky)
+    # (0.99.2: a squircle's -- the glass look's frames -- the same way, by its own reach:
+    # |x|^4 + |y|^4 = r^4)
     template reach(r: float32): float32 =
-      (let q = r * r - dy2; if q > 0: sqrt(q) else: -1'f32)
+      (if g.smooth: (let q = r * r * r * r - dy2 * dy2; if q > 0: sqrt(sqrt(q)) else: -1'f32)
+       else: (let q = r * r - dy2; if q > 0: sqrt(q) else: -1'f32))
     let e = reach(g.rad + 0.5)
     let c = reach(g.rad - 0.5)
     let b = if g.frame: reach(g.irad + 0.5) else: 1e9'f32
@@ -3067,8 +3070,21 @@ proc rasterRound(c: Cmd; clip: Rect) =
   var al = c.color shr 24
   let xa = clip.x
   let xb = clip.x + clip.w
-  if roundBuf.len < clip.w: roundBuf.setLen(clip.w)
+  if roundBuf.len < 2 * clip.w: roundBuf.setLen(2 * clip.w)
   let buf = cast[ptr UncheckedArray[uint8]](addr roundBuf[0])
+  # (0.99.2: its rows between the corners -- a frame's, its hole's too; a soft one's, a shadow's,
+  # those away from its top and foot -- are all the same, each pixel's coverage by how far
+  # across it is alone: worked out for the first of them, copied to the others)
+  let sameBuf = cast[ptr UncheckedArray[uint8]](addr roundBuf[clip.w])
+  var sameRow: tuple[made: bool; a, b: int; mid: uint8]
+  var sameReach = -1e9'f32
+  let hy = (g.y1 - g.y0) / 2
+  if g.soft:
+    let hx = (g.x1 - g.x0) / 2
+    let ml = max(xa, int(ceil(g.x0 + g.side)))
+    let mr = min(xb, int(floor(g.x1 - g.side)))
+    template across(x: int): float32 = abs(float32(x) + 0.5 - (g.x0 + hx)) - (hx - g.rad)
+    if mr > ml: sameReach = min(across(ml), across(mr - 1))
   for y in clip.y ..< clip.y + clip.h:
     let col = if (c.flags and PathShaded) != 0: c.shadeAt(y) else: c.color and 0xFFFFFF'u32
     if fade:
@@ -3076,7 +3092,21 @@ proc rasterRound(c: Cmd; clip: Rect) =
       let a = c.fadeAt(y)
       if a == 0: continue
       al = if a == 255: 0'u32 else: a
-    let (a, b, mid0) = g.roundRow(y, xa, xb, buf)
+    var a, b: int
+    var mid0: uint8
+    let cy = float32(y) + 0.5
+    let same = if g.soft: abs(cy - (g.y0 + hy)) - (hy - g.rad) <= sameReach
+               else: cy >= g.y0 + g.rad and cy <= g.y1 - g.rad and float32(y) >= g.y0 and float32(y + 1) <= g.y1 and
+                     (not g.frame or (cy >= g.iy0 + g.irad and cy <= g.iy1 - g.irad and float32(y) >= g.iy0 and
+                                      float32(y + 1) <= g.iy1))
+    if same:
+      if not sameRow.made:
+        let (a1, b1, m1) = g.roundRow(y, xa, xb, sameBuf)
+        sameRow = (true, a1, b1, m1)
+      (a, b, mid0) = (sameRow.a, sameRow.b, sameRow.mid)
+      if a > xa: copyMem(buf, sameBuf, a - xa)
+      if xb > b: copyMem(addr buf[b - xa], addr sameBuf[b - xa], xb - b)
+    else: (a, b, mid0) = g.roundRow(y, xa, xb, buf)
     if al != 0:
       for x in xa ..< a: buf[x - xa] = uint8(uint32(buf[x - xa]) * al div 255)
       for x in b ..< xb: buf[x - xa] = uint8(uint32(buf[x - xa]) * al div 255)
@@ -4048,8 +4078,8 @@ proc cpuBarrier(c: Cmd; d: Rect) =
     let src = blurSrc(d, c)
     if d.w <= 0 or d.h <= 0 or src.w <= 0 or src.h <= 0: return
     let key = blurKey(c)
-    if key notin blurKept:
-      # (what is under it changed: all it reads was drawn again, up to it)
+    if key notin blurKept or blurKept[key].px.len == 0:
+      # (what is under it changed: all it reads was drawn again, up to it; or the GPU made it)
       var k = BlurKept(src: src, used: frameNo)
       shrinkBlur(fbMem, fbW, src, blurReach(c), k)
       if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
@@ -4681,7 +4711,8 @@ proc present*(devW, devH: int; force: bool): bool =
   if gpuRetryIn > 0:
     dec gpuRetryIn
     if gpuRetryIn == 0: gpuTried = false
-  if not drawingExtra and not gpuTried and gpuWanted != gmCpu and gpuRelays.startGpu != nil:
+  if not drawingExtra and not gpuTried and gpuWanted != gmCpu and
+     (gpuRelays.startGpu != nil or gpuRendererRelays != nil):
     if startGpu():
       fb = @[]
       fbMem = nil

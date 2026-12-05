@@ -254,6 +254,8 @@ type
       ## `glDeleteSync`
     invalidateFramebuffer*: proc (target: GLenum; n: GLsizei; attachments: ptr GLenum) {.cdecl, gcsafe.}
       ## `glInvalidateFramebuffer` (OpenGL ES 3, 0.99.1)
+    copyTexSubImage2D*: proc (target: GLenum; level, xoff, yoff, x, y: GLint; w, h: GLsizei) {.cdecl, gcsafe.}
+      ## `glCopyTexSubImage2D` (0.99.2: frosted glass blurred without reading the frame back)
 
 proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.}; es: bool): bool =
   ## Every function from `getProc` (the driver's) into `t`; `es`: the driver
@@ -340,5 +342,6 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   opt(clientWaitSync, "glClientWaitSync")
   opt(deleteSync, "glDeleteSync")
   opt(invalidateFramebuffer, "glInvalidateFramebuffer")
+  opt(copyTexSubImage2D, "glCopyTexSubImage2D")
   t.ok = not missing
   t.ok

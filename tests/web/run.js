@@ -9,8 +9,12 @@ const { chromium } = require("playwright");
   const url = process.argv[2] || "http://localhost:8766/";
   const scale = +(process.argv[3] || 1);
   // (a camera and a microphone of Chromium's own: a moving picture, a tone)
+  // (?webgpu=1, 0.99.2: Chromium with WebGPU on -- the GPU's, or SwiftShader's)
+  const webgpu = /[?&]webgpu=1/.test(url);
   const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream",
-                                                 "--use-fake-ui-for-media-stream"] });
+                                                 "--use-fake-ui-for-media-stream"].concat(webgpu ?
+    ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader",
+     "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist"] : []) });
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: scale,
     acceptDownloads: true, permissions: ["geolocation", "notifications", "camera", "microphone"],
     geolocation: { latitude: 23.588, longitude: 58.3829, accuracy: 20 } });
@@ -121,7 +125,7 @@ const { chromium } = require("playwright");
     const done = await waitFor("DONE", 40000);
     failures += +done.split(" ")[1];
     // the canvas: the frame the app drew, pixel for pixel
-    const diff = await page.evaluate(async () => {
+    const diff = await page.evaluate(async (webgpu) => {
       const rt = document.getElementById("retro").retro;
       const n = rt.fs.nodes.get("/tmp/drawn.png");
       if (!n) return "no frame";
@@ -135,13 +139,34 @@ const { chromium } = require("playwright");
       const shownCanvas = document.querySelector("#retro canvas");
       if (shownCanvas.width !== c.width || shownCanvas.height !== c.height)
         return "sizes: " + shownCanvas.width + "x" + shownCanvas.height + " and " + c.width + "x" + c.height;
-      // (the page's canvas is WebGL's or a 2D one: read through a copy)
-      const copy = document.createElement("canvas");
-      copy.width = c.width;
-      copy.height = c.height;
-      const cx = copy.getContext("2d");
-      cx.drawImage(shownCanvas, 0, 0);
-      const shown = cx.getImageData(0, 0, c.width, c.height).data;
+      let shown;
+      if (webgpu) {
+        // (a WebGPU canvas keeps no frame to be read once shown: the texture copied into it, read
+        // back -- bytes B, G, R, x)
+        const g = rt.driver.gp;
+        if (!g || !g.tex) return "no WebGPU frame";
+        const bpr = Math.ceil(g.w * 4 / 256) * 256;
+        const buf = g.dev.createBuffer({ size: bpr * g.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const enc = g.dev.createCommandEncoder();
+        enc.copyTextureToBuffer({ texture: g.tex }, { buffer: buf, bytesPerRow: bpr }, [g.w, g.h]);
+        g.dev.queue.submit([enc.finish()]);
+        await buf.mapAsync(GPUMapMode.READ);
+        const m = new Uint8Array(buf.getMappedRange());
+        shown = new Uint8Array(c.width * c.height * 4);
+        for (let y = 0; y < c.height; y++)
+          for (let x = 0; x < c.width; x++) {
+            const s = y * bpr + x * 4, o = (y * c.width + x) * 4;
+            shown[o] = m[s + 2]; shown[o + 1] = m[s + 1]; shown[o + 2] = m[s]; shown[o + 3] = 255;
+          }
+      } else {
+        // (the page's canvas is WebGL's or a 2D one: read through a copy)
+        const copy = document.createElement("canvas");
+        copy.width = c.width;
+        copy.height = c.height;
+        const cx = copy.getContext("2d");
+        cx.drawImage(shownCanvas, 0, 0);
+        shown = cx.getImageData(0, 0, c.width, c.height).data;
+      }
       let d = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
       for (let i = 0; i < drawn.length; i += 4)
         if (drawn[i] !== shown[i] || drawn[i + 1] !== shown[i + 1] || drawn[i + 2] !== shown[i + 2]) {
@@ -150,14 +175,23 @@ const { chromium } = require("playwright");
           x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py);
         }
       return d === 0 ? 0 : d + " pixels, in " + x0 + "," + y0 + " .. " + x1 + "," + y1;
-    });
+    }, webgpu);
     if (diff === 0) console.log("PASS the canvas shows the frame the app drew");
     else { console.log("FAIL the canvas and the frame differ: " + diff); failures++; }
-    if (/[?&]offscreen=1/.test(url)) {
-      // (0.99.1) asked for: the frame put by a worker of its own, through an OffscreenCanvas
+    if (process.argv[4] === "threads" && !/[?&]offscreen=0/.test(url)) {
+      // (0.99.1; 0.99.2 by default where there are threads) the frame put by a worker of its own,
+      // through an OffscreenCanvas
       const off = await page.evaluate(() => !!document.getElementById("retro").retro.driver.presenter);
       if (off) console.log("PASS the frame put by a worker of its own (OffscreenCanvas)");
-      else { console.log("FAIL no OffscreenCanvas worker, though asked for"); failures++; }
+      else { console.log("FAIL no OffscreenCanvas worker"); failures++; }
+    }
+    if (webgpu) {
+      const on = await page.evaluate(() => {
+        const g = document.getElementById("retro").retro.driver.gp;
+        return g ? (g.ready ? "on" : "not ready") : "none";
+      });
+      if (on === "on") console.log("PASS the frame put through WebGPU");
+      else { console.log("FAIL WebGPU not used: " + on); failures++; }
     }
     // a file written stays after a reload (IndexedDB)
     await page.waitForTimeout(800);

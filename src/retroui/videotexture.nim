@@ -1,0 +1,240 @@
+## A video drawn by the kit from the GPU (0.99.2, Android): the system's player decodes it into
+## an OpenGL ES texture (a SurfaceTexture on it), and the kit draws its pictures as any picture of
+## its own -- under glass that blurs it, in rounded corners, scaled, under the app's menus --
+## with no copy through the CPU. Only while frames are drawn with the GPU (`drawnWithGpu`); else
+## (and off Android) `drawVideoTexture` is false and `videoView` is the way.
+##
+## .. code-block:: nim
+##   import retroui, retroui/videotexture
+##   app "Film", 640, 400:
+##     let r = rect(20, 20, 600, 340)
+##     if not drawVideoTexture("intro", "/sdcard/Movies/intro.mp4", r):
+##       discard videoView("/sdcard/Movies/intro.mp4")
+##     backdropBlur(rect(40, 300, 200, 40), 16, color(255, 255, 255, 90), 12)  # glass over it
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+import std/[hashes, tables]
+import gfx, glapi, core
+import uirelays/[services, target]
+when androidApp: import std/strutils
+
+type
+  TexVideo = object
+    path: string
+    epoch: int               # (the GPU's when its textures were made; another: made again)
+    oes, tex, fbo, vbo: GLuint
+    w, h, ver: int
+    playing, ended: bool
+    pos, dur, polledAt: int
+    error: string
+
+const GL_TEXTURE_EXTERNAL_OES = 0x8D65'u32
+
+const OesVertex = """
+attribute vec2 aPos;
+uniform vec4 uM0;
+uniform vec4 uM1;
+uniform vec4 uM2;
+uniform vec4 uM3;
+varying vec2 vUV;
+void main() {
+  vUV = (mat4(uM0, uM1, uM2, uM3) * vec4(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5, 0.0, 1.0)).xy;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+"""
+
+# (the system's picture as the kit's bitmaps' textures are: blue, green, red, alpha; its rows from
+# the top -- the vertex shader turns it)
+const OesFragment = """#extension GL_OES_EGL_image_external : require
+precision mediump float;
+uniform samplerExternalOES uTex;
+varying vec2 vUV;
+void main() { gl_FragColor = texture2D(uTex, vUV).bgra; }
+"""
+
+var
+  vids: Table[string, TexVideo]
+  oesProg: GLuint
+  oesEpoch = -1
+
+proc keyOf(key: string): uint64 = uint64(hash("videotexture:" & key)) or 1'u64 shl 63
+
+proc compileOes(gl: ptr GlTable): GLuint =
+  ## (the program that draws the system's texture into one of the kit's: GLSL ES 1.00 with the
+  ## external texture's extension, compiled here -- the kit's own heads would come before it)
+  proc one(kind: GLenum; src: string): GLuint =
+    result = gl.createShader(kind)
+    var s = cstring(src)
+    gl.shaderSource(result, 1, addr s, nil)
+    gl.compileShader(result)
+    var ok: GLint
+    gl.getShaderiv(result, GL_COMPILE_STATUS, addr ok)
+    if ok == 0:
+      gl.deleteShader(result)
+      result = 0
+  let vs = one(GL_VERTEX_SHADER, OesVertex)
+  let fs = one(GL_FRAGMENT_SHADER, OesFragment)
+  if vs == 0 or fs == 0:
+    if vs != 0: gl.deleteShader(vs)
+    if fs != 0: gl.deleteShader(fs)
+    return 0
+  result = gl.createProgram()
+  gl.attachShader(result, vs)
+  gl.attachShader(result, fs)
+  gl.bindAttribLocation(result, 0, "aPos")
+  gl.linkProgram(result)
+  gl.deleteShader(vs)
+  gl.deleteShader(fs)
+  var ok: GLint
+  gl.getProgramiv(result, GL_LINK_STATUS, addr ok)
+  if ok == 0:
+    gl.deleteProgram(result)
+    result = 0
+
+proc makeTextures(gl: ptr GlTable; v: var TexVideo) =
+  ## (the external texture the system's player draws into)
+  gl.genTextures(1, addr v.oes)
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, v.oes)
+  gl.texParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+  gl.texParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+  gl.texParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+  gl.texParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+  gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, 0)
+  gl.activeTexture(GL_TEXTURE0)
+  v.tex = 0
+  v.fbo = 0
+  v.vbo = 0
+  v.w = 0
+  v.h = 0
+  v.epoch = gpuEpoch()
+
+proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float32]): bool =
+  ## (the system's new picture drawn into the kit's texture of it, `w` x `h`)
+  if v.tex == 0 or v.w != w or v.h != h:
+    if v.tex != 0: gl.deleteTextures(1, addr v.tex)
+    if v.fbo != 0: gl.deleteFramebuffers(1, addr v.fbo)
+    gl.genTextures(1, addr v.tex)
+    gl.activeTexture(GL_TEXTURE0 + 3)
+    gl.bindTexture(GL_TEXTURE_2D, v.tex)
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+    gl.texImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA), GLsizei(w), GLsizei(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, nil)
+    gl.bindTexture(GL_TEXTURE_2D, 0)
+    gl.genFramebuffers(1, addr v.fbo)
+    v.w = w
+    v.h = h
+  if v.vbo == 0:
+    gl.genBuffers(1, addr v.vbo)
+  let old = gpuBeginOffscreen()
+  gl.bindFramebuffer(GL_FRAMEBUFFER, v.fbo)
+  gl.framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, v.tex, 0)
+  if gl.checkFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE:
+    var quad = [-1'f32, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]
+    gl.bindBuffer(GL_ARRAY_BUFFER, v.vbo)
+    gl.bufferData(GL_ARRAY_BUFFER, sizeof(quad), addr quad[0], GL_STREAM_DRAW)
+    gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, 8, nil)
+    gl.enableVertexAttribArray(0)
+    gl.viewport(0, 0, GLsizei(w), GLsizei(h))
+    gl.useProgram(oesProg)
+    gl.uniform1i(gl.getUniformLocation(oesProg, "uTex"), 3)
+    for c in 0 .. 3:
+      gl.uniform4f(gl.getUniformLocation(oesProg, cstring("uM" & $c)), m[4 * c], m[4 * c + 1], m[4 * c + 2],
+                   m[4 * c + 3])
+    gl.activeTexture(GL_TEXTURE0 + 3)
+    gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, v.oes)
+    gl.drawArrays(GL_TRIANGLES, 0, 6)
+    gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, 0)
+    result = true
+  gpuEndOffscreen(old)
+
+proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
+  ## The video `path` drawn in `r` this frame (Android, frames drawn with the GPU): opened the
+  ## first time -- playing at once with `autoplay` --, its newest picture taken from the
+  ## system's player into a texture and drawn as the kit's own. False where it cannot be: off
+  ## Android, frames drawn on the CPU, no external textures (draw `videoView` then).
+  when not androidApp:
+    false
+  else:
+    if not drawnWithGpu() or not gpuFiltersReady(): return false
+    let gl = gpuGl()
+    if gl.uniform4f == nil: return false
+    if oesProg == 0 or oesEpoch != gpuEpoch():
+      oesProg = compileOes(gl)
+      oesEpoch = gpuEpoch()
+    if oesProg == 0: return false
+    var v = vids.getOrDefault(key)
+    if v.path != path:
+      if v.path.len > 0: discard systemCall("media.texClose", key)
+      v = TexVideo(path: path)
+      makeTextures(gl, v)
+      if systemCall("media.texOpen", key & "\t" & path & "\t" & $v.oes & "\t" & (if autoplay: "1" else: "0")) != "1":
+        v.error = "The system cannot play this video."
+      v.playing = autoplay
+    elif v.epoch != gpuEpoch():
+      # (the context was made again: its textures with it -- the player's pictures into the new one)
+      makeTextures(gl, v)
+      discard systemCall("media.texAttach", key & "\t" & $v.oes)
+    let f = systemCall("media.texFrame", key).split('\t')
+    if f.len >= 4 and f[0] == "1":
+      let w = (try: parseInt(f[1]) except ValueError: 0)
+      let h = (try: parseInt(f[2]) except ValueError: 0)
+      var m: array[16, float32]
+      let parts = f[3].split(',')
+      if parts.len == 16:
+        for i in 0 .. 15: m[i] = float32(try: parseFloat(parts[i]) except ValueError: 0.0)
+        if w > 0 and h > 0 and copyPicture(gl, v, w, h, m):
+          inc v.ver
+          gpuShowTexture(keyOf(key), v.tex, w, h)
+    if ui.now - v.polledAt >= 250 or ui.now < v.polledAt:
+      v.polledAt = ui.now
+      let s = systemCall("media.texState", key).split('\t')
+      if s.len >= 5:
+        v.playing = s[0] == "1"
+        v.pos = (try: parseInt(s[1]) except ValueError: v.pos)
+        v.dur = (try: parseInt(s[2]) except ValueError: v.dur)
+        v.ended = s[3] == "1"
+        v.error = s[4]
+    vids[key] = v
+    if v.tex != 0:
+      drawGpuImage(keyOf(key), rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale), v.ver,
+                   smooth = true)
+    if v.playing or v.tex == 0: wakeIn(16)
+    v.error.len == 0
+
+proc videoTextureState*(key: string): tuple[playing, ended: bool; positionMs, durationMs: int; error: string] =
+  ## Where the video `key` of `drawVideoTexture` is (read every quarter of a second).
+  let v = vids.getOrDefault(key)
+  (v.playing, v.ended, v.pos, v.dur, v.error)
+
+proc playVideoTexture*(key: string; play = true) =
+  ## The video `key` played, or paused.
+  if key in vids:
+    discard systemCall(if play: "media.texPlay" else: "media.texPause", key)
+    vids[key].playing = play
+
+proc seekVideoTexture*(key: string; ms: int) =
+  ## The video `key` taken to `ms` milliseconds from its start.
+  if key in vids: discard systemCall("media.texSeek", key & "\t" & $ms)
+
+proc closeVideoTexture*(key: string) =
+  ## The video `key` stopped and let go of (its player, its textures).
+  if key notin vids: return
+  discard systemCall("media.texClose", key)
+  let v = vids[key]
+  vids.del key
+  if v.epoch == gpuEpoch() and drawnWithGpu() and gpuFiltersReady():
+    let gl = gpuGl()
+    for t in [v.oes, v.tex]:
+      if t != 0:
+        var id = t
+        gl.deleteTextures(1, addr id)
+    if v.fbo != 0:
+      var id = v.fbo
+      gl.deleteFramebuffers(1, addr id)
+    if v.vbo != 0:
+      var id = v.vbo
+      gl.deleteBuffers(1, addr id)

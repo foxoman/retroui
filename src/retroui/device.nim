@@ -260,8 +260,9 @@ proc takeLink*(): string =
   ## first; "" when there is none. Ask each frame (it is cheap).
   when androidApp:
     if javaAvailable(): return javaStatic("org.retro.RetroDevice", "takeLink")
+    ""
   elif defined(ios):
-    result = $uirelays_take_link()
+    $uirelays_take_link()
   else:
     when defined(macosx):
       hookMacLinks()
@@ -280,7 +281,7 @@ proc takeLink*(): string =
       let l = inboxLinks[0]
       inboxLinks.delete(0)
       return l
-  when not defined(ios): ""
+    ""
 
 proc singleInstance*(id = ""): bool =
   ## Call it first thing on Linux, Windows or macOS: true when this is the only copy of the app

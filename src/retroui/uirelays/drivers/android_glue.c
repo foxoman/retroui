@@ -804,6 +804,10 @@ void uirelays_keyboard(int show) {
 static volatile int g_keysAway;
 void uirelays_keys_away(int on) { g_keysAway = on; }
 
+/* the activity's window (0.99.2): for a GPU's API that shows frames on it (Vulkan) -- NULL while
+ * the app has none (in the background) */
+void *uirelays_native_window(void) { return g.window; }
+
 /* The mouse's pointer over the picture, CursorKind's number (an activity with `pointer(int)`:
  * shown by its views; nothing without). */
 void uirelays_pointer(int kind) {

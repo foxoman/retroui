@@ -1161,8 +1161,17 @@ app "Game", 960, 540:
 - Frames shown by the GPU (0.99.1): `import retroui/gpuframes`; `showFramesWithGpu()` (Metal on
   macOS, Direct3D 11 on Windows, Vulkan on X11; `faVulkan` etc. to choose; `RETRO_GPU_FRAMES=1`)
   -- `framesShownWith()`, `gpuFramesError()`. `presentThreadOn` (a framebuffer console's frame put
-  by a thread of its own). Web: `Retro.boot({ offscreen: true })` for a threads build's frame from
-  a worker.
+  by a thread of its own). Web: a threads build's frame goes up from a worker by itself (0.99.2;
+  `Retro.boot({ offscreen: false })` / `?offscreen=0` keeps it on the page), `?webgpu=1` through
+  WebGPU.
+- Frames drawn by other GPU APIs (0.99.2, `import retroui/gpuframes`): `drawWithVulkan()` (or
+  `RETRO_GPU_API=vulkan`; X11, Windows, Android) -- `drawnWithVulkan()`, `vulkanRendererError()`;
+  `drawWithAngle()` (`RETRO_GPU_API=angle`: ANGLE's libEGL and libGLESv2 beside the app, Direct3D
+  11 on Windows, Metal on macOS; taken by itself there unless `RETRO_ANGLE=0`) -- `drawnWithAngle()`,
+  `angleError()`. Frosted glass (`backdropBlur`) is blurred on the GPU, nothing read back.
+  `RETRO_VULKAN_MAILBOX=1`: the newest frame at each refresh. Android: `drawVideoTexture(key, path,
+  r)` (`retroui/videotexture`) draws a video from a GPU texture as the kit's own picture (glass over
+  it blurs it); false elsewhere -- `videoView` then.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,

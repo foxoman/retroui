@@ -7,6 +7,13 @@ import retroui
 const W* = 640
 const H* = 480
 
+when not defined(wasm):
+  import std/os
+  import retroui/vulkan
+  # (0.99.2: RETRO_TEST_GPU_API=vulkan -- a test's GPU frames drawn by the renderer's Vulkan way)
+  if getEnv("RETRO_TEST_GPU_API") == "vulkan":
+    gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays(W, H)
+
 var
   queue*: seq[Event]
   pixels* = newSeq[uint32](W * H)

@@ -822,7 +822,8 @@ What a page can do depends on the browser:
 | working offline | after the first visit (the service worker keeps the page; big files stay in the browser's storage) |
 | numbers on the GPU (`retroui/gpucompute`, the image models' runner) | WebGPU beside WebGL 2, for the app's threads (a build with threads): a thread waits while the page works them out |
 | HTTP | `httpRequest` as everywhere; another site must allow the page (CORS); `onChunk` in a thread (0.99.1): the answer streamed by the thread's fetch worker, a piece at a time |
-| the frame from a worker (0.99.1) | `Retro.boot({ offscreen: true })` or `?offscreen=1`, a build with threads: the canvas an OffscreenCanvas in a worker of its own, which uploads the changed rows straight from the shared memory -- the page's thread only says which |
+| the frame from a worker (0.99.1; by default 0.99.2) | a build with threads: the canvas an OffscreenCanvas in a worker of its own, which uploads the changed rows straight from the shared memory -- the page's thread only says which; `Retro.boot({ offscreen: false })` or `?offscreen=0` keeps it on the page |
+| the frame through WebGPU (0.99.2) | `Retro.boot({ webgpu: true })` or `?webgpu=1`: the changed rows written into a texture straight from the program's memory (its bytes are WebGPU's bgra8unorm as they are), copied into the canvas's; WebGL 2 where there is no adapter |
 | pictures the kit does not read (AVIF, ...) | `decodeWithSystem` in a thread (0.99.1): decoded by the browser -- WebCodecs' ImageDecoder, else createImageBitmap -- while the thread waits |
 | chat (XMPP) | over a WebSocket (RFC 7395): the server must offer one (Prosody's `mod_websocket`, ejabberd's `ejabberd_http_ws`) |
 | the 3D view | WebGL 2 (a context of its own) |

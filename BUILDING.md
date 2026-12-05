@@ -47,9 +47,13 @@ browser of the last years runs it).
 
 **The fastest build** (0.97): `retrokit fast app.nim` -- for speed (`-O3`), link-time
 optimization (thin in Termux and where memory is short), stripped; `--pgo` builds it twice, the
-first one run for `--seconds:N` (20) with `RETRO_SMOKE` clicking through it, and the compiler
+first one run for `--seconds:N` (12) with `RETRO_SMOKE` clicking through it, and the compiler
 uses what that run taught it of which way the branches go (GCC's `-fprofile-use`, clang's
-llvm-profdata); `--native` for this processor alone (not a program to give others). The kit
+llvm-profdata). Measured on tools/bench.nim's scenes (0.99.2), it takes 2 to 7 % off a frame
+drawn on the CPU -- the 3D view and the document most, the list nothing to speak of. The kit's
+own release builds stay without it: they are made for other systems (zig, MinGW, the NDK),
+where the first build cannot be run to teach the second. `--native` for this processor alone
+(not a program to give others). The kit
 stays built for any x86-64 and any ARMv8 processor -- AVX2 is picked as the program runs.
 `RETRO_STRICT=1 ./app` says each frame over 8 ms, and each file read or download started inside
 a frame, with where it was.
@@ -1253,6 +1257,12 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_VULKAN_STAGED=1` | Vulkan's numbers sent through a staging buffer to the device's own memory on any device, as on a graphics card (tests, 0.99.1) |
 | `RETRO_GPU_FRAMES=1` / `vulkan` / `d3d11` / `metal` | the CPU's frame shown through the GPU's API (`retroui/gpuframes` imported, 0.99.1) |
 | `RETRO_GLES2=1` | an OpenGL ES 3 context's shaders compiled as GLSL ES 1.00, as before 0.99.1 |
+| `RETRO_GPU_API=vulkan` / `angle` | the GPU renderer draws with Vulkan, or through ANGLE (`retroui/gpuframes` imported, 0.99.2) |
+| `RETRO_VULKAN_MAILBOX=1` | Vulkan's swapchains show the newest frame at the next refresh, none waited for (MAILBOX, where the surface has it; 0.99.2) |
+| `RETRO_VKGL_DUMP=DIR` | the GPU renderer's shaders Vulkan has no SPIR-V for written into DIR, for tools/vulkan/build_glspv.py (0.99.2) |
+| `RETRO_ANGLE_DIR=DIR` | where ANGLE's libEGL and libGLESv2 are, before the app's own folder (0.99.2) |
+| `RETRO_ANGLE=0` | Windows, macOS: an app with ANGLE beside it drawn with the system's OpenGL (or the CPU) all the same (0.99.2) |
+| `RETRO_TEST_GPU_API=vulkan` | tests: a test's GPU frames drawn by the renderer's Vulkan way (0.99.2) |
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
 | `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame) |

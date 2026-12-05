@@ -34,6 +34,8 @@ for scale in 1 2; do
   echo "== $scale x"
   node tests/web/run.js "http://127.0.0.1:$PORT/" "$scale" || failed=$((failed + 1))
 done
+echo "== the frame put through WebGPU (?webgpu=1, 0.99.2)"
+node tests/web/run.js "http://127.0.0.1:$PORT/?webgpu=1" 1 || failed=$((failed + 1))
 kill $server 2> /dev/null
 # with threads: through a server that says nothing of isolation (the
 # service worker does)
@@ -42,10 +44,10 @@ kill $server 2> /dev/null
 ( cd "$OUT/page-threads" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
 server=$!
 sleep 1
-echo "== with threads"
+echo "== with threads, the frame put by a worker (OffscreenCanvas: 0.99.2, by default)"
 node tests/web/run.js "http://127.0.0.1:$PORT/" 1 threads || failed=$((failed + 1))
-echo "== with threads, the frame put by a worker (OffscreenCanvas, 0.99.1)"
-node tests/web/run.js "http://127.0.0.1:$PORT/?offscreen=1" 1 threads || failed=$((failed + 1))
+echo "== with threads, the frame put on the page's thread (?offscreen=0)"
+node tests/web/run.js "http://127.0.0.1:$PORT/?offscreen=0" 1 threads || failed=$((failed + 1))
 kill $server 2> /dev/null
 "$OUT/retroweb" tests/web/threadcheck.nim --threads:4 --out:"$OUT/threadcheck" --path:src \
   > "$OUT/threadcheck.log" 2>&1 || { echo "FAIL threadcheck's build"; tail "$OUT/threadcheck.log"; exit 1; }

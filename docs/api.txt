@@ -128,6 +128,12 @@ module retroui/aivector
   type VectorAsk fields: open words kind inColors busy
   type VectorKind enum: vkSubject vkScene vkIcon vkPattern
 
+module retroui/angle
+  proc angleError(): string
+  proc angleFound(): bool
+  proc angleOn(): bool
+  proc angleRendererRelays(): GpuRelays
+
 module retroui/apkinfo
   proc apkFrom(manifest: string; table: string; entries: openArray[string] = []; readFile: proc (name: string): string = nil): ApkInfo
   proc readApk(path: string): ApkInfo
@@ -2468,6 +2474,7 @@ module retroui/gfx
   var frameShown
   var glyphCacheBudget
   var gpuGuardPath
+  var gpuRendererRelays
   var gpuTextureBudget
   var headlessFrames
   var loadSystemFont
@@ -2591,7 +2598,7 @@ module retroui/glapi
   type GLint
   type GLsizei
   type GLuint
-  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer
+  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D
 
 module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
@@ -2639,6 +2646,10 @@ module retroui/gpucompute
   var computeVulkan
 
 module retroui/gpuframes
+  proc drawWithAngle()
+  proc drawWithVulkan()
+  proc drawnWithAngle(): bool
+  proc drawnWithVulkan(): bool
   proc framesShownWith(): FrameApi
   proc gpuFramesError(): string
   proc gpuFramesShown(): int
@@ -8145,14 +8156,19 @@ module retroui/uirelays/drivers/xkbload
 
 module retroui/uirelays/eglload
   const EGL_CONTEXT_LOST
+  const EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE
+  const EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE
+  const EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE
   const EGL_SUCCESS
   proc bufferAge(e: Egl): int
   proc close(e: var Egl)
   proc contextCurrentHere(): bool
   proc glProc(e: Egl; name: cstring): pointer
   proc lastError(e: Egl): int
+  proc openAngle(e: var Egl; eglFiles: openArray[string]; glesFiles: openArray[string]; backend: EGLint; nativeDisplay: pointer; window: pointer): bool
   proc openOffscreen(e: var Egl; w: int; h: int; version = 2): bool
   proc openOnWindow(e: var Egl; xDisplay: pointer; xWindow: uint; visual: int): bool
+  proc surfaceHeight(e: Egl): int
   proc swap(e: Egl): bool
   proc swapDamaged(e: Egl; rects: openArray[tuple[x, y, w, h: int]]; height: int): bool
   type EGLBoolean
@@ -8427,6 +8443,13 @@ module retroui/vectorplus
   proc trimBetween(p: Path; sub: int; x: float; y: float; others: openArray[Path]): Path
   proc vectorHalftone(im: Img; x0: float; y0: float; cell: float; angle: float; shape: int; most = 1.0; invert = false): Path
 
+module retroui/videotexture
+  proc closeVideoTexture(key: string)
+  proc drawVideoTexture(key: string; path: string; r: Rect; autoplay = true): bool
+  proc playVideoTexture(key: string; play = true)
+  proc seekVideoTexture(key: string; ms: int)
+  proc videoTextureState(key: string): tuple[playing, ended: bool, positionMs, durationMs: int, error: string]
+
 module retroui/view3d
   const Identity4
   const MaxModelBytes
@@ -8516,6 +8539,11 @@ module retroui/vision
   type StopFn
   type TextLine fields: text corners score
 
+module retroui/vkglspv
+  const glslShaders
+  type GlslSpv fields: hash frag words blockSize uniforms inputs
+  type GlslUniform
+
 module retroui/vulkan
   proc vulkanConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
   proc vulkanDevice(): string
@@ -8529,6 +8557,9 @@ module retroui/vulkan
   proc vulkanKeptBytes(): int
   proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
   proc vulkanReady(): bool
+  proc vulkanRendererError(): string
+  proc vulkanRendererOn(): bool
+  proc vulkanRendererRelays(w = 0; h = 0): GpuRelays
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
   var keptBudget

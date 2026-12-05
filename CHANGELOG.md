@@ -1,5 +1,54 @@
 # Changes
 
+## 0.99.2
+
+The frames drawn by the GPU's own APIs, not only shown by them: Vulkan draws the kit's GPU
+renderer, ANGLE carries it to Direct3D 11 and Metal, and frosted glass is blurred on the GPU
+with nothing read back. And what 0.99.1 made slower on X11 is nearly as fast as before.
+
+- **The GPU renderer drawn with Vulkan** (`retroui/gpuframes`): `drawWithVulkan()` (or
+  `RETRO_GPU_API=vulkan`) has the kit's GPU drawing -- pictures, text, shapes, frosted glass,
+  masks -- done by Vulkan on the window, X11, Windows and Android; `drawnWithVulkan()`,
+  `vulkanRendererError()`. The frame is drawn into an image of its own, kept from frame to frame,
+  so a frame where little changed is drawn only there. Retro Atelier's filters on the GPU (its
+  blurs, Levels and Curves, Liquify) go through it too, giving OpenGL's pixels. Its shaders come
+  ready as SPIR-V (`tools/vulkan/build_glspv.py`).
+- **ANGLE** (`retroui/angle`): `drawWithAngle()` (or `RETRO_GPU_API=angle`) draws through
+  ANGLE's libEGL and libGLESv2 where the app has them beside it -- Direct3D 11 on Windows, Metal
+  on macOS, where frames were drawn on the CPU --, and an app with them there on Windows or macOS
+  takes them by itself (`RETRO_ANGLE=0` not; `RETRO_ANGLE_DIR` to point at them). The kit never
+  ships them.
+- **Frosted glass on the GPU**: `backdropBlur` is made and drawn by shaders -- what is under it
+  copied on the GPU, made smaller, blurred, its rounded or squircle corners and its tint drawn
+  there -- where it was read back to the CPU and sent again, a wait on every frame something
+  moved under it. The same pixels as the CPU's (whole levels summed and divided as its integers
+  are), with OpenGL and with Vulkan.
+- **Frames nearly as fast as 0.99.0 again**: 0.99.1 waited for X11's refresh by looking for it
+  every millisecond, which made a list's frame three quarters again as long (0.54 ms, 0.85); it
+  now sleeps until just before the refresh is due (0.62 ms: the rest is what asking for the
+  refresh costs -- [docs/benchmarks.md](docs/benchmarks.md)). Rounded shapes work their middle
+  rows out once, and a squircle frame's corners by their reach -- a glass window's whole frame 8 %
+  less work, its pixels unchanged.
+- **The newest frame at each refresh**: `RETRO_VULKAN_MAILBOX=1` has Vulkan's swapchains (the
+  renderer's and `showFramesWithGpu`'s) show the newest frame where the display has MAILBOX,
+  none waited for.
+- **Android**: the window is Vulkan's too (`windowRelays.nativeWindow`), its swapchain turned as
+  the phone is held by the system; `drawVideoTexture(key, path, r)` (`retroui/videotexture`)
+  has the system's player decode a video into a GPU texture the kit draws as a picture of its
+  own -- glass over it blurs it, its corners rounded, under the app's menus.
+- **The web**: a build with threads puts its frame from a worker of its own by default (the
+  OffscreenCanvas presenter; `Retro.boot({ offscreen: false })` or `?offscreen=0` keeps it on the
+  page's thread); `Retro.boot({ webgpu: true })` (or `?webgpu=1`) puts it through WebGPU.
+- **Measured and left**: a release built from what a run of it taught the compiler (`retrokit
+  fast --pgo`) takes 2 to 7 % off a frame drawn on the CPU; the kit's own release builds stay
+  without it, made as they are for other systems. The GPU renderer makes one draw call a frame,
+  so vertex arrays, instancing and uniform buffers would save nothing to speak of; the glass is
+  blurred as the CPU blurs it (not a Kawase blur), so the two draw the same; X11 keeps one
+  buffer, which only what changed is drawn into.
+
+Built for their systems and not yet run there by me: ANGLE on Windows and macOS (on Linux the
+system's EGL stood in for it), Vulkan on an Android window, the video in a GPU texture.
+
 ## 0.99.1
 
 What Ramsa TV asked of the kit next, and what 0.99 left: TV apps, long lists read as they come on

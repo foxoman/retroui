@@ -1,0 +1,69 @@
+## The GPU renderer drawing a window with Vulkan (0.99.2, `drawWithVulkan`): the frame drawn into
+## the window's swapchain -- turned the right way up -- read back from the window (ImageMagick's
+## `import`), then a part of it changed. Needs an X server ($DISPLAY, e.g. `Xvfb :95 &`), Vulkan
+## that draws and shows on X11 windows (lavapipe does) and `import`; skipped without them.
+
+import std/[os, osproc]
+import retroui, retroui/[vulkan, gpuframes]
+import retroui/uirelays/screen
+
+if not defined(linux) or getEnv("DISPLAY").len == 0:
+  echo "test_vkwindow: skipped (no X11 DISPLAY)"
+  quit 0
+if not vulkanReady():
+  echo "test_vkwindow: skipped (no Vulkan: ", vulkanError(), ")"
+  quit 0
+if findExe("import").len == 0:
+  echo "test_vkwindow: skipped (no ImageMagick import)"
+  quit 0
+putEnv("RETRO_GPU", "1")                 # (lavapipe counts: it is what there is here)
+
+let shot = getTempDir() / "retro-vkwindow.rgb"
+var shots: seq[string]
+var frames = 0
+var drawn = false
+var top = color(40, 120, 200)
+var lw = 0
+
+proc grab(): string =
+  sleep(150)
+  let win = cast[uint](windowRelays.nativeWindow().b)
+  let (o, code) = execCmdEx("import -silent -window " & $win & " -depth 8 rgb:" & shot)
+  doAssert code == 0, o
+  readFile(shot)
+
+proc rgbAt(s: string; x, y, w: int): (int, int, int) =
+  let i = (y * w + x) * 3
+  (ord(s[i]), ord(s[i + 1]), ord(s[i + 2]))
+
+drawWithVulkan()
+app "Vulkan window", 160, 100:
+  inc frames
+  fill(rect(0, 0, 160, 100), color(250, 250, 250))
+  fill(rect(0, 0, 160, 30), top)
+  fill(rect(0, 60, 160, 40), color(200, 40, 40))
+  if frames == 4:
+    drawn = drawnWithVulkan()
+    if not drawn:
+      echo "test_vkwindow: skipped (", vulkanRendererError(), ")"
+      quitApp()
+    lw = windowRelays.getWindowLayout().width
+    shots.add grab()
+    top = color(20, 200, 60)
+    invalidate()
+  elif frames == 8:
+    shots.add grab()
+    quitApp()
+  wakeIn(20)
+
+if not drawn: quit 0
+removeFile(shot)
+let w = lw
+proc near(a: (int, int, int); r, g, b: int): bool =
+  abs(a[0] - r) <= 2 and abs(a[1] - g) <= 2 and abs(a[2] - b) <= 2
+doAssert near(rgbAt(shots[0], 20, 10, w), 40, 120, 200), "the top drawn at the top: " & $rgbAt(shots[0], 20, 10, w)
+doAssert near(rgbAt(shots[0], 20, 80, w), 200, 40, 40), "the foot at the foot: " & $rgbAt(shots[0], 20, 80, w)
+doAssert near(rgbAt(shots[0], 20, 45, w), 250, 250, 250), "the middle"
+doAssert near(rgbAt(shots[1], 20, 10, w), 20, 200, 60), "the part changed: " & $rgbAt(shots[1], 20, 10, w)
+doAssert near(rgbAt(shots[1], 20, 80, w), 200, 40, 40), "the rest kept"
+echo "test_vkwindow: ok (", vulkanDevice(), ")"

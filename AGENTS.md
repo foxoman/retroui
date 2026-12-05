@@ -585,6 +585,24 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `d3d11frames.nim` (COM by its vtable slots: check a slot against d3d11.h before adding one),
   Metal's in `metalframes.m`. `tests/test_gpuframes.nim` reads the window back on Xvfb with
   lavapipe; Direct3D and Metal are only built (the workflows), not run, here.
+- The GPU renderer on other APIs (0.99.2): `gpuRendererRelays` (gfxgpu) is tried before the
+  driver's `gpuRelays`. `src/retroui/vkgl.nim` (included by `vulkan.nim`) is OpenGL ES 3's calls
+  the renderer makes, done with Vulkan: images kept in GL's rows (no flip but the blit into the
+  swapchain), a pipeline per program and state, uniforms in two blocks. Its shaders are SPIR-V
+  made ahead: a new or changed GLSL in gfxgpu (or a filter's) has none, so run a test with
+  `RETRO_TEST_GPU_API=vulkan RETRO_VKGL_DUMP=tools/vulkan/gl` (test_vkgl, test_backdrop...),
+  then `python3 tools/vulkan/build_glspv.py` into `vkglspv.nim` -- again until no new file comes
+  (a program's shaders fail one by one) -- and commit the GLSL ES 3.00 files with it (1.00 ones
+  are not Vulkan's: leave them out). A GL call the renderer starts using needs its `vg*` here
+  too (or the renderer's fallback when it is nil). `test_vkgl` (the photo app's frames),
+  `test_vkwindow`, `test_vkfilters` run on lavapipe. `src/retroui/angle.nim`: ANGLE through
+  `eglload.openAngle`, only from files an app has beside it -- never shipped, never bundled;
+  `tests/test_angle.nim` has Mesa's EGL stand in for it on Linux.
+- Frosted glass on the GPU (0.99.2): `glassMake`/`glassDraw` in gfxgpu do `shrinkBlur` and
+  `cpuBarrier`'s drawing in shaders, summing whole levels and dividing as the CPU's integers
+  do -- keep the two in step (`tests/test_backdrop.nim` compares them, within 3 levels). Their
+  textures are on unit 3 (0, 1, 2 are the renderer's atlases and bitmaps); a blur made there has
+  no `px` (`forgetGpuBlurs` when its texture goes).
 - The compositor thread (0.99.1, `gfx.nim`'s `presentAsync`): only for a driver with
   `presentAnyThread` (the framebuffer console); `presentWait` before the frame's pixels are
   drawn on again, and before anything reads them (`pictureOf`, `overlayNow`).
@@ -595,6 +613,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   as a see-through media overlay. `RetroMedia` (a Show's "u"), `RetroGlue` (a show's "u") and
   `RetroWeb` (`web.under`) use it; `tests/test_under.nim` and the fake in
   `tests/test_htmlview.nim` check the kit's side.
+- A video into the GPU's texture (0.99.2, Android, `src/retroui/videotexture.nim`): the kit makes
+  an external (OES) texture, `RetroMedia`'s `tex*` calls put a SurfaceTexture on it -- on the
+  app's thread, where the context is current: `updateTexImage` must be called there -- and the
+  kit draws it into a texture of its own for `gpuShowTexture`. Its own little program is
+  compiled there (GLSL ES 1.00, the extension's line first). Built, not yet run on a device.
 - The drivers without a library under them: `drivers/wayland_driver.nim`
   (Wayland's protocol in `wlwire.nim`, shared memory in `pixbuf.nim`,
   fonts through `ftfonts.nim`, keys through `xkbload.nim`; cursors and key
@@ -622,8 +645,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   in retro.js, reached through a MessageChannel): an answer streamed into a ring of shared memory
   (`rw_stream_*`), a picture decoded (`rw_image_*`: WebCodecs' ImageDecoder first, whose frames
   are copied as they are -- a canvas in a worker waits for the page's thread, which may be
-  waiting for this one). The OffscreenCanvas presenter (`presentWorker`, `?offscreen=1`) is
-  opt-in. Code that differs with threads:
+  waiting for this one). The OffscreenCanvas presenter (`presentWorker`) puts the frames of a
+  build with threads (0.99.2: by default; `?offscreen=0` keeps them on the page's thread); the
+  WebGPU one (`startGpuPresent`, `presentGpu`, `?webgpu=1`) is asked for. Code that differs with threads:
   `compileOption("threads")` -- a build without them must still compile.
   A new import that a worker can do itself (no DOM) goes into its `local`
   list. The GPU renderer in a page (`--gpu`, `?gpu=1`):

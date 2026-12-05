@@ -351,6 +351,7 @@ public class RetroMedia {
       return "1";
     }
     if (what.startsWith("video")) return video(a, what.substring(5), args);
+    if (what.startsWith("tex")) return tex(a, what.substring(3), args);
     return null;
   }
 
@@ -980,6 +981,116 @@ public class RetroMedia {
       return null;
     }
     synchronized (sounds) { sounds.put(id, p); }
+    return "1";
+  }
+
+  // ---- a video into the GPU's texture (0.99.2: retroui/videotexture) ---------------------------
+  // The player's pictures go into a SurfaceTexture on the OpenGL ES texture the kit made, on the
+  // app's thread -- the one its context is current on, these calls' --; the kit draws them as
+  // any picture of its own (under glass, rounded, scaled).
+
+  static final class TexVideo {
+    MediaPlayer p;
+    android.graphics.SurfaceTexture st;
+    android.view.Surface surface;
+    volatile boolean fresh, prepared, ended;
+    volatile int w, h;
+    volatile String error = "";
+  }
+  static final HashMap<String, TexVideo> texVideos = new HashMap<String, TexVideo>();
+
+  static void texSurface(TexVideo t, int tex) {
+    // (a SurfaceTexture on texture `tex` of the context current here, the player's pictures into it)
+    final TexVideo tt = t;
+    android.graphics.SurfaceTexture st = new android.graphics.SurfaceTexture(tex);
+    st.setOnFrameAvailableListener(new android.graphics.SurfaceTexture.OnFrameAvailableListener() {
+      public void onFrameAvailable(android.graphics.SurfaceTexture x) { tt.fresh = true; }
+    });
+    android.view.Surface s = new android.view.Surface(st);
+    if (t.p != null) t.p.setSurface(s);
+    if (t.surface != null) t.surface.release();
+    if (t.st != null) t.st.release();
+    t.st = st;
+    t.surface = s;
+    t.fresh = true;
+  }
+
+  static void texClose(String key) {
+    TexVideo t;
+    synchronized (texVideos) { t = texVideos.remove(key); }
+    if (t == null) return;
+    try { if (t.p != null) { t.p.stop(); t.p.release(); } } catch (Throwable e) { }
+    if (t.surface != null) t.surface.release();
+    if (t.st != null) t.st.release();
+  }
+
+  static String tex(final Activity a, String what, String[] args) throws Exception {
+    final String key = args[0];
+    if (what.equals("Open")) {
+      // key, path, texture, autoplay
+      texClose(key);
+      final TexVideo t = new TexVideo();
+      final boolean auto = args.length > 3 && args[3].equals("1");
+      texSurface(t, Integer.parseInt(args[2]));
+      MediaPlayer p = new MediaPlayer();
+      t.p = p;
+      p.setSurface(t.surface);
+      String path = args[1];
+      if (path.contains("://")) p.setDataSource(a, android.net.Uri.parse(path));
+      else p.setDataSource(path);
+      p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+        public void onPrepared(MediaPlayer m) {
+          t.w = m.getVideoWidth();
+          t.h = m.getVideoHeight();
+          t.prepared = true;
+          if (auto) m.start();
+        }
+      });
+      p.setOnVideoSizeChangedListener(new MediaPlayer.OnVideoSizeChangedListener() {
+        public void onVideoSizeChanged(MediaPlayer m, int w, int h) { t.w = w; t.h = h; }
+      });
+      p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+        public void onCompletion(MediaPlayer m) { t.ended = true; }
+      });
+      p.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+        public boolean onError(MediaPlayer m, int what, int extra) {
+          t.error = "The system cannot play this video (" + what + ", " + extra + ").";
+          return true;
+        }
+      });
+      synchronized (texVideos) { texVideos.put(key, t); }
+      p.prepareAsync();
+      return "1";
+    }
+    TexVideo t;
+    synchronized (texVideos) { t = texVideos.get(key); }
+    if (what.equals("Close")) { texClose(key); return "1"; }
+    if (t == null) return "";
+    if (what.equals("Frame")) {
+      // (a new picture taken into the texture: "1", its size and the texture's matrix; else "0")
+      if (!t.fresh || t.st == null) return "0\t" + t.w + "\t" + t.h;
+      t.fresh = false;
+      t.st.updateTexImage();
+      float[] m = new float[16];
+      t.st.getTransformMatrix(m);
+      StringBuilder b = new StringBuilder("1\t" + t.w + "\t" + t.h + "\t");
+      for (int i = 0; i < 16; i++) { if (i > 0) b.append(','); b.append(m[i]); }
+      return b.toString();
+    }
+    if (what.equals("Attach")) { texSurface(t, Integer.parseInt(args[1])); return "1"; }
+    if (what.equals("State")) {
+      boolean playing = false;
+      int pos = 0, dur = 0;
+      try {
+        if (t.prepared) { playing = t.p.isPlaying(); pos = t.p.getCurrentPosition(); dur = t.p.getDuration(); }
+      } catch (Throwable e) { }
+      return (playing ? "1" : "0") + "\t" + pos + "\t" + dur + "\t" + (t.ended ? "1" : "0") + "\t" + t.error;
+    }
+    if (!t.prepared) return "0";
+    if (what.equals("Play")) { t.ended = false; t.p.start(); }
+    else if (what.equals("Pause")) t.p.pause();
+    else if (what.equals("Seek")) t.p.seekTo(Integer.parseInt(args[1]));
+    else if (what.equals("Volume")) { float v = clamp(Float.parseFloat(args[1])); t.p.setVolume(v, v); }
     return "1";
   }
 

@@ -3193,6 +3193,8 @@ var
     {.cdecl, gcsafe.}
   xcbFlush: proc (c: pointer): cint {.cdecl, gcsafe.}
   xcbPollSpecial: proc (c, q: pointer): pointer {.cdecl, gcsafe.}
+  presentLast = 0'i64           # (the last refresh's time, ns)
+  presentPeriod = 0'i64         # (the screen's refreshes apart, lately, ns)
 
 proc presentReady(): bool =
   if presentState != 0: return presentState > 0
@@ -3233,14 +3235,27 @@ proc x11WaitVblank(): bool =
   inc presentSerial
   discard xcbPresentNotify(xcbConnection, uint32(gWindow), presentSerial, 0, 1, 0)
   discard xcbFlush(xcbConnection)
-  let until = getMonoTime().ticks + 50_000_000
+  let start = getMonoTime().ticks
+  let until = start + 50_000_000
+  # (0.99.2: asleep through most of the wait -- the refreshes come as far apart as they did --,
+  # then looked for each millisecond: not woken sixteen times a frame to look)
+  if presentPeriod > 4_000_000 and presentLast > 0:
+    let near = presentLast + presentPeriod - 2_000_000 - start
+    if near > 1_000_000 and near < 50_000_000: sleepMs(int(near div 1_000_000))
   while true:
     let e = xcbPollSpecial(xcbConnection, presentQueue)
     if e != nil:
       # (xcb_present_generic_event_t: its kind at byte 8 -- 1, CompleteNotify)
       let kind = cast[ptr uint16](cast[uint](e) + 8)[]
       cFree(e)
-      if kind == 1: return true
+      if kind == 1:
+        let now = getMonoTime().ticks
+        if presentLast > 0:
+          let d = now - presentLast
+          if d > 4_000_000 and d < 60_000_000:
+            presentPeriod = if presentPeriod == 0: d else: (presentPeriod * 7 + d) div 8
+        presentLast = now
+        return true
       continue
     if getMonoTime().ticks >= until: return false
     sleepMs(1)

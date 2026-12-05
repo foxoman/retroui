@@ -16,7 +16,8 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/os
-import gfx, vulkan, d3d11frames
+import gfx, vulkan, d3d11frames, angle
+export angleError, angleFound
 import uirelays/screen
 
 when defined(macosx):
@@ -134,6 +135,34 @@ proc gpuFramesShown*(): int =
 
 proc gpuFramesError*(): string = lastError
   ## Why the frames are not shown by the GPU ("" when they are).
+
+proc drawWithVulkan*() =
+  ## (0.99.2) The frames drawn by the GPU renderer with Vulkan -- not only shown by it: the kit's
+  ## GPU drawing (pictures, text, glass, filters) done by Vulkan on the window from the next
+  ## frame where there is a device that draws and shows on it (X11, Windows, Android), else
+  ## with OpenGL as before (`vulkanRendererError` says why). `RETRO_GPU_API=vulkan` does it too.
+  gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays()
+
+proc drawnWithVulkan*(): bool = drawnWithGpu() and vulkanRendererOn()
+  ## (0.99.2) The frames are drawn by Vulkan now.
+
+proc drawWithAngle*() =
+  ## (0.99.2) The frames drawn by the GPU renderer through ANGLE -- OpenGL ES drawn by Direct3D 11
+  ## on Windows, by Metal on macOS -- where the app has ANGLE's libEGL and libGLESv2 beside it (or
+  ## in $RETRO_ANGLE_DIR); else as before (`angleError` says why). `RETRO_GPU_API=angle` does it
+  ## too, and an app with them beside it on Windows or macOS is drawn this way unless
+  ## `RETRO_ANGLE=0`.
+  gpuRendererRelays = proc (): GpuRelays = angleRendererRelays()
+
+proc drawnWithAngle*(): bool = drawnWithGpu() and angleOn()
+  ## (0.99.2) The frames are drawn through ANGLE now.
+
+case getEnv("RETRO_GPU_API")
+of "vulkan": drawWithVulkan()
+of "angle": drawWithAngle()
+else:
+  when defined(windows) or defined(macosx):
+    if getEnv("RETRO_ANGLE") != "0" and angleFound(): drawWithAngle()
 
 case getEnv("RETRO_GPU_FRAMES")
 of "1": showFramesWithGpu()

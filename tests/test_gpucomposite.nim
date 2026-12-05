@@ -9,6 +9,7 @@
 import std/[os, strutils, tables, monotimes, times, math]
 import retroui/[gfx, photo, photogpu, photowarp, photofx]
 import retroui/uirelays/[eglload, screen]
+import retroui/vulkan
 {.push warning[UnusedImport]: off.}
 import retroui/photodevelop   # (imported for what it sets up in retroui/photo: the adjustment layers' tables)
 {.pop.}
@@ -30,6 +31,9 @@ gpuRelays = GpuRelays(
   gpuIsEs: proc (): bool = true,
   gpuGeneration: proc (): int = 0,
   gpuReady: proc (): bool = true)
+if getEnv("RETRO_TEST_GPU_API") == "vulkan":
+  # (0.99.2: the filters through the renderer's Vulkan way)
+  gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays(64, 64)
 setGpuMode(gmGpu)
 discard present(64, 64, true)
 doAssert drawnWithGpu(), "the GPU draws"
