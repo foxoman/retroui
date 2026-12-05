@@ -2956,6 +2956,8 @@ proc initWinapiDriver*() =
     pointerHeight: winPointerHeight,
     # (the compositor's next frame waited for: what moves drawn in step with the screen, 0.97)
     waitVblank: proc (): bool = DwmFlush() == 0,
+    nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
+      if gHwnd == nil: ("", nil, nil) else: ("win32", cast[pointer](gHinstance), cast[pointer](gHwnd)),
     setWindowTitle: winSetWindowTitle,
     setTransparent: proc (on: bool): bool =
       # (a layered window: drawn whole with its alpha, `winRefresh`; by the CPU)

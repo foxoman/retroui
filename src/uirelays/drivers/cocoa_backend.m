@@ -12,6 +12,7 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreVideo/CoreVideo.h>   /* (the display's refresh: CVDisplayLink) */
 #include <mach/mach_time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -535,6 +536,8 @@ void cocoa_renderText(int handle, const char *text, int w, int h,
 
 static CGContextRef backingCtx = NULL;
 static int backingW = 0, backingH = 0;
+static int clearOn = 0;   /* the window shows what is behind it: its pixels' alpha (cocoa_setClear) */
+static int targetId;      /* (the window drawn in: below) */
 static CGFloat backingScale = 1.0;
 /* Clip rect stack (simple, max 32 deep) */
 #define MAX_CLIP_STACK 32
@@ -548,8 +551,10 @@ static void ensureBacking(int w, int h, CGFloat scale) {
   int pw = (int)(w * scale);
   int ph = (int)(h * scale);
   CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+  /* (opaque: its pixels' top byte not read -- the program draws in it straight, cocoa_lockSurface;
+     a clear window keeps their alpha) */
   CGContextRef next = CGBitmapContextCreate(NULL, pw, ph, 8, pw * 4,
-    cs, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
+    cs, (clearOn ? kCGImageAlphaPremultipliedFirst : kCGImageAlphaNoneSkipFirst) | kCGBitmapByteOrder32Host);
   CGColorSpaceRelease(cs);
   if (!next) return;
 
@@ -772,8 +777,6 @@ void cocoa_imageSize(int handle, int *outW, int *outH) {
 
 /* Finished pixels: host-order RGB (format 0) or premultiplied ARGB (format 1).
    blitRGBA clips only; drawRGBA maps the whole image into its destination. */
-static int clearOn = 0;   /* the window shows what is behind it: its pixels' alpha (cocoa_setClear) */
-
 static int drawRGBA(const uint32_t *pixels, int w, int h,
                     int dstX, int dstY, int dstW, int dstH, int scaleImage, int format) {
   if (!backingCtx || !pixels || w <= 0 || h <= 0 || dstW <= 0 || dstH <= 0)
@@ -2077,6 +2080,14 @@ static int keyMoveSize(int part) {
 
 /* The window shows what is behind it where its pixels are clear (`on`), or is opaque. */
 int cocoa_setClear(int on) {
+  if ((on ? 1 : 0) != clearOn && backingCtx && targetId == 0) {
+    /* (its pixels with alpha now, or without: the bitmap made again in that format) */
+    clearOn = on ? 1 : 0;
+    int w = backingW, h = backingH;
+    CGFloat sc = backingScale;
+    backingW = 0;
+    ensureBacking(w, h, sc);
+  }
   clearOn = on ? 1 : 0;
   if (!mainWindow) return 1;
   [mainWindow setOpaque:(on ? NO : YES)];
@@ -2396,6 +2407,9 @@ static NSView *targetView(void) {
   int i = extraIndex(targetId);
   return i >= 0 ? extraViews[i] : mainView;
 }
+
+/* (0.99.1) the window's view: for a GPU's API that shows frames on it (Metal) */
+void *cocoa_mainView(void) { return (__bridge void *)mainView; }
 
 @interface NimEditExtraDelegate : NSObject <NSWindowDelegate>
 @property (nonatomic) int winId;
@@ -2807,3 +2821,73 @@ void cocoa_accessUpdate(const NEAccessNode *nodes, int n, int focus) {
       NSAccessibilityPostNotification(axFocus, NSAccessibilityFocusedUIElementChangedNotification);
   }
 }
+
+/* ---- (0.99.1) the frame lent to the program, and the display's refresh ---------------------- */
+
+/* The main window's bitmap itself, for the program to draw its frame in -- nothing copied into it
+   first (the pixels are 0x00RRGGBB in the host's order, as it draws them); NULL when it is not
+   that size, or the window is clear (its alpha read). */
+uint32_t *cocoa_lockSurface(int pw, int ph) {
+  if (clearOn || !backingCtx || targetId != 0) return NULL;
+  if ((int)CGBitmapContextGetWidth(backingCtx) != pw || (int)CGBitmapContextGetHeight(backingCtx) != ph)
+    return NULL;
+  if (CGBitmapContextGetBytesPerRow(backingCtx) != (size_t)pw * 4) return NULL;
+  if (CGBitmapContextGetAlphaInfo(backingCtx) != kCGImageAlphaNoneSkipFirst) return NULL;
+  return (uint32_t *)CGBitmapContextGetData(backingCtx);
+}
+
+/* Where the program drew in it (device pixels): drawn on the window at the next refresh. */
+void cocoa_presentSurface(int x, int y, int w, int h) {
+  CGFloat s = backingScale > 0 ? backingScale : 1.0;
+  markDirty(floor(x / s), floor(y / s), ceil(w / s) + 1, ceil(h / s) + 1);
+}
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static CVDisplayLinkRef vblankLink = NULL;
+static dispatch_semaphore_t vblankSem = NULL;
+static CGDirectDisplayID vblankDisplay = 0;
+static volatile double vblankAsked = 0;
+static volatile int vblankStopping = 0;
+
+static CVReturn onVblank(CVDisplayLinkRef link, const CVTimeStamp *now, const CVTimeStamp *out,
+                         CVOptionFlags flagsIn, CVOptionFlags *flagsOut, void *ctx) {
+  (void)now; (void)out; (void)flagsIn; (void)flagsOut; (void)ctx;
+  dispatch_semaphore_signal(vblankSem);
+  /* (not asked for a second: stopped -- no wake-ups for an app at rest) */
+  if (CFAbsoluteTimeGetCurrent() - vblankAsked > 1.0 && !vblankStopping) {
+    vblankStopping = 1;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (CFAbsoluteTimeGetCurrent() - vblankAsked > 1.0) CVDisplayLinkStop(link);
+      vblankStopping = 0;
+    });
+  }
+  return kCVReturnSuccess;
+}
+
+/* The display's next refresh waited for (50 ms at most), on the display the window is on: 1 when
+   it came. */
+int cocoa_waitVblank(void) {
+  if (!vblankLink) {
+    if (CVDisplayLinkCreateWithActiveCGDisplays(&vblankLink) != kCVReturnSuccess || !vblankLink) {
+      vblankLink = NULL;
+      return 0;
+    }
+    vblankSem = dispatch_semaphore_create(0);
+    CVDisplayLinkSetOutputCallback(vblankLink, onVblank, NULL);
+  }
+  @autoreleasepool {
+    NSScreen *sc = mainWindow ? [mainWindow screen] : nil;
+    NSNumber *num = sc ? [[sc deviceDescription] objectForKey:@"NSScreenNumber"] : nil;
+    CGDirectDisplayID d = num ? (CGDirectDisplayID)[num unsignedIntValue] : 0;
+    if (d != 0 && d != vblankDisplay) {
+      vblankDisplay = d;
+      CVDisplayLinkSetCurrentCGDisplay(vblankLink, d);
+    }
+  }
+  vblankAsked = CFAbsoluteTimeGetCurrent();
+  if (!CVDisplayLinkIsRunning(vblankLink)) CVDisplayLinkStart(vblankLink);
+  while (dispatch_semaphore_wait(vblankSem, DISPATCH_TIME_NOW) == 0) { }   /* (one gone by already) */
+  return dispatch_semaphore_wait(vblankSem, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) == 0;
+}
+#pragma clang diagnostic pop

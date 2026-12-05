@@ -7,7 +7,7 @@ import ../coords, ../input, ../screen, ../eglload, ../services, ../target, ../ac
 import penaxes, cursorart, keysyms
 export cursorart.classicCursorArt
 from ../pixelutils import resizedRGBA
-import std/[strutils, os, dynlib, unicode]
+import std/[strutils, os, dynlib, unicode, monotimes]
 when defined(nimony):
   {.feature: "lenientnils".}
   import std/syncio  # for `quit`
@@ -3172,6 +3172,79 @@ proc x11Refresh() =
   gDamageAll = false
   discard XFlush(gDisplay)
 
+# ---- the display's refresh: X11's Present extension (0.99.1) -----------------------------------------
+#
+# `waitVblank`: Present asked to say when the screen's next refresh begins (NotifyMSC), through XCB
+# -- libxcb-present, the connection Xlib shares (libX11-xcb) --; its CompleteNotify comes in a queue
+# of its own (XCB's special events, as Mesa reads Present's), never in Xlib's. Without Present (or
+# those libraries) there is none.
+
+type XcbCookie = object
+  sequence: cuint
+
+proc cFree(p: pointer) {.importc: "free", header: "<stdlib.h>".}
+
+var
+  presentState = 0              # (0 not tried, 1 there, -1 none)
+  presentSerial: uint32
+  presentQueue: pointer         # (the special events' queue)
+  xcbConnection: pointer
+  xcbPresentNotify: proc (c: pointer; window, serial: uint32; target, divisor, remainder: uint64): XcbCookie
+    {.cdecl, gcsafe.}
+  xcbFlush: proc (c: pointer): cint {.cdecl, gcsafe.}
+  xcbPollSpecial: proc (c, q: pointer): pointer {.cdecl, gcsafe.}
+
+proc presentReady(): bool =
+  if presentState != 0: return presentState > 0
+  if gDisplay == nil or gWindow == None: return false
+  presentState = -1
+  var op, ev, er: cint
+  if XQueryExtension(gDisplay, "Present", addr op, addr ev, addr er) == 0: return false
+  let xx = loadOptional("libX11-xcb.so.1", "libX11-xcb.so")
+  let xcb = loadOptional("libxcb.so.1", "libxcb.so")
+  let pres = loadOptional("libxcb-present.so.0", "libxcb-present.so")
+  if xx == nil or xcb == nil or pres == nil: return false
+  let getConn = cast[proc (d: pointer): pointer {.cdecl, gcsafe.}](xx.symAddr("XGetXCBConnection"))
+  let genId = cast[proc (c: pointer): uint32 {.cdecl, gcsafe.}](xcb.symAddr("xcb_generate_id"))
+  let selectInput = cast[proc (c: pointer; eid, window, mask: uint32): XcbCookie {.cdecl, gcsafe.}](
+    pres.symAddr("xcb_present_select_input"))
+  xcbPresentNotify = cast[typeof(xcbPresentNotify)](pres.symAddr("xcb_present_notify_msc"))
+  xcbFlush = cast[typeof(xcbFlush)](xcb.symAddr("xcb_flush"))
+  xcbPollSpecial = cast[typeof(xcbPollSpecial)](xcb.symAddr("xcb_poll_for_special_event"))
+  let register = cast[proc (c, ext: pointer; eid: uint32; stamp: ptr uint32): pointer {.cdecl, gcsafe.}](
+    xcb.symAddr("xcb_register_for_special_xge"))
+  let presentId = pres.symAddr("xcb_present_id")
+  if getConn == nil or genId == nil or selectInput == nil or xcbPresentNotify == nil or xcbFlush == nil or
+     xcbPollSpecial == nil or register == nil or presentId == nil:
+    return false
+  xcbConnection = getConn(gDisplay)
+  if xcbConnection == nil: return false
+  let eid = genId(xcbConnection)
+  var stamp: uint32
+  presentQueue = register(xcbConnection, presentId, eid, addr stamp)
+  if presentQueue == nil: return false
+  discard selectInput(xcbConnection, eid, uint32(gWindow), 2)   # (CompleteNotify)
+  presentState = 1
+  true
+
+proc x11WaitVblank(): bool =
+  ## (the screen's next refresh waited for -- 50 ms at most: a window not shown has none)
+  if not presentReady(): return false
+  inc presentSerial
+  discard xcbPresentNotify(xcbConnection, uint32(gWindow), presentSerial, 0, 1, 0)
+  discard xcbFlush(xcbConnection)
+  let until = getMonoTime().ticks + 50_000_000
+  while true:
+    let e = xcbPollSpecial(xcbConnection, presentQueue)
+    if e != nil:
+      # (xcb_present_generic_event_t: its kind at byte 8 -- 1, CompleteNotify)
+      let kind = cast[ptr uint16](cast[uint](e) + 8)[]
+      cFree(e)
+      if kind == 1: return true
+      continue
+    if getMonoTime().ticks >= until: return false
+    sleepMs(1)
+
 proc x11SaveState() = discard
 proc x11RestoreState() =
   rgbaClipActive = false
@@ -4446,7 +4519,9 @@ proc initX11Driver*() =
     saveState: x11SaveState, restoreState: x11RestoreState,
     setClipRect: x11SetClipRect, setCursor: x11SetCursor,
     setWindowTitle: x11SetWindowTitle, setTransparent: x11SetTransparent,
-    setAbove: x11SetAbove)
+    setAbove: x11SetAbove, waitVblank: x11WaitVblank,
+    nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
+      if gWindow == 0: ("", nil, nil) else: ("x11", gDisplay, cast[pointer](gWindow)))
   fontRelays = FontRelays(
     openFont: x11OpenFont, closeFont: x11CloseFont,
     getFontMetrics: x11GetFontMetrics, measureText: x11MeasureText,

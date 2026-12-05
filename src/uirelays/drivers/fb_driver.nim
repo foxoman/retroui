@@ -1136,7 +1136,8 @@ proc initFbDriver*() =
     createWindow: fbCreateWindow, getWindowLayout: layoutNow, refresh: fbRefresh,
     saveState: proc () = discard, restoreState: proc () = pb.noClip(),
     setClipRect: proc (r: Rect) = pb.setClip(r), setCursor: fbSetCursor,
-    pointerHeight: fbPointerHeight, setWindowTitle: proc (t: string) = discard)
+    pointerHeight: fbPointerHeight, setWindowTitle: proc (t: string) = discard,
+    presentAnyThread: true)   # (0.99.1: its frame put by a thread of the program's: the memory slow)
   fontRelays = ftFontRelays()
   drawRelays = DrawRelays(
     fillRect: proc (r: Rect; c: Color) = pb.fill(r, c),
