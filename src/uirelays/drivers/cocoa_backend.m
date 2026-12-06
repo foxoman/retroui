@@ -537,6 +537,11 @@ void cocoa_renderText(int handle, const char *text, int w, int h,
 static CGContextRef backingCtx = NULL;
 static int backingW = 0, backingH = 0;
 static int clearOn = 0;   /* the window shows what is behind it: its pixels' alpha (cocoa_setClear) */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static NSOpenGLContext *glCtx = nil;   /* (0.99.3: the GPU renderer's, on the main view: cocoa_glStart) */
+static int glSizeDirty = 0;            /* (the view's size changed: the drawable sized again) */
+#pragma clang diagnostic pop
 static int targetId;      /* (the window drawn in: below) */
 static CGFloat backingScale = 1.0;
 /* Clip rect stack (simple, max 32 deep) */
@@ -1088,6 +1093,7 @@ static CGContextRef ctxForView(NSView *v);
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
+  if (glCtx) return;     /* (0.99.3: the GPU renderer draws the view: its own surface) */
   CGContextRef source = ctxForView(self);
   if (!source) return;
   CGContextRef viewCtx = [[NSGraphicsContext currentContext] CGContext];
@@ -1573,6 +1579,7 @@ static void tellSeen(int notSeen) {
   CGFloat scale = [w backingScaleFactor];
   ensureBacking((int)frame.size.width, (int)frame.size.height, scale);
   [[w contentView] setNeedsDisplay:YES];
+  glSizeDirty = 1;
 
   NEEvent e = {0};
   e.kind = NE_WINDOW_RESIZE;
@@ -2890,4 +2897,66 @@ int cocoa_waitVblank(void) {
   while (dispatch_semaphore_wait(vblankSem, DISPATCH_TIME_NOW) == 0) { }   /* (one gone by already) */
   return dispatch_semaphore_wait(vblankSem, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) == 0;
 }
+#pragma clang diagnostic pop
+
+/* ---- (0.99.3) the GPU renderer's OpenGL ------------------------------------------------------ */
+
+/* The kit's GPU renderer draws the main window with OpenGL (2.1, the legacy profile: its shaders
+   are GLSL 1.10), a context on the main view: every frame drawn by it and shown (flushBuffer) in
+   step with the display. Not for a clear window (its alpha is the CPU's). Before it, and if it
+   fails, the CPU's frames as before. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#include <dlfcn.h>
+
+int cocoa_glStart(void) {
+  if (glCtx) return 1;
+  if (!mainView || clearOn || targetId != 0) return 0;
+  @autoreleasepool {
+    NSOpenGLPixelFormatAttribute attrs[] = {
+      NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersionLegacy,
+      NSOpenGLPFADoubleBuffer, NSOpenGLPFAColorSize, 24, NSOpenGLPFAAlphaSize, 8,
+      NSOpenGLPFAAccelerated, NSOpenGLPFAAllowOfflineRenderers, 0 };
+    NSOpenGLPixelFormat *pf = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
+    if (!pf) return 0;
+    NSOpenGLContext *c = [[NSOpenGLContext alloc] initWithFormat:pf shareContext:nil];
+    if (!c) return 0;
+    [mainView setWantsBestResolutionOpenGLSurface:YES];
+    [c setView:mainView];
+    GLint one = 1;
+    [c setValues:&one forParameter:NSOpenGLContextParameterSwapInterval];
+    [c makeCurrentContext];
+    [c update];
+    glCtx = c;
+    glSizeDirty = 0;
+  }
+  return 1;
+}
+
+void cocoa_glStop(void) {
+  if (!glCtx) return;
+  [NSOpenGLContext clearCurrentContext];
+  [glCtx clearDrawable];
+  glCtx = nil;
+  if (mainView) [mainView setNeedsDisplay:YES];   /* (the CPU's frames from now on) */
+}
+
+/* Before each frame: the drawable at the view's size (after a resize), the context current. */
+int cocoa_glReady(void) {
+  if (!glCtx) return 0;
+  if (glSizeDirty) {
+    glSizeDirty = 0;
+    [glCtx update];
+  }
+  if ([NSOpenGLContext currentContext] != glCtx) [glCtx makeCurrentContext];
+  return 1;
+}
+
+int cocoa_glSwap(void) {
+  if (!glCtx) return 0;
+  [glCtx flushBuffer];
+  return 1;
+}
+
+void *cocoa_glProc(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 #pragma clang diagnostic pop

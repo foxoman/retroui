@@ -7,11 +7,12 @@
 
 import ../input
 import ../services
+import ../screen
 import surface_driver
 
 {.compile("uikit_backend.m", "-fobjc-arc").}
 {.passL: "-framework UIKit -framework Foundation -framework CoreGraphics " &
-         "-framework CoreText -framework QuartzCore".}
+         "-framework CoreText -framework QuartzCore -framework OpenGLES".}
 
 proc hidKey(code: int32): KeyCode =
   ## USB HID keyboard usages (UIKeyboardHIDUsage) to ours.
@@ -63,6 +64,11 @@ proc urComposeTake(caret: ptr cint): cstring {.importc: "uirelays_compose_take",
 proc urTextCaret(x, y, w, h: cint) {.importc: "uirelays_text_caret", cdecl.}
 proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
 proc cFreeText(p: pointer) {.importc: "free", header: "<stdlib.h>".}
+proc urGlStart(): cint {.importc: "uirelays_gl_start", cdecl.}
+proc urGlStop() {.importc: "uirelays_gl_stop", cdecl.}
+proc urGlReady(): cint {.importc: "uirelays_gl_ready", cdecl.}
+proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
+proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
 
 proc initUIKitDriver*() =
   ## Points the relays at iOS (the surface driver's, with its keys).
@@ -79,6 +85,15 @@ proc initUIKitDriver*() =
       result = $p
       cFreeText(p)
   textCaretRelay = proc (x, y, w, h: int) = urTextCaret(x.cint, y.cint, w.cint, h.cint)
+  # (0.99.3: the GPU renderer -- OpenGL ES in a view of its own over the app's, uikit_backend.m)
+  gpuRelays = GpuRelays(
+    startGpu: proc (): bool = urGlStart() != 0,
+    stopGpu: proc () = urGlStop(),
+    swapGpu: proc (): bool = urGlSwap() != 0,
+    gpuProc: proc (name: cstring): pointer = urGlProc(name),
+    gpuIsEs: proc (): bool = true,
+    gpuGeneration: proc (): int = 0,
+    gpuReady: proc (): bool = urGlReady() != 0)
 
 # ---- screen readers (VoiceOver) ----
 

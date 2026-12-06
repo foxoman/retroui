@@ -165,10 +165,11 @@ proc close*(e: var Egl) =
   e.dpy = nil
   e.ok = false
 
-proc pickConfig(e: var Egl; surfaceBit: EGLint; visual: int; version = 2): bool =
+proc pickConfig(e: var Egl; surfaceBit: EGLint; visual: int; version = 2; alpha = false): bool =
   var attrs = [EGL_SURFACE_TYPE, surfaceBit, EGL_RENDERABLE_TYPE,
                (if version >= 3: EGL_OPENGL_ES3_BIT else: EGL_OPENGL_ES2_BIT),
-               EGL_RED_SIZE, 8'i32, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE]
+               EGL_RED_SIZE, 8'i32, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+               (if alpha: EGL_ALPHA_SIZE else: EGL_NONE), 8, EGL_NONE]
   var cfgs: array[64, EGLConfig]
   var n: EGLint
   if e.chooseConfig(e.dpy, addr attrs[0], addr cfgs[0], 64, addr n) == 0 or n <= 0: return false
@@ -211,10 +212,11 @@ proc openOnWindow*(e: var Egl; xDisplay: pointer; xWindow: uint; visual: int): b
   e.ok = true
   true
 
-proc openOffscreen*(e: var Egl; w, h: int; version = 2): bool =
+proc openOffscreen*(e: var Egl; w, h: int; version = 2; alpha = false): bool =
   ## A context drawing into an off-screen surface `w` x `h` (no window, no
   ## display: Mesa's surfaceless platform when there is one), of OpenGL ES
-  ## `version` (2, or 3: false where the driver has none).
+  ## `version` (2, or 3: false where the driver has none). `alpha` (0.99.3):
+  ## its pixels keep an alpha (a see-through frame's, for tests).
   if not loadEgl(e): return false
   if e.getPlatformDisplay != nil:
     e.dpy = e.getPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, nil, nil)
@@ -224,7 +226,7 @@ proc openOffscreen*(e: var Egl; w, h: int; version = 2): bool =
   if e.initialize(e.dpy, addr ma, addr mi) == 0:
     e.dpy = nil
     return false
-  if not e.pickConfig(EGL_PBUFFER_BIT, 0, version) or not e.makeContext(version):
+  if not e.pickConfig(EGL_PBUFFER_BIT, 0, version, alpha) or not e.makeContext(version):
     e.close()
     return false
   var sa = [EGL_WIDTH, EGLint(w), EGL_HEIGHT, EGLint(h), EGL_NONE]
@@ -285,6 +287,11 @@ proc contextCurrentHere*(): bool =
     if currentLib == nil: return false
   let f = cast[proc (): EGLContext {.cdecl, gcsafe.}](symAddr(currentLib, "eglGetCurrentContext"))
   f != nil and f() != nil
+
+proc makeCurrentHere*(e: Egl): bool =
+  ## (0.99.3) Its context made this thread's current again -- after a toolkit drawing its window
+  ## with a context of its own (GTK 4) made that one current.
+  e.ok and e.makeCurrent(e.dpy, e.surf, e.surf, e.ctx) != 0
 
 proc glProc*(e: Egl; name: cstring): pointer =
   ## A GL function: from EGL, else from the GL ES library itself.

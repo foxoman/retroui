@@ -1191,3 +1191,99 @@ void uirelays_access_update(const UrAccessNode *nodes, int n, int focus) {
     if (shape) UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, focused);
   }
 }
+
+/* ---- (0.99.3) the GPU renderer's OpenGL ES ------------------------------------------------------ */
+
+/* The kit's GPU renderer draws the app with OpenGL ES (3, else 2) into a view of its own laid over
+   the app's view -- a CAEAGLLayer, its framebuffer and renderbuffer --, which takes no touches
+   (they stay the app's view's, with the keys and the text input). Every frame drawn by it and
+   shown (presentRenderbuffer); before it, and if it fails, the CPU's frames as before. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#import <OpenGLES/EAGL.h>
+#import <OpenGLES/ES2/gl.h>
+#import <OpenGLES/ES2/glext.h>
+#include <dlfcn.h>
+
+@interface UrGLView : UIView
+@end
+@implementation UrGLView
++ (Class)layerClass { return [CAEAGLLayer class]; }
+@end
+
+static EAGLContext *glCtx;
+static UrGLView *glView;
+static GLuint glFbo, glRbo;
+static int glW, glH;
+
+void uirelays_gl_stop(void);
+
+int uirelays_gl_ready(void) {
+  if (!glCtx || !glView) return 0;
+  if ([EAGLContext currentContext] != glCtx) [EAGLContext setCurrentContext:glCtx];
+  int w = (int)(glView.bounds.size.width * gScale + 0.5);
+  int h = (int)(glView.bounds.size.height * gScale + 0.5);
+  if (w != glW || h != glH) {
+    /* (the view's size: its renderbuffer made again from the layer) */
+    glView.contentScaleFactor = gScale;
+    glBindRenderbuffer(GL_RENDERBUFFER, glRbo);
+    if (![glCtx renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer *)glView.layer]) return 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, glFbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, glRbo);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return 0;
+    glW = w;
+    glH = h;
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, glFbo);
+  return 1;
+}
+
+int uirelays_gl_start(void) {
+  if (glCtx) return 1;
+  if (!gView) return 0;
+  EAGLContext *c = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
+  if (!c) c = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
+  if (!c || ![EAGLContext setCurrentContext:c]) return 0;
+  glCtx = c;
+  glView = [[UrGLView alloc] initWithFrame:gView.bounds];
+  glView.userInteractionEnabled = NO;
+  glView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  glView.contentScaleFactor = gScale;
+  CAEAGLLayer *l = (CAEAGLLayer *)glView.layer;
+  l.opaque = YES;
+  l.drawableProperties = @{ kEAGLDrawablePropertyRetainedBacking: @NO,
+                            kEAGLDrawablePropertyColorFormat: kEAGLColorFormatRGBA8 };
+  [gView addSubview:glView];
+  glGenFramebuffers(1, &glFbo);
+  glGenRenderbuffers(1, &glRbo);
+  glW = glH = 0;
+  if (!uirelays_gl_ready()) {
+    uirelays_gl_stop();
+    return 0;
+  }
+  return 1;
+}
+
+void uirelays_gl_stop(void) {
+  if (glCtx) {
+    [EAGLContext setCurrentContext:glCtx];
+    if (glFbo) glDeleteFramebuffers(1, &glFbo);
+    if (glRbo) glDeleteRenderbuffers(1, &glRbo);
+    [EAGLContext setCurrentContext:nil];
+  }
+  glFbo = glRbo = 0;
+  glW = glH = 0;
+  [glView removeFromSuperview];
+  glView = nil;
+  glCtx = nil;
+  dirty = 1;           /* (the CPU's frames again) */
+}
+
+int uirelays_gl_swap(void) {
+  if (!glCtx) return 0;
+  glBindRenderbuffer(GL_RENDERBUFFER, glRbo);
+  return [glCtx presentRenderbuffer:GL_RENDERBUFFER] ? 1 : 0;
+}
+
+void *uirelays_gl_proc(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+#pragma clang diagnostic pop

@@ -5,7 +5,7 @@
 # Requires macOS 10.15+ (Catalina). No external dependencies.
 
 {.compile("cocoa_backend.m", "-fobjc-arc").}
-{.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon -framework CoreVideo".}
+{.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon -framework CoreVideo -framework OpenGL".}
 
 {.emit: """
 typedef struct {
@@ -35,6 +35,11 @@ proc presentSiwinSurface*(pixels: pointer; width, height: cint): cint
   {.importc: "cocoa_presentSiwinSurface", cdecl.}
 proc detachSiwinSurface*() {.importc: "cocoa_detachSurface", cdecl.}
 proc cLockSurface(pw, ph: cint): ptr UncheckedArray[uint32] {.importc: "cocoa_lockSurface", cdecl.}
+proc cGlStart(): cint {.importc: "cocoa_glStart", cdecl.}
+proc cGlStop() {.importc: "cocoa_glStop", cdecl.}
+proc cGlReady(): cint {.importc: "cocoa_glReady", cdecl.}
+proc cGlSwap(): cint {.importc: "cocoa_glSwap", cdecl.}
+proc cGlProc(name: cstring): pointer {.importc: "cocoa_glProc", cdecl.}
 proc cPresentSurface(x, y, w, h: cint) {.importc: "cocoa_presentSurface", cdecl.}
 proc cWaitVblank(): cint {.importc: "cocoa_waitVblank", cdecl.}
 
@@ -536,6 +541,15 @@ proc cocoa_accessListen() {.exportc, cdecl.} =
 
 proc initCocoaDriver*() =
   initCocoaWindows()
+  # (0.99.3: the GPU renderer -- OpenGL 2.1 on the main view, cocoa_backend.m)
+  gpuRelays = GpuRelays(
+    startGpu: proc (): bool = cGlStart() != 0,
+    stopGpu: proc () = cGlStop(),
+    swapGpu: proc (): bool = cGlSwap() != 0,
+    gpuProc: proc (name: cstring): pointer = cGlProc(name),
+    gpuIsEs: proc (): bool = false,
+    gpuGeneration: proc (): int = 0,
+    gpuReady: proc (): bool = cGlReady() != 0)
   accessRelays = AccessRelays(start: proc (): bool = true, update: cocoaAccessUpdate)
   windowRelays = WindowRelays(
     createWindow: cocoaCreateWindow, getWindowLayout: cocoaGetWindowLayout,
