@@ -963,6 +963,28 @@ when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm) o
       if key in d: return name
     ""
 
+  var prefsFiles: seq[string]
+  var prefsStamp = -1.0
+
+  proc prefsChanged(): bool =
+    ## (0.99.5: the desktop's settings files -- dconf's, KDE's, Xfce's -- changed since it was
+    ## last asked, or never asked: asked again only then, no process started every ten seconds
+    ## while nothing changes, nothing allocated)
+    if prefsFiles.len == 0:
+      let base = getEnv("XDG_CONFIG_HOME")
+      let c = if base.len > 0: base else: getHomeDir() / ".config"
+      prefsFiles = @[c / "dconf" / "user", c / "kdeglobals",
+                     c / "xfce4" / "xfconf" / "xfce-perchannel-xml" / "xsettings.xml"]
+    var stamp = 0.0
+    for f in prefsFiles:
+      try:
+        if fileExists(f):
+          let t = getLastModificationTime(f)
+          stamp += float(t.toUnix) + float(t.nanosecond) / 1e9
+      except OSError: discard
+    result = stamp != prefsStamp
+    prefsStamp = stamp
+
   proc kdeFontScale(): float =
     ## (KDE's interface font -- kdeglobals' [General] font, 10 points when not set -- as a scale)
     let base = getEnv("XDG_CONFIG_HOME")
@@ -1055,6 +1077,9 @@ proc askedPrefs(): SystemPrefs =
       else:
         # (GNOME's settings, then the desktop's interface font -- GNOME's, MATE's, Xfce's; KDE's
         # is read from its file --, each line there even when one is missing, 0.95)
+        if not prefsChanged() and prefsAsk == nil and prefsCache.at >= 0:
+          prefsCache.at = now
+          return prefsCache.v
         let desk = linuxDesktop()
         let fontKey = case desk
           of "gnome": "gsettings get org.gnome.desktop.interface font-name"

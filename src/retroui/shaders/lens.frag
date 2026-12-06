@@ -1,0 +1,54 @@
+#version 450
+// A lens's rim (0.99.3): the blur under frosted glass bent as the CPU's `lensWarp` bends it --
+// each small pixel near the edge what lies further out, between the four round it.
+layout(set = 0, binding = 0) uniform texture2D uTex;
+layout(set = 0, binding = 4) uniform sampler uTexS;
+layout(push_constant) uniform P { vec4 uSrc; vec4 uLens; vec2 uSmall; vec2 uBand; } p;
+layout(location = 0) out vec4 fragColor;
+vec4 px(float i, float j) {
+  i = clamp(i, 0.0, p.uSmall.x - 1.0);
+  j = clamp(j, 0.0, p.uSmall.y - 1.0);
+  return floor(texture(sampler2D(uTex, uTexS), vec2((i + 0.5) / p.uSmall.x, (p.uSmall.y - j - 0.5) / p.uSmall.y)) * 255.0 + 0.5);
+}
+vec4 mixp(vec4 a, vec4 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
+void main() {
+  float i = floor(gl_FragCoord.x);
+  float j = p.uSmall.y - 1.0 - floor(gl_FragCoord.y);
+  vec4 c = px(i, j);
+  float f = p.uSrc.z;
+  float pxx = p.uSrc.x + (i + 0.5) * f;
+  float pyy = p.uSrc.y + (j + 0.5) * f;
+  float dx = pxx - p.uLens.x;
+  float dy = pyy - p.uLens.y;
+  float qx = abs(dx) - p.uLens.z;
+  float qy = abs(dy) - p.uLens.w;
+  float rr = p.uBand.x;
+  float band = p.uBand.y;
+  float d;
+  float nx = 0.0;
+  float ny = 0.0;
+  if (qx > 0.0 && qy > 0.0) {
+    float l = sqrt(qx * qx + qy * qy);
+    d = l - rr;
+    nx = (dx >= 0.0 ? qx : -qx) / l;
+    ny = (dy >= 0.0 ? qy : -qy) / l;
+  } else if (qx > qy) {
+    d = qx - rr;
+    nx = dx >= 0.0 ? 1.0 : -1.0;
+  } else {
+    d = qy - rr;
+    ny = dy >= 0.0 ? 1.0 : -1.0;
+  }
+  if (d < 0.0 && d > -band) {
+    float t = 1.0 + d / band;
+    float amt = band * 0.9 * t * t;
+    float u = (pxx + nx * amt - p.uSrc.x) / f - 0.5;
+    float v = (pyy + ny * amt - p.uSrc.y) / f - 0.5;
+    float i0 = floor(u);
+    float j0 = floor(v);
+    float tx = clamp(floor((u - i0) * 256.0), 0.0, 256.0);
+    float ty = clamp(floor((v - j0) * 256.0), 0.0, 256.0);
+    c = mixp(mixp(px(i0, j0), px(i0 + 1.0, j0), tx), mixp(px(i0, j0 + 1.0), px(i0 + 1.0, j0 + 1.0), tx), ty);
+  }
+  fragColor = c / 255.0;
+}

@@ -1,0 +1,131 @@
+## The GPU's APIs (0.99.5, `retroui/gpubackend`): tried newest first -- each started, its first
+## frame drawn and read back --, one that cannot start or draws its first frame wrong passed over
+## for the next, with nothing shown, then the CPU; `gpuDescription` says which draws and why; the
+## pipelines a backend makes kept in the cache folder for the next start. (RETRO_TEST_GPU_API=vulkan
+## or metal: that backend's own; else OpenGL where EGL is.)
+
+import std/[os, strutils]
+import retroui
+import retroui/[gfx, gpubackend]
+import retroui/uirelays/[eglload, screen]
+import harness
+
+var passed = 0
+template check(cond: bool; what: string) =
+  doAssert cond, what
+  inc passed
+  echo "  ok   ", what
+
+let cache = getTempDir() / "retro-gpubackends-cache"
+removeDir(cache)
+
+when defined(macosx) or defined(ios):
+  check gpuApisTried()[0] == gaMetal, "on Apple's systems Metal first: " & $gpuApisTried()
+elif not defined(windows):
+  if getEnv("RETRO_TEST_GPU_API").len == 0:
+    check gpuApisTried() == @[gaVulkan, gaGl], "on Linux and Android Vulkan first, then OpenGL: " & $gpuApisTried()
+
+# ---- a backend that cannot start, one that draws its first frame wrong: passed over ----------------
+
+var askedWrong = 0
+proc noStart(why: var string): bool {.nimcall.} =
+  why = "not here (a test's)"
+  false
+proc fakeNone(): GpuBackend {.nimcall.} = GpuBackend(api: gaD3D12, start: noStart)
+
+proc wrongStart(why: var string): bool {.nimcall.} =
+  inc askedWrong
+  true
+proc wrongInfo(): GpuInfo {.nimcall.} = GpuInfo(api: gaWebGpu, renderer: "a test's GPU that draws nothing",
+                                               maxTexture: 4096, targets: true, copies: true, blendColor: true)
+proc yes(): bool {.nimcall.} = true
+proc zero(): int {.nimcall.} = 0
+proc blackBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
+  for i in 0 ..< r.w * r.h: into.add 0'u32          # (a frame drawn black: not what was asked)
+proc fakeWrong(): GpuBackend {.nimcall.} =
+  GpuBackend(api: gaWebGpu, start: wrongStart, stop: proc () {.nimcall.} = discard, info: wrongInfo,
+    ready: yes, generation: zero, bufferAge: zero,
+    begin: proc (w, h: int; s: bool): bool {.nimcall.} = true,
+    newTexture: proc (w, h: int; k: TexKind; d: pointer): Tex {.nimcall.} = Tex(1),
+    updateTexture: proc (t: Tex; k: TexKind; x, y, w, h: int; d: pointer) {.nimcall.} = discard,
+    freeTexture: proc (t: Tex) {.nimcall.} = discard,
+    target: proc (t: Tex; f: bool) {.nimcall.} = discard,
+    clip: proc (r: Rect) {.nimcall.} = discard,
+    clear: proc (c: uint32; a: uint8) {.nimcall.} = discard,
+    draw: proc (v: openArray[Vtx]; b: openArray[Batch]; m, c: Tex; bl: Blend) {.nimcall.} = discard,
+    copyOut: proc (r: Rect; t: Tex): bool {.nimcall.} = false,
+    fx: proc (f: FxPass; s, d: Tex; a: Rect; p: openArray[float32]; b: Blend): bool {.nimcall.} = false,
+    canPass: proc (f: FxPass): bool {.nimcall.} = false,
+    readBack: blackBack,
+    present: proc (d: openArray[Rect]): bool {.nimcall.} = true,
+    trim: proc () {.nimcall.} = discard, drawCalls: zero)
+
+gpuBackendMakers[gaD3D12] = fakeNone
+gpuBackendMakers[gaWebGpu] = fakeWrong
+
+# the API that really draws here, if any
+var real: seq[GpuApi]
+case getEnv("RETRO_TEST_GPU_API")
+of "vulkan": real = @[gaVulkan]
+of "metal": real = @[gaMetal]
+else:
+  var egl: Egl
+  if egl.openOffscreen(W, H):
+    eglload.current = egl
+    gpuRelays = GpuRelays(
+      startGpu: proc (): bool = true, stopGpu: proc () = discard, swapGpu: proc (): bool = true,
+      gpuProc: proc (name: cstring): pointer = eglload.current.glProc(name),
+      gpuIsEs: proc (): bool = true, gpuGeneration: proc (): int = 0, gpuReady: proc (): bool = true)
+    real = @[gaGl]
+
+putEnv("RETRO_GPU", "1")
+fakeDriver()
+startApp("gpubackends", W, H)
+gpuCacheFolder = cache
+gpuKitVersion = "test"
+view = proc () =
+  label("Drawn by the newest API that draws right")
+  discard button("OK")
+setGpuApis(@[gaD3D12, gaWebGpu] & real)
+setGpuMode(gmGpu)
+run(3)
+check askedWrong == 1, "a backend that started was asked to draw its first frame"
+if real.len > 0:
+  check drawnWithGpu() and gpuApi() == real[0], "the first that draws its first frame right draws: " &
+        gpuDescription()
+  check gpuDescription().startsWith("GPU: ") and $real[0] in gpuDescription(), "... and says which: " &
+        gpuDescription()
+  check "not here (a test's)" in gpuDescription() and "drew the start-up test wrong" in gpuDescription(),
+        "... and why the ones tried first do not draw: " & gpuDescription()
+  if real[0] == gaVulkan:
+    var kept = false
+    for kind, f in walkDir(cache):
+      if extractFilename(f).startsWith("vulkan-") and f.endsWith("-test.pipelines") and getFileSize(f) > 0:
+        kept = true
+    check kept, "its pipelines kept in the cache folder for the next start"
+  elif real[0] == gaMetal:
+    var kept = false
+    for kind, f in walkDir(cache):
+      if extractFilename(f).startsWith("metal-") and getFileSize(f) > 0: kept = true
+    check kept or getEnv("CI").len > 0, "its pipelines kept in the cache folder for the next start"
+else:
+  check not drawnWithGpu() and gpuDescription().startsWith("CPU ("), "no API draws here: the CPU, saying why: " &
+        gpuDescription()
+  check "not here (a test's)" in gpuDescription() and "drew the start-up test wrong" in gpuDescription(),
+        "... each one's reason: " & gpuDescription()
+if real.len > 0:
+  # (0.99.5: a frame of more glyphs than the cache's two places each hold -- some kept for the
+  # frame alone, their room kept for the next --, in another size every frame)
+  var tick = 0
+  view = proc () =
+    inc tick
+    for i in 0 ..< 24:
+      let k = (tick + i * 5) mod 96
+      text(4, i * 12, "Sphinx of black quartz, judge my vow 0123456789", ui.theme.text,
+           TextStyle(size: 0.6 + float32(k mod 48) * 0.1, bold: k >= 48))
+  run(60)
+  check drawnWithGpu() and gpuApi() == real[0], "60 frames of type in 96 sizes and faces drawn: " &
+        gpuDescription()
+setGpuApis([])
+removeDir(cache)
+echo "gpubackends: ", passed, " checks passed"

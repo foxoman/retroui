@@ -73,6 +73,18 @@ import retroui
 import retroui/headless
 from retroui/typeset import shapesMade
 
+block:
+  # (0.99.5) `slot`: an entry written in place -- a full cache's oldest taken over, its room kept
+  var c = initLru[int, seq[int]](2)
+  c.slot(1)[] = @[1, 1, 1, 1]
+  c.slot(2)[].add 2
+  let e = c.slot(3)                     # (full: 1, the oldest, taken over)
+  check e[] == @[1, 1, 1, 1] and 1 notin c and 2 in c and 3 in c,
+        "a full cache's slot for a new key: the oldest entry, its value as it was, to be written over"
+  e[].setLen(0)
+  e[].add 3
+  check c.lookup(3)[] == @[3] and c.slot(2)[] == @[2], "... kept under the new key; an existing key's own"
+
 useHeadless(400, 300)
 startApp("LRU", 400, 300)
 discard beginFrame()

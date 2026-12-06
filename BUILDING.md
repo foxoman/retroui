@@ -835,7 +835,10 @@ same secret and variable; the service account also reads the results'
 bucket (*Storage Object Viewer*). The variable `FTL_DEVICES` picks the
 devices (`model=oriole,version=33;model=gts8wifi,version=33`), else the
 catalog's newest physical phone, tablet and TV (`tools/ftldevices.py`);
-`FTL_BUCKET` the bucket, else Test Lab's own.
+`FTL_BUCKET` the bucket, else Test Lab's own. Since 0.99.5 scenario 2 is the Vulkan backend
+itself; for a Mali's and an Adreno's GPU, `FTL_DEVICES` as
+`model=oriole,version=33;model=<an Adreno phone's model>,version=<its version>` (the Pixel 6
+has a Mali-G78; `gcloud firebase test android models list` names the others).
 
 Without the secret the job says so and stops; nothing else needs it.
 Google stops Test Lab on 30 September 2027 (its place: the Developer
@@ -1237,6 +1240,73 @@ Not yet tried: an upload to Google Play, to Partner Center, to App Store
 Connect; Apple's notarization from `retrokit mac` (its steps are Apple's
 own commands).
 
+## The GPU's API (0.99.5)
+
+The GPU renderer draws with each system's own API, the newest first, each checked on its first
+frame and passed over without a word when it cannot start or draws it wrong -- then the CPU:
+
+| System | Tried, in order |
+|---|---|
+| Android, Linux on X11 | Vulkan (1.1 and up), OpenGL ES 3 / 2 (OpenGL on a desktop) |
+| Linux on Wayland, the screen driver | OpenGL (ES) -- their windows Vulkan's in 0.99.6 |
+| macOS, iOS | Metal (macOS 10.15, iOS 13), OpenGL (ES) |
+| Windows | OpenGL (ANGLE beside the app; Vulkan when asked) -- Direct3D 12 and 11 in 0.99.6 |
+| The web | WebGL 2 -- WebGPU in 0.99.6 |
+
+`gpuDescription()` says which draws and why the ones before it did not. To choose:
+
+| In code | In the environment | At build time |
+|---|---|---|
+| `setGpuApis([gaVulkan, gaGl])` (`import retroui/gpubackend`) | `RETRO_GPU_API=vulkan` (that one alone, then the CPU; `vulkan,gl` for both) | `-d:useVulkan` (first; Metal not compiled in on Apple's systems) |
+| `setGpuApis([gaMetal, gaGl])` | `RETRO_GPU_API=metal` | `-d:useMetal` |
+| `setGpuApis([gaGl])` | `RETRO_GPU_API=gl` | `-d:useOpenGl` (no other backend compiled in) |
+| `drawWithVulkanGl()` (`retroui/gpuframes`) | `RETRO_GPU_API=vkgl` | OpenGL ES drawn by Vulkan, the 0.99.2 way (until 0.99.6) |
+
+An app with OpenGL shaders of its own (`gpuCompileProgram`) asks for OpenGL; the 3D view's and
+the photo filters' GPU paths are OpenGL's too, the CPU's where another API draws. What a backend
+makes ahead -- Vulkan's pipelines, Metal's binary archive -- is kept in the app's cache folder
+(`gpu`), named by the driver and the kit's version: a new driver or kit makes it again.
+
+The shaders are written once, in `src/retroui/shaders` (GLSL 4.50); a change to one is made
+into every language by `python3 tools/shaders.py`, which needs glslangValidator and
+spirv-val (`apt install glslang-tools spirv-tools`), spirv-cross (`apt install spirv-cross`)
+and naga (`cargo install naga-cli`). An app never needs them: `src/retroui/gpushaders.nim` is
+in the repository.
+
+### Measuring on your devices
+
+The busy scenes of `tools/bench.nim` with each API in turn, what drew each and what it was
+given a frame (docs/benchmarks.md, "On the GPU"):
+
+```sh
+# a Linux desktop with a graphics card, on its screen (not Xvfb: $DISPLAY set)
+python3 tools/bench.py --gpu vulkan,gl --runs 3
+# a Mac
+python3 tools/bench.py --gpu metal,gl --runs 3
+# Windows
+python3 tools/bench.py --gpu gl,vulkan --runs 3
+# an Android phone or tablet (USB debugging on; ANDROID_SERIAL=... when two are plugged in)
+python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a
+```
+
+And the device check, its posters drawn with OpenGL ES and then with Vulkan (C6), on a phone
+or a tablet -- a Mali's and an Adreno's are the ones to see:
+
+```sh
+nim c -d:release -o:build/retroapk src/retroapk.nim
+build/retroapk tests/android/devicecheck.nim --debuggable --abi:arm64-v8a -o:build/devicecheck.apk
+sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet
+```
+
+On a Mac, the Metal backend's own tests, under Metal's debug layer:
+
+```sh
+for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends; do
+  RETRO_TEST_GPU_API=metal MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert \
+    nim c -r --hints:off tests/$t.nim || break
+done
+```
+
 ## A model of your own, against onnxruntime
 
 `retroui/nnet` runs ONNX models in Nim. Before an app uses a model the
@@ -1296,12 +1366,12 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_VULKAN_STAGED=1` | Vulkan's numbers sent through a staging buffer to the device's own memory on any device, as on a graphics card (tests, 0.99.1) |
 | `RETRO_GPU_FRAMES=1` / `vulkan` / `d3d11` / `metal` | the CPU's frame shown through the GPU's API (`retroui/gpuframes` imported, 0.99.1) |
 | `RETRO_GLES2=1` | an OpenGL ES 3 context's shaders compiled as GLSL ES 1.00, as before 0.99.1 |
-| `RETRO_GPU_API=vulkan` / `angle` | the GPU renderer draws with Vulkan, or through ANGLE (`retroui/gpuframes` imported, 0.99.2) |
+| `RETRO_GPU_API=vulkan` / `metal` / `gl` / `vkgl` / `angle` | the GPU's API the renderer draws with, that one alone, then the CPU (`vulkan,gl`: in that order) -- `setGpuApis`, 0.99.5; `vkgl` (`drawWithVulkanGl`) and `angle` (`drawWithAngle`) with `retroui/gpuframes` imported, 0.99.2 |
 | `RETRO_VULKAN_MAILBOX=1` | Vulkan's swapchains show the newest frame at the next refresh, none waited for (MAILBOX, where the surface has it; 0.99.2) |
 | `RETRO_VKGL_DUMP=DIR` | the GPU renderer's shaders Vulkan has no SPIR-V for written into DIR, for tools/vulkan/build_glspv.py (0.99.2) |
 | `RETRO_ANGLE_DIR=DIR` | where ANGLE's libEGL and libGLESv2 are, before the app's own folder (0.99.2) |
 | `RETRO_ANGLE=0` | Windows, macOS: an app with ANGLE beside it drawn with the system's OpenGL (or the CPU) all the same (0.99.2) |
-| `RETRO_TEST_GPU_API=vulkan` | tests: a test's GPU frames drawn by the renderer's Vulkan way (0.99.2) |
+| `RETRO_TEST_GPU_API=vulkan` / `metal` / `vkgl` | tests: a test's GPU frames drawn by the Vulkan backend (offscreen), the Metal backend, or OpenGL ES on Vulkan (0.99.2; 0.99.5) |
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
 | `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame; a video or a web page over the drawing is then a window of its own over it, as before 0.99.3) |

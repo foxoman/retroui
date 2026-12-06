@@ -297,6 +297,36 @@ part), reported as `dropOver` and `dropped`. `badges(row)`: colour dots at the e
 first column (a file's tags: `badgeDots`).
 
 ```nim
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
+           sel: var int; height = 10; w = 0; sortColumn = -1;
+           sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; style: proc (row, col: int): CellStyle = nil;
+           rowHeaders = false; footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil): GridEvent
+          {.discardable.}
+```
+
+(0.99.5) The same, `cell(row, col, into)` adding the cell's text to `into` (empty as it
+comes: `into.add "Row "; into.addInt row`) where the other gives a new string: the text made
+in a buffer the grid keeps, a grid of 100,000 rows scrolled allocates nothing a frame.
+
+```nim
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
+           sel: var int; marked: var seq[bool]; height = 10; w = 0;
+           sortColumn = -1; sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; checkboxes = false; dragRows = false;
+           dropOk: proc (row: int): bool = nil;
+           style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
+           footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil;
+           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.}
+```
+
+(0.99.5) A grid where many rows can be selected, its cells' text added to `into`.
+
+```nim
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
            height = 10; w = 0; sortColumn = -1; sortDescending = false;
            enabled = true; style: proc (row, col: int): CellStyle = nil;

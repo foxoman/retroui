@@ -14,7 +14,7 @@ import harness
 putEnv("RETRO_GPU", "1")                 # (llvmpipe counts: it is what there is here)
 
 var egl: Egl
-if not egl.openOffscreen(W, H):
+if not directGpu and not egl.openOffscreen(W, H):
   echo "gpu scroll tests skipped: no OpenGL here"
   quit 0
 eglload.current = egl

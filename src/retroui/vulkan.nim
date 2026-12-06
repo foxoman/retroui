@@ -15,9 +15,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[dynlib, locks, os, strutils]
-import vulkanspv, vkglspv, glapi
-import uirelays/[screen, target]
+import std/[dynlib, locks, os, strutils, tables]
+import vulkanspv, vkglspv, glapi, gpubackend, gpushaders
+import uirelays/[coords, screen, target]
 
 when defined(windows):
   {.pragma: vkcall, stdcall.}
@@ -1164,3 +1164,4 @@ proc vulkanFramesOff*() =
       frOn = false
 
 include vkgl
+include vkdirect

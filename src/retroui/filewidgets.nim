@@ -1323,7 +1323,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
         if ci == curCol and st.follow and m.sel >= 0:
           # (the item picked with the keys kept in view)
           st.follow = false
-          let sid = makeId(fnv("scroll-panel" & scrollKey))
+          let sid = makeId(fnv(scrollKey, static(fnv("scroll-panel"))))
           let top = m.sel * pitch
           var y = state(sid).scrollY
           if top < y: y = top

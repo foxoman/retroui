@@ -111,7 +111,33 @@ elif defined(macosx) or defined(ios):
   proc getrusage(who: cint; usage: ptr RUsage): cint {.importc, header: "<sys/resource.h>".}
 else:
   proc sysconf(name: cint): clong {.importc, header: "<unistd.h>".}
+  proc c_fopen(path, mode: cstring): pointer {.importc: "fopen", header: "<stdio.h>".}
+  proc c_fread(p: pointer; size, n: csize_t; f: pointer): csize_t {.importc: "fread", header: "<stdio.h>".}
+  proc c_fclose(f: pointer): cint {.importc: "fclose", header: "<stdio.h>".}
   var SC_PAGESIZE {.importc: "_SC_PAGESIZE", header: "<unistd.h>".}: cint
+
+when not (defined(windows) or defined(macosx) or defined(ios)):
+  var procText: string    # (a /proc file's text, its room kept)
+
+  proc readProc(path: cstring): bool =
+    ## (a small /proc file read into `procText`: nothing allocated once its room is there)
+    let f = c_fopen(path, "r")
+    if f == nil: return false
+    procText.setLen(4096)
+    let n = c_fread(addr procText[0], 1, csize_t(procText.len), f)
+    discard c_fclose(f)
+    procText.setLen(int(n))
+    n > 0
+
+  proc procNumber(after: string): int64 =
+    ## (the number after `after` in `procText`, 0 when it is not there)
+    var i = procText.find(after)
+    if i < 0: return 0
+    i += after.len
+    while i < procText.len and procText[i] == ' ': inc i
+    while i < procText.len and procText[i] in {'0' .. '9'}:
+      result = result * 10 + int64(ord(procText[i]) - ord('0'))
+      inc i
 
 proc measure(): MemoryNumbers =
   when defined(windows):
@@ -131,22 +157,15 @@ proc measure(): MemoryNumbers =
     var u: RUsage
     if getrusage(0, addr u) == 0: result.program = int64(u.ru_maxrss)   # (bytes there)
   else:
-    try:
-      for line in lines("/proc/meminfo"):
-        let kb = if line.endsWith(" kB"): 1024'i64 else: 1
-        proc num(l: string): int64 =
-          try: parseBiggestInt(l.split(':')[1].strip.split(' ')[0]) except ValueError: 0
-        if line.startsWith("MemTotal:"): result.device = num(line) * kb
-        elif line.startsWith("MemAvailable:"): result.free = num(line) * kb
-        if result.device > 0 and result.free > 0: break
-    except CatchableError: discard
-    try:
-      let f = readFile("/proc/self/statm").split(' ')
-      if f.len > 1:
-        var page = int64(sysconf(SC_PAGESIZE))
-        if page <= 0: page = 4096
-        result.program = parseBiggestInt(f[1]) * page
-    except CatchableError: discard
+    # (0.99.5: read into a buffer kept, the numbers found in it -- nothing allocated every two
+    # seconds)
+    if readProc("/proc/meminfo"):
+      result.device = procNumber("MemTotal:") * 1024     # (in kB there)
+      result.free = procNumber("MemAvailable:") * 1024
+    if readProc("/proc/self/statm"):
+      var page = int64(sysconf(SC_PAGESIZE))
+      if page <= 0: page = 4096
+      result.program = procNumber(" ") * page             # (the second number: what is resident)
 
 var
   last: MemoryNumbers

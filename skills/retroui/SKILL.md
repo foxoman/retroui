@@ -1204,6 +1204,17 @@ app "Game", 960, 540:
   `--game-loop` (Firebase Test Lab); `--no-crash-names`. The code's way to `RETRO_` settings:
   `setTouchScreen`, `showStats`, `setPhoneCaption`, `forceAccessTree`, `pretendSystemDark`,
   `spellCheckOff`, `secretsFolder`.
+- 0.99.5: the GPU draws with each system's own API -- Vulkan on Android and X11, Metal on macOS
+  and iOS, OpenGL elsewhere and where they cannot start (its first frame checked; the next taken
+  without a word); `gpuDescription()` says which and why the others did not, `gpuApi()` which
+  draws. Choose: `setGpuApis([gaGl])` (`import retroui/gpubackend` for the names; or
+  `RETRO_GPU_API=gl|vulkan|metal`, `-d:useOpenGl`, `-d:useVulkan`, `-d:useMetal`). Your own
+  OpenGL shaders (`gpuCompileProgram`), the 3D view's and the photo filters' GPU paths need
+  OpenGL: `setGpuApis([gaGl])` in such an app. A frame that allocates nothing: a grid's text into
+  its buffer -- `grid(cols, n, proc (row, col: int; into: var string) = (into.add "Row ";
+  into.addInt row), sel)` --, `textEllipsized(x, y, s, w, color)` for a text cut short, ids of
+  numbers `makeId(fnv(i, fnv("row:")))`, a label of a number written into a string you keep
+  (`buf.setLen 0; buf.addInt n; label buf`), springs in a loop under `withId(i)`.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,

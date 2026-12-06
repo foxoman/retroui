@@ -6,7 +6,7 @@ taking turns. Run it on your own machine for your own numbers.
 
 | | |
 |---|---|
-| Machine | Intel(R) Xeon(R) Processor @ 2.30GHz, 2 cores |
+| Machine | Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores |
 | System | Linux 6.18.44-fc-v1252 |
 | Compiler | Nim Compiler Version 2.4.2 [Linux: amd64], `-d:release -d:useMalloc -d:strip` |
 | Drawn on | Xvfb (no graphics card: drawn by the processor) |
@@ -17,10 +17,10 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 
 | | |
 |---|---|
-| The program (stripped) | 5.1 MB |
-| Start to the first frame on screen | 51 ms |
-| Memory at rest (resident) | 14.5 MB |
-| Processor at rest | 0.01% of a core |
+| The program (stripped) | 5.8 MB |
+| Start to the first frame on screen | 64 ms |
+| Memory at rest (resident) | 15.3 MB |
+| Processor at rest | 0.02% of a core |
 
 ## Busy
 
@@ -28,24 +28,28 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 
 | Scene | Processor a frame | Frames a second | Slowest frames (99th percentile) | Most memory | Allocations a frame |
 |---|---|---|---|---|---|
-| A list: 100,000 rows of three texts, scrolled 8 pixels a frame | 0.52 ms | 62.0 | 17.0 ms | 14.4 MB | 220 |
-| A dashboard: 600 cells, each its own color and a number changing every frame | 0.84 ms | 61.9 | 17.1 ms | 15.1 MB | 600 |
-| A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 1.00 ms | 61.8 | 17.1 ms | 17.9 MB | 451 |
-| Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.16 ms | 61.8 | 17.1 ms | 20.5 MB | 105 |
-| A phone: a settings page in the Gloss look, a pixel lower every frame | 0.81 ms | 61.8 | 17.1 ms | 15.8 MB | 185 |
-| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.69 ms | 66.0 | 17.1 ms | 45.1 MB | 47 |
-| A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame | 0.38 ms | 61.9 | 16.9 ms | 43.6 MB | 0 |
-| Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`) | 7.00 ms | 61.8 | 17.4 ms | 17.6 MB | 0 |
-| Springs: 500 values springing to new places every second | 1.22 ms | 61.8 | 17.1 ms | 14.8 MB | 500 |
-| A spinner: a window of 300 still controls, a spinner turning beside them | 0.27 ms | 62.4 | 16.8 ms | 14.2 MB | 200 |
-| Memo: the same, the still part in a `memo` | 0.14 ms | 63.1 | 16.6 ms | 15.0 MB | 4 |
-| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D), 0.98 | 3.3 ms | 61.8 | 17.1 ms | 18.1 MB | 2,361 |
-| Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size, 0.98 | 27.5 ms | 33.6 | 39.7 ms | 15.8 MB | 0 |
+| A list: 100,000 rows of three texts, scrolled 8 pixels a frame | 0.65 ms | 59.9 | 18.7 ms | 15.2 MB | 0 |
+| A dashboard: 600 cells, each its own color and a number changing every frame | 0.99 ms | 59.7 | 19.6 ms | 14.9 MB | 0 |
+| A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 0.99 ms | 39.5 | 34.5 ms | 18.2 MB | 0 |
+| Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.26 ms | 41.6 | 30.0 ms | 21.4 MB | 0 |
+| A phone: a settings page in the Gloss look, a pixel lower every frame | 0.90 ms | 59.4 | 24.4 ms | 15.8 MB | 0 |
+| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.76 ms | 63.7 | 19.8 ms | 45.1 MB | 46 |
+| A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame | 0.48 ms | 59.9 | 18.2 ms | 44.1 MB | 0 |
+| Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`) | 8.34 ms | 30.2 | 35.1 ms | 18.5 MB | 0 |
+| Springs: 500 values springing to new places every second | 1.33 ms | 53.8 | 27.9 ms | 14.7 MB | 0 |
+| A spinner: a window of 300 still controls, a spinner turning beside them | 0.29 ms | 61.8 | 22.3 ms | 15.3 MB | 0 |
+| Memo: the same, the still part in a `memo` | 0.15 ms | 61.6 | 21.9 ms | 15.0 MB | 5 |
+| A sidebar of 243 pages beside a page of components, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.74 ms | 60.5 | 19.9 ms | 16.0 MB | 494 |
+| A data table of 5,000 rows and 8 columns, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.86 ms | 59.7 | 18.4 ms | 15.4 MB | 266 |
+| A list of 5,000 messages, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.37 ms | 152.6 | 17.7 ms | 15.9 MB | 162 |
+| A watchlist of 60 symbols, a tenth of its quotes changing every frame (GPUI Fast's), 0.99.4 | 0.49 ms | 45.7 | 31.0 ms | 15.5 MB | 360 |
+| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D) | 3.47 ms | 59.0 | 31.9 ms | 18.8 MB | 2340 |
+| Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size | 33.54 ms | 18.3 | 68.3 ms | 16.4 MB | 0 |
 
 The processor's time is the whole process's (every thread). The frame rate
 stops at the 62 frames a second the scenes ask for (one each 16 ms); the
 slowest frames are the time between frames as each starts. Bunnymark's
-pictures in a 60 Hz frame, at this rate: 23718.
+pictures in a 60 Hz frame, at this rate: 19907.
 
 ## Against GPUI Fast (0.99.4)
 
@@ -73,6 +77,63 @@ copy where the frame is. The spinner, the sidebar and the quotes cost the kit wh
 immediate-mode frame whose tiles did not change draws nothing (silky's one buffer of quads with
 the clip worked out on the CPU, so a clip never ends a draw, is what the GPU renderer has done
 since 0.99.2).
+
+## On the GPU (0.99.5)
+
+`python3 tools/bench.py --gpu vulkan,gl --runs 2` on Linux: medians of 2 runs; the time between
+frames (60 a second asked for), the processor's time a frame (every thread), what the GPU
+was given a frame (draw calls, vertices, pixels of glyphs and pictures sent), the most
+memory (the process's resident memory: a graphics card's own is not in it).
+
+### vulkan
+
+Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4). Start to the first frame: 154 ms.
+
+| Scene | Median frame | 99th percentile | Processor a frame | Draw calls | Vertices | Pixels sent | Most memory |
+|---|---|---|---|---|---|---|---|
+| list | 16.9 ms | 18.5 ms | 0.73 ms | 2 | 1221 | 0 | 126.2 MB |
+| dashboard | 16.9 ms | 18.4 ms | 0.98 ms | 1 | 9336 | 0 | 124.2 MB |
+| document | 16.7 ms | 18.6 ms | 1.11 ms | 1 | 8424 | 0 | 129.6 MB |
+| type | 16.9 ms | 20.7 ms | 1.11 ms | 1 | 3399 | 872 | 134.2 MB |
+| phone | 16.8 ms | 20.1 ms | 0.70 ms | 1 | 2748 | 0 | 125.5 MB |
+| feed | 16.9 ms | 20.7 ms | 0.81 ms | 3 | 722 | 7 | 192.2 MB |
+| gallery | 16.9 ms | 21.0 ms | 0.43 ms | 11 | 44 | 0 | 207.6 MB |
+| bunnymark | 68.4 ms | 90.8 ms | 3.33 ms | 1 | 40001 | 0 | 141.3 MB |
+| springs | 16.4 ms | 18.4 ms | 1.27 ms | 1 | 975 | 0 | 120.1 MB |
+| spinner | 16.4 ms | 17.5 ms | 0.29 ms | 0 | 2 | 0 | 121.5 MB |
+| sidebar | 16.9 ms | 20.7 ms | 0.78 ms | 3 | 3667 | 0 | 124.1 MB |
+| table | 16.8 ms | 20.5 ms | 0.87 ms | 2 | 2524 | 0 | 126.7 MB |
+| lottie | 16.9 ms | 22.6 ms | 4.16 ms | 9 | 200 | 480000 | 134.7 MB |
+| turned | 26.1 ms | 36.8 ms | 1.21 ms | 1 | 12000 | 0 | 125.9 MB |
+
+### gl
+
+Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (OpenGL). Start to the first frame: 108 ms.
+
+| Scene | Median frame | 99th percentile | Processor a frame | Draw calls | Vertices | Pixels sent | Most memory |
+|---|---|---|---|---|---|---|---|
+| list | 16.2 ms | 17.1 ms | 1.12 ms | 2 | 1221 | 0 | 120.1 MB |
+| dashboard | 16.2 ms | 17.1 ms | 1.55 ms | 1 | 9336 | 0 | 112.1 MB |
+| document | 16.2 ms | 17.2 ms | 1.59 ms | 1 | 8424 | 0 | 116.5 MB |
+| type | 16.2 ms | 17.1 ms | 1.39 ms | 1 | 3399 | 872 | 135.7 MB |
+| phone | 16.2 ms | 17.0 ms | 0.99 ms | 1 | 2748 | 0 | 115.2 MB |
+| feed | 16.1 ms | 17.2 ms | 1.10 ms | 3 | 722 | 7 | 183.0 MB |
+| gallery | 16.2 ms | 17.1 ms | 0.45 ms | 11 | 44 | 0 | 169.4 MB |
+| bunnymark | 97.8 ms | 142.5 ms | 6.39 ms | 1 | 40001 | 0 | 122.6 MB |
+| springs | 16.2 ms | 17.2 ms | 1.36 ms | 1 | 1017 | 0 | 110.9 MB |
+| spinner | 16.4 ms | 17.0 ms | 0.29 ms | 0 | 2 | 0 | 111.5 MB |
+| sidebar | 16.1 ms | 17.7 ms | 1.20 ms | 3 | 3667 | 0 | 118.9 MB |
+| table | 16.2 ms | 17.6 ms | 1.35 ms | 2 | 2524 | 0 | 121.9 MB |
+| lottie | 16.2 ms | 18.1 ms | 4.03 ms | 9 | 200 | 480000 | 117.2 MB |
+| turned | 36.4 ms | 49.5 ms | 2.07 ms | 1 | 12000 | 0 | 113.2 MB |
+
+## On your devices (0.99.5)
+
+The tables above are this machine's: Mesa's Vulkan and OpenGL drawn by the processor (lavapipe,
+llvmpipe), on Xvfb -- what they show is what each API is given and how the kit's side costs, not a
+graphics card's speed. On a desktop with a graphics card, a Mac, an Android phone or tablet, the
+same tables come from `tools/bench.py --gpu` and `tools/benchdevice.py android --gpu` (BUILDING.md,
+"Measuring on your devices"); the scenes say what drew them, so a backend passed over shows.
 
 ## The Glass look and the terminal
 

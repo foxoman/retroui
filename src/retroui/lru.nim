@@ -144,6 +144,44 @@ proc put*[K, V](c: var LruCache[K, V]; k: K; v: sink V): ptr V =
   c.pushFront(e)
   addr c.vals[e]
 
+proc slot*[K, V](c: var LruCache[K, V]; k: K): ptr V =
+  ## (0.99.5) The entry for `k`, now the most recently used, to be written in place: the value
+  ## kept for `k` when there is one; else a new entry's (empty) or, when full, the one used
+  ## longest ago taken over with its value as it was -- its strings' and seqs' room reused, so a
+  ## full cache made to keep something new allocates nothing. Holds until the next `put`.
+  let h = hash(k)
+  if c.slots.len == 0:
+    var n = 16
+    while n < 2 * c.cap: n *= 2
+    c.slots = newSeq[int32](n)
+    for x in c.slots.mitems: x = -1
+  let s = c.find(k, h)
+  var e: int32
+  if s >= 0:
+    e = c.slots[s]
+    if e != c.head:
+      c.unlink(e)
+      c.pushFront(e)
+    return addr c.vals[e]
+  if c.keys.len < c.cap:
+    e = int32(c.keys.len)
+    c.keys.add k
+    c.vals.setLen(c.vals.len + 1)
+    c.hs.add h
+    c.prev.add -1
+    c.next.add -1
+  else:
+    e = c.tail
+    c.removeSlot(c.find(c.keys[e], c.hs[e]))
+    c.unlink(e)
+    c.keys[e] = k
+    c.hs[e] = h
+  var t = h and c.mask
+  while c.slots[t] >= 0: t = (t + 1) and c.mask
+  c.slots[t] = e
+  c.pushFront(e)
+  addr c.vals[e]
+
 proc del*[K, V](c: var LruCache[K, V]; k: K) =
   ## The value for `k` dropped (its entry the next one taken).
   let s = c.find(k, hash(k))

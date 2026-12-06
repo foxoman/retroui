@@ -1,5 +1,89 @@
 # Changes
 
+## 0.99.5
+
+The GPU renderer written straight against each system's own API: Vulkan on Android and X11,
+Metal on macOS and iOS, OpenGL where they cannot start -- the newest tried first, its first frame
+checked, the next one taken without a word when it is wrong; the shaders written once and made
+ahead into every language; and seven busy scenes that allocated a few hundred times a frame
+allocating nothing.
+
+- **One face for every GPU API** (A1, `retroui/gpubackend`): what the renderer asks of an API is
+  the kit's own shape -- textures, the frame's rectangles in batches, a target, a clip, the few
+  passes the glass and the masks need, a read back, the frame shown -- not OpenGL's calls. The
+  renderer keeps all it decides (the atlases, what changed, the glass, the parts drawn again); a
+  backend only draws. OpenGL is one backend among them now (`gpugl`), with the same pictures as
+  before (the goldens, within 2 levels).
+- **Shaders written once** (A2): `src/retroui/shaders` in GLSL 4.50, made ahead by
+  `tools/shaders.py` into SPIR-V (Vulkan 1.1), GLSL ES 1.00 and 3.00 and desktop GLSL, MSL
+  (Metal), HLSL (Direct3D) and WGSL (WebGPU) -- `retroui/gpushaders`, each binary keeping only
+  its backends' text. CI fails when a shader changed and the file was not made again
+  (`tools/shaders.py --check`).
+- **Vulkan, straight** (A3): Vulkan 1.1 and up on Linux, Android and Windows: a pipeline for each
+  of the few ways the kit draws, all known ahead and kept in a pipeline cache in the app's cache
+  folder (named by the device, its driver and the kit's version: an old one is let go of); the
+  numbers each draw takes as push constants; the frame in an image of its own kept from frame to
+  frame, only what changed drawn again, a render pass that loads what it holds only when it is
+  drawn in part -- a phone's tile GPU reads nothing back for a frame drawn whole --, a copy never
+  recorded inside one. CI runs its tests under Vulkan's validation layer: it must say nothing.
+  `drawWithVulkan()` is this backend now; the OpenGL ES on Vulkan of 0.99.2 is
+  `drawWithVulkanGl()` (`RETRO_GPU_API=vkgl`) until 0.99.6 lets it go.
+- **Metal, straight** (A4, macOS 10.15 and iOS 13 up): a layer of Metal's on the window's view,
+  the frame in a texture of its own kept from frame to frame, the shaders as MSL compiled once at
+  the start and their pipelines kept in a binary archive in the cache folder (macOS 11, iOS 14).
+  CI runs its tests on macOS under Metal's debug layer.
+- **The newest API first** (A5): Vulkan then OpenGL (ES) on Android and X11 (Wayland and the
+  screen driver: OpenGL, their windows Vulkan's in 0.99.6), Metal then OpenGL on macOS and iOS,
+  OpenGL on Windows (Vulkan when asked) and the web (Direct3D 12 and 11, WebGPU: 0.99.6), then
+  the CPU. Each is started and its first frame drawn and read back; one that cannot start, or
+  draws it wrong, is passed over for the next with nothing shown. `gpuDescription()` says which
+  draws and why the ones tried first do not ("GPU: Mali-G78 (Vulkan 1.3)"; "GPU: ... (OpenGL);
+  Vulkan: ..." -- each one's reason). Asked for: `setGpuApis([gaVulkan, gaGl])`,
+  `RETRO_GPU_API=vulkan` (that one alone, then the CPU), `-d:useVulkan`, `-d:useMetal`,
+  `-d:useOpenGl` (the others not compiled in); `gpuApi()` and `gpuApisTried()` say what is.
+  Vulkan was asked for on Android until now (0.99.4: until it had run on Mali and Adreno); the
+  Vulkan backend has not run on either yet -- `RETRO_GPU_API=gl` or `setGpuApis([gaGl])` keeps
+  OpenGL ES where that matters.
+- **Nothing allocated a frame** (E1): the list (220 allocations a frame before), the dashboard
+  (600), the document (451), type (105), the phone (185), the springs (500) and the spinner (200)
+  allocate nothing a frame now, on the CPU and the GPU alike (`tests/test_noalloc.nim`). A grid's
+  text can be added to a buffer the grid keeps (`grid(cols, rows, proc (row, col: int; into: var
+  string) = ...)`); a row's title cut short is drawn without a copy (`textEllipsized`); an id made
+  of a number hashes its digits (`fnv(i, h)`); a paragraph wrapped to a new width writes its lines
+  into the buffers of the one it takes the place of (`slot` of `retroui/lru`), a glyph rendered
+  into the room of the one it replaces (`renderInto`); a shortcut is not read until a key is
+  pressed; the desktop's settings are asked again only when their files changed (dconf's, KDE's,
+  Xfce's), not every ten seconds by a new process; the memory is measured without making strings.
+- **Measured on the GPU** (B): each scene says what drew it and its median frame
+  (`renderer`, `medianMs`); with the frame profiler on, what the GPU was given a frame
+  (`drawCalls`, `vertices`, `pixelsSent`). `python3 tools/bench.py --gpu vulkan,gl` runs the busy
+  scenes with each API in turn into docs/benchmarks.md's "On the GPU";
+  `python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a` on a phone.
+- **Fixes**: X11's refreshes were counted by xcb into a place on the stack that was gone (a crash
+  in a build without optimization, and memory written each refresh in any); a frame of the GPU's
+  with more glyphs than the cache's places kept its own copies past its end.
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| OpenGL drew every frame on the GPU | Vulkan first on Android and X11, Metal first on macOS and iOS; OpenGL where they cannot start | each system's own API; `setGpuApis([gaGl])`, `RETRO_GPU_API=gl` or `-d:useOpenGl` keeps OpenGL |
+| `drawWithVulkan()`: OpenGL ES on Vulkan | the Vulkan backend | `drawWithVulkanGl()` for the old way, until 0.99.6 |
+| `gpuCompileProgram`, the 3D view and the photo filters on the GPU | only while OpenGL draws (`gpuApi() == gaGl`); else 0, the CPU | their shaders are OpenGL's; `setGpuApis([gaGl])` keeps them |
+| Android: a video's texture drawn by the GPU | drawn with OpenGL (the renderer goes to it the first time) | Vulkan takes the system's video buffers in 0.99.6 |
+| `grid(cols, n, proc (row, col: int): string = ..., sel)` | the same; or `proc (row, col: int; into: var string)` | the text made in a kept buffer: nothing allocated |
+| `text(x, y, ellipsize(s, w), c)` | `textEllipsized(x, y, s, w, c)` (optional) | a text that fits is not copied |
+| `idOf("row:" & $i)` | `makeId(fnv(i, fnv("row:")))` (optional) | the same id, no string made |
+| (new) | `retroui/gpubackend` (`GpuApi`, `GpuBackend`, `gpuBackendMakers`...), `setGpuApis`, `gpuApi`, `gpuApisTried`, `drawWithVulkanGl`, `gpuShowBackendTexture`, `gpuBackend`, `textEllipsized`, `fnv(n: int)`, `slot` (`retroui/lru`), `renderInto` (`retroui/ttf`), `grid(..., cell: proc (row, col: int; into: var string), ...)`; `retroui/gpushaders`, `retroui/metal`; `RETRO_GPU_API=vulkan`, `metal`, `gl`, `vkgl`; `-d:useVulkan`, `-d:useMetal`, `-d:useOpenGl` | |
+
+Measured here on lavapipe and llvmpipe (Mesa's Vulkan and OpenGL on the processor), not on a
+graphics card; built for macOS and iOS and not run here: the Metal backend (its Objective-C is
+compiled by the macOS and iOS workflows, its tests run by the macOS one). Not run on a phone by
+me: Vulkan on Mali and Adreno (the devices workflow runs the device check with it once its
+Firebase key is set). Left for 0.99.6: Direct3D 12 and 11, WebGPU, the OpenGL ES on Vulkan let
+go of, Vulkan's video import, dmabuf on Wayland, GTK 4 and the screen driver, the comparison with
+egui, iced, Slint and silky.
+
 ## 0.99.4
 
 What Ramsa TV still carried, in the kit: a stream's player of its own, video as a picture for any

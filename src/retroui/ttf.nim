@@ -802,6 +802,11 @@ proc leftBearing*(f: Face; g: int): int =
   if g < 0 or at + 2 > f.hmtxLen: return f.bounds(g).x0
   f.i16(f.hmtx + at)
 
+var
+  olEnds {.threadvar.}: seq[int]        # (a glyph's contours, flags and points as read: their
+  olFlags {.threadvar.}: seq[uint8]     # room kept from glyph to glyph, nothing allocated once
+  olXs {.threadvar.}, olYs {.threadvar.}: seq[float32]   # it is there, 0.99.5)
+
 proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
                  m: array[6, float32] = [1'f32, 0, 0, 1, 0, 0]) =
   ## Appends the contours of glyph `g`, transformed by the 2x3 matrix `m`.
@@ -816,7 +821,8 @@ proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
     let base = o.pts.len
     var p = a + 10
     if p + 2 * n + 2 > b: return
-    var ends = newSeq[int](n)
+    olEnds.setLen(n)
+    template ends: untyped = olEnds
     var count = 0
     for i in 0 ..< n:
       let e = f.u16(p + 2 * i) + 1
@@ -824,7 +830,8 @@ proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
       count = e
     p += 2 * n
     p += 2 + f.u16(p)                   # skip the instructions
-    var flags = newSeq[uint8](count)
+    olFlags.setLen(count)
+    template flags: untyped = olFlags
     var i = 0
     while i < count:
       if p >= b: return
@@ -840,7 +847,8 @@ proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
           flags[i] = fl
           inc i
           dec r
-    var xs = newSeq[float32](count)
+    olXs.setLen(count)
+    template xs: untyped = olXs
     var v = 0
     for k in 0 ..< count:
       let fl = flags[k]
@@ -854,7 +862,8 @@ proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
         v += f.i16(p)
         p += 2
       xs[k] = float32(v)
-    var ys = newSeq[float32](count)
+    olYs.setLen(count)
+    template ys: untyped = olYs
     v = 0
     for k in 0 ..< count:
       let fl = flags[k]
@@ -2187,8 +2196,10 @@ proc variation*(f: Face; coords: openArray[(string, float)]): Face =
 
 # ---- rasterizing --------------------------------------------------------------------
 
-proc hintMap(f: Face; s: float32): seq[tuple[lo, hi, t: float32]] =
-  ## The alignment zones at scale `s`, each with the pixel row it snaps to.
+proc hintMapInto(f: Face; s: float32; result: var seq[tuple[lo, hi, t: float32]]) =
+  ## The alignment zones at scale `s`, each with the pixel row it snaps to (into `result`, its
+  ## room kept).
+  result.setLen(0)
   for z in f.zones:
     var t = round(z.lo * s)
     if result.len > 0 and t <= result[^1].t: t = result[^1].t + 1
@@ -2483,6 +2494,31 @@ proc darkening*(f: Face; size: float32): float32 =
   if w <= 0: return 0
   clamp(0.95'f32 - w, 0, 0.6)
 
+var
+  rnOutline {.threadvar.}: Outline       # (a glyph rendered: its outline, its zones and its
+  rnZones {.threadvar.}: seq[tuple[lo, hi, t: float32]]   # raster kept for the next, 0.99.5)
+  rnRaster {.threadvar.}: Raster
+
+proc stemFits(f: Face; o: Outline; s, dx, xScale: float32; bold: bool;
+              zs: seq[tuple[lo, hi, t: float32]]): tuple[xs, ys: seq[(float32, float32)]] =
+  ## (`fitStems`' anchors: the straight strokes set on the pixels, across and down)
+  let turn = f.orientation()
+  let em = float32(f.unitsPerEm)
+  let maxW = 0.24'f32 * em
+  let xEdges = edgesOf(o, true, 0.12'f32 * em, turn)
+  # (stems on whole pixels in the strips too: a stem is one dark column,
+  # the strips sharpen the curves and slants)
+  result.xs = stemAnchors(xEdges, maxW, proc (v: float32): float32 = v * s + dx / xScale, bold)
+  if xScale != 1:
+    for a in result.xs.mitems: a = (a[0] * xScale, a[1] * xScale)
+  let yEdges = edgesOf(o, false, 0.10'f32 * em, turn)
+  result.ys = stemAnchors(yEdges, maxW, proc (v: float32): float32 = zs.mapY(v, s), bold)
+  if zs.len > 0: result.ys = withZones(result.ys, zs)
+
+proc renderInto*(f: Face; g: int; size: float32; into: var Mask; dx = 0'f32; shear = 0'f32;
+                 embolden = 0'f32; hint = true; fitStems = false; bold = false;
+                 grid = 0; darken = 0'f32; xScale = 1'f32)
+
 proc render*(f: Face; g: int; size: float32; dx = 0'f32; shear = 0'f32;
              embolden = 0'f32; hint = true; fitStems = false; bold = false;
              grid = 0; darken = 0'f32; xScale = 1'f32): Mask =
@@ -2497,7 +2533,19 @@ proc render*(f: Face; g: int; size: float32; dx = 0'f32; shear = 0'f32;
   ## point on that grid first: at a multiple of it, every edge is a pixel's.
   ## `xScale` widens it (3: a column per color strip of the screen; `dx`
   ## is then in those columns).
-  var o: Outline
+  f.renderInto(g, size, result, dx, shear, embolden, hint, fitStems, bold, grid, darken, xScale)
+
+proc renderInto*(f: Face; g: int; size: float32; into: var Mask; dx = 0'f32; shear = 0'f32;
+                 embolden = 0'f32; hint = true; fitStems = false; bold = false;
+                 grid = 0; darken = 0'f32; xScale = 1'f32) =
+  ## (0.99.5) `render`, written into `into` -- its coverage's room reused: a glyph cache that
+  ## renders a glyph into a slot another left allocates nothing (nor does the rendering itself,
+  ## its outline and raster kept from glyph to glyph; but for `fitStems`).
+  (into.w, into.h, into.left, into.top, into.lcd) = (0, 0, 0, 0, false)
+  into.a.setLen(0)
+  template o: untyped = rnOutline
+  o.pts.setLen(0)
+  o.ends.setLen(0)
   f.readOutline(g, o)
   if o.pts.len == 0: return
   if embolden > 0 or darken > 0:
@@ -2510,21 +2558,11 @@ proc render*(f: Face; g: int; size: float32; dx = 0'f32; shear = 0'f32;
       p.y = round(p.y / cell) * cell
   let s = size / float32(f.unitsPerEm)
   let sx = s * xScale
-  let zs = if hint and size < 26 and f.zones.len > 0: f.hintMap(s) else: @[]
-  var xs, ys: seq[(float32, float32)] = @[]
+  template zs: untyped = rnZones
+  if hint and size < 26 and f.zones.len > 0: f.hintMapInto(s, rnZones) else: rnZones.setLen(0)
+  var xs, ys: seq[(float32, float32)]
   if fitStems and size < 30 and shear == 0:
-    let turn = f.orientation()
-    let em = float32(f.unitsPerEm)
-    let maxW = 0.24'f32 * em
-    let xEdges = edgesOf(o, true, 0.12'f32 * em, turn)
-    # (stems on whole pixels in the strips too: a stem is one dark column,
-    # the strips sharpen the curves and slants)
-    xs = stemAnchors(xEdges, maxW, proc (v: float32): float32 = v * s + dx / xScale, bold)
-    if xScale != 1:
-      for a in xs.mitems: a = (a[0] * xScale, a[1] * xScale)
-    let yEdges = edgesOf(o, false, 0.10'f32 * em, turn)
-    ys = stemAnchors(yEdges, maxW, proc (v: float32): float32 = zs.mapY(v, s), bold)
-    if zs.len > 0: ys = withZones(ys, zs)
+    (xs, ys) = stemFits(f, o, s, dx, xScale, bold, zs)
   var minX, minY = 1e9'f32
   var maxX, maxY = -1e9'f32
   for p in o.pts.mitems:
@@ -2538,7 +2576,8 @@ proc render*(f: Face; g: int; size: float32; dx = 0'f32; shear = 0'f32;
   let w = int(ceil(maxX)) - x0 + 1
   let h = int(ceil(maxY)) - y0
   if w <= 0 or h <= 0 or w > 2048 or h > 2048: return
-  var r = newRaster(w, h)
+  rnRaster.reset(w, h)
+  template r: untyped = rnRaster
   let ox = float32(x0)
   let oy = float32(y0)
   var start = 0
@@ -2583,5 +2622,5 @@ proc render*(f: Face; g: int; size: float32; dx = 0'f32; shear = 0'f32;
       else:
         r.line(cx - ox, cy - oy, first.x - ox, first.y - oy)
     start = e
-  result = Mask(w: w, h: h, left: x0, top: y0)
-  result.a = r.coverage()
+  (into.w, into.h, into.left, into.top) = (w, h, x0, y0)
+  r.coverageInto(into.a)

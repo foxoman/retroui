@@ -6,6 +6,14 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
     python3 tools/bench.py --runs 3   (fewer runs)
     python3 tools/bench.py --profile  (where each frame's time goes too: the
                                        frame profiler, retroui/frameprof)
+    python3 tools/bench.py --gpu vulkan,gl [--runs N]
+                                      (0.99.5: the busy scenes drawn by the GPU,
+                                       each API asked for in turn -- vulkan,
+                                       metal, gl, d3d12, d3d11, webgpu --: the
+                                       time between frames, the draws, the
+                                       vertices and pixels sent a frame, the
+                                       memory, the first frame; written to
+                                       docs/benchmarks.md's "On the GPU")
     python3 tools/bench.py --compare REF [--check] [--json FILE]
                                       (this tree against git's REF -- HEAD~1,
                                        a branch, a tag -- built and run in turn
@@ -178,11 +186,81 @@ def report(res, ref, system):
     return worse
 
 
+GPU_SCENES = ["list", "dashboard", "document", "type", "phone", "feed", "gallery", "bunnymark",
+              "springs", "spinner", "sidebar", "table", "lottie", "turned"]
+
+
+def gpu_lines(apis, res, runs, how):
+    """(the "On the GPU" section: `res` -- {api: {scene: [results]}} -- a table per API)"""
+    lines = ["## On the GPU (0.99.5)", "",
+             "%s: medians of %d runs; the time between" % (how, runs),
+             "frames (60 a second asked for), the processor's time a frame (every thread), what the GPU",
+             "was given a frame (draw calls, vertices, pixels of glyphs and pictures sent), the most",
+             "memory (the process's resident memory: a graphics card's own is not in it).", ""]
+    for a in apis:
+        who = [r.get("renderer", "?") for s in GPU_SCENES for r in res[a].get(s, [])]
+        lines += ["### %s" % a, "",
+                  "Drawn by: %s. Start to the first frame: %.0f ms." % (
+                      max(set(who), key=who.count) if who else "?", med(res[a], "rest", "startupMs")), "",
+                  "| Scene | Median frame | 99th percentile | Processor a frame | Draw calls | Vertices | "
+                  "Pixels sent | Most memory |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for s in GPU_SCENES:
+            if not res[a].get(s):
+                continue
+            lines.append("| %s | %.1f ms | %.1f ms | %.2f ms | %.0f | %.0f | %.0f | %.1f MB |" % (
+                s, med(res[a], s, "medianMs"), med(res[a], s, "p99Ms"), med(res[a], s, "cpuMsPerFrame"),
+                med(res[a], s, "drawCalls"), med(res[a], s, "vertices"), med(res[a], s, "pixelsSent"),
+                med(res[a], s, "peakKb", 1 / 1024)))
+        lines.append("")
+    return lines
+
+
+def gpu(apis, runs):
+    """(0.99.5) The busy scenes drawn by the GPU, each of `apis` asked for in turn (RETRO_GPU=1
+    RETRO_GPU_API=...), the frame profiler on for its counters: a table per API, under what drew
+    it (`gpuDescription`: an API that cannot start here falls back, and says so)."""
+    os.makedirs(OUT, exist_ok=True)
+    exe = exe_name("bench")
+    build(ROOT, exe)
+    env = dict(os.environ, RETRO_GPU="1")
+    xvfb = screen(env)
+    res = {a: {s: [] for s in ["rest"] + GPU_SCENES} for a in apis}
+    try:
+        for _ in range(runs):
+            for s in ["rest"] + GPU_SCENES:
+                for a in apis:
+                    r = run(exe, s, dict(env, RETRO_GPU_API=a), True, rest_ms=None if s == "rest" else 300)
+                    if r:
+                        res[a][s].append(r)
+    finally:
+        if xvfb:
+            xvfb.terminate()
+    lines = gpu_lines(apis, res, runs, "`python3 tools/bench.py --gpu %s --runs %d` on %s" % (
+        ",".join(apis), runs, platform.system()))
+    print("\n".join(lines))
+    path = os.path.join(ROOT, "docs", "benchmarks.md")
+    old = open(path).read()
+    head = "\n## On the GPU (0.99.5)\n"
+    if head in old:
+        # (this machine's tables in place of the last ones; what follows the section kept)
+        a = old.index(head) + 1
+        b = old.find("\n## ", a + 3)
+        new = old[:a] + "\n".join(lines) + (old[b:] if b >= 0 else "\n")
+    else:
+        new = old.rstrip("\n") + "\n\n" + "\n".join(lines)
+    open(path, "w").write(new)
+    print("written:", path)
+
+
 def main():
     runs = 5
     profile = "--profile" in sys.argv
     if "--runs" in sys.argv:
         runs = int(sys.argv[sys.argv.index("--runs") + 1])
+    if "--gpu" in sys.argv:
+        gpu(sys.argv[sys.argv.index("--gpu") + 1].split(","), min(runs, 3) if "--runs" not in sys.argv else runs)
+        return
     if "--compare" in sys.argv:
         out_json = sys.argv[sys.argv.index("--json") + 1] if "--json" in sys.argv else None
         compare(sys.argv[sys.argv.index("--compare") + 1], min(runs, 3) if "--runs" not in sys.argv else runs,
@@ -266,10 +344,10 @@ def main():
     try:
         old = open(path).read()
         # (the sections this does not write -- earlier releases' measures, the apps' -- kept)
-        for head in ["\n## The Glass look", "\n## The apps"]:
-            if head in old:
-                kept = old[old.index(head) + 1:]
-                break
+        at = [old.index(h) for h in ["\n## Against GPUI Fast", "\n## On the GPU", "\n## The Glass look",
+                                     "\n## The apps"] if h in old]
+        if at:
+            kept = old[min(at) + 1:]
     except OSError:
         pass
     open(path, "w").write("\n".join(lines) + ("\n" + kept if kept else ""))

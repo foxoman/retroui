@@ -9,6 +9,11 @@ each tree's run twice, in turn, the medians side by side.
         phone -- built by each tree's retroapk, installed, started, their
         numbers read from the log)
     python3 tools/benchdevice.py web --compare REF [--check]
+    python3 tools/benchdevice.py android --gpu vulkan,gl [--abi:arm64-v8a]
+        (0.99.5: this tree's bench on the phone, every scene drawn by each API
+        in turn -- given at its start, as a debuggable APK takes RETRO_
+        settings --, the frame profiler on: the table tools/bench.py --gpu
+        writes, on the standard output)
         (headless Chromium through Playwright -- npm install playwright --:
         each tree's page built by its retroweb, served on localhost)
 
@@ -93,6 +98,37 @@ def android(ref, abi):
     return res
 
 
+def android_gpu(apis, abi, runs=2):
+    """(0.99.5) This tree's bench on the phone, every scene drawn by each of `apis` in turn."""
+    adb = ["adb"]
+    tool = os.path.join(OUT, "retroapk-head")
+    sh(["nim", "c", "-d:release", "--hints:off", "--warnings:off", "-o:" + tool,
+        os.path.join(ROOT, "src", "retroapk.nim")], cwd=ROOT)
+    apk = os.path.join(OUT, "bench-gpu.apk")
+    pkg = "org.retro.benchgpu"
+    sh([tool, os.path.join(ROOT, "tools", "bench.nim"), "--abi:" + abi, "--debuggable", "--id:" + pkg,
+        "--name:BenchGpu", "--nim:--path:" + os.path.join(ROOT, "src"), "--nim:-d:nimAllocStats",
+        "-o:" + apk], cwd=ROOT)
+    sh(adb + ["install", "-r", apk], stdin=subprocess.DEVNULL)
+    res = {a: {} for a in apis}
+    for _ in range(runs):
+        for a in apis:
+            subprocess.run(adb + ["logcat", "-c"], stdin=subprocess.DEVNULL)
+            subprocess.run(adb + ["shell", "am", "force-stop", pkg], stdin=subprocess.DEVNULL)
+            subprocess.run(adb + ["shell", "input", "keyevent", "KEYCODE_WAKEUP"], stdin=subprocess.DEVNULL)
+            sh(adb + ["shell", "am", "start", "-n", pkg + "/org.retro.RetroActivity", "--es", "RETRO_GPU", "1",
+                      "--es", "RETRO_GPU_API", a, "--es", "RETRO_BENCH_PROFILE", "1"], stdin=subprocess.DEVNULL)
+            for _ in range(450):
+                time.sleep(2)
+                log = subprocess.run(adb + ["logcat", "-d"], capture_output=True, text=True,
+                                     stdin=subprocess.DEVNULL).stdout
+                if "bench: done" in log:
+                    break
+            for r in lines_of(log):
+                res[a].setdefault(r["scene"], []).append(r)
+    return res
+
+
 SERVE_JS = r"""
 const { chromium } = require("playwright");
 (async () => {
@@ -142,13 +178,19 @@ def web(ref):
 
 
 def main():
-    if len(sys.argv) < 4 or sys.argv[1] not in ("android", "web") or "--compare" not in sys.argv:
-        sys.exit(__doc__)
-    ref = sys.argv[sys.argv.index("--compare") + 1]
     abi = "x86_64"
     for a in sys.argv:
         if a.startswith("--abi:"):
             abi = a[6:]
+    if len(sys.argv) >= 4 and sys.argv[1] == "android" and "--gpu" in sys.argv:
+        apis = sys.argv[sys.argv.index("--gpu") + 1].split(",")
+        res = android_gpu(apis, abi)
+        print("\n".join(bench.gpu_lines(apis, res, 2, "`python3 tools/benchdevice.py android --gpu %s "
+                                                       "--abi:%s` on the phone" % (",".join(apis), abi))))
+        return
+    if len(sys.argv) < 4 or sys.argv[1] not in ("android", "web") or "--compare" not in sys.argv:
+        sys.exit(__doc__)
+    ref = sys.argv[sys.argv.index("--compare") + 1]
     try:
         res = android(ref, abi) if sys.argv[1] == "android" else web(ref)
     finally:

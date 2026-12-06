@@ -31,7 +31,7 @@ gpuRelays = GpuRelays(
   gpuIsEs: proc (): bool = true,
   gpuGeneration: proc (): int = 0,
   gpuReady: proc (): bool = true)
-if getEnv("RETRO_TEST_GPU_API") == "vulkan":
+if getEnv("RETRO_TEST_GPU_API") == "vkgl":
   # (0.99.2: the filters through the renderer's Vulkan way)
   gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays(64, 64)
 setGpuMode(gmGpu)

@@ -157,7 +157,14 @@ proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
   when not androidApp:
     false
   else:
-    if not drawnWithGpu() or not gpuFiltersReady(): return false
+    if not drawnWithGpu(): return false
+    if gpuApi() != gaGl:
+      # (0.99.5: the system's video pictures reach the kit's textures through OpenGL ES's external
+      # textures; frames drawn by the Vulkan backend are drawn by OpenGL from the next one)
+      setGpuApis([gaGl])
+      wakeIn(16)
+      return false
+    if not gpuFiltersReady(): return false
     let gl = gpuGl()
     if gl.uniform4f == nil: return false
     if oesProg == 0 or oesEpoch != gpuEpoch():

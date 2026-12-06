@@ -66,7 +66,7 @@ run(2)
 # (the GPU's frame: the same spot see-through -- none of the app's color there)
 putEnv("RETRO_GPU", "1")
 var egl: Egl
-if egl.openOffscreen(W, H, alpha = true):
+if directGpu or egl.openOffscreen(W, H, alpha = true):
   eglload.current = egl
   gpuRelays = GpuRelays(
     startGpu: proc (): bool = true,

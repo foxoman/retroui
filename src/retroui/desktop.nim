@@ -29,7 +29,7 @@ import gfx, core, widgets, pixelicons, nerdicons, platform, imaging, memwatch
 import uirelays/services
 import uirelays/input
 import uirelays/target
-when androidApp: import std/os, zip, symbolize
+when androidApp: import zip, symbolize
 
 template th: untyped = ui.theme
 
@@ -1070,6 +1070,7 @@ proc parseHotkey*(s: string): tuple[key: KeyCode; mods: set[Modifier]] =
 proc hotkeyPressed*(s: string): bool =
   ## The shortcut `s` ("Ctrl+S") was pressed this frame (and not used yet);
   ## uses it. On a Mac "Ctrl+S" is Cmd+S, as `s` written either way.
+  if ui.key == KeyNone or ui.keyUsed or not canInput(): return false   # (no key: nothing parsed)
   let (k, mods) = parseHotkey(s)
   if k == KeyNone or not canInput() or ui.keyUsed or ui.key != k: return false
   let want = mods * {CtrlPressed, AltPressed, ShiftPressed, GuiPressed}

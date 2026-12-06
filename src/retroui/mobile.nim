@@ -193,7 +193,6 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   let cell = place(0, h, fill = true)
   let full = bleed(cell)
   let r = rect(full.x, cell.y, full.w, h)     # (its buttons and title: in the cell's height)
-  let key = "navbar:" & title
   let own = mobileStyle.bar.a != 0        # (the app's color for its bars: `MobileStyle`)
   let bg = if glassLook() or own: titleColors(true).bg else: th.face
   let fg = if mobileStyle.barText.a != 0: mobileStyle.barText
@@ -246,17 +245,17 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
                else: labelWidth(action) + dp(18)
   let edge = if gloss: dp(5) elif modernGlass(): dp(8) else: dp(6)
   let backH = if modernGlass(): h - (if fingers(): dp(12) else: dp(8)) else: bh
-  if back.len > 0 and navButton(idOf(key & ":back"), rect(r.x + edge, r.y + (h - backH) div 2, leftW, backH),
+  if back.len > 0 and navButton(idOfLabel("navbar:", title, ":back"), rect(r.x + edge, r.y + (h - backH) div 2, leftW, backH),
                                 back, true, false, bg, enabled):
     result = npBack
   if back.len == 0 and cancel.len > 0 and
-     navButton(idOf(key & ":cancel"), rect(r.x + edge, by, leftW, bh), cancel, false, false, bg, enabled):
+     navButton(idOfLabel("navbar:", title, ":cancel"), rect(r.x + edge, by, leftW, bh), cancel, false, false, bg, enabled):
     result = npBack
   if back.len == 0 and cancel.len == 0 and menu:
     # (the side menu's button: three lines on a bar button)
     let mr = if modernGlass(): rect(r.x + edge, r.y + (h - glassPill) div 2, glassPill, glassPill)
              else: rect(r.x + edge, by, leftW, bh)
-    let mid = idOf(key & ":menu")
+    let mid = idOfLabel("navbar:", title, ":menu")
     var mh = interact(mid, mr, enabled = enabled)
     if enabled: spaceKey(mid, mh)
     var ink = fg
@@ -282,7 +281,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     if mh.focused: focusDots(inset(mr, 2))
     if accessOn: accessNode(arButton, "Menu", id = mid, r = mr)
     if mh.clicked: result = npBack
-  if action.len > 0 and navButton(idOf(key & ":action"), rect(r.x + r.w - edge - rightW, by, rightW, bh),
+  if action.len > 0 and navButton(idOfLabel("navbar:", title, ":action"), rect(r.x + r.w - edge - rightW, by, rightW, bh),
                                   action, false, done, bg, enabled and actionEnabled):
     result = npAction
   # the title in the middle of the bar, short of the buttons
@@ -1906,7 +1905,7 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
       text(tx, ty, t, if onDarkWindow(): color(196, 200, 210) else: glossTint(color(76, 86, 108)), st)
     else: text(tx, ty, t, if glassLook(): secondaryText() else: th.text, st)
     if accessOn: accessNode(arHeading, header, r = hr)
-  let id = idOf("tablegroup:" & $tableNo.n & ":" & header)
+  let id = makeId(fnv(header, fnv(":", fnv(tableNo.n, static(fnv("tablegroup:"))))))   # (idOf("tablegroup:" & $tableNo.n & ":" & header))
   let st = state(id)
   let cell = place(0, max(1, st.aux), fill = true)
   # its face: Gloss's white, a gray line round it; Glass's a rounded card; 3.1's a sunk field
@@ -2113,7 +2112,7 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
   let two = subtitle.len > 0
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
-  let id = Id(mixId(uint32(gid), fnv("tablerow:" & (if key.len > 0: key else: title))))
+  let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("tablerow:"))) else: fnv(title, static(fnv("tablerow:"))))))
   let pad = if fingers(): dp(12) else: dp(10)
   # (edit mode -- `editTableGroup` --: the red minus, its Delete, the grip; first, they take
   # their own presses)
@@ -2267,10 +2266,10 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
   let bold = gloss
   if two:
     let y0 = r.y + (r.h - 2 * FontH - dp(2)) div 2
-    text(x, y0, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
-    text(x, y0 + FontH + dp(2), ellipsize(subtitle, endX - x), sub)
+    textEllipsized(x, y0, title, endX - x, ink, bold)
+    textEllipsized(x, y0 + FontH + dp(2), subtitle, endX - x, sub)
   else:
-    text(x, r.y + (r.h - FontH) div 2, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
+    textEllipsized(x, r.y + (r.h - FontH) div 2, title, endX - x, ink, bold)
   if hit.focused: focusDots(inset(r, 2))
   if editing and reorder and tableDrag.group == gid and tableDrag.row == rowIx and ui.mouseDown:
     # (held by its grip: dimmed where it was, a line where it will go, itself by the finger)
@@ -2327,7 +2326,7 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
   let two = subtitle.len > 0
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
-  let id = Id(mixId(uint32(gid), fnv("checkrow:" & (if key.len > 0: key else: title))))
+  let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("checkrow:"))) else: fnv(title, static(fnv("checkrow:"))))))
   let pad = if fingers(): dp(12) else: dp(10)
   let d = if fingers(): dp(24) else: max(dp(18), FontH + dp(2))
   let cr = rect(r.x + pad, r.y + (r.h - d) div 2, d, d)
@@ -2391,10 +2390,10 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
   let bold = gloss and not v
   if two:
     let y0 = r.y + (r.h - 2 * FontH - dp(2)) div 2
-    text(x, y0, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
-    text(x, y0 + FontH + dp(2), ellipsize(subtitle, endX - x), if pressed: white else: sub)
+    textEllipsized(x, y0, title, endX - x, ink, bold)
+    textEllipsized(x, y0 + FontH + dp(2), subtitle, endX - x, if pressed: white else: sub)
   else:
-    text(x, r.y + (r.h - FontH) div 2, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
+    textEllipsized(x, r.y + (r.h - FontH) div 2, title, endX - x, ink, bold)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arCheckBox, title, value = detail, id = id, r = r,
@@ -2410,7 +2409,7 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
   let two = subtitle.len > 0
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
-  let id = Id(mixId(uint32(gid), fnv("tableswitch:" & title)))
+  let id = Id(mixId(uint32(gid), fnv(title, static(fnv("tableswitch:")))))
   let pad = if fingers(): dp(12) else: dp(10)
   var hit = interact(id, r, enabled = enabled)
   if enabled:
@@ -2442,7 +2441,7 @@ proc tableButton*(title: string; destructive = false; enabled = true): bool =
   ## middle -- red when `destructive`. True when clicked.
   let r = place(0, tableRowH(false), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
-  let id = Id(mixId(uint32(gid), fnv("tablebutton:" & title)))
+  let id = Id(mixId(uint32(gid), fnv(title, static(fnv("tablebutton:")))))
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -4253,10 +4252,10 @@ proc editRowFace(r: Rect; title, detail, subtitle, glyph: string; tint: Color; p
   let bold = glossLook()
   if subtitle.len > 0:
     let y0 = r.y + (r.h - 2 * FontH - dp(2)) div 2
-    text(x, y0, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
-    text(x, y0 + FontH + dp(2), ellipsize(subtitle, endX - x), sub)
+    textEllipsized(x, y0, title, endX - x, ink, bold)
+    textEllipsized(x, y0 + FontH + dp(2), subtitle, endX - x, sub)
   else:
-    text(x, r.y + (r.h - FontH) div 2, ellipsize(title, endX - x, style(bold = bold)), ink, bold)
+    textEllipsized(x, r.y + (r.h - FontH) div 2, title, endX - x, ink, bold)
   if movable:
     gripLines(p.grip, if glossLook(): color(150, 150, 150)
                       elif gripLit: mixColor(th.field, th.fieldText, 0.75)
@@ -4276,7 +4275,7 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
   let slot = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let count = if tableGroups.len > 0: max(tableGroups[^1].rowsBefore, index + 1) else: index + 1
-  let id = Id(mixId(uint32(gid), fnv("editrow:" & (if key.len > 0: key else: title))))
+  let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("editrow:"))) else: fnv(title, static(fnv("editrow:"))))))
   if rowDrag.on and rowDrag.frame < ui.frameNo - 1: rowDrag.on = false     # (the list went away)
   let dragging = rowDrag.on and rowDrag.gid == gid
   # (a drag going on: this row the one dragged, or one making way for it)

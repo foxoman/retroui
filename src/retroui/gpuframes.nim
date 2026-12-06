@@ -137,14 +137,20 @@ proc gpuFramesError*(): string = lastError
   ## Why the frames are not shown by the GPU ("" when they are).
 
 proc drawWithVulkan*() =
-  ## (0.99.2) The frames drawn by the GPU renderer with Vulkan -- not only shown by it: the kit's
-  ## GPU drawing (pictures, text, glass, filters) done by Vulkan on the window from the next
-  ## frame where there is a device that draws and shows on it (X11, Windows, Android), else
-  ## with OpenGL as before (`vulkanRendererError` says why). `RETRO_GPU_API=vulkan` does it too.
-  gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays()
+  ## (0.99.2) The frames drawn by the GPU renderer with Vulkan -- not only shown by it. (0.99.5: by
+  ## its Vulkan backend, written straight against Vulkan; the first tried on Linux and Android
+  ## anyway, then OpenGL.) Where there is no device that draws and shows on the window, OpenGL
+  ## draws (`gpuDescription` says why). `RETRO_GPU_API=vulkan` does it too.
+  setGpuApis([gaVulkan, gaGl])
 
-proc drawnWithVulkan*(): bool = drawnWithGpu() and vulkanRendererOn()
-  ## (0.99.2) The frames are drawn by Vulkan now.
+proc drawWithVulkanGl*() =
+  ## (0.99.5) The frames drawn through OpenGL ES on Vulkan -- `retroui/vkgl`, the kit's Vulkan way of
+  ## 0.99.2 to 0.99.4 -- until the Vulkan backend has run on every device. `RETRO_GPU_API=vkgl` does it too.
+  gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays()
+  setGpuApis([gaGl])
+
+proc drawnWithVulkan*(): bool = drawnWithGpu() and (gpuApi() == gaVulkan or vulkanRendererOn())
+  ## (0.99.2) The frames are drawn by Vulkan now (its backend, or OpenGL ES on it).
 
 proc drawWithAngle*() =
   ## (0.99.2) The frames drawn by the GPU renderer through ANGLE -- OpenGL ES drawn by Direct3D 11
@@ -158,7 +164,7 @@ proc drawnWithAngle*(): bool = drawnWithGpu() and angleOn()
   ## (0.99.2) The frames are drawn through ANGLE now.
 
 case getEnv("RETRO_GPU_API")
-of "vulkan": drawWithVulkan()
+of "vkgl": drawWithVulkanGl()
 of "angle": drawWithAngle()
 else:
   when defined(windows) or defined(macosx):

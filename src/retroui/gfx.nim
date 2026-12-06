@@ -2510,6 +2510,7 @@ var
   prepSpans: seq[tuple[a, n, base: int32; emDev: float32]]
     ## a prepared text command's glyphs, by its `mag` - 1
   frameMasks: seq[Mask]  ## glyphs this frame needs that the cache had no room for
+  frameMaskN: int        ## (how many: the others' room kept for the next frames)
   slotFrame: array[MaskSlots, uint32]
   frameNo = 1'u32
 
@@ -2651,6 +2652,18 @@ proc renderGlyph*(f: FaceId; gid: int; size: float32; dx = 0'f32; lcd = false): 
             embolden = (if fx.bold: size * FauxBoldEm else: 0),
             bold = isBold(f), darken = (if regularOf(f) == fMono: fc.darkening(size) else: 0))
 
+proc renderGlyphInto(f: FaceId; gid: int; size: float32; dx: float32; lcd: bool; into: var Mask) =
+  ## (`renderGlyph` written into `into`, its room reused: a gray glyph rendered into a cache's
+  ## slot allocates nothing, 0.99.5)
+  if lcd:
+    into = renderGlyph(f, gid, size, dx, true)
+    return
+  let fx = fauxStyle(f)
+  let fc = face(f)
+  fc.renderInto(gid, size, into, dx, if fx.italic: 0.2 else: 0,
+                embolden = (if fx.bold: size * FauxBoldEm else: 0),
+                bold = isBold(f), darken = (if regularOf(f) == fMono: fc.darkening(size) else: 0))
+
 proc setSubpixelText*(on: bool) =
   ## Text drawn in the screen's color strips (red, green, blue: three times
   ## as sharp across, as Windows' ClearType draws: "Sharp" in
@@ -2718,9 +2731,12 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int3
   if maskKeys[s2] == key:
     slotFrame[s2] = frameNo
     return int32(s2)
-  let m = if grow > 0: grown(renderGlyph(f, int(gid), size, float32(phase) / 4, false), min(grow, 63))
-          else: renderGlyph(f, int(gid), size, float32(phase) / 4, lcd)
   if profOn: profCount("CPU glyphs rendered", 1)
+  # (rendered where it is kept -- into the room of the glyph it takes the place of: nothing
+  # allocated, 0.99.5)
+  template renderTo(m: var Mask) =
+    if grow > 0: m = grown(renderGlyph(f, int(gid), size, float32(phase) / 4, false), min(grow, 63))
+    else: renderGlyphInto(f, int(gid), size, float32(phase) / 4, lcd, m)
   # (its place: the one this frame does not use, the longer unused of the two -- a glyph
   # drawn frame after frame keeps its place)
   let slot = if slotFrame[s1] == frameNo: s2
@@ -2728,11 +2744,14 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int3
              elif slotFrame[s1] <= slotFrame[s2]: s1
              else: s2
   if slotFrame[slot] == frameNo:
-    frameMasks.add m
-    return -int32(frameMasks.len)
-  maskBytes += m.a.len - maskSlots[slot].a.len
+    if frameMaskN >= frameMasks.len: frameMasks.setLen(frameMaskN + 1)
+    renderTo(frameMasks[frameMaskN])
+    inc frameMaskN
+    return -int32(frameMaskN)
+  maskBytes -= maskSlots[slot].a.len
+  renderTo(maskSlots[slot])
+  maskBytes += maskSlots[slot].a.len
   maskKeys[slot] = key
-  maskSlots[slot] = m
   slotFrame[slot] = frameNo
   if maskBytes > glyphCacheBudget and maskSwept != frameNo:
     # (over the budget: the glyphs not drawn this frame or the last let go of, once a frame)
@@ -2746,6 +2765,8 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int3
 
 template maskAt(i: int32): ptr Mask =
   (if i >= 0: addr maskSlots[i] else: addr frameMasks[-i - 1])
+
+var shapeKey {.threadvar.}: string   # (a vector text's letters, shaped: `prepVText`)
 
 proc prepVText(c: var Cmd) =
   ## Where each glyph of vector text `c` goes and its mask, worked out on
@@ -2785,7 +2806,9 @@ proc prepVText(c: var Cmd) =
     for g in asciiGlyphs(arena.toOpenArray(c.a, c.a + c.b - 1), f): one(g, x0 + g.x * emDev)
   else:
     # (the cached run read where it is: nothing in `one` shapes text)
-    let run = shapeCached(arena[c.a ..< c.a + c.b], f, if st.rtl: 1 else: -1)
+    shapeKey.setLen(c.b)            # (the text copied into a buffer kept: nothing allocated)
+    if c.b > 0: copyMem(addr shapeKey[0], addr arena[c.a], c.b)
+    let run = shapeCached(shapeKey, f, if st.rtl: 1 else: -1)
     for i in 0 ..< run.glyphs.len: one(run.glyphs[i], x0 + run.glyphs[i].x * emDev)
   prepSpans.add (int32(a), int32(prepGlyphs.len - a), int32(base), emDev)
   c.mag = int32(prepSpans.len)
@@ -4758,9 +4781,7 @@ proc forgetBlurs(all = false) =
     if all or k.used + 1 < frameNo: gone.add key
   for key in gone:
     let t = blurKept[key].tex
-    if t != 0 and gpuOn and gl.ok:
-      var id = GLuint(t)
-      gl.deleteTextures(1, addr id)
+    if t != 0 and gpuOn: be.freeTexture(Tex(t))
     blurKept.del key
 
 proc present*(devW, devH: int; force: bool): bool =
@@ -4795,8 +4816,8 @@ proc present*(devW, devH: int; force: bool): bool =
       fbSurface = false
       force = true
   if gpuOn and not drawingExtra:
-    if gpuRelays.gpuReady != nil and not gpuRelays.gpuReady():
-      return false                  # (no surface now: in the background)
+    if not be.ready():
+      return false                  # (no surface now: in the background -- the backend's, 0.99.5)
     var shown = false
     if gpuPresent(force, shown):
       shownHash = frameHash
@@ -4846,7 +4867,7 @@ proc present*(devW, devH: int; force: bool): bool =
   inc frameNo
   prepGlyphs.setLen(0)
   prepSpans.setLen(0)
-  frameMasks.setLen(0)
+  frameMaskN = 0
   if runs.len > 0:
     for l in 0 ..< MaxLayers:
       for i in 0 ..< layers[l].len:
@@ -5103,6 +5124,7 @@ proc dropDrawingCaches*() =
   ## background). Between frames only.
   forgetGlyphs()
   frameMasks = @[]
+  frameMaskN = 0
   prepGlyphs = @[]
   prepSpans = @[]
   hdArts.clear()

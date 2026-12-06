@@ -2223,6 +2223,8 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
   navBadges.setLen(0)
   navSearch = -1
 
+var navOrder: seq[int]
+
 proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.} =
   ## The navigation bar of a phone app at the bottom of the window: a glyph
   ## and a label per place (`[(nfHome, "Home"), (nfSearch, "Search")]`).
@@ -2318,7 +2320,9 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
               else: rect(ui.safe.left, r.y + 2, ui.w - ui.safe.left - ui.safe.right, h - 2)
   # (the places in the capsule, in their order: all but a search place apart; shrunk, the
   # chosen one alone)
-  var order: seq[int]
+  var order = move(navOrder)        # (its room kept from frame to frame)
+  order.setLen(0)
+  defer: navOrder = move(order)
   for i in 0 ..< items.len:
     if i == searchAt: continue
     if small and i != sel and not (sel == searchAt and order.len == 0 and i == items.len - 1): continue
@@ -2326,7 +2330,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
   if small and order.len == 0: order.add 0
   let slot = inner.w div max(1, order.len)
   let gst = style(size = if gloss and fingers(): 1.6 elif floating: 1.25 else: 1.35)
-  let gid = idOf("bottomnav:" & $items.len & items[0][1])
+  let gid = makeId(fnv(items[0][1], fnv(items.len, static(fnv("bottomnav:")))))   # (idOf("bottomnav:" & $items.len & items[0][1]))
   let focused = tabStop(gid, inner)
   if accessOn: accessBegin(arTabList, "", inner, gid)
   if focused and canInput() and not ui.keyUsed:
@@ -2348,7 +2352,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
     let j = order.find(i)
     if j < 0 and i != searchAt: continue
     let cell = if i == searchAt: sr else: rect(inner.x + slot * j, inner.y, slot, inner.h)
-    let id = idOf("bottomnav:" & $i & label)
+    let id = makeId(fnv(label, fnv(i, static(fnv("bottomnav:")))))
     # (its input with the window's; asked on `drawLayer`, where it is drawn -- the glass's: over the
     # page under it, so a press there is its own, 0.99.3)
     setLayer(drawLayer)

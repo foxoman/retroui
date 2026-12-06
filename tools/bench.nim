@@ -46,11 +46,14 @@
 ##              tenth of them every frame
 ##
 ## Every scene also counts what a frame allocates (`allocsPerFrame`: the last 120 frames, after
-## the first 480 warmed the caches up; built with -d:nimAllocStats, else 0).
+## the first 480 warmed the caches up; built with -d:nimAllocStats, else 0), and says what drew it
+## (`renderer`: "CPU", or `gpuDescription`'s -- RETRO_GPU=1 RETRO_GPU_API=vulkan asks for one, 0.99.5);
+## `medianMs` and `p99Ms` are the time between frames, the median and the 99th percentile.
 ##
 ## RETRO_BENCH_PROFILE=1: the frame profiler (`retroui/frameprof`) on for the scene, its spans
 ## and counters over the last frames added to the numbers ("profile": each span's average and
-## longest ms, each counter's average and most) -- where a frame's time goes.
+## longest ms, each counter's average and most) -- where a frame's time goes; drawn by the GPU,
+## also what it was given a frame (`drawCalls`, `vertices`, `pixelsSent`: glyphs' and pictures').
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
@@ -153,7 +156,7 @@ var
   restFrom: MonoTime
   restCpu0: float
   sceneCpu0: float
-  frameStarts: seq[MonoTime]
+  frameStarts = newSeqOfCap[MonoTime](700)   # (room for a scene's frames: none made while counted)
   res = %*{"scene": scene}
   count = 0
   gridSel = 0
@@ -246,6 +249,36 @@ proc post(i: int; w: int) =
 
 const SceneFrames = 600
 
+# (0.99.5: each scene's text made in a buffer kept from frame to frame -- `addInt`, a grid's
+# `cell(row, col, into)`, `withId` for a spring in a loop --, as an app that allocates nothing a
+# frame writes it: what is counted is the kit's)
+var figure: string
+
+proc add2(s: var string; n: int) =
+  if n < 10: s.add '0'
+  s.addInt n
+
+template numbered(what: string; i: int): string =
+  figure.setLen(0)
+  figure.add what
+  figure.addInt i
+  figure
+
+proc logCell(row, col: int; into: var string) =
+  case col
+  of 0:
+    into.add "12:"
+    into.add2 row div 60 mod 60
+    into.add ':'
+    into.add2 row mod 60
+  of 1: into.add(if row mod 7 == 0: "WARN" else: "INFO")
+  else:
+    into.add "Request "
+    into.addInt row
+    into.add " served in "
+    into.addInt row mod 97
+    into.add " ms"
+
 for i in 0 ..< 40:
   var p = "Paragraph " & $(i + 1) & ". "
   while p.len < 500:
@@ -260,6 +293,7 @@ proc finish() =
     gaps.add (frameStarts[i] - frameStarts[i - 1]).inNanoseconds.float / 1e6
   gaps.sort()
   if gaps.len > 0:
+    res["medianMs"] = %gaps[gaps.len div 2]
     res["p99Ms"] = %gaps[min(gaps.high, int(gaps.len.float * 0.99))]
     let span = (frameStarts[^1] - frameStarts[0]).inNanoseconds.float / 1e9
     res["fps"] = %(gaps.len.float / max(1e-9, span))
@@ -271,6 +305,16 @@ proc finish() =
     var counts = newJObject()
     for c in s.counters: counts[c.name] = %*{"avg": c.avg, "most": c.most}
     res["profile"] = %*{"spans": spans, "counters": counts}
+    # (0.99.5: what the GPU was given a frame -- its draws, the vertices, the pixels sent to it --,
+    # the counters' averages)
+    proc avgOf(name: string): float =
+      for c in s.counters:
+        if c.name == name: return c.avg
+    if drawnWithGpu():
+      res["drawCalls"] = %avgOf("GPU draw calls")
+      res["vertices"] = %avgOf("GPU vertices")
+      res["pixelsSent"] = %(avgOf("GPU atlas pixels sent") + avgOf("GPU picture pixels sent"))
+  res["renderer"] = %(if drawnWithGpu(): gpuDescription() else: "CPU")
   let line = $res
   let f = getEnv("RETRO_BENCH_OUT")
   if f.len > 0:
@@ -320,8 +364,8 @@ app "Bench", 800, 600:
     frameStarts.add getMonoTime()
     if frameStarts.len == SceneFrames - 120: allocs0 = getAllocStats()
     if frameStarts.len > SceneFrames:
+      let d = getAllocStats() - allocs0     # (first: the numbers' own allocations not counted)
       res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float)
-      let d = getAllocStats() - allocs0
       let ds = $d                    # ("(allocCount: n, deallocCount: m)": its fields are private)
       let a = ds.find("allocCount: ") + 12
       res["allocsPerFrame"] = %(float(parseInt(ds[a ..< ds.find(',', a)])) / 121.0)
@@ -336,11 +380,7 @@ app "Bench", 800, 600:
   case scene
   of "list":
     if phase == 2 and gridId != 0: state(gridId).scrollY += 8
-    discard grid(cols, 100_000, proc (row, col: int): string =
-      case col
-      of 0: "12:" & align($(row div 60 mod 60), 2, '0') & ":" & align($(row mod 60), 2, '0')
-      of 1: (if row mod 7 == 0: "WARN" else: "INFO")
-      else: "Request " & $row & " served in " & $(row mod 97) & " ms", gridSel, height = -1)
+    discard grid(cols, 100_000, logCell, gridSel, height = -1)
     gridId = ui.lastId
   of "dashboard":
     let area = place(0, remainingH(), fill = true)
@@ -350,7 +390,7 @@ app "Bench", 800, 600:
       let r = rect(area.x + (i mod 30) * cw, area.y + (i div 30) * ch, cw - 1, ch - 1)
       let v = (i * 7919 + n * 31) mod 1000
       fill(r, color(uint8(v mod 256), uint8((v * 3) mod 256), uint8(255 - v mod 256)))
-      text(r.x + 2, r.y + 2, $v, ui.theme.text)
+      text(r.x + 2, r.y + 2, numbered("", v), ui.theme.text)
   of "document":
     let w = 300 + (n * 7) mod 400
     for p in words: paragraph(p, w = w)
@@ -363,11 +403,11 @@ app "Bench", 800, 600:
     tableGroup "Network":
       if tableSwitch("Airplane Mode", phoneOn, glyph = nfWifi): discard
       for i in 0 ..< 6:
-        discard tableRow("Row " & $i, "Detail", taChevron, glyph = nfCog, count = (if i == 2: "3" else: ""))
+        discard tableRow(numbered("Row ", i), "Detail", taChevron, glyph = nfCog, count = (if i == 2: "3" else: ""))
     discard slider(phoneLevel, 0, 100)
     tableGroup "More":
       for i in 0 ..< 8:
-        discard tableRow("Item " & $i, "", taChevron, subtitle = "A line under it")
+        discard tableRow(numbered("Item ", i), "", taChevron, subtitle = "A line under it")
     phoneLevel = n mod 100
   of "type":
     let area = place(0, remainingH(), fill = true)
@@ -420,7 +460,8 @@ app "Bench", 800, 600:
     let lane = max(3, area.h div 100)
     for i in 0 ..< 500:
       let target = if ((n div 60) + i) mod 2 == 0: 0.0 else: float(area.w - 24)
-      let x = sprung(target, key = $i)
+      var x: float
+      withId(i): x = sprung(target)
       fill(rect(area.x + int(x), area.y + (i mod 100) * lane, 24, lane - 1),
            color(uint8(i * 37 mod 256), uint8(120 + i mod 100), 200))
   of "turned":
@@ -449,7 +490,7 @@ app "Bench", 800, 600:
     proc still() =
       for i in 0 ..< 100:
         row:
-          label "Setting " & $i
+          label numbered("Setting ", i)
           discard button("Change")
           label "A value that does not change"
     spinner()

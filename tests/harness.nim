@@ -3,16 +3,32 @@
 
 import retroui/uirelays/[coords, screen, input]
 import retroui
+when not defined(wasm): import std/os
 
 const W* = 640
 const H* = 480
 
+let directGpu* = (when defined(wasm): false else: getEnv("RETRO_TEST_GPU_API") in ["vulkan", "metal"])
+  ## (0.99.5) The test's GPU frames are drawn by a backend that needs no OpenGL (Vulkan's, Metal's):
+  ## a test checks the GPU's frames then, not only where EGL is
+
 when not defined(wasm):
   import std/os
   import retroui/vulkan
-  # (0.99.2: RETRO_TEST_GPU_API=vulkan -- a test's GPU frames drawn by the renderer's Vulkan way)
-  if getEnv("RETRO_TEST_GPU_API") == "vulkan":
+  when defined(macosx) or defined(ios): import retroui/metal
+  # (RETRO_TEST_GPU_API=vulkan -- a test's GPU frames drawn by the Vulkan backend, off the screen
+  # (0.99.5); vkgl: by OpenGL ES on Vulkan, `retroui/vkgl` (0.99.2))
+  case getEnv("RETRO_TEST_GPU_API")
+  of "vulkan":
+    vulkanBackendOffscreen(W, H)
+    setGpuApis([gaVulkan])
+  of "vkgl":
     gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays(W, H)
+  of "metal":
+    when defined(macosx) or defined(ios):
+      metalBackendOffscreen()
+      setGpuApis([gaMetal])
+  else: discard
 
 var
   queue*: seq[Event]

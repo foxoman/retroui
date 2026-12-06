@@ -1,0 +1,146 @@
+## What the GPU renderer asks of a GPU's API (0.99.5): the one place where `retroui/gfx`'s frames
+## meet OpenGL, Vulkan, Metal... -- each backend written straight against its API, none through
+## another. The renderer keeps all it decides (the atlases, what changed, the glass, the parts
+## drawn again); a backend only makes textures, draws the frame's rectangles in batches, copies,
+## runs the few passes the glass and the masks need, reads back and shows.
+##
+## Places are device pixels from the top left. A target's rows lie as OpenGL keeps them -- row 0
+## at the bottom, as the clip space's -1 and the fragment's row 0 are in OpenGL and Vulkan; Metal,
+## Direct3D and WebGPU turn their clip space round (`retroui/gpushaders`) -- so every API sees
+## the same numbers, and turns the frame the right way up only as it shows it.
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+import uirelays/coords
+
+type
+  GpuApi* = enum
+    ## The GPU's API the frames are drawn with.
+    gaGl = "OpenGL"            ## OpenGL ES 2/3, OpenGL 2.1+, WebGL: the fallback everywhere
+    gaVulkan = "Vulkan"        ## Linux, Android, Windows (1.1 and up)
+    gaMetal = "Metal"          ## macOS, iOS
+    gaD3D12 = "Direct3D 12"    ## (0.99.6)
+    gaD3D11 = "Direct3D 11"    ## (0.99.6)
+    gaWebGpu = "WebGPU"        ## (0.99.6)
+
+  Tex* = distinct uint32
+    ## A texture the backend made (0: none -- or, as a target, the frame shown).
+
+  TexKind* = enum
+    tkColor      ## 4 bytes a pixel: a picture's 0xAARRGGBB as it lies (B, G, R, A); its shader reads .bgra
+    tkMask       ## 1 byte a pixel: coverage (read as alpha)
+    tkRgb565     ## 2 bytes a pixel: a photo kept small (0.99.1)
+    tkGrayAlpha  ## 2 bytes a pixel: gray and alpha (a packed alpha picture)
+    tkTarget     ## 4 bytes a pixel, drawn into: R, G, B, A (a pass's, the kept frame)
+
+  Vtx* = object
+    ## A rectangle's corner: four a rectangle, its two triangles 0 1 2 and 0 2 3.
+    x*, y*, u*, v*: float32
+    col*: array[4, uint8]      ## R, G, B, A
+    mode*: array[4, uint8]     ## what is drawn (`main.frag`), its number
+
+  Batch* = object
+    ## Rectangles drawn with one picture, one way of blending.
+    first*, count*: int32      ## corners, from the first of the vertices sent with it
+    tex*: Tex                  ## the picture (0: none)
+    linear*: bool              ## read between its pixels (else the nearest)
+    lcd*: uint32               ## 0, or text in the screen's colour strips: its colour or'd with 1 shl 24
+
+  Blend* = enum
+    ## How what is drawn mixes with what is there.
+    blOver      ## by its alpha (a clear frame's alpha too, premultiplied)
+    blCopy      ## put in its place, its alpha too (a hole; a pass into a texture)
+    blKeepOut   ## what is there kept 1 - its alpha (the first of a see-through frame's two passes)
+    blAdd       ## added (the second)
+
+  FxPass* = enum
+    ## The passes the frame needs besides its rectangles (`retroui/shaders`).
+    fxBlit = "blit"    ## the kept frame onto the screen (uClear)
+    fxDown = "down"    ## frosted glass: made smaller (uSrc uF uSh uAl)
+    fxBox = "box"      ## ... a box pass (uSize uDir uHs uAl)
+    fxGlass = "glass"  ## ... drawn (uSrc uTint uRect uSmall uRad uKit uPass)
+    fxCopy = "copy"    ## a scrolled view's pixels moved (uOff uSize)
+    fxCut = "cut"      ## a mask's corners put back (uPart uRect uRadH uPass)
+    fxLens = "lens"    ## a lens's rim (uSrc uLens uSmall uBand)
+
+  GpuInfo* = object
+    api*: GpuApi
+    renderer*: string          ## the device and its driver, as it says
+    version*: string           ## the API's version on it: "1.3", "OpenGL ES 3.2 ..."
+    software*: bool            ## a renderer of the CPU's (llvmpipe, lavapipe, SwiftShader...)
+    maxTexture*: int
+    shaders*: string           ## what its shaders are: "SPIR-V", "GLSL ES 3.00"...
+    targets*: bool             ## it can draw into textures (the kept frame, the passes)
+    copies*: bool              ## ... and copy what it drew into one (moves, glass, masks)
+    blendColor*: bool          ## it blends by a colour of the draw's (text in colour strips)
+
+  GpuBackend* = object
+    ## A GPU's API, as the renderer uses it. Every proc is set; the renderer calls them on the
+    ## thread frames are drawn on.
+    api*: GpuApi
+    start*: proc (why: var string): bool {.nimcall.}
+      ## The window's surface, the device, the programs: false (and `why`) when it cannot.
+    stop*: proc () {.nimcall.}
+      ## All of it let go of.
+    info*: proc (): GpuInfo {.nimcall.}
+    ready*: proc (): bool {.nimcall.}
+      ## There is a surface to draw on now (false while a phone app is in the background).
+    generation*: proc (): int {.nimcall.}
+      ## Changes when all made before is gone (a context lost): the renderer makes it again.
+    bufferAge*: proc (): int {.nimcall.}
+      ## How many frames old what the frame shown (target 0) holds is: 1 the last, 0 unknown.
+    begin*: proc (w, h: int; seeThrough: bool): bool {.nimcall.}
+      ## A frame begins, `w` x `h` device pixels (`seeThrough`: a clear window's, its alpha kept);
+      ## the target the frame shown, all of it. False when it cannot draw now.
+    newTexture*: proc (w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.}
+      ## A texture, its pixels `data` (nil: none yet); 0 when it cannot.
+    updateTexture*: proc (t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.}
+      ## A rectangle of it sent again (rows `w` pixels long, tightly packed).
+    freeTexture*: proc (t: Tex) {.nimcall.}
+    target*: proc (t: Tex; frame: bool) {.nimcall.}
+      ## What is drawn into from now: 0 the frame shown, else a `tkTarget` texture. `frame`: it
+      ## is the frame (the screen's or the kept one): its alpha kept unless the frame is clear.
+    clip*: proc (r: Rect) {.nimcall.}
+      ## The part drawn now (w = 0: all of the target).
+    clear*: proc (color: uint32; alpha: uint8) {.nimcall.}
+      ## The part cleared to 0x..RRGGBB and `alpha`.
+    draw*: proc (v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.}
+      ## Rectangles: their corners `v`, in batches `b`, the atlases `mask` and `color` with them.
+    copyOut*: proc (src: Rect; dst: Tex): bool {.nimcall.}
+      ## The target's pixels at `src` copied to `dst`'s top left (`dst` as big or bigger).
+    fx*: proc (f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blend: Blend): bool {.nimcall.}
+      ## Pass `f` reading `src`, drawn into `dst` (0: the target now, within its part) over
+      ## `area` (w = 0: all of it); `params` its numbers in order (`gpushaders`).
+    canPass*: proc (f: FxPass): bool {.nimcall.}
+      ## Pass `f` can be drawn (its program made).
+    readBack*: proc (r: Rect; into: var seq[uint32]) {.nimcall.}
+      ## The target's pixels at `r` added to `into`: 0xAARRGGBB, its top row first.
+    present*: proc (damage: openArray[Rect]): bool {.nimcall.}
+      ## The frame shown (target 0), what changed since the last `damage` (empty: all of it);
+      ## false when the surface was lost.
+    trim*: proc () {.nimcall.}
+      ## Short of memory: what it keeps for itself let go of (made again when needed).
+    drawCalls*: proc (): int {.nimcall.}
+      ## (the draw calls the last `draw` made: for `frameprof`)
+
+  GpuBackendMaker* = proc (): GpuBackend {.nimcall.}
+
+proc `==`*(a, b: Tex): bool {.borrow.}
+
+var
+  gpuCacheFolder* = ""
+    ## (0.99.5) Where the backends keep their shaders and pipelines made on this device (the app's
+    ## cache folder: set as the app starts); "" none kept.
+  gpuKitVersion* = ""
+    ## (the kit's version: what was kept by another is made again)
+
+var gpuBackendMakers*: array[GpuApi, GpuBackendMaker]
+  ## The backends compiled in (each module registers its own: `retroui/gfx` OpenGL's,
+  ## `retroui/vulkan` Vulkan's, `retroui/metal` Metal's).
+
+proc gpuApiOrder*(): seq[GpuApi] =
+  ## The APIs tried, newest first, on this system (`setGpuApis`, $RETRO_GPU_API change it).
+  when defined(macosx) or defined(ios): @[gaMetal, gaGl]
+  elif defined(windows): @[gaD3D12, gaD3D11, gaGl]
+  elif defined(wasm): @[gaWebGpu, gaGl]
+  else: @[gaVulkan, gaGl]

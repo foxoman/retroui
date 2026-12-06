@@ -371,6 +371,25 @@ the start and as the setting changes (`followSystemContrast`, false to keep
 the app's own; `contrastFollowed` says they are on). They are not kept as the
 user's colors: those come back when the system's setting is off.
 `RETRO_SYSTEM_CONTRAST=1` says high contrast on any system, for a test.
+On Linux the desktop is asked again only when its settings' files changed (dconf's, KDE's,
+Xfce's: 0.99.5), not by a new process every ten seconds.
+
+## The GPU's own API (0.99.5)
+
+```nim
+import retroui/gpubackend
+label gpuDescription()                  # "GPU: Mali-G78 (Vulkan 1.3)"
+if needMyShaders: setGpuApis([gaGl])     # gpuCompileProgram's are OpenGL's
+```
+
+The GPU renderer draws with each system's own API: Vulkan on Android and on X11, Metal on macOS
+and iOS, OpenGL (ES) where they cannot start and on Windows, Wayland, the screen driver and the
+web -- the newest first, each started and its first frame read back, passed over for the next
+without a word when it is wrong; the CPU after them all. `gpuDescription` says which draws and
+why the ones before it did not; `setGpuApis`, `RETRO_GPU_API=vulkan|metal|gl` and the build's
+`-d:useVulkan`, `-d:useMetal`, `-d:useOpenGl` choose (BUILDING.md). The 3D view's and the photo
+filters' GPU paths, and an app's own shaders, are OpenGL's: they take the CPU where another API
+draws, unless the app asks for OpenGL.
 
 ## The system's font
 

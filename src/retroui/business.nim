@@ -647,6 +647,16 @@ proc badgeDots*(x, cy: int; colors: openArray[Color]; ring: Color) =
     disc(cx, float(cy), r + max(1.0, float(dp(1))), ring)
     disc(cx, float(cy), r, c)
 
+var
+  gridCols: seq[Column]   # (a frame's grids' columns, scaled: kept, nothing made anew each frame)
+  gridCell: string        # (the text of the cell drawn, `cell(row, col, into)`'s buffer)
+  gridKey: string         # (its drop-down list's key)
+
+proc firstColumn(cell: proc (row, col: int): string;
+                 cellTo: proc (row, col: int; into: var string)): proc (i: int): string =
+  ## (the first column's text, for typing ahead: made apart, so a grid captures nothing a frame)
+  if cellTo != nil: (proc (i: int): string = cellTo(i, 0, result)) else: (proc (i: int): string = cell(i, 0))
+
 proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): string;
               sel: var int; marked: ptr seq[bool]; height, w, sortColumn: int;
               sortDescending, enabled: bool; icon: proc (row: int): Icon;
@@ -655,15 +665,21 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
               styleOf: proc (row, col: int): CellStyle = nil; rowHeaders = false;
               footer: proc (col: int): string = nil;
               editText: proc (row, col: int): string = nil;
-              badges: proc (row: int): seq[Color] = nil): GridEvent =
+              badges: proc (row: int): seq[Color] = nil;
+              cellTo: proc (row, col: int; into: var string) = nil): GridEvent =
   # column widths are design pixels: scaled to the screen here, and a
   # column resized by dragging is stored back unscaled
-  var cols = colsIn
+  var cols = move(gridCols)
+  cols.setLen(colsIn.len)
+  for i in 0 ..< colsIn.len: cols[i] = colsIn[i]
   for c in cols.mitems: c.width = dp(c.width)
   defer:
     for i in 0 ..< min(cols.len, colsIn.len):
       if cols[i].width != dp(colsIn[i].width):
         colsIn[i].width = max(16, int(float(cols[i].width) / max(0.1, ui.k) + 0.5))
+    gridCols = move(cols)
+  template cellOf(ri, ci: int): string =
+    (if cellTo != nil: (var s = ""; cellTo(ri, ci, s); s) else: cell(ri, ci))
   result.sortColumn = -1
   result.row = -1
   result.hot = -1
@@ -719,10 +735,13 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   var curCol = clamp(st.caret, 0, max(0, cols.high))
   # (what an edit starts with: the cell's text, or `editText`'s -- a
   # spreadsheet's formula where the cell shows its value)
-  proc editOf(row, col: int): string =
-    if editText != nil: editText(row, col) else: cell(row, col)
+  template editOf(row, col: int): string =
+    (if editText != nil: editText(row, col) else: cellOf(row, col))
   let editId = id + 21
-  let choiceKey = "grid-choice:" & $id
+  gridKey.setLen(0)
+  gridKey.add "grid-choice:"
+  gridKey.addInt int(id)
+  template choiceKey: string = gridKey
   template textEditable(c: int): bool =
     cols[c].editable and cols[c].kind in {ckText, ckNumber}
   template rowY(ri: int): int = body.y + (ri) * rowH - oy
@@ -737,7 +756,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     result.toggled = true
     result.row = ri
     result.col = ci
-    result.text = if isChecked(cell(ri, ci)): "0" else: "1"
+    result.text = if isChecked(cellOf(ri, ci)): "0" else: "1"
   template openChoices(ri, ci: int) =
     let cr = cellRectOf(ri, ci)
     var es = state(id + 25)
@@ -1059,7 +1078,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         startEdit(ui.typed, false)
         ui.typed.setLen(0)
       elif cols.len > 0:
-        let i = typeAhead(ex, rows, sel, proc (i: int): string = cell(i, 0))
+        let i = typeAhead(ex, rows, sel, firstColumn(cell, cellTo))
         if i >= 0:
           nsel = i
           follow = true
@@ -1197,7 +1216,11 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           if ic.w > 0: image(cr.x + 2, y + (rowH - ic.h) div 2, ic)
           cr.x += iconW
           cr.w -= iconW
-        let v = cell(ri, ci)
+        if cellTo != nil:
+          gridCell.setLen(0)
+          cellTo(ri, ci, gridCell)
+        else: gridCell = cell(ri, ci)
+        template v: string = gridCell
         # (`badges`: dots at the end of the first column, its text kept clear of them)
         let dots = if ci == 0 and badges != nil: badges(ri) else: @[]
         if dots.len > 0: cr.w -= badgeDotsW(dots.len) + dp(4)
@@ -1331,7 +1354,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       accessItem(k, ri + 1, rows)
       var cx = x0
       for ci in 0 ..< cols.len:
-        let v = cell(ri, ci)
+        let v = cellOf(ri, ci)
         var name = v
         var st2: set[AccessState] = {}
         case cols[ci].kind
@@ -1362,7 +1385,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   popupMenu(choiceKey):
     let es = state(id + 25)
     if es.caret in 0 ..< rows and es.anchor in 0 ..< cols.len:
-      let cur = cell(es.caret, es.anchor)
+      let cur = cellOf(es.caret, es.anchor)
       for c in cols[es.anchor].choices:
         if menuItem(c.replace("&", "&&"), checked = c == cur):
           result.edited = true
@@ -1452,6 +1475,37 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
   gridImpl(cols, rows, cell, sel, addr marked, height, w, sortColumn,
            sortDescending, enabled, icon, typeToEdit, tapActivates, checkboxes,
            dragRows, dropOk, style, rowHeaders, footer, editText, badges)
+
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
+           sel: var int; height = 10; w = 0; sortColumn = -1;
+           sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; style: proc (row, col: int): CellStyle = nil;
+           rowHeaders = false; footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil): GridEvent
+          {.discardable.} =
+  ## (0.99.5) The same, `cell(row, col, into)` adding the cell's text to `into` (empty as it
+  ## comes: `into.add "Row "; into.addInt row`) where the other gives a new string: the text made
+  ## in a buffer the grid keeps, a grid of 100,000 rows scrolled allocates nothing a frame.
+  gridImpl(cols, rows, nil, sel, nil, height, w, sortColumn, sortDescending,
+           enabled, icon, typeToEdit, tapActivates, false,
+           styleOf = style, rowHeaders = rowHeaders, footer = footer, editText = editText,
+           cellTo = cell)
+
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
+           sel: var int; marked: var seq[bool]; height = 10; w = 0;
+           sortColumn = -1; sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; checkboxes = false; dragRows = false;
+           dropOk: proc (row: int): bool = nil;
+           style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
+           footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil;
+           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.} =
+  ## (0.99.5) A grid where many rows can be selected, its cells' text added to `into`.
+  gridImpl(cols, rows, nil, sel, addr marked, height, w, sortColumn,
+           sortDescending, enabled, icon, typeToEdit, tapActivates, checkboxes,
+           dragRows, dropOk, style, rowHeaders, footer, editText, badges, cell)
 
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
            height = 10; w = 0; sortColumn = -1; sortDescending = false;

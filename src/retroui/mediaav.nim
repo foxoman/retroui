@@ -191,8 +191,8 @@ type AvTrack* = tuple[audio: bool; index: int; name, language: string; chosen: b
 proc selectionGroup(p: MediaPlayer; audio: bool): ObjcId =
   ## (the item's group of sounds, or of subtitles; nil before it is ready)
   if p == nil or p.item == nil or avLib == nil or objcSend(int, p.item, "status") != 1: return nil
-  let key = cast[ptr ObjcId](avLib.symAddr(if audio: "AVMediaCharacteristicAudible"
-                                           else: "AVMediaCharacteristicLegible"))
+  let key = cast[ptr ObjcId](if audio: avLib.symAddr("AVMediaCharacteristicAudible")
+                            else: avLib.symAddr("AVMediaCharacteristicLegible"))
   if key == nil: return nil
   objcSend(ObjcId, objcSend(ObjcId, p.item, "asset"), "mediaSelectionGroupForMediaCharacteristic:", key[])
 

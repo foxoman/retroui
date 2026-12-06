@@ -463,6 +463,8 @@ module retroui/business
   proc grid(cols: var seq[Column]; data: seq[seq[string]]; sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil): GridEvent
   proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil): GridEvent
   proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil): GridEvent
+  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil): GridEvent
+  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil): GridEvent
   proc gridEdit(row: int; col: int; selectTo = -1)
   proc iconColumn(title: string; width = 28): Column
   proc iconView(count: int; label: proc (i: int): string; picture: proc (i: int; r: Rect); sel: var int; marked: var seq[bool]; tile = 0; height = -1; tapActivates = false; checkboxes = false; enabled = true; picSize = 0; detail: proc (i: int): string = nil; dragItems = false; dropOk: proc (i: int): bool = nil; oneLine = false; columnWise = false): GridEvent
@@ -1021,6 +1023,7 @@ module retroui/core
   proc firstId(seed: uint32): Id
   proc flatLook(): bool
   proc flingHitEnd(id: Id): float
+  proc fnv(n: int; h = 2166136261'u32): uint32
   proc fnv(s: string; h = 2166136261'u32): uint32
   proc focusAt(r: Rect)
   proc focusFirstText(inDialog = false)
@@ -2366,6 +2369,9 @@ module retroui/gfx
   proc flatUnder(r: Rect; c: var Color; before = -1; holes = false): bool
   proc framePicture(): Bitmap
   proc glyphIcon(glyph: string; tint: Color; size = 16): Icon
+  proc gpuApi(): GpuApi
+  proc gpuApisTried(): seq[GpuApi]
+  proc gpuBackend(): ptr GpuBackend
   proc gpuBeginOffscreen(): GLint
   proc gpuBlur(px: openArray[uint32]; w: int; h: int; radius: float): seq[uint32]
   proc gpuBoxBlur(px: openArray[uint32]; w: int; h: int; r: int): seq[uint32]
@@ -2382,6 +2388,7 @@ module retroui/gfx
   proc gpuMaxTextureSize(): int
   proc gpuMode(): GpuMode
   proc gpuShaders(): string
+  proc gpuShowBackendTexture(key: uint64; tex: Tex; w: int; h: int)
   proc gpuShowTexture(key: uint64; tex: GLuint; w: int; h: int)
   proc gpuSnapshot(alpha = false): seq[uint32]
   proc gpuStampDabs(pre: openArray[uint32]; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; erase = false): seq[uint32]
@@ -2444,6 +2451,7 @@ module retroui/gfx
   proc roundRectShaded(r: Rect; radius: float; top: Color; bottom: Color; smooth = smoothCorners)
   proc screenClip(): Rect
   proc screenPixelRead(): tuple[done: bool, color: uint32]
+  proc setGpuApis(apis: openArray[GpuApi])
   proc setGpuMode(m: GpuMode)
   proc setHdText(on: bool)
   proc setLayer(n: int)
@@ -2671,6 +2679,23 @@ module retroui/gmicbridge
   type GmicFilter fields: name category command params
   type GmicParam fields: label lo hi val dec choices
 
+module retroui/gpubackend
+  proc `==`(a: Tex; b: Tex): bool
+  proc gpuApiOrder(): seq[GpuApi]
+  type Batch fields: first count tex linear lcd
+  type Blend enum: blOver blCopy blKeepOut blAdd
+  type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens
+  type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls
+  type GpuBackendMaker
+  type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor
+  type Tex
+  type TexKind enum: tkColor tkMask tkRgb565 tkGrayAlpha tkTarget
+  type Vtx fields: x y u v col mode
+  var gpuBackendMakers
+  var gpuCacheFolder
+  var gpuKitVersion
+
 module retroui/gpucompute
   proc computeFloats(): bool
   proc computeMaxSide(): int
@@ -2687,6 +2712,7 @@ module retroui/gpucompute
 module retroui/gpuframes
   proc drawWithAngle()
   proc drawWithVulkan()
+  proc drawWithVulkanGl()
   proc drawnWithAngle(): bool
   proc drawnWithVulkan(): bool
   proc framesShownWith(): FrameApi
@@ -2695,6 +2721,108 @@ module retroui/gpuframes
   proc showFramesTheDriversWay()
   proc showFramesWithGpu(api = faAuto)
   type FrameApi enum: faAuto faVulkan faDirect3D11 faMetal
+
+module retroui/gpushaders
+  const blitFragGl
+  const blitFragHlsl
+  const blitFragInfo
+  const blitFragMsl
+  const blitFragSpirv
+  const blitFragWgsl
+  const blitVertGl
+  const blitVertHlsl
+  const blitVertInfo
+  const blitVertMsl
+  const blitVertSpirv
+  const blitVertWgsl
+  const blurFragGl
+  const blurFragHlsl
+  const blurFragInfo
+  const blurFragMsl
+  const blurFragSpirv
+  const blurFragWgsl
+  const boxFragGl
+  const boxFragHlsl
+  const boxFragInfo
+  const boxFragMsl
+  const boxFragSpirv
+  const boxFragWgsl
+  const copyFragGl
+  const copyFragHlsl
+  const copyFragInfo
+  const copyFragMsl
+  const copyFragSpirv
+  const copyFragWgsl
+  const cutFragGl
+  const cutFragHlsl
+  const cutFragInfo
+  const cutFragMsl
+  const cutFragSpirv
+  const cutFragWgsl
+  const downFragGl
+  const downFragHlsl
+  const downFragInfo
+  const downFragMsl
+  const downFragSpirv
+  const downFragWgsl
+  const fxVertGl
+  const fxVertHlsl
+  const fxVertInfo
+  const fxVertMsl
+  const fxVertSpirv
+  const fxVertWgsl
+  const glassFragGl
+  const glassFragHlsl
+  const glassFragInfo
+  const glassFragMsl
+  const glassFragSpirv
+  const glassFragWgsl
+  const gpuShaderList
+  const inkFragGl
+  const inkFragHlsl
+  const inkFragInfo
+  const inkFragMsl
+  const inkFragSpirv
+  const inkFragWgsl
+  const inkVertGl
+  const inkVertHlsl
+  const inkVertInfo
+  const inkVertMsl
+  const inkVertSpirv
+  const inkVertWgsl
+  const lensFragGl
+  const lensFragHlsl
+  const lensFragInfo
+  const lensFragMsl
+  const lensFragSpirv
+  const lensFragWgsl
+  const lutFragGl
+  const lutFragHlsl
+  const lutFragInfo
+  const lutFragMsl
+  const lutFragSpirv
+  const lutFragWgsl
+  const mainFragGl
+  const mainFragHlsl
+  const mainFragInfo
+  const mainFragMsl
+  const mainFragSpirv
+  const mainFragWgsl
+  const mainVertGl
+  const mainVertHlsl
+  const mainVertInfo
+  const mainVertMsl
+  const mainVertSpirv
+  const mainVertWgsl
+  const warpFragGl
+  const warpFragHlsl
+  const warpFragInfo
+  const warpFragMsl
+  const warpFragSpirv
+  const warpFragWgsl
+  type GlShader fields: info es100 es300
+  type ShaderInfo fields: name hash frag params paramBytes textures inputs ubo
+  type ShaderParam
 
 module retroui/hangwatch
   const HangWatched
@@ -3394,6 +3522,7 @@ module retroui/lru
   proc lookup(c: var LruCache[K, V]; k: K): ptr V
   proc popOldest(c: var LruCache[K, V]): tuple[k: K, v: V]
   proc put(c: var LruCache[K, V]; k: K; v: sink V): ptr V
+  proc slot(c: var LruCache[K, V]; k: K): ptr V
   type LruCache
 
 module retroui/lzma
@@ -7895,6 +8024,7 @@ module retroui/ttf
   proc openFace(path: string; index = 0): Face
   proc parseFace(data: string; index = 0; loose = false): Face
   proc render(f: Face; g: int; size: float32; dx = 0.0'f32; shear = 0.0'f32; embolden = 0.0'f32; hint = true; fitStems = false; bold = false; grid = 0; darken = 0.0'f32; xScale = 1.0'f32): Mask
+  proc renderInto(f: Face; g: int; size: float32; into: var Mask; dx = 0.0'f32; shear = 0.0'f32; embolden = 0.0'f32; hint = true; fitStems = false; bold = false; grid = 0; darken = 0.0'f32; xScale = 1.0'f32)
   proc sfntOf(data: string; index: int): string
   proc stemWidth(f: Face): int
   proc tableRange(f: Face; tag: string): tuple[at, len: int]
@@ -8624,6 +8754,8 @@ module retroui/vkglspv
   type GlslUniform
 
 module retroui/vulkan
+  proc vulkanBackend(): GpuBackend
+  proc vulkanBackendOffscreen(w: int; h: int)
   proc vulkanConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
   proc vulkanDevice(): string
   proc vulkanError(): string
@@ -8962,6 +9094,8 @@ module retroui/widgets
   proc tabStrip(labels: openArray[string]; sel: var int; glyphs: openArray[string] = []; closable = true; addButton = true; dropKind = ""; enabled = true; look = tabLook): TabStripEvent
   proc tabularWidth(s: string; st = TextStyle()): int
   proc tapped(id: Id; hit: Hit): bool
+  proc textEllipsized(x: int; y: int; s: string; maxW: int; c: Color; bold = false)
+  proc textEllipsized(x: int; y: int; s: string; maxW: int; c: Color; st: TextStyle)
   proc textInset(r: Rect): int
   proc tinted(ic: Icon; c: Color): Icon
   proc tintedFace(r: Rect; base: Color; pressed = false; radius = -1.0)

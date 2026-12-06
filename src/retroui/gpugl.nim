@@ -1,0 +1,598 @@
+# (included by gfxgpu.nim) The GPU renderer's OpenGL backend (0.99.5): OpenGL ES 2 and 3,
+# OpenGL 2.1 and up, WebGL -- the window's context the driver gives (`gpuRelays`), or Vulkan's
+# OpenGL ES (`retroui/vkgl`) or ANGLE's (`gpuRendererRelays`). What the renderer did with
+# OpenGL before 0.99.5, behind `GpuBackend`: the same calls, the same pixels; its shaders
+# `retroui/gpushaders`' (made from src/retroui/shaders).
+#
+# Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+var
+  gl: GlTable
+  glsl3 = false
+    ## (0.99.1: the context is OpenGL ES 3 -- the shaders compiled as GLSL ES 3.00; one it refuses
+    ## is compiled as 1.00. RETRO_GLES2=1: never.)
+  glProg, glVbo, glIbo: GLuint
+  glScaleLoc: GLint = -1
+  glFlat6: seq[Vtx]               ## (no drawElements: each rectangle's two triangles written out)
+  glRenderer, glVersion: string
+  glSoftware: bool
+  glMaxTex = 2048
+  glGen = -1                      ## (the context's generation the programs were made in)
+  glW, glH: int                   ## the frame's size
+  glSeeThrough: bool              ## the frame is clear where nothing is drawn (`transparentFrame`)
+  glScreenFb: GLint               ## the screen's framebuffer (not 0 everywhere: iOS)
+  glTargetTex: Tex                ## what is drawn into (0: the screen)
+  glTargetFrame = true            ## ... it is the frame (its alpha kept unless see-through)
+  glTargetW, glTargetH: int
+  glClipR: Rect                   ## (the part drawn: w = 0 none)
+  glTexSize: Table[uint32, (int, int, TexKind)]
+  glFbos: Table[uint32, GLuint]   ## a target texture's framebuffer
+  glPassProgs: array[FxPass, GLuint]
+  glPassFailed: array[FxPass, bool]
+  glPassVbo: GLuint
+  glMaskNow, glColorNow: GLuint   ## (the atlases on units 0 and 1)
+
+const
+  GlRgb = 0x1907'u32
+  GlLuminanceAlpha = 0x190A'u32
+  GlShort565 = 0x8363'u32
+
+proc compileAs(kind: GLenum; sh: GlShader; needHigh, three: bool; half = false): GLuint =
+  ## (a shader of `gpushaders` compiled: its head -- the version, the floats' precision -- put first:
+  ## GLSL ES 3.00 on an ES 3 context, else 1.00; desktop OpenGL's 1.10 the 1.00 one, its
+  ## precisions none. `needHigh`: a fragment shader that must have 32-bit floats -- on an ES 2 GPU
+  ## without them it does not compile; else `highp` is what the GPU has. `half` (0.99.4): its
+  ## colors in 16-bit floats where the GPU has them, the places it reads -- `highp` -- in 32)
+  let frag = kind == GL_FRAGMENT_SHADER
+  var full: string
+  if three:
+    full = "#version 300 es\n" & sh.es300
+  elif gl.es:
+    full = "#version 100\n" &
+      (if frag and needHigh: "#ifndef GL_FRAGMENT_PRECISION_HIGH\n#error no highp floats\n#endif\n"
+       elif frag: "#ifndef GL_FRAGMENT_PRECISION_HIGH\n#define highp mediump\n#endif\n"
+       else: "") & sh.es100
+  else:
+    full = "#version 110\n#define highp\n#define mediump\n#define lowp\n"
+    for line in sh.es100.splitLines:
+      if not line.startsWith("precision "): full.add line & "\n"
+  discard half          # (the source says which of its numbers are 16-bit: `main.frag`)
+  result = gl.createShader(kind)
+  var cs = cstring(full)
+  gl.shaderSource(result, 1, addr cs, nil)
+  gl.compileShader(result)
+  var ok: GLint
+  gl.getShaderiv(result, GL_COMPILE_STATUS, addr ok)
+  if ok == 0:
+    var log = newString(2048)
+    var n: GLsizei
+    gl.getShaderInfoLog(result, 2048, addr n, cstring(log))
+    gpuDebug("shader " & sh.info.name & ": " & log[0 ..< max(0, n)])
+    gl.deleteShader(result)
+    result = 0
+
+proc glLink(vs, fs: GlShader; needHigh = false; half = false): GLuint =
+  ## (a program of two shaders, as GLSL ES 3.00 when the context is ES 3 -- both as 1.00 when it
+  ## refuses one: a program's shaders are of one version --, its inputs at their locations, each
+  ## sampler on the unit of its binding)
+  var v, f: GLuint
+  if glsl3:
+    v = compileAs(GL_VERTEX_SHADER, vs, needHigh, true)
+    f = compileAs(GL_FRAGMENT_SHADER, fs, needHigh, true, half)
+    if v == 0 or f == 0:
+      if v != 0: gl.deleteShader(v)
+      if f != 0: gl.deleteShader(f)
+      v = 0
+      f = 0
+      gpuDebug("GLSL ES 3.00 refused a shader: compiled as 1.00")
+  if v == 0:
+    v = compileAs(GL_VERTEX_SHADER, vs, needHigh, false)
+    f = compileAs(GL_FRAGMENT_SHADER, fs, needHigh, false, half)
+  if v == 0 or f == 0:
+    if v != 0: gl.deleteShader(v)
+    if f != 0: gl.deleteShader(f)
+    return 0
+  let p = gl.createProgram()
+  gl.attachShader(p, v)
+  gl.attachShader(p, f)
+  for (name, loc) in vs.info.inputs: gl.bindAttribLocation(p, GLuint(loc), cstring(name))
+  gl.linkProgram(p)
+  gl.deleteShader(v)
+  gl.deleteShader(f)
+  var ok: GLint
+  gl.getProgramiv(p, GL_LINK_STATUS, addr ok)
+  if ok == 0:
+    gl.deleteProgram(p)
+    return 0
+  gl.useProgram(p)
+  for (name, binding) in fs.info.textures: gl.uniform1i(gl.getUniformLocation(p, cstring(name)), GLint(binding))
+  p
+
+proc glNearest(t: GLuint; linear = false) =
+  ## (the texture bound now read the nearest pixel, or between them; its edges clamped)
+  let f = if linear: GL_LINEAR else: GL_NEAREST
+  gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f)
+  gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f)
+  gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+  gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+
+proc glFormat(kind: TexKind): (GLenum, GLenum, GLint) =
+  ## (a kind's format, type and rows' alignment)
+  case kind
+  of tkColor, tkTarget: (GL_RGBA, GL_UNSIGNED_BYTE, 4'i32)
+  of tkMask: (GL_ALPHA, GL_UNSIGNED_BYTE, 1'i32)
+  of tkRgb565: (GlRgb, GlShort565, 2'i32)
+  of tkGrayAlpha: (GlLuminanceAlpha, GL_UNSIGNED_BYTE, 2'i32)
+
+proc newTexture(w, h: int; fmt: GLenum; filter = GL_NEAREST; data: pointer = nil): GLuint =
+  ## (a texture of OpenGL's own: the filters' and the ink's, off the frame -- on the unit bound now)
+  gl.genTextures(1, addr result)
+  gl.bindTexture(GL_TEXTURE_2D, result)
+  glNearest(result, filter == GL_LINEAR)
+  gl.texImage2D(GL_TEXTURE_2D, 0, GLint(fmt), GLsizei(w), GLsizei(h), 0, fmt, GL_UNSIGNED_BYTE, data)
+
+proc glDropState() =
+  ## (all made in the context forgotten: a lost one is gone)
+  glProg = 0
+  glVbo = 0
+  glIbo = 0
+  glScaleLoc = -1
+  glTexSize.clear()
+  glFbos.clear()
+  for p in glPassProgs.mitems: p = 0
+  for f in glPassFailed.mitems: f = false
+  glPassVbo = 0
+  glMaskNow = 0
+  glColorNow = 0
+  glTargetTex = Tex(0)
+
+proc glMakeProgram(): bool =
+  glProg = glLink(mainVertGl, mainFragGl, half = true)
+  if glProg == 0: return false
+  glScaleLoc = gl.getUniformLocation(glProg, "uScale")
+  gl.genBuffers(1, addr glVbo)
+  true
+
+proc glBlendOver() =
+  ## (what is drawn over what is there by its alpha; a clear window's frame keeps its alpha too,
+  ## premultiplied)
+  if glSeeThrough and gl.blendFuncSeparate != nil:
+    gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+  else: gl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+
+proc glMaskAlpha() =
+  ## (the frame's alpha left as it is -- written for a clear window's frame, and a texture's)
+  gl.colorMask(1, 1, 1, if not glTargetFrame or (glSeeThrough and gl.blendFuncSeparate != nil): 1 else: 0)
+
+proc glBlend(b: Blend) =
+  case b
+  of blOver:
+    gl.enable(GL_BLEND)
+    glBlendOver()
+  of blCopy: gl.disable(GL_BLEND)
+  of blKeepOut:
+    gl.enable(GL_BLEND)
+    gl.blendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA)
+  of blAdd:
+    gl.enable(GL_BLEND)
+    gl.blendFunc(GL_ONE, GL_ONE)
+
+proc glScissor() =
+  if glClipR.w > 0 and glClipR.h > 0:
+    gl.enable(GL_SCISSOR_TEST)
+    gl.scissor(GLint(glClipR.x), GLint(glTargetH - glClipR.y - glClipR.h), GLsizei(glClipR.w),
+               GLsizei(glClipR.h))
+  else: gl.disable(GL_SCISSOR_TEST)
+
+proc glFbo(t: Tex): GLuint =
+  ## (a target texture's framebuffer, made the first time; 0 when the driver cannot draw into it)
+  if t == Tex(0): return GLuint(glScreenFb)
+  result = glFbos.getOrDefault(uint32(t))
+  if result != 0 or gl.genFramebuffers == nil: return
+  gl.genFramebuffers(1, addr result)
+  gl.bindFramebuffer(GL_FRAMEBUFFER, result)
+  gl.framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, GLuint(t), 0)
+  if gl.checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE:
+    gl.deleteFramebuffers(1, addr result)
+    result = 0
+  else: glFbos[uint32(t)] = result
+  gl.bindFramebuffer(GL_FRAMEBUFFER, glFbo(glTargetTex))
+
+proc glSetTarget(t: Tex; frame: bool) =
+  glTargetTex = t
+  glTargetFrame = frame
+  if t == Tex(0):
+    glTargetW = glW
+    glTargetH = glH
+  else:
+    let s = glTexSize.getOrDefault(uint32(t))
+    glTargetW = s[0]
+    glTargetH = s[1]
+  if gl.bindFramebuffer != nil: gl.bindFramebuffer(GL_FRAMEBUFFER, glFbo(t))
+  gl.viewport(0, 0, GLsizei(glTargetW), GLsizei(glTargetH))
+  glMaskAlpha()
+  glScissor()
+
+# ---- the backend's procs ----------------------------------------------------------------------------
+
+proc glStart(why: var string): bool {.nimcall.} =
+  if gpuRelays.startGpu == nil or gpuRelays.gpuProc == nil or not gpuRelays.startGpu():
+    why = "no OpenGL context on the window"
+    return false
+  let es = gpuRelays.gpuIsEs == nil or gpuRelays.gpuIsEs()
+  if not gl.loadGl(gpuRelays.gpuProc, es):
+    why = "the driver's OpenGL lacks functions the kit needs"
+    if gpuRelays.stopGpu != nil: gpuRelays.stopGpu()
+    return false
+  glRenderer = $gl.getString(GL_RENDERER)
+  glVersion = $gl.getString(GL_VERSION)
+  if glVersion.endsWith("(Vulkan)"): glRenderer.add " (Vulkan)"   # (0.99.3: which way it draws)
+  glsl3 = es and glVersion.startsWith("OpenGL ES 3") and getEnv("RETRO_GLES2") != "1"
+  gpuDebug("version: " & glVersion & (if glsl3: " (GLSL ES 3.00)" else: ""))
+  let lr = glRenderer.toLowerAscii
+  glSoftware = "llvmpipe" in lr or "softpipe" in lr or "swiftshader" in lr or "software" in lr or
+               "swrast" in lr
+  var mt: GLint
+  gl.getIntegerv(GL_MAX_TEXTURE_SIZE, addr mt)
+  glMaxTex = clamp(int(mt), 256, 8192)
+  glGen = -1
+  glDropState()
+  true
+
+proc glStop() {.nimcall.} =
+  if gl.ok and glGen >= 0:
+    if glVbo != 0: gl.deleteBuffers(1, addr glVbo)
+    if glIbo != 0: gl.deleteBuffers(1, addr glIbo)
+    if glProg != 0: gl.deleteProgram(glProg)
+    if glPassVbo != 0: gl.deleteBuffers(1, addr glPassVbo)
+    for p in glPassProgs:
+      if p != 0: gl.deleteProgram(p)
+    for fb in glFbos.values:
+      var id = fb
+      gl.deleteFramebuffers(1, addr id)
+  glDropState()
+  glGen = -1
+  if gpuRelays.stopGpu != nil: gpuRelays.stopGpu()
+
+proc glTargets(): bool =
+  gl.genFramebuffers != nil and gl.bindFramebuffer != nil and gl.framebufferTexture2D != nil and
+    gl.checkFramebufferStatus != nil and gl.deleteFramebuffers != nil and gl.disableVertexAttribArray != nil
+
+proc glInfo(): GpuInfo {.nimcall.} =
+  GpuInfo(api: gaGl, renderer: glRenderer, version: glVersion, software: glSoftware, maxTexture: glMaxTex,
+          shaders: (if glsl3: "GLSL ES 3.00" elif gl.es: "GLSL ES 1.00" else: "GLSL 1.10"),
+          targets: glTargets(),
+          copies: glTargets() and gl.copyTexSubImage2D != nil,
+          blendColor: gl.blendColor != nil)
+
+proc glReady(): bool {.nimcall.} = gpuRelays.gpuReady == nil or gpuRelays.gpuReady()
+
+proc glGeneration(): int {.nimcall.} =
+  if gpuRelays.gpuGeneration != nil: gpuRelays.gpuGeneration() else: 0
+
+proc glBufferAge(): int {.nimcall.} =
+  if gpuRelays.gpuBufferAge != nil: gpuRelays.gpuBufferAge() else: 0
+
+proc glBegin(w, h: int; seeThrough: bool): bool {.nimcall.} =
+  ## (a frame begins: the programs made in a new context; the state frames are drawn in)
+  let g = glGeneration()
+  if g != glGen:
+    glDropState()
+    glGen = g
+    if not glMakeProgram(): return false
+  glW = w
+  glH = h
+  glSeeThrough = seeThrough
+  if gl.genFramebuffers != nil and gl.bindFramebuffer != nil:
+    var bound: GLint
+    gl.getIntegerv(GL_FRAMEBUFFER_BINDING, addr bound)
+    var ours = false
+    for fb in glFbos.values:
+      if GLint(fb) == bound: ours = true
+    if not ours: glScreenFb = bound
+  gl.useProgram(glProg)
+  gl.disable(GL_DEPTH_TEST)
+  gl.disable(GL_CULL_FACE)
+  gl.disable(GL_DITHER)
+  gl.enable(GL_BLEND)
+  glBlendOver()
+  glClipR = Rect()
+  glSetTarget(Tex(0), true)
+  gl.uniform2f(glScaleLoc, 2'f32 / float32(w), 2'f32 / float32(h))
+  glMaskNow = 0
+  glColorNow = 0
+  true
+
+proc glNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
+  let (fmt, typ, align) = glFormat(kind)
+  var id: GLuint
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  gl.genTextures(1, addr id)
+  gl.bindTexture(GL_TEXTURE_2D, id)
+  glNearest(id)
+  gl.pixelStorei(GL_UNPACK_ALIGNMENT, align)
+  gl.texImage2D(GL_TEXTURE_2D, 0, GLint(fmt), GLsizei(w), GLsizei(h), 0, fmt, typ, data)
+  gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
+  gl.bindTexture(GL_TEXTURE_2D, 0)
+  result = Tex(id)
+  glTexSize[id] = (w, h, kind)
+  if kind == tkTarget and glFbo(result) == 0:
+    gl.deleteTextures(1, addr id)
+    glTexSize.del uint32(result)
+    result = Tex(0)
+
+proc glUpdateTexture(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.} =
+  let (fmt, typ, align) = glFormat(kind)
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  gl.bindTexture(GL_TEXTURE_2D, GLuint(t))
+  gl.pixelStorei(GL_UNPACK_ALIGNMENT, align)
+  gl.texSubImage2D(GL_TEXTURE_2D, 0, GLint(x), GLint(y), GLsizei(w), GLsizei(h), fmt, typ, data)
+  gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
+  gl.bindTexture(GL_TEXTURE_2D, 0)
+
+proc glFreeTexture(t: Tex) {.nimcall.} =
+  var id = GLuint(t)
+  if id == 0: return
+  glFbos.withValue(id, fb):
+    var f = fb[]
+    gl.deleteFramebuffers(1, addr f)
+  glFbos.del id
+  glTexSize.del id
+  if glMaskNow == id: glMaskNow = 0
+  if glColorNow == id: glColorNow = 0
+  gl.deleteTextures(1, addr id)
+
+proc glTarget(t: Tex; frame: bool) {.nimcall.} = glSetTarget(t, frame)
+
+proc glClip(r: Rect) {.nimcall.} =
+  glClipR = r
+  glScissor()
+
+proc glClear(color: uint32; alpha: uint8) {.nimcall.} =
+  gl.colorMask(1, 1, 1, 1)
+  gl.clearColor(float32((color shr 16) and 255) / 255, float32((color shr 8) and 255) / 255,
+                float32(color and 255) / 255, float32(alpha) / 255)
+  gl.clear(GL_COLOR_BUFFER_BIT)
+  glMaskAlpha()
+
+proc glQuadIndices(): bool =
+  ## (the rectangles' indices bound -- each rectangle's four corners as two triangles, 0 1 2 and
+  ## 0 2 3 --, made the first time; false: the GPU has no drawElements, the triangles are written
+  ## out)
+  if gl.drawElements == nil: return false
+  if glIbo == 0:
+    gl.genBuffers(1, addr glIbo)
+    if glIbo == 0: return false
+    var idx = newSeq[uint16](QuadsPerDraw * 6)
+    for q in 0 ..< QuadsPerDraw:
+      let b = uint16(q * 4)
+      idx[q * 6] = b
+      idx[q * 6 + 1] = b + 1
+      idx[q * 6 + 2] = b + 2
+      idx[q * 6 + 3] = b
+      idx[q * 6 + 4] = b + 2
+      idx[q * 6 + 5] = b + 3
+    gl.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glIbo)
+    gl.bufferData(GL_ELEMENT_ARRAY_BUFFER, idx.len * sizeof(uint16), addr idx[0], GL_STATIC_DRAW)
+  else:
+    gl.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glIbo)   # (other code may have bound its own)
+  true
+
+var glCalls = 0   ## (the draw calls of the last `draw`)
+
+proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.} =
+  ## The rectangles: their corners sent once each (four a rectangle, the indices kept on the
+  ## GPU), drawn in as few calls as their textures and blending allow.
+  glCalls = 0
+  if v.len == 0: return
+  gl.useProgram(glProg)
+  if GLuint(mask) != glMaskNow:
+    gl.activeTexture(GL_TEXTURE0)
+    gl.bindTexture(GL_TEXTURE_2D, GLuint(mask))
+    glMaskNow = GLuint(mask)
+  if GLuint(color) != glColorNow:
+    gl.activeTexture(GL_TEXTURE0 + 1)
+    gl.bindTexture(GL_TEXTURE_2D, GLuint(color))
+    glColorNow = GLuint(color)
+  glBlend(blend)
+  let indexed = glQuadIndices()
+  gl.bindBuffer(GL_ARRAY_BUFFER, glVbo)
+  if indexed:
+    gl.bufferData(GL_ARRAY_BUFFER, v.len * sizeof(Vtx), unsafeAddr v[0], GL_STREAM_DRAW)
+  else:
+    glFlat6.setLen(v.len div 4 * 6)
+    for q in 0 ..< v.len div 4:
+      glFlat6[q * 6] = v[q * 4]
+      glFlat6[q * 6 + 1] = v[q * 4 + 1]
+      glFlat6[q * 6 + 2] = v[q * 4 + 2]
+      glFlat6[q * 6 + 3] = v[q * 4]
+      glFlat6[q * 6 + 4] = v[q * 4 + 2]
+      glFlat6[q * 6 + 5] = v[q * 4 + 3]
+    gl.bufferData(GL_ARRAY_BUFFER, glFlat6.len * sizeof(Vtx), addr glFlat6[0], GL_STREAM_DRAW)
+  let st = GLsizei(sizeof(Vtx))
+  var window = -1                       # (the 16,384 rectangles the attributes point at)
+  template pointAt(w: int) =
+    if w != window:
+      window = w
+      let off = w * QuadsPerDraw * 4 * sizeof(Vtx)
+      gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, st, cast[pointer](off))
+      gl.vertexAttribPointer(1, 2, GL_FLOAT, 0, st, cast[pointer](off + 8))
+      gl.vertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 16))
+      gl.vertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 20))
+  pointAt(0)
+  for i in 0'u32 .. 3'u32: gl.enableVertexAttribArray(i)
+  gl.activeTexture(GL_TEXTURE0 + 2)
+  var lcdNow = 0'u32
+  var texNow = GLuint(0)
+  var linearNow = -1
+  for bt in b:
+    if bt.count <= 0: continue
+    if bt.lcd != lcdNow and blend == blOver:
+      # (strips: the text's color times each strip's coverage, over what is
+      # there times the rest -- one pass, the color the blend constant)
+      if bt.lcd != 0:
+        gl.blendFunc(GL_CONSTANT_COLOR, GL_ONE_MINUS_SRC_COLOR)
+        gl.blendColor(GLf32((bt.lcd shr 16) and 255) / 255, GLf32((bt.lcd shr 8) and 255) / 255,
+                      GLf32(bt.lcd and 255) / 255, 1)
+      else:
+        glBlendOver()
+      lcdNow = bt.lcd
+    if bt.tex != Tex(0) and (GLuint(bt.tex) != texNow or ord(bt.linear) != linearNow):
+      # (a picture's texture: bound and its filter set only when another)
+      gl.bindTexture(GL_TEXTURE_2D, GLuint(bt.tex))
+      let f = if bt.linear: GL_LINEAR else: GL_NEAREST
+      gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f)
+      gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f)
+      texNow = GLuint(bt.tex)
+      linearNow = ord(bt.linear)
+    if indexed:
+      var q = bt.first div 4
+      let qEnd = (bt.first + bt.count) div 4
+      while q < qEnd:
+        let w = q div QuadsPerDraw
+        pointAt(w)
+        let n = min(qEnd, (w + 1) * QuadsPerDraw) - q
+        gl.drawElements(GL_TRIANGLES, GLsizei(n * 6), GL_UNSIGNED_SHORT,
+                        cast[pointer]((q - w * QuadsPerDraw) * 6 * sizeof(uint16)))
+        inc glCalls
+        q += n
+    else:
+      gl.drawArrays(GL_TRIANGLES, GLint(bt.first div 4 * 6), GLsizei(bt.count div 4 * 6))
+      inc glCalls
+  if lcdNow != 0: glBlendOver()
+  if blend != blOver: glBlend(blOver)
+
+proc glCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
+  if gl.copyTexSubImage2D == nil or src.w <= 0 or src.h <= 0: return false
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  gl.bindTexture(GL_TEXTURE_2D, GLuint(dst))
+  gl.copyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GLint(src.x), GLint(glTargetH - src.y - src.h), GLsizei(src.w),
+                       GLsizei(src.h))
+  gl.bindTexture(GL_TEXTURE_2D, 0)
+  true
+
+proc glPassProgram(f: FxPass): GLuint =
+  if glPassProgs[f] != 0 or glPassFailed[f]: return glPassProgs[f]
+  # (frosted glass's sums of whole levels, the copies' places want 32-bit floats: without them, the CPU)
+  let p = case f
+          of fxBlit: glLink(blitVertGl, blitFragGl, needHigh = true)
+          of fxDown: glLink(fxVertGl, downFragGl, needHigh = true)
+          of fxBox: glLink(fxVertGl, boxFragGl, needHigh = true)
+          of fxGlass: glLink(fxVertGl, glassFragGl, needHigh = true)
+          of fxCopy: glLink(fxVertGl, copyFragGl, needHigh = true)
+          of fxCut: glLink(fxVertGl, cutFragGl, needHigh = true)
+          of fxLens: glLink(fxVertGl, lensFragGl, needHigh = true)
+  if p == 0: glPassFailed[f] = true
+  glPassProgs[f] = p
+  p
+
+proc glParams(p: GLuint; sh: GlShader; params: openArray[float32]) =
+  ## (a pass's numbers set, as its shader names them)
+  var i = 0
+  for (name, n, _) in sh.info.params:
+    let loc = gl.getUniformLocation(p, cstring(name))
+    if i + n > params.len: break
+    case n
+    of 1: gl.uniform1f(loc, params[i])
+    of 2: gl.uniform2f(loc, params[i], params[i + 1])
+    of 4: gl.uniform4f(loc, params[i], params[i + 1], params[i + 2], params[i + 3])
+    else: discard
+    i += n
+
+proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blend: Blend): bool {.nimcall.} =
+  let p = glPassProgram(f)
+  if p == 0: return false
+  let sh = case f
+           of fxBlit: blitFragGl
+           of fxDown: downFragGl
+           of fxBox: boxFragGl
+           of fxGlass: glassFragGl
+           of fxCopy: copyFragGl
+           of fxCut: cutFragGl
+           of fxLens: lensFragGl
+  let into = dst != Tex(0)
+  var tw = glTargetW
+  var th = glTargetH
+  if into:
+    let s = glTexSize.getOrDefault(uint32(dst))
+    tw = s[0]
+    th = s[1]
+    let fb = glFbo(dst)
+    if fb == 0: return false
+    gl.bindFramebuffer(GL_FRAMEBUFFER, fb)
+    gl.viewport(0, 0, GLsizei(tw), GLsizei(th))
+    gl.disable(GL_SCISSOR_TEST)
+    gl.colorMask(1, 1, 1, 1)
+  let a = if area.w > 0 and area.h > 0: area else: rect(0, 0, tw, th)
+  var v: array[12, float32]
+  if f == fxBlit:
+    # (its square in 0..1: the kept frame's place where it is drawn, rows from the bottom)
+    let x0 = float32(a.x) / float32(tw)
+    let x1 = float32(a.x + a.w) / float32(tw)
+    let y0 = float32(th - a.y - a.h) / float32(th)
+    let y1 = float32(th - a.y) / float32(th)
+    v = [x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1]
+  else:
+    let x0 = float32(a.x) / float32(tw) * 2 - 1
+    let x1 = float32(a.x + a.w) / float32(tw) * 2 - 1
+    let y0 = 1 - float32(a.y) / float32(th) * 2
+    let y1 = 1 - float32(a.y + a.h) / float32(th) * 2
+    v = [x0, y1, x1, y1, x0, y0, x0, y0, x1, y1, x1, y0]
+  if glPassVbo == 0: gl.genBuffers(1, addr glPassVbo)
+  gl.bindBuffer(GL_ARRAY_BUFFER, glPassVbo)
+  gl.bufferData(GL_ARRAY_BUFFER, sizeof(v), addr v[0], GL_STREAM_DRAW)
+  for i in 1'u32 .. 3'u32: gl.disableVertexAttribArray(i)
+  gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, 8, nil)
+  gl.enableVertexAttribArray(0)
+  gl.useProgram(p)
+  glParams(p, sh, params)
+  gl.activeTexture(GL_TEXTURE0)
+  gl.bindTexture(GL_TEXTURE_2D, GLuint(src))
+  glMaskNow = GLuint(src)            # (unit 0 holds it now: the mask atlas bound again at the next draw)
+  glBlend(blend)
+  if f == fxBlit: gl.colorMask(1, 1, 1, 1)    # (the screen's alpha written: whole, or a clear frame's)
+  gl.drawArrays(GL_TRIANGLES, 0, 6)
+  result = gl.getError() == GL_NO_ERROR
+  gl.bindTexture(GL_TEXTURE_2D, 0)
+  glMaskNow = 0
+  glBlend(blOver)
+  gl.useProgram(glProg)
+  if into: glSetTarget(glTargetTex, glTargetFrame)
+  else: glMaskAlpha()
+
+proc glCanPass(f: FxPass): bool {.nimcall.} = glPassProgram(f) != 0
+
+proc glReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
+  if r.w <= 0 or r.h <= 0: return
+  var raw = newSeq[uint8](r.w * r.h * 4)
+  gl.pixelStorei(GL_PACK_ALIGNMENT, 4)
+  gl.readPixels(GLint(r.x), GLint(glTargetH - r.y - r.h), GLsizei(r.w), GLsizei(r.h), GL_RGBA,
+                GL_UNSIGNED_BYTE, addr raw[0])
+  for y in 0 ..< r.h:
+    let s0 = (r.h - 1 - y) * r.w * 4
+    for x in 0 ..< r.w:
+      let i = s0 + x * 4
+      into.add (uint32(raw[i + 3]) shl 24) or (uint32(raw[i]) shl 16) or (uint32(raw[i + 1]) shl 8) or
+               uint32(raw[i + 2])
+
+proc glPresent(damage: openArray[Rect]): bool {.nimcall.} =
+  if glsl3 and gl.invalidateFramebuffer != nil:
+    # (0.99.1: the screen's depth and stencil not kept past the frame -- a tile-based GPU, a
+    # phone's, writes none of them back to memory; its colors are kept, drawn in part next time)
+    # (GL_DEPTH, GL_STENCIL of the system's framebuffer; an iOS one is the app's own: its attachments)
+    var gone = if glScreenFb == 0: [0x1801'u32, 0x1802'u32] else: [0x8D00'u32, 0x8D20'u32]
+    gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(glScreenFb))
+    gl.invalidateFramebuffer(GL_FRAMEBUFFER, 2, addr gone[0])
+  if damage.len > 0 and gpuRelays.swapGpuDamage != nil: gpuRelays.swapGpuDamage(damage)
+  else: gpuRelays.swapGpu == nil or gpuRelays.swapGpu()
+
+proc glTrim() {.nimcall.} = discard
+
+proc glBackend(): GpuBackend {.nimcall.} =
+  GpuBackend(api: gaGl, start: glStart, stop: glStop, info: glInfo, ready: glReady, generation: glGeneration,
+             bufferAge: glBufferAge, begin: glBegin, newTexture: glNewTexture, updateTexture: glUpdateTexture,
+             freeTexture: glFreeTexture, target: glTarget, clip: glClip, clear: glClear, draw: glDraw,
+             copyOut: glCopyOut, fx: glFx, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
+             drawCalls: proc (): int {.nimcall.} = glCalls)
+
+gpuBackendMakers[gaGl] = glBackend

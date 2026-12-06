@@ -67,7 +67,7 @@ NOT_CONTROLS = {
         # input helpers for controls of one's own
         "spaceKey", "mnemonicHit", "doubleClicked", "tapped", "scrubLabel",
         # text helpers (lines, the caret's stops)
-        "wrapLines", "ellipsize", "buttonWidth", "clusterAfter", "clusterBefore",
+        "wrapLines", "ellipsize", "textEllipsized", "buttonWidth", "clusterAfter", "clusterBefore",
         # scroll bars drawn by hand (every control scrolls by itself)
         "scrollbarAt", "scrollBarFor", "vscroll", "hscroll",
         # begin/end halves of templates the guide shows (group, tabs,

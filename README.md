@@ -994,6 +994,14 @@ app "Notes", 420, 300:
   video goes into a GPU texture and is drawn as any picture
   (`retroui/videotexture`); in a browser the frame goes up from a worker by
   default, or through WebGPU (`?webgpu=1`).
+- **Each system's own GPU API** (0.99.5): the GPU renderer is written
+  straight against Vulkan (Android, Linux on X11) and Metal (macOS, iOS),
+  OpenGL where they cannot start -- the newest tried first, its first frame
+  checked, the next one taken without a word when it is wrong
+  (`gpuDescription()` says which and why); its shaders written once and
+  made ahead into SPIR-V, GLSL, MSL, HLSL and WGSL (`tools/shaders.py`), its
+  pipelines kept on disk for the next start. `setGpuApis([gaGl])`,
+  `RETRO_GPU_API=gl|vulkan|metal`, `-d:useOpenGl` choose.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -2480,9 +2488,8 @@ let b = heroBanner(featured.len, proc (i: int): HeroItem =
   HeroItem(title: featured[i].name, subtitle: featured[i].line, src: featured[i].backdrop,
            action: "Play"), "home")
 if b.action >= 0: play(featured[b.action])
-case waitFor("guide", guideReady, timeoutMs = 15_000, what = "The guide")
-of wsRetry: loadGuide()
-else: discard
+if waitFor("guide", guideReady, timeoutMs = 15_000, what = "The guide") == wsRetry:
+  guideAsked = false                              # (the app asks for its guide again)
 ```
 
 **Scrolling as each system scrolls** (0.99.4, `scrollFeel`): a flick slows as iOS's or Android's
@@ -3444,7 +3451,7 @@ audioView("https://example.com/ep12.mp3", speed = 1.5, title = "Episode 12")   #
 seekVideo("https://example.com/ep12.mp3", 754_000)   # where it was left (a key or the path)
 discard videoView("https://example.com/live.m3u8")  # web addresses and streams (HLS)
 discard videoView(url, headers = [("Referer", "https://example.com/")])   # a stream's own headers
-preloadVideo(nextUrl, "next")                     # opened ahead, paused and unseen (0.99.4)
+preloadVideo(nextUrl, "next")                     # (0.99.4) opened ahead, paused, not seen
 for t in videoTracks(url): echo t.name            # its sounds and subtitles; videoCue: the words now
 animation(spinner)        # spinner = loadGif(readFile("spinner.gif"))
 ```
@@ -4176,7 +4183,12 @@ slow work (listing folders, decoding pictures) runs on worker threads
 table, a list and a stream of quotes scrolled or changing), the kit costs
 as little or less on a modest machine drawing on the CPU
 (docs/benchmarks.md, 0.99.4); the GPU's main shader works out its colors
-in 16-bit floats where the GPU has them (Apple's, Mali, Adreno).
+in 16-bit floats where the GPU has them (Apple's, Mali, Adreno). A frame
+allocates nothing (0.99.5) -- a list of 100,000 rows scrolled, a dashboard
+of numbers changing, a document wrapped to a new width, type in a new size,
+a phone's settings page, springs, a spinner -- on the CPU and the GPU alike
+(a grid's text added to its buffer: `grid(cols, n, proc (row, col: int;
+into: var string) = ..., sel)`; `textEllipsized`).
 
 **Starting.** What a program carries packed -- the bold of the UI's font,
 the icons' font, the pixel icons, an app's own fonts (`addFontData(...,
@@ -4652,14 +4664,14 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_androidaudit` | the Android audit's fixes (0.95, read from the sources): APKs made for Android 16 (API 36); Back as Android 16 sends it -- the activity's listener, a web page's window's and a video's full screen's -- given to the app as the key always came; a camera's cutout over the bars' margins; the kit's pointer for each cursor, a mouse's hover through the window's views; a release APK's start taking only its look's RETRO_ settings; notification and widget buttons taken only with the app's own key; Android's text at its 16 sp body |
 | `test_systemtext` | the system's text size (0.95): GNOME's, KDE's, Xfce's font settings read as points and as the kit's scale (11 pt 122 %, 10 pt 111 %), gsettings' answers with the font; the user's size kept as a step larger or smaller than the system's and followed with it, 0.94's sizes; Appearance's A back to the system's size, A+ ten larger |
 | `test_glue` | Retro packages (0.96): the marks a package's `retroGlue` leaves in an app's C, found once and only for the packages it imports; a post from another thread heard by `onGlue` between frames; `glueCall` answering "" on a desktop; `retrokit package new`; an app importing retro_exoplayer, retro_gauges and a new package -- their Java and script found --; the packages' designer modules; `dial` drawn with its zones and needle |
-| `test_lru` | the caches that keep the most recently used (0.97): found, added and dropped in the same time however many it keeps, the oldest used let go for a new one, a key kept once |
+| `test_lru` | the caches that keep the most recently used (0.97): found, added and dropped in the same time however many it keeps, the oldest used let go for a new one, a key kept once; (0.99.5) `slot` -- a full cache's oldest entry taken over, its value's room kept |
 | `test_feed` | `feed` (0.97): only the rows near the screen run, each measured once, the first on the screen kept in place while rows above change size, `scrollTo` and `scrollBy` (a fling kept), rows inserted and removed, more asked once near the end, pull to refresh, the loading, empty and error states |
 | `test_feedsizes` | a feed at a phone's, a tablet's and a desktop's sizes: nothing past its edge, rows a finger taps at least 44 points tall, a small control's press taken beside it, the states in the room there is |
 | `test_picture` | `picture` (0.97): JPEGs decoded at a half, a quarter and an eighth as the whole one made smaller, a photo cut to cover its cell, only the pictures near the screen decoded, each at its size, none decoded again scrolled back, those passed by dropped from the queue, the budget kept, a dark scheme's own; the video most in view plays |
 | `test_memo` | `memo` (0.97): a part not run again while a spinner turns beside it, the same pixels as its code draws, the control after it keeps its id, run again when its inputs change, a click inside it, a key; a spinner scrolled out of view asks for no frames, the inspector names one in view |
 | `test_idle` | every example of the guide drawn and left: none asks for frames at rest but those that show something moving |
 | `test_scrollmove` | a scrolled view's pixels moved instead of drawn again: the same pixels as drawn, a scroll bar and what is over it drawn, a band at each edge drawn |
-| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation |
+| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation; (0.99.5) a grid of 100,000 rows scrolled (`cell(row, col, into)`), paragraphs wrapped to a new width every frame, a phone's settings page in Gloss, type in another size every frame, 500 springs |
 | `test_strict` | `RETRO_STRICT=1`: a slow frame named with where it was, a file read in a frame said |
 | `test_latency` | input to the screen: `inputToScreenMs`, a drag drawn ahead of the finger, a fling from where it shows |
 | `test_game` | `retroui/game` (0.97): the game's screen in whole pixels, sprites from a sheet's frames -- mirrored, tinted, faded, turned, by depth --, the camera, a point of the window in the game, 60 and 30 steps a second, none paused, an animation's frames, keys held and let go, a box landing on tiles and stopped by a wall, a grid of many things, particles |
@@ -4701,6 +4713,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_mediapieces` | the media pieces (0.99.4): `heroBanner` swiped one title at a time, on to the next by itself, tapped, the keys along it; `titleCard`'s Play; `waitFor`'s lines, its "taking long" and Try Again; a picture by its file decoded on the workers at its size (`pictureBitmap`, `pictureAt`) |
 | `test_livereload` | `retrokit run --live` (0.99.4): a second run finds a panel's scroll, the focus and what `keep` names as the first left them |
 | `test_overview`, `test_cheapglass`, `test_under` | a system view over the app's drawing: its place cut clear at its layer's end, a layer above drawn over it, a press on it the view's; under it, the control drawn on it takes it; a `memo` with a system view runs each frame; frosted glass's cheaper form (its tint alone, solid); frosted glass, a lens and a mask over a view laid under, drawn by the GPU (OpenGL and Vulkan) as the CPU draws them, their alpha too, nothing read back |
+| `test_gpubackends` | the GPU's APIs (0.99.5): tried newest first -- one that cannot start, or draws its first frame wrong, passed over for the next with nothing shown, then the CPU --, `gpuDescription` saying which draws and why the others do not, Vulkan's pipelines kept in the cache folder, 60 frames of type in 96 sizes; `RETRO_TEST_GPU_API=vulkan` or `metal` (CI: under Vulkan's validation layer, Metal's debug layer): that backend's own |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
 | `soak_maps3d` (not in `nimble test`: a few minutes, `nim c -r -d:release -d:useMalloc tests/soak_maps3d.nim`) | a long session: the street map moved and zoomed over the world through thousands of tiles, then a model's clips played for thousands of frames -- the memory levels off |
 

@@ -587,7 +587,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `d3d11frames.nim` (COM by its vtable slots: check a slot against d3d11.h before adding one),
   Metal's in `metalframes.m`. `tests/test_gpuframes.nim` reads the window back on Xvfb with
   lavapipe; Direct3D and Metal are only built (the workflows), not run, here.
-- The GPU renderer on other APIs (0.99.2): `gpuRendererRelays` (gfxgpu) is tried before the
+- The GPU renderer on other APIs (0.99.2; since 0.99.5 the old way -- `drawWithVulkanGl`,
+  `RETRO_GPU_API=vkgl` -- until 0.99.6 lets it go, the kit's own shaders' sources for it made by
+  `tools/shaders.py`, the filters' still dumped): `gpuRendererRelays` (gfxgpu) is tried before the
   driver's `gpuRelays`. `src/retroui/vkgl.nim` (included by `vulkan.nim`) is OpenGL ES 3's calls
   the renderer makes, done with Vulkan: images kept in GL's rows (no flip but the blit into the
   swapchain), a pipeline per program and state, uniforms in two blocks. Its shaders are SPIR-V
@@ -707,7 +709,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - The stream's player (0.99.4, `packages/retro_exoplayer`): `ExoGlue.java` (open's arguments in
   order: key, url, autoplay, headers as "Name: value" lines, light, the sound's and the
   subtitles' languages, under, texture, hidden, cues), the FFmpeg extension's Java in
-  `src/android/ffmpeg/` kept by name for Media3's renderers, everything else shrunk and moved
+  `packages/retro_exoplayer/src/android/ffmpeg/` kept by name for Media3's renderers, everything else shrunk and moved
   under `org.retro.exoplayer.lib` by R8 in `build-dex.sh` -- Media3, ExifInterface and Guava from
   `GUAVA_JAR` where Maven Central is out of reach. `test_glue.nim` checks the dex has HLS, DASH,
   the FFmpeg classes and the kit's `RetroMedia`. The kit's side on macOS and iOS: `mediaav`'s
@@ -732,6 +734,38 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   1.10 gets `highp`, `mediump`, `lowp` defined to nothing. A change to a shader's source changes
   its hash: dump what Vulkan lacks (`RETRO_VKGL_DUMP=tools/vulkan/gl` with `test_vkgl`), remove the
   old file and run `tools/vulkan/build_glspv.py`.
+- The GPU's backends (0.99.5, `src/retroui/gpubackend.nim`): gfxgpu asks only `be` (a
+  `GpuBackend`: textures, the frame's batches, a target, a clip, a clear, `copyOut`, `fx` passes,
+  `readBack`, `present`) -- never OpenGL itself, but for what only OpenGL does (the filters,
+  ink, the 3D view, `gpuCompileProgram`), each behind `be.api == gaGl` (`gpuFiltersReady`).
+  `gpugl.nim` (included by gfxgpu), `vkdirect.nim` (included by vulkan.nim after vkgl, whose
+  images, ring, slots, swapchain and render pass it shares), `metal.nim` with
+  `metalbackend.m` (Objective-C, ARC, its C functions `retro_mtl_*`; `Vtx` and `Batch` are
+  checked to be the sizes it reads). Each registers its maker in `gpuBackendMakers` as it is
+  imported; `startGpu` tries `gpuApisTried()` in order, each through `startWith` (started, its
+  `info`, the software check, the first frame drawn and four pixels read back), the reasons of
+  those passed over kept for `gpuDescription`. Rows: a target's are OpenGL's (memory row 0 at
+  the bottom, Vulkan's clip -1); Metal's, Direct3D's and WebGPU's vertex shaders are compiled
+  with RETRO_FLIP_Y, and each turns the frame round only as it shows it. What a backend makes
+  ahead (Vulkan's pipeline cache, Metal's binary archive) goes into `gpuCacheFolder` with the
+  driver's and `gpuKitVersion`'s names in it, the others let go of. Whether a frame can be drawn
+  is the backend's to say (`be.ready`), never the driver's OpenGL relays (`gpuRelays`: not
+  started when another API draws -- every frame was skipped, the window black, while the tests
+  drawn off the screen passed): a change to how frames reach the window is checked on a window,
+  `test_vkwindow` under Xvfb (CI's Vulkan step), the live check on macOS and Android.
+- The GPU's shaders (0.99.5): edit only `src/retroui/shaders/*.vert|frag` (GLSL 4.50: textures
+  and samplers apart, the numbers in a push-constant block or a uniform block, as floats in the
+  block's order), then `python3 tools/shaders.py` (glslangValidator, spirv-val, spirv-cross,
+  naga) remakes `gpushaders.nim` and the vkgl sources in `tools/vulkan/gl` -- then
+  `python3 tools/vulkan/build_glspv.py`. CI runs `tools/shaders.py --check`. A backend's own
+  checks: `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation RETRO_TEST_GPU_API=vulkan` for
+  test_golden, test_gpuscroll, test_under, test_canvasgpu, test_gpubackends, test_vkupload (it
+  must say nothing); `RETRO_TEST_GPU_API=metal MTL_DEBUG_LAYER=1` on a Mac (CI's macOS job;
+  the Objective-C is not compiled anywhere else). Vulkan: a copy is never recorded inside a
+  render pass; a pass that draws the whole target clears it (`vdPassClear`), one that draws a
+  part loads it.
+- What is handed to a C library that keeps it outlives the call (0.99.5): xcb counted the
+  Present queue's events into a local of `presentReady` long gone (`presentStamp` now).
 - The drivers without a library under them: `drivers/wayland_driver.nim`
   (Wayland's protocol in `wlwire.nim`, shared memory in `pixbuf.nim`,
   fonts through `ftfonts.nim`, keys through `xkbload.nim`; cursors and key
@@ -1403,6 +1437,21 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   seqs (`mgetOrPut`, or `mpairs` -- `pairs` over a table of objects copies each value),
   buffers kept and swapped, caches that keep the most recently used (`retroui/lru`) instead of
   tables emptied when full. Find an allocation's place with a wrapped `malloc` and `backtrace`.
+  0.99.5 (the bench's list, dashboard, document, type, phone, springs and spinner at 0 a frame,
+  on the CPU and the GPU): an id of a number and a string is `fnv(n, h)` / `idOfLabel` /
+  `fnv(s, static(fnv("kind:")))`, never `"kind:" & $n`; an `if` that gives a string param or
+  global copies it (`let t = if c: f(s) else: s`, an argument too) -- branch around the call; a
+  nested proc that captures a local makes its closure each time the proc runs, whether or not
+  it is called (a template, or a top-level proc); a fixed set of points or stops is an array,
+  not a seq; a cache that is full writes the new entry into the room of the one it lets go of
+  (`lru.slot`, the glyph cache's `renderInto`, `wrapInto`'s line buffers); a text cut short is
+  drawn with `textEllipsized` (`ellipsize` copies even what fits); a per-frame proc that only
+  matters on a key (`hotkeyPressed`) looks at the key first; what is polled every few seconds
+  (the desktop's settings, the memory) reads into a kept buffer or looks at a file's time
+  first. To find one: build `tools/bench.nim` with `-d:release -d:useMalloc -d:nimAllocStats
+  --debugger:native` (`--opt:none` for exact lines), break on `_ZN6system13getAllocStatsE`,
+  then on `malloc`, `calloc`, `realloc` with `bt 14` and `continue`, and count the first kit
+  frame of each.
 - **A C header the kit compiles (`simdkit.h`, `simdkern.h`) changed: build with `-f`** -- Nim does
   not see the header change and keeps the old object (a benchmark of the old code). Its kernels
   give the plain loop's very bytes, with AVX2 and without (`tests/test_simdkit.nim`); an AVX2

@@ -71,7 +71,7 @@ let cpuTimes = last.timesRasterized
 
 putEnv("RETRO_GPU", "1")
 var egl: Egl
-if not egl.openOffscreen(W, H):
+if not directGpu and not egl.openOffscreen(W, H):
   echo "  (no OpenGL here: not checked)"
   quit 0
 eglload.current = egl

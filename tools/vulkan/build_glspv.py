@@ -19,7 +19,9 @@ import glob, os, re, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "tools", "vulkan", "gl")
 OUT = os.path.join(ROOT, "src", "retroui", "vkglspv.nim")
-VARYING = re.compile(r'^(\s*)((?:flat\s+)?varying\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*(?:\[[^\]]*\])?\s*;)', re.M)
+VARYING = re.compile(r'^(\s*)((?:flat\s+)?(?:varying|in|out)\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)\s*(?:\[[^\]]*\])?\s*;)', re.M)
+# (0.99.5: the renderer's own shaders, made by tools/shaders.py, are GLSL ES 3.00 with `in` and `out`;
+# a vertex shader's inputs get places here too, read back as its inputs)
 
 
 def fnv(data):

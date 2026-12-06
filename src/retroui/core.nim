@@ -15,17 +15,21 @@ import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/algorithm import sort
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays
+{.push warning[UnusedImport]: off.}      # (used where the screen driver is)
 import uirelays/backend as relaysBackend   # (`useScreen`: the screen driver, 0.99.4)
+{.pop.}
 import uirelays/services
 import uirelays/access
 export access
 when (defined(linux) or defined(bsd)) and not defined(android):
   import uirelays/atspi           # (screen readers told the toolkit's and the app's name)
 import gfx, busy, hangwatch, frameprof
+import gpubackend
+from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.4"
+const RetroVersion* = "0.99.5"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1071,6 +1075,25 @@ proc fnv*(s: string; h = 2166136261'u32): uint32 =
   result = h
   for c in s:
     result = (result xor ord(c).uint32) * 16777619'u32
+
+proc fnv*(n: int; h = 2166136261'u32): uint32 =
+  ## (0.99.5) `fnv($n, h)` -- the same hash -- without making the number a string: an id made
+  ## of a number allocates nothing a frame.
+  var d: array[20, char]
+  var i = d.len
+  var u = if n < 0: uint64(not n) + 1 else: uint64(n)
+  while true:
+    dec i
+    d[i] = char(ord('0') + int(u mod 10))
+    u = u div 10
+    if u == 0: break
+  result = h
+  if n < 0: result = (result xor uint32(ord('-'))) * 16777619'u32
+  for k in i ..< d.len: result = (result xor uint32(ord(d[k]))) * 16777619'u32
+
+static:
+  doAssert fnv(-305, 7) == fnv("-305", 7) and fnv(0) == fnv("0") and fnv(int.low) == fnv($int.low) and
+           fnv(12345678) == fnv("12345678")
 
 proc mixId*(a, b: uint32): uint32 {.inline.} =
   ## Two ids (or hashes) mixed into one.
@@ -5590,6 +5613,10 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   # not lose it)
   try: gpuGuardPath = dataDir(appIdent) / "gpu-starting"
   except CatchableError: discard
+  # (0.99.5: the GPU's pipelines made on this device kept there -- thrown away by another version)
+  try: gpuCacheFolder = cacheFolder(appIdent) / "gpu"
+  except CatchableError: discard
+  gpuKitVersion = RetroVersion
   # (what brings the program down written down, for the next start to tell)
   # (the app's name without its version: the log stays when it is updated)
   try: setFaultPath(dataDir(appIdent) / "faults.log")

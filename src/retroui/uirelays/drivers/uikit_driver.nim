@@ -69,6 +69,7 @@ proc urGlStop() {.importc: "uirelays_gl_stop", cdecl.}
 proc urGlReady(): cint {.importc: "uirelays_gl_ready", cdecl.}
 proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
 proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
+proc urMainView(): pointer {.importc: "uirelays_main_view", cdecl.}
 
 proc initUIKitDriver*() =
   ## Points the relays at iOS (the surface driver's, with its keys).
@@ -85,6 +86,10 @@ proc initUIKitDriver*() =
       result = $p
       cFreeText(p)
   textCaretRelay = proc (x, y, w, h: int) = urTextCaret(x.cint, y.cint, w.cint, h.cint)
+  # (0.99.5: the app's view, for a GPU's API that draws on it itself -- Metal)
+  windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] =
+    let v = urMainView()
+    if v == nil: ("", nil, nil) else: ("uikit", v, nil)
   # (0.99.3: the GPU renderer -- OpenGL ES in a view of its own over the app's, uikit_backend.m)
   gpuRelays = GpuRelays(
     startGpu: proc (): bool = urGlStart() != 0,

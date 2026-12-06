@@ -273,6 +273,17 @@ jobs:
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+      - name: Drawn by the Metal backend under Metal's API validation -- the kept pictures, scrolled views, glass (0.99.5)
+        if: always()
+        run: |
+          export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert
+          failed=""
+          for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends; do
+            echo "::group::$t on Metal"
+            RETRO_TEST_GPU_API=metal nim c -r --hints:off tests/$t.nim || { echo "::error::$t failed on Metal"; failed="$failed $t"; }
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "failed on Metal:$failed"; exit 1; }
       - name: IMAP and SMTP over the system's TLS (Secure Transport)
         if: always()
         continue-on-error: true

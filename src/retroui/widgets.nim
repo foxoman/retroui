@@ -672,11 +672,11 @@ proc glossStops*(r: Rect; rad: float; stops: openArray[Color]) =
   ## Gloss: a face shaded through `stops`, spaced evenly from its top to its foot -- iOS 6's bars
   ## and buttons, four (at 0, a third, two thirds, the foot) --, its corners rounded `rad`.
   if stops.len == 0: return
-  var at: seq[(float, Color)]
-  for i, c in stops:
-    let t = if stops.len == 1: 0.0 else: float(i) / float(stops.high)
-    at.add (t, c)
-  glossStopsAt(r, rad, at)
+  var at: array[16, (float, Color)]   # shortcut: 16 stops at most (Gloss's have four), more dropped
+  let n = min(stops.len, at.len)
+  for i in 0 ..< n:
+    at[i] = ((if n == 1: 0.0 else: float(i) / float(n - 1)), stops[i])
+  glossStopsAt(r, rad, at.toOpenArray(0, n - 1))
 
 proc glossStopsShape*(pts: openArray[(float, float)]; r: Rect; stops: openArray[Color]) =
   ## Gloss: the polygon `pts` (`r` round it) shaded through `stops` as `glossStops` -- a Back
@@ -1139,22 +1139,26 @@ proc glossBlue*(r: Rect; radius = 0.0) =
   ## in the scheme's hue (`glossTone`).
   if r.w > 0 and r.h > 0: roundRectShaded(r, radius, glossTone(0.98, 0.96), glossTone(1.0, 0.86))
 
-proc arrowPoints(r: Rect; point, radius, inset: float): seq[(float, float)] =
+proc arrowPoints(r: Rect; point, radius, inset: float): array[15, (float, float)] =
   ## (a button's outline with its left end a point and its right corners rounded, `inset` in)
   let x0 = float(r.x) + inset * 1.4
   let y0 = float(r.y) + inset
   let x1 = float(r.x + r.w) - inset
   let y1 = float(r.y + r.h) - inset
   let rr = max(0.0, radius - inset)
-  result.add (x0, (y0 + y1) / 2)
-  result.add (float(r.x) + point, y0)
+  var n = 0
+  template put(p: (float, float)) =
+    result[n] = p
+    inc n
+  put (x0, (y0 + y1) / 2)
+  put (float(r.x) + point, y0)
   for k in 0 .. 5:
     let a = -PI / 2 + PI / 2 * float(k) / 5
-    result.add (x1 - rr + rr * cos(a), y0 + rr + rr * sin(a))
+    put (x1 - rr + rr * cos(a), y0 + rr + rr * sin(a))
   for k in 0 .. 5:
     let a = PI / 2 * float(k) / 5
-    result.add (x1 - rr + rr * cos(a), y1 - rr + rr * sin(a))
-  result.add (float(r.x) + point, y1)
+    put (x1 - rr + rr * cos(a), y1 - rr + rr * sin(a))
+  put (float(r.x) + point, y1)
 
 proc darker(stops: openArray[Color]; k: float): array[4, Color] =
   for i in 0 .. 3: result[i] = mixColor(stops[min(i, stops.high)], black, k)
@@ -1171,14 +1175,14 @@ proc glossBarButton*(r: Rect; pressed: bool; back = false; done = false; destruc
   # (on bars of the scheme's or the app's color: that color, a shade deeper)
   let own = mobileStyle.bar.a != 0 or (dark and not glossOwnScheme())
   let (bt, bf) = glossBarColors()
-  var stops = if destructive: @redStops
-              elif done: @(tinted(blueStops))
-              elif own: @[mixColor(bt, black, 0.05), mixColor(bt, bf, 0.55), mixColor(bf, black, 0.15),
-                          mixColor(bf, black, 0.3)]
-              elif dark: @[color(92, 94, 100), color(58, 60, 66), color(34, 35, 39), color(20, 20, 22)]
-              elif onSearch: @(tinted(cancelStops))
-              else: @(tinted(steelStops))
-  if pressed: stops = @(darker(stops, 0.25))
+  var stops = if destructive: redStops
+              elif done: tinted(blueStops)
+              elif own: [mixColor(bt, black, 0.05), mixColor(bt, bf, 0.55), mixColor(bf, black, 0.15),
+                         mixColor(bf, black, 0.3)]
+              elif dark: [color(92, 94, 100), color(58, 60, 66), color(34, 35, 39), color(20, 20, 22)]
+              elif onSearch: tinted(cancelStops)
+              else: tinted(steelStops)
+  if pressed: stops = darker(stops, 0.25)
   let edge = mixColor(stops[3], black, if dark: 0.7 else: 0.45)
   let rad = float(min(dp(5), r.h div 2))
   let lift = withAlpha(white, if dark: 26 else: 102)
@@ -2944,28 +2948,36 @@ proc label*(s: string; size: float; bold = false; color = Color(); enabled = tru
     text(lineStart(r, textWidth(l, st), textIsRtl(l)), y, l, c, st)
     y += lh + reaches[i].below
 
-proc wrapAscii(para: string; maxW: int; bold: bool; lines: var seq[string]) =
-  ## (`wrapUncached` for a paragraph of plain ASCII: the same lines, each word measured once and
-  ## the line's width carried on by `LineMeter` -- not the whole line measured again for every
-  ## word -- and each line a piece of `para`, not a string grown word by word)
+var wrapSpare: seq[string]   # (line buffers a shorter wrap set free: taken again, nothing allocated)
+
+proc putLine(lines: var seq[string]; n: var int; src: openArray[char]) =
+  ## (line `n` written into the buffer kept there from the wrap before -- or a spare one --:
+  ## nothing allocated once the buffers are as long as the lines, 0.99.5)
+  if n == lines.len: lines.add(if wrapSpare.len > 0: wrapSpare.pop() else: "")
+  lines[n].setLen(src.len)
+  if src.len > 0: copyMem(addr lines[n][0], unsafeAddr src[0], src.len)
+  inc n
+
+proc wrapAscii(para: string; pa, pb, maxW: int; bold: bool; lines: var seq[string]; n: var int) =
+  ## (`wrapOther` for a paragraph of plain ASCII, `para[pa ..< pb]`: the same lines, each word
+  ## measured once and the line's width carried on by `LineMeter` -- not the whole line measured
+  ## again for every word -- and each line a piece of `para` written into a kept buffer)
   let none = lineMeter(bold)
-  proc widthOf(a, b: int): int =
-    var m = none
-    m.add para.toOpenArray(a, b - 1)
-    m.width
+  template widthOf(a, b: int): int =
+    (var m = none; m.add para.toOpenArray(a, b - 1); m.width)
   var line = none                       # the line so far: para[ls ..< le], its width `line`
-  var ls, le = 0
-  var ws = 0                            # each word: para[ws ..< we] (split at every space)
+  var ls, le = pa
+  var ws = pa                           # each word: para[ws ..< we] (split at every space)
   while true:
-    var we = para.find(' ', ws)
-    if we < 0: we = para.len
+    var we = if ws < pb: para.find(' ', ws, pb - 1) else: -1
+    if we < 0: we = pb
     var startsLine = true
     if le > ls:
       var cand = line                   # the line, a space and the word
       cand.add " "
       cand.add para.toOpenArray(ws, we - 1)
       if cand.width > maxW:
-        lines.add para[ls ..< le]
+        putLine(lines, n, para.toOpenArray(ls, le - 1))
       else:
         (le, line, startsLine) = (we, cand, false)
     else:
@@ -2990,66 +3002,78 @@ proc wrapAscii(para: string; maxW: int; bold: bool; lines: var seq[string]) =
             cut = i
             break
         if cut > 0:
-          lines.add para[a .. a + cut]
+          putLine(lines, n, para.toOpenArray(a, a + cut))
           a += cut + 1
         else:
-          lines.add para[a ..< a + lo]
+          putLine(lines, n, para.toOpenArray(a, a + lo - 1))
           a += lo
       ls = a
       le = we
       line = none
       line.add para.toOpenArray(a, we - 1)
-    if we >= para.len: break
+    if we >= pb: break
     ws = we + 1
-  lines.add para[ls ..< le]
+  putLine(lines, n, para.toOpenArray(ls, le - 1))
 
-proc wrapUncached(s: string; maxW: int; bold: bool): seq[string] =
-  let plain = lineMeter(bold).ok
-  for para in s.split('\n'):
-    if plain and plainAscii(para):
-      wrapAscii(para, maxW, bold, result)  # (no right-to-left letters: no marks to add)
+proc wrapOther(para: string; maxW: int; bold: bool): seq[string] =
+  ## (a paragraph not of plain ASCII wrapped: its words measured as they join a line)
+  var line = ""
+  for w in para.split(' '):
+    var word = w
+    let cand = if line.len == 0: word else: line & " " & word
+    if line.len > 0 and textWidth(cand, bold) > maxW:
+      result.add line
+      line = ""
+    elif line.len > 0 or textWidth(word, bold) <= maxW:
+      line = cand
       continue
-    let first = result.len
-    var line = ""
-    for w in para.split(' '):
-      var word = w
-      let cand = if line.len == 0: word else: line & " " & word
-      if line.len > 0 and textWidth(cand, bold) > maxW:
-        result.add line
-        line = ""
-      elif line.len > 0 or textWidth(word, bold) <= maxW:
-        line = cand
-        continue
-      # `word` starts a line; break it while it is too wide -- after a
-      # "/" or "-" when there is one (paths, names), else where it must
-      while textWidth(word, bold) > maxW and word.runeLen > 1:
-        var lo = 1
-        var hi = min(word.runeLen - 1, max(1, maxW))   # (glyphs are 1 px or more)
-        while lo < hi:                   # the longest start that fits
-          let mid = (lo + hi + 1) div 2
-          if textWidth(word.runeSubStr(0, mid), bold) <= maxW: lo = mid
-          else: hi = mid - 1
-        let head = word.runeSubStr(0, lo)
-        var cut = -1
-        for i in countdown(head.high, head.len div 2):
-          if head[i] in {'/', '\\', '-', '_', '.', ',', ';'}:
-            cut = i
-            break
-        if cut > 0:
-          result.add head[0 .. cut]
-          word = word[cut + 1 .. ^1]
-        else:
-          result.add head
-          word = word.runeSubStr(lo)
-      line = word
-    result.add line
-    # a line of the paragraph keeps its direction: an English paragraph's
-    # line that starts with an Arabic word is still read from the left
-    if result.len - first > 1:
-      let rtl = textIsRtl(para)
-      for i in first ..< result.len:
-        if textIsRtl(result[i]) != rtl:
-          result[i] = (if rtl: "\u200F" else: "\u200E") & result[i]
+    # `word` starts a line; break it while it is too wide -- after a
+    # "/" or "-" when there is one (paths, names), else where it must
+    while textWidth(word, bold) > maxW and word.runeLen > 1:
+      var lo = 1
+      var hi = min(word.runeLen - 1, max(1, maxW))   # (glyphs are 1 px or more)
+      while lo < hi:                   # the longest start that fits
+        let mid = (lo + hi + 1) div 2
+        if textWidth(word.runeSubStr(0, mid), bold) <= maxW: lo = mid
+        else: hi = mid - 1
+      let head = word.runeSubStr(0, lo)
+      var cut = -1
+      for i in countdown(head.high, head.len div 2):
+        if head[i] in {'/', '\\', '-', '_', '.', ',', ';'}:
+          cut = i
+          break
+      if cut > 0:
+        result.add head[0 .. cut]
+        word = word[cut + 1 .. ^1]
+      else:
+        result.add head
+        word = word.runeSubStr(lo)
+    line = word
+  result.add line
+  # a line of the paragraph keeps its direction: an English paragraph's
+  # line that starts with an Arabic word is still read from the left
+  if result.len > 1:
+    let rtl = textIsRtl(para)
+    for i in 0 ..< result.len:
+      if textIsRtl(result[i]) != rtl:
+        result[i] = (if rtl: "\u200F" else: "\u200E") & result[i]
+
+proc wrapInto(s: string; maxW: int; bold: bool; lines: var seq[string]) =
+  ## (`s` wrapped into `lines`, each line written into the buffer kept there: a paragraph of
+  ## plain ASCII wrapped to a new width allocates nothing once the buffers are warm, 0.99.5)
+  var n = 0
+  let plain = lineMeter(bold).ok
+  var a = 0
+  while true:
+    var b = s.find('\n', a)
+    if b < 0: b = s.len
+    if plain and plainAscii(s.toOpenArray(a, b - 1)):
+      wrapAscii(s, a, b, maxW, bold, lines, n)   # (no right-to-left letters: no marks to add)
+    else:
+      for l in wrapOther(s[a ..< b], maxW, bold): putLine(lines, n, l)
+    if b >= s.len: break
+    a = b + 1
+  while lines.len > n: wrapSpare.add lines.pop()   # (the buffers kept for the next wrap)
 
 # Lists and icon views wrap the same names every frame: what was wrapped is
 # kept (the 1,024 used most recently: a feed scrolled back finds its posts
@@ -3080,7 +3104,10 @@ proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string] =
   let kept = wrapMemo.lookup(key)
   if kept != nil and kept.s == s: return addr kept.lines
   inc wrapsDone
-  addr wrapMemo.put(key, (s, wrapUncached(s, maxW, bold))).lines
+  let e = wrapMemo.slot(key)      # (the oldest entry's room taken over: its text's, its lines')
+  e.s = s
+  wrapInto(s, maxW, bold, e.lines)
+  addr e.lines
 
 proc wrapsMade*(): int = wrapsDone
   ## How many texts were wrapped (not found among those kept) since the program started (0.97):
@@ -3098,6 +3125,17 @@ proc ellipsize*(s: string; maxW: int; st = TextStyle()): string =
     if textWidth(s.runeSubStr(0, mid) & ell, st) <= maxW: lo = mid
     else: hi = mid - 1
   result = s.runeSubStr(0, lo) & ell
+
+proc textEllipsized*(x, y: int; s: string; maxW: int; c: Color; st: TextStyle) =
+  ## (0.99.5) `s` drawn as `text` draws it, cut short with "..." to fit `maxW` pixels
+  ## (`ellipsize`); a text that fits drawn as it is, not copied: a row's title drawn every frame
+  ## allocates nothing.
+  if textWidth(s, st) <= maxW: text(x, y, s, c, st) else: text(x, y, ellipsize(s, maxW, st), c, st)
+
+proc textEllipsized*(x, y: int; s: string; maxW: int; c: Color; bold = false) =
+  ## (0.99.5) The same in the UI's text, bold or not (`text`'s).
+  if textWidth(s, bold) <= maxW: text(x, y, s, c, bold)
+  else: text(x, y, ellipsize(s, maxW, style(bold = bold)), c, bold)
 
 proc ellipsizeMiddle*(s: string; maxW: int; st = TextStyle()): string =
   ## `s` cut short in its middle to fit `maxW` pixels -- its start and its end kept, "..."
@@ -3766,7 +3804,7 @@ proc scrollFade*(r: Rect; y, maxY: int; under: Color; top = true; bottom = true;
     int(255 * s * s * (3 - 2 * s))
   let pull = min(1.0, float(y) / float(d))                    # (it grows as the content goes up)
   let push = min(1.0, float(maxY - y) / float(d))
-  proc band(y0, k: int; strength: float) =
+  template band(y0, k: int; strength: float) =
     let a = int(float(cover(k, d)) * strength)
     if a > 0: fill(rect(r.x, y0, r.w, 1), withAlpha(under, a))   # (an alpha of 0: nothing)
   if top and y > 0:
@@ -6675,7 +6713,7 @@ proc beginScroll*(height: int; key = ""; framed = true) =
   ## `framed`: on the background it is in (a tab's page, a dialog), its
   ## scroll bar shown only when the content is taller.
   let r = place(0, (if height <= 0: remainingH() else: height), fill = true)
-  let id = makeId(fnv("scroll-panel" & key))
+  let id = makeId(fnv(key, static(fnv("scroll-panel"))))
   let st = state(id)
   if framed: fieldFrame(r)
   let inner = rect(r.x + 1, r.y + 1, r.w - SbW, r.h - 2)
@@ -6938,7 +6976,7 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
   ## `plain`: no frame, no white (a `pane`: the dialog's own face). `scrollBy`: its content
   ## scrolled that many pixels on from where it was, this frame (0.97).
   let r = place(0, (if height <= 0: remainingH() else: height), fill = true)
-  let id = makeId(fnv(key, fnv("panel")))     # (fnv("panel" & key), nothing allocated)
+  let id = makeId(fnv(key, fnv("panel")))     # (fnv(key, static(fnv("panel"))), nothing allocated)
   var st = state(id)
   if scrollBy != 0 and st.aux != 0:
     st.scrollY = max(0, st.scrollY + scrollBy)
@@ -7148,7 +7186,7 @@ iterator visibleRows*(n: int; rowH = -1; key = ""; varying = false): int =
   if n > 0 and not inColumn():
     for i in 0 ..< n: yield i
   elif n > 0:
-    let id = makeId(fnv("visible-rows" & key))
+    let id = makeId(fnv(key, static(fnv("visible-rows"))))
     var m = rowsMemo.getOrDefault(id)
     if m == nil:
       m = RowsMemo()
@@ -7994,7 +8032,7 @@ proc beginSubmenu*(label: string; enabled = true): bool =
   let i = pm.n
   inc pm.n
   let level = pm.level
-  let id = mixId(pm.id, fnv("sub:" & label))
+  let id = mixId(pm.id, fnv(label, static(fnv("sub:"))))
   let r = itemRow(label, "", false, enabled, true, i)
   let lv = clamp(level, 0, MenuDepth - 1)
   let deeper = level < MenuDepth - 1               # (room for a menu in it)

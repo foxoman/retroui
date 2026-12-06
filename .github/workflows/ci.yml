@@ -33,7 +33,7 @@ jobs:
           nim-version: ${{ matrix.nim }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache
-        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache xvfb imagemagick
       - name: The C the last run built (ccache)
         # (four fifths of a test's build is the C compiler's; most of the
         # C is the same from one push to the next)
@@ -52,6 +52,8 @@ jobs:
         run: python3 tools/arabiccheck.py
       - name: The kit's modules imported together, no name in two of them
         run: python3 tools/namescheck.py
+      - name: The GPU's shaders, written once, made into every backend's language as they are (0.99.5)
+        run: python3 tools/shaders.py --check
       - name: The docs name what is in the code; the guide shows every control
         run: |
           python3 tools/docscheck.py
@@ -65,14 +67,25 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: Drawn by Vulkan under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice (0.99.4; on OpenGL and the CPU among the tests)
+      - name: Drawn by the Vulkan backend under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice, a window read back (0.99.5; on OpenGL and the CPU among the tests)
         run: |
           # (a Vulkan call the spec does not allow fails the step, as any test that fails: Mali and
           # Adreno are less forgiving than lavapipe)
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          for t in test_vkupload test_golden test_gpuscroll test_under test_vkgl; do
+          for t in test_vkupload test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends; do
             RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
             if grep -q "Validation Error" vk-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
+          done
+          # (a window: the frame on X11's swapchain, read back from the window itself)
+          xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_vkwindow.nim 2>&1 | tee vk-window.log
+          grep -q "test_vkwindow: ok" vk-window.log || { echo "test_vkwindow: the window was not drawn by Vulkan"; exit 1; }
+          if grep -q "Validation Error" vk-window.log; then echo "test_vkwindow: Vulkan's validation layer said no"; exit 1; fi
+      - name: Drawn by OpenGL ES on Vulkan (vkgl, until the Vulkan backend has run on Mali and Adreno), under its validation layer
+        run: |
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+          for t in test_vkupload test_golden test_gpuscroll test_under test_vkgl; do
+            RETRO_TEST_GPU_API=vkgl nim c -r --hints:off tests/$t.nim 2>&1 | tee vkgl-$t.log
+            if grep -q "Validation Error" vkgl-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
           done
       - name: Fuzz (a short run)
         run: |

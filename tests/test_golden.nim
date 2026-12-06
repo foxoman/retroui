@@ -26,8 +26,8 @@ template check(cond: bool; what: string) =
   echo "  ok   ", what
 
 var egl: Egl
-let gpuHere = not writing and egl.openOffscreen(W, H)
-if gpuHere:
+let gpuHere = not writing and (directGpu or egl.openOffscreen(W, H))
+if gpuHere and not directGpu:
   eglload.current = egl
   gpuRelays = GpuRelays(
     startGpu: proc (): bool = true,
@@ -195,6 +195,8 @@ if gpuHere:
       same(frame(), s, "GPU")
     check gpuReadBacks == reads, "masks, frosted glass and a lens drawn with nothing read back (" &
           $(gpuReadBacks - reads) & " times)"
-  else: echo "  (the GPU did not start here: its pictures not checked)"
+  else:
+    doAssert not directGpu, "asked for (RETRO_TEST_GPU_API), the GPU did not start: " & gpuDescription()
+    echo "  (the GPU did not start here: its pictures not checked)"
 else: echo "  (no OpenGL here: the GPU's pictures not checked)"
 echo "test_golden: ", passed, " checks passed"
