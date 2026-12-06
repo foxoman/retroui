@@ -3188,6 +3188,7 @@ var
   presentState = 0              # (0 not tried, 1 there, -1 none)
   presentSerial: uint32
   presentQueue: pointer         # (the special events' queue)
+  presentStamp: uint32          # (xcb counts the queue's events here for as long as it is: not on a stack)
   xcbConnection: pointer
   xcbPresentNotify: proc (c: pointer; window, serial: uint32; target, divisor, remainder: uint64): XcbCookie
     {.cdecl, gcsafe.}
@@ -3222,8 +3223,7 @@ proc presentReady(): bool =
   xcbConnection = getConn(gDisplay)
   if xcbConnection == nil: return false
   let eid = genId(xcbConnection)
-  var stamp: uint32
-  presentQueue = register(xcbConnection, presentId, eid, addr stamp)
+  presentQueue = register(xcbConnection, presentId, eid, addr presentStamp)
   if presentQueue == nil: return false
   discard selectInput(xcbConnection, eid, uint32(gWindow), 2)   # (CompleteNotify)
   presentState = 1

@@ -1286,4 +1286,7 @@ int uirelays_gl_swap(void) {
 }
 
 void *uirelays_gl_proc(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+
+/* (0.99.5) The app's view: a GPU's API that draws on it itself (Metal) lays its layer there. */
+void *uirelays_main_view(void) { return (__bridge void *)gView; }
 #pragma clang diagnostic pop
