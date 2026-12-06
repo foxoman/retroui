@@ -138,19 +138,47 @@ proc ask(k: PicKey; file: string; priority: int) =
 
 proc darkScheme(): bool {.inline.} = lumaOfColor(th.window) < 128
 
-proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false;
-              ratio = 0.0): Rect {.discardable.} =
-  ## The picture in the file or at the web address `src`, `w` x `h` logical pixels (`w` 0: the
-  ## column's width; `h` 0: `w` divided by `ratio`, else three quarters of `w`); where it was
-  ## put. `dark`: the one to show under a dark color scheme. `round`: in a circle (a face).
-  let ww = if w > 0: w else: available()
-  let hh = if h > 0: h elif ratio > 0: max(1, int(float(ww) / ratio)) else: ww * 3 div 4
-  let r = place(ww, hh, fill = w <= 0)
-  result = r
-  ui.lastId = 0
-  ui.lastRect = r
+proc want(which: string; k: PicKey; near, seen: bool) =
+  ## (the picture `k` asked of the workers -- a web address downloaded first --, unless it is
+  ## on its way, failed, or neither near nor seen)
+  if not near: return
+  var w = wants.getOrDefault(k)
+  w.seen = ui.frameNo
+  wants[k] = w
+  if w.failed or w.ticket != 0 or w.fetching: return
+  let web = which.startsWith("http://") or which.startsWith("https://")
+  var file = if web: urls.getOrDefault(which) else: which
+  if web and file.len == 0:
+    wants[k].fetching = true
+    discard fetchAsync(which, group = FetchGroup, priority = (if seen: 10 else: 0))
+    return
+  ask(k, file, if seen: 10 else: 0)
+
+proc pictureBitmap*(src: string; w, h: int; fit = pfCover): Bitmap =
+  ## (0.99.4) The picture in the file or at the web address `src` as `picture` has it for a place
+  ## of `w` x `h` logical pixels -- decoded at that size on the workers, a web one downloaded once
+  ## into the kit's cache folder, kept within `pictureBudget` --, for drawing of the app's own;
+  ## nil while it comes (asked for now: call it each frame it is wanted).
+  if src.len == 0 or w <= 0 or h <= 0: return nil
+  hook()
+  let s = max(1, pxScale)
+  let k: PicKey = (src, w * s, h * s, fit == pfCover)
+  let got = kept.lookup(k)
+  if got != nil: return got[]
+  want(src, k, true, true)
+
+proc pictureFailed*(src: string; w, h: int; fit = pfCover): bool =
+  ## (0.99.4) The picture `src` of `pictureBitmap` could not be had (no such file, not a picture,
+  ## the download failed).
+  let s = max(1, pxScale)
+  wants.getOrDefault((src, w * s, h * s, fit == pfCover)).failed
+
+proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = ""): bool {.discardable.} =
+  ## (0.99.4) `picture` in `r`, not laid out -- a poster on a shelf, a backdrop, a face in a card
+  ## of the app's own: loaded when it comes near the screen, its place shimmering until it is
+  ## there (a picture's sign where it cannot be had); true when it is shown.
   let which = if dark.len > 0 and darkScheme(): dark else: src
-  if which.len == 0 or r.w <= 0 or r.h <= 0: return
+  if which.len == 0 or r.w <= 0 or r.h <= 0: return false
   hook()
   let s = max(1, pxScale)
   let k: PicKey = (which, r.w * s, r.h * s, fit == pfCover)
@@ -171,7 +199,7 @@ proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false
   let got = kept.lookup(k)
   if got != nil:
     if seen.w > 0: show(got[])
-    return
+    return true
   # (near enough to load: in view, or within a screen of it -- the rows a feed runs ahead)
   let near = r.y < clip.y + 2 * clip.h and r.y + r.h > clip.y - clip.h and
              r.x < clip.x + 2 * clip.w and r.x + r.w > clip.x - clip.w
@@ -187,18 +215,22 @@ proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false
         let g = nfImage
         text(r.x + (r.w - textWidth(g)) div 2, r.y + (r.h - FontH) div 2, g, secondaryText())
       else: shimmer(r, radius)
-  if not near: return
-  var w = wants.getOrDefault(k)
-  w.seen = ui.frameNo
-  wants[k] = w
-  if w.failed or w.ticket != 0 or w.fetching: return
-  let web = which.startsWith("http://") or which.startsWith("https://")
-  var file = if web: urls.getOrDefault(which) else: which
-  if web and file.len == 0:
-    wants[k].fetching = true
-    discard fetchAsync(which, group = FetchGroup, priority = (if seen.w > 0: 10 else: 0))
-    return
-  ask(k, file, if seen.w > 0: 10 else: 0)
+  want(which, k, near, seen.w > 0)
+
+proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false;
+              ratio = 0.0): Rect {.discardable.} =
+  ## The picture in the file or at the web address `src`, `w` x `h` logical pixels (`w` 0: the
+  ## column's width; `h` 0: `w` divided by `ratio`, else three quarters of `w`); where it was
+  ## put. `dark`: the one to show under a dark color scheme. `round`: in a circle (a face).
+  ## Not laid out -- a place of the app's own --: `pictureAt`; for drawing of its own:
+  ## `pictureBitmap`.
+  let ww = if w > 0: w else: available()
+  let hh = if h > 0: h elif ratio > 0: max(1, int(float(ww) / ratio)) else: ww * 3 div 4
+  let r = place(ww, hh, fill = w <= 0)
+  result = r
+  ui.lastId = 0
+  ui.lastRect = r
+  discard pictureAt(r, src, fit, round, dark)
 
 # ---- videos in a list: only the most seen plays -----------------------------------------------------
 

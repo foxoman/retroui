@@ -2711,6 +2711,38 @@ do:
                     "channels", size = dp(48))
 opts(looks = phoneLooks)
 
+example("herobanner", "heroBanner",
+        "A banner of titles across the page, as a film service's home opens (0.99.4, `retroui/shelves`): one title at a time -- its picture filling it, darker toward its foot under its name, a line and its key --, swiped sideways one title a swipe, on to the next by itself every `everyMs` while nobody touches it, dots under it saying which. The left and right keys with the focus on it go along (a TV's remote); a tap or Enter is `hit`, its key `action`. A picture by its file or web address (`src`) is fetched, decoded at its size and kept by the kit.",
+        380, 230, ["heroBanner", "HeroItem", "HeroHit"], std3):
+  let heroPics = @[samplePicture(380, 210, 1), samplePicture(380, 210, 2)]
+do:
+  let b = heroBanner(3, proc (i: int): HeroItem =
+    HeroItem(title: ["Harbour", "The Dunes", "Night Train"][i], subtitle: "2026 \u00B7 Drama \u00B7 1 h 52 min",
+             picture: (if i < 2: heroPics[i] else: nil), action: "Play"), "home", height = dp(210))
+  if b.action >= 0: toast("Playing " & ["Harbour", "The Dunes", "Night Train"][b.action])
+opts(looks = phoneLooks)
+
+example("titlecard", "titleCard",
+        "A title's card where it is laid out -- inside a `bottomSheet`, as the film services show one when a poster is tapped (0.99.4): its picture across the top, its name, a line of what it is, a few lines of what it is about, and its keys in a row, the first the main one (Enter's). It gives the key pressed.",
+        340, 400, ["titleCard", "TitleCard"], std3):
+  let cardPic = samplePicture(320, 180, 2)
+do:
+  discard titleCard(TitleCard(title: "The Dunes", meta: "2026 \u00B7 2 h 4 min \u00B7 13+", picture: cardPic,
+                              plot: "Two sisters cross the sands to find the well their father spoke of, " &
+                                    "and the town that grew round it while they were away.",
+                              actions: @["Play", "My List"]))
+opts(looks = phoneLooks)
+
+example("waitfor", "waitFor",
+        "Something asked for and not here yet -- a page's list, a guide, a search (0.99.4): pale lines a light passes along where it will be; past `timeoutMs` the words that it is taking long, and Try Again, whose press is `wsRetry` (ask for it again). Nothing once it is `ready`.",
+        340, 120, ["waitFor", "WaitState"], std3):
+  var guideReady = false
+do:
+  case waitFor("guide", guideReady, timeoutMs = 15_000, what = "The guide")
+  of wsRetry: guideReady = false
+  else: discard
+opts(looks = phoneLooks, settle = 300)
+
 example("backdropheader", "backdropHeader",
         "A picture across the top of a page -- a film's -- inside its panel: as the page scrolls the picture drifts a third as fast, and its foot fades into the page (`gradientFill`). It gives its rectangle: the poster and the title go on it. Without a picture, its color shaded.",
         380, 300, ["backdropHeader", "gradientFill", "textOutlined"], std3):
@@ -3562,8 +3594,9 @@ do:
     label "An animated GIF"
 
 example("videoview", "videoView",
-        "A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other.",
-        420, 280, ["videoView", "closeVideo", "videoFullScreen"], std3):
+        "A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `videoTextOff` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).",
+        420, 280, ["videoView", "closeVideo", "videoFullScreen", "preloadVideo", "videoTracks", "chooseVideoTrack",
+                   "videoTextOff", "videoCue", "VideoTrack"], std3):
   let movie = getHomeDir() / "Videos" / "Harbour.avi"
 do:
   videoView(movie, height = 260)

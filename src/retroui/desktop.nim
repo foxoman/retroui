@@ -28,6 +28,8 @@ import std/[strutils, tables, hashes, uri]
 import gfx, core, widgets, pixelicons, nerdicons, platform, imaging, memwatch
 import uirelays/services
 import uirelays/input
+import uirelays/target
+when androidApp: import std/os, zip, symbolize
 
 template th: untyped = ui.theme
 
@@ -355,6 +357,9 @@ proc openMdiWindow(w: var MdiWindow): bool =
   # (a window in the window: a pane named by its title, its title bar's
   # buttons and its content inside; `endMdiWindow` closes it)
   if accessOn: accessBegin(arPane, tr(w.title), sr, id)
+  # (0.99.4: its node in the frame tree, its frame and content in it -- a window over it is
+  # another, its press not one of this one's parts')
+  nodeBegin(nkWindow, id, sr, "window")
   ui.blockers.setLen(0)
   let at = m.z.find(key)
   for k2 in at + 1 .. m.z.high:
@@ -674,6 +679,7 @@ proc endMdiWindow*() =
   ## Ends a `beginMdiWindow`: its size grip and scroll bar.
   if mdiStack.len == 0: return
   let f = mdiStack.pop()
+  defer: nodeEnd()
   endArea()
   defer:
     if accessOn: accessEnd()
@@ -1531,6 +1537,29 @@ proc startFresh*(): bool =
   ## folders leaves them this once.
   stopped.fresh
 
+proc namedFrames(report: string): string =
+  ## (0.99.4, an Android app: a crash's frames in the app's library named from the table of its
+  ## functions' names the APK carries -- `retroapk` puts it in --, nothing to look up elsewhere)
+  result = report
+  when androidApp:
+    if "libmain.so+0x" notin report: return
+    const abi = when defined(arm64): "arm64-v8a" elif defined(amd64): "x86_64"
+                elif defined(arm): "armeabi-v7a" else: "x86"
+    try:
+      var apk = ""
+      for line in readFile("/proc/self/maps").splitLines:
+        let at = line.find('/')
+        if at >= 0 and line.endsWith(".apk") and (apk.len == 0 or line.endsWith("/base.apk")):
+          apk = line[at .. ^1]          # (the app's own: base.apk, of an App Bundle's parts too)
+          if apk.endsWith("/base.apk"): break
+      if apk.len == 0: return
+      for e in zipEntries(apk):
+        if e.name == "assets/retro-symbols/" & abi & ".txt":
+          let t = readSymbolTable(readEntry(apk, e))
+          if t.ok: result = symbolizeWith(report, t)
+          return
+    except CatchableError: discard
+
 proc stoppedPending*(): bool =
   ## The "stopped" screen is to be shown (the last run ended in a crash and
   ## Start was not pressed yet): an app with its own frame loop asks it
@@ -1540,7 +1569,7 @@ proc stoppedPending*(): bool =
     stopped.checked = true
     if lastRunStopped():
       stopped.on = true
-      stopped.text = takeFaults()
+      stopped.text = namedFrames(takeFaults())
       # (it stopped again within seconds of this screen's Start: in a loop --
       # what it brings back at its start is left out, unless unticked)
       if lastStartMark() == "again":

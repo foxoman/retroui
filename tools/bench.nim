@@ -36,6 +36,15 @@
 ##   lottie     12 Lottie animations of 200 x 200 (a turning square, a circle crossing, a stroked
 ##              ring, a gradient bar), each on another frame every frame: Canvas 2D's drawing
 ##
+## (0.99.4) GPUI Fast's `gpui_perf` showcase's scenes, written the kit's way (32 pixels a frame, as
+## its runs scroll):
+##
+##   sidebar    a sidebar of 243 pages beside a page of components, the sidebar scrolled
+##   table      a data table of 5,000 rows and 8 columns, scrolled
+##   messages   a list of 5,000 messages (a name, a time, a line or three), scrolled
+##   quotes     a trading workspace's watchlist of 60 symbols, a stream of quotes changing a
+##              tenth of them every frame
+##
 ## Every scene also counts what a frame allocates (`allocsPerFrame`: the last 120 frames, after
 ## the first 480 warmed the caches up; built with -d:nimAllocStats, else 0).
 ##
@@ -45,12 +54,13 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, times, monotimes, algorithm, json]
+import std/[os, strutils, times, monotimes, algorithm, json, sequtils]
 import retroui
 import retroui/[frameprof, motion, feed, game, lottie]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
-                   "springs", "spinner", "memo", "phone", "lottie", "turned"]
+                   "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes", "phone",
+                   "lottie", "turned"]
 let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
   ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
   ## after another, in one run)
@@ -154,6 +164,13 @@ var
 
 var phoneTab, phoneLevel = 0
 var phoneOn = false
+var tableId: Id
+var tableSel = 0
+var sideScroll = 0
+var talk: Feed
+var quotes: seq[(float, float)]          # (each symbol's price and change)
+const TableCols = ["Symbol", "Name", "Price", "Change", "Volume", "High", "Low", "Market"]
+var tableCols = TableCols.mapIt(Column(title: it, width: 96))
 
 # (feed, gallery: photos as big as a phone's camera's, drawn far smaller; bunnymark: a small
 # picture with a soft edge, many times)
@@ -440,6 +457,69 @@ app "Bench", 800, 600:
       memo("still", 1):
         still()
     else: still()
+  of "sidebar":
+    # (GPUI Fast's: 243 pages down the side, a page of components beside them; the side scrolled)
+    let area = place(0, remainingH(), fill = true)
+    pushFrame(rect(area.x, area.y, 220, 0))
+    let was = panelScrollOf("side")
+    beginPanel(area.h, "side", scrollBy = (if phase != 2: 0 elif was == sideScroll and was > 0: -was else: 32))
+    sideScroll = was                       # (at its end it stays: back to its top then)
+    for i in 0 ..< 243:
+      label "Page " & $(i + 1) & ": " & Names[i mod Names.len] & "'s components"
+    endPanel()
+    discard popFrame()
+    pushFrame(rect(area.x + 230, area.y, area.w - 230, 0))
+    label "Buttons", bold = true
+    row:
+      for k in 0 ..< 4: discard button("Button " & $k)
+    var on = true
+    discard checkbox("A checkbox", on)
+    var v = 40
+    discard slider(v, 0, 100)
+    for k in 0 ..< 6: paragraph(Texts[k mod Texts.len], w = area.w - 260)
+    discard popFrame()
+  of "table":
+    # (GPUI Fast's: a data table of 5,000 rows, scrolled 32 pixels a frame, back at its end)
+    if phase == 2 and tableId != 0:
+      state(tableId).scrollY = (state(tableId).scrollY + 32) mod (5000 * ItemH - 400)
+    discard grid(tableCols, 5000, proc (row, col: int): string =
+      case col
+      of 0: "SYM" & $row
+      of 1: Names[row mod Names.len] & " Holdings"
+      of 2: formatFloat(float(row mod 997) + 0.25, ffDecimal, 2)
+      of 3: (if row mod 3 == 0: "-" else: "+") & formatFloat(float(row mod 13) / 10, ffDecimal, 2) & "%"
+      of 4: $(row * 37 mod 100_000)
+      of 5: formatFloat(float(row mod 997) + 1.5, ffDecimal, 2)
+      of 6: formatFloat(float(row mod 997) - 1.5, ffDecimal, 2)
+      else: (if row mod 2 == 0: "NASDAQ" else: "NYSE"), tableSel, height = -1)
+    tableId = ui.lastId
+  of "messages":
+    # (GPUI Fast's: a list of 5,000 messages, scrolled 32 pixels a frame)
+    if phase == 2: scrollBy(talk, 32)
+    for i in feed(5000, talk, rowH = 80):
+      withId(i):
+        row:
+          avatar(Names[i mod Names.len], size = dp(28))
+          label Names[i mod Names.len], bold = true
+          label $(i mod 12 + 1) & ":" & align($(i mod 60), 2, '0'), color = ui.theme.gray
+        paragraph(Texts[(i * 3) mod Texts.len], w = available())
+  of "quotes":
+    # (GPUI Fast's: a trading workspace's watchlist, a stream of quotes changing a tenth of it
+    # every frame)
+    if quotes.len == 0:
+      for i in 0 ..< 60: quotes.add (100.0 + float(i * 7 mod 300), 0.0)
+    if phase == 2:
+      for k in 0 ..< 6:
+        let i = (n * 13 + k * 7) mod 60
+        let d = float((n * 31 + k * 17) mod 21 - 10) / 100
+        quotes[i] = (quotes[i][0] + d, d)
+    for i in 0 ..< 60:
+      row([70, 180, 90, 80]):
+        label "SYM" & $i, bold = true
+        label Names[i mod Names.len] & " Holdings"
+        label formatFloat(quotes[i][0], ffDecimal, 2)
+        label (if quotes[i][1] >= 0: "+" else: "") & formatFloat(quotes[i][1], ffDecimal, 2),
+              color = (if quotes[i][1] >= 0: color(20, 140, 60) else: color(200, 40, 40))
   else:
     label $count, bold = true
     row:

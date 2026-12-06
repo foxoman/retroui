@@ -17,7 +17,8 @@ let (o2, code2) = execCmdEx(quoteShell(exe), workingDir = root)
 doAssert code2 == 0, o2
 const moving = ["status", "emptystate", "largetitle", "motion", "graphview", "marquee", "videoview",
                 "progressbox", "phoneshapes",     # (phoneshapes: its example gives a box the focus every frame)
-                "memo", "picture"]                # (a spinner beside the kept part; a shimmer shown)
+                "memo", "picture",                # (a spinner beside the kept part; a shimmer shown)
+                "herobanner"]                     # (on to its next title by itself, every `everyMs`)
 var bad: seq[string]
 for l in readFile(list).splitLines:
   if l.len == 0: continue

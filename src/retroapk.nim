@@ -32,7 +32,7 @@
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import std/[xmltree, xmlparser, strtabs]
-import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks]
+import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
@@ -55,6 +55,9 @@ Options:
                      ("shortcut", action) from retroui/notify's notificationActions
   --tv               the app is on a TV box's home row too (Android TV's leanback
                      launcher; a touch screen not needed)
+  --game-loop        the app runs as a Game Loop test (Firebase Test Lab, 0.99.4): its
+                     scenario in RETRO_TEST_LOOP, its results' file open as the
+                     descriptor in RETRO_TEST_LOOP_FD (scenario 2: drawn by Vulkan)
   --banner:FILE.png  its banner there (320 x 180; default: the icon)
   --abi:LIST         arm64-v8a (default), x86_64; comma separated (armeabi-v7a
                      and x86, 32-bit, build with the NDK only)
@@ -75,7 +78,8 @@ Options:
                      entries of DIR/manifest.txt into the manifest (a
                      service, a receiver; the file says how to write them),
                      and DIR/lib/<abi>/*.so beside the app's library (what
-                     its Java loads: a decoder); repeatable
+                     its Java loads: a decoder -- a folder of those alone
+                     too: retro_exoplayer's libffmpegJNI.so); repeatable
   --manifest:FILE    entries for the manifest, as a manifest.txt is written
   --aar:FILE.aar     an Android library (or a folder of them; repeatable): its
                      classes (d8), its manifest's entries, its resources (linked
@@ -90,6 +94,13 @@ Options:
                      fetched into a cache and put in as --aar (or a .jar)
   --maven-repo:R     one more repository for --maven, asked first: a URL, or
                      a folder laid out as a Maven repository (repeatable)
+  --maven-mirror:DIR the --maven libraries and all they need -- their POMs,
+                     .aar and .jar files -- fetched once into DIR, laid out as a
+                     Maven repository, and nothing built: later builds take
+                     them from there with --maven-repo:DIR --offline (a
+                     computer or a CI with no network to the repositories)
+  --offline          --maven from the folders (--maven-repo) and the cache
+                     only: nothing asked of the network
   --shrink           the libraries' classes through R8: what nothing uses left
                      out (their own rules, the manifest's classes; nothing
                      renamed); name what your Java uses with --keep-rules
@@ -140,7 +151,10 @@ Options:
                      Nim's stack traces on
                      (without it the library in the APK is stripped and a
                      copy with its functions' names is kept beside it, in
-                     APP-symbols/ABI/libmain.so: `retrokit symbolize`)
+                     APP-symbols/ABI/libmain.so: `retrokit symbolize`; the
+                     APK carries a small table of those names -- its
+                     "stopped" screen names a crash's frames by itself)
+  --no-crash-names   no such table in the APK (a few hundred KB less)
   --cc:PATH          C compiler for Android (default: found, see below)
   --toolchain:T      auto (default), ndk, clang (clang + lld, no NDK) or zig
                      (zig cc, no NDK); also $RETRO_ANDROID_TOOLCHAIN
@@ -1930,6 +1944,10 @@ type MavenId = tuple[group, artifact, version: string]
 
 var mavenRepoArgs: seq[string]
   ## (--maven-repo: repositories asked before the others)
+var mavenOffline* = false
+  ## (--offline, 0.99.4: the folders and the cache only -- no network)
+var mavenUsed: seq[string]
+  ## (every file of the repositories the libraries took, its path in a repository: --maven-mirror)
 
 proc mavenRepos(): seq[string] =
   for r in mavenRepoArgs:
@@ -1943,6 +1961,8 @@ proc mavenRepos(): seq[string] =
   else:
     result.add "https://dl.google.com/android/maven2"
     result.add "https://repo1.maven.org/maven2"
+  if mavenOffline:
+    result.keepItIf(not (it.startsWith("http://") or it.startsWith("https://")))
 
 proc mavenCache(): string =
   let e = getEnv("RETRO_MAVEN_CACHE")
@@ -1974,10 +1994,13 @@ proc mavenFile(m: MavenId; ext: string): string =
   let rel = m.group.replace('.', '/') & "/" & m.artifact & "/" & m.version & "/" &
             m.artifact & "-" & m.version & "." & ext
   result = mavenCache() / rel
-  if fileExists(result): return
+  if fileExists(result):
+    if rel notin mavenUsed: mavenUsed.add rel
+    return
   for r in mavenRepos():
     if fetchQuiet(r & "/" & rel, result):
       echo "  maven: ", r & "/" & rel
+      if rel notin mavenUsed: mavenUsed.add rel
       return
   result = ""
 
@@ -2114,6 +2137,17 @@ proc resolveMaven*(roots: seq[string]): seq[(MavenId, string)] =
     if f.len == 0: die "--maven: " & k & ":" & chosen[k] & " has no .aar or .jar in the repositories"
     result.add (m, f)
 
+proc mirrorMaven*(ids: seq[string]; dir: string): int =
+  ## (--maven-mirror, 0.99.4) The libraries `ids` name and all they need -- their POMs, their
+  ## parents', their .aar and .jar files -- copied into `dir`, laid out as a Maven repository
+  ## (`--maven-repo:dir --offline` takes them from there); how many files.
+  mavenUsed.setLen(0)
+  discard resolveMaven(ids)
+  for rel in mavenUsed:
+    createDir((dir / rel).parentDir)
+    copyFile(mavenCache() / rel, dir / rel)
+  mavenUsed.len
+
 proc jarAar(path: string): Aar =
   ## (a plain .jar as a library: only its classes)
   Aar(name: path.extractFilename, jars: @[path])
@@ -2202,6 +2236,8 @@ proc main() =
     javaDirs, manifestFiles: seq[string]
     aarPaths: seq[string]   ## (--aar: Android libraries, or folders of them)
     mavenIds: seq[string]   ## (--maven: group:artifact:version, 0.99.1)
+    mavenMirror = ""        ## (--maven-mirror: the folder they are fetched into, 0.99.4)
+    crashNames = true       ## (--no-crash-names: no table of the functions' names in it, 0.99.4)
     placeholders: seq[(string, string)]   ## (--placeholder:key=value: a library manifest's ${key})
     shrink = false          ## (--shrink: the libraries' classes through R8)
     keepRules: seq[string]  ## (--keep-rules:FILE)
@@ -2210,6 +2246,7 @@ proc main() =
     shareTypes, openTypes, linkSchemes: seq[string]
     pip = false
     tvApp = false
+    gameLoop = false        ## (--game-loop: started by Firebase Test Lab's Game Loop, 0.99.4)
     shots: seq[(string, int)]   ## (--screenshot: the file, the seconds before it)
     iconFg, iconBg, bannerPath = ""
     shortcuts: seq[(string, string)]   ## (label, action)
@@ -2230,6 +2267,7 @@ proc main() =
       of "iconbg": iconBg = val
       of "banner": bannerPath = val
       of "tv": tvApp = true
+      of "gameloop": gameLoop = true
       of "shortcut":
         let eq = val.find('=')
         if eq <= 0 or eq == val.high: die "--shortcut:\"Label=action\" (not " & val & ")"
@@ -2260,6 +2298,9 @@ proc main() =
       of "aar": aarPaths.add val
       of "maven": mavenIds.add val
       of "mavenrepo": mavenRepoArgs.add val
+      of "mavenmirror": mavenMirror = val
+      of "offline": mavenOffline = true
+      of "nocrashnames": crashNames = false
       of "shrink": shrink = true
       of "keeprules": keepRules.add val
       of "placeholder":
@@ -2299,6 +2340,13 @@ proc main() =
         quit 0
       else: die "unknown option --" & key & " (see --help)"
     of cmdEnd: discard
+  if mavenMirror.len > 0:
+    # (--maven-mirror: the libraries fetched into a folder of their own, nothing built)
+    if mavenIds.len == 0: die "--maven-mirror needs the libraries: --maven:G:A:V"
+    let dir = absolutePath(expandTilde(mavenMirror))
+    let n = mirrorMaven(mavenIds, dir)
+    echo "  ", n, " files in ", dir, " -- build with --maven-repo:", dir, " --offline"
+    quit 0
   if src.len == 0: (echo Usage; quit 1)
   if not fileExists(src): die "no such file: " & src
   let base = src.splitFile.name
@@ -2324,6 +2372,7 @@ proc main() =
   var libs: seq[(string, string)]
   var caches: seq[string]
   var symbolsKept = ""            ## (where the libraries with their names went)
+  var symbolTables: seq[(string, string)]  ## (0.99.4: each ABI's functions' names, for the APK)
   for an in abiList:
     var abi: Abi
     var found = false
@@ -2394,6 +2443,14 @@ proc main() =
         die abi.name & ": libmain.so needs " & n & ", which is not part of " &
             "Android; an app cannot load it (on Termux, libraries in $PREFIX " &
             "are not visible to apps)"
+    if strip.len > 0 and crashNames:
+      # (0.99.4: the functions' names, a small table in the APK -- its "stopped" screen names a
+      # crash's frames by itself, nothing to look up on a computer)
+      let e = readElfSymbols(readFile(lib))
+      if e.ok:
+        let t = work / ("symbols-" & abi.name & ".txt")
+        writeFile(t, symbolTable(e))
+        symbolTables.add ("assets/retro-symbols/" & abi.name & ".txt", t)
     if strip.len > 0:
       let keep = outPath.changeFileExt("") & "-symbols" / abi.name
       createDir(keep)
@@ -2503,6 +2560,12 @@ proc main() =
     # (a TV box's home row: the app offered there too, its banner its picture)
     activity.kids[^1].kids.add XNode(name: "category", attrs: @[
       sAttr("name", 0x01010003, "android.intent.category.LEANBACK_LAUNCHER")])
+  if gameLoop:
+    # (Firebase Test Lab's Game Loop: the app started with this action, a file for its results)
+    activity.kids.add XNode(name: "intent-filter", kids: @[
+      XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "com.google.intent.action.TEST_LOOP")]),
+      XNode(name: "category", attrs: @[sAttr("name", 0x01010003, "android.intent.category.DEFAULT")]),
+      XNode(name: "data", attrs: @[sAttr("mimeType", 0x01010026, "application/javascript")])])
   if shortcuts.len > 0:
     activity.kids.add XNode(name: "meta-data", attrs: @[
       sAttr("name", 0x01010003, "android.app.shortcuts"),
@@ -2673,7 +2736,8 @@ proc main() =
       if not dex.startsWith("dex\n"): die dexPath & " is not a dex file"
       dexes.add dex
     if fileExists(d / "manifest.txt"): manifestFiles.add d / "manifest.txt"
-    elif not fileExists(dexPath): die "--java:" & d & " has no classes.dex and no manifest.txt"
+    elif not fileExists(dexPath) and not dirExists(d / "lib"):
+      die "--java:" & d & " has no classes.dex, no manifest.txt and no lib/ (native libraries)"
   for f in manifestFiles:
     let text = try: readFile(f) except IOError: die "cannot read " & f
     let entries = try: parseManifestEntries(text)
@@ -2780,6 +2844,7 @@ proc main() =
     for (path, data) in resFiles: z.addFile(path, data, compress = false)
     for (path, x) in resXml: z.addFile(path, axml(x))
   for (inZip, path) in assets: z.addFile(inZip, readFile(path).toBytes)
+  for (inZip, path) in symbolTables: z.addFile(inZip, readFile(path).toBytes)
   for (inZip, path) in libs: z.addFile(inZip, readFile(path).toBytes, 16384)
 
   # 4. sign

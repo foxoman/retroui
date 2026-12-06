@@ -12,8 +12,10 @@
 ##       --touch       as on a touch screen: finger-sized controls, no hover
 ##       --controls:K  control sizes: touch, desktop or auto
 ##       --watch       built again and started again on every save, in the
-##                     same place (with --window), what `keep` names kept
-##                     (retroui/keep); --live is both
+##                     same place (with --window), where it was -- the kit's
+##                     scrolls, fields and focus, what `keep` names
+##                     (retroui/keep) --, and started again when a file it
+##                     reads changes (a picture, a list); --live is both
 ##       --android     as an APK on the phone adb sees: installed, started,
 ##                     its log followed (with --watch: again on every save)
 ##       other options go to the Nim compiler
@@ -80,9 +82,12 @@ retrokit -- start, check and build Retro Nim UI apps
         --touch       as on a touch screen: finger-sized controls, no hover
         --controls:K  control sizes only: touch, desktop or auto
         --watch       on every save of a .nim file in the app's folder, built
-                      again and started again where the window was, what
-                      `keep` names as it was (retroui/keep); the old one
-                      runs on while the code does not build. Built with
+                      again and started again where the window was, where
+                      it was -- every scroll, what was typed, the focus,
+                      what `keep` names (retroui/keep) --; a file it reads
+                      (a picture, a list, a page) changed: started again;
+                      the old one runs on while the code does not build.
+                      Built with
                       Nim's incremental compiler (a change in seconds;
                       RETRO_IC=0: as before)
         --live        --window and --watch together
@@ -614,10 +619,15 @@ proc fastBuild(app: string; extra: openArray[string]): int =
 
 var watching = false
 
-proc sourcesStamp(dir: string): Hash =
+const AssetExts = [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".json", ".txt", ".md", ".csv",
+                  ".nif", ".ttf", ".otf", ".wav", ".ogg", ".mp3", ".html", ".css", ".js", ".m3u", ".m3u8"]
+  ## (0.99.4: what the app reads as it runs: a change to one starts it again, not built again)
+
+proc sourcesStamp(dir: string; assets = false): Hash =
   ## (the sources in the app's folder and two levels below it, and when each
   ## was written: hidden folders, caches and links to folders -- Termux's
-  ## ~/storage -- left out, so an app in the home folder is cheap to watch)
+  ## ~/storage -- left out, so an app in the home folder is cheap to watch;
+  ## `assets`: the files it reads as it runs instead)
   var h: Hash = 0
   var todo = @[(dir, 0)]
   while todo.len > 0:
@@ -627,7 +637,9 @@ proc sourcesStamp(dir: string): Hash =
       if n.startsWith("."): continue
       case kind
       of pcFile:
-        if n.endsWith(".nim") or n.endsWith(".nims") or n == "nim.cfg":
+        let want = if assets: n.splitFile.ext.toLowerAscii in AssetExts
+                   else: n.endsWith(".nim") or n.endsWith(".nims") or n == "nim.cfg"
+        if want:
           try: h = h !& hash(f) !& hash(getLastModificationTime(f).toUnixFloat)
           except OSError: discard
       of pcDir:
@@ -693,8 +705,9 @@ proc watchRun(app: string; extra: seq[string]): int =
     running = p
 
   var stamp = sourcesStamp(dir)
-  let first = buildOnce()
-  if first.len > 0: start(first)
+  var assetStamp = sourcesStamp(dir, assets = true)
+  var current = buildOnce()
+  if current.len > 0: start(current)
   echo "retrokit: watching ", dir, " -- save to see the change; close the window or Ctrl+C to stop"
   while true:
     sleep(300)
@@ -710,9 +723,18 @@ proc watchRun(app: string; extra: seq[string]): int =
     if now != stamp:
       sleep(150)                                  # (an editor may write in steps)
       stamp = sourcesStamp(dir)
+      assetStamp = sourcesStamp(dir, assets = true)
       let exe = buildOnce()
-      if exe.len > 0: start(exe)
+      if exe.len > 0:
+        current = exe
+        start(exe)
       elif running != nil: echo "retrokit: the window keeps the code before; fix it and save"
+    elif current.len > 0 and sourcesStamp(dir, assets = true) != assetStamp:
+      # (0.99.4: a picture, a list, a page the app reads: started again as it is, where it was)
+      sleep(150)
+      assetStamp = sourcesStamp(dir, assets = true)
+      echo "retrokit: a file it reads changed: started again"
+      start(current)
 
 # ---- run --android: built as an APK, put on the phone, started, its log followed ---------------
 

@@ -40,7 +40,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   tools/gendesigner.py` (never by hand): run it after adding or changing a
   control or an example of the guide. A module whose calls change the app's
   own window or ask the system (`retroui/floating`, `retroui/system`) goes in
-  its `STD` table: its examples import it, the designer never calls it. It stands on public parts of the kit
+  its `STD` table: its examples import it, the designer never calls it. A module of controls that
+  `import retroui` does not bring (`retroui/shelves`, `retroui/richedit`) goes in its `EXTRA`
+  list, or its examples fail in `tests/test_designer.nim`. It stands on public parts of the kit
   (`windowBox`, `inert`, `showMenu`/`hideMenu`, `ui.measuring`/`notePlaced`,
   `peekId`); keep them generic -- they are for any preview, not the
   designer's alone. It is purely a designer: it never runs or compiles the
@@ -672,6 +674,64 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   app's thread, where the context is current: `updateTexImage` must be called there -- and the
   kit draws it into a texture of its own for `gpuShowTexture`. Its own little program is
   compiled there (GLSL ES 1.00, the extension's line first). Built, not yet run on a device.
+  (0.99.4) `videoSurface(key, r)` is the same texture with no player of the kit's: `RetroMedia`'s
+  `texOpen` with an empty path makes the SurfaceTexture alone, `RetroMedia.surface(key)` hands its
+  Surface to another's player, `onSurface(key, runnable)` is run each time it is made (first,
+  and with a new context: `texAttach`), `surfaceSize` says its pictures' size. macOS and iOS:
+  `drawPlayerVideo` wraps any AVPlayer (`mediaav.wrapPlayer`: the item retained while the output
+  is on it, an output moved to a new item) and draws its BGRA pictures as a bitmap.
+- Presses said (0.99.4, `core.nim`): `recordHit` runs `coverCheck` in a debug build -- a control
+  wholly over controls asked before it in its layer, not its parts (`partOf`: half its size or
+  less, mostly inside, its middle inside, in its container or deeper -- the press search walks
+  them innermost first) and not in another window, dialog or sheet (`surfaceOf`: `nkWindow`,
+  `nkDialog`, `nkSheet`) -- and `coverReport` says it at the frame's end once a site (`callSite`:
+  the first line outside the kit and Nim's library, the kit's line beside it). Not said with
+  `whole`, in `covering(...)` (`coverMeant`), or for one put on top again (`hitOnTop`). A
+  warning from a kit control is the kit's bug: make the part a part, ask the whole with
+  `whole = true`, or cover in `covering`. `takePress()` asked from outside the kit is said once
+  (`oldPressAsked`: the frame above `takePress` in the stack). `lastPress` (the press search in
+  `frameSetup`) and `showPresses` (`inspect.nim`'s `drawPresses`, on `LayerTip`).
+- A test's run (0.99.4): `setTestMode`/`RETRO_TEST` -- `startApp` takes no kept frame, place or
+  window size and does not grow the window by the scale; `restoreAppearance` brings nothing
+  back. `kioskScreen()` (the screen driver, `-d:kiosk`): a kept `look.size` never applied.
+- Scrolling (0.99.4, `core.nim`): `scrollFeel` (`platformScrollFeel`: its `flingTau` in
+  `scrollTick`, its `overscroll`, `pullResist` and `springMs` in `widgets.pullStep`), and
+  `scrollSnap` -- `panAxis` asks `snapGoal` as a finger lets go and glides there (`dur`:
+  `snapMs`). A scroller of the kit's that should rest on items asks `scrollSnap` each frame
+  before `scrollPan` (`posterShelf(snap = true)`, `heroBanner` with `paging`). The `grid`'s rows
+  are a scrolled view (`noteScrolled` over its body less the frame's shadow column).
+- The kit's own state across `retrokit run --live` (0.99.4, `keep.nim`, imported by `retroui`
+  for its start alone): `widgetStates` saved as "retroui.kit" with the focus, put back in the
+  first `beginFrameHooks`. A widget's memory that must come back keeps it in `WState`'s fields
+  (scroll, caret, `aux`, `buf`), not in a table of the module's own.
+- The stream's player (0.99.4, `packages/retro_exoplayer`): `ExoGlue.java` (open's arguments in
+  order: key, url, autoplay, headers as "Name: value" lines, light, the sound's and the
+  subtitles' languages, under, texture, hidden, cues), the FFmpeg extension's Java in
+  `src/android/ffmpeg/` kept by name for Media3's renderers, everything else shrunk and moved
+  under `org.retro.exoplayer.lib` by R8 in `build-dex.sh` -- Media3, ExifInterface and Guava from
+  `GUAVA_JAR` where Maven Central is out of reach. `test_glue.nim` checks the dex has HLS, DASH,
+  the FFmpeg classes and the kit's `RetroMedia`. The kit's side on macOS and iOS: `mediaav`'s
+  `openStream` (an AVURLAsset with `AVURLAssetHTTPHeaderFieldsKey`), `mediaTracks` and
+  `chooseTrack` (the item's media selection groups, asked once it is ready), `cueText` (an
+  AVPlayerItemLegibleOutput whose delegate, `RetroCueDelegate`, writes into a shared table on its
+  own queue -- no Nim strings made on that thread).
+- Notifications' buttons in place (0.99.4): `RetroActivity.placeActions` registers a receiver
+  (not exported) for `<package>.RETRO_NOTIFY_ACTION`; `addNotifyActions(..., inPlace)` makes
+  broadcast PendingIntents to it; it checks the app's action key, queues the action and calls
+  `nativeWake` (registered in `android_glue.c`, which wakes the looper).
+- A crash's frames named on the device (0.99.4): `retroapk` writes `symbolTable(readElfSymbols(
+  lib))` as `assets/retro-symbols/<abi>.txt` before stripping; `desktop.namedFrames` finds the APK
+  in `/proc/self/maps`, reads the table with `zipEntries`/`readEntry` and `symbolizeWith`s the
+  fault log before the "stopped" screen shows it.
+- Real devices (0.99.4): `devices.yml`'s `devicecheck` job builds the device check with
+  `retroapk --game-loop` (an intent filter for `com.google.intent.action.TEST_LOOP`;
+  `RetroActivity.gameLoop` sets `RETRO_TEST_LOOP` and `RETRO_TEST_LOOP_FD`), runs scenarios 1 and
+  2 in Firebase Test Lab, and `tools/ftlresults.py` reads `results_scenario_N.json` back.
+- The GPU's main shader in 16-bit floats (0.99.4, `gfxgpu.compileAs(..., half = true)`): the
+  fragment shader's default precision mediump, its places (`vUv`, `vPos`) highp; desktop GLSL
+  1.10 gets `highp`, `mediump`, `lowp` defined to nothing. A change to a shader's source changes
+  its hash: dump what Vulkan lacks (`RETRO_VKGL_DUMP=tools/vulkan/gl` with `test_vkgl`), remove the
+  old file and run `tools/vulkan/build_glspv.py`.
 - The drivers without a library under them: `drivers/wayland_driver.nim`
   (Wayland's protocol in `wlwire.nim`, shared memory in `pixbuf.nim`,
   fonts through `ftfonts.nim`, keys through `xkbload.nim`; cursors and key
@@ -1604,6 +1664,17 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **No dependencies to install:** link only what every system has
   (libc; Windows' system DLLs); load anything else at run time and work
   without it.
+- **A RETRO_ setting has its code's way** (0.99.4): a new one comes with a proc or a documented
+  variable that does the same from the app's code, named beside it in BUILDING.md's table of
+  every `RETRO_` setting.
+- **A changed rule is said** (0.99.4): what changes how an existing app behaves is said where it
+  shows -- a deprecated proc, a line on stderr in a debug build with the app's line in it (as
+  `pressWarnings`, `oldPressAsked`, the scroll feel's note), or the inspector's overlay -- and in
+  the changelog's "What changed for app code".
+- **The kit's controls cover no one's presses** (0.99.4): across the tests a debug build says no
+  cover from the kit's own files (`pressWarnings`): a part is a part (asked before, or `whole`
+  after it), a container's own over its content is said again (`hitOnTop`), a meant cover is in
+  `covering`.
 - **Credits:** the About boxes credit only Sultan Al Isaiee
   (`RetroCredit`). Commits are authored by him; an AI that helped is
   named in a `Co-Authored-By:` line, and that is all: no link to the

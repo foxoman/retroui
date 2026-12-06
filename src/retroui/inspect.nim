@@ -32,6 +32,7 @@ var
   recent: seq[MonoTime]                # the frames of the last second
   profByUs = false                     # the profiler on because the panel is shown
   timesShown = false                   # the frames' times shown (`showFrameTimes`)
+  pressesShown = false                 # the last press shown (`showPresses`)
 
 proc profileFollows() =
   ## (the frame profiler on while the panel is shown -- off again when it is hidden, unless the
@@ -153,6 +154,40 @@ proc drawFrameTimes() =
   popClip()
   popLayer()
 
+# ---- the last press over the app (0.99.4: RETRO_PRESSES=1, `showPresses`) -----------------------
+
+proc showPresses*(on = true) =
+  ## (0.99.4) Over the app, the control that took the last press: its place framed in red, a dot
+  ## where the press went down, and a line saying what it was -- the line of yours that asked it
+  ## (a debug build), or its id -- and how many others that take presses were under it there
+  ## (each of them lost it: the one drawn last takes the press). `RETRO_PRESSES=1` shows it from
+  ## the start (Android: `--es RETRO_PRESSES 1`). See `lastPress` and `pressWarnings`.
+  pressesShown = on
+  ui.redraw = true
+
+proc pressesAreShown*(): bool = pressesShown
+  ## The last press is shown (`showPresses`).
+
+proc drawPresses() =
+  if lastPress.frame == 0: return
+  let red = Color(r: 230, g: 40, b: 40, a: 255)
+  pushLayer(LayerTip)
+  pushClip(rect(0, 0, ui.w, ui.h))
+  let r = lastPress.r
+  box(r, red, 2)
+  fill(rect(lastPress.at.x - 3, lastPress.at.y - 3, 7, 7), red)
+  let what = (if lastPress.site.len > 0: lastPress.site
+              elif lastPress.id == 0: "one of your own (takePressIn)"
+              else: "control " & toHex(uint32(lastPress.id))) &
+             (if lastPress.under > 0: " -- over " & $lastPress.under & " more" else: "")
+  let w = textWidth(what) + 12
+  let y = if r.y >= FontH + 10: r.y - FontH - 8 else: min(ui.h - FontH - 8, r.y + r.h + 2)
+  let box = rect(clamp(r.x, 0, max(0, ui.w - w)), y, w, FontH + 6)
+  fill(box, Color(r: 16, g: 16, b: 16, a: 220))
+  text(box.x + 6, box.y + 3, what, Color(r: 255, g: 255, b: 255, a: 255))
+  popClip()
+  popLayer()
+
 proc inspectBegin() =
   if inspectorKey and ui.key == KeyF12 and not ui.keyUsed:
     ui.keyUsed = true
@@ -167,6 +202,7 @@ proc inspectBegin() =
   if frameTimesOn: frameStart = getMonoTime()
 
 proc inspectDraw() =
+  if pressesShown: drawPresses()
   if not inspectorOn and not timesShown: return
   let now = getMonoTime()
   frameMs = float((now - frameStart).inMicroseconds) / 1000
@@ -307,6 +343,7 @@ block:
   inspectorKey = not defined(release) or v.len > 0
   if v == "1": showInspector(true)
   if getEnv("RETRO_FPS") == "1": showFrameTimes(true)
+  if getEnv("RETRO_PRESSES") == "1": showPresses(true)
 
 proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole] = {};
                nth = 0): int =

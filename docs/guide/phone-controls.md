@@ -2358,13 +2358,15 @@ discard logoShelf([ShelfItem(title: "News"),
 ```nim
 proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key: string;
                   shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3;
-                  wantPicture: proc (i: int) = nil): ShelfHit
+                  wantPicture: proc (i: int) = nil; snap = false): ShelfHit
 ```
 
 A shelf of `count` pictures under `title` ("": no heading), slid sideways by a finger, the
 wheel or the keys; `item(i)` asked only for those on the screen, `wantPicture(i)` for the
 `ahead` past them -- their pictures fetched before they are slid to. `numbered`: each with
 its place before it, large (the ten best). `width`: a picture's width (0: the shape's own).
+`snap` (0.99.4): let go, it comes to rest with a picture at its start (`scrollSnap`). A
+remote's or the keys' focus glides along it, the one focused a little larger (0.99.4).
 
 ```nim
 proc posterShelf*(title: string; items: openArray[ShelfItem]; key: string; shape = ssPoster;
@@ -2407,6 +2409,112 @@ proc bigNumeral*(r: Rect; n: int)
 
 A place among the ten best: its numeral large and hollow -- an outline, the page's color in
 it -- at the foot of `r`, as the film services draw them.
+
+## heroBanner
+
+A banner of titles across the page, as a film service's home opens (0.99.4, `retroui/shelves`): one title at a time -- its picture filling it, darker toward its foot under its name, a line and its key --, swiped sideways one title a swipe, on to the next by itself every `everyMs` while nobody touches it, dots under it saying which. The left and right keys with the focus on it go along (a TV's remote); a tap or Enter is `hit`, its key `action`. A picture by its file or web address (`src`) is fetched, decoded at its size and kept by the kit.
+
+| Gloss | Glass |
+|---|---|
+| ![heroBanner: Gloss](../controls/herobanner-gloss.png) | ![heroBanner: Glass](../controls/herobanner-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![heroBanner: Gloss, dark](../controls/herobanner-gloss-dark.png) | ![heroBanner: Harmony](../controls/herobanner-harmony.png) |
+
+```nim
+let heroPics = @[samplePicture(380, 210, 1), samplePicture(380, 210, 2)]
+
+let b = heroBanner(3, proc (i: int): HeroItem =
+  HeroItem(title: ["Harbour", "The Dunes", "Night Train"][i],
+           subtitle: "2026 · Drama · 1 h 52 min", picture: (
+    if i < 2:
+      heroPics[i]
+    else:
+      nil
+  ), action: "Play"), "home", height = dp(210))
+if b.action >= 0:
+  toast("Playing " & ["Harbour", "The Dunes", "Night Train"][b.action])
+```
+
+**API**
+
+```nim
+proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height = 0;
+                 everyMs = 7000): HeroHit
+```
+
+A banner across the page, one title at a time -- its picture filling it, darker toward its
+foot under its name, a line and its key --, swiped sideways one title a swipe (`scrollSnap`
+paging), going on to the next by itself every `everyMs` while nobody touches it (0: never),
+dots under it saying which. The left and right keys with the focus on it go along (a TV's
+remote), Enter or a tap is `hit`. `height` 0: nine sixteenths of its width, at most two
+fifths of the window. `item(i)` asked only for the titles in view.
+
+## titleCard
+
+A title's card where it is laid out -- inside a `bottomSheet`, as the film services show one when a poster is tapped (0.99.4): its picture across the top, its name, a line of what it is, a few lines of what it is about, and its keys in a row, the first the main one (Enter's). It gives the key pressed.
+
+| Gloss | Glass |
+|---|---|
+| ![titleCard: Gloss](../controls/titlecard-gloss.png) | ![titleCard: Glass](../controls/titlecard-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![titleCard: Gloss, dark](../controls/titlecard-gloss-dark.png) | ![titleCard: Harmony](../controls/titlecard-harmony.png) |
+
+```nim
+let cardPic = samplePicture(320, 180, 2)
+
+discard titleCard(TitleCard(title: "The Dunes",
+                            meta: "2026 · 2 h 4 min · 13+", picture: cardPic, plot: "Two sisters cross the sands to find the well their father spoke of, " &
+    "and the town that grew round it while they were away.",
+                            actions: @["Play", "My List"]))
+```
+
+**API**
+
+```nim
+proc titleCard*(c: TitleCard; plotLines = 4): int
+```
+
+A title's card where it is laid out -- inside a `bottomSheet` (retroui/mobile) as the film
+services show one when a poster is tapped: its picture across the top, its name, a line of
+what it is, `plotLines` of what it is about, and its keys in a row (the first the main one,
+Enter's). The key pressed (its place in `actions`; -1 none).
+
+## waitFor
+
+Something asked for and not here yet -- a page's list, a guide, a search (0.99.4): pale lines a light passes along where it will be; past `timeoutMs` the words that it is taking long, and Try Again, whose press is `wsRetry` (ask for it again). Nothing once it is `ready`.
+
+| Gloss | Glass |
+|---|---|
+| ![waitFor: Gloss](../controls/waitfor-gloss.png) | ![waitFor: Glass](../controls/waitfor-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![waitFor: Gloss, dark](../controls/waitfor-gloss-dark.png) | ![waitFor: Harmony](../controls/waitfor-harmony.png) |
+
+```nim
+var guideReady = false
+
+case waitFor("guide", guideReady, timeoutMs = 15000, what = "The guide")
+of wsRetry:
+  guideReady = false
+else:
+  discard
+```
+
+**API**
+
+```nim
+proc waitFor*(key: string; ready: bool; timeoutMs = 15_000; lines = 3; what = ""): WaitState
+```
+
+(0.99.4) Something asked for and not here yet -- a page's list, a guide, a search --: while
+it is not `ready`, `lines` pale lines a light passes along where it will be; past
+`timeoutMs` the words that it is taking long ("`what` is taking long", "It is taking long")
+and Try Again, whose press is `wsRetry` (the wait begun again). `key` names the wait.
 
 ## backdropHeader
 

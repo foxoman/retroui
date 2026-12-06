@@ -1,5 +1,127 @@
 # Changes
 
+## 0.99.4
+
+What Ramsa TV still carried, in the kit: a stream's player of its own, video as a picture for any
+player, scrolling as each system scrolls, pictures by their address, a film service's banner and
+cards; a debug build that says where a control covers another's presses, a test's run with
+nothing kept brought back, a crash screen that names its frames, and CI on real devices.
+
+- **Vulkan, as a Mali tablet showed it** (A1, A2): a texture written twice with other drawing
+  between had its second copy recorded inside a render pass, which Vulkan does not allow -- Mali
+  drew letters with pieces missing and checker blocks at cards' corners as a page scrolled. Every
+  copy is now recorded outside one (`tests/test_vkupload.nim`, and CI runs the Vulkan tests under
+  Vulkan's validation layer: a call it does not allow fails the build). The system's bars on
+  Android take the frame's colors with Vulkan too, as with OpenGL and the CPU (they stayed white).
+  Vulkan stays opt-in (`drawWithVulkan()`, `RETRO_GPU_API=vulkan`) until it has run on Mali and
+  Adreno devices (A3).
+- **Presses said where they go** (A4): a debug build says on stderr, once and with the line of
+  yours, a control asked over controls asked before it in its layer -- each wholly inside it, so
+  it takes their presses (`pressWarnings`). `showPresses()` (or `RETRO_PRESSES=1`) draws the
+  control that took the last press, where it was asked and how many others were under it
+  (`lastPress`). A control asked before a bigger one it lies in -- half its size or less, its
+  middle inside -- is that one's part and keeps its presses, in whatever order the two were asked;
+  a cover meant to cover (a tap over a video's picture, a scrim) is asked in `covering(...)`; a
+  window, a dialog or a sheet over another's controls covers them as meant (a window in the
+  window is a node of its own, `nkWindow`). The kit's own controls, checked across the tests, say
+  nothing.
+- **A test's run** (A5, C4): `setTestMode()` or `RETRO_TEST=1` -- the window exactly as
+  `RETRO_SIZE` asks, the controls exactly at `RETRO_SCALE`, nothing the user kept (a size, colors,
+  a look, the window's place) brought back. A kiosk (`kioskScreen()`: the screen driver, or
+  `-d:kiosk`) never takes a kept size either.
+- **A stream's player** (B1, `retro_exoplayer` 0.2's `streamView`): the picture alone in a place,
+  for a TV's or a film's player that draws its own keys on it -- HLS, DASH, MPEG-TS; each request
+  with the stream's own headers (User-Agent, Referer); a short start and a broken stream tried
+  again three times, at the live edge when it fell behind; the sound's and the subtitles' tracks
+  named by their language (`streamChoose`, `streamTextOff`, the languages asked for first), the
+  subtitles' words drawn on the picture or told; a player opened ahead and held
+  (`streamPreload`); FFmpeg's sound decoders after the device's own where the app brings
+  `libffmpegJNI.so` (`ffmpeg/build-ffmpeg.sh`); its picture over the app's drawing, under it, or
+  drawn by the kit from the GPU (`texture`). Media3 1.11.1 with its HLS and DASH, in the package's
+  own dex: nothing to set up. Elsewhere it is the kit's `videoView`, which takes `headers` now,
+  `preloadVideo`, `videoTracks`, `chooseVideoTrack`, `videoTextOff` and `videoCue` -- on macOS and
+  iOS from AVFoundation (an Android `videoView` takes the headers too). Picture in picture: the
+  kit's own (`setAutoPip`, `pictureInPicture`).
+- **Video as a picture for any player** (B2): `videoSurface(key, r)` on Android is the kit's
+  texture with a Surface any player draws into -- a package's ExoPlayer, MediaCodec -- taken in
+  Java with `org.retro.RetroMedia.surface(key)`, its pictures drawn by the kit as its own
+  (rounded, under glass, under the menus); on macOS and iOS `drawPlayerVideo(key, player, r)`
+  draws any AVPlayer's pictures, on the CPU or the GPU.
+- **Scrolling as each system scrolls** (B3): one standard for every scroller of the kit's and the
+  app's (`scrollFeel`, `platformScrollFeel`, `RETRO_SCROLL`): a flick slows as iOS's (and
+  macOS's) does or as Android's; a pull past an end bounces on iOS and macOS, gives a little and
+  comes back quickly on Android, and does nothing on a desktop's touch screen (a pull to refresh
+  still pulls). `scrollSnap(id, stops)` or `scrollSnap(id, every)` brings a let-go scroller to
+  rest on a stop -- the nearest to where its flick was going, or with `paging` the next one, one
+  at a time. A debug build says once where a pull past an end no longer bounces.
+- **Pictures by their address, anywhere** (B4): `retroui/picture`'s pipeline -- downloaded once
+  into the cache folder, decoded on the workers at the size shown, kept within `pictureBudget`,
+  its place shimmering until it comes -- for drawing of the app's own: `pictureBitmap(src, w, h)`,
+  `pictureAt(r, src)`, `pictureFailed`; a shelf's poster by its address (`ShelfItem.src`).
+- **A film service's pieces** (B5, `retroui/shelves`): `heroBanner` -- titles across the page
+  swiped one at a time, on to the next by themselves, dots under them, a remote's keys along
+  them; `titleCard` -- a title's card for a bottom sheet, its picture, its words and its keys;
+  `waitFor` -- the pale lines of what is coming, then that it is taking long, and Try Again. A
+  poster shelf glides to the poster the keys bring, the focused one a little larger (a TV's
+  remote), and with `snap` comes to rest on a poster. The designer's Widget Box has the shelves
+  now (`retroui/shelves` was not in it).
+- **Maven with no network** (B6): `retroapk --maven-mirror:DIR --maven:...` fetches the libraries
+  and all they need once into a folder laid out as a Maven repository; `--maven-repo:DIR
+  --offline` builds from it, nothing asked of the network.
+- **A notification's buttons in place** (B7): `notify(..., actions, inPlace = true)` -- a
+  download's Pause and Cancel -- leaves the app where it is; what was pressed comes to
+  `notificationActions` while it runs (it is woken for it), the notification stays.
+- **Real devices in CI** (B8, `.github/workflows/devices.yml`): the device check as a Game Loop
+  test in Firebase Test Lab on a phone, a tablet and a TV box -- OpenGL ES and Vulkan each
+  (`retroapk --game-loop`); its PASS, FAIL and INFO lines brought back into the job's log, a
+  FAIL, a crash or no lines failing it. Needs `FIREBASE_SA_KEY` and `FIREBASE_PROJECT`
+  (BUILDING.md).
+- **A crash screen that names its frames** (B9): an APK carries a small table of its functions'
+  names (`retroapk`; `--no-crash-names` leaves it out), and the "stopped" screen puts each
+  frame's function beside it -- nothing to look up on a computer.
+- **Saved, seen where it was** (B10): `retrokit run --live` brings the app back after a save with
+  the kit's own state as it was -- every scroll, a field's caret and what was being typed, the
+  tabs, the focus -- with nothing named by the app (`keep` for its own values), and starts it
+  again when a file it reads changes (a picture, a list).
+- **The old forms said** (C1): `hover(r) and takePress()` asked by an app's own code is said once
+  in a debug build (`takePressIn(r)`); `RETRO_WINDOW_SURFACE=1` is said deprecated (it goes in 1.0).
+- **Every switch in code** (C2): the code's way to each `RETRO_` setting an app would want --
+  `setTouchScreen`, `showStats`, `setPhoneCaption`, `forceAccessTree`, `pretendSystemDark`,
+  `spellCheckOff`, `secretsFolder` beside the ones there were -- in BUILDING.md's table.
+- **Faster, measured against GPUI Fast** (its gpui_perf scenes in `tools/bench.nim`: `sidebar`,
+  `table`, `messages`, `quotes`): a data table scrolled has its rows' pixels moved and only the
+  strip that came into view drawn, as a panel's (`grid`); the GPU's main shader works out its
+  colors in 16-bit floats where the GPU has them -- twice the work a cycle on Apple's GPUs (as
+  dougallj/applegpu documents them), Mali and Adreno --, the places it reads in 32. The numbers
+  are in docs/benchmarks.md.
+- **Fixes**: the tests' harness drew a frame after the app had ended (a test could see controls
+  twice); `retroapk --java:DIR` takes a folder of native libraries alone.
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| a control asked after a smaller one lying in it took the smaller one's presses | the smaller one keeps them | a part asked before its container is its part, whatever the order |
+| a tap meant to cover a picture's own control | `covering(interact(...))` | covered as meant: nothing said |
+| `if hover(r) and takePress():` | `if takePressIn(r):` | said once in a debug build (deprecated) |
+| a pull past a panel's end bounced on every touch screen | as the system: bounces on iOS and macOS, gives a little on Android, none on a desktop | `scrollFeel = platformScrollFeel("ios")` (or `RETRO_SCROLL=ios`) for the bounce everywhere |
+| a test's window grown by `RETRO_SCALE`, the user's kept size brought back | `setTestMode()` / `RETRO_TEST=1`: exact, nothing kept | tests that see the same thing on every machine |
+| `notify(...)` | `notify(..., inPlace = true)` (optional) | buttons that leave the app where it is |
+| `videoView(...)` | `videoView(..., headers = [...])` (optional) | a stream's own headers |
+| `posterShelf(...)` | `posterShelf(..., snap = true)` (optional) | at rest on a poster |
+| `RETRO_WINDOW_SURFACE=1` | deprecated, said | goes in 1.0 |
+| (new) | `pressWarnings`, `pressWarningsSaid`, `lastPress`, `covering`, `showPresses`, `pressesAreShown`, `nkWindow`, `setTestMode`, `testMode`, `kioskScreen`, `scrollFeel`, `ScrollFeel`, `Overscroll`, `platformScrollFeel`, `scrollSnap`, `pictureBitmap`, `pictureAt`, `pictureFailed`, `ShelfItem.src`, `heroBanner`, `HeroItem`, `HeroHit`, `titleCard`, `TitleCard`, `waitFor`, `WaitState`, `videoSurface`, `drawPlayerVideo`, `closePlayerVideo`, `preloadVideo`, `videoTracks`, `VideoTrack`, `chooseVideoTrack`, `videoTextOff`, `videoCue`, `widgetStates`, `setTouchScreen`, `showStats`, `setPhoneCaption`, `forceAccessTree`, `pretendSystemDark`, `spellCheckOff`, `secretsFolder`, `symbolTable`, `readSymbolTable`, `symbolizeWith`; `retro_exoplayer`'s `streamView`, `streamPreload`, `streamPlay`, `streamSeek`, `streamSpeed`, `streamVolume`, `streamChoose`, `streamTextOff`, `streamClose`, `StreamEvent`, `StreamTrack`, `StreamShape`; `retroapk --game-loop`, `--maven-mirror`, `--offline`, `--no-crash-names`; `RETRO_TEST`, `RETRO_PRESSES`, `RETRO_SCROLL` | |
+
+What Ramsa TV can take out: its own ExoPlayer and its FFmpeg extension's Java (`streamView`, its
+`libffmpegJNI.so` given with `--java:`), its poster and logo pipeline (`pictureBitmap`), the
+system bars' colors said by hand under Vulkan, its own banner's paging (`heroBanner`), the
+shimmer of what is coming (`waitFor`), and the patch to the kit for Vulkan's uploads.
+
+Built for their systems by the workflows and not run there by me: the stream's player on a phone
+(its Java compiled and shrunk here, against Media3 1.11.1), AVFoundation's headers, tracks and
+subtitles on macOS and iOS, the Game Loop test in Firebase Test Lab (it needs the key), the
+notification's buttons in place, the crash screen's names on a phone.
+
 ## 0.99.3
 
 The GPU first on every system that has one, the CPU as able as before; a frame tree under the

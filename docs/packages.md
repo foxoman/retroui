@@ -14,7 +14,7 @@ Two packages come with the kit, in `packages/`:
 | | What | Made of |
 |---|---|---|
 | [retro_gauges](../packages/retro_gauges) | `dial`: a dial gauge -- a speed, a level, a load -- in Retro Designer too | Nim only |
-| [retro_exoplayer](../packages/retro_exoplayer) | `exoView`: Media3's ExoPlayer on Android (HLS, DASH, MP4, WebM...), the kit's `videoView` elsewhere | Nim, and Java with ExoPlayer in it |
+| [retro_exoplayer](../packages/retro_exoplayer) | `exoView`: Media3's ExoPlayer on Android (HLS, DASH, MP4, WebM...), the kit's `videoView` elsewhere; 0.2: `streamView`, a stream's player for a TV's (headers, retries, tracks, subtitles' words, preload, FFmpeg's sound decoders, its picture under the drawing or from the GPU) | Nim, and Java with ExoPlayer in it |
 
 ## Using one
 

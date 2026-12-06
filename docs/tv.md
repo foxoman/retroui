@@ -44,10 +44,18 @@ no small buttons, no menus on a long press alone.
 ## The pieces a TV app is made of
 
 - Shelves of posters: `posterShelf`, `posterRow`, `logoShelf` (retroui/shelves) -- only what shows
-  is asked for, the pictures of the next ones fetched before they are slid to.
+  is asked for, the pictures of the next ones fetched before they are slid to; the remote's
+  focus glides along a shelf and the focused poster is a little larger (0.99.4). A poster by its
+  web address: `ShelfItem.src` (fetched, decoded at its size, kept: `retroui/picture`).
+- A banner of titles at the top of Home: `heroBanner` (0.99.4) -- one at a time, on to the next
+  by itself, the remote's left and right along it; a title's card: `titleCard` in a
+  `bottomSheet`; what is coming, and that it is taking long: `waitFor`.
 - A film's page: `backdropHeader`, and `sharedRect` for the poster that moves to it.
 - The player: `videoView(url, under = true)` with your own controls drawn on the picture;
-  `setAutoPip(true, 16, 9)` while it plays (Android TV boxes with picture in picture).
+  `setAutoPip(true, 16, 9)` while it plays (Android TV boxes with picture in picture). A
+  channel's stream: `retro_exoplayer`'s `streamView` (0.99.4) -- HLS, DASH and MPEG-TS, the
+  channel's own headers, a broken stream tried again, the sound's and the subtitles' tracks, the
+  next channel opened ahead (`streamPreload`), FFmpeg's sound decoders for AC-3 and DTS.
 - Pictures in half the memory: `decodeJpeg(data, scale = 2, format = bfRgb565)`; a TV box has
   less memory than a phone.
 - Long lists from the network: `httpRequest(onChunk = ...)` with `lineChunks`, `m3uEntries` and

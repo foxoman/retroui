@@ -580,7 +580,7 @@ proc androidAllowed(nm: JObject): bool =
 var aQuiet = false   # (the quiet channel made: progress, silent)
 
 proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArray[string] = [];
-                   progress = -1.0; ongoing = false; silent = false): bool =
+                   progress = -1.0; ongoing = false; silent = false; inPlace = false): bool =
   let nm = javaActivityObj("getSystemService", "notification")
   if nm.isNil: return false
   if not androidAllowed(nm):
@@ -646,7 +646,7 @@ proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArra
   # its buttons: each opens the app with what was pressed (`notificationActions`)
   if actions.len > 0:
     discard javaStatic("org.retro.RetroActivity", "addNotifyActions", jactivity(), b, tag,
-                       actions.join("\x01"))
+                       actions.join("\x01"), inPlace)
   let n = javaCallObj(b, "build")
   if n.isNil: result = false
   else:
@@ -822,7 +822,7 @@ proc notifyAvailable*(): bool =
 
 proc notify*(title, body: string; app = ""; icon = ""; tag = "";
              actions: openArray[string] = []; progress = -1.0; ongoing = false;
-             silent = false): bool {.discardable.} =
+             silent = false; inPlace = false): bool {.discardable.} =
   ## A notification of the system (the bubble or banner outside the window):
   ## `title` ("New mail"), `body` (who and what), `app` (the app's name,
   ## where the system shows one), `icon` (a picture file: PNG on Android
@@ -841,6 +841,10 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## elsewhere the notification is shown without them. 0.99.1: Windows shows the progress on the
   ## app's taskbar button and macOS on its Dock icon ("42%"), the bubble shown once, not again
   ## at each step; a call without `progress` (or `clearNotification`) takes it away.
+  ##
+  ## `inPlace` (0.99.4, Android): its buttons leave the app where it is -- a download's Pause and
+  ## Cancel in the background --: what was pressed comes to `notificationActions` while the app
+  ## runs (it is woken for it), the notification stays (the app changes or takes it away).
   let t = cleanText(title, MaxTitle)
   let b = cleanText(body, MaxBody)
   if t.len == 0 and b.len == 0: return false
@@ -850,7 +854,7 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
       if progressOutside(tag, progress): return true
     when androidApp:
       if javaAvailable():
-        try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent)
+        try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent, inPlace)
         except CatchableError: return false
     when defined(windows):
       if not windowsRoute() or stateNow() == 2: return false

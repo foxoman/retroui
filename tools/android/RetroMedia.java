@@ -987,14 +987,44 @@ public class RetroMedia {
   // any picture of its own (under glass, rounded, scaled).
 
   static final class TexVideo {
-    MediaPlayer p;
+    MediaPlayer p;                     // (null: a Surface for a player of another's, 0.99.4)
     android.graphics.SurfaceTexture st;
     android.view.Surface surface;
+    Runnable made;                     // (that player's: told when the Surface is made again)
     volatile boolean fresh, prepared, ended;
     volatile int w, h;
     volatile String error = "";
   }
   static final HashMap<String, TexVideo> texVideos = new HashMap<String, TexVideo>();
+  static final HashMap<String, Runnable> surfaceWatch = new HashMap<String, Runnable>();
+
+  /** 0.99.4 (retroui/videotexture `videoSurface`): the Surface of the kit's texture `key` that any
+   *  player draws its pictures into -- a package's ExoPlayer (setVideoSurface), MediaCodec --,
+   *  which the kit draws as its own picture; null until the app has drawn it once. Any thread. */
+  public static android.view.Surface surface(String key) {
+    synchronized (texVideos) {
+      TexVideo t = texVideos.get(key);
+      return t == null ? null : t.surface;
+    }
+  }
+
+  /** `r` run (on the app's thread) each time the Surface of `key` is made -- first, and again
+   *  with a new GPU context: give it to the player again then (null: no more). */
+  public static void onSurface(String key, Runnable r) {
+    synchronized (texVideos) {
+      if (r == null) surfaceWatch.remove(key); else surfaceWatch.put(key, r);
+      TexVideo t = texVideos.get(key);
+      if (t != null) t.made = r;
+    }
+  }
+
+  /** The size of the pictures the player draws into the Surface of `key` (its video's). */
+  public static void surfaceSize(String key, int w, int h) {
+    synchronized (texVideos) {
+      TexVideo t = texVideos.get(key);
+      if (t != null) { t.w = w; t.h = h; }
+    }
+  }
 
   static void texSurface(TexVideo t, int tex) {
     // (a SurfaceTexture on texture `tex` of the context current here, the player's pictures into it)
@@ -1010,6 +1040,7 @@ public class RetroMedia {
     t.st = st;
     t.surface = s;
     t.fresh = true;
+    if (t.made != null) t.made.run();
   }
 
   static void texClose(String key) {
@@ -1028,6 +1059,16 @@ public class RetroMedia {
       texClose(key);
       final TexVideo t = new TexVideo();
       final boolean auto = args.length > 3 && args[3].equals("1");
+      if (args[1].length() == 0) {
+        // (0.99.4: no path -- the Surface alone, for a player of another's)
+        synchronized (texVideos) {
+          t.made = surfaceWatch.get(key);
+          texVideos.put(key, t);
+        }
+        t.prepared = true;
+        texSurface(t, Integer.parseInt(args[2]));
+        return "1";
+      }
       texSurface(t, Integer.parseInt(args[2]));
       MediaPlayer p = new MediaPlayer();
       t.p = p;
@@ -1083,7 +1124,7 @@ public class RetroMedia {
       } catch (Throwable e) { }
       return (playing ? "1" : "0") + "\t" + pos + "\t" + dur + "\t" + (t.ended ? "1" : "0") + "\t" + t.error;
     }
-    if (!t.prepared) return "0";
+    if (!t.prepared || t.p == null) return "0";
     if (what.equals("Play")) { t.ended = false; t.p.start(); }
     else if (what.equals("Pause")) t.p.pause();
     else if (what.equals("Seek")) t.p.seekTo(Integer.parseInt(args[1]));
@@ -1153,7 +1194,15 @@ public class RetroMedia {
             nv.view.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
               public void onPrepared(MediaPlayer mp) { nv.dur = mp.getDuration(); }
             });
-            nv.view.setVideoPath(path);
+            // (0.99.4: a stream's own headers -- "Name: value" lines -- on its requests)
+            java.util.HashMap<String, String> hs = new java.util.HashMap<String, String>();
+            if (args.length > 9)
+              for (String line : args[9].split("\n")) {
+                int c = line.indexOf(':');
+                if (c > 0) hs.put(line.substring(0, c).trim(), line.substring(c + 1).trim());
+              }
+            if (!hs.isEmpty() && path.contains("://")) nv.view.setVideoURI(android.net.Uri.parse(path), hs);
+            else nv.view.setVideoPath(path);
             videos.put(key, nv);
             v = nv;
             if (args.length > 6 && args[6].equals("1")) {

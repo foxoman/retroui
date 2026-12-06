@@ -1157,6 +1157,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     fill(x, area.y, area.x + area.w - x, hdrH, if glass: hdrBack else: th.face)
     hline(x, area.y + hdrH - 1, area.x + area.w - x, if glass: glassHair() else: th.shadow)
   pushClip(body)
+  let bodyMark = cmdMark()     # (0.99.4: its rows' commands -- scrolled, their pixels moved)
   let rowW = min(area.w, x - area.x)
   for ri in top ..< min(rows, top + vis + 2):
     let y = rowY(ri)
@@ -1284,6 +1285,13 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       dots(rect(fx, y, cols[curCol].width - 1, rowH - 1),
            if selected: th.selectText else: th.fieldText)
     if result.dropOver == ri: dropHighlight(rect(area.x, y, area.w, rowH))
+  # (0.99.4, as a panel's: scrolled by the next frame, its rows' pixels are moved and only the strip
+  # that came into view drawn -- GPUI Fast's data table's scroll, the kit's way)
+  block:
+    # (its first column of pixels left out: the frame's shadow runs down it, under the rows)
+    let moved = rect(body.x + 1, body.y, body.w - 1, body.h)
+    var flatC: Color
+    noteScrolled(moved, oy, bodyMark, flatUnder(moved, flatC, bodyMark, holes = true), clipRect())
   # the selection rectangle
   if press.id == id and press.band:
     let by = press.y + press.top - oy

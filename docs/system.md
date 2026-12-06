@@ -189,6 +189,17 @@ for (tag, action) in notificationActions():   # each frame, the first ones too
 ```
 
 A press opens the app (or brings it up) and takes the notification away.
+With `inPlace = true` (0.99.4, Android) a press leaves the app where it is
+-- a download's Pause and Cancel, in the background --: it comes to
+`notificationActions` while the app runs (woken for it), and the
+notification stays, for the app to change or take away:
+
+```nim
+notify("Downloading", film.name, tag = "dl", progress = done, ongoing = true, silent = true,
+       actions = ["Pause", "Cancel"], inPlace = true)
+for (tag, action) in notificationActions():
+  if tag == "dl" and action == "Cancel": dl.remove(id)
+```
 
 ## A widget on the home screen
 

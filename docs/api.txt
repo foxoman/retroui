@@ -927,6 +927,7 @@ module retroui/core
   const lookMatte
   const retroFrame
   iterator controlPlaces(): Rect
+  iterator widgetStates(): (Id, WState)
   proc accessBegin(role: AccessRole; name = ""; r: Rect = ui.lastRect; id: Id = 0; states: set[AccessState] = {}; takesLabel = false): int
   proc accessEnd()
   proc accessEnd(r: Rect)
@@ -1026,6 +1027,7 @@ module retroui/core
   proc focusFrame(r: Rect)
   proc focusInControls(): bool
   proc focusNext()
+  proc forceAccessTree(on = true)
   proc frameBottom(): int
   proc frameTime(): float
   proc frameTree(): lent seq[FrameNode]
@@ -1060,6 +1062,7 @@ module retroui/core
   proc keyboardFlagsNow(): set[InputFlag]
   proc keyboardUp(): bool
   proc keyboardWanted(): bool
+  proc kioskScreen(): bool
   proc labelWidth(label: string; bold = false): int
   proc labelWidth(label: string; st: TextStyle): int
   proc lastDragOut(): DragOutResult
@@ -1115,9 +1118,11 @@ module retroui/core
   proc phoneLook(): bool
   proc place(w: int; h: int; fill = false): Rect
   proc plainName(s: string): string
+  proc platformScrollFeel(name = ""): ScrollFeel
   proc pluralForm(lang: string; n: int): int
   proc popFrame(): int
   proc popId()
+  proc pressWarningsSaid(): seq[string]
   proc pseudoText(s: string): string
   proc pushFrame(r: Rect; reserve = 0; inPage = false)
   proc pushId(key: int)
@@ -1138,6 +1143,8 @@ module retroui/core
   proc scrollPan2(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int; area: Rect): bool
   proc scrollShift(id: Id; dy: int)
   proc scrollShow(id: Id; v: var int; a: int; b: int; viewLen: int; hi: int)
+  proc scrollSnap(id: Id; every: int; paging = false)
+  proc scrollSnap(id: Id; stops: openArray[int]; paging = false)
   proc scrollStop(id: Id)
   proc scrollTarget(id: Id; v: int): int
   proc scrollTick(id: Id; v: var int; hi: int): bool
@@ -1150,16 +1157,20 @@ module retroui/core
   proc setControlSizes(c: ControlSizes)
   proc setIconStyle(s: IconStyle)
   proc setMetrics(m: Metrics)
+  proc setPhoneCaption(on = true)
   proc setResizable(on: bool)
   proc setRightToLeft(on: bool)
   proc setSmoothScrolling(on: bool)
+  proc setTestMode(on = true)
   proc setTextScale(percent: int)
   proc setTitle(title: string)
+  proc setTouchScreen(on = true)
   proc setUiLanguage(lang: string; tables: varargs[seq[(string, string)]])
   proc setUiScale(percent: int)
   proc setZoom(n: int)
   proc shiftContent(dy: int)
   proc shortcutText(s: string): string
+  proc showStats(on = true)
   proc showsHover(h: Hit): bool
   proc sizeClass(): SizeClass
   proc sizeGrip(): Rect
@@ -1186,6 +1197,7 @@ module retroui/core
   proc takePress(): bool
   proc takePressIn(r: Rect): bool
   proc tapIn(r: Rect): bool
+  proc testMode(): bool
   proc textKeyboard(kind: KeyboardKind; enter = keReturn)
   proc textScale(): int
   proc themeFading(): bool
@@ -1223,6 +1235,7 @@ module retroui/core
   template area(key: string; body: untyped)
   template col(body: untyped)
   template col(width: int; body: untyped)
+  template covering(body: untyped): untyped
   template guarded(where: string; body: untyped)
   template inert(body: untyped)
   template memo(key: string; inputs: typed; body: untyped)
@@ -1253,7 +1266,9 @@ module retroui/core
   type KeyboardKind enum: kbText kbNumber kbDecimal kbPhone kbEmail kbUrl kbPassword
   type LayoutMark
   type Metrics fields: pad gap ctrlH editH itemH menuH sbW
-  type NodeKind enum: nkControl nkPanel nkRow nkGroup nkBar nkSheet nkDialog nkView
+  type NodeKind enum: nkControl nkPanel nkRow nkGroup nkBar nkSheet nkDialog nkView nkWindow
+  type Overscroll enum: osNone osBounce osStretch
+  type ScrollFeel fields: flingTau overscroll pullResist springMs snapMs
   type SizeClass enum: scCompact scMedium scExpanded
   type Theme fields: window text face light shadow frame select selectText gray field fieldText scroll tip tipText line edge link hover face2 inactiveTitle inactiveTitleText accent accentText good warn bad info goodBack warnBack badBack infoBack
   type UiLook enum: lookClassic lookGlass lookGloss lookHarmony
@@ -1281,6 +1296,7 @@ module retroui/core
   var captionButtons
   var captionIcon
   var captionStyle
+  var coverMeant
   var dropKeyText
   var endFrameHooks
   var endHooks
@@ -1303,6 +1319,7 @@ module retroui/core
   var inBarNow
   var inputAs
   var lastPresentMs
+  var lastPress
   var macTextKeys
   var mainScroll
   var moreContrast
@@ -1311,9 +1328,11 @@ module retroui/core
   var pageBarX
   var pauseHooks
   var placeGlide
+  var pressWarnings
   var redrawSite
   var reportedVersion
   var ringDrawn
+  var scrollFeel
   var smoothScrolling
   var stopAppHooks
   var systemColors
@@ -3139,8 +3158,10 @@ module retroui/inspect
   proc nodeAt(tree: openArray[AccessNode]; x: int; y: int): int
   proc nodeLine(n: AccessNode): string
   proc nodeRect(n: AccessNode): Rect
+  proc pressesAreShown(): bool
   proc showFrameTimes(on = true)
   proc showInspector(on = true)
+  proc showPresses(on = true)
   proc stateNames(s: set[AccessState]): string
 
 module retroui/install
@@ -3508,6 +3529,7 @@ module retroui/media
   proc audioView(path: string; height = -1; autoplay = false; key = ""; speed = 1.0; title = ""): VideoEvent
   proc beep()
   proc beginVideo(path: string; w: int; h: int; fps: float; bitrate = 0): VideoWriter
+  proc chooseVideoTrack(key: string; t: VideoTrack)
   proc closeVideo(key: string)
   proc closeVideoReader()
   proc ffmpegExe(): string
@@ -3518,6 +3540,7 @@ module retroui/media
   proc playSound(s: Sound; volume = 1.0; loop = false): SoundId
   proc playVideo(key: string; play = true)
   proc playerEqualizer(): bool
+  proc preloadVideo(path: string; key: string; headers: openArray[(string, string)] = [])
   proc seekVideo(key: string; ms: int)
   proc setPlayerEqualizer(key: string; gains: openArray[float])
   proc setPlayerVolume(key: string; volume: float)
@@ -3527,6 +3550,7 @@ module retroui/media
   proc stopSound(id: SoundId)
   proc tone(hz: float; ms: int; volume = 0.5; wave = wSine): SoundId
   proc uiSound(kind: UiSound; volume = 1.0)
+  proc videoCue(key: string): string
   proc videoDuration(path: string): int
   proc videoEncodeAvailable(): bool
   proc videoFrame(path: string; maxW: int; maxH: int): Bitmap
@@ -3535,12 +3559,15 @@ module retroui/media
   proc videoFullScreen(key: string; on: bool)
   proc videoInfo(path: string): VideoInfo
   proc videoPlaysInWindow(): bool
-  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; under = false): VideoEvent
+  proc videoTextOff(key: string)
+  proc videoTracks(key: string): seq[VideoTrack]
+  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; under = false; headers: openArray[(string, string)] = []): VideoEvent
   type SoundId
   type UiSound enum: usClick usNotify usSuccess usWarning usError
   type VideoEvent fields: playing ended positionMs durationMs error
   type VideoInfo fields: width height fps durationMs frames
   type VideoTool enum: vtAuto vtGStreamer vtFfmpeg
+  type VideoTrack fields: audio index name language chosen
   type VideoWriter fields: path width height fps frames codec error
   var ffmpegProgram
   var gstAudioSink
@@ -3923,6 +3950,7 @@ module retroui/native
   proc pageLink(): string
   proc pageUrl(path: string): string
   proc prefsOfGnome(o: string): SystemPrefs
+  proc pretendSystemDark(dark: bool; on = true)
   proc setPageLink(link: string; step = true)
   proc showAndroidToast(text: string; long = false): bool
   proc systemDarkMode(): bool
@@ -4316,7 +4344,7 @@ module retroui/notify
   proc badgeCount(): int
   proc clearNotification(tag = "")
   proc notificationActions(): seq[tuple[tag, action: string]]
-  proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []; progress = -1.0; ongoing = false; silent = false): bool
+  proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []; progress = -1.0; ongoing = false; silent = false; inPlace = false): bool
   proc notifyAvailable(): bool
   proc notifyWait(timeoutMs = 3000): bool
   proc setBadge(count: int)
@@ -6323,6 +6351,9 @@ module retroui/picture
   proc listVideo(path: string; h = 0; key = ""; muted = true; ratio = 16 / 9): VideoEvent
   proc listVideoPlaying(): string
   proc picture(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false; ratio = 0.0): Rect
+  proc pictureAt(r: Rect; src: string; fit = pfCover; round = false; dark = ""): bool
+  proc pictureBitmap(src: string; w: int; h: int; fit = pfCover): Bitmap
+  proc pictureFailed(src: string; w: int; h: int; fit = pfCover): bool
   proc picturesDecoded(): int
   type PictureFit enum: pfCover pfContain
   var compactPictures
@@ -7126,6 +7157,7 @@ module retroui/secrets
   proc deleteSecret(app: string; name: string)
   proc loadSecret(app: string; name: string): string
   proc saveSecret(app: string; name: string; value: string): bool
+  var secretsFolder
 
 module retroui/sha2
   proc finish(s: var Sha256): Sha256Digest
@@ -7158,15 +7190,22 @@ module retroui/shell
 module retroui/shelves
   proc backdropHeader(b: Bitmap; height: int; drift = 3; tint = Color()): Rect
   proc bigNumeral(r: Rect; n: int)
+  proc heroBanner(count: int; item: proc (i: int): HeroItem; key: string; height = 0; everyMs = 7000): HeroHit
   proc logoShelf(items: openArray[ShelfItem]; key: string; size = 0): int
   proc posterRow(title: string; pictures: openArray[(string, Bitmap)]; key: string; shape = ssPoster): int
-  proc posterShelf(title: string; count: int; item: proc (i: int): ShelfItem; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3; wantPicture: proc (i: int) = nil): ShelfHit
+  proc posterShelf(title: string; count: int; item: proc (i: int): ShelfItem; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3; wantPicture: proc (i: int) = nil; snap = false): ShelfHit
   proc posterShelf(title: string; items: openArray[ShelfItem]; key: string; shape = ssPoster; numbered = false; seeAll = false; width = 0): ShelfHit
   proc shelfHeading(title: string; seeAll = false): bool
   proc shelfPicture(r: Rect; it: ShelfItem; corner: float)
+  proc titleCard(c: TitleCard; plotLines = 4): int
+  proc waitFor(key: string; ready: bool; timeoutMs = 15000; lines = 3; what = ""): WaitState
+  type HeroHit fields: hit action shown
+  type HeroItem fields: title subtitle picture src tint action
   type ShelfHit fields: hit held seeAll first last
-  type ShelfItem fields: title subtitle picture tint progress dim badge shared
+  type ShelfItem fields: title subtitle picture tint progress dim badge shared src
   type ShelfShape enum: ssPoster ssWide ssSquare
+  type TitleCard fields: title meta plot picture src actions
+  type WaitState enum: wsReady wsWaiting wsLong wsRetry
 
 module retroui/signals
   proc computed(fn: proc (): T): Computed[T]
@@ -7273,6 +7312,7 @@ module retroui/spell
   proc spellWords(text: string): seq[tuple[a, b: int]]
   proc spellWordsFile(): string
   type AutoCorrectKind enum: acReplace acSuggest acSuggestArabic acCapitalize
+  var spellCheckOff
 
 module retroui/svgimport
   proc `*`(m: SvgMatrix; n: SvgMatrix): SvgMatrix
@@ -7317,7 +7357,10 @@ module retroui/symbolize
   proc lookup(e: ElfSymbols; offset: uint64): tuple[name: string, delta: uint64]
   proc nimName(mangled: string): string
   proc readElfSymbols(data: string): ElfSymbols
+  proc readSymbolTable(text: string): ElfSymbols
+  proc symbolTable(e: ElfSymbols): string
   proc symbolizeReport(report: string; symbols: string): string
+  proc symbolizeWith(report: string; e: ElfSymbols): string
   type ElfSymbol fields: start size name
   type ElfSymbols fields: ok error syms
 
@@ -8477,10 +8520,13 @@ module retroui/vectorplus
   proc vectorHalftone(im: Img; x0: float; y0: float; cell: float; angle: float; shape: int; most = 1.0; invert = false): Path
 
 module retroui/videotexture
+  proc closePlayerVideo(key: string)
   proc closeVideoTexture(key: string)
+  proc drawPlayerVideo(key: string; player: pointer; r: Rect): bool
   proc drawVideoTexture(key: string; path: string; r: Rect; autoplay = true): bool
   proc playVideoTexture(key: string; play = true)
   proc seekVideoTexture(key: string; ms: int)
+  proc videoSurface(key: string; r: Rect): bool
   proc videoTextureState(key: string): tuple[playing, ended: bool, positionMs, durationMs: int, error: string]
 
 module retroui/view3d
@@ -8596,6 +8642,7 @@ module retroui/vulkan
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
   var keptBudget
+  var vkglCopiesInPass
 
 module retroui/vulkanspv
   const convSource

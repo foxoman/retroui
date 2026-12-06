@@ -15,6 +15,7 @@ import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/algorithm import sort
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays
+import uirelays/backend as relaysBackend   # (`useScreen`: the screen driver, 0.99.4)
 import uirelays/services
 import uirelays/access
 export access
@@ -24,7 +25,7 @@ import gfx, busy, hangwatch, frameprof
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.3"
+const RetroVersion* = "0.99.4"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -652,7 +653,8 @@ type
   NodeKind* = enum
     ## (0.99.3) What a node of the frame tree is (`frameTree`).
     nkControl = "control", nkPanel = "panel", nkRow = "row", nkGroup = "group",
-    nkBar = "bar", nkSheet = "sheet", nkDialog = "dialog", nkView = "view"
+    nkBar = "bar", nkSheet = "sheet", nkDialog = "dialog", nkView = "view",
+    nkWindow = "window"          ## (0.99.4: a window in the window, `openMdiWindow`)
   FrameNode* = object
     ## (0.99.3) A node of the frame tree, made as the frame's code runs: a container -- a panel,
     ## a row, a group, a bar over the page, a bottom sheet, a dialog --, a control in it, a
@@ -1207,6 +1209,11 @@ proc state*(id: Id): var WState =
   ui.states.mgetOrPut(id, WState()).seen = ui.frameNo
   ui.states[id]
 
+iterator widgetStates*(): (Id, WState) =
+  ## (0.99.4) The memory of every widget now (`state`): what `retrokit run --live` keeps across
+  ## its runs (retroui/keep).
+  for id, st in ui.states: yield (id, st)
+
 # ---- input routing -----------------------------------------------------------
 
 var inputAs* = -1
@@ -1312,11 +1319,16 @@ proc markDouble*(id: Id) =
   ui.doubleClick = true
   ui.doubleClickId = id
 
+proc oldPressAsked()
+
 proc takePress*(): bool =
   ## The left button went down this frame and nobody took it yet. (A control of your own: rather
-  ## `takePressIn(r)`, which takes it only when nothing drawn after it over the press is there.)
+  ## `takePressIn(r)`, which takes it only when nothing drawn after it over the press is there;
+  ## `hover(r) and takePress()` asked by the app's own code is said, once where, in a debug
+  ## build: the old form, deprecated -- 0.99.4.)
   if ui.pressed and not ui.pressUsed:
     ui.pressUsed = true
+    when compileOption("stacktrace"): oldPressAsked()
     true
   else: false
 
@@ -1388,18 +1400,165 @@ proc slowestNodes*(n: int): seq[tuple[name: string; ms: float]] =
   result.sort(proc (a, b: tuple[name: string; ms: float]): int = cmp(b.ms, a.ms))
   if result.len > n: result.setLen(n)
 
-proc recordHit(id: Id; r: Rect; whole = false) {.inline.} =
+var
+  pressWarnings* = not defined(release)
+    ## (0.99.4) A control asked over controls asked before it in its layer -- each of them wholly
+    ## inside it, so it takes their presses (the one drawn last takes the press, 0.99.3) -- is said
+    ## on stderr, once, with the line of yours that asked it: true in a debug build. Ask such a
+    ## control with `whole = true` to leave its parts theirs, or in `covering` when it is meant to
+    ## cover them (a tap over a video, a scrim). A window, a dialog or a sheet over another's
+    ## controls covers them as meant: not said.
+  lastPress*: tuple[at: Point; id: Id; r: Rect; under: int; site: string; frame: int]
+    ## (0.99.4) The last press: where it went down, the control that took it (`id`, its place `r`;
+    ## 0: one of your own, `takePressIn`), how many others that take presses were under it there,
+    ## the line of yours that asked it (a debug build) and the frame. `showPresses` draws it.
+  coverSeen: seq[Id]
+  coverSites: seq[string]
+  coverPending: seq[tuple[i: int; covered: seq[int]; site: string]]
+  pressSiteWanted = false
+  coverMeant* = 0               ## (`covering`'s)
+
+template covering*(body: untyped): untyped =
+  ## (0.99.4) The controls asked in `body` cover those asked before them where they lie, as meant --
+  ## a tap over a video's picture, a scrim --: they take their presses (as the one drawn last
+  ## does) and `pressWarnings` says nothing of them. `let tap = covering(interact(id, r))`.
+  inc coverMeant
+  try: body
+  finally: dec coverMeant
+
+proc inContainerOf(t: seq[FrameNode]; k: int; anc: int32): bool =
+  ## (node `k` is in the container `anc` -- -1: the window's -- or deeper)
+  if anc < 0: return true
+  var p = t[k].parent
+  var n = 0
+  while p >= 0 and p < t.len and n < 64:
+    if p == anc: return true
+    p = t[p].parent
+    inc n
+  false
+
+proc surfaceOf(t: seq[FrameNode]; k: int): int32 =
+  ## (the window, dialog or sheet node `k` is in; -1: none, the window's own)
+  var p = t[k].parent
+  var n = 0
+  while p >= 0 and p < t.len and n < 64:
+    if t[p].kind in {nkWindow, nkDialog, nkSheet}: return p
+    p = t[p].parent
+    inc n
+  -1
+
+proc partOf(t: seq[FrameNode]; k, big: int): bool =
+  ## (0.99.4: the control `k`, asked before `big`, is a part of it -- its middle and most of it in
+  ## `big`, half its size or less, in its container or deeper: a stepper's minus in its box, a
+  ## button on a banner asked first, a grid's scroll bar in its body -- so the press there is
+  ## its, whichever was asked first)
+  template h: untyped = t[k]
+  template b: untyped = t[big]
+  if not h.input or h.layer != b.layer or h.id == b.id and h.id != 0: return false
+  let i = intersect(h.r, b.r)
+  i.w > 0 and i.h > 0 and i.w * i.h * 2 >= h.r.w * h.r.h and h.r.w * h.r.h * 2 <= b.r.w * b.r.h and
+    b.r.contains(point(h.r.x + h.r.w div 2, h.r.y + h.r.h div 2)) and inContainerOf(t, k, b.parent)
+
+proc callSite(): string =
+  ## (a debug build: the line of the app -- the first outside the kit and Nim's library -- that
+  ## asked what is being asked now, and the kit's line that asked it there when it was the kit's
+  ## own control: "app.nim(42) (mobile.nim(2356))"; "" without stack traces)
+  when compileOption("stacktrace"):
+    let kit = currentSourcePath().parentDir
+    let es = getStackTraceEntries()
+    var inKit = ""
+    for k in countdown(es.high, 0):
+      let f = $es[k].filename
+      let here = f.extractFilename & "(" & $es[k].line & ")"
+      if f.startsWith(kit):
+        if inKit.len == 0 and not f.endsWith("core.nim"): inKit = here
+        continue
+      let g = f.replace('\\', '/')
+      if "/lib/system" in g or "/lib/pure/" in g or "/lib/std/" in g or "/lib/core/" in g: continue
+      return here & (if inKit.len > 0: " (" & inKit & ")" else: "")
+    if inKit.len > 0: return inKit
+  ""
+
+proc oldPressAsked() =
+  ## (0.99.4, C1: `takePress()` asked by the app's own code -- `hover(r) and takePress()`, the
+  ## form before `takePressIn(r)` -- said once where it was asked; the kit's own asks are not)
+  when compileOption("stacktrace"):
+    if not pressWarnings: return
+    let es = getStackTraceEntries()
+    if es.len < 3: return
+    let f = $es[^3].filename                 # (who asked `takePress`)
+    if f.startsWith(currentSourcePath().parentDir): return
+    let site = f.extractFilename & "(" & $es[^3].line & ")"
+    if site in coverSites: return
+    coverSites.add site
+    stderr.writeLine "retroui: takePress() asked at " & site & " is the old form (deprecated, 0.99.4) -- " &
+                     "write takePressIn(r): `hover(r) and takePress()` takes a press under a control drawn " &
+                     "after it (the control drawn last takes the press, 0.99.3)"
+
+proc coverCheck(i: int) =
+  ## (`pressWarnings`: the control just asked -- node `i` -- covering controls asked before it in
+  ## its layer, wholly; a part of it (`partOf`) keeps its presses and is not counted. Said at the
+  ## frame's end, once where it was asked, unless each of them was put on top again after it:
+  ## `hitOnTop`)
+  template c: untyped = ui.treeNow[i]
+  if c.whole or coverMeant > 0 or c.id in coverSeen: return
+  let surface = surfaceOf(ui.treeNow, i)
+  var covered: seq[int]
+  for k in countdown(i - 1, max(0, i - 64)):
+    template e: untyped = ui.treeNow[k]
+    if not e.input or e.layer != c.layer or e.id == c.id: continue
+    if e.r.x >= c.r.x and e.r.y >= c.r.y and e.r.x + e.r.w <= c.r.x + c.r.w and
+       e.r.y + e.r.h <= c.r.y + c.r.h and not partOf(ui.treeNow, k, i) and
+       surfaceOf(ui.treeNow, k) == surface:
+      covered.add k
+  if covered.len == 0: return
+  coverSeen.add c.id
+  coverPending.add (i, covered, callSite())
+
+proc pressWarningsSaid*(): seq[string] = coverSites
+  ## (0.99.4) Where the controls `pressWarnings` said were asked (a line each, "app.nim(42)").
+
+proc coverReport() =
+  ## (the frame's end: the controls `coverCheck` found, said -- but those each of whose covered
+  ## controls was put on top again after them)
+  for p in coverPending:
+    if p.i >= ui.treeNow.len: continue
+    var n = 0
+    for k in p.covered:
+      let e = ui.treeNow[k]
+      var again = false
+      for j in p.i + 1 .. ui.treeNow.high:
+        let a = ui.treeNow[j]
+        if a.input and a.layer == e.layer and a.id == e.id and (e.id != 0 or a.r == e.r):
+          again = true
+          break
+      if not again: inc n
+    if n == 0 or p.site in coverSites: continue
+    coverSites.add p.site
+    stderr.writeLine "retroui: the control asked at " & (if p.site.len > 0: p.site else: "(no stack trace)") &
+                     " covers " & $n & " asked before it in the same layer, and takes their presses (the " &
+                     "control drawn last takes the press, 0.99.3) -- ask it with whole = true to leave them " &
+                     "theirs, or in covering(...) if it is meant to cover them"
+  coverPending.setLen(0)
+
+proc recordHit(id: Id; r: Rect; whole = false; again = false) {.inline.} =
   ## (a control that takes presses, where it is seen, as a node of the frame tree: the last one
   ## under a press is on top -- `whole`: a control's whole place, asked after its own parts)
   if canInput():
     let seen = intersect(r, clipRect())
-    if seen.w > 0 and seen.h > 0: discard nodeAdd(nkControl, id, seen, input = true, whole = whole)
+    if seen.w > 0 and seen.h > 0:
+      let i = nodeAdd(nkControl, id, seen, input = true, whole = whole)
+      if pressWarnings and not again: coverCheck(int(i))
+      when not defined(release):
+        if pressSiteWanted and id == lastPress.id and (id != 0 or seen == lastPress.r):
+          pressSiteWanted = false
+          lastPress.site = callSite()
 
 proc hitOnTop*(id: Id; r: Rect) =
   ## (0.99.3) The control `id`, asked this frame, put on top again at `r` for a press: a part a
   ## container draws over its content -- a window's size grip and edges -- is asked before the
   ## content the app draws in it, so the container says it again after it.
-  if r.w > 0 and r.h > 0: recordHit(id, r)
+  if r.w > 0 and r.h > 0: recordHit(id, r, again = true)
 
 proc pressIsFor(id: Id; r: Rect): bool {.inline.} =
   ## (this frame's press may go to the control `id` -- 0: the one at `r`: it was on top under it
@@ -1877,20 +2036,54 @@ type
     pos, fromPos, target: float   ## pixels
     t0, lastT: int                ## when the glide began; the fling's last step
     vel: float                    ## a fling's speed, pixels per millisecond
+    dur: int                      ## a glide's length (0: GlideMs; a snap's: `ScrollFeel.snapMs`)
     shown: int                    ## the position handed out last
     samples: array[8, tuple[t: int; d: float]]   ## a finger's last moves
     n: int
 
 const
   GlideMs = 150                   ## how long a glide takes
-  FlingTau = 325.0                ## a fling slows down by e every this many ms
   FlingMin = 0.05                 ## px/ms: slower than this, a flick stops
   StepMs = 16                     ## frames while something moves: ~60 a second, in
                                   ## step with most screens (13 ms beat against
                                   ## 60 Hz: every 4th shown frame moved twice)
 
+type
+  Overscroll* = enum
+    ## (0.99.4) What a finger's pull, or a flick, past a scroller's end does (`ScrollFeel`).
+    osNone = "none"               ## it stops at the end (Windows, Linux)
+    osBounce = "bounce"           ## the content goes on past, held back, and springs back (iOS, macOS)
+    osStretch = "stretch"         ## the content gives a little at that end, and comes back quickly
+                                  ## (Android: its stretch, as the eye takes it)
+  ScrollFeel* = object
+    ## (0.99.4) How scrolling feels -- one standard per system, the same for every scroller of the
+    ## kit's (panels, lists, shelves) and of the app's (`scrollPan`, `scrollTick`, `scrollSnap`).
+    flingTau*: float              ## a flick slows down by e every this many ms (iOS's 0.998 a ms:
+                                  ## 500; Android's 325)
+    overscroll*: Overscroll       ## past an end (on a touch screen)
+    pullResist*: float            ## how much of a finger's move past the end the content follows
+    springMs*: float              ## how soon it comes back (its spring's time constant, ms)
+    snapMs*: int                  ## a snap's glide to its stop (`scrollSnap`)
+
+proc platformScrollFeel*(name = ""): ScrollFeel =
+  ## (0.99.4) The scrolling of a system: `name` "ios" (and macOS), "android", "desktop"
+  ## (Windows, Linux); "" this one's.
+  let n = if name.len > 0: name
+          elif defined(ios) or defined(macosx): "ios"
+          elif androidApp or defined(android): "android"
+          else: "desktop"
+  case n
+  of "ios": ScrollFeel(flingTau: 500, overscroll: osBounce, pullResist: 0.55, springMs: 75, snapMs: 300)
+  of "android": ScrollFeel(flingTau: 325, overscroll: osStretch, pullResist: 0.3, springMs: 45, snapMs: 250)
+  else: ScrollFeel(flingTau: 325, overscroll: osNone, pullResist: 0, springMs: 60, snapMs: 200)
+
+var scrollFeel* = platformScrollFeel(getEnv("RETRO_SCROLL"))
+  ## (0.99.4) How scrolling feels here (`platformScrollFeel`): the system's own, or another's to
+  ## try -- $RETRO_SCROLL "ios", "android" or "desktop", or set it before `startApp`.
+
 var
   scrollAnims: Table[uint32, ScrollAnim]
+  scrollSnaps: Table[uint32, tuple[stops: seq[int]; every: int; paging: bool; frame: int]]
   flingCaught: bool               ## the press now stopped a moving list
   flingEnds: Table[uint32, (float, int)] ## a fling that ran into an end: its speed then (px/ms), the frame
 
@@ -1903,6 +2096,53 @@ proc flingHitEnd*(id: Id): float =
     let (v, f) = flingEnds[k]
     flingEnds.del(k)
     if f == ui.frameNo: result = v
+
+proc scrollSnap*(id: Id; stops: openArray[int]; paging = false) =
+  ## (0.99.4) The scroller `id` comes to rest on one of `stops` -- its positions, in order: a
+  ## shelf's posters', a pager's pages' -- when a finger lets go of it: the one nearest to where
+  ## its flick would have taken it, or with `paging` the next one along from where the finger
+  ## took it, one at a time (as iOS's paging and Android's pagers). It glides there
+  ## (`ScrollFeel.snapMs`). Call it each frame, before `scrollPan`.
+  let k = uint32(id)
+  if stops.len == 0:
+    scrollSnaps.del(k)
+    return
+  var e = scrollSnaps.getOrDefault(k)
+  e.frame = ui.frameNo
+  e.paging = paging
+  e.every = 0
+  if e.stops != stops: e.stops = @stops
+  scrollSnaps[k] = e
+
+proc scrollSnap*(id: Id; every: int; paging = false) =
+  ## (0.99.4) `scrollSnap` on a stop each `every` pixels (0, every, 2 * every...: a shelf's
+  ## posters, a pager's pages of one width) -- however many there are, nothing kept of each.
+  let k = uint32(id)
+  if every <= 0:
+    scrollSnaps.del(k)
+    return
+  scrollSnaps[k] = (@[], every, paging, ui.frameNo)
+
+proc snapGoal(k: uint32; here, start, speed: float): int =
+  ## (the stop a let-go scroller comes to rest on; -1: it has none)
+  let sn = scrollSnaps.getOrDefault(k)
+  if (sn.stops.len == 0 and sn.every <= 0) or sn.frame < ui.frameNo - 1: return -1
+  let n = if sn.every > 0: high(int) div 2 else: sn.stops.len
+  proc at(i: int): int = (if sn.every > 0: i * sn.every else: sn.stops[i])
+  proc nearest(x: float): int =
+    if sn.every > 0: return max(0, int(round(x / float(sn.every))))
+    var best = 0
+    for i, s in sn.stops:
+      if abs(float(s) - x) < abs(float(sn.stops[best]) - x): best = i
+    best
+  if not sn.paging: return at(nearest(here + speed * scrollFeel.flingTau))
+  let i0 = nearest(start)
+  var dir = 0
+  if abs(speed) > FlingMin: dir = (if speed > 0: 1 else: -1)
+  else:
+    # (slow: past half the way to the next one, it is that one)
+    dir = clamp(nearest(here) - i0, -1, 1)
+  at(clamp(i0 + dir, 0, n - 1))
 
 proc scrollCaught*(): bool = flingCaught
   ## The finger that went down last stopped a list that was still moving
@@ -2125,6 +2365,7 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
     if a.mode != smFinger:
       a = ScrollAnim(mode: smFinger)
       a.pos = float(v)
+      a.fromPos = float(v)             # (where the finger took it: `scrollSnap`'s paging)
     # (`pos`: where the finger has it; shown a little ahead of that, where it will be when the
     # frame is on the screen -- never past an end, and not more than 24 points ahead)
     a.pos = clamp(a.pos + float(d), 0, float(max(0, hi)))
@@ -2149,7 +2390,19 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
     # lifted: a flick goes on, from where it is shown (the guess ahead was where it was going);
     # no flick: where it is shown -- a few pixels past the finger at most, no step back
     let s = a.fingerSpeed()
-    if smoothScrolling and abs(s) > FlingMin and hi > 0:
+    let snap = snapGoal(k, float(v), a.fromPos, s)
+    if snap >= 0 and hi > 0:
+      # (0.99.4: it comes to rest on a stop of its own -- `scrollSnap`)
+      let goal = clamp(snap, 0, hi)
+      if smoothScrolling and goal != v:
+        a = ScrollAnim(mode: smGlide, pos: float(v), fromPos: float(v), target: float(goal), t0: ui.now,
+                       dur: scrollFeel.snapMs, shown: v)
+        scrollAnims[k] = a
+        wakeIn(StepMs)
+      else:
+        v = goal
+        scrollAnims.del(k)
+    elif smoothScrolling and abs(s) > FlingMin and hi > 0:
       a.mode = smFling
       a.vel = s
       a.lastT = ui.now
@@ -2206,7 +2459,7 @@ proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
   case a.mode
   of smGlide:
     a.target = clamp(a.target, 0, top)
-    let t = float(ui.now - a.t0) / float(GlideMs)
+    let t = float(ui.now - a.t0) / float(if a.dur > 0: a.dur else: GlideMs)
     if t >= 1:
       a.pos = a.target
       done = true
@@ -2216,8 +2469,8 @@ proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
   of smFling:
     let dt = float(max(0, ui.now - a.lastT))
     a.lastT = ui.now
-    let decay = exp(-dt / FlingTau)
-    a.pos += a.vel * FlingTau * (1 - decay)
+    let decay = exp(-dt / scrollFeel.flingTau)
+    a.pos += a.vel * scrollFeel.flingTau * (1 - decay)
     a.vel *= decay
     if a.pos <= 0 or a.pos >= top:
       a.pos = clamp(a.pos, 0, top)
@@ -2459,6 +2712,7 @@ var
   accessSet*: tuple[id: Id; text: string; num: float; on: bool]
     ## a value asked for: the widget `id` takes it (`accessValueFor`)
   accessForced = getEnv("RETRO_ACCESS") == "1"
+    ## (`forceAccessTree`)
   accessStarted = false
   accessKeep*: bool
     ## Build the tree every frame and keep the last whole one in
@@ -4308,6 +4562,8 @@ proc nextEvent(e: var Event; timeout: int): bool =
 var layoutFont = uiFont()       # the font the metrics were made for
 var layoutLook = uiLook         # ... and the look (Gloss on a phone's or a tablet's system: finger-sized)
 
+var touchForced = 0   # `setTouchScreen`: 1 on, -1 off; 0: as $RETRO_TOUCH says when the layout is made
+
 proc applyLayout(l: ScreenLayout) =
   unitPx = max(1, l.scaleX)
   # whole pixels only: 150% stays 1x on a desktop, a 1.5x tablet gets 2x
@@ -4336,7 +4592,7 @@ proc applyLayout(l: ScreenLayout) =
   let fb = ui.frameBorder
   ui.safe = (ui.layoutSafe.top + fb, ui.layoutSafe.left + fb,
              ui.layoutSafe.bottom + fb, ui.layoutSafe.right + fb)
-  ui.touch = l.touch or getEnv("RETRO_TOUCH") == "1"
+  ui.touch = l.touch or (if touchForced != 0: touchForced > 0 else: getEnv("RETRO_TOUCH") == "1")
   # (a tablet: its shorter side is 600 dp or more -- the size Android calls
   # sw600dp)
   ui.roomy = min(l.width, l.height) * 100 >= 600 * max(100, l.uiScale)
@@ -4347,6 +4603,12 @@ proc applyLayout(l: ScreenLayout) =
   ui.k = ui.density * float(ui.uiScale) / 100
   fitMetrics()
   ui.force = true
+
+proc setTouchScreen*(on = true) =
+  ## (0.99.4) As on a touch screen -- finger-sized controls, no hover --, whatever the screen is:
+  ## the code's way to $RETRO_TOUCH=1 (a test, a screenshot of the phone's layout).
+  touchForced = if on: 1 else: -1
+  if ui.running: applyLayout(getWindowLayout())
 
 proc sizesFromEnv*(): string =
   ## The control sizes asked for in the environment: "touch", "desktop" or
@@ -4500,7 +4762,12 @@ proc viewsInPicture*(): bool =
   ## for each for its whole life. Over: the app leaves its place clear (`overView`) -- a menu, a
   ## dialog drawn over it still covers it.
   when androidApp:
-    if inPictureKnown == 0: inPictureKnown = if getEnv("RETRO_WINDOW_SURFACE") == "1": 2 else: 1
+    if inPictureKnown == 0:
+      inPictureKnown = if getEnv("RETRO_WINDOW_SURFACE") == "1": 2 else: 1
+      if inPictureKnown == 2:
+        # (C1, 0.99.4: the old ways of laying a system view over the drawing, said where they are)
+        stderr.writeLine "retroui: RETRO_WINDOW_SURFACE=1 -- the window's own surface, and the old ways of " &
+                         "laying a video or a page over the drawing -- is deprecated (0.99.4) and goes in 1.0"
     inPictureKnown == 1
   else: false
 
@@ -5212,6 +5479,27 @@ proc sizeGrip*(): Rect =
   if not ui.ownFrame or not resizableWanted or ui.frameBorder <= 0: return
   rect(ui.w - ui.frameBorder - SbW, ui.h - ui.frameBorder - SbW, SbW, SbW)
 
+var testModeOn = getEnv("RETRO_TEST") == "1"
+
+proc setTestMode*(on = true) =
+  ## (0.99.4) A test's run, or a screenshot's: nothing the user kept is read -- the look's
+  ## settings (`restoreAppearance` brings back none of them), the window's place and whether it
+  ## was maximized, the frame chosen -- and the window is exactly as big as asked, in the screen's
+  ## pixels ($RETRO_SIZE, else `startApp`'s), the controls exactly at $RETRO_SCALE (else 100 %):
+  ## its layout is the size times 100 over the scale. Call it before `startApp` (or `app`);
+  ## `RETRO_TEST=1` does it from the start.
+  testModeOn = on
+
+proc testMode*(): bool = testModeOn
+  ## (0.99.4) A test's run (`setTestMode`, `RETRO_TEST=1`).
+
+proc kioskScreen*(): bool =
+  ## (0.99.4) The app is on the screen itself, no windowing system (the screen driver: DRM/KMS or
+  ## the framebuffer) -- a kiosk: the look's kept size never changes its layout there.
+  when defined(kiosk): true
+  elif declared(relaysBackend.useScreen): relaysBackend.useScreen()
+  else: false
+
 proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   ## Open the window. `zoom` forces whole-pixel magnification (0 = the
   ## display's own scale).
@@ -5250,7 +5538,7 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   if asked.len > 0: ui.sizes = parseEnum[ControlSizes](asked, ui.sizes)
   # the window's frame: the 3.1 one the app draws, or the system's -- as
   # built, as the user chose it last time, as RETRO_FRAME says
-  if userFrameChoice:
+  if userFrameChoice and not testModeOn:
     case keptFrame()
     of "classic": frameWanted = true
     of "system": frameWanted = false
@@ -5269,21 +5557,22 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
     # compositor draws none, GNOME's: the 3.1 one, else the window could
     # not be moved, sized or closed)
     ui.ownFrame = setSystemFrame(false)
-  if ui.ownFrame:
+  if ui.ownFrame and not testModeOn:
     # (the frame goes round the size asked for: the app's room stays as big)
     if w >= 0: w += 2 * FrameDesignBorder
     if h >= 0: h += 2 * FrameDesignBorder + MenuH + 1
   # (the system's menu offers the 3.1 frame where it takes an item)
   showFrameMenuItem()
-  # (everything larger -- $RETRO_SCALE -- the window too, so it all still fits)
-  if ui.uiScale != 100:
+  # (everything larger -- $RETRO_SCALE -- the window too, so it all still fits; a test's: the
+  # window exactly as asked, its layout smaller)
+  if ui.uiScale != 100 and not testModeOn:
     if w > 0: w = w * ui.uiScale div 100
     if h > 0: h = h * ui.uiScale div 100
   # (where the user left the window the last time: the drivers that can place one read the
   # file and write it as the window moves; $RETRO_WINDOW_STATE set by `retrokit run` -- and no
   # other app's -- wins)
   when not (androidApp or defined(ios) or defined(emscripten) or defined(wasm)):
-    if windowPlaceKept and appIdent.len > 0:
+    if windowPlaceKept and appIdent.len > 0 and not testModeOn:
       let forApp = getEnv("RETRO_WINDOW_STATE_FOR")
       if getEnv("RETRO_WINDOW_STATE").len == 0 or (forApp.len > 0 and forApp != appIdent):
         try:
@@ -5348,11 +5637,27 @@ var
   statSum, statMax: float
   statN, statPresented: int
   statAt: MonoTime
-  statsOn = getEnv("RETRO_STATS") == "1"
+  statsOn = getEnv("RETRO_STATS") == "1"            # (`showStats`)
   statStart = getMonoTime()
   statFirst = false
   firstShownMs = -1               ## (when the first frame was shown, ms after the start)
   shownCount = 0                  ## (frames put on the screen so far)
+
+
+proc showStats*(on = true) =
+  ## (0.99.4) The frames' times and counts on stderr, every 2 seconds, and each frame of 250 ms
+  ## or more: the code's way to $RETRO_STATS=1.
+  statsOn = on
+
+proc setPhoneCaption*(on = true) =
+  ## (0.99.4) The phone's title bar on a desktop (before `startApp`): the code's way to
+  ## $RETRO_CAPTION=1.
+  captionEnv = on
+
+proc forceAccessTree*(on = true) =
+  ## (0.99.4) The screen readers' tree made with no screen reader listening (a test of it): the
+  ## code's way to $RETRO_ACCESS=1.
+  accessForced = on
 
 proc framesShown*(): int = shownCount
   ## How many frames were put on the screen so far. What the first frame
@@ -5866,18 +6171,26 @@ proc frameSetup(main: bool) =
             break search
         if w >= 0: break search
     if at < 0: at = w
-    if at >= 0 and ui.tree[at].id != 0:
-      # (a part asked before the control it lies in -- `takePressIn`, "before the box's own press"
-      # -- is that control's part: the press is its)
-      let big = ui.tree[at].r
-      for i in countdown(at - 1, 0):
-        template h: untyped = ui.tree[i]
-        if h.input and h.id == 0 and h.layer == ui.tree[at].layer and h.r.contains(p) and
-           h.r.w * h.r.h * 2 <= big.w * big.h and
-           big.contains(point(h.r.x + h.r.w div 2, h.r.y + h.r.h div 2)):
-          at = i
+    # (a part asked before the control it lies in -- "before the box's own press", a button on a
+    # banner asked first -- is that control's part: the press is its, the innermost one's)
+    var big = at
+    while big >= 0:
+      var found = -1
+      for i in countdown(big - 1, 0):
+        if ui.tree[i].r.contains(p) and partOf(ui.tree, i, big):
+          found = i
           break
-    if at >= 0: ui.pressTarget = (ui.tree[at].id, ui.tree[at].r, true)
+      if found < 0: break
+      at = found
+      big = found
+    if at >= 0:
+      ui.pressTarget = (ui.tree[at].id, ui.tree[at].r, true)
+      # (0.99.4: what took it, and how many others under it there: `lastPress`, `showPresses`)
+      var under = 0
+      for h in ui.tree:
+        if h.input and h.layer == ui.tree[at].layer and h.r.contains(p): inc under
+      lastPress = (p, ui.tree[at].id, ui.tree[at].r, max(0, under - 1), "", ui.frameNo)
+      pressSiteWanted = true
   ui.pressAgain.on = false
   # Touch: a finger that moves drags content (lists, text, panels) unless
   # the widget it pressed drags by itself (slider, scroll thumb); a finger
@@ -6639,6 +6952,7 @@ proc frameFinish(main: bool) =
   ## (the frame's end before it is shown: focus, popups, dialogs, the
   ## close asked; `main`: the program's own window)
   if main:
+    if coverPending.len > 0: coverReport()
     for hook in endFrameHooks: hook()
     # (0.99.3: each system view over the app's drawing -- its place cut clear at the end of its
     # layer, under what the layers above draw)

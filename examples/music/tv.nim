@@ -284,15 +284,15 @@ proc tvPlayer*(area: Rect) =
   let c = tvList[tvAt]
   let id = idOf("tvplayer")
   if tvFull:
-    # (the whole window, its bars' places too; a tap -- asked after the picture, so on top of
-    # its own -- or Back: out of it)
+    # (the whole window, its bars' places too; a tap -- asked after the picture, covering its
+    # own, as meant -- or Back: out of it)
     let whole = rect(ui.winX, 0, ui.w, ui.h)
     fill(whole, color(0, 0, 0))
     pushFrame(rect(whole.x, whole.y, whole.w, 0))
     let ev = videoView(c.url, height = whole.h, w = whole.w, autoplay = true, controls = false, key = "tv",
                        title = c.name)
     discard popFrame()
-    let tap = interact(id + 9, whole, focusable = false)
+    let tap = covering(interact(id + 9, whole, focusable = false))
     if ev.playing: tvPaused = false
     if accessOn: accessNode(arButton, "Leave Full Screen", id = id + 9, r = whole)
     if canInput() and backPressed():

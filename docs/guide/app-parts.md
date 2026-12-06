@@ -1021,7 +1021,7 @@ buttons) into `s`.
 proc restoreAppearance*(s: Settings)
 ```
 
-Brings back the look `storeAppearance` stored.
+Brings back the look `storeAppearance` stored -- none of it in a test's run (`setTestMode`).
 
 ## avatar, factList
 

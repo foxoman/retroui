@@ -620,7 +620,10 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   sheet, dialog and control --: a press goes to the control on top where it
   went down (`takePressIn(r)` for one of your own, `interact(...,
   whole = true)` for a control drawn as parts), a scrolled panel is moved,
-  not drawn again, and the arrow keys walk it (`arrowFocus`).
+  not drawn again, and the arrow keys walk it (`arrowFocus`). A debug build
+  says, once and with your line, a control asked over others that it takes
+  the presses of (0.99.4: `pressWarnings`; `covering(...)` when that is
+  meant), and `showPresses()` draws the control that took the last press.
 - **Frames only when needed.** A frame runs when input arrives, when a
   timer asked for one (`wakeIn(ms)`) or when work on a background thread
   finished -- the inspector (F12) says which, and which line of yours. Between frames the app sleeps. Drawing commands carry hashes:
@@ -2463,6 +2466,31 @@ app "News", 420, 800:
   if news.more: loadMore()
 ```
 
+`pictureBitmap(src, w, h)` and `pictureAt(r, src)` (0.99.4) give the same pipeline to drawing
+of the app's own -- a poster on a shelf (`ShelfItem.src`), a backdrop, a face on a card.
+
+**A film service's pieces** (`retroui/shelves`): poster shelves slid by a finger, the wheel or a
+TV's remote (the focused poster a little larger, `snap` to rest on one), round logos, and
+(0.99.4) `heroBanner` -- titles across the page swiped one at a time, on to the next by
+themselves --, `titleCard` for a bottom sheet, and `waitFor` -- the pale lines of what is coming,
+then "It is taking long" and Try Again:
+
+```nim
+let b = heroBanner(featured.len, proc (i: int): HeroItem =
+  HeroItem(title: featured[i].name, subtitle: featured[i].line, src: featured[i].backdrop,
+           action: "Play"), "home")
+if b.action >= 0: play(featured[b.action])
+case waitFor("guide", guideReady, timeoutMs = 15_000, what = "The guide")
+of wsRetry: loadGuide()
+else: discard
+```
+
+**Scrolling as each system scrolls** (0.99.4, `scrollFeel`): a flick slows as iOS's or Android's
+does, a pull past an end bounces on iOS and macOS, gives a little on Android, and does nothing on
+a desktop's touch screen -- every scroller of the kit's and the app's (`scrollPan`, `scrollTick`);
+`scrollSnap(id, every)` brings one to rest on a stop, or a page at a time (`paging`).
+`RETRO_SCROLL=ios` (or `android`) tries another system's.
+
 `memo(key, inputs): body` keeps a part of the window that has not changed: its code does not
 run again until `inputs` do (or the pointer or a key is in it), and it is drawn from what it
 kept -- a dashboard's still half, a long form beside a spinner.
@@ -3415,8 +3443,22 @@ let v = videoView("intro.mp4", height = 240)      # play / pause, position, time
 audioView("https://example.com/ep12.mp3", speed = 1.5, title = "Episode 12")   # any speed
 seekVideo("https://example.com/ep12.mp3", 754_000)   # where it was left (a key or the path)
 discard videoView("https://example.com/live.m3u8")  # web addresses and streams (HLS)
+discard videoView(url, headers = [("Referer", "https://example.com/")])   # a stream's own headers
+preloadVideo(nextUrl, "next")                     # opened ahead, paused and unseen (0.99.4)
+for t in videoTracks(url): echo t.name            # its sounds and subtitles; videoCue: the words now
 animation(spinner)        # spinner = loadGif(readFile("spinner.gif"))
 ```
+
+**A stream's player** (0.99.4): `retro_exoplayer`'s `streamView(url, r)` is a stream's picture
+alone in a place, for a TV's or a film's player that draws its own keys on it -- on Android
+Media3's ExoPlayer with HLS, DASH and MPEG-TS, the stream's own headers, a broken stream tried
+again, the sound's and the subtitles' tracks and the subtitles' words, a player opened ahead
+(`streamPreload`), FFmpeg's sound decoders where the app brings them, its picture over the app's
+drawing, under it or drawn by the kit from the GPU; elsewhere the kit's `videoView`
+(packages/retro_exoplayer/README.md). **Video as a picture for any player**: `videoSurface(key,
+r)` (`retroui/videotexture`, Android) is the kit's texture with a Surface a player of another's
+draws into (`org.retro.RetroMedia.surface(key)` in Java), drawn as the kit's own picture;
+`drawPlayerVideo(key, player, r)` draws any AVPlayer's pictures on macOS and iOS.
 
 The kit decodes WAV and makes tones itself and plays them through the
 system's own audio, loaded only when the first sound plays; videos and the
@@ -3640,7 +3682,10 @@ app "Shop", 420, 300:
 | `requestAttention` | ✓ | ✓ | ✓ | – | – | ✓ |
 | camera, microphone, media keys, secrets, signing in | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The Gallery's System page tries each one.
+The Gallery's System page tries each one. A notification's buttons may act
+with the app left where it is (0.99.4, Android): `notify(..., actions =
+["Pause", "Cancel"], inPlace = true)` -- what was pressed comes to
+`notificationActions` while it runs.
 
 ## The device
 
@@ -3753,7 +3798,8 @@ glueView("map-1", rect(x, y, w, h))                                  # their vie
 
 `retrokit package new retro_maps` makes one to start from. `packages/` has two:
 **retro_gauges** (`dial`, a dial gauge, Nim only) and **retro_exoplayer** (`exoView`: Media3's
-ExoPlayer on Android, the kit's player elsewhere).
+ExoPlayer on Android, the kit's player elsewhere; 0.2, `streamView`: a TV's or a film's stream
+player, [its README](packages/retro_exoplayer/README.md)).
 
 ## Updates inside the app
 
@@ -4089,7 +4135,7 @@ installed and removed) and by macOS (`codesign --verify --deep --strict`).
 | Windows | WinAPI (GDI) | `nim c -d:release --app:gui app.nim` | Wine; GitHub: the portable tests, the live check (WebView2), a program signed and an MSIX installed by Windows |
 | Windows from Linux | WinAPI | `nim c -d:release -d:mingw --cpu:amd64 --app:gui --passL:-static app.nim` | built |
 | macOS | Cocoa | `nim c -d:release app.nim` (`retrokit mac` for the `.app`) | GitHub: the portable tests, the live check (WKWebView) drawn by the GPU, an `.app` signed in Nim checked by `codesign` and run |
-| Android 7+ | NativeActivity | `retroapk app.nim` (`--aab` for Google Play) | built, signed, verified with `apksigner`, `aapt`, `jarsigner` and `bundletool`; built without the NDK (clang + lld, zig); run on a tablet; the driver against a simulated Android; GitHub: the live check and the device check in the emulator (OpenGL ES and Vulkan) |
+| Android 7+ | NativeActivity | `retroapk app.nim` (`--aab` for Google Play) | built, signed, verified with `apksigner`, `aapt`, `jarsigner` and `bundletool`; built without the NDK (clang + lld, zig); run on a tablet; the driver against a simulated Android; GitHub: the live check and the device check in the emulator (OpenGL ES and Vulkan), and on real phones, tablets and TV boxes in Firebase Test Lab once its key is set (0.99.4, a Game Loop test) |
 | iOS 14+ | UIKit | `retroios app.nim` (`--ipa` for the App Store) | linked against the iOS SDK; GitHub: the live check in the Simulator, drawn by the GPU |
 | The web | WebAssembly (clang and wasm-ld, the kit's own C library) | `retrokit web app.nim` | Chromium (Playwright), 100 % and 200 %, here and on GitHub |
 | WASI (Wasmtime, Wasmer, WAMR, Node) | none: a program without a window, its files through WASI | `retrokit web tool.nim --wasi` | Node's `node:wasi`, here and on GitHub; Wasmtime and WAMR's iwasm here |
@@ -4126,7 +4172,11 @@ word -- the document of the benchmarks wraps in half the time it took in
 0.70. Maps, 3D scenes, canvases and
 report pages are drawn into pictures of their own only when they change;
 slow work (listing folders, decoding pictures) runs on worker threads
-(`retroui/background`).
+(`retroui/background`). Against GPUI Fast's own scenes (a sidebar, a data
+table, a list and a stream of quotes scrolled or changing), the kit costs
+as little or less on a modest machine drawing on the CPU
+(docs/benchmarks.md, 0.99.4); the GPU's main shader works out its colors
+in 16-bit floats where the GPU has them (Apple's, Mali, Adreno).
 
 **Starting.** What a program carries packed -- the bold of the UI's font,
 the icons' font, the pixel icons, an app's own fonts (`addFontData(...,
@@ -4640,11 +4690,16 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_ink`, `test_paintbehind` | brush dabs along a stroke stamped on the CPU and on the GPU (EGL, off screen) to the same pixels within a few levels; a big brush painted behind its stroke giving the very pixels of painting at once, the stroke shown as ink until it ends, one step to undo |
 | `test_gpucompute` | products of matrices on the GPU (float textures, or floats in 8-bit ones) within rounding of the CPU's, on another thread too; the image models' convolution, linear layers and attention through it; skipped without OpenGL |
 | `test_arabictype` | Arabic found as written either way, break characters, the pages a story comes from and goes on in, white spaces of a set width, Copyfit, the Quran's text (a Tanzil file's lines: looked up, searched, ayah numbers, a typed text checked), the tashkeel moved by hand, Islamic patterns |
-| `test_topmost` | a press goes to the control on top where it went down (0.99.3): a button over an area that takes presses, a grayed control on top, `takePressIn`, a part kept by `memo` on top, the control on top gone the next frame, a part asked before the panel it lies in, a grip put on top again (`hitOnTop`) |
+| `test_topmost` | a press goes to the control on top where it went down (0.99.3): a button over an area that takes presses, a grayed control on top, `takePressIn`, a part kept by `memo` on top, the control on top gone the next frame, a part asked before the panel it lies in, a grip put on top again (`hitOnTop`); (0.99.4) a smaller control asked before a banner it lies on keeps its press, a cover said once where it was asked (not with `whole`, nor in `covering`), `lastPress`, the old `hover(r) and takePress()` said once |
 | `test_scrollground`, `test_gpuscroll` | a scrolled view's pixels moved where 0.99.2 drew it again -- clips that move with the content, rounded cards over its edge, pictures in rounded masks, over a hole -- the same pixels as drawn whole; on the GPU, copied where the last frame is (the screen's buffer kept, an older one, not known), with OpenGL and Vulkan |
 | `test_arrowtree` | the arrow keys walk the frame tree: along a shelf before the nearer one below, out of it, to a control a panel holds out of sight (scrolled to it); the tree's rows and controls |
 | `test_frametimes` | `showFrameTimes`: a box at the top right while it is on, nothing of it once off, the frames measured only then |
 | `test_golden` | the kept pictures on the CPU, OpenGL and Vulkan; masks, frosted glass and a lens drawn by the GPU with nothing read back |
+| `test_vkupload` | Vulkan's texture writes (0.99.4): a texture written again after a render pass began has both writes in it, and no copy is recorded inside a render pass (CI: under Vulkan's validation layer) |
+| `test_testmode` | a test's run (0.99.4, `setTestMode`): the window exactly as `RETRO_SIZE` asks, the controls at `RETRO_SCALE`, nothing kept brought back; out of it, the kept size back |
+| `test_scrollfeel` | scrolling as each system scrolls (0.99.4): a flick further on iOS than on Android, `scrollSnap` at rest on a stop, a page at a time with `paging`, stops of its own; a pull past a panel's top -- iOS's bounce, Android's give, a desktop's none |
+| `test_mediapieces` | the media pieces (0.99.4): `heroBanner` swiped one title at a time, on to the next by itself, tapped, the keys along it; `titleCard`'s Play; `waitFor`'s lines, its "taking long" and Try Again; a picture by its file decoded on the workers at its size (`pictureBitmap`, `pictureAt`) |
+| `test_livereload` | `retrokit run --live` (0.99.4): a second run finds a panel's scroll, the focus and what `keep` names as the first left them |
 | `test_overview`, `test_cheapglass`, `test_under` | a system view over the app's drawing: its place cut clear at its layer's end, a layer above drawn over it, a press on it the view's; under it, the control drawn on it takes it; a `memo` with a system view runs each frame; frosted glass's cheaper form (its tint alone, solid); frosted glass, a lens and a mask over a view laid under, drawn by the GPU (OpenGL and Vulkan) as the CPU draws them, their alpha too, nothing read back |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
 | `soak_maps3d` (not in `nimble test`: a few minutes, `nim c -r -d:release -d:useMalloc tests/soak_maps3d.nim`) | a long session: the street map moved and zoomed over the world through thousands of tiles, then a model's clips played for thousands of frames -- the memory levels off |

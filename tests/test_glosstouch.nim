@@ -10,6 +10,7 @@ import harness
 
 putEnv("RETRO_TOUCH", "1")
 fakeDriver()
+scrollFeel = platformScrollFeel("ios")   # (0.99.4: Gloss as on an iPhone -- a desktop's stop at the end)
 startApp("glosstouch", W, H)
 doAssert ui.touch, "a touch screen"
 uiLook = lookGloss

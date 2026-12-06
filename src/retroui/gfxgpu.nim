@@ -162,8 +162,8 @@ const FragmentSrc = """
 uniform sampler2D uMask;
 uniform sampler2D uColor;
 uniform sampler2D uBitmap;
-varying vec2 vUv;
-varying vec2 vPos;
+varying highp vec2 vUv;
+varying highp vec2 vPos;
 varying vec4 vCol;
 varying vec4 vMode;
 void main() {
@@ -198,34 +198,40 @@ var glsl3 = false
   ## (0.99.1: the context is OpenGL ES 3 -- the shaders compiled as GLSL ES 3.00, the same sources
   ## through a few names; one it refuses is compiled as 1.00 as before. RETRO_GLES2=1: never.)
 
-proc compileAs(kind: GLenum; src: string; needHigh, three: bool): GLuint
+proc compileAs(kind: GLenum; src: string; needHigh, three: bool; half = false): GLuint
 
-proc compilePair(vsrc, fsrc: string; needHigh = false): (GLuint, GLuint) =
+proc compilePair(vsrc, fsrc: string; needHigh = false; half = false): (GLuint, GLuint) =
   ## (a program's two shaders, as GLSL ES 3.00 when the context is ES 3 -- both as 1.00 when it
   ## refuses one: a program's shaders are of one version. `needHigh`: a fragment shader that must
   ## have 32-bit floats: on an ES GPU without them it does not compile)
   if glsl3:
     let v = compileAs(GL_VERTEX_SHADER, vsrc, needHigh, true)
-    let f = compileAs(GL_FRAGMENT_SHADER, fsrc, needHigh, true)
+    let f = compileAs(GL_FRAGMENT_SHADER, fsrc, needHigh, true, half)
     if v != 0 and f != 0: return (v, f)
     if v != 0: gl.deleteShader(v)
     if f != 0: gl.deleteShader(f)
     gpuDebug("GLSL ES 3.00 refused a shader: compiled as 1.00")
-  (compileAs(GL_VERTEX_SHADER, vsrc, needHigh, false), compileAs(GL_FRAGMENT_SHADER, fsrc, needHigh, false))
+  (compileAs(GL_VERTEX_SHADER, vsrc, needHigh, false), compileAs(GL_FRAGMENT_SHADER, fsrc, needHigh, false, half))
 
-proc compileAs(kind: GLenum; src: string; needHigh, three: bool): GLuint =
+proc compileAs(kind: GLenum; src: string; needHigh, three: bool; half = false): GLuint =
   let low = if needHigh and kind == GL_FRAGMENT_SHADER: "#error no highp floats\n"
             else: "precision mediump float;\n"
+  # (0.99.4, `half`: a fragment shader whose colors are worked out in 16-bit floats where the GPU
+  # has them -- twice the work a cycle, half the registers on Apple's GPUs (as dougallj/applegpu
+  # documents them), Mali and Adreno --, the places it reads -- `highp` -- in 32)
+  let halfFrag = half and kind == GL_FRAGMENT_SHADER
   let head =
     if three:
       # (ES 3 has 32-bit floats everywhere; the 1.00 names made 3.00's)
-      "#version 300 es\nprecision highp float;\n" &
+      "#version 300 es\n" & (if halfFrag: "precision mediump float;\n" else: "precision highp float;\n") &
         (if kind == GL_VERTEX_SHADER: "#define attribute in\n#define varying out\n"
          else: "#define varying in\n#define texture2D texture\nout highp vec4 retroFragColor;\n" &
                "#define gl_FragColor retroFragColor\n")
+    elif gl.es and halfFrag:
+      "#version 100\nprecision mediump float;\n#ifndef GL_FRAGMENT_PRECISION_HIGH\n#define highp mediump\n#endif\n"
     elif gl.es: "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n" &
                 "#else\n" & low & "#endif\n"
-    else: "#version 110\n"
+    else: "#version 110\n#define highp\n#define mediump\n#define lowp\n"
   let full = head & src
   result = gl.createShader(kind)
   var cs = cstring(full)
@@ -242,7 +248,7 @@ proc compileAs(kind: GLenum; src: string; needHigh, three: bool): GLuint =
     result = 0
 
 proc makeProgram(): bool =
-  let (vs, fs) = compilePair(VertexSrc, FragmentSrc)
+  let (vs, fs) = compilePair(VertexSrc, FragmentSrc, half = true)
   if vs == 0 or fs == 0: return false
   prog = gl.createProgram()
   gl.attachShader(prog, vs)

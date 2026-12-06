@@ -14,6 +14,13 @@
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there (the script's answer) before going on.
 ##
+## On real devices (0.99.4) it runs as a Game Loop test in Firebase Test Lab
+## (`.github/workflows/devices.yml`): built with `retroapk --game-loop`, started with
+## RETRO_TEST_LOOP (1: OpenGL ES, 2: Vulkan), no script to answer it -- what only the script can
+## see (the screenshots' colors, the window resized, a screen reader's reading) is shown and said
+## as INFO, the rest checked as here, a copy into a texture never recorded inside a render pass
+## with Vulkan (A1); its lines written to the file Test Lab gave it (RETRO_TEST_LOOP_FD).
+##
 ##   retroapk tests/android/devicecheck.nim --debuggable --abi:x86_64 -o:build/devicecheck.apk
 ##   sh tests/android/devicecheck.sh
 
@@ -46,6 +53,7 @@ var
   compareStep = 0
   posters: seq[Bitmap]
 if outDir.len == 0: outDir = dataDir("devicecheck")
+let loop = getEnv("RETRO_TEST_LOOP").len > 0   # (a Game Loop test: no script answers)
 createDir(outDir)
 
 proc say(line: string) =
@@ -62,6 +70,11 @@ proc enter(p: Phase) =
 
 proc acked(p: Phase): bool = fileExists(outDir / ("ack-" & $p))
 
+proc loopDone(since: int; what: string): bool =
+  ## (a Game Loop test: the page shown four seconds -- Test Lab's video has it -- then on)
+  result = loop and since > 4000
+  if result: say "INFO " & what & ": shown (no script here to look at it: Test Lab's video has it)"
+
 proc expect(what: string; r: Rect) =
   ## (where the script finds a color in its screenshot: how many device pixels at least)
   try:
@@ -74,6 +87,15 @@ proc finish() =
   say "DONE " & $failed
   try: writeFile(outDir / "results.txt", lines.join("\n") & "\n")
   except IOError: echo "devicecheck: results.txt not written"
+  let fd = getEnv("RETRO_TEST_LOOP_FD")
+  if fd.len > 0:
+    # (a Game Loop test: the lines into the file Test Lab gave, which it keeps with the run)
+    try:
+      var f: File
+      if open(f, FileHandle(parseInt(fd)), fmWrite):
+        f.write(lines.join("\n") & "\n")
+        f.close()
+    except CatchableError: echo "devicecheck: the Game Loop's results not written"
   setProgramResult(min(failed, 100))
   quitApp()
 
@@ -89,7 +111,9 @@ removeFile(outDir / "expect.txt")
 for p in Phase: removeFile(outDir / ("ack-" & $p))
 
 app "devicecheck", 720, 1280:
-  if ui.frameNo <= 2: enter(if getEnv("DEVICECHECK_ONLY") == "posters": phPosters else: phKeys)
+  if ui.frameNo <= 2:
+    enter(if getEnv("DEVICECHECK_ONLY") == "posters" or getEnv("RETRO_TEST_LOOP") == "2": phPosters
+          else: phKeys)
   let since = ui.now - phaseAt
   case phase
   of phKeys:
@@ -130,7 +154,8 @@ app "devicecheck", 720, 1280:
       expect("0000ff", corner)
       try: writeFile(outDir / "phase.txt", "under-ready")
       except IOError: discard
-    if acked(phUnder) or since > 60000:
+    if loopDone(since, "B5/E2: pages under and over the drawing"): enter(phVideo)
+    elif acked(phUnder) or since > 60000:
       if not acked(phUnder): say "FAIL B5: the script never looked at the pages"
       enter(phVideo)
     wakeIn(200)
@@ -153,7 +178,9 @@ app "devicecheck", 720, 1280:
                       under = true)
     let r = ui.lastRect
     fill(rect(r.x + 20, r.y + r.h - 60, r.w - 40, 40), color(255, 255, 0))    # (a subtitle of the app's)
-    if acked(phVideo):
+    if loopDone(since, "B3: a video under the drawing, the app's subtitle on it (not resized)"):
+      enter(phAccess)
+    elif acked(phVideo):
       say "PASS B3: resized with a video under the drawing, still running"
       enter(phAccess)
     elif since > 90000:
@@ -169,7 +196,10 @@ app "devicecheck", 720, 1280:
     else:
       label "No page now"
     discard button("A button")
-    if acked(phAccess):
+    if loop and since > 5000:
+      say "PASS B4: views came and went " & $toggles & " frames, still running (no screen reader here)"
+      enter(phPosters)
+    elif acked(phAccess):
       say "PASS B4: views came and went " & $toggles & " frames while the window was read, still running"
       enter(phPosters)
     elif since > 90000:
@@ -198,7 +228,10 @@ app "devicecheck", 720, 1280:
       if drawnWithGpu(): say "PASS C1: drawn by the GPU"
       else: say "FAIL C1: drawn by the CPU (" & gpuDescription() & ")"
       if getEnv("RETRO_GPU_API") == "vulkan":
-        if drawnWithVulkan(): say "PASS C6: drawn by Vulkan (" & vulkanDevice() & ")"
+        if drawnWithVulkan():
+          say "PASS C6: drawn by Vulkan (" & vulkanDevice() & ")"
+          say (if vkglCopiesInPass == 0: "PASS" else: "FAIL") &
+              " A1: no copy into a texture recorded inside a render pass (" & $vkglCopiesInPass & ")"
         elif not vulkanReady(): say "SKIP C6: no Vulkan device here (" & vulkanError() & ")"
         else: say "FAIL C6: Vulkan here, the frames drawn by OpenGL ES (" & vulkanError() & ")"
       say (if scrollMoves > movesFrom: "PASS" else: "FAIL") & " A2: the scrolled page's pixels moved (" &

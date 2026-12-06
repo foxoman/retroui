@@ -723,6 +723,14 @@ when not defined(windows) and not defined(macosx) and not defined(ios) and not d
     # (GNOME's color scheme asked again, the frames not waiting for it: the
     # last answer kept until it comes)
 
+var darkSaid = ""   # (`pretendSystemDark`)
+
+proc pretendSystemDark*(dark: bool; on = true) =
+  ## (0.99.4) The system said to be dark (or light) on any system -- `systemDarkMode`,
+  ## `systemColors` --, for a test or a screenshot; `on` false: the system's own again. The code's
+  ## way to $RETRO_SYSTEM_DARK.
+  darkSaid = if not on: "" elif dark: "1" else: "0"
+
 proc systemDarkMode*(): bool =
   ## The user chose a dark look for the system (Android's dark theme, iOS
   ## and macOS Dark appearance, Windows' dark app mode, a dark GTK theme or
@@ -731,7 +739,7 @@ proc systemDarkMode*(): bool =
   ## screenshot.
   when defined(wasm): return systemCall("dark", "") == "1"
   else:
-    let forced = getEnv("RETRO_SYSTEM_DARK")
+    let forced = if darkSaid.len > 0: darkSaid else: getEnv("RETRO_SYSTEM_DARK")
     if forced.len > 0: return forced notin ["0", "false", "no", "off"]
     let now = epochTime()
     if now - darkCache.at < 5: return darkCache.v

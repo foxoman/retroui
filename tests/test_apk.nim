@@ -310,6 +310,11 @@ block symbolized:
     let named = symbolizeReport(report, getTempDir() / "retro-sym.so")
     doAssert named.count(nimName(some.name)) == 2, named
     removeFile(getTempDir() / "retro-sym.so")
+    # (0.99.4) the table an APK carries: the same names, read back, the frames named by it alone
+    let t = readSymbolTable(symbolTable(e))
+    doAssert t.ok and t.syms.len == e.syms.len and t.lookup(off) == (some.name, 16'u64)
+    doAssert symbolizeWith(report, t).count(nimName(some.name)) == 2
+    doAssert symbolizeWith(symbolizeWith(report, t), t) == symbolizeWith(report, t), "named once"
   doAssert nimName("beginFrame__OOZsrcZretrouiZcore_u12585") == "beginFrame (src/retroui/core)"
   doAssert nimName("memcpy") == "memcpy"
   doAssert not readElfSymbols("not a library").ok
@@ -641,9 +646,27 @@ service android:name=org.lib.Sync
   let got2 = resolveMaven(@["org.t:app:1.0"])
   doAssert got2.mapIt(it[0].artifact).sorted == @["app", "dep", "mid"], $got2.mapIt(it[0].artifact)
   mavenRepoArgs.setLen(0)
+  # (0.99.4) --maven-mirror: all of it fetched once into a folder; then --maven-repo:it --offline
+  # with no other repository reachable and an empty cache: from the folder alone
+  putEnv("RETRO_MAVEN_REPOS", "file://" & repo)
+  putEnv("RETRO_MAVEN_CACHE", dir / "cache3")
+  doAssert mirrorMaven(@["org.t:app:1.0"], dir / "mirror") >= 7
+  doAssert fileExists(dir / "mirror" / "org/t/parent/1/parent-1.pom") and
+           fileExists(dir / "mirror" / "org/t/dep/1.10/dep-1.10.jar") and
+           fileExists(dir / "mirror" / "org/t/app/1.0/app-1.0.aar")
+  delEnv("RETRO_MAVEN_REPOS")                       # (the network's, as by default)
+  putEnv("RETRO_MAVEN_CACHE", dir / "cache4")
+  mavenRepoArgs = @[dir / "mirror"]
+  mavenOffline = true
+  doAssert mavenRepos() == @[dir / "mirror"], $mavenRepos()
+  let got3 = resolveMaven(@["org.t:app:1.0"])
+  doAssert got3.mapIt(it[0].artifact & ":" & it[0].version).sorted == @["app:1.0", "dep:1.10", "mid:3.1"]
+  mavenOffline = false
+  mavenRepoArgs.setLen(0)
   delEnv("RETRO_MAVEN_REPOS")
   delEnv("RETRO_MAVEN_CACHE")
-  echo "apk: --maven (what each needs, the newest asked for; --maven-repo, a folder) ok"
+  echo "apk: --maven (what each needs, the newest asked for; --maven-repo, a folder; " &
+       "--maven-mirror, --offline) ok"
   # --shrink: R8 leaves out what nothing keeps
   let javac = findExe("javac")
   if r8Command().len > 0 and javac.len > 0 and androidJar().len > 0:

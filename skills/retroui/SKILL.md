@@ -1182,6 +1182,28 @@ app "Game", 960, 540:
   menus and dialogs are drawn over it, never hidden for them; under it, the app draws on it.
   `backdropBlur` draws its tint alone where blurring costs much (`blurCostly`; `cheapGlass`).
   `retroapk --maven-repo:URL|FOLDER`.
+- 0.99.4: a debug build says on stderr, once and with your line, a control asked over controls
+  asked before it that it takes the presses of (`pressWarnings`): ask it with `whole = true`
+  when they are its parts, or in `covering(interact(...))` when it is meant to cover them (a tap
+  over a video); a smaller control asked before a bigger one it lies in keeps its presses
+  anyway. `showPresses()` (`RETRO_PRESSES=1`) draws what took the last press (`lastPress`).
+  Tests: `setTestMode()` or `RETRO_TEST=1` (the window exactly `RETRO_SIZE`, nothing kept).
+  Scrolling: `scrollFeel` (`platformScrollFeel("ios"|"android"|"desktop")`, `RETRO_SCROLL`);
+  `scrollSnap(id, every, paging)` or `scrollSnap(id, stops)` before `scrollPan`. Pictures by
+  address for drawing of your own: `pictureBitmap(src, w, h)` (nil while it comes),
+  `pictureAt(r, src)`; `ShelfItem.src`. `heroBanner(count, item = proc (i): HeroItem, key)`
+  (`HeroHit`: hit, action, shown), `titleCard(TitleCard(title, meta, plot, src, actions))` in a
+  `bottomSheet` (the key pressed), `waitFor(key, ready, timeoutMs, what = "The list")`
+  (`wsWaiting`, `wsLong`, `wsRetry`: ask again). `posterShelf(..., snap = true)`.
+  Video: `videoView(url, ..., headers = [("Referer", r)])`, `preloadVideo(url, key)`,
+  `videoTracks(key)`, `chooseVideoTrack`, `videoTextOff`, `videoCue` (macOS, iOS);
+  `videoSurface(key, r)` (Android: a Surface any player draws into,
+  `org.retro.RetroMedia.surface(key)`), `drawPlayerVideo(key, avPlayer, r)` (macOS, iOS).
+  `notify(..., actions = ["Pause", "Cancel"], inPlace = true)` (Android: the app left where it
+  is). `retroapk --maven-mirror:DIR --maven:...` once, then `--maven-repo:DIR --offline`;
+  `--game-loop` (Firebase Test Lab); `--no-crash-names`. The code's way to `RETRO_` settings:
+  `setTouchScreen`, `showStats`, `setPhoneCaption`, `forceAccessTree`, `pretendSystemDark`,
+  `spellCheckOff`, `secretsFolder`.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,
@@ -1362,7 +1384,10 @@ Details per OS in BUILDING.md.
 **Retro packages** (docs/packages.md): a Nimble package an app imports and
 has nothing else to do for -- `import retro_gauges` (`dial`, a dial gauge),
 `import retro_exoplayer` (`exoView`: ExoPlayer on Android, `videoView`
-elsewhere). A package's module calls the system's own code through
+elsewhere; 0.2: `streamView(url, r, key, headers, audioLanguage, textLanguage,
+under, texture, shape)` -- a stream's picture alone for a TV's player: HLS,
+DASH, MPEG-TS, retries, `StreamEvent.tracks` and `.cue`, `streamChoose`,
+`streamPreload`, FFmpeg's sound decoders with the app's `libffmpegJNI.so`). A package's module calls the system's own code through
 `retroui/glue`: `retroGlue(android = "android", web = "web")` names its
 folders (its `classes.dex`, its `.js`), `glueCall(target, what, args)` calls
 its Java's static `call` or its script's registered function ("" elsewhere),
@@ -1426,9 +1451,13 @@ the packages the file imports (their `designer.nim`).
 - Calling controls outside the `app` block (or outside `beginFrame` ... `endFrame`).
 - Guessing a parameter name: check the signature in the source or docs.
 - A control of your own taking a press with `hover(r) and takePress()`: it takes it even where
-  something is drawn over it. Use `takePressIn(r)` (0.99.3); a control drawn as parts on its
-  whole place asks `interact(id, r, whole = true)` for the whole. The press goes to the control
-  drawn last: a tap meant to take a picture's or a row's presses is asked after it, not before.
+  something is drawn over it, and a debug build says so (0.99.4). Use `takePressIn(r)` (0.99.3);
+  a control drawn as parts on its whole place asks `interact(id, r, whole = true)` for the whole.
+  The press goes to the control drawn last: a tap meant to take a picture's or a row's presses
+  is asked after it, in `covering(...)`.
+- A warning "the control asked at app.nim(42) covers N asked before it": that control takes
+  their presses. Give it `whole = true` if they are its parts, `covering(...)` if it is meant to
+  cover them, or draw it on a layer above.
 - Drawing a button, a panel or a number box by hand to change its colour,
   its text or its height: it loses the keyboard, the focus ring and the
   screen reader. Use the control's options (section 8, docs/customizing.md),

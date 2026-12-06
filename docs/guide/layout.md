@@ -334,7 +334,8 @@ change under it or near it draws it again (what is under it read back, made smal
 blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
 logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
 outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
-a squircle's continuous curve (`glassMaterial`'s), not a circle's arc.
+a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
+much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
 
 ```nim
 template masked*(r: Rect; corner: float; body: untyped)
@@ -509,7 +510,8 @@ change under it or near it draws it again (what is under it read back, made smal
 blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
 logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
 outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
-a squircle's continuous curve (`glassMaterial`'s), not a circle's arc.
+a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
+much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
 
 ## The glass material: glassMaterial
 

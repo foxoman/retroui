@@ -498,14 +498,20 @@ proc storeAppearance*(s: var Settings) =
   s.del("look.frame")
 
 proc restoreAppearance*(s: Settings) =
-  ## Brings back the look `storeAppearance` stored.
+  ## Brings back the look `storeAppearance` stored -- none of it in a test's run (`setTestMode`).
+  if testMode():
+    # (0.99.4: a test's run -- nothing kept brought back; what the environment says only)
+    themeFromEnv()
+    return
   let t = keptScheme(s.getInt("look.colors", -1), s.getOrDefault("look.scheme", ""))
   if t in 0 .. builtinThemes.high:
     ui.theme = builtinThemes[t].theme
     invalidate()
   themeFromEnv()
-  # ($RETRO_SCALE, when set, wins over what was kept -- as $RETRO_THEME does)
-  if s.hasKey("look.size") and not existsEnv("RETRO_SCALE"): setUiScale(s.getInt("look.size", 100))
+  # ($RETRO_SCALE, when set, wins over what was kept -- as $RETRO_THEME does; a kiosk's layout
+  # never changed by it, 0.99.4)
+  if s.hasKey("look.size") and not existsEnv("RETRO_SCALE") and not kioskScreen():
+    setUiScale(s.getInt("look.size", 100))
   if s.hasKey("look.textstep"): setTextScale(systemText + s.getInt("look.textstep", 0))
   elif s.getInt("look.text", 100) != 100: setTextScale(s.getInt("look.text", 100))  # (0.94's)
   if s.hasKey("look.smooth"): setSmoothScrolling(s.getBool("look.smooth", true))

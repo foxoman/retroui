@@ -38,6 +38,7 @@ import java.lang.reflect.Method;
  *  android_glue.c; android_glue.c calls the public ones. */
 public class RetroActivity extends NativeActivity {
   static native void nativeText(String text);
+  static native void nativeWake();       // (0.99.4: the native loop woken -- a button pressed in place)
   static native void nativeInsets(int top, int left, int bottom, int right);
   /** What a screen reader asked of node `id` (RetroAccess); -1 one came, -2 it went. */
   static native void nativeAccess(int action, int id, String text, double num);
@@ -93,8 +94,10 @@ public class RetroActivity extends NativeActivity {
         }
       }
     } catch (Throwable ignored) { }
+    gameLoop(getIntent());
     super.onCreate(state);
     pictureInView();
+    placeActions();
     takeShared(getIntent());
     takeAction(getIntent());
     RetroDevice.takeLink(getIntent());
@@ -121,6 +124,23 @@ public class RetroActivity extends NativeActivity {
         } catch (UnsatisfiedLinkError e) { }
       }
     });
+  }
+
+  /** (0.99.4) Started as a Game Loop test (Firebase Test Lab, `retroapk --game-loop`): the
+   *  scenario's number in RETRO_TEST_LOOP, the file its results go to open as the descriptor in
+   *  RETRO_TEST_LOOP_FD -- before the native library reads its environment. Scenario 2 draws
+   *  with Vulkan (RETRO_GPU_API=vulkan). */
+  void gameLoop(android.content.Intent in) {
+    if (in == null || !"com.google.intent.action.TEST_LOOP".equals(in.getAction())) return;
+    try {
+      int scenario = in.getIntExtra("scenario", 1);
+      android.system.Os.setenv("RETRO_TEST_LOOP", Integer.toString(scenario), true);
+      if (scenario == 2) android.system.Os.setenv("RETRO_GPU_API", "vulkan", true);
+      if (in.getData() != null) {
+        android.os.ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(in.getData(), "w");
+        if (fd != null) android.system.Os.setenv("RETRO_TEST_LOOP_FD", Integer.toString(fd.detachFd()), true);
+      }
+    } catch (Throwable ignored) { }
   }
 
   /** The RETRO_ settings that only change how the app looks: an APK made without
@@ -774,22 +794,57 @@ public class RetroActivity extends NativeActivity {
    *  check posts notifications too, with no activity. */
   public static void addNotifyActions(Context c, android.app.Notification.Builder b,
                                       String tag, String actions) {
+    addNotifyActions(c, b, tag, actions, false);
+  }
+
+  /** 0.99.4: `inPlace` -- each button left where the app is (a download's Pause, Cancel): sent to
+   *  the running app's receiver (`placeActions`), the app not brought up, the notification kept. */
+  public static void addNotifyActions(Context c, android.app.Notification.Builder b,
+                                      String tag, String actions, boolean inPlace) {
     try {
       Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
       if (launch == null) return;
       String[] as = actions.split("\u0001");
       for (int k = 0; k < as.length && k < 3; k++) {
         if (as[k].length() == 0) continue;
-        Intent it = new Intent(launch);
-        it.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent it = inPlace ? new Intent(c.getPackageName() + PlaceAction).setPackage(c.getPackageName())
+                            : new Intent(launch);
+        if (!inPlace) it.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         it.putExtra(ActionExtra, tag + "\t" + as[k]);
         it.putExtra(KeyExtra, actionKey(c));
         int code = (tag + "\t" + as[k]).hashCode() & 0x7fffffff;
-        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, code, it,
-            0x04000000 | 0x08000000);         // IMMUTABLE, UPDATE_CURRENT
+        android.app.PendingIntent pi = inPlace
+            ? android.app.PendingIntent.getBroadcast(c, code, it, 0x04000000 | 0x08000000)
+            : android.app.PendingIntent.getActivity(c, code, it, 0x04000000 | 0x08000000);  // IMMUTABLE, UPDATE_CURRENT
         b.addAction(new android.app.Notification.Action(0, as[k], pi));
       }
     } catch (Throwable t) { }
+  }
+
+  static final String PlaceAction = ".RETRO_NOTIFY_ACTION";
+  static android.content.BroadcastReceiver placeReceiver;
+
+  /** (0.99.4) The receiver of the buttons pressed in place, while the app runs: what was pressed
+   *  taken as a button that opened it is ("notifyActions"), the native loop woken for it. */
+  void placeActions() {
+    if (placeReceiver != null) return;
+    placeReceiver = new android.content.BroadcastReceiver() {
+      @Override public void onReceive(Context c, Intent i) {
+        String a = i.getStringExtra(ActionExtra);
+        String key = i.getStringExtra(KeyExtra);
+        if (a == null || key == null || !key.equals(actionKey(c))) return;
+        synchronized (notifyActions) { notifyActions.add(a); }
+        try { nativeWake(); } catch (Throwable t) { }
+      }
+    };
+    android.content.IntentFilter f = new android.content.IntentFilter(getPackageName() + PlaceAction);
+    try {
+      if (Build.VERSION.SDK_INT >= 33) {
+        // (RECEIVER_NOT_EXPORTED: only the app's own notifications' buttons reach it)
+        Context.class.getMethod("registerReceiver", android.content.BroadcastReceiver.class,
+                                android.content.IntentFilter.class, int.class).invoke(this, placeReceiver, f, 4);
+      } else registerReceiver(placeReceiver, f);
+    } catch (Throwable t) { placeReceiver = null; }
   }
 
   void takeShared(Intent i) {

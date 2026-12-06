@@ -115,6 +115,13 @@ check glueDirs([tmp / "c"], "web") == @[pkg / "src" / "web"], "...retroweb retro
 check fileExists(root / "packages" / "retro_exoplayer" / "src" / "android" / "classes.dex") and
       readFile(root / "packages" / "retro_exoplayer" / "src" / "android" / "classes.dex").startsWith("dex\n"),
       "retro_exoplayer's classes.dex: ExoPlayer in it, built (its build-dex.sh)"
+block:
+  # (0.2: the stream's player -- HLS and DASH found by their names, the FFmpeg extension kept by
+  # its, the kit's texture's Surface asked for)
+  let dex = readFile(root / "packages" / "retro_exoplayer" / "src" / "android" / "classes.dex")
+  check "exoplayer/hls/HlsMediaSource$Factory;" in dex and "exoplayer/dash/DashMediaSource$Factory;" in dex and
+        "Landroidx/media3/decoder/ffmpeg/FfmpegAudioRenderer;" in dex and "Lorg/retro/RetroMedia;" in dex,
+        "...with HLS, DASH, the FFmpeg extension's Java and the kit's Surface (0.2)"
 
 # ---- the packages' designer modules compile against the designer's registry ----------------------
 

@@ -128,6 +128,40 @@ proc abiOf(report: string): string =
   for (k, abi) in [("arm64", "arm64-v8a"), ("x86_64", "x86_64"), ("aarch64", "arm64-v8a")]:
     if "/lib/" & k & "/" in report or abi in report: return abi
 
+proc symbolizeWith*(report: string; e: ElfSymbols): string =
+  ## (0.99.4) `report` with each frame in libmain.so followed by its function's name, from the
+  ## names `e` (`readElfSymbols`, `readSymbolTable`).
+  var lines: seq[string]
+  for line in report.splitLines:
+    let off = frameOffset(line)
+    if off == 0 or "  -- " in line:
+      lines.add line
+      continue
+    let (name, delta) = e.lookup(off)
+    lines.add(if name.len > 0: line & "  -- " & nimName(name) & " +0x" & toHex(delta).strip(trailing = false, chars = {'0'})
+              else: line & "  -- ?")
+  lines.join("\n")
+
+proc symbolTable*(e: ElfSymbols): string =
+  ## (0.99.4) The functions' names of a library as a small table of text -- a line each, where it
+  ## starts and how long it is (hexadecimal) and its name -- for an APK to carry (`retroapk`) and
+  ## its "stopped" screen to name a crash's frames by itself (`readSymbolTable`).
+  for s in e.syms:
+    result.add toHex(s.start).strip(trailing = false, chars = {'0'}) & " " &
+               toHex(s.size).strip(trailing = false, chars = {'0'}) & " " & s.name & "\n"
+
+proc readSymbolTable*(text: string): ElfSymbols =
+  ## (0.99.4) The names a `symbolTable` holds.
+  for line in text.splitLines:
+    let p = line.split(' ', 2)
+    if p.len < 3: continue
+    var a, b: BiggestUInt
+    if parseHex(p[0], a) == 0 and p[0] != "": continue
+    discard parseHex(p[1], b)
+    result.syms.add ElfSymbol(start: uint64(a), size: uint64(b), name: p[2])
+  result.ok = result.syms.len > 0
+  if not result.ok: result.error = "no names in the table"
+
 proc symbolizeReport*(report, symbols: string): string =
   ## `report` with each frame in libmain.so followed by its function's name.
   ## `symbols`: the library kept with its names, or the folder of them (one
@@ -149,13 +183,4 @@ proc symbolizeReport*(report, symbols: string): string =
     return report & "\n(no libmain.so in " & symbols & ")"
   let e = readElfSymbols(try: readFile(lib) except IOError: "")
   if not e.ok: return report & "\n(" & lib & ": " & e.error & ")"
-  var lines: seq[string]
-  for line in report.splitLines:
-    let off = frameOffset(line)
-    if off == 0:
-      lines.add line
-      continue
-    let (name, delta) = e.lookup(off)
-    lines.add(if name.len > 0: line & "  -- " & nimName(name) & " +0x" & toHex(delta).strip(trailing = false, chars = {'0'})
-              else: line & "  -- ?")
-  lines.join("\n")
+  symbolizeWith(report, e)

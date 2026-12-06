@@ -33,7 +33,7 @@ jobs:
           nim-version: ${{ matrix.nim }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache
-        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers ccache
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache
       - name: The C the last run built (ccache)
         # (four fifths of a test's build is the C compiler's; most of the
         # C is the same from one push to the next)
@@ -65,11 +65,15 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: The kept pictures, scrolled views moved, glass on a see-through frame, drawn by Vulkan (0.99.3; on OpenGL and the CPU among the tests)
+      - name: Drawn by Vulkan under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice (0.99.4; on OpenGL and the CPU among the tests)
         run: |
-          RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/test_golden.nim
-          RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/test_gpuscroll.nim
-          RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/test_under.nim
+          # (a Vulkan call the spec does not allow fails the step, as any test that fails: Mali and
+          # Adreno are less forgiving than lavapipe)
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+          for t in test_vkupload test_golden test_gpuscroll test_under test_vkgl; do
+            RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
+            if grep -q "Validation Error" vk-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
+          done
       - name: Fuzz (a short run)
         run: |
           nim c -r -d:release --hints:off tests/fuzz/fuzz.nim tests/fuzz/seeds 2000

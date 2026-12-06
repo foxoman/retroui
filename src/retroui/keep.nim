@@ -16,10 +16,17 @@
 ## gives it. The values are written a quarter of a second after they change, and when the app
 ## ends; `keepAt` names a value itself, where two modules' variables have the same name.
 ##
+## (0.99.4) The kit's own too, with nothing named: every list's, page's and shelf's scroll, the
+## caret and what was being typed in a field, the tabs and the panes as they were, the focus --
+## so a save shows the change where you were. Keep the app's own page stack (`initPages`) with
+## `keep nav`.
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, jsonutils, os, times, macros]
 import core
+
+{.used.}   # (imported by retroui for what it does as it starts, not for a name)
 
 var
   keepers: seq[tuple[name: string; save: proc (): JsonNode {.closure.}]]
@@ -81,6 +88,53 @@ proc keepAt*[T](name: string; v: ptr T) =
     hooked = true
     endFrameHooks.add keepTick
     stopAppHooks.add proc () {.nimcall.} = saveKept()
+
+# ---- the kit's own (0.99.4): the widgets' memory, the focus ---------------------------------------
+
+proc kitSave(): JsonNode =
+  ## (each widget's memory that holds something -- a scroll, a caret, a tab, typed text -- and
+  ## the focus)
+  result = newJObject()
+  var ws = newJArray()
+  for id, st in widgetStates():
+    if st.scrollX == 0 and st.scrollY == 0 and st.caret == 0 and st.anchor == 0 and st.aux == 0 and
+       st.aux2 == 0 and st.buf.len == 0: continue
+    ws.add %*[int64(uint32(id)), st.scrollX, st.scrollY, st.caret, st.anchor, st.aux, st.aux2, st.buf]
+  result["states"] = ws
+  result["focus"] = %int64(uint32(ui.focus))
+
+var kitBack = false
+
+proc kitRestore() {.nimcall.} =
+  ## (the first frame of a run: the memory the run before left put back, before anything is drawn)
+  if kitBack: return
+  kitBack = true
+  let n = keptNode("retroui.kit")
+  if n == nil or n.kind != JObject: return
+  try:
+    for e in n{"states"}.getElems:
+      let a = e.getElems
+      if a.len < 8: continue
+      let id = Id(uint32(a[0].getBiggestInt))
+      var st = state(id)
+      st.scrollX = a[1].getInt
+      st.scrollY = a[2].getInt
+      st.caret = a[3].getInt
+      st.anchor = a[4].getInt
+      st.aux = a[5].getInt
+      st.aux2 = a[6].getInt
+      st.buf = a[7].getStr
+      state(id) = st
+    let f = n{"focus"}.getBiggestInt
+    if f != 0: ui.focus = Id(uint32(f))
+  except CatchableError: discard          # (written by another version of the kit: as it starts)
+
+if keepsState():
+  keepers.add (name: "retroui.kit", save: proc (): JsonNode {.closure.} = kitSave())
+  beginFrameHooks.add kitRestore
+  hooked = true
+  endFrameHooks.add keepTick
+  stopAppHooks.add proc () {.nimcall.} = saveKept()
 
 macro keep*(vars: varargs[typed]): untyped =
   ## Each variable put back as the run before left it (`retrokit run --watch`), and noted for

@@ -23,7 +23,7 @@ proc notifyAvailable*(): bool =
 
 proc notify*(title, body: string; app = ""; icon = ""; tag = "";
              actions: openArray[string] = []; progress = -1.0; ongoing = false;
-             silent = false): bool {.discardable.} =
+             silent = false; inPlace = false): bool {.discardable.} =
   ## A notification of the browser (it asks the user the first time; its
   ## `actions` left out: a page's notifications have no buttons without a
   ## service worker; `progress` and `ongoing` too -- a page's have no bar; `silent` kept).

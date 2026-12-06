@@ -105,6 +105,9 @@ proc run*(n = 1) =
         # (the app ended -- quitApp, its window closed, the phone's Back -- and takes no more
         # input: a test that still has some fails here, instead of running frames forever)
         doAssert queue.len == 0 and eventsWaiting() == 0, "the app ended with input still to come"
+        # (no frame begun: nothing drawn -- as an app's own loop, `while beginFrame()`)
+        inc i
+        continue
     view()
     endFrame()
     inc i

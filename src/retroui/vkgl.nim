@@ -298,6 +298,8 @@ type
     extra: seq[GpuBuf]
     frame: int                           ## (its commands' number, sent: `gSent`)
     busy: bool
+    bars: GpuBuf                         ## (Android: the two pixels under the system's bars, read)
+    barsRead: bool
 
 const
   FmtRgba8 = 37'i32
@@ -357,6 +359,9 @@ var
   gPassTex = 0
   gOwn = 0                               ## (the texture the frame is drawn into: `gTexes` index + 1)
   gStandIn = 0                           ## (a 1 x 1 texture for a sampler that has none to read)
+  vkglCopiesInPass* = 0
+    ## (0.99.4, for tests) Copies into a texture recorded inside a render pass -- never: Vulkan does
+    ## not allow it (Mali drew them in pieces); `tests/test_vkupload.nim` holds it at 0.
   gSlotsMade = false                     ## (the render pass, the pools, the slots: made)
   gW, gH = 0
   gSurface, gSwap: VkObj
@@ -443,6 +448,41 @@ proc collect() =
     else: keep.add g
   gGraveyard = keep
 
+when androidApp:
+  proc uirelays_bar_rows(h: cint; yt, yb: ptr cint) {.importc, cdecl.}
+  proc uirelays_system_bars(top, bottom: uint32) {.importc, cdecl.}
+
+proc barsAsk(s: var GSlot) =
+  ## (0.99.4, Android: the frame about to be shown -- the kit's own, in GL's rows -- its two pixels
+  ## under the status bar and the navigation bar copied out, read when the slot comes round again:
+  ## the system's bars colored as with OpenGL, nothing waited for)
+  when androidApp:
+    if gOwn <= 0: return
+    let h = gTexes[gOwn - 1].h
+    let w = gTexes[gOwn - 1].w
+    if w < 2 or h < 2: return
+    if s.bars.buf == 0: s.bars = newBuf(8)
+    if s.bars.data == nil: return
+    var yt, yb: cint
+    uirelays_bar_rows(cint(h), addr yt, addr yb)
+    var rs = [VkBufferImageCopy(bufferOffset: 0, aspectMask: 1, layerCount: 1, x: int32(w div 2),
+                                y: int32(h - 1 - yt), w: 1, h: 1, d: 1),
+              VkBufferImageCopy(bufferOffset: 4, aspectMask: 1, layerCount: 1, x: int32(w div 2),
+                                y: int32(h - 1 - yb), w: 1, h: 1, d: 1)]
+    gf.cmdCopyImageToBuffer(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, s.bars.buf, 2, addr rs[0])
+    s.barsRead = true
+  else: discard s
+
+proc barsSay(s: var GSlot) =
+  ## (the slot's frame done: the colors it read said to the system's bars)
+  when androidApp:
+    if not s.barsRead or s.bars.data == nil: return
+    s.barsRead = false
+    let p = cast[ptr UncheckedArray[byte]](s.bars.data)
+    uirelays_system_bars((uint32(p[0]) shl 16) or (uint32(p[1]) shl 8) or uint32(p[2]),
+                         (uint32(p[4]) shl 16) or (uint32(p[5]) shl 8) or uint32(p[6]))
+  else: discard s
+
 proc waitSlot(i: int): bool =
   ## (the slot's last commands done -- only then is what they use let go of, its command buffer
   ## begun again: a slow GPU, or lavapipe on a busy machine, can take more than one wait (0.99.3:
@@ -458,6 +498,7 @@ proc waitSlot(i: int): bool =
       return false
     s.busy = false
     gDone = max(gDone, s.frame)
+    barsSay(s)
   true
 
 proc ensureCmd(): bool =
@@ -590,7 +631,12 @@ proc upload(t: int; x, y, w, h: int; format, typ: GLenum; data: pointer) =
   elif rowIn == rowOut: copyMem(p, src, rowOut * h)
   else:
     for j in 0 ..< h: copyMem(addr p[j * rowOut], addr src[j * rowIn], rowOut)
+  # (0.99.4: a copy is never recorded inside a render pass -- `toLayout` ends the pass only when the
+  # layout changes, and a texture written twice with other drawing between stays in `LayoutDst`:
+  # Mali drew such letters and corners in pieces)
+  endPass()
   toLayout(t, LayoutDst)
+  if gInPass: inc vkglCopiesInPass
   var region = VkBufferImageCopy(bufferOffset: uint64(off), aspectMask: 1, layerCount: 1, x: int32(x), y: int32(y),
                                  w: uint32(w), h: uint32(h), d: 1)
   gf.cmdCopyBufferToImage(gSlots[gSlot].cmd, buf, x0.img, LayoutDst, 1, addr region)
@@ -1549,6 +1595,7 @@ proc vgSwap(): bool =
     return true
   let img = gSwapImgs[int(index)]
   toLayout(gOwn, LayoutSrc)
+  barsAsk(gSlots[gSlot])
   barrier(img, LayoutUndef, LayoutDst)
   let ow = int32(gTexes[gOwn - 1].w)
   let oh = int32(gTexes[gOwn - 1].h)

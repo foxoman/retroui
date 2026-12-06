@@ -2,6 +2,9 @@
 ## a row of posters the finger slides sideways under its heading -- tall or wide or square, the
 ## ten best numbered, a line of how much was watched under each, a gray line under its name --,
 ## a row of round logos, and the picture across a film's page that drifts as the page scrolls.
+## (0.99.4) A banner of titles swiped one at a time (`heroBanner`), a title's card for a bottom
+## sheet (`titleCard`), the pale lines of what is coming and the word that it is taking long
+## (`waitFor`); a picture by its web address or file (`ShelfItem.src`, `retroui/picture`).
 ##
 ## .. code-block:: nim
 ##   import retroui/shelves
@@ -21,8 +24,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[hashes, unicode]
-import gfx, core, widgets, pages
+import std/[hashes, unicode, tables]
+import gfx, core, widgets, pages, modern, picture
 import uirelays/input
 
 type
@@ -42,6 +45,8 @@ type
     dim*: bool            ## darkened: not to be had now (a stream that is down)
     badge*: string        ## a small tag on its corner ("NEW", "4K")
     shared*: string       ## its `sharedRect` key: it moves to the page it opens
+    src*: string          ## (0.99.4) its picture's web address or file, when `picture` is nil:
+                          ## fetched, decoded at its size and kept by the kit (`pictureBitmap`)
 
   ShelfHit* = object
     ## What happened on a shelf this frame.
@@ -93,8 +98,10 @@ proc bigNumeral*(r: Rect; n: int) =
 proc shelfPicture*(r: Rect; it: ShelfItem; corner: float) =
   ## One of a shelf's pictures in `r`: its picture filling it (or its color and first letter),
   ## darkened when `dim`, its progress line, its badge.
+  let pic = if it.picture == nil and it.src.len > 0: pictureBitmap(it.src, r.w, r.h) else: it.picture
   masked(r, corner):
-    if it.picture != nil and it.picture.pixelsReady: drawBitmapCover(r, it.picture)
+    if pic != nil and pic.pixelsReady: drawBitmapCover(r, pic)
+    elif it.src.len > 0 and not pictureFailed(it.src, r.w, r.h): shimmer(r)
     else:
       let c = if it.tint.a != 0: it.tint else: tintOf(it.title)
       gradientFill(r, mixColor(c, color(255, 255, 255), 0.12), mixColor(c, color(0, 0, 0), 0.35))
@@ -116,11 +123,13 @@ proc shelfPicture*(r: Rect; it: ShelfItem; corner: float) =
 
 proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key: string;
                   shape = ssPoster; numbered = false; seeAll = false; width = 0; ahead = 3;
-                  wantPicture: proc (i: int) = nil): ShelfHit =
+                  wantPicture: proc (i: int) = nil; snap = false): ShelfHit =
   ## A shelf of `count` pictures under `title` ("": no heading), slid sideways by a finger, the
   ## wheel or the keys; `item(i)` asked only for those on the screen, `wantPicture(i)` for the
   ## `ahead` past them -- their pictures fetched before they are slid to. `numbered`: each with
   ## its place before it, large (the ten best). `width`: a picture's width (0: the shape's own).
+  ## `snap` (0.99.4): let go, it comes to rest with a picture at its start (`scrollSnap`). A
+  ## remote's or the keys' focus glides along it, the one focused a little larger (0.99.4).
   result = ShelfHit(hit: -1, held: -1, first: -1, last: -1)
   if title.len > 0 and shelfHeading(title, seeAll): result.seeAll = true
   if count <= 0: return
@@ -158,6 +167,7 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
       for i in firstI .. min(count - 1, (x + r.w) div (cw + gap) + ahead): wantPicture(i)
     return
   if hi > 0:
+    if snap: scrollSnap(id, cw + gap)
     scrollPan(id, x, hi, r, sideways = true)
     if hover(r) and canInput() and (ui.wheelX != 0 or (ui.wheel != 0 and ShiftPressed in ui.mods)):
       x = clamp(x - (if ui.wheelX != 0: ui.wheelX else: ui.wheel) * dp(48), 0, hi)
@@ -191,13 +201,17 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
       if keyHit(KeyEnter): hit.clicked = true
       elif keyHit(fwd) and i + 1 < count:
         ui.focus = cid + 1
-        x = clamp((i + 1) * (cw + gap) - r.w div 2, 0, hi)
+        scrollTo(id, x, clamp((i + 1) * (cw + gap) - r.w div 2 + cw div 2, 0, hi), hi)   # (0.99.4: gliding)
       elif keyHit(back) and i > 0:
         ui.focus = cid - 1
-        x = clamp((i - 1) * (cw + gap) - r.w div 2, 0, hi)
+        scrollTo(id, x, clamp((i - 1) * (cw + gap) - r.w div 2 + cw div 2, 0, hi), hi)
     let px0 = if ui.rtl: cx else: cx + numW
     if numbered: bigNumeral(rect(if ui.rtl: cx + pw - dp(10) else: cx, r.y + dp(6), numW + dp(10), ph - dp(6)), i + 1)
     var pic = pressShape(rect(px0, r.y, pw, ph), hit.down)
+    if hit.focused and ui.focusCues:
+      # (0.99.4: focused by a remote or the keys, a TV's way: the picture a little larger)
+      let g = max(dp(2), pw div 24)
+      pic = rect(pic.x - g, pic.y - g * ph div pw, pic.w + 2 * g, pic.h + 2 * g * ph div pw)
     if it.shared.len > 0: pic = sharedRect(it.shared, pic)
     shelfPicture(pic, it, corner)
     if hit.focused: focusFrame(rect(pic.x - dp(2), pic.y - dp(2), pic.w + dp(4), pic.h + dp(4)))
@@ -289,3 +303,199 @@ proc backdropHeader*(b: Bitmap; height: int; drift = 3; tint = Color()): Rect =
   let fadeH = height * 2 div 3
   gradientFill(rect(top.x, top.y + height - fadeH, top.w, fadeH), withAlpha(ui.theme.window, 0),
                ui.theme.window)
+
+# ---- a banner of titles (0.99.4) ---------------------------------------------------------------------
+
+type
+  HeroItem* = object
+    ## A title of a `heroBanner`.
+    title*: string        ## its name, large
+    subtitle*: string     ## a line under it ("2024 · Drama · 2 h 10 min")
+    picture*: Bitmap      ## its picture (nil: `src`'s, else its color)
+    src*: string          ## its picture's web address or file (`pictureBitmap`)
+    tint*: Color          ## its color while it has no picture (Color(): one made from its name)
+    action*: string       ## its key's word ("Play"; "": none)
+  HeroHit* = object
+    ## What happened on a `heroBanner` this frame.
+    hit*: int             ## the title tapped, clicked or Entered (-1 none)
+    action*: int          ## the title whose key was pressed (-1 none)
+    shown*: int           ## the title in view
+
+var heroTouched: Table[Id, int]         # (when each banner last moved by a hand: it waits a while)
+
+proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height = 0;
+                 everyMs = 7000): HeroHit =
+  ## A banner across the page, one title at a time -- its picture filling it, darker toward its
+  ## foot under its name, a line and its key --, swiped sideways one title a swipe (`scrollSnap`
+  ## paging), going on to the next by itself every `everyMs` while nobody touches it (0: never),
+  ## dots under it saying which. The left and right keys with the focus on it go along (a TV's
+  ## remote), Enter or a tap is `hit`. `height` 0: nine sixteenths of its width, at most two
+  ## fifths of the window. `item(i)` asked only for the titles in view.
+  result = HeroHit(hit: -1, action: -1)
+  if count <= 0: return
+  let w0 = available()
+  let h = if height > 0: height else: min(w0 * 9 div 16, ui.h * 2 div 5)
+  let r = place(0, h, fill = true)
+  let id = idOf("hero:" & key)
+  var ws = state(id)
+  let hi = (count - 1) * r.w
+  var x = clamp(ws.scrollX, 0, hi)
+  let was = x
+  if not onScreen(r) and ui.focus != id + 1: return
+  scrollSnap(id, r.w, paging = true)
+  if scrollPan(id, x, hi, r, sideways = true) or (ui.mouseDown and mouseIn(r)): heroTouched[id] = ui.now
+  scrollTick(id, x, hi)
+  let cur = clamp((x + r.w div 2) div max(1, r.w), 0, count - 1)
+  result.shown = cur
+  let hit = interact(id + 1, r, focusable = true)
+  if hit.focused and canInput():
+    ui.takesEnter = true
+    let fwd = if ui.rtl: KeyLeft else: KeyRight
+    let back = if ui.rtl: KeyRight else: KeyLeft
+    if keyHit(KeyEnter): result.hit = cur
+    elif keyHit(fwd) and cur + 1 < count:
+      scrollTo(id, x, (cur + 1) * r.w, hi)
+      heroTouched[id] = ui.now
+    elif keyHit(back) and cur > 0:
+      scrollTo(id, x, (cur - 1) * r.w, hi)
+      heroTouched[id] = ui.now
+  if hit.clicked and not scrollCaught() and abs(x - was) < dp(4): result.hit = cur
+  # (by itself: the next title after a while untouched -- the first again after the last)
+  if everyMs > 0 and count > 1 and not scrolling(id) and not ui.mouseDown:
+    let since = ui.now - heroTouched.getOrDefault(id, ui.now - 1)
+    if not heroTouched.hasKey(id): heroTouched[id] = ui.now
+    elif since >= everyMs:
+      scrollTo(id, x, ((cur + 1) mod count) * r.w, hi)
+      heroTouched[id] = ui.now
+    else: wakeInShown(r, everyMs - since, "a banner's next title")
+  let white = color(255, 255, 255)
+  pushClip(r)
+  for i in max(0, x div max(1, r.w)) .. min(count - 1, (x + r.w - 1) div max(1, r.w)):
+    let off = i * r.w - x
+    let pr = rect(if ui.rtl: r.x - off else: r.x + off, r.y, r.w, r.h)
+    let it = item(i)
+    let pic = if it.picture == nil and it.src.len > 0: pictureBitmap(it.src, pr.w, pr.h) else: it.picture
+    if pic != nil and pic.pixelsReady: drawBitmapCover(pr, pic)
+    else:
+      let c = if it.tint.a != 0: it.tint else: tintOf(it.title)
+      gradientFill(pr, mixColor(c, white, 0.1), mixColor(c, color(0, 0, 0), 0.45))
+    # (its foot darkened, under its words)
+    let fh = pr.h * 11 div 20
+    gradientFill(rect(pr.x, pr.y + pr.h - fh, pr.w, fh), withAlpha(color(0, 0, 0), 0), withAlpha(color(0, 0, 0), 200))
+    let ts = style(bold = true, size = clamp(float(pr.h) / float(FontH) / 9, 1.3, 2.6))
+    let ss = style(size = 0.9)
+    var y = pr.y + pr.h - dp(20) - (if count > 1: dp(10) else: 0)
+    var keyR: Rect
+    if it.action.len > 0:
+      let bs = style(bold = true)
+      let bw = textWidth(tr(it.action), bs) + dp(36)
+      y -= CtrlH + dp(10)
+      keyR = rect(if ui.rtl: pr.x + pr.w - dp(18) - bw else: pr.x + dp(18), y, bw, CtrlH + dp(6))
+      y -= dp(8)
+    if it.subtitle.len > 0:
+      y -= lineHeight(ss)
+      let t = ellipsize(tr(it.subtitle), pr.w - dp(36), ss)
+      text(if ui.rtl: pr.x + pr.w - dp(18) - textWidth(t, ss) else: pr.x + dp(18), y, t, withAlpha(white, 210), ss)
+      y -= dp(2)
+    y -= lineHeight(ts)
+    let t = ellipsize(it.title, pr.w - dp(36), ts)
+    text(if ui.rtl: pr.x + pr.w - dp(18) - textWidth(t, ts) else: pr.x + dp(18), y, t, white, ts)
+    if it.action.len > 0:
+      let kh = interact(id + 16 + Id(i), keyR, focusable = false)
+      roundRect(keyR, float(keyR.h) / 2, if kh.down: mixColor(white, color(0, 0, 0), 0.2) else: white)
+      let bs = style(bold = true)
+      text(keyR.x + (keyR.w - textWidth(tr(it.action), bs)) div 2, keyR.y + (keyR.h - lineHeight(bs)) div 2,
+           tr(it.action), color(20, 20, 20), bs)
+      if kh.clicked and not scrollCaught(): result.action = i
+    if accessOn: accessNode(arButton, it.title, id = id + 1, r = pr)
+  # (which one: dots at its foot)
+  if count > 1 and count <= 16:
+    let d = dp(6)
+    let gap = dp(6)
+    let dw = count * d + (count - 1) * gap
+    var dx = r.x + (r.w - dw) div 2
+    for i in 0 ..< count:
+      let k = if ui.rtl: count - 1 - i else: i
+      roundRect(rect(dx, r.y + r.h - dp(14), d, d), float(d) / 2,
+                withAlpha(white, if k == cur: 240 else: 110))
+      dx += d + gap
+  if hit.focused: focusFrame(inset(r, dp(2)))
+  popClip()
+  if x != ws.scrollX:
+    ws.scrollX = x
+    state(id) = ws
+
+# ---- a title's card (0.99.4) ---------------------------------------------------------------------
+
+type TitleCard* = object
+  ## A film's, a series', a channel's card (`titleCard`), as a bottom sheet shows it.
+  title*: string          ## its name
+  meta*: string           ## a line of what it is ("2024 · 2 h 10 min · 13+")
+  plot*: string           ## what it is about
+  picture*: Bitmap        ## its picture, wide (nil: `src`'s)
+  src*: string            ## its picture's web address or file
+  actions*: seq[string]   ## its keys ("Play", "My List", "Trailer"): the first the main one
+
+proc titleCard*(c: TitleCard; plotLines = 4): int =
+  ## A title's card where it is laid out -- inside a `bottomSheet` (retroui/mobile) as the film
+  ## services show one when a poster is tapped: its picture across the top, its name, a line of
+  ## what it is, `plotLines` of what it is about, and its keys in a row (the first the main one,
+  ## Enter's). The key pressed (its place in `actions`; -1 none).
+  result = -1
+  let w = available()
+  let pr = place(0, w * 9 div 16, fill = true)
+  let pic = if c.picture == nil and c.src.len > 0: pictureBitmap(c.src, pr.w, pr.h) else: c.picture
+  masked(pr, float(dp(10))):
+    if pic != nil and pic.pixelsReady: drawBitmapCover(pr, pic)
+    elif c.src.len > 0 and not pictureFailed(c.src, pr.w, pr.h): shimmer(pr)
+    else:
+      let k = tintOf(c.title)
+      gradientFill(pr, mixColor(k, color(255, 255, 255), 0.1), mixColor(k, color(0, 0, 0), 0.4))
+  label c.title, 1.4, bold = true
+  if c.meta.len > 0: label c.meta, color = ui.theme.gray
+  if c.plot.len > 0:
+    var lines = wrapLines(tr(c.plot), w)
+    if lines.len > plotLines:
+      lines.setLen(plotLines)
+      lines[^1] = ellipsize(lines[^1] & "...", w)
+    for l in lines: label l, literal = true
+  if c.actions.len > 0:
+    row:
+      for i, a in c.actions:
+        if button(a, isDefault = i == 0, accent = i == 0): result = i
+
+# ---- what is coming, and when it is taking long (0.99.4) -------------------------------------------------
+
+type WaitState* = enum
+  ## What `waitFor` shows.
+  wsReady      ## it is here: nothing drawn
+  wsWaiting    ## pale lines of what is coming
+  wsLong       ## it has taken longer than it should: the word, and Try Again
+  wsRetry      ## Try Again pressed (this frame): ask for it again
+
+var waits: Table[string, int]          # (when each wait began)
+
+proc waitFor*(key: string; ready: bool; timeoutMs = 15_000; lines = 3; what = ""): WaitState =
+  ## (0.99.4) Something asked for and not here yet -- a page's list, a guide, a search --: while
+  ## it is not `ready`, `lines` pale lines a light passes along where it will be; past
+  ## `timeoutMs` the words that it is taking long ("`what` is taking long", "It is taking long")
+  ## and Try Again, whose press is `wsRetry` (the wait begun again). `key` names the wait.
+  if ready:
+    waits.del key
+    return wsReady
+  if key notin waits: waits[key] = ui.now
+  let since = ui.now - waits[key]
+  if since < timeoutMs:
+    let lh = FontH + dp(6)
+    let r = place(0, lines * lh + dp(4), fill = true)
+    for i in 0 ..< lines:
+      let lw = if i == lines - 1: r.w * 3 div 5 else: r.w - (i mod 3) * dp(18)
+      shimmer(rect(r.x, r.y + i * lh, lw, FontH - dp(2)), float(dp(4)))
+    wakeInShown(r, min(timeoutMs - since, 1000), "what is coming")
+    return wsWaiting
+  label(if what.len > 0: tr(what) & " " & tr("is taking long.") else: tr("It is taking long."),
+        color = ui.theme.gray)
+  result = wsLong
+  if button("Try Again"):
+    waits[key] = ui.now
+    result = wsRetry

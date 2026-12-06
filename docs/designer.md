@@ -62,7 +62,9 @@ designer with other packages is built once more, beside the first.
   comes with it: its variables (named so that they are new in your file)
   and the modules it uses (`import retroui/richedit`, `import std/os`).
   The part **Feeds, games and animation** (0.97) has `feed`, `picture`, `memo`, `animate`,
-  `lottie` and a game's sprites.
+  `lottie` and a game's sprites; **Phone controls** (0.99.4) a film service's shelves too
+  (`retroui/shelves`): `posterShelf`, `logoShelf`, `heroBanner`, `titleCard`, `waitFor`,
+  `backdropHeader`.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark

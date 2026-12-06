@@ -32,7 +32,7 @@ import controlscheck as cc  # noqa: E402
 OUT = os.path.join(ROOT, "src", "retrodesigner", "registry.nim")
 EXTRA = ["textwidgets", "richedit", "qrcode", "pdfview",    # not in `import retroui`
          "tilemap", "gltf", "capture", "mediasession", "forcegraph", "barcode", "scanner",
-         "device", "feed", "picture", "game", "lottie"]
+         "device", "feed", "picture", "game", "lottie", "shelves"]
 # Layout from core that the designer offers (the rest of core is the frame
 # loop, input, ids).
 CORE = {"row", "col", "rowPx", "spring", "space", "withId", "adaptive",

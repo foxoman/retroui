@@ -718,7 +718,12 @@ cache (`$RETRO_MAVEN_CACHE`, else the user's cache folder) and puts each in as `
 `$RETRO_MAVEN_REPOS` names other repositories instead (space separated, `file://` ones too);
 `--maven-repo:URL` or `--maven-repo:FOLDER` (0.99.3, repeatable) one more, asked first -- a
 company's repository, a folder laid out as a Maven repository with what the others lack (a
-library not published, `kotlin-stdlib` kept beside the app).
+library not published, `kotlin-stdlib` kept beside the app). With no network (0.99.4):
+`retroapk --maven-mirror:DIR --maven:androidx.media3:media3-exoplayer:1.11.1 ...` fetches the
+libraries and all they need -- their POMs, their parents', their `.aar` and `.jar` files -- once
+into `DIR`, laid out as a Maven repository, and builds nothing; then
+`retroapk app.nim --maven:... --maven-repo:DIR --offline` builds from it alone (Media3, Cast,
+`kotlin-stdlib`: a CI or a computer that cannot reach the repositories).
 `--shrink` runs the libraries' classes through R8 (`$RETRO_R8_JAR`, `r8` on the PATH, or the
 SDK's command-line tools): what nothing uses is left out, the libraries' own `proguard.txt`
 rules and aapt2's kept; `--keep-rules:FILE` adds yours, for the classes your Java reaches. The
@@ -726,7 +731,18 @@ manifest merger takes the app's `tools:replace`, `tools:remove` and `tools:node`
 library's `${applicationId}` and those you give with `--placeholder:key=value`.
 
 A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
-and faster code for a minute more of building; `--no-lto` leaves it out.
+and faster code for a minute more of building; `--no-lto` leaves it out. Its library is
+stripped, a copy with its functions' names kept beside the APK (`APP-symbols/`), and the APK
+carries a small table of those names (0.99.4): its "stopped" screen names a crash's frames by
+itself. `--no-crash-names` leaves the table out (a few hundred KB less).
+
+`--game-loop` (0.99.4) makes the APK a Game Loop test for Firebase Test Lab: Test Lab starts it
+with a scenario's number (`RETRO_TEST_LOOP` in the app; scenario 2 draws with Vulkan) and a file
+for its results (`RETRO_TEST_LOOP_FD`) -- `tests/android/devicecheck.nim` writes its PASS, FAIL
+and INFO lines there.
+
+A folder given with `--java:` may hold native libraries alone (`lib/<abi>/*.so`, 0.99.4): the
+`libffmpegJNI.so` of `retro_exoplayer`'s FFmpeg sound decoders, say.
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
 `retroapk --help` lists every option.
@@ -808,6 +824,18 @@ project and a key. Once:
 5. **Actions > Real devices > Run workflow**: the screenshots, the video
    and the logs are in the Firebase console (Test Lab), `devices.json`
    in the run's artifacts.
+
+The job `devicecheck` (0.99.4) runs the device check
+(`tests/android/devicecheck.nim`, built with `--game-loop`) as a Game
+Loop test on a phone, a tablet and a TV box -- scenario 1 drawn with
+OpenGL ES, scenario 2 with Vulkan --, brings its PASS, FAIL and INFO
+lines back from Test Lab's bucket into the job's log and artifact
+(`tools/ftlresults.py`), and fails on a FAIL, a crash or no lines. The
+same secret and variable; the service account also reads the results'
+bucket (*Storage Object Viewer*). The variable `FTL_DEVICES` picks the
+devices (`model=oriole,version=33;model=gts8wifi,version=33`), else the
+catalog's newest physical phone, tablet and TV (`tools/ftldevices.py`);
+`FTL_BUCKET` the bucket, else Test Lab's own.
 
 Without the secret the job says so and stops; nothing else needs it.
 Google stops Test Lab on 30 September 2027 (its place: the Developer
@@ -1244,20 +1272,23 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 |---|---|
 | `RETRO_DRIVER=x11`, `wayland`, `kms`, `fb` | the driver on Linux and BSD (else the one there is) |
 | `RETRO_FRAME=classic` / `system` | the 3.1 frame the kit draws, or the system's |
-| `RETRO_CAPTION=1` | the phone's title bar on a desktop |
-| `RETRO_SIZE=420x840` | the window this many design pixels (to try layouts) |
-| `RETRO_SCALE=150` | everything this percent of its size, the window too |
-| `RETRO_ZOOM=2` | whole driver pixels per design pixel (1-4) |
-| `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only |
-| `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors |
-| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss` or `harmony` (`matte`: Glass) |
-| `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips |
+| `RETRO_CAPTION=1` | the phone's title bar on a desktop (`setPhoneCaption`) |
+| `RETRO_SIZE=420x840` | the window this many design pixels (to try layouts; `startApp`'s size) |
+| `RETRO_SCALE=150` | everything this percent of its size, the window too (`setUiScale`) |
+| `RETRO_TEST=1` | a test's run (`setTestMode`, 0.99.4): the window exactly `RETRO_SIZE`, the controls exactly `RETRO_SCALE`, nothing the user kept brought back |
+| `RETRO_ZOOM=2` | whole driver pixels per design pixel (1-4; `setZoom`) |
+| `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only (`setTouchScreen`, `setControlSizes`) |
+| `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
+| `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
+| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss` or `harmony` (`matte`: Glass; `uiLook`) |
+| `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips (`setSubpixelText`) |
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |
 | `RETRO_KEEP_STATE=FILE` | where the values `keep` names are kept between runs (`retrokit run --watch`, `retroui/keep`) |
 | `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
-| `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL (0.99.3: OpenGL on every system with a GPU -- macOS, iOS, Wayland, the screen driver, SDL too; `gpuDescription()` says why it is the CPU) |
+| `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL (`setGpuMode`) (0.99.3: OpenGL on every system with a GPU -- macOS, iOS, Wayland, the screen driver, SDL too; `gpuDescription()` says why it is the CPU) |
 | `RETRO_FPS=1` | the frames' times over the app, at its top right (`showFrameTimes`; an Android app: `--es RETRO_FPS 1`, any APK; 0.99.3) |
+| `RETRO_PRESSES=1` | the control that took the last press drawn over the app, where it was asked (`showPresses`, 0.99.4) |
 | `RETRO_GOLDEN_WRITE=1` | `tests/test_golden.nim` makes the kept pictures again from the CPU's frames (0.99.3) |
 | `RETRO_LIVE_GPU_NEED=1` | the live check fails where the GPU renderer does not draw (0.99.3) |
 | `RETRO_GPU_KEEP=0` | the GPU keeps no pictures between frames (to compare) |
@@ -1274,46 +1305,47 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
 | `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame; a video or a web page over the drawing is then a window of its own over it, as before 0.99.3) |
-| `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots) |
+| `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots; `pretendSystemDark`) |
 | `RETRO_3D_GPU=0` | the 3D view drawn on the CPU |
 | `RETRO_KMS_CARD`, `RETRO_KMS_MODE`, `RETRO_FBDEV` | the screen driver's card, mode, framebuffer |
 | `RETRO_FB_GRAB=0` | the screen driver leaves the input devices to others too |
 | `RETRO_FB_INPUT=/dev/input/event3,...` | the screen driver's input devices (else all it finds) |
 | `RETRO_FB_FILE=FILE` | the screen driver draws into a file (tests) |
 | `RETRO_FONTS=FOLDER` | the faces a build with fewer fonts (`-d:retroFonts`) left out, read from there |
-| `RETRO_FONT=system` / `sans` / `serif` / `mono` | the app starts in that font (the system's is the default; a test, a screenshot; `suhar`, of before, is `sans`) |
+| `RETRO_FONT=system` / `sans` / `serif` / `mono` | the app starts in that font (the system's is the default; a test, a screenshot; `suhar`, of before, is `sans`; `setUiFont`) |
 
 **What the app does**
 
 | Setting | What it does |
 |---|---|
-| `RETRO_INSPECT=1` | the inspector shown from the start (F12 in any build) |
+| `RETRO_INSPECT=1` | the inspector shown from the start (F12 in any build; `showInspector`) |
 | `RETRO_DRIVE=PORT` | the driver: a program on this machine uses the app by its controls' names (`retrokit drive`) |
-| `RETRO_ACCESS=1` | the screen readers' tree made with no screen reader |
+| `RETRO_ACCESS=1` | the screen readers' tree made with no screen reader (`forceAccessTree`) |
 | `RETRO_PLAYER=1` | set by the Retro Player in the app it runs (`retroui/player`): the app knows it runs there |
 | `RETRO_SMOKE=SECONDS`, `RETRO_SMOKE_OUT=FILE` | the smoke run: the first frame timed, 3 s untouched measured, then clicks and keys |
 | `RETRO_HELD_LOG=FILE` | what the program holds and holds on purpose, written there as it goes (`retroui/memwatch`; `tools/soak.sh` reads it) |
 | `RETRO_DEVICE_MB=N` | the device taken to have N MB, the program alone on it: the caches' budgets and the memory pressure (`retroui/memwatch`) as on a small phone |
 | `RETRO_SMOKE_SEED=N`, `RETRO_SMOKE_STAY=1` | the smoke run's other clicks and keys; an Exit or a close box clicked does not end it (`tools/soak.sh`) |
-| `RETRO_STATS=1` | the frames' times and counts on stderr, every 2 seconds, and each frame of 250 ms or more (where the mouse was, the key) |
-| `RETRO_TRACE=FILE` | the frame profiler on (`retroui/frameprof`): each frame's spans -- the app's code, laying out, drawing, the GPU's draw and swap -- and counters (draw calls, vertices, bytes and pictures sent) written to FILE as a Chrome trace (chrome://tracing, ui.perfetto.dev, Speedscope) |
-| `RETRO_LANG=pseudo` | every text stretched a third and marked ("[Šåvé ··]"): the layouts too tight for longer words, and the words not translated, seen at once |
+| `RETRO_STATS=1` | the frames' times and counts on stderr, every 2 seconds, and each frame of 250 ms or more (where the mouse was, the key; `showStats`) |
+| `RETRO_TRACE=FILE` | the frame profiler on (`retroui/frameprof`): each frame's spans -- the app's code, laying out, drawing, the GPU's draw and swap -- and counters (draw calls, vertices, bytes and pictures sent) written to FILE as a Chrome trace (chrome://tracing, ui.perfetto.dev, Speedscope; `startTrace`) |
+| `RETRO_LANG=pseudo` | every text stretched a third and marked ("[Šåvé ··]"): the layouts too tight for longer words, and the words not translated, seen at once (`setUiLanguage("pseudo")`) |
 | `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type, phone, feed, gallery, bunnymark, springs, spinner, memo; `all`: one after another, the default on Android and in a page) and where its numbers go (`python3 tools/bench.py` runs them all; `--compare REF --check` against another commit) |
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
-| `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97) |
+| `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |
 | `RETRO_BENCH_PROFILE=1` | tools/bench.nim's numbers with the frame profiler's: each span's average and longest time, each counter's average (`python3 tools/bench.py --profile`) |
 | `RETRO_THREADS=N` | the worker threads (else one a processor, at most 16); the language models' and the picture models' own threads too |
-| `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps) |
-| `RETRO_WEB=system` | every `webView` in the system's browser engine |
+| `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps; `modelsDir`) |
+| `RETRO_WEB=system` | every `webView` in the system's browser engine (`webEngine`) |
 | `RETRO_WEB_TOOLS=1` | the system's web view with its developer tools |
-| `RETRO_SPELL=none` | no spell checking (else the system's checker, or Hunspell) |
-| `RETRO_SECRETS_DIR=FOLDER` | `saveSecret` keeps secrets in files there, not in the system's keychain |
+| `RETRO_SPELL=none` | no spell checking (else the system's checker, or Hunspell; `spellCheckOff`) |
+| `RETRO_SECRETS_DIR=FOLDER` | `saveSecret` keeps secrets in files there, not in the system's keychain (`secretsFolder`) |
 | `RETRO_HTTP_CURL_COMMAND=1` | `httpRequest` runs the `curl` program, not libcurl |
 | `RETRO_MAIL_ISPDB=URL`, `RETRO_MAIL_DOH=URL` | where Retro Mail's setup looks a mail server up (`RETRO_MAIL_DOH`: DNS over HTTPS there, not the system's resolver) |
 | `RETRO_DNS=HOST:PORT` | `retroui/dnsquery` asks that DNS server only (the tests' own) |
 | `RETRO_BLENDER=PATH` | the Blender that turns `.blend` models into glTF |
 | `RETRO_GPU_COMPOSITE=0` | Retro Atelier's layers put together on the CPU |
 | `RETRO_SCRIPT=STEPS` | the steps run in the app as it starts: `click:NAME;type:TEXT;key:ctrl+s;wait:2` (`retroui/drive`) |
+| `RETRO_TEST_LOOP=N`, `RETRO_TEST_LOOP_FD=FD` | set by an APK built with `--game-loop` when Firebase Test Lab starts it: the scenario, the file for its results (0.99.4) |
 | `RETRO_SNAPSHOT=FILE.png` | the window kept in memory, its picture written once the steps are done, the app ended (1: a step failed) |
 | `RETRO_PLAY=STEPS` | the steps played in the window at a person's pace, a dot where each click lands (films and GIFs of a feature) |
 | `RETRO_GPU_ASYNC=0` | the GPU's composite read back waiting for each tile (not through pixel buffers and fences) |

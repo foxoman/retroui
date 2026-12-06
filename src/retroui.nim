@@ -111,6 +111,11 @@ when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
   export macmenu
 
+# (0.99.4: `retrokit run --live` keeps the kit's own state across its runs -- the scrolls, the
+# fields, the focus --: retroui/keep, nothing done in a program run any other way; not exported:
+# an app imports retroui/keep for `keep`)
+import retroui/keep as kitkeep
+
 import std/[macros, os]
 from retroui/ttf import fontCacheDir
 

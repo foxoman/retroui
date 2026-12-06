@@ -798,6 +798,9 @@ when defined(macosx) and not defined(ios):
 
 # ---- the engine ------------------------------------------------------------------------------------
 
+var spellCheckOff* = getEnv("RETRO_SPELL").toLowerAscii == "none"
+  ## (0.99.4) No spell checking (before the first check): the code's way to $RETRO_SPELL=none.
+
 proc start() =
   ## Finds the system's checker and its languages (once).
   if engineReady: return
@@ -805,7 +808,7 @@ proc start() =
   userLang = systemLanguage()
   if userLang.len == 0: userLang = "en-US"
   let want = getEnv("RETRO_SPELL").toLowerAscii
-  if want == "none": return
+  if spellCheckOff or want == "none": return
   when defined(windows):
     if loadWindows(): engine = enWindows
   elif defined(ios):

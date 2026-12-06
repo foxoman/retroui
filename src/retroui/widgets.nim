@@ -6745,7 +6745,8 @@ var panelPulls: Table[Id, PanelPull]
 template PullAt: int = dp(64)          # (how far a pull asks for fresh content)
 
 proc stretched*(): bool =
-  ## The ends of panels stretch under the finger and spring back, as on phones: a touch screen.
+  ## The ends of panels stretch under the finger and spring back, as on phones: a touch screen --
+  ## as this system's scrollers do (0.99.4, `scrollFeel`).
   ui.touch
 
 proc pullRefresh*(refreshing: bool): bool =
@@ -6814,24 +6815,39 @@ proc pullRefresh*(refreshing: bool): bool =
   popClip()
   if refreshing: wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 80, "a pull to refresh's spinner")
 
+var feelSaid = false   # (the note of `pullStep`, said once)
+
 proc pullStep(id: Id; inner: Rect; y: var int; maxY: int) =
   ## (endPanel's: the finger's pull past either end -- a pan up or down begun in it, no widget
   ## dragging by itself, no scroller inside it taking the gesture --, the spring back after it)
   var ps = panelPulls.getOrDefault(id)
   ps.frame = ui.frameNo
-  let mine = finger() and ui.mouseDown and ui.panAlong == 2 and not ui.dragsActive and
-             inner.contains(ui.panFrom) and (ui.panOwner == 0 or ui.panOwner == uint32(id))
+  # (0.99.4: as this system's scrollers do past an end -- `scrollFeel`: iOS's bounce, Android's
+  # smaller give, a desktop's none -- but a pull to refresh, asked for, pulls anywhere)
+  let feel = scrollFeel.overscroll
+  let refreshTop = ps.wants and y <= 0
+  let pulling = finger() and ui.mouseDown and ui.panAlong == 2 and not ui.dragsActive and
+                inner.contains(ui.panFrom) and (ui.panOwner == 0 or ui.panOwner == uint32(id))
+  let mine = pulling and (feel != osNone or refreshTop)
+  when not defined(release):
+    if pulling and feel != osBounce and not feelSaid and (y <= 0 or y >= maxY):
+      # (R2: a rule changed is said -- what bounced before 0.99.4 now does as this system does)
+      feelSaid = true
+      stderr.writeLine "retroui: a pull past a panel's end does as this system's do (0.99.4: " &
+                       "scrollFeel.overscroll = " & $feel & "; it bounced everywhere before) -- " &
+                       "RETRO_SCROLL=ios, or scrollFeel = platformScrollFeel(\"ios\"), for the bounce"
   if mine:
     ps.tracking = true
     let d = float(-ui.panY)                   # (down: more than 0)
-    let most = float(inner.h) * 0.4
+    let most = float(inner.h) * (if feel == osStretch and not refreshTop: 0.15 else: 0.4)
+    let resist = if feel == osNone or refreshTop: max(0.55, scrollFeel.pullResist) else: scrollFeel.pullResist
     if y <= 0 and (d > 0 or ps.off > 0):
       # (past the top: held back more the further it goes; moved back first when it turns)
-      if d > 0: ps.off += d * 0.55 * max(0.1, 1 - ps.off / most)
+      if d > 0: ps.off += d * resist * max(0.1, 1 - ps.off / most)
       else: ps.off = max(0, ps.off + d)
       y = 0
-    elif y >= maxY and (d < 0 or ps.off < 0):
-      if d < 0: ps.off += d * 0.55 * max(0.1, 1 + ps.off / most)
+    elif y >= maxY and (d < 0 or ps.off < 0) and feel != osNone:
+      if d < 0: ps.off += d * resist * max(0.1, 1 + ps.off / most)
       else: ps.off = min(0, ps.off + d)
       y = maxY
   elif ps.tracking and not ui.mouseDown:
@@ -6847,8 +6863,9 @@ proc pullStep(id: Id; inner: Rect; y: var int; maxY: int) =
     # a flick that ran into an end goes on past it as far as its speed takes it, and comes
     # back (as phones' pages bounce): the speed handed to the spring
     let hit = flingHitEnd(id)
-    if hit != 0 and maxY > 0:
-      ps.vel = clamp(-hit, -2.5, 2.5)
+    if hit != 0 and maxY > 0 and feel != osNone:
+      let most = if feel == osStretch: 1.0 else: 2.5
+      ps.vel = clamp(-hit, -most, most)
       ps.t = ui.now - 16
   let goal = if ps.wants and (ps.refreshing or ps.fired): float(PullAt) * 0.75 else: 0.0
   if not ps.tracking and (ps.off != goal or ps.vel != 0):
@@ -6857,7 +6874,7 @@ proc pullStep(id: Id; inner: Rect; y: var int; maxY: int) =
     if ps.t == 0: ps.t = ui.now - 16
     var dt = float(max(1, min(50, ui.now - ps.t)))
     ps.t = ui.now
-    const w = 1 / 75.0                      # (its stiffness: back in about 0.4 s)
+    let w = 1 / max(10.0, scrollFeel.springMs)   # (its stiffness: back in about 0.4 s on iOS)
     while dt > 0:
       let h = min(dt, 4.0)
       let acc = -w * w * (ps.off - goal) - 2 * w * ps.vel

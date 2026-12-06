@@ -18,6 +18,7 @@ import std/[hashes, tables]
 import gfx, glapi, core
 import uirelays/[services, target]
 when androidApp: import std/strutils
+when (defined(macosx) or defined(ios)) and not androidApp: import mediaplayer
 
 type
   TexVideo = object
@@ -151,11 +152,8 @@ proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float
     result = true
   gpuEndOffscreen(old)
 
-proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
-  ## The video `path` drawn in `r` this frame (Android, frames drawn with the GPU): opened the
-  ## first time -- playing at once with `autoplay` --, its newest picture taken from the
-  ## system's player into a texture and drawn as the kit's own. False where it cannot be: off
-  ## Android, frames drawn on the CPU, no external textures (draw `videoView` then).
+proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
+  ## (`drawVideoTexture`, and with no `path` `videoSurface`: the texture's Surface alone)
   when not androidApp:
     false
   else:
@@ -167,12 +165,12 @@ proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
       oesEpoch = gpuEpoch()
     if oesProg == 0: return false
     var v = vids.getOrDefault(key)
-    if v.path != path:
+    if key notin vids or v.path != path:
       if v.path.len > 0: discard systemCall("media.texClose", key)
       v = TexVideo(path: path)
       makeTextures(gl, v)
       if systemCall("media.texOpen", key & "\t" & path & "\t" & $v.oes & "\t" & (if autoplay: "1" else: "0")) != "1":
-        v.error = "The system cannot play this video."
+        v.error = if path.len > 0: "The system cannot play this video." else: "No surface here."
       v.playing = autoplay
     elif v.epoch != gpuEpoch():
       # (the context was made again: its textures with it -- the player's pictures into the new one)
@@ -180,8 +178,12 @@ proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
       discard systemCall("media.texAttach", key & "\t" & $v.oes)
     let f = systemCall("media.texFrame", key).split('\t')
     if f.len >= 4 and f[0] == "1":
-      let w = (try: parseInt(f[1]) except ValueError: 0)
-      let h = (try: parseInt(f[2]) except ValueError: 0)
+      var w = (try: parseInt(f[1]) except ValueError: 0)
+      var h = (try: parseInt(f[2]) except ValueError: 0)
+      if w <= 0 or h <= 0:
+        # (a player of another's that did not say its pictures' size: the place's, in pixels)
+        w = max(1, r.w * pxScale)
+        h = max(1, r.h * pxScale)
       var m: array[16, float32]
       let parts = f[3].split(',')
       if parts.len == 16:
@@ -189,7 +191,7 @@ proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
         if w > 0 and h > 0 and copyPicture(gl, v, w, h, m):
           inc v.ver
           gpuShowTexture(keyOf(key), v.tex, w, h)
-    if ui.now - v.polledAt >= 250 or ui.now < v.polledAt:
+    if path.len > 0 and (ui.now - v.polledAt >= 250 or ui.now < v.polledAt):
       v.polledAt = ui.now
       let s = systemCall("media.texState", key).split('\t')
       if s.len >= 5:
@@ -202,8 +204,28 @@ proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
     if v.tex != 0:
       drawGpuImage(keyOf(key), rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale), v.ver,
                    smooth = true)
-    if v.playing or v.tex == 0: wakeIn(16)
+    if v.playing or v.tex == 0 or path.len == 0: wakeIn(16)
     v.error.len == 0
+
+proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
+  ## The video `path` drawn in `r` this frame (Android, frames drawn with the GPU): opened the
+  ## first time -- playing at once with `autoplay` --, its newest picture taken from the
+  ## system's player into a texture and drawn as the kit's own. False where it cannot be: off
+  ## Android, frames drawn on the CPU, no external textures (draw `videoView` then).
+  drawTexture(key, path, r, autoplay)
+
+proc videoSurface*(key: string; r: Rect): bool =
+  ## (0.99.4) Video as a texture for any player: the kit's texture `key`, with a Surface that a
+  ## player of a package's or the app's own draws its pictures into, drawn in `r` this frame as
+  ## the kit's own picture -- under glass, rounded, scaled, under the app's menus -- with no copy
+  ## through the CPU (Android, frames drawn with the GPU). The player's Java takes the Surface
+  ## with `org.retro.RetroMedia.surface(key)` (null until this has drawn it once) and is told when
+  ## it is made again, with a new GPU context (`RetroMedia.onSurface(key, runnable)`: give it to
+  ## the player again then); `RetroMedia.surfaceSize(key, w, h)` says its pictures' size (else
+  ## `r`'s). `retro_exoplayer`'s `streamView(texture = true)` draws so. False where it cannot be:
+  ## off Android, frames drawn on the CPU (draw the player's own view then: `glueView`).
+  ## `closeVideoTexture(key)` lets it go -- after the player has let go of the Surface.
+  drawTexture(key, "", r, false)
 
 proc videoTextureState*(key: string): tuple[playing, ended: bool; positionMs, durationMs: int; error: string] =
   ## Where the video `key` of `drawVideoTexture` is (read every quarter of a second).
@@ -238,3 +260,36 @@ proc closeVideoTexture*(key: string) =
     if v.vbo != 0:
       var id = v.vbo
       gl.deleteBuffers(1, addr id)
+
+when (defined(macosx) or defined(ios)) and not androidApp:
+  var others: Table[string, tuple[id: pointer; p: MediaPlayer]]
+
+proc drawPlayerVideo*(key: string; player: pointer; r: Rect): bool =
+  ## (0.99.4, macOS and iOS) Video as a picture for any player: the AVPlayer `player` (its id) of
+  ## a package's or the app's own, its pictures taken as it plays and drawn in `r` this frame as
+  ## the kit's own -- on the CPU or the GPU, under the app's menus, scaled. What it plays and how
+  ## is its owner's; `closePlayerVideo(key)` lets go of the kit's hold. False elsewhere, or with no
+  ## AVFoundation.
+  when (defined(macosx) or defined(ios)) and not androidApp:
+    var o = others.getOrDefault(key)
+    if o.id != player:
+      if o.p != nil: o.p.close()
+      o = (player, wrapPlayer(player))
+      others[key] = o
+    if o.p == nil: return false
+    discard o.p.poll()
+    if o.p.frame != nil: drawBitmap(r, o.p.frame)
+    wakeIn(16)
+    not o.p.failed
+  else:
+    discard (key, player, r)
+    false
+
+proc closePlayerVideo*(key: string) =
+  ## (0.99.4) The kit's hold of the pictures of the player of `drawPlayerVideo(key)` let go.
+  when (defined(macosx) or defined(ios)) and not androidApp:
+    if key in others:
+      let o = others[key]
+      others.del key
+      if o.p != nil: o.p.close()
+  else: discard key

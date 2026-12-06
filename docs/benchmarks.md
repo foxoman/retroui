@@ -47,6 +47,33 @@ stops at the 62 frames a second the scenes ask for (one each 16 ms); the
 slowest frames are the time between frames as each starts. Bunnymark's
 pictures in a 60 Hz frame, at this rate: 23718.
 
+## Against GPUI Fast (0.99.4)
+
+GPUI Fast (github.com/longbridge/gpui-fast) is a fork of Zed's GPUI that reuses what did not
+change from one frame to the next; its README measures its `gpui_perf` showcase against upstream
+GPUI. Its scenes, written the kit's way in `tools/bench.nim` (`sidebar`, `table`, `messages`,
+`quotes`, scrolled 32 pixels a frame as its runs scroll; `spinner` is the kit's own), measured on
+this machine with `RETRO_BENCH_PROFILE=1`:
+
+| Scene | GPUI | GPUI Fast | The kit, here |
+|---|---|---|---|
+| A spinner animating | 5.91 ms | 0.73 ms | 0.28 ms (0.16 with the still part in a `memo`) |
+| Scrolling the sidebar | 5.95 ms | 0.79 ms | 0.74 ms |
+| Scrolling the data table | 3.07 ms | 0.54 ms | 0.84 ms |
+| Scrolling the list | 2.66 ms | 0.39 ms | 0.39 ms |
+| Streaming quotes into the workspace | 5.06 ms | 1.35 ms | 0.48 ms |
+
+Not the same measure: GPUI's and GPUI Fast's are their README's -- the main thread's processor
+time a frame, their machine, the GPU drawing, up to 144 frames a second; the kit's is the whole
+process's (every thread), on this 2-core Xeon, the pixels drawn by the processor and copied to
+Xvfb, 60 frames a second. Where the kit is behind, the data table, 0.6 ms of its 0.84 is the
+X server's copy of the moved rows to the window -- the drawing went from 0.29 to 0.09 ms once the
+grid's rows were moved and not drawn again (0.99.4, as a panel's), and with the GPU the move is a
+copy where the frame is. The spinner, the sidebar and the quotes cost the kit what they draw: an
+immediate-mode frame whose tiles did not change draws nothing (silky's one buffer of quads with
+the clip worked out on the CPU, so a clip never ends a draw, is what the GPU renderer has done
+since 0.99.2).
+
 ## The Glass look and the terminal
 
 Drawn by the processor at 1600 x 1000 (2 threads), medians of 3 runs of

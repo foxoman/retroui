@@ -148,7 +148,7 @@ message, something done, a warning, an error. Made here, no files.
 
 ## videoView
 
-A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other.
+A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `videoTextOff` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -164,7 +164,8 @@ videoView(movie, height = 260)
 
 ```nim
 proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true;
-                key = ""; audio = false; speed = 1.0; title = ""; under = false): VideoEvent {.discardable.}
+                key = ""; audio = false; speed = 1.0; title = ""; under = false;
+                headers: openArray[(string, string)] = []): VideoEvent {.discardable.}
 ```
 
 A video in the window, with play / pause, a position bar and the time
@@ -189,6 +190,12 @@ subtitles) is drawn on the picture, and a menu or a dialog over it leaves it pla
 press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
 and what is drawn after it is on it anyway.
 
+`headers` (0.99.4): a web address asked with them -- User-Agent, Referer, a token -- where
+the system's player takes them (Android's, AVFoundation's). Its sounds and subtitles:
+`videoTracks`, `chooseVideoTrack`, `videoCue`; opened ahead: `preloadVideo`. A stream's
+player of its own on Android (Media3: HLS, MPEG-TS, FFmpeg's sound): `retro_exoplayer`'s
+`streamView`.
+
 ```nim
 proc closeVideo*(key: string)
 ```
@@ -204,6 +211,42 @@ The `videoView` of `key` given the whole screen by the app (its `videoView` draw
 the window): on Android the phone turned on its side and the system's bars out of the way
 (they come back with a swipe from the edge); `on` false: the phone as it was. Elsewhere
 nothing more is needed than the video drawn as big as the window.
+
+```nim
+proc preloadVideo*(path: string; key: string; headers: openArray[(string, string)] = [])
+```
+
+(0.99.4) `path` opened ahead and held, paused and unseen, so `videoView(path, key = key)`
+shows it at once -- the next episode while this one ends, the channel after this one. Where
+the kit draws the pictures (macOS, iOS, Windows, Linux); on Android `retro_exoplayer`'s
+`streamPreload` does it. `closeVideo(key)` lets it go.
+
+```nim
+proc videoTracks*(key: string): seq[VideoTrack]
+```
+
+(0.99.4) The sounds and the subtitles of what the `videoView` of `key` plays -- empty until
+it is ready, and where the system's player does not say (AVFoundation on macOS and iOS says;
+on Android `retro_exoplayer`'s `streamView` does).
+
+```nim
+proc chooseVideoTrack*(key: string; t: VideoTrack)
+```
+
+(0.99.4) The sound or the subtitles `t` (`videoTracks`) played by the `videoView` of `key`.
+
+```nim
+proc videoTextOff*(key: string)
+```
+
+(0.99.4) No subtitles for the `videoView` of `key`.
+
+```nim
+proc videoCue*(key: string): string
+```
+
+(0.99.4) The words of the subtitles chosen for the `videoView` of `key`, shown now ("" none;
+lines apart by a new line) -- for the app to draw on the picture where it likes.
 
 ## cameraView
 

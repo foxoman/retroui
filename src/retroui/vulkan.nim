@@ -17,7 +17,7 @@
 
 import std/[dynlib, locks, os, strutils]
 import vulkanspv, vkglspv, glapi
-import uirelays/screen
+import uirelays/[screen, target]
 
 when defined(windows):
   {.pragma: vkcall, stdcall.}

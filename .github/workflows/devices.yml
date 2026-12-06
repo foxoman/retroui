@@ -9,6 +9,17 @@ name: Real devices
 #             account's JSON key, with the Firebase Test Lab Admin role)
 #             and the variable FIREBASE_PROJECT; without them it says so
 #             and stops.
+#   devicecheck  the device check (tests/android/devicecheck.nim, arm64) as a
+#             Game Loop test in Firebase Test Lab (0.99.4): a phone, a tablet
+#             and a TV box -- where the catalog has one -- each drawn with
+#             OpenGL ES (scenario 1) and with Vulkan (scenario 2); its PASS,
+#             FAIL and INFO lines brought back from Test Lab's bucket into the
+#             log and the artifact, a FAIL, a crash or no lines failing the job.
+#             The same key and project (its service account also reads the
+#             results' bucket: Storage Object Viewer); the variable FTL_DEVICES
+#             picks the devices ("model=oriole,version=33;model=gts8wifi,
+#             version=33"), else the catalog's newest physical phone, tablet
+#             and TV; FTL_BUCKET the bucket, else Test Lab's own.
 #   raspberry-pi  the headless tests and the live check on a Raspberry Pi
 #             (a self-hosted runner labelled raspberrypi: Settings > Actions >
 #             Runners); only when the variable HAS_PI_RUNNER is "true".
@@ -72,6 +83,87 @@ jobs:
         with:
           name: devices-android
           path: devices.json
+
+  devicecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SA_KEY != '' && vars.FIREBASE_PROJECT != '' }}
+    steps:
+      - name: Firebase Test Lab is set up
+        if: env.HAS_KEY != 'true'
+        run: echo "No FIREBASE_SA_KEY secret or FIREBASE_PROJECT variable -- no device check on real devices this time."
+      - uses: actions/checkout@v5
+        if: env.HAS_KEY == 'true'
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        if: env.HAS_KEY == 'true'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: env.HAS_KEY == 'true' && steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: The device check's APK (arm64, a Game Loop test)
+        if: env.HAS_KEY == 'true'
+        run: |
+          nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
+          build/retroapk tests/android/devicecheck.nim --abi:arm64-v8a --game-loop \
+            --id:org.retro.devicecheck --name:Devicecheck --nim:--path:src -o:build/devicecheck.apk
+      - uses: google-github-actions/auth@v3
+        if: env.HAS_KEY == 'true'
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v3
+        if: env.HAS_KEY == 'true'
+      - name: The devices (FTL_DEVICES, else the catalog's newest physical phone, tablet and TV)
+        id: pick
+        if: env.HAS_KEY == 'true'
+        env:
+          FTL_DEVICES: ${{ vars.FTL_DEVICES }}
+        run: |
+          gcloud config set project "${{ vars.FIREBASE_PROJECT }}"
+          if [ -n "$FTL_DEVICES" ]; then
+            echo "devices=$FTL_DEVICES" >> "$GITHUB_OUTPUT"
+          else
+            gcloud firebase test android models list --format=json > models.json
+            python3 tools/ftldevices.py models.json >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+      - name: The device check on them, OpenGL ES and Vulkan
+        if: env.HAS_KEY == 'true'
+        env:
+          DEVICES: ${{ steps.pick.outputs.devices }}
+          BUCKET: ${{ vars.FTL_BUCKET }}
+        run: |
+          args=""
+          IFS=';'
+          for d in $DEVICES; do args="$args --device $d"; done
+          unset IFS
+          dir="devicecheck-${{ github.run_id }}-${{ github.run_attempt }}"
+          set +e
+          # shellcheck disable=SC2086
+          gcloud firebase test android run --type game-loop --app build/devicecheck.apk \
+            --scenario-numbers 1,2 --timeout 15m $args --results-dir "$dir" \
+            ${BUCKET:+--results-bucket "$BUCKET"} 2>&1 | tee ftl.log
+          status=${PIPESTATUS[0]}
+          set -e
+          bucket=$(grep -o 'storage/browser/[^/]*' ftl.log | head -1 | sed 's|storage/browser/||')
+          [ -n "$bucket" ] || bucket="$BUCKET"
+          mkdir -p device
+          gsutil -m cp -r "gs://$bucket/$dir" device/ || true
+          python3 tools/ftlresults.py device "$status"
+      - uses: actions/upload-artifact@v6
+        if: always() && env.HAS_KEY == 'true'
+        with:
+          name: devices-devicecheck
+          path: |
+            device
+            ftl.log
+          if-no-files-found: ignore
 
   raspberry-pi:
     if: vars.HAS_PI_RUNNER == 'true'

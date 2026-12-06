@@ -50,10 +50,14 @@ when defined(wasm):
     proc q(s: string): string = "\"" & encode(s) & "\""
     systemCall("secret." & op, "{\"key\":" & q(app & "\0" & name) & ",\"value\":" & q(value) & "}")
 
+var secretsFolder* = ""
+  ## (0.99.4) `saveSecret` keeps secrets in files in this folder, not in the system's keychain
+  ## ("": as $RETRO_SECRETS_DIR says, else the keychain): the code's way to $RETRO_SECRETS_DIR.
+
 proc folderOf(app: string; make = false): string =
   ## The app's folder of secrets (with `make`, made when missing: only for
   ## this user).
-  let over = getEnv("RETRO_SECRETS_DIR")
+  let over = if secretsFolder.len > 0: secretsFolder else: getEnv("RETRO_SECRETS_DIR")
   if over.len > 0:
     result = over / app
   else:

@@ -1,5 +1,5 @@
 #version 300 es
-precision highp float;
+precision mediump float;
 #define varying in
 #define texture2D texture
 out highp vec4 retroFragColor;
@@ -7,8 +7,8 @@ out highp vec4 retroFragColor;
 uniform sampler2D uMask;
 uniform sampler2D uColor;
 uniform sampler2D uBitmap;
-varying vec2 vUv;
-varying vec2 vPos;
+varying highp vec2 vUv;
+varying highp vec2 vPos;
 varying vec4 vCol;
 varying vec4 vMode;
 void main() {
