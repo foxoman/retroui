@@ -1,11 +1,13 @@
 ## System views under the app's drawing (0.99, `underView`): the spot see-through in a clear
 ## frame, what is drawn after it on it, and a press there that no control takes handed to the
 ## view -- its moves and its end too --, one on a control drawn on it, a menu or a dialog over
-## it kept by the app.
+## it kept by the app; on the GPU, frosted glass and a mask over it as the CPU draws them, their
+## alpha too (0.99.3).
 
 import std/os
 import retroui
 import retroui/uirelays/[eglload, screen, input]
+from retroui/gfx import gpuReadBacks
 import harness
 
 var passed = 0
@@ -64,7 +66,7 @@ run(2)
 # (the GPU's frame: the same spot see-through -- none of the app's color there)
 putEnv("RETRO_GPU", "1")
 var egl: Egl
-if egl.openOffscreen(W, H):
+if egl.openOffscreen(W, H, alpha = true):
   eglload.current = egl
   gpuRelays = GpuRelays(
     startGpu: proc (): bool = true,
@@ -81,6 +83,36 @@ if egl.openOffscreen(W, H):
     let g = gpuSnapshot()
     check g[150 * W + 150] == 0 and g[50 * W + 50] == 0xC81E1E'u32 and g[130 * W + 310] == 0xFFFFFF'u32,
           "the GPU's frame: see-through there too, what is after it on it"
+    # (0.99.3: frosted glass -- tinted, rounded, a lens's rim -- and a mask over the spot: their
+    # alpha blurred and mixed as the CPU's, by shaders, nothing read back)
+    let viewBefore = view
+    view = proc () =
+      fill(rect(0, 0, W, H), Color(r: 200, g: 30, b: 30, a: 255))
+      underView("video:a", spot)
+      fill(rect(140, 140, 60, 30), Color(r: 20, g: 90, b: 220, a: 255))
+      backdropBlur(rect(60, 80, 200, 140), 12, color(255, 255, 255, 60), corner = 24)
+      backdropBlur(rect(300, 180, 160, 100), 10, corner = 20, lens = 10)
+      masked(rect(320, 60, 120, 100), 30):
+        fill(rect(320, 60, 120, 100), Color(r: 30, g: 160, b: 60, a: 255))
+    let reads = gpuReadBacks
+    invalidate()
+    run(2)
+    let gg = gpuSnapshot(alpha = true)
+    check gpuReadBacks == reads, "glass and a mask on a see-through frame: nothing read back"
+    setGpuMode(gmCpu)
+    invalidate()
+    run(2)
+    var off, worst = 0
+    for i in 0 ..< W * H:
+      var m = 0
+      for k in 0 .. 3: m = max(m, abs(int((gg[i] shr (8 * k)) and 255) - int((pixels[i] shr (8 * k)) and 255)))
+      worst = max(worst, m)
+      if m > 3: inc off
+    check off == 0, "the GPU's glass and mask there as the CPU's, alpha too (" & $off & " off, worst " &
+          $worst & ")"
+    check (gg[200 * W + 200] shr 24) < 128, "the glass over the spot see-through (alpha " &
+          $(gg[200 * W + 200] shr 24) & ")"
+    view = viewBefore
   setGpuMode(gmCpu)
 else:
   echo "  (no OpenGL here: the GPU's frame not checked)"

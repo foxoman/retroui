@@ -680,7 +680,7 @@ proc mapView*(m: var MapState; height = -1;
   var zhit: array[3, Hit]
   for k in 0 .. 2:
     zhit[k] = interact(id + uint32(10 + k), zr[k], focusable = false)
-  let hit = interact(id, r)
+  let hit = interact(id, r, whole = true)
   let center = (float(dw) / 2, float(dh) / 2)
   if zhit[0].clicked: zoomAt(m, v, center[0], center[1], 2)
   if zhit[1].clicked: zoomAt(m, v, center[0], center[1], 0.5)

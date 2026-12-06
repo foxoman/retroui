@@ -2349,9 +2349,12 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
     if j < 0 and i != searchAt: continue
     let cell = if i == searchAt: sr else: rect(inner.x + slot * j, inner.y, slot, inner.h)
     let id = idOf("bottomnav:" & $i & label)
-    setLayer(LayerBase)                 # (its input with the window's; drawn on `drawLayer`)
-    let hit = interact(id, cell, focusable = false)
+    # (its input with the window's; asked on `drawLayer`, where it is drawn -- the glass's: over the
+    # page under it, so a press there is its own, 0.99.3)
     setLayer(drawLayer)
+    inputAs = LayerBase
+    let hit = interact(id, cell, focusable = false)
+    inputAs = -1
     if hit.down and ui.pressed: ui.focus = gid
     if hit.clicked and small and i != searchAt:
       navMin.want = false            # (shrunk: a tap brings the places back)

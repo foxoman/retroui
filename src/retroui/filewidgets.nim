@@ -2531,7 +2531,7 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
     x += ar.w
   popClip()
   # a click on the empty part: type a path (after the parts took theirs)
-  let hit = interact(id, r, focusable = false)
+  let hit = interact(id, r, focusable = false, whole = true)
   if accessOn:
     accessNode(arButton, "Type a path", id = id, r = rect(x, r.y, max(0, r.x + r.w - x), r.h))
     accessEnd()

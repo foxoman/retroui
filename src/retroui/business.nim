@@ -294,7 +294,7 @@ proc calendar*(d: var Date; enabled = true): bool {.discardable.} =
   let pressIn = enabled and hover(r) and ui.pressed and not ui.pressUsed
   var picked = false
   result = calendarAt(id + 1, r, d, focused, focused, enabled, picked)
-  discard interact(id, r, enabled = enabled)
+  discard interact(id, r, enabled = enabled, whole = true)
   if pressIn: ui.focus = id
   if picked and ui.key in {KeyEnter, KeySpace}: markDouble(id)
   ui.lastId = id
@@ -322,7 +322,7 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
   state(id) = st
   if enabled and ui.focus == editId: ui.takesEnter = true   # (Enter opens its calendar: #9)
   if enabled and canInput():
-    if hover(btn) and takePress():
+    if takePressIn(btn):
       ui.popup = if ui.popup == popId: 0 else: popId
       ui.menuOpen = false
       ui.focus = editId
@@ -783,16 +783,20 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     var x = x0
     for i in 0 ..< cols.len:
       let hr = rect(x, area.y, cols[i].width, hdrH)
-      let edge = rect(x + cols[i].width - 3, area.y, 6, hdrH)
-      if mouseIn(edge) and resizing.id == 0: ui.cursor = curSizeWE
-      if hover(edge) and takePress():
-        resizing = (id, i, ui.mx - (x + cols[i].width))
-        ui.active = id + 30
-        ui.dragsActive = true
-      elif hover(hr) and takePress():
+      if takePressIn(hr):
         ui.active = id + 40 + i.uint32
       if ui.active == id + 40 + i.uint32 and ui.released and mouseIn(hr):
         hdrHit = i
+      x += cols[i].width
+    # (the edges after the headers: on top of them, a press on one is its -- 0.99.3)
+    x = x0
+    for i in 0 ..< cols.len:
+      let edge = rect(x + cols[i].width - 3, area.y, 6, hdrH)
+      if mouseIn(edge) and resizing.id == 0: ui.cursor = curSizeWE
+      if takePressIn(edge):
+        resizing = (id, i, ui.mx - (x + cols[i].width))
+        ui.active = id + 30
+        ui.dragsActive = true
       x += cols[i].width
   if resizing.id == id:
     if ui.mouseDown:
@@ -2417,7 +2421,7 @@ proc beginSplit*(pos: var int; height: int; vertical = false) =
   if canInput():
     let cur = if vertical: curSizeNS else: curSizeWE
     if mouseIn(bar): ui.cursor = cur
-    if hover(bar) and takePress():
+    if takePressIn(bar):
       ui.active = id
       ui.dragsActive = true
     if ui.active == id and ui.mouseDown:
@@ -2715,7 +2719,7 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
   let live = canInput()          # before the list goes to the popup layer
   let home = layer()
   if enabled and ui.focus == editId: ui.takesEnter = true   # (Enter opens its list, or picks: #9)
-  if enabled and hover(btn) and takePress():
+  if enabled and takePressIn(btn):
     st.aux = 1 - st.aux
     st.aux2 = 1
     st.caret = -1

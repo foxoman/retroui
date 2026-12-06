@@ -39,7 +39,7 @@ static inline int nimedit_display_is_wayland(void) {
 import std/[os, strutils]
 import std/unicode except strip   # (its strip cuts a letter ending in byte 0x85 or 0xA0)
 import ../coords, ../input, ../screen, ../services, ../waitinterrupt
-import penaxes
+import penaxes, gpuread
 
 const
   gtkCflags {.strdefine.} = staticExec("pkg-config --cflags gtk4 pangocairo pangoft2 fontconfig glib-2.0 2>/dev/null").strip
@@ -194,6 +194,7 @@ proc cairo_create(surface: pointer): pointer {.importc, nodecl, cdecl.}
 proc cairo_destroy(cr: pointer) {.importc, nodecl, cdecl.}
 proc cairo_surface_destroy(surf: pointer) {.importc, nodecl, cdecl.}
 proc cairo_surface_flush(surf: pointer) {.importc, nodecl, cdecl.}
+proc cairo_surface_mark_dirty(surf: pointer) {.importc, nodecl, cdecl.}
 proc cairo_image_surface_create(fmt, w, h: gint): pointer {.importc, nodecl, cdecl.}
 proc cairo_image_surface_get_data(surf: pointer): pointer {.importc, nodecl, cdecl.}
 proc cairo_image_surface_get_stride(surf: pointer): gint {.importc, nodecl, cdecl.}
@@ -1263,7 +1264,42 @@ proc gtkQuitRequest() =
     g_object_unref(imContext)
     imContext = nil
 
+# ---- the GPU renderer (0.99.3) ------------------------------------------------------------------
+# As the Wayland driver's: the kit's GPU renderer draws with OpenGL ES (EGL with no window) into a
+# framebuffer of its own (`gpuread`); what changed is read into the surface GTK paints.
+
+proc gtkGpuStart(): bool =
+  backingSurf != nil and gpuReadStart(backingPixW, backingPixH)
+
+proc gtkGpuReady(): bool =
+  ## (before each frame: the framebuffer at the surface's size, bound -- the kit's "screen")
+  gpuReadOn() and backingSurf != nil and gpuReadReady(backingPixW, backingPixH)
+
+proc gtkGpuShow(rects: openArray[Rect]): bool =
+  ## (the frame drawn: the parts that changed -- all of it, none given -- read into the surface,
+  ## opaque, and painted)
+  if not gpuReadOn() or backingSurf == nil: return false
+  if gpuReadSize().w != backingPixW or gpuReadSize().h != backingPixH: return true
+  cairo_surface_flush(backingSurf)
+  let px = cast[ptr UncheckedArray[uint32]](cairo_image_surface_get_data(backingSurf))
+  let stride = int(cairo_image_surface_get_stride(backingSurf)) div 4
+  for r in gpuReadInto(px, stride, rects):
+    for y in r.y ..< r.y + r.h:
+      for x in r.x ..< r.x + r.w: px[y * stride + x] = px[y * stride + x] or 0xFF000000'u32
+  cairo_surface_mark_dirty(backingSurf)
+  if drawingArea != nil: gtk_widget_queue_draw(drawingArea)
+  true
+
 proc initGtk4Driver*() =
+  gpuRelays = GpuRelays(
+    startGpu: gtkGpuStart, stopGpu: gpuReadStop,
+    swapGpu: proc (): bool = gtkGpuShow([]),
+    swapGpuDamage: proc (rects: openArray[Rect]): bool = gtkGpuShow(rects),
+    gpuProc: gpuReadProc,
+    gpuIsEs: proc (): bool = true,
+    gpuGeneration: proc (): int = 0,
+    gpuReady: gtkGpuReady,
+    gpuBufferAge: gpuReadAge)
   windowRelays = WindowRelays(
     createWindow: gtkCreateWindow, getWindowLayout: gtkGetWindowLayout,
     refresh: gtkRefresh,

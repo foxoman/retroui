@@ -27,11 +27,21 @@ final class RetroUnder {
     if (a instanceof RetroActivity) ((RetroActivity) a).pictureOver(true);
   }
 
+  /** (0.99.3) The app draws in a surface view of its own, so a view can be laid under its picture
+   *  -- false only where it draws in the window's surface (RETRO_WINDOW_SURFACE=1): a moment
+   *  without the surface (a freeform window resized) is not that. */
+  static boolean canPlace(Activity a) {
+    return a instanceof RetroActivity && !"1".equals(System.getenv("RETRO_WINDOW_SURFACE"));
+  }
+
   /** `v` (the view `key`) under the app's picture at x, y, w, h -- the picture's own pixels --,
    *  behind every other view of the window; false where it cannot be (the app drawing in the
    *  window's own surface: RETRO_WINDOW_SURFACE=1 -- the caller shows it over, as before). On the
-   *  UI thread. */
-  static boolean place(Activity a, String key, View v, int x, int y, int w, int h) {
+   *  UI thread. (0.99.3) A view over the app's drawing is laid here too -- the app leaves its
+   *  place clear over all it draws but its menus and dialogs --: one parent for its whole life,
+   *  over or under only how the app draws round it. `under`: a screen reader leaves it alone
+   *  (it is under the app's controls, which it reads); over, it reads the view. */
+  static boolean place(Activity a, String key, View v, int x, int y, int w, int h, boolean under) {
     if (!(a instanceof RetroActivity) || ((RetroActivity) a).surface == null) return false;
     pictureOver(a);
     ViewGroup content = (ViewGroup) a.findViewById(android.R.id.content);
@@ -56,6 +66,8 @@ final class RetroUnder {
       if (was == null || was.width != lp.width || was.height != lp.height ||
           was.leftMargin != lp.leftMargin || was.topMargin != lp.topMargin) v.setLayoutParams(lp);
     }
+    int ia = under ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+    if (v.getImportantForAccessibility() != ia) v.setImportantForAccessibility(ia);
     v.setVisibility(View.VISIBLE);
     views.put(key, v);
     places.put(key, new int[] {x, y, w, h});

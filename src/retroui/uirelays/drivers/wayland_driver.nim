@@ -34,7 +34,7 @@
 
 import std/[posix, os, strutils, tables]
 import ../[coords, input, screen, services, access, atspi, waitinterrupt, pixelutils]
-import wlwire, pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe
+import wlwire, pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread
 
 type
   ObjKind = enum
@@ -1677,10 +1677,42 @@ proc wlAccessStart(): bool =
 proc wlWake*() = pushEvent(input.Event(kind: NoEvent))
   ## Wakes whoever waits for the driver's events.
 
+# ---- the GPU renderer (0.99.3) ------------------------------------------------------------------
+# The kit's GPU renderer draws the program's window with OpenGL ES (EGL with no window: the
+# protocol is the kit's own, libwayland not loaded) into a framebuffer of its own, kept from frame
+# to frame (`gpuread`); what changed is read into the window's buffer and shown.
+
+proc wlStartGpu(): bool =
+  wins.len > 0 and wins[0].w > 0 and gpuReadStart(wins[0].w, wins[0].h)
+
+proc wlGpuReady(): bool =
+  ## (before each frame: the framebuffer at the window's size, bound -- the kit's "screen")
+  gpuReadOn() and wins.len > 0 and wins[0].configured and gpuReadReady(wins[0].w, wins[0].h)
+
+proc wlGpuShow(rects: openArray[Rect]): bool =
+  ## (the frame drawn: the parts that changed -- all of it, none given -- read into the window's
+  ## buffer and shown)
+  let w = if wins.len > 0: wins[0] else: nil
+  if not gpuReadOn() or w == nil: return false
+  if not ensureBack(w): return true               # (no buffer now: the next frame's)
+  if w.bufs[w.back].w != gpuReadSize().w or w.bufs[w.back].h != gpuReadSize().h: return true
+  for r in gpuReadInto(w.pb.px, w.pb.stride, rects): w.pb.damage = union(w.pb.damage, r)
+  present(w)
+  true
+
 proc initWaylandDriver*() =
   ftTarget = target
   accessRelays = AccessRelays(start: wlAccessStart, update: atspiUpdate)
   textCaretRelay = wlTextCaret
+  gpuRelays = GpuRelays(
+    startGpu: wlStartGpu, stopGpu: gpuReadStop,
+    swapGpu: proc (): bool = wlGpuShow([]),
+    swapGpuDamage: proc (rects: openArray[Rect]): bool = wlGpuShow(rects),
+    gpuProc: gpuReadProc,
+    gpuIsEs: proc (): bool = true,
+    gpuGeneration: proc (): int = 0,
+    gpuReady: wlGpuReady,
+    gpuBufferAge: gpuReadAge)
   windowsRelays = WindowsRelays(openWindow: wlOpenWindow, closeWindow: wlCloseWindow,
                                 setTitle: wlWindowTitle, layout: wlWindowLayout,
                                 target: wlTarget, framed: wlWindowFramed)

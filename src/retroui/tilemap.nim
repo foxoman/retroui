@@ -812,7 +812,7 @@ proc tileMap*(m: var TileMapState; src: TileSource; height = -1;
   var zhit: array[2, Hit]
   if showZoom:
     for k in 0 .. 1: zhit[k] = interact(id + uint32(10 + k), zr[k], focusable = false)
-  let hit = interact(id, r)
+  let hit = interact(id, r, whole = true)
   proc setCenter(m: var TileMapState; x, y, scale: float) =
     let p = fromMap((latOf(clamp(y, 0, scale), scale), lonOf(x, scale)))
     m.lat = p.lat

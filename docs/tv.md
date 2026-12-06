@@ -22,6 +22,11 @@ there: 320 x 180 pixels, its name in it, legible from the couch; without it the 
   focus does not use them -- down from a poster to the shelf under it, right along a shelf,
   up to the bar. The middle button is Enter: it presses what has the focus. A shelf scrolls to
   keep its focused poster in sight. An app for the keyboard alone can turn `arrowFocus` on too.
+  (0.99.3) The arrows walk the frame tree: the nearest that way in the focused control's
+  container first -- a shelf's row, a group, a panel --, then the container round it, so right
+  goes along the shelf even where a poster on the shelf below is nearer; a poster a panel holds
+  out of sight is reached, and the panel scrolls to it. A container of your own:
+  `nodeBegin(nkRow, 0, r)` ... `nodeEnd()` round it.
 - `tvSafe`: the window's controls are kept 48 points off its sides and 27 off its top and
   foot, where a TV set may cut the picture. A full-screen video still fills the screen.
 

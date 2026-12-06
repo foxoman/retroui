@@ -2349,12 +2349,18 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
     # only the part of it on screen; hidden under the app's menus and dialogs -- or, under the
     # app's drawing, shown with them over it
     let vis = intersect(page, clipRect())
+    # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
+    # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
+    let inPic = viewsInPicture() and w.mode == wmRelay
     if w.under: underView("web:" & key, vis)
-    else: webPlaceholder(page, w)
-    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and (ui.inertDepth > 0 or
-                  (ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
+    else:
+      webPlaceholder(page, w)
+      if inPic: overView("web:" & key, vis)
+      else: viewNode("web:" & key, vis)
+    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and (ui.inertDepth > 0 or (not inPic and
+                  ((ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
                   (ui.popup != 0 and meets(ui.popupRect, vis)) or
-                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))   # (a drop-down)
+                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))))   # (a drop-down)
     if covered:
       w.wasCovered = true
       if w.shown:
@@ -2371,7 +2377,7 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
       w.wasCovered = false
       ui.redraw = true
     else:
-      let sv = if w.under: onScreenRect(vis) else: vis
+      let sv = if w.under or inPic: onScreenRect(vis) else: vis
       let dr = rect(sv.x * pxScale, sv.y * pxScale, sv.w * pxScale, sv.h * pxScale)
       let zoom = if w.zoom > 0: w.zoom else: 1.0
       # (the address the app asked: a page the engine went on to is not loaded

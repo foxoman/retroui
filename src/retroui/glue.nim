@@ -119,7 +119,10 @@ proc hideCoveredViews() =
   ## above the kit's drawing)
   let dlg = if ui.dialogTopNow != 0: ui.dialogTopNow else: ui.dialogTop
   for key, v in views.mpairs:
-    let covered = not v.under and (ui.popup != 0 or (dlg != Id(0) and v.dialog != dlg))
+    # (0.99.3: laid under the app's picture, over or under it -- Android --: a menu or a dialog is
+    # drawn over it, it stays)
+    let covered = not v.under and not viewsInPicture() and
+                  (ui.popup != 0 or (dlg != Id(0) and v.dialog != dlg))
     if v.shown and (v.drawn != ui.frameNo or covered):
       v.shown = false
       discard systemCall("glue.hide", key)
@@ -133,6 +136,9 @@ proc glueView*(key: string; r: Rect; under = false) =
   ## after it (a player's controls, subtitles, a card) is drawn on it, a menu or a dialog over
   ## it leaves it shown, and a press no control takes there goes to the view (`underView`). A
   ## surface view of the package's own keeps its default order (not `setZOrderMediaOverlay`).
+  ## (0.99.3) Over it, on Android, the view is laid under the app's picture too, the app leaving
+  ## its place clear (`overView`): a menu or a dialog is drawn over it, as under it; going from
+  ## over to under, it stays where it is -- the same view, its player playing on.
   when defined(android) or defined(wasm):
     if not viewHook:
       viewHook = true
@@ -140,14 +146,17 @@ proc glueView*(key: string; r: Rect; under = false) =
     var v = views.getOrDefault(key)
     v.drawn = ui.frameNo
     v.dialog = ui.curDialog
-    let sr = if under and defined(android): onScreenRect(r) else: r
+    let sr = if (under or viewsInPicture()) and defined(android): onScreenRect(r) else: r
     let dr = rect(sr.x * pxScale, sr.y * pxScale, sr.w * pxScale, sr.h * pxScale)
-    let covered = not under and
+    let covered = not under and not viewsInPicture() and
                   (ui.popup != 0 or ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0))
     if under != v.under: v.shown = false            # (moved under the drawing, or back over it)
     v.under = under
     when defined(android):
       if under: underView("glue:" & key, r)
+      elif viewsInPicture(): overView("glue:" & key, r)   # (0.99.3: its place left clear)
+      else: viewNode("glue:" & key, r)
+    else: viewNode("glue:" & key, r)
     if not covered and (not v.shown or dr != v.at):
       v.shown = systemCall("glue.show", key & "\t" & $dr.x & "\t" & $dr.y & "\t" & $dr.w & "\t" &
                            $dr.h & (if under: "\tu" else: "")) != "\0"

@@ -290,7 +290,8 @@ var
     ## again)
   blurRaw: seq[uint8]
   blurRead, texPx: seq[uint32]
-  gpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[uint32]]]
+  gpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[uint32];
+                      texs: array[4, GLuint]]]   ## (0.99.3: what is under each corner, kept by the GPU)
 
 proc dropFilterState()
 
@@ -1292,10 +1293,15 @@ proc gpuAnts(c: Cmd; clip: Rect) =
          0, 255, ModeAnts, cl, uint8(c.mag))
     i += 4
 
+var gpuReadBacks* = 0
+  ## (0.99.3) How many times the GPU's frame was read back to the CPU while drawing it (a blur
+  ## or a mask the GPU's shaders could not make): for tests -- 0 where they all can.
+
 proc readBack(r: Rect; into: var seq[uint32]) =
   ## (the device pixels `r` of the framebuffer bound now, added to `into` as 0x00RRGGBB, top
   ## row first)
   if r.w <= 0 or r.h <= 0: return
+  inc gpuReadBacks
   blurRaw.setLen(r.w * r.h * 4)
   gl.pixelStorei(GL_PACK_ALIGNMENT, 4)
   gl.readPixels(GLint(r.x), GLint(fbH - r.y - r.h), GLsizei(r.w), GLsizei(r.h), GL_RGBA,
@@ -1315,12 +1321,15 @@ proc frameTexture(w, h: int; px: var seq[uint32]; filter: GLint): GLuint =
 
 proc glassReady(): bool
 proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool
+proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool
 proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32)
+proc maskCutDraw(r: Rect; t: GLuint; dr: Rect; rad: float32)
+proc fxProgram(k: int): GLuint
 
 proc gpuBarrier(c: Cmd) =
   ## A blur, or a mask's end: what was drawn before it read back, and put back blurred or
-  ## where the mask's corners keep it (as `cpuBarrier`). A blur with no lens on an opaque frame
-  ## is made and drawn by shaders where the GPU can (0.99.2): nothing read back.
+  ## where the mask's corners keep it (as `cpuBarrier`). A blur is made and drawn by shaders
+  ## where the GPU can (0.99.2; its lens and a see-through frame too, 0.99.3): nothing read back.
   let s = max(1, pxScale)
   let d = intersect(devBox(c), rect(0, 0, fbW, fbH))
   if d.w <= 0 or d.h <= 0: return
@@ -1331,10 +1340,15 @@ proc gpuBarrier(c: Cmd) =
   of ckBlur:
     let src = blurSrc(d, c)
     let key = blurKey(c)
-    let shaders = not transparentFrame and glassReady()
-    if key notin blurKept and shaders and (c.flags and 0xFF) == 0:
+    let shaders = glassReady()
+    if key notin blurKept and shaders:
+      # (0.99.3: a lens's rim bent by the GPU too: nothing read back)
       var k = BlurKept(src: src, used: frameNo)
-      if glassMake(c, src, k): blurKept[key] = move k
+      if glassMake(c, src, k):
+        if glassLens(k, dr, rad, int(c.flags and 0xFF) * s): blurKept[key] = move k
+        elif k.tex != 0:
+          var t = GLuint(k.tex)
+          gl.deleteTextures(1, addr t)
     if key notin blurKept:
       # (what is under it changed: the frame is drawn whole, up to it -- read back)
       blurRead.setLen(0)
@@ -1397,10 +1411,28 @@ proc gpuBarrier(c: Cmd) =
     m.rad = rad
     m.parts = cornerRects(dr, rad, d)
     m.px.setLen(0)
-    for r in m.parts: readBack(r, m.px)
+    m.texs = [GLuint(0), 0, 0, 0]
+    if gl.copyTexSubImage2D != nil and fxProgram(7) != 0:
+      # (0.99.3: what is under its corners copied by the GPU -- nothing read back)
+      gl.activeTexture(GL_TEXTURE0 + 3)
+      for i, r in m.parts:
+        if r.w <= 0 or r.h <= 0: continue
+        let t = newTexture(r.w, r.h, GL_RGBA, GL_NEAREST)
+        gl.copyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GLint(r.x), GLint(fbH - r.y - r.h), GLsizei(r.w),
+                             GLsizei(r.h))
+        m.texs[i] = t
+        frameTexs.add t
+      gl.bindTexture(GL_TEXTURE_2D, 0)
+      gl.activeTexture(GL_TEXTURE0)
+    else:
+      for r in m.parts: readBack(r, m.px)
   of ckMaskCut:
     if gpuMasks.len == 0: return
     let m = gpuMasks.pop()
+    if m.texs != [GLuint(0), 0, 0, 0]:
+      for i, r in m.parts:
+        if m.texs[i] != 0 and r.w > 0 and r.h > 0: maskCutDraw(r, m.texs[i], m.dr, m.rad)
+      return
     var k = 0
     for r in m.parts:
       if r.w <= 0 or r.h <= 0: continue
@@ -1769,6 +1801,12 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
           break
       if not inside: gpuKeepAlive(layers[l][i])
 
+var picturesTaken = false
+  ## (0.99.3: the app takes pictures of its frames -- `framePicture` --: they go through the kept
+  ## frame from then on, which keeps them)
+
+proc gpuMoveRows(ad: Rect; d: int): bool {.nimcall.}
+
 proc gpuPresent(force: bool; shown: var bool): bool =
   ## The frame drawn with OpenGL and shown (`shown`: the screen got a new
   ## one); false when the context was lost. Only the tiles whose drawing
@@ -1800,8 +1838,22 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     gl.deleteTextures(1, addr id)
   frameTexs.setLen(0)
   gpuMasks.setLen(0)
+  # (0.99.3: a view that only scrolled has its pixels moved where the last frame is -- the
+  # screen's buffer when it holds it, else the kept frame --, only the strip it uncovered drawn:
+  # as on the CPU)
+  var movedInto = 0                     # (1: the screen's buffer, 2: the kept frame)
+  let scrolled = scrollNoteCount > 0 and scrollNotes[0].frame == drawCount
+  if not full and not screenStale and not part and scrolled and gl.copyTexSubImage2D != nil and
+     gl.genFramebuffers != nil and gl.bindFramebuffer != nil:
+    if age == 1: movedInto = 1
+    elif canKeep and keptValid and keptFbo != 0 and keptW == fbW and keptH == fbH: movedInto = 2
+  if movedInto == 2: gl.bindFramebuffer(GL_FRAMEBUFFER, keptFbo)
+  if movedInto != 0: scrollMover = gpuMoveRows
   tileRuns(full, frameRuns)
-  if not full and frameRuns.len == 0 and not screenStale:
+  scrollMover = nil
+  if movedInto == 2: gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(screenFb))
+  if scrollSends.len > 0 and profOn: profCount("GPU views moved", scrollSends.len)
+  if not full and frameRuns.len == 0 and not screenStale and scrollSends.len == 0:
     # (nothing on the screen changed: nothing drawn, nothing sent)
     for b in frameBitmaps: b.dirty = rect(0, 0, 0, 0)
     for t in 0 ..< tilesX * tilesY: shownTiles[t] = tileHash[t]
@@ -1872,9 +1924,10 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(screenFb))
     blit = true
     blitParts = known
-  elif not big and canKeep and keepFrame():
+  elif (not big or (scrolled and age != 1) or picturesTaken) and canKeep and keepFrame():
     # (the screen's buffer not known: into the kept frame -- all of it, when
-    # it does not hold the frame on the screen -- then all of that shown)
+    # it does not hold the frame on the screen -- then all of that shown; a frame with a
+    # scrolled view kept too, big or not: the next one moves its pixels there)
     intoKept = true
     gl.bindFramebuffer(GL_FRAMEBUFFER, keptFbo)
     if frameRuns.len > 0 or not keptValid:
@@ -1884,7 +1937,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   else:
     drawParts(partsNow, true)
   if blit:
-    if blitParts: blitKept(partsDrawn)
+    if blitParts:
+      for m in scrollSends: partsDrawn.add m        # (the views moved in the kept frame: put back)
+      blitKept(partsDrawn)
     elif part: blitKept([screenR])
     else: blitKept()
   profEnd("GPU: draw", tDraw)
@@ -1893,6 +1948,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
              ", changed " & $partsNow & (if blit and blitParts: ", put back " & $partsDrawn
                                          elif blit: ", put back whole" else: ""))
   for b in frameBitmaps: b.dirty = rect(0, 0, 0, 0)
+  if not full:
+    for m in scrollSends: partsNow.add m            # (what moved changed on the screen too)
+    if partsNow.len > MaxParts: regather(partsNow)
   if full and not part: partsNow.setLen(0)          # (all of it changed: swapped whole)
   let tSwap = profBegin("GPU: swap")
   let swapped = endGpuFrame(partsNow)
@@ -1985,6 +2043,9 @@ proc gpuSelfTest(): bool =
            px[2][1] == 0 and near(px[3][0], 128) and near(px[3][2], 255)
   if not result: gpuDebug("self test: " & $px)
 
+var gpuWhyNot = ""
+  ## (0.99.3: why the GPU did not start, for `gpuDescription`)
+
 proc stopGpu() =
   if gpuOn: freeGpuState()
   if gpuRelays.stopGpu != nil: gpuRelays.stopGpu()
@@ -2047,16 +2108,19 @@ proc startWith(): bool =
   gpuFramesOk = 0
   if not gpuRelays.startGpu():
     gpuDebug("no OpenGL context")
+    gpuWhyNot = "no OpenGL context on the window"
     if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
     return false
   let es = gpuRelays.gpuIsEs == nil or gpuRelays.gpuIsEs()
   if not gl.loadGl(gpuRelays.gpuProc, es):
     gpuDebug("OpenGL functions missing")
+    gpuWhyNot = "the driver's OpenGL lacks functions the kit needs"
     stopGpu()
     return false
   gpuRenderer = $gl.getString(GL_RENDERER)
   block:
     let v = $gl.getString(GL_VERSION)
+    if v.endsWith("(Vulkan)"): gpuRenderer.add " (Vulkan)"   # (0.99.3: which way it draws)
     glsl3 = es and v.startsWith("OpenGL ES 3") and getEnv("RETRO_GLES2") != "1"
     gpuDebug("version: " & v & (if glsl3: " (GLSL ES 3.00)" else: ""))
   let lr = gpuRenderer.toLowerAscii
@@ -2074,6 +2138,7 @@ proc startWith(): bool =
   gpuGen = -1
   if fbW <= 0 or fbH <= 0 or not gpuSelfTest():
     gpuDebug("the self test failed")
+    gpuWhyNot = gpuRenderer & " drew the start-up test wrong"
     stopGpu()
     if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
     return false
@@ -2104,25 +2169,51 @@ proc gpuDescription*(): string =
   ## is the CPU.
   if gpuOn: "GPU: " & gpuRenderer
   elif gpuCrashed: "CPU (the GPU failed to start last time)"
+  elif gpuWhyNot.len > 0 and gpuWanted != gmCpu: "CPU (" & gpuWhyNot & ")"
   elif gpuNoDevice: "CPU (no graphics device)"
   elif gpuRenderer.len > 0 and gpuSoftware: "CPU (" & gpuRenderer & " is not a real GPU)"
   elif gpuWanted == gmCpu: "CPU"
   elif gpuRelays.startGpu == nil: "CPU (no GPU drawing on this platform)"
   else: "CPU"
 
-proc gpuSnapshot*(): seq[uint32] =
+proc gpuSnapshot*(alpha = false): seq[uint32] =
   ## The frame last drawn with the GPU, read back (0x00RRGGBB, top row
-  ## first): for tests. Empty when the GPU is not drawing.
+  ## first): for tests. Empty when the GPU is not drawing. `alpha` (0.99.3):
+  ## 0xAARRGGBB, a see-through frame's alpha too.
   if not gpuOn or fbW <= 0 or fbH <= 0: return
   var raw = newSeq[uint8](fbW * fbH * 4)
   gl.pixelStorei(GL_PACK_ALIGNMENT, 4)
+  # (0.99.3: from the kept frame when it holds the one shown -- the screen's buffer, swapped, may
+  # hold an older one)
+  let fromKept = keptValid and keptFbo != 0 and keptW == fbW and keptH == fbH
+  if fromKept: gl.bindFramebuffer(GL_FRAMEBUFFER, keptFbo)
   gl.readPixels(0, 0, GLsizei(fbW), GLsizei(fbH), GL_RGBA, GL_UNSIGNED_BYTE, addr raw[0])
+  if fromKept: gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(screenFb))
   result = newSeq[uint32](fbW * fbH)
   for y in 0 ..< fbH:
     let src = (fbH - 1 - y) * fbW * 4
     for x in 0 ..< fbW:
       let i = src + x * 4
-      result[y * fbW + x] = (uint32(raw[i]) shl 16) or (uint32(raw[i + 1]) shl 8) or uint32(raw[i + 2])
+      result[y * fbW + x] = (uint32(raw[i]) shl 16) or (uint32(raw[i + 1]) shl 8) or uint32(raw[i + 2]) or
+                            (if alpha: uint32(raw[i + 3]) shl 24 else: 0'u32)
+
+
+proc gpuPicture(): seq[uint32] =
+  ## (0.99.3, `framePicture` while the GPU draws: the frame last shown, from where it is kept --
+  ## the kept frame, the screen's buffer that keeps the last one --, else drawn again whole into
+  ## the kept frame, between frames; the screen's buffer, swapped, may hold another by now)
+  if not gpuOn or fbW <= 0 or fbH <= 0: return
+  picturesTaken = true
+  let age = if gpuRelays.gpuBufferAge != nil: gpuRelays.gpuBufferAge() else: 0
+  if keptValid or age == 1 or drawCount != presentedDraw: return gpuSnapshot()
+  if not beginGpuFrame() or not keepFrame(): return gpuSnapshot()
+  var bound: GLint
+  gl.getIntegerv(GL_FRAMEBUFFER_BINDING, addr bound)
+  gl.bindFramebuffer(GL_FRAMEBUFFER, keptFbo)
+  drawFrameParts([], true)
+  keptValid = true
+  result = gpuSnapshot()
+  gl.bindFramebuffer(GL_FRAMEBUFFER, GLuint(bound))
 
 proc gpuHasImage*(key: uint64): bool =
   ## The GPU has picture `key` (sent with `gpuImage`, not given back since).
@@ -2139,9 +2230,9 @@ proc gpuHasImage*(key: uint64): bool =
 # is too big for its textures: nil, the CPU does it.
 
 var
-  fxProgs: array[6, GLuint]
+  fxProgs: array[9, GLuint]
   fxVbo: GLuint
-  fxFailed: array[6, bool]
+  fxFailed: array[9, bool]
 
 const FxVertex = """
 attribute vec2 aPos;
@@ -2256,6 +2347,7 @@ uniform sampler2D uTex;
 uniform vec2 uSrc;
 uniform float uF;
 uniform float uSh;
+uniform float uAl;
 void main() {
   float i = floor(gl_FragCoord.x);
   float j = uSh - 1.0 - floor(gl_FragCoord.y);
@@ -2263,7 +2355,7 @@ void main() {
   float x1 = min(uSrc.x, x0 + uF);
   float y0 = j * uF;
   float y1 = min(uSrc.y, y0 + uF);
-  vec3 acc = vec3(0.0);
+  vec4 acc = vec4(0.0);
   for (int b = 0; b < 16; b++) {
     float y = y0 + float(b);
     if (y >= y1) break;
@@ -2271,10 +2363,12 @@ void main() {
     for (int a = 0; a < 16; a++) {
       float x = x0 + float(a);
       if (x >= x1) break;
-      acc += floor(texture2D(uTex, vec2((x + 0.5) / uSrc.x, ty)).rgb * 255.0 + 0.5);
+      acc += floor(texture2D(uTex, vec2((x + 0.5) / uSrc.x, ty)) * 255.0 + 0.5);
     }
   }
-  gl_FragColor = vec4(floor((acc + 0.5) / ((x1 - x0) * (y1 - y0))) / 255.0, 1.0);
+  float n = (x1 - x0) * (y1 - y0);
+  float al = uAl > 0.5 ? floor((acc.a + floor(n / 2.0) + 0.5) / n) / 255.0 : 1.0;
+  gl_FragColor = vec4(floor((acc.rgb + 0.5) / n) / 255.0, al);
 }
 """
 
@@ -2283,16 +2377,19 @@ uniform sampler2D uTex;
 uniform vec2 uSize;
 uniform vec2 uDir;
 uniform float uHs;
+uniform float uAl;
 void main() {
   vec2 p = floor(gl_FragCoord.xy);
-  vec3 acc = vec3(0.0);
+  vec4 acc = vec4(0.0);
   for (int k = 0; k < 129; k++) {
     float o = float(k) - uHs;
     if (o > uHs) break;
     vec2 q = clamp(p + uDir * o, vec2(0.0), uSize - 1.0);
-    acc += floor(texture2D(uTex, (q + 0.5) / uSize).rgb * 255.0 + 0.5);
+    acc += floor(texture2D(uTex, (q + 0.5) / uSize) * 255.0 + 0.5);
   }
-  gl_FragColor = vec4(floor((acc + 0.5) / (2.0 * uHs + 1.0)) / 255.0, 1.0);
+  float w = 2.0 * uHs + 1.0;
+  float al = uAl > 0.5 ? floor((acc.a + uHs + 0.5) / w) / 255.0 : 1.0;
+  gl_FragColor = vec4(floor((acc.rgb + 0.5) / w) / 255.0, al);
 }
 """
 
@@ -2304,9 +2401,10 @@ uniform vec4 uTint;
 uniform vec4 uRect;
 uniform vec2 uRad;
 uniform float uKit;
-vec3 px(float i, float j) {
-  if (uKit > 0.5) return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (j + 0.5) / uSmall.y)).bgr * 255.0 + 0.5);
-  return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (uSmall.y - j - 0.5) / uSmall.y)).rgb * 255.0 + 0.5);
+uniform float uPass;
+vec4 px(float i, float j) {
+  if (uKit > 0.5) return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (j + 0.5) / uSmall.y)).bgra * 255.0 + 0.5);
+  return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (uSmall.y - j - 0.5) / uSmall.y)) * 255.0 + 0.5);
 }
 vec2 at(float k, float n) {
   float u = floor(((2.0 * k + 1.0) * 128.0 + 0.5) / uSrc.z) - 128.0;
@@ -2314,7 +2412,7 @@ vec2 at(float k, float n) {
   float i0 = floor(u / 256.0);
   return vec2(min(i0, n - 1.0), u - i0 * 256.0);
 }
-vec3 mixp(vec3 a, vec3 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
+vec4 mixp(vec4 a, vec4 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
 float cover(vec2 p) {
   float r = uRad.x;
   if (r < 0.5) return 256.0;
@@ -2339,12 +2437,118 @@ void main() {
   vec2 ay = at(y - uSrc.y, uSmall.y);
   float i1 = min(ax.x + 1.0, uSmall.x - 1.0);
   float j1 = min(ay.x + 1.0, uSmall.y - 1.0);
-  vec3 c = mixp(mixp(px(ax.x, ay.x), px(i1, ay.x), ax.y), mixp(px(ax.x, j1), px(i1, j1), ax.y), ay.y);
+  vec4 c = mixp(mixp(px(ax.x, ay.x), px(i1, ay.x), ax.y), mixp(px(ax.x, j1), px(i1, j1), ax.y), ay.y);
   if (uTint.a > 0.0) {
-    vec3 v = uTint.rgb * uTint.a + c * (255.0 - uTint.a) + 128.0;
+    vec4 v = vec4(uTint.rgb, 255.0) * uTint.a + c * (255.0 - uTint.a) + 128.0;
     c = floor((v + floor(v / 256.0)) / 256.0);
   }
-  gl_FragColor = vec4(c / 255.0, cover(vec2(x + 0.5, y + 0.5)) / 256.0);
+  float cov = cover(vec2(x + 0.5, y + 0.5)) / 256.0;
+  // (a see-through frame, 0.99.3: what is there kept 1 - cov of, its alpha too, then the glass
+  // added cov of -- two passes, as the CPU mixes all four)
+  if (uPass > 1.5) gl_FragColor = c / 255.0 * cov;
+  else if (uPass > 0.5) gl_FragColor = vec4(cov);
+  else gl_FragColor = vec4(c.rgb / 255.0, cov);
+}
+"""
+
+# (a scrolled view's pixels moved where the last frame is, 0.99.3: what is there copied as it is
+# -- its alpha too --, the rows `uOff` away)
+const FxCopy = """
+uniform sampler2D uTex;
+uniform vec2 uOff;
+uniform vec2 uSize;
+void main() {
+  gl_FragColor = texture2D(uTex, (floor(gl_FragCoord.xy) - uOff + 0.5) / uSize);
+}
+"""
+
+# (a mask's end, 0.99.3: what was under its corners -- copied by the GPU as it began -- put back
+# where the corners are cut, by how much of each pixel is outside them, as `cornerCover` says on
+# the CPU: nothing read back)
+const FxCut = """
+uniform sampler2D uTex;
+uniform vec4 uPart;
+uniform vec4 uRect;
+uniform vec2 uRadH;
+uniform float uPass;
+void main() {
+  vec2 f = floor(gl_FragCoord.xy);
+  vec4 t = texture2D(uTex, (f - uPart.xy + 0.5) / uPart.zw);
+  float fx = f.x + 0.5;
+  float fy = uRadH.y - 1.0 - f.y + 0.5;
+  float r = uRadH.x;
+  float l = uRect.x + r;
+  float rr = uRect.x + uRect.z - r;
+  float tt = uRect.y + r;
+  float b = uRect.y + uRect.w - r;
+  float cov = 256.0;
+  if ((fx < l || fx > rr) && (fy < tt || fy > b)) {
+    float cx = fx < l ? l : rr;
+    float cy = fy < tt ? tt : b;
+    float d = sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
+    cov = clamp(floor((r - d + 0.5) * 256.0), 0.0, 256.0);
+  }
+  float w = (255.0 - min(255.0, floor(cov * 255.0 / 256.0))) / 255.0;
+  if (uPass > 1.5) gl_FragColor = t * w;
+  else if (uPass > 0.5) gl_FragColor = vec4(w);
+  else gl_FragColor = vec4(t.rgb, w);
+}
+"""
+
+# (a lens's rim, 0.99.3: the blur under frosted glass bent as `lensWarp` bends it on the CPU --
+# each small pixel near the edge what lies further out, between the four round it -- by the GPU)
+const FxLens = """
+uniform sampler2D uTex;
+uniform vec2 uSmall;
+uniform vec4 uSrc;
+uniform vec4 uLens;
+uniform vec2 uBand;
+vec4 px(float i, float j) {
+  i = clamp(i, 0.0, uSmall.x - 1.0);
+  j = clamp(j, 0.0, uSmall.y - 1.0);
+  return floor(texture2D(uTex, vec2((i + 0.5) / uSmall.x, (uSmall.y - j - 0.5) / uSmall.y)) * 255.0 + 0.5);
+}
+vec4 mixp(vec4 a, vec4 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
+void main() {
+  float i = floor(gl_FragCoord.x);
+  float j = uSmall.y - 1.0 - floor(gl_FragCoord.y);
+  vec4 c = px(i, j);
+  float f = uSrc.z;
+  float pxx = uSrc.x + (i + 0.5) * f;
+  float pyy = uSrc.y + (j + 0.5) * f;
+  float dx = pxx - uLens.x;
+  float dy = pyy - uLens.y;
+  float qx = abs(dx) - uLens.z;
+  float qy = abs(dy) - uLens.w;
+  float rr = uBand.x;
+  float band = uBand.y;
+  float d;
+  float nx = 0.0;
+  float ny = 0.0;
+  if (qx > 0.0 && qy > 0.0) {
+    float l = sqrt(qx * qx + qy * qy);
+    d = l - rr;
+    nx = (dx >= 0.0 ? qx : -qx) / l;
+    ny = (dy >= 0.0 ? qy : -qy) / l;
+  } else if (qx > qy) {
+    d = qx - rr;
+    nx = dx >= 0.0 ? 1.0 : -1.0;
+  } else {
+    d = qy - rr;
+    ny = dy >= 0.0 ? 1.0 : -1.0;
+  }
+  if (d < 0.0 && d > -band) {
+    float t = 1.0 + d / band;
+    float amt = band * 0.9 * t * t;
+    float u = (pxx + nx * amt - uSrc.x) / f - 0.5;
+    float v = (pyy + ny * amt - uSrc.y) / f - 0.5;
+    float i0 = floor(u);
+    float j0 = floor(v);
+    float tx = clamp(floor((u - i0) * 256.0), 0.0, 256.0);
+    float ty = clamp(floor((v - j0) * 256.0), 0.0, 256.0);
+    c = mixp(mixp(px(i0, j0), px(i0 + 1.0, j0), tx), mixp(px(i0, j0 + 1.0), px(i0 + 1.0, j0 + 1.0), tx), ty);
+  }
+  gl_FragColor = c / 255.0;
 }
 """
 
@@ -2360,7 +2564,8 @@ proc fxProgram(k: int): GLuint =
   if fxProgs[k] != 0 or fxFailed[k]: return fxProgs[k]
   # (the warp's coordinates, and frosted glass's sums of whole levels, want 32-bit floats:
   # without them, the CPU)
-  let (vs, fs) = compilePair(FxVertex, [FxBlur, FxLut, FxWarp, FxDown, FxBox, FxGlass][k], needHigh = k >= 2)
+  let (vs, fs) = compilePair(FxVertex, [FxBlur, FxLut, FxWarp, FxDown, FxBox, FxGlass, FxCopy, FxCut,
+                                       FxLens][k], needHigh = k >= 2)
   if vs == 0 or fs == 0:
     fxFailed[k] = true
     return 0
@@ -2432,6 +2637,32 @@ proc glassReady(): bool =
   gpuFiltersReady() and gl.copyTexSubImage2D != nil and fxProgram(3) != 0 and fxProgram(4) != 0 and
     fxProgram(5) != 0
 
+proc gpuMoveRows(ad: Rect; d: int): bool {.nimcall.} =
+  ## (`scrollMover` on the GPU, 0.99.3: the rows of `ad` -- device pixels -- moved `d` up, down
+  ## when < 0, in the framebuffer bound now: copied into a texture, drawn back where they go)
+  let h = ad.h - abs(d)
+  if h <= 0 or ad.w <= 0 or ad.w > maxTex or h > maxTex or gl.copyTexSubImage2D == nil or
+     fxProgram(6) == 0:
+    return false
+  let fromY = if d > 0: ad.y + d else: ad.y
+  let toY = if d > 0: ad.y else: ad.y - d
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  var t = newTexture(ad.w, h, GL_RGBA, GL_NEAREST)
+  gl.copyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GLint(ad.x), GLint(fbH - fromY - h), GLsizei(ad.w), GLsizei(h))
+  withFx(fbW, fbH):
+    let p = fxProgram(6)
+    gl.useProgram(p)
+    gl.uniform1i(gl.getUniformLocation(p, "uTex"), 3)
+    gl.uniform2f(gl.getUniformLocation(p, "uOff"), GLf32(ad.x), GLf32(fbH - toY - h))
+    gl.uniform2f(gl.getUniformLocation(p, "uSize"), GLf32(ad.w), GLf32(h))
+    gl.enable(GL_SCISSOR_TEST)
+    gl.scissor(GLint(ad.x), GLint(fbH - toY - h), GLsizei(ad.w), GLsizei(h))
+    gl.drawArrays(GL_TRIANGLES, 0, 6)
+    gl.disable(GL_SCISSOR_TEST)
+    gl.bindTexture(GL_TEXTURE_2D, 0)
+    result = gl.getError() == GL_NO_ERROR
+  gl.deleteTextures(1, addr t)
+
 proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
   ## (the blur under frosted glass made on the GPU as `shrinkBlur` makes it on the CPU: the frame
   ## under it copied into a texture, made `f` times smaller, three box passes each way -- into
@@ -2459,6 +2690,7 @@ proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
       gl.uniform2f(gl.getUniformLocation(pd, "uSrc"), GLf32(src.w), GLf32(src.h))
       gl.uniform1f(gl.getUniformLocation(pd, "uF"), GLf32(f))
       gl.uniform1f(gl.getUniformLocation(pd, "uSh"), GLf32(sh))
+      gl.uniform1f(gl.getUniformLocation(pd, "uAl"), GLf32(ord(transparentFrame)))
       gl.bindFramebuffer(GL_FRAMEBUFFER, fbB)
       gl.bindTexture(GL_TEXTURE_2D, texA)
       gl.drawArrays(GL_TRIANGLES, 0, 6)
@@ -2467,6 +2699,7 @@ proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
       gl.uniform1i(gl.getUniformLocation(pb, "uTex"), 3)
       gl.uniform2f(gl.getUniformLocation(pb, "uSize"), GLf32(sw), GLf32(sh))
       gl.uniform1f(gl.getUniformLocation(pb, "uHs"), GLf32(hs))
+      gl.uniform1f(gl.getUniformLocation(pb, "uAl"), GLf32(ord(transparentFrame)))
       let dir = gl.getUniformLocation(pb, "uDir")
       for pass in 0 ..< 3:
         gl.bindFramebuffer(GL_FRAMEBUFFER, fbC)
@@ -2495,6 +2728,24 @@ proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
   else:
     gl.deleteTextures(1, addr texB)
 
+proc weighedDraw(p: GLuint) =
+  ## (frosted glass's or a mask's end's quad drawn over what is there by the weight its shader
+  ## gives each pixel; on a see-through frame, 0.99.3, in two passes -- what is there kept 1 -
+  ## the weight, its alpha too, then what the shader draws added by the weight -- as the CPU's
+  ## `mixPx` mixes all four: blending by alpha alone would make the frame's alpha whole there)
+  let pass = gl.getUniformLocation(p, "uPass")
+  if transparentFrame:
+    gl.blendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA)
+    gl.uniform1f(pass, 1)
+    gl.drawArrays(GL_TRIANGLES, 0, 6)
+    gl.blendFunc(GL_ONE, GL_ONE)
+    gl.uniform1f(pass, 2)
+    gl.drawArrays(GL_TRIANGLES, 0, 6)
+    blendOver()
+  else:
+    gl.uniform1f(pass, 0)
+    gl.drawArrays(GL_TRIANGLES, 0, 6)
+
 proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
   ## (a frosted glass's blur drawn at device rectangle `d` -- of `dr`, its corners rounded `rad`
   ## -- by a shader as `cpuBarrier` draws it: each pixel between the four small ones round it,
@@ -2502,7 +2753,9 @@ proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
   if k.tex == 0:
     if k.px.len == 0: return
     texPx.setLen(k.px.len)
-    for i in 0 ..< k.px.len: texPx[i] = k.px[i] or 0xFF000000'u32
+    # (a see-through frame's alpha kept: blurred with its colors)
+    let al = if transparentFrame: 0'u32 else: 0xFF000000'u32
+    for i in 0 ..< k.px.len: texPx[i] = k.px[i] or al
     gl.activeTexture(GL_TEXTURE0 + 3)
     gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
     k.tex = uint32(newTexture(k.sw, k.sh, GL_RGBA, GL_NEAREST, addr texPx[0]))
@@ -2531,7 +2784,70 @@ proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
     gl.uniform1f(gl.getUniformLocation(p, "uKit"), GLf32(ord(k.px.len > 0)))
     gl.activeTexture(GL_TEXTURE0 + 3)
     gl.bindTexture(GL_TEXTURE_2D, GLuint(k.tex))
-    gl.drawArrays(GL_TRIANGLES, 0, 6)
+    weighedDraw(p)
+    gl.bindTexture(GL_TEXTURE_2D, 0)
+
+proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
+  ## (0.99.3, `lensWarp` by the GPU: the small blur `glassMake` made bent at the rim of a lens
+  ## `band` device pixels deep, into a texture of its own; true with no lens)
+  if band <= 0 or k.sw < 2 or k.sh < 2 or dr.w <= 0 or dr.h <= 0: return true
+  let p = fxProgram(8)
+  if p == 0 or k.tex == 0: return false
+  let rr = min(rad, min(float32(dr.w), float32(dr.h)) / 2)
+  let bandF = min(float32(band), min(float32(dr.w), float32(dr.h)) / 2)
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  var outTex = newTexture(k.sw, k.sh, GL_RGBA, GL_NEAREST)
+  var fb: GLuint
+  withFx(k.sw, k.sh):
+    fb = fxTarget(outTex)
+    if fb != 0:
+      gl.useProgram(p)
+      gl.uniform1i(gl.getUniformLocation(p, "uTex"), 3)
+      gl.uniform2f(gl.getUniformLocation(p, "uSmall"), GLf32(k.sw), GLf32(k.sh))
+      gl.uniform4f(gl.getUniformLocation(p, "uSrc"), GLf32(k.src.x), GLf32(k.src.y), GLf32(k.f), 0)
+      gl.uniform4f(gl.getUniformLocation(p, "uLens"), float32(dr.x) + float32(dr.w) / 2,
+                   float32(dr.y) + float32(dr.h) / 2, float32(dr.w) / 2 - rr, float32(dr.h) / 2 - rr)
+      gl.uniform2f(gl.getUniformLocation(p, "uBand"), rr, bandF)
+      gl.bindFramebuffer(GL_FRAMEBUFFER, fb)
+      gl.activeTexture(GL_TEXTURE0 + 3)
+      gl.bindTexture(GL_TEXTURE_2D, GLuint(k.tex))
+      gl.drawArrays(GL_TRIANGLES, 0, 6)
+      gl.bindTexture(GL_TEXTURE_2D, 0)
+      result = gl.getError() == GL_NO_ERROR
+  if fb != 0: gl.deleteFramebuffers(1, addr fb)
+  if result:
+    var old = GLuint(k.tex)
+    gl.deleteTextures(1, addr old)
+    k.tex = uint32(outTex)
+  else: gl.deleteTextures(1, addr outTex)
+
+glassOnGpu = proc (): int {.nimcall.} =
+  if not gpuOn: 0 elif glassReady(): 1 else: 2
+
+proc maskCutDraw(r: Rect; t: GLuint; dr: Rect; rad: float32) =
+  ## (0.99.3: a mask's corner `r` -- device pixels -- put back from `t`, what was under it as the
+  ## mask began, where `dr` rounded `rad` does not cover it: `FxCut`)
+  let x0 = GLf32(r.x) / GLf32(fbW) * 2 - 1
+  let x1 = GLf32(r.x + r.w) / GLf32(fbW) * 2 - 1
+  let y0 = 1 - GLf32(r.y) / GLf32(fbH) * 2
+  let y1 = 1 - GLf32(r.y + r.h) / GLf32(fbH) * 2
+  var v = [x0, y1, x1, y1, x0, y0, x0, y0, x1, y1, x1, y0]
+  let p = fxProgram(7)
+  withFx(fbW, fbH):
+    gl.bufferData(GL_ARRAY_BUFFER, sizeof(v), addr v[0], GL_STREAM_DRAW)
+    gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, 8, nil)
+    gl.enable(GL_BLEND)
+    blendOver()
+    maskAlpha()
+    scissorBack()
+    gl.useProgram(p)
+    gl.uniform1i(gl.getUniformLocation(p, "uTex"), 3)
+    gl.uniform4f(gl.getUniformLocation(p, "uPart"), GLf32(r.x), GLf32(fbH - r.y - r.h), GLf32(r.w), GLf32(r.h))
+    gl.uniform4f(gl.getUniformLocation(p, "uRect"), GLf32(dr.x), GLf32(dr.y), GLf32(dr.w), GLf32(dr.h))
+    gl.uniform2f(gl.getUniformLocation(p, "uRadH"), rad, GLf32(fbH))
+    gl.activeTexture(GL_TEXTURE0 + 3)
+    gl.bindTexture(GL_TEXTURE_2D, t)
+    weighedDraw(p)
     gl.bindTexture(GL_TEXTURE_2D, 0)
 
 proc gpuSeparable(px: openArray[uint32]; w, h: int; wts: array[64, GLf32]; r: int): seq[uint32] =

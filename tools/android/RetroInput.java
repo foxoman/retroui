@@ -52,7 +52,26 @@ public class RetroInput extends View {
     }
     out.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | action;
     if (kind == 6) out.imeOptions |= 0x1000000;   // IME_FLAG_NO_PERSONALIZED_LEARNING
-    return new Connection(this);
+    last = new Connection(this);
+    return last;
+  }
+
+  /** (the connection the keyboard took last: null while none has) */
+  static Connection last;
+
+  /** "input.sendKey" (0.99.3): the key `args[0]` (a key code) pressed and let go through the
+   *  connection the keyboard has, as a soft keyboard that sends keys does -- tests/android's
+   *  device check types a digit so. "1" sent, "0" no keyboard connected. */
+  public static String call(Activity a, String what, String[] args) {
+    if (what.equals("sendKey") && args.length > 0) {
+      Connection c = last;
+      if (c == null) return "0";
+      int code = Integer.parseInt(args[0]);
+      c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+      c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+      return "1";
+    }
+    return null;
   }
 
   /** The keyboard the field wants now: shown so from now on (on the UI thread). */
@@ -115,8 +134,15 @@ public class RetroInput extends View {
     @Override
     public boolean sendKeyEvent(KeyEvent e) {
       if (e.getAction() != KeyEvent.ACTION_DOWN && e.getAction() != KeyEvent.ACTION_UP) return false;
-      try { RetroActivity.nativeKey(e.getKeyCode(), e.getAction() == KeyEvent.ACTION_DOWN); }
-      catch (Throwable t) { return false; }
+      try {
+        RetroActivity.nativeKey(e.getKeyCode(), e.getAction() == KeyEvent.ACTION_DOWN);
+        // (0.99.3: a keyboard that sends a digit -- or any character -- as a key: its character
+        // typed too, as the keyboards that commit it as text do; Enter, Tab and the like stay keys)
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+          int c = e.getUnicodeChar();
+          if (c >= 32 && c != 127) RetroActivity.nativeText(new String(Character.toChars(c)));
+        }
+      } catch (Throwable t) { return false; }
       return true;
     }
 

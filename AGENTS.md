@@ -595,7 +595,14 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   (a program's shaders fail one by one) -- and commit the GLSL ES 3.00 files with it (1.00 ones
   are not Vulkan's: leave them out). A GL call the renderer starts using needs its `vg*` here
   too (or the renderer's fallback when it is nil). `test_vkgl` (the photo app's frames),
-  `test_vkwindow`, `test_vkfilters` run on lavapipe. `src/retroui/angle.nim`: ANGLE through
+  `test_vkwindow`, `test_vkfilters` run on lavapipe. What GL lets go of (a texture) waits in
+  `gGraveyard` for the next command buffer sent (`gSent + 1`), not the frame's number: a read
+  back mid-frame waits for that frame's first half only (0.99.3). A sampler never gets the
+  image being drawn into (`sampled`, `standIn`). The render pass, pools and slots are made
+  once (`gSlotsMade`); `vgStop` leaves every slot idle, so a start after it waits for nothing
+  (`waitSlot` waits as long as the GPU takes, a minute at most: then lost). Run a Vulkan test with
+  `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` (vulkan-validationlayers) after changing
+  vkgl: it must say nothing. `src/retroui/angle.nim`: ANGLE through
   `eglload.openAngle`, only from files an app has beside it -- never shipped, never bundled;
   `tests/test_angle.nim` has Mesa's EGL stand in for it on Linux.
 - Frosted glass on the GPU (0.99.2): `glassMake`/`glassDraw` in gfxgpu do `shrinkBlur` and
@@ -610,9 +617,56 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   see-through (`hole`, `ckHole` in `gfx.nim` and `gfxgpu.nim`) and hands a press no control
   took to `systemCall("under.touch")`; `tools/android/RetroUnder.java` lays the view in the
   window's content behind the app's SurfaceView, which `RetroActivity.pictureOver` makes again
-  as a see-through media overlay. `RetroMedia` (a Show's "u"), `RetroGlue` (a show's "u") and
-  `RetroWeb` (`web.under`) use it; `tests/test_under.nim` and the fake in
-  `tests/test_htmlview.nim` check the kit's side.
+  see-through and on top of the window (0.99.3: `setZOrderOnTop` -- a media overlay sits behind
+  the window and cut a hole in it, which hid every view's own drawing). `RetroMedia` (a Show's
+  "u"), `RetroGlue` (a show's "u") and `RetroWeb` (`web.under`) use it; `tests/test_under.nim`
+  and the fake in `tests/test_htmlview.nim` check the kit's side. (0.99.3) Over the drawing too:
+  every system view is placed there for its whole life (`RetroUnder.place(..., under)`, a
+  screen reader kept off it when under) -- never moved into a window of its own and back
+  (TalkBack stopped on that) -- unless `RETRO_WINDOW_SURFACE=1` (`RetroUnder.canPlace` false:
+  the old windows); over, the kit cuts its place clear at the end of its layer (`overView`,
+  `gfx.holeAtEnd`, `frameFinish`) and does not hide it for menus and dialogs
+  (`viewsInPicture()`). `tests/test_overview.nim`; on a device, `tests/android/devicecheck.nim`.
+- The frame tree (0.99.3, `core.nim`): `nodeAdd` from `nodeBegin`/`nodeEnd` (rows in
+  `beginRowPx`/`endRow`, groups in `beginGroup`/`groupEnd` and widgets' caption groups, panels,
+  `barOver`, sheets, dialogs -- every early return of theirs ends its node), `recordHit` (each
+  `interact` and `takePressIn` that can take input), `viewNode` (system views). `ui.tree` is the
+  last frame's: `frameSetup` finds the press's control in it, layer by layer from the top (the
+  `whole` ones after the parts in them; a `takePressIn` part asked before a control it lies in,
+  under half its size, before that control: the kit's "before the box's own press" parts). A part
+  a container draws over the app's content after it (a window's size grip) is said again with
+  `hitOnTop`; a bar drawn over the page on a higher layer asks there with `inputAs = LayerBase`
+  (`barOver`, `bottomNav`'s glass capsule). `frameFinish`'s arrow keys walk `treeNow` by
+  `stopParent`. `memo` keeps a part's nodes with their parents counted from its first. Keep the
+  nodes' begin and end balanced: an unbalanced one only spoils its frame's tree, but the arrows
+  and the presses read it.
+- Scrolled views moved (0.97 CPU, 0.99.3 GPU): `noteScrolled` (a panel's commands, its
+  `viewClip`: clips inside it moved with the content, `contentClip`) and `moveScrolled` in
+  `gfx.nim`; on the GPU `gpuPresent` sets `scrollMover` (`gpuMoveRows`: `FxCopy`, fx program 6)
+  where the last frame is -- the screen's buffer at age 1, else the kept frame -- and adds what
+  moved to the parts shown and remembered. `tests/test_scrollground.nim`,
+  `tests/test_gpuscroll.nim`.
+- The GPU on systems without an EGL window (0.99.3): `drivers/gpuread.nim` -- EGL with no
+  window, a framebuffer of its own bound in `gpuReady`, the changed parts read into the driver's
+  buffer in `swapGpuDamage` -- for the Wayland driver (the protocol is the kit's own: no
+  libwayland, so no EGL surface), the screen driver and GTK 4 (read into the cairo surface it
+  paints, made opaque; `gpuReadReady` makes its context current again, since GTK's own
+  renderer makes its one current; `tests/gtk4/run.sh`). Siwin draws through the system's
+  driver it borrows (X11: EGL on Siwin's window); FigDraw's drivers through FigDraw. macOS: `cocoa_gl*` in
+  `cocoa_backend.m` (NSOpenGLContext on the main view, OpenGL 2.1); iOS: `uirelays_gl_*` in
+  `uikit_backend.m` (EAGL, a CAEAGLLayer view over the app's, its framebuffer bound in
+  `gpuReady`); SDL 2 and 3: the window made with `SDL_WINDOW_OPENGL`, the SDL renderer let go of
+  as the GPU starts. `gpuWhyNot` (gfxgpu) says why it did not, for `gpuDescription`.
+  `framePicture` while the GPU draws: `gpuPicture` (from the kept frame or the screen's kept
+  buffer; else drawn again between frames -- never mid-frame: `presentedDraw`).
+- Masks and lenses on the GPU (0.99.3): `ckMaskSave` copies the corners' pixels on the GPU,
+  `ckMaskCut` puts them back by `FxCut` (fx 7, `cornerCover`'s sum); a lens's rim by `FxLens`
+  (fx 8, `lensWarp`'s) after `glassMake`. `gpuReadBacks` counts what was still read back;
+  `tests/test_golden.nim` holds it at 0. On a see-through frame (`transparentFrame`) the glass's
+  shaders blur its alpha too (`uAl`) and `weighedDraw` mixes in two passes -- what is there
+  kept 1 - the weight, then added -- as `mixPx` mixes all four (`tests/test_under.nim`).
+  `backdropBlur` draws its cheaper form where the GPU has no shaders for it and where the CPU
+  is slow at it (`blurCostly`; the tests' harness sets `cheapGlassAuto = false`).
 - A video into the GPU's texture (0.99.2, Android, `src/retroui/videotexture.nim`): the kit makes
   an external (OES) texture, `RetroMedia`'s `tex*` calls put a SurfaceTexture on it -- on the
   app's thread, where the context is current: `updateTexImage` must be called there -- and the
@@ -776,7 +830,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    next release's list, `nimble fuzz`,
    `sh tests/run32.sh` (and `RETRO32_UBSAN=1`), and the checks of what
    changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`,
-   `tests/kiosk/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones
+   `tests/kiosk/run.sh`, `tests/gtk4/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones
    every night (`.github/workflows/nightly.yml`: sanitizers, long fuzzing,
    every reader under libFuzzer (`sh tests/fuzz/libfuzz.sh`; a reader
    changed: run its targets before the release, then `-32`), 32-bit, WebAssembly, the tests
@@ -887,6 +941,14 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   Something drawn over a picture in the mirrored Arabic frame is drawn in
   `beginKeepSides`; a new drawing command that keeps positions of its own
   (in `imgArena`, as `ckTex` and `ckChecker`) is moved in `mirrorCmd` too.
+- **The CPU and the GPU draw the same** (0.99.3): no drawing feature goes into one of them
+  only. `tests/test_golden.nim` compares both (and Vulkan) with `tests/golden/*.png`; a change to
+  how the kit draws that changes them on purpose makes them again with
+  `RETRO_GOLDEN_WRITE=1 nim c -r tests/test_golden.nim` -- look at every picture before it is
+  committed. A new effect costly on one side gets its cheaper form there (as `backdropBlur`'s,
+  `blurCostly`). On Android, what a phone does that the fake cannot -- a keyboard, a view under
+  the drawing, a resize, a screen reader -- goes into `tests/android/devicecheck.nim`, run in
+  the emulator by the systems workflow.
 - **Speed is measured, before and after** (`retroui/frameprof`,
   `python3 tools/bench.py --profile`, `RETRO_TRACE`): a change made for
   speed says what it saved in the scenes' numbers, and a new stage of a

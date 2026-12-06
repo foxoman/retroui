@@ -298,6 +298,25 @@ class RetroFS {
 
 // ---- the runtime ------------------------------------------------------------------------------
 
+// (0.99.3) The browser draws WebGL 2 with a real GPU: its renderer's name asked of a small canvas
+// of its own -- SwiftShader, llvmpipe, a "software" or "basic render" one is not (asked once)
+let realGpuSeen = null;
+function realGpu() {
+  if (realGpuSeen !== null) return realGpuSeen;
+  realGpuSeen = false;
+  try {
+    if (typeof document === "undefined") return false;
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    realGpuSeen = !/swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i.test(name);
+    const lose = gl.getExtension("WEBGL_lose_context");
+    if (lose) lose.loseContext();
+  } catch (e) { realGpuSeen = false; }
+  return realGpuSeen;
+}
+
 class Retro {
   constructor(opts) {
     this.opts = opts || {};
@@ -684,8 +703,14 @@ class RetroWeb {
     // only asking. Not with the GPU renderer, which draws on the page's thread. (0.99.2) Where it
     // can be, always: `Retro.boot({ offscreen: false })` or `?offscreen=0` keeps it on the page.
     const env = this.rt.env || {};
-    const gpuWanted = this.rt.opts.gpu === true || env.RETRO_GPU === "1" || env.RETRO_GPU === "gpu";
     const search = typeof location !== "undefined" ? location.search : "";
+    // (0.99.3: the GPU renderer first wherever the browser has a real GPU -- a software one,
+    // SwiftShader or llvmpipe, keeps the CPU's frames; `Retro.boot({ gpu: false })`, `?gpu=0` or
+    // RETRO_GPU=cpu the CPU's always, `?gpu=1` the GPU whatever it is)
+    const gpuOff = this.rt.opts.gpu === false || env.RETRO_GPU === "cpu" || env.RETRO_GPU === "0" ||
+                   /[?&]gpu=0\b/.test(search);
+    const gpuWanted = this.gpuWanted = !gpuOff && (this.rt.opts.gpu === true || env.RETRO_GPU === "1" ||
+                      env.RETRO_GPU === "gpu" || realGpu());
     const offAsked = this.rt.opts.offscreen !== false && !/[?&]offscreen=0/.test(search);
     // (0.99.2) the frame put through WebGPU, on the page's thread: `Retro.boot({ webgpu: true })`,
     // `?webgpu=1` (WebGL 2 where it has no adapter)
@@ -1738,9 +1763,7 @@ registerProcessor("retro-sound", RetroSound);`;
     if (!x) x = this.gu = { gl: null, objs: [null], free: [], epoch: 1, unpack: 4 };
     x.gl = this.gl;
     if (op === 0) {
-      const env = this.rt.env.RETRO_GPU;
-      const want = this.rt.opts.gpu === true || env === "1" || env === "gpu";
-      if (!want || !x.gl || this.glLost || x.gl.isContextLost()) return 0;
+      if (!this.gpuWanted || !x.gl || this.glLost || x.gl.isContextLost()) return 0;
       // (presentGl's rows as they were: from the start of the memory given)
       x.gl.pixelStorei(x.gl.UNPACK_ROW_LENGTH, 0);
       x.gl.pixelStorei(x.gl.UNPACK_SKIP_PIXELS, 0);

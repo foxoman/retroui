@@ -1,6 +1,7 @@
 ## Tests of the work shared among the cores (retroui/parallel).
 
 import std/[atomics]
+when compileOption("threads"): import std/typedthreads
 import retroui/parallel
 
 block everyPieceOnce:
@@ -48,5 +49,27 @@ block failing:
   var s: Atomic[int]
   parallelFor(100, proc (lo, hi: int) = discard s.fetchAdd(hi - lo))
   doAssert s.load == 100
+
+block twoCallers:
+  # (0.99.3) a thread of its own asking while this one asks too -- a picture decoded in a job while
+  # the window draws: each job's pieces are its own, none run with the other's body
+  when compileOption("threads"):
+    proc other(rounds: int) {.thread.} =
+      {.cast(gcsafe).}:
+        for k in 0 ..< rounds:
+          var hits = newSeq[int32](3000)
+          let p = cast[ptr UncheckedArray[int32]](addr hits[0])
+          parallelFor(3000, proc (lo, hi: int) =
+            for i in lo ..< hi: inc p[i])
+          for i in 0 ..< 3000: doAssert hits[i] == 1, "the other thread's piece " & $i
+    var t: Thread[int]
+    createThread(t, other, 400)
+    for k in 0 ..< 400:
+      var hits = newSeq[int32](2000)
+      let p = cast[ptr UncheckedArray[int32]](addr hits[0])
+      parallelFor(2000, proc (lo, hi: int) =
+        for i in lo ..< hi: inc p[i])
+      for i in 0 ..< 2000: doAssert hits[i] == 1, "this thread's piece " & $i
+    joinThread(t)
 
 echo "parallel: all passed (", threadCount(), " threads)"

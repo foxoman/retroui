@@ -95,6 +95,7 @@ type
     pad: int                 # the room around the content (Pad; PalettePad)
     grip: bool               # a docked window that sizes: its grip drawn over the content
     gripSize: int            # (its size: 0 the docked one's)
+    zones: array[5, Rect]    # (its edges and grip, put on top of its content again: `hitOnTop`)
 
 var
   mdis: Table[string, MdiState]
@@ -494,6 +495,7 @@ proc openMdiWindow(w: var MdiWindow): bool =
   let pinBox = if w.noPin: rect(minBox.x, title.y, 0, barH)
                else: rect(minBox.x - bs - dp(2), title.y, bs, barH)
   # moving by the title bar (up to its buttons: the pin's press is the pin's), sizing by the edges
+  var zoneRs: array[5, Rect]
   if not w.maximized:
     let drag = rect(sysBox.x + sysBox.w, title.y, pinBox.x - sysBox.x - sysBox.w, barH)
     let dragHit = interact(id + 2, drag, focusable = false)
@@ -516,6 +518,7 @@ proc openMdiWindow(w: var MdiWindow): bool =
                  rect(sr.x, sr.y + e, e, sr.h - 2 * e),                  # left
                  rect(sr.x + e, sr.y, sr.w - 2 * e, e div 2 + 1),        # top
                  (if w.grip: rect(sr.x + sr.w - gs, sr.y + sr.h - gs, gs, gs) else: rect(0, 0, 0, 0))]
+    zoneRs = zones
     for z in countdown(4, 0):
       let zid = id + uint32(10 + z)
       let hz = interact(zid, zones[z], focusable = false)
@@ -653,7 +656,7 @@ proc openMdiWindow(w: var MdiWindow): bool =
     pushFrame(client)
     mdiStack.add MdiFrame(key: key, client: client, scrolls: false, start: start, id: id, pad: 0,
                           grip: w.grip and not w.maximized,
-                          gripSize: (if w.gripSize > 0: w.gripSize else: SbW))
+                          gripSize: (if w.gripSize > 0: w.gripSize else: SbW), zones: zoneRs)
     return true
   var cs = state(id + 6)
   let scrolls = cs.aux > client.h
@@ -664,7 +667,7 @@ proc openMdiWindow(w: var MdiWindow): bool =
                  client.w - 2 * Pad - (if scrolls: SbW else: 0), client.h - 2 * Pad + off))
   mdiStack.add MdiFrame(key: key, client: client, scrolls: scrolls, start: start, id: id, pad: Pad,
                         grip: w.grip and not w.maximized,
-                        gripSize: (if w.gripSize > 0: w.gripSize else: SbW))
+                        gripSize: (if w.gripSize > 0: w.gripSize else: SbW), zones: zoneRs)
   true
 
 proc endMdiWindow*() =
@@ -676,6 +679,8 @@ proc endMdiWindow*() =
     if accessOn: accessEnd()
   let used = popFrame() + 2 * f.pad
   endClipped()
+  # (0.99.3: its edges and grip over what the app drew in it -- the press is the one's on top)
+  for z in 0 .. 4: hitOnTop(f.id + uint32(10 + z), f.zones[z])
   if f.grip:
     # (the size grip, over what it shows: three ridges)
     let c = f.client

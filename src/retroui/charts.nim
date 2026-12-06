@@ -1983,7 +1983,7 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
     if hit.clicked and k < 30:
       nh = nh xor (1 shl k)
       result.hidden = k
-  let plotHit = interact(id, inner)
+  let plotHit = interact(id, inner, whole = true)
   # the chart itself
   hits.setLen(0)
   pie.on = false

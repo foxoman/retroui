@@ -615,7 +615,12 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   and no widget objects to create, keep or free; whatever your code draws
   is what the screen shows. A widget is known by the variable it is bound
   to or by its label, so you never manage ids (use `pushId` / `withId` for
-  rows of the same widgets).
+  rows of the same widgets). Underneath, each frame makes a tree of what
+  it drew (0.99.3: `frameTree`) -- a node for each panel, row, group, bar,
+  sheet, dialog and control --: a press goes to the control on top where it
+  went down (`takePressIn(r)` for one of your own, `interact(...,
+  whole = true)` for a control drawn as parts), a scrolled panel is moved,
+  not drawn again, and the arrow keys walk it (`arrowFocus`).
 - **Frames only when needed.** A frame runs when input arrives, when a
   timer asked for one (`wakeIn(ms)`) or when work on a background thread
   finished -- the inspector (F12) says which, and which line of yours. Between frames the app sleeps. Drawing commands carry hashes:
@@ -1049,8 +1054,10 @@ all when nothing changed. The framebuffer is the window's own memory where
 the system lends it -- shared with the X server (MIT-SHM) on X11, a DIB
 section on Windows -- so a frame is never copied on its way to the screen
 (`RETRO_SURFACE=0` copies it, as before 0.26). Where the platform has OpenGL ES 2 / OpenGL 2.1
-(EGL on Linux and Android, WGL on Windows -- loaded at run time, nothing
-to link) the frames are drawn by the GPU instead: the same commands as
+(EGL on X11, Wayland, the screen driver and Android, WGL on Windows, OpenGL
+on macOS, OpenGL ES on iOS, SDL's on SDL, WebGL 2 in a browser with a real
+GPU -- loaded at run time, nothing to link; 0.99.3 for macOS, iOS,
+Wayland, the screen and SDL) the frames are drawn by the GPU instead: the same commands as
 rectangles from textures the CPU makes once (text, icons, shapes),
 pictures as textures sent only where they changed. A start-up self-test,
 a fall back to the CPU and a guard against a crash at start keep a bad
@@ -1418,7 +1425,16 @@ at the side of the window:
   for: an app at rest waits for input;
 - the control under the mouse, outlined, with its kind, name, value, id,
   place and states, and the one with the focus;
-- the frame's controls as a tree, as a screen reader reads them.
+- the frame's controls as a tree, as a screen reader reads them;
+- the frame tree's containers under the mouse -- panel, row, group, bar,
+  sheet, dialog -- each with the time its code took, and the slowest of
+  the frame (0.99.3).
+
+On a device, without the panel: `showFrameTimes()` or `RETRO_FPS=1` (an
+Android app: `adb shell am start --es RETRO_FPS 1 ...`, in any APK) puts a
+small box at the window's top right -- frames in the last second, the app's
+code and putting the frame on the screen (the last, the slowest of 60), GPU
+or CPU, and the containers that took longest (`slowestNodes`).
 
 Shift+F12 moves it to the other side. It takes no click: what is under it
 gets them. Its first find was in the kit itself: on X11 every frame shown
@@ -3888,6 +3904,18 @@ app is laid out between the status and navigation bars, as other apps are;
 filling the screen it is as before, under them. `RETRO_WINDOW_SURFACE=1` in the start's extras (`adb shell am
 start ... --es RETRO_WINDOW_SURFACE 1`) takes the window's surface whole again.
 
+**The system's views** (0.99.3): a video, a web page or a package's view
+lies in the window's views under the app's picture for its whole life,
+whether it is shown over the app's drawing or under it. Under it, what the
+app draws after it is drawn on it (subtitles, a play button, a fade); over
+it, the app leaves its place clear at the end of the layer it is drawn in
+(`overView`), so the app's menus and dialogs are drawn over it and it stays
+shown. Going from one to the other moves nothing -- the same view, its
+player playing on. The app's picture is on top of the window (with alpha
+once a view is under it), so whatever the window's views draw under it
+shows: a view's own subtitles, a page, the window's ground in a freeform
+window. A view under the drawing is left out of a screen reader's tree.
+
 **On a phone or tablet,** a build runs as many C compilers as the memory
 allows, at most four in Termux (Android stops builds with too many:
 "signal 9"; BUILDING.md has the setting that turns that off).
@@ -4055,18 +4083,20 @@ installed and removed) and by macOS (`codesign --verify --deep --strict`).
 
 | Target | Driver | Build | Checked |
 |---|---|---|---|
-| Linux / BSD, X11 | X11 (Xlib loaded at run time) | `nim c -d:release app.nim` | run, screenshots, every test; GitHub: the live check under Xvfb with WebKitGTK |
-| Linux / BSD, Wayland | Wayland, the protocol spoken by the kit (no libwayland) | the same build (`RETRO_DRIVER=wayland`, or by itself with no X11) or `-d:wayland` | sway with no screen, 100 % and 150 % (here and on GitHub); weston by hand |
-| Linux, no desktop | the screen driver: DRM/KMS, else the framebuffer; evdev input | the same build (on a console, or `RETRO_DRIVER=kms`), or `-d:kiosk` | a file as the screen and pipes as the devices, three sizes and depths (here and on GitHub); not yet on a real DRM screen |
+| Linux / BSD, X11 | X11 (Xlib loaded at run time) | `nim c -d:release app.nim` | run, screenshots, every test; GitHub: the live check under Xvfb with WebKitGTK, on the CPU and the GPU renderer (Mesa) |
+| Linux / BSD, Wayland | Wayland, the protocol spoken by the kit (no libwayland) | the same build (`RETRO_DRIVER=wayland`, or by itself with no X11) or `-d:wayland` | sway with no screen, 100 % and 150 %, the CPU's frames and the GPU's (here and on GitHub); weston by hand |
+| Linux, no desktop | the screen driver: DRM/KMS, else the framebuffer; evdev input | the same build (on a console, or `RETRO_DRIVER=kms`), or `-d:kiosk` | a file as the screen and pipes as the devices, three sizes and depths, the CPU's frames and the GPU's (here and on GitHub); not yet on a real DRM screen |
 | Windows | WinAPI (GDI) | `nim c -d:release --app:gui app.nim` | Wine; GitHub: the portable tests, the live check (WebView2), a program signed and an MSIX installed by Windows |
 | Windows from Linux | WinAPI | `nim c -d:release -d:mingw --cpu:amd64 --app:gui --passL:-static app.nim` | built |
-| macOS | Cocoa | `nim c -d:release app.nim` (`retrokit mac` for the `.app`) | GitHub: the portable tests, the live check (WKWebView), an `.app` signed in Nim checked by `codesign` and run |
-| Android 7+ | NativeActivity | `retroapk app.nim` (`--aab` for Google Play) | built, signed, verified with `apksigner`, `aapt`, `jarsigner` and `bundletool`; built without the NDK (clang + lld, zig); run on a tablet; the driver against a simulated Android; GitHub: the live check in the emulator |
-| iOS 14+ | UIKit | `retroios app.nim` (`--ipa` for the App Store) | linked against the iOS SDK; GitHub: the live check in the Simulator |
+| macOS | Cocoa | `nim c -d:release app.nim` (`retrokit mac` for the `.app`) | GitHub: the portable tests, the live check (WKWebView) drawn by the GPU, an `.app` signed in Nim checked by `codesign` and run |
+| Android 7+ | NativeActivity | `retroapk app.nim` (`--aab` for Google Play) | built, signed, verified with `apksigner`, `aapt`, `jarsigner` and `bundletool`; built without the NDK (clang + lld, zig); run on a tablet; the driver against a simulated Android; GitHub: the live check and the device check in the emulator (OpenGL ES and Vulkan) |
+| iOS 14+ | UIKit | `retroios app.nim` (`--ipa` for the App Store) | linked against the iOS SDK; GitHub: the live check in the Simulator, drawn by the GPU |
 | The web | WebAssembly (clang and wasm-ld, the kit's own C library) | `retrokit web app.nim` | Chromium (Playwright), 100 % and 200 %, here and on GitHub |
 | WASI (Wasmtime, Wasmer, WAMR, Node) | none: a program without a window, its files through WASI | `retrokit web tool.nim --wasi` | Node's `node:wasi`, here and on GitHub; Wasmtime and WAMR's iwasm here |
 | the Retro Player | the Player's window (wasm3 inside it) | `retrokit web app.nim --player`, `retrokit play app.wasm` | drawn, clicked and typed into under the tests' driver (`test_player`); the Player built for Android |
-| anywhere | SDL3 | `nim c -d:release -d:sdl3 app.nim` (needs the `sdl3` wrapper package) | built |
+| anywhere | SDL3 | `nim c -d:release -d:sdl3 app.nim` (needs the `sdl3` wrapper package; SDL 2 the same with `-d:sdl2`) | read by the compiler (0.99.3: the GPU renderer on SDL's OpenGL) |
+| Linux / BSD, GTK 4 | GTK 4 (its window, cairo, Pango) | `nim c -d:release -d:gtk4 app.nim` (GTK 4's development files) | Xvfb, the CPU's frames and the GPU's shown the same (0.99.3; here and on GitHub) |
+| anywhere | Siwin's windows, the system's drawing | `nim c -d:release -d:features.uirelays.siwin app.nim` (Siwin's packages) | X11 under Xvfb, the CPU's frames and the GPU's (0.99.3, here) |
 
 "GitHub" is the *Every system* workflow (`.github/workflows/systems.yml`),
 run on a push to `main`; the README says what it runs, its
@@ -4337,6 +4367,21 @@ extension) and `test_gpuframes`, which reads back the window Vulkan showed
 `test_vkgl`, `test_vkwindow` and `test_vkfilters` have the GPU renderer draw
 with Vulkan (lavapipe too), `test_angle` through EGL found as ANGLE's
 would be, and `RETRO_TEST_GPU_API=vulkan` runs any GPU test the Vulkan way.
+`test_golden` (0.99.3) draws the controls in three looks, text, pictures
+and masks, charts, frosted glass and a lens and compares them with the
+pictures kept in `tests/golden` -- on the CPU, with OpenGL and with Vulkan
+(within 2 levels a color); a change to how the kit draws makes them again
+with `RETRO_GOLDEN_WRITE=1 nim c -r tests/test_golden.nim`, looked at
+before they are committed.
+
+**The device check on Android's emulator** (0.99.3,
+`tests/android/devicecheck.sh`): a soft keyboard's digit sent as a key
+typed, a page under the app's drawing and one over it on the screen with
+the app's drawing on them (each color counted in a screenshot), the window
+resized while a video plays under the drawing, the window read the way a
+screen reader reads it (uiautomator) while views come and go, a page of
+posters scrolled on the GPU -- the same pixels as drawn whole, its views
+moved, its frames a second -- and drawn again by Vulkan.
 
 **Every app on Android's emulator:** the systems workflow builds the main
 apps for the emulator (`nimble emuapks`) and `tests/android/apps.sh` opens
@@ -4398,7 +4443,8 @@ are kept with each run. After a change to how one of those pages draws,
 The same workflow checks what has no window of its own to test with a
 fake: the Wayland driver on sway with no screen (`tests/wayland/run.sh`,
 100 % and 150 %), the screen driver with a file as the screen
-(`tests/kiosk/run.sh`), the 3D view on the GPU against the CPU
+(`tests/kiosk/run.sh`), the GTK 4 driver on Xvfb with the CPU's frames and the GPU's
+(`tests/gtk4/run.sh`), the 3D view on the GPU against the CPU
 (`tests/gpu3d`), an app as a web page in Chromium (`tests/web/run.sh`), the
 headless tests as 32-bit programs (`tests/run32.sh`: an `int` as small as
 WebAssembly's), and the store packages with the tools of others and the
@@ -4594,6 +4640,12 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_ink`, `test_paintbehind` | brush dabs along a stroke stamped on the CPU and on the GPU (EGL, off screen) to the same pixels within a few levels; a big brush painted behind its stroke giving the very pixels of painting at once, the stroke shown as ink until it ends, one step to undo |
 | `test_gpucompute` | products of matrices on the GPU (float textures, or floats in 8-bit ones) within rounding of the CPU's, on another thread too; the image models' convolution, linear layers and attention through it; skipped without OpenGL |
 | `test_arabictype` | Arabic found as written either way, break characters, the pages a story comes from and goes on in, white spaces of a set width, Copyfit, the Quran's text (a Tanzil file's lines: looked up, searched, ayah numbers, a typed text checked), the tashkeel moved by hand, Islamic patterns |
+| `test_topmost` | a press goes to the control on top where it went down (0.99.3): a button over an area that takes presses, a grayed control on top, `takePressIn`, a part kept by `memo` on top, the control on top gone the next frame, a part asked before the panel it lies in, a grip put on top again (`hitOnTop`) |
+| `test_scrollground`, `test_gpuscroll` | a scrolled view's pixels moved where 0.99.2 drew it again -- clips that move with the content, rounded cards over its edge, pictures in rounded masks, over a hole -- the same pixels as drawn whole; on the GPU, copied where the last frame is (the screen's buffer kept, an older one, not known), with OpenGL and Vulkan |
+| `test_arrowtree` | the arrow keys walk the frame tree: along a shelf before the nearer one below, out of it, to a control a panel holds out of sight (scrolled to it); the tree's rows and controls |
+| `test_frametimes` | `showFrameTimes`: a box at the top right while it is on, nothing of it once off, the frames measured only then |
+| `test_golden` | the kept pictures on the CPU, OpenGL and Vulkan; masks, frosted glass and a lens drawn by the GPU with nothing read back |
+| `test_overview`, `test_cheapglass`, `test_under` | a system view over the app's drawing: its place cut clear at its layer's end, a layer above drawn over it, a press on it the view's; under it, the control drawn on it takes it; a `memo` with a system view runs each frame; frosted glass's cheaper form (its tint alone, solid); frosted glass, a lens and a mask over a view laid under, drawn by the GPU (OpenGL and Vulkan) as the CPU draws them, their alpha too, nothing read back |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
 | `soak_maps3d` (not in `nimble test`: a few minutes, `nim c -r -d:release -d:useMalloc tests/soak_maps3d.nim`) | a long session: the street map moved and zoomed over the world through thousands of tiles, then a model's clips played for thousands of frames -- the memory levels off |
 
@@ -4809,9 +4861,12 @@ says how.
 - `webView`'s system engine is a window of the system's over the app's:
   under the app's menus and dialogs it steps aside and a picture of the
   page stands in, so a page that changes then (a video) is still until
-  the menu closes. In an Android app, `webView(under = true)` puts it under
-  the app's drawing instead (as `videoView(under = true)` does a video):
-  the app's menus, dialogs and own controls are drawn on the live page. It is used with the X11 driver (and Termux:X11),
+  the menu closes. In an Android app the page lies under the app's
+  picture: shown over the app's drawing, its place is left clear and the
+  app's menus and dialogs are drawn over the live page (0.99.3);
+  `webView(under = true)` puts it under the app's drawing instead (as
+  `videoView(under = true)` does a video): the app's own controls are
+  drawn on it too. It is used with the X11 driver (and Termux:X11),
   WinAPI, Cocoa and UIKit; on Wayland's own driver, SDL, GTK 4 and Siwin
   the kit's engine shows pages. WebKitGTK was run end to end on X11;
   WebView2 and WKWebView run in the live check on GitHub: on Windows,

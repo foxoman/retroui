@@ -157,7 +157,7 @@ proc markupView*(m: var Markup) =
   if mouseIn(view) and canInput(): ui.cursor = curCrosshair
   let p = (clamp((ui.mx.float - ox) / k, 0.0, m.shot.w.float),
            clamp((ui.my.float - oy) / k, 0.0, m.shot.h.float))
-  if not m.dragging and hover(view) and takePress():
+  if not m.dragging and takePressIn(view):
     m.start = p
     m.creating = 0
     case m.tool

@@ -64,10 +64,7 @@ public class RetroMedia {
 
   static void dropVideo(Activity a, Video v) {
     try { v.view.stopPlayback(); } catch (Throwable t) { }
-    if (v.under) {
-      RetroUnder.remove("video:" + v.key);
-      v.added = false;
-    }
+    RetroUnder.remove("video:" + v.key);         // (where it was laid: in the window's views)
     if (v.added) {
       try { a.getWindowManager().removeViewImmediate(v.box); } catch (Throwable t) { }
       v.added = false;
@@ -1121,7 +1118,10 @@ public class RetroMedia {
           int w = Integer.parseInt(args[3]), h = Integer.parseInt(args[4]);
           String path = args[5];
           boolean under = args.length > 8 && args[8].equals("u");
-          if (v == null || !path.equals(v.path) || v.under != under) {
+          // (0.99.3: in the window's views either way -- over or under is how the app draws round
+          // it, not where it is: the same player plays on when it goes from one to the other)
+          boolean inPicture = RetroUnder.canPlace(a);
+          if (v == null || !path.equals(v.path) || (!inPicture && v.under != under)) {
             if (v != null) dropVideo(a, v);
             final Video nv = new Video();
             nv.path = path;
@@ -1130,7 +1130,7 @@ public class RetroMedia {
             nv.view = new VideoView(a);
             // its picture over its panel, the panel black round it (the picture in its own shape);
             // under the app's picture: behind the window, in the hole the window's views leave
-            if (!under) nv.view.setZOrderMediaOverlay(true);
+            if (!under && !inPicture) nv.view.setZOrderMediaOverlay(true);
             nv.box = new FrameLayout(a);
             nv.box.setBackgroundColor(0xFF000000);
             nv.box.addView(nv.view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1161,9 +1161,14 @@ public class RetroMedia {
               v.playing = true;
             }
           }
+          if (inPicture) {
+            // (in the window's views, behind the app's picture: under it the app draws on it, over
+            // it the app leaves its place clear; no surface this moment: the next frame)
+            v.under = under;
+            RetroUnder.place(a, "video:" + v.key, v.box, x, y, w, h, under);
+            return;
+          }
           if (v.under) {
-            // (in the window's views, behind the app's picture: the app draws on it)
-            if (RetroUnder.place(a, "video:" + v.key, v.box, x, y, w, h)) return;
             v.under = false;                          // (the window's own surface: over it)
             v.view.setZOrderMediaOverlay(true);
           }

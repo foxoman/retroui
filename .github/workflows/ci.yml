@@ -32,8 +32,8 @@ jobs:
         with:
           nim-version: ${{ matrix.nim }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Libraries the GPU tests load (Mesa's EGL), ccache
-        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 ccache
+      - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers ccache
       - name: The C the last run built (ccache)
         # (four fifths of a test's build is the C compiler's; most of the
         # C is the same from one push to the next)
@@ -65,6 +65,11 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
+      - name: The kept pictures, scrolled views moved, glass on a see-through frame, drawn by Vulkan (0.99.3; on OpenGL and the CPU among the tests)
+        run: |
+          RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/test_golden.nim
+          RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/test_gpuscroll.nim
+          RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/test_under.nim
       - name: Fuzz (a short run)
         run: |
           nim c -r -d:release --hints:off tests/fuzz/fuzz.nim tests/fuzz/seeds 2000

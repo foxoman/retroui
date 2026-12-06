@@ -16,7 +16,7 @@
 ##
 ## $RETRO_LIVE_WEB=need makes a missing browser engine a failure (CI
 ## installs one everywhere), $RETRO_LIVE_VIDEO_NEED=1 a missing video
-## player; $RETRO_LIVE_ONLY=web,grid only those pages; $RETRO_LIVE_VIDEO the
+## player, $RETRO_LIVE_GPU_NEED=1 frames not drawn by the GPU (0.99.3); $RETRO_LIVE_ONLY=web,grid only those pages; $RETRO_LIVE_VIDEO the
 ## video it plays (tests/data/media/live.mp4).
 
 import std/[os, strutils, times, exitprocs]
@@ -80,7 +80,7 @@ proc note(kind, what: string; why = "") =
 proc save(what: string) =
   let pic = framePicture()
   if pic == nil:
-    note("SKIP", what & ".png", "the GPU draws (RETRO_GPU=cpu for pictures)")
+    note("SKIP", what & ".png", "no picture of the frame yet")
     return
   if pic.savePng(outDir / what & ".png"):
     note("PASS", what & ".png", $pic.w & "x" & $pic.h)
@@ -132,9 +132,8 @@ app "Live check", 800, 600:
   #  system's sharp text where it is the default)
   if ui.frameNo <= 1:
     setSubpixelText(false)
-    # (the CPU draws, so the frames can be saved -- on phones too, where
-    #  no environment says so)
-    setGpuMode(gmCpu)
+    # (0.99.3: the GPU draws where there is one, as for any app -- its frames saved all the same,
+    # `framePicture`; RETRO_GPU=cpu the CPU)
   let shown = epochTime() - pageStart
   # (a page is pictured after it settled: 12 frames and a third of a second)
   let settled = pageFrames >= 12 and shown >= 0.35
@@ -178,6 +177,11 @@ app "Live check", 800, 600:
         spring()
         discard button("Close", isDefault = true)
     if settled:
+      if page == pgControls:
+        # (0.99.3: what draws the frames; RETRO_LIVE_GPU_NEED=1: the GPU must)
+        note("INFO", "drawn by", gpuDescription())
+        if getEnv("RETRO_LIVE_GPU_NEED") == "1":
+          note(if drawnWithGpu(): "PASS" else: "FAIL", "drawn by the GPU renderer", gpuDescription())
       save(($page)[2 .. ^1].toLowerAscii)
       if page == pgMenu:
         hideMenu(menuShown)

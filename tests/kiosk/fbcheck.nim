@@ -116,6 +116,8 @@ app "fbcheck", 640, 480:
       let want = getEnv("RETRO_FB_FILE").split(':')[1].split('x')
       check(fbScreenKind() == "file" and $l.width == want[0] and $l.height == want[1] and l.fullScreen,
             "the whole screen: " & $l.width & " x " & $l.height & " (" & fbScreenKind() & ")")
+      if getEnv("FBCHECK_GPU") == "gpu":
+        check(drawnWithGpu(), "drawn by the GPU renderer: " & gpuDescription())
       let (x, y) = centre(btnR)
       touch(x, y)
       touch(x, y)

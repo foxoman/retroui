@@ -108,6 +108,8 @@ app "wlcheck", 640, 420:
       let l = getWindowLayout()
       check(l.width > 0 and l.height > 0, "a window: " & $l.width & " x " & $l.height &
             " at " & $l.uiScale & "%")
+      if getEnv("WLCHECK_GPU") == "gpu":
+        check(drawnWithGpu(), "drawn by the GPU renderer: " & gpuDescription())
       send(at(pressR), "click", "wait 100", "click")
       next()
   of 2:

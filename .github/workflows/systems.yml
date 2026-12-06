@@ -7,6 +7,7 @@ name: Every system
 #            the Wayland driver on sway with no screen (tests/wayland/run.sh:
 #            its own mouse and keyboard, the clipboard, the pixels shown);
 #            the screen driver with no windowing system (tests/kiosk/run.sh);
+#            the GTK 4 driver on the CPU and the GPU (tests/gtk4/run.sh);
 #            the store packages made in Nim checked with others' tools
 #            (osslsigncode, jarsigner, bundletool, rcodesign: tests/store)
 #   Web      an app as WebAssembly (clang and wasm-ld, no Emscripten) in
@@ -93,13 +94,18 @@ jobs:
       - name: X server, WebKitGTK and GStreamer
         run: |
           sh tools/apt.sh xvfb libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good gstreamer1.0-libav sway grim wl-clipboard osslsigncode
+            gstreamer1.0-plugins-good gstreamer1.0-libav sway grim wl-clipboard osslsigncode \
+            libegl1 libegl-mesa0 libgles2
       - name: Store packages (Authenticode, MSIX, App Bundles, macOS signatures)
         run: sh tests/store/linux.sh
-      - name: The Wayland driver (sway, headless; 100 % and 150 %)
+      - name: The Wayland driver (sway, headless; 100 % and 150 %, the CPU's frames and the GPU's)
         run: sh tests/wayland/run.sh
-      - name: The screen driver (no windowing system; a file as the screen)
+      - name: The screen driver (no windowing system; a file as the screen; the CPU's frames and the GPU's)
         run: sh tests/kiosk/run.sh
+      - name: The GTK 4 driver (Xvfb; the CPU's frames and the GPU's, shown the same)
+        run: |
+          sh tools/apt.sh libgtk-4-dev imagemagick
+          sh tests/gtk4/run.sh
       - name: The 3D view on the GPU against the CPU (Mesa's OpenGL)
         run: |
           nim c -d:release --hints:off --path:src -o:build/gpu3dcheck tests/gpu3d/gpu3dcheck.nim
@@ -108,6 +114,11 @@ jobs:
         run: |
           nim c -d:release --hints:off -o:build/livecheck tests/live/livecheck.nim
           xvfb-run -a -s "-screen 0 1280x800x24" env RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 build/livecheck
+      - name: Live check, the GPU renderer drawing (Mesa's llvmpipe, asked for)
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" env RETRO_GPU=1 RETRO_LIVE_GPU_NEED=1 \
+            RETRO_LIVE_OUT=live-gpu build/livecheck
+          nim c -r --hints:off tools/live/compare.nim live-gpu
       - name: The same pixels as the reference
         if: always()
         run: nim c -r --hints:off tools/live/compare.nim live
@@ -130,6 +141,7 @@ jobs:
           name: live-linux
           path: |
             live/
+            live-gpu/
             build/smoke/*.txt
             build/tasks/
 
@@ -269,7 +281,7 @@ jobs:
         if: always()
         run: |
           nim c -d:release --hints:off -o:build/livecheck tests/live/livecheck.nim
-          RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 ./build/livecheck || {
+          RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 RETRO_LIVE_GPU_NEED=1 ./build/livecheck || {
             # (it stopped: again, built with its stack trace, under lldb --
             #  where it stopped is in the log)
             echo "::group::the live check again, with where it stops"
@@ -331,6 +343,8 @@ jobs:
       - name: Live check in the Simulator
         run: |
           nim c -d:release --hints:off -o:build/retroios src/retroios.nim
+          # (0.99.3: the GPU renderer must draw -- OpenGL ES in the Simulator)
+          SIMCTL_CHILD_RETRO_LIVE_GPU_NEED=1 \
           build/retroios tests/live/livecheck.nim --simulator --id:org.retro.livecheck --name:Livecheck \
             --nim:--path:src --run
           data=$(xcrun simctl get_app_container booted org.retro.livecheck data)
@@ -380,6 +394,12 @@ jobs:
             --id:org.retro.livecheck --name:Livecheck --nim:--path:src -o:build/livecheck.apk
           build/retroapk tests/gpu3d/gpu3dcheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.gpu3dcheck --name:Gpu3dcheck --nim:--path:src -o:build/gpu3dcheck.apk
+          # (0.99.3: the device check -- a soft keyboard's digits, pages and a video under the
+          # drawing, the window resized and read by a screen reader's way, posters on the GPU --
+          # and what counts the colors of its screenshots)
+          build/retroapk tests/android/devicecheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.devicecheck --name:Devicecheck --nim:--path:src -o:build/devicecheck.apk
+          nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
       - name: The apps' APKs (x86_64, for the emulator), and the tour that drives them
         run: |
           nimble emuapks -y

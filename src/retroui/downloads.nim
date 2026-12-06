@@ -20,7 +20,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils]
+import std/[os, strutils, times]
 import jobs, notify
 import ./system as rsys   # (online, metered: the kit's system module, not Nim's)
 import uirelays/services
@@ -147,9 +147,23 @@ proc waitingForWifi*(d: Downloads): bool =
     if it.state == dsWaiting: return true
   false
 
+var onlineAt = -1.0
+var onlineSeen = true
+
+proc onlineNow(): bool =
+  ## (`online`, asked at most once a second: `tick` runs every frame -- on Android it is a call
+  ## into Java, 0.99.3)
+  let now = epochTime()
+  if onlineAt < 0 or now - onlineAt >= 1.0 or now < onlineAt:
+    onlineAt = now
+    onlineSeen = online()
+  onlineSeen
+
 proc tick*(d: Downloads) =
   ## Each frame (or from a timer): what ended taken from its job, what waits started (as many as
-  ## `most`, on the network asked for), the list kept, the notification brought up to date.
+  ## `most`, on the network asked for), the list kept, the notification brought up to date. The
+  ## network is asked about at most once a second (0.99.3), so a tick costs nothing that scrolling
+  ## would feel.
   for k in countdown(d.running.high, 0):
     let (id, j) = d.running[k]
     if not j.ended: continue
@@ -163,10 +177,10 @@ proc tick*(d: Downloads) =
     elif d.items[i].state == dsRunning:
       # (cancelled by `pause` or `remove` -- else it failed, or the network went: to go on later)
       d.items[i].error = j.error
-      d.items[i].state = if online(): dsFailed else: dsWaiting
+      d.items[i].state = if onlineNow(): dsFailed else: dsWaiting
     d.dirty = true
   # (a metered network: the running ones paused for it, waiting again)
-  let canRun = online() and not (d.unmeteredOnly and metered())
+  let canRun = onlineNow() and not (d.unmeteredOnly and metered())
   if not canRun:
     for it in d.items.mitems:
       if it.state == dsRunning:

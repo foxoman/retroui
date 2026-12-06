@@ -2029,7 +2029,7 @@ proc view3d*(scene: var Scene3; cam: var Camera3; height = -1; w = 0; key = "";
     for k in 0 .. 2:
       btns[k] = rect(inner.x + inner.w - (3 - k) * (bs + dp(2)), inner.y + dp(3), bs, bs)
       bhits[k] = interact(id + uint32(k + 1), btns[k], focusable = false)
-  var hit = interact(id, inner)
+  var hit = interact(id, inner, whole = true)
   let before = (cam.target, cam.yaw, cam.pitch, cam.distance)
   # the mouse, fingers, the keyboard
   if canInput():

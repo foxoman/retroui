@@ -297,6 +297,8 @@ What a control of your own owes its user:
 | a text box | `ui.editsText = true` while it has the focus: the arrows are its caret's, and bring no ring |
 | screen readers, the driver, tests | `accessNode(role, name, value, states, id, r)` |
 | disabled | `interact(id, r, enabled = false)`, drawn in `ui.theme.gray` |
+| drawn on top | a press goes to the control drawn last where it went down (0.99.3): a control of yours that takes the press itself asks `takePressIn(r)`, not `hover(r) and takePress()`, which takes it under one drawn over it; a control drawn as parts on its whole place (a row with a checkbox and a minus on it) asks `interact(id, r, whole = true)` for the whole, so its parts take their own (a part asked with `takePressIn` before the control it lies in is its part too); a part a container of yours draws over what the app drew in it after it -- a size grip -- is put on top again with `hitOnTop(id, r)` |
+| a container of yours | `nodeBegin(nkGroup, 0, r)` ... `nodeEnd()` round it: the arrow keys move inside it before they leave it (`arrowFocus`), the inspector times it |
 | every screen | `dp()` for your own sizes; sizes from `lineHeight()` and `textWidth()` so it grows with the text |
 | every scheme | colours from `ui.theme` and the state colours, never fixed ones |
 | right to left | `ui.rtl`: mirror what has a direction (an arrow, a progress) |

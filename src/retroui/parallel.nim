@@ -11,7 +11,8 @@
 ## The body must only read what is shared and write its own part (its
 ## rows); it should not raise. A `parallelFor` inside a body runs on the
 ## spot (no nesting). With one core, or little work, everything runs on
-## the calling thread.
+## the calling thread. Two threads asking at once (0.99.3): the second's work is done on its own
+## thread, the pool being the first's.
 
 import std/[locks, atomics]
 import busy, codec
@@ -35,6 +36,7 @@ var
   pending: Atomic[int]
   failed: Atomic[bool]
   started: bool
+  owner: Atomic[int]            # (the thread whose job the pool runs: one at a time, 0.99.3)
   maxThreads = 0                # 0: one per core
   inJob {.threadvar.}: bool     # this thread is running a piece (no nesting)
   waiting {.threadvar.}: bool   # ... or waiting for its job (a tick draws: no new job)
@@ -135,6 +137,14 @@ proc parallelFor*(n: int; body: proc (lo, hi: int) {.closure.}; grain = 1; keepA
     if workers.len == 0:
       alone()
       return
+    # (one caller at a time: another thread's job -- a picture decoded in the background while the
+    # window draws -- runs on its own thread meanwhile, not on the pool's pieces of this one)
+    let me = getThreadId() + 1
+    var free = 0
+    if not owner.compareExchange(free, me):
+      alone()
+      return
+    defer: owner.store(0)
     var fn: Body = body
     # (more, smaller pieces for big jobs: the cores stay even, and the
     # window is kept alive between them)

@@ -1,0 +1,223 @@
+## The device check (0.99.3): what only a phone or a tablet shows, checked in Android's emulator
+## by CI (`tests/android/devicecheck.sh` starts it, answers it and looks at the screen):
+##
+## - a soft keyboard that sends a digit as a key types it;
+## - a web page laid under the app's drawing shows there, what the app draws on it too; one over
+##   the drawing shows, a menu's corner drawn over it too;
+## - a video under the drawing, the window resized while it plays: no crash;
+## - views coming and going while a screen reader's service reads the window: no crash;
+## - a page of posters scrolled on the GPU: its frames the same pixels as drawn whole, its views
+##   moved, the frames a second it scrolls at;
+## - started again with RETRO_GPU_API=vulkan and DEVICECHECK_ONLY=posters (the script does): the
+##   posters drawn by Vulkan (C6), the same checks.
+##
+## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
+## shows now, and it waits for ack-PHASE there (the script's answer) before going on.
+##
+##   retroapk tests/android/devicecheck.nim --debuggable --abi:x86_64 -o:build/devicecheck.apk
+##   sh tests/android/devicecheck.sh
+
+import std/[os, strutils, exitprocs]
+import retroui
+import retroui/[htmlview, media, feed, gpuframes, vulkan]
+import retroui/uirelays/services
+from retroui/gfx import scrollMoves
+
+type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
+                  phPosters = "posters", phDone = "done"
+
+var
+  outDir = getEnv("RETRO_LIVE_OUT")
+  lines: seq[string]
+  failed = 0
+  phase = phKeys
+  phaseAt = 0                        # (ui.now as it began)
+  typed = ""
+  editId: Id
+  keySent = -1                       # (ui.now the key went: -1 not yet)
+  clip = ""
+  clipTried = false
+  toggles = 0
+  news: Feed
+  scrolled = 0
+  scrollFrom = 0
+  movesFrom = 0
+  shotWhole: seq[uint32]
+  compareStep = 0
+  posters: seq[Bitmap]
+if outDir.len == 0: outDir = dataDir("devicecheck")
+createDir(outDir)
+
+proc say(line: string) =
+  echo line
+  lines.add line
+  if line.startsWith("FAIL"): inc failed
+
+proc enter(p: Phase) =
+  phase = p
+  phaseAt = ui.now
+  try: writeFile(outDir / "phase.txt", $p)
+  except IOError: discard
+  ui.redraw = true
+
+proc acked(p: Phase): bool = fileExists(outDir / ("ack-" & $p))
+
+proc expect(what: string; r: Rect) =
+  ## (where the script finds a color in its screenshot: how many device pixels at least)
+  try:
+    let f = open(outDir / "expect.txt", fmAppend)
+    f.writeLine what & " " & $(r.w * pxScale * r.h * pxScale div 2)
+    f.close()
+  except IOError: discard
+
+proc finish() =
+  say "DONE " & $failed
+  try: writeFile(outDir / "results.txt", lines.join("\n") & "\n")
+  except IOError: echo "devicecheck: results.txt not written"
+  setProgramResult(min(failed, 100))
+  quitApp()
+
+for k in 0 ..< 3:
+  let b = newBitmap(120, 180)
+  for y in 0 ..< 180:
+    for x in 0 ..< 120:
+      b.px[y * 120 + x] = 0xFF000000'u32 or uint32((x * 2 + k * 70) and 255) shl 16 or
+                          uint32(y and 255) shl 8 or uint32((k * 90) and 255)
+  changed(b)
+  posters.add b
+removeFile(outDir / "expect.txt")
+for p in Phase: removeFile(outDir / ("ack-" & $p))
+
+app "devicecheck", 720, 1280:
+  if ui.frameNo <= 2: enter(if getEnv("DEVICECHECK_ONLY") == "posters": phPosters else: phKeys)
+  let since = ui.now - phaseAt
+  case phase
+  of phKeys:
+    # (B1) a digit from a soft keyboard that sends keys: through the keyboard's own connection
+    label "Type here:"
+    edit typed
+    editId = ui.lastId
+    if ui.focus != editId: ui.focus = editId
+    if keySent < 0 and since > 1000:
+      if systemCall("input.sendKey", "15") == "1": keySent = ui.now     # (KEYCODE_8)
+      elif since > 15000:
+        say "FAIL B1: no keyboard connected to the app in 15 s"
+        ui.focus = 0
+        enter(phUnder)
+    if keySent >= 0 and ui.now - keySent > 800:
+      say (if typed == "8": "PASS" else: "FAIL") & " B1: a soft keyboard's digit sent as a key typed it (" &
+          escape(typed) & ")"
+      ui.focus = 0
+      enter(phUnder)
+  of phUnder:
+    # (B5, E2) a page under the drawing, the app's drawing on it; a page over it, a menu's corner
+    # drawn over that
+    webView("html:<body style='margin:0;background:#ff00ff'></body>", height = 400, key = "under",
+            under = true)
+    let under = ui.lastRect
+    let sub = rect(under.x + under.w div 4, under.y + under.h div 3, under.w div 2, under.h div 3)
+    fill(sub, color(255, 255, 0))
+    webView("html:<body style='margin:0;background:#00ffff'></body>", height = 300, key = "over")
+    let over = ui.lastRect
+    let corner = rect(over.x, over.y, over.w div 3, over.h div 3)
+    pushLayer(LayerPopup)
+    fill(corner, color(0, 0, 255))
+    popLayer()
+    if since > 6000 and not fileExists(outDir / "expect.txt"):
+      expect("ff00ff", rect(under.x, under.y, under.w, under.h div 3))
+      expect("ffff00", sub)
+      expect("00ffff", rect(over.x + over.w div 3, over.y + over.h div 3, over.w * 2 div 3, over.h * 2 div 3))
+      expect("0000ff", corner)
+      try: writeFile(outDir / "phase.txt", "under-ready")
+      except IOError: discard
+    if acked(phUnder) or since > 60000:
+      if not acked(phUnder): say "FAIL B5: the script never looked at the pages"
+      enter(phVideo)
+    wakeIn(200)
+  of phVideo:
+    # (B3) a video under the drawing, the window resized as it plays
+    if not clipTried:
+      clipTried = true
+      let path = outDir / "clip.mp4"
+      let v = beginVideo(path, 320, 180, 30)
+      for k in 0 ..< 90:
+        let b = newBitmap(320, 180)
+        for i in 0 ..< b.px.len: b.px[i] = 0xFF000000'u32 or uint32((k * 3) and 255) shl 16 or 0x40A0'u32
+        v.addFrame(b)
+      if v.finish(): clip = path
+      else: say "INFO no video could be written here (" & v.error & "): the resize with a web page under"
+    if clip.len > 0:
+      videoView(clip, height = 360, autoplay = true, controls = false, key = "clip", under = true)
+    else:
+      discard webView("html:<body style='background:#204080'></body>", height = 360, key = "under",
+                      under = true)
+    let r = ui.lastRect
+    fill(rect(r.x + 20, r.y + r.h - 60, r.w - 40, 40), color(255, 255, 0))    # (a subtitle of the app's)
+    if acked(phVideo):
+      say "PASS B3: resized with a video under the drawing, still running"
+      enter(phAccess)
+    elif since > 90000:
+      say "FAIL B3: the script never resized the window"
+      enter(phAccess)
+    wakeIn(200)
+  of phAccess:
+    # (B4) views under the drawing coming and going while the screen reader's side reads it
+    if (since div 300) mod 2 == 0:
+      discard webView("html:<body style='background:#808080'><p>Page</p></body>", height = 300,
+                      key = "under", under = true)
+      inc toggles
+    else:
+      label "No page now"
+    discard button("A button")
+    if acked(phAccess):
+      say "PASS B4: views came and went " & $toggles & " frames while the window was read, still running"
+      enter(phPosters)
+    elif since > 90000:
+      say "FAIL B4: the script never read the window"
+      enter(phPosters)
+    wakeIn(100)
+  of phPosters:
+    # (A2, D3, C1) a page of posters scrolled: on the GPU, moved, the same pixels
+    for i in feed(400, news):
+      let r = place(available(), dp(200))
+      roundRect(r, float(dp(14)), color(36, 36, 44))
+      let pr = rect(r.x + dp(10), r.y + dp(10), dp(120), dp(180))
+      masked(pr, float(dp(10))):
+        drawBitmap(pr, posters[i mod 3])
+      drawLabel(r.x + dp(140), r.y + dp(16), "Poster " & $i, color(230, 230, 240), bold = true)
+    if since < 500:
+      scrollFrom = ui.frameNo
+      movesFrom = scrollMoves
+    elif since < 3500:
+      scrollBy(news, dp(9))
+      inc scrolled
+      wakeIn(0)
+    elif compareStep == 0:
+      let secs = 3.0
+      say "INFO posters: " & $int(float(scrolled) / secs) & " frames a second scrolling, " & gpuDescription()
+      if drawnWithGpu(): say "PASS C1: drawn by the GPU"
+      else: say "FAIL C1: drawn by the CPU (" & gpuDescription() & ")"
+      if getEnv("RETRO_GPU_API") == "vulkan":
+        if drawnWithVulkan(): say "PASS C6: drawn by Vulkan (" & vulkanDevice() & ")"
+        elif not vulkanReady(): say "SKIP C6: no Vulkan device here (" & vulkanError() & ")"
+        else: say "FAIL C6: Vulkan here, the frames drawn by OpenGL ES (" & vulkanError() & ")"
+      say (if scrollMoves > movesFrom: "PASS" else: "FAIL") & " A2: the scrolled page's pixels moved (" &
+          $(scrollMoves - movesFrom) & " times)"
+      scrollBy(news, dp(9))
+      compareStep = 1
+      wakeIn(0)
+    elif compareStep == 1:
+      shotWhole = gpuSnapshot()                # (the frame moved: what the screen got)
+      invalidate()
+      compareStep = 2
+    elif compareStep == 2:
+      if drawnWithGpu():
+        let whole = gpuSnapshot()
+        var off = 0
+        for i in 0 ..< min(whole.len, shotWhole.len):
+          if whole[i] != shotWhole[i]: inc off
+        say (if off == 0 and whole.len == shotWhole.len: "PASS" else: "FAIL") &
+            " A2: a scrolled frame the same pixels as drawn whole on the GPU (" & $off & " differ)"
+      enter(phDone)
+  of phDone:
+    finish()

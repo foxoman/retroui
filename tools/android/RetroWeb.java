@@ -648,15 +648,13 @@ public final class RetroWeb {
             Web wb = webOf(act, key);
             boolean under;
             synchronized (underKeys) { under = underKeys.contains(key); }
-            if (under) {
-              // (in the window's views, behind the app's picture: the app draws on the page, and
-              // the presses no control of the app takes are handed to it -- 0.99)
-              if (wb.added) {
-                try { act.getWindowManager().removeViewImmediate(wb.root); } catch (Throwable t) { }
-                wb.added = false;
-              }
+            if (RetroUnder.canPlace(act)) {
+              // (in the window's views, behind the app's picture, for its whole life: under it the
+              // app draws on the page, over it the app leaves its place clear -- and the presses no
+              // control of the app takes are handed to it, 0.99, 0.99.3. No surface this moment: the
+              // next frame)
               boolean first = !wb.placedUnder;
-              if (RetroUnder.place(act, "web:" + key, wb.root, x, y, w, h)) {
+              if (RetroUnder.place(act, "web:" + key, wb.root, x, y, w, h, under)) {
                 wb.placedUnder = true;
                 if (first || wb.hidden) {
                   wb.hidden = false;
@@ -664,11 +662,8 @@ public final class RetroWeb {
                   wb.view.onResume();
                 }
                 if (!url.equals(wb.loaded)) load(wb, url);
-                return;
               }
-            } else if (wb.placedUnder) {
-              RetroUnder.remove("web:" + key);
-              wb.placedUnder = false;
+              return;
             }
             wb.lp.x = x + RetroActivity.surfaceX;     // (the app's picture's place in the window)
             wb.lp.y = y + RetroActivity.surfaceY;

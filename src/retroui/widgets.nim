@@ -3670,7 +3670,7 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
   var nv = v
   if can and canInput():
     for i in 0 .. 4:
-      if hover(rects[i]) and takePress():
+      if takePressIn(rects[i]):
         ui.active = ids[i]
         ui.dragsActive = true
         if i == 4:
@@ -4340,7 +4340,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   if gripsWanted() and canInput():
     let grips = gripsOf()
     for e in 0 .. 1:
-      if grips[e].seen and hover(grips[e].r) and takePress():
+      if grips[e].seen and takePressIn(grips[e].r):
         selGrip = (id, (if e == 0: max(st.caret, st.anchor) else: min(st.caret, st.anchor)),
                    ui.my - (grips[e].at.y - FontH div 2))
         ui.active = id + 13
@@ -4358,6 +4358,11 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       ui.active = 0
       selGrip.id = 0
   var hit = interact(id, area, enabled = enabled)
+  if gripsWanted() and canInput():
+    # (0.99.3: the handles on top of the box -- a press on one is its, not the box's)
+    let grips = gripsOf()
+    for e in 0 .. 1:
+      if grips[e].seen: hitOnTop(0, grips[e].r)
   if hit.focused: focusFrame(r)
   if hit.hover and canHover(): ui.cursor = curIbeam
   if accessOn and enabled and not readOnly and accessValueFor(id):
@@ -5547,7 +5552,7 @@ proc spinBox(v: var int; lo, hi, w, step: int; enabled: bool; h, uiFontH: int;
         nv += ui.wheel * step
     for i, b in [ups, downs]:
       let bid = id + 40 + i.uint32
-      if hover(b) and takePress():
+      if takePressIn(b):
         ui.active = bid
         nv += (if i == 0: step else: -step)
         repeatAt = ui.now + 400
@@ -5672,7 +5677,7 @@ proc numberSpin*(v: var float; lo, hi: float; step = 1.0; decimals = 1; w = 90;
         nv += float(ui.wheel) * step
     for i, b in [ups, downs]:
       let bid = id + 40 + i.uint32
-      if hover(b) and takePress():
+      if takePressIn(b):
         ui.active = bid
         nv += (if i == 0: step else: -step)
         repeatAt = ui.now + 400
@@ -5681,7 +5686,7 @@ proc numberSpin*(v: var float; lo, hi: float; step = 1.0; decimals = 1; w = 90;
           if mouseIn(b): nv += (if i == 0: step else: -step)
           repeatAt = ui.now + 50
         wakeIn(repeatAt - ui.now)
-    if sizes.len > 0 and hover(lb) and takePress():
+    if sizes.len > 0 and takePressIn(lb):
       ui.popup = if open: 0 else: listId
       ui.menuOpen = false
       ui.redraw = true
@@ -5784,7 +5789,7 @@ proc popupSlider*(v: var int; lo, hi: int; w = 0; unit = "%";
     if evalNumber(sum, x) and abs(x) < 1e15: nv = int(round(x))
   st.buf = buf
   if enabled and canInput():
-    if hover(btn) and takePress():
+    if takePressIn(btn):
       ui.popup = if ui.popup == popId: 0 else: popId
       ui.menuOpen = false
       if ui.popup == popId:
@@ -5822,7 +5827,7 @@ proc popupSlider*(v: var int; lo, hi: int; w = 0; unit = "%";
     let travel = max(1, chan.w)
     pushLayer(LayerPopup)
     ui.popupRectNow = pr
-    if canInput() and hover(pr) and takePress():
+    if canInput() and takePressIn(pr):
       ui.active = dragId
       st.anchor = 1                          # (pressed on the slider: it stays open)
     if ui.active == dragId and ui.mouseDown:
@@ -5908,6 +5913,7 @@ proc beginGroup*(title: string; look: GroupLook) =
   pushFrame(rect(cell.x + Pad + 3, cell.y + Pad + 3 + head, cell.w - 2 * Pad - 6, 0),
             reserve = Pad + 3, inPage = true)
   captionGroups.add (cell, fillAt, title, minH, layoutDepth())
+  nodeBegin(nkGroup, 0, rect(cell.x, cell.y, cell.w, minH), title)
 
 proc raisedPanel*(r: Rect; c: Color) =
   ## A panel standing out of the window: `c` inside a gray line, lighter
@@ -5943,6 +5949,7 @@ proc endGroup*() =
     let head = if title.len > 0: captionStripH() + dp(4) else: 0
     let natural = h + 2 * Pad + 6 + head
     let r = rect(cell.x, cell.y, cell.w, max(natural, minH))
+    nodeEnd(r.h)
     if glassLook():
       # (Glass: a rounded card, its title strip a band of the highlight rounded inside it;
       # Harmony: a card of one color)
@@ -6145,7 +6152,7 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
       buttonFace(r, pr, rounded = false, bevel = 1, hot = can and h.showsHover)
       let o = if pr: 1 else: 0
       arrow(r.x + r.w div 2 + o, r.y + r.h div 2 + o, d, if can: th.frame else: th.gray)
-  let hit = interact(id, rect(strip.x, strip.y, room + 4, strip.h))
+  let hit = interact(id, rect(strip.x, strip.y, room + 4, strip.h), whole = true)
   # a click on a tab, its letter (Alt), the arrow keys, Ctrl+Tab
   var x = cell.x + 2
   for i in first ..< labels.len:
@@ -6717,6 +6724,7 @@ template scrollPanel*(height: int; body: untyped) =
 
 var panelStack: seq[tuple[id: Id; inner: Rect; top, reveal: int; glide: bool; underX, mark: int]]
 var panelOffsets: seq[int]   # (beside `panelStack`: how far each one's content is scrolled, as drawn)
+var panelClips: seq[Rect]    # (... and the clip its content is drawn in, 0.99.3)
 
 # ---- touch: the ends stretched, pull to refresh, the fast-scroll thumb ---------------------------
 
@@ -6886,7 +6894,7 @@ proc fastScroll(id: Id; r: Rect; y: var int; maxY: int): bool =
   let top = r.y + dp(4) + span * y div maxY
   let hitR = rect(r.x + r.w - dp(30), top - dp(6), dp(30), th + dp(12))
   let shown = ft.grab >= 0 or ui.now - ft.shownAt < 1500
-  if shown and canInput() and ui.pressed and hover(hitR) and takePress():
+  if shown and canInput() and ui.pressed and takePressIn(hitR):
     ft.grab = ui.my - top
     if touchFeel != nil: touchFeel(5)
   if ft.grab >= 0:
@@ -6941,21 +6949,25 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
     clip = rect(clip.x, top, clip.w, r.y + r.h - top)
   pushClip(clip)
   beginClipped()
+  nodeBegin(nkPanel, id, inner, key)
+  nodeScroll(y - pull)
   ui.focusRect = rect(0, 0, 0, 0)
   panelStack.add (id, inner, inner.y + Pad - y, -1, true, (if up > 0: glassBand.r.x else: -1), mark)
   panelOffsets.add y - pull
+  panelClips.add clipRect()
   pushFrame(rect(inner.x + Pad, inner.y + Pad - y + pull,
                  inner.w - 2 * Pad - (if over and not overlayBars(): SbW else: 0), inner.h - 2 * Pad))
 
 proc endPanel*() =
   ## Ends a `beginPanel`.
   var ch = popFrame() + 2 * Pad
+  nodeEnd()
   endClipped()
   popClip()
   let (id, inner, _, reveal, glide, underX, mark) = panelStack.pop()
   # (its content's commands noted: only scrolled by the next frame, its pixels are moved, 0.97)
   var flatC: Color
-  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark))
+  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark, holes = true), panelClips.pop())
   let underBand = underX >= 0      # (it runs on up under the glass effect's bars at `underX`)
   # (down to the window's foot, under glass floating over it -- Glass's tab bar --: room to
   # scroll its end out from under it)
@@ -7054,7 +7066,9 @@ template barOver*(area: Rect; body: untyped) =
     let barWas = layer()
     setLayer(LayerDialog)
     inputAs = LayerBase
+    nodeBegin(nkBar, 0, area)
     body
+    nodeEnd()
     inputAs = -1
     setLayer(barWas)
     ui.blockers.add area
@@ -8824,6 +8838,7 @@ proc beginPageDialog(open: var bool; title: string; id: Id; st: var WState): boo
       open = false
   if not open:
     pageDialogsOpen.del(id)
+    nodeEnd()
     popLayer()
     ui.curDialog = 0
     ui.redraw = true
@@ -8877,6 +8892,7 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
   ui.curDialog = id
   ui.dialogTopNow = id
   pushLayer(LayerDialog)
+  nodeBegin(nkDialog, id, rect(ui.winX, ui.winY, ui.w, ui.h - ui.winY), title)
   if dialogsAsPages() and not alert:
     result = beginPageDialog(open, title, id, st)
     state(id) = st
@@ -8899,12 +8915,13 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
              else: rect(bar.x + bar.w, bar.y, 0, TitleH)
   var xHit: Hit
   if canInput():
+    # (the bar first, the boxes at its ends after it: on top of it -- a press on one is its, 0.99.3)
+    let barHit = takePressIn(bar)
+    let sysHit = takePressIn(sysBox)
     if xBox.w > 0 and not closeOff: xHit = interact(id + 3, xBox, focusable = false)
-    if xHit.clicked or keyHit(KeyEsc):
+    if xHit.clicked or keyHit(KeyEsc) or sysHit:
       open = false
-    elif hover(sysBox) and takePress():
-      open = false
-    elif hover(bar) and takePress():
+    elif barHit:
       ui.active = id
       ui.dragsActive = true
       st.aux2 = ui.mx - st.scrollX
@@ -8913,6 +8930,7 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
       st.scrollX = ui.mx - st.aux2
       st.scrollY = ui.my - st.anchor
   if not open:
+    nodeEnd()
     popLayer()
     ui.curDialog = 0
     ui.redraw = true
@@ -8988,6 +9006,7 @@ proc endDialog*() =
   ## taller than the window.
   if accessOn: accessEnd()
   let ch = popFrame()
+  nodeEnd()
   let id = ui.curDialog
   var st = state(id)
   if ch != st.aux:
@@ -9658,7 +9677,7 @@ proc captionBar*() =
   # (a desktop's window: dragged by its title bar)
   when not (defined(android) or defined(ios)):
     let barR = rect(boxR.x + boxR.w + 3, cap.y, right - (boxR.x + boxR.w + 3), ch)
-    if canInput() and hover(barR) and takePress(): discard startWindowMove()
+    if canInput() and takePressIn(barR): discard startWindowMove()
   # the title, centered between them (or as `captionAlign` says)
   let titleInk = if glassLook(): titleColors(true).fg else: th.selectText
   if captionAlign == caLeft or captionIcon or captionStyle != TextStyle():

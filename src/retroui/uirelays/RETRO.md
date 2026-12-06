@@ -78,7 +78,12 @@ is in `docs/uirelays-pr.md`.
   moving, sizing and maximizing without a window manager), GTK 4 (Wayland
   too), SDL 3 and SDL 2 (the hit test), Siwin; minimize for SDL and GTK.
 - `eglload.nim` -- EGL loaded at run time (OpenGL ES 2 or 3 off screen, on a display
-  others share; `contextCurrentHere`); `gpuRelays` in `screen.nim`.
+  others share; `contextCurrentHere`; `openOffscreen(alpha = true)`: a surface that keeps its
+  alpha); `gpuRelays` in `screen.nim` -- the program's GPU drawing on the window: X11, WinAPI
+  and Android, and Cocoa (OpenGL 2.1 on the view), UIKit (OpenGL ES in a view of its own),
+  SDL 2 and 3 (a context on the window), the Wayland and screen drivers and GTK 4 through
+  `drivers/gpuread.nim` (EGL with no window, a framebuffer of its own, the parts that changed
+  read into the buffer shown, or the surface GTK paints; `makeCurrentHere`).
 - Screen readers: `access.nim` (a tree of nodes -- role, name, value,
   states, place, range, caret -- and `accessRelays` to hand it on, with the
   requests that come back: press, focus, set a value, a step), `dbus.nim`

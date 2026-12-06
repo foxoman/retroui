@@ -393,6 +393,7 @@ type
     gst: MediaPlayer         # the system's player, drawn by the kit (`mediaplayer`)
     tried: bool
     under: bool              # under the app's drawing (Android: `videoView(under = true)`, 0.99)
+    shownUnder: bool         # (... as the system's view was last shown)
     shown: bool              # the system's view is over the window
     shownRect: Rect
     drawnFrame: int
@@ -429,7 +430,10 @@ proc hideCovered() =
     if v.headless: continue
     let drawn = v.drawnFrame == ui.frameNo
     let dlg = if ui.dialogTopNow != 0: ui.dialogTopNow else: ui.dialogTop
-    let covered = not v.under and (ui.popup != 0 or (dlg != 0 and v.drawnDialog != dlg))
+    # (0.99.3: laid under the app's picture, over or under it -- Android --: a menu or a dialog
+    # is drawn over it, it stays)
+    let covered = not v.under and not (viewsInPicture() and not v.audio) and
+                  (ui.popup != 0 or (dlg != 0 and v.drawnDialog != dlg))
     if v.shown and (not drawn or covered):
       v.shown = false
       discard systemCall("media.videoHide", key)
@@ -472,7 +476,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
   case mode
   of 1:
     # the platform's own view, over the area (a sound's: a dot in its corner)
-    if not covered and (not v.shown or dr != v.shownRect):
+    if not covered and (not v.shown or dr != v.shownRect or under != v.shownUnder):
       if systemCall("media.videoShow", k & "\t" & $dr.x & "\t" & $dr.y & "\t" & $dr.w & "\t" &
                     $dr.h & "\t" & v.path & "\t" & (if autoplay and not v.tried: "1" else: "0") &
                     "\t" & (if v.audio: "a" else: "") & (if under: "\tu" else: "")) == "\0":
@@ -480,6 +484,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
       else:
         v.shown = true
         v.shownRect = dr
+        v.shownUnder = under
         if autoplay and not v.tried: v.playing = true
       v.tried = true
     if toggle:
@@ -643,18 +648,22 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
     elif keyHit(KeyHome): toStart = true
   let mode = playerMode(path, exists, audio)
   let under1 = under and mode == 1 and not audio
+  let inPic = viewsInPicture() and mode == 1 and not audio    # (over it, laid under it: 0.99.3)
   v.under = under1
-  let covered = not under1 and (ui.popup != 0 or
+  let covered = not under1 and not inPic and (ui.popup != 0 or
                 ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0))
   let dr = if audio: deviceRect(rect(area.x, area.y, 1, 1))
-           elif under1: deviceRect(onScreenRect(area))
+           elif under1 or inPic: deviceRect(onScreenRect(area))
            else: deviceRect(area)
   if stepPlayer(v, k, mode, autoplay, toggle, toStart, seekTo, speed, dr, area, covered, under1):
     result.ended = true
   case mode
   of 1:
     if under1: underView("video:" & k, area)      # (see-through: the system's picture under it)
-    else: fill(area, color(0, 0, 0))
+    elif inPic: overView("video:" & k, area)      # (its place left clear over the app's drawing)
+    else:
+      fill(area, color(0, 0, 0))
+      viewNode("video:" & k, area)
   of 2:
     fill(area, color(0, 0, 0))
     let g = v.gst

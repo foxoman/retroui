@@ -1172,6 +1172,16 @@ app "Game", 960, 540:
   `RETRO_VULKAN_MAILBOX=1`: the newest frame at each refresh. Android: `drawVideoTexture(key, path,
   r)` (`retroui/videotexture`) draws a video from a GPU texture as the kit's own picture (glass over
   it blurs it); false elsewhere -- `videoView` then.
+- 0.99.3: the GPU draws by itself on every system with one (macOS, iOS, Wayland, the screen
+  driver, SDL, GTK 4, Siwin, a browser with a real GPU too) -- `gpuDescription()` says why when
+  it does not; `framePicture()` reads its frame. `showFrameTimes()` / `RETRO_FPS=1` (`--es
+  RETRO_FPS 1` on Android): frames a second, the app's and the screen's time, the slowest containers
+  (`slowestNodes`). The frame tree (`frameTree`): a press goes to the control on top; the arrow
+  keys walk containers (`nodeBegin(nkGroup, 0, r)` ... `nodeEnd()` for one of yours). Android: a
+  video or a web page over the drawing lies under the app's picture too, its place left clear --
+  menus and dialogs are drawn over it, never hidden for them; under it, the app draws on it.
+  `backdropBlur` draws its tint alone where blurring costs much (`blurCostly`; `cheapGlass`).
+  `retroapk --maven-repo:URL|FOLDER`.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,
@@ -1415,6 +1425,10 @@ the packages the file imports (their `designer.nim`).
   values. Make each job in a proc that takes the values.
 - Calling controls outside the `app` block (or outside `beginFrame` ... `endFrame`).
 - Guessing a parameter name: check the signature in the source or docs.
+- A control of your own taking a press with `hover(r) and takePress()`: it takes it even where
+  something is drawn over it. Use `takePressIn(r)` (0.99.3); a control drawn as parts on its
+  whole place asks `interact(id, r, whole = true)` for the whole. The press goes to the control
+  drawn last: a tap meant to take a picture's or a row's presses is asked after it, not before.
 - Drawing a button, a panel or a number box by hand to change its colour,
   its text or its height: it loses the keyboard, the focus ring and the
   screen reader. Use the control's options (section 8, docs/customizing.md),

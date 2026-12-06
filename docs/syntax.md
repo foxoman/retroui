@@ -826,6 +826,8 @@ The id and layout stacks are reset at every frame, so a slip costs one frame, ne
 
 Every clickable control calls `interact(id, rect)`. It sets `hot` (under the mouse), `active` (pressed) and `focus` (the keyboard), adds the control to the Tab order in the order it was called, and reports a click only when the press and the release fall on the same control. Space, Enter on the default button and the Alt mnemonics are handled the same way for every control, so all controls behave alike.
 
+A press goes to the control on top (0.99.3): each `interact` is a node of the frame tree, and where the press went down the one drawn last -- in the highest layer -- takes it, whichever was asked first. A control of your own that takes presses without `interact` asks `takePressIn(rect)`; one drawn as parts on its whole place asks `interact(id, rect, whole = true)` for the whole, so its parts take theirs (a part asked with `takePressIn` before a control it lies in is that control's part). A tap meant to take what is under it -- a picture's own presses -- is asked after it.
+
 The keys are the same from one control to the next, as Windows has them:
 
 | Keys | What they do |

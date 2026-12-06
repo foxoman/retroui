@@ -37,7 +37,7 @@
 
 import std/[posix, os, strutils, math, exitprocs]
 import ../[coords, input, screen, waitinterrupt]
-import pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe
+import pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread
 
 # ---- the kernel's interfaces ----------------------------------------------------------
 
@@ -1130,8 +1130,31 @@ proc fbScreenKind*(): string =
   of skFile: "file"
   else: ""
 
+# ---- the GPU renderer (0.99.3) ------------------------------------------------------------------
+# The kit's GPU renderer draws the screen with OpenGL ES (EGL with no window: the system's GPU)
+# into a framebuffer of its own, kept from frame to frame (`gpuread`); what changed is read into
+# the app's picture and copied to the screen, the pointer over it, as the CPU's frames are.
+
+proc fbGpuShow(rects: openArray[Rect]): bool =
+  if not gpuReadOn(): return false
+  if away or pb.px == nil: return true            # (another console has the screen: not shown)
+  for r in gpuReadInto(pb.px, pb.stride, rects):
+    copyOut(r)
+    tellDirty(r)
+  true
+
 proc initFbDriver*() =
   ftTarget = proc (): ptr PixBuf = addr pb
+  gpuRelays = GpuRelays(
+    startGpu: proc (): bool = scrW > 0 and gpuReadStart(scrW, scrH),
+    stopGpu: gpuReadStop,
+    swapGpu: proc (): bool = fbGpuShow([]),
+    swapGpuDamage: proc (rects: openArray[Rect]): bool = fbGpuShow(rects),
+    gpuProc: gpuReadProc,
+    gpuIsEs: proc (): bool = true,
+    gpuGeneration: proc (): int = 0,
+    gpuReady: proc (): bool = not away and gpuReadReady(scrW, scrH),
+    gpuBufferAge: gpuReadAge)
   windowRelays = WindowRelays(
     createWindow: fbCreateWindow, getWindowLayout: layoutNow, refresh: fbRefresh,
     saveState: proc () = discard, restoreState: proc () = pb.noClip(),

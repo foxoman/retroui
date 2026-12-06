@@ -24,7 +24,7 @@ import gfx, busy, hangwatch, frameprof
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.2"
+const RetroVersion* = "0.99.3"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -648,6 +648,27 @@ type
     ## What the on-screen keyboard's Enter key says (`textKeyboard`).
     keReturn, keNext, keDone, keSearch, keGo
 
+type
+  NodeKind* = enum
+    ## (0.99.3) What a node of the frame tree is (`frameTree`).
+    nkControl = "control", nkPanel = "panel", nkRow = "row", nkGroup = "group",
+    nkBar = "bar", nkSheet = "sheet", nkDialog = "dialog", nkView = "view"
+  FrameNode* = object
+    ## (0.99.3) A node of the frame tree, made as the frame's code runs: a container -- a panel,
+    ## a row, a group, a bar over the page, a bottom sheet, a dialog --, a control in it, a
+    ## system view (a video, a web page): where it is, what clips it, its layer, its container.
+    id*: Id
+    parent*: int32               ## its container's node (-1: the window's)
+    kind*: NodeKind
+    layer*: int8                 ## the layer it is drawn in (`LayerBase` ..)
+    input*: bool                 ## a control that takes presses (`interact`, `takePressIn`)
+    whole*: bool                 ## ... a control's whole place, asked after its own parts
+    r*: Rect                     ## where it is (a control: what is seen of it)
+    clip*: Rect                  ## what its drawing is clipped to
+    scroll*: int32               ## a panel: how far its content is scrolled
+    ms*: float32                 ## a container: how long its code took (while `frameTimesOn`)
+    label*: string               ## a container's name (while `frameTimesOn`: the inspector's)
+
 type Ctx* = object
   ## Everything the toolkit knows about the window and this frame: `ui`.
   ## Apps read a few fields (`w`, `h`, `touch`, `theme`, `mods`...);
@@ -743,6 +764,17 @@ type Ctx* = object
   snapX, snapY: int
   targets, targetsNow: seq[tuple[r: Rect; small: bool]]
                                  # (the controls drawn last frame, clipped: where a finger may press)
+  tree, treeNow: seq[FrameNode]  # (0.99.3: the frame tree -- the last frame's, this one's)
+  treeOpen: seq[int32]           # (the containers open now: their nodes)
+  treeAt: seq[MonoTime]          # (... when each began: `frameTimesOn`)
+  treeHash, treeHashNow: Hash    # (the tree's shape and places: the same as the frame before?)
+  treeSame: bool
+  pressTarget: tuple[id: Id; r: Rect; on: bool]
+                                 # (this frame's press is the control's drawn on top there last frame)
+  pressTargetSeen: bool          # (... and it was drawn this frame too)
+  pressAgain: tuple[on, released: bool]
+                                 # (a press whose control was not drawn again: given next frame to
+                                 # whichever takes it first, as before 0.99.3)
   key*: KeyCode                  ## the key pressed this frame (KeyNone: none)
   mods*: set[Modifier]           ## Ctrl, Alt, Shift held now
   keyUp*: KeyCode                ## the key let go this frame
@@ -1281,11 +1313,108 @@ proc markDouble*(id: Id) =
   ui.doubleClickId = id
 
 proc takePress*(): bool =
-  ## The left button went down this frame and nobody took it yet.
+  ## The left button went down this frame and nobody took it yet. (A control of your own: rather
+  ## `takePressIn(r)`, which takes it only when nothing drawn after it over the press is there.)
   if ui.pressed and not ui.pressUsed:
     ui.pressUsed = true
     true
   else: false
+
+var
+  frameTimesOn* = false
+    ## (0.99.3) The frames' times are being measured: `showFrameTimes`' overlay, the inspector's
+    ## time of each node of the frame tree.
+  lastPresentMs* = 0.0
+    ## (0.99.3) How long putting the last frame on the screen took (drawing it on the CPU or the
+    ## GPU, sending it), ms -- measured while `frameTimesOn`.
+
+# ---- the frame tree (0.99.3) -----------------------------------------------------------------------
+# A node per container and control, made as the frame's code runs: a press goes to the control on
+# top under it (the last frame's tree), the arrow keys walk it (`arrowFocus`), the inspector shows
+# it with each container's time, a scrolled panel's node owns what it moved (`noteScrolled`).
+
+proc nodeAdd(kind: NodeKind; id: Id; r: Rect; input = false; whole = false): int32 {.inline.} =
+  result = int32(ui.treeNow.len)
+  let parent = if ui.treeOpen.len > 0: ui.treeOpen[^1] else: -1'i32
+  let cl = clipRect()
+  ui.treeNow.add FrameNode(id: id, parent: parent, kind: kind, layer: int8(layer()), input: input,
+                           whole: whole, r: r, clip: cl)
+  ui.treeHashNow = ui.treeHashNow !& int(cast[int32](id)) !& ord(kind) !& int(parent) !& r.x !& r.y !& r.w !& r.h !&
+                   cl.x !& cl.y !& cl.w !& cl.h
+
+proc nodeBegin*(kind: NodeKind; id: Id; r: Rect; label = "") =
+  ## (0.99.3) A container's node in the frame tree, open until `nodeEnd`: the controls and
+  ## containers made until then are in it. The kit's containers make theirs (`beginPanel`, rows,
+  ## groups, `barOver`, `bottomSheet`, dialogs); a container of the app's own -- a card of a few
+  ## controls -- may too: the arrow keys move inside it before they leave it.
+  let i = nodeAdd(kind, id, r)
+  if frameTimesOn:
+    ui.treeNow[i].label = label
+    ui.treeAt.add getMonoTime()
+  ui.treeOpen.add i
+
+proc nodeEnd*(h = -1) =
+  ## (0.99.3) Ends the container `nodeBegin` began; `h`: how tall it came out (when that was not
+  ## known as it began: a row, a group).
+  if ui.treeOpen.len == 0: return
+  let i = ui.treeOpen.pop()
+  if h >= 0: ui.treeNow[i].r.h = h
+  if frameTimesOn and ui.treeAt.len > 0:
+    ui.treeNow[i].ms = float32((getMonoTime() - ui.treeAt.pop()).inMicroseconds) / 1000
+
+proc nodeScroll*(y: int) =
+  ## (0.99.3) The open container -- a panel -- has its content scrolled `y` pixels.
+  if ui.treeOpen.len > 0: ui.treeNow[ui.treeOpen[^1]].scroll = int32(y)
+
+proc frameTree*(): lent seq[FrameNode] = ui.tree
+  ## (0.99.3) The last frame's tree, its nodes in the order made (a container before what is in
+  ## it): for tests, the inspector, an app's own walk.
+
+proc frameTreeSame*(): bool = ui.treeSame
+  ## (0.99.3) The last frame's tree was the one before's: the same containers and controls, in
+  ## the same places (what was drawn in them may differ).
+
+proc slowestNodes*(n: int): seq[tuple[name: string; ms: float]] =
+  ## (0.99.3) The `n` containers of the last frame whose own code took longest -- their time less
+  ## their containers' in them --, the slowest first: measured while `frameTimesOn`.
+  var own = newSeq[float32](ui.tree.len)
+  for i, t in ui.tree:
+    if t.kind == nkControl: continue
+    own[i] += t.ms
+    if t.parent >= 0: own[t.parent] -= t.ms
+  for i, t in ui.tree:
+    if t.kind != nkControl and own[i] > 0:
+      result.add ((if t.label.len > 0: $t.kind & " " & t.label else: $t.kind), float(own[i]))
+  result.sort(proc (a, b: tuple[name: string; ms: float]): int = cmp(b.ms, a.ms))
+  if result.len > n: result.setLen(n)
+
+proc recordHit(id: Id; r: Rect; whole = false) {.inline.} =
+  ## (a control that takes presses, where it is seen, as a node of the frame tree: the last one
+  ## under a press is on top -- `whole`: a control's whole place, asked after its own parts)
+  if canInput():
+    let seen = intersect(r, clipRect())
+    if seen.w > 0 and seen.h > 0: discard nodeAdd(nkControl, id, seen, input = true, whole = whole)
+
+proc hitOnTop*(id: Id; r: Rect) =
+  ## (0.99.3) The control `id`, asked this frame, put on top again at `r` for a press: a part a
+  ## container draws over its content -- a window's size grip and edges -- is asked before the
+  ## content the app draws in it, so the container says it again after it.
+  if r.w > 0 and r.h > 0: recordHit(id, r)
+
+proc pressIsFor(id: Id; r: Rect): bool {.inline.} =
+  ## (this frame's press may go to the control `id` -- 0: the one at `r`: it was on top under it
+  ## last frame, or nothing was known there)
+  if not ui.pressTarget.on: return true
+  result = if ui.pressTarget.id != 0: ui.pressTarget.id == id
+           else: id == 0 and ui.pressTarget.r == intersect(r, clipRect())
+  if result: ui.pressTargetSeen = true
+
+proc takePressIn*(r: Rect): bool =
+  ## (0.99.3) The press went down this frame in `r`, and `r` is on top there -- nothing drawn
+  ## after it over the press takes presses (`hover(r) and takePress()` takes it even then, being
+  ## asked first). For a control of your own: `if takePressIn(r): dragFrom = ...`.
+  recordHit(0, r)
+  hover(r) and pressIsFor(0, r) and takePress()
 
 proc panShare*(id: uint32; area: Rect; vx, hiX, vy, hiY: int): tuple[dx, dy: int] =
   ## The part of this frame's finger movement the scroller `id` takes: its
@@ -2197,6 +2326,8 @@ var inBarNow* = false
 
 var
   stopRects: seq[Rect]      ## (where each stop of Tab is this frame: the arrows' way between them)
+  stopFull: seq[Rect]       ## (... all of it, seen or not: one a panel scrolls to)
+  stopParent: seq[int32]    ## (... its container in the frame tree: the arrows walk it, 0.99.3)
   arrowFocus* = false
     ## The arrow keys -- a TV remote's -- move the focus to the control nearest that way when the
     ## one with it does not use them (0.99.1): down from a poster to the shelf under it. On by
@@ -2215,6 +2346,8 @@ proc tabStop*(id: Id; r: Rect; first = true): bool {.discardable.} =
   if canInput():
     ui.tabOrder.add id
     stopRects.add intersect(r, clipRect())
+    stopFull.add r
+    stopParent.add (if ui.treeOpen.len > 0: ui.treeOpen[^1] else: -1'i32)
     ui.stopArea.add ui.areaNow
     ui.stopIndex.add int16(ui.nextTabIndex)
     ui.nextTabIndex = 0
@@ -2252,10 +2385,15 @@ proc orderStops() =
     keys[i] = ((if t > 0: t else: high(int16).int + 1), i)
   keys.sort()
   let (ids, areas, idx) = (ui.tabOrder, ui.stopArea, ui.stopIndex)
+  let (seen, full, parent) = (stopRects, stopFull, stopParent)
   for k, (_, i) in keys:
     ui.tabOrder[k] = ids[i]
     if i < areas.len: ui.stopArea[k] = areas[i]
     if i < idx.len: ui.stopIndex[k] = idx[i]
+    # (0.99.3: where they are with them -- the arrows went to another's place before)
+    if i < seen.len: stopRects[k] = seen[i]
+    if i < full.len: stopFull[k] = full[i]
+    if i < parent.len: stopParent[k] = parent[i]
 
 # ---- areas: F6 and Shift+F6 go from one to the next ---------------------------
 
@@ -2788,14 +2926,19 @@ var underOn = false
   ## (a system view was laid under the app's drawing, 0.99: see-through, and where the controls
   ## are kept -- a press on one is the app's, not the view's)
 
-proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false): Hit =
+proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false;
+               whole = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
   ## controls and takes the presses they leave (a feed's row): a finger's press beside a small
-  ## control on it is still the small control's (0.97).
+  ## control on it is still the small control's (0.97). A press goes to the control drawn last
+  ## where it went down -- the one on top (0.99.3); `whole`: this is a control's whole place,
+  ## asked after its own parts (a stepper's - and + asked first): a press on a part is the part's.
   ui.lastId = id
   ui.lastRect = r
   if accessOn: accessAtInteract = accessTree.len
+  recordHit(id, r, whole)                 # (a grayed one too: a press on it is nobody's beneath)
   if not enabled:
+    if ui.pressTarget.on and ui.pressTarget.id == id: ui.pressTargetSeen = true
     if ui.active == id: ui.active = 0
     if id == ui.focus: ui.focusGrayed = true
     return
@@ -2814,6 +2957,8 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   if focusable and canInput():
     ui.tabOrder.add id
     stopRects.add intersect(r, clipRect())
+    stopFull.add r
+    stopParent.add (if ui.treeOpen.len > 0: ui.treeOpen[^1] else: -1'i32)
     ui.stopArea.add ui.areaNow
     ui.stopIndex.add int16(ui.nextTabIndex)
     ui.nextTabIndex = 0
@@ -2827,7 +2972,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   let over = hover(r)
   if over:
     ui.hot = id
-    if takePress():
+    if pressIsFor(id, r) and takePress():
       ui.active = id
       ui.spaceDown = false
       if focusable:
@@ -3410,6 +3555,7 @@ proc beginRowPx*(widths: openArray[int] = []; rowH = CtrlH; scaled = false) =
         max(20, w)
       else: 0
   ui.frames.add f
+  nodeBegin(nkRow, f.id, rect(cell.x, cell.y, cell.w, max(0, f.prevH)))
 
 proc beginRow*(widths: openArray[int] = []; rowH = CtrlH) =
   ## Widgets side by side. `widths`: > 0 a fixed width (in design pixels,
@@ -3505,6 +3651,7 @@ proc endRow*() =
     if f.zeroNow != state(f.id).caret:
       state(f.id).caret = f.zeroNow
       ui.redraw = true
+  nodeEnd(max(f.bottom, f.cy + f.lineH) - f.y)
   endCell(rect(f.x, f.y, f.w, 0), max(f.bottom, f.cy + f.lineH) - f.y)
 
 proc beginCol*(w = 0) =
@@ -3590,6 +3737,7 @@ proc beginGroup*(title: string) =
                        title: title, prevH: minH, reserve: 9,
                        widths: [cell.x, cell.w, 0, 0, 0, 0,
                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  nodeBegin(nkGroup, 0, rect(cell.x, cell.y, cell.w, minH), title)
 
 proc pushRow*(r: Rect; rowH = CtrlH) =
   ## A row at an explicit rectangle (tool bars).
@@ -3783,6 +3931,7 @@ proc groupEnd*(): tuple[cell: Rect, title: string] =
   let natural = f.bottom - f.y + 9
   let h = max(natural, f.prevH)
   result = (rect(x, f.y, w, h), f.title)
+  nodeEnd(h)
   endCell(result.cell, h, natural)
 
 # ---- drawing helpers shared by widgets ---------------------------------------
@@ -4340,12 +4489,22 @@ var
     ## (0.99.1, the platform's: two fingers handed to the view -- action 5 the second came
     ## down, 2 they moved, 6 one was lifted; `xy` both fingers' x and y. Android's.)
 
-proc underView*(key: string; r: Rect) =
-  ## A system view -- a video, a web page, a view of a package's own -- under the app's drawing at
-  ## `r` (on Android: `videoView(under = true)`, `webView(under = true)`, `glueView(under =
-  ## true)` call it): `r` made see-through (`hole`), and a press there that no control drawn after
-  ## it this frame takes goes to the view, its moves and its end with it. What is drawn after it
-  ## -- a play button, a caption, a card -- is drawn on it.
+var overNow: seq[tuple[layer: int; r: Rect]]
+  ## (this frame's system views over the app's drawing: their places, cut clear as it ends)
+
+var inPictureKnown = 0
+
+proc viewsInPicture*(): bool =
+  ## (0.99.3) The system's views -- a video, a web page, a package's view -- are laid under the
+  ## app's picture, over it or under it alike (Android, unless RETRO_WINDOW_SURFACE=1): one place
+  ## for each for its whole life. Over: the app leaves its place clear (`overView`) -- a menu, a
+  ## dialog drawn over it still covers it.
+  when androidApp:
+    if inPictureKnown == 0: inPictureKnown = if getEnv("RETRO_WINDOW_SURFACE") == "1": 2 else: 1
+    inPictureKnown == 1
+  else: false
+
+proc seeThrough() =
   if not underOn:
     # (the first: the app's picture see-through from now on, its alpha kept -- the system's
     # side puts the picture in front of its views as it lays the first one under it)
@@ -4355,8 +4514,35 @@ proc underView*(key: string; r: Rect) =
         transparentFrame = true
         ui.force = true                  # (every pixel drawn again, with its alpha)
         ui.redraw = true
+
+proc viewNode*(key: string; r: Rect) =
+  ## (0.99.3) A system view -- a video, a web page, a package's view -- drawn at `r` this frame:
+  ## its node in the frame tree. `underView`, `overView` and the kit's views give theirs; a part
+  ## kept by `memo` with one in it is not kept (its view is shown by its code, run each frame).
+  discard nodeAdd(nkView, Id(fnv(key) or 1), intersect(r, clipRect()))   # (never another's id)
+
+proc underView*(key: string; r: Rect) =
+  ## A system view -- a video, a web page, a view of a package's own -- under the app's drawing at
+  ## `r` (on Android: `videoView(under = true)`, `webView(under = true)`, `glueView(under =
+  ## true)` call it): `r` made see-through (`hole`), and a press there that no control drawn after
+  ## it this frame takes goes to the view, its moves and its end with it. What is drawn after it
+  ## -- a play button, a caption, a card -- is drawn on it.
+  seeThrough()
   hole(r)
+  viewNode(key, r)
   if ui.inertDepth == 0: underNow.add (key, r, ui.targetsNow.len, ui.curDialog)
+
+proc overView*(key: string; r: Rect) =
+  ## (0.99.3) A system view over the app's drawing at `r`, laid under the app's picture as
+  ## `underView`'s is (`viewsInPicture`: Android): its place left clear over all the app draws
+  ## in this layer -- a menu, a dialog, a bar of a layer above still drawn over it --, a press
+  ## there that none of those takes going to the view. `videoView`, `webView` and `glueView`
+  ## call it when they are not under.
+  seeThrough()
+  let cl = intersect(r, clipRect())
+  if cl.w > 0 and cl.h > 0: overNow.add (layer(), cl)
+  viewNode(key, r)
+  if ui.inertDepth == 0: underNow.add (key, r, high(int), ui.curDialog)
 
 when androidApp:
   underForward = proc (key: string; action, x, y: int) {.nimcall.} =
@@ -5148,6 +5334,7 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   markUiThread()
   busyHook = busyTickNow
 
+
 var beginFrameHooks*: seq[proc () {.nimcall.}]
   ## Run in every `beginFrame` once the input is in (results of work done
   ## in the background are handed over here).
@@ -5523,6 +5710,8 @@ proc frameReset() =
   ui.navForward = false
   ui.menuKey = false
   ui.pressUsed = false
+  ui.pressTarget.on = false
+  ui.pressTargetSeen = false
   ui.mouseMoved = false
   ui.wheel = 0
   ui.wheelX = 0
@@ -5637,8 +5826,16 @@ proc frameSetup(main: bool) =
   # across (phones make their targets so); the rest of the gesture with it
   swap(ui.targets, ui.targetsNow)
   ui.targetsNow.setLen(0)
+  swap(ui.tree, ui.treeNow)
+  ui.treeNow.setLen(0)
+  ui.treeOpen.setLen(0)
+  ui.treeAt.setLen(0)
+  ui.treeSame = ui.treeHashNow == ui.treeHash
+  ui.treeHash = ui.treeHashNow
+  ui.treeHashNow = 0
   swap(underLast, underNow)
   underNow.setLen(0)
+  overNow.setLen(0)
   if ui.pressed and ui.fingerDown: snapPress()
   elif not ui.mouseDown and not ui.released: ui.snapOn = false
   if ui.snapOn:
@@ -5648,6 +5845,40 @@ proc frameSetup(main: bool) =
       ui.pressX = ui.mx
       ui.pressY = ui.my
       ui.panFrom = point(ui.mx, ui.my)
+  if ui.pressed and main and not ui.pressAgain.on:
+    # (0.99.3: the press is the control's drawn last -- on top -- where it went down, last frame;
+    # others under it there do not take it)
+    # (the layers from the top: a bar over the page, a dialog, a menu over what is under them)
+    let p = point(ui.mx, ui.my)
+    var w = -1                            # (a control's whole place under it: its parts first)
+    var at = -1
+    block search:
+      for L in countdown(MaxLayers - 1, 0):
+        for i in countdown(ui.tree.high, 0):
+          template h: untyped = ui.tree[i]
+          if not h.input or h.layer != L or not h.r.contains(p): continue
+          # (a part's middle is in its whole -- a part may reach a little past it: a finger's room)
+          if w >= 0 and not ui.tree[w].r.contains(point(h.r.x + h.r.w div 2, h.r.y + h.r.h div 2)):
+            break search
+          if h.whole: w = i
+          else:
+            at = i
+            break search
+        if w >= 0: break search
+    if at < 0: at = w
+    if at >= 0 and ui.tree[at].id != 0:
+      # (a part asked before the control it lies in -- `takePressIn`, "before the box's own press"
+      # -- is that control's part: the press is its)
+      let big = ui.tree[at].r
+      for i in countdown(at - 1, 0):
+        template h: untyped = ui.tree[i]
+        if h.input and h.id == 0 and h.layer == ui.tree[at].layer and h.r.contains(p) and
+           h.r.w * h.r.h * 2 <= big.w * big.h and
+           big.contains(point(h.r.x + h.r.w div 2, h.r.y + h.r.h div 2)):
+          at = i
+          break
+    if at >= 0: ui.pressTarget = (ui.tree[at].id, ui.tree[at].r, true)
+  ui.pressAgain.on = false
   # Touch: a finger that moves drags content (lists, text, panels) unless
   # the widget it pressed drags by itself (slider, scroll thumb); a finger
   # that rests half a second is a right click.
@@ -5706,6 +5937,8 @@ proc frameSetup(main: bool) =
   swap(ui.tabOrder, ui.stopsBefore)        # (last frame's stops kept: `focusInControls`)
   ui.tabOrder.setLen(0)
   stopRects.setLen(0)
+  stopFull.setLen(0)
+  stopParent.setLen(0)
   ui.stopArea.setLen(0)
   ui.stopIndex.setLen(0)
   ui.nextTabIndex = 0
@@ -5914,6 +6147,10 @@ proc beginFrame*(): bool =
     # (a right click that closed an open menu: the next one opens where it was)
     ui.rpressAgain = false
     ui.rpressed = true
+  if ui.pressAgain.on:
+    # (a press whose control on top was not drawn again: whichever takes it first now)
+    ui.pressed = true
+    if ui.pressAgain.released: ui.released = true
   ui.popupBefore = ui.popup
   fadeThemeStart()
   frameSetup(true)
@@ -6403,6 +6640,10 @@ proc frameFinish(main: bool) =
   ## close asked; `main`: the program's own window)
   if main:
     for hook in endFrameHooks: hook()
+    # (0.99.3: each system view over the app's drawing -- its place cut clear at the end of its
+    # layer, under what the layers above draw)
+    for (l, r) in overNow: holeAtEnd(l, r)
+    overNow.setLen(0)
     # (the window's own column, and any left open: their springs measured)
     for i in countdown(ui.frames.high, 0):
       if ui.frames[i].kind != lkRow: springEnd(ui.frames[i])
@@ -6465,32 +6706,58 @@ proc frameFinish(main: bool) =
     elif arrowFocus and at >= 0 and not ui.keyUsed and at < stopRects.len and
          ui.key in {KeyUp, KeyDown, KeyLeft, KeyRight} and ui.mods == {}:
       # (0.99.1: the arrows' way -- the nearest stop that way, its middle's distance along the
-      # arrow counted once and across it three times, as a TV's remote goes)
-      let a = stopRects[at]
+      # arrow counted once and across it three times, as a TV's remote goes; 0.99.3: the frame
+      # tree walked -- the nearest in the focused one's container first, a shelf's next poster,
+      # else in the container round that, out to the window's; one a panel holds out of sight
+      # counts where it is: the panel scrolls to it)
+      let a = if stopRects[at].w > 0 and stopRects[at].h > 0: stopRects[at]
+              elif at < stopFull.len: stopFull[at] else: stopRects[at]
       let ax = a.x + a.w div 2
       let ay = a.y + a.h div 2
       var best = -1
       var bestCost = high(int)
-      for i, r in stopRects:
-        if i == at or r.w <= 0 or r.h <= 0: continue
-        let bx = r.x + r.w div 2
-        let by = r.y + r.h div 2
-        # (that way: its middle past this one's edge)
-        let that = case ui.key
-          of KeyDown: by >= a.y + a.h
-          of KeyUp: by <= a.y
-          of KeyRight: bx >= a.x + a.w
-          else: bx <= a.x
-        if not that: continue
-        let (along, across) = case ui.key
-          of KeyDown: (r.y - (a.y + a.h), abs(bx - ax))
-          of KeyUp: (a.y - (r.y + r.h), abs(bx - ax))
-          of KeyRight: (r.x - (a.x + a.w), abs(by - ay))
-          else: (a.x - (r.x + r.w), abs(by - ay))
-        let cost = max(0, along) + 3 * across
-        if cost < bestCost:
-          bestCost = cost
-          best = i
+      proc inside(i: int; scope: int32): bool =
+        ## (the stop `i` is in the container `scope`; -1: the window's)
+        if scope < 0: return true
+        var p = if i < stopParent.len: stopParent[i] else: -1'i32
+        while p >= 0 and p < int32(ui.treeNow.len):
+          if p == scope: return true
+          p = ui.treeNow[p].parent
+        false
+      proc inPanel(i: int): bool =
+        var p = if i < stopParent.len: stopParent[i] else: -1'i32
+        while p >= 0 and p < int32(ui.treeNow.len):
+          if ui.treeNow[p].kind == nkPanel: return true
+          p = ui.treeNow[p].parent
+        false
+      var scope = if at < stopParent.len: stopParent[at] else: -1'i32
+      while true:
+        for i in 0 ..< stopRects.len:
+          if i == at or not inside(i, scope): continue
+          let r = if stopRects[i].w > 0 and stopRects[i].h > 0: stopRects[i]
+                  elif i < stopFull.len and inPanel(i): stopFull[i]
+                  else: Rect()
+          if r.w <= 0 or r.h <= 0: continue
+          let bx = r.x + r.w div 2
+          let by = r.y + r.h div 2
+          # (that way: its middle past this one's edge)
+          let that = case ui.key
+            of KeyDown: by >= a.y + a.h
+            of KeyUp: by <= a.y
+            of KeyRight: bx >= a.x + a.w
+            else: bx <= a.x
+          if not that: continue
+          let (along, across) = case ui.key
+            of KeyDown: (r.y - (a.y + a.h), abs(bx - ax))
+            of KeyUp: (a.y - (r.y + r.h), abs(bx - ax))
+            of KeyRight: (r.x - (a.x + a.w), abs(by - ay))
+            else: (a.x - (r.x + r.w), abs(by - ay))
+          let cost = max(0, along) + 3 * across
+          if cost < bestCost:
+            bestCost = cost
+            best = i
+        if best >= 0 or scope < 0 or scope >= int32(ui.treeNow.len): break
+        scope = ui.treeNow[scope].parent
       if best >= 0:
         ui.focus = ui.tabOrder[best]
         ui.focusMoved = ui.frameNo
@@ -6613,6 +6880,11 @@ proc endFrame*() =
     strictAppEnd = getMonoTime()
   profEnd("app", appSpan)
   appSpan = MonoTime()
+  if ui.pressed and not ui.pressUsed and ui.pressTarget.on and not ui.pressTargetSeen:
+    # (0.99.3: the control on top there last frame is gone: the press given again next frame, to
+    # whichever takes it first)
+    ui.pressAgain = (true, ui.released)
+    ui.redraw = true
   profiled("finish"): frameFinish(true)
   fadeThemeEnd()
   # Present -- unless another frame is due right away anyway (one that
@@ -6635,9 +6907,10 @@ proc endFrame*() =
     return
   if ui.paused or ui.hidden: return     # (nobody sees it: not drawn)
   let tShow = profBegin("present")
-  let presentAt = if strictOn: getMonoTime() else: MonoTime()
+  let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
   profEnd("present", tShow)
+  if frameTimesOn: lastPresentMs = float((getMonoTime() - presentAt).inMicroseconds) / 1000
   if strictOn:
     inFrameNow = false
     strictFrameEnd(presentAt)
@@ -6667,6 +6940,7 @@ type
     keys: seq[uint32]
     ids: seq[Id]
     targets: seq[tuple[r: Rect; small: bool]]
+    nodes: seq[FrameNode]  # (its part of the frame tree: containers' parents counted from its first)
     over: bool             # (the pointer was over it: it runs again as it leaves)
     focus: Id              # (the control in it that had the focus as it was drawn, 0 none)
     cues: bool             # (... its ring shown)
@@ -6676,7 +6950,7 @@ type
     inputs, look: Hash
     cell: Rect
     mark: RecordMark
-    keys0, targets0: int
+    keys0, targets0, nodes0: int
     wake0: int
     redraw0: bool
 
@@ -6721,6 +6995,15 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
           memoKeys.add k
           memoIds.add id
       for t in e.targets: ui.targetsNow.add t
+      # (its nodes in the tree again, in the container open now)
+      let base = int32(ui.treeNow.len)
+      let open = if ui.treeOpen.len > 0: ui.treeOpen[^1] else: -1'i32
+      for n in e.nodes:
+        let i = nodeAdd(n.kind, n.id, n.r, n.input, n.whole)
+        ui.treeNow[i].parent = if n.parent >= 0: base + n.parent else: open
+        ui.treeNow[i].scroll = n.scroll
+        ui.treeNow[i].layer = n.layer
+        ui.treeNow[i].clip = n.clip
       endCell(cell, e.at.h)
       ui.lastId = 0
       ui.lastRect = e.at
@@ -6730,7 +7013,8 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
       return true
   inc memoRuns
   memoStack.add MemoOpen(key: key, inputs: inputs, look: look, cell: cell, mark: beginRecording(),
-                         keys0: memoKeys.len, targets0: ui.targetsNow.len, wake0: ui.wakeAt,
+                         keys0: memoKeys.len, targets0: ui.targetsNow.len, nodes0: ui.treeNow.len,
+                         wake0: ui.wakeAt,
                          redraw0: ui.redrawNow)
   inc memoRecording
   pushFrame(rect(cell.x, cell.y, cell.w, 0), inPage = true)
@@ -6757,6 +7041,15 @@ proc memoEnd*() =
     e.focus = ui.focus
     e.cues = ui.focusCues
   e.targets = ui.targetsNow[o.targets0 ..< ui.targetsNow.len]
+  e.nodes = ui.treeNow[o.nodes0 ..< ui.treeNow.len]
+  # (0.99.3: a system view in it -- a video, a web page -- is shown by its code each frame: the
+  # part is not kept, its code runs every frame)
+  for n in e.nodes:
+    if n.kind == nkView: e.rec.ok = false
+  for n in e.nodes.mitems:
+    n.parent = if n.parent >= int32(o.nodes0): n.parent - int32(o.nodes0) else: -1
+    n.ms = 0
+    n.label = ""
   e.over = ui.mx >= e.at.x and ui.mx < e.at.x + e.at.w and ui.my >= e.at.y and ui.my < e.at.y + h
   if memoRecording == 0:
     memoKeys.setLen(0)
@@ -6778,6 +7071,8 @@ template memo*(key: string; inputs: typed; body: untyped) =
   ## video playing re-run their own parts, not this one. It runs as usual when the pointer is
   ## over it, a key is pressed, it has the focus, a screen reader reads the window, its place,
   ## its width, the colors or the look changed, or it asked for a frame itself (an animation).
+  ## (0.99.3) A part with a system view in it -- a video, a web page, a package's view
+  ## (`viewNode`) -- is not kept: the view is shown by its code, which runs every frame.
   ## `inputs`: everything it shows (a tuple of them, an object) -- what it reads that is not in
   ## them is not seen to change. `key`: tells this part from the others.
   ##

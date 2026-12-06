@@ -272,10 +272,11 @@ retrokit run --web --watch app.nim      # served on http://localhost:8765, rebui
 `--out:DIR` puts the page elsewhere, `--small` optimizes for size (`-Oz`),
 `--memory:MB` gives the build with threads more memory (1024 else, up to
 4096: a big app's, Retro Atelier's 2048),
-`--gpu` draws the frames with the GPU renderer where the browser has a
-real GPU (the canvas's WebGL 2 as OpenGL ES 2; a software one --
-SwiftShader -- keeps the CPU's frames, and `?gpu=1` in the page's address
-tries it anyway; `Retro.boot({ gpu: true })` in a page of your own),
+`--gpu` (0.99.3: the default) draws the frames with the GPU renderer where
+the browser has a real GPU (the canvas's WebGL 2 as OpenGL ES 2; a software
+one -- SwiftShader, llvmpipe -- keeps the CPU's frames, and `?gpu=1` in the
+page's address tries it anyway; `?gpu=0` or `Retro.boot({ gpu: false })`
+keeps the CPU's everywhere),
 `--debug` keeps Nim's checks and stack traces, `--jobs:N` runs N C
 compilers at once (else one a core while the memory lasts; at most 4 in
 Termux), `--lto:full|thin|none` chooses how the program is optimized as a
@@ -361,7 +362,8 @@ end of its own log), `nimble fuzz`,
 the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
 `apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
-`sh tests/wayland/run.sh` (sway), `sh tests/kiosk/run.sh`,
+`sh tests/wayland/run.sh` (sway), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
+Xvfb, the CPU and the GPU),
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
 WebAssembly under Node), `python3 tools/returncheck.py` (no `return x`
 after `result` was set: Nim 2.2 leaks the old value) and `python3
@@ -713,7 +715,10 @@ dl.google.com/android/maven2 in one folder). It needs the Android SDK's tools: a
 (repeatable) fetches the library and what it needs from Google's Maven and Maven Central -- the
 POMs read, a library two ask for in two versions taken at the newer, as Gradle takes it -- into a
 cache (`$RETRO_MAVEN_CACHE`, else the user's cache folder) and puts each in as `--aar` does;
-`$RETRO_MAVEN_REPOS` names other repositories instead (space separated, `file://` ones too).
+`$RETRO_MAVEN_REPOS` names other repositories instead (space separated, `file://` ones too);
+`--maven-repo:URL` or `--maven-repo:FOLDER` (0.99.3, repeatable) one more, asked first -- a
+company's repository, a folder laid out as a Maven repository with what the others lack (a
+library not published, `kotlin-stdlib` kept beside the app).
 `--shrink` runs the libraries' classes through R8 (`$RETRO_R8_JAR`, `r8` on the PATH, or the
 SDK's command-line tools): what nothing uses is left out, the libraries' own `proguard.txt`
 rules and aapt2's kept; `--keep-rules:FILE` adds yours, for the classes your Java reaches. The
@@ -1251,7 +1256,10 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |
 | `RETRO_KEEP_STATE=FILE` | where the values `keep` names are kept between runs (`retrokit run --watch`, `retroui/keep`) |
 | `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
-| `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL |
+| `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL (0.99.3: OpenGL on every system with a GPU -- macOS, iOS, Wayland, the screen driver, SDL too; `gpuDescription()` says why it is the CPU) |
+| `RETRO_FPS=1` | the frames' times over the app, at its top right (`showFrameTimes`; an Android app: `--es RETRO_FPS 1`, any APK; 0.99.3) |
+| `RETRO_GOLDEN_WRITE=1` | `tests/test_golden.nim` makes the kept pictures again from the CPU's frames (0.99.3) |
+| `RETRO_LIVE_GPU_NEED=1` | the live check fails where the GPU renderer does not draw (0.99.3) |
 | `RETRO_GPU_KEEP=0` | the GPU keeps no pictures between frames (to compare) |
 | `RETRO_VULKAN=0` | Vulkan left out: numbers on the GPU (`retroui/gpucompute`) the OpenGL ES way, or the CPU (0.99) |
 | `RETRO_VULKAN_STAGED=1` | Vulkan's numbers sent through a staging buffer to the device's own memory on any device, as on a graphics card (tests, 0.99.1) |
@@ -1265,7 +1273,7 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_TEST_GPU_API=vulkan` | tests: a test's GPU frames drawn by the renderer's Vulkan way (0.99.2) |
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
-| `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame) |
+| `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame; a video or a web page over the drawing is then a window of its own over it, as before 0.99.3) |
 | `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots) |
 | `RETRO_3D_GPU=0` | the 3D view drawn on the CPU |
 | `RETRO_KMS_CARD`, `RETRO_KMS_MODE`, `RETRO_FBDEV` | the screen driver's card, mode, framebuffer |

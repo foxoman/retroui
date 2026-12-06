@@ -24,7 +24,8 @@ public final class RetroGlue {
     FrameLayout box;
     WindowManager.LayoutParams lp;
     boolean added;
-    boolean under;                     // (under the app's picture: RetroUnder, 0.99)
+    boolean under;                     // (in the window's views behind the app's picture: RetroUnder,
+                                       // 0.99 -- over it or under it, 0.99.3)
   }
   private static final HashMap<String, Panel> panels = new HashMap<String, Panel>();
 
@@ -95,19 +96,12 @@ public final class RetroGlue {
       a.runOnUiThread(new Runnable() { public void run() {
         Panel p = panels.get(key);
         if (p == null) return;
-        if (under) {
-          // (in the window's views, behind the app's picture: the app draws on it -- 0.99)
-          if (!p.under && p.added) {
-            a.getWindowManager().removeView(p.box);
-            p.added = false;
-          }
-          if (RetroUnder.place(a, "glue:" + key, p.box, x, y, w, h)) {
-            p.under = true;
-            return;
-          }
-        } else if (p.under) {
-          RetroUnder.remove("glue:" + key);
-          p.under = false;
+        if (RetroUnder.canPlace(a)) {
+          // (in the window's views, behind the app's picture, for its whole life -- under it the
+          // app draws on it, over it the app leaves its place clear: 0.99.3. The picture's
+          // surface not there this moment -- a freeform window resized --: the next frame)
+          if (RetroUnder.place(a, "glue:" + key, p.box, x, y, w, h, under)) p.under = true;
+          return;
         }
         p.lp.x = x + RetroActivity.surfaceX;          // (the app's picture's place in the window)
         p.lp.y = y + RetroActivity.surfaceY;

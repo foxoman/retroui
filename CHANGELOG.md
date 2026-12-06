@@ -1,5 +1,157 @@
 # Changes
 
+## 0.99.3
+
+The GPU first on every system that has one, the CPU as able as before; a frame tree under the
+immediate-mode code, so a press goes to the control on top, a scrolled page is moved and not drawn
+again, and the arrow keys walk the window as it is laid out; and every bug Ramsa TV found on an
+Android tablet, fixed where it starts.
+
+- **The frame tree** (`frameTree`, `nodeBegin`, `nodeEnd`): as the frame's code runs, a node for
+  each container -- a panel, a row, a group, a bar over the page (`barOver`), a bottom sheet, a
+  dialog -- and each control and system view in it: where it is, its clip, its layer, its
+  container. Made each frame with nothing allocated, said to be the frame before's
+  (`frameTreeSame`) when nothing in it moved. Nothing to change in an app: the kit's containers
+  make their nodes; an app's own container (a card of a few controls) may make one.
+- **A press goes to the control on top**: where the press went down, the control drawn last --
+  in the highest layer -- takes it; one drawn first under it no longer does (a button over a
+  video's tap area, an unlock button, a floating tab bar over a page, a button on a banner).
+  `takePressIn(r)` is `hover(r) and takePress()` that knows it; a control made of parts asks for
+  its whole place with `interact(..., whole = true)`, so its parts drawn on it take theirs (a
+  part asked with `takePressIn` before the control it lies in is its part too: a text box's
+  handles, a divider between two lists); `hitOnTop(id, r)` puts a part a container draws over
+  its content on top again (a window's size grip). The kit's glass tab bar, a window's grip and
+  edges, Retro Music's full-screen tap and Retro Mail's buttons on a row were changed for it.
+- **A scrolled page moved, not drawn again** (A2, D3): a panel's node owns what is in it. On the
+  CPU its pixels are moved and only the strip that came in is drawn -- now also with clips that
+  move with the content (a card's own clip), rounded cards across its edges, pictures in rounded
+  masks (`masked`) and a page over a hole for a view under the app's drawing. On the GPU the
+  pixels are copied where the last frame is (the screen's buffer, or the kept frame) and only the
+  strip is drawn -- with OpenGL and with Vulkan. A ground that stays where it is while the
+  content moves (a gradient behind the page) is drawn, as it must be.
+- **The arrow keys walk the tree** (`arrowFocus`): the nearest control that way in the focused
+  one's container first -- a shelf's next poster, not a nearer one on the shelf below --, then
+  out of it; a control a panel holds out of sight is reached, and the panel scrolls to it.
+- **System views on Android, one place for life** (A3, B3, B4, B5, E2): a video, a web page, a
+  package's view lies in the window's views under the app's picture whether it is over the
+  app's drawing or under it -- over it, the app leaves its place clear at the end of its layer
+  (`overView`), so a menu or a dialog is drawn over it and it stays shown; under it, what the app
+  draws after it is on it. Going from one to the other moves nothing: the same view, its player
+  playing on. The app's picture is on top of the window now, not a media overlay behind it that
+  cut a hole in it: a video's subtitles of its own, a page under the drawing, the window's ground
+  in a freeform window all show. A view under the drawing is left out of a screen reader's tree
+  (its views are not moved between windows any more, which TalkBack stopped on).
+  `RETRO_WINDOW_SURFACE=1` keeps the window's own surface, and the old ways with it.
+- **The GPU everywhere there is one**: macOS (OpenGL 2.1 on the window), iOS (OpenGL ES in a view
+  of its own over the app's), Wayland and the screen driver (OpenGL ES with no window -- the
+  protocol is the kit's own --, the parts that changed read into the buffer shown), SDL 2 and SDL
+  3 (a context on the window), GTK 4 (the same way as Wayland's, into the surface GTK paints),
+  Siwin (on X11 through the X11 driver's EGL), the web where the browser has a real GPU (`?gpu=0`
+  or `Retro.boot({ gpu: false })` not), beside X11, Windows and Android. `gpuDescription()` says
+  why the CPU draws when it does (no context, functions missing, the start-up test drawn wrong,
+  the context lost three times). Masks (`masked`), a lens's rim on frosted glass and frosted glass
+  over a see-through frame (Android with a system view: its alpha blurred too, as the CPU does)
+  are drawn by shaders, nothing read back (`gpuReadBacks`, 0 in the tests). `framePicture()` gives
+  the GPU's frame too (it was nil): the live check is drawn by the GPU where there is one.
+- **Cheaper forms** (R3): frosted glass that would cost much to blur -- more than 4 ms a time on
+  the CPU as fast as its blurs went, or a GPU with no shaders for it reading its frame back --
+  is drawn as its tint alone, solid (`blurCostly`; `cheapGlass` always, `cheapGlassAuto = false`
+  never). Shadows were already patches made once.
+- **Measuring on a device** (A5): `showFrameTimes()` or `RETRO_FPS=1` (`--es RETRO_FPS 1` on
+  Android, in any APK) shows the frames a second, the app's code and putting the frame on the
+  screen (the last and the slowest of 60), GPU or CPU, and the containers that took longest
+  (`slowestNodes`); the inspector (F12) shows the containers under the pointer with their times.
+- **Golden pictures** (R2): `tests/test_golden.nim` draws the controls in three looks, text,
+  pictures and masks, charts, frosted glass and a lens, and compares them with
+  `tests/golden/*.png` on the CPU, OpenGL and Vulkan (CI runs Vulkan on Mesa's lavapipe).
+- **Android in CI** (E6): `tests/android/devicecheck.nim` in the emulator -- a soft keyboard's
+  digit sent as a key, pages under and over the drawing on the screen (its colors counted in a
+  screenshot), the window resized while a video plays under the drawing, the window read as a
+  screen reader reads it while views come and go, posters scrolled on the GPU and drawn by
+  Vulkan.
+- **Fixes**: a soft keyboard that sends digits as keys types them (B1); `parallelFor` from a job
+  while the window draws no longer mixes the two's work (B2); a freeform window resized with a
+  view under the drawing no longer stops the app (B3); `Downloads.tick` asks the system whether it
+  is online once a second, not every frame (B6); a part kept by `memo` with a system view in it
+  runs every frame, so the view stays shown (E1); `--maven-repo:URL` or a folder for
+  `retroapk --maven`, asked before Google's and Central (E3); the arrow keys went to another
+  control's place when the window used `tabIndex`; drawn with Vulkan, a frame that read its pixels
+  back halfway (frosted glass, a picture of it) let go of pictures the GPU was still drawing with,
+  and could crash: now let go of once the commands that use them are done, and a shader is never
+  handed the image it draws into; Vulkan's frames after the CPU drew a while (`setGpuMode`) waited
+  five seconds for a frame long done, and each start made its command pools and fences again: now
+  kept, nothing waited for; frosted glass and masks over a see-through frame (Android with a
+  system view) were drawn opaque on the GPU: now see-through as on the CPU.
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| `if hover(r) and takePress():` | `if takePressIn(r):` | the old form still works, but takes a press under a control drawn on top of `r` |
+| `interact(id, rowRect)` for a control drawn as parts on its whole place | `interact(id, rowRect, whole = true)` | its parts (a minus, a checkbox drawn on the row) take their own presses |
+| a tap over a picture asked first to take the picture's own presses (`interact`, then `videoView`) | asked after it; a row asked after its own buttons: `whole = true` | the press goes to the one drawn last |
+| `noteScrolled(area, offset, mark, flat)` | `noteScrolled(area, offset, mark, flat, viewClip)` (optional) | clips inside it move with the content |
+| `flatUnder(r, c, mark)` | `flatUnder(r, c, mark, holes = true)` (optional) | a hole for a view under the drawing counts as flat ground |
+| Android: a view over the drawing hidden while a menu or a dialog was over it | shown, the menu drawn over it | an app that hid it itself need not |
+| `memo` with `videoView`/`webView`/`glueView` in it | the same code: the part runs every frame | the view would go when the part was kept |
+| `setGpuMode(gmCpu)` to save `framePicture()` | not needed | the GPU's frame is read back |
+| the web: `?gpu=1` for the GPU renderer | by itself on a real GPU; `?gpu=0` not | GPU first |
+| SDL 2 / SDL 3: a window for the renderer | a window for OpenGL (`RETRO_GPU=cpu`: as before) | the GPU renderer draws on it |
+| `backdropBlur` blurred everywhere | its tint alone where blurring costs much | `cheapGlassAuto = false` keeps blurring |
+| (new) | `showFrameTimes`, `frameTimesShown`, `slowestNodes`, `frameTree`, `frameTreeSame`, `nodeBegin`, `nodeEnd`, `nodeScroll`, `FrameNode`, `NodeKind`, `overView`, `viewNode`, `viewsInPicture`, `holeAtEnd`, `cheapGlass`, `cheapGlassAuto`, `blurCostly`, `gpuReadBacks`, `frameTimesOn`, `lastPresentMs`, `hitOnTop`; `gpuSnapshot(alpha = true)`, `openOffscreen(..., alpha = true)` (tests); `RETRO_FPS`, `RETRO_LIVE_GPU_NEED`; `retroapk --maven-repo` | |
+
+What Ramsa TV can take out: the digits injected from key events (B1), `runAlone()` in its picture
+jobs (B2), the guard round its main loop (B3, B4), subtitles drawn by the app and the video's
+hole cut to the film's shape (B5), its queue ticked once a second (B6), the picture's tap asked
+last and the tab bar's presses asked before the page's (A1), the flat page ground, no masks and
+no clips moving with the page (D3).
+
+### Where 0.99.2 stood, and 0.99.3
+
+| | In 0.99.2 | In 0.99.3 |
+|---|---|---|
+| A1 presses to the topmost | open: the first control asked took it | done: the tree's controls, layer by layer |
+| A2 scrolling | the CPU moved a panel's pixels, refusing most pages | done on both, the panel's node owning its content |
+| A3 system views as nodes | open: moved between a window of their own and the window's views | done: one place for life (Android) |
+| A4 arrows | partly: 0.99.1's nearest that way | done: the tree walked |
+| A5 inspector | partly: F12's panel | done: times per container, `showFrameTimes`, `RETRO_FPS` |
+| B1 keyboard digits | open | fixed |
+| B2 `parallelFor` from a job | open | fixed: one caller at a time |
+| B3 freeform crash | open | fixed (the glue's, the video's and the web's views) |
+| B4 TalkBack crash | open | fixed |
+| B5 under the picture | open | fixed |
+| B6 `Downloads.tick` | partly: metered asked every 30 s | fixed: online once a second |
+| C1 GPU by itself | partly: Android, X11, Windows | done: and iOS, macOS, Wayland, the screen, SDL, GTK 4, Siwin, the web; why the CPU said |
+| C2 one buffer, few draws | done in 0.99.2 | the same, checked by the golden pictures |
+| C3 rounded shapes as patches | done in 0.99.2 | the same |
+| C4 no CPU frame with the GPU | done in 0.99.1 | the same |
+| C5 all the CPU draws | partly: masks and a lens read back; glass over a see-through frame drawn opaque | done: by shaders, a see-through frame's alpha too |
+| C6 Vulkan on Android | partly: built, never run | run in the emulator by CI |
+| D1 one list | done | the same |
+| D2 only what changed | partly: tiles hashed | done: the tree's panels say what moved, the hashes what changed |
+| D3 the four refusals | open | done |
+| D4 one framebuffer | done | the same |
+| E1 `memo` and system views | open | done |
+| E2 drawn on over-views | open | done |
+| E3 `--maven-repo` | partly: `RETRO_MAVEN_REPOS` | done |
+| E4 a progress notification | done in 0.99 | the same |
+| E5 a profiler and its trace | done in 0.68 | the same |
+| E6 Android in tests | partly: the emulator's live check | done: the device check |
+| R1 one list and atlas | done | the same |
+| R2 golden pictures | partly | done: CPU, OpenGL, Vulkan |
+| R3 cheaper forms | partly | done: frosted glass's |
+
+Memory at rest (`tools/bench.py`'s window at rest, on X11): the program's own memory the same as
+0.99.2's to the kilobyte, 4.4 MB, on the CPU and with the GPU (112 MB there with Mesa's llvmpipe,
+0.99.2's too); its resident total 14.6 to 14.9 MB against 14.5 to 14.7, the difference its code's
+pages -- the program is 57 KB bigger -- which vary as much from one run to the next.
+
+Built for their systems by the workflows and not yet run there by me: the GPU on macOS and iOS,
+the device check in Android's emulator; on Wayland and the screen driver the GPU's parts are read
+into the buffer shown (dmabuf and the screen's own scanout would save that copy), and on GTK 4
+into the surface it paints. Siwin's window drawn by the GPU was checked here on X11 only; FigDraw's
+drivers draw with FigDraw's own GPU renderer.
+
 ## 0.99.2
 
 The frames drawn by the GPU's own APIs, not only shown by them: Vulkan draws the kit's GPU

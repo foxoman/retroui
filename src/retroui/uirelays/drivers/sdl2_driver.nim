@@ -3,6 +3,7 @@
 
 import sdl2 except Rect, Point
 import sdl2/ttf
+import std/[os, strutils]
 import ../coords, ../input, ../screen, ../services, ../waitinterrupt
 
 # --- Font handle management ---
@@ -118,6 +119,62 @@ proc sdlSetFullScreen(on: bool) =
 proc sdlActive(): bool =
   window == nil or (window.getFlags() and SDL_WINDOW_INPUT_FOCUS) != 0
 
+# ---- the GPU renderer's OpenGL (0.99.3) -----------------------------------------------------------
+# The window made for OpenGL; as the GPU renderer starts, the software renderer is let go of and a
+# context of the kit's own made on the window: the kit draws every frame with it, SDL shows it
+# (`SDL_GL_SwapWindow`). Back on the CPU: the software renderer again.
+
+const
+  SdlWindowOpengl = 0x2'u32           ## SDL_WINDOW_OPENGL
+  SdlGlContextProfileMask = 21.cint   ## SDL_GL_CONTEXT_PROFILE_MASK
+  SdlGlProfileEs = 0x4.cint           ## SDL_GL_CONTEXT_PROFILE_ES
+
+proc sdlGlCreateContext(w: WindowPtr): pointer
+  {.importc: "SDL_GL_CreateContext", cdecl, dynlib: sdl2.LibName.}
+proc sdlGlMakeCurrent(w: WindowPtr; c: pointer): cint
+  {.importc: "SDL_GL_MakeCurrent", cdecl, dynlib: sdl2.LibName.}
+proc sdlGlSwapWindow(w: WindowPtr)
+  {.importc: "SDL_GL_SwapWindow", cdecl, dynlib: sdl2.LibName.}
+proc sdlGlGetProcAddress(name: cstring): pointer
+  {.importc: "SDL_GL_GetProcAddress", cdecl, dynlib: sdl2.LibName.}
+proc sdlGlDeleteContext(c: pointer)
+  {.importc: "SDL_GL_DeleteContext", cdecl, dynlib: sdl2.LibName.}
+proc sdlGlSetSwapInterval(i: cint): cint
+  {.importc: "SDL_GL_SetSwapInterval", cdecl, dynlib: sdl2.LibName.}
+proc sdlGlGetAttribute(a: cint; v: var cint): cint
+  {.importc: "SDL_GL_GetAttribute", cdecl, dynlib: sdl2.LibName.}
+proc sdlDestroyRenderer(r: RendererPtr)
+  {.importc: "SDL_DestroyRenderer", cdecl, dynlib: sdl2.LibName.}
+proc sdlGetWindowFlagsRaw(w: WindowPtr): uint32
+  {.importc: "SDL_GetWindowFlags", cdecl, dynlib: sdl2.LibName.}
+
+var glCtx: pointer
+var dropBlitTex: proc () {.nimcall.}   # (the blitted frame's texture let go of: set below)
+
+proc sdlStartGpu(): bool =
+  if window == nil or (sdlGetWindowFlagsRaw(window) and SdlWindowOpengl) == 0: return false
+  if dropBlitTex != nil: dropBlitTex()
+  if renderer != nil:
+    sdlDestroyRenderer(renderer)
+    renderer = nil
+  glCtx = sdlGlCreateContext(window)
+  if glCtx == nil or sdlGlMakeCurrent(window, glCtx) != 0:
+    if glCtx != nil: sdlGlDeleteContext(glCtx)
+    glCtx = nil
+    renderer = createRenderer(window, -1, Renderer_Software)   # (the CPU's frames, as before)
+    return false
+  discard sdlGlSetSwapInterval(1)
+  true
+
+proc sdlStopGpu() =
+  if glCtx != nil: sdlGlDeleteContext(glCtx)
+  glCtx = nil
+  if renderer == nil and window != nil: renderer = createRenderer(window, -1, Renderer_Software)
+
+proc sdlGlIsEs(): bool =
+  var mask: cint
+  sdlGlGetAttribute(SdlGlContextProfileMask, mask) == 0 and (mask and SdlGlProfileEs) != 0
+
 proc sdlCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   # A negative dimension is MaxWindowWidth/MaxWindowHeight; the window
   # manager's maximize keeps taskbars visible, unlike FULLSCREEN_DESKTOP. The
@@ -133,6 +190,8 @@ proc sdlCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
     else: SDL_WINDOW_SHOWN
   if maximized: flags = flags or SDL_WINDOW_MAXIMIZED
   if not systemFrame: flags = flags or SDL_WINDOW_BORDERLESS
+  # (0.99.3: a window OpenGL can draw on, unless the CPU is asked for: `sdlStartGpu`)
+  if getEnv("RETRO_GPU").toLowerAscii() notin ["cpu", "0"]: flags = flags or SdlWindowOpengl
   # (where the last run left it, $RETRO_WINDOW_STATE: `keptWindowPlace`)
   asked = (reqW, reqH)
   let kept = if layout.fullScreen or maximized: KeptPlace() else: keptWindowPlace(reqW, reqH)
@@ -161,7 +220,7 @@ proc sdlGetWindowLayout(): ScreenLayout =
     result.height = h
 
 proc sdlRefresh() =
-  renderer.present()
+  if renderer != nil: renderer.present()      # (none while the GPU renderer draws)
 
 proc sdlSaveState() =
   discard # TODO: push clip rect stack
@@ -283,6 +342,11 @@ proc sdlDrawPoint(x, y: int; color: screen.Color) =
 var
   blitTex: TexturePtr
   blitTexW, blitTexH: cint
+
+dropBlitTex = proc () =
+  if blitTex != nil:
+    destroyTexture(blitTex)
+    blitTex = nil
 
 proc sdlBlitRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
                  dst: coords.Rect; format: RGBAFormat): bool =
@@ -631,6 +695,16 @@ proc initSdl2Driver*() =
     fillRect: sdlFillRect, drawLine: sdlDrawLine, drawPoint: sdlDrawPoint,
     blitRGBA: sdlBlitRGBA)
   textCaretRelay = sdlTextCaret
+  gpuRelays = GpuRelays(
+    startGpu: sdlStartGpu, stopGpu: sdlStopGpu,
+    swapGpu: proc (): bool =
+      if window == nil: return false
+      sdlGlSwapWindow(window)
+      true,
+    gpuProc: proc (name: cstring): pointer = sdlGlGetProcAddress(name),
+    gpuIsEs: sdlGlIsEs,
+    gpuGeneration: proc (): int = 0,
+    gpuReady: proc (): bool = glCtx != nil)
   inputRelays = InputRelays(
     pollEvent: sdlPollEvent, waitEvent: sdlWaitEvent,
     interruptWaitEvent: sdlInterruptWaitEvent,

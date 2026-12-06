@@ -129,7 +129,7 @@ public class RetroActivity extends NativeActivity {
     switch (k) {
       case "RETRO_THEME": case "RETRO_LOOK": case "RETRO_SCALE": case "RETRO_ZOOM":
       case "RETRO_TEXT": case "RETRO_LANG": case "RETRO_CONTROLS": case "RETRO_TOUCH":
-      case "RETRO_FRAME": case "RETRO_CAPTION": case "RETRO_STATS": case "RETRO_SYSTEM_DARK":
+      case "RETRO_FRAME": case "RETRO_CAPTION": case "RETRO_STATS": case "RETRO_FPS": case "RETRO_SYSTEM_DARK":
       case "RETRO_SYSTEM_CONTRAST": case "RETRO_WINDOW_SURFACE":
         return true;
       default:
@@ -234,9 +234,11 @@ public class RetroActivity extends NativeActivity {
   }
 
   /** The app's picture in front of the window's views, see-through where it is clear (0.99,
-   *  RetroUnder): its surface view made again in front of the window -- a media overlay, with
-   *  alpha -- so a video, a web page or a view of the app's own laid in the window's views
-   *  beneath it shows where the app draws a hole, and the app draws on it. Once on, it stays. */
+   *  RetroUnder): its surface view made again on top of the window, with alpha, so a video, a web
+   *  page or a view of the app's own laid in the window's views beneath it shows where the app
+   *  draws a hole, and the app draws on it. Once on, it stays. (0.99.3: on top -- not a media
+   *  overlay, which sits behind the window and punches a hole in it: what the window's views drew
+   *  there, a video's subtitles, a page, the window's own ground, was cut away.) */
   boolean pictureOverOn;
   void pictureOver(boolean on) {
     if (on == pictureOverOn || surface == null) return;
@@ -246,7 +248,7 @@ public class RetroActivity extends NativeActivity {
       if (parent == null) return;
       SurfaceView sv = new SurfaceView(this);
       if (on) {
-        sv.setZOrderMediaOverlay(true);            // (in front of the window, behind dialogs' own)
+        sv.setZOrderOnTop(true);                   // (over the window's views, under dialogs' windows)
         sv.getHolder().setFormat(PixelFormat.TRANSLUCENT);
       }
       sv.getHolder().addCallback(this);            // (NativeActivity's: the new surface to the app)

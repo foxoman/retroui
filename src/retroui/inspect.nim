@@ -31,6 +31,7 @@ var
   frameMs: float                       # the last frame's build time
   recent: seq[MonoTime]                # the frames of the last second
   profByUs = false                     # the profiler on because the panel is shown
+  timesShown = false                   # the frames' times shown (`showFrameTimes`)
 
 proc profileFollows() =
   ## (the frame profiler on while the panel is shown -- off again when it is hidden, unless the
@@ -49,6 +50,7 @@ proc showInspector*(on = true) =
   ## Show (or hide) the inspector, as F12 does; it also lets F12 work.
   inspectorOn = on
   inspectorKey = true
+  frameTimesOn = on or timesShown
   whyFrames = on
   accessKeep = on or accessKeep
   profileFollows()
@@ -102,6 +104,55 @@ proc depth(tree: openArray[AccessNode]; i: int): int =
     inc result
     p = tree[p].parent
 
+# ---- the frames' times over the app (0.99.3: RETRO_FPS=1, `showFrameTimes`) ---------------------
+
+var
+  timesRecent: seq[float]               # (the last frames' times, the app's code: ms)
+  timesPut: seq[float]                  # (... putting them on the screen)
+
+proc showFrameTimes*(on = true) =
+  ## (0.99.3) A small box at the window's top right with the frames' times -- frames in the last
+  ## second, the app's code and putting the frame on the screen (the last one, and the slowest of
+  ## the last 60), what draws them (GPU or CPU) and the parts of the frame that took longest --,
+  ## on any device: `RETRO_FPS=1` shows it from the start (an Android app: as an extra of its
+  ## start, `adb shell am start --es RETRO_FPS 1 ...`). It asks for no frame itself: an app at rest
+  ## keeps its last numbers.
+  timesShown = on
+  frameTimesOn = on or inspectorOn
+  ui.redraw = true
+
+proc frameTimesShown*(): bool = timesShown
+  ## The frames' times are shown (`showFrameTimes`).
+
+proc drawFrameTimes() =
+  let fps = recent.len
+  timesRecent.add frameMs
+  timesPut.add lastPresentMs
+  if timesRecent.len > 60:
+    timesRecent.delete 0
+    timesPut.delete 0
+  var worstApp, worstPut = 0.0
+  for v in timesRecent: worstApp = max(worstApp, v)
+  for v in timesPut: worstPut = max(worstPut, v)
+  var lines = @[$fps & " fps  " & (if drawnWithGpu(): "GPU" else: "CPU"),
+                "app " & formatFloat(frameMs, ffDecimal, 1) & "  max " & formatFloat(worstApp, ffDecimal, 1) & " ms",
+                "put " & formatFloat(lastPresentMs, ffDecimal, 1) & "  max " & formatFloat(worstPut, ffDecimal, 1) & " ms"]
+  for (name, ms) in slowestNodes(3):
+    lines.add name & " " & formatFloat(ms, ffDecimal, 1)
+  var w = 0
+  for l in lines: w = max(w, textWidth(l) + 12)
+  let box = rect(ui.w - w - 6 - ui.safe.right, 6 + ui.safe.top, w, lines.len * (FontH + 2) + 8)
+  pushLayer(LayerTip)
+  pushClip(rect(0, 0, ui.w, ui.h))
+  fill(box, Color(r: 16, g: 16, b: 16, a: 210))
+  var y = box.y + 4
+  for i, l in lines:
+    text(box.x + 6, y, l, if i == 0 and fps < 50 and fps > 0: Color(r: 255, g: 190, b: 90, a: 255)
+                          else: Color(r: 240, g: 240, b: 240, a: 255))
+    y += FontH + 2
+  popClip()
+  popLayer()
+
 proc inspectBegin() =
   if inspectorKey and ui.key == KeyF12 and not ui.keyUsed:
     ui.keyUsed = true
@@ -112,14 +163,17 @@ proc inspectBegin() =
       accessKeep = inspectorOn or accessKeep
       profileFollows()
     ui.redraw = true
-  if inspectorOn: frameStart = getMonoTime()
+  frameTimesOn = timesShown or inspectorOn
+  if frameTimesOn: frameStart = getMonoTime()
 
 proc inspectDraw() =
-  if not inspectorOn: return
+  if not inspectorOn and not timesShown: return
   let now = getMonoTime()
   frameMs = float((now - frameStart).inMicroseconds) / 1000
   recent.add now
   while recent.len > 0 and (now - recent[0]).inMilliseconds > 1000: recent.delete 0
+  if timesShown: drawFrameTimes()
+  if not inspectorOn: return
   let th = ui.theme
   let tree = accessTree
   pushLayer(LayerTip)
@@ -201,6 +255,33 @@ proc inspectDraw() =
     if n.help.len > 0: line(n.help, th.gray)
   if focusAt >= 0:
     line("Focused: " & nodeLine(tree[focusAt]))
+  # (0.99.3: the frame tree -- the containers under the mouse, each with its time -- and the
+  # slowest of the frame)
+  block:
+    let ft = frameTree()
+    var under: seq[int]
+    for i, n in ft:
+      if n.kind != nkControl and n.r.contains(point(ui.mx, ui.my)): under.add i
+    y += 4
+    hline(x, y, pw - 16, th.shadow)
+    y += 6
+    line("The frame tree (" & $ft.len & " nodes" & (if frameTreeSame(): ", as the frame before" else: "") &
+         "):", bold = true)
+    for i in under:
+      var d = 0
+      var p = ft[i].parent
+      while p >= 0:
+        inc d
+        p = ft[p].parent
+      let n = ft[i]
+      line(repeat("  ", d + 1) & $n.kind & (if n.label.len > 0: " " & n.label else: "") & ", " &
+           formatFloat(n.ms, ffDecimal, 2) & " ms" & (if n.scroll != 0: ", scrolled " & $n.scroll else: ""),
+           th.gray)
+    let slow = slowestNodes(3)
+    if slow.len > 0:
+      var t = "  Slowest:"
+      for (name, ms) in slow: t.add " " & name & " " & formatFloat(ms, ffDecimal, 2)
+      line(t, th.gray)
   y += 4
   hline(x, y, pw - 16, th.shadow)
   y += 6
@@ -225,6 +306,7 @@ block:
   let v = getEnv("RETRO_INSPECT")
   inspectorKey = not defined(release) or v.len > 0
   if v == "1": showInspector(true)
+  if getEnv("RETRO_FPS") == "1": showFrameTimes(true)
 
 proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole] = {};
                nth = 0): int =

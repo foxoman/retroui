@@ -296,7 +296,7 @@ type
     ring: GpuBuf
     used: int
     extra: seq[GpuBuf]
-    frame: int                           ## (the frame it holds, submitted)
+    frame: int                           ## (its commands' number, sent: `gSent`)
     busy: bool
 
 const
@@ -351,11 +351,13 @@ var
   gEpoch = 0                             ## (recordings begun: a buffer's copy in the ring is of one)
   gSlots: array[2, GSlot]
   gSlot = 0
-  gFrame = 0                             ## (frames begun)
-  gDone = -1                             ## (frames the GPU has finished)
+  gSent = 0                              ## (command buffers sent: each one's number)
+  gDone = 0                              ## (the last of them the GPU has finished, and all before it)
   gRecording, gInPass = false
   gPassTex = 0
   gOwn = 0                               ## (the texture the frame is drawn into: `gTexes` index + 1)
+  gStandIn = 0                           ## (a 1 x 1 texture for a sampler that has none to read)
+  gSlotsMade = false                     ## (the render pass, the pools, the slots: made)
   gW, gH = 0
   gSurface, gSwap: VkObj
   gSwapImgs: seq[VkObj]
@@ -441,18 +443,28 @@ proc collect() =
     else: keep.add g
   gGraveyard = keep
 
-proc waitSlot(i: int) =
+proc waitSlot(i: int): bool =
+  ## (the slot's last commands done -- only then is what they use let go of, its command buffer
+  ## begun again: a slow GPU, or lavapipe on a busy machine, can take more than one wait (0.99.3:
+  ## a wait that ran out let go of them as they ran). A minute with no end: the GPU lost)
   template s: untyped = gSlots[i]
   if s.busy:
-    discard vk.f.waitForFences(vk.dev, 1, addr s.fence, 1, 5_000_000_000'u64)
+    var r = VkResult(2)
+    for k in 0 ..< 12:
+      r = vk.f.waitForFences(vk.dev, 1, addr s.fence, 1, 5_000_000_000'u64)
+      if r != 2: break                  # (2: VK_TIMEOUT)
+    if r != 0:
+      gLost = true
+      return false
     s.busy = false
     gDone = max(gDone, s.frame)
+  true
 
 proc ensureCmd(): bool =
   ## (the frame's command buffer, begun: its slot's last frame waited for first)
   if gLost: return false
   if gRecording: return true
-  waitSlot(gSlot)
+  if not waitSlot(gSlot): return false
   template s: untyped = gSlots[gSlot]
   for b in s.extra.mitems: freeBuf(b)
   s.extra.setLen 0
@@ -492,7 +504,8 @@ proc submit(wait, signal: VkObj; waitStage: uint32): bool =
     gLost = true
     return false
   s.busy = true
-  s.frame = gFrame
+  inc gSent
+  s.frame = gSent
   true
 
 proc flushWait(): bool =
@@ -500,13 +513,14 @@ proc flushWait(): bool =
   if not gRecording: return true
   if not submit(0, 0, 0): return false
   waitSlot(gSlot)
-  true
 
 # ---- textures ---------------------------------------------------------------------------------------------
 
 proc dropTex(t: var GTex) =
   if t.img != 0 or t.mem != 0:
-    gGraveyard.add (gFrame, t.img, t.mem, t.view, t.fb)
+    # (0.99.3: by the commands sent next -- what is being recorded now may use it; a frame's
+    # number freed it with them in flight once a read back mid-frame had waited for that frame)
+    gGraveyard.add (gSent + 1, t.img, t.mem, t.view, t.fb)
   t.img = 0
   t.mem = 0
   t.view = 0
@@ -1179,6 +1193,23 @@ proc bufferAt(k: int): tuple[buf: VkObj; off: int] =
     b.upVersion = b.version
   (b.upBuf, b.upOff)
 
+proc standIn(): int =
+  ## (0.99.3: the texture a sampler is given with none bound, or with the image being drawn into
+  ## bound -- a loop GL leaves undefined and Vulkan forbids: 1 x 1, made once, readable)
+  if gStandIn == 0:
+    gTexes.add GTex(used: true, linearMin: false, linearMag: false)
+    gStandIn = gTexes.len
+  if gTexes[gStandIn - 1].img == 0 and not makeImage(gTexes[gStandIn - 1], 1, 1, FmtRgba8, VkComponents()):
+    return gOwn
+  if gTexes[gStandIn - 1].layout != LayoutRead: toLayout(gStandIn, LayoutRead)
+  gStandIn
+
+proc sampled(unit: int): int =
+  ## (the texture a sampler on `unit` reads this draw)
+  result = gUnits[clamp(unit, 0, gUnits.high)]
+  if result <= 0 or result > gTexes.len or gTexes[result - 1].img == 0 or result == targetTex():
+    result = standIn()
+
 proc prepDraw(topology: int32): bool =
   let k = gProg - 1
   if k < 0 or k >= gProgs.len or not gProgs[k].linked or not ensureCmd(): return false
@@ -1186,7 +1217,7 @@ proc prepDraw(topology: int32): bool =
   # (what it samples made readable first: outside the render pass)
   for u in g.unis:
     if u.sampler:
-      let t = gUnits[clamp(u.unit, 0, gUnits.high)]
+      let t = sampled(u.unit)
       if t > 0 and t <= gTexes.len and gTexes[t - 1].img != 0 and gTexes[t - 1].layout != LayoutRead:
         toLayout(t, LayoutRead)
   if not beginPass(): return false
@@ -1214,8 +1245,7 @@ proc prepDraw(topology: int32): bool =
   var n = 0
   for u in g.unis:
     if not u.sampler or n >= imgs.len: continue
-    var t = gUnits[clamp(u.unit, 0, gUnits.high)]
-    if t <= 0 or t > gTexes.len or gTexes[t - 1].img == 0: t = gOwn     # (nothing bound: any image)
+    let t = sampled(u.unit)
     imgs[n] = VkDescriptorImageInfo(sampler: samplerFor(gTexes[t - 1]), view: gTexes[t - 1].view,
                                     layout: (if t == gPassTex: LayoutColor else: LayoutRead))
     writes.add VkWriteDescriptorSet(sType: StWriteDescriptorSet, dstSet: set, dstBinding: uint32(u.binding),
@@ -1451,31 +1481,35 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   vk.f.getPhysicalDeviceProperties(vk.phys, addr props[0])
   gMaxTex = clamp(int(cast[ptr uint32](addr props[296 + 4])[]), 1024, 16384)
   gUboAlign = max(16, int(cast[ptr uint64](addr props[296 + 320])[]))
-  var att = VkAttachmentDescription(format: FmtRgba8, samples: 1, loadOp: 0, storeOp: 0, stencilLoadOp: 2,
-                                    stencilStoreOp: 1, initialLayout: LayoutColor, finalLayout: LayoutColor)
-  var aref = VkAttachmentReference(attachment: 0, layout: LayoutColor)
-  var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
-  var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
-                                     pSubpasses: addr sub)
-  if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPass) != 0: return glFail("vkCreateRenderPass failed")
-  # (a command pool of its own: the compute calls record into theirs from any thread)
-  var cpinfo = VkCommandPoolCreateInfo(sType: StCommandPoolCreateInfo, flags: 2, queueFamilyIndex: vk.family)
-  if vk.f.createCommandPool(vk.dev, addr cpinfo, nil, addr gCmdPool) != 0: return glFail("no command pool")
-  var sizes = [VkDescriptorPoolSize(typ: 8, descriptorCount: 8192), VkDescriptorPoolSize(typ: 1, descriptorCount: 8192)]
-  for s in gSlots.mitems:
-    var pinfo = VkDescriptorPoolCreateInfo(sType: StDescriptorPoolCreateInfo, maxSets: 4096, poolSizeCount: 2,
-                                           pPoolSizes: addr sizes[0])
-    if vk.f.createDescriptorPool(vk.dev, addr pinfo, nil, addr s.pool) != 0: return glFail("no descriptor pool")
-    var cbinfo = VkCommandBufferAllocateInfo(sType: StCommandBufferAllocateInfo, commandPool: gCmdPool,
-                                             level: 0, commandBufferCount: 1)
-    if vk.f.allocateCommandBuffers(vk.dev, addr cbinfo, addr s.cmd) != 0: return glFail("no command buffer")
-    var finfo = VkFenceCreateInfo(sType: StFenceCreateInfo)
-    if vk.f.createFence(vk.dev, addr finfo, nil, addr s.fence) != 0: return glFail("no fence")
-    var sinfo = VkSemaphoreCreateInfo(sType: 9)
-    if gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.acquired) != 0 or
-       gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.drawn) != 0: return glFail("no semaphores")
-    s.ring = ringBuf(RingBytes)
-    if s.ring.buf == 0: return glFail("no ring buffer")
+  if not gSlotsMade:
+    # (made once, 0.99.3: a start after a stop -- the CPU drew a while -- keeps them, its slots
+    # idle; made again they were a render pass, pools, fences and rings more each time)
+    var att = VkAttachmentDescription(format: FmtRgba8, samples: 1, loadOp: 0, storeOp: 0, stencilLoadOp: 2,
+                                      stencilStoreOp: 1, initialLayout: LayoutColor, finalLayout: LayoutColor)
+    var aref = VkAttachmentReference(attachment: 0, layout: LayoutColor)
+    var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
+    var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
+                                       pSubpasses: addr sub)
+    if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPass) != 0: return glFail("vkCreateRenderPass failed")
+    # (a command pool of its own: the compute calls record into theirs from any thread)
+    var cpinfo = VkCommandPoolCreateInfo(sType: StCommandPoolCreateInfo, flags: 2, queueFamilyIndex: vk.family)
+    if vk.f.createCommandPool(vk.dev, addr cpinfo, nil, addr gCmdPool) != 0: return glFail("no command pool")
+    var sizes = [VkDescriptorPoolSize(typ: 8, descriptorCount: 8192), VkDescriptorPoolSize(typ: 1, descriptorCount: 8192)]
+    for s in gSlots.mitems:
+      var pinfo = VkDescriptorPoolCreateInfo(sType: StDescriptorPoolCreateInfo, maxSets: 4096, poolSizeCount: 2,
+                                             pPoolSizes: addr sizes[0])
+      if vk.f.createDescriptorPool(vk.dev, addr pinfo, nil, addr s.pool) != 0: return glFail("no descriptor pool")
+      var cbinfo = VkCommandBufferAllocateInfo(sType: StCommandBufferAllocateInfo, commandPool: gCmdPool,
+                                               level: 0, commandBufferCount: 1)
+      if vk.f.allocateCommandBuffers(vk.dev, addr cbinfo, addr s.cmd) != 0: return glFail("no command buffer")
+      var finfo = VkFenceCreateInfo(sType: StFenceCreateInfo)
+      if vk.f.createFence(vk.dev, addr finfo, nil, addr s.fence) != 0: return glFail("no fence")
+      var sinfo = VkSemaphoreCreateInfo(sType: 9)
+      if gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.acquired) != 0 or
+         gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.drawn) != 0: return glFail("no semaphores")
+      s.ring = ringBuf(RingBytes)
+      if s.ring.buf == 0: return glFail("no ring buffer")
+    gSlotsMade = true
   if gWindowed:
     let (s, why) = makeSurface(kind, a, b)
     if s == 0: return glFail(why)
@@ -1501,7 +1535,6 @@ proc vgSwap(): bool =
   endPass()
   if not gWindowed or gSwap == 0:
     result = submit(0, 0, 0)
-    inc gFrame
     gSlot = (gSlot + 1) mod gSlots.len
     if gWindowed and gSwapStale: discard makeGlSwapchain()
     return
@@ -1510,7 +1543,6 @@ proc vgSwap(): bool =
   let r = gf.acquire(vk.dev, gSwap, 1_000_000_000'u64, s.acquired, 0, addr index)
   if r == ErrorOutOfDate or (r != 0 and r != Suboptimal):
     discard submit(0, 0, 0)
-    inc gFrame
     gSlot = (gSlot + 1) mod gSlots.len
     gSwapStale = true
     discard makeGlSwapchain()
@@ -1527,7 +1559,6 @@ proc vgSwap(): bool =
   gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, img, LayoutDst, 1, addr blit, 0)
   barrier(img, LayoutDst, LayoutPresent)
   if not submit(s.acquired, s.drawn, 0x1000): return false
-  inc gFrame
   var sc = gSwap
   var drawn = s.drawn
   var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr drawn,
@@ -1569,6 +1600,10 @@ proc vgWindowOk(): bool =
 proc vgStop() =
   if not gStarted: return
   discard gf.deviceWaitIdle(vk.dev)
+  # (0.99.3: all sent is done -- a slot left marked busy waited, after a start, for a fence no
+  # longer signalled: five seconds each time, then what it used let go of as if done)
+  for s in gSlots.mitems: s.busy = false
+  gDone = gSent
   gStarted = false
 
 var vgWindowW, vgWindowH: int

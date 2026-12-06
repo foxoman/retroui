@@ -2,7 +2,8 @@
 # The Wayland driver on a real compositor: sway with no screen and no
 # devices (wlroots' headless backend, the pixman renderer), the check app
 # full screen, its own virtual mouse and keyboard (vinput). Once at 100%,
-# once at 150% (fractional scaling). Needs sway, grim and wl-clipboard:
+# once at 150% (fractional scaling), on the CPU and with the GPU renderer
+# (RETRO_WL_RUNS="cpu:1 gpu:1.5" picks). Needs sway, grim and wl-clipboard:
 #
 #   apt install sway grim wl-clipboard         (Debian, Ubuntu)
 #   sh tests/wayland/run.sh
@@ -20,7 +21,11 @@ nim c -d:release -d:wayland --hints:off --warnings:off --path:src -o:"$OUT/wlche
 nim c -d:release --hints:off --warnings:off --path:src -o:"$OUT/vinput" tests/wayland/vinput.nim || exit 1
 
 failed=0
-for scale in ${RETRO_WL_SCALES:-1 1.5}; do
+# (0.99.3: each scale on the CPU, then with the GPU renderer -- OpenGL ES with no window, the
+# parts that changed read into the window's buffer; Mesa's llvmpipe here)
+for run in ${RETRO_WL_RUNS:-cpu:1 cpu:1.5 gpu:1 gpu:1.5}; do
+  mode=${run%%:*}
+  scale=${run#*:}
   cat > "$OUT/sway.conf" <<EOF
 output HEADLESS-1 resolution 1200x780 scale $scale
 default_border none
@@ -35,8 +40,9 @@ EOF
     sleep 0.25
   done
   export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)")
-  echo "== $scale x"
-  RETRO_GPU=cpu VINPUT="$OUT/vinput" WLCHECK_SAVE="$OUT" timeout 60 "$OUT/wlcheck"
+  echo "== $scale x, $mode"
+  gpu=cpu; [ "$mode" = gpu ] && gpu=1
+  RETRO_GPU=$gpu WLCHECK_GPU=$mode VINPUT="$OUT/vinput" WLCHECK_SAVE="$OUT" timeout 60 "$OUT/wlcheck"
   code=$?
   [ $code -ne 0 ] && failed=$((failed + 1))
   kill $sway 2> /dev/null

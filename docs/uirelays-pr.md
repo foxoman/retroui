@@ -97,6 +97,7 @@ The branch went on after these, each commit again on its own (the merges of nim-
 70. Frames with the display (Android's Choreographer and frame rate, Windows' DWM, Wayland's frame callback), the device's heat, the system's memory warning, game controllers on Android
 71. Frames in step and without a copy: X11's Present, macOS' CVDisplayLink and bitmap, Android's window buffer lent; another thread may put the frame; the window's native handle; two fingers and the keys for a view under the app on Android
 72. Android's window for Vulkan; X11's refresh waited for asleep, not by polling every millisecond; ANGLE's EGL opened on any system's window (eglload's openAngle)
+73. `gpuRelays` for every driver with a GPU: Cocoa (OpenGL 2.1 on the window), UIKit (OpenGL ES in a view of its own), SDL 2 and SDL 3 (a window made for OpenGL, the SDL renderer let go of while it draws), the Wayland and screen drivers and GTK 4 through `drivers/gpuread.nim` (EGL with no window, a framebuffer of its own, the changed parts read into the driver's buffer or GTK's surface; `eglload.makeCurrentHere`); `eglload.openOffscreen(..., alpha = true)`: an off-screen surface that keeps its alpha
 
 ## Compatibility
 

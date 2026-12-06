@@ -634,9 +634,16 @@ service android:name=org.lib.Sync
   doAssert names == @["app:1.0", "dep:1.10", "mid:3.1"], $names
   doAssert got.anyIt(it[1].endsWith("app-1.0.aar")) and fileExists(dir / "cache" / "org/t/dep/1.10/dep-1.10.jar")
   doAssert newerVersion("1.10", "1.9") and newerVersion("1.0", "1.0-beta01") and not newerVersion("1.0-rc1", "1.0")
+  # (0.99.3) --maven-repo: a folder as it is, asked before the others (theirs lack it all here)
+  putEnv("RETRO_MAVEN_REPOS", "file://" & dir / "none")
+  putEnv("RETRO_MAVEN_CACHE", dir / "cache2")
+  mavenRepoArgs = @[repo]
+  let got2 = resolveMaven(@["org.t:app:1.0"])
+  doAssert got2.mapIt(it[0].artifact).sorted == @["app", "dep", "mid"], $got2.mapIt(it[0].artifact)
+  mavenRepoArgs.setLen(0)
   delEnv("RETRO_MAVEN_REPOS")
   delEnv("RETRO_MAVEN_CACHE")
-  echo "apk: --maven (what each needs, the newest asked for) ok"
+  echo "apk: --maven (what each needs, the newest asked for; --maven-repo, a folder) ok"
   # --shrink: R8 leaves out what nothing keeps
   let javac = findExe("javac")
   if r8Command().len > 0 and javac.len > 0 and androidJar().len > 0:

@@ -237,6 +237,7 @@ var
   screenRect: Rect
 
 var drawCount = 0    # (frames begun: `beginDraw`)
+var presentedDraw = -1   # (0.99.3: the frame last given to `present`: one being recorded is not)
 
 proc beginDraw*(w, h: int; clear: Color) =
   ## Start a frame of `w` x `h` logical pixels.
@@ -600,11 +601,21 @@ var
 
 proc cmdBox(c: Cmd): Rect
 
-proc noteScrolled*(area: Rect; offset, mark: int; flat: bool) =
+proc contentClip(cl, view: Rect; offset: int): Rect {.inline.} =
+  ## (a command's clip where it is in a scrolled view's content, to tell frames apart: a card's
+  ## own clip moves with it; the view's own top and foot, where the content is cut as it scrolls,
+  ## left open -- what they cut lies in the bands drawn anyway)
+  if cl.w <= 0 or cl.h <= 0: return cl          # (none kept: a fill is cut where it is made)
+  let top = if cl.y <= view.y: -1_000_000 else: cl.y + offset
+  let foot = if cl.y + cl.h >= view.y + view.h: 1_000_000 else: cl.y + cl.h + offset
+  rect(cl.x, top, cl.w, foot - top)
+
+proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect()) =
   ## A view in `area` (logical pixels) whose content, scrolled `offset` pixels, is the commands of
   ## the current layer from `mark` to now, a flat color under it (`flat`): when only its scroll
   ## changed by the next frame, its pixels are moved there and the strip uncovered drawn (the CPU's
-  ## frame; `endPanel` notes its views).
+  ## frame; `endPanel` notes its views). `viewClip`: the clip the view's content was drawn in
+  ## (`area` when not given) -- clips inside it move with the content (0.99.3).
   if scrollNoteCount > 0 and scrollNotes[0].frame != drawCount: scrollNoteCount = 0
   # (the notes kept from frame to frame, their lists' room too: nothing allocated, 0.97)
   if scrollNoteCount == scrollNotes.len: scrollNotes.setLen(scrollNoteCount + 1)
@@ -617,13 +628,14 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool) =
   n.ok = flat and mirrorW == 0
   n.frame = drawCount
   n.local.setLen(0)
+  let view = if viewClip.w > 0: viewClip else: area
   if n.ok:
     for i in n.a ..< n.b:
       var c = layers[curLayer][i]
       var k = 0x9E3779B97F4A7C15'u64
       case c.kind
-      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur, ckMaskSave, ckMaskCut:
-        n.ok = false                    # (where they are is in their data too)
+      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur:
+        n.ok = false                    # (where they are is in their data too; a blur reads round it)
         break
       of ckPath:
         # (its points where they are in the content, to a 256th of a pixel: the same shape a few
@@ -640,6 +652,7 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool) =
       box.y += offset
       c.r.y += offset
       if c.kind == ckLine: c.r.h += offset      # (a line's second point)
+      c.clip = contentClip(c.clip, view, offset)
       mix(k, cmdHash(c))
       n.local.add (k, box)
   if n.ok: inc scrollNoteCount
@@ -668,6 +681,16 @@ proc hole*(r: Rect) =
   ## over it. In a window that is not clear, black (0.99).
   let rr = intersect(r, curClip)
   if rr.w > 0 and rr.h > 0: add Cmd(kind: ckHole, r: rr)
+
+proc holeAtEnd*(l: int; r: Rect) =
+  ## (0.99.3) `r` made see-through at the end of layer `l` as it stands now -- over all drawn in
+  ## it, under the layers above: the place of a system view over the app's drawing (`overView`).
+  ## Called once the layer is drawn (the kit: as the frame ends).
+  if r.w <= 0 or r.h <= 0: return
+  let was = curLayer
+  curLayer = clamp(l, 0, MaxLayers - 1)
+  add Cmd(kind: ckHole, r: r)
+  curLayer = was
 
 proc fill*(x, y, w, h: int; c: Color) {.inline.} = fill(rect(x, y, w, h), c)
   ## A solid rectangle at `x`, `y`, `w` x `h`.
@@ -2286,6 +2309,27 @@ proc cornerOf(r: Rect; corner: float): float32 {.inline.} =
 const BlurSquircle* = 0x100'u16
   ## (a blur's corners a squircle's: `backdropBlur(squircle = true)`)
 
+var
+  cheapGlass* = false
+    ## (0.99.3) Frosted glass (`backdropBlur`) drawn in its cheaper form always: its tint alone,
+    ## solid, its corners as they are -- what nothing shows through costs nothing to blur.
+  cheapGlassAuto* = true
+    ## (0.99.3) ... by itself where blurring it would cost much (`blurCostly`); false: blurred
+    ## everywhere it can be (the tests: the same pictures on any machine).
+  blurNsPx = 0.0                   # (the CPU's blurs lately: ns a pixel; 0 none made yet)
+  glassOnGpu: proc (): int {.nimcall.}
+    ## (gfxgpu's: 0 the CPU draws; 1 the GPU, frosted glass made by its shaders; 2 the GPU, by
+    ## the frame read back)
+
+proc blurCostly*(r: Rect): bool =
+  ## (0.99.3) Frosted glass in `r` (logical pixels) costs much to blur here: on the CPU more than
+  ## 4 ms each time what is under it changes (as fast as its blurs went lately); on the GPU
+  ## where it would read the frame back for it (no shaders for it: an old GPU). There
+  ## `backdropBlur` draws its cheaper form (`cheapGlassAuto`).
+  let g = if glassOnGpu != nil: glassOnGpu() else: 0
+  if g > 0: return g == 2
+  blurNsPx > 0 and blurNsPx * float(r.w * r.h * pxScale * pxScale) > 4_000_000
+
 proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false) =
   ## Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
   ## logical pixels round it -- with `tint` over it (its alpha: how much of it; none when 0), in
@@ -2295,8 +2339,14 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
   ## blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
   ## logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
   ## outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
-  ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc.
+  ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
+  ## much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
   if r.w <= 0 or r.h <= 0 or radius <= 0 or intersect(r, curClip).w <= 0: return
+  if cheapGlass or (cheapGlassAuto and blurCostly(r)):
+    let solid = if tint.a > 1: Color(r: tint.r, g: tint.g, b: tint.b, a: 255)
+                else: Color(r: 236, g: 236, b: 240, a: 255)
+    if corner >= 0.5: roundRect(r, corner, solid) else: fill(r, solid)
+    return
   add Cmd(kind: ckBlur, r: r, clip: curClip, mag: int32(clamp(radius, 1, 64)),
           color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),
           flags: uint16(clamp(lens, 0, 255)) or (if squircle: BlurSquircle else: 0'u16))
@@ -3664,12 +3714,14 @@ proc cmdBox(c: Cmd): Rect =
   else: intersect(c.r, c.clip)
 
 
-proc flatUnder*(r: Rect; c: var Color; before = -1): bool =
+proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
   ## Nothing but one flat color is under `r` so far this frame -- its blur would be that color,
   ## so a pane of glass over it needs no blur (0.87: a card on a plain page, the glass of a
   ## floating window over nothing). `c` the color: the window's own where nothing is drawn, none
   ## (no alpha) in a window clear there (`transparentFrame`). `before`: only the current layer's
   ## commands before that mark (`cmdMark`) count -- what is drawn on the pane came first.
+  ## `holes`: a hole cut for a view under the app's drawing counts as a flat ground of its own
+  ## (what a scrolled view's pixels may move over, 0.99.3; not what glass would blur).
   var base = if transparentFrame: 0xFF000000'u32 else: clearColor   # (0xFF000000: clear)
   for l in 0 .. curLayer:
     let n = if l == curLayer and before >= 0: min(before, layers[l].len) else: layers[l].len
@@ -3677,10 +3729,12 @@ proc flatUnder*(r: Rect; c: var Color; before = -1): bool =
       let cmd = layers[l][ci]
       let b = cmdBox(cmd)
       if b.w <= 0 or b.h <= 0 or not intersects(b, r): continue
-      if cmd.kind != ckFill: return false
+      if cmd.kind != ckFill and not (holes and cmd.kind == ckHole): return false
+      # (a hole -- under a view under the app's drawing, 0.99.3 -- as flat as a fill, of its own)
+      let col = if cmd.kind == ckHole: 0xFE000000'u32 else: cmd.color
       if cmd.r.x <= r.x and cmd.r.y <= r.y and cmd.r.x + cmd.r.w >= r.x + r.w and
-         cmd.r.y + cmd.r.h >= r.y + r.h: base = cmd.color       # (it covers it all)
-      elif cmd.color != base: return false
+         cmd.r.y + cmd.r.h >= r.y + r.h: base = col             # (it covers it all)
+      elif col != base: return false
   c = if base == 0xFF000000'u32: Color()
       else: color(uint8(base shr 16), uint8(base shr 8), uint8(base))
   true
@@ -4081,7 +4135,11 @@ proc cpuBarrier(c: Cmd; d: Rect) =
     if key notin blurKept or blurKept[key].px.len == 0:
       # (what is under it changed: all it reads was drawn again, up to it; or the GPU made it)
       var k = BlurKept(src: src, used: frameNo)
+      let blurFrom = getMonoTime()
       shrinkBlur(fbMem, fbW, src, blurReach(c), k)
+      # (0.99.3: how fast it went, a pixel: `blurCostly`)
+      let ns = float((getMonoTime() - blurFrom).inNanoseconds) / float(max(1, src.w * src.h))
+      blurNsPx = if blurNsPx <= 0: ns else: blurNsPx * 0.8 + ns * 0.2
       if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
       blurKept[key] = move k
     let k = addr blurKept[key]
@@ -4287,10 +4345,14 @@ var
     ## default): when that costs this machine less than drawing them (0.97)
   cpuFrame: bool                  # (the CPU draws this frame: its framebuffer is the screen's)
 
+var scrollMover: proc (ad: Rect; d: int): bool {.nimcall.}
+  ## (0.99.3, the GPU's, while it draws a frame where the last one is: a view's pixels moved `d`
+  ## rows up (down: < 0) inside `ad` (device pixels) there -- false when it could not be)
+
 proc moveScrolled() =
-  ## (the CPU's framebuffer, before its tiles are drawn: each view that only scrolled has its
-  ## pixels moved, the tiles they cover claimed as drawn -- the strip it uncovered drawn on its own
-  ## -- and sent)
+  ## (the CPU's framebuffer, before its tiles are drawn -- the GPU's, `scrollMover`: each view
+  ## that only scrolled has its pixels moved, the tiles they cover claimed as drawn -- the strip
+  ## it uncovered drawn on its own -- and sent)
   for ni in 0 ..< scrollNoteCount:
     template n: untyped = scrollNotes[ni]
     if n.frame != drawCount: continue
@@ -4330,8 +4392,9 @@ proc moveScrolled() =
     # at one edge and went out at the other does not count)
     # (moved only where that is cheaper than drawing: a fast processor drawing plain text draws
     # about as fast as it moves memory; a phone drawing photos and glass does not)
-    var same = k.seen > 0 and k.seen != drawCount and d != 0 and abs(d) < ad.h div 2 and ad.w > 0 and fbMem != nil and
-               (scrollMovesAlways or moveNsPx < drawNsPx * 0.8)
+    # (on the GPU always: a copy of what is there costs it next to nothing)
+    var same = k.seen > 0 and k.seen != drawCount and d != 0 and abs(d) < ad.h div 2 and ad.w > 0 and
+               (scrollMover != nil or (fbMem != nil and (scrollMovesAlways or moveNsPx < drawNsPx * 0.8)))
     # (a band at each edge of what both showed is left out, and drawn: what reaches into it from
     # outside -- a line's ink below its height, culled in one frame and not the other -- is not
     # compared)
@@ -4351,17 +4414,23 @@ proc moveScrolled() =
         inc j
     if same:
       # (the rows moved: up when it scrolled down)
-      let tMove = profBegin("CPU: move")
-      let moveFrom = getMonoTime()
-      if d > 0:
-        for y in ad.y ..< ad.y + ad.h - d:
-          moveMem(addr fbMem[y * fbW + ad.x], addr fbMem[(y + d) * fbW + ad.x], ad.w * 4)
+      if scrollMover != nil:
+        let tMove = profBegin("GPU: move")
+        same = scrollMover(ad, d)
+        profEnd("GPU: move", tMove)
       else:
-        for y in countdown(ad.y + ad.h - 1, ad.y - d):
-          moveMem(addr fbMem[y * fbW + ad.x], addr fbMem[(y + d) * fbW + ad.x], ad.w * 4)
-      profEnd("CPU: move", tMove)
-      let mns = float((getMonoTime() - moveFrom).inNanoseconds) / float(max(1, ad.w * (ad.h - abs(d))))
-      moveNsPx = moveNsPx * 0.9 + mns * 0.1
+        let tMove = profBegin("CPU: move")
+        let moveFrom = getMonoTime()
+        if d > 0:
+          for y in ad.y ..< ad.y + ad.h - d:
+            moveMem(addr fbMem[y * fbW + ad.x], addr fbMem[(y + d) * fbW + ad.x], ad.w * 4)
+        else:
+          for y in countdown(ad.y + ad.h - 1, ad.y - d):
+            moveMem(addr fbMem[y * fbW + ad.x], addr fbMem[(y + d) * fbW + ad.x], ad.w * 4)
+        profEnd("CPU: move", tMove)
+        let mns = float((getMonoTime() - moveFrom).inNanoseconds) / float(max(1, ad.w * (ad.h - abs(d))))
+        moveNsPx = moveNsPx * 0.9 + mns * 0.1
+    if same:
       # (the rows that only moved: not the strip it uncovered, nor the bands at the edges)
       let M = m * s
       let goodY0 = (if d > 0: ad.y else: ad.y - d) + M
@@ -4467,7 +4536,7 @@ proc tileRuns(force: var bool; result: var seq[Rect]) =
     c.b = cast[int32](uint32(h shr 32))
     blurKept.withValue(blurKey(c), k): k.used = frameNo     # (its lens and corners in its key)
   scrollSends.setLen(0)
-  if cpuFrame and not force:
+  if (cpuFrame or scrollMover != nil) and not force:
     let tm = profBegin("CPU: scrolled")
     moveScrolled()
     profEnd("CPU: scrolled", tm)
@@ -4648,13 +4717,19 @@ proc swapFrameState*(s: var FrameState) =
   if not s.fbSurface and s.fb.len > 0: s.fbMem = cast[ptr UncheckedArray[uint32]](addr s.fb[0])
 
 proc framePicture*(): Bitmap =
-  ## The window's pixels as last drawn by the CPU (device pixels,
-  ## 0xFFRRGGBB), for checks and screenshots the app takes of itself; nil
-  ## while the GPU draws or before the first frame.
-  if fbMem == nil or fbW <= 0 or fbH <= 0 or lentGone(): return nil
-  result = newBitmap(fbW, fbH)
-  for i in 0 ..< fbW * fbH: result.px[i] = fbMem[i] or 0xFF000000'u32
-  result.opaque = true
+  ## The window's pixels as last drawn (device pixels, 0xFFRRGGBB), for checks and screenshots
+  ## the app takes of itself; nil before the first frame. (0.99.3) While the GPU draws: the
+  ## frame drawn again by it and read back -- before, nil.
+  if gpuOn:
+    let px = gpuPicture()
+    if px.len == fbW * fbH and px.len > 0:
+      result = newBitmap(fbW, fbH)
+      for i in 0 ..< px.len: result.px[i] = px[i] or 0xFF000000'u32
+      result.opaque = true
+  elif fbMem != nil and fbW > 0 and fbH > 0 and not lentGone():
+    result = newBitmap(fbW, fbH)
+    for i in 0 ..< fbW * fbH: result.px[i] = fbMem[i] or 0xFF000000'u32
+    result.opaque = true
 
 proc readScreenPixel*(x, y: int) =
   ## An eyedropper's color from anywhere in the window: asks for the pixel the
@@ -4692,6 +4767,7 @@ proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver
   ## call -- when the frame is the one already on screen; otherwise only
   ## the tiles that changed are drawn and sent.
+  presentedDraw = drawCount
   if not force and frameHash == shownHash and devW == fbW and devH == fbH and not screenPick.want and
      frameShown == shownBefore:
     return false
@@ -4734,6 +4810,7 @@ proc present*(devW, devH: int; force: bool): bool =
     if gpuLosses < 3:
       inc gpuLosses
       gpuRetryIn = 8
+    else: gpuWhyNot = "its context was lost three times in a row"
   # the window's own pixels when the driver lends them (nothing copied on
   # the way to the screen), else a buffer of our own
   let lent = if unitPx == 1 and surfaceRelays.lockSurface != nil and surfaceWanted and

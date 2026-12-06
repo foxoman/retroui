@@ -1028,6 +1028,8 @@ module retroui/core
   proc focusNext()
   proc frameBottom(): int
   proc frameTime(): float
+  proc frameTree(): lent seq[FrameNode]
+  proc frameTreeSame(): bool
   proc frameWaitMs(): int
   proc framesHeld(): bool
   proc framesShown(): int
@@ -1038,6 +1040,7 @@ module retroui/core
   proc heldFor(): int
   proc helpMode(): bool
   proc helpText(text: string)
+  proc hitOnTop(id: Id; r: Rect)
   proc hover(r: Rect): bool
   proc hovered(r: Rect): bool
   proc iconStyle(): IconStyle
@@ -1047,7 +1050,7 @@ module retroui/core
   proc inColumn(): bool
   proc inWindow(): bool
   proc inputToScreenMs(): tuple[last, lately: float]
-  proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false): Hit
+  proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false): Hit
   proc invalidate()
   proc isCompact(): bool
   proc keepWithNext()
@@ -1089,6 +1092,9 @@ module retroui/core
   proc mouseBack(): bool
   proc mouseForward(): bool
   proc mouseIn(r: Rect): bool
+  proc nodeBegin(kind: NodeKind; id: Id; r: Rect; label = "")
+  proc nodeEnd(h = -1)
+  proc nodeScroll(y: int)
   proc noteFault(where: string; msg: string)
   proc noteLookChanged()
   proc noteMainScroll(area: Rect; was: int; now: int)
@@ -1099,6 +1105,7 @@ module retroui/core
   proc noteWheel(id: Id; sideways = false)
   proc onScreen(r: Rect): bool
   proc openLink(url: string): bool
+  proc overView(key: string; r: Rect)
   proc overlayBars(): bool
   proc panShare(id: uint32; area: Rect; vx: int; hiX: int; vy: int; hiY: int): tuple[dx, dy: int]
   proc peekFaults(): string
@@ -1158,6 +1165,7 @@ module retroui/core
   proc sizeGrip(): Rect
   proc sizesFromEnv(): string
   proc skipDown(px: int)
+  proc slowestNodes(n: int): seq[tuple[name: string, ms: float]]
   proc smallTargets(): seq[Rect]
   proc smallText(k: float): float32
   proc smokeOn(): bool
@@ -1176,6 +1184,7 @@ module retroui/core
   proc takePan(r: Rect; id = Id(0)): int
   proc takePanX(r: Rect; id = Id(0)): int
   proc takePress(): bool
+  proc takePressIn(r: Rect): bool
   proc tapIn(r: Rect): bool
   proc textKeyboard(kind: KeyboardKind; enter = keReturn)
   proc textScale(): int
@@ -1191,6 +1200,8 @@ module retroui/core
   proc underFocus(key: string)
   proc underHasKeys(): string
   proc underView(key: string; r: Rect)
+  proc viewNode(key: string; r: Rect)
+  proc viewsInPicture(): bool
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
   proc wheelLatched(id: Id; sideways = false): bool
@@ -1232,6 +1243,7 @@ module retroui/core
   type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
   type DragInfo fields: active kind items label glyph source files moveFiles
   type DropState enum: dsNone dsOver dsDropped
+  type FrameNode fields: id parent kind layer input whole r clip scroll ms label
   type FrameSite
   type Hit fields: hover down clicked focused
   type IconStyle enum: isAuto isPixel isLine
@@ -1241,6 +1253,7 @@ module retroui/core
   type KeyboardKind enum: kbText kbNumber kbDecimal kbPhone kbEmail kbUrl kbPassword
   type LayoutMark
   type Metrics fields: pad gap ctrlH editH itemH menuH sbW
+  type NodeKind enum: nkControl nkPanel nkRow nkGroup nkBar nkSheet nkDialog nkView
   type SizeClass enum: scCompact scMedium scExpanded
   type Theme fields: window text face light shadow frame select selectText gray field fieldText scroll tip tipText line edge link hover face2 inactiveTitle inactiveTitleText accent accentText good warn bad info goodBack warnBack badBack infoBack
   type UiLook enum: lookClassic lookGlass lookGloss lookHarmony
@@ -1277,6 +1290,7 @@ module retroui/core
   var focusRing
   var frameCause
   var frameEvents
+  var frameTimesOn
   var frostedGlass
   var glassEffect
   var glassSolid
@@ -1288,6 +1302,7 @@ module retroui/core
   var idlePollers
   var inBarNow
   var inputAs
+  var lastPresentMs
   var macTextKeys
   var mainScroll
   var moreContrast
@@ -2300,6 +2315,7 @@ module retroui/gfx
   proc beginRecording(): RecordMark
   proc beginTextStyle(st: TextStyle)
   proc bitmapBytes(b: Bitmap): int
+  proc blurCostly(r: Rect): bool
   proc box(r: Rect; c: Color; t = 1)
   proc changed(b: Bitmap)
   proc changed(b: Bitmap; r: Rect)
@@ -2328,7 +2344,7 @@ module retroui/gfx
   proc fill(r: Rect; c: Color)
   proc fill(x: int; y: int; w: int; h: int; c: Color)
   proc fillContours(contours: openArray[seq[(float, float)]]; c: Color; ox = 0.0; oy = 0.0; k = 1.0)
-  proc flatUnder(r: Rect; c: var Color; before = -1): bool
+  proc flatUnder(r: Rect; c: var Color; before = -1; holes = false): bool
   proc framePicture(): Bitmap
   proc glyphIcon(glyph: string; tint: Color; size = 16): Icon
   proc gpuBeginOffscreen(): GLint
@@ -2348,7 +2364,7 @@ module retroui/gfx
   proc gpuMode(): GpuMode
   proc gpuShaders(): string
   proc gpuShowTexture(key: uint64; tex: GLuint; w: int; h: int)
-  proc gpuSnapshot(): seq[uint32]
+  proc gpuSnapshot(alpha = false): seq[uint32]
   proc gpuStampDabs(pre: openArray[uint32]; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; erase = false): seq[uint32]
   proc gpuWarpMesh(px: openArray[uint32]; w: int; h: int; dx: openArray[float32]; dy: openArray[float32]; meshW: int; meshH: int; step: float; ox = 0.0; oy = 0.0; scale = 1.0; extend = true): seq[uint32]
   proc gradientFill(r: Rect; top: Color; bottom: Color; radius = 0.0; smooth = smoothCorners)
@@ -2356,6 +2372,7 @@ module retroui/gfx
   proc hdText(): bool
   proc hline(x: int; y: int; w: int; c: Color)
   proc hole(r: Rect)
+  proc holeAtEnd(l: int; r: Rect)
   proc image(x: int; y: int; ic: Icon; mag = 1)
   proc inkReach(s: string; bold = false): tuple[above, below: int]
   proc inkReach(s: string; st: TextStyle): tuple[above, below: int]
@@ -2371,7 +2388,7 @@ module retroui/gfx
   proc lineMeter(st: TextStyle): LineMeter
   proc marchingAnts(area: Rect; segs: openArray[array[4, int32]]; phase: int)
   proc newBitmap(w: int; h: int; fill = 0'u32): Bitmap
-  proc noteScrolled(area: Rect; offset: int; mark: int; flat: bool)
+  proc noteScrolled(area: Rect; offset: int; mark: int; flat: bool; viewClip = Rect())
   proc noteState(v: uint64)
   proc onScreenRect(r: Rect): Rect
   proc overlayNow(r: Rect; body: proc ())
@@ -2469,11 +2486,14 @@ module retroui/gfx
   var FontAscent
   var FontH
   var appStarted
+  var cheapGlass
+  var cheapGlassAuto
   var defaultUiFont
   var framePresenter
   var frameShown
   var glyphCacheBudget
   var gpuGuardPath
+  var gpuReadBacks
   var gpuRendererRelays
   var gpuTextureBudget
   var headlessFrames
@@ -3114,10 +3134,12 @@ module retroui/inks
 
 module retroui/inspect
   proc findNode(tree: openArray[AccessNode]; name: string; roles: set[AccessRole] = {}; nth = 0): int
+  proc frameTimesShown(): bool
   proc inspectorShown(): bool
   proc nodeAt(tree: openArray[AccessNode]; x: int; y: int): int
   proc nodeLine(n: AccessNode): string
   proc nodeRect(n: AccessNode): Rect
+  proc showFrameTimes(on = true)
   proc showInspector(on = true)
   proc stateNames(s: set[AccessState]): string
 
@@ -8035,6 +8057,16 @@ module retroui/uirelays/drivers/ftfonts
   proc ftRenderText(f: Font; text: string; fg: Color; pixels: var seq[uint32]): TextExtent
   var ftTarget
 
+module retroui/uirelays/drivers/gpuread
+  proc gpuReadAge(): int
+  proc gpuReadInto(px: ptr UncheckedArray[uint32]; stride: int; rects: openArray[Rect]): lent seq[Rect]
+  proc gpuReadOn(): bool
+  proc gpuReadProc(name: cstring): pointer
+  proc gpuReadReady(w: int; h: int): bool
+  proc gpuReadSize(): tuple[w, h: int]
+  proc gpuReadStart(w: int; h: int): bool
+  proc gpuReadStop()
+
 module retroui/uirelays/drivers/keysyms
   proc keyOfSym(ks: uint): KeyCode
   proc symText(ks: uint): string
@@ -8165,8 +8197,9 @@ module retroui/uirelays/eglload
   proc contextCurrentHere(): bool
   proc glProc(e: Egl; name: cstring): pointer
   proc lastError(e: Egl): int
+  proc makeCurrentHere(e: Egl): bool
   proc openAngle(e: var Egl; eglFiles: openArray[string]; glesFiles: openArray[string]; backend: EGLint; nativeDisplay: pointer; window: pointer): bool
-  proc openOffscreen(e: var Egl; w: int; h: int; version = 2): bool
+  proc openOffscreen(e: var Egl; w: int; h: int; version = 2; alpha = false): bool
   proc openOnWindow(e: var Egl; xDisplay: pointer; xWindow: uint; visual: int): bool
   proc surfaceHeight(e: Egl): int
   proc swap(e: Egl): bool

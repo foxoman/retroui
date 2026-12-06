@@ -635,7 +635,7 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
   let divX = area.x + indent + nameW
   let divR = rect(divX - 3, area.y, 6, area.h)
   if canInput() and mouseIn(divR): ui.cursor = curSizeWE
-  if canInput() and hover(divR) and takePress():
+  if canInput() and takePressIn(divR):
     ui.active = id + 7
     ui.dragsActive = true
   if ui.active == id + 7 and ui.mouseDown:
@@ -1041,7 +1041,7 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
   for ci in 0 ..< cols.len:
     let edge = rect(x + widths[ci] - 3, area.y, 6, hdrH)
     if canInput() and mouseIn(edge): ui.cursor = curSizeWE
-    if canInput() and hover(edge) and takePress():
+    if canInput() and takePressIn(edge):
       ui.active = id + 40 + uint32(ci)
       ui.dragsActive = true
       st.aux = ui.mx - (x + widths[ci])

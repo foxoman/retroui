@@ -1107,7 +1107,7 @@ proc mailList() =
       for k in 0 .. 2:
         hits[k] = interact(idOf("hover" & $i & ":" & $k), hr[k], focusable = false)
         if mouseIn(hr[k]): usedHover = true
-    let rhit = interact(idOf("row" & $i & ":" & c.key), rr, focusable = false)
+    let rhit = interact(idOf("row" & $i & ":" & c.key), rr, focusable = false, whole = true)
     if ui.pressed and mouseIn(rr) and canInput() and not fingers() and not usedHover:
       dragRow = i
       dragX0 = ui.mx

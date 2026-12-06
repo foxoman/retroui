@@ -670,7 +670,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
   # the line between the names and the time line: drag it
   let divR = rect(r.x + lw - 3, r.y, 7, r.h - (if hBar: SbW else: 0))
   if canInput() and mouseIn(divR) and ganttDrag.id != id: ui.cursor = curSizeWE
-  if canInput() and hover(divR) and takePress():
+  if canInput() and takePressIn(divR):
     ui.active = id + 7
     ui.dragsActive = true
   if ui.active == id + 7 and ui.mouseDown:

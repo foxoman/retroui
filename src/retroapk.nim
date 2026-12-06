@@ -88,6 +88,8 @@ Options:
                      (androidx.media3:media3-exoplayer:1.4.1; repeatable) and
                      what it needs, each at the newest version asked for,
                      fetched into a cache and put in as --aar (or a .jar)
+  --maven-repo:R     one more repository for --maven, asked first: a URL, or
+                     a folder laid out as a Maven repository (repeatable)
   --shrink           the libraries' classes through R8: what nothing uses left
                      out (their own rules, the manifest's classes; nothing
                      renamed); name what your Java uses with --keep-rules
@@ -1920,14 +1922,27 @@ proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: in
 # services) and Maven Central, with what each needs -- the POMs read, a library asked for in two
 # versions taken at the newer, as Gradle does --, kept in a cache folder; each is then an --aar
 # (or a plain .jar, whose classes go in as dex). $RETRO_MAVEN_REPOS: other repositories instead
-# (space separated; file:// ones too).
+# (space separated; file:// ones too). --maven-repo:URL or a folder (0.99.3, repeatable): one
+# more, asked first -- a company's, a folder of what the others lack (kotlin-stdlib, a library
+# not published).
 
 type MavenId = tuple[group, artifact, version: string]
 
+var mavenRepoArgs: seq[string]
+  ## (--maven-repo: repositories asked before the others)
+
 proc mavenRepos(): seq[string] =
+  for r in mavenRepoArgs:
+    let t = r.strip(chars = {'/'}, leading = false)
+    # (a folder: its absolute path -- found again whatever the current folder is)
+    result.add(if t.startsWith("http://") or t.startsWith("https://") or t.startsWith("file://"): t
+               else: absolutePath(expandTilde(t)))
   let e = getEnv("RETRO_MAVEN_REPOS")
-  if e.len > 0: return strutils.splitWhitespace(e).mapIt(it.strip(chars = {'/'}, leading = false))
-  @["https://dl.google.com/android/maven2", "https://repo1.maven.org/maven2"]
+  if e.len > 0:
+    result.add strutils.splitWhitespace(e).mapIt(it.strip(chars = {'/'}, leading = false))
+  else:
+    result.add "https://dl.google.com/android/maven2"
+    result.add "https://repo1.maven.org/maven2"
 
 proc mavenCache(): string =
   let e = getEnv("RETRO_MAVEN_CACHE")
@@ -1936,8 +1951,11 @@ proc mavenCache(): string =
 proc fetchQuiet(url, file: string): bool =
   ## (a file of a repository into the cache; false when it is not there)
   createDir(file.parentDir)
-  if url.startsWith("file://"):
-    try: copyFile(url[7 .. ^1], file); return true
+  if url.startsWith("file://") or not (url.startsWith("http://") or url.startsWith("https://")):
+    # (a repository in a folder: its file copied, when it has it)
+    let path = if url.startsWith("file://"): url[7 .. ^1] else: url
+    if not fileExists(path): return false
+    try: copyFile(path, file); return true
     except OSError: return false
   let tmp = file & ".part"
   let cmd = if findExe("curl").len > 0: quoteShellCommand(["curl", "-fsSL", "--retry", "2", "-o", tmp, url])
@@ -2241,6 +2259,7 @@ proc main() =
       of "java": javaDirs.add val
       of "aar": aarPaths.add val
       of "maven": mavenIds.add val
+      of "mavenrepo": mavenRepoArgs.add val
       of "shrink": shrink = true
       of "keeprules": keepRules.add val
       of "placeholder":

@@ -769,7 +769,7 @@ proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label =
   let mid = if gloss: rect(r.x, r.y, r.w - 2 * bw, r.h) else: rect(minus.x + minus.w, r.y, r.w - 2 * bw, r.h)
   let hm = interact(id + 1, minus, focusable = false, enabled = enabled and v > lo)
   let hp = interact(id + 2, plus, focusable = false, enabled = enabled and v < hi)
-  let hit = interact(id, r, enabled = enabled)
+  let hit = interact(id, r, enabled = enabled, whole = true)
   var st = state(id)
   var nv = v
   if enabled:
@@ -1197,7 +1197,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
       if tapCloses: open = false
     elif kind == skBottom:
       let grab = rect(r.x, r.y, r.w, max(handleH + titleH, dp(12)))
-      if hover(grab) and takePress():
+      if takePressIn(grab):
         ui.active = id
         ui.dragsActive = true
         st.anchor = ui.my - st.scrollY
@@ -1276,6 +1276,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   state(id) = st
   sheets.add (id, was, r)
   pushClip(inset(r, edge))
+  nodeBegin(nkSheet, id, r, title)
   if kind == skSide and modernGlass():
     # (in the card, below its rounded top)
     let g = sideGlass(r)
@@ -1293,6 +1294,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
 proc endSheet() =
   let s = sheets.pop()
   let used = popFrame()
+  nodeEnd()
   popClip()
   if accessOn: accessEnd()
   var st = state(s.id)
@@ -2152,7 +2154,7 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
   if accessory == taInfo and not editing:
     ih = interact(id + 1, ir, focusable = false, enabled = enabled)
     if ih.clicked: result.info = true
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, whole = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:
@@ -2330,7 +2332,7 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
   let d = if fingers(): dp(24) else: max(dp(18), FontH + dp(2))
   let cr = rect(r.x + pad, r.y + (r.h - d) div 2, d, d)
   let ch = interact(id + 1, inset(cr, -dp(8)), focusable = false, enabled = enabled)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, whole = true)
   if enabled:
     if hit.focused and canInput():
       ui.takesEnter = true
@@ -4337,11 +4339,6 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
     if mh.clicked:
       if confirming: rowDeleting.gid = Id(0)
       else: rowDeleting = (gid, index, ui.frameNo)
-  if confirming:
-    dh = interact(id + 2, p.del, focusable = false)
-    if dh.clicked:
-      rowDeleting.gid = Id(0)
-      result = RowEdit(kind: reDelete, index: index, to: index)
   if movable and not dragging:
     gh = interact(id + 3, p.grip, focusable = false)
     if gh.down and ui.mouseDown and ui.active == id + 3:
@@ -4349,7 +4346,13 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
                  glyph, tint, picture, deletable, movable, false, ui.now, count)
       rowDeleting.gid = Id(0)
       ui.redraw = true
-  var hit = interact(id, r)
+  if confirming:
+    # (after the grip: the Delete that came at the row's end is on top of it, 0.99.3)
+    dh = interact(id + 2, p.del, focusable = false)
+    if dh.clicked:
+      rowDeleting.gid = Id(0)
+      result = RowEdit(kind: reDelete, index: index, to: index)
+  var hit = interact(id, r, whole = true)
   if movable and not dragging and count > 1:
     # (a way to move it without dragging -- a right click, a long press, the menu key: up, down,
     # to the top, to the foot, 0.94)
