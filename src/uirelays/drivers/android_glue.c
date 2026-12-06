@@ -627,6 +627,16 @@ int uirelays_access_take(int *action, unsigned int *id, double *num, char **text
   return 1;
 }
 
+void uirelays_wake(void);
+
+/* RetroActivity.nativeWake, from any thread (0.99.4): the loop woken -- a notification's
+ * button pressed with the app where it is, taken in its next frame */
+static void JNICALL nativeWake(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  uirelays_wake();
+}
+
 static void registerNatives(JNIEnv *env, jobject activity) {
   jclass cls = (*env)->GetObjectClass(env, activity);
   if (!cls) return;
@@ -647,6 +657,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { "nativeTouch", "(III)V", (void *)nativeTouch },
   };
   if ((*env)->RegisterNatives(env, cls, mt, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  JNINativeMethod mk[] = {
+    { "nativeWake", "()V", (void *)nativeWake },
+  };
+  if ((*env)->RegisterNatives(env, cls, mk, 1) != 0) jniFailed(env);  /* (an activity without it) */
   JNINativeMethod mi[] = {
     { "nativeCompose", "(Ljava/lang/String;I)V", (void *)nativeCompose },
     { "nativeKey", "(IZ)V", (void *)nativeKey },
@@ -1341,6 +1355,14 @@ static int glLoad(void) {
 #undef SYM
   gl.gles = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
   return 1;
+}
+
+/* (0.99.4) Drawn by a GPU's API that shows frames itself (Vulkan): its rows under the bars, and
+   the colors it read there from a frame it showed (0xRRGGBB each) -- as `syncSystemBarsGl`. */
+void uirelays_bar_rows(int h, int *yt, int *yb) { barRows(h, yt, yb); }
+void uirelays_system_bars(uint32_t top, uint32_t bottom) {
+  if (g.stopped || !g.env || !g.barsMethod) return;
+  reportSystemBars(top, bottom);
 }
 
 /* Drawn with the GPU: the colors read from the frame about to be shown (the CPU's picture is not
