@@ -11,7 +11,10 @@ nim c -r -d:release examples/NAME.nim
 
 Most have a `nimble` task too (`nimble photo`, `nimble board`...), and the
 apps build for Android with `retroapk examples/NAME.nim` (or `nimble
-appapk` with `RETRO_APP=NAME`). Read them in this order to learn the kit:
+appapk` with `RETRO_APP=NAME`). To change one and see it as you save,
+`retrokit run --watch examples/NAME.nim` builds and starts it again where
+it was; on Linux `retrokit run --hot examples/NAME.nim` (0.99.8) loads the
+change into the window that is open. Read them in this order to learn the kit:
 hello, notepad, ledger, charts, invoice, then the apps.
 
 | Example | What it is |

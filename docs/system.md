@@ -63,7 +63,7 @@ what it needs (see "What the app declares").
 | Call | Linux, BSD | Windows | macOS | Android app | iOS | Web page |
 |---|---|---|---|---|---|---|
 | `notify`, `clearNotification` | ✓ D-Bus (GNOME, KDE, dunst...) | ✓ a toast | ✓ Notification Center | ✓ *permission* | ✓ *asks* | ✓ *asks* |
-| a notification's buttons (`notificationActions`) | – | – | – | ✓ | – | – |
+| a notification's buttons (`notificationActions`) | ✓ D-Bus, while the app runs (0.99.8) | – | – | ✓ | – | – |
 | `homeWidget` | – | – | – | ✓ *`--widget`* | – | – |
 | `installApk` | – | – | – | ✓ *permission* | – | – |
 | `setBadge` | ✓ the dock (KDE, Dash to Dock, Plank) | – | ✓ the Dock | ✓ launchers | ✓ the icon | ✓ installed app |
@@ -179,8 +179,9 @@ setBadge(unread)                    # the count on the app's icon
 `tag` replaces the notification shown before with the same tag. With
 `retroui/bgcheck` an Android app notifies while it is closed.
 
-Buttons on it (Android: at most three; elsewhere the notification
-without them):
+Buttons on it (at most three; Android, and Linux and the BSDs while the app
+runs -- 0.99.8, the app's own D-Bus connection, its wait woken for a press;
+elsewhere the notification without them):
 
 ```nim
 discard notify("New mail", "3 new messages", tag = "inbox", actions = ["Mark as read"])

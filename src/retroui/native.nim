@@ -1011,6 +1011,11 @@ proc prefsOfGnome*(o: string): SystemPrefs =
   if l.len >= 3: result.highContrast = l[2].strip == "true"
   if l.len >= 4: result.textScale = clamp(result.textScale * desktopFontScale(fontSizeOf(l[3])), 0.5, 3.0)
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc SystemParametersInfoW(action, uParam: uint32; pv: pointer; winIni: uint32): int32
+    {.stdcall, winapi: "user32", importc.}
+
 proc askedPrefs(): SystemPrefs =
   when defined(wasm):
     let a = systemCall("prefs", "").split(' ')
@@ -1028,8 +1033,6 @@ proc askedPrefs(): SystemPrefs =
         type HighContrast = object
           size, flags: uint32
           scheme: pointer
-        proc SystemParametersInfoW(action, uParam: uint32; pv: pointer; winIni: uint32): int32
-          {.stdcall, winapi: "user32", importc.}
         var anim: int32 = 1
         if SystemParametersInfoW(0x1042, 0, addr anim, 0) != 0: p.reduceMotion = anim == 0
         var tr: uint32

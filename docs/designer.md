@@ -194,7 +194,8 @@ open the menus, switch the tabs -- and the Look list tries it on a touch
 screen, dark, or right to left. Its code does not run: the preview is of
 the window, not of the app (run the app with `retrokit run --watch app.nim`
 beside the designer to see both: each save the designer makes builds it
-again, what `keep` names as it was). Esc or F5 ends it.
+again, what `keep` names as it was; on Linux `retrokit run --hot app.nim`
+loads the change into the same window, 0.99.8). Esc or F5 ends it.
 
 ![The preview of Ledger, dark, its View menu open](designer/preview.png)
 

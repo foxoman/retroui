@@ -16,6 +16,8 @@
 ##                     scrolls, fields and focus, what `keep` names
 ##                     (retroui/keep) --, and started again when a file it
 ##                     reads changes (a picture, a list); --live is both
+##       --hot         as --watch, the window kept: the app's own code loaded
+##                     again into it between two frames (Linux, the BSDs)
 ##       --android     as an APK on the phone adb sees: installed, started,
 ##                     its log followed (with --watch: again on every save)
 ##       other options go to the Nim compiler
@@ -55,6 +57,7 @@ when not defined(windows):
   import std/dynlib
 import retroweb, retrostore
 import retroui/[buildjobs, symbolize, driveclient, uistrings, mcpserver]
+when defined(linux) or defined(bsd): import retroui/hotbuild   # (--hot: 0.99.8)
 import std/[json, base64]
 
 const usage = """
@@ -91,6 +94,12 @@ retrokit -- start, check and build Retro Nim UI apps
                       Nim's incremental compiler (a change in seconds;
                       RETRO_IC=0: as before)
         --live        --window and --watch together
+        --hot         as --watch, but the window stays: the app's own code
+                      built into a library on every save and loaded between
+                      two frames -- the window where and as it is, all the
+                      kit holds kept; started again when the kit's code
+                      changed or the library does not load (Linux, the
+                      BSDs; elsewhere as --watch)
         --web         as a web page, served on localhost and opened in the
                       browser (with --watch: built again on every save, the
                       page reloading itself)
@@ -618,6 +627,7 @@ proc fastBuild(app: string; extra: openArray[string]): int =
 # next save.
 
 var watching = false
+var hotWanted = false   # (0.99.8: --hot)
 
 const AssetExts = [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".json", ".txt", ".md", ".csv",
                   ".nif", ".ttf", ".otf", ".wav", ".ogg", ".mp3", ".html", ".css", ".js", ".m3u", ".m3u8"]
@@ -735,6 +745,77 @@ proc watchRun(app: string; extra: seq[string]): int =
       assetStamp = sourcesStamp(dir, assets = true)
       echo "retrokit: a file it reads changed: started again"
       start(current)
+
+# ---- run --hot: the app's own code loaded again into the running window (0.99.8) ----------------
+
+when defined(linux) or defined(bsd):
+  proc hotRun(app: string; extra: seq[string]): int =
+    ## As `watchRun`, the window kept: the app built for hot reload (retroui/hotbuild); on a save
+    ## built again, its own modules a library the window loads between two frames; the kit's code
+    ## changed, or a library the window did not load: started again, as --watch does.
+    let name = app.splitFile.name
+    let dir = app.absolutePath.parentDir
+    let work = getTempDir() / "retrokit-hot-" & name & "-" & $getCurrentProcessId()
+    createDir(work)
+    putEnv("RETRO_WINDOW_STATE", work / "window")
+    putEnv("RETRO_KEEP_STATE", work / "state.json")
+    putEnv("RETRO_HOT_DIR", work)
+    var running: Process = nil
+    var n = 0
+    proc start(exe: string) =
+      let p = startProcess(exe, workingDir = getCurrentDir(), options = {poParentStreams})
+      sleep(700)
+      if running != nil:
+        running.terminate()
+        if running.waitForExit(2000) == -1 or running.running: running.kill()
+        running.close()
+      running = p
+    proc build(into: string): bool =
+      let t0 = epochTime()
+      let (ok, log) = hotBuild(app, work, into, extra)
+      if not ok:
+        stdout.write log
+        return false
+      echo "retrokit: built in ", formatFloat(epochTime() - t0, ffDecimal, 1), " s"
+      true
+    var exe = work / name
+    if build(exe): start(exe)
+    echo "retrokit: watching ", dir, " -- save to see the change in the same window; close it or Ctrl+C to stop"
+    var stamp = sourcesStamp(dir)
+    while true:
+      sleep(300)
+      if running != nil and not running.running:
+        let code = running.peekExitCode
+        running.close()
+        running = nil
+        if code == 0:
+          removeDir(work)
+          return 0
+        echo "retrokit: the app ended (", code, "); save a fix to start it again"
+      let now = sourcesStamp(dir)
+      if now == stamp: continue
+      sleep(150)
+      stamp = sourcesStamp(dir)
+      inc n
+      let t0 = getTime()
+      let next = work / (name & "-" & $n)
+      if not build(next):
+        if running != nil: echo "retrokit: the window keeps the code before; fix it and save"
+        continue
+      if running != nil:
+        let lib = hotLib(app, work, n, t0)
+        if lib.why.len == 0:
+          hotSignal(work, lib.lib, lib.inits)
+          let said = hotWait(lib.lib)
+          if said.loaded:
+            echo "retrokit: loaded into the window"
+            exe = next
+            continue
+          echo "retrokit: not loaded (", (if said.why.len > 0: said.why else: "the window did not answer"),
+               "): started again"
+        else: echo "retrokit: ", lib.why, ": started again"
+      exe = next
+      start(exe)
 
 # ---- run --android: built as an APK, put on the phone, started, its log followed ---------------
 
@@ -1366,6 +1447,9 @@ proc runOptions(args: openArray[string]): seq[string] =
         quit "retrokit: --controls wants touch, desktop or auto"
       putEnv("RETRO_CONTROLS", value)
     of "watch": watching = true
+    of "hot":
+      watching = true
+      hotWanted = true
     of "live":
       putEnv("RETRO_WINDOW", "1")
       watching = true
@@ -1471,6 +1555,8 @@ proc main() =
     if app.len == 0: quit usage
     if not fileExists(app[0]): quit "retrokit: no file " & app[0]
     if "--android" in args: quit androidRun(app[0], rest.filterIt(it != app[0]), watching)
+    when defined(linux) or defined(bsd):
+      if hotWanted: quit hotRun(app[0], rest.filterIt(it != app[0]))
     if watching: quit watchRun(app[0], rest.filterIt(it != app[0]))
     quit build(app[0], rest.filterIt(it != app[0]), true)
   of "small":

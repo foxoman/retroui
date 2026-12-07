@@ -2900,6 +2900,21 @@ module retroui/hijri
   proc hijriMonthName(month: int; arabic = true): string
   proc toHijri(year: int; month: int; day: int): tuple[year, month, day: int]
 
+module retroui/hotbuild
+  proc hotBuild(app: string; work: string; exe: string; extra: openArray[string] = []): tuple[ok: bool, log: string]
+  proc hotFlags(work: string): seq[string]
+  proc hotLib(app: string; work: string; n: int; builtAt: Time): tuple[lib: string, inits: seq[string], why: string]
+  proc hotSignal(work: string; lib: string; inits: openArray[string])
+  proc hotWait(lib: string; timeoutMs = 5000): tuple[loaded: bool, why: string]
+
+module retroui/hotreload
+  proc hotFrame(own: HotView)
+  proc hotLoading(): bool
+  proc hotStop()
+  type HotView
+  var hotError
+  var hotLoads
+
 module retroui/htmlcss
   const AutoLen
   const NoneLen

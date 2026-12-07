@@ -6,7 +6,9 @@
 ## - **Linux, BSD:** the desktop's notification service (D-Bus
 ##   org.freedesktop.Notifications: GNOME, KDE, Xfce, dunst, mako...)
 ##   through `gdbus`, or `notify-send` where only that is there. A `tag`
-##   replaces the notification shown before with the same tag.
+##   replaces the notification shown before with the same tag. Buttons
+##   (0.99.8: `actions`) through the app's own D-Bus connection, the one
+##   pressed in `notificationActions`.
 ## - **Termux:** the phone's own notifications through Termux:API
 ##   (`pkg install termux-api` and the Termux:API app).
 ## - **Windows:** a balloon of the app's icon in the notification area

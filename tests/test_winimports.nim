@@ -44,6 +44,28 @@ for f in sources:
 check bad.len == 0, "no Windows DLL with an import library looked up by name (`dynlib`; " &
                     "`winapi` for it)" & (if bad.len > 0: ":\n" & bad.join("\n") else: "")
 
+# (0.99.8: a `winapi` function declared inside a proc -- the first of its DLL there links the DLL's
+# import library with a `passL` there, which Nim 2.6 takes only at a module's level)
+var inProc: seq[string]
+for f in sources:
+  if not f.endsWith(".nim") or f.endsWith("winimport.nim"): continue
+  let lines = readFile(f).splitLines
+  for i, line in lines:
+    if "winapi: \"" notin line or line.len == 0 or line[0] != ' ': continue
+    var j = i - 1
+    while j >= 0 and (lines[j].strip.len == 0 or lines[j][0] in {' ', '#'}): dec j
+    if j < 0: continue
+    let top = lines[j]
+    if not (top.startsWith("proc ") or top.startsWith("func ") or top.startsWith("method ") or
+            top.startsWith("iterator ") or top.startsWith("template ")): continue
+    var body = false                         # (a header on several lines is not a body)
+    for k in j ..< i:
+      let code = lines[k].split('#')[0].strip
+      if code.endsWith("="): body = true
+    if body: inProc.add f.relativePath(root) & "(" & $(i + 1) & "): " & line.strip
+check inProc.len == 0, "no `winapi` function declared inside a proc (Nim 2.6: `passL` at a " &
+                       "module's level)" & (if inProc.len > 0: ":\n" & inProc.join("\n") else: "")
+
 # ---- an app's C for Windows -----------------------------------------------------------------------
 
 proc cFor(name, flags: string; app = "hello"): string =

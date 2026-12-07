@@ -12,8 +12,8 @@
 # (OUT/lib/<abi>/libffmpegJNI.so goes in beside the app's own library).
 set -e
 NDK=${NDK:?the Android NDK}
-FF=${FF:?FFmpeg's source}
-JNI=${JNI:-${MEDIA:?Media3's source}/libraries/decoder_ffmpeg/src/main/jni}
+FF=${FF:?the FFmpeg source}
+JNI=${JNI:-${MEDIA:?the Media3 source}/libraries/decoder_ffmpeg/src/main/jni}
 OUT=${OUT:-$PWD/ffout}
 TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 API=24

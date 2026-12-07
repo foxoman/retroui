@@ -1,7 +1,7 @@
 #!/bin/sh
 # The kit as a web page in a real browser: tests/web/webcheck.nim built with
 # retroweb (clang and wasm-ld, no Emscripten), served on localhost, driven
-# by headless Chromium (Playwright: npm install playwright; npx playwright
+# by headless Chromium (Playwright: npm install playwright@1.63.0; npx playwright
 # install chromium). At 100 % and at 200 % (a dense screen); then built
 # with threads (`--threads`: the page loaded once more through its service
 # worker to be kept apart from other sites, its drawing on every core),

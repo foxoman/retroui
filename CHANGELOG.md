@@ -1,5 +1,81 @@
 # Changes
 
+## 0.99.8
+
+Every CI failure found and mended, a canvas and an avatar that allocate (next to) nothing a frame,
+and what 0.99.7 left: a notification's buttons on Linux, hot reload in the running window, iced
+and Slint beside the kit.
+
+- **macOS and iOS build again**: the Metal backend named a function of its own `pipe`, which
+  `unistd.h` has too -- every Apple build had failed since 0.99.5 (CI's, the systems', the
+  releases'). Renamed; every app of the release and the GPU tests checked here against a macOS SDK
+  (clang, `-fsyntax-only`: what Nim makes of them, the kit's Objective-C with it).
+- **Vulkan's swapchain**: the semaphore a frame's drawing signals for its present was the frame
+  slot's -- two for three images --, signalled again while a present still held it (the
+  validation layer of Ubuntu 26.04's runners says so: Mali and Adreno may stall or tear on it).
+  One a swapchain image now, chosen by the image acquired; `test_vkwindow` and every Vulkan test
+  run clean under that layer here.
+- **test_vkpixels as CI runs it**: with `RETRO_TEST_GPU_API=vulkan` the harness gave it the
+  backend's own image, not the driver's buffer it checks -- it undoes that now.
+- **retro_exoplayer's FFmpeg script**: the apostrophe in `${FF:?FFmpeg's source}` began a quote
+  that ran to the next line -- `FF` came out as the decoder's folder and the build stopped
+  (since 0.99.4; 0.99.7's stream check was its first run in CI). Built here for x86_64 with the
+  NDK: `libffmpegJNI.so`, 16 KB pages, `JNI_OnLoad`.
+- **Nim 2.6 on Windows**: a `winapi` function declared inside a proc links its DLL's import
+  library with a `passL` there, which Nim's next version takes only at a module's level (the
+  uirelays branch's CI, on Nim's devel, stopped at `DwmFlush`). Every one is at a module's level
+  now; tests/test_winimports.nim finds a new one inside a proc.
+- **The web tests on Chromium 159**: its SwiftShader lost WebGPU's instance under a `mapAsync`
+  (the page's and the test's); Playwright, and with it Chromium, is held at 1.63.0 (Chromium 158)
+  in the workflows -- every check of `tests/web/run.sh` passes on it here. Raised by hand.
+- **Canvas2D and Lottie allocate a tenth** (12 animations each drawn anew: 2,400 allocations a
+  frame before, 272 now): a path's subpath was copied each time its end was read; each subpath
+  made its list of points anew, each fill copied the path and its polygons -- their lists kept
+  from frame to frame now; a gradient's stop of a kit `Color` became a text to be parsed again.
+  tests/test_noalloc.nim holds it under 400.
+- **An avatar allocates nothing**: its initials and its id were made as new text each frame (the
+  list of 5,000 messages: 77 allocations a frame, 0 now).
+- **Notifications' buttons on Linux and the BSDs**: `notify(..., actions = [...], tag = ...)`
+  shows them through the app's own D-Bus connection (`uirelays/dbus`), and the one pressed comes
+  in `notificationActions` with its tag -- the app woken for it (an idle poller, there only while
+  such a notification is shown). tests/test_notifyactions.nim: a private bus, a stand-in for the
+  desktop's notification service.
+- **Hot reload in the running window** (`retrokit run --hot`, Linux and the BSDs;
+  `retroui/hotreload`, `retroui/hotbuild`): the app built so that its own modules can be built
+  again into a library, which the window loads between two frames -- the window where and as it
+  was, all the kit holds kept (scrolls, what was typed, the focus, the pictures, the GPU's
+  textures); the app's own variables start again as its new code makes them (`keep` as with
+  `--live`). A change the library cannot carry -- the kit's own code -- or one that does not load
+  starts the app again, as `--watch` does. tests/test_hotreload.nim: the same process, the kit's
+  frames counted on.
+- **Beside other kits** (docs/benchmarks.md): iced (0.14, wgpu and tiny-skia) and Slint (1.18,
+  OpenGL and its software renderer) beside egui, silky and the kit, at one sitting
+  (tools/compare/iced-list, tools/compare/slint-list).
+- **Fixes**: This Device (the About box, Copy Info) named a Linux by its distribution alone
+  ("Ubuntu 24.04.1 LTS"): "Linux (Ubuntu 24.04.1 LTS)" now, as test_desktop wants it.
+  test_mediapieces read the screen on the frame a picture was first drawn, before the thread that
+  puts a frame there was done with it (0.99.7 takes a decoded picture in as a frame begins).
+
+Not in 0.99.8: Android's video buffers taken into Vulkan (`videoSurface` still makes the renderer
+draw with OpenGL while it shows a video; a player's own view over or under the app keeps Vulkan);
+the frame handed to the Wayland compositor as a dmabuf; notifications' buttons on Windows (a
+toast's, through WinRT); hot reload on Windows and macOS (`--hot` is `--watch` there). Each needs a
+device or a system this machine has not to be written against, and a stable release takes none
+untried.
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| `notify`'s `actions` shown on Android alone | on Linux and the BSDs too, `notificationActions` hears them | buttons where the desktop has them |
+| (new) | `retrokit run --hot`; `retroui/hotreload` (`hotFrame`, `hotLoading`, `hotLoads`, `hotError`), `retroui/hotbuild` (`hotFlags`, `hotBuild`, `hotLib`, `hotSignal`, `hotWait`) | the window kept as the code changes |
+
+Run here: the Metal and Cocoa code against macOS 14.5's SDK (every release app), the Vulkan tests
+under Ubuntu 26.04's validation layer (1.4.341) on lavapipe, the Wayland and screen-driver Vulkan
+check on weston, the web tests in Chromium 158, the FFmpeg script with NDK r27c, the Windows
+imports with MinGW, the notification buttons on a private bus, the hot reload on Xvfb. Not run:
+Metal on a Mac, the iOS build (no iOS SDK here), the player on a device.
+
 ## 0.99.7
 
 What Ramsa TV, an IPTV player of 86 000 channels, found on a HUAWEI tablet (Maleoon 920, Android

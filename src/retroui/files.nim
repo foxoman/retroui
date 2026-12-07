@@ -871,11 +871,14 @@ proc validName*(name: string): string =
        (stem.len == 4 and stem[0 .. 2] in ["COM", "LPT"] and stem[3] in {'1' .. '9'}):
       return "That name is reserved."
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc getDiskFreeSpaceExW(dir: WideCString; avail, total, free: ptr int64): int32
+    {.stdcall, winapi: "kernel32", importc: "GetDiskFreeSpaceExW".}
+
 proc diskSpace*(path: string): tuple[free, total: int64] =
   ## Free and total bytes of the disk that holds `path` (0, 0 if unknown).
   when defined(windows):
-    proc getDiskFreeSpaceExW(dir: WideCString; avail, total, free: ptr int64): int32
-      {.stdcall, winapi: "kernel32", importc: "GetDiskFreeSpaceExW".}
     var a, t, f: int64
     if getDiskFreeSpaceExW(newWideCString(path), addr a, addr t, addr f) != 0:
       result = (a, t)
@@ -975,6 +978,11 @@ proc decodePath(p: string): string =
       result.add p[i]
       inc i
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc shFileOperationW(op: pointer): int32
+    {.stdcall, winapi: "shell32", importc: "SHFileOperationW".}
+
 proc moveToTrash*(path: string): string =
   ## Moves `path` (a file or a folder) to the trash; returns the error, or
   ## "" (`trashItems` lists it, `restore` brings it back).
@@ -987,8 +995,6 @@ proc moveToTrash*(path: string): string =
       fAnyOperationsAborted: int32
       hNameMappings: pointer
       lpszProgressTitle: pointer
-    proc shFileOperationW(op: ptr SHFILEOPSTRUCTW): int32
-      {.stdcall, winapi: "shell32", importc: "SHFileOperationW".}
     let w = newWideCString(absolutePath(path) & "\0")   # (a list: two NULs)
     var op = SHFILEOPSTRUCTW(wFunc: 3,                    # FO_DELETE
                              fFlags: 0x40 or 0x10 or 0x4 or 0x400)

@@ -78,34 +78,47 @@ immediate-mode frame whose tiles did not change draws nothing (silky's one buffe
 the clip worked out on the CPU, so a clip never ends a draw, is what the GPU renderer has done
 since 0.99.2).
 
-## Beside other kits (0.99.7)
+## Beside other kits (0.99.8)
 
 The kit's `list` scene -- 100,000 rows of three texts, scrolled 8 pixels a frame, 600 frames --
-written with [egui](https://github.com/emilk/egui) (Rust, eframe 0.33 on OpenGL, `ScrollArea::show_rows`)
-and with treeform's [silky](https://github.com/treeform/silky) (Nim, on OpenGL, its rows drawn as
-they come into view), measured as the kit's scenes are: the processor's time a frame (all of the
-process's threads, OpenGL's drawing on the processor with them), the most memory. Medians of three
-runs on one computer with no graphics card -- OpenGL is llvmpipe, Vulkan lavapipe, both on the
-processor --, so these are the kits' work and the drawing's, not a GPU's speed.
+written with [egui](https://github.com/emilk/egui) (Rust, eframe 0.33 on OpenGL, `ScrollArea::show_rows`),
+[iced](https://github.com/iced-rs/iced) (Rust, 0.14: the rows in view laid out, a row at a time --
+it has no list that makes only what shows), [Slint](https://slint.dev) (Rust, 1.18: a `ListView`
+of a model that makes the rows' texts as they are asked for) and treeform's
+[silky](https://github.com/treeform/silky) (Nim, on OpenGL, its rows drawn as they come into
+view), measured as the kit's scenes are: the processor's time a frame (all of the process's
+threads, OpenGL's or Vulkan's drawing on the processor with them), the most memory. Medians of
+three runs, all of them at one sitting on one computer with no graphics card -- OpenGL is
+llvmpipe, Vulkan lavapipe, both on the processor --, so these are the kits' work and the
+drawing's, not a GPU's speed.
 
 | The list | its time a frame | memory |
 |---|---|---|
-| retroui, drawn on the processor | 0.74 ms | 15 MB |
-| retroui, Vulkan (lavapipe) | 0.72 ms | 146 MB |
-| retroui, OpenGL (llvmpipe) | 1.00 ms | 121 MB |
-| silky, OpenGL (llvmpipe) | 1.57 ms | 127 MB |
-| egui, OpenGL (llvmpipe) | 3.91 ms | 111 MB |
+| retroui, drawn on the processor | 0.61 ms | 15 MB |
+| retroui, Vulkan (lavapipe) | 0.69 ms | 143 MB |
+| retroui, OpenGL (llvmpipe) | 0.89 ms | 118 MB |
+| Slint, its software renderer | 1.42 ms | 23 MB |
+| iced, wgpu (on lavapipe) | 2.18 ms | 138 MB |
+| silky, OpenGL (llvmpipe) | 2.23 ms | 127 MB |
+| Slint, OpenGL (femtovg, llvmpipe) | 3.91 ms | 139 MB |
+| egui, OpenGL (llvmpipe) | 4.64 ms | 110 MB |
+| iced, tiny-skia (on the processor) | 8.09 ms | 16 MB |
 
-What they do differs, and the numbers say it: egui lays out and draws the whole window every frame;
-silky draws it all every frame but lays out little (its text placed by the program); retroui moves
-the rows that were there and draws the strip that came in. egui and silky ran unpaced -- a frame as
-soon as the last was done -- the kit at 60 a second; their time a frame is their own either way.
-The memory on the GPU is mostly OpenGL's or Vulkan's own on the processor. iced and Slint are not
-measured yet.
+What they do differs, and the numbers say it: egui lays out and draws the whole window every
+frame; iced lays out the rows it is given and draws the window again; Slint keeps its items and
+draws the window again; silky draws it all every frame but lays out little (its text placed by
+the program); retroui moves the rows that were there and draws the strip that came in. egui,
+iced and silky ran unpaced -- a frame as soon as the last was done --, retroui and Slint at 60 a
+second (Slint asked by a timer each 16 ms; on OpenGL it drew 599 frames of the 600); their time
+a frame is their own either way. The memory on the GPU is mostly OpenGL's or Vulkan's own on the
+processor. 0.99.7's table, made on a quieter day, had retroui at 0.74 / 0.72 / 1.00 ms, silky at
+1.57 and egui at 3.91: compare a column within one table, not across them.
 
-To run them again: `tools/compare/egui-list` (`cargo build --release`, then the program under a
-screen), `tools/compare/silky-list/silkylist.nim` (silky and what its `nimby.lock` names on the
-path, `FONT=` a .ttf); `RETRO_BENCH=list RETRO_GPU=cpu|1 RETRO_GPU_API=gl|vulkan` the kit's.
+To run them again: `tools/compare/egui-list`, `tools/compare/iced-list` (`ICED_BACKEND=tiny-skia`:
+on the processor), `tools/compare/slint-list` (`SLINT_BACKEND=winit-software`: on the processor)
+-- `cargo build --release`, then the program under a screen --, `tools/compare/silky-list/silkylist.nim`
+(silky and what its `nimby.lock` names on the path, `FONT=` a .ttf); `RETRO_BENCH=list
+RETRO_GPU=cpu|1 RETRO_GPU_API=gl|vulkan` the kit's (`tools/bench.nim`).
 
 ## On the GPU (0.99.5)
 

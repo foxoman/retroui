@@ -116,6 +116,7 @@ proc near(a, b: uint32): bool =
   for sh in [0'u32, 8, 16]:
     if abs(int((a shr sh) and 255) - int((b shr sh) and 255)) > 8: return false
   true
+run(1)   # (the frame it was first drawn in is put on the screen by a thread, done by the next one's: 0.99.8)
 check near(px(40, 320), 0x2266CC'u32), "... its pixels: " & $px(40, 320)
 removeFile(file)
 echo "mediapieces: ", passed, " checks passed"

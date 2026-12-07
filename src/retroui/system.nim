@@ -952,6 +952,10 @@ proc requestAttention*(): bool {.discardable.} =
   else:
     systemCall("attention", "") == "1"
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc InternetGetConnectedState(flags: ptr uint32; reserved: uint32): int32 {.stdcall, winapi: "wininet", importc.}
+
 proc online*(): bool =
   ## The device has a network (as far as it can tell: a network can be
   ## there and the internet not). True when it cannot tell.
@@ -960,7 +964,6 @@ proc online*(): bool =
   elif androidApp:
     not javaAvailable() or javaStatic("org.retro.RetroSystem", "online", jactivity()) != "0"
   elif defined(windows):
-    proc InternetGetConnectedState(flags: ptr uint32; reserved: uint32): int32 {.stdcall, winapi: "wininet", importc.}
     var f: uint32
     InternetGetConnectedState(addr f, 0) != 0
   elif defined(linux):
@@ -1015,10 +1018,13 @@ proc metered*(): bool =
 
 var wokeAt: tuple[wall, mono: float] = (-1.0, -1.0)
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc QueryUnbiasedInterruptTime(t: ptr uint64): int32 {.stdcall, winapi: "kernel32", importc.}
+
 proc awakeClock(): float =
   ## (seconds of a clock that stops while the computer sleeps)
   when defined(windows):
-    proc QueryUnbiasedInterruptTime(t: ptr uint64): int32 {.stdcall, winapi: "kernel32", importc.}
     var t: uint64
     discard QueryUnbiasedInterruptTime(addr t)
     t.float / 10_000_000
@@ -1035,6 +1041,10 @@ proc systemWoke*(): bool =
   if wokeAt.wall >= 0 and (wall - wokeAt.wall) - (mono - wokeAt.mono) > 4.0: result = true
   wokeAt = (wall, mono)
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc GetUserDefaultLocaleName(buf: ptr uint16; n: int32): int32 {.stdcall, winapi: "kernel32", importc.}
+
 proc systemLanguage*(): string =
   ## The user's language, as a tag: "en-US", "ar-OM", "fr".
   result = ""         # (a value at once: see tools/writecheck.py)
@@ -1049,7 +1059,6 @@ proc systemLanguage*(): string =
         if langs != nil and objcSend(int, langs, "count") > 0:
           result = toNim(objcSend(ObjcId, langs, "objectAtIndex:", 0))
     elif defined(windows):
-      proc GetUserDefaultLocaleName(buf: ptr uint16; n: int32): int32 {.stdcall, winapi: "kernel32", importc.}
       var buf: array[85, uint16]
       let n = GetUserDefaultLocaleName(addr buf[0], int32(buf.len))
       for i in 0 ..< max(0, n - 1): result.add char(buf[i] and 0x7F)

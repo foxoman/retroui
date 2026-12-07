@@ -608,7 +608,17 @@ Nim's incremental compiler (0.98): the first build keeps every module in a cache
 of its own, the next build only what changed -- an app of the kit took 75 s the
 first time and 2 to 3 s after an edit here. Where the incremental compiler fails
 it builds again without it and leaves it out for the session; `RETRO_IC=0`
-never uses it. `retrokit run --android app.nim`
+never uses it. `retrokit run --hot app.nim` (0.99.8, Linux and the BSDs) keeps
+the window itself: the app built with every function's name seen from outside
+it (`-rdynamic`, a nimbase.h of its own that hides none: `retroui/hotbuild`),
+and on every save its own modules (the `@m` objects of its cache) linked into
+a library the window loads between two frames (`retroui/hotreload`) -- the
+window, its scrolls, fields, focus, pictures and the GPU's textures as they
+were; the app's variables start again as its new code makes them (`keep` as
+with --watch). The kit's own code changed, or a library the window cannot
+load (it says why), and the app is started again as --watch does. A build
+after an edit takes the C compiler's time for the files that changed (12 s
+for a small app here). `retrokit run --android app.nim`
 builds the APK (retroapk, its options with it), installs it on the phone adb
 sees, starts it and shows its log here; with `--watch`, again on every save.
 
@@ -1415,6 +1425,7 @@ starts.
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |
 | `RETRO_KEEP_STATE=FILE` | where the values `keep` names are kept between runs (`retrokit run --watch`, `retroui/keep`) |
+| `RETRO_HOT_DIR=DIR` | where `retrokit run --hot` says which library to load into the running window, and hears whether it did (0.99.8, `retroui/hotreload`) |
 | `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
 | `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL (`setGpuMode`) (0.99.3: OpenGL on every system with a GPU -- macOS, iOS, Wayland, the screen driver, SDL too; `gpuDescription()` says why it is the CPU) |
 | `RETRO_FPS=1` | the frames' times over the app, at its top right (`showFrameTimes`; an Android app: `--es RETRO_FPS 1`, any APK; 0.99.3) |

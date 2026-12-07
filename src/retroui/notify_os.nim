@@ -287,6 +287,116 @@ when not defined(windows) and not defined(ios):
            (getEnv("XDG_RUNTIME_DIR").len > 0 and fileExists(getEnv("XDG_RUNTIME_DIR") / "bus")))
     routeOk
 
+# ---- Linux, BSD: buttons, through the kit's own D-Bus connection (0.99.8) ----------------------------------
+#
+# (a notification with buttons is shown by the app's own connection, not by `gdbus`: the service
+# says which was pressed to the connection that asked -- some only to it --, and that one stays;
+# what comes is read between frames and while the app waits, the app woken for it)
+
+when not defined(windows) and not defined(ios) and not defined(macosx):
+  when not androidApp:    # (apart: iOS has no androidApp to read)
+    import uirelays/dbus
+    from core import idlePollers
+
+    var
+      actBus: DBusConn
+      actTriedAt = -100.0
+      actIds: Table[string, uint32]           # (tag -> the service's number for it)
+      actAsked: Table[uint32, string]         # (Notify's serial -> its tag, until it answers)
+      actPressed: seq[tuple[tag, action: string]]
+
+    proc actConnect(): bool =
+      if actBus != nil and actBus.fd >= 0: return true
+      if epochTime() - actTriedAt < 30: return false
+      actTriedAt = epochTime()
+      actBus = sessionBus()
+      if actBus == nil: return false
+      var w: DBusWriter
+      w.str("type='signal',interface='" & Dest & "'")
+      actBus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+                  w.buf, noReply = true)
+      true
+
+    proc actPoll(): bool {.nimcall.}
+
+    proc actPump(): bool =
+      ## (what the service said: the numbers it gave, the buttons pressed, the notifications gone)
+      if actBus == nil or actBus.fd < 0: return false
+      for m in actBus.receive():
+        var r = m.reader()
+        if m.kind in {dkMethodReturn, dkError} and m.replySerial in actAsked:
+          let tag = actAsked[m.replySerial]
+          actAsked.del m.replySerial
+          if m.kind == dkMethodReturn:
+            let id = r.u32()
+            if id > 0: actIds[tag] = id
+        elif m.kind == dkSignal and m.iface == Dest:
+          let id = r.u32()
+          for tag, n in actIds:
+            if n != id: continue
+            if m.member == "ActionInvoked":
+              let key = r.str()
+              if not r.bad and key.len > 0 and key != "default":
+                actPressed.add (tag, key)
+                result = true
+            elif m.member == "NotificationClosed":
+              actIds.del tag
+            break
+
+    proc actPoll(): bool {.nimcall.} = actPump()
+
+    proc actQuiet() =
+      ## (none shown any more: the app's wait no longer listens -- never from the poller itself, the
+      ## core goes through the pollers while it asks them)
+      if actIds.len == 0 and actAsked.len == 0:
+        let i = idlePollers.find(actPoll)
+        if i >= 0: idlePollers.delete(i)
+
+    proc actNotify(title, body, app, icon, tag: string; actions: openArray[string];
+                   progress: float; ongoing, silent: bool): bool =
+      ## (Notify with `actions` as its buttons, each one's key its text; false: no session bus)
+      if not actConnect(): return false
+      var w: DBusWriter
+      w.str(app)
+      w.u32(actIds.getOrDefault(tag, 0'u32))
+      w.str(icon)
+      w.str(title)
+      w.str(markup(body))
+      let a = w.beginArray(4)
+      for x in actions[0 ..< min(actions.len, 3)]:
+        let k = cleanText(x, 40)
+        if k.len == 0: continue
+        w.str(k)                            # (the key)
+        w.str(k)                            # (the text on the button)
+      w.endArray(a)
+      let h = w.beginArray(8)
+      if silent or progress >= 0:
+        w.struct(); w.str("suppress-sound"); w.variantBool(true)
+      if ongoing:
+        w.struct(); w.str("resident"); w.variantBool(true)
+      if progress >= 0:
+        w.struct(); w.str("value"); w.variantInt(int32(clamp(progress, 0.0, 1.0) * 100))
+      w.endArray(h)
+      w.i32(if ongoing: 0'i32 else: -1'i32)
+      let serial = actBus.call(Dest, ObjPath, Dest, "Notify", "susssasa{sv}i", w.buf)
+      if serial == 0: return false
+      actAsked[serial] = tag
+      if actPoll notin idlePollers: idlePollers.add actPoll
+      true
+
+    proc actClose(tag: string) =
+      ## (the notifications with buttons the app showed, `tag`'s or all of them, taken away)
+      if actBus == nil or actBus.fd < 0: return
+      var which: seq[string]
+      for t in actIds.keys:
+        if tag.len == 0 or t == tag: which.add t
+      for t in which:
+        var w: DBusWriter
+        w.u32(actIds[t])
+        actBus.call(Dest, ObjPath, Dest, "CloseNotification", "u", w.buf, noReply = true)
+        actIds.del t
+      actQuiet()
+
 # ---- Windows: a balloon of the app's icon in the notification area ------------------------------------------
 
 when defined(windows):
@@ -828,8 +938,9 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## where the system shows one), `icon` (a picture file: PNG on Android
   ## and Linux, .ico on Windows; "" the app's own). A `tag` replaces an
   ## earlier one with the same tag ("inbox": one card for the new mail,
-  ## not one each). `actions`: its buttons (at most three, on Android:
-  ## "Mark as read"), each opening the app with what was pressed --
+  ## not one each). `actions`: its buttons (at most three: "Mark as read"),
+  ## on Android each opening the app with what was pressed, on Linux and the
+  ## BSDs (0.99.8, while the app runs) the app woken for it --
   ## `notificationActions` says (the notification needs a `tag`; elsewhere
   ## they are left out). False when the system has none here (the app then
   ## shows a `toast`); it never waits for the system.
@@ -859,6 +970,11 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
     when defined(windows):
       if not windowsRoute() or stateNow() == 2: return false
     else:
+      when declared(actNotify):
+        # (0.99.8: buttons on Linux and the BSDs -- the app's own D-Bus connection hears them)
+        if actions.len > 0 and tag.len > 0 and not inTermux() and
+           actNotify(t, b, cleanText(app, 60), icon, tag, actions, progress, ongoing, silent):
+          return true
       if not posixRoute() or stateNow() == 2: return false
     submit(Job(kind: jkShow, title: t, body: b, app: cleanText(app, 60), icon: icon, tag: tag,
                progress: progress, ongoing: ongoing, silent: silent))
@@ -870,8 +986,9 @@ proc notificationActions*(): seq[tuple[tag, action: string]] =
   ## text -- the home screen's widget's buttons too, with the tag "widget"
   ## (retroui/system's `homeWidget`), and the shortcuts on the app's icon
   ## with the tag "shortcut" and their action (`retroapk --shortcut`). The press opened the app (or brought
-  ## it up); ask each frame, the first frames too. Empty elsewhere than in
-  ## an Android app.
+  ## it up); ask each frame, the first frames too. On Linux and the BSDs
+  ## (0.99.8) the buttons of `notify`, pressed while the app runs (the app's
+  ## wait woken for them). Empty elsewhere.
   when defined(ios): discard
   elif androidApp:
     if javaAvailable():
@@ -880,6 +997,10 @@ proc notificationActions*(): seq[tuple[tag, action: string]] =
       for e in r.split('\x01'):
         let tab = e.find('\t')
         if tab > 0: result.add (e[0 ..< tab], e[tab + 1 .. ^1])
+  elif declared(actPump):
+    discard actPump()
+    result = move actPressed
+    actQuiet()
 
 proc clearNotification*(tag = "") =
   ## Takes the app's notification with `tag` away (the mail was read);
@@ -901,6 +1022,7 @@ proc clearNotification*(tag = "") =
       else:
         let all = progressTags
         for t in all: discard progressOutside(t, -1)
+    when declared(actClose): actClose(tag)
     if started: submit(Job(kind: jkClose, tag: tag))
 
 proc setBadge*(count: int) =

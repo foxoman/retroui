@@ -247,6 +247,7 @@ type
     st: State
     stack: seq[State]
     path: PathB
+    made: PathB             # (a Path2D's path as an op draws it: kept, its points with it)
     deferred, painting, dirty, retained: bool
     direct: bool            ## (0.99.1: this frame's shapes drawn as the window's own -- by the GPU)
     ops: seq[Op]
@@ -452,22 +453,24 @@ proc over(s, d: uint32): uint32 {.inline.} =
 
 # ---- gradients and patterns -------------------------------------------------------------------
 
-proc addColorStop*(g: CanvasGradient; offset: float; color: string) =
-  ## A color at `offset` (0 at the start, 1 at the end) of the gradient.
-  ## Offsets outside 0..1 and colors that are not colors are ignored.
+proc addStop(g: CanvasGradient; offset: float; c: uint32) =
   if g == nil or not fin(offset) or offset < 0 or offset > 1: return
-  var c: uint32
-  if not parseColor(color, c): return
   var i = g.stops.len
   while i > 0 and g.stops[i - 1].t > offset: dec i
   g.stops.insert((offset, c), i)
   inc g.version
   g.lut.setLen(0)
 
+proc addColorStop*(g: CanvasGradient; offset: float; color: string) =
+  ## A color at `offset` (0 at the start, 1 at the end) of the gradient.
+  ## Offsets outside 0..1 and colors that are not colors are ignored.
+  var c: uint32
+  if parseColor(color, c): addStop(g, offset, c)
+
 proc addColorStop*(g: CanvasGradient; offset: float; color: Color) =
   ## A color (a kit `Color`) at `offset` of the gradient.
-  addColorStop(g, offset, "rgba(" & $color.r & "," & $color.g & "," & $color.b & "," &
-               $(float(color.a) / 255) & ")")
+  addStop(g, offset, (uint32(color.a) shl 24) or (uint32(color.r) shl 16) or (uint32(color.g) shl 8) or
+                     uint32(color.b))
 
 const LutN = 512
 
@@ -512,14 +515,33 @@ proc createPattern*(img: Bitmap; repetition = "repeat"): CanvasPattern =
 
 # ---- paths --------------------------------------------------------------------------------------
 
+var sparepts {.threadvar.}: seq[seq[Vec]]
+  ## (0.99.8: the points of the paths let go of, kept for the next ones -- a canvas drawn again
+  ## each frame, a Lottie's, made new lists of points every frame)
+
+proc spareptsLen(): int {.inline.} = sparepts.len
+proc spareptsAdd(pts: sink seq[Vec]) {.inline.} = sparepts.add pts
+
 proc newSub(p: var PathB; v: Vec) =
-  p.subs.add SubPath(pts: @[clampFar(v)])
+  var pts: seq[Vec]
+  if sparepts.len > 0:
+    pts = sparepts.pop()
+    pts.setLen(0)
+  pts.add clampFar(v)
+  p.subs.add SubPath(pts: move pts)
   p.hasCur = true
+
+proc clear(p: var PathB) =
+  ## (the path empty, its subpaths' points kept for the next: `beginPath`)
+  for s in p.subs.mitems:
+    if spareptsLen() < 512 and s.pts.len > 0: spareptsAdd(move s.pts)
+  p.subs.setLen(0)
+  p.hasCur = false
 
 proc cur(p: PathB): Vec =
   ## The current point (after `closePath`: where that subpath started).
-  let s = p.subs[^1]
-  if s.closed: s.pts[0] else: s.pts[^1]
+  let i = p.subs.high               # (by index: `[^1]` on a path passed by value copied the subpath)
+  if p.subs[i].closed: p.subs[i].pts[0] else: p.subs[i].pts[^1]
 
 proc addPt(p: var PathB; v: Vec) =
   let v = clampFar(v)
@@ -547,7 +569,8 @@ proc curveEnds(p: var PathB; starts: bool; d0, d1: Vec) =
   s.t1 = d1
 
 proc startsSub(p: PathB): bool =
-  p.subs.len > 0 and (p.subs[^1].closed or p.subs[^1].pts.len == 1)
+  let i = p.subs.high
+  i >= 0 and (p.subs[i].closed or p.subs[i].pts.len == 1)
 
 proc pMoveTo(p: var PathB; m: DOMMatrix; x, y: float) =
   p.newSub(m.apply(x, y))
@@ -746,6 +769,18 @@ proc polys(p: PathB): seq[seq[Vec]] =
   ## The subpaths as closed polygons (for filling).
   for s in p.subs:
     if s.pts.len >= 3: result.add s.pts
+
+var polyKept {.threadvar.}: seq[seq[Vec]]
+
+proc polysKept(p: PathB): int =
+  ## (0.99.8) The subpaths as closed polygons in `polyKept[0 ..< result]` -- its lists kept from
+  ## fill to fill, not made anew.
+  for s in p.subs:
+    if s.pts.len < 3: continue
+    if polyKept.len <= result: polyKept.add newSeqOfCap[Vec](s.pts.len)
+    polyKept[result].setLen(s.pts.len)
+    copyMem(addr polyKept[result][0], addr s.pts[0], s.pts.len * sizeof(Vec))
+    inc result
 
 # ---- Path2D ---------------------------------------------------------------------------------------
 
@@ -1905,7 +1940,7 @@ proc toCov(f: seq[float32]): seq[uint8] =
   result = newSeq[uint8](f.len)
   for i, v in f: result[i] = uint8(clamp(v, 0'f32, 1'f32) * 255 + 0.5)
 
-proc fillPolys(c: Canvas2D; ps: seq[seq[Vec]]; rule: CanvasFillRule; p: Paint) =
+proc fillPolys(c: Canvas2D; ps: openArray[seq[Vec]]; rule: CanvasFillRule; p: Paint) =
   if c.direct:
     # (0.99.1: the shape as the window's own, in its logical pixels -- the GPU draws it, its mask
     # kept while it is the same)
@@ -2289,9 +2324,13 @@ proc hashOp(h: var Hash; o: Op) =
   if o.data != nil:
     h = h !& o.data.width !& o.data.height !& hash(o.data.data)
 
-proc pathFor(c: Canvas2D; o: Op): PathB =
-  if o.path == nil: return c.path
-  for po in o.path.ops: result.applyOp(c.st.ctm, po)
+proc pathFor(c: Canvas2D; o: Op): ptr PathB =
+  ## (the op's path: the canvas's own, read where it is -- 0.99.8, not copied --, or a Path2D's
+  ## made into the canvas's `made`, its points kept)
+  if o.path == nil: return addr c.path
+  c.made.clear()
+  for po in o.path.ops: c.made.applyOp(c.st.ctm, po)
+  addr c.made
 
 proc drawImageOp(c: Canvas2D; o: Op) =
   let img = o.img
@@ -2424,14 +2463,13 @@ proc exec(c: Canvas2D; o: Op) =
   of okShadowX: c.st.shadowX = f[0]
   of okShadowY: c.st.shadowY = f[0]
   of okSmoothing: c.st.smoothing = o.n != 0
-  of okBeginPath: c.path = PathB()
+  of okBeginPath: c.path.clear()
   of okPath: c.path.applyOp(c.st.ctm, o.po)
   of okClip:
     # (only the pixels use the clip: nothing to do until they are painted)
     if not c.painting or c.pm.len == 0: return
-    let p = c.pathFor(o)
     var cov: seq[uint8]
-    let ps = polys(p)
+    let ps = polys(c.pathFor(o)[])
     let ar = areaOf(ps, c.w, c.h)
     coverage(ps, ar, CanvasFillRule(o.n), cov)
     let old = c.st.clip
@@ -2445,9 +2483,11 @@ proc exec(c: Canvas2D; o: Op) =
   else:
     if not c.painting or c.pm.len == 0: return
     case o.kind
-    of okFill: c.fillPolys(polys(c.pathFor(o)), CanvasFillRule(o.n), c.st.fill)
+    of okFill:
+      let n = polysKept(c.pathFor(o)[])
+      c.fillPolys(polyKept.toOpenArray(0, n - 1), CanvasFillRule(o.n), c.st.fill)
     of okStroke:
-      let ps = c.strokeOutline(c.pathFor(o))
+      let ps = c.strokeOutline(c.pathFor(o)[])
       if ps.len > 0: c.fillPolys(ps, frNonZero, c.st.stroke)
     of okFillRect, okStrokeRect, okClearRect:
       var p: PathB
@@ -2527,7 +2567,7 @@ proc startPainting(c: Canvas2D) =
   # out as they were (now with the clip, which only painting makes)
   c.st = defaultState(c.ratio)
   c.stack.setLen(0)
-  c.path = PathB()
+  c.path.clear()
   c.painting = true
   for i in 0 ..< c.ops.len: c.exec(c.ops[i])
   inc c.rasterized
@@ -3043,7 +3083,7 @@ proc reset*(c: Canvas2D) =
   if c.pm.len > 0: zeroMem(addr c.pm[0], c.pm.len * sizeof(uint32))
   c.st = defaultState(c.ratio)
   c.stack.setLen(0)
-  c.path = PathB()
+  c.path.clear()
   c.dirty = true
 
 proc toBitmap*(c: Canvas2D): Bitmap =
@@ -3100,7 +3140,7 @@ proc beginCanvas2D*(w, h: int; key = ""; retained = false; focusable = false;
     c.hash = Hash(0x51F15E)
     c.st = defaultState(ratio)
     c.stack.setLen(0)
-    c.path = PathB()
+    c.path.clear()
   # the pointer, fingers and keys
   let hit = interact(id, r, focusable = focusable)
   var inp = CanvasInput()
@@ -3178,7 +3218,7 @@ proc endCanvas2D*(c: Canvas2D) =
     # (0.99.1: its shapes drawn as the window's own, by the GPU; its picture not made)
     c.st = defaultState(c.ratio)
     c.stack.setLen(0)
-    c.path = PathB()
+    c.path.clear()
     c.direct = true
     c.painting = true
     pushClip(c.screen)
@@ -3220,7 +3260,7 @@ proc layerCanvas*(c: Canvas2D; key: string; version: int): tuple[layer: Canvas2D
   if lc.pm.len > 0: zeroMem(addr lc.pm[0], lc.pm.len * sizeof(uint32))
   lc.st = defaultState(lc.ratio)
   lc.stack.setLen(0)
-  lc.path = PathB()
+  lc.path.clear()
   c.layers[key] = (lc, version, if had.bmp != nil and had.bmp.w == c.w and had.bmp.h == c.h: had.bmp
                                 else: newBitmap(c.w, c.h))
   (lc, true)

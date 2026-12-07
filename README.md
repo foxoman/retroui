@@ -1020,6 +1020,13 @@ app "Notes", 420, 300:
   the screen driver too; `retroui/switches` sets each `RETRO_*` switch from
   the code; `retroapk --variant:NAME`. retro_exoplayer 0.3: what a stream
   that shows nothing waits for, a time out, the sounds no decoder plays.
+- **Stable on every system** (0.99.8): macOS and iOS build again, Vulkan's
+  swapchain as its validation layer wants it, Canvas2D and Lottie a tenth of
+  their allocations, avatars none; a notification's buttons on Linux
+  (`notify(actions = ...)`, `notificationActions`); `retrokit run --hot`
+  loads the app's changed code into the running window (Linux), the window
+  and all the kit holds kept; iced and Slint measured beside the kit
+  (docs/benchmarks.md).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

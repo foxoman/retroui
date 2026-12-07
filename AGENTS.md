@@ -820,6 +820,28 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   starts, "failed <API> N" for each API that stopped the app as it started; `guardCheck` after each
   frame clears it once a frame is shown and 3 seconds passed. Never remove `gpuGuardPath` by hand:
   `guardOff` (a start that said no, a lost context: not counted) or `guardDone`.
+- A swapchain's semaphores (0.99.8, `vkframes`): what a frame's drawing signals for its present
+  is the acquired image's (`gSwapDrawn`, one an image), never the frame slot's -- a present holds
+  it until that image is acquired again. Run the Vulkan tests under a validation layer as new as
+  CI's (Ubuntu 26.04's 1.4.341: an older one does not see swapchain reuse).
+- A `winapi` function is declared at a module's level, never inside a proc (0.99.8: the first of
+  its DLL links the import library with a `passL`, which Nim 2.6 takes only there;
+  tests/test_winimports.nim finds one). A C or Objective-C function of the kit's own never takes
+  a name the system's headers have (`pipe`: unistd.h -- every Apple build failed from 0.99.5 to
+  0.99.7); a change to `metalbackend.m`, `metalframes.m` or the Cocoa driver is checked against a
+  macOS SDK where there is no Mac (`clang -target arm64-apple-macos13 -isysroot SDK
+  -fsyntax-only` over what `nim c --os:macosx --cpu:arm64 --compileOnly` makes).
+- Canvas2D's paths (0.99.8): a path read in place (`pathFor` gives a pointer, `cur`/`startsSub`
+  index it -- `[^1]` on a path passed by value copied the subpath), points' lists taken from and
+  given back to `sparepts` (`clear` a path, never `PathB()`), polygons filled from `polyKept`.
+  tests/test_noalloc.nim holds 12 Lottie animations under 400 allocations a frame.
+- Hot reload (0.99.8, `retroui/hotreload`, `retroui/hotbuild`): built with -d:retroHot, `app`'s
+  block is `retroHotView` (exported) run by `hotFrame`; a library of the app's `@m` objects linked
+  with `-Bsymbolic` takes every other name from the running program (`-rdynamic`, nimbase.h's
+  `N_LIB_PRIVATE` hiding none). Its start (`NimMainModule`) is run for the app's variables, and
+  `app` there jumps back to the loader (`hotStop`: a `longjmp`) -- the main module's start ends by
+  letting go of every module's variables, the running kit's too, and an exception out of it is
+  reported as not caught. A library is never let go of.
 - What is handed to a C library that keeps it outlives the call (0.99.5): xcb counted the
   Present queue's events into a local of `presentReady` long gone (`presentStamp` now).
 - The drivers without a library under them: `drivers/wayland_driver.nim`
@@ -921,7 +943,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   to pretend what the engine says: full screen, the block list's count
   come from the engines (`WebNativeState`), not from page messages.
 - `tools/compare/` -- Hello in egui, iced and Slint, and `compare.sh`
-  measuring them and the kit the same way (memory, size, CPU).
+  measuring them and the kit the same way (memory, size, CPU); the `list`
+  scene in egui, iced, Slint and silky (`egui-list`, `iced-list`,
+  `slint-list`, `silky-list`: docs/benchmarks.md, "Beside other kits" --
+  measure them at one sitting, a column is compared within one table).
 - `tools/bench.nim`, `tools/bench.py` -- the kit's own benchmark (start,
   memory and processor at rest, a list, a dashboard, a document busy):
   `python3 tools/bench.py` writes `docs/benchmarks.md`; run it again when a
@@ -999,7 +1024,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    with `sh tools/apt.sh PKGS` (never `apt-get` itself): it tries again
    when a mirror does not answer, and gives a runner with no Ubuntu
    archive among its sources Ubuntu's own (Playwright's `--with-deps`
-   after it finds them too).
+   after it finds them too). Playwright, and with it Chromium, is held at one version in the
+   workflows (0.99.8: 1.63.0, Chromium 158 -- 159's SwiftShader lost WebGPU's instance): raise it
+   by hand once `sh tests/web/run.sh` passes on the new one.
 5. Before every release, **`sh tools/uirelays.sh merge`**: what
    nim-lang/uirelays has new merged into the `uirelays` branch, then
    `pull`, and what it changes in retroui fixed and tested (the upstream

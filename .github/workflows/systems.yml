@@ -164,7 +164,9 @@ jobs:
       - name: clang, wasm-ld, Chromium (Playwright)
         run: |
           sh tools/apt.sh clang lld
-          npm install --no-save playwright
+          # (0.99.8: Playwright, so Chromium, held at the one the kit is checked with -- 159's SwiftShader
+          # lost WebGPU's instance under a mapAsync, a page's and the test's alike; raised by hand)
+          npm install --no-save playwright@1.63.0
           # (its own apt-get inside: tried again as tools/apt.sh does)
           for try in 1 2 3; do npx playwright install --with-deps chromium && break; [ $try = 3 ] && exit 1; sleep 60; done
       - name: An app as a web page in a real browser (100 % and 200 %)

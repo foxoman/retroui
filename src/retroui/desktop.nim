@@ -1268,7 +1268,11 @@ proc deviceFacts*(): seq[(string, string)] =
   ## (`gpuDescription`) -- and the GPU's APIs in the order they are tried.
   if not deviceKnown.done:
     deviceKnown = (true, osVersion(), deviceModel())
-    if deviceKnown.system.len == 0: deviceKnown.system = systemName()
+    let name = systemName()
+    # (0.99.8: a distribution's name -- "Ubuntu 24.04.1 LTS" -- after the system's, not for it)
+    if deviceKnown.system.len == 0: deviceKnown.system = name
+    elif not deviceKnown.system.startsWith(name):
+      deviceKnown.system = name & " (" & deviceKnown.system & ")"
   result.add ("System", deviceKnown.system)
   if deviceKnown.model.len > 0: result.add ("Device", deviceKnown.model)
   result.add ("Screen", $ui.w & " x " & $ui.h & tr(" at ") & $(ui.k * 100).int & "%")

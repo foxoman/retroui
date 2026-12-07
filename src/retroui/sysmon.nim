@@ -1319,6 +1319,13 @@ when (defined(linux) or defined(android)) and not defined(wasm):
     else: result = h
     result.add ":" & $port
 
+when defined(windows):
+  # (outside the proc: the import library is linked at the module's level)
+  proc GetExtendedTcpTable(table: pointer; size: ptr uint32; order: int32; af: uint32;
+                           cls: int32; reserved: uint32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
+  proc GetExtendedUdpTable(table: pointer; size: ptr uint32; order: int32; af: uint32;
+                           cls: int32; reserved: uint32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
+
 proc connections*(): tuple[list: seq[Connection]; why: string] =
   ## The TCP and UDP endpoints of the programs, with the program's id where
   ## the system says it; `why` says when the system shows none (Android 10
@@ -1356,10 +1363,6 @@ proc connections*(): tuple[list: seq[Connection]; why: string] =
         result.list.add c
     if not any: result.why = "the system shows this app no connections (Android 10 and later)"
   elif defined(windows):
-    proc GetExtendedTcpTable(table: pointer; size: ptr uint32; order: int32; af: uint32;
-                             cls: int32; reserved: uint32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
-    proc GetExtendedUdpTable(table: pointer; size: ptr uint32; order: int32; af: uint32;
-                             cls: int32; reserved: uint32): uint32 {.stdcall, winapi: "iphlpapi", importc.}
     const winStates = ["", "Closed", "Listening", "SYN sent", "SYN received", "Established",
                        "FIN wait 1", "FIN wait 2", "Close wait", "Closing", "Last ACK", "Time wait",
                        "Delete TCB"]

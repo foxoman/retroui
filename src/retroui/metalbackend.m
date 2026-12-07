@@ -220,8 +220,8 @@ int retro_mtl_program(int i, const char *vsrc, const char *fsrc, int bytes) {
   return vfn[i] && ffn[i];
 }
 
-/* (pk: how it blends; screen: into the layer's drawable, BGRA) */
-static id<MTLRenderPipelineState> pipe(int prog, int pk, bool rgba, bool screen) {
+/* (pk: how it blends; screen: into the layer's drawable, BGRA; not "pipe": unistd.h has one) */
+static id<MTLRenderPipelineState> pipeFor(int prog, int pk, bool rgba, bool screen) {
   NSNumber *key = @(prog * 256 + pk * 4 + (rgba ? 1 : 0) + (screen ? 2 : 0));
   id<MTLRenderPipelineState> p = pipes[key];
   if (p) return p;
@@ -526,7 +526,7 @@ void retro_mtl_draw(const RetroVtx *v, int n, const RetroBatch *b, int nb, int m
       if (b[i].count <= 0) continue;
       int pk = blend == BlCopy ? PkCopy : blend == BlKeepOut ? PkKeepOut : blend == BlAdd ? PkAdd
              : b[i].lcd ? PkLcd : seeThrough ? PkOverSee : PkOver;
-      id<MTLRenderPipelineState> ps = pipe(PrMain, pk, rgba, false);
+      id<MTLRenderPipelineState> ps = pipeFor(PrMain, pk, rgba, false);
       if (!ps) continue;
       [enc setRenderPipelineState:ps];
       if (pk == PkLcd)
@@ -601,7 +601,7 @@ int retro_mtl_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, con
     int ok = 0;
     int pk = blend == BlCopy ? PkCopy : blend == BlKeepOut ? PkKeepOut : blend == BlAdd ? PkAdd
            : seeThrough ? PkOverSee : PkOver;
-    id<MTLRenderPipelineState> ps = pipe(prog, pk, prog == PrBlit ? true : frameRgba(), false);
+    id<MTLRenderPipelineState> ps = pipeFor(prog, pk, prog == PrBlit ? true : frameRgba(), false);
     if (p && ps && beginEncoder(NULL)) {
       memcpy(p, q, sizeof q);
       setRects(dst != 0);
@@ -662,7 +662,7 @@ int retro_mtl_present(void) {
         rp.colorAttachments[0].texture = d.texture;
         rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
         rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-        id<MTLRenderPipelineState> ps = pipe(PrBlit, PkCopy, true, true);
+        id<MTLRenderPipelineState> ps = pipeFor(PrBlit, PkCopy, true, true);
         id<MTLRenderCommandEncoder> e = [cmd renderCommandEncoderWithDescriptor:rp];
         if (ps && e) {
           float q[12] = {0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1};
@@ -697,14 +697,14 @@ void retro_mtl_warm(void) {
   @autoreleasepool {
     int kinds[4] = {PkOver, PkOverSee, PkLcd, PkCopy};
     for (int i = 0; i < 4; i++) {
-      pipe(PrMain, kinds[i], false, false);
-      pipe(PrMain, kinds[i], true, false);
+      pipeFor(PrMain, kinds[i], false, false);
+      pipeFor(PrMain, kinds[i], true, false);
     }
-    pipe(PrBlit, PkCopy, true, true);
+    pipeFor(PrBlit, PkCopy, true, true);
     retro_mtl_archive_save();
   }
 }
 
 int retro_mtl_can_pass(int prog) {
-  @autoreleasepool { return pipe(prog, PkCopy, true, false) != nil; }
+  @autoreleasepool { return pipeFor(prog, PkCopy, true, false) != nil; }
 }

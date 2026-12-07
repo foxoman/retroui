@@ -24,6 +24,8 @@ var shown = 0
 var readParts = 0
 
 fakeDriver()
+vulkanBackendOffscreen(0, 0)   # (the driver's buffer, not the image of its own RETRO_TEST_GPU_API=vulkan
+                             # gives the harness's tests -- as CI runs this one: 0.99.8)
 windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] = ("", nil, nil)
 gpuRelays = GpuRelays(
   startGpu: proc (): bool = false,       # (no OpenGL here: Vulkan alone)

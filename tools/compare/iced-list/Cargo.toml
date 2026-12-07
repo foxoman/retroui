@@ -1,0 +1,15 @@
+[package]
+name = "iced-list"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The kit's `list` bench scene (tools/bench.nim) written with iced: 100,000 rows of three texts,
+# scrolled 8 pixels a frame, 600 frames; the rows in view laid out (a row at a time), the process's processor time a frame and its most memory, as a JSON line
+# (docs/benchmarks.md, "Beside other kits"). ICED_BACKEND=tiny-skia: drawn on the processor.
+[dependencies]
+iced = { version = "0.14", features = ["advanced"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3

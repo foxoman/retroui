@@ -124,7 +124,7 @@ jobs:
       - name: clang, wasm-ld, Chromium
         run: |
           sh tools/apt.sh clang lld
-          npm install playwright
+          npm install playwright@1.63.0   # (the Chromium the kit is checked with: systems.yml)
           for try in 1 2 3; do npx playwright install --with-deps chromium && break; [ $try = 3 ] && exit 1; sleep 60; done
       - name: Every scene in headless Chromium
         run: |

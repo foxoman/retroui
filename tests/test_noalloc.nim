@@ -4,11 +4,13 @@
 ## allocator (-d:nimAllocStats) over 30 frames each. 0.99.5: so do a grid of 100,000 rows
 ## scrolled (its text made with `cell(row, col, into)`), paragraphs wrapped to a new width every
 ## frame, a phone's settings page in Gloss (its rows' titles made anew), text in another size
-## every frame and 500 springs in a loop.
+## every frame and 500 springs in a loop. 0.99.8: avatars beside their names (their initials and ids
+## made with no text), and 12 Lottie animations each drawn anew every frame -- not none there, a
+## canvas's shapes are made again, but under 400 a frame (0.99.7's: 2,400).
 
 import std/strutils
 import retroui
-import retroui/[feed, game, motion]
+import retroui/[feed, game, motion, lottie]
 import harness
 
 when not defined(nimAllocStats):
@@ -40,6 +42,20 @@ for i in 0 ..< 12:
   var p = "Paragraph " & $i & ". "
   while p.len < 400: p.add "The quick brown fox jumps over the lazy dog while the slow green turtle "
   paras.add p
+
+# (a shape of each kind a Lottie has: a filled star turning, a stroked circle growing, a gradient)
+const LottieDoc = """{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":120,"h":120,"layers":[
+{"ty":4,"ip":0,"op":60,"st":0,"ks":{"o":{"a":0,"k":100},"r":{"a":1,"k":[{"t":0,"s":[0]},{"t":60,"s":[360]}]},
+ "p":{"a":0,"k":[60,60]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]}},
+ "shapes":[{"ty":"sr","sy":1,"pt":{"a":0,"k":5},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":0},
+   "ir":{"a":0,"k":15},"or":{"a":0,"k":40},"is":{"a":0,"k":0},"os":{"a":0,"k":0}},
+  {"ty":"gf","t":1,"s":{"a":0,"k":[-40,0]},"e":{"a":0,"k":[40,0]},"o":{"a":0,"k":100},
+   "g":{"p":2,"k":{"a":0,"k":[0,1,0.5,0,1,0,0.5,1]}}}]},
+{"ty":4,"ip":0,"op":60,"st":0,"ks":{"o":{"a":0,"k":100},"p":{"a":0,"k":[60,60]},"a":{"a":0,"k":[0,0]},
+ "s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},
+ "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":1,"k":[{"t":0,"s":[20,20]},{"t":60,"s":[100,100]}]}},
+  {"ty":"st","c":{"a":0,"k":[0.1,0.4,0.9,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4}}]}]}"""
+var anim: Lottie
 
 template numbered(what: string; i: int): string =
   buf.setLen(0)
@@ -90,6 +106,15 @@ view = proc () =
       let k = (tick + i * 5) mod 96
       text(4, i * 40, "Sphinx of black quartz, judge my vow 0123456789", ui.theme.text,
            TextStyle(size: 0.6 + float32(k mod 48) * 0.1, bold: k >= 48))
+  of 10:
+    for i in 0 ..< 30:
+      row:
+        avatar(Names[i mod Names.len], size = 28)
+        label Names[i mod Names.len], bold = true
+  of 11:
+    if anim == nil: anim = loadLottie(LottieDoc)
+    for i in 0 ..< 12:
+      lottieAt(Id(9000 + i), anim, 120, 120, playing = false, still = float((tick + i * 7) mod 60))
   of 9:
     for i in 0 ..< 500:
       var x: float
@@ -105,7 +130,8 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (5, "a grid of 100,000 rows scrolled, its text made in a kept buffer"),
                   (6, "paragraphs wrapped to a new width every frame"),
                   (7, "a phone's settings page in Gloss, its rows' titles made anew"),
-                  (8, "text in another size every frame"), (9, "500 springs in a loop")]:
+                  (8, "text in another size every frame"), (9, "500 springs in a loop"),
+                  (10, "avatars beside their names")]:
   scene = s
   if s == 7:
     uiLook = lookGloss
@@ -117,4 +143,14 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
   run(30)
   let d = $(getAllocStats() - a)
   check d.startsWith("(allocCount: 0,"), name & ": no allocation in 30 frames " & d
+# (0.99.8: a canvas's shapes are made again each frame -- the strokes' outlines, a gradient's
+# colors --, its paths' points and polygons kept from frame to frame)
+scene = 11
+run(90)
+block:
+  let a = getAllocStats()
+  run(30)
+  let d = getAllocStats() - a
+  let per = parseInt(($d).split(':')[1].split(',')[0].strip) div 30
+  check per < 400, "12 Lottie animations each drawn anew: " & $per & " allocations a frame (0.99.7's: 2,400)"
 echo "noalloc: ", passed, " checks passed"

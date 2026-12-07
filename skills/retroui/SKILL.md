@@ -518,7 +518,9 @@ app "Staff", 520, 420:
   `adoptSystemFile(file, origin)` writes the copy's changes back).
 - Android extras (`retroui/system`): `notify(..., actions = ["Mark as
   read"])` puts buttons on a notification and `notificationActions()`
-  (each frame) gives the presses as (tag, action); `retroapk --widget`
+  (each frame) gives the presses as (tag, action) -- on Linux and the BSDs
+  too (0.99.8, the app's own D-Bus connection; the notification needs a
+  `tag`); `retroapk --widget`
   gives the app a home-screen widget that `homeWidget(title, text,
   ["Pause"])` fills (its presses: the tag "widget"); `--shortcut:"Label=action"`
   a shortcut on the app's icon (its press: the tag "shortcut"); `--icon-fg`,
@@ -1355,7 +1357,12 @@ start fresh each time but for what `keep` names (`import retroui/keep`;
 before left it -- anything `std/jsonutils` reads and writes; nothing is kept
 outside `--watch`). `retrokit run --android app.nim` builds the APK, installs
 it on the phone adb sees, starts it and shows its log (`--watch`: again on
-every save). `retrokit run --watch app.nim` does the same on any
+every save). `retrokit run --hot app.nim` (0.99.8, Linux and the BSDs)
+keeps the window itself: the app's own modules built into a library on every
+save and loaded between two frames -- the scrolls, what was typed, the focus,
+the pictures stay; the app's variables start again (`keep` as with --watch);
+the kit's code changed, or a library that does not load: started again.
+Nothing to do in the app: `app`'s block is the frame. `retrokit run --watch app.nim` does the same on any
 desktop (Windows, macOS, Linux): the X11, Windows, macOS and SDL drivers
 reopen the window where it was ($RETRO_WINDOW_STATE, `keptWindowPlace` /
 `keepWindowPlace` in `uirelays/services`). (`uirelays/target`: `androidApp` is an APK,

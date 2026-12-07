@@ -1,0 +1,16 @@
+[package]
+name = "slint-list"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The kit's `list` bench scene (tools/bench.nim) written with Slint: 100,000 rows of three texts in
+# a ListView (it makes only the rows in view), scrolled 8 pixels a frame, 600 frames asked 16 ms apart; the process's
+# processor time a frame and its most memory, as a JSON line (docs/benchmarks.md, "Beside other
+# kits"). SLINT_BACKEND=winit-software: drawn on the processor; winit-femtovg: OpenGL.
+[dependencies]
+slint = "1.18"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3

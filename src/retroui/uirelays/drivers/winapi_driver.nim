@@ -756,14 +756,14 @@ proc uiScaleFromDpi(dpi: int): int {.inline.} =
   ## come out as exactly 125, 150 and 200 percent.
   if dpi <= 0: 100 else: max(100, dpi * 100 div 96)
 
+proc GetDpiForWindow(hwnd: HWND): UINT {.stdcall, winapi: "user32", importc.}
+
 proc currentUiScale(): int =
   ## The process is per-monitor DPI aware, so window coordinates are physical
   ## pixels and nothing on the way to the screen scales the drawing -- the
   ## monitor's DPI has to land in `uiScale`.
   if gHwnd != nil:
     try:
-      proc GetDpiForWindow(hwnd: HWND): UINT
-        {.stdcall, winapi: "user32", importc.}
       return uiScaleFromDpi(GetDpiForWindow(gHwnd).int)
     except: discard
   # Before Windows 10 1607 there is only the one system-wide DPI.
@@ -2894,21 +2894,21 @@ proc winQuitRequest() =
 
 # ---- Init ----
 
+# (at the module's level, as every `winapi` function: Nim 2.6 links a DLL's import library there alone)
+proc SetProcessDpiAwarenessContext(value: HANDLE): BOOL {.stdcall, winapi: "user32", importc.}
+proc SetProcessDPIAware(): BOOL {.stdcall, winapi: "user32", importc.}
+
 proc setDpiAware() =
   # Try the modern API first (Windows 10 1703+), fall back to older ones.
   # Without this, Windows bitmap-scales the window on high-DPI displays,
   # causing blurry/pixelated rendering.
   type DPI_AWARENESS_CONTEXT = HANDLE
   try:
-    proc SetProcessDpiAwarenessContext(value: DPI_AWARENESS_CONTEXT): BOOL
-      {.stdcall, winapi: "user32", importc.}
     let DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = cast[DPI_AWARENESS_CONTEXT](-4)
     if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0:
       return
   except: discard
   try:
-    proc SetProcessDPIAware(): BOOL
-      {.stdcall, winapi: "user32", importc.}
     discard SetProcessDPIAware()
   except: discard
 
@@ -2934,6 +2934,10 @@ proc initWinapiWindows() =
                                 setTitle: winWindowTitle, layout: winWindowLayout,
                                 target: winTarget)
 
+# (at the module's level: the first use of a DLL links its import library, a pragma Nim 2.6
+# takes there alone)
+proc DwmFlush(): int32 {.stdcall, winapi: "dwmapi", importc.}
+
 proc initWinapiDriver*() =
   initWinapiWindows()
   surfaceRelays = SurfaceRelays(lockSurface: winLockSurface,
@@ -2947,7 +2951,6 @@ proc initWinapiDriver*() =
     gpuGeneration: proc (): int = 0,
     gpuReady: proc (): bool = gGpu)
   setDpiAware()
-  proc DwmFlush(): int32 {.stdcall, winapi: "dwmapi", importc.}
   windowRelays = WindowRelays(
     createWindow: winCreateWindow, getWindowLayout: winGetWindowLayout,
     refresh: winRefresh,

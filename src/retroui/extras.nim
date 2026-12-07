@@ -1995,19 +1995,31 @@ const avatarColors = [color(219, 68, 55), color(15, 157, 88), color(66, 133, 244
                       color(124, 179, 66), color(92, 107, 192), color(240, 98, 146),
                       color(141, 110, 99)]
 
+proc initialsInto(name: string; into: var string) =
+  ## (`initialsOf` into a kept string: 0.99.8, an avatar a frame makes no new one)
+  into.setLen(0)
+  var n = 0
+  var i = 0
+  while i < name.len and n < 2:
+    while i < name.len and name[i] in Whitespace: inc i
+    if i >= name.len: break
+    let r = name.runeAt(i)
+    into.add toUpper(r)              # (unicode's add: no string a letter)
+    inc n
+    while i < name.len and name[i] notin Whitespace: inc i
+
 proc initialsOf*(name: string): string =
   ## "Sultan Al-Said" -> "SA" (the first letters of the first two words).
-  for word in strutils.splitWhitespace(name):
-    if result.runeLen >= 2: break
-    let r = word.runeAt(0)
-    result.add toUpper(r).toUTF8
+  initialsInto(name, result)
+
+var avatarText: string
 
 proc avatar*(name: string; size = 0; color = Color()): bool {.discardable.} =
   ## A round badge with someone's initials, in a color of their own (from
   ## the name); true when clicked.
   let d = if size > 0: size else: FontH * 2 + dp(4)
   let r = place(d, d)
-  let id = idOf("avatar:" & name)
+  let id = makeId(fnv(name, static(fnv("avatar:"))))   # (idOf("avatar:" & name), the text not made)
   var hit = interact(id, r)
   spaceKey(id, hit)
   if hit.focused: ui.takesEnter = true     # (as a button: a default button leaves Enter to it)
@@ -2018,8 +2030,8 @@ proc avatar*(name: string; size = 0; color = Color()): bool {.discardable.} =
   disc(float(r.x) + d / 2, float(r.y) + d / 2, d / 2,
        if hit.showsHover: mixColor(bg, th.text, 0.2) else: bg)
   let st = style(bold = true, size = d / FontH / 2.2)
-  let s = initialsOf(name)
-  text(r.x + (d - textWidth(s, st)) div 2, r.y + (d - lineHeight(st)) div 2, s,
+  initialsInto(name, avatarText)
+  text(r.x + (d - textWidth(avatarText, st)) div 2, r.y + (d - lineHeight(st)) div 2, avatarText,
        color(255, 255, 255), st)
   if hit.focused: focusDots(inset(r, -2))
   if accessOn: accessNode(arButton, name, id = id, r = r)

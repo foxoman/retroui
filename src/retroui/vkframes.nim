@@ -253,7 +253,7 @@ type
     attach: bool                         ## (can be drawn into: RGBA)
   GSlot = object
     cmd: VkHandle
-    fence, pool, acquired, drawn: VkObj
+    fence, pool, acquired: VkObj
     ring: GpuBuf
     used: int
     extra: seq[GpuBuf]
@@ -304,6 +304,8 @@ var
   gW, gH = 0
   gSurface, gSwap: VkObj
   gSwapImgs: seq[VkObj]
+  gSwapDrawn: seq[VkObj]                 ## (0.99.8: an image's "drawn" semaphore, one each -- a slot's,
+                                         ## two for three images, was signalled again while a present still held it)
   gSwapFmt = FmtBgra8
   gSwapStale = true
   gWindowed = false
@@ -683,6 +685,12 @@ proc makeGlSwapchain(): bool =
   discard gf.swapchainImages(vk.dev, gSwap, addr k, nil)
   gSwapImgs.setLen(k)
   if k > 0: discard gf.swapchainImages(vk.dev, gSwap, addr k, addr gSwapImgs[0])
+  # (kept from one swapchain to the next: the device is idle here, none of them is held)
+  while gSwapDrawn.len < int(k):
+    var sinfo = VkSemaphoreCreateInfo(sType: 9)
+    var sem: VkObj
+    if gf.createSemaphore(vk.dev, addr sinfo, nil, addr sem) != 0: return glFail("no semaphores")
+    gSwapDrawn.add sem
   gSwapFmt = fmts[pick].format
   gSwapStale = false
   ownImage(int(w), int(h))
@@ -722,8 +730,7 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
       var finfo = VkFenceCreateInfo(sType: StFenceCreateInfo)
       if vk.f.createFence(vk.dev, addr finfo, nil, addr s.fence) != 0: return glFail("no fence")
       var sinfo = VkSemaphoreCreateInfo(sType: 9)
-      if gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.acquired) != 0 or
-         gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.drawn) != 0: return glFail("no semaphores")
+      if gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.acquired) != 0: return glFail("no semaphores")
       s.ring = ringBuf(RingBytes)
       if s.ring.buf == 0: return glFail("no ring buffer")
     gSlotsMade = true
@@ -776,9 +783,9 @@ proc vgSwap(): bool =
                          dstOffsets: [VkOffset3(y: oh), VkOffset3(x: ow, y: 0, z: 1)])
   gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, img, LayoutDst, 1, addr blit, 0)
   barrier(img, LayoutDst, LayoutPresent)
-  if not submit(s.acquired, s.drawn, 0x1000): return false
+  var drawn = gSwapDrawn[int(index)]
+  if not submit(s.acquired, drawn, 0x1000): return false
   var sc = gSwap
-  var drawn = s.drawn
   var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr drawn,
                             swapchainCount: 1, pSwapchains: addr sc, pImageIndices: addr index)
   var pr: VkResult

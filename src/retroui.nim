@@ -115,6 +115,8 @@ when defined(macosx) and not defined(ios):
 # fields, the focus --: retroui/keep, nothing done in a program run any other way; not exported:
 # an app imports retroui/keep for `keep`)
 import retroui/keep as kitkeep
+when defined(retroHot):
+  import retroui/hotreload     # (`retrokit run --hot`: the frame loaded again in the running window)
 
 import std/[macros, os]
 from retroui/ttf import fontCacheDir
@@ -354,6 +356,24 @@ macro app*(args: varargs[untyped]): untyped =
           `endF`()
           `done`()
         if not `running`(): `close`())
+  elif defined(retroHot):
+    # (0.99.8, `retrokit run --hot`: the block a frame of its own, the newest library's run in its
+    # place; a library's own start opens no second window -- retroui/hotreload)
+    let hotF = bindSym"hotFrame"
+    let hotNow = bindSym"hotLoading"
+    let hotEnd = bindSym"hotStop"
+    result = quote do:
+      proc retroHotView() {.exportc: "retroHotView", cdecl.} =
+        `caption`()
+        if not `stoppedNow`():
+          `body`
+      if `hotNow`(): `hotEnd`()
+      `start`
+      while `beginF`():
+        `hotF`(retroHotView)
+        `endF`()
+        `done`()
+      `close`()
   else:
     result = quote do:
       `start`
