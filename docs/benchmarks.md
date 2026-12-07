@@ -78,6 +78,35 @@ immediate-mode frame whose tiles did not change draws nothing (silky's one buffe
 the clip worked out on the CPU, so a clip never ends a draw, is what the GPU renderer has done
 since 0.99.2).
 
+## Beside other kits (0.99.7)
+
+The kit's `list` scene -- 100,000 rows of three texts, scrolled 8 pixels a frame, 600 frames --
+written with [egui](https://github.com/emilk/egui) (Rust, eframe 0.33 on OpenGL, `ScrollArea::show_rows`)
+and with treeform's [silky](https://github.com/treeform/silky) (Nim, on OpenGL, its rows drawn as
+they come into view), measured as the kit's scenes are: the processor's time a frame (all of the
+process's threads, OpenGL's drawing on the processor with them), the most memory. Medians of three
+runs on one computer with no graphics card -- OpenGL is llvmpipe, Vulkan lavapipe, both on the
+processor --, so these are the kits' work and the drawing's, not a GPU's speed.
+
+| The list | its time a frame | memory |
+|---|---|---|
+| retroui, drawn on the processor | 0.74 ms | 15 MB |
+| retroui, Vulkan (lavapipe) | 0.72 ms | 146 MB |
+| retroui, OpenGL (llvmpipe) | 1.00 ms | 121 MB |
+| silky, OpenGL (llvmpipe) | 1.57 ms | 127 MB |
+| egui, OpenGL (llvmpipe) | 3.91 ms | 111 MB |
+
+What they do differs, and the numbers say it: egui lays out and draws the whole window every frame;
+silky draws it all every frame but lays out little (its text placed by the program); retroui moves
+the rows that were there and draws the strip that came in. egui and silky ran unpaced -- a frame as
+soon as the last was done -- the kit at 60 a second; their time a frame is their own either way.
+The memory on the GPU is mostly OpenGL's or Vulkan's own on the processor. iced and Slint are not
+measured yet.
+
+To run them again: `tools/compare/egui-list` (`cargo build --release`, then the program under a
+screen), `tools/compare/silky-list/silkylist.nim` (silky and what its `nimby.lock` names on the
+path, `FONT=` a .ttf); `RETRO_BENCH=list RETRO_GPU=cpu|1 RETRO_GPU_API=gl|vulkan` the kit's.
+
 ## On the GPU (0.99.5)
 
 `python3 tools/bench.py --gpu vulkan,gl --runs 3` on Linux: medians of 3 runs; the time between

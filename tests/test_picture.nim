@@ -117,6 +117,31 @@ darkWanted = true
 settle()
 check picturesDecoded() > beforeDark, "a dark scheme: the dark picture decoded and shown"
 
+# (0.99.7: photos packed on the workers; two taken in a frame at most)
+ui.theme = Classic
+darkWanted = false
+settle()
+dropPictures()
+let b0 = pictureBitmap(dir / "p1.jpg", r0.w, 150)
+check b0 == nil, "let go: asked again"
+var most = 0
+var frames = 0
+let t0 = getMonoTime()
+while (getMonoTime() - t0).inMilliseconds < 20_000:
+  let before = keptPictureBytes()
+  discard beginFrame()
+  view()
+  endFrame()
+  inc frames
+  let got = keptPictureBytes() - before
+  if got > 0: most = max(most, int((got + int64(r0.w * 150)) div int64(r0.w * 150 * 2)))   # (565: 2 bytes)
+  if not busy() and keptPictureBytes() > 0 and frames > 3 and got == 0: break
+  sleep(200)                         # (time for several to be decoded between two frames)
+let p0 = pictureBitmap(dir / "p0.jpg", r0.w, 150)
+check p0 != nil and p0.format == bfRgb565 and p0.px.len == 0, "a photo kept packed, as the worker packed it"
+check most == picturesPerFrame, "several decoded between two frames: " & $picturesPerFrame &
+      " taken in a frame, the rest in the next (" & $most & ")"
+
 # ---- videos in a feed: only the most seen plays --------------------------------------------------
 
 ui.theme = Classic

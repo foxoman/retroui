@@ -78,8 +78,16 @@ var
   gpuGuardPath*: string
     ## A file that is there while the GPU is being started and for the first
     ## frames: found at the next start, it says that run crashed there, and
-    ## frames are drawn on the CPU (set by the app's start).
+    ## frames are drawn on the CPU (set by the app's start). (0.99.7) It counts such starts for each
+    ## API: an API is passed over for the next only once it stopped the app `gpuStartTries` times
+    ## running -- a crash that was not its doing does not take the GPU away.
+  gpuStartTries* = 2
+    ## (0.99.7) How many starts running with an API that stopped the app (before a frame was
+    ## shown and 3 seconds went by) before that API is passed over for the next.
   gpuFramesOk: int
+  gpuStartedAt: MonoTime            # (when the API that draws started: 3 s, then it holds)
+  guardFails: array[GpuApi, int]    # (each API's starts that stopped the app, running)
+  guardStarting = -1                # (the API being started now, as the guard says: -1 none)
   gpuLosses: int               ## (times the GPU was lost: tried again, three times at most)
   gpuRetryIn: int              ## (frames until it is tried again)
   maskAtlas, colorAtlas: Atlas
@@ -102,6 +110,8 @@ var
   # screen, as where the GPU cannot keep one.
   keptTex: Tex                 ## the kept frame (0: none)
   keptW, keptH: int
+  moveTex: Tex                 ## (0.99.7) a scrolled view's rows on their way (`gpuMoveRows`), kept
+  moveW, moveH: int            ## ... its size: the largest asked for
   keptValid: bool              ## it holds the frame on the screen (but `overlayNow`'s)
   intoKept: bool               ## this frame is drawn into it (else onto the screen)
   keepOk: bool                 ## a frame can be kept (drawn into, put on the screen)
@@ -160,6 +170,34 @@ var
   gpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[uint32];
                       texs: array[4, Tex]]]   ## (0.99.3: what is under each corner, kept by the GPU)
 
+var
+  gpuUploadBudget* = 384 * 1024
+    ## (0.99.7) Device pixels of new pictures and new shapes' masks sent to the GPU in one frame at
+    ## most (0: no limit). Past it, what is new waits for the next frames -- a picture drawn as a
+    ## faint placeholder meanwhile --: the first frame of a row of posters scrolling in sent 700 K
+    ## pixels and took 14 ms on a tablet. Text is never held back.
+  budgetLeft = high(int) div 2     # (this frame's: unlimited but while a frame is drawn)
+  gpuDeferred: seq[Rect]           # (device rectangles held back this frame: drawn next)
+  gpuMoreToSend*: bool
+    ## (0.99.7) The last frame held something back for the next (`gpuUploadBudget`): the kit draws
+    ## another.
+
+proc spend(px: int): bool =
+  ## (room in this frame's budget for `px` pixels sent -- the first always has it)
+  if gpuUploadBudget <= 0 or budgetLeft >= px or budgetLeft >= gpuUploadBudget:
+    budgetLeft -= px
+    return true
+  if profOn: profCount("GPU uploads held for the next frame", 1)
+
+proc guardDone()
+
+proc guardCheck*() =
+  ## (0.99.7; the kit calls it after each frame) A frame shown and 3 seconds since the GPU's API
+  ## started: it holds -- its starts' count (`gpuGuardPath`) back to 0. Checked after each frame,
+  ## drawn or not, and as the app goes to the background.
+  if guardStarting >= 0 and gpuFramesOk >= 1 and (getMonoTime() - gpuStartedAt).inMilliseconds >= 3000:
+    guardDone()
+
 proc dropFilterState()
 
 proc forgetGpuBlurs() =
@@ -188,6 +226,9 @@ proc dropGpuState() =
   keptTex = Tex(0)
   keptW = 0
   keptH = 0
+  moveTex = Tex(0)
+  moveW = 0
+  moveH = 0
   keptValid = false
   intoKept = false
   partHistN = 0
@@ -204,6 +245,7 @@ proc freeGpuState() =
   for a in [addr maskAtlas, addr colorAtlas]:
     if a.tex != Tex(0): be.freeTexture(a.tex)
   if keptTex != Tex(0): be.freeTexture(keptTex)
+  if moveTex != Tex(0): be.freeTexture(moveTex)
   for k in blurKept.mvalues:
     if k.tex != 0: be.freeTexture(Tex(k.tex))
   for t in frameTexs: be.freeTexture(t)
@@ -214,6 +256,7 @@ proc trimGpuCaches() =
   ## frame given back to the GPU's memory -- made again when they are next drawn; the program,
   ## the buffers and the atlases kept. Only where the device can be used now: Android's goes
   ## with its surface by itself)
+  guardCheck()
   if not gpuOn or gpuGen < 0 or not be.ready(): return
   for e in texCache.values:
     if not e.outside:
@@ -232,6 +275,10 @@ proc trimGpuCaches() =
   keptW = 0
   keptH = 0
   keptValid = false
+  if moveTex != Tex(0): be.freeTexture(moveTex)
+  moveTex = Tex(0)
+  moveW = 0
+  moveH = 0
   lastVerts.setLen(0)
   lastBatches.setLen(0)
   gpuMasks.setLen(0)
@@ -609,6 +656,9 @@ proc gpuPath(c: Cmd; screen: Rect) =
     maskAtlas.atlasQuad(e[], float32(cl.x - 1), float32(cl.y), float32(e.w), float32(e.h),
                         c.color and 0xFFFFFF'u32, 255, clip)
     return
+  if not spend(cl.w * cl.h):
+    gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
+    return
   let m = pathMask(c, cl)
   maskQuad(key, unsafeAddr m, cl.x - 1, cl.y, c.color and 0xFFFFFF'u32, clip)
 
@@ -847,6 +897,11 @@ proc gpuImage*(key: uint64; w, h: int; px: ptr UncheckedArray[uint32]; changed: 
   let e = addr texCache.mgetOrPut(cast[pointer](key), TexEntry())
   syncPixels(e[], px, w, h, intersect(changed, rect(0, 0, w, h)), whole)
 
+proc onGpuNow(b: Bitmap): bool =
+  ## (its textures on the GPU, as big as it and of the same pixels but rows that changed)
+  texCache.withValue(cast[pointer](b), e):
+    return e.tiles.len > 0 and e.w == b.w and e.h == b.h and e.whole == b.whole
+
 proc gpuBitmap(c: Cmd; clip: Rect) =
   let b = frameBitmaps[c.a]
   if not b.pixelsReady: return
@@ -856,6 +911,11 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
   let dy = float32(c.r.y) * s
   let dw = float32(c.r.w) * s
   let dh = float32(c.r.h) * s
+  if not onGpuNow(b) and not spend(b.w * b.h):
+    # (0.99.7: past this frame's budget -- a faint placeholder now, the picture in the next frames)
+    quad(dx, dy, dx + dw, dy + dh, 0, 0, 0, 0, 0x808080'u32, 40, ModeSolid, cl)
+    gpuDeferred.add intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1))
+    return
   let e = syncBitmap(b)
   let linear = not (dw >= float32(b.w) and dh >= float32(b.h))
   let kx = dw / float32(b.w)
@@ -1235,8 +1295,7 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
   if result and gpuFramesOk < 600:
     inc gpuFramesOk
     if gpuFramesOk == 600: gpuLosses = 0     # (it holds: a later loss is tried again too)
-    if gpuFramesOk == 30 and gpuGuardPath.len > 0:
-      try: removeFile(gpuGuardPath) except CatchableError: discard
+  if result: guardCheck()
 
 proc tryKeep() =
   ## (a frame can be kept -- drawn into a texture, put on the screen -- where the backend draws
@@ -1404,8 +1463,13 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   ## it keeps its pixels, else into the kept frame, which is then put on
   ## the screen; a frame that changed much is drawn whole.
   shown = false
+  guardCheck()
   if not beginGpuFrame(): return false
   if not keepTried: tryKeep()
+  # (0.99.7: this frame's room for new pictures and shapes -- `gpuUploadBudget`)
+  budgetLeft = if gpuUploadBudget > 0: gpuUploadBudget else: high(int) div 2
+  gpuDeferred.setLen(0)
+  defer: budgetLeft = high(int) div 2
   let canKeep = keepOk and fbW <= maxTex and fbH <= maxTex
   let age = be.bufferAge()
   # (what the screen shows of the frame: all of it, or -- a floating window -- its top left,
@@ -1543,6 +1607,11 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     gpuOn = false
     return false
   for t in 0 ..< tilesX * tilesY: shownTiles[t] = tileHash[t]
+  if gpuDeferred.len > 0:
+    # (0.99.7: what waited for room drawn in the next frame: its tiles not as shown)
+    for r in gpuDeferred:
+      eachTile(r, t): shownTiles[t] = 0
+    gpuMoreToSend = true
   if intoKept: keptValid = true
   elif keptTex != Tex(0): keptValid = false
   intoKept = false
@@ -1616,6 +1685,24 @@ proc gpuSelfTest(): bool =
   result = px.len == 4 and ch(0, 16) == 255 and ch(0, 0) == 0 and ch(1, 8) == 255 and ch(2, 0) == 255 and
            ch(2, 8) == 0 and near(ch(3, 16), 128) and near(ch(3, 0), 255)
   if not result: gpuDebug("self test: " & $px)
+
+var warmIdleAt = -1_000_000          # (the frame the backend had nothing more to make ahead)
+
+proc gpuWarmWanted*(): bool =
+  ## (0.99.7) The GPU's backend has something to make ahead between frames (`gpuWarmStep`): after it
+  ## had nothing, asked again some 600 frames later (a pipeline made since, to keep on the disk).
+  gpuOn and be.warm != nil and gpuFrame > 2 and gpuFrame - warmIdleAt > 600
+
+proc gpuWarmStep*(): bool =
+  ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The backend makes
+  ## ahead one more of what a frame may ask for -- a pass's pipeline: made at its first use, it
+  ## stopped a scrolled view's first move --, or keeps what it made on the disk. False when there
+  ## was nothing to do.
+  if gpuWarmWanted() and getThreadId() == gpuThreadId and be.ready():
+    let t = profBegin("GPU: warm")
+    result = be.warm()
+    profEnd("GPU: warm", t)
+    if not result: warmIdleAt = gpuFrame
 
 var gpuWhyNot = ""
   ## (0.99.3: why the GPU did not start, for `gpuDescription`)
@@ -1700,6 +1787,58 @@ proc gpuApi*(): GpuApi =
   ## (0.99.5) The GPU's API frames are drawn with now (`drawnWithGpu`).
   be.api
 
+proc writeGuard() =
+  ## (the guard as it is now: the API being started, each API's starts that stopped the app)
+  if gpuGuardPath.len == 0: return
+  var t = ""
+  if guardStarting >= 0: t.add "starting " & $GpuApi(guardStarting) & "\n"
+  for a in GpuApi:
+    if guardFails[a] > 0: t.add "failed " & $a & " " & $guardFails[a] & "\n"
+  try:
+    if t.len == 0: removeFile(gpuGuardPath)
+    else:
+      createDir(parentDir(gpuGuardPath))
+      writeFile(gpuGuardPath, t)
+  except CatchableError: discard
+
+proc readGuard() =
+  ## (the guard the last run left: the API it was starting -- it stopped the app there -- counted)
+  for a in GpuApi: guardFails[a] = 0
+  guardStarting = -1
+  if gpuGuardPath.len == 0 or not fileExists(gpuGuardPath): return
+  let text = try: readFile(gpuGuardPath) except CatchableError: ""
+  var dying = -1
+  for line in text.splitLines:
+    let w = strutils.splitWhitespace(line)
+    for a in GpuApi:
+      if w.len >= 2 and w[1] == $a:
+        if w[0] == "starting": dying = ord(a)
+        elif w[0] == "failed" and w.len >= 3: guardFails[a] = (try: parseInt(w[2]) except ValueError: 0)
+  # (a guard of before 0.99.7 -- "starting the GPU" --: the first API counted)
+  if dying < 0 and text.startsWith("starting the GPU"):
+    let order = gpuApisTried()
+    if order.len > 0: dying = ord(order[0])
+  if dying >= 0: inc guardFails[GpuApi(dying)]
+  writeGuard()
+
+proc guardDone() =
+  ## (the API being started drew its first frames: its count back to 0)
+  if guardStarting >= 0:
+    guardFails[GpuApi(guardStarting)] = 0
+    guardStarting = -1
+    writeGuard()
+
+import std/exitprocs
+addExitProc(proc () =
+  # (the app ends as it should with the GPU drawing: it held)
+  if gpuOn and gpuFramesOk >= 1: guardDone())
+
+proc guardOff() =
+  ## (the API being started did not start -- it said so, it did not stop the app: not counted)
+  if guardStarting >= 0:
+    guardStarting = -1
+    writeGuard()
+
 proc startWith(): bool
 
 var gpuPassedOver = ""
@@ -1712,11 +1851,21 @@ proc startGpu(): bool =
   gpuTried = true
   if gpuWanted == gmCpu: return false
   gpuNoDevice = false
+  readGuard()
   var why: seq[string]
   template started() =
     gpuPassedOver = why.join("; ")      # (what was tried first, and why it does not draw)
     return true
-  for api in gpuApisTried():
+  let forcedNow = getEnv("RETRO_GPU").toLowerAscii in ["1", "gpu"]
+  var passed = 0
+  let tried = gpuApisTried()
+  for api in tried:
+    if guardFails[api] >= gpuStartTries and not forcedNow:
+      # (0.99.7: it stopped the app as it started, that many starts running: the next API)
+      why.add $api & ": it stopped the app as it started (" & $guardFails[api] & " times)"
+      gpuDebug($api & " passed over: it stopped the app " & $guardFails[api] & " times as it started")
+      inc passed
+      continue
     be = gpuBackendMakers[api]()
     if api == gaGl and gpuRendererRelays != nil:
       let driver = gpuRelays
@@ -1726,8 +1875,9 @@ proc startGpu(): bool =
       gpuRelays = driver
     if startWith(): started()
     if gpuWhyNot.len > 0: why.add $api & ": " & gpuWhyNot
-    if gpuNoDevice or gpuCrashed: break
+    if gpuNoDevice: break
   gpuTried = true
+  gpuCrashed = passed > 0 and passed == tried.len
   gpuWhyNot = why.join("; ")
   false
 
@@ -1740,21 +1890,15 @@ proc startWith(): bool =
     gpuNoDevice = true
     gpuDebug("no graphics device: drawing on the CPU (OpenGL not loaded)")
     return false
-  if gpuGuardPath.len > 0 and fileExists(gpuGuardPath) and not forced:
-    gpuCrashed = true
-    gpuDebug("the last run stopped while starting the GPU: drawing on the CPU")
-    return false
-  if gpuGuardPath.len > 0:
-    try:
-      createDir(parentDir(gpuGuardPath))
-      writeFile(gpuGuardPath, "starting the GPU\n")
-    except CatchableError: discard
+  guardStarting = ord(be.api)
+  writeGuard()
   gpuFramesOk = 0
+  gpuStartedAt = getMonoTime()
   var why = ""
   if not be.start(why):
     gpuDebug($be.api & ": " & why)
     gpuWhyNot = why
-    if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
+    guardOff()
     return false
   gpuCaps = be.info()
   gpuDebug($gpuCaps.api & " " & gpuCaps.version & ": " & gpuCaps.renderer & ", max texture " &
@@ -1763,7 +1907,7 @@ proc startWith(): bool =
     gpuDebug("a software renderer: drawing on the CPU")
     gpuWhyNot = gpuCaps.renderer & " is not a real GPU"
     be.stop()
-    if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
+    guardOff()
     return false
   gpuGen = -1
   if fbW <= 0 or fbH <= 0 or not gpuSelfTest():
@@ -1772,7 +1916,7 @@ proc startWith(): bool =
     freeGpuState()
     be.stop()
     gpuGen = -1
-    if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
+    guardOff()
     return false
   gpuOn = true
   gpuThreadId = getThreadId()
@@ -1786,7 +1930,9 @@ proc setGpuMode*(m: GpuMode) =
   if gpuOn and m == gmCpu: stopGpu()
   gpuTried = false
   gpuCrashed = false
-  if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
+  guardStarting = -1
+  for a in GpuApi: guardFails[a] = 0
+  writeGuard()
   shownHash = 0
   for t in shownTiles.mitems: t = 0
 
@@ -1803,7 +1949,7 @@ proc gpuDescription*(): string =
   if gpuOn: "GPU: " & gpuCaps.renderer & " (" & $gpuCaps.api &
               (if gpuCaps.api != gaGl and gpuCaps.version.len > 0: " " & gpuCaps.version else: "") & ")" &
               (if gpuPassedOver.len > 0: "; " & gpuPassedOver else: "")
-  elif gpuCrashed: "CPU (the GPU failed to start last time)"
+  elif gpuCrashed: "CPU (each GPU API stopped the app as it started: " & gpuWhyNot & ")"
   elif gpuNoDevice: "CPU (no graphics device)"
   elif gpuWhyNot.len > 0 and gpuWanted != gmCpu: "CPU (" & gpuWhyNot & ")"
   elif gpuWanted == gmCpu: "CPU"
@@ -1933,16 +2079,27 @@ proc gpuMoveRows(ad: Rect; d: int): bool {.nimcall.} =
     return false
   let fromY = if d > 0: ad.y + d else: ad.y
   let toY = if d > 0: ad.y else: ad.y - d
-  let t = be.newTexture(ad.w, h, tkColor, nil)
-  if t == Tex(0): return false
-  if be.copyOut(rect(ad.x, fromY, ad.w, h), t):
+  # (0.99.7: one texture kept for it, as big as the largest asked for -- a texture made and let go
+  # of at each move cost one frame 69 ms on a Maleoon tablet's Vulkan; the rows copied to its
+  # corner, read from there)
+  if moveTex == Tex(0) or ad.w > moveW or h > moveH:
+    if moveTex != Tex(0): be.freeTexture(moveTex)
+    moveW = min(maxTex, max(moveW, (ad.w + 63) and not 63))
+    moveH = min(maxTex, max(moveH, (h + 63) and not 63))
+    moveTex = be.newTexture(moveW, moveH, tkColor, nil)
+    if profOn: profCount("GPU move texture made", 1)
+    if moveTex == Tex(0):
+      moveW = 0
+      moveH = 0
+      return false
+  if be.copyOut(rect(ad.x, fromY, ad.w, h), moveTex):
     let to = rect(ad.x, toY, ad.w, h)
     be.clip(to)
-    # (its numbers as the fragment's rows count, from the bottom: every API's)
-    result = be.fx(fxCopy, t, Tex(0), to, [float32(ad.x), float32(fbH - toY - h), float32(ad.w), float32(h)],
-                   blCopy)
+    # (its numbers as the fragment's rows count, from the bottom: every API's; the texture's
+    # size, the rows in its corner)
+    result = be.fx(fxCopy, moveTex, Tex(0), to, [float32(ad.x), float32(fbH - toY - h), float32(moveW),
+                   float32(moveH)], blCopy)
     be.clip(Rect())
-  be.freeTexture(t)
 
 proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
   ## (the blur under frosted glass made on the GPU as `shrinkBlur` makes it on the CPU: the frame

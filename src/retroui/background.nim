@@ -87,6 +87,8 @@ type
     page*: int              ## tkPage: the page drawn
     modified*: Time         ## tkFolder: when the folder last changed, as it was listed
     answer*: seq[string]    ## tkAsk: the answer (see `AskKind`)
+    packed*: seq[byte]      ## (0.99.7) tkPicture asked `compact`, nothing see-through in it: its
+                            ## pixels as `bfRgb565` (`px` empty then)
 
   TaskDone* = proc (r: var TaskResult) {.closure.}
     ## Called on the UI thread with a finished (or cancelled) request.
@@ -102,6 +104,7 @@ type
     page: int
     ask: AskKind
     cover: bool        # (a picture made to cover maxW x maxH, cut to it: `pictureAsync`'s `cover`)
+    compact: bool      # (0.99.7: an opaque one packed as bfRgb565 on the worker: `pictureAsync`'s)
 
 type
   Shared = object
@@ -210,7 +213,21 @@ proc runTask(t: Task) =
           else:
             r.w = b.w
             r.h = b.h
-            r.px = move b.px
+            var opaque = t.compact
+            if opaque:
+              for p in b.px:
+                if (p shr 24) != 255:
+                  opaque = false
+                  break
+            if opaque:
+              # (0.99.7: packed here, on the worker -- on the thread that draws it cost a frame)
+              r.packed = newSeq[byte](2 * b.w * b.h)
+              for i, p in b.px:
+                let v = rgb565Of(p)
+                r.packed[2 * i] = byte(v and 255)
+                r.packed[2 * i + 1] = byte(v shr 8)
+            else:
+              r.px = move b.px
         of tkFolder:
           # (its date first: what changes while it is listed is seen as a change after)
           r.modified = vModTime(t.path)
@@ -314,15 +331,17 @@ proc submit(t: sink Task; onDone: TaskDone): int =
   wakeIn(15)
 
 proc pictureAsync*(path: string; maxW, maxH: int; priority = 0; group = 0;
-                   onDone: TaskDone = nil; cover = false): int =
+                   onDone: TaskDone = nil; cover = false; compact = false): int =
   ## Decodes the picture `path` (no larger than `maxW` x `maxH`) on a worker
   ## thread; returns the ticket its `TaskResult` will carry. Higher
   ## `priority` goes first; of the same priority the newest goes first.
   ## With `onDone` the result goes there, else to `finished`. `cover`: made to
   ## cover `maxW` x `maxH` and cut to it, its middle kept (a photo in a cell of
-  ## its own shape, 0.97) -- decoded no larger than that needs.
+  ## its own shape, 0.97) -- decoded no larger than that needs. `compact` (0.99.7): a picture with
+  ## nothing see-through in it packed in two bytes a pixel on the worker (`TaskResult.packed`,
+  ## `toBitmap` gives a `bfRgb565` one), not on the thread that draws.
   submit(Task(kind: tkPicture, path: path, maxW: maxW, maxH: maxH,
-              priority: priority, group: group, cover: cover), onDone)
+              priority: priority, group: group, cover: cover, compact: compact), onDone)
 
 proc pageAsync*(path: string; page, maxW, maxH: int; priority = 0; group = 0;
                 onDone: TaskDone = nil): int =
@@ -549,7 +568,13 @@ proc forgetLater*(what: AskKind; under = "") =
   for k in gone: laters.del k
 
 proc toBitmap*(r: sink TaskResult): Bitmap =
-  ## A finished picture as a `Bitmap` (nil when it failed).
+  ## A finished picture as a `Bitmap` (nil when it failed): `bfRgb565` when it came packed (0.99.7).
+  if r.w > 0 and r.h > 0 and r.packed.len == 2 * r.w * r.h:
+    let b = packedBitmap(r.w, r.h, bfRgb565)
+    b.packed = move r.packed
+    b.opaque = true
+    b.changed()
+    return b
   if r.w <= 0 or r.h <= 0 or r.px.len < r.w * r.h: return nil
   result = newBitmap(0, 0)
   result.w = r.w

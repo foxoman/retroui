@@ -382,9 +382,10 @@ label gpuDescription()                  # "GPU: Mali-G78 (Vulkan 1.3)"
 if needMyShaders: setGpuApis([gaGl])     # gpuCompileProgram's are OpenGL's
 ```
 
-The GPU renderer draws with each system's own API: Vulkan on Android and on X11, Metal on macOS
-and iOS, Direct3D 12 then 11 on Windows, WebGPU in a page (0.99.6), OpenGL (ES) where they cannot
-start and on Wayland and the screen driver, WebGL 2 in a page without WebGPU -- the newest first,
+The GPU renderer draws with each system's own API: Vulkan on Android, on X11 and (0.99.7) on
+Wayland and the screen driver -- drawn off the screen there and read into their buffers, as OpenGL
+is --, Metal on macOS and iOS, Direct3D 12 then 11 on Windows, WebGPU in a page (0.99.6), OpenGL
+(ES) where they cannot start, WebGL 2 in a page without WebGPU -- the newest first,
 each started and its first frame read back, passed over for the next without a word when it is
 wrong; the CPU after them all. `gpuDescription` says which draws and why the ones before it did
 not; `setGpuApis`, `RETRO_GPU_API=vulkan|metal|d3d12|d3d11|gl` and the build's `-d:useVulkan`,

@@ -1700,6 +1700,21 @@ proc wlGpuShow(rects: openArray[Rect]): bool =
   present(w)
   true
 
+proc wlGpuPixelsSize(): tuple[w, h: int] =
+  ## (0.99.7: the window's buffer, for a GPU API that reads its frame into it -- Vulkan)
+  if wins.len > 0 and wins[0].configured and wins[0].w > 0: (wins[0].w, wins[0].h) else: (0, 0)
+
+proc wlGpuPixels(rects: openArray[Rect]; read: GpuPixelReader): bool =
+  ## (0.99.7: the frame of a GPU API that draws off the screen -- Vulkan -- read into the window's
+  ## buffer by `read`, the parts that changed, and shown)
+  let w = if wins.len > 0: wins[0] else: nil
+  if w == nil: return false
+  if not ensureBack(w): return true               # (no buffer now: the next frame's)
+  for r in read(w.pb.px, w.pb.stride, w.bufs[w.back].w, w.bufs[w.back].h, rects):
+    w.pb.damage = union(w.pb.damage, r)
+  present(w)
+  true
+
 proc initWaylandDriver*() =
   ftTarget = target
   accessRelays = AccessRelays(start: wlAccessStart, update: atspiUpdate)
@@ -1712,7 +1727,8 @@ proc initWaylandDriver*() =
     gpuIsEs: proc (): bool = true,
     gpuGeneration: proc (): int = 0,
     gpuReady: wlGpuReady,
-    gpuBufferAge: gpuReadAge)
+    gpuBufferAge: gpuReadAge,
+    gpuPixels: wlGpuPixels, gpuPixelsSize: wlGpuPixelsSize)
   windowsRelays = WindowsRelays(openWindow: wlOpenWindow, closeWindow: wlCloseWindow,
                                 setTitle: wlWindowTitle, layout: wlWindowLayout,
                                 target: wlTarget, framed: wlWindowFramed)

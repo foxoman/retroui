@@ -7,6 +7,7 @@
 #
 # Needs the Android NDK (r27), FFmpeg's source (6.0) and Media3's (its decoder_ffmpeg JNI):
 #   NDK=~/android-ndk-r27c FF=~/ffmpeg MEDIA=~/media OUT=~/ffout bash build-ffmpeg.sh
+# (ABIS="x86_64" builds that one alone.)
 # Then the app is built with the folder of the libraries: retroapk ... --java:$OUT
 # (OUT/lib/<abi>/libffmpegJNI.so goes in beside the app's own library).
 set -e
@@ -38,5 +39,10 @@ build() {  # abi arch cpu triple extra
   $TC/llvm-strip --strip-unneeded "$OUT/lib/$1/libffmpegJNI.so"
   ls -la "$OUT/lib/$1/libffmpegJNI.so"
 }
-build arm64-v8a aarch64 armv8-a aarch64-linux-android ""
-build x86_64 x86_64 x86-64 x86_64-linux-android "--disable-asm"
+# (ABIS="x86_64": one only -- the emulator's, as CI's stream check builds it)
+for abi in ${ABIS:-arm64-v8a x86_64}; do
+  case $abi in
+    arm64-v8a) build arm64-v8a aarch64 armv8-a aarch64-linux-android "" ;;
+    x86_64) build x86_64 x86_64 x86-64 x86_64-linux-android "--disable-asm" ;;
+  esac
+done

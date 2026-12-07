@@ -684,3 +684,24 @@ service android:name=org.lib.Sync
     echo "apk: --shrink (R8) ok"
   else: echo "apk: (no R8, javac or android.jar here: --shrink not checked)"
   removeDir(dir)
+
+block:
+  # (0.99.7: --variant:NAME -- its own Java folder where there is one, its version and flag)
+  let dir = getTempDir() / "retroapk-variant"
+  removeDir(dir)
+  createDir(dir / "java" / "kitplayer")
+  createDir(dir / "glue-kitplayer")
+  createDir(dir / "plain")
+  var javas = @[dir / "java", dir / "glue", dir / "plain"]
+  var version = "2.5.5"
+  var flags: seq[string]
+  applyVariant("kitplayer", javas, version, flags)
+  doAssert javas == @[dir / "java" / "kitplayer", dir / "glue-kitplayer", dir / "plain"], $javas
+  doAssert version == "2.5.5-kitplayer" and flags == @["-d:variant_kitplayer"], version & " " & $flags
+  var same = @[dir / "java"]
+  var v2 = "1.0"
+  var f2: seq[string]
+  applyVariant("", same, v2, f2)
+  doAssert same == @[dir / "java"] and v2 == "1.0" and f2.len == 0
+  removeDir(dir)
+  echo "apk: --variant (its Java folder, version and flag) ok"

@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.6"
+const RetroVersion* = "0.99.7"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1833,6 +1833,7 @@ type AnimState = object
   t0, ms, seen: int
 
 var anims: Table[Id, AnimState]   # (the values `animated` moves, by where they are asked)
+var motionAt = -1_000_000          # (0.99.7: the last frame something moved -- `pageMoving`)
 
 proc animatedAt*(id: Id; target: float; ms: int; start = NaN): float =
   ## `animated` for a value of your own id (`idOf`).
@@ -1857,6 +1858,7 @@ proc animatedAt*(id: Id; target: float; ms: int; start = NaN): float =
     a.cur = a.to                 # (less movement asked: there at once)
   else:
     a.cur = a.frm + (a.to - a.frm) * easeOut(d / a.ms)     # (fast, then slowing)
+    motionAt = now
     wakeIn(16)
   anims[id] = a
   if anims.len > 256:
@@ -5115,12 +5117,73 @@ proc applyEvent(e: Event): bool =
 
 proc routeToWindow(e: Event) {.nimcall.}
 
-var idlePollers*: seq[proc (): bool {.nimcall.}]
+var idlePollers* = newSeqOfCap[proc (): bool {.nimcall.}](16)
   ## Asked every 50 ms while the app waits for input: true wakes it for a
   ## frame. For what comes from outside the system's input -- a line on a
   ## socket (the driver, `retroui/drive`) -- with no frame drawn for nothing
   ## while it waits.
 var polledAwake: bool             # (this frame was woken by a poller)
+
+# ---- (0.99.7) heavy work held while a page moves -------------------------------------------------
+
+const StillMs = 150                ## (after the last move: still)
+var stillWork: seq[proc () {.closure.}]
+
+proc noteMotion*() =
+  ## (0.99.7) Something of the app's own moves now (a page it slides itself, a drag of its own):
+  ## `pageMoving` is true this frame and a short while after.
+  motionAt = ui.now
+
+proc pageMoving*(): bool =
+  ## (0.99.7) A page is moving, or about to: a finger (or the mouse's button) down, a list or a
+  ## page gliding or flung, an `animated` value sliding, `noteMotion` -- and the 150 ms after.
+  ## Heavy work on the drawing thread waits while it is (`runWhenStill`): a frame of 50 ms while a
+  ## finger drags is a stutter; once all is still nobody sees it.
+  if ui.mouseDown or scrollAnims.len > 0:
+    motionAt = ui.now
+    return true
+  ui.now - motionAt < StillMs
+
+proc stillPoll(): bool {.nimcall.} =
+  ## (between frames, while the app waits for input: one piece of held work, when nothing moves)
+  if stillWork.len == 0 or pageMoving(): return false
+  let w = stillWork[0]
+  stillWork.delete(0)
+  w()
+  true                              # (a frame: what it changed shown)
+
+proc runWhenStill*(work: proc () {.closure.}) =
+  ## (0.99.7) `work` run on the drawing thread between frames once no page is moving
+  ## (`pageMoving`) -- at the app's next wait for input when none is. One piece at each wait, in
+  ## the order given, a frame drawn after each. For what takes tens of milliseconds and need not
+  ## happen this instant: a playlist of 86 000 channels taken in, the settings saved, an index
+  ## made.
+  ##
+  ## .. code-block:: nim
+  ##   onPlaylist = proc (text: string) =
+  ##     runWhenStill(proc () = channels = parsePlaylist(text))
+  stillWork.add work
+  ui.redraw = true                  # (a frame: its end puts the poller in -- `pollersNow`)
+
+proc stillWaiting*(): int = stillWork.len
+  ## (0.99.7) How many pieces `runWhenStill` holds now.
+
+proc warmPoll(): bool {.nimcall.} =
+  # (0.99.7: while nothing moves, the GPU's backend makes ahead what a frame may ask for)
+  if not pageMoving(): discard gpuWarmStep()
+  false
+
+proc aheadPoll(): bool {.nimcall.} =
+  # (0.99.7: while nothing moves, the glyphs of lines just out of view made, 3 ms at a time)
+  if not pageMoving(): discard prepareTextAhead(3.0)
+  false
+
+proc pollerOn(p: proc (): bool {.nimcall.}; on: bool) =
+  ## (a poller in `idlePollers` only while it has work: with none there, the app's wait for input
+  ## is one wait, not one every 50 ms)
+  let i = idlePollers.find(p)
+  if on and i < 0: idlePollers.add p
+  elif not on and i >= 0: idlePollers.delete(i)
 
 proc feedEvent*(e: Event) =
   ## An event as if it came from the system: taken by the next frames, after
@@ -5659,6 +5722,14 @@ var beginFrameHooks*: seq[proc () {.nimcall.}]
 var endFrameHooks*: seq[proc () {.nimcall.}]
   ## Run at the start of every `endFrame` (toasts and other overlays).
 
+endFrameHooks.add proc () =
+  # (0.99.7: a finger down, a list moving -- `pageMoving` still for 150 ms after the last of it;
+  # the pollers of held work and of the GPU's made-ahead in while they have some)
+  if ui.mouseDown or scrollAnims.len > 0: motionAt = ui.now
+  pollerOn(stillPoll, stillWork.len > 0)
+  pollerOn(warmPoll, gpuWarmWanted())
+  pollerOn(aheadPoll, textAheadWaiting() > 0)
+
 var
   statT0: MonoTime
   statAvg: float                  # ms, smoothed
@@ -5696,6 +5767,9 @@ proc framesShown*(): int = shownCount
 var appSpan: MonoTime                ## (the frame's span of the app's own code: the profiler)
 
 proc noteFrame(presented: bool) =
+  if profOn:
+    # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
+    profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide else: fdRest
   profFrameEnd()
   let ms = float((getMonoTime() - statT0).inMicroseconds) / 1000
   statAvg = if statAvg == 0: ms else: statAvg * 0.9 + ms * 0.1
@@ -6470,7 +6544,9 @@ proc beginFrame*(): bool =
     else: -1
   ui.redraw = false
   frameEvents = 0
+  profWaitBegin()
   pump(waitMs)
+  profWaitEnd()
   if whyFrames:
     frameCause =
       if frameEvents > 0: $frameEvents & (if frameEvents == 1: " input event" else: " input events")
@@ -7252,6 +7328,11 @@ proc endFrame*() =
   let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
   profEnd("present", tShow)
+  if gpuMoreToSend:
+    # (0.99.7: the GPU held new pictures back for the next frame -- `gpuUploadBudget`)
+    gpuMoreToSend = false
+    wakeIn(1)
+  guardCheck()
   if frameTimesOn: lastPresentMs = float((getMonoTime() - presentAt).inMicroseconds) / 1000
   if strictOn:
     inFrameNow = false

@@ -122,7 +122,7 @@ NOT_CONTROLS = {
         "beginMdi", "endMdi", "beginMdiWindow", "endMdiWindow",
         "mdiIsActive", "mdiTitleDragged", "mdiAreaRect",     # MDI state
         "keyFor", "setKey", "commandsOf", "storeKeymap", "restoreKeymap",
-        "systemName", "aboutInfo",                           # keymap and About data
+        "systemName", "aboutInfo", "deviceFacts",            # keymap and About data
         "globalHotkey", "globalHotkeyTaken", "releaseGlobalHotkey",  # the system's (docs/system.md)
     },
     "dock": {  # (the dock's model; dockPanels draws it)

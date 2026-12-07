@@ -5,6 +5,10 @@
 # that imports retro_exoplayer. Run it after a change to the Java or for a newer Media3
 # (MEDIA3=1.11.1), and keep the dex it makes beside it (the package's users build no Java).
 #
+# THIN=1 (0.3) makes ../android-shared/classes.dex instead: ExoGlue and the FFmpeg extension
+# alone, Media3 and Guava left out -- for an app that brings Media3 itself (retroapk --maven), one
+# copy of it in the APK (the package's Nim takes that folder with -d:exoplayerShared; README).
+#
 # Needs java and javac (11 or newer), curl, unzip and an android.jar (ANDROID_JAR, or the newest
 # platform of the Android SDK in ANDROID_HOME). Media3 and R8 come from Google's Maven, Guava
 # from Maven Central -- GUAVA_JAR, a guava jar of your own (with failureaccess in it or beside it
@@ -81,11 +85,18 @@ cat > "$work/rules/exoglue.pro" <<'PRO'
 -keep class org.retro.exoplayer.ExoGlue { public static java.lang.String call(android.app.Activity, java.lang.String, java.lang.String[]); }
 # (the FFmpeg extension: found by its name by Media3's renderers, its native methods by the JNI)
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
+# (libffmpegJNI.so registers the decoder's native methods by their signatures, which name this
+# class: renamed -- -repackageclasses below --, JNI_OnLoad fails, the library does not load and a
+# film in AC-3, E-AC-3 or DTS is silent)
+-keep class androidx.media3.decoder.SimpleDecoderOutputBuffer { *; }
+-keep class androidx.media3.decoder.DecoderOutputBuffer { *; }
+-keep class androidx.media3.decoder.DecoderInputBuffer { *; }
 -keepclasseswithmembernames class * { native <methods>; }
 -repackageclasses org.retro.exoplayer.lib
 -allowaccessmodification
 -dontwarn javax.annotation.**
 -dontwarn org.checkerframework.**
+-dontwarn org.jspecify.**
 -dontwarn com.google.errorprone.**
 -dontwarn com.google.j2objc.**
 -dontwarn kotlin.**
@@ -95,8 +106,19 @@ cat > "$work/rules/exoglue.pro" <<'PRO'
 PRO
 pg=""
 for r in "$work"/rules/*.pro; do pg="$pg --pg-conf $r"; done
-java -cp "$work/r8.jar" com.android.tools.r8.R8 --release --min-api 24 --map-diagnostics info none --lib "$jar" \
-  --lib "$work/retroglue.jar" --lib "$work/annotation.jar" $pg --output "$work/out" "$work/exoglue.jar" "$work"/jars/*.jar
+if [ "${THIN:-0}" = 1 ]; then
+  # (Media3 and Guava as the app's: read, not put in -- their names kept, the app's copy used)
+  libs=""
+  for j in "$work"/jars/*.jar; do libs="$libs --lib $j"; done
+  java -cp "$work/r8.jar" com.android.tools.r8.R8 --release --min-api 24 --map-diagnostics info none --lib "$jar" \
+    --lib "$work/retroglue.jar" --lib "$work/annotation.jar" $libs $pg --output "$work/out" "$work/exoglue.jar"
+  dest="$here/../android-shared"
+else
+  java -cp "$work/r8.jar" com.android.tools.r8.R8 --release --min-api 24 --map-diagnostics info none --lib "$jar" \
+    --lib "$work/retroglue.jar" --lib "$work/annotation.jar" $pg --output "$work/out" "$work/exoglue.jar" "$work"/jars/*.jar
+  dest="$here"
+fi
 [ -f "$work/out/classes2.dex" ] && { echo "more than one dex: retroapk takes one per package"; exit 1; }
-cp "$work/out/classes.dex" "$here/classes.dex"
-echo "wrote $here/classes.dex ($(($(wc -c < "$here/classes.dex") / 1024)) KB, Media3 $MEDIA3)"
+mkdir -p "$dest"
+cp "$work/out/classes.dex" "$dest/classes.dex"
+echo "wrote $dest/classes.dex ($(($(wc -c < "$dest/classes.dex") / 1024)) KB, Media3 $MEDIA3)"

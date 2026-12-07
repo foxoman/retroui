@@ -26,6 +26,7 @@
 
 import std/[strutils, tables, hashes, uri]
 import gfx, core, widgets, pixelicons, nerdicons, platform, imaging, memwatch
+from native import osVersion, deviceModel
 import uirelays/services
 import uirelays/input
 import uirelays/target
@@ -1258,15 +1259,34 @@ proc systemName*(): string =
   of "ios": "iOS"
   else: platformName()
 
+var deviceKnown: tuple[done: bool; system, model: string]
+
+proc deviceFacts*(): seq[(string, string)] =
+  ## (0.99.7) What a report of a fault needs of the device, as the About box's This Device and Copy
+  ## Info give it: the system and its version ("Android 12"), the device's model (Android: "HUAWEI
+  ## MRDI-W09"), the screen, what draws the frames -- the GPU and its API, or the CPU and why
+  ## (`gpuDescription`) -- and the GPU's APIs in the order they are tried.
+  if not deviceKnown.done:
+    deviceKnown = (true, osVersion(), deviceModel())
+    if deviceKnown.system.len == 0: deviceKnown.system = systemName()
+  result.add ("System", deviceKnown.system)
+  if deviceKnown.model.len > 0: result.add ("Device", deviceKnown.model)
+  result.add ("Screen", $ui.w & " x " & $ui.h & tr(" at ") & $(ui.k * 100).int & "%")
+  result.add ("Drawing", gpuDescription())
+  var order = ""
+  for a in gpuApisTried():
+    if order.len > 0: order.add ", "
+    order.add $a
+  if order.len > 0: result.add ("GPU order", order)
+
 proc aboutFacts(app, version: string): seq[(string, string)] =
-  @[("Version", (if version.len > 0: version else: "-")),
-    ("System", systemName()),
-    ("Screen", $ui.w & " x " & $ui.h & tr(" at ") & $(ui.k * 100).int & "%"),
-    ("Toolkit", "Retro Nim UI " & RetroVersion),
-    ("Developer", RetroDeveloper & " " & RetroHandle),
-    ("Memory", memoryReport(prefix = false)),
-    ("Compiler", "Nim " & NimVersion),
-    ("Built", CompileDate)]
+  result = @[("Version", (if version.len > 0: version else: "-"))]
+  result.add deviceFacts()
+  result.add [("Toolkit", "Retro Nim UI " & RetroVersion),
+              ("Developer", RetroDeveloper & " " & RetroHandle),
+              ("Memory", memoryReport(prefix = false)),
+              ("Compiler", "Nim " & NimVersion),
+              ("Built", CompileDate)]
 
 proc aboutInfo*(app: string; version = ""): string =
   ## What the About box tells of the program and of what it runs on, as

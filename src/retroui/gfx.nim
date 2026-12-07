@@ -1359,6 +1359,47 @@ proc iconText(x, y: int; s: string; c: Color; st: TextStyle) =
 const OutlineShift = 10
   ## (a vector text command's flags from bit 10: its outline's width, logical pixels -- 0.99.1)
 
+var
+  textAheadOn* = true
+    ## (0.99.7) The glyphs of text a view's height out of sight made while nothing moves
+    ## (`prepareTextAhead`): a row scrolled in draws letters made already.
+const TextAheadMost = 128           # (lines held at most)
+
+var
+  # (a ring of slots kept: a line noted copies its text into a slot's string, whose room stays --
+  # nothing allocated a frame once the slots have grown)
+  textAhead: array[TextAheadMost, tuple[x, y: int; s: string; color: uint32; bold: bool; flags: uint16;
+                                       size: float32]]
+  aheadFirst, aheadCount: int
+  aheadSeen: array[4096, uint64]    # (the lines noted lately, by their hash: each made once)
+
+for t in textAhead.mitems: t.s = newStringOfCap(80)   # (a line's room made once, as the program starts)
+
+proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int) =
+  ## (a line just out of view: held for `prepareTextAhead`, once)
+  if s.len > 400 or hasPixIcons(s) or not (plainAscii(s) or hasGlyphs(s, faceOf(st))): return
+  var k = 0xcbf29ce484222325'u64 xor uint64(cast[uint32](sizeOf(st))) xor (uint64(flagsOf(st)) shl 40) xor
+          (uint64(ord(st.bold)) shl 60) xor uint64(x and 3) shl 56
+  for ch in s: k = (k xor ord(ch).uint64) * 0x100000001B3'u64
+  if k == 0 or aheadSeen[int(k and 4095)] == k: return
+  aheadSeen[int(k and 4095)] = k
+  if aheadCount == TextAheadMost:                 # (full: the oldest goes)
+    aheadFirst = (aheadFirst + 1) mod TextAheadMost
+    dec aheadCount
+  let i = (aheadFirst + aheadCount) mod TextAheadMost
+  textAhead[i].x = x
+  textAhead[i].y = y
+  textAhead[i].s.setLen(0)
+  textAhead[i].s.add s
+  textAhead[i].color = pack(c)
+  textAhead[i].bold = st.bold
+  textAhead[i].flags = flagsOf(st) or uint16(outline shl OutlineShift)
+  textAhead[i].size = sizeOf(st)
+  inc aheadCount
+
+proc textAheadWaiting*(): int = aheadCount
+  ## (0.99.7) Lines out of view whose glyphs `prepareTextAhead` has still to make.
+
 proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool =
   ## (`text`; `outline` > 0: its letters' outline that many logical pixels thick, drawn as one --
   ## false when `s` is not the kit's own vector text: the caller draws it another way)
@@ -1370,8 +1411,12 @@ proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool 
     return true
   let h = lineHeight(st)
   # (a line above or below the clip draws nothing: not measured, not kept --
-  # the rows of a long page out of view)
-  if y - outline >= curClip.y + curClip.h or y + h + outline <= curClip.y: return true
+  # the rows of a long page out of view; 0.99.7: one within a view's height of it is noted, its
+  # glyphs made while nothing moves -- `prepareTextAhead` --, ready when it scrolls in)
+  if y - outline >= curClip.y + curClip.h or y + h + outline <= curClip.y:
+    if textAheadOn and curClip.h > 0 and y < curClip.y + 2 * curClip.h and y + h > curClip.y - curClip.h:
+      noteTextAhead(x, y, s, c, st, outline)
+    return true
   let w = textWidth(s, st)
   if intersect(rect(x - outline, y - outline, w + 2 * outline, h + 2 * outline), curClip).w == 0: return true
   let kind = if plainAscii(s) or hasGlyphs(s, faceOf(st)): ckVText else: ckSysText
@@ -2004,13 +2049,20 @@ proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
   result = packedBitmap(b.w, b.h, format, if format == bfAlpha8 and ink == 0: b.ink else: ink)
   if not b.pixelsReady: return
   let n = b.w * b.h
+  # (each pixel read straight from its own format: `pixelOf` with a division and a check for each
+  # one took 43 ms for an 800 x 460 backdrop on a tablet -- a frame and more; 0.99.7)
+  template src(i: int): uint32 =
+    case b.format
+    of bfArgb32: b.px[i]
+    of bfRgb565: argbOf565(uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8)
+    of bfAlpha8: (uint32(b.packed[i]) shl 24) or (b.ink and 0xFFFFFF'u32)
   case format
   of bfArgb32:
-    for i in 0 ..< n: result.px[i] = b.pixelOf(i mod b.w, i div b.w)
+    for i in 0 ..< n: result.px[i] = src(i)
     result.opaque = b.format == bfRgb565
   of bfRgb565:
     for i in 0 ..< n:
-      var p = b.pixelOf(i mod b.w, i div b.w)
+      var p = src(i)
       let a = p shr 24
       if a < 255:                                   # (over black)
         p = (((p shr 16 and 255) * a div 255) shl 16) or (((p shr 8 and 255) * a div 255) shl 8) or
@@ -2019,7 +2071,9 @@ proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
       result.packed[2 * i] = byte(v and 255)
       result.packed[2 * i + 1] = byte(v shr 8)
   of bfAlpha8:
-    for i in 0 ..< n: result.packed[i] = byte(b.pixelOf(i mod b.w, i div b.w) shr 24)
+    if b.format == bfAlpha8: result.packed = b.packed      # (another ink: the same alpha)
+    else:
+      for i in 0 ..< n: result.packed[i] = byte(src(i) shr 24)
 
 proc changed*(b: Bitmap) =
   ## Tell the screen that `b.px` changed.
@@ -2812,6 +2866,28 @@ proc prepVText(c: var Cmd) =
     for i in 0 ..< run.glyphs.len: one(run.glyphs[i], x0 + run.glyphs[i].x * emDev)
   prepSpans.add (int32(a), int32(prepGlyphs.len - a), int32(base), emDev)
   c.mag = int32(prepSpans.len)
+
+proc prepareTextAhead*(budgetMs = 3.0): int =
+  ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The glyphs of the
+  ## lines noted a view's height out of sight made, `budgetMs` at most -- the rows that scroll in
+  ## next find their letters made (a row's first frame made 65 glyphs: most of its cost). How many
+  ## lines were made.
+  if aheadCount == 0: return 0
+  let t0 = getMonoTime()
+  let (a0, g0, s0) = (arena.len, prepGlyphs.len, prepSpans.len)
+  while aheadCount > 0 and float((getMonoTime() - t0).inMicroseconds) < budgetMs * 1000:
+    template l: untyped = textAhead[aheadFirst]
+    let a = arena.len
+    arena.add l.s
+    var c = Cmd(kind: ckVText, color: l.color, bold: l.bold, flags: l.flags, size: l.size,
+                r: rect(l.x, l.y, 0, 0), a: int32(a), b: int32(l.s.len))
+    aheadFirst = (aheadFirst + 1) mod TextAheadMost
+    dec aheadCount
+    prepVText(c)
+    inc result
+  arena.setLen(a0)
+  prepGlyphs.setLen(g0)
+  prepSpans.setLen(s0)
 
 proc blitVText(c: Cmd) =
   ## Vector text `c`, prepared (`prepVText`), drawn.
@@ -4820,14 +4896,16 @@ proc present*(devW, devH: int; force: bool): bool =
       return false                  # (no surface now: in the background -- the backend's, 0.99.5)
     var shown = false
     if gpuPresent(force, shown):
-      shownHash = frameHash
+      # (0.99.7: something held back for the next frame -- `gpuUploadBudget` --: that frame is
+      # compared tile by tile, not passed over as the same)
+      shownHash = if gpuDeferred.len > 0: 0'u64 else: frameHash
       return shown
     # (the context or the window's surface was lost -- a floating window's picture moved to its
     # own surface --: the CPU draws this frame, and the GPU is started again a few frames on;
     # three losses in a row, and the CPU draws from then on)
+    guardOff()                     # (a loss is not a crash: not counted -- 0.99.7)
     stopGpu()
     force = true
-    if gpuGuardPath.len > 0: (try: removeFile(gpuGuardPath) except CatchableError: discard)
     if gpuLosses < 3:
       inc gpuLosses
       gpuRetryIn = 8

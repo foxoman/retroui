@@ -731,11 +731,18 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   (scroll, caret, `aux`, `buf`), not in a table of the module's own.
 - The stream's player (0.99.4, `packages/retro_exoplayer`): `ExoGlue.java` (open's arguments in
   order: key, url, autoplay, headers as "Name: value" lines, light, the sound's and the
-  subtitles' languages, under, texture, hidden, cues), the FFmpeg extension's Java in
+  subtitles' languages, under, texture, hidden, cues, the time out in ms -- 0.3), the FFmpeg
+  extension's Java in
   `packages/retro_exoplayer/src/android/ffmpeg/` kept by name for Media3's renderers, everything else shrunk and moved
   under `org.retro.exoplayer.lib` by R8 in `build-dex.sh` -- Media3, ExifInterface and Guava from
-  `GUAVA_JAR` where Maven Central is out of reach. `test_glue.nim` checks the dex has HLS, DASH,
-  the FFmpeg classes and the kit's `RetroMedia`. The kit's side on macOS and iOS: `mediaav`'s
+  `GUAVA_JAR` where Maven Central is out of reach (here: Maven's own `guava-*-jre.jar` and
+  `failureaccess`, an android.jar from Google's `platform-35` zip; `-dontwarn org.jspecify.**` for
+  Guava 33.4). Media3's decoder buffers keep their names too: `libffmpegJNI.so` registers its
+  methods by them (0.3: renamed, the library did not load, AC-3 was silent). `test_glue.nim` checks
+  the dex has HLS, DASH, the FFmpeg classes, those buffers by name and the kit's `RetroMedia`;
+  `THIN=1` makes `packages/retro_exoplayer/src/android-shared/` (ExoGlue alone: `-d:exoplayerShared`). The player posts
+  its state when it changes ("state", "sounds"): never ask Java each frame from Nim. CI's emulator
+  plays an AC-3 film through it (tests/android/streamcheck.nim, FFmpeg built for x86_64 there). The kit's side on macOS and iOS: `mediaav`'s
   `openStream` (an AVURLAsset with `AVURLAssetHTTPHeaderFieldsKey`), `mediaTracks` and
   `chooseTrack` (the item's media selection groups, asked once it is ready), `cueText` (an
   AVPlayerItemLegibleOutput whose delegate, `RetroCueDelegate`, writes into a shared table on its
@@ -790,6 +797,29 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   macOS always have a device: a backend off the screen would start at the first frame). Vulkan:
   a copy is never recorded inside a render pass; a pass that draws the whole target clears it
   (`vdPassClear`), one that draws a part loads it.
+- Vulkan on a driver of pixels (0.99.7, `vkdirect`'s `vdPixels`): where the driver's window is
+  none Vulkan's window code takes (the Wayland driver: the protocol is the kit's own; the screen
+  driver) and it gives `GpuRelays.gpuPixels`/`gpuPixelsSize`, the backend draws off the screen and
+  reads what changed into the driver's buffer at each frame (`vdReadInto`: one copy for all the
+  parts, one wait). Check it with tests/test_vkpixels.nim under the validation layer and
+  `sh tests/wayland/vkcheck.sh` (weston headless, `apt install weston`; the screen driver into a
+  file, compared with the CPU's to the byte).
+- What a frame sends the GPU (0.99.7): new pictures and new shapes' masks past `gpuUploadBudget`
+  wait for the next frames (`spend` in gfxgpu; a placeholder drawn, the rectangle in
+  `gpuDeferred`: its tiles not taken as shown, `shownHash` 0 so the next frame compares them, a
+  frame asked for -- `gpuMoreToSend`). Text is never held back; what must be whole (`gpuPicture`,
+  the self test) runs outside `gpuPresent`, where the budget is unlimited. A scrolled view's rows
+  move through one texture kept (`moveTex`). Each backend may make ahead what a frame asks for
+  (`GpuBackend.warm`, Vulkan's `vdWarm`: called between frames while nothing moves, from the core's
+  poller) -- never make a pipeline in the middle of a frame that could have been made before.
+- The core's pollers (0.99.7): a poller is in `idlePollers` only while it has work (`pollerOn` at
+  each frame's end): with none there, the app waits for input in one wait, not one every 50 ms.
+  Held work (`runWhenStill`), the GPU's made-ahead (`gpuWarmStep`) and the glyphs of lines just out
+  of view (`prepareTextAhead`) run there, and only while `pageMoving()` is false.
+- The GPU's start guard (0.99.7, gfxgpu's `readGuard`/`writeGuard`): "starting <API>" while it
+  starts, "failed <API> N" for each API that stopped the app as it started; `guardCheck` after each
+  frame clears it once a frame is shown and 3 seconds passed. Never remove `gpuGuardPath` by hand:
+  `guardOff` (a start that said no, a lost context: not counted) or `guardDone`.
 - What is handed to a C library that keeps it outlives the call (0.99.5): xcb counted the
   Present queue's events into a local of `presentReady` long gone (`presentStamp` now).
 - The drivers without a library under them: `drivers/wayland_driver.nim`
@@ -1075,7 +1105,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   frame's drawing gets a span (`profBegin`/`profEnd`, `profiled`) and its
   counters (`profCount`, behind `if profOn:` when they cost a loop). Off,
   the profiler is a test of one bool; it never writes unless asked (the
-  inspector turns it on while its panel is shown). The CPU's glyph masks
+  inspector turns it on while its panel is shown). A frame's time is its own work: the
+  wait for input in it is left out (`profWaitBegin`/`profWaitEnd` round the core's `pump`, 0.99.7);
+  `startFrameReport` counts frames by page (`profPage`) and by what went on (`profState`, set by
+  the core: a finger down, gliding, at rest). The CPU's glyph masks
   are kept two ways in 16,384 slots (`prepMask` in `gfx.nim`; "CPU glyphs
   rendered" counts those made anew: a frame at rest makes next to none). The
   GPU draws a rectangle as four corners and two triangles of a kept index

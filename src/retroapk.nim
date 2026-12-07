@@ -45,6 +45,11 @@ Options:
   --name:TEXT        app name on the launcher (default: file name)
   --id:PACKAGE       package id, e.g. org.me.myapp (default: org.retro.<file>)
   --version:X.Y      version name (default 1.0); --code:N version code (default 1)
+  --variant:NAME     (0.99.7) one build of several of the same app (a player of
+                     the kit's beside one of its own): its own cache of compiled
+                     pieces, each --java:DIR taken from DIR/NAME or DIR-NAME
+                     where there is one, "-NAME" after the version name, and
+                     -d:variant_NAME for the app's code (`when defined(...)`)
   --icon:FILE.png    launcher icon (default: a drawn 3.1 window)
   --icon-fg:FILE.png --icon-bg:FILE.png|#RRGGBB   the icon's two layers for
                      Android 8 and later (an adaptive icon: 108 dp square, its
@@ -2220,6 +2225,17 @@ proc aarDex(aars: seq[Aar]; rDir, work, jar: string; minSdk: int; shrink = false
     result.add readFile(outDir / (if i == 1: "classes.dex" else: "classes" & $i & ".dex"))
     inc i
 
+proc applyVariant(variant: string; javaDirs: var seq[string]; version: var string;
+                  nimFlags: var seq[string]) =
+  ## (0.99.7: `--variant:NAME` -- each --java:DIR from DIR/NAME or DIR-NAME where there is one,
+  ## "-NAME" after the version name, -d:variant_NAME for the app's code)
+  if variant.len == 0: return
+  for d in javaDirs.mitems:
+    if dirExists(d / variant): d = d / variant
+    elif dirExists(d & "-" & variant): d = d & "-" & variant
+  version.add "-" & variant
+  nimFlags.add "-d:variant_" & variant
+
 proc main() =
   var
     src, name, id, outPath, iconPath, cc, keyPem, certDer = ""
@@ -2252,6 +2268,7 @@ proc main() =
     shortcuts: seq[(string, string)]   ## (label, action)
     signer = "auto"
     workDir = ""
+    variant = ""                       ## (0.99.7: --variant)
     toolchain = getEnv("RETRO_ANDROID_TOOLCHAIN", "auto").toLowerAscii
   for kind, key, val in getopt(commandLineParams()):
     case kind
@@ -2261,6 +2278,10 @@ proc main() =
       of "name": name = val
       of "id": id = val
       of "version": version = val
+      of "variant":
+        variant = val.strip
+        if variant.len == 0 or not variant.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '_'}):
+          die "--variant:NAME -- letters, digits and _ (not \"" & val & "\")"
       of "code": code = parseInt(val)
       of "icon": iconPath = val
       of "iconfg": iconFg = val
@@ -2357,13 +2378,16 @@ proc main() =
       if c in {'a'..'z', '0'..'9'}: clean.add c
     id = "org.retro." & (if clean.len > 0 and clean[0] in {'a'..'z'}: clean
                            else: "app" & clean)
-  if outPath.len == 0: outPath = src.changeFileExt(if aab: "aab" else: "apk")
+  applyVariant(variant, javaDirs, version, nimFlags)
+  if outPath.len == 0:
+    outPath = src.changeFileExt("") & (if variant.len > 0: "-" & variant else: "") & (if aab: ".aab" else: ".apk")
   if aab and install:
     die "an App Bundle is for Google Play, not to install; leave out --aab to install an APK"
   # (the compiled pieces: kept for quick rebuilds -- out of the source
   # folder, in the user's cache; --clean removes them after)
   let work = if workDir.len > 0: workDir
-             else: getCacheDir("retro") / "apk" / base & "-" & toHex(hashOf(src.absolutePath), 8)
+             else: getCacheDir("retro") / "apk" / base & "-" & toHex(hashOf(src.absolutePath), 8) &
+                   (if variant.len > 0: "-" & variant else: "")
   createDir(work)
   let nim = findExe("nim")
   if nim.len == 0: die "nim is not on the PATH"
@@ -2728,6 +2752,7 @@ proc main() =
   manifest.kids.add app
   # the app's own Java (--java) and manifest entries (--java, --manifest)
   var dexes: seq[string]                    ## (classes2.dex, classes3.dex...)
+  var dexFrom: seq[string]                  ## (where each came from: a folder, the libraries)
   for d in javaDirs:
     if not dirExists(d): die "--java:" & d & " is not a folder"
     let dexPath = d / "classes.dex"
@@ -2735,6 +2760,7 @@ proc main() =
       let dex = readFile(dexPath)
       if not dex.startsWith("dex\n"): die dexPath & " is not a dex file"
       dexes.add dex
+      dexFrom.add d
     if fileExists(d / "manifest.txt"): manifestFiles.add d / "manifest.txt"
     elif not fileExists(dexPath) and not dirExists(d / "lib"):
       die "--java:" & d & " has no classes.dex, no manifest.txt and no lib/ (native libraries)"
@@ -2790,8 +2816,19 @@ proc main() =
     let more = aarDex(aars, linked.rDir, work, jar, minSdk, shrink, manifestClasses(manifest),
                       keepRules & (if linked.rules.len > 0: @[linked.rules] else: @[]))
     dexes.add more
+    for _ in more: dexFrom.add "the libraries (--aar)"
     echo "  the libraries' classes: ", more.len, " dex file", (if more.len == 1: "" else: "s")
 
+  # (0.99.7: one class in two dex files -- two copies of one library, two ExoPlayers -- plays one
+  # and breaks the other; stopped here, as Gradle stops a "duplicate class")
+  block:
+    var all = @[("the kit (RetroActivity)", classesDex)]
+    for i, d in dexes: all.add (dexFrom[i], d)
+    let c = dexClash(all)
+    if c.class.len > 0:
+      die "the class " & c.class[1 .. ^2].replace('/', '.') & " is in two dex files: " & c.first &
+          " and " & c.second & " -- two copies of one library in the APK (a package's and the " &
+          "app's own?): keep one (docs/packages.md, \"One copy of a library\")"
   withoutToolsAttrs(manifest)
   if aab:
     # 3. the bundle: Google Play makes the APKs of it (bundletool's layout,

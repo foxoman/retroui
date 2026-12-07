@@ -375,12 +375,14 @@ proc fetchPump*() =
   ## `fetchDone` (a module that takes its own results, between frames, 0.97).
   pump()
 
-proc fetchAsync*(url: string; group = 0; priority = 0; maxAgeSec = 7 * 24 * 3600): int =
+proc fetchAsync*(url: string; group = 0; priority = 0; maxAgeSec = 7 * 24 * 3600; timeoutSec = 0): int =
   ## Downloads `url` into the cache on a worker thread; returns the ticket
   ## its `FetchResult` will carry (see `fetchDone`). A cached file no older
   ## than `maxAgeSec` comes back at once (still through `fetchDone`), as
   ## does an empty address (failed). Higher `priority` goes first; of the
-  ## same priority the newest goes first.
+  ## same priority the newest goes first. `timeoutSec` (0.99.7; 0:
+  ## `assetFetchTimeoutSec`): how long it may take -- a server that does not
+  ## answer holds a download thread no longer.
   result = nextTicket
   inc nextTicket
   inc pendingCount
@@ -408,7 +410,8 @@ proc fetchAsync*(url: string; group = 0; priority = 0; maxAgeSec = 7 * 24 * 3600
           break
     if not joined:
       todo.add Job(id: nextJob, url: url, base: cacheBase(url), agent: assetUserAgent,
-                   priority: priority, timeoutSec: assetFetchTimeoutSec, waiters: @[(result, group)])
+                   priority: priority, timeoutSec: (if timeoutSec > 0: timeoutSec else: assetFetchTimeoutSec),
+                   waiters: @[(result, group)])
       inc nextJob
   signal(cond)
   wakeIn(30)

@@ -122,6 +122,10 @@ type
       ## Short of memory: what it keeps for itself let go of (made again when needed).
     drawCalls*: proc (): int {.nimcall.}
       ## (the draw calls the last `draw` made: for `frameprof`)
+    warm*: proc (): bool {.nimcall.}
+      ## (0.99.7; may be nil) Called between frames while nothing moves: one more of what a frame
+      ## may need made ahead (a pipeline), or what was made kept on the disk; false when there is
+      ## nothing left to do now.
 
   GpuBackendMaker* = proc (): GpuBackend {.nimcall.}
 

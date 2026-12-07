@@ -53,6 +53,8 @@ var
   vdSetLayout, vdLayout, vdCache, vdPassClear: VkObj
   vdMods: array[VdProg, tuple[v, f: VkObj]]
   vdPipes: Table[int, VkObj]
+  vdWarmAt: int                   # (0.99.7: how far `vdWarm` has gone through `vdWarmList`)
+  vdCacheDirty: bool              # (a pipeline made since the cache was kept on the disk)
   vdIndex: GpuBuf
   vdPools: array[2, VkObj]
   vdPoolEpoch: array[2, int]
@@ -63,6 +65,8 @@ var
   vdSeeThrough = false
   vdCalls = 0
   vdOffW, vdOffH = 0                   ## (off the screen, for tests: `vulkanBackendOffscreen`)
+  vdPixels = false                     ## (0.99.7: drawn off the screen, read into the driver's buffer)
+  vdPixelsFresh = true                 ## (... its buffer holds nothing of ours yet: all of it read)
   vdApi = ""
   vdCachePath = ""
   vdWhy = ""
@@ -239,7 +243,9 @@ proc vdPipe(p: VdProg; b: VdBlend; rgba: bool): VkObj =
     pInputAssemblyState: addr ia, pViewportState: addr vp, pRasterizationState: addr rs, pMultisampleState: addr ms,
     pColorBlendState: addr cb, pDynamicState: addr ds, layout: vdLayout, renderPass: gPass, basePipelineIndex: -1)
   if gf.createGraphicsPipelines(vk.dev, vdCache, 1, addr info, nil, addr result) != 0: result = 0
-  if result != 0: vdPipes[key] = result
+  if result != 0:
+    vdPipes[key] = result
+    vdCacheDirty = true
 
 proc vdEnsure(): bool =
   ## (the frame's commands begun -- its slot's set pool emptied when the slot comes round again)
@@ -318,17 +324,28 @@ proc vdStart(why: var string): bool {.nimcall.} =
   var a, b: pointer = nil
   var w = vdOffW
   var h = vdOffH
+  vdPixels = false
   if vdOffW <= 0:
-    if windowRelays.nativeWindow == nil:
+    if windowRelays.nativeWindow != nil: (kind, a, b) = windowRelays.nativeWindow()
+    if kind.len == 0 and gpuRelays.gpuPixels != nil and gpuRelays.gpuPixelsSize != nil:
+      # (0.99.7: a driver whose screen takes pixels from memory -- the Wayland driver, the screen
+      # driver --: drawn off the screen, what changed read into its buffer at each frame)
+      (w, h) = gpuRelays.gpuPixelsSize()
+      if w <= 0 or h <= 0:
+        why = "the driver has no buffer to read the frame into yet"
+        return false
+      vdPixels = true
+      vdPixelsFresh = true
+    elif windowRelays.nativeWindow == nil:
       why = "the driver does not say what its window is"
       return false
-    (kind, a, b) = windowRelays.nativeWindow()
-    if kind.len == 0:
+    elif kind.len == 0:
       why = "the window is not one Vulkan draws on"
       return false
-    let l = if windowRelays.getWindowLayout != nil: windowRelays.getWindowLayout() else: ScreenLayout()
-    w = l.width
-    h = l.height
+    else:
+      let l = if windowRelays.getWindowLayout != nil: windowRelays.getWindowLayout() else: ScreenLayout()
+      w = l.width
+      h = l.height
   if not vgStart(kind, a, b, max(1, w), max(1, h)):
     why = vulkanRendererError()
     return false
@@ -346,17 +363,50 @@ proc vdStart(why: var string): bool {.nimcall.} =
     for rgba in [false, true]: discard vdPipe(vpMain, bl, rgba)
   discard vdPipe(vpBlit, vbCopy, true)
   vdCacheSave()
+  vdCacheDirty = false
+  vdWarmAt = 0
   true
 
 proc vdStop() {.nimcall.} =
   vdCacheSave()
   vgStop()
 
+const vdWarmList = block:
+  ## (0.99.7: the passes' pipelines a frame may ask for, the most asked first -- a scrolled view's
+  ## rows moved on the window's frame, then the glass's and the masks' passes, on the frame and on a
+  ## texture, as their blends ask)
+  var l: seq[(VdProg, VdBlend, bool)]
+  for rgba in [false, true]: l.add (vpCopy, vbCopy, rgba)
+  for p in [vpDown, vpBox]: l.add (p, vbCopy, true)
+  for p in [vpGlass, vpCut, vpLens]:
+    for b in [vbCopy, vbOver, vbKeepOut, vbAdd]:
+      for rgba in [false, true]: l.add (p, b, rgba)
+  l
+
+proc vdWarm(): bool {.nimcall.} =
+  ## (0.99.7) One more pass's pipeline made while nothing moves -- made at its first use, it stopped a
+  ## frame (a scrolled view's first move: 69 ms on a Maleoon tablet) --; then the pipelines made kept
+  ## on the disk (Android may end the app without `stop`). False when there is nothing left to do.
+  if not vdMade or not gStarted: return false
+  while vdWarmAt < vdWarmList.len:
+    let (p, b, rgba) = vdWarmList[vdWarmAt]
+    inc vdWarmAt
+    if vdPipes.getOrDefault(ord(p) * 64 + ord(b) * 2 + ord(rgba)) != 0: continue
+    discard vdPipe(p, b, rgba)
+    return true
+  if vdCacheDirty:
+    vdCacheDirty = false
+    vdCacheSave()
+    return true
+  false
+
 proc vdInfo(): GpuInfo {.nimcall.} =
   GpuInfo(api: gaVulkan, renderer: vk.name, version: vdApi, software: vulkanSoftware(), maxTexture: gMaxTex,
           shaders: "SPIR-V", targets: true, copies: true, blendColor: true)
 
-proc vdReady(): bool {.nimcall.} = gStarted and vgWindowOk()
+proc vdReady(): bool {.nimcall.} =
+  if vdPixels: gStarted and not gLost and gpuRelays.gpuPixelsSize != nil and gpuRelays.gpuPixelsSize().w > 0
+  else: gStarted and vgWindowOk()
 proc vdGeneration(): int {.nimcall.} = gGen
 proc vdBufferAge(): int {.nimcall.} = 1    # (the frame's image is kept: only what changed is drawn)
 
@@ -620,9 +670,61 @@ proc vdReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
         into.add (uint32(p[k + 3]) shl 24) or (uint32(p[k]) shl 16) or (uint32(p[k + 1]) shl 8) or uint32(p[k + 2])
   freeBuf(back)
 
+proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: openArray[Rect]): seq[Rect] =
+  ## (0.99.7: the frame's parts `rects` -- all of it, none given or the buffer new -- read into a
+  ## driver's buffer `px`: one copy for all of them, one wait; the parts read)
+  let t = gOwn
+  if px == nil or t <= 0 or t > gTexes.len or gTexes[t - 1].img == 0 or not vdEnsure(): return
+  let (tw, th) = vdSize(t)
+  let bw = min(tw, pw)
+  let bh = min(th, ph)
+  var parts: seq[Rect]
+  if rects.len == 0 or vdPixelsFresh: parts.add rect(0, 0, bw, bh)
+  else:
+    for r in rects:
+      let x0 = clamp(r.x, 0, bw)
+      let y0 = clamp(r.y, 0, bh)
+      let q = rect(x0, y0, clamp(r.x + r.w, 0, bw) - x0, clamp(r.y + r.h, 0, bh) - y0)
+      if q.w > 0 and q.h > 0: parts.add q
+  if parts.len == 0: return
+  var total = 0
+  var regions: seq[VkBufferImageCopy]
+  for r in parts:
+    # (the image's rows as OpenGL keeps them: from the bottom)
+    regions.add VkBufferImageCopy(bufferOffset: uint64(total), aspectMask: 1, layerCount: 1, x: int32(r.x),
+                                  y: int32(th - r.y - r.h), w: uint32(r.w), h: uint32(r.h), d: 1)
+    total += r.w * r.h * 4
+  var back = newBuf(total)
+  if back.buf == 0: return
+  let old = gTexes[t - 1].layout
+  toLayout(t, LayoutSrc)
+  gf.cmdCopyImageToBuffer(gSlots[gSlot].cmd, gTexes[t - 1].img, LayoutSrc, back.buf, uint32(regions.len),
+                          addr regions[0])
+  if old != LayoutUndef: toLayout(t, old)
+  if flushWait():
+    let p = cast[ptr UncheckedArray[uint32]](back.data)
+    var at = 0
+    for r in parts:
+      for j in 0 ..< r.h:
+        let src = at + (r.h - 1 - j) * r.w
+        let dst = (r.y + j) * stride + r.x
+        for i in 0 ..< r.w:
+          let v = p[src + i]                     # (bytes R G B A: the screen's B G R A)
+          px[dst + i] = (v and 0xFF00FF00'u32) or ((v and 0xFF'u32) shl 16) or ((v shr 16) and 0xFF'u32)
+      at += r.w * r.h
+    result = parts
+    vdPixelsFresh = false
+  freeBuf(back)
+
 proc vdPresent(damage: openArray[Rect]): bool {.nimcall.} =
   endPass()
   vdTarget = gOwn
+  if vdPixels:
+    # (0.99.7: read into the driver's buffer, the parts that changed, and shown by it)
+    if not gpuRelays.gpuPixels(damage, proc (px: ptr UncheckedArray[uint32]; stride, w, h: int;
+                                                rects: openArray[Rect]): seq[Rect] =
+                                  vdReadInto(px, stride, w, h, rects)):
+      return false
   vgSwap()
 
 proc vdTrim() {.nimcall.} =
@@ -635,7 +737,7 @@ proc vulkanBackend*(): GpuBackend {.nimcall.} =
              bufferAge: vdBufferAge, begin: vdBeginFrame, newTexture: vdNewTexture, updateTexture: vdUpdate,
              freeTexture: vdFreeTexture, target: vdSetTarget, clip: vdSetClip, clear: vdClear, draw: vdDraw,
              copyOut: vdCopyOut, fx: vdFx, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
-             trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls)
+             trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm)
 
 proc vulkanBackendOffscreen*(w, h: int) =
   ## (0.99.5, for tests and pictures made off the screen) The Vulkan backend draws into an image

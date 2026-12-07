@@ -10,7 +10,10 @@
 ## and a broken stream tried again, the sound's and the subtitles' tracks and the subtitles'
 ## words, a player opened ahead and held (`streamPreload`), FFmpeg's sound decoders where the
 ## app brings them, its picture over the app's drawing, under it, or drawn by the kit from the
-## GPU (`texture`).
+## GPU (`texture`). (0.3, retroui 0.99.7) While nothing shows, what it waits for
+## (`StreamEvent.waiting`: connecting, its header, a key frame) and a time out the app sets
+## (`timeoutMs`); the sounds no decoder here plays (`unplayable`) and whether FFmpeg's decoders are
+## in the APK (`ffmpeg`); the player's state posted to the app when it changes, not asked each frame.
 ##
 ## .. code-block:: nim
 ##   import retroui, retro_exoplayer
@@ -26,12 +29,16 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, tables]
+import std/[strutils, tables, monotimes, times]
 import retroui, retroui/[glue, media]
 when defined(android): import std/os
 when defined(android): import retroui/videotexture
 
-retroGlue(android = "android")
+when defined(exoplayerShared):
+  # (0.3: ExoGlue alone -- the app brings Media3 itself, one copy of it in the APK: README)
+  retroGlue(android = "android-shared")
+else:
+  retroGlue(android = "android")
 
 const exoClass = "org.retro.exoplayer.ExoGlue"
 
@@ -46,6 +53,12 @@ type
     w, h: int
     format, cue: string
     tracks: seq[StreamTrack]
+    waiting: StreamWait
+    waitedMs: int
+    unplayable: seq[string]
+    ffmpeg: bool
+    opened: MonoTime                # (elsewhere: when it was opened, for its time out)
+    shown: bool                     # (elsewhere: it has played)
   StreamTrack* = object
     ## A sound or subtitles of a stream (`StreamEvent.tracks`, `streamChoose`).
     audio*: bool                 ## a sound (else subtitles)
@@ -57,6 +70,11 @@ type
   StreamShape* = enum
     ## How the picture fills its place: whole (black round it), filling it (cut), stretched.
     ssFit, ssFill, ssStretch
+  StreamWait* = enum
+    ## (0.3) What a stream that shows nothing yet waits for: nothing (it shows, or it stopped),
+    ## an answer from its server or its file, its header (the first bytes in, its tracks not read
+    ## yet), a key frame (its tracks read, no picture yet).
+    swNone, swConnecting, swHeader, swKeyFrame
   StreamEvent* = object
     ## What a `streamView` is doing.
     playing*, ended*: bool       ## playing; played to its end (this frame)
@@ -68,6 +86,10 @@ type
     tracks*: seq[StreamTrack]    ## its sounds and subtitles
     cue*: string                 ## the subtitles' words now ("" none; lines apart by a new line)
     error*: string               ## why it cannot play ("" when it can)
+    waiting*: StreamWait         ## (0.3) while nothing shows: what for (`swNone` once it shows)
+    waitedMs*: int               ## (0.3) how long it has waited so (0 once it shows)
+    unplayable*: seq[string]     ## (0.3) its sounds no decoder here plays ("audio/ac3"; Android)
+    ffmpeg*: bool                ## (0.3) FFmpeg's sound decoders are in the APK (Android)
 
 var players: Table[string, Exo]
 var listening: bool
@@ -75,6 +97,24 @@ var listening: bool
 proc clock(ms: int): string =
   let s = max(0, ms) div 1000
   $(s div 60) & ":" & align($(s mod 60), 2, '0')
+
+proc readState(e: Exo; st: string) =
+  ## (the player's state as ExoGlue posts it when it changes: position, duration, playing, its
+  ## state, buffering, live, ended, what it waits for, for how long)
+  let s = st.split('\t')
+  if s.len < 7: return
+  e.pos = (try: parseInt(s[0]) except ValueError: e.pos)
+  e.dur = (try: parseInt(s[1]) except ValueError: e.dur)
+  e.playing = s[2] == "1"
+  e.buffering = s[4] == "1"
+  e.live = s[5] == "1"
+  e.waiting = if s.len < 9: swNone
+              else: (case s[7]
+                     of "connect": swConnecting
+                     of "header": swHeader
+                     of "key": swKeyFrame
+                     else: swNone)
+  e.waitedMs = if s.len < 9: 0 else: (try: parseInt(s[8]) except ValueError: 0)
 
 proc listen() =
   ## (what ExoPlayer says, on the channel "exo": "event", "key\tdata")
@@ -103,6 +143,11 @@ proc listen() =
         e.w = (try: parseInt(wh[0]) except ValueError: 0)
         e.h = (try: parseInt(wh[1]) except ValueError: 0)
     of "format": e.format = if p.len > 1: p[1] else: ""
+    of "state": readState(e, if p.len > 1: p[1] else: "")
+    of "sounds":
+      let f = (if p.len > 1: p[1] else: "").split('\t')
+      e.ffmpeg = f[0] == "1"
+      e.unplayable = if f.len > 1 and f[1].len > 0: f[1].split(';') else: @[]
     of "cue": e.cue = (if p.len > 1: p[1] else: "").replace('\x01', '\n')
     of "tracks":
       e.tracks.setLen 0
@@ -137,13 +182,7 @@ proc exoView*(url: string; height = -1; w = 0; autoplay = false; controls = true
       e.playing = autoplay
       discard glueCall(exoClass, "open", k, (if url.startsWith("/"): "file://" & url else: url),
                        if autoplay: "1" else: "0")
-    let s = glueCall(exoClass, "state", k).split('\t')
-    if s.len >= 3:
-      try:
-        e.pos = parseInt(s[0])
-        e.dur = parseInt(s[1])
-        e.playing = s[2] == "1"
-      except ValueError: discard
+    # (0.99.7: its state posted when it changes -- `listen` --, not asked each frame)
     let barH = if controls: CtrlH + dp(6) else: 0
     let th = ui.theme
     let hh = if height < 0: remainingH() else: height
@@ -257,7 +296,8 @@ proc drawCue(r: Rect; cue: string) =
 
 proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(string, string)] = [];
                  autoplay = true; audioLanguage = ""; textLanguage = ""; light = false;
-                 under = false; texture = false; shape = ssFit; cues = true): StreamEvent {.discardable.} =
+                 under = false; texture = false; shape = ssFit; cues = true;
+                 timeoutMs = 0): StreamEvent {.discardable.} =
   ## A stream's (or a file's) picture alone in `r`, its sound with it -- the app draws its own keys
   ## on it or round it. `headers`: each request's (User-Agent, Referer, a token). `audioLanguage`,
   ## `textLanguage`: the sound's and the subtitles' languages asked for first ("ar"; "off": no
@@ -270,6 +310,8 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
   ## drawn with the GPU, drawn by the kit as any picture of its own (`videoSurface`). Elsewhere it
   ## is the kit's `videoView` (AVFoundation on macOS and iOS: the headers, the tracks and the
   ## words too). `key` names it for `streamPlay`, `streamSeek`, `streamChoose`, `streamClose`...
+  ## `timeoutMs` (0.3; 0 none): nothing shown that long after it was opened, the player stops and
+  ## `error` says what it waited for -- `streamPlay` tries again; `waiting` says it meanwhile.
   ## The system's picture-in-picture: the kit's `setAutoPip`, `pictureInPicture`.
   when not defined(android):
     pushFrame(rect(r.x, r.y, r.w, 0))
@@ -287,6 +329,24 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
                                     chosen: t.chosen)
     result.cue = videoCue(key)
     if cues: drawCue(r, result.cue)
+    # (what nothing showing waits for: here only that it does -- the kit's player tells no more)
+    var e = players.getOrDefault(key)
+    if e == nil or e.url != url:
+      e = Exo(url: url, opened: getMonoTime())
+      players[key] = e
+    if v.playing or v.positionMs > 0: e.shown = true
+    e.waiting = if e.shown or v.error.len > 0 or e.error.len > 0 or not autoplay: swNone else: swConnecting
+    if e.waiting != swNone:
+      e.waitedMs = int((getMonoTime() - e.opened).inMilliseconds)
+      if timeoutMs > 0 and e.waitedMs > timeoutMs:
+        e.waiting = swNone
+        e.error = "Nothing to show after " & $(timeoutMs div 1000) & " s"
+        playVideo(key, false)
+      wakeIn(250)
+    else: e.waitedMs = 0
+    result.waiting = e.waiting
+    result.waitedMs = e.waitedMs
+    if result.error.len == 0: result.error = e.error
     discard (audioLanguage, textLanguage, light, texture, shape)
   else:
     listen()
@@ -310,26 +370,25 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
       e.mode = mode
       e.error = ""
       e.playing = autoplay
+      e.waiting = swConnecting
+      e.waitedMs = 0
+      e.unplayable.setLen 0
       discard glueCall(exoClass, "open", key, (if url.startsWith("/"): "file://" & url else: url),
                        if autoplay: "1" else: "0", headerLines(headers), if light: "1" else: "0",
                        audioLanguage, textLanguage, if under: "1" else: "0", if tex: "1" else: "0", "0",
-                       if cues: "1" else: "0")
+                       if cues: "1" else: "0", $max(0, timeoutMs))
       if shape != ssFit: discard glueCall(exoClass, "shape", key, $ord(shape))
     if not tex:
       if not under: fill(r, color(0, 0, 0))
       glueView(key, r, under = under)
-    let s = glueCall(exoClass, "state", key).split('\t')
-    if s.len >= 7:
-      e.pos = (try: parseInt(s[0]) except ValueError: e.pos)
-      e.dur = (try: parseInt(s[1]) except ValueError: e.dur)
-      e.playing = s[2] == "1"
-      e.buffering = s[4] == "1"
-      e.live = s[5] == "1"
+    # (0.3: the state posted by the player when it changes -- `listen` --: nothing asked each frame;
+    # a glue call a frame cost a page with a finger down a third of its frames)
     if cues and (under or tex): drawCue(pr, e.cue)
-    if e.playing or e.buffering: wakeIn(250)
+    if e.playing or e.buffering or e.waiting != swNone: wakeIn(250)
     result = StreamEvent(playing: e.playing, ended: e.endedNow, buffering: e.buffering, live: e.live,
                          positionMs: e.pos, durationMs: e.dur, width: e.w, height: e.h, format: e.format,
-                         tracks: e.tracks, cue: e.cue, error: e.error)
+                         tracks: e.tracks, cue: e.cue, error: e.error, waiting: e.waiting,
+                         waitedMs: e.waitedMs, unplayable: e.unplayable, ffmpeg: e.ffmpeg)
     e.endedNow = false
 
 proc streamPreload*(url: string; key: string; headers: openArray[(string, string)] = [];
@@ -352,7 +411,16 @@ proc streamPreload*(url: string; key: string; headers: openArray[(string, string
     discard (light, audioLanguage, textLanguage)
 
 proc streamPlay*(key: string; play = true) =
-  ## Plays (or with `play` false pauses) the `streamView` of `key`.
+  ## Plays (or with `play` false pauses) the `streamView` of `key` -- after its time out, tried again.
+  let e = players.getOrDefault(key)
+  if e != nil and play:
+    when defined(android):
+      e.error = ""
+    else:
+      if e.error.len > 0:
+        e.error = ""
+        e.opened = getMonoTime()
+        e.waitedMs = 0
   exoPlay(key, play)
 
 proc streamSeek*(key: string; ms: int) =
@@ -384,4 +452,6 @@ proc streamClose*(key: string) =
     let e = players.getOrDefault(key)
     exoClose(key)
     if e != nil and "t" in e.mode: closeVideoTexture(key)
-  else: closeVideo(key)
+  else:
+    players.del key
+    closeVideo(key)

@@ -17,7 +17,12 @@
 ##   the kit never dims or tints photos itself in dark schemes.
 ## - What is kept: `pictureBudget` bytes of decoded pixels (a share of the device's memory),
 ##   the least recently drawn let go first; all of it when the device runs short of memory.
-## - A web address is downloaded once into the kit's cache folder (`retroui/assetfetch`).
+## - A web address is downloaded once into the kit's cache folder (`retroui/assetfetch`); a server
+##   that does not answer is given up on after `pictureFetchTimeoutSec` (8 s), its place shows it
+##   failed (0.99.7).
+## - (0.99.7) A photo is packed to two bytes a pixel on the worker that decoded it, not on the
+##   thread that draws; at most `picturesPerFrame` new ones are taken in a frame (six in one frame
+##   cost a tablet 25 ms), the rest in the next.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
@@ -57,6 +62,14 @@ var
   hooked = false
   picturesMade = 0
 
+var
+  picturesPerFrame* = 2
+    ## (0.99.7) How many decoded pictures are taken in a frame at most: the rest the next frames.
+  pictureFetchTimeoutSec* = 8
+    ## (0.99.7) How long a picture's download may take before it is given up on (a poster server
+    ## that does not answer held every place for a minute).
+  arrived: seq[tuple[key: PicKey; b: Bitmap]]   # (decoded, waiting to be taken in: `picturesPerFrame`)
+
 var compactPictures* = true
   ## Opaque photos kept in two bytes a pixel (`bfRgb565`, 0.99.1): half the memory, colors
   ## rounded to 5 and 6 bits (a smooth sky may show steps); false: four bytes, as before.
@@ -78,6 +91,23 @@ proc dropPictures*() =
   ## Every decoded picture let go (they are decoded again as they are drawn).
   trimTo(0)
 
+proc takeIn(key: PicKey; b: Bitmap) =
+  if kept.len > 0 and kept.lookup(key) != nil: return
+  discard kept.put(key, b)
+  keptBytes += int64(bitmapBytes(b))
+  lastOf[key.src] = key
+  trimTo(pictureBudget)
+
+proc takeArrived() =
+  ## (0.99.7: the pictures decoded since, `picturesPerFrame` of them taken in this frame -- each one
+  ## new is a texture sent and its place drawn; the rest in the next frames)
+  if arrived.len == 0: return
+  let n = min(arrived.len, max(1, picturesPerFrame))
+  for i in 0 ..< n: takeIn(arrived[i].key, arrived[i].b)
+  arrived = arrived[n .. ^1]
+  ui.redraw = true
+  if arrived.len > 0: wakeIn(1)
+
 proc endOfFrame() =
   ## (asked for, not started, and neither seen nor near for two frames: dropped from the queue)
   var gone: seq[PicKey]
@@ -94,6 +124,7 @@ proc hook() =
   if hooked: return
   hooked = true
   endFrameHooks.add endOfFrame
+  beginFrameHooks.add takeArrived
   idlePollers.add proc (): bool =
     fetchPump()
     false
@@ -109,8 +140,11 @@ proc hook() =
 
 proc ask(k: PicKey; file: string; priority: int) =
   let key = k
+  # (0.99.1: a photo with nothing see-through kept in two bytes a pixel -- half the memory, twice
+  # the pictures in the same budget; 0.99.7: packed on the worker)
   wants[k].ticket = pictureAsync(file, k.w, k.h, priority = priority, group = PictureGroup,
-                                 cover = k.cover, onDone = proc (r: var TaskResult) =
+                                 cover = k.cover, compact = compactPictures,
+                                 onDone = proc (r: var TaskResult) =
     if r.cancelled:
       wants.del key
       return
@@ -120,20 +154,13 @@ proc ask(k: PicKey; file: string; priority: int) =
       return
     wants.del key
     inc picturesMade
-    b.opaque = true
-    for p in b.px:
-      if (p shr 24) != 255:
-        b.opaque = false
-        break
-    if b.opaque and compactPictures:
-      # (0.99.1: a photo with nothing see-through kept in two bytes a pixel -- half the memory,
-      # twice the pictures in the same budget)
-      b = toFormat(b, bfRgb565)
-    if kept.len > 0 and kept.lookup(key) != nil: return
-    discard kept.put(key, b)
-    keptBytes += int64(bitmapBytes(b))
-    lastOf[key.src] = key
-    trimTo(pictureBudget)
+    if b.format == bfArgb32:
+      b.opaque = true
+      for p in b.px:
+        if (p shr 24) != 255:
+          b.opaque = false
+          break
+    arrived.add (key, b)
     ui.redraw = true)
 
 proc darkScheme(): bool {.inline.} = lumaOfColor(th.window) < 128
@@ -142,6 +169,8 @@ proc want(which: string; k: PicKey; near, seen: bool) =
   ## (the picture `k` asked of the workers -- a web address downloaded first --, unless it is
   ## on its way, failed, or neither near nor seen)
   if not near: return
+  for a in arrived:
+    if a.key == k: return            # (decoded, to be taken in at the next frame)
   var w = wants.getOrDefault(k)
   w.seen = ui.frameNo
   wants[k] = w
@@ -150,7 +179,8 @@ proc want(which: string; k: PicKey; near, seen: bool) =
   var file = if web: urls.getOrDefault(which) else: which
   if web and file.len == 0:
     wants[k].fetching = true
-    discard fetchAsync(which, group = FetchGroup, priority = (if seen: 10 else: 0))
+    discard fetchAsync(which, group = FetchGroup, priority = (if seen: 10 else: 0),
+                       timeoutSec = pictureFetchTimeoutSec)
     return
   ask(k, file, if seen: 10 else: 0)
 

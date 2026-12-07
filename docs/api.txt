@@ -196,7 +196,7 @@ module retroui/assetfetch
   proc cachedPath(url: string; maxAgeSec = 168 * 3600): string
   proc cancelFetches(group: int)
   proc extOfUrl(url: string): string
-  proc fetchAsync(url: string; group = 0; priority = 0; maxAgeSec = 168 * 3600): int
+  proc fetchAsync(url: string; group = 0; priority = 0; maxAgeSec = 168 * 3600; timeoutSec = 0): int
   proc fetchDone(): seq[FetchResult]
   proc fetchHook(group: int; handler: proc (r: FetchResult) {.closure.})
   proc fetchNow(url: string; dest: string; timeoutSec = 120): string
@@ -233,14 +233,14 @@ module retroui/background
   proc forgetLater(what: AskKind; under = "")
   proc later(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): tuple[known: bool, value: seq[string]]
   proc pageAsync(path: string; page: int; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil): int
-  proc pictureAsync(path: string; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil; cover = false): int
+  proc pictureAsync(path: string; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil; cover = false; compact = false): int
   proc tasksAsked(): int
   proc tellLater(what: AskKind; path: string; value: seq[string]; flag = false)
   proc toBitmap(r: sink TaskResult): Bitmap
   type AskKind enum: akHasFolders akFolders akDiskSpace akModTime akExists akHead akPictureSize akLinkTarget akPlaces
   type TaskDone
   type TaskKind enum: tkPicture tkFolder tkPage tkAsk
-  type TaskResult fields: kind ticket group path w h px items quick error cancelled page modified answer
+  type TaskResult fields: kind ticket group path w h px items quick error cancelled page modified answer packed
 
 module retroui/barcode
   proc barcodeBitmap(kind: BarcodeKind; text: string; module = 3; height = 80; quiet = 10; dark = color(0, 0, 0); light = color(255, 255, 255)): Bitmap
@@ -1105,6 +1105,7 @@ module retroui/core
   proc noteLookChanged()
   proc noteMainScroll(area: Rect; was: int; now: int)
   proc noteMenuBar(first: Id)
+  proc noteMotion()
   proc notePlaced(r: Rect)
   proc noteTextCaret(r: Rect)
   proc noteTipHelp(text: string)
@@ -1113,6 +1114,7 @@ module retroui/core
   proc openLink(url: string): bool
   proc overView(key: string; r: Rect)
   proc overlayBars(): bool
+  proc pageMoving(): bool
   proc panShare(id: uint32; area: Rect; vx: int; hiX: int; vy: int; hiY: int): tuple[dx, dy: int]
   proc peekFaults(): string
   proc peekId(label: string): Id
@@ -1139,6 +1141,7 @@ module retroui/core
   proc responsive(compact: T; medium: T; expanded: T): T
   proc rightToLeft(): bool
   proc rowHeight(): int
+  proc runWhenStill(work: proc () {.closure.})
   proc scaleStep(dir: int): int
   proc scrollBy(id: Id; v: var int; delta: int; hi: int)
   proc scrollCaught(): bool
@@ -1190,6 +1193,7 @@ module retroui/core
   proc startDrag(kind: string; items: openArray[string]; label = ""; glyph = ""; files: proc (): seq[string] = nil; moveFiles = false)
   proc startHelpMode()
   proc state(id: Id): var WState
+  proc stillWaiting(): int
   proc stopApp()
   proc tabIndex(n: int)
   proc tabStop(id: Id; r: Rect; first = true): bool
@@ -1439,6 +1443,7 @@ module retroui/desktop
   proc beginMdi(height = -1; key = ""; bg = Color(); edgeToEdge = false): bool
   proc beginMdiWindow(w: var MdiWindow): bool
   proc commandsOf(km: Keymap): seq[string]
+  proc deviceFacts(): seq[(string, string)]
   proc endMdi()
   proc endMdiWindow()
   proc findBar(f: var FindState; key = ""): FindEvent
@@ -2188,6 +2193,8 @@ module retroui/forcelayout
 
 module retroui/frameprof
   const KeptFrames
+  proc frameReport(): seq[PageReport]
+  proc frameReportText(spansOfSlowest = 3): string
   proc lastFrames(): seq[FrameProfile]
   proc profBegin(name: string): MonoTime
   proc profCount(name: string; value: float)
@@ -2195,15 +2202,24 @@ module retroui/frameprof
   proc profEnd(name: string; start: MonoTime)
   proc profFrameBegin()
   proc profFrameEnd()
+  proc profWaitBegin()
+  proc profWaitEnd()
+  proc startFrameReport(slowestKept = 8)
   proc startTrace(path = "")
+  proc stopFrameReport()
   proc stopTrace()
   proc summary(frames: openArray[FrameProfile]): tuple[spans: seq[SpanSummary], counters: seq[CountSummary]]
   template profiled(name: string; body: untyped)
   type CountSummary
-  type FrameProfile fields: number ms spans counters
+  type FrameCount fields: frames totalMs maxMs over16 over33 over50
+  type FrameDoing enum: fdRest fdFinger fdGlide
+  type FrameProfile fields: number ms spans counters page state waitedMs
+  type PageReport fields: page counts slowest
   type ProfSpan fields: name at dur depth thread
   type SpanSummary
   var profOn
+  var profPage
+  var profState
 
 module retroui/freehand
   proc inkOptions(size: float; thinning = 0.5; smoothing = 0.5; streamline = 0.5; simulatePressure = true): InkOptions
@@ -2392,8 +2408,11 @@ module retroui/gfx
   proc gpuShowTexture(key: uint64; tex: GLuint; w: int; h: int)
   proc gpuSnapshot(alpha = false): seq[uint32]
   proc gpuStampDabs(pre: openArray[uint32]; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; erase = false): seq[uint32]
+  proc gpuWarmStep(): bool
+  proc gpuWarmWanted(): bool
   proc gpuWarpMesh(px: openArray[uint32]; w: int; h: int; dx: openArray[float32]; dy: openArray[float32]; meshW: int; meshH: int; step: float; ox = 0.0; oy = 0.0; scale = 1.0; extend = true): seq[uint32]
   proc gradientFill(r: Rect; top: Color; bottom: Color; radius = 0.0; smooth = smoothCorners)
+  proc guardCheck()
   proc hashF(x: float): Hash
   proc hdText(): bool
   proc hline(x: int; y: int; w: int; c: Color)
@@ -2434,6 +2453,7 @@ module retroui/gfx
   proc polygonShaded(pts: openArray[(float, float)]; top: Color; bottom: Color)
   proc popClip()
   proc popLayer()
+  proc prepareTextAhead(budgetMs = 3.0): int
   proc present(devW: int; devH: int; force: bool): bool
   proc presentWait()
   proc pushClip(r: Rect)
@@ -2480,6 +2500,7 @@ module retroui/gfx
   proc tallLines(): bool
   proc text(x: int; y: int; s: string; c: Color; bold = false; mag = 1)
   proc text(x: int; y: int; s: string; c: Color; st: TextStyle)
+  proc textAheadWaiting(): int
   proc textCells(x: int; y: int; s: string; c: Color; st: TextStyle; cellW: int)
   proc textOutlined(x: int; y: int; s: string; fill: Color; outline: Color; st: TextStyle; width = 1)
   proc textScaleNow(): float32
@@ -2520,9 +2541,12 @@ module retroui/gfx
   var frameShown
   var glyphCacheBudget
   var gpuGuardPath
+  var gpuMoreToSend
   var gpuReadBacks
   var gpuRendererRelays
+  var gpuStartTries
   var gpuTextureBudget
+  var gpuUploadBudget
   var headlessFrames
   var loadSystemFont
   var mirrorW
@@ -2534,6 +2558,7 @@ module retroui/gfx
   var smallCopyBudget
   var smoothCorners
   var systemFontOff
+  var textAheadOn
   var transparentFrame
   var unitPx
   var zoom
@@ -2666,6 +2691,8 @@ module retroui/glue
 
 module retroui/gluemarks
   const glueMark
+  proc dexClash(dexes: openArray[tuple[what, dex: string]]): tuple[class, first, second: string]
+  proc dexClasses(dex: string): seq[string]
   proc glueDirs(caches: openArray[string]; kind: string): seq[string]
   proc glueMarkOf(kind: string; dir: string): string
 
@@ -2686,7 +2713,7 @@ module retroui/gpubackend
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
-  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls warm
   type GpuBackendMaker
   type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor
   type Tex
@@ -6487,6 +6514,8 @@ module retroui/picture
   type PictureFit enum: pfCover pfContain
   var compactPictures
   var pictureBudget
+  var pictureFetchTimeoutSec
+  var picturesPerFrame
 
 module retroui/pixelicons
   const pixelIconNames
@@ -7482,6 +7511,44 @@ module retroui/svgimport
   type SvgText fields: id x y anchor runs leading path pathOffset offsetPercent stroke strokeWidth strokeOpacity fitChars fitWidth places hollow join vertical rtl ctm
   type SvgTextRun fields: text family size weight italic underline strike spacing script smallCaps allCaps fill opacity
 
+module retroui/switches
+  const retroSwitches
+  proc set3dOnGpu(on: bool)
+  proc setAngle(on: bool)
+  proc setAngleDir(dir: string)
+  proc setControlsFor(kind: string)
+  proc setD3dDebug(on = true)
+  proc setD3dWarp(on = true)
+  proc setDriver(name: string)
+  proc setFontAtStart(face: string)
+  proc setFrameStats(on = true)
+  proc setGameInput(on = true)
+  proc setGles2Shaders(on = true)
+  proc setGpuAsync(on: bool)
+  proc setGpuComposite(on: bool)
+  proc setGpuDebug(on = true)
+  proc setGpuFrames(api: string)
+  proc setGpuKeep(on: bool)
+  proc setLookAtStart(look: string)
+  proc setPseudoText(on = true)
+  proc setScrollAs(system: string)
+  proc setSharedSurface(on: bool)
+  proc setStrictFrames(on = true)
+  proc setSwitch(name: string; value: string)
+  proc setSystemDarkTaken(dark: bool)
+  proc setSystemWebEngine(on = true)
+  proc setThemeAtStart(theme: string)
+  proc setTouchUi(on = true)
+  proc setVulkanCompute(on: bool)
+  proc setVulkanMailbox(on = true)
+  proc setVulkanStaged(on = true)
+  proc setWaylandDebug(level: int)
+  proc setWholeWindowSurface(on = true)
+  proc setWindowOnBareScreen(on = true)
+  proc setWorkerThreads(n: int)
+  proc switchValue(name: string): string
+  type SwitchInfo
+
 module retroui/symbolize
   proc lookup(e: ElfSymbols; offset: uint64): tuple[name: string, delta: uint64]
   proc nimName(mangled: string): string
@@ -8465,7 +8532,8 @@ module retroui/uirelays/screen
   type FontRelays fields: openFont openFontFace closeFont getFontMetrics measureText drawText drawMeasuredText renderText
   type FontStyle enum: bold italics
   type FontStyles
-  type GpuRelays fields: startGpu stopGpu swapGpu gpuProc gpuIsEs gpuGeneration gpuReady gpuBufferAge swapGpuDamage
+  type GpuPixelReader
+  type GpuRelays fields: startGpu stopGpu swapGpu gpuProc gpuIsEs gpuGeneration gpuReady gpuBufferAge swapGpuDamage gpuPixels gpuPixelsSize
   type Image
   type RGBAFormat enum: rgbOpaque argbPremultiplied
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch

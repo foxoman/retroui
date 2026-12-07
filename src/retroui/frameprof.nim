@@ -18,6 +18,12 @@
 ##
 ## `lastFrames` gives the last frames' spans and counters to show (the inspector shows them).
 ##
+## (0.99.7) A report (`startFrameReport`, `frameReport`, `frameReportText`): every frame counted by
+## its own work -- not the time since the one before, which a finger resting on the glass
+## stretches --, apart while a finger is down, while a page glides and at rest, by page
+## (`profPage`), the slowest kept with their spans and counters: what an app writes in its own
+## report from a phone.
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm]
@@ -30,12 +36,39 @@ type
     depth*: int                ## how deep in other spans of its thread (0: the frame's own)
     thread*: int
 
+  FrameDoing* = enum
+    ## (0.99.7) What went on while a frame was drawn: nothing (at rest), a finger (or the mouse's
+    ## button) down, a page gliding or animating by itself.
+    fdRest = "at rest", fdFinger = "finger down", fdGlide = "gliding"
+
   FrameProfile* = object
     ## A frame as the profiler saw it.
     number*: int
     ms*: float                 ## how long it took
     spans*: seq[ProfSpan]
     counters*: seq[tuple[name: string; value: float]]
+    page*: string              ## (0.99.7) the page shown (`profPage`)
+    state*: FrameDoing         ## (0.99.7) what went on
+    waitedMs*: float           ## (0.99.7) the wait for input in it, not in `ms`
+
+  FrameCount* = object
+    ## (0.99.7) Frames counted by their own work, ms.
+    frames*: int
+    totalMs*, maxMs*: float
+    over16*, over33*, over50*: int   ## how many took more than a 60 Hz frame, two, three
+
+  PageReport* = object
+    ## (0.99.7) A page's frames: counted by what went on, the slowest kept.
+    page*: string
+    counts*: array[FrameDoing, FrameCount]
+    slowest*: seq[FrameProfile]      ## the slowest first
+
+var
+  profPage* = ""
+    ## (0.99.7) The page the app shows now -- set it as it changes ("Channels", "Player"):
+    ## `frameReport` counts each page's frames apart.
+  profState* = fdRest
+    ## (0.99.7; the kit sets it each frame) What went on while this frame was drawn.
 
 const KeptFrames* = 120        ## the frames `lastFrames` keeps
 
@@ -155,6 +188,83 @@ proc profCount*(name: string; value: float) =
 
 proc profCount*(name: string; value: int) = profCount(name, float(value))
 
+var
+  reportOn = false
+  reportKeep = 8
+  reportPages: seq[PageReport]
+
+proc noteReport(f: FrameProfile) =
+  ## (a frame into the report: its page's counts, and its slowest if it is one -- the lock held)
+  var k = -1
+  for i in 0 ..< reportPages.len:
+    if reportPages[i].page == f.page:
+      k = i
+      break
+  if k < 0:
+    reportPages.add PageReport(page: f.page)
+    k = reportPages.high
+  template c: untyped = reportPages[k].counts[f.state]
+  inc c.frames
+  c.totalMs += f.ms
+  c.maxMs = max(c.maxMs, f.ms)
+  if f.ms > 16.7: inc c.over16
+  if f.ms > 33.3: inc c.over33
+  if f.ms > 50: inc c.over50
+  template sl: untyped = reportPages[k].slowest
+  if sl.len < reportKeep or f.ms > sl[^1].ms:
+    var i = sl.len
+    while i > 0 and sl[i - 1].ms < f.ms: dec i
+    sl.insert(f, i)
+    if sl.len > reportKeep: sl.setLen(reportKeep)
+
+proc startFrameReport*(slowestKept = 8) =
+  ## (0.99.7) The report on: from now each frame counted by its own work (`frameReport`), by page
+  ## (`profPage`) and by what went on -- at rest, a finger down, gliding --, the `slowestKept`
+  ## slowest of each page kept with their spans and counters. The profiler takes spans meanwhile
+  ## (`profOn`); no trace file unless one was asked for.
+  withLock profLock:
+    reportOn = true
+    reportKeep = max(1, slowestKept)
+    reportPages.setLen(0)
+    profOn = true
+    frameStart = getMonoTime()
+
+proc stopFrameReport*() =
+  ## (0.99.7) The report off (what it has is kept for `frameReport`); the profiler too, unless a
+  ## trace is being written.
+  withLock profLock:
+    reportOn = false
+    if not traceOpen: profOn = false
+
+proc frameReport*(): seq[PageReport] =
+  ## (0.99.7) The report so far: each page's frames, in the order the pages were first seen.
+  withLock profLock: result = reportPages
+
+proc frameReportText*(spansOfSlowest = 3): string =
+  ## (0.99.7) The report as lines to read or to send: for each page, its frames at rest, with a
+  ## finger down and gliding -- how many, their average and longest own work, how many past 16, 33
+  ## and 50 ms --, then its slowest frames with their `spansOfSlowest` longest spans and their
+  ## counters.
+  let pages = frameReport()
+  for p in pages:
+    result.add "page " & (if p.page.len > 0: p.page else: "(none set)") & "\n"
+    for st in FrameDoing:
+      let c = p.counts[st]
+      if c.frames == 0: continue
+      result.add "  " & $st & ": " & $c.frames & " frames, " & formatFloat(c.totalMs / float(c.frames), ffDecimal, 1) &
+                 " ms on average, longest " & formatFloat(c.maxMs, ffDecimal, 1) & " ms; over 16 ms " & $c.over16 &
+                 ", over 33 " & $c.over33 & ", over 50 " & $c.over50 & "\n"
+    for f in p.slowest:
+      var top = f.spans
+      top.sort(proc (a, b: ProfSpan): int = cmp(b.dur, a.dur))
+      var line = "    frame " & $f.number & " (" & $f.state & "): " & formatFloat(f.ms, ffDecimal, 1) & " ms"
+      for i in 0 ..< min(spansOfSlowest, top.len):
+        line.add "; " & top[i].name & " " & formatFloat(top[i].dur / 1000, ffDecimal, 1)
+      for c in f.counters:
+        line.add "; " & c.name & " " & (if c.value == float(int(c.value)): $int(c.value)
+                                        else: formatFloat(c.value, ffDecimal, 1))
+      result.add line & "\n"
+
 proc profFrameBegin*() =
   ## (the kit: a frame starts)
   if not profOn: return
@@ -162,13 +272,27 @@ proc profFrameBegin*() =
     frameStart = getMonoTime()
     current = FrameProfile(number: frameNo)
 
+var waitFrom: MonoTime
+
+proc profWaitBegin*() =
+  ## (0.99.7; the kit, before it waits for input: that wait is not the frame's work)
+  if profOn: waitFrom = getMonoTime()
+
+proc profWaitEnd*() =
+  ## (0.99.7; the kit, the wait over)
+  if profOn and waitFrom != MonoTime():
+    let d = float((getMonoTime() - waitFrom).inNanoseconds) / 1e6
+    withLock profLock: current.waitedMs += d
+    waitFrom = MonoTime()
+
 proc profFrameEnd*() =
-  ## (the kit: a frame ends -- its span and counters written, the frame kept)
+  ## (the kit: a frame ends -- its span and counters written, the frame kept; its time its own
+  ## work, the wait for input left out -- 0.99.7)
   if not profOn: return
   let now = getMonoTime()
   let tid = thisThread()
   withLock profLock:
-    current.ms = float((now - frameStart).inNanoseconds) / 1e6
+    current.ms = max(0.0, float((now - frameStart).inNanoseconds) / 1e6 - current.waitedMs)
     emit("{\"name\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
          formatFloat(us(frameStart), ffDecimal, 1) & ",\"dur\":" & formatFloat(current.ms * 1000, ffDecimal, 1) &
          ",\"args\":{\"frame\":" & $frameNo & "}}")
@@ -178,6 +302,9 @@ proc profFrameEnd*() =
         args.add (if args.len > 0: "," else: "") & jsonStr(c.name) & ":" & formatFloat(c.value, ffDecimal, 1)
       emit("{\"name\":\"counters\",\"ph\":\"C\",\"pid\":1,\"ts\":" & formatFloat(us(frameStart), ffDecimal, 1) &
            ",\"args\":{" & args & "}}")
+    current.page = profPage
+    current.state = profState
+    if reportOn: noteReport(current)
     if kept.len < KeptFrames: kept.add current
     else:
       kept[keptAt] = current

@@ -130,6 +130,13 @@ the computer with the same JDK, openssl and python3, no phone:
 servers, the reasons a lookup failed, and the TLS hello sent in pieces or
 with no name, against a TLS server of its own on 127.0.0.1).
 
+**Two builds of one app** (0.99.7): `retroapk app.nim --variant:kitplayer` keeps its compiled
+pieces apart from the other build's, takes each `--java:DIR` from `DIR/kitplayer` or
+`DIR-kitplayer` where there is one, puts "-kitplayer" after the version name, writes
+`app-kitplayer.apk` and gives the code `-d:variant_kitplayer` (`when defined(variant_kitplayer)`).
+retroapk stops when two dex files in the APK hold the same class -- two copies of one library --
+and names both.
+
 **Apps that use `retroui/xmpp`** (Retro Communicator: `nimble
 communicator`) build with `-d:ssl`: Nim's TLS through OpenSSL, loaded when
 the app starts (libssl 3 or 1.1, which Linux, the BSDs and Termux have; on
@@ -1248,7 +1255,7 @@ frame and passed over without a word when it cannot start or draws it wrong -- t
 | System | Tried, in order |
 |---|---|
 | Android, Linux on X11 | Vulkan (1.1 and up), OpenGL ES 3 / 2 (OpenGL on a desktop) |
-| Linux on Wayland, the screen driver | OpenGL (ES) -- their windows Vulkan's in 0.99.7 |
+| Linux on Wayland, the screen driver | Vulkan, OpenGL (ES) -- both drawn off the screen, what changed read into the driver's buffers (0.99.7: Vulkan) |
 | macOS, iOS | Metal (macOS 10.15, iOS 13), OpenGL (ES) |
 | Windows 10, 11 | Direct3D 12, Direct3D 11 (feature level 10.0 and up), OpenGL (ANGLE beside the app; Vulkan when asked) |
 | The web | WebGPU (where the GPU renderer draws: a real GPU, `?gpu=1`), WebGL 2 |
@@ -1311,10 +1318,25 @@ build/retroapk tests/android/devicecheck.nim --debuggable --abi:arm64-v8a -o:bui
 sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet
 ```
 
+The stream check (0.99.7): retro_exoplayer playing a film whose sound is AC-3 -- its sound listed,
+FFmpeg's decoders loaded --, what it waits for while nothing shows, a stream that never answers
+stopped at its time out. FFmpeg's library first (`packages/retro_exoplayer/ffmpeg/build-ffmpeg.sh`,
+`ABIS=arm64-v8a` for a phone), ffmpeg on the computer to make the film:
+
+```sh
+build/retroapk tests/android/streamcheck.nim --debuggable --abi:arm64-v8a --java:FFOUT \
+  --nim:--path:packages/retro_exoplayer/src -o:build/streamcheck.apk
+sh tests/android/streamcheck.sh build/streamcheck.apk live/stream
+```
+
+A report from a phone of the app's own frames (0.99.7): `startFrameReport()` as it starts,
+`profPage = "..."` as its pages change, `frameReportText()` into its own report -- each page's
+frames at rest, with a finger down and gliding, and the slowest with their spans.
+
 On a Mac, the Metal backend's own tests, under Metal's debug layer:
 
 ```sh
-for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends; do
+for t in test_golden test_gpuscroll test_gpubudget test_under test_canvasgpu test_gpubackends; do
   RETRO_TEST_GPU_API=metal MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert \
     nim c -r --hints:off tests/$t.nim || break
 done
@@ -1326,10 +1348,16 @@ last:
 
 ```sh
 for api in d3d12 d3d11; do
-  for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends test_gpuwindow; do
+  for t in test_golden test_gpuscroll test_gpubudget test_under test_canvasgpu test_gpubackends test_gpuwindow; do
     RETRO_TEST_GPU_API=$api RETRO_D3D_DEBUG=1 nim c -r --hints:off tests/$t.nim || break
   done
 done
+```
+
+On Linux, Vulkan on the Wayland driver and the screen driver (0.99.7: weston, headless):
+
+```sh
+sh tests/wayland/vkcheck.sh build/vkcheck
 ```
 
 ## A model of your own, against onnxruntime
@@ -1360,6 +1388,13 @@ APK made with `--debuggable`; without it, since any app may start another's
 activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 `TEXT`, `LANG`, `CONTROLS`, `TOUCH`, `FRAME`, `CAPTION`, `STATS`,
 `SYSTEM_DARK`, `SYSTEM_CONTRAST`, `WINDOW_SURFACE`; 0.95).
+
+From the app's own code (0.99.7): `import retroui/switches` -- each switch the kit reads as it
+runs has a proc there (`setDriver("wayland")`, `setVulkanMailbox()`, `setGpuKeep(false)`,
+`setPseudoText()`, `setWorkerThreads(4)` ...), or one of its own elsewhere (`setGpuMode`,
+`setGpuApis`, `setUiScale` ...); `retroSwitches` lists them all with when each is read -- the
+driver, the look and the theme as the window opens (set them before `startApp`), the GPU's as it
+starts.
 
 **The window and the look**
 

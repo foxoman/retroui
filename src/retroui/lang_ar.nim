@@ -408,6 +408,8 @@ const toolkitArabic* = [
   ("Version", "الإصدار"),
   ("System", "النظام"),
   ("Screen", "الشاشة"),
+  ("Device", "الجهاز"),
+  ("GPU order", "ترتيب واجهات الرسم"),
   (" at ", " عند "),
   ("Toolkit", "مجموعة الأدوات"),
   ("Compiler", "المترجم"),

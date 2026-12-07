@@ -100,6 +100,7 @@ The branch went on after these, each commit again on its own (the merges of nim-
 73. `gpuRelays` for every driver with a GPU: Cocoa (OpenGL 2.1 on the window), UIKit (OpenGL ES in a view of its own), SDL 2 and SDL 3 (a window made for OpenGL, the SDL renderer let go of while it draws), the Wayland and screen drivers and GTK 4 through `drivers/gpuread.nim` (EGL with no window, a framebuffer of its own, the changed parts read into the driver's buffer or GTK's surface; `eglload.makeCurrentHere`); `eglload.openOffscreen(..., alpha = true)`: an off-screen surface that keeps its alpha
 74. Android: the loop woken from Java, any thread (nativeWake); the system bars' rows and colors for a GPU API that shows its frames itself (Vulkan)
 75. UIKit's view as its native window (Metal draws on it); X11's Present events counted where the count lasts, not on a stack long gone
+76. `gpuPixels` and `gpuPixelsSize` (`GpuPixelReader`): a GPU API that draws off the screen reads its frame into the Wayland driver's and the screen driver's buffers, the parts that changed, and they show it -- Vulkan draws there so
 
 ## Compatibility
 

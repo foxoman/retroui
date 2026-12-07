@@ -1010,6 +1010,16 @@ app "Notes", 420, 300:
   draws through its backend. `RETRO_GPU_API=d3d12|d3d11`, `-d:useD3D12`,
   `-d:useD3D11` choose; `RETRO_D3D_DEBUG=1` puts the debug layer's words on
   the console.
+- **Smooth on a phone** (0.99.7, from an IPTV player's reports on a
+  tablet): heavy work held until nothing moves (`runWhenStill`,
+  `pageMoving`); new pictures sent to the GPU a few a frame, a placeholder
+  meanwhile (`gpuUploadBudget`), the glyphs of the next rows made ahead; a
+  scrolled view's first move as quick as the rest; a frame report by page
+  and by what went on (`startFrameReport`, `frameReportText`); This Device
+  in the About box (`deviceFacts`). Vulkan draws on the Wayland driver and
+  the screen driver too; `retroui/switches` sets each `RETRO_*` switch from
+  the code; `retroapk --variant:NAME`. retro_exoplayer 0.3: what a stream
+  that shows nothing waits for, a time out, the sounds no decoder plays.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

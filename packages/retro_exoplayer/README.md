@@ -58,9 +58,40 @@ if s.ended: streamPreload(nextUrl, "tv")  # the next one opened and held: it sta
 - Elsewhere `streamView` is the kit's `videoView`: on macOS and iOS AVFoundation with the
   headers, the tracks, the subtitles' words and `streamPreload` too.
 
+- **While nothing shows** (0.3, retroui 0.99.7): `StreamEvent.waiting` says what it waits for --
+  `swConnecting` (no answer yet), `swHeader` (its first bytes in, its tracks not read),
+  `swKeyFrame` (its tracks read, no picture yet) -- and `waitedMs` for how long; `timeoutMs`
+  stops it after that long with nothing shown, `error` saying what it waited for
+  (`streamPlay` tries again). A film that never played and said nothing says so now.
+- **A silent film explained** (0.3): `StreamEvent.unplayable` lists the sounds no decoder in the
+  APK plays ("audio/ac3"), `ffmpeg` whether FFmpeg's decoders loaded. (Before 0.3 the dex renamed
+  a class `libffmpegJNI.so` names, and AC-3, E-AC-3 and DTS were silent: kept by name now.)
+- **Its state posted** (0.3): the player tells the app when it changes; nothing is asked of the
+  Java each frame (a call a frame cost a page with a finger down a third of its frames).
+
+### One copy of Media3
+
+The package's dex carries Media3 and Guava, moved under `org.retro.exoplayer.lib`: an app with a
+copy of its own (`retroapk --maven:androidx.media3:...`, its own Java's) has two -- they do not
+clash, but the APK carries both and two players' worth of code. To share one, build with
+`-d:exoplayerShared` (`retroapk app.nim --nim:-d:exoplayerShared ...`): the package then puts
+`src/android-shared/classes.dex` in the APK -- ExoGlue and the FFmpeg extension alone, 32 KB,
+Media3 named as Media3 names itself -- and the app brings Media3 1.11 (exoplayer, its HLS and
+DASH parts, the same version the package was built against):
+
+```sh
+retroapk app.nim --nim:-d:exoplayerShared \
+  --maven:androidx.media3:media3-exoplayer:1.11.1 \
+  --maven:androidx.media3:media3-exoplayer-hls:1.11.1 \
+  --maven:androidx.media3:media3-exoplayer-dash:1.11.1
+```
+
+retroapk stops when two dex files in an APK hold the same class (0.99.7), naming both: two copies
+of one library are found as the APK is built, not when one of them breaks on a device.
+
 A newer Media3, or a change to the Java: `sh src/android/build-dex.sh` (`MEDIA3=1.x.y`;
 `GUAVA_JAR`, `R8_JAR`, `ANDROID_JAR` for a computer without the network to Maven Central), and
-keep the new `classes.dex`.
+keep the new `classes.dex`; `THIN=1` makes `src/android-shared/classes.dex`.
 
 Media3, ExifInterface and Guava are the Apache License 2.0's (src/android/NOTICE.txt).
 

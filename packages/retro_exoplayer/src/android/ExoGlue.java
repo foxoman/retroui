@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceView;
@@ -23,7 +24,10 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.TransferListener;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -45,6 +49,10 @@ import org.retro.RetroMedia;
  *  the subtitles' tracks and the subtitles' words; a player opened and held, unseen (preload);
  *  its picture over the app's, under it, or into the kit's texture (`videoSurface`).
  *
+ *  0.3 (retroui 0.99.7): what it waits for while nothing shows -- connecting, reading the
+ *  header, a key frame -- and a time out the app sets; the state posted when it changes (not
+ *  asked each frame); the sounds no decoder here plays, and whether FFmpeg's are here.
+ *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class ExoGlue {
   static final class Slot {
@@ -55,7 +63,12 @@ public final class ExoGlue {
     TextView words;
     String url = "";
     boolean under, texture, hidden, cues = true, live, ended, buffering;
-    int boxW, boxH, vidW, vidH, retries, shape;
+    int boxW, boxH, vidW, vidH, retries, shape, timeoutMs;
+    // (0.3: what nothing showing waits for -- connected, the tracks read, the first picture)
+    volatile boolean connected;
+    boolean tracksKnown, hasVideo, shown, timedOut;
+    long opened;
+    String posted = "";
     Runnable reattach;
     Slot(String k) { key = k; }
   }
@@ -69,21 +82,52 @@ public final class ExoGlue {
     RetroGlue.post("exo", event, key + "\t" + data);
   }
 
+  private static int parse(String t) {
+    try { return Integer.parseInt(t.trim()); } catch (Throwable e) { return 0; }
+  }
+
   private static String clean(String t) {
     return t == null ? "" : t.replace('\t', ' ').replace('|', ' ').replace(';', ' ').replace('\n', ' ');
   }
 
-  /** (where it is, read by "state": position, duration, playing, Player.STATE_*, buffering, live,
-   *  ended -- ms, 1 or 0) */
+  /** What nothing showing waits for: "connect" (no answer yet), "header" (its first bytes in, its
+   *  tracks not read), "key" (the tracks read, no picture yet); "" once it shows -- a sound alone
+   *  once it is ready -- or when it stopped. */
+  private static String waitsFor(Slot s, ExoPlayer p) {
+    if (!s.shown && s.tracksKnown && !s.hasVideo && p.getPlaybackState() == Player.STATE_READY) s.shown = true;
+    if (s.shown || s.timedOut || s.ended || p.getPlayerError() != null) return "";
+    if (!s.connected) return "connect";
+    return s.tracksKnown ? "key" : "header";
+  }
+
+  /** (where it is: position, duration, playing, Player.STATE_*, buffering, live, ended, what it
+   *  waits for, for how long -- ms, 1 or 0; read by "state", and posted when it changes, so the
+   *  app's frame asks nothing) */
   private static void keep(Slot s) {
     ExoPlayer p = s.player;
     if (p == null) return;
     long d = p.getDuration();
     s.live = p.isCurrentMediaItemLive() || p.isCurrentMediaItemDynamic();
+    String w = waitsFor(s, p);
+    long waited = w.length() > 0 ? SystemClock.uptimeMillis() - s.opened : 0;
     String st = Math.max(0, p.getCurrentPosition()) + "\t" + (d == C.TIME_UNSET || s.live ? 0 : Math.max(0, d)) +
                 "\t" + (p.isPlaying() ? "1" : "0") + "\t" + p.getPlaybackState() + "\t" + (s.buffering ? "1" : "0") +
-                "\t" + (s.live ? "1" : "0") + "\t" + (s.ended ? "1" : "0");
+                "\t" + (s.live ? "1" : "0") + "\t" + (s.ended ? "1" : "0") + "\t" + w + "\t" + (waited / 250 * 250);
     synchronized (states) { states.put(s.key, st); }
+    if (!st.equals(s.posted)) {
+      s.posted = st;
+      post("state", s.key, st);
+    }
+    // (nothing shown in the time the app gave: stopped, and said what it waited for)
+    if (w.length() > 0 && s.timeoutMs > 0 && waited > s.timeoutMs && !s.hidden) {
+      s.timedOut = true;
+      try { p.stop(); } catch (Throwable t) { }
+      s.buffering = false;
+      post("error", s.key, "Nothing to show after " + (s.timeoutMs / 1000) + " s (" +
+           (w.equals("connect") ? "no answer from it" : w.equals("header") ? "its header not read"
+            : "no key frame") + ")");
+      keep(s);
+    }
   }
 
   private static void tick() {
@@ -119,6 +163,7 @@ public final class ExoGlue {
   private static String readTracks(Slot s) {
     StringBuilder b = new StringBuilder();
     String fmt = "";
+    String nosound = "";
     try {
       Tracks ts = s.player.getCurrentTracks();
       for (int g = 0; g < ts.getGroups().size(); g++) {
@@ -134,7 +179,12 @@ public final class ExoGlue {
             continue;
           }
           if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) continue;
-          if (!grp.isTrackSupported(i)) continue;
+          if (!grp.isTrackSupported(i)) {
+            // (a sound no decoder here plays: what it is, told -- "sounds")
+            if (type == C.TRACK_TYPE_AUDIO) nosound += (nosound.length() > 0 ? ";" : "") +
+                clean(f.sampleMimeType != null ? f.sampleMimeType : "?");
+            continue;
+          }
           String lang = "";
           if (f.language != null && f.language.length() > 0 && !f.language.equals("und")) {
             lang = new Locale(f.language).getDisplayLanguage();
@@ -161,7 +211,12 @@ public final class ExoGlue {
         }
       }
     } catch (Throwable t) { }
+    // (what a report of a silent film needs: the sounds that cannot be played, and whether
+    // FFmpeg's decoders are here -- "sounds": "1|0\tmime;mime")
+    boolean ff = false;
+    try { ff = androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable(); } catch (Throwable t) { }
     post("format", s.key, fmt);
+    post("sounds", s.key, (ff ? "1" : "0") + "\t" + nosound);
     return b.toString();
   }
 
@@ -229,7 +284,7 @@ public final class ExoGlue {
   }
 
   /** open: key url autoplay headers light audio-language text-language under texture hidden cues
-   *  -- headers "Name: value" lines; light: a second, small picture (half the buffer, 480 lines at
+   *  timeout-ms -- headers "Name: value" lines; light: a second, small picture (half the buffer, 480 lines at
    *  most); a text language "off": no subtitles; hidden: opened and held, paused and unseen, until
    *  it is opened again shown (preload). */
   private static void start(final Activity a, final Slot s, String[] args) {
@@ -247,6 +302,13 @@ public final class ExoGlue {
     s.live = false;
     s.buffering = true;
     s.retries = 0;
+    s.connected = false;
+    s.tracksKnown = false;
+    s.hasVideo = false;
+    s.shown = false;
+    s.timedOut = false;
+    s.opened = SystemClock.uptimeMillis();
+    s.timeoutMs = args.length > 11 ? parse(args[11]) : 0;
     DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
         .setAllowCrossProtocolRedirects(true)
         .setConnectTimeoutMs(8000)
@@ -280,7 +342,14 @@ public final class ExoGlue {
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true);
     final ExoPlayer p = new ExoPlayer.Builder(a, renderers)
-        .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http)))
+        .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http)
+            .setTransferListener(new TransferListener() {
+              // (the first answer -- a server's or a file's: "connect" is over)
+              @Override public void onTransferInitializing(DataSource d, DataSpec sp, boolean net) { }
+              @Override public void onTransferStart(DataSource d, DataSpec sp, boolean net) { s.connected = true; }
+              @Override public void onBytesTransferred(DataSource d, DataSpec sp, boolean net, int n) { }
+              @Override public void onTransferEnd(DataSource d, DataSpec sp, boolean net) { }
+            })))
         .setLoadControl(load)
         .setTrackSelector(tracks)
         .build();
@@ -326,7 +395,19 @@ public final class ExoGlue {
         post(playing ? "playing" : "paused", s.key, "");
       }
       @Override public void onTracksChanged(Tracks t) {
-        if (s.player == p) post("tracks", s.key, readTracks(s));
+        if (s.player != p) return;
+        if (!t.getGroups().isEmpty()) {
+          s.tracksKnown = true;
+          s.connected = true;
+          s.hasVideo = t.containsType(C.TRACK_TYPE_VIDEO);
+        }
+        post("tracks", s.key, readTracks(s));
+        keep(s);
+      }
+      @Override public void onRenderedFirstFrame() {
+        if (s.player != p) return;
+        s.shown = true;
+        keep(s);
       }
       @Override public void onCues(CueGroup group) {
         if (s.player != p) return;
@@ -361,7 +442,8 @@ public final class ExoGlue {
 
   /** open (see start), play, pause, seek ms, speed x, volume 0..1, choose group track, textoff,
    *  shape 0/1/2, close -- each with the player's key first; state key: "position\tduration\t
-   *  playing\tstate\tbuffering\tlive\tended" (ms; Player.STATE_*; 1/0). */
+   *  playing\tstate\tbuffering\tlive\tended\twaits-for\twaited" (ms; Player.STATE_*; 1/0; see
+   *  keep), also posted as "state" when it changes. */
   public static String call(final Activity a, final String what, final String[] args) {
     final String key = args.length > 0 ? args[0] : "";
     if (what.equals("state")) {
@@ -385,6 +467,7 @@ public final class ExoGlue {
             s.hidden = false;
             s.under = under;
             s.texture = texture;
+            s.timeoutMs = args.length > 11 ? parse(args[11]) : 0;
             show(a, s);
             s.player.setPlayWhenReady(auto);
             keep(s);
@@ -402,7 +485,11 @@ public final class ExoGlue {
         ExoPlayer p = s.player;
         if (what.equals("play")) {
           if (p.getPlaybackState() == Player.STATE_ENDED) { p.seekToDefaultPosition(); s.ended = false; }
-          if (p.getPlayerError() != null) { s.retries = 0; p.prepare(); }
+          if (p.getPlayerError() != null || s.timedOut) {
+            s.retries = 0;
+            if (s.timedOut) { s.timedOut = false; s.opened = SystemClock.uptimeMillis(); }
+            p.prepare();
+          }
           p.play();
         } else if (what.equals("pause")) p.pause();
         else if (what.equals("seek")) { p.seekTo(Long.parseLong(args[1])); s.ended = false; }

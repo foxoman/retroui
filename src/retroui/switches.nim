@@ -1,0 +1,157 @@
+## The kit's RETRO_* switches from the app's code (0.99.7): each one an environment variable a
+## person sets to try something (BUILDING.md's table), each also a proc here, for an app that
+## chooses it itself -- a settings page's "Draw with Vulkan", a test, a variant of the app.
+##
+## A switch is read when the part of the kit it is for starts: the driver, the look, the theme, the
+## font and the controls as the window opens (set them before `startApp`); the GPU's as it starts
+## (`setGpuMode(gmCpu)` then back makes it start again); the others as they say. Those with a proc
+## of their own elsewhere (`setGpuMode`, `setGpuApis`, `setUiScale`, `setZoom`, `setTestMode`,
+## `setSubpixelText`, `showFrameTimes`, `showPresses`, `showInspector`, `forceAccessTree`,
+## `startTrace`, `spellCheckOff`, `secretsFolder`, `setPhoneCaption`, `chooseClassicFrame`,
+## `setUiFont`) are named in `retroSwitches` beside theirs.
+##
+## .. code-block:: nim
+##   import retroui, retroui/switches
+##   setDriver("wayland")             # (as RETRO_DRIVER=wayland)
+##   setVulkanMailbox()               # (as RETRO_VULKAN_MAILBOX=1)
+##   app "Player", 800, 500: ...
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+import std/os
+
+type
+  SwitchInfo* = tuple[name, procName, readWhen: string]
+    ## A switch: its variable, the proc that sets it, when the kit reads it.
+
+const retroSwitches*: seq[SwitchInfo] = @[
+  ("RETRO_DRIVER", "setDriver", "the window opens"),
+  ("RETRO_WINDOW", "setWindowOnBareScreen", "the window opens"),
+  ("RETRO_FRAME", "chooseClassicFrame", "at once"),
+  ("RETRO_CAPTION", "setPhoneCaption", "at once"),
+  ("RETRO_SIZE", "startApp", "the window opens"),
+  ("RETRO_SCALE", "setUiScale", "at once"),
+  ("RETRO_TEST", "setTestMode", "at once"),
+  ("RETRO_ZOOM", "setZoom", "at once"),
+  ("RETRO_TOUCH", "setTouchUi", "the window opens"),
+  ("RETRO_CONTROLS", "setControlsFor", "the window opens"),
+  ("RETRO_SCROLL", "setScrollAs", "at once"),
+  ("RETRO_THEME", "setThemeAtStart", "the window opens"),
+  ("RETRO_LOOK", "setLookAtStart", "the window opens"),
+  ("RETRO_TEXT", "setSubpixelText", "at once"),
+  ("RETRO_FONT", "setFontAtStart", "the window opens"),
+  ("RETRO_LANG", "setPseudoText", "the window opens"),
+  ("RETRO_GPU", "setGpuMode", "at once"),
+  ("RETRO_GPU_API", "setGpuApis", "at once"),
+  ("RETRO_GPU_KEEP", "setGpuKeep", "the GPU starts"),
+  ("RETRO_GPU_FRAMES", "setGpuFrames", "the window opens"),
+  ("RETRO_GPU_ASYNC", "setGpuAsync", "a composite is read back"),
+  ("RETRO_GPU_COMPOSITE", "setGpuComposite", "Retro Atelier puts layers together"),
+  ("RETRO_GPU_DEBUG", "setGpuDebug", "the GPU starts"),
+  ("RETRO_GLES2", "setGles2Shaders", "the GPU starts"),
+  ("RETRO_VULKAN", "setVulkanCompute", "numbers are first worked out on the GPU"),
+  ("RETRO_VULKAN_STAGED", "setVulkanStaged", "numbers are first worked out on the GPU"),
+  ("RETRO_VULKAN_MAILBOX", "setVulkanMailbox", "the GPU starts"),
+  ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
+  ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
+  ("RETRO_ANGLE", "setAngle", "the GPU starts"),
+  ("RETRO_ANGLE_DIR", "setAngleDir", "the GPU starts"),
+  ("RETRO_3D_GPU", "set3dOnGpu", "a 3D view is drawn"),
+  ("RETRO_SURFACE", "setSharedSurface", "the window opens"),
+  ("RETRO_WINDOW_SURFACE", "setWholeWindowSurface", "the window opens"),
+  ("RETRO_SYSTEM_DARK", "setSystemDarkTaken", "at once"),
+  ("RETRO_GAMEINPUT", "setGameInput", "a controller is first read"),
+  ("RETRO_FPS", "showFrameTimes", "at once"),
+  ("RETRO_PRESSES", "showPresses", "at once"),
+  ("RETRO_INSPECT", "showInspector", "at once"),
+  ("RETRO_ACCESS", "forceAccessTree", "at once"),
+  ("RETRO_STATS", "setFrameStats", "the window opens"),
+  ("RETRO_TRACE", "startTrace", "at once"),
+  ("RETRO_STRICT", "setStrictFrames", "the window opens"),
+  ("RETRO_THREADS", "setWorkerThreads", "the workers start"),
+  ("RETRO_WEB", "setSystemWebEngine", "a web view opens"),
+  ("RETRO_SPELL", "spellCheckOff", "at once"),
+  ("RETRO_SECRETS_DIR", "secretsFolder", "at once"),
+  ("RETRO_WAYLAND_DEBUG", "setWaylandDebug", "the window opens"),
+  ("RETRO_DIALOGS", "dialogPages", "the program starts (`dialogPages` itself after)")]
+
+proc setSwitch*(name, value: string) =
+  ## A switch of `retroSwitches` set (as its variable: what the kit reads then); "" takes it away.
+  ## A name that is not one raises ValueError.
+  var known = false
+  for s in retroSwitches:
+    if s.name == name: known = true
+  if not known: raise newException(ValueError, name & " is not one of the kit's switches (retroSwitches)")
+  if value.len == 0: delEnv(name) else: putEnv(name, value)
+
+proc switchValue*(name: string): string = getEnv(name)
+  ## The switch's value now ("" not set).
+
+template onOff(name: string; on: bool; offValue = "0"; onValue = "1") =
+  setSwitch(name, if on: onValue else: offValue)
+
+proc setDriver*(name: string) = setSwitch("RETRO_DRIVER", name)
+  ## Linux and BSD: the driver -- "x11", "wayland", "kms", "fb" ("" the one there is).
+proc setWindowOnBareScreen*(on = true) = onOff("RETRO_WINDOW", on, "")
+  ## A screen with no window manager (Termux:X11): the app a window of its own size.
+proc setTouchUi*(on = true) = onOff("RETRO_TOUCH", on, "")
+  ## As on a touch screen (a desktop trying a phone's layout).
+proc setControlsFor*(kind: string) = setSwitch("RETRO_CONTROLS", kind)
+  ## The controls' sizes alone: "touch", "desktop", "auto".
+proc setScrollAs*(system: string) = setSwitch("RETRO_SCROLL", system)
+  ## Scrolling as "ios", "android" or "desktop" do, from the start (now: `scrollFeel =
+  ## platformScrollFeel(system)`).
+proc setThemeAtStart*(theme: string) = setSwitch("RETRO_THEME", theme)
+  ## The theme the app starts in ("Dark"; "light", "dark": the look's own).
+proc setLookAtStart*(look: string) = setSwitch("RETRO_LOOK", look)
+  ## The look the app starts in: "classic", "glass", "gloss", "harmony".
+proc setFontAtStart*(face: string) = setSwitch("RETRO_FONT", face)
+  ## The font the app starts in: "system", "sans", "serif", "mono".
+proc setPseudoText*(on = true) = onOff("RETRO_LANG", on, "", "pseudo")
+  ## Every text stretched a third and marked: layouts too tight for longer languages show.
+proc setGpuKeep*(on: bool) = onOff("RETRO_GPU_KEEP", on, "0", "")
+  ## The GPU keeps the frame between frames (on: the default; off to compare).
+proc setGpuFrames*(api: string) = setSwitch("RETRO_GPU_FRAMES", api)
+  ## The CPU's frame shown through a GPU's API: "1", "vulkan", "d3d11", "metal" ("" not).
+proc setGpuAsync*(on: bool) = onOff("RETRO_GPU_ASYNC", on, "0", "")
+  ## The GPU's composite read back through pixel buffers and fences (on: the default).
+proc setGpuComposite*(on: bool) = onOff("RETRO_GPU_COMPOSITE", on, "0", "")
+  ## Retro Atelier's layers put together on the GPU (on: the default).
+proc setGpuDebug*(on = true) = onOff("RETRO_GPU_DEBUG", on, "")
+  ## What the GPU renderer does, written on the standard error.
+proc setGles2Shaders*(on = true) = onOff("RETRO_GLES2", on, "")
+  ## An OpenGL ES 3 context's shaders compiled as GLSL ES 1.00, as before 0.99.1.
+proc setVulkanCompute*(on: bool) = onOff("RETRO_VULKAN", on, "0", "")
+  ## Numbers on the GPU (`retroui/gpucompute`) with Vulkan (on: the default).
+proc setVulkanStaged*(on = true) = onOff("RETRO_VULKAN_STAGED", on, "")
+  ## Vulkan's numbers sent through a staging buffer on any device.
+proc setVulkanMailbox*(on = true) = onOff("RETRO_VULKAN_MAILBOX", on, "")
+  ## Vulkan's swapchains show the newest frame at the next refresh, none waited for.
+proc setD3dDebug*(on = true) = onOff("RETRO_D3D_DEBUG", on, "")
+  ## Direct3D 12 and 11 with their debug layer (Windows' Graphics Tools), its words on stderr.
+proc setD3dWarp*(on = true) = onOff("RETRO_D3D_WARP", on, "")
+  ## Direct3D drawn by WARP, Windows' own on the processor.
+proc setAngle*(on: bool) = onOff("RETRO_ANGLE", on, "0", "")
+  ## Windows, macOS: ANGLE beside the app used (on: the default).
+proc setAngleDir*(dir: string) = setSwitch("RETRO_ANGLE_DIR", dir)
+  ## Where ANGLE's libEGL and libGLESv2 are, before the app's own folder.
+proc set3dOnGpu*(on: bool) = onOff("RETRO_3D_GPU", on, "0", "")
+  ## The 3D view drawn with the GPU (on: the default).
+proc setSharedSurface*(on: bool) = onOff("RETRO_SURFACE", on, "0", "")
+  ## Memory shared with the screen (MIT-SHM, the DIB section; on: the default).
+proc setWholeWindowSurface*(on = true) = onOff("RETRO_WINDOW_SURFACE", on, "")
+  ## Android: the app draws in its window's surface taken whole, as before 0.83.
+proc setSystemDarkTaken*(dark: bool) = onOff("RETRO_SYSTEM_DARK", dark, "0", "1")
+  ## The system taken to be dark (or light) on any system (`systemDarkMode`).
+proc setGameInput*(on = true) = onOff("RETRO_GAMEINPUT", on, "")
+  ## Windows: a controller XInput does not see read through GameInput.
+proc setFrameStats*(on = true) = onOff("RETRO_STATS", on, "")
+  ## The frames' times and counts on stderr every 2 seconds.
+proc setStrictFrames*(on = true) = onOff("RETRO_STRICT", on, "")
+  ## Each frame over 8 ms, each file read or download started in a frame, said on stderr.
+proc setWorkerThreads*(n: int) = setSwitch("RETRO_THREADS", if n > 0: $n else: "")
+  ## The worker threads (0: one a processor, at most 16).
+proc setSystemWebEngine*(on = true) = onOff("RETRO_WEB", on, "", "system")
+  ## Every `webView` in the system's browser engine.
+proc setWaylandDebug*(level: int) = setSwitch("RETRO_WAYLAND_DEBUG", if level > 0: $level else: "")
+  ## What the Wayland driver finds (1), and every event (2).

@@ -1,0 +1,15 @@
+[package]
+name = "egui-list"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The kit's `list` bench scene (tools/bench.nim) written with egui: 100,000 rows of three texts,
+# scrolled 8 pixels a frame, 600 frames each asked 16 ms after the last; the process's processor
+# time a frame and its most memory, as a JSON line (docs/benchmarks.md, "Beside other kits").
+[dependencies]
+eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "x11"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3

@@ -184,6 +184,11 @@ package's users build no Java: `build-dex.sh` makes the dex, and it is kept in t
   retro_exoplayer's `build-dex.sh` takes Media3's parts and Guava, keeps
   `ExoGlue.call`, and moves the rest under `org.retro.exoplayer.lib` -- so two packages with a copy
   of the same library cannot clash in one APK. ExoPlayer is 1.1 MB of dex that way.
+- **One copy of a library** (0.99.7): two packages -- or a package and the app -- that each carry
+  a library unrenamed put the same class in two dex files; `retroapk` stops then, naming the class
+  and both places. A package whose library an app may bring itself offers a dex without it, chosen
+  by a flag: retro_exoplayer's `-d:exoplayerShared` takes `packages/retro_exoplayer/src/android-shared/` (ExoGlue alone,
+  Media3 as Media3 names itself) and the app adds Media3 with `--maven` (its README).
 - One dex per package (64K methods at most). A library with resources (layouts, a theme) does not
   fit: a package makes its views in code.
 - An app that imports a package whose dex was not built yet still builds; `retroapk` says so.

@@ -2,7 +2,7 @@
 ## the CPU and the GPU as an ARGB picture is, `decodeJpeg(format =)` packing as it decodes,
 ## `drawBitmapCover`.
 
-import std/[os]
+import std/[os, times, strutils]
 import retroui
 import retroui/jpeg
 import retroui/uirelays/[eglload, screen]
@@ -43,6 +43,30 @@ let a8 = toFormat(shade, bfAlpha8, ink = 0x204080)
 check a8.packed.len == 100 and a8.packed[50] == 100 and a8.pixelOf(0, 5) == (100'u32 shl 24 or 0x204080'u32),
       "A8: the alpha kept, the ink its color, a quarter of the memory"
 check toFormat(p565, bfRgb565) == p565, "the same format: the same picture"
+block:
+  # (0.99.7: each pixel read straight from its format -- `pixelOf` with a division for each one took
+  # 43 ms for an 800 x 460 backdrop on a tablet): the same pixels as read one by one, see-through
+  # ones over black too
+  let wide = newBitmap(800, 460)
+  for i in 0 ..< wide.px.len: wide.px[i] = uint32((i * 2654435761) and 0xFFFFFFFF)
+  wide.changed()
+  let t0 = cpuTime()
+  let w565 = toFormat(wide, bfRgb565)
+  let ms = (cpuTime() - t0) * 1000
+  var same = true
+  for y in countup(0, 459, 7):
+    for x in countup(0, 799, 3):
+      var p = wide.pixelOf(x, y)
+      let a = p shr 24
+      if a < 255:
+        p = (((p shr 16 and 255) * a div 255) shl 16) or (((p shr 8 and 255) * a div 255) shl 8) or
+            ((p and 255) * a div 255)
+      if w565.pixelOf(x, y) != argbOf565(rgb565Of(p)): same = false
+  check same, "800 x 460 to 565: each pixel as read one by one (" & formatFloat(ms, ffDecimal, 1) & " ms here)"
+  let inkOther = toFormat(a8, bfAlpha8, ink = 0xFF0000)
+  check inkOther.packed == a8.packed and inkOther.pixelOf(0, 5) == (100'u32 shl 24 or 0xFF0000'u32),
+        "A8 with another ink: the same alpha"
+  check toFormat(a8, bfArgb32).px[50] == (100'u32 shl 24 or 0x204080'u32), "A8 to ARGB: the ink at its alpha"
 
 let big = newBitmap(400, 300)
 for i in 0 ..< big.px.len: big.px[i] = 0xFF2060A0'u32

@@ -7,7 +7,7 @@
 ## over the canvas) is checked in a browser by tests/web/run.sh; Android's on a phone.
 
 import std/[os, osproc, strutils]
-import retroui, retroui/[glue, gluemarks]
+import retroui, retroui/[glue, gluemarks, androiddex]
 import harness
 import ../src/retrokit {.all.}
 import ../packages/retro_gauges/src/retro_gauges
@@ -122,6 +122,53 @@ block:
   check "exoplayer/hls/HlsMediaSource$Factory;" in dex and "exoplayer/dash/DashMediaSource$Factory;" in dex and
         "Landroidx/media3/decoder/ffmpeg/FfmpegAudioRenderer;" in dex and "Lorg/retro/RetroMedia;" in dex,
         "...with HLS, DASH, the FFmpeg extension's Java and the kit's Surface (0.2)"
+  # (0.99.7: libffmpegJNI.so registers its native methods by signatures naming these classes --
+  # renamed by R8, the library did not load and a film in AC-3, E-AC-3 or DTS was silent)
+  let classes = dexClasses(dex)
+  for c in ["Landroidx/media3/decoder/SimpleDecoderOutputBuffer;", "Landroidx/media3/decoder/DecoderOutputBuffer;",
+            "Landroidx/media3/decoder/DecoderInputBuffer;", "Landroidx/media3/decoder/ffmpeg/FfmpegAudioDecoder;",
+            "Lorg/retro/exoplayer/ExoGlue;"]:
+    check c in classes, "...the dex keeps " & c & " by its name (0.99.7: FFmpeg's sound decoders load)"
+  check dexClash([("the kit", classesDex), ("retro_exoplayer", dex)]).class.len == 0,
+        "...no class of it in the kit's own dex"
+  let c = dexClash([("the kit", classesDex), ("retro_exoplayer", dex), ("an app's --java", dex)])
+  check c.class.len > 0 and c.first == "retro_exoplayer" and c.second == "an app's --java",
+        "two copies of one library: the class and both places named (retroapk stops) -- " & c.class
+
+block:
+  # (0.99.7: -d:exoplayerShared -- ExoGlue alone, the app's own Media3 used: one copy in the APK)
+  let (o, code) = execCmdEx(nimc.replace("nim c ", "nim c -d:exoplayerShared ").replace(quoteShell(tmp / "c"),
+                                                                                   quoteShell(tmp / "cs")))
+  check code == 0, "...with -d:exoplayerShared it compiles (" & o.strip.splitLines[^1] & ")"
+  let shared = root / "packages" / "retro_exoplayer" / "src" / "android-shared"
+  check shared in glueDirs([tmp / "cs"], "android"), "...its thin dex's folder found instead: " &
+        $glueDirs([tmp / "cs"], "android")
+  let thin = dexClasses(readFile(shared / "classes.dex"))
+  check "Lorg/retro/exoplayer/ExoGlue;" in thin and "Landroidx/media3/exoplayer/ExoPlayerImpl;" notin thin and
+        thin.len < 40, "...ExoGlue in it, no Media3 (" & $thin.len & " classes): the app brings that"
+
+# ---- (0.99.7) a package imported under a flag: its Java only in the builds that import it ----------
+
+block:
+  writeFile(tmp / "flagged.nim", """
+import retroui
+when defined(withHello): import retro_hello
+app "Flagged", 400, 300:
+  label "Hi"
+  when defined(withHello): greetingLabel()
+""")
+  proc build(flag: string): seq[string] =
+    let (o, code) = execCmdEx("nim c --compileOnly --hints:off --warnings:off --nimcache:" & quoteShell(tmp / "c2") &
+                              " --path:" & quoteShell(root / "src") & " --path:" & quoteShell(pkg / "src") & " " &
+                              flag & " " & quoteShell(tmp / "flagged.nim"))
+    doAssert code == 0, o
+    glueDirs([tmp / "c2"], "android")
+  let first = build("-d:withHello")
+  let second = build("")
+  let third = build("-d:withHello")
+  check first == @[pkg / "src" / "android"] and second.len == 0 and third == first,
+        "a package under `when defined(x)`: its Java in the builds with -d:x, not in the one between " &
+        "-- the C an earlier build left in the cache counts no more (" & $first & " " & $second & " " & $third & ")"
 
 # ---- the packages' designer modules compile against the designer's registry ----------------------
 

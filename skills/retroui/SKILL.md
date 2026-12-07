@@ -1223,6 +1223,18 @@ app "Game", 960, 540:
   `RETRO_D3D_DEBUG=1` (the debug layer's words on stderr). OpenGL ES on Vulkan is gone:
   `drawWithVulkan()` (`drawWithVulkanGl` and `vulkanRendererRelays` are deprecated). An app's own
   OpenGL shaders still ask for `setGpuApis([gaGl])`.
+- 0.99.7: heavy work on the drawing thread -- a big list taken in, settings saved -- goes in
+  `runWhenStill(proc () = ...)` (run between frames once no finger is down and nothing glides;
+  `pageMoving()` says which); never in the middle of a drag. A phone's report: `startFrameReport()`,
+  `profPage = "Player"` as pages change, `frameReportText()` (frames by their own work, at rest /
+  finger down / gliding, the slowest with their spans); `deviceFacts()` (system, model, what draws,
+  the GPU's APIs in order) -- the About box shows them already. retro_exoplayer 0.3:
+  `streamView(..., timeoutMs = 15000)`, `StreamEvent.waiting` (`swConnecting`, `swHeader`,
+  `swKeyFrame`) and `waitedMs` while nothing shows, `unplayable` and `ffmpeg` for a silent film;
+  `-d:exoplayerShared` with the app's own Media3 (`--maven`). Pictures: `picturesPerFrame`,
+  `pictureFetchTimeoutSec`, `gpuUploadBudget`. A switch from the code: `import retroui/switches`
+  (`setDriver("wayland")`, `setVulkanMailbox()`, ...). `retroapk --variant:NAME` for a second build
+  of one app. Vulkan now draws on the Wayland driver and the screen driver too.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,

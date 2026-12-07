@@ -1,5 +1,96 @@
 # Changes
 
+## 0.99.7
+
+What Ramsa TV, an IPTV player of 86 000 channels, found on a HUAWEI tablet (Maleoon 920, Android
+12) made right in the kit, and what 0.99.6 moved here: Vulkan on the Wayland driver and the screen
+driver, and the kit measured beside egui and silky.
+
+- **retro_exoplayer 0.3: silent films** (Ramsa TV's patch): R8 renamed a class `libffmpegJNI.so`
+  registers its native methods by, the library did not load and a film in AC-3, E-AC-3 or DTS was
+  silent -- the decoder's buffers kept by name now (tests/test_glue.nim reads the dex for them, the
+  emulator plays an AC-3 film: tests/android/streamcheck.nim). `StreamEvent.unplayable` lists the
+  sounds no decoder in the APK plays, `ffmpeg` says whether FFmpeg's decoders loaded.
+- **retro_exoplayer 0.3: a film that never shows** says what it waits for: `StreamEvent.waiting`
+  -- `swConnecting`, `swHeader` (its first bytes in, its tracks not read), `swKeyFrame` -- and
+  `waitedMs`; `streamView(timeoutMs = ...)` stops it after that long with nothing shown, `error`
+  saying what it waited for (`streamPlay` tries again). The player's state is posted to the app as
+  it changes: nothing is asked of the Java each frame (it cost a page with a finger down a third of
+  its frames).
+- **One copy of Media3** (retro_exoplayer's README): `-d:exoplayerShared` puts ExoGlue alone in the
+  APK (32 KB), the app bringing Media3 with `--maven`; `retroapk` stops when two dex files hold the
+  same class, naming both -- two ExoPlayers were found on a tablet before.
+- **A package imported under a flag**: its Java went into an APK that did not import it when an
+  earlier build's C was still in the cache (`gluemarks.glueDirs` reads only the objects of Nim's
+  own list of the program now -- Ramsa TV's patch; tests/test_glue.nim builds with the flag,
+  without, with again).
+- **retroapk --variant:NAME**: one build of several of an app -- its own cache, each `--java:DIR`
+  taken from DIR/NAME or DIR-NAME, "-NAME" after the version, `-d:variant_NAME` for its code.
+- **The first move of a scrolled view** (a 71 ms frame on Vulkan): the rows moved through one
+  texture kept, not one made and let go at each move; the passes' pipelines made while nothing
+  moves (`GpuBackend.warm`), the Vulkan pipelines made kept on the disk then (Android may end an
+  app without its stop: what was made at first use was compiled again at every start).
+- **A row of posters scrolling in** (252 uploads and 14 ms in one frame): new pictures and shapes
+  sent to the GPU wait for the next frames past `gpuUploadBudget` (384 K pixels a frame; a faint
+  placeholder meanwhile; text is never held back), and the glyphs of lines a view's height out of
+  sight are made while nothing moves (`textAheadOn`), ready when they scroll in.
+- **Pictures** (`retroui/picture`, what Ramsa TV's own pipeline learned): a photo packed to two bytes
+  a pixel on the worker that decoded it, not on the thread that draws (`pictureAsync(compact =
+  true)`); `picturesPerFrame` (2) taken in a frame, the rest in the next; a poster server that does
+  not answer given up on after `pictureFetchTimeoutSec` (8 s; `fetchAsync(timeoutSec = ...)`); the
+  budget still a share of the device's memory (`pictureBudget`). `toFormat` reads each pixel
+  straight from its format (an 800 x 460 picture took 43 ms on the tablet -- Ramsa TV's patch).
+- **When no page moves** (`pageMoving`, `runWhenStill`, `noteMotion`): heavy work on the drawing
+  thread held while a finger is down, a list glides or a value slides, and run between frames once
+  all is still -- a playlist of 86 000 channels taken in, the settings saved.
+- **The frame report** (`retroui/frameprof`: `startFrameReport`, `frameReport`, `frameReportText`,
+  `profPage`): each frame counted by its own work -- the wait for input left out --, apart while a
+  finger is down, while a page glides and at rest, by page, the slowest kept with their spans and
+  counters. An app no longer counts a resting finger's gap as a slow frame.
+- **This Device** (the About box, Copy Info; `deviceFacts`): the system and its version, the
+  device's model (Android), what draws the frames and why the APIs before it do not
+  (`gpuDescription`), the GPU's APIs in the order tried.
+- **The GPU's start guard counts**: an API that stopped the app as it started is tried again once,
+  passed over for the next after two starts running (`gpuStartTries`); a frame shown and 3 seconds,
+  or the app ending as it should, and its count is back to 0. Before, one stop drew on the CPU
+  until the guard went -- and a page at rest, never drawing 30 frames, kept it.
+- **Vulkan on the Wayland driver and the screen driver**: drawn off the screen, what changed read
+  into the driver's buffers at each frame, as OpenGL's are there (`GpuRelays.gpuPixels`) -- the
+  kit's own Wayland connection has nothing Vulkan's window code takes. Checked on weston and on the
+  screen driver drawing into a file, the CPU's pixels to the byte (tests/wayland/vkcheck.sh), and
+  against a driver of the test's own under the validation layer (tests/test_vkpixels.nim).
+- **The RETRO_* switches from the code** (`retroui/switches`): each switch the kit reads as it runs
+  has a proc -- `setDriver`, `setVulkanMailbox`, `setGpuKeep`, `setPseudoText`... (`retroSwitches`
+  names them all, those of their own elsewhere too); tests/test_switches.nim finds a new one with
+  none.
+- **Beside other kits** (docs/benchmarks.md): the list scene -- 100,000 rows of three texts,
+  scrolled 8 pixels a frame -- written with egui and with silky, measured on the same machine.
+- **Fixes**: a scrolled page's frames counted the wait for input as their time; the start guard
+  kept by a page at rest (above); `RETRO_DIALOGS` had no proc.
+
+Not in 0.99.7: Android's video buffers taken into Vulkan (`drawVideoTexture` still makes the
+renderer draw with OpenGL while it shows a video: the import of a hardware buffer needs a device to
+be written against); the frame handed to the Wayland compositor as a dmabuf, not read into its
+buffer; iced and Slint beside the kit; notifications' buttons on Linux and Windows (Android's have
+them with a progress bar since 0.99 and 0.99.4); hot reload in the running window (`retrokit run
+--watch` builds and starts it again, `keep` bringing its values back).
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| retro_exoplayer's format ended "SOUND NOT PLAYABLE: ... ffmpeg:yes" (Ramsa TV's patch) | `StreamEvent.unplayable`, `StreamEvent.ffmpeg` | fields, not words to read |
+| `streamView` asked the player's state each frame | posted when it changes | a call a frame cost frames |
+| a picture packed on the thread that draws | on the worker | 25 ms frames on a tablet |
+| a scrolled view's move: a texture made each time | one kept | a 71 ms first move |
+| (new) | `pageMoving`, `runWhenStill`, `noteMotion`, `stillWaiting`; `startFrameReport`, `frameReport`, `frameReportText`, `profPage`; `deviceFacts`; `gpuUploadBudget`, `gpuStartTries`, `textAheadOn`; `picturesPerFrame`, `pictureFetchTimeoutSec`; `retroui/switches`; `GpuBackend.warm`, `GpuRelays.gpuPixels`; `StreamEvent.waiting`, `waitedMs`, `streamView(timeoutMs)`; `retroapk --variant`; `-d:exoplayerShared` | |
+
+Run here: the Vulkan changes on lavapipe under the validation layer, OpenGL's on llvmpipe,
+Direct3D 12 and 11 under Wine, Vulkan on weston and on the screen driver into a file; the player's
+Java built and its dex read, not played -- the emulator's stream check runs in CI. Not run on a
+device: anything of the player's (the AC-3 film, the waiting, the time out), the moves and uploads
+on a Maleoon, a Mali or an Adreno.
+
 ## 0.99.6
 
 Windows draws with Direct3D 12, then 11, and a web page with WebGPU, then WebGL 2 -- each backend
