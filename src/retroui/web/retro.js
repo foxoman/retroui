@@ -330,6 +330,11 @@ class Retro {
     // (?gpu=1: frames drawn with the GPU, whatever it is -- to try it)
     if (typeof location !== "undefined" && /[?&]gpu=1\b/.test(location.search) && !this.env.RETRO_GPU)
       this.env.RETRO_GPU = "1";
+    // (0.99.6, ?gpudebug=1: what the GPU renderer tries, and why, on the console; ?testgpu=webgpu: a
+    // kit's test draws its GPU frames with that backend -- tests/harness.nim)
+    if (typeof location !== "undefined" && /[?&]gpudebug=1\b/.test(location.search)) this.env.RETRO_GPU_DEBUG = "1";
+    const tg = typeof location !== "undefined" && /[?&]testgpu=(webgpu|gl)\b/.exec(location.search);
+    if (tg) this.env.RETRO_TEST_GPU_API = tg[1];
     this.lineBuf = ["", "", ""];
     this.exited = null;
     this.driver = null;            // (the toolkit's browser driver, retro-web.js)
@@ -635,6 +640,8 @@ class Retro {
         : Math.max(2, Math.min(8, env_cpus())));
       await this.threads.start(module, imports.env);
     }
+    // (0.99.6: WebGPU's device asked for before the app starts, where the GPU renderer draws)
+    if (this.driver && this.driver.prepareGpu) await this.driver.prepareGpu(this);
     try {
       if (ex._initialize) ex._initialize();
       if (ex.NimMain) ex.NimMain();
@@ -729,9 +736,9 @@ class RetroWeb {
     }
     // the frame through WebGL 2 (the changed rows uploaded straight from
     // the program's memory, no copy in script); a 2D canvas where there is
-    // none (or `Retro.boot({ gl: false })`)
-    if (!this.presenter && !this.gp && this.rt.opts.gl !== false) this.gl = this.startGl(c);
-    if (!this.presenter && !this.gp && !this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+    // none (or `Retro.boot({ gl: false })`). (0.99.6) With a WebGPU device the canvas is left free
+    // until the renderer's first frame: WebGPU's then, else WebGL 2's (`ensureCanvas`).
+    if (!(gpuWanted && this.wg && this.wg.dev)) this.ensureCanvas();
     c.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       this.glLost = true;
@@ -755,6 +762,32 @@ class RetroWeb {
     this.size();
     this.listen();
     setTimeout(() => t.focus({ preventScroll: true }), 0);
+  }
+  ensureCanvas() {
+    // (the canvas's context for the CPU's frames or the WebGL 2 renderer, made the first time it is
+    // needed -- the WebGPU backend's device draws on it where it took it)
+    const c = this.canvas;
+    if (!c || this.presenter || this.gp || this.gl || this.ctx2d) return;
+    if (this.wgCanvas) {
+      const w = this.wg;
+      this.gp = { ready: !!w.dev, dev: w.dev, ctx: w.ctx, tex: null, w: 0, h: 0 };
+      return;
+    }
+    if (this.rt.opts.gl !== false) this.gl = this.startGl(c);
+    if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+  }
+  async prepareGpu(rt) {
+    // (0.99.6) WebGPU's device, before the app starts: where the GPU renderer will draw (a real GPU,
+    // `?gpu=1`), not `Retro.boot({ webgpu: false })` or `?webgpu=0`
+    const env = rt.env || {};
+    const search = typeof location !== "undefined" ? location.search : "";
+    const opts = rt.opts || {};
+    const gpuOff = opts.gpu === false || env.RETRO_GPU === "cpu" || env.RETRO_GPU === "0" || /[?&]gpu=0\b/.test(search);
+    const forced = opts.gpu === true || env.RETRO_GPU === "1" || env.RETRO_GPU === "gpu" || /[?&]gpu=1\b/.test(search);
+    const wgOff = opts.webgpu === false || /[?&]webgpu=0\b/.test(search) || env.RETRO_GPU_API === "gl";
+    if (gpuOff || wgOff || (!forced && !realGpu())) return;
+    this.wg = new RetroWg(this);
+    await this.wg.prepare();
   }
   startGl(c) {
     let gl;
@@ -1761,6 +1794,7 @@ registerProcessor("retro-sound", RetroSound);`;
   glu(op, a, b, c, d, e, f, g, h, i) {
     let x = this.gu;
     if (!x) x = this.gu = { gl: null, objs: [null], free: [], epoch: 1, unpack: 4 };
+    if (op === 0) this.ensureCanvas();     // (0.99.6: WebGL 2's where WebGPU did not take the canvas)
     x.gl = this.gl;
     if (op === 0) {
       if (!this.gpuWanted || !x.gl || this.glLost || x.gl.isContextLost()) return 0;
@@ -2232,6 +2266,7 @@ registerProcessor("retro-sound", RetroSound);`;
           return;
         }
         if (fullW !== self.canvas.width || fullH !== self.canvas.height) return;
+        self.ensureCanvas();
         if (self.gp) { self.presentGpu(px, stride, x, y, w, h, fullW, fullH); return; }
         if (self.gl) { self.presentGl(px, stride, x, y, w, h, fullW, fullH); return; }
         if (!self.img || self.img.width !== w || self.img.height !== h) self.img = self.ctx2d.createImageData(w, h);
@@ -2365,6 +2400,7 @@ registerProcessor("retro-sound", RetroSound);`;
         return 1;
       },
       rw_text_caret: (x, y, w, h) => {
+        if (!self.input) return;            // (no window yet: a test's own driver)
         const k = self.dpr();
         self.input.style.left = (x / k) + "px";
         self.input.style.top = (y / k) + "px";
@@ -2546,6 +2582,38 @@ registerProcessor("retro-sound", RetroSound);`;
       rw_access: (p, n, focus) => { self.accessTree(text(p, n), focus); },
       rw_gl: (op, a, b, c, d, e, f, g, h, i) => self.gl3(op, a, b, c, d, e, f, g, h, i),
       rw_glu: (op, a, b, c, d, e, f, g, h, i) => self.glu(op, a, b, c, d, e, f, g, h, i),
+      // (0.99.6) the GPU renderer's WebGPU backend (retroui/webgpu): RetroWg
+      rw_wg_start: (off) => (self.wg ? self.wg.start(off) : 0),
+      rw_wg_stop: () => { if (self.wg) self.wg.stop(); },
+      rw_wg_info: (p, cap) => (self.wg ? rt.putStr(self.wg.name, p, cap) : 0),
+      rw_wg_max_texture: () => (self.wg ? self.wg.maxTex : 0),
+      rw_wg_software: () => (self.wg && self.wg.software ? 1 : 0),
+      rw_wg_ready: () => (self.wg && self.wg.started && !self.wg.lost && self.wg.made ? 1 : 0),
+      rw_wg_generation: () => (self.wg ? self.wg.gen : 0),
+      rw_wg_calls: () => (self.wg ? self.wg.calls : 0),
+      rw_wg_program: (i, vs, vl, fs, fl, bytes) => self.wg.program(i, vs, vl, fs, fl, bytes),
+      rw_wg_begin: (w, h, clear) => self.wg.begin(w, h, clear),
+      rw_wg_new_texture: (w, h, kind, data) => {
+        const t = self.wg.newTex(w, h, kind);
+        if (t && data) self.wg.update(t, kind, 0, 0, w, h, data);
+        return t;
+      },
+      rw_wg_update_texture: (t, kind, x, y, w, h, data) => self.wg.update(t, kind, x, y, w, h, data),
+      rw_wg_free_texture: (t) => self.wg.freeTex(t),
+      rw_wg_target: (t, frame) => {
+        const g = self.wg;
+        const n = t || g.own;
+        if (n !== g.target) g.endPass();
+        g.target = n;
+        g.targetFrame = frame !== 0;
+      },
+      rw_wg_clip: (x, y, w, h) => { self.wg.clip = [x, y, w, h]; },
+      rw_wg_clear: (color, alpha) => self.wg.clear(color >>> 0, alpha),
+      rw_wg_draw: (v, n, b, nb, mask, color, blend) => self.wg.draw(v, n, b, nb, mask, color, blend),
+      rw_wg_copy_out: (x, y, w, h, dst) => self.wg.copyOut(x, y, w, h, dst),
+      rw_wg_fx: (prog, src, dst, ax, ay, aw, ah, pp, np, blend) => self.wg.fx(prog, src, dst, ax, ay, aw, ah, pp, np, blend),
+      rw_wg_read_back: (x, y, w, h, out) => self.wg.readBack(x, y, w, h, out),
+      rw_wg_present: () => self.wg.present(),
       rw_camera_frame: (id, px, w, h) => {
         // the camera's newest picture (0: none new), its size asked first
         // (px 0: w -1 the height, else the width)
@@ -2653,6 +2721,585 @@ function onceIsolated() {
 
 // ---- starting an app built with `retrokit web` ----------------------------------------------------
 // Retro.boot({ wasm: "app.wasm", name: "app", files: ["app/index.html", ...], element })
+
+// ---- WebGPU: the GPU renderer's backend (0.99.6, retroui/webgpu) ---------------------------------
+// GpuBackend written straight against WebGPU on the page's thread: the kit's shaders as WGSL made
+// ahead (retroui/gpushaders), each draw's numbers in a uniform buffer at a dynamic offset, a pipeline
+// for each of the few ways it draws, made the first time. Every upload and copy is recorded in the
+// frame's command encoder in order with its draws (nothing written while a draw before it may still
+// read it); the frame is drawn into a texture of its own kept from frame to frame -- its rows as
+// OpenGL keeps them -- and onto the canvas the right way up. The device is asked for before the app
+// starts (`prepare`); the canvas is the backend's only from its first frame shown, so WebGL 2 can
+// take it where WebGPU is passed over. What is read back (a test's, the first frame's check) comes
+// through an OffscreenCanvas of its own: WebGPU itself hands pixels back only later.
+
+const WG_QUADS = 16384, WG_RING = 4 << 20, WG_UPLOAD = 8 << 20, WG_UNIFORM = 1 << 20;
+const WG_ALPHA_WGSL = `
+@group(0) @binding(0) var src: texture_2d<f32>;
+struct O { off: vec2<i32> }
+@group(0) @binding(1) var<uniform> o: O;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  return vec4<f32>(p[i], 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) q: vec4<f32>) -> @location(0) vec4<f32> {
+  let a = textureLoad(src, vec2<i32>(q.xy) + o.off, 0).a;
+  return vec4<f32>(a, a, a, 1.0);
+}`;
+
+class RetroWg {
+  constructor(web) {
+    this.web = web;
+    this.dev = null;
+    this.name = "";
+    this.software = false;
+    this.maxTex = 8192;
+    this.gen = 0;
+    this.lost = false;
+    this.started = false;
+  }
+  // (before the app starts: the device, asked for once -- 1.5 s at most)
+  async prepare() {
+    if (typeof navigator === "undefined" || !navigator.gpu) return;
+    const ask = (async () => {
+      const ad = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+      if (!ad) return null;
+      const info = ad.info || (ad.requestAdapterInfo ? await ad.requestAdapterInfo() : {}) || {};
+      const name = [info.vendor, info.architecture, info.device, info.description].filter((s) => s).join(" ") || "WebGPU";
+      const dev = await ad.requestDevice({ requiredLimits: { maxTextureDimension2D: ad.limits.maxTextureDimension2D } });
+      return { dev, name, software: !!(ad.isFallbackAdapter || info.isFallbackAdapter) ||
+                                    /swiftshader|llvmpipe|lavapipe|software|basic render/i.test(name) };
+    })().catch((e) => { console.warn("retro: no WebGPU", e); return null; });
+    const got = await Promise.race([ask, new Promise((r) => setTimeout(() => r(null), 1500))]);
+    if (got) this.take(got);
+  }
+  take(got) {
+    this.dev = got.dev;
+    this.name = got.name;
+    this.software = got.software;
+    this.maxTex = got.dev.limits.maxTextureDimension2D;
+    got.dev.onuncapturederror = (e) => console.warn("retro: WebGPU said: " + (e.error && e.error.message));
+    got.dev.lost.then(() => {
+      if (this.dev !== got.dev) return;
+      // (the device gone: everything made again with a new one, once it comes)
+      this.lost = true;
+      this.made = false;
+      navigator.gpu.requestAdapter().then((a) => (a ? a.requestDevice() : null)).then((d) => {
+        if (!d) return;
+        this.take({ dev: d, name: this.name, software: this.software });
+        this.lost = false;
+        this.gen++;
+        if (this.started) this.make();
+      }).catch(() => {});
+    });
+  }
+  mem() { return this.web.rt.mem.buffer; }
+  bytes(p, n) {
+    // (WebGPU takes no view of a shared memory: copied out of one)
+    const m = this.mem();
+    const shared = typeof SharedArrayBuffer !== "undefined" && m instanceof SharedArrayBuffer;
+    return shared ? new Uint8Array(m, p, n).slice() : new Uint8Array(m, p, n);
+  }
+  make() {
+    // (what every frame uses: the layouts, the samplers, the rectangles' indices, the rings)
+    const d = this.dev;
+    const F = GPUShaderStage.FRAGMENT, V = GPUShaderStage.VERTEX;
+    const ents = [];
+    for (let i = 0; i < 3; i++) {
+      ents.push({ binding: i, visibility: F, texture: { sampleType: "float" } });
+      ents.push({ binding: i + 4, visibility: F, sampler: { type: "filtering" } });
+    }
+    this.bgl0 = d.createBindGroupLayout({ entries: ents });
+    this.bgl1 = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: V | F,
+                                                       buffer: { type: "uniform", hasDynamicOffset: true } }] });
+    this.layout = d.createPipelineLayout({ bindGroupLayouts: [this.bgl0, this.bgl1] });
+    this.nearest = d.createSampler({ magFilter: "nearest", minFilter: "nearest" });
+    this.linear = d.createSampler({ magFilter: "linear", minFilter: "linear" });
+    const ix = new Uint16Array(WG_QUADS * 6);
+    for (let q = 0; q < WG_QUADS; q++) {
+      const b = q * 4;
+      ix.set([b, b + 1, b + 2, b, b + 2, b + 3], q * 6);
+    }
+    this.index = d.createBuffer({ size: ix.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+    d.queue.writeBuffer(this.index, 0, ix);
+    this.ring = d.createBuffer({ size: WG_RING, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.upload = d.createBuffer({ size: WG_UPLOAD, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    this.uniform = d.createBuffer({ size: WG_UNIFORM, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.ubg = d.createBindGroup({ layout: this.bgl1, entries: [{ binding: 0, resource: { buffer: this.uniform, size: 128 } }] });
+    this.texs = [];
+    this.groups = new Map();
+    this.pipes = new Map();
+    this.mods = [];
+    this.dead = [];
+    this.enc = null;
+    this.pass = null;
+    this.ringAt = this.uploadAt = this.uniAt = 0;
+    this.ctx = null;
+    this.own = 0;
+    this.standIn = this.newTex(1, 1, 0);
+    this.target = 0;
+    this.made = true;
+  }
+  start(offscreen) {
+    if (!this.dev || this.lost) return 0;
+    this.offscreen = !!offscreen;
+    if (!this.made) this.make();
+    this.started = true;
+    this.seeThrough = false;
+    this.targetFrame = true;
+    this.clip = [0, 0, 0, 0];
+    this.calls = 0;
+    return 1;
+  }
+  stop() {
+    this.endPass();
+    this.submit();
+    this.started = false;
+    // (the textures let go of; the device kept: WebGL 2 takes the canvas only where WebGPU never did)
+    for (const t of this.texs) if (t) t.tex.destroy();
+    this.made = false;
+  }
+  program(i, vs, vlen, fs, flen, bytes) {
+    const text = (p, n) => decodeAt(new Uint8Array(this.mem()), p, p + n);
+    try {
+      this.mods[i] = { vs: this.dev.createShaderModule({ code: text(vs, vlen) }),
+                       fs: this.dev.createShaderModule({ code: text(fs, flen) }), bytes };
+      return 1;
+    } catch (e) { console.warn("retro: WGSL", e); return 0; }
+  }
+  tex(t) { return t > 0 && t <= this.texs.length ? this.texs[t - 1] : null; }
+  newTex(w, h, kind) {
+    // (every kind as 8-bit RGBA: a mask's coverage in its alpha, gray and alpha as gray, gray,
+    // gray, alpha, 565 made whole -- WebGPU reads no channel in another's place)
+    const U = GPUTextureUsage;
+    const usage = U.TEXTURE_BINDING | U.COPY_DST | U.COPY_SRC | (kind === 4 || kind === 0 ? U.RENDER_ATTACHMENT : 0);
+    let tex;
+    try { tex = this.dev.createTexture({ size: [w, h], format: "rgba8unorm", usage }); }
+    catch (e) { return 0; }
+    const x = { tex, view: tex.createView(), w, h, kind };
+    let i = this.texs.indexOf(null);
+    if (i < 0) { this.texs.push(x); i = this.texs.length - 1; } else this.texs[i] = x;
+    if (usage & U.RENDER_ATTACHMENT) {
+      // (a new one holds nothing)
+      this.endPass();
+      this.ensureEnc();
+      this.enc.beginRenderPass({ colorAttachments: [{ view: x.view, loadOp: "clear", clearValue: [0, 0, 0, 0],
+                                                     storeOp: "store" }] }).end();
+    }
+    return i + 1;
+  }
+  freeTex(t) {
+    const x = this.tex(t);
+    if (!x || t === this.own || t === this.standIn) return;
+    this.dead.push(x.tex);              // (destroyed once the frame that may use it is sent)
+    this.texs[t - 1] = null;
+    this.groups.clear();
+    if (this.target === t) this.target = this.own;
+  }
+  ensureEnc() { if (!this.enc) this.enc = this.dev.createCommandEncoder(); }
+  endPass() {
+    if (this.pass) { this.pass.end(); this.pass = null; }
+    this.passTarget = 0;
+  }
+  submit() {
+    this.endPass();
+    if (this.enc) {
+      this.dev.queue.submit([this.enc.finish()]);
+      this.enc = null;
+    }
+    for (const t of this.dead) t.destroy();
+    this.dead = [];
+    this.ringAt = this.uploadAt = this.uniAt = 0;   // (written again after what was sent: in order)
+  }
+  room(ringBytes, uploadBytes, uniforms) {
+    if (this.ringAt + ringBytes + 16 > WG_RING || this.uploadAt + uploadBytes + 256 > WG_UPLOAD ||
+        this.uniAt + uniforms * 256 > WG_UNIFORM) this.submit();
+  }
+  update(t, kind, x, y, w, h, data) {
+    const tx = this.tex(t);
+    if (!tx || !data || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > tx.w || y + h > tx.h) return;
+    const bpp = kind === 1 ? 1 : (kind === 2 || kind === 3) ? 2 : 4;
+    const src = new Uint8Array(this.mem(), data, w * h * bpp);
+    const pitch = Math.ceil(w * 4 / 256) * 256;
+    const buf = new Uint8Array(pitch * h);
+    for (let j = 0; j < h; j++) {
+      const o = j * pitch, s = j * w * bpp;
+      if (kind === 1) {
+        for (let i = 0; i < w; i++) buf[o + i * 4 + 3] = src[s + i];
+      } else if (kind === 3) {
+        for (let i = 0; i < w; i++) {
+          const g = src[s + i * 2];
+          buf[o + i * 4] = buf[o + i * 4 + 1] = buf[o + i * 4 + 2] = g;
+          buf[o + i * 4 + 3] = src[s + i * 2 + 1];
+        }
+      } else if (kind === 2) {
+        for (let i = 0; i < w; i++) {
+          const v = src[s + i * 2] | (src[s + i * 2 + 1] << 8);
+          buf[o + i * 4] = ((v >> 11) & 31) * 255 / 31;
+          buf[o + i * 4 + 1] = ((v >> 5) & 63) * 255 / 63;
+          buf[o + i * 4 + 2] = (v & 31) * 255 / 31;
+          buf[o + i * 4 + 3] = 255;
+        }
+      } else buf.set(src.subarray(s, s + w * 4), o);
+    }
+    let from = this.upload, at;
+    if (buf.byteLength + 256 > WG_UPLOAD) {
+      from = this.dev.createBuffer({ size: buf.byteLength, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+      this.dev.queue.writeBuffer(from, 0, buf);
+      this.dead.push(from);
+      at = 0;
+    } else {
+      this.room(0, buf.byteLength, 0);
+      at = this.uploadAt;
+      this.dev.queue.writeBuffer(this.upload, at, buf);
+      this.uploadAt = Math.ceil((at + buf.byteLength) / 256) * 256;
+    }
+    this.endPass();
+    this.ensureEnc();
+    this.enc.copyBufferToTexture({ buffer: from, offset: at, bytesPerRow: pitch, rowsPerImage: h },
+                                 { texture: tx.tex, origin: [x, y] }, [w, h]);
+  }
+  pipe(prog, pk, rgba, screen) {
+    const key = prog * 64 + pk * 4 + (rgba ? 1 : 0) + (screen ? 2 : 0);
+    let p = this.pipes.get(key);
+    if (p) return p;
+    const m = this.mods[prog];
+    if (!m) return null;
+    const buffers = prog === 0
+      ? [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" },
+                                         { shaderLocation: 1, offset: 8, format: "float32x2" },
+                                         { shaderLocation: 2, offset: 16, format: "unorm8x4" },
+                                         { shaderLocation: 3, offset: 20, format: "unorm8x4" }] }]
+      : [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] }];
+    const f = (s, d) => ({ srcFactor: s, dstFactor: d, operation: "add" });
+    const blend = [
+      { color: f("src-alpha", "one-minus-src-alpha"), alpha: f("src-alpha", "one-minus-src-alpha") },   // over
+      { color: f("src-alpha", "one-minus-src-alpha"), alpha: f("one", "one-minus-src-alpha") },         // over, see-through
+      { color: f("constant", "one-minus-src"), alpha: f("constant", "one-minus-src-alpha") },           // text in colour strips
+      undefined,                                                                                         // copy
+      { color: f("zero", "one-minus-src-alpha"), alpha: f("zero", "one-minus-src-alpha") },             // keep out
+      { color: f("one", "one"), alpha: f("one", "one") }][pk];                                           // add
+    const C = GPUColorWrite;
+    p = this.dev.createRenderPipeline({
+      layout: this.layout,
+      vertex: { module: m.vs, entryPoint: "main", buffers },
+      fragment: { module: m.fs, entryPoint: "main",
+                  targets: [{ format: screen ? this.format : "rgba8unorm", blend,
+                              writeMask: rgba ? C.ALL : (C.RED | C.GREEN | C.BLUE) }] },
+      primitive: { topology: "triangle-list", cullMode: "none" } });
+    this.pipes.set(key, p);
+    return p;
+  }
+  group(a, b, c, linear) {
+    const key = a + "," + b + "," + c + "," + (linear ? 1 : 0);
+    let g = this.groups.get(key);
+    if (g) return g;
+    const v = (t) => this.tex(t).view;
+    g = this.dev.createBindGroup({ layout: this.bgl0, entries: [
+      { binding: 0, resource: v(a) }, { binding: 4, resource: this.nearest },
+      { binding: 1, resource: v(b) }, { binding: 5, resource: this.nearest },
+      { binding: 2, resource: v(c) }, { binding: 6, resource: linear ? this.linear : this.nearest }] });
+    this.groups.set(key, g);
+    return g;
+  }
+  sampled(t) { return (!this.tex(t) || t === this.target) ? this.standIn : t; }
+  beginPass(clear) {
+    const t = this.tex(this.target);
+    if (!t) return false;
+    if (this.pass && this.passTarget === this.target && !clear) return true;
+    this.endPass();
+    this.ensureEnc();
+    this.pass = this.enc.beginRenderPass({ colorAttachments: [{ view: t.view, loadOp: clear ? "clear" : "load",
+                                                               clearValue: clear || [0, 0, 0, 0], storeOp: "store" }] });
+    this.passTarget = this.target;
+    return true;
+  }
+  rects(full) {
+    const t = this.tex(this.target);
+    let [cx, cy, cw, ch] = this.clip;
+    let s = [0, 0, t.w, t.h];
+    if (!full && cw > 0 && ch > 0) {
+      // (in its rows, from the bottom: as OpenGL keeps them)
+      const x0 = Math.min(Math.max(cx, 0), t.w), x1 = Math.min(Math.max(cx + cw, x0), t.w);
+      const y0 = Math.min(Math.max(t.h - cy - ch, 0), t.h), y1 = Math.min(Math.max(t.h - cy, y0), t.h);
+      s = [x0, y0, x1 - x0, y1 - y0];
+    }
+    this.pass.setViewport(0, 0, t.w, t.h, 0, 1);
+    this.pass.setScissorRect(s[0], s[1], s[2], s[3]);
+    return s[2] > 0 && s[3] > 0;
+  }
+  numbers(block) {
+    // (a draw's numbers: 256 bytes apart in the uniform ring)
+    const at = this.uniAt;
+    this.dev.queue.writeBuffer(this.uniform, at, block.buffer, block.byteOffset, Math.min(block.byteLength, 128));
+    this.uniAt += 256;
+    return at;
+  }
+  frameRgba() { return !this.targetFrame || this.seeThrough; }
+  begin(w, h, clear) {
+    if (!this.started || this.lost || !this.made) return 0;
+    this.seeThrough = clear !== 0;
+    const o = this.tex(this.own);
+    if (!o || o.w !== w || o.h !== h) {
+      if (o) { this.dead.push(o.tex); this.texs[this.own - 1] = null; this.groups.clear(); }
+      this.own = this.newTex(w, h, 4);
+      if (!this.own) return 0;
+    }
+    this.target = this.own;
+    this.targetFrame = true;
+    this.clip = [0, 0, 0, 0];
+    return 1;
+  }
+  draw(vp, n, bp, nb, mask, color, blend) {
+    this.calls = 0;
+    if (!this.started || this.lost || n <= 0) return;
+    const vbytes = n * 24;
+    this.room(vbytes, 0, 1);
+    const at = this.ringAt;
+    this.dev.queue.writeBuffer(this.ring, at, this.bytes(vp, vbytes));
+    this.ringAt = Math.ceil((at + vbytes) / 16) * 16;
+    if (!this.beginPass(null)) return;
+    const visible = this.rects(false);
+    const t = this.tex(this.target);
+    const u = this.numbers(new Float32Array([2 / t.w, 2 / t.h]));
+    if (!visible) return;
+    const pass = this.pass;
+    pass.setVertexBuffer(0, this.ring, at, vbytes);
+    pass.setIndexBuffer(this.index, "uint16");
+    pass.setBindGroup(1, this.ubg, [u]);
+    const dv = new DataView(this.mem(), bp, nb * 20);
+    const mt = this.sampled(mask), ct = this.sampled(color);
+    const rgba = this.frameRgba();
+    let now = null;
+    for (let i = 0; i < nb; i++) {
+      const first = dv.getInt32(i * 20, true), count = dv.getInt32(i * 20 + 4, true);
+      if (count <= 0) continue;
+      const tex = dv.getUint32(i * 20 + 8, true), lin = dv.getUint8(i * 20 + 12) !== 0, lcd = dv.getUint32(i * 20 + 16, true);
+      const pk = blend === 1 ? 3 : blend === 2 ? 4 : blend === 3 ? 5 : lcd ? 2 : this.seeThrough ? 1 : 0;
+      const p = this.pipe(0, pk, rgba, false);
+      if (!p) continue;
+      if (p !== now) { pass.setPipeline(p); now = p; }
+      if (pk === 2) pass.setBlendConstant([((lcd >> 16) & 255) / 255, ((lcd >> 8) & 255) / 255, (lcd & 255) / 255, 1]);
+      pass.setBindGroup(0, this.group(mt, ct, this.sampled(tex), lin));
+      let q = first >> 2;
+      const qEnd = (first + count) >> 2;
+      while (q < qEnd) {
+        const w = Math.floor(q / WG_QUADS);
+        const m = Math.min(qEnd, (w + 1) * WG_QUADS) - q;
+        pass.drawIndexed(m * 6, 1, (q - w * WG_QUADS) * 6, w * WG_QUADS * 4, 0);
+        this.calls++;
+        q += m;
+      }
+    }
+  }
+  clear(color, alpha) {
+    if (!this.started || this.lost) return;
+    const t = this.tex(this.target);
+    if (!t) return;
+    const [cx, cy, cw, ch] = this.clip;
+    const whole = cw <= 0 || ch <= 0 || (cx <= 0 && cy <= 0 && cx + cw >= t.w && cy + ch >= t.h);
+    if (whole) {
+      this.endPass();
+      this.beginPass([((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255, alpha / 255]);
+      return;
+    }
+    // (a part: drawn, its color put in place, its alpha too)
+    const v = new ArrayBuffer(4 * 24);
+    const f = new Float32Array(v), b = new Uint8Array(v);
+    const xs = [cx, cx + cw, cx + cw, cx], ys = [cy, cy, cy + ch, cy + ch];
+    for (let i = 0; i < 4; i++) {
+      f[i * 6] = xs[i]; f[i * 6 + 1] = ys[i];
+      b.set([(color >> 16) & 255, (color >> 8) & 255, color & 255, alpha], i * 24 + 16);
+    }
+    const keep = this.targetFrame;
+    this.targetFrame = false;                              // (all four channels written)
+    this.drawOwn(new Uint8Array(v), 4, [0, 4, 0, 0, 0], this.standIn, this.standIn, 1);
+    this.targetFrame = keep;
+  }
+  drawOwn(vbytes, n, batch, mask, color, blend) {
+    // (rectangles of the backend's own: through the same path as the app's)
+    this.room(vbytes.byteLength, 0, 1);
+    const at = this.ringAt;
+    this.dev.queue.writeBuffer(this.ring, at, vbytes);
+    this.ringAt = Math.ceil((at + vbytes.byteLength) / 16) * 16;
+    if (!this.beginPass(null)) return;
+    const visible = this.rects(false);
+    const t = this.tex(this.target);
+    const u = this.numbers(new Float32Array([2 / t.w, 2 / t.h]));
+    if (!visible) return;
+    const pk = blend === 1 ? 3 : 0;
+    const p = this.pipe(0, pk, this.frameRgba(), false);
+    if (!p) return;
+    const pass = this.pass;
+    pass.setPipeline(p);
+    pass.setVertexBuffer(0, this.ring, at, vbytes.byteLength);
+    pass.setIndexBuffer(this.index, "uint16");
+    pass.setBindGroup(1, this.ubg, [u]);
+    pass.setBindGroup(0, this.group(this.sampled(mask), this.sampled(color), this.standIn, false));
+    pass.drawIndexed(batch[1] / 4 * 6, 1, 0, 0, 0);
+  }
+  copyOut(x, y, w, h, dst) {
+    const s = this.tex(this.target), d = this.tex(dst);
+    if (!s || !d || w <= 0 || h <= 0 || dst === this.target) return 0;
+    const sx = Math.max(0, x), sy = Math.max(0, s.h - y - h);
+    const cw = Math.min(w, s.w - sx, d.w), ch = Math.min(h, s.h - sy, d.h);
+    if (cw <= 0 || ch <= 0) return 0;
+    this.endPass();
+    this.ensureEnc();
+    // (both in OpenGL's rows: copied as they lie)
+    this.enc.copyTextureToTexture({ texture: s.tex, origin: [sx, sy] }, { texture: d.tex, origin: [0, 0] }, [cw, ch]);
+    return 1;
+  }
+  fx(prog, src, dst, ax, ay, aw, ah, pp, np, blend) {
+    if (!this.started || this.lost || !this.mods[prog]) return 0;
+    const back = this.target, backFrame = this.targetFrame;
+    if (dst) {
+      if (!this.tex(dst)) return 0;
+      if (dst !== this.target) this.endPass();
+      this.target = dst;
+      this.targetFrame = false;
+    }
+    const t = this.tex(this.target);
+    if (!t) { this.target = back; this.targetFrame = backFrame; return 0; }
+    const tw = t.w, th = t.h;
+    if (aw <= 0 || ah <= 0) { ax = 0; ay = 0; aw = tw; ah = th; }
+    let q;
+    if (prog === 1) {
+      const x0 = ax / tw, x1 = (ax + aw) / tw, y0 = (th - ay - ah) / th, y1 = (th - ay) / th;
+      q = [x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1];
+    } else {
+      const x0 = ax / tw * 2 - 1, x1 = (ax + aw) / tw * 2 - 1, y0 = 1 - ay / th * 2, y1 = 1 - (ay + ah) / th * 2;
+      q = [x0, y1, x1, y1, x0, y0, x0, y0, x1, y1, x1, y0];
+    }
+    const pk = blend === 1 ? 3 : blend === 2 ? 4 : blend === 3 ? 5 : this.seeThrough ? 1 : 0;
+    const p = this.pipe(prog, pk, prog === 1 ? true : this.frameRgba(), false);
+    let ok = 0;
+    if (p) {
+      this.room(48, 0, 1);
+      const at = this.ringAt;
+      this.dev.queue.writeBuffer(this.ring, at, new Float32Array(q));
+      this.ringAt = at + 48;
+      const block = new Float32Array(32);
+      block.set(new Float32Array(this.mem(), pp, Math.min(np, 32)));
+      const st = this.sampled(src);
+      if (this.beginPass(null)) {
+        const visible = this.rects(dst !== 0);
+        const u = this.numbers(block);
+        if (visible) {
+          const pass = this.pass;
+          pass.setPipeline(p);
+          pass.setVertexBuffer(0, this.ring, at, 48);
+          pass.setBindGroup(1, this.ubg, [u]);
+          pass.setBindGroup(0, this.group(st, this.standIn, this.standIn, false));
+          pass.draw(6);
+        }
+        ok = 1;
+      }
+    }
+    if (dst) {
+      this.endPass();
+      this.target = back;
+      this.targetFrame = backFrame;
+    }
+    return ok;
+  }
+  readBack(x, y, w, h, out) {
+    // (through an OffscreenCanvas of its own: its colours copied in as they lie, then its alpha drawn
+    // as gray -- each read whole, as the canvas is shown)
+    const t = this.tex(this.target);
+    if (!t || w <= 0 || h <= 0) return 0;
+    const sy = t.h - y - h;
+    if (x < 0 || sy < 0 || x + w > t.w || sy + h > t.h || typeof OffscreenCanvas === "undefined") return 0;
+    this.submit();
+    try {
+      const oc = new OffscreenCanvas(w, h);
+      const ctx = oc.getContext("webgpu");
+      ctx.configure({ device: this.dev, format: "rgba8unorm", alphaMode: "opaque",
+                      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+      const c2 = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
+      const grab = () => {
+        c2.clearRect(0, 0, w, h);
+        c2.drawImage(oc.transferToImageBitmap(), 0, 0);
+        return c2.getImageData(0, 0, w, h).data;
+      };
+      let enc = this.dev.createCommandEncoder();
+      enc.copyTextureToTexture({ texture: t.tex, origin: [x, sy] }, { texture: ctx.getCurrentTexture() }, [w, h]);
+      this.dev.queue.submit([enc.finish()]);
+      const rgb = grab();
+      if (!this.alphaPipe) {
+        const mod = this.dev.createShaderModule({ code: WG_ALPHA_WGSL });
+        this.alphaPipe = this.dev.createRenderPipeline({ layout: "auto", vertex: { module: mod, entryPoint: "vs" },
+          fragment: { module: mod, entryPoint: "fs", targets: [{ format: "rgba8unorm" }] },
+          primitive: { topology: "triangle-list" } });
+        this.alphaOff = this.dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      }
+      this.dev.queue.writeBuffer(this.alphaOff, 0, new Int32Array([x, sy, 0, 0]));
+      const g = this.dev.createBindGroup({ layout: this.alphaPipe.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: t.view }, { binding: 1, resource: { buffer: this.alphaOff } }] });
+      enc = this.dev.createCommandEncoder();
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(),
+                                                              loadOp: "clear", clearValue: [0, 0, 0, 1], storeOp: "store" }] });
+      pass.setPipeline(this.alphaPipe);
+      pass.setBindGroup(0, g);
+      pass.draw(3);
+      pass.end();
+      this.dev.queue.submit([enc.finish()]);
+      const al = grab();
+      const o = new DataView(this.mem(), out, w * h * 4);
+      for (let j = 0; j < h; j++) {
+        const row = (h - 1 - j) * w * 4;             // (its rows from the bottom: the top one first)
+        for (let i = 0; i < w; i++) {
+          const k = row + i * 4;
+          o.setUint32((j * w + i) * 4, ((al[k] << 24) | (rgb[k] << 16) | (rgb[k + 1] << 8) | rgb[k + 2]) >>> 0, true);
+        }
+      }
+      return 1;
+    } catch (e) {
+      console.warn("retro: WebGPU read back", e);
+      return 0;
+    }
+  }
+  present() {
+    if (!this.started || this.lost) return 0;
+    this.endPass();
+    if (!this.offscreen && this.web.canvas) {
+      if (!this.ctx) {
+        // (the canvas the backend's from now: its first frame shown)
+        this.format = navigator.gpu.getPreferredCanvasFormat();
+        this.ctx = this.web.canvas.getContext("webgpu");
+        if (!this.ctx) return 0;
+        this.ctx.configure({ device: this.dev, format: this.format, alphaMode: "opaque" });
+        this.web.wgCanvas = true;
+      }
+      const o = this.tex(this.own);
+      const p = this.pipe(1, 3, true, true);
+      if (o && p) {
+        this.room(48, 0, 1);
+        const at = this.ringAt;
+        this.dev.queue.writeBuffer(this.ring, at, new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]));
+        this.ringAt = at + 48;
+        const u = this.numbers(new Float32Array([this.seeThrough ? 1 : 0, 1]));
+        this.target = 0;                                     // (the frame read now, not drawn into)
+        const g = this.group(this.own, this.standIn, this.standIn, false);
+        this.target = this.own;
+        this.ensureEnc();
+        const pass = this.enc.beginRenderPass({ colorAttachments: [{ view: this.ctx.getCurrentTexture().createView(),
+                                                                     loadOp: "clear", clearValue: [0, 0, 0, 1], storeOp: "store" }] });
+        pass.setPipeline(p);
+        pass.setVertexBuffer(0, this.ring, at, 48);
+        pass.setBindGroup(1, this.ubg, [u]);
+        pass.setBindGroup(0, g);
+        pass.draw(6);
+        pass.end();
+      }
+    }
+    this.submit();
+    // (a test's: the frame shown, read while it still is -- a WebGPU canvas hands it over only in the
+    // task that drew it; tests/web/webgpu.js sets `retroGrab`)
+    if (globalThis.retroGrab && this.ctx) globalThis.retroShot = this.web.canvas.toDataURL();
+    return 1;
+  }
+}
 
 // ---- WebGPU: numbers for the app's threads -----------------------------------------------------
 // Beside WebGL2 (the window's drawing), a WebGPU device works out products of matrices for a

@@ -9,7 +9,8 @@
 # thread, the page's fallback without them; tests/web/bigcheck.nim: big
 # files left in the browser's storage, working offline, WebGPU's numbers for
 # a thread; tests/web/gpucheck.nim: the GPU renderer on the canvas's WebGL 2
-# (?gpu=1), its frame the CPU's; tests/web/chatcheck.nim: XMPP over a
+# (?gpu=1), its frame the CPU's -- and on WebGPU first (tests/web/webgpu.js, 0.99.6), the kit's
+# pictures drawn by it (test_golden in a page, tests/web/webgputest.js); tests/web/chatcheck.nim: XMPP over a
 # WebSocket (tests/web/xmppws.py, Python's websockets); the kit's site (tools/site.sh,
 # tests/web/site.js): a page's link, the browser's Back, a phone's tab bar.
 #
@@ -78,8 +79,23 @@ for t in no-threads threads:2; do
   sleep 1
   echo "== the GPU ($t)"
   node tests/web/gpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+  # (0.99.6: WebGPU first, WebGL 2 without it, the CPU: each frame the CPU's -- in Google Chrome,
+  # whose WebGPU runs on SwiftShader here)
+  echo "== WebGPU ($t)"
+  node tests/web/webgpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
   kill $server 2> /dev/null
 done
+# the kit's pictures drawn by WebGPU in a page (tests/test_golden, ?testgpu=webgpu), the pictures kept
+# carried with it
+mkdir -p "$OUT/goldfiles" && cp -r tests/golden "$OUT/goldfiles/"
+"$OUT/retroweb" tests/test_golden.nim --no-threads --out:"$OUT/goldweb" --path:src --path:tests \
+  --files:"$OUT/goldfiles" --warnings:off > "$OUT/goldweb.log" 2>&1 || { echo "FAIL test_golden's build"; tail "$OUT/goldweb.log"; exit 1; }
+( cd "$OUT/goldweb" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+server=$!
+sleep 1
+echo "== the kit's pictures, drawn by WebGPU"
+node tests/web/webgputest.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+kill $server 2> /dev/null
 # chat over a WebSocket (a small XMPP server of Python's websockets)
 if python3 -c "import websockets" 2> /dev/null; then
   python3 tests/web/xmppws.py 8774 > "$OUT/xmppws.log" 2>&1 &

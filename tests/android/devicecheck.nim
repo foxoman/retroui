@@ -230,8 +230,8 @@ app "devicecheck", 720, 1280:
       if getEnv("RETRO_GPU_API") == "vulkan":
         if drawnWithVulkan():
           say "PASS C6: drawn by Vulkan (" & vulkanDevice() & ")"
-          say (if vkglCopiesInPass == 0: "PASS" else: "FAIL") &
-              " A1: no copy into a texture recorded inside a render pass (" & $vkglCopiesInPass & ")"
+          say (if vulkanCopiesInPass == 0: "PASS" else: "FAIL") &
+              " A1: no copy into a texture recorded inside a render pass (" & $vulkanCopiesInPass & ")"
         elif not vulkanReady(): say "SKIP C6: no Vulkan device here (" & vulkanError() & ")"
         else: say "FAIL C6: Vulkan here, the frames drawn by OpenGL ES (" & vulkanError() & ")"
       say (if scrollMoves > movesFrom: "PASS" else: "FAIL") & " A2: the scrolled page's pixels moved (" &

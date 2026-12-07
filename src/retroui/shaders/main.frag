@@ -28,14 +28,18 @@ void main() {
   } else if (m < 4.5) {
     // (the pixel's own place, from the top left, as the CPU counts: not the fragment's
     // coordinates, whose rows an API may count from either end)
+    // (mod written out: Wine's HLSL compiler takes no function of several overloads, 0.99.6)
     vec2 q = floor(vPos / vMode.y);
-    if (mod(q.x + q.y, 2.0) > 0.5) discard;
+    float s = q.x + q.y;
+    if (s - 2.0 * floor(s / 2.0) > 0.5) discard;
     fragColor = vCol;
   } else if (m < 5.5) {
-    float t = mod(floor(vUv.x) + floor(vUv.y) + vMode.y, 8.0);
+    float s = floor(vUv.x) + floor(vUv.y) + vMode.y;
+    float t = s - 8.0 * floor(s / 8.0);
     fragColor = t < 4.0 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0, 1.0, 1.0, 1.0);
   } else {
-    if (mod(floor(vUv.x) + floor(vUv.y), 2.0) > 0.5) discard;
+    float s = floor(vUv.x) + floor(vUv.y);
+    if (s - 2.0 * floor(s / 2.0) > 0.5) discard;
     fragColor = vCol;
   }
 }

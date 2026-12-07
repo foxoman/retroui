@@ -8748,11 +8748,6 @@ module retroui/vision
   type StopFn
   type TextLine fields: text corners score
 
-module retroui/vkglspv
-  const glslShaders
-  type GlslSpv fields: hash frag words blockSize uniforms inputs
-  type GlslUniform
-
 module retroui/vulkan
   proc vulkanBackend(): GpuBackend
   proc vulkanBackendOffscreen(w: int; h: int)
@@ -8773,8 +8768,9 @@ module retroui/vulkan
   proc vulkanRendererRelays(w = 0; h = 0): GpuRelays
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
+  template vkglCopiesInPass(): int
   var keptBudget
-  var vkglCopiesInPass
+  var vulkanCopiesInPass
 
 module retroui/vulkanspv
   const convSource

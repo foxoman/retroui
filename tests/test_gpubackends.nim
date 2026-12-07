@@ -1,8 +1,8 @@
 ## The GPU's APIs (0.99.5, `retroui/gpubackend`): tried newest first -- each started, its first
 ## frame drawn and read back --, one that cannot start or draws its first frame wrong passed over
 ## for the next, with nothing shown, then the CPU; `gpuDescription` says which draws and why; the
-## pipelines a backend makes kept in the cache folder for the next start. (RETRO_TEST_GPU_API=vulkan
-## or metal: that backend's own; else OpenGL where EGL is.)
+## pipelines a backend makes kept in the cache folder for the next start. (RETRO_TEST_GPU_API=vulkan,
+## metal, d3d12 or d3d11: that backend's own; else OpenGL where EGL is.)
 
 import std/[os, strutils]
 import retroui
@@ -21,17 +21,22 @@ removeDir(cache)
 
 when defined(macosx) or defined(ios):
   check gpuApisTried()[0] == gaMetal, "on Apple's systems Metal first: " & $gpuApisTried()
-elif not defined(windows):
+elif defined(windows):
+  if getEnv("RETRO_TEST_GPU_API").len == 0:
+    check gpuApisTried() == @[gaD3D12, gaD3D11, gaGl], "on Windows Direct3D 12, then 11, then OpenGL: " &
+          $gpuApisTried()
+else:
   if getEnv("RETRO_TEST_GPU_API").len == 0:
     check gpuApisTried() == @[gaVulkan, gaGl], "on Linux and Android Vulkan first, then OpenGL: " & $gpuApisTried()
 
 # ---- a backend that cannot start, one that draws its first frame wrong: passed over ----------------
 
 var askedWrong = 0
+const noneApi = when defined(windows): gaMetal else: gaD3D12    # (an API not drawn by here)
 proc noStart(why: var string): bool {.nimcall.} =
   why = "not here (a test's)"
   false
-proc fakeNone(): GpuBackend {.nimcall.} = GpuBackend(api: gaD3D12, start: noStart)
+proc fakeNone(): GpuBackend {.nimcall.} = GpuBackend(api: noneApi, start: noStart)
 
 proc wrongStart(why: var string): bool {.nimcall.} =
   inc askedWrong
@@ -60,7 +65,7 @@ proc fakeWrong(): GpuBackend {.nimcall.} =
     present: proc (d: openArray[Rect]): bool {.nimcall.} = true,
     trim: proc () {.nimcall.} = discard, drawCalls: zero)
 
-gpuBackendMakers[gaD3D12] = fakeNone
+gpuBackendMakers[noneApi] = fakeNone
 gpuBackendMakers[gaWebGpu] = fakeWrong
 
 # the API that really draws here, if any
@@ -68,6 +73,8 @@ var real: seq[GpuApi]
 case getEnv("RETRO_TEST_GPU_API")
 of "vulkan": real = @[gaVulkan]
 of "metal": real = @[gaMetal]
+of "d3d12": real = @[gaD3D12]
+of "d3d11": real = @[gaD3D11]
 else:
   var egl: Egl
   if egl.openOffscreen(W, H):
@@ -86,7 +93,7 @@ gpuKitVersion = "test"
 view = proc () =
   label("Drawn by the newest API that draws right")
   discard button("OK")
-setGpuApis(@[gaD3D12, gaWebGpu] & real)
+setGpuApis(@[noneApi, gaWebGpu] & real)
 setGpuMode(gmGpu)
 run(3)
 check askedWrong == 1, "a backend that started was asked to draw its first frame"
@@ -108,6 +115,11 @@ if real.len > 0:
     for kind, f in walkDir(cache):
       if extractFilename(f).startsWith("metal-") and getFileSize(f) > 0: kept = true
     check kept or getEnv("CI").len > 0, "its pipelines kept in the cache folder for the next start"
+  elif real[0] in {gaD3D12, gaD3D11}:
+    var kept = 0
+    for kind, f in walkDir(cache):
+      if extractFilename(f).startsWith("d3d-") and f.endsWith(".dxbc") and getFileSize(f) > 0: inc kept
+    check kept >= 9, "its shaders kept compiled in the cache folder for the next start (" & $kept & ")"
 else:
   check not drawnWithGpu() and gpuDescription().startsWith("CPU ("), "no API draws here: the CPU, saying why: " &
         gpuDescription()

@@ -15,7 +15,9 @@ import retroui/imaging
 from retroui/gfx import gpuReadBacks
 import harness
 
-let goldDir = currentSourcePath().parentDir / "golden"
+let goldDir = when defined(wasm): (if dirExists("/app/golden"): "/app/golden" else: currentSourcePath().parentDir / "golden")
+              else: currentSourcePath().parentDir / "golden"
+  ## (a page's: the pictures carried with it -- `retroweb --files:tests`, 0.99.6)
 let writing = getEnv("RETRO_GOLDEN_WRITE") == "1"
 putEnv("RETRO_GPU", "1")                 # (llvmpipe counts: it is what there is here)
 

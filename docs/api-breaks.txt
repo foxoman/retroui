@@ -8,3 +8,7 @@ retroui/core wakeInFrom   # 0.97: gives true when it is the soonest asked (disca
 retroui/core wakeInShown  # 0.97: a template now, with `what` (for the inspector) after `ms`: a call as before builds as before
 retroui/feeds Feed        # 0.98: NewsFeed now (retroui/feed's list is Feed); Feed stays as a deprecated alias of it: code as before builds as before
 retroui/feeds parseFeed   # 0.98: gives a NewsFeed, the same object Feed was: code as before builds as before
+retroui/vkglspv glslShaders    # 0.99.6: OpenGL ES on Vulkan (vkgl) is gone, its shaders with it -- the kit's own, never an app's to read
+retroui/vkglspv GlslSpv        # 0.99.6: as glslShaders
+retroui/vkglspv GlslUniform    # 0.99.6: as glslShaders
+retroui/vulkan vkglCopiesInPass  # 0.99.6: a deprecated template giving vulkanCopiesInPass: code that reads it builds as before

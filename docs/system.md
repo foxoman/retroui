@@ -383,11 +383,13 @@ if needMyShaders: setGpuApis([gaGl])     # gpuCompileProgram's are OpenGL's
 ```
 
 The GPU renderer draws with each system's own API: Vulkan on Android and on X11, Metal on macOS
-and iOS, OpenGL (ES) where they cannot start and on Windows, Wayland, the screen driver and the
-web -- the newest first, each started and its first frame read back, passed over for the next
-without a word when it is wrong; the CPU after them all. `gpuDescription` says which draws and
-why the ones before it did not; `setGpuApis`, `RETRO_GPU_API=vulkan|metal|gl` and the build's
-`-d:useVulkan`, `-d:useMetal`, `-d:useOpenGl` choose (BUILDING.md). The 3D view's and the photo
+and iOS, Direct3D 12 then 11 on Windows, WebGPU in a page (0.99.6), OpenGL (ES) where they cannot
+start and on Wayland and the screen driver, WebGL 2 in a page without WebGPU -- the newest first,
+each started and its first frame read back, passed over for the next without a word when it is
+wrong; the CPU after them all. `gpuDescription` says which draws and why the ones before it did
+not; `setGpuApis`, `RETRO_GPU_API=vulkan|metal|d3d12|d3d11|gl` and the build's `-d:useVulkan`,
+`-d:useMetal`, `-d:useD3D12`, `-d:useD3D11`, `-d:useOpenGl` choose (BUILDING.md); a page's
+`?webgpu=0` keeps WebGL 2. The 3D view's and the photo
 filters' GPU paths, and an app's own shaders, are OpenGL's: they take the CPU where another API
 draws, unless the app asks for OpenGL.
 
@@ -845,7 +847,7 @@ What a page can do depends on the browser:
 
 | Feature | How |
 |---|---|
-| the window's frames | drawn on the CPU -- only the tiles that changed, on every core with threads -- and shown through WebGL 2, only the changed rows sent; with `retrokit web --gpu` (or `Retro.boot({ gpu: true })`) drawn by the GPU renderer on the canvas's WebGL 2 as OpenGL ES 2, where the browser has a real GPU; `?gpu=1` tries it on any |
+| the window's frames | drawn on the CPU -- only the tiles that changed, on every core with threads -- and shown through WebGL 2, only the changed rows sent; with `retrokit web --gpu` (or `Retro.boot({ gpu: true })`) drawn by the GPU renderer with WebGPU (0.99.6), else on the canvas's WebGL 2 as OpenGL ES 2, where the browser has a real GPU; `?gpu=1` tries it on any, `?webgpu=0` keeps WebGL 2 |
 | threads (`createThread`, the kit's drawing on every core) | `retrokit web --threads`: a second build with them, taken where the page can share memory with its workers (crossOriginIsolated). The page's service worker sets that up on any server (the page loads once more the first time). `?threads=0` tries the page without. An app that needs them (Retro Mail): `--threads-only`. |
 | files the app writes | in the page's storage (IndexedDB), kept across visits under `/data` and the home folder; `/downloads` goes to the user |
 | big files (8 MB or more) | dropped, picked or kept: left in the browser's own storage (a Blob) and read 4 MB at a time, no copy in the page until the app writes to them |

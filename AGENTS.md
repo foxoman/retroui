@@ -587,28 +587,51 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `d3d11frames.nim` (COM by its vtable slots: check a slot against d3d11.h before adding one),
   Metal's in `metalframes.m`. `tests/test_gpuframes.nim` reads the window back on Xvfb with
   lavapipe; Direct3D and Metal are only built (the workflows), not run, here.
-- The GPU renderer on other APIs (0.99.2; since 0.99.5 the old way -- `drawWithVulkanGl`,
-  `RETRO_GPU_API=vkgl` -- until 0.99.6 lets it go, the kit's own shaders' sources for it made by
-  `tools/shaders.py`, the filters' still dumped): `gpuRendererRelays` (gfxgpu) is tried before the
-  driver's `gpuRelays`. `src/retroui/vkgl.nim` (included by `vulkan.nim`) is OpenGL ES 3's calls
-  the renderer makes, done with Vulkan: images kept in GL's rows (no flip but the blit into the
-  swapchain), a pipeline per program and state, uniforms in two blocks. Its shaders are SPIR-V
-  made ahead: a new or changed GLSL in gfxgpu (or a filter's) has none, so run a test with
-  `RETRO_TEST_GPU_API=vulkan RETRO_VKGL_DUMP=tools/vulkan/gl` (test_vkgl, test_backdrop...),
-  then `python3 tools/vulkan/build_glspv.py` into `vkglspv.nim` -- again until no new file comes
-  (a program's shaders fail one by one) -- and commit the GLSL ES 3.00 files with it (1.00 ones
-  are not Vulkan's: leave them out). A GL call the renderer starts using needs its `vg*` here
-  too (or the renderer's fallback when it is nil). `test_vkgl` (the photo app's frames),
-  `test_vkwindow`, `test_vkfilters` run on lavapipe. What GL lets go of (a texture) waits in
-  `gGraveyard` for the next command buffer sent (`gSent + 1`), not the frame's number: a read
-  back mid-frame waits for that frame's first half only (0.99.3). A sampler never gets the
-  image being drawn into (`sampled`, `standIn`). The render pass, pools and slots are made
-  once (`gSlotsMade`); `vgStop` leaves every slot idle, so a start after it waits for nothing
+- The Vulkan backend's plumbing (`src/retroui/vkframes.nim`, included by `vulkan.nim` before
+  `vkdirect.nim`; until 0.99.6 it was `vkgl.nim`, which carried OpenGL ES on Vulkan too -- gone):
+  images kept in GL's rows (no flip but the blit into the swapchain), the ring, the two slots,
+  the swapchain, `upload` (rows tightly packed, the texture's bytes a pixel). What is let go of (an
+  image) waits in `gGraveyard` for the next command buffer sent (`gSent + 1`), not the frame's
+  number: a read back mid-frame waits for that frame's first half only (0.99.3). A sampler never
+  gets the image being drawn into (`standIn`). The render pass, pools and slots are made once
+  (`gSlotsMade`); `vgStop` leaves every slot idle, so a start after it waits for nothing
   (`waitSlot` waits as long as the GPU takes, a minute at most: then lost). Run a Vulkan test with
-  `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` (vulkan-validationlayers) after changing
-  vkgl: it must say nothing. `src/retroui/angle.nim`: ANGLE through
-  `eglload.openAngle`, only from files an app has beside it -- never shipped, never bundled;
-  `tests/test_angle.nim` has Mesa's EGL stand in for it on Linux.
+  `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` (vulkan-validationlayers) after changing it: it
+  must say nothing. `gpuRendererRelays` (gfxgpu) is tried before the driver's `gpuRelays` for
+  OpenGL -- `src/retroui/angle.nim`: ANGLE through `eglload.openAngle`, only from files an app
+  has beside it -- never shipped, never bundled; `tests/test_angle.nim` has Mesa's EGL stand in
+  for it on Linux.
+- Direct3D (0.99.6, `d3d12backend.c`, `d3d11backend.c` -- C with COBJMACROS against MinGW's and
+  the Windows SDK's headers, never vtable slots by hand; their Nim sides `d3d12.nim`,
+  `d3d11.nim`; the HLSL compiled and kept by `d3dshaders.nim`, `D3DCompile` linked as Windows'
+  own functions are, `winapi`). A descriptor heap's first place is asked through its table with
+  the place given (`cpuStart`, `gpuStart`): MinGW's C macros and the SDK's differ there. Direct3D
+  12: one root signature (32 root constants at b0, t0..t2 in a table, s4 s5 fixed, s6 a table of
+  two samplers), a resource's state tracked (`moveTo`) and moved before it is used another way,
+  what is let go of thrown away with the frame (`throwAway`), a run of descriptors a slot
+  (`room` before a draw that needs them). Both read a target's rows as OpenGL keeps them, as
+  Vulkan's backend does: copy the math from `vkdirect.nim`, not a new one. Try them here under
+  Wine (apt's wine64; `mkdir -p /run/user/0`, `WINEPREFIX=...`, `XDG_RUNTIME_DIR=/run/user/0`,
+  Xvfb): `nim c -d:mingw --cpu:amd64 tests/test_golden.nim`, then `RETRO_TEST_GPU_API=d3d12 wine
+  test_golden.exe` (vkd3d on lavapipe), `d3d11` (wined3d on llvmpipe); `wineserver -k` between
+  runs of a window (tests/test_gpuwindow.nim). Wine's HLSL compiler (vkd3d-shader) takes no
+  function of several overloads: write such a helper out in the GLSL. CI runs them on Windows on
+  WARP with `RETRO_D3D_DEBUG=1` (the Graphics Tools' debug layers): "D3D12 ERROR"/"D3D11 ERROR"
+  fails it.
+- WebGPU (0.99.6, retro.js's `RetroWg`, `webgpu.nim` its `rw_wg_*`): the device is asked for in
+  `prepareGpu` before the app's NimMain; the canvas's context is made only when needed
+  (`ensureCanvas`) -- WebGPU's at its first frame shown, WebGL 2's or a 2D one else --, so never
+  ask for a canvas context elsewhere. Every texture is rgba8unorm (a mask's coverage in alpha,
+  gray and alpha and 565 made whole as they are sent); uploads and copies go into the frame's
+  encoder in order with its draws (never `queue.writeTexture`: it lands before draws recorded
+  earlier); textures let go of are destroyed after the frame's submit. What is read back comes
+  through an OffscreenCanvas (`transferToImageBitmap`, the colours copied in, then alpha drawn as
+  gray): WebGPU's own read back is asynchronous. Check it with `sh tests/web/run.sh` (Google
+  Chrome with SwiftShader's Vulkan: `--enable-unsafe-webgpu --enable-features=Vulkan
+  --use-vulkan=swiftshader`): tests/web/webgpu.js compares WebGPU's, WebGL 2's and the CPU's
+  frames (`retroGrab`: a WebGPU canvas is not in a headless page's screenshot, the backend hands
+  its frame over as it shows it); tests/web/webgputest.js runs test_golden in a page
+  (`?testgpu=webgpu`). Rebuild `retroweb` after changing retro.js: it carries the file.
 - Frosted glass on the GPU (0.99.2): `glassMake`/`glassDraw` in gfxgpu do `shrinkBlur` and
   `cpuBarrier`'s drawing in shaders, summing whole levels and dividing as the CPU's integers
   do -- keep the two in step (`tests/test_backdrop.nim` compares them, within 3 levels). Their
@@ -731,17 +754,16 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   2 in Firebase Test Lab, and `tools/ftlresults.py` reads `results_scenario_N.json` back.
 - The GPU's main shader in 16-bit floats (0.99.4, `gfxgpu.compileAs(..., half = true)`): the
   fragment shader's default precision mediump, its places (`vUv`, `vPos`) highp; desktop GLSL
-  1.10 gets `highp`, `mediump`, `lowp` defined to nothing. A change to a shader's source changes
-  its hash: dump what Vulkan lacks (`RETRO_VKGL_DUMP=tools/vulkan/gl` with `test_vkgl`), remove the
-  old file and run `tools/vulkan/build_glspv.py`.
+  1.10 gets `highp`, `mediump`, `lowp` defined to nothing.
 - The GPU's backends (0.99.5, `src/retroui/gpubackend.nim`): gfxgpu asks only `be` (a
   `GpuBackend`: textures, the frame's batches, a target, a clip, a clear, `copyOut`, `fx` passes,
   `readBack`, `present`) -- never OpenGL itself, but for what only OpenGL does (the filters,
   ink, the 3D view, `gpuCompileProgram`), each behind `be.api == gaGl` (`gpuFiltersReady`).
-  `gpugl.nim` (included by gfxgpu), `vkdirect.nim` (included by vulkan.nim after vkgl, whose
-  images, ring, slots, swapchain and render pass it shares), `metal.nim` with
+  `gpugl.nim` (included by gfxgpu), `vkdirect.nim` (included by vulkan.nim after vkframes,
+  whose images, ring, slots, swapchain and render pass it uses), `metal.nim` with
   `metalbackend.m` (Objective-C, ARC, its C functions `retro_mtl_*`; `Vtx` and `Batch` are
-  checked to be the sizes it reads). Each registers its maker in `gpuBackendMakers` as it is
+  checked to be the sizes it reads), `d3d12.nim`/`d3d11.nim` with their C (0.99.6), `webgpu.nim`
+  with retro.js's `RetroWg` (0.99.6). Each registers its maker in `gpuBackendMakers` as it is
   imported; `startGpu` tries `gpuApisTried()` in order, each through `startWith` (started, its
   `info`, the software check, the first frame drawn and four pixels read back), the reasons of
   those passed over kept for `gpuDescription`. Rows: a target's are OpenGL's (memory row 0 at
@@ -756,14 +778,18 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - The GPU's shaders (0.99.5): edit only `src/retroui/shaders/*.vert|frag` (GLSL 4.50: textures
   and samplers apart, the numbers in a push-constant block or a uniform block, as floats in the
   block's order), then `python3 tools/shaders.py` (glslangValidator, spirv-val, spirv-cross,
-  naga) remakes `gpushaders.nim` and the vkgl sources in `tools/vulkan/gl` -- then
-  `python3 tools/vulkan/build_glspv.py`. CI runs `tools/shaders.py --check`. A backend's own
-  checks: `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation RETRO_TEST_GPU_API=vulkan` for
-  test_golden, test_gpuscroll, test_under, test_canvasgpu, test_gpubackends, test_vkupload (it
-  must say nothing); `RETRO_TEST_GPU_API=metal MTL_DEBUG_LAYER=1` on a Mac (CI's macOS job;
-  the Objective-C is not compiled anywhere else). Vulkan: a copy is never recorded inside a
-  render pass; a pass that draws the whole target clears it (`vdPassClear`), one that draws a
-  part loads it.
+  naga) remakes `gpushaders.nim`. The WGSL is made from the SPIR-V as Vulkan draws it (naga turns
+  the clip space itself: from the turned one it was drawn upside down), its push constants made a
+  uniform block (group 1) and every `textureSample` a `textureSampleLevel(..., 0.0)`. CI runs
+  `tools/shaders.py --check`. A backend's own checks: `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+  RETRO_TEST_GPU_API=vulkan` for test_golden, test_gpuscroll, test_under, test_canvasgpu,
+  test_gpubackends, test_vkupload (it must say nothing); `RETRO_TEST_GPU_API=metal
+  MTL_DEBUG_LAYER=1` on a Mac (CI's macOS job; the Objective-C is not compiled anywhere else);
+  `RETRO_TEST_GPU_API=d3d12`/`d3d11` (and test_gpuwindow) on Windows or under Wine; a page's
+  `?testgpu=webgpu`. The harness keeps a test on the CPU until it asks for the GPU (Windows and
+  macOS always have a device: a backend off the screen would start at the first frame). Vulkan:
+  a copy is never recorded inside a render pass; a pass that draws the whole target clears it
+  (`vdPassClear`), one that draws a part loads it.
 - What is handed to a C library that keeps it outlives the call (0.99.5): xcb counted the
   Present queue's events into a local of `presentReady` long gone (`presentStamp` now).
 - The drivers without a library under them: `drivers/wayland_driver.nim`

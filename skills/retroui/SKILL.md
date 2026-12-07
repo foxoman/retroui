@@ -811,7 +811,9 @@ app "Game", 960, 540:
 `moveBy(level, box, dx, dy)` walks a box against solid tiles; `overlaps(a, b)`,
 `SpatialGrid` for many things; `Particles` (`burst`, `step`); `playSound(makeTone(880, 80))`.
 
-**Speed.** Run `python3 tools/bench.py --compare HEAD~1 --check` after a change to drawing.
+**Speed.** Run `python3 tools/bench.py --compare HEAD~1 --check` after a change to drawing;
+`python3 tools/bench.py --gpu vulkan,gl` (`metal,gl` on a Mac) measures each GPU API, and
+`python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a` a phone's.
 `RETRO_STRICT=1 ./app` names frames over 8 ms and files read in a frame. `retrokit fast app.nim
 --pgo` for the fastest build.
 
@@ -1215,6 +1217,12 @@ app "Game", 960, 540:
   into.addInt row), sel)` --, `textEllipsized(x, y, s, w, color)` for a text cut short, ids of
   numbers `makeId(fnv(i, fnv("row:")))`, a label of a number written into a string you keep
   (`buf.setLen 0; buf.addInt n; label buf`), springs in a loop under `withId(i)`.
+- 0.99.6: Windows draws with Direct3D 12, then 11 (`retroui/d3d12`, `retroui/d3d11`; nothing to
+  install), a page with WebGPU, then WebGL 2 (`retroui/webgpu`; `?webgpu=0` or `Retro.boot({ webgpu:
+  false })` keeps WebGL 2); `RETRO_GPU_API=d3d12|d3d11`, `-d:useD3D12`, `-d:useD3D11`,
+  `RETRO_D3D_DEBUG=1` (the debug layer's words on stderr). OpenGL ES on Vulkan is gone:
+  `drawWithVulkan()` (`drawWithVulkanGl` and `vulkanRendererRelays` are deprecated). An app's own
+  OpenGL shaders still ask for `setGpuApis([gaGl])`.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,

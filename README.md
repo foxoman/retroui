@@ -1002,6 +1002,14 @@ app "Notes", 420, 300:
   made ahead into SPIR-V, GLSL, MSL, HLSL and WGSL (`tools/shaders.py`), its
   pipelines kept on disk for the next start. `setGpuApis([gaGl])`,
   `RETRO_GPU_API=gl|vulkan|metal`, `-d:useOpenGl` choose.
+- **Direct3D and WebGPU** (0.99.6): Windows draws with Direct3D 12, then 11
+  (`retroui/d3d12`, `retroui/d3d11`: nothing to install, the shaders
+  compiled once and kept), a page with WebGPU, then WebGL 2
+  (`retroui/webgpu`; `?webgpu=0` keeps WebGL 2) -- the same pixels as the
+  CPU's, the kept pictures say. OpenGL ES on Vulkan (`vkgl`) is gone: Vulkan
+  draws through its backend. `RETRO_GPU_API=d3d12|d3d11`, `-d:useD3D12`,
+  `-d:useD3D11` choose; `RETRO_D3D_DEBUG=1` puts the debug layer's words on
+  the console.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -4426,9 +4434,11 @@ and the tests too. A few need what a fake cannot be and are skipped
 without it: an X server for `test_x11present` (Xvfb has the Present
 extension) and `test_gpuframes`, which reads back the window Vulkan showed
 (lavapipe, Mesa's Vulkan on the CPU, and ImageMagick's `import`);
-`test_vkgl`, `test_vkwindow` and `test_vkfilters` have the GPU renderer draw
-with Vulkan (lavapipe too), `test_angle` through EGL found as ANGLE's
-would be, and `RETRO_TEST_GPU_API=vulkan` runs any GPU test the Vulkan way.
+`test_vkwindow` and `test_vkupload` have the GPU renderer draw with Vulkan
+(lavapipe too), `test_angle` through EGL found as ANGLE's would be, and
+`RETRO_TEST_GPU_API=vulkan` runs any GPU test the Vulkan way (`d3d12`,
+`d3d11` on Windows or under Wine, with `test_gpuwindow`; a page's
+`?testgpu=webgpu`, 0.99.6).
 `test_golden` (0.99.3) draws the controls in three looks, text, pictures
 and masks, charts, frosted glass and a lens and compares them with the
 pictures kept in `tests/golden` -- on the CPU, with OpenGL and with Vulkan

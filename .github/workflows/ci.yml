@@ -80,13 +80,14 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_vkwindow.nim 2>&1 | tee vk-window.log
           grep -q "test_vkwindow: ok" vk-window.log || { echo "test_vkwindow: the window was not drawn by Vulkan"; exit 1; }
           if grep -q "Validation Error" vk-window.log; then echo "test_vkwindow: Vulkan's validation layer said no"; exit 1; fi
-      - name: Drawn by OpenGL ES on Vulkan (vkgl, until the Vulkan backend has run on Mali and Adreno), under its validation layer
+      - name: Every GPU backend compiles -- Direct3D 12 and 11 for Windows (MinGW), WebGPU in a page (0.99.6)
         run: |
-          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          for t in test_vkupload test_golden test_gpuscroll test_under test_vkgl; do
-            RETRO_TEST_GPU_API=vkgl nim c -r --hints:off tests/$t.nim 2>&1 | tee vkgl-$t.log
-            if grep -q "Validation Error" vkgl-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
+          sh tools/apt.sh mingw-w64 clang lld
+          for t in test_golden test_gpuwindow; do
+            nim c -d:mingw --cpu:amd64 --hints:off -o:build/$t.exe tests/$t.nim
           done
+          nim c -d:release --hints:off -o:build/retroweb src/retroweb.nim
+          ./build/retroweb tests/web/gpucheck.nim --no-threads --out:build/gpucheck --path:src
       - name: Fuzz (a short run)
         run: |
           nim c -r -d:release --hints:off tests/fuzz/fuzz.nim tests/fuzz/seeds 2000

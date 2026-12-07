@@ -1,0 +1,838 @@
+# (0.99.6) The Vulkan backend's plumbing, included by vulkan.nim before vkdirect: the images (as
+# OpenGL keeps them: row 0 at the bottom -- what is drawn into a texture and sampled again, read
+# back, or scissored has the renderer's numbers unchanged), the ring of what is sent, the two slots
+# in flight and what each lets go of when its commands are done, the window's surface and
+# swapchain, and the frame put on it turned the right way up as it is shown. (0.99.2 to 0.99.5 it
+# carried OpenGL ES on Vulkan, `vkgl`, too: gone with 0.99.6, Vulkan draws through its backend.)
+#
+# Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
+
+type
+  VkExtent3 = object
+    w, h, d: uint32
+  VkImageCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    imageType, format: int32
+    extent: VkExtent3
+    mipLevels, arrayLayers, samples: uint32
+    tiling: int32
+    usage: VkFlags
+    sharingMode: int32
+    queueFamilyIndexCount: uint32
+    pQueueFamilyIndices: pointer
+    initialLayout: int32
+  VkComponents = object
+    r, g, b, a: int32
+  VkSubRange = object
+    aspectMask, baseMipLevel, levelCount, baseArrayLayer, layerCount: uint32
+  VkImageViewCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    image: VkObj
+    viewType, format: int32
+    components: VkComponents
+    subresourceRange: VkSubRange
+  VkSamplerCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    magFilter, minFilter, mipmapMode, addressModeU, addressModeV, addressModeW: int32
+    mipLodBias: float32
+    anisotropyEnable: uint32
+    maxAnisotropy: float32
+    compareEnable: uint32
+    compareOp: int32
+    minLod, maxLod: float32
+    borderColor: int32
+    unnormalizedCoordinates: uint32
+  VkAttachmentDescription = object
+    flags: VkFlags
+    format: int32
+    samples: uint32
+    loadOp, storeOp, stencilLoadOp, stencilStoreOp, initialLayout, finalLayout: int32
+  VkAttachmentReference = object
+    attachment: uint32
+    layout: int32
+  VkSubpassDescription = object
+    flags: VkFlags
+    pipelineBindPoint: int32
+    inputAttachmentCount: uint32
+    pInputAttachments: pointer
+    colorAttachmentCount: uint32
+    pColorAttachments: ptr VkAttachmentReference
+    pResolveAttachments, pDepthStencilAttachment: pointer
+    preserveAttachmentCount: uint32
+    pPreserveAttachments: pointer
+  VkRenderPassCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    attachmentCount: uint32
+    pAttachments: ptr VkAttachmentDescription
+    subpassCount: uint32
+    pSubpasses: ptr VkSubpassDescription
+    dependencyCount: uint32
+    pDependencies: pointer
+  VkFramebufferCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    renderPass: VkObj
+    attachmentCount: uint32
+    pAttachments: ptr VkObj
+    width, height, layers: uint32
+  VkRect2 = object
+    x, y: int32
+    w, h: uint32
+  VkRenderPassBeginInfo = object
+    sType: int32
+    pNext: pointer
+    renderPass, framebuffer: VkObj
+    renderArea: VkRect2
+    clearValueCount: uint32
+    pClearValues: pointer
+  VkVertexBinding = object
+    binding, stride: uint32
+    inputRate: int32
+  VkVertexAttribute = object
+    location, binding: uint32
+    format: int32
+    offset: uint32
+  VkVertexInputState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    bindingCount: uint32
+    pBindings: ptr VkVertexBinding
+    attributeCount: uint32
+    pAttributes: ptr VkVertexAttribute
+  VkInputAssemblyState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    topology: int32
+    primitiveRestartEnable: uint32
+  VkViewportState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    viewportCount: uint32
+    pViewports: pointer
+    scissorCount: uint32
+    pScissors: pointer
+  VkRasterizationState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    depthClampEnable, rasterizerDiscardEnable: uint32
+    polygonMode: int32
+    cullMode: VkFlags
+    frontFace: int32
+    depthBiasEnable: uint32
+    depthBiasConstantFactor, depthBiasClamp, depthBiasSlopeFactor, lineWidth: float32
+  VkMultisampleState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    rasterizationSamples, sampleShadingEnable: uint32
+    minSampleShading: float32
+    pSampleMask: pointer
+    alphaToCoverageEnable, alphaToOneEnable: uint32
+  VkBlendAttachment = object
+    blendEnable: uint32
+    srcColor, dstColor, colorOp, srcAlpha, dstAlpha, alphaOp: int32
+    colorWriteMask: VkFlags
+  VkColorBlendState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    logicOpEnable: uint32
+    logicOp: int32
+    attachmentCount: uint32
+    pAttachments: ptr VkBlendAttachment
+    blendConstants: array[4, float32]
+  VkDynamicState = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    dynamicStateCount: uint32
+    pDynamicStates: ptr int32
+  VkGraphicsPipelineCreateInfo = object
+    sType: int32
+    pNext: pointer
+    flags: VkFlags
+    stageCount: uint32
+    pStages: ptr VkPipelineShaderStageCreateInfo
+    pVertexInputState: ptr VkVertexInputState
+    pInputAssemblyState: ptr VkInputAssemblyState
+    pTessellationState: pointer
+    pViewportState: ptr VkViewportState
+    pRasterizationState: ptr VkRasterizationState
+    pMultisampleState: ptr VkMultisampleState
+    pDepthStencilState: pointer
+    pColorBlendState: ptr VkColorBlendState
+    pDynamicState: ptr VkDynamicState
+    layout, renderPass: VkObj
+    subpass: uint32
+    basePipelineHandle: VkObj
+    basePipelineIndex: int32
+  VkClearAttachment = object
+    aspectMask, colorAttachment: uint32
+    color: array[4, float32]
+  VkClearRect = object
+    rect: VkRect2
+    baseArrayLayer, layerCount: uint32
+  VkViewport = object
+    x, y, w, h, minDepth, maxDepth: float32
+  VkOffset3 = object
+    x, y, z: int32
+  VkImageSubLayers = object
+    aspectMask, mipLevel, baseArrayLayer, layerCount: uint32
+  VkImageBlit = object
+    srcSub: VkImageSubLayers
+    srcOffsets: array[2, VkOffset3]
+    dstSub: VkImageSubLayers
+    dstOffsets: array[2, VkOffset3]
+  VkDescriptorImageInfo = object
+    sampler, view: VkObj
+    layout: int32
+  VkFormatProperties = object
+    linearTiling, optimalTiling, buffer: VkFlags
+
+  GlFns = object
+    getFormatProperties: proc (pd: VkHandle; format: int32; p: ptr VkFormatProperties) {.vkcall.}
+    createImage: proc (dev: VkHandle; info: ptr VkImageCreateInfo; alloc: pointer; i: ptr VkObj): VkResult {.vkcall.}
+    destroyImage: proc (dev: VkHandle; i: VkObj; alloc: pointer) {.vkcall.}
+    imageMemory: proc (dev: VkHandle; i: VkObj; req: ptr VkMemoryRequirements) {.vkcall.}
+    bindImageMemory: proc (dev: VkHandle; i, m: VkObj; offset: uint64): VkResult {.vkcall.}
+    createImageView: proc (dev: VkHandle; info: ptr VkImageViewCreateInfo; alloc: pointer; v: ptr VkObj): VkResult {.vkcall.}
+    destroyImageView: proc (dev: VkHandle; v: VkObj; alloc: pointer) {.vkcall.}
+    createSampler: proc (dev: VkHandle; info: ptr VkSamplerCreateInfo; alloc: pointer; s: ptr VkObj): VkResult {.vkcall.}
+    createRenderPass: proc (dev: VkHandle; info: ptr VkRenderPassCreateInfo; alloc: pointer; p: ptr VkObj): VkResult {.vkcall.}
+    createFramebuffer: proc (dev: VkHandle; info: ptr VkFramebufferCreateInfo; alloc: pointer; f: ptr VkObj): VkResult {.vkcall.}
+    destroyFramebuffer: proc (dev: VkHandle; f: VkObj; alloc: pointer) {.vkcall.}
+    createGraphicsPipelines: proc (dev: VkHandle; cache: VkObj; n: uint32; infos: ptr VkGraphicsPipelineCreateInfo;
+                                   alloc: pointer; p: ptr VkObj): VkResult {.vkcall.}
+    destroyPipeline: proc (dev: VkHandle; p: VkObj; alloc: pointer) {.vkcall.}
+    destroyShaderModule: proc (dev: VkHandle; m: VkObj; alloc: pointer) {.vkcall.}
+    cmdBeginRenderPass: proc (c: VkHandle; info: ptr VkRenderPassBeginInfo; contents: int32) {.vkcall.}
+    cmdEndRenderPass: proc (c: VkHandle) {.vkcall.}
+    cmdBindVertexBuffers: proc (c: VkHandle; first, n: uint32; bufs: ptr VkObj; offsets: ptr uint64) {.vkcall.}
+    cmdBindIndexBuffer: proc (c: VkHandle; b: VkObj; offset: uint64; typ: int32) {.vkcall.}
+    cmdDraw: proc (c: VkHandle; vertices, instances, first, firstInstance: uint32) {.vkcall.}
+    cmdDrawIndexed: proc (c: VkHandle; indices, instances, first: uint32; vertexOffset: int32; firstInstance: uint32) {.vkcall.}
+    cmdSetViewport: proc (c: VkHandle; first, n: uint32; v: ptr VkViewport) {.vkcall.}
+    cmdSetScissor: proc (c: VkHandle; first, n: uint32; r: ptr VkRect2) {.vkcall.}
+    cmdSetBlendConstants: proc (c: VkHandle; k: ptr array[4, float32]) {.vkcall.}
+    cmdClearAttachments: proc (c: VkHandle; n: uint32; a: ptr VkClearAttachment; nr: uint32; r: ptr VkClearRect) {.vkcall.}
+    cmdCopyBufferToImage: proc (c: VkHandle; buf, img: VkObj; layout: int32; n: uint32; r: ptr VkBufferImageCopy) {.vkcall.}
+    cmdCopyImageToBuffer: proc (c: VkHandle; img: VkObj; layout: int32; buf: VkObj; n: uint32; r: ptr VkBufferImageCopy) {.vkcall.}
+    cmdBlitImage: proc (c: VkHandle; src: VkObj; srcLayout: int32; dst: VkObj; dstLayout: int32; n: uint32;
+                        r: ptr VkImageBlit; filter: int32) {.vkcall.}
+    deviceWaitIdle: proc (dev: VkHandle): VkResult {.vkcall.}
+    createSemaphore: proc (dev: VkHandle; info: ptr VkSemaphoreCreateInfo; alloc: pointer; s: ptr VkObj): VkResult {.vkcall.}
+    surfaceCaps: proc (pd: VkHandle; s: VkObj; c: ptr VkSurfaceCaps): VkResult {.vkcall.}
+    surfaceFormats: proc (pd: VkHandle; s: VkObj; n: ptr uint32; f: ptr VkSurfaceFormat): VkResult {.vkcall.}
+    surfaceSupport: proc (pd: VkHandle; family: uint32; s: VkObj; ok: ptr uint32): VkResult {.vkcall.}
+    destroySurface: proc (inst: VkHandle; s: VkObj; alloc: pointer) {.vkcall.}
+    createSwapchain: proc (dev: VkHandle; info: ptr VkSwapchainCreateInfo; alloc: pointer; s: ptr VkObj): VkResult {.vkcall.}
+    destroySwapchain: proc (dev: VkHandle; s: VkObj; alloc: pointer) {.vkcall.}
+    swapchainImages: proc (dev: VkHandle; s: VkObj; n: ptr uint32; imgs: ptr VkObj): VkResult {.vkcall.}
+    acquire: proc (dev: VkHandle; s: VkObj; timeout: uint64; sem, fence: VkObj; index: ptr uint32): VkResult {.vkcall.}
+    present: proc (q: VkHandle; info: ptr VkPresentInfo): VkResult {.vkcall.}
+
+  GTex = object
+    used: bool
+    img, mem, view, fb: VkObj
+    w, h, bpp: int
+    format: int32
+    layout: int32
+    attach: bool                         ## (can be drawn into: RGBA)
+  GSlot = object
+    cmd: VkHandle
+    fence, pool, acquired, drawn: VkObj
+    ring: GpuBuf
+    used: int
+    extra: seq[GpuBuf]
+    frame: int                           ## (its commands' number, sent: `gSent`)
+    busy: bool
+    bars: GpuBuf                         ## (Android: the two pixels under the system's bars, read)
+    barsRead: bool
+
+const
+  FmtRgba8 = 37'i32
+  FmtR8 = 9'i32
+  FmtRg8 = 16'i32
+  FmtR5G6B5 = 4'i32
+  FmtBgra8 = 44'i32
+  LayoutUndef = 0'i32
+  LayoutColor = 2'i32
+  LayoutRead = 5'i32
+  LayoutSrc = 6'i32
+  LayoutDst = 7'i32
+  LayoutPresent = 1000001002'i32
+  UsageTSrc = 1'u32
+  UsageTDst = 2'u32
+  UsageSampled = 4'u32
+  UsageColor = 0x10'u32
+  UsageUniform = 0x10'u32
+  UsageIndex = 0x40'u32
+  UsageVertex = 0x80'u32
+  RingBytes = 4 shl 20
+
+var
+  gf: GlFns
+  gTexes: seq[GTex]
+  gPass, gCmdPool: VkObj
+  gEpoch = 0                             ## (recordings begun: a buffer's copy in the ring is of one)
+  gSlots: array[2, GSlot]
+  gSlot = 0
+  gSent = 0                              ## (command buffers sent: each one's number)
+  gDone = 0                              ## (the last of them the GPU has finished, and all before it)
+  gRecording, gInPass = false
+  gPassTex = 0
+  gOwn = 0                               ## (the texture the frame is drawn into: `gTexes` index + 1)
+  gStandIn = 0                           ## (a 1 x 1 texture for a sampler that has none to read)
+  vulkanCopiesInPass* = 0
+    ## (0.99.6, for tests; 0.99.4's `vkglCopiesInPass`) Copies into a texture recorded inside a render
+    ## pass -- never: Vulkan does not allow it (Mali drew them in pieces); `tests/test_vkupload.nim`
+    ## holds it at 0.
+  gSlotsMade = false                     ## (the render pass, the pools, the slots: made)
+  gW, gH = 0
+  gSurface, gSwap: VkObj
+  gSwapImgs: seq[VkObj]
+  gSwapFmt = FmtBgra8
+  gSwapStale = true
+  gWindowed = false
+  gGraveyard: seq[tuple[frame: int; img, mem, view, fb: VkObj]]
+  gUboAlign = 256
+  gMaxTex = 4096
+  gGen = 0
+  gLost = false
+  gStarted = false
+  gGlError = ""
+  gWinKind = ""
+  gWinA, gWinB: pointer                  ## (the window the surface is of)
+
+proc glFail(why: string): bool =
+  gGlError = why
+  false
+
+proc vulkanRendererError*(): string = gGlError
+  ## (0.99.2) Why the frames are not drawn with Vulkan ("" when they are, or were not asked).
+
+# ---- the frame's commands -----------------------------------------------------------------------------
+
+proc ringBuf(bytes: int): GpuBuf =
+  ## (a buffer the CPU writes and the GPU reads as vertices, indices, uniforms or a texture's rows)
+  newBuf(bytes, usage = UsageVertex or UsageIndex or UsageUniform or UsageTSrc or UsageTDst)
+
+proc ringAlloc(bytes, align: int): tuple[buf: VkObj; off: int; p: ptr UncheckedArray[byte]] =
+  template s: untyped = gSlots[gSlot]
+  let a = max(1, align)
+  let off = (s.used + a - 1) div a * a
+  if s.ring.buf != 0 and off + bytes <= s.ring.cap:
+    s.used = off + bytes
+    return (s.ring.buf, off, cast[ptr UncheckedArray[byte]](cast[uint](s.ring.data) + uint(off)))
+  var b = ringBuf(max(bytes, RingBytes))
+  if b.buf == 0: return (0'u64, 0, nil)
+  s.extra.add b
+  (b.buf, 0, cast[ptr UncheckedArray[byte]](b.data))
+
+proc layoutStage(layout: int32; src: bool): tuple[access, stage: uint32] =
+  case layout
+  of LayoutUndef: (0'u32, 1'u32)
+  of LayoutDst: (0x1000'u32, 0x1000'u32)
+  of LayoutSrc: ((if src: 0'u32 else: 0x800'u32), 0x1000'u32)
+  of LayoutColor: (0x100'u32 or 0x80'u32, 0x400'u32)
+  of LayoutRead: ((if src: 0'u32 else: 0x20'u32), 0x80'u32)
+  of LayoutPresent: (0'u32, (if src: 0x2000'u32 else: 1'u32))
+  else: (0'u32, 0x10000'u32)
+
+proc barrier(img: VkObj; old, new: int32) =
+  let (sa, ss) = layoutStage(old, true)
+  let (da, ds) = layoutStage(new, false)
+  var b = VkImageBarrier(sType: 45, srcAccessMask: sa, dstAccessMask: da, oldLayout: old, newLayout: new,
+                         srcQueueFamilyIndex: not 0'u32, dstQueueFamilyIndex: not 0'u32, image: img,
+                         aspectMask: 1, levelCount: 1, layerCount: 1)
+  vk.f.cmdPipelineBarrier(gSlots[gSlot].cmd, ss, ds, 0, 0, nil, 0, nil, 1, addr b)
+
+proc endPass() =
+  if gInPass:
+    gf.cmdEndRenderPass(gSlots[gSlot].cmd)
+    gInPass = false
+
+proc toLayout(t: int; layout: int32) =
+  ## (texture `t` -- an index + 1 -- made `layout`, outside a render pass)
+  template x: untyped = gTexes[t - 1]
+  if x.layout == layout and layout != LayoutColor: return
+  endPass()
+  barrier(x.img, x.layout, layout)
+  x.layout = layout
+
+proc collect() =
+  ## (what was let go of and the GPU has finished with, destroyed)
+  var keep: seq[tuple[frame: int; img, mem, view, fb: VkObj]]
+  for g in gGraveyard:
+    if g.frame <= gDone:
+      if g.fb != 0: gf.destroyFramebuffer(vk.dev, g.fb, nil)
+      if g.view != 0: gf.destroyImageView(vk.dev, g.view, nil)
+      if g.img != 0: gf.destroyImage(vk.dev, g.img, nil)
+      if g.mem != 0: vk.f.freeMemory(vk.dev, g.mem, nil)
+    else: keep.add g
+  gGraveyard = keep
+
+when androidApp:
+  proc uirelays_bar_rows(h: cint; yt, yb: ptr cint) {.importc, cdecl.}
+  proc uirelays_system_bars(top, bottom: uint32) {.importc, cdecl.}
+
+proc barsAsk(s: var GSlot) =
+  ## (0.99.4, Android: the frame about to be shown -- the kit's own, in GL's rows -- its two pixels
+  ## under the status bar and the navigation bar copied out, read when the slot comes round again:
+  ## the system's bars colored as with OpenGL, nothing waited for)
+  when androidApp:
+    if gOwn <= 0: return
+    let h = gTexes[gOwn - 1].h
+    let w = gTexes[gOwn - 1].w
+    if w < 2 or h < 2: return
+    if s.bars.buf == 0: s.bars = newBuf(8)
+    if s.bars.data == nil: return
+    var yt, yb: cint
+    uirelays_bar_rows(cint(h), addr yt, addr yb)
+    var rs = [VkBufferImageCopy(bufferOffset: 0, aspectMask: 1, layerCount: 1, x: int32(w div 2),
+                                y: int32(h - 1 - yt), w: 1, h: 1, d: 1),
+              VkBufferImageCopy(bufferOffset: 4, aspectMask: 1, layerCount: 1, x: int32(w div 2),
+                                y: int32(h - 1 - yb), w: 1, h: 1, d: 1)]
+    gf.cmdCopyImageToBuffer(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, s.bars.buf, 2, addr rs[0])
+    s.barsRead = true
+  else: discard s
+
+proc barsSay(s: var GSlot) =
+  ## (the slot's frame done: the colors it read said to the system's bars)
+  when androidApp:
+    if not s.barsRead or s.bars.data == nil: return
+    s.barsRead = false
+    let p = cast[ptr UncheckedArray[byte]](s.bars.data)
+    uirelays_system_bars((uint32(p[0]) shl 16) or (uint32(p[1]) shl 8) or uint32(p[2]),
+                         (uint32(p[4]) shl 16) or (uint32(p[5]) shl 8) or uint32(p[6]))
+  else: discard s
+
+proc waitSlot(i: int): bool =
+  ## (the slot's last commands done -- only then is what they use let go of, its command buffer
+  ## begun again: a slow GPU, or lavapipe on a busy machine, can take more than one wait (0.99.3:
+  ## a wait that ran out let go of them as they ran). A minute with no end: the GPU lost)
+  template s: untyped = gSlots[i]
+  if s.busy:
+    var r = VkResult(2)
+    for k in 0 ..< 12:
+      r = vk.f.waitForFences(vk.dev, 1, addr s.fence, 1, 5_000_000_000'u64)
+      if r != 2: break                  # (2: VK_TIMEOUT)
+    if r != 0:
+      gLost = true
+      return false
+    s.busy = false
+    gDone = max(gDone, s.frame)
+    barsSay(s)
+  true
+
+proc ensureCmd(): bool =
+  ## (the frame's command buffer, begun: its slot's last frame waited for first)
+  if gLost: return false
+  if gRecording: return true
+  if not waitSlot(gSlot): return false
+  template s: untyped = gSlots[gSlot]
+  for b in s.extra.mitems: freeBuf(b)
+  s.extra.setLen 0
+  s.used = 0
+  discard vk.f.resetDescriptorPool(vk.dev, s.pool, 0)
+  collect()
+  if vk.f.resetCommandBuffer(s.cmd, 0) != 0: return false
+  var begin = VkCommandBufferBeginInfo(sType: StCommandBufferBeginInfo, flags: 1)
+  if vk.f.beginCommandBuffer(s.cmd, addr begin) != 0: return false
+  gRecording = true
+  inc gEpoch
+  true
+
+proc submit(wait, signal: VkObj; waitStage: uint32): bool =
+  ## (the commands so far sent; the slot's fence says when they are done)
+  template s: untyped = gSlots[gSlot]
+  endPass()
+  gRecording = false
+  if vk.f.endCommandBuffer(s.cmd) != 0: return false
+  var cmd = s.cmd
+  var w = wait
+  var sg = signal
+  var stage = waitStage
+  var info = VkSubmitInfo(sType: StSubmitInfo, commandBufferCount: 1, pCommandBuffers: addr cmd)
+  if w != 0:
+    info.waitSemaphoreCount = 1
+    info.pWaitSemaphores = addr w
+    info.pWaitDstStageMask = addr stage
+  if sg != 0:
+    info.signalSemaphoreCount = 1
+    info.pSignalSemaphores = addr sg
+  if vk.f.resetFences(vk.dev, 1, addr s.fence) != 0: return false
+  var r: VkResult
+  withLock vkLock:
+    r = vk.f.queueSubmit(vk.queue, 1, addr info, s.fence)
+  if r != 0:
+    gLost = true
+    return false
+  s.busy = true
+  inc gSent
+  s.frame = gSent
+  true
+
+proc flushWait(): bool =
+  ## (everything so far done by the GPU, waited for: before what is read back)
+  if not gRecording: return true
+  if not submit(0, 0, 0): return false
+  waitSlot(gSlot)
+
+# ---- textures ---------------------------------------------------------------------------------------------
+
+proc dropTex(t: var GTex) =
+  if t.img != 0 or t.mem != 0:
+    # (0.99.3: by the commands sent next -- what is being recorded now may use it; a frame's
+    # number freed it with them in flight once a read back mid-frame had waited for that frame)
+    gGraveyard.add (gSent + 1, t.img, t.mem, t.view, t.fb)
+  t.img = 0
+  t.mem = 0
+  t.view = 0
+  t.fb = 0
+  t.w = 0
+  t.h = 0
+
+proc makeImage(t: var GTex; w, h: int; format: int32; swizzle: VkComponents): bool =
+  dropTex(t)
+  let attach = format == FmtRgba8
+  var info = VkImageCreateInfo(sType: 14, imageType: 1, format: format,
+    extent: VkExtent3(w: uint32(w), h: uint32(h), d: 1), mipLevels: 1, arrayLayers: 1, samples: 1,
+    tiling: 0, usage: UsageSampled or UsageTDst or UsageTSrc or (if attach: UsageColor else: 0'u32),
+    initialLayout: LayoutUndef)
+  if gf.createImage(vk.dev, addr info, nil, addr t.img) != 0: return false
+  var req: VkMemoryRequirements
+  gf.imageMemory(vk.dev, t.img, addr req)
+  let mt = memoryType(req.memoryTypeBits, true)
+  if mt < 0: return false
+  var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(mt))
+  if vk.f.allocateMemory(vk.dev, addr ainfo, nil, addr t.mem) != 0: return false
+  if gf.bindImageMemory(vk.dev, t.img, t.mem, 0) != 0: return false
+  var vinfo = VkImageViewCreateInfo(sType: 15, image: t.img, viewType: 1, format: format, components: swizzle,
+                                    subresourceRange: VkSubRange(aspectMask: 1, levelCount: 1, layerCount: 1))
+  if gf.createImageView(vk.dev, addr vinfo, nil, addr t.view) != 0: return false
+  if attach:
+    var view = t.view
+    var finfo = VkFramebufferCreateInfo(sType: 37, renderPass: gPass, attachmentCount: 1, pAttachments: addr view,
+                                        width: uint32(w), height: uint32(h), layers: 1)
+    if gf.createFramebuffer(vk.dev, addr finfo, nil, addr t.fb) != 0: return false
+  t.w = w
+  t.h = h
+  t.format = format
+  t.layout = LayoutUndef
+  t.attach = attach
+  true
+
+
+proc upload(t: int; x, y, w, h: int; data: pointer) =
+  ## (rows of `data` -- tightly packed, the texture's bytes a pixel -- into texture `t` at `x`, `y`,
+  ## through the ring)
+  if data == nil or w <= 0 or h <= 0 or not ensureCmd(): return
+  template x0: untyped = gTexes[t - 1]
+  let bytes = w * x0.bpp * h
+  let (buf, off, p) = ringAlloc(bytes, 4)
+  if p == nil: return
+  copyMem(p, data, bytes)
+  # (0.99.4: a copy is never recorded inside a render pass -- `toLayout` ends the pass only when the
+  # layout changes, and a texture written twice with other drawing between stays in `LayoutDst`:
+  # Mali drew such letters and corners in pieces)
+  endPass()
+  toLayout(t, LayoutDst)
+  if gInPass: inc vulkanCopiesInPass
+  var region = VkBufferImageCopy(bufferOffset: uint64(off), aspectMask: 1, layerCount: 1, x: int32(x), y: int32(y),
+                                 w: uint32(w), h: uint32(h), d: 1)
+  gf.cmdCopyBufferToImage(gSlots[gSlot].cmd, buf, x0.img, LayoutDst, 1, addr region)
+
+# ---- the stand-in a draw samples with none -------------------------------------------------------------
+
+proc standIn(): int =
+  ## (0.99.3: the texture a sampler is given with none bound, or with the image being drawn into
+  ## bound -- a loop GL leaves undefined and Vulkan forbids: 1 x 1, made once, readable)
+  if gStandIn == 0:
+    gTexes.add GTex(used: true)
+    gStandIn = gTexes.len
+  if gTexes[gStandIn - 1].img == 0 and not makeImage(gTexes[gStandIn - 1], 1, 1, FmtRgba8, VkComponents()):
+    return gOwn
+  if gTexes[gStandIn - 1].layout != LayoutRead: toLayout(gStandIn, LayoutRead)
+  gStandIn
+
+# ---- starting, the swapchain, a frame shown ------------------------------------------------------------------
+
+proc loadGlFns(): bool =
+  template inst(field: untyped; name: string) =
+    gf.field = cast[typeof(gf.field)](vk.f.getInstanceProc(vk.inst, name))
+    if gf.field == nil: return glFail(name & " missing")
+  template dev(field: untyped; name: string) =
+    gf.field = cast[typeof(gf.field)](vk.f.getDeviceProc(vk.dev, name))
+    if gf.field == nil: return glFail(name & " missing")
+  inst(getFormatProperties, "vkGetPhysicalDeviceFormatProperties")
+  dev(createImage, "vkCreateImage")
+  dev(destroyImage, "vkDestroyImage")
+  dev(imageMemory, "vkGetImageMemoryRequirements")
+  dev(bindImageMemory, "vkBindImageMemory")
+  dev(createImageView, "vkCreateImageView")
+  dev(destroyImageView, "vkDestroyImageView")
+  dev(createSampler, "vkCreateSampler")
+  dev(createRenderPass, "vkCreateRenderPass")
+  dev(createFramebuffer, "vkCreateFramebuffer")
+  dev(destroyFramebuffer, "vkDestroyFramebuffer")
+  dev(createGraphicsPipelines, "vkCreateGraphicsPipelines")
+  dev(destroyPipeline, "vkDestroyPipeline")
+  dev(destroyShaderModule, "vkDestroyShaderModule")
+  dev(cmdBeginRenderPass, "vkCmdBeginRenderPass")
+  dev(cmdEndRenderPass, "vkCmdEndRenderPass")
+  dev(cmdBindVertexBuffers, "vkCmdBindVertexBuffers")
+  dev(cmdBindIndexBuffer, "vkCmdBindIndexBuffer")
+  dev(cmdDraw, "vkCmdDraw")
+  dev(cmdDrawIndexed, "vkCmdDrawIndexed")
+  dev(cmdSetViewport, "vkCmdSetViewport")
+  dev(cmdSetScissor, "vkCmdSetScissor")
+  dev(cmdSetBlendConstants, "vkCmdSetBlendConstants")
+  dev(cmdClearAttachments, "vkCmdClearAttachments")
+  dev(cmdCopyBufferToImage, "vkCmdCopyBufferToImage")
+  dev(cmdCopyImageToBuffer, "vkCmdCopyImageToBuffer")
+  dev(cmdBlitImage, "vkCmdBlitImage")
+  dev(deviceWaitIdle, "vkDeviceWaitIdle")
+  dev(createSemaphore, "vkCreateSemaphore")
+  if gWindowed:
+    inst(surfaceCaps, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
+    inst(surfaceFormats, "vkGetPhysicalDeviceSurfaceFormatsKHR")
+    inst(surfaceSupport, "vkGetPhysicalDeviceSurfaceSupportKHR")
+    inst(destroySurface, "vkDestroySurfaceKHR")
+    dev(createSwapchain, "vkCreateSwapchainKHR")
+    dev(destroySwapchain, "vkDestroySwapchainKHR")
+    dev(swapchainImages, "vkGetSwapchainImagesKHR")
+    dev(acquire, "vkAcquireNextImageKHR")
+    dev(present, "vkQueuePresentKHR")
+  true
+
+proc ownImage(w, h: int): bool =
+  ## (the image the frame is drawn into, `w` x `h`: kept from frame to frame)
+  if gOwn == 0:
+    gTexes.add GTex(used: true)
+    gOwn = gTexes.len
+  if gTexes[gOwn - 1].w == w and gTexes[gOwn - 1].h == h: return true
+  if not ensureCmd(): return false
+  if not makeImage(gTexes[gOwn - 1], w, h, FmtRgba8, VkComponents()): return glFail("no image for the frame")
+  gTexes[gOwn - 1].bpp = 4
+  gW = w
+  gH = h
+  # (cleared at first: the renderer may draw only what changed)
+  endPass()
+  toLayout(gOwn, LayoutColor)
+  var info = VkRenderPassBeginInfo(sType: 43, renderPass: gPass, framebuffer: gTexes[gOwn - 1].fb,
+                                   renderArea: VkRect2(w: uint32(w), h: uint32(h)))
+  gf.cmdBeginRenderPass(gSlots[gSlot].cmd, addr info, 0)
+  gInPass = true
+  gPassTex = gOwn
+  var a = VkClearAttachment(aspectMask: 1)
+  var cr = VkClearRect(rect: VkRect2(w: uint32(w), h: uint32(h)), layerCount: 1)
+  gf.cmdClearAttachments(gSlots[gSlot].cmd, 1, addr a, 1, addr cr)
+  true
+
+proc makeGlSwapchain(): bool =
+  var caps: VkSurfaceCaps
+  if gf.surfaceCaps(vk.phys, gSurface, addr caps) != 0: return glFail("the surface's sizes not read")
+  if caps.currentW == 0 or caps.currentH == 0: return false        # (minimized)
+  var n = 0'u32
+  discard gf.surfaceFormats(vk.phys, gSurface, addr n, nil)
+  if n == 0: return glFail("the surface has no formats")
+  var fmts = newSeq[VkSurfaceFormat](n)
+  discard gf.surfaceFormats(vk.phys, gSurface, addr n, addr fmts[0])
+  var pick = -1
+  for i, f in fmts:
+    if f.format == FmtBgra8 or f.format == FmtRgba8:
+      var fp: VkFormatProperties
+      gf.getFormatProperties(vk.phys, f.format, addr fp)
+      if (fp.optimalTiling and 0x800'u32) != 0:                       # (BLIT_DST)
+        pick = i
+        if f.format == FmtBgra8: break
+  if pick < 0: return glFail("the surface takes no picture blitted into it")
+  if (caps.supportedUsageFlags and UsageTDst) == 0: return glFail("the surface's images cannot be copied into")
+  let mode = presentModeFor(gSurface)
+  let w = if caps.currentW == 0xFFFFFFFF'u32: uint32(max(1, gW)) else: caps.currentW
+  let h = if caps.currentH == 0xFFFFFFFF'u32: uint32(max(1, gH)) else: caps.currentH
+  var count = max(2'u32, caps.minImageCount)
+  if caps.maxImageCount > 0: count = min(count, caps.maxImageCount)
+  let alpha = if (caps.supportedCompositeAlpha and 1) != 0: 1'u32
+              else: caps.supportedCompositeAlpha and (not (caps.supportedCompositeAlpha - 1))
+  discard gf.deviceWaitIdle(vk.dev)
+  let old = gSwap
+  var info = VkSwapchainCreateInfo(sType: 1000001000, surface: gSurface, minImageCount: count,
+    imageFormat: fmts[pick].format, imageColorSpace: fmts[pick].colorSpace, imageW: w, imageH: h,
+    imageArrayLayers: 1, imageUsage: UsageTDst, preTransform: upright(caps), compositeAlpha: alpha,
+    presentMode: mode, clipped: 1, oldSwapchain: old)
+  if gf.createSwapchain(vk.dev, addr info, nil, addr gSwap) != 0:
+    gSwap = old
+    return glFail("vkCreateSwapchainKHR failed")
+  if old != 0: gf.destroySwapchain(vk.dev, old, nil)
+  var k = 0'u32
+  discard gf.swapchainImages(vk.dev, gSwap, addr k, nil)
+  gSwapImgs.setLen(k)
+  if k > 0: discard gf.swapchainImages(vk.dev, gSwap, addr k, addr gSwapImgs[0])
+  gSwapFmt = fmts[pick].format
+  gSwapStale = false
+  ownImage(int(w), int(h))
+
+proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
+  ## (the device, the render pass, the slots; the window's swapchain, or `w` x `h` off the screen)
+  if not vulkanReady(): return glFail("no Vulkan: " & vulkanError())
+  if not vk.graphics: return glFail("the device does not draw (no graphics queue)")
+  gWindowed = kind.len > 0
+  if gWindowed and not vk.swapchainOk: return glFail("the device shows no windows")
+  if not loadGlFns(): return false
+  var props: array[1024, byte]
+  vk.f.getPhysicalDeviceProperties(vk.phys, addr props[0])
+  gMaxTex = clamp(int(cast[ptr uint32](addr props[296 + 4])[]), 1024, 16384)
+  gUboAlign = max(16, int(cast[ptr uint64](addr props[296 + 320])[]))
+  if not gSlotsMade:
+    # (made once, 0.99.3: a start after a stop -- the CPU drew a while -- keeps them, its slots
+    # idle; made again they were a render pass, pools, fences and rings more each time)
+    var att = VkAttachmentDescription(format: FmtRgba8, samples: 1, loadOp: 0, storeOp: 0, stencilLoadOp: 2,
+                                      stencilStoreOp: 1, initialLayout: LayoutColor, finalLayout: LayoutColor)
+    var aref = VkAttachmentReference(attachment: 0, layout: LayoutColor)
+    var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
+    var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
+                                       pSubpasses: addr sub)
+    if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPass) != 0: return glFail("vkCreateRenderPass failed")
+    # (a command pool of its own: the compute calls record into theirs from any thread)
+    var cpinfo = VkCommandPoolCreateInfo(sType: StCommandPoolCreateInfo, flags: 2, queueFamilyIndex: vk.family)
+    if vk.f.createCommandPool(vk.dev, addr cpinfo, nil, addr gCmdPool) != 0: return glFail("no command pool")
+    var sizes = [VkDescriptorPoolSize(typ: 8, descriptorCount: 8192), VkDescriptorPoolSize(typ: 1, descriptorCount: 8192)]
+    for s in gSlots.mitems:
+      var pinfo = VkDescriptorPoolCreateInfo(sType: StDescriptorPoolCreateInfo, maxSets: 4096, poolSizeCount: 2,
+                                             pPoolSizes: addr sizes[0])
+      if vk.f.createDescriptorPool(vk.dev, addr pinfo, nil, addr s.pool) != 0: return glFail("no descriptor pool")
+      var cbinfo = VkCommandBufferAllocateInfo(sType: StCommandBufferAllocateInfo, commandPool: gCmdPool,
+                                               level: 0, commandBufferCount: 1)
+      if vk.f.allocateCommandBuffers(vk.dev, addr cbinfo, addr s.cmd) != 0: return glFail("no command buffer")
+      var finfo = VkFenceCreateInfo(sType: StFenceCreateInfo)
+      if vk.f.createFence(vk.dev, addr finfo, nil, addr s.fence) != 0: return glFail("no fence")
+      var sinfo = VkSemaphoreCreateInfo(sType: 9)
+      if gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.acquired) != 0 or
+         gf.createSemaphore(vk.dev, addr sinfo, nil, addr s.drawn) != 0: return glFail("no semaphores")
+      s.ring = ringBuf(RingBytes)
+      if s.ring.buf == 0: return glFail("no ring buffer")
+    gSlotsMade = true
+  if gWindowed:
+    let (s, why) = makeSurface(kind, a, b)
+    if s == 0: return glFail(why)
+    gSurface = s
+    gWinKind = kind
+    gWinA = a
+    gWinB = b
+    var ok = 0'u32
+    if gf.surfaceSupport(vk.phys, vk.family, gSurface, addr ok) != 0 or ok == 0:
+      return glFail("the device's queue does not show on this window")
+    gW = w
+    gH = h
+    if not makeGlSwapchain(): return gGlError.len == 0 and ownImage(max(1, w), max(1, h))
+  elif not ownImage(w, h): return false
+  gStarted = true
+  inc gGen
+  true
+
+proc vgSwap(): bool =
+  ## (the frame drawn: turned the right way up into the swapchain's next image and shown)
+  if gLost or not gStarted: return false
+  if not ensureCmd(): return false
+  endPass()
+  if not gWindowed or gSwap == 0:
+    result = submit(0, 0, 0)
+    gSlot = (gSlot + 1) mod gSlots.len
+    if gWindowed and gSwapStale: discard makeGlSwapchain()
+    return
+  template s: untyped = gSlots[gSlot]
+  var index = 0'u32
+  let r = gf.acquire(vk.dev, gSwap, 1_000_000_000'u64, s.acquired, 0, addr index)
+  if r == ErrorOutOfDate or (r != 0 and r != Suboptimal):
+    discard submit(0, 0, 0)
+    gSlot = (gSlot + 1) mod gSlots.len
+    gSwapStale = true
+    discard makeGlSwapchain()
+    return true
+  let img = gSwapImgs[int(index)]
+  toLayout(gOwn, LayoutSrc)
+  barsAsk(gSlots[gSlot])
+  barrier(img, LayoutUndef, LayoutDst)
+  let ow = int32(gTexes[gOwn - 1].w)
+  let oh = int32(gTexes[gOwn - 1].h)
+  var blit = VkImageBlit(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
+                         srcOffsets: [VkOffset3(), VkOffset3(x: ow, y: oh, z: 1)],
+                         dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
+                         dstOffsets: [VkOffset3(y: oh), VkOffset3(x: ow, y: 0, z: 1)])
+  gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, img, LayoutDst, 1, addr blit, 0)
+  barrier(img, LayoutDst, LayoutPresent)
+  if not submit(s.acquired, s.drawn, 0x1000): return false
+  var sc = gSwap
+  var drawn = s.drawn
+  var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr drawn,
+                            swapchainCount: 1, pSwapchains: addr sc, pImageIndices: addr index)
+  var pr: VkResult
+  withLock vkLock:
+    pr = gf.present(vk.queue, addr pinfo)
+  gSlot = (gSlot + 1) mod gSlots.len
+  if pr == ErrorOutOfDate or pr == Suboptimal or r == Suboptimal:
+    gSwapStale = true
+    discard makeGlSwapchain()
+  true
+
+proc vgWindowOk(): bool =
+  ## (the window still there -- a phone's goes while the app is in the background, and comes back
+  ## another: the surface and the swapchain made again on it)
+  if not gWindowed or windowRelays.nativeWindow == nil: return not gLost
+  let (kind, a, b) = windowRelays.nativeWindow()
+  if kind.len == 0 or a == nil: return false
+  if a == gWinA and b == gWinB: return not gLost
+  discard flushWait()
+  discard gf.deviceWaitIdle(vk.dev)
+  if gSwap != 0: gf.destroySwapchain(vk.dev, gSwap, nil)
+  if gSurface != 0: gf.destroySurface(vk.inst, gSurface, nil)
+  gSwap = 0
+  gSurface = 0
+  let (s, why) = makeSurface(kind, a, b)
+  if s == 0:
+    discard glFail(why)
+    return false
+  gSurface = s
+  gWinKind = kind
+  gWinA = a
+  gWinB = b
+  gSwapStale = true
+  discard makeGlSwapchain()
+  not gLost
+
+proc vgStop() =
+  if not gStarted: return
+  discard gf.deviceWaitIdle(vk.dev)
+  # (0.99.3: all sent is done -- a slot left marked busy waited, after a start, for a fence no
+  # longer signalled: five seconds each time, then what it used let go of as if done)
+  for s in gSlots.mitems: s.busy = false
+  gDone = gSent
+  gStarted = false
+
+proc vulkanRendererOn*(): bool = gStarted and not gLost
+  ## (0.99.2) Frames are drawn by Vulkan.
+
+proc vulkanRendererRelays*(w = 0, h = 0): GpuRelays {.deprecated: "0.99.6: OpenGL ES on Vulkan is gone -- " &
+    "Vulkan draws through its own backend: `drawWithVulkan`, `setGpuApis([gaVulkan])`".} =
+  ## (0.99.2 to 0.99.5: the GPU renderer's OpenGL ES relays on Vulkan) The driver's own relays, as
+  ## they are: Vulkan draws through its backend (`retroui/gpuframes`' `drawWithVulkan`).
+  discard w
+  discard h
+  gpuRelays
+
+template vkglCopiesInPass*(): int {.deprecated: "0.99.6: vulkanCopiesInPass".} = vulkanCopiesInPass

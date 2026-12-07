@@ -24,8 +24,24 @@ import glob, json, os, re, shutil, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src", "retroui", "shaders")
 OUT = os.path.join(ROOT, "src", "retroui", "gpushaders.nim")
-VKGL = os.path.join(ROOT, "tools", "vulkan", "gl")      # (Vulkan's OpenGL ES's sources: vkgl.nim)
 TYPES = {"float": 1, "vec2": 2, "vec3": 3, "vec4": 4}
+
+
+def wgsl_level(src):
+    """(WebGPU samples with implicit derivatives only in uniform control flow: every texture read at
+    its one level instead -- the kit's textures have no others, 0.99.6)"""
+    out, i, key = [], 0, "textureSample("
+    while True:
+        j = src.find(key, i)
+        if j < 0:
+            out.append(src[i:])
+            return "".join(out)
+        k, depth = j + len(key), 1
+        while depth:
+            depth += {"(": 1, ")": -1}.get(src[k], 0)
+            k += 1
+        out.append(src[i:j] + "textureSampleLevel(" + src[j + len(key):k - 1] + ", 0.0)")
+        i = k
 
 
 def fnv(data):
@@ -127,16 +143,6 @@ def make():
            "",
            "const"]
     names = []
-    # (Vulkan's OpenGL ES -- `retroui/vkgl`, while it is there -- takes the GLSL ES 3.00 the OpenGL
-    # backend gives it as SPIR-V made ahead, found by the source's hash: each written into
-    # tools/vulkan/gl as the backend gives it, those of the last run taken away first; then
-    # tools/vulkan/build_glspv.py)
-    manifest = os.path.join(VKGL, "KIT")
-    if os.path.exists(manifest):
-        for f in open(manifest).read().split():
-            if os.path.exists(os.path.join(VKGL, f)):
-                os.remove(os.path.join(VKGL, f))
-    written = []
     with tempfile.TemporaryDirectory() as tmp:
         for path in sources():
             name = os.path.basename(path)
@@ -168,13 +174,13 @@ def make():
             msl = run([cross, flip, "--msl", "--msl-version", "20000", "--msl-decoration-binding"], "MSL " + name)
             hlsl = run([cross, flip, "--hlsl", "--shader-model", "50"], "HLSL " + name)
             wgsl_path = os.path.join(tmp, name + ".wgsl")
-            run([naga, flip, wgsl_path], "WGSL " + name)
-            wgsl = open(wgsl_path).read()
+            # (naga turns Vulkan's clip space into WebGPU's itself: the SPIR-V as Vulkan draws it, 0.99.6)
+            run([naga, spv, wgsl_path], "WGSL " + name)
+            # (WebGPU has no push constants: the block a uniform buffer of group 1, at a dynamic
+            # offset -- the same numbers at the same places, 0.99.6)
+            wgsl = wgsl_level(open(wgsl_path).read().replace("var<immediate> p: P;",
+                                                             "@group(1) @binding(0)\nvar<uniform> p: P;"))
             words = struct.unpack("<%dI" % (os.path.getsize(spv) // 4), open(spv, "rb").read())
-            gl3 = ("#version 300 es\n" + es300).encode()
-            fname = "%016x.%s" % (fnv(gl3), stage)
-            open(os.path.join(VKGL, fname), "wb").write(gl3)
-            written.append(fname)
             ps, pbytes = params(reflect)
             texs = [(i["name"], i["binding"]) for i in reflect.get("separate_images", [])]
             ins = [(i["name"], i["location"]) for i in reflect.get("inputs", [])] if stage == "vert" else []
@@ -204,7 +210,6 @@ def make():
     out.append("  gpuShaderList* = [%s]" % ", ".join(n + "Info" for n in names))
     out.append("    ## (every one: `tools/shaders.py --check`, the tests)")
     open(OUT, "w").write("\n".join(out) + "\n")
-    open(manifest, "w").write("\n".join(sorted(written)) + "\n")
     print("shaders: %d made into %s" % (len(names), os.path.relpath(OUT, ROOT)))
 
 

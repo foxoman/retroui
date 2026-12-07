@@ -1,4 +1,4 @@
-# (0.99.5) The GPU renderer's Vulkan backend: included by vulkan.nim, after vkgl.
+# (0.99.5) The GPU renderer's Vulkan backend: included by vulkan.nim, after vkframes.
 #
 # `GpuBackend` written straight against Vulkan: the kit's shaders as SPIR-V made ahead
 # (`gpushaders`, from src/retroui/shaders), a pipeline for each of the few ways it draws -- its
@@ -7,7 +7,7 @@
 # The frame is drawn into an image of its own kept from frame to frame (only what changed is drawn
 # again), its rows as OpenGL keeps them, and put on the window's swapchain turned the right way up
 # as it is shown -- the images, the ring of what is sent, the slots in flight, the swapchain: the
-# kit's Vulkan plumbing, `vkgl`'s, shared. A render pass loads what the image holds only when it
+# kit's Vulkan plumbing, `vkframes`. A render pass loads what the image holds only when it
 # is drawn in part (a tile GPU, a phone's, reads nothing back for a frame drawn whole), and a copy
 # is never recorded inside one.
 #
@@ -370,23 +370,19 @@ proc vdBeginFrame(w, h: int; seeThrough: bool): bool {.nimcall.} =
   vdSeeThrough = seeThrough
   true
 
-proc vdKind(kind: TexKind): (int32, int, VkComponents, GLenum, GLenum) =
-  ## (a kind's Vulkan format, bytes a pixel, how its channels are read; OpenGL's names for `upload`)
+proc vdKind(kind: TexKind): (int32, int, VkComponents) =
+  ## (a kind's Vulkan format, bytes a pixel, how its channels are read)
   case kind
-  of tkColor, tkTarget: (FmtRgba8, 4, VkComponents(), GL_RGBA, GL_UNSIGNED_BYTE)
-  of tkMask: (FmtR8, 1, VkComponents(r: 1, g: 1, b: 1, a: 3), GL_ALPHA, GL_UNSIGNED_BYTE)
-  of tkRgb565: (FmtR5G6B5, 2, VkComponents(), GlRgb, GlUShort565)
-  of tkGrayAlpha: (FmtRg8, 2, VkComponents(r: 3, g: 3, b: 3, a: 4), GlLuminanceAlpha, GL_UNSIGNED_BYTE)
+  of tkColor, tkTarget: (FmtRgba8, 4, VkComponents())
+  of tkMask: (FmtR8, 1, VkComponents(r: 1, g: 1, b: 1, a: 3))
+  of tkRgb565: (FmtR5G6B5, 2, VkComponents())
+  of tkGrayAlpha: (FmtRg8, 2, VkComponents(r: 3, g: 3, b: 3, a: 4))
 
 proc vdUpdate(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.} =
   let i = int(uint32(t))
   if i <= 0 or i > gTexes.len or gTexes[i - 1].img == 0 or data == nil: return
   if not vdEnsure(): return
-  let (_, _, _, glf, glt) = vdKind(kind)
-  let keep = gUnpackAlign
-  gUnpackAlign = 1                       # (rows tightly packed)
-  upload(i, x, y, w, h, glf, glt, data)
-  gUnpackAlign = keep
+  upload(i, x, y, w, h, data)
 
 proc vdNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
   if w <= 0 or h <= 0 or w > gMaxTex or h > gMaxTex or not vdEnsure(): return Tex(0)
@@ -399,7 +395,7 @@ proc vdNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
     gTexes.add GTex()
     found = gTexes.high
   gTexes[found] = GTex(used: true)
-  let (fmt, bpp, sw, _, _) = vdKind(kind)
+  let (fmt, bpp, sw) = vdKind(kind)
   if not makeImage(gTexes[found], w, h, fmt, sw):
     dropTex(gTexes[found])
     gTexes[found].used = false

@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.5"
+const RetroVersion* = "0.99.6"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1487,11 +1487,12 @@ proc callSite(): string =
   ## asked what is being asked now, and the kit's line that asked it there when it was the kit's
   ## own control: "app.nim(42) (mobile.nim(2356))"; "" without stack traces)
   when compileOption("stacktrace"):
-    let kit = currentSourcePath().parentDir
+    # (0.99.6: both with '/' -- a program built for Windows elsewhere keeps its files' names as built)
+    let kit = currentSourcePath().parentDir.replace('\\', '/')
     let es = getStackTraceEntries()
     var inKit = ""
     for k in countdown(es.high, 0):
-      let f = $es[k].filename
+      let f = ($es[k].filename).replace('\\', '/')
       let here = f.extractFilename & "(" & $es[k].line & ")"
       if f.startsWith(kit):
         if inKit.len == 0 and not f.endsWith("core.nim"): inKit = here
@@ -1509,8 +1510,8 @@ proc oldPressAsked() =
     if not pressWarnings: return
     let es = getStackTraceEntries()
     if es.len < 3: return
-    let f = $es[^3].filename                 # (who asked `takePress`)
-    if f.startsWith(currentSourcePath().parentDir): return
+    let f = ($es[^3].filename).replace('\\', '/')      # (who asked `takePress`)
+    if f.startsWith(currentSourcePath().parentDir.replace('\\', '/')): return
     let site = f.extractFilename & "(" & $es[^3].line & ")"
     if site in coverSites: return
     coverSites.add site

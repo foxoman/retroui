@@ -740,7 +740,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   let editId = id + 21
   gridKey.setLen(0)
   gridKey.add "grid-choice:"
-  gridKey.addInt int(id)
+  gridKey.addInt int64(id)                   # (an Id is a uint32: past a page's 32-bit int)
   template choiceKey: string = gridKey
   template textEditable(c: int): bool =
     cols[c].editable and cols[c].kind in {ckText, ckNumber}

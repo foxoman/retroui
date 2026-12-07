@@ -1,5 +1,86 @@
 # Changes
 
+## 0.99.6
+
+Windows draws with Direct3D 12, then 11, and a web page with WebGPU, then WebGL 2 -- each backend
+written straight against its API, as Vulkan and Metal were in 0.99.5 -- and OpenGL ES on Vulkan is
+gone: Vulkan draws through its own backend alone.
+
+- **Direct3D 12** (`retroui/d3d12`, Windows 10 and 11): one root signature for every program --
+  its numbers as root constants, its three textures in a table, the samplers fixed but the
+  picture's --, a pipeline for each of the few ways it draws, made the first time; two frames in
+  flight, each with its own allocator, ring of what is sent and run of descriptors, used again
+  once its fence says the GPU is done with them; each resource's state known and moved before it
+  is used another way, what is let go of kept until the frame that last used it is done; a flip
+  model swapchain on the window. The first tried on Windows.
+- **Direct3D 11** (`retroui/d3d11`, feature level 10.0 and up): the same frames through Direct3D
+  11's immediate context -- its blend states made as the device starts, a ring of vertices written
+  after what the GPU may still read, a flip model swapchain on Windows 10 (8's, then the blt
+  model's, where there is none). Tried after Direct3D 12, before OpenGL.
+- **The shaders compiled once** (`retroui/d3dshaders`): the HLSL made ahead (`retroui/gpushaders`)
+  compiled to DXBC by Windows' own compiler (d3dcompiler_47, in every Windows 10 and 11) the first
+  time a device asks, then kept in the app's cache folder -- the next start reads them; one the
+  device does not take is compiled again. Both backends take them.
+- **On Windows: Direct3D 12, then 11, then OpenGL, then the CPU.** WARP (Windows' own on the
+  processor) is said to be the processor's, so the renderer passes it over, as it does lavapipe;
+  a see-through (layered) window stays the CPU's. `RETRO_GPU_API=d3d12` or `d3d11`,
+  `setGpuApis([gaD3D11])`, `-d:useD3D12`, `-d:useD3D11`; `RETRO_D3D_DEBUG=1` makes the device with
+  Direct3D's debug layer (Windows' Graphics Tools) and writes what it says on stderr,
+  `RETRO_D3D_WARP=1` takes WARP. CI draws the kit's pictures with both on WARP under their debug
+  layers: an error fails it.
+- **WebGPU in a page** (`retroui/webgpu`, retro.js's `RetroWg`): the page asks for the device
+  before the app starts -- where the GPU renderer draws: a real GPU, or `?gpu=1` -- and leaves the
+  canvas free until WebGPU's first frame is shown, so WebGL 2 takes it where WebGPU cannot start
+  or draws its first frame wrong. Each draw's numbers in a uniform buffer at a dynamic offset,
+  every upload and copy recorded in the frame's commands in order with its draws, the frame in a
+  texture of its own kept from frame to frame; a lost device asked for again and everything made
+  again. `Retro.boot({ webgpu: false })` or `?webgpu=0`: WebGL 2 always. The shaders' WGSL takes its
+  numbers from a uniform buffer and reads its textures at their one level (WebGPU samples with
+  derivatives only in uniform control flow); naga turns Vulkan's clip space into WebGPU's itself.
+- **OpenGL ES on Vulkan is gone** (`vkgl`, 0.99.2 to 0.99.5): the Vulkan backend's plumbing --
+  images, the ring, the slots in flight, the swapchain -- is `vkframes` now, and every Vulkan frame
+  is the backend's. `drawWithVulkanGl()` and `vulkanRendererRelays()` are kept, deprecated:
+  `drawWithVulkan()`, and the driver's own relays; `RETRO_GPU_API=vkgl` asks for Vulkan;
+  `vkglCopiesInPass` is `vulkanCopiesInPass`. tests/test_vkupload.nim drives the backend itself.
+- **Checked**: the kit's pictures (tests/test_golden: the controls in three looks, text, pictures,
+  charts, frosted glass, a lens), scrolled views moved on the GPU, glass and masks on a see-through
+  frame, a canvas's shapes, 60 frames of type in 96 sizes, and a window shown and read back from
+  the screen (tests/test_gpuwindow.nim) -- with Direct3D 12 and 11 here under Wine (vkd3d on
+  lavapipe, wined3d on llvmpipe), on Windows in CI (WARP); WebGPU's in Google Chrome
+  (tests/web/webgpu.js: WebGPU, WebGL 2 and the CPU each the CPU's frame, 0 pixels apart; the
+  kit's pictures in a page, tests/web/webgputest.js); Vulkan's under its validation layer.
+- **Measured** (docs/benchmarks.md, "On the GPU"): Vulkan's and OpenGL's tables again, here on
+  the processor -- the same as 0.99.5's within a run's noise (Vulkan's bunnymark 66.6 ms a frame,
+  OpenGL's 92.6), so nothing of Vulkan's went with `vkgl`; on Windows `tools/bench.py --gpu
+  d3d12,d3d11,gl` gives Direct3D's.
+- **Fixes**: a debug build made for Windows on another system said the kit's own presses were the
+  old form (its files' names kept with '/', the kit's with '\'); the main shader's `mod` written
+  out (a function of several overloads Wine's HLSL compiler does not take); a page's caret placed
+  before its window was open; a grid in a page stopped the app when its id was past what a page's
+  32-bit int holds (0.99.5's key for its choice list).
+
+Not in 0.99.6, moved to 0.99.7: Vulkan on the Wayland driver and the screen driver (the kit's own
+Wayland connection has no libwayland objects to give Vulkan's surface; the frame handed to the
+compositor as a dmabuf instead -- E2, the screen driver's scanout with it), Android's video buffers
+taken into Vulkan (`drawVideoTexture` keeps drawing with OpenGL there), and the comparison with
+egui, iced, Slint and silky (D).
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| Windows: OpenGL drew every frame on the GPU | Direct3D 12, then 11, then OpenGL | Windows' own APIs; `setGpuApis([gaGl])`, `RETRO_GPU_API=gl` or `-d:useOpenGl` keeps OpenGL |
+| a page: WebGL 2 drew with the GPU | WebGPU first where the browser has it, then WebGL 2 | `Retro.boot({ webgpu: false })` or `?webgpu=0` keeps WebGL 2 |
+| `drawWithVulkanGl()`, `RETRO_GPU_API=vkgl` | `drawWithVulkan()` (the old name kept, deprecated) | OpenGL ES on Vulkan is gone |
+| `vulkanRendererRelays()` | the driver's own relays (deprecated) | Vulkan draws through its backend |
+| `vkglCopiesInPass` | `vulkanCopiesInPass` (the old name kept, deprecated) | no `vkgl` |
+| (new) | `retroui/d3d12` (`d3d12Backend`, `d3d12BackendOffscreen`), `retroui/d3d11` (`d3d11Backend`, `d3d11BackendOffscreen`), `retroui/webgpu` (`webGpuBackend`, `webGpuBackendOffscreen`), `retroui/d3dshaders`; `RETRO_GPU_API=d3d12`, `d3d11`, `webgpu`; `-d:useD3D12`, `-d:useD3D11`; `RETRO_D3D_DEBUG`, `RETRO_D3D_WARP`; a page's `?webgpu=0`, `?gpudebug=1` | |
+
+Run here: Direct3D 12 and 11 under Wine (translated to Vulkan and OpenGL on the processor) and
+WebGPU on Chrome's SwiftShader -- they draw the same pixels as the CPU, which says nothing of their
+speed; Windows' CI runs them on WARP. Not run on a graphics card: Direct3D (any GPU), WebGPU (a
+real adapter), Metal (still), Vulkan on Mali and Adreno (still).
+
 ## 0.99.5
 
 The GPU renderer written straight against each system's own API: Vulkan on Android and X11,

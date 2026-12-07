@@ -80,52 +80,52 @@ since 0.99.2).
 
 ## On the GPU (0.99.5)
 
-`python3 tools/bench.py --gpu vulkan,gl --runs 2` on Linux: medians of 2 runs; the time between
+`python3 tools/bench.py --gpu vulkan,gl --runs 3` on Linux: medians of 3 runs; the time between
 frames (60 a second asked for), the processor's time a frame (every thread), what the GPU
 was given a frame (draw calls, vertices, pixels of glyphs and pictures sent), the most
 memory (the process's resident memory: a graphics card's own is not in it).
 
 ### vulkan
 
-Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4). Start to the first frame: 154 ms.
+Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4). Start to the first frame: 135 ms.
 
 | Scene | Median frame | 99th percentile | Processor a frame | Draw calls | Vertices | Pixels sent | Most memory |
 |---|---|---|---|---|---|---|---|
-| list | 16.9 ms | 18.5 ms | 0.73 ms | 2 | 1221 | 0 | 126.2 MB |
-| dashboard | 16.9 ms | 18.4 ms | 0.98 ms | 1 | 9336 | 0 | 124.2 MB |
-| document | 16.7 ms | 18.6 ms | 1.11 ms | 1 | 8424 | 0 | 129.6 MB |
-| type | 16.9 ms | 20.7 ms | 1.11 ms | 1 | 3399 | 872 | 134.2 MB |
-| phone | 16.8 ms | 20.1 ms | 0.70 ms | 1 | 2748 | 0 | 125.5 MB |
-| feed | 16.9 ms | 20.7 ms | 0.81 ms | 3 | 722 | 7 | 192.2 MB |
-| gallery | 16.9 ms | 21.0 ms | 0.43 ms | 11 | 44 | 0 | 207.6 MB |
-| bunnymark | 68.4 ms | 90.8 ms | 3.33 ms | 1 | 40001 | 0 | 141.3 MB |
-| springs | 16.4 ms | 18.4 ms | 1.27 ms | 1 | 975 | 0 | 120.1 MB |
-| spinner | 16.4 ms | 17.5 ms | 0.29 ms | 0 | 2 | 0 | 121.5 MB |
-| sidebar | 16.9 ms | 20.7 ms | 0.78 ms | 3 | 3667 | 0 | 124.1 MB |
-| table | 16.8 ms | 20.5 ms | 0.87 ms | 2 | 2524 | 0 | 126.7 MB |
-| lottie | 16.9 ms | 22.6 ms | 4.16 ms | 9 | 200 | 480000 | 134.7 MB |
-| turned | 26.1 ms | 36.8 ms | 1.21 ms | 1 | 12000 | 0 | 125.9 MB |
+| list | 16.8 ms | 18.3 ms | 0.66 ms | 2 | 1221 | 0 | 125.3 MB |
+| dashboard | 16.9 ms | 19.5 ms | 0.91 ms | 1 | 9336 | 0 | 123.7 MB |
+| document | 16.7 ms | 18.2 ms | 1.11 ms | 1 | 8424 | 0 | 129.5 MB |
+| type | 16.9 ms | 18.3 ms | 1.03 ms | 1 | 3399 | 872 | 133.9 MB |
+| phone | 16.8 ms | 18.0 ms | 0.67 ms | 1 | 2748 | 0 | 125.7 MB |
+| feed | 16.8 ms | 18.8 ms | 0.71 ms | 3 | 722 | 7 | 191.7 MB |
+| gallery | 16.8 ms | 18.1 ms | 0.41 ms | 11 | 44 | 0 | 206.6 MB |
+| bunnymark | 66.6 ms | 98.5 ms | 3.11 ms | 1 | 40001 | 0 | 140.5 MB |
+| springs | 16.4 ms | 17.8 ms | 1.31 ms | 1 | 983 | 0 | 120.4 MB |
+| spinner | 16.4 ms | 17.6 ms | 0.31 ms | 0 | 2 | 0 | 120.7 MB |
+| sidebar | 16.8 ms | 18.1 ms | 0.85 ms | 3 | 3667 | 0 | 123.6 MB |
+| table | 16.8 ms | 18.8 ms | 0.87 ms | 2 | 2524 | 0 | 126.2 MB |
+| lottie | 16.8 ms | 19.1 ms | 3.98 ms | 9 | 200 | 480000 | 133.6 MB |
+| turned | 26.5 ms | 39.0 ms | 1.22 ms | 1 | 12000 | 0 | 125.7 MB |
 
 ### gl
 
-Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (OpenGL). Start to the first frame: 108 ms.
+Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (OpenGL). Start to the first frame: 111 ms.
 
 | Scene | Median frame | 99th percentile | Processor a frame | Draw calls | Vertices | Pixels sent | Most memory |
 |---|---|---|---|---|---|---|---|
-| list | 16.2 ms | 17.1 ms | 1.12 ms | 2 | 1221 | 0 | 120.1 MB |
-| dashboard | 16.2 ms | 17.1 ms | 1.55 ms | 1 | 9336 | 0 | 112.1 MB |
-| document | 16.2 ms | 17.2 ms | 1.59 ms | 1 | 8424 | 0 | 116.5 MB |
-| type | 16.2 ms | 17.1 ms | 1.39 ms | 1 | 3399 | 872 | 135.7 MB |
-| phone | 16.2 ms | 17.0 ms | 0.99 ms | 1 | 2748 | 0 | 115.2 MB |
-| feed | 16.1 ms | 17.2 ms | 1.10 ms | 3 | 722 | 7 | 183.0 MB |
-| gallery | 16.2 ms | 17.1 ms | 0.45 ms | 11 | 44 | 0 | 169.4 MB |
-| bunnymark | 97.8 ms | 142.5 ms | 6.39 ms | 1 | 40001 | 0 | 122.6 MB |
-| springs | 16.2 ms | 17.2 ms | 1.36 ms | 1 | 1017 | 0 | 110.9 MB |
-| spinner | 16.4 ms | 17.0 ms | 0.29 ms | 0 | 2 | 0 | 111.5 MB |
-| sidebar | 16.1 ms | 17.7 ms | 1.20 ms | 3 | 3667 | 0 | 118.9 MB |
-| table | 16.2 ms | 17.6 ms | 1.35 ms | 2 | 2524 | 0 | 121.9 MB |
-| lottie | 16.2 ms | 18.1 ms | 4.03 ms | 9 | 200 | 480000 | 117.2 MB |
-| turned | 36.4 ms | 49.5 ms | 2.07 ms | 1 | 12000 | 0 | 113.2 MB |
+| list | 16.2 ms | 17.1 ms | 1.08 ms | 2 | 1221 | 0 | 122.8 MB |
+| dashboard | 16.2 ms | 17.1 ms | 1.54 ms | 1 | 9336 | 0 | 112.1 MB |
+| document | 16.2 ms | 17.1 ms | 1.58 ms | 1 | 8424 | 0 | 116.7 MB |
+| type | 16.2 ms | 17.0 ms | 1.39 ms | 1 | 3399 | 872 | 135.6 MB |
+| phone | 16.2 ms | 17.1 ms | 0.92 ms | 1 | 2748 | 0 | 115.4 MB |
+| feed | 16.1 ms | 17.2 ms | 1.11 ms | 3 | 722 | 7 | 183.5 MB |
+| gallery | 16.2 ms | 17.0 ms | 0.48 ms | 11 | 44 | 0 | 169.3 MB |
+| bunnymark | 92.6 ms | 150.9 ms | 5.77 ms | 1 | 40001 | 0 | 122.8 MB |
+| springs | 16.2 ms | 17.1 ms | 1.44 ms | 1 | 1017 | 0 | 110.7 MB |
+| spinner | 16.4 ms | 16.9 ms | 0.30 ms | 0 | 2 | 0 | 111.6 MB |
+| sidebar | 16.1 ms | 17.1 ms | 1.25 ms | 3 | 3667 | 0 | 118.7 MB |
+| table | 16.2 ms | 17.1 ms | 1.36 ms | 2 | 2524 | 0 | 120.6 MB |
+| lottie | 16.2 ms | 17.1 ms | 4.03 ms | 9 | 200 | 480000 | 117.5 MB |
+| turned | 33.1 ms | 47.8 ms | 1.89 ms | 1 | 12000 | 0 | 113.6 MB |
 
 ## On your devices (0.99.5)
 
@@ -134,6 +134,12 @@ llvmpipe), on Xvfb -- what they show is what each API is given and how the kit's
 graphics card's speed. On a desktop with a graphics card, a Mac, an Android phone or tablet, the
 same tables come from `tools/bench.py --gpu` and `tools/benchdevice.py android --gpu` (BUILDING.md,
 "Measuring on your devices"); the scenes say what drew them, so a backend passed over shows.
+
+On Windows (0.99.6), `python tools/bench.py --gpu d3d12,d3d11,gl` measures Direct3D 12, 11 and
+OpenGL on the same scenes -- bunnymark's 10,000 pictures are the sprites' line, one draw call of
+40,001 vertices on each. Here they ran only under Wine (Direct3D turned into Vulkan and OpenGL on
+the processor): their pixels checked, not their speed, so no table of them is kept. WebGPU's is
+the page's own: `?gpu=1&gpudebug=1` says what draws, the browser's performance panel the rest.
 
 ## The Glass look and the terminal
 

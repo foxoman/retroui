@@ -206,6 +206,32 @@ jobs:
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+      - name: Drawn by Direct3D 12 and 11 (WARP), under their debug layers
+        if: always()
+        shell: bash
+        run: |
+          # (Windows' Graphics Tools bring the debug layers; WARP draws: the runner has no GPU)
+          powershell -Command "Add-WindowsCapability -Online -Name Tools.Graphics.DirectX~~~~0.0.1.0" > /dev/null || true
+          if powershell -Command "(Get-WindowsCapability -Online -Name Tools.Graphics.DirectX~~~~0.0.1.0).State" | grep -q Installed; then
+            export RETRO_D3D_DEBUG=1
+          else
+            echo "::warning::no Graphics Tools here: Direct3D drawn without its debug layer"
+          fi
+          export RETRO_D3D_WARP=1
+          failed=""
+          for api in d3d12 d3d11; do
+            for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends test_gpuwindow; do
+              echo "::group::$t on $api"
+              RETRO_TEST_GPU_API=$api nim c -r --hints:off tests/$t.nim > d3d-$api-$t.log 2>&1 || failed="$failed $api/$t"
+              cat d3d-$api-$t.log
+              if grep -q -E "D3D1[12] (ERROR|CORRUPTION)" d3d-$api-$t.log; then
+                echo "::error::$t: Direct3D's debug layer said no ($api)"
+                failed="$failed $api/$t(layer)"
+              fi
+              echo "::endgroup::"
+            done
+          done
+          [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
       - name: IMAP and SMTP over the system's TLS (SChannel)
         if: always()
         continue-on-error: true

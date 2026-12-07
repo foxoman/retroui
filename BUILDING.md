@@ -1240,7 +1240,7 @@ Not yet tried: an upload to Google Play, to Partner Center, to App Store
 Connect; Apple's notarization from `retrokit mac` (its steps are Apple's
 own commands).
 
-## The GPU's API (0.99.5)
+## The GPU's API (0.99.5; Direct3D and WebGPU 0.99.6)
 
 The GPU renderer draws with each system's own API, the newest first, each checked on its first
 frame and passed over without a word when it cannot start or draws it wrong -- then the CPU:
@@ -1248,10 +1248,10 @@ frame and passed over without a word when it cannot start or draws it wrong -- t
 | System | Tried, in order |
 |---|---|
 | Android, Linux on X11 | Vulkan (1.1 and up), OpenGL ES 3 / 2 (OpenGL on a desktop) |
-| Linux on Wayland, the screen driver | OpenGL (ES) -- their windows Vulkan's in 0.99.6 |
+| Linux on Wayland, the screen driver | OpenGL (ES) -- their windows Vulkan's in 0.99.7 |
 | macOS, iOS | Metal (macOS 10.15, iOS 13), OpenGL (ES) |
-| Windows | OpenGL (ANGLE beside the app; Vulkan when asked) -- Direct3D 12 and 11 in 0.99.6 |
-| The web | WebGL 2 -- WebGPU in 0.99.6 |
+| Windows 10, 11 | Direct3D 12, Direct3D 11 (feature level 10.0 and up), OpenGL (ANGLE beside the app; Vulkan when asked) |
+| The web | WebGPU (where the GPU renderer draws: a real GPU, `?gpu=1`), WebGL 2 |
 
 `gpuDescription()` says which draws and why the ones before it did not. To choose:
 
@@ -1259,13 +1259,26 @@ frame and passed over without a word when it cannot start or draws it wrong -- t
 |---|---|---|
 | `setGpuApis([gaVulkan, gaGl])` (`import retroui/gpubackend`) | `RETRO_GPU_API=vulkan` (that one alone, then the CPU; `vulkan,gl` for both) | `-d:useVulkan` (first; Metal not compiled in on Apple's systems) |
 | `setGpuApis([gaMetal, gaGl])` | `RETRO_GPU_API=metal` | `-d:useMetal` |
+| `setGpuApis([gaD3D12, gaD3D11, gaGl])` | `RETRO_GPU_API=d3d12` | `-d:useD3D12` (Windows, 0.99.6) |
+| `setGpuApis([gaD3D11, gaGl])` | `RETRO_GPU_API=d3d11` | `-d:useD3D11` (Windows, 0.99.6) |
+| `setGpuApis([gaWebGpu, gaGl])` | a page's `?webgpu=0`, `Retro.boot({ webgpu: false })`: WebGL 2 alone | (the web, 0.99.6) |
 | `setGpuApis([gaGl])` | `RETRO_GPU_API=gl` | `-d:useOpenGl` (no other backend compiled in) |
-| `drawWithVulkanGl()` (`retroui/gpuframes`) | `RETRO_GPU_API=vkgl` | OpenGL ES drawn by Vulkan, the 0.99.2 way (until 0.99.6) |
 
 An app with OpenGL shaders of its own (`gpuCompileProgram`) asks for OpenGL; the 3D view's and
 the photo filters' GPU paths are OpenGL's too, the CPU's where another API draws. What a backend
-makes ahead -- Vulkan's pipelines, Metal's binary archive -- is kept in the app's cache folder
-(`gpu`), named by the driver and the kit's version: a new driver or kit makes it again.
+makes ahead -- Vulkan's pipelines, Metal's binary archive, Direct3D's compiled shaders -- is kept
+in the app's cache folder (`gpu`), named by the driver and the kit's version: a new driver or kit
+makes it again.
+
+Direct3D needs nothing installed: d3d12, d3d11, dxgi and d3dcompiler_47 are in every Windows 10
+and 11, linked as the kit links Windows' other functions ("Windows: an antivirus says the
+program is a virus"). WARP,
+Windows' own Direct3D on the processor, is passed over as a software renderer (`RETRO_GPU=1`
+draws with it all the same); a see-through window stays the CPU's. `RETRO_D3D_DEBUG=1` makes the
+device with Direct3D's debug layer -- Settings > System > Optional features > Graphics Tools --
+and writes what it says on stderr. Built on Linux with MinGW, a Windows program's Direct3D can be
+tried under Wine (vkd3d draws Direct3D 12 with Vulkan, wined3d 11 with OpenGL): AGENTS.md says
+how.
 
 The shaders are written once, in `src/retroui/shaders` (GLSL 4.50); a change to one is made
 into every language by `python3 tools/shaders.py`, which needs glslangValidator and
@@ -1283,8 +1296,8 @@ given a frame (docs/benchmarks.md, "On the GPU"):
 python3 tools/bench.py --gpu vulkan,gl --runs 3
 # a Mac
 python3 tools/bench.py --gpu metal,gl --runs 3
-# Windows
-python3 tools/bench.py --gpu gl,vulkan --runs 3
+# Windows (Direct3D 12 and 11: 0.99.6)
+python tools/bench.py --gpu d3d12,d3d11,gl,vulkan --runs 3
 # an Android phone or tablet (USB debugging on; ANDROID_SERIAL=... when two are plugged in)
 python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a
 ```
@@ -1304,6 +1317,18 @@ On a Mac, the Metal backend's own tests, under Metal's debug layer:
 for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends; do
   RETRO_TEST_GPU_API=metal MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert \
     nim c -r --hints:off tests/$t.nim || break
+done
+```
+
+On Windows, Direct3D 12's and 11's, under their debug layer (Graphics Tools installed: what it
+says is on stderr, "D3D12 ERROR: ..." -- CI fails on one), the window read back from the screen
+last:
+
+```sh
+for api in d3d12 d3d11; do
+  for t in test_golden test_gpuscroll test_under test_canvasgpu test_gpubackends test_gpuwindow; do
+    RETRO_TEST_GPU_API=$api RETRO_D3D_DEBUG=1 nim c -r --hints:off tests/$t.nim || break
+  done
 done
 ```
 
@@ -1366,12 +1391,13 @@ activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 | `RETRO_VULKAN_STAGED=1` | Vulkan's numbers sent through a staging buffer to the device's own memory on any device, as on a graphics card (tests, 0.99.1) |
 | `RETRO_GPU_FRAMES=1` / `vulkan` / `d3d11` / `metal` | the CPU's frame shown through the GPU's API (`retroui/gpuframes` imported, 0.99.1) |
 | `RETRO_GLES2=1` | an OpenGL ES 3 context's shaders compiled as GLSL ES 1.00, as before 0.99.1 |
-| `RETRO_GPU_API=vulkan` / `metal` / `gl` / `vkgl` / `angle` | the GPU's API the renderer draws with, that one alone, then the CPU (`vulkan,gl`: in that order) -- `setGpuApis`, 0.99.5; `vkgl` (`drawWithVulkanGl`) and `angle` (`drawWithAngle`) with `retroui/gpuframes` imported, 0.99.2 |
+| `RETRO_GPU_API=vulkan` / `metal` / `d3d12` / `d3d11` / `gl` / `angle` | the GPU's API the renderer draws with, that one alone, then the CPU (`vulkan,gl`: in that order) -- `setGpuApis`, 0.99.5; `d3d12`, `d3d11` 0.99.6; `angle` (`drawWithAngle`) with `retroui/gpuframes` imported, 0.99.2; `vkgl` (0.99.2 to 0.99.5) asks for Vulkan |
+| `RETRO_D3D_DEBUG=1` | Direct3D 12 and 11 made with their debug layer (Windows' Graphics Tools), what it says written on stderr ("D3D12 ERROR: ...") (0.99.6) |
+| `RETRO_D3D_WARP=1` | Direct3D draws with WARP, Windows' own on the processor (a CI's machine; 0.99.6) |
 | `RETRO_VULKAN_MAILBOX=1` | Vulkan's swapchains show the newest frame at the next refresh, none waited for (MAILBOX, where the surface has it; 0.99.2) |
-| `RETRO_VKGL_DUMP=DIR` | the GPU renderer's shaders Vulkan has no SPIR-V for written into DIR, for tools/vulkan/build_glspv.py (0.99.2) |
 | `RETRO_ANGLE_DIR=DIR` | where ANGLE's libEGL and libGLESv2 are, before the app's own folder (0.99.2) |
 | `RETRO_ANGLE=0` | Windows, macOS: an app with ANGLE beside it drawn with the system's OpenGL (or the CPU) all the same (0.99.2) |
-| `RETRO_TEST_GPU_API=vulkan` / `metal` / `vkgl` | tests: a test's GPU frames drawn by the Vulkan backend (offscreen), the Metal backend, or OpenGL ES on Vulkan (0.99.2; 0.99.5) |
+| `RETRO_TEST_GPU_API=vulkan` / `metal` / `d3d12` / `d3d11` | tests: a test's GPU frames drawn by that backend, off the screen (0.99.5; Direct3D 0.99.6 -- a page's `?testgpu=webgpu` for WebGPU's) |
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
 | `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame; a video or a web page over the drawing is then a window of its own over it, as before 0.99.3) |

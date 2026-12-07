@@ -133,6 +133,13 @@ when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript):
     import vulkan as vulkanBackendModule
   when (defined(macosx) or defined(ios)) and not defined(useVulkan):
     import metal as metalBackendModule
+  when defined(windows):
+    import d3d12 as d3d12BackendModule
+    import d3d11 as d3d11BackendModule
+  {.pop.}
+when defined(wasm) and not defined(useOpenGl):
+  {.push warning[UnusedImport]: off.}
+  import webgpu as webGpuBackendModule
   {.pop.}
 
 proc initAtlas(a: var Atlas; size, most: int; fmt: TexKind) =
@@ -1637,8 +1644,8 @@ proc hasGpuDevice(): bool =
   else: true
 
 var gpuRendererRelays*: proc (): GpuRelays {.nimcall.}
-  ## (0.99.2) Relays the OpenGL backend tries before the driver's own when it starts -- Vulkan's
-  ## OpenGL ES (`retroui/gpuframes`' `drawWithVulkanGl`), ANGLE's; nil: the driver's alone.
+  ## (0.99.2) Relays the OpenGL backend tries before the driver's own when it starts -- ANGLE's
+  ## (`retroui/gpuframes`' `drawWithAngle`); nil: the driver's alone.
 
 var gpuApisWanted: seq[GpuApi]
   ## (0.99.5, `setGpuApis`: the APIs tried, in order; empty: $RETRO_GPU_API, the compile flags,
@@ -1648,9 +1655,9 @@ proc apisAsked(): seq[GpuApi] =
   ## (RETRO_GPU_API's, in its order)
   for w in getEnv("RETRO_GPU_API").toLowerAscii.split({',', ' '}):
     case w
-    of "vulkan", "vk": result.add gaVulkan
+    of "vulkan", "vk", "vkgl": result.add gaVulkan      # (vkgl: 0.99.2's, gone in 0.99.6)
     of "metal": result.add gaMetal
-    of "gl", "opengl", "gles", "webgl", "angle", "vkgl": result.add gaGl
+    of "gl", "opengl", "gles", "webgl", "angle": result.add gaGl
     of "d3d12", "directx", "direct3d": result.add gaD3D12
     of "d3d11": result.add gaD3D11
     of "webgpu": result.add gaWebGpu
@@ -1661,6 +1668,8 @@ proc builtOrder(): seq[GpuApi] =
   when defined(useOpenGl): @[gaGl]
   elif defined(useVulkan): @[gaVulkan, gaGl]
   elif defined(useMetal): @[gaMetal, gaGl]
+  elif defined(useD3D12): @[gaD3D12, gaD3D11, gaGl]
+  elif defined(useD3D11): @[gaD3D11, gaGl]
   else: gpuApiOrder()
 
 proc gpuApisTried*(): seq[GpuApi] =

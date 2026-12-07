@@ -143,14 +143,12 @@ proc drawWithVulkan*() =
   ## draws (`gpuDescription` says why). `RETRO_GPU_API=vulkan` does it too.
   setGpuApis([gaVulkan, gaGl])
 
-proc drawWithVulkanGl*() =
-  ## (0.99.5) The frames drawn through OpenGL ES on Vulkan -- `retroui/vkgl`, the kit's Vulkan way of
-  ## 0.99.2 to 0.99.4 -- until the Vulkan backend has run on every device. `RETRO_GPU_API=vkgl` does it too.
-  gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays()
-  setGpuApis([gaGl])
+proc drawWithVulkanGl*() {.deprecated: "0.99.6: OpenGL ES on Vulkan is gone -- drawWithVulkan".} =
+  ## (0.99.5: the frames drawn through OpenGL ES on Vulkan, `vkgl`, gone in 0.99.6) `drawWithVulkan`.
+  drawWithVulkan()
 
-proc drawnWithVulkan*(): bool = drawnWithGpu() and (gpuApi() == gaVulkan or vulkanRendererOn())
-  ## (0.99.2) The frames are drawn by Vulkan now (its backend, or OpenGL ES on it).
+proc drawnWithVulkan*(): bool = drawnWithGpu() and gpuApi() == gaVulkan
+  ## (0.99.2) The frames are drawn by Vulkan now.
 
 proc drawWithAngle*() =
   ## (0.99.2) The frames drawn by the GPU renderer through ANGLE -- OpenGL ES drawn by Direct3D 11
@@ -164,7 +162,6 @@ proc drawnWithAngle*(): bool = drawnWithGpu() and angleOn()
   ## (0.99.2) The frames are drawn through ANGLE now.
 
 case getEnv("RETRO_GPU_API")
-of "vkgl": drawWithVulkanGl()
 of "angle": drawWithAngle()
 else:
   when defined(windows) or defined(macosx):

@@ -16,7 +16,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[dynlib, locks, os, strutils, tables]
-import vulkanspv, vkglspv, glapi, gpubackend, gpushaders
+import vulkanspv, gpubackend, gpushaders
 import uirelays/[coords, screen, target]
 
 when defined(windows):
@@ -1163,5 +1163,5 @@ proc vulkanFramesOff*() =
       frSurface = 0
       frOn = false
 
-include vkgl
+include vkframes
 include vkdirect

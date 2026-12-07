@@ -1,6 +1,6 @@
 # (included by gfxgpu.nim) The GPU renderer's OpenGL backend (0.99.5): OpenGL ES 2 and 3,
-# OpenGL 2.1 and up, WebGL -- the window's context the driver gives (`gpuRelays`), or Vulkan's
-# OpenGL ES (`retroui/vkgl`) or ANGLE's (`gpuRendererRelays`). What the renderer did with
+# OpenGL 2.1 and up, WebGL -- the window's context the driver gives (`gpuRelays`), or ANGLE's
+# (`gpuRendererRelays`; until 0.99.6 Vulkan's OpenGL ES, `retroui/vkgl`, too). What the renderer did with
 # OpenGL before 0.99.5, behind `GpuBackend`: the same calls, the same pixels; its shaders
 # `retroui/gpushaders`' (made from src/retroui/shaders).
 #

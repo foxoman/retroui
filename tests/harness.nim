@@ -8,27 +8,46 @@ when not defined(wasm): import std/os
 const W* = 640
 const H* = 480
 
-let directGpu* = (when defined(wasm): false else: getEnv("RETRO_TEST_GPU_API") in ["vulkan", "metal"])
-  ## (0.99.5) The test's GPU frames are drawn by a backend that needs no OpenGL (Vulkan's, Metal's):
-  ## a test checks the GPU's frames then, not only where EGL is
+when defined(wasm): import std/envvars
+let directGpu* = getEnv("RETRO_TEST_GPU_API") in ["vulkan", "metal", "d3d11", "d3d12", "webgpu"]
+  ## (0.99.5) The test's GPU frames are drawn by a backend that needs no OpenGL (Vulkan's, Metal's,
+  ## Direct3D's, WebGPU's): a test checks the GPU's frames then, not only where EGL is
+
+when defined(wasm):
+  # (0.99.6: a page's ?testgpu=webgpu -- WebGPU's frames off the screen, in a browser)
+  import retroui/webgpu
+  if getEnv("RETRO_TEST_GPU_API") == "webgpu":
+    webGpuBackendOffscreen()
+    setGpuApis([gaWebGpu])
+    setGpuMode(gmCpu)
 
 when not defined(wasm):
   import std/os
   import retroui/vulkan
   when defined(macosx) or defined(ios): import retroui/metal
+  when defined(windows): import retroui/[d3d11, d3d12]
   # (RETRO_TEST_GPU_API=vulkan -- a test's GPU frames drawn by the Vulkan backend, off the screen
-  # (0.99.5); vkgl: by OpenGL ES on Vulkan, `retroui/vkgl` (0.99.2))
+  # (0.99.5))
   case getEnv("RETRO_TEST_GPU_API")
   of "vulkan":
     vulkanBackendOffscreen(W, H)
     setGpuApis([gaVulkan])
-  of "vkgl":
-    gpuRendererRelays = proc (): GpuRelays = vulkanRendererRelays(W, H)
   of "metal":
     when defined(macosx) or defined(ios):
       metalBackendOffscreen()
       setGpuApis([gaMetal])
+  of "d3d11":
+    when defined(windows):
+      d3d11BackendOffscreen()
+      setGpuApis([gaD3D11])
+  of "d3d12":
+    when defined(windows):
+      d3d12BackendOffscreen()
+      setGpuApis([gaD3D12])
   else: discard
+  # (0.99.6: the CPU draws until a test asks for the GPU -- on Windows and macOS there is always a
+  # graphics device, and a backend off the screen needs no window to start on)
+  if directGpu: setGpuMode(gmCpu)
 
 var
   queue*: seq[Event]
