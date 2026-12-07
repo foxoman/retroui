@@ -235,6 +235,19 @@ type
       ## `swapGpu`, told the parts of the window that changed since the last
       ## frame (pixels, from the top left): the system copies only those.
       ## Optional.
+    gpuPixels*: proc (rects: openArray[Rect]; read: GpuPixelReader): bool {.nimcall.}
+      ## (0.99.7; optional) A driver whose screen takes its pixels from memory -- the Wayland
+      ## driver (its protocol its own: no window a GPU API's own window code knows), the screen
+      ## driver --: the GPU's frame read by `read` into its buffer, the parts `rects` that changed
+      ## (all of it, none given), then shown; false when it cannot now. Vulkan draws such a
+      ## window so.
+    gpuPixelsSize*: proc (): tuple[w, h: int] {.nimcall.}
+      ## (0.99.7; with `gpuPixels`) Its buffer's size now, device pixels ((0, 0): none yet).
+
+  GpuPixelReader* = proc (px: ptr UncheckedArray[uint32]; stride, w, h: int;
+                          rects: openArray[Rect]): seq[Rect] {.closure.}
+    ## (0.99.7) Reads the GPU's frame into `px` -- 0xAARRGGBB, `stride` pixels a row, `w` x `h` --,
+    ## the parts `rects` (all of it, none given); the parts it wrote.
 
   SurfaceRelays* = object
     ## The window's own pixels, for an app that draws every pixel itself:

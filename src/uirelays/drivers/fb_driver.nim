@@ -1143,6 +1143,15 @@ proc fbGpuShow(rects: openArray[Rect]): bool =
     tellDirty(r)
   true
 
+proc fbGpuPixels(rects: openArray[Rect]; read: GpuPixelReader): bool =
+  ## (0.99.7: the frame of a GPU API that draws off the screen -- Vulkan -- read into the app's
+  ## picture by `read`, the parts that changed, and copied to the screen)
+  if away or pb.px == nil: return true            # (another console has the screen: not shown)
+  for r in read(pb.px, pb.stride, scrW, scrH, rects):
+    copyOut(r)
+    tellDirty(r)
+  true
+
 proc initFbDriver*() =
   ftTarget = proc (): ptr PixBuf = addr pb
   gpuRelays = GpuRelays(
@@ -1154,7 +1163,9 @@ proc initFbDriver*() =
     gpuIsEs: proc (): bool = true,
     gpuGeneration: proc (): int = 0,
     gpuReady: proc (): bool = not away and gpuReadReady(scrW, scrH),
-    gpuBufferAge: gpuReadAge)
+    gpuBufferAge: gpuReadAge,
+    gpuPixels: fbGpuPixels,
+    gpuPixelsSize: proc (): tuple[w, h: int] = (if away or pb.px == nil: (0, 0) else: (scrW, scrH)))
   windowRelays = WindowRelays(
     createWindow: fbCreateWindow, getWindowLayout: layoutNow, refresh: fbRefresh,
     saveState: proc () = discard, restoreState: proc () = pb.noClip(),
