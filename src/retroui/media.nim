@@ -634,7 +634,9 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   ## over it -- what the app draws after `videoView` (its own buttons, Skip Intro, a card, the
   ## subtitles) is drawn on the picture, and a menu or a dialog over it leaves it playing; a
   ## press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
-  ## and what is drawn after it is on it anyway.
+  ## and what is drawn after it is on it anyway. (0.99.9: `under` goes in 1.0, every view then as
+  ## with `under = true` -- since 0.99.3 a view is laid under the app's picture either way, an app
+  ## drawing nothing over it sees no change.)
   ##
   ## `headers` (0.99.4): a web address asked with them -- User-Agent, Referer, a token -- where
   ## the system's player takes them (Android's, AVFoundation's). Its sounds and subtitles:

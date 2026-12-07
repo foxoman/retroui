@@ -753,13 +753,29 @@ stripped, a copy with its functions' names kept beside the APK (`APP-symbols/`),
 carries a small table of those names (0.99.4): its "stopped" screen names a crash's frames by
 itself. `--no-crash-names` leaves the table out (a few hundred KB less).
 
+`--small` (0.99.9) builds for size, not speed: Nim's `--opt:size`, each function in a section of
+its own and the unused ones left out at the link, the same ones folded into one, no table of
+names. `--size-report` says after the build what takes the room: the APK's files by what each
+takes in it, and the library's largest functions (from the copy with their names beside the APK).
+
+A kit cloned from git: `retroapk` puts its own packages (`packages/*/src`: retro_exoplayer,
+retro_gauges) on the path itself (0.99.9) -- no `--nim:--path:` for them.
+
 `--game-loop` (0.99.4) makes the APK a Game Loop test for Firebase Test Lab: Test Lab starts it
 with a scenario's number (`RETRO_TEST_LOOP` in the app; scenario 2 draws with Vulkan) and a file
 for its results (`RETRO_TEST_LOOP_FD`) -- `tests/android/devicecheck.nim` writes its PASS, FAIL
 and INFO lines there.
 
 A folder given with `--java:` may hold native libraries alone (`lib/<abi>/*.so`, 0.99.4): the
-`libffmpegJNI.so` of `retro_exoplayer`'s FFmpeg sound decoders, say.
+`libffmpegJNI.so` of `retro_exoplayer`'s FFmpeg sound decoders, say. A folder of `.java` files and
+no `classes.dex` (0.99.9) is compiled by retroapk itself -- javac against the newest platform's
+`android.jar` (`$ANDROID_HOME`, or `$RETRO_ANDROID_JAR`), then d8 (`$RETRO_D8`) or dx; its
+`stubs/` built against, not put in the APK.
+
+`retroui/notifyat` (0.99.9) brings Java of the kit's own: its receiver (`src/retroui/android/alarm`:
+`RetroAlarm.java`, its `classes.dex` and `manifest.txt`) goes in the APK of an app that imports
+the module, with `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` and `POST_NOTIFICATIONS`; after a
+change to its Java, `sh src/retroui/android/alarm/build-dex.sh` makes its dex again.
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
 `retroapk --help` lists every option.

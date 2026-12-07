@@ -32,7 +32,7 @@
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import std/[xmltree, xmlparser, strtabs]
-import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize]
+import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize, apkinfo]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
@@ -79,7 +79,10 @@ Options:
   --storage          the app works with all the user's files (a file
                      manager): asks for "All files access"
   --java:DIR         the app's own Java: DIR/classes.dex (compiled ahead:
-                     javac, then d8 or dx) goes in as classes2.dex, the
+                     javac, then d8 or dx -- or, 0.99.9, when there is none,
+                     DIR's .java compiled here: javac, the SDK's android.jar,
+                     d8 or dx; DIR/stubs/ built against, not put in the APK)
+                     goes in as classes2.dex, the
                      entries of DIR/manifest.txt into the manifest (a
                      service, a receiver; the file says how to write them),
                      and DIR/lib/<abi>/*.so beside the app's library (what
@@ -160,6 +163,13 @@ Options:
                      APK carries a small table of those names -- its
                      "stopped" screen names a crash's frames by itself)
   --no-crash-names   no such table in the APK (a few hundred KB less)
+  --small            (0.99.9) built for size, not speed: Nim's --opt:size, each
+                     function in a section of its own and the unused ones left
+                     out at the link, the same ones folded into one, no table
+                     of the functions' names (--no-crash-names)
+  --size-report      (0.99.9) after the build, what takes the room: the APK's
+                     files, the library's largest functions (from the copy
+                     with their names kept beside it)
   --cc:PATH          C compiler for Android (default: found, see below)
   --toolchain:T      auto (default), ndk, clang (clang + lld, no NDK) or zig
                      (zig cc, no NDK); also $RETRO_ANDROID_TOOLCHAIN
@@ -1759,6 +1769,51 @@ proc d8Command(): seq[string] =
   let d8 = sdkTool("RETRO_D8", ["d8"], "build-tools")
   if d8.len > 0: @[d8] else: @[]
 
+proc javaToDex(dir, work: string; minSdk: int): string =
+  ## (0.99.9: a --java folder of .java files and no classes.dex: compiled here -- javac against
+  ## the SDK's android.jar, then d8, or dx -- into the work folder; the classes.dex made)
+  var sources: seq[string]
+  for f in walkDirRec(dir):
+    if f.endsWith(".java") and "/stubs/" notin f.replace('\\', '/'): sources.add f
+  if sources.len == 0: return ""
+  let jar = androidJar()
+  if jar.len == 0:
+    die "--java:" & dir & " has .java files and no classes.dex: compiling them needs a platform's " &
+        "android.jar ($ANDROID_HOME/platforms/android-NN; or $RETRO_ANDROID_JAR)"
+  let javac = findExe("javac")
+  if javac.len == 0: die "--java:" & dir & " has .java files: compiling them needs javac (a JDK)"
+  let outDir = work / "java-" & dir.extractFilename.replace(" ", "_")
+  removeDir(outDir)
+  createDir(outDir / "classes")
+  var cp = jar
+  if dirExists(dir / "stubs"):
+    # (classes of newer Androids its Java is built against, not put in the APK: tools/android's way)
+    var stubs: seq[string]
+    for f in walkDirRec(dir / "stubs"):
+      if f.endsWith(".java"): stubs.add f
+    createDir(outDir / "stubs")
+    run(quoteShellCommand(@[javac, "-source", "8", "-target", "8", "-nowarn", "-bootclasspath", jar,
+                            "-d", outDir / "stubs"] & stubs), "javac (" & dir & "'s stubs)")
+    cp = outDir / "stubs"
+  run(quoteShellCommand(@[javac, "-source", "8", "-target", "8", "-nowarn", "-bootclasspath", jar,
+                          "-classpath", cp, "-d", outDir / "classes"] & sources), "javac (" & dir & ")")
+  var classes: seq[string]
+  for f in walkDirRec(outDir / "classes"):
+    if f.endsWith(".class"): classes.add f
+  let d8 = d8Command()
+  if d8.len > 0:
+    run(quoteShellCommand(d8 & @["--release", "--min-api", $minSdk, "--lib", jar, "--output", outDir] & classes),
+        "d8 (" & dir & ")")
+  else:
+    let dx = if findExe("dx").len > 0: findExe("dx") else: findExe("dalvik-exchange")
+    if dx.len == 0:
+      die "--java:" & dir & " has .java files: making them dex needs d8 (the Android SDK's build-tools; " &
+          "or $RETRO_D8) or dx"
+    run(quoteShellCommand([dx, "--dex", "--min-sdk-version=" & $minSdk, "--output=" & outDir / "classes.dex",
+                           outDir / "classes"]), "dx (" & dir & ")")
+  result = outDir / "classes.dex"
+  if not fileExists(result): die "--java:" & dir & ": no classes.dex was made"
+
 proc withoutTools(n: XmlNode): XmlNode =
   ## (an element of a library's manifest as the app's takes it: the manifest merger's tools:
   ## attributes left out, an element it says to remove dropped)
@@ -2254,6 +2309,7 @@ proc main() =
     mavenIds: seq[string]   ## (--maven: group:artifact:version, 0.99.1)
     mavenMirror = ""        ## (--maven-mirror: the folder they are fetched into, 0.99.4)
     crashNames = true       ## (--no-crash-names: no table of the functions' names in it, 0.99.4)
+    small, sizeReport = false   ## (--small, --size-report: 0.99.9)
     placeholders: seq[(string, string)]   ## (--placeholder:key=value: a library manifest's ${key})
     shrink = false          ## (--shrink: the libraries' classes through R8)
     keepRules: seq[string]  ## (--keep-rules:FILE)
@@ -2322,6 +2378,8 @@ proc main() =
       of "mavenmirror": mavenMirror = val
       of "offline": mavenOffline = true
       of "nocrashnames": crashNames = false
+      of "small": small = true
+      of "sizereport": sizeReport = true
       of "shrink": shrink = true
       of "keeprules": keepRules.add val
       of "placeholder":
@@ -2379,6 +2437,12 @@ proc main() =
     id = "org.retro." & (if clean.len > 0 and clean[0] in {'a'..'z'}: clean
                            else: "app" & clean)
   applyVariant(variant, javaDirs, version, nimFlags)
+  if small:
+    # (0.99.9: for size -- the C at -Os, the functions the program never calls left out and the
+    # ones the same folded into one by the linker)
+    nimFlags.add ["--opt:size", "--passC:-ffunction-sections", "--passC:-fdata-sections",
+                  "--passL:-Wl,--gc-sections", "--passL:-Wl,--icf=all"]
+    crashNames = false
   if outPath.len == 0:
     outPath = src.changeFileExt("") & (if variant.len > 0: "-" & variant else: "") & (if aab: ".aab" else: ".apk")
   if aab and install:
@@ -2446,6 +2510,10 @@ proc main() =
     # with it the app's memory would only grow -- see retroui/memwatch)
     if not nimFlags.anyIt("retroNimAlloc" in it): args.add "-d:useMalloc"
     if debuggable: args.add ["--stackTrace:on", "--lineTrace:on"]
+    # (0.99.9: the kit's own packages -- packages/*/src beside a kit cloned from git -- found as an
+    # app imports them, as nimble's installed ones are)
+    for d in walkDirs(currentSourcePath().parentDir.parentDir / "packages" / "*" / "src"):
+      args.add "--path:" & d
     args.add nimFlags
     args.add src
     let cache = work / "nimcache-" & abi.name & "-" & tc.kind
@@ -2755,7 +2823,10 @@ proc main() =
   var dexFrom: seq[string]                  ## (where each came from: a folder, the libraries)
   for d in javaDirs:
     if not dirExists(d): die "--java:" & d & " is not a folder"
-    let dexPath = d / "classes.dex"
+    var dexPath = d / "classes.dex"
+    if not fileExists(dexPath):
+      let made = javaToDex(d, work, minSdk)      # (0.99.9: its .java compiled here)
+      if made.len > 0: dexPath = made
     if fileExists(dexPath):
       let dex = readFile(dexPath)
       if not dex.startsWith("dex\n"): die dexPath & " is not a dex file"
@@ -2904,6 +2975,12 @@ proc main() =
   echo "Built ", outPath, " (", getFileSize(outPath) div 1024, " KB, ", id, ")"
   if symbolsKept.len > 0:
     echo "  its functions' names: ", symbolsKept, " (retrokit symbolize report.txt ", symbolsKept, ")"
+  if sizeReport:
+    var libsKept: seq[string]
+    for an in abiList:
+      let f = symbolsKept / an.strip / "libmain.so"
+      libsKept.add(if symbolsKept.len > 0 and fileExists(f): f else: work / "lib" / an.strip / "libmain.so")
+    echo apkSizeReport(outPath, libsKept)
   if clean:
     try: removeDir(work) except OSError: discard
 

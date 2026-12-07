@@ -202,6 +202,42 @@ for (tag, action) in notificationActions():
   if tag == "dl" and action == "Cancel": dl.remove(id)
 ```
 
+## A notification at a time (0.99.9)
+
+```nim
+import std/times, retroui, retroui/notifyat
+
+notifyAt((now() + 25.minutes).toTime, "Tea", "It has steeped.", tag = "tea")
+notifyAt(dateTime(2026, mDec, 8, 6, 30, 0, zone = local()).toTime, "Wake up", "",
+         tag = "alarm-1", repeatDays = {dMon .. dFri})        # (at 06:30 on the clock each weekday)
+cancelNotifyAt("alarm-1")
+if not exactAllowed(): askExactAllowed()                     # (Android 12 and on: on time)
+```
+
+Android: the system's alarm clock posts it -- the phone asleep, the app closed or gone from
+memory --, set again when the phone starts, the app is updated or the clock or the zone changes;
+`retroapk` puts the kit's receiver (`src/retroui/android/alarm`) in the APK of an app that
+imports `retroui/notifyat`, with the permissions it asks for. Until its user allows alarms on time
+(`exactAllowed`), Android may bring it a few minutes late; an alarm clock app adds
+`uses-permission android:name=android.permission.USE_EXACT_ALARM` with `--manifest`. Elsewhere it
+comes while the app runs, kept in the app's folder: one whose time passed while the app was closed
+comes as it starts.
+
+## The time in another zone (0.99.9)
+
+```nim
+import std/times, retroui/timezones
+
+label zoneTime("Asia/Muscat").format("HH:mm")               # (a DateTime there now)
+let behind = utcOffsetAt("America/New_York") div 3600        # (-5, or -4 in its summer)
+let tokyo = dateTime(2026, mDec, 8, 9, 0, 0, zone = zone("Asia/Tokyo"))
+for name in zoneNames(): discard                             # ("Africa/Abidjan" ... a picker's)
+```
+
+The system's own zone data: its folder of zone files (Linux, the BSDs, macOS), Android's one file
+of all of them; `zoneDirs` adds a folder of tzdata's files of the app's own (Windows has none the
+kit reads).
+
 ## A widget on the home screen
 
 An Android app made with `retroapk --widget` has a widget the user puts
@@ -295,6 +331,10 @@ requestAttention()      # the taskbar flashes, the Dock bounces, the tab blinks
 ```
 
 ## The device
+
+(0.99.9) The app's own lines in This Device and Copy Info -- its player's decoders, a stream's
+format: `moreDeviceFacts = proc (): seq[(string, string)] = @[("Player", "ExoPlayer 1.11.1")]`;
+`deviceFacts(extra = [...])` for a report of the app's own.
 
 ```nim
 let d = deviceInfo()

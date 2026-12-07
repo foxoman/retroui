@@ -205,6 +205,14 @@ proc cachedPath*(url: string; maxAgeSec = 7 * 24 * 3600): string =
       return (if age <= maxAgeSec: p else: "")
   ""
 
+proc assetCacheBytes*(): int64 =
+  ## (0.99.9) The bytes the cache's files take now (a settings page's "Cached pictures: 84 MB");
+  ## `trimAssetCache(0)` empties it, `cachedPath` names the file of an address.
+  try:
+    for kind, p in walkDir(cacheDir()):
+      if kind == pcFile: result += (try: getFileSize(p) except OSError: 0'i64)
+  except OSError: discard
+
 proc trimAssetCache*(maxBytes: int64) =
   ## Deletes the least recently downloaded files of the cache until it holds
   ## no more than `maxBytes`.

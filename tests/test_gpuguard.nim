@@ -52,6 +52,15 @@ proc restart(guardText: string) =
   invalidate()
   run(3)
 
+# (0.99.9: gone to the background after its first frames -- closed at once, an update replacing
+# it -- with no 3 seconds yet: its start held)
+setGpuApis([gaGl])
+invalidate()
+run(3)
+check fileExists(guard) and "starting OpenGL" in readFile(guard), "started again: the guard there"
+dropDrawingCaches()                  # (as the app goes to the background)
+check not fileExists(guard), "gone to the background after its first frame: not a start that failed"
+
 restart("starting OpenGL\n")
 check drawnWithGpu(), "it stopped the app once as it started: tried again, it draws"
 check "failed OpenGL 1" in readFile(guard), "...the stop counted (" & readFile(guard).strip & ")"

@@ -136,6 +136,28 @@ block modalSheets:
   tap(nodeAt("Done", {arButton}))
   run(2)
   check not open and answers[^1] == shDone, "Done: closed, what is in it taken"
+  # (0.99.9: a bare window -- Pad 0 for its content -- leaves the sheet's own room inside it)
+  var field: Rect
+  view = proc () =
+    label "Calendar"
+    discard modalSheet(open, "New Event"):
+      edit(name, hint = "Title")
+      field = ui.lastRect
+  open = true
+  run(20)
+  let usual = field
+  setBareWindow(true)
+  run(20)
+  check field.x == usual.x and field.x >= dp(8), "a bare window: the sheet's field still inside its edge (" &
+        $field.x & ", as " & $usual.x & ")"
+  setBareWindow(false)
+  open = false
+  run(10)
+  view = proc () =
+    label "Calendar"
+    let a = modalSheet(open, "New Event"):
+      edit(name, hint = "Title")
+    if a != shNone: answers.add a
   wide = true
   open = true
   run(20)

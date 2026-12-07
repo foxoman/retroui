@@ -132,7 +132,8 @@ proc glueView*(key: string; r: Rect; under = false) =
   ## layout), hidden when it is not drawn or a menu is over it. Android and a page; elsewhere a
   ## package draws its pictures itself (`drawBitmap`).
   ##
-  ## `under` (0.99, Android): the view goes under the app's drawing instead -- what the app draws
+  ## `under` (0.99, Android; goes in 1.0, every view then as with it -- 0.99.9): the view goes
+  ## under the app's drawing instead -- what the app draws
   ## after it (a player's controls, subtitles, a card) is drawn on it, a menu or a dialog over
   ## it leaves it shown, and a press no control takes there goes to the view (`underView`). A
   ## surface view of the package's own keeps its default order (not `setZOrderMediaOverlay`).

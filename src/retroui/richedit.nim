@@ -42,7 +42,7 @@
 import std/[strutils, hashes, tables, math, sequtils]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/input
-import core, widgets, business, pixelicons, nerdicons, spell
+import core, widgets, pixelicons, nerdicons, spell
 from extras import toast
 from typeset import bidiInfo, visualOrderOf, plainLetters, joinsAt
 

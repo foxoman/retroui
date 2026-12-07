@@ -104,6 +104,69 @@ a number above 0 is that many design pixels, `0` the control's own width,
 its own width; more controls than widths start the widths again on a new
 line.
 
+### Three short recipes (0.99.9)
+
+**An animated control of your own** -- a place from the layout, a press held past it, its value
+eased, drawn with the kit's shapes (a `disc`, a `ring` and an `arc` are the GPU shader's: one that
+grows each frame costs what one that stays does), frames asked only while it moves:
+
+```nim
+import std/math, retroui
+var level, grab = 0.4
+app "Dial", 360, 420:
+  centered:
+    let r = place(220, 220)
+    let h = interact(idOf("dial"), r)
+    if not h.dragging: grab = level                 # (where the next press starts from)
+    else: level = clamp(grab + float(h.startY - h.y) / 200, 0.0, 1.0)   # (held, the pointer anywhere)
+    let shown = animated(level, 180)                # (eases to it; wakes the frames itself)
+    let (cx, cy) = (float(r.x + r.w div 2), float(r.y + r.h div 2))
+    ring(cx, cy, 100, 14, mixColor(ui.theme.window, ui.theme.text, 0.15))
+    arc(cx, cy, 100, -PI / 2, -PI / 2 + 2 * PI * shown, 14, accentColor())
+    text(int(cx), int(cy) - FontH div 2, $int(shown * 100) & "%", ui.theme.text, align = alCenter)
+```
+
+**A sheet of your own** -- placed and moved as the kit's bottom sheet, its face the look's, what is
+behind dimmed by how far it is open; Back and a press outside close it:
+
+```nim
+import retroui, retroui/mobile
+var open = false
+app "Sheet", 400, 700:
+  if button("Show"): open = true
+  let (r, t) = sheetCard(open, 260)
+  if t > 0:
+    pushLayer(LayerDialog)
+    fill(rect(0, 0, ui.w, ui.h), withAlpha(color(0, 0, 0), int(90 * t)))
+    sheetFace(r)
+    pushFrame(inset(r, dp(16)))
+    label "A sheet of my own"
+    if button("Done") or backPressed(): open = false
+    discard popFrame()
+    popLayer()
+```
+
+**A phone, an upright tablet, a tablet on its side** -- one layout, chosen by the room there is:
+
+```nim
+import retroui
+var notes = @["Milk", "Bread"]
+var chosen = 0
+
+app "Notes", 900, 600:
+  case sizeClass()                                  # (compact under 600 dp, medium, expanded)
+  of scCompact: listbox(notes, chosen)              # (a phone: one page at a time)
+  of scMedium, scExpanded:
+    if upright():
+      column(maxW = 560): listbox(notes, chosen)    # (an upright tablet: a readable column)
+    else:
+      row([320, -1]):                               # (on its side, a desktop: side by side)
+        col: listbox(notes, chosen)
+        col: label notes[chosen]
+  let kb = keyboardRect()                           # (the keyboard up: a bar of yours above kb.y)
+  if kb.h > 0: label "Typing"
+```
+
 ## 4. Immediate mode: the rules that prevent most mistakes
 
 - Controls are proc calls made **every frame**; there are no widget
@@ -358,7 +421,10 @@ app "Staff", 520, 420:
   list's pictures only then); `resized(r)`: laid out at another size.
 - From the command line, any app: `RETRO_SCRIPT="click:Add;type:Milk;key:enter"
   RETRO_SNAPSHOT=out.png ./app` (steps, then its picture, the app ended; 1 when
-  a step fails); `RETRO_PLAY=...` plays them in the window (a demo film).
+  a step fails); `RETRO_PLAY=...` plays them in the window (a demo film). Steps
+  also `click:@X,Y`, `drag:NAME>@X,Y`, `wait:SECONDS` (as they pass),
+  `scroll:SECONDS[:NAME]` (a finger's swipes), `report:FILE` (the frame report):
+  a self test on a phone in one line (0.99.9).
 - `retroui/flows`: steps that wait, one after another --
   `discard flow("close"): (case ask("Save?", ["&Yes", "&No", "Cancel"]) of 1:
   save(); waitUntil(not saving) ...; return ends it)`; `pickFile`,
@@ -716,6 +782,11 @@ nearness), `screenOn`, `screenLocked`, `powerSaving`. `import retroui/shell`:
 Contacts' -- nothing asked). `share(text, url, files)` reaches Windows' share sheet too. Never
 ask for a permission at start: ask when the user wants the feature.
 
+**A time, a zone** (0.99.9): `notifyAt(time, title, body, tag = "alarm", repeatDays = {dMon ..
+dFri})`, `cancelNotifyAt("alarm")` (`retroui/notifyat`: Android's alarm clock posts it with the app
+closed; elsewhere while it runs); `zoneTime("Asia/Muscat")`, `utcOffsetAt(zone, t)`,
+`zoneNames()` (`retroui/timezones`).
+
 **The system's other parts** (`retroui/system`, docs/system.md): `metered()`,
 `systemWoke()` (true the frame after the computer slept), `systemPrefs()`
 (less movement, high contrast, the text's size: the kit follows them),
@@ -983,7 +1054,9 @@ app "Game", 960, 540:
   elCard | elFloat)` its shadows in layers, drawn before it; `pressShape(r, pressed)` the rect it
   is drawn in (96% while pressed), `pressLight(r, radius, onLight)` after its face; `pillRadius()`
   a chosen row's corners inside a rounded box; `drawTabular(x, y, s, c)` a number that changes as
-  it is looked at; `pictureEdge(r)` over a picture you draw; `rimLight(r, radius)` a card's edge
+  it is looked at (`align = alRight`; `text(x, y, s, c, align = alCenter)` too, 0.99.9); `arc(cx,
+  cy, r, a0, a1, width, c)`, `discs(points, r, c)`, `faded(alpha): ...` (a part seen through as one
+  layer) -- `disc` and `ring` are the GPU shader's, free to resize each frame; `pictureEdge(r)` over a picture you draw; `rimLight(r, radius)` a card's edge
   lit where the pointer is near (a soft glow kept inside its rounded shape, the rim lit there,
   fading; nothing with less movement). A button that is an icon alone gets its tip
   (`toolButton(nfSave, "Save")`) -- the kit names its own glyphs, and a debug build writes the
@@ -1205,7 +1278,8 @@ app "Game", 960, 540:
   `org.retro.RetroMedia.surface(key)`), `drawPlayerVideo(key, avPlayer, r)` (macOS, iOS).
   `notify(..., actions = ["Pause", "Cancel"], inPlace = true)` (Android: the app left where it
   is). `retroapk --maven-mirror:DIR --maven:...` once, then `--maven-repo:DIR --offline`;
-  `--game-loop` (Firebase Test Lab); `--no-crash-names`. The code's way to `RETRO_` settings:
+  `--game-loop` (Firebase Test Lab); `--no-crash-names`; `--small` (for size), `--size-report`
+  (what takes the room, 0.99.9). The code's way to `RETRO_` settings:
   `setTouchScreen`, `showStats`, `setPhoneCaption`, `forceAccessTree`, `pretendSystemDark`,
   `spellCheckOff`, `secretsFolder`.
 - 0.99.5: the GPU draws with each system's own API -- Vulkan on Android and X11, Metal on macOS
@@ -1230,7 +1304,10 @@ app "Game", 960, 540:
   `pageMoving()` says which); never in the middle of a drag. A phone's report: `startFrameReport()`,
   `profPage = "Player"` as pages change, `frameReportText()` (frames by their own work, at rest /
   finger down / gliding, the slowest with their spans); `deviceFacts()` (system, model, what draws,
-  the GPU's APIs in order) -- the About box shows them already. retro_exoplayer 0.3:
+  the GPU's APIs in order) -- the About box shows them already; the app's own lines in both:
+  `moreDeviceFacts`, `frameReportNotes` (0.99.9). A long list put in order and searchable on a
+  worker: `let j = indexListAsync(names, groups, texts)`, then `ix = j.take` once `j.done`,
+  `findIn(ix, query)` (`retroui/lists`). retro_exoplayer 0.3:
   `streamView(..., timeoutMs = 15000)`, `StreamEvent.waiting` (`swConnecting`, `swHeader`,
   `swKeyFrame`) and `waitedMs` while nothing shows, `unplayable` and `ffmpeg` for a silent film;
   `-d:exoplayerShared` with the app's own Media3 (`--maven`). Pictures: `picturesPerFrame`,

@@ -42,9 +42,15 @@ EOF
   export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)")
   echo "== $scale x, $mode"
   gpu=cpu; [ "$mode" = gpu ] && gpu=1
-  RETRO_GPU=$gpu WLCHECK_GPU=$mode VINPUT="$OUT/vinput" WLCHECK_SAVE="$OUT" timeout 60 "$OUT/wlcheck"
+  # (0.99.9: the driver's events kept, and shown when a run fails -- CI's lost click, not seen here)
+  RETRO_WAYLAND_DEBUG=2 RETRO_GPU=$gpu WLCHECK_GPU=$mode VINPUT="$OUT/vinput" WLCHECK_SAVE="$OUT" \
+    timeout 60 "$OUT/wlcheck" 2> "$OUT/events-$scale-$mode.log"
   code=$?
-  [ $code -ne 0 ] && failed=$((failed + 1))
+  if [ $code -ne 0 ]; then
+    failed=$((failed + 1))
+    echo "-- its events (the driver's) and what it said:"
+    grep -v "MouseMoveEvent" "$OUT/events-$scale-$mode.log" | head -60
+  fi
   kill $sway 2> /dev/null
   wait $sway 2> /dev/null
 done

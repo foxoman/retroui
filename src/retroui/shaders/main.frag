@@ -1,5 +1,5 @@
 #version 450
-// The frame's rectangles: a colour, a mask, the colour atlas, a picture, the 3.1 patterns.
+// The frame's rectangles: a colour, a mask, the colour atlas, a picture, the 3.1 patterns, a disc.
 // Colours in 16-bit floats where the GPU has them, the places it reads in 32 (0.99.4).
 precision mediump float;
 layout(set = 0, binding = 0) uniform texture2D uMask;
@@ -37,9 +37,17 @@ void main() {
     float s = floor(vUv.x) + floor(vUv.y) + vMode.y;
     float t = s - 8.0 * floor(s / 8.0);
     fragColor = t < 4.0 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0, 1.0, 1.0, 1.0);
-  } else {
+  } else if (m < 6.5) {
     float s = floor(vUv.x) + floor(vUv.y);
     if (s - 2.0 * floor(s / 2.0) > 0.5) discard;
     fragColor = vCol;
+  } else {
+    // (0.99.9: a disc or a ring -- vUv the place from its middle, device pixels; its radius in
+    // sixteenths of one, its hole's a 255th of it -- as the CPU's `circleMaskInto`)
+    highp float r = (vMode.z * 256.0 + vMode.w) / 16.0;
+    highp float d = length(vUv);
+    float a = clamp(r - d + 0.5, 0.0, 1.0);
+    if (vMode.y > 0.5) a *= clamp(d - r * vMode.y / 255.0 + 0.5, 0.0, 1.0);
+    fragColor = vec4(vCol.rgb, vCol.a * a);
   }
 }

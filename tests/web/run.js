@@ -14,7 +14,10 @@ const { chromium } = require("playwright");
   const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream",
                                                  "--use-fake-ui-for-media-stream"].concat(webgpu ?
     ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader",
-     "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist"] : []) });
+     "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist",
+     // (0.99.9: OpenGL on SwiftShader too -- CI's Chromium restarted its GPU process once, and
+     // the WebGPU asked for before it was lost)
+     "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : []) });
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: scale,
     acceptDownloads: true, permissions: ["geolocation", "notifications", "camera", "microphone"],
     geolocation: { latitude: 23.588, longitude: 58.3829, accuracy: 20 } });

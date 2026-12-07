@@ -209,6 +209,12 @@ proc value*[T](j: Job[T]): lent T =
   ## What the work returned (the type's empty value until it is done).
   j.value
 
+proc take*[T](j: Job[T]): T =
+  ## (0.99.9) What the work returned, taken whole -- moved, not copied: a list of 86 000 records
+  ## handed over in one move --; the job keeps the type's empty value after. Ask it once it is
+  ## `done`.
+  if j != nil and j.state == jsDone: result = move(j.value)
+
 proc progress*[T](j: Job[T]): float =
   ## How far it is, 0.0 to 1.0, as the work told it (1.0 once it is done).
   if j == nil: 0.0

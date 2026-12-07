@@ -3,9 +3,11 @@
 ## window kept in memory written once they are done and the app ended; a step that fails says
 ## which and ends the app with 1; a script that is not one, with 2. This program is the app
 ## too: started with the variables, it is the app; without, it starts itself with them.
+## (0.99.9: a drag step; `wait:SECONDS` the seconds as they pass; no steps: the first frame shown,
+## not a black picture.)
 
-import std/[os, osproc, strutils, strtabs, streams]
-import retroui
+import std/[os, osproc, strutils, strtabs, streams, times]
+import retroui, retroui/[imaging, frameprof]
 
 if getEnv("RETRO_SCRIPT").len > 0 or getEnv("RETRO_SNAPSHOT").len > 0:
   # ---- the app the script drives ----
@@ -13,7 +15,16 @@ if getEnv("RETRO_SCRIPT").len > 0 or getEnv("RETRO_SNAPSHOT").len > 0:
   var count = 0
   var saved = false
   var taps = 0
+  var dragged = (0, 0)
+  let t0 = epochTime()
+  frameReportNotes = proc (): string = "notes from the app"
+  profPage = "Script"
   app "Script Test", 360, 240:
+    # (a stroke on a canvas: where the button was let go)
+    if ui.released and ui.my > 150 and ui.mx < 290: dragged = (ui.mx, ui.my)
+    if dragged != (0, 0): label("Dragged to " & $dragged[0] & "," & $dragged[1])
+    # (what comes only as the seconds pass -- a thread's answer, the network's)
+    if epochTime() - t0 > 0.6: label("Late")
     # (a place with no name -- a canvas's: a click at a point lands there)
     if ui.pressed and rect(300, 200, 50, 30).contains(point(ui.mx, ui.my)): inc taps
     if taps > 0: label("Tapped " & $taps)
@@ -24,6 +35,8 @@ if getEnv("RETRO_SCRIPT").len > 0 or getEnv("RETRO_SNAPSHOT").len > 0:
     label("Added " & $count)
     if CtrlPressed in ui.mods and keyHit(KeyS): saved = true
     if saved: label("Saved " & name)
+    # (a button named as the window is: clicked, not the window -- 0.99.9)
+    if button("Script Test", w = dp(80)): inc count, 10
   quit 0
 
 let me = getAppFilename()
@@ -52,9 +65,41 @@ block aClickAtAPoint:
   let r = runWith("click:@320,210;wait:Tapped 1;click:@10,10;click:@320,215;wait:Tapped 2", dir / "point.png")
   doAssert r.code == 0, r.output
 
+block theControlBeforeTheWindow:
+  let r = runWith("click:Script Test;wait:Added 10", dir / "title.png")
+  doAssert r.code == 0, r.output
+
 block aPictureOnly:
   let r = runWith("", dir / "first.png")
   doAssert r.code == 0 and fileExists(dir / "first.png"), r.output
+  let b = decodePng(readFile(dir / "first.png"))
+  var colors = 0
+  var seen: seq[uint32]
+  for p in b.px:
+    if p notin seen:
+      seen.add p
+      inc colors
+      if colors > 8: break
+  doAssert colors > 8, "no steps: the first frame shown, not a black picture (" & $colors & " colors)"
+
+block aDrag:
+  let r = runWith("drag:@40,170>@200,190;wait:Dragged to 200,190", dir / "drag.png")
+  doAssert r.code == 0, r.output
+
+block aSelfTest:
+  # (0.99.9: swipes for a second, then the frame report written with the app's notes)
+  let t = epochTime()
+  let r = runWith("scroll:1;report:" & dir / "self.txt", dir / "self.png")
+  doAssert r.code == 0, r.output
+  doAssert epochTime() - t >= 1.0, "scroll:1 swiped for a second"
+  let rep = readFile(dir / "self.txt")
+  doAssert rep.startsWith("notes from the app\n") and "page Script" in rep and "finger down:" in rep, rep
+
+block secondsAsTheyPass:
+  let t = epochTime()
+  let r = runWith("wait:0.8;wait:Late", dir / "late.png")
+  doAssert r.code == 0, r.output
+  doAssert epochTime() - t >= 0.8, "wait:0.8 waited " & $(epochTime() - t) & " s"
 
 block aStepThatFails:
   let r = runWith("click:Add;click:Nothing Here;click:Add", dir / "no.png")

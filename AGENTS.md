@@ -537,6 +537,19 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `cocoa_backend.m`, `uikit_backend.m`, `tools/android/RetroAccess.java`.
   A new control adds itself (`accessNode` after its `interact`; parts --
   items, tabs -- with `accessSubId`) and takes a press from `accessPress`.
+- The kit's own glue (0.99.9): Java one module needs, in the APK of the apps that import it alone
+  -- `src/retroui/android/alarm` (`retroui/notifyat`'s receiver: `RetroAlarm.java`, its
+  `classes.dex`, `manifest.txt`), marked by `retroGlue(android = ...)` in the module as a package's
+  is. Its dex is made by its own `build-dex.sh` (javac, an android.jar of API 26 or newer, d8 or
+  dx) and committed; the package's install list (`installExt` in retroui.nimble) takes .dex,
+  .java and .sh files, so an installed kit carries it too; tests/test_glue.nim reads it
+  (no class of it in the kit's dex).
+- Discs and rings (0.99.9) are drawn exactly -- each pixel's cover from its distance to the middle
+  -- on the CPU (`circleMaskInto`) and by the GPU's shader (`ModeDisc` in main.frag) from the same
+  numbers (the radius in sixteenths of a device pixel, the hole's a 255th of it: `circleOf`): a
+  change to one is a change to the other, the goldens made again (`RETRO_GOLDEN_WRITE=1`) and the
+  GPU's checked against them. `faded` is a mask whose cut keeps `uKeep` of what was drawn
+  (cut.frag; the CPU's `ckMaskCut` the same).
 - Input methods: `TextEditingEvent` (`composing`), `ui.composing`, drawn by
   `editAt`; X11 XIM callbacks, Windows IMM, macOS marked text, GTK 4
   preedit, Android `tools/android/RetroInput.java`.

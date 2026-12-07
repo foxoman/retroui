@@ -222,7 +222,7 @@ jobs:
           export RETRO_D3D_WARP=1
           failed=""
           for api in d3d12 d3d11; do
-            for t in test_golden test_gpuscroll test_gpubudget test_under test_canvasgpu test_gpubackends test_gpuwindow; do
+            for t in test_golden test_gpuscroll test_gpubudget test_fade test_under test_canvasgpu test_gpubackends test_gpuwindow; do
               echo "::group::$t on $api"
               RETRO_TEST_GPU_API=$api nim c -r --hints:off tests/$t.nim > d3d-$api-$t.log 2>&1 || failed="$failed $api/$t"
               cat d3d-$api-$t.log
@@ -306,7 +306,7 @@ jobs:
         run: |
           export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert
           failed=""
-          for t in test_golden test_gpuscroll test_gpubudget test_under test_canvasgpu test_gpubackends; do
+          for t in test_golden test_gpuscroll test_gpubudget test_fade test_under test_canvasgpu test_gpubackends; do
             echo "::group::$t on Metal"
             RETRO_TEST_GPU_API=metal nim c -r --hints:off tests/$t.nim || { echo "::error::$t failed on Metal"; failed="$failed $t"; }
             echo "::endgroup::"
@@ -389,6 +389,12 @@ jobs:
           data=$(xcrun simctl get_app_container booted org.retro.livecheck data)
           out="$data/Library/Application Support"
           for i in $(seq 1 120); do [ -f "$out/results.txt" ] && break; sleep 1; done
+          if [ ! -f "$out/results.txt" ]; then
+            # (0.99.9: no results -- what the app said, and its crash report if it crashed)
+            xcrun simctl spawn booted log show --last 3m --style compact \
+              --predicate 'process == "Livecheck"' 2>/dev/null | tail -80 || true
+            ls -t ~/Library/Logs/DiagnosticReports/Livecheck* 2>/dev/null | head -1 | xargs -I{} head -120 {} || true
+          fi
           xcrun simctl io booted screenshot live-screen.png || true
           mkdir -p live && cp "$out"/*.png "$out"/results.txt live/ 2>/dev/null || true
           mv live-screen.png live/ 2>/dev/null || true

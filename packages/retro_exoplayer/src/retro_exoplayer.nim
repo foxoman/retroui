@@ -59,6 +59,11 @@ type
     ffmpeg: bool
     opened: MonoTime                # (elsewhere: when it was opened, for its time out)
     shown: bool                     # (elsewhere: it has played)
+    shape: StreamShape              # (0.4: the shape sent, sent again when it changes)
+    cueSent: CueStyle               # (0.4: the subtitles' look sent)
+    bitrate, dropped: int           # (0.4: "stats")
+    sound: string
+    recorded: int64
   StreamTrack* = object
     ## A sound or subtitles of a stream (`StreamEvent.tracks`, `streamChoose`).
     audio*: bool                 ## a sound (else subtitles)
@@ -70,6 +75,11 @@ type
   StreamShape* = enum
     ## How the picture fills its place: whole (black round it), filling it (cut), stretched.
     ssFit, ssFill, ssStretch
+  CueStyle* = object
+    ## (0.4) How the subtitles' words look on the picture (`streamView(cueStyle)`).
+    size*: float                 ## times the kit's text size (0 or 1: the same)
+    ink*: Color                  ## the words' color
+    plate*: Color                ## the plate under them (its alpha: how much shows through)
   StreamWait* = enum
     ## (0.3) What a stream that shows nothing yet waits for: nothing (it shows, or it stopped),
     ## an answer from its server or its file, its header (the first bytes in, its tracks not read
@@ -90,9 +100,17 @@ type
     waitedMs*: int               ## (0.3) how long it has waited so (0 once it shows)
     unplayable*: seq[string]     ## (0.3) its sounds no decoder here plays ("audio/ac3"; Android)
     ffmpeg*: bool                ## (0.3) FFmpeg's sound decoders are in the APK (Android)
+    bitrate*: int                ## (0.4) bits a second it plays at: its picture's, else the
+                                 ## network's measure (Android; 0 not known)
+    droppedFrames*: int          ## (0.4) the frames the player could not show in time (Android)
+    soundFormat*: string         ## (0.4) the sound played: "AAC Stereo 48 kHz" (Android)
+    recordedBytes*: int64        ## (0.4) the bytes written by `streamRecord` so far (Android)
 
 var players: Table[string, Exo]
 var listening: bool
+
+const DefaultCues* = CueStyle(size: 1.0, ink: color(255, 255, 255), plate: color(0, 0, 0, 150))
+  ## (0.4) The subtitles' look as it was: the kit's size, white on a dark plate.
 
 proc clock(ms: int): string =
   let s = max(0, ms) div 1000
@@ -149,6 +167,13 @@ proc listen() =
       e.ffmpeg = f[0] == "1"
       e.unplayable = if f.len > 1 and f[1].len > 0: f[1].split(';') else: @[]
     of "cue": e.cue = (if p.len > 1: p[1] else: "").replace('\x01', '\n')
+    of "stats":
+      let f = (if p.len > 1: p[1] else: "").split('\t')
+      if f.len >= 4:
+        e.bitrate = (try: parseInt(f[0]) except ValueError: 0)
+        e.dropped = (try: parseInt(f[1]) except ValueError: 0)
+        e.sound = f[2]
+        e.recorded = (try: parseBiggestInt(f[3]) except ValueError: 0)
     of "tracks":
       e.tracks.setLen 0
       for t in (if p.len > 1: p[1] else: "").split(';'):
@@ -282,22 +307,25 @@ proc pictureRect(r: Rect; w, h: int; shape: StreamShape): Rect =
     let ph = r.w * h div w
     rect(r.x, r.y + (r.h - ph) div 2, r.w, ph)
 
-proc drawCue(r: Rect; cue: string) =
-  ## (the subtitles' words at the foot of the picture: white on a dark plate)
+proc drawCue*(r: Rect; cue: string; look = DefaultCues) =
+  ## The subtitles' words `cue` at the foot of the picture in `r`, as `streamView` draws them --
+  ## for the app's own picture (0.4: `look`, their size, color and plate).
   if cue.len == 0: return
+  let st = TextStyle(size: float32(if look.size > 0: look.size else: 1.0))
+  let lh = lineHeight(st)
   let lines = cue.splitLines
-  var y = r.y + r.h - dp(16) - lines.len * (FontH + dp(4))
+  var y = r.y + r.h - dp(16) - lines.len * (lh + dp(4))
   for l in lines:
-    let tw = textWidth(l)
+    let tw = textWidth(l, st)
     let x = r.x + (r.w - tw) div 2
-    fill(rect(x - dp(8), y - dp(2), tw + dp(16), FontH + dp(4)), color(0, 0, 0, 150))
-    text(x, y, l, color(255, 255, 255))
-    y += FontH + dp(4)
+    fill(rect(x - dp(8), y - dp(2), tw + dp(16), lh + dp(4)), look.plate)
+    text(x, y, l, look.ink, st)
+    y += lh + dp(4)
 
 proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(string, string)] = [];
                  autoplay = true; audioLanguage = ""; textLanguage = ""; light = false;
                  under = false; texture = false; shape = ssFit; cues = true;
-                 timeoutMs = 0): StreamEvent {.discardable.} =
+                 timeoutMs = 0; cueStyle = DefaultCues): StreamEvent {.discardable.} =
   ## A stream's (or a file's) picture alone in `r`, its sound with it -- the app draws its own keys
   ## on it or round it. `headers`: each request's (User-Agent, Referer, a token). `audioLanguage`,
   ## `textLanguage`: the sound's and the subtitles' languages asked for first ("ar"; "off": no
@@ -313,6 +341,14 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
   ## `timeoutMs` (0.3; 0 none): nothing shown that long after it was opened, the player stops and
   ## `error` says what it waited for -- `streamPlay` tries again; `waiting` says it meanwhile.
   ## The system's picture-in-picture: the kit's `setAutoPip`, `pictureInPicture`.
+  ##
+  ## 0.4: `cueStyle` the subtitles' look -- size, color, plate -- where they are drawn (the kit's,
+  ## and the player's own view's on Android); `shape` changed while it plays (`streamShape`);
+  ## `bitrate`, `droppedFrames`, `soundFormat` in what it says; `streamRecord` writes it to a file
+  ## as it plays. Beside a picture narrower than its place (`ssFit`) is black -- the player's own
+  ## view's box, over the app's drawing or under it, the kit's fill under a texture --: what the
+  ## app draws there after `streamView` is on it, under it or with a texture. `under` goes in
+  ## the kit's 1.0, as `videoView`'s.
   when not defined(android):
     pushFrame(rect(r.x, r.y, r.w, 0))
     let v = videoView(url, height = r.h, w = r.w, autoplay = autoplay, controls = false, key = key,
@@ -328,7 +364,7 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
       result.tracks.add StreamTrack(audio: t.audio, index: t.index, name: t.name, language: t.language,
                                     chosen: t.chosen)
     result.cue = videoCue(key)
-    if cues: drawCue(r, result.cue)
+    if cues: drawCue(r, result.cue, cueStyle)
     # (what nothing showing waits for: here only that it does -- the kit's player tells no more)
     var e = players.getOrDefault(key)
     if e == nil or e.url != url:
@@ -378,17 +414,32 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
                        audioLanguage, textLanguage, if under: "1" else: "0", if tex: "1" else: "0", "0",
                        if cues: "1" else: "0", $max(0, timeoutMs))
       if shape != ssFit: discard glueCall(exoClass, "shape", key, $ord(shape))
+      e.shape = shape
+      e.cueSent = DefaultCues
+    if shape != e.shape:
+      # (0.4: changed while it plays -- a tap to fill the screen --, sent then)
+      e.shape = shape
+      discard glueCall(exoClass, "shape", key, $ord(shape))
+    if cueStyle != e.cueSent:
+      e.cueSent = cueStyle
+      proc argb(c: Color): string = $(uint32(if c.a == 0: 255'u8 else: c.a) shl 24 or uint32(c.r) shl 16 or
+                                      uint32(c.g) shl 8 or uint32(c.b))
+      discard glueCall(exoClass, "cuestyle", key,
+                       $(float(dp(18)) * float(pxScale) * (if cueStyle.size > 0: cueStyle.size else: 1.0)),
+                       argb(cueStyle.ink), argb(cueStyle.plate))
     if not tex:
       if not under: fill(r, color(0, 0, 0))
       glueView(key, r, under = under)
     # (0.3: the state posted by the player when it changes -- `listen` --: nothing asked each frame;
     # a glue call a frame cost a page with a finger down a third of its frames)
-    if cues and (under or tex): drawCue(pr, e.cue)
+    if cues and (under or tex): drawCue(pr, e.cue, cueStyle)
     if e.playing or e.buffering or e.waiting != swNone: wakeIn(250)
     result = StreamEvent(playing: e.playing, ended: e.endedNow, buffering: e.buffering, live: e.live,
                          positionMs: e.pos, durationMs: e.dur, width: e.w, height: e.h, format: e.format,
                          tracks: e.tracks, cue: e.cue, error: e.error, waiting: e.waiting,
-                         waitedMs: e.waitedMs, unplayable: e.unplayable, ffmpeg: e.ffmpeg)
+                         waitedMs: e.waitedMs, unplayable: e.unplayable, ffmpeg: e.ffmpeg,
+                         bitrate: e.bitrate, droppedFrames: e.dropped, soundFormat: e.sound,
+                         recordedBytes: e.recorded)
     e.endedNow = false
 
 proc streamPreload*(url: string; key: string; headers: openArray[(string, string)] = [];
@@ -445,6 +496,30 @@ proc streamTextOff*(key: string) =
   ## No subtitles for the `streamView` of `key`.
   when defined(android): discard glueCall(exoClass, "textoff", key)
   else: videoTextOff(key)
+
+proc streamShape*(key: string; shape: StreamShape) =
+  ## (0.4) The picture of the `streamView` of `key` whole, filling its place or stretched -- now,
+  ## while it plays (as its `shape` changed).
+  when defined(android):
+    let e = players.getOrDefault(key)
+    if e != nil: e.shape = shape
+    discard glueCall(exoClass, "shape", key, $ord(shape))
+  else: discard (key, shape)
+
+proc streamRecord*(key, path: string): bool {.discardable.} =
+  ## (0.4) What the `streamView` of `key` plays written to the file `path` as it comes, while it
+  ## plays on -- an MPEG-TS stream, or HLS of TS pieces, plays back as it was (HLS whose sound and
+  ## picture come apart is not kept whole) --, until `streamRecordStop` or the player closes;
+  ## `StreamEvent.recordedBytes` says how much. False where it cannot (Android only).
+  when defined(android): glueCall(exoClass, "record", key, path) == "1"
+  else:
+    discard (key, path)
+    false
+
+proc streamRecordStop*(key: string) =
+  ## (0.4) The recording of `streamRecord` ended, its file whole.
+  when defined(android): discard glueCall(exoClass, "stoprecord", key)
+  else: discard key
 
 proc streamClose*(key: string) =
   ## Lets the player of the `streamView` (or `streamPreload`) of `key` go.

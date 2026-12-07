@@ -3,6 +3,7 @@
 ## a hairline rim, squircle corners; solid with `gsSolid`; milky on a light page. Controls on it
 ## (`onMaterial`) take its accent; `style(light = true)` in the UI's own font.
 
+import std/strutils
 import retroui
 import harness
 
@@ -136,5 +137,15 @@ check faceOf(style(light = true, bold = true)) == faceOf(style(bold = true)), ".
 let wl = textWidth("21.8 km/h", style(light = true, size = 3.0))
 let wr = textWidth("21.8 km/h", style(size = 3.0))
 check wl > 0 and wl == wr, "as wide as the UI's text: " & $wl & " vs " & $wr
+
+# (0.99.9: a frameless text box in Glass lays no field's white: the box the app drew shows under it)
+uiLook = lookGlass
+var typed = ""
+view = proc () =
+  fill(rect(20, 300, 200, 40), color(200, 30, 30))
+  discard editAt(idOf("frameless"), typed, rect(20, 300, 200, 40), false, false, true, frameless = true)
+run(3)
+check px(200, 320) == 0xC81E1E'u32, "a frameless text box in Glass: the app's box under it (" &
+      toHex(px(200, 320)) & ")"
 
 echo "test_glass: ", passed, " checks passed"

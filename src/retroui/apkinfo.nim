@@ -11,8 +11,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, unicode, tables]
-import zip
+import std/[strutils, unicode, tables, algorithm]
+import zip, symbolize
 
 type
   ApkInfo* = object
@@ -340,6 +340,38 @@ proc apkFrom*(manifest, table: string; entries: openArray[string] = [];
             if e.name == "foreground":
               let d = e.attr(ResDrawable, "drawable")
               if d.kind == TRef and d.data notin refs: refs.add d.data
+
+proc apkSizeReport*(apk: string; libraries: openArray[string] = []; most = 15): string =
+  ## (0.99.9, `retroapk --size-report`) What takes the room in `apk`: its files by the room each
+  ## takes in it (as stored: compressed or not), the largest first, `most` of them -- then, for
+  ## each library in `libraries` (the unstripped `libmain.so` kept beside the APK), its largest
+  ## functions, by their Nim names where they have them.
+  let es = zipEntries(apk)
+  if es.len == 0: return "not a zip: " & apk
+  var files = es
+  files.sort(proc (a, b: ZipEntry): int = cmp(b.packed, a.packed))
+  var total = 0
+  for e in es: total += e.packed
+  result = "the APK's files, " & $(total div 1024) & " KB stored in all:\n"
+  for e in files[0 ..< min(most, files.len)]:
+    result.add "  " & align($(e.packed div 1024), 7) & " KB  " & e.name &
+               (if e.size != e.packed: " (" & $(e.size div 1024) & " KB unpacked)" else: "") & "\n"
+  for lib in libraries:
+    let s = try: readElfSymbols(readFile(lib)) except IOError: ElfSymbols()
+    if not s.ok: continue
+    var syms = s.syms
+    syms.sort(proc (a, b: ElfSymbol): int = cmp(b.size, a.size))
+    var code = 0'u64
+    for x in syms: code += x.size
+    result.add lib & ": " & $(code div 1024) & " KB of functions, the largest:\n"
+    for x in syms[0 ..< min(most, syms.len)]:
+      var n = nimName(x.name)
+      # (Nim 2.4's "_u12" after a proc's name left out: "gpuCmd (src/retroui/gfx)")
+      let head = n.split(' ', 1)[0]
+      let u = head.rfind("_u")
+      if u > 0 and u + 2 < head.len and head[u + 2 .. ^1].allCharsInSet(Digits):
+        n = head[0 ..< u] & n[head.len .. ^1]
+      result.add "  " & align($(x.size div 1024), 7) & " KB  " & n & "\n"
 
 proc readApk*(path: string): ApkInfo =
   ## What the APK at `path` says of itself (`ApkInfo`); `ok` false with an

@@ -1,9 +1,11 @@
 ## The GPU's room a frame (0.99.7): new pictures past `gpuUploadBudget` wait for the next frames --
 ## a placeholder meanwhile -- and the frames after draw them, the same pixels as all sent at once;
-## a scrolled view's rows moved through one texture kept, not one made at each move. Off screen
+## a scrolled view's rows moved through one texture kept, not one made at each move. 0.99.9: a
+## shape larger than the budget, resized every frame -- new every frame --, is drawn in every
+## frame but the first (Dial's pill turning into a dial showed only its shadow). Off screen
 ## (EGL, or the backend RETRO_TEST_GPU_API names); skipped where there is no OpenGL.
 
-import std/os
+import std/[os, math]
 import retroui/uirelays/[eglload, screen]
 import retroui
 import retroui/[feed, frameprof]
@@ -41,8 +43,21 @@ for k in 0 ..< 12:
   pics.add b
 var news: Feed
 var page = 0
+var grow = 0
+var plain = false
 view = proc () =
-  if page == 0:
+  if page == 2:
+    # (two discs resized: masks new every frame; the first always goes, the second is past the
+    # budget -- Dial's pill turning into a dial)
+    grow = ui.frameNo mod 40                   # (new sizes every frame drawn, as an animation's)
+    # (shapes the GPU makes a mask for: `discs` -- a `disc` alone is its shader's, 0.99.9)
+    if plain:
+      disc(130, 200, 100 + float(grow), color(200, 0, 0))
+      disc(380, 200, 90 + float(grow), color(0, 160, 0))
+    else:
+      discs([(130.0, 200.0)], 100 + float(grow), color(200, 0, 0))
+      discs([(380.0, 200.0)], 90 + float(grow), color(0, 160, 0))
+  elif page == 0:
     for k in 0 ..< 12:
       drawBitmap(rect(10 + (k mod 4) * 155, 10 + (k div 4) * 105, 150, 100), pics[k])
   else:
@@ -107,4 +122,31 @@ for f in lastFrames():
     if c.name == "GPU views moved": moved += c.value
 check moved >= 5 and made <= 1, "ten moves, one texture made for them (" & $made & " made, " & $moved & " moved)"
 stopFrameReport()
+
+# (a shape past the budget, resized every frame: drawn from the second frame on)
+page = 2
+gpuUploadBudget = 2000
+proc drawnFrames(): int =
+  for f in 0 ..< 8:
+    run(1)
+    let s = gpuSnapshot()
+    var red, green = 0
+    for p in s:
+      if (p and 0xFFFFFF'u32) == 0x00A000'u32: inc green
+      if (p and 0xFFFFFF'u32) == 0xC80000'u32: inc red
+    let (r1, r2) = (100.0 + float(grow), 90.0 + float(grow))
+    if float(red) >= 0.95 * PI * r1 * r1 and float(green) >= 0.95 * PI * r2 * r2: inc result
+fresh()
+let drawnIn = drawnFrames()
+stopFrameReport()
+check drawnIn >= 7, "two shapes past the budget, resized every frame: both drawn in " & $drawnIn &
+      " of 8 frames"
+# (0.99.9: discs drawn by their shader -- no mask to send: none held back, with no budget at all)
+plain = true
+gpuUploadBudget = 1
+fresh()
+let plainIn = drawnFrames()
+check plainIn == 8, "discs resized every frame with no budget: drawn in " & $plainIn & " of 8 frames"
+plain = false
+gpuUploadBudget = 384 * 1024
 echo "test_gpubudget: ", passed, " checks passed"

@@ -30,8 +30,10 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils]
-import http
+import std/[strutils, algorithm, tables, sets]
+from std/unicode import runes, toLower, toUTF8, isAlpha
+import http, jobs
+export jobs   # (`done`, `take` of `indexListAsync`)
 
 # ---- lines -------------------------------------------------------------------------------------
 
@@ -406,3 +408,106 @@ iterator xmltvProgrammes*(text: openArray[char]): XmltvProgramme =
 iterator xmltvChannels*(text: openArray[char]): XmltvChannel =
   ## A guide's channels, from its text.
   scanGuide(text, false, channelOf)
+
+# ---- (0.99.9) a long list's order, groups and words made off the drawing thread ---------------------
+
+type
+  ListIndex* = object
+    ## A list's records in their order -- by group, then by name --, each group's run in it, and
+    ## its words to find a record by (`indexList`, `indexListAsync`, `findIn`). Records are their
+    ## numbers in the app's own list: nothing of it copied but the names it was given.
+    order*: seq[int32]                                  ## the records, in their order
+    groups*: seq[tuple[name: string; first, count: int32]]   ## each group's run in `order`
+    words: seq[tuple[word: string; rec: int32]]         # (each record's words, sorted)
+
+proc lowered(s: string): string =
+  ## (a word as it is looked for: letters in small, any language's)
+  for r in s.runes: result.add r.toLower.toUTF8
+
+iterator wordsOf(s: string): string =
+  ## (the words of a name: letters and digits, any language's, between the rest)
+  var w = ""
+  for r in s.runes:
+    if r.isAlpha or (r.int < 128 and char(r.int) in Digits): w.add r.toLower.toUTF8
+    elif w.len > 0:
+      yield w
+      w = ""
+  if w.len > 0: yield w
+
+proc indexList*(names: openArray[string]; groups: openArray[string] = []; texts: openArray[string] = [];
+                sortGroups = false): ListIndex =
+  ## The order of a list of records -- `names[i]` the record's name, `groups[i]` its group ("News",
+  ## "Sports"; none: one group), `texts[i]` more words to find it by (a channel's country, a film's
+  ## year) --: by group (as they first come, or by name with `sortGroups`), then by name, letters'
+  ## case aside; and its words for `findIn`. Slow for a long list -- 86 000 channels -- : made on a
+  ## worker with `indexListAsync`.
+  let n = names.len
+  var keys = newSeq[string](n)
+  for i in 0 ..< n: keys[i] = lowered(names[i])
+  var groupOf = newSeq[int32](n)
+  var groupNames: seq[string]
+  var seen = initTable[string, int32]()
+  for i in 0 ..< n:
+    let g = if i < groups.len: groups[i] else: ""
+    var k = seen.getOrDefault(g, -1)
+    if k < 0:
+      k = int32(groupNames.len)
+      seen[g] = k
+      groupNames.add g
+    groupOf[i] = k
+  var rank = newSeq[int32](groupNames.len)        # (each group's place)
+  var byName = newSeq[int32](groupNames.len)
+  for i in 0 ..< groupNames.len: byName[i] = int32(i)
+  if sortGroups:
+    byName.sort(proc (a, b: int32): int = cmp(lowered(groupNames[a]), lowered(groupNames[b])))
+  for place, g in byName: rank[g] = int32(place)
+  result.order = newSeq[int32](n)
+  for i in 0 ..< n: result.order[i] = int32(i)
+  result.order.sort(proc (a, b: int32): int =
+    result = cmp(rank[groupOf[a]], rank[groupOf[b]])
+    if result == 0: result = cmp(keys[a], keys[b])
+    if result == 0: result = cmp(a, b))
+  var i = 0
+  while i < n:
+    let g = groupOf[result.order[i]]
+    var j = i
+    while j < n and groupOf[result.order[j]] == g: inc j
+    result.groups.add (groupNames[g], int32(i), int32(j - i))
+    i = j
+  for r in 0 ..< n:
+    for w in wordsOf(names[r]): result.words.add (w, int32(r))
+    if r < texts.len:
+      for w in wordsOf(texts[r]): result.words.add (w, int32(r))
+  result.words.sort(proc (a, b: tuple[word: string; rec: int32]): int =
+    result = cmp(a.word, b.word)
+    if result == 0: result = cmp(a.rec, b.rec))
+
+proc findIn*(ix: ListIndex; query: string; most = high(int)): seq[int32] =
+  ## The records with a word beginning with each word of `query` ("bbc ar": "BBC Arabic"), in the
+  ## list's order (`order`), `most` of them at most; all of them for an empty query.
+  var want: seq[string]
+  for w in wordsOf(query): want.add w
+  if want.len == 0: return ix.order[0 ..< min(most, ix.order.len)]
+  var hits: seq[HashSet[int32]]
+  for w in want:
+    var s = initHashSet[int32]()
+    var lo = ix.words.lowerBound(w, proc (a: tuple[word: string; rec: int32]; b: string): int = cmp(a.word, b))
+    while lo < ix.words.len and ix.words[lo].word.startsWith(w):
+      s.incl ix.words[lo].rec
+      inc lo
+    hits.add s
+  for r in ix.order:
+    var all = true
+    for s in hits:
+      if r notin s:
+        all = false
+        break
+    if all:
+      result.add r
+      if result.len >= most: break
+
+proc indexListAsync*(names, groups, texts: sink seq[string]; sortGroups = false): Job[ListIndex] =
+  ## `indexList` on a worker: the window keeps drawing while 86 000 channels are put in order and
+  ## their words made; take it whole when it is `done` -- `ix = j.take` -- in one move.
+  ## The lists are the job's own (passed, not shared): the app's are not touched meanwhile.
+  job(proc (): ListIndex {.gcsafe.} = indexList(names, groups, texts, sortGroups))

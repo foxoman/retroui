@@ -184,6 +184,19 @@ block:
     pictureEdge(rect(400, 100, 100, 100))
   run(2)
   check luma(px(400, 150)) < 250 and luma(px(450, 150)) > 250, "a picture's edge"
+  # (0.99.9: what is between the digits drawn as one run, "·" too -- and measured as drawn)
+  check tabularWidth("12 · 34") == tabularWidth("12") + textWidth(" · ") + tabularWidth("34"),
+        "a run between digits as wide as text() makes it"
+  view = proc () =
+    fill(rect(0, 0, W, H), color(255, 255, 255))
+    text(20, 300, "a · b", color(0, 0, 0))
+    drawTabular(20, 340, "a · b", color(0, 0, 0))
+  run(2)
+  var same = true
+  for y in 0 ..< FontH:
+    for x in 20 ..< 20 + textWidth("a · b"):
+      if px(x, 300 + y) != px(x, 340 + y): same = false
+  check same, "no digits: drawTabular draws as text() does (\"·\" whole)"
   view = proc () = discard
   run(2)
 

@@ -37,8 +37,10 @@ type
   PictureFit* = enum
     pfCover      ## fills its place, cut to it (its middle kept)
     pfContain    ## all of it, as big as fits, in the middle of its place
+    pfTop        ## (0.99.9) fills its place, cut round its upper third: a face in a portrait, a
+                 ## poster's title, a wide backdrop out of a tall poster
 
-  PicKey = tuple[src: string; w, h: int; cover: bool]
+  PicKey = tuple[src: string; w, h: int; cover: bool; upper, full: bool]
 
   Want = object
     ticket: int          # (the decode asked for, 0: none yet)
@@ -141,9 +143,11 @@ proc hook() =
 proc ask(k: PicKey; file: string; priority: int) =
   let key = k
   # (0.99.1: a photo with nothing see-through kept in two bytes a pixel -- half the memory, twice
-  # the pictures in the same budget; 0.99.7: packed on the worker)
+  # the pictures in the same budget; 0.99.7: packed on the worker; 0.99.9: one asked for in full
+  # color kept in four)
   wants[k].ticket = pictureAsync(file, k.w, k.h, priority = priority, group = PictureGroup,
-                                 cover = k.cover, compact = compactPictures,
+                                 cover = k.cover, compact = compactPictures and not k.full,
+                                 upper = k.upper,
                                  onDone = proc (r: var TaskResult) =
     if r.cancelled:
       wants.del key
@@ -184,34 +188,43 @@ proc want(which: string; k: PicKey; near, seen: bool) =
     return
   ask(k, file, if seen: 10 else: 0)
 
-proc pictureBitmap*(src: string; w, h: int; fit = pfCover): Bitmap =
+proc keyOf(src: string; w, h: int; fit: PictureFit; full: bool): PicKey =
+  let s = max(1, pxScale)
+  (src, w * s, h * s, fit != pfContain, fit == pfTop, full)
+
+proc pictureBitmap*(src: string; w, h: int; fit = pfCover; fullColor = false): Bitmap =
   ## (0.99.4) The picture in the file or at the web address `src` as `picture` has it for a place
   ## of `w` x `h` logical pixels -- decoded at that size on the workers, a web one downloaded once
   ## into the kit's cache folder, kept within `pictureBudget` --, for drawing of the app's own;
-  ## nil while it comes (asked for now: call it each frame it is wanted).
+  ## nil while it comes (asked for now: call it each frame it is wanted). `fullColor` (0.99.9):
+  ## kept in four bytes a pixel whatever `compactPictures` says -- a backdrop's smooth sky, a
+  ## gradient that would show steps in two.
   if src.len == 0 or w <= 0 or h <= 0: return nil
   hook()
-  let s = max(1, pxScale)
-  let k: PicKey = (src, w * s, h * s, fit == pfCover)
+  let k = keyOf(src, w, h, fit, fullColor)
   let got = kept.lookup(k)
   if got != nil: return got[]
   want(src, k, true, true)
 
-proc pictureFailed*(src: string; w, h: int; fit = pfCover): bool =
+proc pictureBitmap*(src: string; place: Rect; fit = pfCover; fullColor = false): Bitmap =
+  ## (0.99.9) `pictureBitmap` for a place: its size `place`'s.
+  pictureBitmap(src, place.w, place.h, fit, fullColor)
+
+proc pictureFailed*(src: string; w, h: int; fit = pfCover; fullColor = false): bool =
   ## (0.99.4) The picture `src` of `pictureBitmap` could not be had (no such file, not a picture,
   ## the download failed).
-  let s = max(1, pxScale)
-  wants.getOrDefault((src, w * s, h * s, fit == pfCover)).failed
+  wants.getOrDefault(keyOf(src, w, h, fit, fullColor)).failed
 
-proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = ""): bool {.discardable.} =
+proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
+                fullColor = false): bool {.discardable.} =
   ## (0.99.4) `picture` in `r`, not laid out -- a poster on a shelf, a backdrop, a face in a card
   ## of the app's own: loaded when it comes near the screen, its place shimmering until it is
-  ## there (a picture's sign where it cannot be had); true when it is shown.
+  ## there (a picture's sign where it cannot be had); true when it is shown. `fullColor`: as
+  ## `pictureBitmap`'s.
   let which = if dark.len > 0 and darkScheme(): dark else: src
   if which.len == 0 or r.w <= 0 or r.h <= 0: return false
   hook()
-  let s = max(1, pxScale)
-  let k: PicKey = (which, r.w * s, r.h * s, fit == pfCover)
+  let k = keyOf(which, r.w, r.h, fit, fullColor)
   let clip = clipRect()
   let seen = intersect(r, clip)
   let radius = if round: float(min(r.w, r.h)) / 2 else: -1.0
@@ -248,7 +261,7 @@ proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = ""): 
   want(which, k, near, seen.w > 0)
 
 proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false;
-              ratio = 0.0): Rect {.discardable.} =
+              ratio = 0.0; fullColor = false): Rect {.discardable.} =
   ## The picture in the file or at the web address `src`, `w` x `h` logical pixels (`w` 0: the
   ## column's width; `h` 0: `w` divided by `ratio`, else three quarters of `w`); where it was
   ## put. `dark`: the one to show under a dark color scheme. `round`: in a circle (a face).
@@ -260,7 +273,7 @@ proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false
   result = r
   ui.lastId = 0
   ui.lastRect = r
-  discard pictureAt(r, src, fit, round, dark)
+  discard pictureAt(r, src, fit, round, dark, fullColor)
 
 # ---- videos in a list: only the most seen plays -----------------------------------------------------
 

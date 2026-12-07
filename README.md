@@ -1027,6 +1027,18 @@ app "Notes", 420, 300:
   loads the app's changed code into the running window (Linux), the window
   and all the kit holds kept; iced and Slint measured beside the kit
   (docs/benchmarks.md).
+- **Drawn by hand, and a TV's lists** (0.99.9, from a clock app's and an
+  IPTV player's asks): discs and rings drawn by the GPU's shader (one that
+  grows each frame costs nothing more), `arc`, `discs`, `faded` (a part of
+  the frame seen through as one layer), `Hit.dragging`, `padded`,
+  `centered`, `column(maxW)`, `scrollArea`, `sheetCard`, `text(align)`,
+  `screenRefreshHz`, `frameVerdict`; `retroui/timezones` (any zone's time,
+  Android's zone file too), `retroui/notifyat` (a notification at a time,
+  repeating on weekdays -- the system's alarm on Android, the app closed);
+  `indexListAsync` (86 000 channels in order and searchable, made on a
+  worker); `retroapk --small`, `--size-report`; a self test from the
+  command line (`scroll:`, `report:`); retro_exoplayer 0.4: the subtitles'
+  look, the bit rate and frames dropped, a recording.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

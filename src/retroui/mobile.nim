@@ -667,6 +667,7 @@ template wheelGroup*(body: untyped) =
   beginWheelGroup()
   try:
     row:
+      keepOneLine()          # (0.99.9: never the hour over the minute in a cell too narrow)
       body
   finally:
     endWheelGroup()
@@ -1140,8 +1141,8 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
           elif kind == skSide: min(dp(width), room.w - dp(56))
           else: min(dp(width), room.w - 2 * dp(8))
   let h = if kind == skSide or fullForm: room.h
-          elif kind == skForm: min(st.aux + Pad, room.h - dp(48))
-          else: min(handleH + titleH + st.aux + 2 * Pad + below + 2 * edge, room.h - dp(24))
+          elif kind == skForm: min(st.aux + CardPad, room.h - dp(48))
+          else: min(handleH + titleH + st.aux + 2 * CardPad + below + 2 * edge, room.h - dp(24))
   var x = room.x + (room.w - w) div 2
   var y = room.y + (room.h - h) div 2
   var arrowUp = true
@@ -1269,7 +1270,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     roundRect(rect(r.x + r.w div 2 - dp(18), r.y + dp(7), dp(36), dp(5)), float(dp(5)) / 2,
               mixColor(th.window, th.text, 0.3))
   if titleH > 0:
-    let t = ellipsize(tr(title), r.w - 2 * Pad, style(bold = true))
+    let t = ellipsize(tr(title), r.w - 2 * CardPad, style(bold = true))
     text(r.x + (r.w - textWidth(t, true)) div 2, r.y + handleH + dp(6), t, th.text, true)
   if accessOn: accessBegin(arDialog, title, r, id, {asModal})
   state(id) = st
@@ -1287,7 +1288,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     # (its bar from one side to the other, under the status bar on a phone's whole screen)
     pushFrame(rect(r.x, r.y + (if fullForm: max(0, ui.safe.top - r.y) else: 0), r.w, 0))
   else:
-    pushFrame(rect(r.x + Pad + edge, r.y + handleH + titleH + Pad + edge, r.w - 2 * Pad - 2 * edge, 0))
+    pushFrame(rect(r.x + CardPad + edge, r.y + handleH + titleH + CardPad + edge, r.w - 2 * CardPad - 2 * edge, 0))
   true
 
 proc endSheet() =
@@ -1438,6 +1439,41 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
       ui.keyUsed = true
       ui.focus = sid + Id(focusedAt)
 
+proc sheetCard*(open: bool; h: int; key = ""): tuple[r: Rect; t: float] =
+  ## (0.99.9) A sheet of your own, placed and moved as the kit's bottom sheet is: `h` logical
+  ## pixels tall along the window's foot (the system's bar under it in it; in from the edges in
+  ## the glass look, as wide as `beginBottomSheet`'s on a tablet), sliding up as `open` turns true
+  ## and down as it turns false. `r` is where it is now, `t` how far it is open (0 .. 1: dim what
+  ## is behind by it). Nothing to draw while `t` is 0; draw its face with `sheetFace(r)`, then
+  ## what is in it, on the dialogs' layer (`pushLayer(LayerDialog)`) when it is over the page.
+  ## `key`: one of several.
+  let t = animated(if open: 1.0 else: 0.0, 240, key)
+  let top0 = if ui.winY == 0: ui.captionH else: ui.winY
+  let room = rect(ui.winX, top0, ui.w, ui.h - top0)
+  let floatSheet = glassFx() and not glassSolid
+  let w = if floatSheet and sizeClass() == scCompact: room.w - 2 * dp(8)
+          elif sizeClass() == scCompact: room.w
+          else: min(dp(560), room.w - 2 * dp(8))
+  let hh = min(h + (if floatSheet: 0 else: ui.safe.bottom), room.h - dp(24))
+  let y = room.y + room.h - hh - (if floatSheet: dp(8) else: 0)
+  let off = int(float(room.y + room.h - y) * (1 - t))
+  (rect(room.x + (room.w - w) div 2, y + off, w, hh), t)
+
+proc sheetFace*(r: Rect) =
+  ## (0.99.9) The face the kit's bottom sheet has in the look now, drawn at `r` (`sheetCard`): the
+  ## glass look's rounded card with its soft shadow -- frosted where it floats --, 3.1's frame.
+  let floatSheet = glassFx() and not glassSolid
+  let rad = if floatSheet: float(dp(28)) elif glassLook(): float(dp(14)) else: 0.0
+  let fr = if not floatSheet: rect(r.x, r.y, r.w, r.h + int(rad)) else: r
+  if glassLook():
+    softShadow(fr, rad, 6)
+    if not frostedFace(fr, th.window, rad): roundRect(fr, rad, th.window)
+    roundFrame(fr, rad, 1, glassHair())
+  else:
+    fill(rect(fr.x + 3, fr.y + 3, fr.w, fr.h), withAlpha(black, 70))
+    fill(fr, th.window)
+    box(fr, th.frame)
+
 proc beginBottomSheet*(open: var bool; title: string; width = 560): bool =
   ## Starts a bottom sheet (see `bottomSheet`): true while it is `open`.
   beginSheet(open, idOf("bottomsheet:" & title), title, skBottom, width, handle = true)
@@ -1468,13 +1504,13 @@ proc beginModalSheet*(open: var bool; title: string; cancel = "Cancel"; done = "
     # (Done is the sheet's default button -- isDefault's rule: a control that took Enter keeps it)
     if doneEnabled and not ui.prevTakesEnter and canInput() and keyHit(KeyEnter): modalAnswer = shDone  # isDefault
   let f = sheetRect
-  pushFrame(rect(f.x + Pad, layoutY() + Pad, f.w - 2 * Pad, 0))
+  pushFrame(rect(f.x + CardPad, layoutY() + CardPad, f.w - 2 * CardPad, 0))
   true
 
 proc endModalSheet*(open: var bool): SheetAnswer =
   ## Ends a `beginModalSheet`: how it was left this frame (`open` false once it was).
   let used = popFrame()
-  discard place(0, used + Pad, fill = true)
+  discard place(0, used + CardPad, fill = true)
   endSheet()
   result = modalAnswer
   if result != shNone:

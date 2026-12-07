@@ -66,3 +66,46 @@ no small buttons, no menus on a long press alone.
   and middle button then move in the page; Back gives them back to the app.
 
 Ramsa TV, my IPTV player, is built this way.
+
+## A long list, a self test, a recording (0.99.9)
+
+- 86 000 channels put in order -- by group, then by name -- and their words made for a search on a
+  worker, the window drawing meanwhile: `indexListAsync(names, groups, texts)`, then `ix =
+  job.take` (moved, not copied) and `findIn(ix, "bbc ar")` as the search box changes
+  (retroui/lists).
+- A poster's face or title kept when it is cut to a wide place: `picture(src, fit = pfTop)`; a
+  backdrop's smooth sky in four bytes a pixel: `fullColor = true`; the cache's size and emptying:
+  `assetCacheBytes`, `trimAssetCache(0)`.
+- What a channel plays at: `StreamEvent.bitrate`, `droppedFrames`, `soundFormat`; the subtitles'
+  look: `streamView(cueStyle = CueStyle(size: 1.3, ink: color(255, 255, 0), plate: color(0, 0, 0, 170)))`;
+  what it plays written to a file: `streamRecord(key, path)`, `streamRecordStop(key)` -- an MPEG-TS
+  stream, or HLS of TS pieces (HLS whose sound and picture come apart is not kept whole).
+- Beside a film narrower than its place, under the app's drawing, is the player's own black (its
+  view's box, the kit's fill under a texture): what the app draws there after `streamView` is on
+  it.
+- A self test on the device, from the command line: `RETRO_SCRIPT="click:Channels;scroll:10;
+  click:BBC Arabic;wait:10;report:/sdcard/Download/self.txt;quit"` -- the frame report written
+  with the app's own notes (`frameReportNotes`: its player's events) at its top; the app's lines in
+  This Device and Copy Info: `moreDeviceFacts`.
+
+## Video on Vulkan: the plan (not in 0.99.9)
+
+While a video is drawn into the kit's texture (`videoSurface`, `streamView(texture = true)`) on
+Android, the renderer draws with OpenGL: the player's pictures come as a `SurfaceTexture`, which
+only OpenGL ES samples. A player's own view, over or under the app's drawing, keeps Vulkan. To keep
+Vulkan with the texture too -- opt-in, behind a switch of its own, until it has run on the devices
+it is for (a Maleoon 920 first):
+
+1. The player's pictures into an `ImageReader` of `HardwareBuffer`s (`USAGE_GPU_SAMPLED_IMAGE`),
+   not a `SurfaceTexture`; each new one's `AHardwareBuffer` handed to the renderer.
+2. `VK_ANDROID_external_memory_android_hardware_buffer`: the buffer's properties and its format --
+   an external one for the YUV a decoder gives --, a `VkImage` bound to its memory, imported once a
+   buffer (an `ImageReader` cycles through a few).
+3. A `VkSamplerYcbcrConversion` for that external format, its sampler immutable in a descriptor set
+   layout of its own: one more pipeline, the picture's quad drawn by it.
+4. The buffer's fence waited on before it is sampled, the image given back to the reader once the
+   frame that drew it is done.
+5. Where any step is missing -- the extension, the format's features --, OpenGL as now, and the
+   frame report says which.
+
+A device that has run it says so in its report; then it is on by itself where it holds.

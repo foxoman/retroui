@@ -1,0 +1,13 @@
+# retroui/notifyat (0.99.9): its receiver -- an alarm that came, the phone started, the app
+# updated, the clock or the zone changed -- and the permissions it asks for. An alarm clock app
+# that may set alarms on time with no question adds, with --manifest:
+#   uses-permission android:name=android.permission.USE_EXACT_ALARM
+uses-permission android:name=android.permission.RECEIVE_BOOT_COMPLETED
+uses-permission android:name=android.permission.SCHEDULE_EXACT_ALARM
+uses-permission android:name=android.permission.POST_NOTIFICATIONS
+receiver android:name=org.retro.RetroAlarm android:exported=false
+  intent-filter
+    action android:name=android.intent.action.BOOT_COMPLETED
+    action android:name=android.intent.action.MY_PACKAGE_REPLACED
+    action android:name=android.intent.action.TIME_SET
+    action android:name=android.intent.action.TIMEZONE_CHANGED

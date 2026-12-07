@@ -127,6 +127,8 @@ var
   curClip: Rect
   maskOpen: seq[tuple[layer: int; r, clip: Rect; corner: float32; saved: bool]]
     ## (the masks begun and not ended: `beginMask`)
+  fadeOpen: seq[tuple[layer, at, alpha: int; whole: bool]]
+    ## (the fades begun and not ended: `beginFade`)
   fb: seq[uint32]
   fbMem: ptr UncheckedArray[uint32]   ## the frame's pixels: `fb`'s, or the
                                       ## window's own (`lockSurface`)
@@ -250,6 +252,7 @@ proc beginDraw*(w, h: int; clear: Color) =
   clipStack.setLen(0)
   layerStack.setLen(0)
   maskOpen.setLen(0)
+  fadeOpen.setLen(0)
   curLayer = 0
   curClip = rect(0, 0, w, h)
   screenRect = curClip
@@ -1458,6 +1461,29 @@ proc text*(x, y: int; s: string; c: Color; bold = false; mag = 1) =
   ## Draw `s` with its top-left corner at `x`, `y` (transparent background).
   text(x, y, s, c, plainStyle(bold, mag))
 
+type Align* = enum
+  ## Where text goes: from its left end, round its middle, to its right end -- in a grid's cell,
+  ## a report's paragraph (`retroui/business`, `retroui/report`), and from `x` (`text(align)`,
+  ## 0.99.9).
+  alLeft, alCenter, alRight
+
+proc anchoredX*(x: int; w: int; align: Align): int {.inline.} =
+  ## (`x` the `align` point of something `w` wide: its left end)
+  case align
+  of alLeft: x
+  of alCenter: x - w div 2
+  of alRight: x - w
+
+proc text*(x, y: int; s: string; c: Color; st: TextStyle; align: Align) =
+  ## `s` with `x` its left end, its middle (`alCenter`: a label under a dial) or its right end
+  ## (`alRight`: a number in a column), its line's top at `y` (0.99.9).
+  text(anchoredX(x, (if align == alLeft: 0 else: textWidth(s, st)), align), y, s, c, st)
+
+proc text*(x, y: int; s: string; c: Color; align: Align; st = TextStyle()) =
+  ## `s` with `x` its left end, its middle or its right end (0.99.9): `text(x, y, s, c, align =
+  ## alCenter)`.
+  text(x, y, s, c, st, align)
+
 const CellText = 0x80'u16
   ## (a vector text command's flag: each letter in a cell of its own, `textCells`)
 
@@ -1542,6 +1568,8 @@ const
   PathHollow = 32'u8    ## (with PathSoft: none of it where it is whole -- what covers it is there)
   PathFade = 64'u8      ## (with PathShaded: its alpha from `flags`' high byte at its top to `mag`'s
                         ## high byte at its foot -- `color`'s own alpha unused -- 0.99)
+  PathCircle = 128'u8   ## (0.99.9: a disc or a ring -- `size` its radius, `mag` / 256 its hole's --
+                        ## drawn exactly, on the GPU by its shader: no mask made for it)
 
 var headlessFrames* = false
   ## The window is kept in memory (`retroui/headless`): pictures made of it are not caught in
@@ -1555,7 +1583,7 @@ var smoothCorners* = false
   ## `smooth` itself.
 
 proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false;
-             soft = 0.0; hollow = false; fade = false) =
+             soft = 0.0; hollow = false; fade = false; circle = 0.0; hole = 0.0) =
   ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
   ## `round` >= 0: the points are a rectangle with corners rounded that much -- and with
   ## `frameW` its outline that thick, or with `soft` its edge fading out over that many pixels --
@@ -1598,6 +1626,9 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
       # (its alphas: the top's in the flags' high byte, the foot's in `mag`'s)
       fl = fl or PathFade or (uint16(c.a) shl 8)
       mag = cast[int32](pack(bottom) or (uint32(if bottom.a == 1: 0'u8 else: bottom.a) shl 24))
+  if circle > 0 and bottom.a == 0 and round < 0 and circle * float(pxScale) < 4000:
+    fl = fl or PathCircle
+    mag = int32(hole * 256)
   if round >= 0:
     fl = fl or PathRound
     if smooth: fl = fl or PathSmooth
@@ -1609,7 +1640,8 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
       if hollow: fl = fl or PathHollow
       mag = int32(soft * 256)
   add Cmd(kind: ckPath, color: pack(c) or (al shl 24), r: bb, clip: curClip, a: a.int32,
-          b: n.int32, flags: fl, mag: mag, size: float32(max(0.0, round)))
+          b: n.int32, flags: fl, mag: mag,
+          size: float32(if (fl and PathCircle) != 0: circle else: max(0.0, round)))
   if not fused:
     ph = 0x84222325'u64
     for k in countup(a, pathArena.high, 2):
@@ -1681,7 +1713,7 @@ proc disc*(cx, cy, r: float; c: Color) =
   if r <= 0: return
   let a = beginPath()
   circlePoints(cx, cy, r)
-  endPath(a, c)
+  endPath(a, c, circle = r)
 
 proc ring*(cx, cy, r, width: float; c: Color) =
   ## A circle's outline, `width` thick, inside radius `r`.
@@ -1690,6 +1722,46 @@ proc ring*(cx, cy, r, width: float; c: Color) =
   let a = beginPath()
   circlePoints(cx, cy, r)
   if width < r: circlePoints(cx, cy, r - width, reverse = true)
+  endPath(a, c, circle = r, hole = max(0.0, r - width))
+
+proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true) =
+  ## A part of a circle's outline (0.99.9), `width` thick inside radius `r`, from angle `a0` to
+  ## `a1` -- radians, as a canvas's `arc`: 0 at three o'clock, going clockwise on the screen; `a1`
+  ## less than `a0` goes the other way --, its ends round (`round`) or cut square: a dial's
+  ## track and its value, a progress ring, a gauge. A whole turn or more is `ring`.
+  if c.a == 1 or r <= 0 or width <= 0 or a0 == a1: return
+  if abs(a1 - a0) >= 2 * PI:
+    ring(cx, cy, r, width, c)
+    return
+  let w = min(width, r)
+  let mid = r - w / 2
+  let k = float(pxScale)
+  let n = clamp(int(abs(a1 - a0) * r * k * 0.15) + 4, 4, 160)
+  let cap = if round: clamp(int(w * k * 0.5) + 4, 4, 32) else: 0
+  let a = beginPath()
+  for i in 0 .. n:                          # (the outside, a0 to a1)
+    let t = a0 + (a1 - a0) * float(i) / float(n)
+    pt(cx + r * cos(t), cy + r * sin(t))
+  let turn = if a1 > a0: 1.0 else: -1.0
+  for i in 1 ..< cap:                       # (the end, round: outside to inside)
+    let t = a1 + turn * PI * float(i) / float(cap)
+    pt(cx + mid * cos(a1) + w / 2 * cos(t), cy + mid * sin(a1) + w / 2 * sin(t))
+  for i in 0 .. n:                          # (the inside, back)
+    let t = a1 + (a0 - a1) * float(i) / float(n)
+    pt(cx + (r - w) * cos(t), cy + (r - w) * sin(t))
+  for i in 1 ..< cap:                       # (the start, round: inside to outside)
+    let t = a0 + PI + turn * PI * float(i) / float(cap)
+    pt(cx + mid * cos(a0) + w / 2 * cos(t), cy + mid * sin(a0) + w / 2 * sin(t))
+  closeContour()
+  endPath(a, c)
+
+proc discs*(points: openArray[(float, float)]; r: float; c: Color) =
+  ## Many filled circles of one size and color as one shape (0.99.9): a chart's points, a dial's
+  ## ticks, a starfield -- one mask and one draw for them all, not one each. Where two overlap
+  ## they are filled once.
+  if c.a == 1 or r <= 0 or points.len == 0: return
+  let a = beginPath()
+  for (x, y) in points: circlePoints(x, y, r)
   endPath(a, c)
 
 proc polygonShaded*(pts: openArray[(float, float)]; top, bottom: Color) =
@@ -2395,6 +2467,13 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
   ## outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
   ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
   ## much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
+  ##
+  ## Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
+  ## something under it or within `radius` of it moves -- an animation under a sheet of glass,
+  ## a clock's hand beneath a frosted face -- the GPU copies what is under it, makes it smaller
+  ## and blurs it (a few hundred microseconds on a phone for a card; a whole screen's several
+  ## milliseconds), the CPU more. What moves goes over the glass, not under it; or the glass is
+  ## a color's alpha (`roundRect` with a see-through color) while it moves.
   if r.w <= 0 or r.h <= 0 or radius <= 0 or intersect(r, curClip).w <= 0: return
   if cheapGlass or (cheapGlassAuto and blurCostly(r)):
     let solid = if tint.a > 1: Color(r: tint.r, g: tint.g, b: tint.b, a: 255)
@@ -2440,6 +2519,61 @@ proc endMask*() =
     add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner)
     curLayer = keep
   popClip()
+
+const MaskFade = 1'u16
+  ## (a mask's flag: a fade -- all it holds kept `mag` / 255 of, what was under it the rest)
+
+proc beginFade*(alpha: int; r = Rect()) =
+  ## What is drawn from here to `endFade` seen through: `alpha` of it (0 none, 255 all), what was
+  ## under it the rest -- as one layer, where two of its parts overlap the one on top hides the
+  ## other as it does unfaded (0.99.9: a page fading in, a control going away, a sheet's
+  ## content as it opens). `r`: only there (clipped to it); none: where it draws. What it draws on
+  ## another layer -- a menu -- is not faded. The GPU copies what is under it once and puts it
+  ## back by a shader; a fade of a large place costs as a blur's copy does: fade a part, not the
+  ## window, where one will do -- or a color's alpha, a shape alone.
+  let a = clamp(alpha, 0, 255)
+  let whole = r.w <= 0 or r.h <= 0
+  mix(frameHash, 0xFADE00'u64 + uint64(a))   # (none of it drawn and all of it: not the same frame)
+  fadeOpen.add (curLayer, layers[curLayer].len, a, whole)
+  if not whole: pushClip(r)
+  if a < 255 and a > 0:
+    add Cmd(kind: ckMaskSave, r: curClip, clip: curClip, flags: MaskFade, mag: int32(a))
+
+proc endFade*() =
+  ## Ends `beginFade` (on the layer it began on).
+  if fadeOpen.len == 0: return
+  let f = fadeOpen.pop()
+  if not f.whole: popClip()
+  if f.alpha >= 255: return
+  template L: untyped = layers[f.layer]
+  if f.alpha == 0:
+    L.setLen(min(L.len, f.at))         # (none of it seen: nothing of it drawn)
+    return
+  if f.at >= L.len or L[f.at].kind != ckMaskSave: return
+  if f.whole:
+    # (where it drew: the place copied and put back -- the commands are drawn as the frame ends)
+    var u = Rect()
+    for i in f.at + 1 ..< L.len: u = union(u, cmdBox(L[i]))
+    L[f.at].r = intersect(u, L[f.at].clip)
+    L[f.at].h = cmdHash(L[f.at])
+  var cut = L[f.at]
+  cut.kind = ckMaskCut
+  cut.h = cmdHash(cut)
+  mix(frameHash, cut.h xor (uint64(f.layer) shl 61))
+  L.add cut
+
+template faded*(alpha: int; body: untyped) =
+  ## What `body` draws seen through, `alpha` of it (`beginFade`): `faded(int(255 * t)):` a page
+  ## fading in as `t` goes from 0 to 1.
+  beginFade(alpha)
+  try: body
+  finally: endFade()
+
+template faded*(alpha: int; r: Rect; body: untyped) =
+  ## What `body` draws in `r` seen through, `alpha` of it (`beginFade`).
+  beginFade(alpha, r)
+  try: body
+  finally: endFade()
 
 template masked*(r: Rect; corner: float; body: untyped) =
   ## What `body` draws kept inside `r` with its corners rounded `corner` (`beginMask`).
@@ -3121,10 +3255,56 @@ proc roundMaskInto(c: Cmd; clip: Rect; m: var Mask) =
     let (a, b, mid) = g.roundRow(clip.y + j, xa, xa + w, row)
     for x in a ..< b: row[x - xa] = mid
 
+proc circleOf*(c: Cmd): tuple[cx, cy, r: float32; r16: int; holeB: uint8] =
+  ## (a disc's or a ring's middle in device pixels -- its points' mean, as they are after a
+  ## mirrored frame moved them --, its radius as the GPU takes it: in sixteenths of a device
+  ## pixel, 16 bits; its hole's as a 255th of that)
+  let s = float32(pxScale)
+  var sx, sy = 0'f32
+  var n = 0
+  var i = c.a.int
+  while i + 1 < c.a.int + c.b.int and pathArena[i] == pathArena[i]:
+    sx += pathArena[i]
+    sy += pathArena[i + 1]
+    inc n
+    i += 2
+  result.cx = sx / float32(max(1, n)) * s
+  result.cy = sy / float32(max(1, n)) * s
+  result.r16 = clamp(int(c.size * s * 16 + 0.5), 1, 65535)
+  result.r = float32(result.r16) / 16
+  let hole = float32(c.mag) / 256 * s
+  result.holeB = uint8(clamp(int(hole / result.r * 255 + 0.5), 0, 255))
+
+proc circleMaskInto(c: Cmd; clip: Rect; m: var Mask) =
+  ## (`pathMaskInto` for a disc or a ring: each pixel's cover by its middle's distance from the
+  ## circle's -- as the GPU's shader works it out, from the same numbers)
+  let g = circleOf(c)
+  let w = clip.w + 2
+  m.w = w
+  m.h = clip.h
+  m.left = 0
+  m.top = 0
+  m.a.setLen(w * clip.h)
+  let hole = g.r * float32(g.holeB) / 255
+  for j in 0 ..< clip.h:
+    let dy = float32(clip.y + j) + 0.5 - g.cy
+    for i in 0 ..< w:
+      let dx = float32(clip.x - 1 + i) + 0.5 - g.cx
+      let d = sqrt(dx * dx + dy * dy)
+      var a = clamp(g.r - d + 0.5, 0, 1)
+      if g.holeB > 0: a *= clamp(d - hole + 0.5, 0, 1)
+      m.a[j * w + i] = uint8(a * 255 + 0.5)
+
 proc pathMaskInto(c: Cmd; clip: Rect; r: var Raster; m: var Mask) =
   ## Path command `c`'s coverage in device rectangle `clip` (its left edge
   ## a pixel left of `clip`'s), the color's alpha in it: into `m`, drawn
   ## with `r` (both keep their memory for the next shape).
+  if (c.flags and PathCircle) != 0:
+    circleMaskInto(c, clip, m)
+    let al = c.color shr 24
+    if al != 0:
+      for v in m.a.mitems: v = uint8(uint32(v) * al div 255)
+    return
   if (c.flags and PathRound) != 0:
     roundMaskInto(c, clip, m)
     let al = c.color shr 24
@@ -4286,7 +4466,8 @@ proc cpuBarrier(c: Cmd; d: Rect) =
     template m: untyped = cpuMasks[^1]
     m.dr = dr
     m.rad = rad
-    m.parts = cornerRects(dr, rad, d)
+    m.parts = if (c.flags and MaskFade) != 0: [intersect(dr, d), Rect(), Rect(), Rect()]
+              else: cornerRects(dr, rad, d)
     m.px.setLen(0)
     for r in m.parts:
       for y in r.y ..< r.y + r.h:
@@ -4295,11 +4476,13 @@ proc cpuBarrier(c: Cmd; d: Rect) =
     # (outside its rounded corners, what was there put back)
     if cpuMasks.len == 0: return
     let m = cpuMasks.pop()
+    let fade = (c.flags and MaskFade) != 0
     var k = 0
     for r in m.parts:
       for y in r.y ..< r.y + r.h:
         for x in r.x ..< r.x + r.w:
-          let cov = cornerCover(x, y, m.dr, m.rad)
+          var cov = if fade and m.rad < 0.5: 256'u32 else: cornerCover(x, y, m.dr, m.rad)
+          if fade: cov = cov * uint32(c.mag) div 255   # (a fade: that much of what was drawn)
           if cov < 256: fbMem[y * fbW + x] = mixPx(m.px[k], fbMem[y * fbW + x], cov)
           inc k
   else: discard

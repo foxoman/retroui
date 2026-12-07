@@ -60,6 +60,14 @@ check most < 200, "a frame's time its own work, not the wait before it"
 let text = frameReportText()
 check "page Channels" in text and "finger down:" in text and "the app's slow part" in text,
       "as text to send:\n" & text
+# (0.99.9: the app's own notes at its top; its own lines in the device's facts and Copy Info)
+frameReportNotes = proc (): string = "player: 3 streams opened, 1 stalled"
+check frameReportText().startsWith("player: 3 streams opened, 1 stalled\n"), "the app's notes at its top"
+frameReportNotes = nil
+moreDeviceFacts = proc (): seq[(string, string)] = @[("Player", "ExoPlayer 1.11.1")]
+check ("Player", "ExoPlayer 1.11.1") in deviceFacts() and ("Stream", "HLS") in deviceFacts([("Stream", "HLS")]) and
+      "Player: ExoPlayer 1.11.1" in aboutInfo("Report"), "the app's own lines in the device's facts, Copy Info's too"
+moreDeviceFacts = nil
 stopFrameReport()
 let facts = deviceFacts()
 var keys: seq[string]

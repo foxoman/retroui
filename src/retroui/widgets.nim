@@ -906,28 +906,39 @@ proc rimLight*(r: Rect; radius: float) =
         roundFrame(r, radius, float(lw), withAlpha(ink, a))
         popClip()
 
+iterator tabularParts(s: string; st: TextStyle): tuple[part: string; at, next: int] =
+  ## (`s` as `drawTabular` lays it out: each digit in a place as wide as the widest, what is
+  ## between them as one run -- 0.99.9: a byte at a time drew "·" as two broken halves, and the
+  ## letters' widths one by one were not the run's)
+  var dw = 0
+  for d in "0123456789": dw = max(dw, textWidth($d, st))
+  var x = 0
+  var i = 0
+  while i < s.len:
+    if s[i] in {'0'..'9'}:
+      let w = textWidth(s[i .. i], st)
+      yield (s[i .. i], x + (dw - w) div 2, x + dw)
+      x += dw
+      inc i
+    else:
+      var j = i
+      while j < s.len and s[j] notin {'0'..'9'}: inc j
+      let run = s[i ..< j]
+      let w = textWidth(run, st)
+      yield (run, x, x + w)
+      x += w
+      i = j
+
 proc tabularWidth*(s: string; st = TextStyle()): int =
   ## How wide `s` is with its digits all as wide as the widest (`drawTabular`).
-  var dw = 0
-  for d in "0123456789": dw = max(dw, textWidth($d, st))
-  for c in s:
-    result += (if c in {'0'..'9'}: dw else: textWidth($c, st))
+  for p in tabularParts(s, st): result = p.next
 
-proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle()) =
+proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle(); align = alLeft) =
   ## `s` with its digits all as wide as the widest, each in the middle of its place -- a count, a
   ## time, a percentage that changes as it is looked at does not shift what is beside it (0.94).
-  var dw = 0
-  for d in "0123456789": dw = max(dw, textWidth($d, st))
-  var cx = x
-  for ch in s:
-    let g = $ch
-    let w = textWidth(g, st)
-    if ch in {'0'..'9'}:
-      text(cx + (dw - w) div 2, y, g, c, st)
-      cx += dw
-    else:
-      text(cx, y, g, c, st)
-      cx += w
+  ## `align`: `x` its left end, its middle or its right end (0.99.9).
+  let x0 = if align == alLeft: x else: anchoredX(x, tabularWidth(s, st), align)
+  for p in tabularParts(s, st): text(x0 + p.at, y, p.part, c, st)
 
 proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Color(); shadow = true) =
   ## A surface of frosted glass in `r` (the Glass look): a soft shadow under it, a hairline round
@@ -3886,6 +3897,24 @@ proc wheelOn(r: Rect; v: var int; lo, hi, step: int; enabled: bool): bool =
       v = nv
       result = true
 
+proc scrollArea*(key: string; area: Rect; contentLen: int; v: var int; sideways = false;
+                 hint = true): bool {.discardable.} =
+  ## A place of your own that scrolls (0.99.9): what is drawn in `area` is `contentLen` long --
+  ## down, or across (`sideways`) --, `v` how far it is scrolled (0 to what does not show): the
+  ## wheel, a finger's drag and its fling, gliding as the kit's lists do; on a touch screen the
+  ## thin scroll line while it moves (`hint`). Draw it `v` up (or to the left) in `area`'s clip.
+  ## `key` names it among the window's scrollers. True when `v` moved.
+  let id = idOf("scrollArea:" & key)
+  let hi = max(0, contentLen - (if sideways: area.w else: area.h))
+  v = clamp(v, 0, hi)
+  let was = v
+  if canInput():
+    scrollWheel(id, v, hi, area, 3 * ItemH, sideways)
+    scrollPan(id, v, hi, area, sideways)
+  scrollTick(id, v, hi)
+  result = v != was
+  if hint and hi > 0: scrollHint(id, area, v, hi, edge = not sideways, vert = not sideways)
+
 proc vscroll*(v: var int; lo, hi: int; page = 1; h = 0;
               enabled = true): bool {.discardable.} =
   ## A vertical scroll bar bound to `v` in `lo..hi`; `page` is how far a
@@ -4300,7 +4329,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
              wrap = false; readOnly = false; invalid = false): bool =
   ## A text box at `r` (for widgets made of one: spin, number fields...).
   ## `allowed` limits the characters typed, `right` aligns the text right,
-  ## `frameless` leaves out the border (the widget around draws one),
+  ## `frameless` leaves out the border and the field's face (the widget
+  ## around draws them -- or the app's own box shows under the text: 0.99.9),
   ## `wrap` (several lines) wraps long lines at the words, `readOnly`: the
   ## text is selected, copied and scrolled through, not changed.
   ## `invalid`: what is typed is not right yet (a date that is none): the
@@ -4635,8 +4665,9 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     if tx > inner.x + 2: st.scrollX = 0
   let back = if invalid and enabled: mixColor(th.field, InvalidRed, 0.3) else: th.field
   if frameless:
-    # (Harmony: the face the widget round it drew shows through -- a veil, not the field's white)
-    if not (flatLook() and back == th.field): fill(area, back)
+    # (the face the widget round it drew shows through, in every look -- 0.99.9, Glass filled the
+    # field's white: a box the app drew could not show; an invalid text's tint is still laid)
+    if back != th.field: fill(area, back)
   else: fieldFace(area, back, enabled, hit.focused, hot = enabled and hovered(area))
   if invalid and enabled:
     if glassLook():
@@ -8954,7 +8985,7 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
     return
   let w = min(dp(width), ui.w - 8)
   let room = ui.h - ui.winY             # (the window's height: a box's in a `windowBox`)
-  var h = TitleH + 10 + st.aux + 2 * Pad
+  var h = TitleH + 10 + st.aux + 2 * CardPad
   let tall = h > room - 4               # taller than the screen: it scrolls
   if tall: h = room - 4
   var x = ui.winX + (ui.w - w) div 2 + st.scrollX
@@ -9052,8 +9083,8 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
   dlgTall = tall
   pushClip(client)                       # nothing drawn outside the frame
   let barW = if tall: SbW else: 0
-  pushFrame(rect(client.x + Pad, client.y + Pad - st.caret,
-                 client.w - 2 * Pad - barW, 0))
+  pushFrame(rect(client.x + CardPad, client.y + CardPad - st.caret,
+                 client.w - 2 * CardPad - barW, 0))
   true
 
 proc endDialog*() =

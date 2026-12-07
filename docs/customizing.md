@@ -336,6 +336,23 @@ Lesson 12 of the tutorials, "Your own control", builds a round gauge this
 way in three steps, a picture of each; lesson 15 tests one without a
 window (`tests/harness.nim`: `click`, `key`, `px`).
 
+What 0.99.9 adds for a control drawn by hand (from Dial, a clock app):
+
+| | |
+|---|---|
+| a dial's track and value | `arc(cx, cy, r, a0, a1, width, c, round = true)` (radians, 0 at three o'clock, clockwise); `ring` and `disc` are the GPU's shader's -- one that grows each frame sends nothing to the GPU |
+| a dial's ticks, a chart's points | `discs(points, r, c)`: one shape, one draw |
+| a press held past it | `hit.dragging` (held, the pointer anywhere), `hit.x`, `hit.y`, `hit.startX`, `hit.startY` |
+| a part that fades in or out | `faded(int(255 * t)): ...` -- seen through as one layer: a shape over another in it hides it as unfaded |
+| text placed by its middle or end | `text(x, y, s, c, align = alCenter)`, `drawTabular(x, y, s, c, align = alRight)` |
+| a place of its own that scrolls | `scrollArea(key, area, contentLen, v)`: the wheel, a finger's fling, the scroll line |
+| a sheet of its own | `let (r, t) = sheetCard(open, h)`, then `sheetFace(r)` and what is in it (SKILL.md's recipe) |
+| room round it, in the middle | `padded(16):`, `centered:`, `column(maxW = 430):` |
+| how its frames keep up | `screenRefreshHz()`, `frameVerdict()` (smooth, dropping frames, slow) |
+
+`backdropBlur` costs nothing while what is under it stays; each frame something under it moves, its
+blur is made again -- what moves goes over the glass, not under it.
+
 ## 4. Change the kit
 
 When the control itself should be different for every app -- a new option,

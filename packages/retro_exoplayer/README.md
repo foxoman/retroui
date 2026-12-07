@@ -69,6 +69,20 @@ if s.ended: streamPreload(nextUrl, "tv")  # the next one opened and held: it sta
 - **Its state posted** (0.3): the player tells the app when it changes; nothing is asked of the
   Java each frame (a call a frame cost a page with a finger down a third of its frames).
 
+- **The subtitles' look** (0.4, retroui 0.99.9): `streamView(cueStyle = CueStyle(size: 1.3, ink:
+  color(255, 255, 0), plate: color(0, 0, 0, 170)))` -- where the kit draws them and on the player's
+  own view alike; `drawCue(r, cue, look)` draws them on a picture of the app's own.
+- **What it plays at** (0.4): `StreamEvent.bitrate` (bits a second: the picture's, else the
+  network's measure), `droppedFrames`, `soundFormat` ("AAC Stereo 48 kHz").
+- **A recording** (0.4): `streamRecord(key, path)` writes what it plays to a file as it comes,
+  while it plays on; `streamRecordStop(key)` ends it, `recordedBytes` says how much. An MPEG-TS
+  stream, or HLS of TS pieces, plays back as it was; HLS whose sound and picture come apart is not
+  kept whole.
+- **Its shape while it plays** (0.4): `streamShape(key, ssFill)`, or `shape` changed in
+  `streamView` -- sent at once (0.3 took it only as it opened).
+- Beside a picture narrower than its place is black (the player's view's box, or the kit's fill
+  under a texture); what the app draws there after `streamView` is on it.
+
 ### One copy of Media3
 
 The package's dex carries Media3 and Guava, moved under `org.retro.exoplayer.lib`: an app with a

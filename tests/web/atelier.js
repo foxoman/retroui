@@ -12,7 +12,8 @@ const { chromium } = require("playwright");
   const shot = process.argv[4] || "";
   const browser = await chromium.launch({
     args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader",
-           "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist"] });
+           "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist",
+           "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
   let failures = 0;
   const errors = [];

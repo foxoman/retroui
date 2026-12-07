@@ -405,9 +405,6 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
 # ---- grid ---------------------------------------------------------------------
 
 type
-  Align* = enum
-    ## Where text goes in a cell.
-    alLeft, alCenter, alRight
   CellKind* = enum
     ## What the cells of a `grid` column are.
     ckText          ## text (`editable`: edited in place)

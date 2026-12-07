@@ -27,7 +27,10 @@ import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.DataSink;
+import androidx.media3.datasource.TeeDataSource;
 import androidx.media3.datasource.TransferListener;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -53,6 +56,10 @@ import org.retro.RetroMedia;
  *  header, a key frame -- and a time out the app sets; the state posted when it changes (not
  *  asked each frame); the sounds no decoder here plays, and whether FFmpeg's are here.
  *
+ *  0.4 (retroui 0.99.9): the subtitles' look (size, color, plate); what it plays at -- the bit
+ *  rate, the frames dropped, the sound's format --; what it plays written to a file as it comes
+ *  (a recording); the picture's shape changed while it plays.
+ *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class ExoGlue {
   static final class Slot {
@@ -70,6 +77,15 @@ public final class ExoGlue {
     long opened;
     String posted = "";
     Runnable reattach;
+    // (0.4: the subtitles' look -- px, ARGB, ARGB; 0 the default --; what it plays at; a recording)
+    float cueSize;
+    int cueInk, cuePlate;
+    boolean cueStyled;
+    volatile long bitrate, estimate;
+    volatile int dropped;
+    String sound = "", postedStats = "";
+    volatile java.io.OutputStream rec;
+    volatile long recBytes;
     Slot(String k) { key = k; }
   }
 
@@ -117,6 +133,14 @@ public final class ExoGlue {
     if (!st.equals(s.posted)) {
       s.posted = st;
       post("state", s.key, st);
+    }
+    // (0.4: what it plays at -- bits a second, the picture's or the network's estimate; frames
+    // dropped; the sound's format; the bytes recorded -- posted when they change)
+    String stats = (s.bitrate > 0 ? s.bitrate : s.estimate) + "\t" + s.dropped + "\t" + clean(s.sound) +
+                   "\t" + s.recBytes;
+    if (!stats.equals(s.postedStats)) {
+      s.postedStats = stats;
+      post("stats", s.key, stats);
     }
     // (nothing shown in the time the app gave: stopped, and said what it waited for)
     if (w.length() > 0 && s.timeoutMs > 0 && waited > s.timeoutMs && !s.hidden) {
@@ -175,6 +199,7 @@ public final class ExoGlue {
             if (grp.isTrackSelected(i)) {
               fmt = f.width + "x" + f.height + (f.codecs != null ? "  " + f.codecs : "") +
                     (f.bitrate > 0 ? "  " + String.format(Locale.US, "%.1f Mbps", f.bitrate / 1e6) : "");
+              s.bitrate = Math.max(0, f.bitrate);
             }
             continue;
           }
@@ -202,6 +227,9 @@ public final class ExoGlue {
             String ch = f.channelCount == 1 ? "Mono" : f.channelCount == 2 ? "Stereo" : f.channelCount == 6 ? "5.1"
                 : f.channelCount == 8 ? "7.1" : f.channelCount > 0 ? f.channelCount + " ch" : "";
             detail = (codec + " " + ch).trim();
+            if (grp.isTrackSelected(i))
+              s.sound = (detail + (f.sampleRate > 0 ? " " + (f.sampleRate / 1000) + "." +
+                         (f.sampleRate % 1000 / 100) + " kHz" : "")).replace(".0 kHz", " kHz").trim();
           } else if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0) detail = "Forced";
           else if ((f.roleFlags & (C.ROLE_FLAG_CAPTION | C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND)) != 0) detail = "CC";
           b.append(type == C.TRACK_TYPE_AUDIO ? "a" : "s").append('|').append(g).append('|').append(i).append('|')
@@ -255,6 +283,7 @@ public final class ExoGlue {
     s.words.setBackgroundColor(0x66000000);
     s.words.setPadding(16, 4, 16, 4);
     s.words.setVisibility(View.GONE);
+    styleWords(s);
     FrameLayout.LayoutParams wp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
         ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
     wp.bottomMargin = 24;
@@ -271,7 +300,40 @@ public final class ExoGlue {
     s.player.setVideoSurfaceView(s.view);
   }
 
+  /** (0.4: the subtitles' look the app asked for -- "cuestyle" --, on the words of its own view) */
+  private static void styleWords(Slot s) {
+    if (s.words == null || !s.cueStyled) return;
+    if (s.cueSize > 0) s.words.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, s.cueSize);
+    s.words.setTextColor(s.cueInk);
+    s.words.setBackgroundColor(s.cuePlate);
+  }
+
+  /** (0.4: what the player reads written on to a file as it comes -- a recording: the pieces of a
+   *  stream, not its playlists; an MPEG-TS stream, or HLS of TS pieces, plays back as it was) */
+  static final class RecordSink implements DataSink {
+    final Slot s;
+    boolean on;
+    RecordSink(Slot slot) { s = slot; }
+    @Override public void open(DataSpec spec) {
+      String path = spec.uri.getPath() == null ? "" : spec.uri.getPath().toLowerCase(Locale.US);
+      on = s.rec != null && !path.endsWith(".m3u8") && !path.endsWith(".m3u") && !path.endsWith(".mpd");
+    }
+    @Override public void write(byte[] buf, int off, int len) {
+      java.io.OutputStream o = s.rec;
+      if (!on || o == null) return;
+      try { o.write(buf, off, len); s.recBytes += len; } catch (Throwable t) { on = false; }
+    }
+    @Override public void close() { }
+  }
+
+  private static void stopRecording(Slot s) {
+    java.io.OutputStream o = s.rec;
+    s.rec = null;
+    if (o != null) try { o.close(); } catch (Throwable t) { }
+  }
+
   private static void drop(Activity a, Slot s) {
+    stopRecording(s);
     try { if (s.player != null) s.player.release(); } catch (Throwable t) { }
     s.player = null;
     if (s.box != null) RetroGlue.forget(a, s.key);
@@ -341,19 +403,36 @@ public final class ExoGlue {
     DefaultRenderersFactory renderers = new DefaultRenderersFactory(a)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true);
+    final DataSource.Factory up = new DefaultDataSource.Factory(a, http)
+        .setTransferListener(new TransferListener() {
+          // (the first answer -- a server's or a file's: "connect" is over)
+          @Override public void onTransferInitializing(DataSource d, DataSpec sp, boolean net) { }
+          @Override public void onTransferStart(DataSource d, DataSpec sp, boolean net) { s.connected = true; }
+          @Override public void onBytesTransferred(DataSource d, DataSpec sp, boolean net, int n) { }
+          @Override public void onTransferEnd(DataSource d, DataSpec sp, boolean net) { }
+        });
+    s.dropped = 0;
+    s.bitrate = 0;
+    s.estimate = 0;
+    s.sound = "";
+    // (0.4: what it reads teed to the recording, when there is one)
+    DataSource.Factory teed = new DataSource.Factory() {
+      @Override public DataSource createDataSource() { return new TeeDataSource(up.createDataSource(), new RecordSink(s)); }
+    };
     final ExoPlayer p = new ExoPlayer.Builder(a, renderers)
-        .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http)
-            .setTransferListener(new TransferListener() {
-              // (the first answer -- a server's or a file's: "connect" is over)
-              @Override public void onTransferInitializing(DataSource d, DataSpec sp, boolean net) { }
-              @Override public void onTransferStart(DataSource d, DataSpec sp, boolean net) { s.connected = true; }
-              @Override public void onBytesTransferred(DataSource d, DataSpec sp, boolean net, int n) { }
-              @Override public void onTransferEnd(DataSource d, DataSpec sp, boolean net) { }
-            })))
+        .setMediaSourceFactory(new DefaultMediaSourceFactory(teed))
         .setLoadControl(load)
         .setTrackSelector(tracks)
         .build();
     s.player = p;
+    p.addAnalyticsListener(new AnalyticsListener() {
+      @Override public void onDroppedVideoFrames(AnalyticsListener.EventTime t, int count, long elapsedMs) {
+        if (s.player == p) s.dropped += count;
+      }
+      @Override public void onBandwidthEstimate(AnalyticsListener.EventTime t, int loadMs, long bytes, long estimate) {
+        if (s.player == p) s.estimate = estimate;
+      }
+    });
     p.addListener(new Player.Listener() {
       @Override public void onPlayerError(PlaybackException e) {
         if (s.player != p) return;
@@ -441,7 +520,8 @@ public final class ExoGlue {
   }
 
   /** open (see start), play, pause, seek ms, speed x, volume 0..1, choose group track, textoff,
-   *  shape 0/1/2, close -- each with the player's key first; state key: "position\tduration\t
+   *  shape 0/1/2, cuestyle px ink plate (0.4), record path (0.4), stoprecord (0.4), close -- each
+   *  with the player's key first; state key: "position\tduration\t
    *  playing\tstate\tbuffering\tlive\tended\twaits-for\twaited" (ms; Player.STATE_*; 1/0; see
    *  keep), also posted as "state" when it changes. */
   public static String call(final Activity a, final String what, final String[] args) {
@@ -496,6 +576,17 @@ public final class ExoGlue {
         else if (what.equals("speed")) p.setPlaybackParameters(new PlaybackParameters(Float.parseFloat(args[1])));
         else if (what.equals("volume")) p.setVolume(Float.parseFloat(args[1]));
         else if (what.equals("shape")) { s.shape = Integer.parseInt(args[1]); fit(s); }
+        else if (what.equals("cuestyle")) {
+          s.cueSize = Float.parseFloat(args[1]);
+          s.cueInk = (int) Long.parseLong(args[2]);
+          s.cuePlate = (int) Long.parseLong(args[3]);
+          s.cueStyled = true;
+          styleWords(s);
+        } else if (what.equals("record")) {
+          stopRecording(s);
+          s.recBytes = 0;
+          s.rec = new java.io.BufferedOutputStream(new java.io.FileOutputStream(args[1]), 1 << 16);
+        } else if (what.equals("stoprecord")) stopRecording(s);
         else if (what.equals("choose")) {
           Tracks.Group g = p.getCurrentTracks().getGroups().get(Integer.parseInt(args[1]));
           p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon()

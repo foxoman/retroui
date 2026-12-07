@@ -70,6 +70,8 @@ NOT_CONTROLS = {
         "wrapLines", "ellipsize", "textEllipsized", "buttonWidth", "clusterAfter", "clusterBefore",
         # scroll bars drawn by hand (every control scrolls by itself)
         "scrollbarAt", "scrollBarFor", "vscroll", "hscroll",
+        # (0.99.9) a place of the app's own that scrolls: a part of a control of its own, not one
+        "scrollArea",
         # begin/end halves of templates the guide shows (group, tabs,
         # scrollPanel, panel, menubar, menu, submenu, contextMenu, popupMenu,
         # toolbar, statusRow, dialog)
@@ -164,6 +166,9 @@ NOT_CONTROLS = {
         # begin/end halves of templates the guide shows (bottomSheet, popover); a wheel's row
         "beginBottomSheet", "endBottomSheet", "beginPopover", "endPopover", "wheelRowH",
         "beginTableGroup", "endTableGroup", "beginWheelGroup", "endWheelGroup",
+        # (0.99.9) a sheet of the app's own: where it is and the kit's face for it (SKILL.md's
+        # recipe), not a control
+        "sheetCard", "sheetFace",
     },
     "capture": {  # (a webcam's pixels, a WAV header: helpers of the recorder)
         "yuyvToBitmap", "wavHeader",

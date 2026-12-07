@@ -49,4 +49,24 @@ block damaged:
     discard apkFrom(m, t[0 ..< r.rand(t.len)])
   doAssert not apkFrom("", "").ok
 
+block sizeReport:
+  # (0.99.9, retroapk --size-report: the files by the room they take, the largest first; a
+  # library's largest functions -- this test's own program has its names)
+  var z = newZipWriter()
+  z.addFile("small.txt", "x")
+  z.addFile("lib/arm64-v8a/libmain.so", newString(300_000))    # (zeros: packed small)
+  var noise = newString(80_000)
+  var r = initRand(7)
+  for c in noise.mitems: c = char(r.rand(255))
+  z.addFile("assets/big.bin", noise)
+  let path = getTempDir() / "retro-size.apk"
+  writeFile(path, z.finish)
+  let rep = apkSizeReport(path, [getAppFilename()])
+  doAssert rep.find("assets/big.bin") < rep.find("lib/arm64-v8a/libmain.so") and
+           rep.find("lib/arm64-v8a/libmain.so") < rep.find("small.txt"), rep
+  doAssert "292 KB unpacked" in rep, rep
+  when defined(linux):
+    doAssert "KB of functions, the largest:" in rep, rep
+  removeFile(path)
+
 echo "apkinfo tests passed"

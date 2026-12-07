@@ -610,6 +610,9 @@ int retro_mtl_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, con
       memset(block, 0, sizeof block);
       memcpy(block, params, (size_t)(np < 32 ? np : 32) * sizeof(float));
       int bytes = paramBytes[prog] > 0 ? paramBytes[prog] : 4;
+      /* (0.99.9: as long as the shader's struct, which Metal rounds up to its alignment -- 20
+         bytes asked for 24; the block is zeros past the params) */
+      bytes = (bytes + 15) & ~15;
       [enc setFragmentBytes:block length:(NSUInteger)bytes atIndex:0];
       [enc setVertexBuffer:vb offset:(NSUInteger)voff atIndex:1];
       [enc setFragmentTexture:sampled(src) atIndex:0];

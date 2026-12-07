@@ -54,6 +54,8 @@ const
   ModeChecker = 4'u8
   ModeAnts = 5'u8
   ModeChecker2 = 6'u8
+  ModeDisc = 7'u8      ## (0.99.9: a disc or a ring by its distance from its middle: `uv` the
+                       ## place from it, mode's bytes its hole and its radius)
   AtlasMaskSize = 1024         ## the atlases' sides to start with ...
   AtlasColorSize = 512
   AtlasMaskMost = 4096         ## ... and at most (as the GPU allows)
@@ -178,6 +180,7 @@ var
     ## pixels and took 14 ms on a tablet. Text is never held back.
   budgetLeft = high(int) div 2     # (this frame's: unlimited but while a frame is drawn)
   gpuDeferred: seq[Rect]           # (device rectangles held back this frame: drawn next)
+  heldBefore: seq[Rect]            # (0.99.9: the last frame's: what overlaps one is not held again)
   gpuMoreToSend*: bool
     ## (0.99.7) The last frame held something back for the next (`gpuUploadBudget`): the kit draws
     ## another.
@@ -189,14 +192,31 @@ proc spend(px: int): bool =
     return true
   if profOn: profCount("GPU uploads held for the next frame", 1)
 
+proc heldThere(at: Rect): bool =
+  ## (0.99.9: a shape held back at this place the frame before -- one resized every frame is new
+  ## every frame, and was held back every frame, never drawn while it moved: not held twice. A
+  ## picture keeps its texture's key and comes in its turn.)
+  for r in heldBefore:
+    if intersects(r, at): return true
+
 proc guardDone()
 
 proc guardCheck*() =
   ## (0.99.7; the kit calls it after each frame) A frame shown and 3 seconds since the GPU's API
   ## started: it holds -- its starts' count (`gpuGuardPath`) back to 0. Checked after each frame,
-  ## drawn or not, and as the app goes to the background.
+  ## drawn or not, and as the app goes to the background. What counts as a start that failed is
+  ## only an app stopped before that -- by the system, in the GPU's driver -- with no frame drawn,
+  ## or within the 3 seconds with no way out: an app closed as it should (its window's close, Back,
+  ## `quitApp`) or gone to the background after its first frame -- closed at once, an update
+  ## replacing it then -- is not (0.99.9).
   if guardStarting >= 0 and gpuFramesOk >= 1 and (getMonoTime() - gpuStartedAt).inMilliseconds >= 3000:
     guardDone()
+
+proc guardAway*() =
+  ## (0.99.9; the kit calls it as the app goes to the background) Its first frames drawn: its
+  ## start held -- an app closed at once, or put away before an update replaces it, is not one
+  ## that failed.
+  if guardStarting >= 0 and gpuFramesOk >= 1: guardDone()
 
 proc dropFilterState()
 
@@ -256,6 +276,7 @@ proc trimGpuCaches() =
   ## frame given back to the GPU's memory -- made again when they are next drawn; the program,
   ## the buffers and the atlases kept. Only where the device can be used now: Android's goes
   ## with its surface by itself)
+  guardAway()
   guardCheck()
   if not gpuOn or gpuGen < 0 or not be.ready(): return
   for e in texCache.values:
@@ -312,7 +333,7 @@ var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a
   ## (a shaded shape being drawn: its top's and foot's rows and colors, for `quad`)
 
 proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
-          clip: Rect; p1 = 0'u8; tex = Tex(0); linear = false; lcd = 0'u32) =
+          clip: Rect; p1 = 0'u8; tex = Tex(0); linear = false; lcd = 0'u32; p2 = 0'u8; p3 = 0'u8) =
   ## A rectangle (device pixels), clipped, its texture coordinates cut with it.
   let cx0 = max(x0, float32(clip.x))
   let cy0 = max(y0, float32(clip.y))
@@ -353,7 +374,7 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
         uint8(uint32(alpha) * fa div 255)])
     c = at(cy0)
     c2 = at(cy1)
-  let md = [mode, p1, 0'u8, 0'u8]
+  let md = [mode, p1, p2, p3]
   template v(px, py, pu, pv: float32; cc: array[4, uint8]) =
     verts.add Vtx(x: px, y: py, u: pu, v: pv, col: cc, mode: md)
   # (its four corners: the triangles are 0 1 2 and 0 2 3 -- `flushDraw`)
@@ -634,6 +655,15 @@ proc gpuPath(c: Cmd; screen: Rect) =
                 uint32(c.flags shr 8), cast[uint32](c.mag) shr 24)
   defer: shadeNow.on = false
   if (c.flags and PathRound) != 0 and gpuRound(c, clip): return
+  if (c.flags and (PathCircle or PathShaded)) == PathCircle:
+    # (0.99.9: a disc or a ring, its shader's: no mask made, uploaded nor kept -- one that grows
+    # each frame costs no more than one that stays)
+    let g = circleOf(c)
+    let e = g.r + 1
+    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, -e, -e, e, e, c.color and 0xFFFFFF'u32,
+         if al == 0: 255'u8 else: uint8(al), ModeDisc, cl, g.holeB, p2 = uint8(g.r16 shr 8),
+         p3 = uint8(g.r16 and 255))
+    return
   # (a see-through rectangle, as `fill` makes them: a rectangle)
   if c.b == 10:
     template p: untyped = pathArena          # (not a copy of the whole arena per shape)
@@ -656,7 +686,7 @@ proc gpuPath(c: Cmd; screen: Rect) =
     maskAtlas.atlasQuad(e[], float32(cl.x - 1), float32(cl.y), float32(e.w), float32(e.h),
                         c.color and 0xFFFFFF'u32, 255, clip)
     return
-  if not spend(cl.w * cl.h):
+  if not heldThere(cl) and not spend(cl.w * cl.h):
     gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
     return
   let m = pathMask(c, cl)
@@ -1092,7 +1122,7 @@ proc glassReady(): bool
 proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool
 proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool
 proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32)
-proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32)
+proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32)
 
 proc gpuBarrier(c: Cmd) =
   ## A blur, or a mask's end: what was drawn before it read back, and put back blurred or
@@ -1173,7 +1203,8 @@ proc gpuBarrier(c: Cmd) =
     template m: untyped = gpuMasks[^1]
     m.dr = dr
     m.rad = rad
-    m.parts = cornerRects(dr, rad, d)
+    m.parts = if (c.flags and MaskFade) != 0: [intersect(dr, d), Rect(), Rect(), Rect()]
+              else: cornerRects(dr, rad, d)
     m.px.setLen(0)
     m.texs = [Tex(0), Tex(0), Tex(0), Tex(0)]
     if gpuCaps.copies and be.canPass(fxCut):
@@ -1190,9 +1221,11 @@ proc gpuBarrier(c: Cmd) =
   of ckMaskCut:
     if gpuMasks.len == 0: return
     let m = gpuMasks.pop()
+    let fade = (c.flags and MaskFade) != 0
+    let keep = if fade: float32(c.mag) / 255 else: 1'f32    # (a fade: that much of what was drawn)
     if m.texs != [Tex(0), Tex(0), Tex(0), Tex(0)]:
       for i, r in m.parts:
-        if m.texs[i] != Tex(0) and r.w > 0 and r.h > 0: maskCutDraw(r, m.texs[i], m.dr, m.rad)
+        if m.texs[i] != Tex(0) and r.w > 0 and r.h > 0: maskCutDraw(r, m.texs[i], m.dr, m.rad, keep)
       return
     var k = 0
     for r in m.parts:
@@ -1200,7 +1233,8 @@ proc gpuBarrier(c: Cmd) =
       texPx.setLen(r.w * r.h)
       for y in 0 ..< r.h:
         for x in 0 ..< r.w:
-          let cov = cornerCover(r.x + x, r.y + y, m.dr, m.rad)
+          var cov = if fade and m.rad < 0.5: 256'u32 else: cornerCover(r.x + x, r.y + y, m.dr, m.rad)
+          if fade: cov = cov * uint32(c.mag) div 255
           texPx[y * r.w + x] = m.px[k] or (uint32(255'u32 - min(255'u32, cov * 255 div 256)) shl 24)
           inc k
       let t = frameTexture(r.w, r.h, texPx)
@@ -1468,6 +1502,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   if not keepTried: tryKeep()
   # (0.99.7: this frame's room for new pictures and shapes -- `gpuUploadBudget`)
   budgetLeft = if gpuUploadBudget > 0: gpuUploadBudget else: high(int) div 2
+  swap(heldBefore, gpuDeferred)
   gpuDeferred.setLen(0)
   defer: budgetLeft = high(int) div 2
   let canKeep = keepOk and fbW <= maxTex and fbH <= maxTex
@@ -2193,12 +2228,14 @@ proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
 glassOnGpu = proc (): int {.nimcall.} =
   if not gpuOn: 0 elif glassReady(): 1 else: 2
 
-proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32) =
+proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32) =
   ## (0.99.3: a mask's corner `r` -- device pixels -- put back from `t`, what was under it as the
-  ## mask began, where `dr` rounded `rad` does not cover it: `cut.frag`)
-  # (uPart -- its rows from the bottom --, uRect, uRadH, uPass)
+  ## mask began, where `dr` rounded `rad` does not cover it: `cut.frag`; `keep` < 1, a fade,
+  ## 0.99.9: that much of what was drawn kept inside, the rest put back)
+  # (uPart -- its rows from the bottom --, uRect, uRadH, uKeep, uPass)
   var ps = @[float32(r.x), float32(fbH - r.y - r.h), float32(r.w), float32(r.h),
-             float32(dr.x), float32(dr.y), float32(dr.w), float32(dr.h), rad, float32(fbH), 0'f32]
+             float32(dr.x), float32(dr.y), float32(dr.w), float32(dr.h), rad, float32(fbH), keep,
+             0'f32]
   be.clip(partScissor)
   weighedPass(fxCut, t, r, ps)
 

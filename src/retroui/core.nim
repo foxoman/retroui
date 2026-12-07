@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.8"
+const RetroVersion* = "0.99.9"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -88,6 +88,10 @@ type
     down*: bool            ## pressed and the pointer still over it
     clicked*: bool         ## released over it: a click or a tap
     focused*: bool         ## it has the keyboard focus
+    dragging*: bool        ## pressed on it and still held, the pointer anywhere -- outside it too
+                           ## (0.99.9: a dial turned, a knob dragged past its track)
+    x*, y*: int            ## where the pointer is (while `dragging`: as it moves, outside it too)
+    startX*, startY*: int  ## where the press that is `dragging` began
 
   WState* = object
     ## Per-widget memory kept between frames (caret, scroll, ...).
@@ -120,6 +124,8 @@ type
     dy: int                        ## how far the page is scrolled (root's kids)
     reserve: int                   ## room its box needs below the content
     fixed: bool                    ## a bar's row: not in the scrolling page
+    oneLine: bool                  ## a row that never wraps (`keepOneLine`, 0.99.9)
+    center: bool                   ## columns: cells narrower than it in its middle (`centered`)
     springX, tailPrev, tailNow: int ## rows: where `spring` jumped to; how
                                     ## wide what follows it is (last frame, now)
     natW: int                      ## rows: how wide what is in it is, springs left out
@@ -951,6 +957,9 @@ ui.uiScale = 100
 ui.textScale = 100
 
 template Pad*: int = ui.m.pad
+template CardPad*: int = (if ui.bare: dp(8) else: ui.m.pad)
+  ## (0.99.9) The room inside a sheet, a dialog or an alert: `Pad`, but in a bare window too
+  ## (`setBareWindow` makes `Pad` 0 for the window's content, not for the kit's own cards).
   ## Window and group padding (`Metrics.pad`).
 template Gap*: int = ui.m.gap
   ## Space between widgets (`Metrics.gap`).
@@ -1293,6 +1302,18 @@ proc keyboardUp*(): bool =
   ## left out meanwhile, as phone apps leave them.
   ui.touch and ui.prevTakesText and ui.layoutSafe.bottom > dp(120)
 
+proc keyboardRect*(): Rect =
+  ## (0.99.9) The part of the window the on-screen keyboard covers now (with the system's bar under
+  ## it); empty when it is not up -- what is drawn on its own (a sheet, a bar of your own) moved
+  ## above it.
+  if keyboardUp(): rect(0, ui.h - ui.layoutSafe.bottom, ui.w, ui.layoutSafe.bottom) else: Rect()
+
+proc upright*(): bool = ui.h > ui.w
+  ## (0.99.9) The window is taller than it is wide: a phone or a tablet held upright.
+
+proc sideways*(): bool = ui.w > ui.h
+  ## (0.99.9) The window is wider than it is tall: a tablet on its side, a desktop's.
+
 proc textKeyboard*(kind: KeyboardKind; enter = keReturn) =
   ## The keyboard the text box drawn next asks for on a phone or a tablet: digits, a phone
   ## number's, an email's, a web address's, a password's -- and what its Enter key says (Next
@@ -1348,7 +1369,8 @@ proc takePress*(): bool =
   ## The left button went down this frame and nobody took it yet. (A control of your own: rather
   ## `takePressIn(r)`, which takes it only when nothing drawn after it over the press is there;
   ## `hover(r) and takePress()` asked by the app's own code is said, once where, in a debug
-  ## build: the old form, deprecated -- 0.99.4.)
+  ## build: the old form, deprecated -- 0.99.4; `takePress` marked `{.deprecated.}` in 1.0, for
+  ## app code: the kit's own controls go on taking presses with it, and `hover` stays.)
   if ui.pressed and not ui.pressUsed:
     ui.pressUsed = true
     when compileOption("stacktrace"): oldPressAsked()
@@ -1515,7 +1537,8 @@ proc oldPressAsked() =
     let site = f.extractFilename & "(" & $es[^3].line & ")"
     if site in coverSites: return
     coverSites.add site
-    stderr.writeLine "retroui: takePress() asked at " & site & " is the old form (deprecated, 0.99.4) -- " &
+    stderr.writeLine "retroui: takePress() asked at " & site & " is the old form (deprecated, 0.99.4; marked " &
+                     "{.deprecated.} in 1.0) -- " &
                      "write takePressIn(r): `hover(r) and takePress()` takes a press under a control drawn " &
                      "after it (the control drawn last takes the press, 0.99.3)"
 
@@ -1719,6 +1742,10 @@ template wakeInShown*(r: Rect; ms: int; what = "") =
   ## clock): only while `r` can be seen -- scrolled out of view or clipped
   ## away, it wakes nothing, and an app at rest takes no time. `what`: what
   ## it is ("a spinner"), for the inspector's "why a frame runs" (0.97).
+  ## `r` is where it is drawn this frame, in the clip it is drawn in: ask it where it draws --
+  ## inside the pane, before `popClip` --, not before it is placed (an empty `r` wakes nothing).
+  ## A window hidden or on another desktop runs no frames at all; its next frame comes when it is
+  ## shown again, and what moves picks up from the time then (0.99.9).
   let wr = r
   if intersects(wr, clipRect()) and intersects(wr, rect(0, 0, ui.w, ui.h)):
     const at = instantiationInfo(-1)
@@ -3266,7 +3293,13 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
       ui.active = 0
     else:
       result.down = over and ui.mouseDown
+      result.dragging = ui.mouseDown
   result.hover = over
+  result.x = ui.mx
+  result.y = ui.my
+  if result.dragging:
+    result.startX = ui.pressX
+    result.startY = ui.pressY
 
 # ---- drag and drop ------------------------------------------------------------
 
@@ -3631,6 +3664,14 @@ var keepWidths, keepWidthsNow: Table[Hash, int]
 
 proc keepKey(id: Id; idx: int): Hash = !$(hash(id) !& hash(idx))
 
+proc keepOneLine*() =
+  ## (0.99.9) In a row that wraps (`row:` without widths): this one does not -- its widgets
+  ## stay side by side, wider than the room if they are (the page scrolls sideways, as a row of
+  ## widths does). Wheels that make one picker (`wheelGroup`) keep their row with it.
+  if ui.frames.len == 0: return
+  let f = top()
+  if f.kind == lkRow: f.oneLine = true
+
 proc keepWithNext*() =
   ## In a row that wraps (`row:` without widths): the next widget goes to
   ## the next line with the one after it when the two do not fit on this
@@ -3647,7 +3688,7 @@ proc beginCell*(w: int; fill = false): Rect =
   case f.kind
   of lkCol, lkGroup:
     let ww = if fill or w <= 0 or w > f.w: f.w else: w
-    result = rect(f.x, f.cy, ww, 0)
+    result = rect(if f.center: f.x + (f.w - ww) div 2 else: f.x, f.cy, ww, 0)
   of lkRow:
     var ww = if w <= 0: 80 else: w
     if f.nw > 0:
@@ -3672,7 +3713,7 @@ proc beginCell*(w: int; fill = false): Rect =
     f.natW += ww + Gap
     if f.springX >= 0:
       f.tailNow += ww + Gap            # after a spring: measured, not wrapped
-    elif f.nw == 0 and f.cx > f.x and f.cx + ww + after > f.x + f.w:
+    elif f.nw == 0 and not f.oneLine and f.cx > f.x and f.cx + ww + after > f.x + f.w:
       newline(f)
       # (one that fills what is left of the line, wrapped: all of the new line -- a row in a
       # row after one that took the line, as `timeWheels` after `dateWheels`)
@@ -3993,6 +4034,52 @@ template adaptive*(minW: int; body: untyped) =
     beginRow(ws.toOpenArray(0, n - 1))
     body
     endRow()
+
+var boxes: seq[tuple[cell: Rect; pad: int]]
+  ## (the boxes begun and not ended: `beginBox`)
+
+proc beginBox*(pad = 0; maxW = 0; center = false) =
+  ## A column in the room there is (0.99.9): `pad` design pixels of room round what is in it, at
+  ## most `maxW` design pixels wide (0: all the room) and then in the middle of the room, its
+  ## cells narrower than it in its middle (`center`). `endBox` ends it.
+  let cell = beginCell(0, fill = true)
+  let p = dp(pad)
+  var x = cell.x + p
+  var w = max(0, cell.w - 2 * p)
+  if maxW > 0 and dp(maxW) < w:
+    x += (w - dp(maxW)) div 2
+    w = dp(maxW)
+  boxes.add (cell, p)
+  ui.frames.add LFrame(kind: lkCol, x: x, y: cell.y + p, w: w, dy: top().dy, cx: x,
+                       cy: cell.y + p, bottom: cell.y + p, center: center)
+
+proc endBox*() =
+  ## Ends `beginBox`.
+  if boxes.len == 0: return
+  let (cell, p) = boxes.pop()
+  let f = ui.frames.pop()
+  springEnd(f)
+  endCell(rect(cell.x, cell.y, cell.w, 0), f.bottom - f.y + 2 * p)
+
+template padded*(n: int; body: untyped) =
+  ## What `body` lays out with `n` design pixels of room all round it (0.99.9).
+  beginBox(pad = n)
+  body
+  endBox()
+
+template centered*(body: untyped) =
+  ## What `body` lays out each in the middle of the room, a label, a button, a dial's face: one
+  ## under another (0.99.9; a cell as wide as the room fills it as before).
+  beginBox(center = true)
+  body
+  endBox()
+
+template column*(maxW: int; body: untyped) =
+  ## What `body` lays out in a column at most `maxW` design pixels wide, in the middle of the room
+  ## (0.99.9): `column(maxW = 430):` a phone's width of form on a tablet or a desktop.
+  beginBox(0, maxW)
+  body
+  endBox()
 
 proc layoutDepth*(): int = ui.frames.len
   ## How many rows, columns, groups and frames are open now (a control that
@@ -4990,6 +5077,7 @@ proc applyEvent(e: Event): bool =
   of AppPauseEvent:
     ui.paused = true
     ui.keysHeld = {}
+    guardAway()                          # (0.99.9: the GPU's start held, whatever comes next)
     for hook in pauseHooks: hook()
   of AppResumeEvent:
     ui.paused = false
@@ -5733,6 +5821,10 @@ endFrameHooks.add proc () =
 var
   statT0: MonoTime
   statAvg: float                  # ms, smoothed
+  shownAt: MonoTime               # (0.99.9: the last frame shown, when)
+  shownGaps: array[120, float32]  # (... the times between frames shown one after another, ms)
+  shownGapN: int
+  shownWanted: bool               # (... and whether it asked for the next frame at once)
   statSum, statMax: float
   statN, statPresented: int
   statAt: MonoTime
@@ -5776,6 +5868,15 @@ proc noteFrame(presented: bool) =
   if presented:
     inc shownCount
     if firstShownMs < 0: firstShownMs = int((getMonoTime() - statStart).inMilliseconds)
+    # (0.99.9: the time since the frame shown before it, when that one asked for the next at once
+    # -- something moving --: `screenRefreshHz`, `frameVerdict`)
+    let t = getMonoTime()
+    let gap = float32((t - shownAt).inMicroseconds) / 1000
+    if shownWanted and gap > 2 and gap < 1000:
+      shownGaps[shownGapN mod shownGaps.len] = gap
+      inc shownGapN
+    shownAt = t
+    shownWanted = ui.redraw or (ui.wakeAt > 0 and ui.wakeAt - ui.now <= 20)
   if not statsOn: return
   if ms >= 250:
     # (a frame long enough to feel: where the mouse was, the key, the
@@ -5808,6 +5909,46 @@ proc noteFrame(presented: bool) =
 proc frameTime*(): float = statAvg
   ## How long the app's frames take to build and draw, in milliseconds
   ## (smoothed); RETRO_STATS=1 prints it every 2 seconds.
+
+type FrameVerdict* = enum
+  ## (0.99.9) How the frames shown one after another kept up with the screen lately.
+  fvUnknown = "not known yet",   ## too few frames came one after another
+  fvSmooth = "smooth",           ## one in fifty or fewer took two of the screen's turns
+  fvDropping = "dropping frames",## up to one in four did
+  fvSlow = "slow"                ## more did
+
+const RefreshRates = [24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240]
+
+proc gapsSorted(): seq[float32] =
+  result = @(shownGaps.toOpenArray(0, min(shownGapN, shownGaps.len) - 1))
+  result.sort()
+
+proc screenRefreshHz*(): int =
+  ## (0.99.9) The screen's refresh rate as the frames shown back to back say it -- where the system
+  ## gives the screen's turns (the GPU's frames, most systems) its rate, else the pace the kit
+  ## draws at --, snapped to a known rate (60, 90, 120, 144...); 0 until a few dozen frames came
+  ## one after another (an animation, a scroll).
+  if shownGapN < 24: return 0
+  let g = gapsSorted()
+  let hz = 1000 / float(g[g.len div 4])          # (the shorter quarter: the screen's own turn)
+  var best = 1e9
+  for r in RefreshRates:
+    let d = abs(hz - float(r)) / float(r)
+    if d <= 0.1 and d < best:
+      best = d
+      result = r
+
+proc frameVerdict*(): FrameVerdict =
+  ## (0.99.9) How the frames shown one after another lately kept up with the screen
+  ## (`screenRefreshHz`): smooth, dropping some, slow.
+  let hz = screenRefreshHz()
+  if hz == 0: return fvUnknown
+  let turn = 1000 / float(hz)
+  var long = 0
+  for g in gapsSorted():
+    if g > turn * 1.5: inc long
+  let n = min(shownGapN, shownGaps.len)
+  if long * 50 <= n: fvSmooth elif long * 4 <= n: fvDropping else: fvSlow
 
 proc firstFrameMs*(): int = firstShownMs
   ## How long after the program started its first frame was shown, in

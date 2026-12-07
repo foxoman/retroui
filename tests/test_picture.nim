@@ -47,6 +47,12 @@ for s in [2, 4, 8]:
 writeFile(dir / "big.jpg", data)
 let c = coverPicture(dir / "big.jpg", 300, 300)
 check c != nil and c.w == 300 and c.h == 300, "a 4:3 photo cut to cover a square cell: 300 x 300"
+# (0.99.9: a tall one cut round its upper third, not its middle -- green grows down the photo)
+writeFile(dir / "tall.jpg", encodeJpeg(photo(0, 600, 1800), 90))
+let mid = coverPicture(dir / "tall.jpg", 300, 300)
+let top = coverPicture(dir / "tall.jpg", 300, 300, upper = true)
+check top != nil and top.w == 300 and ((top.px[150 * 300 + 150] shr 8) and 255) + 30 <
+      ((mid.px[150 * 300 + 150] shr 8) and 255), "a tall photo cut round its upper third: higher than its middle"
 
 # ---- in a feed --------------------------------------------------------------------------------------
 
@@ -139,6 +145,17 @@ while (getMonoTime() - t0).inMilliseconds < 20_000:
   sleep(200)                         # (time for several to be decoded between two frames)
 let p0 = pictureBitmap(dir / "p0.jpg", r0.w, 150)
 check p0 != nil and p0.format == bfRgb565 and p0.px.len == 0, "a photo kept packed, as the worker packed it"
+block:
+  # (0.99.9: one asked for in full color kept in four bytes a pixel)
+  var full: Bitmap
+  let t1 = getMonoTime()
+  while full == nil and (getMonoTime() - t1).inMilliseconds < 20_000:
+    full = pictureBitmap(dir / "p0.jpg", r0.w, 150, fullColor = true)
+    discard beginFrame()
+    view()
+    endFrame()
+    sleep(50)
+  check full != nil and full.format == bfArgb32, "one asked for in full color: four bytes a pixel"
 check most == picturesPerFrame, "several decoded between two frames: " & $picturesPerFrame &
       " taken in a frame, the rest in the next (" & $most & ")"
 

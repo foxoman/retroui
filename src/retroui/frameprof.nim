@@ -65,8 +65,11 @@ type
 
 var
   profPage* = ""
-    ## (0.99.7) The page the app shows now -- set it as it changes ("Channels", "Player"):
-    ## `frameReport` counts each page's frames apart.
+    ## (0.99.7) The page the app shows now -- a variable: assign it as the page changes,
+    ## `profPage = "Player"` --: `frameReport` counts each page's frames apart.
+  frameReportNotes*: proc (): string {.closure.}
+    ## (0.99.9) The app's own lines at the top of `frameReportText` -- its player's events, the
+    ## stream's format, what it did --: what a report from a phone needs besides the frames.
   profState* = fdRest
     ## (0.99.7; the kit sets it each frame) What went on while this frame was drawn.
 
@@ -246,6 +249,11 @@ proc frameReportText*(spansOfSlowest = 3): string =
   ## and 50 ms --, then its slowest frames with their `spansOfSlowest` longest spans and their
   ## counters.
   let pages = frameReport()
+  if frameReportNotes != nil:
+    try:
+      let n = frameReportNotes()
+      if n.len > 0: result.add n & (if n.endsWith("\n"): "" else: "\n")
+    except CatchableError: discard
   for p in pages:
     result.add "page " & (if p.page.len > 0: p.page else: "(none set)") & "\n"
     for st in FrameDoing:

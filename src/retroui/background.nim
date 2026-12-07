@@ -104,6 +104,7 @@ type
     page: int
     ask: AskKind
     cover: bool        # (a picture made to cover maxW x maxH, cut to it: `pictureAsync`'s `cover`)
+    upper: bool        # (0.99.9: ... round its upper third: `pictureAsync`'s `upper`)
     compact: bool      # (0.99.7: an opaque one packed as bfRgb565 on the worker: `pictureAsync`'s)
 
 type
@@ -205,7 +206,7 @@ proc runTask(t: Task) =
           let keep = side <= thumbMaxSide and thumbCacheOn() and worthKeeping(t.path)
           var b = if keep and not t.cover: cachedThumb(t.path, side) else: nil
           if b == nil and t.cover:
-            b = coverPicture(t.path, t.maxW, t.maxH)
+            b = coverPicture(t.path, t.maxW, t.maxH, t.upper)
           elif b == nil:
             b = loadPicture(t.path, t.maxW, t.maxH)
             if keep and b != nil: keepThumb(t.path, side, b)
@@ -331,7 +332,7 @@ proc submit(t: sink Task; onDone: TaskDone): int =
   wakeIn(15)
 
 proc pictureAsync*(path: string; maxW, maxH: int; priority = 0; group = 0;
-                   onDone: TaskDone = nil; cover = false; compact = false): int =
+                   onDone: TaskDone = nil; cover = false; compact = false; upper = false): int =
   ## Decodes the picture `path` (no larger than `maxW` x `maxH`) on a worker
   ## thread; returns the ticket its `TaskResult` will carry. Higher
   ## `priority` goes first; of the same priority the newest goes first.
@@ -339,9 +340,10 @@ proc pictureAsync*(path: string; maxW, maxH: int; priority = 0; group = 0;
   ## cover `maxW` x `maxH` and cut to it, its middle kept (a photo in a cell of
   ## its own shape, 0.97) -- decoded no larger than that needs. `compact` (0.99.7): a picture with
   ## nothing see-through in it packed in two bytes a pixel on the worker (`TaskResult.packed`,
-  ## `toBitmap` gives a `bfRgb565` one), not on the thread that draws.
+  ## `toBitmap` gives a `bfRgb565` one), not on the thread that draws. `upper` (0.99.9): with
+  ## `cover`, cut round its upper third (`coverPicture`).
   submit(Task(kind: tkPicture, path: path, maxW: maxW, maxH: maxH,
-              priority: priority, group: group, cover: cover, compact: compact), onDone)
+              priority: priority, group: group, cover: cover, compact: compact, upper: upper), onDone)
 
 proc pageAsync*(path: string; page, maxW, maxH: int; priority = 0; group = 0;
                 onDone: TaskDone = nil): int =

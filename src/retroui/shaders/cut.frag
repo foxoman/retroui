@@ -1,9 +1,10 @@
 #version 450
 // A mask's end (0.99.3): what was under its corners put back where the corners are cut, by how
-// much of each pixel is outside them -- as the CPU's `cornerCover`. uPass as glass.frag's.
+// much of each pixel is outside them -- as the CPU's `cornerCover`. uPass as glass.frag's. uKeep
+// (0.99.9, a fade): how much of what was drawn inside is kept, 1 all.
 layout(set = 0, binding = 0) uniform texture2D uTex;
 layout(set = 0, binding = 4) uniform sampler uTexS;
-layout(push_constant) uniform P { vec4 uPart; vec4 uRect; vec2 uRadH; float uPass; } p;
+layout(push_constant) uniform P { vec4 uPart; vec4 uRect; vec2 uRadH; float uKeep; float uPass; } p;
 layout(location = 0) out vec4 fragColor;
 void main() {
   vec2 f = floor(gl_FragCoord.xy);
@@ -22,7 +23,7 @@ void main() {
     float d = sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
     cov = clamp(floor((r - d + 0.5) * 256.0), 0.0, 256.0);
   }
-  float w = (255.0 - min(255.0, floor(cov * 255.0 / 256.0))) / 255.0;
+  float w = 1.0 - (1.0 - (255.0 - min(255.0, floor(cov * 255.0 / 256.0))) / 255.0) * p.uKeep;
   if (p.uPass > 1.5) fragColor = t * w;
   else if (p.uPass > 0.5) fragColor = vec4(w);
   else fragColor = vec4(t.rgb, w);

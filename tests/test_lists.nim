@@ -3,7 +3,7 @@
 ## from httpRequest(onChunk) against a local server.
 
 import std/[os, osproc, strutils, exitprocs]
-import retroui/[lists, http, mapfile]
+import retroui/[lists, http, mapfile, jobs]
 
 var passed {.threadvar.}: int
 template check(cond: bool; what: string) =
@@ -137,6 +137,32 @@ proc main() =
     sleep(100)
   check net == 20000, "httpRequest(onChunk = m3uChunks(...).chunks): 20 000 channels as they came"
   removeDir(dir)
+
+  # (0.99.9: a long list's order, groups and words made on a worker, taken in one move)
+  block:
+    let names = @["BBC Arabic", "al Jazeera", "Zee TV", "BBC One", "Oman TV", "beIN Sports 1"]
+    let groups = @["News", "News", "Movies", "News", "Local", "Sports"]
+    let texts = @["", "Qatar", "India", "", "Muscat", ""]
+    let ix = indexList(names, groups, texts)
+    check ix.order == @[1'i32, 0, 3, 2, 4, 5], "by group as they came, then by name, case aside (" & $ix.order & ")"
+    check ix.groups.len == 4 and ix.groups[0] == ("News", 0'i32, 3'i32) and ix.groups[3].name == "Sports",
+          "each group's run"
+    check ix.findIn("bbc") == @[0'i32, 3] and ix.findIn("bbc ar") == @[0'i32] and ix.findIn("musc") == @[4'i32],
+          "found by the words' beginnings, its own and its more words"
+    check ix.findIn("").len == 6 and ix.findIn("nothing").len == 0, "all for nothing asked; none for no match"
+    var many, kinds: seq[string]
+    for i in 0 ..< 86_000:
+      many.add "Channel " & $(86_000 - i)
+      kinds.add ["News", "Movies", "Sports", "Kids"][i mod 4]
+    let j = indexListAsync(many, kinds, @[])
+    var waited = 0
+    while not j.done and waited < 60_000:
+      sleep(20)
+      waited += 20
+    let big = j.take
+    check big.order.len == 86_000 and big.groups.len == 4 and big.findIn("channel 4200").len >= 1,
+          "86 000 records put in order on a worker, taken whole"
+    check j.value.order.len == 0, "...moved, not copied"
   echo "lists: ", passed, " checks passed"
 
 main()

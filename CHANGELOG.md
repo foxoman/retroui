@@ -1,5 +1,122 @@
 # Changes
 
+## 0.99.9
+
+What Dial, a clock app drawn by hand, and Ramsa TV found -- each fixed with a test that failed
+before it, each addition a new proc or option with the old code drawn as it was -- and discs and
+rings drawn by the GPU's shader.
+
+**Fixed (Dial)**
+
+- **Animated shapes past the upload budget** drew every other frame: a disc resized each frame
+  was new each frame, held back each frame. A shape held at a place the frame before is not held
+  again there (`gpuUploadBudget`); tests/test_gpubudget.nim resizes two past it.
+- **`timeWheels` in a narrow cell** wrapped its wheels under each other: a wheel group's row keeps
+  to one line now (`keepOneLine`, new).
+- **`setBareWindow`** took the room out of the kit's own sheets, dialogs and alerts too: their
+  insides keep 8 design pixels (`CardPad`, new); the app's own layout is as bare as before.
+- **`editAt(frameless = true)` in Glass** filled its place white over the app's own box: the
+  field's face is left to the box around it.
+- **`drawTabular`** drew "·" (any letter of more than one byte) as two broken halves, and measured
+  each letter alone where `textWidth` measures the run: it lays out runs between the digits now,
+  `tabularWidth` the same way.
+- **RETRO_SCRIPT**: `wait:SECONDS` waits the seconds as they pass with RETRO_SNAPSHOT too (its
+  window kept a faster clock of its own: a thread's answer never came); `drag:FROM>@X,Y` (new);
+  RETRO_SNAPSHOT with no steps wrote a black picture -- the first frame drawn is not always shown:
+  the first step waits for one shown.
+- **`retrokit drive` "click Dial"** clicked the window called Dial, not the tab: a control acted on
+  comes before the window, a pane or a group of that name.
+
+**New for apps drawn by hand (Dial)**
+
+- `arc(cx, cy, r, a0, a1, width, c, round = true)`: a part of a circle's outline, its ends round
+  or square; `discs(points, r, c)`: many discs as one shape.
+- **Discs and rings by the GPU's shader** (`disc`, `ring`): no mask made, sent or kept for them --
+  a dial that grows each frame costs what one that stays does; on the CPU each pixel's cover from
+  its distance to the middle, as the shader works it out (the goldens made again; the GPU's within
+  2 levels on OpenGL and Vulkan).
+- `faded(alpha): body` (`beginFade`, `endFade`): a part of the frame seen through as one layer --
+  a shape over another in it hides it as it does unfaded --, on the CPU and the GPU (the mask's
+  shader takes how much is kept).
+- `Hit.dragging`, `x`, `y`, `startX`, `startY`: a press held past its control, where it is and
+  where it began (a dial turned, a knob dragged off its track).
+- `padded(16):`, `centered:`, `column(maxW = 430):` (`beginBox`, `endBox`): room round a column,
+  its cells in the middle, a column of a width in the middle of the room.
+- `upright()`, `sideways()`, `keyboardRect()`; the window's size class is `sizeClass` (as it was).
+- `scrollArea(key, area, contentLen, v, sideways)`: a place of the app's own that scrolls -- the
+  wheel, a finger's fling, the scroll line.
+- `text(x, y, s, c, align = alRight)`, `drawTabular(..., align)`: `x` the text's left end, middle
+  or right end (`Align`, business's, now gfx's).
+- `sheetCard(open, h)`: a sheet of the app's own, placed and moved as the kit's bottom sheet,
+  how far it is open; `sheetFace(r)` its face in the look.
+- `screenRefreshHz()`, `frameVerdict()` (`fvSmooth`, `fvDropping`, `fvSlow`): the frames shown
+  one after another lately, measured.
+- `retroui/timezones`: `zoneTime`, `utcOffsetAt`, `zoneAbbrev`, `summerTimeAt`, `zone` (a
+  std/times `Timezone`), `zoneNames`, `zoneKnown` -- the system's zone files, Android's one file of
+  them, a folder of the app's own (`zoneDirs`; Windows has none the kit reads).
+- `retroui/notifyat`: `notifyAt(time, title, body, tag, repeatDays)`, `cancelNotifyAt(tag)`,
+  `notifyAtTags`, `exactAllowed`, `askExactAllowed` -- on Android the system's alarm clock posts
+  it with the app closed, set again when the phone starts (the kit's receiver goes in the APK of
+  an app that imports it: `src/retroui/android/alarm`); elsewhere while the app runs, kept across
+  its restarts.
+- `retroapk --small` (Nim's `--opt:size`, unused functions left out at the link, the same ones
+  folded), `--size-report` (the APK's files and the library's largest functions, `apkSizeReport`);
+  `--java:DIR` with .java files and no classes.dex compiles them (javac, the SDK's android.jar, d8
+  or dx).
+- SKILL.md: three short recipes near its top -- an animated control of your own, a sheet of your
+  own, a phone, an upright tablet and one on its side.
+- Docs: `wakeInShown` (where to ask it), `backdropBlur`'s cost while what is under it moves.
+
+**For Ramsa TV**
+
+- `profPage` is a variable: assign it (`profPage = "Player"`) -- said so where it is documented.
+- `retroapk` puts the kit's own packages (`packages/*/src` beside a kit cloned from git) on the
+  path: an app that imports retro_exoplayer builds with no `--nim:--path`.
+- retro_exoplayer 0.4: `streamShape(key, shape)` (and `shape` changed while it plays is sent);
+  `streamView(cueStyle = CueStyle(size, ink, plate))` the subtitles' look -- the player's own view's
+  too --, `drawCue` for a picture of the app's own; `StreamEvent.bitrate`, `droppedFrames`,
+  `soundFormat`, `recordedBytes`; `streamRecord(key, path)`, `streamRecordStop` -- what it plays
+  written to a file as it comes (an MPEG-TS stream, HLS of TS pieces).
+- `pictureBitmap`, `pictureAt`, `picture`: `pfTop` cuts round the upper third (a face, a poster's
+  title, a wide backdrop from a tall poster); `fullColor` keeps one in four bytes a pixel whatever
+  `compactPictures` says; `pictureBitmap(src, place)`. `assetCacheBytes` beside `trimAssetCache`
+  (0 empties it) and `cachedPath` (the file of an address).
+- `retroui/lists`: `indexList(names, groups, texts)`, `indexListAsync` (on a worker, taken whole
+  with the new `Job.take` -- moved, not copied), `findIn(ix, query)`: 86 000 channels in order, by
+  group, found by their words' beginnings.
+- `deviceFacts(extra)`, `moreDeviceFacts` (the app's own lines in This Device and Copy Info),
+  `frameReportNotes` (the app's own lines at the top of `frameReportText`).
+- A self test from the command line: `scroll:SECONDS[:NAME]` (a finger's swipes that long) and
+  `report:FILE` (the frame report, the app's notes with it) as RETRO_SCRIPT's steps.
+- The GPU's start guard: an app closed at once or put away (an update replacing it) after its
+  first frame is not counted as a start that failed (`guardAway`).
+- Docs: what shows beside a film narrower than its place under the app (the player's own black);
+  `under =` goes in 1.0 (a view is laid under the app's picture since 0.99.3 either way);
+  `hover(r) and takePress()` is marked deprecated in 1.0 (both procs stay: the kit's own).
+
+**Also**: Metal's fragment numbers rounded up to 16 bytes as its shaders read them; the web page
+asks WebGPU once more when its first ask comes back empty; the Wayland and iOS Simulator checks
+say more when they fail.
+
+Not in 0.99.9: Android's video buffers into Vulkan (the plan, opt-in, is in docs/tv.md -- it
+needs the tablet it is for); Cast (Google's Cast library is not on Maven Central); devices in CI;
+notifications' buttons on Windows; Dial's own source as an example (not given).
+
+### What changed for app code
+
+| Before | Now | Why |
+|---|---|---|
+| `business.Align` | `Align` in gfx (the same values) | `text(align)` takes it too |
+| `disc`, `ring` drawn from a polygon | drawn exactly (their edge pixels a little different) | the GPU's shader, no mask |
+| `drawTabular(x, y, s, c, st)` | `..., align = alLeft` | as `text(align)` |
+| (new) | `arc`, `discs`, `faded`, `beginFade`, `endFade`, `padded`, `centered`, `column`, `beginBox`, `endBox`, `keepOneLine`, `CardPad`, `upright`, `sideways`, `keyboardRect`, `scrollArea`, `sheetCard`, `sheetFace`, `screenRefreshHz`, `frameVerdict`, `Hit.dragging`/`x`/`y`/`startX`/`startY`, `retroui/timezones`, `retroui/notifyat`, `indexList`, `indexListAsync`, `findIn`, `Job.take`, `pfTop`, `fullColor`, `assetCacheBytes`, `moreDeviceFacts`, `frameReportNotes`, `guardAway`, `apkSizeReport` | Dial's and Ramsa TV's asks |
+
+Run here: every new test on the CPU, on OpenGL (llvmpipe) and on Vulkan (lavapipe, under the
+validation layer); the goldens made again from the CPU and the GPU's checked against them; the
+alarm receiver's and retro_exoplayer's dex made (dx, R8) and read back. Not run: anything on a
+phone (the receiver, the recording, the subtitles' look), Metal, Direct3D, WebGPU's new shader on
+a browser's GPU (CI runs them).
+
 ## 0.99.8
 
 Every CI failure found and mended, a canvas and an avatar that allocate (next to) nothing a frame,

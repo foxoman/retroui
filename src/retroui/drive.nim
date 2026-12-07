@@ -76,9 +76,19 @@
 ##   RETRO_PLAY="click:Add;type:Milk;key:enter;wait:2" ./notes
 ##
 ## The steps: `click:NAME` (or `click:@X,Y`, a point in logical pixels: a canvas, a picture),
-## `dblclick:NAME`, `rclick:NAME`, `type:TEXT`, `key:ctrl+s`,
-## `wait:SECONDS` or `wait:NAME` (until it is there), `focus:NAME`, `set:NAME=VALUE`,
-## `shot:FILE` (a picture then), `quit`; "\;" a semicolon in a step.
+## `dblclick:NAME`, `rclick:NAME`, `drag:NAME>@X,Y` (or `drag:@X,Y>@X,Y`: pressed there, moved,
+## let go at the second point), `type:TEXT`, `key:ctrl+s`,
+## `wait:SECONDS` (the seconds as they pass -- with RETRO_SNAPSHOT too, whose window keeps a
+## faster clock of its own: a thread's or the network's answer has the time it takes) or
+## `wait:NAME` (until it is there), `focus:NAME`, `set:NAME=VALUE`,
+## `shot:FILE` (a picture then), `scroll:SECONDS` (or `scroll:SECONDS:NAME`: a finger's swipes up and
+## down that long, in the control), `report:FILE` (the frame report so far, `frameReportText` with
+## the app's notes: a script with one counts the frames from its start), `quit`; "\;" a semicolon
+## in a step. The first step waits for the window's first frame on the screen; RETRO_SNAPSHOT
+## with no steps is that frame. A self test of an app on a phone, in one line (0.99.9):
+##
+## .. code-block:: sh
+##   RETRO_SCRIPT="click:Channels;scroll:10;click:BBC Arabic;wait:10;report:/sdcard/Download/self.txt;quit"
 ##
 ## **Inside the app**: `driveAsk(command, done)` runs a command as a client would and gives its
 ## answer to `done` -- an assistant's tools that click and type (`retroui/assistant`'s
@@ -94,9 +104,9 @@
 import std/strutils
 import uirelays/[input, access]
 when not defined(wasm):
-  import std/[os, nativesockets, base64, tables]
+  import std/[os, nativesockets, base64, tables, times]
   import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-  import core, gfx, inspect, headless, appicon, imaging
+  import core, gfx, inspect, headless, appicon, imaging, frameprof
 
 var drivePortNow = 0
 
@@ -292,6 +302,11 @@ when not defined(wasm):
       toX, toY: int               # (a drag: where it is let go)
       button: MouseButton
       mouse: bool
+      wallUntil: float            # (a script's wait: the clock on the wall's time too, 0.99.9)
+
+  var
+    scrollUntil = 0.0             # (a script's "scroll": when its swipes end, 0.99.9)
+    swipeUp = false               # (... which way the next goes)
 
   var
     listenFd = osInvalidSocket
@@ -451,13 +466,17 @@ when not defined(wasm):
     -1
 
   proc findCtl(name: string; roles: set[AccessRole]; nth: int): int =
-    ## (a control by its name: with no role asked, one that is not a label
-    ## first -- a label names the box after it, and the box is meant)
+    ## (a control by its name: with no role asked, one that is acted on first -- not a label,
+    ## which names the box after it, nor the window, a pane or a group, whose name is the app's
+    ## or a page's: "click Dial" the tab, not the window called Dial, 0.99.9 --, then one that is
+    ## not a label, then any)
     if roles.len > 0: return findAll(name, roles, nth)
-    var others: set[AccessRole]
+    var acted, others: set[AccessRole]
     for r in AccessRole:
       if r != arLabel: others.incl r
-    result = findAll(name, others, nth)
+      if r notin {arLabel, arWindow, arPane, arGroup}: acted.incl r
+    result = findAll(name, acted, nth)
+    if result < 0: result = findAll(name, others, nth)
     if result < 0: result = findAll(name, {}, nth)
 
   proc lookup(req: Req): int =
@@ -716,7 +735,8 @@ when not defined(wasm):
         nextFrame()
       else:
         let ms = max(0, req.num("ms"))
-        pending = Pending(what: wMs, req: req, untilMs: ui.now + ms)
+        pending = Pending(what: wMs, req: req, untilMs: ui.now + ms,
+                          wallUntil: if req.flag("wall"): epochTime() + ms / 1000 else: 0.0)
         wakeIn(max(1, ms))
     of "quit":
       answer(req, "\"ok\":true")
@@ -831,6 +851,12 @@ when not defined(wasm):
       if ui.now < p.untilMs:
         wakeIn(p.untilMs - ui.now)
         return false
+      if epochTime() < p.wallUntil:
+        # (a window in memory keeps a clock of its own, a frame each time it is asked: the
+        # seconds a thread or the network takes waited for as they pass)
+        os.sleep(10)
+        nextFrame()
+        return false
       pending = Pending()
       answer(p.req, "\"ok\":true")
     of wNode:
@@ -915,34 +941,61 @@ when not defined(wasm):
     if cur.strip.len > 0: steps.add cur.strip
     for st in steps:
       let verb = st.split(':', 1)[0].strip.toLowerAscii
-      if verb notin ["click", "dblclick", "rclick", "type", "key", "wait", "shot", "quit", "focus", "set"]:
-        return "no step \"" & verb & "\" (click, dblclick, rclick, type, key, wait, shot, focus, set, quit)"
+      if verb notin ["click", "dblclick", "rclick", "drag", "type", "key", "wait", "shot", "quit", "focus",
+                     "set", "scroll", "report"]:
+        return "no step \"" & verb & "\" (click, dblclick, rclick, drag, type, key, wait, shot, focus, " &
+               "set, scroll, report, quit)"
     ""
 
+  proc pointArg(a: string): seq[string] =
+    ## (`@X,Y`, a point in logical pixels: its two numbers; @[] it is not one)
+    let xy = if a.startsWith("@"): a[1 .. ^1].split(',') else: @[]
+    if xy.len == 2 and xy[0].strip.len > 0 and xy[1].strip.len > 0 and
+       allCharsInSet(xy[0].strip, Digits) and allCharsInSet(xy[1].strip, Digits):
+      result = @[xy[0].strip, xy[1].strip]
+
   proc stepReq(st: string): Req =
-    ## (a step as a driver's command: "click:Open", "type:Hi", "key:ctrl+s", "wait:2" seconds or
-    ## "wait:Saved" a control, "shot:FILE", "set:Name=value", "focus:Name", "quit")
+    ## (a step as a driver's command: "click:Open", "drag:@10,10>@200,10", "type:Hi",
+    ## "key:ctrl+s", "wait:2" seconds or "wait:Saved" a control, "shot:FILE", "set:Name=value",
+    ## "focus:Name", "quit")
     let parts = st.split(':', 1)
     let verb = parts[0].strip.toLowerAscii
     let arg = if parts.len > 1: parts[1] else: ""
     result.add ("step", st, true)
     case verb
+    of "drag":
+      # (0.99.9: "drag:FROM>@X,Y" -- FROM a control's name or a point --, pressed there, moved
+      # in a dozen frames, let go there: a dial turned, a stroke drawn, a slider's knob)
+      result.add ("cmd", "drag", true)
+      let ends = arg.rsplit('>', 1)
+      let a = ends[0].strip
+      let p = pointArg(a)
+      if p.len == 2: result.add [("x", p[0], false), ("y", p[1], false)]
+      else: result.add ("name", a, true)
+      let q = if ends.len > 1: pointArg(ends[1].strip) else: @[]
+      if q.len == 2: result.add [("toX", q[0], false), ("toY", q[1], false)]
     of "click", "dblclick", "rclick":
       result.add ("cmd", "click", true)
       let a = arg.strip
-      let xy = if a.startsWith("@"): a[1 .. ^1].split(',') else: @[]
-      if xy.len == 2 and xy[0].strip.len > 0 and xy[1].strip.len > 0 and
-         allCharsInSet(xy[0].strip, Digits) and allCharsInSet(xy[1].strip, Digits):
+      let p = pointArg(a)
+      if p.len == 2:
         # (a point, logical pixels: "click:@120,48" -- a canvas has no names)
-        result.add [("x", xy[0].strip, false), ("y", xy[1].strip, false)]
+        result.add [("x", p[0], false), ("y", p[1], false)]
       else: result.add ("name", a, true)
       if verb == "dblclick": result.add ("clicks", "2", false)
       if verb == "rclick": result.add ("button", "right", true)
+    of "scroll":
+      # (0.99.9: "scroll:SECONDS" -- or "scroll:SECONDS:NAME", in that control --: a finger's swipes
+      # up and down, one after another, that long: a page scrolled as a person scrolls it)
+      let p = arg.split(':', 1)
+      result.add [("cmd", "scrollfor", true), ("secs", p[0].strip, true)]
+      if p.len > 1 and p[1].strip.len > 0: result.add ("name", p[1].strip, true)
+    of "report": result.add [("cmd", "report", true), ("file", arg.strip, true)]
     of "type": result.add [("cmd", "type", true), ("text", arg, true)]
     of "key": result.add [("cmd", "key", true), ("key", arg.strip, true)]
     of "wait":
       result.add ("cmd", "wait", true)
-      try: result.add ("ms", $int(parseFloat(arg.strip) * 1000), false)
+      try: result.add [("ms", $int(parseFloat(arg.strip) * 1000), false), ("wall", "true", false)]
       except ValueError: result.add ("name", arg.strip, true)
     of "shot": result.add [("cmd", "shot", true), ("file", arg.strip, true)]
     of "focus": result.add [("cmd", "focus", true), ("name", arg.strip, true)]
@@ -1000,8 +1053,10 @@ when not defined(wasm):
     inc framesRun
     if not scripting or pendingOurs: return
     if pending.what != wNone and not pendingDone(): return
-    if accessLast.len == 0:
-      nextFrame()                     # (the first frame first)
+    if accessLast.len == 0 or framesShown() == 0:
+      # (the first frame shown first -- 0.99.9: the first frame drawn is not always shown, and a
+      # picture of the window taken then was black)
+      nextFrame()
       return
     if scriptFailed or stepAt >= steps.len:
       finishScript()
@@ -1011,6 +1066,35 @@ when not defined(wasm):
       return
     let req = steps[stepAt]
     inc stepAt
+    if req.str("cmd") == "report":
+      # (0.99.9: the frame report so far -- with the app's notes, `frameReportNotes` -- written)
+      try: writeFile(req.str("file"), frameReportText())
+      except IOError, OSError:
+        stderr.writeLine "RETRO_SCRIPT: step " & $stepAt & " (" & req.str("step") & "): could not write " &
+                         req.str("file")
+      nextFrame()
+      return
+    if req.str("cmd") == "scrollfor":
+      if scrollUntil == 0:
+        scrollUntil = epochTime() + (try: parseFloat(req.str("secs")) except ValueError: 1.0)
+      if epochTime() >= scrollUntil:
+        scrollUntil = 0
+        nextFrame()
+        return
+      dec stepAt                      # (this step again, after this swipe)
+      var r = rect(0, 0, ui.w, ui.h)
+      let i = if req.has("name"): lookup(req) else: -1
+      if i >= 0: r = nodeRect(accessLast[i])
+      swipeUp = not swipeUp
+      let (y0, y1) = if swipeUp: (r.y + r.h * 3 div 4, r.y + r.h div 4) else: (r.y + r.h div 4, r.y + r.h * 3 div 4)
+      var d: Req = @[("step", req.str("step"), true), ("cmd", "drag", true),
+                     ("x", $(r.x + r.w div 2), false), ("y", $y0, false),
+                     ("toX", $(r.x + r.w div 2), false), ("toY", $y1, false), ("steps", "6", false),
+                     ("finger", "true", false)]
+      if req.has("name") and i < 0:
+        d = @[("step", req.str("step"), true), ("cmd", "drag", true), ("name", req.str("name"), true)]
+      doCommand(d)
+      return
     if req.str("cmd") == "shot":
       if not writeShot(req.str("file")):
         stderr.writeLine "RETRO_SCRIPT: step " & $stepAt & " (" & req.str("step") &
@@ -1048,6 +1132,10 @@ when not defined(wasm):
     scripting = true
     playing = play
     snapshotPath = snapshot
+    for s in steps:
+      if s.str("cmd") == "report":
+        startFrameReport()            # (a report asked for: the frames counted from the start)
+        break
     accessKeep = true
     beginFrameHooks.add scriptFrame
     if play: endFrameHooks.add dotsDraw

@@ -2761,7 +2761,7 @@ class RetroWg {
   // (before the app starts: the device, asked for once -- 1.5 s at most)
   async prepare() {
     if (typeof navigator === "undefined" || !navigator.gpu) return;
-    const ask = (async () => {
+    const askOnce = async () => {
       const ad = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
       if (!ad) return null;
       const info = ad.info || (ad.requestAdapterInfo ? await ad.requestAdapterInfo() : {}) || {};
@@ -2769,8 +2769,13 @@ class RetroWg {
       const dev = await ad.requestDevice({ requiredLimits: { maxTextureDimension2D: ad.limits.maxTextureDimension2D } });
       return { dev, name, software: !!(ad.isFallbackAdapter || info.isFallbackAdapter) ||
                                     /swiftshader|llvmpipe|lavapipe|software|basic render/i.test(name) };
-    })().catch((e) => { console.warn("retro: no WebGPU", e); return null; });
-    const got = await Promise.race([ask, new Promise((r) => setTimeout(() => r(null), 1500))]);
+    };
+    const ask = () => Promise.race([askOnce().catch((e) => { console.warn("retro: no WebGPU", e); return null; }),
+                                    new Promise((r) => setTimeout(() => r(null), 1500))]);
+    let got = await ask();
+    // (0.99.9: asked once more -- a browser that started its GPU process again just after the
+    // first ask lost what it gave: "a valid external Instance reference no longer exists")
+    if (!got) got = await new Promise((r) => setTimeout(r, 300)).then(ask);
     if (got) this.take(got);
   }
   take(got) {

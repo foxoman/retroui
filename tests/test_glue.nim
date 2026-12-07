@@ -134,6 +134,14 @@ block:
   let c = dexClash([("the kit", classesDex), ("retro_exoplayer", dex), ("an app's --java", dex)])
   check c.class.len > 0 and c.first == "retro_exoplayer" and c.second == "an app's --java",
         "two copies of one library: the class and both places named (retroapk stops) -- " & c.class
+  # (0.4, retroui 0.99.9: the subtitles' look, a recording -- made again with build-dex.sh)
+  check "cuestyle" in dex and "stoprecord" in dex, "...its 0.4 in it (the subtitles' look, a recording)"
+  # (retroui 0.99.9: notifyAt's receiver, the kit's own glue -- in the APKs of the apps that import
+  # retroui/notifyat, beside the kit's dex, no class of it twice)
+  let alarm = readFile(root / "src" / "retroui" / "android" / "alarm" / "classes.dex")
+  check "Lorg/retro/RetroAlarm;" in dexClasses(alarm) and
+        dexClash([("the kit", classesDex), ("retroui/notifyat", alarm), ("retro_exoplayer", dex)]).class.len == 0,
+        "notifyAt's receiver: its dex, no class clashing with the kit's or a package's"
 
 block:
   # (0.99.7: -d:exoplayerShared -- ExoGlue alone, the app's own Media3 used: one copy in the APK)

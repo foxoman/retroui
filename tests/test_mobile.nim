@@ -158,6 +158,24 @@ run(2)
 key(KeyDown)
 run(30)
 doAssert m == 45, "15 minutes a row"
+# (0.99.9: in a cell narrower than its wheels -- Dial had 104 on a tablet -- they keep their row: the
+# hour never over the minute)
+var wideH, narrowH: int
+view = proc () =
+  for (x, w) in [(0, 400), (420, 70)]:
+    pushFrame(rect(x, 10, w, 0))
+    timeWheels(h, m)
+    label "under"                              # (where the next line starts: under the wheels)
+    let under = ui.lastRect.y - 10
+    if w == 70: narrowH = under else: wideH = under
+    discard popFrame()
+run(3)
+doAssert wideH > 0 and narrowH == wideH, "the wheels in 70 pixels: one row, as tall as with room (" &
+         $narrowH & " against " & $wideH & ")"
+view = proc () =
+  timeWheels(h, m, minuteStep = 15, hours12 = true)
+  ampmR = ui.lastRect
+run(2)
 key(KeyTab)
 run(2)
 key(KeyUp)

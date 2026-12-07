@@ -1261,11 +1261,17 @@ proc systemName*(): string =
 
 var deviceKnown: tuple[done: bool; system, model: string]
 
-proc deviceFacts*(): seq[(string, string)] =
+var moreDeviceFacts*: proc (): seq[(string, string)] {.closure.}
+  ## (0.99.9) The app's own lines for `deviceFacts` -- and so for the About box's This Device and
+  ## its Copy Info --: what its report of a fault needs besides ("Player": "ExoPlayer 1.11.1,
+  ## FFmpeg's sound decoders"; "Stream": its format). Asked as they are shown.
+
+proc deviceFacts*(extra: openArray[(string, string)] = []): seq[(string, string)] =
   ## (0.99.7) What a report of a fault needs of the device, as the About box's This Device and Copy
   ## Info give it: the system and its version ("Android 12"), the device's model (Android: "HUAWEI
   ## MRDI-W09"), the screen, what draws the frames -- the GPU and its API, or the CPU and why
-  ## (`gpuDescription`) -- and the GPU's APIs in the order they are tried.
+  ## (`gpuDescription`) -- and the GPU's APIs in the order they are tried; then the app's own
+  ## (`moreDeviceFacts`) and `extra` (0.99.9).
   if not deviceKnown.done:
     deviceKnown = (true, osVersion(), deviceModel())
     let name = systemName()
@@ -1282,6 +1288,10 @@ proc deviceFacts*(): seq[(string, string)] =
     if order.len > 0: order.add ", "
     order.add $a
   if order.len > 0: result.add ("GPU order", order)
+  if moreDeviceFacts != nil:
+    try: result.add moreDeviceFacts()
+    except CatchableError: discard
+  result.add extra
 
 proc aboutFacts(app, version: string): seq[(string, string)] =
   result = @[("Version", (if version.len > 0: version else: "-"))]

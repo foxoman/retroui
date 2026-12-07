@@ -292,10 +292,12 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
   except CatchableError:
     result = nil
 
-proc coverPicture*(path: string; w, h: int): Bitmap =
+proc coverPicture*(path: string; w, h: int; upper = false): Bitmap =
   ## The picture in `path` made just big enough to cover `w` x `h` and cut to it, its middle kept
   ## (a photo in a cell of another shape: a feed's, a gallery's, 0.97); decoded no larger than
-  ## that needs (a JPEG at an eighth, a quarter, a half). nil when it cannot be read.
+  ## that needs (a JPEG at an eighth, a quarter, a half). nil when it cannot be read. `upper`
+  ## (0.99.9): cut round its upper third, not its middle -- where a portrait's face is, a poster's
+  ## title, a wide strip of a tall poster for a backdrop.
   if w <= 0 or h <= 0: return nil
   let (pw, ph) = pictureSize(path)
   # (its size not known from its header -- a kind the system reads: fitted into a box as big as
@@ -314,7 +316,7 @@ proc coverPicture*(path: string; w, h: int): Bitmap =
   let s = if sw < b.w or sh < b.h: thumbnail(b, sw, sh) else: b
   result = newBitmap(w, h)
   let ox = max(0, (s.w - w) div 2)
-  let oy = max(0, (s.h - h) div 2)
+  let oy = if upper: clamp(s.h div 3 - h div 2, 0, max(0, s.h - h)) else: max(0, (s.h - h) div 2)
   for y in 0 ..< h:
     let sy = min(s.h - 1, oy + y * min(s.h, h) div h)
     for x in 0 ..< w:
