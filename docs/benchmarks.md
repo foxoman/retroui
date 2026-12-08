@@ -6,8 +6,8 @@ taking turns. Run it on your own machine for your own numbers.
 
 | | |
 |---|---|
-| Machine | Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores |
-| System | Linux 6.18.44-fc-v1252 |
+| Machine | Intel(R) Xeon(R) Processor @ 2.30GHz, 2 cores |
+| System | Linux 6.18.44-fc-v1362 |
 | Compiler | Nim Compiler Version 2.4.2 [Linux: amd64], `-d:release -d:useMalloc -d:strip` |
 | Drawn on | Xvfb (no graphics card: drawn by the processor) |
 
@@ -17,9 +17,9 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 
 | | |
 |---|---|
-| The program (stripped) | 5.8 MB |
-| Start to the first frame on screen | 64 ms |
-| Memory at rest (resident) | 15.3 MB |
+| The program (stripped) | 5.9 MB |
+| Start to the first frame on screen | 42 ms |
+| Memory at rest (resident) | 15.6 MB |
 | Processor at rest | 0.02% of a core |
 
 ## Busy
@@ -28,28 +28,30 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 
 | Scene | Processor a frame | Frames a second | Slowest frames (99th percentile) | Most memory | Allocations a frame |
 |---|---|---|---|---|---|
-| A list: 100,000 rows of three texts, scrolled 8 pixels a frame | 0.65 ms | 59.9 | 18.7 ms | 15.2 MB | 0 |
-| A dashboard: 600 cells, each its own color and a number changing every frame | 0.99 ms | 59.7 | 19.6 ms | 14.9 MB | 0 |
-| A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 0.99 ms | 39.5 | 34.5 ms | 18.2 MB | 0 |
-| Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.26 ms | 41.6 | 30.0 ms | 21.4 MB | 0 |
-| A phone: a settings page in the Gloss look, a pixel lower every frame | 0.90 ms | 59.4 | 24.4 ms | 15.8 MB | 0 |
-| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.76 ms | 63.7 | 19.8 ms | 45.1 MB | 46 |
-| A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame | 0.48 ms | 59.9 | 18.2 ms | 44.1 MB | 0 |
-| Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`) | 8.34 ms | 30.2 | 35.1 ms | 18.5 MB | 0 |
-| Springs: 500 values springing to new places every second | 1.33 ms | 53.8 | 27.9 ms | 14.7 MB | 0 |
-| A spinner: a window of 300 still controls, a spinner turning beside them | 0.29 ms | 61.8 | 22.3 ms | 15.3 MB | 0 |
-| Memo: the same, the still part in a `memo` | 0.15 ms | 61.6 | 21.9 ms | 15.0 MB | 5 |
-| A sidebar of 243 pages beside a page of components, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.74 ms | 60.5 | 19.9 ms | 16.0 MB | 494 |
-| A data table of 5,000 rows and 8 columns, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.86 ms | 59.7 | 18.4 ms | 15.4 MB | 266 |
-| A list of 5,000 messages, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.37 ms | 152.6 | 17.7 ms | 15.9 MB | 162 |
-| A watchlist of 60 symbols, a tenth of its quotes changing every frame (GPUI Fast's), 0.99.4 | 0.49 ms | 45.7 | 31.0 ms | 15.5 MB | 360 |
-| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D) | 3.47 ms | 59.0 | 31.9 ms | 18.8 MB | 2340 |
-| Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size | 33.54 ms | 18.3 | 68.3 ms | 16.4 MB | 0 |
+| A list: 100,000 rows of three texts, scrolled 8 pixels a frame | 0.48 ms | 62.0 | 16.9 ms | 15.4 MB | 0 |
+| A dashboard: 600 cells, each its own color and a number changing every frame | 0.80 ms | 61.9 | 17.0 ms | 15.1 MB | 0 |
+| A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 0.76 ms | 61.8 | 17.1 ms | 18.2 MB | 0 |
+| Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.08 ms | 62.0 | 17.1 ms | 21.2 MB | 0 |
+| A phone: a settings page in the Gloss look, a pixel lower every frame | 0.64 ms | 62.0 | 17.1 ms | 15.8 MB | 0 |
+| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.59 ms | 66.2 | 17.0 ms | 45.4 MB | 20 |
+| A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame | 0.38 ms | 62.0 | 16.8 ms | 43.9 MB | 0 |
+| Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`) | 6.35 ms | 62.0 | 17.5 ms | 18.9 MB | 0 |
+| Springs: 500 values springing to new places every second | 1.12 ms | 61.8 | 17.1 ms | 14.9 MB | 0 |
+| A spinner: a window of 300 still controls, a spinner turning beside them | 0.26 ms | 62.9 | 16.6 ms | 15.3 MB | 0 |
+| Memo: the same, the still part in a `memo` | 0.10 ms | 63.2 | 16.4 ms | 15.5 MB | 5 |
+| A sidebar of 243 pages beside a page of components, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.64 ms | 62.6 | 17.1 ms | 16.1 MB | 494 |
+| A data table of 5,000 rows and 8 columns, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.67 ms | 62.0 | 17.0 ms | 15.2 MB | 266 |
+| A list of 5,000 messages, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.30 ms | 157.7 | 16.9 ms | 16.3 MB | 81 |
+| A watchlist of 60 symbols, a tenth of its quotes changing every frame (GPUI Fast's), 0.99.4 | 0.34 ms | 61.9 | 16.8 ms | 15.9 MB | 360 |
+| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D) | 2.81 ms | 62.0 | 17.0 ms | 18.7 MB | 276 |
+| Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size | 26.99 ms | 34.4 | 37.9 ms | 15.9 MB | 0 |
+| Shapes: 60 cards whose corners and shadows change every frame, arcs growing, hands turning, 0.99.11 | 3.98 ms | 62.0 | 17.0 ms | 14.6 MB | 0 |
+| Glass: six panes of the glass material, one growing and shrinking every frame, 0.99.11 | 0.56 ms | 61.9 | 16.8 ms | 25.9 MB | 0 |
 
 The processor's time is the whole process's (every thread). The frame rate
 stops at the 62 frames a second the scenes ask for (one each 16 ms); the
 slowest frames are the time between frames as each starts. Bunnymark's
-pictures in a 60 Hz frame, at this rate: 19907.
+pictures in a 60 Hz frame, at this rate: 26126.
 
 ## Against GPUI Fast (0.99.4)
 

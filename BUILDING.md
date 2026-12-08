@@ -778,7 +778,8 @@ the module, with `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` and `POST_NOTI
 change to its Java, `sh src/retroui/android/alarm/build-dex.sh` makes its dex again.
 `retroui/wallpaper` (0.99.10) the same way: its reader (`src/retroui/android/wallpaper`) and
 `READ_EXTERNAL_STORAGE` up to Android 12 (`maxSdkVersion` 32), only in the APKs of the apps that
-import it.
+import it. `retroui/imaging`'s clipboard pictures (0.99.11) the same way: `src/retroui/android/clip`
+(no permission), in the APK of every app that imports `retroui/imaging` (`build-dex.sh` beside it).
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
 `retroapk --help` lists every option.
@@ -1032,7 +1033,9 @@ an upload to App Store Connect is not yet among the verified steps below.)
 the links that open the app: `takeLink()`), `--nim:FLAG`, `-o:Dir.app`, `--verbose`.
 The app's Info.plist says why it asks for Face ID and the motion sensors
 (`askUnlock`, `motion` in `retroui/device`); purchases are StoreKit's, set
-up in App Store Connect.
+up in App Store Connect. An app that calls `scheduleBackgroundCheck`
+(0.99.11) gets the `fetch` background mode and its task
+(`<bundle id>.check` in `BGTaskSchedulerPermittedIdentifiers`) by itself.
 Without a Mac, `retroios app.nim --sdk:iPhoneOS.sdk` (an iOS SDK copied
 from a Mac, and LLVM's `lld`) links an unsigned bundle -- to check that
 the app compiles for iOS.

@@ -26,7 +26,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[tables, strutils]
+import std/[tables, strutils, sets]
 import core, gfx, widgets, modern, background, lru, assetfetch, memwatch, nerdicons
 import systemimage   # (the system's own JPEG decoder where it has one: `systemJpegDecoder`)
 import media
@@ -63,6 +63,7 @@ var
   urls: Table[string, string]          # (a web address -> the file it came into)
   hooked = false
   picturesMade = 0
+  handedOut: HashSet[pointer]          # (0.99.11: given to the app -- `pictureBitmap` --: its pixels kept)
 
 var
   picturesPerFrame* = 2
@@ -86,7 +87,8 @@ proc keptPictureBytes*(): int64 = keptBytes
 proc trimTo(budget: int64) =
   while keptBytes > budget and kept.len > 0:
     let (k, b) = kept.popOldest()
-    keptBytes -= int64(bitmapBytes(b))
+    if b.pixelsReady: keptBytes -= int64(bitmapBytes(b))   # (one the GPU held alone: counted off then)
+    handedOut.excl cast[pointer](b)
     if lastOf.getOrDefault(k.src) == k: lastOf.del k.src
 
 proc dropPictures*() =
@@ -203,7 +205,10 @@ proc pictureBitmap*(src: string; w, h: int; fit = pfCover; fullColor = false): B
   hook()
   let k = keyOf(src, w, h, fit, fullColor)
   let got = kept.lookup(k)
-  if got != nil: return got[]
+  if got != nil and got[].pixelsReady:
+    handedOut.incl cast[pointer](got[])     # (its pixels the app's to read: kept)
+    return got[]
+  if got != nil: kept.del k                 # (held by the GPU alone: decoded again, for the app)
   want(src, k, true, true)
 
 proc pictureBitmap*(src: string; place: Rect; fit = pfCover; fullColor = false): Bitmap =
@@ -240,8 +245,16 @@ proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
                       float(min(at.w, at.h)) / 2)
     else: drawBitmap(at, b)
   let got = kept.lookup(k)
-  if got != nil:
-    if seen.w > 0: show(got[])
+  if got != nil and not got[].pixelsReady and not gpuHolds(got[]):
+    kept.del k                  # (0.99.11: its pixels let go of, the GPU's copy gone too: decoded again)
+  elif got != nil:
+    let b = got[]
+    if seen.w > 0: show(b)
+    if not round and b.pixelsReady and drawnWithGpu() and gpuHolds(b) and cast[pointer](b) notin handedOut:
+      # (0.99.11: drawn from the GPU's texture: the CPU's copy let go of -- one copy of a poster,
+      # not two; decoded again if the GPU lets its texture go)
+      keptBytes -= int64(bitmapBytes(b))
+      releasePixels(b)
     return true
   # (near enough to load: in view, or within a screen of it -- the rows a feed runs ahead)
   let near = r.y < clip.y + 2 * clip.h and r.y + r.h > clip.y - clip.h and

@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.10"
+const RetroVersion* = "0.99.11"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5662,7 +5662,8 @@ proc setTestMode*(on = true) =
   ## was maximized, the frame chosen -- and the window is exactly as big as asked, in the screen's
   ## pixels ($RETRO_SIZE, else `startApp`'s), the controls exactly at $RETRO_SCALE (else 100 %):
   ## its layout is the size times 100 over the scale. Call it before `startApp` (or `app`);
-  ## `RETRO_TEST=1` does it from the start.
+  ## `RETRO_TEST=1` does it from the start. 0.99.11: nothing is put in the system's own
+  ## schedule either (`notifyAt` comes while the app runs, `scheduleBackgroundCheck` is false).
   testModeOn = on
 
 proc testMode*(): bool = testModeOn
@@ -5910,6 +5911,35 @@ proc noteFrame(presented: bool) =
     statN = 0
     statPresented = 0
     statAt = now
+
+var
+  restTrimMs* = 3000
+    ## (0.99.11) Once the app has shown nothing new for this long, what is kept and not on the
+    ## screen is let go of -- pictures' textures not shown, blurs, the glass material's pictures of
+    ## other sizes, atlases grown past their start --, then the memory given back to the system
+    ## (`onRest`). A widget at rest holds what it shows; 0: never.
+  restTrimmed = true
+  restHooks, restLastHooks: seq[proc () {.nimcall.}]
+
+proc onRest*(p: proc () {.nimcall.}; last = false) =
+  ## (0.99.11) `p` is called when the app rests (`restTrimMs`): a cache of the app's own lets go
+  ## of what is not on the screen. `last`: after the others (the memory given back).
+  if last: restLastHooks.add p else: restHooks.add p
+
+proc trimAtRest() =
+  trimDrawingAtRest()
+  for p in restHooks: p()
+  for p in restLastHooks: p()
+
+proc restDueMs(): int =
+  ## (how long until the rest's trim, -1 none: the loop wakes for it once -- not a frame the app
+  ## asked for, `ui.wakeAt` left as it is)
+  if restTrimmed or restTrimMs <= 0 or ui.lastPresent <= 0: -1
+  else: max(1, ui.lastPresent + restTrimMs + 20 - getTicks())
+
+proc soonest(a, b: int): int =
+  ## (the sooner of two waits, -1 none)
+  if a < 0: b elif b < 0: a else: min(a, b)
 
 proc frameTime*(): float = statAvg
   ## How long the app's frames take from their start to the screen, in milliseconds (smoothed);
@@ -6695,8 +6725,8 @@ proc beginFrame*(): bool =
   let waitMs =
     if busy: 0
     elif held: 1000                       # (nothing seen: looked at again in a second)
-    elif ui.wakeAt > 0 and not ui.paused: max(1, ui.wakeAt - getTicks())
-    else: -1
+    elif ui.wakeAt > 0 and not ui.paused: soonest(max(1, ui.wakeAt - getTicks()), restDueMs())
+    else: restDueMs()
   ui.redraw = false
   frameEvents = 0
   profWaitBegin()
@@ -6737,8 +6767,8 @@ proc frameWaitMs*(): int =
   ## is not this one's: a browser page's (`webFrames`).
   if not ui.running: -2
   elif (ui.redraw or ui.force) and not ui.paused: 0
-  elif ui.wakeAt > 0 and not ui.paused: max(1, ui.wakeAt - getTicks())
-  else: -1
+  elif ui.wakeAt > 0 and not ui.paused: soonest(max(1, ui.wakeAt - getTicks()), restDueMs())
+  else: restDueMs()
 
 when defined(wasm):
   from uirelays/drivers/web_driver import webEventsWaiting
@@ -7500,6 +7530,7 @@ proc endFrame*() =
     inputAt = MonoTime()
   if shown:
     ui.lastPresent = ui.now
+    restTrimmed = false                          # (the rest's trim due again: `restDueMs`)
     # (something moving -- the next frame due within two beats --: the screen's next refresh
     # waited for, so frames come in step with it, 0.97; where the system can: Windows)
     if ui.wakeAt > 0 and ui.wakeAt - ui.now <= 34 and windowRelays.waitVblank != nil and
@@ -7507,6 +7538,9 @@ proc endFrame*() =
       let v0 = getMonoTime()
       discard windowRelays.waitVblank()
       vblankWaited = float((getMonoTime() - v0).inMicroseconds) / 1000
+  elif not restTrimmed and restTrimMs > 0 and ui.now - ui.lastPresent >= restTrimMs:
+    restTrimmed = true
+    trimAtRest()
   ui.force = false
   noteFrame(true)
 

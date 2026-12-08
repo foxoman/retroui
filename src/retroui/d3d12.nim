@@ -9,6 +9,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 when defined(windows):
+  import std/[os, strutils]
   import gpubackend, d3dshaders
   import uirelays/coords
 
@@ -43,9 +44,40 @@ when defined(windows):
   proc retro_d3d12_read_back(x, y, w, h: cint; outp: ptr uint32) {.importc, cdecl.}
   proc retro_d3d12_present(): cint {.importc, cdecl.}
   proc retro_d3d12_trim() {.importc, cdecl.}
+  proc retro_d3d12_cache(data: pointer; len: cint): cint {.importc, cdecl.}
+  proc retro_d3d12_cache_size(): cint {.importc, cdecl.}
+  proc retro_d3d12_cache_get(buf: pointer; len: cint): cint {.importc, cdecl.}
+
+  proc d12CachePath(): string =
+    ## (0.99.11: the pipelines kept -- by this kit's version: a new kit makes them again)
+    if gpuCacheFolder.len > 0: gpuCacheFolder / ("d3d12-" & gpuKitVersion & ".pipelines") else: ""
+
+  proc d12CacheLoad() =
+    let path = d12CachePath()
+    var data = ""
+    if path.len > 0:
+      try:
+        if fileExists(path): data = readFile(path)
+      except CatchableError: data = ""
+    discard retro_d3d12_cache(if data.len > 0: addr data[0] else: nil, cint(data.len))
+
+  proc d12CacheSave() =
+    ## (the pipelines made since kept for the next start -- at rest, in the background, as it stops)
+    let path = d12CachePath()
+    let n = retro_d3d12_cache_size()
+    if path.len == 0 or n <= 0: return
+    var data = newString(int(n))
+    if retro_d3d12_cache_get(addr data[0], n) == 0: return
+    try:
+      createDir(parentDir(path))
+      for kind, f in walkDir(parentDir(path)):
+        if f != path and extractFilename(f).startsWith("d3d12-") and f.endsWith(".pipelines"):
+          try: removeFile(f) except CatchableError: discard
+      writeFile(path, data)
+    except CatchableError: discard
 
   static:
-    doAssert sizeof(Vtx) == 24 and sizeof(Batch) == 20, "d3d12backend.c's RetroVtx and RetroBatch"
+    doAssert sizeof(Vtx) == 40 and sizeof(Batch) == 20, "d3d12backend.c's RetroVtx and RetroBatch"
 
   var
     d12Offscreen = false
@@ -64,6 +96,7 @@ when defined(windows):
     if retro_d3d12_start(w) == 0:
       why = $retro_d3d12_error()
       return false
+    d12CacheLoad()
     if not d12Programs(why):
       retro_d3d12_stop()
       return false
@@ -72,7 +105,9 @@ when defined(windows):
     true
 
   proc d12Stop() {.nimcall.} =
-    if d12Started: retro_d3d12_stop()
+    if d12Started:
+      d12CacheSave()
+      retro_d3d12_stop()
     d12Started = false
 
   proc d12Info(): GpuInfo {.nimcall.} =
@@ -133,7 +168,9 @@ when defined(windows):
     retro_d3d12_read_back(cint(r.x), cint(r.y), cint(r.w), cint(r.h), addr into[n])
 
   proc d12Present(damage: openArray[Rect]): bool {.nimcall.} = retro_d3d12_present() != 0
-  proc d12Trim() {.nimcall.} = retro_d3d12_trim()
+  proc d12Trim() {.nimcall.} =
+    d12CacheSave()
+    retro_d3d12_trim()
 
   proc d3d12Backend*(): GpuBackend {.nimcall.} =
     ## (0.99.6) The GPU renderer's Direct3D 12 backend (`gpubackend`).

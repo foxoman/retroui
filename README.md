@@ -1048,6 +1048,17 @@ app "Notes", 420, 300:
   `floatingPlace()`; `retroui/wallpaper` (the home screen's wallpaper:
   frosted glass where the system blurs nothing); `frameWork()` (a frame's
   own cost, the wait for the screen left out); 8 MB less held with Vulkan.
+- **Less memory, the GPU faster, the same on every system** (0.99.11): at
+  rest the app lets go of what is not on the screen (`restTrimMs`,
+  `onRest`), a picture the GPU holds kept once; rounded shapes, shadows,
+  lines, arcs, pictures in rounded corners and the glass material drawn by
+  their shaders, nothing sent as they change; Direct3D 12 keeps its
+  pipelines. The system's blur, the wallpaper and the window's place on the
+  desktops; other apps' media sessions, Windows Hello and ICU's time zones
+  on Windows; notifications at a time with the app closed and with buttons
+  on Windows, macOS and iOS; a background check on the desktops and iOS;
+  `drawVideoTexture` off Android; clipboard pictures on phones and the web;
+  picture in picture on the desktops; Wayland's desktop shortcuts.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

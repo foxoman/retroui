@@ -61,10 +61,17 @@ proc xmlEscape(s: string): string =
   s.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"))
 
 proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
-               audio = false; cleartext = false; links: seq[string] = @[]): string =
+               audio = false; cleartext = false; links: seq[string] = @[]; bgcheck = false): string =
   let platform = if simulator: "iPhoneSimulator" else: "iPhoneOS"
-  # (a sound of audioView plays on in the background)
-  var modes = if audio: "  <key>UIBackgroundModes</key><array><string>audio</string></array>\n" else: ""
+  # (a sound of audioView plays on in the background; retroui/bgcheck's check is a background
+  # refresh of BGTaskScheduler, its task named here -- 0.99.11)
+  var modes = ""
+  if audio or bgcheck:
+    modes.add "  <key>UIBackgroundModes</key><array>" & (if audio: "<string>audio</string>" else: "") &
+              (if bgcheck: "<string>fetch</string>" else: "") & "</array>\n"
+  if bgcheck:
+    modes.add "  <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>" & xmlEscape(id) &
+              ".check</string></array>\n"
   if cleartext:
     modes.add "  <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>\n"
   if links.len > 0:
@@ -214,8 +221,12 @@ proc main() =
   for f in walkFiles(work / "nimcache" / "*media.nim.c"):
     let c = readFile(f)
     if "audioView__" in c or "audioPlayer__" in c: audio = true
+  # (the app schedules a background check: its task in the Info.plist, else iOS stops the app)
+  var bgcheck = false
+  for f in walkFiles(work / "nimcache" / "*bgcheck.nim.c"):
+    if "submitTask__" in readFile(f): bgcheck = true
   writeFile(outDir / "Info.plist",
-            infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links))
+            infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck))
   writeFile(outDir / "PkgInfo", "APPL????")
   # icons: a given 1024 px PNG is copied for every size (iOS scales it)
   for (file, px) in [("AppIcon60x60@2x.png", 120), ("AppIcon60x60@3x.png", 180),

@@ -26,11 +26,11 @@
 /* (as retroui/gpubackend has them) */
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
-enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrCount };
+enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrMaterial, PrCount };
 enum { PkOver, PkOverSee, PkLcd, PkCopy, PkKeepOut, PkAdd };
 
 typedef struct { int32_t first, count; uint32_t tex; bool linear; uint32_t lcd; } RetroBatch;
-typedef struct { float x, y, u, v; uint8_t col[4], mode[4]; } RetroVtx;
+typedef struct { float x, y, u, v; uint8_t col[4], mode[4]; float shape[4]; } RetroVtx;
 
 #define QUADS 16384
 #define RING (4 << 20)
@@ -235,6 +235,7 @@ static id<MTLRenderPipelineState> pipeFor(int prog, int pk, bool rgba, bool scre
     vd.attributes[1].format = MTLVertexFormatFloat2;  vd.attributes[1].offset = 8;  vd.attributes[1].bufferIndex = 1;
     vd.attributes[2].format = MTLVertexFormatUChar4Normalized; vd.attributes[2].offset = 16; vd.attributes[2].bufferIndex = 1;
     vd.attributes[3].format = MTLVertexFormatUChar4Normalized; vd.attributes[3].offset = 20; vd.attributes[3].bufferIndex = 1;
+    vd.attributes[4].format = MTLVertexFormatFloat4;  vd.attributes[4].offset = 24; vd.attributes[4].bufferIndex = 1;
     vd.layouts[1].stride = sizeof(RetroVtx);
   } else {
     vd.attributes[0].format = MTLVertexFormatFloat2;  vd.attributes[0].offset = 0;  vd.attributes[0].bufferIndex = 1;

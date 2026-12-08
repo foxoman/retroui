@@ -436,6 +436,45 @@ when defined(ios) or (defined(macosx) and not defined(ios)):
     lockReply = if ok: 1 else: 2
   var lockBlock = LockBlock(flags: 1'i32 shl 28, descriptor: addr lockDesc)
 
+when defined(windows):
+  # (0.99.11: Windows Hello -- the face, the fingerprint or the PIN --, Windows' runtime's
+  # UserConsentVerifier for the app's window)
+  import wincom
+  import uirelays/screen
+  const
+    IidVerifierStatics = guid"af4f3f91-564c-4ddc-b8b5-973447627c65"
+    IidVerifierInterop = guid"39e050c3-4e74-441a-8dc0-b81104df949c"
+    IidVerifyOp = guid"fd596ffd-2318-558f-9dbe-d21df43764a5"   # (IAsyncOperation<UserConsentVerificationResult>)
+    IidAsyncInfo = guid"00000036-0000-0000-c000-000000000046"
+  var helloOp: Com
+
+  proc opState(op: Com): int32 =
+    ## (an IAsyncOperation's: 0 going, 1 done, 2 cancelled, 3 failed)
+    var info: Com
+    if op == nil or not op.queryInterface(IidAsyncInfo, info): return 3
+    discard info.call(7, proc (this: Com; s: ptr int32): HRESULT {.stdcall, gcsafe.})(info, addr result)
+    info.release()
+
+  proc opAnswer(op: Com): int32 =
+    ## (a done IAsyncOperation's enum answer)
+    result = -1
+    discard op.call(8, proc (this: Com; r: ptr int32): HRESULT {.stdcall, gcsafe.})(op, addr result)
+
+  proc helloReady(): bool =
+    ## (Windows Hello is set up for this user: asked, two seconds at most)
+    var statics, op: Com
+    if not winrtFactory("Windows.Security.Credentials.UI.UserConsentVerifier", IidVerifierStatics, statics):
+      return false
+    discard statics.call(6, proc (this: Com; r: ptr Com): HRESULT {.stdcall, gcsafe.})(statics, addr op)
+    statics.release()
+    if op == nil: return false
+    var waited = 0
+    while opState(op) == 0 and waited < 2000:
+      sleep(5)
+      waited += 5
+    result = opState(op) == 1 and opAnswer(op) == 0             # (Available)
+    op.release()
+
 proc canUnlock*(): bool =
   ## The device can ask its owner -- a screen lock is set (a fingerprint, a face, a PIN).
   when androidApp:
@@ -448,6 +487,7 @@ proc canUnlock*(): bool =
         result = objcSend(bool, ctx, "canEvaluatePolicy:error:", 2, nil)   # deviceOwnerAuthentication
         objcSend(void, ctx, "release")
     except CatchableError: result = false
+  elif defined(windows): helloReady()
   else: false
 
 proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable.} =
@@ -456,8 +496,9 @@ proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable
   ## (`reason` says what: "To show your saved passwords"). `unlockAnswer` tells how it went.
   ## On Android 9 and later it is the system's biometric sheet (the PIN beside the fingerprint
   ## from Android 10), before that -- or with no fingerprint or face set up -- the screen lock's
-  ## page; on iOS and macOS the fingerprint or the face, with the passcode.
-  ## False when it can't be asked here (Linux, Windows, no lock set): offer the app's own password.
+  ## page; on iOS and macOS the fingerprint or the face, with the passcode; on Windows 10 and 11
+  ## (0.99.11) Windows Hello's -- the face, the fingerprint or the PIN -- over the app's window.
+  ## False when it can't be asked here (Linux, no lock set): offer the app's own password.
   lockState = laAsking
   when androidApp:
     if javaAvailable() and javaStatic("org.retro.RetroDevice", "askLock", jactivity(), title, reason) == "1":
@@ -474,6 +515,21 @@ proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable
                    cast[pointer](addr lockBlock))
           return true
     except CatchableError: discard
+  elif defined(windows):
+    var interop: Com
+    let (kind, _, hwnd) = if windowRelays.nativeWindow != nil: windowRelays.nativeWindow()
+                          else: ("", nil, nil)
+    if kind == "win32" and
+       winrtFactory("Windows.Security.Credentials.UI.UserConsentVerifier", IidVerifierInterop, interop):
+      helloOp.release()
+      helloOp = nil
+      let msg = hstring(reason)
+      var iid = IidVerifyOp
+      discard interop.call(6, proc (this: Com; w: pointer; m: pointer; iid: ptr wincom.Guid; r: ptr Com): HRESULT
+                             {.stdcall, gcsafe.})(interop, hwnd, msg, addr iid, addr helloOp)
+      freeHstring(msg)
+      interop.release()
+      if helloOp != nil: return true
   lockState = laUnavailable
   false
 
@@ -490,6 +546,14 @@ proc unlockAnswer*(): LockAnswer =
     elif defined(ios) or defined(macosx):
       if lockReply == 1: lockState = laOk
       elif lockReply == 2: lockState = laFailed
+    elif defined(windows):
+      let st = opState(helloOp)
+      if st != 0:
+        # (Verified 0; no device, not set up, not allowed: none here; busy, too many tries, Cancel)
+        let a = if st == 1: opAnswer(helloOp) else: 6
+        lockState = if a == 0: laOk elif a in 1 .. 3: laUnavailable else: laFailed
+        helloOp.release()
+        helloOp = nil
     if lockState == laAsking: wakeIn(100)
   lockState
 
@@ -587,19 +651,59 @@ proc shaken*(): bool =
 
 # ---- picture in picture ----------------------------------------------------------------------------
 
+when not (androidApp or defined(ios) or defined(wasm)):
+  # (0.99.11: a desktop's small window -- the app's own, made small, floating over the others in
+  # the screen's corner: retroui/floating)
+  import floating
+  var
+    pipOn = false
+    pipTurns = 0
+    pipBefore: tuple[x, y, w, h: int]   # (where it was, the screen's pixels; its size, design pixels)
+
+  proc leavePip() =
+    pipOn = false
+    inc pipTurns
+    discard setFloatingWindow(false)
+    setFloatingSize(pipBefore.w, pipBefore.h)
+    moveFloatingWindow(pipBefore.x, pipBefore.y)
+    invalidate()
+
+  proc pipFrame() {.nimcall.} =
+    ## (the small window: a double click on it, or Esc, brings the app's window back)
+    if pipOn and ((ui.pressed and ui.clicks >= 2) or keyHit(KeyEsc)): leavePip()
+  endFrameHooks.add pipFrame
+
 proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
   ## The app goes on in a small window over the others -- a video, a call, a timer keep showing
   ## while the user is elsewhere (Android 7 and later, an APK made with `retroapk --pip`). False
   ## where it can't: then `minimizeApp` is the nearest. `aspectW`:`aspectH` (0.99): its shape (a
-  ## film's 16:9; Android 8 and later).
+  ## film's 16:9; Android 8 and later). Windows, macOS and X11 (0.99.11): the app's window made a
+  ## quarter of the screen wide, without its frame, kept over the others in the screen's lower
+  ## right corner; dragged where the app has no control; a double click on it or Esc brings it
+  ## back as it was (`pipChanged`, `inPictureInPicture` as on Android).
   when androidApp:
     if not javaAvailable(): return false
     if aspectW > 0 and aspectH > 0:
       discard javaStatic("org.retro.RetroDevice", "setAutoPip", jactivity(), "", $aspectW, $aspectH)
     javaStatic("org.retro.RetroDevice", "enterPip", jactivity()) == "1"
-  else:
+  elif defined(ios) or defined(wasm):
     discard (aspectW, aspectH)
     false
+  else:
+    if pipOn: return true
+    let p = floatingPlace()
+    if p.screenW <= 0: return false               # (Wayland: where the window is is not told)
+    let k = max(1, pxScale)
+    pipBefore = (p.x, p.y, ui.w, ui.h)
+    let w = max(160 * k, p.screenW div 4) div k
+    let h = if aspectW > 0 and aspectH > 0: w * aspectH div aspectW else: w * max(1, ui.h) div max(1, ui.w)
+    if not setFloatingWindow(true, clear = false): return false
+    setFloatingSize(w, h)
+    moveFloatingWindow(p.screenW - (w + 24) * k, p.screenH - (h + 72) * k)
+    pipOn = true
+    inc pipTurns
+    invalidate()
+    true
 
 proc isTv*(): bool =
   ## The app runs on a TV -- Android TV, a box with its launcher (0.99.1): a remote's arrows, a
@@ -628,13 +732,17 @@ proc pipChanged*(): bool =
     let n = try: parseInt(e[0]) except ValueError: 0
     result = n != pipSeen
     pipSeen = n
-  else: false
+  elif defined(ios) or defined(wasm): false
+  else:
+    result = pipTurns != pipSeen
+    pipSeen = pipTurns
 
 proc inPictureInPicture*(): bool =
   ## The app is in its small window over the others now: show its video alone, no controls.
   when androidApp:
     javaAvailable() and javaStatic("org.retro.RetroDevice", "inPip", jactivity()) == "1"
-  else: false
+  elif defined(ios) or defined(wasm): false
+  else: pipOn
 
 # ---- drag and drop with other apps (Android) ---------------------------------------------------------
 
@@ -642,10 +750,13 @@ proc dragToApps*(paths: openArray[string]; text = ""): bool {.discardable.} =
   ## Starts dragging `paths` (files of the app's) or `text` out to another app -- the one beside it
   ## in split screen, a small window --, from where the finger is (Android 7 and later; call it
   ## when a drag starts: `lifted`). On desktops a drag of the kit's (`startDrag` with `files`)
-  ## already goes out of the window by itself.
+  ## already goes out of the window by itself; there (0.99.11) this is the system's drag of
+  ## `paths` too, while the button is down -- true when another app took them (no `text`).
   when androidApp:
     javaAvailable() and javaStatic("org.retro.RetroDevice", "dragOut", jactivity(), paths.join("\n"), text) == "1"
-  else: false
+  else:
+    discard text
+    startFileDragOut(paths) in {drCopied, drMoved}
 
 when androidApp:
   # (a drag of the kit's files -- `fileDragSource`, `dragFilesOut` -- goes out to the app beside it)

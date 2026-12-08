@@ -979,14 +979,63 @@ proc online*(): bool =
 
 var meteredCache: tuple[at: float; v: bool] = (-100.0, false)
 
+when defined(macosx) or defined(ios):
+  # (0.99.11: Network.framework's path monitor -- an expensive path, a phone's data or a hotspot, or
+  # a constrained one, Low Data Mode -- told on a queue of the system's as it changes)
+  type
+    PathBlockDesc = object
+      reserved, size: culong
+    PathBlock = object
+      isa: pointer
+      flags, reserved: int32
+      invoke: pointer
+      descriptor: ptr PathBlockDesc
+  var concreteGlobalBlockP {.importc: "_NSConcreteGlobalBlock".}: array[32, pointer]
+  var pathDesc = PathBlockDesc(size: culong(sizeof(PathBlock)))
+  var pathBlock = PathBlock(flags: 1'i32 shl 28, descriptor: addr pathDesc)
+  var
+    pathCost {.volatile.}: int     # (0 not told yet, 1 free, 2 it costs)
+    pathExpensive, pathConstrained: proc (p: pointer): bool {.cdecl, gcsafe.}
+    pathMonitor: pointer
+  proc dispatch_get_global_queue(id: clong; flags: culong): pointer {.importc, cdecl.}
+
+  proc onPath(b: pointer; path: pointer) {.cdecl.} =
+    {.cast(gcsafe).}:
+      let costs = (pathExpensive != nil and pathExpensive(path)) or
+                  (pathConstrained != nil and pathConstrained(path))
+      pathCost = if costs: 2 else: 1
+
+  proc watchPath() =
+    if pathMonitor != nil: return
+    let lib = nativeLib("/System/Library/Frameworks/Network.framework/Network")
+    let create = nativeProc[proc (): pointer {.cdecl.}](lib, "nw_path_monitor_create")
+    let handler = nativeProc[proc (m, b: pointer) {.cdecl.}](lib, "nw_path_monitor_set_update_handler")
+    let queue = nativeProc[proc (m, q: pointer) {.cdecl.}](lib, "nw_path_monitor_set_queue")
+    let start = nativeProc[proc (m: pointer) {.cdecl.}](lib, "nw_path_monitor_start")
+    pathExpensive = nativeProc[proc (p: pointer): bool {.cdecl, gcsafe.}](lib, "nw_path_is_expensive")
+    pathConstrained = nativeProc[proc (p: pointer): bool {.cdecl, gcsafe.}](lib, "nw_path_is_constrained")
+    if create == nil or handler == nil or queue == nil or start == nil: return
+    pathMonitor = create()
+    if pathMonitor == nil: return
+    pathBlock.isa = addr concreteGlobalBlockP
+    pathBlock.invoke = cast[pointer](onPath)
+    handler(pathMonitor, addr pathBlock)
+    queue(pathMonitor, dispatch_get_global_queue(0, 0))
+    start(pathMonitor)
+
 proc metered*(): bool =
   ## The network costs by what is used -- a phone's data, a hotspot, one the
   ## user marked metered: a time to fetch less (no pictures ahead, no
   ## updates). Windows 10 and later, Linux with NetworkManager, Android, a
-  ## browser that tells (Data Saver, a phone's data); false elsewhere, and
-  ## when the system cannot tell. Asked at most every 30 seconds.
+  ## browser that tells (Data Saver, a phone's data), macOS and iOS (0.99.11:
+  ## a phone's data, a hotspot, Low Data Mode -- false until the system has
+  ## told, the first moment); false elsewhere, and when the system cannot
+  ## tell. Asked at most every 30 seconds.
   when defined(wasm):
     systemCall("metered", "") == "1"
+  elif defined(macosx) or defined(ios):
+    watchPath()
+    pathCost == 2
   else:
     let now = epochTime()
     if now - meteredCache.at < 30: return meteredCache.v

@@ -56,6 +56,16 @@ const
   ModeChecker2 = 6'u8
   ModeDisc = 7'u8      ## (0.99.9: a disc or a ring by its distance from its middle: `uv` the
                        ## place from it, mode's bytes its hole and its radius)
+  ModeRound = 8'u8     ## (0.99.11: a rectangle with rounded corners, its frame, its soft edge --
+                       ## `uv` the place from its middle, `shape` its half sizes, its corners, its
+                       ## frame's width or its blur; mode's byte smooth 1, frame 2, soft 4, hollow 8)
+  ModeLine = 9'u8      ## (0.99.11: a thick line -- `uv` along and across from its middle, `shape`
+                       ## its half length and half width)
+  ModeArc = 10'u8      ## (0.99.11: an arc -- `uv` from its middle, turned so its middle point is
+                       ## on the right; `shape` its radius, half width, half turn, round ends)
+  ModeBitmapRound = 11'u8  ## (0.99.11: a picture in a mask's rounded corners -- `shape` the mask's
+                           ## middle and half sizes, mode's bytes a squircle's and its corners'
+                           ## radius in sixteenths of a pixel)
   AtlasMaskSize = 1024         ## the atlases' sides to start with ...
   AtlasColorSize = 512
   AtlasMaskMost = 4096         ## ... and at most (as the GPU allows)
@@ -77,6 +87,7 @@ var
     ## The pictures' textures kept on the GPU at most (bytes): past it the
     ## least recently drawn are given back at once (not only those not
     ## drawn for a while) -- a viewer flicking through photos keeps a few.
+    ## 1.5% of the device's memory, 32 to 160 MB (0.99.11: 160 everywhere before).
   gpuGuardPath*: string
     ## A file that is there while the GPU is being started and for the first
     ## frames: found at the next start, it says that run crashed there, and
@@ -257,9 +268,23 @@ proc forgetGpuBlurs() =
     if k.tex == 0 and k.px.len == 0: gone.add key
   for key in gone: blurKept.del key
 
+var grainTex: Tex    ## (0.99.11: the glass material's grain, 128 x 128 -- `grainAt` -- for its shader)
+var roundClip: tuple[on: bool; dr: Rect; rad: float32; sq: bool]
+  ## (0.99.11: a mask the shader rounds -- `MaskShader` --: what is drawn in its corners now)
+
+proc inRoundCorners(d: Rect): bool =
+  ## (device rectangle `d` reaches into the rounded clip's corners)
+  if not roundClip.on: return false
+  let k = int(ceil(roundClip.rad))
+  let r = roundClip.dr
+  for q in [rect(r.x, r.y, k, k), rect(r.x + r.w - k, r.y, k, k), rect(r.x, r.y + r.h - k, k, k),
+            rect(r.x + r.w - k, r.y + r.h - k, k, k)]:
+    if intersects(d, q): return true
+
 proc dropGpuState() =
   ## Everything made on the GPU forgotten (a lost context: it is gone).
   inc gpuEpochN
+  grainTex = Tex(0)
   dropFilterState()
   maskAtlas = Atlas()
   colorAtlas = Atlas()
@@ -299,6 +324,37 @@ proc freeGpuState() =
     if k.tex != 0: be.freeTexture(Tex(k.tex))
   for t in frameTexs: be.freeTexture(t)
   dropGpuState()
+
+proc gpuTrimAtRest() =
+  ## (0.99.11: the app resting) The pictures' textures not on the screen in the last frame given
+  ## back -- an animation's sizes, a page left --; the atlases back to their first size when they
+  ## grew (their glyphs and masks made again as drawn).
+  if not gpuOn or gpuGen < 0 or not be.ready(): return
+  var gone: seq[pointer]
+  for k, e in texCache:
+    if e.used < gpuFrame and not e.outside: gone.add k
+  for k in gone:
+    for t in texCache[k].tiles: be.freeTexture(t.tex)
+    texCache.del k
+  if maskAtlas.tex != Tex(0) and maskAtlas.size > min(AtlasMaskSize, maxTex):
+    be.freeTexture(maskAtlas.tex)
+    maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
+  if colorAtlas.tex != Tex(0) and colorAtlas.size > min(AtlasColorSize, maxTex):
+    be.freeTexture(colorAtlas.tex)
+    colorAtlas.initAtlas(AtlasColorSize, AtlasColorMost, tkColor)
+  # (the kept frame and a scroll's rows: a screen's worth each, made again when the next frame
+  # comes -- drawn whole then; Vulkan's own image of the frame the same, `be.trim`)
+  if keptTex != Tex(0): be.freeTexture(keptTex)
+  keptTex = Tex(0)
+  keptW = 0
+  keptH = 0
+  keptValid = false
+  if moveTex != Tex(0): be.freeTexture(moveTex)
+  moveTex = Tex(0)
+  moveW = 0
+  moveH = 0
+  be.trim()
+  if profOn: profCount("GPU textures let go of at rest", float(gone.len))
 
 proc trimGpuCaches() =
   ## (short of memory, or in the background: the pictures' textures, the blurs' and the kept
@@ -362,8 +418,11 @@ var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a
   ## (a shaded shape being drawn: its top's and foot's rows and colors, for `quad`)
 
 proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
-          clip: Rect; p1 = 0'u8; tex = Tex(0); linear = false; lcd = 0'u32; p2 = 0'u8; p3 = 0'u8) =
-  ## A rectangle (device pixels), clipped, its texture coordinates cut with it.
+          clip: Rect; p1 = 0'u8; tex = Tex(0); linear = false; lcd = 0'u32; p2 = 0'u8; p3 = 0'u8;
+          shape = [0'f32, 0, 0, 0]; local = [0'f32, 0, 0, 0]) =
+  ## A rectangle (device pixels), clipped, its texture coordinates cut with it. `local` (0.99.11:
+  ## a shape's -- its middle x, y and its way's cos, sin --): each corner's `uv` its place from
+  ## that middle, turned that way, not `u0` .. `v1`; `shape` the shape's numbers.
   let cx0 = max(x0, float32(clip.x))
   let cy0 = max(y0, float32(clip.y))
   let cx1 = min(x1, float32(clip.x + clip.w))
@@ -405,7 +464,12 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
     c2 = at(cy1)
   let md = [mode, p1, p2, p3]
   template v(px, py, pu, pv: float32; cc: array[4, uint8]) =
-    verts.add Vtx(x: px, y: py, u: pu, v: pv, col: cc, mode: md)
+    if local[2] != 0 or local[3] != 0:
+      let (dx, dy) = (px - local[0], py - local[1])
+      verts.add Vtx(x: px, y: py, u: dx * local[2] + dy * local[3], v: dy * local[2] - dx * local[3],
+                    col: cc, mode: md, shape: shape)
+    else:
+      verts.add Vtx(x: px, y: py, u: pu, v: pv, col: cc, mode: md, shape: shape)
   # (its four corners: the triangles are 0 1 2 and 0 2 3 -- `flushDraw`)
   v(cx0, cy0, nu0, nv0, c); v(cx1, cy0, nu1, nv0, c); v(cx1, cy1, nu1, nv1, c2); v(cx0, cy1, nu0, nv1, c2)
   batches[^1].count += 4
@@ -607,66 +671,20 @@ proc gpuVText(c: Cmd; clip: Rect) =
            0, 0, 0, 0, c.color, 255, ModeSolid, clip)
 
 proc gpuRound(c: Cmd; clip: Rect): bool =
-  ## A rectangle with rounded corners, or its frame (`PathRound`): its middle and its sides'
-  ## rows and columns as rectangles of one coverage each, its corners as small masks kept in
-  ## the atlas by their shape -- not a mask as big as it (a card the size of the window). False
-  ## when it is too small to have a middle (then as any shape).
+  ## A rectangle with rounded corners, its frame or its soft edge (`PathRound`), one rectangle
+  ## its shader draws (0.99.11): each pixel's cover as the CPU's `roundAt` works it out, from the
+  ## same numbers -- no corner made as a mask, sent or kept; one that grows, or whose corners do,
+  ## each frame sends nothing.
   let g = roundGeom(c)
-  let ml = int(ceil(g.x0 + g.side))
-  let mr = int(floor(g.x1 - g.side))
-  let mt = int(ceil(g.y0 + g.side))
-  let mb = int(floor(g.y1 - g.side))
-  if ml >= mr or mt >= mb: return false
-  # (a soft one's fade reaches past its sides: its rows and columns from there)
-  let ext = if g.soft: int(ceil(g.blur / 2)) + 1 else: 0
-  let (x0, y0, x1, y1) = (int(g.x0) - ext, int(g.y0) - ext, int(g.x1) + ext, int(g.y1) + ext)
-  let col = c.color and 0xFFFFFF'u32
+  if g.x1 <= g.x0 or g.y1 <= g.y0: return true
+  let ext = if g.soft: float32(ceil(g.blur / 2) + 1) else: 0'f32
+  let (hx, hy) = ((g.x1 - g.x0) / 2, (g.y1 - g.y0) / 2)
   let al = c.color shr 24
-  template alphaOf(cov: uint8): uint8 =
-    (if al == 0: cov else: uint8(uint32(cov) * al div 255))
-  template solid(xa, ya, xb, yb: int; cov: uint8) =
-    let a = alphaOf(cov)
-    if a != 0:
-      quad(float32(xa), float32(ya), float32(xb), float32(yb), 0, 0, 0, 0, col, a, ModeSolid, clip)
-  solid(ml, mt, mr, mb, g.roundAt(ml, mt))
-  # (the top's and the foot's rows, the sides' columns: runs of one coverage)
-  for (ya, yb) in [(y0, mt), (mb, y1)]:
-    var y = ya
-    while y < yb:
-      let cv = g.roundAt(ml, y)
-      var e = y + 1
-      while e < yb and g.roundAt(ml, e) == cv: inc e
-      solid(ml, y, mr, e, cv)
-      y = e
-  for (xa, xb) in [(x0, ml), (mr, x1)]:
-    var x = xa
-    while x < xb:
-      let cv = g.roundAt(x, mt)
-      var e = x + 1
-      while e < xb and g.roundAt(e, mt) == cv: inc e
-      solid(x, mt, e, mb, cv)
-      x = e
-  # (the corners: the same for every shape of this radius and thickness, wherever it is)
-  for (xa, ya, xb, yb, k) in [(x0, y0, ml, mt, 0), (mr, y0, x1, mt, 1), (x0, mb, ml, y1, 2), (mr, mb, x1, y1, 3)]:
-    let w = xb - xa
-    let h = yb - ya
-    if w <= 0 or h <= 0 or not intersects(rect(xa, ya, w, h), clip): continue
-    var key = 0x9E3779B97F4A7C15'u64
-    mix(key, uint64(cast[uint32](g.rad)) or (uint64(cast[uint32](g.irad)) shl 32))
-    mix(key, uint64(cast[uint32](g.ix0 - g.x0)) or (uint64(ord(g.frame)) shl 32) or (uint64(al) shl 40) or
-             (uint64(ord(g.smooth)) shl 48) or (uint64(ord(g.soft)) shl 49) or
-             (uint64(ord(g.hollow)) shl 50))
-    mix(key, uint64(cast[uint32](g.blur)))
-    mix(key, uint64(w) or (uint64(h) shl 20) or (uint64(k) shl 40))
-    key = (5'u64 shl 56) xor (key shr 8)
-    maskAtlas.map.withValue(key, e):
-      maskAtlas.atlasQuad(e[], float32(xa), float32(ya), float32(w), float32(h), col, 255, clip)
-      continue
-    var m = Mask(w: w, h: h)
-    m.a = newSeq[uint8](w * h)
-    for j in 0 ..< h:
-      for i in 0 ..< w: m.a[j * w + i] = alphaOf(g.roundAt(xa + i, ya + j))
-    maskQuad(key, addr m, xa, ya, col, clip)
+  let flags = ord(g.smooth) or (ord(g.frame) shl 1) or (ord(g.soft) shl 2) or (ord(g.hollow) shl 3)
+  let second = if g.frame: g.ix0 - g.x0 elif g.soft: g.blur else: 0'f32
+  quad(g.x0 - ext, g.y0 - ext, g.x1 + ext, g.y1 + ext, -hx - ext, -hy - ext, hx + ext, hy + ext,
+       c.color and 0xFFFFFF'u32, if al == 0: 255'u8 else: uint8(al), ModeRound, clip, uint8(flags),
+       shape = [hx, hy, g.rad, second])
   true
 
 proc gpuPath(c: Cmd; screen: Rect) =
@@ -684,6 +702,23 @@ proc gpuPath(c: Cmd; screen: Rect) =
                 uint32(c.flags shr 8), cast[uint32](c.mag) shr 24)
   defer: shadeNow.on = false
   if (c.flags and PathRound) != 0 and gpuRound(c, clip): return
+  let kind = c.flags and PathKind
+  if kind == PathLine:
+    # (0.99.11: a thick line, its shader's: no mask -- a clock's hand turning each frame sends nothing)
+    let g = lineOf(c)
+    let e = g.hl + g.hw + 1
+    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, 0, 0, 0, 0, c.color and 0xFFFFFF'u32,
+         if al == 0: 255'u8 else: uint8(al), ModeLine, cl, shape = [g.hl, g.hw, 0, 0],
+         local = [g.cx, g.cy, g.ux, g.uy])
+    return
+  if kind == PathArc:
+    # (0.99.11: an arc, its shader's -- a dial's value growing each frame sends nothing)
+    let g = arcOf(c)
+    let e = g.r + g.hw + 1
+    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, 0, 0, 0, 0, c.color and 0xFFFFFF'u32,
+         if al == 0: 255'u8 else: uint8(al), ModeArc, cl, shape = [g.r, g.hw, g.hs, float32(ord(g.round))],
+         local = [g.cx, g.cy, g.cm, g.sm])
+    return
   if (c.flags and (PathCircle or PathShaded)) == PathCircle:
     # (0.99.9: a disc or a ring, its shader's: no mask made, uploaded nor kept -- one that grows
     # each frame costs no more than one that stays)
@@ -925,6 +960,9 @@ proc syncBitmap(b: Bitmap): ptr TexEntry =
   ## sent again, when that is all).
   let key = cast[pointer](b)
   result = addr texCache.mgetOrPut(key, TexEntry())
+  if not b.pixelsReady:
+    result.used = gpuFrame                # (0.99.11: held by the GPU alone -- `releasePixels`)
+    return
   if b.format != bfArgb32:
     if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
       syncPacked(result[], b, rect(0, 0, 0, 0), true)
@@ -963,9 +1001,25 @@ proc onGpuNow(b: Bitmap): bool =
   texCache.withValue(cast[pointer](b), e):
     return e.tiles.len > 0 and e.w == b.w and e.h == b.h and e.whole == b.whole
 
+proc gpuHolds*(b: Bitmap): bool =
+  gpuOn and b != nil and onGpuNow(b)
+
+proc releasePixels*(b: Bitmap) =
+  ## (0.99.11) The CPU's copy of `b`'s pixels let go of where the GPU holds it whole (`gpuHolds`):
+  ## drawn from the GPU's texture from then on -- a picture decoded once, not edited (the kit's
+  ## own picture cache's: one copy of each poster, not two). Nothing where the GPU does not hold
+  ## it. Once its texture goes too -- the GPU's budget, a rest, the GPU lost --, `pixelsReady` and
+  ## `gpuHolds` are both false: it is to be made again (`picture` decodes it again).
+  if not gpuHolds(b): return
+  texCache.withValue(cast[pointer](b), e):
+    e.stamp = b.stamp
+    e.whole = b.whole
+  b.px = @[]
+  b.packed = @[]
+
 proc gpuBitmap(c: Cmd; clip: Rect) =
   let b = frameBitmaps[c.a]
-  if not b.pixelsReady: return
+  if not b.pixelsReady and not onGpuNow(b): return
   let cl = intersect(clip, devClip(c.clip))
   let s = float32(pxScale)
   let dx = float32(c.r.x) * s
@@ -988,11 +1042,18 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
   let linear = not (dw >= float32(b.w) and dh >= float32(b.h))
   let kx = dw / float32(b.w)
   let ky = dh / float32(b.h)
+  # (0.99.11: in a mask's corners the shader rounds it: nothing copied and put back)
+  let rounded = inRoundCorners(intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1)))
+  let r16 = clamp(int(roundClip.rad * 16 + 0.5), 0, 65535)
+  let rc = roundClip.dr
   for t in e.tiles:
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
          dy + float32(t.y + t.h) * ky, 0, 0, 1, 1,
          (if b.format == bfAlpha8: (b.ink and 0xFFFFFF'u32) xor 0xFFFFFF'u32 else: 0'u32),   # (its ink)
-         255, ModeBitmap, cl, tex = t.tex, linear = linear)
+         255, (if rounded: ModeBitmapRound else: ModeBitmap), cl, tex = t.tex, linear = linear,
+         p1 = uint8(ord(roundClip.sq)), p2 = uint8(r16 shr 8), p3 = uint8(r16 and 255),
+         shape = (if rounded: [float32(rc.x) + float32(rc.w) / 2, float32(rc.y) + float32(rc.h) / 2,
+                               float32(rc.w) / 2, float32(rc.h) / 2] else: [0'f32, 0, 0, 0]))
 
 proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: uint8;
              col = 0'u32) =
@@ -1237,6 +1298,11 @@ proc gpuBarrier(c: Cmd) =
         quad(float32(r.x), float32(r.y), float32(r.x + r.w), float32(r.y + r.h), 0, 0, 1, 1, 0, 255,
              ModeBitmap, d, tex = ct)
   of ckMaskSave:
+    if (c.flags and MaskShader) != 0:
+      # (0.99.11: what reaches its corners rounded as it is drawn -- `inRoundCorners`)
+      roundClip = (true, dr, rad, (c.flags and MaskSquircle) != 0)
+      return
+    if profOn: profCount("GPU masks' corners copied", 1)
     gpuMasks.setLen(gpuMasks.len + 1)
     template m: untyped = gpuMasks[^1]
     m.dr = dr
@@ -1257,6 +1323,9 @@ proc gpuBarrier(c: Cmd) =
     else:
       for r in m.parts: readBack(r, m.px)
   of ckMaskCut:
+    if (c.flags and MaskShader) != 0:
+      roundClip.on = false
+      return
     if gpuMasks.len == 0: return
     let m = gpuMasks.pop()
     let fade = (c.flags and MaskFade) != 0
@@ -1282,12 +1351,61 @@ proc gpuBarrier(c: Cmd) =
            ModeBitmap, rect(0, 0, fbW, fbH), tex = t)
   else: discard
 
+proc weighedPass(f: FxPass; src: Tex; area: Rect; params: var seq[float32])
+
+proc gpuMaterial(c: Cmd) =
+  ## (0.99.11) A pane of the glass material by its shader (`fxMaterial`): no picture made, sent or
+  ## kept -- the grain a tile of 128 x 128 on the GPU. Where the GPU has no such pass: its pixels
+  ## made here, as the CPU makes them, and drawn as a picture of the frame's.
+  let s = max(1, pxScale)
+  let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
+  let area = intersect(intersect(dr, devClip(c.clip)), rect(0, 0, fbW, fbH))
+  if area.w <= 0 or area.h <= 0 or c.a < 0 or c.a.int + MaterialNumbers > pathArena.len: return
+  flushDraw()
+  template p(i: int): float32 = pathArena[c.a.int + i]
+  if not be.canPass(fxMaterial):
+    let pp = cast[ptr UncheckedArray[float32]](addr pathArena[c.a])
+    texPx.setLen(area.w * area.h)
+    for y in 0 ..< area.h:
+      for x in 0 ..< area.w:
+        texPx[y * area.w + x] = materialAt(pp, s, float(dr.w), float(dr.h), area.x + x - dr.x, area.y + y - dr.y)
+    let t = frameTexture(area.w, area.h, texPx)
+    quad(float32(area.x), float32(area.y), float32(area.x + area.w), float32(area.y + area.h), 0, 0, 1, 1,
+         0, 255, ModeBitmap, area, tex = t)
+    return
+  if grainTex == Tex(0):
+    var g = newSeq[uint8](128 * 128)
+    for y in 0 ..< 128:
+      for x in 0 ..< 128: g[y * 128 + x] = uint8(grainAt(x, y))
+    grainTex = be.newTexture(128, 128, tkMask, addr g[0])
+  let w = float32(dr.w)
+  let h = float32(dr.h)
+  var ps = @[float32(dr.x), float32(dr.y), w, h,
+             p(2), p(3), p(4), p(5),
+             p(7), p(8), p(9), p(10),
+             p(12), p(13), p(14), p(15),
+             p(0) * float32(s), p(1), float32(fbH), p(16),
+             p(6), max(1'f32, h * (0.3'f32 + p(11))), max(1'f32, p(17) * float32(s)), p(18),
+             p(19), p(20), p(21), (if p(18) > 0: max(1'f32, p(22) * float32(s) * 0.8'f32) else: 0'f32),
+             0'f32]
+  be.clip(partScissor)
+  weighedPass(fxMaterial, grainTex, area, ps)
+
 proc gpuCmd(c: Cmd) =
   let screen = rect(0, 0, fbW, fbH)
   case c.kind
   of ckFill:
-    quad(float32(c.r.x * pxScale), float32(c.r.y * pxScale), float32((c.r.x + c.r.w) * pxScale),
-         float32((c.r.y + c.r.h) * pxScale), 0, 0, 0, 0, c.color, 255, ModeSolid, screen)
+    let d = rect(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale, c.r.h * pxScale)
+    if inRoundCorners(d):
+      # (0.99.11: in a mask's corners, its rounded rectangle's cover: nothing copied and put back)
+      let rc = roundClip.dr
+      let (hx, hy) = (float32(rc.w) / 2, float32(rc.h) / 2)
+      quad(float32(d.x), float32(d.y), float32(d.x + d.w), float32(d.y + d.h), 0, 0, 0, 0, c.color, 255,
+           ModeRound, screen, uint8(ord(roundClip.sq)), shape = [hx, hy, roundClip.rad, 0],
+           local = [float32(rc.x) + hx, float32(rc.y) + hy, 1, 0])
+    else:
+      quad(float32(d.x), float32(d.y), float32(d.x + d.w), float32(d.y + d.h), 0, 0, 0, 0, c.color, 255,
+           ModeSolid, screen)
   of ckHole:
     # (clear, its alpha too: drawn with no blending, alone in its batch; 0.99)
     flushDraw()
@@ -1307,6 +1425,7 @@ proc gpuCmd(c: Cmd) =
   of ckTurned: gpuTurned(c, screen)
   of ckSysText: gpuSysText(c, devClip(c.clip))
   of ckBlur, ckMaskSave, ckMaskCut: gpuBarrier(c)
+  of ckMaterial: gpuMaterial(c)
 
 proc beginGpuFrame(): bool =
   if not be.ready(): return false

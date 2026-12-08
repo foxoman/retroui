@@ -2,7 +2,8 @@
 ## an OpenGL ES texture (a SurfaceTexture on it), and the kit draws its pictures as any picture of
 ## its own -- under glass that blurs it, in rounded corners, scaled, under the app's menus --
 ## with no copy through the CPU. Only while frames are drawn with the GPU (`drawnWithGpu`); else
-## (and off Android) `drawVideoTexture` is false and `videoView` is the way.
+## `drawVideoTexture` is false and `videoView` is the way. Elsewhere (0.99.11) the system's
+## player that `videoView` uses, its pictures drawn the same way, through the CPU.
 ##
 ## .. code-block:: nim
 ##   import retroui, retroui/videotexture
@@ -18,7 +19,7 @@ import std/[hashes, tables]
 import gfx, glapi, core
 import uirelays/[services, target]
 when androidApp: import std/strutils
-when (defined(macosx) or defined(ios)) and not androidApp: import mediaplayer
+else: import mediaplayer
 
 type
   TexVideo = object
@@ -58,6 +59,36 @@ var
   vids: Table[string, TexVideo]
   oesProg: GLuint
   oesEpoch = -1
+
+when not androidApp:
+  var players: Table[string, MediaPlayer]   # (0.99.11: elsewhere than Android, the system's player)
+
+  proc drawPlayed(key, path: string; r: Rect; autoplay: bool): bool =
+    ## (the system's player -- Media Foundation, AVFoundation, GStreamer, the browser's -- its
+    ## newest picture drawn as any of the kit's)
+    if path.len == 0 or not playerAvailable(): return false
+    var v = vids.getOrDefault(key)
+    if key notin players or v.path != path:
+      if key in players: players[key].close()
+      players.del key
+      v = TexVideo(path: path)
+      let p = openPlayer(path, video = true)
+      if p == nil: v.error = "The system cannot play this video."
+      else:
+        players[key] = p
+        if autoplay: p.play() else: p.showFirstPicture()
+    if key in players:
+      let p = players[key]
+      discard p.poll()
+      if p.frame != nil: drawBitmap(r, p.frame)
+      v.ended = p.ended
+      v.playing = p.playing and not p.ended
+      v.pos = p.positionMs
+      v.dur = p.durationMs
+      if p.failed: v.error = "The system cannot play this video."
+      if v.playing or p.frame == nil: wakeIn(16)
+    vids[key] = v
+    v.error.len == 0
 
 proc keyOf(key: string): uint64 = uint64(hash("videotexture:" & key)) or 1'u64 shl 63
 
@@ -155,7 +186,7 @@ proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float
 proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
   ## (`drawVideoTexture`, and with no `path` `videoSurface`: the texture's Surface alone)
   when not androidApp:
-    false
+    drawPlayed(key, path, r, autoplay)
   else:
     if not drawnWithGpu(): return false
     if gpuApi() != gaGl:
@@ -217,8 +248,11 @@ proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
 proc drawVideoTexture*(key, path: string; r: Rect; autoplay = true): bool =
   ## The video `path` drawn in `r` this frame (Android, frames drawn with the GPU): opened the
   ## first time -- playing at once with `autoplay` --, its newest picture taken from the
-  ## system's player into a texture and drawn as the kit's own. False where it cannot be: off
-  ## Android, frames drawn on the CPU, no external textures (draw `videoView` then).
+  ## system's player into a texture and drawn as the kit's own. Windows, macOS, iOS, Linux and
+  ## the web (0.99.11): the system's player `videoView` uses -- Media Foundation, AVFoundation,
+  ## GStreamer, the browser's --, its newest picture drawn as any of the kit's, on the GPU or the
+  ## CPU. False where it cannot be: Android with frames drawn on the CPU or no external textures,
+  ## no player in the system (draw `videoView` then).
   drawTexture(key, path, r, autoplay)
 
 proc videoSurface*(key: string; r: Rect): bool =
@@ -242,15 +276,30 @@ proc videoTextureState*(key: string): tuple[playing, ended: bool; positionMs, du
 proc playVideoTexture*(key: string; play = true) =
   ## The video `key` played, or paused.
   if key in vids:
-    discard systemCall(if play: "media.texPlay" else: "media.texPause", key)
+    when not androidApp:
+      if key in players:
+        let p = players[key]
+        if play and p.ended:
+          p.seekMs(0)                 # (played to its end: from its start again)
+          p.ended = false
+        if play: p.play() else: p.pause()
+    else: discard systemCall(if play: "media.texPlay" else: "media.texPause", key)
     vids[key].playing = play
+    invalidate()
 
 proc seekVideoTexture*(key: string; ms: int) =
   ## The video `key` taken to `ms` milliseconds from its start.
-  if key in vids: discard systemCall("media.texSeek", key & "\t" & $ms)
+  when not androidApp:
+    if key in players: players[key].seekMs(ms)
+  else:
+    if key in vids: discard systemCall("media.texSeek", key & "\t" & $ms)
 
 proc closeVideoTexture*(key: string) =
   ## The video `key` stopped and let go of (its player, its textures).
+  when not androidApp:
+    if key in players:
+      players[key].close()
+      players.del key
   if key notin vids: return
   discard systemCall("media.texClose", key)
   let v = vids[key]

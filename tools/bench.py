@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
 SCENES = ["rest", "list", "dashboard", "document", "type", "phone", "feed", "gallery",
           "bunnymark", "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes",
-          "lottie", "turned"]
+          "lottie", "turned", "shapes", "glass"]
 BUSY = SCENES[1:]
 NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame",
          "dashboard": "A dashboard: 600 cells, each its own color and a number changing every frame",
@@ -51,7 +51,9 @@ NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame
          "messages": "A list of 5,000 messages, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4",
          "quotes": "A watchlist of 60 symbols, a tenth of its quotes changing every frame (GPUI Fast's), 0.99.4",
          "turned": "Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size",
-         "lottie": "Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D)"}
+         "lottie": "Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D)",
+         "shapes": "Shapes: 60 cards whose corners and shadows change every frame, arcs growing, hands turning, 0.99.11",
+         "glass": "Glass: six panes of the glass material, one growing and shrinking every frame, 0.99.11"}
 BUDGET_REST_KB = 20 * 1024     # (a plain window at rest on Linux: 14 to 16 MB in 0.97)
 # (what --check holds a scene to: no more than 10% worse, and worse by more than the noise)
 GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memory at most"),
@@ -187,7 +189,7 @@ def report(res, ref, system):
 
 
 GPU_SCENES = ["list", "dashboard", "document", "type", "phone", "feed", "gallery", "bunnymark",
-              "springs", "spinner", "sidebar", "table", "lottie", "turned"]
+              "springs", "spinner", "sidebar", "table", "lottie", "turned", "shapes", "glass"]
 
 
 def gpu_lines(apis, res, runs, how):

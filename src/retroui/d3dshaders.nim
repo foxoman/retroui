@@ -85,7 +85,8 @@ when defined(windows):
                        (fxVertHlsl, glassFragHlsl, glassFragInfo.paramBytes),
                        (fxVertHlsl, copyFragHlsl, copyFragInfo.paramBytes),
                        (fxVertHlsl, cutFragHlsl, cutFragInfo.paramBytes),
-                       (fxVertHlsl, lensFragHlsl, lensFragInfo.paramBytes)]
+                       (fxVertHlsl, lensFragHlsl, lensFragInfo.paramBytes),
+                       (fxVertHlsl, materialFragHlsl, materialFragInfo.paramBytes)]
     ## (as d3d11backend.c and d3d12backend.c number them: the frame's rectangles, then the passes)
 
   proc d3dProgOf*(f: FxPass): cint =
@@ -97,6 +98,7 @@ when defined(windows):
     of fxCopy: 5
     of fxCut: 6
     of fxLens: 7
+    of fxMaterial: 8
 
   proc d3dWindow*(why: var string; offscreen: bool): (bool, pointer) =
     ## (the window Direct3D draws on: the driver's -- nil off the screen)

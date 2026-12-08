@@ -38,7 +38,7 @@ when not (androidApp or defined(windows) or defined(macosx)):
   import std/os
 when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
   import std/uri       # (an MPRIS player's file:// picture)
-when not (defined(windows) or defined(macosx)):
+when not defined(macosx):
   import std/strutils
 when androidApp or defined(wasm):
   import uirelays/services
@@ -471,7 +471,8 @@ type
   MediaSession* = object
     ## Another app's media session: what plays in it, how far, and the buttons it takes
     ## (`mediaSessions`).
-    id*: string                ## the app's: its package (Android), its MPRIS name (Linux)
+    id*: string                ## the app's: its package (Android), its MPRIS name (Linux), its
+                               ## AppUserModelId (Windows)
     app*: string               ## the app's name
     title*, artist*, album*: string
     durationMs*, positionMs*: int  ## its length and where it is (when it was read)
@@ -485,11 +486,24 @@ type
     volume*, volumeMax*: int   ## its own volume, of so many steps (Android; 0, 0 not told)
     canSetVolume*: bool        ## ... and it can be set (`setSessionVolume`)
 
+when not defined(macosx):
+  proc windowsAppName(id: string): string =
+    ## (Windows: an app's AppUserModelId -- "Spotify.exe", "308046B0AF4A39CB",
+    ## "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic" -- as its name)
+    result = id[id.rfind('!') + 1 .. ^1]
+    if result.toLowerAscii.endsWith(".exe"): result.setLen(result.len - 4)
+    elif '!' in id: result = result[result.rfind('.') + 1 .. ^1]
+
+when defined(windows):
+  include othersessions_win
+
 proc canSeeSessions*(): bool =
   ## The other apps' media sessions can be read: on Android the user allowed the app
   ## "Notification access" (`askToSeeSessions`; an APK made with `retroapk --media-sessions`);
-  ## on Linux and BSD a session bus (MPRIS); elsewhere not (Windows, macOS, iOS, the web).
+  ## on Linux and BSD a session bus (MPRIS); Windows 10 (1809) and later (0.99.11); elsewhere not
+  ## (macOS, iOS, the web).
   when androidApp: systemCall("sessions.allowed", "") == "1"
+  elif defined(windows): manager() != nil
   elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
     getEnv("DBUS_SESSION_BUS_ADDRESS").len > 0 or getEnv("XDG_RUNTIME_DIR").len > 0
   else: false
@@ -598,9 +612,10 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
 proc mediaSessions*(): seq[MediaSession] =
   ## The media sessions of the other apps now -- a music app, a podcast, a video in a browser --
   ## each with what plays, where it is and the buttons it takes: Android (its listener, the user
-  ## allowed: `canSeeSessions`) and Linux and BSD (MPRIS players on the session bus); empty
+  ## allowed: `canSeeSessions`), Linux and BSD (MPRIS players on the session bus) and Windows 10
+  ## and later (0.99.11: the system's media sessions -- no app's own buttons, no volume); empty
   ## elsewhere. It asks the system each time: once a second is often enough (a position goes on
-  ## by itself while it plays). The app's own session is not among them.
+  ## by itself while it plays). The app's own session is not among them (Windows: it is).
   when androidApp:
     let raw = systemCall("sessions.list", "")
     if raw.len == 0: return
@@ -632,16 +647,19 @@ proc mediaSessions*(): seq[MediaSession] =
           s.volumeMax = (try: parseInt(v[1]) except ValueError: 0)
           s.canSetVolume = v[2] == "1"
       result.add s
-  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+  elif defined(windows): winSessions()
+  elif not (defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
     mprisSessions()
   else:
     @[]
 
 proc sessionArt*(s: MediaSession): string =
   ## The session's picture, its file's bytes (a PNG or a JPEG: `decodeImage`); "" when it has
-  ## none or it is on the web (Linux: `artUrl`, for the app to fetch).
+  ## none or it is on the web (Linux: `artUrl`, for the app to fetch). Windows: read from the
+  ## system each time (keep it while the title is the same).
   when androidApp:
     systemCall("sessions.art", s.id)
+  elif defined(windows): winArt(s.id)
   elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
     if s.artUrl.startsWith("file://"):
       try: readFile(decodeUrl(s.artUrl[7 .. ^1])) except IOError, OSError: ""
@@ -665,7 +683,8 @@ proc pressSession*(s: MediaSession; key: MediaKey; ms = 0) =
     if what.len == 0: return
     let to = if key == mkSeekBy: max(0, s.positionMs + ms) else: ms
     discard systemCall("sessions.press", s.id & "\t" & what & "\t" & $to)
-  elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
+  elif defined(windows): winPress(s.id, key, ms, s.positionMs)
+  elif not (defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
     let c = otherBus()
     if c == nil or c.fd < 0: return
     case key

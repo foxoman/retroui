@@ -1,0 +1,1 @@
+# retroui/imaging (0.99.11): pictures on the clipboard -- no permission asked.

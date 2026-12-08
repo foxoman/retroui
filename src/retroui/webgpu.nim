@@ -34,7 +34,7 @@ when defined(wasm):
   proc rw_wg_present(): cint {.importc, cdecl.}
 
   static:
-    doAssert sizeof(Vtx) == 24 and sizeof(Batch) == 20, "retro.js's RetroWg reads Vtx and Batch so"
+    doAssert sizeof(Vtx) == 40 and sizeof(Batch) == 20, "retro.js's RetroWg reads Vtx and Batch so"
 
   const wgPrograms = [(mainVertWgsl, mainFragWgsl, mainFragInfo.paramBytes),
                       (blitVertWgsl, blitFragWgsl, blitFragInfo.paramBytes),
@@ -43,7 +43,8 @@ when defined(wasm):
                       (fxVertWgsl, glassFragWgsl, glassFragInfo.paramBytes),
                       (fxVertWgsl, copyFragWgsl, copyFragInfo.paramBytes),
                       (fxVertWgsl, cutFragWgsl, cutFragInfo.paramBytes),
-                      (fxVertWgsl, lensFragWgsl, lensFragInfo.paramBytes)]
+                      (fxVertWgsl, lensFragWgsl, lensFragInfo.paramBytes),
+                      (fxVertWgsl, materialFragWgsl, materialFragInfo.paramBytes)]
     ## (as retro.js numbers them: the frame's rectangles, then the passes)
 
   var
@@ -59,6 +60,7 @@ when defined(wasm):
     of fxCopy: 5
     of fxCut: 6
     of fxLens: 7
+    of fxMaterial: 8
 
   proc wgStart(why: var string): bool {.nimcall.} =
     if rw_wg_start(cint(ord(wgOffscreen))) == 0:

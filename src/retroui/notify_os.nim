@@ -12,6 +12,7 @@ when not defined(ios):
 when not defined(windows) and not defined(ios) and not defined(macosx):
   when not androidApp: import std/[osproc, hashes]   # (the dock's count: gdbus)
 import native, bgcheck
+when defined(windows): import wintoast
 when defined(windows):
   import std/exitprocs
 
@@ -842,48 +843,9 @@ proc progressOutside(tag: string; progress: float): bool =
 
 # ---- iOS: the user's notifications (UserNotifications), 0.87 --------------------------------------
 
-when defined(ios):
-  type
-    NBlockDesc = object
-      reserved, size: culong
-    NBlock = object
-      isa: pointer
-      flags, reserved: int32
-      invoke: pointer
-      descriptor: ptr NBlockDesc
-  var concreteGlobalBlockN {.importc: "_NSConcreteGlobalBlock".}: array[32, pointer]
-  var nDesc = NBlockDesc(size: culong(sizeof(NBlock)))
-  var iosAllowed {.volatile.}: int           # (0 not asked, 1 asking, 2 yes, 3 no)
-  proc onAllowed(b: ptr NBlock; ok: bool; err: ObjcId) {.cdecl.} = iosAllowed = if ok: 2 else: 3
-  var allowBlock = NBlock(flags: 1'i32 shl 28, descriptor: addr nDesc)
-  proc center(): ObjcId =
-    objcSend(ObjcId, objcClass("UNUserNotificationCenter"), "currentNotificationCenter")
-  proc iosAsk() =
-    if iosAllowed != 0: return
-    iosAllowed = 1
-    allowBlock.isa = addr concreteGlobalBlockN
-    allowBlock.invoke = cast[pointer](onAllowed)
-    try:
-      # (alert, sound and badge: 4 | 2 | 1)
-      objcSend(void, center(), "requestAuthorizationWithOptions:completionHandler:", culong(7),
-               addr allowBlock)
-    except CatchableError: iosAllowed = 3
-  proc iosNotify(title, body, tag: string; badge: int): bool =
-    iosAsk()
-    if iosAllowed == 3: return false
-    try:
-      autoreleasePool:
-        let c = objcSend(ObjcId, objcSend(ObjcId, objcClass("UNMutableNotificationContent"), "alloc"), "init")
-        objcSend(void, c, "setTitle:", nsString(title))
-        objcSend(void, c, "setBody:", nsString(body))
-        if badge > 0: objcSend(void, c, "setBadge:", objcSend(ObjcId, objcClass("NSNumber"), "numberWithInteger:", badge))
-        let id = if tag.len > 0: tag else: $epochTime()
-        let r = objcSend(ObjcId, objcClass("UNNotificationRequest"), "requestWithIdentifier:content:trigger:",
-                         nsString(id), c, nil)
-        objcSend(void, center(), "addNotificationRequest:withCompletionHandler:", r, nil)
-        objcSend(void, c, "release")
-      true
-    except CatchableError: false
+when defined(ios) or defined(macosx):
+  # (the system's notification center: iOS's, and macOS's for an app in a bundle -- buttons, 0.99.11)
+  import applenote
 
 # ---- Linux: the count on the app's icon in the dock (the launcher entry's), 0.87 ---------------------
 
@@ -909,8 +871,8 @@ proc notifyAvailable*(): bool =
   ## first `notify` or this asks the system, and a failure is remembered
   ## for a minute). False where `notify` would answer false (iOS: once the user said no).
   when defined(ios):
-    iosAsk()
-    return iosAllowed != 3
+    unAsk()
+    return unAllowed != 3
   else:
     when androidApp:
       if javaAvailable():
@@ -940,7 +902,9 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## earlier one with the same tag ("inbox": one card for the new mail,
   ## not one each). `actions`: its buttons (at most three: "Mark as read"),
   ## on Android each opening the app with what was pressed, on Linux and the
-  ## BSDs (0.99.8, while the app runs) the app woken for it --
+  ## BSDs (0.99.8, while the app runs) and Windows (0.99.11, a toast; while the
+  ## app runs) the app woken for it, on iOS and macOS (0.99.11; macOS: an app in
+  ## a bundle) the app opened for it --
   ## `notificationActions` says (the notification needs a `tag`; elsewhere
   ## they are left out). False when the system has none here (the app then
   ## shows a `toast`); it never waits for the system.
@@ -959,15 +923,23 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   let t = cleanText(title, MaxTitle)
   let b = cleanText(body, MaxBody)
   if t.len == 0 and b.len == 0: return false
-  when defined(ios): return iosNotify(t, b, tag, badgeNow)
+  when defined(ios): return unNotify(t, b, tag, badgeNow, actions)
   else:
     when defined(windows) or defined(macosx):
       if progressOutside(tag, progress): return true
+    when defined(macosx):
+      # (0.99.11: buttons -- the system's notification center, for an app in a bundle)
+      if actions.len > 0 and tag.len > 0 and unUsable() and unNotify(t, b, tag, 0, actions): return true
     when androidApp:
       if javaAvailable():
         try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent, inPlace)
         except CatchableError: return false
     when defined(windows):
+      # (0.99.11: buttons -- a toast of Windows' runtime, what is pressed heard while the app runs)
+      # (and in a program started for a background check: a toast stays when it ends, a balloon not)
+      if ((actions.len > 0 and tag.len > 0) or inBackgroundCheck()) and
+         showToast(t, b, tag, actions, app = cleanText(app, 60)):
+        return true
       if not windowsRoute() or stateNow() == 2: return false
     else:
       when declared(actNotify):
@@ -988,8 +960,10 @@ proc notificationActions*(): seq[tuple[tag, action: string]] =
   ## with the tag "shortcut" and their action (`retroapk --shortcut`). The press opened the app (or brought
   ## it up); ask each frame, the first frames too. On Linux and the BSDs
   ## (0.99.8) the buttons of `notify`, pressed while the app runs (the app's
-  ## wait woken for them). Empty elsewhere.
-  when defined(ios): discard
+  ## wait woken for them); 0.99.11: Windows (while the app runs), iOS and macOS
+  ## (an app in a bundle; the press opens the app). Empty elsewhere.
+  when defined(ios) or defined(macosx): result = unPressed()
+  elif defined(windows): result = pressedToasts()
   elif androidApp:
     if javaAvailable():
       let r = systemCall("notifyActions", "")
@@ -1009,8 +983,8 @@ proc clearNotification*(tag = "") =
     try:
       if tag.len > 0:
         let a = objcSend(ObjcId, objcClass("NSArray"), "arrayWithObject:", nsString(tag))
-        objcSend(void, center(), "removeDeliveredNotificationsWithIdentifiers:", a)
-      else: objcSend(void, center(), "removeAllDeliveredNotifications")
+        objcSend(void, unCenter(), "removeDeliveredNotificationsWithIdentifiers:", a)
+      else: objcSend(void, unCenter(), "removeAllDeliveredNotifications")
     except CatchableError: discard
   else:
     when androidApp:
@@ -1064,3 +1038,7 @@ proc notifyWait*(timeoutMs = 3000): bool =
     if left == 0: return true
     if (epochTime() - t0) * 1000 > float(timeoutMs): return false
     sleep(5)
+
+proc notifyAtCheckEnd() {.nimcall.} = discard notifyWait(5000)
+  ## (a program started for a background check ends: its notifications handed to the system first)
+bgExitHooks.add notifyAtCheckEnd

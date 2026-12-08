@@ -53,6 +53,13 @@ app "Vulkan window", 160, 100:
     invalidate()
   elif frames == 8:
     shots.add grab()
+    # (0.99.11: at rest the frame's own image let go of -- the swapchain holds what is shown --:
+    # the next frame makes it again and draws it whole, not only what changed)
+    trimDrawingAtRest()
+    top = color(200, 200, 40)
+    invalidate()
+  elif frames == 12:
+    shots.add grab()
     quitApp()
   wakeIn(20)
 
@@ -66,4 +73,7 @@ doAssert near(rgbAt(shots[0], 20, 80, w), 200, 40, 40), "the foot at the foot: "
 doAssert near(rgbAt(shots[0], 20, 45, w), 250, 250, 250), "the middle"
 doAssert near(rgbAt(shots[1], 20, 10, w), 20, 200, 60), "the part changed: " & $rgbAt(shots[1], 20, 10, w)
 doAssert near(rgbAt(shots[1], 20, 80, w), 200, 40, 40), "the rest kept"
+doAssert near(rgbAt(shots[2], 20, 10, w), 200, 200, 40) and near(rgbAt(shots[2], 20, 80, w), 200, 40, 40) and
+         near(rgbAt(shots[2], 20, 45, w), 250, 250, 250),
+         "after a rest's trim (the frame's image let go of): drawn whole again -- " & $rgbAt(shots[2], 20, 80, w)
 echo "test_vkwindow: ok (", vulkanDevice(), ")"

@@ -27,6 +27,7 @@ type
     fresh: bool
   AvCam = ref object of RootObj
     session, delegate: ObjcId
+    device: ObjcId               ## (the camera, kept: what it lets the app set)
 
 var
   avCapState = 0
@@ -146,7 +147,7 @@ proc sysOpen(c: CamState) =
     if objcSend(bool, session, "canAddOutput:", output): objcSend(void, session, "addOutput:", output)
     objcSend(void, output, "release")
     objcSend(void, session, "startRunning")
-    c.sys = AvCam(session: session, delegate: delegate)
+    c.sys = AvCam(session: session, delegate: delegate, device: objcSend(ObjcId, dev, "retain"))
 
 proc sysTake(c: CamState): bool =
   if c.sys == nil or avShared == nil: return false
@@ -166,10 +167,73 @@ proc sysClose(c: CamState) =
   autoreleasePool:
     objcSend(void, a.session, "stopRunning")
     objcSend(void, a.session, "release")
+    if a.device != nil: objcSend(void, a.device, "release")
   c.sys = nil
 
 proc sysPlace(c: CamState; r: Rect; covered: bool) = discard
 proc sysPhoto(c: CamState; path: string): bool = false
+
+# ---- what the camera lets the app set (0.99.11): AVCaptureDevice's zoom, torch, focus, exposure ------
+
+type NsPoint = object
+  x, y: float
+
+proc can(d: ObjcId; s: string): bool = objcSend(bool, d, "respondsToSelector:", sel(s))
+
+proc sysCaps(c: CamState): CameraCaps =
+  if c.sys == nil or AvCam(c.sys).device == nil: return
+  let d = AvCam(c.sys).device
+  result.zoomMin = 1
+  result.zoomMax = 1
+  if d.can("maxAvailableVideoZoomFactor"):                         # (iOS 11 and on)
+    result.zoomMin = objcSend(float, d, "minAvailableVideoZoomFactor")
+    result.zoomMax = min(objcSend(float, d, "maxAvailableVideoZoomFactor"), 16.0)
+  result.flash = d.can("hasTorch") and objcSend(bool, d, "hasTorch")
+  result.focus = d.can("isFocusPointOfInterestSupported") and objcSend(bool, d, "isFocusPointOfInterestSupported")
+  if d.can("maxExposureTargetBias"):                               # (iOS)
+    result.exposureMin = float(objcSend(cfloat, d, "minExposureTargetBias"))
+    result.exposureMax = float(objcSend(cfloat, d, "maxExposureTargetBias"))
+    result.exposureStep = 1 / 3
+
+proc sysSet(c: CamState; what, value: string): bool =
+  if c.sys == nil or AvCam(c.sys).device == nil: return false
+  let d = AvCam(c.sys).device
+  if not objcSend(bool, d, "lockForConfiguration:", pointer(nil)): return false
+  try:
+    case what
+    of "zoom":
+      if d.can("setVideoZoomFactor:"):
+        let caps = sysCaps(c)
+        objcSend(void, d, "setVideoZoomFactor:", clamp(parseFloat(value), caps.zoomMin, caps.zoomMax))
+        result = true
+    of "flash":
+      # (no photos of their own here: the torch on, or off)
+      if d.can("hasTorch") and objcSend(bool, d, "hasTorch"):
+        objcSend(void, d, "setTorchMode:", if value == "torch": 1 else: 0)
+        result = true
+    of "focus":
+      # shortcut: the picture's point is the sensor's (a phone held upright turns it); upgrade with
+      # the connection's orientation when a tap focuses off its place
+      let p = value.splitWhitespace
+      let at = if p.len == 2: NsPoint(x: parseFloat(p[0]), y: parseFloat(p[1])) else: NsPoint(x: 0.5, y: 0.5)
+      if d.can("isFocusPointOfInterestSupported") and objcSend(bool, d, "isFocusPointOfInterestSupported"):
+        objcSend(void, d, "setFocusPointOfInterest:", at)
+        objcSend(void, d, "setFocusMode:", if p.len == 2: 1 else: 2)   # (once there; or on and on)
+        result = true
+      if d.can("isExposurePointOfInterestSupported") and objcSend(bool, d, "isExposurePointOfInterestSupported"):
+        objcSend(void, d, "setExposurePointOfInterest:", at)
+        objcSend(void, d, "setExposureMode:", 2)                       # (ContinuousAutoExposure)
+        result = true
+    of "exposure":
+      if d.can("setExposureTargetBias:completionHandler:"):
+        objcSend(void, d, "setExposureTargetBias:completionHandler:", cfloat(parseFloat(value)), pointer(nil))
+        result = true
+    else: discard
+  except ValueError: result = false
+  objcSend(void, d, "unlockForConfiguration")
+
+proc sysStill(c: CamState; path: string): bool = false
+proc sysStillDone(c: CamState): string = ""
 
 # ---- the microphone: AVAudioRecorder -----------------------------------------------------------------
 

@@ -75,7 +75,9 @@ type
     cflTorch   ## on all the time (a torch)
   CameraCaps* = object
     ## What a camera lets the app set (`cameraCaps`): most of it on a
-    ## phone (Android: Camera2); nothing yet elsewhere (all 0).
+    ## phone (Android: Camera2; iOS, 0.99.11: the zoom, the torch, focus and
+    ## exposure, no photo's size); macOS a camera's torch and focus where it
+    ## has them; nothing yet elsewhere (all 0).
     zoomMin*, zoomMax*: float  ## the zoom's range (1, 1: none; under 1: a wider lens)
     flash*: bool               ## it has a flash (`cameraFlash`)
     focus*: bool               ## it focuses on a point (`cameraFocus`)

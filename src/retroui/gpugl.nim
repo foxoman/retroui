@@ -419,8 +419,9 @@ proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
       gl.vertexAttribPointer(1, 2, GL_FLOAT, 0, st, cast[pointer](off + 8))
       gl.vertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 16))
       gl.vertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 20))
+      gl.vertexAttribPointer(4, 4, GL_FLOAT, 0, st, cast[pointer](off + 24))
   pointAt(0)
-  for i in 0'u32 .. 3'u32: gl.enableVertexAttribArray(i)
+  for i in 0'u32 .. 4'u32: gl.enableVertexAttribArray(i)
   gl.activeTexture(GL_TEXTURE0 + 2)
   var lcdNow = 0'u32
   var texNow = GLuint(0)
@@ -482,6 +483,7 @@ proc glPassProgram(f: FxPass): GLuint =
           of fxCopy: glLink(fxVertGl, copyFragGl, needHigh = true)
           of fxCut: glLink(fxVertGl, cutFragGl, needHigh = true)
           of fxLens: glLink(fxVertGl, lensFragGl, needHigh = true)
+          of fxMaterial: glLink(fxVertGl, materialFragGl, needHigh = true)
   if p == 0: glPassFailed[f] = true
   glPassProgs[f] = p
   p
@@ -510,6 +512,7 @@ proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
            of fxCopy: copyFragGl
            of fxCut: cutFragGl
            of fxLens: lensFragGl
+           of fxMaterial: materialFragGl
   let into = dst != Tex(0)
   var tw = glTargetW
   var th = glTargetH

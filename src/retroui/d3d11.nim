@@ -46,7 +46,7 @@ when defined(windows):
   proc retro_d3d11_trim() {.importc, cdecl.}
 
   static:
-    doAssert sizeof(Vtx) == 24 and sizeof(Batch) == 20, "d3d11backend.c's RetroVtx and RetroBatch"
+    doAssert sizeof(Vtx) == 40 and sizeof(Batch) == 20, "d3d11backend.c's RetroVtx and RetroBatch"
 
   var
     d11Offscreen = false

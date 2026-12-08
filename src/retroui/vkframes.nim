@@ -647,12 +647,22 @@ proc loadGlFns(): bool =
     dev(present, "vkQueuePresentKHR")
   true
 
+var gOwnFresh = false   ## (0.99.11: the frame's image made new for this frame: nothing of the last in it)
+
+proc dropOwnImage() =
+  ## (0.99.11: the frame's own image let go of -- the app at rest, or in the background -- where a
+  ## window's swapchain holds what is shown: made again with the next frame, drawn whole then)
+  if gOwn <= 0 or not gWindowed or gSwap == 0 or gTexes[gOwn - 1].img == 0: return
+  endPass()
+  dropTex(gTexes[gOwn - 1])
+
 proc ownImage(w, h: int): bool =
   ## (the image the frame is drawn into, `w` x `h`: kept from frame to frame)
   if gOwn == 0:
     gTexes.add GTex(used: true)
     gOwn = gTexes.len
   if gTexes[gOwn - 1].w == w and gTexes[gOwn - 1].h == h: return true
+  gOwnFresh = true
   if not ensureCmd(): return false
   if not makeImage(gTexes[gOwn - 1], w, h, FmtRgba8, VkComponents()): return glFail("no image for the frame")
   gTexes[gOwn - 1].bpp = 4

@@ -22,6 +22,7 @@ template check(cond: bool; what: string) =
 
 fakeDriver()
 view = proc () = discard
+setTestMode(true)                 # (0.99.11: the system's own schedule left alone -- the app posts them)
 startApp("notifyat", W, H)
 run(2)
 

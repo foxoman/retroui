@@ -57,13 +57,13 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, times, monotimes, algorithm, json, sequtils]
+import std/[os, strutils, times, monotimes, algorithm, json, sequtils, math]
 import retroui
 import retroui/[frameprof, motion, feed, game, lottie]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
                    "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes", "phone",
-                   "lottie", "turned"]
+                   "lottie", "turned", "shapes", "glass"]
 let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
   ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
   ## after another, in one run)
@@ -464,6 +464,30 @@ app "Bench", 800, 600:
       withId(i): x = sprung(target)
       fill(rect(area.x + int(x), area.y + (i mod 100) * lane, 24, lane - 1),
            color(uint8(i * 37 mod 256), uint8(120 + i mod 100), 200))
+  of "shapes":
+    # (0.99.11: 60 cards whose corners and shadows change every frame, dials' arcs growing, hands
+    # turning -- each by its shader on the GPU, nothing sent to it as they change)
+    let area = place(0, remainingH(), fill = true)
+    for i in 0 ..< 60:
+      let x = area.x + (i mod 10) * (area.w div 10)
+      let y = area.y + (i div 10) * (area.h div 6)
+      let k = float((n + i * 7) mod 60) / 60
+      let r = rect(x + 8, y + 8, area.w div 10 - 16, area.h div 6 - 16)
+      softRoundRect(r, 6 + 20 * k, 8 + 12 * k, color(0, 0, 0, 90))
+      roundRect(r, 6 + 20 * k, color(uint8(i * 37 mod 256), 140, 220))
+      let (cx, cy) = (float(r.x + r.w div 2), float(r.y + r.h div 2))
+      arc(cx, cy, float(min(r.w, r.h)) / 2 - 4, -PI / 2, -PI / 2 + 2 * PI * k, 5, color(250, 250, 250))
+      thickLine(cx, cy, cx + 20 * cos(k * 2 * PI), cy + 20 * sin(k * 2 * PI), 3, color(20, 20, 20))
+  of "glass":
+    # (0.99.11: six panes of the glass material, one growing and shrinking every frame -- the
+    # GPU's shader: no picture made for each size)
+    let area = place(0, remainingH(), fill = true)
+    fill(area, color(30, 34, 44))
+    for i in 0 ..< 6:
+      let grow = if i == 0: (n mod 60) * 3 else: 0
+      glassMaterial(rect(area.x + 20 + (i mod 3) * (area.w div 3), area.y + 20 + (i div 3) * (area.h div 2),
+                         area.w div 3 - 40, area.h div 2 - 160 + grow), accent = color(46, 209, 106),
+                    show = gsSolid)
   of "turned":
     let area = place(0, remainingH(), fill = true)
     for i in 0 ..< 2000:

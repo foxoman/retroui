@@ -38,6 +38,8 @@ type
     x*, y*, u*, v*: float32
     col*: array[4, uint8]      ## R, G, B, A
     mode*: array[4, uint8]     ## what is drawn (`main.frag`), its number
+    shape*: array[4, float32]  ## (0.99.11) a shape's own numbers -- a rounded rectangle's half
+                               ## sizes and corners, a line's, an arc's -- for its shader
 
   Batch* = object
     ## Rectangles drawn with one picture, one way of blending.
@@ -62,6 +64,8 @@ type
     fxCopy = "copy"    ## a scrolled view's pixels moved (uOff uSize)
     fxCut = "cut"      ## a mask's corners put back (uPart uRect uRadH uPass)
     fxLens = "lens"    ## a lens's rim (uSrc uLens uSmall uBand)
+    fxMaterial = "material"  ## (0.99.11) the glass material's still parts, its grain the
+                             ## texture (uRect uBody uAccent uRim uShape uLight uGrain uPass)
 
   GpuInfo* = object
     api*: GpuApi

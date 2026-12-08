@@ -43,7 +43,7 @@ when defined(macosx) or defined(ios):
   proc retro_mtl_present(): cint {.importc, cdecl.}
 
   static:
-    doAssert sizeof(Vtx) == 24 and sizeof(Batch) == 20, "metalbackend.m's RetroVtx and RetroBatch"
+    doAssert sizeof(Vtx) == 40 and sizeof(Batch) == 20, "metalbackend.m's RetroVtx and RetroBatch"
 
   var
     mtlOffscreen = false
@@ -59,6 +59,7 @@ when defined(macosx) or defined(ios):
     of fxCopy: 5
     of fxCut: 6
     of fxLens: 7
+    of fxMaterial: 8
 
   proc mtlStart(why: var string): bool {.nimcall.} =
     var v: pointer = nil
@@ -82,7 +83,8 @@ when defined(macosx) or defined(ios):
                  (fxVertMsl, glassFragMsl, glassFragInfo.paramBytes),
                  (fxVertMsl, copyFragMsl, copyFragInfo.paramBytes),
                  (fxVertMsl, cutFragMsl, cutFragInfo.paramBytes),
-                 (fxVertMsl, lensFragMsl, lensFragInfo.paramBytes)]
+                 (fxVertMsl, lensFragMsl, lensFragInfo.paramBytes),
+                 (fxVertMsl, materialFragMsl, materialFragInfo.paramBytes)]
     for i, (vs, fs, bytes) in progs:
       if retro_mtl_program(cint(i), cstring(vs), cstring(fs), cint(bytes)) == 0:
         why = $retro_mtl_error()

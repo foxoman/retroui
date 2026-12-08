@@ -1,5 +1,78 @@
 # Changes
 
+## 0.99.11
+
+Less memory, the GPU faster, and the same features on more systems -- each with a test that
+failed before it (or, for a system no test runs on, built for it and run where it can be: Wine,
+Xvfb, a bus of the test's own); the old code drawn as it was.
+
+**Less memory**
+
+- **At rest the app lets go** (`restTrimMs`, 3 seconds with nothing new shown; `onRest(p)` for
+  the app's own): the blurs and the GPU's textures not on the screen, the atlases grown for a
+  busy moment, the glass material's pictures of other sizes, Vulkan's own picture of the frame
+  (made again, whole, with the next one), then the heap given back to the system. A frame that
+  shows something is drawn as before; nothing is let go of while the app is busy.
+- **One copy of a picture**: a picture of the kit's cache the GPU holds lets go of its pixels on
+  the CPU (`releasePixels`, `gpuHolds`); decoded again only if the GPU's copy goes.
+  `pictureBitmap` never hands the app one without its pixels.
+- **The drawing's budgets follow the device's memory** (`gpuTextureBudget`, `smallCopyBudget`,
+  `glyphCacheBudget`): a phone of 3 GB keeps less than a desktop of 32.
+
+**The GPU faster**
+
+- **Shapes by their shaders**: rounded rectangles, their frames, soft shadows, shaded cards,
+  thick lines and arcs are one quad each, drawn exactly by the shader -- no mask made on the CPU,
+  nothing sent as their corners, blurs, lengths or angles change every frame. The CPU draws lines
+  and arcs exactly too (the goldens of charts and gloss moved by a pixel's edge).
+- **The glass material by its shader** (`materialPane`): its body, band, glow, rim and grain
+  drawn on the GPU, no picture of it made for each size; a pane growing every frame sends nothing.
+- **Pictures and cards in rounded corners by the shader**: `drawBitmap(r, b, radius)` and a
+  `beginMask` card whose corners show one thing are cut round as they are drawn -- no copy of the
+  frame's corners.
+- **Direct3D 12 keeps its pipelines** (a pipeline library in `gpuCacheFolder`): the second start
+  makes none of them again (Metal already kept its).
+- Every backend -- OpenGL, Vulkan, Direct3D 11 and 12, Metal, WebGPU -- has the shapes' shader
+  and the material's; `tools/bench.nim`'s new scenes `shapes` and `glass`.
+
+**The same features on more systems**
+
+- `setFloatingBlur`: Windows 10 and 11, macOS and KDE on X11 blur what is behind the app's
+  clear window (Android's since 0.87).
+- `wallpaperPicture`: Windows, macOS, GNOME and KDE (the desktop's picture, the window's
+  screen's shape); `floatingPlace`, `setFloatingSize`, `moveFloatingWindow`: the app's window on
+  Windows, macOS and X11.
+- `mediaSessions`, `pressSession`, `sessionArt`: Windows 10 and later (the system's media
+  sessions).
+- `notifyAt` with the app closed: Windows (its toasts' schedule), iOS and macOS (the
+  notification center; a bare program: a launchd job), Linux (a systemd timer and
+  `notify-send`).
+- `notify(actions = ...)` and `notificationActions`: Windows (a toast, while the app runs), iOS
+  and macOS (an app in a bundle).
+- `retroui/timezones` on Windows: the system's ICU (Windows 10 1903 and on).
+- `drawVideoTexture`: Windows, macOS, iOS, Linux and the web -- the player `videoView` uses, its
+  pictures drawn as the kit's.
+- `copyPicture` and `pastePicture`: Android and iOS; `pastePicture` on the web (a picture pasted
+  into the page).
+- `cameraCaps` and its setters: iOS (the zoom, the torch, focus, exposure), macOS (the torch and
+  focus where a camera has them).
+- `askUnlock`, `canUnlock`: Windows Hello.
+- `scheduleBackgroundCheck`: Windows (Task Scheduler), macOS (launchd), Linux (a systemd timer
+  of the user's) start the program with `--retro-background-check`; iOS a background refresh
+  (`retroios` names its task in the Info.plist).
+- `pictureInPicture`: Windows, macOS and X11 (the app's window small, frameless, over the
+  others in the screen's corner; a double click or Esc brings it back).
+- `dragToApps`: desktops (the system's drag of files).
+- `metered`: macOS and iOS; `printPdf`: iOS (the system's print sheet); `globalHotkey`: Wayland,
+  through the desktop's shortcuts portal.
+
+**Not in 0.99.11**: Vulkan drawing straight into the swapchain (the kit's frame is turned as it
+is shown, and the effects' shaders count on it -- its own picture is let go of at rest instead);
+Vulkan's video on Android (docs/tv.md keeps the plan); picture in picture and dragging to other
+apps on iOS; buttons of a toast pressed with the Windows app closed, and of a bare program on
+macOS; the system's blur on GNOME and Wayland. Windows', macOS's and iOS's new parts are built
+for them and run under Wine where Wine has them -- not on the systems themselves.
+
 ## 0.99.10
 
 What Now Playing found, rebuilt on 0.99.8 from 0.87 -- a clear floating window with two panes of

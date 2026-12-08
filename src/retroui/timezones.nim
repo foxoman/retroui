@@ -1,8 +1,9 @@
 ## Time in the world's time zones, by their names ("Asia/Muscat", "America/New_York") -- a clock
 ## of another city, a meeting's hour where the others are (0.99.9). The system's own zone data is
 ## read: its folder of zone files on Linux, the BSDs and macOS (/usr/share/zoneinfo), Android's
-## one file of them all; a folder of your own besides (`zoneDirs`: tzdata's files shipped with
-## the app -- Windows has none of its own the kit reads). Each zone is read once and kept.
+## one file of them all; Windows 10 (1903) and on its ICU (icu.dll, 0.99.11: the changes from
+## 1900 to 2100); a folder of your own besides (`zoneDirs`: tzdata's files shipped with the app,
+## first). Each zone is read once and kept.
 ##
 ## .. code-block:: nim
 ##   import std/times, retroui/timezones
@@ -240,6 +241,105 @@ proc zoneDirsAll(): seq[string] =
   if existsEnv("TZDIR"): result.insert getEnv("TZDIR")
   result.add zoneDirs
 
+# ---- Windows 10 (1903) and on: the system's ICU, icu.dll (0.99.11) ----------------------------------
+
+when defined(windows) or defined(retroIcuTest):
+  import std/[dynlib, widestrs]
+  var
+    icuLibs: seq[LibHandle]
+    icuTried = false
+    icuVer = ""                  # (a Linux's ICU -- the tests' -- names its functions with it)
+
+  proc icuSym(name: string): pointer =
+    if not icuTried:
+      icuTried = true
+      when defined(windows):
+        for f in ["icu.dll", "icuin.dll", "icuuc.dll"]:      # (icuin, icuuc: Windows 10 before 1903)
+          let l = loadLib(f)
+          if l != nil: icuLibs.add l
+      else:
+        for v in countdown(99, 50):
+          let l = loadLib("libicui18n.so." & $v)
+          if l != nil:
+            icuLibs.add l
+            let u = loadLib("libicuuc.so." & $v)
+            if u != nil: icuLibs.add u
+            icuVer = "_" & $v
+            break
+    let full = name & icuVer
+    for l in icuLibs:
+      let p = l.symAddr(cstring(full))
+      if p != nil: return p
+
+  template icu(name: static string; T: typedesc): untyped = cast[T](icuSym(name))
+
+  proc icuZone(name: string): Zone =
+    ## (the zone's changes from 1900 to 2100 as ICU knows them, as if read from its file; nil when
+    ## ICU is not there or knows no such zone)
+    let open = icu("ucal_open", proc (id: WideCString; n: int32; loc: cstring; kind: int32;
+                                     st: ptr int32): pointer {.cdecl.})
+    let close = icu("ucal_close", proc (c: pointer) {.cdecl.})
+    let setMs = icu("ucal_setMillis", proc (c: pointer; ms: float64; st: ptr int32) {.cdecl.})
+    let get = icu("ucal_get", proc (c: pointer; field: int32; st: ptr int32): int32 {.cdecl.})
+    let next = icu("ucal_getTimeZoneTransitionDate", proc (c: pointer; kind: int32; at: ptr float64;
+                                                          st: ptr int32): int8 {.cdecl.})
+    let named = icu("ucal_getTimeZoneDisplayName", proc (c: pointer; kind: int32; loc: cstring;
+                     buf: ptr uint16; n: int32; st: ptr int32): int32 {.cdecl.})
+    let canon = icu("ucal_getCanonicalTimeZoneID", proc (id: WideCString; n: int32; buf: ptr uint16;
+                     cap: int32; system: ptr int8; st: ptr int32): int32 {.cdecl.})
+    if open == nil or close == nil or setMs == nil or get == nil or next == nil or named == nil or
+       canon == nil: return nil
+    let id = newWideCString(name)
+    var st = 0'i32
+    var buf: array[128, uint16]
+    var system = 0'i8
+    discard canon(id, int32(id.len), addr buf[0], 128, addr system, addr st)
+    if st > 0 or system == 0: return nil                     # (no such zone)
+    let c = open(id, int32(id.len), "en_US", 0, addr st)
+    if c == nil or st > 0: return nil
+    result = Zone()
+    proc kind(c: pointer): tuple[off: int; dst: bool; abbr: string] =
+      # (ZONE_OFFSET, DST_OFFSET: milliseconds; its short name, standard or summer)
+      var s = 0'i32
+      let std = get(c, 15, addr s)
+      let dst = get(c, 16, addr s)
+      var b: array[64, uint16]
+      let n = named(c, if dst != 0: 3 else: 1, "en_US", addr b[0], 63, addr s)
+      b[clamp(n, 0, 63)] = 0
+      (int(std + dst) div 1000, dst != 0, $cast[WideCString](addr b[0]))
+    proc typeAt(z: Zone; k: tuple[off: int; dst: bool; abbr: string]): uint8 =
+      let i = z.types.find(k)
+      if i >= 0: return uint8(i)
+      z.types.add k
+      uint8(z.types.high)
+    var at = -2208988800'f64 * 1000                         # (1900)
+    setMs(c, at, addr st)
+    result.trans.add int64(at / 1000)
+    result.idx.add result.typeAt(kind(c))
+    while result.trans.len < 1200 and result.types.len < 250:
+      var t: float64
+      if next(c, 0, addr t, addr st) == 0 or st > 0 or t >= 4102444800'f64 * 1000: break   # (2100)
+      setMs(c, t, addr st)
+      result.trans.add int64(t / 1000)
+      result.idx.add result.typeAt(kind(c))
+    close(c)
+
+  proc icuNames(): seq[string] =
+    ## (the zones ICU knows)
+    let zonesOf = icu("ucal_openTimeZones", proc (st: ptr int32): pointer {.cdecl.})
+    let next = icu("uenum_unext", proc (e: pointer; n: ptr int32; st: ptr int32): WideCString {.cdecl.})
+    let close = icu("uenum_close", proc (e: pointer) {.cdecl.})
+    if zonesOf == nil or next == nil or close == nil: return
+    var st = 0'i32
+    let e = zonesOf(addr st)
+    if e == nil: return
+    while true:
+      var n = 0'i32
+      let s = next(e, addr n, addr st)
+      if s == nil or st > 0: break
+      result.add $s
+    close(e)
+
 proc loadZone(name: string): Zone =
   if name in zones: return zones[name]
   if name.len == 0 or ".." in name or name.startsWith("/"): return nil   # (a name, not a path)
@@ -253,6 +353,8 @@ proc loadZone(name: string): Zone =
       except IOError: discard
   if data.len == 0: data = androidZone(name)
   result = parseTzif(data)
+  when defined(windows):
+    if result == nil: result = icuZone(name)
   if result != nil: zones[name] = result
 
 proc infoAt(z: Zone; t: int64): tuple[off: int; dst: bool; abbr: string] =
@@ -322,4 +424,9 @@ proc zoneNames*(): seq[string] =
   if result.len == 0:
     for n in androidNames():
       if '/' in n and not n.startsWith("Etc/") and not n.startsWith("US/"): result.add n
+  when defined(windows):
+    if result.len == 0:
+      for n in icuNames():
+        if '/' in n and not n.startsWith("Etc/") and not n.startsWith("US/") and
+           not n.startsWith("SystemV/"): result.add n
   result.sort()

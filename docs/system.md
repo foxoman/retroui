@@ -75,7 +75,7 @@ what it needs (see "What the app declares").
 | `setOpenAtLogin`, `openAtLogin` | ✓ autostart entry | ✓ Run key | ✓ launch agent | – | – | – |
 | `requestAttention` | ✓ X11 urgency | ✓ the taskbar flashes | ✓ the Dock bounces | – | – | ✓ the tab's title |
 | `online` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `metered` | ✓ NetworkManager | ✓ *Windows 10 2004* | – | ✓ | – | ✓ *Data Saver, a phone's data* |
+| `metered` | ✓ NetworkManager | ✓ *Windows 10 2004* | ✓ *0.99.11: a hotspot, Low Data Mode* | ✓ | ✓ *0.99.11* | ✓ *Data Saver, a phone's data* |
 | `systemWoke` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `systemPrefs` (less movement, contrast, text size) | ✓ GNOME, KDE, Xfce, MATE *(text size)* | ✓ | ✓ | ✓ | ✓ | ✓ *(no text size)* |
 | `systemLanguage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -87,20 +87,25 @@ what it needs (see "What the app declares").
 | `beepSystem` | ✓ X11 bell | ✓ | ✓ | ✓ | ✓ | ✓ a tone |
 | `openSettings` | ✓ | ✓ | ✓ | ✓ | ✓ | – |
 | camera, microphone (`retroui/capture`) | ✓ V4L2, PulseAudio | ✓ Media Foundation | ✓ AVFoundation | ✓ *permission* | ✓ *Info.plist* | ✓ *https, asks* |
-| the camera's zoom, flash, focus, exposure; full-size photos (`cameraCaps`) | – | – | – | ✓ Camera2 | – | – |
+| the camera's zoom, flash, focus, exposure; full-size photos (`cameraCaps`) | – | – | ✓ *0.99.11: the torch, focus* | ✓ Camera2 | ✓ *0.99.11: no photo's size* | – |
 | media keys (`retroui/mediasession`) | ✓ MPRIS | ✓ SMTC | ✓ Now Playing | ✓ MediaSession | ✓ | ✓ Media Session |
 | a sound playing on in the background (`audioView`) | ✓ | ✓ | ✓ | ✓ *a foreground service* | ✓ *UIBackgroundModes* | ✓ while the tab is open |
 | an icon in the tray (`retroui/tray`) | ✓ StatusNotifierItem *(KDE, XFCE, Cinnamon; GNOME with AppIndicator)* | ✓ the notification area | ✓ the menu bar | – | – | – |
 | secrets (`retroui/secrets`) | ✓ keyring / sealed file | ✓ DPAPI | ✓ keychain | ✓ sealed file | ✓ | ✓ WebCrypto |
 | signing in (`retroui/oauth`) | ✓ the browser | ✓ | ✓ | ✓ | ✓ | ✓ *a pop-up* |
 | updates (`retroui/update`) | ✓ AppImage, packages | ✓ | ✓ *.dmg, .pkg* | ✓ *the installer* | – | ✓ the service worker |
-| background checks (`retroui/bgcheck`) | – | – | – | ✓ *`--background`* | – | – |
+| background checks (`retroui/bgcheck`) | ✓ *0.99.11: a systemd timer* | ✓ *0.99.11: Task Scheduler* | ✓ *0.99.11: launchd* | ✓ *`--background`* | ✓ *0.99.11: BGTaskScheduler* | – |
 | open / save files | ✓ the kit's dialog | ✓ | ✓ | ✓ | ✓ | ✓ the browser's chooser, downloads |
-| printing (`printPdf`) | ✓ CUPS | ✓ the PDF reader | ✓ CUPS | ✓ the print dialog | – | ✓ the browser's print |
+| printing (`printPdf`) | ✓ CUPS | ✓ the PDF reader | ✓ CUPS | ✓ the print dialog | ✓ *0.99.11: the print sheet* | ✓ the browser's print |
 | chat (`retroui/xmpp`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ *threads build*, WebSocket |
 | a command as the administrator (`retroui/admin`) | ✓ polkit's pkexec | ✓ UAC | ✓ the password dialog | – | – | – |
-| pictures on the clipboard (`copyPicture`, `pastePicture`) | ✓ X11, Wayland, GTK 4 | ✓ DIB and PNG | ✓ PNG, TIFF | – | – | ✓ copy *(not paste)* |
-| shortcuts of the whole desktop (`globalHotkey`) | ✓ X11 *(not Wayland)* | ✓ | ✓ | – | – | – |
+| pictures on the clipboard (`copyPicture`, `pastePicture`) | ✓ X11, Wayland, GTK 4 | ✓ DIB and PNG | ✓ PNG, TIFF | ✓ *0.99.11: PNG* | ✓ *0.99.11: PNG* | ✓ copy; *0.99.11:* paste *(a picture pasted into the page)* |
+| shortcuts of the whole desktop (`globalHotkey`) | ✓ X11; Wayland *0.99.11: the shortcuts portal* | ✓ | ✓ | – | – | – |
+| notifications at a time with the app closed (`notifyAt`) | ✓ *0.99.11: a systemd timer, notify-send* | ✓ *0.99.11: toasts' schedule* | ✓ *0.99.11: the notification center, or launchd* | ✓ the alarm clock | ✓ *0.99.11* | – |
+| notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts, while the app runs* | ✓ *0.99.11: an app in a bundle* | ✓ | ✓ *0.99.11* | – |
+| other apps' media sessions (`mediaSessions`) | ✓ MPRIS | ✓ *0.99.11* | – | ✓ *Notification access* | – | – |
+| time zones (`retroui/timezones`) | ✓ zoneinfo | ✓ *0.99.11: ICU* | ✓ zoneinfo | ✓ | ✓ zoneinfo | – |
+| a video drawn as the kit's picture (`drawVideoTexture`) | ✓ *0.99.11: GStreamer* | ✓ *0.99.11: Media Foundation* | ✓ *0.99.11: AVFoundation* | ✓ *the GPU's texture* | ✓ *0.99.11* | ✓ *0.99.11* |
 | a folder watched (`watchFolder`) | ✓ | ✓ | ✓ | ✓ the app's files | ✓ the app's files | – |
 | installed for the user alone (`retroui/install`) | ✓ ~/.local | ✓ %LOCALAPPDATA%, Start menu, Settings | ✓ ~/Applications | – | – | – |
 | a Retro package's own code (`retroui/glue`: `glueCall`, `onGlue`, `glueView`; docs/packages.md) | its C (`retro_glue_post`) | its C | its C, Objective-C | ✓ its Java, its views over the window | its C, Objective-C | ✓ its scripts, its elements over the canvas |
@@ -367,10 +372,10 @@ app "Shop", 420, 300:
 |---|---|---|---|---|---|
 | `takeLink` | ✓ (`registerLinks`) | ✓ (`registerLinks`) | ✓ (`RETRO_LINKS`) | ✓ (`--links`) | ✓ (`--links`) |
 | `singleInstance`, `bringForward` | ✓ (X11; Wayland with the launcher's token: `activateApp`) | ✓ | ✓ | – (one copy always) | – |
-| `askUnlock` | – | – | ✓ (Touch ID, the password) | ✓ (the biometric sheet from Android 9, the screen lock before) | ✓ (Face ID, Touch ID, the code) |
+| `askUnlock` | – | ✓ (0.99.11: Windows Hello) | ✓ (Touch ID, the password) | ✓ (the biometric sheet from Android 9, the screen lock before) | ✓ (Face ID, Touch ID, the code) |
 | `motion`, `shaken` | – | – | – | ✓ | ✓ |
-| `pictureInPicture` | – | – | – | ✓ (Android 7+) | – |
-| `dragToApps`, `droppedFromApps` | – | – | – | ✓ (Android 7+) | – |
+| `pictureInPicture` | ✓ (0.99.11: X11, the window small in a corner) | ✓ (0.99.11) | ✓ (0.99.11) | ✓ (Android 7+) | – |
+| `dragToApps`, `droppedFromApps` | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (Android 7+) | – |
 | `storeStart`, `storeBuy` | – | – | – | ✓ (Play Billing) | ✓ (StoreKit) |
 
 **Frames, heat and memory** (0.97): the kit asks for each of its own frames when the display
@@ -644,7 +649,10 @@ shuffle); `sessionArt(s)` gives its picture's bytes. Android gives them to
 an app whose listener the user allowed "Notification access" (retroapk adds
 the listener when the code uses `mediaSessions`, or with `--media-sessions`;
 it reads no notification); Linux and BSD read the MPRIS players on the
-session bus. Windows, macOS, iOS and the web give none.
+session bus; Windows 10 (1809) and later (0.99.11) its media sessions -- the
+flyout's --, with no buttons of the app's own and no volume (`sessionArt`
+read from the system each time: keep it while the title is the same).
+macOS, iOS and the web give none.
 
 ## A window over the other apps
 
@@ -680,7 +688,9 @@ they show through it tinted, not blurred (an app can't read their pixels); `gsSo
 body whole. On Android 12 and later the system can blur them: `setFloatingBlur(radius, corner)`
 before `setFloatingWindow` makes the window one it blurs behind, within its rectangle rounded
 `corner` (`floatingBlurred()` says whether it does now: the user or a battery saver may have
-turned window blurs off).
+turned window blurs off). On Windows 10 and 11, macOS and KDE on X11 (0.99.11) the call blurs
+behind the app's clear window at once, as much as the system blurs its own glass (Windows cuts
+the window to the rounded rectangle; KDE takes no corner); GNOME and Wayland blur nothing.
 
 Where the system blurs nothing (0.99.10): the home screen's wallpaper, blurred, drawn under the
 pane where the window is -- `retroui/wallpaper`'s `wallpaperPicture(blur = 30)` once (Android;
@@ -688,7 +698,10 @@ the storage permission asked to Android 12; Android 13 and on give it to few app
 `floatingPlace()` (the window's top left on the screen, the screen's size, its pixels), the
 picture drawn as big as the screen from `-x`, `-y` inside `beginMask(r, c, sq)` with
 `(c, sq) = glassCorner(r)`, and `glassMaterial(r, show = gsTint)` over it -- the module's
-example draws it whole.
+example draws it whole. On Windows, macOS, GNOME and KDE (0.99.11) `wallpaperPicture` is the
+desktop's picture in the shape of the window's screen, and `floatingPlace` the app's window on
+it (floating or not; nothing on Wayland); `setFloatingSize` and `moveFloatingWindow` size and
+move it there too.
 
 A clear floating window is drawn by the GPU where there is one -- started again on the
 floating window's own surface when its picture moves there --, by the CPU otherwise, in one pass

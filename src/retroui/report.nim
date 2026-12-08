@@ -33,6 +33,7 @@ when not androidApp and not defined(ios) and not defined(windows):
   import std/[osproc, streams]
 import gfx, core, widgets, business, typeset, ttf, imaging, pdf, templates, nerdicons, uirelays
 when defined(windows): import std/dynlib
+when defined(ios): import native
 import uirelays/services
 export pdf, templates, Align, Color, color
 
@@ -1076,7 +1077,8 @@ proc printPdf*(path: string; jobName = ""; printer = ""; pages = 0): tuple[ok: b
   ##   PDF reader must be installed (Acrobat Reader, SumatraPDF, Foxit...).
   ## - Android: the system's print dialog (its printers, Save as PDF);
   ##   `pages` (if known) shows there.
-  ## - iOS: not available yet.
+  ## - iOS (0.99.11): the system's print sheet (its printers, AirPrint), the
+  ##   PDF in it; ok as it opens.
   ## - A web page: the browser's print dialog, with the PDF in it (its
   ##   printers, Save as PDF).
   if not fileExists(path): return (false, "There is no file " & path & ".")
@@ -1091,7 +1093,23 @@ proc printPdf*(path: string; jobName = ""; printer = ""; pages = 0): tuple[ok: b
       if res == "1": (true, "Opened the print dialog for " & job & ".")
       else: (false, "Printing is not available on this device.")
     elif defined(ios):
-      (false, "Printing is not available on iOS yet.")
+      # (0.99.11: the system's print sheet -- its printers, AirPrint --, the PDF in it)
+      if not fileExists(path): return (false, "The document is not there.")
+      var shown = 0                                                   # (0 no printing, 1 no, 2 shown)
+      autoreleasePool:
+        let pc = objcSend(ObjcId, objcClass("UIPrintInteractionController"), "sharedPrintController")
+        if pc != nil and objcSend(bool, objcClass("UIPrintInteractionController"), "isPrintingAvailable"):
+          let info = objcSend(ObjcId, objcClass("UIPrintInfo"), "printInfo")
+          objcSend(void, info, "setJobName:", nsString(job))
+          objcSend(void, info, "setOutputType:", 0)                     # (general: text and pictures)
+          objcSend(void, pc, "setPrintInfo:", info)
+          objcSend(void, pc, "setPrintingItem:",
+                   objcSend(ObjcId, objcClass("NSURL"), "fileURLWithPath:", nsString(path)))
+          shown = if objcSend(bool, pc, "presentAnimated:completionHandler:", true, pointer(nil)): 2 else: 1
+      return case shown
+             of 2: (true, "The print sheet is open.")
+             of 1: (false, "The print sheet could not be shown.")
+             else: (false, "Printing is not available on this device.")
     elif defined(windows):
       type ShellExecuteW = proc (hwnd: pointer; op, file, params, dir: WideCString;
                                  show: int32): int {.stdcall.}

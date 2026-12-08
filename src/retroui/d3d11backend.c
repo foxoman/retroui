@@ -25,11 +25,11 @@
 /* (as retroui/gpubackend has them) */
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
-enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrCount };
+enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrMaterial, PrCount };
 enum { PkOver, PkOverSee, PkLcd, PkCopy, PkKeepOut, PkAdd, PkCount };
 
 typedef struct { int32_t first, count; uint32_t tex; bool linear; uint32_t lcd; } RetroBatch;
-typedef struct { float x, y, u, v; uint8_t col[4], mode[4]; } RetroVtx;
+typedef struct { float x, y, u, v; uint8_t col[4], mode[4]; float shape[4]; } RetroVtx;
 
 typedef struct {
   ID3D11Texture2D *tex;
@@ -241,12 +241,13 @@ int retro_d3d11_program(int i, const void *vcode, int vlen, const void *fcode, i
   if (FAILED(hr)) return fail("a pixel shader not made", hr);
   paramBytes[i] = bytes;
   if (i == PrMain && !layoutMain) {
-    D3D11_INPUT_ELEMENT_DESC e[4] = {
+    D3D11_INPUT_ELEMENT_DESC e[5] = {
       {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
       {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0},
       {"TEXCOORD", 2, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
-      {"TEXCOORD", 3, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0}};
-    hr = ID3D11Device_CreateInputLayout(dev, e, 4, vcode, (SIZE_T)vlen, &layoutMain);
+      {"TEXCOORD", 3, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
+      {"TEXCOORD", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    hr = ID3D11Device_CreateInputLayout(dev, e, 5, vcode, (SIZE_T)vlen, &layoutMain);
     if (FAILED(hr)) return fail("the rectangles' input layout not made", hr);
   } else if (i != PrMain && !layoutFx) {
     D3D11_INPUT_ELEMENT_DESC e[1] = {{"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}};

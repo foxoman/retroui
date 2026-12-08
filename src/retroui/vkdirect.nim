@@ -33,7 +33,7 @@ type
                                c: ptr VkObj): VkResult {.vkcall.}
     getPipelineCacheData: proc (dev: VkHandle; c: VkObj; size: ptr csize_t; data: pointer): VkResult {.vkcall.}
   VdProg = enum
-    vpMain, vpBlit, vpDown, vpBox, vpGlass, vpCopy, vpCut, vpLens
+    vpMain, vpBlit, vpDown, vpBox, vpGlass, vpCopy, vpCut, vpLens, vpMaterial
   VdBlend = enum
     vbOver, vbOverSee, vbLcd, vbCopy, vbKeepOut, vbAdd
 
@@ -85,6 +85,7 @@ proc vdInfoOf(p: VdProg): ShaderInfo =
   of vpCopy: copyFragInfo
   of vpCut: cutFragInfo
   of vpLens: lensFragInfo
+  of vpMaterial: materialFragInfo
 
 proc vdModule(words: openArray[uint32]): VkObj =
   var info = VkShaderModuleCreateInfo(sType: StShaderModuleCreateInfo, codeSize: csize_t(words.len * 4),
@@ -149,6 +150,7 @@ proc vdMake(): bool =
       of vpCopy: (vdModule(fxVertSpirv), vdModule(copyFragSpirv))
       of vpCut: (vdModule(fxVertSpirv), vdModule(cutFragSpirv))
       of vpLens: (vdModule(fxVertSpirv), vdModule(lensFragSpirv))
+      of vpMaterial: (vdModule(fxVertSpirv), vdModule(materialFragSpirv))
     if v == 0 or f == 0: return vdFail("a shader module not made")
     vdMods[p] = (v, f)
   # (every program's set: textures at 0..2, their samplers at 4..6)
@@ -213,11 +215,12 @@ proc vdPipe(p: VdProg; b: VdBlend; rgba: bool): VkObj =
   var binding: VkVertexBinding
   var attrs: seq[VkVertexAttribute]
   if p == vpMain:
-    binding = VkVertexBinding(binding: 0, stride: 24)
+    binding = VkVertexBinding(binding: 0, stride: uint32(sizeof(Vtx)))
     attrs = @[VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0),
               VkVertexAttribute(location: 1, binding: 0, format: FmtRg32f, offset: 8),
               VkVertexAttribute(location: 2, binding: 0, format: FmtRgba8Unorm, offset: 16),
-              VkVertexAttribute(location: 3, binding: 0, format: FmtRgba8Unorm, offset: 20)]
+              VkVertexAttribute(location: 3, binding: 0, format: FmtRgba8Unorm, offset: 20),
+              VkVertexAttribute(location: 4, binding: 0, format: 109'i32, offset: 24)]   # (R32G32B32A32_SFLOAT: `shape`)
   else:
     binding = VkVertexBinding(binding: 0, stride: 8)
     attrs = @[VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)]
@@ -408,11 +411,15 @@ proc vdReady(): bool {.nimcall.} =
   if vdPixels: gStarted and not gLost and gpuRelays.gpuPixelsSize != nil and gpuRelays.gpuPixelsSize().w > 0
   else: gStarted and vgWindowOk()
 proc vdGeneration(): int {.nimcall.} = gGen
-proc vdBufferAge(): int {.nimcall.} = 1    # (the frame's image is kept: only what changed is drawn)
+proc vdBufferAge(): int {.nimcall.} =
+  ## (the frame's image is kept: only what changed is drawn -- all of it when it was made new for
+  ## this frame, 0.99.11: let go of at rest)
+  if gOwnFresh: 0 else: 1
 
 proc vdBeginFrame(w, h: int; seeThrough: bool): bool {.nimcall.} =
   if not gStarted or gLost: return false
   if not vdEnsure(): return false
+  gOwnFresh = false
   if not ownImage(max(1, w), max(1, h)): return false
   vdTarget = gOwn
   vdTargetFrame = true
@@ -577,6 +584,7 @@ proc vdProgOf(f: FxPass): VdProg =
   of fxCopy: vpCopy
   of fxCut: vpCut
   of fxLens: vpLens
+  of fxMaterial: vpMaterial
 
 proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blend: Blend): bool {.nimcall.} =
   if not vdEnsure(): return false
@@ -729,6 +737,9 @@ proc vdPresent(damage: openArray[Rect]): bool {.nimcall.} =
   vgSwap()
 
 proc vdTrim() {.nimcall.} =
+  ## (short of memory, in the background, at rest -- 0.99.11 --: what is done with freed, and the
+  ## frame's own image where the window's swapchain holds what is shown: a screen's worth)
+  dropOwnImage()
   collect()
 
 proc vulkanBackend*(): GpuBackend {.nimcall.} =

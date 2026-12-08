@@ -7,9 +7,10 @@
 ##   let photo = loadPicture("/sdcard/DCIM/Camera/IMG_0001.jpg", 1600, 1600)
 ##   if photo != nil: drawBitmap(rect(10, 10, 160, 120), photo)
 
-import std/math
+import std/[math, strutils]
 import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy
-import uirelays/[services, input]
+import uirelays/services
+when not (defined(android) or defined(ios)): import uirelays/input   # (the clipboard's pictures)
 
 export jpeg.decodeJpeg, jpeg.jpegSize, jpeg.JpegError
 
@@ -629,20 +630,90 @@ proc windowIconFromPng*(data: string; sizes: openArray[int] = [16, 24, 32, 48, 6
 
 # ---- pictures on the clipboard ------------------------------------------------------------------
 
+when defined(android):
+  import std/os
+  import gluemarks
+  # (retroui/glue's mark, as `retroGlue(android = "android/clip")` writes it: glue imports this
+  # module's users)
+  const clipGlue = glueMarkOf("android", currentSourcePath().parentDir / "android" / "clip")
+  {.emit: clipGlue.}
+  proc clipCall(what, path: string): string =
+    result = systemCall("glue.call", "org.retro.RetroClip\t" & what & "\t" & path)
+    if result == "\0": result = ""
+elif defined(ios):
+  import native
+  proc UIImagePNGRepresentation(img: ObjcId): ObjcId {.importc, cdecl.}
+elif defined(wasm):
+  import std/base64
+
 proc copyPicture*(b: Bitmap): bool {.discardable.} =
   ## Puts `b` on the system's clipboard, for any program to paste: as PNG
   ## and as pixels (Windows' DIB). False where the clipboard takes no
-  ## pictures (Android, SDL 2) or `b` is empty.
+  ## pictures (SDL 2) or `b` is empty. Android and iOS (0.99.11): as PNG.
   if b == nil or b.w <= 0 or b.h <= 0: return false
-  putClipboardImage(encodePng(b), b.w, b.h, b.px)
+  when defined(android):
+    # (a file of the app's, handed out by its files provider: the other app reads it as it pastes)
+    let path = dataDir("clip") / "copied.png"
+    try:
+      createDir(path.parentDir)
+      writeFile(path, encodePng(b))
+    except IOError, OSError: return false
+    clipCall("copy", path) == "1"
+  elif defined(ios):
+    let png = encodePng(b)
+    autoreleasePool:
+      let data = objcSend(ObjcId, objcClass("NSData"), "dataWithBytes:length:", unsafeAddr png[0],
+                          culong(png.len))
+      let img = objcSend(ObjcId, objcClass("UIImage"), "imageWithData:", data)
+      if img != nil:
+        objcSend(void, objcSend(ObjcId, objcClass("UIPasteboard"), "generalPasteboard"), "setImage:", img)
+        result = true
+  else:
+    putClipboardImage(encodePng(b), b.w, b.h, b.px)
+
+proc pictureOf(data: string): Bitmap =
+  ## (a PNG's or a JPEG's bytes as a picture; nil when they are neither)
+  try:
+    if data.startsWith("\x89PNG"): decodePng(data)
+    elif data.startsWith("\xFF\xD8"): decodeJpeg(data, 1)
+    else: nil
+  except CatchableError: nil
+
+when defined(android) or defined(ios) or defined(wasm):
+  proc pastedHere(): Bitmap =
+    ## (0.99.11: Android's, iOS's, a page's pasted picture)
+    when defined(android):
+      let path = dataDir("clip") / "pasted"
+      try: createDir(path.parentDir) except OSError: return nil
+      if clipCall("paste", path) != "1": return nil
+      let b = loadPicture(path)
+      try: removeFile(path) except OSError: discard
+      return b
+    elif defined(ios):
+      var s = ""
+      autoreleasePool:
+        let img = objcSend(ObjcId, objcSend(ObjcId, objcClass("UIPasteboard"), "generalPasteboard"), "image")
+        let data = if img != nil: UIImagePNGRepresentation(img) else: nil
+        if data != nil:
+          s.setLen(int(objcSend(culong, data, "length")))
+          if s.len > 0: copyMem(addr s[0], objcSend(pointer, data, "bytes"), s.len)
+      return pictureOf(s)
+    else:
+      let s = systemCall("clip.picture", "")
+      if s.len == 0 or s == "\0": return nil
+      return pictureOf(try: decode(s) except ValueError: "")
 
 proc pastePicture*(): Bitmap =
   ## The picture on the system's clipboard (nil: none, or none this
-  ## system's clipboard gives).
-  let c = getClipboardImage()
-  if c.png.len > 0:
-    try: result = decodePng(c.png)
-    except CatchableError: result = nil
-  elif c.w > 0 and c.h > 0 and c.px.len >= c.w * c.h:
-    result = newBitmap(c.w, c.h)
-    for i in 0 ..< c.w * c.h: result.px[i] = c.px[i]
+  ## system's clipboard gives). Android, iOS and the web (0.99.11, a picture
+  ## pasted into the page: what Ctrl+V or the browser's Paste brought) too.
+  when defined(android) or defined(ios) or defined(wasm):
+    result = pastedHere()
+  else:
+    let c = getClipboardImage()
+    if c.png.len > 0:
+      try: result = decodePng(c.png)
+      except CatchableError: result = nil
+    elif c.w > 0 and c.h > 0 and c.px.len >= c.w * c.h:
+      result = newBitmap(c.w, c.h)
+      for i in 0 ..< c.w * c.h: result.px[i] = c.px[i]

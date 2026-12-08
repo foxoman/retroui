@@ -564,7 +564,7 @@ app "Staff", 520, 420:
   length), `setPlayerVolume("music", 0.7)`, `setPlayerEqualizer("music", gains)`
   (10 bands, `EqualizerBands`; `playerEqualizer()` says if there is one); with
   `setNowPlaying` and `mediaKeys()` for the lock screen. What the OTHER apps play:
-  `mediaSessions()` (each one's `title`, `artist`, `positionMs` -- `sessionPositionNow(s)` between
+  `mediaSessions()` (Android, Linux, Windows; each one's `title`, `artist`, `positionMs` -- `sessionPositionNow(s)` between
   reads --, `volume`/`setSessionVolume`, `sessionAppIcon`, `sessionActionIcon`, `openSessionApp`,
   `playing`, `canNext`...,
   `actions`; ask once a second), `pressSession(s, mkPlayPause)`, `pressSessionAction(s, id)`,
@@ -627,8 +627,9 @@ themselves; an app's own important control: `glassButton(label, prominent = true
 
 **The device** (`import retroui/device`): `takeLink()` each frame (`retroapk
 --links:myapp`, `retroios --links:myapp`, `registerLinks(["myapp"])` on Linux and Windows),
-`askUnlock(reason)` then `unlockAnswer() == laOk`, `motion()`/`shaken()`, `pictureInPicture()`
-(`retroapk --pip`), `dragToApps(paths)`/`droppedFromApps()` (Android), purchases
+`askUnlock(reason)` then `unlockAnswer() == laOk` (Windows Hello too), `motion()`/`shaken()`,
+`pictureInPicture()` (`retroapk --pip`; desktops: the window small in a corner, a double click or
+Esc back), `dragToApps(paths)`/`droppedFromApps()` (Android; desktops drag files out), purchases
 `storeStart()` until `ssReady`, `storeProducts(ids)`, `storeBuy(id)`, `storeEvent()` each frame,
 `storeFinish(purchase, consumable)` (Android: the app brings Play Billing with `--java`). Codes:
 `qrRead(bitmap)`, `barcodeRead(bitmap)` (`retroui/barcode`), `scannerView()` (`retroui/scanner`).
@@ -784,15 +785,21 @@ ask for a permission at start: ask when the user wants the feature.
 
 **A time, a zone** (0.99.9): `notifyAt(time, title, body, tag = "alarm", repeatDays = {dMon ..
 dFri})`, `cancelNotifyAt("alarm")` (`retroui/notifyat`: Android's alarm clock posts it with the app
-closed; elsewhere while it runs); `zoneTime("Asia/Muscat")`, `utcOffsetAt(zone, t)`,
-`zoneNames()` (`retroui/timezones`).
+closed; 0.99.11 Windows, macOS, iOS and Linux's systemd too; elsewhere while it runs);
+`zoneTime("Asia/Muscat")`, `utcOffsetAt(zone, t)`, `zoneNames()` (`retroui/timezones`; Windows from
+its ICU). `notify(..., tag, actions = ["Reply"])` buttons, heard by `notificationActions()` each
+frame: Android, Linux, Windows, iOS, macOS in a bundle.
 
 **The system's other parts** (`retroui/system`, docs/system.md): `metered()`,
 `systemWoke()` (true the frame after the computer slept), `systemPrefs()`
 (less movement, high contrast, the text's size: the kit follows them),
 `keepScreenOn(true)` on every system; `copyPicture(bitmap)` and
-`pastePicture()` (the clipboard's pictures); `globalHotkey("Ctrl+Alt+N")` (a
-shortcut of the whole desktop: Windows, X11, macOS); `watchFolder(dir)` and
+`pastePicture()` (the clipboard's pictures; Android, iOS and a pasted one on
+the web too, 0.99.11); `globalHotkey("Ctrl+Alt+N")` (a shortcut of the whole
+desktop: Windows, X11, macOS; Wayland through its portal, 0.99.11);
+`scheduleBackgroundCheck(15)` after `onBackgroundCheck(check)` (Android,
+desktops, iOS -- the program started with `--retro-background-check` ends
+after the check; `retroui/bgcheck`); `watchFolder(dir)` and
 `changes(w)` each frame (`retroui/files`); `retroui/install` (the app
 installs itself for the user: `installFlags`, `installForUser`).
 `retrokit linux PROGRAM` makes .deb, .rpm, PKGBUILD and a .tar.gz with
@@ -1249,7 +1256,12 @@ app "Game", 960, 540:
   `angleError()`. Frosted glass (`backdropBlur`) is blurred on the GPU, nothing read back.
   `RETRO_VULKAN_MAILBOX=1`: the newest frame at each refresh. Android: `drawVideoTexture(key, path,
   r)` (`retroui/videotexture`) draws a video from a GPU texture as the kit's own picture (glass over
-  it blurs it); false elsewhere -- `videoView` then.
+  it blurs it); elsewhere (0.99.11) the player `videoView` uses, its pictures drawn the same way --
+  false only where there is no player (`videoView` then).
+- 0.99.11, memory and speed: at rest (`restTrimMs`, 3 s with nothing new shown) the kit lets go of
+  what is not on the screen -- `onRest(proc)` for the app's own caches; a picture the GPU holds
+  keeps no CPU copy (`releasePixels`); rounded shapes, shadows, lines, arcs, pictures in rounded
+  corners and the glass material are drawn by their shaders (nothing to do: draw them as before).
 - 0.99.3: the GPU draws by itself on every system with one (macOS, iOS, Wayland, the screen
   driver, SDL, GTK 4, Siwin, a browser with a real GPU too) -- `gpuDescription()` says why when
   it does not; `framePicture()` reads its frame. `showFrameTimes()` / `RETRO_FPS=1` (`--es
@@ -1337,11 +1349,12 @@ app "Game", 960, 540:
   `roomH` from the start), `setFloatOnly(true)`, `hideFloating()`/`showFloating()` (a close box:
   the app runs on, nothing brought forward; no timed frames while hidden or the screen is dark),
   `setFloatingBlur(radius, corner)` before it floats (Android 12+: the system blurs the other
-  apps behind it; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
+  apps behind it; Windows, macOS, KDE on X11 the system's own blur, 0.99.11; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
   (`frameShown`). APK: `retroapk --overlay` (added by itself),
   `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`. Where the
   system blurs nothing (0.99.10): `frost = wallpaperPicture(blur = 30)` once (`retroui/wallpaper`;
-  nil on Android 13+ for most apps), `floatingPlace()` (the window's place, the screen's size),
+  nil on Android 13+ for most apps; the desktop's picture on Windows, macOS, GNOME, KDE),
+  `floatingPlace()` (the window's place, the screen's size),
   then in `beginMask(r, c, sq)` with `(c, sq) = glassCorner(r)` the picture drawn as big as the
   screen from `-p.x`, `-p.y`, and `glassMaterial(r, show = gsTint)` over it. A picture in rounded
   corners: `drawBitmap(r, b, radius, squircle = true)`.

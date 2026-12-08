@@ -1082,16 +1082,151 @@ proc hotkeyPressed*(s: string): bool =
 
 var globalIds: Table[string, int]   # (the desktop's shortcuts asked for: their numbers, -1 refused)
 
+proc portalTrigger(keys: string): string =
+  ## ("Ctrl+Alt+N" as the XDG shortcuts specification writes a trigger: "CTRL+ALT+n")
+  for p in keys.split('+'):
+    let k = p.strip
+    case k.toLowerAscii
+    of "ctrl", "control", "cmd": result.add "CTRL+"
+    of "alt", "option": result.add "ALT+"
+    of "shift": result.add "SHIFT+"
+    of "super", "win", "meta", "gui", "logo": result.add "LOGO+"
+    else: result.add(if k.len == 1: k.toLowerAscii else: k)
+
+when defined(linux) and not androidApp:
+  # (0.99.11: Wayland -- the desktop's shortcuts portal, org.freedesktop.portal.GlobalShortcuts: the
+  # session asked for once, the shortcuts bound in it -- the desktop may ask the user --, each press
+  # an Activated signal)
+  import uirelays/dbus
+  from std/os import getEnv
+  const
+    PortalBus = "org.freedesktop.portal.Desktop"
+    PortalPath = "/org/freedesktop/portal/desktop"
+    PortalIface = "org.freedesktop.portal.GlobalShortcuts"
+  var
+    portal: DBusConn
+    portalState = 0              # (0 not asked, 1 asking for its session, 2 it has one, -1 none)
+    portalSession, portalReq: string
+    portalAsk: uint32               # (CreateSession's serial)
+    portalKeys: seq[tuple[id: int; keys: string]]
+    portalHits: seq[int]
+
+  proc options(w: var DBusWriter; token: string; more: openArray[(string, string)] = []) =
+    let a = w.beginArray(8)
+    w.struct()
+    w.str("handle_token")
+    w.variantStr(token)
+    for (k, v) in more:
+      w.struct()
+      w.str(k)
+      w.variantStr(v)
+    w.endArray(a)
+
+  proc portalBind() =
+    ## (all the shortcuts asked for, bound in the session at once: a later bind takes their place)
+    var w: DBusWriter
+    w.str(portalSession)
+    let a = w.beginArray(8)
+    for (id, keys) in portalKeys:
+      w.struct()
+      w.str("retro-" & $id)
+      let d = w.beginArray(8)
+      w.struct()
+      w.str("description")
+      w.variantStr(keys)
+      w.struct()
+      w.str("preferred_trigger")
+      w.variantStr(portalTrigger(keys))
+      w.endArray(d)
+    w.endArray(a)
+    w.str("")                                       # (the parent window: none told)
+    w.options("retrobind" & $portalKeys.len)
+    portal.call(PortalBus, PortalPath, PortalIface, "BindShortcuts", "oa(sa{sv})sa{sv}", w.buf, noReply = true)
+
+  proc portalPoll(): bool {.nimcall.} =
+    ## (the portal's answers: the session made, a shortcut pressed -- the app woken for it)
+    if portal == nil or portal.fd < 0: return false
+    for m in portal.receive():
+      if m.kind == dkError and m.replySerial == portalAsk:
+        portalState = -1                            # (no such portal: Wayland without one)
+        continue
+      if m.kind != dkSignal: continue
+      var r = m.reader
+      if m.member == "Response" and m.path == portalReq:
+        if r.u32() != 0:
+          portalState = -1
+          continue
+        let n = int(r.u32())
+        r.align(8)
+        let stop = r.pos + n
+        while r.pos < stop and not r.bad:
+          r.align(8)
+          let key = r.str()
+          let v = r.variant()
+          if key == "session_handle" and v.text.len > 0: portalSession = v.text
+        if portalSession.len > 0:
+          portalState = 2
+          if portalKeys.len > 0: portalBind()
+        else: portalState = -1
+      elif m.member == "Activated" and m.iface == PortalIface:
+        discard r.str()                             # (the session)
+        let id = r.str()
+        if id.startsWith("retro-"):
+          try:
+            portalHits.add parseInt(id[6 .. ^1])
+            result = true
+          except ValueError: discard
+
+  proc portalHitsIn() {.nimcall.} =
+    ## (the presses the portal told, this frame's)
+    discard portalPoll()
+    if portalHits.len > 0:
+      for id in portalHits: globalHits.add id
+      portalHits.setLen(0)
+
+  proc portalKey(id: int; keys: string): bool =
+    ## (the shortcut asked of the portal: true while the portal can answer)
+    if portalState == -1: return false
+    if portalState == 0:
+      portalState = -1
+      if getEnv("WAYLAND_DISPLAY").len == 0: return false
+      portal = sessionBus()
+      if portal == nil or portal.fd < 0 or portal.uniqueName.len < 2: return false
+      for rule in ["type='signal',interface='org.freedesktop.portal.Request',member='Response'",
+                   "type='signal',interface='" & PortalIface & "',member='Activated'"]:
+        var w: DBusWriter
+        w.str(rule)
+        portal.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch",
+                    "s", w.buf, noReply = true)
+      portalReq = PortalPath & "/request/" & portal.uniqueName[1 .. ^1].replace('.', '_') & "/retrosession"
+      var w: DBusWriter
+      w.options("retrosession", [("session_handle_token", "retro")])
+      # (not waited for: its answer comes as a signal -- an error, no portal there)
+      portalAsk = portal.call(PortalBus, PortalPath, PortalIface, "CreateSession", "a{sv}", w.buf)
+      if portalAsk == 0: return false
+      portalState = 1
+      idlePollers.add portalPoll
+      beginFrameHooks.add portalHitsIn
+    portalKeys.add (id, keys)
+    if portalState == 2: portalBind()
+    true
+
 proc globalHotkey*(keys: string): bool =
   ## The shortcut `keys` ("Ctrl+Alt+N") taken from the whole desktop -- the
   ## app need not be in front -- was pressed this frame. The first call asks
   ## the system for it; Windows, X11 and macOS give it unless another
-  ## program has it (`globalHotkeyTaken`), Wayland and phones never.
+  ## program has it (`globalHotkeyTaken`); Wayland (0.99.11) through the
+  ## desktop's shortcuts portal (KDE, GNOME 48 and on: the desktop may ask
+  ## the user, and may give another key); phones never.
   var id = globalIds.getOrDefault(keys, 0)
   if id == 0:
     let (k, mods) = parseHotkey(keys)
     id = 0x5200 + globalIds.len
-    if k == KeyNone or not registerGlobalKey(id, k, mods): id = -1
+    if k == KeyNone: id = -1
+    elif not registerGlobalKey(id, k, mods):
+      when defined(linux) and not androidApp:
+        if not portalKey(id, keys): id = -1
+      else: id = -1
     globalIds[keys] = id
   id > 0 and id in globalHits
 

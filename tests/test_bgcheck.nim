@@ -96,10 +96,10 @@ block whatItRaisesStaysIn:
   doAssert not inBackgroundCheck()
   doAssert retroBackgroundCheck() == 1 and runs == 6, "and the next one runs"
 
-block desktopsScheduleNothing:
+block desktopsAskTheSystem:
+  # (0.99.11: a desktop's scheduleBackgroundCheck asks the system's own schedule -- not called
+  # here: it would change the user's; test_v09911 checks what it writes)
   when not defined(android):
-    doAssert not scheduleBackgroundCheck(15), "apps keep running here: nothing to schedule"
-    doAssert not scheduleBackgroundCheck(0)
     doAssert retroBackgroundCheck() == 1, "the check is still there to run"
 
 # ---- Android: a fake Java side ----------------------------------------------------------------------

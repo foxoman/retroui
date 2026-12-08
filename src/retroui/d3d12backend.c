@@ -27,11 +27,11 @@
 
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
-enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrCount };
+enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrMaterial, PrCount };
 enum { PkOver, PkOverSee, PkLcd, PkCopy, PkKeepOut, PkAdd, PkCount };
 
 typedef struct { int32_t first, count; uint32_t tex; bool linear; uint32_t lcd; } RetroBatch;
-typedef struct { float x, y, u, v; uint8_t col[4], mode[4]; } RetroVtx;
+typedef struct { float x, y, u, v; uint8_t col[4], mode[4]; float shape[4]; } RetroVtx;
 
 typedef struct {
   ID3D12Resource *res;
@@ -82,6 +82,25 @@ static D3D12_SHADER_BYTECODE vsCode[PrCount], psCode[PrCount];
 static void *codeMem[PrCount * 2];
 static int paramBytes[PrCount];
 static ID3D12PipelineState *pipes[PrCount][PkCount][2][2];   /* (program, blend, all four channels, the screen's) */
+/* (0.99.11: the pipelines made before, kept by the app in its cache folder -- a library of them, where
+ * the device has one: none made again as the first frames are drawn; a stale one the device refuses) */
+typedef struct RetroPipeLib RetroPipeLib;   /* (ID3D12PipelineLibrary, Windows 10 1607 on: MinGW's d3d12.h has none) */
+typedef struct {
+  HRESULT (STDMETHODCALLTYPE *QueryInterface)(RetroPipeLib *, REFIID, void **);
+  ULONG (STDMETHODCALLTYPE *AddRef)(RetroPipeLib *);
+  ULONG (STDMETHODCALLTYPE *Release)(RetroPipeLib *);
+  void *GetPrivateData, *SetPrivateData, *SetPrivateDataInterface, *SetName, *GetDevice;
+  HRESULT (STDMETHODCALLTYPE *StorePipeline)(RetroPipeLib *, LPCWSTR, ID3D12PipelineState *);
+  HRESULT (STDMETHODCALLTYPE *LoadGraphicsPipeline)(RetroPipeLib *, LPCWSTR, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *,
+                                                    REFIID, void **);
+  void *LoadComputePipeline;
+  SIZE_T (STDMETHODCALLTYPE *GetSerializedSize)(RetroPipeLib *);
+  HRESULT (STDMETHODCALLTYPE *Serialize)(RetroPipeLib *, void *, SIZE_T);
+} RetroPipeLibVtbl;
+struct RetroPipeLib { const RetroPipeLibVtbl *lpVtbl; };
+static const GUID RetroIidPipeLib = {0xc64226a8, 0x9201, 0x46af, {0xb4, 0xcc, 0x53, 0xfb, 0x9f, 0xf7, 0x41, 0x4f}};
+static RetroPipeLib *lib;
+static bool libGrew;
 static Slot slots[SLOTS];
 static int slot;
 static bool open;
@@ -465,11 +484,12 @@ static ID3D12PipelineState *pipe(int prog, int pk, bool rgba, bool screen) {
   ID3D12PipelineState **p = &pipes[prog][pk][rgba ? 1 : 0][screen ? 1 : 0];
   if (*p) return *p;
   if (!vsCode[prog].pShaderBytecode) return NULL;
-  D3D12_INPUT_ELEMENT_DESC mainIn[4] = {
+  D3D12_INPUT_ELEMENT_DESC mainIn[5] = {
     {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"TEXCOORD", 2, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"TEXCOORD", 3, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 20, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
+    {"TEXCOORD", 3, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 20, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"TEXCOORD", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
   D3D12_INPUT_ELEMENT_DESC fxIn[1] = {
     {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
   D3D12_GRAPHICS_PIPELINE_STATE_DESC d;
@@ -478,7 +498,7 @@ static ID3D12PipelineState *pipe(int prog, int pk, bool rgba, bool screen) {
   d.VS = vsCode[prog];
   d.PS = psCode[prog];
   d.InputLayout.pInputElementDescs = prog == PrMain ? mainIn : fxIn;
-  d.InputLayout.NumElements = prog == PrMain ? 4 : 1;
+  d.InputLayout.NumElements = prog == PrMain ? 5 : 1;
   d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
   d.NumRenderTargets = 1;
   d.RTVFormats[0] = screen ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -520,13 +540,45 @@ static ID3D12PipelineState *pipe(int prog, int pk, bool rgba, bool screen) {
   }
   r->RenderTargetWriteMask = rgba ? D3D12_COLOR_WRITE_ENABLE_ALL
                                   : (D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE);
+  WCHAR name[32];
+  swprintf(name, 32, L"retro-%d-%d-%d-%d", prog, pk, rgba ? 1 : 0, screen ? 1 : 0);
+  if (lib && SUCCEEDED(lib->lpVtbl->LoadGraphicsPipeline(lib, name, &d, &IID_ID3D12PipelineState, (void **)p)))
+    return *p;
+  *p = NULL;
   HRESULT hr = ID3D12Device_CreateGraphicsPipelineState(dev, &d, &IID_ID3D12PipelineState, (void **)p);
   if (FAILED(hr)) {
     *p = NULL;
     checkLost(hr);
     fail("a pipeline not made", hr);
-  }
+  } else if (lib && SUCCEEDED(lib->lpVtbl->StorePipeline(lib, name, *p))) libGrew = true;
   return *p;
+}
+
+/* (0.99.11) The pipeline library from what the app kept (`len` 0: a new one): where the device has none,
+ * nothing kept. Then, when it grew, its bytes for the app to keep. */
+int retro_d3d12_cache(const void *data, int len) {
+  if (!dev) return 0;
+  REL(lib);
+  ID3D12Device1 *d1 = NULL;
+  if (FAILED(ID3D12Device_QueryInterface(dev, &IID_ID3D12Device1, (void **)&d1)) || !d1) return 0;
+  HRESULT hr = ID3D12Device1_CreatePipelineLibrary(d1, len > 0 ? data : NULL, (SIZE_T)(len > 0 ? len : 0),
+                                                    &RetroIidPipeLib, (void **)&lib);
+  if (FAILED(hr) && len > 0)                     /* (another driver's, another kit's: a new one) */
+    hr = ID3D12Device1_CreatePipelineLibrary(d1, NULL, 0, &RetroIidPipeLib, (void **)&lib);
+  ID3D12Device1_Release(d1);
+  if (FAILED(hr)) lib = NULL;
+  libGrew = false;
+  return lib != NULL;
+}
+
+int retro_d3d12_cache_size(void) {
+  return lib && libGrew ? (int)lib->lpVtbl->GetSerializedSize(lib) : 0;
+}
+
+int retro_d3d12_cache_get(void *buf, int len) {
+  if (!lib || len <= 0 || FAILED(lib->lpVtbl->Serialize(lib, buf, (SIZE_T)len))) return 0;
+  libGrew = false;
+  return 1;
 }
 
 /* ---- starting, stopping ------------------------------------------------------------------------- */
@@ -622,6 +674,7 @@ static void dropDevice(void) {
     submit(true);
     waitFor(fenceValue);
   }
+  REL(lib);
   for (int s = 0; s < SLOTS; s++) {
     emptyGarbage(&slots[s]);
     free(slots[s].garbage);

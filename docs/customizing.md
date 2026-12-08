@@ -359,6 +359,14 @@ What 0.99.10 adds (from Now Playing, a floating player):
 | a frosted picture | `blurredPicture(b, radius)`: smaller, drawn stretched |
 | a frame's own cost | `frameWork()` (`frameTime()` holds the wait for the screen's refresh: `screenWaitMs()`) |
 
+What 0.99.11 adds (less memory, the GPU faster):
+
+| | |
+|---|---|
+| a cache of its own let go of at rest | `onRest(proc () = myCache.clear())` -- after `restTrimMs` (3000) with nothing new shown; `last = true` after the kit's own |
+| a picture the GPU holds, its CPU copy gone | `releasePixels(b)` once `gpuHolds(b)` (the kit's picture cache does it by itself) |
+| shapes that change every frame | as before: `roundRect`, `roundFrame`, `softRoundRect`, `thickLine`, `arc`, `drawBitmap(r, b, radius)` are drawn by their shaders, nothing sent as they change |
+
 `backdropBlur` costs nothing while what is under it stays; each frame something under it moves, its
 blur is made again -- what moves goes over the glass, not under it.
 

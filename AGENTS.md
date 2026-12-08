@@ -558,6 +558,27 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   frame's room first (`owePictures`), a shape is never held two frames running nor where one was
   made the frame before (`heldThere`) -- tests/test_gpubudget.nim holds each. Vulkan's per-frame
   buffer (`ringAlloc`) starts small and doubles as a frame fills it: nothing big held at rest.
+- Shapes by their shaders (0.99.11): `Vtx.shape` (a fifth vertex attribute, in every backend's
+  input layout -- gpugl, vkdirect, d3d11backend.c, d3d12backend.c, metalbackend.m, web/retro.js:
+  40-byte vertices) carries a rounded rectangle's half sizes and radius (`ModeRound`), a line's
+  (`ModeLine`, `lineOf`), an arc's (`ModeArc`, `arcOf`), a picture's in rounded corners
+  (`ModeBitmapRound`). The CPU's cover (`bandCover`, `lineCover`, `arcCover`) and main.frag's are
+  the same numbers: change both, make the goldens again, and tests/test_v09911.nim compares the
+  GPU's pixels with the CPU's. The glass material on the GPU is `fxMaterial` (material.frag, its
+  numbers from `materialPane`); a `beginMask` whose corners show one command is cut by the
+  shader (`MaskShader`), else copied as before. Rest (`restTrimMs`, `onRest`, `trimDrawingAtRest`,
+  `gpuTrimAtRest`, each backend's `trim`) lets go only of what is not on the screen.
+- Native parts of systems no test runs on (0.99.11): Windows' WinRT (toasts -- `wintoast.nim` --,
+  media sessions -- `othersessions_win.nim` --, Windows Hello in device.nim, ICU in
+  timezones.nim) through `wincom` with their interfaces' places checked against Wine's IDL
+  (`include/windows.*.idl`) and windows-rs; Apple's notification center (`applenote.nim`), camera,
+  path monitor, print sheet, BGTaskScheduler through `native`'s `objcSend`. Each is built with
+  `nim check --os:windows|macosx [-d:ios]` and, for Windows, run under Wine (where Wine lacks a
+  class the call answers false, nothing stops). The pure parts (a toast's XML, a launchd job, a
+  systemd timer, an AppUserModelId's name, ICU's zones against the zone files with Linux's ICU:
+  tests/test_v09911.nims sets `retroIcuTest`) are tested. `src/retroui/android/clip`
+  (`RetroClip.java`: clipboard pictures) is glue as `android/alarm` is, marked by imaging.nim with
+  `glueMarkOf` (glue.nim imports core: imaging can't import it).
 - Input methods: `TextEditingEvent` (`composing`), `ui.composing`, drawn by
   `editAt`; X11 XIM callbacks, Windows IMM, macOS marked text, GTK 4
   preedit, Android `tools/android/RetroInput.java`.

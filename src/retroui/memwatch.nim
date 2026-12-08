@@ -394,6 +394,16 @@ proc onMemoryPressure*(p: proc (level: MemoryPressure) {.closure.}) =
 # (every program of the kit watches its memory: the frames' hook)
 beginFrameHooks.add watchTick
 
+# (0.99.11: the drawing's caches by the device's memory -- a 4 GB tablet keeps 61 MB of pictures'
+# textures, 20 MB of their smaller copies, 6 MB of glyphs; a desktop as before. The app may set
+# them after.)
+gpuTextureBudget = int(cacheBudget(0.015, 32 * MB, 160 * MB))
+smallCopyBudget = cacheBudget(0.005, 8 * MB, 32 * MB)
+glyphCacheBudget = int(cacheBudget(0.0015, 4 * MB, 8 * MB))
+
+proc restTrim() {.nimcall.} = trimHeap()
+onRest(restTrim, last = true)     # (the app at rest: what its caches let go of given back)
+
 proc releaseMemory*(level = mpLow) =
   ## Tells the caches now (a menu command: "Free memory"; the tests).
   tell(level)

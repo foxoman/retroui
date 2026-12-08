@@ -257,6 +257,7 @@ module retroui/bgcheck
   proc retroBackgroundCheck(): cint
   proc scheduleBackgroundCheck(minutes: int): bool
   type BackgroundCheck
+  var bgExitHooks
 
 module retroui/bigpicture
   proc bigPictureInfo(path: string): tuple[w, h: int, kind: string]
@@ -1117,6 +1118,7 @@ module retroui/core
   proc noteTextCaret(r: Rect)
   proc noteTipHelp(text: string)
   proc noteWheel(id: Id; sideways = false)
+  proc onRest(p: proc () {.nimcall.}; last = false)
   proc onScreen(r: Rect): bool
   proc openLink(url: string): bool
   proc overView(key: string; r: Rect)
@@ -1353,6 +1355,7 @@ module retroui/core
   var pressWarnings
   var redrawSite
   var reportedVersion
+  var restTrimMs
   var ringDrawn
   var scrollFeel
   var smoothScrolling
@@ -2365,6 +2368,7 @@ module retroui/gfx
   proc addPictureReader(exts: openArray[string]; read: PictureReader)
   proc anchoredX(x: int; w: int; align: Align): int
   proc arc(cx: float; cy: float; r: float; a0: float; a1: float; width: float; c: Color; round = true)
+  proc arcOf(c: Cmd): tuple[cx, cy, r, hw, cm, sm, hs: float32, round: bool]
   proc argbOf565(v: uint16): uint32
   proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
   proc beginDraw(w: int; h: int; clear: Color)
@@ -2425,6 +2429,7 @@ module retroui/gfx
   proc gpuFiltersReady(): bool
   proc gpuGl(): ptr GlTable
   proc gpuHasImage(key: uint64): bool
+  proc gpuHolds(b: Bitmap): bool
   proc gpuImage(key: uint64; w: int; h: int; px: ptr UncheckedArray[uint32]; changed: Rect; whole = false)
   proc gpuInkImage(key: uint64; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; clear = true): bool
   proc gpuMaxTextureSize(): int
@@ -2438,6 +2443,7 @@ module retroui/gfx
   proc gpuWarmWanted(): bool
   proc gpuWarpMesh(px: openArray[uint32]; w: int; h: int; dx: openArray[float32]; dy: openArray[float32]; meshW: int; meshH: int; step: float; ox = 0.0; oy = 0.0; scale = 1.0; extend = true): seq[uint32]
   proc gradientFill(r: Rect; top: Color; bottom: Color; radius = 0.0; smooth = smoothCorners)
+  proc grainAt(x: int; y: int): uint32
   proc guardAway()
   proc guardCheck()
   proc hashF(x: float): Hash
@@ -2458,7 +2464,9 @@ module retroui/gfx
   proc lineIcons(): bool
   proc lineMeter(bold = false; mag = 1): LineMeter
   proc lineMeter(st: TextStyle): LineMeter
+  proc lineOf(c: Cmd): tuple[cx, cy, ux, uy, hl, hw: float32]
   proc marchingAnts(area: Rect; segs: openArray[array[4, int32]]; phase: int)
+  proc materialPane(r: Rect; corner: float; squircle: bool; body: Color; bodyAlpha: float; band: float; accent: Color; glow: float; glowReach: float; rim: array[5, float]; rimWidth: float; edge: float; grainLow: int; grainHigh: int; bodyLuma: int; designScale: float)
   proc newBitmap(w: int; h: int; fill = 0'u32): Bitmap
   proc noteScrolled(area: Rect; offset: int; mark: int; flat: bool; viewClip = Rect())
   proc noteState(v: uint64)
@@ -2486,6 +2494,7 @@ module retroui/gfx
   proc pushClip(r: Rect)
   proc pushLayer(n: int)
   proc readScreenPixel(x: int; y: int)
+  proc releasePixels(b: Bitmap)
   proc renderGlyph(f: FaceId; gid: int; size: float32; dx = 0.0'f32; lcd = false): Mask
   proc reorderSpans(spans: openArray[tuple[a, b: int]]; order: openArray[int])
   proc replay(rec: Recording): bool
@@ -2540,6 +2549,7 @@ module retroui/gfx
   proc textWidth(s: string; st: TextStyle): int
   proc thickLine(x1: float; y1: float; x2: float; y2: float; width: float; c: Color)
   proc toFormat(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap
+  proc trimDrawingAtRest()
   proc uiFont(): UiFont
   proc union(a: Rect; b: Rect): Rect
   proc usesPixelFont(): bool
@@ -2744,14 +2754,14 @@ module retroui/gpubackend
   proc gpuApiOrder(): seq[GpuApi]
   type Batch fields: first count tex linear lcd
   type Blend enum: blOver blCopy blKeepOut blAdd
-  type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens
+  type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
   type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls warm
   type GpuBackendMaker
   type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor
   type Tex
   type TexKind enum: tkColor tkMask tkRgb565 tkGrayAlpha tkTarget
-  type Vtx fields: x y u v col mode
+  type Vtx fields: x y u v col mode shape
   var gpuBackendMakers
   var gpuCacheFolder
   var gpuKitVersion
@@ -2874,6 +2884,12 @@ module retroui/gpushaders
   const mainVertMsl
   const mainVertSpirv
   const mainVertWgsl
+  const materialFragGl
+  const materialFragHlsl
+  const materialFragInfo
+  const materialFragMsl
+  const materialFragSpirv
+  const materialFragWgsl
   const warpFragGl
   const warpFragHlsl
   const warpFragInfo

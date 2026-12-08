@@ -1587,8 +1587,18 @@ proc materialRadius*(): float =
 type MaterialKey = tuple[w, h, rad, accent, body: int; squircle: bool; recipe: Hash; strip: int]
 
 var
-  materialPics: Table[MaterialKey, tuple[pic: Bitmap; used: int]]
+  materialPics: Table[MaterialKey, tuple[pic: Bitmap; used, frame: int]]
   materialUse = 0
+
+proc materialAtRest() {.nimcall.} =
+  ## (0.99.11: the app resting -- `restTrimMs` --: the material's pictures not drawn in this frame
+  ## let go of: an animated pane's sizes, a page left)
+  var gone: seq[MaterialKey]
+  for k, e in materialPics:
+    if e.frame < ui.frameNo: gone.add k
+  for k in gone: materialPics.del k
+
+onRest(materialAtRest)
 
 proc recipeHash(g: GlassRecipe): Hash =
   var h: Hash = 0
@@ -1597,13 +1607,6 @@ proc recipeHash(g: GlassRecipe): Hash =
   for v in g.rim: h = h !& hash(int(v * 10000))
   h = h !& hash(g.grainLow * 100 + g.grainHigh) !& hash(g.squircle)
   !$h
-
-proc grainAt(x, y: int): uint32 {.inline.} =
-  ## (a pixel's grain, 0 .. 255, from its place alone: the same every frame)
-  var h = uint32(x) * 0x9E3779B1'u32 xor uint32(y) * 0x85EBCA77'u32
-  h = (h xor (h shr 15)) * 0x2C1B3C6D'u32
-  h = (h xor (h shr 12)) * 0x297A2D39'u32
-  (h xor (h shr 15)) and 255
 
 proc makeMaterial(w, h: int; rad: float; squircle: bool; accent: Color; bodyAlpha: float;
                   g: GlassRecipe; scale: float; y0 = 0; rows = -1): Bitmap =
@@ -1697,6 +1700,7 @@ proc materialPicture(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlp
   inc materialUse
   materialPics.withValue(key, e):
     e.used = materialUse
+    e.frame = ui.frameNo
     return e.pic
   result = if strip < 0:
              makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, bodyAlpha, g,
@@ -1704,7 +1708,7 @@ proc materialPicture(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlp
            else:
              makeMaterial(r.w * s, r.h * s, rad * float(s), squircle, accent, bodyAlpha, g,
                           ui.k * float(s), y0 = strip * MaterialStrip, rows = MaterialStrip)
-  materialPics[key] = (result, materialUse)
+  materialPics[key] = (result, materialUse, ui.frameNo)
   # (the last 96 kept, and no more than a budget of the device's memory: on a big screen a pane
   # is megabytes -- 0.87)
   var bytes = 0
@@ -1738,6 +1742,12 @@ proc drawMaterial(r: Rect; rad: float; squircle: bool; accent: Color; bodyAlpha:
   ## bigger one -- a list's card as tall as all its rows, most of it scrolled out of sight -- made
   ## and drawn a strip at a time, only the strips seen: 0.88, it was made whole, a page of a
   ## hundred rows tens of megapixels, a second or more on a tablet each time it changed)
+  if drawnWithGpu():
+    # (0.99.11: the GPU's shader draws it, each pixel as `makeMaterial` makes it -- no picture made,
+    # sent or kept: a pane that grows each frame costs what one that stays does)
+    materialPane(r, rad, squircle, g.body, bodyAlpha, g.band, accent, g.glow, g.glowReach, g.rim,
+                 g.rimWidth * ui.k, g.edge, g.grainLow, g.grainHigh, max(8, int(lumaOfColor(g.body))), ui.k)
+    return
   let s = max(1, pxScale)
   let dw = r.w * s
   let dh = r.h * s

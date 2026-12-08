@@ -39,8 +39,9 @@ const
 type
   CmdKind = enum ckFill, ckDots, ckImage, ckSysText, ckLine, ckBitmap,
     ckVText, ckPath, ckPixIcon, ckAnts, ckTex, ckChecker, ckTurned,
-    ckBlur, ckMaskSave, ckMaskCut, ckHole
-      ## (the last three read what is drawn before them: `backdropBlur`, `beginMask`)
+    ckBlur, ckMaskSave, ckMaskCut, ckHole, ckMaterial
+      ## (blur and the masks read what is drawn before them: `backdropBlur`, `beginMask`;
+      ## ckMaterial, 0.99.11: the glass material's pane, its numbers in `pathArena`)
   Cmd = object
     kind: CmdKind
     bold: bool
@@ -125,7 +126,7 @@ var
   bitmapStamps: int      ## (atomic: worker threads make bitmaps too)
   clipStack: seq[Rect]
   curClip: Rect
-  maskOpen: seq[tuple[layer: int; r, clip: Rect; corner: float32; saved: bool; flags: uint16]]
+  maskOpen: seq[tuple[layer: int; r, clip: Rect; corner: float32; saved: bool; flags: uint16; at: int]]
     ## (the masks begun and not ended: `beginMask`)
   fadeOpen: seq[tuple[layer, at, alpha: int; whole: bool]]
     ## (the fades begun and not ended: `beginFade`)
@@ -184,7 +185,8 @@ var
   maskSwept: uint32                    ## (the frame they were last let go of: once a frame)
   glyphCacheBudget* = 8 * 1024 * 1024
     ## The most memory the rendered glyphs are kept in: past it, those no frame drew lately are
-    ## let go of (text in many sizes -- a zoom, a type tool -- holds no more than this).
+    ## let go of (text in many sizes -- a zoom, a type tool -- holds no more than this). 0.15% of
+    ## the device's memory, 4 to 8 MB (0.99.11).
 
 proc forgetGlyphs() =
   ## The rendered glyphs let go of (another size, font or kind of text:
@@ -470,7 +472,7 @@ proc endRecording*(m: RecordMark): Recording =
       if c.a < m.text: return
     of ckImage, ckAnts, ckTex, ckChecker:
       if c.a < m.img: return
-    of ckPath:
+    of ckPath, ckMaterial:
       if c.a < m.path: return
     of ckBitmap:
       if c.a < m.bmps: return
@@ -509,7 +511,7 @@ proc replay*(rec: Recording): bool =
     case c.kind
     of ckSysText, ckVText: c.a += dt
     of ckImage, ckAnts, ckTex, ckChecker: c.a += di
-    of ckPath: c.a += dp
+    of ckPath, ckMaterial: c.a += dp
     of ckBitmap: c.a += db
     of ckTurned:
       c.a += di
@@ -637,7 +639,7 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
       var c = layers[curLayer][i]
       var k = 0x9E3779B97F4A7C15'u64
       case c.kind
-      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur:
+      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur, ckMaterial:
         n.ok = false                    # (where they are is in their data too; a blur reads round it)
         break
       of ckPath:
@@ -1570,6 +1572,13 @@ const
                         ## high byte at its foot -- `color`'s own alpha unused -- 0.99)
   PathCircle = 128'u8   ## (0.99.9: a disc or a ring -- `size` its radius, `mag` / 256 its hole's --
                         ## drawn exactly, on the GPU by its shader: no mask made for it)
+  PathLine = PathCircle or PathFrame
+    ## (0.99.11: a thick line -- its four corners the points --, each pixel's cover by its distance
+    ## from it, on the GPU by its shader: `lineOf`)
+  PathArc = PathCircle or PathSoft
+    ## (0.99.11: an arc -- the points its middle, its ends, its middle point, its edge there and its
+    ## box --, the same way; with PathHollow its ends round: `arcOf`)
+  PathKind = PathCircle or PathFrame or PathSoft    ## (what tells a line and an arc from a disc)
 
 var headlessFrames* = false
   ## The window is kept in memory (`retroui/headless`): pictures made of it are not caught in
@@ -1583,7 +1592,7 @@ var smoothCorners* = false
   ## `smooth` itself.
 
 proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false;
-             soft = 0.0; hollow = false; fade = false; circle = 0.0; hole = 0.0) =
+             soft = 0.0; hollow = false; fade = false; circle = 0.0; hole = 0.0; kind = 0'u8) =
   ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
   ## `round` >= 0: the points are a rectangle with corners rounded that much -- and with
   ## `frameW` its outline that thick, or with `soft` its edge fading out over that many pixels --
@@ -1629,6 +1638,7 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
   if circle > 0 and bottom.a == 0 and round < 0 and circle * float(pxScale) < 4000:
     fl = fl or PathCircle
     mag = int32(hole * 256)
+  fl = fl or kind                  # (0.99.11: a line's, an arc's)
   if round >= 0:
     fl = fl or PathRound
     if smooth: fl = fl or PathSmooth
@@ -1735,25 +1745,18 @@ proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true) =
     return
   let w = min(width, r)
   let mid = r - w / 2
-  let k = float(pxScale)
-  let n = clamp(int(abs(a1 - a0) * r * k * 0.15) + 4, 4, 160)
-  let cap = if round: clamp(int(w * k * 0.5) + 4, 4, 32) else: 0
+  let m = (a0 + a1) / 2
+  # (0.99.11: drawn exactly -- each pixel by its distance from the arc, the GPU's shader the same:
+  # a dial's value that grows each frame sends nothing to the GPU. Its points: its middle, its
+  # ends and its middle point on the line along it, its edge there, its box -- a mirrored frame
+  # moves them as they are)
   let a = beginPath()
-  for i in 0 .. n:                          # (the outside, a0 to a1)
-    let t = a0 + (a1 - a0) * float(i) / float(n)
-    pt(cx + r * cos(t), cy + r * sin(t))
-  let turn = if a1 > a0: 1.0 else: -1.0
-  for i in 1 ..< cap:                       # (the end, round: outside to inside)
-    let t = a1 + turn * PI * float(i) / float(cap)
-    pt(cx + mid * cos(a1) + w / 2 * cos(t), cy + mid * sin(a1) + w / 2 * sin(t))
-  for i in 0 .. n:                          # (the inside, back)
-    let t = a1 + (a0 - a1) * float(i) / float(n)
-    pt(cx + (r - w) * cos(t), cy + (r - w) * sin(t))
-  for i in 1 ..< cap:                       # (the start, round: inside to outside)
-    let t = a0 + PI + turn * PI * float(i) / float(cap)
-    pt(cx + mid * cos(a0) + w / 2 * cos(t), cy + mid * sin(a0) + w / 2 * sin(t))
+  pt(cx, cy)
+  pt(cx + mid * cos(a0), cy + mid * sin(a0)); pt(cx + mid * cos(a1), cy + mid * sin(a1))
+  pt(cx + mid * cos(m), cy + mid * sin(m)); pt(cx + r * cos(m), cy + r * sin(m))
+  pt(cx - r - 1, cy - r - 1); pt(cx + r + 1, cy + r + 1)
   closeContour()
-  endPath(a, c)
+  endPath(a, c, kind = PathArc or (if round: PathHollow else: 0'u8))
 
 proc discs*(points: openArray[(float, float)]; r: float; c: Color) =
   ## Many filled circles of one size and color as one shape (0.99.9): a chart's points, a dial's
@@ -1790,8 +1793,12 @@ proc thickLine*(x1, y1, x2, y2, width: float; c: Color) =
   if l == 0: return
   let nx = -dy / l * width / 2
   let ny = dx / l * width / 2
-  polygon([(x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny),
-           (x1 - nx, y1 - ny)], c)
+  # (0.99.11: its corners, drawn exactly -- each pixel by its distance from it, the GPU's shader
+  # the same: one that turns each frame, a clock's hand, sends nothing to the GPU)
+  let a = beginPath()
+  pt(x1 + nx, y1 + ny); pt(x2 + nx, y2 + ny); pt(x2 - nx, y2 - ny); pt(x1 - nx, y1 - ny)
+  closeContour()
+  endPath(a, c, kind = PathLine)
 
 var quarterArcs: array[41, seq[(float, float)]]
   ## (a quarter of a circle in `n` steps -- its cosines and sines -- worked out once: the rounded
@@ -2172,7 +2179,7 @@ var
     ## Bytes of smaller copies of big pictures kept: a picture drawn at a quarter of its size or
     ## less, at the same size two frames running, is drawn from a copy made at that size --
     ## not sampled again from all its pixels each frame (a gallery of camera photos scrolled,
-    ## 0.97). 0: none kept.
+    ## 0.97). 0: none kept. Half a percent of the device's memory, 8 to 32 MB (0.99.11).
 
 proc shrunk(b: Bitmap; w, h: int): Bitmap =
   ## (`b` made `w` x `h`, each pixel the average of those it covers -- the rows on all the cores)
@@ -2224,14 +2231,19 @@ proc smallCopyOf(b: Bitmap; r: Rect): Bitmap =
     return
   if smallWanted.frame != drawCount: smallWanted = (key, drawCount)
 
+proc gpuHolds*(b: Bitmap): bool
+  ## (0.99.11) The GPU holds `b` whole -- drawn from its texture: its pixels may be let go of
+  ## (`releasePixels`).
+
 proc drawBitmap*(r: Rect; b: Bitmap) =
   ## Draw `b` stretched into `r`; the pixels are sampled at the screen's
   ## full resolution, so a photo stays sharp at any zoom. A big picture drawn
   ## at a quarter of its size or less, the same two frames running, is drawn
   ## from a copy made at that size (`smallCopyBudget`).
-  if not b.pixelsReady or r.w <= 0 or r.h <= 0 or intersect(r, curClip).w == 0: return
+  if b == nil or r.w <= 0 or r.h <= 0 or intersect(r, curClip).w == 0: return
+  if not b.pixelsReady and not gpuHolds(b): return    # (0.99.11: one the GPU holds alone too)
   if b.stamp == 0: changed(b)
-  let small = smallCopyOf(b, r)
+  let small = if b.pixelsReady: smallCopyOf(b, r) else: nil
   if small != nil:
     frameBitmaps.add small
     add Cmd(kind: ckBitmap, r: r, clip: curClip, a: int32(frameBitmaps.high))
@@ -2456,6 +2468,37 @@ proc blurCostly*(r: Rect): bool =
   if g > 0: return g == 2
   blurNsPx > 0 and blurNsPx * float(r.w * r.h * pxScale * pxScale) > 4_000_000
 
+proc grainAt*(x, y: int): uint32 {.inline.} =
+  ## (0.99.11) A pixel's grain, 0 .. 255, from its place alone -- the glass material's: the same
+  ## every frame; a tile of 128 x 128, as the GPU's shader takes it.
+  var h = uint32(x and 127) * 0x9E3779B1'u32 xor uint32(y and 127) * 0x85EBCA77'u32
+  h = (h xor (h shr 15)) * 0x2C1B3C6D'u32
+  h = (h xor (h shr 12)) * 0x297A2D39'u32
+  (h xor (h shr 15)) and 255
+
+const MaterialNumbers = 23
+  ## (a material pane's numbers in `pathArena`: its corners, a squircle's, the body's color and
+  ## how much of it, the band, the accent and its glow, the glow's reach, the rim's five whites,
+  ## its width, the edge, the grain's levels, the body's luma, the design's scale)
+
+proc materialPane*(r: Rect; corner: float; squircle: bool; body: Color; bodyAlpha, band: float;
+                   accent: Color; glow, glowReach: float; rim: array[5, float]; rimWidth, edge: float;
+                   grainLow, grainHigh, bodyLuma: int; designScale: float) =
+  ## (0.99.11, `glassMaterial`'s on a frame the GPU draws) A pane of the glass material's still
+  ## parts in `r` -- the body `bodyAlpha` of `body`, the band of light, `accent`'s glow from under
+  ## its foot, the grain, the rim and the edge, in its corners (`corner` logical pixels, as far as
+  ## a squircle's reach with `squircle`) -- drawn by the GPU's shader, each pixel as the CPU makes
+  ## it: no picture made, sent or kept, a pane that grows each frame costs what one that stays does.
+  if r.w <= 0 or r.h <= 0 or intersect(r, curClip).w <= 0: return
+  let a = pathArena.len
+  for v in [corner, float(ord(squircle)), float(body.r), float(body.g), float(body.b), bodyAlpha, band,
+            float(accent.r), float(accent.g), float(accent.b), (if accent.a != 0 and glow > 0: glow else: 0.0),
+            glowReach, rim[0], rim[1], rim[2], rim[3], rim[4], rimWidth, edge, float(grainLow),
+            float(grainHigh), float(bodyLuma), designScale]:
+    pathArena.add float32(v)
+  add Cmd(kind: ckMaterial, r: r, clip: curClip, a: int32(a), b: int32(MaterialNumbers))
+  for i in a ..< pathArena.len: mixLast(uint64(cast[uint32](pathArena[i])) * 0x9E3779B97F4A7C15'u64 + uint64(i - a))
+
 proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false) =
   ## Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
   ## logical pixels round it -- with `tint` over it (its alpha: how much of it; none when 0), in
@@ -2498,8 +2541,12 @@ proc patchBlur*(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens
   layers[curLayer][i] = c
   mix(frameHash, c.h)
 
-const MaskSquircle = 2'u16
-  ## (a mask's flag, 0.99.10: its corners a squircle's)
+const
+  MaskSquircle = 2'u16
+    ## (a mask's flag, 0.99.10: its corners a squircle's)
+  MaskShader = 4'u16
+    ## (0.99.11: only pictures and fills reach its corners: the GPU rounds them as it draws them --
+    ## the CPU copies and puts back as ever)
 
 proc beginMask*(r: Rect; corner: float; squircle = false) =
   ## What is drawn from here to `endMask` kept inside `r` with its corners rounded `corner`
@@ -2512,7 +2559,7 @@ proc beginMask*(r: Rect; corner: float; squircle = false) =
   pushClip(r)
   let saved = c >= 0.5 and curClip.w > 0 and curClip.h > 0
   let flags = if squircle: MaskSquircle else: 0'u16
-  maskOpen.add (curLayer, r, curClip, c, saved, flags)
+  maskOpen.add (curLayer, r, curClip, c, saved, flags, layers[curLayer].len)
   if saved: add Cmd(kind: ckMaskSave, r: r, clip: curClip, size: c, flags: flags)
 
 proc endMask*() =
@@ -2522,7 +2569,29 @@ proc endMask*() =
   if m.saved:
     let keep = curLayer
     curLayer = m.layer
-    add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner, flags: m.flags)
+    # (0.99.11: only a picture or a fill reaches each of its corners -- a card's photo --: the GPU
+    # rounds it by its shader as it is drawn, nothing under the corners copied and put back)
+    var flags = m.flags
+    template L: untyped = layers[m.layer]
+    if m.at < L.len and L[m.at].kind == ckMaskSave:
+      let k = int(ceil(m.corner))
+      let corners = [rect(m.r.x, m.r.y, k, k), rect(m.r.x + m.r.w - k, m.r.y, k, k),
+                     rect(m.r.x, m.r.y + m.r.h - k, k, k), rect(m.r.x + m.r.w - k, m.r.y + m.r.h - k, k, k)]
+      # (one of them at most in each corner: two over one another there would each be rounded --
+      # the one under showing at the edge -- where the CPU rounds what they make together)
+      var byShader = true
+      var reached: array[4, int]
+      for i in m.at + 1 ..< L.len:
+        let b = cmdBox(L[i])
+        for j, q in corners:
+          if intersects(b, q):
+            inc reached[j]
+            if L[i].kind notin {ckBitmap, ckFill} or reached[j] > 1: byShader = false
+        if not byShader: break
+      if byShader:
+        flags = flags or MaskShader
+        L[m.at].flags = L[m.at].flags or MaskShader
+    add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner, flags: flags)
     curLayer = keep
   popClip()
 
@@ -3316,10 +3385,89 @@ proc circleMaskInto(c: Cmd; clip: Rect; m: var Mask) =
       if g.holeB > 0: a *= clamp(d - hole + 0.5, 0, 1)
       m.a[j * w + i] = uint8(a * 255 + 0.5)
 
+proc bandCover(t, h: float32): float32 {.inline.} =
+  ## (how much of a pixel whose middle is `t` from a band's middle the band `h` either side of it
+  ## covers, across: the shaders' `bandCover`)
+  clamp(min(t + 0.5'f32, h) - max(t - 0.5'f32, -h), 0, 1)
+
+proc lineOf*(c: Cmd): tuple[cx, cy, ux, uy, hl, hw: float32] =
+  ## (0.99.11: a thick line's middle, its way along, its half length and half width, device
+  ## pixels -- from its four corners)
+  let s = float32(pxScale)
+  let a = c.a.int
+  template p(i: int): float32 = pathArena[a + i] * s
+  let (x0, y0) = ((p(0) + p(6)) / 2, (p(1) + p(7)) / 2)
+  let (x1, y1) = ((p(2) + p(4)) / 2, (p(3) + p(5)) / 2)
+  let l = max(1e-6'f32, sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)))
+  result = ((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / l, (y1 - y0) / l, l / 2,
+            sqrt((p(0) - p(6)) * (p(0) - p(6)) + (p(1) - p(7)) * (p(1) - p(7))) / 2)
+
+proc lineCover(g: tuple[cx, cy, ux, uy, hl, hw: float32]; dx, dy: float32): float32 {.inline.} =
+  ## (a thick line's cover of the pixel whose middle is `dx`, `dy` from the line's: the shaders')
+  bandCover(dx * g.ux + dy * g.uy, g.hl) * bandCover(dy * g.ux - dx * g.uy, g.hw)
+
+proc arcOf*(c: Cmd): tuple[cx, cy, r, hw, cm, sm, hs: float32; round: bool] =
+  ## (0.99.11: an arc's middle, the radius of the line along it, its half width, the way to its
+  ## middle point (cos, sin) and its half turn either side of it, its ends round -- device pixels)
+  let s = float32(pxScale)
+  let a = c.a.int
+  template p(i: int): float32 = pathArena[a + i] * s
+  let (cx, cy) = (p(0), p(1))
+  let (mx, my) = (p(6) - cx, p(7) - cy)
+  let r = max(1e-6'f32, sqrt(mx * mx + my * my))
+  let (ex, ey) = (p(8) - cx, p(9) - cy)
+  let (sx, sy) = (p(2) - cx, p(3) - cy)
+  let sl = max(1e-6'f32, sqrt(sx * sx + sy * sy))
+  result = (cx, cy, r, sqrt(ex * ex + ey * ey) - r, mx / r, my / r,
+            arccos(clamp((sx * mx + sy * my) / (sl * r), -1'f32, 1'f32)), (c.flags and PathHollow) != 0)
+
+proc arcCover(g: tuple[cx, cy, r, hw, cm, sm, hs: float32; round: bool]; vx, vy: float32): float32 =
+  ## (an arc's cover of the pixel whose middle is `vx`, `vy` from its middle, turned so its middle
+  ## point is on the right: the shaders' -- the band along it, its ends round or cut)
+  let len = sqrt(vx * vx + vy * vy)
+  let radial = bandCover(len - g.r, g.hw)
+  if g.hs >= 3.1415: return radial
+  let sg = if vy < 0: -1'f32 else: 1'f32
+  if g.round:
+    if vx >= len * cos(g.hs): return radial    # (within its turn: |angle| <= its half turn)
+    let ex = g.r * cos(g.hs) - vx
+    let ey = sg * g.r * sin(g.hs) - vy
+    return clamp(g.hw - sqrt(ex * ex + ey * ey) + 0.5'f32, 0, 1)
+  radial * clamp(0.5'f32 + vx * sin(g.hs) - vy * sg * cos(g.hs), 0, 1)
+
+proc exactMaskInto(c: Cmd; clip: Rect; m: var Mask) =
+  ## (`pathMaskInto` for a line or an arc: each pixel's cover by its distance -- the GPU's shader
+  ## from the same numbers)
+  let w = clip.w + 2
+  m.w = w
+  m.h = clip.h
+  m.left = 0
+  m.top = 0
+  m.a.setLen(w * clip.h)
+  if (c.flags and PathKind) == PathLine:
+    let g = lineOf(c)
+    for j in 0 ..< clip.h:
+      let dy = float32(clip.y + j) + 0.5'f32 - g.cy
+      for i in 0 ..< w:
+        m.a[j * w + i] = uint8(lineCover(g, float32(clip.x - 1 + i) + 0.5'f32 - g.cx, dy) * 255 + 0.5)
+  else:
+    let g = arcOf(c)
+    for j in 0 ..< clip.h:
+      let dy = float32(clip.y + j) + 0.5'f32 - g.cy
+      for i in 0 ..< w:
+        let dx = float32(clip.x - 1 + i) + 0.5'f32 - g.cx
+        m.a[j * w + i] = uint8(arcCover(g, dx * g.cm + dy * g.sm, dy * g.cm - dx * g.sm) * 255 + 0.5)
+
 proc pathMaskInto(c: Cmd; clip: Rect; r: var Raster; m: var Mask) =
   ## Path command `c`'s coverage in device rectangle `clip` (its left edge
   ## a pixel left of `clip`'s), the color's alpha in it: into `m`, drawn
   ## with `r` (both keep their memory for the next shape).
+  if (c.flags and PathKind) == PathLine or (c.flags and PathKind) == PathArc:
+    exactMaskInto(c, clip, m)
+    let al = c.color shr 24
+    if al != 0:
+      for v in m.a.mitems: v = uint8(uint32(v) * al div 255)
+    return
   if (c.flags and PathCircle) != 0:
     circleMaskInto(c, clip, m)
     let al = c.color shr 24
@@ -3607,6 +3755,7 @@ var bitmapCols {.threadvar.}: seq[int32]
 proc rasterBitmap(c: Cmd) =
   let bmp = unsafeAddr frameBitmaps[c.a]      # (no reference counted: any thread)
   template b: untyped = bmp[]
+  if not b.pixelsReady: return                # (0.99.11: one the GPU held alone, the GPU gone)
   let s = pxScale
   let dx = c.r.x * s
   let dy = c.r.y * s
@@ -4039,6 +4188,77 @@ proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
       else: color(uint8(base shr 16), uint8(base shr 8), uint8(base))
   true
 
+proc squircleReach*(dx, dy, rad: float32): float32 {.inline.}
+
+proc materialAt(p: ptr UncheckedArray[float32]; s: int; w, h: float; x, y: int): uint32 =
+  ## (a material pane's pixel `x`, `y` from its top left -- `w` x `h` device pixels --: its color,
+  ## straight, and its alpha in the high byte; as widgets' `makeMaterial` and the shader make it)
+  let fx = float(x) + 0.5
+  let fy = float(y) + 0.5
+  let rad = float(p[0]) * float(s)
+  var depth = min(min(fx, w - fx), min(fy, h - fy))
+  if rad > 0.5:
+    let cx = if fx < rad: rad elif fx > w - rad: w - rad else: -1.0
+    let cy = if fy < rad: rad elif fy > h - rad: h - rad else: -1.0
+    if cx >= 0 and cy >= 0:
+      let d = if p[1] > 0.5: float(squircleReach(float32(fx - cx), float32(fy - cy), float32(rad)))
+              else: sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy))
+      depth = rad - d
+  let inside = clamp(depth + 0.5, 0.0, 1.0)
+  if inside <= 0: return 0
+  var r, gg, b, a: float
+  template over(cr, cg, cb, ca: float) =
+    let k = clamp(ca, 0.0, 1.0)
+    r = cr * k + r * (1 - k)
+    gg = cg * k + gg * (1 - k)
+    b = cb * k + b * (1 - k)
+    a = k + a * (1 - k)
+  if p[5] > 0: over(float(p[2]), float(p[3]), float(p[4]), float(p[5]))
+  let t = 1 - abs(fx / w + fy / h - 1)
+  over(255, 255, 255, float(p[6]) * t * t * (3 - 2 * t))
+  if p[10] > 0:
+    let gr = max(1.0, h * (0.3 + float(p[11])))
+    let d = 1 - sqrt((fx - w / 2) * (fx - w / 2) + (fy - h * 1.3) * (fy - h * 1.3)) / gr
+    if d > 0: over(float(p[7]), float(p[8]), float(p[9]), float(p[10]) * d * d)
+  let lo = int(p[19])
+  let hi = int(p[20])
+  let luma = float(p[21])
+  if hi > lo:
+    let lv = lo + int(grainAt(x, y)) * (hi - lo + 1) div 256
+    if lv > 0: over(255, 255, 255, float(lv) / max(8.0, 255 - luma))
+    elif lv < 0: over(0, 0, 0, float(-lv) / luma)
+  let edgeW = if p[18] > 0: max(1.0, float(p[22]) * float(s) * 0.8) else: 0.0
+  let rimW = max(1.0, float(p[17]) * float(s))
+  let rc = clamp(depth - edgeW + 0.5, 0.0, 1.0) - clamp(depth - edgeW - rimW + 0.5, 0.0, 1.0)
+  if rc > 0:
+    let u = clamp((fx / w + fy / h) / 2, 0.0, 1.0) * 4
+    let i = min(3, int(u))
+    let wv = float(p[12 + i]) + (float(p[13 + i]) - float(p[12 + i])) * (u - float(i))
+    over(255, 255, 255, wv * rc)
+  if edgeW > 0:
+    let ec = clamp(depth + 0.5, 0.0, 1.0) - clamp(depth - edgeW + 0.5, 0.0, 1.0)
+    if ec > 0: over(20, 28, 44, float(p[18]) * ec)
+  a *= inside
+  if a <= 0.002: return 0
+  let ia = 1 / max(a, 1e-6) * inside
+  (uint32(clamp(a * 255 + 0.5, 0, 255)) shl 24) or (uint32(clamp(r * ia, 0, 255)) shl 16) or
+    (uint32(clamp(gg * ia, 0, 255)) shl 8) or uint32(clamp(b * ia, 0, 255))
+
+proc rasterMaterial(c: Cmd) =
+  ## (a material pane in `bandClip`, each pixel as `materialAt` makes it: the CPU's own frames draw
+  ## the pane's picture instead -- this is the frame the GPU gave up in the middle of)
+  if c.a < 0 or c.a.int + MaterialNumbers > pathArena.len: return
+  let p = cast[ptr UncheckedArray[float32]](addr pathArena[c.a])
+  let s = max(1, pxScale)
+  let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
+  let cl = intersect(intersect(dr, devClip(c.clip)), bandClip)
+  let fp = fbMem
+  for y in cl.y ..< cl.y + cl.h:
+    for x in cl.x ..< cl.x + cl.w:
+      let q = materialAt(p, s, float(dr.w), float(dr.h), x - dr.x, y - dr.y)
+      let al = q shr 24
+      if al > 0: fp[y * fbW + x] = blend(fp[y * fbW + x], q and 0xFFFFFF'u32, al)
+
 proc rasterCmd(c: Cmd): bool =
   ## One command drawn in `bandClip`; true for a system-font text (drawn
   ## by the system later).
@@ -4065,6 +4285,7 @@ proc rasterCmd(c: Cmd): bool =
   of ckImage: rasterImage(c)
   of ckPixIcon: rasterPixIcon(c)
   of ckBitmap: rasterBitmap(c)
+  of ckMaterial: rasterMaterial(c)
   of ckLine: rasterLine(c)
   of ckAnts: rasterAnts(c)
   of ckChecker: rasterChecker(c)
@@ -5079,6 +5300,13 @@ proc forgetBlurs(all = false) =
     let t = blurKept[key].tex
     if t != 0 and gpuOn: be.freeTexture(Tex(t))
     blurKept.del key
+
+proc trimDrawingAtRest*() =
+  ## (0.99.11, the kit calls it when the app rests: `restTrimMs`) What the screen does not show let
+  ## go of: the blurs not on it, the pictures' textures not drawn in the last frame, the GPU's
+  ## atlases back to their first size when they grew -- all made again if drawn again.
+  forgetBlurs()
+  gpuTrimAtRest()
 
 proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver

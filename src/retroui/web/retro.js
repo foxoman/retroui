@@ -1011,6 +1011,22 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       const s = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
       if (s) this.clip = s;
       e.preventDefault();
+      // (0.99.11: a picture pasted -- read, then the key that pasted it: retroui/imaging's
+      // pastePicture has it by then)
+      const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+      const pic = items.find((i) => i.kind === "file" && /^image\/(png|jpeg)$/.test(i.type));
+      this.clipPicture = "";
+      if (pic && pic.getAsFile()) {
+        const key = pasteKey;
+        pasteKey = null;
+        pic.getAsFile().arrayBuffer().then((buf) => {
+          const b = new Uint8Array(buf);
+          let bin = "";
+          for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+          this.clipPicture = btoa(bin);
+        }).catch(() => {}).then(() => { if (key) this.push(key); });
+        return;
+      }
       if (pasteKey) { this.push(pasteKey); pasteKey = null; }
     });
     t.addEventListener("copy", (e) => {
@@ -1323,6 +1339,8 @@ registerProcessor("retro-sound", RetroSound);`;
         }).catch(() => {});
       }
       return st.battery.level + (st.battery.charging ? " charging" : "");
+    case "clip.picture":
+      return this.clipPicture || "";
     case "dark":
       return typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches ? "1" : "0";
     case "online":
@@ -2971,10 +2989,11 @@ class RetroWg {
     const m = this.mods[prog];
     if (!m) return null;
     const buffers = prog === 0
-      ? [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" },
+      ? [{ arrayStride: 40, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" },
                                          { shaderLocation: 1, offset: 8, format: "float32x2" },
                                          { shaderLocation: 2, offset: 16, format: "unorm8x4" },
-                                         { shaderLocation: 3, offset: 20, format: "unorm8x4" }] }]
+                                         { shaderLocation: 3, offset: 20, format: "unorm8x4" },
+                                         { shaderLocation: 4, offset: 24, format: "float32x4" }] }]
       : [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] }];
     const f = (s, d) => ({ srcFactor: s, dstFactor: d, operation: "add" });
     const blend = [
@@ -3058,7 +3077,7 @@ class RetroWg {
   draw(vp, n, bp, nb, mask, color, blend) {
     this.calls = 0;
     if (!this.started || this.lost || n <= 0) return;
-    const vbytes = n * 24;
+    const vbytes = n * 40;                  // (a corner's 40 bytes: Vtx, with its shape's numbers, 0.99.11)
     this.room(vbytes, 0, 1);
     const at = this.ringAt;
     this.dev.queue.writeBuffer(this.ring, at, this.bytes(vp, vbytes));
@@ -3109,12 +3128,12 @@ class RetroWg {
       return;
     }
     // (a part: drawn, its color put in place, its alpha too)
-    const v = new ArrayBuffer(4 * 24);
+    const v = new ArrayBuffer(4 * 40);
     const f = new Float32Array(v), b = new Uint8Array(v);
     const xs = [cx, cx + cw, cx + cw, cx], ys = [cy, cy, cy + ch, cy + ch];
     for (let i = 0; i < 4; i++) {
-      f[i * 6] = xs[i]; f[i * 6 + 1] = ys[i];
-      b.set([(color >> 16) & 255, (color >> 8) & 255, color & 255, alpha], i * 24 + 16);
+      f[i * 10] = xs[i]; f[i * 10 + 1] = ys[i];
+      b.set([(color >> 16) & 255, (color >> 8) & 255, color & 255, alpha], i * 40 + 16);
     }
     const keep = this.targetFrame;
     this.targetFrame = false;                              // (all four channels written)
