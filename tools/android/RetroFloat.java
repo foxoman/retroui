@@ -131,6 +131,16 @@ public final class RetroFloat {
       int h = Math.round((float) Double.parseDouble(args[1]) * d);
       return w + "\t" + h;
     }
+    if (what.equals("place")) {
+      // (0.99.10) x y -- the window's top left on the screen, pixels -- and the screen's w h, all
+      // of it (its bars too); "" while it does not float
+      if (!shown || root == null) return "";
+      int[] at = new int[2];
+      root.getLocationOnScreen(at);
+      DisplayMetrics m = new DisplayMetrics();
+      ((WindowManager) a.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
+      return at[0] + "\t" + at[1] + "\t" + m.widthPixels + "\t" + m.heightPixels;
+    }
     if (what.equals("moveTo")) {
       final int x = (int) Double.parseDouble(args[0]), y = (int) Double.parseDouble(args[1]);
       if (!shown || act == null) return "0";

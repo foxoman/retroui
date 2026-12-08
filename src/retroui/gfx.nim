@@ -125,7 +125,7 @@ var
   bitmapStamps: int      ## (atomic: worker threads make bitmaps too)
   clipStack: seq[Rect]
   curClip: Rect
-  maskOpen: seq[tuple[layer: int; r, clip: Rect; corner: float32; saved: bool]]
+  maskOpen: seq[tuple[layer: int; r, clip: Rect; corner: float32; saved: bool; flags: uint16]]
     ## (the masks begun and not ended: `beginMask`)
   fadeOpen: seq[tuple[layer, at, alpha: int; whole: bool]]
     ## (the fades begun and not ended: `beginFade`)
@@ -2498,16 +2498,22 @@ proc patchBlur*(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens
   layers[curLayer][i] = c
   mix(frameHash, c.h)
 
-proc beginMask*(r: Rect; corner: float) =
+const MaskSquircle = 2'u16
+  ## (a mask's flag, 0.99.10: its corners a squircle's)
+
+proc beginMask*(r: Rect; corner: float; squircle = false) =
   ## What is drawn from here to `endMask` kept inside `r` with its corners rounded `corner`
   ## logical pixels: clipped to `r`, and in its corners what was there before put back, the
   ## edge smooth -- a picture in a circle (`corner` half its side), a card's content in its
-  ## rounded corners. Masks may be inside one another.
+  ## rounded corners. Masks may be inside one another. `squircle` (0.99.10): the corners a
+  ## squircle's continuous curve, `corner` as far along the sides as it reaches -- the glass
+  ## material's are `glassCorner`'s.
   let c = cornerOf(r, corner)
   pushClip(r)
   let saved = c >= 0.5 and curClip.w > 0 and curClip.h > 0
-  maskOpen.add (curLayer, r, curClip, c, saved)
-  if saved: add Cmd(kind: ckMaskSave, r: r, clip: curClip, size: c)
+  let flags = if squircle: MaskSquircle else: 0'u16
+  maskOpen.add (curLayer, r, curClip, c, saved, flags)
+  if saved: add Cmd(kind: ckMaskSave, r: r, clip: curClip, size: c, flags: flags)
 
 proc endMask*() =
   ## Ends `beginMask` (on the layer it began on).
@@ -2516,9 +2522,17 @@ proc endMask*() =
   if m.saved:
     let keep = curLayer
     curLayer = m.layer
-    add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner)
+    add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner, flags: m.flags)
     curLayer = keep
   popClip()
+
+proc drawBitmap*(r: Rect; b: Bitmap; radius: float; squircle = false) =
+  ## `b` stretched into `r` with its corners rounded `radius` logical pixels -- a squircle's with
+  ## `squircle` (`beginMask`): a wallpaper ending at a pane's corners, a photo in a circle
+  ## (`radius` half its side), 0.99.10. A pane of the glass material's shape: `glassCorner`.
+  beginMask(r, radius, squircle)
+  drawBitmap(r, b)
+  endMask()
 
 const MaskFade = 1'u16
   ## (a mask's flag: a fade -- all it holds kept `mag` / 255 of, what was under it the rest)
@@ -2868,6 +2882,13 @@ proc subpixelText*(): bool = subpixelSel
 
 proc systemSubpixelText*(): bool = false
   ## The default of `setSubpixelText`: off (gray text, everywhere).
+
+var screenWaited: float   # (0.99.10: the last frame's wait on the screen, ms: `screenWaitMs`)
+
+proc screenWaitMs*(): float = screenWaited
+  ## (0.99.10) How long the last frame waited on the screen, ms: for the frame before it to be
+  ## put there, for the GPU's swap -- in step with the screen's refresh, up to a refresh's time
+  ## however little the frame did. `frameTime` holds it; `frameWork` does not.
 
 var transparentFrame* = false
   ## The frame is drawn clear where nothing is drawn, for a window that shows what is behind it
@@ -4193,7 +4214,8 @@ proc boxLine(p: ptr UncheckedArray[uint32]; step, n, hs: int; withAlpha: static 
     take(k + hs + 1, 1)
     take(k - hs, -1)
 
-proc shrinkBlur(px: ptr UncheckedArray[uint32]; stride: int; src: Rect; rd: int; k: var BlurKept) =
+proc shrinkBlur(px: ptr UncheckedArray[uint32]; stride: int; src: Rect; rd: int; k: var BlurKept;
+                withAlpha = transparentFrame) =
   ## The pixels `src` of `px` (rows `stride` apart, 0x..RRGGBB) blurred about `rd` pixels, into
   ## `k`: made `k.f` times smaller (`k.sw` x `k.sh`, each the average of its square), then
   ## three box passes each way -- near enough a Gaussian, and cheap at any size.
@@ -4226,7 +4248,6 @@ proc shrinkBlur(px: ptr UncheckedArray[uint32]; stride: int; src: Rect; rd: int;
   let hs = max(1, (rd - f + (3 * f) div 2) div (3 * f))
   let p = cast[ptr UncheckedArray[uint32]](addr blurSmall[0])
   # (a clear frame's alpha blurred with its colors: they are premultiplied)
-  let withAlpha = transparentFrame
   for pass in 0 ..< 3:
     for j in 0 ..< sh:
       if withAlpha: boxLine(cast[ptr UncheckedArray[uint32]](addr p[j * sw]), 1, sw, hs, true)
@@ -4234,6 +4255,21 @@ proc shrinkBlur(px: ptr UncheckedArray[uint32]; stride: int; src: Rect; rd: int;
     for i in 0 ..< sw:
       if withAlpha: boxLine(cast[ptr UncheckedArray[uint32]](addr p[i]), sw, sh, hs, true)
       else: boxLine(cast[ptr UncheckedArray[uint32]](addr p[i]), sw, sh, hs, false)
+
+proc blurredPicture*(b: Bitmap; radius: int): Bitmap =
+  ## (0.99.10) `b` blurred about `radius` of its pixels, made smaller as far as the blur allows
+  ## (up to 16 times each way): each pixel the average of a square of `b`'s, then three box passes
+  ## each way -- `backdropBlur`'s, near enough a Gaussian and cheap at any size. Drawn stretched
+  ## to `b`'s size, a frosted picture: a wallpaper under a pane (`wallpaperPicture(blur)`).
+  if b == nil or b.w <= 0 or b.h <= 0 or radius <= 0: return b
+  let src = if b.format == bfArgb32: b else: toFormat(b, bfArgb32)
+  var k: BlurKept
+  shrinkBlur(cast[ptr UncheckedArray[uint32]](unsafeAddr src.px[0]), src.w, rect(0, 0, src.w, src.h),
+             radius, k, withAlpha = true)
+  result = newBitmap(k.sw, k.sh)
+  result.px = move k.px
+  result.opaque = src.opaque
+  changed(result)
 
 proc smallAt(k, f, n: int): tuple[i0, i1: int; t: uint32] {.inline.} =
   ## (device pixel `k` from a blur's start: the two small pixels it is between, how far)
@@ -4481,7 +4517,8 @@ proc cpuBarrier(c: Cmd; d: Rect) =
     for r in m.parts:
       for y in r.y ..< r.y + r.h:
         for x in r.x ..< r.x + r.w:
-          var cov = if fade and m.rad < 0.5: 256'u32 else: cornerCover(x, y, m.dr, m.rad)
+          var cov = if fade and m.rad < 0.5: 256'u32
+                    else: cornerCover(x, y, m.dr, m.rad, (c.flags and MaskSquircle) != 0)
           if fade: cov = cov * uint32(c.mag) div 255   # (a fade: that much of what was drawn)
           if cov < 256: fbMem[y * fbW + x] = mixPx(m.px[k], fbMem[y * fbW + x], cov)
           inc k
@@ -5048,10 +5085,13 @@ proc present*(devW, devH: int; force: bool): bool =
   ## call -- when the frame is the one already on screen; otherwise only
   ## the tiles that changed are drawn and sent.
   presentedDraw = drawCount
+  screenWaited = 0
   if not force and frameHash == shownHash and devW == fbW and devH == fbH and not screenPick.want and
      frameShown == shownBefore:
     return false
+  let waitAt = getMonoTime()
   presentWait()                         # (the last frame put before this one is drawn: 0.99.1)
+  screenWaited = float((getMonoTime() - waitAt).inMicroseconds) / 1000
   var force = force
   if blurKept.len > 0: forgetBlurs()
   if devW != fbW or devH != fbH:

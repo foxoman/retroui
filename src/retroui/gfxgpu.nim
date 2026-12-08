@@ -177,10 +177,16 @@ var
     ## (0.99.7) Device pixels of new pictures and new shapes' masks sent to the GPU in one frame at
     ## most (0: no limit). Past it, what is new waits for the next frames -- a picture drawn as a
     ## faint placeholder meanwhile --: the first frame of a row of posters scrolling in sent 700 K
-    ## pixels and took 14 ms on a tablet. Text is never held back.
+    ## pixels and took 14 ms on a tablet. Text is never held back; a shape is held back one frame
+    ## at most (0.99.9); a picture held back has the next frame's room first, before anything new,
+    ## however big it is, and one with a shape of its own (see-through corners: a rounded pane)
+    ## waits unseen, not as a square (0.99.10).
   budgetLeft = high(int) div 2     # (this frame's: unlimited but while a frame is drawn)
   gpuDeferred: seq[Rect]           # (device rectangles held back this frame: drawn next)
   heldBefore: seq[Rect]            # (0.99.9: the last frame's: what overlaps one is not held again)
+  madeShapes: seq[Rect]            # (0.99.10: shapes' masks made this frame -- next frame's too)
+  heldPics: seq[tuple[key: pointer; px: int]]   # (0.99.10: pictures held back this frame, in turn)
+  owedPics: seq[pointer]           # (... the last frame's, given their room first in this one)
   gpuMoreToSend*: bool
     ## (0.99.7) The last frame held something back for the next (`gpuUploadBudget`): the kit draws
     ## another.
@@ -190,14 +196,37 @@ proc spend(px: int): bool =
   if gpuUploadBudget <= 0 or budgetLeft >= px or budgetLeft >= gpuUploadBudget:
     budgetLeft -= px
     return true
-  if profOn: profCount("GPU uploads held for the next frame", 1)
 
 proc heldThere(at: Rect): bool =
   ## (0.99.9: a shape held back at this place the frame before -- one resized every frame is new
-  ## every frame, and was held back every frame, never drawn while it moved: not held twice. A
-  ## picture keeps its texture's key and comes in its turn.)
+  ## every frame, and was held back every frame, never drawn while it moved: not held twice;
+  ## 0.99.10: nor one made there the frame before -- one moving or resized, on the screen: held
+  ## back it would blink out. A picture keeps its texture's key and comes first, `owePictures`.)
   for r in heldBefore:
     if intersects(r, at): return true
+
+proc owePictures() =
+  ## (0.99.10, as Now Playing found it: the pictures held back last frame have this frame's room
+  ## first, in their turn -- the first of them however big --, before anything new asks: a pane
+  ## bigger than what was left after a shape new every frame was held back for ever)
+  owedPics.setLen(0)
+  if gpuUploadBudget > 0:
+    for p in heldPics:
+      if owedPics.len > 0 and budgetLeft < p.px: break
+      owedPics.add p.key
+      budgetLeft -= p.px
+  heldPics.setLen(0)
+
+proc shaped(b: Bitmap): bool =
+  ## (a picture whose corners are see-through -- a rounded pane, an icon, a mask --: a square
+  ## placeholder would not be its shape)
+  case b.format
+  of bfRgb565: false
+  of bfAlpha8: true
+  of bfArgb32:
+    not b.opaque and b.w > 0 and b.h > 0 and b.px.len >= b.w * b.h and
+      ((b.px[0] shr 24) < 255 or (b.px[b.w - 1] shr 24) < 255 or
+       (b.px[(b.h - 1) * b.w] shr 24) < 255 or (b.px[b.w * b.h - 1] shr 24) < 255)
 
 proc guardDone()
 
@@ -686,9 +715,11 @@ proc gpuPath(c: Cmd; screen: Rect) =
     maskAtlas.atlasQuad(e[], float32(cl.x - 1), float32(cl.y), float32(e.w), float32(e.h),
                         c.color and 0xFFFFFF'u32, 255, clip)
     return
-  if not heldThere(cl) and not spend(cl.w * cl.h):
+  if not spend(cl.w * cl.h) and not heldThere(cl):
     gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
+    if profOn: profCount("GPU uploads held for the next frame", 1)
     return
+  madeShapes.add cl
   let m = pathMask(c, cl)
   maskQuad(key, unsafeAddr m, cl.x - 1, cl.y, c.color and 0xFFFFFF'u32, clip)
 
@@ -941,10 +972,17 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
   let dy = float32(c.r.y) * s
   let dw = float32(c.r.w) * s
   let dh = float32(c.r.h) * s
-  if not onGpuNow(b) and not spend(b.w * b.h):
-    # (0.99.7: past this frame's budget -- a faint placeholder now, the picture in the next frames)
-    quad(dx, dy, dx + dw, dy + dh, 0, 0, 0, 0, 0x808080'u32, 40, ModeSolid, cl)
+  let key = cast[pointer](b)
+  if not onGpuNow(b) and key notin owedPics and not spend(b.w * b.h):
+    # (0.99.7: past this frame's budget -- a faint placeholder now, the picture in the next frame,
+    # its room kept for it there (0.99.10); one with a shape of its own -- a rounded pane --
+    # waits unseen, not as a square)
+    if not shaped(b): quad(dx, dy, dx + dw, dy + dh, 0, 0, 0, 0, 0x808080'u32, 40, ModeSolid, cl)
     gpuDeferred.add intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1))
+    var known = false
+    for p in heldPics: known = known or p.key == key
+    if not known: heldPics.add (key, b.w * b.h)
+    if profOn: profCount("GPU uploads held for the next frame", 1)
     return
   let e = syncBitmap(b)
   let linear = not (dw >= float32(b.w) and dh >= float32(b.h))
@@ -1122,7 +1160,7 @@ proc glassReady(): bool
 proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool
 proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool
 proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32)
-proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32)
+proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32; squircle = false)
 
 proc gpuBarrier(c: Cmd) =
   ## A blur, or a mask's end: what was drawn before it read back, and put back blurred or
@@ -1225,7 +1263,8 @@ proc gpuBarrier(c: Cmd) =
     let keep = if fade: float32(c.mag) / 255 else: 1'f32    # (a fade: that much of what was drawn)
     if m.texs != [Tex(0), Tex(0), Tex(0), Tex(0)]:
       for i, r in m.parts:
-        if m.texs[i] != Tex(0) and r.w > 0 and r.h > 0: maskCutDraw(r, m.texs[i], m.dr, m.rad, keep)
+        if m.texs[i] != Tex(0) and r.w > 0 and r.h > 0:
+          maskCutDraw(r, m.texs[i], m.dr, m.rad, keep, (c.flags and MaskSquircle) != 0)
       return
     var k = 0
     for r in m.parts:
@@ -1233,7 +1272,8 @@ proc gpuBarrier(c: Cmd) =
       texPx.setLen(r.w * r.h)
       for y in 0 ..< r.h:
         for x in 0 ..< r.w:
-          var cov = if fade and m.rad < 0.5: 256'u32 else: cornerCover(r.x + x, r.y + y, m.dr, m.rad)
+          var cov = if fade and m.rad < 0.5: 256'u32
+                    else: cornerCover(r.x + x, r.y + y, m.dr, m.rad, (c.flags and MaskSquircle) != 0)
           if fade: cov = cov * uint32(c.mag) div 255
           texPx[y * r.w + x] = m.px[k] or (uint32(255'u32 - min(255'u32, cov * 255 div 256)) shl 24)
           inc k
@@ -1325,7 +1365,9 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
       if not texCache[k].outside:
         for t in texCache[k].tiles: be.freeTexture(t.tex)
       texCache.del k
+  let swapAt = getMonoTime()
   result = be.present(changed)
+  screenWaited += float((getMonoTime() - swapAt).inMicroseconds) / 1000   # (the swap: `frameWork`)
   if result and gpuFramesOk < 600:
     inc gpuFramesOk
     if gpuFramesOk == 600: gpuLosses = 0     # (it holds: a later loss is tried again too)
@@ -1504,6 +1546,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   budgetLeft = if gpuUploadBudget > 0: gpuUploadBudget else: high(int) div 2
   swap(heldBefore, gpuDeferred)
   gpuDeferred.setLen(0)
+  heldBefore.add madeShapes
+  madeShapes.setLen(0)
+  owePictures()
   defer: budgetLeft = high(int) div 2
   let canKeep = keepOk and fbW <= maxTex and fbH <= maxTex
   let age = be.bufferAge()
@@ -2228,14 +2273,15 @@ proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
 glassOnGpu = proc (): int {.nimcall.} =
   if not gpuOn: 0 elif glassReady(): 1 else: 2
 
-proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32) =
+proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32; squircle = false) =
   ## (0.99.3: a mask's corner `r` -- device pixels -- put back from `t`, what was under it as the
   ## mask began, where `dr` rounded `rad` does not cover it: `cut.frag`; `keep` < 1, a fade,
-  ## 0.99.9: that much of what was drawn kept inside, the rest put back)
+  ## 0.99.9: that much of what was drawn kept inside, the rest put back; `squircle`, 0.99.10: its
+  ## corners a squircle's -- the radius given below 0)
   # (uPart -- its rows from the bottom --, uRect, uRadH, uKeep, uPass)
   var ps = @[float32(r.x), float32(fbH - r.y - r.h), float32(r.w), float32(r.h),
-             float32(dr.x), float32(dr.y), float32(dr.w), float32(dr.h), rad, float32(fbH), keep,
-             0'f32]
+             float32(dr.x), float32(dr.y), float32(dr.w), float32(dr.h),
+             (if squircle: -rad else: rad), float32(fbH), keep, 0'f32]
   be.clip(partScissor)
   weighedPass(fxCut, t, r, ps)
 

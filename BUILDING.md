@@ -776,6 +776,9 @@ no `classes.dex` (0.99.9) is compiled by retroapk itself -- javac against the ne
 `RetroAlarm.java`, its `classes.dex` and `manifest.txt`) goes in the APK of an app that imports
 the module, with `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` and `POST_NOTIFICATIONS`; after a
 change to its Java, `sh src/retroui/android/alarm/build-dex.sh` makes its dex again.
+`retroui/wallpaper` (0.99.10) the same way: its reader (`src/retroui/android/wallpaper`) and
+`READ_EXTERNAL_STORAGE` up to Android 12 (`maxSdkVersion` 32), only in the APKs of the apps that
+import it.
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
 `retroapk --help` lists every option.

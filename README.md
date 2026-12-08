@@ -1039,6 +1039,15 @@ app "Notes", 420, 300:
   worker); `retroapk --small`, `--size-report`; a self test from the
   command line (`scroll:`, `report:`); retro_exoplayer 0.4: the subtitles'
   look, the bit rate and frames dropped, a recording.
+- **Glass in a floating window** (0.99.10, from a floating player's asks):
+  a picture held back by the GPU's upload budget comes the next frame, a
+  rounded one never as a square; Vulkan keeps a clear window clear;
+  `glassMaterial(show = gsTint)` (the app's own blurred picture under it,
+  nothing blurred again); `drawBitmap(r, b, radius, squircle)`,
+  `beginMask(squircle)`, `glassCorner`; `blurredPicture`;
+  `floatingPlace()`; `retroui/wallpaper` (the home screen's wallpaper:
+  frosted glass where the system blurs nothing); `frameWork()` (a frame's
+  own cost, the wait for the screen left out); 8 MB less held with Vulkan.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

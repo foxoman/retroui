@@ -45,8 +45,22 @@ var news: Feed
 var page = 0
 var grow = 0
 var plain = false
+# (0.99.10: a pane past what a shape new every frame leaves of the budget -- Now Playing's drawer
+# under its ring; the second with see-through corners, as the glass material's)
+let pane = newBitmap(300, 200)
+for i in 0 ..< pane.px.len: pane.px[i] = 0xFF0000FF'u32
+changed(pane)
+let roundPane = newBitmap(300, 200)
+for i in 0 ..< roundPane.px.len: roundPane.px[i] = 0xFF0000FF'u32
+for i in [0, 299, 199 * 300, 200 * 300 - 1]: roundPane.px[i] = 0
+changed(roundPane)
+var thePane = pane
 view = proc () =
-  if page == 2:
+  if page == 3:
+    grow = ui.frameNo mod 40
+    discs([(320.0, 120.0)], 100 + float(grow), color(200, 0, 0))   # (its mask new every frame)
+    drawBitmap(rect(170, 250, 300, 200), thePane)
+  elif page == 2:
     # (two discs resized: masks new every frame; the first always goes, the second is past the
     # budget -- Dial's pill turning into a dial)
     grow = ui.frameNo mod 40                   # (new sizes every frame drawn, as an animation's)
@@ -148,5 +162,40 @@ fresh()
 let plainIn = drawnFrames()
 check plainIn == 8, "discs resized every frame with no budget: drawn in " & $plainIn & " of 8 frames"
 plain = false
+
+# (0.99.10: a picture held back has the next frame's room first -- it was held for ever behind a
+# shape new every frame)
+page = 3
+gpuUploadBudget = 50_000                       # (the shape's mask ~45 K: the pane's 60 K never fits)
+proc count(s: seq[uint32]; rgb: uint32): int =
+  for p in s:
+    if (p and 0xFFFFFF'u32) == rgb: inc result
+proc oneFrame() =
+  ## (one frame alone: `run` draws one more after the last)
+  discard beginFrame()
+  view()
+  endFrame()
+for which in [pane, roundPane]:
+  thePane = which
+  fresh()
+  oneFrame()
+  let held = gpuSnapshot()
+  var seen = @[count(held, 0x0000FF)]
+  var shapeIn = 0
+  for f in 0 ..< 5:
+    oneFrame()
+    let s = gpuSnapshot()
+    seen.add count(s, 0x0000FF)
+    if float(count(s, 0xC80000)) >= 0.9 * PI * pow(100 + float(grow), 2) - 300 * 10: inc shapeIn
+  if which == pane:
+    check seen[0] == 0 and seen[1] >= 300 * 200 - 4 and seen[^1] >= 300 * 200 - 4,
+          "a picture held back behind a shape new every frame: drawn in the next frame (" & $seen & ")"
+    check shapeIn == 5, "...the shape drawn in every frame meanwhile (" & $shapeIn & " of 5)"
+    check held[350 * W + 320] != held[470 * W + 600], "...a faint placeholder in its place while it waited"
+  else:
+    check seen[0] == 0 and seen[1] >= 300 * 200 - 4,
+          "a picture with see-through corners held back: drawn in the next frame (" & $seen & ")"
+    check held[350 * W + 320] == held[470 * W + 600],
+          "...no square placeholder in its place while it waited"
 gpuUploadBudget = 384 * 1024
 echo "test_gpubudget: ", passed, " checks passed"

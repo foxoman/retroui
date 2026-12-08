@@ -350,6 +350,15 @@ What 0.99.9 adds for a control drawn by hand (from Dial, a clock app):
 | room round it, in the middle | `padded(16):`, `centered:`, `column(maxW = 430):` |
 | how its frames keep up | `screenRefreshHz()`, `frameVerdict()` (smooth, dropping frames, slow) |
 
+What 0.99.10 adds (from Now Playing, a floating player):
+
+| | |
+|---|---|
+| the glass material over a picture of its own | `glassMaterial(r, show = gsTint)`: nothing blurred again, never the cheap form |
+| a picture in rounded or a squircle's corners | `drawBitmap(r, b, radius, squircle = true)`, `beginMask(r, corner, squircle)`; a pane's: `glassCorner(r)` |
+| a frosted picture | `blurredPicture(b, radius)`: smaller, drawn stretched |
+| a frame's own cost | `frameWork()` (`frameTime()` holds the wait for the screen's refresh: `screenWaitMs()`) |
+
 `backdropBlur` costs nothing while what is under it stays; each frame something under it moves, its
 blur is made again -- what moves goes over the glass, not under it.
 

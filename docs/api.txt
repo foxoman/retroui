@@ -1040,6 +1040,7 @@ module retroui/core
   proc frameTreeSame(): bool
   proc frameVerdict(): FrameVerdict
   proc frameWaitMs(): int
+  proc frameWork(): float
   proc framesHeld(): bool
   proc framesShown(): int
   proc glassLook(): bool
@@ -2103,6 +2104,7 @@ module retroui/floating
   proc canFloat(): bool
   proc floatingBlurred(): bool
   proc floatingHidden(): bool
+  proc floatingPlace(): tuple[x, y, screenW, screenH: int]
   proc floatingWindow(): bool
   proc hideFloating()
   proc moveFloatingWindow(x: int; y: int)
@@ -2367,12 +2369,13 @@ module retroui/gfx
   proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
   proc beginDraw(w: int; h: int; clear: Color)
   proc beginFade(alpha: int; r = Rect())
-  proc beginMask(r: Rect; corner: float)
+  proc beginMask(r: Rect; corner: float; squircle = false)
   proc beginNoMirror(area: Rect)
   proc beginRecording(): RecordMark
   proc beginTextStyle(st: TextStyle)
   proc bitmapBytes(b: Bitmap): int
   proc blurCostly(r: Rect): bool
+  proc blurredPicture(b: Bitmap; radius: int): Bitmap
   proc box(r: Rect; c: Color; t = 1)
   proc changed(b: Bitmap)
   proc changed(b: Bitmap; r: Rect)
@@ -2387,6 +2390,7 @@ module retroui/gfx
   proc discs(points: openArray[(float, float)]; r: float; c: Color)
   proc dots(r: Rect; c: Color)
   proc drawBitmap(r: Rect; b: Bitmap)
+  proc drawBitmap(r: Rect; b: Bitmap; radius: float; squircle = false)
   proc drawBitmapCover(r: Rect; b: Bitmap)
   proc drawBitmapPart(b: Bitmap; src: Rect; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32)
   proc drawBitmapRound(b: Bitmap; cx: float; cy: float; r: float; angle = 0.0; alpha = 255; smooth = true)
@@ -2494,6 +2498,7 @@ module retroui/gfx
   proc roundRectShaded(r: Rect; radius: float; top: Color; bottom: Color; smooth = smoothCorners)
   proc screenClip(): Rect
   proc screenPixelRead(): tuple[done: bool, color: uint32]
+  proc screenWaitMs(): float
   proc setGpuApis(apis: openArray[GpuApi])
   proc setGpuMode(m: GpuMode)
   proc setHdText(on: bool)
@@ -8918,6 +8923,10 @@ module retroui/vulkanspv
   const softmaxSource
   const softmaxSpv
 
+module retroui/wallpaper
+  proc wallpaperFrom(data: string): Bitmap
+  proc wallpaperPicture(blur = 0; most = 1024): Bitmap
+
 module retroui/webbind
   const FromOpts
   const ToOpts
@@ -9082,6 +9091,7 @@ module retroui/widgets
   proc glassBlue(r: Rect; radius: float; pressed = false; c = Color(); glow = true)
   proc glassButton(label: string; prominent = false; clear = false; glyph = ""; w = 0; enabled = true): bool
   proc glassCard(): Color
+  proc glassCorner(r: Rect; radius = -1.0): tuple[corner: float, squircle: bool]
   proc glassFace(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Color(); shadow = true)
   proc glassFx(): bool
   proc glassHair(): Color
@@ -9285,7 +9295,7 @@ module retroui/widgets
   type FrameLayout fields: border corner caption controlBox minimize maximize close
   type FramePart enum: fpNone fpCaption fpControlBox fpMinimize fpMaximize fpClose fpLeft fpRight fpTop fpBottom fpTopLeft fpTopRight fpBottomLeft fpBottomRight
   type GlassRecipe fields: body band glow glowReach grainLow grainHigh rim rimWidth radius squircle clearShows frostedShows blur shadow edge
-  type GlassShow enum: gsClear gsFrosted gsSolid
+  type GlassShow enum: gsClear gsFrosted gsSolid gsTint
   type GroupLook enum: glEtched glCaption
   type ItemPreview
   type MenuCommand

@@ -142,6 +142,12 @@ block:
   check "Lorg/retro/RetroAlarm;" in dexClasses(alarm) and
         dexClash([("the kit", classesDex), ("retroui/notifyat", alarm), ("retro_exoplayer", dex)]).class.len == 0,
         "notifyAt's receiver: its dex, no class clashing with the kit's or a package's"
+  # (0.99.10: the wallpaper's reader, retroui/wallpaper's, the same way)
+  let wall = readFile(root / "src" / "retroui" / "android" / "wallpaper" / "classes.dex")
+  check "Lorg/retro/RetroWallpaper;" in dexClasses(wall) and
+        dexClash([("the kit", classesDex), ("retroui/notifyat", alarm), ("retroui/wallpaper", wall),
+                  ("retro_exoplayer", dex)]).class.len == 0,
+        "the wallpaper's reader: its dex, no class clashing with the kit's or another's"
 
 block:
   # (0.99.7: -d:exoplayerShared -- ExoGlue alone, the app's own Media3 used: one copy in the APK)

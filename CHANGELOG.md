@@ -1,5 +1,49 @@
 # Changes
 
+## 0.99.10
+
+What Now Playing found, rebuilt on 0.99.8 from 0.87 -- a clear floating window with two panes of
+the glass material, on a tablet with Vulkan -- each fixed with a test that failed before it, each
+addition a new proc or option with the old code drawn as it was.
+
+**Fixed**
+
+- **A picture held back by `gpuUploadBudget` for ever**: the first to ask in a frame had all its
+  room, and a shape new every frame asked before a pane too big for what was left -- the pane
+  stayed its placeholder. A picture held back has the next frame's room first now, before
+  anything new, however big; a shape made at a place the frame before is not held there (one
+  moving or resized blinked out); a picture with see-through corners (a rounded pane) waits
+  unseen, not as a square placeholder.
+- **Vulkan in a see-through window** asked for OPAQUE wherever the surface offered it: the
+  black box round a widget again on such a device. Its swapchain is pre-multiplied (then the
+  system's own) when the window is clear, made again as that changes.
+- **Memory at rest with Vulkan**: each of the two frames in flight kept a 4 MB buffer for its
+  vertices and uploads, 8 MB held by every app; they start at 512 KB and grow as a frame fills
+  them (up to 16 MB).
+- **`frameTime()`** counts the wait on the screen -- with the GPU the swap waits for the
+  screen's refresh, 14 to 16 ms at 60 Hz however little the frame did --: said so. The frame's own
+  cost is `frameWork()` (new), the wait `screenWaitMs()` (new).
+
+**New**
+
+- `glassMaterial(r, show = gsTint)`: the material over what the app drew under it -- a wallpaper
+  it blurred itself -- seen through as it is, as clear; nothing blurred again, never the cheap
+  form (`cheapGlassAuto` takes no part).
+- `drawBitmap(r, b, radius, squircle = false)` and `beginMask(r, corner, squircle)`: a picture, or
+  what is drawn, in rounded or a squircle's corners, on the CPU and the GPU (the mask's shader
+  takes a squircle); `glassCorner(r)` the material's corners, to match a pane.
+- `blurredPicture(b, radius)`: a picture blurred as `backdropBlur` blurs, made smaller -- drawn
+  stretched, a frosted picture.
+- `floatingPlace()`: Android, where the floating window is on the screen and the screen's size.
+- `retroui/wallpaper`: `wallpaperPicture(blur, most)`, the home screen's wallpaper as the home
+  screen shows it (Android; the storage permission asked to Android 12; Android 13 and on give it
+  to few apps: nil) -- with `floatingPlace`, `glassCorner` and `gsTint`, frosted glass in a floating
+  window where the system blurs nothing (the kit's reader goes in the APK of an app that imports
+  it: `src/retroui/android/wallpaper`).
+
+**Not in 0.99.10**: the memory at rest measured on a phone (the CPU's part of a scene like Now
+Playing's is 13.9 MB, 0.87's 13.5 MB, on Linux); the wallpaper on a desktop (nil there).
+
 ## 0.99.9
 
 What Dial, a clock app drawn by hand, and Ramsa TV found -- each fixed with a test that failed

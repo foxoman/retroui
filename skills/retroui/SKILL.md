@@ -1194,7 +1194,8 @@ app "Game", 960, 540:
   PC's), `term.boldText` (every letter bold); Shift+PgUp/PgDn scroll back.
 - The glass material (a dark frosted card that is mostly itself -- body, a band of light, the
   accent's glow from its foot, a fixed grain, a hairline rim, squircle corners):
-  `glassMaterial(r, radius, accent = green, show = gsFrosted)` (`gsClear`, `gsSolid`);
+  `glassMaterial(r, radius, accent = green, show = gsFrosted)` (`gsClear`, `gsSolid`; `gsTint`
+  over a picture you blurred yourself -- nothing blurred again, 0.99.10);
   `materialCard(accent): ...` a card of it in the layout (`beginMaterialCard(accent, show, w,
   h, radius, pad)`); `onMaterial(accent): ...` the controls on a pane of your own (see-through
   tracks, the chosen part in the accent); `materialValue("21.8", "km/h")` and
@@ -1305,7 +1306,8 @@ app "Game", 960, 540:
   `profPage = "Player"` as pages change, `frameReportText()` (frames by their own work, at rest /
   finger down / gliding, the slowest with their spans); `deviceFacts()` (system, model, what draws,
   the GPU's APIs in order) -- the About box shows them already; the app's own lines in both:
-  `moreDeviceFacts`, `frameReportNotes` (0.99.9). A long list put in order and searchable on a
+  `moreDeviceFacts`, `frameReportNotes` (0.99.9). A frame's cost is `frameWork()`, not
+  `frameTime()` (it holds the wait for the screen's refresh, 0.99.10). A long list put in order and searchable on a
   worker: `let j = indexListAsync(names, groups, texts)`, then `ix = j.take` once `j.done`,
   `findIn(ix, query)` (`retroui/lists`). retro_exoplayer 0.3:
   `streamView(..., timeoutMs = 15000)`, `StreamEvent.waiting` (`swConnecting`, `swHeader`,
@@ -1337,7 +1339,12 @@ app "Game", 960, 540:
   `setFloatingBlur(radius, corner)` before it floats (Android 12+: the system blurs the other
   apps behind it; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
   (`frameShown`). APK: `retroapk --overlay` (added by itself),
-  `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`.
+  `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`. Where the
+  system blurs nothing (0.99.10): `frost = wallpaperPicture(blur = 30)` once (`retroui/wallpaper`;
+  nil on Android 13+ for most apps), `floatingPlace()` (the window's place, the screen's size),
+  then in `beginMask(r, c, sq)` with `(c, sq) = glassCorner(r)` the picture drawn as big as the
+  screen from `-p.x`, `-p.y`, and `glassMaterial(r, show = gsTint)` over it. A picture in rounded
+  corners: `drawBitmap(r, b, radius, squircle = true)`.
 - `setLook(lookGlass)` switches look and colors together; `setLook(lookGlass, dark = true)`
   fixes them dark (systemColors off). Don't assign `ui.theme` from `lookSchemes` by hand.
 - Surfaces: `surface frostedSurface(): ...` -- a panel that blurs what is under it

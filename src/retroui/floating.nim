@@ -16,6 +16,9 @@
 ##   system, within a rounded rectangle: glass over the other apps (elsewhere they show through
 ##   the clear window tinted).
 ## - `hideFloating`, `showFloating`: the floating window away for now, the app running on.
+## - `floatingPlace`: where it is on the screen, and the screen's size -- a picture of the screen
+##   drawn under it where it is (`retroui/wallpaper`: frosted glass where the system blurs
+##   nothing).
 ##
 ## A clear floating window is drawn by the GPU where there is one, by the CPU in one pass
 ## otherwise, only what changed and only the part the window shows (`frameShown`).
@@ -232,6 +235,18 @@ proc moveFloatingWindow*(x, y: int) =
   ## Android: the floating window to `x`, `y` (the screen's pixels, its top left corner).
   when androidApp:
     if floatOn: discard systemCall("float.moveTo", $x & "\t" & $y)
+
+proc floatingPlace*(): tuple[x, y, screenW, screenH: int] =
+  ## (0.99.10) Android: where the floating window is on the screen -- its top left, the screen's
+  ## pixels -- and the screen's size, its pixels, all of it (the system's bars too): a picture of
+  ## the screen drawn under the window where it is, `wallpaperPicture` frosted under a pane. All 0
+  ## while it does not float, and on a desktop.
+  when androidApp:
+    if floatOn:
+      let s = systemCall("float.place", "").split('\t')
+      if s.len == 4:
+        try: return (parseInt(s[0]), parseInt(s[1]), parseInt(s[2]), parseInt(s[3]))
+        except ValueError: discard
 
 proc floatingEnd() =
   ## (a frame ends: Android -- where the app's controls are, for the floating window's own

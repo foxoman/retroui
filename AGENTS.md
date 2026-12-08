@@ -543,13 +543,21 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   is. Its dex is made by its own `build-dex.sh` (javac, an android.jar of API 26 or newer, d8 or
   dx) and committed; the package's install list (`installExt` in retroui.nimble) takes .dex,
   .java and .sh files, so an installed kit carries it too; tests/test_glue.nim reads it
-  (no class of it in the kit's dex).
+  (no class of it in the kit's dex). `src/retroui/android/wallpaper` (0.99.10, `retroui/wallpaper`'s
+  reader and its storage permission to Android 12) the same way; the floating window's own calls
+  stay in `tools/android/RetroFloat.java` (the kit's dex: `tools/android/build_dex.sh`).
 - Discs and rings (0.99.9) are drawn exactly -- each pixel's cover from its distance to the middle
   -- on the CPU (`circleMaskInto`) and by the GPU's shader (`ModeDisc` in main.frag) from the same
   numbers (the radius in sixteenths of a device pixel, the hole's a 255th of it: `circleOf`): a
   change to one is a change to the other, the goldens made again (`RETRO_GOLDEN_WRITE=1`) and the
   GPU's checked against them. `faded` is a mask whose cut keeps `uKeep` of what was drawn
-  (cut.frag; the CPU's `ckMaskCut` the same).
+  (cut.frag; the CPU's `ckMaskCut` the same). A squircle's mask (0.99.10) gives the shader its
+  radius below 0 (`maskCutDraw`), the CPU `cornerCover(..., squircle)`: the same curve as the
+  glass material's and `backdropBlur(squircle)`.
+- The GPU's upload budget (`gpuUploadBudget`, 0.99.7 on): a picture held back is owed the next
+  frame's room first (`owePictures`), a shape is never held two frames running nor where one was
+  made the frame before (`heldThere`) -- tests/test_gpubudget.nim holds each. Vulkan's per-frame
+  buffer (`ringAlloc`) starts small and doubles as a frame fills it: nothing big held at rest.
 - Input methods: `TextEditingEvent` (`composing`), `ui.composing`, drawn by
   `editAt`; X11 XIM callbacks, Windows IMM, macOS marked text, GTK 4
   preedit, Android `tools/android/RetroInput.java`.

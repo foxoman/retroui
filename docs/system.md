@@ -682,6 +682,14 @@ before `setFloatingWindow` makes the window one it blurs behind, within its rect
 `corner` (`floatingBlurred()` says whether it does now: the user or a battery saver may have
 turned window blurs off).
 
+Where the system blurs nothing (0.99.10): the home screen's wallpaper, blurred, drawn under the
+pane where the window is -- `retroui/wallpaper`'s `wallpaperPicture(blur = 30)` once (Android;
+the storage permission asked to Android 12; Android 13 and on give it to few apps: nil),
+`floatingPlace()` (the window's top left on the screen, the screen's size, its pixels), the
+picture drawn as big as the screen from `-x`, `-y` inside `beginMask(r, c, sq)` with
+`(c, sq) = glassCorner(r)`, and `glassMaterial(r, show = gsTint)` over it -- the module's
+example draws it whole.
+
 A clear floating window is drawn by the GPU where there is one -- started again on the
 floating window's own surface when its picture moves there --, by the CPU otherwise, in one pass
 with its real alpha; either way only what changed, and only the part the window shows

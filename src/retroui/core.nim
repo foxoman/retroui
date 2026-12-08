@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.9"
+const RetroVersion* = "0.99.10"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5821,6 +5821,8 @@ endFrameHooks.add proc () =
 var
   statT0: MonoTime
   statAvg: float                  # ms, smoothed
+  statWork: float                 # (0.99.10: ... without the wait on the screen: `frameWork`)
+  vblankWaited: float             # (... the screen's refresh waited for after it, ms)
   shownAt: MonoTime               # (0.99.9: the last frame shown, when)
   shownGaps: array[120, float32]  # (... the times between frames shown one after another, ms)
   shownGapN: int
@@ -5865,6 +5867,9 @@ proc noteFrame(presented: bool) =
   profFrameEnd()
   let ms = float((getMonoTime() - statT0).inMicroseconds) / 1000
   statAvg = if statAvg == 0: ms else: statAvg * 0.9 + ms * 0.1
+  let work = max(0.0, ms - (if presented: screenWaitMs() + vblankWaited else: 0.0))
+  vblankWaited = 0
+  statWork = if statWork == 0: work else: statWork * 0.9 + work * 0.1
   if presented:
     inc shownCount
     if firstShownMs < 0: firstShownMs = int((getMonoTime() - statStart).inMilliseconds)
@@ -5907,8 +5912,17 @@ proc noteFrame(presented: bool) =
     statAt = now
 
 proc frameTime*(): float = statAvg
-  ## How long the app's frames take to build and draw, in milliseconds
-  ## (smoothed); RETRO_STATS=1 prints it every 2 seconds.
+  ## How long the app's frames take from their start to the screen, in milliseconds (smoothed);
+  ## RETRO_STATS=1 prints it every 2 seconds. It holds the wait on the screen: with the GPU
+  ## (0.99.3 on) the swap waits for the screen's refresh, so a frame that moves reads near a
+  ## refresh's time -- 16 ms at 60 Hz -- however little it did. The frame's own cost: `frameWork`.
+
+proc frameWork*(): float = statWork
+  ## (0.99.10) How long the app's frames take to build and draw, in milliseconds (smoothed): the
+  ## app's code, the kit's layout and drawing (the CPU's time on the GPU's commands), without the
+  ## wait on the screen (`screenWaitMs`) -- what `frameTime` read before the GPU drew. Against a
+  ## frame's time at the screen's rate: `frameWork() * screenRefreshHz() / 1000` of it used. By
+  ## its parts, the slowest frames with their spans: `startFrameReport`, `frameReportText`.
 
 type FrameVerdict* = enum
   ## (0.99.9) How the frames shown one after another kept up with the screen lately.
@@ -7490,7 +7504,9 @@ proc endFrame*() =
     # waited for, so frames come in step with it, 0.97; where the system can: Windows)
     if ui.wakeAt > 0 and ui.wakeAt - ui.now <= 34 and windowRelays.waitVblank != nil and
        not drawnWithGpu():
+      let v0 = getMonoTime()
       discard windowRelays.waitVblank()
+      vblankWaited = float((getMonoTime() - v0).inMicroseconds) / 1000
   ui.force = false
   noteFrame(true)
 

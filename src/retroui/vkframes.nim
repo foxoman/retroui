@@ -281,7 +281,9 @@ const
   UsageUniform = 0x10'u32
   UsageIndex = 0x40'u32
   UsageVertex = 0x80'u32
-  RingBytes = 4 shl 20
+  RingBytes = 512 shl 10                 # (0.99.10: a slot's ring to start with -- 4 MB a slot
+                                         # before, 8 MB an app held at rest on a phone's GPU --,
+  RingMost = 16 shl 20                   # twice as big each time a frame fills it, up to this)
 
 var
   gf: GlFns
@@ -318,6 +320,20 @@ var
   gGlError = ""
   gWinKind = ""
   gWinA, gWinB: pointer                  ## (the window the surface is of)
+  gSwapClear = false                     ## (0.99.10: the swapchain made see-through)
+  gSeeThrough = false                    ## (0.99.10: the frame see-through where the app draws
+                                         ## nothing -- a clear floating window --, `vdBeginFrame`'s:
+                                         ## its swapchain composited with its alpha, pre-multiplied
+                                         ## as the kit draws it, not opaque -- a black box round a
+                                         ## widget where the surface offered OPAQUE too)
+
+proc compositeFor(supported: uint32; clear: bool): uint32 =
+  ## (the swapchain's compositeAlpha: OPAQUE for a window whole; for a see-through one
+  ## PRE_MULTIPLIED, POST_MULTIPLIED, then INHERIT -- the system's own; else what there is)
+  let order = if clear: [2'u32, 4, 8, 1] else: [1'u32, 2, 4, 8]
+  for bit in order:
+    if (supported and bit) != 0: return bit
+  supported and (not (supported - 1))
 
 proc glFail(why: string): bool =
   gGlError = why
@@ -339,9 +355,19 @@ proc ringAlloc(bytes, align: int): tuple[buf: VkObj; off: int; p: ptr UncheckedA
   if s.ring.buf != 0 and off + bytes <= s.ring.cap:
     s.used = off + bytes
     return (s.ring.buf, off, cast[ptr UncheckedArray[byte]](cast[uint](s.ring.data) + uint(off)))
-  var b = ringBuf(max(bytes, RingBytes))
+  if bytes > RingMost or s.ring.cap >= RingMost:
+    # (more than a ring holds: a buffer of its own for this frame)
+    var b = ringBuf(max(bytes, RingBytes))
+    if b.buf == 0: return (0'u64, 0, nil)
+    s.extra.add b
+    return (b.buf, 0, cast[ptr UncheckedArray[byte]](b.data))
+  # (0.99.10: the ring full -- a frame asking more than it held --: one twice as big from here on,
+  # the full one kept until the GPU is done with this frame)
+  var b = ringBuf(min(RingMost, max(bytes, s.ring.cap * 2)))
   if b.buf == 0: return (0'u64, 0, nil)
-  s.extra.add b
+  if s.ring.buf != 0: s.extra.add s.ring
+  s.ring = b
+  s.used = bytes
   (b.buf, 0, cast[ptr UncheckedArray[byte]](b.data))
 
 proc layoutStage(layout: int32; src: bool): tuple[access, stage: uint32] =
@@ -669,8 +695,8 @@ proc makeGlSwapchain(): bool =
   let h = if caps.currentH == 0xFFFFFFFF'u32: uint32(max(1, gH)) else: caps.currentH
   var count = max(2'u32, caps.minImageCount)
   if caps.maxImageCount > 0: count = min(count, caps.maxImageCount)
-  let alpha = if (caps.supportedCompositeAlpha and 1) != 0: 1'u32
-              else: caps.supportedCompositeAlpha and (not (caps.supportedCompositeAlpha - 1))
+  let clear = gSeeThrough
+  let alpha = compositeFor(caps.supportedCompositeAlpha, clear)
   discard gf.deviceWaitIdle(vk.dev)
   let old = gSwap
   var info = VkSwapchainCreateInfo(sType: 1000001000, surface: gSurface, minImageCount: count,
@@ -693,6 +719,7 @@ proc makeGlSwapchain(): bool =
     gSwapDrawn.add sem
   gSwapFmt = fmts[pick].format
   gSwapStale = false
+  gSwapClear = clear
   ownImage(int(w), int(h))
 
 proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
@@ -792,7 +819,8 @@ proc vgSwap(): bool =
   withLock vkLock:
     pr = gf.present(vk.queue, addr pinfo)
   gSlot = (gSlot + 1) mod gSlots.len
-  if pr == ErrorOutOfDate or pr == Suboptimal or r == Suboptimal:
+  if pr == ErrorOutOfDate or pr == Suboptimal or r == Suboptimal or gSwapClear != gSeeThrough:
+    # (0.99.10: also the window made see-through, or whole again: composited so from the next)
     gSwapStale = true
     discard makeGlSwapchain()
   true

@@ -72,6 +72,8 @@ NOT_CONTROLS = {
         "scrollbarAt", "scrollBarFor", "vscroll", "hscroll",
         # (0.99.9) a place of the app's own that scrolls: a part of a control of its own, not one
         "scrollArea",
+        # (0.99.10) the glass material's corners, for a picture in its shape: a number, not a control
+        "glassCorner",
         # begin/end halves of templates the guide shows (group, tabs,
         # scrollPanel, panel, menubar, menu, submenu, contextMenu, popupMenu,
         # toolbar, statusRow, dialog)

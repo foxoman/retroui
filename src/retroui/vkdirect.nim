@@ -418,6 +418,7 @@ proc vdBeginFrame(w, h: int; seeThrough: bool): bool {.nimcall.} =
   vdTargetFrame = true
   vdClip = Rect()
   vdSeeThrough = seeThrough
+  gSeeThrough = seeThrough             # (the swapchain's alpha: `vgSwap` makes it again as it changes)
   true
 
 proc vdKind(kind: TexKind): (int32, int, VkComponents) =

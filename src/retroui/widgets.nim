@@ -1520,6 +1520,8 @@ type
     gsClear,         ## a quarter to a third of it, hardly blurred
     gsFrosted,       ## about half, blurred
     gsSolid          ## none: the body alone (also with `glassSolid`)
+    gsTint           ## as clear, over what is under it as it is: nothing blurred, never the cheap
+                     ## form -- a picture the app blurred itself under the pane (0.99.10)
 
   GlassRecipe* = object
     ## The glass material's numbers (`glassMaterial`): one for dark pages (`glassRecipeDark`),
@@ -1535,7 +1537,7 @@ type
                           ## (`glassMaterial`'s `radius` below 0)
     squircle*: bool       ## the corners a squircle's continuous curve, not a circle's arc: as
                           ## round, drawn over a longer stretch of the sides
-    clearShows*: float    ## how much of what is behind shows through `gsClear` (0 .. 1)
+    clearShows*: float    ## how much of what is behind shows through `gsClear`, `gsTint` (0 .. 1)
     frostedShows*: float  ## ... through `gsFrosted`
     blur*: int            ## how far `gsFrosted` blurs it, design pixels
     shadow*: int          ## the soft shadow under it, pixels deep (0: none)
@@ -1773,6 +1775,20 @@ onMemoryPressure(proc (level: MemoryPressure) =
   # (memory short, or the app sent to the background: the panes made again when next drawn)
   materialPics.clear())
 
+proc glassCorner*(r: Rect; radius = -1.0): tuple[corner: float; squircle: bool] =
+  ## The corners of a pane of the glass material in `r` (`glassMaterial`, its `radius`): how far
+  ## along the sides they reach and whether a squircle's -- for a picture drawn in its shape,
+  ## `let (c, sq) = glassCorner(r); drawBitmap(r, wallpaper, c, sq)`, or `beginMask(r, c, sq)`
+  ## (0.99.10).
+  let g = glassRecipe()
+  let half = float(min(r.w, r.h)) / 2
+  let rad = clamp(if radius < 0: dpf(g.radius) else: radius, 0.0, half)
+  # (a squircle as round as a circle of `rad` is 1.84 times as long: as far in at 45 degrees;
+  # a pill stays a pill)
+  let squircle = g.squircle and rad < half - 0.5
+  result = (rad, squircle)
+  if squircle: result.corner = min(rad * 1.84, half)
+
 proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1) =
   ## A pane of the glass material in `r`: a card, a panel, a sheet, a bar, a control's face --
   ## a dark frosted card that is mostly itself (`glassRecipe`: one flat body, a band of light
@@ -1790,21 +1806,22 @@ proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; 
   ## window) with nothing of the app's own under the pane, `gsClear` and `gsFrosted` are its body
   ## that see-through (`clearShows`, `frostedShows`) over the other apps: they show through it
   ## tinted, not blurred -- the kit can't read their pixels; `gsSolid` is the body whole (0.87).
+  ## `gsTint` (0.99.10): what the app drew under it -- a wallpaper it blurred itself -- seen
+  ## through it as it is, as clear; nothing blurred again.
   if r.w <= 0 or r.h <= 0: return
   let g = glassRecipe()
-  let half = float(min(r.w, r.h)) / 2
-  let rad = clamp(if radius < 0: dpf(g.radius) else: radius, 0.0, half)
-  # (a squircle as round as a circle of `rad` is 1.84 times as long: as far in at 45 degrees;
-  # a pill stays a pill)
-  let squircle = g.squircle and rad < half - 0.5
-  let reach = if squircle: min(rad * 1.84, half) else: rad
+  let (reach, squircle) = glassCorner(r, radius)
+  let rad = clamp(if radius < 0: dpf(g.radius) else: radius, 0.0, float(min(r.w, r.h)) / 2)
   let depth = if lift >= 0: lift else: g.shadow
   let solid = show == gsSolid or glassSolid
   var flat: Color
-  let flatBehind = not solid and flatUnder(r, flat, materialUnder)   # (before its own shadow)
+  let flatBehind = not solid and show != gsTint and flatUnder(r, flat, materialUnder)   # (before its own shadow)
   if depth > 0: softShadow(r, rad, depth)
   if not solid:
-    let shows = if show == gsClear: g.clearShows else: g.frostedShows
+    let shows = if show == gsFrosted: g.frostedShows else: g.clearShows
+    if show == gsTint:
+      drawMaterial(r, reach, squircle, accent, clamp(1 - shows, 0.0, 1.0), g)
+      return
     if flatBehind:
       # (0.87: one flat color behind it -- a plain page, nothing in a clear floating window --:
       # its blur would be that color, so the pane is its body over it, made once and only drawn:
