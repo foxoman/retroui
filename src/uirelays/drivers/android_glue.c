@@ -118,7 +118,7 @@ static struct {
   int kbKind, kbEnter;     /* the keyboard a field wants (uirelays_keyboard_kind) */
   /* UiRelaysActivity's services */
   jmethodID barsMethod, minimizeMethod, hasStorageMethod, askStorageMethod,
-            openFileMethod, decodeImageMethod, callMethod, pointerMethod;
+            openFileMethod, decodeImageMethod, callMethod, pointerMethod, objectMethod;
   uint32_t barTop, barBottom;
   int barsKnown;
   jobject clipMgr, bitmapConfig;
@@ -684,6 +684,7 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { &g.decodeImageMethod, "decodeImage", "(Ljava/lang/String;II)[I" },
     { &g.callMethod, "uirelaysCall", "(Ljava/lang/String;Ljava/lang/String;)[B" },
     { &g.pointerMethod, "pointer", "(I)V" },
+    { &g.objectMethod, "uirelaysObject", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" },
   };
   for (size_t i = 0; i < sizeof ms / sizeof ms[0]; i++) {
     *ms[i].m = (*env)->GetMethodID(env, cls, ms[i].name, ms[i].sig);
@@ -941,6 +942,32 @@ char *uirelays_call(const char *name, int nn, const char *arg, int na, int *len)
       *len = n;
     }
   }
+  jniFailed(env);
+  (*env)->PopLocalFrame(env, NULL);
+  return out;
+}
+
+/* A call into the activity's uirelaysObject that gives a HardwareBuffer (a video's picture as
+ * its decoder left it, for the GPU to read in place): the system's AHardwareBuffer, borrowed --
+ * valid while the Java side keeps the HardwareBuffer --, NULL when none (no such call, Android
+ * before 8). Any thread. */
+void *uirelays_hardware_buffer(const char *name, int nn, const char *arg, int na) {
+  static void *(*fromJava)(JNIEnv *, jobject);
+  static int looked;
+  if (!looked) {
+    looked = 1;
+    void *lib = dlopen("libandroid.so", RTLD_NOW);
+    if (lib) fromJava = (void *(*)(JNIEnv *, jobject))dlsym(lib, "AHardwareBuffer_fromHardwareBuffer");
+  }
+  JNIEnv *env = threadEnv();
+  ANativeActivity *act = env && fromJava && g.objectMethod ? liveActivity(1) : NULL;
+  if (!act) return NULL;
+  void *out = NULL;
+  (*env)->PushLocalFrame(env, 4);
+  jstring jn = newString(env, name, nn);
+  jstring ja = newString(env, arg, na);
+  jobject o = (*env)->CallObjectMethod(env, act->clazz, g.objectMethod, jn, ja);
+  if (!jniFailed(env) && o) out = fromJava(env, o);
   jniFailed(env);
   (*env)->PopLocalFrame(env, NULL);
   return out;

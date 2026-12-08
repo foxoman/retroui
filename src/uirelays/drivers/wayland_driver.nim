@@ -23,6 +23,8 @@
 ## - `xdg_activation_v1`: a window started from a launcher comes to the
 ##   front, and an app's window when it is asked to (`activateApp`: another
 ##   copy started hands its token over).
+## - `ext_background_effect_manager_v1`, else KWin's `org_kde_kwin_blur_manager`
+##   (0.99.12): what is behind a clear window blurred (`setBlurBehind`).
 ## - Text in the system's fonts through fontconfig and FreeType (`ftfonts`);
 ##   screen readers through AT-SPI, as on X11.
 ## - More windows than the program's own (`windowsRelays`), each a
@@ -43,7 +45,7 @@ type
     okOutput, okDataManager, okDataDevice, okDataSource, okDataOffer,
     okDecoManager, okDeco, okFracManager, okFrac, okViewporter, okViewport,
     okShapeManager, okShapeDevice, okTextInputManager, okTextInput, okActivation,
-    okActivationToken, okCursorSurface
+    okActivationToken, okCursorSurface, okBlurManager, okBlur, okEffectManager, okEffect, okRegion
 
   Obj = object
     kind: ObjKind
@@ -171,6 +173,9 @@ var
   tiCaret = Rect()
 
   activationToken = ""
+
+  # the blur behind the window (0.99.12): the standard protocol's, else KWin's
+  effectManagerId, effectCaps, effectId, blurManagerId, blurId: uint32
 
 # ---- time ----
 
@@ -460,6 +465,8 @@ proc ensureConn(): bool =
     of "wp_cursor_shape_manager_v1": shapeManagerId = bindGlobal(g, okShapeManager, 1)
     of "zwp_text_input_manager_v3": textInputManagerId = bindGlobal(g, okTextInputManager, 1)
     of "xdg_activation_v1": activationId = bindGlobal(g, okActivation, 1)
+    of "ext_background_effect_manager_v1": effectManagerId = bindGlobal(g, okEffectManager, 1)
+    of "org_kde_kwin_blur_manager": blurManagerId = bindGlobal(g, okBlurManager, 1)
     else: discard
   if compositorId == 0 or shmId == 0 or wmBaseId == 0:
     conn.close()
@@ -1280,6 +1287,8 @@ proc dispatchOne(m: var WlMsg) =
       let token = m.str
       if wins.len > 0: conn.send(activationId, 2, ws(token), wu(wins[0].surface))
       conn.send(m.obj, 4)                                     # destroy
+  of okEffectManager:
+    if m.op == 0: effectCaps = m.u32                          # capabilities (1: blur)
   else:
     # (an event with a descriptor for something unknown: let it go)
     discard
@@ -1436,6 +1445,40 @@ proc wlBlitRGBA(px: ptr UncheckedArray[uint32]; w, h: int; dst: Rect; f: RGBAFor
 proc wlSetTransparent(on: bool): bool =
   ## (the windows' next buffers with alpha, or without: the ones now let go of)
   frameFormat = if on: 0'u32 else: 1'u32
+  true
+
+proc wlSetBlurBehind(on: bool): bool =
+  ## (0.99.12: what is behind the window's clear pixels blurred by the compositor -- the standard
+  ## ext_background_effect_v1 where it blurs (KWin, Mutter, niri: their newer ones), else KWin's own
+  ## org_kde_kwin_blur --, all of the window; false where neither is)
+  let w = if wins.len > 0: wins[0] else: nil
+  if w == nil or conn == nil or conn.failed or w.surface == 0: return false
+  if effectManagerId != 0 and (effectCaps and 1) != 0:
+    if effectId == 0:
+      effectId = newObj(okEffect)
+      conn.send(effectManagerId, 1, wu(effectId), wu(w.surface))   # get_background_effect
+    var region = 0'u32
+    if on:
+      region = newObj(okRegion)
+      conn.send(compositorId, 1, wu(region))                  # wl_compositor.create_region
+      conn.send(region, 1, wi(0), wi(0), wi(1 shl 20), wi(1 shl 20))   # add: all of it, any size
+    conn.send(effectId, 1, wu(region))                        # set_blur_region (none: no blur)
+    if region != 0: conn.send(region, 0)                      # wl_region.destroy
+  elif blurManagerId != 0:
+    if on:
+      if blurId == 0:
+        blurId = newObj(okBlur)
+        conn.send(blurManagerId, 0, wu(blurId), wu(w.surface))   # create
+      conn.send(blurId, 1, wu(0))                             # set_region (none: all of it)
+      conn.send(blurId, 0)                                    # commit
+    else:
+      conn.send(blurManagerId, 1, wu(w.surface))              # unset
+      if blurId != 0:
+        conn.send(blurId, 2)                                  # release
+        blurId = 0
+  else: return false
+  conn.send(w.surface, 6)                                     # commit (the effect is the surface's state)
+  discard conn.flush()
   true
 
 proc wlDrawRGBA(px: ptr UncheckedArray[uint32]; w, h: int; dst: Rect; f: RGBAFormat): bool =
@@ -1736,7 +1779,7 @@ proc initWaylandDriver*() =
     createWindow: wlCreateWindow, getWindowLayout: wlGetWindowLayout,
     refresh: wlRefresh, waitVblank: wlWaitVblank, saveState: wlSaveState, restoreState: wlRestoreState,
     setClipRect: wlSetClipRect, setCursor: wlSetCursor, pointerHeight: wlPointerHeight,
-    setWindowTitle: wlSetWindowTitle, setTransparent: wlSetTransparent)
+    setWindowTitle: wlSetWindowTitle, setTransparent: wlSetTransparent, setBlurBehind: wlSetBlurBehind)
   fontRelays = ftFontRelays()
   drawRelays = DrawRelays(fillRect: wlFillRect, drawLine: wlDrawLine, drawPoint: wlDrawPoint,
                           blitRGBA: wlBlitRGBA, drawRGBA: wlDrawRGBA)

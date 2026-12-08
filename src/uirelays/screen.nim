@@ -118,6 +118,10 @@ type
     setAbove*: proc (on: bool): bool {.nimcall.}
       ## The window kept above the other apps' windows (`on`), or among them
       ## again. `false` where the system does not let a window ask. Optional.
+    setBlurBehind*: proc (on: bool): bool {.nimcall.}
+      ## (0.99.12) What is behind the window's clear pixels blurred by the
+      ## system (`on`), or not -- Wayland's ext-background-effect-v1, KWin's
+      ## blur. `false` where the system has none. Optional.
     nativeWindow*: proc (): tuple[kind: string; a, b: pointer] {.nimcall.}
       ## What the window is to its system, for a GPU's API that shows frames on it (Vulkan):
       ## "x11" (its Display, its Window), "win32" (its HINSTANCE, its HWND), "cocoa" (its NSView),
