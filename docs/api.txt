@@ -2222,6 +2222,7 @@ module retroui/frameprof
   proc profEnd(name: string; start: MonoTime)
   proc profFrameBegin()
   proc profFrameEnd()
+  proc profScreen(waitMs: float; refreshHz: int)
   proc profWaitBegin()
   proc profWaitEnd()
   proc setReportFact(name: string; fact: string)
@@ -2232,9 +2233,9 @@ module retroui/frameprof
   proc summary(frames: openArray[FrameProfile]): tuple[spans: seq[SpanSummary], counters: seq[CountSummary]]
   template profiled(name: string; body: untyped)
   type CountSummary
-  type FrameCount fields: frames totalMs maxMs over16 over33 over50
+  type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz
   type FrameDoing enum: fdRest fdFinger fdGlide
-  type FrameProfile fields: number ms spans counters page state waitedMs
+  type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz
   type PageReport fields: page counts slowest
   type ProfSpan fields: name at dur depth thread
   type SpanSummary
@@ -2404,6 +2405,7 @@ module retroui/gfx
   proc drawGpuImage(key: uint64; dev: Rect; ver: int; smooth = false; alpha = 255)
   proc drawMark(): DrawMark
   proc drawRestore(m: DrawMark)
+  proc drawingMemory(): seq[tuple[what: string, bytes: int64]]
   proc drawnWithGpu(): bool
   proc dropDrawingCaches()
   proc endFade()
@@ -3894,6 +3896,7 @@ module retroui/memwatch
   proc deviceMemory(): int64
   proc freeMemory(): int64
   proc heapHeld(): int64
+  proc memoryFacts(): seq[(string, string)]
   proc memoryNumbers(): MemoryNumbers
   proc memoryPressure(): MemoryPressure
   proc memoryReport(prefix = true): string
@@ -4622,6 +4625,12 @@ module retroui/oauth
   type OAuthProvider fields: name authUrl tokenUrl clientId clientSecret scopes authParams redirectHost scopeOnRefresh
   type OAuthState enum: osWaiting osDone osFailed osCancelled
   type OAuthTokens fields: accessToken refreshToken idToken scope expiresAt
+
+module retroui/offframe
+  proc offFrame(work: sink OffWork)
+  proc offFramePending(): int
+  proc offFrameWait(timeoutMs = 3000): bool
+  type OffWork
 
 module retroui/omemo
   const Fallback
@@ -8251,6 +8260,7 @@ module retroui/typeset
   proc faceBytes(id: FaceId): string
   proc fauxStyle(id: FaceId): tuple[bold, italic: bool]
   proc fontData(id: FaceId): lent string
+  proc fontMemory(): int64
   proc fontName(id: FaceId): string
   proc hasGlyphs(s: string; base = fSans): bool
   proc hasUserFont(): bool

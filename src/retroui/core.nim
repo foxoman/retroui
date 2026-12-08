@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.13"
+const RetroVersion* = "0.99.14"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5250,6 +5250,12 @@ proc runWhenStill*(work: proc () {.closure.}) =
   ## .. code-block:: nim
   ##   onPlaylist = proc (text: string) =
   ##     runWhenStill(proc () = channels = parsePlaylist(text))
+  ##
+  ## `work` runs after the frame that gave it ended: what it uses of that frame is its own copy --
+  ## the `app` block's `let`s and `var`s too (0.99.14: before it, at a module's top level they were
+  ## the module's and were gone by then -- a SIGSEGV in the closure). A loop at a module's top
+  ## level is still the module's: its variable is one, the last value read by all (give each its
+  ## own through a proc: `proc ask(i: int) = runWhenStill(proc () = use(i))`).
   stillWork.add work
   ui.redraw = true                  # (a frame: its end puts the poller in -- `pollersNow`)
 
@@ -5865,10 +5871,14 @@ proc framesShown*(): int = shownCount
 
 var appSpan: MonoTime                ## (the frame's span of the app's own code: the profiler)
 
+proc screenRefreshHz*(): int
+
 proc noteFrame(presented: bool) =
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
     profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide else: fdRest
+    # (0.99.14: its wait for the screen, apart from its own work; late by the screen's own rate)
+    profScreen(if presented: screenWaitMs() + vblankWaited else: 0.0, screenRefreshHz())
   profFrameEnd()
   let ms = float((getMonoTime() - statT0).inMicroseconds) / 1000
   statAvg = if statAvg == 0: ms else: statAvg * 0.9 + ms * 0.1

@@ -1335,6 +1335,17 @@ app "Game", 960, 540:
   `pictureFetchTimeoutSec`, `gpuUploadBudget`. A switch from the code: `import retroui/switches`
   (`setDriver("wayland")`, `setVulkanMailbox()`, ...). `retroapk --variant:NAME` for a second build
   of one app. Vulkan now draws on the Wayland driver and the screen driver too.
+- 0.99.14: a closure made in the `app` block keeps the block's `let`s and `var`s it uses (the
+  block is each frame's own proc at a module's top level) -- but a loop at a module's top level
+  shares one variable: make the closures in a proc (`proc ask(i: int) = runWhenStill(proc () =
+  use(i))`). A call into the system that may wait -- the app's own `javaCall`s, a process --
+  goes in `offFrame(proc () = ...)` (`retroui/offframe`; the kit's notifications, `keepScreenOn`,
+  `notifyAt` already go there on Android): in order, never in the frame. The report's frames have
+  `workMs` (their own work) beside `ms` (with the wait for the screen), late counted by the
+  screen's refresh (`late`, `lateTwice`); `memoryFacts()` (`retroui/memwatch`) says where the
+  memory is -- the GPU's driver, the dex, the kit's fonts and atlases -- for the same report.
+  Dots that change each frame: `discs` of dots apart (each its shader's, nothing sent), not a
+  `polygon` per dot; a shape fading keeps its mask on the GPU.
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
   pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
   (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,

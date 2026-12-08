@@ -8,7 +8,10 @@ import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 when not defined(ios):
   import std/tables
   import uirelays/target   # (androidApp: an APK, not a program in Termux)
-  when androidApp: from uirelays/services import systemCall
+  when androidApp:
+    from uirelays/services import systemCall
+    import std/atomics
+    import offframe   # (0.99.14: the Java calls posted off the drawing thread)
 when not defined(windows) and not defined(ios) and not defined(macosx):
   when not androidApp: import std/[osproc, hashes]   # (the dock's count: gdbus)
 import native, bgcheck
@@ -689,6 +692,8 @@ proc androidAllowed(nm: JObject): bool =
   javaCall(nm, "areNotificationsEnabled") != "false"
 
 var aQuiet = false   # (the quiet channel made: progress, silent)
+when androidApp:
+  var aRefused: Atomic[bool]   # (0.99.14: the last notification posted off the frame was refused)
 
 proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArray[string] = [];
                    progress = -1.0; ongoing = false; silent = false; inPlace = false): bool =
@@ -908,7 +913,9 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## for it) the app opened for it --
   ## `notificationActions` says (the notification needs a `tag`; elsewhere
   ## they are left out). False when the system has none here (the app then
-  ## shows a `toast`); it never waits for the system.
+  ## shows a `toast`); it never waits for the system -- on Android (0.99.14) posted on the kit's
+  ## thread for such calls too (`retroui/offframe`), the answer then the last post's: false once
+  ## the user refused.
   ##
   ## 0.99: `progress` (0.0 .. 1.0; -1 none) a bar of how far something is -- a download --,
   ## updated by calling again with the same `tag`, silently; `ongoing`: it stays until the app
@@ -935,8 +942,16 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
       if actions.len > 0 and tag.len > 0 and not unUsable() and helperNotify(t, b, tag, actions): return true
     when androidApp:
       if javaAvailable():
-        try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent, inPlace)
-        except CatchableError: return false
+        # (0.99.14: a dozen Java calls, 10-46 ms on a phone -- posted on the kit's thread for such
+        # calls, in order with the others; the answer is the last one's: false once refused)
+        let badge = badgeNow
+        let acts = @actions
+        offFrame(proc () {.gcsafe.} =
+          {.cast(gcsafe).}:
+            let ok = try: androidNotify(t, b, icon, tag, badge, acts, progress, ongoing, silent, inPlace)
+                     except CatchableError: false
+            aRefused.store(not ok))
+        return not aRefused.load
     when defined(windows):
       # (0.99.11: buttons -- a toast of Windows' runtime, what is pressed heard while the app runs)
       # (and in a program started for a background check: a toast stays when it ends, a balloon not)
@@ -993,7 +1008,9 @@ proc clearNotification*(tag = "") =
   else:
     when androidApp:
       if javaAvailable():
-        androidClear(tag)
+        offFrame(proc () {.gcsafe.} =         # (0.99.14: after what was posted before it)
+          {.cast(gcsafe).}:
+            try: androidClear(tag) except CatchableError: discard)
         return
     when defined(windows) or defined(macosx):
       if tag.len > 0: discard progressOutside(tag, -1)
@@ -1017,8 +1034,9 @@ proc setBadge*(count: int) =
     except CatchableError: discard
   elif androidApp:
     if javaAvailable():
-      try: androidBadge(c)
-      except CatchableError: discard
+      offFrame(proc () {.gcsafe.} =           # (0.99.14: off the drawing thread)
+        {.cast(gcsafe).}:
+          try: androidBadge(c) except CatchableError: discard)
   elif defined(ios):
     try:
       let app = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
@@ -1033,7 +1051,9 @@ proc badgeCount*(): int = badgeNow
 proc notifyWait*(timeoutMs = 3000): bool =
   ## Waits (at most `timeoutMs`) until the notifications asked for are
   ## handed to the system -- before the app quits, in tests. True when
-  ## nothing is left.
+  ## nothing is left (Android, 0.99.14: the calls posted off the frame too).
+  when androidApp:
+    if not offFrameWait(timeoutMs): return false
   if not started: return true
   let t0 = epochTime()
   while true:

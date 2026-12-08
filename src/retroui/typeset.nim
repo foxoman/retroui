@@ -360,6 +360,15 @@ proc userFontBytes*(): int64 =
   ## soak's count takes it off, `memwatch`; 0.95).
   for id in fUser .. fUserBoldItalic: result += int64(given[id].len)
 
+proc fontMemory*(): int64 =
+  ## (0.99.14, `memwatch.memoryFacts`) The bytes of the fonts the kit holds: the built-in faces
+  ## unpacked as they were first drawn, the fonts from files (`userFontBytes`) and the copies of
+  ## them in use.
+  {.cast(gcsafe).}:
+    withLock unpackLock:
+      for f in fontFiles: result += int64(f.len)
+  result += userFontBytes()
+
 proc setUserFontVariable*(data: string; regular, bold, italic, boldItalic: seq[(string, float)]) =
   ## A variable font from a file as the faces `fUser` .. `fUserBoldItalic`: one file, each
   ## style the font at its axis values (`regular` @[("wght", 400.0)], `bold` @[("wght",

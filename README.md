@@ -1067,6 +1067,14 @@ app "Notes", 420, 300:
   in); iOS's picture in picture and drag and drop with other apps; a
   Windows toast's buttons with the app closed; notification buttons for a
   bare program on macOS; the blur behind a clear window on Wayland.
+- **Around the frame** (0.99.14, from a clock app's speed log on a tablet):
+  calls into Android off the frame (`retroui/offframe`: notifications,
+  `keepScreenOn`, `notifyAt` -- 10-46 ms each before), `notifyAt` written
+  once a frame; dots under a small blur send the GPU nothing (`discs` apart
+  are their shader's, a fading shape keeps its mask, a blur's textures kept);
+  the frame report by each frame's own work, late by the screen's refresh;
+  `memoryFacts()` (the GPU's driver, the dex, the kit's fonts and atlases);
+  the `app` block's names safe to capture in a closure.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

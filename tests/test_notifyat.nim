@@ -11,7 +11,7 @@ putEnv("XDG_DATA_HOME", home)
 putEnv("APPDATA", home)
 putEnv("HOME", home)
 
-import retroui, retroui/notifyat
+import retroui, retroui/[notifyat, offframe]
 import harness
 
 var passed = 0
@@ -36,10 +36,12 @@ check notifyAtTags() == @["later"], "its time came: posted, gone"
 notifyAt(now - 1.seconds, "Stretch", "", tag = "daily", repeatDays = {dMon .. dSun})
 run(2)
 check "daily" in notifyAtTags(), "one that repeats: set again for its next day"
-var kept = ""
-for k, f in walkDir(home, relative = false):
-  for k2, f2 in walkDir(f):
-    if f2.endsWith("notify-at.txt"): kept = readFile(f2)
+proc keptText(): string =
+  for k, f in walkDir(home, relative = false):
+    for k2, f2 in walkDir(f):
+      if f2.endsWith("notify-at.txt"): return readFile(f2)
+check offFrameWait(), "(0.99.14) written off the frame: done"
+let kept = keptText()
 check "later\t" in kept and "Later still" in kept and "daily\t" in kept, "kept in the app's folder for its next run"
 
 # (a Monday at 06:30 on the clock, to its Wednesday: two days on, at 06:30)
@@ -51,5 +53,21 @@ check wed.weekday == dWed and wed.monthday == 9 and wed.hour == 6 and wed.minute
 cancelNotifyAt("later")
 cancelNotifyAt("daily")
 check notifyAtTags().len == 0, "taken away"
+
+# (0.99.14) many set and taken in one frame: the file written once, at the frame's end -- each
+# wrote it before (Dial: 8 taken, 3 set at a save, 30-50 ms)
+run(1)
+check offFrameWait() and "later" notin keptText(), "the ones taken away gone from the file"
+for i in 0 ..< 8: notifyAt(now + (i + 1).hours, "Alarm " & $i, "", tag = "alarm-" & $i)
+for i in 0 ..< 3: cancelNotifyAt("alarm-" & $i)
+discard offFrameWait()
+check "alarm-" notin keptText(), "not written in the middle of the frame"
+run(1)
+check offFrameWait(), "written at its end, off the frame"
+let after = keptText()
+check "alarm-3\t" in after and "alarm-7\t" in after and "alarm-0\t" notin after and
+      notifyAtTags().len == 5, "all of the frame's changes in it (" & $notifyAtTags() & ")"
+for i in 3 ..< 8: cancelNotifyAt("alarm-" & $i)
+run(1)
 removeDir(home)
 echo "notifyat: ", passed, " ok"

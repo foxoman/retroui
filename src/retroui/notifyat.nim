@@ -24,8 +24,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[times, strutils, os]
-import core, notify, glue
+import std/[times, strutils, os, locks]
+import core, notify, glue, offframe
 import uirelays/services
 when defined(windows): import wintoast
 elif defined(ios) or defined(macosx): import applenote
@@ -36,9 +36,24 @@ retroGlue(android = "android/alarm")
 type Pending = tuple[tag: string; at: int64; days: int; title, body: string; sys: bool]
   ## (`sys`: the system shows it -- its schedule's, the app running or not --, not the app)
 
+const schedOff = not (defined(windows) or defined(macosx) or defined(ios) or defined(android))
+  ## (0.99.14, Linux and the BSDs: the system's schedule is processes -- systemd-run, systemctl --,
+  ## run off the frame (`offFrame`); Windows' toasts and Apple's notification center are objects
+  ## of the drawing thread's, asked there)
+
 var
   pendingAt: seq[Pending]
   loaded = false
+  dirty = false                     # (0.99.14: changed this frame: written once, at its end)
+  setLock: Lock
+  setDone: seq[tuple[tag: string; at: int64; ok: bool]]   # guarded by setLock: what the schedule said
+initLock(setLock)
+
+proc offOrNow(work: sink OffWork) =
+  ## (0.99.14: on the kit's thread for system calls while the app runs; a program without frames
+  ## -- one that ends right after -- waits for it here)
+  if appRunning(): offFrame(work)
+  else: work()
 
 proc daysMask(days: set[WeekDay]): int =
   ## (Monday 1 .. Sunday 64, as the Java has them)
@@ -58,16 +73,35 @@ proc nextDay*(at: int64; mask: int; after = 0'i64): int64 =
 proc storePath(): string = dataDir(getAppFilename().splitFile.name) / "notify-at.txt"
   ## (the program's own folder: two apps keep their own)
 
-proc save() =
+proc writeNow() =
+  ## (what is set, written: on the kit's thread for system calls -- a disk may wait --, the frame's
+  ## changes all at once)
+  dirty = false
   var s = ""
   for p in pendingAt:
     s.add p.tag.replace("\t", " ") & "\t" & $p.at & "\t" & $p.days & "\t" &
           p.title.replace("\t", " ").replace("\n", " ") & "\t" &
           p.body.replace("\t", " ").replace("\n", "\\n") & "\t" & (if p.sys: "1" else: "0") & "\n"
-  try:
-    createDir(storePath().parentDir)
-    writeFile(storePath(), s)
-  except IOError, OSError: discard
+  let path = storePath()
+  offOrNow(proc () {.gcsafe.} =
+    try:
+      createDir(path.parentDir)
+      writeFile(path, s)
+    except IOError, OSError: discard)
+
+proc save() =
+  ## (0.99.14: written once at the frame's end, however many were set or taken in it -- each
+  ## wrote the file before; a program without frames writes now)
+  if appRunning(): dirty = true
+  else: writeNow()
+
+proc flushHook() {.nimcall.} =
+  if dirty: writeNow()
+
+proc endHook() {.nimcall.} =
+  ## (the app ends: what is left written, the schedule's calls done)
+  if dirty: writeNow()
+  discard offFrameWait(5000)
 
 proc load() =
   if loaded: return
@@ -197,6 +231,15 @@ proc due() =
   load()
   let now = getTime().toUnix
   var changed = false
+  when schedOff:
+    # (0.99.14: what the system's schedule said, off the frame: the app shows those it took not)
+    var said: seq[tuple[tag: string; at: int64; ok: bool]]
+    withLock setLock: swap(said, setDone)
+    for s in said:
+      for p in pendingAt.mitems:
+        if p.tag == s.tag and p.at == s.at and p.sys != s.ok:
+          p.sys = s.ok
+          changed = true
   var i = 0
   var soonest = 0'i64
   while i < pendingAt.len:
@@ -228,17 +271,36 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
   ## A notification of `title` and `body` at `at` -- again each week at that hour on
   ## `repeatDays` (`{dMon .. dFri}`, at its hour on the clock as summer time comes and goes).
   ## `tag` names it: another at the same tag takes its place, `cancelNotifyAt` takes it away.
-  ## False when it could not be set (Android: the kit's receiver not in the APK).
+  ## False when it could not be set.
+  ##
+  ## 0.99.14: it never waits for the system. Android's alarm and Linux's schedule (systemd-run,
+  ## systemctl) are set on the kit's thread for such calls (`retroui/offframe`), in the order
+  ## asked; what is kept is written once at the frame's end, however many were set or taken in it.
+  ## (On Android true then means asked: the kit's receiver missing from the APK shows in the log.)
   when defined(android):
-    result = glueCall("org.retro.RetroAlarm", "set", tag, $(at.toUnix * 1000 + at.nanosecond div 1_000_000),
-                      title, body, $daysMask(repeatDays)) == "1"
+    let ms = $(at.toUnix * 1000 + at.nanosecond div 1_000_000)
+    let days = $daysMask(repeatDays)
+    offOrNow(proc () {.gcsafe.} =
+      {.cast(gcsafe).}: discard glueCall("org.retro.RetroAlarm", "set", tag, ms, title, body, days))
+    result = true
   else:
     hook()
     for i in countdown(pendingAt.high, 0):
       if pendingAt[i].tag == tag: pendingAt.delete(i)
     var p: Pending = (tag, at.toUnix, daysMask(repeatDays), title, body, false)
-    if p.at > getTime().toUnix: p.sys = systemSet(p)
-    else: systemUnset(tag)
+    if p.at > getTime().toUnix:
+      when schedOff:
+        if appRunning():
+          let q = p
+          offFrame(proc () {.gcsafe.} =
+            {.cast(gcsafe).}:
+              let ok = systemSet(q)
+              withLock setLock: setDone.add (q.tag, q.at, ok))
+        else: p.sys = systemSet(p)
+      else: p.sys = systemSet(p)
+    else:
+      when schedOff: offOrNow(proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
+      else: systemUnset(tag)
     pendingAt.add p
     save()
     wakeIn(1)
@@ -246,15 +308,17 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
 
 proc cancelNotifyAt*(tag: string) =
   ## The notification set at `tag` taken away -- not to come, and gone from the screen if it
-  ## came.
+  ## came. 0.99.14: off the frame, as `notifyAt`.
   when defined(android):
-    discard glueCall("org.retro.RetroAlarm", "cancel", tag)
+    offOrNow(proc () {.gcsafe.} =
+      {.cast(gcsafe).}: discard glueCall("org.retro.RetroAlarm", "cancel", tag))
   else:
     hook()
     for i in countdown(pendingAt.high, 0):
       if pendingAt[i].tag == tag: pendingAt.delete(i)
     save()
-    systemUnset(tag)
+    when schedOff: offOrNow(proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
+    else: systemUnset(tag)
     clearNotification("notify-at-" & tag)
 
 proc notifyAtTags*(): seq[string] =
@@ -277,3 +341,5 @@ when not defined(android):
   # (looked at each frame -- one set in an earlier run, read with the first: its time may have
   # passed while the app was closed)
   beginFrameHooks.add dueHook
+  endFrameHooks.add flushHook          # (0.99.14: the frame's changes written once)
+stopAppHooks.add endHook               # (... and what is left as the app ends)

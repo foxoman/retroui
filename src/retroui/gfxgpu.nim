@@ -281,6 +281,34 @@ proc inRoundCorners(d: Rect): bool =
             rect(r.x + r.w - k, r.y + r.h - k, k, k)]:
     if intersects(d, q): return true
 
+var fxSpare: seq[tuple[w, h: int; kind: TexKind; t: Tex]]
+  ## (0.99.14: the textures of the blurs' passes let go of, kept for the next of their size -- what
+  ## is under a blur changing each frame made three each frame; a texture made and let go of costs
+  ## a Maleoon's Vulkan milliseconds: frames of 12-22 ms under a small blur on Dial)
+const FxSpareMost = 8
+
+proc fxTexture(w, h: int; kind: TexKind): Tex =
+  ## (a texture for a blur's pass: one kept of that size, else a new one)
+  for i in countdown(fxSpare.high, 0):
+    if fxSpare[i].w == w and fxSpare[i].h == h and fxSpare[i].kind == kind:
+      result = fxSpare[i].t
+      fxSpare.del i
+      return
+  result = be.newTexture(w, h, kind, nil)
+  if profOn and result != Tex(0): profCount("GPU blur textures made", 1)
+
+proc fxGiveBack(t: Tex; w, h: int; kind: TexKind) =
+  ## (kept for the next blur of its size; the oldest let go past a few)
+  if t == Tex(0): return
+  fxSpare.add (w, h, kind, t)
+  if fxSpare.len > FxSpareMost:
+    be.freeTexture(fxSpare[0].t)
+    fxSpare.delete(0)
+
+proc fxSpareFree() =
+  for s in fxSpare: be.freeTexture(s.t)
+  fxSpare.setLen(0)
+
 proc dropGpuState() =
   ## Everything made on the GPU forgotten (a lost context: it is gone).
   inc gpuEpochN
@@ -294,6 +322,7 @@ proc dropGpuState() =
   frameTexs.setLen(0)
   for k in blurKept.mvalues: k.tex = 0
   forgetGpuBlurs()
+  fxSpare.setLen(0)
   gpuMasks.setLen(0)
   lastVerts.setLen(0)
   lastBatches.setLen(0)
@@ -323,6 +352,7 @@ proc freeGpuState() =
   for k in blurKept.mvalues:
     if k.tex != 0: be.freeTexture(Tex(k.tex))
   for t in frameTexs: be.freeTexture(t)
+  fxSpareFree()
   dropGpuState()
 
 proc gpuTrimAtRest() =
@@ -353,6 +383,7 @@ proc gpuTrimAtRest() =
   moveTex = Tex(0)
   moveW = 0
   moveH = 0
+  fxSpareFree()
   be.trim()
   if profOn: profCount("GPU textures let go of at rest", float(gone.len))
 
@@ -374,6 +405,7 @@ proc trimGpuCaches() =
       be.freeTexture(Tex(k.tex))
       k.tex = 0
   forgetGpuBlurs()
+  fxSpareFree()
   for t in frameTexs: be.freeTexture(t)
   frameTexs.setLen(0)
   if keptTex != Tex(0): be.freeTexture(keptTex)
@@ -577,8 +609,8 @@ proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
                        clip, lcd = (col and 0xFFFFFF'u32) or (1'u32 shl 24))
 
 proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
-              lut: ptr array[256, uint8] = nil) =
-  ## A coverage mask at `x`, `y` (device pixels) in `col`.
+              lut: ptr array[256, uint8] = nil; alpha = 255'u8) =
+  ## A coverage mask at `x`, `y` (device pixels) in `col` (`alpha` of it, 0.99.14).
   if m.w <= 0 or m.h <= 0 or m.a.len < m.w * m.h: return
   var data = unsafeAddr m.a[0]
   if lut != nil:
@@ -594,13 +626,13 @@ proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
     if t == Tex(0): return
     tempTextures.add t
     maskNow = t
-    quad(float32(x), float32(y), float32(x + m.w), float32(y + m.h), 0, 0, 1, 1, col, 255,
+    quad(float32(x), float32(y), float32(x + m.w), float32(y + m.h), 0, 0, 1, 1, col, alpha,
          ModeMask, clip)
     # (drawn at once with the texture as the mask atlas, then the atlas again)
     flushDraw()
     maskNow = maskAtlas.tex
     return
-  maskAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), col, 255, clip)
+  maskAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), col, alpha, clip)
 
 proc bitsMask(key: uint64; w, h: int; build: proc (put: proc (x, y: int) {.closure.}) {.closure.}): AtlasEntry =
   ## A mask made from pixels (a bitmap glyph, an icon's shape), in the atlas.
@@ -737,22 +769,31 @@ proc gpuPath(c: Cmd; screen: Rect) =
            c.color and 0xFFFFFF'u32, if al == 0: 255'u8 else: uint8(al), ModeSolid, clip)
       return
   # (the shape's mask is what it covers of `cl` at this scale: one already in
-  # the atlas is drawn as it is, not rasterized again every frame)
+  # the atlas is drawn as it is, not rasterized again every frame. 0.99.14: a shape of one color
+  # keyed by its shape alone, its color and alpha given as it is drawn -- one fading, or changing
+  # color, each frame sends nothing: Dial's dots under a blur sent theirs each frame)
+  let plain = (c.flags and (PathShaded or PathFade)) == 0
   var key = c.h
+  if plain:
+    var g = c
+    g.color = 0
+    key = cmdHash(g)
+    mix(key, c.ch)
   mixRect(key, cl)
   mix(key, uint64(pxScale))
   key = (4'u64 shl 56) xor (key shr 8)
+  let alpha = if plain and al != 0: uint8(al) else: 255'u8
   maskAtlas.map.withValue(key, e):
     maskAtlas.atlasQuad(e[], float32(cl.x - 1), float32(cl.y), float32(e.w), float32(e.h),
-                        c.color and 0xFFFFFF'u32, 255, clip)
+                        c.color and 0xFFFFFF'u32, alpha, clip)
     return
   if not spend(cl.w * cl.h) and not heldThere(cl):
     gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
     if profOn: profCount("GPU uploads held for the next frame", 1)
     return
   madeShapes.add cl
-  let m = pathMask(c, cl)
-  maskQuad(key, unsafeAddr m, cl.x - 1, cl.y, c.color and 0xFFFFFF'u32, clip)
+  let m = pathMask(c, cl, coverOnly = plain)
+  maskQuad(key, unsafeAddr m, cl.x - 1, cl.y, c.color and 0xFFFFFF'u32, clip, alpha = alpha)
 
 proc gpuDots(c: Cmd; clip: Rect) =
   let s = pxScale
@@ -1239,7 +1280,7 @@ proc gpuBarrier(c: Cmd) =
       var k = BlurKept(src: src, used: frameNo)
       if glassMake(c, src, k):
         if glassLens(k, dr, rad, int(c.flags and 0xFF) * s): blurKept[key] = move k
-        elif k.tex != 0: be.freeTexture(Tex(k.tex))
+        elif k.tex != 0: fxGiveBack(Tex(k.tex), k.sw, k.sh, tkTarget)
     if key notin blurKept:
       # (what is under it changed: the frame is drawn whole, up to it -- read back)
       blurRead.setLen(0)
@@ -2306,9 +2347,9 @@ proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
   let sh = max(1, (src.h + f - 1) div f)
   let hs = max(1, (rd - f + (3 * f) div 2) div (3 * f))
   if hs > 64 or src.w > maxTex or src.h > maxTex: return false
-  let texA = be.newTexture(src.w, src.h, tkColor, nil)
-  let texB = be.newTexture(sw, sh, tkTarget, nil)
-  let texC = be.newTexture(sw, sh, tkTarget, nil)
+  let texA = fxTexture(src.w, src.h, tkColor)
+  let texB = fxTexture(sw, sh, tkTarget)
+  let texC = fxTexture(sw, sh, tkTarget)
   let al = float32(ord(transparentFrame))
   if texA != Tex(0) and texB != Tex(0) and texC != Tex(0) and be.copyOut(src, texA):
     result = be.fx(fxDown, texA, texB, Rect(), [float32(src.w), float32(src.h), float32(f), float32(sh), al],
@@ -2317,15 +2358,15 @@ proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
       if not result: break
       result = be.fx(fxBox, texB, texC, Rect(), [float32(sw), float32(sh), 1, 0, float32(hs), al], blCopy) and
                be.fx(fxBox, texC, texB, Rect(), [float32(sw), float32(sh), 0, 1, float32(hs), al], blCopy)
-  for t in [texA, texC]:
-    if t != Tex(0): be.freeTexture(t)
+  fxGiveBack(texA, src.w, src.h, tkColor)
+  fxGiveBack(texC, sw, sh, tkTarget)
   if result:
     k.tex = uint32(texB)
     k.f = f
     k.sw = sw
     k.sh = sh
     k.src = src
-  elif texB != Tex(0): be.freeTexture(texB)
+  else: fxGiveBack(texB, sw, sh, tkTarget)
 
 proc weighedPass(f: FxPass; src: Tex; area: Rect; params: var seq[float32]) =
   ## (frosted glass's or a mask's end's quad drawn over what is there by the weight its shader
@@ -2372,7 +2413,7 @@ proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
   if not be.canPass(fxLens) or k.tex == 0: return false
   let rr = min(rad, min(float32(dr.w), float32(dr.h)) / 2)
   let bandF = min(float32(band), min(float32(dr.w), float32(dr.h)) / 2)
-  let outTex = be.newTexture(k.sw, k.sh, tkTarget, nil)
+  let outTex = fxTexture(k.sw, k.sh, tkTarget)
   if outTex == Tex(0): return false
   # (uSrc, uLens, uSmall, uBand)
   result = be.fx(fxLens, Tex(k.tex), outTex, Rect(),
@@ -2381,9 +2422,9 @@ proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
                   float32(dr.w) / 2 - rr, float32(dr.h) / 2 - rr,
                   float32(k.sw), float32(k.sh), rr, bandF], blCopy)
   if result:
-    be.freeTexture(Tex(k.tex))
+    fxGiveBack(Tex(k.tex), k.sw, k.sh, tkTarget)
     k.tex = uint32(outTex)
-  else: be.freeTexture(outTex)
+  else: fxGiveBack(outTex, k.sw, k.sh, tkTarget)
 
 glassOnGpu = proc (): int {.nimcall.} =
   if not gpuOn: 0 elif glassReady(): 1 else: 2

@@ -1758,11 +1758,32 @@ proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true) =
   closeContour()
   endPath(a, c, kind = PathArc or (if round: PathHollow else: 0'u8))
 
+proc discsApart(points: openArray[(float, float)]; r: float): bool =
+  ## (no two of the discs overlap: sorted across, each against those within a diameter of it)
+  var xs = newSeqOfCap[(float, float)](points.len)
+  for p in points: xs.add p
+  xs.sort(proc (a, b: (float, float)): int = cmp(a[0], b[0]))
+  let d = 2 * r
+  for i in 0 ..< xs.len:
+    var j = i + 1
+    while j < xs.len and xs[j][0] - xs[i][0] < d:
+      let dy = xs[j][1] - xs[i][1]
+      let dx = xs[j][0] - xs[i][0]
+      if dx * dx + dy * dy < d * d: return false
+      inc j
+  true
+
 proc discs*(points: openArray[(float, float)]; r: float; c: Color) =
   ## Many filled circles of one size and color as one shape (0.99.9): a chart's points, a dial's
   ## ticks, a starfield -- one mask and one draw for them all, not one each. Where two overlap
-  ## they are filled once.
+  ## they are filled once. 0.99.14: where none overlaps another (a dot matrix, a dial's ticks;
+  ## up to 512 of them) each is drawn as `disc` draws one -- the GPU's shader's, no mask: dots
+  ## that change each frame send the GPU nothing (Dial's dot cell under a blur sent its mask
+  ## each frame).
   if c.a == 1 or r <= 0 or points.len == 0: return
+  if points.len <= 512 and discsApart(points, r):
+    for (x, y) in points: disc(x, y, r, c)
+    return
   let a = beginPath()
   for (x, y) in points: circlePoints(x, y, r)
   endPath(a, c)
@@ -3516,10 +3537,14 @@ proc pathMaskInto(c: Cmd; clip: Rect; r: var Raster; m: var Mask) =
     # see-through: the coverage times the alpha
     for v in m.a.mitems: v = uint8(uint32(v) * al div 255)
 
-proc pathMask(c: Cmd; clip: Rect): Mask =
-  ## Path command `c`'s coverage in device rectangle `clip` (`pathMaskInto`).
+proc pathMask(c: Cmd; clip: Rect; coverOnly = false): Mask =
+  ## Path command `c`'s coverage in device rectangle `clip` (`pathMaskInto`). `coverOnly`
+  ## (0.99.14, the GPU's): without the color's alpha -- the GPU gives it as it draws, so a shape
+  ## fading is one mask, not one a frame.
   var r: Raster
-  pathMaskInto(c, clip, r, result)
+  var plain = c
+  if coverOnly: plain.color = plain.color and 0xFFFFFF'u32
+  pathMaskInto(plain, clip, r, result)
 
 var
   pathRaster {.threadvar.}: Raster
@@ -5297,8 +5322,11 @@ proc forgetBlurs(all = false) =
   for key, k in blurKept:
     if all or k.used + 1 < frameNo: gone.add key
   for key in gone:
-    let t = blurKept[key].tex
-    if t != 0 and gpuOn: be.freeTexture(Tex(t))
+    let k = addr blurKept[key]
+    if k.tex != 0 and gpuOn:
+      # (0.99.14: one the GPU made -- what was under it changed -- kept for the next of its size)
+      if k.px.len == 0 and not all: fxGiveBack(Tex(k.tex), k.sw, k.sh, tkTarget)
+      else: be.freeTexture(Tex(k.tex))
     blurKept.del key
 
 proc trimDrawingAtRest*() =
@@ -5683,3 +5711,27 @@ proc stampOf*(b: Bitmap): uint64 =
   ## lets code that keeps a drawing (a canvas) tell when a picture it draws
   ## was edited.
   if b == nil: 0'u64 else: b.stamp
+
+proc drawingMemory*(): seq[tuple[what: string; bytes: int64]] =
+  ## (0.99.14, `memwatch.memoryFacts`) What the drawing holds, by part: the frame's pixels on the
+  ## CPU, the glyphs drawn and kept, and on the GPU its atlases, the pictures' textures, the
+  ## blurs, the frame kept and a frame's vertices -- what they hold, not what the GPU's driver
+  ## keeps for them (on a phone the GPU's memory is the driver's share of the program's).
+  result.add ("frame's pixels (CPU)", int64(fb.len) * 4)
+  result.add ("glyphs drawn", int64(maskBytes))
+  var atl = 0'i64
+  if maskAtlas.tex != Tex(0): atl += int64(maskAtlas.size) * maskAtlas.size
+  if colorAtlas.tex != Tex(0): atl += int64(colorAtlas.size) * colorAtlas.size * 4
+  result.add ("GPU atlases", atl)
+  var pics = 0'i64
+  for e in texCache.values:
+    if not e.outside:
+      for t in e.tiles: pics += int64(t.w) * t.h * (if e.packed: 2 else: 4)
+  result.add ("GPU pictures", pics)
+  var blurs = 0'i64
+  for k in blurKept.values:
+    if k.tex != 0: blurs += int64(k.sw) * k.sh * 4
+  for s in fxSpare: blurs += int64(s.w) * s.h * 4
+  result.add ("GPU blurs", blurs)
+  result.add ("GPU frame kept", int64(keptW) * keptH * 4 + int64(moveW) * moveH * 4)
+  result.add ("GPU vertices", int64(max(verts.len, lastVerts.len)) * sizeof(Vtx))

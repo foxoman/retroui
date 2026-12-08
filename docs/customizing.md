@@ -370,6 +370,16 @@ What 0.99.11 adds (less memory, the GPU faster):
 `backdropBlur` costs nothing while what is under it stays; each frame something under it moves, its
 blur is made again -- what moves goes over the glass, not under it.
 
+What 0.99.14 adds (around the frame):
+
+| | |
+|---|---|
+| dots that change every frame | `discs(points, r, c)` of dots apart: each the shader's, nothing sent (a `polygon` a dot makes a mask each time) |
+| a shape fading | a one-color shape keeps its mask on the GPU as its alpha or color changes |
+| a slow call into the system | `offFrame(proc () = ...)` (`retroui/offframe`): on the kit's thread for them, in order |
+| a frame's own work in the report | `FrameProfile.workMs` beside `ms`; late by the screen's refresh: `FrameCount.late`, `lateTwice` |
+| where the memory is | `memoryFacts()` (`retroui/memwatch`): the GPU's driver, the dex, the kit's fonts and atlases |
+
 ## 4. Change the kit
 
 When the control itself should be different for every app -- a new option,

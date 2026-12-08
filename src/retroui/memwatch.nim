@@ -43,11 +43,13 @@
 ##   onMemoryPressure(proc (level: MemoryPressure) =
 ##     if level == mpCritical: myCache.clear() else: myCache.trimHalf())
 
-import std/[strutils, monotimes, times, envvars]
+import std/[strutils, monotimes, times, envvars, algorithm]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/services          # (the system's memory warning: `memoryWarning`)
 import core
-from typeset import userFontBytes
+from typeset import userFontBytes, fontMemory
+from gfx import drawingMemory
+when not defined(windows): from std/os import getAppFilename
 
 when not defined(useMalloc) and not defined(retroNimAlloc) and not defined(nimscript):
   {.warning: "retroui: build with -d:useMalloc (the program's memory otherwise only grows: Nim's " &
@@ -273,6 +275,74 @@ proc pretendMemoryPressure*(level: MemoryPressure; on = true) =
 proc mb(b: int64): string =
   if b >= 1024 * MB: formatFloat(b.float / float(1024 * MB), ffDecimal, 1) & " GB"
   else: $(b div MB) & " MB"
+
+proc sizeText(b: int64): string =
+  if b >= MB: formatFloat(b.float / float(MB), ffDecimal, 1) & " MB"
+  else: $((b + 1023) div 1024) & " KB"
+
+proc mapPart(name: string): string =
+  ## (a mapping of the program's memory, by its name in /proc/self/smaps: whose it is)
+  let n = name.toLowerAscii
+  proc has(words: openArray[string]): bool =
+    for w in words:
+      if w in n: return true
+  if has(["kgsl", "/dev/mali", "libmali", "[anon:mali", "/dev/dri", "dmabuf", "dma_buf", "gralloc",
+          "vulkan", "libgles", "libegl", "libglx", "libgl.so", "libgl_", "adreno", "libgsl", "glnext",
+          "maleoon", "libpvr", "libdrm", "gallium", "_dri.so", "/dri/", "nvidia", "libgbm"]):
+    "the GPU's driver"
+  elif has([".dex", ".vdex", ".odex", ".oat", ".art", ".jar", ".apk", "dalvik", "jit-cache",
+            "jit-zygote", "/system/framework/"]):
+    "Java: its heap and its code (dex)"
+  elif has(["[heap]", "[anon:libc_malloc", "[anon:scudo", "[anon:jemalloc", "[anon:gwp-asan"]):
+    "the native heap"
+  elif has(["[stack", "stack_and_tls", "signal stack"]): "stacks"
+  elif has([".ttf", ".otf", ".ttc", "/fonts/"]): "fonts mapped"
+  elif n.endsWith("libmain.so") or (when defined(windows): false else: name == getAppFilename()):
+    "the program's own code"
+  elif ".so" in n: "libraries"
+  else: "the rest"
+
+proc memoryFacts*(): seq[(string, string)] =
+  ## (0.99.14) Where the program's memory is, for a log: all it uses (resident), what each part
+  ## holds as the system maps it -- the GPU's driver, Java and its code (Android's dex), the native
+  ## heap, stacks, fonts mapped, the program's code, the libraries (Linux and Android:
+  ## /proc/self/smaps; elsewhere the total alone) --, then what the kit holds itself: its fonts,
+  ## the glyphs drawn, the GPU's atlases, pictures, blurs, frame kept and vertices (`drawingMemory`),
+  ## the frame's pixels. Reads the system's map each call: tens of milliseconds on a phone -- for
+  ## a log, not each frame.
+  var parts: seq[(string, int64)]
+  var total = 0'i64
+  when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm)):
+    let text = try: readFile("/proc/self/smaps") except IOError, OSError: ""
+    var part = ""
+    for line in text.splitLines:
+      if line.len == 0: continue
+      let head = line.split(' ', maxsplit = 1)[0]
+      if '-' in head and head.allCharsInSet(HexDigits + {'-'}):
+        # (a mapping: its address, rights, offset, device, inode, then its name)
+        let f = line.splitWhitespace(maxsplit = 5)
+        part = mapPart(if f.len > 5: f[5].strip else: "")
+      elif line.startsWith("Rss:"):
+        let kb = try: parseBiggestInt(line[4 .. ^1].strip.split(' ')[0]) except ValueError: 0
+        var found = false
+        for p in parts.mitems:
+          if p[0] == part:
+            p[1] += kb * 1024
+            found = true
+        if not found: parts.add (part, kb * 1024)
+        total += kb * 1024
+    parts.sort(proc (a, b: (string, int64)): int = cmp(b[1], a[1]))
+  # (all of it: the map's own sum where there is one -- the parts add up to it --, else the system's)
+  if total <= 0: total = memoryNumbers().program
+  if total > 0: result.add ("resident", sizeText(total))
+  for p in parts:
+    if p[1] > 0: result.add ("  " & p[0], sizeText(p[1]))
+  let held = heapHeld()
+  if held > 0: result.add ("the allocator holds", sizeText(held))
+  let fonts = fontMemory()
+  if fonts > 0: result.add ("the kit's fonts", sizeText(fonts))
+  for (what, bytes) in drawingMemory():
+    if bytes > 0: result.add ("the kit's " & what, sizeText(bytes))
 
 proc memoryReport*(prefix = true): string =
   ## "Memory: 212 MB used by the program, 6.5 GB of 7.8 GB free" (what is

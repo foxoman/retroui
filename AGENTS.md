@@ -65,6 +65,23 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   cycle collector began for it (`docs/nim-bugs.md` 6, about 4 KB each).
   Work goes to the kit's lasting workers (`retroui/jobs`), or to one
   thread kept for the program's life (`retroui/admin`).
+- A call into the system that may wait -- Android's Java (each call a
+  round trip by reflection, 10-46 ms on a tablet; on the UI thread, a turn
+  waited for), a process of the system's -- is not made in a frame: it
+  goes to `offFrame` (`retroui/offframe`, 0.99.14), as a closure literal,
+  in order with the others; what it answers comes later. A file the kit
+  keeps for the app is written once a frame at most (`notifyAt`'s, from an
+  `endFrameHooks` entry), never at each call.
+- The `app` block runs as a proc of its own at a module's top level
+  (0.99.14): its names are each frame's own, safe in a closure. A
+  module's top-level code is globals -- a loop there shares one variable,
+  destroyed at the end of its scope --: tests that hand closures on make
+  them in a proc (`test_v09914`'s `ask`).
+- On the GPU a shape that changes each frame must send nothing: drawn by a
+  shader (`disc`, `discs` apart, rounded rectangles, lines, arcs), or its
+  mask keyed by its shape alone (its color and alpha given as drawn). A
+  pass's texture is taken from `fxTexture` and given back with
+  `fxGiveBack`, not made each frame (`GPU blur textures made` counts them).
 - uirelays' X11 and Wayland drivers also wait on the descriptors of
   `addWaitSource` (the tray's D-Bus connection): a kit module that needs
   the loop woken by a socket adds one there, generic, never a driver of

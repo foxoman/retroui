@@ -42,6 +42,8 @@ when not defined(windows):
   import std/posix
 when not defined(ios) and not androidApp:
   import std/[osproc, streams]
+when androidApp:
+  import offframe   # (0.99.14: Java calls that wait, off the drawing thread)
 
 when androidApp:
   # Android before 9 has no posix_spawn (what std/osproc uses): commands
@@ -863,7 +865,8 @@ proc keepScreenOn*(on: bool): bool {.discardable.} =
   ## Keeps the screen from dimming and the device from sleeping while `on`
   ## (a presentation, a long job, a download). Android, iOS, Windows, macOS
   ## (caffeinate), Linux (systemd's inhibitor) and web pages (the Wake
-  ## Lock); false where the system has none of them.
+  ## Lock); false where the system has none of them. Android (0.99.14): asked on the kit's
+  ## thread for such calls (`retroui/offframe`), not in the frame -- true: asked.
   when defined(wasm): return systemCall("wakelock", if on: "1" else: "0") == "1"
   else:
     try:
@@ -895,11 +898,14 @@ proc keepScreenOn*(on: bool): bool {.discardable.} =
         result = SetThreadExecutionState(if on: continuous or 0x2 or 0x1 else: continuous) != 0
       elif androidApp:
         if javaAvailable():
-          onUiThread:
-            let w = javaActivityObj("getWindow")
-            discard javaCall(w, if on: "addFlags" else: "clearFlags", 128)  # FLAG_KEEP_SCREEN_ON
-            javaRelease(w)
-          result = javaError().len == 0
+          # (0.99.14: on the kit's thread for such calls -- the UI thread's turn waited for there,
+          # 10-40 ms on a phone, not in the frame that asked; true: asked)
+          offFrame(proc () {.gcsafe.} =
+            onUiThread:
+              let w = javaActivityObj("getWindow")
+              discard javaCall(w, if on: "addFlags" else: "clearFlags", 128)  # FLAG_KEEP_SCREEN_ON
+              javaRelease(w))
+          result = true
     except CatchableError:
       result = false
 

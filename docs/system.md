@@ -228,6 +228,18 @@ imports `retroui/notifyat`, with the permissions it asks for. Until its user all
 comes while the app runs, kept in the app's folder: one whose time passed while the app was closed
 comes as it starts.
 
+None of it waits in a frame (0.99.14): Android's alarm, and Linux's systemd timers, are set on a
+thread of the kit's for calls into the system (`retroui/offframe`: `offFrame`), in the order
+asked -- `notify`, `clearNotification`, `setBadge` and `keepScreenOn` go there on Android too --;
+the app's folder is written once at the frame's end, however many were set or taken in it. An
+app's own slow call into the system goes the same way:
+
+```nim
+import retroui/[native, offframe]
+offFrame(proc () = discard javaStatic("android.os.Process", "myPid"))
+discard offFrameWait()                                         # (before the program ends)
+```
+
 ## The time in another zone (0.99.9)
 
 ```nim

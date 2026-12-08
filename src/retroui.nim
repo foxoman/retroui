@@ -325,6 +325,11 @@ macro app*(args: varargs[untyped]): untyped =
   ##   title, the title at the left (`caLeft`), in a style of its own
   ##   (`style(bold = true, serif = true, size = 1.4)`: the bar grows)
   ##
+  ## The block's `let`s and `var`s are each frame's own (0.99.14): a closure made in it -- given to
+  ## `runWhenStill`, kept as a callback -- keeps those it uses, as in any proc. (At a module's top
+  ## level the block runs as a proc of its own each frame; before 0.99.14 its names were the
+  ## module's, gone as each frame ended.)
+  ##
   ## $RETRO_FRAME, $RETRO_GPU, $RETRO_SCALE, $RETRO_THEME, $RETRO_SIZE and
   ## $RETRO_ZOOM win over them, for tests and screenshots. $RETRO_WINDOW=1
   ## (`retrokit run --window`) opens the app as a window in its 3.1 frame,
@@ -375,12 +380,28 @@ macro app*(args: varargs[untyped]): untyped =
         `done`()
       `close`()
   else:
+    # (0.99.14: at a module's top level the block's `let`s and `var`s were the module's globals,
+    # destroyed as each frame ended -- a closure that used one (`runWhenStill`, a callback) read
+    # nil after it. There the block is a proc of its own, run each frame: its names a frame's
+    # own, kept by the closures that use them. Inside a proc they already are.)
+    let frameBody = genSym(nskProc, "appBlock")
+    let inner = body.copyNimTree
     result = quote do:
       `start`
-      while `beginF`():
-        `caption`()
-        if not `stoppedNow`():
-          `body`
-        `endF`()
-        `done`()
+      when compiles((block: return)):
+        while `beginF`():
+          `caption`()
+          if not `stoppedNow`():
+            `body`
+          `endF`()
+          `done`()
+      else:
+        proc `frameBody`() =
+          `inner`
+        while `beginF`():
+          `caption`()
+          if not `stoppedNow`():
+            `frameBody`()
+          `endF`()
+          `done`()
       `close`()

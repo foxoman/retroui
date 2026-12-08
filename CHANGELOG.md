@@ -1,5 +1,53 @@
 # Changes
 
+## 0.99.14
+
+From Dial 2.4's speed log on a tablet (Android 12, a Maleoon GPU, Vulkan 1.3, 120 Hz): the drawing
+was fast -- 0.8 to 2.7 ms of work a frame --; what was slow was around it. Each fix with a test
+that failed before it.
+
+- **Calls into the system off the frame** (`retroui/offframe`: `offFrame`, `offFramePending`,
+  `offFrameWait`): on Android `notify`, `clearNotification`, `setBadge`, `keepScreenOn`,
+  `notifyAt` and `cancelNotifyAt` -- Java calls of 10 to 46 ms each, in the frame that asked --
+  run on a thread of the kit's for such calls, in the order asked; the frame is drawn on time.
+  `notify` answers as the last post did (false once the user refused), `keepScreenOn` and
+  `notifyAt` true: asked. `notifyWait` waits for them too.
+- **`notifyAt` written once a frame**: what is set and taken in a frame is written at its end,
+  once -- each call wrote the file before --, and on Linux and the BSDs the system's schedule
+  (systemd-run, systemctl: processes) is set off the frame too (a save with 8 taken and 3 set:
+  30-50 ms before). Windows' toasts and Apple's notification center are still asked on the
+  drawing thread (their objects are its); a program without frames writes at once, as before.
+- **Dots under a small blur send the GPU nothing**: `discs` none of which overlaps another (a dot
+  matrix, a dial's ticks; up to 512) are each drawn as `disc` draws one -- the GPU's shader, no
+  mask --, so a cell of dots changing each frame sends nothing (Dial's 6 x 10 dot cell sent its
+  mask, 6912 pixels, each frame: that was the upload, not the blur); a shape of one color keeps
+  its mask as it fades or changes color (the GPU gives the alpha as it draws); a blur made again
+  each frame -- what is under it moving -- takes the textures of the blurs before it of its size,
+  not three new ones a frame (a texture made and let go of costs a Maleoon's Vulkan milliseconds).
+- **The frame report by each frame's own work**: a frame's time has the wait for the screen in
+  it (11.6 ms of which 11.4 waiting: 0.3 ms of work); `frameReportText` prints each frame's own
+  work beside its time, keeps the slowest by their own work, and counts the late ones by the
+  screen's own refresh -- late: more work than a refresh has time for (8.3 ms at 120 Hz), and
+  past two -- not by 16, 33 and 50 ms (`FrameProfile.workMs`, `screenMs`, `refreshHz`;
+  `FrameCount.late`, `lateTwice`, `workMs`, `maxWorkMs`, `refreshHz`; `over16`... by own work;
+  `profScreen`, the kit's).
+- **Where the memory is**: `memoryFacts()` (`retroui/memwatch`) -- all the program uses, then what
+  each part holds as the system maps it: the GPU's driver, Java and its code (Android's dex), the
+  native heap, stacks, fonts mapped, the program's code, the libraries (Linux, Android) --, then
+  what the kit holds: its fonts (`fontMemory`), the glyphs drawn, the GPU's atlases, pictures,
+  blurs, frame kept and vertices, the frame's pixels (`drawingMemory`). For a log: it reads the
+  system's map each call.
+- **The `app` block's names are each frame's own**: at a module's top level its `let`s and `var`s
+  were the module's, destroyed as each frame ended -- a closure that used one (`runWhenStill`, a
+  callback) read nil after (a SIGSEGV on the tablet). There the block is now a proc of its own, run
+  each frame, as `retrokit run --hot` already ran it; inside a proc nothing changes. A loop at a
+  module's top level is still the module's (`runWhenStill` says how to give each its own).
+
+**Not run on the systems themselves**: the Android calls off the frame (built for Android with
+the NDK and with the sysroot; the thread, its order and a call that fails tested here, not the
+Java calls on a phone). The GPU's part ran under Vulkan's validation layer (lavapipe) and on
+OpenGL (llvmpipe), not on a Maleoon.
+
 ## 0.99.13
 
 0.99.12 built Android apps with the NDK only: built without it, every one stopped at

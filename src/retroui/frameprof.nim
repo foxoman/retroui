@@ -50,12 +50,22 @@ type
     page*: string              ## (0.99.7) the page shown (`profPage`)
     state*: FrameDoing         ## (0.99.7) what went on
     waitedMs*: float           ## (0.99.7) the wait for input in it, not in `ms`
+    screenMs*: float           ## (0.99.14) the wait for the screen in `ms`: the frame before put
+                               ## there, the GPU's swap in step with the refresh
+    workMs*: float             ## (0.99.14) its own work: `ms` without `screenMs`
+    refreshHz*: int            ## (0.99.14) the screen's refresh rate then (0: not known yet)
 
   FrameCount* = object
     ## (0.99.7) Frames counted by their own work, ms.
     frames*: int
-    totalMs*, maxMs*: float
-    over16*, over33*, over50*: int   ## how many took more than a 60 Hz frame, two, three
+    totalMs*, maxMs*: float          ## (with the wait for the screen in them)
+    over16*, over33*, over50*: int   ## how many took more than a 60 Hz frame, two, three (0.99.14:
+                                     ## by their own work, `workMs`)
+    workMs*, maxWorkMs*: float       ## (0.99.14) their own work, all of it and the longest
+    late*: int                       ## (0.99.14) how many did more work than a refresh of the
+                                     ## screen has time for (`refreshHz`; 60 Hz until known)
+    lateTwice*: int                  ## (0.99.14) ... than two refreshes
+    refreshHz*: int                  ## (0.99.14) the rate the last of them was counted by
 
   PageReport* = object
     ## (0.99.7) A page's frames: counted by what went on, the slowest kept.
@@ -213,13 +223,23 @@ proc noteReport(f: FrameProfile) =
   inc c.frames
   c.totalMs += f.ms
   c.maxMs = max(c.maxMs, f.ms)
-  if f.ms > 16.7: inc c.over16
-  if f.ms > 33.3: inc c.over33
-  if f.ms > 50: inc c.over50
+  # (0.99.14: late by its own work -- the wait for the screen is no work: a frame of 11.6 ms that
+  # waited 11.4 of them is not late -- against the screen's own refresh, not 60 Hz's)
+  let hz = if f.refreshHz > 0: f.refreshHz else: 60
+  let turn = 1000 / float(hz)
+  c.refreshHz = hz
+  c.workMs += f.workMs
+  c.maxWorkMs = max(c.maxWorkMs, f.workMs)
+  if f.workMs > turn: inc c.late
+  if f.workMs > 2 * turn: inc c.lateTwice
+  if f.workMs > 16.7: inc c.over16
+  if f.workMs > 33.3: inc c.over33
+  if f.workMs > 50: inc c.over50
+  # (the slowest by their own work)
   template sl: untyped = reportPages[k].slowest
-  if sl.len < reportKeep or f.ms > sl[^1].ms:
+  if sl.len < reportKeep or f.workMs > sl[^1].workMs:
     var i = sl.len
-    while i > 0 and sl[i - 1].ms < f.ms: dec i
+    while i > 0 and sl[i - 1].workMs < f.workMs: dec i
     sl.insert(f, i)
     if sl.len > reportKeep: sl.setLen(reportKeep)
 
@@ -257,9 +277,10 @@ proc setReportFact*(name, fact: string) =
 
 proc frameReportText*(spansOfSlowest = 3): string =
   ## (0.99.7) The report as lines to read or to send: for each page, its frames at rest, with a
-  ## finger down and gliding -- how many, their average and longest own work, how many past 16, 33
-  ## and 50 ms --, then its slowest frames with their `spansOfSlowest` longest spans and their
-  ## counters.
+  ## finger down and gliding -- how many, their average and longest time and own work (0.99.14:
+  ## without the wait for the screen), how many were late by their own work at the screen's
+  ## refresh rate (and past two refreshes) --, then its slowest frames by their own work with their
+  ## `spansOfSlowest` longest spans and their counters.
   let pages = frameReport()
   for (name, fact) in frameReportFacts: result.add name & ": " & fact & "\n"
   if frameReportNotes != nil:
@@ -272,13 +293,18 @@ proc frameReportText*(spansOfSlowest = 3): string =
     for st in FrameDoing:
       let c = p.counts[st]
       if c.frames == 0: continue
+      let turn = 1000 / float(max(1, c.refreshHz))
       result.add "  " & $st & ": " & $c.frames & " frames, " & formatFloat(c.totalMs / float(c.frames), ffDecimal, 1) &
-                 " ms on average, longest " & formatFloat(c.maxMs, ffDecimal, 1) & " ms; over 16 ms " & $c.over16 &
-                 ", over 33 " & $c.over33 & ", over 50 " & $c.over50 & "\n"
+                 " ms on average (own work " & formatFloat(c.workMs / float(c.frames), ffDecimal, 1) &
+                 "), longest " & formatFloat(c.maxMs, ffDecimal, 1) & " ms (own work " &
+                 formatFloat(c.maxWorkMs, ffDecimal, 1) & "); late " & $c.late & ", past two refreshes " &
+                 $c.lateTwice & " (" & $c.refreshHz & " Hz: " & formatFloat(turn, ffDecimal, 1) &
+                 " ms a refresh)\n"
     for f in p.slowest:
       var top = f.spans
       top.sort(proc (a, b: ProfSpan): int = cmp(b.dur, a.dur))
-      var line = "    frame " & $f.number & " (" & $f.state & "): " & formatFloat(f.ms, ffDecimal, 1) & " ms"
+      var line = "    frame " & $f.number & " (" & $f.state & "): " & formatFloat(f.ms, ffDecimal, 1) &
+                 " ms, own work " & formatFloat(f.workMs, ffDecimal, 1)
       for i in 0 ..< min(spansOfSlowest, top.len):
         line.add "; " & top[i].name & " " & formatFloat(top[i].dur / 1000, ffDecimal, 1)
       for c in f.counters:
@@ -294,6 +320,12 @@ proc profFrameBegin*() =
     current = FrameProfile(number: frameNo)
 
 var waitFrom: MonoTime
+var screenNow: tuple[ms: float; hz: int]   # (0.99.14: the frame's wait for the screen: `profScreen`)
+
+proc profScreen*(waitMs: float; refreshHz: int) =
+  ## (0.99.14; the kit, before `profFrameEnd`) How long this frame waited for the screen -- the
+  ## frame before put there, the GPU's swap --, and the screen's refresh rate (0 not known yet).
+  if profOn: screenNow = (max(0.0, waitMs), refreshHz)
 
 proc profWaitBegin*() =
   ## (0.99.7; the kit, before it waits for input: that wait is not the frame's work)
@@ -314,6 +346,10 @@ proc profFrameEnd*() =
   let tid = thisThread()
   withLock profLock:
     current.ms = max(0.0, float((now - frameStart).inNanoseconds) / 1e6 - current.waitedMs)
+    current.screenMs = min(screenNow.ms, current.ms)
+    current.workMs = current.ms - current.screenMs
+    current.refreshHz = screenNow.hz
+    screenNow = (0.0, screenNow.hz)
     emit("{\"name\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
          formatFloat(us(frameStart), ffDecimal, 1) & ",\"dur\":" & formatFloat(current.ms * 1000, ffDecimal, 1) &
          ",\"args\":{\"frame\":" & $frameNo & "}}")

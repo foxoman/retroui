@@ -55,22 +55,29 @@ for i in 0 ..< roundPane.px.len: roundPane.px[i] = 0xFF0000FF'u32
 for i in [0, 299, 199 * 300, 200 * 300 - 1]: roundPane.px[i] = 0
 changed(roundPane)
 var thePane = pane
+
+proc blob(cx, cy, r: float; c: Color) =
+  ## (a round shape the GPU makes a mask for: a polygon -- `discs` of discs apart are each their
+  ## shader's, 0.99.14, as `disc` is)
+  var pts: seq[(float, float)]
+  for i in 0 ..< 96: pts.add (cx + r * cos(2 * PI * float(i) / 96), cy + r * sin(2 * PI * float(i) / 96))
+  polygon(pts, c)
 view = proc () =
   if page == 3:
     grow = ui.frameNo mod 40
-    discs([(320.0, 120.0)], 100 + float(grow), color(200, 0, 0))   # (its mask new every frame)
+    blob(320, 120, 100 + float(grow), color(200, 0, 0))   # (its mask new every frame)
     drawBitmap(rect(170, 250, 300, 200), thePane)
   elif page == 2:
     # (two discs resized: masks new every frame; the first always goes, the second is past the
     # budget -- Dial's pill turning into a dial)
     grow = ui.frameNo mod 40                   # (new sizes every frame drawn, as an animation's)
-    # (shapes the GPU makes a mask for: `discs` -- a `disc` alone is its shader's, 0.99.9)
+    # (shapes the GPU makes a mask for: a polygon -- a `disc` is its shader's, 0.99.9)
     if plain:
       disc(130, 200, 100 + float(grow), color(200, 0, 0))
       disc(380, 200, 90 + float(grow), color(0, 160, 0))
     else:
-      discs([(130.0, 200.0)], 100 + float(grow), color(200, 0, 0))
-      discs([(380.0, 200.0)], 90 + float(grow), color(0, 160, 0))
+      blob(130, 200, 100 + float(grow), color(200, 0, 0))
+      blob(380, 200, 90 + float(grow), color(0, 160, 0))
   elif page == 0:
     for k in 0 ..< 12:
       drawBitmap(rect(10 + (k mod 4) * 155, 10 + (k div 4) * 105, 150, 100), pics[k])
