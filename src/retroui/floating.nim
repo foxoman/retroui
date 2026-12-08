@@ -34,7 +34,9 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import uirelays/[target, screen, services]
-when androidApp: import std/strutils
+when androidApp:
+  import std/[strutils, locks, atomics]
+  import offframe     # (0.99.15: the window's place read off the frame)
 when androidApp: from uirelays/input import getTicks
 import core, gfx
 when defined(windows):
@@ -452,6 +454,21 @@ proc showFloating*(): bool {.discardable.} =
 proc floatingHidden*(): bool = floatHidden and not floatOn
   ## The floating window is hidden for now (`hideFloating`): nothing of the app is on screen.
 
+type FloatingClose* = enum
+  ## (0.99.15) What the floating window's close box does (`floatingClose`).
+  fcQuit   ## the app ends, as any window's close does
+  fcHide   ## the window goes for now (`hideFloating`), the app runs on: a widget's
+
+var floatingClose* = fcQuit
+  ## (0.99.15) What the close box of the floating window does: `fcHide` hides it and the app runs
+  ## on (its sound, its service) -- `showFloating` brings it back; `fcQuit` (the default) ends the
+  ## app. The phone's Back is the app's to take, as ever (`backPressed`).
+
+endFrameHooks.add proc () {.nimcall.} =
+  if floatOn and floatingClose == fcHide and closeRequested() and not backPressed():
+    cancelClose()
+    hideFloating()
+
 var screenAsked: tuple[at: int; on: bool] = (-100_000, true)
 
 proc floatSeen(): bool =
@@ -520,23 +537,67 @@ proc moveFloatingWindow*(x, y: int) =
   else:
     discard desktopMove(x, y, -1, -1)
 
+when androidApp:
+  var
+    placeLock: Lock
+    placeNow: tuple[x, y, screenW, screenH: int]    # (guarded by placeLock)
+    placeKnown, placeAsking, placeMoved: Atomic[bool]
+  initLock(placeLock)
+
+  proc readPlace(): tuple[x, y, screenW, screenH: int] =
+    let s = systemCall("float.place", "").split('\t')
+    if s.len == 4:
+      try: result = (parseInt(s[0]), parseInt(s[1]), parseInt(s[2]), parseInt(s[3]))
+      except ValueError: discard
+
+  proc askPlace() =
+    ## (the place asked of the system on the kit's thread for such calls -- a frame that moves it
+    ## had a frame woken by it, `placePoll`)
+    if placeAsking.exchange(true): return
+    offFrame("system: floatingPlace", proc () {.gcsafe.} =
+      {.cast(gcsafe).}:
+        let p = readPlace()
+        withLock placeLock:
+          if p != placeNow:
+            placeNow = p
+            placeMoved.store(true)
+        placeAsking.store(false))
+
+  proc placePoll(): bool {.nimcall.} = placeMoved.exchange(false)
+    ## (the window was dragged: a frame for the app to see where -- asked while it floats)
+
 proc floatingPlace*(): tuple[x, y, screenW, screenH: int] =
   ## (0.99.10) Android: where the floating window is on the screen -- its top left, the screen's
   ## pixels -- and the screen's size, its pixels, all of it (the system's bars too): a picture of
   ## the screen drawn under the window where it is, `wallpaperPicture` frosted under a pane. All 0
   ## while it does not float. Windows, macOS and X11 (0.99.11): the app's window, floating or
   ## not, on its screen (the top left of what the app draws); all 0 on Wayland.
+  ##
+  ## (0.99.15, Android) A read: the place the kit knows, asked again of the system off the frame
+  ## (`retroui/offframe`) -- a window dragged wakes a frame with its new place --; only the first
+  ## call waits for the answer. Cheap to call each frame.
   when androidApp:
-    if floatOn:
-      let s = systemCall("float.place", "").split('\t')
-      if s.len == 4:
-        try: return (parseInt(s[0]), parseInt(s[1]), parseInt(s[2]), parseInt(s[3]))
-        except ValueError: discard
+    if not floatOn:
+      placeKnown.store(false)
+      return
+    if not placeKnown.load:
+      let p = readPlace()
+      withLock placeLock: placeNow = p
+      placeKnown.store(true)
+      return p
+    askPlace()
+    withLock placeLock: result = placeNow
   else: desktopPlace()
 
 proc floatingEnd() =
   ## (a frame ends: Android -- where the app's controls are, for the floating window's own
   ## touches to tell a control from a drag; a desktop -- a press beside them moves the window)
+  when androidApp:
+    # (0.99.15: while it floats and its place is read, a drag of it wakes a frame)
+    let want = floatOn and placeKnown.load
+    let i = idlePollers.find(placePoll)
+    if want and i < 0: idlePollers.add placePoll
+    elif not want and i >= 0: idlePollers.delete(i)
   if not floatOn: return
   when androidApp:
     var z = ""

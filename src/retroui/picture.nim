@@ -84,6 +84,11 @@ proc picturesDecoded*(): int = picturesMade
 proc keptPictureBytes*(): int64 = keptBytes
   ## The bytes of decoded pictures `picture` keeps now.
 
+memoryFactsMore.add proc (): seq[(string, string)] {.nimcall.} =
+  # (0.99.15: in `memoryFacts`)
+  result.add ("the pictures kept (retroui/picture)",
+              formatFloat(float(keptPictureBytes()) / 1048576, ffDecimal, 1) & " MB")
+
 proc trimTo(budget: int64) =
   while keptBytes > budget and kept.len > 0:
     let (k, b) = kept.popOldest()

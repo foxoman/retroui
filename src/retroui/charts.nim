@@ -2378,6 +2378,8 @@ proc boundDecimals(bands: openArray[Band]; lo: float): int =
   for b in bands:
     if b.upTo != round(b.upTo): result = 1
 
+var bandPts: seq[(float, float)]
+
 proc arcBand(cx, cy, r, width, a0, a1: float; c: Color) =
   ## (a band along a circle -- `r` its middle, `width` across -- from `a0` to `a1`, its ends
   ## round: one shape, so a see-through color is even)
@@ -2386,7 +2388,8 @@ proc arcBand(cx, cy, r, width, a0, a1: float; c: Color) =
   let ri = max(0.0, r - width / 2)
   let hw = width / 2
   let n = max(4, int((a1 - a0) * ro / 3))
-  var pts: seq[(float, float)]
+  template pts: untyped = bandPts        # (0.99.15: kept -- a gauge made 26 seqs a frame)
+  pts.setLen(0)
   for i in 0 .. n:
     let t = a0 + (a1 - a0) * float(i) / float(n)
     pts.add (cx + ro * cos(t), cy + ro * sin(t))

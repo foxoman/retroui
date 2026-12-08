@@ -360,7 +360,7 @@ proc dropZone*(label = "Drop files here or browse"; hint = ""; h = 0; kind = "fi
   ## `kind`) makes it solid and says "Release to drop"; files let go on it -- from the system's
   ## file manager too -- come back in `files`. Clicked or tapped: `browse`, for the app's file
   ## dialog. One stop for Tab.
-  let id = idOf("dropzone:" & label & kind)
+  let id = idOfLabel("dropzone:", label, kind)
   let lst = style(bold = true)
   let hst = style(size = 0.86)
   let hh = if h > 0: h else: max(dp(120), FontH * 3 + dp(56))
@@ -636,12 +636,15 @@ proc toggle*(label: string; v: var bool; enabled = true): bool {.discardable.} =
   ui.lastId = id
   ui.lastRect = r
 
+var segWidths: seq[int]
+
 proc segmented*(options: openArray[string]; sel: var int; w = 0;
                 enabled = true): bool {.discardable.} =
   ## Buttons joined in a row, one of them pressed in: a choice of a few.
   ## A click or a tap picks one; Left, Right, Home and End move the choice;
   ## Alt + a letter picks that one.
-  var widths: seq[int]
+  template widths: untyped = segWidths    # (0.99.15: kept, not made each frame)
+  widths.setLen(0)
   var total = 0
   for o in options:
     widths.add labelWidth(o) + dp(20)
@@ -1711,7 +1714,7 @@ proc colorWell*(c: var Color; key: string; w = 0; title = "Color"; enabled = tru
   let r = place(if w > 0: w else: dp(40), EditH)
   # (one id for the well, its keys and its node: a label's second `idOf` in
   # a frame is another id)
-  let wid = idOf("colorwell:" & key)
+  let wid = idOfLabel("colorwell:", key)
   var hit = interact(wid, r, enabled = enabled)
   if enabled: spaceKey(wid, hit)
   if hit.focused: ui.takesEnter = true     # (as a button: a default button leaves Enter to it)
@@ -1917,6 +1920,8 @@ proc lineView*(count: int; line: proc (i: int): string; sel: var int;
 
 # ---- empty and busy states, facts -------------------------------------------------------------
 
+var emptyKept: tuple[msg, detail, lang: string; w: int; lines, more: seq[string]]
+
 proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   ## A framed area with a large glyph and a message ("This folder is
   ## empty", "No results"); `h` -1: the room left.
@@ -1925,8 +1930,13 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   fieldFrame(r)
   let st = style(size = 3.0)
   let gh = lineHeight(st)
-  let lines = wrapLines(tr(msg), r.w - dp(16))
-  let more = if detail.len > 0: wrapLines(tr(detail), r.w - dp(16)) else: @[]
+  # (0.99.15: its lines kept while its words and width stay -- four new strings a frame before)
+  if emptyKept.msg != msg or emptyKept.detail != detail or emptyKept.w != r.w or
+     emptyKept.lang != uiLanguageCode():
+    emptyKept = (msg, detail, uiLanguageCode(), r.w, wrapLines(tr(msg), r.w - dp(16)),
+                 if detail.len > 0: wrapLines(tr(detail), r.w - dp(16)) else: @[])
+  template lines: untyped = emptyKept.lines
+  template more: untyped = emptyKept.more
   let showGlyph = glyph.len > 0 and r.h > gh + FontH * (lines.len + more.len + 1)
   var y = r.y + (r.h - (if showGlyph: gh else: 0) - FontH * (lines.len + more.len)) div 2
   if showGlyph:
@@ -2019,7 +2029,7 @@ proc avatar*(name: string; size = 0; color = Color()): bool {.discardable.} =
   ## the name); true when clicked.
   let d = if size > 0: size else: FontH * 2 + dp(4)
   let r = place(d, d)
-  let id = makeId(fnv(name, static(fnv("avatar:"))))   # (idOf("avatar:" & name), the text not made)
+  let id = makeId(fnv(name, static(fnv("avatar:"))))   # (idOfLabel("avatar:", name), the text not made)
   var hit = interact(id, r)
   spaceKey(id, hit)
   if hit.focused: ui.takesEnter = true     # (as a button: a default button leaves Enter to it)
@@ -2141,7 +2151,7 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
   fill(rect(r.x, r.y, dp(4), r.h), accent)
   box(r, mixColor(th.window, accent, 0.5))
   if accessOn:
-    accessBegin(arAlert, tr(msg), r, idOf("banner:" & msg))
+    accessBegin(arAlert, tr(msg), r, idOfLabel("banner:", msg))
   text(r.x + dp(12), r.y + dp(8), glyph, accent)
   var y = r.y + dp(8)
   for line in lines:
@@ -2149,7 +2159,7 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
     y += FontH
   if closable:
     let xr = rect(r.x + r.w - xw, r.y + dp(4), xw, CtrlH)
-    let id = idOf("banner-x:" & msg)
+    let id = idOfLabel("banner-x:", msg)
     var hit = interact(id, xr)
     spaceKey(id, hit)
     text(xr.x + (xw - textWidth(nfTimes)) div 2, xr.y + (CtrlH - FontH) div 2, nfTimes,
@@ -2513,7 +2523,7 @@ proc fab*(glyph: string; tip = ""; color = Color()): bool =
   let r = rect(ui.w - ui.safe.right - d - dp(16), ui.bottom - d - dp(16), d, d)
   # it takes input with the window's widgets (and keeps the mouse from the
   # content under it), but is drawn over them
-  let id = idOf("fab:" & glyph & tip)
+  let id = idOfLabel("fab:", glyph, tip)
   ui.overlayOwner = true
   var hit = interact(id, r)
   ui.overlayOwner = false

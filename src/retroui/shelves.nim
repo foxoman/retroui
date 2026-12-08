@@ -76,7 +76,7 @@ proc shelfHeading*(title: string; seeAll = false): bool =
     let ls = style(size = 0.9)
     let w = textWidth(all, ls) + dp(16)
     let br = if ui.rtl: rect(r.x, r.y, w, r.h) else: rect(r.x + r.w - w, r.y, w, r.h)
-    let allId = idOf("shelf-all:" & title)
+    let allId = idOfLabel("shelf-all:", title)
     let h = interact(allId, br, focusable = true)
     text(br.x + dp(8), r.y + (r.h - lineHeight(ls)) div 2 + dp(2), all,
          if h.down: mixColor(ui.theme.select, ui.theme.text, 0.3) else: ui.theme.select, ls)
@@ -150,7 +150,7 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
   # (the lines under the pictures: as many as the ones on the screen have -- a name, a gray one)
   var lines = 0
   let h0 = ph + dp(8)
-  let id = idOf("shelf:" & key)
+  let id = idOfLabel("shelf:", key)
   var ws = state(id)
   let total = count * cw + max(0, count - 1) * gap
   # (its height: the pictures', and their lines' as last frame had them)
@@ -262,7 +262,7 @@ proc logoShelf*(items: openArray[ShelfItem]; key: string; size = 0): int =
   let n = min(items.len, max(1, (w + gap) div (d + gap)))
   let st = style(size = 0.85)
   let r = place(0, d + lineHeight(st) + dp(14), fill = true)
-  let base = idOf("logos:" & key)
+  let base = idOfLabel("logos:", key)
   if not onScreen(r) and not (ui.focus > base and ui.focus <= base + Id(n)): return   # (out of sight)
   for i in 0 ..< n:
     let it = items[i]
@@ -336,7 +336,7 @@ proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height 
   let w0 = available()
   let h = if height > 0: height else: min(w0 * 9 div 16, ui.h * 2 div 5)
   let r = place(0, h, fill = true)
-  let id = idOf("hero:" & key)
+  let id = idOfLabel("hero:", key)
   var ws = state(id)
   let hi = (count - 1) * r.w
   var x = clamp(ws.scrollX, 0, hi)

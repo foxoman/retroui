@@ -3119,7 +3119,7 @@ proc beginCanvas2D*(w, h: int; key = ""; retained = false; focusable = false;
   ## draws (reported in `input`) instead of scrolling the page.
   ## `captureWheel`: the wheel over it is the canvas's, not the page's.
   let r = place(if w > 0: w else: 0, max(1, h), fill = w <= 0)
-  let id = idOf("canvas2d:" & key)
+  let id = idOfLabel("canvas2d:", key)
   var c = canvases.getOrDefault(id, nil)
   let ratio = float(max(1, pxScale))
   let (bw, bh) = fitSize(r.w, r.h, ratio)

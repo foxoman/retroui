@@ -49,6 +49,10 @@ import uirelays/services          # (the system's memory warning: `memoryWarning
 import core
 from typeset import userFontBytes, fontMemory
 from gfx import drawingMemory
+from gpubackend import gpuBackendFacts
+from frameprof import profilerFacts
+import uirelays/target   # (androidApp: an APK, not a program in Termux)
+when androidApp: from native import javaKept
 when not defined(windows): from std/os import getAppFilename
 
 when not defined(useMalloc) and not defined(retroNimAlloc) and not defined(nimscript):
@@ -302,6 +306,10 @@ proc mapPart(name: string): string =
   elif ".so" in n: "libraries"
   else: "the rest"
 
+var memoryFactsMore*: seq[proc (): seq[(string, string)] {.nimcall.}]
+  ## (0.99.15) The kit's modules' own lines in `memoryFacts` -- the pictures kept
+  ## (`retroui/picture`) --: added by each as it is imported.
+
 proc memoryFacts*(): seq[(string, string)] =
   ## (0.99.14) Where the program's memory is, for a log: all it uses (resident), what each part
   ## holds as the system maps it -- the GPU's driver, Java and its code (Android's dex), the native
@@ -343,6 +351,14 @@ proc memoryFacts*(): seq[(string, string)] =
   if fonts > 0: result.add ("the kit's fonts", sizeText(fonts))
   for (what, bytes) in drawingMemory():
     if bytes > 0: result.add ("the kit's " & what, sizeText(bytes))
+  # (0.99.15: counts beside the sizes -- one that rises frame after frame is the leak)
+  if gpuBackendFacts != nil:
+    for f in gpuBackendFacts(): result.add f
+  when androidApp:
+    result.add ("Java objects kept for Nim", $javaKept())
+  for f in profilerFacts(): result.add f
+  for p in memoryFactsMore:
+    for f in p(): result.add f
 
 proc memoryReport*(prefix = true): string =
   ## "Memory: 212 MB used by the program, 6.5 GB of 7.8 GB free" (what is

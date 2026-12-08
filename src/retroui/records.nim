@@ -327,7 +327,7 @@ proc recordNav*(pos: var int; count: int; dirty = false; canAdd = true;
   ## Cancel (Save and Cancel while the record is `dirty`). `pos` is the
   ## record shown (0-based); the moves change it. Ctrl+Home / Ctrl+End,
   ## Ctrl+PageUp / Ctrl+PageDown move too. On phones it is shorter.
-  let id = idOf("recordnav:" & key)
+  let id = idOfLabel("recordnav:", key)
   let last = max(0, count - 1)
   pos = clamp(pos, 0, last)
   let before = pos
@@ -380,7 +380,7 @@ proc dualList*(available, chosen: var seq[string]; rows = 8;
   ## the left to the right, >> all of them, < and << back; a double click
   ## (or Enter) moves an item across. Up / Down buttons order the chosen
   ## ones. On phones the lists are stacked. True when the lists changed.
-  let id = idOf("duallist:" & key)
+  let id = idOfLabel("duallist:", key)
   let a = slot(id + 1)
   let b = slot(id + 2)
   a[] = clamp(a[], 0, max(0, available.high))
@@ -486,7 +486,7 @@ proc dateRange*(a, b: var Date; presets = true; key = ""): bool {.discardable.} 
   ## `presets`, a list of periods (Today, This month, Last year...) that
   ## sets both; it shows the period the dates make, else "Custom". The
   ## "to" date is never before the "from" one. True when they changed.
-  let id = idOf("daterange:" & key)
+  let id = idOfLabel("daterange:", key)
   if not a.valid: a = today()
   if not b.valid: b = a
   let p = slot(id + 1)
@@ -589,7 +589,7 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
   ## columns to resize them. Returns the index of the property changed this
   ## frame, -1 if none.
   result = -1
-  let id = idOf("propgrid:" & key)
+  let id = idOfLabel("propgrid:", key)
   let h = if height < 0: remainingH() else: height
   let whole = place(0, h, fill = true)
   var st = state(id)

@@ -1629,7 +1629,24 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   first. To find one: build `tools/bench.nim` with `-d:release -d:useMalloc -d:nimAllocStats
   --debugger:native` (`--opt:none` for exact lines), break on `_ZN6system13getAllocStatsE`,
   then on `malloc`, `calloc`, `realloc` with `bt 14` and `continue`, and count the first kit
-  frame of each.
+  frame of each. 0.99.15: an app's frames at rest are counted the same way -- built with
+  `-d:nimAllocStats`, the profiler's "allocations" a frame and `RETRO_STRICT=1` (a frame that
+  changed nothing and made some, said once a second); `RETRO_SCRIPT="wait:1;frames:120;quit"`
+  runs frames with nothing changed; Valgrind's DHAT on two runs of different lengths (`frames:100`
+  and `frames:300`) gives each place's count a frame. What a script or a screen reader listens to
+  (the access tree) is made each frame then; nothing else of the kit's. A string id of a kind
+  and a key is `idOfLabel(kind, key)` / `pushIdOf(kind, key)`; a `let` of a proc's `lent` result
+  copies it (read the field in place: a template).
+- **No cycles, ready for Nim 3** (0.99.15, docs/nim3.md): `test_noalloc` built with
+  `-d:nimOrcStats` frees no cyclic object in any scene; the nightly's "memory" job runs tests
+  under `--mm:atomicArc` (Nim 3's only model) and under `--mm:arc` with Valgrind (a cycle would be
+  lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
+  c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
+  marked, a type that can reach itself broken with an id or `{.cursor.}`.
+- **The kit's calls into the system are spans** (0.99.15): every Java call (`javaRaw`) and glue
+  call is "system: NAME" in the frame report; one that ends between frames is the next frame's,
+  before it (`at` below 0). A new call that waits for another thread goes through `offFrame`
+  with a name.
 - **A C header the kit compiles (`simdkit.h`, `simdkern.h`) changed: build with `-f`** -- Nim does
   not see the header change and keeps the old object (a benchmark of the old code). Its kernels
   give the plain loop's very bytes, with AVX2 and without (`tests/test_simdkit.nim`); an AVX2
@@ -1785,8 +1802,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   into `docs/controls.md` (`tools/controlscheck.py` fails otherwise) with
   its example in `tools/shots.nim`.
 - **Keep these up to date with every change** to the API, the build or
-  the behaviour: `skills/retroui/SKILL.md` (how to build apps with the
-  kit), this file, `README.md`, `CHANGELOG.md` (the top section),
+  the behaviour: `skills/retroui/` (how to build apps with the kit, 0.99.15: `SKILL.md` under 15
+  KB -- the rules, a first app, three recipes and the table of which reference to read;
+  `references/*.md` by topic -- controls, async, animation-games, looks, device, packaging,
+  performance, troubleshooting, nim-rules --, each ending with a "Common mistakes" table
+  (mistake | what happens | fix) and itself in five lines; `CHANGES.md`, what changed for app
+  writers, newest first; the copy for an assistant's account is the folder zipped as `retroui.skill`), this file, `README.md`, `CHANGELOG.md` (the top section),
   `BUILDING.md` (builds), `docs/controls.md` (controls), `docs/hig.md`
   (behaviour the guidelines cover), `docs/syntax.md`
   (when the syntax or what a form draws changes: run

@@ -346,7 +346,7 @@ What 0.99.9 adds for a control drawn by hand (from Dial, a clock app):
 | a part that fades in or out | `faded(int(255 * t)): ...` -- seen through as one layer: a shape over another in it hides it as unfaded |
 | text placed by its middle or end | `text(x, y, s, c, align = alCenter)`, `drawTabular(x, y, s, c, align = alRight)` |
 | a place of its own that scrolls | `scrollArea(key, area, contentLen, v)`: the wheel, a finger's fling, the scroll line |
-| a sheet of its own | `let (r, t) = sheetCard(open, h)`, then `sheetFace(r)` and what is in it (SKILL.md's recipe) |
+| a sheet of its own | `let (r, t) = sheetCard(open, h)`, then `sheetScrim(t, r)` (0.99.15: the page dimmed, a tap beside it, Esc, Back), `sheetFace(r)` and what is in it (SKILL.md's recipe) |
 | room round it, in the middle | `padded(16):`, `centered:`, `column(maxW = 430):` |
 | how its frames keep up | `screenRefreshHz()`, `frameVerdict()` (smooth, dropping frames, slow) |
 
@@ -379,6 +379,19 @@ What 0.99.14 adds (around the frame):
 | a slow call into the system | `offFrame(proc () = ...)` (`retroui/offframe`): on the kit's thread for them, in order |
 | a frame's own work in the report | `FrameProfile.workMs` beside `ms`; late by the screen's refresh: `FrameCount.late`, `lateTwice` |
 | where the memory is | `memoryFacts()` (`retroui/memwatch`): the GPU's driver, the dex, the kit's fonts and atlases |
+
+What 0.99.15 adds (from Dial's speed logs and Now Playing):
+
+| | |
+|---|---|
+| a control drawn from pictures: a skin, a game's panel, a chat's bubble, the user's own art | `ninePatch(ninePatchOf([at1x, at2x, at3x], (l, t, r, b)), r, tint = c, edge = neTile, fill = false)` (`retroui/ninepatch`): its corners kept, the rest stretched or tiled; Android's .9.png: `ninePatchOf(png)`, `ninePadding`; `examples/skinned.nim`. The kit's looks keep drawing their own parts with lines, fills and shaders |
+| the page behind a sheet of its own | `if sheetScrim(t, r): open = false` -- dimmed, a tap beside it, Esc, Back; `sheetCard(..., aboveKeyboard = true)` |
+| how much shows through a glass pane | `glassMaterial(r, show = gsTint, shows = 0.3)` |
+| a control named for a screen reader and a script | `accessNode(arButton, label)` after its `interact` |
+| its id from a kind and a label, no string made | `idOfLabel("dial:", key)`, `pushIdOf("list:", key)` |
+| a page's words ready before it shows | `warmText(lines, style)`: their glyphs made, and sent to the GPU, while nothing moves |
+| a part of the frame timed in one line | `profiledCall("dial", drawDial)` |
+| what it costs, from a phone | `speedLog()` (`retroui/speedlog`): Record, Stop, Copy, Share -- the findings in words |
 
 ## 4. Change the kit
 

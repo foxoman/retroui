@@ -5,9 +5,9 @@ import std/[os, strutils, locks, typedthreads, times]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
+import uirelays/target   # (androidApp: an APK, not a program in Termux -- iOS too: 0.99.15)
 when not defined(ios):
   import std/tables
-  import uirelays/target   # (androidApp: an APK, not a program in Termux)
   when androidApp:
     from uirelays/services import systemCall
     import std/atomics
@@ -946,7 +946,7 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
         # calls, in order with the others; the answer is the last one's: false once refused)
         let badge = badgeNow
         let acts = @actions
-        offFrame(proc () {.gcsafe.} =
+        offFrame("system: notify", proc () {.gcsafe.} =
           {.cast(gcsafe).}:
             let ok = try: androidNotify(t, b, icon, tag, badge, acts, progress, ongoing, silent, inPlace)
                      except CatchableError: false
@@ -1008,7 +1008,7 @@ proc clearNotification*(tag = "") =
   else:
     when androidApp:
       if javaAvailable():
-        offFrame(proc () {.gcsafe.} =         # (0.99.14: after what was posted before it)
+        offFrame("system: clearNotification", proc () {.gcsafe.} =   # (0.99.14: in order)
           {.cast(gcsafe).}:
             try: androidClear(tag) except CatchableError: discard)
         return
@@ -1034,7 +1034,7 @@ proc setBadge*(count: int) =
     except CatchableError: discard
   elif androidApp:
     if javaAvailable():
-      offFrame(proc () {.gcsafe.} =           # (0.99.14: off the drawing thread)
+      offFrame("system: setBadge", proc () {.gcsafe.} =   # (0.99.14: off the drawing thread)
         {.cast(gcsafe).}:
           try: androidBadge(c) except CatchableError: discard)
   elif defined(ios):

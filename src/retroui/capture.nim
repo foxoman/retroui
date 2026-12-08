@@ -608,7 +608,7 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
             discard sysSet(c, "zoom", $c.zoom)
       elif not ui.gesturing:
         c.pinchAt = 0
-        let th = interact(idOf("camera-touch:" & key), dst, focusable = false)
+        let th = interact(idOfLabel("camera-touch:", key), dst, focusable = false)
         if th.clicked and sysCaps(c).focus:
           var x = (ui.mx - dst.x) / max(1, dst.w)
           let y = (ui.my - dst.y) / max(1, dst.h)

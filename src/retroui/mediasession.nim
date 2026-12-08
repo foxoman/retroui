@@ -479,7 +479,8 @@ type
     playing*: bool
     canPlay*, canPause*, canNext*, canPrevious*, canSeek*: bool
     actions*: seq[tuple[id, label: string]]  ## its own buttons (Android: a like, a shuffle;
-                                             ## their icons: `sessionActionIcon`)
+                                             ## their icons: `sessionActionIcon`) -- 0.99.15:
+                                             ## its notification's buttons too, ids "n:0"...
     artUrl*: string            ## where its picture is (Linux: often a file:// or http:// address)
     speed*: float              ## how fast it plays (1 normal; 0 paused) -- 0.87
     readAt*: float             ## when `positionMs` was true (epochTime): `sessionPositionNow`
@@ -748,5 +749,12 @@ proc setSessionVolume*(s: MediaSession; v: int): bool {.discardable.} =
 
 proc pressSessionAction*(s: MediaSession; action: string) =
   ## Presses one of the session's own buttons (`MediaSession.actions`: its `id`). Android.
+  ## (0.99.15) An id "n:<i>" is a button of the playing app's notification: its own intent sent.
+  ##
+  ## Another app's player, all from here (0.99.15: what Now Playing kept Java of its own for): its
+  ## volume (`setSessionVolume`, `volume`, `volumeMax`), its app's icon (`sessionAppIcon`), its own
+  ## buttons and its notification's (`actions`, `pressSessionAction`, `sessionActionIcon`), its
+  ## picture -- a bitmap, or a content:// or web address of one (`sessionArt`) --, the app opened
+  ## (`openSessionApp`).
   when androidApp:
     discard systemCall("sessions.press", s.id & "\t" & "custom" & "\t" & action)

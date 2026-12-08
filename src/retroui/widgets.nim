@@ -1799,7 +1799,8 @@ proc glassCorner*(r: Rect; radius = -1.0): tuple[corner: float; squircle: bool] 
   result = (rad, squircle)
   if squircle: result.corner = min(rad * 1.84, half)
 
-proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1) =
+proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1;
+                    shows = -1.0) =
   ## A pane of the glass material in `r`: a card, a panel, a sheet, a bar, a control's face --
   ## a dark frosted card that is mostly itself (`glassRecipe`: one flat body, a band of light
   ## from its lower left to its upper right, `accent` glowing up from under its foot -- none
@@ -1817,7 +1818,10 @@ proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; 
   ## that see-through (`clearShows`, `frostedShows`) over the other apps: they show through it
   ## tinted, not blurred -- the kit can't read their pixels; `gsSolid` is the body whole (0.87).
   ## `gsTint` (0.99.10): what the app drew under it -- a wallpaper it blurred itself -- seen
-  ## through it as it is, as clear; nothing blurred again.
+  ## through it as it is, as clear; nothing blurred again. `shows` (0.99.15, 0 .. 1): how much of
+  ## what is behind shows through this pane, in place of the recipe's (`clearShows`,
+  ## `frostedShows`) -- Clear and Clearer as two strengths of one `gsTint` pane; below 0 the
+  ## recipe's.
   if r.w <= 0 or r.h <= 0: return
   let g = glassRecipe()
   let (reach, squircle) = glassCorner(r, radius)
@@ -1828,7 +1832,8 @@ proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; 
   let flatBehind = not solid and show != gsTint and flatUnder(r, flat, materialUnder)   # (before its own shadow)
   if depth > 0: softShadow(r, rad, depth)
   if not solid:
-    let shows = if show == gsFrosted: g.frostedShows else: g.clearShows
+    let shows = if shows >= 0: clamp(shows, 0.0, 1.0)
+                elif show == gsFrosted: g.frostedShows else: g.clearShows
     if show == gsTint:
       drawMaterial(r, reach, squircle, accent, clamp(1 - shows, 0.0, 1.0), g)
       return
@@ -2796,7 +2801,7 @@ proc scrubLabel*(s: string; v: var int; lo, hi: int; step = 1): bool {.discardab
   ## the field or slider beside it shows it. True when `v` changed.
   let w = labelWidth(s, false)
   let r = place(w, FontH + dp(4))
-  let id = idOf("scrub:" & s)
+  let id = idOfLabel("scrub:", s)
   let hit = interact(id, r, focusable = false)
   var st = state(id)
   if hit.hover or ui.active == id: ui.cursor = curSizeWE
@@ -3487,7 +3492,7 @@ proc glassButton*(label: string; prominent = false; clear = false; glyph = ""; w
   let h = if fingers(): dp(44) else: max(CtrlH + dp(4), dp(30))
   let natural = if lw == 0: h else: gw + (if gw > 0: dp(8) else: 0) + lw + dp(36)
   let r = place(if w > 0: w else: natural, h)
-  let id = idOf("glassbtn:" & label & glyph)
+  let id = idOfLabel("glassbtn:", label, glyph)
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -3516,7 +3521,7 @@ proc buttonAt*(key: string; r: Rect; label: string; st = TextStyle(); enabled = 
                down = false): bool {.discardable.} =
   ## A push button at `r` (for bars and overlays laid out by hand); true
   ## when clicked. `down` draws it held in (a toggle that is on).
-  let hit = interact(idOf("btnat:" & key), r, focusable = false, enabled = enabled)
+  let hit = interact(idOfLabel("btnat:", key), r, focusable = false, enabled = enabled)
   if accessOn:
     accessNode(if down: arToggleButton else: arButton, label,
                states = (if down: {asPressed} else: {}) + offWhen(enabled))
@@ -3931,7 +3936,7 @@ proc scrollArea*(key: string; area: Rect; contentLen: int; v: var int; sideways 
   ## wheel, a finger's drag and its fling, gliding as the kit's lists do; on a touch screen the
   ## thin scroll line while it moves (`hint`). Draw it `v` up (or to the left) in `area`'s clip.
   ## `key` names it among the window's scrollers. True when `v` moved.
-  let id = idOf("scrollArea:" & key)
+  let id = idOfLabel("scrollArea:", key)
   let hi = max(0, contentLen - (if sideways: area.w else: area.h))
   v = clamp(v, 0, hi)
   let was = v
@@ -4241,12 +4246,16 @@ type
     ## (`runs`: a line that mixes directions -- Arabic with Latin words or
     ## numbers in it -- in its pieces as shown; empty for one direction)
 
+var partBuf: string     # (0.99.15: `partW`'s, kept -- a text box drew three new strings a frame)
+
 proc partW(s: string; a, i: int): int =
   ## Width of bytes `a ..< i`, the letter before `i` joined as it is in the
   ## whole word (a zero width joiner after it).
-  if i <= a: 0
-  elif joinsAt(s, i): textWidth(s[a ..< i] & "\u200D")
-  else: textWidth(s[a ..< i])
+  if i <= a: return 0
+  partBuf.setLen(0)
+  for j in a ..< i: partBuf.add s[j]
+  if joinsAt(s, i): partBuf.add "\u200D"
+  textWidth(partBuf)
 
 proc lineRtl(t: string; pass: bool): bool =
   ## (a shown line of a text box reads right to left: drawn so; in a
@@ -8526,7 +8535,7 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   if overflows(max(CtrlH + 1, tw + dp(10)), "tool:" & caption & tip,
                caption & "   " & tip, enabled, down, result): return
   let r = place(max(CtrlH + 1, tw + dp(10)), if tbar.on: tbar.h - 6 else: CtrlH - 1)
-  let id = idOf("tool:" & caption & tip)
+  let id = idOfLabel("tool:", caption, tip)
   let lit = toolRun(id, r, enabled)
   var hit = interact(id, r, focusable = false, enabled = enabled)
   if lit: runKeys(id, hit)
@@ -8638,7 +8647,7 @@ proc styledPicInk(s: ControlStyle; chosen, down, hot, enabled: bool): Color =
 
 proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabled: bool;
                w, h: int): bool =
-  let id = idOf("picbutton:" & label)
+  let id = idOfLabel("picbutton:", label)
   let lk = if look == blDefault: blTextBeside else: look
   let (nw, nh) = labeledSize(pic, label, lk)
   let r = place(if w > 0: w else: max(nw, if lk == blTextOnly: buttonWidth(label) else: 0),
@@ -8705,7 +8714,7 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
 proc buttonAt*(key: string; r: Rect; label: string; pic: ButtonPic; look = blTextBeside;
                enabled = true; down = false): bool {.discardable.} =
   ## `buttonAt` with a picture, the `look` way.
-  let hit = interact(idOf("btnat:" & key), r, focusable = false, enabled = enabled)
+  let hit = interact(idOfLabel("btnat:", key), r, focusable = false, enabled = enabled)
   if accessOn:
     accessNode(if down: arToggleButton else: arButton, label,
                states = (if down: {asPressed} else: {}) + offWhen(enabled))

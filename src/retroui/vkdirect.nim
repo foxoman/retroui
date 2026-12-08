@@ -319,11 +319,14 @@ proc vdReadable(t: int): int =
   if gTexes[t - 1].layout != LayoutRead: toLayout(t, LayoutRead)
   t
 
+var vdSetsNow, vdSetsLast: int   # (0.99.15: the sets the frame took -- `vulkanFacts`)
+
 proc vdSet(texs: array[3, int]; linear: array[3, bool]): VkObj =
   ## (a draw's set: its three textures and their samplers)
   var ainfo = VkDescriptorSetAllocateInfo(sType: StDescriptorSetAllocateInfo, descriptorPool: vdPools[gSlot],
                                           descriptorSetCount: 1, pSetLayouts: addr vdSetLayout)
   if vk.f.allocateDescriptorSets(vk.dev, addr ainfo, addr result) != 0: return 0
+  inc vdSetsNow
   var imgs: array[6, VkDescriptorImageInfo]
   var writes: array[6, VkWriteDescriptorSet]
   for i in 0 .. 2:
@@ -810,6 +813,8 @@ proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: open
 
 proc vdPresent(damage: openArray[Rect]): bool {.nimcall.} =
   endPass()
+  vdSetsLast = vdSetsNow
+  vdSetsNow = 0
   vdTarget = gFrame
   if vdPixels:
     # (0.99.7: read into the driver's buffer, the parts that changed, and shown by it)
@@ -876,4 +881,30 @@ proc vulkanBackendOffscreen*(w, h: int) =
   vdOffW = w
   vdOffH = h
 
+proc vulkanFacts(): seq[(string, string)] {.nimcall.} =
+  ## (0.99.15, `memwatch.memoryFacts`) What Vulkan's backend holds: its textures (not the
+  ## window's images), its buffers, what was let go of and waits for the GPU, the sets a frame takes.
+  if not gStarted: return
+  proc mb(b: int64): string = formatFloat(float(b) / 1048576, ffDecimal, 1) & " MB"
+  var n = 0
+  var bytes = 0'i64
+  for t in gTexes:
+    if t.used and not t.swap and t.img != 0:
+      inc n
+      bytes += int64(t.w) * int64(t.h) * int64(max(1, t.bpp))
+  var bufs = 0
+  var bufBytes = 0'i64
+  for s in gSlots:
+    if s.ring.cap > 0:
+      inc bufs
+      bufBytes += int64(s.ring.cap)
+    for b in s.extra:
+      inc bufs
+      bufBytes += int64(b.cap)
+  result.add ("Vulkan textures", $n & ", " & mb(bytes))
+  result.add ("Vulkan buffers", $bufs & ", " & mb(bufBytes))
+  result.add ("Vulkan let go of, not yet destroyed", $gGraveyard.len)
+  result.add ("Vulkan sets the last frame took", $vdSetsLast)
+
 gpuBackendMakers[gaVulkan] = vulkanBackend
+gpuBackendFacts = vulkanFacts

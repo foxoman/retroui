@@ -27,7 +27,7 @@
 
 import std/[macros, os, locks, tables]
 import core, gfx, gluemarks
-when defined(android) or defined(wasm): import std/strutils
+when defined(android) or defined(wasm): import std/[strutils, monotimes], frameprof
 import uirelays/[services, input]
 
 macro retroGlue*(folders: varargs[untyped]): untyped =
@@ -96,7 +96,9 @@ proc glueCall*(target, what: string; args: varargs[string]): string =
   when defined(android) or defined(wasm):
     var a = target & "\t" & what
     for x in args: a.add "\t" & x
+    let t0 = profBegin("system")        # (0.99.15: a span of the frame report's)
     result = systemCall("glue.call", a)
+    if t0 != MonoTime(): profEnd("system: " & what, t0)
     if result == "\0": result = ""
   else:
     discard (target, what, args.len)   # (no code of the system's to call here)

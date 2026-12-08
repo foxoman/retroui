@@ -36,6 +36,7 @@ import std/[os, strutils, dynlib, times]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services
+import std/monotimes, frameprof
 when defined(macosx) or defined(ios):
   import std/macros
 when not defined(windows):
@@ -188,7 +189,9 @@ proc javaRaw(what: string; fields: openArray[string]; args: openArray[JArg]): st
   var parts: seq[string]
   for f in fields: parts.add escapeField(f)
   for a in args: parts.add escapeField(encodeArg(a))
+  let t0 = profBegin("system")          # (0.99.15: each call a span of the frame report's)
   let r = systemCall("native." & what, parts.join("\t"))
+  if t0 != MonoTime(): profEnd("system: " & (if fields.len >= 2: fields[1] else: what), t0)
   if r == "\0" or r.len == 0: "enot available here (an Android app, not Termux)"
   else: r
 
@@ -900,7 +903,7 @@ proc keepScreenOn*(on: bool): bool {.discardable.} =
         if javaAvailable():
           # (0.99.14: on the kit's thread for such calls -- the UI thread's turn waited for there,
           # 10-40 ms on a phone, not in the frame that asked; true: asked)
-          offFrame(proc () {.gcsafe.} =
+          offFrame("system: keepScreenOn", proc () {.gcsafe.} =
             onUiThread:
               let w = javaActivityObj("getWindow")
               discard javaCall(w, if on: "addFlags" else: "clearFlags", 128)  # FLAG_KEEP_SCREEN_ON

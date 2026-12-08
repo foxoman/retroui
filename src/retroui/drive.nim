@@ -942,9 +942,9 @@ when not defined(wasm):
     for st in steps:
       let verb = st.split(':', 1)[0].strip.toLowerAscii
       if verb notin ["click", "dblclick", "rclick", "drag", "type", "key", "wait", "shot", "quit", "focus",
-                     "set", "scroll", "report"]:
+                     "set", "scroll", "report", "frames"]:
         return "no step \"" & verb & "\" (click, dblclick, rclick, drag, type, key, wait, shot, focus, " &
-               "set, scroll, report, quit)"
+               "set, scroll, report, frames, quit)"
     ""
 
   proc pointArg(a: string): seq[string] =
@@ -957,7 +957,7 @@ when not defined(wasm):
   proc stepReq(st: string): Req =
     ## (a step as a driver's command: "click:Open", "drag:@10,10>@200,10", "type:Hi",
     ## "key:ctrl+s", "wait:2" seconds or "wait:Saved" a control, "shot:FILE", "set:Name=value",
-    ## "focus:Name", "quit")
+    ## "focus:Name", "frames:60" frames with nothing changed, "quit")
     let parts = st.split(':', 1)
     let verb = parts[0].strip.toLowerAscii
     let arg = if parts.len > 1: parts[1] else: ""
@@ -991,6 +991,10 @@ when not defined(wasm):
       result.add [("cmd", "scrollfor", true), ("secs", p[0].strip, true)]
       if p.len > 1 and p[1].strip.len > 0: result.add ("name", p[1].strip, true)
     of "report": result.add [("cmd", "report", true), ("file", arg.strip, true)]
+    of "frames":
+      # (0.99.15: "frames:N" -- N frames with nothing changed, drawn anew: RETRO_STRICT's
+      # allocations, a frame's cost at rest)
+      result.add [("cmd", "wait", true), ("frames", arg.strip, false)]
     of "type": result.add [("cmd", "type", true), ("text", arg, true)]
     of "key": result.add [("cmd", "key", true), ("key", arg.strip, true)]
     of "wait":

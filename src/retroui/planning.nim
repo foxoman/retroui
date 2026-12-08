@@ -199,7 +199,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
   result.toPos = (-1, -1)
   let h = if height < 0: remainingH() else: height
   let r = place(0, h, fill = true)
-  let id = idOf("kanban:" & key)
+  let id = idOfLabel("kanban:", key)
   let kind = "kanban:" & key
   var st = state(id)
   let n = lanes.len
@@ -582,7 +582,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
   result.task = -1
   let h = if height < 0: remainingH() else: height
   let r = place(0, h, fill = true)
-  let id = idOf("gantt:" & key)
+  let id = idOfLabel("gantt:", key)
   var st = state(id)
   let n = tasks.len
   let oldSel = sel
@@ -1103,7 +1103,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
   result.item = -1
   result.addMinute = -1
   if not day.valid: day = today()
-  let id = idOf("agenda:" & key)
+  let id = idOfLabel("agenda:", key)
   let ip = addr items                    # (for the procs inside: not a var param)
   let before = (day, mode)
   let total = if height < 0: remainingH() else: height
@@ -1606,7 +1606,7 @@ proc kpiTile*(label, value: string; delta = NaN; deltaNote = "";
   if not target.isNaN: h += dp(16)
   h += dp(8)
   let r = tileCell(w, h)
-  let id = idOf("kpi:" & label)
+  let id = idOfLabel("kpi:", label)
   var hit = interact(id, r)
   spaceKey(id, hit)
   if hit.focused: ui.takesEnter = true   # (as a button: before a default button too)
@@ -1661,7 +1661,7 @@ proc statCard*(glyph, label, value: string; detail = ""; color = Color();
   let big = style(bold = true, size = 1.5)
   let h = dp(14) + FontH + lineHeight(big) + (if detail.len > 0: FontH else: 0) + dp(6)
   let r = tileCell(w, h)
-  let id = idOf("stat:" & label)
+  let id = idOfLabel("stat:", label)
   var hit = interact(id, r)
   spaceKey(id, hit)
   if hit.focused: ui.takesEnter = true   # (as a button: before a default button too)
@@ -1793,7 +1793,7 @@ proc orgChart*(nodes: var seq[OrgNode]; sel: var int; height = -1;
   result.node = -1
   let h = if height < 0: remainingH() else: height
   let r = place(0, h, fill = true)
-  let id = idOf("orgchart:" & key)
+  let id = idOfLabel("orgchart:", key)
   var st = state(id)
   let n = nodes.len
   let oldSel = sel

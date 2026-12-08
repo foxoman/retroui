@@ -19,7 +19,7 @@
 # Retro Navigator's picture, WebKitGTK too (libwebkit2gtk-4.1-0).
 set -eu
 cd "$(dirname "$0")/.."
-apps=${*:-hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone site starcatch speed}
+apps=${*:-hello charts native gallery gallery-forms hrbook magazine sevenguis navigator retrodns podcast grow bmi higdesk higphone site starcatch speed skinned}
 out=docs/examples
 mkdir -p "$out" build/shots
 case " $apps " in
@@ -39,6 +39,15 @@ for app in $apps; do
         "$home/mag/Retro-04-page3.png" -resize x700 +append -bordercolor white -border 12 \
         "$out/magazine.png"
       rm -rf "$home"
+      continue ;;
+    skinned)
+      nim c -d:release --hints:off -o:build/shots/$app examples/$app.nim > build/shots/$app.txt 2>&1
+      env -u DISPLAY -u RETRO_FRAME RETRO_SIZE=420x320 RETRO_DRIVER=fb RETRO_FB_FILE=build/shots/$app.raw \
+        RETRO_SNAPSHOT=build/shots/$app-end.png RETRO_SCRIPT="click:Play;click:Play;wait:0.3;shot:$out/$app.png;quit" \
+        timeout 60 build/shots/$app > /dev/null 2>&1
+      rm -f build/shots/$app-end.png build/shots/$app.raw
+      rm -rf "$home"
+      ls -l "$out/$app.png"
       continue ;;
     starcatch)
       # (a game: never at rest -- the picture taken three seconds in)

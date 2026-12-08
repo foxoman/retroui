@@ -1892,7 +1892,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   let minH = FontH + dp(16)
   let h = max(minH, if height < 0: remainingH() else: height)
   let r = place(0, h, fill = true)
-  let id = if key.len > 0: idOf("richedit:" & key) else: idOf(d, "richedit")
+  let id = if key.len > 0: idOfLabel("richedit:", key) else: idOf(d, "richedit")
   let area = rect(r.x, r.y, r.w - SbW, r.h)
   let inner = rect(area.x + 2, area.y + 2, max(1, area.w - 3), max(1, area.h - 3))
   let pad = dp(6)

@@ -1,0 +1,244 @@
+# The device: phones, tablets, the system
+
+(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+
+What a phone or a tablet has that a desktop does not, and the system's own parts: links,
+notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.15
+
+- The floating window: `floatingPlace()` is a read (the kit keeps the place as it moves the
+  window: no call into Android a frame). `floatingClose = fcHide` makes its close box hide it
+  (`hideFloating`) and the app runs on -- its sound, its service -- until `showFloating`;
+  `fcQuit` (as before) ends the app. The phone's Back stays the app's (`backPressed`).
+- `wallpaperState()` beside `wallpaperPicture` (looks.md).
+- The system's media controls (`retroui/mediasession`) list every button the session shows: its
+  own actions and those of the app's notification (ids "n:0", "n:1"...), the volume, the app's
+  icon, the art (a file, a content:// picture, a web one), and open the app.
+- Calls into the system are the kit's thread's (async.md); each is timed in the frame report and
+  the speed log (performance.md).
+
+**A phone, an upright tablet, a tablet on its side**: `sizeClass()` (compact under 600 dp, medium,
+expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
+
+## In detail
+
+- The device's own model (`retroui/modelstore`, `retroui/devicemodel`): the AI
+  Connector's form is `aiServiceForm(settings, modelsOpen)` (it offers "This
+  device", `akDevice`), and `modelStoreDialog(modelsOpen)` downloads models when
+  asked; then `newAiChat(settings, ...)` works offline. One answer, no
+  conversation: `askOnce(settings, system, text, onDone)` and
+  `onceAnswer(settings, job)`. Search by meaning: `retroui/meaning`
+  (`openMeaningIndex(file, modelPath(m))`, `update(items)`, `find(task,
+  question)`). Never put a model in the app.
+
+- Pictures through trained models (`retroui/nnet`, `retroui/vision`), each in a
+  `job`: `depthOf(loadNet(modelPath(storeModel("depth-anything-v2-small"))), px,
+  w, h)` (0 .. 1, 1 nearest), `subjectOf(net, px, w, h)` (0 .. 255),
+  `readText(det, rec, px, w, h)` (`TextLine`: `text`, `corners`, `score`; the
+  files of `storeModel("ppocr-v3")` by `filesOf`/`modelFilePath`; Arabic:
+  `chars = arabicChars, arabic = true`). `modelStoreDialog(open, {muDepth,
+  muSubject, muText})` offers them.
+
+- `trayIcon(png, tip, ["&Show", "-", "E&xit"])` (`retroui/tray`) every
+  frame while wanted: `.clicked`, `.picked` (the item's index).
+
+- Video: `videoView(url, height, w, autoplay = true, controls = false, key = "tv")` -- on
+  Android the system's player in a window of its own over the app (nothing of the app's drawn
+  over its picture: put a player's bars above and below it); `videoFullScreen("tv", true)`
+  while it is drawn as big as the window (the phone on its side, the bars away).
+  `under = true` (0.99, Android; `webView` and `glueView` take it too): the system's view goes
+  under the app's drawing -- draw your own play button, captions, a card after it and they
+  are on the picture; a press no control takes there goes to the view (`underView`, `hole`).
+
+- Sound: `audioView(url, speed = 1.5, title = "...", key = "player")`,
+  `seekVideo("player", ms)`, `playVideo("player")`; it plays on in the
+  background on Android (retroapk adds the service) and iOS. A player the app
+  draws itself (a music app): `audioPlayer(path, "music", autoplay = true)` every
+  frame (its `VideoEvent`: playing, `ended` in the frame it ended, position,
+  length), `setPlayerVolume("music", 0.7)`, `setPlayerEqualizer("music", gains)`
+  (10 bands, `EqualizerBands`; `playerEqualizer()` says if there is one); with
+  `setNowPlaying` and `mediaKeys()` for the lock screen. What the OTHER apps play:
+  `mediaSessions()` (Android, Linux, Windows; each one's `title`, `artist`, `positionMs` -- `sessionPositionNow(s)` between
+  reads --, `volume`/`setSessionVolume`, `sessionAppIcon`, `sessionActionIcon`, `openSessionApp`,
+  `playing`, `canNext`...,
+  `actions`; ask once a second), `pressSession(s, mkPlayPause)`, `pressSessionAction(s, id)`,
+  `sessionArt(s)` -- Android (`canSeeSessions()`, else `askToSeeSessions()`: the user gives
+  "Notification access"; retroapk adds the listener) and Linux (MPRIS). The phone's music:
+  `musicAccess()` / `askMusicAccess()` (Android asks the user), `musicFolders()`;
+  each file's tags and cover with `retroui/audiotags` (`readAudioTags(path)`), on
+  a `job` for a library. Its event's
+  `error` says why the system could not play it (show it). Plain
+  `http://` addresses need `retroapk --cleartext` / `retroios --cleartext`
+  (else the kit asks for https).
+
+- Shared in: `retroapk --share-target:text/plain,image/*` puts an Android
+  app in the other apps' share sheets, `--opens:image/*,application/pdf` in
+  a file manager's "Open with"; `sharedIn()` (`retroui/system`, each frame)
+  gives what came: `text`, `files` (copied into the cache), `origins` (the
+  document each came from when it may be written back to:
+  `adoptSystemFile(file, origin)` writes the copy's changes back).
+
+- Android extras (`retroui/system`): `notify(..., actions = ["Mark as
+  read"])` puts buttons on a notification and `notificationActions()`
+  (each frame) gives the presses as (tag, action) -- on Linux and the BSDs
+  too (0.99.8, the app's own D-Bus connection; the notification needs a
+  `tag`); `retroapk --widget`
+  gives the app a home-screen widget that `homeWidget(title, text,
+  ["Pause"])` fills (its presses: the tag "widget"); `--shortcut:"Label=action"`
+  a shortcut on the app's icon (its press: the tag "shortcut"); `--icon-fg`,
+  `--icon-bg` the adaptive icon; `--tv` (and `--banner`) a TV box's home row;
+  `--aar:lib.aar` (or a folder of them, with their dependencies) an Android
+  library -- its classes, manifest, resources and R, native libraries --
+  (needs the SDK's aapt2, d8 and android.jar, and javac); `installApk(path)`
+  hands a package to the installer (`--permission:REQUEST_INSTALL_PACKAGES`),
+  `retroui/apkinfo`'s `readApk` reads one. The camera: `cameraCaps`,
+  `cameraZoom`, `cameraFlash`, `cameraFocus`, `cameraExposure`; on
+  Android `cameraPhoto` is full size and the view zooms with two fingers.
+
+**The device** (`import retroui/device`): `takeLink()` each frame (`retroapk
+--links:myapp`, `retroios --links:myapp`, `registerLinks(["myapp"])` on Linux and Windows),
+`askUnlock(reason)` then `unlockAnswer() == laOk` (Windows Hello too), `motion()`/`shaken()`,
+`pictureInPicture()` (`retroapk --pip`; desktops: the window small in a corner, a double click or
+Esc back -- exactly where it was, 0.99.12; iOS 15+: the system's small window showing the app's
+frames, `setAutoPip` too), `dragToApps(paths)`/`droppedFromApps()` (Android; desktops drag files
+out; iOS 0.99.12: call `dragToApps` as the finger comes down -- the system's long press lifts it),
+purchases
+`storeStart()` until `ssReady`, `storeProducts(ids)`, `storeBuy(id)`, `storeEvent()` each frame,
+`storeFinish(purchase, consumable)` (Android: the app brings Play Billing with `--java`). Codes:
+`qrRead(bitmap)`, `barcodeRead(bitmap)` (`retroui/barcode`), `scannerView()` (`retroui/scanner`).
+Values with every version kept cheaply (undo of a big document, last frame's state):
+`PVec`, `PMap`, `PSet`, `Rope`, `PBox`, `diff` (`retroui/persist`, in `import retroui`:
+`let b = a.add(x)` leaves `a` as it was; `@v` its items as a seq; `vecBuilder`/`mapBuilder` for a large one); any value as text: `retroui/nif`
+(`saveNif(path, v)`, `loadNif(path, T, default)`). Names since 0.85 (no name in two modules:
+`tools/namescheck.py`): Board's `ArrowEnd`, `boardUndoBudget`; `FileJobState`; `FreehandPoint`;
+`GeoPlace`, `FeatureKind`; `CssProp`, `CssTextAlign`, `CssDir`, `CssFlexJustify`,
+`CssFlexAlign`; `LayoutDoc`, `LayoutPage`; `PBox`; the photo engine's `LayerEffect`,
+`StrokeCap`, `StrokeJoin`.
+
+**The system's features** (`import retroui/system`; docs/system.md has
+every system's answer and what the app declares): `notify`, `setBadge`,
+`share`, `haptic`, `vibrate`, `location` (every frame while needed:
+`psWaiting` until the first fix), `speak`, `setOpenAtLogin`,
+`requestAttention`, `online`, `systemLanguage`, `battery`, `deviceInfo`,
+`revealFile`. "Not here" answers false (never raises): fall back
+(`share` false -> `putClipboardText`; `notify` false -> `toast`). Ask from a
+click (phones and browsers ask the user). Secrets: `retroui/secrets` (on
+macOS and Linux a keyring may wait for its password: ask for a secret
+needed at start on a thread, not in the first frame);
+signing in: `retroui/oauth`; updates inside the app, signed:
+`retroui/update` (`checkForUpdate(url, publicKey, version)`,
+`downloadUpdate`, `installUpdate`, `restartApp`; `retrokit update-key`,
+`retrokit update-sign update.json`). What the computer is doing:
+`import retroui/sysmon` -- `startMonitor()` once, then `latestSample()` in
+the frame (never waits; nil before the first: the processor, its cores,
+the memory, the disks, the network, the battery, every process),
+`monitorHistory()` for graphs, `setMonitorInterval` (slower while hidden),
+`endProcess(p)` (refuses an id that is another program's by now),
+`setPriority`, `startupItems`, `connections`, `appendHistory` /
+`loadHistory`; examples/taskman.nim uses all of it. A command as the
+computer's administrator (a setting of the whole computer): `import
+retroui/admin` -- `runAsAdmin(key, exe, args, why)` each frame until it is
+not `adWaiting` (the system asks: UAC, polkit's pkexec, macOS's password
+dialog; `adNone` on phones and pages; `canRunAsAdmin()`). An Android app's
+own Java (a service, a receiver, a VPN): `retroapk --java:DIR` puts
+DIR/classes.dex in as classes2.dex and DIR/manifest.txt's entries in the
+manifest; call it by reflection (`retroui/native`). examples/retrodns.nim
+does both.
+
+**The hardware, the desktop's shell, the user's own data** (0.87, docs/system.md): each part
+`canX()`, then the call; the user's data `xAllowed()` (`paYes`, `paNo`, `paAsk`) and `askX()`.
+`import retroui/hardware`: `setTorch`, `screenBrightness`/`setScreenBrightness`,
+`volume`/`setVolume` (0 .. 1, -1 unknown), `nfcState`, `bluetoothState` (`hsNone`, `hsOff`,
+`hsOn`), `startSensor(skLight)`/`sensor`/`stopSensor` (iOS: pressure, steps, compass,
+nearness), `screenOn`, `screenLocked`, `powerSaving`. `import retroui/shell`:
+`registerFileTypes(["rdoc"], "Retro document")`, `openedFiles()`, `addRecentFile`/`recentFiles`,
+`setDockMenu(items)`/`dockMenuPicked()` (Windows: the jump list), `onBattery`, `powerChanged`.
+`import retroui/personal`: `contacts()`, `calendarEvents(from, to)`, `addCalendarEvent`,
+`photos(n)`/`photoPicture(p, side)` (Linux and Windows: GNOME's, Thunderbird's, Windows
+Contacts' -- nothing asked). `share(text, url, files)` reaches Windows' share sheet too. Never
+ask for a permission at start: ask when the user wants the feature.
+
+**A time, a zone** (0.99.9): `notifyAt(time, title, body, tag = "alarm", repeatDays = {dMon ..
+dFri})`, `cancelNotifyAt("alarm")` (`retroui/notifyat`: Android's alarm clock posts it with the app
+closed; 0.99.11 Windows, macOS, iOS and Linux's systemd too; elsewhere while it runs);
+`zoneTime("Asia/Muscat")`, `utcOffsetAt(zone, t)`, `zoneNames()` (`retroui/timezones`; Windows from
+its ICU). `notify(..., tag, actions = ["Reply"])` buttons, heard by `notificationActions()` each
+frame: Android, Linux, Windows, iOS, macOS (0.99.12: Windows with the app closed too -- started
+for it --, and a bare macOS program through a helper bundle the kit makes).
+
+**The system's other parts** (`retroui/system`, docs/system.md): `metered()`,
+`systemWoke()` (true the frame after the computer slept), `systemPrefs()`
+(less movement, high contrast, the text's size: the kit follows them),
+`keepScreenOn(true)` on every system; `copyPicture(bitmap)` and
+`pastePicture()` (the clipboard's pictures; Android, iOS and a pasted one on
+the web too, 0.99.11); `globalHotkey("Ctrl+Alt+N")` (a shortcut of the whole
+desktop: Windows, X11, macOS; Wayland through its portal, 0.99.11);
+`scheduleBackgroundCheck(15)` after `onBackgroundCheck(check)` (Android,
+desktops, iOS -- the program started with `--retro-background-check` ends
+after the check; `retroui/bgcheck`); `watchFolder(dir)` and
+`changes(w)` each frame (`retroui/files`); `retroui/install` (the app
+installs itself for the user: `installFlags`, `installForUser`).
+`retrokit linux PROGRAM` makes .deb, .rpm, PKGBUILD and a .tar.gz with
+install.sh; `RETRO_LANG=pseudo` shows every text stretched and marked, to try
+a layout for other languages.
+
+- On Android an app is a window like other apps' in split screen, a tablet's small floating
+  window and desktop windowing (the system's frame round it, sized down to 320 by 320 dp): lay
+  it out for every size (`isCompact()`), don't fix the orientation unless it must be.
+
+- A phone app is made for tablets too: `isCompact()` (a phone in portrait) gives pages one
+  over another with Back; otherwise (a tablet, a phone on its side, a computer) put the list
+  down the left -- about a third, at most 340 dp -- and the page chosen beside it, each
+  under its own `navBar` (Back only past the first page beside it), the row shown drawn
+  chosen with `tableRow(selected = true)`; the phone's Back then closes the app. Draw both
+  in its tests. `listDetail(open, listW)` does it for a simple list and its details.
+
+- TV apps (0.99.1, docs/tv.md): `retroapk app.nim --tv --banner:banner.png`; `isTv()`; on a TV
+  `arrowFocus` (the arrows move the focus to the nearest control that way) and `tvSafe` (48 points
+  off the sides, 27 off top and foot) are on by themselves -- give a control you draw yourself
+  `focusFrame(r)`; `posterRow(title, pictures: openArray[(string, Bitmap)], key)` the simplest
+  shelf; `webFocus(key)` gives a page the remote's keys (Back takes them back).
+
+- A widget-like app: `setBareWindow(true)` (no title bar of the kit's, `Pad` 0, `remainingH`
+  what is truly left); `import retroui/floating`: `setTransparentWindow(true)` (clear where
+  nothing is drawn: paint what is solid yourself, use `gsSolid` glass there),
+  `setFloatingWindow(true, w, h, roomW, roomH)` (Android: over the other apps -- check
+  `canFloat()`, else `askToFloat()`; desktops: kept above, no frame; a press beside the
+  controls drags it), `setFloatingSize(w, h)` (no stretched frame: the picture is `roomW` x
+  `roomH` from the start), `setFloatOnly(true)`, `hideFloating()`/`showFloating()` (a close box:
+  the app runs on, nothing brought forward; no timed frames while hidden or the screen is dark),
+  `setFloatingBlur(radius, corner)` before it floats (Android 12+: the system blurs the other
+  apps behind it; Windows, macOS, KDE on X11 the system's own blur, 0.99.11; Wayland 0.99.12:
+  ext-background-effect-v1 or KWin's, no `corner`; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
+  (`frameShown`). APK: `retroapk --overlay` (added by itself),
+  `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`. Where the
+  system blurs nothing (0.99.10): `frost = wallpaperPicture(blur = 30)` once (`retroui/wallpaper`;
+  nil on Android 13+ for most apps; the desktop's picture on Windows, macOS, GNOME, KDE),
+  `floatingPlace()` (the window's place, the screen's size),
+  then in `beginMask(r, c, sq)` with `(c, sq) = glassCorner(r)` the picture drawn as big as the
+  screen from `-p.x`, `-p.y`, and `glassMaterial(r, show = gsTint)` over it. A picture in rounded
+  corners: `drawBitmap(r, b, radius, squircle = true)`.
+
+- `paramCount`, `paramStr` or `commandLineParams` in an app: an Android or
+  iOS app and a web page have no command line, Nim raises, and the app
+  closes at its start. `appArguments()` gives none there.
+
+## Common mistakes
+
+| Mistake | What happens | Fix |
+|---|---|---|
+| `floatingPlace()` read from a timer of your own | nothing more: it is a read now | read it where you draw |
+| The floating window's close box ending a widget's app | its sound and its service stop | `floatingClose = fcHide` |
+| `paramCount`/`paramStr` in an app | an Android or iOS app has no command line: it raises at its start | `appArguments()` |
+| A phone layout by the window's pixels | a tablet gets a stretched phone | `sizeClass()`, `upright()`, `column(maxW = 560)` |
+| A bar of your own at the window's foot while typing | under the keyboard | above `keyboardRect().y` |
+| Driving an APK with `RETRO_DRIVE` built without `--debuggable` | only the look's settings are read | `retroapk app.nim --debuggable` |
+
+## In five lines
+
+1. One layout chosen by `sizeClass()` and `upright()`, never by pixels.
+2. The system's calls run off the frame; their answers come in later frames.
+3. The floating window: `floatingPlace()` a read, `floatingClose = fcHide` for a widget.
+4. Notifications, media controls, links: `retroui/system`, `retroui/mediasession`.
+5. Never the command line on a phone: `appArguments()`.

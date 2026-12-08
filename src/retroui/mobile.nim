@@ -441,7 +441,7 @@ proc wheelImpl(items: openArray[string]; gen: proc (i: int): string; count: int;
       for i in [0, n - 1, clamp(sel, 0, n - 1)]: ww = max(ww, textWidth(itemAt(i), wheelStyle()))
     ww += dp(30)
   let r = place(ww, rh * rows + 4)
-  let id = if key.len > 0: idOf("wheel:" & key) else: idOf(sel, "wheel")
+  let id = if key.len > 0: idOfLabel("wheel:", key) else: idOf(sel, "wheel")
   let hit = interact(id, r, enabled = enabled and n > 0)
   # (in a group: its face alone, the group's frame and band round them all at its end)
   let grouped = wheelGroupOn and glassLook()
@@ -762,7 +762,7 @@ proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label =
   let bw = if gloss: max(bh * 3 div 2, dp(40)) else: max(bh, dp(30))
   let vw = max(textWidth($lo), textWidth($hi)) + dp(18)
   let r = place(if w > 0: w else: 2 * bw + vw, bh)
-  let id = if label.len > 0: idOf("quantity:" & label) else: idOf(v, "quantity")
+  let id = if label.len > 0: idOfLabel("quantity:", label) else: idOf(v, "quantity")
   # (Gloss: the number, then the stepper of its time -- - and + in one piece)
   let minus = if gloss: rect(r.x + r.w - 2 * bw, r.y, bw, r.h) else: rect(r.x, r.y, bw, r.h)
   let plus = rect(r.x + r.w - bw, r.y, bw, r.h)
@@ -1439,14 +1439,15 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
       ui.keyUsed = true
       ui.focus = sid + Id(focusedAt)
 
-proc sheetCard*(open: bool; h: int; key = ""): tuple[r: Rect; t: float] =
+proc sheetCard*(open: bool; h: int; key = ""; aboveKeyboard = true): tuple[r: Rect; t: float] =
   ## (0.99.9) A sheet of your own, placed and moved as the kit's bottom sheet is: `h` logical
   ## pixels tall along the window's foot (the system's bar under it in it; in from the edges in
   ## the glass look, as wide as `beginBottomSheet`'s on a tablet), sliding up as `open` turns true
   ## and down as it turns false. `r` is where it is now, `t` how far it is open (0 .. 1: dim what
   ## is behind by it). Nothing to draw while `t` is 0; draw its face with `sheetFace(r)`, then
   ## what is in it, on the dialogs' layer (`pushLayer(LayerDialog)`) when it is over the page.
-  ## `key`: one of several.
+  ## `key`: one of several. `aboveKeyboard` (0.99.15): moved up over the on-screen keyboard while
+  ## it is up (`keyboardRect`). The page behind dimmed, a tap beside it, Esc and Back: `sheetScrim`.
   let t = animated(if open: 1.0 else: 0.0, 240, key)
   let top0 = if ui.winY == 0: ui.captionH else: ui.winY
   let room = rect(ui.winX, top0, ui.w, ui.h - top0)
@@ -1457,7 +1458,42 @@ proc sheetCard*(open: bool; h: int; key = ""): tuple[r: Rect; t: float] =
   let hh = min(h + (if floatSheet: 0 else: ui.safe.bottom), room.h - dp(24))
   let y = room.y + room.h - hh - (if floatSheet: dp(8) else: 0)
   let off = int(float(room.y + room.h - y) * (1 - t))
-  (rect(room.x + (room.w - w) div 2, y + off, w, hh), t)
+  var lift = 0
+  if aboveKeyboard:
+    let kb = keyboardRect()
+    if kb.h > 0: lift = max(0, y + hh - kb.y)
+  (rect(room.x + (room.w - w) div 2, y + off - lift, w, hh), t)
+
+proc sheetScrim*(t: float; sheet: Rect; key = ""): bool =
+  ## (0.99.15) What a sheet of your own (`sheetCard`) has round it, as the kit's sheets have it:
+  ## the page behind dimmed by `t` (its `t`: as far as it is open), and true -- close it -- for a
+  ## tap beside `sheet` (taken: the page under it gets none), Esc, or the phone's Back (taken
+  ## from the app's close). The sheet is the dialog on top while it shows: what is in it takes
+  ## the input, the page under it none. `key`: `sheetCard`'s. Call it before the sheet's face,
+  ## on the dialogs' layer:
+  ##
+  ## .. code-block:: nim
+  ##   let (r, t) = sheetCard(open, dp(320))
+  ##   if t > 0:
+  ##     pushLayer(LayerDialog)
+  ##     if sheetScrim(t, r): open = false
+  ##     sheetFace(r)
+  ##     ...                                 # what is in it
+  ##     popLayer()
+  if t <= 0: return false
+  let id = idOfLabel("sheetscrim:", key)
+  ui.curDialog = id
+  ui.dialogTopNow = id
+  let top0 = if ui.winY == 0: ui.captionH else: ui.winY
+  let room = rect(ui.winX, top0, ui.w, ui.h - top0)
+  let most = if glossLook(): 128.0 elif onDarkWindow(): 120.0 else: 80.0
+  fill(room, withAlpha(black, int(most * clamp(t, 0.0, 1.0))))
+  if t < 0.5 or not canInput(): return false        # (closing: nothing more asked of it)
+  if keyHit(KeyEsc): return true
+  if backPressed():
+    cancelClose()
+    return true
+  if ui.pressed and not mouseIn(sheet) and takePress(): return true
 
 proc sheetFace*(r: Rect) =
   ## (0.99.9) The face the kit's bottom sheet has in the look now, drawn at `r` (`sheetCard`): the
@@ -1476,7 +1512,7 @@ proc sheetFace*(r: Rect) =
 
 proc beginBottomSheet*(open: var bool; title: string; width = 560): bool =
   ## Starts a bottom sheet (see `bottomSheet`): true while it is `open`.
-  beginSheet(open, idOf("bottomsheet:" & title), title, skBottom, width, handle = true)
+  beginSheet(open, idOfLabel("bottomsheet:", title), title, skBottom, width, handle = true)
 
 proc endBottomSheet*() =
   ## Ends a `beginBottomSheet`.
@@ -1494,7 +1530,7 @@ proc beginModalSheet*(open: var bool; title: string; cancel = "Cancel"; done = "
                       doneEnabled = true; width = 540): bool =
   ## Starts a modal sheet (see `modalSheet`): true while it is `open`.
   modalAnswer = shNone
-  if not beginSheet(open, idOf("modalsheet:" & title), "", skForm, width, tapCloses = false):
+  if not beginSheet(open, idOfLabel("modalsheet:", title), "", skForm, width, tapCloses = false):
     return false
   case navBar(title, action = done, done = true, cancel = cancel, actionEnabled = doneEnabled)
   of npBack: modalAnswer = shCancel
@@ -2642,7 +2678,7 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
   ## a tap shows the choices on a page of their own (a dialog where dialogs are windows), a check
   ## by the chosen one; "Name (what it is)" is shown as the name, what it is under it.
   if tableGroups.len > 0:
-    let id = idOf("settingcombo:" & title)
+    let id = idOfLabel("settingcombo:", title)
     let value = if v >= 0 and v < options.len: choiceParts(options[v]).name else: ""
     let chevW = dp(if glossLook(): 20 else: 18)
     let vw = min(textWidth(value) + dp(8), available() * 2 div 5)
@@ -2732,7 +2768,7 @@ proc settingLink*(title: string; detail = ""; glyph = nfChevronRight;
   ## when clicked. In a `tableGroup`: a row of it with a chevron, lit while it is pressed.
   var stack = false
   let gw = textWidth(glyph) + dp(8)
-  let id = idOf("settinglink:" & title)
+  let id = idOfLabel("settinglink:", title)
   let c = settingRow(title, detail, gw, stack, ctlH = FontH, pid = id, enabled = enabled)
   let r = c.r
   if tableGroups.len > 0 and glyph == nfChevronRight:
@@ -3058,7 +3094,7 @@ proc cardShelf*(cards: openArray[ShelfCard]; key: string; side = 0;
   let lh = lineHeight(style(bold = true))
   let h = w + dp(6) + lh + FontH + dp(4)
   let r = place(0, h, fill = true)
-  let id = idOf("shelf:" & key)
+  let id = idOfLabel("shelf:", key)
   var st = state(id)
   let total = cards.len * w + max(0, cards.len - 1) * gap
   let hi = max(0, total - r.w)
@@ -3216,7 +3252,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
              else: labelWidth(back) + dp(34)
     let br = if gloss: rect(inner.x + dp(5), inner.y + (h - gbh) div 2, bw, gbh)
              else: rect(inner.x, inner.y, bw, h)
-    let bid = idOf("actionbar:back:" & back)
+    let bid = idOfLabel("actionbar:back:", back)
     var bh = interact(bid, br)
     spaceKey(bid, bh)
     if bh.focused:
@@ -4503,7 +4539,7 @@ proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[strin
   result = -1
   let n = covers.len
   let r = place(0, if h > 0: h else: max(dp(160), min(remainingH(), cellRoom() * 11 div 20)), fill = true)
-  let id = idOf("coverflow:" & key)
+  let id = idOfLabel("coverflow:", key)
   var hit = interact(id, r)
   var fs = flows.getOrDefault(id, FlowState(at: float(sel), t: ui.now))
   if n == 0:

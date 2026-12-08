@@ -20,11 +20,21 @@ import java.nio.ByteBuffer;
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net */
 public class RetroWallpaper {
   static boolean asked;
+  static String read = "";   // (0.99.15: what the last read gave -- "none" when this system gave none)
 
   /** retroui/glue's call: "read" most (the longer side at most, pixels; 0 the screen's): the
    *  file's path -- its width and height, two big-endian ints, then RGBA rows --; "ask" while
    *  the user is asked to allow it; "" none. */
   public static String call(Activity a, String what, String[] args) {
+    if (what.equals("state")) {
+      // (0.99.15) ready: a read gives it now (or asks first, the first time); asking: the user is
+      // asked (the dialog over the app); refused: the user said no; none: this system gives none
+      if (read.equals("none")) return "none";
+      if (Build.VERSION.SDK_INT >= 27 && Build.VERSION.SDK_INT <= 32 &&
+          a.checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE") != 0 && asked)
+        return a.hasWindowFocus() ? "refused" : "asking";
+      return "ready";
+    }
     if (!what.equals("read")) return "";
     try {
       if (Build.VERSION.SDK_INT >= 27 && Build.VERSION.SDK_INT <= 32 &&
@@ -35,7 +45,10 @@ public class RetroWallpaper {
         return "ask";
       }
       Drawable d = WallpaperManager.getInstance(a).getDrawable();
-      if (d == null) return "";
+      if (d == null) {
+        read = "none";
+        return "";
+      }
       DisplayMetrics m = new DisplayMetrics();
       ((WindowManager) a.getSystemService(Activity.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
       int sw = m.widthPixels, sh = m.heightPixels;
@@ -57,9 +70,13 @@ public class RetroWallpaper {
       File f = new File(a.getCacheDir(), "retro-wallpaper.px");
       FileOutputStream out = new FileOutputStream(f);
       try { out.write(buf.array()); } finally { out.close(); }
+      read = "ok";
       return f.getAbsolutePath();
+    } catch (SecurityException t) {
+      read = "none";   // (Android 13 and on: not this app's to read)
+      return "";
     } catch (Throwable t) {
-      return "";       // (Android 13 and on: not this app's to read -- SecurityException)
+      return "";
     }
   }
 }

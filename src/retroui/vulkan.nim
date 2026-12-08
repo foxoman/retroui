@@ -16,7 +16,8 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[dynlib, locks, os, strutils, tables]
-import vulkanspv, gpubackend, gpushaders
+import vulkanspv, gpubackend, gpushaders, frameprof
+import std/[monotimes, times]
 import uirelays/[coords, screen, target]
 
 when defined(windows):
@@ -1066,6 +1067,10 @@ proc presentModeFor(s: VkObj): int32 =
   ## (FIFO, in step with the display; with RETRO_VULKAN_MAILBOX=1, MAILBOX where the surface has
   ## it: the newest frame shown at the next refresh, none waited for)
   result = PresentFifo
+  defer:
+    # (0.99.15: at the top of the frame report and the speed log)
+    setReportFact("Vulkan's present mode", if result == 1: "MAILBOX (RETRO_VULKAN_MAILBOX=1)"
+                                           else: "FIFO, in step with the display")
   if getEnv("RETRO_VULKAN_MAILBOX") != "1": return
   let f = cast[proc (pd: VkHandle; s: VkObj; n: ptr uint32; m: ptr int32): VkResult {.vkcall.}](
     vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceSurfacePresentModesKHR"))

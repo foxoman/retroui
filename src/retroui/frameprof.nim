@@ -31,6 +31,8 @@ import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm]
 type
   ProfSpan* = object
     ## Work done in a frame: what, when it started (microseconds from the frame's start), how long.
+    ## (0.99.15) `at` below 0: it ended before the frame, while the app waited -- the kit's call
+    ## into the system on a thread of its own (`offFrame`).
     name*: string
     at*, dur*: float
     depth*: int                ## how deep in other spans of its thread (0: the frame's own)
@@ -38,8 +40,10 @@ type
 
   FrameDoing* = enum
     ## (0.99.7) What went on while a frame was drawn: nothing (at rest), a finger (or the mouse's
-    ## button) down, a page gliding or animating by itself.
-    fdRest = "at rest", fdFinger = "finger down", fdGlide = "gliding"
+    ## button) down, a page gliding or animating by itself. (0.99.15) `fdAnimating`: a frame no
+    ## input asked for -- a timer's (`wakeIn`), a spring's, a clock's --, so "at rest" counts the
+    ## frames input brought with nothing moving.
+    fdRest = "at rest", fdFinger = "finger down", fdGlide = "gliding", fdAnimating = "animating"
 
   FrameProfile* = object
     ## A frame as the profiler saw it.
@@ -54,6 +58,11 @@ type
                                ## there, the GPU's swap in step with the refresh
     workMs*: float             ## (0.99.14) its own work: `ms` without `screenMs`
     refreshHz*: int            ## (0.99.14) the screen's refresh rate then (0: not known yet)
+    input*: bool               ## (0.99.15) it took input: a key, a press, a release, the wheel
+    secondPass*: bool          ## (0.99.15) it ran right after one that took input, to show what
+                               ## that input changed after the controls showing it were drawn
+    thread*: int               ## (0.99.15) the thread that drew it: a span of another (`offFrame`'s)
+                               ## ran beside it, not in it
 
   FrameCount* = object
     ## (0.99.7) Frames counted by their own work, ms.
@@ -72,6 +81,9 @@ type
     page*: string
     counts*: array[FrameDoing, FrameCount]
     slowest*: seq[FrameProfile]      ## the slowest first
+    inputs*: int                     ## (0.99.15) the frames that took input ...
+    secondPasses*: int               ## ... and those run again after them: frames per input,
+                                     ## `(inputs + secondPasses) / inputs`
 
 var
   profPage* = ""
@@ -98,6 +110,8 @@ var
   frameNo = 0
   frameStart: MonoTime
   current: FrameProfile
+  frameOpen = false            # (0.99.15: between `profFrameBegin` and `profFrameEnd`)
+  between: seq[ProfSpan]       # (... and the spans that ended outside a frame: the next one's)
   kept: seq[FrameProfile]
   keptAt = 0
   stackDepth {.threadvar.}: int
@@ -178,16 +192,30 @@ proc profEnd*(name: string; start: MonoTime) =
   let tid = thisThread()
   let a = us(start)
   let d = float((now - start).inNanoseconds) / 1000
-  withLock profLock:
-    current.spans.add ProfSpan(name: name, at: float((start - frameStart).inNanoseconds) / 1000, dur: d,
-                               depth: max(0, stackDepth), thread: tid)
-    emit("{\"name\":" & jsonStr(name) & ",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
-         formatFloat(a, ffDecimal, 1) & ",\"dur\":" & formatFloat(d, ffDecimal, 1) & "}")
+  {.cast(gcsafe).}:          # (any thread's: under the lock -- a call into the system off the frame)
+    withLock profLock:
+      # (0.99.15: a span that ended between frames -- a call into the system on the kit's own
+      # thread, while the app waited -- is the next frame's, before it: `at` below 0)
+      let sp = ProfSpan(name: name, at: float((start - frameStart).inNanoseconds) / 1000,
+                        dur: d, depth: max(0, stackDepth), thread: tid)
+      if frameOpen: current.spans.add sp
+      else: between.add sp
+      emit("{\"name\":" & jsonStr(name) & ",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
+           formatFloat(a, ffDecimal, 1) & ",\"dur\":" & formatFloat(d, ffDecimal, 1) & "}")
 
 template profiled*(name: string; body: untyped) =
-  ## `body` as a span named `name` (nothing more when the profiler is off).
+  ## `body` as a span named `name` (nothing more when the profiler is off). A block of its own:
+  ## after `of 0:` it goes on the next line (`of 0: profiled("x"): call()` does not parse) -- or
+  ## `profiledCall("x", call)` on one line (0.99.15).
   let profStart = profBegin(name)
   try: body
+  finally: profEnd(name, profStart)
+
+proc profiledCall*(name: string; work: proc ()) =
+  ## (0.99.15) `work()` as a span named `name`: `profiled` as a call, for one line --
+  ## `of 0: profiledCall("dial", drawDial)`, `of 1: profiledCall("list", proc () = drawList(items))`.
+  let profStart = profBegin(name)
+  try: work()
   finally: profEnd(name, profStart)
 
 proc profCount*(name: string; value: float) =
@@ -221,6 +249,8 @@ proc noteReport(f: FrameProfile) =
     k = reportPages.high
   template c: untyped = reportPages[k].counts[f.state]
   inc c.frames
+  if f.input: inc reportPages[k].inputs
+  if f.secondPass: inc reportPages[k].secondPasses
   c.totalMs += f.ms
   c.maxMs = max(c.maxMs, f.ms)
   # (0.99.14: late by its own work -- the wait for the screen is no work: a frame of 11.6 ms that
@@ -280,7 +310,8 @@ proc frameReportText*(spansOfSlowest = 3): string =
   ## finger down and gliding -- how many, their average and longest time and own work (0.99.14:
   ## without the wait for the screen), how many were late by their own work at the screen's
   ## refresh rate (and past two refreshes) --, then its slowest frames by their own work with their
-  ## `spansOfSlowest` longest spans and their counters.
+  ## `spansOfSlowest` longest spans and their counters. (0.99.15) Its frames animating by
+  ## themselves apart, and the frames each input cost.
   let pages = frameReport()
   for (name, fact) in frameReportFacts: result.add name & ": " & fact & "\n"
   if frameReportNotes != nil:
@@ -300,13 +331,24 @@ proc frameReportText*(spansOfSlowest = 3): string =
                  formatFloat(c.maxWorkMs, ffDecimal, 1) & "); late " & $c.late & ", past two refreshes " &
                  $c.lateTwice & " (" & $c.refreshHz & " Hz: " & formatFloat(turn, ffDecimal, 1) &
                  " ms a refresh)\n"
+    if p.inputs > 0:
+      # (0.99.15: what each input cost in frames -- one, or two when it changed what was drawn
+      # before the control that took it)
+      result.add "  input: " & $p.inputs & " frames took it, " & $p.secondPasses &
+                 " more ran to show what it changed (" &
+                 formatFloat(float(p.inputs + p.secondPasses) / float(p.inputs), ffDecimal, 2) &
+                 " frames an input)\n"
     for f in p.slowest:
       var top = f.spans
       top.sort(proc (a, b: ProfSpan): int = cmp(b.dur, a.dur))
       var line = "    frame " & $f.number & " (" & $f.state & "): " & formatFloat(f.ms, ffDecimal, 1) &
-                 " ms, own work " & formatFloat(f.workMs, ffDecimal, 1)
+                 " ms, own work " & formatFloat(f.workMs, ffDecimal, 1) & ", waited for the screen " &
+                 formatFloat(f.screenMs, ffDecimal, 1)
       for i in 0 ..< min(spansOfSlowest, top.len):
-        line.add "; " & top[i].name & " " & formatFloat(top[i].dur / 1000, ffDecimal, 1)
+        line.add "; " & top[i].name & " " & formatFloat(top[i].dur / 1000, ffDecimal, 1) &
+                 (if top[i].at < 0: " (before it, off the frame)"
+                  elif f.thread != 0 and top[i].thread != f.thread: " (beside it, off the frame)"
+                  else: "")
       for c in f.counters:
         line.add "; " & c.name & " " & (if c.value == float(int(c.value)): $int(c.value)
                                         else: formatFloat(c.value, ffDecimal, 1))
@@ -316,8 +358,12 @@ proc profFrameBegin*() =
   ## (the kit: a frame starts)
   if not profOn: return
   withLock profLock:
+    let was = frameStart
     frameStart = getMonoTime()
     current = FrameProfile(number: frameNo)
+    for sp in between.mitems: sp.at -= float((frameStart - was).inNanoseconds) / 1000
+    current.spans = move between
+    frameOpen = true
 
 var waitFrom: MonoTime
 var screenNow: tuple[ms: float; hz: int]   # (0.99.14: the frame's wait for the screen: `profScreen`)
@@ -326,6 +372,17 @@ proc profScreen*(waitMs: float; refreshHz: int) =
   ## (0.99.14; the kit, before `profFrameEnd`) How long this frame waited for the screen -- the
   ## frame before put there, the GPU's swap --, and the screen's refresh rate (0 not known yet).
   if profOn: screenNow = (max(0.0, waitMs), refreshHz)
+
+var inputNow: tuple[input, again: bool]
+
+var frameWatchers*: seq[proc (f: FrameProfile) {.nimcall.}]
+  ## (0.99.15) Told of each frame as it ends while the profiler is on, its spans and counters with
+  ## it -- on the drawing thread (`retroui/speedlog`).
+
+proc profInput*(input, secondPass: bool) =
+  ## (0.99.15; the kit, before `profFrameEnd`) This frame took input, or ran again after one that
+  ## did (`FrameProfile.secondPass`).
+  if profOn: inputNow = (input, secondPass)
 
 proc profWaitBegin*() =
   ## (0.99.7; the kit, before it waits for input: that wait is not the frame's work)
@@ -344,12 +401,17 @@ proc profFrameEnd*() =
   if not profOn: return
   let now = getMonoTime()
   let tid = thisThread()
+  var seen: FrameProfile
   withLock profLock:
     current.ms = max(0.0, float((now - frameStart).inNanoseconds) / 1e6 - current.waitedMs)
     current.screenMs = min(screenNow.ms, current.ms)
     current.workMs = current.ms - current.screenMs
     current.refreshHz = screenNow.hz
     screenNow = (0.0, screenNow.hz)
+    current.thread = tid
+    current.input = inputNow.input
+    current.secondPass = inputNow.again
+    inputNow = (false, false)
     emit("{\"name\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
          formatFloat(us(frameStart), ffDecimal, 1) & ",\"dur\":" & formatFloat(current.ms * 1000, ffDecimal, 1) &
          ",\"args\":{\"frame\":" & $frameNo & "}}")
@@ -359,6 +421,7 @@ proc profFrameEnd*() =
         args.add (if args.len > 0: "," else: "") & jsonStr(c.name) & ":" & formatFloat(c.value, ffDecimal, 1)
       emit("{\"name\":\"counters\",\"ph\":\"C\",\"pid\":1,\"ts\":" & formatFloat(us(frameStart), ffDecimal, 1) &
            ",\"args\":{" & args & "}}")
+    frameOpen = false
     current.page = profPage
     current.state = profState
     if reportOn: noteReport(current)
@@ -367,6 +430,20 @@ proc profFrameEnd*() =
       kept[keptAt] = current
       keptAt = (keptAt + 1) mod KeptFrames
     inc frameNo
+    if frameWatchers.len > 0: seen = current
+  for w in frameWatchers: w(seen)
+
+proc profilerFacts*(): seq[(string, string)] =
+  ## (0.99.15, `memwatch.memoryFacts`) What the profiler holds: the frames kept (`lastFrames`) and
+  ## their spans, the report's pages and their slowest frames -- nothing while it is off.
+  withLock profLock:
+    if not profOn and kept.len == 0 and reportPages.len == 0: return
+    var spans = 0
+    for f in kept: spans += f.spans.len
+    var slow = 0
+    for p in reportPages: slow += p.slowest.len
+    result.add ("the profiler's frames kept", $kept.len & ", " & $spans & " spans")
+    result.add ("the frame report's pages", $reportPages.len & ", " & $slow & " slowest frames")
 
 proc lastFrames*(): seq[FrameProfile] =
   ## The last frames the profiler saw (at most `KeptFrames`), the oldest first.

@@ -357,7 +357,7 @@ proc groupTabs(d: Dock; g: DockGroup; r: Rect; ev: var DockEvent; folding: bool)
     let tw = widths[i]
     let front = i == g.sel and shown
     let tr = rect(x, r.y + (if front: 0 else: dp(2)), tw, r.h - (if front: 0 else: dp(2)))
-    let tid = idOf("docktab:" & p.key)
+    let tid = idOfLabel("docktab:", p.key)
     let hit = interact(tid, tr, focusable = false)
     if accessOn:
       let k = accessNode(arTab, tr(p.title), id = tid, r = tr,
@@ -389,13 +389,13 @@ proc groupTabs(d: Dock; g: DockGroup; r: Rect; ev: var DockEvent; folding: bool)
   # (the empty part: a double-click folds the group)
   let rest = rect(x + 1, r.y, max(0, r.x + r.w - mw - x - 1), r.h)
   if rest.w > 0 and g.panels.len > 0:
-    let rh = interact(idOf("dockrest:" & g.panels[0].key), rest, focusable = false)
+    let rh = interact(idOfLabel("dockrest:", g.panels[0].key), rest, focusable = false)
     if rh.down and ui.pressed and ui.clicks >= 2 and folding:
       g.folded = not g.folded
       ui.redraw = true
   if g.panels.len > 0:
     let mr = rect(r.x + r.w - mw, r.y + dp(1), mw - dp(1), r.h - dp(3))
-    let mid = idOf("dockmenu:" & g.panels[0].key)   # (one id: a second `idOf` is another)
+    let mid = idOfLabel("dockmenu:", g.panels[0].key)   # (one id: a second `idOf` is another)
     let mh = interact(mid, mr, focusable = false)
     arrow(mr.x + mr.w div 2, mr.y + mr.h div 2, dRight, if mh.showsHover: th.select else: th.text, dp(4))
     if accessOn:
@@ -411,7 +411,7 @@ proc groupBody(d: Dock; g: DockGroup; r: Rect; body: proc (key: string)) =
   ## The panel shown, in `r`: what is taller scrolls.
   if r.h <= 0 or r.w <= 0 or g.panels.len == 0: return
   let key = g.panels[clamp(g.sel, 0, g.panels.high)].key
-  let id = idOf("dockbody:" & key)
+  let id = idOfLabel("dockbody:", key)
   let cs = state(id)
   let scrolls = cs.aux > r.h
   let off = if scrolls: clamp(cs.scrollY, 0, cs.aux - r.h) else: 0
@@ -615,7 +615,7 @@ proc iconColumn(d: Dock; ci: int; c: DockColumn; r: Rect; ev: var DockEvent) =
     let y0 = y
     for i, p in g.panels:
       let br = rect(r.x + dp(2), y, r.w - dp(4), ih)
-      let iid = idOf("dockicon:" & p.key)
+      let iid = idOfLabel("dockicon:", p.key)
       let hit = interact(iid, br, focusable = false)
       let on = d.fly == g and g.sel == i
       if accessOn:

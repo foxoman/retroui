@@ -123,6 +123,13 @@ public final class RetroSessions {
   public static byte[] actionIcon(Context c, String arg) {
     try {
       String[] a = arg.split("\t", -1);
+      if (a.length > 1 && a[1].startsWith("n:")) {
+        // (0.99.15: a button of the app's notification: its icon)
+        android.app.Notification.Action[] na = notificationActions(a[0]);
+        int i = Integer.parseInt(a[1].substring(2));
+        if (na == null || i < 0 || i >= na.length || na[i] == null || na[i].getIcon() == null) return new byte[0];
+        return png(na[i].getIcon().loadDrawable(c.createPackageContext(a[0], 0)), 96);
+      }
       MediaController mc = find(c, a[0]);
       PlaybackState ps = mc == null ? null : mc.getPlaybackState();
       if (ps == null || ps.getCustomActions() == null) return new byte[0];
@@ -180,6 +187,14 @@ public final class RetroSessions {
             own.append(ca.getAction()).append('=').append(String.valueOf(ca.getName()));
           }
         }
+        // (0.99.15: the buttons of the app's own notification -- a like, a close -- as "n:<index>":
+        // pressed by `notificationAction`)
+        android.app.Notification.Action[] na = notificationActions(pkg);
+        for (int i = 0; na != null && i < na.length; i++) {
+          if (na[i] == null || na[i].title == null) continue;
+          if (own.length() > 0) own.append('\u0003');
+          own.append("n:").append(i).append('=').append(String.valueOf(na[i].title).replace('=', ' '));
+        }
         if (b.length() > 0) b.append(REC);
         b.append(pkg).append(SEP).append(app.replace(SEP, ' ')).append(SEP)
          .append(text(md, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE)).append(SEP)
@@ -199,6 +214,23 @@ public final class RetroSessions {
       return "";
     }
     return b.toString();
+  }
+
+  /** (0.99.15) The buttons of `pkg`'s notification that shows its media (the one with a media
+   *  session, else its first ongoing one); null none (no notification access). */
+  static android.app.Notification.Action[] notificationActions(String pkg) {
+    if (Watch.live == null) return null;
+    try {
+      android.app.Notification.Action[] any = null;
+      for (android.service.notification.StatusBarNotification n : Watch.live.getActiveNotifications()) {
+        if (!n.getPackageName().equals(pkg)) continue;
+        android.app.Notification no = n.getNotification();
+        if (no.actions == null || no.actions.length == 0) continue;
+        if (no.extras != null && no.extras.get(android.app.Notification.EXTRA_MEDIA_SESSION) != null) return no.actions;
+        if (any == null) any = no.actions;
+      }
+      return any;
+    } catch (Throwable t) { return null; }
   }
 
   /** The session's volume: "now max settable" ("" none). */
@@ -295,6 +327,13 @@ public final class RetroSessions {
         else if (what.equals("previous")) t.skipToPrevious();
         else if (what.equals("stop")) t.stop();
         else if (what.equals("seek")) t.seekTo(Long.parseLong(a[2]));
+        else if (what.equals("custom") && a[2].startsWith("n:")) {
+          // (0.99.15: a button of the app's notification: its own intent sent)
+          android.app.Notification.Action[] na = notificationActions(a[0]);
+          int i = Integer.parseInt(a[2].substring(2));
+          if (na == null || i < 0 || i >= na.length || na[i] == null || na[i].actionIntent == null) return false;
+          na[i].actionIntent.send();
+        }
         else if (what.equals("custom")) t.sendCustomAction(a[2], null);
         else return false;
         return true;

@@ -236,9 +236,16 @@ app's own slow call into the system goes the same way:
 
 ```nim
 import retroui/[native, offframe]
-offFrame(proc () = discard javaStatic("android.os.Process", "myPid"))
+offFrame("system: my pid", proc () = discard javaStatic("android.os.Process", "myPid"))
 discard offFrameWait()                                         # (before the program ends)
 ```
+
+Each of these calls is timed (0.99.15): every Java call and every glue call is a span of the
+frame report and the speed log, named "system: " and the method -- `keepScreenOn`, `share`,
+`haptic`, the wallpaper's, the files' --, in the frame that made it or, when it ran on the kit's
+thread between frames, the next one's, before it. A name given to `offFrame` is its span's.
+`cancelNotifyAt` of a tag that is not set does nothing: no file written, nothing asked of the
+system.
 
 ## The time in another zone (0.99.9)
 
@@ -657,7 +664,12 @@ for s in mediaSessions():                            # once a second is often en
 Each session has its `title`, `artist`, `album`, `durationMs`,
 `positionMs`, `playing`, the buttons it takes (`canPlay`, `canPause`,
 `canNext`, `canPrevious`, `canSeek`) and its own (`actions`: a like, a
-shuffle); `sessionArt(s)` gives its picture's bytes. Android gives them to
+shuffle -- and, 0.99.15 on Android, its notification's buttons, ids "n:0", "n:1"...);
+`sessionArt(s)` gives its picture's bytes. What a player of another app takes from here, with no
+Java of the app's own: its volume (`setSessionVolume`, `volume`, `volumeMax`), its app's icon
+(`sessionAppIcon`), its buttons and its notification's (`pressSessionAction`,
+`sessionActionIcon`), its picture -- a bitmap, a content:// or web address of one --, its app
+opened (`openSessionApp`). Android gives them to
 an app whose listener the user allowed "Notification access" (retroapk adds
 the listener when the code uses `mediaSessions`, or with `--media-sessions`;
 it reads no notification); Linux and BSD read the MPRIS players on the
@@ -691,7 +703,8 @@ Android, Wayland, Windows, macOS; X11 with a compositor, asked before
 A widget's close box: `hideFloating()` takes the floating window away for now and leaves the
 app running behind the others -- its sound, its service --, none of its windows brought forward
 (`setFloatingWindow(false, toFront = false)` is the same); `showFloating()` brings it back as it
-was. While it is hidden, or the phone's screen is dark (`screenOn`), the kit runs no frames by
+was. `floatingClose = fcHide` (0.99.15) makes the window's own close box do that; `fcQuit`, as
+before, ends the app. The phone's Back stays the app's (`backPressed`). While it is hidden, or the phone's screen is dark (`screenOn`), the kit runs no frames by
 the clock (`framesHeld`): a player that turns its record every frame costs nothing then.
 
 The glass material in a clear floating window: with nothing of the app's own under a pane,
@@ -709,13 +722,17 @@ GNOME on X11, and a compositor with neither, blur nothing.
 Where the system blurs nothing (0.99.10): the home screen's wallpaper, blurred, drawn under the
 pane where the window is -- `retroui/wallpaper`'s `wallpaperPicture(blur = 30)` once (Android;
 the storage permission asked to Android 12; Android 13 and on give it to few apps: nil),
-`floatingPlace()` (the window's top left on the screen, the screen's size, its pixels), the
+`floatingPlace()` (the window's top left on the screen, the screen's size, its pixels -- a read
+from 0.99.15: the kit keeps it as it moves the window, asking Android off the frame), the
 picture drawn as big as the screen from `-x`, `-y` inside `beginMask(r, c, sq)` with
 `(c, sq) = glassCorner(r)`, and `glassMaterial(r, show = gsTint)` over it -- the module's
 example draws it whole. On Windows, macOS, GNOME and KDE (0.99.11) `wallpaperPicture` is the
 desktop's picture in the shape of the window's screen, and `floatingPlace` the app's window on
 it (floating or not; nothing on Wayland); `setFloatingSize` and `moveFloatingWindow` size and
-move it there too.
+move it there too. Why it is nil (0.99.15): `wallpaperState()` -- `wsReady`, `wsAsking` (the
+system's dialog is up), `wsRefused`, `wsNone` (Android 13 and on to most apps, iOS, the web, a
+desktop with no picture file); the answer to the dialog brings a frame by itself, nothing to poll.
+How much of it shows through each pane: `glassMaterial(r, show = gsTint, shows = 0.3)`.
 
 A clear floating window is drawn by the GPU where there is one -- started again on the
 floating window's own surface when its picture moves there --, by the CPU otherwise, in one pass

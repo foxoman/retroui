@@ -660,7 +660,7 @@ proc mapView*(m: var MapState; height = -1;
   # (a right-to-left interface does not mirror the map: west stays at the left)
   beginKeepSides(r)
   defer: endKeepSides()
-  let id = idOf("mapview:" & key)
+  let id = idOfLabel("mapview:", key)
   m.view = r
   if not m.inited: resetView(m)
   projectWorld(m.projection)

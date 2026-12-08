@@ -477,9 +477,14 @@ proc waitSlot(i: int): bool =
   template s: untyped = gSlots[i]
   if s.busy:
     var r = VkResult(2)
+    # (0.99.15: the wait named in the frame's spans, and counted as the screen's, not as work)
+    let t0 = profBegin("screen: the frame before done")
+    let w0 = getMonoTime()
     for k in 0 ..< 12:
       r = vk.f.waitForFences(vk.dev, 1, addr s.fence, 1, 5_000_000_000'u64)
       if r != 2: break                  # (2: VK_TIMEOUT)
+    gpuScreenWait += float((getMonoTime() - w0).inMicroseconds) / 1000
+    profEnd("screen: the frame before done", t0)
     if r != 0:
       gLost = true
       return false
@@ -847,7 +852,11 @@ proc vgAcquire(): bool =
   if gHeld >= 0: return true
   if gSwap == 0 or not ensureCmd(): return false
   var index = 0'u32
+  let t0 = profBegin("screen: the window's image")
+  let w0 = getMonoTime()
   let r = gf.acquire(vk.dev, gSwap, 1_000_000_000'u64, gSlots[gSlot].acquired, 0, addr index)
+  gpuScreenWait += float((getMonoTime() - w0).inMicroseconds) / 1000
+  profEnd("screen: the window's image", t0)
   if r == ErrorOutOfDate or (r != 0 and r != Suboptimal):
     if r == ErrorOutOfDate: gSwapStale = true
     return false
@@ -967,8 +976,10 @@ proc vgSwap(): bool =
   var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr drawn,
                             swapchainCount: 1, pSwapchains: addr sc, pImageIndices: addr index)
   var pr: VkResult
+  let t0 = profBegin("screen: shown")
   withLock vkLock:
     pr = gf.present(vk.queue, addr pinfo)
+  profEnd("screen: shown", t0)
   gSlot = (gSlot + 1) mod gSlots.len
   if pr == ErrorOutOfDate or pr == Suboptimal or stale or gSwapClear != gSeeThrough:
     # (0.99.10: also the window made see-through, or whole again: composited so from the next)

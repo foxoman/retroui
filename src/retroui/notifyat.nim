@@ -49,10 +49,10 @@ var
   setDone: seq[tuple[tag: string; at: int64; ok: bool]]   # guarded by setLock: what the schedule said
 initLock(setLock)
 
-proc offOrNow(work: sink OffWork) =
+proc offOrNow(name: string; work: sink OffWork) =
   ## (0.99.14: on the kit's thread for system calls while the app runs; a program without frames
   ## -- one that ends right after -- waits for it here)
-  if appRunning(): offFrame(work)
+  if appRunning(): offFrame(work, name)
   else: work()
 
 proc daysMask(days: set[WeekDay]): int =
@@ -83,7 +83,7 @@ proc writeNow() =
           p.title.replace("\t", " ").replace("\n", " ") & "\t" &
           p.body.replace("\t", " ").replace("\n", "\\n") & "\t" & (if p.sys: "1" else: "0") & "\n"
   let path = storePath()
-  offOrNow(proc () {.gcsafe.} =
+  offOrNow("system: notifyAt's file", proc () {.gcsafe.} =
     try:
       createDir(path.parentDir)
       writeFile(path, s)
@@ -280,7 +280,7 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
   when defined(android):
     let ms = $(at.toUnix * 1000 + at.nanosecond div 1_000_000)
     let days = $daysMask(repeatDays)
-    offOrNow(proc () {.gcsafe.} =
+    offOrNow("system: notifyAt", proc () {.gcsafe.} =
       {.cast(gcsafe).}: discard glueCall("org.retro.RetroAlarm", "set", tag, ms, title, body, days))
     result = true
   else:
@@ -292,14 +292,14 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
       when schedOff:
         if appRunning():
           let q = p
-          offFrame(proc () {.gcsafe.} =
+          offFrame("system: notifyAt", proc () {.gcsafe.} =
             {.cast(gcsafe).}:
               let ok = systemSet(q)
               withLock setLock: setDone.add (q.tag, q.at, ok))
         else: p.sys = systemSet(p)
       else: p.sys = systemSet(p)
     else:
-      when schedOff: offOrNow(proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
+      when schedOff: offOrNow("system: notifyAt", proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
       else: systemUnset(tag)
     pendingAt.add p
     save()
@@ -310,14 +310,22 @@ proc cancelNotifyAt*(tag: string) =
   ## The notification set at `tag` taken away -- not to come, and gone from the screen if it
   ## came. 0.99.14: off the frame, as `notifyAt`.
   when defined(android):
-    offOrNow(proc () {.gcsafe.} =
+    offOrNow("system: cancelNotifyAt", proc () {.gcsafe.} =
       {.cast(gcsafe).}: discard glueCall("org.retro.RetroAlarm", "cancel", tag))
   else:
     hook()
+    # (0.99.15: a tag not set costs nothing -- no write, no call into the system: Dial cancels
+    # eight tags before it sets three)
+    var found = false
     for i in countdown(pendingAt.high, 0):
-      if pendingAt[i].tag == tag: pendingAt.delete(i)
+      if pendingAt[i].tag == tag:
+        pendingAt.delete(i)
+        found = true
+    if not found:
+      clearNotification("notify-at-" & tag)   # (one that came: gone from the screen -- handed over)
+      return
     save()
-    when schedOff: offOrNow(proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
+    when schedOff: offOrNow("system: cancelNotifyAt", proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
     else: systemUnset(tag)
     clearNotification("notify-at-" & tag)
 

@@ -1,0 +1,204 @@
+# Speed, memory, the frame report, the speed log
+
+(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+
+How fast a frame is and why, what the app holds in memory, and a log a person can send from
+their phone.
+
+## New in 0.99.15
+
+**The speed log** (`import retroui/speedlog`): put `speedLog()` on a debug page or a settings
+sheet -- Record, use the app, Stop, then Copy or Share. One text: the device and how it draws
+(Vulkan's present mode), the memory at launch, at the start, every 5 s and at the end (and
+`memoryFacts`), each page's frames by state as a share of a refresh, each touch (tap or drag,
+held, moved, its frames, the longest gap while it moved), the kit's own system calls timed, the
+allocations a frame (built with `-d:nimAllocStats`), then FINDINGS in plain words -- SLOW,
+STUTTERS or GOOD per page, where the late frames' time went, which drag stuttered, how the
+memory grew -- and the frame report. `startSpeedLog`, `stopSpeedLog`, `speedLogText` without the
+control.
+
+**The frame report** (`startFrameReport`, `frameReportText`): each frame's own work beside the
+wait for the screen ("waited for the screen"), late counted in refreshes of the screen
+(`screenRefreshHz`); frames a timer drew are "animating", apart from "at rest"; "input: N frames
+took it, M more ran to show what it changed" -- what each input cost. `profiledCall("dial",
+drawDial)` is a span in one line (`profiled("x"): body` cannot follow `of 0:`).
+
+**Memory** (`memoryFacts()`): the resident size and its parts, the kit's fonts, atlases, GPU
+textures and buffers (Vulkan's let go and not yet destroyed, its descriptor sets last frame),
+Java objects kept (Android), the pictures kept, the profiler's frames.
+
+**Allocations**: built with `-d:nimAllocStats`, the profiler counts "allocations" a frame and
+`RETRO_STRICT=1` says each frame that changed nothing on the screen and made some (once a second);
+`RETRO_SCRIPT="wait:1;frames:120;quit"` runs frames with nothing changed. With `-d:nimOrcStats`,
+"cyclic objects freed" -- none at rest.
+
+**Made ahead between frames, by the kit**: an atlas past 60 % full gets its next size made while
+nothing moves (a 2048 x 2048 texture made in a frame cost a Maleoon 18 ms); `warmText(lines,
+style)` makes a page's glyphs -- and on the GPU sends them -- before the page shows (a page's
+first frame made 88 glyphs and sent 138 masks in it, 13 ms).
+
+## In detail
+
+- **Long lists you draw yourself:** a `for` loop of labels or rows costs
+  every row on every frame (and a key or a click runs the frame twice: the
+  frame report counts it, "frames an input").
+  For thousands, draw them with `visibleRows` inside a `panel` or
+  `scrollPanel`: only the rows in view are drawn, the others keep their
+  room (`varying = true` for rows of their own heights, a chat's wrapped
+  lines). Or use `grid` / `listbox`, which do it themselves.
+  ```nim
+  panel:
+    for i in visibleRows(lines.len, key = "log", varying = true):
+      withId(i): paragraph(lines[i])
+  ```
+
+- **Wrapping text yourself:** don't measure a growing line with
+  `textWidth(line & " " & word)` for every word -- that measures each line
+  again and again. A `LineMeter` carries the width on, the same number
+  `textWidth` would give (plain ASCII; `m.ok` false: use `textWidth`):
+  ```nim
+  var m = lineMeter()            # (bold, mag as textWidth's)
+  m.add "The quick"
+  var cand = m
+  cand.add " brown"
+  if cand.width > maxW: echo "a new line" else: m = cand
+  ```
+  `paragraph` and `wrapLines` wrap so already.
+
+- **Check it at rest:** `RETRO_SMOKE=14 ./app` starts it for real, times
+  the first frame (`firstFrameMs()`), measures 3 seconds untouched, then
+  clicks and types until 14 s; it ends 0 (ok), 1 (a fault) or 2 (busy
+  while untouched), with a line on stderr (and in `$RETRO_SMOKE_OUT`). Run
+  it in a home of its own: the clicks reach anything. The kit's
+  `tests/smoke/run.sh` does it for its apps. For a leak: `RETRO_SMOKE=3600
+  RETRO_SMOKE_STAY=1 RETRO_DEVICE_MB=2048 ./app` (an hour; an Exit clicked
+  does not end it; the caches sized as on a 2 GB phone) with its memory
+  watched -- the kit's `tools/soak.sh` does it and says which kept growing.
+
+- **See why it draws:** F12 in a debug build (`RETRO_INSPECT=1` in any)
+  shows the inspector: each frame's time, **why it ran** (the input, or
+  the line that asked: `ui.redraw = true at app.nim:42`, `wakeIn at
+  ...`), what the next one waits for, the control under the mouse and
+  the frame's controls by name, and where the last frames' time went (the
+  frame profiler's spans and counters). An app at rest says "at rest".
+
+- **See where a frame's time goes:** `RETRO_TRACE=trace.json ./app` writes
+  each frame as a Chrome trace (chrome://tracing, ui.perfetto.dev):
+  the app's code, finishing, drawing, the GPU's draw and swap, with
+  counters (draw calls, vertices, bytes sent). Spans of your own:
+  `profiled("load"): ...` and `profCount("rows", n)` (`retroui/frameprof`;
+  off, a test of one bool). Measure before and after a change for speed.
+
+- **Start fast**: work the first frame can do without waits for
+  `framesShown() > 0`; `scanFontsSoon()` at the start of an app that lists
+  the system's fonts; `addFontData(..., packed = true)` early (unpacked on
+  a thread from then). A font offered only to be shown once (a preview of
+  a font file) is let go after with `dropFontData(family)`: offered fonts
+  are kept for as long as the app runs.
+
+- A value worked out from others that is slow to work out (a filtered and
+  sorted list of thousands): `import retroui/signals`; `let q = signal("")`,
+  `let shown = computed(proc (): seq[Row] = rows.filterIt(q.value in it.name))`,
+  then `shown.value` in the frame -- worked out again only when `q` changed
+  (`q.value = text` sets it and asks for a frame). Not for ordinary state:
+  an immediate mode frame reads plain variables.
+
+**Speed.** Run `python3 tools/bench.py --compare HEAD~1 --check` after a change to drawing;
+`python3 tools/bench.py --gpu vulkan,gl` (`metal,gl` on a Mac) measures each GPU API, and
+`python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a` a phone's.
+`RETRO_STRICT=1 ./app` names frames over 8 ms and files read in a frame. `retrokit fast app.nim
+--pgo` for the fastest build.
+
+- Vulkan (0.99, `retroui/vulkan`): `vulkanReady()`, `vulkanDevice()`, `vulkanSoftware()`,
+  `vulkanMatmul(a, b, m, k, n)`; `gpuMatmul` goes there first (`computeVulkan = false`: the OpenGL
+  ES way only; `RETRO_VULKAN=0`). 0.99.1: `gpuMatmul(a, b, m, k, n, keepB = true)` keeps a model's
+  weights on the GPU (known by their content); `gpuSoftmax`, `gpuConv`.
+
+- The picture cache keeps opaque photos in two bytes a pixel (`compactPictures = false` for four;
+  0.99.1).
+
+- Frames shown by the GPU (0.99.1): `import retroui/gpuframes`; `showFramesWithGpu()` (Metal on
+  macOS, Direct3D 11 on Windows, Vulkan on X11; `faVulkan` etc. to choose; `RETRO_GPU_FRAMES=1`)
+  -- `framesShownWith()`, `gpuFramesError()`. `presentThreadOn` (a framebuffer console's frame put
+  by a thread of its own). Web: a threads build's frame goes up from a worker by itself (0.99.2;
+  `Retro.boot({ offscreen: false })` / `?offscreen=0` keeps it on the page), `?webgpu=1` through
+  WebGPU.
+
+- Frames drawn by other GPU APIs (0.99.2, `import retroui/gpuframes`): `drawWithVulkan()` (or
+  `RETRO_GPU_API=vulkan`; X11, Windows, Android) -- `drawnWithVulkan()`, `vulkanRendererError()`;
+  `drawWithAngle()` (`RETRO_GPU_API=angle`: ANGLE's libEGL and libGLESv2 beside the app, Direct3D
+  11 on Windows, Metal on macOS; taken by itself there unless `RETRO_ANGLE=0`) -- `drawnWithAngle()`,
+  `angleError()`. Frosted glass (`backdropBlur`) is blurred on the GPU, nothing read back.
+  `RETRO_VULKAN_MAILBOX=1`: the newest frame at each refresh. Android: `drawVideoTexture(key, path,
+  r)` (`retroui/videotexture`) draws a video from a GPU texture as the kit's own picture (glass over
+  it blurs it); elsewhere (0.99.11) the player `videoView` uses, its pictures drawn the same way --
+  false only where there is no player (`videoView` then). 0.99.12: `useVulkanVideo()` before the
+  window opens keeps Vulkan with a video on Android (the decoder's pictures read in place; opt in:
+  the frame report's `video:` line says which way it went). Vulkan draws the frame straight into
+  the window's images (`RETRO_VULKAN_DIRECT=0`: through its own image, as before).
+
+- 0.99.11, memory and speed: at rest (`restTrimMs`, 3 s with nothing new shown) the kit lets go of
+  what is not on the screen -- `onRest(proc)` for the app's own caches; a picture the GPU holds
+  keeps no CPU copy (`releasePixels`); rounded shapes, shadows, lines, arcs, pictures in rounded
+  corners and the glass material are drawn by their shaders (nothing to do: draw them as before).
+
+- 0.99.3: the GPU draws by itself on every system with one (macOS, iOS, Wayland, the screen
+  driver, SDL, GTK 4, Siwin, a browser with a real GPU too) -- `gpuDescription()` says why when
+  it does not; `framePicture()` reads its frame. `showFrameTimes()` / `RETRO_FPS=1` (`--es
+  RETRO_FPS 1` on Android): frames a second, the app's and the screen's time, the slowest containers
+  (`slowestNodes`). The frame tree (`frameTree`): a press goes to the control on top; the arrow
+  keys walk containers (`nodeBegin(nkGroup, 0, r)` ... `nodeEnd()` for one of yours). Android: a
+  video or a web page over the drawing lies under the app's picture too, its place left clear --
+  menus and dialogs are drawn over it, never hidden for them; under it, the app draws on it.
+  `backdropBlur` draws its tint alone where blurring costs much (`blurCostly`; `cheapGlass`).
+  `retroapk --maven-repo:URL|FOLDER`.
+
+- 0.99.5: the GPU draws with each system's own API -- Vulkan on Android and X11, Metal on macOS
+  and iOS, OpenGL elsewhere and where they cannot start (its first frame checked; the next taken
+  without a word); `gpuDescription()` says which and why the others did not, `gpuApi()` which
+  draws. Choose: `setGpuApis([gaGl])` (`import retroui/gpubackend` for the names; or
+  `RETRO_GPU_API=gl|vulkan|metal`, `-d:useOpenGl`, `-d:useVulkan`, `-d:useMetal`). Your own
+  OpenGL shaders (`gpuCompileProgram`), the 3D view's and the photo filters' GPU paths need
+  OpenGL: `setGpuApis([gaGl])` in such an app. A frame that allocates nothing: a grid's text into
+  its buffer -- `grid(cols, n, proc (row, col: int; into: var string) = (into.add "Row ";
+  into.addInt row), sel)` --, `textEllipsized(x, y, s, w, color)` for a text cut short, ids of
+  numbers `makeId(fnv(i, fnv("row:")))`, a label of a number written into a string you keep
+  (`buf.setLen 0; buf.addInt n; label buf`), springs in a loop under `withId(i)`.
+
+- 0.99.6: Windows draws with Direct3D 12, then 11 (`retroui/d3d12`, `retroui/d3d11`; nothing to
+  install), a page with WebGPU, then WebGL 2 (`retroui/webgpu`; `?webgpu=0` or `Retro.boot({ webgpu:
+  false })` keeps WebGL 2); `RETRO_GPU_API=d3d12|d3d11`, `-d:useD3D12`, `-d:useD3D11`,
+  `RETRO_D3D_DEBUG=1` (the debug layer's words on stderr). OpenGL ES on Vulkan is gone:
+  `drawWithVulkan()` (`drawWithVulkanGl` and `vulkanRendererRelays` are deprecated). An app's own
+  OpenGL shaders still ask for `setGpuApis([gaGl])`.
+
+- Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a
+  pixel: posters, backdrops), `toFormat(b, bfRgb565)`, `toFormat(b, bfAlpha8, ink = 0x000000)`
+  (a mask or a shade, one byte), `bitmapBytes(b)`; for drawing only (`drawBitmap`,
+  `drawBitmapCover(r, b)`: filling `r`, its shape kept) -- `toFormat(b, bfArgb32)` for the rest.
+
+- `drawImage` of a whole canvas-sized picture every frame to keep a still
+  background: use `ctx.layer(...)` (drawn once, copied after).
+
+- Making a string or a seq in the frame code of something that does not change
+  (`"Total: " & $n` every frame is fine; building big lists every frame is not):
+  an unchanged frame of the kit itself takes no memory.
+
+## Common mistakes
+
+| Mistake | What happens | Fix |
+|---|---|---|
+| Reading "ms" of a frame as its cost | the wait for the screen is in it: 11.6 ms of which 11.4 waited | "own work" in `frameReportText` |
+| Building strings and seqs every frame for what does not change | allocations at rest: the allocator's work, memory churn | keep them; `RETRO_STRICT=1` with `-d:nimAllocStats` says which frames |
+| A page's first frame laying out hundreds of new words | a frame of 10-15 ms as it shows | `warmText(words, style)` before it shows |
+| Judging speed in a debug build | ten times slower | `-d:release` |
+| `drawImage` of a whole canvas picture every frame | a copy a frame | `ctx.layer(...)`: drawn once, copied after |
+| Sending a speed log without a drag in it | no gaps measured: a still finger asks for no frame | drag the lists and the dials while it records |
+
+## In five lines
+
+1. `speedLog()`: record, use, stop, share -- the findings in words.
+2. The frame report counts own work, the screen's wait, frames per input.
+3. `memoryFacts()` names where the memory is.
+4. Nothing made in a frame at rest: `-d:nimAllocStats` and `RETRO_STRICT=1` prove it.
+5. Big lists through `visibleRows`; pages' words through `warmText`.

@@ -10,6 +10,8 @@
 #   sh tests/smoke/run.sh filemanager photo     these
 #
 # Linux without a screen: xvfb-run -a sh tests/smoke/run.sh
+# Under Valgrind (0.99.15; the nightly's): RETRO_SMOKE_FLAGS="-d:useMalloc --debugger:native"
+# RETRO_SMOKE_WRAP="valgrind --error-exitcode=9" -- a memory error stops it with code 9.
 set -u
 apps=${*:-gallery filemanager photo retroboard mail taskman hrbook notepad}
 secs=${RETRO_SMOKE_SECS:-14}
@@ -22,7 +24,7 @@ exe=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" ;; esac
 for app in $apps; do
   echo "== $app"
-  if ! nim c --hints:off -o:"$out/$app$exe" "examples/$app.nim" > "$out/$app-build.txt" 2>&1; then
+  if ! nim c --hints:off ${RETRO_SMOKE_FLAGS:-} -o:"$out/$app$exe" "examples/$app.nim" > "$out/$app-build.txt" 2>&1; then
     tail -20 "$out/$app-build.txt"
     echo "$app: did not build" >> "$results"
     failed="$failed $app"
@@ -38,7 +40,7 @@ for app in $apps; do
       LOCALAPPDATA="$home/AppData/Local" XDG_CONFIG_HOME="$home/.config" \
       XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
       RETRO_SMOKE=$secs RETRO_SMOKE_OUT="$root/$results" \
-      "$root/$out/$app$exe" > "$root/$out/$app-log.txt" 2>&1 ) &
+      ${RETRO_SMOKE_WRAP:-} "$root/$out/$app$exe" > "$root/$out/$app-log.txt" 2>&1 ) &
   pid=$!
   # real input on an X server, while the kit's own goes on
   if [ -n "${DISPLAY:-}" ] && command -v xdotool > /dev/null 2>&1; then

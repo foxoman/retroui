@@ -110,6 +110,39 @@ proc wallpaperFrom*(data: string): Bitmap =
                    (uint32(data[o + 1].uint8) shl 8) or uint32(data[o + 2].uint8)
   changed(result)
 
+type WallpaperState* = enum
+  ## (0.99.15) Why `wallpaperPicture` gives a picture or nil (`wallpaperState`).
+  wsReady     ## it gives the wallpaper now -- or, the first time on Android 12 and before, asks
+  wsAsking    ## the user is asked to allow it (the system's dialog is over the app)
+  wsRefused   ## the user said no
+  wsNone      ## this system gives none: Android 13 and on to most apps, iOS, the web, a desktop
+              ## without a picture file
+
+when defined(android):
+  from uirelays/input import getTicks
+  var stateKnown: tuple[at: int; s: WallpaperState] = (-1_000_000, wsReady)
+
+proc wallpaperState*(): WallpaperState =
+  ## (0.99.15) What `wallpaperPicture` gives here now: `wsReady`, `wsAsking`, `wsRefused`,
+  ## `wsNone` -- nil was all of them alike, and an app asked again every few seconds. The answer
+  ## to the system's dialog brings the app a frame by itself (it comes back to the front):
+  ## nothing to poll. Asked of the system once a second at most (four times while it asks).
+  when defined(android):
+    let now = getTicks()
+    let every = if stateKnown.s == wsAsking: 250 else: 1000
+    if now - stateKnown.at < every: return stateKnown.s
+    let s = glueCall("org.retro.RetroWallpaper", "state")
+    stateKnown = (now, case s
+                       of "asking": wsAsking
+                       of "refused": wsRefused
+                       of "none": wsNone
+                       else: wsReady)
+    stateKnown.s
+  elif defined(ios) or defined(js) or defined(wasm): wsNone
+  else:
+    let path = wallpaperFile()
+    if path.len > 0 and fileExists(path): wsReady else: wsNone
+
 proc wallpaperPicture*(blur = 0; most = 1024): Bitmap =
   ## The home screen's wallpaper as the home screen shows it -- covering the screen, the
   ## screen's shape, its longer side `most` pixels at most (0: the screen's) --, blurred about
@@ -121,6 +154,7 @@ proc wallpaperPicture*(blur = 0; most = 1024): Bitmap =
   ## whole wallpaper: once, not every frame.
   when defined(android):
     let path = glueCall("org.retro.RetroWallpaper", "read", $most)
+    stateKnown.at = -1_000_000                  # (0.99.15: asked again with the next `wallpaperState`)
     if not path.startsWith("/"): return nil
     let data = try: readFile(path) except IOError, OSError: ""
     try: removeFile(path) except OSError: discard

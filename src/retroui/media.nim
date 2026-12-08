@@ -351,7 +351,7 @@ proc animation*(frames: openArray[GifFrame]; height = 0; w = 0; paused = false;
   let hh = if height > 0: height elif w > 0: w * fh div max(1, fw) else: fh
   let ww = if w > 0: w else: hh * fw div max(1, fh)
   let r = place(ww, hh)
-  let id = idOf("animation:" & key)
+  let id = idOfLabel("animation:", key)
   var st = state(id)
   var total = 0
   for f in frames: total += max(10, f.delayMs)
@@ -659,7 +659,7 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   let hh = if height < 0: remainingH() else: height
   let r = place(if w > 0: w else: 0, hh, fill = w <= 0)
   let area = rect(r.x, r.y, r.w, max(dp(20), r.h - barH))
-  let id = idOf("video:" & k)
+  let id = idOfLabel("video:", k)
   let hit = interact(id, area)
   if hit.focused: focusFrame(r)
   v.drawnFrame = ui.frameNo

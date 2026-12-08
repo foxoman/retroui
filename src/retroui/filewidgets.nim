@@ -2167,7 +2167,7 @@ proc driveBar*(current: string; favorites: openArray[string] = [];
   ## It scrolls (the wheel, a finger) when it does not fit.
   let h = (if fingers(): CtrlH else: ItemH + dp(6))
   let r = place(0, h, fill = true)
-  let id = idOf("drivebar:" & key)
+  let id = idOfLabel("drivebar:", key)
   var st = state(id)
   fill(r, th.face)
   hline(r.x, r.y + r.h - 1, r.w, th.shadow)
@@ -2448,7 +2448,7 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
     return
   let parts = pathParts(path)
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
-  let id = idOf("pathbar:" & key)
+  let id = idOfLabel("pathbar:", key)
   fill(r, th.field)
   fieldFrame(r)
   let menuKey = "pathbar-menu:" & key
@@ -3063,7 +3063,7 @@ proc placeTile(name, path, glyph: string; tint: Color): bool =
   let sp = diskSpaceCached(path)
   let h = 2 * FontH + dp(26)
   let r = place(0, h, fill = true)
-  let id = idOf("place:" & path)
+  let id = idOfLabel("place:", path)
   var hit = interact(id, r)
   spaceKey(id, hit)
   fill(r, if hit.showsHover: hoverColor() else: th.field)

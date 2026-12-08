@@ -980,7 +980,7 @@ proc findBar*(f: var FindState; key = ""): FindEvent =
     if ui.key == KeyF3:
       if ShiftPressed in ui.mods: result.prev = true else: result.next = true
       ui.keyUsed = true
-  let id = idOf("findbar:" & key)
+  let id = idOfLabel("findbar:", key)
   var st = state(id)
   row:
     label "Fi&nd:"
@@ -1659,7 +1659,7 @@ proc aboutBox*(open: var bool; app: string; version = ""; lines: openArray[strin
           for (shown, target) in [(RetroWebsite, "https://" & RetroWebsite), (RetroEmail, "mailto:" & RetroEmail)]:
             let tw = textWidth(shown)
             let r = place(tw + 2, FontH + 2)
-            let id = idOf("about-dev:" & shown)
+            let id = idOfLabel("about-dev:", shown)
             let hit = interact(id, r)
             if hit.hover and canHover(): ui.cursor = curHand
             text(r.x + 1, r.y + 1, shown, th.link)

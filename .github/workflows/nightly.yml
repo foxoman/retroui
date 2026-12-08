@@ -13,6 +13,11 @@ name: Nightly
 #               small as WebAssembly's, a shift of 32 that is undefined in C
 #   wasm        the headless tests that need nothing of the system as
 #               WebAssembly under Node (tests/web/node.sh)
+#   nimony      (0.99.15; allowed to fail) Nimony -- Nim 3 -- built, `nimony c` run on the
+#               kit's pure modules: how many pass is the port's progress (docs/nim3.md)
+#   memory      (0.99.15) the kit as Nim 3 will have it -- --mm:atomicArc, no cycle
+#               collector --; under --mm:arc nothing lost (no cycles: Valgrind); two apps'
+#               smoke runs under Valgrind (no read or write it calls wrong)
 #
 # A crash's input is uploaded (Actions > the run > Artifacts).
 
@@ -51,6 +56,75 @@ jobs:
           LSAN_OPTIONS=suppressions=$PWD/tests/lsan.supp \
           RETRO_TEST_FLAGS="--warnings:off --cc:clang -d:useMalloc -d:retroSanitized --debugger:native --passC:-fsanitize=address,undefined --passC:-fno-omit-frame-pointer --passC:-fno-sanitize=function --passL:-fsanitize=address,undefined" \
           sh tests/runall.sh
+
+  memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Valgrind, an X server, the libraries the tests load
+        run: sh tools/apt.sh valgrind xvfb xdotool libegl1 libgles2 libegl-mesa0
+      - name: Under --mm:atomicArc (Nim 3 keeps it alone, with no cycle collector)
+        run: |
+          for t in test_v09915 test_noalloc test_widgets test_v09914 test_framereport; do
+            fl=""; [ $t = test_noalloc ] && fl="-d:nimAllocStats -d:nimOrcStats"
+            nim c -r --mm:atomicArc $fl --hints:off --warnings:off -d:useMalloc tests/$t.nim
+          done
+      - name: Under --mm:arc nothing lost -- a cycle would be (Valgrind)
+        run: |
+          mkdir -p build
+          for t in test_v09915 test_widgets; do
+            nim c --mm:arc --hints:off --warnings:off -d:useMalloc --debugger:native -o:build/arc_$t tests/$t.nim
+            valgrind --leak-check=full --errors-for-leak-kinds=definite --error-exitcode=9 build/arc_$t
+          done
+      - name: Two apps' smoke runs under Valgrind
+        run: |
+          # (slow under it, the smoke run's "busy while untouched" may say so: only Valgrind's own
+          # errors fail this step)
+          RETRO_SMOKE_FLAGS="-d:useMalloc --debugger:native" RETRO_SMOKE_WRAP="valgrind --error-exitcode=9" \
+            xvfb-run -a -s "-screen 0 1280x800x24" sh tests/smoke/run.sh notepad hrbook || true
+          for app in notepad hrbook; do
+            grep -q "ERROR SUMMARY: 0 errors" build/smoke/$app-log.txt || { tail -60 build/smoke/$app-log.txt; exit 1; }
+          done
+
+  nimony:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Nimony, built
+        run: |
+          git clone --depth 1 https://github.com/nim-lang/nimony build/nimony
+          cd build/nimony && nim c -r src/hastur build all
+      - name: The kit's pure modules through `nimony c`
+        run: |
+          pass=0; all=0; failed=""
+          for m in src/retroui/uirelays/coords.nim src/retroui/uirelays/pixelutils.nim src/retroui/lru.nim \
+                   src/retroui/sha2.nim src/retroui/hijri.nim src/retroui/codepages.nim src/retroui/textfold.nim \
+                   src/retroui/lorem.nim src/retroui/uistrings.nim src/retroui/flexlayout.nim \
+                   src/retroui/forcelayout.nim src/retroui/peres.nim; do
+            all=$((all + 1))
+            if build/nimony/bin/nimony c "$m" > build/nimony-$(basename $m .nim).log 2>&1; then pass=$((pass + 1))
+            else failed="$failed $(basename $m .nim)"; fi
+          done
+          echo "Nimony: $pass of $all of the kit's pure modules build (not yet:$failed)" | tee -a $GITHUB_STEP_SUMMARY
+          [ $pass -eq $all ]
 
   flaky:
     # every headless test three times over, as many at once as there are

@@ -778,7 +778,7 @@ proc tileMap*(m: var TileMapState; src: TileSource; height = -1;
   let r = place(0, max(dp(80), h), fill = true)
   beginKeepSides(r)
   defer: endKeepSides()
-  let id = idOf("tilemap:" & key)
+  let id = idOfLabel("tilemap:", key)
   m.view = r
   let lo = if m.minZoom > 0: m.minZoom else: float(src.minZoom)
   let hi = if m.maxZoom > 0: m.maxZoom else: 22.0

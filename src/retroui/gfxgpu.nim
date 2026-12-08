@@ -34,6 +34,7 @@ type
     fmt: TexKind
     sky: seq[tuple[x, y, w: int]]   ## the skyline, left to right, all of the width
     map: Table[uint64, AtlasEntry]
+    ahead: Tex                 ## (0.99.15) its next size, made between frames as it filled
 
   TexTile = tuple[tex: Tex; x, y, w, h: int; linear: bool]
 
@@ -347,6 +348,7 @@ proc freeGpuState() =
       for t in e.tiles: be.freeTexture(t.tex)
   for a in [addr maskAtlas, addr colorAtlas]:
     if a.tex != Tex(0): be.freeTexture(a.tex)
+    if a.ahead != Tex(0): be.freeTexture(a.ahead)
   if keptTex != Tex(0): be.freeTexture(keptTex)
   if moveTex != Tex(0): be.freeTexture(moveTex)
   for k in blurKept.mvalues:
@@ -366,6 +368,10 @@ proc gpuTrimAtRest() =
   for k in gone:
     for t in texCache[k].tiles: be.freeTexture(t.tex)
     texCache.del k
+  for a in [addr maskAtlas, addr colorAtlas]:
+    if a.ahead != Tex(0):
+      be.freeTexture(a.ahead)
+      a.ahead = Tex(0)
   if maskAtlas.tex != Tex(0) and maskAtlas.size > min(AtlasMaskSize, maxTex):
     be.freeTexture(maskAtlas.tex)
     maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
@@ -509,12 +515,32 @@ proc resetAtlas(a: var Atlas; grow = false) =
     let wasMask = maskNow == a.tex
     if a.tex != Tex(0): be.freeTexture(a.tex)
     a.size = min(a.size * 2, a.most)
-    a.tex = be.newTexture(a.size, a.size, a.fmt, nil)
+    if a.ahead != Tex(0):
+      # (0.99.15: made between frames as it filled -- a texture of 2048 x 2048 made in a frame cost
+      # a Maleoon's Vulkan 18 ms of it)
+      a.tex = a.ahead
+      a.ahead = Tex(0)
+      if profOn: profCount("GPU atlas grown (made ahead)", 1)
+    else:
+      a.tex = be.newTexture(a.size, a.size, a.fmt, nil)
+      if profOn: profCount("GPU atlas grown", 1)
     if wasMask: maskNow = a.tex
-    if profOn: profCount("GPU atlas grown", 1)
   elif profOn: profCount("GPU atlas wiped", 1)
   a.sky = @[(0, 0, a.size)]
   a.map.clear()
+
+proc atlasFilled(a: Atlas): float =
+  ## (how much of the atlas is taken, 0 .. 1: the area under its skyline)
+  if a.size <= 0: return 0
+  var under = 0
+  for s in a.sky: under += s.w * s.y
+  under / (a.size * a.size)
+
+const AtlasAheadAt = 0.6
+  ## (0.99.15: filled this much, an atlas that can grow has its next size made between frames)
+
+proc atlasAheadWanted(a: Atlas): bool =
+  a.tex != Tex(0) and a.ahead == Tex(0) and a.size < a.most and atlasFilled(a) >= AtlasAheadAt
 
 proc skyFit(a: Atlas; w, h: int): tuple[x, y, i: int] =
   ## (where a `w` x `h` picture goes: the lowest place along the skyline, then the leftmost; `x`
@@ -583,6 +609,20 @@ proc atlasQuad(a: Atlas; e: AtlasEntry; x, y, w, h: float32; col: uint32; alpha:
        float32(e.y + e.h) * k, col, alpha, if a.fmt == tkMask: ModeMask else: ModeColor, clip,
        lcd = lcd)
 
+proc lcdPut(key: uint64; m: ptr Mask; lut: ptr array[256, uint8]): AtlasEntry =
+  ## (a glyph in the screen's color strips, in the color atlas: its place there)
+  colorAtlas.map.withValue(key, found):
+    return found[]
+  scratchPx.setLen(m.w * m.h)
+  for i in 0 ..< m.w * m.h:
+    var r = m.a[3 * i]
+    var g = m.a[3 * i + 1]
+    var b = m.a[3 * i + 2]
+    if lut != nil:
+      r = lut[r]; g = lut[g]; b = lut[b]
+    scratchPx[i] = 0xFF000000'u32 or (uint32(r) shl 16) or (uint32(g) shl 8) or uint32(b)
+  colorAtlas.atlasPut(key, m.w, m.h, addr scratchPx[0])
+
 proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
              lut: ptr array[256, uint8]): bool =
   ## A glyph in the screen's color strips (`Mask.lcd`) at `x`, `y`: its
@@ -591,19 +631,7 @@ proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
   if not gpuCaps.blendColor: return false
   result = true
   if m.w <= 0 or m.h <= 0 or m.a.len < 3 * m.w * m.h: return
-  var e: AtlasEntry
-  colorAtlas.map.withValue(key, found):
-    e = found[]
-  do:
-    scratchPx.setLen(m.w * m.h)
-    for i in 0 ..< m.w * m.h:
-      var r = m.a[3 * i]
-      var g = m.a[3 * i + 1]
-      var b = m.a[3 * i + 2]
-      if lut != nil:
-        r = lut[r]; g = lut[g]; b = lut[b]
-      scratchPx[i] = 0xFF000000'u32 or (uint32(r) shl 16) or (uint32(g) shl 8) or uint32(b)
-    e = colorAtlas.atlasPut(key, m.w, m.h, addr scratchPx[0])
+  let e = lcdPut(key, m, lut)
   if e.w < 0: return
   colorAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), 0xFFFFFF'u32, 255,
                        clip, lcd = (col and 0xFFFFFF'u32) or (1'u32 shl 24))
@@ -633,6 +661,35 @@ proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
     maskNow = maskAtlas.tex
     return
   maskAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), col, alpha, clip)
+
+proc gpuGlyphsAhead(sp: int; color: uint32) =
+  ## (0.99.15, `warmText`: the glyphs of a line prepared ahead put in the mask atlas between
+  ## frames, under the keys `gpuVText` draws them by -- its first frame sends none)
+  if not gpuOn or sp < 0 or sp >= prepSpans.len or maskAtlas.tex == Tex(0) or
+     colorAtlas.tex == Tex(0) or getThreadId() != gpuThreadId or not be.ready(): return
+  let s = prepSpans[sp]
+  let lut = lutFor(color, s.emDev < 20)
+  let lutBits = if lut == nil: 0'u64 else: 1'u64
+  for i in s.a ..< s.a + s.n:
+    let g = prepGlyphs[i]
+    if g.slot < 0: continue
+    let m = maskAt(g.slot)
+    if m.w <= 0 or m.h <= 0: continue
+    let key = maskKeys[g.slot] or (lutBits shl 61)
+    if m.lcd and gpuCaps.blendColor:
+      # (in the screen's color strips: in the color atlas, as `lcdQuad` puts it)
+      if (key or (1'u64 shl 60)) in colorAtlas.map or m.a.len < 3 * m.w * m.h: continue
+      discard lcdPut(key or (1'u64 shl 60), m, lut)
+    elif m.lcd: continue                  # (gray, made apart each time: `gpuVText`'s)
+    else:
+      if key in maskAtlas.map or m.a.len < m.w * m.h: continue
+      var data = unsafeAddr m.a[0]
+      if lut != nil:
+        scratchBytes.setLen(m.w * m.h)
+        for j in 0 ..< m.w * m.h: scratchBytes[j] = lut[m.a[j]]
+        data = addr scratchBytes[0]
+      discard maskAtlas.atlasPut(key, m.w, m.h, data)
+    if profOn: profCount("GPU glyphs sent ahead", 1)
 
 proc bitsMask(key: uint64; w, h: int; build: proc (put: proc (x, y: int) {.closure.}) {.closure.}): AtlasEntry =
   ## A mask made from pixels (a bitmap glyph, an icon's shape), in the atlas.
@@ -1524,6 +1581,10 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
   let swapAt = getMonoTime()
   result = be.present(changed)
   screenWaited += float((getMonoTime() - swapAt).inMicroseconds) / 1000   # (the swap: `frameWork`)
+  # (0.99.15: and the backend's other waits for the screen in it -- Vulkan's fence, the window's
+  # image as a frame drawn straight into it began)
+  screenWaited += gpuScreenWait
+  gpuScreenWait = 0
   if result and gpuFramesOk < 600:
     inc gpuFramesOk
     if gpuFramesOk == 600: gpuLosses = 0     # (it holds: a later loss is tried again too)
@@ -1927,7 +1988,9 @@ var warmIdleAt = -1_000_000          # (the frame the backend had nothing more t
 proc gpuWarmWanted*(): bool =
   ## (0.99.7) The GPU's backend has something to make ahead between frames (`gpuWarmStep`): after it
   ## had nothing, asked again some 600 frames later (a pipeline made since, to keep on the disk).
-  gpuOn and be.warm != nil and gpuFrame > 2 and gpuFrame - warmIdleAt > 600
+  ## 0.99.15: an atlas filling up, its next size.
+  gpuOn and gpuFrame > 2 and ((be.warm != nil and gpuFrame - warmIdleAt > 600) or
+                              atlasAheadWanted(maskAtlas) or atlasAheadWanted(colorAtlas))
 
 proc gpuWarmStep*(): bool =
   ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The backend makes
@@ -1936,9 +1999,18 @@ proc gpuWarmStep*(): bool =
   ## was nothing to do.
   if gpuWarmWanted() and getThreadId() == gpuThreadId and be.ready():
     let t = profBegin("GPU: warm")
-    result = be.warm()
+    for a in [addr maskAtlas, addr colorAtlas]:
+      if atlasAheadWanted(a[]):
+        # (0.99.15: an atlas past 60 % full: its next size made now, nothing moving -- not in the
+        # frame that fills it)
+        a.ahead = be.newTexture(min(a.size * 2, a.most), min(a.size * 2, a.most), a.fmt, nil)
+        if a.ahead == Tex(0): a.most = a.size    # (no room for it: it grows no more)
+        profEnd("GPU: warm", t)
+        return true
+    if be.warm != nil and gpuFrame - warmIdleAt > 600:
+      result = be.warm()
+      if not result: warmIdleAt = gpuFrame
     profEnd("GPU: warm", t)
-    if not result: warmIdleAt = gpuFrame
 
 var gpuWhyNot = ""
   ## (0.99.3: why the GPU did not start, for `gpuDescription`)

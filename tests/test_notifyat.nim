@@ -69,5 +69,18 @@ check "alarm-3\t" in after and "alarm-7\t" in after and "alarm-0\t" notin after 
       notifyAtTags().len == 5, "all of the frame's changes in it (" & $notifyAtTags() & ")"
 for i in 3 ..< 8: cancelNotifyAt("alarm-" & $i)
 run(1)
+discard offFrameWait()
+
+# (0.99.15) a tag not set: free -- nothing written, nothing asked of the system
+proc keptPath(): string =
+  for k, f in walkDir(home, relative = false):
+    for k2, f2 in walkDir(f):
+      if f2.endsWith("notify-at.txt"): return f2
+let before = getLastModificationTime(keptPath())
+for i in 0 ..< 8: cancelNotifyAt("never-set-" & $i)
+check offFramePending() == 0, "cancelling eight tags never set asks nothing of the system"
+run(1)
+discard offFrameWait()
+check getLastModificationTime(keptPath()) == before, "...and writes nothing"
 removeDir(home)
 echo "notifyat: ", passed, " ok"

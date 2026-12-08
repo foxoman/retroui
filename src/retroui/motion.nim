@@ -557,7 +557,7 @@ template travelled*(r: Rect; key: string; spec = springSmooth): Rect =
   ##   if shown == i:                                      # (its dialog open: the card is there)
   ##     dialog(open, "Card"): drawCard(travelled(place(dp(200), dp(200)), "card" & $i), i)
   ##   else: drawCard(travelled(place(dp(96), dp(96)), "card" & $i), i)
-  travelledAt(idOf("travelled:" & key), r, spec)
+  travelledAt(idOfLabel("travelled:", key), r, spec)
 
 # ---- one way to say how: a spring or a timed curve -------------------------------------------------
 

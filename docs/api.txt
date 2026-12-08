@@ -1141,6 +1141,7 @@ module retroui/core
   proc pushFrame(r: Rect; reserve = 0; inPage = false)
   proc pushId(key: int)
   proc pushId(key: string)
+  proc pushIdOf(kind: string; key: string)
   proc pushRow(r: Rect; rowH = CtrlH)
   proc quitApp()
   proc remainingH(): int
@@ -1328,6 +1329,7 @@ module retroui/core
   var fadeScrolling
   var fingerDragOut
   var focusRing
+  var frameAllocs
   var frameCause
   var frameEvents
   var frameTimesOn
@@ -2119,6 +2121,8 @@ module retroui/floating
   proc setWindowAbove(on = true): bool
   proc showFloating(): bool
   proc transparentWindow(): bool
+  type FloatingClose enum: fcQuit fcHide
+  var floatingClose
 
 module retroui/flowkit
   template allowed(what: Access): bool
@@ -2222,9 +2226,12 @@ module retroui/frameprof
   proc profEnd(name: string; start: MonoTime)
   proc profFrameBegin()
   proc profFrameEnd()
+  proc profInput(input: bool; secondPass: bool)
   proc profScreen(waitMs: float; refreshHz: int)
   proc profWaitBegin()
   proc profWaitEnd()
+  proc profiledCall(name: string; work: proc ())
+  proc profilerFacts(): seq[(string, string)]
   proc setReportFact(name: string; fact: string)
   proc startFrameReport(slowestKept = 8)
   proc startTrace(path = "")
@@ -2234,13 +2241,14 @@ module retroui/frameprof
   template profiled(name: string; body: untyped)
   type CountSummary
   type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz
-  type FrameDoing enum: fdRest fdFinger fdGlide
-  type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz
-  type PageReport fields: page counts slowest
+  type FrameDoing enum: fdRest fdFinger fdGlide fdAnimating
+  type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz input secondPass thread
+  type PageReport fields: page counts slowest inputs secondPasses
   type ProfSpan fields: name at dur depth thread
   type SpanSummary
   var frameReportFacts
   var frameReportNotes
+  var frameWatchers
   var profOn
   var profPage
   var profState
@@ -2558,6 +2566,7 @@ module retroui/gfx
   proc union(a: Rect; b: Rect): Rect
   proc usesPixelFont(): bool
   proc vline(x: int; y: int; h: int; c: Color)
+  proc warmText(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g: 0, b: 0, a: 255))
   proc width(m: LineMeter): int
   template faded(alpha: int; body: untyped)
   template faded(alpha: int; r: Rect; body: untyped)
@@ -2766,9 +2775,11 @@ module retroui/gpubackend
   type Tex
   type TexKind enum: tkColor tkMask tkRgb565 tkGrayAlpha tkTarget
   type Vtx fields: x y u v col mode shape
+  var gpuBackendFacts
   var gpuBackendMakers
   var gpuCacheFolder
   var gpuKitVersion
+  var gpuScreenWait
   var gpuVulkanVideo
 
 module retroui/gpucompute
@@ -3438,8 +3449,8 @@ module retroui/jobs
   proc failed(j: Job[T]): bool
   proc fetch(url: string; meth = "GET"; headers: openArray[(string, string)] = []; body = ""; timeoutSec = 60; onDone: proc () {.closure.} = nil): Job[HttpResponse]
   proc httpDownload(url: string; dest: string; ctl: JobCtl; headers: openArray[(string, string)] = []; resume = true; size = -1'i64; timeoutSec = 0): string
-  proc job(work: proc (): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil): Job[T]
-  proc job(work: proc (c: JobCtl): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil): Job[T]
+  proc job(work: proc (): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil; key = ""; debounce = 0): Job[T]
+  proc job(work: proc (c: JobCtl): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil; key = ""; debounce = 0): Job[T]
   proc jobsRunning(): int
   proc progress(c: JobCtl; f: float)
   proc progress(j: Job[T]): float
@@ -3909,6 +3920,7 @@ module retroui/memwatch
   type MemoryNumbers fields: device free program
   type MemoryPressure enum: mpNone mpLow mpCritical
   var heldAccounted
+  var memoryFactsMore
 
 module retroui/mime
   proc `$`(a: MailAddress): string
@@ -3979,8 +3991,9 @@ module retroui/mobile
   proc settingLink(title: string; detail = ""; glyph = nfChevronRight; enabled = true): bool
   proc settingSlider(title: string; v: var int; lo: int; hi: int; detail = ""; suffix = ""; enabled = true): bool
   proc settingToggle(title: string; v: var bool; detail = ""; enabled = true): bool
-  proc sheetCard(open: bool; h: int; key = ""): tuple[r: Rect, t: float]
+  proc sheetCard(open: bool; h: int; key = ""; aboveKeyboard = true): tuple[r: Rect, t: float]
   proc sheetFace(r: Rect)
+  proc sheetScrim(t: float; sheet: Rect; key = ""): bool
   proc sideMenuBack(r: Rect)
   proc sideMenuHeader(title: string)
   proc sideMenuItem(title: string; glyph = ""; detail = ""; selected = false; enabled = true; key = ""): bool
@@ -4556,6 +4569,16 @@ module retroui/nif
   type NifNode fields: kind tag kids s i u f c
   type NifWriter fields: s
 
+module retroui/ninepatch
+  proc ninePadding(n: NinePatch; r: Rect): Rect
+  proc ninePatch(n: NinePatch; r: Rect; tint = Color(); edge = neStretch; fill = true)
+  proc ninePatch(pic: Bitmap; r: Rect; insets: NineInsets; tint = Color(); edge = neStretch; fill = true)
+  proc ninePatchOf(pics: openArray[Bitmap]; insets: NineInsets; padding = (0, 0, 0, 0)): NinePatch
+  proc ninePatchOf(png9: Bitmap): NinePatch
+  type NineEdge enum: neStretch neTile
+  type NineInsets
+  type NinePatch fields: pics insets padding
+
 module retroui/nnet
   proc conv(x: Tensor; w: Tensor; bias: Tensor; strides: seq[int]; pads: seq[int]; dilations: seq[int]; group: int; relu = false): Tensor
   proc convTranspose(x: Tensor; w: Tensor; bias: Tensor; strides: seq[int]; pads: seq[int]; dilations: seq[int]; outPad: seq[int]; group: int; outShape: seq[int] = @[]): Tensor
@@ -4627,7 +4650,8 @@ module retroui/oauth
   type OAuthTokens fields: accessToken refreshToken idToken scope expiresAt
 
 module retroui/offframe
-  proc offFrame(work: sink OffWork)
+  proc offFrame(name: string; work: sink OffWork)
+  proc offFrame(work: sink OffWork; name = "")
   proc offFramePending(): int
   proc offFrameWait(timeoutMs = 3000): bool
   type OffWork
@@ -7174,7 +7198,7 @@ module retroui/queries
   proc invalidate(prefix: string)
   proc loading(q: Query[T]): bool
   proc queriesHeld(): int
-  proc query(key: string; load: proc (): T {.closure, gcsafe.}; maxAge = 0; keepFor = 300000; retries = 1): Query[T]
+  proc query(key: string; load: proc (): T {.closure, gcsafe.}; maxAge = 0; keepFor = 300000; retries = 1; group = ""; debounce = 0): Query[T]
   proc ready(q: Query[T]): bool
   proc setQuery(key: string; value: T)
   type Query fields: state value has error loadedAt
@@ -7543,6 +7567,13 @@ module retroui/smtp
   proc withoutBcc(message: string): string
   type SmtpClient fields: exts log
   type SmtpError fields: code
+
+module retroui/speedlog
+  proc speedLog()
+  proc speedLogRecording(): bool
+  proc speedLogText(): string
+  proc startSpeedLog()
+  proc stopSpeedLog()
 
 module retroui/spell
   proc autoCorrect(text: string; caret: int; lang = ""): tuple[a, b: int, replacement: string]
@@ -8962,6 +8993,8 @@ module retroui/vulkanspv
 module retroui/wallpaper
   proc wallpaperFrom(data: string): Bitmap
   proc wallpaperPicture(blur = 0; most = 1024): Bitmap
+  proc wallpaperState(): WallpaperState
+  type WallpaperState enum: wsReady wsAsking wsRefused wsNone
 
 module retroui/webbind
   const FromOpts
@@ -9132,7 +9165,7 @@ module retroui/widgets
   proc glassFx(): bool
   proc glassHair(): Color
   proc glassKnob(k: Rect; down: bool; enabled = true)
-  proc glassMaterial(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1)
+  proc glassMaterial(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1; shows = -1.0)
   proc glassParams(): tuple[blur, alpha, lens: int]
   proc glassPlate(r: Rect; radius: float; back = ui.theme.field; lift = 3)
   proc glassRadius(r: Rect): float

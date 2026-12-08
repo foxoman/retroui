@@ -1,5 +1,133 @@
 # Changes
 
+## 0.99.15
+
+From Dial's speed logs on a Maleoon tablet (Android 12, Vulkan 1.3, 120 Hz) and Now Playing's
+runs on the desktop: what was left around the drawing, the kit's own speed log, the Nim 2 rules
+measured on the kit, the kit kept ready for Nim 3, a picture as a frame, and the skill split in
+parts. Each change has a test that failed before it; numbers are before -> after.
+
+**Seen on the tablet**
+
+- **The kit's calls into the system, timed**: every Java call and every glue call is a span of
+  the frame report ("system: keepScreenOn", "system: share", "system: haptic", the wallpaper's,
+  the files'...), with no work in the app; one that runs on the kit's thread and ends between
+  frames is the next frame's, before it ("before it, off the frame"; `ProfSpan.at` below 0) --
+  such spans were lost before. `offFrame(name, work)` names one.
+- **`floatingPlace()` is a read**: the kit keeps the floating window's place as it moves it and
+  asks Android off the frame, a few times a second while it floats -- a call into the system
+  each frame before.
+- **`cancelNotifyAt` of a tag that is not set does nothing**: no file written, no system call (8
+  such cancels then 3 alarms: 11 writes in 0.99.13, 1 in 0.99.14, 1 now and no cancel asked of the
+  system).
+- **Memory, counted for the next log**: `memoryFacts()` adds the Vulkan backend's textures and
+  buffers (their size), those let go and not yet destroyed, the descriptor sets the last frame
+  took; the Java objects the app keeps (Android); the pictures `picture` keeps; the profiler's
+  frames and spans and the frame report's pages (`profilerFacts`); a module adds its own
+  (`memoryFactsMore`). A Vulkan soak on Linux (lavapipe off the screen, 20,000 Dial-like frames --
+  digits, dots, an arc, a blur --, the frame report on): 127.4 MB, one step to 147.7 MB between
+  frames 2,000 and 4,000, then flat to the end; the backend's counts flat all along (8 textures,
+  2 buffers, none waiting to be destroyed, one descriptor set a frame), the profiler's 120 frames.
+  So the tablet's 8 MB a minute is not these; its next speed log names what grows.
+- **The waits for the screen named apart**: Vulkan's wait for the frame before ("screen: the frame
+  before done"), for the window's image ("screen: the window's image") and the present ("screen:
+  shown") are spans, and their time is the frame's wait for the screen, not its work.
+- **An atlas grown between frames**: an atlas past 60 % full gets its next size made while nothing
+  moves; the frame that fills it takes it ("GPU atlas grown (made ahead)") -- the texture was made
+  in that frame (2048 x 2048: 18.2 ms of a Maleoon's frame).
+- **A page's glyphs made ahead**: `warmText(lines, style, color)` notes a page's words; while
+  nothing moves their glyphs are made and, on the GPU, sent to the atlas. The page's first frame
+  sends none: 5 lines of a clock page, 0 uploads (not made ahead: 44) -- Dial's World page made
+  88 glyphs and sent 138 masks in its first frame, 13.3 ms.
+- **"Animating" apart from "at rest"**: a frame no input brought, asked for by the clock
+  (`wakeIn`, a spring, a clock) is `fdAnimating` in the report; at rest is frames input brought with
+  nothing moving (a timer's 14 frames: "at rest" before).
+- **The frame report**: each slowest frame's line says its wait for the screen ("waited for the
+  screen 11.4"); "input: N frames took it, M more ran to show what it changed (2.00 frames an
+  input)" -- `PageReport.inputs`, `secondPasses`, `FrameProfile.input`, `secondPass`.
+- **runWhenStill's capture**: the doc of `job` says what `runWhenStill`'s says: a closure gets what
+  it captured; a loop at a module's top level shares its variable -- make each in a proc.
+
+**The Nim 2 rules, measured on the kit** (kept only where the numbers moved)
+
+- **Nothing made in a frame that changed nothing**, counted: built with `-d:nimAllocStats`, the
+  profiler's counter "allocations" a frame (`frameAllocs`), and `RETRO_STRICT=1` says each frame
+  that changed nothing on the screen and made some (once a second); `RETRO_SCRIPT` takes
+  `frames:N` (frames with nothing changed). Found and fixed: a text box measured its caret with
+  three new strings a frame (hello's form: 103 in 30 frames -> 0); an icon button's id (1 -> 0);
+  `segmented` (1 -> 0); a pill with an icon (1 -> 0); `emptyState` (4 -> 0, its lines kept while
+  its words and width stay); the Glass look's gauge (40 -> 0 for Retro BMI's); a report's pages on
+  their desk -- every page's drawing copied each frame, and a closure made each frame (invoice:
+  some 50 -> 0); 62 ids of a kind and a key made a string each frame -- now `idOfLabel` (the same
+  ids) and `pushIdOf(kind, key)`; the frame's sweep of old states copied each one (every 1024
+  frames). `tests/test_noalloc.nim` has these scenes. In the examples, what is still made each
+  frame is the app's own (strings it builds, charts parsed from a table) and the access tree while
+  a screen reader or a script listens: not yet none for five examples.
+- **Copies**: `--expandArc` on the frame's procs (`beginFrame`, `endFrame`, `button`, `place`,
+  `text`, `fill`, `present`): none. `label` copies text on several lines or wrapped (as before).
+  A proc's `lent` result taken into a `let` copied it: a report's pages are read in place.
+- **No cycles**: `test_noalloc` built with `-d:nimOrcStats` frees no cyclic object in any scene (the
+  profiler counts "cyclic objects freed"); under `--mm:arc` Valgrind finds nothing lost in
+  `test_v09915` and `test_widgets`; under `--mm:atomicArc` -- Nim 3's only model --
+  `test_v09915`, `test_noalloc` and `test_widgets` pass. The nightly's "memory" job runs them, and
+  two apps' smoke runs under Valgrind (`RETRO_SMOKE_FLAGS`, `RETRO_SMOKE_WRAP` in
+  `tests/smoke/run.sh`).
+- **Jobs of a key**: `job(work, key = "search", debounce = 250)` -- a new one of the key cancels the
+  one before; `debounce` starts it once the asking stops (four asked 10 ms apart: one ran, the
+  last). `query(key, load, group = "find", debounce = 250)` stops the load of the key before, not
+  tried again. The kit's system calls stay on `offFrame`'s thread: in the order asked, which the
+  jobs' four workers do not keep.
+- **Left out, measured**: a second frame after a press or a release nothing took would save a
+  frame only on taps beside every control, and apps read `ui.pressed` themselves (ten places in
+  the examples) -- their change would show an input late; `{.raises: [].}` on the frame's path
+  would bind every app's frame code to it. Text widths were already kept by their content.
+
+**Nim 3 (Nimony)**: docs/nim3.md -- where the kit stands (atomicArc passes; six macros: `app`,
+`keep`, `retroGlue`, `objcSend`, `webBind`, `winapi`; no `method`; nil, raises and `func`
+counted) and the rules for new code; a nightly job, allowed to fail, builds Nimony and runs
+`nimony c` on twelve pure modules.
+
+**New**
+
+- **The speed log** (`retroui/speedlog`): `speedLog()` -- Record, Stop, Copy, Share -- one text: the
+  device and how it draws (Vulkan's present mode), the memory at launch, at the start, every 5 s
+  and at the end, each page's frames by state as a share of a refresh, each touch (tap or drag,
+  held, moved, frames, the longest gap while it moved), the kit's system calls timed, allocations a
+  frame, FINDINGS in plain words (SLOW, STUTTERS, GOOD per page; where the late frames' time went;
+  which drag stuttered; how the memory grew), then the frame report. `startSpeedLog`,
+  `stopSpeedLog`, `speedLogText`, `speedLogRecording`; `frameWatchers` (each frame as it ends).
+- **`ninePatch`** (`retroui/ninepatch`): a picture drawn with its corners kept and its sides and
+  middle stretched or tiled (`neStretch`, `neTile`), the middle left out (`fill = false`), tinted;
+  insets in the picture's pixels, corners in dp; 1x, 2x, 3x chosen by the screen; Android's .9.png
+  read (`ninePatchOf(png9)`, its padding: `ninePadding`). On the GPU, one draw. The looks do not
+  use it: Classic's bevels stay lines; in Gloss, what only a picture could draw (stitched leather,
+  torn paper, an embossed bar) is listed before any is changed. `examples/skinned.nim`: a skinned
+  button and a stitched panel.
+- **`sheetScrim(t, sheet, key)`**: what a sheet of your own has round it -- the page dimmed by `t`,
+  true for a tap beside it, Esc or Back, the sheet the dialog on top while it shows;
+  `sheetCard(..., aboveKeyboard = true)` lifts it over the keyboard.
+- **`profiledCall(name, work)`**: a span in one line (`of 0: profiledCall("dial", drawDial)`).
+- **`glassMaterial(..., shows = 0.3)`**: how much shows through, per call.
+- **`wallpaperState()`**: `wsReady`, `wsAsking`, `wsRefused`, `wsNone` -- why `wallpaperPicture` is nil.
+- **`floatingClose = fcHide`**: the floating window's close box hides it and the app runs on.
+- **The media session's buttons**: the app's notification's actions come with its own ("n:0"...);
+  docs/system.md lists what the session covers.
+- **The skill in parts**: `skills/retroui/SKILL.md` (the rules, a first app, three recipes, which
+  reference to read), `references/` (controls, async, animation-games, looks, device, packaging,
+  performance, troubleshooting, nim-rules -- each ending with its common mistakes and five lines),
+  `CHANGES.md`.
+
+**Fixed**: an iOS app that notifies builds again -- 0.99.14 asked Android's `androidApp` where an
+iOS build did not know it (Retro Tasks and Notepad for iOS: `nim check` failed).
+
+**Not run on the systems themselves**: everything Android -- the Java calls as spans, the floating
+window's place, `wallpaperState`, the notification's buttons in the media session (built with the
+sysroot and the NDK, the Java compiled; not on a phone) -- and the Maleoon's numbers: the atlas made
+ahead, a page's glyphs sent ahead and the waits named apart ran under Vulkan's validation layer
+(lavapipe) and on OpenGL (llvmpipe). Whether the tablet's memory stops growing, and why the first
+frame after a rest waits in "present", needs the next speed log from the tablet (its present mode
+is in it now; `RETRO_VULKAN_MAILBOX=1` was not tried there).
+
 ## 0.99.14
 
 From Dial 2.4's speed log on a tablet (Android 12, a Maleoon GPU, Vulkan 1.3, 120 Hz): the drawing

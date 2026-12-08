@@ -55,6 +55,8 @@ type
     load: proc (): T {.closure, gcsafe.}
     tries: int             # the loads that failed in a row
     retryAt: int           # when to try again (0: not waiting to)
+    group: string          # (0.99.15) its loads' `job` key: one at a time in the group
+    debounce: int
 
 var entries: Table[string, EntryBase]
 var sweptAt = 0
@@ -78,25 +80,29 @@ proc sweep() =
   for k in old: entries.del k
 
 proc start[T](e: Entry[T]) =
-  e.job = job(e.load)
+  e.job = job(e.load, key = e.group, debounce = e.debounce)
   e.q.state = qsLoading
   e.stale = false
   e.retryAt = 0
 
 proc query*[T](key: string; load: proc (): T {.closure, gcsafe.}; maxAge = 0; keepFor = 300_000;
-               retries = 1): Query[T] =
+               retries = 1; group = ""; debounce = 0): Query[T] =
   ## The entry `key` names: started the first time it is asked (`load` on a worker), the same
   ## for every call after, from anywhere in the app -- loading, its value, or why it failed.
   ## `maxAge` milliseconds after it came (0: never by itself) it is loaded again the next time
   ## it is asked, its value kept meanwhile; a failed load is tried `retries` more times (a
   ## second apart, then more) before it is told. Nobody asking for it for `keepFor`
   ## milliseconds: let go of. A key asked for with another type is a new entry under it.
+  ##
+  ## (0.99.15) `group`: the key changes as the user types (`"search:" & words`) -- a new key of
+  ## the group stops the load of the one before, which is not tried again (`job`'s `key`);
+  ## `debounce` (ms): a load starts once the key has stayed that long.
   sweep()
   var e: Entry[T]
   let found = entries.getOrDefault(key)
   if found != nil and found of Entry[T]: e = Entry[T](found)
   if e == nil:
-    e = Entry[T](load: load, keepFor: keepFor)
+    e = Entry[T](load: load, keepFor: keepFor, group: group, debounce: debounce)
     entries[key] = e
     e.start()
   e.seenAt = ui.now
@@ -113,6 +119,9 @@ proc query*[T](key: string; load: proc (): T {.closure, gcsafe.}; maxAge = 0; ke
       e.q.loadedAt = max(1, ui.now)
       e.q.state = qsReady
       e.tries = 0
+    elif j.state == jsCancelled and e.group.len > 0:
+      # (0.99.15: dropped for a newer key of its group: loaded again only if asked again)
+      e.stale = true
     else:
       let why = if j.error.len > 0: j.error else: "cancelled"
       if e.tries < retries:

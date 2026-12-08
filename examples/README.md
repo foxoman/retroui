@@ -48,6 +48,7 @@ hello, notepad, ledger, charts, invoice, then the apps.
 | [androidapis](#android-apis) | a page for each of the phone's features an app reaches: links, the screen lock, motion, purchases... |
 | [speed](#retro-speed) | Retro Speed: a feed of 5,000 posts with photos and a gallery of 10,000 photos, with its start, frames a second and memory |
 | [starcatch](#star-catch) | Star Catch, a small game: sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
+| [skinned](#skinned) | Skinned: buttons and a panel drawn from pictures (nine-patches): corners kept, sides stretched or tiled, one gray face tinted |
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,
@@ -1470,4 +1471,21 @@ pictures are drawn by its own code into one sheet (`spriteSheet`): no files.
 
 ```sh
 nim c -r -d:release examples/starcatch.nim
+```
+
+## Skinned
+
+![Skinned: two buttons and a stitched panel drawn from pictures](../docs/examples/skinned.png)
+
+`skinned.nim` draws its buttons and its panel from pictures, as a game's panels, a chat's bubbles
+or a skin are drawn: `ninePatch(n, r)` (`retroui/ninepatch`) keeps the picture's corners as they
+are and stretches its sides and middle to the room, or tiles them (`edge = neTile`: the panel's
+stitches stay stitches). One gray button face is tinted with each button's color, darker while
+held. The pictures are made in code here; an app's own come from its files (`decodeImage`), in
+1x, 2x and 3x (`ninePatchOf([a, b, c], insets)`: the one nearest the screen's density is drawn),
+or from Android's .9.png (`ninePatchOf(png)`: its black border read for the insets and the
+padding). The button is a control of its own: `place`, `interact`, `accessNode` to name it.
+
+```sh
+nim c -r -d:release examples/skinned.nim
 ```

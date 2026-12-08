@@ -132,7 +132,7 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
       if ui.rpressed: ui.rpressed = false
   if lifting.key != key: return
   # (modal while it is up, as a dialog: the page under it takes nothing)
-  let lid = idOf("liftmenu:" & key)
+  let lid = idOfLabel("liftmenu:", key)
   let wasDialog = ui.curDialog
   ui.curDialog = lid
   ui.dialogTopNow = lid

@@ -171,6 +171,8 @@ NOT_CONTROLS = {
         # (0.99.9) a sheet of the app's own: where it is and the kit's face for it (SKILL.md's
         # recipe), not a control
         "sheetCard", "sheetFace",
+        # (0.99.15) ... and what it has round it (the page dimmed, a tap beside it): not a control
+        "sheetScrim",
     },
     "capture": {  # (a webcam's pixels, a WAV header: helpers of the recorder)
         "yuyvToBitmap", "wavHeader",

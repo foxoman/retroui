@@ -151,6 +151,13 @@ var
   gpuVulkanVideo* = false
     ## (0.99.12, Android) A video's pictures read in place by Vulkan -- `retroui/videotexture`'s
     ## `useVulkanVideo`, or $RETRO_VULKAN_VIDEO=1 --: asked for before the device is made.
+  gpuBackendFacts*: proc (): seq[(string, string)] {.nimcall.}
+    ## (0.99.15) What the backend that draws holds itself -- its textures, buffers, the sets a frame
+    ## takes --, for `memwatch.memoryFacts`: a count that rises frame after frame is a leak.
+  gpuScreenWait* = 0.0
+    ## (0.99.15) What a backend waited for the screen in this frame besides its present, ms: the
+    ## frame before's commands done (Vulkan's fence), an image of the window's (as a frame drawn
+    ## straight into it begins) -- the frame's wait for the screen, not its work (`frameWork`).
 
 var gpuBackendMakers*: array[GpuApi, GpuBackendMaker]
   ## The backends compiled in (each module registers its own: `retroui/gfx` OpenGL's,

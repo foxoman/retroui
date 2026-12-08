@@ -2062,7 +2062,7 @@ proc blendRange*(key: string; v: var array[4, int]; w: int; tint = (0'u32, 0xFFF
   let r = place(w, lineHeight() + barH + dp(9))
   beginKeepSides(r)               # (as it is in a right-to-left interface too)
   defer: endKeepSides()
-  let id = idOf("blendrange:" & key)
+  let id = idOfLabel("blendrange:", key)
   let hit = interact(id, r, focusable = false)
   if hit.down or ui.active == id: ui.dragsActive = true
   let bar = rect(r.x + dp(6), r.y + lineHeight() + 1, r.w - dp(12), barH)
@@ -2139,7 +2139,7 @@ proc gradientSwatch*(key: string; stops: seq[GradientStop]; w, h: int; selected 
   let r = place(w, h)
   beginKeepSides(r)               # (as it is in a right-to-left interface too)
   defer: endKeepSides()
-  result = interact(idOf("gradswatch:" & key), r, focusable = false)
+  result = interact(idOfLabel("gradswatch:", key), r, focusable = false)
   let b = gradientStrip(stops, max(1, (r.w - 2) * pxScale), max(1, (r.h - 2) * pxScale), reverse)
   drawBitmap(inset(r, 1), b)
   box(r, if selected: th.text else: th.frame)
@@ -2156,7 +2156,7 @@ proc gradientEditBar*(key: string; stops: var seq[GradientStop]; sel: var int; w
   let r = place(w, dp(9) + barH + stopH + dp(4))
   beginKeepSides(r)               # (as it is in a right-to-left interface too)
   defer: endKeepSides()
-  let id = idOf("gradedit:" & key)
+  let id = idOfLabel("gradedit:", key)
   let hit = interact(id, r, focusable = false)
   if hit.down or ui.active == id: ui.dragsActive = true
   let bar = rect(r.x + dp(7), r.y + dp(9), r.w - dp(14), barH)
@@ -2401,7 +2401,7 @@ proc layerRows*(rows: seq[LayerRow]; w: int; rowH: int; key: string;
   let eyeW = dp(20)
   let brushW = if brushColumn: dp(20) + 1 else: 0
   let r = place(w, max(rowH, rows.len * rowH))
-  let id = idOf("layerrows:" & key)
+  let id = idOfLabel("layerrows:", key)
   let hit = interact(id, r)
   if hit.down or ui.active == id: ui.dragsActive = true
   var st = state(id)
@@ -2611,7 +2611,7 @@ proc pictureBox*(key: string; bmp: Bitmap; w, h: int; fit = true):
   ## mouse pressed on it is held (even outside it).
   let r = place(w + 2, h + 2)
   result.box = r
-  let id = idOf("picturebox:" & key)
+  let id = idOfLabel("picturebox:", key)
   result.hit = interact(id, r, focusable = false)
   result.dragging = ui.mouseDown and (result.hit.down or ui.active == id)
   if result.dragging: ui.dragsActive = true

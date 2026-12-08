@@ -270,18 +270,51 @@ proc submit(r: sink Runner) =
   signal(cond)
   wakeIn(15)
 
+var keyed: seq[tuple[key: string; head: ptr JobHead]]
+  # (UI thread: the latest job of each key -- `job(key = ...)` -- while it is not seen to end)
+
 proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
-             onDone: proc () {.closure.} = nil): Job[T] =
+             onDone: proc () {.closure.} = nil; key = ""; debounce = 0): Job[T] =
   ## Runs `work` on a worker thread (four of them, for the app's jobs);
   ## its result is the job's `value` once it is `done`. `onDone`, when
   ## given, runs on the UI thread in the frame after it ended (done, failed
   ## or cancelled).
+  ##
+  ## (0.99.15) `key`: a job of the same key asked before and not ended is cancelled -- a search
+  ## asked again as the user types, only the last one's result wanted. `debounce` (ms): it starts
+  ## that long after it is asked, and never when another of its key is asked meanwhile -- one
+  ## search when the typing stops, not one a letter:
+  ##
+  ## .. code-block:: nim
+  ##   if edit(words).changed:
+  ##     found = job(proc (): seq[Hit] = search(words), key = "search", debounce = 250)
+  ##
+  ## (0.99.15) `work` and `onDone` run after the frame that made them: what they capture of it is
+  ## theirs -- the `app` block's names too (a proc of its own each frame since 0.99.14). A loop at a
+  ## module's top level is not a proc: its variable is one, the module's, read by all of them as it
+  ## is then -- make each job in a proc (`proc ask(i: int) = jobs.add job(...)`), as
+  ## `runWhenStill`'s work.
   result = Job[T](onDone: onDone)
   # (the worker reaches it by its address alone: `pending` keeps it until
   # the UI thread sees it end)
   let p = cast[ptr JobObj[T]](result)
   let head = addr p.head
+  if key.len > 0:
+    var found = false
+    for k in keyed.mitems:
+      if k.key == key:
+        k.head.cancel.store(true)          # (the one before: its result no longer wanted)
+        k.head = head
+        found = true
+    if not found: keyed.add (key, head)
+  let waitMs = max(0, debounce)
   submit(proc () {.closure, gcsafe.} =
+    if waitMs > 0:
+      # (the debounce: waited for on the worker, a look every 5 ms -- asked again meanwhile, this
+      # one never starts)
+      when compileOption("threads"):
+        let until = getMonoTime() + initDuration(milliseconds = waitMs)
+        while getMonoTime() < until and not head.cancel.load: os.sleep(5)
     if head.cancel.load:
       head.state.store(ord(jsCancelled))
       return
@@ -305,13 +338,19 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
     result = j.state in {jsDone, jsFailed, jsCancelled}
     if result and not j.seen:
       j.seen = true
+      if key.len > 0:
+        for i in 0 ..< keyed.len:
+          if keyed[i].head == addr j.head:
+            keyed.delete(i)
+            break
       if j.onDone != nil: j.onDone())
   ui.redraw = true
 
 proc job*[T](work: proc (): T {.closure, gcsafe.};
-             onDone: proc () {.closure.} = nil): Job[T] =
-  ## `job` for work that tells no progress and is not cancelled.
-  job(proc (c: JobCtl): T {.closure, gcsafe.} = work(), onDone)
+             onDone: proc () {.closure.} = nil; key = ""; debounce = 0): Job[T] =
+  ## `job` for work that tells no progress and does not look whether it was cancelled (one of a
+  ## `key` asked again is cancelled before it starts, and its value dropped after).
+  job(proc (c: JobCtl): T {.closure, gcsafe.} = work(), onDone, key, debounce)
 
 proc jobsRunning*(): int =
   ## How many jobs are asked and not seen to end (all of the app's).

@@ -1402,6 +1402,13 @@ proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int) 
   textAhead[i].size = sizeOf(st)
   inc aheadCount
 
+proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g: 0, b: 0, a: 255)) =
+  ## (0.99.15) The glyphs of `texts` in `st` made while nothing moves (`prepareTextAhead`), and on
+  ## the GPU sent to its atlas then: a page about to show -- the next tab's, a pager's next --
+  ## draws its first frame with letters ready (Dial's World page made 88 glyphs and sent 138
+  ## masks in its first frame, 13 ms). `color`: the text's (light text on dark is made apart).
+  for s in texts: noteTextAhead(0, 0, s, color, st, 0)
+
 proc textAheadWaiting*(): int = aheadCount
   ## (0.99.7) Lines out of view whose glyphs `prepareTextAhead` has still to make.
 
@@ -3112,6 +3119,10 @@ proc prepVText(c: var Cmd) =
   prepSpans.add (int32(a), int32(prepGlyphs.len - a), int32(base), emDev)
   c.mag = int32(prepSpans.len)
 
+proc gpuGlyphsAhead(sp: int; color: uint32)
+  ## (gfxgpu's: the glyphs of prepared span `sp` sent to the GPU's atlas now, when it draws --
+  ## 0.99.15)
+
 proc prepareTextAhead*(budgetMs = 3.0): int =
   ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The glyphs of the
   ## lines noted a view's height out of sight made, `budgetMs` at most -- the rows that scroll in
@@ -3129,6 +3140,8 @@ proc prepareTextAhead*(budgetMs = 3.0): int =
     aheadFirst = (aheadFirst + 1) mod TextAheadMost
     dec aheadCount
     prepVText(c)
+    # (0.99.15: on the GPU, sent to its atlas too -- a page's first frame sent 138 of them)
+    if c.mag > 0: gpuGlyphsAhead(c.mag - 1, c.color)
     inc result
   arena.setLen(a0)
   prepGlyphs.setLen(g0)
@@ -5722,6 +5735,9 @@ proc drawingMemory*(): seq[tuple[what: string; bytes: int64]] =
   var atl = 0'i64
   if maskAtlas.tex != Tex(0): atl += int64(maskAtlas.size) * maskAtlas.size
   if colorAtlas.tex != Tex(0): atl += int64(colorAtlas.size) * colorAtlas.size * 4
+  # (0.99.15: their next sizes, made ahead as they filled)
+  if maskAtlas.ahead != Tex(0): atl += int64(min(maskAtlas.size * 2, maskAtlas.most)) ^ 2
+  if colorAtlas.ahead != Tex(0): atl += int64(min(colorAtlas.size * 2, colorAtlas.most)) ^ 2 * 4
   result.add ("GPU atlases", atl)
   var pics = 0'i64
   for e in texCache.values:

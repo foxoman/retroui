@@ -6,15 +6,20 @@
 ## frame, a phone's settings page in Gloss (its rows' titles made anew), text in another size
 ## every frame and 500 springs in a loop. 0.99.8: avatars beside their names (their initials and ids
 ## made with no text), and 12 Lottie animations each drawn anew every frame -- not none there, a
-## canvas's shapes are made again, but under 400 a frame (0.99.7's: 2,400).
+## canvas's shapes are made again, but under 400 a frame (0.99.7's: 2,400). 0.99.15: a form with a
+## text box (hello's: three a frame before); an icon button, a segmented choice, a pill, an empty
+## state (one to four a frame before); a report's pages (each page's drawing copied a frame before). A widget's id of a kind and a label: no string made for it.
 
 import std/strutils
 import retroui
-import retroui/[feed, game, motion, lottie]
+import retroui/[feed, game, motion, lottie, report]
 import harness
 
 when not defined(nimAllocStats):
   {.error: "build with -d:nimAllocStats".}
+
+# (0.99.15: `idOfLabel(kind, label)` is `idOf(kind & label)` -- the same id, no string made)
+static: doAssert fnv("ab:" & "cd") == fnv("cd", fnv("ab:"))
 
 var passed = 0
 template check(cond: bool; what: string) =
@@ -37,6 +42,7 @@ var cols = @[Column(title: "Time", width: 80), Column(title: "Message", width: 3
 var sel, tab = 0
 var on = false
 var buf: string
+var buf2 = "World"
 var paras: seq[string]
 for i in 0 ..< 12:
   var p = "Paragraph " & $i & ". "
@@ -56,6 +62,7 @@ const LottieDoc = """{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":120,"h":120,"layers
  "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":1,"k":[{"t":0,"s":[20,20]},{"t":60,"s":[100,100]}]}},
   {"ty":"st","c":{"a":0,"k":[0.1,0.4,0.9,1]},"o":{"a":0,"k":100},"w":{"a":0,"k":4}}]}]}"""
 var anim: Lottie
+var doc: Report
 
 template numbered(what: string; i: int): string =
   buf.setLen(0)
@@ -115,6 +122,28 @@ view = proc () =
     if anim == nil: anim = loadLottie(LottieDoc)
     for i in 0 ..< 12:
       lottieAt(Id(9000 + i), anim, 120, 120, playing = false, still = float((tick + i * 7) mod 60))
+  of 12:
+    # (0.99.15: hello's form -- a text box drew three new strings a frame, measuring its caret)
+    row([50, -1]):
+      label "&Name:"
+      discard edit(buf2)
+    row:
+      discard button("&Greet", isDefault = true)
+      discard button("E&xit")
+  of 13:
+    # (0.99.15: a button with an icon -- its id made from a new string --, a segmented choice, a
+    # pill with an icon, an empty state: each made one to four a frame)
+    discard button("Settings", nfCog)
+    discard segmented(["One", "Two", "Three"], sel)
+    pill("Healthy", color(40, 160, 80), nfCheck)
+    emptyState(nfCog, "Nothing here yet", h = 120, detail = "Add one with the button above")
+  of 14:
+    # (0.99.15: a report's pages on their desk -- every page's drawing copied each frame before)
+    if doc == nil:
+      doc = newReport("Invoice")
+      doc.heading("Invoice 42")
+      for i in 0 ..< 30: doc.paragraph("Line " & $i & ": the quick brown fox jumps over the lazy dog.")
+    reportView(doc, height = 360)
   of 9:
     for i in 0 ..< 500:
       var x: float
@@ -131,7 +160,9 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (6, "paragraphs wrapped to a new width every frame"),
                   (7, "a phone's settings page in Gloss, its rows' titles made anew"),
                   (8, "text in another size every frame"), (9, "500 springs in a loop"),
-                  (10, "avatars beside their names")]:
+                  (10, "avatars beside their names"), (12, "a form with a text box (hello's)"),
+                  (13, "an icon button, a segmented choice, a pill, an empty state"),
+                  (14, "a report's pages on their desk (invoice's)")]:
   scene = s
   if s == 7:
     uiLook = lookGloss
@@ -140,9 +171,15 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
   # glyphs' too, each kept buffer as long as what is written into it)
   run(if s in [6, 8]: 300 else: 90)
   let a = getAllocStats()
+  var c0 = 0
+  when defined(nimOrcStats): c0 = GC_orcStats().freedCyclicObjects
   run(30)
   let d = $(getAllocStats() - a)
   check d.startsWith("(allocCount: 0,"), name & ": no allocation in 30 frames " & d
+  when defined(nimOrcStats):
+    # (0.99.15: nor cycles for ORC's collector to find -- Nim 3 has none)
+    let cyc = GC_orcStats().freedCyclicObjects - c0
+    check cyc == 0, name & ": ...no cycle freed (" & $cyc & ")"
 # (0.99.8: a canvas's shapes are made again each frame -- the strokes' outlines, a gradient's
 # colors --, its paths' points and polygons kept from frame to frame)
 scene = 11

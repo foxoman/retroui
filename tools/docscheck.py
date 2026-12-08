@@ -4,7 +4,8 @@
   python3 tools/docscheck.py        (from the repository's root)
 
 Checks, in README.md, BUILDING.md, AGENTS.md, CHANGELOG.md's newest
-release, llms.txt, skills/retroui/SKILL.md, examples/README.md and docs/*.md:
+release, llms.txt, skills/retroui/ (SKILL.md, CHANGES.md, references/), examples/README.md and
+docs/*.md:
 
   * every RETRO_ setting they name is read somewhere in the code, and every
     one the kit reads is named in a page;
@@ -27,7 +28,8 @@ import subprocess
 
 ROOT = os.getcwd()
 PAGES = (["README.md", "BUILDING.md", "AGENTS.md", "llms.txt", "SECURITY.md",
-          "skills/retroui/SKILL.md", "examples/README.md"] +
+          "skills/retroui/SKILL.md", "skills/retroui/CHANGES.md", "examples/README.md"] +
+         sorted(glob.glob("skills/retroui/references/*.md")) +   # (the skill's references, 0.99.15)
          [p for p in sorted(glob.glob("docs/*.md"))
           if p not in ("docs/uirelays-pr.md",)] +  # (the pull request's page: uirelays' own files)
          sorted(glob.glob("docs/guide/*.md")))     # (the guide's parts, a page each)

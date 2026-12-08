@@ -1075,6 +1075,18 @@ app "Notes", 420, 300:
   the frame report by each frame's own work, late by the screen's refresh;
   `memoryFacts()` (the GPU's driver, the dex, the kit's fonts and atlases);
   the `app` block's names safe to capture in a closure.
+- **The speed log, a picture as a frame, the Nim rules measured** (0.99.15,
+  from the same tablet and a floating player): `speedLog()` (`retroui/speedlog`:
+  Record, Stop, Copy, Share -- the device, the memory every 5 s, each page's
+  frames as a share of a refresh, each touch, the kit's system calls timed,
+  findings in plain words); `ninePatch` (`retroui/ninepatch`: the user's art,
+  a skin, a game's panel -- corners kept, the rest stretched or tiled, .9.png
+  read); `sheetScrim`; every call into the system a span of the report;
+  an atlas grown and a page's glyphs made between frames (`warmText`);
+  "animating" apart from "at rest", frames per input counted; nothing made
+  in a frame that changed nothing (counted with `-d:nimAllocStats`,
+  `RETRO_STRICT`); `job(key, debounce)`, `query(group)`; no cycles, clean
+  under `--mm:atomicArc` -- the kit kept ready for Nim 3 (docs/nim3.md).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

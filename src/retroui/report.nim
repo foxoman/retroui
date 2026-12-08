@@ -852,7 +852,8 @@ proc pageTexts*(r: Report; index: int): seq[PageText] =
   ## The text on page `index` (from 0), piece by piece in the order it was
   ## laid out, the header and footer last: for searching a document, or
   ## checking where things went.
-  let pages = r.layoutPages()
+  discard r.layoutPages().len            # (laid out once, kept until `r` changes)
+  template pages: untyped = r.laid       # (0.99.15: read in place -- a `let` of it copied every page each frame)
   if index < 0 or index >= pages.len: return
   for op in pages[index]:
     if op.kind == oText:
@@ -1005,7 +1006,8 @@ proc drawImagePx(b: Bitmap; src: Bitmap; x, y, w, h: float) =
 proc renderPage*(r: Report; index: int; scale = 1.0): Bitmap =
   ## Page `index` (from 0) as a picture, `scale` pixels per point (1.0: 72
   ## dpi; 150 / 72.0: 150 dpi). nil when there is no such page.
-  let pages = r.layoutPages()
+  discard r.layoutPages().len            # (laid out once, kept until `r` changes)
+  template pages: untyped = r.laid       # (0.99.15: read in place -- a `let` of it copied every page each frame)
   if index < 0 or index >= pages.len: return nil
   let sc = if scale.classify == fcNormal: clamp(scale, 0.05, 8.0) else: 1.0
   let size = r.pageSizeOf
@@ -1726,6 +1728,8 @@ type
     forVersion: int
     dragX, dragY: int
     dragged: bool
+    pageLine: string         ## (0.99.15: "Page 2 of 5", made when it changes)
+    pageLineOf: (int, int)
 
 const
   zoomNames = ["Fit width", "Whole page", "50%", "75%", "100%", "125%", "150%", "200%"]
@@ -1752,7 +1756,8 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
   if v == nil:
     v = ViewCache()
     views[key] = v
-  let pages = r.layoutPages()
+  discard r.layoutPages().len            # (laid out once, kept until `r` changes)
+  template pages: untyped = r.laid       # (0.99.15: read in place -- a `let` of it copied every page each frame)
   if v.forReport != r or v.forVersion != r.layouts:
     v.bitmaps.clear()
     v.used.setLen(0)
@@ -1761,7 +1766,7 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
   let n = pages.len
   result.pages = n
   let size = r.pageSizeOf
-  pushId("reportview:" & key)
+  pushIdOf("reportview:", key)
   defer: popId()
   # the bar: pages and zoom
   var goPage = -1
@@ -1771,7 +1776,10 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
   row:
     if toolButton(nfStepBackward, "First page", enabled = v.toPage > 0): goPage = 0
     if toolButton(nfChevronLeft, "Previous page", enabled = v.toPage > 0): goPage = v.toPage - 1
-    label("Page " & $(v.page + 1) & " of " & $n)
+    if v.pageLine.len == 0 or v.pageLineOf != (v.page, n):
+      v.pageLineOf = (v.page, n)
+      v.pageLine = "Page " & $(v.page + 1) & " of " & $n
+    label(v.pageLine)
     if toolButton(nfChevronRight, "Next page", enabled = v.toPage < n - 1): goPage = v.toPage + 1
     if toolButton(nfStepForward, "Last page", enabled = v.toPage < n - 1): goPage = n - 1
     accessName("Zoom")
@@ -1803,7 +1811,7 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
   var sy = clamp(v.sy, 0.0, maxY)
   var sx = clamp(v.sx, 0.0, maxX)
   let left0 = if totalW <= float(viewW): (float(viewW) - pw) / 2 else: float(gap)
-  proc pageAt(y: float): int = clamp(int(y / stride), 0, max(0, n - 1))
+  template pageAt(y: float): int = clamp(int(y / stride), 0, max(0, n - 1))   # (0.99.15: not a closure made each frame)
   # the wheel, the keys and the page buttons glide, a flick goes on (the
   # scrollers work in whole pixels: `iy`, `ix`)
   let syId = id + 501

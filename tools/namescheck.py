@@ -26,6 +26,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = ["README.md", "llms.txt", "BUILDING.md", os.path.join("skills", "retroui", "SKILL.md")] + \
+       sorted(glob.glob(os.path.join("skills", "retroui", "references", "*.md"))) + \
        sorted(glob.glob(os.path.join("docs", "*.md")))
 NOT_APP = {"uirelays"}        # (the drivers' own: not imported by apps as one module)
 

@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.14"
+const RetroVersion* = "0.99.15"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1189,6 +1189,10 @@ proc pushId*(key: string) =
   ## Widgets made until `popId` get ids of their own under `key` (rows of a
   ## list drawn with the same code; see `withId`).
   let id = mixId(fnv(key), if ui.idStack.len > 0: ui.idStack[^1] else: 0)   # (first: tools/addcheck.py)
+  ui.idStack.add id
+proc pushIdOf*(kind, key: string) =
+  ## (0.99.15) `pushId(kind & key)` -- the same ids -- without making that string each frame.
+  let id = mixId(fnv(key, fnv(kind)), if ui.idStack.len > 0: ui.idStack[^1] else: 0)
   ui.idStack.add id
 proc pushId*(key: int) =
   ## `pushId` with a number (a row's index).
@@ -5211,6 +5215,17 @@ var idlePollers* = newSeqOfCap[proc (): bool {.nimcall.}](16)
   ## socket (the driver, `retroui/drive`) -- with no frame drawn for nothing
   ## while it waits.
 var polledAwake: bool             # (this frame was woken by a poller)
+var frameByClock: bool            # (0.99.15: ... by the clock alone: `wakeIn`, no input)
+var inputBefore, secondPassNow: bool  # (0.99.15: the frame before took input; this one runs again for it)
+var frameAllocs* = -1
+  ## (0.99.15) The allocations the last frame made, built with `-d:nimAllocStats` (-1 without):
+  ## a frame that changed nothing on the screen should make none -- the profiler's counter
+  ## "allocations", and RETRO_STRICT says each such frame that made some.
+when defined(nimAllocStats):
+  var allocsAtFrame: int
+  proc allocsNow(): int {.inline.} = cast[array[2, int]](getAllocStats())[0]
+when defined(nimOrcStats):
+  var cyclesAtFrame: int   # (0.99.15: the cycle collector's freed objects, at the frame's start)
 
 # ---- (0.99.7) heavy work held while a page moves -------------------------------------------------
 
@@ -5874,11 +5889,19 @@ var appSpan: MonoTime                ## (the frame's span of the app's own code:
 proc screenRefreshHz*(): int
 
 proc noteFrame(presented: bool) =
+  when defined(nimAllocStats):
+    frameAllocs = allocsNow() - allocsAtFrame
+    if profOn: profCount("allocations", frameAllocs)
+  when defined(nimOrcStats):
+    # (0.99.15: what the cycle collector freed in it -- none in a frame at rest: no cycles made)
+    if profOn: profCount("cyclic objects freed", GC_orcStats().freedCyclicObjects - cyclesAtFrame)
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
-    profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide else: fdRest
+    profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide
+                elif frameByClock: fdAnimating else: fdRest
     # (0.99.14: its wait for the screen, apart from its own work; late by the screen's own rate)
     profScreen(if presented: screenWaitMs() + vblankWaited else: 0.0, screenRefreshHz())
+    profInput(inputBefore, secondPassNow)
   profFrameEnd()
   let ms = float((getMonoTime() - statT0).inMicroseconds) / 1000
   statAvg = if statAvg == 0: ms else: statAvg * 0.9 + ms * 0.1
@@ -6746,6 +6769,14 @@ proc beginFrame*(): bool =
   profWaitBegin()
   pump(waitMs)
   profWaitEnd()
+  # (0.99.15: a frame no input brought, the clock's -- a timer's, a spring's --: "animating" in
+  # the report, not "at rest")
+  frameByClock = not busy and frameEvents == 0 and not polledAwake and ui.wakeAt > 0 and
+                 getTicks() >= ui.wakeAt
+  secondPassNow = busy and inputBefore and frameEvents == 0
+  inputBefore = frameEvents > 0
+  when defined(nimAllocStats): allocsAtFrame = allocsNow()
+  when defined(nimOrcStats): cyclesAtFrame = GC_orcStats().freedCyclicObjects
   if whyFrames:
     frameCause =
       if frameEvents > 0: $frameEvents & (if frameEvents == 1: " input event" else: " input events")
@@ -7465,7 +7496,7 @@ proc frameFinish(main: bool) =
   ui.prevBottom = ui.bottom
   if (ui.frameNo and 1023) == 0:
     var gone: seq[Id]
-    for id, st in ui.states:
+    for id, st in ui.states.mpairs:     # (0.99.15: `mpairs` -- `pairs` copied each state)
       if ui.frameNo - st.seen > 1024: gone.add id
     for id in gone: ui.states.del id
   # The back button of a phone (Esc) that nothing used asks to close, in
@@ -7479,8 +7510,19 @@ proc frameFinish(main: bool) =
   ui.closeAsked = false
   if main: accessFrameEnd()
 
-proc strictFrameEnd(presentAt: MonoTime) =
-  ## (RETRO_STRICT: a frame longer than 8 ms said, its parts)
+var strictAllocSaid = -1_000_000
+
+proc strictFrameEnd(presentAt: MonoTime; shown: bool) =
+  ## (RETRO_STRICT: a frame longer than 8 ms said, its parts; 0.99.15, built with
+  ## `-d:nimAllocStats`: a frame no input brought that changed nothing on the screen and made
+  ## allocations -- once a second at most)
+  when defined(nimAllocStats):
+    let made = allocsNow() - allocsAtFrame
+    if made > 0 and not shown and not inputBefore and not secondPassNow and
+       ui.now - strictAllocSaid >= 1000:
+      strictAllocSaid = ui.now
+      stderr.writeLine "RETRO_STRICT: a frame that changed nothing made " & $made & " allocations" &
+                       (if frameCause.len > 0: " (why it ran: " & frameCause & ")" else: "")
   let total = (getMonoTime() - strictFrameAt).inMicroseconds
   if total > 8000:
     let app = (strictAppEnd - strictFrameAt).inMicroseconds
@@ -7535,7 +7577,7 @@ proc endFrame*() =
   if frameTimesOn: lastPresentMs = float((getMonoTime() - presentAt).inMicroseconds) / 1000
   if strictOn:
     inFrameNow = false
-    strictFrameEnd(presentAt)
+    strictFrameEnd(presentAt, shown)
   if inputAt != MonoTime() and (shown or not ui.redraw):
     # (the input came in, its frame is on the screen -- or nothing changed: then measured too)
     inputLatencyLast = float((getMonoTime() - inputAt).inMicroseconds) / 1000
