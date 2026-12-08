@@ -1,6 +1,25 @@
 # Changes
 
-## 0.99.12
+## 0.99.13
+
+0.99.12 built Android apps with the NDK only: built without it, every one stopped at
+`vkvideo_android.c` -- `'vulkan/vulkan.h' file not found`. Fixed, with the test that would have
+caught it.
+
+- **The sysroot `retroapk` carries has Vulkan's headers**: `vulkan/` (`vulkan.h`, `vk_platform.h`,
+  `vulkan_core.h`, `vulkan_android.h`) and `vk_video/`, Khronos's 1.3.275 -- the very files NDK
+  r27c has --, pinned in `tools/android/mksysroot.sh` (Apache-2.0 or MIT: `licenses/` in it). An
+  app's C builds the same with clang and lld, with zig, or with the NDK; the sysroot is 1.3 MB,
+  unpacked once more into a folder of its own (`~/.retro/android-sysroot/api24-ac34eef9`).
+- **A test builds an APK without the NDK**: `tests/test_apkclang.nim` makes `retroapk` and builds
+  an app with `--toolchain:clang` and that sysroot, arm64-v8a and x86_64, in every run of the
+  tests -- on 0.99.12's sysroot it fails as apps did. The CI installs clang and lld for it (there
+  it fails rather than skip).
+- `retroapk` finds clang through ccache's links first on the PATH (Fedora's way, and how the CI
+  runs the tests): the link, not ccache itself, which took `--target` for its own; and lld by the
+  name that links (`ld.lld`: Debian's is a link to `lld`, which run by that name does not).
+- `mksysroot.sh` makes the same files wherever its sources are (`-ffile-prefix-map`: compiler-rt's
+  objects named their source folder).
 
 What 0.99.11 left out, done: exact places, Vulkan straight to the window and to Android's video
 decoder, and the same features on more systems. Each fix with a test that failed before it; for

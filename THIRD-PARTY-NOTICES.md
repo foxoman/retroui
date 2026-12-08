@@ -79,7 +79,7 @@ it. Nothing of libjxl is in it.
 
 | Part | Where | License |
 |---|---|---|
-| Android's headers and stub libraries (bionic, the NDK's platform headers, liblog) and LLVM's compiler-rt builtins, for APKs without the NDK | `tools/android/sysroot.tar.gz` (its `licenses/` folder has each NOTICE) | Apache 2.0, BSD; compiler-rt: Apache 2.0 with LLVM's exceptions |
+| Android's headers and stub libraries (bionic, the NDK's platform headers, liblog), Khronos's Vulkan headers and LLVM's compiler-rt builtins, for APKs without the NDK | `tools/android/sysroot.tar.gz` (its `licenses/` folder has each NOTICE) | Apache 2.0, BSD; Vulkan's headers: Apache 2.0 or MIT (taken under MIT); compiler-rt: Apache 2.0 with LLVM's exceptions |
 | The Java activity in every APK | `tools/android/*.java`, built into `retroui/androiddex` | mine (MIT) |
 | The C library of a web build | `src/retroui/web/libc` | mine (MIT) |
 

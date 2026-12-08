@@ -11,8 +11,8 @@
 ## * a desktop with the Android NDK ($ANDROID_NDK_HOME, the SDK's ndk/)
 ## * no NDK: any clang with lld (LLVM's installer on Windows, Homebrew's
 ##   llvm and lld on macOS, the system's on Linux and the BSDs) or zig, with
-##   the Android sysroot that retroapk carries inside itself (headers, crt
-##   objects, stub libraries, compiler-rt; about 1.2 MB, unpacked once into
+##   the Android sysroot that retroapk carries inside itself (headers, Vulkan's
+##   too, crt objects, stub libraries, compiler-rt; about 1.3 MB, unpacked once into
 ##   ~/.retro/android-sysroot; tools/android/mksysroot.sh makes it)
 ## * none of these: the NDK is downloaded once into ~/.retro/ndk
 ##   (`--fetch-ndk` does it ahead; `RETRO_NDK_URL` points elsewhere)
@@ -1365,10 +1365,10 @@ proc fetchNdk*(): string =
 
 # ---- no NDK: the Android sysroot in retroapk -----------------------------------------
 #
-# Android's headers, the crt objects, stubs of the system libraries (libc,
-# libm, libdl, liblog, libandroid) and LLVM's compiler-rt builtins, for
-# arm64-v8a (phones) and x86_64 (the emulator) at API 24: made by
-# tools/android/mksysroot.sh from AOSP's and LLVM's sources, carried inside
+# Android's headers (Vulkan's as the NDK has them), the crt objects, stubs of the
+# system libraries (libc, libm, libdl, liblog, libandroid) and LLVM's compiler-rt
+# builtins, for arm64-v8a (phones) and x86_64 (the emulator) at API 24: made by
+# tools/android/mksysroot.sh from AOSP's, LLVM's and Khronos's sources, carried inside
 # retroapk (staticRead) and unpacked once. With it any clang that has lld,
 # or zig, builds an app's libmain.so as the NDK's clang does.
 
@@ -1465,21 +1465,27 @@ proc clangCandidates(): seq[tuple[clang, lld: string]] =
   var clangs: seq[string]
   proc add(p: string) =
     if p.len > 0 and fileExists(p) and p notin clangs: clangs.add p
+  proc found(name: string) =
+    # (ccache's folder first on the PATH -- Fedora's way, the CI's: its link to ccache kept as
+    # it is, not ccache itself, which run as clang runs the real one)
+    let p = findExe(name)
+    add(if p.extractFilename.startsWith("ccache"): findExe(name, followSymlinks = false) else: p)
   when defined(macosx):
     for d in ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"]: add(d / "clang")
-  add(findExe("clang"))
+  found("clang")
   when defined(windows):
     for v in ["ProgramFiles", "ProgramW6432"]:
       if getEnv(v).len > 0: add(getEnv(v) / "LLVM" / "bin" / "clang.exe")
     add(r"C:\Program Files\LLVM\bin\clang.exe")
-  for v in countdown(30, 14): add(findExe("clang-" & $v))   # (Debian's clang-18...)
+  for v in countdown(30, 14): found("clang-" & $v)   # (Debian's clang-18...)
   for c in clangs:
     let name = c.extractFilename.changeFileExt("")
     let ver = if name.startsWith("clang-"): name[5 .. ^1] else: ""
     var llds = @[c.parentDir / "ld.lld" & ExeExt]
     if ver.len > 0: llds.add c.parentDir / "ld.lld" & ver & ExeExt
-    llds.add findExe("ld.lld")
-    if ver.len > 0: llds.add findExe("ld.lld" & ver)
+    # (the link's own name: Debian's ld.lld links to lld, which run by that name will not link)
+    llds.add findExe("ld.lld", followSymlinks = false)
+    if ver.len > 0: llds.add findExe("ld.lld" & ver, followSymlinks = false)
     when defined(macosx):
       llds.add ["/opt/homebrew/opt/lld/bin/ld.lld", "/usr/local/opt/lld/bin/ld.lld"]
     for l in llds:

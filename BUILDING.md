@@ -4,7 +4,7 @@ Retro builds its own Android packages: `retroapk` compiles the app and
 writes and signs the APK itself. You do **not** need the Android SDK,
 Android Studio, Java, Gradle, OpenSSL or apksigner -- and not the Android
 NDK either: `retroapk` carries Android's headers and libraries inside
-itself (a 1.2 MB sysroot) and builds with any **clang that has lld**, or
+itself (a 1.3 MB sysroot) and builds with any **clang that has lld**, or
 with **zig**. Only when neither is there does it fetch the NDK (about
 700 MB) once, as a fallback.
 
@@ -644,7 +644,8 @@ services as on Linux, and draws on the CPU.
 3. an NDK that is there: `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`,
    `ANDROID_HOME/ndk/*`, or one fetched before into `~/.retro/ndk`;
 4. **no NDK:** a clang with lld -- Homebrew's llvm (macOS), the PATH's
-   clang, `C:\Program Files\LLVM\bin` (Windows), `clang-18` and the like --,
+   clang (ccache's links to it too, 0.99.13), `C:\Program Files\LLVM\bin`
+   (Windows), `clang-18` and the like --,
    then zig (on the PATH, or pip's `ziglang`), each with the sysroot;
 5. none of these: the NDK is fetched into `~/.retro/ndk` (Windows' own
    `curl` and `tar`, the .dmg with `hdiutil` on a Mac, `unzip` on Linux).
@@ -659,18 +660,23 @@ an LTO link, so with zig `-d:lto` is left out there (a somewhat bigger
 library).
 
 The sysroot: bionic's headers and the kernel's uapi headers, the NDK's
-`android/*.h`, `log.h`, `jni.h`; for each ABI the crt objects, stubs of
+`android/*.h`, `log.h`, `jni.h`, Vulkan's C headers (`vulkan/`,
+`vk_video/`: 1.3.275, the ones NDK r27c has); for each ABI the crt objects, stubs of
 `libc.so`, `libm.so`, `libdl.so`, `liblog.so` and `libandroid.so` (made from
 Android's own symbol lists, as the NDK's are; the phone has the real
 ones), and LLVM's compiler-rt builtins. `libEGL` and `libGLESv2` are not
 linked: the kit opens them at run time. It is unpacked once into
 `~/.retro/android-sysroot/api24-<checksum>` (`RETRO_SYSROOT_DIR` puts it, or
 a sysroot of your own, elsewhere). `tools/android/mksysroot.sh` makes it
-again from the AOSP and LLVM sources at pinned revisions (same sources and
-same clang, same archive). Its `NOTICE` and `licenses/` say where each part
-comes from: bionic (BSD and Apache-2.0), frameworks/native and
-frameworks/base, liblog and libnativehelper (Apache-2.0), compiler-rt
-(Apache-2.0 WITH LLVM-exception).
+again from the AOSP, LLVM and Khronos sources at pinned revisions (same
+sources and same clang, the same files, wherever the sources are). Its
+`NOTICE` and `licenses/` say where each part comes from: bionic (BSD and
+Apache-2.0), frameworks/native and frameworks/base, liblog and
+libnativehelper (Apache-2.0), compiler-rt (Apache-2.0 WITH
+LLVM-exception), Vulkan's headers (Apache-2.0 or MIT).
+`tests/test_apkclang.nim` builds an APK with `--toolchain:clang` and this
+sysroot in the kit's tests: a C file that needs a header it lacks fails
+there (the CI installs clang and lld for it).
 
 ### The options you will use
 

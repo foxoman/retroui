@@ -239,7 +239,7 @@ the Android SDK, an iOS app on a Mac, signing and installing: see
 [BUILDING.md](BUILDING.md).
 
 Every task builds with what `nimble install` brought: the APK tasks need
-no Android NDK -- `retroapk` carries Android's headers and libraries (1.2 MB,
+no Android NDK -- `retroapk` carries Android's headers and libraries (1.3 MB,
 unpacked once into `~/.retro/android-sysroot`) and builds with a clang that
 has lld, or zig; with neither they fetch the NDK once (about 700 MB, into
 `~/.retro/ndk`; `nimble ndk` does it now, `ANDROID_NDK_HOME` uses yours), sign with a key made for you in

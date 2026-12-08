@@ -1054,6 +1054,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    Android driver (`uirelays/drivers/android*`): `sh
    tests/android_mock/run.sh` too (the driver on a fake Android; a new
    NDK function needs its fake in `tests/android_mock/mock_android.c`).
+   A C file compiled into Android apps (`{.compile.}` under `androidApp`)
+   includes only headers the sysroot `retroapk` carries has: built with
+   the NDK alone, it breaks every app built without it (0.99.12's
+   `vkvideo_android.c` and `vulkan/vulkan.h`). A header it lacks goes
+   into `tools/android/mksysroot.sh`, pinned, and the archive is made
+   again; `tests/test_apkclang.nim` builds an APK with
+   `--toolchain:clang` and that sysroot in every run of the tests.
 3. A change to a driver, the drawing or the web view: the live check too
    (`tests/live/livecheck.nim` on a real window; it ends with 0 when every
    check passed). A change to how one of its pages draws: `sh

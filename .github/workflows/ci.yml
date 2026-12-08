@@ -32,8 +32,8 @@ jobs:
         with:
           nim-version: ${{ matrix.nim }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache
-        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache xvfb imagemagick
+      - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache, clang and lld (test_apkclang -- an APK built without the NDK -- fails without them here)
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache xvfb imagemagick clang lld
       - name: The C the last run built (ccache)
         # (four fifths of a test's build is the C compiler's; most of the
         # C is the same from one push to the next)

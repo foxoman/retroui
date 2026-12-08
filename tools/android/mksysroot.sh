@@ -13,7 +13,8 @@
 #
 # For arm64-v8a (phones) and x86_64 (the emulator), API 24:
 #   usr/include/                     bionic's headers, the kernel's uapi headers,
-#                                    the NDK's android/*.h, log.h, jni.h
+#                                    the NDK's android/*.h, log.h, jni.h, and
+#                                    Khronos's vulkan/ and vk_video/ (the NDK's)
 #   usr/include/<triple>/asm/        each architecture's asm headers
 #   usr/lib/<triple>/24/             crtbegin_so.o crtend_so.o crtbegin_dynamic.o
 #                                    crtend_android.o, and stubs of libc.so libm.so
@@ -28,7 +29,8 @@
 # archive in the repository is made with clang 18; $CLANG, $LLD, $AR, $PYTHON
 # override them). Every source is pinned to
 # a revision below, the archive is written with sorted names, zero times and
-# owners: the same sources and the same clang make the same archive.
+# owners: the same sources and the same clang make the same tar (its gzip
+# may differ with the zlib python3 has: zlib-ng packs otherwise).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -48,7 +50,7 @@ while [ $# -gt 0 ]; do
     --out) OUT=$2; shift 2 ;;
     --keep) KEEP=$2; shift 2 ;;
     --api) API=$2; shift 2 ;;
-    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "mksysroot: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -74,6 +76,8 @@ FWBASE=aosp-mirror/platform_frameworks_base
 FWBASE_REV=1cdfff555f4a21f71ccc978290e2e212e2f8b168         # main
 LLVM=llvm/llvm-project
 LLVM_REV=c13b7485b87909fcf739f62cfa382b55407433c0           # llvmorg-18.1.3
+VULKAN=KhronosGroup/Vulkan-Headers
+VULKAN_REV=217e93c664ec6704ec2d8c36fa116c1a4a1e2d40         # v1.3.275 (NDK r27c's, the same)
 
 fetch_repo() {   # dir repo rev sparse-paths...
   local dir=$1 repo=$2 rev=$3; shift 3
@@ -104,6 +108,9 @@ fetch_repo "$SRC/bionic" $BIONIC $BIONIC_REV \
 fetch_repo "$SRC/fwnative" $FWNATIVE $FWNATIVE_REV \
   /include/android/ /libs/arect/include/ /libs/nativewindow/include/android/
 fetch_repo "$SRC/llvm" $LLVM $LLVM_REV /compiler-rt/lib/builtins/
+VH="/include/vulkan/vulkan.h /include/vulkan/vk_platform.h /include/vulkan/vulkan_core.h
+    /include/vulkan/vulkan_android.h"
+fetch_repo "$SRC/vulkan" $VULKAN $VULKAN_REV $VH /include/vk_video/
 D=$SRC/dl
 fetch_file "$D/log.h" $LOGGING $LOGGING_REV liblog/include/android/log.h
 fetch_file "$D/liblog.map.txt" $LOGGING $LOGGING_REV liblog/liblog.map.txt
@@ -118,6 +125,8 @@ fetch_file "$N/frameworks-base.NOTICE" $FWBASE $FWBASE_REV NOTICE
 fetch_file "$N/system-logging-liblog.NOTICE" $LOGGING $LOGGING_REV liblog/NOTICE
 fetch_file "$N/libnativehelper.NOTICE" $NATIVEHELPER $NATIVEHELPER_REV NOTICE
 fetch_file "$N/llvm-compiler-rt.LICENSE.TXT" $LLVM $LLVM_REV compiler-rt/LICENSE.TXT
+fetch_file "$N/vulkan-headers.LICENSE.md" $VULKAN $VULKAN_REV LICENSE.md
+fetch_file "$N/vulkan-headers.MIT.txt" $VULKAN $VULKAN_REV LICENSES/MIT.txt
 
 B=$SRC/bionic/libc
 RT=$SRC/llvm/compiler-rt/lib/builtins
@@ -142,6 +151,10 @@ for h in "$SRC"/fwnative/include/android/*.h "$SRC/fwnative/libs/arect/include/a
 done
 cp "$D/log.h" "$I/android/log.h"
 cp "$D/jni.h" "$I/jni.h"
+# (Vulkan's C headers for Android only: the C++ ones and the other systems' left out)
+mkdir -p "$I/vulkan"
+for h in $VH; do cp "$SRC/vulkan$h" "$I/vulkan/"; done
+cp -R "$SRC/vulkan/include/vk_video" "$I/"
 
 # arch: NDK name, clang target, multiarch folder, kernel asm, compiler-rt name
 # (no 32-bit ABIs: the apps are for 64-bit phones and the x86_64 emulator)
@@ -207,8 +220,10 @@ for a in $ARCHES; do
 
   echo "$(abi_of $a): compiler-rt builtins"
   # (what compiler-rt's CMake builds for the architecture on Android)
+  # (-ffile-prefix-map: the names of the files compiler-rt's aborts carry without the
+  # folder the sources are in -- the same archive wherever --src is)
   RF=(--target=$T --sysroot="$S" -fPIC -O2 -fno-builtin -fvisibility=hidden
-      -fomit-frame-pointer -DVISIBILITY_HIDDEN -I"$RT" -w)
+      -fomit-frame-pointer -DVISIBILITY_HIDDEN -I"$RT" -w -ffile-prefix-map="$SRC/"=)
   [ $a = arm64 ] && RF+=(-DHAS_ASM_LSE)
   probe() { printf '%s\n' "$1" | "$CLANG" "${RF[@]}" -std=c11 -x c -c - -o /dev/null 2>/dev/null; }
   probe '_Float16 foo(_Float16 x) { return x; }' && RF+=(-DCOMPILER_RT_HAS_FLOAT16)
@@ -302,6 +317,13 @@ usr/lib/*/libclang_rt.builtins-*-android.a (compiler-rt builtins):
   $GH/$LLVM (llvmorg-18.1.3)
   revision $LLVM_REV
   Apache-2.0 WITH LLVM-exception: licenses/llvm-compiler-rt.LICENSE.TXT
+
+usr/include/vulkan/ (vulkan.h, vk_platform.h, vulkan_core.h, vulkan_android.h)
+and usr/include/vk_video/ (Vulkan's headers, as the NDK carries them):
+  $GH/$VULKAN (v1.3.275)
+  revision $VULKAN_REV
+  Apache-2.0 OR MIT, taken under MIT: licenses/vulkan-headers.LICENSE.md,
+  licenses/vulkan-headers.MIT.txt
 
 Built with: $("$CLANG" --version | head -1)
 EOF

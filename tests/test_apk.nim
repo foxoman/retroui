@@ -145,7 +145,11 @@ removeDir(sys)
 untar(gunzip(SysrootPacked), sys)
 for f in ["NOTICE", "licenses/bionic-libc.NOTICE", "licenses/llvm-compiler-rt.LICENSE.TXT",
           "licenses/frameworks-native.NOTICE", "usr/include/stdio.h", "usr/include/jni.h",
-          "usr/include/android/native_activity.h", "usr/include/android/log.h"]:
+          "usr/include/android/native_activity.h", "usr/include/android/log.h",
+          # (0.99.13: the kit's Vulkan video, vkvideo_android.c, includes them)
+          "usr/include/android/hardware_buffer.h", "usr/include/vulkan/vulkan.h",
+          "usr/include/vulkan/vulkan_android.h", "usr/include/vk_video/vulkan_video_codec_h264std.h",
+          "licenses/vulkan-headers.LICENSE.md"]:
   doAssert fileExists(sys / f), f
 proc machine(path: string): int =
   let f = readFile(path)
