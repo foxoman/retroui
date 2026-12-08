@@ -50,10 +50,11 @@ when not defined(macosx):
 check toastXml("Tea & cake", "<ready>", ["Eat", "Later\x01"], 7) ==
         "<toast launch=\"7:-1\"><visual><binding template=\"ToastGeneric\"><text>Tea &amp; cake</text>" &
         "<text>&lt;ready&gt;</text></binding></visual><actions>" &
-        "<action content=\"Eat\" arguments=\"7:0\" activationType=\"foreground\"/>" &
-        "<action content=\"Later\" arguments=\"7:1\" activationType=\"foreground\"/></actions></toast>" and
+        "<action content=\"Eat\" arguments=\"7:0::456174\" activationType=\"foreground\"/>" &
+        "<action content=\"Later\" arguments=\"7:1::4C6174657201\" activationType=\"foreground\"/></actions></toast>" and
       scheduleId("alarm-1", 3).len == 12 and scheduleId("alarm-1", 3).startsWith(scheduleId("alarm-1")[0 .. 9]),
-      "Windows: a toast's XML (its text escaped, its buttons each named by the toast and its place)"
+      "Windows: a toast's XML (its text escaped, its buttons each named by the toast and its place -- 0.99.12: " &
+        "their tag and text too)"
 
 # (a notification at a time, in the system's schedule: systemd's calendar, launchd's job)
 block:

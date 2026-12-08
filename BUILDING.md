@@ -1035,7 +1035,9 @@ The app's Info.plist says why it asks for Face ID and the motion sensors
 (`askUnlock`, `motion` in `retroui/device`); purchases are StoreKit's, set
 up in App Store Connect. An app that calls `scheduleBackgroundCheck`
 (0.99.11) gets the `fetch` background mode and its task
-(`<bundle id>.check` in `BGTaskSchedulerPermittedIdentifiers`) by itself.
+(`<bundle id>.check` in `BGTaskSchedulerPermittedIdentifiers`) by itself; one that calls
+`pictureInPicture` or `setAutoPip` (0.99.12) the `audio` background mode (the small window plays
+on in the background), as one that plays sounds does.
 Without a Mac, `retroios app.nim --sdk:iPhoneOS.sdk` (an iOS SDK copied
 from a Mac, and LLVM's `lld`) links an unsigned bundle -- to check that
 the app compiles for iOS.
@@ -1309,6 +1311,12 @@ makes ahead -- Vulkan's pipelines, Metal's binary archive, Direct3D's compiled s
 in the app's cache folder (`gpu`), named by the driver and the kit's version: a new driver or kit
 makes it again.
 
+Vulkan on a window (0.99.12) draws the frame straight into the window's images, upright, where
+the surface lets them be drawn into -- no image of the frame's own, no copy of it put on the
+screen; `RETRO_VULKAN_DIRECT=0` draws it through its own image as before. On Android,
+`useVulkanVideo()` (or `RETRO_VULKAN_VIDEO=1`) keeps Vulkan with a video drawn as the kit's
+texture (docs/tv.md); without it a video there makes the frames OpenGL's.
+
 Direct3D needs nothing installed: d3d12, d3d11, dxgi and d3dcompiler_47 are in every Windows 10
 and 11, linked as the kit links Windows' other functions ("Windows: an antivirus says the
 program is a virus"). WARP,
@@ -1320,7 +1328,8 @@ tried under Wine (vkd3d draws Direct3D 12 with Vulkan, wined3d 11 with OpenGL): 
 how.
 
 The shaders are written once, in `src/retroui/shaders` (GLSL 4.50); a change to one is made
-into every language by `python3 tools/shaders.py`, which needs glslangValidator and
+into every language by `python3 tools/shaders.py` (`src/retroui/shaders/vulkan`: Vulkan's alone,
+SPIR-V only), which needs glslangValidator and
 spirv-val (`apt install glslang-tools spirv-tools`), spirv-cross (`apt install spirv-cross`)
 and naga (`cargo install naga-cli`). An app never needs them: `src/retroui/gpushaders.nim` is
 in the repository.
@@ -1463,6 +1472,9 @@ starts.
 | `RETRO_D3D_DEBUG=1` | Direct3D 12 and 11 made with their debug layer (Windows' Graphics Tools), what it says written on stderr ("D3D12 ERROR: ...") (0.99.6) |
 | `RETRO_D3D_WARP=1` | Direct3D draws with WARP, Windows' own on the processor (a CI's machine; 0.99.6) |
 | `RETRO_VULKAN_MAILBOX=1` | Vulkan's swapchains show the newest frame at the next refresh, none waited for (MAILBOX, where the surface has it; 0.99.2) |
+| `RETRO_VULKAN_DIRECT=0` | Vulkan draws a window's frame into an image of its own, put on the window turned the right way up -- not straight into the window's images (`setVulkanDirect(false)`, 0.99.12) |
+| `RETRO_VULKAN_UPRIGHT=1` | tests: Vulkan's frame off the screen drawn upright, as a window's image is drawn straight (0.99.12) |
+| `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
 | `RETRO_ANGLE_DIR=DIR` | where ANGLE's libEGL and libGLESv2 are, before the app's own folder (0.99.2) |
 | `RETRO_ANGLE=0` | Windows, macOS: an app with ANGLE beside it drawn with the system's OpenGL (or the CPU) all the same (0.99.2) |
 | `RETRO_TEST_GPU_API=vulkan` / `metal` / `d3d12` / `d3d11` | tests: a test's GPU frames drawn by that backend, off the screen (0.99.5; Direct3D 0.99.6 -- a page's `?testgpu=webgpu` for WebGPU's) |

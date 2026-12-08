@@ -994,6 +994,14 @@ public class RetroMedia {
     volatile boolean fresh, prepared, ended;
     volatile int w, h;
     volatile String error = "";
+    // (0.99.12: the pictures as HardwareBuffers Vulkan reads in place -- an ImageReader's, the
+    // last few kept open while frames may read them)
+    boolean hb;
+    android.media.ImageReader reader;
+    int rw, rh, turn;
+    final ArrayList<Image> held = new ArrayList<Image>();
+    final ArrayList<Object> heldBufs = new ArrayList<Object>();
+    Object now;
   }
   static final HashMap<String, TexVideo> texVideos = new HashMap<String, TexVideo>();
   static final HashMap<String, Runnable> surfaceWatch = new HashMap<String, Runnable>();
@@ -1043,22 +1051,127 @@ public class RetroMedia {
     if (t.made != null) t.made.run();
   }
 
+  static void texLetGo(TexVideo t) {
+    // (the reader's pictures given back, the reader closed -- what the GPU still reads of them
+    // it holds itself)
+    synchronized (t) {
+      for (Image i : t.held) i.close();
+      for (Object b : t.heldBufs) ((android.hardware.HardwareBuffer) b).close();
+      t.held.clear();
+      t.heldBufs.clear();
+      t.now = null;
+      if (t.reader != null) t.reader.close();
+      t.reader = null;
+    }
+  }
+
+  static void texReader(TexVideo t, int w, int h) {
+    // (0.99.12: the pictures into an ImageReader of HardwareBuffers the GPU reads in place, made
+    // again for another size -- its Surface the player's)
+    if (Build.VERSION.SDK_INT < 29 || w <= 0 || h <= 0) return;
+    synchronized (t) {
+      if (t.reader != null && t.rw == w && t.rh == h) return;
+      android.media.ImageReader r = android.media.ImageReader.newInstance(w, h,
+          android.graphics.ImageFormat.PRIVATE, 5, android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+      if (t.p != null) t.p.setSurface(r.getSurface());
+      texLetGo(t);
+      t.reader = r;
+      t.rw = w;
+      t.rh = h;
+      t.surface = r.getSurface();
+      t.fresh = true;
+    }
+    if (t.made != null) t.made.run();
+  }
+
+  static String texTake(TexVideo t) {
+    // (0.99.12: the newest picture taken -- "1", its size as shown and where it lies in its buffer:
+    // its top left, its top side, its left side (0..1) --; else "0")
+    if (t.p == null && t.w > 0 && t.h > 0) texReader(t, t.w, t.h);   // (another's player: the size it said)
+    synchronized (t) {
+      Image img = null;
+      try { if (t.reader != null) img = t.reader.acquireLatestImage(); } catch (Throwable e) { }
+      if (img == null) return "0\t" + t.w + "\t" + t.h;
+      if (Build.VERSION.SDK_INT >= 33) {
+        // (the decoder done with it before the GPU reads it)
+        try {
+          android.hardware.SyncFence f = img.getFence();
+          if (f.isValid()) f.awaitForever();
+          f.close();
+        } catch (Throwable e) { }
+      }
+      android.hardware.HardwareBuffer b = img.getHardwareBuffer();
+      if (b == null) { img.close(); return "0\t" + t.w + "\t" + t.h; }
+      t.held.add(img);
+      t.heldBufs.add(b);
+      t.now = b;
+      // (three kept: a frame in flight may read the two before the newest)
+      while (t.held.size() > 3) {
+        t.held.remove(0).close();
+        ((android.hardware.HardwareBuffer) t.heldBufs.remove(0)).close();
+      }
+      int bw = Math.max(1, b.getWidth()), bh = Math.max(1, b.getHeight());
+      android.graphics.Rect c = img.getCropRect();
+      if (c == null || c.isEmpty()) c = new android.graphics.Rect(0, 0, bw, bh);
+      float x0 = c.left / (float) bw, y0 = c.top / (float) bh, x1 = c.right / (float) bw, y1 = c.bottom / (float) bh;
+      int turn = ((t.turn % 360) + 360) % 360;
+      float[] uv;
+      if (turn == 90) uv = new float[] { x0, y1, 0, y0 - y1, x1 - x0, 0 };
+      else if (turn == 180) uv = new float[] { x1, y1, x0 - x1, 0, 0, y0 - y1 };
+      else if (turn == 270) uv = new float[] { x1, y0, 0, y1 - y0, x0 - x1, 0 };
+      else uv = new float[] { x0, y0, x1 - x0, 0, 0, y1 - y0 };
+      int w = c.width(), h = c.height();
+      if (turn == 90 || turn == 270) { int k = w; w = h; h = k; }
+      StringBuilder s = new StringBuilder("1\t" + w + "\t" + h + "\t");
+      for (int i = 0; i < 6; i++) { if (i > 0) s.append(','); s.append(uv[i]); }
+      return s.toString();
+    }
+  }
+
+  /** 0.99.12 (RetroActivity.uirelaysObject, "media.texBuffer"): the newest picture taken of the
+   *  video `key`, its HardwareBuffer -- kept open until three newer ones came. */
+  static Object texBuffer(String key) {
+    TexVideo t;
+    synchronized (texVideos) { t = texVideos.get(key); }
+    if (t == null) return null;
+    synchronized (t) { return t.now; }
+  }
+
+  static int videoTurn(Activity a, String path) {
+    // (the degrees a video asks to be turned by as it is shown: a phone's held upright)
+    MediaMetadataRetriever r = new MediaMetadataRetriever();
+    try {
+      if (!path.contains("://")) r.setDataSource(path);
+      else if (path.startsWith("content:") || path.startsWith("file:")) r.setDataSource(a, android.net.Uri.parse(path));
+      else return 0;
+      String s = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+      return s == null ? 0 : Integer.parseInt(s);
+    } catch (Throwable e) {
+      return 0;
+    } finally {
+      try { r.release(); } catch (Throwable e) { }
+    }
+  }
+
   static void texClose(String key) {
     TexVideo t;
     synchronized (texVideos) { t = texVideos.remove(key); }
     if (t == null) return;
     try { if (t.p != null) { t.p.stop(); t.p.release(); } } catch (Throwable e) { }
-    if (t.surface != null) t.surface.release();
+    texLetGo(t);
+    if (t.surface != null && !t.hb) t.surface.release();
     if (t.st != null) t.st.release();
   }
 
   static String tex(final Activity a, String what, String[] args) throws Exception {
     final String key = args[0];
     if (what.equals("Open")) {
-      // key, path, texture, autoplay
+      // key, path, texture ("hb": HardwareBuffers for Vulkan, 0.99.12), autoplay[, width, height]
       texClose(key);
       final TexVideo t = new TexVideo();
       final boolean auto = args.length > 3 && args[3].equals("1");
+      t.hb = args[2].equals("hb");
+      if (t.hb && Build.VERSION.SDK_INT < 29) return "0";
       if (args[1].length() == 0) {
         // (0.99.4: no path -- the Surface alone, for a player of another's)
         synchronized (texVideos) {
@@ -1066,26 +1179,34 @@ public class RetroMedia {
           texVideos.put(key, t);
         }
         t.prepared = true;
-        texSurface(t, Integer.parseInt(args[2]));
+        if (t.hb) texReader(t, args.length > 5 ? Integer.parseInt(args[4]) : 0,
+                            args.length > 5 ? Integer.parseInt(args[5]) : 0);
+        else texSurface(t, Integer.parseInt(args[2]));
         return "1";
       }
-      texSurface(t, Integer.parseInt(args[2]));
+      if (!t.hb) texSurface(t, Integer.parseInt(args[2]));
       MediaPlayer p = new MediaPlayer();
       t.p = p;
-      p.setSurface(t.surface);
       String path = args[1];
+      if (t.hb) t.turn = videoTurn(a, path);       // (its Surface given once its size is known)
+      else p.setSurface(t.surface);
       if (path.contains("://")) p.setDataSource(a, android.net.Uri.parse(path));
       else p.setDataSource(path);
       p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
         public void onPrepared(MediaPlayer m) {
           t.w = m.getVideoWidth();
           t.h = m.getVideoHeight();
+          if (t.hb) texReader(t, t.w, t.h);
           t.prepared = true;
           if (auto) m.start();
         }
       });
       p.setOnVideoSizeChangedListener(new MediaPlayer.OnVideoSizeChangedListener() {
-        public void onVideoSizeChanged(MediaPlayer m, int w, int h) { t.w = w; t.h = h; }
+        public void onVideoSizeChanged(MediaPlayer m, int w, int h) {
+          t.w = w;
+          t.h = h;
+          if (t.hb) texReader(t, w, h);
+        }
       });
       p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
         public void onCompletion(MediaPlayer m) { t.ended = true; }
@@ -1106,6 +1227,7 @@ public class RetroMedia {
     if (t == null) return "";
     if (what.equals("Frame")) {
       // (a new picture taken into the texture: "1", its size and the texture's matrix; else "0")
+      if (t.hb) return texTake(t);
       if (!t.fresh || t.st == null) return "0\t" + t.w + "\t" + t.h;
       t.fresh = false;
       t.st.updateTexImage();
@@ -1115,7 +1237,7 @@ public class RetroMedia {
       for (int i = 0; i < 16; i++) { if (i > 0) b.append(','); b.append(m[i]); }
       return b.toString();
     }
-    if (what.equals("Attach")) { texSurface(t, Integer.parseInt(args[1])); return "1"; }
+    if (what.equals("Attach")) { if (!t.hb) texSurface(t, Integer.parseInt(args[1])); return "1"; }
     if (what.equals("State")) {
       boolean playing = false;
       int pos = 0, dur = 0;

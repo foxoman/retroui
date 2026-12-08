@@ -251,6 +251,9 @@ type
     format: int32
     layout: int32
     attach: bool                         ## (can be drawn into: RGBA)
+    upright: bool                        ## (0.99.12: its rows from the top -- a window's image drawn
+                                         ## straight --, not as OpenGL keeps them)
+    swap: bool                           ## (0.99.12: a window's image: the swapchain's, not let go of here)
   GSlot = object
     cmd: VkHandle
     fence, pool, acquired: VkObj
@@ -261,6 +264,7 @@ type
     busy: bool
     bars: GpuBuf                         ## (Android: the two pixels under the system's bars, read)
     barsRead: bool
+    barsBgra: bool                       ## (0.99.12: read from a window's image of B, G, R, A)
 
 const
   FmtRgba8 = 37'i32
@@ -326,6 +330,18 @@ var
                                          ## its swapchain composited with its alpha, pre-multiplied
                                          ## as the kit draws it, not opaque -- a black box round a
                                          ## widget where the surface offered OPAQUE too)
+  # (0.99.12: frames drawn straight into the window's images, upright -- no image of the frame's
+  # own, no copy of it put on the screen --, where the surface's images can be drawn into)
+  gDirect = false                        ## (the swapchain's images drawn into)
+  gFrame = 0                             ## (what the frame is drawn into: `gOwn`, or the window's image held)
+  gSwapTex: seq[int]                     ## (the window's images as textures: `gTexes` index + 1)
+  gSwapAt: seq[int]                      ## (the frame each was last shown with -- `gShown` --: its age)
+  gShown = 0                             ## (frames shown)
+  gOwnAt = 0                             ## (... the one the frame's own image holds)
+  gHeld = -1                             ## (the window's image acquired for the frame, not shown yet)
+  gHeldStale = false                     ## (... acquired, the swapchain no longer the surface's best)
+  gAcqWait: VkObj                        ## (its semaphore: waited for by the next commands sent)
+  gPassesB: array[2, VkObj]              ## (a window's images of B, G, R, A: their passes -- loading, clearing)
 
 proc compositeFor(supported: uint32; clear: bool): uint32 =
   ## (the swapchain's compositeAlpha: OPAQUE for a window whole; for a see-through one
@@ -422,20 +438,25 @@ proc barsAsk(s: var GSlot) =
   ## under the status bar and the navigation bar copied out, read when the slot comes round again:
   ## the system's bars colored as with OpenGL, nothing waited for)
   when androidApp:
-    if gOwn <= 0: return
-    let h = gTexes[gOwn - 1].h
-    let w = gTexes[gOwn - 1].w
+    # (0.99.12: the frame's image -- its own, or the window's drawn straight, upright)
+    let f = gFrame
+    if f <= 0: return
+    let h = gTexes[f - 1].h
+    let w = gTexes[f - 1].w
     if w < 2 or h < 2: return
     if s.bars.buf == 0: s.bars = newBuf(8)
     if s.bars.data == nil: return
     var yt, yb: cint
     uirelays_bar_rows(cint(h), addr yt, addr yb)
+    let up = gTexes[f - 1].upright
     var rs = [VkBufferImageCopy(bufferOffset: 0, aspectMask: 1, layerCount: 1, x: int32(w div 2),
-                                y: int32(h - 1 - yt), w: 1, h: 1, d: 1),
+                                y: (if up: int32(yt) else: int32(h - 1 - yt)), w: 1, h: 1, d: 1),
               VkBufferImageCopy(bufferOffset: 4, aspectMask: 1, layerCount: 1, x: int32(w div 2),
-                                y: int32(h - 1 - yb), w: 1, h: 1, d: 1)]
-    gf.cmdCopyImageToBuffer(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, s.bars.buf, 2, addr rs[0])
+                                y: (if up: int32(yb) else: int32(h - 1 - yb)), w: 1, h: 1, d: 1)]
+    toLayout(f, LayoutSrc)
+    gf.cmdCopyImageToBuffer(s.cmd, gTexes[f - 1].img, LayoutSrc, s.bars.buf, 2, addr rs[0])
     s.barsRead = true
+    s.barsBgra = gTexes[f - 1].format == FmtBgra8
   else: discard s
 
 proc barsSay(s: var GSlot) =
@@ -444,8 +465,9 @@ proc barsSay(s: var GSlot) =
     if not s.barsRead or s.bars.data == nil: return
     s.barsRead = false
     let p = cast[ptr UncheckedArray[byte]](s.bars.data)
-    uirelays_system_bars((uint32(p[0]) shl 16) or (uint32(p[1]) shl 8) or uint32(p[2]),
-                         (uint32(p[4]) shl 16) or (uint32(p[5]) shl 8) or uint32(p[6]))
+    let (r, b) = if s.barsBgra: (2, 0) else: (0, 2)
+    uirelays_system_bars((uint32(p[r]) shl 16) or (uint32(p[1]) shl 8) or uint32(p[b]),
+                         (uint32(p[4 + r]) shl 16) or (uint32(p[5]) shl 8) or uint32(p[4 + b]))
   else: discard s
 
 proc waitSlot(i: int): bool =
@@ -495,6 +517,11 @@ proc submit(wait, signal: VkObj; waitStage: uint32): bool =
   var sg = signal
   var stage = waitStage
   var info = VkSubmitInfo(sType: StSubmitInfo, commandBufferCount: 1, pCommandBuffers: addr cmd)
+  if w == 0 and gAcqWait != 0:
+    # (0.99.12: the window's image acquired for the frame: these commands wait until it is free)
+    w = gAcqWait
+    stage = 0x10000'u32                  # (all of them)
+    gAcqWait = 0
   if w != 0:
     info.waitSemaphoreCount = 1
     info.pWaitSemaphores = addr w
@@ -666,6 +693,9 @@ proc ownImage(w, h: int): bool =
   if not ensureCmd(): return false
   if not makeImage(gTexes[gOwn - 1], w, h, FmtRgba8, VkComponents()): return glFail("no image for the frame")
   gTexes[gOwn - 1].bpp = 4
+  # (0.99.12, for tests: drawn upright as a window's image is drawn straight -- its numbers turned
+  # the same way, the passes told the same -- off the screen)
+  gTexes[gOwn - 1].upright = getEnv("RETRO_VULKAN_UPRIGHT") == "1"
   gW = w
   gH = h
   # (cleared at first: the renderer may draw only what changed)
@@ -680,6 +710,19 @@ proc ownImage(w, h: int): bool =
   var cr = VkClearRect(rect: VkRect2(w: uint32(w), h: uint32(h)), layerCount: 1)
   gf.cmdClearAttachments(gSlots[gSlot].cmd, 1, addr a, 1, addr cr)
   true
+
+proc dropSwapViews() =
+  ## (0.99.12: the window's images' views and framebuffers let go of -- the device idle -- before
+  ## their swapchain goes)
+  for t in gSwapTex:
+    if gTexes[t - 1].fb != 0: gf.destroyFramebuffer(vk.dev, gTexes[t - 1].fb, nil)
+    if gTexes[t - 1].view != 0: gf.destroyImageView(vk.dev, gTexes[t - 1].view, nil)
+    gTexes[t - 1] = GTex()
+
+proc settleAcquire() =
+  ## (0.99.12: a window's image held, its semaphore not waited for yet: waited for now -- before the
+  ## swapchain goes, or the device stops)
+  if gAcqWait != 0 and ensureCmd(): discard flushWait()
 
 proc makeGlSwapchain(): bool =
   var caps: VkSurfaceCaps
@@ -700,6 +743,25 @@ proc makeGlSwapchain(): bool =
         if f.format == FmtBgra8: break
   if pick < 0: return glFail("the surface takes no picture blitted into it")
   if (caps.supportedUsageFlags and UsageTDst) == 0: return glFail("the surface's images cannot be copied into")
+  # (0.99.12: drawn straight into, where its images can be -- drawn into, read back, blitted from
+  # and into --, R, G, B, A first: the kit's passes and pipelines as they are; B, G, R, A: their own;
+  # RETRO_VULKAN_DIRECT=0 leaves it as before, the frame's own image put on it)
+  var usage = UsageTDst
+  gDirect = false
+  if getEnv("RETRO_VULKAN_DIRECT") != "0" and vk.api >= ((1'u32 shl 22) or (1'u32 shl 12)) and
+     (caps.supportedUsageFlags and (UsageColor or UsageTSrc)) == (UsageColor or UsageTSrc):
+    # (Vulkan 1.1: a viewport turned over -- the frame upright, the renderer's numbers as they are)
+    var best = -1
+    for i, f in fmts:
+      if f.format == FmtBgra8 or f.format == FmtRgba8:
+        var fp: VkFormatProperties
+        gf.getFormatProperties(vk.phys, f.format, addr fp)
+        # (COLOR_ATTACHMENT, BLIT_SRC, BLIT_DST)
+        if (fp.optimalTiling and 0xC80'u32) == 0xC80'u32 and (best < 0 or f.format == FmtRgba8): best = i
+    if best >= 0:
+      pick = best
+      usage = UsageTDst or UsageTSrc or UsageColor
+      gDirect = true
   let mode = presentModeFor(gSurface)
   let w = if caps.currentW == 0xFFFFFFFF'u32: uint32(max(1, gW)) else: caps.currentW
   let h = if caps.currentH == 0xFFFFFFFF'u32: uint32(max(1, gH)) else: caps.currentH
@@ -707,12 +769,17 @@ proc makeGlSwapchain(): bool =
   if caps.maxImageCount > 0: count = min(count, caps.maxImageCount)
   let clear = gSeeThrough
   let alpha = compositeFor(caps.supportedCompositeAlpha, clear)
+  settleAcquire()
   discard gf.deviceWaitIdle(vk.dev)
+  gHeld = -1
+  dropSwapViews()
   let old = gSwap
+  # (0.99.12: drawn straight, every pixel kept -- `clipped` off --: what an image holds is the frame
+  # it was shown with, all of it, and only what changed since is drawn into it)
   var info = VkSwapchainCreateInfo(sType: 1000001000, surface: gSurface, minImageCount: count,
     imageFormat: fmts[pick].format, imageColorSpace: fmts[pick].colorSpace, imageW: w, imageH: h,
-    imageArrayLayers: 1, imageUsage: UsageTDst, preTransform: upright(caps), compositeAlpha: alpha,
-    presentMode: mode, clipped: 1, oldSwapchain: old)
+    imageArrayLayers: 1, imageUsage: usage, preTransform: upright(caps), compositeAlpha: alpha,
+    presentMode: mode, clipped: (if gDirect: 0'u32 else: 1'u32), oldSwapchain: old)
   if gf.createSwapchain(vk.dev, addr info, nil, addr gSwap) != 0:
     gSwap = old
     return glFail("vkCreateSwapchainKHR failed")
@@ -721,6 +788,43 @@ proc makeGlSwapchain(): bool =
   discard gf.swapchainImages(vk.dev, gSwap, addr k, nil)
   gSwapImgs.setLen(k)
   if k > 0: discard gf.swapchainImages(vk.dev, gSwap, addr k, addr gSwapImgs[0])
+  # (0.99.12: the images as the kit's textures -- drawn into straight, a view and a framebuffer each;
+  # else only their layouts kept)
+  let fmt = fmts[pick].format
+  if gDirect and fmt == FmtBgra8 and gPassesB[0] == 0:
+    for c in 0 .. 1:
+      var att = VkAttachmentDescription(format: FmtBgra8, samples: 1, loadOp: int32(c), storeOp: 0, stencilLoadOp: 2,
+                                        stencilStoreOp: 1, initialLayout: LayoutColor, finalLayout: LayoutColor)
+      var aref = VkAttachmentReference(attachment: 0, layout: LayoutColor)
+      var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
+      var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
+                                         pSubpasses: addr sub)
+      if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPassesB[c]) != 0: return glFail("vkCreateRenderPass failed")
+  var at = 0
+  var made: seq[int]
+  for i in 0 ..< int(k):
+    while at < gSwapTex.len and gTexes[gSwapTex[at] - 1].used: inc at
+    var slot = if at < gSwapTex.len: gSwapTex[at] else: 0
+    if slot == 0:
+      gTexes.add GTex()
+      slot = gTexes.len
+    inc at
+    made.add slot
+    template x: untyped = gTexes[slot - 1]
+    x = GTex(used: true, swap: true, upright: true, img: gSwapImgs[i], w: int(w), h: int(h), bpp: 4, format: fmt,
+             layout: LayoutUndef, attach: gDirect)
+    if gDirect:
+      var vinfo = VkImageViewCreateInfo(sType: 15, image: x.img, viewType: 1, format: fmt,
+                                        subresourceRange: VkSubRange(aspectMask: 1, levelCount: 1, layerCount: 1))
+      if gf.createImageView(vk.dev, addr vinfo, nil, addr x.view) != 0: return glFail("no view of the window's image")
+      var view = x.view
+      var finfo = VkFramebufferCreateInfo(sType: 37, renderPass: (if fmt == FmtBgra8: gPassesB[0] else: gPass),
+                                          attachmentCount: 1, pAttachments: addr view, width: w, height: h, layers: 1)
+      if gf.createFramebuffer(vk.dev, addr finfo, nil, addr x.fb) != 0: return glFail("no framebuffer of the window's image")
+  for t in gSwapTex:
+    if t notin made: gTexes[t - 1] = GTex()   # (free for a texture of the kit's)
+  gSwapTex = made
+  gSwapAt = newSeq[int](k)
   # (kept from one swapchain to the next: the device is idle here, none of them is held)
   while gSwapDrawn.len < int(k):
     var sinfo = VkSemaphoreCreateInfo(sType: 9)
@@ -730,7 +834,27 @@ proc makeGlSwapchain(): bool =
   gSwapFmt = fmts[pick].format
   gSwapStale = false
   gSwapClear = clear
+  if gDirect:
+    gW = int(w)
+    gH = int(h)
+    dropOwnImage()                       # (0.99.12: made again only for a frame not drawn straight)
+    return true
   ownImage(int(w), int(h))
+
+proc vgAcquire(): bool =
+  ## (0.99.12) The window's next image, held for the frame -- drawn straight into it, or the frame's
+  ## own image put on it --: its semaphore waited for by the next commands sent.
+  if gHeld >= 0: return true
+  if gSwap == 0 or not ensureCmd(): return false
+  var index = 0'u32
+  let r = gf.acquire(vk.dev, gSwap, 1_000_000_000'u64, gSlots[gSlot].acquired, 0, addr index)
+  if r == ErrorOutOfDate or (r != 0 and r != Suboptimal):
+    if r == ErrorOutOfDate: gSwapStale = true
+    return false
+  gHeld = int(index)
+  gHeldStale = r == Suboptimal
+  gAcqWait = gSlots[gSlot].acquired
+  true
 
 proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   ## (the device, the render pass, the slots; the window's swapchain, or `w` x `h` off the screen)
@@ -796,32 +920,49 @@ proc vgSwap(): bool =
   endPass()
   if not gWindowed or gSwap == 0:
     result = submit(0, 0, 0)
+    inc gShown
+    if gFrame == gOwn: gOwnAt = gShown
     gSlot = (gSlot + 1) mod gSlots.len
     if gWindowed and gSwapStale: discard makeGlSwapchain()
     return
   template s: untyped = gSlots[gSlot]
-  var index = 0'u32
-  let r = gf.acquire(vk.dev, gSwap, 1_000_000_000'u64, s.acquired, 0, addr index)
-  if r == ErrorOutOfDate or (r != 0 and r != Suboptimal):
+  if not vgAcquire():
     discard submit(0, 0, 0)
     gSlot = (gSlot + 1) mod gSlots.len
     gSwapStale = true
     discard makeGlSwapchain()
     return true
-  let img = gSwapImgs[int(index)]
-  toLayout(gOwn, LayoutSrc)
-  barsAsk(gSlots[gSlot])
-  barrier(img, LayoutUndef, LayoutDst)
-  let ow = int32(gTexes[gOwn - 1].w)
-  let oh = int32(gTexes[gOwn - 1].h)
-  var blit = VkImageBlit(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
-                         srcOffsets: [VkOffset3(), VkOffset3(x: ow, y: oh, z: 1)],
-                         dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
-                         dstOffsets: [VkOffset3(y: oh), VkOffset3(x: ow, y: 0, z: 1)])
-  gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, img, LayoutDst, 1, addr blit, 0)
-  barrier(img, LayoutDst, LayoutPresent)
+  var index = uint32(gHeld)
+  let t = gSwapTex[gHeld]
+  let stale = gHeldStale
+  if gFrame != t:
+    # (the frame drawn into its own image: put on the window's turned the right way up -- 0.99.12:
+    # one drawn upright, for tests, as it lies)
+    toLayout(gOwn, LayoutSrc)
+    barsAsk(gSlots[gSlot])
+    gTexes[t - 1].layout = LayoutUndef     # (all of it written again: nothing of it kept)
+    toLayout(t, LayoutDst)
+    let ow = int32(gTexes[gOwn - 1].w)
+    let oh = int32(gTexes[gOwn - 1].h)
+    let up = gTexes[gOwn - 1].upright
+    var blit = VkImageBlit(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
+                           srcOffsets: [VkOffset3(), VkOffset3(x: ow, y: oh, z: 1)],
+                           dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
+                           dstOffsets: [VkOffset3(y: (if up: 0'i32 else: oh)), VkOffset3(x: ow, y: (if up: oh else: 0'i32), z: 1)])
+    gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, gTexes[t - 1].img, LayoutDst, 1, addr blit, 0)
+  else:
+    barsAsk(gSlots[gSlot])                 # (0.99.12: drawn straight into it)
+  toLayout(t, LayoutPresent)
   var drawn = gSwapDrawn[int(index)]
-  if not submit(s.acquired, drawn, 0x1000): return false
+  # (the image waited for by the copy alone when the frame was drawn in its own -- its drawing goes
+  # on meanwhile --, by all of it when drawn straight into it)
+  let w = gAcqWait
+  gAcqWait = 0
+  if not submit(w, drawn, (if gFrame != t: 0x1000'u32 else: 0x10000'u32)): return false
+  gHeld = -1
+  inc gShown
+  gSwapAt[int(index)] = gShown
+  if gFrame == gOwn: gOwnAt = gShown
   var sc = gSwap
   var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr drawn,
                             swapchainCount: 1, pSwapchains: addr sc, pImageIndices: addr index)
@@ -829,7 +970,7 @@ proc vgSwap(): bool =
   withLock vkLock:
     pr = gf.present(vk.queue, addr pinfo)
   gSlot = (gSlot + 1) mod gSlots.len
-  if pr == ErrorOutOfDate or pr == Suboptimal or r == Suboptimal or gSwapClear != gSeeThrough:
+  if pr == ErrorOutOfDate or pr == Suboptimal or stale or gSwapClear != gSeeThrough:
     # (0.99.10: also the window made see-through, or whole again: composited so from the next)
     gSwapStale = true
     discard makeGlSwapchain()
@@ -842,8 +983,11 @@ proc vgWindowOk(): bool =
   let (kind, a, b) = windowRelays.nativeWindow()
   if kind.len == 0 or a == nil: return false
   if a == gWinA and b == gWinB: return not gLost
+  settleAcquire()
   discard flushWait()
   discard gf.deviceWaitIdle(vk.dev)
+  gHeld = -1
+  dropSwapViews()
   if gSwap != 0: gf.destroySwapchain(vk.dev, gSwap, nil)
   if gSurface != 0: gf.destroySurface(vk.inst, gSurface, nil)
   gSwap = 0
@@ -862,6 +1006,7 @@ proc vgWindowOk(): bool =
 
 proc vgStop() =
   if not gStarted: return
+  settleAcquire()
   discard gf.deviceWaitIdle(vk.dev)
   # (0.99.3: all sent is done -- a slot left marked busy waited, after a start, for a fence no
   # longer signalled: five seconds each time, then what it used let go of as if done)

@@ -1,8 +1,11 @@
 ## (the kit's own, for retroui/notify and retroui/notifyat) Windows 10 and 11's toasts through
-## Windows' runtime: shown now with buttons -- what is pressed while the app runs comes back --,
-## or put in the system's schedule, shown at their time with the app closed. Nothing linked. The
-## app is named to Windows by an AppUserModelID of its own, written once in the user's part of
-## the registry (HKCU\Software\Classes\AppUserModelId: the app's name shown on its toasts).
+## Windows' runtime: shown now with buttons -- what is pressed comes back --, or put in the
+## system's schedule, shown at their time with the app closed. Nothing linked. The app is named to
+## Windows by an AppUserModelID of its own, written once in the user's part of the registry
+## (HKCU\Software\Classes\AppUserModelId: the app's name shown on its toasts). 0.99.12: with a toast
+## activator of its own beside it (CustomActivator, a class under HKCU\Software\Classes\CLSID that
+## starts the program with -ToastActivated): a button pressed with the app closed starts it, and
+## the press comes as one pressed while it runs.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
@@ -19,10 +22,25 @@ proc xmlText(s: string): string =
     of '\0' .. '\x08', '\x0B', '\x0C', '\x0E' .. '\x1F': discard   # (not in XML)
     else: result.add c
 
+proc toastArgs*(serial, index: int; tag, action: string): string =
+  ## (0.99.12) A button's arguments: "`serial`:`index`:" then its tag and its text, each in hex --
+  ## all a press needs, heard by an app started for it with nothing of the one that showed it.
+  $serial & ":" & $index & ":" & toHex(tag) & ":" & toHex(action)
+
+proc parseToastArgs*(s: string): tuple[ok: bool; tag, action: string] =
+  ## (0.99.12) What `toastArgs` made, read back: the tag and the button; not `ok` for the toast's
+  ## body (no button) or what is not one.
+  let p = s.split(':')
+  if p.len != 4: return
+  try:
+    if parseInt(p[1]) < 0: return
+    result = (true, parseHexStr(p[2]), parseHexStr(p[3]))
+  except ValueError: discard
+
 proc toastXml*(title, body: string; actions: openArray[string] = []; serial = 0;
-               icon = ""): string =
+               icon = ""; tag = ""): string =
   ## A toast's XML: its title and body, its picture beside them (a file), and its buttons --
-  ## each pressed with "`serial`:`index`" as its arguments.
+  ## each pressed with `toastArgs` (0.99.12: its tag and its text in them) as its arguments.
   result = "<toast launch=\"" & $serial & ":-1\"><visual><binding template=\"ToastGeneric\">" &
            "<text>" & xmlText(title) & "</text><text>" & xmlText(body) & "</text>"
   if icon.len > 0:
@@ -32,10 +50,21 @@ proc toastXml*(title, body: string; actions: openArray[string] = []; serial = 0;
   if actions.len > 0:
     result.add "<actions>"
     for i, a in actions[0 ..< min(actions.len, 5)]:
-      result.add "<action content=\"" & xmlText(a) & "\" arguments=\"" & $serial & ":" & $i &
+      result.add "<action content=\"" & xmlText(a) & "\" arguments=\"" & toastArgs(serial, i, tag, a) &
                  "\" activationType=\"foreground\"/>"
     result.add "</actions>"
   result.add "</toast>"
+
+proc toastClsid*(appId: string): string =
+  ## (0.99.12) The class id of the app's toast activator -- the COM object Windows starts the app
+  ## for, a button pressed with it closed --: made from its AppUserModelID, the same each time.
+  var a = cast[uint64](hash(appId))
+  var b = cast[uint64](hash(appId & "#toast-activator"))
+  # (a version 4 GUID's marks, so nothing reads it as another kind)
+  a = (a and 0xFFFFFFFF_FFFF0FFF'u64) or 0x4000'u64
+  b = (b and 0x3FFFFFFF_FFFFFFFF'u64) or 0x80000000_00000000'u64
+  let h = toHex(a, 16) & toHex(b, 16)
+  "{" & h[0 ..< 8] & "-" & h[8 ..< 12] & "-" & h[12 ..< 16] & "-" & h[16 ..< 20] & "-" & h[20 ..< 32] & "}"
 
 proc scheduleId*(tag: string; k = 0): string =
   ## (a scheduled toast's id: Windows keeps them short -- the tag's hash, then which of its times)
@@ -69,7 +98,6 @@ when defined(windows):
   var
     tried = false
     notifier, xmlMaker, toastMaker, scheduledMaker: Com
-    shown: seq[tuple[serial: int; tag: string; actions: seq[string]]]
     serials = 0
     pressLock: Lock
     pressed: seq[string]          ## ("serial:index" -- written by Windows' threads, under the lock)
@@ -83,23 +111,101 @@ when defined(windows):
       if c notin {'a'..'z', 'A'..'Z', '0'..'9', '.', '-', '_'}: c = '-'
     "Retro.Toasts." & n
 
-  proc register(name: string) =
-    ## (the app's AppUserModelID written in the user's registry, its name the one shown)
+  proc regText(path, name, value: string) =
+    ## (a text value written in the user's part of the registry; `name` "": the key's own)
     let hkcu = cast[pointer](int(cast[int32](0x80000001'u32)))      # (HKEY_CURRENT_USER)
     var key: pointer
-    if RegCreateKeyExW(hkcu, newWideCString("Software\\Classes\\AppUserModelId\\" & appId()), 0,
-                       nil, 0, 0x20006, nil, addr key, nil) != 0: return   # (KEY_WRITE)
-    let v = newWideCString(name)
+    if RegCreateKeyExW(hkcu, newWideCString(path), 0, nil, 0, 0x20006, nil, addr key, nil) != 0: return   # (KEY_WRITE)
+    let v = newWideCString(value)
     let p: WideCString = v
-    discard RegSetValueExW(key, newWideCString("DisplayName"), 0, 1, cast[pointer](p),
-                           uint32((v.len + 1) * 2))                  # (REG_SZ)
+    let nw = newWideCString(name)
+    var np: WideCString = nw
+    if name.len == 0: np = nil
+    discard RegSetValueExW(key, np, 0, 1, cast[pointer](p), uint32((v.len + 1) * 2))   # (REG_SZ)
     discard RegCloseKey(key)
+
+  proc register(name: string) =
+    ## (the app's AppUserModelID written in the user's registry, its name the one shown -- 0.99.12:
+    ## and its toast activator, the class Windows starts the program for when a button is pressed
+    ## with it closed)
+    let clsid = toastClsid(appId())
+    regText("Software\\Classes\\AppUserModelId\\" & appId(), "DisplayName", name)
+    regText("Software\\Classes\\AppUserModelId\\" & appId(), "CustomActivator", clsid)
+    regText("Software\\Classes\\CLSID\\" & clsid & "\\LocalServer32", "",
+            "\"" & getAppFilename() & "\" -ToastActivated")
+
+  # ---- the toast activator (0.99.12): INotificationActivationCallback, its class factory -------------
+  # (static objects: never freed, Windows' AddRef and Release counted for nothing)
+
+  const
+    IidUnknown = guid"00000000-0000-0000-c000-000000000046"
+    IidClassFactory = guid"00000001-0000-0000-c000-000000000046"
+    IidActivationCallback = guid"53e31837-6600-4a81-9395-75cffe746f94"
+
+  type StaticCom = object
+    vtbl: pointer
+
+  proc CoRegisterClassObject(clsid: ptr Guid; unk: pointer; ctx, flags: uint32; cookie: ptr uint32): HRESULT
+    {.stdcall, winapi: "ole32", importc.}
+
+  proc staticRef(this: pointer): uint32 {.stdcall.} = 1
+
+  proc activatorQuery(this: pointer; iid: ptr Guid; obj: ptr pointer): HRESULT {.stdcall.} =
+    if iid[] == IidUnknown or iid[] == IidActivationCallback:
+      obj[] = this
+      return 0
+    obj[] = nil
+    cast[HRESULT](0x80004002'u32)                                    # (E_NOINTERFACE)
+
+  proc activate(this: pointer; app, args: WideCString; data: pointer; count: uint32): HRESULT {.stdcall.} =
+    ## (a button pressed -- the app running, or started for it -- on a thread of Windows')
+    if args != nil:
+      {.cast(gcsafe).}:
+        let s = $args
+        withLock pressLock: pressed.add s
+      interruptWaitEvent()
+    0
+
+  var activatorVtbl = [cast[pointer](activatorQuery), cast[pointer](staticRef), cast[pointer](staticRef),
+                       cast[pointer](activate)]
+  var activator = StaticCom(vtbl: addr activatorVtbl)
+
+  proc factoryQuery(this: pointer; iid: ptr Guid; obj: ptr pointer): HRESULT {.stdcall.} =
+    if iid[] == IidUnknown or iid[] == IidClassFactory:
+      obj[] = this
+      return 0
+    obj[] = nil
+    cast[HRESULT](0x80004002'u32)
+
+  proc factoryCreate(this, outer: pointer; iid: ptr Guid; obj: ptr pointer): HRESULT {.stdcall.} =
+    if outer != nil:
+      obj[] = nil
+      return cast[HRESULT](0x80040110'u32)                           # (CLASS_E_NOAGGREGATION)
+    activatorQuery(addr activator, iid, obj)
+
+  proc factoryLock(this: pointer; lock: int32): HRESULT {.stdcall.} = 0
+
+  var factoryVtbl = [cast[pointer](factoryQuery), cast[pointer](staticRef), cast[pointer](staticRef),
+                     cast[pointer](factoryCreate), cast[pointer](factoryLock)]
+  var factory = StaticCom(vtbl: addr factoryVtbl)
+  var activatorOn = false
+
+  proc serveActivator() =
+    ## (the activator's class offered to Windows from this process, on the window's thread: a press
+    ## comes to it while the app runs, and to the program Windows starts for one)
+    if activatorOn: return
+    activatorOn = true
+    coInit()
+    var clsid = parseGuid(toastClsid(appId()))
+    var cookie: uint32
+    discard CoRegisterClassObject(addr clsid, addr factory, 4, 1, addr cookie)   # (LOCAL_SERVER, MULTIPLEUSE)
 
   proc ready(name: string): bool =
     ## (the notifier and the makers of what it shows, made once)
     if not tried:
       tried = true
       register(if name.len > 0: name else: getAppFilename().splitFile.name)
+      serveActivator()
       var statics: Com
       if winrtFactory("Windows.UI.Notifications.ToastNotificationManager", IidToastStatics, statics):
         let id = hstring(appId())
@@ -146,7 +252,7 @@ when defined(windows):
     ## false when the system has no toasts here.
     if not ready(app) or toastMaker == nil: return false
     inc serials
-    let doc = document(toastXml(title, body, actions, serials, icon))
+    let doc = document(toastXml(title, body, actions, serials, icon, tag))
     if doc == nil: return false
     var toast: Com
     if succeeded(toastMaker.call(6, proc (this: Com; d: Com; r: ptr Com): HRESULT {.stdcall, gcsafe.})(
@@ -158,8 +264,6 @@ when defined(windows):
         freeHstring(h)
         t2.release()
       if actions.len > 0:
-        shown.add (serials, tag, @actions)
-        if shown.len > 64: shown.delete(0)
         let cb = newCallback(0, nil, onActivated, [IidActivatedHandler])
         var token: int64
         discard toast.call(11, proc (this: Com; h: ptr Callback; t: ptr int64): HRESULT {.stdcall, gcsafe.})(
@@ -170,17 +274,26 @@ when defined(windows):
       toast.release()
     doc.release()
 
+  var heard: seq[string]            # (0.99.12: the presses taken -- the toast's event and the activator
+                                    # may both tell one)
+
   proc pressedToasts*(): seq[tuple[tag, action: string]] =
-    ## The buttons pressed on the app's toasts since it was last asked (while it runs).
+    ## The buttons pressed on the app's toasts since it was last asked -- 0.99.12: with the app
+    ## closed too, Windows starting it for one.
     var got: seq[string]
     withLock pressLock: swap(got, pressed)
     for s in got:
-      let p = s.split(':')
-      if p.len != 2: continue
-      let serial = try: parseInt(p[0]) except ValueError: -1
-      let i = try: parseInt(p[1]) except ValueError: -1
-      for e in shown:
-        if e.serial == serial and i >= 0 and i < e.actions.len: result.add (e.tag, e.actions[i])
+      if s in heard: continue
+      heard.add s
+      if heard.len > 64: heard.delete(0)
+      let a = parseToastArgs(s)
+      if a.ok: result.add (a.tag, a.action)
+
+  # (0.99.12: started by Windows for a button pressed with the app closed: the activator offered at
+  # once -- Windows waits for it --, before the app's own code; the words Windows gave it, as they are)
+  proc GetCommandLineW(): WideCString {.stdcall, winapi: "kernel32", importc.}
+  let started = $GetCommandLineW()
+  if " -ToastActivated" in started or " -Embedding" in started: serveActivator()
 
   proc scheduleToast*(at: Time; title, body, id: string; app = ""): bool =
     ## A toast put in the system's schedule: shown at `at`, the app running or not. `id`: to take

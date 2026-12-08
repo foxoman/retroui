@@ -2224,6 +2224,7 @@ module retroui/frameprof
   proc profFrameEnd()
   proc profWaitBegin()
   proc profWaitEnd()
+  proc setReportFact(name: string; fact: string)
   proc startFrameReport(slowestKept = 8)
   proc startTrace(path = "")
   proc stopFrameReport()
@@ -2237,6 +2238,7 @@ module retroui/frameprof
   type PageReport fields: page counts slowest
   type ProfSpan fields: name at dur depth thread
   type SpanSummary
+  var frameReportFacts
   var frameReportNotes
   var profOn
   var profPage
@@ -2756,7 +2758,7 @@ module retroui/gpubackend
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
-  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls warm
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls warm video
   type GpuBackendMaker
   type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor
   type Tex
@@ -2765,6 +2767,7 @@ module retroui/gpubackend
   var gpuBackendMakers
   var gpuCacheFolder
   var gpuKitVersion
+  var gpuVulkanVideo
 
 module retroui/gpucompute
   proc computeFloats(): bool
@@ -2848,6 +2851,7 @@ module retroui/gpushaders
   const glassFragSpirv
   const glassFragWgsl
   const gpuShaderList
+  const gpuVulkanShaderList
   const inkFragGl
   const inkFragHlsl
   const inkFragInfo
@@ -2890,6 +2894,10 @@ module retroui/gpushaders
   const materialFragMsl
   const materialFragSpirv
   const materialFragWgsl
+  const videoFragInfo
+  const videoFragSpirv
+  const videoVertInfo
+  const videoVertSpirv
   const warpFragGl
   const warpFragHlsl
   const warpFragInfo
@@ -7620,6 +7628,7 @@ module retroui/switches
   proc setThemeAtStart(theme: string)
   proc setTouchUi(on = true)
   proc setVulkanCompute(on: bool)
+  proc setVulkanDirect(on: bool)
   proc setVulkanMailbox(on = true)
   proc setVulkanStaged(on = true)
   proc setWaylandDebug(level: int)
@@ -8630,7 +8639,7 @@ module retroui/uirelays/screen
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch
   type SurfaceRelays fields: lockSurface presentSurface
   type TextExtent fields: w h
-  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove nativeWindow
+  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove setBlurBehind nativeWindow
   type WindowsRelays fields: openWindow closeWindow setTitle layout target toFront framed
   var drawRelays
   var fontRelays
@@ -8815,6 +8824,7 @@ module retroui/videotexture
   proc drawVideoTexture(key: string; path: string; r: Rect; autoplay = true): bool
   proc playVideoTexture(key: string; play = true)
   proc seekVideoTexture(key: string; ms: int)
+  proc useVulkanVideo(on = true)
   proc videoSurface(key: string; r: Rect): bool
   proc videoTextureState(key: string): tuple[playing, ended: bool, positionMs, durationMs: int, error: string]
 

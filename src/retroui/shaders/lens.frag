@@ -3,8 +3,21 @@
 // each small pixel near the edge what lies further out, between the four round it.
 layout(set = 0, binding = 0) uniform texture2D uTex;
 layout(set = 0, binding = 4) uniform sampler uTexS;
-layout(push_constant) uniform P { vec4 uSrc; vec4 uLens; vec2 uSmall; vec2 uBand; } p;
+layout(push_constant) uniform P {
+  vec4 uSrc; vec4 uLens; vec2 uSmall; vec2 uBand;
+#ifdef RETRO_VULKAN
+  layout(offset = 124) float uFlipH;   // (0.99.12, Vulkan only: the upright target's height, else 0)
+#endif
+} p;
 layout(location = 0) out vec4 fragColor;
+// (where this pixel is in the target, its rows counted from the bottom as OpenGL counts them --
+// 0.99.12: Vulkan drawing upright into a window's image counts them from its top, uFlipH its height)
+vec2 fragXY() {
+#ifdef RETRO_VULKAN
+  if (p.uFlipH > 0.0) return vec2(gl_FragCoord.x, p.uFlipH - gl_FragCoord.y);
+#endif
+  return gl_FragCoord.xy;
+}
 vec4 px(float i, float j) {
   i = clamp(i, 0.0, p.uSmall.x - 1.0);
   j = clamp(j, 0.0, p.uSmall.y - 1.0);
@@ -12,8 +25,8 @@ vec4 px(float i, float j) {
 }
 vec4 mixp(vec4 a, vec4 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
 void main() {
-  float i = floor(gl_FragCoord.x);
-  float j = p.uSmall.y - 1.0 - floor(gl_FragCoord.y);
+  float i = floor(fragXY().x);
+  float j = p.uSmall.y - 1.0 - floor(fragXY().y);
   vec4 c = px(i, j);
   float f = p.uSrc.z;
   float pxx = p.uSrc.x + (i + 0.5) * f;

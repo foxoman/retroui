@@ -88,24 +88,29 @@ Ramsa TV, my IPTV player, is built this way.
   with the app's own notes (`frameReportNotes`: its player's events) at its top; the app's lines in
   This Device and Copy Info: `moreDeviceFacts`.
 
-## Video on Vulkan: the plan (not in 0.99.9)
+## Video on Vulkan (0.99.12, opt in)
 
-While a video is drawn into the kit's texture (`videoSurface`, `streamView(texture = true)`) on
-Android, the renderer draws with OpenGL: the player's pictures come as a `SurfaceTexture`, which
-only OpenGL ES samples. A player's own view, over or under the app's drawing, keeps Vulkan. To keep
-Vulkan with the texture too -- opt-in, behind a switch of its own, until it has run on the devices
-it is for (a Maleoon 920 first):
+While a video is drawn into the kit's texture (`drawVideoTexture`, `videoSurface`,
+`streamView(texture = true)`) on Android, the renderer drew with OpenGL: the player's pictures
+came as a `SurfaceTexture`, which only OpenGL ES samples. A player's own view, over or under the
+app's drawing, keeps Vulkan. With `useVulkanVideo()` -- called before the app's window opens, or
+`RETRO_VULKAN_VIDEO=1` -- the texture keeps Vulkan too:
 
-1. The player's pictures into an `ImageReader` of `HardwareBuffer`s (`USAGE_GPU_SAMPLED_IMAGE`),
-   not a `SurfaceTexture`; each new one's `AHardwareBuffer` handed to the renderer.
-2. `VK_ANDROID_external_memory_android_hardware_buffer`: the buffer's properties and its format --
-   an external one for the YUV a decoder gives --, a `VkImage` bound to its memory, imported once a
-   buffer (an `ImageReader` cycles through a few).
-3. A `VkSamplerYcbcrConversion` for that external format, its sampler immutable in a descriptor set
-   layout of its own: one more pipeline, the picture's quad drawn by it.
-4. The buffer's fence waited on before it is sampled, the image given back to the reader once the
-   frame that drew it is done.
-5. Where any step is missing -- the extension, the format's features --, OpenGL as now, and the
-   frame report says which.
+1. The player's pictures go into an `ImageReader` of `HardwareBuffer`s (`USAGE_GPU_SAMPLED_IMAGE`,
+   Android 10 and later), not a `SurfaceTexture`; the newest one's `AHardwareBuffer` is handed to
+   the renderer, the last three kept open while a frame may read them.
+2. `VK_ANDROID_external_memory_android_hardware_buffer` and `VK_EXT_queue_family_foreign`: the
+   buffer's properties and its format -- an external one for the YUV a decoder gives --, a
+   `VkImage` bound to its memory, imported once a buffer (an `ImageReader` cycles through a few).
+3. A `VkSamplerYcbcrConversion` for that external format (the decoder's suggested model, range
+   and siting), its sampler immutable in a descriptor set layout of its own: one more pipeline
+   (`src/retroui/shaders/vulkan/video.*`), the picture drawn over all of the kit's texture --
+   its crop, and a video file's turn (a phone's held upright), as the picture is shown.
+4. The decoder's fence waited for before the buffer is handed over (Android 13 and later), the
+   buffer taken from the decoder's side and given back around the draw (a foreign queue's
+   ownership, `GENERAL` its layout there).
+5. Where any step is missing -- Android before 10, the extensions, the YCbCr feature --, OpenGL as
+   before, and the frame report's `video:` line says which (`report:` in a self test).
 
-A device that has run it says so in its report; then it is on by itself where it holds.
+It has not run on a phone yet: a device that has says so in its report; then it is on by itself
+where it holds.

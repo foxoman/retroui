@@ -120,6 +120,64 @@ proc desktopPlace(): tuple[x, y, screenW, screenH: int] =
 when defined(windows):
   proc SetWindowPos(h, after: pointer; x, y, w, hh: int32; flags: uint32): int32
     {.stdcall, winapi: "user32", importc.}
+  proc GetWindowRect(h: pointer; r: ptr WinBox): int32 {.stdcall, winapi: "user32", importc.}
+
+proc desktopFrame(): tuple[x, y, w, h: int] =
+  ## (a desktop: the window as `desktopMove` takes it -- Windows its outer rectangle, macOS its
+  ## frame, X11 its frame's top left and the window's own size --, to put it back exactly as it was;
+  ## all 0 where the system tells none)
+  when androidApp or defined(ios) or defined(js) or defined(wasm): discard
+  else:
+    if windowRelays.nativeWindow == nil: return
+    let (kind, a, b) = windowRelays.nativeWindow()
+    when defined(windows):
+      var r: WinBox
+      var m = MonitorInfo(size: uint32(sizeof(MonitorInfo)))
+      if kind == "win32" and GetWindowRect(b, addr r) != 0 and
+         GetMonitorInfoW(MonitorFromWindow(b, 2), addr m) != 0:
+        result = (int(r.left - m.monitor.left), int(r.top - m.monitor.top),
+                  int(r.right - r.left), int(r.bottom - r.top))
+    elif defined(macosx):
+      if kind != "cocoa" or a == nil: return
+      let win = objcSend(ObjcId, cast[ObjcId](a), "window")
+      let scr = if win == nil: nil else: objcSend(ObjcId, win, "screen")
+      if scr == nil: return
+      let f = objcSend(NsBox, win, "frame")
+      let s = objcSend(NsBox, scr, "frame")
+      let k = objcSend(float, win, "backingScaleFactor")
+      result = (int((f.x - s.x) * k), int((s.y + s.h - f.y - f.h) * k), int(f.w * k), int(f.h * k))
+    else:
+      if kind != "x11": return
+      let p = desktopPlace()
+      let geometry = xcall("XGetGeometry", proc (d: pointer; w: culong; root: ptr culong; x, y: ptr cint;
+                             ww, hh, border, depth: ptr cuint): cint {.cdecl.})
+      let intern = xcall("XInternAtom", proc (d: pointer; n: cstring; only: cint): culong {.cdecl.})
+      let prop = xcall("XGetWindowProperty", proc (d: pointer; w, p: culong; off, len: clong; delete: cint;
+                         kind: culong; got: ptr culong; format: ptr cint; n, after: ptr culong;
+                         data: ptr ptr UncheckedArray[clong]): cint {.cdecl.})
+      let free = xcall("XFree", proc (p: pointer): cint {.cdecl.})
+      if geometry == nil or intern == nil or prop == nil or free == nil: return
+      var root: culong
+      var gx, gy: cint
+      var w, h, border, depth: cuint
+      if geometry(a, cast[culong](b), addr root, addr gx, addr gy, addr w, addr h, addr border, addr depth) == 0:
+        return
+      # (_NET_FRAME_EXTENTS: the window manager's frame round the window -- left, right, top,
+      # bottom --; a move puts the frame's top left where it is asked)
+      var left, top = 0
+      let atom = intern(a, "_NET_FRAME_EXTENTS", 1)
+      if atom != 0:
+        var got: culong
+        var format: cint
+        var n, after: culong
+        var data: ptr UncheckedArray[clong]
+        if prop(a, cast[culong](b), atom, 0, 4, 0, 6, addr got, addr format, addr n, addr after,
+                addr data) == 0 and data != nil:
+          if n == 4 and format == 32:
+            left = int(data[0])
+            top = int(data[2])
+          discard free(data)
+      result = (p.x - left, p.y - top, int(w), int(h))
 
 proc desktopMove(x, y, w, h: int): bool =
   ## (a desktop: the window to `x`, `y` on its screen -- its top left, device pixels -- and `w` x `h`
@@ -166,9 +224,14 @@ proc desktopMove(x, y, w, h: int): bool =
 
 proc desktopBlur(on: bool; corner: int): bool =
   ## (a desktop: the system blurs what is behind the window -- Windows 10 and 11, macOS, KDE's
-  ## KWin on X11; false elsewhere)
+  ## KWin on X11; 0.99.12: Wayland, through the driver -- ext-background-effect-v1, KWin's own
+  ## protocol --; false elsewhere)
   when androidApp or defined(ios) or defined(js) or defined(wasm): discard (on, corner)
   else:
+    if windowRelays.setBlurBehind != nil:
+      # shortcut: the blur is all of the window, its corners not cut (a region is rectangles); upgrade
+      # if a compositor blurs past the app's rounded corners
+      return windowRelays.setBlurBehind(on)
     if windowRelays.nativeWindow == nil: return false
     let (kind, a, b) = windowRelays.nativeWindow()
     when defined(windows):
@@ -427,9 +490,11 @@ proc setFloatingBlur*(radius: int; corner = 0): bool {.discardable.} =
   ## `setFloatingWindow` (the window is then made as one the system blurs behind), and once it
   ## floats so a new radius and corner apply at once. Windows 10 and 11, macOS and KDE on X11
   ## (0.99.11): the system's own blur, at once, on the app's window (clear: `setTransparentWindow`);
-  ## `radius` only turns it on, the system picks how much (KDE: no `corner`). 0: no blur. True
-  ## where the system blurs it (Android: the user or a battery saver may have turned it off:
-  ## `floatingBlurred`); false elsewhere (GNOME, Wayland, iOS, the web). 0.87.
+  ## `radius` only turns it on, the system picks how much (KDE: no `corner`). Wayland (0.99.12):
+  ## the compositor's, through ext-background-effect-v1 -- newer KWin, Mutter, niri -- or KWin's
+  ## own protocol, all of the window (no `corner`). 0: no blur. True where the system blurs it
+  ## (Android: the user or a battery saver may have turned it off: `floatingBlurred`); false
+  ## elsewhere (GNOME on X11, a Wayland compositor with neither, iOS, the web). 0.87.
   when androidApp: systemCall("float.blur", $radius & "\t" & $corner) == "1"
   else:
     result = desktopBlur(radius > 0, corner)

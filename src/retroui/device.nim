@@ -654,24 +654,26 @@ proc shaken*(): bool =
 when not (androidApp or defined(ios) or defined(wasm)):
   # (0.99.11: a desktop's small window -- the app's own, made small, floating over the others in
   # the screen's corner: retroui/floating)
-  import floating
+  import floating {.all.}   # (desktopFrame, desktopMove: the window's frame, as the kit's own)
   var
     pipOn = false
     pipTurns = 0
-    pipBefore: tuple[x, y, w, h: int]   # (where it was, the screen's pixels; its size, design pixels)
+    pipBefore: tuple[x, y, w, h: int]   # (its frame as it was: back exactly there, 0.99.12)
 
   proc leavePip() =
     pipOn = false
     inc pipTurns
     discard setFloatingWindow(false)
-    setFloatingSize(pipBefore.w, pipBefore.h)
-    moveFloatingWindow(pipBefore.x, pipBefore.y)
+    discard desktopMove(pipBefore.x, pipBefore.y, pipBefore.w, pipBefore.h)
     invalidate()
 
   proc pipFrame() {.nimcall.} =
     ## (the small window: a double click on it, or Esc, brings the app's window back)
     if pipOn and ((ui.pressed and ui.clicks >= 2) or keyHit(KeyEsc)): leavePip()
   endFrameHooks.add pipFrame
+
+when defined(ios):
+  import apple_ios   # (0.99.12: picture in picture, drag and drop with other apps)
 
 proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
   ## The app goes on in a small window over the others -- a video, a call, a timer keep showing
@@ -680,13 +682,17 @@ proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
   ## film's 16:9; Android 8 and later). Windows, macOS and X11 (0.99.11): the app's window made a
   ## quarter of the screen wide, without its frame, kept over the others in the screen's lower
   ## right corner; dragged where the app has no control; a double click on it or Esc brings it
-  ## back as it was (`pipChanged`, `inPictureInPicture` as on Android).
+  ## back as it was (`pipChanged`, `inPictureInPicture` as on Android). iOS 15 and later
+  ## (0.99.12): the system's small window showing the app's frames as drawn -- the middle of them
+  ## of the shape asked for, the window's own buttons (no time line) --, on in the background (on
+  ## the CPU there: the GPU's again as the app comes back).
   when androidApp:
     if not javaAvailable(): return false
     if aspectW > 0 and aspectH > 0:
       discard javaStatic("org.retro.RetroDevice", "setAutoPip", jactivity(), "", $aspectW, $aspectH)
     javaStatic("org.retro.RetroDevice", "enterPip", jactivity()) == "1"
-  elif defined(ios) or defined(wasm):
+  elif defined(ios): iosPipStart(aspectW, aspectH)
+  elif defined(wasm):
     discard (aspectW, aspectH)
     false
   else:
@@ -694,7 +700,7 @@ proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
     let p = floatingPlace()
     if p.screenW <= 0: return false               # (Wayland: where the window is is not told)
     let k = max(1, pxScale)
-    pipBefore = (p.x, p.y, ui.w, ui.h)
+    pipBefore = desktopFrame()
     let w = max(160 * k, p.screenW div 4) div k
     let h = if aspectW > 0 and aspectH > 0: w * aspectH div aspectW else: w * max(1, ui.h) div max(1, ui.w)
     if not setFloatingWindow(true, clear = false): return false
@@ -714,11 +720,13 @@ proc isTv*(): bool =
 proc setAutoPip*(on: bool; aspectW = 16; aspectH = 9) =
   ## While `on`, the app goes into its small window by itself as the user leaves it -- Home, the
   ## recent apps -- as a video app does while it plays (0.99; Android 8 and later, an APK made
-  ## with `retroapk --pip`): its shape `aspectW`:`aspectH`. Off again when nothing plays.
+  ## with `retroapk --pip`; iOS 15 and later, 0.99.12): its shape `aspectW`:`aspectH`. Off again
+  ## when nothing plays.
   when androidApp:
     if javaAvailable():
       discard javaStatic("org.retro.RetroDevice", "setAutoPip", jactivity(), (if on: "1" else: "0"),
                          $aspectW, $aspectH)
+  elif defined(ios): iosPipAuto(on, aspectW, aspectH)
   else: discard (on, aspectW, aspectH)
 
 var pipSeen = 0
@@ -732,7 +740,7 @@ proc pipChanged*(): bool =
     let n = try: parseInt(e[0]) except ValueError: 0
     result = n != pipSeen
     pipSeen = n
-  elif defined(ios) or defined(wasm): false
+  elif defined(wasm): false
   else:
     result = pipTurns != pipSeen
     pipSeen = pipTurns
@@ -741,7 +749,8 @@ proc inPictureInPicture*(): bool =
   ## The app is in its small window over the others now: show its video alone, no controls.
   when androidApp:
     javaAvailable() and javaStatic("org.retro.RetroDevice", "inPip", jactivity()) == "1"
-  elif defined(ios) or defined(wasm): false
+  elif defined(ios): iosPipOn()
+  elif defined(wasm): false
   else: pipOn
 
 # ---- drag and drop with other apps (Android) ---------------------------------------------------------
@@ -751,9 +760,12 @@ proc dragToApps*(paths: openArray[string]; text = ""): bool {.discardable.} =
   ## in split screen, a small window --, from where the finger is (Android 7 and later; call it
   ## when a drag starts: `lifted`). On desktops a drag of the kit's (`startDrag` with `files`)
   ## already goes out of the window by itself; there (0.99.11) this is the system's drag of
-  ## `paths` too, while the button is down -- true when another app took them (no `text`).
+  ## `paths` too, while the button is down -- true when another app took them (no `text`). iOS
+  ## (0.99.12): the system lifts a drag itself, with its long press -- this offers what it lifts,
+  ## so call it as the finger comes down on what may be dragged (`pressed`), not at `lifted`.
   when androidApp:
     javaAvailable() and javaStatic("org.retro.RetroDevice", "dragOut", jactivity(), paths.join("\n"), text) == "1"
+  elif defined(ios): iosDragOffer(paths, text)
   else:
     discard text
     startFileDragOut(paths) in {drCopied, drMoved}
@@ -772,7 +784,15 @@ type AppDrop* = object
 
 proc droppedFromApps*(): AppDrop =
   ## What another app (beside it in split screen) dropped on this one this frame: files copied
-  ## in, or text. (Desktops' file managers: `droppedFiles`.)
+  ## in, or text. (Desktops' file managers: `droppedFiles`.) iOS (0.99.12): its files copied into
+  ## the app's temporary folder ("dropped"); taken once the app has asked for them a first time.
+  when defined(ios):
+    let d = iosDropTake()
+    if d.files.len + d.texts.len == 0: return
+    result.files = d.files
+    result.texts = d.texts
+    result.at = Point(x: int(d.x) * 100 div max(1, uiScale()), y: int(d.y) * 100 div max(1, uiScale()))
+    ui.redraw = true
   when androidApp:
     if not javaAvailable(): return
     let t = javaStatic("org.retro.RetroDevice", "takeDrop")

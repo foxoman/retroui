@@ -130,6 +130,13 @@ type
       ## (0.99.7; may be nil) Called between frames while nothing moves: one more of what a frame
       ## may need made ahead (a pipeline), or what was made kept on the disk; false when there is
       ## nothing left to do now.
+    video*: proc (buf: pointer; into: Tex; uv: array[6, float32]): bool {.nimcall.}
+      ## (0.99.12; may be nil) A picture in a buffer of the system's own -- Android's
+      ## AHardwareBuffer of a video decoder's, read in place -- drawn over all of `into` (a
+      ## `tkTarget` texture), its rows from the top, as the bitmaps' colors: `uv` where the
+      ## picture's top left lies in the buffer (0..1), then its top side, then its left side.
+      ## `buf` nil: whether it can. What it kept of the buffers drawn into `into` goes with it
+      ## (`freeTexture`).
 
   GpuBackendMaker* = proc (): GpuBackend {.nimcall.}
 
@@ -141,6 +148,9 @@ var
     ## cache folder: set as the app starts); "" none kept.
   gpuKitVersion* = ""
     ## (the kit's version: what was kept by another is made again)
+  gpuVulkanVideo* = false
+    ## (0.99.12, Android) A video's pictures read in place by Vulkan -- `retroui/videotexture`'s
+    ## `useVulkanVideo`, or $RETRO_VULKAN_VIDEO=1 --: asked for before the device is made.
 
 var gpuBackendMakers*: array[GpuApi, GpuBackendMaker]
   ## The backends compiled in (each module registers its own: `retroui/gfx` OpenGL's,

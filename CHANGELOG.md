@@ -1,5 +1,76 @@
 # Changes
 
+## 0.99.12
+
+What 0.99.11 left out, done: exact places, Vulkan straight to the window and to Android's video
+decoder, and the same features on more systems. Each fix with a test that failed before it; for
+a system no test runs on, built for it and run where it can be (Wine, Xvfb, weston, the Android
+NDK) -- what has not run on the system itself is said below.
+
+**Exact**
+
+- **Picture in picture comes back where it was**: the small window over the others
+  (`pictureInPicture` on Windows, macOS, X11) puts the app's window back exactly as it was --
+  its frame, not its inside, so not a title bar lower and not shorter (the window manager's
+  frame read: `_NET_FRAME_EXTENTS` on X11, the outer rectangle on Windows, the frame on macOS).
+  `tests/test_pipback.nim`, with a window manager and without.
+- **The GPU's shapes are the same pixels wherever they are drawn**: a rounded rectangle, a
+  frame, a line, an arc, a disc, a picture in rounded corners -- their edges worked out from the
+  pixel's own place, not from a corner's distance carried across the quad -- so a view scrolled on
+  the GPU moves its pixels and draws the same (the 1/255 difference 0.99.11's
+  `test_gpuscroll` allowed is gone: it is exact again on OpenGL, Vulkan, Direct3D 11 and 12).
+
+**Vulkan**
+
+- **Drawn straight into the window's images**: where the surface's images can be drawn into
+  (Vulkan 1.1, R, G, B, A or B, G, R, A), the frame is drawn into the swapchain's image upright
+  -- a viewport turned over, the renderer's numbers as they are -- not into an image of its own
+  copied, turned, onto it: a frame drawn whole costs no copy and no image of the window's size.
+  The passes that read where their pixel is (glass, the material, masks' corners, lenses, moved
+  rows) are told an upright target's height, in Vulkan's SPIR-V only; a frame drawn in part goes
+  through the renderer's kept frame, as on OpenGL with a swapchain of several images (what each
+  image holds told as its age). `RETRO_VULKAN_DIRECT=0` keeps the old way; `RETRO_VULKAN_UPRIGHT=1`
+  draws the tests' frames upright off the screen -- the goldens and the GPU tests pass both ways
+  under the validation layer.
+- **Video on Android without OpenGL** (`useVulkanVideo`, or `RETRO_VULKAN_VIDEO=1`; opt in): the
+  decoder's pictures, HardwareBuffers of an `ImageReader`, imported into Vulkan in place
+  (`VK_ANDROID_external_memory_android_hardware_buffer`) and turned from YUV by a sampler of
+  their format's (`VkSamplerYcbcrConversion`), drawn into the kit's texture -- frames drawn by
+  Vulkan stay so with `drawVideoTexture`, `videoSurface`, `streamView(texture = true)`. A video
+  file turned (a phone's held upright) is shown upright; where a step is missing, OpenGL as before,
+  and the frame report's new `video:` line says which (`setReportFact`, `frameReportFacts`).
+  `src/retroui/shaders/vulkan/` holds Vulkan's own shaders (`gpuVulkanShaderList`).
+
+**The same features on more systems**
+
+- **iOS: picture in picture** (iOS 15 and later): `pictureInPicture`, `setAutoPip`,
+  `pipChanged`, `inPictureInPicture` -- the system's small window showing the app's frames as
+  drawn (the middle of them of the shape asked for), on in the background (drawn on the CPU
+  there, the GPU's again as the app comes back); `retroios` gives such an app the "audio"
+  background mode.
+- **iOS: drag and drop with other apps**: `droppedFromApps` (files copied into the app's
+  temporary folder, text), `dragToApps` (the system lifts a drag with its long press: call it as
+  the finger comes down on what may be dragged).
+- **Windows: a toast's buttons with the app closed**: the app has a toast activator of its own
+  (a COM class, `CustomActivator`); a button pressed with the app closed starts it
+  (`-ToastActivated`, left out of `appArguments`) and the press comes to `notificationActions`
+  as one pressed while it runs. Each button carries its tag and its text.
+- **macOS: buttons for a bare program**: the kit makes it a helper bundle of its own (a copy of
+  the program under Application Support, no Dock icon) that shows them, writes what is pressed
+  for the program, and brings it up -- starts it when it is closed.
+- **Wayland: the blur behind a clear window** (`setFloatingBlur`): the standard
+  `ext-background-effect-v1` (newer KWin, Mutter, niri), else KWin's own protocol; all of the
+  window (no rounded corners: a region is rectangles).
+- `retroios` finds the procs an app uses whatever Nim names them in C (2.4's `name_u12__...`):
+  an app playing sounds got no background audio mode built with Nim 2.4.
+
+**Not run on the systems themselves**: Vulkan's video on Android (built with the NDK for arm64
+and armv7; no phone here), iOS's picture in picture and drag and drop (built for iOS; no device),
+macOS's helper bundle (built for macOS; no Mac), Windows' activator (run under Wine: the
+arguments, the class, the command line -- Wine shows no toasts), Wayland's blur (weston has
+neither protocol: false there, as it should be). Vulkan straight to the window ran on lavapipe
+under X11 with the validation layer.
+
 ## 0.99.11
 
 Less memory, the GPU faster, and the same features on more systems -- each with a test that

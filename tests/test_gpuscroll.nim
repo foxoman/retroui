@@ -77,17 +77,9 @@ for a in [1, 2, 0]:
     run(1)
     ticks = t0
     let moved = gpuSnapshot()
-    # (0.99.11: rounded shapes are drawn by their shaders -- an edge's cover computed at another
-    # place can come out a level apart, 1 of 255: the same picture; a stale or missing strip is not)
-    let w = whole()
-    for i in 0 ..< min(moved.len, w.len):
-      if moved[i] != w[i]:
-        var off = 0
-        for s in [0, 8, 16, 24]:
-          off = max(off, abs(int((moved[i] shr s) and 0xFF) - int((w[i] shr s) and 0xFF)))
-        if off > 1:
-          inc bad
-          break
+    # (0.99.12: exact again -- the shaders' shapes take each pixel's place from the shape's middle,
+    # not carried across the rectangle: the same numbers wherever it is drawn)
+    if moved != whole(): inc bad
   check bad == 0, "age " & $a & ": the same pixels as drawing it all again (" & $bad & " differ)"
   check scrollMoves - before >= 4, "age " & $a & ": its pixels moved on the GPU (" & $(scrollMoves - before) & " times)"
 echo "test_gpuscroll: ", passed, " checks passed"

@@ -203,10 +203,12 @@ proc vdMake(): bool =
   vdMade = true
   true
 
-proc vdPipe(p: VdProg; b: VdBlend; rgba: bool): VkObj =
+proc vdKey(p: VdProg; b: VdBlend; rgba, bgra: bool): int = ord(p) * 64 + ord(b) * 2 + ord(rgba) + ord(bgra) * 4096
+
+proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false): VkObj =
   ## (the pipeline for a program, a way of blending and the channels written: made the first time,
-  ## from the cache)
-  let key = ord(p) * 64 + ord(b) * 2 + ord(rgba)
+  ## from the cache -- 0.99.12: `bgra`, for a window's image of B, G, R, A drawn straight)
+  let key = vdKey(p, b, rgba, bgra)
   result = vdPipes.getOrDefault(key)
   if result != 0: return
   var stages = [
@@ -244,7 +246,9 @@ proc vdPipe(p: VdProg; b: VdBlend; rgba: bool): VkObj =
   var ds = VkDynamicState(sType: 27, dynamicStateCount: 3, pDynamicStates: addr dyn[0])
   var info = VkGraphicsPipelineCreateInfo(sType: 28, stageCount: 2, pStages: addr stages[0], pVertexInputState: addr vi,
     pInputAssemblyState: addr ia, pViewportState: addr vp, pRasterizationState: addr rs, pMultisampleState: addr ms,
-    pColorBlendState: addr cb, pDynamicState: addr ds, layout: vdLayout, renderPass: gPass, basePipelineIndex: -1)
+    pColorBlendState: addr cb, pDynamicState: addr ds, layout: vdLayout,
+    renderPass: (if bgra: gPassesB[0] else: gPass), basePipelineIndex: -1)
+  if info.renderPass == 0: return             # (none yet for a window's B, G, R, A image: 0)
   if gf.createGraphicsPipelines(vk.dev, vdCache, 1, addr info, nil, addr result) != 0: result = 0
   if result != 0:
     vdPipes[key] = result
@@ -270,7 +274,9 @@ proc vdBegin(clear: ptr array[4, float32] = nil): bool =
   endPass()
   toLayout(t, LayoutColor)
   let (w, h) = vdSize(t)
-  var info = VkRenderPassBeginInfo(sType: 43, renderPass: (if clear != nil: vdPassClear else: gPass),
+  let bgra = gTexes[t - 1].format == FmtBgra8           # (0.99.12: a window's image, drawn straight)
+  var info = VkRenderPassBeginInfo(sType: 43, renderPass: (if bgra: gPassesB[ord(clear != nil)]
+                                                           elif clear != nil: vdPassClear else: gPass),
                                    framebuffer: gTexes[t - 1].fb, renderArea: VkRect2(w: uint32(w), h: uint32(h)),
                                    clearValueCount: (if clear != nil: 1'u32 else: 0'u32), pClearValues: clear)
   gf.cmdBeginRenderPass(gSlots[gSlot].cmd, addr info, 0)
@@ -278,18 +284,32 @@ proc vdBegin(clear: ptr array[4, float32] = nil): bool =
   gPassTex = t
   true
 
+proc vdUpright(t: int): bool = t > 0 and t <= gTexes.len and gTexes[t - 1].upright
+  ## (0.99.12: the target's rows from the top -- a window's image drawn straight --, not OpenGL's)
+
+proc vdBgra(): bool = vdTarget > 0 and vdTarget <= gTexes.len and gTexes[vdTarget - 1].format == FmtBgra8
+  ## (0.99.12: the target a window's image of B, G, R, A: its passes' pipelines)
+
+proc vdRows(t: int; y, h: int): (int, int) =
+  ## (0.99.12: rows `y` .. `y + h` of the renderer's -- from the top -- in the image `t`'s: from its
+  ## bottom as OpenGL keeps them, from its top where it is upright; clamped)
+  let (_, th) = vdSize(t)
+  if vdUpright(t): (clamp(y, 0, th), clamp(y + h, 0, th))
+  else: (clamp(th - y - h, 0, th), clamp(th - y, 0, th))
+
 proc vdScissor(full: bool) =
-  ## (the viewport all of the target; the scissor its part -- in its rows, from the bottom)
+  ## (the viewport all of the target; the scissor its part -- in its rows, from the bottom; 0.99.12:
+  ## an upright target's viewport turned over, the renderer's numbers the same)
   let (tw, th) = vdSize(gPassTex)
-  var v = VkViewport(w: float32(tw), h: float32(th), maxDepth: 1)
+  var v = if vdUpright(gPassTex): VkViewport(y: float32(th), w: float32(tw), h: -float32(th), maxDepth: 1)
+          else: VkViewport(w: float32(tw), h: float32(th), maxDepth: 1)
   gf.cmdSetViewport(gSlots[gSlot].cmd, 0, 1, addr v)
   var s = VkRect2(w: uint32(tw), h: uint32(th))
   if not full and vdClip.w > 0 and vdClip.h > 0:
     let x0 = clamp(vdClip.x, 0, tw)
     let x1 = clamp(vdClip.x + vdClip.w, x0, tw)
-    let y0 = clamp(th - vdClip.y - vdClip.h, 0, th)
-    let y1 = clamp(th - vdClip.y, y0, th)
-    s = VkRect2(x: int32(x0), y: int32(y0), w: uint32(x1 - x0), h: uint32(y1 - y0))
+    let (y0, y1) = vdRows(gPassTex, vdClip.y, vdClip.h)
+    s = VkRect2(x: int32(x0), y: int32(y0), w: uint32(x1 - x0), h: uint32(max(0, y1 - y0)))
   gf.cmdSetScissor(gSlots[gSlot].cmd, 0, 1, addr s)
 
 proc vdReadable(t: int): int =
@@ -370,8 +390,26 @@ proc vdStart(why: var string): bool {.nimcall.} =
   vdWarmAt = 0
   true
 
+when androidApp:
+  # (0.99.12: a video decoder's buffers read in place -- vkvideo_android.c)
+  {.compile: "vkvideo_android.c".}
+  proc retroVkvOpen(inst: VkHandle; gipa: pointer; phys, dev: VkHandle; pass: VkObj; family: uint32;
+                    vs: ptr uint32; vsBytes: csize_t; fs: ptr uint32; fsBytes: csize_t): cint {.importc: "retro_vkv_open".}
+  proc retroVkvClose() {.importc: "retro_vkv_close".}
+  proc retroVkvForget(owner: cint) {.importc: "retro_vkv_forget".}
+  proc retroVkvTake(cmd: VkHandle; buf: pointer; owner: cint): cint {.importc: "retro_vkv_take".}
+  proc retroVkvDraw(cmd: VkHandle; uv: ptr float32) {.importc: "retro_vkv_draw".}
+  proc retroVkvGive(cmd: VkHandle) {.importc: "retro_vkv_give".}
+  var
+    vdVideoOpen = false
+    vdVideoVs = videoVertSpirv   # (the shaders' words where the C side may keep pointing)
+    vdVideoFs = videoFragSpirv
+
 proc vdStop() {.nimcall.} =
   vdCacheSave()
+  when androidApp:
+    if vdVideoOpen: retroVkvClose()
+    vdVideoOpen = false
   vgStop()
 
 const vdWarmList = block:
@@ -394,8 +432,10 @@ proc vdWarm(): bool {.nimcall.} =
   while vdWarmAt < vdWarmList.len:
     let (p, b, rgba) = vdWarmList[vdWarmAt]
     inc vdWarmAt
-    if vdPipes.getOrDefault(ord(p) * 64 + ord(b) * 2 + ord(rgba)) != 0: continue
-    discard vdPipe(p, b, rgba)
+    # (0.99.12: the frame's passes for the window's image of B, G, R, A where it is drawn straight)
+    let bgra = not rgba and gDirect and gSwapFmt == FmtBgra8
+    if vdPipes.getOrDefault(vdKey(p, b, rgba, bgra)) != 0: continue
+    discard vdPipe(p, b, rgba, bgra)
     return true
   if vdCacheDirty:
     vdCacheDirty = false
@@ -413,19 +453,37 @@ proc vdReady(): bool {.nimcall.} =
 proc vdGeneration(): int {.nimcall.} = gGen
 proc vdBufferAge(): int {.nimcall.} =
   ## (the frame's image is kept: only what changed is drawn -- all of it when it was made new for
-  ## this frame, 0.99.11: let go of at rest)
-  if gOwnFresh: 0 else: 1
+  ## this frame, 0.99.11: let go of at rest. 0.99.12: drawn straight into the window's image, the
+  ## frames since it was last shown; 0 one never shown, or made again)
+  if gFrame > 0 and gFrame != gOwn and gHeld >= 0:
+    let at = gSwapAt[gHeld]
+    if at == 0: 0 else: gShown + 1 - at
+  elif gOwnFresh or gOwnAt == 0: 0
+  else: gShown + 1 - gOwnAt
 
 proc vdBeginFrame(w, h: int; seeThrough: bool): bool {.nimcall.} =
   if not gStarted or gLost: return false
   if not vdEnsure(): return false
   gOwnFresh = false
-  if not ownImage(max(1, w), max(1, h)): return false
-  vdTarget = gOwn
-  vdTargetFrame = true
-  vdClip = Rect()
   vdSeeThrough = seeThrough
   gSeeThrough = seeThrough             # (the swapchain's alpha: `vgSwap` makes it again as it changes)
+  gFrame = 0
+  if gDirect and gWindowed and not vdPixels:
+    # (0.99.12: straight into the window's next image, where it is the frame's size -- else, a size
+    # changing, into the frame's own image this once)
+    gW = max(1, w)
+    gH = max(1, h)
+    if gSwapStale: discard makeGlSwapchain()
+    if gDirect and gSwap != 0 and vgAcquire():
+      let t = gSwapTex[gHeld]
+      if gTexes[t - 1].w == w and gTexes[t - 1].h == h: gFrame = t
+      else: gSwapStale = true
+  if gFrame == 0:
+    if not ownImage(max(1, w), max(1, h)): return false
+    gFrame = gOwn
+  vdTarget = gFrame
+  vdTargetFrame = true
+  vdClip = Rect()
   true
 
 proc vdKind(kind: TexKind): (int32, int, VkComponents) =
@@ -464,13 +522,15 @@ proc vdNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
 
 proc vdFreeTexture(t: Tex) {.nimcall.} =
   let i = int(uint32(t))
-  if i <= 0 or i > gTexes.len or not gTexes[i - 1].used or i == gOwn or i == gStandIn: return
+  if i <= 0 or i > gTexes.len or not gTexes[i - 1].used or i == gOwn or i == gStandIn or gTexes[i - 1].swap: return
+  when androidApp:
+    if vdVideoOpen: retroVkvForget(cint(i))   # (0.99.12: a video's buffers drawn into it)
   dropTex(gTexes[i - 1])
   gTexes[i - 1].used = false
-  if vdTarget == i: vdTarget = gOwn
+  if vdTarget == i: vdTarget = gFrame
 
 proc vdSetTarget(t: Tex; frame: bool) {.nimcall.} =
-  let i = if t == Tex(0): gOwn else: int(uint32(t))
+  let i = if t == Tex(0): gFrame else: int(uint32(t))
   if i != vdTarget: endPass()
   vdTarget = i
   vdTargetFrame = frame
@@ -492,8 +552,7 @@ proc vdClear(color: uint32; alpha: uint8) {.nimcall.} =
   if not whole:
     let x0 = clamp(vdClip.x, 0, tw)
     let x1 = clamp(vdClip.x + vdClip.w, x0, tw)
-    let y0 = clamp(th - vdClip.y - vdClip.h, 0, th)
-    let y1 = clamp(th - vdClip.y, y0, th)
+    let (y0, y1) = vdRows(vdTarget, vdClip.y, vdClip.h)
     if x1 <= x0 or y1 <= y0: return
     r = VkRect2(x: int32(x0), y: int32(y0), w: uint32(x1 - x0), h: uint32(y1 - y0))
   var a = VkClearAttachment(aspectMask: 1, colorAttachment: 0, color: c)
@@ -522,6 +581,7 @@ proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
   gf.cmdBindVertexBuffers(cmd, 0, 1, addr vbuf, addr vo)
   gf.cmdBindIndexBuffer(cmd, vdIndex.buf, 0, 0)
   let rgba = vdFrameRgba()
+  let bgra = vdBgra()
   var pipeNow: VkObj = 0
   for i, x in b:
     if x.count <= 0: continue
@@ -531,7 +591,7 @@ proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
                elif x.lcd != 0: vbLcd
                elif vdSeeThrough: vbOverSee
                else: vbOver
-    let p = vdPipe(vpMain, kind, rgba)
+    let p = vdPipe(vpMain, kind, rgba, bgra)
     if p == 0: continue
     if p != pipeNow:
       vk.f.cmdBindPipeline(cmd, 0, p)
@@ -568,6 +628,18 @@ proc vdCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
   endPass()
   toLayout(s, LayoutSrc)
   toLayout(d, LayoutDst)
+  if vdUpright(s) or gTexes[s - 1].format != gTexes[d - 1].format:
+    # (0.99.12: from a window's image drawn straight -- upright, maybe B, G, R, A --: blitted, its
+    # rows turned to OpenGL's, its channels to the texture's; the same rows of the renderer's)
+    let top = int32(clamp(src.y, 0, sh))
+    let ys = if vdUpright(s): [top, top + int32(h)] else: [int32(y), int32(y + h)]
+    let yd = if vdUpright(s): [int32(h), 0'i32] else: [0'i32, int32(h)]
+    var b = VkImageBlit(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
+                        srcOffsets: [VkOffset3(x: int32(x), y: ys[0]), VkOffset3(x: int32(x + w), y: ys[1], z: 1)],
+                        dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
+                        dstOffsets: [VkOffset3(y: yd[0]), VkOffset3(x: int32(w), y: yd[1], z: 1)])
+    gf.cmdBlitImage(gSlots[gSlot].cmd, gTexes[s - 1].img, LayoutSrc, gTexes[d - 1].img, LayoutDst, 1, addr b, 0)
+    return true
   # (both in OpenGL's rows: copied as they lie)
   var r = VkImageCopy(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1), srcOffset: VkOffset3(x: int32(x), y: int32(y)),
                       dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
@@ -623,7 +695,7 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
     of blKeepOut: vbKeepOut
     of blAdd: vbAdd
     of blOver: (if vdSeeThrough: vbOverSee else: vbOver)
-  let p = vdPipe(prog, kind, (if f == fxBlit: true else: vdFrameRgba()))
+  let p = vdPipe(prog, kind, (if f == fxBlit: true else: vdFrameRgba()), vdBgra())
   if p != 0 and vdBegin():
     let cmd = gSlots[gSlot].cmd
     vdScissor(into)
@@ -635,7 +707,12 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
       for k in 0 ..< n:
         if i < params.len and off div 4 + k < pblock.len: pblock[off div 4 + k] = params[i]
         inc i
-    let bytes = uint32(max(4, vdInfoOf(prog).paramBytes))
+    var bytes = uint32(max(4, vdInfoOf(prog).paramBytes))
+    if vdUpright(vdTarget) and prog notin {vpMain, vpBlit}:
+      # (0.99.12: drawn upright -- a window's image drawn straight --: the pass told its height, the
+      # rows it reads where it is counted from the bottom again -- Vulkan's SPIR-V only, at 124)
+      pblock[31] = float32(th)
+      bytes = 128
     vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, bytes, addr pblock[0])
     var set = vdSet([st, standIn(), standIn()], [false, false, false])
     if set != 0:
@@ -658,7 +735,8 @@ proc vdReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
   if r.w <= 0 or r.h <= 0 or t <= 0 or t > gTexes.len or gTexes[t - 1].img == 0 or not vdEnsure(): return
   let (tw, th) = vdSize(t)
   let x = clamp(r.x, 0, tw)
-  let y = clamp(th - r.y - r.h, 0, th)
+  let up = vdUpright(t)
+  let y = if up: clamp(r.y, 0, th) else: clamp(th - r.y - r.h, 0, th)
   let w = min(r.w, tw - x)
   let h = min(r.h, th - y)
   if w <= 0 or h <= 0: return
@@ -670,13 +748,16 @@ proc vdReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
                                  h: uint32(h), d: 1)
   gf.cmdCopyImageToBuffer(gSlots[gSlot].cmd, gTexes[t - 1].img, LayoutSrc, back.buf, 1, addr region)
   if old != LayoutUndef: toLayout(t, old)
+  # (0.99.12: a window's image drawn straight -- upright, maybe B, G, R, A -- read as it lies)
+  let (rc, bc) = if gTexes[t - 1].format == FmtBgra8: (2, 0) else: (0, 2)
   if flushWait():
     let p = cast[ptr UncheckedArray[byte]](back.data)
     for j in 0 ..< h:
-      let row = (h - 1 - j) * w * 4         # (its rows from the bottom: the top one first)
+      let row = (if up: j else: h - 1 - j) * w * 4         # (its rows from the bottom: the top one first)
       for i in 0 ..< w:
         let k = row + i * 4
-        into.add (uint32(p[k + 3]) shl 24) or (uint32(p[k]) shl 16) or (uint32(p[k + 1]) shl 8) or uint32(p[k + 2])
+        into.add (uint32(p[k + 3]) shl 24) or (uint32(p[k + rc]) shl 16) or (uint32(p[k + 1]) shl 8) or
+                 uint32(p[k + bc])
   freeBuf(back)
 
 proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: openArray[Rect]): seq[Rect] =
@@ -698,10 +779,12 @@ proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: open
   if parts.len == 0: return
   var total = 0
   var regions: seq[VkBufferImageCopy]
+  let up = vdUpright(t)
   for r in parts:
-    # (the image's rows as OpenGL keeps them: from the bottom)
+    # (the image's rows as OpenGL keeps them: from the bottom -- 0.99.12: upright, for tests, from the top)
     regions.add VkBufferImageCopy(bufferOffset: uint64(total), aspectMask: 1, layerCount: 1, x: int32(r.x),
-                                  y: int32(th - r.y - r.h), w: uint32(r.w), h: uint32(r.h), d: 1)
+                                  y: (if up: int32(r.y) else: int32(th - r.y - r.h)), w: uint32(r.w), h: uint32(r.h),
+                                  d: 1)
     total += r.w * r.h * 4
   var back = newBuf(total)
   if back.buf == 0: return
@@ -715,7 +798,7 @@ proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: open
     var at = 0
     for r in parts:
       for j in 0 ..< r.h:
-        let src = at + (r.h - 1 - j) * r.w
+        let src = at + (if up: j else: r.h - 1 - j) * r.w
         let dst = (r.y + j) * stride + r.x
         for i in 0 ..< r.w:
           let v = p[src + i]                     # (bytes R G B A: the screen's B G R A)
@@ -727,7 +810,7 @@ proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: open
 
 proc vdPresent(damage: openArray[Rect]): bool {.nimcall.} =
   endPass()
-  vdTarget = gOwn
+  vdTarget = gFrame
   if vdPixels:
     # (0.99.7: read into the driver's buffer, the parts that changed, and shown by it)
     if not gpuRelays.gpuPixels(damage, proc (px: ptr UncheckedArray[uint32]; stride, w, h: int;
@@ -742,6 +825,42 @@ proc vdTrim() {.nimcall.} =
   dropOwnImage()
   collect()
 
+proc vdVideo(buf: pointer; into: Tex; uv: array[6, float32]): bool {.nimcall.} =
+  ## (0.99.12, Android: `gpuVulkanVideo` and a device with all it needs) A video decoder's buffer
+  ## drawn over all of `into`: taken from the decoder, read through its format's conversion, given
+  ## back -- the barriers outside the render pass, the draw in it.
+  when androidApp:
+    if not vk.ahb: return false
+    if buf == nil: return true
+    let d = int(uint32(into))
+    if d <= 0 or d > gTexes.len or gTexes[d - 1].fb == 0 or not vdEnsure(): return false
+    if not vdVideoOpen:
+      vdVideoOpen = retroVkvOpen(vk.inst, cast[pointer](vk.f.getInstanceProc), vk.phys, vk.dev, gPass, vk.family,
+                                 addr vdVideoVs[0], csize_t(sizeof(vdVideoVs)), addr vdVideoFs[0],
+                                 csize_t(sizeof(vdVideoFs))) != 0
+      if not vdVideoOpen:
+        vk.ahb = false
+        return false
+    endPass()
+    let cmd = gSlots[gSlot].cmd
+    if retroVkvTake(cmd, buf, cint(d)) == 0: return false
+    let back = vdTarget
+    let backFrame = vdTargetFrame
+    vdSetTarget(into, false)
+    var clear = [0'f32, 0, 0, 1]
+    if vdBegin(addr clear):
+      vdScissor(true)
+      var u = uv
+      retroVkvDraw(cmd, addr u[0])
+      result = true
+    endPass()
+    retroVkvGive(cmd)
+    vdTarget = back
+    vdTargetFrame = backFrame
+  else:
+    discard (buf, into, uv)
+    false
+
 proc vulkanBackend*(): GpuBackend {.nimcall.} =
   ## (0.99.5) The GPU renderer's Vulkan backend (`gpubackend`): frames drawn by Vulkan on the window
   ## the driver says it has, written straight against it.
@@ -749,7 +868,7 @@ proc vulkanBackend*(): GpuBackend {.nimcall.} =
              bufferAge: vdBufferAge, begin: vdBeginFrame, newTexture: vdNewTexture, updateTexture: vdUpdate,
              freeTexture: vdFreeTexture, target: vdSetTarget, clip: vdSetClip, clear: vdClear, draw: vdDraw,
              copyOut: vdCopyOut, fx: vdFx, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
-             trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm)
+             trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm, video: vdVideo)
 
 proc vulkanBackendOffscreen*(w, h: int) =
   ## (0.99.5, for tests and pictures made off the screen) The Vulkan backend draws into an image

@@ -54,15 +54,15 @@ const
   ModeChecker = 4'u8
   ModeAnts = 5'u8
   ModeChecker2 = 6'u8
-  ModeDisc = 7'u8      ## (0.99.9: a disc or a ring by its distance from its middle: `uv` the
-                       ## place from it, mode's bytes its hole and its radius)
+  ModeDisc = 7'u8      ## (0.99.9: a disc or a ring by its distance from its middle: `uv` its
+                       ## middle (0.99.12), mode's bytes its hole and its radius)
   ModeRound = 8'u8     ## (0.99.11: a rectangle with rounded corners, its frame, its soft edge --
-                       ## `uv` the place from its middle, `shape` its half sizes, its corners, its
-                       ## frame's width or its blur; mode's byte smooth 1, frame 2, soft 4, hollow 8)
-  ModeLine = 9'u8      ## (0.99.11: a thick line -- `uv` along and across from its middle, `shape`
-                       ## its half length and half width)
-  ModeArc = 10'u8      ## (0.99.11: an arc -- `uv` from its middle, turned so its middle point is
-                       ## on the right; `shape` its radius, half width, half turn, round ends)
+                       ## `uv` its middle, `shape` its half sizes, its corners, its frame's width
+                       ## or its blur; mode's byte smooth 1, frame 2, soft 4, hollow 8)
+  ModeLine = 9'u8      ## (0.99.11: a thick line -- `uv` its middle, `shape` its half length, half
+                       ## width and its way's cos and sin)
+  ModeArc = 10'u8      ## (0.99.11: an arc -- `uv` its middle; `shape` its radius, half width, half
+                       ## turn and its middle's angle; mode's byte its round ends)
   ModeBitmapRound = 11'u8  ## (0.99.11: a picture in a mask's rounded corners -- `shape` the mask's
                            ## middle and half sizes, mode's bytes a squircle's and its corners'
                            ## radius in sixteenths of a pixel)
@@ -419,10 +419,10 @@ var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a
 
 proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
           clip: Rect; p1 = 0'u8; tex = Tex(0); linear = false; lcd = 0'u32; p2 = 0'u8; p3 = 0'u8;
-          shape = [0'f32, 0, 0, 0]; local = [0'f32, 0, 0, 0]) =
-  ## A rectangle (device pixels), clipped, its texture coordinates cut with it. `local` (0.99.11:
-  ## a shape's -- its middle x, y and its way's cos, sin --): each corner's `uv` its place from
-  ## that middle, turned that way, not `u0` .. `v1`; `shape` the shape's numbers.
+          shape = [0'f32, 0, 0, 0]) =
+  ## A rectangle (device pixels), clipped, its texture coordinates cut with it; `shape` a shape's
+  ## numbers (0.99.11). A shape's `uv` is its middle at all four corners (0.99.12): the shader
+  ## takes each pixel's place from its own middle, exact wherever the shape is drawn.
   let cx0 = max(x0, float32(clip.x))
   let cy0 = max(y0, float32(clip.y))
   let cx1 = min(x1, float32(clip.x + clip.w))
@@ -464,12 +464,7 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
     c2 = at(cy1)
   let md = [mode, p1, p2, p3]
   template v(px, py, pu, pv: float32; cc: array[4, uint8]) =
-    if local[2] != 0 or local[3] != 0:
-      let (dx, dy) = (px - local[0], py - local[1])
-      verts.add Vtx(x: px, y: py, u: dx * local[2] + dy * local[3], v: dy * local[2] - dx * local[3],
-                    col: cc, mode: md, shape: shape)
-    else:
-      verts.add Vtx(x: px, y: py, u: pu, v: pv, col: cc, mode: md, shape: shape)
+    verts.add Vtx(x: px, y: py, u: pu, v: pv, col: cc, mode: md, shape: shape)
   # (its four corners: the triangles are 0 1 2 and 0 2 3 -- `flushDraw`)
   v(cx0, cy0, nu0, nv0, c); v(cx1, cy0, nu1, nv0, c); v(cx1, cy1, nu1, nv1, c2); v(cx0, cy1, nu0, nv1, c2)
   batches[^1].count += 4
@@ -682,7 +677,8 @@ proc gpuRound(c: Cmd; clip: Rect): bool =
   let al = c.color shr 24
   let flags = ord(g.smooth) or (ord(g.frame) shl 1) or (ord(g.soft) shl 2) or (ord(g.hollow) shl 3)
   let second = if g.frame: g.ix0 - g.x0 elif g.soft: g.blur else: 0'f32
-  quad(g.x0 - ext, g.y0 - ext, g.x1 + ext, g.y1 + ext, -hx - ext, -hy - ext, hx + ext, hy + ext,
+  let (mx, my) = (g.x0 + hx, g.y0 + hy)
+  quad(g.x0 - ext, g.y0 - ext, g.x1 + ext, g.y1 + ext, mx, my, mx, my,
        c.color and 0xFFFFFF'u32, if al == 0: 255'u8 else: uint8(al), ModeRound, clip, uint8(flags),
        shape = [hx, hy, g.rad, second])
   true
@@ -707,24 +703,24 @@ proc gpuPath(c: Cmd; screen: Rect) =
     # (0.99.11: a thick line, its shader's: no mask -- a clock's hand turning each frame sends nothing)
     let g = lineOf(c)
     let e = g.hl + g.hw + 1
-    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, 0, 0, 0, 0, c.color and 0xFFFFFF'u32,
-         if al == 0: 255'u8 else: uint8(al), ModeLine, cl, shape = [g.hl, g.hw, 0, 0],
-         local = [g.cx, g.cy, g.ux, g.uy])
+    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, g.cx, g.cy, g.cx, g.cy, c.color and 0xFFFFFF'u32,
+         if al == 0: 255'u8 else: uint8(al), ModeLine, cl, shape = [g.hl, g.hw, g.ux, g.uy])
     return
   if kind == PathArc:
     # (0.99.11: an arc, its shader's -- a dial's value growing each frame sends nothing)
     let g = arcOf(c)
     let e = g.r + g.hw + 1
-    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, 0, 0, 0, 0, c.color and 0xFFFFFF'u32,
-         if al == 0: 255'u8 else: uint8(al), ModeArc, cl, shape = [g.r, g.hw, g.hs, float32(ord(g.round))],
-         local = [g.cx, g.cy, g.cm, g.sm])
+    # (its middle's way as an angle -- cos and sin of it in the shader --; its round ends a byte)
+    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, g.cx, g.cy, g.cx, g.cy, c.color and 0xFFFFFF'u32,
+         if al == 0: 255'u8 else: uint8(al), ModeArc, cl, uint8(ord(g.round)),
+         shape = [g.r, g.hw, g.hs, float32(arctan2(g.sm, g.cm))])
     return
   if (c.flags and (PathCircle or PathShaded)) == PathCircle:
     # (0.99.9: a disc or a ring, its shader's: no mask made, uploaded nor kept -- one that grows
     # each frame costs no more than one that stays)
     let g = circleOf(c)
     let e = g.r + 1
-    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, -e, -e, e, e, c.color and 0xFFFFFF'u32,
+    quad(g.cx - e, g.cy - e, g.cx + e, g.cy + e, g.cx, g.cy, g.cx, g.cy, c.color and 0xFFFFFF'u32,
          if al == 0: 255'u8 else: uint8(al), ModeDisc, cl, g.holeB, p2 = uint8(g.r16 shr 8),
          p3 = uint8(g.r16 and 255))
     return
@@ -1400,9 +1396,9 @@ proc gpuCmd(c: Cmd) =
       # (0.99.11: in a mask's corners, its rounded rectangle's cover: nothing copied and put back)
       let rc = roundClip.dr
       let (hx, hy) = (float32(rc.w) / 2, float32(rc.h) / 2)
-      quad(float32(d.x), float32(d.y), float32(d.x + d.w), float32(d.y + d.h), 0, 0, 0, 0, c.color, 255,
-           ModeRound, screen, uint8(ord(roundClip.sq)), shape = [hx, hy, roundClip.rad, 0],
-           local = [float32(rc.x) + hx, float32(rc.y) + hy, 1, 0])
+      let (mx, my) = (float32(rc.x) + hx, float32(rc.y) + hy)
+      quad(float32(d.x), float32(d.y), float32(d.x + d.w), float32(d.y + d.h), mx, my, mx, my, c.color, 255,
+           ModeRound, screen, uint8(ord(roundClip.sq)), shape = [hx, hy, roundClip.rad, 0])
     else:
       quad(float32(d.x), float32(d.y), float32(d.x + d.w), float32(d.y + d.h), 0, 0, 0, 0, c.color, 255,
            ModeSolid, screen)

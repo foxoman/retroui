@@ -63,17 +63,22 @@ void main() {
     if (s - 2.0 * floor(s / 2.0) > 0.5) discard;
     fragColor = vCol;
   } else if (m < 7.5) {
-    // (0.99.9: a disc or a ring -- vUv the place from its middle, device pixels; its radius in
-    // sixteenths of one, its hole's a 255th of it -- as the CPU's `circleMaskInto`)
+    // (0.99.9: a disc or a ring -- vUv its middle, device pixels; its radius in sixteenths of one,
+    // its hole's a 255th of it -- as the CPU's `circleMaskInto`)
+    // (0.99.12: the pixel's middle, its place from the shape's middle: exact numbers wherever the
+    // shape is drawn -- a place carried across the rectangle drifts by its distance from the top
+    // left, and a scrolled frame's edge came out a level from a whole one's)
+    highp vec2 rel = floor(vPos) + 0.5 - vUv;
     highp float r = (vMode.z * 256.0 + vMode.w) / 16.0;
-    highp float d = length(vUv);
+    highp float d = length(rel);
     float a = clamp(r - d + 0.5, 0.0, 1.0);
     if (vMode.y > 0.5) a *= clamp(d - r * vMode.y / 255.0 + 0.5, 0.0, 1.0);
     fragColor = vec4(vCol.rgb, vCol.a * a);
   } else if (m < 8.5) {
-    // (0.99.11: a rectangle with rounded corners -- vUv from its middle, vShape its half sizes,
-    // its corners, its frame's width or its blur; the mode's byte: smooth 1, frame 2, soft 4,
+    // (0.99.11: a rectangle with rounded corners -- vUv its middle, vShape its half sizes, its
+    // corners, its frame's width or its blur; the mode's byte: smooth 1, frame 2, soft 4,
     // hollow 8 -- as the CPU's `roundAt`)
+    highp vec2 rel = floor(vPos) + 0.5 - vUv;
     highp vec2 h = vShape.xy;
     highp float rad = vShape.z;
     float f = vMode.y;
@@ -86,39 +91,46 @@ void main() {
     bool sq = f > 0.5;
     highp float v;
     if (soft) {
-      highp float dx = abs(vUv.x) - (h.x - rad);
-      highp float dy = abs(vUv.y) - (h.y - rad);
+      highp float dx = abs(rel.x) - (h.x - rad);
+      highp float dy = abs(rel.y) - (h.y - rad);
       highp float ox = max(dx, 0.0);
       highp float oy = max(dy, 0.0);
       highp float d = sqrt(ox * ox + oy * oy) + min(max(dx, dy), 0.0) - rad;
       highp float t = clamp((d + vShape.w / 2.0) / vShape.w, 0.0, 1.0);
       v = (t <= 0.0 && hollow) ? 0.0 : 1.0 - t * t * (3.0 - 2.0 * t);
     } else {
-      v = roundCover(vUv, h, rad, sq);
+      v = roundCover(rel, h, rad, sq);
       if (frame && v > 0.0)
-        v = max(0.0, v - roundCover(vUv, h - vec2(vShape.w, vShape.w), max(0.0, rad - vShape.w), sq));
+        v = max(0.0, v - roundCover(rel, h - vec2(vShape.w, vShape.w), max(0.0, rad - vShape.w), sq));
     }
     fragColor = vec4(vCol.rgb, vCol.a * floor(v * 255.0 + 0.5) / 255.0);
   } else if (m < 9.5) {
-    // (0.99.11: a thick line -- vUv along and across from its middle, vShape its half length and
-    // half width -- as the CPU's `lineCover`)
-    highp float v = bandCover(vUv.x, vShape.x) * bandCover(vUv.y, vShape.y);
+    // (0.99.11: a thick line -- vUv its middle, vShape its half length, half width and its way's
+    // cos and sin; along and across it -- as the CPU's `lineCover`)
+    highp vec2 rel = floor(vPos) + 0.5 - vUv;
+    highp vec2 l = vec2(rel.x * vShape.z + rel.y * vShape.w, rel.y * vShape.z - rel.x * vShape.w);
+    highp float v = bandCover(l.x, vShape.x) * bandCover(l.y, vShape.y);
     fragColor = vec4(vCol.rgb, vCol.a * floor(v * 255.0 + 0.5) / 255.0);
   } else if (m < 10.5) {
-    // (0.99.11: an arc -- vUv from its middle, turned so its middle point is on the right; vShape
-    // its radius, half width, half turn and round ends -- as the CPU's `arcCover`)
-    highp float len = length(vUv);
+    // (0.99.11: an arc -- vUv its middle; vShape its radius, half width, half turn and its
+    // middle's angle, the mode's byte its round ends; turned so its middle point is on the right
+    // -- as the CPU's `arcCover`)
+    highp vec2 rel = floor(vPos) + 0.5 - vUv;
+    highp float cm = cos(vShape.w);
+    highp float sm = sin(vShape.w);
+    highp vec2 l = vec2(rel.x * cm + rel.y * sm, rel.y * cm - rel.x * sm);
+    highp float len = length(l);
     highp float v = bandCover(len - vShape.x, vShape.y);
     if (vShape.z < 3.1415) {
-      highp float sg = vUv.y < 0.0 ? -1.0 : 1.0;
-      if (vShape.w > 0.5) {
-        if (vUv.x < len * cos(vShape.z)) {      // (past its end: |angle| > its half turn, no atan2 -- Wine's HLSL has none)
-          highp float ex = vShape.x * cos(vShape.z) - vUv.x;
-          highp float ey = sg * vShape.x * sin(vShape.z) - vUv.y;
+      highp float sg = l.y < 0.0 ? -1.0 : 1.0;
+      if (vMode.y > 0.5) {
+        if (l.x < len * cos(vShape.z)) {      // (past its end: |angle| > its half turn, no atan2 -- Wine's HLSL has none)
+          highp float ex = vShape.x * cos(vShape.z) - l.x;
+          highp float ey = sg * vShape.x * sin(vShape.z) - l.y;
           v = clamp(vShape.y - sqrt(ex * ex + ey * ey) + 0.5, 0.0, 1.0);
         }
       } else {
-        v *= clamp(0.5 + vUv.x * sin(vShape.z) - vUv.y * sg * cos(vShape.z), 0.0, 1.0);
+        v *= clamp(0.5 + l.x * sin(vShape.z) - l.y * sg * cos(vShape.z), 0.0, 1.0);
       }
     }
     fragColor = vec4(vCol.rgb, vCol.a * floor(v * 255.0 + 0.5) / 255.0);
@@ -127,7 +139,7 @@ void main() {
     // the mode's bytes a squircle's and its radius in sixteenths: as the CPU's mask's cut)
     vec4 t = texture(sampler2D(uBitmap, uBitmapS), vUv).bgra;
     highp float rad = (vMode.z * 256.0 + vMode.w) / 16.0;
-    highp float v = roundCover(vPos - vShape.xy, vShape.zw, rad, vMode.y > 0.5);
+    highp float v = roundCover(floor(vPos) + 0.5 - vShape.xy, vShape.zw, rad, vMode.y > 0.5);
     fragColor = vec4(t.rgb * (1.0 - vCol.rgb), t.a * vCol.a * floor(v * 255.0 + 0.5) / 255.0);
   }
 }

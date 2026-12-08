@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.11"
+const RetroVersion* = "0.99.12"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5530,8 +5530,12 @@ proc appArguments*(): seq[string] =
   when androidApp or defined(ios) or defined(wasm):
     result = @[]
   else:
-    try: result = commandLineParams()
-    except OSError: result = @[]
+    let words = try: commandLineParams() except OSError: @[]
+    when defined(windows):
+      # (0.99.12: started by Windows for a toast's button -- its COM activator --: not the app's words)
+      for a in words:
+        if a notin ["-ToastActivated", "-Embedding", "/Embedding"]: result.add a
+    else: result = words
 
 const frameMenuLabel = "Windows 3.1 &Frame"   ## (the item in the system's menu)
 

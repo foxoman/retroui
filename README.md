@@ -1059,6 +1059,14 @@ app "Notes", 420, 300:
   on Windows, macOS and iOS; a background check on the desktops and iOS;
   `drawVideoTexture` off Android; clipboard pictures on phones and the web;
   picture in picture on the desktops; Wayland's desktop shortcuts.
+- **Exact, Vulkan straight to the window, the rest on more systems**
+  (0.99.12): picture in picture back exactly where it was; the GPU's shapes
+  the same pixels wherever they are drawn; Vulkan draws the frame straight
+  into the window's images (no copy of it put on the screen), and on
+  Android reads a video decoder's pictures in place (`useVulkanVideo`, opt
+  in); iOS's picture in picture and drag and drop with other apps; a
+  Windows toast's buttons with the app closed; notification buttons for a
+  bare program on macOS; the blur behind a clear window on Wayland.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

@@ -42,7 +42,9 @@ is in `docs/uirelays-pr.md`.
   key) and the mouse's pointer (`windowRelays.setCursor`: an activity's
   `pointer(int)`, Android 7 on; a mouse's hover goes through the window's views
   too, which show it); retro's own is `tools/android/RetroActivity.java`, which also
-  answers `uirelaysCall` (documents of other apps, media, printing...).
+  answers `uirelaysCall` (documents of other apps, media, printing...) and
+  `uirelaysObject` (an object, not text: a video's HardwareBuffer for
+  Vulkan, through `uirelays_hardware_buffer`).
   When the system makes the activity again for a change of the phone's
   look (`isChangingConfigurations`: a new theme, its resources), the app
   goes on and takes the new one over -- its thread, its state, the calls
@@ -126,7 +128,9 @@ is in `docs/uirelays-pr.md`.
   (`drivers/xkbload.nim`; `drivers/keysyms.nim`, shared with X11), input
   methods, touch, cursors (the compositor's shapes, else
   `drivers/cursorart.nim`, shared with X11), text through fontconfig and
-  FreeType loaded at run time (`drivers/ftfonts.nim`), screen readers.
+  FreeType loaded at run time (`drivers/ftfonts.nim`), screen readers, the
+  blur behind a clear window (`windowRelays.setBlurBehind`:
+  ext-background-effect-v1, else KWin's org_kde_kwin_blur).
   `-d:wayland` builds it alone; a Linux build has it with X11 and picks
   one as it starts (`backend.useWayland`: `RETRO_DRIVER`, else a Wayland
   session without an X display).

@@ -629,7 +629,10 @@ themselves; an app's own important control: `glassButton(label, prominent = true
 --links:myapp`, `retroios --links:myapp`, `registerLinks(["myapp"])` on Linux and Windows),
 `askUnlock(reason)` then `unlockAnswer() == laOk` (Windows Hello too), `motion()`/`shaken()`,
 `pictureInPicture()` (`retroapk --pip`; desktops: the window small in a corner, a double click or
-Esc back), `dragToApps(paths)`/`droppedFromApps()` (Android; desktops drag files out), purchases
+Esc back -- exactly where it was, 0.99.12; iOS 15+: the system's small window showing the app's
+frames, `setAutoPip` too), `dragToApps(paths)`/`droppedFromApps()` (Android; desktops drag files
+out; iOS 0.99.12: call `dragToApps` as the finger comes down -- the system's long press lifts it),
+purchases
 `storeStart()` until `ssReady`, `storeProducts(ids)`, `storeBuy(id)`, `storeEvent()` each frame,
 `storeFinish(purchase, consumable)` (Android: the app brings Play Billing with `--java`). Codes:
 `qrRead(bitmap)`, `barcodeRead(bitmap)` (`retroui/barcode`), `scannerView()` (`retroui/scanner`).
@@ -788,7 +791,8 @@ dFri})`, `cancelNotifyAt("alarm")` (`retroui/notifyat`: Android's alarm clock po
 closed; 0.99.11 Windows, macOS, iOS and Linux's systemd too; elsewhere while it runs);
 `zoneTime("Asia/Muscat")`, `utcOffsetAt(zone, t)`, `zoneNames()` (`retroui/timezones`; Windows from
 its ICU). `notify(..., tag, actions = ["Reply"])` buttons, heard by `notificationActions()` each
-frame: Android, Linux, Windows, iOS, macOS in a bundle.
+frame: Android, Linux, Windows, iOS, macOS (0.99.12: Windows with the app closed too -- started
+for it --, and a bare macOS program through a helper bundle the kit makes).
 
 **The system's other parts** (`retroui/system`, docs/system.md): `metered()`,
 `systemWoke()` (true the frame after the computer slept), `systemPrefs()`
@@ -1257,7 +1261,10 @@ app "Game", 960, 540:
   `RETRO_VULKAN_MAILBOX=1`: the newest frame at each refresh. Android: `drawVideoTexture(key, path,
   r)` (`retroui/videotexture`) draws a video from a GPU texture as the kit's own picture (glass over
   it blurs it); elsewhere (0.99.11) the player `videoView` uses, its pictures drawn the same way --
-  false only where there is no player (`videoView` then).
+  false only where there is no player (`videoView` then). 0.99.12: `useVulkanVideo()` before the
+  window opens keeps Vulkan with a video on Android (the decoder's pictures read in place; opt in:
+  the frame report's `video:` line says which way it went). Vulkan draws the frame straight into
+  the window's images (`RETRO_VULKAN_DIRECT=0`: through its own image, as before).
 - 0.99.11, memory and speed: at rest (`restTrimMs`, 3 s with nothing new shown) the kit lets go of
   what is not on the screen -- `onRest(proc)` for the app's own caches; a picture the GPU holds
   keeps no CPU copy (`releasePixels`); rounded shapes, shadows, lines, arcs, pictures in rounded
@@ -1349,7 +1356,8 @@ app "Game", 960, 540:
   `roomH` from the start), `setFloatOnly(true)`, `hideFloating()`/`showFloating()` (a close box:
   the app runs on, nothing brought forward; no timed frames while hidden or the screen is dark),
   `setFloatingBlur(radius, corner)` before it floats (Android 12+: the system blurs the other
-  apps behind it; Windows, macOS, KDE on X11 the system's own blur, 0.99.11; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
+  apps behind it; Windows, macOS, KDE on X11 the system's own blur, 0.99.11; Wayland 0.99.12:
+  ext-background-effect-v1 or KWin's, no `corner`; `floatingBlurred()`). The GPU draws it where there is one, only the shown part
   (`frameShown`). APK: `retroapk --overlay` (added by itself),
   `--float-only` (no activity seen). X11: call `setTransparentWindow` before `openApp`. Where the
   system blurs nothing (0.99.10): `frost = wallpaperPicture(blur = 30)` once (`retroui/wallpaper`;

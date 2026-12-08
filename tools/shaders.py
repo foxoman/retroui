@@ -3,7 +3,8 @@
 (Vulkan's), made ahead into every backend's language -- SPIR-V for Vulkan, GLSL ES 1.00 and 3.00
 for OpenGL (ES), WebGL and OpenGL 2.1, MSL for Metal, HLSL for Direct3D, WGSL for WebGPU -- with
 what each backend needs to know of them (the numbers each takes and where, its textures, its
-inputs), into src/retroui/gpushaders.nim.
+inputs), into src/retroui/gpushaders.nim. Those in shaders/vulkan/ (0.99.12) are Vulkan's alone, made
+into SPIR-V only (`gpuVulkanShaderList`).
 
     python3 tools/shaders.py            make gpushaders.nim (glslangValidator, spirv-val,
                                         spirv-cross, naga on the PATH or in ~/.cargo/bin)
@@ -66,7 +67,15 @@ def run(args, what):
 
 
 def sources():
-    return sorted(glob.glob(os.path.join(SRC, "*.vert")) + glob.glob(os.path.join(SRC, "*.frag")))
+    # (0.99.12: shaders/vulkan/ -- Vulkan's alone, made into SPIR-V only: a video's YUV read through
+    # a sampler's conversion, which only Vulkan has)
+    return sorted(glob.glob(os.path.join(SRC, "*.vert")) + glob.glob(os.path.join(SRC, "*.frag"))) + \
+        sorted(glob.glob(os.path.join(SRC, "vulkan", "*.vert")) + glob.glob(os.path.join(SRC, "vulkan", "*.frag")))
+
+
+def rel(path):
+    # main.frag, vulkan/video.frag
+    return os.path.relpath(path, SRC).replace(os.sep, "/")
 
 
 def ident(path):
@@ -142,21 +151,46 @@ def make():
            "    es100*, es300*: string       ## OpenGL ES 2 and 3, WebGL, OpenGL 2.1: no #version line",
            "",
            "const"]
-    names = []
+    names, vknames = [], []
     with tempfile.TemporaryDirectory() as tmp:
         for path in sources():
-            name = os.path.basename(path)
+            name = rel(path)
             stage = "vert" if name.endswith(".vert") else "frag"
             src = open(path, "rb").read()
-            spv = os.path.join(tmp, name + ".spv")
-            flip = os.path.join(tmp, name + ".flip.spv")
+            spv = os.path.join(tmp, name.replace("/", "_") + ".spv")
+            flip = os.path.join(tmp, name.replace("/", "_") + ".flip.spv")
             run([glslang, "-V", "--target-env", "vulkan1.1", "-o", spv, path], "glslang " + name)
             run([val, "--target-env", "vulkan1.1", spv], "spirv-val " + name)
+            if name.startswith("vulkan/"):
+                # (Vulkan's alone: its SPIR-V and what the backend needs to know of it)
+                reflect = json.loads(run([cross, spv, "--reflect"], "reflect " + name))
+                words = struct.unpack("<%dI" % (os.path.getsize(spv) // 4), open(spv, "rb").read())
+                ps, pbytes = params(reflect)
+                texs = [(i["name"], i["binding"]) for i in reflect.get("textures", [])]
+                ident_ = ident(path)
+                vknames.append(ident_)
+                out.append("  %sInfo* = ShaderInfo(name: %s, hash: 0x%016x'u64, frag: %s, params: @[%s], "
+                           "paramBytes: %d, textures: @[%s], inputs: @[], ubo: 0)" % (
+                               ident_, json.dumps(name), fnv(src), "true" if stage == "frag" else "false",
+                               ", ".join("(%s, %d, %d)" % (json.dumps(n), f, o) for n, f, o in ps), pbytes,
+                               ", ".join("(%s, %d)" % (json.dumps(n), b) for n, b in texs)))
+                out.append("  %sSpirv* = [" % ident_)
+                for i in range(0, len(words), 8):
+                    out.append("    " + ", ".join("0x%08x'u32" % w for w in words[i:i + 8]) + ",")
+                out.append("  ]")
+                continue
             if stage == "vert":
                 run([glslang, "-V", "--target-env", "vulkan1.1", "-DRETRO_FLIP_Y", "-o", flip, path],
                     "glslang (turned) " + name)
             else:
                 flip = spv
+            # (0.99.12: Vulkan's own SPIR-V with RETRO_VULKAN -- a fragment shader that reads where
+            # its pixel is told the height of an upright target, a window's image drawn straight;
+            # the other languages are made from the SPIR-V without it)
+            vkspv = os.path.join(tmp, name.replace("/", "_") + ".vk.spv")
+            run([glslang, "-V", "--target-env", "vulkan1.1", "-DRETRO_VULKAN", "-o", vkspv, path],
+                "glslang (Vulkan's) " + name)
+            run([val, "--target-env", "vulkan1.1", vkspv], "spirv-val (Vulkan's) " + name)
             reflect = json.loads(run([cross, spv, "--reflect"], "reflect " + name))
             es100 = gl_body(run([cross, spv, "--es", "--version", "100", "--glsl-emit-ubo-as-plain-uniforms"],
                                 "GLSL ES 1.00 " + name), reflect)
@@ -180,7 +214,7 @@ def make():
             # offset -- the same numbers at the same places, 0.99.6)
             wgsl = wgsl_level(open(wgsl_path).read().replace("var<immediate> p: P;",
                                                              "@group(1) @binding(0)\nvar<uniform> p: P;"))
-            words = struct.unpack("<%dI" % (os.path.getsize(spv) // 4), open(spv, "rb").read())
+            words = struct.unpack("<%dI" % (os.path.getsize(vkspv) // 4), open(vkspv, "rb").read())
             ps, pbytes = params(reflect)
             texs = [(i["name"], i["binding"]) for i in reflect.get("separate_images", [])]
             ins = [(i["name"], i["location"]) for i in reflect.get("inputs", [])] if stage == "vert" else []
@@ -209,8 +243,10 @@ def make():
     out.append("")
     out.append("  gpuShaderList* = [%s]" % ", ".join(n + "Info" for n in names))
     out.append("    ## (every one: `tools/shaders.py --check`, the tests)")
+    out.append("  gpuVulkanShaderList* = [%s]" % ", ".join(n + "Info" for n in vknames))
+    out.append("    ## (0.99.12: Vulkan's alone -- `shaders/vulkan/`, SPIR-V only)")
     open(OUT, "w").write("\n".join(out) + "\n")
-    print("shaders: %d made into %s" % (len(names), os.path.relpath(OUT, ROOT)))
+    print("shaders: %d made into %s" % (len(names) + len(vknames), os.path.relpath(OUT, ROOT)))
 
 
 def check():
@@ -218,10 +254,10 @@ def check():
     bad = []
     for path in sources():
         h = fnv(open(path, "rb").read())
-        if ("ShaderInfo(name: %s, hash: 0x%016x'u64" % (json.dumps(os.path.basename(path)), h)) not in text:
-            bad.append(os.path.basename(path))
+        if ("ShaderInfo(name: %s, hash: 0x%016x'u64" % (json.dumps(rel(path)), h)) not in text:
+            bad.append(rel(path))
     made = set(re.findall(r'ShaderInfo\(name: "([^"]+)"', text))
-    gone = sorted(made - {os.path.basename(p) for p in sources()})
+    gone = sorted(made - {rel(p) for p in sources()})
     if bad or gone:
         sys.exit("shaders: src/retroui/gpushaders.nim is not made from the shaders as they are " +
                  "(changed: %s; gone: %s) -- python3 tools/shaders.py" % (", ".join(bad) or "none",

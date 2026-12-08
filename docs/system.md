@@ -102,10 +102,10 @@ what it needs (see "What the app declares").
 | pictures on the clipboard (`copyPicture`, `pastePicture`) | ✓ X11, Wayland, GTK 4 | ✓ DIB and PNG | ✓ PNG, TIFF | ✓ *0.99.11: PNG* | ✓ *0.99.11: PNG* | ✓ copy; *0.99.11:* paste *(a picture pasted into the page)* |
 | shortcuts of the whole desktop (`globalHotkey`) | ✓ X11; Wayland *0.99.11: the shortcuts portal* | ✓ | ✓ | – | – | – |
 | notifications at a time with the app closed (`notifyAt`) | ✓ *0.99.11: a systemd timer, notify-send* | ✓ *0.99.11: toasts' schedule* | ✓ *0.99.11: the notification center, or launchd* | ✓ the alarm clock | ✓ *0.99.11* | – |
-| notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts, while the app runs* | ✓ *0.99.11: an app in a bundle* | ✓ | ✓ *0.99.11* | – |
+| notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts; 0.99.12: with the app closed too, started for them* | ✓ *0.99.11: an app in a bundle; 0.99.12: a bare program through a helper bundle* | ✓ | ✓ *0.99.11* | – |
 | other apps' media sessions (`mediaSessions`) | ✓ MPRIS | ✓ *0.99.11* | – | ✓ *Notification access* | – | – |
 | time zones (`retroui/timezones`) | ✓ zoneinfo | ✓ *0.99.11: ICU* | ✓ zoneinfo | ✓ | ✓ zoneinfo | – |
-| a video drawn as the kit's picture (`drawVideoTexture`) | ✓ *0.99.11: GStreamer* | ✓ *0.99.11: Media Foundation* | ✓ *0.99.11: AVFoundation* | ✓ *the GPU's texture* | ✓ *0.99.11* | ✓ *0.99.11* |
+| a video drawn as the kit's picture (`drawVideoTexture`) | ✓ *0.99.11: GStreamer* | ✓ *0.99.11: Media Foundation* | ✓ *0.99.11: AVFoundation* | ✓ *the GPU's texture; 0.99.12: Vulkan's, `useVulkanVideo`* | ✓ *0.99.11* | ✓ *0.99.11* |
 | a folder watched (`watchFolder`) | ✓ | ✓ | ✓ | ✓ the app's files | ✓ the app's files | – |
 | installed for the user alone (`retroui/install`) | ✓ ~/.local | ✓ %LOCALAPPDATA%, Start menu, Settings | ✓ ~/Applications | – | – | – |
 | a Retro package's own code (`retroui/glue`: `glueCall`, `onGlue`, `glueView`; docs/packages.md) | its C (`retro_glue_post`) | its C | its C, Objective-C | ✓ its Java, its views over the window | its C, Objective-C | ✓ its scripts, its elements over the canvas |
@@ -374,8 +374,8 @@ app "Shop", 420, 300:
 | `singleInstance`, `bringForward` | ✓ (X11; Wayland with the launcher's token: `activateApp`) | ✓ | ✓ | – (one copy always) | – |
 | `askUnlock` | – | ✓ (0.99.11: Windows Hello) | ✓ (Touch ID, the password) | ✓ (the biometric sheet from Android 9, the screen lock before) | ✓ (Face ID, Touch ID, the code) |
 | `motion`, `shaken` | – | – | – | ✓ | ✓ |
-| `pictureInPicture` | ✓ (0.99.11: X11, the window small in a corner) | ✓ (0.99.11) | ✓ (0.99.11) | ✓ (Android 7+) | – |
-| `dragToApps`, `droppedFromApps` | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (Android 7+) | – |
+| `pictureInPicture` | ✓ (0.99.11: X11, the window small in a corner; back exactly where it was, 0.99.12) | ✓ (0.99.11) | ✓ (0.99.11) | ✓ (Android 7+) | ✓ (0.99.12: iOS 15+, the app's frames in the system's small window) |
+| `dragToApps`, `droppedFromApps` | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (Android 7+) | ✓ (0.99.12: the system's long press lifts what `dragToApps` offers) |
 | `storeStart`, `storeBuy` | – | – | – | ✓ (Play Billing) | ✓ (StoreKit) |
 
 **Frames, heat and memory** (0.97): the kit asks for each of its own frames when the display
@@ -690,7 +690,9 @@ before `setFloatingWindow` makes the window one it blurs behind, within its rect
 `corner` (`floatingBlurred()` says whether it does now: the user or a battery saver may have
 turned window blurs off). On Windows 10 and 11, macOS and KDE on X11 (0.99.11) the call blurs
 behind the app's clear window at once, as much as the system blurs its own glass (Windows cuts
-the window to the rounded rectangle; KDE takes no corner); GNOME and Wayland blur nothing.
+the window to the rounded rectangle; KDE takes no corner); on Wayland (0.99.12) the compositor's
+blur through ext-background-effect-v1, else KWin's own protocol, all of the window (no corner);
+GNOME on X11, and a compositor with neither, blur nothing.
 
 Where the system blurs nothing (0.99.10): the home screen's wallpaper, blurred, drawn under the
 pane where the window is -- `retroui/wallpaper`'s `wallpaperPicture(blur = 30)` once (Android;

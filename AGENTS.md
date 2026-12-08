@@ -579,6 +579,32 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   tests/test_v09911.nims sets `retroIcuTest`) are tested. `src/retroui/android/clip`
   (`RetroClip.java`: clipboard pictures) is glue as `android/alarm` is, marked by imaging.nim with
   `glueMarkOf` (glue.nim imports core: imaging can't import it).
+- Shapes' edges (0.99.12): main.frag works a shape's cover out from the pixel's own place
+  (`floor(vPos) + 0.5`) against the shape's middle carried in `uv` -- never a distance
+  interpolated across the quad --, so a shape drawn at another place is the same pixels;
+  tests/test_v09912.nim draws them at three heights and compares (test_gpuscroll is exact).
+- Vulkan straight to the window (0.99.12, vkframes.nim): target 0 is `gFrame` -- the window's
+  image held (`gHeld`, acquired at `vdBeginFrame`, its semaphore waited for by the next commands
+  sent: `gAcqWait`) or the frame's own (`gOwn`, a size changing, `RETRO_VULKAN_DIRECT=0`). A
+  window's image is `upright`: `vdScissor` turns the viewport over, `vdRows` turns scissors and
+  clears, `vdCopyOut` blits (its rows to OpenGL's, B, G, R, A to the texture's), `vdReadBack` reads
+  it as it lies, and `vdFx` gives the passes that read `gl_FragCoord` its height at push offset
+  124 (`uFlipH`, in the SPIR-V tools/shaders.py makes with RETRO_VULKAN only -- `fragXY()` in
+  those shaders). B, G, R, A images have passes and pipelines of their own (`gPassesB`,
+  `vdKey(..., bgra)`). `vdBufferAge` is the frames since that image was shown. Run the GPU tests
+  with `RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_UPRIGHT=1` too (the frame upright off the screen)
+  under the validation layer, and test_vkwindow with `RETRO_VULKAN_DIRECT` 1 and 0.
+- Vulkan's video on Android (0.99.12): `useVulkanVideo` (gpubackend's `gpuVulkanVideo`) asks
+  vulkan.nim for the AHardwareBuffer extension and the YCbCr feature; `GpuBackend.video` (vkdirect's
+  `vdVideo`, the C in vkvideo_android.c: the import, the conversion, its pipeline) draws a buffer
+  that RetroMedia's `ImageReader` gave (`media.texFrame` in its "hb" mode, the buffer through the
+  glue's `uirelays_hardware_buffer` and RetroActivity's `uirelaysObject`). Shaders of Vulkan's
+  alone go in src/retroui/shaders/vulkan/ (SPIR-V only, `gpuVulkanShaderList`).
+- iOS's picture in picture and drag and drop (0.99.12) are `apple_ios.nim` (device.nim imports it);
+  Windows' toast activator is wintoast.nim's (`toastArgs`, `toastClsid`, `serveActivator`); macOS's
+  helper bundle for a bare program applenote.nim's (`helperNotify`, `runHelper`: a copy of the
+  program whose bundle id starts `retro.notify.` runs as the helper); Wayland's blur the driver's
+  (`setBlurBehind`, a window relay).
 - Input methods: `TextEditingEvent` (`composing`), `ui.composing`, drawn by
   `editAt`; X11 XIM callbacks, Windows IMM, macOS marked text, GTK 4
   preedit, Android `tools/android/RetroInput.java`.

@@ -902,9 +902,10 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## earlier one with the same tag ("inbox": one card for the new mail,
   ## not one each). `actions`: its buttons (at most three: "Mark as read"),
   ## on Android each opening the app with what was pressed, on Linux and the
-  ## BSDs (0.99.8, while the app runs) and Windows (0.99.11, a toast; while the
-  ## app runs) the app woken for it, on iOS and macOS (0.99.11; macOS: an app in
-  ## a bundle) the app opened for it --
+  ## BSDs (0.99.8, while the app runs) the app woken for it, on Windows (0.99.11, a
+  ## toast; 0.99.12: with the app closed too, started for it), iOS and macOS
+  ## (0.99.11; 0.99.12: a bare program too, through a helper bundle the kit makes
+  ## for it) the app opened for it --
   ## `notificationActions` says (the notification needs a `tag`; elsewhere
   ## they are left out). False when the system has none here (the app then
   ## shows a `toast`); it never waits for the system.
@@ -930,6 +931,8 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
     when defined(macosx):
       # (0.99.11: buttons -- the system's notification center, for an app in a bundle)
       if actions.len > 0 and tag.len > 0 and unUsable() and unNotify(t, b, tag, 0, actions): return true
+      # (0.99.12: a bare program, no bundle: through a helper bundle the kit makes for it)
+      if actions.len > 0 and tag.len > 0 and not unUsable() and helperNotify(t, b, tag, actions): return true
     when androidApp:
       if javaAvailable():
         try: return androidNotify(t, b, icon, tag, badgeNow, actions, progress, ongoing, silent, inPlace)
@@ -960,8 +963,9 @@ proc notificationActions*(): seq[tuple[tag, action: string]] =
   ## with the tag "shortcut" and their action (`retroapk --shortcut`). The press opened the app (or brought
   ## it up); ask each frame, the first frames too. On Linux and the BSDs
   ## (0.99.8) the buttons of `notify`, pressed while the app runs (the app's
-  ## wait woken for them); 0.99.11: Windows (while the app runs), iOS and macOS
-  ## (an app in a bundle; the press opens the app). Empty elsewhere.
+  ## wait woken for them); 0.99.11: Windows, iOS and macOS (the press opens the
+  ## app -- 0.99.12: Windows' starts it when it is closed, macOS' bare programs
+  ## too). Empty elsewhere.
   when defined(ios) or defined(macosx): result = unPressed()
   elif defined(windows): result = pressedToasts()
   elif androidApp:

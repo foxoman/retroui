@@ -70,6 +70,9 @@ var
   frameReportNotes*: proc (): string {.closure.}
     ## (0.99.9) The app's own lines at the top of `frameReportText` -- its player's events, the
     ## stream's format, what it did --: what a report from a phone needs besides the frames.
+  frameReportFacts*: seq[(string, string)]
+    ## (0.99.12; the kit's modules set them: `setReportFact`) How the kit draws what the frames
+    ## show -- "video: Vulkan, the decoder's buffers read in place" --, at the top of the report.
   profState* = fdRest
     ## (0.99.7; the kit sets it each frame) What went on while this frame was drawn.
 
@@ -243,12 +246,22 @@ proc frameReport*(): seq[PageReport] =
   ## (0.99.7) The report so far: each page's frames, in the order the pages were first seen.
   withLock profLock: result = reportPages
 
+proc setReportFact*(name, fact: string) =
+  ## (0.99.12) The line `name: fact` at the top of `frameReportText`, in place of the last of that
+  ## name.
+  for f in frameReportFacts.mitems:
+    if f[0] == name:
+      f[1] = fact
+      return
+  frameReportFacts.add (name, fact)
+
 proc frameReportText*(spansOfSlowest = 3): string =
   ## (0.99.7) The report as lines to read or to send: for each page, its frames at rest, with a
   ## finger down and gliding -- how many, their average and longest own work, how many past 16, 33
   ## and 50 ms --, then its slowest frames with their `spansOfSlowest` longest spans and their
   ## counters.
   let pages = frameReport()
+  for (name, fact) in frameReportFacts: result.add name & ": " & fact & "\n"
   if frameReportNotes != nil:
     try:
       let n = frameReportNotes()

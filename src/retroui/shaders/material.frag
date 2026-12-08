@@ -14,8 +14,19 @@ layout(push_constant) uniform P {
   vec4 uLight;    // the band, the glow's reach, the rim's width, the edge's dark
   vec4 uGrain;    // its levels low, high, the body's luma, the edge's width
   float uPass;
+#ifdef RETRO_VULKAN
+  layout(offset = 124) float uFlipH;   // (0.99.12, Vulkan only: the upright target's height, else 0)
+#endif
 } p;
 layout(location = 0) out vec4 fragColor;
+// (where this pixel is in the target, its rows counted from the bottom as OpenGL counts them --
+// 0.99.12: Vulkan drawing upright into a window's image counts them from its top, uFlipH its height)
+vec2 fragXY() {
+#ifdef RETRO_VULKAN
+  if (p.uFlipH > 0.0) return vec2(gl_FragCoord.x, p.uFlipH - gl_FragCoord.y);
+#endif
+  return gl_FragCoord.xy;
+}
 
 vec4 over(vec4 acc, vec3 c, float k) {
   float q = clamp(k, 0.0, 1.0);
@@ -23,8 +34,8 @@ vec4 over(vec4 acc, vec3 c, float k) {
 }
 
 void main() {
-  float px = floor(gl_FragCoord.x) - p.uRect.x;
-  float py = p.uShape.z - 1.0 - floor(gl_FragCoord.y) - p.uRect.y;
+  float px = floor(fragXY().x) - p.uRect.x;
+  float py = p.uShape.z - 1.0 - floor(fragXY().y) - p.uRect.y;
   float fx = px + 0.5;
   float fy = py + 0.5;
   float w = p.uRect.z;

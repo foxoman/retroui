@@ -1,6 +1,7 @@
 ## The GPU renderer drawing a window with Vulkan (0.99.2, `drawWithVulkan`): the frame drawn into
-## the window's swapchain -- turned the right way up -- read back from the window (ImageMagick's
-## `import`), then a part of it changed. Needs an X server ($DISPLAY, e.g. `Xvfb :95 &`), Vulkan
+## the window's swapchain -- turned the right way up; 0.99.12: drawn straight into its images,
+## upright, RETRO_VULKAN_DIRECT=0 through the frame's own image -- read back from the window
+## (ImageMagick's `import`), then a part of it changed. Needs an X server ($DISPLAY, e.g. `Xvfb :95 &`), Vulkan
 ## that draws and shows on X11 windows (lavapipe does) and `import`; skipped without them.
 
 import std/[os, osproc]

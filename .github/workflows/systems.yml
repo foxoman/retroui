@@ -222,7 +222,7 @@ jobs:
           export RETRO_D3D_WARP=1
           failed=""
           for api in d3d12 d3d11; do
-            for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_under test_canvasgpu test_gpubackends test_gpuwindow; do
+            for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_gpuwindow; do
               echo "::group::$t on $api"
               RETRO_TEST_GPU_API=$api nim c -r --hints:off tests/$t.nim > d3d-$api-$t.log 2>&1 || failed="$failed $api/$t"
               cat d3d-$api-$t.log
@@ -306,7 +306,7 @@ jobs:
         run: |
           export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert
           failed=""
-          for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_under test_canvasgpu test_gpubackends; do
+          for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends; do
             echo "::group::$t on Metal"
             RETRO_TEST_GPU_API=metal nim c -r --hints:off tests/$t.nim || { echo "::error::$t failed on Metal"; failed="$failed $t"; }
             echo "::endgroup::"

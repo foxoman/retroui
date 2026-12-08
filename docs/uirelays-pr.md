@@ -108,7 +108,7 @@ The branch went on after these, each commit again on its own (the merges of nim-
 - **New fields** in `Event` and `ScreenLayout` default to zero or false. Drivers that do not set them behave as before.
 - **WinAPI:** Alt+key and F10 now come to the app as key events (Alt+F4 still closes the window). The window's client area is the size asked for; before, the title bar and borders were taken out of it.
 - **X11:** `drawRGBA` no longer hashes pixels (see commit 7).
-- `gpuRelays` and `systemRelays` are optional, and so is every relay added later (`interruptWaitEvent`, `waitVblank`, `nativeWindow`, the surface's): a driver without one behaves as before.
+- `gpuRelays` and `systemRelays` are optional, and so is every relay added later (`interruptWaitEvent`, `waitVblank`, `nativeWindow`, `setBlurBehind`, the surface's): a driver without one behaves as before.
 
 ## Testing
 

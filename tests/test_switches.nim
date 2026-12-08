@@ -37,7 +37,7 @@ const notApps = ["RETRO_SMOKE", "RETRO_SMOKE_OUT", "RETRO_SMOKE_SEED", "RETRO_SM
                  "RETRO_ANDROID_TOOLCHAIN", "RETRO_ANDROID_JAR", "RETRO_R8_JAR", "RETRO_MAVEN_REPOS",
                  "RETRO_MAVEN_CACHE", "RETRO_TIMESTAMP", "RETRO_UPDATE_KEY", "RETRO_JOBS", "RETRO_SYSTEM_CONTRAST",
                  "RETRO_TEST_GPU_API", "RETRO_GOLDEN_WRITE", "RETRO_LIVE_GPU_NEED", "RETRO_SECRETS",
-                 "RETRO_HOT_DIR"]
+                 "RETRO_HOT_DIR", "RETRO_VULKAN_UPRIGHT"]
 var named: HashSet[string]
 for s in retroSwitches: named.incl s.name
 var missing: seq[string]

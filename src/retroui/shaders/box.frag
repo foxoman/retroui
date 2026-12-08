@@ -2,10 +2,23 @@
 // Frosted glass: a box pass one way, whole levels as the CPU's.
 layout(set = 0, binding = 0) uniform texture2D uTex;
 layout(set = 0, binding = 4) uniform sampler uTexS;
-layout(push_constant) uniform P { vec2 uSize; vec2 uDir; float uHs; float uAl; } p;
+layout(push_constant) uniform P {
+  vec2 uSize; vec2 uDir; float uHs; float uAl;
+#ifdef RETRO_VULKAN
+  layout(offset = 124) float uFlipH;   // (0.99.12, Vulkan only: the upright target's height, else 0)
+#endif
+} p;
 layout(location = 0) out vec4 fragColor;
+// (where this pixel is in the target, its rows counted from the bottom as OpenGL counts them --
+// 0.99.12: Vulkan drawing upright into a window's image counts them from its top, uFlipH its height)
+vec2 fragXY() {
+#ifdef RETRO_VULKAN
+  if (p.uFlipH > 0.0) return vec2(gl_FragCoord.x, p.uFlipH - gl_FragCoord.y);
+#endif
+  return gl_FragCoord.xy;
+}
 void main() {
-  vec2 q0 = floor(gl_FragCoord.xy);
+  vec2 q0 = floor(fragXY());
   vec4 acc = vec4(0.0);
   for (int k = 0; k < 129; k++) {
     float o = float(k) - p.uHs;

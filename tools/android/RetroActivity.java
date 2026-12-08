@@ -917,6 +917,15 @@ public class RetroActivity extends NativeActivity {
     }
   }
 
+  /** 0.99.12: the native side's call for an object, not text -- "media.texBuffer", a video's
+   *  picture as a HardwareBuffer for Vulkan to read in place. null: none. */
+  public Object uirelaysObject(String name, String arg) {
+    try {
+      if (name.equals("media.texBuffer")) return RetroMedia.texBuffer(arg);
+    } catch (Throwable t) { }
+    return null;
+  }
+
   private String call(String name, String arg) throws Exception {
     String[] a = arg.split("\t", -1);
     ContentResolver cr = getContentResolver();

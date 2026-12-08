@@ -1,7 +1,8 @@
 ## A video drawn by the kit from the GPU (0.99.2, Android): the system's player decodes it into
 ## an OpenGL ES texture (a SurfaceTexture on it), and the kit draws its pictures as any picture of
 ## its own -- under glass that blurs it, in rounded corners, scaled, under the app's menus --
-## with no copy through the CPU. Only while frames are drawn with the GPU (`drawnWithGpu`); else
+## with no copy through the CPU. With `useVulkanVideo` (0.99.12, opt in) frames drawn by Vulkan
+## stay so: the decoder's pictures, HardwareBuffers, read in place by Vulkan. Only while frames are drawn with the GPU (`drawnWithGpu`); else
 ## `drawVideoTexture` is false and `videoView` is the way. Elsewhere (0.99.11) the system's
 ## player that `videoView` uses, its pictures drawn the same way, through the CPU.
 ##
@@ -16,9 +17,13 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[hashes, tables]
-import gfx, glapi, core
+import gfx, glapi, core, gpubackend
 import uirelays/[services, target]
-when androidApp: import std/strutils
+when androidApp:
+  import std/strutils
+  import frameprof
+  proc urHardwareBuffer(name: cstring; nn: cint; arg: cstring; na: cint): pointer
+    {.importc: "uirelays_hardware_buffer", cdecl.}
 else: import mediaplayer
 
 type
@@ -30,6 +35,8 @@ type
     playing, ended: bool
     pos, dur, polledAt: int
     error: string
+    vulkan: bool             # (0.99.12: the decoder's buffers read in place by Vulkan, into `btex`)
+    btex: Tex
 
 const GL_TEXTURE_EXTERNAL_OES = 0x8D65'u32
 
@@ -183,18 +190,108 @@ proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float
     result = true
   gpuEndOffscreen(old)
 
+proc pollState(key: string; v: var TexVideo) =
+  ## (where the system's player is: every quarter of a second)
+  when androidApp:
+    if v.path.len > 0 and (ui.now - v.polledAt >= 250 or ui.now < v.polledAt):
+      v.polledAt = ui.now
+      let s = systemCall("media.texState", key).split('\t')
+      if s.len >= 5:
+        v.playing = s[0] == "1"
+        v.pos = (try: parseInt(s[1]) except ValueError: v.pos)
+        v.dur = (try: parseInt(s[2]) except ValueError: v.dur)
+        v.ended = s[3] == "1"
+        v.error = s[4]
+
+proc closeVideoTexture*(key: string)
+
+when androidApp:
+  var glWhy = ""   # (0.99.12: why OpenGL draws a video's pictures, for the frame report)
+
+proc useVulkanVideo*(on = true) =
+  ## (0.99.12, Android) Videos drawn as the kit's textures (`drawVideoTexture`, `videoSurface`,
+  ## `streamView(texture = true)`) keep frames drawn by Vulkan: the decoder's pictures read in
+  ## place, as HardwareBuffers (Android 10 and later; a device with
+  ## VK_ANDROID_external_memory_android_hardware_buffer, VK_EXT_queue_family_foreign and a YCbCr
+  ## sampler), not frames drawn by OpenGL from the first video on. Opt in, called before the app's
+  ## window opens (its device is made with them): it has not run on a phone yet. Where a step is
+  ## missing, OpenGL as before; the frame report's "video:" line says which. $RETRO_VULKAN_VIDEO=1
+  ## asks the same. Elsewhere nothing.
+  gpuVulkanVideo = on
+
+when androidApp:
+  proc vulkanWay(): bool =
+    ## (0.99.12: `useVulkanVideo` and frames drawn by a Vulkan that reads a decoder's buffers)
+    let be = gpuBackend()
+    gpuApi() == gaVulkan and be.video != nil and be.video(nil, Tex(0), default(array[6, float32]))
+
+proc drawVulkan(key, path: string; r: Rect; autoplay: bool): bool =
+  ## (0.99.12, Android: the system's player's pictures as HardwareBuffers, read in place by Vulkan
+  ## and drawn into a texture of the backend's -- no OpenGL)
+  when androidApp:
+    let be = gpuBackend()
+    var v = vids.getOrDefault(key)
+    if key notin vids or v.path != path or not v.vulkan:
+      if key in vids: closeVideoTexture(key)
+      v = TexVideo(path: path, vulkan: true, epoch: gpuEpoch())
+      let (sw, sh) = (max(1, r.w * pxScale), max(1, r.h * pxScale))
+      if systemCall("media.texOpen", key & "\t" & path & "\thb\t" & (if autoplay: "1" else: "0") & "\t" & $sw & "\t" &
+                    $sh) != "1":
+        v.error = if path.len > 0: "The system cannot play this video." else: "No surface here."
+      v.playing = autoplay
+    elif v.epoch != gpuEpoch():
+      # (the backend made again: its textures gone with it)
+      v.btex = Tex(0)
+      v.w = 0
+      v.h = 0
+      v.epoch = gpuEpoch()
+    let f = systemCall("media.texFrame", key).split('\t')
+    if f.len >= 4 and f[0] == "1":
+      let w = (try: parseInt(f[1]) except ValueError: 0)
+      let h = (try: parseInt(f[2]) except ValueError: 0)
+      let parts = f[3].split(',')
+      var uv: array[6, float32]
+      if parts.len == 6 and w > 0 and h > 0:
+        for i in 0 .. 5: uv[i] = float32(try: parseFloat(parts[i]) except ValueError: 0.0)
+        let buf = urHardwareBuffer("media.texBuffer", cint(15), cstring(key), cint(key.len))
+        if buf != nil:
+          if v.btex == Tex(0) or v.w != w or v.h != h:
+            if v.btex != Tex(0): be.freeTexture(v.btex)
+            v.btex = be.newTexture(w, h, tkTarget, nil)
+            v.w = w
+            v.h = h
+          if v.btex != Tex(0) and be.video(buf, v.btex, uv):
+            inc v.ver
+            gpuShowBackendTexture(keyOf(key), v.btex, w, h)
+    pollState(key, v)
+    vids[key] = v
+    if v.btex != Tex(0) and v.ver > 0:
+      drawGpuImage(keyOf(key), rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale), v.ver, smooth = true)
+    if v.playing or v.ver == 0 or path.len == 0: wakeIn(16)
+    v.error.len == 0
+  else:
+    discard (key, path, r, autoplay)
+    false
+
 proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
   ## (`drawVideoTexture`, and with no `path` `videoSurface`: the texture's Surface alone)
   when not androidApp:
     drawPlayed(key, path, r, autoplay)
   else:
     if not drawnWithGpu(): return false
+    if vulkanWay():
+      setReportFact("video", "Vulkan, the decoder's pictures read in place")
+      return drawVulkan(key, path, r, autoplay)
     if gpuApi() != gaGl:
       # (0.99.5: the system's video pictures reach the kit's textures through OpenGL ES's external
-      # textures; frames drawn by the Vulkan backend are drawn by OpenGL from the next one)
+      # textures; frames drawn by the Vulkan backend are drawn by OpenGL from the next one --
+      # 0.99.12: unless `useVulkanVideo` and the device can read the decoder's buffers)
+      glWhy = if not gpuVulkanVideo: " (Vulkan's way not asked for: useVulkanVideo)"
+              else: " (this device's Vulkan cannot read a decoder's pictures)"
       setGpuApis([gaGl])
       wakeIn(16)
       return false
+    setReportFact("video", "OpenGL ES" & glWhy)
     if not gpuFiltersReady(): return false
     let gl = gpuGl()
     if gl.uniform4f == nil: return false
@@ -203,8 +300,9 @@ proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
       oesEpoch = gpuEpoch()
     if oesProg == 0: return false
     var v = vids.getOrDefault(key)
-    if key notin vids or v.path != path:
-      if v.path.len > 0: discard systemCall("media.texClose", key)
+    if key notin vids or v.path != path or v.vulkan:
+      if v.vulkan: closeVideoTexture(key)
+      elif v.path.len > 0: discard systemCall("media.texClose", key)
       v = TexVideo(path: path)
       makeTextures(gl, v)
       if systemCall("media.texOpen", key & "\t" & path & "\t" & $v.oes & "\t" & (if autoplay: "1" else: "0")) != "1":
@@ -229,15 +327,7 @@ proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
         if w > 0 and h > 0 and copyPicture(gl, v, w, h, m):
           inc v.ver
           gpuShowTexture(keyOf(key), v.tex, w, h)
-    if path.len > 0 and (ui.now - v.polledAt >= 250 or ui.now < v.polledAt):
-      v.polledAt = ui.now
-      let s = systemCall("media.texState", key).split('\t')
-      if s.len >= 5:
-        v.playing = s[0] == "1"
-        v.pos = (try: parseInt(s[1]) except ValueError: v.pos)
-        v.dur = (try: parseInt(s[2]) except ValueError: v.dur)
-        v.ended = s[3] == "1"
-        v.error = s[4]
+    pollState(key, v)
     vids[key] = v
     if v.tex != 0:
       drawGpuImage(keyOf(key), rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale), v.ver,
@@ -304,7 +394,10 @@ proc closeVideoTexture*(key: string) =
   discard systemCall("media.texClose", key)
   let v = vids[key]
   vids.del key
-  if v.epoch == gpuEpoch() and drawnWithGpu() and gpuFiltersReady():
+  if v.vulkan:
+    # (0.99.12: the backend's texture, and the buffers it kept of the decoder's with it)
+    if v.btex != Tex(0) and v.epoch == gpuEpoch() and drawnWithGpu(): gpuBackend().freeTexture(v.btex)
+  elif v.epoch == gpuEpoch() and drawnWithGpu() and gpuFiltersReady():
     let gl = gpuGl()
     for t in [v.oes, v.tex]:
       if t != 0:

@@ -216,15 +216,22 @@ proc main() =
   args.add nimFlags
   args.add src
   discard run(quoteShellCommand(args), "compiling")
-  # (the app plays sounds with audioView or audioPlayer: they play on in the background)
+  # (the app plays sounds with audioView or audioPlayer: they play on in the background -- each
+  # proc's C name its own followed by "_": Nim 2.0's "audioView__..." and 2.4's "audioView_u12__..."
+  # alike, 0.99.12)
   var audio = false
   for f in walkFiles(work / "nimcache" / "*media.nim.c"):
     let c = readFile(f)
-    if "audioView__" in c or "audioPlayer__" in c: audio = true
+    if "audioView_" in c or "audioPlayer_" in c: audio = true
+  # (0.99.12: the app goes into the small window -- pictureInPicture, setAutoPip --: it plays on
+  # in the background, as iOS asks of an app with one)
+  for f in walkFiles(work / "nimcache" / "*apple_ios.nim.c"):
+    let c = readFile(f)
+    if "iosPipStart_" in c or "iosPipAuto_" in c: audio = true
   # (the app schedules a background check: its task in the Info.plist, else iOS stops the app)
   var bgcheck = false
   for f in walkFiles(work / "nimcache" / "*bgcheck.nim.c"):
-    if "submitTask__" in readFile(f): bgcheck = true
+    if "submitTask_" in readFile(f): bgcheck = true
   writeFile(outDir / "Info.plist",
             infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck))
   writeFile(outDir / "PkgInfo", "APPL????")

@@ -78,6 +78,14 @@ type
     enabledExtensionCount: uint32
     ppEnabledExtensionNames: ptr cstring
     pEnabledFeatures: pointer
+  VkYcbcrFeatures = object             # (0.99.12: VkPhysicalDeviceSamplerYcbcrConversionFeatures)
+    sType: int32
+    pNext: pointer
+    samplerYcbcrConversion: uint32
+  VkFeatures2 = object                 # (0.99.12: VkPhysicalDeviceFeatures2, the features not read)
+    sType: int32
+    pNext: pointer
+    features: array[55, uint32]
 
   VkMemoryType = object
     propertyFlags: VkFlags
@@ -351,6 +359,8 @@ type
     surfaceExts: seq[string]           ## (0.99.1: the windows' surfaces the instance has)
     graphics: bool                     ## (0.99.2: its queue draws too)
     swapchainOk: bool
+    api: uint32                        ## (0.99.12: the device's Vulkan version)
+    ahb: bool                          ## (0.99.12, Android: a video decoder's buffers read in place)
 
 var
   vk: VkState
@@ -457,11 +467,13 @@ proc open(): bool =
       vk.graphics = graphics
       vk.kind = kind
       vk.name = $cast[cstring](addr props[20])
+      vk.api = cast[ptr uint32](addr props[0])[]
       vk.maxGroups = cast[ptr uint32](addr props[296 + 220])[]   # (limits.maxComputeWorkGroupCount[0])
   if best < 0: return fail("no Vulkan device that computes")
   vk.phys = devs[best]
   vk.f.getPhysicalDeviceMemoryProperties(vk.phys, addr vk.mem)
   var devExts: seq[cstring]
+  var has: seq[string]
   block:
     var m = 0'u32
     if vk.f.enumerateDeviceExtensionProperties(vk.phys, nil, addr m, nil) == 0 and m > 0:
@@ -469,6 +481,7 @@ proc open(): bool =
       discard vk.f.enumerateDeviceExtensionProperties(vk.phys, nil, addr m, addr ps[0])
       for p in ps:
         let name = $cast[cstring](unsafeAddr p.extensionName[0])
+        has.add name
         if name == "VK_KHR_portability_subset":
           devExts.add "VK_KHR_portability_subset"   # (MoltenVK: asked for when there)
         elif name == "VK_KHR_swapchain" and "VK_KHR_surface" in vk.surfaceExts:
@@ -477,10 +490,36 @@ proc open(): bool =
   var prio = 1'f32
   var qinfo = VkDeviceQueueCreateInfo(sType: StDeviceQueueCreateInfo, queueFamilyIndex: vk.family,
                                       queueCount: 1, pQueuePriorities: addr prio)
-  var dinfo = VkDeviceCreateInfo(sType: StDeviceCreateInfo, queueCreateInfoCount: 1, pQueueCreateInfos: addr qinfo,
+  # (0.99.12, Android, asked for: a video decoder's buffers read in place -- their memory taken
+  # from the system's, their YUV turned to RGB by a sampler: two extensions and a feature, where
+  # the device has all of them and Vulkan 1.1)
+  var ycbcr = VkYcbcrFeatures(sType: 1000156004)             # (VkPhysicalDeviceSamplerYcbcrConversionFeatures)
+  when androidApp:
+    if (gpuVulkanVideo or getEnv("RETRO_VULKAN_VIDEO") == "1") and vk.api >= ((1'u32 shl 22) or (1'u32 shl 12)) and
+       "VK_ANDROID_external_memory_android_hardware_buffer" in has and "VK_EXT_queue_family_foreign" in has:
+      let features2 = cast[proc (d: VkHandle; f: ptr VkFeatures2) {.vkcall.}](
+        vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceFeatures2"))
+      if features2 != nil:
+        var f2 = VkFeatures2(sType: 1000059000, pNext: addr ycbcr)   # (VkPhysicalDeviceFeatures2)
+        features2(vk.phys, addr f2)
+        if ycbcr.samplerYcbcrConversion != 0:
+          devExts.add "VK_ANDROID_external_memory_android_hardware_buffer"
+          devExts.add "VK_EXT_queue_family_foreign"
+          ycbcr = VkYcbcrFeatures(sType: 1000156004, samplerYcbcrConversion: 1)
+          vk.ahb = true
+  var dinfo = VkDeviceCreateInfo(sType: StDeviceCreateInfo, pNext: (if vk.ahb: addr ycbcr else: nil),
+                                 queueCreateInfoCount: 1, pQueueCreateInfos: addr qinfo,
                                  enabledExtensionCount: uint32(devExts.len),
                                  ppEnabledExtensionNames: if devExts.len > 0: addr devExts[0] else: nil)
-  if vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil:
+  vk.dev = nil
+  if vk.ahb and (vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil):
+    # (a driver that lists them and refuses them: the device as before, videos through OpenGL)
+    vk.ahb = false
+    devExts.setLen(devExts.len - 2)
+    dinfo.pNext = nil
+    dinfo.enabledExtensionCount = uint32(devExts.len)
+    vk.dev = nil
+  if vk.dev == nil and (vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil):
     return fail("vkCreateDevice failed")
   template dev(field, name: untyped) =
     vk.f.field = cast[typeof(vk.f.field)](vk.f.getDeviceProc(vk.dev, name))

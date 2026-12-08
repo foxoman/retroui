@@ -198,8 +198,146 @@ when defined(ios) or defined(macosx):
         objcSend(void, unCenter(), "removeDeliveredNotificationsWithIdentifiers:", array(ids))
     except CatchableError: discard
 
+  when defined(macosx) and not defined(ios):
+    # ---- a bare program's buttons: a helper bundle of its own (0.99.12) ---------------------------
+    # (macOS's notification center takes only an app in a bundle: for a bare program the kit makes
+    # one -- "<its name>.app" in its folder under Application Support: a copy of the program, its
+    # Info.plist naming it retro.notify.<its name>, no Dock icon --, started with `open` as each
+    # notification with buttons goes to it (a file in its "requests" folder). The copy, seeing that
+    # bundle as its own as it starts, is the helper: it shows them, writes what is pressed in a file
+    # the program reads ("pressed"), brings the program up -- starts it when it is closed --, and
+    # ends when nothing came for 20 seconds; a press after that starts it again, as the system
+    # starts an app for one.)
+    import std/[os, osproc]
+    proc kill(pid, sig: cint): cint {.importc, header: "<signal.h>".}
+    proc CFRunLoopRunInMode(mode: pointer; secs: float; returnAfterSource: bool): int32 {.importc, cdecl.}
+    var kCFRunLoopDefaultMode {.importc.}: pointer
+
+    const HelperIdPrefix = "retro.notify."
+
+    proc helperName(): string = getAppFilename().splitFile.name
+    proc helperDir(): string =
+      getHomeDir() / "Library" / "Application Support" / ("retro-" & helperName()) / "Notify"
+    proc helperApp(): string = helperDir() / (helperName() & ".app")
+
+    proc helperPlist(name: string): string =
+      ## (the helper's Info.plist: its own id, the app's name shown, no Dock icon)
+      var id = name
+      for c in id.mitems:
+        if c notin {'a'..'z', 'A'..'Z', '0'..'9', '.', '-'}: c = '-'
+      let n = name.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"))
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" " &
+        "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n" &
+        "<key>CFBundleIdentifier</key><string>" & HelperIdPrefix & id & "</string>\n" &
+        "<key>CFBundleName</key><string>" & n & "</string>\n" &
+        "<key>CFBundleExecutable</key><string>" & n & "</string>\n" &
+        "<key>CFBundlePackageType</key><string>APPL</string>\n" &
+        "<key>CFBundleShortVersionString</key><string>1.0</string>\n" &
+        "<key>LSUIElement</key><true/>\n</dict></plist>\n"
+
+    proc helperReady(): bool =
+      ## (the helper bundle made -- again when the program changed: its copy the program as it is)
+      let app = helperApp()
+      let exe = app / "Contents" / "MacOS" / helperName()
+      let me = getAppFilename()
+      try:
+        if fileExists(exe) and getFileSize(exe) == getFileSize(me) and
+           getLastModificationTime(exe) >= getLastModificationTime(me):
+          return true
+        createDir(app / "Contents" / "MacOS")
+        removeFile(exe)
+        copyFileWithPermissions(me, exe)          # (a copy, not a link: signing it changes the file)
+        writeFile(app / "Contents" / "Info.plist", helperPlist(helperName()))
+        if fileExists("/usr/bin/codesign"):
+          discard execCmdEx("/usr/bin/codesign --force --sign - " & quoteShell(app))   # (ad hoc: as the linker signs)
+        true
+      except OSError, IOError: false
+
+    proc helperNotify*(title, body, tag: string; actions: openArray[string]): bool =
+      ## A bare program's notification with buttons, through its helper; false when there is none.
+      if not helperReady(): return false
+      let dir = helperDir() / "requests"
+      try:
+        createDir(dir)
+        writeFile(helperDir() / "app", $getCurrentProcessId() & "\n" & getAppFilename())
+        let f = dir / $(epochTime() * 1e6).int64 & ".req"
+        writeFile(f & ".part", tag & "\x1E" & title & "\x1E" & body & "\x1E" & actions.join("\x1F"))
+        moveFile(f & ".part", f)
+        execCmdEx("/usr/bin/open -g " & quoteShell(helperApp())).exitCode == 0
+      except OSError, IOError: false
+
+    var helperLooked = 0.0
+
+    proc helperPressed(): seq[tuple[tag, action: string]] =
+      ## (what the helper wrote as pressed, taken -- looked at four times a second)
+      let now = epochTime()
+      if now - helperLooked < 0.25 and now >= helperLooked: return
+      helperLooked = now
+      let f = helperDir() / "pressed"
+      if not fileExists(f): return
+      try:
+        let s = readFile(f)
+        removeFile(f)
+        for line in s.splitLines:
+          let p = line.split('\x1F')
+          if p.len == 2: result.add (p[0], p[1])
+      except OSError, IOError: discard
+
+    proc runHelper() =
+      ## (the program as its own helper: notifications shown, presses written, the program brought up)
+      let dir = helperDir()
+      autoreleasePool:
+        let app = objcSend(ObjcId, objcClass("NSApplication"), "sharedApplication")
+        discard objcSend(bool, app, "setActivationPolicy:", 1)     # (accessory: no Dock icon)
+        objcSend(void, app, "finishLaunching")
+      unSetUp()
+      unAsk()
+      var idle = 0.0
+      while idle < 20:
+        autoreleasePool:
+          discard CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, false)
+          for kind, f in walkDir(dir / "requests"):
+            if kind != pcFile or not f.endsWith(".req"): continue
+            let p = (try: readFile(f) except IOError: "").split('\x1E')
+            try: removeFile(f) except OSError: discard
+            if p.len == 4:
+              discard unNotify(p[1], p[2], p[0], 0, (if p[3].len > 0: p[3].split('\x1F') else: @[]))
+              idle = 0
+          var got: seq[tuple[tag, action: string]]
+          withLock pressLock: swap(got, pressed)
+          if got.len > 0:
+            idle = 0
+            try:
+              var f = open(dir / "pressed", fmAppend)
+              for (tag, action) in got: f.writeLine(tag & "\x1F" & action)
+              f.close()
+            except IOError: discard
+            # (the program brought up -- started when it is closed)
+            let a = (try: readFile(dir / "app") except IOError: "").splitLines
+            if a.len >= 2:
+              let pid = try: parseInt(a[0]) except ValueError: 0
+              if pid > 0 and kill(cint(pid), 0) == 0:
+                let r = objcSend(ObjcId, objcClass("NSRunningApplication"), "runningApplicationWithProcessIdentifier:",
+                                 cint(pid))
+                if r != nil: discard objcSend(bool, r, "activateWithOptions:", culong(2))
+              elif fileExists(a[1]):
+                try: discard startProcess(a[1], workingDir = a[1].parentDir, options = {})
+                except OSError: discard
+        idle += 0.25
+
   proc unPressed*(): seq[tuple[tag, action: string]] =
-    ## The buttons pressed since it was last asked.
+    ## The buttons pressed since it was last asked (0.99.12, a bare program on macOS: through its
+    ## helper too).
     withLock pressLock: swap(result, pressed)
+    when defined(macosx) and not defined(ios): result.add helperPressed()
 
   unSetUp()     # (at the start: a press that opened the app is heard)
+  when defined(macosx) and not defined(ios):
+    # (0.99.12: started as a bare program's helper -- its bundle the helper's --: that, not the app)
+    if unUsable():
+      var me = ""
+      autoreleasePool:
+        me = toNim(objcSend(ObjcId, objcSend(ObjcId, objcClass("NSBundle"), "mainBundle"), "bundleIdentifier"))
+      if me.startsWith(HelperIdPrefix):
+        runHelper()
+        quit(0)

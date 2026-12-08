@@ -52,6 +52,8 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN", "setVulkanCompute", "numbers are first worked out on the GPU"),
   ("RETRO_VULKAN_STAGED", "setVulkanStaged", "numbers are first worked out on the GPU"),
   ("RETRO_VULKAN_MAILBOX", "setVulkanMailbox", "the GPU starts"),
+  ("RETRO_VULKAN_DIRECT", "setVulkanDirect", "the window's swapchain is made"),
+  ("RETRO_VULKAN_VIDEO", "useVulkanVideo", "the GPU starts"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
   ("RETRO_ANGLE", "setAngle", "the GPU starts"),
@@ -127,6 +129,9 @@ proc setVulkanStaged*(on = true) = onOff("RETRO_VULKAN_STAGED", on, "")
   ## Vulkan's numbers sent through a staging buffer on any device.
 proc setVulkanMailbox*(on = true) = onOff("RETRO_VULKAN_MAILBOX", on, "")
   ## Vulkan's swapchains show the newest frame at the next refresh, none waited for.
+proc setVulkanDirect*(on: bool) = onOff("RETRO_VULKAN_DIRECT", on, "0", "")
+  ## (0.99.12) Vulkan draws a window's frame straight into its images (on: the default); off,
+  ## into an image of its own put on the window.
 proc setD3dDebug*(on = true) = onOff("RETRO_D3D_DEBUG", on, "")
   ## Direct3D 12 and 11 with their debug layer (Windows' Graphics Tools), its words on stderr.
 proc setD3dWarp*(on = true) = onOff("RETRO_D3D_WARP", on, "")
