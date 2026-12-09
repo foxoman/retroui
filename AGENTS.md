@@ -1219,7 +1219,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   the drawing, a resize, a screen reader -- goes into `tests/android/devicecheck.nim`, run in
   the emulator by the systems workflow. What an app asks of Java at rest -- its cache folder, a
   sound asked in a frame, the polls' garbage in Java (ART's `art.gc.bytes-allocated`), `notifyAt`
-  with its process killed -- is `tests/android/javacheck.nim` (0.99.16), run there too.
+  with its process killed -- is `tests/android/javacheck.nim` (0.99.16), run there too, and on
+  real phones and tablets as a Game Loop test in Firebase Test Lab (`devices.yml`, 0.99.17).
 - **Speed is measured, before and after** (`retroui/frameprof`,
   `python3 tools/bench.py --profile`, `RETRO_TRACE`): a change made for
   speed says what it saved in the scenes' numbers, and a new stage of a
@@ -1645,9 +1646,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Five examples at rest allocate nothing** (0.99.16): `tools/restallocs.sh` (in CI) builds hello,
-  notepad, sevenguis, bmi and skinned with `-d:nimAllocStats` and fails when 120 frames at rest
-  (`RETRO_SCRIPT`'s `frames:120`, which says its count) made one. A string a frame drawn from
+- **Eight examples at rest allocate nothing** (0.99.16, 0.99.17): `tools/restallocs.sh` (in CI)
+  builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger and charts with
+  `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
+  its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
+  clicking CONTROL opens. A number or a date written each frame goes in place (`addNumber`,
+  `addDate`, `grid`'s `into`); text cut to fit each frame is `ellipsizeKept`; a name for a screen
+  reader is `accessName`'s, made only while one is on. A string a frame drawn from
   the app's state is kept until the state changes (`(n: int, text: string)` beside it); a label of
   several lines, a chart's axis, a material label's capitals, `drawFacts`' facts are kept by the
   kit in an `Lru` keyed by the text's hash (the text kept beside, compared) -- and by the text's
@@ -1665,7 +1670,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **The kit's calls into the system are spans** (0.99.15): every Java call (`javaRaw`) and glue
   call is "system: NAME" in the frame report; one that ends between frames is the next frame's,
   before it (`at` below 0). A new call that waits for another thread goes through `offFrame`
-  with a name. 0.99.16: every `systemCall` too (`systemCallSpan`, set by frameprof).
+  with a name. 0.99.16: every `systemCall` too (`systemCallSpan`, set by frameprof). 0.99.17: a
+  call that only hands work over (`haptic`) or that answers from its last answer (`powerSavingNow`)
+  goes off the frame on Android; the speed log counts a call inside another once, under it.
 - **Android: Java asked only when it has something** (0.99.16): a poll an app may ask every frame
   (`notificationActions`, `sharedIn`, `takeLink`, `storeEvent`, `onGlue`, a media session's keys)
   asks through `askJava(asked)` -- Java when its count of things kept for the app moved
@@ -1948,7 +1955,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **The kit's controls cover no one's presses** (0.99.4): across the tests a debug build says no
   cover from the kit's own files (`pressWarnings`): a part is a part (asked before, or `whole`
   after it), a container's own over its content is said again (`hitOnTop`), a meant cover is in
-  `covering`.
+  `covering`. 0.99.17: the line says both places (x,y wxh) -- a scroll bar over a window's size
+  grip shared one; two parts in one place are one too many.
 - **Credits:** the About boxes credit only Sultan Al Isaiee
   (`RetroCredit`). Commits are authored by him; an AI that helped is
   named in a `Co-Authored-By:` line, and that is all: no link to the

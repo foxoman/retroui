@@ -1,5 +1,145 @@
 # Changes
 
+## 0.99.17
+
+From Dial 2.13 and Ramsa TV 2.9.0 on Maleoon tablets (Android 12, Vulkan 1.3, 120 and 144 Hz),
+Now Playing on the desktop and the list left after 0.99.16: a report that says where the time went
+and why pictures failed, Vulkan's pipelines kept on Android, fewer calls into Java, and three more
+examples at rest with nothing made. Each change has a check that failed before it
+(`tests/test_v09917.nim`, `tests/test_noalloc.nim`, `tests/test_apk.nim`,
+`tests/test_gpubackends.nim`, `tools/restallocs.sh`); numbers are before -> after.
+
+**Ramsa TV 2.9.0**
+
+- **Vulkan's pipelines on Android**: the first frame took 333 ms, 161 of them "Vulkan's pipelines
+  made (none cached)", on every start. The folder for the pipelines (`gpuCacheFolder`) was set
+  after the window was made -- where the window brings the GPU up with it, as an APK's can, Vulkan
+  started with no folder: nothing read, nothing kept. It is set before the window now. The report
+  says where the cache is and what came of it: "Vulkan's pipeline cache: PATH, 212 KB read" (or
+  "nothing there to read", or "none: no folder for it"), and "Vulkan's pipeline cache written:
+  PATH, 212 KB" (or why not).
+- **Where in a container's own code the time went**: "in the page: panel tv:home 43.4" with every
+  memo in it under 2 ms said nothing of which part. A late frame's slowest container now says its
+  longest stretch of the app's own code and between which of its parts: "in the page: panel
+  tv:home 43.4 (its longest stretch of the app's own code 38.2, after memo tv:row3, before memo
+  tv:row4)". The stretches are measured only while the profiler is on. Sampling the app's stack
+  while a frame is late was not done: a release build has no stack trace, and its procs' names are
+  not in an APK's library (`profiled("name"): ...` names a part of the app's own; its span shows in
+  the slow frame's line).
+- **Why the pictures failed, counted**: the report's line `pictures that failed: 34 -- "HTTP
+  404": 30, "timed out": 4`, written by the kit; `picturesFailedText()` gives it.
+- **A picture's arrival outside a memo**: said, not changed. Outside a `memo` the kit keeps no
+  drawing of the page, so drawing a picture that came means running the page's code. A row in a
+  `memo` draws its picture into its place without its code running (0.99.16).
+- **What Ramsa TV still does itself** -- the kit has: its playlist put in order on a worker with
+  its own pass after it (`indexListAsync(names, groups, texts, pass)`: groups as shelves, `findIn`
+  for lookups, the pass's result taken with the index in one move); its report's own lines
+  (`speedLogNote` for plays and events, `frameReportNotes` for the frame report's); memory over
+  time (the speed log samples it every 5 seconds and says how it grew).
+
+**Dial 2.13**
+
+- **`cancelNotifyAt` on Android asks Java only for a tag it set**: the tags set are kept on the
+  Nim side too (a file beside the store, written at a frame's end), so a tag never set, or taken
+  away already, costs nothing -- 48 calls into Java a minute before. An app updated from 0.99.16
+  asks Java's own tags once (RetroAlarm's "tags"). `notifyAtTagsKept()`.
+- **The speed log counts a call once**: a call into the system inside another on its thread (a
+  notification's Java methods, `cancel` inside `cancelNotifyAt`) was counted twice and listed
+  line by line; it is counted under its outer call now, and shown ("inside them: ...") only when
+  it took 2 ms or more.
+- **"present" said in parts**: the GPU's frame begun, the pictures owed sent and the tiles
+  compared are spans of their own, and a slow frame's line says what of "present" is in none of
+  them ("present in none of its parts 5.5").
+- **"The rest" of the memory named**: its own bytes by the mappings' names ("the rest, its own by
+  name: (no name: anonymous memory) 18.2 MB, ..."), and the kit's GPU textures counted by part
+  (`drawingTextures`: atlases, pictures' tiles, blurs kept, blurs' spares, the frame kept) -- of
+  Dial's 68 textures, the blurs' spares are at most 64 (`FxSpareMost`).
+- **After a rest, the blurs the last frame used are kept**: the deep trim let go of every spare
+  texture, so the first frame after made them again; the ones used in the frame before stay.
+- **A stutter is two gaps, or one past two refreshes**: one gap of 16.7 ms in 59 frames at 120 Hz
+  was called a stutter.
+- **`powerSavingNow` and `haptic` off the frame on Android**: each was a call into Java in the
+  frame (5 and 13 in Dial's log); `powerSavingNow` (the kit asks it every few seconds) gives Java's
+  last answer and asks again on the kit's thread, `haptic` hands its buzz there.
+- **`warmText` makes what a page's first frame needs**: a glyph is made for its quarter of a
+  pixel, and a line warmed at the left edge had only those of its own phase (Dial's World page
+  still made 26); it makes all four now, 8 ms at a time while nothing moves (3 before) -- the
+  other three sent to the GPU's atlas only where it has room, so the lines' own are never pushed
+  out. A page's
+  first frame says what it still made: "its first frame: glyphs not made ahead 59 (size 1.4: 25,
+  bold 1.6: 5, ...)" -- what to pass to `warmText`. The glyphs it makes are the CPU's and the
+  GPU's both (the CPU path draws from them, `test_v09917`).
+
+**Now Playing**
+
+- **`retroapk --media-sessions`** adds INTERNET (a session's picture at an address) and the
+  launchers' apps to `<queries>` (`sessionAppIcon`, `openSessionApp`) -- not QUERY_ALL_PACKAGES,
+  which Play asks a reason for.
+- **`pictureFromBytes(data, maxW, maxH)`** (retroui/imaging): a file's bytes -- PNG, JPEG (decoded
+  small when it is bigger than asked), GIF's first frame, BMP, WebP -- as a picture no larger than
+  asked; nil for bytes that are none. `sessionArt`'s doc named `decodeImage`, which was not public.
+
+**Frames at rest make nothing** (built with `-d:nimAllocStats`)
+
+- **invoice, ledger and charts** examples: 133, 538 and 243 allocations a frame -> none
+  (`tools/restallocs.sh`, in CI with the five of 0.99.16). In the kit: `numberEdit` made its
+  number text and copied its state twice each frame, and read its text with two new strings while
+  it had the focus (`parseNumber`); `combo` copied every item to measure it and the chosen one to
+  draw it; `grid`'s column titles were copied (`tr`); a chart copied its options to set its title,
+  its labels, its legend's entries and a pie's slices' ends and shares; `reportView` copied its
+  title to compare it; a closed `msgBox` wrapped and measured its message; a `tree`'s nodes' paths
+  were made anew, and a closure a row. The examples write their cells and status lines in place
+  (`addNumber`, `addDate`, `grid`'s `into`) and make their document again only when its data
+  changed.
+- **Phone controls cut to fit**: alert and sheet titles, segmented and tab labels, cards, rows,
+  bars and buttons copied their text each frame through `ellipsize` (a text that fits was copied
+  too); `ellipsizeKept` now.
+- **`accessName` is a template**: its name is made only while a screen reader is on -- "Line " &
+  $i for each row each frame was the app's allocations at rest.
+- **RETRO_SCRIPT's `frames:N`** counts as the user has them: the tree for screen readers is not
+  made unless one is on (the driver made it for itself each frame). `tools/restallocs.sh`
+  takes NAME@CONTROL -- a page that clicking CONTROL opens.
+- **grow and podcast, page by page**: grow's plan page 61 allocations a frame -> 11, its result
+  page 57 -> 25 (its 3D bars turn all the time: not at rest), podcast's sections 14 -> 9. The
+  kit's part is gone -- a progress bar's digits (`drawTabular`), a bar button's key, a progress
+  ring's percentage, a KPI tile's change and trend line, a 3D view's meshes copied --; what is left
+  is the examples' own words made each frame ("In " & $years, a money value, a count on a
+  button), which they keep as written: they show the plain way.
+- `addNumber(s, v, decimals, thousands)` and `addDate(s, d)` (retroui/business): `formatNumber`'s
+  and `$`'s text added to a string, nothing made on the way.
+
+**The kit's list**
+
+- `tools/warncheck.sh`: an unused import on Android (uirelays' services) and on the web
+  (offframe), and one in `test_v09915` -- none now.
+- **The Java check on real phones and tablets**: as a Game Loop test in Firebase Test Lab
+  (`devices.yml`, after the device check), its lines brought back; the notification with the app
+  closed is said as INFO there (no script kills it).
+- **The system font's text on Android** reuses one Bitmap, its Canvas and an int[] (grown as a run
+  needs) and reads only the run's pixels -- a new Bitmap, Canvas and int[] for each run drawn were
+  Java's garbage each frame such text was drawn.
+- **A control that covers another's presses** (`pressWarnings`, a debug build): the gallery's
+  Windows page said one -- an MDI window's scroll bar ran over its size grip, its lower arrow and
+  the grip one place. The bar ends above the grip now, as Windows has it; a scroll bar with no
+  thumb asks for no thumb's place. The warning says both places now ("(406,367 17x17) covers 1
+  ... (406,367 17x17)"): a kit's control asked from the app's code said only the app's line. The
+  Appearance dialog said nothing here, in a debug build.
+- **A 3D view does not copy its meshes**: posing a mesh and drawing it copied it each frame, its
+  points and all (grow's result page, its bars turning).
+- A KPI tile's change, a trend line and a progress ring write their text and points in place.
+
+**Run on Android 12** (its emulator, x86_64, software only -- SwiftShader's Vulkan 1.3), a check app
+started twice: Vulkan's pipeline cache at `/data/user/0/APP/cache/gpu/vulkan-...-0.99.17.pipelines`,
+written by the first run and read by the second (the report's two lines); `cancelNotifyAt` of a tag
+never set 17 ms on the second start (reading the tags' file once), 0.3 ms for a tag set -- the first
+start's first call 511 ms in the software emulator (the kit's thread for system calls made); the
+tags kept; `pictureFromBytes`; `haptic` 0.15-0.27 ms and `powerSavingNow` 0.01-0.1 ms in a frame; six
+runs of Thai (drawn by the system's font) a frame made no Java garbage that could be told from the
+frames without them. **Under Wine** (Direct3D 12 and 11): `test_v09916` five times on D3D12 -- its
+rate check's failure seen once did not come again --, `test_v09917` and `test_golden` on both.
+**Not run on a device**: the tablets' numbers (the 333 ms first frame, the glyphs a page made).
+**Not done**: more of the kit under Nimony (Nim 3).
+
 ## 0.99.16
 
 From Ramsa TV 2.8.3 on a tablet, Dial 2.5-2.12's speed logs on a Maleoon tablet (Android 12,

@@ -45,6 +45,7 @@ when not (defined(wasm) or androidApp):
   import std/streams
 import uirelays/services
 import native, notify
+when androidApp: import offframe
 
 export notify.notify, notify.notifyAvailable, notify.clearNotification, notify.setBadge,
        notify.notificationActions,
@@ -555,7 +556,12 @@ proc haptic*(kind = hTap): bool {.discardable.} =
       of hWarning: 3
       of hError: 4
       of hSelection: 5
-    javaStatic("org.retro.RetroSystem", "haptic", jactivity(), k) == "1"
+    # (0.99.17: on the kit's thread for system calls, as `vibrate` -- a call into Java in the frame
+    # of the tap, 13 in Dial's log; true: asked)
+    offFrame(proc () {.gcsafe.} =
+      {.cast(gcsafe).}: discard javaStatic("org.retro.RetroSystem", "haptic", jactivity(), k),
+      "system: haptic")
+    true
   elif defined(ios):
     try:
       autoreleasePool:

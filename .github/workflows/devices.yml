@@ -10,7 +10,8 @@ name: Real devices
 #             and the variable FIREBASE_PROJECT; without them it says so
 #             and stops.
 #   devicecheck  the device check (tests/android/devicecheck.nim, arm64) as a
-#             Game Loop test in Firebase Test Lab (0.99.4): a phone, a tablet
+#             Game Loop test in Firebase Test Lab (0.99.4), then the Java check
+#             (tests/android/javacheck.nim, 0.99.17) the same way: a phone, a tablet
 #             and a TV box -- where the catalog has one -- each drawn with
 #             OpenGL ES (scenario 1) and with Vulkan (scenario 2); its PASS,
 #             FAIL and INFO lines brought back from Test Lab's bucket into the
@@ -156,13 +157,40 @@ jobs:
           mkdir -p device
           gsutil -m cp -r "gs://$bucket/$dir" device/ || true
           python3 tools/ftlresults.py device "$status"
+      - name: The Java check on them (0.99.17, a Game Loop test)
+        if: always() && env.HAS_KEY == 'true'
+        env:
+          DEVICES: ${{ steps.pick.outputs.devices }}
+          BUCKET: ${{ vars.FTL_BUCKET }}
+        run: |
+          build/retroapk tests/android/javacheck.nim --abi:arm64-v8a --game-loop \
+            --id:org.retro.javacheck --name:Javacheck --nim:--path:src -o:build/javacheck.apk
+          args=""
+          IFS=';'
+          for d in $DEVICES; do args="$args --device $d"; done
+          unset IFS
+          dir="javacheck-${{ github.run_id }}-${{ github.run_attempt }}"
+          set +e
+          # shellcheck disable=SC2086
+          gcloud firebase test android run --type game-loop --app build/javacheck.apk \
+            --scenario-numbers 1 --timeout 10m $args --results-dir "$dir" \
+            ${BUCKET:+--results-bucket "$BUCKET"} 2>&1 | tee ftl-java.log
+          status=${PIPESTATUS[0]}
+          set -e
+          bucket=$(grep -o 'storage/browser/[^/]*' ftl-java.log | head -1 | sed 's|storage/browser/||')
+          [ -n "$bucket" ] || bucket="$BUCKET"
+          mkdir -p java
+          gsutil -m cp -r "gs://$bucket/$dir" java/ || true
+          python3 tools/ftlresults.py java "$status" javacheck
       - uses: actions/upload-artifact@v6
         if: always() && env.HAS_KEY == 'true'
         with:
           name: devices-devicecheck
           path: |
             device
+            java
             ftl.log
+            ftl-java.log
           if-no-files-found: ignore
 
   raspberry-pi:

@@ -707,8 +707,11 @@ proc endMdiWindow*() =
     scrollWheel(sid, off, hi, f.client, 3 * ItemH)
     scrollPan(sid, off, hi, f.client)
     scrollTick(sid, off, hi)
+    # (0.99.17: above the size grip, as Windows has it -- over it, its lower arrow and the grip
+    # were one place: the gallery's Windows page said a control covered another)
+    let gripH = if f.grip: (if f.gripSize > 0: f.gripSize else: SbW) else: 0
     scrollBarFor(f.id + 7, sid, rect(f.client.x + f.client.w - SbW, f.client.y, SbW,
-                                     f.client.h), true, off,
+                                     max(0, f.client.h - gripH)), true, off,
                  hi, max(ItemH, f.client.h - 2 * ItemH), ItemH)
   off = clamp(off, 0, max(0, used - f.client.h))
   if used != cs.aux or off != cs.scrollY:

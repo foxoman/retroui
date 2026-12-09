@@ -98,9 +98,86 @@ proc save() =
 proc flushHook() {.nimcall.} =
   if dirty: writeNow()
 
+# (0.99.17, Android: the tags this app set and has not taken away, kept on the Nim side too -- a
+# tag never set is taken away with no call into Java: Dial cancelled 48 a minute, each a call.
+# One that came is still among them: its notification on the screen goes with its cancel. Kept in
+# a file beside the store; with none yet -- an app updated from before -- Java's own are asked
+# once, and meanwhile every cancel goes to Java as before)
+var
+  droidTags: seq[string]
+  droidRead = false
+  droidKnown = false               # (the file was there, or Java's tags came)
+  droidDirty = false
+  droidSeed: seq[string]           # guarded by setLock: Java's tags, as they came
+  droidSeeded = false              # guarded by setLock
+
+proc droidPath(): string = dataDir(getAppFilename().splitFile.name) / "notify-at-tags.txt"
+
+proc droidLoad() =
+  if not droidRead:
+    droidRead = true
+    try:
+      for t in readFile(droidPath()).splitLines:
+        if t.len > 0: droidTags.add t
+      droidKnown = true
+    except IOError, OSError:
+      when defined(android):
+        offOrNow("system: notifyAt's tags", proc () {.gcsafe.} =
+          {.cast(gcsafe).}:
+            let had = glueCall("org.retro.RetroAlarm", "tags")
+            withLock setLock:
+              for t in had.split('\n'):
+                if t.len > 0: droidSeed.add t
+              droidSeeded = true)
+      else: droidKnown = true
+  if not droidKnown:
+    withLock setLock:
+      if droidSeeded:
+        for t in droidSeed:
+          if t notin droidTags: droidTags.add t
+        droidKnown = true
+        droidDirty = true
+
+proc droidFlush() {.nimcall.} =
+  if not droidDirty: return
+  droidDirty = false
+  let s = droidTags.join("\n") & "\n"
+  let path = droidPath()
+  offOrNow("system: notifyAt's file", proc () {.gcsafe.} =
+    try:
+      createDir(path.parentDir)
+      writeFile(path, s)
+    except IOError, OSError: discard)
+
+proc droidSet(tag: string) =
+  droidLoad()
+  if tag notin droidTags:
+    droidTags.add tag
+    droidDirty = true
+    if not appRunning(): droidFlush()
+
+proc droidCancel(tag: string): bool =
+  ## (false: never set -- nothing to take away, Java not asked)
+  droidLoad()
+  let i = droidTags.find(tag)
+  if i < 0: return not droidKnown
+  droidTags.delete(i)
+  droidDirty = true
+  if not appRunning(): droidFlush()
+  true
+
+proc notifyAtTagsKept*(): tuple[known: bool; tags: seq[string]] =
+  ## (0.99.17) Android's tags as the Nim side keeps them -- those set and not taken away, ones
+  ## that came among them --, and whether that is all of them (false until Java's own came, in an
+  ## app updated from 0.99.16). Elsewhere nothing is kept so (the system's own schedule is asked):
+  ## empty.
+  droidLoad()
+  (droidKnown, droidTags)
+
 proc endHook() {.nimcall.} =
   ## (the app ends: what is left written, the schedule's calls done)
   if dirty: writeNow()
+  droidFlush()
   discard offFrameWait(5000)
 
 proc load() =
@@ -283,6 +360,7 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
   ## one; off the frame, no frame waits for them.
   ## (On Android true then means asked: the kit's receiver missing from the APK shows in the log.)
   when defined(android):
+    droidSet(tag)
     let ms = $(at.toUnix * 1000 + at.nanosecond div 1_000_000)
     let days = $daysMask(repeatDays)
     offOrNow("system: notifyAt", proc () {.gcsafe.} =
@@ -316,8 +394,10 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
 
 proc cancelNotifyAt*(tag: string) =
   ## The notification set at `tag` taken away -- not to come, and gone from the screen if it
-  ## came. 0.99.14: off the frame, as `notifyAt`.
+  ## came. 0.99.14: off the frame, as `notifyAt`. 0.99.17: a tag never set (or taken away
+  ## already) costs nothing, on Android too -- no call into the system.
   when defined(android):
+    if not droidCancel(tag): return
     offOrNow("system: cancelNotifyAt", proc () {.gcsafe.} =
       {.cast(gcsafe).}: discard glueCall("org.retro.RetroAlarm", "cancel", tag))
   else:
@@ -358,4 +438,6 @@ when not defined(android):
   # passed while the app was closed)
   beginFrameHooks.add dueHook
   endFrameHooks.add flushHook          # (0.99.14: the frame's changes written once)
+when defined(android):
+  endFrameHooks.add droidFlush         # (0.99.17: the tags kept, written once at the frame's end)
 stopAppHooks.add endHook               # (... and what is left as the app ends)

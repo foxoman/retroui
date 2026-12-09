@@ -17,6 +17,11 @@
 ##   retroapk tests/android/javacheck.nim --debuggable --abi:x86_64 -o:build/javacheck.apk
 ##   sh tests/android/javacheck.sh
 ##
+## (0.99.17) On real phones and tablets: a Game Loop test in Firebase Test Lab
+## (`.github/workflows/devices.yml`, built with `retroapk --game-loop`): the same checks, its lines
+## written to the file Test Lab gave it (RETRO_TEST_LOOP_FD), and it ends by itself -- no script
+## kills it, so the notification with the app closed is said as INFO, not looked for.
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, times, monotimes, strutils, math]
@@ -27,6 +32,7 @@ import retroui/uirelays/services
 var
   outDir = dataDir("javacheck")
   lines: seq[string]
+let loop = getEnv("RETRO_TEST_LOOP").len > 0   # (a Game Loop test: no script kills it or looks)
 
 proc say(kind, s: string) =
   lines.add kind & " " & s
@@ -63,6 +69,7 @@ proc main() =
   var frames = 0
   var bytes0, quiet = 0'i64
   var quietFrames = 0
+  var stop = false
   while beginFrame():
     inc frames
     label "Java check: step " & $step
@@ -124,12 +131,25 @@ proc main() =
       let ok = notifyAt(getTime() + initDuration(seconds = 90), "Javacheck alarm",
                         "set with the app open, shown with it closed", "javacheck")
       check ok, "notifyAt set, 90 seconds on (the script kills the app and looks for it)"
+      if loop: say "INFO", "the notification with the app closed: not looked for (a Game Loop: no script)"
       say "INFO", "done"
       step = 5
+      if loop:
+        # (the lines into the file Test Lab gave, which it keeps with the run; then the app ends)
+        let fd = getEnv("RETRO_TEST_LOOP_FD")
+        if fd.len > 0:
+          try:
+            var f: File
+            if open(f, FileHandle(parseInt(fd)), fmWrite):
+              f.write(lines.join("\n") & "\n")
+              f.close()
+          except CatchableError: echo "javacheck: the Game Loop's results not written"
+        stop = true
     else: discard
     ui.redraw = true
     wakeIn(0)
     endFrame()
+    if stop: break
   closeApp()
 
 main()

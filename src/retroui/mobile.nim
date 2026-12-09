@@ -303,8 +303,8 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   # (0.99.16: a title that fits, untranslated, drawn as it is -- it was copied twice a frame)
   if largeTitleShown(title): discard
   elif translating() or textWidth(title, st) > max(dp(24), room):
-    let t = ellipsize(tr(title), max(dp(24), room), st)
-    barTitle(t)
+    let t = ellipsizeKept(tr(title), max(dp(24), room), st)
+    barTitle(t[])
   else: barTitle(title)
   if back.len > 0 and enabled and result == npNone and canInput() and not ui.keyUsed and
      ui.popup == 0 and hotkeyPressed("Alt+Left"):
@@ -1107,10 +1107,10 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
   let room = face.x + face.w - Pad - tx
   if two:
     let y0 = face.y + (face.h - 2 * FontH - dp(2)) div 2
-    text(tx, y0, ellipsize(title, room), th.text, true)
-    text(tx, y0 + FontH + dp(2), ellipsize(detail, room), secondaryText())
+    text(tx, y0, ellipsizeKept(title, room)[], th.text, true)
+    text(tx, y0 + FontH + dp(2), ellipsizeKept(detail, room)[], secondaryText())
   else:
-    text(tx, face.y + (face.h - FontH) div 2, ellipsize(title, room), th.text)
+    text(tx, face.y + (face.h - FontH) div 2, ellipsizeKept(title, room)[], th.text)
   hline(tx, r.y + r.h - 1, r.x + r.w - tx, mixColor(th.window, th.text, 0.14))
   popClip()
   if hit.focused and st.caret == 0 and st.aux == 0: focusDots(inset(r, 2))
@@ -1315,8 +1315,8 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     roundRect(rect(r.x + r.w div 2 - dp(18), r.y + dp(7), dp(36), dp(5)), float(dp(5)) / 2,
               mixColor(th.window, th.text, 0.3))
   if titleH > 0:
-    let t = ellipsize(tr(title), r.w - 2 * CardPad, style(bold = true))
-    text(r.x + (r.w - textWidth(t, true)) div 2, r.y + handleH + dp(6), t, th.text, true)
+    let t = ellipsizeKept(tr(title), r.w - 2 * CardPad, style(bold = true))
+    text(r.x + (r.w - textWidth(t[], true)) div 2, r.y + handleH + dp(6), t[], th.text, true)
   if accessOn: accessBegin(arDialog, title, r, id, {asModal})
   state(id) = st
   sheets.add (id, was, r)
@@ -1410,13 +1410,13 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   if title.len > 0:
     # (Gloss: iOS 6's small title, not bold)
     let st = if gloss: style(size = if fingers(): 0.93 else: 1.0) else: style(bold = true)
-    let t = ellipsize(tr(title), titleR.w, st)
-    let tx = titleR.x + (titleR.w - textWidth(t, st)) div 2
-    if gloss: text(tx, titleR.y - 1, t, withAlpha(black, 110), st)
-    text(tx, titleR.y + (if cards: dp(4) else: 0), t, titleInk, st)
+    let t = ellipsizeKept(tr(title), titleR.w, st)
+    let tx = titleR.x + (titleR.w - textWidth(t[], st)) div 2
+    if gloss: text(tx, titleR.y - 1, t[], withAlpha(black, 110), st)
+    text(tx, titleR.y + (if cards: dp(4) else: 0), t[], titleInk, st)
   if message.len > 0:
-    let t = ellipsize(tr(message), messageR.w)
-    text(messageR.x + (messageR.w - textWidth(t)) div 2, messageR.y, t, titleInk)
+    let t = ellipsizeKept(tr(message), messageR.w)
+    text(messageR.x + (messageR.w - textWidth(t[])) div 2, messageR.y, t[], titleInk)
   var focusedAt = -1
   for i in 0 .. (if pop: actions.len - 1 else: actions.len):
     let isCancel = i == actions.len
@@ -1771,12 +1771,12 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
     x += gw + dp(12)
   var endX = r.x + r.w - dp(14)
   if detail.len > 0:
-    let dt = ellipsize(detail, max(dp(30), (endX - x) div 3))
-    text(endX - textWidth(dt), r.y + (h - FontH) div 2, dt, sub)
-    endX -= textWidth(dt) + dp(8)
+    let dt = ellipsizeKept(detail, max(dp(30), (endX - x) div 3))
+    text(endX - textWidth(dt[]), r.y + (h - FontH) div 2, dt[], sub)
+    endX -= textWidth(dt[]) + dp(8)
   let bold = gloss
-  if gloss: text(x, r.y + (h - FontH) div 2 - 1, ellipsize(tr(title), endX - x, style(bold = bold)), withAlpha(black, 140), bold)
-  text(x, r.y + (h - FontH) div 2, ellipsize(tr(title), endX - x, style(bold = bold)), ink, bold)
+  if gloss: text(x, r.y + (h - FontH) div 2 - 1, ellipsizeKept(tr(title), endX - x, style(bold = bold))[], withAlpha(black, 140), bold)
+  text(x, r.y + (h - FontH) div 2, ellipsizeKept(tr(title), endX - x, style(bold = bold))[], ink, bold)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arButton, title, value = detail, id = id, r = r,
@@ -1847,8 +1847,8 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
       roundRect(br, float(bh div 2), color(220, 40, 40), smooth = false)
       if b != "•": text(br.x + (bw - textWidth(b, bs)) div 2, br.y + (bh - lineHeight(bs)) div 2, b, white, bs)
     let st = style(bold = on, size = smallText(0.82))
-    let t = ellipsize(tr(lab), rw - dp(6), st)
-    text(ir.x + (rw - textWidth(t, st)) div 2, pill.y + pill.h + dp(4), t,
+    let t = ellipsizeKept(tr(lab), rw - dp(6), st)
+    text(ir.x + (rw - textWidth(t[], st)) div 2, pill.y + pill.h + dp(4), t[],
          if glossLook() or flat: ink elif on: th.text else: th.gray, st)
     if hit.focused: focusDots(inset(ir, 2))
     if accessOn:
@@ -2444,7 +2444,7 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     else:
       softShadow(lr, tableRadius(), 6)
       roundRect(lr, tableRadius(), th.field)
-    text(lr.x + pad + dd + dp(10), lr.y + (lr.h - FontH) div 2, ellipsize(title, lr.w - 2 * pad - dd - dp(54)),
+    text(lr.x + pad + dd + dp(10), lr.y + (lr.h - FontH) div 2, ellipsizeKept(title, lr.w - 2 * pad - dd - dp(54))[],
          th.fieldText, gloss)
     setLayer(was)
     wakeIn(16)
@@ -2583,7 +2583,7 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
   if two:
     let y0 = r.y + (r.h - 2 * FontH - dp(2)) div 2
     drawLabel(x, y0, title, ink, bold)
-    text(x, y0 + FontH + dp(2), ellipsize(subtitle, room), sub)
+    text(x, y0 + FontH + dp(2), ellipsizeKept(subtitle, room)[], sub)
   else: drawLabel(x, r.y + (r.h - FontH) div 2, title, ink, bold)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
@@ -3246,8 +3246,8 @@ proc cardShelf*(cards: openArray[ShelfCard]; key: string; side = 0;
              withAlpha(th.text, 150), gs)
     if hit.down: roundRect(pic, float(dp(10)), withAlpha(black, 50))     # (pressed: darker)
     if hit.focused: focusDots(inset(pic, 2))
-    text(cx, r.y + w + dp(6), ellipsize(c.title, w, style(bold = true)), th.text, style(bold = true))
-    if c.subtitle.len > 0: text(cx, r.y + w + dp(6) + lh, ellipsize(c.subtitle, w), secondaryText())
+    text(cx, r.y + w + dp(6), ellipsizeKept(c.title, w, style(bold = true))[], th.text, style(bold = true))
+    if c.subtitle.len > 0: text(cx, r.y + w + dp(6) + lh, ellipsizeKept(c.subtitle, w)[], secondaryText())
     if accessOn: accessNode(arButton, c.title, id = id + 7 + Id(i), r = pic)
     if hit.clicked and not scrollCaught(): result = i
   popClip()
@@ -3433,8 +3433,8 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
     let gw = textWidth(glyph, gst)
     if gloss: text(cell.x + (cell.w - gw) div 2, gy - 1, glyph, withAlpha(black, 110), gst)
     text(cell.x + (cell.w - gw) div 2, gy, glyph, onBar, gst)
-    let l = ellipsize(tr(label), slot - dp(4), lst)
-    text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + lineHeight(gst), l,
+    let l = ellipsizeKept(tr(label), slot - dp(4), lst)
+    text(cell.x + (cell.w - textWidth(l[], lst)) div 2, gy + lineHeight(gst), l[],
          if gloss: white else: onBar, lst)
     if hit.focused: focusDots(inset(cell, dp(3)))
     if accessOn: accessNode(arButton, label, id = aid, r = cell)
@@ -3812,16 +3812,16 @@ proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap 
       tintedFace(inset(br, max(1, dp(2))), color(200, 0, 0), radius = float(bh) / 2 - 2)
     else: roundRect(br, float(bh) / 2, badColor())
     text(br.x + (br.w - textWidth(badge, bst)) div 2, br.y + (bh - lineHeight(bst)) div 2, badge, white, bst)
-  let l = ellipsize(tr(label), w, lst)
-  let lw = textWidth(l, lst)
+  let l = ellipsizeKept(tr(label), w, lst)
+  let lw = textWidth(l[], lst)
   let lr = rect(r.x + (w - lw) div 2, ic.y + d + dp(4), lw, lineHeight(lst))
   if classic and hit.focused:
     fill(inset(lr, -2), th.select)
-    text(lr.x, lr.y, l, th.selectText, lst)
+    text(lr.x, lr.y, l[], th.selectText, lst)
   else:
-    if gloss: text(lr.x, lr.y + (if onDarkWindow(): -1 else: 1), l,
+    if gloss: text(lr.x, lr.y + (if onDarkWindow(): -1 else: 1), l[],
                    if onDarkWindow(): withAlpha(black, 160) else: withAlpha(white, 204), lst)
-    text(lr.x, lr.y, l, if enabled: th.text else: th.gray, lst)
+    text(lr.x, lr.y, l[], if enabled: th.text else: th.gray, lst)
     if hit.focused: focusDots(inset(ic, -2))
   if accessOn: accessNode(arButton, label, value = badge, id = id, r = r, states = offIf(enabled))
   ui.lastId = id
@@ -4144,11 +4144,11 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
                        of btBlue: th.select
                        of btGray: th.text)
           else: th.gray
-  let l = ellipsize(label, r.w - dp(16), lst)
-  let lw = textWidth(l, lst)
+  let l = ellipsizeKept(label, r.w - dp(16), lst)
+  let lw = textWidth(l[], lst)
   let ly = r.y + (h - lineHeight(lst)) div 2 + (if hit.down and not glassLook(): 1 else: 0)
-  if gloss: text(r.x + (r.w - lw) div 2, ly - 1, l, withAlpha(black, 110), lst)
-  text(r.x + (r.w - lw) div 2, ly, l, ink, lst)
+  if gloss: text(r.x + (r.w - lw) div 2, ly - 1, l[], withAlpha(black, 110), lst)
+  text(r.x + (r.w - lw) div 2, ly, l[], ink, lst)
   if hit.focused: focusDots(inset(r, 3))
   if accessOn: accessNode(arButton, label, id = id, r = r, states = offIf(enabled))
   ui.lastId = id
@@ -4760,8 +4760,8 @@ proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[strin
   let t = if sel < titles.len: titles[sel] else: ""
   let st = if sel < subtitles.len: subtitles[sel] else: ""
   if t.len > 0:
-    let tt = ellipsize(t, r.w - dp(20), tst)
-    text(cx - textWidth(tt, tst) div 2, min(ty, r.y + r.h - textH), tt, white, tst)
+    let tt = ellipsizeKept(t, r.w - dp(20), tst)
+    text(cx - textWidth(tt[], tst) div 2, min(ty, r.y + r.h - textH), tt[], white, tst)
   if st.len > 0:
     let ss = ellipsize(st, r.w - dp(20))
     text(cx - textWidth(ss) div 2, min(ty, r.y + r.h - textH) + FontH + dp(3), ss, color(170, 170, 176))

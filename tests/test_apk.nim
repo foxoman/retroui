@@ -52,6 +52,18 @@ block playbackForeground:
   doAssert stop > 0 and j.find("if (!foreground)", stop) in stop .. stop + 200 and
            j.find("stopWanted = true", stop) in stop .. stop + 300,
            "RetroPlayback: a stop before it is in the foreground kept until it is"
+block sessionsQueries:
+  # (0.99.17: an app that reads the other apps' media sessions sees the launchers' apps -- their
+  # icons, opening them -- in <queries>, not with QUERY_ALL_PACKAGES; Now Playing added it itself)
+  let q = queriesNode(@["com.termux"], launchers = true)
+  doAssert q.name == "queries" and q.kids.len == 2 and q.kids[0].name == "package"
+  let intent = q.kids[1]
+  doAssert intent.name == "intent" and intent.kids.len == 2 and
+           intent.kids[0].name == "action" and intent.kids[0].attrs[0].str == "android.intent.action.MAIN" and
+           intent.kids[1].name == "category" and
+           intent.kids[1].attrs[0].str == "android.intent.category.LAUNCHER",
+           "--media-sessions: the launchers' apps in <queries>"
+  doAssert queriesNode(@[], launchers = false).kids.len == 0
 block pictureInView:
   # (a tablet's small floating window, a free window: the system's frame round it -- drawn by
   # the window's own views, which a native activity's surface taken whole left out: the app's

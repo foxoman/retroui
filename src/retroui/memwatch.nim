@@ -331,17 +331,20 @@ proc memoryFacts*(): seq[(string, string)] =
   ## Java's part apart: its heap, the code it makes as it runs, the app's own dex, the system's.
   var parts: seq[(string, int64)]
   var own, fair: seq[int64]                  # (each part's private bytes and PSS, as `parts`)
+  var restNames: seq[(string, int64)]        # (the rest's own bytes, by its mappings' names)
   var total, totalOwn, totalFair = 0'i64
   when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm)):
     let text = try: readFile("/proc/self/smaps") except IOError, OSError: ""
     var part = ""
+    var raw = ""
     for line in text.splitLines:
       if line.len == 0: continue
       let head = line.split(' ', maxsplit = 1)[0]
       if '-' in head and head.allCharsInSet(HexDigits + {'-'}):
         # (a mapping: its address, rights, offset, device, inode, then its name)
         let f = line.splitWhitespace(maxsplit = 5)
-        part = mapPart(if f.len > 5: f[5].strip else: "")
+        raw = if f.len > 5: f[5].strip else: ""
+        part = mapPart(raw)
       elif line.startsWith("Rss:") or line.startsWith("Pss:") or line.startsWith("Private_Clean:") or
            line.startsWith("Private_Dirty:"):
         let at = line.find(':')
@@ -363,6 +366,13 @@ proc memoryFacts*(): seq[(string, string)] =
         else:
           own[k] += kb * 1024
           totalOwn += kb * 1024
+          if part == "the rest":
+            # (0.99.17: what "the rest" is, by the mappings' own names -- Dial's 24 MB of it unnamed)
+            let nm = if raw.len == 0: "(no name: anonymous memory)" else: raw
+            var j = -1
+            for x in 0 ..< restNames.len:
+              if restNames[x][0] == nm: j = x
+            if j < 0: restNames.add (nm, kb * 1024) else: restNames[j][1] += kb * 1024
     var order: seq[int]
     for i in 0 ..< parts.len: order.add i
     order.sort(proc (a, b: int): int = cmp(parts[b][1], parts[a][1]))
@@ -381,12 +391,25 @@ proc memoryFacts*(): seq[(string, string)] =
                 ", with its share of what is shared " & sizeText(totalFair) & ")" else: ""))
   for i, p in parts:
     if p[1] > 0: result.add ("  " & p[0], sizeText(p[1]) & beside(i))
+  if restNames.len > 0:
+    restNames.sort(proc (a, b: (string, int64)): int = cmp(b[1], a[1]))
+    var said = ""
+    for i in 0 ..< min(6, restNames.len):
+      if restNames[i][1] <= 0: break
+      said.add (if said.len > 0: ", " else: "") & restNames[i][0] & " " & sizeText(restNames[i][1])
+    if said.len > 0: result.add ("  the rest, its own by name", said)
   let held = heapHeld()
   if held > 0: result.add ("the allocator holds", sizeText(held))
   let fonts = fontMemory()
   if fonts > 0: result.add ("the kit's fonts", sizeText(fonts))
   for (what, bytes) in drawingMemory():
     if bytes > 0: result.add ("the kit's " & what, sizeText(bytes))
+  # (0.99.17: its textures counted by part, beside the GPU API's own count -- which are whose; the
+  # GPU's are not in "the rest": on a phone the driver's part holds what it maps)
+  var texs = ""
+  for (what, n) in drawingTextures():
+    if n > 0: texs.add (if texs.len > 0: ", " else: "") & what & " " & $n
+  if texs.len > 0: result.add ("the kit's GPU textures", texs)
   # (0.99.15: counts beside the sizes -- one that rises frame after frame is the leak)
   if gpuBackendFacts != nil:
     for f in gpuBackendFacts(): result.add f

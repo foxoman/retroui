@@ -78,7 +78,11 @@ Ramsa TV, my IPTV player, is built this way.
 - (0.99.16) Posters: a web picture whose file the cache kept comes on the next run (Android's cache
   folder is the app's own now -- /data/local/tmp before, which an app cannot write); a page's
   posters in a `memo` are drawn into their places as they come, the page's code not run again;
-  `pictureError(src)` says why one failed.
+  `pictureError(src)` says why one failed. (0.99.17) The report counts them by why itself
+  ("pictures that failed: 34 -- "HTTP 404": 30, "timed out": 4", `picturesFailedText`); a late
+  frame's slowest container says its longest stretch of the app's own code and between which of
+  its parts; Vulkan's pipelines are kept between starts on Android (the report says where, and
+  what was read). Outside a `memo` a poster that comes runs the page's code to be drawn.
 - A poster's face or title kept when it is cut to a wide place: `picture(src, fit = pfTop)`; a
   backdrop's smooth sky in four bytes a pixel: `fullColor = true`; the cache's size and emptying:
   `assetCacheBytes`, `trimAssetCache(0)`.

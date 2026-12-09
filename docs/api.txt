@@ -431,8 +431,10 @@ module retroui/business
   proc `$`(d: Date): string
   proc `&lt;=`(a: Date; b: Date): bool
   proc `&lt;`(a: Date; b: Date): bool
+  proc addDate(s: var string; d: Date)
   proc addDays(d: Date; n: int): Date
   proc addMonths(d: Date; n: int): Date
+  proc addNumber(s: var string; v: float; decimals = 2; thousands = true)
   proc badgeDots(x: int; cy: int; colors: openArray[Color]; ring: Color)
   proc badgeDotsW(n: int): int
   proc beginNode(label: string; expanded: var bool; leaf = false; icon = true; pic = Icon(); id = ""; hasKids = true): bool
@@ -939,7 +941,6 @@ module retroui/core
   proc accessFocus(i: int)
   proc accessItem(i: int; pos: int; count: int; level = 0)
   proc accessLabelFor(text: string)
-  proc accessName(name: string)
   proc accessNameOr(name: string)
   proc accessNode(role: AccessRole; name = ""; value = ""; states: set[AccessState] = {}; id: Id = ui.lastId; r: Rect = ui.lastRect; help = ""): int
   proc accessRange(i: int; lo: float; hi: float; now: float; step = 1.0)
@@ -1250,6 +1251,7 @@ module retroui/core
   template MenuH(): int
   template Pad(): int
   template SbW(): int
+  template accessName(name: string)
   template accessOff(enabled: bool): set[AccessState]
   template adaptive(minW: int; body: untyped)
   template agentAsks(what: string; body: untyped)
@@ -2251,12 +2253,13 @@ module retroui/frameprof
   type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz
   type FrameDoing enum: fdRest fdFinger fdGlide fdAnimating
   type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz input secondPass thread
-  type PageReport fields: page counts slowest inputs secondPasses
+  type PageReport fields: page counts slowest inputs secondPasses firstGlyphs
   type ProfSpan fields: name at dur depth thread
   type SpanSummary
   var frameReportFacts
   var frameReportNotes
   var frameWatchers
+  var glyphsMadeHook
   var profOn
   var profPage
   var profState
@@ -2422,6 +2425,7 @@ module retroui/gfx
   proc drawMark(): DrawMark
   proc drawRestore(m: DrawMark)
   proc drawingMemory(): seq[tuple[what: string, bytes: int64]]
+  proc drawingTextures(): seq[tuple[what: string, n: int]]
   proc drawnWithGpu(): bool
   proc dropDrawingCaches()
   proc endFade()
@@ -3288,6 +3292,7 @@ module retroui/imaging
   proc encodePng16(w: int; h: int; px: openArray[uint16]; level = 6; dpi = 0; alpha = true): string
   proc loadPicture(path: string; maxW = 4096; maxH = 4096): Bitmap
   proc pastePicture(): Bitmap
+  proc pictureFromBytes(data: string; maxW = 4096; maxH = 4096): Bitmap
   proc pictureSize(path: string): tuple[w, h: int]
   proc pngColors(px: openArray[uint32]): tuple[gray, alpha: bool]
   proc readBigPicture(path: string; maxW: int; maxH: int): tuple[read: bool, b: Bitmap]
@@ -4645,6 +4650,7 @@ module retroui/notifyat
   proc nextDay(at: int64; mask: int; after = 0'i64): int64
   proc notifyAt(at: Time; title: string; body: string; tag: string; repeatDays: set[WeekDay] = {}): bool
   proc notifyAtTags(): seq[string]
+  proc notifyAtTagsKept(): tuple[known: bool, tags: seq[string]]
 
 module retroui/ntlm
   proc hmacMd5(key: string; data: string): string
@@ -6662,6 +6668,7 @@ module retroui/picture
   proc pictureFailed(src: string; w: int; h: int; fit = pfCover; fullColor = false): bool
   proc picturesDecoded(): int
   proc picturesFailed(): int
+  proc picturesFailedText(): string
   type PictureFit enum: pfCover pfContain pfTop
   var compactPictures
   var pictureBudget

@@ -1413,14 +1413,15 @@ var
   # (a ring of slots kept: a line noted copies its text into a slot's string, whose room stays --
   # nothing allocated a frame once the slots have grown)
   textAhead: array[TextAheadMost, tuple[x, y: int; s: string; color: uint32; bold: bool; flags: uint16;
-                                       size: float32]]
+                                       size: float32; everywhere: bool]]
   aheadFirst, aheadCount: int
   aheadSeen: array[4096, uint64]    # (the lines noted lately, by their hash: each made once)
 
 for t in textAhead.mitems: t.s = newStringOfCap(80)   # (a line's room made once, as the program starts)
 
-proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int) =
-  ## (a line just out of view: held for `prepareTextAhead`, once)
+proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int; everywhere = false) =
+  ## (a line just out of view: held for `prepareTextAhead`, once; `everywhere`: `warmText`'s, for
+  ## wherever it will be drawn)
   if s.len > 400 or hasPixIcons(s) or not (plainAscii(s) or hasGlyphs(s, faceOf(st))): return
   var k = 0xcbf29ce484222325'u64 xor uint64(cast[uint32](sizeOf(st))) xor (uint64(flagsOf(st)) shl 40) xor
           (uint64(ord(st.bold)) shl 60) xor uint64(x and 3) shl 56
@@ -1439,6 +1440,7 @@ proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int) 
   textAhead[i].bold = st.bold
   textAhead[i].flags = flagsOf(st) or uint16(outline shl OutlineShift)
   textAhead[i].size = sizeOf(st)
+  textAhead[i].everywhere = everywhere
   inc aheadCount
 
 proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g: 0, b: 0, a: 255)) =
@@ -1446,7 +1448,12 @@ proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g
   ## the GPU sent to its atlas then: a page about to show -- the next tab's, a pager's next --
   ## draws its first frame with letters ready (Dial's World page made 88 glyphs and sent 138
   ## masks in its first frame, 13 ms). `color`: the text's (light text on dark is made apart).
-  for s in texts: noteTextAhead(0, 0, s, color, st, 0)
+  ## 0.99.17: in each of the four places a letter can fall between two pixels -- a glyph is made
+  ## for its quarter of a pixel, and a line warmed at the left edge had only those of its own
+  ## (Dial's desktop World page still made 26 in its first frame); and 8 ms at a time while
+  ## nothing moves, not 3. The report says, for a page's first frame, what was still made
+  ## ("glyphs not made ahead").
+  for s in texts: noteTextAhead(0, 0, s, color, st, 0, everywhere = true)
 
 proc textAheadWaiting*(): int = aheadCount
   ## (0.99.7) Lines out of view whose glyphs `prepareTextAhead` has still to make.
@@ -3064,6 +3071,45 @@ proc grown(m: Mask; r: int): Mask =
         for tx in sx + r - hw .. sx + r + hw:
           if result.a[row + tx] < v: result.a[row + tx] = v
 
+var
+  warmPhases = false               # (0.99.17: `warmText`'s line being made: each quarter of a pixel)
+  warmExtra: seq[tuple[slot: int32; small: bool]]
+                                   # (... the other quarters' glyphs, for the GPU's atlas after the lines)
+  extraColor: uint32
+  warmingAhead = false             # (... text made ahead: not counted as the frame's own)
+  glyphsMadeNow: array[12, tuple[face: FaceId; sq: uint64; n: int]]   # (this frame's, by style)
+  glyphsMadeKinds = 0
+
+proc noteGlyphMade(f: FaceId; sq: uint64) =
+  ## (a glyph the frame had to make, counted by its face and size -- for the report's line on a
+  ## page's first frame: what `warmText` did not make)
+  for i in 0 ..< glyphsMadeKinds:
+    if glyphsMadeNow[i].face == f and glyphsMadeNow[i].sq == sq:
+      inc glyphsMadeNow[i].n
+      return
+  if glyphsMadeKinds < glyphsMadeNow.len:
+    glyphsMadeNow[glyphsMadeKinds] = (f, sq, 1)
+    inc glyphsMadeKinds
+  else: inc glyphsMadeNow[^1].n
+
+proc glyphsMadeText(): string {.nimcall.} =
+  ## ("59 (size 1.4: 25, bold 1.6: 5, ...)": what this frame made, by the style it was for)
+  var total = 0
+  for i in 0 ..< glyphsMadeKinds: total += glyphsMadeNow[i].n
+  if total == 0: return ""
+  let base = emOf(TextStyle(), uiBase()) * float32(pxScale)
+  result = $total & " ("
+  for i in 0 ..< glyphsMadeKinds:
+    let g = glyphsMadeNow[i]
+    let bold = g.face in {fSansBold, fSerifBold, fMonoBold, fUserBold, fSansBoldItalic, fSerifBoldItalic,
+                          fMonoBoldItalic, fUserBoldItalic}
+    if i > 0: result.add ", "
+    result.add (if bold: "bold " else: "size ") &
+               formatFloat(float(g.sq) / 4 / max(1.0, base), ffDecimal, 1) & ": " & $g.n
+  result.add ")"
+
+glyphsMadeHook = glyphsMadeText
+
 proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int32 =
   ## The rendered glyph, from a cache where each glyph has two places (two
   ## array look-ups): its slot, or (when glyphs of this frame hold both) a
@@ -3082,7 +3128,9 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int3
   if maskKeys[s2] == key:
     slotFrame[s2] = frameNo
     return int32(s2)
-  if profOn: profCount("CPU glyphs rendered", 1)
+  if profOn:
+    profCount("CPU glyphs rendered", 1)
+    if not warmingAhead: noteGlyphMade(f, sq)
   # (rendered where it is kept -- into the room of the glyph it takes the place of: nothing
   # allocated, 0.99.5)
   template renderTo(m: var Mask) =
@@ -3146,6 +3194,13 @@ proc prepVText(c: var Cmd) =
     if m.w > 0:
       let my = base - int(round(g.y * emDev)) + m.top
       prepGlyphs.add PrepGlyph(x: int32(ix + m.left), y: int32(my), slot: k)
+    if warmPhases:
+      # (`warmText`'s: the other quarters of a pixel too, sent to the GPU after the lines, where
+      # the atlas has room -- grown for them, it was emptied of the lines' own)
+      for p in 0 .. 3:
+        if p == ph: continue
+        let k2 = prepMask(g.face, g.gid, emDev, p, grow)
+        if maskAt(k2).w > 0: warmExtra.add (int32(k2), emDev < 20)
   if (c.flags and CellText) != 0:
     # (each letter in its cell: where it would be alone, at the cell's left -- whole pixels)
     let pitch = c.r.w * pxScale div max(1, c.b.int)
@@ -3165,6 +3220,7 @@ proc prepVText(c: var Cmd) =
   c.mag = int32(prepSpans.len)
 
 proc gpuGlyphsAhead(sp: int; color: uint32)
+proc gpuGlyphsExtra(color: uint32)
   ## (gfxgpu's: the glyphs of prepared span `sp` sent to the GPU's atlas now, when it draws --
   ## 0.99.15)
 
@@ -3176,8 +3232,12 @@ proc prepareTextAhead*(budgetMs = 3.0): int =
   if aheadCount == 0: return 0
   let t0 = getMonoTime()
   let (a0, g0, s0) = (arena.len, prepGlyphs.len, prepSpans.len)
-  while aheadCount > 0 and float((getMonoTime() - t0).inMicroseconds) < budgetMs * 1000:
+  # (0.99.17: `warmText`'s lines -- a page about to show -- 8 ms at a time)
+  let budget = if textAhead[aheadFirst].everywhere: max(budgetMs, 8.0) else: budgetMs
+  warmingAhead = true
+  while aheadCount > 0 and float((getMonoTime() - t0).inMicroseconds) < budget * 1000:
     template l: untyped = textAhead[aheadFirst]
+    warmPhases = l.everywhere
     let a = arena.len
     arena.add l.s
     var c = Cmd(kind: ckVText, color: l.color, bold: l.bold, flags: l.flags, size: l.size,
@@ -3187,7 +3247,13 @@ proc prepareTextAhead*(budgetMs = 3.0): int =
     prepVText(c)
     # (0.99.15: on the GPU, sent to its atlas too -- a page's first frame sent 138 of them)
     if c.mag > 0: gpuGlyphsAhead(c.mag - 1, c.color)
+    extraColor = c.color
     inc result
+  if warmExtra.len > 0:
+    gpuGlyphsExtra(extraColor)
+    warmExtra.setLen(0)
+  warmPhases = false
+  warmingAhead = false
   arena.setLen(a0)
   prepGlyphs.setLen(g0)
   prepSpans.setLen(s0)
@@ -5482,6 +5548,7 @@ proc present*(devW, devH: int; force: bool): bool =
   # shared), then the tiles drawn -- on all the cores when they are many --
   # then sent
   inc frameNo
+  glyphsMadeKinds = 0              # (0.99.17: this frame's glyphs made, counted afresh)
   prepGlyphs.setLen(0)
   prepSpans.setLen(0)
   frameMaskN = 0
@@ -5798,3 +5865,21 @@ proc drawingMemory*(): seq[tuple[what: string; bytes: int64]] =
   result.add ("GPU blurs", blurs)
   result.add ("GPU frame kept", int64(keptW) * keptH * 4 + int64(moveW) * moveH * 4)
   result.add ("GPU vertices", int64(max(verts.len, lastVerts.len)) * sizeof(Vtx))
+
+proc drawingTextures*(): seq[tuple[what: string; n: int]] =
+  ## (0.99.17, `memwatch.memoryFacts`) How many textures the drawing holds, by part -- beside the
+  ## GPU API's own count of them ("68 textures": which are whose).
+  var atl = 0
+  for t in [maskAtlas.tex, colorAtlas.tex, maskAtlas.ahead, colorAtlas.ahead]:
+    if t != Tex(0): inc atl
+  result.add ("atlases", atl)
+  var pics = 0
+  for e in texCache.values:
+    if not e.outside: pics += e.tiles.len
+  result.add ("pictures (their tiles)", pics)
+  var kept = 0
+  for k in blurKept.values:
+    if k.tex != 0: inc kept
+  result.add ("blurs kept", kept)
+  result.add ("blurs' spares", fxSpare.len)
+  result.add ("frame kept", (if keptW > 0: 1 else: 0) + (if moveW > 0: 1 else: 0))

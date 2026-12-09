@@ -6,34 +6,45 @@
 #
 #   xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh hello notepad
 #
-# (no names: the five CI looks at). The builds go to a folder of their own,
+# (no names: the ones CI looks at). The builds go to a folder of their own,
 # deleted after. The system's look is not asked meanwhile (RETRO_SYSTEM_DARK=0: on Linux a
-# program started every 5 seconds).
+# program started every 5 seconds). (0.99.17) NAME@CONTROL: the example's page that clicking
+# CONTROL opens, at rest -- "podcast@Queue", "grow@See_my_plan" (a space written "_") --; each
+# example built once. The frames are counted as the user has them: the tree for screen readers
+# made only with one on.
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
-names="${*:-hello notepad sevenguis bmi skinned}"
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0
-for e in $names; do
-  if ! nim c --hints:off -d:release -d:nimAllocStats --nimcache:"$out/nc_$e" \
+list=$(printf '%s\n' $names | sed 's/_/ /g')     # (one a line; "_" a space in a control's name)
+IFS='
+'
+for arg in $list; do
+  e=${arg%%@*}
+  page=""
+  case "$arg" in *@*) page=${arg#*@} ;; esac
+  if [ ! -x "$out/$e" ] && ! nim c --hints:off -d:release -d:nimAllocStats --nimcache:"$out/nc_$e" \
        -o:"$out/$e" "examples/$e.nim" > "$out/$e.build" 2>&1; then
     echo "FAIL $e: did not build"; tail -5 "$out/$e.build"; failed=1; continue
   fi
   mkdir -p "$out/home_$e"
+  open=""
+  [ -n "$page" ] && open="click:$page; wait:1; "
   # (RETRO_SYSTEM_DARK: the system's look not asked every 5 seconds -- on Linux a program started
   # -- while it rests)
-  said=$(HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 RETRO_SCRIPT="wait:2; frames:120; quit" \
-         timeout 120 "$out/$e" 2>&1 | grep "RETRO_SCRIPT: frames:120 made")
-  n=$(echo "$said" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
+  said=$(HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 RETRO_SCRIPT="wait:2; ${open}frames:120; quit" \
+         timeout 120 "$out/$e" 2>&1)
+  n=$(echo "$said" | grep "RETRO_SCRIPT: frames:120 made" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
   if [ -z "$n" ]; then
-    echo "FAIL $e: no count (did it start? $said)"; failed=1
+    echo "FAIL $arg: no count (did it start? $(echo "$said" | grep RETRO_SCRIPT | head -3))"; failed=1
   elif [ "$n" -gt 0 ]; then
-    echo "FAIL $e: 120 frames at rest made $n allocations"; failed=1
+    echo "FAIL $arg: 120 frames at rest made $n allocations"; failed=1
   else
-    echo "ok   $e: 120 frames at rest, no allocation"
+    echo "ok   $arg: 120 frames at rest, no allocation"
   fi
 done
 exit $failed

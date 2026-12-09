@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.16"
+const RetroVersion* = "0.99.17"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -779,6 +779,11 @@ type Ctx* = object
   tree, treeNow: seq[FrameNode]  # (0.99.3: the frame tree -- the last frame's, this one's)
   treeOpen: seq[int32]           # (the containers open now: their nodes)
   treeAt: seq[MonoTime]          # (... when each began: `frameTimesOn`)
+  treeGap: seq[tuple[last: MonoTime; prev: int32; most: float32; after, before: int32]]
+                                 # (0.99.17: ... the longest stretch of its own code so far: from
+                                 # its node `after` to `before`, -1 its start or end)
+  stretches: seq[tuple[node: int32; ms: float32; after, before: int32]]
+                                 # (... each closed container's, while the profiler is on)
   treeHash, treeHashNow: Hash    # (the tree's shape and places: the same as the frame before?)
   treeSame: bool
   pressTarget: tuple[id: Id; r: Rect; on: bool]
@@ -1402,6 +1407,17 @@ proc nodeAdd(kind: NodeKind; id: Id; r: Rect; input = false; whole = false): int
                            whole: whole, r: r, clip: cl)
   ui.treeHashNow = ui.treeHashNow !& int(cast[int32](id)) !& ord(kind) !& int(parent) !& r.x !& r.y !& r.w !& r.h !&
                    cl.x !& cl.y !& cl.w !& cl.h
+  if ui.treeGap.len > 0:
+    # (0.99.17: the open container's own code from what came before this node to it -- Ramsa TV's
+    # "panel tv:home 43.4" with every memo in it under 2 ms: where in it the 43 went)
+    let now = getMonoTime()
+    let g = float32((now - ui.treeGap[^1].last).inMicroseconds) / 1000
+    if g > ui.treeGap[^1].most:
+      ui.treeGap[^1].most = g
+      ui.treeGap[^1].after = ui.treeGap[^1].prev
+      ui.treeGap[^1].before = result
+    ui.treeGap[^1].last = now
+    ui.treeGap[^1].prev = result
 
 var treeLabels: seq[string]      # (0.99.16: names' room for the frame tree's containers)
 
@@ -1417,7 +1433,9 @@ proc nodeBegin*(kind: NodeKind; id: Id; r: Rect; label = "") =
       l.setLen(0)
       l.add label
       ui.treeNow[i].label = move l
-    ui.treeAt.add getMonoTime()
+    let now = getMonoTime()
+    ui.treeAt.add now
+    ui.treeGap.add (now, -1'i32, 0'f32, -1'i32, -1'i32)
   ui.treeOpen.add i
 
 proc nodeEnd*(h = -1) =
@@ -1427,7 +1445,15 @@ proc nodeEnd*(h = -1) =
   let i = ui.treeOpen.pop()
   if h >= 0: ui.treeNow[i].r.h = h
   if (frameTimesOn or profOn) and ui.treeAt.len > 0:
-    ui.treeNow[i].ms = float32((getMonoTime() - ui.treeAt.pop()).inMicroseconds) / 1000
+    let now = getMonoTime()
+    ui.treeNow[i].ms = float32((now - ui.treeAt.pop()).inMicroseconds) / 1000
+    if ui.treeGap.len > 0:
+      var g = ui.treeGap.pop()
+      let last = float32((now - g.last).inMicroseconds) / 1000
+      if last > g.most: (g.most, g.after, g.before) = (last, g.prev, -1'i32)
+      if g.most >= 1: ui.stretches.add (i, g.most, g.after, g.before)
+      if ui.treeGap.len > 0:
+        ui.treeGap[^1].last = now          # (a container in it: its time is not its container's own)
 
 proc nodeScroll*(y: int) =
   ## (0.99.3) The open container -- a panel -- has its content scrolled `y` pixels.
@@ -1441,17 +1467,24 @@ proc frameTreeSame*(): bool = ui.treeSame
   ## (0.99.3) The last frame's tree was the one before's: the same containers and controls, in
   ## the same places (what was drawn in them may differ).
 
-proc slowestOf(tree: seq[FrameNode]; n: int): seq[tuple[name: string; ms: float]] =
+proc nodeName(tree: seq[FrameNode]; i: int): string =
+  let t = tree[i]
+  if t.kind != nkControl: (if t.label.len > 0: $t.kind & " " & t.label else: $t.kind)
+  else: "a control at " & $t.r.x & "," & $t.r.y
+
+proc slowestIdx(tree: seq[FrameNode]; n: int): seq[tuple[node: int; ms: float]] =
   var own = newSeq[float32](tree.len)
   for i, t in tree:
     if t.kind == nkControl: continue
     own[i] += t.ms
     if t.parent >= 0: own[t.parent] -= t.ms
   for i, t in tree:
-    if t.kind != nkControl and own[i] > 0:
-      result.add ((if t.label.len > 0: $t.kind & " " & t.label else: $t.kind), float(own[i]))
-  result.sort(proc (a, b: tuple[name: string; ms: float]): int = cmp(b.ms, a.ms))
+    if t.kind != nkControl and own[i] > 0: result.add (i, float(own[i]))
+  result.sort(proc (a, b: tuple[node: int; ms: float]): int = cmp(b.ms, a.ms))
   if result.len > n: result.setLen(n)
+
+proc slowestOf(tree: seq[FrameNode]; n: int): seq[tuple[name: string; ms: float]] =
+  for (i, ms) in slowestIdx(tree, n): result.add (nodeName(tree, i), ms)
 
 proc slowestNodes*(n: int): seq[tuple[name: string; ms: float]] =
   ## (0.99.3) The `n` containers of the last frame whose own code took longest -- their time less
@@ -1584,6 +1617,7 @@ proc coverReport() =
   for p in coverPending:
     if p.i >= ui.treeNow.len: continue
     var n = 0
+    var first = -1
     for k in p.covered:
       let e = ui.treeNow[k]
       var again = false
@@ -1592,13 +1626,19 @@ proc coverReport() =
         if a.input and a.layer == e.layer and a.id == e.id and (e.id != 0 or a.r == e.r):
           again = true
           break
-      if not again: inc n
+      if not again:
+        inc n
+        if first < 0: first = k
     if n == 0 or p.site in coverSites: continue
     coverSites.add p.site
+    # (0.99.17: where, the two places -- a kit's control asked by the app's code said only the
+    # app's line, which held many)
+    proc at(r: Rect): string = $r.x & "," & $r.y & " " & $r.w & "x" & $r.h
     stderr.writeLine "retroui: the control asked at " & (if p.site.len > 0: p.site else: "(no stack trace)") &
-                     " covers " & $n & " asked before it in the same layer, and takes their presses (the " &
-                     "control drawn last takes the press, 0.99.3) -- ask it with whole = true to leave them " &
-                     "theirs, or in covering(...) if it is meant to cover them"
+                     " (" & at(ui.treeNow[p.i].r) & ") covers " & $n & " asked before it in the same layer (" &
+                     at(ui.treeNow[first].r) & (if n > 1: ", ..." else: "") &
+                     "), and takes their presses (the control drawn last takes the press, 0.99.3) -- ask it " &
+                     "with whole = true to leave them theirs, or in covering(...) if it is meant to cover them"
   coverPending.setLen(0)
 
 proc recordHit(id: Id; r: Rect; whole = false; again = false) {.inline.} =
@@ -2905,10 +2945,11 @@ proc accessible*(): bool {.inline.} = accessOn
   ## A screen reader reads this frame (widgets of your own add themselves
   ## with `accessNode` then).
 
-proc accessName*(name: string) =
+template accessName*(name: string) =
   ## The name the next control is read by -- for a button with only an icon,
   ## a box with no label before it. (Labels name the control after them on
-  ## their own.)
+  ## their own.) (0.99.17) `name` is made only while a screen reader is on (`accessOn`):
+  ## "Line " & $i made for each row each frame was the app's allocations at rest.
   if accessOn: accessNameNext = name
 
 proc accessNameOr*(name: string) =
@@ -5847,18 +5888,21 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
           putEnv("RETRO_WINDOW_STATE_FOR", appIdent)
         except CatchableError: discard
       maxKept = keptWindowLine("maximized") == "1"
-  let l = createWindow(w * max(1, ui.zoomWanted), h * max(1, ui.zoomWanted), icon = windowIcon)
-  setWindowTitle(title)
-  if maxKept and resizableWanted: maximizeWindow(true)
   # (a file there while the GPU is started: a crash then is not repeated)
   # (the app's name without its version, as for the faults: an update does
   # not lose it)
+  # (0.99.17: set before the window is made -- where the window brings the GPU up with it, as an
+  # APK's can, Vulkan started with no folder for its pipelines: none read, none kept, every start
+  # "none cached", Ramsa TV's)
   try: gpuGuardPath = dataDir(appIdent) / "gpu-starting"
   except CatchableError: discard
   # (0.99.5: the GPU's pipelines made on this device kept there -- thrown away by another version)
   try: gpuCacheFolder = cacheFolder(appIdent) / "gpu"
   except CatchableError: discard
   gpuKitVersion = RetroVersion
+  let l = createWindow(w * max(1, ui.zoomWanted), h * max(1, ui.zoomWanted), icon = windowIcon)
+  setWindowTitle(title)
+  if maxKept and resizableWanted: maximizeWindow(true)
   # (what brings the program down written down, for the next start to tell)
   # (the app's name without its version: the log stays when it is updated)
   try: setFaultPath(dataDir(appIdent) / "faults.log")
@@ -5967,8 +6011,16 @@ proc noteFrame(presented: bool) =
     let work = float((getMonoTime() - statT0).inMicroseconds) / 1000 -
                (if presented: screenWaitMs() + vblankWaited else: 0.0)
     if work > turn:
-      for (name, ms) in slowestOf(ui.treeNow, 3):
-        if ms >= 1: profAddSpan("in the page: " & name, ms)
+      for (i, ms) in slowestIdx(ui.treeNow, 3):
+        if ms < 1: continue
+        var name = "in the page: " & nodeName(ui.treeNow, i)
+        # (0.99.17: where in its own code the time went -- between which of its parts)
+        for s in ui.stretches:
+          if s.node == i and s.ms >= 1:
+            name.add " (its longest stretch of the app's own code " & formatFloat(s.ms, ffDecimal, 1) &
+                     ", after " & (if s.after < 0: "its start" else: nodeName(ui.treeNow, s.after)) &
+                     ", before " & (if s.before < 0: "its end" else: nodeName(ui.treeNow, s.before)) & ")"
+        profAddSpan(name, ms)
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
     profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide
@@ -6548,6 +6600,8 @@ proc frameSetup(main: bool) =
   ui.treeNow.setLen(0)
   ui.treeOpen.setLen(0)
   ui.treeAt.setLen(0)
+  ui.treeGap.setLen(0)
+  ui.stretches.setLen(0)
   ui.treeSame = ui.treeHashNow == ui.treeHash
   ui.treeHash = ui.treeHashNow
   ui.treeHashNow = 0

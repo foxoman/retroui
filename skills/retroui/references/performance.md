@@ -1,9 +1,30 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.17
+
+The frame report says more by itself: a late frame's slowest container names its longest stretch
+of your own code and between which of its parts ("in the page: panel tv:home 43.4 (its longest
+stretch of the app's own code 38.2, after memo tv:row3, before memo tv:row4)") -- wrap a part in
+`profiled("name"): ...` to name it; "pictures that failed: 34 -- "HTTP 404": 30, ..."
+(`picturesFailedText`); "Vulkan's pipeline cache: PATH, N KB read" and "... written"; a page's
+first frame "glyphs not made ahead 59 (size 1.4: 25, ...)" -- pass those texts to `warmText`
+before the page shows (it makes every quarter of a pixel now, 8 ms at a time at rest); "present in
+none of its parts" when the GPU's wait is not the screen's. `memoryFacts`: "the rest, its own by
+name" and "the kit's GPU textures" by part (`drawingTextures`). The speed log counts a call inside
+another once ("inside them:" when slow); a stutter is two gaps or one past two refreshes.
+
+At rest: write numbers and dates in place -- `s.setLen(0); s.addNumber(total); s.add " due "; s.addDate(d)`
+(`retroui/business`), and a grid's cells with `cell(row, col, into)`; `accessName(...)` makes its
+name only while a screen reader is on, so `"Line " & $i` there costs nothing; a phone control's
+text cut to fit is kept by the kit. `RETRO_SCRIPT`'s `frames:N` counts without the tree for
+screen readers, as your users have it; `tools/restallocs.sh ledger podcast@Queue` (a page opened
+by a click first). Make your document, filter or sort again only when its data changed (a hash of
+it beside it: invoice and ledger do).
 
 ## New in 0.99.16
 

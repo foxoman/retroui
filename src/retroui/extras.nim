@@ -398,12 +398,12 @@ proc dropZone*(label = "Drop files here or browse"; hint = ""; h = 0; kind = "fi
   image(r.x + (r.w - isz) div 2, y, glyphIcon(nfUpload, ink, isz))
   y += isz + dp(8)
   let lw2 = textWidth(words, lst)
-  text(r.x + (r.w - min(lw2, r.w - dp(16))) div 2, y, ellipsize(words, r.w - dp(16), lst), ink, lst)
+  text(r.x + (r.w - min(lw2, r.w - dp(16))) div 2, y, ellipsizeKept(words, r.w - dp(16), lst)[], ink, lst)
   y += lineHeight(lst) + dp(2)
   if hint.len > 0:
     let t = tr(hint)
     let tw = textWidth(t, hst)
-    text(r.x + (r.w - min(tw, r.w - dp(16))) div 2, y, ellipsize(t, r.w - dp(16), hst), quietInk(), hst)
+    text(r.x + (r.w - min(tw, r.w - dp(16))) div 2, y, ellipsizeKept(t, r.w - dp(16), hst)[], quietInk(), hst)
   if hit.focused: focusDots(if gl: r else: inset(r, 3))
   if accessOn:
     accessNode(arButton, tr(label), id = id, r = r, states = accessOff(enabled),
@@ -1287,11 +1287,11 @@ proc drawToast() {.nimcall.} =
     let room = endX - x
     let ty = r.y + (h - FontH) div 2
     if toastTitle.len > 0:
-      let t = ellipsize(toastTitle, room, style(bold = true))
-      text(x, ty, t, ink, true)
-      x += textWidth(t, true) + dp(6)
-    let msg = ellipsize(toastMsg.replace('\n', ' '), max(0, endX - x))
-    text(x, ty, msg, msgInk)
+      let t = ellipsizeKept(toastTitle, room, style(bold = true))
+      text(x, ty, t[], ink, true)
+      x += textWidth(t[], true) + dp(6)
+    let msg = ellipsizeKept(toastMsg.replace('\n', ' '), max(0, endX - x))
+    text(x, ty, msg[], msgInk)
     popLayer()
     wakeIn(if k < 1: 16 else: max(16, left - 250))
     return
@@ -2129,8 +2129,8 @@ proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
     let mc = if done or now: th.selectText else: th.gray
     text(cx - textWidth(mark, now) div 2, r.y + (d - FontH) div 2, mark, mc, now)
     if showLabels:
-      let label = ellipsize(s, slot - dp(4))
-      text(cx - textWidth(label, now) div 2, r.y + d + dp(4), label,
+      let label = ellipsizeKept(s, slot - dp(4))
+      text(cx - textWidth(label[], now) div 2, r.y + d + dp(4), label[],
            if done or now: th.text else: th.gray, now)
     if focused and now: focusDots(inset(cr, -3))
     if accessOn:
@@ -2500,16 +2500,16 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
           pushClip(rect(cell.x, gy + gh * b div 4, cell.w, gh * (b + 1) div 4 - gh * b div 4))
           text(gx, gy, glyph, mixColor(c, color(86, 86, 86), b / 3), gst)
           popClip()
-      let l = ellipsize(label, slot - dp(4), lst)
-      text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + gh, l, lc, lst)
+      let l = ellipsizeKept(label, slot - dp(4), lst)
+      text(cell.x + (cell.w - textWidth(l[], lst)) div 2, gy + gh, l[], lc, lst)
     elif flat and cell.w >= dp(150):
       # (Harmony on a tablet: the glyph beside its name; the chosen one's bold)
       let lst = style(size = 0.95, bold = on)
-      let l = ellipsize(label, slot - textWidth(glyph, gst) - dp(24), lst)
-      let tw = textWidth(glyph, gst) + dp(8) + textWidth(l, lst)
+      let l = ellipsizeKept(label, slot - textWidth(glyph, gst) - dp(24), lst)
+      let tw = textWidth(glyph, gst) + dp(8) + textWidth(l[], lst)
       let x0 = cell.x + (cell.w - tw) div 2
       text(x0, cell.y + (cell.h - lineHeight(gst)) div 2, glyph, c, gst)
-      text(x0 + textWidth(glyph, gst) + dp(8), cell.y + (cell.h - lineHeight(lst)) div 2, l, lc, lst)
+      text(x0 + textWidth(glyph, gst) + dp(8), cell.y + (cell.h - lineHeight(lst)) div 2, l[], lc, lst)
     elif floating and (i == searchAt or small):
       # (a round button of its own, or the bar shrunk to it: its glyph alone)
       text(gx, cell.y + (cell.h - lineHeight(gst)) div 2, glyph, c, gst)
@@ -2518,14 +2518,14 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       let gy = cell.y + (cell.h - lineHeight(gst) - lineHeight(lst)) div 2
       if darkGloss and i == sel: text(gx, gy - 1, glyph, withAlpha(color(0, 0, 0), 90), gst)
       text(gx, gy, glyph, c, gst)
-      let l = ellipsize(label, slot - dp(8), lst)
-      text(cell.x + (cell.w - textWidth(l, lst)) div 2, gy + lineHeight(gst), l, lc, lst)
+      let l = ellipsizeKept(label, slot - dp(8), lst)
+      text(cell.x + (cell.w - textWidth(l[], lst)) div 2, gy + lineHeight(gst), l[], lc, lst)
     else:
       text(gx, cell.y + dp(5), glyph, c, gst)
       let lst = if flat and on: style(size = smallText(0.8), bold = true) else: st   # (Harmony: chosen, bold)
-      let l = ellipsize(label, slot - dp(4), lst)
-      text(cell.x + (cell.w - textWidth(l, lst)) div 2,
-           cell.y + dp(6) + lineHeight(gst), l, lc, lst)
+      let l = ellipsizeKept(label, slot - dp(4), lst)
+      text(cell.x + (cell.w - textWidth(l[], lst)) div 2,
+           cell.y + dp(6) + lineHeight(gst), l[], lc, lst)
     if i < navBadges.len and navBadges[i].len > 0:
       # (its badge: a red capsule, white bold digits, at the glyph's top right)
       let bst = style(size = smallText(0.72), bold = true)
@@ -2614,6 +2614,8 @@ proc sparkline*(values: openArray[float]; w = 0; h = 0; color = Color();
     thickLine(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], max(1.0, float(dp(2)) * 0.75), c)
   disc(pts[^1][0], pts[^1][1], float(dp(2)), c)
 
+var ringText: string
+
 proc progressRing*(value: float; size = 0; color = Color(); showText = true) =
   ## A round progress indicator, `value` from 0.0 to 1.0.
   let d = if size > 0: size else: FontH * 3
@@ -2639,9 +2641,11 @@ proc progressRing*(value: float; size = 0; color = Color(); showText = true) =
       pts.add (cx + (d / 2 - width) * cos(a), cy + (d / 2 - width) * sin(a))
     polygon(pts, c)
   if showText:
-    let s = $int(round(v * 100)) & "%"
+    ringText.setLen(0)               # (0.99.17: written in place -- made each frame before)
+    ringText.addInt int(round(v * 100))
+    ringText.add '%'
     let st = style(bold = true, size = max(0.7, d / FontH / 3.2))
-    text(int(cx) - textWidth(s, st) div 2, int(cy) - lineHeight(st) div 2, s, th.text, st)
+    text(int(cx) - textWidth(ringText, st) div 2, int(cy) - lineHeight(st) div 2, ringText, th.text, st)
 
 proc usageBar*(used, total: int64; w = 0; h = 0) =
   ## How full something is (a drive): a bar, red when over 90%.

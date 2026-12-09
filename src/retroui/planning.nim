@@ -1542,6 +1542,8 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
 
 # ---- dashboard tiles ------------------------------------------------------------------------------
 
+var trendPts: seq[(float, float)]
+
 proc trendLine(r: Rect; values: openArray[float]; c: Color) =
   if values.len < 2: return
   var lo = values[0]
@@ -1551,18 +1553,20 @@ proc trendLine(r: Rect; values: openArray[float]; c: Color) =
     lo = min(lo, v)
     hi = max(hi, v)
   let span = if hi > lo: hi - lo else: 1.0
-  var pts: seq[(float, float)]
+  # (0.99.17: its points in a list kept from frame to frame -- two made each frame before)
+  trendPts.setLen(0)
   for i, v in values:
     let vv = if v.isNaN: lo else: v
-    pts.add (float(r.x) + float(r.w - 1) * float(i) / float(values.high),
-             float(r.y + r.h - 2) - float(r.h - 4) * (vv - lo) / span)
-  var area = pts
-  area.add (float(r.x + r.w - 1), float(r.y + r.h))
-  area.add (float(r.x), float(r.y + r.h))
-  polygon(area, mixColor(th.field, c, 0.18))
-  for i in 1 ..< pts.len:
-    thickLine(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], max(1.0, float(dp(2)) * 0.75), c)
-  disc(pts[^1][0], pts[^1][1], float(dp(2)), c)
+    trendPts.add (float(r.x) + float(r.w - 1) * float(i) / float(values.high),
+                  float(r.y + r.h - 2) - float(r.h - 4) * (vv - lo) / span)
+  let n = trendPts.len
+  trendPts.add (float(r.x + r.w - 1), float(r.y + r.h))
+  trendPts.add (float(r.x), float(r.y + r.h))
+  polygon(trendPts, mixColor(th.field, c, 0.18))
+  for i in 1 ..< n:
+    thickLine(trendPts[i - 1][0], trendPts[i - 1][1], trendPts[i][0], trendPts[i][1],
+              max(1.0, float(dp(2)) * 0.75), c)
+  disc(trendPts[n - 1][0], trendPts[n - 1][1], float(dp(2)), c)
 
 proc fitted(s: string; w: int; size: float): TextStyle =
   ## A bold style of `size` (times the text), smaller when `s` does not
@@ -1587,6 +1591,8 @@ proc tileFrame(r: Rect; accent: Color; hot, focused: bool) =
   box(r, th.edge)
   fill(rect(r.x + 1, r.y + 1, r.w - 2, dp(3)), accent)
   if focused: focusDots(inset(r, 3))
+
+var kpiText: string
 
 proc kpiTile*(label, value: string; delta = NaN; deltaNote = "";
               lowerIsBetter = false; trend: openArray[float] = [];
@@ -1625,14 +1631,16 @@ proc kpiTile*(label, value: string; delta = NaN; deltaNote = "";
     let c = if delta == 0: th.gray elif (delta > 0) != lowerIsBetter: good() else: bad()
     let a = dp(5)
     if delta != 0: arrow(x + a, y + FontH div 2, if delta > 0: dUp else: dDown, c, a)
-    let pct = formatNumber(abs(delta) * 100, 1) & " %"
-    text(x + 2 * a + dp(4), y, pct, c, true)
+    kpiText.setLen(0)                 # (0.99.17: written in place, each frame)
+    kpiText.addNumber(abs(delta) * 100, 1)
+    kpiText.add " %"
+    text(x + 2 * a + dp(4), y, kpiText, c, true)
     if deltaNote.len > 0:
-      let nx = x + 2 * a + dp(10) + textWidth(pct, true)
-      text(nx, y, ellipsize(deltaNote, max(0, x + tw - nx)), secondaryText())
+      let nx = x + 2 * a + dp(10) + textWidth(kpiText, true)
+      text(nx, y, ellipsizeKept(deltaNote, max(0, x + tw - nx))[], secondaryText())
     y += FontH + dp(2)
   elif deltaNote.len > 0:
-    text(x, y, ellipsize(deltaNote, tw), secondaryText())
+    text(x, y, ellipsizeKept(deltaNote, tw)[], secondaryText())
     y += FontH + dp(2)
   if trend.len >= 2:
     trendLine(rect(x, y + dp(3), tw, dp(22)), trend, accent)

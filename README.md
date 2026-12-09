@@ -1105,6 +1105,18 @@ app "Notes", 420, 300:
   something for the app (a notification's button, a share, a link):
   Android apps asked it every frame, Java's garbage by the megabyte a
   minute.
+- **Where the time went, said by the kit** (0.99.17, from a clock app and
+  an IPTV player on tablets, and a media app): a late frame's container
+  says its longest stretch of the app's own code and between which of its
+  parts; the report counts the pictures that failed by why, and says where
+  Vulkan's pipelines are kept and what was read (on Android they were
+  never kept: every start made them again); a page's first frame lists
+  the glyphs `warmText` should have made; "the rest" of the memory by
+  name and the GPU's textures by part. `pictureFromBytes` for a picture
+  in memory; Android asks Java less (`cancelNotifyAt` of a tag never set,
+  `haptic`, `powerSavingNow`, the system font's text); invoice, ledger and
+  charts make nothing at rest too (numbers, dates, combos, grids' titles,
+  charts' legends, trees, phone controls' cut text).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -4776,7 +4788,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_memo` | `memo` (0.97): a part not run again while a spinner turns beside it, the same pixels as its code draws, the control after it keeps its id, run again when its inputs change, a click inside it, a key; a spinner scrolled out of view asks for no frames, the inspector names one in view |
 | `test_idle` | every example of the guide drawn and left: none asks for frames at rest but those that show something moving |
 | `test_scrollmove` | a scrolled view's pixels moved instead of drawn again: the same pixels as drawn, a scroll bar and what is over it drawn, a band at each edge drawn |
-| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation; (0.99.5) a grid of 100,000 rows scrolled (`cell(row, col, into)`), paragraphs wrapped to a new width every frame, a phone's settings page in Gloss, type in another size every frame, 500 springs; (0.99.16) an alert and an action sheet, a line chart's axis, a label of two lines and a wrapped one, a grid of a table's rows, a form a screen reader reads, the Open dialog (none, 81 before), Retro Tasks' every page on a phone and a tablet (none, 16 to 166 before) |
+| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation; (0.99.5) a grid of 100,000 rows scrolled (`cell(row, col, into)`), paragraphs wrapped to a new width every frame, a phone's settings page in Gloss, type in another size every frame, 500 springs; (0.99.16) an alert and an action sheet, a line chart's axis, a label of two lines and a wrapped one, a grid of a table's rows, a form a screen reader reads, the Open dialog (none, 81 before), Retro Tasks' every page on a phone and a tablet (none, 16 to 166 before); (0.99.17) number fields, a list of a table's headers, charts with a legend and a title, a phone's rows and buttons with words made at run time (invoice's, charts', none) |
 | `test_strict` | `RETRO_STRICT=1`: a slow frame named with where it was, a file read in a frame said |
 | `test_latency` | input to the screen: `inputToScreenMs`, a drag drawn ahead of the finger, a fling from where it shows |
 | `test_game` | `retroui/game` (0.97): the game's screen in whole pixels, sprites from a sheet's frames -- mirrored, tinted, faded, turned, by depth --, the camera, a point of the window in the game, 60 and 30 steps a second, none paused, an animation's frames, keys held and let go, a box landing on tiles and stopped by a wall, a grid of many things, particles |
@@ -4827,6 +4839,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_pipback`, `test_apkclang`, `test_appblock` | the small window over the others and back where it was (X11); an APK built with clang and lld without the NDK (0.99.13); the `app` block's names each frame's own (0.99.14) |
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
+| `test_v09917` | 0.99.17: a call into the system inside another counted once and named only when slow, a late frame's container saying its longest stretch of the app's own code, the pictures that failed counted by why (`picturesFailedText`), `pictureFromBytes`, Android's alarm tags kept on the Nim side, a page's first frame saying the glyphs not made ahead and `warmText`'s made, the textures by part (`drawingTextures`), `accessName` made only with a screen reader, `addNumber` and `addDate` |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
 | `soak_maps3d` (not in `nimble test`: a few minutes, `nim c -r -d:release -d:useMalloc tests/soak_maps3d.nim`) | a long session: the street map moved and zoomed over the world through thousands of tiles, then a model's clips played for thousands of frames -- the memory levels off |
 

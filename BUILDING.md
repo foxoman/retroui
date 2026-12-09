@@ -1390,6 +1390,19 @@ build/retroapk tests/android/javacheck.nim --debuggable --abi:arm64-v8a -o:build
 sh tests/android/javacheck.sh build/javacheck.apk live/java
 ```
 
+On real phones and tablets (0.99.17) it runs as a Game Loop test in Firebase Test Lab, after the
+device check (`devices.yml`, the same key and devices): built with `--game-loop`, its lines
+written to the file Test Lab gives it and brought back (`tools/ftlresults.py java STATUS
+javacheck`); it ends by itself, so the notification with the app closed is said as INFO there.
+
+Examples at rest (0.99.16, 0.99.17): `tools/restallocs.sh` builds each example named with
+`-d:nimAllocStats` and counts 120 frames at rest; `NAME@CONTROL` clicks CONTROL first (a page of
+it; a space in its name written `_`):
+
+```sh
+xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh ledger podcast@Queue grow@See_my_plan
+```
+
 A report from a phone of the app's own frames (0.99.7): `startFrameReport()` as it starts,
 `profPage = "..."` as its pages change, `frameReportText()` into its own report -- each page's
 frames at rest, with a finger down and gliding, and the slowest with their spans.

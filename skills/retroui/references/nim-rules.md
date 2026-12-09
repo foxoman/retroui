@@ -1,6 +1,6 @@
 # Nim rules for the kit and for apps: Nim 2 today, Nim 3 tomorrow
 
-(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How code is written so it copies nothing it need not, allocates nothing in a frame at rest,
 makes no cycles, and is ready for Nim 3 (Nimony). For apps and for the kit itself.

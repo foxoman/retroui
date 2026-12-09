@@ -98,12 +98,12 @@ NOT_CONTROLS = {
     "business": {
         # Date, the plain value the date controls edit
         "date", "daysInMonth", "valid", "today", "dayNumber", "fromDayNumber",
-        "addDays", "addMonths", "weekday", "<", "<=", "$", "parseDate",
+        "addDays", "addMonths", "weekday", "<", "<=", "$", "parseDate", "addDate",
         # begin/end halves of tree and split
         "beginTree", "endTree", "beginNode", "endNode", "nodeRect",
         "beginSplit", "splitNext", "endSplit",
         # numbers as text, a folder
-        "formatNumber", "parseNumber", "downloadsDir",
+        "formatNumber", "parseNumber", "addNumber", "downloadsDir",
         # the dots `grid`'s `badges` draw (shown with the file list's tags)
         "badgeDots", "badgeDotsW",
     },

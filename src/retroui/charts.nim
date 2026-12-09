@@ -624,8 +624,13 @@ proc lighter(c: Color): Color = mixColor(c, color(255, 255, 255), 0.3)
 
 proc shown(hidden, k: int): bool {.inline.} = k >= 30 or (hidden and (1 shl k)) == 0
 
-proc fitText(s: string; maxW: int; st = TextStyle()): string =
-  if maxW <= 4: "" elif textWidth(s, st) <= maxW: s else: ellipsize(s, maxW, st)
+var noText = ""                 # (fitText's when there is no room)
+var pieText: string               # (0.99.17: a pie's slice's share, written in place)
+
+proc fitText(s: string; maxW: int; st = TextStyle()): ptr string =
+  ## (0.99.17: where the text as it fits is kept -- `ellipsizeKept`'s --: a label that fits was
+  ## copied, each frame; it holds until the next text is cut)
+  if maxW <= 4: addr noText else: ellipsizeKept(s, maxW, st)
 
 proc centerText(cx, y: int; s: string; c: Color; st = TextStyle()) =
   text(cx - textWidth(s, st) div 2, y, s, c, st)
@@ -711,7 +716,7 @@ proc catLabels(labels: openArray[string]; n: int; plot: Rect; slot: float) =
   for i in countup(0, min(n, labels.len) - 1, k):
     let cx = plot.x + int(slot * (float(i) + 0.5))
     let s = fitText(labels[i], max(dp(12), int(slot * float(k)) - dp(4)))
-    centerText(cx, plot.y + plot.h + dp(4), s, th.fieldText)
+    centerText(cx, plot.y + plot.h + dp(4), s[], th.fieldText)
 
 proc polyline(pts: openArray[(float, float)]; width: float; c: Color) =
   ## A line through the points, with round joins.
@@ -920,18 +925,19 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
       let cy = plot.y + int(slot * (float(i) + 0.5))
       if cy - FontH div 2 >= lastY:
         let s = fitText(labels[i], plot.x - area.x - dp(8))
-        text(plot.x - dp(5) - textWidth(s), cy - FontH div 2, s, th.fieldText)
+        text(plot.x - dp(5) - textWidth(s[]), cy - FontH div 2, s[], th.fieldText)
         lastY = cy + FontH div 2
   else:
     yAxis(vAxis, plot, o.format, false, o.grid)
     if kind == chCombo: yAxis(vAxis2, plot, o.format2, true, false)
     let nn = if totalBar: n + 1 else: n
-    var labs = @labels
     if totalBar:
+      var labs = @labels
       while labs.len < n: labs.add ""
       labs.setLen(n)
       labs.add o.totalLabel
-    catLabels(labs, nn, plot, float(plot.w) / float(nn))
+      catLabels(labs, nn, plot, float(plot.w) / float(nn))
+    else: catLabels(labels, nn, plot, float(plot.w) / float(nn))   # (0.99.17: not copied each frame)
   if o.xTitle.len > 0:
     centerText(plot.x + plot.w div 2, area.y + area.h - FontH, o.xTitle, secondaryText())
   if o.yTitle.len > 0 and not horiz:
@@ -1210,7 +1216,7 @@ proc histogramChart(ser: openArray[Series]; o: ChartOpts; area: Rect; hot: (int,
 
 proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series];
               o: ChartOpts; area: Rect; hidden: int; hot: (int, int)) =
-  pie = PieGeo()
+  pie.on = false
   if ser.len == 0:
     noData(area)
     return
@@ -1227,7 +1233,11 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
   let cx = float(area.x) + float(area.w) / 2
   let cy = float(area.y) + float(area.h) / 2
   let r0 = if kind == chDonut: r1 * clamp(o.hole, 0.1, 0.9) else: 0.0
-  pie = PieGeo(on: true, cx: cx, cy: cy, r0: r0, r1: r1, a0: -PI / 2)
+  # (0.99.17: its slices' ends kept from frame to frame -- a new PieGeo made them anew)
+  pie.on = true
+  (pie.cx, pie.cy, pie.r0, pie.r1, pie.a0) = (cx, cy, r0, r1, -PI / 2)
+  pie.ends.setLen(0)
+  pie.idx.setLen(0)
   var a = -PI / 2
   let small = style(size = 0.85, bold = true)
   for i in 0 ..< n:
@@ -1253,10 +1263,14 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
     let pct = v / total
     if b - a > 0.32 and r1 - r0 > float(FontH):
       let lr = if r0 > 0: (r0 + r1) / 2 else: r1 * 0.62
-      let t = if o.dataLabels: fmtValue(v, o.format) else: $iround((pct * 100)) & "%"
-      let tw = textWidth(t, small)
+      pieText.setLen(0)               # (0.99.17: written in place -- made anew each frame)
+      if o.dataLabels: pieText.add fmtValue(v, o.format)
+      else:
+        pieText.addInt iround((pct * 100))
+        pieText.add '%'
+      let tw = textWidth(pieText, small)
       text(int(x + cos(mid) * lr) - tw div 2, int(y + sin(mid) * lr) - lineHeight(small) div 2,
-           t, textOn(c), small)
+           pieText, textOn(c), small)
     a = b
   if kind == chDonut and r0 > float(FontH) * 1.5:
     let t = fmtValue(total, NumFormat(short: total >= 1e6, decimals: o.format.decimals,
@@ -1269,7 +1283,7 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
     let th1 = lineHeight(big)
     text(int(cx) - tw div 2, int(cy) - th1 div 2 - FontH div 2 + 1, t, th.fieldText, big)
     let cap = fitText(if s.name.len > 0: s.name else: "Total", int(r0 * 1.6))
-    centerText(int(cx), int(cy) + th1 div 2 - FontH div 2 + 1, cap, secondaryText())
+    centerText(int(cx), int(cy) + th1 div 2 - FontH div 2 + 1, cap[], secondaryText())
 
 proc pieTarget(px, py: int): int =
   ## The slice at the point, -1 if none.
@@ -1437,10 +1451,10 @@ proc funnelChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts
     if h < FontH: continue
     let ty = int(y0) + (h - FontH) div 2
     if side:
-      text(area.x + fw + dp(8), ty, fitText(texts[j], tw - dp(8)), th.fieldText)
+      text(area.x + fw + dp(8), ty, fitText(texts[j], tw - dp(8))[], th.fieldText)
     else:
       let t = fitText(texts[j], int(min(wTop, wBot)) - dp(6))
-      centerText(cx, ty, t, textOn(c))
+      centerText(cx, ty, t[], textOn(c))
 
 proc gaugeChart(ser: openArray[Series]; o: ChartOpts; area: Rect; hot: (int, int)) =
   let v = if ser.len > 0: ser[0].val(0) else: NaN
@@ -1540,7 +1554,7 @@ proc heatmapChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpt
     let y1 = plot.y + int(ch * float(k + 1))
     if y1 - y0 >= FontH div 2 or k mod max(1, int(ceil(float(FontH) / ch))) == 0:
       let s = fitText(ser[k].name, rw - dp(6))
-      text(plot.x - dp(4) - textWidth(s), y0 + (y1 - y0 - FontH) div 2, s, th.fieldText)
+      text(plot.x - dp(4) - textWidth(s[]), y0 + (y1 - y0 - FontH) div 2, s[], th.fieldText)
     for i in 0 ..< cols:
       let x0 = plot.x + int(cw * float(i))
       let x1 = plot.x + int(cw * float(i + 1))
@@ -1607,12 +1621,12 @@ proc radarChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts;
     line(int(cx), int(cy), int(cx + cos(t) * r), int(cy + sin(t) * r), gridColor())
     if i < labels.len:
       let s = fitText(labels[i], area.w div 4)
-      let tw = textWidth(s)
+      let tw = textWidth(s[])
       let lx = cx + cos(t) * (r + dpf(6))
       let ly = cy + sin(t) * (r + dpf(6))
       let x = if cos(t) > 0.3: int(lx) elif cos(t) < -0.3: int(lx) - tw else: int(lx) - tw div 2
       let y = if sin(t) > 0.3: int(ly) elif sin(t) < -0.3: int(ly) - FontH else: int(ly) - FontH div 2
-      text(x, y, s, th.fieldText)
+      text(x, y, s[], th.fieldText)
   let small = style(size = smallText(0.8))
   for k in 1 ..< rings:
     let v = a + step * float(k)
@@ -1712,10 +1726,10 @@ proc treemapChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpt
     let name = if idx < labels.len: labels[idx] else: ""
     if cr.w > dp(30) and cr.h > FontH + 4:
       pushClip(cr)
-      text(cr.x + dp(4), cr.y + dp(3), fitText(name, cr.w - dp(8), style(bold = true)), textOn(c), true)
+      text(cr.x + dp(4), cr.y + dp(3), fitText(name, cr.w - dp(8), style(bold = true))[], textOn(c), true)
       if cr.h > FontH * 2 + 6:
         text(cr.x + dp(4), cr.y + dp(3) + FontH,
-             fitText(fmtValue(v, o.format) & "  " & $iround((v / total * 100)) & "%", cr.w - dp(8), small),
+             fitText(fmtValue(v, o.format) & "  " & $iround((v / total * 100)) & "%", cr.w - dp(8), small)[],
              textOn(c), small)
       popClip()
 
@@ -1781,7 +1795,7 @@ proc bulletChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts
     hits.add (rect(plot.x, int(y0), plot.w, max(1, int(rowH))), 0, i)
     if i < labels.len:
       let s = fitText(labels[i], lw - dp(10), style(bold = true))
-      text(plot.x - dp(6) - textWidth(s, true), int(y0 + (rowH - float(FontH)) / 2), s, th.fieldText, true)
+      text(plot.x - dp(6) - textWidth(s[], true), int(y0 + (rowH - float(FontH)) / 2), s[], th.fieldText, true)
 
 # ---- the tooltip ------------------------------------------------------------------------------------
 
@@ -1896,18 +1910,35 @@ proc drawTip(x, y: int; head: string; lines: openArray[(string, Color)]) =
   box(r, th.frame)
   var yy = r.y + dp(4)
   if head.len > 0:
-    text(r.x + dp(6), yy, fitText(head, r.w - dp(12), style(bold = true)), th.tipText, true)
+    text(r.x + dp(6), yy, fitText(head, r.w - dp(12), style(bold = true))[], th.tipText, true)
     yy += FontH
   for (t, c) in lines:
     fill(rect(r.x + dp(6), yy + (FontH - sw) div 2, sw, sw), c)
-    text(r.x + dp(6) + sw + dp(5), yy, fitText(t, r.w - dp(12) - sw - dp(5)), th.tipText)
+    text(r.x + dp(6) + sw + dp(5), yy, fitText(t, r.w - dp(12) - sw - dp(5))[], th.tipText)
     yy += FontH
   popLayer()
 
 # ---- the chart --------------------------------------------------------------------------------------
 
+var
+  legendKept: seq[tuple[name: string; c: Color; k: int; off: bool]]
+    # (0.99.17: the legend's entries, made again in place each frame -- their names' room kept:
+    # a chart at rest made its legend anew each frame)
+  legendN: int                    # (... how many of them are this chart's: the rest kept for another)
+  legendRows: seq[tuple[row, item, w: int]]
+  legendRects: seq[(Rect, int)]
+
 proc legendItems(kind: ChartKind; labels: openArray[string]; ser: openArray[Series];
-                 o: ChartOpts; hidden: int): seq[tuple[name: string; c: Color; k: int; off: bool]] =
+                 o: ChartOpts; hidden: int) =
+  ## (into `legendKept`)
+  var n = 0
+  template entry(cc: Color; kk: int; oo: bool) =
+    if n == legendKept.len: legendKept.add ("", cc, kk, oo)
+    legendKept[n].name.setLen(0)
+    legendKept[n].c = cc
+    legendKept[n].k = kk
+    legendKept[n].off = oo
+  defer: legendN = n             # (not shortened: two charts a frame would make the longer one's again)
   case kind
   of chPie, chDonut, chFunnel, chTreemap:
     if ser.len == 0 or (kind in {chFunnel, chTreemap} and o.legend == laAuto): return
@@ -1916,11 +1947,18 @@ proc legendItems(kind: ChartKind; labels: openArray[string]; ser: openArray[Seri
       let v = ser[0].val(i)
       if ok(v) and v > 0 and shown(hidden, i): total += v
     for i in 0 ..< min(ser[0].values.len, 60):
-      var name = if i < labels.len: labels[i] else: "#" & $(i + 1)
+      entry(pointColor(o, ser[0], i, i), i, not shown(hidden, i))
+      template name: untyped = legendKept[n].name
+      if i < labels.len: name.add labels[i]
+      else:
+        name.add '#'
+        name.addInt i + 1
       let v = ser[0].val(i)
       if kind in {chPie, chDonut} and total > 0 and ok(v) and v > 0 and shown(hidden, i):
-        name.add " " & $iround((v / total * 100)) & "%"
-      result.add (name, pointColor(o, ser[0], i, i), i, not shown(hidden, i))
+        name.add ' '
+        name.addInt iround((v / total * 100))
+        name.add '%'
+      inc n
   of chGauge, chHeatmap, chHistogram, chWaterfall, chCandle, chBullet: discard
   else:
     let named = ser.len > 1 or (ser.len == 1 and ser[0].name.len > 0)
@@ -1928,8 +1966,12 @@ proc legendItems(kind: ChartKind; labels: openArray[string]; ser: openArray[Seri
     for k in 0 ..< ser.len:
       template s: Series = ser[k]   # (not copied)
       if k >= 60: break
-      result.add ((if s.name.len > 0: s.name else: "Series " & $(k + 1)),
-                  seriesColor(o, s, k), k, not shown(hidden, k))
+      entry(seriesColor(o, s, k), k, not shown(hidden, k))
+      if s.name.len > 0: legendKept[n].name.add s.name
+      else:
+        legendKept[n].name.add "Series "
+        legendKept[n].name.addInt k + 1
+      inc n
 
 const chartKindNames*: array[ChartKind, string] = [
   "Bars", "Bars sideways", "Stacked bars", "Stacked 100%", "Lines", "Areas",
@@ -1939,7 +1981,9 @@ const chartKindNames*: array[ChartKind, string] = [
   ## Names of the kinds for people (a chart type combo box).
 
 proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series];
-               o: ChartOpts; height, w: int): ChartEvent =
+               o: ChartOpts; height, w: int; title = ""): ChartEvent =
+  # (0.99.17: `title` in place of `o.title` when given -- the options copied to set it, each frame)
+  let tt = if title.len > 0: unsafeAddr title else: unsafeAddr o.title
   result.series = -1
   result.index = -1
   result.hidden = -1
@@ -1949,7 +1993,7 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
   # values read as they do anywhere)
   beginKeepSides(r)
   defer: endKeepSides()
-  let id = makeId(fnv(ord(kind), fnv("\0", fnv(o.title, fnv("\0", fnv(o.key, fnv("chart\0")))))))
+  let id = makeId(fnv(ord(kind), fnv("\0", fnv(tt[], fnv("\0", fnv(o.key, fnv("chart\0")))))))
     # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)
   let hidden = st.aux
@@ -1962,59 +2006,66 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
   var inner = inset(r, dp(8))
   pushClip(inset(r, 1))
   # titles
-  if o.title.len > 0:
-    let t = fitText(o.title, inner.w, style(bold = true))
-    centerText(r.x + r.w div 2, inner.y, t, th.fieldText, style(bold = true))
+  if tt[].len > 0:
+    let t = fitText(tt[], inner.w, style(bold = true))
+    centerText(r.x + r.w div 2, inner.y, t[], th.fieldText, style(bold = true))
     inner.y += FontH
     inner.h -= FontH
   if o.subtitle.len > 0:
     let t = fitText(o.subtitle, inner.w)
-    centerText(r.x + r.w div 2, inner.y, t, secondaryText())
+    centerText(r.x + r.w div 2, inner.y, t[], secondaryText())
     inner.y += FontH
     inner.h -= FontH
-  if o.title.len > 0 or o.subtitle.len > 0:
+  if tt[].len > 0 or o.subtitle.len > 0:
     inner.y += dp(4)
     inner.h -= dp(4)
   # the legend: at the right when there is room, else under the chart
-  let items = if o.legend == laNone: @[] else: legendItems(kind, labels, ser, o, hidden)
+  if o.legend == laNone: legendN = 0 else: legendItems(kind, labels, ser, o, hidden)
+  template legend: untyped = legendKept.toOpenArray(0, legendN - 1)
   let sw = dp(10)
   var widest = 0
-  for it in items: widest = max(widest, sw + dp(5) + textWidth(it.name))
-  let right = items.len > 0 and (o.legend == laRight or
+  for it in legend: widest = max(widest, sw + dp(5) + textWidth(it.name))
+  let right = legend.len > 0 and (o.legend == laRight or
               (o.legend == laAuto and not isCompact() and inner.w >= dp(380) and
                widest + dp(16) <= inner.w div 3 and
-               items.len * (FontH + dp(3)) <= inner.h))
-  var legendRects: seq[(Rect, int)]
-  if items.len > 0:
+               legend.len * (FontH + dp(3)) <= inner.h))
+  legendRects.setLen(0)
+  if legend.len > 0:
     if right:
       let lw = widest + dp(12)
-      var y = inner.y + max(0, (inner.h - items.len * (FontH + dp(3))) div 2)
-      for it in items:
+      var y = inner.y + max(0, (inner.h - legend.len * (FontH + dp(3))) div 2)
+      for it in legend:
         if y + FontH > inner.y + inner.h: break
         legendRects.add (rect(inner.x + inner.w - lw + dp(8), y, widest + dp(4), FontH + 2), it.k)
         y += FontH + dp(3)
       inner.w -= lw
     else:
       # rows under the chart, at most three
-      var rowsY: seq[seq[(int, int)]] = @[@[]]     # (item, width)
+      legendRows.setLen(0)
+      var row = 0
       var x = 0
-      for j, it in items:
-        let iw = min(sw + dp(5) + textWidth(it.name), inner.w) + dp(14)
+      for j in 0 ..< legend.len:
+        let iw = min(sw + dp(5) + textWidth(legend[j].name), inner.w) + dp(14)
         if x > 0 and x + iw > inner.w:
-          if rowsY.len >= 3: break
-          rowsY.add @[]
+          if row >= 2: break
+          inc row
           x = 0
-        rowsY[^1].add (j, iw)
+        legendRows.add (row, j, iw)
         x += iw
-      let lh = rowsY.len * (FontH + dp(2)) + dp(4)
+      let lh = (row + 1) * (FontH + dp(2)) + dp(4)
       var y = inner.y + inner.h - lh + dp(4)
-      for rowItems in rowsY:
+      var q = 0
+      for rw in 0 .. row:
         var tw = 0
-        for (_, iw) in rowItems: tw += iw
+        var e = q
+        while e < legendRows.len and legendRows[e].row == rw:
+          tw += legendRows[e].w
+          inc e
         var xx = inner.x + max(0, (inner.w - tw) div 2)
-        for (j, iw) in rowItems:
-          legendRects.add (rect(xx, y, iw - dp(10), FontH + 2), items[j].k)
-          xx += iw
+        while q < e:
+          legendRects.add (rect(xx, y, legendRows[q].w - dp(10), FontH + 2), legend[legendRows[q].item].k)
+          xx += legendRows[q].w
+          inc q
         y += FontH + dp(2)
       inner.h -= lh
   # legend clicks: hide or show again (before the plot takes the press)
@@ -2041,19 +2092,20 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
   else: categoryChart(kind, labels, ser, o, inner, hidden, hot)
   # the legend
   let small = TextStyle()
-  for j, (lr, k) in legendRects:
-    var it = items[0]
-    for x in items:
-      if x.k == k: it = x
+  for (lr, k) in legendRects:
+    var at = 0
+    for q in 0 ..< legend.len:
+      if legend[q].k == k: at = q
+    template it: untyped = legend[at]
     let off = it.off
     let b = rect(lr.x + 1, lr.y + (lr.h - sw) div 2, sw, sw)
     if off: box(b, th.gray) else: fill(b, it.c)
     if not off: box(b, darker(it.c))
     let tx = lr.x + sw + dp(6)
     let t = fitText(it.name, lr.x + lr.w - tx + dp(8), small)
-    text(tx, lr.y + 1, t, if off: th.gray else: th.fieldText, small)
-    if off: hline(tx, lr.y + 1 + FontH div 2, textWidth(t), th.gray)
-    if hovered(lr): hline(tx, lr.y + FontH, textWidth(t), th.fieldText)
+    text(tx, lr.y + 1, t[], if off: th.gray else: th.fieldText, small)
+    if off: hline(tx, lr.y + 1 + FontH div 2, textWidth(t[]), th.gray)
+    if hovered(lr): hline(tx, lr.y + FontH, textWidth(t[]), th.fieldText)
   popClip()
   # what is under the mouse, tapped, or chosen with the keys
   proc targetAt(px, py: int): (int, int) =
@@ -2139,7 +2191,7 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
       let (head, lines) = tipLines(kind, labels, ser, o, hidden, target[0], target[1])
       v = head
       for l in lines: v.add ", " & l[0]
-    accessNode(arImage, o.title, v, id = id, r = r, help = about)
+    accessNode(arImage, tt[], v, id = id, r = r, help = about)
   ui.lastId = id
   ui.lastRect = r
 
@@ -2152,9 +2204,7 @@ proc chart*(title: string; kind: ChartKind; labels: openArray[string];
   ## focus), click events. `height` in pixels (0: a good height for the
   ## screen, -1: the room left); `opts` for the rest (its title is
   ## `title`).
-  var o = opts
-  if title.len > 0: o.title = title
-  chartImpl(kind, labels, series, o, height, w)
+  chartImpl(kind, labels, series, opts, height, w, title)
 
 proc chart*(kind: ChartKind; labels: openArray[string]; series: openArray[Series];
             opts: ChartOpts; height = 0; w = 0): ChartEvent {.discardable.} =
@@ -2201,9 +2251,7 @@ proc chart*(title: string; kind: ChartKind; t: DataTable; labelCol: string;
   ## `chart("Sales", chBar, readCsv("sales.csv"), "Month", ["2025", "2026"])`.
   var cols: seq[int]
   for n in valueCols: cols.add t.colIndex(n)
-  var o = opts
-  if title.len > 0: o.title = title
-  chartImpl(kind, t.labels(labelCol), tableSeries(t, kind, cols), o, height, w)
+  chartImpl(kind, t.labels(labelCol), tableSeries(t, kind, cols), opts, height, w, title)
 
 # ---- the charts of before ----------------------------------------------------------------------------
 

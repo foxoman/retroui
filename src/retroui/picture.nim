@@ -27,7 +27,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[tables, strutils, sets, hashes]
-import core, gfx, widgets, modern, background, lru, assetfetch, memwatch, nerdicons
+import core, gfx, widgets, modern, background, lru, assetfetch, memwatch, nerdicons, frameprof
 import systemimage   # (the system's own JPEG decoder where it has one: `systemJpegDecoder`)
 import media
 
@@ -68,6 +68,7 @@ var
   handedOut: HashSet[pointer]          # (0.99.11: given to the app -- `pictureBitmap` --: its pixels kept)
   errors: Table[string, string]        # (0.99.16: why a picture failed, by its address or file)
   failedCount = 0
+  failedWhy: CountTable[string]        # (0.99.17: ... how many failed for each reason: the report's)
   slots: Table[uint64, tuple[which: string; k: PicKey; fit: PictureFit; round: bool]]
     # (0.99.16: what a memo's code asked for that had not come -- `memoNote`)
 
@@ -91,6 +92,22 @@ proc picturesFailed*(): int = failedCount
   ## (0.99.16) How many pictures could not be had since the program started (a download that
   ## failed, a file that is not a picture): `pictureError` says why.
 
+proc picturesFailedText*(): string =
+  ## (0.99.17) The pictures that failed since the program started, by why, the most first:
+  ## `34 -- "HTTP 404": 30, "timed out": 4` -- "" when none did. The frame report has it as its
+  ## line "pictures that failed" (`frameReportText`).
+  if failedCount == 0: return ""
+  var why = failedWhy
+  why.sort()
+  result = $failedCount & " --"
+  var n = 0
+  for w, c in why:
+    if n == 6:
+      result.add ", ..."
+      break
+    result.add (if n == 0: " \"" else: ", \"") & w & "\": " & $c
+    inc n
+
 proc pictureError*(src: string): string = errors.getOrDefault(src)
   ## (0.99.16) Why the picture `src` (a file or a web address) could not be had, at any size --
   ## the download's own words ("HTTP 404", "timed out", "could not write the cache") or "not a
@@ -103,6 +120,11 @@ proc failWith(k: PicKey; why: string) =
   if errors.len > 512: errors.clear()           # (a bounded note)
   errors[k.src] = why
   inc failedCount
+  # (0.99.17: the report says why they failed, the reasons counted -- Ramsa TV's 34 had to be
+  # found one by one)
+  if failedWhy.len < 64 or why in failedWhy: failedWhy.inc why
+  else: failedWhy.inc "other reasons"
+  setReportFact("pictures that failed", picturesFailedText())
 
 proc keptPictureBytes*(): int64 = keptBytes
   ## The bytes of decoded pictures `picture` keeps now.

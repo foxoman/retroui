@@ -640,11 +640,23 @@ proc powerSaving*(): bool =
     let pp = findExe("powerprofilesctl")
     pp.len > 0 and outOf(pp, ["get"], 800) == "power-saver"
 
+when androidApp:
+  import std/atomics
+  import offframe
+  var savingSaid: Atomic[int]     # (0.99.17: Java's last answer, 1 saving; asked off the frame)
+
 proc powerSavingNow*(): bool =
   ## `powerSaving`, quick enough to ask every few seconds from the frames: on Linux the firmware's
   ## platform profile only ("low-power" -- what the power profiles' power-saver sets where the
-  ## machine has one), the power profiles' program not run (0.98).
-  when androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm):
+  ## machine has one), the power profiles' program not run (0.98). 0.99.17, Android: Java's last
+  ## answer, the next asked on the kit's thread for system calls -- it was a call into Java in the
+  ## frame (Dial's speed log: five a minute).
+  when androidApp:
+    if javaAvailable():
+      offFrame(proc () {.gcsafe.} =
+        {.cast(gcsafe).}: savingSaid.store(if powerSaving(): 1 else: 0), "system: powerSaving")
+    savingSaid.load == 1
+  elif defined(ios) or defined(macosx) or defined(windows) or defined(wasm):
     powerSaving()
   else:
     # (read into a buffer of its own: nothing allocated, it is asked from the frames)

@@ -85,8 +85,12 @@ type
     inputs*: int                     ## (0.99.15) the frames that took input ...
     secondPasses*: int               ## ... and those run again after them: frames per input,
                                      ## `(inputs + secondPasses) / inputs`
+    firstGlyphs*: string             ## (0.99.17) the glyphs its first frame had to make, by style:
+                                     ## "59 (size 1.4: 25, bold 1.6: 5)" -- what `warmText` missed
 
 var
+  glyphsMadeHook*: proc (): string {.nimcall.}
+    ## (0.99.17; the drawing sets it) The glyphs the last frame had to make, by style.
   profPage* = ""
     ## (0.99.7) The page the app shows now -- a variable: assign it as the page changes,
     ## `profPage = "Player"` --: `frameReport` counts each page's frames apart.
@@ -268,7 +272,9 @@ proc noteReport(f: FrameProfile) =
       k = i
       break
   if k < 0:
-    reportPages.add PageReport(page: f.page)
+    # (0.99.17: its first frame's glyphs made -- what was not made ahead -- said by the drawing)
+    reportPages.add PageReport(page: f.page,
+                               firstGlyphs: if glyphsMadeHook != nil: glyphsMadeHook() else: "")
     k = reportPages.high
   template c: untyped = reportPages[k].counts[f.state]
   inc c.frames
@@ -365,6 +371,8 @@ proc frameReportText*(spansOfSlowest = 3): string =
                  " more ran to show what it changed (" &
                  formatFloat(float(p.inputs + p.secondPasses) / float(p.inputs), ffDecimal, 2) &
                  " frames an input)\n"
+    if p.firstGlyphs.len > 0:
+      result.add "  its first frame: glyphs not made ahead " & p.firstGlyphs & "\n"
     for f in p.slowest:
       var top = f.spans
       top.sort(proc (a, b: ProfSpan): int = cmp(b.dur, a.dur))
@@ -376,6 +384,16 @@ proc frameReportText*(spansOfSlowest = 3): string =
                  (if top[i].at < 0: " (before it, off the frame)"
                   elif f.thread != 0 and top[i].thread != f.thread: " (beside it, off the frame)"
                   else: "")
+      # (0.99.17: what of "present" is in none of its parts' spans, said -- Dial's "present 6.2"
+      # with 0.7 waited and 5.5 named nowhere)
+      for s in f.spans:
+        if s.name != "present": continue
+        var inner = 0.0
+        for c in f.spans:
+          if c.thread == s.thread and c.depth == s.depth + 1 and c.at >= s.at and
+             c.at + c.dur <= s.at + s.dur + 1: inner += c.dur
+        if s.dur - inner >= 1000:
+          line.add "; present in none of its parts " & formatFloat((s.dur - inner) / 1000, ffDecimal, 1)
       for c in f.counters:
         line.add "; " & c.name & " " & (if c.value == float(int(c.value)): $int(c.value)
                                         else: formatFloat(c.value, ffDecimal, 1))

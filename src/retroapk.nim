@@ -138,7 +138,8 @@ Options:
   --media-sessions   the app reads the other apps' media sessions (retroui/
                      mediasession's mediaSessions: the user gives it
                      "Notification access"; added by itself when the code
-                     uses it)
+                     uses it), with INTERNET and the launchers' apps in
+                     <queries> (a session's picture, its app's icon)
   --widget           the app has a widget for the home screen: its icon, a
                      title, a line and two buttons, which the app sets
                      (retroui/system's homeWidget)
@@ -1877,6 +1878,17 @@ proc openAar(path, work, appId: string; placeholders: seq[(string, string)] = @[
       result.hasRes = true
       break
 
+proc queriesNode(packages: seq[string]; launchers: bool): XNode =
+  ## (<queries>: the packages named, and with `launchers` every app the launcher shows -- seen by
+  ## Android 11 on without QUERY_ALL_PACKAGES, which Play asks a reason for)
+  result = XNode(name: "queries")
+  for pkg in packages:
+    result.kids.add XNode(name: "package", attrs: @[sAttr("name", 0x01010003, pkg)])
+  if launchers:
+    result.kids.add XNode(name: "intent", kids: @[
+      XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "android.intent.action.MAIN")]),
+      XNode(name: "category", attrs: @[sAttr("name", 0x01010003, "android.intent.category.LAUNCHER")])])
+
 proc xmlText(s: string): string =
   ## (a string resource's text as aapt2 reads it: its quotes, backslashes, a leading @ or ?)
   for i, c in s:
@@ -2749,6 +2761,9 @@ proc main() =
   if mediaWatch:
     # the other apps' media sessions: Android gives them to an app whose listener the user
     # allowed "Notification access" (only the system binds to it; it reads no notification)
+    # (0.99.17: with the network for a session's picture at an address -- `sessionArt` -- and
+    # the launchers seen -- `sessionAppIcon`, `openSessionApp` --: Now Playing added both itself)
+    if "android.permission.INTERNET" notin permissions: permissions.add "android.permission.INTERNET"
     app.kids.add XNode(name: "service", attrs: @[
       sAttr("name", 0x01010003, "org.retro.RetroSessions$Watch"),
       sAttr("permission", 0x01010006, "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"),
@@ -2818,11 +2833,7 @@ proc main() =
   for f in features.deduplicate:
     manifest.kids.add XNode(name: "uses-feature", attrs: @[sAttr("name", 0x01010003, f),
                                                            bAttr("required", 0x0101028e, false)])
-  if queries.len > 0:
-    var q = XNode(name: "queries")
-    for pkg in queries:
-      q.kids.add XNode(name: "package", attrs: @[sAttr("name", 0x01010003, pkg)])
-    manifest.kids.add q
+  if queries.len > 0 or mediaWatch: manifest.kids.add queriesNode(queries, launchers = mediaWatch)
   manifest.kids.add app
   # the app's own Java (--java) and manifest entries (--java, --manifest)
   var dexes: seq[string]                    ## (classes2.dex, classes3.dex...)

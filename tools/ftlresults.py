@@ -5,13 +5,17 @@ app wrote, PASS, FAIL and INFO) found under DIR, said with its device and scenar
 line is a FAIL, when a scenario wrote nothing, or when Test Lab's run failed (STATUS not 0: a
 crash, a timeout).
 
-    python3 tools/ftlresults.py DIR STATUS
+    python3 tools/ftlresults.py DIR STATUS [NAME]
+
+(0.99.17) NAME: the check's (javacheck's scenarios said by number; devicecheck's 1 OpenGL ES, 2
+Vulkan).
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 """
 import os, re, sys
 
 root, status = sys.argv[1], int(sys.argv[2])
+name = sys.argv[3] if len(sys.argv) > 3 else "devicecheck"
 found = failed = 0
 for dirpath, _, files in sorted(os.walk(root)):
     for f in sorted(files):
@@ -21,7 +25,8 @@ for dirpath, _, files in sorted(os.walk(root)):
         found += 1
         device = os.path.relpath(dirpath, root).split(os.sep)
         device = device[1] if len(device) > 1 else device[0]
-        scenario = "OpenGL ES" if m.group(1) == "1" else "Vulkan" if m.group(1) == "2" else m.group(1)
+        scenario = ("scenario " + m.group(1) if name != "devicecheck"
+                    else "OpenGL ES" if m.group(1) == "1" else "Vulkan" if m.group(1) == "2" else m.group(1))
         lines = open(os.path.join(dirpath, f), errors="replace").read().splitlines()
         print("== %s, %s: %d lines" % (device, scenario, len(lines)))
         if not lines:
@@ -37,5 +42,5 @@ if found == 0:
 if status != 0:
     print("FAIL Test Lab's run ended with %d (a crash or a timeout: see ftl.log)" % status)
     failed += 1
-print("devicecheck on real devices: %d failed" % failed)
+print("%s on real devices: %d failed" % (name, failed))
 sys.exit(1 if failed else 0)

@@ -253,7 +253,7 @@ var keys: seq[string]
 for (k, v) in memoryFacts(): keys.add k
 check "the profiler's frames kept" in keys and "the frame report's pages" in keys,
       "memoryFacts: the profiler's frames and the report's pages (" & $keys & ")"
-check "the pictures kept (retroui/picture)" in keys, "...the pictures kept"
+check "the pictures kept (retroui/picture)" in keys and keptPictureBytes() >= 0, "...the pictures kept"
 stopTrace()
 
 # ---- the GPU: an atlas grown with its next size made between frames, glyphs sent ahead, a nine-patch ----

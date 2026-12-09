@@ -15,7 +15,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[locks, monotimes, times]
+import std/[monotimes, times]
 from std/os import sleep
 import frameprof
 
@@ -23,7 +23,7 @@ type OffWork* = proc () {.closure, gcsafe.}
   ## A piece of work for `offFrame`.
 
 when compileOption("threads"):
-  import std/typedthreads
+  import std/[typedthreads, locks]
 
   type Shared = object
     queue: seq[tuple[name: string; work: OffWork]]   # guarded by lock

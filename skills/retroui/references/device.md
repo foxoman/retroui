@@ -1,9 +1,20 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.17
+
+Android: `cancelNotifyAt(tag)` costs nothing for a tag you never set (the kit keeps the tags set,
+`notifyAtTagsKept()`), so cancel freely; `haptic` and `powerSavingNow()` do not call Java in the frame
+(`powerSavingNow` answers Java's last answer and asks again off the frame). Vulkan's pipelines are kept
+in the app's cache folder on Android too (the report's "Vulkan's pipeline cache" line says where
+and how much was read: a second start reads them). `retroapk --media-sessions` (added by itself
+when you call `mediaSessions`) adds INTERNET and the launchers' apps in `<queries>`;
+`pictureFromBytes(sessionArt(s), 256, 256)` (`retroui/imaging`) makes the session's picture. The
+system font's text reuses one Java bitmap.
 
 ## New in 0.99.16
 

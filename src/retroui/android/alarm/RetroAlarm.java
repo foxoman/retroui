@@ -25,7 +25,8 @@ public class RetroAlarm extends BroadcastReceiver {
   static final String CHANNEL = "retro.notifyat";
 
   /** retroui/glue's call: "set" tag, when (ms since 1970), title, body, days (Monday 1 ..
-   *  Sunday 64; 0 once); "cancel" tag; "exact" (the app may set alarms on time: "1"); "askExact"
+   *  Sunday 64; 0 once); "cancel" tag; "tags" (those set, one a line); "exact" (the app may set
+   *  alarms on time: "1"); "askExact"
    *  (the system's page that allows it). */
   public static String call(Activity a, String what, String[] args) {
     try {
@@ -45,6 +46,13 @@ public class RetroAlarm extends BroadcastReceiver {
         am.cancel(intent(a, args[0]));
         ((NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(args[0], 7);
         return "1";
+      }
+      if (what.equals("tags")) {
+        // (0.99.17: the tags set and still to come, one a line -- the Nim side keeps its own
+        // from then on, a cancel of one never set no call here)
+        StringBuilder b = new StringBuilder();
+        for (String tag : prefs(a).getAll().keySet()) b.append(tag).append('\n');
+        return b.toString();
       }
       if (what.equals("exact")) return exact(a) ? "1" : "0";
       if (what.equals("askExact") && Build.VERSION.SDK_INT >= 31) {

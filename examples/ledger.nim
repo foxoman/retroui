@@ -9,7 +9,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, algorithm]
+import std/[strutils, algorithm, hashes]
 import retroui
 
 type
@@ -95,7 +95,12 @@ proc setScheme(i: int) =
   scheme = clamp(i, 0, 2)
   ui.theme = [Classic, Gray, Dark][scheme]
 
+var viewOf: Hash                    # (what `view` was made from: made again only when it changed)
+
 proc refilter() =
+  let now = hash((filterText, unpaidOnly, sortCol, sortDesc, invoices))
+  if now == viewOf and now != 0: return
+  viewOf = now
   view.setLen(0)
   let q = filterText.toLowerAscii
   for i, inv in invoices:
@@ -115,14 +120,15 @@ proc refilter() =
     if sortDesc: result = -result)
   invSel = clamp(invSel, 0, max(0, view.high))
 
-proc invCell(r, c: int): string =
-  let inv = invoices[view[r]]
+proc invCell(r, c: int; into: var string) =
+  # (written into the grid's own string: nothing made each frame -- `addNumber`, `addDate`)
+  template inv: untyped = invoices[view[r]]
   case c
-  of 0: $inv.number
-  of 1: inv.customer
-  of 2: $inv.date
-  of 3: formatNumber(inv.amount)
-  else: (if inv.paid: "Paid" else: "Open")
+  of 0: into.addInt inv.number
+  of 1: into.add inv.customer
+  of 2: into.addDate inv.date
+  of 3: into.addNumber inv.amount
+  else: into.add(if inv.paid: "Paid" else: "Open")
 
 proc total(paid: bool): float =
   for inv in invoices:
@@ -206,8 +212,12 @@ proc invoicesPage() =
     if menuItem("Mark &paid") and view.len > 0: invoices[view[invSel]].paid = true
     menuSeparator()
     if menuItem("&Delete") and view.len > 0: askDelete = true
-  status = $view.len & " invoices   open " & formatNumber(total(false)) &
-           "   paid " & formatNumber(total(true))
+  status.setLen(0)                       # (written again in its own room each frame)
+  status.addInt view.len
+  status.add " invoices   open "
+  status.addNumber total(false)
+  status.add "   paid "
+  status.addNumber total(true)
 
 proc customersPage() =
   if remind.len != customers.len: remind.setLen(customers.len)
@@ -235,17 +245,21 @@ proc customersPage() =
         if link("Open the website"): openUrl("https://nim-lang.org")
   var n = 0
   for r in remind: n += ord(r)
-  status = $customers.len & " customers, " & $n & " reminders selected"
+  status.setLen(0)
+  status.addInt customers.len
+  status.add " customers, "
+  status.addInt n
+  status.add " reminders selected"
 
 proc productsPage() =
-  proc cell(r, c: int): string =
-    let p = products[r]
+  proc cell(r, c: int; into: var string) =
+    template p: untyped = products[r]
     case c
-    of 0: p.code
-    of 1: p.name
-    of 2: $p.stock
-    of 3: $p.reorder
-    else: formatNumber(p.price)
+    of 0: into.add p.code
+    of 1: into.add p.name
+    of 2: into.addInt p.stock
+    of 3: into.addInt p.reorder
+    else: into.addNumber p.price
   let ev = grid(prodCols, products.len, cell, prodSel, height = -1)
   if ev.edited:
     var v: float
@@ -258,7 +272,11 @@ proc productsPage() =
   var low = 0
   for p in products:
     if p.stock <= p.reorder: inc low
-  status = $products.len & " products, " & $low & " to reorder"
+  status.setLen(0)
+  status.addInt products.len
+  status.add " products, "
+  status.addInt low
+  status.add " to reorder"
 
 proc reportsPage() =
   var months: array[12, float]
@@ -281,7 +299,9 @@ proc reportsPage() =
     var short: seq[string]
     for c in customers: short.add c.split(' ')[0]
     pieChart(byCust, short, "By customer", h = h)
-  status = "Total billed " & formatNumber(total(true) + total(false))
+  status.setLen(0)
+  status.add "Total billed "
+  status.addNumber total(true) + total(false)
 
 # ---- the window ---------------------------------------------------------------------
 
@@ -395,9 +415,11 @@ app "Ledger", 820, 560:
     except IOError, OSError:
       status = "Could not use " & filePath
 
-  case msgBox(askDelete, "Delete", "Delete invoice " &
-              (if view.len > 0: $invoices[view[invSel]].number else: "") & "?",
-              ["&Delete", "Cancel"], miQuestion)
+  # (its question made only while it is asked: each frame before)
+  case (if not askDelete: 0
+        else: msgBox(askDelete, "Delete", "Delete invoice " &
+                     (if view.len > 0: $invoices[view[invSel]].number else: "") & "?",
+                     ["&Delete", "Cancel"], miQuestion))
   of 1:
     if view.len > 0: invoices.delete(view[invSel])
   else: discard

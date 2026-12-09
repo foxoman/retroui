@@ -24,7 +24,7 @@
 ##   discard grid(cols, rows, sel, height = 8)
 ## ```
 
-import std/[strutils, os, algorithm, math, times, hashes]
+import std/[strutils, os, algorithm, math, times, hashes, parseutils]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core, widgets, pixelicons, nerdicons
@@ -117,16 +117,26 @@ proc `<`*(a, b: Date): bool = dayNumber(a) < dayNumber(b)
 proc `<=`*(a, b: Date): bool = dayNumber(a) <= dayNumber(b)
   ## `a` is before `b` or the same day.
 
+proc addDate*(s: var string; d: Date) =
+  ## (0.99.17) The date as `$` writes it, added to `s`: nothing made on the way (a grid's cells
+  ## written in place).
+  if not d.valid: return
+  template pad(v, w: int) =
+    var k = 1
+    for _ in 1 ..< w: k *= 10
+    while k > 1 and v < k:
+      s.add '0'
+      k = k div 10
+    s.addInt v
+  case dateStyle
+  of dsDMY: (pad(d.day, 2); s.add '/'; pad(d.month, 2); s.add '/'; pad(d.year, 4))
+  of dsMDY: (pad(d.month, 2); s.add '/'; pad(d.day, 2); s.add '/'; pad(d.year, 4))
+  of dsISO: (pad(d.year, 4); s.add '-'; pad(d.month, 2); s.add '-'; pad(d.day, 2))
+
 proc `$`*(d: Date): string =
   ## The date as `dateStyle` writes it ("" when it is not valid).
-  if not d.valid: return ""
-  let dd = intToStr(d.day, 2)
-  let mm = intToStr(d.month, 2)
-  let yy = intToStr(d.year, 4)
-  case dateStyle
-  of dsDMY: dd & "/" & mm & "/" & yy
-  of dsMDY: mm & "/" & dd & "/" & yy
-  of dsISO: yy & "-" & mm & "-" & dd
+  result = ""
+  result.addDate(d)
 
 proc parseDate*(s: string; d: var Date): bool =
   ## Read a date written as `dateStyle` says (or yyyy-mm-dd); false if it
@@ -1158,12 +1168,15 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       vline(hr.x + hr.w - 1, hr.y, hr.h, th.shadow)
     let arrowW = if st.aux == i + 1: 10 else: 0
     pushClip(intersect(rect(hr.x + 1, hr.y, hr.w - 2 - arrowW, hr.h), area))
-    if glass:
-      alignedText(rect(hr.x + dp(4), hr.y, hr.w - arrowW - dp(6), hr.h), tr(cols[i].title),
-                  cols[i].align, mixColor(th.fieldText, th.field, 0.3))
-    else:
-      alignedText(rect(hr.x + (if down: 1 else: 0), hr.y + (if down: 1 else: 0),
-                       hr.w - arrowW, hr.h), tr(cols[i].title), cols[i].align, th.text)
+    # (0.99.17: a column's title drawn as it is unless translated -- `tr` copied it each frame)
+    template head(t: string) =
+      if glass:
+        alignedText(rect(hr.x + dp(4), hr.y, hr.w - arrowW - dp(6), hr.h), t,
+                    cols[i].align, mixColor(th.fieldText, th.field, 0.3))
+      else:
+        alignedText(rect(hr.x + (if down: 1 else: 0), hr.y + (if down: 1 else: 0),
+                         hr.w - arrowW, hr.h), t, cols[i].align, th.text)
+    if translating(): head(tr(cols[i].title)) else: head(cols[i].title)
     popClip()
     if st.aux == i + 1:
       arrow(hr.x + hr.w - 8, hr.y + hr.h div 2,
@@ -1553,6 +1566,7 @@ type TreeCtx = object
   pad: int                     ## room inside its frame, round the rows
   sel: ptr string
   path, order: seq[string]
+  pathN, orderN: int           ## (0.99.17) how many of them are this frame's: their strings' room kept
   focused, enabled, tap: bool
   newSel, clicked: string
   lastNode: Rect               ## the row of the node drawn last (empty: not shown)
@@ -1567,7 +1581,7 @@ proc beginTree*(sel: var string; rows = 10; w = 0; enabled = true; padding = 0) 
   let h = if rows < 0: remainingH() else: rows * rowH + 2 + 2 * pad
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(sel, "tree")
-  var st = state(id)
+  template st: untyped = state(id)   # (0.99.17: not copied -- its text the chosen node's path)
   let viewH = max(1, r.h - 2 - 2 * pad)
   let vis = max(1, viewH div rowH)
   let maxOff = max(0, st.aux * rowH - viewH)     # (scrolled by the pixel)
@@ -1595,14 +1609,24 @@ proc beginTree*(sel: var string; rows = 10; w = 0; enabled = true; padding = 0) 
         wakeIn(16)
   scrollTick(id, off, maxOff)
   st.scrollY = off
-  state(id) = st
   fill(area, th.field)
   fieldFrame(area, enabled)
   pushClip(inset(area, 1))
-  tc = TreeCtx(id: id, area: area, top: off div rowH, vis: vis, rowH: rowH,
-               off: off, viewH: viewH, pad: pad,
-               sel: addr sel, focused: hit.focused, enabled: enabled,
-               newSel: sel, tap: enabled and tapped(id, hit))
+  # (0.99.17: the context's strings kept from frame to frame, written again in their room -- each
+  # node's path was made anew, each frame)
+  (tc.id, tc.area, tc.top, tc.vis, tc.rowH, tc.off, tc.viewH, tc.pad) =
+    (id, area, off div rowH, vis, rowH, off, viewH, pad)
+  tc.sel = addr sel
+  tc.focused = hit.focused
+  tc.enabled = enabled
+  tc.tap = enabled and tapped(id, hit)
+  tc.n = 0
+  tc.pathN = 0
+  tc.orderN = 0
+  tc.newSel.setLen(0)
+  tc.newSel.add sel
+  tc.clicked.setLen(0)
+  tc.lastNode = Rect()
   if accessOn:
     accessBegin(arTree, "", area, id, (if enabled: {} else: {asDisabled}), takesLabel = true)
 
@@ -1613,12 +1637,21 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
   ## identity in `sel`, `hasKids` false hides the +/- box.
   let i = tc.n
   inc tc.n
-  let depth = tc.path.len
-  let p = if id.len > 0: id
-          elif depth == 0: label
-          else: tc.path[^1] & "/" & label
-  tc.path.add p
-  tc.order.add p
+  let depth = tc.pathN
+  if tc.path.len == depth: tc.path.add ""
+  tc.path[depth].setLen(0)
+  if id.len > 0: tc.path[depth].add id
+  elif depth == 0: tc.path[depth].add label
+  else:
+    tc.path[depth].add tc.path[depth - 1]
+    tc.path[depth].add '/'
+    tc.path[depth].add label
+  inc tc.pathN
+  template p: untyped = tc.path[depth]
+  if tc.order.len == tc.orderN: tc.order.add ""
+  tc.order[tc.orderN].setLen(0)
+  tc.order[tc.orderN].add p
+  inc tc.orderN
   let selected = tc.sel[] == p
   if selected and tc.focused and tc.enabled and canInput() and not ui.keyUsed:
     case ui.key
@@ -1627,7 +1660,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
       ui.keyUsed = true
     of KeyLeft, KeyMinus:
       if not leaf and expanded: expanded = false
-      elif depth > 0 and ui.key == KeyLeft: tc.newSel = tc.path[^2]
+      elif depth > 0 and ui.key == KeyLeft: tc.newSel = tc.path[depth - 1]
       ui.keyUsed = true
     of KeyEnter:
       if not leaf: expanded = not expanded
@@ -1660,7 +1693,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
     let ind = dp(16)
     let px = tc.pad
     let glass = glassLook()
-    let axis = proc (d: int): int = a.x + px + dp(8) + d * ind
+    template axis(d: int): int = a.x + px + dp(8) + d * ind   # (0.99.17: not a closure made per row)
     if not glass:
       for dd in 0 ..< depth:
         dots(rect(axis(dd), y, 1, rh), th.gray)
@@ -1762,27 +1795,34 @@ proc nodeRect*(): Rect = tc.lastNode
 
 proc endNode*() =
   ## Ends a `beginNode` (and its children).
-  if tc.path.len > 0: tc.path.setLen(tc.path.len - 1)
+  if tc.pathN > 0: dec tc.pathN
+
+proc orderAt(s: string): int =
+  ## (the place of the node `s` among this frame's, -1 none)
+  for i in 0 ..< tc.orderN:
+    if tc.order[i] == s: return i
+  -1
 
 proc endTree*() =
   ## Ends a `beginTree`: the keys that move the selection, scrolling to it.
-  let none = tc.order.find(tc.newSel) < 0
+  let none = orderAt(tc.newSel) < 0
   if tc.focused and none:
     # nothing selected: the focus shows on the tree itself
     dots(inset(tc.area, 2), th.fieldText)
   popClip()
-  var st = state(tc.id)
+  template st: untyped = state(tc.id)
   st.aux = tc.n
-  if tc.focused and tc.enabled and canInput() and tc.order.len > 0:
-    var at = max(0, tc.order.find(tc.newSel))
+  let last = tc.orderN - 1
+  if tc.focused and tc.enabled and canInput() and tc.orderN > 0:
+    var at = max(0, orderAt(tc.newSel))
     var moved = true
     case ui.key
     of KeyUp: at = max(0, at - 1)
-    of KeyDown: at = if none: 0 else: min(tc.order.high, at + 1)
+    of KeyDown: at = if none: 0 else: min(last, at + 1)
     of KeyHome: at = 0
-    of KeyEnd: at = tc.order.high
+    of KeyEnd: at = last
     of KeyPageUp: at = max(0, at - tc.vis + 1)
-    of KeyPageDown: at = min(tc.order.high, at + tc.vis - 1)
+    of KeyPageDown: at = min(last, at + tc.vis - 1)
     else: moved = false
     if moved and not ui.keyUsed:
       ui.keyUsed = true
@@ -1790,8 +1830,8 @@ proc endTree*() =
     elif ui.typed.len > 0:
       # type-ahead: the next node whose name starts with the letter
       let c = ui.typed[0].toLowerAscii
-      for k in 1 .. tc.order.len:
-        let i = (at + k) mod tc.order.len
+      for k in 1 .. tc.orderN:
+        let i = (at + k) mod tc.orderN
         let name = tc.order[i].extractFilename
         if name.len > 0 and name[0].toLowerAscii == c:
           tc.newSel = tc.order[i]
@@ -1803,15 +1843,16 @@ proc endTree*() =
     tc.sel[] = tc.newSel
     st.buf = tc.newSel
     ui.redraw = true
-    let at = tc.order.find(tc.newSel)
+    let at = orderAt(tc.newSel)
     if at >= 0:
       let hi = max(0, tc.n * tc.rowH - tc.viewH)
+      var y = st.scrollY
       if byUser:                     # moved here: it glides into view
-        scrollShow(tc.id, st.scrollY, at * tc.rowH, (at + 1) * tc.rowH, tc.viewH, hi)
+        scrollShow(tc.id, y, at * tc.rowH, (at + 1) * tc.rowH, tc.viewH, hi)
       else:                          # set by the app: shown at once
         scrollStop(tc.id)
-        st.scrollY = clamp(clamp(st.scrollY, (at + 1) * tc.rowH - tc.viewH, at * tc.rowH), 0, hi)
-  state(tc.id) = st
+        y = clamp(clamp(y, (at + 1) * tc.rowH - tc.viewH, at * tc.rowH), 0, hi)
+      st.scrollY = y
   if accessOn: accessEnd()
   ui.lastId = tc.id
   ui.lastRect = tc.area
@@ -1842,7 +1883,7 @@ proc leaf*(label: string; icon = true; pic = Icon(); id = ""): bool {.discardabl
   ## A node without children; true when it was clicked.
   var closed = false
   discard beginNode(label, closed, leaf = true, icon = icon, pic = pic, id = id)
-  result = tc.clicked.len > 0 and tc.clicked == tc.path[^1]
+  result = tc.clicked.len > 0 and tc.pathN > 0 and tc.clicked == tc.path[tc.pathN - 1]
   endNode()
 
 proc treeClicked*(): string =
@@ -2667,47 +2708,87 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
 
 # ---- number fields -----------------------------------------------------------------
 
+when not defined(js):
+  proc cSnprintf(buf: cstring; n: csize_t; fmt: cstring): cint {.importc: "snprintf", header: "<stdio.h>",
+                                                                  varargs.}
+
+proc addNumber*(s: var string; v: float; decimals = 2; thousands = true) =
+  ## (0.99.17) `formatNumber(v, decimals, thousands)` added to `s`, nothing made on the way: a
+  ## grid's cells and a status line written in place each frame (`grid`'s `into`).
+  case classify(v)
+  of fcNan: (s.add "NaN"; return)
+  of fcInf: (s.add "Inf"; return)
+  of fcNegInf: (s.add "-Inf"; return)
+  else: discard
+  let d = clamp(decimals, 0, 12)
+  var buf: array[400, char]          # (1e308 and 12 places fit)
+  var n: int
+  when defined(js):
+    let t = formatFloat(abs(v), ffDecimal, d)
+    n = min(t.len, buf.len)
+    for i in 0 ..< n: buf[i] = t[i]
+  else:
+    # (formatFloat's own way: "%.<d>f")
+    n = clamp(int(cSnprintf(cast[cstring](addr buf[0]), csize_t(buf.len), "%.*f", cint(d), abs(v))), 0,
+              buf.len - 1)
+  if n > 0 and buf[n - 1] == '.': dec n     # formatFloat(12, ffDecimal, 0) is "12."
+  var dot = n
+  for i in 0 ..< n:
+    if buf[i] in {'.', ','}:                 # (a locale's comma: the point)
+      buf[i] = '.'
+      dot = i
+      break
+  if v < 0:
+    for i in 0 ..< n:
+      if buf[i] in {'1' .. '9'}:
+        s.add '-'
+        break
+  for i in 0 ..< dot:
+    if thousands and i > 0 and (dot - i) mod 3 == 0: s.add ','
+    s.add buf[i]
+  for i in dot ..< n: s.add buf[i]
+
 proc formatNumber*(v: float; decimals = 2; thousands = true): string =
   ## 1234.5 -> "1,234.50". `decimals` is taken as 0 to 12; NaN and the
-  ## infinities come out as "NaN", "Inf" and "-Inf".
-  case classify(v)
-  of fcNan: return "NaN"
-  of fcInf: return "Inf"
-  of fcNegInf: return "-Inf"
-  else: discard
-  var s = formatFloat(abs(v), ffDecimal, clamp(decimals, 0, 12))
-  if s.endsWith('.'): s.setLen(s.len - 1)   # formatFloat(12, ffDecimal, 0) is "12."
-  let dot = s.find('.')
-  let ip = if dot >= 0: s[0 ..< dot] else: s
-  var grouped = ""
-  for i, c in ip:
-    if thousands and i > 0 and (ip.len - i) mod 3 == 0: grouped.add ','
-    grouped.add c
-  result = grouped & (if dot >= 0: s[dot .. ^1] else: "")
-  if v < 0 and result.strip(chars = {'0', '.', ','}).len > 0:
-    result = "-" & result
+  ## infinities come out as "NaN", "Inf" and "-Inf". In place: `addNumber`.
+  result = ""
+  result.addNumber(v, decimals, thousands)
+
+var numberText: string           # (parseNumber's, kept: a field with the focus reads its text each frame)
 
 proc parseNumber*(s: string; v: var float): bool =
   ## Reads "1,234.50" (thousands separators ignored) into `v`; false (and
   ## `v` left alone) when it is not a number -- NaN and infinities are not.
-  let t = s.replace(",", "").strip
-  if t.len == 0: return false
-  try:
-    let x = parseFloat(t)
-    if classify(x) in {fcNan, fcInf, fcNegInf}: return false
-    v = x
-    true
-  except ValueError:
-    false
+  ## (0.99.17: nothing made to read it -- a number field with the focus read it every frame)
+  var a = 0
+  var b = s.high
+  while a <= b and s[a] in Whitespace: inc a
+  while b >= a and s[b] in Whitespace: dec b
+  numberText.setLen(0)
+  for i in a .. b:
+    if s[i] != ',': numberText.add s[i]
+  if numberText.len == 0: return false
+  var x: float
+  if parseutils.parseFloat(numberText, x) != numberText.len: return false
+  if classify(x) in {fcNan, fcInf, fcNegInf}: return false
+  v = x
+  true
 
 proc numberAt(id: Id; v: var float; decimals, w: int; lo, hi: float;
               thousands, enabled: bool; h = 0; uiFontH = 0): bool =
   let r = place(w, if h > 0: h else: EditH + (if uiFontH > 0: max(0, FontH - uiFontH) else: 0))
   let editId = id + 31
-  var st = state(id)
+  # (0.99.17: its state where it is kept, not copied -- and the number made text again only when
+  # it changed: a form of numbers made each one text every frame, at rest too)
+  template st: untyped = state(id)
   let decimals = clamp(decimals, 0, 12)
-  if ui.focus != editId: st.buf = formatNumber(v, decimals, thousands)
+  let shown = hash((cast[int64](v), decimals, thousands)) or 1
+  if ui.focus != editId:
+    if st.aux2 != shown or st.buf.len == 0:
+      st.buf = formatNumber(v, decimals, thousands)
+      st.aux2 = shown
   else:
+    st.aux2 = 0                               # (typed in: made again when the focus leaves)
     # (`v` set by the app while the field has the focus -- a form cleared
     # after Add: the field shows it; what is being typed, a number not
     # taken yet, stays)
@@ -2715,7 +2796,7 @@ proc numberAt(id: Id; v: var float; decimals, w: int; lo, hi: float;
     if parseNumber(st.buf, x) and x >= lo and x <= hi and x != v:
       st.buf = formatNumber(v, decimals, false)
       st.aux = 2                              # (selected: typing replaces it)
-  var buf = st.buf
+  var buf = move st.buf
   if editAt(editId, buf, r, false, false, enabled,
             NumberSumChars + {'.', ','}, right = true):
     var x: float
@@ -2733,8 +2814,7 @@ proc numberAt(id: Id; v: var float; decimals, w: int; lo, hi: float;
     es.caret = buf.len
     state(editId) = es
     st.aux = 1
-  st.buf = buf
-  state(id) = st
+  st.buf = move buf
 
 proc numberEdit*(v: var float; decimals = 2; w = 110; lo = NegInf;
                  hi = Inf; thousands = true;

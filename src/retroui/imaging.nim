@@ -8,7 +8,7 @@
 ##   if photo != nil: drawBitmap(rect(10, 10, 160, 120), photo)
 
 import std/[math, strutils]
-import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy
+import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy, webp, gifanim
 import uirelays/services
 when not (defined(android) or defined(ios)): import uirelays/input   # (the clipboard's pictures)
 
@@ -292,6 +292,34 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
       result = thumbnail(decodeJpeg(data, scale), maxW, maxH); return
   except CatchableError:
     result = nil
+
+proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap =
+  ## (0.99.17) The picture in a file's bytes -- PNG, JPEG, GIF (its first frame), BMP or WebP --
+  ## no larger than `maxW` x `maxH`, as `loadPicture` gives a file's; nil when they are none of
+  ## these or damaged. A media session's picture (`sessionArt`), a download kept in memory.
+  ## A JPEG bigger than wanted is decoded at an eighth, a quarter or a half.
+  result = nil         # (a value at once: see tools/writecheck.py)
+  if data.len < 8: return
+  try:
+    if data.startsWith("\x89PNG"): result = decodePng(data)
+    elif data[0] == '\xFF' and data[1] == '\xD8':
+      let (w, h) = jpegSize(data)
+      var scale = 1
+      for s in [8, 4, 2]:
+        if w div s >= maxW or h div s >= maxH:     # (still as big as wanted: `loadPicture`'s rule)
+          scale = s
+          break
+      result = decodeJpeg(data, scale)
+    elif data.startsWith("GIF8"):
+      let f = gifFrames(data)
+      if f.len > 0: result = f[0].bmp
+    elif data.startsWith("BM"): result = decodeBmp(data)
+    elif data.startsWith("RIFF") and data.len > 12 and data[8 .. 11] == "WEBP":
+      result = decodeWebp(data)
+  except CatchableError, Defect:
+    result = nil
+  if result != nil and (result.w <= 0 or result.h <= 0): result = nil
+  if result != nil: result = thumbnail(result, maxW, maxH)
 
 proc coverPicture*(path: string; w, h: int; upper = false): Bitmap =
   ## The picture in `path` made just big enough to cover `w` x `h` and cut to it, its middle kept

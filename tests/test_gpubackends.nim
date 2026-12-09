@@ -6,7 +6,7 @@
 
 import std/[os, strutils]
 import retroui
-import retroui/[gfx, gpubackend]
+import retroui/[gfx, gpubackend, frameprof]
 import retroui/uirelays/[eglload, screen]
 import harness
 
@@ -110,6 +110,12 @@ if real.len > 0:
       if extractFilename(f).startsWith("vulkan-") and f.endsWith("-test.pipelines") and getFileSize(f) > 0:
         kept = true
     check kept, "its pipelines kept in the cache folder for the next start"
+    # (0.99.17: the report says where they are kept and that they were written -- Ramsa TV's
+    # tablet said "none cached" every start, with no word of where)
+    let facts = frameReportText()
+    check ("Vulkan's pipeline cache: " & cache) in facts and
+          ("Vulkan's pipeline cache written: " & cache) in facts,
+          "the frame report: where the pipelines are kept, what was read and written"
   elif real[0] == gaMetal:
     var kept = false
     for kind, f in walkDir(cache):

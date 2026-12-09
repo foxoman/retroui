@@ -3,6 +3,20 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.17
+
+- The report finds the slow part for you: a late frame's container says its longest stretch of
+  your code and between which of its parts; `picturesFailedText()` (the report's "pictures that
+  failed", by why); a page's first frame lists the glyphs not made ahead -- give those texts to
+  `warmText`; Vulkan's pipeline cache's path and size (performance.md).
+- Android: cancel a `notifyAt` tag you never set freely (no call into Java now); `haptic` and
+  `powerSavingNow` stay off the frame; Vulkan's pipelines are kept between starts (device.md).
+- `pictureFromBytes(data, maxW, maxH)` for a picture in memory, `sessionArt`'s too;
+  `retroapk --media-sessions` adds INTERNET and the launchers in `<queries>` itself.
+- At rest: `addNumber`, `addDate` and `grid`'s `into` write numbers and dates in place;
+  `accessName` makes its text only for a screen reader; make a document or a filtered list again
+  only when its data changed (invoice, ledger, charts allocate nothing at rest now, in CI).
+
 ## 0.99.16
 
 - Pictures: `pictureBitmap(src, w, h, keep = true)` asked once and kept asked for until it comes;

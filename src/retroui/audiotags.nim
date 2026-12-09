@@ -10,7 +10,7 @@
 ## .. code-block:: nim
 ##   let t = readAudioTags("Music/01 Intro.flac")
 ##   echo t.artist, " - ", t.title, " (", t.durationMs div 1000, " s)"
-##   if t.picture.len > 0: cover = decodeImage(t.picture)
+##   if t.picture.len > 0: cover = pictureFromBytes(t.picture)
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 

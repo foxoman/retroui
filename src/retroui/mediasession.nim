@@ -658,9 +658,10 @@ proc mediaSessions*(): seq[MediaSession] =
     @[]
 
 proc sessionArt*(s: MediaSession): string =
-  ## The session's picture, its file's bytes (a PNG or a JPEG: `decodeImage`); "" when it has
-  ## none or it is on the web (Linux: `artUrl`, for the app to fetch). Windows: read from the
-  ## system each time (keep it while the title is the same).
+  ## The session's picture, its file's bytes (a PNG or a JPEG: `pictureFromBytes` of
+  ## retroui/imaging, 0.99.17); "" when it has none or it is on the web (Linux: `artUrl`, for
+  ## the app to fetch). Windows: read from the system each time (keep it while the title is the
+  ## same).
   when androidApp:
     systemCall("sessions.art", s.id)
   elif defined(windows): winArt(s.id)
@@ -720,7 +721,7 @@ proc sessionPositionNow*(s: MediaSession): int =
   if s.durationMs > 0: min(p, s.durationMs) else: p
 
 proc sessionAppIcon*(s: MediaSession): string =
-  ## The playing app's icon, PNG bytes (`decodeImage`); "" none (Android; 0.87).
+  ## The playing app's icon, PNG bytes (`pictureFromBytes`, retroui/imaging); "" none (Android; 0.87).
   when androidApp:
     let r = systemCall("sessions.appIcon", s.id)
     if r == "\0": "" else: r

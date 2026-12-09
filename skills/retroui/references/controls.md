@@ -1,10 +1,20 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.17
+
+- `pictureFromBytes(data, maxW, maxH)` (`retroui/imaging`): a picture from a file's bytes in
+  memory -- PNG, JPEG, GIF, BMP, WebP --; nil when they are none.
+- `addNumber(s, v, decimals, thousands)` and `addDate(s, d)` (`retroui/business`): `formatNumber`'s
+  and a date's text added in place -- a grid's cells with `cell(row, col, into)`, a status line.
+- `accessName` is a template: its argument is made only while a screen reader is on.
+- A picture that comes outside a `memo` runs the page's code to be drawn; in one it is drawn into
+  its place.
 
 ## New in 0.99.16
 

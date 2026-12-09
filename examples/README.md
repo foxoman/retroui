@@ -17,9 +17,13 @@ it was; on Linux `retrokit run --hot examples/NAME.nim` (0.99.8) loads the
 change into the window that is open. Read them in this order to learn the kit:
 hello, notepad, ledger, charts, invoice, then the apps.
 
-Five of them -- hello, notepad, sevenguis, bmi, skinned -- make nothing in a frame at rest (0.99.16,
-`tools/restallocs.sh`, in CI): what they draw from their state (a title, a status line, a count, a
-sentence) is kept beside it and made again when it changes. They are the way to write a page.
+Eight of them -- hello, notepad, sevenguis, bmi, skinned, and (0.99.17) invoice, ledger and charts
+-- make nothing in a frame at rest (0.99.16, `tools/restallocs.sh`, in CI): what they draw from their
+state (a title, a status line, a count, a sentence) is kept beside it and made again when it
+changes; ledger writes its grid's cells and its status line in place (`addNumber`, `addDate`) and
+filters its invoices again only when they or the filter changed; invoice makes its document again
+only when its data changed. They are the way to write a page. grow and podcast keep the plain way
+(their words made each frame): a few allocations a frame, all theirs.
 So does every page of tasks, a whole app (`tests/test_noalloc.nim`): its page read where it is
 kept, its rows' keys written into one string kept from frame to frame, its lists filled into
 lists kept the same way, a task's day and a note's title made when they change.

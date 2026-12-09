@@ -69,6 +69,7 @@ var
   touching = false
   cur: LogTouch
   calls: OrderedTable[string, LogCall]
+  innerCalls: OrderedTable[string, LogCall]   # (0.99.17: calls inside another of the system's)
   lateWent: Table[string, float]   # (where the late frames' time went: their spans of depth 0)
   lateFrames, frames: int
   allocTotal, allocMost, allocFrames, restAllocFrames: int
@@ -88,7 +89,9 @@ var speedLogGesture* = false
   ## its own: an app with no debug page of its own records one all the same. Off unless the app
   ## sets it (a map's two fingers held mean the map's own).
 
-const TouchesShown = 40
+const
+  TouchesShown = 40
+  InnerSlowMs = 2.0       # (a call inside another of the system's shown from this long)
 
 proc mbNow(): float = float(programMemory()) / 1048576
 
@@ -104,12 +107,23 @@ proc watch(f: FrameProfile) {.nimcall.} =
   let turn = turnMs(f)
   for s in f.spans:
     if s.name.startsWith("system: "):
-      var c = calls.getOrDefault(s.name)
-      inc c.n
-      if s.at < 0 or s.thread != f.thread: inc c.between   # (on the kit's thread: off the frame)
-      c.totalMs += s.dur / 1000
-      c.mostMs = max(c.mostMs, s.dur / 1000)
-      calls[s.name] = c
+      # (0.99.17: a call counted once -- one inside another of the system's on its thread, Java's
+      # methods inside a notification's, `cancel` inside `cancelNotifyAt`, counted apart and shown
+      # only when slow: Dial's log had each twice and a notification as 20 lines)
+      var inner = false
+      for o in f.spans:
+        if o.thread == s.thread and o.depth < s.depth and o.at <= s.at and
+           o.at + o.dur >= s.at + s.dur and o.name.startsWith("system: "):
+          inner = true
+          break
+      template tally(tab: untyped) =
+        var c = tab.getOrDefault(s.name)
+        inc c.n
+        if s.at < 0 or s.thread != f.thread: inc c.between   # (on the kit's thread: off the frame)
+        c.totalMs += s.dur / 1000
+        c.mostMs = max(c.mostMs, s.dur / 1000)
+        tab[s.name] = c
+      if inner: tally(innerCalls) else: tally(calls)
   if f.workMs > turn:
     inc lateFrames
     for s in f.spans:
@@ -166,6 +180,7 @@ proc startSpeedLog*() =
   touches.setLen(0)
   touching = false
   calls.clear()
+  innerCalls.clear()
   lateWent.clear()
   lateFrames = 0
   frames = 0
@@ -198,6 +213,7 @@ proc buildText(secs: float): string =
       if p.counts[st].frames > 0 and p.counts[st].refreshHz > 0: hz = p.counts[st].refreshHz
   if hz == 0: hz = screenRefreshHz()
   t.add "Refresh: " & (if hz > 0: $hz & " Hz (as the frame report counts by)" else: "not known") & "\n"
+  let logTurn = 1000 / float(if hz > 0: hz else: 60)
   for line in headLines: t.add line & "\n"
   if appReport: t.add "The app's own frame report was on before the log: its pages counted since then\n"
   # (memory)
@@ -249,6 +265,10 @@ proc buildText(secs: float): string =
           $c.between & " off the frame, " & $(c.n - c.between) &
           " in a frame), " & ms(c.totalMs / float(max(1, c.n))) & " ms on average, " & ms(c.mostMs) &
           " the longest\n"
+  # (0.99.17: the calls inside those -- Java's methods of a notification -- only when one was slow)
+  for name, c in innerCalls:
+    if c.mostMs >= InnerSlowMs:
+      t.add "    inside them: " & name & ": " & $c.n & ", " & ms(c.mostMs) & " ms the longest\n"
   # (allocations)
   t.add "\nALLOCATIONS: "
   if allocFrames == 0: t.add "not counted (build with -d:nimAllocStats to count them)\n"
@@ -297,7 +317,9 @@ proc buildText(secs: float): string =
     t.setLen(t.len - 1)
     t.add "\n"
   for x in touches:
-    if x.moved > TouchSlop and x.slowGaps > 0:
+    # (0.99.17: a stutter is two gaps, or one past two refreshes -- one gap of 16.7 ms in 59 frames
+    # at 120 Hz was called one)
+    if x.moved > TouchSlop and (x.slowGaps >= 2 or (x.slowGaps == 1 and x.longestGap > 2 * logTurn)):
       t.add "  the drag at " & ms(x.at) & " s stuttered: " & $x.slowGaps &
             " gaps over a refresh and a half, the longest " & ms(x.longestGap) & " ms\n"
   for name, c in calls:

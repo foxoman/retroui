@@ -282,7 +282,7 @@ proc inRoundCorners(d: Rect): bool =
             rect(r.x + r.w - k, r.y + r.h - k, k, k)]:
     if intersects(d, q): return true
 
-var fxSpare: seq[tuple[w, h: int; kind: TexKind; t: Tex]]
+var fxSpare: seq[tuple[w, h: int; kind: TexKind; t: Tex; at: int]]
   ## (0.99.14: the textures of the blurs' passes let go of, kept for the next of their size -- what
   ## is under a blur changing each frame made three each frame; a texture made and let go of costs
   ## a Maleoon's Vulkan milliseconds: frames of 12-22 ms under a small blur on Dial)
@@ -304,7 +304,7 @@ proc fxTexture(w, h: int; kind: TexKind): Tex =
 proc fxGiveBack(t: Tex; w, h: int; kind: TexKind) =
   ## (kept for the next blur of its size; the oldest let go past a few)
   if t == Tex(0): return
-  fxSpare.add (w, h, kind, t)
+  fxSpare.add (w, h, kind, t, gpuFrame)    # (0.99.17: the frame it was last used in)
   var bytes = 0
   for sp in fxSpare: bytes += sp.w * sp.h * 4
   while fxSpare.len > 1 and (fxSpare.len > FxSpareMost or bytes > FxSpareBytes):
@@ -399,7 +399,14 @@ proc gpuTrimAtRest(deep = true) =
   moveTex = Tex(0)
   moveW = 0
   moveH = 0
-  fxSpareFree()
+  # (0.99.17: the spares the last frame used kept -- a page that shows a blur at rest makes it
+  # with them in its next frame: Dial's Focus made 2 and 3 after a rest)
+  var i = 0
+  while i < fxSpare.len:
+    if fxSpare[i].at + 1 < gpuFrame:
+      be.freeTexture(fxSpare[i].t)
+      fxSpare.delete(i)
+    else: inc i
   be.trim()
 
 proc trimGpuCaches() =
@@ -699,6 +706,25 @@ proc gpuGlyphsAhead(sp: int; color: uint32) =
         data = addr scratchBytes[0]
       discard maskAtlas.atlasPut(key, m.w, m.h, data)
     if profOn: profCount("GPU glyphs sent ahead", 1)
+
+proc gpuGlyphsExtra(color: uint32) =
+  ## (0.99.17, `warmText`: the other quarters of a pixel of its lines' glyphs, put in the mask atlas
+  ## only where it has room -- made to grow for them, it would be emptied of the lines' own)
+  if not gpuOn or maskAtlas.tex == Tex(0) or getThreadId() != gpuThreadId or not be.ready(): return
+  for (slot, small) in warmExtra:
+    let m = maskAt(slot)
+    if m.w <= 0 or m.h <= 0 or m.lcd or m.a.len < m.w * m.h: continue
+    let lut = lutFor(color, small)
+    let key = maskKeys[slot] or ((if lut == nil: 0'u64 else: 1'u64) shl 61)
+    if key in maskAtlas.map: continue
+    if m.w >= maskAtlas.size or m.h >= maskAtlas.size or
+       maskAtlas.skyFit(m.w + 1, m.h + 1).x < 0: break
+    var data = unsafeAddr m.a[0]
+    if lut != nil:
+      scratchBytes.setLen(m.w * m.h)
+      for j in 0 ..< m.w * m.h: scratchBytes[j] = lut[m.a[j]]
+      data = addr scratchBytes[0]
+    discard maskAtlas.atlasPut(key, m.w, m.h, data)
 
 proc bitsMask(key: uint64; w, h: int; build: proc (put: proc (x, y: int) {.closure.}) {.closure.}): AtlasEntry =
   ## A mask made from pixels (a bitmap glyph, an icon's shape), in the atlas.
@@ -1767,7 +1793,12 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   ## the screen; a frame that changed much is drawn whole.
   shown = false
   guardCheck()
-  if not beginGpuFrame(): return false
+  # (0.99.17: each part of present a span -- the frame begun (Vulkan: the window's image asked
+  # for), the pictures owed sent, the tiles compared; Dial's "present" had 5.5 ms named nowhere)
+  let tBegin = profBegin("GPU: frame begun")
+  let begun = beginGpuFrame()
+  profEnd("GPU: frame begun", tBegin)
+  if not begun: return false
   if not keepTried: tryKeep()
   # (0.99.7: this frame's room for new pictures and shapes -- `gpuUploadBudget`)
   budgetLeft = if gpuUploadBudget > 0: gpuUploadBudget else: high(int) div 2
@@ -1775,7 +1806,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   gpuDeferred.setLen(0)
   heldBefore.add madeShapes
   madeShapes.setLen(0)
+  let tOwed = profBegin("GPU: pictures owed sent")
   owePictures()
+  profEnd("GPU: pictures owed sent", tOwed)
   defer: budgetLeft = high(int) div 2
   let canKeep = keepOk and fbW <= maxTex and fbH <= maxTex
   let age = be.bufferAge()
@@ -1803,7 +1836,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     elif canKeep and keptValid and keptTex != Tex(0) and keptW == fbW and keptH == fbH: movedInto = 2
   if movedInto == 2: be.target(keptTex, true)
   if movedInto != 0: scrollMover = gpuMoveRows
+  let tTiles = profBegin("GPU: tiles compared")
   tileRuns(full, frameRuns)
+  profEnd("GPU: tiles compared", tTiles)
   scrollMover = nil
   if movedInto == 2: be.target(Tex(0), true)
   if scrollSends.len > 0 and profOn: profCount("GPU views moved", scrollSends.len)
@@ -1855,6 +1890,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   lastVerts.setLen(0)
   lastBatches.setLen(0)
   inc frameNo
+  glyphsMadeKinds = 0              # (0.99.17: this frame's glyphs made, counted afresh)
   prepGlyphs.setLen(0)
   prepSpans.setLen(0)
   frameMaskN = 0

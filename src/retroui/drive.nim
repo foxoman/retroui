@@ -727,6 +727,10 @@ when not defined(wasm):
     of "wait":
       if req.has("frames"):
         pending = Pending(what: wFrames, req: req, frames: max(1, req.num("frames")))
+        # (0.99.17: the frames as the user has them -- the tree for screen readers not made unless
+        # one is on, RETRO_ACCESS=1; the driver made it for itself each frame: an app's
+        # allocations at rest counted with it were not the user's)
+        accessKeep = false
         nextFrame()
       elif req.has("name") or req.has("role"):
         pending = Pending(what: wNode, req: req, name: req.str("name"),
@@ -818,6 +822,7 @@ when not defined(wasm):
         nextFrame()
         return false
       let done {.used.} = move(pending)
+      accessKeep = true
       if frameAllocs >= 0:
         # (built with -d:nimAllocStats: said, for a test of frames at rest -- tools/restallocs.sh)
         stderr.writeLine "RETRO_SCRIPT: frames:" & $p.frames & " made " & $p.allocs & " allocations"

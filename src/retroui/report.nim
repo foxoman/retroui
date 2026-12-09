@@ -798,9 +798,11 @@ proc pageSizeOf(r: Report): PageSize =
 proc layoutPages(r: Report): lent seq[seq[Op]] =
   ## The pages of `r` as drawing operations (kept until `r` changes).
   if r.size.classify != fcNormal or r.size < 1 or r.size > 200: r.size = 10
-  let params = (r.page, r.margins, r.size, r.color, r.title)
-  if r.laidVersion != r.version or r.laid.len == 0 or params != r.laidFor:
-    r.laidFor = params
+  # (0.99.17: compared in place -- a tuple of them made copied the title each call, each frame)
+  if r.laidVersion != r.version or r.laid.len == 0 or r.laidFor[0] != r.page or
+     r.laidFor[1] != r.margins or r.laidFor[2] != r.size or r.laidFor[3] != r.color or
+     r.laidFor[4] != r.title:
+    r.laidFor = (r.page, r.margins, r.size, r.color, r.title)
     inc r.layouts
     let (pw, ph) = r.pageSizeOf
     proc margin(v, room: float): float = (if v.isNaN: 0.0 else: clamp(v, 0.0, room / 3))

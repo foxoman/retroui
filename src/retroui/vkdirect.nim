@@ -94,6 +94,10 @@ proc vdModule(words: openArray[uint32]): VkObj =
 
 var vdCacheHad: bool     # (0.99.16: the pipelines' cache read from the disk had something)
 
+proc vdBytes(n: int): string =
+  ## (a size for the report: under a KB in bytes -- SwiftShader's cache is a few hundred)
+  if n < 1024: $n & " bytes" else: $(n div 1024) & " KB"
+
 proc vdCacheLoad() =
   ## (the pipelines made before on this device by this kit, from the app's cache folder: none made
   ## again as the first frames are drawn; the driver checks what it reads is its own)
@@ -110,6 +114,12 @@ proc vdCacheLoad() =
       if fileExists(vdCachePath): data = readFile(vdCachePath)
     except CatchableError: data = ""
   vdCacheHad = data.len > 0
+  # (0.99.17: where it is and what was read, in the report -- Ramsa TV's tablet said "none cached"
+  # on an app opened many times)
+  setReportFact("Vulkan's pipeline cache",
+                if vdCachePath.len == 0: "none: no folder for it (gpuCacheFolder not set when Vulkan started)"
+                elif vdCacheHad: vdCachePath & ", " & vdBytes(data.len) & " read"
+                else: vdCachePath & ", nothing there to read")
   var info = VkPipelineCacheCreateInfo(sType: StPipelineCacheCreateInfo, initialDataSize: csize_t(data.len),
                                        pInitialData: (if data.len > 0: addr data[0] else: nil))
   if vd.createPipelineCache(vk.dev, addr info, nil, addr vdCache) != 0:
@@ -118,7 +128,9 @@ proc vdCacheLoad() =
     if vd.createPipelineCache(vk.dev, addr info, nil, addr vdCache) != 0: vdCache = 0
 
 proc vdCacheSave() =
-  if vdCache == 0 or vdCachePath.len == 0: return
+  if vdCache == 0 or vdCachePath.len == 0:
+    if vdCache != 0: setReportFact("Vulkan's pipeline cache written", "not: no folder for it")
+    return
   var n: csize_t
   if vd.getPipelineCacheData(vk.dev, vdCache, addr n, nil) != 0 or n == 0: return
   var data = newString(int(n))
@@ -131,7 +143,9 @@ proc vdCacheSave() =
       if f != vdCachePath and extractFilename(f).startsWith("vulkan-") and f.endsWith(".pipelines"):
         try: removeFile(f) except CatchableError: discard
     writeFile(vdCachePath, data)
-  except CatchableError: discard
+    setReportFact("Vulkan's pipeline cache written", vdCachePath & ", " & vdBytes(data.len))
+  except CatchableError as e:
+    setReportFact("Vulkan's pipeline cache written", "not: " & e.msg)
 
 proc vdMake(): bool =
   ## (made once with the device: the functions of its own, the shaders, the set's and the

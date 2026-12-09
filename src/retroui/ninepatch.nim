@@ -4,7 +4,7 @@
 ##
 ## .. code-block:: nim
 ##   import retroui, retroui/ninepatch
-##   let bubble = ninePatchOf(decodeImage(readFile("bubble.9.png")))   # (Android's .9.png)
+##   let bubble = ninePatchOf(pictureFromBytes(readFile("bubble.9.png")))   # (Android's .9.png)
 ##   app "Chat", 360, 600:
 ##     let r = place(240, 80)
 ##     ninePatch(bubble, r, tint = th.accent)        # (a gray picture, in the theme's color)
@@ -41,7 +41,7 @@ proc ninePatchOf*(pics: openArray[Bitmap]; insets: NineInsets; padding = (0, 0, 
   NinePatch(pics: @pics, insets: insets, padding: padding)
 
 proc ninePatchOf*(png9: Bitmap): NinePatch =
-  ## A nine-patch from an Android .9.png, decoded (`decodeImage`): its one-pixel border's black
+  ## A nine-patch from an Android .9.png, decoded (`pictureFromBytes`): its one-pixel border's black
   ## lines give where it stretches -- the top and the left -- and where its content goes -- the
   ## bottom and the right; the picture is what is inside the border. A border with more than one
   ## black line on a side stretches from the first to the last of them. Nil pictures when it is

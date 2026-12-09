@@ -906,26 +906,36 @@ proc rimLight*(r: Rect; radius: float) =
         roundFrame(r, radius, float(lw), withAlpha(ink, a))
         popClip()
 
-iterator tabularParts(s: string; st: TextStyle): tuple[part: string; at, next: int] =
+var tabPart: string          # (0.99.17: a part of a tabular text, written in place -- made anew each frame)
+
+template partOf(s: string; a, b: int) =
+  tabPart.setLen(0)
+  for k in a ..< b: tabPart.add s[k]
+
+iterator tabularParts(s: string; st: TextStyle): tuple[a, b, at, next: int] =
   ## (`s` as `drawTabular` lays it out: each digit in a place as wide as the widest, what is
   ## between them as one run -- 0.99.9: a byte at a time drew "·" as two broken halves, and the
-  ## letters' widths one by one were not the run's)
+  ## letters' widths one by one were not the run's; each part `s[a ..< b]`)
   var dw = 0
-  for d in "0123456789": dw = max(dw, textWidth($d, st))
+  for d in '0' .. '9':
+    tabPart.setLen(0)
+    tabPart.add d
+    dw = max(dw, textWidth(tabPart, st))
   var x = 0
   var i = 0
   while i < s.len:
     if s[i] in {'0'..'9'}:
-      let w = textWidth(s[i .. i], st)
-      yield (s[i .. i], x + (dw - w) div 2, x + dw)
+      partOf(s, i, i + 1)
+      let w = textWidth(tabPart, st)
+      yield (i, i + 1, x + (dw - w) div 2, x + dw)
       x += dw
       inc i
     else:
       var j = i
       while j < s.len and s[j] notin {'0'..'9'}: inc j
-      let run = s[i ..< j]
-      let w = textWidth(run, st)
-      yield (run, x, x + w)
+      partOf(s, i, j)
+      let w = textWidth(tabPart, st)
+      yield (i, j, x, x + w)
       x += w
       i = j
 
@@ -938,7 +948,9 @@ proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle(); align = alLe
   ## time, a percentage that changes as it is looked at does not shift what is beside it (0.94).
   ## `align`: `x` its left end, its middle or its right end (0.99.9).
   let x0 = if align == alLeft: x else: anchoredX(x, tabularWidth(s, st), align)
-  for p in tabularParts(s, st): text(x0 + p.at, y, p.part, c, st)
+  for p in tabularParts(s, st):
+    partOf(s, p.a, p.b)
+    text(x0 + p.at, y, tabPart, c, st)
 
 proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Color(); shadow = true) =
   ## A surface of frosted glass in `r` (the Glass look): a soft shadow under it, a hairline round
@@ -3840,6 +3852,9 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
   var nv = v
   if can and canInput():
     for i in 0 .. 4:
+      # (0.99.17: no thumb, no place of it -- a bar as long as its two arrows had a thumb's place
+      # over the second arrow, which took its presses: the gallery's Windows page said so)
+      if i == 4 and not thumbOn: continue
       if takePressIn(rects[i]):
         ui.active = ids[i]
         ui.dragsActive = true
@@ -5340,7 +5355,8 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
   ## one when Tab brought the focus -- a list clicked leaves the letters to
   ## the app's keys).
   var mw = 40
-  for it in items: mw = max(mw, textWidth(tr(it)))
+  # (0.99.17: the items' own words measured unless translated -- `tr` copied each one each frame)
+  for it in items: mw = max(mw, if translating(): textWidth(tr(it)) else: textWidth(it))
   let r = place(if w > 0: w else: mw + SbW + 12, EditH)
   let id = idOf(sel, "combo")
   let open = ui.popup == id
@@ -5403,7 +5419,11 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
         result = true
   let field = rect(r.x, r.y, r.w - SbW + 1, r.h)
   let btn = rect(r.x + r.w - SbW, r.y, SbW, r.h)
-  let s = if sel >= 0 and sel < items.len: tr(items[sel]) else: ""
+  var shown: string                # (the chosen one translated, while translating)
+  var sp = addr shown
+  if sel >= 0 and sel < items.len:
+    if translating(): shown = tr(items[sel]) else: sp = unsafeAddr items[sel]
+  template s: untyped = sp[]       # (0.99.17: the chosen one's words, not copied)
   let ty = r.y + (r.h - FontH) div 2
   if glassLook():
     # (Glass: one rounded field, a chevron at its end; lit under the pointer, the highlight's
@@ -8790,10 +8810,11 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
   let lk = if look == blDefault: toolbarLook else: look
   let rowH = if tbar.on: tbar.h - 6 else: CtrlH - 1
   let (bw, _) = labeledSize(pic, label, lk, minH = CtrlH - 1)
-  let key = "bar:" & label & tip
-  if overflows(bw, key, label, enabled, down, result): return
+  # (0.99.17: its key made only when it goes into the "more" menu, as a tool button's -- made each
+  # frame before; its id the same, from its words, nothing glued)
+  if overflows(bw, "bar:" & label & tip, label, enabled, down, result): return
   let r = place(bw, rowH)
-  let id = idOf(key)
+  let id = idOfLabel("bar:", label, tip)
   let lit = toolRun(id, r, enabled)
   var hit = interact(id, r, focusable = false, enabled = enabled)
   if lit: runKeys(id, hit)
@@ -9394,7 +9415,7 @@ proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; ico
   ## `dontAsk` (keep it with the app's settings). While `dontAsk` is true the box isn't shown:
   ## opened, it answers its first button at once. For a warning the user may well know by
   ## heart; never for one about losing work.
-  let key = fnv(title & "\x1F" & msg)
+  let key = fnv(msg, fnv("\x1F", fnv(title)))     # (fnv(title & "\x1F" & msg), nothing glued: 0.99.17)
   var shown = -5
   for (k, f) in dontAskShown:
     if k == key: shown = f
@@ -9411,6 +9432,7 @@ proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; ico
 
 proc msgBoxOf(open: var bool; title, msg: string; buttons: openArray[string]; icon: MsgIcon;
               dontAsk: ptr bool; dontAskLabel: string): int =
+  if not open: return 0          # (0.99.17: a closed box measures and wraps nothing -- each frame it did)
   var tw = 0
   # (the sizes grow with the UI's: at 300% a message wrapped at 360
   # pixels broke after every word or two, beside a tiny icon)

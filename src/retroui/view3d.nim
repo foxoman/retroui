@@ -714,7 +714,7 @@ proc poseMesh(scene: Scene3; worlds: seq[Mat4]; mi: int; verts, normals: var seq
   ## Mesh `mi`'s points (and normals, when it has them: true) where they
   ## are in the scene now: its shapes mixed, its bones followed, its node's
   ## placing (or its own `pos`, `rot`, `scale`).
-  let m = scene.meshes[mi]
+  template m: untyped = scene.meshes[mi]   # (0.99.17: read in place -- the mesh was copied, its points and all, each frame)
   let n = m.verts.len
   verts.setLen(n)
   let hasN = m.normals.len == n
@@ -723,18 +723,18 @@ proc poseMesh(scene: Scene3; worlds: seq[Mat4]; mi: int; verts, normals: var seq
   if hasN:
     for k in 0 ..< n: normals[k] = m.normals[k]
   # shapes (morph targets)
-  var ws = m.morphWeights
-  if m.node >= 0 and m.node < scene.nodes.len and scene.nodes[m.node].morphWeights.len > 0:
-    ws = scene.nodes[m.node].morphWeights
-  for ti in 0 ..< min(ws.len, m.targets.len):
-    let w = ws[ti]
+  let ws = if m.node >= 0 and m.node < scene.nodes.len and scene.nodes[m.node].morphWeights.len > 0:
+             unsafeAddr scene.nodes[m.node].morphWeights
+           else: unsafeAddr m.morphWeights
+  for ti in 0 ..< min(ws[].len, m.targets.len):
+    let w = ws[][ti]
     if w == 0 or m.targets[ti].len != n: continue
     for k in 0 ..< n: verts[k] = verts[k] + m.targets[ti][k] * w
     if hasN and ti < m.targetNormals.len and m.targetNormals[ti].len == n:
       for k in 0 ..< n: normals[k] = normals[k] + m.targetNormals[ti][k] * w
   # bones
   if m.skin >= 0 and m.skin < scene.skins.len and m.joints.len == n and m.weights.len == n:
-    let sk = scene.skins[m.skin]
+    template sk: untyped = scene.skins[m.skin]
     var mats = newSeq[Mat4](sk.joints.len)
     for j, nd in sk.joints:
       let wm = if nd >= 0 and nd < worlds.len: worlds[nd] else: Identity4
@@ -1057,7 +1057,8 @@ proc bounds*(scene: Scene3): tuple[lo, hi: Vec3; empty: bool] =
         result.hi = Vec3(x: max(result.hi.x, p.x), y: max(result.hi.y, p.y), z: max(result.hi.z, p.z))
   let worlds = nodeWorlds(scene)
   var vs, ns: seq[Vec3]
-  for mi, m in scene.meshes:
+  for mi in 0 ..< scene.meshes.len:
+    template m: untyped = scene.meshes[mi]   # (0.99.17: not copied, its points and all)
     if not scene.meshShown(m): continue
     discard poseMesh(scene, worlds, mi, vs, ns)
     for v in vs: take(v)
@@ -1090,7 +1091,8 @@ proc addShadow*(scene: var Scene3; strength = 0.5; softness = 0.06;
   var b: tuple[lo, hi: Vec3; empty: bool]
   b.empty = true
   var floorY = -Inf.float32
-  for mi, m in scene.meshes:
+  for mi in 0 ..< scene.meshes.len:
+    template m: untyped = scene.meshes[mi]   # (0.99.17: not copied, its points and all)
     if not scene.meshShown(m) or m.verts.len == 0: continue
     discard poseMesh(scene, worlds, mi, vs, ns)
     var lo, hi: Vec3
@@ -1617,7 +1619,8 @@ proc renderInto(ctx: var RenderCtx; scene: Scene3; cam: Camera3; bg: Color) =
   var posedV, posedN: seq[Vec3]
   var litTris, blendTris: seq[LitTri]
   proc eyeDir(b: Basis; d: Vec3): Vec3 {.inline.} = Vec3(x: dot(d, b.right), y: dot(d, b.up), z: dot(d, b.fwd))
-  for mi, m in scene.meshes:
+  for mi in 0 ..< scene.meshes.len:
+    template m: untyped = scene.meshes[mi]   # (0.99.17: not copied, its points and all)
     ctx.view[mi].setLen(0)
     ctx.spheres[mi] = (Vec3(), -1'f32)
     if not scene.meshShown(m) or m.verts.len == 0: continue
@@ -1820,7 +1823,8 @@ proc pickAt(ctx: RenderCtx; scene: Scene3; sx, sy: float32): tuple[mesh, tri: in
   let dir = unit(Vec3(x: (sx - ctx.w.float32 * 0.5'f32) / ctx.focal,
                       y: -(sy - ctx.h.float32 * 0.5'f32) / ctx.focal, z: 1))
   var best = Inf.float32
-  for mi, m in scene.meshes:
+  for mi in 0 ..< scene.meshes.len:
+    template m: untyped = scene.meshes[mi]   # (0.99.17: not copied, its points and all)
     if mi >= ctx.view.len or not scene.meshShown(m) or m.ghost: continue
     let vv = ctx.view[mi]
     if vv.len != m.verts.len or vv.len == 0: continue

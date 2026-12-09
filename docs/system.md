@@ -245,7 +245,8 @@ frame report and the speed log, named "system: " and the method -- `keepScreenOn
 `haptic`, the wallpaper's, the files' --, in the frame that made it or, when it ran on the kit's
 thread between frames, the next one's, before it. A name given to `offFrame` is its span's.
 `cancelNotifyAt` of a tag that is not set does nothing: no file written, nothing asked of the
-system.
+system -- on Android too (0.99.17): the tags set are kept on the Nim side (`notifyAtTagsKept`),
+and only a tag set is taken away from Java's alarms.
 
 ## The time in another zone (0.99.9)
 

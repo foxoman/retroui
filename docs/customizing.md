@@ -408,6 +408,18 @@ What 0.99.16 adds (from Ramsa TV and Dial):
 | a title cut short, kept cut | `ellipsizeKept(s, maxW)[]` (what `textEllipsized` draws) |
 | your own Java's events with nothing asked of Java meanwhile | `RetroGlue.post(channel, event, data)` in Java, `onGlue(channel, proc (event, data: string) = ...)` in Nim -- asked of Java only when it posted |
 
+What 0.99.17 adds (from Dial, Ramsa TV and Now Playing):
+
+| | |
+|---|---|
+| why the pictures failed, all of them | `picturesFailedText()` -- the frame report's line "pictures that failed" |
+| a picture from bytes in memory | `pictureFromBytes(data, maxW, maxH)` (`retroui/imaging`): PNG, JPEG, GIF, BMP, WebP |
+| a number or a date written each frame | `s.setLen(0); s.addNumber(v); s.add " on "; s.addDate(d)` (`retroui/business`), a grid's `cell(row, col, into)` |
+| a name for a screen reader made only when one reads | `accessName("Line " & $i)` -- a template now: its text made only while one is on |
+| a page's glyphs all ready | `warmText(lines, style)` makes every quarter of a pixel; the report's "its first frame: glyphs not made ahead" says what was missed |
+| what Android's alarms the app set | `notifyAtTagsKept()` |
+| a page of an example at rest, counted | `tools/restallocs.sh NAME@CONTROL` (the page CONTROL opens) |
+
 ## 4. Change the kit
 
 When the control itself should be different for every app -- a new option,

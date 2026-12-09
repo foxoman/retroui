@@ -12,7 +12,9 @@
 ## 0.99.16: an alert and an action sheet, labels on a glass pane, a line chart's axis, a label of
 ## two lines and a wrapped one, a grid of a table's rows, a form a screen reader reads (none a
 ## frame); the Open dialog (81 a frame before, none now); Retro Tasks' pages, a phone's and a
-## tablet's (16 to 166 a frame before, none now).
+## tablet's (16 to 166 a frame before, none now). 0.99.17: number fields, a list of a table's
+## headers, charts with a legend and a title of the app's, a phone's rows and buttons with words made
+## at run time (invoice's, charts', none a frame now).
 
 import std/strutils
 import retroui
@@ -59,6 +61,21 @@ let pickDir = getTempDir() / "retro-noalloc-picker"
 createDir(pickDir)
 for i in 0 ..< 6: writeFile(pickDir / ("file" & $i & ".txt"), "hello " & $i)
 var pickPath = pickDir / "file0.txt"
+# (0.99.17: words made at run time -- a table's headers, a record's name --, not the program's own
+# literals: copying a literal makes nothing, copying these does)
+var made: seq[string]
+for w in ["Month", "Sales", "Costs", "Profit", "North", "South", "Reminders", "3 due today",
+          "Synced a minute ago", "Sales by month, the whole year"]:
+  made.add w & ""
+var qty = 12.0
+var price = 1234.5
+var combo1 = 1
+var on5 = false
+let pieVals = @[series(made[1], [30.0, 20.0, 50.0])]
+let barVals = @[series(made[1], [3.0, 5.0, 4.0]), series(made[2], [2.0, 1.0, 3.0])]
+let heads = made[0 .. 3]
+let pieLabels = made[0 .. 2]
+let barLabels = made[3 .. 5]
 for i in 0 ..< 12:
   var p = "Paragraph " & $i & ". "
   while p.len < 400: p.add "The quick brown fox jumps over the lazy dog while the slow green turtle "
@@ -188,6 +205,28 @@ view = proc () =
     # (0.99.16: the Open dialog -- its preview's facts, its path's parts, its rows' sizes and
     # dates written anew each frame: 81 allocations a frame before)
     discard filePicker(on4, pickPath)
+  of 21:
+    # (0.99.17: invoice's number fields -- each number made text again every frame, the field's
+    # state copied twice --, a list of a table's headers to choose from -- each copied to be
+    # measured, the chosen one to be drawn --, a grid's column titles)
+    row:
+      discard numberEdit(qty, decimals = 0, w = 60)
+      discard numberEdit(price, decimals = 2, w = 100)
+    discard combo(heads, combo1)
+  of 22:
+    # (0.99.17: charts with a legend and a title of the app's -- the legend made anew, its names
+    # copied, the options copied to set the title, the labels copied each frame)
+    discard chart(made[9], chPie, pieLabels, pieVals, height = 160)
+    discard chart(made[9], chBar, barLabels, barVals, height = 160)
+  of 23:
+    # (0.99.17: a phone's rows, cards and bars with the app's words, cut to fit -- copied each frame
+    # through ellipsize when they fit)
+    tableGroup made[6]:
+      discard tableRow(made[6], made[7], taChevron, subtitle = made[8])
+      discard tableSwitch("Sync", on5, subtitle = made[8])
+    discard swipeRow(made[6], ["Delete"], detail = made[7])
+    discard bigButton(made[3])
+    discard sideMenuItem("Inbox", detail = made[7])
   of 9:
     for i in 0 ..< 500:
       var x: float
@@ -209,7 +248,10 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (14, "a report's pages on their desk (invoice's)"),
                   (15, "an alert, an action sheet, labels on a glass pane"),
                   (16, "a line chart, its axis's numbers"), (17, "a label of two lines, a wrapped one"),
-                  (18, "a grid of a table's rows"), (19, "a form a screen reader reads")]:
+                  (18, "a grid of a table's rows"), (21, "number fields, a list of a table's headers"),
+                  (22, "charts with a legend and a title of the app's"),
+                  (23, "a phone's rows, cards and bars with the app's words"),
+                  (19, "a form a screen reader reads")]:
   scene = s
   if s == 7:
     uiLook = lookGloss
