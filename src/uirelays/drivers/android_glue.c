@@ -126,7 +126,12 @@ static struct {
             coerceToText, toString, newPlainText;
   jmethodID paintInit, setTextSize, setColor, measureText, getAscent;
   jmethodID createBitmap, canvasInit, drawColor, drawText, getPixels,
-            recycle;
+            recycle, eraseColor;
+  jobject textBmp, textCanvas;       /* (the system font's runs drawn in: kept, grown) */
+  jintArray textArr;
+  int textW, textH, textArrN;
+  uint32_t *textPx;                  /* (... their pixels read here) */
+  int textPxN;
   jmethodID intentInit, addFlags, uriParse, startActivity;
   jobject paint;                     /* reused Paint */
   int paintSize;
@@ -413,6 +418,7 @@ static void initJni(JNIEnv *env, jobject activity) {
       "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;");
     g.getPixels = (*env)->GetMethodID(env, g.bitmapCls, "getPixels", "([IIIIIII)V");
     g.recycle = (*env)->GetMethodID(env, g.bitmapCls, "recycle", "()V");
+    g.eraseColor = (*env)->GetMethodID(env, g.bitmapCls, "eraseColor", "(I)V");
     jclass cfgCls = (*env)->FindClass(env, "android/graphics/Bitmap$Config");
     jfieldID f = (*env)->GetStaticFieldID(env, cfgCls, "ARGB_8888",
                                           "Landroid/graphics/Bitmap$Config;");
@@ -1181,6 +1187,74 @@ static void usePaint(JNIEnv *env, int size) {
   }
 }
 
+/* (0.99.17) One Bitmap, its Canvas and an int[] kept for the system font's runs, grown as a
+ * run needs, and their pixels read into memory of our own: a new Bitmap, Canvas and int[] for
+ * each run drawn was Java's garbage every frame text of the system's was drawn. The run is
+ * drawn at the bitmap's corner; the rest of it is not read. 0 when Java could not make them. */
+static int textRoom(JNIEnv *env, int w, int h) {
+  if (!g.textBmp || w > g.textW || h > g.textH) {
+    int nw = w > g.textW ? (w + 63) & ~63 : g.textW;
+    int nh = h > g.textH ? (h + 15) & ~15 : g.textH;
+    if (g.textBmp) {
+      (*env)->CallVoidMethod(env, g.textBmp, g.recycle);
+      jniFailed(env);
+      (*env)->DeleteGlobalRef(env, g.textBmp);
+      (*env)->DeleteGlobalRef(env, g.textCanvas);
+      g.textBmp = g.textCanvas = NULL;
+      g.textW = g.textH = 0;
+    }
+    jobject bmp = (*env)->CallStaticObjectMethod(env, g.bitmapCls, g.createBitmap,
+                                                 (jint)nw, (jint)nh, g.bitmapConfig);
+    if (jniFailed(env) || !bmp) return 0;
+    jobject canvas = (*env)->NewObject(env, g.canvasCls, g.canvasInit, bmp);
+    if (jniFailed(env) || !canvas) {
+      (*env)->CallVoidMethod(env, bmp, g.recycle);
+      jniFailed(env);
+      (*env)->DeleteLocalRef(env, bmp);
+      return 0;
+    }
+    g.textBmp = (*env)->NewGlobalRef(env, bmp);
+    g.textCanvas = (*env)->NewGlobalRef(env, canvas);
+    (*env)->DeleteLocalRef(env, bmp);
+    (*env)->DeleteLocalRef(env, canvas);
+    g.textW = nw;
+    g.textH = nh;
+  }
+  if (!g.textArr || w * h > g.textArrN) {
+    if (g.textArr) (*env)->DeleteGlobalRef(env, g.textArr);
+    g.textArr = NULL;
+    g.textArrN = 0;
+    jintArray a = (*env)->NewIntArray(env, g.textW * g.textH);
+    if (jniFailed(env) || !a) return 0;
+    g.textArr = (jintArray)(*env)->NewGlobalRef(env, a);
+    (*env)->DeleteLocalRef(env, a);
+    g.textArrN = g.textW * g.textH;
+  }
+  if (w * h > g.textPxN) {
+    uint32_t *p = (uint32_t *)realloc(g.textPx, (size_t)g.textArrN * 4);
+    if (!p) return 0;
+    g.textPx = p;
+    g.textPxN = g.textArrN;
+  }
+  return 1;
+}
+
+/* (the run `s` drawn on `ground` -- 0: none --, its w x h pixels into g.textPx, unpremultiplied) */
+static int textInto(JNIEnv *env, const char *s, int n, int size, int w, int h, uint32_t fg,
+                    jint ground) {
+  if (!g.eraseColor || !textRoom(env, w, h)) return 0;
+  (*env)->CallVoidMethod(env, g.textBmp, g.eraseColor, ground);
+  (*env)->CallVoidMethod(env, g.paint, g.setColor, (jint)(0xFF000000u | fg));
+  jstring js = newString(env, s, n);
+  (*env)->CallVoidMethod(env, g.textCanvas, g.drawText, js, 0.0f,
+                         (jfloat)(size * 11 / 13.0f), g.paint);
+  if (jniFailed(env)) return 0;
+  (*env)->CallVoidMethod(env, g.textBmp, g.getPixels, g.textArr, 0, w, 0, 0, w, h);
+  if (jniFailed(env)) return 0;
+  (*env)->GetIntArrayRegion(env, g.textArr, 0, w * h, (jint *)g.textPx);
+  return !jniFailed(env);
+}
+
 /* Width in pixels of UTF-8 text in the system font, `size` pixels a line. */
 int uirelays_text_width(const char *s, int n, int size) {
   JNIEnv *env = g.env;
@@ -1217,36 +1291,18 @@ int uirelays_text_draw(const char *s, int n, int size, int x, int y, uint32_t fg
   if (x >= cx1 || y >= cy1 || x + w <= cx0 || y + h <= cy0) return w;
   (*env)->PushLocalFrame(env, 8);
   usePaint(env, size);
-  jobject bmp = (*env)->CallStaticObjectMethod(env, g.bitmapCls, g.createBitmap,
-                                               (jint)w, (jint)h, g.bitmapConfig);
-  if (!jniFailed(env) && bmp) {
-    jobject canvas = (*env)->NewObject(env, g.canvasCls, g.canvasInit, bmp);
-    if (!jniFailed(env) && canvas) {
-      (*env)->CallVoidMethod(env, canvas, g.drawColor, (jint)(0xFF000000u | bg));
-      (*env)->CallVoidMethod(env, g.paint, g.setColor, (jint)(0xFF000000u | fg));
-      jstring js = newString(env, s, n);
-      (*env)->CallVoidMethod(env, canvas, g.drawText, js, 0.0f,
-                             (jfloat)(size * 11 / 13.0f), g.paint);
-      jintArray arr = (*env)->NewIntArray(env, w * h);
-      if (!jniFailed(env) && arr) {
-        (*env)->CallVoidMethod(env, bmp, g.getPixels, arr, 0, w, 0, 0, w, h);
-        if (!jniFailed(env)) {
-          jint *px = (*env)->GetIntArrayElements(env, arr, NULL);
-          for (int j = 0; j < h; j++) {
-            int yy = y + j;
-            if (yy < cy0 || yy >= cy1) continue;
-            for (int i = 0; i < w; i++) {
-              int xx = x + i;
-              if (xx < cx0 || xx >= cx1) continue;
-              g.shadow[(size_t)yy * g.shW + xx] = shadowOf((uint32_t)px[j * w + i] & 0xFFFFFF);
-            }
-          }
-          (*env)->ReleaseIntArrayElements(env, arr, px, JNI_ABORT);
-          markDirty(y, y + h);
-        }
+  if (g.paint && textInto(env, s, n, size, w, h, fg, (jint)(0xFF000000u | bg))) {
+    const uint32_t *px = g.textPx;
+    for (int j = 0; j < h; j++) {
+      int yy = y + j;
+      if (yy < cy0 || yy >= cy1) continue;
+      for (int i = 0; i < w; i++) {
+        int xx = x + i;
+        if (xx < cx0 || xx >= cx1) continue;
+        g.shadow[(size_t)yy * g.shW + xx] = shadowOf(px[j * w + i] & 0xFFFFFF);
       }
     }
-    (*env)->CallVoidMethod(env, bmp, g.recycle);
+    markDirty(y, y + h);
   }
   jniFailed(env);
   (*env)->PopLocalFrame(env, NULL);
@@ -1269,40 +1325,22 @@ int uirelays_text_render(const char *s, int n, int size, uint32_t fg, uint32_t *
   int done = 0;
   (*env)->PushLocalFrame(env, 8);
   usePaint(env, size);
-  jobject bmp = (*env)->CallStaticObjectMethod(env, g.bitmapCls, g.createBitmap,
-                                               (jint)w, (jint)h, g.bitmapConfig);
-  if (!jniFailed(env) && bmp) {
-    jobject canvas = (*env)->NewObject(env, g.canvasCls, g.canvasInit, bmp);
-    if (!jniFailed(env) && canvas) {
-      (*env)->CallVoidMethod(env, g.paint, g.setColor, (jint)(0xFF000000u | fg));
-      jstring js = newString(env, s, n);
-      (*env)->CallVoidMethod(env, canvas, g.drawText, js, 0.0f,
-                             (jfloat)(size * 11 / 13.0f), g.paint);
-      jintArray arr = (*env)->NewIntArray(env, w * h);
-      if (!jniFailed(env) && arr) {
-        (*env)->CallVoidMethod(env, bmp, g.getPixels, arr, 0, w, 0, 0, w, h);
-        if (!jniFailed(env)) {
-          uint32_t *p = (uint32_t *)malloc((size_t)w * h * 4);
-          jint *px = (*env)->GetIntArrayElements(env, arr, NULL);
-          if (p && px) {
-            /* getPixels gives them unpremultiplied. */
-            for (int i = 0; i < w * h; i++) {
-              uint32_t v = (uint32_t)px[i];
-              uint32_t a = v >> 24;
-              uint32_t r = ((v >> 16) & 255) * a / 255;
-              uint32_t gg = ((v >> 8) & 255) * a / 255;
-              uint32_t b = (v & 255) * a / 255;
-              p[i] = (a << 24) | (r << 16) | (gg << 8) | b;
-            }
-            *out = p;
-            *outH = h;
-            done = 1;
-          } else if (p) free(p);
-          if (px) (*env)->ReleaseIntArrayElements(env, arr, px, JNI_ABORT);
-        }
+  if (g.paint && textInto(env, s, n, size, w, h, fg, 0)) {
+    uint32_t *p = (uint32_t *)malloc((size_t)w * h * 4);
+    if (p) {
+      /* getPixels gives them unpremultiplied. */
+      for (int k = 0; k < w * h; k++) {
+        uint32_t v = g.textPx[k];
+        uint32_t a = v >> 24;
+        uint32_t r = ((v >> 16) & 255) * a / 255;
+        uint32_t gg = ((v >> 8) & 255) * a / 255;
+        uint32_t b = (v & 255) * a / 255;
+        p[k] = (a << 24) | (r << 16) | (gg << 8) | b;
       }
+      *out = p;
+      *outH = h;
+      done = 1;
     }
-    (*env)->CallVoidMethod(env, bmp, g.recycle);
   }
   jniFailed(env);
   (*env)->PopLocalFrame(env, NULL);

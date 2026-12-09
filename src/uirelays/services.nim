@@ -399,8 +399,8 @@ var systemRelays* = SystemRelays(
 proc dataDir*(app: string): string = systemRelays.dataDir(app)
   ## A folder only this app writes to, created on demand.
 
-when defined(posix) and not defined(wasm) and not defined(js):
-  from std/posix import Stat, lstat, getuid, mkdir, S_ISDIR, S_ISLNK, Mode
+when defined(posix) and not defined(wasm) and not defined(js) and not androidApp:
+  from std/posix import Stat, lstat, getuid, mkdir, S_ISDIR, S_ISLNK, Mode   # (cacheFolder's)
 
 when androidApp:
   var droidCache: string           # (the app's cache folder, asked once)
