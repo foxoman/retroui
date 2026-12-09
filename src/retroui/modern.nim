@@ -173,7 +173,7 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
     roundRect(mr, float(dp(10)), th.window)
   for i, a in actions:
     let ar = rect(mr.x, mr.y + i * rowH, mr.w, rowH)
-    let id = idOf("liftmenu:" & key & ":" & $i)
+    let id = makeId(fnv(i, fnv(":", fnv(key, static(fnv("liftmenu:"))))))   # (idOf of them glued, not glued: 0.99.16)
     let hit = interact(id, ar, focusable = false)
     if hit.down or hit.hover and canHover(): roundRect(inset(ar, dp(3)), float(dp(8)), withAlpha(th.text, 18))
     if i > 0: hline(ar.x + dp(12), ar.y, ar.w - dp(24), withAlpha(th.text, 28))

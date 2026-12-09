@@ -435,15 +435,18 @@ iterator wordsOf(s: string): string =
   if w.len > 0: yield w
 
 proc indexList*(names: openArray[string]; groups: openArray[string] = []; texts: openArray[string] = [];
-                sortGroups = false): ListIndex =
+                sortGroups = false; byName = true): ListIndex =
   ## The order of a list of records -- `names[i]` the record's name, `groups[i]` its group ("News",
   ## "Sports"; none: one group), `texts[i]` more words to find it by (a channel's country, a film's
   ## year) --: by group (as they first come, or by name with `sortGroups`), then by name, letters'
   ## case aside; and its words for `findIn`. Slow for a long list -- 86 000 channels -- : made on a
   ## worker with `indexListAsync`.
+  ##
+  ## (0.99.16) `byName = false`: each group's records stay in the list's own order -- a provider's
+  ## channel numbers --, not put by name.
   let n = names.len
-  var keys = newSeq[string](n)
-  for i in 0 ..< n: keys[i] = lowered(names[i])
+  var keys = newSeq[string](if byName: n else: 0)
+  for i in 0 ..< keys.len: keys[i] = lowered(names[i])
   var groupOf = newSeq[int32](n)
   var groupNames: seq[string]
   var seen = initTable[string, int32]()
@@ -456,16 +459,16 @@ proc indexList*(names: openArray[string]; groups: openArray[string] = []; texts:
       groupNames.add g
     groupOf[i] = k
   var rank = newSeq[int32](groupNames.len)        # (each group's place)
-  var byName = newSeq[int32](groupNames.len)
-  for i in 0 ..< groupNames.len: byName[i] = int32(i)
+  var places = newSeq[int32](groupNames.len)
+  for i in 0 ..< groupNames.len: places[i] = int32(i)
   if sortGroups:
-    byName.sort(proc (a, b: int32): int = cmp(lowered(groupNames[a]), lowered(groupNames[b])))
-  for place, g in byName: rank[g] = int32(place)
+    places.sort(proc (a, b: int32): int = cmp(lowered(groupNames[a]), lowered(groupNames[b])))
+  for place, g in places: rank[g] = int32(place)
   result.order = newSeq[int32](n)
   for i in 0 ..< n: result.order[i] = int32(i)
   result.order.sort(proc (a, b: int32): int =
     result = cmp(rank[groupOf[a]], rank[groupOf[b]])
-    if result == 0: result = cmp(keys[a], keys[b])
+    if result == 0 and byName: result = cmp(keys[a], keys[b])
     if result == 0: result = cmp(a, b))
   var i = 0
   while i < n:
@@ -506,8 +509,20 @@ proc findIn*(ix: ListIndex; query: string; most = high(int)): seq[int32] =
       result.add r
       if result.len >= most: break
 
-proc indexListAsync*(names, groups, texts: sink seq[string]; sortGroups = false): Job[ListIndex] =
+proc indexListAsync*(names, groups, texts: sink seq[string]; sortGroups = false;
+                     byName = true): Job[ListIndex] =
   ## `indexList` on a worker: the window keeps drawing while 86 000 channels are put in order and
   ## their words made; take it whole when it is `done` -- `ix = j.take` -- in one move.
   ## The lists are the job's own (passed, not shared): the app's are not touched meanwhile.
-  job(proc (): ListIndex {.gcsafe.} = indexList(names, groups, texts, sortGroups))
+  job(proc (): ListIndex {.gcsafe.} = indexList(names, groups, texts, sortGroups, byName))
+
+proc indexListAsync*[T](names, groups, texts: sink seq[string];
+                        pass: proc (ix: var ListIndex; names, groups, texts: seq[string]): T {.closure, gcsafe.};
+                        sortGroups = false; byName = true): Job[tuple[ix: ListIndex; own: T]] =
+  ## (0.99.16) `indexListAsync` with the app's own pass over it on the same worker, after the order
+  ## is made: its pinned channels put first in `ix.order`, its countries counted, its logos'
+  ## addresses gathered -- what it gives back is `own`, taken with the index in one move
+  ## (`let (ix, mine) = j.take`). What `pass` captures is its own, as a `job`'s work.
+  job(proc (): tuple[ix: ListIndex; own: T] {.gcsafe.} =
+    result.ix = indexList(names, groups, texts, sortGroups, byName)
+    result.own = pass(result.ix, names, groups, texts))

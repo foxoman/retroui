@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.
@@ -153,7 +153,11 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   `moreDeviceFacts`, `frameReportNotes` (0.99.9). A frame's cost is `frameWork()`, not
   `frameTime()` (it holds the wait for the screen's refresh, 0.99.10). A long list put in order and searchable on a
   worker: `let j = indexListAsync(names, groups, texts)`, then `ix = j.take` once `j.done`,
-  `findIn(ix, query)` (`retroui/lists`). retro_exoplayer 0.3:
+  `findIn(ix, query)` (`retroui/lists`); 0.99.16: `byName = false` keeps each group's records in
+  the provider's order, `pass = proc (ix: var ListIndex; names, groups, texts: seq[string]): T`
+  runs your own pass on the same worker -- `let (ix, own) = j.take`. A live stream recorded with
+  no player (a timer's recording, the channel left): `recordStream(url, path, seconds, headers)`
+  (`retroui/jobs`), a job; `stopDownload(path)` ends it, what came kept. retro_exoplayer 0.3:
   `streamView(..., timeoutMs = 15000)`, `StreamEvent.waiting` (`swConnecting`, `swHeader`,
   `swKeyFrame`) and `waitedMs` while nothing shows, `unplayable` and `ffmpeg` for a silent film;
   `-d:exoplayerShared` with the app's own Media3 (`--maven`). Pictures: `picturesPerFrame`,

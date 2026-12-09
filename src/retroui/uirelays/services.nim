@@ -4,7 +4,7 @@
 # serve the desktops; the Android and iOS drivers replace the ones their
 # platform does differently.
 
-import std/[os, strutils, times, exitprocs]
+import std/[os, strutils, times, exitprocs, monotimes]
 import drivers/winimport   # (Windows' functions in the import table: winapi)
 import target
 when not defined(windows) and not androidApp and not defined(ios):
@@ -52,6 +52,11 @@ type
       ## Something only the platform's own side can do, by name (Android:
       ## the activity's `uirelaysCall(name, arg)`, an app's own Java code);
       ## "\0" when it failed or is not there.
+    javaPosted*: proc (): int {.gcsafe, nimcall.}
+      ## (0.99.16) How many times the platform's own side said something came for the app -- a
+      ## notification's button, a share, a package's event, a media key (Android: Java woke the
+      ## native loop for it) --, counted from the start; `askJava` asks for them only when it
+      ## changed. nil: not said here (asked as before).
 
   WindowPart* = enum
     ## A part of a window whose frame the app draws itself: what the mouse
@@ -397,12 +402,31 @@ proc dataDir*(app: string): string = systemRelays.dataDir(app)
 when defined(posix) and not defined(wasm) and not defined(js):
   from std/posix import Stat, lstat, getuid, mkdir, S_ISDIR, S_ISLNK, Mode
 
+when androidApp:
+  var droidCache: string           # (the app's cache folder, asked once)
+
+  proc droidCacheDir(): string =
+    ## (the app's cache folder, asked of Android once; its data folder's "cache" without one)
+    {.cast(gcsafe).}:
+      if droidCache.len == 0:
+        let d = systemCall("cacheDir", "")
+        droidCache = if d.len > 0 and d != "\0": d else: dataDir("cache")
+      result = droidCache
+
 proc privateTempDir*(name: string): string =
   ## A folder among the temporary ones, `name`'s, that only this user reaches, created on demand
   ## (0.89): on Linux and macOS /tmp/`name`-`uid`, made for the user alone -- one someone else
   ## made first, a link, or one open to others is not used: another beside it is. Elsewhere the
-  ## temporary folder is the user's own already (Windows', a phone app's).
-  when defined(posix) and not defined(wasm) and not defined(js):
+  ## temporary folder is the user's own already (Windows', a phone app's). (0.99.16) In an APK,
+  ## the app's own cache folder: Nim's temporary folder there is /data/local/tmp, where an app
+  ## may not write -- every download, every picture by a web address, failed.
+  when androidApp:
+    let dir = droidCacheDir() / name
+    try:
+      createDir(dir)
+      dir
+    except OSError: dataDir(name)
+  elif defined(posix) and not defined(wasm) and not defined(js):
     let uid = getuid()
     var tries = 0
     while tries < 8:
@@ -431,9 +455,39 @@ proc shareFile*(path: string): bool {.discardable.} =
   systemRelays.openFile(path, true)
 proc places*(): seq[tuple[name, path: string]] = systemRelays.places()
   ## The standard folders (home, documents, downloads...) and the drives.
+var systemCallSpan*: proc (name: string; start: MonoTime) {.gcsafe, nimcall.}
+  ## (0.99.16) While set, told of each `systemCall` as it answers, with when it started: the
+  ## kit's frame report makes each a span "system: NAME", which the speed log counts a second --
+  ## each a crossing into Java on Android, with its strings and its answer.
+
 proc systemCall*(name, arg: string): string {.gcsafe.} =
   ## `SystemRelays.call`: "\0" when it failed or is not there.
-  {.cast(gcsafe).}: systemRelays.call(name, arg)
+  {.cast(gcsafe).}:
+    let tell = systemCallSpan
+    if tell == nil: return systemRelays.call(name, arg)
+    let t0 = getMonoTime()
+    result = systemRelays.call(name, arg)
+    tell(name, t0)
+
+type JavaAsked* = object
+  ## (0.99.16) What `askJava` keeps of one thing asked of the platform's side.
+  gen: int
+  at: MonoTime
+  asked: bool
+
+proc askJava*(a: var JavaAsked; everyMs = 5000): bool {.gcsafe.} =
+  ## (0.99.16) Whether to ask the platform's side now for what it kept for the app -- a
+  ## notification's button pressed, a share, a package's events, a media key: the first time,
+  ## when it said something came since (`javaPosted`), and every `everyMs` besides. Each ask
+  ## crosses into Java -- its strings, its answer --: asked every frame, 6 MB of Java's garbage a
+  ## minute at 120 Hz (Dial). Always true where nothing is said (`javaPosted` nil).
+  {.cast(gcsafe).}:
+    if systemRelays.javaPosted == nil: return true
+    let g = systemRelays.javaPosted()      # (before asking: what comes meanwhile is asked next)
+    let now = getMonoTime()
+    if a.asked and g == a.gen and (now - a.at).inMilliseconds < everyMs: return false
+    a = JavaAsked(gen: g, at: now, asked: true)
+    true
 proc storageAccess*(): bool = systemRelays.storageAccess()
   ## The app may read and write the shared storage (Android asks).
 proc requestStorageAccess*() = systemRelays.requestStorageAccess()

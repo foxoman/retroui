@@ -259,8 +259,12 @@ proc takeLink*(): string =
   ## tapped in a message, a web page, another app (`myapp://song/12`) --, each once, the oldest
   ## first; "" when there is none. Ask each frame (it is cheap).
   when androidApp:
-    if javaAvailable(): return javaStatic("org.retro.RetroDevice", "takeLink")
-    ""
+    # (0.99.16: Java asked only when it said a link came -- by reflection there, every frame)
+    var asked {.global.}: JavaAsked
+    if javaAvailable() and askJava(asked):
+      let l = javaStatic("org.retro.RetroDevice", "takeLink")
+      if l.len > 0: asked = JavaAsked()         # (one a call: the next asked at once)
+      return l
   elif defined(ios):
     $uirelays_take_link()
   else:
@@ -998,8 +1002,12 @@ proc storeEvent*(): StoreEvent =
       storeEvents.delete(0)
       return ev
   when androidApp:
+    # (0.99.16: Java asked only when it said the store answered -- not every frame)
+    var asked {.global.}: JavaAsked
+    if not askJava(asked): return
     let e = javaStatic("org.retro.RetroDevice", "billingEvent")
     if e.len < 1: return
+    asked = JavaAsked()                         # (one a call: the next asked at once)
     let f = e[1 .. ^1].split('\t')
     case e[0]
     of 'i':

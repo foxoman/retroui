@@ -6,12 +6,12 @@
 ## -- and the page chosen beside it, under its own bar. (examples/tasks.nim opens the window;
 ## tests/test_tasks.nim works it.)
 
-import std/[strutils, times]
+import std/[strutils, times, tables, hashes]
 import retroui
 import retroui/[notify, bgcheck]
 import model
 
-const TasksVersion* = "1.0.8"
+const TasksVersion* = "1.0.9"
 
 var
   tab* = 0                               ## Tasks, Notes, Search, Settings
@@ -28,11 +28,28 @@ var
   drawingLeft = false                    ## (the left column is being drawn: a row tapped there
                                          ## puts its page beside it, instead of over it)
 
+# (0.99.16: a frame at rest makes no string -- the page read where it is kept, its part after ":"
+# kept until the page changes, the rows' keys, the bars' words and the panels' keys written into
+# strings kept from frame to frame, the lists' rows into lists kept the same way, the tasks' days
+# and the notes' titles made again only when they change: tests/test_noalloc.nim draws each page)
+var
+  keyText, titleText, backText, panelText, lineText, statsText, deleteTitle: string
+  argFor, argText, deleteFor: string
+  noText = ""
+  counts = @[""]                         # ("", "1", "2"...: a count written once, read after)
+  shownIdx, doneIdx, smartIdx, foundTasks, foundNotes, notesIdx: seq[int]
+  moveNames: seq[string]
+  statsOf = (-1, -1, -1)
+  daysSaid: Table[(int, int), string]    # (a day and a time as a row says them, "Tomorrow 9:30")
+  whenSaid: Table[int64, string]         # (a note's last change as its row says it, "10:42")
+  saidOn = 0                             # (... said on this day: today's "Today" is "Yesterday" after)
+  notesSaid: Table[int, tuple[h: Hash; title, preview: string]]
+
 proc split*(): bool =
   ## A tablet or a computer: the tab's first page down the left, the page chosen beside it.
   float(ui.w) / max(0.1, ui.k) >= float(splitAt)
 
-proc page*(): string = stacks[tab][^1]
+proc page*(): lent string = stacks[tab][^1]
 proc dropEmpty(p: string) =
   ## (a note left empty: not kept)
   if p.startsWith("note:"):
@@ -50,19 +67,99 @@ proc push*(p: string) =
   else: stacks[tab].add p
   editing = false
 
-proc chosen(p: string): bool =
-  ## (a row of the left column whose page is shown beside it: drawn chosen)
-  split() and stacks[tab].len > 1 and stacks[tab][1] == p
+proc chosen(kind, name: string): bool =
+  ## (a row of the left column whose page -- `kind` and `name`, "list:" "Shopping" -- is shown
+  ## beside it: drawn chosen)
+  if not split() or stacks[tab].len < 2: return false
+  template p: string = stacks[tab][1]
+  p.len == kind.len + name.len and p.startsWith(kind) and p.endsWith(name)
+
+proc chosen(kind: string; id: int): bool =
+  ## (... "note:" and its number)
+  if not split() or stacks[tab].len < 2: return false
+  template p: string = stacks[tab][1]
+  if p.len <= kind.len or not p.startsWith(kind): return false
+  var v = 0
+  for k in kind.len ..< p.len:
+    if p[k] notin Digits: return false
+    v = v * 10 + ord(p[k]) - ord('0')
+  v == id
 proc back*() =
   if stacks[tab].len > 1:
     let leaving = stacks[tab].pop()
     editing = false
     dropEmpty(leaving)
 
-proc arg(): string =
-  let p = page()
-  let c = p.find(':')
-  if c < 0: "" else: p[c + 1 .. ^1]
+proc arg(): lent string =
+  ## (the page's part after its ":" -- a list's name, a task's number --, kept until the page
+  ## changes)
+  if argFor != page():
+    argFor = page()
+    argText.setLen(0)
+    let c = argFor.find(':')
+    if c >= 0:
+      for k in c + 1 ..< argFor.len: argText.add argFor[k]
+  argText
+
+proc keyed(a: string; n: int): lent string =
+  ## (a row's key, written in the same string each frame)
+  keyText.setLen(0)
+  keyText.add a
+  keyText.addInt n
+  keyText
+
+proc keyed(a, b: string): lent string =
+  keyText.setLen(0)
+  keyText.add a
+  keyText.add b
+  keyText
+
+proc panelKey(a: string; t: int; p = ""): lent string =
+  ## (a panel's key -- "tasks:" its tab ":" its page --, the same way)
+  panelText.setLen(0)
+  panelText.add a
+  panelText.addInt t
+  if p.len > 0:
+    panelText.add ':'
+    panelText.add p
+  panelText
+
+proc countText(n: int): lent string =
+  ## (a count as a row shows it -- none: "" --, written once)
+  while counts.len <= n: counts.add $counts.len
+  counts[n]
+
+proc newDay() =
+  ## (the days said again on another day: "Today" is "Yesterday" now)
+  let d = dayNumber(todayDate())
+  if d != saidOn:
+    saidOn = d
+    daysSaid.clear()
+    whenSaid.clear()
+
+proc dayText(t: Task): lent string =
+  ## (`dueText`, made once for a day and a time)
+  if not t.hasDue: return noText
+  newDay()
+  let k = (dayNumber(t.due), t.dueTime)
+  if k notin daysSaid: daysSaid[k] = dueText(t)
+  daysSaid[k]
+
+proc whenText(t: float): lent string =
+  ## (`whenText`, made once for a time)
+  newDay()
+  let k = cast[int64](t)
+  if k notin whenSaid:
+    if whenSaid.len >= 512: whenSaid.clear()   # (a note typed in: a new time each change)
+    whenSaid[k] = model.whenText(t)
+  whenSaid[k]
+
+proc noteWords(n: Note): ptr tuple[h: Hash; title, preview: string] =
+  ## (a note's title and preview, made again when its text changed; held until the next note's)
+  let h = hash(n.text)
+  result = addr notesSaid.mgetOrPut(n.id, (Hash(0), "", ""))
+  if result.h != h or result.title.len == 0:
+    result[] = (h, noteTitle(n), notePreview(n))
 
 proc tintOf(list: string): Color =
   for l in store.lists:
@@ -76,27 +173,29 @@ proc tintOf(list: string): Color =
 proc taskRows*(idx: openArray[int]; key: string; showList = false) =
   ## (tasks with their round checks: a tap on the check ticks it, on the row opens it)
   for i in idx:
-    var t = store.tasks[i]
+    template t: Task = store.tasks[i]
     var done = t.done
-    let h = checkRow(t.title, done, detail = dueText(t), subtitle = (if showList: t.list else: ""),
-                     accessory = taChevron, flagged = t.flagged,
-                     detailColor = if overdue(t): color(220, 40, 40) else: Color(), key = key & $t.id)
-    if h.toggled: setDone(t.id, done)
-    elif h.clicked: push("task:" & $t.id)
+    let late = if overdue(t): color(220, 40, 40) else: Color()
+    template row(sub: string): TableHit =
+      checkRow(t.title, done, detail = dayText(t), subtitle = sub, accessory = taChevron,
+               flagged = t.flagged, detailColor = late, key = keyed(key, t.id))
+    let h = if showList: row(t.list) else: row("")
+    let id = t.id
+    if h.toggled: setDone(id, done)
+    elif h.clicked: push("task:" & $id)
 
 proc homePage() =
   tableGroup(""):
     let glyphs = [nfCalendar, nfClock, nfFlag, nfCheck]
     let tints = [color(36, 110, 220), color(220, 50, 60), color(255, 149, 0), color(128, 128, 136)]
     for k in SmartList:
-      let n = smart(k).len
-      if tableRow($k, if n > 0: $n else: "", taChevron, glyph = glyphs[ord(k)], tint = tints[ord(k)],
-                  key = "s" & $k, selected = chosen("smart:" & $k)).clicked: push("smart:" & $k)
+      if tableRow($k, countText(smartCount(k)), taChevron, glyph = glyphs[ord(k)], tint = tints[ord(k)],
+                  key = keyed("s", ord(k)), selected = chosen("smart:", $k)).clicked: push("smart:" & $k)
   tableGroup("My Lists"):
     for l in store.lists:
-      let n = inList(l.name).len
-      if tableRow(l.name, if n > 0: $n else: "", taChevron, glyph = nfListUl, tint = tintOf(l.name),
-                  key = "l" & l.name, selected = chosen("list:" & l.name)).clicked: push("list:" & l.name)
+      if tableRow(l.name, countText(countIn(l.name)), taChevron, glyph = nfListUl, tint = tintOf(l.name),
+                  key = keyed("l", l.name), selected = chosen("list:", l.name)).clicked:
+        push("list:" & l.name)
     if tableButton("Add List..."):
       newListName = ""
       newListOpen = true
@@ -114,30 +213,34 @@ proc addField(list: string) =
 
 proc listPage(list: string) =
   addField(list)
-  let idx = inList(list)
-  if idx.len == 0 and not store.showDone:
+  inListInto(shownIdx, list)
+  if shownIdx.len == 0 and not store.showDone:
     emptyState(nfCheck, "Nothing to do", detail = "Type a task above and press Add.")
   elif editing:
     var e: RowEdit
     tableGroup("", "Drag a task by its grip to put it elsewhere; its minus deletes it."):
-      for n, i in idx:
-        let t = store.tasks[i]
-        let x = editRow(t.title, n, detail = dueText(t), key = "e" & $t.id)
+      for n in 0 ..< shownIdx.len:
+        template t: Task = store.tasks[shownIdx[n]]
+        let x = editRow(t.title, n, detail = dayText(t), key = keyed("e", t.id))
         if x.kind != reNone: e = x
     case e.kind
-    of reDelete: deleteTask(store.tasks[idx[e.index]].id)
+    of reDelete: deleteTask(store.tasks[shownIdx[e.index]].id)
     of reMove: moveInList(list, e.index, e.to)
     of reNone: discard
   else:
     tableGroup(""):
-      taskRows(idx, "t")
+      taskRows(shownIdx, "t")
     if store.showDone:
-      var done: seq[int]
-      for i in inList(list, withDone = true):
-        if store.tasks[i].done: done.add i
-      if done.len > 0:
+      inListInto(doneIdx, list, withDone = true)
+      var kept = 0
+      for k in 0 ..< doneIdx.len:
+        if store.tasks[doneIdx[k]].done:
+          doneIdx[kept] = doneIdx[k]
+          inc kept
+      doneIdx.setLen(kept)
+      if doneIdx.len > 0:
         tableGroup("Completed"):
-          taskRows(done, "d")
+          taskRows(doneIdx, "d")
   tableGroup(""):
     if tableButton(if store.showDone: "Hide Completed" else: "Show Completed"):
       store.showDone = not store.showDone
@@ -145,8 +248,8 @@ proc listPage(list: string) =
     if tableButton("Delete List...", destructive = true): deleteListOpen = true
 
 proc smartPage(k: SmartList) =
-  let idx = smart(k)
-  if idx.len == 0:
+  smartInto(smartIdx, k)
+  if smartIdx.len == 0:
     emptyState(nfCheck, case k
       of slToday: "Nothing due today"
       of slUpcoming: "Nothing coming up"
@@ -154,24 +257,18 @@ proc smartPage(k: SmartList) =
       of slCompleted: "Nothing done yet")
     return
   if k == slUpcoming:
-    # (by day: a group each)
-    var day = Date()
-    var group: seq[int]
-    proc flush() =
-      if group.len > 0:
-        tableGroup(dueText(Task(due: day, dueTime: -1))):
-          taskRows(group, "u" & $day.day, showList = true)
-        group.setLen(0)
-    for i in idx:
-      let t = store.tasks[i]
-      if t.due != day:
-        flush()
-        day = t.due
-      group.add i
-    flush()
+    # (by day: a group each -- the tasks of a day one after another in the list)
+    var a = 0
+    while a < smartIdx.len:
+      let day = store.tasks[smartIdx[a]].due
+      var b = a + 1
+      while b < smartIdx.len and store.tasks[smartIdx[b]].due == day: inc b
+      tableGroup(dayText(Task(due: day, dueTime: -1))):
+        taskRows(smartIdx.toOpenArray(a, b - 1), "u", showList = true)
+      a = b
   else:
     tableGroup(""):
-      taskRows(idx, "s", showList = true)
+      taskRows(smartIdx, "s", showList = true)
     if k == slCompleted:
       tableGroup(""):
         if tableButton("Clear Completed", destructive = true):
@@ -242,24 +339,28 @@ proc taskPage(id: int) =
 # ---- notes ----------------------------------------------------------------------------------------
 
 proc notesPage() =
-  let idx = sortedNotes()
-  if idx.len == 0:
+  sortedNotesInto(notesIdx)
+  if notesIdx.len == 0:
     emptyState(nfFileText, "No notes", detail = "New Note, at the top, starts one.")
     return
   tableGroup(""):
-    for i in idx:
-      let n = store.notes[i]
-      if tableRow(noteTitle(n), whenText(n.updated), taChevron, subtitle = notePreview(n),
+    for i in notesIdx:
+      template n: Note = store.notes[i]
+      let w = noteWords(n)
+      if tableRow(w.title, whenText(n.updated), taChevron, subtitle = w.preview,
                   glyph = (if n.pinned: nfThumbtack else: " "), tint = color(236, 140, 20),
-                  key = "n" & $n.id, selected = chosen("note:" & $n.id)).clicked: push("note:" & $n.id)
+                  key = keyed("n", n.id), selected = chosen("note:", n.id)).clicked:
+        push("note:" & $n.id)
 
 proc notePage(id: int) =
   let i = findNote(id)
   if i < 0:
     emptyState(nfFileText, "This note is gone")
     return
-  let n = store.notes[i]
-  label(whenText(n.updated) & (if n.pinned: " -- pinned" else: ""), color = ui.theme.gray)
+  lineText.setLen(0)
+  lineText.add whenText(store.notes[i].updated)
+  if store.notes[i].pinned: lineText.add " -- pinned"
+  label(lineText, color = ui.theme.gray)
   if editArea(store.notes[i].text, lines = -1):
     store.notes[i].updated = epochTime()
     touched()
@@ -268,23 +369,24 @@ proc notePage(id: int) =
 
 proc searchPage() =
   discard searchBar(query, "Tasks and notes")
-  if query.strip.len == 0:
+  if query.isEmptyOrWhitespace:
     emptyState(nfSearch, "Search", detail = "Your tasks and notes, by their words.")
     return
-  let ts = searchTasks(query)
-  let ns = searchNotes(query)
-  if ts.len == 0 and ns.len == 0:
+  searchTasksInto(foundTasks, query)
+  searchNotesInto(foundNotes, query)
+  if foundTasks.len == 0 and foundNotes.len == 0:
     emptyState(nfSearch, "Nothing found")
     return
-  if ts.len > 0:
+  if foundTasks.len > 0:
     tableGroup("Tasks"):
-      taskRows(ts, "q", showList = true)
-  if ns.len > 0:
+      taskRows(foundTasks, "q", showList = true)
+  if foundNotes.len > 0:
     tableGroup("Notes"):
-      for i in ns:
-        let n = store.notes[i]
-        if tableRow(noteTitle(n), whenText(n.updated), taChevron, subtitle = notePreview(n),
-                    key = "qn" & $n.id).clicked:
+      for i in foundNotes:
+        template n: Note = store.notes[i]
+        let w = noteWords(n)
+        if tableRow(w.title, whenText(n.updated), taChevron, subtitle = w.preview,
+                    key = keyed("qn", n.id)).clicked:
           tab = 1
           stacks[1] = @["notes", "note:" & $n.id]
 
@@ -301,41 +403,50 @@ proc settingsPage() =
       if not store.badge: setBadge(0)
   tableGroup(""):
     if tableRow("Appearance", "", taChevron, glyph = nfPalette, tint = color(150, 90, 210),
-                selected = chosen("appearance")).clicked:
+                selected = chosen("appearance", "")).clicked:
       push("appearance")
     if tableRow("About Retro Tasks", "", taChevron, glyph = nfInfo, tint = color(128, 128, 136)).clicked:
       aboutOpen = true
-  let open = store.tasks.len - smart(slCompleted).len
-  label($open & " to do, " & $smart(slCompleted).len & " done, " & $store.notes.len & " notes",
-        color = ui.theme.gray)
+  let done = smartCount(slCompleted)
+  let now = (store.tasks.len - done, done, store.notes.len)
+  if now != statsOf:
+    statsOf = now
+    statsText = $now[0] & " to do, " & $now[1] & " done, " & $now[2] & " notes"
+  label(statsText, color = ui.theme.gray)
 
 # ---- the window -----------------------------------------------------------------------------------
 
-proc title(): string =
-  let p = page()
-  if p == "home": "Tasks"
-  elif p == "notes": "Notes"
-  elif p == "search": "Search"
-  elif p == "settings": "Settings"
-  elif p == "appearance": "Appearance"
-  elif p.startsWith("list:") or p.startsWith("smart:"): arg()
-  elif p.startsWith("task:"): "Task"
+proc title(): lent string =
+  template p: string = page()
+  titleText.setLen(0)
+  if p == "home": titleText.add "Tasks"
+  elif p == "notes": titleText.add "Notes"
+  elif p == "search": titleText.add "Search"
+  elif p == "settings": titleText.add "Settings"
+  elif p == "appearance": titleText.add "Appearance"
+  elif p.startsWith("list:") or p.startsWith("smart:"): titleText.add arg()
+  elif p.startsWith("task:"): titleText.add "Task"
   elif p.startsWith("note:"):
     let i = findNote(parseInt(arg()))
-    if i >= 0: noteTitle(store.notes[i]) else: "Note"
-  else: ""
+    if i >= 0: titleText.add noteWords(store.notes[i]).title
+    else: titleText.add "Note"
+  titleText
 
-proc backLabel(): string =
-  if stacks[tab].len < 2: return ""
-  let up = stacks[tab][^2]
-  if up == "home": "Tasks"
-  elif up.startsWith("list:") or up.startsWith("smart:"): up[up.find(':') + 1 .. ^1]
-  elif up == "notes": "Notes"
-  elif up == "settings": "Settings"
-  else: "Back"
+proc backLabel(least = 2): lent string =
+  ## (the page under this one's name on Back -- none with fewer than `least` pages)
+  backText.setLen(0)
+  if stacks[tab].len < least: return backText
+  template up: string = stacks[tab][^2]
+  if up == "home": backText.add "Tasks"
+  elif up.startsWith("list:") or up.startsWith("smart:"):
+    for k in up.find(':') + 1 ..< up.len: backText.add up[k]
+  elif up == "notes": backText.add "Notes"
+  elif up == "settings": backText.add "Settings"
+  else: backText.add "Back"
+  backText
 
 proc actionLabel(): string =
-  let p = page()
+  template p: string = page()
   if p.startsWith("list:"): (if editing: "Done" else: "Edit")
   elif p == "notes": "New"
   elif p.startsWith("note:"):
@@ -354,7 +465,7 @@ proc doAction() =
       touched()
 
 proc body() =
-  let p = page()
+  template p: string = page()
   if p == "home": homePage()
   elif p.startsWith("list:"): listPage(arg())
   elif p.startsWith("smart:"):
@@ -378,17 +489,28 @@ proc dialogs() =
       touched()
       push("list:" & n)
     elif taken: message = "There is a list " & n & " already"
-  if alertBox(deleteListOpen, "Delete \"" & arg() & "\"?", "Its tasks are deleted with it.",
+  # (its title made again only for another list)
+  if deleteFor != arg():
+    deleteFor = arg()
+    deleteTitle = "Delete \"" & deleteFor & "\"?"
+  if alertBox(deleteListOpen, deleteTitle, "Its tasks are deleted with it.",
               ["Cancel", "Delete"], cancel = 0) == 1:
     deleteList(arg())
     back()
-  var names: seq[string]
-  for l in store.lists: names.add l.name
-  let k = actionSheet(moveOpen, "Move to", names)
+  # (the lists' names, made again only when they change)
+  var same = moveNames.len == store.lists.len
+  for k in 0 ..< (if same: moveNames.len else: 0):
+    if moveNames[k] != store.lists[k].name:
+      same = false
+      break
+  if not same:
+    moveNames.setLen(0)
+    for l in store.lists: moveNames.add l.name
+  let k = actionSheet(moveOpen, "Move to", moveNames)
   if k >= 0:
     let i = find(movingId)
     if i >= 0:
-      store.tasks[i].list = names[k]
+      store.tasks[i].list = moveNames[k]
       store.tasks[i].order = high(int) div 2
       touched()
   aboutBox(aboutOpen, "Retro Tasks", TasksVersion,
@@ -420,7 +542,7 @@ proc splitView() =
   let mw = min(dp(340), w * 2 div 5)
   # the left: the tab's first page
   pushFrame(rect(x0, top, mw, h))
-  let root = stacks[tab][0]
+  template root: string = stacks[tab][0]
   let rootTitle = case root
                   of "home": "Tasks"
                   of "notes": "Notes"
@@ -428,7 +550,7 @@ proc splitView() =
                   else: "Settings"
   if navBar(rootTitle, action = (if root == "notes": "New" else: "")) == npAction:
     stacks[tab] = @[root, "note:" & $newNote()]
-  beginPanel(-1, "tasks:left:" & $tab, plain = true)
+  beginPanel(-1, panelKey("tasks:left:", tab), plain = true)
   let (fx, _) = layoutOrigin()
   pushFrame(rect(fx + dp(8), layoutY() + dp(4), layoutWidth() - dp(16), 0))
   drawingLeft = true
@@ -446,12 +568,11 @@ proc splitView() =
   # beside it: the page chosen, under its own bar (Back only past its first page)
   pushFrame(rect(x0 + mw + 1, top, w - mw - 1, h))
   if stacks[tab].len > 1:
-    let backTo = if stacks[tab].len > 2: backLabel() else: ""
-    case navBar(title(), back = backTo, action = actionLabel(), done = editing)
+    case navBar(title(), back = backLabel(least = 3), action = actionLabel(), done = editing)
     of npBack: back()
     of npAction: doAction()
     of npNone: discard
-    beginPanel(-1, "tasks:right:" & $tab & ":" & page(), plain = true)
+    beginPanel(-1, panelKey("tasks:right:", tab, page()), plain = true)
     let (rx, _) = layoutOrigin()
     let rw = layoutWidth()
     let cw = min(rw - 2 * dp(24), dp(640))
@@ -487,7 +608,7 @@ proc tasksView*() =
     of npBack: back()
     of npAction: doAction()
     of npNone: discard
-    beginPanel(-1, "tasks:" & $tab & ":" & page(), plain = true)
+    beginPanel(-1, panelKey("tasks:", tab, page()), plain = true)
     let (fx, _) = layoutOrigin()
     pushFrame(rect(fx, layoutY() + dp(4), layoutWidth(), 0))
     body()

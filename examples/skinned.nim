@@ -38,6 +38,7 @@ proc stitchedPicture(): Bitmap =
 let face = ninePatchOf([roundPicture(24, 8, 0xFFFFFFFF'u32, 0xFF606060'u32)], (9, 9, 9, 9))
 let leather = ninePatchOf([stitchedPicture()], (4, 4, 4, 4))
 var presses = 0
+var said = (n: -1, text: "")          # (the line as shown: made again only when the count changes)
 const black = color(0, 0, 0)
 const white = color(255, 255, 255)
 
@@ -56,7 +57,8 @@ app "Skinned", 420, 320:
   let panel = rect(dp(16), dp(16), ui.w - dp(32), ui.h - dp(32))
   ninePatch(leather, panel, edge = neTile)
   pushFrame(inset(panel, dp(24)))
-  label("Pressed " & $presses & " times", color = color(240, 225, 190))
+  if said.n != presses: said = (presses, "Pressed " & $presses & " times")
+  label(said.text, color = color(240, 225, 190))
   if skinButton("Play", ui.theme.select): inc presses
   if skinButton("Stop", color(170, 50, 50)): presses = 0
   discard popFrame()

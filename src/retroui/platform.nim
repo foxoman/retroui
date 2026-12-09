@@ -181,7 +181,7 @@ var
   systemFontNameNow = ""
   systemFontFileNow = ""
 
-proc systemFontName*(): string = systemFontNameNow
+proc systemFontName*(): lent string = systemFontNameNow
   ## The name of the system's font as read (`ufSystem`): "Segoe UI", "Roboto", "HarmonyOS
   ## Sans"...; "" while it isn't -- not read yet, or this system gives no font to read (a web
   ## page): `ufSystem` is FreeSans then.

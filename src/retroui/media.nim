@@ -56,6 +56,8 @@ from std/math import round
 import gfx, core, widgets, platform, pixelicons, imaging, simdkit
 import uirelays/services
 import mediaaudio, mediagif, mediagst, mediaplayer
+when androidApp:
+  import offframe   # (0.99.16: a sound asked of Java off the drawing thread)
 from thumbcache import cacheFolder
 export mediaaudio.Sound, mediaaudio.Waveform, mediaaudio.decodeWav,
        mediaaudio.encodeWav, mediaaudio.makeTone, mediaaudio.joinSounds,
@@ -94,6 +96,9 @@ var
     ## Sounds and videos go to the platform's own side
     ## (`systemCall("media.*")`): Android (set there by itself). Tests set it to check the
     ## calls.
+  mediaAsks* = false
+    ## (0.99.16) A sound's calls into the system made where they are asked, not on the kit's
+    ## thread for them: a test that reads what was asked at once.
   gstAudioSink* = ""
     ## The GStreamer element for the sound of files and videos ("" the
     ## system's; "fakesink" none -- for tests).
@@ -194,10 +199,20 @@ proc track(p: Playing): SoundId =
 
 # ---- playing --------------------------------------------------------------------------------------
 
+proc soundCall(name, arg: string): string =
+  ## (a sound's call into the system. 0.99.16, an Android app: on the kit's thread for such calls,
+  ## in the order asked -- Java makes a player and readies it there: 35 to 72 ms in the frame that
+  ## asked on a tablet, a timer's bell a stutter each time it rang; "1": asked)
+  when androidApp:
+    if not mediaAsks:
+      offFrame(proc () {.gcsafe.} = discard systemCall(name, arg))
+      return "1"
+  systemCall(name, arg)
+
 proc systemPlay(path: string; volume: float; loop: bool): SoundId =
   let id = nextSound
-  let r = systemCall("media.play", $id & "\t" & path & "\t" & formatFloat(volume, ffDecimal, 3) &
-                     "\t" & (if loop: "1" else: "0"))
+  let r = soundCall("media.play", $id & "\t" & path & "\t" & formatFloat(volume, ffDecimal, 3) &
+                    "\t" & (if loop: "1" else: "0"))
   if r != "1": return NoSound
   track(Playing(backend: beSystem, loop: loop))
 
@@ -283,7 +298,7 @@ proc stopSound*(id: SoundId) =
   let p = playing[k]
   case p.backend
   of beMixer: unmix(p.voice)
-  of beSystem: discard systemCall("media.stop", $k)
+  of beSystem: discard soundCall("media.stop", $k)
   of beGst: p.gst.close()
   of beMci:
     when defined(windows): discard mci("close retro" & $k)
@@ -307,7 +322,7 @@ proc setSoundVolume*(id: SoundId; volume: float) =
   let p = playing[k]
   case p.backend
   of beMixer: setMixVolume(p.voice, volume)
-  of beSystem: discard systemCall("media.volume", $k & "\t" & formatFloat(volume, ffDecimal, 3))
+  of beSystem: discard soundCall("media.volume", $k & "\t" & formatFloat(volume, ffDecimal, 3))
   of beGst: p.gst.setVolume(volume)
   of beMci:
     when defined(windows):

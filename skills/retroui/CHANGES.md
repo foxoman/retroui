@@ -3,6 +3,35 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.16
+
+- Pictures: `pictureBitmap(src, w, h, keep = true)` asked once and kept asked for until it comes;
+  `pictureError(src)` says why one failed, `picturesFailed()` how many. A picture asked in a
+  `memo`'s code needs nothing more: the memo knows it -- a `pictureAt` one is drawn into its place
+  when it comes, a `pictureBitmap` one runs the memo's code again once (controls.md). A web
+  picture whose file the cache kept comes on the next run (it never did before).
+- Lists: `indexList(..., byName = false)` keeps each group's records in the provider's order;
+  `indexListAsync(..., pass = proc (ix: var ListIndex; names, groups, texts: seq[string]): T)` runs
+  your own pass on the worker, `let (ix, own) = j.take` (async.md).
+- `recordStream(url, path, seconds, headers)` (`retroui/jobs`): a live stream recorded with no
+  player -- a timer's recording, one going on after the channel was left; `stopDownload(path)`
+  ends it (async.md).
+- The speed log: `speedLogNote(line)` (your lines at its top, or as it records),
+  `speedLogGesture = true` (two fingers held still two seconds, Ctrl+Alt+Shift+L), each system
+  call a second, one refresh rate with the report; your own frame report is left on
+  (performance.md). A late frame names its slowest containers and memos in the report.
+- `sheetScrim` makes its sheet the dialog on top only until its layer is popped.
+- Frames at rest: keep a string drawn from your state until the state changes (`(n, text)` beside
+  it) -- five of the kit's examples allocate nothing at rest now, checked in CI; `translating()`
+  says whether `tr` gives other words. `RETRO_SCRIPT`'s `frames:N` prints its allocations in a
+  `-d:nimAllocStats` build. A whole app's pages too: examples/tasks keeps its page as a string
+  read where it is (`proc page(): lent string`), writes its rows' keys into one kept string, fills
+  its lists into kept seqs and makes a task's day text once (performance.md).
+- Android: `notificationActions`, `sharedIn`, `takeLink`, `storeEvent`, `onGlue`'s events and a
+  media session's keys ask Java only when it said something came (`askJava`) -- still cheap to
+  ask every frame; each system call is in the speed log by name.
+- retroui/nnet's error is `ModelError` (`NetError` is netconn's; the old name works for a release).
+
 ## 0.99.15
 
 - The skill is split: SKILL.md has the rules, a first app and three recipes; `references/` has

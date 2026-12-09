@@ -600,12 +600,14 @@ proc vibrate*(ms = 50): bool {.discardable.} =
       else:
         when androidApp:
           if javaAvailable():
-            let v = javaActivityObj("getSystemService", "vibrator")
-            if v.isNil: return false
-            discard javaCall(v, "vibrate", jlong(ms))
-            result = javaError().len == 0
-            javaRelease(v)
-            return
+            # (0.99.16: on the kit's thread for such calls, as `keepScreenOn` -- a Java call in the
+            # frame that asked; true: asked)
+            offFrame(proc () {.gcsafe.} =
+              let v = javaActivityObj("getSystemService", "vibrator")
+              if not v.isNil:
+                discard javaCall(v, "vibrate", jlong(ms))
+                javaRelease(v))
+            return true
         if inTermux() and findExe("termux-vibrate").len > 0:
           discard termuxApi("vibrate", ["-d", $ms, "-f"])
           result = true

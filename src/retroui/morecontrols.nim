@@ -237,7 +237,7 @@ proc tagInput*(tags: var seq[string]; text: var string; w = 0; enabled = true;
       raised(cr, 1)
     text(cr.x + dp(6), cr.y + (cr.h - lineHeight(st)) div 2, tags[i], th.text, st)
     let xr = rect(cr.x + cr.w - dp(14), cr.y + (cr.h - dp(10)) div 2, dp(10), dp(10))
-    let xid = idOf("tagx:" & tags[i] & $i)     # (one id: a second `idOf` is another)
+    let xid = makeId(fnv(i, fnv(tags[i], static(fnv("tagx:")))))     # (one id: a second `idOf` is another)
     let xh = interact(xid, xr, focusable = false, enabled = enabled)
     if accessOn:
       accessNode(arButton, tags[i], id = xid, r = cr,
@@ -437,7 +437,7 @@ proc accordionHeader*(title: string; index: int; open: var int): bool =
   ##   for i, t in ["General", "Advanced"]:
   ##     if accordionHeader(t, i, openSection): label "..."
   let r = place(0, CtrlH, fill = true)
-  let hid = idOf("accordion:" & title & $index)  # (one id: a second `idOf` is another)
+  let hid = makeId(fnv(index, fnv(title, static(fnv("accordion:")))))  # (one id: a second `idOf` is another)
   let hit = interact(hid, r)
   if hit.focused: ui.takesEnter = true
   if hit.clicked or (hit.focused and (keyHit(KeyEnter) or keyHit(KeySpace))):
@@ -552,12 +552,12 @@ proc snackbar*(): bool =
   fill(r, color(48, 48, 48))
   box(r, th.frame)
   text(r.x + pad, r.y + pad, ellipsize(snack.msg, r.w - aw - 2 * pad), color(255, 255, 255))
-  if accessOn: accessBegin(arAlert, snack.msg, r, idOf("snackbar-msg" & $snack.id))
+  if accessOn: accessBegin(arAlert, snack.msg, r, makeId(fnv(snack.id, static(fnv("snackbar-msg")))))
   defer:
     if accessOn: accessEnd()
   if snack.action.len > 0:
     let ar = rect(r.x + r.w - aw, r.y, aw, r.h)
-    let aid = idOf("snackbar" & $snack.id)     # (one id: a second `idOf` is another)
+    let aid = makeId(fnv(snack.id, static(fnv("snackbar"))))     # (one id: a second `idOf` is another)
     let hit = interact(aid, ar, focusable = false)
     if hit.hover: fill(inset(ar, 2), color(80, 80, 80))
     text(ar.x + pad, r.y + pad, snack.action, color(120, 190, 255), true)

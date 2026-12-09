@@ -510,7 +510,10 @@ proc streamRecord*(key, path: string): bool {.discardable.} =
   ## (0.4) What the `streamView` of `key` plays written to the file `path` as it comes, while it
   ## plays on -- an MPEG-TS stream, or HLS of TS pieces, plays back as it was (HLS whose sound and
   ## picture come apart is not kept whole) --, until `streamRecordStop` or the player closes;
-  ## `StreamEvent.recordedBytes` says how much. False where it cannot (Android only).
+  ## `StreamEvent.recordedBytes` says how much. False where it cannot (Android only). A recording
+  ## that goes on with no player -- a timer's, one kept after its channel is left or its view
+  ## closed --: the kit's `recordStream(url, path, seconds, headers)` (retroui 0.99.16, every
+  ## system), from the stream's address.
   when defined(android): glueCall(exoClass, "record", key, path) == "1"
   else:
     discard (key, path)

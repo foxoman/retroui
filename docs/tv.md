@@ -72,7 +72,13 @@ Ramsa TV, my IPTV player, is built this way.
 - 86 000 channels put in order -- by group, then by name -- and their words made for a search on a
   worker, the window drawing meanwhile: `indexListAsync(names, groups, texts)`, then `ix =
   job.take` (moved, not copied) and `findIn(ix, "bbc ar")` as the search box changes
-  (retroui/lists).
+  (retroui/lists). (0.99.16) `byName = false`: each group's channels in the provider's order;
+  `pass = proc (ix: var ListIndex; names, groups, texts: seq[string]): T`: the app's own pass on the
+  same worker, `let (ix, own) = j.take`.
+- (0.99.16) Posters: a web picture whose file the cache kept comes on the next run (Android's cache
+  folder is the app's own now -- /data/local/tmp before, which an app cannot write); a page's
+  posters in a `memo` are drawn into their places as they come, the page's code not run again;
+  `pictureError(src)` says why one failed.
 - A poster's face or title kept when it is cut to a wide place: `picture(src, fit = pfTop)`; a
   backdrop's smooth sky in four bytes a pixel: `fullColor = true`; the cache's size and emptying:
   `assetCacheBytes`, `trimAssetCache(0)`.
@@ -80,6 +86,9 @@ Ramsa TV, my IPTV player, is built this way.
   look: `streamView(cueStyle = CueStyle(size: 1.3, ink: color(255, 255, 0), plate: color(0, 0, 0, 170)))`;
   what it plays written to a file: `streamRecord(key, path)`, `streamRecordStop(key)` -- an MPEG-TS
   stream, or HLS of TS pieces (HLS whose sound and picture come apart is not kept whole).
+  (0.99.16) With no player -- a timer's recording, one going on after the channel was left:
+  `recordStream(url, path, seconds, headers)` (retroui/jobs) records from the stream's address,
+  `stopDownload(path)` ends it.
 - Beside a film narrower than its place, under the app's drawing, is the player's own black (its
   view's box, the kit's fill under a texture): what the app draws there after `streamView` is on
   it.

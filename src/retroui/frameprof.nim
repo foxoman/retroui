@@ -27,6 +27,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm]
+import uirelays/services
 
 type
   ProfSpan* = object
@@ -183,11 +184,18 @@ proc profBegin*(name: string): MonoTime {.inline.} =
     getMonoTime()
   else: MonoTime()
 
-proc profEnd*(name: string; start: MonoTime) =
-  ## The end of the span `profBegin` started.
-  if start == MonoTime(): return
-  dec stackDepth
+proc profAddSpan*(name: string; durMs: float; depth = 1) =
+  ## (0.99.16) A span measured otherwise -- a container's own time in the page's code, the
+  ## inspector's -- added to the frame going on.
   if not profOn: return
+  let tid = thisThread()
+  {.cast(gcsafe).}:
+    withLock profLock:
+      if frameOpen:
+        current.spans.add ProfSpan(name: name, at: 0, dur: durMs * 1000, depth: depth, thread: tid)
+
+proc spanFrom(name: string; start: MonoTime) =
+  ## (a span from `start` to now, at the depth the frame is at)
   let now = getMonoTime()
   let tid = thisThread()
   let a = us(start)
@@ -202,6 +210,21 @@ proc profEnd*(name: string; start: MonoTime) =
       else: between.add sp
       emit("{\"name\":" & jsonStr(name) & ",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
            formatFloat(a, ffDecimal, 1) & ",\"dur\":" & formatFloat(d, ffDecimal, 1) & "}")
+
+proc profEnd*(name: string; start: MonoTime) =
+  ## The end of the span `profBegin` started.
+  if start == MonoTime(): return
+  dec stackDepth
+  if not profOn: return
+  spanFrom(name, start)
+
+# (0.99.16: each call into the platform's own side a span "system: NAME" while the profiler is
+# on, the speed log's count a second with it -- a poll of Java's each frame was in no span;
+# `native.`'s and a package's calls make their own, by the method they call)
+systemCallSpan = proc (name: string; start: MonoTime) {.gcsafe, nimcall.} =
+  {.cast(gcsafe).}:
+    if profOn and not name.startsWith("native.") and name != "glue.call":
+      spanFrom("system: " & name, start)
 
 template profiled*(name: string; body: untyped) =
   ## `body` as a span named `name` (nothing more when the profiler is off). A block of its own:
@@ -284,6 +307,10 @@ proc startFrameReport*(slowestKept = 8) =
     reportPages.setLen(0)
     profOn = true
     frameStart = getMonoTime()
+
+proc frameReportOn*(): bool =
+  ## (0.99.16) The frame report is counting (`startFrameReport`).
+  withLock profLock: result = reportOn
 
 proc stopFrameReport*() =
   ## (0.99.7) The report off (what it has is kept for `frameReport`); the profiler too, unless a

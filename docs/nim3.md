@@ -3,8 +3,8 @@
 Nimony, the compiler that is to be Nim 3, is not released and does not build Nim 2 code as it
 is. The kit is not ported to it. What it does is keep the kit ready, so that the port is a known
 size when the day comes. What I read for it: Nimony's design principles
-(https://nim-lang.org/araq/nimony.html) and the notes of its 0.3 release; Nimony's own
-`doc/differences.md` could not be reached from where this was written -- read it before the port.
+(https://nim-lang.org/araq/nimony.html), the notes of its 0.3 release and (0.99.16) Nimony's own
+`doc/differences.md` and README, read from its repository.
 
 ## What Nimony changes that touches the kit
 
@@ -16,6 +16,35 @@ size when the day comes. What I read for it: Nimony's design principles
 - Macros give way to plugins: compiled, run after the types are checked.
 - Generics are checked where they are written, not only where they are used; concepts matter.
 - Closure iterators are not there yet.
+
+From `doc/differences.md` (0.99.16), what else touches the kit -- most of it can be had back for
+a module with a `{.feature.}` statement, `{.feature: "v2".}` all of it at once:
+
+- A proc may not touch a mutable global unless through a `.sync` routine (atomics, locks) or
+  `{.cast(assumeSync).}`; `{.feature: "assumeSync".}` gives a module Nim 2's way back. The kit
+  keeps its state in module globals (830 `var` sections): that feature, per module, is the port's
+  first line.
+- `string` has no zero at its end: a `cstring` of it is a copy (139 conversions in the kit, the
+  system calls').
+- Exceptions: a routine raises `ErrorCode` values (`IOError` is one, with no message) or one `ref`
+  type; `raises: [...]` lists are rejected (6 in the kit); no `CatchableError` / `Defect`.
+- Case sensitive (`{.feature: "ignoreStyle".}`); a routine's name without `()` is the routine,
+  not a call; an unlabeled `break` leaves a loop, never a `block`
+  (`{.feature: "anonBlockBreaks".}`).
+- Signed overflow wraps (no `OverflowDefect`); a division by zero ends the program; `range`
+  checked when compiling, never when running.
+- `f(x, x)` with a `var` parameter is rejected (`{.feature: "lenientAliasing".}`).
+- `strformat` gives way to `&` on tuples -- the kit uses no `strformat`.
+- `async` becomes `passive` procs, on one loop with the threads; `tags` and `gcsafe` are ignored;
+  `ref` counts atomically by default.
+- Sum types (an object's `case` without its field), generics checked against concepts where they
+  are written, explicit `nil ref` (lenient nils), no multi-methods, cyclic imports with
+  `{.cyclic.}`, macros compiled each to a program of its own beside the plugins.
+
+Building it (its README, 0.99.16): clone https://github.com/nim-lang/nimony, then build its
+`hastur` tool and run it with `build all` -- `hastur` is a folder of its own in Nimony's sources
+now, its program `hastur/hastur.nim` (the nightly job's command builds it so); the compiler and its
+tools land in Nimony's `bin/`.
 
 ## Where the kit is (0.99.15)
 
@@ -34,7 +63,12 @@ A nightly job, allowed to fail (`nimony` in `.github/workflows/nightly.yml`), bu
 runs `nimony c` on the kit's pure modules -- those that need nothing of the kit and nothing of the
 system: `coords`, `pixelutils`, `lru`, `sha2`, `hijri`, `codepages`, `textfold`, `lorem`,
 `uistrings`, `flexlayout`, `forcelayout`, `peres`. How many pass is the Nim 3 progress; the job's
-summary says it.
+summary says it. (0.99.16, Nimony as its repository was on 9 December 2026, built here: 3 of the
+12 -- `coords`, `codepages`, `textfold`. The others stop where the differences above say:
+`result` and a local array not proven given a value before they are read (`sha2`, `hijri`,
+`lorem`), `IOError` an `ErrorCode` (`uistrings`), `raise` outside a routine marked `raises`
+(`peres`), a generic's type not known to have a default (`lru`), `newException` and `%*` of
+another standard library (`pixelutils`, `flexlayout`, `forcelayout`).)
 
 ## Rules for new kit code
 

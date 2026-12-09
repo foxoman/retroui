@@ -37,11 +37,18 @@ var
   rows: seq[seq[string]]
   row0 = 0
   chartR: Rect
+  loads = 0                     # (a table loaded: what the chart shows made again)
+  shown: tuple[kind, labelCol, loads: int; cols: seq[bool]] = (-1, -1, -1, @[])
+  shownTitle: string            # (the chart's title, labels and series as shown: made again only
+  shownLabels: seq[string]      # when the choices or the table change -- a frame at rest reads
+  shownSeries: seq[Series]      # nothing of the table)
+  chartLook = ChartOpts(palette: @businessColors, target: 250)
 
 proc load(t: DataTable; name: string) =
   ## Shows a table: its first text column as the labels, its first
   ## numbers as the values.
   table = t
+  inc loads
   let nums = t.numericColumns
   labelCol = 0
   for c in 0 ..< t.headers.len:
@@ -87,14 +94,18 @@ app "Chart Viewer", 1000, 700:
     label "&Values:"
     checkList(table.headers, useCols, rows = min(8, max(1, table.headers.len)))
   template view() =
-    var picked: seq[int]
-    for c, on in useCols:
-      if on: picked.add c
     let k = ChartKind(kind)
-    chart(chartKindNames[k] & " of " & (if path.len > 0: path.extractFilename else: "the sample"),
-          k, table.labels(labelCol), tableSeries(table, k, picked),
+    if shown.kind != kind or shown.labelCol != labelCol or shown.loads != loads or shown.cols != useCols:
+      shown = (kind, labelCol, loads, useCols)
+      var picked: seq[int]
+      for c, on in useCols:
+        if on: picked.add c
+      shownTitle = chartKindNames[k] & " of " & (if path.len > 0: path.extractFilename else: "the sample")
+      shownLabels = table.labels(labelCol)
+      shownSeries = tableSeries(table, k, picked)
+    chart(shownTitle, k, shownLabels, shownSeries,
           height = max(dp(220), remainingH() * 3 div 5),
-          opts = ChartOpts(palette: @businessColors, target: 250))
+          opts = chartLook)
     chartR = ui.lastRect
     grid(cols, rows, row0, height = -1)
   if isCompact():

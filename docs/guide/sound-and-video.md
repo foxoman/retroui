@@ -188,7 +188,9 @@ read by screen readers) instead of the file's.
 over it -- what the app draws after `videoView` (its own buttons, Skip Intro, a card, the
 subtitles) is drawn on the picture, and a menu or a dialog over it leaves it playing; a
 press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
-and what is drawn after it is on it anyway.
+and what is drawn after it is on it anyway. (0.99.9: `under` goes in 1.0, every view then as
+with `under = true` -- since 0.99.3 a view is laid under the app's picture either way, an app
+drawing nothing over it sees no change.)
 
 `headers` (0.99.4): a web address asked with them -- User-Agent, Referer, a token -- where
 the system's player takes them (Android's, AVFoundation's). Its sounds and subtitles:
@@ -449,9 +451,10 @@ proc mediaSessions*(): seq[MediaSession]
 
 The media sessions of the other apps now -- a music app, a podcast, a video in a browser --
 each with what plays, where it is and the buttons it takes: Android (its listener, the user
-allowed: `canSeeSessions`) and Linux and BSD (MPRIS players on the session bus); empty
+allowed: `canSeeSessions`), Linux and BSD (MPRIS players on the session bus) and Windows 10
+and later (0.99.11: the system's media sessions -- no app's own buttons, no volume); empty
 elsewhere. It asks the system each time: once a second is often enough (a position goes on
-by itself while it plays). The app's own session is not among them.
+by itself while it plays). The app's own session is not among them (Windows: it is).
 
 ```nim
 proc canSeeSessions*(): bool
@@ -459,7 +462,8 @@ proc canSeeSessions*(): bool
 
 The other apps' media sessions can be read: on Android the user allowed the app
 "Notification access" (`askToSeeSessions`; an APK made with `retroapk --media-sessions`);
-on Linux and BSD a session bus (MPRIS); elsewhere not (Windows, macOS, iOS, the web).
+on Linux and BSD a session bus (MPRIS); Windows 10 (1809) and later (0.99.11); elsewhere not
+(macOS, iOS, the web).
 
 ```nim
 proc askToSeeSessions*()
@@ -473,7 +477,8 @@ proc sessionArt*(s: MediaSession): string
 ```
 
 The session's picture, its file's bytes (a PNG or a JPEG: `decodeImage`); "" when it has
-none or it is on the web (Linux: `artUrl`, for the app to fetch).
+none or it is on the web (Linux: `artUrl`, for the app to fetch). Windows: read from the
+system each time (keep it while the title is the same).
 
 ```nim
 proc pressSession*(s: MediaSession; key: MediaKey; ms = 0)
@@ -487,6 +492,13 @@ proc pressSessionAction*(s: MediaSession; action: string)
 ```
 
 Presses one of the session's own buttons (`MediaSession.actions`: its `id`). Android.
+(0.99.15) An id "n:<i>" is a button of the playing app's notification: its own intent sent.
+
+Another app's player, all from here (0.99.15: what Now Playing kept Java of its own for): its
+volume (`setSessionVolume`, `volume`, `volumeMax`), its app's icon (`sessionAppIcon`), its own
+buttons and its notification's (`actions`, `pressSessionAction`, `sessionActionIcon`), its
+picture -- a bitmap, or a content:// or web address of one (`sessionArt`) --, the app opened
+(`openSessionApp`).
 
 ```nim
 proc sessionPositionNow*(s: MediaSession): int

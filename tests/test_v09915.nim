@@ -158,11 +158,11 @@ discard offFrameWait(2000)
 run(2)
 stopSpeedLog()
 let log = speedLogText()
-check "SPEED LOG" in log and "Retro Nim UI 0.99.15" in log and "MEMORY (resident, MB): at launch" in log,
+check "SPEED LOG" in log and ("Retro Nim UI " & RetroVersion) in log and "MEMORY (resident, MB): at launch" in log,
       "the log: the kit, the device, the memory"
 check "TOUCHES: 1 taps, 1 drags" in log and "drag at " in log and "longest gap" in log,
       "...each touch, a tap or a drag, its frames and gaps"
-check "system: notify: 1 (1 off the frame, 0 in a frame)" in log, "...the kit's calls into the system"
+check "system: notify: 1 (" in log and " a second; 1 off the frame, 0 in a frame)" in log, "...the kit's calls into the system"
 check "page Dial" in log and "FINDINGS:" in log and "Dial: GOOD" in log and "THE FRAME REPORT:" in log,
       "...each page's work and the findings in plain words"
 profPage = ""

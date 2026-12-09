@@ -343,6 +343,9 @@ elif androidApp:
   proc untell() = discard systemCall("session.end", "")
 
   proc pump() =
+    # (0.99.16: Java asked only when it said a key came -- not every frame)
+    var asked {.global.}: JavaAsked
+    if not askJava(asked): return
     let s = systemCall("session.keys", "")
     if s.len == 0 or s == "\0": return
     for line in s.split('\n'):

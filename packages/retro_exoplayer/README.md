@@ -77,7 +77,9 @@ if s.ended: streamPreload(nextUrl, "tv")  # the next one opened and held: it sta
 - **A recording** (0.4): `streamRecord(key, path)` writes what it plays to a file as it comes,
   while it plays on; `streamRecordStop(key)` ends it, `recordedBytes` says how much. An MPEG-TS
   stream, or HLS of TS pieces, plays back as it was; HLS whose sound and picture come apart is not
-  kept whole.
+  kept whole. A recording with no player -- a timer's, one that goes on after its channel is left
+  or its view closed --: the kit's `recordStream(url, path, seconds, headers)` (retroui 0.99.16,
+  every system), a job, from the stream's own address.
 - **Its shape while it plays** (0.4): `streamShape(key, ssFill)`, or `shape` changed in
   `streamView` -- sent at once (0.3 took it only as it opened).
 - Beside a picture narrower than its place is black (the player's view's box, or the kit's fill

@@ -9,7 +9,7 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux -- iOS t
 when not defined(ios):
   import std/tables
   when androidApp:
-    from uirelays/services import systemCall
+    from uirelays/services import systemCall, JavaAsked, askJava
     import std/atomics
     import offframe   # (0.99.14: the Java calls posted off the drawing thread)
 when not defined(windows) and not defined(ios) and not defined(macosx):
@@ -984,7 +984,9 @@ proc notificationActions*(): seq[tuple[tag, action: string]] =
   when defined(ios) or defined(macosx): result = unPressed()
   elif defined(windows): result = pressedToasts()
   elif androidApp:
-    if javaAvailable():
+    # (0.99.16: Java asked only when it said a button was pressed -- not every frame)
+    var asked {.global.}: JavaAsked
+    if javaAvailable() and askJava(asked):
       let r = systemCall("notifyActions", "")
       if r.len == 0 or r == "\0": return
       for e in r.split('\x01'):

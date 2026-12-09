@@ -363,16 +363,19 @@ when not (defined(wasm) or androidApp):
     else:
       var tv = Timeval(tv_sec: posix.Time(c.timeoutMs div 1000),
                        tv_usec: Suseconds((c.timeoutMs mod 1000) * 1000))
-      discard posix.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, addr tv, sizeof(tv).SockLen)
-      discard posix.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, addr tv, sizeof(tv).SockLen)
+      # (posix's own names: in a doc build -- `nim jsondoc` -- the bare ones were two modules')
+      discard posix.setsockopt(posix.SocketHandle(fd), posix.SOL_SOCKET, SO_RCVTIMEO, addr tv,
+                               posix.SockLen(sizeof(tv)))
+      discard posix.setsockopt(posix.SocketHandle(fd), posix.SOL_SOCKET, SO_SNDTIMEO, addr tv,
+                               posix.SockLen(sizeof(tv)))
 
   proc sysSend(c: NetConn; p: pointer; n: int): int =
     when defined(windows): int(winlean.send(winlean.SocketHandle(c.sock.getFd), p, cint(n), 0))
-    else: posix.send(c.sock.getFd, p, n, 0'i32)
+    else: posix.send(posix.SocketHandle(c.sock.getFd), p, n, 0'i32)
 
   proc sysRecv(c: NetConn; p: pointer; n: int): int =
     when defined(windows): int(winlean.recv(winlean.SocketHandle(c.sock.getFd), p, cint(n), 0))
-    else: posix.recv(c.sock.getFd, p, n, 0'i32)
+    else: posix.recv(posix.SocketHandle(c.sock.getFd), p, n, 0'i32)
 
   proc rawSend(c: NetConn; data: string) =
     if data.len == 0: return

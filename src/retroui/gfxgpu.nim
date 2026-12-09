@@ -286,7 +286,10 @@ var fxSpare: seq[tuple[w, h: int; kind: TexKind; t: Tex]]
   ## (0.99.14: the textures of the blurs' passes let go of, kept for the next of their size -- what
   ## is under a blur changing each frame made three each frame; a texture made and let go of costs
   ## a Maleoon's Vulkan milliseconds: frames of 12-22 ms under a small blur on Dial)
-const FxSpareMost = 8
+const
+  FxSpareMost = 64            ## (0.99.16: 8 before -- five small blurs at once, their reach changing each
+                              ## frame, ask for a dozen sizes in turn and hold ten: 8 kept none of them)
+  FxSpareBytes = 8 * 1024 * 1024   ## ... and by what they hold: a screen's frosted glass is not kept 64 times
 
 proc fxTexture(w, h: int; kind: TexKind): Tex =
   ## (a texture for a blur's pass: one kept of that size, else a new one)
@@ -302,7 +305,10 @@ proc fxGiveBack(t: Tex; w, h: int; kind: TexKind) =
   ## (kept for the next blur of its size; the oldest let go past a few)
   if t == Tex(0): return
   fxSpare.add (w, h, kind, t)
-  if fxSpare.len > FxSpareMost:
+  var bytes = 0
+  for sp in fxSpare: bytes += sp.w * sp.h * 4
+  while fxSpare.len > 1 and (fxSpare.len > FxSpareMost or bytes > FxSpareBytes):
+    bytes -= fxSpare[0].w * fxSpare[0].h * 4
     be.freeTexture(fxSpare[0].t)
     fxSpare.delete(0)
 
@@ -357,10 +363,12 @@ proc freeGpuState() =
   fxSpareFree()
   dropGpuState()
 
-proc gpuTrimAtRest() =
+proc gpuTrimAtRest(deep = true) =
   ## (0.99.11: the app resting) The pictures' textures not on the screen in the last frame given
-  ## back -- an animation's sizes, a page left --; the atlases back to their first size when they
-  ## grew (their glyphs and masks made again as drawn).
+  ## back -- an animation's sizes, a page left --; `deep` (0.99.16: after `restDeepMs`, not at the
+  ## first rest) the atlases back to their first size when they grew (their glyphs and masks made
+  ## again as drawn), the frame kept, a scroll's rows, the blurs' spare textures and the
+  ## backend's own image: what the very next frame has to make again before it can be shown.
   if not gpuOn or gpuGen < 0 or not be.ready(): return
   var gone: seq[pointer]
   for k, e in texCache:
@@ -368,6 +376,8 @@ proc gpuTrimAtRest() =
   for k in gone:
     for t in texCache[k].tiles: be.freeTexture(t.tex)
     texCache.del k
+  if profOn: profCount("GPU textures let go of at rest", float(gone.len))
+  if not deep: return
   for a in [addr maskAtlas, addr colorAtlas]:
     if a.ahead != Tex(0):
       be.freeTexture(a.ahead)
@@ -391,7 +401,6 @@ proc gpuTrimAtRest() =
   moveH = 0
   fxSpareFree()
   be.trim()
-  if profOn: profCount("GPU textures let go of at rest", float(gone.len))
 
 proc trimGpuCaches() =
   ## (short of memory, or in the background: the pictures' textures, the blurs' and the kept
@@ -1528,7 +1537,8 @@ proc beginGpuFrame(): bool =
     # (a new context: everything made again)
     dropGpuState()
     gpuGen = g
-  if not be.begin(fbW, fbH, transparentFrame): return false
+  let began = be.begin(fbW, fbH, transparentFrame)
+  if not began: return false
   if maskAtlas.tex == Tex(0):
     maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
     colorAtlas.initAtlas(AtlasColorSize, AtlasColorMost, tkColor)
@@ -2415,6 +2425,13 @@ proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool =
   ## `k.tex`, nothing read back; false when it cannot be)
   let rd = blurReach(c)
   let f = clamp(rd div 4, 1, 16)
+  # (0.99.16: what it reads in steps of 16 pixels each way -- more round it, never less --: a blur
+  # whose reach changes each frame (a digit coming in out of a blur) asked for textures of a new
+  # size each frame, so none of the spare ones fitted and each frame made its own: "GPU blur
+  # textures made 5" and 8.9 ms of drawing in a frame on a Maleoon)
+  var src = src
+  let (gw, gh) = (min(fbW, (src.w + 15) and not 15), min(fbH, (src.h + 15) and not 15))
+  src = rect(max(0, min(src.x, fbW - gw)), max(0, min(src.y, fbH - gh)), gw, gh)
   let sw = max(1, (src.w + f - 1) div f)
   let sh = max(1, (src.h + f - 1) div f)
   let hs = max(1, (rd - f + (3 * f) div 2) div (3 * f))

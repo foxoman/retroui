@@ -1504,17 +1504,24 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: va
            sortDescending, enabled, icon, typeToEdit, tapActivates, checkboxes,
            dragRows, dropOk, style, rowHeaders, footer, editText, badges, cell)
 
+var gridData: ptr seq[seq[string]]     # (the `data` of the `grid` being drawn)
+
+proc dataCell(r, c: int; into: var string) {.nimcall.} =
+  if c < gridData[][r].len: into.add gridData[][r][c]
+
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
            height = 10; w = 0; sortColumn = -1; sortDescending = false;
            enabled = true; style: proc (row, col: int): CellStyle = nil;
            rowHeaders = false; footer: proc (col: int): string = nil): GridEvent
           {.discardable.} =
   ## A table showing `data` (rows of cells).
-  let p = unsafeAddr data
-  grid(cols, data.len,
-       proc (r, c: int): string = (if c < p[][r].len: p[][r][c] else: ""),
-       sel, height, w, sortColumn, sortDescending, enabled, style = style,
-       rowHeaders = rowHeaders, footer = footer)
+  # (0.99.16: its cells added to the grid's own buffer by a proc of the module's -- no closure made,
+  # no cell copied into a string of its own each frame)
+  let was = gridData
+  gridData = unsafeAddr data
+  defer: gridData = was
+  grid(cols, data.len, dataCell, sel, height, w, sortColumn, sortDescending, enabled,
+       style = style, rowHeaders = rowHeaders, footer = footer)
 
 proc sortRows*(data: var seq[seq[string]]; col: int; descending = false) =
   ## Sort table rows by column `col`: as numbers when every cell is one
@@ -2228,7 +2235,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
   ## go along its parts, Home and End to its ends, Enter or Space opens one.
   result = -1
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
-  let id = idOf("breadcrumb" & $parts.len)
+  let id = makeId(fnv(parts.len, fnv("breadcrumb")))     # (idOf of them glued, not glued)
   let gid = id + 300
   var st = state(gid)
   let focused = enabled and parts.len > 0 and ui.focus == gid and canInput()
@@ -2251,7 +2258,8 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
   const sep = " > "
   let sepW = textWidth(sep)
   let pad = if fingers(): 8 else: 4
-  var widths: seq[int]
+  var widths {.global.}: seq[int]          # (0.99.16: its room reused, not made each frame)
+  widths.setLen(0)
   for i, p in parts: widths.add textWidth(p, bold = i == parts.high) + 2 * pad
   var first = 0
   var total = 0

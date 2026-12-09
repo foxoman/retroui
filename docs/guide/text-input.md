@@ -59,7 +59,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
 
 A text box at `r` (for widgets made of one: spin, number fields...).
 `allowed` limits the characters typed, `right` aligns the text right,
-`frameless` leaves out the border (the widget around draws one),
+`frameless` leaves out the border and the field's face (the widget
+around draws them -- or the app's own box shows under the text: 0.99.9),
 `wrap` (several lines) wraps long lines at the words, `readOnly`: the
 text is selected, copied and scrolled through, not changed.
 `invalid`: what is typed is not right yet (a date that is none): the

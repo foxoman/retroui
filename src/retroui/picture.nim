@@ -26,7 +26,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[tables, strutils, sets]
+import std/[tables, strutils, sets, hashes]
 import core, gfx, widgets, modern, background, lru, assetfetch, memwatch, nerdicons
 import systemimage   # (the system's own JPEG decoder where it has one: `systemJpegDecoder`)
 import media
@@ -48,6 +48,8 @@ type
     file: string         # (... where it came)
     seen: int            # (the frame it was last drawn or near)
     failed: bool
+    keep: bool           # (0.99.16: asked for once -- in a memo's code, `keep = true` --: kept asked for)
+    error: string        # (0.99.16: why it failed)
 
 const
   PictureGroup = 970_101     ## (the workers' group of these decodes)
@@ -64,6 +66,10 @@ var
   hooked = false
   picturesMade = 0
   handedOut: HashSet[pointer]          # (0.99.11: given to the app -- `pictureBitmap` --: its pixels kept)
+  errors: Table[string, string]        # (0.99.16: why a picture failed, by its address or file)
+  failedCount = 0
+  slots: Table[uint64, tuple[which: string; k: PicKey; fit: PictureFit; round: bool]]
+    # (0.99.16: what a memo's code asked for that had not come -- `memoNote`)
 
 var
   picturesPerFrame* = 2
@@ -80,6 +86,23 @@ var compactPictures* = true
 proc picturesDecoded*(): int = picturesMade
   ## How many pictures `picture` had decoded since the program started: one scrolled back to that
   ## was kept costs none (0.97).
+
+proc picturesFailed*(): int = failedCount
+  ## (0.99.16) How many pictures could not be had since the program started (a download that
+  ## failed, a file that is not a picture): `pictureError` says why.
+
+proc pictureError*(src: string): string = errors.getOrDefault(src)
+  ## (0.99.16) Why the picture `src` (a file or a web address) could not be had, at any size --
+  ## the download's own words ("HTTP 404", "timed out", "could not write the cache") or "not a
+  ## picture it can read"; "" when it did not fail.
+
+proc failWith(k: PicKey; why: string) =
+  wants.withValue(k, w):
+    w.failed = true
+    w.error = why
+  if errors.len > 512: errors.clear()           # (a bounded note)
+  errors[k.src] = why
+  inc failedCount
 
 proc keptPictureBytes*(): int64 = keptBytes
   ## The bytes of decoded pictures `picture` keeps now.
@@ -122,16 +145,19 @@ proc endOfFrame() =
   var gone: seq[PicKey]
   var tickets: seq[int]
   for k, w in wants:
-    if w.seen < ui.frameNo - 1 and not w.failed:
+    if w.seen < ui.frameNo - 1 and not w.failed and not w.keep:
       if w.ticket != 0: tickets.add w.ticket
       elif not w.fetching: gone.add k
   for k in gone: wants.del k
   for t in tickets: discard cancelTask(t)     # (its callback takes it out of `wants`)
   if wants.len > 0: fetchPump()
 
+proc slotHook(token: uint64; r: Rect; wait: bool): bool {.nimcall.}
+
 proc hook() =
   if hooked: return
   hooked = true
+  memoSlotHook = slotHook
   endFrameHooks.add endOfFrame
   beginFrameHooks.add takeArrived
   idlePollers.add proc (): bool =
@@ -141,10 +167,12 @@ proc hook() =
     trimTo(if level == mpCritical: 0'i64 else: pictureBudget div 2))
   fetchHook(FetchGroup, proc (r: FetchResult) =
     if r.path.len > 0: urls[r.url] = r.path
+    var failedKeys: seq[PicKey]
     for k, w in wants.mpairs:
       if k.src == r.url and w.fetching:
         w.fetching = false
-        if r.path.len > 0: w.file = r.path else: w.failed = true
+        if r.path.len > 0: w.file = r.path else: failedKeys.add k
+    for k in failedKeys: failWith(k, if r.error.len > 0: r.error else: "the download failed")
     ui.redraw = true)
 
 proc ask(k: PicKey; file: string; priority: int) =
@@ -159,9 +187,10 @@ proc ask(k: PicKey; file: string; priority: int) =
     if r.cancelled:
       wants.del key
       return
+    let why = r.error
     var b = toBitmap(move r)
     if b == nil:
-      wants.withValue(key, w): w.failed = true
+      failWith(key, if why.len > 0: why else: "not a picture it can read")
       return
     wants.del key
     inc picturesMade
@@ -176,7 +205,7 @@ proc ask(k: PicKey; file: string; priority: int) =
 
 proc darkScheme(): bool {.inline.} = lumaOfColor(th.window) < 128
 
-proc want(which: string; k: PicKey; near, seen: bool) =
+proc want(which: string; k: PicKey; near, seen: bool; keep = false) =
   ## (the picture `k` asked of the workers -- a web address downloaded first --, unless it is
   ## on its way, failed, or neither near nor seen)
   if not near: return
@@ -184,6 +213,7 @@ proc want(which: string; k: PicKey; near, seen: bool) =
     if a.key == k: return            # (decoded, to be taken in at the next frame)
   var w = wants.getOrDefault(k)
   w.seen = ui.frameNo
+  if keep: w.keep = true
   wants[k] = w
   if w.failed or w.ticket != 0 or w.fetching: return
   let web = which.startsWith("http://") or which.startsWith("https://")
@@ -199,13 +229,22 @@ proc keyOf(src: string; w, h: int; fit: PictureFit; full: bool): PicKey =
   let s = max(1, pxScale)
   (src, w * s, h * s, fit != pfContain, fit == pfTop, full)
 
-proc pictureBitmap*(src: string; w, h: int; fit = pfCover; fullColor = false): Bitmap =
+proc tokenOf(k: PicKey; round: bool): uint64 = cast[uint64](hash((k, round)))
+
+proc noteSlot(t: uint64; which: string; k: PicKey; fit: PictureFit; round: bool) =
+  if slots.len > 16384: slots.clear()          # (memos forgotten long ago: their code runs again)
+  slots[t] = (which, k, fit, round)
+
+proc pictureBitmap*(src: string; w, h: int; fit = pfCover; fullColor = false;
+                    keep = false): Bitmap =
   ## (0.99.4) The picture in the file or at the web address `src` as `picture` has it for a place
   ## of `w` x `h` logical pixels -- decoded at that size on the workers, a web one downloaded once
   ## into the kit's cache folder, kept within `pictureBudget` --, for drawing of the app's own;
   ## nil while it comes (asked for now: call it each frame it is wanted). `fullColor` (0.99.9):
   ## kept in four bytes a pixel whatever `compactPictures` says -- a backdrop's smooth sky, a
-  ## gradient that would show steps in two.
+  ## gradient that would show steps in two. (0.99.16) `keep`: asked for until it comes, though
+  ## not asked again (one not asked for in two frames is let go of). In a `memo`'s code it is
+  ## kept asked for by itself, and the memo's code runs again once it comes.
   if src.len == 0 or w <= 0 or h <= 0: return nil
   hook()
   let k = keyOf(src, w, h, fit, fullColor)
@@ -214,47 +253,45 @@ proc pictureBitmap*(src: string; w, h: int; fit = pfCover; fullColor = false): B
     handedOut.incl cast[pointer](got[])     # (its pixels the app's to read: kept)
     return got[]
   if got != nil: kept.del k                 # (held by the GPU alone: decoded again, for the app)
-  want(src, k, true, true)
+  if not wants.getOrDefault(k).failed:
+    let t = tokenOf(k, false)
+    if memoNote(t, Rect(), true): noteSlot(t, src, k, fit, false)
+  want(src, k, true, true, keep)
 
-proc pictureBitmap*(src: string; place: Rect; fit = pfCover; fullColor = false): Bitmap =
+proc pictureBitmap*(src: string; place: Rect; fit = pfCover; fullColor = false;
+                    keep = false): Bitmap =
   ## (0.99.9) `pictureBitmap` for a place: its size `place`'s.
-  pictureBitmap(src, place.w, place.h, fit, fullColor)
+  pictureBitmap(src, place.w, place.h, fit, fullColor, keep)
 
 proc pictureFailed*(src: string; w, h: int; fit = pfCover; fullColor = false): bool =
   ## (0.99.4) The picture `src` of `pictureBitmap` could not be had (no such file, not a picture,
-  ## the download failed).
+  ## the download failed): why, `pictureError`.
   wants.getOrDefault(keyOf(src, w, h, fit, fullColor)).failed
 
-proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
-                fullColor = false): bool {.discardable.} =
-  ## (0.99.4) `picture` in `r`, not laid out -- a poster on a shelf, a backdrop, a face in a card
-  ## of the app's own: loaded when it comes near the screen, its place shimmering until it is
-  ## there (a picture's sign where it cannot be had); true when it is shown. `fullColor`: as
-  ## `pictureBitmap`'s.
-  let which = if dark.len > 0 and darkScheme(): dark else: src
-  if which.len == 0 or r.w <= 0 or r.h <= 0: return false
-  hook()
-  let k = keyOf(which, r.w, r.h, fit, fullColor)
+proc showPic(b: Bitmap; r: Rect; fit: PictureFit; round: bool) =
+  # (a module's proc, not a closure made each time a picture is drawn: 0.99.16)
+  var at = r
+  if fit == pfContain and b.w > 0 and b.h > 0:
+    let q = min(r.w / b.w, r.h / b.h)
+    let dw = max(1, int(float(b.w) * q))
+    let dh = max(1, int(float(b.h) * q))
+    at = rect(r.x + (r.w - dw) div 2, r.y + (r.h - dh) div 2, dw, dh)
+  if round:
+    drawBitmapRound(b, float(at.x) + float(at.w) / 2, float(at.y) + float(at.h) / 2,
+                    float(min(at.w, at.h)) / 2)
+  else: drawBitmap(at, b)
+
+proc drawAt(r: Rect; which: string; k: PicKey; fit: PictureFit; round: bool): bool =
+  ## (`pictureAt`'s drawing: the picture, another size of it, its shimmer or its failed sign)
   let clip = clipRect()
   let seen = intersect(r, clip)
   let radius = if round: float(min(r.w, r.h)) / 2 else: -1.0
-  proc show(b: Bitmap) =
-    var at = r
-    if fit == pfContain and b.w > 0 and b.h > 0:
-      let q = min(r.w / b.w, r.h / b.h)
-      let dw = max(1, int(float(b.w) * q))
-      let dh = max(1, int(float(b.h) * q))
-      at = rect(r.x + (r.w - dw) div 2, r.y + (r.h - dh) div 2, dw, dh)
-    if round:
-      drawBitmapRound(b, float(at.x) + float(at.w) / 2, float(at.y) + float(at.h) / 2,
-                      float(min(at.w, at.h)) / 2)
-    else: drawBitmap(at, b)
   let got = kept.lookup(k)
   if got != nil and not got[].pixelsReady and not gpuHolds(got[]):
     kept.del k                  # (0.99.11: its pixels let go of, the GPU's copy gone too: decoded again)
   elif got != nil:
     let b = got[]
-    if seen.w > 0: show(b)
+    if seen.w > 0: showPic(b, r, fit, round)
     if not round and b.pixelsReady and drawnWithGpu() and gpuHolds(b) and cast[pointer](b) notin handedOut:
       # (0.99.11: drawn from the GPU's texture: the CPU's copy let go of -- one copy of a poster,
       # not two; decoded again if the GPU lets its texture go)
@@ -268,7 +305,7 @@ proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
     # (another size of it kept -- the window grew --: shown until this one comes)
     let other = lastOf.getOrDefault(which)
     let o = if other.src.len > 0: kept.lookup(other) else: nil
-    if o != nil: show(o[])
+    if o != nil: showPic(o[], r, fit, round)
     else:
       let failed = wants.getOrDefault(k).failed
       if failed:
@@ -277,6 +314,37 @@ proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
         text(r.x + (r.w - textWidth(g)) div 2, r.y + (r.h - FontH) div 2, g, secondaryText())
       else: shimmer(r, radius)
   want(which, k, near, seen.w > 0)
+
+proc slotHook(token: uint64; r: Rect; wait: bool): bool {.nimcall.} =
+  ## (a memo drawn again: what its code asked for that had not come -- `memoNote`)
+  let s = slots.getOrDefault(token)
+  if s.which.len == 0: return wait              # (forgotten: its code runs again)
+  if wait:
+    if kept.lookup(s.k) != nil or wants.getOrDefault(s.k).failed: return true
+    want(s.which, s.k, true, true)               # (kept asked for while the memo is drawn)
+    false
+  else:
+    discard drawAt(r, s.which, s.k, s.fit, s.round)
+    false
+
+proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
+                fullColor = false): bool {.discardable.} =
+  ## (0.99.4) `picture` in `r`, not laid out -- a poster on a shelf, a backdrop, a face in a card
+  ## of the app's own: loaded when it comes near the screen, its place shimmering until it is
+  ## there (a picture's sign where it cannot be had); true when it is shown. `fullColor`: as
+  ## `pictureBitmap`'s. (0.99.16) In a `memo`'s code, one not come yet is drawn into its place
+  ## each time the memo is drawn: the memo's code does not run again when it comes.
+  let which = if dark.len > 0 and darkScheme(): dark else: src
+  if which.len == 0 or r.w <= 0 or r.h <= 0: return false
+  hook()
+  let k = keyOf(which, r.w, r.h, fit, fullColor)
+  let got = kept.lookup(k)
+  if got == nil or (not got[].pixelsReady and not gpuHolds(got[])):
+    let t = tokenOf(k, round)
+    if memoNote(t, r, false):
+      noteSlot(t, which, k, fit, round)
+      return false
+  drawAt(r, which, k, fit, round)
 
 proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false;
               ratio = 0.0; fullColor = false): Rect {.discardable.} =

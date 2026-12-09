@@ -1359,6 +1359,10 @@ python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a
 And the device check, its posters drawn with OpenGL ES and then with Vulkan (C6), on a phone
 or a tablet -- a Mali's and an Adreno's are the ones to see:
 
+(The command-line tools' sources are `src/retroapk.nim`, `src/retroios.nim` and `src/retrokit.nim`
+-- `nimble install` makes them `retroapk`, `retroios`, `retrokit`; `tools/` holds the kit's own
+scripts: checks, benchmarks, the guide's pictures.)
+
 ```sh
 nim c -d:release -o:build/retroapk src/retroapk.nim
 build/retroapk tests/android/devicecheck.nim --debuggable --abi:arm64-v8a -o:build/devicecheck.apk
@@ -1374,6 +1378,16 @@ stopped at its time out. FFmpeg's library first (`packages/retro_exoplayer/ffmpe
 build/retroapk tests/android/streamcheck.nim --debuggable --abi:arm64-v8a --java:FFOUT \
   --nim:--path:packages/retro_exoplayer/src -o:build/streamcheck.apk
 sh tests/android/streamcheck.sh build/streamcheck.apk live/stream
+```
+
+The Java check (0.99.16): the app's cache folder, a sound and a buzz asked in a frame, the Java
+garbage of the polls an app asks every frame (ART's own count, beside frames asking nothing), and
+`notifyAt` with the app's process killed -- its notification looked for at its time. About three
+minutes; on a phone the same:
+
+```sh
+build/retroapk tests/android/javacheck.nim --debuggable --abi:arm64-v8a -o:build/javacheck.apk
+sh tests/android/javacheck.sh build/javacheck.apk live/java
 ```
 
 A report from a phone of the app's own frames (0.99.7): `startFrameReport()` as it starts,

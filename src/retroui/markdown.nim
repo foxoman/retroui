@@ -1448,7 +1448,7 @@ proc markdown*(md: string; baseDir = ""; w = 0): MdEvent {.discardable.} =
   let width = if w > 0: w else: available()
   let lay = layoutOf(md, width, baseDir)
   let r = place(width, lay.height)
-  let id = idOf("md" & $hash(md))
+  let id = makeId(fnv(hash(md), static(fnv("md"))))   # (idOf of them glued, not glued: 0.99.16)
   let hit = interact(id, r, focusable = false)
   drawLayout(lay, r.x, r.y, intersect(r, clipRect()), baseDir, hit.clicked, result)
   if accessOn: mdNode(md, id, r)
@@ -1475,7 +1475,7 @@ proc markdownView*(md: string; height = -1; w = 0; baseDir = "";
   result.task = -1
   let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height,
                 fill = w <= 0)
-  let id = idOf("mdview" & $height & key)
+  let id = makeId(fnv(key, fnv(height, static(fnv("mdview")))))   # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)
   var hit = interact(id, r)
   let pad = dp(10)

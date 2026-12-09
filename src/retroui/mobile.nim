@@ -22,7 +22,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[tables, math, unicode, algorithm]
+import std/[tables, math, unicode, algorithm, hashes]
 from std/strutils import nil
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, core, widgets, business, desktop, extras, platform, nerdicons, modern
@@ -294,13 +294,18 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   # Harmony's at its start, after Back)
   let room = if flat: r.w - 2 * edge - leftW - rightW - dp(16)
              else: r.w - 2 * (max(leftW, rightW) + dp(12))
-  let t = if largeTitleShown(title): ""
-          else: ellipsize(tr(title), max(dp(24), room), st)
-  let tw = textWidth(t, st)
-  let tx = if flat: r.x + edge + (if leftW > 0: leftW + dp(6) else: dp(10)) else: r.x + (r.w - tw) div 2
-  let ty = r.y + (h - lineHeight(st)) div 2
-  if glossLook(): text(tx, ty - 1, t, withAlpha(black, 102), st)    # (pressed in, as Gloss writes on bars)
-  text(tx, ty, t, fg, st)
+  template barTitle(t: string) =
+    let tw = textWidth(t, st)
+    let tx = if flat: r.x + edge + (if leftW > 0: leftW + dp(6) else: dp(10)) else: r.x + (r.w - tw) div 2
+    let ty = r.y + (h - lineHeight(st)) div 2
+    if glossLook(): text(tx, ty - 1, t, withAlpha(black, 102), st)    # (pressed in, as Gloss writes on bars)
+    text(tx, ty, t, fg, st)
+  # (0.99.16: a title that fits, untranslated, drawn as it is -- it was copied twice a frame)
+  if largeTitleShown(title): discard
+  elif translating() or textWidth(title, st) > max(dp(24), room):
+    let t = ellipsize(tr(title), max(dp(24), room), st)
+    barTitle(t)
+  else: barTitle(title)
   if back.len > 0 and enabled and result == npNone and canInput() and not ui.keyUsed and
      ui.popup == 0 and hotkeyPressed("Alt+Left"):
     ui.keyUsed = true
@@ -573,13 +578,18 @@ proc wheelImpl(items: openArray[string]; gen: proc (i: int): string; count: int;
       let ang = (float(i) - t.pos) * float(rh) / rad
       if abs(ang) >= PI / 2: continue
       let y = float(cy) + rad * sin(ang)
-      let s = itemAt(i)
       # (Gloss: black, as iOS 6's -- the drum's shading darkens the rows toward its ends)
       let c = if pass == 2: bandInk
               elif glossLook(): mixColor(fieldInk, drumColor(), min(0.4, (1 - cos(ang)) * 0.45))
               else: mixColor(fieldInk, drumColor(), min(0.82, 0.3 + (1 - cos(ang)) * 0.9))
       let st = wheelStyle()
-      text(inner.x + (inner.w - textWidth(s, st)) div 2, int(round(y)) - lineHeight(st) div 2, s, c, st)
+      template row(s: string) =
+        text(inner.x + (inner.w - textWidth(s, st)) div 2, int(round(y)) - lineHeight(st) div 2, s, c, st)
+      # (0.99.16: an item read where it is, not copied -- a seq's items, a wheel's three passes)
+      if gen != nil:
+        let g = gen(i)
+        row(g)
+      else: row(items[i])
     popClip()
   if not grouped: drumOverlay(inner, band, enabled, hit.focused)
   if accessOn:
@@ -672,10 +682,47 @@ template wheelGroup*(body: untyped) =
   finally:
     endWheelGroup()
 
-proc dayLabel(i: int): string = $(i + 1)
+const
+  DayTexts = block:
+    var a: array[31, string]
+    for i in 0 ..< 31: a[i] = $(i + 1)
+    a
+  TwoDigitTexts = block:
+    var a: array[60, string]
+    for i in 0 ..< 60: a[i] = (if i < 10: "0" else: "") & $i
+    a
+  Hour12Texts = block:
+    var a: array[12, string]
+    for i in 0 ..< 12: a[i] = (if i == 0: "12" else: $i)
+    a
+  # (0.99.16: the wheels' days, hours and minutes written once, when the kit is built -- each
+  # row drawn copied nothing: 84 strings a frame for a day's wheels)
 
-proc twoDigits(i: int): string =
-  if i < 10: "0" & $i else: $i
+var
+  wheelKey: string                       ## (a wheel's key, written in the same string each frame)
+  yearTexts: seq[string]                 ## (the year wheel's years, made for its range once)
+  yearsMade = 0 .. -1
+  minuteTexts: seq[seq[string]]          ## (the minutes by a step's, made once for each step)
+
+proc keyOf(kind: string; at: pointer; part: char): lent string =
+  wheelKey.setLen(0)
+  wheelKey.add kind
+  wheelKey.addInt cast[int](at)
+  wheelKey.add part
+  wheelKey
+
+proc yearsOf(years: Slice[int]): lent seq[string] =
+  if years != yearsMade:
+    yearsMade = years
+    yearTexts.setLen(0)
+    for y in years: yearTexts.add $y
+  yearTexts
+
+proc minutesOf(step: int): lent seq[string] =
+  if minuteTexts.len <= step: minuteTexts.setLen(step + 1)
+  if minuteTexts[step].len == 0:
+    for i in 0 ..< 60 div step: minuteTexts[step].add TwoDigitTexts[i * step]
+  minuteTexts[step]
 
 proc dateWheels*(d: var Date; years = 1900 .. 2100; enabled = true): bool {.discardable.} =
   ## A day as a phone picks one: wheels for the day, the month and the year side by side, in
@@ -685,8 +732,6 @@ proc dateWheels*(d: var Date; years = 1900 .. 2100; enabled = true): bool {.disc
   var day = d.day - 1
   var mon = d.month - 1
   var yr = clamp(d.year, years.a, years.b) - years.a
-  let k = "datewheels:" & $cast[uint](addr d)
-  let first = years.a
   var monthW = 0
   for m in monthNames: monthW = max(monthW, textWidth(tr(m), wheelStyle()))
   let order = case dateStyle
@@ -699,17 +744,18 @@ proc dateWheels*(d: var Date; years = 1900 .. 2100; enabled = true): bool {.disc
       case part
       of 0:
         accessName(tr("Day"))
-        if wheelPicker(daysInMonth(d.year, d.month), dayLabel, day, w = textWidth("30", wheelStyle()) + dp(30),
-                       enabled = enabled, key = k & "d", label = tr("Day")): changed = true
+        if wheelPicker(DayTexts.toOpenArray(0, daysInMonth(d.year, d.month) - 1), day,
+                       w = textWidth("30", wheelStyle()) + dp(30), enabled = enabled,
+                       key = keyOf("datewheels:", addr d, 'd'), label = tr("Day")): changed = true
       of 1:
         accessName(tr("Month"))
         if wheelPicker(12, proc (i: int): string = tr(monthNames[i]), mon, w = monthW + dp(30),
-                       enabled = enabled, key = k & "m", label = tr("Month")): changed = true
+                       enabled = enabled, key = keyOf("datewheels:", addr d, 'm'), label = tr("Month")):
+          changed = true
       else:
         accessName(tr("Year"))
-        if wheelPicker(years.b - years.a + 1, proc (i: int): string = $(first + i), yr,
-                       w = textWidth("2000", wheelStyle()) + dp(30), enabled = enabled, key = k & "y",
-                       label = tr("Year")): changed = true
+        if wheelPicker(yearsOf(years), yr, w = textWidth("2000", wheelStyle()) + dp(30), enabled = enabled,
+                       key = keyOf("datewheels:", addr d, 'y'), label = tr("Year")): changed = true
   if changed:
     let y = years.a + yr
     let m = mon + 1
@@ -722,7 +768,6 @@ proc timeWheels*(h, m: var int; minuteStep = 1; hours12 = false; enabled = true)
   ## A time as a phone picks one: wheels for the hour (0 to 23; or 1 to 12 and AM/PM with
   ## `hours12`) and the minute (by `minuteStep`). True when it changed.
   let step = clamp(minuteStep, 1, 30)
-  let k = "timewheels:" & $cast[uint](addr h)
   var hi = if hours12: h mod 12 else: clamp(h, 0, 23)
   var half = if h >= 12: 1 else: 0
   var mi = clamp(m, 0, 59) div step
@@ -730,18 +775,18 @@ proc timeWheels*(h, m: var int; minuteStep = 1; hours12 = false; enabled = true)
   wheelGroup:
     accessName(tr("Hours"))
     if hours12:
-      if wheelPicker(12, proc (i: int): string = (if i == 0: "12" else: $i), hi,
-                     w = textWidth("12", wheelStyle()) + dp(30), enabled = enabled, key = k & "h",
-                     label = tr("Hours")): changed = true
-    elif wheelPicker(24, twoDigits, hi, w = textWidth("00", wheelStyle()) + dp(30), enabled = enabled,
-                     key = k & "h", label = tr("Hours")): changed = true
+      if wheelPicker(Hour12Texts, hi, w = textWidth("12", wheelStyle()) + dp(30), enabled = enabled,
+                     key = keyOf("timewheels:", addr h, 'h'), label = tr("Hours")): changed = true
+    elif wheelPicker(TwoDigitTexts.toOpenArray(0, 23), hi, w = textWidth("00", wheelStyle()) + dp(30),
+                     enabled = enabled, key = keyOf("timewheels:", addr h, 'h'), label = tr("Hours")):
+      changed = true
     accessName(tr("Minutes"))
-    if wheelPicker(60 div step, proc (i: int): string = twoDigits(i * step), mi,
-                   w = textWidth("00", wheelStyle()) + dp(30), enabled = enabled, key = k & "m",
-                   label = tr("Minutes")): changed = true
+    if wheelPicker(minutesOf(step), mi, w = textWidth("00", wheelStyle()) + dp(30), enabled = enabled,
+                   key = keyOf("timewheels:", addr h, 'm'), label = tr("Minutes")): changed = true
     if hours12:
       if wheelPicker(["AM", "PM"], half, w = max(textWidth("AM", wheelStyle()), textWidth("PM", wheelStyle())) + dp(30),
-                     enabled = enabled, key = k & "p", label = "AM/PM"): changed = true
+                     enabled = enabled, key = keyOf("timewheels:", addr h, 'p'), label = "AM/PM"):
+        changed = true
   if changed:
     let nh = if hours12: hi + 12 * half else: hi
     let nm = mi * step
@@ -952,7 +997,7 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
   let two = detail.len > 0
   let h = (if two: FontH * 2 + dp(12) else: FontH + dp(14)) + (if fingers(): dp(12) else: 0)
   let r = place(0, h, fill = true)
-  let id = idOf("swiperow:" & (if key.len > 0: key else: title))
+  let id = makeId(if key.len > 0: fnv(key, static(fnv("swiperow:"))) else: fnv(title, static(fnv("swiperow:"))))
   var st = state(id)          # aux: how far it is slid now; aux2: where it goes; caret: the action keyed + 1
   let pad = dp(14)
   var total = 0
@@ -1319,8 +1364,7 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   result = -1
   let pop = anchor.w > 0 and anchor.h > 0
   let compact = sizeClass() == scCompact or ui.touch
-  let key = "actionsheet:" & title & $actions.len
-  let sid = idOf(key)
+  let sid = makeId(fnv(actions.len, fnv(title, fnv("actionsheet:"))))   # (idOf of them glued, not glued)
   let gloss = glossLook() and not pop
   let cards = glassLook() and not glossLook() and not pop
   if not beginSheet(open, sid, "", (if pop: skPopover elif compact: skBottom else: skMiddle),
@@ -1339,7 +1383,8 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
     else: softShadow(sr, rad, 5)
     roundRect(sr, rad, if dark: withAlpha(black, 153) else: withAlpha(glossTint(color(93, 98, 109)), 204))
     let fade = dp(30)
-    var light = newSeq[int](fade)
+    var light {.global.}: seq[int]           # (0.99.16: its room kept, not made each frame)
+    light.setLen(fade)
     for k in 0 ..< fade: light[k] = int(float(if dark: 89 else: 102) * (1 - k / fade))
     light[0] = max(light[0], 178)
     if fade > 1: light[1] += 50
@@ -1464,12 +1509,23 @@ proc sheetCard*(open: bool; h: int; key = ""; aboveKeyboard = true): tuple[r: Re
     if kb.h > 0: lift = max(0, y + hh - kb.y)
   (rect(room.x + (room.w - w) div 2, y + off - lift, w, hh), t)
 
+var scrims: seq[tuple[depth: int; was: Id]]
+  ## (0.99.16: the sheets of `sheetScrim` open in this frame -- the dialog before each, given back
+  ## when its layer is popped: what is drawn after it is not in it)
+
+proc scrimLayerPopped(depth: int) {.nimcall.} =
+  while scrims.len > 0 and depth < scrims[^1].depth:
+    ui.curDialog = scrims.pop().was
+
+beginFrameHooks.add proc () {.nimcall.} = scrims.setLen(0)
+
 proc sheetScrim*(t: float; sheet: Rect; key = ""): bool =
   ## (0.99.15) What a sheet of your own (`sheetCard`) has round it, as the kit's sheets have it:
   ## the page behind dimmed by `t` (its `t`: as far as it is open), and true -- close it -- for a
   ## tap beside `sheet` (taken: the page under it gets none), Esc, or the phone's Back (taken
   ## from the app's close). The sheet is the dialog on top while it shows: what is in it takes
-  ## the input, the page under it none. `key`: `sheetCard`'s. Call it before the sheet's face,
+  ## the input, the page under it none -- until the layer it was called on is popped (0.99.16:
+  ## what is drawn after is not in it). `key`: `sheetCard`'s. Call it before the sheet's face,
   ## on the dialogs' layer:
   ##
   ## .. code-block:: nim
@@ -1482,6 +1538,9 @@ proc sheetScrim*(t: float; sheet: Rect; key = ""): bool =
   ##     popLayer()
   if t <= 0: return false
   let id = idOfLabel("sheetscrim:", key)
+  # (0.99.16: the dialog on top until its layer is popped -- left set to the frame's end before)
+  layerPopped = scrimLayerPopped
+  scrims.add (layerDepth(), ui.curDialog)
   ui.curDialog = id
   ui.dialogTopNow = id
   let top0 = if ui.winY == 0: ui.captionH else: ui.winY
@@ -1661,7 +1720,7 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
   ## its edge.
   let h = if fingers(): dp(44) else: FontH + dp(16)
   let r = place(0, h, fill = true)
-  let id = idOf("sidemenuitem:" & (if key.len > 0: key else: title))
+  let id = makeId(if key.len > 0: fnv(key, static(fnv("sidemenuitem:"))) else: fnv(title, static(fnv("sidemenuitem:"))))
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -1815,7 +1874,7 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
   ## glossy box of its time; Glass: frosted, its buttons in the highlight;
   ## Classic: a 3.1 message box.
   result = -1
-  let sid = idOf("alert:" & title & "\x1F" & message)
+  let sid = makeId(fnv(message, fnv("\x1F", fnv(title, fnv("alert:")))))   # (idOf of the three glued, not glued)
   let wasOpen = open
   if not beginSheet(open, sid, "", skMiddle, if glossLook(): 276 else: 284, drawFace = false, tapCloses = false,
                     escCloses = cancel >= 0):
@@ -1854,15 +1913,23 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
     sub = th.text
   let room = cellRoom()
   let centered = gloss or glass
-  for (txt, bold, c) in [(title, true, ink), (message, false, sub)]:
+  for which in 0 .. 1:
+    let tp = if which == 0: unsafeAddr title else: unsafeAddr message
+    template txt: string = tp[]                                       # (not copied: 0.99.16)
+    let bold = which == 0
+    let c = if bold: ink else: sub
     if txt.len == 0: continue
     # (Gloss: iOS 6's sizes -- the title 18, the message 16 -- wrapped as wide as they are)
     let k = if not gloss: 1.0 elif bold: (if fingers(): 1.2 else: 1.1) else: (if fingers(): 1.07 else: 1.0)
     let st = style(bold = bold, size = k)
     let lh = (if gloss: lineHeight(st) else: FontH) + dp(2)
-    let lines = wrapLines(tr(txt), (if k > 1.0: int(float(room) / k) - 1 else: room), bold)
-    let br = place(0, lines.len * lh, fill = true)     # (its lines close together)
-    for i, ln in lines:
+    # (0.99.16: its lines as kept -- nothing copied each frame)
+    let wide = if k > 1.0: int(float(room) / k) - 1 else: room
+    let lines = if uiLanguageCode() in ["", "en"]: wrapLinesKept(txt, wide, bold)
+                else: wrapLinesKept(tr(txt), wide, bold)
+    let br = place(0, lines[].len * lh, fill = true)     # (its lines close together)
+    for i in 0 ..< lines[].len:
+      template ln: string = lines[][i]
       let lr = rect(br.x, br.y + i * lh, br.w, lh)
       let tw = textWidth(ln, st)
       let tx = if centered: lr.x + (lr.w - tw) div 2 else: lr.x
@@ -1966,18 +2033,25 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
     let st = if gloss: style(bold = true, size = 1.05)
              elif glassLook(): style(bold = true, size = smallText(0.8))
              else: style(bold = true, size = 0.9)
-    # (the earlier Glass's headers in capitals; the glass effect's, as written: title case)
-    let t = if glassLook() and not gloss and not glassFx(): tr(header).toUpper
-            else: tr(header)
     let hr = place(0, lineHeight(st) + dp(if fingers(): 10 else: 4), fill = true)
     let tx = hr.x + (if modernGlass(): dp(16) elif glassLook(): dp(12) else: 0)
     let ty = hr.y + hr.h - lineHeight(st) - dp(2)
-    if gloss:
-      if not onDarkWindow(): text(tx, ty + 1, t, withAlpha(white, 204), st)
-      text(tx, ty, t, if onDarkWindow(): color(196, 200, 210) else: glossTint(color(76, 86, 108)), st)
-    else: text(tx, ty, t, if glassLook(): secondaryText() else: th.text, st)
+    template headerText(t: string) =
+      if gloss:
+        if not onDarkWindow(): text(tx, ty + 1, t, withAlpha(white, 204), st)
+        text(tx, ty, t, if onDarkWindow(): color(196, 200, 210) else: glossTint(color(76, 86, 108)), st)
+      else: text(tx, ty, t, if glassLook(): secondaryText() else: th.text, st)
+    # (the earlier Glass's headers in capitals; the glass effect's, as written: title case.
+    # 0.99.16: one with no translation drawn as it is -- a day's header was copied every frame)
+    if glassLook() and not gloss and not glassFx():
+      let t = tr(header).toUpper
+      headerText(t)
+    elif translating():
+      let t = tr(header)
+      headerText(t)
+    else: headerText(header)
     if accessOn: accessNode(arHeading, header, r = hr)
-  let id = makeId(fnv(header, fnv(":", fnv(tableNo.n, static(fnv("tablegroup:"))))))   # (idOf("tablegroup:" & $tableNo.n & ":" & header))
+  let id = makeId(fnv(header, fnv(":", fnv(tableNo.n, static(fnv("tablegroup:"))))))   # (makeId(fnv(header, fnv(":", fnv(tableNo.n, static(fnv("tablegroup:")))))))
   let st = state(id)
   let cell = place(0, max(1, st.aux), fill = true)
   # its face: Gloss's white, a gray line round it; Glass's a rounded card; 3.1's a sunk field
@@ -2021,12 +2095,13 @@ proc endTableGroup*() =
     let gloss = glossLook()
     let room = cellRoom() - (if glassLook(): 2 * dp(12) else: 0)
     let note = tr(g.footer)
-    let lines = wrapLines(note, room)
+    let lines = wrapLinesKept(note, room)   # (0.99.16: read where they are kept, not copied)
     let lh = FontH + dp(1)
     let rtl = textIsRtl(note)       # (Arabic: from the right where it is not in the middle)
     # (one place for its lines: close together, not a row's gap apart)
-    let fr = place(0, lines.len * lh, fill = true)
-    for i, ln in lines:
+    let fr = place(0, lines[].len * lh, fill = true)
+    for i in 0 ..< lines[].len:
+      template ln: string = lines[][i]
       let lr = rect(fr.x, fr.y + i * lh, fr.w, lh)
       let tw = textWidth(ln)
       let inner = if glassLook() and not gloss: rect(lr.x + dp(12), lr.y, lr.w - 2 * dp(12), lh) else: lr
@@ -2166,6 +2241,17 @@ proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; in
     text(x, r.y + (r.h - lineHeight(gs)) div 2, glyph,
          if flatLook() and tint.a != 0: tint else: ink, gs)
     x += max(dp(26), textWidth(glyph, gs) + dp(10))
+
+proc textAtEnd(endX, y: int; s: string; maxW: int; c: Color): int =
+  ## (a row's detail drawn ending at `endX`, cut short with "..." to `maxW`; its width. 0.99.16:
+  ## one that fits drawn as it is -- `ellipsize` copied it every frame)
+  result = textWidth(s)
+  if result <= maxW:
+    text(endX - result, y, s, c)
+  else:
+    let cut = ellipsizeKept(s, maxW)
+    result = textWidth(cut[])
+    text(endX - result, y, cut[], c)
 
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
@@ -2331,9 +2417,8 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     endX -= cw + dp(8)
   let room = endX - x
   if detail.len > 0:
-    let dt = ellipsize(detail, max(dp(30), room div 2))
-    let dw = textWidth(dt)
-    text(endX - dw, r.y + (r.h - FontH) div 2, dt, if enabled: link else: th.gray)
+    let dw = textAtEnd(endX, r.y + (r.h - FontH) div 2, detail, max(dp(30), room div 2),
+                       if enabled: link else: th.gray)
     endX -= dw + dp(10)
   let bold = gloss
   if two:
@@ -2453,10 +2538,8 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
              (float(fx + 1), float(fy) + float(fh) * 0.55)], fc)
     endX -= fw + dp(8)
   if detail.len > 0:
-    let dt = ellipsize(detail, max(dp(30), (endX - x) div 2))
-    let dw = textWidth(dt)
-    text(endX - dw, r.y + (r.h - FontH) div 2, dt,
-         if pressed: white elif detailColor.a != 0: detailColor else: link)
+    let dw = textAtEnd(endX, r.y + (r.h - FontH) div 2, detail, max(dp(30), (endX - x) div 2),
+                       if pressed: white elif detailColor.a != 0: detailColor else: link)
     endX -= dw + dp(10)
   let ink = if not enabled or v: th.gray elif pressed: white else: ink0
   let bold = gloss and not v
@@ -2555,9 +2638,12 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
   stack = controlW > w * 11 div 20
   let textW = if stack: w - 2 * pad else: w - controlW - 3 * pad
   let st = style(size = 0.9)
-  let lines = if detail.len > 0: wrapLines(tr(detail), textW) else: @[]
-  let textH = FontH + lines.len * lineHeight(st) + (if inGroup and lines.len > 0: dp(2) else: 0)
-  let minH = if inGroup: tableRowH(lines.len > 0) elif fingers(): dp(52) else: dp(36)
+  # (0.99.16: its detail's lines read where they are kept -- copied every frame before)
+  template linesOf(): ptr seq[string] =
+    if translating(): wrapLinesKept(tr(detail), textW) else: wrapLinesKept(detail, textW)
+  let nLines = if detail.len > 0: linesOf()[].len else: 0
+  let textH = FontH + nLines * lineHeight(st) + (if inGroup and nLines > 0: dp(2) else: 0)
+  let minH = if inGroup: tableRowH(nLines > 0) elif fingers(): dp(52) else: dp(36)
   let h = if stack: textH + ch + dp(20) else: max(minH, max(textH, ch) + dp(14))
   let r = place(0, h, fill = true)
   ui.lastRect = r
@@ -2586,9 +2672,11 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
     accessLabelFor(title)
     if detail.len > 0: accessNode(arLabel, tr(detail), id = 0, r = rect(r.x, y + FontH, textW, h - FontH))
   y += FontH + (if inGroup: dp(2) else: 0)
-  for line in lines:
-    text(r.x + pad, y, line, sub, st)
-    y += lineHeight(st)
+  if nLines > 0:
+    let lines = linesOf()          # (asked again: a text wrapped meanwhile may have taken its room)
+    for line in lines[]:
+      text(r.x + pad, y, line, sub, st)
+      y += lineHeight(st)
   result.r = r
   result.textW = textW
   result.ctl = if stack: rect(r.x + pad, r.y + r.h - ch - dp(8), r.w - 2 * pad, ch)
@@ -2642,6 +2730,18 @@ proc choiceParts(s: string): tuple[name, more: string] =
     (t[0 ..< k], capitalize(t[k + 2 .. ^2]))
   else: (t, "")
 
+proc choiceNameInto(into: var string; s: string) =
+  ## (`choiceParts(s).name` written into `into`: nothing made for a choice with no translation,
+  ## 0.99.16 -- a settings row's chosen one, every frame)
+  if translating():
+    into = choiceParts(s).name
+    return
+  into.setLen(0)
+  let k = strutils.find(s, " (")
+  if k > 0 and strutils.endsWith(s, ")") and k + 2 < s.len - 1:
+    for i in 0 ..< k: into.add s[i]
+  else: into.add s
+
 var
   choiceFor: Id     # (the settings row whose choices are open: a page of them)
   choiceSince: int  # (the frame it opened in)
@@ -2671,6 +2771,17 @@ proc choicePage(id: Id; title, detail: string; options: openArray[string]; v: va
       endDialog()
   if not open: choiceFor = Id(0)
 
+proc choiceLater(id: Id; title, detail: string; options: openArray[string]; v: int; enabled: bool) =
+  ## (a row in a dialog -- an app's Appearance --: its page drawn as that dialog ends, over it,
+  ## not under the rows after this one. Apart from `settingCombo`: the closure's room was made
+  ## at every row's start, 0.99.16)
+  let opts = @options
+  afterDialog(proc () =
+    var w = v
+    if choicePage(id, title, detail, opts, w, enabled):
+      choicePicked = (id, w)
+      ui.redraw = true)
+
 proc settingCombo*(title: string; options: openArray[string]; v: var int;
                    detail = ""; enabled = true): bool {.discardable.} =
   ## A settings row with a drop-down list at the right (a choice of many). In a `tableGroup`: a
@@ -2679,7 +2790,8 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
   ## by the chosen one; "Name (what it is)" is shown as the name, what it is under it.
   if tableGroups.len > 0:
     let id = idOfLabel("settingcombo:", title)
-    let value = if v >= 0 and v < options.len: choiceParts(options[v]).name else: ""
+    var value {.global.}: string
+    if v >= 0 and v < options.len: choiceNameInto(value, options[v]) else: value.setLen(0)
     let chevW = dp(if glossLook(): 20 else: 18)
     let vw = min(textWidth(value) + dp(8), available() * 2 div 5)
     var stack = false
@@ -2689,9 +2801,8 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
     let endX = r.x + r.w - pad
     rowChevron(endX - dp(4), r.y + r.h div 2,
                if c.lit: white elif glossLook(): color(123, 123, 123) else: th.gray)
-    let shown = ellipsize(value, vw - dp(4))
-    text(endX - chevW - textWidth(shown), r.y + (r.h - FontH) div 2, shown,
-         if not enabled: th.gray else: c.link)
+    discard textAtEnd(endX - chevW, r.y + (r.h - FontH) div 2, value, vw - dp(4),
+                      if not enabled: th.gray else: c.link)
     # (its page left open while the row was not drawn -- another look, another page --: closed)
     if choiceFor == id and ui.frameNo - choiceDrawn > 1: choiceFor = Id(0)
     if enabled and choiceFor != id and (c.hit.clicked or accessPressed == id):
@@ -2709,16 +2820,7 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
       choicePicked = (Id(0), -1)
     if choiceFor == id:
       if ui.curDialog == 0: result = choicePage(id, title, detail, options, v, enabled) or result
-      else:
-        # (a row in a dialog -- an app's Appearance --: its page drawn as that dialog ends, over
-        # it, not under the rows after this one)
-        let opts = @options
-        let now = v
-        afterDialog(proc () =
-          var w = now
-          if choicePage(id, title, detail, opts, w, enabled):
-            choicePicked = (id, w)
-            ui.redraw = true)
+      else: choiceLater(id, title, detail, options, v, enabled)
     ui.lastId = id
     ui.lastRect = r
     return
@@ -2859,8 +2961,12 @@ proc appearanceRows(): bool =
     finally:
       if framed: endTableGroup()
   var t = max(0, themeIndex())
-  var names: seq[string]
-  for th in builtinThemes: names.add th.name
+  # (0.99.16: the page's lists and numbers made again only when they change -- it made 66 strings
+  # a frame)
+  var names {.global.}: seq[string]
+  if names.len != builtinThemes.len:
+    names.setLen(0)
+    for th in builtinThemes: names.add th.name
   framedGroup("", if framed: "With Light or dark as the system, the look's own colors are dark when the system's are."
             else: ""):
     # (the controls' look, in whatever scheme: Windows 3.1's, or frosted glass)
@@ -2912,10 +3018,19 @@ proc appearanceRows(): bool =
           result = true
   # (the text's size: the system's to begin with -- "System", as iOS shows no number --, then
   # larger or smaller by the user's steps, in percent, 0.95)
-  let textNow = if textScale() == systemText: tr("System") else: $textScale() & "%"
+  var textNow {.global.}: string
+  var scaleNow {.global.}: string
+  textNow.setLen(0)
+  if textScale() == systemText: textNow.add tr("System")
+  else:
+    textNow.addInt textScale()
+    textNow.add '%'
+  scaleNow.setLen(0)
+  scaleNow.addInt uiScale()
+  scaleNow.add '%' 
   framedGroup("Sizes", ""):
     if framed:
-      case stepRow("Size of everything", $uiScale() & "%")
+      case stepRow("Size of everything", scaleNow)
       of -1: setUiScale(scaleStep(-1)); result = true
       of 1: setUiScale(scaleStep(1)); result = true
       else: discard
@@ -2924,8 +3039,7 @@ proc appearanceRows(): bool =
       of 1: setTextScale(textScale() + 10); result = true
       else: discard
     else:
-      case settingButtons("Size of everything", ["Smaller", "Normal", "Larger"],
-                          $uiScale() & "%")
+      case settingButtons("Size of everything", ["Smaller", "Normal", "Larger"], scaleNow)
       of 1: setUiScale(scaleStep(-1)); result = true
       of 2: setUiScale(100); result = true
       of 3: setUiScale(scaleStep(1)); result = true
@@ -2952,14 +3066,20 @@ proc appearanceRows(): bool =
   framedGroup(if framed: "Text" else: "", ""):
     # (the system's own -- the default --, the kit's own in their menu order, then another:
     # one installed on the system, or one from a file)
-    var fonts = @[ufSystem]
-    var fontNames = @[if systemFontName().len > 0: tr("System") & " (" & systemFontName() & ")"
-                      else: tr("System")]
-    for u in builtinUiFonts:
-      fonts.add u
-      fontNames.add $u
-    fonts.add ufFile
-    fontNames.add(if uiFontPath.len > 0: fontLabelOf(uiFontPath) else: "Another Font...")
+    var fonts {.global.}: seq[UiFont]
+    var fontNames {.global.}: seq[string]
+    var fontsFor {.global.}: Hash
+    let fk = !$(hash(systemFontName()) !& hash(uiFontPath))
+    if fk != fontsFor or fonts.len == 0 or translating():
+      fontsFor = fk
+      fonts = @[ufSystem]
+      fontNames = @[if systemFontName().len > 0: tr("System") & " (" & systemFontName() & ")"
+                    else: tr("System")]
+      for u in builtinUiFonts:
+        fonts.add u
+        fontNames.add $u
+      fonts.add ufFile
+      fontNames.add(if uiFontPath.len > 0: fontLabelOf(uiFontPath) else: "Another Font...")
     var f = max(0, fonts.find(uiFont()))
     if settingCombo("Font", fontNames, f):
       if fonts[f] == ufFile and uiFontPath.len == 0:
@@ -3282,7 +3402,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
   let lst = style(size = smallText(0.78), bold = gloss)
   for i, (glyph, label) in actions:
     let cell = rect(x0 + slot * i, inner.y, slot, h)
-    let aid = idOf("actionbar:" & $i & ":" & label)
+    let aid = makeId(fnv(label, fnv(":", fnv(i, static(fnv("actionbar:"))))))   # (idOf of them glued, not glued: 0.99.16)
     var hit = interact(aid, cell)
     spaceKey(aid, hit)
     if hit.focused:
@@ -3359,7 +3479,7 @@ proc roundButton*(kind: RoundKind; label = ""; enabled = true): bool =
   let d = if fingers(): dp(23) else: max(dp(18), FontH + dp(2))
   let r = place(d + dp(4), d + dp(4))
   let name = if label.len > 0: label else: ["Add", "Remove", "More", "About"][ord(kind)]
-  let id = idOf("roundbutton:" & $ord(kind) & ":" & name)
+  let id = makeId(fnv(name, fnv(":", fnv(ord(kind), static(fnv("roundbutton:"))))))
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -3426,7 +3546,7 @@ proc indexBar*(letters: openArray[string]; h = 0): int =
   for l in letters: w = max(w, textWidth(l, st) + dp(6))
   let pad = dp(6)
   let r = place(w, if h > 0: h else: letters.len * (lh + dp(4)) + 2 * pad)
-  let id = idOf("indexbar:" & $letters.len & ":" & letters[0] & letters[^1])
+  let id = makeId(fnv(letters[^1], fnv(letters[0], fnv(":", fnv(letters.len, static(fnv("indexbar:")))))))
   let hit = interact(id, r, focusable = false)
   let held = ui.active == id and ui.mouseDown
   let gloss = glossLook()
@@ -3643,7 +3763,7 @@ proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap 
   let lst = style(bold = gloss, size = if fingers(): 0.73 else: 0.85)
   let w = d + dp(20)
   let r = place(w, d + dp(6) + lineHeight(lst) + dp(4))
-  let id = idOf("appicon:" & label & ":" & glyph)
+  let id = makeId(fnv(glyph, fnv(":", fnv(label, static(fnv("appicon:"))))))   # (idOf of them glued, not glued: 0.99.16)
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -3862,7 +3982,7 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
   ## a groove with a 3.1 button in it.
   let h = if fingers(): dp(56) else: max(dp(36), FontH + dp(16))
   let r = place(0, h, fill = true)
-  let id = idOf("slideconfirm:" & (if key.len > 0: key else: label))
+  let id = makeId(if key.len > 0: fnv(key, static(fnv("slideconfirm:"))) else: fnv(label, static(fnv("slideconfirm:"))))
   var hit = interact(id, r, enabled = enabled)
   var st = slides.getOrDefault(id, SlideState(grab: -1))
   let gloss = glossLook()
@@ -3970,7 +4090,7 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
   ## flat capsule-cornered slab; Classic: a 3.1 push button, bold.
   let h = if fingers(): dp(52) else: max(dp(40), FontH + dp(18))
   let r = place(0, h, fill = true)
-  let id = idOf("bigbutton:" & (if key.len > 0: key else: label))
+  let id = makeId(if key.len > 0: fnv(key, static(fnv("bigbutton:"))) else: fnv(label, static(fnv("bigbutton:"))))
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -4317,9 +4437,7 @@ proc editRowFace(r: Rect; title, detail, subtitle, glyph: string; tint: Color; p
       drawLabel(dr.x + (dr.w - lw) div 2, dr.y + (dr.h - FontH) div 2, tr("Delete"),
                 if glassLook(): white else: red, st)
   elif detail.len > 0:
-    let dt = ellipsize(detail, max(dp(30), (endX - x) div 2))
-    let dw = textWidth(dt)
-    text(endX - dw, r.y + (r.h - FontH) div 2, dt, link)
+    let dw = textAtEnd(endX, r.y + (r.h - FontH) div 2, detail, max(dp(30), (endX - x) div 2), link)
     endX -= dw + dp(10)
   let bold = glossLook()
   if subtitle.len > 0:

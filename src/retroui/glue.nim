@@ -70,7 +70,9 @@ proc drain(): bool =
   withLock postLock:
     got = move posted
   when defined(android) or defined(wasm):
-    let s = systemCall("glue.take", "")
+    # (0.99.16: Java asked only when it said it posted -- not every frame and every wait)
+    var asked {.global.}: JavaAsked
+    let s = if askJava(asked): systemCall("glue.take", "") else: ""
     if s.len > 0 and s != "\0":
       for e in s.split('\1'):
         let p = e.split('\2', 2)

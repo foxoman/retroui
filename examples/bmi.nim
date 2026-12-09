@@ -108,6 +108,20 @@ proc resultText*(): string =
      else: "in the obese range for adults.")
   if dirty: result.add " The numbers changed: press Calculate BMI again."
 
+var said: tuple[bmi: float; dirty: bool; at: int; text, pill: string] = (NaN, false, -2, "", "")
+  ## (the sentence and the class's pill as shown: made again only when the result changes -- a
+  ## frame at rest makes no string)
+
+proc saying() =
+  let at = bandOf(Classes, bmi)
+  if said.at == -2 or said.bmi != bmi and not (said.bmi.isNaN and bmi.isNaN) or said.dirty != dirty or
+     said.at != at:
+    said.bmi = bmi
+    said.dirty = dirty
+    said.at = at
+    said.text = resultText()
+    said.pill = if at >= 0: Status[at] & ": " & Classes[at].range else: ""
+
 proc copyResult() =
   if not bmi.isNaN:
     putClipboardText("BMI " & fmt1(bmi) & " (" & Status[bandOf(Classes, bmi)] & ")")
@@ -190,13 +204,14 @@ proc classification() =
   row:
     materialLabel("BMI classification (adults)")
     spring()
-    let at = bandOf(Classes, bmi)
+    saying()
+    let at = said.at
     if at < 0: pill("No result yet", materialMuted())
-    else: pill(Status[at] & ": " & Classes[at].range, classColor(), if at == 1: nfCheck else: "")
+    else: pill(said.pill, classColor(), if at == 1: nfCheck else: "")
   space(dp(8))
   rangeBar(Classes, bmi, GaugeLo)
   space(dp(10))
-  paragraph(resultText())
+  paragraph(said.text)
   space(dp(4))
   paragraph(if units == 0: "BMI = weight (kg) ÷ height (m)²"
             else: "BMI = 703 × weight (lb) ÷ height (in)²", color = materialMuted())

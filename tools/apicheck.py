@@ -54,10 +54,16 @@ def exported():
         f.write("import retroui\nimport retroui/[%s]\n" % ", ".join(mods))
     out = tempfile.mkdtemp(prefix="apicheck-")
     try:
-        subprocess.run(["nim", "jsondoc", "--hints:off", "--warnings:off", "-d:ssl", "--project",
-                        "--outdir:" + out, prog], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run(["nim", "jsondoc", "--hints:off", "--warnings:off", "-d:ssl", "--project",
+                            "--outdir:" + out, prog], cwd=ROOT, capture_output=True, text=True)
     finally:
         os.remove(prog)
+    if r.returncode != 0:
+        # (0.99.16: a module the doc build cannot read is said, not passed over -- its exports
+        # were missing from the list without a word)
+        errs = [l for l in (r.stdout + r.stderr).splitlines() if "Error:" in l]
+        sys.exit("apicheck: the kit's modules did not build for their docs:\n  " +
+                 "\n  ".join(errs[:20] or (r.stdout + r.stderr).splitlines()[-20:]))
     result = collections.defaultdict(set)
     for p in glob.glob(os.path.join(out, "**", "*.json"), recursive=True):
         m = os.path.relpath(p, out)[:-5].replace(os.sep, "/")

@@ -854,7 +854,7 @@ proc paletteTabs*(labels: openArray[string]; sel: var int; menu = true): tuple[c
     let tr = rect(x, r.y + (if i == sel: 0 else: dp(2)), tw, h - (if i == sel: 0 else: dp(2)))
     # (one id for the tab, its press by a screen reader and its node: a
     # label's second `idOf` in a frame is another id)
-    let tid = idOf("paltab:" & l0 & $i)
+    let tid = makeId(fnv(i, fnv(l0, static(fnv("paltab:")))))   # (idOf of them glued, not glued: 0.99.16)
     let hit = interact(tid, tr, focusable = false)
     if tw < natural[i] and hit.hover: ui.tip = l0
     let ink = paletteTabFace(tr, i == sel, hit.showsHover)
@@ -870,7 +870,7 @@ proc paletteTabs*(labels: openArray[string]; sel: var int; menu = true): tuple[c
   if accessOn: accessEnd()
   if menu:
     let mr = rect(r.x + r.w - h, r.y + dp(1), h - dp(1), h - dp(3))
-    let mid = idOf("palmenu:" & (if labels.len > 0: labels[0] else: ""))
+    let mid = makeId(if labels.len > 0: fnv(labels[0], static(fnv("palmenu:"))) else: fnv("", static(fnv("palmenu:"))))
     let mh = interact(mid, mr, focusable = false)
     arrow(mr.x + mr.w div 2, mr.y + mr.h div 2, dRight, th.text, dp(4))
     if accessOn:

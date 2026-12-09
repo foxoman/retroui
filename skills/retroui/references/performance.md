@@ -1,9 +1,43 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.16
+
+The speed log: `speedLogNote("Server: eu-2")` before it records puts the line at its top; while it
+records, under NOTES with the second ("opened the keypad"). `speedLogGesture = true`: two fingers
+held still two seconds anywhere, or Ctrl+Alt+Shift+L, open its control over any page -- no debug
+page needed. Its refresh rate is the report's; each system call's count a second (five a second
+or more is a finding: each is a call into Java). Your own frame report, on before it, is left on.
+A late frame's spans name its three slowest containers ("in the page: group Posters 40.1") and a
+memo's making ("memo: home 25.1"). Frames at rest: built with `-d:nimAllocStats`,
+`RETRO_SCRIPT="wait:2;frames:120;quit"` prints "frames:120 made N allocations" (the kit's own five
+examples: none, `tools/restallocs.sh`); keep what you draw from your state as a string beside the
+state, made again when it changes.
+
+A whole app's pages at rest with none (examples/tasks, every page, `tests/test_noalloc.nim`):
+
+```nim
+var keyText: string                      # (a row's key, written in the same string each frame)
+proc keyed(a: string; n: int): lent string =
+  keyText.setLen(0); keyText.add a; keyText.addInt n; keyText
+proc page(): lent string = stacks[tab][^1]     # read where it is: `string` would copy it
+var shown: seq[int]                      # (the rows of a list, filled into the same seq)
+inListInto(shown, list)                  # not `let idx = inList(list)`: a new seq a frame
+for i in shown:
+  template t: Task = store.tasks[i]      # not `let t = store.tasks[i]`: its strings copied
+  discard checkRow(t.title, done, detail = dayText(t), key = keyed("t", t.id))
+```
+
+`sort` makes room for its merge: sort a list of rows in place (an insertion sort for a page's
+handful). `for i, x in seq` copies `x`; a closure in a proc makes its room at the proc's start
+whatever branch runs -- put it in a proc of its own. Android: each call into Java makes Java
+garbage -- the kit's polls (`notificationActions`, `sharedIn`, `takeLink`, `storeEvent`, `onGlue`)
+ask Java only when it said something came now, so asking them every frame is cheap; the speed log
+names every system call by name with its count a second.
 
 ## New in 0.99.15
 
@@ -194,6 +228,7 @@ first frame made 88 glyphs and sent 138 masks in it, 13 ms).
 | Judging speed in a debug build | ten times slower | `-d:release` |
 | `drawImage` of a whole canvas picture every frame | a copy a frame | `ctx.layer(...)`: drawn once, copied after |
 | Sending a speed log without a drag in it | no gaps measured: a still finger asks for no frame | drag the lists and the dials while it records |
+| `label("Pressed " & $n & " times")` every frame | a string or two made each frame at rest | keep `(n, text)` and make the text when `n` changes |
 
 ## In five lines
 

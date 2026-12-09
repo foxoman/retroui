@@ -5,9 +5,9 @@
 ## floating action button, sparklines, progress rings, empty and busy
 ## states, and label / value lists.
 
-import std/[strutils, math, tables]
+import std/[strutils, math, tables, hashes]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import core, widgets, business, platform, nerdicons, pixelicons
+import core, widgets, business, platform, nerdicons, pixelicons, lru
 import uirelays/input
 
 template th: untyped = ui.theme
@@ -1023,7 +1023,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
     let xw = if not closable: 0 elif fingers(): textWidth(nfTimes) + dp(14) else: textWidth(nfTimes) + dp(6)
     let r = place(tw + dp(20) + xw, h)
     area = if area.w == 0: r else: union(area, r)
-    let id = idOf("chip:" & s & $i)
+    let id = makeId(fnv(i, fnv(s, static(fnv("chip:")))))   # (idOf of them glued, not glued: 0.99.16)
     let hit = interact(id, r, focusable = false, enabled = enabled)
     if hit.down and ui.pressed:
       ui.focus = gid
@@ -1568,7 +1568,7 @@ proc colorDialogBody() =
           fill(inset(cr, 2), k)
           box(inset(cr, 2), th.frame)
           if k == cdlg.c: box(cr, th.text)
-          if interact(idOf("cdbasic" & $i), cr, focusable = false).clicked: setDialogColor(k)
+          if interact(makeId(fnv(i, static(fnv("cdbasic")))), cr, focusable = false).clicked: setDialogColor(k)
         space(dp(6))
         label "&Custom colors:"
         let cr0 = place(8 * cell + 2, 2 * cell + 2)
@@ -1578,7 +1578,7 @@ proc colorDialogBody() =
           fill(inset(cr, 2), k)
           box(inset(cr, 2), th.frame)
           if i == cdlg.custom: dots(inset(cr, 1), th.text)
-          if interact(idOf("cdcustom" & $i), cr, focusable = false).clicked:
+          if interact(makeId(fnv(i, static(fnv("cdcustom")))), cr, focusable = false).clicked:
             cdlg.custom = i
             setDialogColor(k)
       col:
@@ -1920,7 +1920,7 @@ proc lineView*(count: int; line: proc (i: int): string; sel: var int;
 
 # ---- empty and busy states, facts -------------------------------------------------------------
 
-var emptyKept: tuple[msg, detail, lang: string; w: int; lines, more: seq[string]]
+var emptyMemo = initLru[(Hash, int), tuple[msg, detail, lang: string; lines, more: seq[string]]](16)
 
 proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   ## A framed area with a large glyph and a message ("This folder is
@@ -1930,13 +1930,16 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   fieldFrame(r)
   let st = style(size = 3.0)
   let gh = lineHeight(st)
-  # (0.99.15: its lines kept while its words and width stay -- four new strings a frame before)
-  if emptyKept.msg != msg or emptyKept.detail != detail or emptyKept.w != r.w or
-     emptyKept.lang != uiLanguageCode():
-    emptyKept = (msg, detail, uiLanguageCode(), r.w, wrapLines(tr(msg), r.w - dp(16)),
-                 if detail.len > 0: wrapLines(tr(detail), r.w - dp(16)) else: @[])
-  template lines: untyped = emptyKept.lines
-  template more: untyped = emptyKept.more
+  # (0.99.15: its lines kept while its words and width stay -- four new strings a frame before;
+  # 0.99.16: those of several -- a tablet's two columns each with one took each other's)
+  let key = (hash(msg) !& hash(detail), r.w)
+  var e = emptyMemo.lookup(key)
+  if e == nil or e.msg != msg or e.detail != detail or e.lang != uiLanguageCode():
+    e = emptyMemo.slot(key)
+    e[] = (msg, detail, uiLanguageCode(), wrapLines(tr(msg), r.w - dp(16)),
+           if detail.len > 0: wrapLines(tr(detail), r.w - dp(16)) else: @[])
+  template lines: untyped = e.lines
+  template more: untyped = e.more
   let showGlyph = glyph.len > 0 and r.h > gh + FontH * (lines.len + more.len + 1)
   var y = r.y + (r.h - (if showGlyph: gh else: 0) - FontH * (lines.len + more.len)) div 2
   if showGlyph:
@@ -1959,25 +1962,59 @@ proc busyState*(msg: string; h = -1) =
   let line = ellipsize(tr(msg), r.w - dp(16))
   text(r.x + (r.w - textWidth(line)) div 2, r.y + r.h div 2 + d div 2 + dp(6), line, secondaryText())
 
+type FactsLaid = object
+  ## (facts as `drawFacts` lays them out)
+  facts: seq[(string, string)]
+  w, lw: int
+  lang: string
+  labels: seq[string]             # (translated, with their ':')
+  under: seq[bool]                # (the value under its label: too long for the column)
+  values: seq[seq[string]]        # (each value's lines)
+
+var factsMemo = initLru[Hash, FactsLaid](16)
+  ## (0.99.16: the facts laid out lately -- a details pane drawn every frame allocates nothing)
+
 proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
                 bottom = high(int)): int =
   ## "Size:  4.5 KB" lines (labels gray, values wrapped) drawn from `x`, `y`,
   ## `w` wide, stopping above `bottom`; returns the y under them. The
   ## labels are translated (`setUiLanguage`), the values are not.
-  var lw = 0
-  for (k, _) in facts: lw = max(lw, textWidth(tr(k) & ":"))
-  lw = min(lw, w div 2)
+  let ts = textStyleNow()             # (the text's style now: part of the key)
+  var h = hash(w) !& hash(ts.size) !& hash(ts.bold) !& hash(ts.mono) !& hash(FontH)
+  for (k, v) in facts: h = h !& hash(k) !& hash(v)
+  let key = !$h
+  var e = factsMemo.lookup(key)
+  proc same(a: seq[(string, string)]; b: openArray[(string, string)]): bool =
+    if a.len != b.len: return false
+    for i in 0 ..< a.len:
+      if a[i][0] != b[i][0] or a[i][1] != b[i][1]: return false
+    true
+  if e == nil or e.w != w or not same(e.facts, facts) or e.lang != uiLanguageCode():
+    e = factsMemo.slot(key)
+    e.facts = @facts
+    e.w = w
+    e.lang = uiLanguageCode()
+    e.labels.setLen(0)
+    e.under.setLen(0)
+    e.values.setLen(0)
+    var lw = 0
+    for (k, _) in facts:
+      e.labels.add tr(k) & ":"
+      lw = max(lw, textWidth(e.labels[^1]))
+    e.lw = min(lw, w div 2)
+    for i, (_, v) in facts:
+      # a label too long for the label column (a narrow card): the value goes under it
+      e.under.add textWidth(e.labels[i]) > e.lw
+      e.values.add wrapLines(v, max(dp(40), w - e.lw - dp(8)))
   var y = y
-  for (k, v) in facts:
+  for i in 0 ..< e.labels.len:
     if y + FontH > bottom: break
-    text(x, y, tr(k) & ":", secondaryText())
+    text(x, y, e.labels[i], secondaryText())
     var vy = y
-    # a label too long for the label column (a narrow card): the value
-    # goes under it
-    if textWidth(tr(k) & ":") > lw: vy += FontH
-    for line in wrapLines(v, max(dp(40), w - lw - dp(8))):
+    if e.under[i]: vy += FontH
+    for line in e.values[i]:
       if vy + FontH > bottom: break
-      text(x + lw + dp(8), vy, line, th.fieldText)
+      text(x + e.lw + dp(8), vy, line, th.fieldText)
       vy += FontH
     y = max(y + FontH, vy) + dp(2)
   y
@@ -2059,7 +2096,7 @@ proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
   ui.lastId = 0
   ui.lastRect = r
   let slot = r.w div steps.len
-  let gid = idOf("stepper:" & steps[0] & $steps.len)
+  let gid = makeId(fnv(steps.len, fnv(steps[0], static(fnv("stepper:")))))   # (idOf of them glued, not glued: 0.99.16)
   let focused = enabled and current > 0 and tabStop(gid, r)
   if accessOn: accessBegin(arList, "", r, gid, accessOff(enabled), takesLabel = true)
   if focused and canInput() and not ui.keyUsed:
@@ -2077,7 +2114,7 @@ proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
                 float(nx - d div 2 - dp(4)), float(r.y + d div 2), float(dp(2)),
                 if i < current: th.select else: th.shadow)
     let cr = rect(cx - d div 2, r.y, d, d)
-    let id = idOf("step:" & $i & s)
+    let id = makeId(fnv(s, fnv(i, static(fnv("step:")))))   # (idOf of them glued, not glued: 0.99.16)
     let hit = interact(id, cr, focusable = false, enabled = enabled and i < current)
     if hit.clicked:
       result = i
@@ -2352,7 +2389,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
   if small and order.len == 0: order.add 0
   let slot = inner.w div max(1, order.len)
   let gst = style(size = if gloss and fingers(): 1.6 elif floating: 1.25 else: 1.35)
-  let gid = makeId(fnv(items[0][1], fnv(items.len, static(fnv("bottomnav:")))))   # (idOf("bottomnav:" & $items.len & items[0][1]))
+  let gid = makeId(fnv(items[0][1], fnv(items.len, static(fnv("bottomnav:")))))   # (makeId(fnv(items[0][1], fnv(items.len, static(fnv("bottomnav:"))))))
   let focused = tabStop(gid, inner)
   if accessOn: accessBegin(arTabList, "", inner, gid)
   if focused and canInput() and not ui.keyUsed:

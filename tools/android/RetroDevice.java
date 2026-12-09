@@ -35,6 +35,7 @@ public class RetroDevice {
     // (a file opened is sharedIn's: content: and file: are not links)
     if (d.startsWith("content:") || d.startsWith("file:")) return;
     synchronized (links) { links.add(d); }
+    RetroActivity.posted();
   }
 
   public static String takeLink() {
@@ -304,7 +305,10 @@ public class RetroDevice {
     return Class.forName("com.android.billingclient.api." + n);
   }
 
-  static void event(String s) { synchronized (billingEvents) { billingEvents.add(s); } }
+  static void event(String s) {
+    synchronized (billingEvents) { billingEvents.add(s); }
+    RetroActivity.posted();             // (0.99.16: the native side asks for it now, not every frame)
+  }
 
   static String purchaseLine(Object p) throws Exception {
     // "p" token \t state \t products (comma) \t order id

@@ -337,6 +337,13 @@ outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its
 a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
 much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
 
+Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
+something under it or within `radius` of it moves -- an animation under a sheet of glass,
+a clock's hand beneath a frosted face -- the GPU copies what is under it, makes it smaller
+and blurs it (a few hundred microseconds on a phone for a card; a whole screen's several
+milliseconds), the CPU more. What moves goes over the glass, not under it; or the glass is
+a color's alpha (`roundRect` with a see-through color) while it moves.
+
 ```nim
 template masked*(r: Rect; corner: float; body: untyped)
 ```
@@ -344,13 +351,15 @@ template masked*(r: Rect; corner: float; body: untyped)
 What `body` draws kept inside `r` with its corners rounded `corner` (`beginMask`).
 
 ```nim
-proc beginMask*(r: Rect; corner: float)
+proc beginMask*(r: Rect; corner: float; squircle = false)
 ```
 
 What is drawn from here to `endMask` kept inside `r` with its corners rounded `corner`
 logical pixels: clipped to `r`, and in its corners what was there before put back, the
 edge smooth -- a picture in a circle (`corner` half its side), a card's content in its
-rounded corners. Masks may be inside one another.
+rounded corners. Masks may be inside one another. `squircle` (0.99.10): the corners a
+squircle's continuous curve, `corner` as far along the sides as it reaches -- the glass
+material's are `glassCorner`'s.
 
 ```nim
 proc endMask*()
@@ -513,6 +522,13 @@ outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its
 a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
 much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
 
+Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
+something under it or within `radius` of it moves -- an animation under a sheet of glass,
+a clock's hand beneath a frosted face -- the GPU copies what is under it, makes it smaller
+and blurs it (a few hundred microseconds on a phone for a card; a whole screen's several
+milliseconds), the CPU more. What moves goes over the glass, not under it; or the glass is
+a color's alpha (`roundRect` with a see-through color) while it moves.
+
 ## The glass material: glassMaterial
 
 A pane of the glass material: a dark frosted card that is mostly itself -- one flat body, a band of light along it from its lower left to its upper right, the accent glowing up from under its foot, a fine grain that stays put, a hairline rim lit at its upper left and lower right, the corners a squircle's. `show` says how much of what is behind it shows through: `gsClear` (a quarter to a third, hardly blurred), `gsFrosted` (about half, blurred), `gsSolid` (none; also with `glassSolid`, and where nothing can be blurred), `gsTint` (as clear, over a picture the app blurred itself: nothing blurred again, 0.99.10). A picture in its shape: `let (c, sq) = glassCorner(r)`, then `drawBitmap(r, b, c, sq)` or `beginMask(r, c, sq)`. On a light page it is milky, so dark words read on it over a dark picture too, with a soft shadow under it. Its numbers are `glassRecipeDark` and `glassRecipeLight` (`GlassRecipe`: body, band, glow, grain, rim, radius, how much shows, blur, shadow), `glassRecipe()` the one in use; the Glass look's cards, groups, sheets, menus and bars are made of it with the glass effect. What goes on it -- words, pictures, controls -- is drawn after it, solid.
@@ -552,7 +568,8 @@ for i in 0 ..< 22:
 **API**
 
 ```nim
-proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1)
+proc glassMaterial*(r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1;
+                    shows = -1.0)
 ```
 
 A pane of the glass material in `r`: a card, a panel, a sheet, a bar, a control's face --
@@ -571,6 +588,11 @@ drawn. In a window clear where the app draws nothing (`setTransparentWindow`, a 
 window) with nothing of the app's own under the pane, `gsClear` and `gsFrosted` are its body
 that see-through (`clearShows`, `frostedShows`) over the other apps: they show through it
 tinted, not blurred -- the kit can't read their pixels; `gsSolid` is the body whole (0.87).
+`gsTint` (0.99.10): what the app drew under it -- a wallpaper it blurred itself -- seen
+through it as it is, as clear; nothing blurred again. `shows` (0.99.15, 0 .. 1): how much of
+what is behind shows through this pane, in place of the recipe's (`clearShows`,
+`frostedShows`) -- Clear and Clearer as two strengths of one `gsTint` pane; below 0 the
+recipe's.
 
 ```nim
 proc glassRecipe*(): GlassRecipe

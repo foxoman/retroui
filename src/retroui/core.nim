@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.15"
+const RetroVersion* = "0.99.16"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1403,14 +1403,20 @@ proc nodeAdd(kind: NodeKind; id: Id; r: Rect; input = false; whole = false): int
   ui.treeHashNow = ui.treeHashNow !& int(cast[int32](id)) !& ord(kind) !& int(parent) !& r.x !& r.y !& r.w !& r.h !&
                    cl.x !& cl.y !& cl.w !& cl.h
 
+var treeLabels: seq[string]      # (0.99.16: names' room for the frame tree's containers)
+
 proc nodeBegin*(kind: NodeKind; id: Id; r: Rect; label = "") =
   ## (0.99.3) A container's node in the frame tree, open until `nodeEnd`: the controls and
   ## containers made until then are in it. The kit's containers make theirs (`beginPanel`, rows,
   ## groups, `barOver`, `bottomSheet`, dialogs); a container of the app's own -- a card of a few
   ## controls -- may too: the arrow keys move inside it before they leave it.
   let i = nodeAdd(kind, id, r)
-  if frameTimesOn:
-    ui.treeNow[i].label = label
+  if frameTimesOn or profOn:        # (0.99.16: the profiler's report names the slowest)
+    if label.len > 0:
+      var l = if treeLabels.len > 0: treeLabels.pop() else: ""
+      l.setLen(0)
+      l.add label
+      ui.treeNow[i].label = move l
     ui.treeAt.add getMonoTime()
   ui.treeOpen.add i
 
@@ -1420,7 +1426,7 @@ proc nodeEnd*(h = -1) =
   if ui.treeOpen.len == 0: return
   let i = ui.treeOpen.pop()
   if h >= 0: ui.treeNow[i].r.h = h
-  if frameTimesOn and ui.treeAt.len > 0:
+  if (frameTimesOn or profOn) and ui.treeAt.len > 0:
     ui.treeNow[i].ms = float32((getMonoTime() - ui.treeAt.pop()).inMicroseconds) / 1000
 
 proc nodeScroll*(y: int) =
@@ -1435,19 +1441,22 @@ proc frameTreeSame*(): bool = ui.treeSame
   ## (0.99.3) The last frame's tree was the one before's: the same containers and controls, in
   ## the same places (what was drawn in them may differ).
 
-proc slowestNodes*(n: int): seq[tuple[name: string; ms: float]] =
-  ## (0.99.3) The `n` containers of the last frame whose own code took longest -- their time less
-  ## their containers' in them --, the slowest first: measured while `frameTimesOn`.
-  var own = newSeq[float32](ui.tree.len)
-  for i, t in ui.tree:
+proc slowestOf(tree: seq[FrameNode]; n: int): seq[tuple[name: string; ms: float]] =
+  var own = newSeq[float32](tree.len)
+  for i, t in tree:
     if t.kind == nkControl: continue
     own[i] += t.ms
     if t.parent >= 0: own[t.parent] -= t.ms
-  for i, t in ui.tree:
+  for i, t in tree:
     if t.kind != nkControl and own[i] > 0:
       result.add ((if t.label.len > 0: $t.kind & " " & t.label else: $t.kind), float(own[i]))
   result.sort(proc (a, b: tuple[name: string; ms: float]): int = cmp(b.ms, a.ms))
   if result.len > n: result.setLen(n)
+
+proc slowestNodes*(n: int): seq[tuple[name: string; ms: float]] =
+  ## (0.99.3) The `n` containers of the last frame whose own code took longest -- their time less
+  ## their containers' in them --, the slowest first: measured while `frameTimesOn`.
+  slowestOf(ui.tree, n)
 
 var
   pressWarnings* = not defined(release)
@@ -2777,6 +2786,8 @@ var
   accessLast*: seq[AccessNode]
     ## The last frame's whole tree, while `accessKeep`.
   accessHidden: seq[uint32]        # this frame's nodes scrolled out of their pane's view
+  accessSpare: seq[AccessNode]     # (0.99.16: the last frame's nodes, their strings' room taken again)
+  accessStops: HashSet[Id]         # (the controls Tab stops at: `accessFrameEnd`'s, kept)
   accessHiddenLast*: seq[uint32]
     ## The ids of `accessLast`'s nodes scrolled out of view (outside the pane that holds
     ## them): a click there would land on something else. The driver scrolls to them first.
@@ -2848,11 +2859,9 @@ proc agentMarkNode(id: uint32; role: AccessRole) =
   if role != arLabel: agentNext = AgentMark()
   if m.confirm.len > 0 or m.secret or m.hidden: agentMarks[id] = m
 
-proc plainName*(s: string): string =
-  ## A label as it is read: no '&' of a mnemonic, no tab, one line, no
-  ## icon (the kit's icons are private-use letters, which a screen reader
-  ## cannot say: "Notify", not "🔔 Notify").
-  result = ""         # (a value at once: see tools/writecheck.py)
+proc plainNameInto(result: var string; s: string) =
+  ## (`plainName` added to `result`, emptied first: a node's name made in its own room, 0.99.16)
+  result.setLen(0)
   var i = 0
   while i < s.len:
     let c = s[i]
@@ -2872,12 +2881,25 @@ proc plainName*(s: string): string =
       if r in 0xE000 .. 0xF8FF or r >= 0xF0000:
         i += n
         continue
-      result.add s[i ..< i + n]
+      for k in i ..< min(s.len, i + n): result.add s[k]
       i += n
       continue
     else: result.add c
     inc i
-  result = result.strip()
+  # (as `strip`: the blanks at its ends gone, in place)
+  var e = result.len
+  while e > 0 and result[e - 1] in Whitespace: dec e
+  result.setLen(e)
+  var b = 0
+  while b < result.len and result[b] in Whitespace: inc b
+  if b > 0: result.delete(0 .. b - 1)
+
+proc plainName*(s: string): string =
+  ## A label as it is read: no '&' of a mnemonic, no tab, one line, no
+  ## icon (the kit's icons are private-use letters, which a screen reader
+  ## cannot say: "Notify", not "🔔 Notify").
+  result = ""         # (a value at once: see tools/writecheck.py)
+  plainNameInto(result, s)
 
 proc accessible*(): bool {.inline.} = accessOn
   ## A screen reader reads this frame (widgets of your own add themselves
@@ -2898,9 +2920,11 @@ proc accessLabelFor*(text: string) =
   ## A label was drawn: the next control without a name of its own is named
   ## by it (a text box after "Name:").
   if accessOn:
-    let t = plainName(text)
-    if t.strip.len == 0: return        # (an icon alone, a space: no name)
-    accessLabelText = t
+    var t {.global.}: string            # (0.99.16: made in its own room)
+    plainNameInto(t, text)
+    if t.len == 0: return               # (an icon alone, a space: no name -- stripped already)
+    accessLabelText.setLen(0)
+    accessLabelText.add t
     accessLabelUsed = false
 
 proc deviceRect(r: Rect): Rect =
@@ -2915,6 +2939,19 @@ var glyphName*: proc (glyph: string): string {.nimcall.}
 
 var unnamedSeen: seq[uint32]       # (the buttons with no name already told of, in a debug build)
 
+proc freshNode(): AccessNode =
+  ## (an empty node, with the room of a last frame's node's strings when there is one)
+  if accessSpare.len > 0:
+    var o = accessSpare.pop()
+    result.name = move o.name
+    result.value = move o.value
+    result.help = move o.help
+    result.key = move o.key
+    result.name.setLen(0)
+    result.value.setLen(0)
+    result.help.setLen(0)
+    result.key.setLen(0)
+
 proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessState] = {};
                  id: Id = ui.lastId; r: Rect = ui.lastRect; help = ""): int {.discardable.} =
   ## Adds a node to this frame's tree under the container open now (the
@@ -2922,19 +2959,25 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
   ## reader listens. `id`, `r`: the widget's (the last one `interact` saw).
   ## A control without a `name` takes the label drawn just before it.
   if not accessOn: return -1
-  var n = AccessNode(id: uint32(id), role: role, value: value, states: states, help: help)
+  # (0.99.16: a node of the last frame's taken again, its strings' room with it -- a tree made
+  # every frame while a screen reader listens allocates nothing for its names)
+  var n = freshNode()
+  n.id = uint32(id)
+  n.role = role
+  n.states = states
+  n.value.add value
+  n.help.add help
   if '&' in name:
     let c = mnemonicOf(name)                     # (the letter underlined)
     if c in {'a'..'z', '0'..'9'}: n.letter = c
   n.parent = if accessOpen.len > 0: accessOpen[^1] else: 0'i32
-  n.name = if accessNameNext.len > 0: accessNameNext
-           elif name.len > 0: plainName(name)
-           elif role notin {arLabel, arGroup, arPane, arWindow, arMenuBar, arToolBar,
-                            arStatusBar, arSeparator, arTabList, arMenu, arMenuItem, arTab,
-                            arDialog, arHeading, arImage, arToolTip} and not accessLabelUsed and
-                accessLabelText.len > 0: accessLabelText
-           elif role notin {arLabel, arGroup, arPane, arWindow}: accessNameElse
-           else: ""
+  if accessNameNext.len > 0: n.name.add accessNameNext
+  elif name.len > 0: plainNameInto(n.name, name)
+  elif role notin {arLabel, arGroup, arPane, arWindow, arMenuBar, arToolBar,
+                   arStatusBar, arSeparator, arTabList, arMenu, arMenuItem, arTab,
+                   arDialog, arHeading, arImage, arToolTip} and not accessLabelUsed and
+       accessLabelText.len > 0: n.name.add accessLabelText
+  elif role notin {arLabel, arGroup, arPane, arWindow}: n.name.add accessNameElse
   if n.name.len == 0 and name.len > 0 and glyphName != nil:
     # (a button that is an icon alone -- its label a glyph of the icon font: the icon's name)
     n.name = glyphName(name.strip)
@@ -2989,6 +3032,13 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
     return at
   accessTree.add n
   accessTree.high
+
+proc accessDropLast*() =
+  ## (0.99.16, the kit's) The last node of this frame's tree taken out -- a control that makes it
+  ## again as a part of its own (a spin box's text box) --, its strings' room kept for the next.
+  if accessTree.len > 1:
+    accessSpare.add move(accessTree[^1])
+    accessTree.setLen(accessTree.len - 1)
 
 template accessOff*(enabled: bool): set[AccessState] =
   ## A node's states: `{asDisabled}` when not `enabled`.
@@ -3142,6 +3192,10 @@ proc accessFrameStart() =
   accessRequests = later
   if later.len > 0: ui.redraw = true
   accessPressed = 0
+  # (the last frame's nodes kept aside, their strings' room taken again by this one's: 0.99.16)
+  for i in countdown(accessTree.high, 0):
+    if accessSpare.len >= 8192: break
+    accessSpare.add move(accessTree[i])
   accessTree.setLen(0)
   accessHidden.setLen(0)
   agentMarks.clear()
@@ -3154,7 +3208,11 @@ proc accessFrameStart() =
   accessLabelUsed = true
   accessNameNext.setLen(0)
   accessNameElse.setLen(0)
-  var root = AccessNode(id: 1, parent: -1, role: arWindow, name: ui.title)
+  var root = freshNode()
+  root.id = 1
+  root.parent = -1
+  root.role = arWindow
+  root.name.add ui.title
   root.w = ui.w * zoom
   root.h = ui.h * zoom
   accessTree.add root
@@ -3166,9 +3224,10 @@ proc accessFrameEnd() =
   # the controls Tab stops at take the focus (a tool button, a chip row of
   # buttons, an app's drawing named for readers do not)
   if ui.tabOrder.len > 0:
-    let stops = toHashSet(ui.tabOrder)
+    accessStops.clear()
+    for t in ui.tabOrder: accessStops.incl t
     for n in accessTree.mitems:
-      if Id(n.id) in stops: n.states.incl asFocusable
+      if Id(n.id) in accessStops: n.states.incl asFocusable
   var h = 0xcbf29ce484222325'u64
   template mix(v: uint64) = h = (h xor v) * 0x100000001B3'u64
   for n in accessTree:
@@ -4421,6 +4480,11 @@ proc glued(s: string): string =
     for k in uiMids:
       if k.len <= mid.len and k in mid: mid = mid.replace(k, uiStrings[k])
   lead & mid & tail
+
+proc translating*(): bool {.inline.} = uiPseudo or uiStrings.len > 0
+  ## (0.99.16) A language other than English is set (`setUiLanguage`): `tr` gives other words.
+  ## Without one a text drawn as it is -- `if translating(): text(x, y, tr(s)) else: text(x, y, s)`
+  ## -- is not copied each frame.
 
 proc tr*(s: sink string): string =
   ## `s` in the interface's language (as it is when it has no translation).
@@ -5896,6 +5960,16 @@ proc noteFrame(presented: bool) =
     # (0.99.15: what the cycle collector freed in it -- none in a frame at rest: no cycles made)
     if profOn: profCount("cyclic objects freed", GC_orcStats().freedCyclicObjects - cyclesAtFrame)
   if profOn:
+    # (0.99.16: a frame late by its own work: its slowest containers named in its spans -- "page"
+    # alone said nothing of which part of the page; containers timed while the profiler is on)
+    let hz = screenRefreshHz()
+    let turn = 1000 / float(if hz > 0: hz else: 60)     # (the report's own rate until known)
+    let work = float((getMonoTime() - statT0).inMicroseconds) / 1000 -
+               (if presented: screenWaitMs() + vblankWaited else: 0.0)
+    if work > turn:
+      for (name, ms) in slowestOf(ui.treeNow, 3):
+        if ms >= 1: profAddSpan("in the page: " & name, ms)
+  if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
     profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide
                 elif frameByClock: fdAnimating else: fdRest
@@ -5955,7 +6029,15 @@ var
     ## screen is let go of -- pictures' textures not shown, blurs, the glass material's pictures of
     ## other sizes, atlases grown past their start --, then the memory given back to the system
     ## (`onRest`). A widget at rest holds what it shows; 0: never.
+  restDeepMs* = 60_000
+    ## (0.99.16) What the very next frame needs before it can be shown -- the frame kept (a
+    ## texture the screen's size), a scroll's rows, the atlases, the blurs' spare textures, the
+    ## backend's own image -- is let go of only after this long with nothing new shown, not at
+    ## `restTrimMs`: a tap three seconds after the last one made them all again in its first
+    ## frame (a Maleoon's Vulkan: 10-18 ms in that frame, a tap's frames 16-25 ms apart, a page's
+    ## glyphs drawn again). At or under `restTrimMs`: with it, as before 0.99.16.
   restTrimmed = true
+  restDeep = true
   restHooks, restLastHooks: seq[proc () {.nimcall.}]
 
 proc onRest*(p: proc () {.nimcall.}; last = false) =
@@ -5964,15 +6046,18 @@ proc onRest*(p: proc () {.nimcall.}; last = false) =
   if last: restLastHooks.add p else: restHooks.add p
 
 proc trimAtRest() =
-  trimDrawingAtRest()
+  restDeep = restDeepMs <= restTrimMs
+  trimDrawingAtRest(restDeep)
   for p in restHooks: p()
   for p in restLastHooks: p()
 
 proc restDueMs(): int =
   ## (how long until the rest's trim, -1 none: the loop wakes for it once -- not a frame the app
   ## asked for, `ui.wakeAt` left as it is)
-  if restTrimmed or restTrimMs <= 0 or ui.lastPresent <= 0: -1
-  else: max(1, ui.lastPresent + restTrimMs + 20 - getTicks())
+  if restTrimMs <= 0 or ui.lastPresent <= 0: -1
+  elif not restTrimmed: max(1, ui.lastPresent + restTrimMs + 20 - getTicks())
+  elif not restDeep: max(1, ui.lastPresent + restDeepMs + 20 - getTicks())   # (0.99.16: the second stage)
+  else: -1
 
 proc soonest(a, b: int): int =
   ## (the sooner of two waits, -1 none)
@@ -6456,6 +6541,10 @@ proc frameSetup(main: bool) =
   swap(ui.targets, ui.targetsNow)
   ui.targetsNow.setLen(0)
   swap(ui.tree, ui.treeNow)
+  # (0.99.16: the containers' names of the frame before last kept aside, their room taken again by
+  # this frame's -- the profiler names them each frame, and a name copied is an allocation)
+  for n in ui.treeNow.mitems:
+    if n.label.len > 0 and treeLabels.len < 4096: treeLabels.add move(n.label)
   ui.treeNow.setLen(0)
   ui.treeOpen.setLen(0)
   ui.treeAt.setLen(0)
@@ -7495,7 +7584,8 @@ proc frameFinish(main: bool) =
   ui.prevEditsText = ui.editsText
   ui.prevBottom = ui.bottom
   if (ui.frameNo and 1023) == 0:
-    var gone: seq[Id]
+    var gone {.global.}: seq[Id]        # (0.99.16: kept -- one made each 1,024th frame)
+    gone.setLen(0)
     for id, st in ui.states.mpairs:     # (0.99.15: `mpairs` -- `pairs` copied each state)
       if ui.frameNo - st.seen > 1024: gone.add id
     for id in gone: ui.states.del id
@@ -7597,6 +7687,9 @@ proc endFrame*() =
   elif not restTrimmed and restTrimMs > 0 and ui.now - ui.lastPresent >= restTrimMs:
     restTrimmed = true
     trimAtRest()
+  elif restTrimmed and not restDeep and restTrimMs > 0 and ui.now - ui.lastPresent >= restDeepMs:
+    restDeep = true                              # (0.99.16: long at rest -- what the next frame needs too)
+    trimDrawingAtRest(true)
   ui.force = false
   noteFrame(true)
 
@@ -7615,19 +7708,38 @@ type
     focus: Id              # (the control in it that had the focus as it was drawn, 0 none)
     cues: bool             # (... its ring shown)
     frame: int
+    slots: seq[MemoSlot]   # (0.99.16: what it asked for that had not come -- a picture --)
   MemoOpen = object
     key: string
     inputs, look: Hash
     cell: Rect
     mark: RecordMark
-    keys0, targets0, nodes0: int
+    keys0, targets0, nodes0, slots0: int
     wake0: int
     redraw0: bool
+    t0: MonoTime           # (0.99.16: its code's start, while the profiler is on: a span "memo: KEY")
+  MemoSlot* = tuple[token: uint64; r: Rect; wait: bool]
+    ## (0.99.16) A thing a memo's code asked for that had not come as it ran (`memoNote`).
 
 var
   memos: Table[string, MemoEntry]
   memoStack: seq[MemoOpen]
   memoReplays, memoRuns: int
+  memoSlotsNow: seq[MemoSlot]
+  memoSlotHook*: proc (token: uint64; r: Rect; wait: bool): bool {.nimcall.}
+    ## (0.99.16) The module whose things a memo waits for (`retroui/picture`): called as the memo
+    ## is drawn again -- `wait`: true when what it waited for came (its code runs again); else its
+    ## place `r` drawn now, as it is now (a picture shimmering, then the picture).
+
+proc memoNote*(token: uint64; r: Rect; wait: bool): bool =
+  ## (0.99.16) Inside a memo's code: something not come yet, `token` (a picture), noted with the
+  ## memo -- true when there is a memo. `wait`: the code itself draws it (`pictureBitmap`): the
+  ## memo's code runs again once it comes. Else (`pictureAt`): its place `r` is drawn by
+  ## `memoSlotHook` each time the memo is drawn -- the picture comes into its place without the
+  ## memo's code running again (a page of a hundred rows made again for each poster that came).
+  if memoStack.len == 0: return false
+  memoSlotsNow.add (token, r, wait)
+  true
 
 proc memosReplayed*(): tuple[replayed, ran: int] = (memoReplays, memoRuns)
   ## How many `memo` blocks were drawn from what they kept, and how many ran their code, since
@@ -7658,7 +7770,16 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
       if e.focus != 0 and e.cues != ui.focusCues: break tryIt
       if ui.active != 0 and ui.active in e.ids: break tryIt
       if ui.popup != 0 and ui.popup in e.ids: break tryIt
+      if memoSlotHook != nil:
+        for s in e.slots:
+          if s.wait and memoSlotHook(s.token, s.r, true): break tryIt
       if not replay(e.rec): break tryIt
+      if e.slots.len > 0 and memoSlotHook != nil:
+        # (0.99.16: its places waiting for a picture drawn as they are now; in a memo drawn
+        # round it, noted with that one too)
+        for s in e.slots:
+          if not s.wait: discard memoSlotHook(s.token, s.r, false)
+          if memoStack.len > 0: memoSlotsNow.add s
       for k in e.keys:
         let id = idFromKey(k)
         if memoRecording > 0:
@@ -7684,6 +7805,7 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
   inc memoRuns
   memoStack.add MemoOpen(key: key, inputs: inputs, look: look, cell: cell, mark: beginRecording(),
                          keys0: memoKeys.len, targets0: ui.targetsNow.len, nodes0: ui.treeNow.len,
+                         slots0: memoSlotsNow.len, t0: profBegin("memo"),
                          wake0: ui.wakeAt,
                          redraw0: ui.redrawNow)
   inc memoRecording
@@ -7694,6 +7816,7 @@ proc memoEnd*() =
   ## (`memo`'s second half: the part's code ran; what it drew kept for the frames after, when it
   ## did not ask for another frame itself -- an animation is not kept)
   let o = memoStack.pop()
+  if o.t0 != MonoTime(): profEnd("memo: " & o.key, o.t0)
   let h = popFrame()
   endCell(o.cell, h)
   dec memoRecording
@@ -7701,6 +7824,14 @@ proc memoEnd*() =
                     frame: ui.frameNo)
   e.rec = endRecording(o.mark)
   if ui.wakeAt != o.wake0 or (ui.redrawNow and not o.redraw0): e.rec.ok = false
+  # (0.99.16: what its code asked for that had not come: the places drawn now, outside what was
+  # kept -- a memo round it notes them too)
+  e.slots = memoSlotsNow[o.slots0 ..< memoSlotsNow.len]
+  memoSlotsNow.setLen(o.slots0)
+  if memoSlotHook != nil:
+    for s in e.slots:
+      if not s.wait: discard memoSlotHook(s.token, s.r, false)
+  if memoStack.len > 0: memoSlotsNow.add e.slots
   e.keys = memoKeys[o.keys0 ..< memoKeys.len]
   e.ids = memoIds[o.keys0 ..< memoIds.len]
   # (drawn with the focus, a press or the pointer on one of its controls: not kept -- drawn so

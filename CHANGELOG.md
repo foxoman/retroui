@@ -1,5 +1,198 @@
 # Changes
 
+## 0.99.16
+
+From Ramsa TV 2.8.3 on a tablet, Dial 2.5-2.12's speed logs on a Maleoon tablet (Android 12,
+Vulkan 1.3, 120 Hz) and the list left after 0.99.15: pictures that come, a list kept in its own
+order, a recording with no player, the speed log as one source, the frames at rest of five
+examples and of a whole app's pages (Retro Tasks) allocating nothing, and Java asked only when it
+has something for the app. Each change has a check that failed before it (`tests/test_v09916.nim`,
+`tests/test_dialfixes.nim`, `tests/test_noalloc.nim`, `tools/restallocs.sh`); numbers are before ->
+after.
+
+**Ramsa TV (confirmed on the device)**
+
+- **Android: the cache folder is the app's own** (`privateTempDir`, in uirelays' services): it
+  was /data/local/tmp, which an app cannot write -- every picture downloaded, never kept, and the
+  same for htmlview's, photo's and update's files. Now Android's cache folder of the app (asked
+  once), the app's data folder where that fails. Not run on a phone here: the mock is not an APK.
+- **A picture whose file the cache already holds comes**: `fetchAsync` of a kept address answered
+  before the group's handler was set to hear it (`hitsDue`, handed to it at the next pump) -- on
+  every run after the first, no web picture came. A second run's poster comes now, without the
+  network (`test_v09916`).
+- **Why a picture failed**: `pictureError(src)` -- the download's own words ("HTTP 404", curl's)
+  or "this picture cannot be read" --, `picturesFailed()` a count.
+- **Pictures in a memo's code**: `pictureBitmap(src, w, h, keep = true)` asked once and kept asked
+  for until it comes; in a `memo`'s code a picture not there yet is noted by the memo -- a
+  `pictureBitmap` one runs the memo's code again once it comes (3 runs in 8 frames, not each
+  frame), a `pictureAt` one is drawn into its place with the memo replayed: Ramsa TV's Home ran its
+  code again, 30-55 ms, for every poster that came; once now (`runs == 1`).
+- **A late frame's slowest parts named**: while the profiler is on, a frame late by its own work
+  gets spans "in the page: group Posters 40.1" -- its three slowest containers by their own time
+  -- and "memo: home 25.1" for a memo's making; "page" alone said nothing of which part. The
+  containers are timed while the profiler is on (`frameTimesOn` before only), the report's rate
+  until the screen's is known.
+- **The first frame's 250-350 ms named**: Vulkan's "screen: the window's images made" and
+  "screen: Vulkan's pipelines made (from the cache)" or "(none cached)" -- what the first
+  present waits for, in the report; not made faster (that needs the tablet's numbers).
+- **A long list in its provider's order**: `indexList(..., byName = false)` keeps each group's
+  records as they came (a provider's channel numbers), groups as before; `indexListAsync(...,
+  pass = proc (ix: var ListIndex; names, groups, texts: seq[string]): T)` runs the app's own pass on
+  the same worker after the order is made -- its pinned channels first, its counts -- and gives
+  `(ix, own)` in one move.
+- **A recording that outlives the player** (`recordStream(url, path, seconds, headers)`, a job, in
+  `retroui/jobs`): a live stream recorded from its address with no player -- HLS's pieces one after
+  another (the variant of the most bits, fragmented MP4 with its header; an encrypted one is not),
+  an MPEG-TS stream as it comes --, to its end, after `seconds`, or `stopDownload(path)`; what came
+  kept whole. A timer's recording, one going on after the channel was left. Not on iOS for a stream
+  without end (its HTTP gives a body whole). retro_exoplayer's `streamRecord` points to it.
+
+**Dial 2.12 (from its patch, over 0.99.15)**
+
+- **A short rest keeps what the next frame needs** (`restDeepMs`, 60 s; `trimDrawingAtRest(deep)`):
+  after `restTrimMs` (3 s with nothing new shown) the kit let go of the frame kept (a texture the
+  screen's size), a scroll's rows, the atlases grown, the blurs' spare textures and Vulkan's own
+  image -- so a tap three seconds after the last one made them all again in its first frame: 10 to
+  18 ms waiting in "present" with 0.5 ms drawn, a tap's frames 16 to 25 ms apart, a page's glyphs
+  drawn again. At the first rest only what the screen does not show goes (pictures' textures, the
+  blurs, the app's `onRest`); the rest after `restDeepMs`.
+- **A blur whose reach changes each frame takes the textures of the frame before**: what it reads
+  is taken in steps of 16 pixels each way (more round it, never less), and the spare textures are
+  kept by what they hold (8 MB, 64 of them) not by 8 -- five small blurs, each a pixel wider than
+  the frame before, asked for sizes no spare one had: 15 textures made a frame ("GPU blur textures
+  made 5", 8.9 ms of drawing in a frame on the tablet), none now.
+- **A sound and a buzz asked off the frame** (Android: `playSound`, `stopSound`, a sound's volume,
+  `vibrate`): Java makes a player and readies it in the call -- 35 to 72 ms in the frame that
+  asked, three frames running as a timer's bell rang on the tablet ("sheets 70.6" of a 71.7 ms
+  frame in Dial 2.10's log). On the kit's thread for such calls now, in the order asked; `playSound`
+  answers its number at once. `mediaAsks = true` for a test that reads what was asked at once.
+- **`memoryFacts`: what is the program's own** beside each part's resident size -- its private
+  pages and its fair share of the shared ones (PSS) --, and Java's part apart: its heap, the code
+  made as it runs (JIT), the app's own dex, the system's code shared with every app. 160 MB
+  resident of a small app read as its own; Java held 6 MB of objects.
+
+**The speed log, one source** (Dial 2.12's notes)
+
+- **One rate**: "Refresh: 60 Hz (as the frame report counts by)" -- it said "48 Hz" (the screen's
+  guess under Xvfb) over a report counted at 60.
+- **The app's own lines**: `speedLogNote(line)` -- at the log's top (its build, its server), or
+  under NOTES with the second it was said while it records.
+- **A control of the app's own**, shown in its doc: `startSpeedLog`, `stopSpeedLog`, `speedLogText`.
+- **FINDINGS**: "the N late frames' time went to" only past three late frames, with their count;
+  a tap's "0 frames" left out (a finger held still asks for none); each system call's count a
+  second, and a finding for one called five times a second or more (each is a call into Java: its
+  strings, its answer -- where a timer's Java garbage would show).
+- **The app's frame report left on**: a log started while the app's own report counts does not
+  start it again (its pages let go) nor stop it at the end; the log says so.
+- **A gesture of its own**: `speedLogGesture = true` -- two fingers held still two seconds, or
+  Ctrl+Alt+Shift+L -- opens the log's control over any page.
+- "Allocations" are allocations, said in the log: a string copied into the room it had is none.
+- **notifyAt on Linux, 36-101 ms**: two programs and the user's systemd answering each over D-Bus
+  -- `systemctl --user stop` of the tag's timer, then `systemd-run --user`; off the frame. The stop
+  is not run for a tag never set now (one program, not two, for a new alarm).
+- The command-line tools' sources are `src/retroapk.nim`, `src/retroios.nim`, `src/retrokit.nim`
+  (BUILDING says so); `tools/` holds the kit's scripts.
+
+**Frames at rest allocate nothing** (built with `-d:nimAllocStats`; a frame of each alone, 30
+frames)
+
+- `alertBox` 7 -> 0 (its id glued from its words, its title and message copied, its lines wrapped
+  anew), `actionSheet` 2 -> 0 (Gloss's shade 1 more), `materialLabel` 2 -> 0 (capitals kept),
+  `label` of two lines 7 -> 0 and wrapped 13 -> 0 (its lines kept, by its text, room and style),
+  `grid(cols, data, sel)` 25 -> 0 (no closure, no cell copied), a line chart 76 -> 0 (its axis's
+  numbers written twice a frame, its series copied), the Open dialog 81 -> 0 (its preview's facts,
+  its path's parts, its rows' sizes and dates; `fileList`'s closures made only for icons and
+  groups, and with Nim 2.2 the table of kinds of file was copied as it was read), the access tree
+  while a screen reader or a script listens 16 -> 0 (each node's strings in the room of the last
+  frame's).
+- **A whole app's pages, none** (Retro Tasks 1.0.9, `examples/tasks`, a phone's and a tablet's: its lists,
+  a list, Today, Upcoming, Completed, a task, a list in Edit, its notes, a note, a search, its
+  settings, Appearance -- 16 to 166 a frame each before): the app's own words kept (the page read
+  where it is kept, its part after ":" until the page changes, the rows' keys and the bars' words
+  written in strings kept from frame to frame, a task's day and a note's title and preview made
+  when they change, its lists filled in lists kept the same way, sorted in place), and the kit's
+  under it -- `dateWheels`' days and years and `timeWheels`' hours and minutes written once (84 a
+  frame for a day's wheels), a wheel's item drawn where it is, a row's detail and a bar's title that
+  fit drawn as they are, a text cut short kept cut (`ellipsizeKept`; `textEllipsized` uses it), a
+  group's header and footer, a settings row's detail, `settingCombo`'s chosen one and its closure
+  made only for a row in a dialog, Appearance's lists and numbers, several empty states kept
+  (a tablet's two columns took each other's), `systemFontName` read in place.
+- The kit's sweep of old controls' states, each 1,024th frame, made a list each time: kept.
+- 37 more ids glued from a kind and a key made with no string (`chip`, `stepper`, `marquee`,
+  `roundButton`, `indexBar`, `swipeRow`...); `statusbar` (its parts copied, read for a reader),
+  `spin` (its value and name), an icon button's tip, `beginTabs`, `breadcrumb`, a glass card's
+  layers (`reorderSpans`, moved, not copied), `inkReach`'s key, the glass gauge's numbers,
+  `ninePatch` (a closure each draw), a text box's value read by a reader, `drawFacts`, `canGoUp`,
+  file kinds and pictures known by their extension with nothing made.
+- The driver of `RETRO_SCRIPT` copied what it waited for each frame (3 a frame): read in place.
+- **Five examples at rest, none** (`tools/restallocs.sh`, in CI: 120 frames each after `wait:2`,
+  counted by `frames:N`, which says its count now): hello 3 -> 0, notepad 10 -> 0, sevenguis 18 ->
+  0, bmi 40 -> 0, skinned 5 -> 0 -- their own strings kept (a title, a status line, a sentence)
+  besides the kit's; it passes with Nim 2.2.6 too. The charts example's series and title are kept
+  until a choice changes. Left: invoice, ledger, charts' other kinds.
+- `translating()`: a text drawn as it is when no language is set (`tr` copies).
+
+**Java asked only when it has something** (Dial's 6 MB of Java's garbage a minute)
+
+- **The polls an app asks every frame** -- `notificationActions`, `sharedIn`, `takeLink`,
+  `storeEvent`, the packages' events (`onGlue`), a media session's keys -- each crossed into Java
+  every frame: its name and argument made Java strings, the answer an array, `takeLink` and
+  `storeEvent` by reflection. At 120 Hz that is Java's garbage by the megabyte a minute with
+  nothing happening. Java counts what it keeps for the app now (the loop's wake, `nativeWake`, from
+  a notification's button, a share, a link, a package's event, a media key, the store), and each
+  poll asks Java only when that count moved, at its first frame and every 5 seconds besides
+  (`askJava`, `SystemRelays.javaPosted`). Still cheap to ask every frame.
+- **Every call into the system named**: each `systemCall` is a span "system: NAME" while the
+  profiler is on (`systemCallSpan`), so the speed log counts each a second -- the kit's own polls
+  were in no span, and the log could not name them.
+- **Text the kit's fonts lack** (emoji, a script none of them has) was measured by the system at
+  every `textWidth` -- on Android a call into Java with a string made there: its widths kept.
+- classes.dex is built against an android.jar of API 33 or later (`tools/android/build_dex.sh`).
+
+**CI and tools**
+
+- With Nim 2.2.6 (CI's other compiler) `test_noalloc` failed: the Open dialog made 3 a frame there
+  (Nim 2.2 copied the table of kinds of file as it read it), and 2.2.6's report of the failed check
+  crashed. None now with either; `tools/restallocs.sh` passes with both.
+- The Java check (`tests/android/javacheck.nim`, `javacheck.sh`) in the systems workflow's emulator:
+  the cache folder, a sound and a buzz asked in a frame, the polls' garbage in Java, `notifyAt` with
+  the app's process killed.
+- The examples read for iOS in CI (`EXAMPLES_FOR=ios`: all 31 pass).
+- `retroweb` (`retrokit web`) finds clang as the PATH has it: with ccache's folder first it found
+  ccache itself and called it with clang's options (`test_player` failed so); `retroios` too.
+- `tools/apicheck.py` fails when the kit's modules do not build for their docs -- the combined doc
+  build had failed quietly (netconn's posix names, two modules' in a doc build), and netconn's
+  exports were missing from docs/api.txt.
+- Nimony is built as its README says now -- its `hastur` tool is a folder of its own, and the
+  nightly job's command built nothing; checked here: the compiler and its tools built, and 3 of
+  the kit's 12 pure modules pass `nimony c` (the reasons of the others in docs/nim3.md).
+  docs/nim3.md has what Nimony's differences from Nim 2 change for the kit.
+- The README's table of tests has 0.99.7's to 0.99.16's; the guide (docs/controls.md) has
+  `ninePatch` and `speedLog`.
+
+**Renamed**: retroui/nnet's error is `ModelError` -- it was `NetError`, which retroui/netconn's
+connections (and imap, pop3, ews) raise too: an app with both could not name either (found once
+the doc build above read netconn). `NetError` in nnet stays a deprecated name for a release.
+
+**Fixed**: `sheetScrim` left its sheet the dialog on top to the frame's end -- what was drawn after
+its layer was in it; until its layer is popped now (`layerDepth`, `layerPopped`). `apicheck`'s
+doc build (above).
+
+**Measured, not changed**: a nine-patch is one draw on the GPU already (one quad a part, one
+texture); Gloss's parts a picture could draw (stitched leather, torn paper) stay listed, not
+changed.
+
+**Run on Android 12** (its emulator, x86_64, software only -- no device here), a check app built
+with 0.99.15's kit and with this one: the cache folder `/data/local/tmp/...`, not writable ->
+`/data/user/0/APP/cache/...`, written and read back; `playSound` asked in a frame 7,869 ms -> 20 ms
+and `vibrate` 599 -> 0.25 ms (software emulation: a tablet's were 35-72 ms before); three polls asked
+each frame 2,812 bytes of Java's garbage a frame -> none measured (ART's `art.gc.bytes-allocated`,
+frames asking nothing beside: 19 MB a minute at 120 Hz before); `notifyAt` with the app's process
+killed: Android started it for the alarm and its notification came, with both kits. The same checks
+run in the systems workflow's emulator now (`tests/android/javacheck.nim`, Android 11, 15 and 16).
+**Not run on a device**: the Java parts of `memoryFacts` and the first frame's spans on the tablet;
+Vulkan ran under its validation layer (lavapipe) here, not on a GPU.
+
 ## 0.99.15
 
 From Dial's speed logs on a Maleoon tablet (Android 12, Vulkan 1.3, 120 Hz) and Now Playing's

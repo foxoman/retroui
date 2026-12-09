@@ -1449,11 +1449,12 @@ pointer -- in a menu (`inMenu`) or a list: its box's corners less the room round
 so the two curves run side by side, concentric (0.94: they were rounder than their box).
 
 ```nim
-proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle())
+proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle(); align = alLeft)
 ```
 
 `s` with its digits all as wide as the widest, each in the middle of its place -- a count, a
 time, a percentage that changes as it is looked at does not shift what is beside it (0.94).
+`align`: `x` its left end, its middle or its right end (0.99.9).
 
 ```nim
 proc tabularWidth*(s: string; st = TextStyle()): int

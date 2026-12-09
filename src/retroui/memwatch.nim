@@ -294,9 +294,15 @@ proc mapPart(name: string): string =
           "vulkan", "libgles", "libegl", "libglx", "libgl.so", "libgl_", "adreno", "libgsl", "glnext",
           "maleoon", "libpvr", "libdrm", "gallium", "_dri.so", "/dri/", "nvidia", "libgbm"]):
     "the GPU's driver"
-  elif has([".dex", ".vdex", ".odex", ".oat", ".art", ".jar", ".apk", "dalvik", "jit-cache",
-            "jit-zygote", "/system/framework/"]):
-    "Java: its heap and its code (dex)"
+  elif has(["jit-cache", "jit-zygote", "dalvik-jit"]): "Java: code made as it runs (JIT)"
+  elif has(["[anon:dalvik", "dalvik-main", "dalvik-large", "dalvik-zygote", "dalvik-non", "dalvik-alloc",
+            "dalvik-free"]):
+    "Java: its heap"
+  elif has(["/data/app/", "/data/data/", "/data/user/"]) and
+       has([".dex", ".vdex", ".odex", ".oat", ".art", ".jar", ".apk"]):
+    "Java: the app's own code (dex)"
+  elif has([".dex", ".vdex", ".odex", ".oat", ".art", ".jar", ".apk", "dalvik", "/system/framework/"]):
+    "Java: the system's code (shared with every app)"
   elif has(["[heap]", "[anon:libc_malloc", "[anon:scudo", "[anon:jemalloc", "[anon:gwp-asan"]):
     "the native heap"
   elif has(["[stack", "stack_and_tls", "signal stack"]): "stacks"
@@ -318,8 +324,14 @@ proc memoryFacts*(): seq[(string, string)] =
   ## the glyphs drawn, the GPU's atlases, pictures, blurs, frame kept and vertices (`drawingMemory`),
   ## the frame's pixels. Reads the system's map each call: tens of milliseconds on a phone -- for
   ## a log, not each frame.
+  ##
+  ## 0.99.16: beside each part's resident size, what of it is the program's alone (private) and
+  ## its fair share of what it shares (PSS) -- resident counts pages every app has mapped (Android's
+  ## framework, the system's libraries): 160 MB resident of a small app is mostly those --, and
+  ## Java's part apart: its heap, the code it makes as it runs, the app's own dex, the system's.
   var parts: seq[(string, int64)]
-  var total = 0'i64
+  var own, fair: seq[int64]                  # (each part's private bytes and PSS, as `parts`)
+  var total, totalOwn, totalFair = 0'i64
   when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm)):
     let text = try: readFile("/proc/self/smaps") except IOError, OSError: ""
     var part = ""
@@ -330,21 +342,45 @@ proc memoryFacts*(): seq[(string, string)] =
         # (a mapping: its address, rights, offset, device, inode, then its name)
         let f = line.splitWhitespace(maxsplit = 5)
         part = mapPart(if f.len > 5: f[5].strip else: "")
-      elif line.startsWith("Rss:"):
-        let kb = try: parseBiggestInt(line[4 .. ^1].strip.split(' ')[0]) except ValueError: 0
-        var found = false
-        for p in parts.mitems:
-          if p[0] == part:
-            p[1] += kb * 1024
-            found = true
-        if not found: parts.add (part, kb * 1024)
-        total += kb * 1024
-    parts.sort(proc (a, b: (string, int64)): int = cmp(b[1], a[1]))
+      elif line.startsWith("Rss:") or line.startsWith("Pss:") or line.startsWith("Private_Clean:") or
+           line.startsWith("Private_Dirty:"):
+        let at = line.find(':')
+        let kb = try: parseBiggestInt(line[at + 1 .. ^1].strip.split(' ')[0]) except ValueError: 0
+        var k = -1
+        for i, p in parts:
+          if p[0] == part: k = i
+        if k < 0:
+          parts.add (part, 0'i64)
+          own.add 0
+          fair.add 0
+          k = parts.high
+        if line[0] == 'R':
+          parts[k][1] += kb * 1024
+          total += kb * 1024
+        elif line[1] == 's':
+          fair[k] += kb * 1024
+          totalFair += kb * 1024
+        else:
+          own[k] += kb * 1024
+          totalOwn += kb * 1024
+    var order: seq[int]
+    for i in 0 ..< parts.len: order.add i
+    order.sort(proc (a, b: int): int = cmp(parts[b][1], parts[a][1]))
+    var (p2, o2, f2) = (parts, own, fair)
+    for n, i in order: (p2[n], o2[n], f2[n]) = (parts[i], own[i], fair[i])
+    (parts, own, fair) = (p2, o2, f2)
   # (all of it: the map's own sum where there is one -- the parts add up to it --, else the system's)
   if total <= 0: total = memoryNumbers().program
-  if total > 0: result.add ("resident", sizeText(total))
-  for p in parts:
-    if p[1] > 0: result.add ("  " & p[0], sizeText(p[1]))
+  proc beside(i: int): string =
+    ## (" (its own 12 MB, its share 20 MB)" where the map says)
+    if i < own.len and (own[i] > 0 or fair[i] > 0):
+      " (its own " & sizeText(own[i]) & ", with its share of what is shared " & sizeText(fair[i]) & ")"
+    else: ""
+  if total > 0:
+    result.add ("resident", sizeText(total) & (if totalFair > 0: " (its own " & sizeText(totalOwn) &
+                ", with its share of what is shared " & sizeText(totalFair) & ")" else: ""))
+  for i, p in parts:
+    if p[1] > 0: result.add ("  " & p[0], sizeText(p[1]) & beside(i))
   let held = heapHeld()
   if held > 0: result.add ("the allocator holds", sizeText(held))
   let fonts = fontMemory()

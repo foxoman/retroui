@@ -92,6 +92,8 @@ proc vdModule(words: openArray[uint32]): VkObj =
                                       pCode: unsafeAddr words[0])
   if vk.f.createShaderModule(vk.dev, addr info, nil, addr result) != 0: result = 0
 
+var vdCacheHad: bool     # (0.99.16: the pipelines' cache read from the disk had something)
+
 proc vdCacheLoad() =
   ## (the pipelines made before on this device by this kit, from the app's cache folder: none made
   ## again as the first frames are drawn; the driver checks what it reads is its own)
@@ -107,6 +109,7 @@ proc vdCacheLoad() =
     try:
       if fileExists(vdCachePath): data = readFile(vdCachePath)
     except CatchableError: data = ""
+  vdCacheHad = data.len > 0
   var info = VkPipelineCacheCreateInfo(sType: StPipelineCacheCreateInfo, initialDataSize: csize_t(data.len),
                                        pInitialData: (if data.len > 0: addr data[0] else: nil))
   if vd.createPipelineCache(vk.dev, addr info, nil, addr vdCache) != 0:
@@ -384,10 +387,14 @@ proc vdStart(why: var string): bool {.nimcall.} =
   let v = cast[ptr uint32](addr props[0])[]
   vdApi = $(v shr 22) & "." & $((v shr 12) and 0x3FF)
   # (the pipelines a frame is drawn with made now, from the cache: none in the middle of the first
-  # frames; the glass's and the masks' passes as they are first asked for -- `canPass`)
+  # frames; the glass's and the masks' passes as they are first asked for -- `canPass`. 0.99.16: a
+  # span of the frame that made them, and whether the cache on the disk had them)
+  let t0 = profBegin("screen: Vulkan's pipelines made")
   for bl in [vbOver, vbOverSee, vbLcd, vbCopy]:
     for rgba in [false, true]: discard vdPipe(vpMain, bl, rgba)
   discard vdPipe(vpBlit, vbCopy, true)
+  profEnd(if vdCacheHad: "screen: Vulkan's pipelines made (from the cache)"
+          else: "screen: Vulkan's pipelines made (none cached)", t0)
   vdCacheSave()
   vdCacheDirty = false
   vdWarmAt = 0

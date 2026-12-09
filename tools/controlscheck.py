@@ -68,6 +68,8 @@ NOT_CONTROLS = {
         "spaceKey", "mnemonicHit", "doubleClicked", "tapped", "scrubLabel",
         # text helpers (lines, the caret's stops)
         "wrapLines", "ellipsize", "textEllipsized", "buttonWidth", "clusterAfter", "clusterBefore",
+        # (0.99.16) the same kept where they are (nothing copied each frame)
+        "wrapLinesKept", "ellipsizeKept",
         # scroll bars drawn by hand (every control scrolls by itself)
         "scrollbarAt", "scrollBarFor", "vscroll", "hscroll",
         # (0.99.9) a place of the app's own that scrolls: a part of a control of its own, not one

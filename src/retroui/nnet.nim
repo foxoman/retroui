@@ -10,7 +10,7 @@
 ##
 ## Tensors are floats (and whole numbers for shapes and indices), dense, the last size the
 ## fastest (NCHW for pictures). The operations of ONNX's default domain that such models use --
-## not all of ONNX: a model with another stops with its name (`NetError`).
+## not all of ONNX: a model with another stops with its name (`ModelError`).
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
@@ -36,9 +36,13 @@ type
     weights: Table[string, Tensor]   # (the file's, as tensors: once)
     prepared: bool                   # (`prepare`: the graph made quicker, once)
 
-  NetError* = object of CatchableError
+  ModelError* = object of CatchableError
+    ## (0.99.16) A model this module cannot run (an operation it has not, a damaged file). It was
+    ## `NetError`, which retroui/netconn's connections raise too: an app with both could not name
+    ## either.
+  NetError* {.deprecated: "nnet's error is ModelError (0.99.16): NetError is netconn's".} = ModelError
 
-proc fail(msg: string) {.noreturn.} = raise newException(NetError, msg)
+proc fail(msg: string) {.noreturn.} = raise newException(ModelError, msg)
 
 # ---- the runner's own threads ---------------------------------------------------------------------------
 # (as `retroui/llm`'s: a model runs in a job, and the kit's pool of cores belongs to the drawing
@@ -1749,7 +1753,7 @@ var
 proc run*(net: Net; inputs: openArray[(string, Tensor)]; stop: proc (): bool {.closure.} = nil):
     Table[string, Tensor] =
   ## The model worked out for `inputs` (by the graph's input names): its outputs by name. Raises
-  ## `NetError` for an operation not run here; `stop` (asked between operations) ends it early,
+  ## `ModelError` for an operation not run here; `stop` (asked between operations) ends it early,
   ## with no outputs.
   when compileOption("threads"):
     nStart()

@@ -166,7 +166,7 @@ proc pdfView*(v: PdfView; height = -1; w = 0): PdfViewEvent {.discardable.} =
   ## wide as the view and twice that. With the focus: Page Up / Down,
   ## Space, Home, End, the arrows, + / - / 0 (as wide as the view).
   let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height, fill = w <= 0)
-  let id = idOf("pdfview:" & v.path & ":" & $v.group)
+  let id = makeId(fnv(v.group, fnv(":", fnv(v.path, static(fnv("pdfview:"))))))   # (idOf of them glued, not glued: 0.99.16)
   let hit = interact(id, r, focusable = true)
   var st = state(id)
   fill(r, th.shadow)

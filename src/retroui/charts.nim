@@ -24,10 +24,10 @@
 ## legend's place, data labels, the axis range, a gauge's target, the
 ## palette. `exportPng(ui.lastRect, "chart.png")` after a chart saves it.
 
-import std/[math, strutils, algorithm, tables]
+import std/[math, strutils, algorithm, tables, hashes]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/screen
-import gfx, core, widgets, business, imaging
+import gfx, core, widgets, business, imaging, lru
 
 template th: untyped = ui.theme
 
@@ -649,14 +649,28 @@ proc ipos(a: Axis; v: float): int = iround((pos(a, v)))
 proc tickCount(a: Axis): int =
   if a.step <= 0: 0 else: clamp(iround(((a.hi - a.lo) / a.step)), 0, 60)
 
-proc tickText(a: Axis; i: int; f: NumFormat): string =
-  var g = f
-  if g.decimals < 0:
-    g.decimals = stepDecimals(a.step * (if f.percent: 100.0 else: 1.0))
-  fmtValue(a.lo + a.step * float(i), g)
+var tickMemo = initLru[Hash, tuple[v: float; f: NumFormat; s: string]](256)
+  ## (0.99.16: the axes' numbers written lately -- a chart drawn every frame writes none again)
+
+proc tickText(a: Axis; i: int; f: NumFormat): ptr string =
+  ## (its text where it is kept: holds until the next number is written)
+  let dec = if f.decimals >= 0: f.decimals
+            else: stepDecimals(a.step * (if f.percent: 100.0 else: 1.0))
+  let v = a.lo + a.step * float(i)
+  let key = !$(hash(v) !& hash(dec) !& hash(f.prefix) !& hash(f.suffix) !& hash(f.short) !&
+               hash(f.percent) !& hash(f.thousands))
+  var e = tickMemo.lookup(key)
+  if e == nil or e.v != v or e.f.decimals != dec or e.f.prefix != f.prefix or e.f.suffix != f.suffix or
+     e.f.short != f.short or e.f.percent != f.percent or e.f.thousands != f.thousands:
+    e = tickMemo.slot(key)
+    e.v = v
+    e.f = f
+    e.f.decimals = dec
+    e.s = fmtValue(v, e.f)
+  addr e.s
 
 proc axisWidth(a: Axis; f: NumFormat): int =
-  for i in 0 .. a.tickCount: result = max(result, textWidth(tickText(a, i, f)))
+  for i in 0 .. a.tickCount: result = max(result, textWidth(tickText(a, i, f)[]))
 
 proc yAxis(a: Axis; plot: Rect; f: NumFormat; right, grid: bool) =
   ## Numbers along a vertical axis (and light lines across the plot).
@@ -664,7 +678,8 @@ proc yAxis(a: Axis; plot: Rect; f: NumFormat; right, grid: bool) =
     let v = a.lo + a.step * float(i)
     let y = a.ipos(v)
     if y < plot.y - 1 or y > plot.y + plot.h + 1: continue
-    let s = tickText(a, i, f)
+    let sp = tickText(a, i, f)
+    template s: string = sp[]
     if right: text(plot.x + plot.w + dp(5), y - FontH div 2, s, th.fieldText)
     else: text(plot.x - dp(5) - textWidth(s), y - FontH div 2, s, th.fieldText)
     if grid and not right and i > 0: hline(plot.x + 1, y, plot.w - 1, gridColor())
@@ -676,7 +691,8 @@ proc xAxis(a: Axis; plot: Rect; f: NumFormat; grid: bool) =
     let v = a.lo + a.step * float(i)
     let x = a.ipos(v)
     if x < plot.x - 1 or x > plot.x + plot.w + 1: continue
-    let s = tickText(a, i, f)
+    let sp = tickText(a, i, f)
+    template s: string = sp[]
     let tw = textWidth(s)
     if x - tw div 2 > lastEnd + dp(6):
       text(x - tw div 2, plot.y + plot.h + dp(4), s, th.fieldText)
@@ -770,14 +786,16 @@ proc catCount(labels: openArray[string]; ser: openArray[Series]): int =
   for s in ser: result = max(result, s.values.len)
   result = min(result, MaxPoints)
 
-proc linesOf(kind: ChartKind; ser: openArray[Series]): seq[bool] =
-  ## Which series a combo chart draws as lines.
-  result = newSeq[bool](ser.len)
+proc linesOf(kind: ChartKind; ser: openArray[Series]; result: var seq[bool]) =
+  ## Which series a combo chart draws as lines (into `result`: its room kept).
+  result.setLen(0)
+  result.setLen(ser.len)
   if kind == chLine or kind == chArea or kind == chStackedArea:
     for x in result.mitems: x = true
   elif kind == chCombo:
     var any = false
-    for i, s in ser:
+    for i in 0 ..< ser.len:
+      template s: Series = ser[i]   # (not copied)
       result[i] = s.asLine
       any = any or s.asLine
     if not any and ser.len > 1: result[^1] = true
@@ -789,7 +807,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
   if n == 0:
     noData(area)
     return
-  let isLine = linesOf(kind, ser)
+  var isLine {.global.}: seq[bool]       # (0.99.16: the buffers of a chart drawn kept, not made each frame)
+  linesOf(kind, ser, isLine)
   let horiz = kind == chBarH
   var anyShown = false
   for k in 0 ..< ser.len:
@@ -814,7 +833,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
   of chStacked, chStackedArea:
     for i in 0 ..< n:
       var up, down = 0.0
-      for k, s in ser:
+      for k in 0 ..< ser.len:
+        template s: Series = ser[k]   # (not copied)
         if not shown(hidden, k): continue
         let v = s.val(i)
         if ok(v):
@@ -846,7 +866,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
         take(s.opens.at(i))
         take(s.val(i))
   else:
-    for k, s in ser:
+    for k in 0 ..< ser.len:
+      template s: Series = ser[k]   # (not copied)
       if not shown(hidden, k): continue
       for i in 0 ..< min(n, s.values.len): take(s.val(i), kind == chCombo and isLine[k])
     if kind in {chBar, chBarH, chArea, chCombo}: take(0.0)
@@ -920,42 +941,46 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
   let slot = (if horiz: plot.h.float else: plot.w.float) / float(nn)
   let zero = vAxis.pos(clamp(0.0, vAxis.lo, vAxis.hi))
   let small = style(size = 0.85)
-  proc barRect(i: int; a, b: float; sub, subs: int; widthShare = 0.72): Rect =
+  # (0.99.16: templates, not procs capturing the chart's locals -- a closure's room made each frame)
+  template barRect(i: int; a, b: float; sub, subs: int; widthShare = 0.72): Rect =
     ## The rectangle of a bar from value a to b in slot i (sub of subs).
-    let gw = slot * widthShare
-    let bw = max(1.0, gw / float(max(1, subs)))
-    let s0 = slot * float(i) + (slot - gw) / 2 + bw * float(sub)
-    let p = vAxis.pos(a)
-    let q = vAxis.pos(b)
-    if horiz:
-      let y0 = float(plot.y) + s0
-      rect(iround((min(p, q))), iround((y0)), max(1, iround((abs(q - p)))),
-           max(1, iround((y0 + bw)) - iround((y0))))
-    else:
-      let x0 = float(plot.x) + s0
-      rect(iround((x0)), iround((min(p, q))), max(1, iround((x0 + bw)) - iround((x0))),
-           max(1, iround((abs(q - p)))))
+    block:
+      let gw = slot * widthShare
+      let bw = max(1.0, gw / float(max(1, subs)))
+      let s0 = slot * float(i) + (slot - gw) / 2 + bw * float(sub)
+      let p = vAxis.pos(a)
+      let q = vAxis.pos(b)
+      if horiz:
+        let y0 = float(plot.y) + s0
+        rect(iround((min(p, q))), iround((y0)), max(1, iround((abs(q - p)))),
+             max(1, iround((y0 + bw)) - iround((y0))))
+      else:
+        let x0 = float(plot.x) + s0
+        rect(iround((x0)), iround((min(p, q))), max(1, iround((x0 + bw)) - iround((x0))),
+             max(1, iround((abs(q - p)))))
   proc drawBar(br: Rect; c: Color; isHot: bool) =
     let cc = if isHot: lighter(c) else: c
     fill(br, cc)
     if br.w >= 4 and br.h >= 3: box(br, darker(c))
-  proc label(br: Rect; v: float; f: NumFormat; inside = false) =
-    let s = fmtValue(v, f)
-    let tw = textWidth(s, small)
-    if horiz:
-      if inside:
-        if tw + dp(4) < br.w: text(br.x + (br.w - tw) div 2, br.y + (br.h - lineHeight(small)) div 2, s, th.selectText, small)
-      else: text(br.x + br.w + dp(3), br.y + (br.h - lineHeight(small)) div 2, s, th.fieldText, small)
-    else:
-      if inside:
-        if br.h > lineHeight(small) and tw + 2 < br.w:
-          text(br.x + (br.w - tw) div 2, br.y + (br.h - lineHeight(small)) div 2, s, th.selectText, small)
+  template label(br: Rect; v: float; f: NumFormat; inside = false) =
+    block:
+      let s = fmtValue(v, f)
+      let tw = textWidth(s, small)
+      if horiz:
+        if inside:
+          if tw + dp(4) < br.w: text(br.x + (br.w - tw) div 2, br.y + (br.h - lineHeight(small)) div 2, s, th.selectText, small)
+        else: text(br.x + br.w + dp(3), br.y + (br.h - lineHeight(small)) div 2, s, th.fieldText, small)
       else:
-        let y = if v < 0: br.y + br.h + 1 else: br.y - lineHeight(small) - 1
-        text(br.x + (br.w - tw) div 2, y, s, th.fieldText, small)
+        if inside:
+          if br.h > lineHeight(small) and tw + 2 < br.w:
+            text(br.x + (br.w - tw) div 2, br.y + (br.h - lineHeight(small)) div 2, s, th.selectText, small)
+        else:
+          let y = if v < 0: br.y + br.h + 1 else: br.y - lineHeight(small) - 1
+          text(br.x + (br.w - tw) div 2, y, s, th.fieldText, small)
   case kind
   of chBar, chBarH, chCombo:
-    var bars: seq[int]
+    var bars {.global.}: seq[int]
+    bars.setLen(0)
     for k in 0 ..< ser.len:
       if shown(hidden, k) and not isLine[k]: bars.add k
     for i in 0 ..< n:
@@ -971,12 +996,14 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
     for i in 0 ..< n:
       var total = 0.0
       if kind == chStacked100:
-        for k, s in ser:
+        for k in 0 ..< ser.len:
+          template s: Series = ser[k]   # (not copied)
           if shown(hidden, k):
             let v = s.val(i)
             if ok(v) and v > 0: total += v
       var up, down = 0.0
-      for k, s in ser:
+      for k in 0 ..< ser.len:
+        template s: Series = ser[k]   # (not copied)
         if not shown(hidden, k): continue
         var v = s.val(i)
         if not ok(v): continue
@@ -1041,8 +1068,11 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
   if kind in {chLine, chArea, chStackedArea, chCombo}:
     let width = max(1.0, dpf(2.0))
     let mr = dpf(3.2)
-    var base = newSeq[float](n)          # stacked areas: the top of the ones below
-    var order: seq[int]
+    var base {.global.}: seq[float]      # stacked areas: the top of the ones below
+    base.setLen(0)
+    base.setLen(n)
+    var order {.global.}: seq[int]
+    order.setLen(0)
     for k in 0 ..< ser.len:
       if isLine[k] and shown(hidden, k): order.add k
     # areas first (later ones over earlier ones), then the lines over them
@@ -1068,17 +1098,21 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
         if poly.len >= 3:
           polygon(poly, mixColor(seriesColor(o, ser[k], k), th.field, 0.62))
         if kind == chStackedArea: base = tops[k]
-    base = newSeq[float](n)
+    base.setLen(0)
+    base.setLen(n)
+    var run {.global.}: seq[(float, float)]
+    var all {.global.}: seq[(float, float, int)]
     for k in order:
       let c = seriesColor(o, ser[k], k)
       let axis = if kind == chCombo: vAxis2 else: vAxis
-      var run: seq[(float, float)]
-      var all: seq[(float, float, int)]
+      run.setLen(0)
+      all.setLen(0)
       template flush() =
-        if run.len > 0:
+        if run.len >= 4096 or (o.smooth and run.len > 0):
           let r2 = thinned(run)
           polyline(if o.smooth and r2.len < 2000: smoothed(r2) else: r2, width, c)
-          run.setLen(0)
+        elif run.len > 0: polyline(run, width, c)     # (as it is: not copied)
+        run.setLen(0)
       for i in 0 ..< n:
         let v = ser[k].val(i)
         let x = float(plot.x) + slot * (float(i) + 0.5)
@@ -1263,7 +1297,8 @@ proc scatterChart(kind: ChartKind; ser: openArray[Series]; o: ChartOpts; area: R
     if ok(v):
       lo = (if lo != lo: v else: min(lo, v))
       hi = (if hi != hi: v else: max(hi, v))
-  for k, s in ser:
+  for k in 0 ..< ser.len:
+    template s: Series = ser[k]   # (not copied)
     if not shown(hidden, k): continue
     for i in 0 ..< min(s.values.len, MaxPoints):
       let x = if s.xs.len > 0: s.xs.at(i) else: float(i)
@@ -1310,7 +1345,8 @@ proc scatterChart(kind: ChartKind; ser: openArray[Series]; o: ChartOpts; area: R
   vline(plot.x, plot.y, plot.h + 1, th.fieldText)
   pushClip(rect(plot.x + 1, area.y, plot.w + dp(10), plot.y + plot.h - area.y))
   let maxR = clamp(float(min(plot.w, plot.h)) / 10, dpf(8), dpf(36))
-  for k, s in ser:
+  for k in 0 ..< ser.len:
+    template s: Series = ser[k]   # (not copied)
     if not shown(hidden, k): continue
     let c = seriesColor(o, s, k)
     for i in 0 ..< min(s.values.len, MaxPoints):
@@ -1541,7 +1577,8 @@ proc radarChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts;
     noData(area)
     return
   var hi = NaN
-  for k, s in ser:
+  for k in 0 ..< ser.len:
+    template s: Series = ser[k]   # (not copied)
     if not shown(hidden, k): continue
     for i in 0 ..< n:
       let v = s.val(i)
@@ -1582,7 +1619,8 @@ proc radarChart(labels: openArray[string]; ser: openArray[Series]; o: ChartOpts;
     text(int(cx) + dp(3), int(cy - rad(v)) - lineHeight(small), fmtValue(v, o.format), secondaryText(), small)
   # the series: areas, then their outlines and points
   var shapes: seq[(int, seq[(float, float)])]
-  for k, s in ser:
+  for k in 0 ..< ser.len:
+    template s: Series = ser[k]   # (not copied)
     if not shown(hidden, k): continue
     var pts: seq[(float, float)]
     for i in 0 ..< n:
@@ -1822,7 +1860,8 @@ proc tipLines(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
       if ser.len > 1: result.lines.add ("target " & fmtValue(ser[1].val(i), o.format), th.fieldText)
   else:
     result.head = lab
-    let isLine = linesOf(kind, ser)
+    var isLine: seq[bool]
+    linesOf(kind, ser, isLine)
     var total = 0.0
     if kind == chStacked100:
       for k, x in ser:
@@ -1886,7 +1925,8 @@ proc legendItems(kind: ChartKind; labels: openArray[string]; ser: openArray[Seri
   else:
     let named = ser.len > 1 or (ser.len == 1 and ser[0].name.len > 0)
     if not named: return
-    for k, s in ser:
+    for k in 0 ..< ser.len:
+      template s: Series = ser[k]   # (not copied)
       if k >= 60: break
       result.add ((if s.name.len > 0: s.name else: "Series " & $(k + 1)),
                   seriesColor(o, s, k), k, not shown(hidden, k))
@@ -1909,7 +1949,8 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
   # values read as they do anywhere)
   beginKeepSides(r)
   defer: endKeepSides()
-  let id = idOf("chart\0" & o.key & "\0" & o.title & "\0" & $ord(kind))
+  let id = makeId(fnv(ord(kind), fnv("\0", fnv(o.title, fnv("\0", fnv(o.key, fnv("chart\0")))))))
+    # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)
   let hidden = st.aux
   let hotPrev = if st.aux2 > 0: ((st.aux2 - 1) div 1_000_000 - 1, (st.aux2 - 1) mod 1_000_000)
@@ -2184,9 +2225,11 @@ proc lineChart*(series: openArray[seq[float]]; labels: openArray[string] = [];
                 names: openArray[string] = []; title = ""; w = 0; h = 0) =
   ## One line per series over the same x points (see `chart` for more).
   ## `h`: as `barChart`'s.
-  var ser: seq[Series]
-  for k, s in series:
-    ser.add Series(name: (if k < names.len: names[k] else: ""), values: s)
+  var ser {.global.}: seq[Series]        # (0.99.16: kept -- its values copied into their room)
+  ser.setLen(series.len)
+  for k in 0 ..< series.len:
+    if k < names.len: ser[k].name = names[k] else: ser[k].name.setLen(0)
+    ser[k].values = series[k]
   discard chartImpl(chLine, labels, ser,
                     ChartOpts(title: title, legend: if names.len > 0: laRight else: laNone),
                     simpleH(h), w)
@@ -2367,6 +2410,20 @@ proc numText(v: float; decimals = -1): string =
   ## dial's when one of them has a fraction)
   if decimals > 0 or v != round(v): formatFloat(v, ffDecimal, max(1, decimals)) else: $int(v)
 
+var numMemo = initLru[Hash, tuple[v: float; d: int; s: string]](128)
+
+proc numKept(v: float; decimals = -1): ptr string =
+  ## (0.99.16: `numText`, kept -- a dial drawn every frame writes its numbers once; it holds until
+  ## the next one is kept)
+  let key = !$(hash(v) !& hash(decimals))
+  let e = numMemo.lookup(key)
+  if e != nil and e.v == v and e.d == decimals: return addr e.s
+  let n = numMemo.slot(key)
+  n.v = v
+  n.d = decimals
+  n.s = numText(v, decimals)
+  addr n.s
+
 proc fillTone(c: Color): Color =
   ## (a state's colour as a large area of it: brighter on a light scheme,
   ## where the colour itself is dark enough to be read as text)
@@ -2422,7 +2479,7 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
   let pillH = lineHeight(pst) + dp(10)
   let labelH = if boundLabels: lineHeight(lst) + dp(6) else: dp(4)
   let decimals = boundDecimals(bands, lo)
-  let side = if boundLabels: float(textWidth(numText(hi, decimals) & "0", lst) + dp(10))
+  let side = if boundLabels: float(textWidth(numKept(hi, decimals)[], lst) + textWidth("0", lst) + dp(10))
              else: float(dp(8))
   let room = r.h - labelH - pillH - dp(10)
   let rad = max(float(dp(30)), min(float(r.w) / 2 - side, float(room)))
@@ -2447,7 +2504,8 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
     var bound = lo
     for i in 0 .. bands.len:
       let t = bandAngle(bands, lo, bound)
-      let s = numText(bound, decimals)
+      let sp = numKept(bound, decimals)       # (0.99.16: kept, not written each frame)
+      template s: string = sp[]
       let tw = float(textWidth(s, lst))
       if i == 0 or i == bands.len:               # the ends: beside the dial's foot
         let x = if i == 0: cx - rad - dp(6).float - tw else: cx + rad + dp(6).float
@@ -2461,7 +2519,7 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
       if i < bands.len: bound = bands[i].upTo
   # the knob, gliding to the value
   let v = clamp(if has: value else: lo, lo, hi)
-  let shown = animated(v, 450, "gauge:" & title)
+  let shown = animatedAt(makeId(fnv(title, static(fnv("charts.glassGauge:gauge:")))), v, 450)
   if has:
     let t = bandAngle(bands, lo, shown)
     let kx = cx + mid * cos(t)
@@ -2471,11 +2529,16 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
     disc(kx, ky, kr, color(255, 255, 255))
     disc(kx, ky, kr - float(dp(3)), if at >= 0: bandColor(bands, at) else: th.text)
   # the number inside the arc, the band's name under it
-  let numS = if has: formatFloat(value, ffDecimal, 1) else: "--.-"
+  var noValue {.global.} = "--.-"
+  let np = if has: numKept(value, 1) else: addr noValue
+  template numS: string = np[]
   let nh = lineHeight(vst)
   text(int(cx) - textWidth(numS, vst) div 2, int(cy) - int(float(nh) * 0.92), numS,
        if has: th.text else: muted, vst)
-  let name = if at >= 0: bands[at].label else: tr("No result yet")
+  var noResult {.global.}: string
+  if at < 0: noResult = tr("No result yet")
+  let namep = if at >= 0: unsafeAddr bands[at].label else: addr noResult
+  template name: string = namep[]
   if name.len > 0:
     let bc = if at >= 0: bandColor(bands, at) else: muted
     let pw = textWidth(name, pst) + dp(26)
@@ -2487,8 +2550,13 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
     text(pr.x + (pr.w - textWidth(name, pst)) div 2, pr.y + (pr.h - lineHeight(pst)) div 2, name,
          ink, pst)
   if accessOn:
-    let k = accessNode(arProgressBar, title, (if has: numS & (if name.len > 0: ", " & name else: "") else: name),
-                       r = r)
+    var said {.global.}: string             # (0.99.16: made in a room kept)
+    said.setLen(0)
+    if has:
+      said.add numS
+      if name.len > 0: said.add ", "
+    said.add name
+    let k = accessNode(arProgressBar, title, said, r = r)
     accessRange(k, lo, hi, v, 0)
 
 proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];

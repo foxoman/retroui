@@ -67,6 +67,8 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
+      - name: Five examples at rest allocate nothing (0.99.16) -- 120 frames each, counted by Nim's allocator
+        run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim
       - name: Drawn by the Vulkan backend under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice, a window read back (0.99.5; on OpenGL and the CPU among the tests)
@@ -74,13 +76,13 @@ jobs:
           # (a Vulkan call the spec does not allow fails the step, as any test that fails: Mali and
           # Adreno are less forgiving than lavapipe)
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_under test_canvasgpu test_gpubackends; do
+          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends; do
             RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
             if grep -q "Validation Error" vk-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
           done
           # (0.99.12: the frame drawn upright, as a window's image is drawn straight -- the passes told
           # so --: the same pixels)
-          for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915; do
+          for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915 test_v09916; do
             RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_UPRIGHT=1 nim c -r --hints:off tests/$t.nim 2>&1 | tee vku-$t.log
             if grep -q "Validation Error" vku-$t.log; then echo "$t (upright): Vulkan's validation layer said no"; exit 1; fi
           done
@@ -147,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        for: [linux, windows, macosx, android]
+        for: [linux, windows, macosx, android, ios]
     name: examples (${{ matrix.for }})
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -292,6 +292,7 @@ when not defined(wasm):
       req: Req
       count: int                  # frames seen
       frames: int                 # frames asked for
+      allocs: int                 # (0.99.16: what those frames allocated -- -d:nimAllocStats)
       untilMs: int                # (ui.now) when it is given up, or done
       target: uint32              # the control acted on: its id
       name: string
@@ -779,13 +780,15 @@ when not defined(wasm):
 
   proc pendingDone(): bool =
     ## (the command waited for is done: answered)
-    let p = pending
+    # (0.99.16: `p` the same as `pending`, not a copy of it each frame -- a request's strings and
+    # table copied while a script waits; once done, `pending` moved out, what `p` holds with it)
+    let p {.cursor.} = pending
     case p.what
     of wNone: return true
     of wAsk:
       # (the person asked to allow an agent's command: 1 yes, 2 no, 0 not yet)
       if p.count == 0: return false
-      pending = Pending()
+      let done {.used.} = move(pending)
       if p.count == 1:
         var again = p.req
         again.add ("allowed", "true", false)
@@ -805,14 +808,19 @@ when not defined(wasm):
       if p.target != 0:
         let i = byId(p.target)
         if i >= 0: res.add ",\"node\":" & nodeJson(i, accessLast[i])
-      pending = Pending()
+      let done {.used.} = move(pending)
       answer(p.req, res)
     of wFrames:
       inc pending.count
+      # (0.99.16: the frames' own allocations -- the one before, which took the step, aside)
+      if pending.count >= 2 and frameAllocs > 0: pending.allocs += frameAllocs
       if pending.count <= p.frames:
         nextFrame()
         return false
-      pending = Pending()
+      let done {.used.} = move(pending)
+      if frameAllocs >= 0:
+        # (built with -d:nimAllocStats: said, for a test of frames at rest -- tools/restallocs.sh)
+        stderr.writeLine "RETRO_SCRIPT: frames:" & $p.frames & " made " & $p.allocs & " allocations"
       answer(p.req, "\"ok\":true")
     of wHold:
       if ui.now < p.untilMs:
@@ -827,7 +835,7 @@ when not defined(wasm):
       if pending.count < 3 or accessRequests.len > 0:
         nextFrame()
         return false
-      pending = Pending()
+      let done {.used.} = move(pending)
       doCommand(p.req)
       return pending.what == wNone
     of wDrag:
@@ -857,17 +865,17 @@ when not defined(wasm):
         os.sleep(10)
         nextFrame()
         return false
-      pending = Pending()
+      let done {.used.} = move(pending)
       answer(p.req, "\"ok\":true")
     of wNode:
       let i = findCtl(p.name, p.roles, p.nth)
       if (i >= 0) != p.gone:
-        pending = Pending()
+        let done {.used.} = move(pending)
         if i >= 0: answer(p.req, "\"ok\":true,\"node\":" & nodeJson(i, accessLast[i]))
         else: answer(p.req, "\"ok\":true")
         return true
       if ui.now >= p.untilMs:
-        pending = Pending()
+        let done {.used.} = move(pending)
         fail(p.req, "\"" & p.name & "\" " & (if p.gone: "still there" else: "not there") &
                     " after " & p.req.str("timeout", "5000") & " ms")
         return true
@@ -876,7 +884,7 @@ when not defined(wasm):
       return false
     of wTool:
       if not toolSaid.done: return false
-      pending = Pending()
+      let done {.used.} = move(pending)
       answer(p.req, "\"ok\":true,\"text\":" & jstr(toolSaid.text))
     true
 

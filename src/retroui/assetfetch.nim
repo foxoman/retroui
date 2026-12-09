@@ -355,9 +355,22 @@ proc fetchHook*(group: int; handler: proc (r: FetchResult) {.closure.}) =
   ## instead of `fetchDone` -- a module's own downloads (`retroui/picture`'s, 0.97).
   groupHooks[group] = handler
 
+var hitsDue: seq[FetchResult]           # (asked for and already kept: handed on at the next pump)
+
 proc pump() =
   ## Moves what the workers finished to the UI thread's side and keeps the
   ## frames coming while downloads wait or run.
+  if hitsDue.len > 0:
+    # (0.99.16, Ramsa TV: a file already kept goes to its group's handler as a download does)
+    let hits = move hitsDue
+    hitsDue = @[]
+    ui.redraw = true
+    for r in hits:
+      let cb = groupHooks.getOrDefault(r.group, nil)
+      if cb != nil:
+        dec pendingCount
+        cb(r)
+      else: ready.add r
   if not started: return
   when not compileOption("threads"):
     # (a web page without threads: one download a frame, here)
@@ -396,8 +409,12 @@ proc fetchAsync*(url: string; group = 0; priority = 0; maxAgeSec = 7 * 24 * 3600
   inc pendingCount
   let hit = if url.len > 0: cachedPath(url, maxAgeSec) else: ""
   if url.len == 0 or hit.len > 0:
-    ready.add FetchResult(ticket: result, group: group, url: url, path: hit, cached: hit.len > 0,
-                          error: (if hit.len > 0: "" else: "no address"))
+    # (a file already kept, or no address: handed on at the next pump as a download's result is --
+    # to its group's handler (`fetchHook`) when it has one. It went to `ready` alone before: a
+    # group with a handler -- the pictures -- never heard of it, and a picture whose file was kept
+    # from an earlier run never came)
+    hitsDue.add FetchResult(ticket: result, group: group, url: url, path: hit, cached: hit.len > 0,
+                            error: (if hit.len > 0: "" else: "no address"))
     wakeIn(1)
     return
   start()

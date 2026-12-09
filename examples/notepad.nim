@@ -26,6 +26,12 @@ var
 
 proc docName(): string = (if path.len > 0: path.extractFilename else: "(Untitled)")
 
+var
+  shown: tuple[path: string; lines, bytes: int] = ("\0", -1, -1)
+  shownName, linesText, bytesText: string
+    ## (what the title and the status bar say, made again only when it changes: a frame at rest
+    ## makes no string)
+
 var editorId: Id
   ## The text area's id (from the frame before): its caret and selection
   ## live in `state(editorId)`.
@@ -139,8 +145,10 @@ app "Notepad", 620, 420:
       path = ""
       select(0, 0)
     else: replaceSelection(came.text)
-  let wanted = "Notepad - " & docName()
-  if ui.title != wanted: setTitle(wanted)
+  if shown.path != path:
+    shown.path = path
+    shownName = docName()
+    setTitle("Notepad - " & shownName)
   if closeRequested() and text != saved:
     cancelClose()
     leave()
@@ -193,12 +201,16 @@ app "Notepad", 620, 420:
       ui.keyUsed = true
       replaceSelection(now().format("HH:mm dd/MM/yyyy"))
 
-  statusbar(if status.len > 0: status elif text == saved: "Saved" else: "Modified",
-            $text.countLines & " lines", $text.len & " bytes")
+  let lines = text.countLines
+  if lines != shown.lines or text.len != shown.bytes:
+    (shown.lines, shown.bytes) = (lines, text.len)
+    linesText = $lines & " lines"
+    bytesText = $text.len & " bytes"
+  statusbar(if status.len > 0: status elif text == saved: "Saved" else: "Modified", linesText, bytesText)
   let fe = findBar(finder)
   if fe.next: findNext()
   if fe.prev: findNext(backwards = true)
-  accessName(docName())        # (what a screen reader calls the text: its file)
+  accessName(shownName)        # (what a screen reader calls the text: its file)
   editArea text, lines = -1
   editorId = ui.lastId
 

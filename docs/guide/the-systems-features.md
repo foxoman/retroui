@@ -11,6 +11,18 @@ can instead. [docs/system.md](../system.md) has what each call does on each
 system and what an app declares for it (Android permissions, Info.plist,
 https).
 
+## speedLog: how the app runs, in one text to send
+
+`speedLog()` (`retroui/speedlog`): Record, use the app, Stop, then Copy or Share one text -- the device and how it draws, the memory as it went, each page's frames at rest, with a finger down and gliding, each touch, the kit's calls into the system (how many a second), the allocations, and FINDINGS in plain words (SLOW, STUTTERS, GOOD). `speedLogNote(line)` puts the app's own lines in it -- at its top, or as it records with the second; `startSpeedLog`, `stopSpeedLog` and `speedLogText` make a control of the app's own; `speedLogGesture` opens the log's control over any page (two fingers held still two seconds, or Ctrl+Alt+Shift+L).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![speedLog: how the app runs, in one text to send, normal](../controls/speedlog-normal.png) | ![speedLog: how the app runs, in one text to send, touch screen](../controls/speedlog-touch-screen.png) | ![speedLog: how the app runs, in one text to send, dark scheme](../controls/speedlog-dark-scheme.png) |
+
+```nim
+speedLog()
+```
+
 ## notify, share, haptic
 
 Tell the user outside the window (`notify`: the system's notification; `setBadge`: the count on the app's icon), offer something to other apps (`share`: a share sheet, a share menu, Web Share), a tap felt (`haptic`), a buzz (`vibrate`). False where the system has none: the example falls back to a toast and the clipboard.
@@ -126,8 +138,9 @@ face, or the PIN or pattern of the screen lock -- before something private is sh
 (`reason` says what: "To show your saved passwords"). `unlockAnswer` tells how it went.
 On Android 9 and later it is the system's biometric sheet (the PIN beside the fingerprint
 from Android 10), before that -- or with no fingerprint or face set up -- the screen lock's
-page; on iOS and macOS the fingerprint or the face, with the passcode.
-False when it can't be asked here (Linux, Windows, no lock set): offer the app's own password.
+page; on iOS and macOS the fingerprint or the face, with the passcode; on Windows 10 and 11
+(0.99.11) Windows Hello's -- the face, the fingerprint or the PIN -- over the app's window.
+False when it can't be asked here (Linux, no lock set): offer the app's own password.
 
 ```nim
 proc unlockAnswer*(): LockAnswer
@@ -170,7 +183,13 @@ proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.}
 The app goes on in a small window over the others -- a video, a call, a timer keep showing
 while the user is elsewhere (Android 7 and later, an APK made with `retroapk --pip`). False
 where it can't: then `minimizeApp` is the nearest. `aspectW`:`aspectH` (0.99): its shape (a
-film's 16:9; Android 8 and later).
+film's 16:9; Android 8 and later). Windows, macOS and X11 (0.99.11): the app's window made a
+quarter of the screen wide, without its frame, kept over the others in the screen's lower
+right corner; dragged where the app has no control; a double click on it or Esc brings it
+back as it was (`pipChanged`, `inPictureInPicture` as on Android). iOS 15 and later
+(0.99.12): the system's small window showing the app's frames as drawn -- the middle of them
+of the shape asked for, the window's own buttons (no time line) --, on in the background (on
+the CPU there: the GPU's again as the app comes back).
 
 ```nim
 proc inPictureInPicture*(): bool
@@ -185,14 +204,18 @@ proc dragToApps*(paths: openArray[string]; text = ""): bool {.discardable.}
 Starts dragging `paths` (files of the app's) or `text` out to another app -- the one beside it
 in split screen, a small window --, from where the finger is (Android 7 and later; call it
 when a drag starts: `lifted`). On desktops a drag of the kit's (`startDrag` with `files`)
-already goes out of the window by itself.
+already goes out of the window by itself; there (0.99.11) this is the system's drag of
+`paths` too, while the button is down -- true when another app took them (no `text`). iOS
+(0.99.12): the system lifts a drag itself, with its long press -- this offers what it lifts,
+so call it as the finger comes down on what may be dragged (`pressed`), not at `lifted`.
 
 ```nim
 proc droppedFromApps*(): AppDrop
 ```
 
 What another app (beside it in split screen) dropped on this one this frame: files copied
-in, or text. (Desktops' file managers: `droppedFiles`.)
+in, or text. (Desktops' file managers: `droppedFiles`.) iOS (0.99.12): its files copied into
+the app's temporary folder ("dropped"); taken once the app has asked for them a first time.
 
 ```nim
 proc storeStart*(): StoreState {.discardable.}

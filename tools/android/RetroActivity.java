@@ -39,6 +39,14 @@ import java.lang.reflect.Method;
 public class RetroActivity extends NativeActivity {
   static native void nativeText(String text);
   static native void nativeWake();       // (0.99.4: the native loop woken -- a button pressed in place)
+
+  /** (0.99.16) Something kept for the native side -- a share, a notification's button, a
+   *  package's event, a media key --: the loop woken and the count of them it reads moved on, so
+   *  it asks for them then (not every frame: each asking its strings here, Java's garbage by the
+   *  megabyte a minute). Before the native side is there: nothing -- it asks once as it starts. */
+  static void posted() {
+    try { nativeWake(); } catch (Throwable t) { }
+  }
   static native void nativeInsets(int top, int left, int bottom, int right);
   /** What a screen reader asked of node `id` (RetroAccess); -1 one came, -2 it went. */
   static native void nativeAccess(int action, int id, String text, double num);
@@ -740,6 +748,7 @@ public class RetroActivity extends NativeActivity {
     takeShared(i);
     takeAction(i);
     RetroDevice.takeLink(i);
+    posted();
   }
 
   // A notification's button pressed (retroui/notify's actions): "tag\taction",

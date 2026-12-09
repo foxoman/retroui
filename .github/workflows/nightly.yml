@@ -111,7 +111,7 @@ jobs:
       - name: Nimony, built
         run: |
           git clone --depth 1 https://github.com/nim-lang/nimony build/nimony
-          cd build/nimony && nim c -r src/hastur build all
+          cd build/nimony && nim c -r src/hastur/hastur build all   # (its README's, 0.99.16)
       - name: The kit's pure modules through `nimony c`
         run: |
           pass=0; all=0; failed=""

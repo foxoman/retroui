@@ -121,9 +121,10 @@ proc ninePatch*(n: NinePatch; r: Rect; tint = Color(); edge = neStretch; fill = 
   let ys = [y0, y0 + dt, float(r.y + r.h) - db, float(r.y + r.h)]
   let us = [0, sl, pic.w - sr, pic.w]
   let vs = [0, st, pic.h - sb, pic.h]
-  proc part(src: Rect; x, y, w, h: float) =
-    if src.w <= 0 or src.h <= 0 or w <= 0 or h <= 0: return
-    drawBitmapPart(pic, src, x + w / 2, y + h / 2, w, h, tint = tintC)
+  # (a template, not a proc holding `pic` and `tintC`: no closure's room made each draw, 0.99.16)
+  template part(cut: Rect; px, py, pw, ph: float) =
+    if cut.w > 0 and cut.h > 0 and pw > 0 and ph > 0:
+      drawBitmapPart(pic, cut, px + pw / 2, py + ph / 2, pw, ph, tint = tintC)
   for j in 0 .. 2:
     for i in 0 .. 2:
       if i == 1 and j == 1 and not fill: continue

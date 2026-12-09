@@ -26,7 +26,7 @@
 ##     let ev = fileList(folder, fvIcons)
 ##     if ev.activated and ev.item.isDir: folder.open(ev.item.path)
 
-import std/[os, strutils, times, tables, sets, algorithm, monotimes, sequtils]
+import std/[os, strutils, times, tables, sets, algorithm, monotimes, sequtils, hashes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, core, widgets, business, extras, nerdicons, pixelicons, platform, files,
@@ -417,6 +417,10 @@ type
     todo: seq[string]
     group: int                   ## of its requests (its listings, its thumbnails)
     stats: tuple[files, folders: int; bytes: int64]
+    upFor: string                # (0.99.16: `canGoUp` of this folder: `upOk`)
+    upOk: bool
+    rowTexts: seq[tuple[sig: Hash; cols: array[4, string]]]
+      # (0.99.16: each row's name, size, kind and date as the details view shows them: `rowText`)
     needsAccess*: bool           ## `dir` is another app's folder, not given to
                                  ## this app yet (`askAccess`; `fileList` offers it)
     askedAt, polledAt: int
@@ -721,8 +725,13 @@ proc canGoForward*(m: FolderModel): bool = m.fwdStack.len > 0
   ## There is a folder to go forward to (`goForward`).
 proc canGoUp*(m: FolderModel): bool =
   ## The folder has a parent (`goUp`).
-  let d = m.heading
-  d.len > 0 and d.parentDir.len > 0 and d.parentDir != d
+  let h = if m.ticket != 0 and m.loadPath.len > 0: addr m.loadPath else: addr m.dir   # (`heading`)
+  if m.upFor != h[]:
+    # (0.99.16: found once a folder -- a toolbar asks every frame)
+    m.upFor = h[]
+    let d = h[]
+    m.upOk = d.len > 0 and d.parentDir.len > 0 and d.parentDir != d
+  m.upOk
 
 proc goBack*(m: FolderModel) =
   ## Opens the folder shown before this one (like a browser's Back).
@@ -1469,6 +1478,157 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
     result.activated = true
     result.item = m.current
 
+var listNow: FolderModel           # (0.99.16: the model `fileList` draws now -- its grid's procs')
+var listSmall, listExtraCol, listFolderCol: int
+var listLook: Hash                 # (the language and the dates' style this frame)
+
+proc rowText(m: FolderModel; r: int): ptr array[4, string] =
+  ## (0.99.16: a row's name, size, kind and date, made once while the item and the look are the
+  ## same: a folder's list drawn every frame allocates nothing)
+  if m.rowTexts.len != m.items.len: m.rowTexts.setLen(m.items.len)
+  let f = addr m.items[r]
+  let sig = !$(hash(f.path) !& hash(f.name) !& hash(f.size) !& hash(f.modified.toUnix) !&
+               hash(f.isDir) !& hash(f.stub) !& hash(m.showExtensions) !& listLook)
+  let e = addr m.rowTexts[r]
+  if e.sig != sig:
+    e.sig = sig
+    e.cols[0] = m.shownName(f[])
+    e.cols[1] = if f.isDir or f.stub: "" else: sizeText(f.size)
+    e.cols[2] = kindText(f[])
+    e.cols[3] = if f.stub: "" else: dateText(f.modified)
+  addr e.cols
+
+proc listCell(r, col: int; into: var string) {.nimcall.} =
+  let m = listNow
+  if col < 4: into.add rowText(m, r)[col]
+  elif col == listExtraCol: into.add m.extra(m.items[r])
+  elif col == listFolderCol: into.add m.items[r].path.parentDir
+
+proc listIcon(r: int): Icon {.nimcall.} = fileIcon(listNow.items[r], listSmall)
+
+proc listBadges(r: int): seq[Color] {.nimcall.} =
+  for t in listNow.items[r].tags: result.add tagColor(t)
+
+var dropNow: FolderModel   # (the list whose rows a drag is over: `listDropOk`'s)
+
+proc listDropOk(i: int): bool =
+  ## (a row -- -1 the list's empty part -- takes what is dragged over it)
+  let m = dropNow
+  if i < 0: m.canTake(m.dir)
+  else: m.items[i].isDir and m.canTake(m.items[i].path)
+
+proc iconItems(m: FolderModel; view: FileView; pic: int; thumbnails, tapActivates, checkboxes,
+               dragDrop: bool; dropOk: proc (i: int): bool): GridEvent =
+  ## (`fileList`'s icons, tiles, small icons and list: its closures made here, not in every
+  ## `fileList`)
+  iconView(m.items.len, proc (i: int): string = m.shownName(m.items[i]),
+    proc (i: int; r: Rect) =
+      let f = addr m.items[i]
+      if not (thumbnails and not f.stub and isPicture(f[]) and
+              drawPicture(r, f.path, f.modified.toUnix, priority = 1, group = m.group)):
+        image(r.x, r.y, fileIcon(f[], min(r.w, r.h)))
+      if f.tags != {}:
+        # (its colour tags: dots at the picture's lower right corner)
+        var cs: seq[Color]
+        for t in f.tags: cs.add tagColor(t)
+        let dw = badgeDotsW(cs.len)
+        badgeDots(r.x + r.w - dw, r.y + r.h - dp(5), cs, ui.theme.field),
+    m.sel, m.marked, height = -1, tapActivates = tapActivates,
+    checkboxes = checkboxes,
+    tile = (if view in {fvSmallIcons, fvList}: 180 elif view == fvTiles: max(220, pic * 4)
+            else: max(76, pic + 40)),
+    picSize = pic, oneLine = view in {fvSmallIcons, fvList}, columnWise = view == fvList,
+    detail = (if view == fvTiles:
+                proc (i: int): string =
+                  let f = addr m.items[i]
+                  kindText(f[]) & "\n" &
+                    (if f.isDir: dateText(f.modified) else: sizeText(f.size))
+              else: nil),
+    dragItems = dragDrop, dropOk = dropOk)
+
+proc groupedItems(m: FolderModel; c: var seq[Column]; narrow: bool; small, extraCol, folderCol: int;
+                  tapActivates, checkboxes, dragDrop: bool; dropOk: proc (i: int): bool): GridEvent =
+  ## (`fileList`'s details in groups -- its closures made here, not in every `fileList`)
+  # (in groups: a header row before each group's items, a folded group's items left out;
+  # the grid's rows mapped to the items and back)
+  var rows: seq[int]                  # an item, or -(g + 1): group g's header
+  var counts = newSeq[int](m.groupNames.len)
+  for g in m.groupOf: inc counts[g]
+  var last = -1
+  var selRow = -1
+  for i in 0 ..< m.items.len:
+    let g = m.groupOf[i]
+    if g != last:
+      if m.selHeader == g: selRow = rows.len
+      rows.add -(g + 1)
+      last = g
+    if m.groupNames[g] notin m.folded:
+      if i == m.sel and m.selHeader < 0: selRow = rows.len
+      rows.add i
+  var dsel = max(0, selRow)
+  var dmarked = newSeq[bool](rows.len)
+  for r, x in rows:
+    if x >= 0 and x < m.marked.len: dmarked[r] = m.marked[x]
+  let headBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.10 else: 0.05)
+  proc headerAt(r: int): int =
+    if r >= 0 and r < rows.len and rows[r] < 0: -rows[r] - 1 else: -1
+  proc itemAt(r: int): int =
+    if r >= 0 and r < rows.len and rows[r] >= 0: rows[r] else: -1
+  var gdrop: proc (i: int): bool = nil
+  if dropOk != nil:
+    gdrop = proc (r: int): bool =
+      if r < 0: dropOk(-1) elif rows[r] < 0: false else: dropOk(rows[r])
+  result = grid(c, rows.len, proc (r, col: int): string =
+    let x = rows[r]
+    if x < 0:
+      let g = -x - 1
+      if col == 0: (if m.groupNames[g] in m.folded: "+ " else: "- ") & m.groupNames[g] &
+                   "  (" & $counts[g] & ")"
+      else: ""
+    else:
+      let f = addr m.items[x]
+      case col
+      of 0: m.shownName(f[])
+      of 1: (if f.isDir or f.stub: "" else: sizeText(f.size))
+      of 2: kindText(f[])
+      of 3: (if f.stub: "" else: dateText(f.modified))
+      else: (if col == extraCol: m.extra(f[]) elif col == folderCol: f.path.parentDir else: "")
+  , dsel, dmarked, height = -1,
+    sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
+                  else: ord(m.sortBy)),
+    sortDescending = m.descending,
+    icon = proc (r: int): Icon = (if rows[r] < 0: Icon() else: fileIcon(m.items[rows[r]], small)),
+    typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
+    dragRows = dragDrop, dropOk = gdrop,
+    style = proc (r, col: int): CellStyle =
+      if rows[r] < 0: CellStyle(bold: true, bg: headBack) else: CellStyle(),
+    badges = proc (r: int): seq[Color] =
+      if rows[r] >= 0:
+        for t in m.items[rows[r]].tags: result.add tagColor(t))
+  # a header: a click, Enter or a double click folds it or opens it; Left folds, Right opens
+  let h = headerAt(dsel)
+  if h >= 0:
+    let name = m.groupNames[h]
+    var flip = (result.selChanged and (ui.pressed or ui.released)) or
+               (result.activated and headerAt(result.row) == h)
+    if canInput() and not ui.keyUsed:
+      if ui.key == KeyLeft and name notin m.folded: flip = true
+      elif ui.key == KeyRight and name in m.folded: flip = true
+      if flip and ui.key in {KeyLeft, KeyRight}: ui.keyUsed = true
+    if flip:
+      if name in m.folded: m.folded.excl name else: m.folded.incl name
+      ui.redraw = true
+    result.activated = false
+    m.selHeader = h
+  else:
+    m.selHeader = -1
+    let i = itemAt(dsel)
+    if i >= 0: m.sel = i
+  for r, x in rows:
+    if x >= 0 and x < m.marked.len: m.marked[x] = dmarked[r]
+  result.row = itemAt(result.row)
+  result.hot = itemAt(result.hot)
+
 proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = true;
                tapActivates = false; checkboxes = false; height = -1;
                iconSize = 0; dragDrop = true): FileListEvent =
@@ -1527,11 +1687,12 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
     return
   var ev: GridEvent
   if m.marked.len != m.items.len: m.marked.setLen(m.items.len)
+  # (0.99.16: the list's procs the module's, its closures in procs of their own: fileList made
+  # two closures' rooms a frame -- three with Nim 2.2's copies)
   var dropOk: proc (i: int): bool = nil
   if dragDrop:
-    dropOk = proc (i: int): bool =
-      if i < 0: m.canTake(m.dir)
-      else: m.items[i].isDir and m.canTake(m.items[i].path)
+    dropNow = m
+    dropOk = listDropOk
   # Ctrl + the wheel: the size of the icons
   if canInput() and ui.wheel != 0 and not ui.wheelUsed and CtrlPressed in ui.mods and
      mouseIn(rect(0, 0, ui.w, ui.h)):
@@ -1542,33 +1703,12 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
               elif iconSize > 0: iconSize
               elif view == fvTiles: 48
               elif bigIcons: 72 else: 48
-    ev = iconView(m.items.len, proc (i: int): string = m.shownName(m.items[i]),
-      proc (i: int; r: Rect) =
-        let f = addr m.items[i]
-        if not (thumbnails and not f.stub and isPicture(f[]) and
-                drawPicture(r, f.path, f.modified.toUnix, priority = 1, group = m.group)):
-          image(r.x, r.y, fileIcon(f[], min(r.w, r.h)))
-        if f.tags != {}:
-          # (its colour tags: dots at the picture's lower right corner)
-          var cs: seq[Color]
-          for t in f.tags: cs.add tagColor(t)
-          let dw = badgeDotsW(cs.len)
-          badgeDots(r.x + r.w - dw, r.y + r.h - dp(5), cs, ui.theme.field),
-      m.sel, m.marked, height = -1, tapActivates = tapActivates,
-      checkboxes = checkboxes,
-      tile = (if view in {fvSmallIcons, fvList}: 180 elif view == fvTiles: max(220, pic * 4)
-              else: max(76, pic + 40)),
-      picSize = pic, oneLine = view in {fvSmallIcons, fvList}, columnWise = view == fvList,
-      detail = (if view == fvTiles:
-                  proc (i: int): string =
-                    let f = addr m.items[i]
-                    kindText(f[]) & "\n" &
-                      (if f.isDir: dateText(f.modified) else: sizeText(f.size))
-                else: nil),
-      dragItems = dragDrop, dropOk = dropOk)
+    ev = iconItems(m, view, pic, thumbnails, tapActivates, checkboxes, dragDrop, dropOk)
   else:
     let narrow = isCompact()
-    var c = if narrow: m.phoneColumns else: m.columns
+    var c {.global.}: seq[Column]           # (0.99.16: its room reused, not made each frame)
+    c.setLen(0)
+    for x in (if narrow: m.phoneColumns.addr else: m.columns.addr)[]: c.add x
     # the name column takes the room the others leave
     var others = 0
     for i in 1 ..< c.len: others += c[i].width
@@ -1586,103 +1726,24 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
     if not grouped:
       m.selHeader = -1
       let small = min(ItemH - 2, FontH + 8)
-      ev = grid(c, m.items.len, proc (r, col: int): string =
-        let f = addr m.items[r]
-        case col
-        of 0: m.shownName(f[])
-        of 1: (if f.isDir or f.stub: "" else: sizeText(f.size))
-        of 2: kindText(f[])
-        of 3: (if f.stub: "" else: dateText(f.modified))
-        else: (if col == extraCol: m.extra(f[]) elif col == folderCol: f.path.parentDir else: "")
-      , m.sel, m.marked, height = -1,
+      # (0.99.16: the rows' texts kept, the grid's procs the module's: nothing made each frame)
+      let was = (listNow, listSmall, listExtraCol, listFolderCol, listLook)
+      listNow = m
+      listSmall = small
+      listExtraCol = extraCol
+      listFolderCol = folderCol
+      listLook = hash(uiLanguageCode()) !& hash(ord(dateStyle))
+      ev = grid(c, m.items.len, listCell, m.sel, m.marked, height = -1,
         sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
                       else: ord(m.sortBy)),
         sortDescending = m.descending,
-        icon = proc (r: int): Icon = fileIcon(m.items[r], small),
+        icon = listIcon,
         typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
-        dragRows = dragDrop, dropOk = dropOk,
-        badges = proc (r: int): seq[Color] =
-          for t in m.items[r].tags: result.add tagColor(t))
+        dragRows = dragDrop, dropOk = dropOk, badges = listBadges)
+      (listNow, listSmall, listExtraCol, listFolderCol, listLook) = was
     else:
-      # (in groups: a header row before each group's items, a folded group's items left out;
-      # the grid's rows mapped to the items and back)
-      var rows: seq[int]                  # an item, or -(g + 1): group g's header
-      var counts = newSeq[int](m.groupNames.len)
-      for g in m.groupOf: inc counts[g]
-      var last = -1
-      var selRow = -1
-      for i in 0 ..< m.items.len:
-        let g = m.groupOf[i]
-        if g != last:
-          if m.selHeader == g: selRow = rows.len
-          rows.add -(g + 1)
-          last = g
-        if m.groupNames[g] notin m.folded:
-          if i == m.sel and m.selHeader < 0: selRow = rows.len
-          rows.add i
-      var dsel = max(0, selRow)
-      var dmarked = newSeq[bool](rows.len)
-      for r, x in rows:
-        if x >= 0 and x < m.marked.len: dmarked[r] = m.marked[x]
-      let headBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.10 else: 0.05)
-      proc headerAt(r: int): int =
-        if r >= 0 and r < rows.len and rows[r] < 0: -rows[r] - 1 else: -1
-      proc itemAt(r: int): int =
-        if r >= 0 and r < rows.len and rows[r] >= 0: rows[r] else: -1
-      var gdrop: proc (i: int): bool = nil
-      if dropOk != nil:
-        gdrop = proc (r: int): bool =
-          if r < 0: dropOk(-1) elif rows[r] < 0: false else: dropOk(rows[r])
-      ev = grid(c, rows.len, proc (r, col: int): string =
-        let x = rows[r]
-        if x < 0:
-          let g = -x - 1
-          if col == 0: (if m.groupNames[g] in m.folded: "+ " else: "- ") & m.groupNames[g] &
-                       "  (" & $counts[g] & ")"
-          else: ""
-        else:
-          let f = addr m.items[x]
-          case col
-          of 0: m.shownName(f[])
-          of 1: (if f.isDir or f.stub: "" else: sizeText(f.size))
-          of 2: kindText(f[])
-          of 3: (if f.stub: "" else: dateText(f.modified))
-          else: (if col == extraCol: m.extra(f[]) elif col == folderCol: f.path.parentDir else: "")
-      , dsel, dmarked, height = -1,
-        sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
-                      else: ord(m.sortBy)),
-        sortDescending = m.descending,
-        icon = proc (r: int): Icon = (if rows[r] < 0: Icon() else: fileIcon(m.items[rows[r]], small)),
-        typeToEdit = false, tapActivates = tapActivates, checkboxes = checkboxes,
-        dragRows = dragDrop, dropOk = gdrop,
-        style = proc (r, col: int): CellStyle =
-          if rows[r] < 0: CellStyle(bold: true, bg: headBack) else: CellStyle(),
-        badges = proc (r: int): seq[Color] =
-          if rows[r] >= 0:
-            for t in m.items[rows[r]].tags: result.add tagColor(t))
-      # a header: a click, Enter or a double click folds it or opens it; Left folds, Right opens
-      let h = headerAt(dsel)
-      if h >= 0:
-        let name = m.groupNames[h]
-        var flip = (ev.selChanged and (ui.pressed or ui.released)) or
-                   (ev.activated and headerAt(ev.row) == h)
-        if canInput() and not ui.keyUsed:
-          if ui.key == KeyLeft and name notin m.folded: flip = true
-          elif ui.key == KeyRight and name in m.folded: flip = true
-          if flip and ui.key in {KeyLeft, KeyRight}: ui.keyUsed = true
-        if flip:
-          if name in m.folded: m.folded.excl name else: m.folded.incl name
-          ui.redraw = true
-        ev.activated = false
-        m.selHeader = h
-      else:
-        m.selHeader = -1
-        let i = itemAt(dsel)
-        if i >= 0: m.sel = i
-      for r, x in rows:
-        if x >= 0 and x < m.marked.len: m.marked[x] = dmarked[r]
-      ev.row = itemAt(ev.row)
-      ev.hot = itemAt(ev.hot)
+      ev = groupedItems(m, c, narrow, small, extraCol, folderCol, tapActivates, checkboxes, dragDrop,
+                        dropOk)
     if narrow:
       for i in 1 ..< min(m.phoneColumns.len, c.len): m.phoneColumns[i].width = c[i].width
     else:
@@ -1762,8 +1823,12 @@ proc editName*(m: FolderModel) =
 
 # ---- facts and the preview --------------------------------------------------------------------
 
-var pv: tuple[key: string; text: string; job: FileJob; size: tuple[w, h: int]; apk: ApkInfo;
-              apkIcon: Bitmap]
+var pv: tuple[key: Hash; text: string; job: FileJob; size: tuple[w, h: int]; apk: ApkInfo;
+              apkIcon: Bitmap; textLines: seq[string];
+              factsOf: Hash; factsDue: bool; facts: seq[(string, string)]; title, kind: string]
+  # (0.99.16: what it shows of the item made once -- its facts, its title, its text's lines --,
+  # again while something of it is on its way)
+var noFile: FileItem
 
 proc permissionsText*(path: string): string =
   ## "rwxr-xr-x" ("" on Windows or when it cannot be read).
@@ -1784,13 +1849,14 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
   ## Tall, the picture is above the details; wide (under a list on a
   ## phone), at their left.
   let one = items.len == 1
-  let f = if one: items[0] else: FileItem()
+  let f {.cursor.} = if one: items[0] else: noFile
   let n = items.len
-  let key = if one: f.path & "\0" & $f.modified.toUnix
-            else: "\0" & folder & "\0" & $n
+  let key = if one: !$(hash(f.path) !& hash(f.modified.toUnix))
+            else: !$(hash(folder) !& hash(n) !& 1)
   if key != pv.key:
     pv.key = key
     pv.text = ""
+    pv.textLines.setLen(0)
     if pv.job != nil: pv.job.cancel()
     pv.job = nil
     pv.size = (0, 0)
@@ -1812,7 +1878,9 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
           except ValueError: discard
     elif isTextFile(f) and f.size > 0 and pv.text.len == 0:
       let a = later(akHead, f.path & "\0" & $f.modified.toUnix, waitMs = 40)
-      if a.known and a.value.len == 1: pv.text = a.value[0]
+      if a.known and a.value.len == 1:
+        pv.text = a.value[0]
+        for line in pv.text.splitLines: pv.textLines.add line.replace("\t", "  ")
   if pv.job != nil and pv.job.state == jsRunning:
     pv.job.run(4)
     wakeIn(1)
@@ -1861,9 +1929,9 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
     let st = style(mono = true, size = (if wide: 0.7 else: 0.85))
     let lh = lineHeight(st)
     var ty = pr.y + dp(4)
-    for line in pv.text.splitLines:
+    for line in pv.textLines:
       if ty > pr.y + pr.h: break
-      text(pr.x + dp(4), ty, line.replace("\t", "  "), th.fieldText, st)
+      text(pr.x + dp(4), ty, line, th.fieldText, st)
       ty += lh
     popClip()
     shown = true
@@ -1873,64 +1941,76 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
     let st = style(size = float(min(pr.h, pr.w)) * 0.55 / float(FontH))
     text(pr.x + (pr.w - textWidth(g, st)) div 2, pr.y + (pr.h - lineHeight(st)) div 2,
          g, c, st)
-  # the name and the facts
-  let title = if one: f.name elif n > 1: countText(n, "item") & tr(" selected")
-              else: folder.extractFilename
-  for line in wrapLines(title, w, true):
+  # the name and the facts (0.99.16: made again only when what they say changed, or while a part of
+  # them is on its way)
+  var sig = hash(key) !& hash(wide) !& hash(pv.size.w) !& hash(pv.size.h) !& hash(pv.apk.ok) !&
+            hash(folderStats.files) !& hash(folderStats.folders) !& hash(folderStats.bytes) !&
+            hash(uiLanguageCode())
+  if n > 1:
+    for it in items: sig = sig !& hash(it.path)
+  if pv.job != nil: sig = sig !& hash(ord(pv.job.state))
+  if pv.factsDue or !$sig != pv.factsOf:
+    pv.factsOf = !$sig
+    pv.factsDue = false
+    pv.title = if one: f.name elif n > 1: countText(n, "item") & tr(" selected")
+               else: folder.extractFilename
+    pv.kind = if one: kindText(f) elif n > 1: "" else: tr("File folder")
+    pv.facts.setLen(0)
+    if one:
+      if pv.apk.ok:
+        if pv.apk.label.len > 0: pv.facts.add ("App", pv.apk.label)
+        if pv.apk.versionName.len > 0: pv.facts.add ("Version", pv.apk.versionName)
+        pv.facts.add ("Package", pv.apk.package)
+      if not f.isDir: pv.facts.add ("Size", sizeText(f.size))
+      elif pv.job != nil:
+        let busy = pv.job.state == jsRunning
+        if busy: pv.factsDue = true
+        pv.facts.add ("Size", sizeText(pv.job.totalBytes) & (if busy: "..." else: ""))
+        pv.facts.add ("Contains", countText(pv.job.files, "file") & tr(", ") &
+                   countText(max(0, pv.job.folders - 1), "folder"))
+      pv.facts.add ("Modified", dateText(f.modified))
+      if pv.size.w > 0:
+        pv.facts.add ("Picture", $pv.size.w & " x " & $pv.size.h & tr(" pixels"))
+      if f.readOnly: pv.facts.add ("Access", tr("read only"))
+      if f.isLink:
+        let t = later(akLinkTarget, f.path, waitMs = 20)
+        if not t.known: pv.factsDue = true
+        pv.facts.add ("Link to", (if t.known and t.value.len > 0: t.value[0] elif t.known: "?" else: "..."))
+      if not wide: pv.facts.add ("Location", f.path.parentDir)
+    elif n > 1:
+      var bytes = 0'i64
+      var nf, nd = 0
+      for it in items:
+        if it.isDir: inc nd
+        else:
+          inc nf
+          bytes += it.size
+      pv.facts.add ("Files", countText(nf, "file") & " (" & sizeText(bytes) & ")")
+      if nd > 0: pv.facts.add ("Folders", countText(nd, "folder"))
+    elif folder.len > 0:
+      pv.facts.add ("Contains", countText(folderStats.files, "file") & ", " &
+                 countText(folderStats.folders, "folder"))
+      if folderStats.files > 0: pv.facts.add ("Files", sizeText(folderStats.bytes))
+      let sp = diskSpaceCached(folder)
+      if sp.total <= 0: pv.factsDue = true
+      if sp.total > 0: pv.facts.add ("Free", sizeText(sp.free) & tr(" of ") & sizeText(sp.total))
+      if not wide: pv.facts.add ("Location", folder)
+  for line in wrapLinesKept(pv.title, w, true)[]:
     text(x, y, line, th.fieldText, true)
     y += FontH
-  let kind = if one: kindText(f) elif n > 1: "" else: tr("File folder")
-  if kind.len > 0:
-    text(x, y, kind, secondaryText())
+  if pv.kind.len > 0:
+    text(x, y, pv.kind, secondaryText())
     y += FontH
   y += dp(4)
   hline(x, y, w, th.face)
   y += dp(4)
-  var facts: seq[(string, string)]
-  if one:
-    if pv.apk.ok:
-      if pv.apk.label.len > 0: facts.add ("App", pv.apk.label)
-      if pv.apk.versionName.len > 0: facts.add ("Version", pv.apk.versionName)
-      facts.add ("Package", pv.apk.package)
-    if not f.isDir: facts.add ("Size", sizeText(f.size))
-    elif pv.job != nil:
-      let busy = pv.job.state == jsRunning
-      facts.add ("Size", sizeText(pv.job.totalBytes) & (if busy: "..." else: ""))
-      facts.add ("Contains", countText(pv.job.files, "file") & tr(", ") &
-                 countText(max(0, pv.job.folders - 1), "folder"))
-    facts.add ("Modified", dateText(f.modified))
-    if pv.size.w > 0:
-      facts.add ("Picture", $pv.size.w & " x " & $pv.size.h & tr(" pixels"))
-    if f.readOnly: facts.add ("Access", tr("read only"))
-    if f.isLink:
-      let t = later(akLinkTarget, f.path, waitMs = 20)
-      facts.add ("Link to", (if t.known and t.value.len > 0: t.value[0] elif t.known: "?" else: "..."))
-    if not wide: facts.add ("Location", f.path.parentDir)
-  elif n > 1:
-    var bytes = 0'i64
-    var nf, nd = 0
-    for it in items:
-      if it.isDir: inc nd
-      else:
-        inc nf
-        bytes += it.size
-    facts.add ("Files", countText(nf, "file") & " (" & sizeText(bytes) & ")")
-    if nd > 0: facts.add ("Folders", countText(nd, "folder"))
-  elif folder.len > 0:
-    facts.add ("Contains", countText(folderStats.files, "file") & ", " &
-               countText(folderStats.folders, "folder"))
-    if folderStats.files > 0: facts.add ("Files", sizeText(folderStats.bytes))
-    let sp = diskSpaceCached(folder)
-    if sp.total > 0: facts.add ("Free", sizeText(sp.free) & tr(" of ") & sizeText(sp.total))
-    if not wide: facts.add ("Location", folder)
-  let factsEnd = drawFacts(x, y, w, facts)
+  let factsEnd = drawFacts(x, y, w, pv.facts)
   # the buttons at the bottom; when it scrolls, under the facts
   let btnY = if scrolls: factsEnd + dp(6) else: r.y + r.h - CtrlH - pad
   var need = factsEnd + off - r.y + pad
   if one and buttons: need += dp(6) + CtrlH
   if wide: need = max(need, pr.h + 2 * pad)
   popClip()
-  if one: result.item = f
   if one and buttons and btnY + CtrlH > r.y and btnY < r.y + r.h:
     pushClip(inset(r, 1))
     pushFrame(rect(x, btnY, w, 0))
@@ -1947,6 +2027,8 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
         if button("Propert&ies"): result.properties = true
     discard popFrame()
     popClip()
+  # (the item the buttons are for, given with a click: 0.99.16, not copied each frame)
+  if one and (result.open or result.share or result.properties): result.item = f
   # the scroll bar, the wheel, a finger
   var o = off
   if scrolls:
@@ -1968,7 +2050,11 @@ proc filePreview*(m: FolderModel; buttons = true; height = -1;
                   followHover = true): PreviewEvent =
   ## The details pane of `m`: the item the mouse rests on (`followHover`),
   ## else what is selected, else the folder.
-  var shown: seq[FileItem]
+  var shown {.global.}: seq[FileItem]      # (0.99.16: its room and its items' strings' kept)
+  var n = 0
+  template put(it: FileItem) =
+    if n < shown.len: shown[n] = it else: shown.add it
+    inc n
   if followHover and m.attention.len > 0:
     var i = m.attentionAt
     if i < 0 or i >= m.items.len or m.items[i].path != m.attention:
@@ -1978,14 +2064,14 @@ proc filePreview*(m: FolderModel; buttons = true; height = -1;
           i = k
           break
       m.attentionAt = i
-    if i >= 0: shown.add m.items[i]
+    if i >= 0: put m.items[i]
     else: m.attention = ""
-  if shown.len == 0 and m.marked.len == m.items.len:
+  if n == 0 and m.marked.len == m.items.len:
     # the current item first when it is one of them
-    if m.sel >= 0 and m.sel < m.items.len and m.marked[m.sel]: shown.add m.items[m.sel]
+    if m.sel >= 0 and m.sel < m.items.len and m.marked[m.sel]: put m.items[m.sel]
     for i, mk in m.marked:
-      if mk and i != m.sel: shown.add m.items[i]
-  filePreview(shown, m.dir, m.stats, buttons, height)
+      if mk and i != m.sel: put m.items[i]
+  filePreview(shown.toOpenArray(0, n - 1), m.dir, m.stats, buttons, height)
 
 proc typedPath*(s: string): string =
   ## A path as typed in an address bar, made whole: `~` the home folder, `$NAME` and `${NAME}` (and
@@ -2821,7 +2907,8 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
     result = true
 
 var picker: tuple[model: FolderModel; name: string; msg: string; opened: bool;
-                  pattern: int; focusName: bool; key: string; access: bool; owner: pointer]
+                  pattern: int; focusName: bool; key: string; access: bool; owner: pointer;
+                  crumbsOf: string; crumbs: seq[string]]
   # (`owner`: the `open` of the picker that opened it -- another closed one with the same mode
   # and title, a flow's and the menu's Save As, does not start it again each frame: 0.98)
 
@@ -2912,7 +2999,10 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
   ## its folders, a desktop's home, its folders and drives.
   # (a program may have several pickers -- Open, Save As, Place -- that
   # share this state: the one open keeps it)
-  let key = $mode & ":" & title
+  template key: string = $mode & ":" & title     # (made only where it is kept: 0.99.16)
+  proc keyIs(k: string; mode: business.FileMode; title: string): bool =
+    let m = $mode
+    k.len == m.len + 1 + title.len and k.startsWith(m) and k[m.len] == ':' and k.endsWith(title)
   when defined(wasm):
     # (a web page: the browser's file chooser; saving through /downloads)
     if mode != fmFolder: return webFileDialog(open, path, mode, patterns, key)
@@ -2922,9 +3012,9 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
     if mode == fmFolder and systemFoldersOn(): return systemFolderDialog(open, path, key)
     pumpSystemFiles()
   if not open:
-    if picker.key == key and picker.owner == cast[pointer](addr open): picker.opened = false
+    if picker.key.keyIs(mode, title) and picker.owner == cast[pointer](addr open): picker.opened = false
     return false
-  if not picker.opened or picker.key != key or picker.owner != cast[pointer](addr open):
+  if not picker.opened or not picker.key.keyIs(mode, title) or picker.owner != cast[pointer](addr open):
     picker.key = key
     picker.owner = cast[pointer](addr open)
     picker.opened = true
@@ -2981,17 +3071,20 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
         if platformName() == "android" and not storageAccess():
           menuSeparator()
           if menuItem("Allow Access to Your Files..."): requestStorageAccess()
-      var parts: seq[string]
-      var p = m.dir
-      while p.len > 0:
-        parts.insert(if p.extractFilename.len > 0: p.extractFilename else: p, 0)
-        let up = p.parentDir
-        if up == p or up.len == 0: break
-        p = up
-      let hit = breadcrumb(parts)
+      if picker.crumbsOf != m.dir:
+        # (the path's parts made once a folder: 0.99.16)
+        picker.crumbsOf = m.dir
+        picker.crumbs.setLen(0)
+        var p = m.dir
+        while p.len > 0:
+          picker.crumbs.insert(if p.extractFilename.len > 0: p.extractFilename else: p, 0)
+          let up = p.parentDir
+          if up == p or up.len == 0: break
+          p = up
+      let hit = breadcrumb(picker.crumbs)
       if hit >= 0:
         var target = m.dir
-        for _ in 0 ..< parts.len - 1 - hit: target = target.parentDir
+        for _ in 0 ..< picker.crumbs.len - 1 - hit: target = target.parentDir
         m.open(target)
     if platformName() == "android":
       let has = storageAccess()

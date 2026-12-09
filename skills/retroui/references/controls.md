@@ -1,10 +1,21 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.16
+
+- Pictures in a `memo`'s code: nothing to do -- a `pictureAt(r, src)` not there yet is drawn into
+  its place when it comes, the memo's code not run again; a `pictureBitmap` one runs it again
+  once. `pictureBitmap(src, w, h, keep = true)` is asked once and stays asked for until it comes.
+  `pictureError(src)` says why one never came ("HTTP 404", "this picture cannot be read").
+- `sheetScrim`'s sheet is the dialog on top until the layer it was called on is popped -- what
+  you draw after `popLayer()` is the page's again.
+- A label of several lines or a wrapped one keeps its lines while its text, room and style stay;
+  a string you draw from your state is yours to keep (`(n, text)`, made again when `n` changes).
 
 ## New in 0.99.15
 

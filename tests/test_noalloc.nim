@@ -9,10 +9,16 @@
 ## canvas's shapes are made again, but under 400 a frame (0.99.7's: 2,400). 0.99.15: a form with a
 ## text box (hello's: three a frame before); an icon button, a segmented choice, a pill, an empty
 ## state (one to four a frame before); a report's pages (each page's drawing copied a frame before). A widget's id of a kind and a label: no string made for it.
+## 0.99.16: an alert and an action sheet, labels on a glass pane, a line chart's axis, a label of
+## two lines and a wrapped one, a grid of a table's rows, a form a screen reader reads (none a
+## frame); the Open dialog (81 a frame before, none now); Retro Tasks' pages, a phone's and a
+## tablet's (16 to 166 a frame before, none now).
 
 import std/strutils
 import retroui
-import retroui/[feed, game, motion, lottie, report]
+import std/os
+import retroui/[feed, game, motion, lottie, report, mobile, charts, filewidgets, business]
+import ../examples/tasks/[model, screens]
 import harness
 
 when not defined(nimAllocStats):
@@ -44,6 +50,15 @@ var on = false
 var buf: string
 var buf2 = "World"
 var paras: seq[string]
+var on2, on3, on4 = true
+let series = @[@[3.0, 5.0, 4.0, 8.0, 6.0], @[1.0, 2.0, 6.0, 3.0, 2.0]]
+var cols3 = @[column("Month", 80), column("Sales", 80), column("Costs", 80)]
+var table: seq[seq[string]]
+for i in 0 ..< 20: table.add @["Month " & $i, $(i * 3), $(i * 2)]
+let pickDir = getTempDir() / "retro-noalloc-picker"
+createDir(pickDir)
+for i in 0 ..< 6: writeFile(pickDir / ("file" & $i & ".txt"), "hello " & $i)
+var pickPath = pickDir / "file0.txt"
 for i in 0 ..< 12:
   var p = "Paragraph " & $i & ". "
   while p.len < 400: p.add "The quick brown fox jumps over the lazy dog while the slow green turtle "
@@ -144,6 +159,35 @@ view = proc () =
       doc.heading("Invoice 42")
       for i in 0 ..< 30: doc.paragraph("Line " & $i & ": the quick brown fox jumps over the lazy dog.")
     reportView(doc, height = 360)
+  of 15:
+    # (0.99.16: an alert -- its message wrapped anew, its id glued from its words, each frame --,
+    # an action sheet, labels on a glass pane in capitals)
+    discard alertBox(on2, "Delete?", "This cannot be undone, and the long message wraps.",
+                     ["Cancel", "Delete"])
+    discard actionSheet(on3, "Share", ["Copy", "Mail", "Delete"], destructive = 2)
+    materialLabel("Avg. speed:", "30 km/h")
+  of 16:
+    # (0.99.16: a line chart -- its axis's numbers written twice each frame, its series copied)
+    lineChart(series, h = 200)
+  of 17:
+    # (0.99.16: a label of two lines, and one wrapped in its room -- split and wrapped each frame)
+    label "First line\nSecond line"
+    label("A long line that has to wrap because it is wider than the window is, then wraps " &
+          "again and again until it is done with its words, and then some more words of it")
+  of 18:
+    # (0.99.16: a grid of a table's rows -- each cell copied, its closure made, each frame)
+    discard grid(cols3, table, sel)
+  of 19:
+    # (0.99.16: a form as a screen reader reads it -- each node's name made anew each frame)
+    accessKeep = true
+    row([60, -1]):
+      label "&Name:"
+      discard edit(buf2)
+    discard button("OK")
+  of 20:
+    # (0.99.16: the Open dialog -- its preview's facts, its path's parts, its rows' sizes and
+    # dates written anew each frame: 81 allocations a frame before)
+    discard filePicker(on4, pickPath)
   of 9:
     for i in 0 ..< 500:
       var x: float
@@ -162,7 +206,10 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (8, "text in another size every frame"), (9, "500 springs in a loop"),
                   (10, "avatars beside their names"), (12, "a form with a text box (hello's)"),
                   (13, "an icon button, a segmented choice, a pill, an empty state"),
-                  (14, "a report's pages on their desk (invoice's)")]:
+                  (14, "a report's pages on their desk (invoice's)"),
+                  (15, "an alert, an action sheet, labels on a glass pane"),
+                  (16, "a line chart, its axis's numbers"), (17, "a label of two lines, a wrapped one"),
+                  (18, "a grid of a table's rows"), (19, "a form a screen reader reads")]:
   scene = s
   if s == 7:
     uiLook = lookGloss
@@ -180,6 +227,21 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
     # (0.99.15: nor cycles for ORC's collector to find -- Nim 3 has none)
     let cyc = GC_orcStats().freedCyclicObjects - c0
     check cyc == 0, name & ": ...no cycle freed (" & $cyc & ")"
+accessKeep = false
+# (0.99.16: the Open dialog -- 81 a frame before; none now: its list's closures made only for
+# icons and groups, not for every list, and its kinds of file read in place -- with Nim 2.2 they
+# were copied)
+scene = 20
+for i in 0 ..< 200:
+  run()
+  sleep(5)                       # (its folder listed on a worker meanwhile)
+block:
+  let a = getAllocStats()
+  run(30)
+  let d = getAllocStats() - a
+  let n = parseInt(($d).split(':')[1].split(',')[0].strip)
+  check n == 0, "the Open dialog at rest: " & $n & " allocations in 30 frames (0.99.15's: 81 a frame)"
+removeDir(pickDir)
 # (0.99.8: a canvas's shapes are made again each frame -- the strokes' outlines, a gradient's
 # colors --, its paths' points and polygons kept from frame to frame)
 scene = 11
@@ -190,4 +252,67 @@ block:
   let d = getAllocStats() - a
   let per = parseInt(($d).split(':')[1].split(',')[0].strip) div 30
   check per < 400, "12 Lottie animations each drawn anew: " & $per & " allocations a frame (0.99.7's: 2,400)"
+
+# ---- (0.99.16) a whole app's pages: Retro Tasks (examples/tasks), each page at rest -------------
+# (its words kept: the page read where it is kept, the rows' keys and the bars' words written in
+# strings kept from frame to frame, a task's day and a note's title made when they change; and the
+# kit's under it: a row's detail and title cut short, the date and time wheels, a group's header,
+# the settings rows, Appearance's lists -- 16 to 166 allocations a frame on its pages before)
+let tasksHome = getTempDir() / "retro-noalloc-tasks"
+createDir(tasksHome)
+putEnv("HOME", tasksHome)                  # (its file kept here, nowhere of the user's)
+putEnv("XDG_DATA_HOME", tasksHome)
+putEnv("APPDATA", tasksHome)
+loadStore()
+block:
+  let a = newTask("Call the bank", "Reminders")
+  let b = newTask("Book the hall", "Reminders")
+  let c = newTask("Send the plan", "Reminders")
+  discard newTask("Dates", "Shopping")
+  store.tasks[find(a)].due = today()
+  store.tasks[find(a)].dueTime = 9 * 60 + 5
+  store.tasks[find(b)].due = today().addDays(3)
+  store.tasks[find(c)].due = today().addDays(-1)
+  store.tasks[find(b)].flagged = true
+  setDone(c, true)
+  let n1 = newNote("Drill plan\n\nThe third floor at ten.\nTell the desk.")
+  discard newNote("Second\nmore")
+  store.notes[findNote(n1)].pinned = true
+  store.showDone = true
+  saveStore()                     # (written now: not two seconds on, in the frames counted)
+  uiLook = lookGloss
+  ui.theme = GlossLight
+  view = proc () = tasksView()
+  proc atRest(what: string) =
+    run(90)
+    let s0 = getAllocStats()
+    run(30)
+    let n = parseInt(($(getAllocStats() - s0)).split(':')[1].split(',')[0].strip)
+    check n == 0, "Retro Tasks at rest, " & what & ": " & $n & " allocations in 30 frames"
+  for wide in [false, true]:
+    splitAt = if wide: 300 else: 100_000      # (a tablet's: the tab's first page down the left)
+    let lay = if wide: "a tablet's " else: "a phone's "
+    for t in 0 .. 3:
+      tab = t
+      stacks[t] = @[stacks[t][0]]
+      atRest(lay & ["lists", "notes", "search", "settings"][t])
+    tab = 0
+    for p in ["list:Reminders", "smart:Today", "smart:Upcoming", "smart:Completed", "task:" & $a]:
+      stacks[0] = @["home", p]
+      atRest(lay & p)
+    editing = true
+    stacks[0] = @["home", "list:Reminders"]
+    atRest(lay & "a list in Edit")
+    editing = false
+    tab = 1
+    stacks[1] = @["notes", "note:" & $n1]
+    atRest(lay & "a note")
+    tab = 2
+    query = "plan"
+    atRest(lay & "a search")
+    query = ""
+    tab = 3
+    stacks[3] = @["settings", "appearance"]
+    atRest(lay & "Appearance")
+removeDir(tasksHome)
 echo "noalloc: ", passed, " checks passed"

@@ -477,6 +477,9 @@ proc sharedIn*(): SharedIn =
   ## gets files on its command line (`appArguments`). Cheap: ask it each
   ## frame.
   when androidApp:
+    # (0.99.16: Java asked only when it said something was shared -- not every frame)
+    var asked {.global.}: JavaAsked
+    if not askJava(asked): return
     let r = systemCall("sharedIn", "")
     if r.len == 0: return
     for e in r.split('\x01'):

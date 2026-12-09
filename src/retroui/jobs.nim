@@ -35,12 +35,14 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[locks, atomics]
-from std/strutils import parseBiggestInt
+from std/strutils import parseBiggestInt, parseInt, startsWith, endsWith, splitLines, strip, split,
+                         toLowerAscii, find
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core, http, fetch
 when compileOption("threads"):
-  import std/[monotimes, times]
+  import std/[monotimes, times, uri]
   from std/os import nil
+  from std/os import fileExists, createDir, removeFile, moveFile, getFileSize, parentDir
 export http, fetch.downloadedSoFar, fetch.stopDownload
 when compileOption("threads"):
   import std/typedthreads
@@ -424,3 +426,172 @@ proc download*(url, dest: string; headers: openArray[(string, string)] = [];
     let err = httpDownload(url, dest, c, hs, resume, size, timeoutSec)
     if err.len > 0: raise newException(IOError, err)
     dest, onDone)
+
+when compileOption("threads"):
+  proc hlsAttr(line, name: string): string =
+    ## (an attribute of an HLS tag's line -- BANDWIDTH=800000, URI="key.bin" --, "" when none)
+    var i = 0
+    while true:
+      i = line.find(name & "=", i)
+      if i < 0: return ""
+      if i > 0 and line[i - 1] in {':', ','}: break
+      inc i
+    let j = i + name.len + 1
+    if j < line.len and line[j] == '"':
+      let e = line.find('"', j + 1)
+      return if e < 0: line[j + 1 .. ^1] else: line[j + 1 ..< e]
+    let e = line.find(',', j)
+    line[j ..< (if e < 0: line.len else: e)]
+
+  proc recordHls(url, part, stop: string; hs: seq[(string, string)]; until: MonoTime;
+                 ctl: JobCtl): string {.gcsafe.} =
+    ## (an HLS stream's pieces, as its playlist names them, written on to `part` one after another
+    ## -- a live one's playlist read again as its pieces come -- until it ends, `stop` is there,
+    ## `until` passes or the job is cancelled; "" when something came)
+    proc over(): bool =
+      (ctl.head != nil and ctl.cancelled) or fileExists(stop) or
+        (until != MonoTime() and getMonoTime() >= until)
+    var f: File
+    if not open(f, part, fmAppend): return "cannot write " & part
+    defer: f.close()
+    var media = url
+    var last = -1
+    var mapDone, gotAny = false
+    var misses = 0
+    while not over():
+      let r = httpRequest("GET", media, hs, timeoutSec = 20)
+      if not r.ok or not r.body.startsWith("#EXTM3U"):
+        inc misses
+        if misses < 3 and gotAny:
+          os.sleep(1000)
+          continue
+        if gotAny: break              # (the stream ended)
+        return if r.status == 0: r.error
+               elif r.ok: "not a stream's playlist"
+               else: "the server answered " & $r.status
+      misses = 0
+      let lines = r.body.splitLines
+      var best = -1
+      var variant, mapUri = ""
+      var first, target = 0
+      var ended = false
+      var pieces: seq[string]
+      for i, l0 in lines:
+        let l = l0.strip
+        if l.startsWith("#EXT-X-STREAM-INF"):
+          # (a master playlist: the variant of the most bits a second)
+          let bw = try: parseInt(hlsAttr(l, "BANDWIDTH")) except ValueError: 0
+          var k = i + 1
+          while k < lines.len and (lines[k].strip.len == 0 or lines[k].startsWith("#")): inc k
+          if k < lines.len and bw > best:
+            best = bw
+            variant = lines[k].strip
+        elif l.startsWith("#EXT-X-MEDIA-SEQUENCE:"):
+          first = try: parseInt(l[22 .. ^1].strip) except ValueError: 0
+        elif l.startsWith("#EXT-X-TARGETDURATION:"):
+          target = try: parseInt(l[22 .. ^1].strip) except ValueError: 0
+        elif l.startsWith("#EXT-X-ENDLIST"): ended = true
+        elif l.startsWith("#EXT-X-KEY") and hlsAttr(l, "METHOD") notin ["", "NONE"]:
+          return "the stream is encrypted: it cannot be recorded"
+        elif l.startsWith("#EXT-X-MAP"): mapUri = hlsAttr(l, "URI")
+        elif l.len > 0 and l[0] != '#': pieces.add l
+      if variant.len > 0:
+        media = $combine(parseUri(media), parseUri(variant))
+        continue
+      if mapUri.len > 0 and not mapDone:
+        # (fragmented MP4: its header first, once)
+        let m = httpRequest("GET", $combine(parseUri(media), parseUri(mapUri)), hs, timeoutSec = 30)
+        if not m.ok: return "the stream's header did not come (" & $m.status & ")"
+        f.write m.body
+        mapDone = true
+      for j, p in pieces:
+        let n = first + j
+        if n <= last: continue
+        if over(): break
+        let g = httpRequest("GET", $combine(parseUri(media), parseUri(p)), hs, timeoutSec = 30)
+        if g.ok:
+          f.write g.body
+          f.flushFile()
+          gotAny = true
+        last = n                      # (one that did not come is not asked again: the stream goes on)
+      if ended: break
+      # (a live stream: its playlist read again in half a piece's time)
+      var waited = 0
+      while waited < max(1, target) * 500 and not over():
+        os.sleep(100)
+        waited += 100
+    if not gotAny: return (if over(): "stopped" else: "nothing came")
+
+  proc recordInto(url, dest: string; seconds: int; hs: seq[(string, string)];
+                  ctl: JobCtl): string {.gcsafe.} =
+    let part = dest & ".part"
+    let stop = dest & ".stop"
+    try:
+      createDir(dest.parentDir)
+      removeFile(stop)
+      removeFile(part)
+    except OSError: discard
+    let until = if seconds > 0: getMonoTime() + initDuration(seconds = seconds) else: MonoTime()
+    let path = url.split('?')[0].toLowerAscii
+    var hls = path.endsWith(".m3u8") or path.endsWith(".m3u")
+    if not hls:
+      when defined(ios) or defined(wasm):
+        return "a stream without end is not recorded here (iOS's HTTP gives a body whole): HLS is"
+      else:
+        # (a stream of one piece without end -- MPEG-TS --: downloaded on a thread of its own, its
+        # part kept when it is stopped)
+        var f = Fetching(url: url, dest: dest, headers: hs, resume: true, timeoutSec: 0)
+        var th: Thread[ptr Fetching]
+        createThread(th, fetching, addr f)
+        var asked = false
+        while not f.done.load:
+          if not asked and ((ctl.head != nil and ctl.cancelled) or
+                            (seconds > 0 and getMonoTime() >= until)):
+            stopDownload(dest)
+            asked = true
+          os.sleep(100)
+        joinThread(th)
+        if f.error.endsWith("stopped"):
+          try:
+            moveFile(part, dest)
+            removeFile(stop)
+          except OSError as e: return e.msg
+          return ""
+        if f.error.len > 0: return f.error
+        # (it ended by itself: a playlist after all, or a stream that ended)
+        var head = newString(7)
+        try:
+          var h = open(dest)
+          head.setLen h.readChars(toOpenArray(head, 0, 6))
+          h.close()
+        except IOError: discard
+        if head != "#EXTM3U": return ""
+        hls = true
+        try: removeFile(dest) except OSError: discard
+    result = recordHls(url, part, stop, hs, until, ctl)
+    try:
+      removeFile(stop)
+      if fileExists(part) and getFileSize(part) > 0: moveFile(part, dest)
+      else: removeFile(part)
+    except OSError as e:
+      if result.len == 0: result = e.msg
+
+proc recordStream*(url, dest: string; seconds = 0; headers: openArray[(string, string)] = [];
+                   onDone: proc () {.closure.} = nil): Job[string] =
+  ## (0.99.16) A live stream recorded from its address into the file `dest`, no player needed --
+  ## a timer's recording, one going on after its channel was left or its view closed (Ramsa TV):
+  ## an HLS stream's pieces one after another (the variant of the most bits; fragmented MP4 with
+  ## its header; an encrypted one is not recorded), an MPEG-TS stream as it comes. It ends when
+  ## the stream does, after `seconds` (0: no end of its own), or with `stopDownload(dest)` --
+  ## what came kept whole in `dest`, the job's `value`. `downloadedSoFar(dest)` says how much
+  ## meanwhile. `cancel` stops it too, its file kept (the job's value let go). A worker held while
+  ## it records, one of the four. Not on iOS for a stream without end (its HTTP gives a body
+  ## whole): HLS is.
+  let hs = @headers
+  job(proc (c: JobCtl): string {.gcsafe.} =
+    when compileOption("threads"):
+      let err = recordInto(url, dest, seconds, hs, c)
+      if err.len > 0: raise newException(IOError, err)
+      dest
+    else:
+      raise newException(IOError, "recording needs threads"), onDone)

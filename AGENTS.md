@@ -627,7 +627,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   preedit, Android `tools/android/RetroInput.java`.
 - The Java of the APKs (`tools/android/*.java`) is compiled into
   `src/retroui/androiddex.nim` by `sh tools/android/build_dex.sh` (javac,
-  an android.jar of API 23, dx or dalvik-exchange): run it after changing
+  an android.jar of API 33 or later -- `ANDROID_JAR=` one elsewhere --, dx or dalvik-exchange): run it after changing
   one -- `classesDexOf` there is the SHA-256 of the Java it was made from,
   and `test_apk` fails while it is not the Java's now (0.77.0's Java
   reached no APK) -- and use only calls API 23 has (the APKs start on Android 7; a later
@@ -1217,7 +1217,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   committed. A new effect costly on one side gets its cheaper form there (as `backdropBlur`'s,
   `blurCostly`). On Android, what a phone does that the fake cannot -- a keyboard, a view under
   the drawing, a resize, a screen reader -- goes into `tests/android/devicecheck.nim`, run in
-  the emulator by the systems workflow.
+  the emulator by the systems workflow. What an app asks of Java at rest -- its cache folder, a
+  sound asked in a frame, the polls' garbage in Java (ART's `art.gc.bytes-allocated`), `notifyAt`
+  with its process killed -- is `tests/android/javacheck.nim` (0.99.16), run there too.
 - **Speed is measured, before and after** (`retroui/frameprof`,
   `python3 tools/bench.py --profile`, `RETRO_TRACE`): a change made for
   speed says what it saved in the scenes' numbers, and a new stage of a
@@ -1643,10 +1645,34 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
+- **Five examples at rest allocate nothing** (0.99.16): `tools/restallocs.sh` (in CI) builds hello,
+  notepad, sevenguis, bmi and skinned with `-d:nimAllocStats` and fails when 120 frames at rest
+  (`RETRO_SCRIPT`'s `frames:120`, which says its count) made one. A string a frame drawn from
+  the app's state is kept until the state changes (`(n: int, text: string)` beside it); a label of
+  several lines, a chart's axis, a material label's capitals, `drawFacts`' facts are kept by the
+  kit in an `Lru` keyed by the text's hash (the text kept beside, compared) -- and by the text's
+  style when the layout depends on it. A pointer into an `Lru` holds until its next `slot`: keep
+  both, then look both up. Never return the address of a `string` parameter (it is a copy: the
+  pointer dangles). An `if` whose branches are strings copies -- pass the one chosen (`ptr`, a
+  template, two calls). `for i, x in seq` copies `x` (`pairs`); `for x in seq` does not. A closure
+  in a widget proc makes its room each call: a template, or a `{.nimcall.}` proc with a module
+  `var` for what it reads (`grid(data)`, `fileList`) -- the room is made at the proc's start
+  whatever branch runs, so a closure used in one branch goes in a proc of its own
+  (`settingCombo`'s `choiceLater`, `fileList`'s `iconItems`, `groupedItems`). `var a, b
+  {.global.}: T` makes only `b` global: one `{.global.}` var a line. A `const` of seqs is copied
+  where it is read (Nim 2.2): a `let`, read by index. A whole app at rest: `tests/test_noalloc.nim`
+  draws every page of examples/tasks, a phone's and a tablet's.
 - **The kit's calls into the system are spans** (0.99.15): every Java call (`javaRaw`) and glue
   call is "system: NAME" in the frame report; one that ends between frames is the next frame's,
   before it (`at` below 0). A new call that waits for another thread goes through `offFrame`
-  with a name.
+  with a name. 0.99.16: every `systemCall` too (`systemCallSpan`, set by frameprof).
+- **Android: Java asked only when it has something** (0.99.16): a poll an app may ask every frame
+  (`notificationActions`, `sharedIn`, `takeLink`, `storeEvent`, `onGlue`, a media session's keys)
+  asks through `askJava(asked)` -- Java when its count of things kept for the app moved
+  (`SystemRelays.javaPosted`, bumped by `nativeWake`), at the start and every 5 s. Java code that
+  keeps something for the native side calls `RetroActivity.posted()` after. A poll that hands out
+  one item a call resets its `JavaAsked` after a non-empty answer. classes.dex is built against an
+  android.jar of API 33 or later (`ANDROID_JAR=... sh tools/android/build_dex.sh`).
 - **A C header the kit compiles (`simdkit.h`, `simdkern.h`) changed: build with `-f`** -- Nim does
   not see the header change and keeps the old object (a benchmark of the old code). Its kernels
   give the plain loop's very bytes, with AVX2 and without (`tests/test_simdkit.nim`); an AVX2

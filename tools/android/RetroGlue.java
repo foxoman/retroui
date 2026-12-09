@@ -34,6 +34,7 @@ public final class RetroGlue {
     synchronized (posted) {
       posted.add(channel + '\u0002' + event + '\u0002' + (data == null ? "" : data));
     }
+    RetroActivity.posted();             // (0.99.16: the native side asks for it now, not every frame)
   }
 
   /** `view` as the view `key` the app shows with glueView(key, rect): over its window, in a

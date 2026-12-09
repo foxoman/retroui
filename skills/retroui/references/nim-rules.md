@@ -1,6 +1,6 @@
 # Nim rules for the kit and for apps: Nim 2 today, Nim 3 tomorrow
 
-(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How code is written so it copies nothing it need not, allocates nothing in a frame at rest,
 makes no cycles, and is ready for Nim 3 (Nimony). For apps and for the kit itself.
@@ -107,6 +107,10 @@ how many pass.
 | A callback that holds its owner | a cycle: never freed under ARC, work for ORC | an id or an index; `{.cursor.}` for a back pointer |
 | `return x` after `result` was set (Nim 2.2) | the old `result` never freed | `result = x; return`; `tools/returncheck.py` |
 | A new macro | a plugin to write for Nim 3 | a template or a proc |
+| `for i, x in aSeq` in the frame's path | `x` copied each time (`pairs`) | `for i in 0 ..< aSeq.len` and `aSeq[i]` |
+| `f(if c: a else: b)` with strings | the one chosen copied into a temporary | `if c: f(a) else: f(b)` |
+| A pointer to a `string` parameter returned | it points at a copy: freed memory read | point at storage you own (a global, an `Lru`'s value) |
+| Two pointers into one `Lru` taken one after the other | the second `slot` may move the first | keep both, then look both up |
 
 ## In five lines
 

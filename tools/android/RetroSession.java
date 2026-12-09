@@ -34,6 +34,7 @@ public final class RetroSession {
 
   static void add(String k) {
     synchronized (keys) { keys.add(k); }
+    RetroActivity.posted();             // (0.99.16: the native side asks for it now, not every frame)
   }
 
   public static String call(final Activity a, String what, final String[] args) throws Exception {

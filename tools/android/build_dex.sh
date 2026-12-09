@@ -1,11 +1,12 @@
 #!/bin/sh
 # Rebuilds classes.dex from tools/android/*.java and writes it into
 # src/retroui/androiddex.nim, which retroapk puts in every APK.
-# Needs javac, an android.jar (API 23+) and dx (Debian: dalvik-exchange). What the Java
-# uses of later Androids is in stubs/ (built against only).
+# Needs javac, an android.jar of API 33 or later (the Java names HardwareBuffer and SyncFence;
+# `ANDROID_JAR=...` for one elsewhere) and dx (Debian: dalvik-exchange). What else the Java uses of
+# later Androids is in stubs/ (built against only).
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-jar=${ANDROID_JAR:-$(ls /usr/lib/android-sdk/platforms/*/android.jar | head -1)}
+jar=${ANDROID_JAR:-$(ls /usr/lib/android-sdk/platforms/*/android.jar | sort -V | tail -1)}
 dx=$(command -v dx || command -v dalvik-exchange)
 work=$(mktemp -d)
 # (the classes of newer Androids the Java uses -- stubs/, built against, not put in the APK:

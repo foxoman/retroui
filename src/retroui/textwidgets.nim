@@ -162,7 +162,7 @@ proc glyphPicker*(family, style: string; picked: var FontGlyph; h = 0; cell = 0)
       let g = gl[i]
       let cr = rect(area.x + c * cs, area.y + row * cs, cs, cs)
       let can = g.text.len > 0
-      let hit = interact(idOf("glyph\t" & key & "\t" & $g.gid), cr, focusable = false)
+      let hit = interact(makeId(fnv(int(g.gid), fnv("\t", fnv(key, static(fnv("glyph\t")))))), cr, focusable = false)
       let sel = picked.gid == g.gid and picked.text == g.text
       let back = if sel or (hit.down and can): ui.theme.select elif hit.hover and can: hoverColor() else: ui.theme.field
       fill(cr, back)

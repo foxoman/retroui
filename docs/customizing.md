@@ -363,7 +363,7 @@ What 0.99.11 adds (less memory, the GPU faster):
 
 | | |
 |---|---|
-| a cache of its own let go of at rest | `onRest(proc () = myCache.clear())` -- after `restTrimMs` (3000) with nothing new shown; `last = true` after the kit's own |
+| a cache of its own let go of at rest | `onRest(proc () = myCache.clear())` -- after `restTrimMs` (3000) with nothing new shown; `last = true` after the kit's own. What the next frame needs (the frame kept, the atlases) goes only after `restDeepMs` (60000) |
 | a picture the GPU holds, its CPU copy gone | `releasePixels(b)` once `gpuHolds(b)` (the kit's picture cache does it by itself) |
 | shapes that change every frame | as before: `roundRect`, `roundFrame`, `softRoundRect`, `thickLine`, `arc`, `drawBitmap(r, b, radius)` are drawn by their shaders, nothing sent as they change |
 
@@ -392,6 +392,21 @@ What 0.99.15 adds (from Dial's speed logs and Now Playing):
 | a page's words ready before it shows | `warmText(lines, style)`: their glyphs made, and sent to the GPU, while nothing moves |
 | a part of the frame timed in one line | `profiledCall("dial", drawDial)` |
 | what it costs, from a phone | `speedLog()` (`retroui/speedlog`): Record, Stop, Copy, Share -- the findings in words |
+
+What 0.99.16 adds (from Ramsa TV and Dial):
+
+| | |
+|---|---|
+| a picture asked once, drawn when it comes | `pictureBitmap(src, w, h, keep = true)`; in a `memo`'s code nothing more -- `pictureAt` is drawn into its place, the memo not run again |
+| why a picture never came | `pictureError(src)`, `picturesFailed()` |
+| a provider's own order, the app's pass on the worker | `indexListAsync(names, groups, texts, byName = false, pass = proc (ix: var ListIndex; n, g, t: seq[string]): T)` |
+| a recording that outlives the player | `recordStream(url, path, seconds, headers)` (`retroui/jobs`), `stopDownload(path)` |
+| the app's own lines in the speed log, its control over any page | `speedLogNote(line)`, `speedLogGesture = true` |
+| a sheet's input only in its layer | `sheetScrim` inside `pushLayer` / `popLayer` (as before; the end now holds) |
+| a text drawn as it is when nothing is translated | `if translating(): text(x, y, tr(s)) else: text(x, y, s)` |
+| a row's key with no string made | one kept string written each frame: `keyText.setLen(0); keyText.add "t"; keyText.addInt id` (examples/tasks' `keyed`) |
+| a title cut short, kept cut | `ellipsizeKept(s, maxW)[]` (what `textEllipsized` draws) |
+| your own Java's events with nothing asked of Java meanwhile | `RetroGlue.post(channel, event, data)` in Java, `onGlue(channel, proc (event, data: string) = ...)` in Nim -- asked of Java only when it posted |
 
 ## 4. Change the kit
 

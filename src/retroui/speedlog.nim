@@ -19,14 +19,28 @@
 ## frame made (built with `-d:nimAllocStats`); FINDINGS in plain words -- SLOW, STUTTERS or GOOD
 ## for each page, where the late frames' time went, which drag stuttered, how the memory grew --;
 ## then the frame report itself (`frameReportText`). `startSpeedLog`, `stopSpeedLog` and
-## `speedLogText` without the control.
+## `speedLogText` without the control -- an app's own button for it:
+##
+## .. code-block:: nim
+##   if speedLogRecording():
+##     if button("Stop log"): stopSpeedLog()
+##   elif button("Record log"): startSpeedLog()
+##   if not speedLogRecording() and speedLogText().len > 0 and button("Send log"):
+##     discard share(text = speedLogText(), title = "Speed log")
+##
+## (0.99.16) `speedLogNote(line)`: the app's own lines in it -- its build, the server it talks to
+## at its top; "opened the dial pad" at the moment it was said while it records. The rate of the
+## screen it says is the frame report's (one number for both); the app's own frame report, on
+## before it, is left on and counting (its pages counted since then, said so). `speedLogGesture`:
+## two fingers held still two seconds anywhere (Ctrl+Alt+Shift+L at a keyboard) open the log's
+## control over the app -- no page of the app's own needed.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, monotimes, times, math, algorithm, tables]
 import core, widgets, frameprof, memwatch, desktop
 import system
-from uirelays/input import putClipboardText
+from uirelays/input import putClipboardText, KeyL, CtrlPressed, AltPressed, ShiftPressed
 
 type
   LogTouch = object
@@ -61,6 +75,18 @@ var
   logText: string
   logStopped = false
   copiedAt = -100_000
+  appReport = false                # (0.99.16: the app's own frame report was on: left as it was)
+  headLines: seq[string]           # (the app's own lines at the top: `speedLogNote`)
+  saidLines: seq[string]           # (... said while it recorded, with when)
+  gestureOpen = false
+  twoSince: MonoTime               # (two fingers down, still, since)
+  twoAt: tuple[x, y: int]
+
+var speedLogGesture* = false
+  ## (0.99.16) Two fingers held still for two seconds anywhere in the window -- or Ctrl+Alt+Shift+L
+  ## at a keyboard -- open the speed log's control (`speedLog`) over the app, in a small window of
+  ## its own: an app with no debug page of its own records one all the same. Off unless the app
+  ## sets it (a map's two fingers held mean the map's own).
 
 const TouchesShown = 40
 
@@ -147,8 +173,12 @@ proc startSpeedLog*() =
   allocMost = 0
   allocFrames = 0
   restAllocFrames = 0
+  saidLines.setLen(0)
   if watch notin frameWatchers: frameWatchers.add watch
-  startFrameReport()
+  # (0.99.16: the app's own report, on already, left on and counting -- not started again, its
+  # pages let go)
+  appReport = frameReportOn()
+  if not appReport: startFrameReport()
 
 proc pct(part, whole: float): string =
   if whole <= 0: "0 %" else: $int(round(100 * part / whole)) & " %"
@@ -159,8 +189,17 @@ proc buildText(secs: float): string =
   var t = "SPEED LOG -- " & (if ui.title.len > 0: ui.title else: "the app") & " -- Retro Nim UI " &
           RetroVersion & " -- " & logStarted & " -- " & ms(secs) & " s recorded\n"
   for (k, v) in deviceFacts(): t.add k & ": " & v & "\n"
-  let hz = screenRefreshHz()
-  t.add "Refresh: " & (if hz > 0: $hz & " Hz" else: "not known") & "\n"
+  # (0.99.16: the screen's rate as the frame report counted its frames by -- one number for both;
+  # "Refresh: 48 Hz" over a report of 60 said two things)
+  let pages = frameReport()
+  var hz = 0
+  for p in pages:
+    for st in FrameDoing:
+      if p.counts[st].frames > 0 and p.counts[st].refreshHz > 0: hz = p.counts[st].refreshHz
+  if hz == 0: hz = screenRefreshHz()
+  t.add "Refresh: " & (if hz > 0: $hz & " Hz (as the frame report counts by)" else: "not known") & "\n"
+  for line in headLines: t.add line & "\n"
+  if appReport: t.add "The app's own frame report was on before the log: its pages counted since then\n"
   # (memory)
   let endMb = mbNow()
   t.add "\nMEMORY (resident, MB): at launch " & (if memAtLaunch >= 0: ms(memAtLaunch) else: "-") &
@@ -170,8 +209,10 @@ proc buildText(secs: float): string =
     for i in 1 ..< memSamples.len: t.add " " & ms(memSamples[i].mb)
   t.add ", at the end " & ms(endMb) & "\n"
   for (k, v) in memoryFacts(): t.add "  " & k & ": " & v & "\n"
+  if saidLines.len > 0:
+    t.add "\nNOTES (the app's, as it recorded):\n"
+    for line in saidLines: t.add "  " & line & "\n"
   # (work by page and state)
-  let pages = frameReport()
   t.add "\nWORK (each page's frames by what went on; own work as a share of a refresh):\n"
   for p in pages:
     t.add "  page " & (if p.page.len > 0: p.page else: "(none set)") & "\n"
@@ -192,15 +233,20 @@ proc buildText(secs: float): string =
   t.add "\nTOUCHES: " & $taps & " taps, " & $drags & " drags (the last " & $TouchesShown & " below)\n"
   for x in touches[max(0, touches.len - TouchesShown) .. ^1]:
     let kind = if x.moved > TouchSlop: "drag" else: "tap"
+    # (0.99.16: a tap's frames left out -- a finger held still asks for none: "0 frames" said
+    # nothing)
     t.add "  " & kind & " at " & ms(x.at) & " s" & (if x.page.len > 0: " (" & x.page & ")" else: "") &
-          ": held " & ms(x.heldMs) & " ms, moved " & $x.moved & " px, " & $x.frames & " frames" &
-          (if kind == "drag": ", longest gap " & ms(x.longestGap) & " ms, " & $x.slowGaps &
-                              " over a refresh and a half" else: "") & "\n"
+          ": held " & ms(x.heldMs) & " ms, moved " & $x.moved & " px" &
+          (if kind == "drag": ", " & $x.frames & " frames, longest gap " & ms(x.longestGap) & " ms, " &
+                              $x.slowGaps & " over a refresh and a half" else: "") & "\n"
   # (the kit's calls into the system)
   t.add "\nSYSTEM CALLS (the kit's own, timed):\n"
   if calls.len == 0: t.add "  none\n"
   for name, c in calls:
-    t.add "  " & name & ": " & $c.n & " (" & $c.between & " off the frame, " & $(c.n - c.between) &
+    # (0.99.16: how many a second too -- each a Java call's strings and answer: a timer's page
+    # calling one every frame makes Java's garbage by the megabyte a minute)
+    t.add "  " & name & ": " & $c.n & " (" & ms(float(c.n) / max(0.1, secs)) & " a second; " &
+          $c.between & " off the frame, " & $(c.n - c.between) &
           " in a frame), " & ms(c.totalMs / float(max(1, c.n))) & " ms on average, " & ms(c.mostMs) &
           " the longest\n"
   # (allocations)
@@ -208,7 +254,8 @@ proc buildText(secs: float): string =
   if allocFrames == 0: t.add "not counted (build with -d:nimAllocStats to count them)\n"
   else:
     t.add $(allocTotal div max(1, allocFrames)) & " a frame on average, " & $allocMost &
-          " the most; frames at rest that made some: " & $restAllocFrames & "\n"
+          " the most; frames at rest that made some: " & $restAllocFrames &
+          " (allocations -- a string copied into the room it had is none)\n"
   # (findings)
   t.add "\nFINDINGS:\n"
   for p in pages:
@@ -237,14 +284,15 @@ proc buildText(secs: float): string =
     else:
       t.add "  " & name & ": GOOD -- " & $int(late) & " late of " & $int(all) & ", own work " &
             ms(avg) & " ms on average\n"
-  if lateFrames > 0:
+  if lateFrames >= 3:
+    # (0.99.16: past a few, with their count -- one late frame's parts are no finding)
     var went: seq[(float, string)]
     var sum = 0.0
     for k, v in lateWent:
       went.add (v, k)
       sum += v
     went.sort(proc (a, b: (float, string)): int = cmp(b[0], a[0]))
-    t.add "  the late frames' time went to:"
+    t.add "  the " & $lateFrames & " late frames' time went to:"
     for i in 0 ..< min(5, went.len): t.add " " & went[i][1] & " " & pct(went[i][0], sum) & ","
     t.setLen(t.len - 1)
     t.add "\n"
@@ -253,6 +301,9 @@ proc buildText(secs: float): string =
       t.add "  the drag at " & ms(x.at) & " s stuttered: " & $x.slowGaps &
             " gaps over a refresh and a half, the longest " & ms(x.longestGap) & " ms\n"
   for name, c in calls:
+    if secs >= 10 and float(c.n) / secs >= 5:
+      t.add "  " & name & " ran " & ms(float(c.n) / secs) & " times a second: each a call into Java " &
+            "(its strings, its answer) -- say so\n"
     if c.n > c.between:
       t.add "  " & name & " ran in a frame " & $(c.n - c.between) & " times, " & ms(c.mostMs) &
             " ms the longest: the kit's own call there -- say so\n"
@@ -272,8 +323,15 @@ proc stopSpeedLog*() =
   let secs = secsIn()
   logOn = false
   logStopped = true
-  stopFrameReport()
+  if not appReport: stopFrameReport()     # (the app's own report: left on)
   logText = buildText(secs)
+
+proc speedLogNote*(line: string) =
+  ## (0.99.16) A line of the app's own in the speed log: while it records, under NOTES with the
+  ## second it was said ("opened the dial pad", "call connected"); else at the top of every log
+  ## from then (its build, its server: "Server: eu-2").
+  if logOn: saidLines.add ms(secsIn()) & " s: " & line
+  else: headLines.add line
 
 proc speedLogText*(): string =
   ## (0.99.15) The last log's text, once stopped ("" before; while it records, as it is so far).
@@ -301,3 +359,26 @@ proc speedLog*() =
     if logStopped and ui.now - copiedAt < 2500:
       label "Copied"
       wakeIn(2500)
+
+endFrameHooks.add proc () {.nimcall.} =
+  # (0.99.16: `speedLogGesture` -- two fingers held still two seconds, or Ctrl+Alt+Shift+L: the
+  # control in a small window over the app)
+  if not speedLogGesture: return
+  if ui.gesturing:
+    let now = getMonoTime()
+    if twoSince == MonoTime() or abs(ui.pinchX - twoAt.x) > TouchSlop or abs(ui.pinchY - twoAt.y) > TouchSlop:
+      twoSince = now
+      twoAt = (ui.pinchX, ui.pinchY)
+    elif (now - twoSince).inMilliseconds >= 2000:
+      gestureOpen = true
+      twoSince = now + initDuration(seconds = 3600)   # (not again while they stay down)
+    wakeIn(250)
+  else: twoSince = MonoTime()
+  if ui.key == KeyL and ui.mods * {CtrlPressed, AltPressed, ShiftPressed} ==
+     {CtrlPressed, AltPressed, ShiftPressed} and not ui.keyUsed:
+    ui.keyUsed = true
+    gestureOpen = not gestureOpen
+    ui.redraw = true
+  if gestureOpen:
+    dialog(gestureOpen, "Speed log", dp(420)):
+      speedLog()

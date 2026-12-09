@@ -1087,6 +1087,24 @@ app "Notes", 420, 300:
   in a frame that changed nothing (counted with `-d:nimAllocStats`,
   `RETRO_STRICT`); `job(key, debounce)`, `query(group)`; no cycles, clean
   under `--mm:atomicArc` -- the kit kept ready for Nim 3 (docs/nim3.md).
+- **Pictures that come, a recording with no player, nothing made at rest**
+  (0.99.16, from an IPTV player and a clock app on a tablet): Android's
+  cache folder the app's own (pictures were downloaded and never kept); a
+  picture whose file the cache kept comes on the next run; `pictureError`
+  says why one failed; pictures in a `memo`'s code drawn into their places,
+  the memo not run again; `indexListAsync(byName, pass)` (a provider's own
+  order, the app's pass on the worker); `recordStream` (a live stream
+  recorded from its address, the channel left); a late frame's slowest
+  containers named; the speed log's notes, one rate and a gesture of its
+  own; a short rest keeps what the next frame needs, a blur's textures
+  reused, sound and vibration off the frame (Android); alerts, sheets,
+  labels of several lines, charts' axes, `grid(data)`, the Open dialog and
+  the screen readers' tree make nothing at rest -- five examples checked
+  with none in CI (`tools/restallocs.sh`), and a whole app's pages
+  (Retro Tasks, a phone's and a tablet's); Java asked only when it has
+  something for the app (a notification's button, a share, a link):
+  Android apps asked it every frame, Java's garbage by the megabyte a
+  minute.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -4758,7 +4776,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_memo` | `memo` (0.97): a part not run again while a spinner turns beside it, the same pixels as its code draws, the control after it keeps its id, run again when its inputs change, a click inside it, a key; a spinner scrolled out of view asks for no frames, the inspector names one in view |
 | `test_idle` | every example of the guide drawn and left: none asks for frames at rest but those that show something moving |
 | `test_scrollmove` | a scrolled view's pixels moved instead of drawn again: the same pixels as drawn, a scroll bar and what is over it drawn, a band at each edge drawn |
-| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation; (0.99.5) a grid of 100,000 rows scrolled (`cell(row, col, into)`), paragraphs wrapped to a new width every frame, a phone's settings page in Gloss, type in another size every frame, 500 springs |
+| `test_noalloc` | frames that allocate nothing (0.97, `-d:nimAllocStats`): a window of controls, a dashboard, a feed scrolling, a spinner, 200 sprites -- 30 frames each, no allocation; (0.99.5) a grid of 100,000 rows scrolled (`cell(row, col, into)`), paragraphs wrapped to a new width every frame, a phone's settings page in Gloss, type in another size every frame, 500 springs; (0.99.16) an alert and an action sheet, a line chart's axis, a label of two lines and a wrapped one, a grid of a table's rows, a form a screen reader reads, the Open dialog (none, 81 before), Retro Tasks' every page on a phone and a tablet (none, 16 to 166 before) |
 | `test_strict` | `RETRO_STRICT=1`: a slow frame named with where it was, a file read in a frame said |
 | `test_latency` | input to the screen: `inputToScreenMs`, a drag drawn ahead of the finger, a fling from where it shows |
 | `test_game` | `retroui/game` (0.97): the game's screen in whole pixels, sprites from a sheet's frames -- mirrored, tinted, faded, turned, by depth --, the camera, a point of the window in the game, 60 and 30 steps a second, none paused, an animation's frames, keys held and let go, a box landing on tiles and stopped by a wall, a grid of many things, particles |
@@ -4801,6 +4819,14 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_livereload` | `retrokit run --live` (0.99.4): a second run finds a panel's scroll, the focus and what `keep` names as the first left them |
 | `test_overview`, `test_cheapglass`, `test_under` | a system view over the app's drawing: its place cut clear at its layer's end, a layer above drawn over it, a press on it the view's; under it, the control drawn on it takes it; a `memo` with a system view runs each frame; frosted glass's cheaper form (its tint alone, solid); frosted glass, a lens and a mask over a view laid under, drawn by the GPU (OpenGL and Vulkan) as the CPU draws them, their alpha too, nothing read back |
 | `test_gpubackends` | the GPU's APIs (0.99.5): tried newest first -- one that cannot start, or draws its first frame wrong, passed over for the next with nothing shown, then the CPU --, `gpuDescription` saying which draws and why the others do not, Vulkan's pipelines kept in the cache folder, 60 frames of type in 96 sizes; `RETRO_TEST_GPU_API=vulkan` or `metal` (CI: under Vulkan's validation layer, Metal's debug layer): that backend's own |
+| `test_gpubudget`, `test_gpuguard`, `test_still` | the GPU's room a frame (0.99.7): new pictures past `gpuUploadBudget` drawn in the frames after, the same pixels; a GPU that stopped the app as it started tried again once, then passed over; work held while a page moves, run between frames once all is still |
+| `test_framereport`, `test_switches`, `test_vkpixels` | the frame report by page and by what went on (0.99.7), the slowest frames with their spans; every RETRO_* switch settable from the code; Vulkan onto a screen that takes pixels from memory |
+| `test_notifyactions`, `test_hotreload` | a notification's buttons on Linux through D-Bus (0.99.8); `retrokit run --hot`: the app's module built again into a library, the window running on |
+| `test_fade`, `test_v0999`, `test_timezones`, `test_notifyat` | 0.99.9: a part seen through as one layer (`faded`); arcs, discs, a press held past its control, boxes and columns of Dial's; the world's time zones by their names; a notification at a time, kept where the system has no alarm |
+| `test_v09910`, `test_v09911`, `test_v09912` | 0.99.10-0.99.12: pictures in a rounded or squircle's shape on the CPU and the GPU; less memory at rest (`restTrimMs`), budgets by the device; a toast's buttons, the frame report's lines of how the kit draws |
+| `test_pipback`, `test_apkclang`, `test_appblock` | the small window over the others and back where it was (X11); an APK built with clang and lld without the NDK (0.99.13); the `app` block's names each frame's own (0.99.14) |
+| `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
+| `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
 | `soak_maps3d` (not in `nimble test`: a few minutes, `nim c -r -d:release -d:useMalloc tests/soak_maps3d.nim`) | a long session: the street map moved and zoomed over the world through thousands of tiles, then a model's clips played for thousands of frames -- the memory levels off |
 

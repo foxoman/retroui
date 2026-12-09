@@ -274,6 +274,10 @@ proc pushLayer*(n: int) =
   curLayer = clamp(n, 0, MaxLayers - 1)
   curClip = screenRect
 
+var layerPopped*: proc (depth: int) {.nimcall.}
+  ## (0.99.16, the kit's: told after each `popLayer`, the layers still pushed -- `sheetScrim`'s
+  ## sheet ends with its layer)
+
 proc popLayer*() =
   ## Back to the layer (and clip) before the matching `pushLayer`.
   if layerStack.len > 0:
@@ -282,6 +286,10 @@ proc popLayer*() =
     curClip = t.clip
   else:
     curLayer = 0
+  if layerPopped != nil: layerPopped(layerStack.len)
+
+proc layerDepth*(): int = layerStack.len
+  ## (0.99.16) How many layers are pushed now (`pushLayer`).
 proc screenClip*(): Rect = screenRect
   ## What a pushed layer starts clipped to: the whole screen, or the box of
   ## a window drawn inside another (`windowBox`).
@@ -536,18 +544,33 @@ proc reorderSpans*(spans: openArray[tuple[a, b: int]]; order: openArray[int]) =
   let a0 = spans[0].a
   let b1 = spans[^1].b
   if a0 < 0 or b1 > L[].len or a0 >= b1: return
-  var inSpan = newSeq[bool](b1 - a0)
+  # (0.99.16: its two lists' room kept -- a card of glass behind its words drawn every frame
+  # allocated them)
+  var inSpan {.global.}: seq[bool]
+  var outCmds {.global.}: seq[Cmd]
+  inSpan.setLen(0)
+  inSpan.setLen(b1 - a0)
+  outCmds.setLen(0)
   for s in spans:
     if s.a < a0 or s.b > b1 or s.a > s.b: return
     for i in s.a ..< s.b: inSpan[i - a0] = true
-  var outCmds = newSeqOfCap[Cmd](b1 - a0)
+  # (an order that drops or repeats a span: left as it was -- checked before any is moved)
+  var n = 0
   for i in a0 ..< b1:
-    if not inSpan[i - a0]: outCmds.add L[][i]
+    if not inSpan[i - a0]: inc n
+  for j, k in order:
+    if k notin 0 .. spans.high: continue
+    for j2 in 0 ..< j:
+      if order[j2] == k: return
+    n += spans[k].b - spans[k].a
+  if n != b1 - a0: return
+  # (moved, not copied: a command's text goes with it)
+  for i in a0 ..< b1:
+    if not inSpan[i - a0]: outCmds.add move(L[][i])
   for k in order:
     if k in 0 .. spans.high:
-      for i in spans[k].a ..< spans[k].b: outCmds.add L[][i]
-  if outCmds.len != b1 - a0: return               # (an order that drops or repeats)
-  for i in 0 ..< outCmds.len: L[][a0 + i] = outCmds[i]
+      for i in spans[k].a ..< spans[k].b: outCmds.add move(L[][i])
+  for i in 0 ..< outCmds.len: L[][a0 + i] = move(outCmds[i])
 
 proc clipSpan*(a, b: int; r: Rect) =
   ## The commands `a ..< b` of the current layer (`cmdMark`) kept inside `r` as well: a part of
@@ -1009,6 +1032,21 @@ proc sysFontFor(): Font =
     sysFontSize = size
   sysFont
 
+var sysWidths = initLru[(Hash, int), tuple[s: string; w: int]](512)
+  ## (0.99.16: the system font's widths of texts the kit's fonts lack -- emoji, a script it has
+  ## none of --, kept: each was asked of the system several times a frame, on Android a call into
+  ## Java with a string made there for it)
+
+proc sysTextWidth(s: string): int =
+  let size = FontH * zoom
+  let key = (hash(s), size)
+  let kept = sysWidths.lookup(key)
+  if kept != nil and kept.s == s: return kept.w
+  result = measureText(sysFontFor(), s).w
+  let e = sysWidths.slot(key)
+  e.s = s
+  e.w = result
+
 # The platform's text as pictures (`renderText`): drawn into the frame in its
 # place among the other drawing -- under a menu over it, on the GPU too --
 # rather than by the system over the frame afterwards.
@@ -1245,11 +1283,12 @@ proc textWidth*(s: string; st: TextStyle): int =
   if hasPixIcons(s): return iconTextWidth(s, st)
   let f = faceOf(st)
   if not plainAscii(s) and not hasGlyphs(s, f):
-    return (measureText(sysFontFor(), s).w + zoom - 1) div zoom
+    return (sysTextWidth(s) + zoom - 1) div zoom
   let em = widthEm(s, f, if st.rtl: 1 else: -1)
   int(ceil(em * emOf(st, f) - 0.01))
 
-var inkReachCache = initLru[(string, uint16, float32, float32, int), tuple[above, below: int]](4096)
+var inkReachCache = initLru[(Hash, uint16, float32, float32, int), tuple[s: string; above, below: int]](4096)
+  ## (0.99.16: keyed by the text's hash, the text kept beside -- looked up without it copied)
 
 proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   ## How far the ink of `s`, one line in style `st`, reaches over the top of its line and under
@@ -1259,9 +1298,9 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   if s.len == 0 or plainAscii(s): return
   let f = faceOf(st)
   if not hasGlyphs(s, f): return
-  let key = (s, flagsOf(st), sizeOf(st), textEm, FontH)
+  let key = (hash(s), flagsOf(st), sizeOf(st), textEm, FontH)
   let kept = inkReachCache.lookup(key)
-  if kept != nil: return kept[]
+  if kept != nil and kept.s == s: return (kept.above, kept.below)
   let em = emOf(st, f)
   let lh = float32(lineHeight(st))
   let mf = uiBase()
@@ -1283,7 +1322,7 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   let down = int(ceil(-foot - (lh - base) - 1))
   result.above = if up >= 2: up else: 0
   result.below = if down >= 2: down else: 0
-  discard inkReachCache.put(key, result)
+  discard inkReachCache.put(key, (s, result.above, result.below))
 
 proc plainStyle(bold: bool; mag: int): TextStyle {.inline.} =
   ## (what plain text is in: the UI's, or `withTextStyle`'s)
@@ -2074,9 +2113,15 @@ proc pictureReaderFor*(path: string): PictureReader =
   {.cast(gcsafe).}:
     let dot = path.rfind('.')
     if dot < 0 or pictureReaders.len == 0: return nil
-    let e = path[dot .. ^1].toLowerAscii
     for (x, r) in pictureReaders:
-      if x == e: return r
+      # (compared letter by letter, case aside: nothing made -- 0.99.16)
+      if x.len == path.len - dot:
+        var same = true
+        for k in 0 ..< x.len:
+          if toLowerAscii(path[dot + k]) != x[k]:
+            same = false
+            break
+        if same: return r
 
 type PageReader* = proc (path: string; page, maxW, maxH: int): Bitmap {.nimcall, gcsafe.}
   ## Draws page `page` (from 0) of a document of many pages (a PDF), no
@@ -5342,12 +5387,14 @@ proc forgetBlurs(all = false) =
       else: be.freeTexture(Tex(k.tex))
     blurKept.del key
 
-proc trimDrawingAtRest*() =
+proc trimDrawingAtRest*(deep = true) =
   ## (0.99.11, the kit calls it when the app rests: `restTrimMs`) What the screen does not show let
   ## go of: the blurs not on it, the pictures' textures not drawn in the last frame, the GPU's
   ## atlases back to their first size when they grew -- all made again if drawn again.
+  ## `deep` false (0.99.16): only what the screen does not show -- the frame kept, the atlases and
+  ## the blurs' spare textures stay for the next frame (`restDeepMs`).
   forgetBlurs()
-  gpuTrimAtRest()
+  gpuTrimAtRest(deep)
 
 proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver

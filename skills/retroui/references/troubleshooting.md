@@ -1,6 +1,6 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
@@ -77,8 +77,9 @@ and the mistakes that come up most.
   Tests: `setTestMode()` or `RETRO_TEST=1` (the window exactly `RETRO_SIZE`, nothing kept).
   Scrolling: `scrollFeel` (`platformScrollFeel("ios"|"android"|"desktop")`, `RETRO_SCROLL`);
   `scrollSnap(id, every, paging)` or `scrollSnap(id, stops)` before `scrollPan`. Pictures by
-  address for drawing of your own: `pictureBitmap(src, w, h)` (nil while it comes),
-  `pictureAt(r, src)`; `ShelfItem.src`. `heroBanner(count, item = proc (i): HeroItem, key)`
+  address for drawing of your own: `pictureBitmap(src, w, h)` (nil while it comes; `keep = true`:
+  asked once), `pictureAt(r, src)` -- in a `memo`'s code too (0.99.16: the memo knows them);
+  `pictureError(src)` says why one never came; `ShelfItem.src`. `heroBanner(count, item = proc (i): HeroItem, key)`
   (`HeroHit`: hit, action, shown), `titleCard(TitleCard(title, meta, plot, src, actions))` in a
   `bottomSheet` (the key pressed), `waitFor(key, ready, timeoutMs, what = "The list")`
   (`wsWaiting`, `wsLong`, `wsRetry`: ask again). `posterShelf(..., snap = true)`.

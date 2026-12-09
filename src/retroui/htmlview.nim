@@ -1093,7 +1093,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   ## wider than the view (zoomed in far) scrolls sideways too: Shift+wheel,
   ## a finger, the bar at the bottom, Left and Right.
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
-  let id = idOf("htmlview" & key)
+  let id = makeId(fnv(key, static(fnv("htmlview"))))   # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)
   var hit = interact(id, r)
   let pad = if padding < 0: dp(12) else: dp(padding)
@@ -1320,7 +1320,7 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
   let width = if w > 0: w else: available()
   let page = pageOf(html, max(20, width), baseDir, images, layoutZoom(zoom))
   let r = place(width, page.height)
-  let id = idOf("htmlblock" & $page.height & $width & $html.len)
+  let id = makeId(fnv(html.len, fnv(width, fnv(page.height, static(fnv("htmlblock"))))))
   let hit = interact(id, r, focusable = false)
   let clip = intersect(r, clipRect())
   if page.bg != 0: fill(r, colorOf(page.bg, th.field, forBg))

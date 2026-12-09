@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.15. This file has the rules, a first app and three recipes; the
+This skill is for 0.99.16. This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
 ## Read the latest docs first
@@ -55,7 +55,9 @@ code under its control, `var` lines at the top -- and never write a file it hold
    Secondary words in `secondaryText()`, not `th.gray`.
 9. **An app at rest draws nothing**: frames only for input and for what moves (`animated`,
    `sprung`, `wakeInShown`). A frame that changed nothing makes nothing: no strings or seqs
-   built each frame for what does not change.
+   built each frame for what does not change -- keep `(n, text)` and make `text` when `n`
+   changes (built with `-d:nimAllocStats`, `RETRO_SCRIPT="wait:2;frames:120;quit"` says how many
+   its frames at rest made).
 10. Check it: `RETRO_SMOKE=14 ./app` runs it for real and says if it is busy at rest; the
     speed log (`speedLog()`) gives one text from a phone (references/performance.md).
 

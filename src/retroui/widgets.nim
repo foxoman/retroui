@@ -1933,14 +1933,35 @@ proc materialMuted*(): Color =
   ## The muted gray of words on the glass material: its labels, a value's unit.
   mixColor(th.text, glassRecipe().body, 0.48)
 
+var upperMemo = initLru[Hash, tuple[s, up: string]](128)
+
+proc hasLower(s: string): bool =
+  for ch in s:
+    if ch in {'a' .. 'z'}: return true
+
+proc upperKept(s: string): ptr string =
+  ## (0.99.16: `s.toUpperAscii`, kept -- a material label drawn every frame allocates nothing; it
+  ## holds until the next one is kept)
+  let e = upperMemo.lookup(hash(s))
+  if e != nil and e.s == s: return addr e.up
+  let n = upperMemo.slot(hash(s))
+  n.s = s
+  n.up = s.toUpperAscii
+  addr n.up
+
 proc materialLabel*(label: string; value = ""; ink = Color(); apart = false) =
   ## A line on a pane of the glass material: `label` in small capitals of the monospaced font,
   ## muted (`materialMuted`) -- "AVG. SPEED:" --, `value` after it in the same letters in the
   ## text's color, or `ink` (the card's accent) -- "30 KM/H"; `apart`: the value at the line's
   ## far end ("GOAL ... 2.5L"). An empty `label`: the value alone.
   let st = style(mono = true, bold = true, size = 1.2)
-  let lt = label.toUpperAscii
-  let vt = value.toUpperAscii
+  # (both kept first, then found: the second kept may move the first)
+  if hasLower(label): discard upperKept(label)
+  if hasLower(value): discard upperKept(value)
+  let lp = if hasLower(label): upperKept(label) else: unsafeAddr label
+  let vp = if hasLower(value): upperKept(value) else: unsafeAddr value
+  template lt: string = lp[]
+  template vt: string = vp[]
   let lw = if lt.len > 0: textWidth(lt, st) else: 0
   let vw = if vt.len > 0: textWidth(vt, st) else: 0
   let gap = if lt.len > 0 and vt.len > 0: textWidth(" ", st) else: 0
@@ -1949,7 +1970,14 @@ proc materialLabel*(label: string; value = ""; ink = Color(); apart = false) =
   if lt.len > 0: text(r.x, y, lt, materialMuted(), st)
   if vt.len > 0:
     text(if apart: r.x + r.w - vw else: r.x + lw + gap, y, vt, if ink.a != 0: ink else: th.text, st)
-  if accessOn: accessNode(arLabel, label & (if value.len > 0: " " & value else: ""), id = 0, r = r)
+  if accessOn:
+    var said {.global.}: string        # (0.99.16: made in a room kept)
+    said.setLen(0)
+    said.add label
+    if value.len > 0:
+      said.add ' '
+      said.add value
+    accessNode(arLabel, said, id = 0, r = r)
 
 proc materialValue*(value: string; unit = ""; size = 3.2; ink = Color()) =
   ## A value on a pane of the glass material: large light numerals -- "21.8" -- in the text's
@@ -2779,6 +2807,18 @@ proc tapped*(id: Id; hit: Hit): bool =
   if accessPressed == id and hit.clicked: true    # (a screen reader pressed it)
   elif finger(): hit.clicked and not scrollCaught() else: ui.active == id and ui.pressed
 
+var ampMemo = initLru[Hash, tuple[s, plain: string]](64)
+
+proc noAmpKept(s: string): ptr string =
+  ## (0.99.16: `s.replace("&", "")`, kept -- an icon button's tip drawn every frame makes no string;
+  ## it holds until the next one is kept)
+  let e = ampMemo.lookup(hash(s))
+  if e != nil and e.s == s: return addr e.plain
+  let n = ampMemo.slot(hash(s))
+  n.s = s
+  n.plain = s.replace("&", "")
+  addr n.plain
+
 proc tooltip*(text: string) =
   ## Show `text` when the mouse rests on the widget drawn last (never after
   ## a finger was lifted there).
@@ -2844,7 +2884,7 @@ proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed =
   if tw <= r.w or r.w <= 0:
     text(r.x, ty, s, ink, st)
     return
-  let id = idOf("marquee:" & (if key.len > 0: key else: s))
+  let id = makeId(if key.len > 0: fnv(key, static(fnv("marquee:"))) else: fnv(s, static(fnv("marquee:"))))   # (idOf of them glued, not glued: 0.99.16)
   var w = state(id)
   if w.buf != s or w.aux == 0:
     w.buf = s
@@ -2868,6 +2908,21 @@ proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0) =
   marqueeText(r, s, color, st, speed)
   ui.lastRect = r
   if accessOn: accessNode(arLabel, s, r = r)
+
+type LabelLines = object
+  ## (a label's lines as laid out: `label`)
+  s, lang, shown: string
+  stamp, w, h: int
+  lines: seq[string]
+  rtls: seq[bool]
+  widths: seq[int]
+  reaches: seq[tuple[above, below: int]]
+
+var labelMemo = initLru[(Hash, int, bool, bool), LabelLines](256)
+  ## (0.99.16: labels of more than one line, laid out, the 256 drawn most recently)
+
+proc wrapStamp(): int
+  ## (the font's measure this frame: what was wrapped in another is wrapped again)
 
 proc label*(s: string; bold = false; color = Color(); enabled = true; literal = false) =
   ## Static text; '\n' starts a new line, '&' underlines the next letter
@@ -2901,54 +2956,69 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
       if literal: text(r.x, r.y + reach.above, s, c, bold)
       else: drawLabel(r.x, r.y + reach.above, s, c, bold)
       return
-  var shown = s
-  if not literal and uiLanguageCode() notin ["", "en"]:
-    let plain = s.replace("&&", "\1").replace("&", "").replace("\1", "&")
-    let t = tr(plain)
-    if t != plain: shown = t
-  var lines = shown.split('\n')
-  proc rtlsOf(ls: seq[string]): seq[bool] =
-    for l in ls: result.add textIsRtl(l)
-  var rtls = rtlsOf(lines)          # (each line's paragraph right to left: set from the right)
-  var w = 0
-  template width(line: string): int =
-    (if literal: textWidth(line, bold) else: labelWidth(line, bold))
-  for line in lines: w = max(w, width(line))
+  # (0.99.16: its lines -- looked up, split, wrapped, measured -- kept while its text, its room and
+  # the font are the same: a label of two lines or a wrapped one drawn every frame allocates
+  # nothing)
   let room = cellRoom()
-  if w > room and room > dp(40):
-    var wrapped: seq[string]
-    var wrappedRtl: seq[bool]
-    for i, line in lines:
-      for part in wrapLines(line, room, bold):
-        wrapped.add part
-        wrappedRtl.add rtls[i]
-    lines = wrapped
-    rtls = wrappedRtl
-    w = 0
-    for line in lines: w = max(w, width(line))
-  # (each line taller by what its marks reach out of it: vowelled Arabic -- `inkReach`)
-  var reaches: seq[tuple[above, below: int]]
-  var h = 0
-  for line in lines:
-    reaches.add inkReach(line, bold)
-    h += FontH + reaches[^1].above + reaches[^1].below
+  let ts = textStyleNow()            # (the text's style now -- `withTextStyle` -- part of the key)
+  let key = (hash(s) !& hash(ts.size) !& hash(ts.mono) !& hash(ts.serif) !& hash(ts.read) !&
+             hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(FontH), room, bold, literal)
+  var e = labelMemo.lookup(key)
+  if e == nil or e.s != s or e.stamp != wrapStamp() or e.lang != uiLanguageCode():
+    e = labelMemo.slot(key)
+    e.s = s
+    e.stamp = wrapStamp()
+    e.lang = uiLanguageCode()
+    e.shown = s
+    if not literal and uiLanguageCode() notin ["", "en"]:
+      let plain = s.replace("&&", "\1").replace("&", "").replace("\1", "&")
+      let t = tr(plain)
+      if t != plain: e.shown = t
+    template width(line: string): int =
+      (if literal: textWidth(line, bold) else: labelWidth(line, bold))
+    e.lines.setLen(0)
+    e.rtls.setLen(0)
+    e.w = 0
+    for line in e.shown.split('\n'):
+      e.lines.add line
+      e.rtls.add textIsRtl(line)        # (each line's paragraph right to left: set from the right)
+      e.w = max(e.w, width(line))
+    if e.w > room and room > dp(40):
+      var wrapped: seq[string]
+      var wrappedRtl: seq[bool]
+      for i, line in e.lines:
+        for part in wrapLines(line, room, bold):
+          wrapped.add part
+          wrappedRtl.add e.rtls[i]
+      e.lines = wrapped
+      e.rtls = wrappedRtl
+      e.w = 0
+      for line in e.lines: e.w = max(e.w, width(line))
+    # (each line taller by what its marks reach out of it: vowelled Arabic -- `inkReach`)
+    e.reaches.setLen(0)
+    e.h = 0
+    for line in e.lines:
+      e.reaches.add inkReach(line, bold)
+      e.h += FontH + e.reaches[^1].above + e.reaches[^1].below
+    e.widths.setLen(0)
+    for line in e.lines: e.widths.add width(line)
   # (an empty label is 1 pixel wide: 0 would ask for the whole row)
-  let r = place(max(1, min(w, max(room, w))), h)
+  let r = place(max(1, min(e.w, max(room, e.w))), e.h)
   ui.lastId = 0
   ui.lastRect = r
   if accessOn:
-    accessLabelFor(shown)
-    accessNode(arLabel, shown, id = 0, r = r, states = offWhen(enabled))
+    accessLabelFor(e.shown)
+    accessNode(arLabel, e.shown, id = 0, r = r, states = offWhen(enabled))
   # Alt + its underlined letter: the control after it takes the focus
   if enabled and not literal and '&' in s and mnemonicHit(s): focusNext()
   let c = if not enabled: th.gray elif color.a == 0: th.text else: color
   var y = r.y
-  for i, line in lines:
-    let x = if rtls[i]: lineStart(r, width(line), true) else: r.x
-    y += reaches[i].above
-    if literal: text(x, y, line, c, bold)
-    else: drawLabel(x, y, line, c, bold)
-    y += FontH + reaches[i].below
+  for i in 0 ..< e.lines.len:
+    let x = if e.rtls[i]: lineStart(r, e.widths[i], true) else: r.x
+    y += e.reaches[i].above
+    if literal: text(x, y, e.lines[i], c, bold)
+    else: drawLabel(x, y, e.lines[i], c, bold)
+    y += FontH + e.reaches[i].below
 
 proc label*(s: string; size: float; bold = false; color = Color(); enabled = true) =
   ## A label at `size` times the UI's text (0.99: 1.4 a large line, 0.85 a small one); as the
@@ -3129,20 +3199,24 @@ var
   wrapsDone = 0
   wrapFont: tuple[frame, w: int] = (-1, 0)
 
-proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string]
+proc wrapLinesKept*(s: string; maxW: int; bold = false): ptr seq[string]
 
 proc wrapLines*(s: string; maxW: int; bold = false): seq[string] =
   ## Word-wrap `s` to `maxW` pixels; a word longer than a line is broken.
   wrapLinesKept(s, maxW, bold)[]
 
-proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string] =
-  ## (`wrapLines`' lines where they are kept -- nothing copied: a paragraph drawn every frame
-  ## allocates nothing, 0.97; it holds until the next text is wrapped)
+proc wrapStamp(): int =
   if wrapFont.frame != ui.frameNo:
     let w = textWidth("The quick brown fox, 0123456789!") +
             1000 * textWidth("Wide WM", true)
     if w != wrapFont.w: wrapMemo.clear()
     wrapFont = (ui.frameNo, w)
+  wrapFont.w
+
+proc wrapLinesKept*(s: string; maxW: int; bold = false): ptr seq[string] =
+  ## (the kit's: `wrapLines`' lines where they are kept -- nothing copied: a paragraph drawn every
+  ## frame allocates nothing, 0.97; it holds until the next text is wrapped)
+  discard wrapStamp()
   let key = (hash(s), maxW, bold)
   let kept = wrapMemo.lookup(key)
   if kept != nil and kept.s == s: return addr kept.lines
@@ -3169,16 +3243,31 @@ proc ellipsize*(s: string; maxW: int; st = TextStyle()): string =
     else: hi = mid - 1
   result = s.runeSubStr(0, lo) & ell
 
+var ellMemo = initLru[(Hash, int, int), tuple[s: string; cut: string]](256)
+
+proc ellipsizeKept*(s: string; maxW: int; st = TextStyle()): ptr string =
+  ## (0.99.16) `ellipsize(s, maxW, st)` where it is kept: a text too long for its room drawn every
+  ## frame -- a row's title in a narrow column -- was cut again, a string each step of the
+  ## search. It holds until the next text is cut.
+  let key = (hash(s) !& hash(st.size) !& hash(st.bold) !& hash(st.italic) !& hash(st.mono) !&
+             hash(st.serif) !& hash(st.read) !& hash(st.light) !& hash(FontH), maxW, wrapStamp())
+  let kept = ellMemo.lookup(key)
+  if kept != nil and kept.s == s: return addr kept.cut
+  let e = ellMemo.slot(key)
+  e.s = s
+  e.cut = ellipsize(s, maxW, st)
+  addr e.cut
+
 proc textEllipsized*(x, y: int; s: string; maxW: int; c: Color; st: TextStyle) =
   ## (0.99.5) `s` drawn as `text` draws it, cut short with "..." to fit `maxW` pixels
   ## (`ellipsize`); a text that fits drawn as it is, not copied: a row's title drawn every frame
-  ## allocates nothing.
-  if textWidth(s, st) <= maxW: text(x, y, s, c, st) else: text(x, y, ellipsize(s, maxW, st), c, st)
+  ## allocates nothing -- 0.99.16: one cut short neither.
+  if textWidth(s, st) <= maxW: text(x, y, s, c, st) else: text(x, y, ellipsizeKept(s, maxW, st)[], c, st)
 
 proc textEllipsized*(x, y: int; s: string; maxW: int; c: Color; bold = false) =
   ## (0.99.5) The same in the UI's text, bold or not (`text`'s).
   if textWidth(s, bold) <= maxW: text(x, y, s, c, bold)
-  else: text(x, y, ellipsize(s, maxW, style(bold = bold)), c, bold)
+  else: text(x, y, ellipsizeKept(s, maxW, style(bold = bold))[], c, bold)
 
 proc ellipsizeMiddle*(s: string; maxW: int; st = TextStyle()): string =
   ## `s` cut short in its middle to fit `maxW` pixels -- its start and its end kept, "..."
@@ -4843,11 +4932,14 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       if finger(): fingerSel = id
     endMenu()
   if accessOn:
-    let k = accessNode(if pass: arPasswordField elif multi: arTextArea else: arTextField,
-                       value = (if pass: "" else: s), id = id, r = area,
-                       states = offWhen(enabled) + (if readOnly: {asReadOnly} else: {}) +
-                                (if multi: {asMultiLine} else: {}) +
-                                (if pass: {asProtected} else: {}))
+    # (0.99.16: its text given as it is -- an `if` of it was a copy each frame)
+    template node(v: string): int =
+      accessNode(if pass: arPasswordField elif multi: arTextArea else: arTextField,
+                 value = v, id = id, r = area,
+                 states = offWhen(enabled) + (if readOnly: {asReadOnly} else: {}) +
+                          (if multi: {asMultiLine} else: {}) +
+                          (if pass: {asProtected} else: {}))
+    let k = if pass: node("") else: node(s)
     if not pass:
       let c = runeLenOf(s, clamp(st.caret, 0, s.len))
       let a = runeLenOf(s, clamp(min(st.caret, st.anchor), 0, s.len))
@@ -5679,11 +5771,15 @@ proc spinBox(v: var int; lo, hi, w, step: int; enabled: bool; h, uiFontH: int;
   if accessOn:
     # (one node for the box and its arrows, named as its text box was: by
     # the label before it; a value a screen reader puts comes through the box)
-    var nm = ""
+    var nm {.global.}: string            # (0.99.16: made in a room kept)
+    var vt {.global.}: string
+    nm.setLen(0)
     if accessTree.len > 0 and accessTree[^1].id == uint32(editId):
-      nm = accessTree[^1].name
-      accessTree.setLen(accessTree.len - 1)
-    let k = accessNode(arSpinButton, nm, value = $v, id = editId, r = r, states = offWhen(enabled))
+      nm.add accessTree[^1].name
+      accessDropLast()
+    vt.setLen(0)
+    vt.addInt v
+    let k = accessNode(arSpinButton, nm, value = vt, id = editId, r = r, states = offWhen(enabled))
     accessRange(k, lo.float, hi.float, v.float, step.float)
   if glassLook():
     # (Glass: a stepper of glass beside the field, a chevron each way, a hairline between)
@@ -5821,7 +5917,7 @@ proc numberSpin*(v: var float; lo, hi: float; step = 1.0; decimals = 1; w = 90;
     var nm = ""
     if accessTree.len > 0 and accessTree[^1].id == uint32(editId):
       nm = accessTree[^1].name
-      accessTree.setLen(accessTree.len - 1)
+      accessDropLast()
     let k = accessNode(arSpinButton, nm, value = numberText(v, decimals), id = editId, r = r,
                        states = offWhen(enabled))
     accessRange(k, lo, hi, v, step)
@@ -6209,12 +6305,13 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
   let strip = rect(cell.x, cell.y, cell.w, tabH)
   let ty = cell.y + (tabH - (if pal: lineHeight(pst) else: FontH)) div 2
   if labels.len > 0: sel = clamp(sel, 0, labels.high)
-  var ws = newSeq[int](labels.len)
+  var ws {.global.}: seq[int]             # (0.99.16: its room kept, not made each frame)
+  ws.setLen(labels.len)
   var total = 0
   # (the palette's labels as shown, worked out once a frame)
-  var plain: seq[string]
+  var plain {.global.}: seq[string]
   if pal:
-    plain = newSeq[string](labels.len)
+    plain.setLen(labels.len)
     for i, l in labels: plain[i] = core.tr(plainLabel(l))
   for i, l in labels:
     ws[i] = if pal: textWidth(plain[i], pst) + dp(12)
@@ -8672,7 +8769,8 @@ proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabl
     buttonFace(r, hit.down, if thick: 2 else: 1, hot = enabled and hovered(r))
     drawLabeled(inset(r, 2), pic, label, lk, enabled, hit.down)
   if hit.focused: focusDots(inset(r, 4))
-  if lk == blIconOnly: tooltip(label.replace("&", ""))
+  if lk == blIconOnly:
+    if '&' in label: tooltip(noAmpKept(label)[]) else: tooltip(label)   # (no copy: 0.99.16)
   hit.clicked
 
 proc button*(label: string; pic: ButtonPic; look = blTextBeside; isDefault = false;
@@ -8708,7 +8806,9 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
   if down and not hit.down and not toolFlat(): checker(inset(r, 2), th.light)   # (switched on: dithered)
   drawLabeled(inset(r, 1), pic, label, lk, enabled, pr)
   if lit: focusDots(inset(r, 3))
-  tooltip(if tip.len > 0: tip elif lk == blIconOnly: label.replace("&", "") else: "")
+  if tip.len > 0: tooltip(tip)
+  elif lk == blIconOnly:
+    if '&' in label: tooltip(noAmpKept(label)[]) else: tooltip(label)   # (no copy: 0.99.16)
   hit.clicked
 
 proc buttonAt*(key: string; r: Rect; label: string; pic: ButtonPic; look = blTextBeside;
@@ -8728,7 +8828,8 @@ proc buttonAt*(key: string; r: Rect; label: string; pic: ButtonPic; look = blTex
   else:
     buttonFace(r, pressed, 1, hot = enabled and hit.hover)
     drawLabeled(inset(r, 1), pic, label, lk, enabled, pressed)
-  if look == blIconOnly: tooltip(label.replace("&", ""))
+  if look == blIconOnly:
+    if '&' in label: tooltip(noAmpKept(label)[]) else: tooltip(label)   # (no copy: 0.99.16)
   hit.clicked
 
 proc button*(label: string; glyph: string; look = blTextBeside; isDefault = false;
@@ -8812,25 +8913,31 @@ proc statusbar*(parts: varargs[string]) =
     popClip()
     if accessOn: accessNode(arStatusBar, tr(hint), id = 0, r = r)
     return
+  # (0.99.16: a part drawn as it is when nothing is translated -- not copied each frame)
   for i in countdown(parts.high, 1):
-    let part = tr(parts[i])
-    let w = textWidth(part) + 14
-    x -= w
-    text(x + 8, ty, part, th.text)
+    template drawPart(part: string) =
+      let w = textWidth(part) + 14
+      x -= w
+      text(x + 8, ty, part, th.text)
+    if translating():
+      let p = tr(parts[i])
+      drawPart(p)
+    else: drawPart(parts[i])
     vline(x, r.y + 4, h - 7, th.shadow)
     vline(x + 1, r.y + 4, h - 7, th.light)
   if parts.len > 0:
     let x0 = r.x + 6 + ui.safe.left
     pushClip(rect(x0, r.y + 2, max(0, x - x0 - 4), h - 3))
-    text(x0, ty, tr(parts[0]), th.text)
+    if translating(): text(x0, ty, tr(parts[0]), th.text) else: text(x0, ty, parts[0], th.text)
     popClip()
   if accessOn:
-    # (its parts read as one line)
-    var all = ""
+    # (its parts read as one line -- made in a room kept, 0.99.16)
+    var all {.global.}: string
+    all.setLen(0)
     for p in parts:
       if p.len > 0:
         if all.len > 0: all.add ", "
-        all.add tr(p)
+        if translating(): all.add tr(p) else: all.add p
     accessNode(arStatusBar, all, id = 0, r = r)
 
 proc beginStatusBar*(): Rect =
@@ -9009,7 +9116,7 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
   # (known by its title, not by where `open` is: a dialog drawn from a proc's own flag -- the
   # Color dialog's -- has it on the stack, at an address the same each frame only by luck; under
   # AddressSanitizer each frame's is another, the dialog never the one on top: no keys, no Tab)
-  let id = idOf("\x1Fdialog\x1F" & title)
+  let id = makeId(fnv(title, fnv("\x1Fdialog\x1F")))   # (idOf of the two glued, not glued: 0.99.16)
   var st = state(id)
   ui.curDialog = id
   ui.dialogTopNow = id

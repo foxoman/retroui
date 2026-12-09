@@ -4,7 +4,7 @@
 ## one JSON file in the app's folder, written a moment after a change. The reminders that are
 ## due: raised by the window, and by the background check while the app is closed (Android).
 
-import std/[json, os, strutils, times, algorithm]
+import std/[json, os, strutils, times]
 import retroui/[business, notify, core]
 import retroui/uirelays/services
 
@@ -127,8 +127,8 @@ proc saveSoon*() =
 # ---- tasks ----------------------------------------------------------------------------------------
 
 proc find*(id: int): int =
-  for i, t in store.tasks:
-    if t.id == id: return i
+  for i in 0 ..< store.tasks.len:      # (by its place: `pairs` would copy each task's strings)
+    if store.tasks[i].id == id: return i
   -1
 
 proc newTask*(title, list: string): int =
@@ -185,28 +185,66 @@ proc dueText*(t: Task): string =
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][clamp(t.due.month, 1, 12) - 1]
   if t.dueTime >= 0: result.add " " & $(t.dueTime div 60) & ":" & align($(t.dueTime mod 60), 2, '0')
 
+template sortIdx(idx: var seq[int]; before: untyped) =
+  ## (put in order by `before` -- `a` before `b` --, the same ones kept as they were: an insertion
+  ## sort, a list's handful of tasks; `sort` would make room for its merge each frame)
+  for k in 1 ..< idx.len:
+    let x = idx[k]
+    var j = k - 1
+    while j >= 0:
+      let a {.inject.} = x
+      let b {.inject.} = idx[j]
+      if not before: break
+      idx[j + 1] = idx[j]
+      dec j
+    idx[j + 1] = x
+
+proc inListInto*(into: var seq[int]; list: string; withDone = false) =
+  ## (0.99.16) `inList` written into `into`: a frame's list made in the room of the last
+  ## frame's, nothing allocated.
+  into.setLen(0)
+  for i in 0 ..< store.tasks.len:
+    if store.tasks[i].list == list and (withDone or not store.tasks[i].done): into.add i
+  sortIdx(into, (store.tasks[a].done.ord < store.tasks[b].done.ord) or
+                (store.tasks[a].done == store.tasks[b].done and store.tasks[a].order < store.tasks[b].order))
+
 proc inList*(list: string; withDone = false): seq[int] =
   ## The tasks of a list, in their order (done ones last, when asked for).
-  for i, t in store.tasks:
-    if t.list == list and (withDone or not t.done): result.add i
-  result.sort(proc (a, b: int): int =
-    result = cmp(store.tasks[a].done, store.tasks[b].done)
-    if result == 0: result = cmp(store.tasks[a].order, store.tasks[b].order))
+  inListInto(result, list, withDone)
+
+proc countIn*(list: string): int =
+  ## (0.99.16) How many of a list's tasks are not done (`inList(list).len`, none made).
+  for i in 0 ..< store.tasks.len:
+    if store.tasks[i].list == list and not store.tasks[i].done: inc result
+
+proc inSmart(t: Task; k: SmartList; t0: int): bool =
+  case k
+  of slToday: not t.done and t.hasDue and dayNumber(t.due) <= t0
+  of slUpcoming: not t.done and t.hasDue and dayNumber(t.due) > t0
+  of slFlagged: not t.done and t.flagged
+  of slCompleted: t.done
+
+proc smartInto*(into: var seq[int]; k: SmartList) =
+  ## (0.99.16) `smart` written into `into`, nothing allocated.
+  let t0 = dayNumber(todayDate())
+  into.setLen(0)
+  for i in 0 ..< store.tasks.len:
+    if inSmart(store.tasks[i], k, t0): into.add i
+  case k
+  of slCompleted: sortIdx(into, store.tasks[a].doneAt > store.tasks[b].doneAt)
+  of slToday, slUpcoming: sortIdx(into, dueAt(store.tasks[a]) < dueAt(store.tasks[b]))
+  else: discard
 
 proc smart*(k: SmartList): seq[int] =
   ## The tasks of a list made by itself: Today (due today or late), Upcoming (a day ahead, by
   ## day), Flagged, Completed (the last done first).
+  smartInto(result, k)
+
+proc smartCount*(k: SmartList): int =
+  ## (0.99.16) `smart(k).len`, none made.
   let t0 = dayNumber(todayDate())
-  for i, t in store.tasks:
-    case k
-    of slToday: (if not t.done and t.hasDue and dayNumber(t.due) <= t0: result.add i)
-    of slUpcoming: (if not t.done and t.hasDue and dayNumber(t.due) > t0: result.add i)
-    of slFlagged: (if not t.done and t.flagged: result.add i)
-    of slCompleted: (if t.done: result.add i)
-  case k
-  of slCompleted: result.sort(proc (a, b: int): int = cmp(store.tasks[b].doneAt, store.tasks[a].doneAt))
-  of slToday, slUpcoming: result.sort(proc (a, b: int): int = cmp(dueAt(store.tasks[a]), dueAt(store.tasks[b])))
-  else: discard
+  for i in 0 ..< store.tasks.len:
+    if inSmart(store.tasks[i], k, t0): inc result
 
 proc moveInList*(list: string; src, dst: int) =
   ## The task at `src` of the list (as `inList` gives it) put at `dst`.
@@ -247,8 +285,8 @@ proc newNote*(text = ""): int =
   touched()
 
 proc findNote*(id: int): int =
-  for i, n in store.notes:
-    if n.id == id: return i
+  for i in 0 ..< store.notes.len:
+    if store.notes[i].id == id: return i
   -1
 
 proc noteTitle*(n: Note): string =
@@ -268,12 +306,17 @@ proc notePreview*(n: Note): string =
     result.add (if result.len > 0: " " else: "") & ln.strip
     if result.len > 80: break
 
+proc sortedNotesInto*(into: var seq[int]) =
+  ## (0.99.16) `sortedNotes` written into `into`, nothing allocated.
+  into.setLen(0)
+  for i in 0 ..< store.notes.len: into.add i
+  sortIdx(into, (store.notes[a].pinned and not store.notes[b].pinned) or
+                (store.notes[a].pinned == store.notes[b].pinned and
+                 store.notes[a].updated > store.notes[b].updated))
+
 proc sortedNotes*(): seq[int] =
   ## Pinned first, then the last changed first.
-  for i in 0 ..< store.notes.len: result.add i
-  result.sort(proc (a, b: int): int =
-    result = cmp(store.notes[b].pinned, store.notes[a].pinned)
-    if result == 0: result = cmp(store.notes[b].updated, store.notes[a].updated))
+  sortedNotesInto(result)
 
 proc whenText*(t: float): string =
   ## ("10:42" today, "Yesterday", "3 Dec")
@@ -286,17 +329,41 @@ proc whenText*(t: float): string =
 
 # ---- search ----------------------------------------------------------------------------------------
 
-proc searchTasks*(q: string): seq[int] =
-  let w = q.strip.toLowerAscii
-  if w.len == 0: return
-  for i, t in store.tasks:
-    if w in t.title.toLowerAscii or w in t.notes.toLowerAscii or w in t.list.toLowerAscii: result.add i
+proc foundIn(text, q: string; a, b: int): bool =
+  ## (`q[a .. b]` in `text`, its letters in either case: nothing made, as `toLowerAscii` would)
+  let n = b - a + 1
+  for s in 0 .. text.len - n:
+    var k = 0
+    while k < n and toLowerAscii(text[s + k]) == toLowerAscii(q[a + k]): inc k
+    if k == n: return true
 
-proc searchNotes*(q: string): seq[int] =
-  let w = q.strip.toLowerAscii
-  if w.len == 0: return
-  for i, n in store.notes:
-    if w in n.text.toLowerAscii: result.add i
+proc wordsOf(q: string): (int, int) =
+  ## (where `q`'s words are, its spaces round them left out: `strip`'s, in place)
+  var a = 0
+  var b = q.high
+  while a <= b and q[a] in Whitespace: inc a
+  while b >= a and q[b] in Whitespace: dec b
+  (a, b)
+
+proc searchTasksInto*(into: var seq[int]; q: string) =
+  ## (0.99.16) `searchTasks` written into `into`, nothing allocated.
+  into.setLen(0)
+  let (a, b) = wordsOf(q)
+  if b < a: return
+  for i in 0 ..< store.tasks.len:
+    template t: Task = store.tasks[i]
+    if foundIn(t.title, q, a, b) or foundIn(t.notes, q, a, b) or foundIn(t.list, q, a, b): into.add i
+
+proc searchNotesInto*(into: var seq[int]; q: string) =
+  ## (0.99.16) `searchNotes` written into `into`, nothing allocated.
+  into.setLen(0)
+  let (a, b) = wordsOf(q)
+  if b < a: return
+  for i in 0 ..< store.notes.len:
+    if foundIn(store.notes[i].text, q, a, b): into.add i
+
+proc searchTasks*(q: string): seq[int] = searchTasksInto(result, q)
+proc searchNotes*(q: string): seq[int] = searchNotesInto(result, q)
 
 # ---- reminders ------------------------------------------------------------------------------------
 
@@ -317,7 +384,7 @@ proc raiseReminders*(): int =
   if result > 0: touched()
 
 proc dueTodayCount*(): int =
-  smart(slToday).len
+  smartCount(slToday)
 
 proc backgroundCheck*() {.nimcall, gcsafe.} =
   ## (while the app is closed: the file read, its reminders raised, the icon's count, kept)

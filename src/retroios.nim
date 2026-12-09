@@ -197,7 +197,7 @@ proc main() =
     if not onMac: die "give the iOS SDK with --sdk (or build on a Mac with Xcode)"
     sdk = run("xcrun --sdk " & sdkName & " --show-sdk-path", "finding the iOS SDK")
   let clang = if onMac: run("xcrun --sdk " & sdkName & " -f clang", "finding clang")
-              else: findExe("clang")
+              else: findExe("clang", followSymlinks = false)   # (ccache's link kept: 0.99.16)
   if clang.len == 0: die "clang is not on the PATH"
   let cpu = if simulator and hostCPU == "amd64": "amd64" else: "arm64"
   let arch = if cpu == "amd64": "x86_64" else: "arm64"

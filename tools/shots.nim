@@ -21,7 +21,7 @@ import retroui
 import retroui/[barcode, scanner, device]
 import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, mediasession, system,
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
-                textengine, floating, feed, picture, game, lottie, jpeg, shelves]
+                textengine, floating, feed, picture, game, lottie, jpeg, shelves, ninepatch, speedlog]
 import retroui/uirelays/[coords, screen, input, services]
 include "../tests/carscene"
 
@@ -3315,6 +3315,30 @@ example("canvas", "canvas: your own drawing",
   disc(float(r.x + 180), float(r.y + 55), 30, color(200, 0, 0))
   line(r.x + 12, r.y + 90, r.x + 268, r.y + 70, color(0, 128, 0))
 
+example("ninepatch", "ninePatch: a picture stretched by its middle",
+        "A picture drawn to any size with its corners kept as they are and its edges and middle stretched (`neStretch`) or tiled (`neTile`): a chat bubble, a game's panel, a control in the user's own art. `ninePatchOf(pics, insets)` -- the insets in the 1x picture's pixels, a 2x and 3x picture beside it drawn at those scales -- or `ninePatchOf(png9)` for Android's .9.png (its black guides read, its padding with them: `ninePadding`). A gray picture drawn in a color (`tint`); `fill = false` leaves the middle out (a frame round what the app draws). On the GPU all its parts are one draw.",
+        360, 150, ["ninePatch", "ninePatchOf", "ninePadding", "NinePatch", "NineInsets", "NineEdge"], std3):
+  var bubble: NinePatch
+  block:
+    # (a small bubble of 24 x 24: its 8-pixel corners rounded, its middle plain)
+    var b = newBitmap(24, 24)
+    for y in 0 ..< 24:
+      for x in 0 ..< 24:
+        let dx = max(0, max(8 - x, x - 15))
+        let dy = max(0, max(8 - y, y - 15))
+        if dx * dx + dy * dy <= 64: b.px[y * 24 + x] = 0xFFB0B0B0'u32
+    b.changed()
+    bubble = ninePatchOf([b], (8, 8, 8, 8), (10, 6, 10, 6))
+do:
+  let r = place(320, 52)
+  ninePatch(bubble, r, tint = color(10, 132, 255))
+  let inner = ninePadding(bubble, r)
+  text(inner.x, inner.y, "Stretched to any width", color(255, 255, 255))
+  let r2 = place(180, 44)
+  ninePatch(bubble, r2, tint = ui.theme.face, edge = neTile)
+  let in2 = ninePadding(bubble, r2)
+  text(in2.x, in2.y, "Its edges tiled", ui.theme.text)
+
 example("canvas2d", "canvas2d (the HTML5 Canvas 2D API)",
         "The whole HTML5 Canvas 2D API in Nim: paths, curves, gradients, patterns, shadows, text, pictures, transforms and compositing, as on the web. `newCanvas2D` draws off screen (`toBitmap`, `savePng`).",
         380, 230, ["canvas2d", "canvas2dWith", "beginCanvas2D", "newCanvas2D"], std3):
@@ -3669,6 +3693,12 @@ can instead. [docs/system.md](system.md) has what each call does on each
 system and what an app declares for it (Android permissions, Info.plist,
 https).
 """)
+
+example("speedlog", "speedLog: how the app runs, in one text to send",
+        "`speedLog()` (`retroui/speedlog`): Record, use the app, Stop, then Copy or Share one text -- the device and how it draws, the memory as it went, each page's frames at rest, with a finger down and gliding, each touch, the kit's calls into the system (how many a second), the allocations, and FINDINGS in plain words (SLOW, STUTTERS, GOOD). `speedLogNote(line)` puts the app's own lines in it -- at its top, or as it records with the second; `startSpeedLog`, `stopSpeedLog` and `speedLogText` make a control of the app's own; `speedLogGesture` opens the log's control over any page (two fingers held still two seconds, or Ctrl+Alt+Shift+L).",
+        420, 60, ["speedLog", "startSpeedLog", "stopSpeedLog", "speedLogText", "speedLogRecording",
+                  "speedLogNote", "speedLogGesture"], std3):
+  speedLog()
 
 example("notify", "notify, share, haptic",
         "Tell the user outside the window (`notify`: the system's notification; `setBadge`: the count on the app's icon), offer something to other apps (`share`: a share sheet, a share menu, Web Share), a tap felt (`haptic`), a buzz (`vibrate`). False where the system has none: the example falls back to a toast and the clipboard.",

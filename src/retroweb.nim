@@ -126,8 +126,10 @@ proc cacheDir(): string =
 proc say(s: string) = stderr.writeLine "retroweb: ", s
 
 proc clang(): string =
+  # (0.99.16: its link as found -- ccache's "clang" in the PATH is ccache itself once followed,
+  # and ccache called by its own name takes clang's options for its own)
   for name in ["clang", "clang-19", "clang-18", "clang-17", "clang-16"]:
-    let p = findExe(name)
+    let p = findExe(name, followSymlinks = false)
     if p.len > 0: return p
   ""
 

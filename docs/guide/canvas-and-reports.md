@@ -101,6 +101,14 @@ at a quarter of its size or less, the same two frames running, is drawn
 from a copy made at that size (`smallCopyBudget`).
 
 ```nim
+proc drawBitmap*(r: Rect; b: Bitmap; radius: float; squircle = false)
+```
+
+`b` stretched into `r` with its corners rounded `radius` logical pixels -- a squircle's with
+`squircle` (`beginMask`): a wallpaper ending at a pane's corners, a photo in a circle
+(`radius` half its side), 0.99.10. A pane of the glass material's shape: `glassCorner`.
+
+```nim
 proc readScreenPixel*(x, y: int)
 ```
 
@@ -115,6 +123,37 @@ proc screenPixelRead*(): tuple[done: bool; color: uint32]
 ```
 
 The pixel `readScreenPixel` asked for (0xFFRRGGBB), once a frame was shown.
+
+## ninePatch: a picture stretched by its middle
+
+A picture drawn to any size with its corners kept as they are and its edges and middle stretched (`neStretch`) or tiled (`neTile`): a chat bubble, a game's panel, a control in the user's own art. `ninePatchOf(pics, insets)` -- the insets in the 1x picture's pixels, a 2x and 3x picture beside it drawn at those scales -- or `ninePatchOf(png9)` for Android's .9.png (its black guides read, its padding with them: `ninePadding`). A gray picture drawn in a color (`tint`); `fill = false` leaves the middle out (a frame round what the app draws). On the GPU all its parts are one draw.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![ninePatch: a picture stretched by its middle, normal](../controls/ninepatch-normal.png) | ![ninePatch: a picture stretched by its middle, touch screen](../controls/ninepatch-touch-screen.png) | ![ninePatch: a picture stretched by its middle, dark scheme](../controls/ninepatch-dark-scheme.png) |
+
+```nim
+var bubble: NinePatch
+block:
+  var b = newBitmap(24, 24)
+  for y in 0 ..< 24:
+    for x in 0 ..< 24:
+      let dx = max(0, max(8 - x, x - 15))
+      let dy = max(0, max(8 - y, y - 15))
+      if dx * dx + dy * dy <= 64:
+        b.px[y * 24 + x] = 0xFFB0B0B0'u32
+  b.changed()
+  bubble = ninePatchOf([b], (8, 8, 8, 8), (10, 6, 10, 6))
+
+let r = place(320, 52)
+ninePatch(bubble, r, tint = color(10, 132, 255))
+let inner = ninePadding(bubble, r)
+text(inner.x, inner.y, "Stretched to any width", color(255, 255, 255))
+let r2 = place(180, 44)
+ninePatch(bubble, r2, tint = ui.theme.face, edge = neTile)
+let in2 = ninePadding(bubble, r2)
+text(in2.x, in2.y, "Its edges tiled", ui.theme.text)
+```
 
 ## canvas2d (the HTML5 Canvas 2D API)
 
@@ -651,7 +690,8 @@ it could not) in `message`:
   PDF reader must be installed (Acrobat Reader, SumatraPDF, Foxit...).
 - Android: the system's print dialog (its printers, Save as PDF);
   `pages` (if known) shows there.
-- iOS: not available yet.
+- iOS (0.99.11): the system's print sheet (its printers, AirPrint), the
+  PDF in it; ok as it opens.
 - A web page: the browser's print dialog, with the PDF in it (its
   printers, Save as PDF).
 

@@ -933,6 +933,7 @@ module retroui/core
   iterator controlPlaces(): Rect
   iterator widgetStates(): (Id, WState)
   proc accessBegin(role: AccessRole; name = ""; r: Rect = ui.lastRect; id: Id = 0; states: set[AccessState] = {}; takesLabel = false): int
+  proc accessDropLast()
   proc accessEnd()
   proc accessEnd(r: Rect)
   proc accessFocus(i: int)
@@ -1096,6 +1097,7 @@ module retroui/core
   proc markStarting(how = "start")
   proc matteLook(): bool
   proc memoEnd()
+  proc memoNote(token: uint64; r: Rect; wait: bool): bool
   proc memoReplayed(key: string; inputs: Hash): bool
   proc memosReplayed(): tuple[replayed, ran: int]
   proc middleClicked(r: Rect): bool
@@ -1225,6 +1227,7 @@ module retroui/core
   proc themeIsDark(t: Theme): bool
   proc tipShown(): string
   proc tr(s: sink string): string
+  proc translating(): bool
   proc trn(n: int; one: string; many: string): string
   proc uiLanguageCode(): string
   proc uiScale(): int
@@ -1290,6 +1293,7 @@ module retroui/core
   type KeyboardEnter enum: keReturn keNext keDone keSearch keGo
   type KeyboardKind enum: kbText kbNumber kbDecimal kbPhone kbEmail kbUrl kbPassword
   type LayoutMark
+  type MemoSlot
   type Metrics fields: pad gap ctrlH editH itemH menuH sbW
   type NodeKind enum: nkControl nkPanel nkRow nkGroup nkBar nkSheet nkDialog nkView nkWindow
   type Overscroll enum: osNone osBounce osStretch
@@ -1348,6 +1352,7 @@ module retroui/core
   var lastPress
   var macTextKeys
   var mainScroll
+  var memoSlotHook
   var moreContrast
   var optionLetters
   var pageBar
@@ -1357,6 +1362,7 @@ module retroui/core
   var pressWarnings
   var redrawSite
   var reportedVersion
+  var restDeepMs
   var restTrimMs
   var ringDrawn
   var scrollFeel
@@ -2218,8 +2224,10 @@ module retroui/forcelayout
 module retroui/frameprof
   const KeptFrames
   proc frameReport(): seq[PageReport]
+  proc frameReportOn(): bool
   proc frameReportText(spansOfSlowest = 3): string
   proc lastFrames(): seq[FrameProfile]
+  proc profAddSpan(name: string; durMs: float; depth = 1)
   proc profBegin(name: string): MonoTime
   proc profCount(name: string; value: float)
   proc profCount(name: string; value: int)
@@ -2471,6 +2479,7 @@ module retroui/gfx
   proc intersects(a: Rect; b: Rect): bool
   proc isPixelIcon(glyph: string): bool
   proc layer(): int
+  proc layerDepth(): int
   proc line(x1: int; y1: int; x2: int; y2: int; c: Color)
   proc lineHeight(st = TextStyle()): int
   proc lineIcons(): bool
@@ -2561,7 +2570,7 @@ module retroui/gfx
   proc textWidth(s: string; st: TextStyle): int
   proc thickLine(x1: float; y1: float; x2: float; y2: float; width: float; c: Color)
   proc toFormat(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap
-  proc trimDrawingAtRest()
+  proc trimDrawingAtRest(deep = true)
   proc uiFont(): UiFont
   proc union(a: Rect; b: Rect): Rect
   proc usesPixelFont(): bool
@@ -2604,6 +2613,7 @@ module retroui/gfx
   var gpuTextureBudget
   var gpuUploadBudget
   var headlessFrames
+  var layerPopped
   var loadSystemFont
   var mirrorW
   var presFrames
@@ -3454,6 +3464,7 @@ module retroui/jobs
   proc jobsRunning(): int
   proc progress(c: JobCtl; f: float)
   proc progress(j: Job[T]): float
+  proc recordStream(url: string; dest: string; seconds = 0; headers: openArray[(string, string)] = []; onDone: proc () {.closure.} = nil): Job[string]
   proc running(j: Job[T]): bool
   proc state(j: Job[T]): JobState
   proc take(j: Job[T]): T
@@ -3520,8 +3531,9 @@ module retroui/lists
   proc feed(r: XmltvReader; data: openArray[char]): bool
   proc findIn(ix: ListIndex; query: string; most = high(int)): seq[int32]
   proc finish(r: LineReader)
-  proc indexList(names: openArray[string]; groups: openArray[string] = []; texts: openArray[string] = []; sortGroups = false): ListIndex
-  proc indexListAsync(names: sink seq[string]; groups: sink seq[string]; texts: sink seq[string]; sortGroups = false): Job[ListIndex]
+  proc indexList(names: openArray[string]; groups: openArray[string] = []; texts: openArray[string] = []; sortGroups = false; byName = true): ListIndex
+  proc indexListAsync(names: sink seq[string]; groups: sink seq[string]; texts: sink seq[string]; pass: proc (ix: var ListIndex; names, groups, texts: seq[string]): T {.closure, gcsafe.}; sortGroups = false; byName = true): Job[tuple[ix: ListIndex, own: T]]
+  proc indexListAsync(names: sink seq[string]; groups: sink seq[string]; texts: sink seq[string]; sortGroups = false; byName = true): Job[ListIndex]
   proc lineChunks(onLine: proc (line: string): bool {.gcsafe.}): LineReader
   proc m3uChunks(onEntry: proc (e: M3uEntry): bool {.gcsafe.}): LineReader
   proc m3uLine(p: var M3uParser; line: string; entry: var M3uEntry): bool
@@ -3817,6 +3829,7 @@ module retroui/media
   type VideoWriter fields: path width height fps frames codec error
   var ffmpegProgram
   var gstAudioSink
+  var mediaAsks
   var mediaThroughSystem
   var videoEncoders
   var videoTool
@@ -4547,6 +4560,20 @@ module retroui/nerdicons
   const nfXml
   const nfYaml
 
+module retroui/netconn
+  proc close(c: NetConn)
+  proc netOpen(host: string; port: int; tls = false; timeoutSec = 30; insecure = false): NetConn
+  proc openSecured(host: string; port: int; security: Security; timeoutSec = 30; insecure = false): NetConn
+  proc readBytes(c: NetConn; n: int): string
+  proc readLine(c: NetConn): string
+  proc startTls(c: NetConn)
+  proc tlsWhyNot(): string
+  proc waitRead(c: NetConn; ms: int): bool
+  proc write(c: NetConn; data: string)
+  type NetConn fields: host port timeoutMs encrypted
+  type NetError
+  type Security enum: secTls secStartTls secNone
+
 module retroui/nif
   proc charLit(w: var NifWriter; c: char)
   proc close(w: var NifWriter)
@@ -4595,6 +4622,7 @@ module retroui/nnet
   proc setNetGpuWork(macs: int)
   proc setNetThreads(n: int)
   proc wholes(dims: openArray[int]; values: openArray[int64] = []): Tensor
+  type ModelError
   type Net fields: model path
   type NetError
   type Tensor fields: dims f i isInt
@@ -6628,10 +6656,12 @@ module retroui/picture
   proc listVideoPlaying(): string
   proc picture(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false; ratio = 0.0; fullColor = false): Rect
   proc pictureAt(r: Rect; src: string; fit = pfCover; round = false; dark = ""; fullColor = false): bool
-  proc pictureBitmap(src: string; place: Rect; fit = pfCover; fullColor = false): Bitmap
-  proc pictureBitmap(src: string; w: int; h: int; fit = pfCover; fullColor = false): Bitmap
+  proc pictureBitmap(src: string; place: Rect; fit = pfCover; fullColor = false; keep = false): Bitmap
+  proc pictureBitmap(src: string; w: int; h: int; fit = pfCover; fullColor = false; keep = false): Bitmap
+  proc pictureError(src: string): string
   proc pictureFailed(src: string; w: int; h: int; fit = pfCover; fullColor = false): bool
   proc picturesDecoded(): int
+  proc picturesFailed(): int
   type PictureFit enum: pfCover pfContain pfTop
   var compactPictures
   var pictureBudget
@@ -7021,7 +7051,7 @@ module retroui/platform
   proc styleBeside(path: string; bold: bool; italic: bool): string
   proc systemFontFile(): string
   proc systemFontFiles(): SystemFontFiles
-  proc systemFontName(): string
+  proc systemFontName(): lent string
   proc uiFontKey(f: UiFont): string
   proc uiFontOfKey(key: string; f: var UiFont): bool
   proc useAppFont()
@@ -7570,10 +7600,12 @@ module retroui/smtp
 
 module retroui/speedlog
   proc speedLog()
+  proc speedLogNote(line: string)
   proc speedLogRecording(): bool
   proc speedLogText(): string
   proc startSpeedLog()
   proc stopSpeedLog()
+  var speedLogGesture
 
 module retroui/spell
   proc autoCorrect(text: string; caret: int; lang = ""): tuple[a, b: int, replacement: string]
@@ -8691,6 +8723,7 @@ module retroui/uirelays/screen
 
 module retroui/uirelays/services
   proc activateApp(token = ""): bool
+  proc askJava(a: var JavaAsked; everyMs = 5000): bool
   proc canDragFilesOut(): bool
   proc canDrawFrame(): bool
   proc canFrameMenuItem(): bool
@@ -8729,11 +8762,13 @@ module retroui/uirelays/services
   type DragOutResult enum: drNone drCancelled drCopied drMoved drBack
   type FileDragRelays fields: dragOut
   type FrameRelays fields: setSystemFrame dragWindow setMaximized maximized setFullScreen active menuItem menuItemChosen setResizable
+  type JavaAsked
   type KeptPlace fields: found x y w h
-  type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call
+  type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call javaPosted
   type WindowPart enum: wpClient wpCaption wpLeft wpRight wpTop wpBottom wpTopLeft wpTopRight wpBottomLeft wpBottomRight wpMaxButton
   var fileDragRelays
   var frameRelays
+  var systemCallSpan
   var systemRelays
   var textCaretRelay
   var windowPartAt
@@ -9124,6 +9159,7 @@ module retroui/widgets
   proc editAt(id: Id; s: var string; r: Rect; multi: bool; pass: bool; enabled: bool; allowed: set[char] = {}; right = false; frameless = false; wrap = false; readOnly = false; invalid = false): bool
   proc elevation(r: Rect; radius: float; level: Elevation; hollow = true; ink = Color())
   proc ellipsize(s: string; maxW: int; st = TextStyle()): string
+  proc ellipsizeKept(s: string; maxW: int; st = TextStyle()): ptr string
   proc ellipsizeMiddle(s: string; maxW: int; st = TextStyle()): string
   proc ellipsizePath(path: string; maxW: int; st = TextStyle()): string
   proc endDialog()
@@ -9327,6 +9363,7 @@ module retroui/widgets
   proc windowFrame(r: Rect; border = 5)
   proc withAlpha(c: Color; a: int): Color
   proc wrapLines(s: string; maxW: int; bold = false): seq[string]
+  proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string]
   proc wrapsMade(): int
   template barOver(area: Rect; body: untyped)
   template boxH(): int

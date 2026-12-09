@@ -621,7 +621,8 @@ proc hasSubFolders*(dir: string; showHidden = false): bool =
 
 # ---- kinds ------------------------------------------------------------------------
 
-const kindsByExt = [
+let kindsByExt = [         # (0.99.16: a `let`, read in place -- a const of seqs was copied each
+                          # time it was read, with Nim 2.2)
   (fkText, @["txt", "md", "log", "csv", "tsv", "ini", "cfg", "conf", "rst",
              "srt", "nfo", "readme"]),
   (fkCode, @["nim", "nims", "nimble", "c", "h", "cpp", "hpp", "cc", "m", "js",
@@ -646,12 +647,34 @@ proc extOf*(name: string): string =
   let e = name.splitFile.ext
   if e.len > 1: e[1 .. ^1].toLowerAscii else: ""
 
+proc extDot(name: string): int =
+  ## (where `extOf`'s extension starts -- its '.' --, as `splitFile` finds it; -1: none)
+  result = -1
+  for i in countdown(name.high, 0):
+    if name[i] == '.':
+      if result < 0 and i > 0 and name[i - 1] notin {'/', '\\', '.'}: result = i
+    elif name[i] in {'/', '\\'}: break
+  if result == name.high: result = -1      # ("file.": no extension)
+
+proc extIn(name: string; exts: openArray[string]): bool =
+  ## (0.99.16: `extOf(name) in exts`, nothing made -- a details pane asks every frame)
+  let dot = extDot(name)
+  if dot < 0: return exts.contains("")
+  let n = name.len - dot - 1
+  for e in exts:
+    if e.len == n:
+      var same = true
+      for k in 0 ..< n:
+        if toLowerAscii(name[dot + 1 + k]) != e[k]:
+          same = false
+          break
+      if same: return true
+
 proc kindOf*(f: FileItem): FileKind =
   ## The kind of a file, by its extension (`fkFolder` for a folder).
   if f.isDir: return fkFolder
-  let e = extOf(f.name)
-  for (k, exts) in kindsByExt:
-    if e in exts: return k
+  for i in 0 ..< kindsByExt.len:
+    if extIn(f.name, kindsByExt[i][1]): return kindsByExt[i][0]
   fkOther
 
 proc kindIcon*(k: FileKind): Icon =
@@ -798,15 +821,16 @@ proc isPicture*(f: FileItem): bool =
   ## A picture `loadPicture` may read (by its extension; a device or a
   ## pipe is none, whatever it is called, nor a cloud file that is not on
   ## this disk: nothing fetches it for a thumbnail).
-  not f.isDir and not f.special and not f.offline and (extOf(f.name) in ["png", "bmp", "jpg", "jpeg", "gif", "webp", "heic", "heif", "ico"] or
-                   pictureReaderFor(f.name) != nil)
+  not f.isDir and not f.special and not f.offline and
+    (extIn(f.name, ["png", "bmp", "jpg", "jpeg", "gif", "webp", "heic", "heif", "ico"]) or
+     pictureReaderFor(f.name) != nil)
 
 proc isTextFile*(f: FileItem): bool =
   ## A file that is text (by its kind or extension): shown as lines.
-  not f.isDir and not f.special and not f.offline and (kindOf(f) in {fkText, fkCode} or extOf(f.name) in
+  not f.isDir and not f.special and not f.offline and (kindOf(f) in {fkText, fkCode} or extIn(f.name,
     ["txt", "log", "ini", "cfg", "conf", "csv", "tsv", "json", "xml", "yml",
      "yaml", "toml", "nim", "nims", "nimble", "sh", "md", "markdown", "html",
-     "htm", "css", "js", "ts", "c", "h", "cpp", "py", "java", "kt", "go", "rs"])
+     "htm", "css", "js", "ts", "c", "h", "cpp", "py", "java", "kt", "go", "rs"]))
 
 proc isMarkdown*(f: FileItem): bool =
   ## A Markdown file (.md, .markdown).

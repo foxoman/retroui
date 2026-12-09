@@ -29,12 +29,13 @@ var page = 0
 # ---- 1. Counter ---------------------------------------------------------------------------------
 
 var count = 0
+var counted = (n: 0, text: "0")           # (`count` as shown: made again when it changes)
 
 proc counterTask() =
   row([120, 90]):
-    var shown = $count
+    if counted.n != count: counted = (count, $count)
     accessName "Counted"               # (its name for screen readers and drivers)
-    edit shown, readOnly = true
+    edit counted.text, readOnly = true
     if button("&Count"): inc count
 
 # ---- 2. Temperature Converter ---------------------------------------------------------------------
@@ -526,8 +527,8 @@ when isMainModule and not declared(sevenGuisUnderTest):
         if menuItem("&Appearance..."): lookOpen = true
       menu "&Help":
         if menuItem("&About 7GUIs..."): aboutOpen = true
-    for i in 0 .. 6:
-      if hotkeyPressed("Ctrl+" & $(i + 1)): page = i
+    for i, k in ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7"]:
+      if hotkeyPressed(k): page = i                    # (no string made each frame)
     sevenGuisFrame()
     dialog(lookOpen, "Appearance", 460):
       discard appearanceSettings()

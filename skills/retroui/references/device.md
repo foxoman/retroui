@@ -1,9 +1,18 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.15 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.16 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.16
+
+Android: `sharedIn()`, `notificationActions()`, `takeLink()`, `storeEvent()`, `onGlue`'s events
+and a media session's keys ask Java only when it said something came (and at the start, and every
+5 s): still ask them every frame -- each ask was a call into Java, its garbage by the megabyte a
+minute at 120 Hz. Java code of your own (`--java`) posts with `RetroGlue.post` as before: that
+says so itself, and `onGlue` hears it at once. The app's cache folder is its own
+(`privateTempDir`: it was /data/local/tmp, which an app cannot write).
 
 ## New in 0.99.15
 

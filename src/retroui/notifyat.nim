@@ -185,11 +185,12 @@ proc systemUnset(tag: string) =
   else:
     if findExe("systemctl").len > 0: discard run("systemctl", ["--user", "stop", jobName(tag) & ".timer"])
 
-proc systemSet(p: Pending): bool =
+proc systemSet(p: Pending; had = true): bool =
   ## (put in the system's schedule -- Windows' toasts, the notification center, launchd, a systemd
   ## timer of the user's --: shown at its time with the app closed; false where it can't be, and
-  ## in a test's run: `testMode`)
-  systemUnset(p.tag)
+  ## in a test's run: `testMode`. `had`: one of its tag was set before, taken out first -- on
+  ## Linux a process of its own, 0.99.16: not for a tag never set)
+  if had: systemUnset(p.tag)
   if testMode(): return false
   when defined(windows):
     # (Windows' schedule has no weeks: the next two weeks' times, more set as the app runs)
@@ -276,6 +277,10 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
   ## 0.99.14: it never waits for the system. Android's alarm and Linux's schedule (systemd-run,
   ## systemctl) are set on the kit's thread for such calls (`retroui/offframe`), in the order
   ## asked; what is kept is written once at the frame's end, however many were set or taken in it.
+  ## (0.99.16) On Linux its "system: notifyAt" span -- 36 to 101 ms on Dial's computer -- is two
+  ## programs and the user's systemd answering each over D-Bus: `systemctl --user stop` of the
+  ## tag's timer before (now only for a tag set before), then `systemd-run --user` making the new
+  ## one; off the frame, no frame waits for them.
   ## (On Android true then means asked: the kit's receiver missing from the APK shows in the log.)
   when defined(android):
     let ms = $(at.toUnix * 1000 + at.nanosecond div 1_000_000)
@@ -285,8 +290,11 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
     result = true
   else:
     hook()
+    var had = false
     for i in countdown(pendingAt.high, 0):
-      if pendingAt[i].tag == tag: pendingAt.delete(i)
+      if pendingAt[i].tag == tag:
+        pendingAt.delete(i)
+        had = true
     var p: Pending = (tag, at.toUnix, daysMask(repeatDays), title, body, false)
     if p.at > getTime().toUnix:
       when schedOff:
@@ -294,10 +302,10 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
           let q = p
           offFrame("system: notifyAt", proc () {.gcsafe.} =
             {.cast(gcsafe).}:
-              let ok = systemSet(q)
+              let ok = systemSet(q, had)
               withLock setLock: setDone.add (q.tag, q.at, ok))
-        else: p.sys = systemSet(p)
-      else: p.sys = systemSet(p)
+        else: p.sys = systemSet(p, had)
+      else: p.sys = systemSet(p, had)
     else:
       when schedOff: offOrNow("system: notifyAt", proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
       else: systemUnset(tag)

@@ -729,7 +729,7 @@ proc settleAcquire() =
   ## swapchain goes, or the device stops)
   if gAcqWait != 0 and ensureCmd(): discard flushWait()
 
-proc makeGlSwapchain(): bool =
+proc makeGlSwapchainImpl(): bool =
   var caps: VkSurfaceCaps
   if gf.surfaceCaps(vk.phys, gSurface, addr caps) != 0: return glFail("the surface's sizes not read")
   if caps.currentW == 0 or caps.currentH == 0: return false        # (minimized)
@@ -845,6 +845,14 @@ proc makeGlSwapchain(): bool =
     dropOwnImage()                       # (0.99.12: made again only for a frame not drawn straight)
     return true
   ownImage(int(w), int(h))
+
+
+proc makeGlSwapchain(): bool =
+  # (0.99.16: a span of the frame that made it -- the first, a resize -- for the report: Ramsa TV's
+  # first frame waited 250-350 ms in "present" on a Maleoon)
+  let t0 = profBegin("screen: the window's images made")
+  result = makeGlSwapchainImpl()
+  profEnd("screen: the window's images made", t0)
 
 proc vgAcquire(): bool =
   ## (0.99.12) The window's next image, held for the frame -- drawn straight into it, or the frame's

@@ -1567,7 +1567,7 @@ proc swatchGrid*(colors: seq[uint32]; w: int; cell = 0; key = ""): SwatchEvent =
   let cols = max(1, w div c)
   let rows = max(1, (colors.len + cols) div cols)
   let r = place(cols * c, rows * c)
-  let id = idOf("swatchgrid" & key & $colors.len)
+  let id = makeId(fnv(colors.len, fnv(key, static(fnv("swatchgrid")))))   # (idOf of them glued, not glued: 0.99.16)
   let hit = interact(id, r, focusable = false)
   fill(r, th.window)
   let gap = if c >= dp(16): 2 else: 1
@@ -2338,7 +2338,7 @@ proc colorPair*(fg, bg: uint32; size: int): ColorPairEvent =
   box(rect(defR.x + defR.w - ds, defR.y + defR.h - ds, ds, ds), th.text)
   fill(rect(defR.x, defR.y, ds, ds), color(0, 0, 0))
   for (rr, ev) in [(swapR, cpSwap), (defR, cpDefault), (fr, cpFg), (br, cpBg)]:
-    let hit = interact(idOf("colorpair" & $ev), rr, focusable = false)
+    let hit = interact(makeId(fnv($ev, static(fnv("colorpair")))), rr, focusable = false)
     if hit.clicked:
       return ev
 
@@ -2646,7 +2646,7 @@ proc anchorGrid*(ax, ay: var int; cell = 0): bool {.discardable.} =
   for j in 0 .. 2:
     for i in 0 .. 2:
       let cr = rect(r.x + i * c, r.y + j * c, c, c)
-      let hit = interact(idOf("anchor" & $i & $j), cr, focusable = false)
+      let hit = interact(makeId(fnv(j, fnv(i, static(fnv("anchor"))))), cr, focusable = false)
       buttonFace(cr, i == ax and j == ay, bevel = 1)
       if i == ax and j == ay:
         fill(inset(cr, c div 3), th.text)

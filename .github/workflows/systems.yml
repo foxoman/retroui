@@ -23,7 +23,10 @@ name: Every system
 #   iOS      the live check in the iOS Simulator (UIKit, WKWebView)
 #   Android  the live check in the Android emulator (the APK's driver and
 #            its WebView; Android 11, 15 and 16 -- Back pressed, as the
-#            system sends it, once the check is done)
+#            system sends it, once the check is done); the Java check
+#            (0.99.16, tests/android/javacheck.sh): the cache folder, a sound
+#            off the frame, no Java garbage from the polls, notifyAt with the
+#            app's process killed
 #
 # On Linux, Windows and macOS the apps are also started for real, each in a
 # home of its own (tests/smoke/run.sh): left alone 3 seconds -- they must
@@ -444,6 +447,8 @@ jobs:
           # and what counts the colors of its screenshots)
           build/retroapk tests/android/devicecheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.devicecheck --name:Devicecheck --nim:--path:src -o:build/devicecheck.apk
+          build/retroapk tests/android/javacheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.javacheck --name:Javacheck --nim:--path:src -o:build/javacheck.apk
           nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
       - name: The stream check's APK -- retro_exoplayer with FFmpeg's sound decoders (x86_64; 0.99.7)
         # (FFmpeg 6.0 and Media3's JNI built with the runner's NDK, the emulator's ABI alone; ffmpeg

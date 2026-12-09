@@ -372,11 +372,6 @@ With touch sizes in Glass or Gloss it is a phone's page: the icon large over the
 name and version, then groups of rows -- the version, who made it, the website and the
 e-mail (a tap opens them), what it is, What's New, Credits, This Device -- and Copy Info.
 
-This Device (0.99.7) is `deviceFacts()`: the system and its version ("Android 12"), the device's
-model on Android, the screen, what draws the frames -- the GPU and its API, or the CPU and why
-(`gpuDescription`) -- and the GPU's APIs in the order they are tried; an app's own report of a
-fault can take them too.
-
 ## splashBox
 
 The box a program shows while it starts, as the About box looks, with a progress bar of blocks.
