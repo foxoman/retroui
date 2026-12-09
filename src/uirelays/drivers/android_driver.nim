@@ -65,6 +65,7 @@ proc androidKey(code: int32): KeyCode =
   else: KeyNone
 
 proc urHeat(): cint {.importc: "uirelays_heat", cdecl.}
+proc urJavaPosted(): cint {.importc: "uirelays_java_posted", cdecl, gcsafe.}
 proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
 proc urGlStart(): cint {.importc: "uirelays_gl_start", cdecl.}
 proc urGlStop() {.importc: "uirelays_gl_stop", cdecl.}
@@ -150,6 +151,7 @@ proc initAndroidDriver*() =
     update: androidAccessUpdate)
   # how hot the device is (Android 11 on: its thermal status, asked every 5 s)
   systemRelays.heatLevel = proc (): int = int(urHeat())
+  systemRelays.javaPosted = proc (): int {.gcsafe.} = int(urJavaPosted())
   systemRelays.memoryWarning = proc (): int = int(urMemoryWarning())
   # a window that shows what is behind it: its buffers and the GPU's context with alpha
   windowRelays.setTransparent = proc (on: bool): bool = urSetAlpha(cint(ord(on))) != 0

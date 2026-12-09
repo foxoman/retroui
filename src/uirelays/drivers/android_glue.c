@@ -629,11 +629,18 @@ int uirelays_access_take(int *action, unsigned int *id, double *num, char **text
 
 void uirelays_wake(void);
 
+/* (0.99.16) how many times Java said something came for the app (nativeWake): the native side
+ * asks Java for it only when this changed -- not every frame, each ask its strings in Java */
+static volatile int javaPosted;
+int uirelays_java_posted(void) { return __atomic_load_n(&javaPosted, __ATOMIC_ACQUIRE); }
+
 /* RetroActivity.nativeWake, from any thread (0.99.4): the loop woken -- a notification's
- * button pressed with the app where it is, taken in its next frame */
+ * button pressed with the app where it is, taken in its next frame; 0.99.16: anything Java kept
+ * for the app (a share, a package's event, a media key), counted */
 static void JNICALL nativeWake(JNIEnv *env, jclass cls) {
   (void)env;
   (void)cls;
+  __atomic_add_fetch(&javaPosted, 1, __ATOMIC_RELEASE);
   uirelays_wake();
 }
 
