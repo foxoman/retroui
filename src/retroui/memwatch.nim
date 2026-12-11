@@ -47,10 +47,10 @@ import std/[strutils, monotimes, times, envvars, algorithm]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/services          # (the system's memory warning: `memoryWarning`)
 import core
-from typeset import userFontBytes, fontMemory
+from typeset import userFontBytes, fontMemory, fontsHeld, FaceId
 from gfx import drawingMemory
 from gpubackend import gpuBackendFacts
-from frameprof import profilerFacts
+from frameprof import profilerFacts, memoryReportHook
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when androidApp: from native import javaKept
 when not defined(windows): from std/os import getAppFilename
@@ -401,7 +401,16 @@ proc memoryFacts*(): seq[(string, string)] =
   let held = heapHeld()
   if held > 0: result.add ("the allocator holds", sizeText(held))
   let fonts = fontMemory()
-  if fonts > 0: result.add ("the kit's fonts", sizeText(fonts))
+  if fonts > 0:
+    # (0.99.18: which faces -- a program of one face that holds four says where to look)
+    var which = ""
+    for (f, b) in fontsHeld():
+      which.add (if which.len > 0: ", " else: " -- ") & ($f)[1 .. ^1] & " " & sizeText(b)
+    # (... and the fonts handed over as they came, the system's or a file's: the rest of it --
+    # an Android app's 7.9 MB said only "Sans 506 KB, User 299 KB")
+    let handed = userFontBytes()
+    if handed > 0: which.add (if which.len > 0: ", " else: " -- ") & "handed over " & sizeText(handed)
+    result.add ("the kit's fonts", sizeText(fonts) & which)
   for (what, bytes) in drawingMemory():
     if bytes > 0: result.add ("the kit's " & what, sizeText(bytes))
   # (0.99.17: its textures counted by part, beside the GPU API's own count -- which are whose; the
@@ -548,6 +557,12 @@ glyphCacheBudget = int(cacheBudget(0.0015, 4 * MB, 8 * MB))
 
 proc restTrim() {.nimcall.} = trimHeap()
 onRest(restTrim, last = true)     # (the app at rest: what its caches let go of given back)
+
+memoryReportHook = proc (): string {.nimcall.} =
+  # (0.99.18: a script's `memory:FILE` step -- RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit":
+  # the line `memoryReport` gives, then every fact of `memoryFacts`)
+  result = memoryReport() & "\n"
+  for (k, v) in memoryFacts(): result.add k & ": " & v & "\n"
 
 proc releaseMemory*(level = mpLow) =
   ## Tells the caches now (a menu command: "Free memory"; the tests).

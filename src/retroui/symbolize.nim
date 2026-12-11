@@ -4,7 +4,7 @@
 ## app's library looked up in that library's symbol table -- the copy kept
 ## with its names (`retroapk` puts it in `<app>-symbols/<abi>/`; a
 ## `--debuggable` APK's own is not stripped). ELF, 64 bits (every Android
-## ABI the kit builds); no tool but this.
+## ABI the kit builds) or 32 (0.99.18); no tool but this.
 ##
 ## .. code-block:: nim
 ##   import retroui/symbolize
@@ -43,40 +43,53 @@ proc cstrAt(s: string; at: int): string =
   s[at ..< (if e < 0: s.len else: e)]
 
 proc readElfSymbols*(data: string): ElfSymbols =
-  ## The functions of an ELF file (64 bits, little-endian): from its symbol
-  ## table, else the dynamic one (what a stripped library still has).
-  if data.len < 64 or data[0 .. 3] != "\x7fELF":
+  ## The functions of an ELF file (little-endian; 64 bits, or 32 since 0.99.18 -- a 32-bit
+  ## program, ARM's and x86's old ABIs): from its symbol table, else the dynamic one (what a
+  ## stripped library still has).
+  if data.len < 52 or data[0 .. 3] != "\x7fELF":
     result.error = "not an ELF file"
     return
-  if data[4] != '\x02' or data[5] != '\x01':
-    result.error = "not a 64-bit little-endian ELF file"
+  if data[4] notin {'\x01', '\x02'} or data[5] != '\x01':
+    result.error = "not a little-endian ELF file of 32 or 64 bits"
     return
-  let shoff = int(u64(data, 0x28))
-  let shentsize = int(u16(data, 0x3A))
-  let shnum = int(u16(data, 0x3C))
-  if shoff <= 0 or shentsize < 64 or shnum <= 0 or shoff + shnum * shentsize > data.len:
+  let wide = data[4] == '\x02'
+  if wide and data.len < 64:
+    result.error = "not an ELF file"
+    return
+  let thumb = not wide and u16(data, 0x12) == 40      # (ARM: a Thumb function's address is odd)
+  let shoff = int(if wide: u64(data, 0x28) else: u32(data, 0x20))
+  let shentsize = int(u16(data, if wide: 0x3A else: 0x2E))
+  let shnum = int(u16(data, if wide: 0x3C else: 0x30))
+  if shoff <= 0 or shentsize < (if wide: 64 else: 40) or shnum <= 0 or
+     shoff + shnum * shentsize > data.len:
     result.error = "its section headers cannot be read"
     return
   proc sec(i: int): tuple[kind, off, size, link, entsize: int] =
     let b = shoff + i * shentsize
-    (int(u32(data, b + 4)), int(u64(data, b + 24)), int(u64(data, b + 32)),
-     int(u32(data, b + 40)), int(u64(data, b + 56)))
+    if wide:
+      (int(u32(data, b + 4)), int(u64(data, b + 24)), int(u64(data, b + 32)),
+       int(u32(data, b + 40)), int(u64(data, b + 56)))
+    else:
+      (int(u32(data, b + 4)), int(u32(data, b + 16)), int(u32(data, b + 20)),
+       int(u32(data, b + 24)), int(u32(data, b + 36)))
   # SHT_SYMTAB (2) when it is there, else SHT_DYNSYM (11)
   for want in [2, 11]:
     for i in 0 ..< shnum:
       let s = sec(i)
-      if s.kind != want or s.entsize < 24 or s.link >= shnum: continue
+      if s.kind != want or s.entsize < (if wide: 24 else: 16) or s.link >= shnum: continue
       let strs = sec(s.link)
       if s.off + s.size > data.len or strs.off + strs.size > data.len: continue
       for k in 0 ..< s.size div s.entsize:
         let b = s.off + k * s.entsize
-        let info = uint8(data[b + 4])
+        let info = uint8(data[b + (if wide: 4 else: 12)])
         if (info and 0xF) != 2: continue                      # STT_FUNC
-        let value = u64(data, b + 8)
+        var value = if wide: u64(data, b + 8) else: u32(data, b + 4)
+        if thumb: value = value and not 1'u64
         if value == 0: continue
         let name = cstrAt(data, strs.off + int(u32(data, b)))
         if name.len > 0:
-          result.syms.add ElfSymbol(start: value, size: u64(data, b + 16), name: name)
+          result.syms.add ElfSymbol(start: value, size: (if wide: u64(data, b + 16) else: u32(data, b + 8)),
+                                    name: name)
     if result.syms.len > 0: break
   result.syms.sort(proc (a, b: ElfSymbol): int = cmp(a.start, b.start))
   result.ok = result.syms.len > 0

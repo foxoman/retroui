@@ -1980,7 +1980,7 @@ proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
   ## `w` wide, stopping above `bottom`; returns the y under them. The
   ## labels are translated (`setUiLanguage`), the values are not.
   let ts = textStyleNow()             # (the text's style now: part of the key)
-  var h = hash(w) !& hash(ts.size) !& hash(ts.bold) !& hash(ts.mono) !& hash(FontH)
+  var h = hash(w) !& hashF(ts.size) !& hash(ts.bold) !& hash(ts.mono) !& hash(FontH)
   for (k, v) in facts: h = h !& hash(k) !& hash(v)
   let key = !$h
   var e = factsMemo.lookup(key)

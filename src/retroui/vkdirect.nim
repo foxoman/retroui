@@ -222,54 +222,109 @@ proc vdMake(): bool =
 
 proc vdKey(p: VdProg; b: VdBlend; rgba, bgra: bool): int = ord(p) * 64 + ord(b) * 2 + ord(rgba) + ord(bgra) * 4096
 
-proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false): VkObj =
-  ## (the pipeline for a program, a way of blending and the channels written: made the first time,
-  ## from the cache -- 0.99.12: `bgra`, for a window's image of B, G, R, A drawn straight)
-  let key = vdKey(p, b, rgba, bgra)
-  result = vdPipes.getOrDefault(key)
-  if result != 0: return
-  var stages = [
+type VdPipeBuild = object
+  ## (what a pipeline is made from, in one place -- its parts point at each other, so it stays where
+  ## it was filled: 0.99.18, several made at once on the cores)
+  stages: array[2, VkPipelineShaderStageCreateInfo]
+  binding: VkVertexBinding
+  attrs: array[5, VkVertexAttribute]
+  vi: VkVertexInputState
+  ia: VkInputAssemblyState
+  vp: VkViewportState
+  rs: VkRasterizationState
+  ms: VkMultisampleState
+  ba: VkBlendAttachment
+  cb: VkColorBlendState
+  dyn: array[3, int32]
+  ds: VkDynamicState
+  info: VkGraphicsPipelineCreateInfo
+  key: int
+  made: VkObj
+
+proc vdFill(x: var VdPipeBuild; p: VdProg; b: VdBlend; rgba, bgra: bool) =
+  ## (the pipeline for a program, a way of blending and the channels written, described in `x` --
+  ## 0.99.12: `bgra`, for a window's image of B, G, R, A drawn straight; `x.info.renderPass` 0:
+  ## none yet for it)
+  x.key = vdKey(p, b, rgba, bgra)
+  x.stages = [
     VkPipelineShaderStageCreateInfo(sType: StPipelineShaderStageCreateInfo, stage: 1, module: vdMods[p].v, pName: "main"),
     VkPipelineShaderStageCreateInfo(sType: StPipelineShaderStageCreateInfo, stage: 0x10, module: vdMods[p].f, pName: "main")]
-  var binding: VkVertexBinding
-  var attrs: seq[VkVertexAttribute]
+  var n = 0
   if p == vpMain:
-    binding = VkVertexBinding(binding: 0, stride: uint32(sizeof(Vtx)))
-    attrs = @[VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0),
-              VkVertexAttribute(location: 1, binding: 0, format: FmtRg32f, offset: 8),
-              VkVertexAttribute(location: 2, binding: 0, format: FmtRgba8Unorm, offset: 16),
-              VkVertexAttribute(location: 3, binding: 0, format: FmtRgba8Unorm, offset: 20),
-              VkVertexAttribute(location: 4, binding: 0, format: 109'i32, offset: 24)]   # (R32G32B32A32_SFLOAT: `shape`)
+    x.binding = VkVertexBinding(binding: 0, stride: uint32(sizeof(Vtx)))
+    x.attrs[0] = VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)
+    x.attrs[1] = VkVertexAttribute(location: 1, binding: 0, format: FmtRg32f, offset: 8)
+    x.attrs[2] = VkVertexAttribute(location: 2, binding: 0, format: FmtRgba8Unorm, offset: 16)
+    x.attrs[3] = VkVertexAttribute(location: 3, binding: 0, format: FmtRgba8Unorm, offset: 20)
+    x.attrs[4] = VkVertexAttribute(location: 4, binding: 0, format: 109'i32, offset: 24)   # (R32G32B32A32_SFLOAT: `shape`)
+    n = 5
   else:
-    binding = VkVertexBinding(binding: 0, stride: 8)
-    attrs = @[VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)]
-  var vi = VkVertexInputState(sType: 19, bindingCount: 1, pBindings: addr binding, attributeCount: uint32(attrs.len),
-                              pAttributes: addr attrs[0])
-  var ia = VkInputAssemblyState(sType: 20, topology: 3)
-  var vp = VkViewportState(sType: 22, viewportCount: 1, scissorCount: 1)
-  var rs = VkRasterizationState(sType: 23, polygonMode: 0, cullMode: 0, frontFace: 0, lineWidth: 1)
-  var ms = VkMultisampleState(sType: 24, rasterizationSamples: 1)
+    x.binding = VkVertexBinding(binding: 0, stride: 8)
+    x.attrs[0] = VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)
+    n = 1
+  x.vi = VkVertexInputState(sType: 19, bindingCount: 1, pBindings: addr x.binding, attributeCount: uint32(n),
+                            pAttributes: addr x.attrs[0])
+  x.ia = VkInputAssemblyState(sType: 20, topology: 3)
+  x.vp = VkViewportState(sType: 22, viewportCount: 1, scissorCount: 1)
+  x.rs = VkRasterizationState(sType: 23, polygonMode: 0, cullMode: 0, frontFace: 0, lineWidth: 1)
+  x.ms = VkMultisampleState(sType: 24, rasterizationSamples: 1)
   # (Vulkan's factors: 0 zero, 1 one, 3 1 - the source's color, 6 its alpha, 7 1 - its alpha, 10 the constant)
-  var ba = case b
+  x.ba = case b
     of vbOver: VkBlendAttachment(blendEnable: 1, srcColor: 6, dstColor: 7, srcAlpha: 6, dstAlpha: 7)
     of vbOverSee: VkBlendAttachment(blendEnable: 1, srcColor: 6, dstColor: 7, srcAlpha: 1, dstAlpha: 7)
     of vbLcd: VkBlendAttachment(blendEnable: 1, srcColor: 10, dstColor: 3, srcAlpha: 10, dstAlpha: 3)
     of vbCopy: VkBlendAttachment(blendEnable: 0, srcColor: 1, dstColor: 0, srcAlpha: 1, dstAlpha: 0)
     of vbKeepOut: VkBlendAttachment(blendEnable: 1, srcColor: 0, dstColor: 7, srcAlpha: 0, dstAlpha: 7)
     of vbAdd: VkBlendAttachment(blendEnable: 1, srcColor: 1, dstColor: 1, srcAlpha: 1, dstAlpha: 1)
-  ba.colorWriteMask = if rgba: 0xF'u32 else: 0x7'u32
-  var cb = VkColorBlendState(sType: 26, attachmentCount: 1, pAttachments: addr ba)
-  var dyn = [0'i32, 1, 4]                   # (the viewport, the scissor, the blend's color)
-  var ds = VkDynamicState(sType: 27, dynamicStateCount: 3, pDynamicStates: addr dyn[0])
-  var info = VkGraphicsPipelineCreateInfo(sType: 28, stageCount: 2, pStages: addr stages[0], pVertexInputState: addr vi,
-    pInputAssemblyState: addr ia, pViewportState: addr vp, pRasterizationState: addr rs, pMultisampleState: addr ms,
-    pColorBlendState: addr cb, pDynamicState: addr ds, layout: vdLayout,
+  x.ba.colorWriteMask = if rgba: 0xF'u32 else: 0x7'u32
+  x.cb = VkColorBlendState(sType: 26, attachmentCount: 1, pAttachments: addr x.ba)
+  x.dyn = [0'i32, 1, 4]                   # (the viewport, the scissor, the blend's color)
+  x.ds = VkDynamicState(sType: 27, dynamicStateCount: 3, pDynamicStates: addr x.dyn[0])
+  x.info = VkGraphicsPipelineCreateInfo(sType: 28, stageCount: 2, pStages: addr x.stages[0], pVertexInputState: addr x.vi,
+    pInputAssemblyState: addr x.ia, pViewportState: addr x.vp, pRasterizationState: addr x.rs, pMultisampleState: addr x.ms,
+    pColorBlendState: addr x.cb, pDynamicState: addr x.ds, layout: vdLayout,
     renderPass: (if bgra: gPassesB[0] else: gPass), basePipelineIndex: -1)
-  if info.renderPass == 0: return             # (none yet for a window's B, G, R, A image: 0)
-  if gf.createGraphicsPipelines(vk.dev, vdCache, 1, addr info, nil, addr result) != 0: result = 0
+
+proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false): VkObj =
+  ## (the pipeline for a program, a way of blending and the channels written: made the first time,
+  ## from the cache)
+  result = vdPipes.getOrDefault(vdKey(p, b, rgba, bgra))
+  if result != 0: return
+  var x: VdPipeBuild
+  x.vdFill(p, b, rgba, bgra)
+  if x.info.renderPass == 0: return             # (none yet for a window's B, G, R, A image: 0)
+  if gf.createGraphicsPipelines(vk.dev, vdCache, 1, addr x.info, nil, addr result) != 0: result = 0
   if result != 0:
-    vdPipes[key] = result
+    vdPipes[x.key] = result
     vdCacheDirty = true
+
+proc vdPipesAtOnce(want: openArray[tuple[p: VdProg; b: VdBlend; rgba: bool]]) =
+  ## (0.99.18: the pipelines a frame is drawn with made on the cores at once, into the one cache --
+  ## Vulkan lets several threads make pipelines with it. Ramsa TV's tablet with nothing cached:
+  ## 243 ms of a first frame of 450 made them one after another)
+  var n = 0
+  for w in want:
+    if vdPipes.getOrDefault(vdKey(w.p, w.b, w.rgba, false)) == 0: inc n
+  if n == 0: return
+  var xs = newSeq[VdPipeBuild](n)                # (made at its length: nothing in it moves)
+  var k = 0
+  for w in want:
+    if vdPipes.getOrDefault(vdKey(w.p, w.b, w.rgba, false)) == 0:
+      xs[k].vdFill(w.p, w.b, w.rgba, false)
+      inc k
+  let dev = vk.dev
+  let cache = vdCache
+  let make = gf.createGraphicsPipelines
+  let at = cast[ptr UncheckedArray[VdPipeBuild]](addr xs[0])
+  parallelFor(xs.len, proc (lo, hi: int) =
+    for i in lo ..< hi:
+      if at[i].info.renderPass == 0: continue
+      if make(dev, cache, 1, addr at[i].info, nil, addr at[i].made) != 0: at[i].made = 0,
+    keepAlive = false)
+  for x in xs:
+    if x.made != 0 and vdPipes.getOrDefault(x.key) == 0:
+      vdPipes[x.key] = x.made
+      vdCacheDirty = true
 
 proc vdEnsure(): bool =
   ## (the frame's commands begun -- its slot's set pool emptied when the slot comes round again)
@@ -404,9 +459,12 @@ proc vdStart(why: var string): bool {.nimcall.} =
   # frames; the glass's and the masks' passes as they are first asked for -- `canPass`. 0.99.16: a
   # span of the frame that made them, and whether the cache on the disk had them)
   let t0 = profBegin("screen: Vulkan's pipelines made")
+  var first: seq[tuple[p: VdProg; b: VdBlend; rgba: bool]]
   for bl in [vbOver, vbOverSee, vbLcd, vbCopy]:
-    for rgba in [false, true]: discard vdPipe(vpMain, bl, rgba)
-  discard vdPipe(vpBlit, vbCopy, true)
+    for rgba in [false, true]: first.add (vpMain, bl, rgba)
+  first.add (vpBlit, vbCopy, true)
+  vdPipesAtOnce(first)
+  for f in first: discard vdPipe(f.p, f.b, f.rgba)      # (any the cores could not make: here)
   profEnd(if vdCacheHad: "screen: Vulkan's pipelines made (from the cache)"
           else: "screen: Vulkan's pipelines made (none cached)", t0)
   vdCacheSave()

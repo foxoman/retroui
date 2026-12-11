@@ -38,6 +38,9 @@ type
     at*, dur*: float
     depth*: int                ## how deep in other spans of its thread (0: the frame's own)
     thread*: int
+    inner*: bool               ## (0.99.18) a call into the system made inside another of the
+                               ## system's on its thread (Java's methods inside a notification's),
+                               ## known as it ended -- the outer one may end in a later frame
 
   FrameDoing* = enum
     ## (0.99.7) What went on while a frame was drawn: nothing (at rest), a finger (or the mouse's
@@ -76,6 +79,8 @@ type
                                      ## screen has time for (`refreshHz`; 60 Hz until known)
     lateTwice*: int                  ## (0.99.14) ... than two refreshes
     refreshHz*: int                  ## (0.99.14) the rate the last of them was counted by
+    firstHz*: int                    ## (0.99.18) ... and the first: another when the screen
+                                     ## changed its rate while they were counted
 
   PageReport* = object
     ## (0.99.7) A page's frames: counted by what went on, the slowest kept.
@@ -91,6 +96,8 @@ type
 var
   glyphsMadeHook*: proc (): string {.nimcall.}
     ## (0.99.17; the drawing sets it) The glyphs the last frame had to make, by style.
+  memoryReportHook*: proc (): string {.nimcall.}
+    ## (0.99.18) the program's memory as `retroui/memwatch` says it: a script's `memory:FILE`
   profPage* = ""
     ## (0.99.7) The page the app shows now -- a variable: assign it as the page changes,
     ## `profPage = "Player"` --: `frameReport` counts each page's frames apart.
@@ -120,6 +127,7 @@ var
   kept: seq[FrameProfile]
   keptAt = 0
   stackDepth {.threadvar.}: int
+  systemDepth {.threadvar.}: int   # (0.99.18: the calls into the system open on this thread)
   threadNo {.threadvar.}: int
   nextThread = 1
 
@@ -185,6 +193,7 @@ proc profBegin*(name: string): MonoTime {.inline.} =
   ## The start of a span (pass what it gives to `profEnd`); nothing when the profiler is off.
   if profOn:
     inc stackDepth
+    if name.startsWith("system"): inc systemDepth
     getMonoTime()
   else: MonoTime()
 
@@ -209,7 +218,8 @@ proc spanFrom(name: string; start: MonoTime) =
       # (0.99.15: a span that ended between frames -- a call into the system on the kit's own
       # thread, while the app waited -- is the next frame's, before it: `at` below 0)
       let sp = ProfSpan(name: name, at: float((start - frameStart).inNanoseconds) / 1000,
-                        dur: d, depth: max(0, stackDepth), thread: tid)
+                        dur: d, depth: max(0, stackDepth), thread: tid,
+                        inner: systemDepth > 0 and name.startsWith("system: "))
       if frameOpen: current.spans.add sp
       else: between.add sp
       emit("{\"name\":" & jsonStr(name) & ",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
@@ -219,6 +229,7 @@ proc profEnd*(name: string; start: MonoTime) =
   ## The end of the span `profBegin` started.
   if start == MonoTime(): return
   dec stackDepth
+  if name.startsWith("system"): systemDepth = max(0, systemDepth - 1)
   if not profOn: return
   spanFrom(name, start)
 
@@ -263,6 +274,11 @@ var
   reportOn = false
   reportKeep = 8
   reportPages: seq[PageReport]
+  reportFrom: MonoTime
+  rateNow = 0
+  rateChanges: seq[tuple[secs: float; hz: int]]
+    ## (0.99.18) the screen's rate as the report started, then each change -- Dial 2.15's log
+    ## counted one page by 144 Hz and the others by 120 and did not say why
 
 proc noteReport(f: FrameProfile) =
   ## (a frame into the report: its page's counts, and its slowest if it is one -- the lock held)
@@ -286,6 +302,10 @@ proc noteReport(f: FrameProfile) =
   # waited 11.4 of them is not late -- against the screen's own refresh, not 60 Hz's)
   let hz = if f.refreshHz > 0: f.refreshHz else: 60
   let turn = 1000 / float(hz)
+  if f.refreshHz > 0 and f.refreshHz != rateNow:
+    rateNow = f.refreshHz
+    rateChanges.add (float((getMonoTime() - reportFrom).inMilliseconds) / 1000, f.refreshHz)
+  if c.firstHz == 0: c.firstHz = hz
   c.refreshHz = hz
   c.workMs += f.workMs
   c.maxWorkMs = max(c.maxWorkMs, f.workMs)
@@ -311,6 +331,9 @@ proc startFrameReport*(slowestKept = 8) =
     reportOn = true
     reportKeep = max(1, slowestKept)
     reportPages.setLen(0)
+    reportFrom = getMonoTime()
+    rateNow = 0
+    rateChanges.setLen(0)
     profOn = true
     frameStart = getMonoTime()
 
@@ -328,6 +351,16 @@ proc stopFrameReport*() =
 proc frameReport*(): seq[PageReport] =
   ## (0.99.7) The report so far: each page's frames, in the order the pages were first seen.
   withLock profLock: result = reportPages
+
+proc refreshChangesText*(): string =
+  ## (0.99.18) "" while the screen kept one rate since the report started, else what it was and
+  ## when it changed: "144 Hz, 120 Hz from 10.5 s" -- each frame late by the rate it was drawn at.
+  withLock profLock:
+    if rateChanges.len < 2: return ""
+    for i, c in rateChanges:
+      if i > 0: result.add ", "
+      result.add $c.hz & " Hz"
+      if i > 0: result.add " from " & formatFloat(c.secs, ffDecimal, 1) & " s"
 
 proc setReportFact*(name, fact: string) =
   ## (0.99.12) The line `name: fact` at the top of `frameReportText`, in place of the last of that
@@ -347,6 +380,10 @@ proc frameReportText*(spansOfSlowest = 3): string =
   ## themselves apart, and the frames each input cost.
   let pages = frameReport()
   for (name, fact) in frameReportFacts: result.add name & ": " & fact & "\n"
+  let rates = refreshChangesText()
+  if rates.len > 0:
+    result.add "the screen changed its rate while counting: " & rates &
+               " (each frame late by its own)\n"
   if frameReportNotes != nil:
     try:
       let n = frameReportNotes()
@@ -362,8 +399,8 @@ proc frameReportText*(spansOfSlowest = 3): string =
                  " ms on average (own work " & formatFloat(c.workMs / float(c.frames), ffDecimal, 1) &
                  "), longest " & formatFloat(c.maxMs, ffDecimal, 1) & " ms (own work " &
                  formatFloat(c.maxWorkMs, ffDecimal, 1) & "); late " & $c.late & ", past two refreshes " &
-                 $c.lateTwice & " (" & $c.refreshHz & " Hz: " & formatFloat(turn, ffDecimal, 1) &
-                 " ms a refresh)\n"
+                 $c.lateTwice & " (" & (if c.firstHz > 0 and c.firstHz != c.refreshHz: $c.firstHz & " Hz, then " else: "") &
+                 $c.refreshHz & " Hz: " & formatFloat(turn, ffDecimal, 1) & " ms a refresh)\n"
     if p.inputs > 0:
       # (0.99.15: what each input cost in frames -- one, or two when it changed what was drawn
       # before the control that took it)

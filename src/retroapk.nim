@@ -1880,7 +1880,9 @@ proc openAar(path, work, appId: string; placeholders: seq[(string, string)] = @[
 
 proc queriesNode(packages: seq[string]; launchers: bool): XNode =
   ## (<queries>: the packages named, and with `launchers` every app the launcher shows -- seen by
-  ## Android 11 on without QUERY_ALL_PACKAGES, which Play asks a reason for)
+  ## Android 11 on without QUERY_ALL_PACKAGES, which Play asks a reason for -- and, 0.99.18, every
+  ## app with a media browser service: a player with no icon in the launcher, its name and icon
+  ## seen too (Now Playing 2.7.1))
   result = XNode(name: "queries")
   for pkg in packages:
     result.kids.add XNode(name: "package", attrs: @[sAttr("name", 0x01010003, pkg)])
@@ -1888,6 +1890,8 @@ proc queriesNode(packages: seq[string]; launchers: bool): XNode =
     result.kids.add XNode(name: "intent", kids: @[
       XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "android.intent.action.MAIN")]),
       XNode(name: "category", attrs: @[sAttr("name", 0x01010003, "android.intent.category.LAUNCHER")])])
+    result.kids.add XNode(name: "intent", kids: @[
+      XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "android.media.browse.MediaBrowserService")])])
 
 proc xmlText(s: string): string =
   ## (a string resource's text as aapt2 reads it: its quotes, backslashes, a leading @ or ?)

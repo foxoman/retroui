@@ -109,13 +109,10 @@ proc watch(f: FrameProfile) {.nimcall.} =
     if s.name.startsWith("system: "):
       # (0.99.17: a call counted once -- one inside another of the system's on its thread, Java's
       # methods inside a notification's, `cancel` inside `cancelNotifyAt`, counted apart and shown
-      # only when slow: Dial's log had each twice and a notification as 20 lines)
-      var inner = false
-      for o in f.spans:
-        if o.thread == s.thread and o.depth < s.depth and o.at <= s.at and
-           o.at + o.dur >= s.at + s.dur and o.name.startsWith("system: "):
-          inner = true
-          break
+      # only when slow: Dial's log had each twice and a notification as 20 lines. 0.99.18: known
+      # as it ended -- the outer call may end in the next frame, and Dial 2.15's log listed a
+      # notification's methods again)
+      let inner = s.inner
       template tally(tab: untyped) =
         var c = tab.getOrDefault(s.name)
         inc c.n
@@ -212,7 +209,11 @@ proc buildText(secs: float): string =
     for st in FrameDoing:
       if p.counts[st].frames > 0 and p.counts[st].refreshHz > 0: hz = p.counts[st].refreshHz
   if hz == 0: hz = screenRefreshHz()
-  t.add "Refresh: " & (if hz > 0: $hz & " Hz (as the frame report counts by)" else: "not known") & "\n"
+  t.add "Refresh: " & (if hz > 0: $hz & " Hz (as the frame report counts by)" else: "not known")
+  # (0.99.18: the screen's rate changed while recording -- said once, here)
+  let rates = refreshChangesText()
+  if rates.len > 0: t.add "; it changed while recording: " & rates & ", each frame late by its own"
+  t.add "\n"
   let logTurn = 1000 / float(if hz > 0: hz else: 60)
   for line in headLines: t.add line & "\n"
   if appReport: t.add "The app's own frame report was on before the log: its pages counted since then\n"

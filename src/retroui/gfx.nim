@@ -1453,6 +1453,15 @@ proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g
   ## (Dial's desktop World page still made 26 in its first frame); and 8 ms at a time while
   ## nothing moves, not 3. The report says, for a page's first frame, what was still made
   ## ("glyphs not made ahead").
+  ##
+  ## (0.99.18) What it costs: each letter four times -- its four quarters of a pixel --, a
+  ## letter of 16 pixels some 1.3 KB in the mask atlas then (a light one on a dark color twice
+  ## that; the screen's color strips three times): warm a page's own words, not a font's. On the
+  ## GPU they go in the atlas only where it has room: an atlas is never made bigger for letters
+  ## made ahead -- the page's first frame makes it bigger if it must. The report prints the
+  ## styles as this takes them ("size 0.75, 12 px"). Words not known at the first frames -- the
+  ## GPU's name before it is up, a list being read -- are warmed once they are: after
+  ## `framesShown() >= 3`, say, not at the start.
   for s in texts: noteTextAhead(0, 0, s, color, st, 0, everywhere = true)
 
 proc textAheadWaiting*(): int = aheadCount
@@ -3092,8 +3101,15 @@ proc noteGlyphMade(f: FaceId; sq: uint64) =
     inc glyphsMadeKinds
   else: inc glyphsMadeNow[^1].n
 
+proc sizeWord(v: float): string =
+  ## (a style's size as `style(size = ...)` takes it: two decimals at most, no zeros after them)
+  result = formatFloat(v, ffDecimal, 2)
+  while result.endsWith("0"): result.setLen(result.len - 1)
+  if result.endsWith("."): result.setLen(result.len - 1)
+
 proc glyphsMadeText(): string {.nimcall.} =
-  ## ("59 (size 1.4: 25, bold 1.6: 5, ...)": what this frame made, by the style it was for)
+  ## ("59 (size 1.35, 18 px: 25, bold 1.6, 21.5 px: 5, ...)": what this frame made, by the style it
+  ## was for -- 0.99.18: as `warmText` takes it, and its pixels: "size 0.7" was 0.75)
   var total = 0
   for i in 0 ..< glyphsMadeKinds: total += glyphsMadeNow[i].n
   if total == 0: return ""
@@ -3104,8 +3120,8 @@ proc glyphsMadeText(): string {.nimcall.} =
     let bold = g.face in {fSansBold, fSerifBold, fMonoBold, fUserBold, fSansBoldItalic, fSerifBoldItalic,
                           fMonoBoldItalic, fUserBoldItalic}
     if i > 0: result.add ", "
-    result.add (if bold: "bold " else: "size ") &
-               formatFloat(float(g.sq) / 4 / max(1.0, base), ffDecimal, 1) & ": " & $g.n
+    result.add (if bold: "bold " else: "size ") & sizeWord(float(g.sq) / 4 / max(1.0, base)) & ", " &
+               sizeWord(float(g.sq) / 4) & " px: " & $g.n
   result.add ")"
 
 glyphsMadeHook = glyphsMadeText
@@ -3224,7 +3240,7 @@ proc gpuGlyphsExtra(color: uint32)
   ## (gfxgpu's: the glyphs of prepared span `sp` sent to the GPU's atlas now, when it draws --
   ## 0.99.15)
 
-proc prepareTextAhead*(budgetMs = 3.0): int =
+proc prepareTextAhead*(budgetMs = 3.0; mostMs = 8.0): int =
   ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The glyphs of the
   ## lines noted a view's height out of sight made, `budgetMs` at most -- the rows that scroll in
   ## next find their letters made (a row's first frame made 65 glyphs: most of its cost). How many
@@ -3233,7 +3249,8 @@ proc prepareTextAhead*(budgetMs = 3.0): int =
   let t0 = getMonoTime()
   let (a0, g0, s0) = (arena.len, prepGlyphs.len, prepSpans.len)
   # (0.99.17: `warmText`'s lines -- a page about to show -- 8 ms at a time)
-  let budget = if textAhead[aheadFirst].everywhere: max(budgetMs, 8.0) else: budgetMs
+  # (0.99.18: never past `mostMs` -- the time to the next frame, when one is due)
+  let budget = min(mostMs, if textAhead[aheadFirst].everywhere: max(budgetMs, 8.0) else: budgetMs)
   warmingAhead = true
   while aheadCount > 0 and float((getMonoTime() - t0).inMicroseconds) < budget * 1000:
     template l: untyped = textAhead[aheadFirst]

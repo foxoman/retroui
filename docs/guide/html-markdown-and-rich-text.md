@@ -86,7 +86,7 @@ left out.
 
 ## webView, webRun, webPost
 
-A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
+A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = "name")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -108,7 +108,7 @@ row([70, 70, -1]):
 
 ```nim
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false): WebEvent {.discardable.}
+              under = false; engineName = ""): WebEvent {.discardable.}
 ```
 
 A web page in the window, `height` pixels high (-1: the room left).
@@ -314,6 +314,20 @@ Clears what the system's engine keeps of the pages it showed: cookies
 (the sign-ins), its cache of pages and pictures, and the sites' own
 storage (WebView2: cookies and the cache, through a page shown now).
 The kit's own engine keeps nothing.
+
+```nim
+proc registerWebEngine*(name: string; e: WebEngineProcs)
+```
+
+(0.99.18) `e` shows the `webView`s that ask for it by `name` (`engineName`): an engine of a
+package's -- CEF, WPE WebKit -- beside the system's ("system", the kit's). The same name again
+replaces it.
+
+```nim
+proc webEngineNames*(): seq[string]
+```
+
+(0.99.18) The engines registered, in order ("system" first), those that can show a page here.
 
 ```nim
 proc webAppFolder*(folder: string)

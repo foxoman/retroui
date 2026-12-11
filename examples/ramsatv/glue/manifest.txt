@@ -1,0 +1,5 @@
+# What retroapk adds to the manifest it writes (--java:glue).
+# The player is the kit's (retro_exoplayer); this folder brings FFmpeg's sound decoders (lib/) alone.
+# A TV box: no touch screen needed, and the app is offered there too.
+uses-feature android:name=android.hardware.touchscreen android:required=false
+uses-feature android:name=android.software.leanback android:required=false

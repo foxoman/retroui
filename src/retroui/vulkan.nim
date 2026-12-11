@@ -16,7 +16,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[dynlib, locks, os, strutils, tables]
-import vulkanspv, gpubackend, gpushaders, frameprof
+import vulkanspv, gpubackend, gpushaders, frameprof, parallel
 import std/[monotimes, times]
 import uirelays/[coords, screen, target]
 

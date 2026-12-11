@@ -168,6 +168,11 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Every example, checked
         run: EXAMPLES_FOR=${{ matrix.for == 'linux' && '' || matrix.for }} sh tools/examplescheck.sh
+      - name: The apps' own tests (0.99.18 -- Ramsa TV's readers, Now Playing's player)
+        if: matrix.for == 'linux'
+        run: |
+          nim c -r --hints:off --warnings:off --path:src examples/ramsatv/tests/test_parsers.nim
+          nim c -r --hints:off --warnings:off --path:src examples/nowplaying/tests/test_player.nim
 
   build:
     # the tools compile on the three desktops; the examples too, but only

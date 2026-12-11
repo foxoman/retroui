@@ -195,10 +195,12 @@ public class RetroDevice {
     if (autoPip && Build.VERSION.SDK_INT >= 24 && Build.VERSION.SDK_INT < 31) enterNow(a);
   }
 
-  /** (RetroActivity: into the small window, or out of it) */
+  /** (RetroActivity: into the small window, or out of it -- 0.99.18: the native side told, so it
+   *  asks again only then: Ramsa TV's player asked every frame, 0.7 to 2.7 ms each) */
   static void pipChanged(boolean now) {
     pipNow = now;
     pipChanges++;
+    RetroActivity.posted();
   }
 
   /** "changes\tnow": how many times it went into the small window or came out, and whether it is

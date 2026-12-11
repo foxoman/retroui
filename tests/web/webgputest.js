@@ -13,7 +13,7 @@ const { chromium } = require("playwright");
   let browser;
   try {
     browser = process.env.RETRO_CHROME ? await chromium.launch({ executablePath: process.env.RETRO_CHROME, args })
-                                       : await chromium.launch({ channel: "chrome", args });
+                                       : await chromium.launch({ channel: "chromium", args });
   } catch (e) { browser = await chromium.launch({ args }); }
   const page = await browser.newPage();
   const lines = [];

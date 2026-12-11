@@ -195,7 +195,8 @@ def main():
         res = android(ref, abi) if sys.argv[1] == "android" else web(ref)
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", os.path.join(OUT, "base")], cwd=ROOT)
-    worse = bench.report(res, ref, sys.argv[1])
+    # (an emulator's and a browser's frame times move by a tenth from one run to the next)
+    worse = bench.report(res, ref, sys.argv[1], time_noise=0.25)
     if worse and "--check" in sys.argv:
         sys.exit(1)
 

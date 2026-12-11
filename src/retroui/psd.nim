@@ -821,6 +821,11 @@ proc channelRaw(r: var Reader; comp, w, h, depth: int; big: bool; dataEnd: int):
   ## bytes each, big-endian): `comp` read already.
   let rb = rowBytes(w, depth)
   if w > 300_000 or h > 300_000 or rb * h > 1_500_000_000: fail("a layer too big")
+  # (0.99.18, the fuzzer: what the bytes left can hold, at the most -- raw bytes and PackBits' runs
+  # 64 times what is there, zip's some four thousand -- before a layer's room is made: a file of
+  # 470 bytes made one of a gigabyte and took 13 seconds to say it was damaged)
+  let room = int64(max(0, dataEnd - r.pos)) * (if comp in [2, 3]: 4096 else: 64) + 65536
+  if int64(rb) * int64(h) > room: fail("damaged layer data")
   var raw = newSeq[byte](rb * h)
   case comp
   of 0:
@@ -1438,7 +1443,10 @@ proc readPsd*(data: string; layerPixels = true; merged = true): PsdDoc =
       # there -- a file cut short still shows what it has --, zip's some four thousand. A few
       # bytes that say a picture of millions of pixels are damaged, not read for seconds, 0.95)
       let room = int64(data.len - r.pos) * (if comp in [2, 3]: 4096 else: 64) + 65536
-      if int64(rb) * int64(h) * int64(n) > room: fail("damaged merged picture")
+      # (0.99.18, the fuzzer: no channel said -- nothing to bound the picture by --, or a picture
+      # of one bit a pixel: its pixels bounded too, 8 a byte, 4 bytes each made)
+      if n <= 0 or int64(rb) * int64(h) * int64(n) > room or int64(w) * int64(h) > room * 8:
+        fail("damaged merged picture")
       var planes = newSeq[seq[byte]](n)
       var raws = newSeq[seq[byte]](n)            # (16 bits: the samples as they are)
       if comp == 1:
@@ -1496,7 +1504,12 @@ proc readPsd*(data: string; layerPixels = true; merged = true): PsdDoc =
           for i in 0 ..< w * h:
             for c in 0 .. 2: result.composite16[4 * i + c] = s16(raws[min(c, nColor - 1)], i)
             result.composite16[4 * i + 3] = if a16.len > 0: s16(a16, i) else: 65535'u16
-      if result.mode == pmCMYK and planes.len >= 4:
+      # (0.99.18, the fuzzer: a plane cut short -- a CMYK file of one bit a pixel -- read past its end)
+      var inks = result.mode == pmCMYK and planes.len >= 4
+      if inks:
+        for c in 0 .. 3:
+          if planes[c].len < w * h: inks = false
+      if inks:
         result.cmykComposite = newSeq[uint8](w * h * 4)
         for i in 0 ..< w * h:
           for c in 0 .. 3: result.cmykComposite[i * 4 + c] = 255'u8 - planes[c][i]

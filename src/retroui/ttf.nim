@@ -556,10 +556,15 @@ proc charMap*(f: Face; most = 200_000): seq[tuple[cp, gid: int]] =
     return
   let t = f.cmap
   let n = f.src.len
+  # (0.99.18, the fuzzer: ranges that overlap, each of a million characters with no glyph, took
+  # minutes -- no more characters tried than Unicode has, each tried once in a font made right)
+  var tried = 0
   template add1(cp: int) =
     if result.len < most:
+      inc tried
       let g = f.glyphOf(cp)
       if g != 0: result.add (cp, g)
+  template spent(): bool = result.len >= most or tried > 0x110000
   case f.cmapFormat
   of 4:
     let segs = f.u16(t + 6) div 2
@@ -567,19 +572,22 @@ proc charMap*(f: Face; most = 200_000): seq[tuple[cp, gid: int]] =
       let e = f.u16(t + 14 + 2 * m)
       let s = f.u16(t + 16 + 2 * segs + 2 * m)
       if s > e or t + 16 + 4 * segs > n: continue
-      for cp in s .. min(e, 0xFFFE): add1(cp)
+      for cp in s .. min(e, 0xFFFE):
+        if spent(): break
+        add1(cp)
+      if spent(): break
   of 6:
     let first = f.u16(t + 6)
     for cp in first ..< first + f.u16(t + 8): add1(cp)
   of 12, 13:
     for m in 0 ..< f.u32(t + 12):
       let at = t + 16 + 12 * m
-      if at + 12 > n or result.len >= most: break
+      if at + 12 > n or spent(): break
       let (s, e) = (f.u32(at), min(f.u32(at + 4), 0x10FFFF))
       if f.cmapFormat == 13: add1(s)
       else:
         for cp in s .. e:
-          if result.len >= most: break
+          if spent(): break
           add1(cp)
   else: discard
 
@@ -806,10 +814,31 @@ var
   olEnds {.threadvar.}: seq[int]        # (a glyph's contours, flags and points as read: their
   olFlags {.threadvar.}: seq[uint8]     # room kept from glyph to glyph, nothing allocated once
   olXs {.threadvar.}, olYs {.threadvar.}: seq[float32]   # it is there, 0.99.5)
+  rnOutline {.threadvar.}: Outline       # (a glyph rendered: its outline, its zones and its
+  rnZones {.threadvar.}: seq[tuple[lo, hi, t: float32]]   # raster kept for the next, 0.99.5)
+  rnRaster {.threadvar.}: Raster
+
+when compileOption("threads"):
+  var roomHooked {.threadvar.}: bool
+
+  proc freeKeptRoom() {.gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      reset(olEnds); reset(olFlags); reset(olXs); reset(olYs)
+      reset(rnOutline); reset(rnZones); reset(rnRaster)
+
+proc keptRoomLetGo() =
+  ## (0.99.18: a worker thread's kept room let go as the thread ends -- a thread's own variables
+  ## are not: LeakSanitizer's leaks of a glyph's points. A proc of its own, no closure made here:
+  ## one in this path made a frame of text in new sizes allocate)
+  when compileOption("threads"):
+    if roomHooked: return
+    roomHooked = true
+    onThreadDestruction(freeKeptRoom)
 
 proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
                  m: array[6, float32] = [1'f32, 0, 0, 1, 0, 0]) =
   ## Appends the contours of glyph `g`, transformed by the 2x3 matrix `m`.
+  keptRoomLetGo()
   if f.coords.len > 0 and depth == 0:
     f.varOutline(g, o, m)
     return
@@ -2493,11 +2522,6 @@ proc darkening*(f: Face; size: float32): float32 =
   let w = float32(f.stemWidth) * size / float32(f.unitsPerEm)
   if w <= 0: return 0
   clamp(0.95'f32 - w, 0, 0.6)
-
-var
-  rnOutline {.threadvar.}: Outline       # (a glyph rendered: its outline, its zones and its
-  rnZones {.threadvar.}: seq[tuple[lo, hi, t: float32]]   # raster kept for the next, 0.99.5)
-  rnRaster {.threadvar.}: Raster
 
 proc stemFits(f: Face; o: Outline; s, dx, xScale: float32; bold: bool;
               zs: seq[tuple[lo, hi, t: float32]]): tuple[xs, ys: seq[(float32, float32)]] =

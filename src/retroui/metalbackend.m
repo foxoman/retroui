@@ -286,9 +286,20 @@ static id<MTLRenderPipelineState> pipeFor(int prog, int pk, bool rgba, bool scre
   return p;
 }
 
+static bool archiveAllowed(void) {
+  /* (0.99.18: the Simulator's Metal and a virtual machine's -- "Apple Paravirtual device" --
+     stop the program in serializeToURL (MTLReportFailure, not an error returned): no archive
+     there, the pipelines made as before) */
+#if TARGET_OS_SIMULATOR
+  return false;
+#else
+  return [dev.name rangeOfString:@"Paravirtual"].location == NSNotFound;
+#endif
+}
+
 static void archiveOpen(const char *path) {
   if (@available(macOS 11.0, iOS 14.0, *)) {
-    if (!path || !path[0]) return;
+    if (!path || !path[0] || !archiveAllowed()) return;
     archiveUrl = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
     MTLBinaryArchiveDescriptor *d = [MTLBinaryArchiveDescriptor new];
     if ([[NSFileManager defaultManager] fileExistsAtPath:archiveUrl.path]) d.url = archiveUrl;

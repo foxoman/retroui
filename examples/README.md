@@ -52,6 +52,9 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [music](#retro-music) | Retro Music: your own music, YouTube Music, radio, Audius, the Internet Archive, your server and Spotify in one player |
 | [tasks](#retro-tasks) | Retro Tasks, a whole phone app: tasks and notes ([lesson 17](../tutorials/17-whole-app/) builds it) |
 | [grow](#grow) | Grow, a savings goal planner for phones, its years as 3D bars |
+| [dial](#dial) | Dial: a timer, alarms, a stopwatch and world clocks -- one file, and the speed log's own app |
+| [ramsatv](#ramsa-tv) | Ramsa TV, an IPTV player for phones, tablets and TV boxes (a folder of its own; GPL-3) |
+| [nowplaying](#now-playing) | Now Playing: what any app on the phone plays, as a record that turns, floating over the other apps (a folder of its own) |
 | [bmi](#bmi-studio) | BMI Studio, a window with a look of its own in the Glass look: the example of changing controls by their options |
 | [higdesk](#retro-report-and-retro-groceries) | Retro Report: the desktop app of the [interface guidelines](../docs/hig.md) |
 | [higphone](#retro-report-and-retro-groceries) | Retro Groceries: the phone app of the interface guidelines |
@@ -60,6 +63,13 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [speed](#retro-speed) | Retro Speed: a feed of 5,000 posts with photos and a gallery of 10,000 photos, with its start, frames a second and memory |
 | [starcatch](#star-catch) | Star Catch, a small game: sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
 | [skinned](#skinned) | Skinned: buttons and a panel drawn from pictures (nine-patches): corners kept, sides stretched or tiled, one gray face tinted |
+
+Three of them (0.99.18) are apps people use, as they are released, each the app that found what
+the kit's releases since 0.99.9 mended -- read them to see how a whole app is put together on a
+phone: Dial (`dial.nim`), Ramsa TV (`ramsatv/`) and Now Playing (`nowplaying/`). The two in a
+folder of their own build from it: `nim c -r -d:release examples/ramsatv/ramsatv.nim`. The kit and
+every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), because it carries
+FFmpeg's sound decoders, built for it.
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,
@@ -1327,6 +1337,72 @@ RETRO_APP=grow nimble appapk                # build/Grow.apk (portrait)
 `tests/test_grow.nim` checks the plan's numbers, the button at the
 page's foot, and the result's timeline played to its end without a
 window.
+
+## Dial
+
+![Dial: the timer's dial ready at 25:00 beside the alarms, wide and on a phone, the speed log's meter at the top and the four pages' bar at the foot](../docs/examples/dial.png)
+
+`dial.nim` is a phone app in one file: a timer set on a dial that springs out of a pill, a page
+of dots to focus by, a stopwatch with laps, and the time in other cities. Phones get one column,
+a tablet upright a wider one, on its side two panes. Its alarms and the timer's end are the
+system's own (`notifyAt`, `retroui/notifyat`): they ring with the app closed, every day or on the
+days set. The dial ticks under the finger (`haptic`), the bell rings (`playSound`, `vibrate`).
+
+It is the app the kit's speed log was made for (`retroui/speedlog`): a tap on the meter at the
+top opens it -- Record, use the app, a tap on the meter stops it --, and the text it gives -- the frames each page drew, the late ones and where their time went, the
+calls into the system, the memory -- is what each of Dial's reports to the kit was. A page's
+words are made ahead (`warmText`) so its first frame has its letters ready.
+
+```sh
+nim c -r -d:release examples/dial.nim
+retroapk examples/dial.nim --name:Dial --id:net.foxoman.dial --orientation:portrait
+```
+
+## Ramsa TV
+
+![Ramsa TV on a tablet: Home, a series at the top, the playlists under it](../docs/examples/ramsatv.png)
+
+`ramsatv/` is an IPTV player for Android phones, tablets and TV boxes, for your own playlists:
+an M3U link or file, an Xtream Codes account, a Stalker portal. It comes with no channels.
+Live channels in groups, films and series as a film service lays them out (posters the finger
+slides, a title's card, its page), the guide, catch-up, recordings, your channels, a search
+everywhere, picture in picture, a TV's remote. It is a whole app of many pages:
+`ramsatv.nim` with its parts included from `app/`, and `tvdata.nim` -- the playlists' readers,
+run on worker threads (`retroui/jobs`), tested without a screen (`ramsatv/tests/test_parsers.nim`).
+
+On Android its player is the kit's (`packages/retro_exoplayer`, Media3), with FFmpeg's sound
+decoders for AC-3, DTS and TrueHD carried in `glue/lib/` and the script that builds them in
+`glue/ffmpeg/` (the sources it is built from are in its README). That is why this folder is
+under the GPL, version 3, and the rest of the kit MIT. Film details come from TMDB and OMDb only
+with your own keys, typed in the app.
+
+```sh
+nim c -r -d:release --threads:on examples/ramsatv/ramsatv.nim
+nim c -r --path:src examples/ramsatv/tests/test_parsers.nim
+retroapk examples/ramsatv/ramsatv.nim --name:"Ramsa TV" --id:net.foxoman.ramsatv \
+  --icon:examples/ramsatv/icon.png --icon-fg:examples/ramsatv/icon-fg.png --icon-bg:#E01E3C \
+  --banner:examples/ramsatv/banner.png --cleartext --pip --tv --widget --java:examples/ramsatv/glue
+```
+
+## Now Playing
+
+![Now Playing: the player of glass in its four looks -- dark, warm, light and white -- a record that turns, the track, its slider and buttons, the artwork, and the drawer of its look, size and glass](../docs/examples/nowplaying.png)
+
+`nowplaying/` shows what any app on the device plays -- music or a video -- read from the
+system's media sessions (`retroui/mediasession`): the title, the artist, the artwork, where it
+is; its buttons, its slider and the volume sent back to the app that plays. Given Android's
+two permissions it is a small window that floats over the other apps (`retroui/floating`), of
+the kit's glass (`glassMaterial`) over the wallpaper, blurred (`wallpaperPicture`). The record
+and the artwork are drawn with the kit's shapes and turned pictures, on the GPU where frames are;
+nothing is made again each frame. On a Linux desktop it shows the MPRIS players, on Windows the
+system's media sessions.
+
+```sh
+nim c -r -d:release examples/nowplaying/nowplaying.nim      # NOWPLAYING_DEMO=1: a made-up player
+nim c -r --path:src examples/nowplaying/tests/test_player.nim
+retroapk examples/nowplaying/nowplaying.nim --name:"Now Playing" --id:net.foxoman.nowplaying \
+  --icon:examples/nowplaying/icon.png
+```
 
 ## BMI Studio
 

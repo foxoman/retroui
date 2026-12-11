@@ -388,6 +388,11 @@ app "Shop", 420, 300:
   if button("Picture in &Picture") and not pictureInPicture(): toast("Not on this device")
 ```
 
+`inPictureInPicture()` says whether the app is in its small window now -- show its video alone --
+and `pipChanged()` whether it went in or came out since it was last asked. Ask them every frame:
+on Android (0.99.18) the answer is kept until Android says the small window came or went, so
+neither is a call into Java in the frame (each was 0.7 to 2.7 ms of a player's frames).
+
 | | Linux | Windows | macOS | Android | iOS |
 |---|---|---|---|---|---|
 | `takeLink` | ✓ (`registerLinks`) | ✓ (`registerLinks`) | ✓ (`RETRO_LINKS`) | ✓ (`--links`) | ✓ (`--links`) |
@@ -673,7 +678,10 @@ Java of the app's own: its volume (`setSessionVolume`, `volume`, `volumeMax`), i
 opened (`openSessionApp`). Android gives them to
 an app whose listener the user allowed "Notification access" (retroapk adds
 the listener when the code uses `mediaSessions`, or with `--media-sessions`;
-it reads no notification); Linux and BSD read the MPRIS players on the
+it reads no notification; 0.99.18: the launchers' apps and the media browser
+services' are in its `<queries>`, so a player with no icon in the launcher
+comes with its name and icons too -- Now Playing, `examples/nowplaying/`, is
+the example); Linux and BSD read the MPRIS players on the
 session bus; Windows 10 (1809) and later (0.99.11) its media sessions -- the
 flyout's --, with no buttons of the app's own and no volume (`sessionArt`
 read from the system each time: keep it while the title is the same).

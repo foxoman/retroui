@@ -369,6 +369,19 @@ proc fontMemory*(): int64 =
       for f in fontFiles: result += int64(f.len)
   result += userFontBytes()
 
+proc fontsHeld*(): seq[tuple[face: FaceId; bytes: int]] =
+  ## (0.99.18, `memwatch.memoryFacts`) The faces whose fonts are unpacked or read now, the
+  ## largest first: which of the kit's faces a program has drawn with.
+  {.cast(gcsafe).}:
+    withLock unpackLock:
+      for id in FaceId:
+        if fontFiles[id].len > 0: result.add (id, fontFiles[id].len)
+  for i in 1 ..< result.len:
+    var j = i
+    while j > 0 and result[j].bytes > result[j - 1].bytes:
+      swap(result[j], result[j - 1])
+      dec j
+
 proc setUserFontVariable*(data: string; regular, bold, italic, boldItalic: seq[(string, float)]) =
   ## A variable font from a file as the faces `fUser` .. `fUserBoldItalic`: one file, each
   ## style the font at its axis values (`regular` @[("wght", 400.0)], `bold` @[("wght",

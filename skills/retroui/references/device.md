@@ -1,9 +1,20 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.18
+
+Android: `inPictureInPicture()` and `pipChanged()` keep Android's answer until it says the small
+window came or went -- ask them every frame (each was a call into Java, 0.7 to 2.7 ms). Vulkan's
+first pipelines are made on the cores at once (a first start with nothing cached). `retroapk
+--media-sessions` adds the media browser services' apps to `<queries>`: a player with no icon in
+the launcher comes with its name and icons. Now Playing (`examples/nowplaying/`) is the example of
+media sessions, the floating window and glass over the wallpaper; Dial (`examples/dial.nim`) of
+`notifyAt`'s alarms, `haptic` and the speed log; Ramsa TV (`examples/ramsatv/`, GPL-3) of a TV
+player with picture in picture and a TV's remote.
 
 ## New in 0.99.17
 

@@ -2973,7 +2973,7 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
   # nothing)
   let room = cellRoom()
   let ts = textStyleNow()            # (the text's style now -- `withTextStyle` -- part of the key)
-  let key = (hash(s) !& hash(ts.size) !& hash(ts.mono) !& hash(ts.serif) !& hash(ts.read) !&
+  let key = (hash(s) !& hashF(ts.size) !& hash(ts.mono) !& hash(ts.serif) !& hash(ts.read) !&
              hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(FontH), room, bold, literal)
   var e = labelMemo.lookup(key)
   if e == nil or e.s != s or e.stamp != wrapStamp() or e.lang != uiLanguageCode():
@@ -3261,7 +3261,7 @@ proc ellipsizeKept*(s: string; maxW: int; st = TextStyle()): ptr string =
   ## (0.99.16) `ellipsize(s, maxW, st)` where it is kept: a text too long for its room drawn every
   ## frame -- a row's title in a narrow column -- was cut again, a string each step of the
   ## search. It holds until the next text is cut.
-  let key = (hash(s) !& hash(st.size) !& hash(st.bold) !& hash(st.italic) !& hash(st.mono) !&
+  let key = (hash(s) !& hashF(st.size) !& hash(st.bold) !& hash(st.italic) !& hash(st.mono) !&
              hash(st.serif) !& hash(st.read) !& hash(st.light) !& hash(FontH), maxW, wrapStamp())
   let kept = ellMemo.lookup(key)
   if kept != nil and kept.s == s: return addr kept.cut

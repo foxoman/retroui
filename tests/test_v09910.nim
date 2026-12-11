@@ -52,9 +52,14 @@ for p in frost.px:
 check frost.w < 400 and frost.h < 300 and frost.w >= 400 div 16 and hi - lo < 60,
       "blurredPicture: smaller, a checkerboard made near one gray (" & $frost.w & "x" & $frost.h & ", " &
       $lo & " to " & $hi & ")"
-when not defined(android):
+when defined(macosx) or defined(windows):
+  # (0.99.11: the desktop's own picture is read there -- a CI runner has one)
+  let desk = wallpaperPicture()
+  check desk == nil or (desk.w > 0 and desk.h > 0 and max(desk.w, desk.h) <= 1024),
+        "a desktop: its wallpaper, if it has one, 1024 pixels at most"
+elif not defined(android):
   check wallpaperPicture() == nil and floatingPlace() == (0, 0, 0, 0),
-        "a desktop: no wallpaper read, no floating window's place"
+        "a desktop with no wallpaper set: no picture, no floating window's place"
 
 var egl: Egl
 let gpuHere = directGpu or egl.openOffscreen(W, H)

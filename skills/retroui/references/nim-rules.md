@@ -1,6 +1,6 @@
 # Nim rules for the kit and for apps: Nim 2 today, Nim 3 tomorrow
 
-(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How code is written so it copies nothing it need not, allocates nothing in a frame at rest,
 makes no cycles, and is ready for Nim 3 (Nimony). For apps and for the kit itself.
@@ -111,6 +111,10 @@ how many pass.
 | `f(if c: a else: b)` with strings | the one chosen copied into a temporary | `if c: f(a) else: f(b)` |
 | A pointer to a `string` parameter returned | it points at a copy: freed memory read | point at storage you own (a global, an `Lru`'s value) |
 | Two pointers into one `Lru` taken one after the other | the second `slot` may move the first | keep both, then look both up |
+| A closure written in a proc that runs often, even in a branch taken once | its room made at each call, at the proc's start | a proc of its own at the module's level (`onThreadDestruction(freeIt)`) |
+| `hash(x)` of a float in a cache's key | on 32-bit systems (WebAssembly) 10, 20 and 40 hash alike | `hashF(x)` (retroui/gfx) |
+| A `{.threadvar.}` buffer on a worker thread | never let go when the thread ends | `onThreadDestruction(freeIt)` once a thread, behind a threadvar flag |
+| `result = failure` after `addr result` went to C | Nim takes it for the first write: the old fields leak | `reset(result)` first |
 
 ## In five lines
 

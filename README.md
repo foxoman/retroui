@@ -1117,6 +1117,19 @@ app "Notes", 420, 300:
   `haptic`, `powerSavingNow`, the system font's text); invoice, ledger and
   charts make nothing at rest too (numbers, dates, combos, grids' titles,
   charts' legends, trees, phone controls' cut text).
+- **CI passes everywhere again, and three real apps to read** (0.99.18):
+  Dial (a timer, alarms, a stopwatch, world clocks), Ramsa TV (an IPTV
+  player for phones, tablets and TV boxes; its folder GPL-3, the kit MIT)
+  and Now Playing (what any app plays, floating over the others) are in
+  `examples/`. The speed log counts a call once even when the call round
+  it ends a frame later, names sound and buzz, says once that the screen
+  changed its rate, and gives glyph sizes as `warmText` takes them; failed
+  pictures counted by kind and server; a late frame's stretch named by the
+  memos it lies between; Vulkan's first pipelines made on the cores at
+  once; a web view's engine of your own (`registerWebEngine`); what the
+  fuzzers and the sanitizers found mended (a PSD of 32 GB, a font's ranges
+  that took minutes, two threads' buffers and a request's headers never let
+  go of); a chart's numbers no longer made each frame on 32-bit systems.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -4599,6 +4612,14 @@ keeps memory let go of and not taken back. An app that holds more than
 16 MB more at the end than half way in, or that faults, fails. The nightly
 workflow soaks ten apps for an hour each.
 
+**A live stream watched for minutes:** `xvfb-run -a sh tests/streamsoak/run.sh`
+makes a live HLS stream with ffmpeg (720p, 25 frames a second, a tone),
+serves it on 127.0.0.1, watches it in a `videoView` for four minutes
+(`SOAK_SECS`) and samples the memory every 10 seconds; more than 60 MB a
+minute after the first minute (`SOAK_MB_MIN`) fails -- GStreamer's own
+player grows 12 to 16 MB a minute here. Needs ffmpeg and GStreamer's good,
+bad and libav plugins; the nightly workflow runs it.
+
 **Every app driven by its controls' names:** `sh tests/drive/run.sh`
 starts the apps with `RETRO_DRIVE` and clicks every tab, opens and closes
 every menu, asks after each step that the app is still there, then closes
@@ -4839,6 +4860,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_pipback`, `test_apkclang`, `test_appblock` | the small window over the others and back where it was (X11); an APK built with clang and lld without the NDK (0.99.13); the `app` block's names each frame's own (0.99.14) |
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
+| `test_v09918` | 0.99.18: a call into the system counted once though the call round it ends a frame later, the screen's change of rate said once (`refreshChangesText`), a page's first glyphs by the size `warmText` takes, the pictures that failed by kind and server (`failKind`), a late frame's stretch named by memos, an engine of the web view's own (`registerWebEngine`), a 32-bit program's functions (`readElfSymbols`) |
 | `test_v09917` | 0.99.17: a call into the system inside another counted once and named only when slow, a late frame's container saying its longest stretch of the app's own code, the pictures that failed counted by why (`picturesFailedText`), `pictureFromBytes`, Android's alarm tags kept on the Nim side, a page's first frame saying the glyphs not made ahead and `warmText`'s made, the textures by part (`drawingTextures`), `accessName` made only with a screen reader, `addNumber` and `addDate` |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
 | `soak_maps3d` (not in `nimble test`: a few minutes, `nim c -r -d:release -d:useMalloc tests/soak_maps3d.nim`) | a long session: the street map moved and zoomed over the world through thousands of tiles, then a model's clips played for thousands of frames -- the memory levels off |
@@ -4875,6 +4897,9 @@ it is and how to run it.
 | `packages/` | two Retro packages (docs/packages.md): retro_gauges (`dial`, a dial gauge, Nim only) and retro_exoplayer (`exoView`: Media3's ExoPlayer on Android, the kit's player elsewhere) |
 | `examples/tasks.nim` | Retro Tasks: tasks and notes for a phone -- lists ticked off and put in order, a day and time on wheels, reminders also with the app closed, Today, Upcoming, Flagged, Completed, notes, a search (also an APK: `RETRO_APP=tasks nimble appapk`; [lesson 17](tutorials/17-whole-app/) builds it) |
 | `examples/grow.nim` | Grow: a savings goal planner for phones -- the plan, then its result counted up, a ring, a 3D bar for each year rising one after another, a gold coin, Share (also an APK: `RETRO_APP=grow nimble appapk`) |
+| `examples/dial.nim` | Dial: a timer on a dial, alarms that ring with the app closed (`notifyAt`), a stopwatch with laps, the time in other cities -- a phone app in one file, and the speed log's own app (0.99.18) |
+| `examples/ramsatv/` | Ramsa TV: an IPTV player for phones, tablets and TV boxes -- M3U, Xtream Codes and Stalker playlists, films and series as a film service lays them out, the guide, recordings, picture in picture, a TV's remote; GPL-3, with FFmpeg's sound decoders (0.99.18) |
+| `examples/nowplaying/` | Now Playing: what any app on the phone plays, read from the system's media sessions, as a record that turns on a pill of glass floating over the other apps (0.99.18) |
 | `examples/bmi.nim` | BMI Studio: a window with a look of its own made of the kit's styling, nothing drawn by hand -- the Glass look, cards of the glass material glowing in the result's colour, a segmented choice, large light digits, a capsule button of its own style, a dial in bands -- light or dark, on a desktop and a phone; the worked example of docs/customizing.md (`nimble bmi`; also an APK: `RETRO_APP=bmi nimble appapk`) |
 | `examples/hrbook.nim` | HR Book: the staff records of a group of hotels, private on a tablet -- smart Excel import, letters and certificates, charts, expiry alerts, encrypted backups |
 | `examples/site.nim` | The kit's site: its read-me, guides, syntax, guidelines, tutorials and what is new as a 3.1 program with a tree of the pages, and as a phone's app with a tab bar; on the web a page's place in the address, shared and gone back to ([foxoman.github.io/retroui](https://foxoman.github.io/retroui/); `sh tools/site.sh`) |
@@ -4902,6 +4927,8 @@ nim c -r -d:release examples/hrbook.nim
 | ![Retro Navigator](docs/examples/navigator.png) | ![Retro DNS](docs/examples/retrodns.png) |
 | ![Retro Podcast](docs/examples/podcast.png) | ![The Gallery's Forms & Code page](docs/examples/gallery-forms.png) |
 | ![Grow on a phone: the plan and its result](docs/examples/grow.png) | ![BMI Studio in the Glass look: light and dark on a desktop, and on a phone](docs/examples/bmi.png) |
+| ![Dial: the timer's dial beside the alarms, wide and on a phone](docs/examples/dial.png) | ![Ramsa TV on a tablet: Home](docs/examples/ramsatv.png) |
+| ![Now Playing: its player of glass in four looks](docs/examples/nowplaying.png) | |
 
 ## FAQ
 
@@ -5137,6 +5164,12 @@ and the pixel icons are original, drawn in the manner of the period.
 `tools/genfreefont.py`, `tools/genfonts.py`, `tools/genicons.py` and
 `tools/genworld.py` rebuild the text fonts, the icon font, the icons and
 the map.
+
+One example is not MIT: `examples/ramsatv/` (Ramsa TV) is GNU GPL v3 -- its
+`LICENSE` -- because it carries FFmpeg's sound decoders, built for it (the
+script and the sources they are built from are in its folder). Read it for
+how a whole app is made; copy from it only into a GPL app. The nimble package
+carries no example.
 
 ## Developer
 

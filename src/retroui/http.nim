@@ -914,9 +914,15 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     curl.reset(h)                         # (lets go of `list`, `result`)
     curl.freeList(list)
     giveBack(h)
-    if code == 28: result = failed("no answer from the server in " & $max(1, timeoutSec) & " s"); return
+    # (0.99.18: what curl wrote through `result`'s address -- its headers -- let go first: Nim
+    # takes `result = ...` for its first write and destroys nothing, LeakSanitizer's leak of a
+    # stopped request's headers)
+    if code == 28:
+      reset(result)
+      result = failed("no answer from the server in " & $max(1, timeoutSec) & " s"); return
     if code != 0:
       let msg = $cast[cstring](addr errBuf[0])
+      reset(result)
       result = failed(if msg.len > 0: msg else: $curl.strerror(code)); return
     result.status = int(status)
 

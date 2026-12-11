@@ -1,6 +1,6 @@
 # Build and package
 
-(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.

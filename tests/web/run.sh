@@ -79,7 +79,7 @@ for t in no-threads threads:2; do
   sleep 1
   echo "== the GPU ($t)"
   node tests/web/gpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
-  # (0.99.6: WebGPU first, WebGL 2 without it, the CPU: each frame the CPU's -- in Google Chrome,
+  # (0.99.6: WebGPU first, WebGL 2 without it, the CPU: each frame the CPU's -- in Playwright's Chromium,
   # whose WebGPU runs on SwiftShader here)
   echo "== WebGPU ($t)"
   node tests/web/webgpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))

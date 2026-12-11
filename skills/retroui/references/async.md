@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.

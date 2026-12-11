@@ -2242,6 +2242,7 @@ module retroui/frameprof
   proc profWaitEnd()
   proc profiledCall(name: string; work: proc ())
   proc profilerFacts(): seq[(string, string)]
+  proc refreshChangesText(): string
   proc setReportFact(name: string; fact: string)
   proc startFrameReport(slowestKept = 8)
   proc startTrace(path = "")
@@ -2250,16 +2251,17 @@ module retroui/frameprof
   proc summary(frames: openArray[FrameProfile]): tuple[spans: seq[SpanSummary], counters: seq[CountSummary]]
   template profiled(name: string; body: untyped)
   type CountSummary
-  type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz
+  type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz firstHz
   type FrameDoing enum: fdRest fdFinger fdGlide fdAnimating
   type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz input secondPass thread
   type PageReport fields: page counts slowest inputs secondPasses firstGlyphs
-  type ProfSpan fields: name at dur depth thread
+  type ProfSpan fields: name at dur depth thread inner
   type SpanSummary
   var frameReportFacts
   var frameReportNotes
   var frameWatchers
   var glyphsMadeHook
+  var memoryReportHook
   var profOn
   var profPage
   var profState
@@ -2513,7 +2515,7 @@ module retroui/gfx
   proc polygonShaded(pts: openArray[(float, float)]; top: Color; bottom: Color)
   proc popClip()
   proc popLayer()
-  proc prepareTextAhead(budgetMs = 3.0): int
+  proc prepareTextAhead(budgetMs = 3.0; mostMs = 8.0): int
   proc present(devW: int; devH: int; force: bool): bool
   proc presentWait()
   proc pushClip(r: Rect)
@@ -3089,6 +3091,7 @@ module retroui/htmlview
   proc htmlView(html: string; baseDir = ""; height = -1; key = ""; images: HtmlImageSource = nil; padding = -1; zoom: ptr float = nil): HtmlEvent
   proc htmlView(html: string; zoom: var float; baseDir = ""; height = -1; key = ""; images: HtmlImageSource = nil; padding = -1): HtmlEvent
   proc htmlZoomStep(z: float; up: bool): float
+  proc registerWebEngine(name: string; e: WebEngineProcs)
   proc reply(c: WebCall; value: JsonNode = newJNull())
   proc send(c: WebCall; value: JsonNode)
   proc webAllow(key: string; hosts: openArray[string])
@@ -3100,6 +3103,7 @@ module retroui/htmlview
   proc webClearData()
   proc webClose(key = "")
   proc webEmit(key: string; event: string; value: JsonNode = newJNull())
+  proc webEngineNames(): seq[string]
   proc webFocus(key: string)
   proc webGoBack(key = ""): bool
   proc webGoForward(key = ""): bool
@@ -3116,13 +3120,14 @@ module retroui/htmlview
   proc webStartScript(key: string; js: string)
   proc webStop(key = "")
   proc webTrust(key: string; origins: openArray[string])
-  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false): WebEvent
+  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = ""): WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages
   type HtmlImageSource
   type HtmlPageInfo fields: height right text words links images wantedImages
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
+  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown
   type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready
   type WebHandler
   type WebResult fields: id value error
@@ -6657,6 +6662,7 @@ module retroui/photowidgets
 
 module retroui/picture
   proc dropPictures()
+  proc failKind(why: string; src: string): string
   proc keptPictureBytes(): int64
   proc listVideo(path: string; h = 0; key = ""; muted = true; ratio = 16 / 9): VideoEvent
   proc listVideoPlaying(): string
@@ -8332,6 +8338,7 @@ module retroui/typeset
   proc fontData(id: FaceId): lent string
   proc fontMemory(): int64
   proc fontName(id: FaceId): string
+  proc fontsHeld(): seq[tuple[face: FaceId, bytes: int]]
   proc hasGlyphs(s: string; base = fSans): bool
   proc hasUserFont(): bool
   proc isBold(id: FaceId): bool

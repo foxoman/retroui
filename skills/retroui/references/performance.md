@@ -1,9 +1,25 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.18
+
+The speed log counts a call into the system once even when the call round it (a notification's)
+ends in the next frame, and names sound and buzz ("system: media.play", "system: vibrate"). When
+the screen changes its rate while you record, the log's top line and the frame report say it once
+("144 Hz, 120 Hz from 10.5 s"; `refreshChangesText()`), each frame late by its own. A page's first
+frame gives its glyphs' sizes as `style(size = ...)` takes them -- "size 0.75, 12 px: 25" -- so
+`warmText(texts, style(size = 0.75))` is exact; words you only know later (the GPU's name, a list
+being read) are warmed once they are: `if framesShown() >= 3 and not warmed: warmText(...)`. A
+warmed letter costs four glyphs (its quarters of a pixel), some 1.3 KB at 16 pixels; on the GPU
+it goes in only where the atlas has room -- an atlas is never made bigger for it. Pictures that
+failed are counted by kind and server ("timed out, ktv.im": 5; `failKind(why, src)`), and a late
+frame drawn from memos names them: "after memo home:places, before memo prow:new". Your app's
+memory in a script: `RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit"` (`memoryReport` and every
+`memoryFacts` line, the kit's fonts by face and the fonts handed over, the system's).
 
 ## New in 0.99.17
 

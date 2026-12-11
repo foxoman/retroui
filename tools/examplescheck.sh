@@ -6,11 +6,13 @@
 # breaks shows up on the push that broke it. The tutorials' steps are built
 # by `nimble tutorials`; full builds: `nimble apps`.
 #
-#   sh tools/examplescheck.sh                 every examples/*.nim, for this system
+#   sh tools/examplescheck.sh                 every examples/*.nim, and every app in a folder of its
+#                                             own (examples/NAME/NAME.nim: 0.99.18, Ramsa TV, Now
+#                                             Playing), for this system
 #   sh tools/examplescheck.sh photo mail      these
 #   EXAMPLES_FOR=android sh tools/examplescheck.sh   for an APK's (windows, macosx, ios too)
 set -u
-names=${*:-$(ls examples/*.nim | sed 's|examples/||; s|\.nim$||')}
+names=${*:-$(ls examples/*.nim examples/*/*.nim | sed -n 's|^examples/\([^/]*\)\.nim$|\1|p; s|^examples/\([^/]*\)/\1\.nim$|\1|p')}
 case "${EXAMPLES_FOR:-}" in
   "") target="" ;;
   android) target="--os:android --cpu:arm64 --app:lib --noMain -d:noSignalHandler -d:release" ;;
@@ -24,7 +26,9 @@ for e in $names; do
   n=$((n + 1))
   start=$(date +%s)
   # shellcheck disable=SC2086
-  if nim check --hints:off --warnings:off $target "examples/$e.nim" > "$log" 2>&1; then
+  file="examples/$e.nim"
+  [ -f "$file" ] || file="examples/$e/$e.nim"
+  if nim check --hints:off --warnings:off $target "$file" > "$log" 2>&1; then
     echo "ok   $e ($(( $(date +%s) - start )) s)"
   else
     echo "FAIL $e"

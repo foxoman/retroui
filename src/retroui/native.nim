@@ -602,7 +602,7 @@ proc vibrate*(ms = 50): bool {.discardable.} =
           if javaAvailable():
             # (0.99.16: on the kit's thread for such calls, as `keepScreenOn` -- a Java call in the
             # frame that asked; true: asked)
-            offFrame(proc () {.gcsafe.} =
+            offFrame("system: vibrate", proc () {.gcsafe.} =
               let v = javaActivityObj("getSystemService", "vibrator")
               if not v.isNil:
                 discard javaCall(v, "vibrate", jlong(ms))

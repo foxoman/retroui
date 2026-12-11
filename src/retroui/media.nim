@@ -205,7 +205,8 @@ proc soundCall(name, arg: string): string =
   ## asked on a tablet, a timer's bell a stutter each time it rang; "1": asked)
   when androidApp:
     if not mediaAsks:
-      offFrame(proc () {.gcsafe.} = discard systemCall(name, arg))
+      # (0.99.18: named -- "system: media.play" in the report's system calls, Dial's bell)
+      offFrame("system: " & name, proc () {.gcsafe.} = discard systemCall(name, arg))
       return "1"
   systemCall(name, arg)
 

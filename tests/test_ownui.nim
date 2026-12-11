@@ -210,8 +210,9 @@ block:
   check out1.px[5000] == b.px[5000] and out1.px[300_000] == b.px[300_000],
         "a picture one to one is copied as it is"
   # (a copy a row at a time: a few milliseconds here, eight with the other tests running beside
-  # it; a picture drawn a pixel at a time, as one not one to one is, takes seventy and more)
-  check ms < 25, "990 x 312 one to one in a few milliseconds: " & $ms & " ms"
+  # it, 35 on a runner running them three times over (0.99.18); a picture drawn a pixel at a time,
+  # as one not one to one is, takes seventy and more -- a hundred and forty there)
+  check ms < (when defined(retroSanitized): 200 else: 50), "990 x 312 one to one in a few milliseconds: " & $ms & " ms"
 
 # ---- a turned picture -----------------------------------------------------------------
 

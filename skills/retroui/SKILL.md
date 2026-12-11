@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.17. This file has the rules, a first app and three recipes; the
+This skill is for 0.99.18. This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
 ## Read the latest docs first
@@ -163,6 +163,12 @@ app "Notes", 900, 600:
 
 Each reference ends with its common mistakes (mistake, what happens, the fix) and itself in five
 lines. What changed in each release for app writers: `CHANGES.md`.
+
+Whole apps to read before you write one (0.99.18, in the kit's `examples/`): `dial.nim` -- a phone
+app in one file: four pages, alarms with the app closed, the speed log; `ramsatv/` -- an app of
+many pages: an IPTV player, its readers on worker threads, memos, picture in picture, a TV's remote
+(GPL-3: read it, do not copy it into an MIT app); `nowplaying/` -- media sessions, the floating
+window, glass over the wallpaper.
 
 ## Check your work
 

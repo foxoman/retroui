@@ -20,6 +20,14 @@ when not (androidApp or defined(ios) or defined(windows) or defined(macosx)):
 import gfx
 
 type
+  GstMiniObjectHead = object
+    ## (the start of every GstMessage, as gstminiobject.h lays it out: its type is after it)
+    gtype: csize_t
+    refcount, lockstate: cint
+    flags: cuint
+    copy, dispose, free: pointer
+    nQdata: cuint
+    qdata: pointer
   GstMapInfo = object
     memory: pointer
     flags: cint
@@ -331,14 +339,15 @@ proc poll*(p: GstPlayer): bool =
   ## Takes what happened: the end, an error, a new picture (then true).
   if p == nil or p.pipe == nil: return false
   if p.bus != nil:
-    let m = popFiltered(p.bus, MsgEos)
-    if m != nil:
-      p.ended = true
+    # (0.99.18: the end and an error asked together -- the bus lets go of every other message
+    # before the first it is asked for, and asked for the end first it let an error go unseen)
+    var m = popFiltered(p.bus, MsgEos or MsgError)
+    while m != nil:
+      # (GstMessage: a GstMiniObject, then its type)
+      let kind = cast[ptr cint](cast[uint](m) + uint(sizeof(GstMiniObjectHead)))[]
+      if kind == MsgError: p.failed = true else: p.ended = true
       miniUnref(m)
-    let e = popFiltered(p.bus, MsgError)
-    if e != nil:
-      p.failed = true
-      miniUnref(e)
+      m = popFiltered(p.bus, MsgEos or MsgError)
   if p.sink != nil:
     var s = pullSample(p.sink, 0)
     var got = false

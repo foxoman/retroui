@@ -32,10 +32,17 @@ if [ "${RETRO32_UBSAN:-0}" = 1 ]; then
 fi
 one() {
   t=$1
+  src=$t
+  flags=""
+  # (0.99.18: a test's own flags, as tests/runall.sh gives them)
+  case $t in
+    test_fontsoption-ui) src=test_fontsoption; flags="-d:retroFonts=ui" ;;
+    test_noalloc) flags="-d:nimAllocStats -d:nimOrcStats" ;;
+  esac
   # (SSE for the floats, not the x87's 80 bits: as WebAssembly computes them)
-  if nim c -r --hints:off --warnings:off --cpu:i386 --passC:"-m32 -msse2 -mfpmath=sse $SAN_C" \
+  if nim c -r --hints:off --warnings:off $flags --cpu:i386 --passC:"-m32 -msse2 -mfpmath=sse $SAN_C" \
        --passL:"-m32 $SAN_L" \
-       --nimcache:"$OUT/c_$t" -o:"$OUT/$t" "tests/$t.nim" > "$OUT/$t.log" 2>&1; then
+       --nimcache:"$OUT/c_$t" -o:"$OUT/$t" "tests/$src.nim" > "$OUT/$t.log" 2>&1; then
     echo "ok   $t"
   else
     echo "FAIL $t ($OUT/$t.log)"

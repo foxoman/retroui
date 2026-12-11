@@ -1841,6 +1841,12 @@ proc yuvToArgb(y, u, v: int): uint32 {.inline.} =
 
 when kitSimd:
   var uvRows {.threadvar.}: seq[uint8]
+  when compileOption("threads"):
+    var uvHooked {.threadvar.}: bool
+    proc freeUvRows() {.gcsafe, raises: [].} =
+      # (0.99.18: let go as a worker thread ends -- a thread's own variables are not. A proc of
+      # its own: a closure written in `upsamplePair` would be made at each of its calls)
+      {.cast(gcsafe).}: reset(uvRows)
 
 proc upsamplePair(ty, by: Work; tu, tv, cu, cv: Work; td, bd: ptr UncheckedArray[uint32];
                   len: int) =
@@ -1849,7 +1855,12 @@ proc upsamplePair(ty, by: Work; tu, tv, cu, cv: Work; td, bd: ptr UncheckedArray
   template uv(u, v: Work; i: int): uint32 = uint32(u[i]) or (uint32(v[i]) shl 16)
   when kitSimd:
     # (each pixel's u and v worked out here, the rows then made ARGB four pixels at a time: 0.98)
-    if uvRows.len < 4 * len: uvRows.setLen(4 * len)
+    if uvRows.len < 4 * len:
+      when compileOption("threads"):
+        if not uvHooked:
+          uvHooked = true
+          onThreadDestruction(freeUvRows)
+      uvRows.setLen(4 * len)
     let rows = cast[Work](addr uvRows[0])
     template put(top: bool; i: int; uvv: uint32) =
       let o = if top: 0 else: 2 * len

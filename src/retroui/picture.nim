@@ -94,7 +94,8 @@ proc picturesFailed*(): int = failedCount
 
 proc picturesFailedText*(): string =
   ## (0.99.17) The pictures that failed since the program started, by why, the most first:
-  ## `34 -- "HTTP 404": 30, "timed out": 4` -- "" when none did. The frame report has it as its
+  ## `34 -- "HTTP 404, img.example.org": 30, "timed out, ktv.im": 4` -- "" when none did (0.99.18:
+  ## by kind and server, `failKind`). The frame report has it as its
   ## line "pictures that failed" (`frameReportText`).
   if failedCount == 0: return ""
   var why = failedWhy
@@ -113,6 +114,43 @@ proc pictureError*(src: string): string = errors.getOrDefault(src)
   ## the download's own words ("HTTP 404", "timed out", "could not write the cache") or "not a
   ## picture it can read"; "" when it did not fail.
 
+proc failKind*(why, src: string): string =
+  ## (0.99.18) A failure as the report counts it: its kind and the server's name -- "timed out,
+  ## ktv.im" -- not the download's own words, which name the ports and addresses of each try
+  ## (Ramsa TV's five timeouts were five lines). Kinds: timed out, refused, no such host, TLS,
+  ## HTTP N, not a picture; else the words up to their first parenthesis.
+  let w = why.toLowerAscii
+  var kind =
+    if "timed out" in w or "timeout" in w or (" after " in w and w.endsWith("ms")): "timed out"
+    elif "refused" in w: "refused"
+    elif "unable to resolve" in w or "unknownhost" in w or "no address associated" in w or
+         "name or service not known" in w or "could not resolve" in w or "no such host" in w or
+         "nodename nor servname" in w: "no such host"
+    elif "ssl" in w or "tls" in w or "certificate" in w or "handshake" in w: "TLS"
+    elif "not a picture" in w: "not a picture"
+    else: ""
+  if kind.len == 0:
+    let at = w.find("http ")
+    if at >= 0:
+      var e = at + 5
+      while e < w.len and w[e] in Digits: inc e
+      if e > at + 5: kind = "HTTP " & w[at + 5 ..< e]
+  if kind.len == 0:
+    kind = why.strip
+    let p = kind.find('(')
+    if p > 0: kind = kind[0 ..< p].strip
+    if kind.len > 48: kind = kind[0 ..< 48] & "..."
+  # (the server: a web address's host, no port)
+  var host = ""
+  let s = src.find("://")
+  if s > 0:
+    var e = s + 3
+    while e < src.len and src[e] notin {'/', ':', '?', '#'}: inc e
+    host = src[s + 3 ..< e]
+    let at = host.rfind('@')
+    if at >= 0: host = host[at + 1 .. ^1]
+  if host.len > 0: kind & ", " & host else: kind
+
 proc failWith(k: PicKey; why: string) =
   wants.withValue(k, w):
     w.failed = true
@@ -121,8 +159,9 @@ proc failWith(k: PicKey; why: string) =
   errors[k.src] = why
   inc failedCount
   # (0.99.17: the report says why they failed, the reasons counted -- Ramsa TV's 34 had to be
-  # found one by one)
-  if failedWhy.len < 64 or why in failedWhy: failedWhy.inc why
+  # found one by one. 0.99.18: by kind and server, `failKind`)
+  let kind = failKind(why, k.src)
+  if failedWhy.len < 64 or kind in failedWhy: failedWhy.inc kind
   else: failedWhy.inc "other reasons"
   setReportFact("pictures that failed", picturesFailedText())
 

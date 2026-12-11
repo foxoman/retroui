@@ -1416,6 +1416,28 @@ type
                          ## button): the app may give the view the whole window
     ready*: bool         ## (0.99) the page finished loading this frame: once a page --
                          ## run a script on it, show it, take a placeholder away
+  WebEngineProcs* = object
+    ## (0.99.18) An engine a `webView` is shown by, besides the kit's own: what the kit asks of it,
+    ## each for the view `key` -- `registerWebEngine` names it, `webView(..., engineName =
+    ## "name")` picks it. The system's own is one of them ("system": WebKitGTK, WebView2,
+    ## WKWebView; Android's goes through its Java), registered by the kit; another -- a CEF of
+    ## your own, a WPE WebKit -- is registered by the package that brings it. Every proc is
+    ## needed but `available` (nil: always), `suspend`, `mute`, `autoplay` and `focus` (nil:
+    ## nothing done). `take` gives what happened since it was last asked (`WebNativeState`).
+    available*: proc (): bool {.nimcall.}
+    show*: proc (key: string; r: Rect; url: string; zoom: float) {.nimcall.}
+      ## shown at `r` (the window's pixels), the page `url`, its pixels `zoom` times its own
+    hide*, close*, suspend*: proc (key: string) {.nimcall.}
+    nav*: proc (key: string; what: WebNav) {.nimcall.}
+    run*: proc (key, js: string) {.nimcall.}
+    allow*: proc (key: string; hosts: seq[string]) {.nimcall.}
+    take*: proc (key: string): WebNativeState {.nimcall.}
+    snap*: proc (key: string) {.nimcall.}
+    permit*: proc (key: string; allowed: set[WebPermission]) {.nimcall.}
+    mute*: proc (key: string; on: bool): bool {.nimcall.}
+    autoplay*: proc (key: string; on: bool) {.nimcall.}
+    focus*: proc (key: string) {.nimcall.}
+    shutdown*: proc () {.nimcall.}
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
     asked: string        ## the address the app gave last
@@ -1423,6 +1445,7 @@ type
     history: seq[string]
     drawn: int           ## the frame it was last drawn in
     mode: WebMode        ## who shows it
+    eng: int             ## (0.99.18) ... with wmNative: which registered engine (0: the system's)
     shown: bool          ## the system's view is on screen
     under: bool          ## under the app's drawing (Android, 0.99): told to the system's side
     underSent: bool
@@ -1463,6 +1486,32 @@ type
                          ##  width, height -- in the page's pixels)
     sbAt: int            ## (when they last changed: followed closely then)
     changedAt: int       ## (when the page last did something: looked at often then)
+
+var webEngines: seq[tuple[name: string; e: WebEngineProcs]]
+  ## (0.99.18) the engines registered, the system's first
+
+proc registerWebEngine*(name: string; e: WebEngineProcs) =
+  ## (0.99.18) `e` shows the `webView`s that ask for it by `name` (`engineName`): an engine of a
+  ## package's -- CEF, WPE WebKit -- beside the system's ("system", the kit's). The same name again
+  ## replaces it.
+  for x in webEngines.mitems:
+    if x.name == name:
+      x.e = e
+      return
+  webEngines.add (name, e)
+
+proc webEngineNames*(): seq[string] =
+  ## (0.99.18) The engines registered, in order ("system" first), those that can show a page here.
+  for x in webEngines:
+    if x.e.available == nil or x.e.available(): result.add x.name
+
+registerWebEngine("system", WebEngineProcs(
+  available: webNativeAvailable, show: webNativeShow, hide: webNativeHide, close: webNativeClose,
+  suspend: webNativeSuspend, nav: webNativeNav, run: webNativeRun, allow: webNativeAllow,
+  take: webNativeTake, snap: webNativeSnap, permit: webNativePermit, mute: webNativeMute,
+  autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown))
+
+template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
 
 proc engineFromEnv(): WebEngine =
   case getEnv("RETRO_WEB").toLowerAscii
@@ -1549,14 +1598,14 @@ proc engShow(w: WebState; key: string; r: Rect; asked: string) =
       discard systemCall("web.zoom", key & "\t" & $int(zoom * 100))
   of wmNative:
     # (the page's pixels as the kit's: its size times the zoom asked)
-    webNativeShow(key, r, url, zoom * ui.k * float(pxScale))
+    w.engOf.show(key, r, url, zoom * ui.k * float(pxScale))
   of wmKit: discard
   w.zoomSent = zoom
 
 proc engHide(w: WebState; key: string) =
   case w.mode
   of wmRelay: discard systemCall("web.hide", key)
-  of wmNative: webNativeHide(key)
+  of wmNative: w.engOf.hide(key)
   of wmKit: discard
 
 proc engNav(w: WebState; key: string; what: WebNav): bool =
@@ -1565,7 +1614,7 @@ proc engNav(w: WebState; key: string; what: WebNav): bool =
     let r = systemCall("web." & ($what)[2 .. ^1].toLowerAscii, key)
     r == "1" or (what notin {wnBack, wnForward} and r != "\0")
   of wmNative:
-    webNativeNav(key, what)
+    w.engOf.nav(key, what)
     true
   of wmKit: false
 
@@ -1573,13 +1622,13 @@ proc engRun(w: WebState; key, js: string) =
   w.changedAt = ui.now                  # (its answer, its effect: looked for soon)
   case w.mode
   of wmRelay: discard systemCall("web.run", key & "\t" & js)
-  of wmNative: webNativeRun(key, js)
+  of wmNative: w.engOf.run(key, js)
   of wmKit: discard
 
 proc engAllow(w: WebState; key: string) =
   case w.mode
   of wmRelay: discard systemCall("web.allow", key & "\t" & w.hosts.join("\t"))
-  of wmNative: webNativeAllow(key, w.hosts)
+  of wmNative: w.engOf.allow(key, w.hosts)
   of wmKit: discard
   w.hostsSent = true
 
@@ -1596,7 +1645,7 @@ proc engSnap(w: WebState; key: string) =
       let pic = try: decodePng(readFile(tmp)) except CatchableError: nil
       if pic != nil: w.snapshot = pic
       try: removeFile(tmp) except OSError: discard
-  of wmNative: webNativeSnap(key)
+  of wmNative: w.engOf.snap(key)
   of wmKit: discard
   w.snapAt = ui.now
 
@@ -1606,14 +1655,14 @@ proc engPermit(w: WebState; key: string) =
     var l: seq[string]
     for p in w.permit: l.add ($p)[2 .. ^1].toLowerAscii
     discard systemCall("web.permit", key & "\t" & l.join(","))
-  of wmNative: webNativePermit(key, w.permit)
+  of wmNative: w.engOf.permit(key, w.permit)
   of wmKit: discard
   w.permitSent = true
 
 proc engTake(w: WebState; key: string): WebNativeState =
   case w.mode
   of wmRelay: relayTake(key)
-  of wmNative: webNativeTake(key)
+  of wmNative: w.engOf.take(key)
   of wmKit: WebNativeState(progress: 100)
 
 proc webFrameHook() {.nimcall.} =
@@ -1625,14 +1674,15 @@ proc webFrameHook() {.nimcall.} =
       w.shown = false
       # (one not shown for good -- a tab behind -- uses less: WebView2 stops
       #  it, Android pauses it; it goes on when it is shown again)
-      if w.mode == wmNative: webNativeSuspend(k)     # (Android's "web.hide" pauses it)
+      if w.mode == wmNative and w.engOf.suspend != nil: w.engOf.suspend(k)   # (Android's "web.hide" pauses it)
 
 proc webStopAll() {.nimcall.} =
   ## The app ends: every system view let go, the engine stopped.
   for k, w in webs:
     if w.mode == wmRelay: discard systemCall("web.close", k)
   webs.clear()
-  webNativeShutdown()
+  for x in webEngines:
+    if x.e.shutdown != nil: x.e.shutdown()
 
 proc callShim(token: string): string =
   ## (in the top page only: `retro.call`, `retro.stream`, `retro.on` -- what
@@ -1773,7 +1823,7 @@ proc webClose*(key = "") =
   if w == nil: return
   case w.mode
   of wmRelay: discard systemCall("web.close", key)
-  of wmNative: webNativeClose(key)
+  of wmNative: w.engOf.close(key)
   of wmKit: discard
   webs.del key
 
@@ -1906,7 +1956,7 @@ proc webMute*(key: string; on: bool) =
   ## kit's start script sends (WebKit on macOS and iOS); on Android those of its own site.
   let w = webOf(key)
   w.muted = if on: 1 else: 2
-  if not useSystemWebView: discard webNativeMute(key, on)
+  if not useSystemWebView and w.mode == wmNative and w.engOf.mute != nil: discard w.engOf.mute(key, on)
   discard webRun(key, muteScript(on))
 
 proc webAutoplay*(key: string; on: bool) =
@@ -1916,7 +1966,10 @@ proc webAutoplay*(key: string; on: bool) =
   ## is first shown, or after a `webClose`); WebView2 for every page, asked before the first view
   ## is made; a browser page's iframe by its `allow` (the browser's own rule may still ask).
   if useSystemWebView: discard systemCall("web.autoplay", key & "\t" & (if on: "1" else: "0"))
-  else: webNativeAutoplay(key, on)
+  else:
+    let w = webs.getOrDefault(key, nil)
+    let e = if w != nil and w.mode == wmNative: w.engOf else: webEngines[0].e
+    if e.autoplay != nil: e.autoplay(key, on)
 
 proc webFocus*(key: string) =
   ## The keyboard to the page of the `webView` with `key` (0.99.1) -- its box takes the typing, a
@@ -1927,7 +1980,10 @@ proc webFocus*(key: string) =
     if w.under: underFocus("web:" & key)
     else:
       if systemCall("web.focus", key) == "1": underFocus("web:" & key)
-  else: webNativeFocus(key)
+  else:
+    let w = webs.getOrDefault(key, nil)
+    let e = if w != nil and w.mode == wmNative: w.engOf else: webEngines[0].e
+    if e.focus != nil: e.focus(key)
 
 proc webStartScript*(key: string; js: string) =
   ## A script run in every page of the `webView` with `key` before the
@@ -2273,7 +2329,7 @@ proc webFallback(r: Rect; url: string; ev: var WebEvent) =
     discard popFrame()
 
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false): WebEvent {.discardable.} =
+              under = false; engineName = ""): WebEvent {.discardable.} =
   ## A web page in the window, `height` pixels high (-1: the room left).
   ## `url` is "https://...", a "file://" address or a path, or "html:" and
   ## the HTML itself; giving another address shows that page. `engine`
@@ -2309,14 +2365,27 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   ## card) is drawn on the page, a menu or a dialog over it leaves it shown, and a press no
   ## control of the app takes there goes to the page, its scrolls and taps with it; the
   ## on-screen keyboard types into its boxes (`underView`).
+  ##
+  ## `engineName` (0.99.18): an engine registered by that name (`registerWebEngine`) shows it --
+  ## a package's CEF or WPE WebKit --, where it can (`WebEngineProcs.available`); "" or "system":
+  ## as `engine` says.
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   let w = webOf(key)
   # who shows it
-  let mode = if useSystemWebView and engine != weKit: wmRelay
+  # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
+  var eng = 0
+  if engineName.len > 0 and engineName != "system":
+    for i, x in webEngines:
+      if x.name == engineName and (x.e.available == nil or x.e.available()):
+        eng = i
+        break
+  let mode = if eng > 0: wmNative
+             elif useSystemWebView and engine != weKit: wmRelay
              elif engine == weSystem and webNativeAvailable(): wmNative
              else: wmKit
-  if mode != w.mode:
-    if w.shown: w.engHide(key)
+  if mode != w.mode or (mode == wmNative and eng != w.eng):
+    if w.shown: w.engHide(key)                 # (by the engine that showed it)
+    w.eng = eng
     w.shown = false
     w.mode = mode
     w.sent = ""
@@ -2461,7 +2530,8 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
       w.readyFor = w.cur
       result.ready = true
       if w.muted != 0:
-        if not useSystemWebView: discard webNativeMute(key, w.muted == 1)
+        if not useSystemWebView and w.mode == wmNative and w.engOf.mute != nil:
+          discard w.engOf.mute(key, w.muted == 1)
         discard webRun(key, muteScript(w.muted == 1))
     ui.lastRect = r
     return

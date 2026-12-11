@@ -98,7 +98,7 @@ block:
   settle(proc (): bool = picturesFailed() >= 3)
   let said = picturesFailedText()
   echo "    ", said
-  check picturesFailed() == 3 and said == "3 -- \"" & pictureError(bad) & "\": 3",
+  check picturesFailed() == 3 and said == "3 -- \"" & failKind(pictureError(bad), bad) & "\": 3",
         "picturesFailedText: how many failed, by why (" & said & ")"
   check ("pictures that failed: " & said) in frameReportText(),
         "...a line of the frame report, with nothing written by the app"
@@ -149,7 +149,7 @@ block:
   run(3)
   let fresh = pageOf(frameReportText(), "Fresh")
   if "its first frame: glyphs not made ahead " notin fresh: echo fresh
-  check "its first frame: glyphs not made ahead " in fresh and "size 1.7: " in fresh,
+  check "its first frame: glyphs not made ahead " in fresh and "size 1.7" in fresh,
         "a page's first frame: the glyphs it made, by size"
   profPage = "Waiting"
   view = proc () = discard

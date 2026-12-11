@@ -1610,7 +1610,7 @@ proc drawKey(b: Board; s: Shape): Hash =
     for id in [s.t0.bound, s.t1.bound]:
       if id != 0:
         let t = b.find(id)
-        if t != nil: h = h !& hash(t.ver) !& hash(t.x) !& hash(t.y) !& hash(t.w) !& hash(t.h) !& hash(t.rot)
+        if t != nil: h = h !& hash(t.ver) !& hashF(t.x) !& hashF(t.y) !& hashF(t.w) !& hashF(t.h) !& hashF(t.rot)
   !$h
 
 proc buildDrawing(b: Board; s: Shape): Drawing =

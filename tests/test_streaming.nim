@@ -6,7 +6,11 @@ import retroui/[http, jobs, fetch]
 
 let python = if findExe("python3").len > 0: "python3" else: "python"
 let server = startProcess(python, args = [currentSourcePath().parentDir / "dlmock.py"], options = {poUsePath})
-addExitProc(proc () = server.terminate())
+proc stopAtExit(p: Process) =
+  # (0.99.18: the closure's own reference -- the global `server` is freed before the exit procs
+  # run: ASan's use after free)
+  addExitProc(proc () = p.terminate())
+stopAtExit(server)
 let base = "http://127.0.0.1:" & server.outputStream.readLine.strip
 
 var passed = 0

@@ -8,14 +8,14 @@ const { chromium } = require("playwright");
 
 (async () => {
   const url = process.argv[2] || "http://localhost:8767/";
-  // (Google Chrome where it is installed -- Playwright's own headless shell has no WebGPU -- or
-  // $RETRO_CHROME)
+  // (0.99.18: Playwright's own Chromium, held at the version the kit is checked with -- a runner's
+  // Google Chrome moves on, and 159's SwiftShader loses WebGPU's instance --, or $RETRO_CHROME)
   const args = ["--enable-unsafe-swiftshader", "--enable-unsafe-webgpu", "--enable-features=Vulkan",
                 "--use-vulkan=swiftshader"];
   let browser;
   try {
     browser = process.env.RETRO_CHROME ? await chromium.launch({ executablePath: process.env.RETRO_CHROME, args })
-                                       : await chromium.launch({ channel: "chrome", args });
+                                       : await chromium.launch({ channel: "chromium", args });
   } catch (e) { browser = await chromium.launch({ args }); }
   let failures = 0;
   const shot = async (query) => {

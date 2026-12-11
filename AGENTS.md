@@ -1110,7 +1110,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    own sets `heldAccounted` to their size. An app changed: `sh tools/soak.sh 10 APP` (ten minutes of
    random input, its memory watched; as a user of its own: the clicks
    delete what they reach) -- a fault it finds has its stack in a build
-   with `--stackTrace:on --lineTrace:on` and the same `RETRO_SMOKE_SEED`. Built with `-d:retroSanitized` there, a
+   with `--stackTrace:on --lineTrace:on` and the same `RETRO_SMOKE_SEED`. The media
+   (`mediagst`, `videoView`) changed: `xvfb-run -a sh tests/streamsoak/run.sh` (a live HLS
+   stream watched four minutes, its memory per minute). Built with `-d:retroSanitized` there, a
    test's limit of time or memory allows for the sanitizers (some 7 times
    slower, freed memory kept a while). A workflow installs Ubuntu packages
    with `sh tools/apt.sh PKGS` (never `apt-get` itself): it tries again
@@ -1667,6 +1669,31 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   {.global.}: T` makes only `b` global: one `{.global.}` var a line. A `const` of seqs is copied
   where it is read (Nim 2.2): a `let`, read by index. A whole app at rest: `tests/test_noalloc.nim`
   draws every page of examples/tasks, a phone's and a tablet's.
+- **What 0.99.18's CI and sanitizers taught** (keep to it):
+  - A float in a cache's key is hashed with `hashF` (gfx): Nim's `hash(float)` keeps the low 32
+    bits on a 32-bit system (WebAssembly), where 10, 20 and 40 hash alike -- a cache keyed so
+    takes one for another, or makes them again each frame.
+  - Room a worker thread keeps in a `{.threadvar.}` (a glyph's points, a decoder's rows) is let go
+    when the thread ends: `onThreadDestruction(aProcOfItsOwn)` once a thread, behind a threadvar
+    flag. Never a closure written in the hot proc -- it is made at each call (23 allocations a
+    frame in `test_noalloc`'s text scene).
+  - A proc that hands `addr result` to C (libcurl's callbacks) and later replaces `result` calls
+    `reset(result)` first: Nim takes `result = x` for its first write and destroys nothing.
+  - A test's server stopped in an exit proc is the closure's own (`proc stopAtExit(p: Process)`):
+    a global is freed before the exit procs run.
+  - C that gcc 14 and 15 refuse: a C array type (`jmp_buf`) importc'd as an object is
+    `{.bycopy.}` and passed as it is, never `addr`/`var`.
+  - A test that times or counts a cache keeps the machine's memory out (`pretendMemoryPressure`):
+    a runner short of memory lets caches go; a time limit allows a runner running every test
+    three times over (twice what one run takes).
+  - The web checks use Playwright's own Chromium (`channel: "chromium"`), held at the version the
+    kit is checked with; the Mac's live check asks for Metal (`RETRO_GPU=1`); Metal keeps no
+    pipeline archive in the Simulator or a virtual machine (`archiveAllowed`).
+  - An app in a folder of its own under examples/ (`examples/NAME/NAME.nim`, its own
+    `config.nims` giving `../../src`) is checked by `tools/examplescheck.sh` like the others.
+    `examples/ramsatv/` is GPL-3 (its LICENSE; FFmpeg's decoders in `glue/lib/`, tracked by a
+    `.gitignore` exception) -- the only part of the repository that is not MIT; every other file
+    stays MIT. Its files carry the credit line and the licence line under it.
 - **The kit's calls into the system are spans** (0.99.15): every Java call (`javaRaw`) and glue
   call is "system: NAME" in the frame report; one that ends between frames is the next frame's,
   before it (`at` below 0). A new call that waits for another thread goes through `offFrame`

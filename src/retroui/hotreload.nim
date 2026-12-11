@@ -20,9 +20,10 @@ when defined(posix):
   proc c_dlopen(path: cstring; mode: cint): pointer {.importc: "dlopen", header: "<dlfcn.h>".}
   proc c_dlsym(h: pointer; name: cstring): pointer {.importc: "dlsym", header: "<dlfcn.h>".}
   proc c_dlerror(): cstring {.importc: "dlerror", header: "<dlfcn.h>".}
-  type JmpBuf {.importc: "jmp_buf", header: "<setjmp.h>".} = object
-  proc c_setjmp(b: var JmpBuf): cint {.importc: "setjmp", header: "<setjmp.h>".}
-  proc c_longjmp(b: var JmpBuf; v: cint) {.importc: "longjmp", header: "<setjmp.h>", noreturn.}
+  # (jmp_buf is an array in C: passed as it is, never its address -- gcc 14 refuses that)
+  type JmpBuf {.importc: "jmp_buf", header: "<setjmp.h>", bycopy.} = object
+  proc c_setjmp(b: JmpBuf): cint {.importc: "setjmp", header: "<setjmp.h>".}
+  proc c_longjmp(b: JmpBuf; v: cint) {.importc: "longjmp", header: "<setjmp.h>", noreturn.}
   var startJmp: JmpBuf
 
 type HotView* = proc () {.cdecl.}

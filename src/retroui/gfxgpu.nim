@@ -678,9 +678,15 @@ proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
     return
   maskAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), col, alpha, clip)
 
+proc roomIn(a: Atlas; w, h: int): bool {.inline.} =
+  ## (0.99.18: a glyph made ahead goes in only where the atlas has room -- an atlas is never made
+  ## bigger, nor emptied, for what may not be shown: Dial 2.15's atlases grew 2 to 6 MB)
+  w < a.size and h < a.size and a.skyFit(w + 1, h + 1).x >= 0
+
 proc gpuGlyphsAhead(sp: int; color: uint32) =
   ## (0.99.15, `warmText`: the glyphs of a line prepared ahead put in the mask atlas between
-  ## frames, under the keys `gpuVText` draws them by -- its first frame sends none)
+  ## frames, under the keys `gpuVText` draws them by -- its first frame sends none. 0.99.18: only
+  ## where the atlas has room)
   if not gpuOn or sp < 0 or sp >= prepSpans.len or maskAtlas.tex == Tex(0) or
      colorAtlas.tex == Tex(0) or getThreadId() != gpuThreadId or not be.ready(): return
   let s = prepSpans[sp]
@@ -695,10 +701,12 @@ proc gpuGlyphsAhead(sp: int; color: uint32) =
     if m.lcd and gpuCaps.blendColor:
       # (in the screen's color strips: in the color atlas, as `lcdQuad` puts it)
       if (key or (1'u64 shl 60)) in colorAtlas.map or m.a.len < 3 * m.w * m.h: continue
+      if not colorAtlas.roomIn(m.w, m.h): break
       discard lcdPut(key or (1'u64 shl 60), m, lut)
     elif m.lcd: continue                  # (gray, made apart each time: `gpuVText`'s)
     else:
       if key in maskAtlas.map or m.a.len < m.w * m.h: continue
+      if not maskAtlas.roomIn(m.w, m.h): break
       var data = unsafeAddr m.a[0]
       if lut != nil:
         scratchBytes.setLen(m.w * m.h)
@@ -717,8 +725,7 @@ proc gpuGlyphsExtra(color: uint32) =
     let lut = lutFor(color, small)
     let key = maskKeys[slot] or ((if lut == nil: 0'u64 else: 1'u64) shl 61)
     if key in maskAtlas.map: continue
-    if m.w >= maskAtlas.size or m.h >= maskAtlas.size or
-       maskAtlas.skyFit(m.w + 1, m.h + 1).x < 0: break
+    if not maskAtlas.roomIn(m.w, m.h): break
     var data = unsafeAddr m.a[0]
     if lut != nil:
       scratchBytes.setLen(m.w * m.h)

@@ -1,5 +1,151 @@
 # Changes
 
+## 0.99.18
+
+From Dial 2.15 and Ramsa TV 2.9.2 on Maleoon tablets (Vulkan 1.3, 120 and 144 Hz), Now Playing
+2.7.1, the issues opened on GitHub and every workflow of the kit's CI: CI passes again on every
+system, three of my apps are examples now, and the speed log says what Dial's and Ramsa TV's logs
+left unsaid. Each change has a check that failed before it (`tests/test_v09918.nim`, the tests
+named below, the CI jobs named below); numbers are before -> after.
+
+**CI, every workflow** (red since 0.99.12: CI, Every system, Performance, Nightly)
+
+- **Hot reload on gcc 14 and 15** (Ubuntu 26.04's runner): `jmp_buf` is an array in C, and its
+  address passed to `setjmp` and `longjmp` is an error there, no longer a warning. It is passed as
+  it is now (`test_hotreload`, gcc 14 here).
+- **Metal's pipeline archive in the iOS Simulator** stopped the app as it started
+  (`-[_MTLBinaryArchive serializeToURL]` asserts there, it returns no error); a virtual machine's
+  Metal ("Apple Paravirtual device", CI's Macs) the same. No archive is kept on either: the
+  pipelines are made as before 0.99.16. The Mac's live check asks for Metal by name (the workflow's
+  `RETRO_GPU=cpu` is the other systems' -- it drew on the CPU and said so).
+- **WebGPU in the browser check**: the runner's Google Chrome moved to 159, whose SwiftShader
+  loses WebGPU's instance; the check uses Playwright's own Chromium, held at the version the kit is
+  checked with (153), as the rest of the web check does.
+- **The Wayland check's double click at 1x on the GPU** came as one: sway gave the window its
+  focus with the first click. A click on the title first.
+- **`test_v09910` on a Mac** said no wallpaper is read on a desktop; macOS's is read since
+  0.99.11. **`test_v09915`** sent its warmed letters' glyphs in the page's first frame with the
+  other tests running: the runner, short of memory, had the caches let go of them. The test keeps
+  the machine's memory out of it (`pretendMemoryPressure`), and warms a page's real sizes.
+- **Performance on the emulator**: a frame of 0.542 -> 0.597 ms was called worse -- an emulator's
+  one run a scene moves a tenth from run to run. A device's frame time is worse past a quarter
+  now, and past the runs' own spread everywhere (`tools/bench.py`).
+- **Nightly**: `--mm:atomicArc` built again (`GC_orcStats` is ORC's alone); the 32-bit run gives
+  a test its own flags (`test_noalloc`'s `-d:nimAllocStats`) and `readElfSymbols` reads 32-bit
+  programs and libraries (ARM's Thumb addresses too: `test_apkinfo` found no functions in itself);
+  the fuzzers' 32-bit run has its X11 libraries; two tests' servers were stopped after they were
+  freed (ASan's use after free in their exit procs); three time limits are twice as long on a
+  runner running every test three times over; Nimony's job says how many of the kit's modules it
+  builds and fails no more (Nimony's main moves every day); the photo fuzzer runs 8,000 steps
+  with ASan keeping less of what was freed (at step 17,400 the runner ran out of memory).
+- **What the fuzzers found**: a PSD of a few bytes asked for a picture of 8.6 billion pixels
+  (ASan: 32 GB) -- a PSD's merged picture is bounded by what its bytes can hold, its pixels too,
+  and one that says no channels is damaged; a layer the same (a file of 470 bytes made one of a
+  gigabyte, 13 seconds under the sanitizers to say it was damaged); a CMYK picture of one bit a
+  pixel read past a plane's end; a font whose character ranges overlap took minutes in `charMap`
+  -- no more characters are tried than Unicode has. The PSDs are fuzzing seeds now
+  (`tests/fuzz/seeds/psd-*.psd`).
+- **What the sanitizers found**: a glyph's points and a WebP's rows kept on a worker thread were
+  never let go when it ended (a thread's own variables are not); they are now. A failed request's
+  headers, written by libcurl through the answer's address, were lost when the failure replaced
+  the answer (Nim takes that for the answer's first write and destroys nothing): let go first.
+- **A chart's numbers on a 32-bit system** -- WebAssembly is one -- were made again every frame:
+  Nim's `hash` of a float keeps its low 32 bits there, where 10, 20 and 40 hash alike, and the
+  chart's kept numbers took each other's place. The kit hashes floats by all their bits
+  (`hashF`): a chart's numbers, a text's size in the wrapped-lines and measured-text caches, a
+  board's arrow, a shape's mesh.
+
+**The issues**
+
+- **#12, Retro Music's memory while it shows TV**: not found here. A live HLS stream of 720p
+  watched in a `videoView` for five minutes grew as GStreamer's own `playbin` does alone, 12 to 16
+  MB a minute, on the CPU and on the GPU, and the kit's own parts stayed the same size. Found on
+  the way: an error of the stream's was let go unseen when the end was asked for first (GStreamer's
+  bus drops what it is not asked for); both are asked for together now. A script can write the
+  memory now (`memory:FILE`, below) for a report. The nightly workflow watches such a stream
+  for four minutes now (`tests/streamsoak/run.sh`, ffmpeg's HLS served on 127.0.0.1): more than
+  60 MB a minute after the first minute fails.
+- **#11** (an antivirus's false alarm on a Windows build) is for 0.99.20.
+
+**Dial 2.15**
+
+- **The speed log counts a call once, the call round it ending a frame later**: a notification's
+  Java methods were listed again as calls of their own when the notification's own span ended in
+  the next frame. A span knows as it ends whether a call into the system is open round it on its
+  thread (`ProfSpan.inner`).
+- **Sound and buzz named**: `media.play`, `stop`, `volume` and `vibrate` are "system: media.play",
+  "system: vibrate" in SYSTEM CALLS -- they went off the frame unnamed (an emulator's log lists
+  both, Java's calls in them once, under "inside them").
+- **The screen's change of rate said once**: "Refresh: 120 Hz ...; it changed while recording:
+  144 Hz, 120 Hz from 10.5 s, each frame late by its own" at the top, "the screen changed its rate
+  while counting" in the frame report, and a page counted at two rates says both ("144 Hz, then
+  120 Hz"). `refreshChangesText()`.
+- **A page's first frame says its glyphs by the size `warmText` takes**: "size 0.75, 12 px: 25"
+  (it printed "size 0.7" for 0.75 and "size 1.3" for 1.35).
+- **Warmed letters never make an atlas bigger**: a glyph made ahead goes in only where the atlas
+  has room -- made bigger, an atlas is emptied, of the page's own letters too; Dial's atlases went
+  2 to 6 MB. `warmText`'s doc says what a letter costs (four quarters of a pixel, some 1.3 KB at
+  16 pixels) and to warm words not known at the start once they are (`framesShown() >= 3`).
+- **The time before the next frame**: glyphs made ahead while a page animates by itself (Dial's
+  Focus dots) take at most the time to the next frame, less 2 ms -- `warmText`'s 8 ms came before
+  frames due sooner.
+- **The memory while a page animates, the profiler and the speed log on**: on an Android
+  emulator (Vulkan) 157.2 MB at the start, 158.5 after a minute, 158.6 after three -- Dial's 7.8
+  MB a minute did not come back, and its atlases' part of it cannot now (above). Its "(no name)"
+  memory is not the kit's to name: the kit maps no memory of its own, its allocator names its
+  own.
+
+**Ramsa TV 2.9.2**
+
+- **Pictures that failed, by kind and server**: "timed out, ktv.im": 5 -- not five lines of a
+  timeout's words, each with another port (`failKind`: timed out, refused, no such host, TLS, HTTP
+  N, not a picture).
+- **Vulkan's first pipelines made on the cores at once**, into the one cache: nothing cached,
+  they took 243 ms of a first frame of 450 one after another.
+- **A late frame's stretch named by the memos it lies between**: "after memo home:places, before
+  memo prow:new" -- a page drawn from its memos had no controls to name it by.
+- **`inPictureInPicture` and `pipChanged` ask Java only when Android says**: the small window's
+  coming and going is told to the native side (`onPictureInPictureModeChanged`), and the answer is
+  kept -- "system: inPip" was 0.7 to 2.7 ms of the player's frames; on an emulator the first ask
+  took 40 ms, the ten after it 0.16 ms together.
+
+**Now Playing 2.7.1**
+
+- **`--media-sessions`** puts the media browser services' apps in `<queries>` too: a player with
+  no icon in the launcher comes with its name and icons.
+
+**Three apps in the examples**
+
+- **Dial** (`examples/dial.nim`), **Ramsa TV** (`examples/ramsatv/`) and **Now Playing**
+  (`examples/nowplaying/`), as they are released, with a picture each and a section in the
+  examples' README; checked on every system with the others (`tools/examplescheck.sh` finds an app
+  in a folder of its own), their own tests run in CI, an APK of each made in the Android job. Ramsa
+  TV's folder is GPL-3 (its LICENSE: it carries FFmpeg's sound decoders, built for it -- the script
+  that builds them and their sources are in it); the kit and its other examples are MIT, and the
+  nimble package carries no example.
+
+**The web view's engines**
+
+- **`registerWebEngine(name, WebEngineProcs)`** and `webView(..., engineName = "name")`: an engine
+  besides the kit's own -- the first step to CEF and WPE WebKit drawn in the GPU's frame. The
+  system's engine is the first registered ("system"), unchanged; `webEngineNames()`.
+
+**And**
+
+- **A script writes the memory**: `RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit"` -- `memoryReport`
+  and every line of `memoryFacts`; the kit's fonts say which faces they are ("the kit's fonts: 3.4
+  MB -- User 591 KB, Sans 506 KB, handed over 2.3 MB": the system's font as it came).
+- **A closure written in a hot proc is made at each call**: the thread-end hooks above are procs
+  of their own -- written in place, a frame of text in new sizes made 23 allocations
+  (`test_noalloc`).
+
+**Checked here**: the whole suite (344 tests) on Linux; this release's tests and those it changed
+on Nim 2.2.6 too; `test_v09918`, `test_v09917` and `test_golden` under Wine on Direct3D 12 and 11
+(`test_v09918` reads its own program's functions only where programs are ELF); the stream soak;
+an Android emulator (Vulkan): the memory, sound and buzz named, picture in picture asked once,
+the media sessions read. **Not run on a device**: the tablets' numbers -- Vulkan's first pipelines
+made at once (SwiftShader keeps no pipelines in its cache), a page's frames at 120 and 144 Hz.
+
 ## 0.99.17
 
 From Dial 2.13 and Ramsa TV 2.9.0 on Maleoon tablets (Android 12, Vulkan 1.3, 120 and 144 Hz),

@@ -17,6 +17,9 @@ examples/*
 !examples/README.md
 !examples/*/
 examples/build/
+# (0.99.18: Ramsa TV's FFmpeg sound decoders, built by its glue/ffmpeg/build-ffmpeg.sh -- carried so
+# the example builds as it is; GPL, as its LICENSE says)
+!examples/ramsatv/glue/lib/*/libffmpegJNI.so
 tests/*
 !tests/*.nim
 !tests/*.nims

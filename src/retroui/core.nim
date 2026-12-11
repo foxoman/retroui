@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.17"
+const RetroVersion* = "0.99.18"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -784,6 +784,8 @@ type Ctx* = object
                                  # its node `after` to `before`, -1 its start or end)
   stretches: seq[tuple[node: int32; ms: float32; after, before: int32]]
                                  # (... each closed container's, while the profiler is on)
+  memoMarks: seq[string]         # (0.99.18: the memos drawn as kept, by key -- a stretch's ends
+                                 # when no control was made between them: -2 - their place)
   treeHash, treeHashNow: Hash    # (the tree's shape and places: the same as the frame before?)
   treeSame: bool
   pressTarget: tuple[id: Id; r: Rect; on: bool]
@@ -1399,6 +1401,19 @@ var
 # top under it (the last frame's tree), the arrow keys walk it (`arrowFocus`), the inspector shows
 # it with each container's time, a scrolled panel's node owns what it moved (`noteScrolled`).
 
+proc gapMark(at: int32) =
+  ## (0.99.17: the open container's own code from what came before `at` -- a node, or -2 - a memo
+  ## drawn as kept -- to it: Ramsa TV's "panel tv:home 43.4" with every memo in it under 2 ms:
+  ## where in it the 43 went)
+  let now = getMonoTime()
+  let g = float32((now - ui.treeGap[^1].last).inMicroseconds) / 1000
+  if g > ui.treeGap[^1].most:
+    ui.treeGap[^1].most = g
+    ui.treeGap[^1].after = ui.treeGap[^1].prev
+    ui.treeGap[^1].before = at
+  ui.treeGap[^1].last = now
+  ui.treeGap[^1].prev = at
+
 proc nodeAdd(kind: NodeKind; id: Id; r: Rect; input = false; whole = false): int32 {.inline.} =
   result = int32(ui.treeNow.len)
   let parent = if ui.treeOpen.len > 0: ui.treeOpen[^1] else: -1'i32
@@ -1407,17 +1422,7 @@ proc nodeAdd(kind: NodeKind; id: Id; r: Rect; input = false; whole = false): int
                            whole: whole, r: r, clip: cl)
   ui.treeHashNow = ui.treeHashNow !& int(cast[int32](id)) !& ord(kind) !& int(parent) !& r.x !& r.y !& r.w !& r.h !&
                    cl.x !& cl.y !& cl.w !& cl.h
-  if ui.treeGap.len > 0:
-    # (0.99.17: the open container's own code from what came before this node to it -- Ramsa TV's
-    # "panel tv:home 43.4" with every memo in it under 2 ms: where in it the 43 went)
-    let now = getMonoTime()
-    let g = float32((now - ui.treeGap[^1].last).inMicroseconds) / 1000
-    if g > ui.treeGap[^1].most:
-      ui.treeGap[^1].most = g
-      ui.treeGap[^1].after = ui.treeGap[^1].prev
-      ui.treeGap[^1].before = result
-    ui.treeGap[^1].last = now
-    ui.treeGap[^1].prev = result
+  if ui.treeGap.len > 0: gapMark(result)
 
 var treeLabels: seq[string]      # (0.99.16: names' room for the frame tree's containers)
 
@@ -1468,6 +1473,10 @@ proc frameTreeSame*(): bool = ui.treeSame
   ## the same places (what was drawn in them may differ).
 
 proc nodeName(tree: seq[FrameNode]; i: int): string =
+  if i <= -2:
+    # (0.99.18: a memo drawn as kept -- Ramsa TV's home page, its parts replayed, named nothing)
+    let k = -i - 2
+    return if k < ui.memoMarks.len: "memo " & ui.memoMarks[k] else: "a memo"
   let t = tree[i]
   if t.kind != nkControl: (if t.label.len > 0: $t.kind & " " & t.label else: $t.kind)
   else: "a control at " & $t.r.x & "," & $t.r.y
@@ -5388,8 +5397,13 @@ proc warmPoll(): bool {.nimcall.} =
   false
 
 proc aheadPoll(): bool {.nimcall.} =
-  # (0.99.7: while nothing moves, the glyphs of lines just out of view made, 3 ms at a time)
-  if not pageMoving(): discard prepareTextAhead(3.0)
+  # (0.99.7: while nothing moves, the glyphs of lines just out of view made, 3 ms at a time.
+  # 0.99.18: a frame due soon -- an animation's next, Dial's Focus page of dots -- leaves them only
+  # the time to it, less 2 ms: `warmText`'s 8 ms came before frames due in less)
+  if pageMoving(): return false
+  var most = 8.0
+  if ui.wakeAt > 0 and not ui.paused: most = float(ui.wakeAt - getTicks()) - 2
+  if most >= 0.5: discard prepareTextAhead(3.0, most)
   false
 
 proc pollerOn(p: proc (): bool {.nimcall.}; on: bool) =
@@ -6000,7 +6014,7 @@ proc noteFrame(presented: bool) =
   when defined(nimAllocStats):
     frameAllocs = allocsNow() - allocsAtFrame
     if profOn: profCount("allocations", frameAllocs)
-  when defined(nimOrcStats):
+  when defined(nimOrcStats) and declared(GC_orcStats):   # (not under atomicArc: no cycle collector)
     # (0.99.15: what the cycle collector freed in it -- none in a frame at rest: no cycles made)
     if profOn: profCount("cyclic objects freed", GC_orcStats().freedCyclicObjects - cyclesAtFrame)
   if profOn:
@@ -6018,8 +6032,8 @@ proc noteFrame(presented: bool) =
         for s in ui.stretches:
           if s.node == i and s.ms >= 1:
             name.add " (its longest stretch of the app's own code " & formatFloat(s.ms, ffDecimal, 1) &
-                     ", after " & (if s.after < 0: "its start" else: nodeName(ui.treeNow, s.after)) &
-                     ", before " & (if s.before < 0: "its end" else: nodeName(ui.treeNow, s.before)) & ")"
+                     ", after " & (if s.after == -1: "its start" else: nodeName(ui.treeNow, s.after)) &
+                     ", before " & (if s.before == -1: "its end" else: nodeName(ui.treeNow, s.before)) & ")"
         profAddSpan(name, ms)
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
@@ -6602,6 +6616,7 @@ proc frameSetup(main: bool) =
   ui.treeAt.setLen(0)
   ui.treeGap.setLen(0)
   ui.stretches.setLen(0)
+  ui.memoMarks.setLen(0)
   ui.treeSame = ui.treeHashNow == ui.treeHash
   ui.treeHash = ui.treeHashNow
   ui.treeHashNow = 0
@@ -6919,7 +6934,7 @@ proc beginFrame*(): bool =
   secondPassNow = busy and inputBefore and frameEvents == 0
   inputBefore = frameEvents > 0
   when defined(nimAllocStats): allocsAtFrame = allocsNow()
-  when defined(nimOrcStats): cyclesAtFrame = GC_orcStats().freedCyclicObjects
+  when defined(nimOrcStats) and declared(GC_orcStats): cyclesAtFrame = GC_orcStats().freedCyclicObjects
   if whyFrames:
     frameCause =
       if frameEvents > 0: $frameEvents & (if frameEvents == 1: " input event" else: " input events")
@@ -7812,6 +7827,10 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
   let cell = beginCell(0, fill = true)
   let look = lookHash()
   let over = cell.w > 0 and ui.mx >= cell.x and ui.mx < cell.x + cell.w and ui.my >= cell.y
+  if ui.treeGap.len > 0:
+    # (0.99.18: the profiler on -- a stretch of the page's own code ends and starts at a memo too)
+    ui.memoMarks.add key
+    gapMark(int32(-2 - ui.memoMarks.high))
   var e = memos.getOrDefault(key)
   block tryIt:
     if e.rec.ok and e.inputs == inputs and e.look == look and e.at.x == cell.x and

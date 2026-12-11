@@ -323,13 +323,14 @@ jobs:
         if: always()
         run: |
           nim c -d:release --hints:off -o:build/livecheck tests/live/livecheck.nim
-          RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 RETRO_LIVE_GPU_NEED=1 ./build/livecheck || {
+          # (0.99.18: Metal asked for by name -- the workflow's RETRO_GPU=cpu is the other systems')
+          RETRO_GPU=1 RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 RETRO_LIVE_GPU_NEED=1 ./build/livecheck || {
             # (it stopped: again, built with its stack trace, under lldb --
             #  where it stopped is in the log)
             echo "::group::the live check again, with where it stops"
             nim c -d:release --stackTrace:on --lineTrace:on --debugger:native --hints:off \
               -o:build/livecheck-trace tests/live/livecheck.nim
-            RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 lldb --batch -o run -k "bt 50" -k quit \
+            RETRO_GPU=1 RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 lldb --batch -o run -k "bt 50" -k quit \
               -- ./build/livecheck-trace || true
             echo "::endgroup::"
             exit 1
@@ -463,6 +464,19 @@ jobs:
           build/retroapk tests/android/streamcheck.nim --abi:x86_64 --debuggable --java:build/ffout \
             --id:org.retro.streamcheck --name:Streamcheck --nim:--path:src \
             --nim:--path:packages/retro_exoplayer/src -o:build/streamcheck.apk
+      - name: The three apps of the examples since 0.99.18 packaged -- Dial, Ramsa TV, Now Playing
+        # (x86_64, built and not run: one emulator's job is enough to see they package)
+        if: matrix.api == 35
+        run: |
+          build/retroapk examples/dial.nim --name:Dial --id:net.foxoman.dial --orientation:portrait \
+            --abi:x86_64 --debuggable --nim:--path:src -o:build/dial.apk
+          build/retroapk examples/ramsatv/ramsatv.nim --name:"Ramsa TV" --id:net.foxoman.ramsatv \
+            --icon:examples/ramsatv/icon.png --icon-fg:examples/ramsatv/icon-fg.png --icon-bg:#E01E3C \
+            --banner:examples/ramsatv/banner.png --cleartext --pip --tv --widget --java:examples/ramsatv/glue \
+            --abi:x86_64 --debuggable --nim:--path:src -o:build/ramsatv.apk
+          build/retroapk examples/nowplaying/nowplaying.nim --name:"Now Playing" --id:net.foxoman.nowplaying \
+            --icon:examples/nowplaying/icon.png --abi:x86_64 --debuggable --nim:--path:src -o:build/nowplaying.apk
+          ls -la build/dial.apk build/ramsatv.apk build/nowplaying.apk
       - name: The apps' APKs (x86_64, for the emulator), and the tour that drives them
         run: |
           nimble emuapks -y

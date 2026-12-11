@@ -365,7 +365,7 @@ as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
 PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
 end of its own log), `nimble fuzz`,
-`sh tests/run32.sh` (as 32-bit programs: `apt install gcc-multilib` and
+`sh tests/run32.sh` (0.99.18: each test with the flags `tests/runall.sh` gives it; as 32-bit programs: `apt install gcc-multilib` and
 the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
 `apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
@@ -1401,6 +1401,25 @@ it; a space in its name written `_`):
 
 ```sh
 xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh ledger podcast@Queue grow@See_my_plan
+```
+
+An app's memory from a script (0.99.18): `memory:FILE` writes `memoryReport` and every line of
+`memoryFacts` -- what the kit holds by part, its fonts by face, the GPU's textures -- once the
+steps before it are done:
+
+```sh
+RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit" xvfb-run -a ./hello
+```
+
+The three apps in folders of their own (0.99.18) build from the repository's folder, and their own
+tests with the kit's `src` on the path:
+
+```sh
+nim c -r -d:release examples/dial.nim
+nim c -r -d:release --threads:on examples/ramsatv/ramsatv.nim
+nim c -r -d:release examples/nowplaying/nowplaying.nim
+nim c -r --path:src examples/ramsatv/tests/test_parsers.nim
+nim c -r --path:src examples/nowplaying/tests/test_player.nim
 ```
 
 A report from a phone of the app's own frames (0.99.7): `startFrameReport()` as it starts,

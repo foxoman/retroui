@@ -1083,7 +1083,7 @@ proc meshRaster(pts: openArray[tuple[x, y: float; color: uint32]]; cols: int): s
 
 proc meshKey(points: openArray[tuple[x, y: float; color: uint32]]; cols: int): Hash =
   result = hash(cols)
-  for p in points: result = result !& hash(p.x) !& hash(p.y) !& hash(p.color)
+  for p in points: result = result !& hashF(p.x) !& hashF(p.y) !& hash(p.color)
   result = !$result
 
 proc meshRasterOf(points: openArray[tuple[x, y: float; color: uint32]]; cols: int): ptr UncheckedArray[uint32] =

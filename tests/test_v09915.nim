@@ -321,12 +321,17 @@ else:
   view = proc () =
     fill(rect(0, 0, W, H), color(255, 255, 255))
     if page >= 1:
-      for i, s in lines: text(20, 20 + i * 40, s, color(0, 0, 0), style(size = float(21 + 2 * page)))
+      # (0.99.18: a page's sizes -- 2.3 and 2.5 times the text's; 23 times, letters of 300 pixels,
+      # did not fit an atlas four times over, and warmed letters never make one bigger now)
+      for i, s in lines: text(20, 20 + i * 40, s, color(0, 0, 0), style(size = float(21 + 2 * page) / 10))
+  # (0.99.18: the machine's own memory kept out of it -- CI's runner, short of it with the other
+  # tests running, let the glyphs made ahead go before the page came: 9 sent in its first frame)
+  pretendMemoryPressure(mpNone)
   setGpuMode(gmCpu)            # (the atlases as they start: the shapes above filled the mask's)
   run(1)
   setGpuMode(gmGpu)
   run(3)
-  warmText(lines, style(size = 23))
+  warmText(lines, style(size = 2.3))
   for i in 0 ..< 20:
     if prepareTextAhead(50) == 0: break
   let firstUploads = counted("GPU atlas uploads", 1, proc () = page = 1)
@@ -335,6 +340,7 @@ else:
   check firstUploads == 0 and unwarmed > 20,
         "warmText: a page's first frame sends its glyphs ahead of it -- " & $firstUploads &
         " atlas uploads in it, " & $unwarmed & " for the same page not made ahead (Dial's World: 138)"
+  pretendMemoryPressure(mpNone, on = false)
   # (a nine-patch: one picture's parts, one draw)
   var gray = newBitmap(24, 24)
   for p in gray.px.mitems: p = 0xFFC0C0C0'u32

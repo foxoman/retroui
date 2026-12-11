@@ -1,10 +1,17 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.17 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.18
+
+- `registerWebEngine("name", WebEngineProcs(show: ..., hide: ..., close: ..., nav: ..., run: ...,
+  allow: ..., take: ..., snap: ..., permit: ...))` and `webView(url, engineName = "name")`: a web
+  page shown by an engine of your own (a package's CEF, WPE WebKit) -- the system's is "system",
+  registered by the kit; `webEngineNames()` lists those that can show a page here.
 
 ## New in 0.99.17
 

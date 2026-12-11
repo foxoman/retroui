@@ -83,7 +83,8 @@
 ## `wait:NAME` (until it is there), `focus:NAME`, `set:NAME=VALUE`,
 ## `shot:FILE` (a picture then), `scroll:SECONDS` (or `scroll:SECONDS:NAME`: a finger's swipes up and
 ## down that long, in the control), `report:FILE` (the frame report so far, `frameReportText` with
-## the app's notes: a script with one counts the frames from its start), `quit`; "\;" a semicolon
+## the app's notes: a script with one counts the frames from its start), `memory:FILE` (0.99.18:
+## the program's memory, `memoryReport` and `memoryFacts`), `quit`; "\;" a semicolon
 ## in a step. The first step waits for the window's first frame on the screen; RETRO_SNAPSHOT
 ## with no steps is that frame. A self test of an app on a phone, in one line (0.99.9):
 ##
@@ -955,9 +956,9 @@ when not defined(wasm):
     for st in steps:
       let verb = st.split(':', 1)[0].strip.toLowerAscii
       if verb notin ["click", "dblclick", "rclick", "drag", "type", "key", "wait", "shot", "quit", "focus",
-                     "set", "scroll", "report", "frames"]:
+                     "set", "scroll", "report", "frames", "memory"]:
         return "no step \"" & verb & "\" (click, dblclick, rclick, drag, type, key, wait, shot, focus, " &
-               "set, scroll, report, frames, quit)"
+               "set, scroll, report, frames, memory, quit)"
     ""
 
   proc pointArg(a: string): seq[string] =
@@ -1004,6 +1005,7 @@ when not defined(wasm):
       result.add [("cmd", "scrollfor", true), ("secs", p[0].strip, true)]
       if p.len > 1 and p[1].strip.len > 0: result.add ("name", p[1].strip, true)
     of "report": result.add [("cmd", "report", true), ("file", arg.strip, true)]
+    of "memory": result.add [("cmd", "memory", true), ("file", arg.strip, true)]
     of "frames":
       # (0.99.15: "frames:N" -- N frames with nothing changed, drawn anew: RETRO_STRICT's
       # allocations, a frame's cost at rest)
@@ -1083,9 +1085,13 @@ when not defined(wasm):
       return
     let req = steps[stepAt]
     inc stepAt
-    if req.str("cmd") == "report":
-      # (0.99.9: the frame report so far -- with the app's notes, `frameReportNotes` -- written)
-      try: writeFile(req.str("file"), frameReportText())
+    if req.str("cmd") in ["report", "memory"]:
+      # (0.99.9: the frame report so far -- with the app's notes, `frameReportNotes` -- written;
+      # 0.99.18: "memory", the program's memory as `memoryReport` says it)
+      let text = if req.str("cmd") == "report": frameReportText()
+                 elif memoryReportHook != nil: memoryReportHook()
+                 else: "(retroui/memwatch is not in this program)\n"
+      try: writeFile(req.str("file"), text)
       except IOError, OSError:
         stderr.writeLine "RETRO_SCRIPT: step " & $stepAt & " (" & req.str("step") & "): could not write " &
                          req.str("file")

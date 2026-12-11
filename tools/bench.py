@@ -157,9 +157,17 @@ def shown(key, v):
     return "%.0f" % v
 
 
-def report(res, ref, system):
+def spread(results, scene, key):
+    """(how far the runs of one scene lie apart: 0 for one run)"""
+    v = [r[key] for r in results.get(scene, []) if r and key in r]
+    return max(v) - min(v) if len(v) > 1 else 0.0
+
+
+def report(res, ref, system, time_noise=0.0):
     """`res` ({"head"|"base": {scene: [results]}}) as a table, `ref`'s against this tree's, on the
-    standard output and in a GitHub run's summary; what got worse past the gates."""
+    standard output and in a GitHub run's summary; what got worse past the gates. A frame's time
+    is worse only past the runs' own spread too, and past `time_noise` of it (0.99.18: an
+    emulator's one run a scene moves 10 % from one run to the next)."""
     rows = ["| Scene | | %s | this tree | |" % ref, "|---|---|---|---|---|"]
     worse = []
     for s in SCENES:
@@ -169,6 +177,9 @@ def report(res, ref, system):
             b, h = med(res["base"], s, key), med(res["head"], s, key)
             if h != h:      # (NaN: not measured)
                 continue
+            if key == "cpuMsPerFrame":
+                rel = max(rel, time_noise)
+                floor = max(floor, spread(res["base"], s, key), spread(res["head"], s, key))
             mark = ""
             if b == b and key in [g[0] for g in GATES] and h > b * (1 + rel) and h - b > floor:
                 mark = "worse"

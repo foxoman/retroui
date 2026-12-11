@@ -662,7 +662,7 @@ proc tickText(a: Axis; i: int; f: NumFormat): ptr string =
   let dec = if f.decimals >= 0: f.decimals
             else: stepDecimals(a.step * (if f.percent: 100.0 else: 1.0))
   let v = a.lo + a.step * float(i)
-  let key = !$(hash(v) !& hash(dec) !& hash(f.prefix) !& hash(f.suffix) !& hash(f.short) !&
+  let key = !$(hashF(v) !& hash(dec) !& hash(f.prefix) !& hash(f.suffix) !& hash(f.short) !&
                hash(f.percent) !& hash(f.thousands))
   var e = tickMemo.lookup(key)
   if e == nil or e.v != v or e.f.decimals != dec or e.f.prefix != f.prefix or e.f.suffix != f.suffix or
@@ -2463,7 +2463,7 @@ var numMemo = initLru[Hash, tuple[v: float; d: int; s: string]](128)
 proc numKept(v: float; decimals = -1): ptr string =
   ## (0.99.16: `numText`, kept -- a dial drawn every frame writes its numbers once; it holds until
   ## the next one is kept)
-  let key = !$(hash(v) !& hash(decimals))
+  let key = !$(hashF(v) !& hash(decimals))
   let e = numMemo.lookup(key)
   if e != nil and e.v == v and e.d == decimals: return addr e.s
   let n = numMemo.slot(key)

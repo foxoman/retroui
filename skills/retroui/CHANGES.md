@@ -3,6 +3,26 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.18
+
+- The speed log counts a call into the system once even when the call round it ends a frame
+  later; sound and buzz are "system: media.play", "system: vibrate"; a change of the screen's rate
+  is said once (`refreshChangesText()`); a page's first frame gives glyph sizes as `style(size =
+  ...)` takes them ("size 0.75, 12 px") -- pass those to `warmText`; warm words you only know later
+  once `framesShown() >= 3` (performance.md).
+- Failed pictures are counted by kind and server (`failKind`); a late frame drawn from memos names
+  the memos its stretch lies between; on Android `inPictureInPicture()` is cheap every frame now
+  (performance.md, device.md).
+- A web page shown by an engine of your own: `registerWebEngine("name", WebEngineProcs(...))` and
+  `webView(url, engineName = "name")` (controls.md).
+- Key a cache by a float with `hashF(x)`, not `hash(x)` (32-bit systems, WebAssembly); room a
+  worker thread keeps is let go with `onThreadDestruction(aProcOfItsOwn)` -- never a closure
+  written in a proc that runs often (nim-rules.md).
+- Real apps to read: `examples/dial.nim` (a phone app in one file, the speed log),
+  `examples/ramsatv/` (a whole app of many pages: an IPTV player -- GPL-3, the rest of the kit is
+  MIT) and `examples/nowplaying/` (media sessions, the floating window, glass).
+- `RETRO_SCRIPT="wait:3;memory:FILE;quit"` writes your app's memory, part by part.
+
 ## 0.99.17
 
 - The report finds the slow part for you: a late frame's container says its longest stretch of

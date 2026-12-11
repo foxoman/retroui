@@ -23,7 +23,7 @@ var
   listSel = 0
   failed = 0
   vin, paster, copier: Process
-  pressR, editR, listR: Rect
+  titleR, pressR, editR, listR: Rect
   firstTop = -1
   scale120 = 120
 
@@ -91,6 +91,7 @@ proc next() =
 app "wlcheck", 640, 420:
   scale120 = max(120, getWindowLayout().uiScale * 120 div 100)
   label "The Wayland driver, checked"
+  titleR = ui.lastRect
   if button("&Press"): inc clicks
   pressR = ui.lastRect
   edit name
@@ -110,7 +111,9 @@ app "wlcheck", 640, 420:
             " at " & $l.uiScale & "%")
       if getEnv("WLCHECK_GPU") == "gpu":
         check(drawnWithGpu(), "drawn by the GPU renderer: " & gpuDescription())
-      send(at(pressR), "click", "wait 100", "click")
+      # (a click on the title first: sway may give the window its focus with the first click,
+      # and a click that focuses can be the compositor's alone)
+      send(at(titleR), "click", "wait 300", at(pressR), "click", "wait 100", "click")
       next()
   of 2:
     if clicks >= 2 or wait(3.0):

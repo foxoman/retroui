@@ -734,16 +734,22 @@ proc setAutoPip*(on: bool; aspectW = 16; aspectH = 9) =
   else: discard (on, aspectW, aspectH)
 
 var pipSeen = 0
+when androidApp:
+  var
+    pipAsk, pipEvAsk: JavaAsked    # (0.99.18: Java asked again only when it said something came)
+    pipNowKept = false
+    pipEvKept = 0
 
 proc pipChanged*(): bool =
   ## The app went into its small window, or came out of it, since this was last asked (0.99):
   ## `inPictureInPicture` says which -- its video alone in it, the controls back out of it.
   when androidApp:
     if not javaAvailable(): return false
-    let e = javaStatic("org.retro.RetroDevice", "pipEvents").split('\t')
-    let n = try: parseInt(e[0]) except ValueError: 0
-    result = n != pipSeen
-    pipSeen = n
+    if askJava(pipEvAsk, 2000):
+      let e = javaStatic("org.retro.RetroDevice", "pipEvents").split('\t')
+      pipEvKept = try: parseInt(e[0]) except ValueError: 0
+    result = pipEvKept != pipSeen
+    pipSeen = pipEvKept
   elif defined(wasm): false
   else:
     result = pipTurns != pipSeen
@@ -751,8 +757,14 @@ proc pipChanged*(): bool =
 
 proc inPictureInPicture*(): bool =
   ## The app is in its small window over the others now: show its video alone, no controls.
+  ## (0.99.18, Android) The answer kept, asked of Java again when the system says the small window
+  ## came or went (its own notice), every 2 seconds besides -- a frame's ask was 0.7 to 2.7 ms of
+  ## Ramsa TV's player frames.
   when androidApp:
-    javaAvailable() and javaStatic("org.retro.RetroDevice", "inPip", jactivity()) == "1"
+    if not javaAvailable(): return false
+    if askJava(pipAsk, 2000):
+      pipNowKept = javaStatic("org.retro.RetroDevice", "inPip", jactivity()) == "1"
+    pipNowKept
   elif defined(ios): iosPipOn()
   elif defined(wasm): false
   else: pipOn

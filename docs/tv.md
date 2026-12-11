@@ -83,6 +83,11 @@ Ramsa TV, my IPTV player, is built this way.
   frame's slowest container says its longest stretch of the app's own code and between which of
   its parts; Vulkan's pipelines are kept between starts on Android (the report says where, and
   what was read). Outside a `memo` a poster that comes runs the page's code to be drawn.
+  (0.99.18) The report counts them by kind and server -- "timed out, ktv.im": 5, not a line a
+  port (`failKind`); a late frame drawn from memos names the memos its stretch lies between;
+  Vulkan's first pipelines are made on the cores at once; `inPictureInPicture` and `pipChanged`
+  keep Android's answer until it says the small window came or went (a frame's ask was 0.7 to
+  2.7 ms of the player's frames). Ramsa TV itself is an example now: `examples/ramsatv/`.
 - A poster's face or title kept when it is cut to a wide place: `picture(src, fit = pfTop)`; a
   backdrop's smooth sky in four bytes a pixel: `fullColor = true`; the cache's size and emptying:
   `assetCacheBytes`, `trimAssetCache(0)`.

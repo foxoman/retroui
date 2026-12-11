@@ -420,6 +420,19 @@ What 0.99.17 adds (from Dial, Ramsa TV and Now Playing):
 | what Android's alarms the app set | `notifyAtTagsKept()` |
 | a page of an example at rest, counted | `tools/restallocs.sh NAME@CONTROL` (the page CONTROL opens) |
 
+What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit's CI):
+
+| | |
+|---|---|
+| failed pictures counted by kind and server | `failKind(why, src)` -- "timed out, ktv.im"; the frame report's "pictures that failed" uses it |
+| whether the screen changed its rate while you counted | `refreshChangesText()`; the speed log's top line and the frame report say it once |
+| a late frame of memos, said between which | nothing to do: the stretch is "after memo KEY, before memo KEY2" |
+| a web page shown by an engine of your own | `registerWebEngine("name", WebEngineProcs(...))`, `webView(url, engineName = "name")`; `webEngineNames()` |
+| your app's memory in a script | `RETRO_SCRIPT="wait:3;memory:FILE;quit"` |
+| a cache keyed by a float | `hashF(x)` (gfx), never `hash(x)`: 32-bit systems |
+| room a worker thread keeps | `onThreadDestruction(freeIt)` once a thread -- a proc of its own, not a closure written in the hot proc |
+| a page's words warmed that come late | `if framesShown() >= 3 and not warmed: warmText(...)` |
+
 ## 4. Change the kit
 
 When the control itself should be different for every app -- a new option,

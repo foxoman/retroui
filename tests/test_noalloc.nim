@@ -261,11 +261,11 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
   run(if s in [6, 8]: 300 else: 90)
   let a = getAllocStats()
   var c0 = 0
-  when defined(nimOrcStats): c0 = GC_orcStats().freedCyclicObjects
+  when defined(nimOrcStats) and declared(GC_orcStats): c0 = GC_orcStats().freedCyclicObjects
   run(30)
   let d = $(getAllocStats() - a)
   check d.startsWith("(allocCount: 0,"), name & ": no allocation in 30 frames " & d
-  when defined(nimOrcStats):
+  when defined(nimOrcStats) and declared(GC_orcStats):
     # (0.99.15: nor cycles for ORC's collector to find -- Nim 3 has none)
     let cyc = GC_orcStats().freedCyclicObjects - c0
     check cyc == 0, name & ": ...no cycle freed (" & $cyc & ")"
