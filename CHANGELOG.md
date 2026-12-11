@@ -1,5 +1,11 @@
 # Changes
 
+## 0.99.19 (not released yet)
+
+- **The nightly workflow runs again**: a step's name of 0.99.18's had ": " in it unquoted, and
+  GitHub ran none of the file's jobs (a run of no jobs, failed). CI reads every workflow as YAML
+  first now.
+
 ## 0.99.18
 
 From Dial 2.15 and Ramsa TV 2.9.2 on Maleoon tablets (Vulkan 1.3, 120 and 144 Hz), Now Playing

@@ -1120,7 +1120,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    archive among its sources Ubuntu's own (Playwright's `--with-deps`
    after it finds them too). Playwright, and with it Chromium, is held at one version in the
    workflows (0.99.8: 1.63.0, Chromium 158 -- 159's SwiftShader lost WebGPU's instance): raise it
-   by hand once `sh tests/web/run.sh` passes on the new one.
+   by hand once `sh tests/web/run.sh` passes on the new one. A step's name with ": " in it is
+   quoted -- unquoted, the file is no YAML, and GitHub runs none of its jobs and says nothing
+   (0.99.18's nightly; CI now reads every workflow first; `actionlint` finds it too).
 5. Before every release, **`sh tools/uirelays.sh merge`**: what
    nim-lang/uirelays has new merged into the `uirelays` branch, then
    `pull`, and what it changes in retroui fixed and tested (the upstream

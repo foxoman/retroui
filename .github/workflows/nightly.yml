@@ -291,7 +291,7 @@ jobs:
         with:
           nim-version: ${{ env.NIM_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: clang, and the 32-bit libraries its 32-bit run loads (0.99.18: the runner has them no more)
+      - name: "clang, and the 32-bit libraries its 32-bit run loads (0.99.18: the runner has them no more)"
         run: |
           sudo dpkg --add-architecture i386
           sh tools/apt.sh clang gcc-multilib libx11-6:i386 libxext6:i386 libxrandr2:i386 libxcursor1:i386 libxi6:i386

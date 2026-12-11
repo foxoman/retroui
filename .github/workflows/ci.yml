@@ -42,6 +42,10 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-tests-${{ matrix.nim }}-${{ github.sha }}
           restore-keys: ccache-tests-${{ matrix.nim }}-
+      - name: "Every workflow reads as YAML (0.99.19: one that does not runs no job and says nothing)"
+        run: |
+          python3 -c "import yaml" 2> /dev/null || sh tools/apt.sh python3-yaml
+          python3 -c "import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
       - name: No return after result (Nim 2.2 leaks the old value)
         run: python3 tools/returncheck.py
       - name: No var given in a branch, then again (Nim 2.2 leaks the first)
