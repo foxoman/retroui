@@ -919,6 +919,7 @@ public class RetroActivity extends NativeActivity {
       if (name.equals("sessions.art")) return RetroSessions.art(this, arg);
       if (name.equals("sessions.appIcon")) return RetroSessions.appIcon(this, arg);
       if (name.equals("sessions.actionIcon")) return RetroSessions.actionIcon(this, arg);
+      if (name.equals("web.picture")) return RetroWeb.pictureBytes(arg);   // (0.99.19)
       String r = call(name, arg);
       return r == null ? null : r.getBytes("UTF-8");
     } catch (Throwable t) {

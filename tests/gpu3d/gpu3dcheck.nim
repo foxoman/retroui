@@ -15,6 +15,10 @@
 import std/[math, strutils, os, exitprocs]
 import retroui, retroui/[gfx, view3d]
 
+# (0.99.19) The 3D view draws on the GPU through OpenGL: frames drawn by Vulkan -- Android's first,
+# its emulator's on Android 11 -- leave it to the CPU, and every comparison failed there
+if getEnv("RETRO_GPU_API").len == 0: setGpuApis([gaGl])
+
 include "../carscene.nim"
 
 var car = carScene()

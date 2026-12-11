@@ -1650,8 +1650,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Eight examples at rest allocate nothing** (0.99.16, 0.99.17): `tools/restallocs.sh` (in CI)
-  builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger and charts with
+- **Fifteen examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19): `tools/restallocs.sh`
+  (in CI) builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, androidapis,
+  mail, native, podcast, communicator, tasks and grow with
   `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
   its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
   clicking CONTROL opens. A number or a date written each frame goes in place (`addNumber`,
@@ -1671,6 +1672,31 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   {.global.}: T` makes only `b` global: one `{.global.}` var a line. A `const` of seqs is copied
   where it is read (Nim 2.2): a `let`, read by index. A whole app at rest: `tests/test_noalloc.nim`
   draws every page of examples/tasks, a phone's and a tablet's.
+- **What 0.99.19 taught** (keep to it):
+  - A value a proc keeps and gives each frame -- a pixel icon, the device's name -- is returned
+    `lent` (`proc pixelIcon*(...): lent Icon`): returned as a copy, each frame allocated it. One
+    computed in an `if` with another branch is a copy too (`label(if n.len > 0: n else: "-")`):
+    two calls, each with its own.
+  - What is made only to compare with the last frame's (`title & "\n" & text`) costs what it
+    saves: keep the parts it is made of, compare them, make it when they changed.
+  - An app's frame does no work for a page it does not show: a closure literal anywhere in the
+    app's block makes the block's room every frame (Android APIs' drag source), a dialog's title
+    made before `if shown`, a query of the store with nothing found asked again each frame.
+  - A poller never takes itself out of `idlePollers` while the kit goes through them: a frame
+    hook does it (the length changed while iterating).
+  - GTK's events made for an off-screen window (GtkOffscreenWindow) are sent inside X's error
+    trap (`gdk_x11_display_error_trap_push`): GTK asks X where the pointer is over a window X does
+    not have, and X's error ends the program.
+  - A workflow's step name with ": " in it is quoted: unquoted, the file is no YAML and GitHub runs
+    none of its jobs, saying only that a run of no jobs failed (CI reads them all first now).
+  - Android's WebViewClient answers `onRenderProcessGone` (true, the page let go): unanswered, the
+    renderer's crash stops the whole app. The emulator's WebView crashed so; a phone's does when
+    memory is short.
+  - An accessibility event is sent only while `AccessibilityManager.isEnabled()`, and its throw
+    caught: a reader of the window letting go (uiautomator, TalkBack switched off) between the
+    check and the send makes Android throw, and the app stops.
+  - A check in a CI script that drives a device (adb) is bounded (`timeout`): one that hangs takes
+    the job's whole time and every check after it.
 - **What 0.99.18's CI and sanitizers taught** (keep to it):
   - A float in a cache's key is hashed with `hashF` (gfx): Nim's `hash(float)` keeps the low 32
     bits on a 32-bit system (WebAssembly), where 10, 20 and 40 hash alike -- a cache keyed so

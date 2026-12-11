@@ -69,7 +69,14 @@ const { chromium } = require("playwright");
       await browser.close();
       process.exit(0);
     }
-    const wg = await shot("?gpu=1");
+    // (0.99.19: SwiftShader in GitHub's runner now and then loses the device as the page starts -- "a
+    // valid external Instance reference no longer exists", the kit's start-up test drawn wrong --
+    // where the same Chromium here never does: the page loaded again, a new device, twice at most)
+    let wg = await shot("?gpu=1");
+    for (let again = 0; again < 2 && /drew the start-up test wrong/.test(wg.said); again++) {
+      console.log("AGAIN WebGPU's start-up test drawn wrong on " + wg.said + ": the page loaded again");
+      wg = await shot("?gpu=1");
+    }
     const gl = await shot("?gpu=1&webgpu=0");
     const cpu = await shot("");
     if (wg.said.startsWith("GPU yes") && /\(WebGPU/.test(wg.said)) console.log("PASS asked, WebGPU drew: " + wg.said);

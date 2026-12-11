@@ -1,6 +1,6 @@
 # Nim rules for the kit and for apps: Nim 2 today, Nim 3 tomorrow
 
-(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.19 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How code is written so it copies nothing it need not, allocates nothing in a frame at rest,
 makes no cycles, and is ready for Nim 3 (Nimony). For apps and for the kit itself.
@@ -102,6 +102,8 @@ how many pass.
 |---|---|---|
 | `=copy` in a proc called every frame | a copy a frame: an allocation for a string or a seq | `openArray` / `sink` / `lent`, then `move`; `--expandArc` to see |
 | `@[]` or `newSeq` in the frame's path | an allocation each frame | a kept seq and `setLen(0)` |
+| A proc that gives a kept value returns it by value | a copy each call: each frame | `proc f(): lent T`, the value kept in a global or a field (0.99.19: `pixelIcon`, `deviceName`) |
+| `label(if s.len > 0: s else: "-")` with `s` kept | the `if` makes a new string: a copy a frame | `if s.len > 0: label s else: label "-"` |
 | `idOf("kind:" & label)` | a string made each frame | `idOfLabel("kind:", label)` -- the same id |
 | A helper proc inside a proc of the frame | a closure made each frame | lift it to the module |
 | A callback that holds its owner | a cycle: never freed under ARC, work for ORC | an id or an index; `{.cursor.}` for a back pointer |

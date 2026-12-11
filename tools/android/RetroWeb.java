@@ -27,6 +27,16 @@ import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Choreographer;
+import android.view.PixelCopy;
+import android.view.ViewTreeObserver;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -81,6 +91,116 @@ public final class RetroWeb {
                                        // "p" a permission refused, "d" a download
     final ArrayList<long[]> downloads = new ArrayList<long[]>();   // DownloadManager ids
     final ArrayList<String> downloadUrls = new ArrayList<String>();
+    // (0.99.19) a page drawn in the app's frame: laid under the app's picture, its part of the
+    // window copied as it draws (PixelCopy), the newest copy taken by the app ("web.picture")
+    volatile boolean framed;
+    Bitmap frame, spare;               // the newest copy; the one copied into next
+    int frameVer, frameX, frameY;      // its number; where it starts in the page (a part off the window)
+    boolean copying, drawnAgain;       // a copy on its way; the page drew again meanwhile
+    long postedAt;                     // when the app was last woken for a copy
+    ViewTreeObserver.OnDrawListener onDraw;
+    int[] pixels;                      // (the copy's pixels as the app takes them, kept)
+    byte[] sent;
+    volatile boolean gone;             // (0.99.19) its engine gone: made afresh when shown again
+  }
+
+  /** (0.99.19) Whether a page can be drawn in the app's frame here: laid under its picture, its
+   *  pixels copied from the window (Android 8 and later). */
+  static boolean canFrame(Activity a) {
+    return Build.VERSION.SDK_INT >= 26 && RetroUnder.canPlace(a);
+  }
+
+  /** (0.99.19) The page's copies on or off. On the UI thread. */
+  static void frameOn(final Activity act, final Web wb, boolean on) {
+    wb.framed = on;
+    if (on && wb.onDraw == null) {
+      wb.onDraw = new ViewTreeObserver.OnDrawListener() {
+        public void onDraw() { frameSoon(act, wb); }
+      };
+      wb.root.getViewTreeObserver().addOnDrawListener(wb.onDraw);
+    }
+    if (on) frameSoon(act, wb);
+  }
+
+  /** (the page drew: copied once that frame is on the window -- one copy at a time, the next
+   *  when it drew again meanwhile) */
+  static void frameSoon(final Activity act, final Web wb) {
+    if (!wb.framed) return;
+    if (wb.copying) { wb.drawnAgain = true; return; }
+    wb.copying = true;
+    Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+      public void doFrame(long nanos) { copyFrame(act, wb); }
+    });
+  }
+
+  static void copyFrame(final Activity act, final Web wb) {
+    View r = wb.root;
+    int w = r.getWidth(), h = r.getHeight();
+    if (!wb.framed || w <= 0 || h <= 0 || r.getVisibility() != View.VISIBLE || r.getWindowToken() == null) {
+      wb.copying = false;
+      return;
+    }
+    int[] at = new int[2];
+    r.getLocationInWindow(at);
+    View decor = act.getWindow().getDecorView();
+    final Rect src = new Rect(at[0], at[1], at[0] + w, at[1] + h);
+    // (the part of the page on the window: the rest is not drawn there)
+    if (!src.intersect(0, 0, decor.getWidth(), decor.getHeight())) { wb.copying = false; return; }
+    Bitmap b = wb.spare;
+    if (b == null || b.getWidth() != src.width() || b.getHeight() != src.height())
+      b = Bitmap.createBitmap(src.width(), src.height(), Bitmap.Config.ARGB_8888);
+    final Bitmap into = b;
+    final int ox = src.left - at[0], oy = src.top - at[1];
+    try {
+      PixelCopy.request(act.getWindow(), src, into, new PixelCopy.OnPixelCopyFinishedListener() {
+        public void onPixelCopyFinished(int result) {
+          if (result == PixelCopy.SUCCESS) {
+            synchronized (wb) {
+              wb.spare = wb.frame;
+              wb.frame = into;
+              wb.frameX = ox;
+              wb.frameY = oy;
+              wb.frameVer++;
+            }
+            // (the app woken for it at most twice a second: it looks often itself while it changes)
+            long now = SystemClock.uptimeMillis();
+            if (now - wb.postedAt > 500) {
+              wb.postedAt = now;
+              RetroActivity.posted();
+            }
+          } else wb.spare = into;
+          wb.copying = false;
+          if (wb.drawnAgain) {
+            wb.drawnAgain = false;
+            frameSoon(act, wb);
+          }
+        }
+      }, new Handler(Looper.getMainLooper()));
+    } catch (Throwable t) { wb.copying = false; }
+  }
+
+  /** (0.99.19) "web.picture": key, the copy the app has -- the newest when it is newer: its width,
+   *  height, number, and where it starts in the page (four bytes each, little-endian), then its
+   *  pixels as the app's (0xAARRGGBB); nothing when none is newer. From the native thread. */
+  static byte[] pictureBytes(String arg) {
+    String[] p = arg.split("\t", -1);
+    Web wb;
+    synchronized (webs) { wb = webs.get(p[0]); }
+    if (wb == null) return new byte[0];
+    int seen = 0;
+    try { seen = p.length > 1 ? Integer.parseInt(p[1]) : 0; } catch (Throwable t) { }
+    synchronized (wb) {
+      Bitmap b = wb.frame;
+      if (b == null || wb.frameVer == seen) return new byte[0];
+      int w = b.getWidth(), h = b.getHeight();
+      if (wb.pixels == null || wb.pixels.length != w * h) wb.pixels = new int[w * h];
+      b.getPixels(wb.pixels, 0, w, 0, 0, w, h);
+      if (wb.sent == null || wb.sent.length != 20 + w * h * 4) wb.sent = new byte[20 + w * h * 4];
+      ByteBuffer bb = ByteBuffer.wrap(wb.sent).order(ByteOrder.LITTLE_ENDIAN);
+      bb.putInt(w).putInt(h).putInt(wb.frameVer).putInt(wb.frameX).putInt(wb.frameY);
+      bb.asIntBuffer().put(wb.pixels);
+      return wb.sent;
+    }
   }
 
   /** The app's own pages (web.appFolder): served at
@@ -343,11 +463,12 @@ public final class RetroWeb {
   static Web webOf(final Activity a, String key) {
     Web w;
     synchronized (webs) { w = webs.get(key); }
-    if (w != null) return w;
+    if (w != null && !w.gone) return w;
     watch(a);
     final Web nw = new Web();
     nw.act = a;
     nw.key = key;
+    if (w != null) nw.notes.add("g");  // (made afresh: the app told, should it not be yet)
     synchronized (starts) { String st = starts.get(key); if (st != null) nw.start = st; }
     WebView v = new WebView(a);
     WebSettings s = v.getSettings();
@@ -401,6 +522,17 @@ public final class RetroWeb {
         nw.progress = 100;
         nw.canBack = view.canGoBack();
         nw.canForward = view.canGoForward();
+      }
+      @Override
+      public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail d) {
+        // (0.99.19) its engine gone -- crashed, or let go for memory: this page goes and the app
+        // stays (not handled, Android stops the app with it); the app is told ("g") and shows the
+        // page afresh
+        try { frameOn(a, nw, false); } catch (Throwable t) { }
+        try { remove(nw); view.destroy(); } catch (Throwable t) { }
+        nw.gone = true;
+        synchronized (nw.notes) { nw.notes.add("g"); }
+        return true;
       }
       @Override
       public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
@@ -628,6 +760,16 @@ public final class RetroWeb {
       });
       return "1";
     }
+    if (what.equals("frames")) return canFrame(act) ? "1" : "0";
+    if (what.equals("frame")) {
+      // (0.99.19) key, 1 or 0: the page's copies for the app's frame on or off
+      final Web w;
+      synchronized (webs) { w = webs.get(key); }
+      if (w == null) return "0";
+      final boolean on = a.length > 1 && a[1].equals("1");
+      act.runOnUiThread(new Runnable() { public void run() { frameOn(act, w, on); } });
+      return "1";
+    }
     if (what.equals("under")) {
       // key, 1 or 0: its page under the app's picture from its next show (0.99)
       synchronized (underKeys) {
@@ -732,6 +874,7 @@ public final class RetroWeb {
           }
         }
       }
+      if (wb.gone) synchronized (webs) { if (webs.get(key) == wb) webs.remove(key); }
       return wb.url + "\t" + wb.title.replace('\t', ' ') + "\t" + wb.progress + "\t"
           + (wb.canBack ? "1" : "0") + "\t" + (out ? "1" : "0") + "\t"
           + (wb.canForward ? "1" : "0") + "\t" + notes;

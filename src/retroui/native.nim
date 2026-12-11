@@ -614,10 +614,7 @@ proc vibrate*(ms = 50): bool {.discardable.} =
     except CatchableError:
       result = false
 
-proc deviceName*(): string =
-  ## What the device or computer is called: the model on phones ("Google
-  ## Pixel 9", "Foxoman's iPad"), the computer's name on desktops, the
-  ## browser in a web page ("Chrome 131 on Windows").
+proc deviceNameRead(): string =
   when defined(wasm): return systemCall("device", "")
   else:
     try:
@@ -645,10 +642,7 @@ proc deviceName*(): string =
     except CatchableError:
       ""
 
-proc osVersion*(): string =
-  ## The system and its version: "Android 15", "iOS 18.1", "macOS Version
-  ## 14.1 (Build 23B74)", "Windows 10.0.22631", "Ubuntu 24.04.1 LTS"; "Web"
-  ## and the system under the browser in a page.
+proc osVersionRead(): string =
   when defined(wasm):
     let d = systemCall("device", "")
     let i = d.find(" on ")
@@ -680,9 +674,40 @@ proc osVersion*(): string =
     except CatchableError:
       hostOS
 
+var
+  deviceKept, osKept: tuple[made: bool; text: string]
+  batteryKept: tuple[at: MonoTime; level: int; made: bool]
+
+proc deviceName*(): lent string =
+  ## What the device or computer is called: the model on phones ("Google
+  ## Pixel 9", "Foxoman's iPad"), the computer's name on desktops, the
+  ## browser in a web page ("Chrome 131 on Windows"). (0.99.19) Asked once, kept: shown each
+  ## frame, it read a file each frame.
+  {.cast(gcsafe).}:
+    if not deviceKept.made: deviceKept = (true, deviceNameRead())
+  result = deviceKept.text
+
+proc osVersion*(): lent string =
+  ## The system and its version: "Android 15", "iOS 18.1", "macOS Version
+  ## 14.1 (Build 23B74)", "Windows 10.0.22631", "Ubuntu 24.04.1 LTS"; "Web"
+  ## and the system under the browser in a page. (0.99.19) Asked once, kept.
+  {.cast(gcsafe).}:
+    if not osKept.made: osKept = (true, osVersionRead())
+  result = osKept.text
+
+proc batteryLevelRead(): int
+
 proc batteryLevel*(): int =
   ## The battery's charge in percent, -1 when unknown (no battery, a desktop
-  ## without the information, macOS; a browser that does not tell).
+  ## without the information, macOS; a browser that does not tell). (0.99.19) Asked of the
+  ## system at most every 5 seconds: shown each frame, it read a file each frame.
+  {.cast(gcsafe).}:
+    let now = getMonoTime()
+    if not batteryKept.made or (now - batteryKept.at).inMilliseconds >= 5000:
+      batteryKept = (now, batteryLevelRead(), true)
+    batteryKept.level
+
+proc batteryLevelRead(): int =
   when defined(wasm):
     return (try: parseInt(systemCall("battery", "").split(' ')[0]) except ValueError: -1)
   else:
@@ -844,8 +869,18 @@ proc beepSystem*() =
     except CatchableError:
       discard
 
-proc userName*(): string =
-  ## The user's name on this system ("" when there is none, as on Android).
+proc userNameRead(): string
+
+var userKept: tuple[made: bool; text: string]
+
+proc userName*(): lent string =
+  ## The user's name on this system ("" when there is none, as on Android). (0.99.19) Asked once,
+  ## kept.
+  {.cast(gcsafe).}:
+    if not userKept.made: userKept = (true, userNameRead())
+  result = userKept.text
+
+proc userNameRead(): string =
   try:
     when defined(macosx) or defined(ios):
       let fw = nativeLib("/System/Library/Frameworks/Foundation.framework/Foundation")

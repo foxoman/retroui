@@ -16,15 +16,21 @@ var
   answer = ""
   dark = systemDarkMode()
 
+var batteryText: tuple[level: int; text: string]
+
 app "Native APIs", 520, 420:
   heading "This device"
   form 0:
     field "Device:": label deviceName()
     field "System:": label osVersion()
-    field "User:": label(if userName().len > 0: userName() else: "-")
+    field "User:":
+      if userName().len > 0: label userName() else: label "-"   # (an `if` of the two: a copy each frame)
     field "Battery:":
       let b = batteryLevel()
-      label(if b < 0: "unknown" else: $b & "%")
+      # (its text made when the level changes, not each frame)
+      if b != batteryText.level or batteryText.text.len == 0:
+        batteryText = (b, if b < 0: "unknown" else: $b & "%")
+      label batteryText.text
     field "Dark mode:": label(if dark: "on" else: "off")
   row:
     if button("&Beep"): beepSystem()

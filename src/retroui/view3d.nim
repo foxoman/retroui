@@ -1862,7 +1862,9 @@ include view3dgl
 var view3dGpu* = getEnv("RETRO_3D_GPU") != "0"
   ## Scenes drawn on the GPU when frames are (`drawnWithGpu`), with or
   ## without materials (a wireframe on the CPU); false (or RETRO_3D_GPU=0):
-  ## always on the CPU.
+  ## always on the CPU. The GPU's 3D is OpenGL's: frames drawn by Vulkan,
+  ## Metal or Direct3D leave the scene to the CPU -- `setGpuApis([gaGl])`
+  ## for it on the GPU (Android tries Vulkan first).
 
 # ---- the widget ----------------------------------------------------------------------------------
 

@@ -12,12 +12,15 @@ apk=${1:-build/devicecheck.apk}
 dir=${2:-live/device}
 pkg=org.retro.devicecheck
 mkdir -p "$dir"
-# (every adb reads from /dev/null: adb shell would eat the script's input)
+# (every adb reads from /dev/null: adb shell would eat the script's input. 0.99.19: a command for
+# run-as's shell is quoted twice -- adb joins its words, and the single quotes alone were this
+# shell's: the device ran `sh -c rm`, nothing removed, and the Vulkan run below read the first
+# run's results)
 adb install -r "$apk" < /dev/null
 adb shell am force-stop $pkg < /dev/null
 adb shell input keyevent KEYCODE_WAKEUP < /dev/null > /dev/null 2>&1
 adb shell wm dismiss-keyguard < /dev/null > /dev/null 2>&1
-adb shell run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*' < /dev/null > /dev/null 2>&1
+adb shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*'" < /dev/null > /dev/null 2>&1
 act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg \
       < /dev/null 2>/dev/null | tr -d '\r' | tail -1)
 adb logcat -c < /dev/null > /dev/null 2>&1
@@ -85,7 +88,7 @@ done
 # (the posters again, drawn by Vulkan: C6)
 if [ -s "$dir/results.txt" ]; then
   adb shell am force-stop $pkg < /dev/null
-  adb shell run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*' < /dev/null > /dev/null 2>&1
+  adb shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*'" < /dev/null > /dev/null 2>&1
   adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_GPU_API vulkan --es DEVICECHECK_ONLY posters \
     < /dev/null > /dev/null 2>&1
   for i in $(seq 1 90); do finished && break; sleep 1; done

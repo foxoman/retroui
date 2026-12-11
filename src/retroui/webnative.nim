@@ -24,6 +24,7 @@
 import std/[strutils, uri, os, locks, tables, json]
 import uirelays/target
 import uirelays/[coords, services]
+import uirelays/input except sleep   # (0.99.19: `WebInput`'s keys; os's sleep)
 import gfx
 
 type
@@ -33,6 +34,19 @@ type
   WebPermission* = enum
     ## What a page may ask to use (`webPermit`).
     wpCamera, wpMicrophone, wpLocation, wpNotifications
+  WebInputKind* = enum
+    ## (0.99.19) What `WebInput` says happened.
+    wiMove, wiDown, wiUp, wiWheel, wiKey, wiText, wiFocus, wiBlur, wiLeave
+  WebInput* = object
+    ## (0.99.19) What the user did to a page drawn in the app's frame (`webView(..., inFrame =
+    ## true)`), handed to its engine (`webNativeInput`): where, in the page's pixels.
+    kind*: WebInputKind
+    x*, y*: int
+    button*: int                ## (wiDown, wiUp) 1 the left, 2 the middle, 3 the right
+    dx*, dy*: float             ## (wiWheel) notches: > 0 to the right, down
+    key*: KeyCode               ## (wiKey) the key pressed
+    mods*: set[Modifier]        ## Ctrl, Alt, Shift held
+    text*: string               ## (wiText) what was typed (UTF-8)
   WebDownload* = object
     ## A file a page downloads (into the user's Downloads folder).
     url*: string
@@ -56,6 +70,8 @@ type
                                 ## look (where the engine tells: WebView2, Android)
     fullscreen*: bool           ## an element of the page is full screen now (the
                                 ## engine says so: the page cannot pretend it)
+    gone*: bool                 ## (0.99.19, Android) its engine went (crashed, or let go
+                                ## for memory): the page is made afresh when shown again
 
 
 var webPageBase* = ""
@@ -305,6 +321,11 @@ when androidApp:
   proc webNativeAutoplay*(key: string; on: bool) = discard
   proc webNativeFocus*(key: string) = discard
   proc webNativeSuspend*(key: string) = discard
+  proc webNativeFrames*(): bool = false
+    ## (0.99.19) Whether pages can be drawn in the app's frame here (`webNativeFrame`).
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
+  proc webNativePicture*(key: string; into: var Bitmap): bool = false
+  proc webNativeInput*(key: string; e: WebInput) = discard
   proc webNativeAppUrl*(path: string): string =
     ## (the WebView's own address for an app's files)
     "https://appassets.androidplatform.net/app/" & path.strip(chars = {'/'})
@@ -314,6 +335,11 @@ when androidApp:
 elif defined(wasm):
   import std/tables
   include webnative_web
+  # (0.99.19: no page drawn in the app's frame here yet -- the system's view, over it)
+  proc webNativeFrames*(): bool = false
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
+  proc webNativePicture*(key: string; into: var Bitmap): bool = false
+  proc webNativeInput*(key: string; e: WebInput) = discard
 
 # ---- Linux and BSD: WebKitGTK in a thread of its own --------------------------------------------
 
@@ -324,11 +350,21 @@ elif WebGtk:
 
 elif WebWin:
   include webnative_win
+  # (0.99.19: no page drawn in the app's frame here yet -- the system's view, over it)
+  proc webNativeFrames*(): bool = false
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
+  proc webNativePicture*(key: string; into: var Bitmap): bool = false
+  proc webNativeInput*(key: string; e: WebInput) = discard
 
 # ---- macOS and iOS: WKWebView ---------------------------------------------------------------------
 
 elif WebWk:
   include webnative_wk
+  # (0.99.19: no page drawn in the app's frame here yet -- the system's view, over it)
+  proc webNativeFrames*(): bool = false
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
+  proc webNativePicture*(key: string; into: var Bitmap): bool = false
+  proc webNativeInput*(key: string; e: WebInput) = discard
 
 else:
   proc webNativeAvailable*(): bool = false
@@ -347,4 +383,9 @@ else:
   proc webNativeAutoplay*(key: string; on: bool) = discard
   proc webNativeFocus*(key: string) = discard
   proc webNativeSuspend*(key: string) = discard
+  proc webNativeFrames*(): bool = false
+    ## (0.99.19) Whether pages can be drawn in the app's frame here (`webNativeFrame`).
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
+  proc webNativePicture*(key: string; into: var Bitmap): bool = false
+  proc webNativeInput*(key: string; e: WebInput) = discard
   proc webNativeAppUrl*(path: string): string = "app://local/" & path.strip(chars = {'/'})

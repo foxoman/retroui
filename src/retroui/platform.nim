@@ -94,11 +94,14 @@ proc get*(s: Settings; key: string; default = ""): string =
 
 proc getInt*(s: Settings; key: string; default = 0): int =
   ## A setting as a number (`default` when it is not set or not a number).
-  try: parseInt(s.getOrDefault(key, $default)) except ValueError: default
+  # (0.99.19: read where it is kept -- asked every frame, the default made into text and the
+  # value copied were Retro Mail's allocations at rest)
+  if not s.hasKey(key): return default
+  try: parseInt(s[key]) except ValueError: default
 
 proc getBool*(s: Settings; key: string; default = false): bool =
   ## A setting as true or false (`default` when it is not set).
-  s.getOrDefault(key, $default) == "true"
+  if not s.hasKey(key): default else: s[key] == "true"
 
 proc put*(s: var Settings; key: string; value: string) = s[key] = value
   ## Set a setting (`saveSettings` stores them).

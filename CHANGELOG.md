@@ -1,10 +1,104 @@
 # Changes
 
-## 0.99.19 (not released yet)
+## 0.99.19
+
+The web in the app's frame, the examples at rest, the nightly workflow back, and the checks that
+hung or ran out of time. Each change has a check that failed before it (`tests/test_v09919.nim`,
+the live check's new page, the examples' count at rest, the emulator).
+
+**The web in the app's frame**
+
+- **`webView(..., inFrame = true)`**: the page drawn in the app's frame -- the engine renders it,
+  the kit draws its pictures as its own: under glass that blurs it, clipped by a panel that
+  scrolls, moved by an animation, under the app's menus and dialogs with nothing hidden. What the
+  user does over it is given to it: presses (left, middle, right), moves, the wheel and a finger's
+  drags as its scroll, the keys and the typing once it has the keyboard (a press in it, or Tab to
+  it). Where the engine cannot, the page shows as without it.
+  - **Linux and BSD**: WebKitGTK in a window off the screen (GTK's off-screen window), its pixels
+    taken each time it is drawn into, input given as GTK's own events -- an X server is all it
+    needs, not the X11 driver's window (`RETRO_SNAPSHOT` and the GTK 4 or SDL drivers too). WPE
+    WebKit, the way with no copy, is not in Ubuntu since 24.04: WebKitGTK is the way here.
+  - **Android 8 and later**: the page laid under the app's picture as `under = true` lays it --
+    it runs, loads and takes the presses as before --, its part of the window copied each time it
+    draws (`PixelCopy`), the copy drawn over its place; until the first comes, the page itself
+    shows through. The report says the copies ("web in the frame: copy 30, 1080x1560").
+  - **macOS, iOS and Windows**: the system's view as before (WKWebView and WebView2 drawn into the
+    frame come with a Mac and a PC to run them on).
+- **Android: a page whose engine went no longer stops the app.** WebView's renderer crashed (or
+  let go for memory) and Android stopped the app with it, since nothing said it was handled. The
+  page goes, the app stays, and the page is made afresh: shown, allowed and framed again --
+  three times a minute at most: an engine that crashes as it starts is let be (`WebNativeState.gone`).
+- **Android: an app no longer stops when accessibility goes off.** The tree for screen readers was
+  told of a change just as the last reader let go -- uiautomator's dump, a screen reader switched
+  off --, and Android threw ("Accessibility off"): the app stopped. It is told only while
+  accessibility is on, and a throw is let pass.
+- **`WebEngineProcs` draws in the frame too**: `frames`, `frame`, `picture` and `input` -- an
+  engine of a package's (CEF, WPE) gives its pages' pictures and takes their input the same way.
+  `webNativeFrames`, `webNativeFrame`, `webNativePicture`, `webNativeInput` and `WebInput` are
+  the system's.
+
+**The examples at rest**
+
+- **Every example counted at rest** (`tools/restallocs.sh`, 120 frames with nothing changed):
+  Android APIs, Retro Mail, Native APIs, Retro Podcast and Grow allocated each frame and allocate
+  nothing now; the list CI holds grows from eight to fifteen. Found on the way, in the kit:
+  - `pixelIcon` made the icon at each call (two for a big one): kept once made, given as kept
+    (`lent`) -- an app's bar of big icons made 10 allocations a frame.
+  - `Settings.getInt` and `getBool` made the default's text and copied the value: read in place.
+  - `deviceName`, `osVersion` and `userName` read the system at each call (a file each, on Linux),
+    `batteryLevel` too: kept, the battery for 5 seconds.
+  - `card` copied its title into its stack each frame: the room of each depth's title kept.
+  - In the examples: a closure written in the app's block made its room every frame, though its
+    page was not shown (Android APIs' drag source: a proc of its own now); texts made each frame
+    to compare with the last (Podcast's widget); a query of the store each frame (Mail's contacts,
+    with none it read them every frame; its status bar's counts); a plan worked out again each
+    frame from numbers that had not changed (Grow's).
+  - Not yet: Music, Navigator, Site, Speed, Star Catch, Task Manager, Retro Atelier, Retro Board,
+    Retro DNS, Retro Files, the gallery, the guidelines' two apps and the three released apps
+    (Dial, Ramsa TV, Now Playing, as they are released) still allocate at rest (3 to 860 a frame)
+    -- for 0.99.20.
+- `tools/restallocs.sh` takes an app in a folder of its own (`ramsatv`) and runs each in its own
+  home (Retro Magazine wrote its PDF where the script ran).
+
+**CI**
 
 - **The nightly workflow runs again**: a step's name of 0.99.18's had ": " in it unquoted, and
   GitHub ran none of the file's jobs (a run of no jobs, failed). CI reads every workflow as YAML
-  first now.
+  first now; `test_v09919` finds such a name.
+- **The web job's WebGPU checks**: on GitHub's runner, SwiftShader in Playwright's Chromium 153 now
+  and then loses its device as a page starts -- the kit's start-up test drawn wrong, "a valid
+  external Instance reference no longer exists" --, where the same Chromium here never does: the
+  page is loaded again, twice at most, and fails if it keeps failing.
+- **Windows in the systems workflow, in two jobs**: its tests took an hour, each Direct3D 12 test
+  three minutes to build, and the job was cancelled at its two hours before its live check, its
+  screen readers and its apps had run (since 0.99.17). The tests are one job; Direct3D, the live
+  check and the apps another, beside it.
+- **Android's checks in the emulator end**: the device check's app stopped as above, and from
+  0.99.17 the step hung until the job's 90 minutes ran out, on Android 11, 15 and 16 -- the stream
+  check, the Java check and every app never ran. Each check has 20 minutes at most now
+  (`tests/android/emulator.sh`), and fails when it runs past them. Found on the way, in the
+  scripts that drive it:
+  - A command for `run-as`'s shell was quoted once: adb joins its words, the single quotes were
+    the script's own, and the device ran `sh -c rm` and `sh -c mkdir` -- nothing removed, no
+    folder made. The stream check's film was never put in its data folder ("A1: ac3.mkv is in
+    its data folder" failed), and the device check's run on Vulkan read the first run's results
+    as its own. Quoted twice now.
+  - The Java check's notification never showed on Android 13 and later: its alarm came, but
+    POST_NOTIFICATIONS was not granted and no one was there to answer. Its permissions are
+    granted as it is installed (`adb install -g`).
+  - The 3D check on Android 11's emulator failed each comparison: its frames were drawn by
+    Vulkan, and the 3D view draws on the GPU through OpenGL -- so it drew on the CPU. The check
+    asks for OpenGL's frames (`setGpuApis([gaGl])`).
+  - Not yet: the device check's "A2" -- a scrolled page's pixels moved on the GPU, and drawn the
+    same as whole -- fails in the emulator (Vulkan on SwiftShader there, llvmpipe here), as it did
+    in 0.99.16, the last run that reached it; the real devices' workflow has no Firebase key set and
+    runs none. For 0.99.20.
+- **The Performance workflow on Windows** has run past its 90 minutes since 0.99.7 with nothing in
+  its log (the benchmark says its table at the end; it took 35 minutes in 0.99.6); under Wine the
+  same benchmark's scenes end in seconds. `tools/bench.py` says each scene that gave no
+  result as it happens now, for the next run to show which -- the fix is for 0.99.20.
+- **CI's test job has four hours**: the same tests took 85 minutes on one runner and 130 on
+  another; with the steps after them, the three hours it had were close.
 
 ## 0.99.18
 

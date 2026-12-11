@@ -1438,6 +1438,15 @@ type
     autoplay*: proc (key: string; on: bool) {.nimcall.}
     focus*: proc (key: string) {.nimcall.}
     shutdown*: proc () {.nimcall.}
+    frames*: proc (): bool {.nimcall.}
+      ## (0.99.19) whether it can draw pages in the app's frame now (nil: it cannot): then
+      ## `frame`, `picture` and `input` are needed too
+    frame*: proc (key: string; w, h: int; url: string; zoom: float) {.nimcall.}
+      ## the page off the screen, `w` x `h` pixels, at `zoom`
+    picture*: proc (key: string; into: var Bitmap): bool {.nimcall.}
+      ## its newest picture into `into` (made at its size), `changed`: true when it is newer
+    input*: proc (key: string; e: WebInput) {.nimcall.}
+      ## what the user did to it, in its pixels
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
     asked: string        ## the address the app gave last
@@ -1475,6 +1484,18 @@ type
     shownAt: int         ## when the view was shown (ms; a picture taken just after
                          ## may come before the engine drew it)
     wasCovered: bool     ## it was under a menu or dialog the frame before
+    framed: bool         ## (0.99.19) drawn in the app's frame: the engine's pictures (`inFrame`)
+    frame: Bitmap        ## ... its newest
+    frameAt: int         ## ... when it came (ms)
+    framePt: Point       ## ... where the pointer was told it is last (the page's pixels)
+    frameIn: bool        ## ... over the page then
+    frameFocus: bool     ## ... the page has the keyboard (told so)
+    frameVer: int        ## ... (Android) the number of the copy taken last
+    frameOff: Point      ## ... where it starts in the page (a part off the window: not copied)
+    frameSent: bool      ## ... (Android) the page's copies asked for
+    goneTimes: int       ## (0.99.19) its engine went: how many times in a row, a minute apart
+    goneAt: int          ## ... the last
+    frameAsk: JavaAsked
     kept: int            ## (requests the block list refused, for the event)
     fullscreen: bool     ## the page has an element in full screen
     file: tuple[path, text: string; stamp: Time]
@@ -1509,7 +1530,8 @@ registerWebEngine("system", WebEngineProcs(
   available: webNativeAvailable, show: webNativeShow, hide: webNativeHide, close: webNativeClose,
   suspend: webNativeSuspend, nav: webNativeNav, run: webNativeRun, allow: webNativeAllow,
   take: webNativeTake, snap: webNativeSnap, permit: webNativePermit, mute: webNativeMute,
-  autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown))
+  autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown,
+  frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput))
 
 template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
 
@@ -1570,6 +1592,7 @@ proc relayTake(key: string): WebNativeState =
       of 'b': result.blocked.add n[1 .. ^1]
       of 'k': result.kept += (try: parseInt(n[1 .. ^1]) except ValueError: 0)
       of 'f': result.fullscreen = n == "f1"
+      of 'g': result.gone = true
       of 'p':
         for p in WebPermission:
           if ($p)[2 .. ^1].toLowerAscii == n[1 .. ^1]: result.asked.add p
@@ -1665,9 +1688,24 @@ proc engTake(w: WebState; key: string): WebNativeState =
   of wmNative: w.engOf.take(key)
   of wmKit: WebNativeState(progress: 100)
 
+proc framesPoll(): bool {.nimcall.} =
+  ## (0.99.19, while the app waits for input: a framed page's new picture taken -- a frame for it)
+  for k, w in webs:
+    if w.framed and w.shown and w.mode == wmNative and w.engOf.picture != nil and
+       w.engOf.picture(k, w.frame):
+      w.frameAt = ui.now
+      result = true
+
 proc webFrameHook() {.nimcall.} =
   ## Views not drawn in the frame before go away (the system's view is
   ## not part of the kit's drawing: it would stay over the window).
+  var framedNow = false
+  for k, w in webs:
+    if w.framed and w.shown and w.drawn >= ui.frameNo - 1: framedNow = true
+  if not framedNow:
+    # (0.99.19: no page in the frame now -- the wait for input asks for none of their pictures)
+    let i = idlePollers.find(framesPoll)
+    if i >= 0: idlePollers.delete(i)
   for k, w in webs:
     if w.shown and w.drawn < ui.frameNo - 1:
       w.engHide(k)
@@ -2295,6 +2333,127 @@ proc webPlaceholder(r: Rect; w: WebState) =
   let line = ellipsize(t, r.w - dp(16))
   text(r.x + (r.w - textWidth(line)) div 2, r.y + (r.h - FontH) div 2, line, th.gray)
 
+var relayFramesKnown = 0   # (Android: whether its pages can be drawn in the frame -- 1 yes, -1 no)
+
+proc relayFrames(): bool =
+  ## (0.99.19, Android) A page can be laid under the app's picture and its pixels copied from the
+  ## window (Android 8 and later). (Asked of the platform's side once; a test's fake answers.)
+  if relayFramesKnown == 0:
+    relayFramesKnown = if systemCall("web.frames", "") == "1": 1 else: -1
+  relayFramesKnown == 1
+
+proc relayPicture(w: WebState; key: string; vis: Rect) =
+  ## (0.99.19, Android) The page laid under the app's picture, as with `under`, its copy drawn
+  ## over its place -- until the first comes, the page itself shows through. Java is asked while
+  ## the page changes, else when it says a copy came, or once a second.
+  block:
+    if ui.now - w.frameAt < 1000 or askJava(w.frameAsk, 1000):
+      let b = systemCall("web.picture", key & "\t" & $w.frameVer)
+      if b.len >= 20 and b != "\0":
+        template int32At(i: int): int = int(cast[ptr int32](unsafeAddr b[i])[])
+        let fw = int32At(0)
+        let fh = int32At(4)
+        if fw > 0 and fh > 0 and b.len >= 20 + fw * fh * 4:
+          if w.frame == nil or w.frame.w != fw or w.frame.h != fh:
+            w.frame = newBitmap(fw, fh)
+            w.frame.opaque = true
+          copyMem(addr w.frame.px[0], unsafeAddr b[20], fw * fh * 4)
+          changed(w.frame)
+          w.frameVer = int32At(8)
+          w.frameOff = point(int32At(12), int32At(16))
+          w.frameAt = ui.now
+          # (the report says it: where a framed page looks wrong, whether its copies come)
+          setReportFact("web in the frame", "copy " & $w.frameVer & ", " & $fw & "x" & $fh)
+    if ui.now - w.frameAt < 1000: wakeIn(33)      # (it changes: looked at again soon)
+  if w.frame != nil:
+    let s = max(1, pxScale)
+    pushClip(vis)
+    drawBitmap(rect(vis.x + w.frameOff.x div s, vis.y + w.frameOff.y div s, (w.frame.w + s - 1) div s,
+                    (w.frame.h + s - 1) div s), w.frame)
+    popClip()
+
+proc framedView(w: WebState; key: string; page, vis: Rect) =
+  ## (0.99.19) The page drawn in the app's frame: the engine renders it off the screen, its pictures
+  ## drawn here as the kit's own -- under glass, clipped by a panel, under the app's menus --, and
+  ## what the user does over it is given to it (presses, the wheel, keys and typing once it has
+  ## the keyboard).
+  let e = w.engOf
+  let s = max(1, pxScale)
+  let pw = max(1, page.w * s)
+  let ph = max(1, page.h * s)
+  let zoom = if w.zoom > 0: w.zoom else: 1.0
+  if not w.shown or pw != w.rect.w or ph != w.rect.h or w.sent != w.asked or zoom != w.zoomSent:
+    if not w.shown: w.shownAt = ui.now
+    e.frame(key, pw, ph, w.asked, zoom * ui.k * float(s))
+    w.shown = true
+    w.rect = rect(0, 0, pw, ph)
+    w.sent = w.asked
+    w.zoomSent = zoom
+  if framesPoll notin idlePollers: idlePollers.add framesPoll
+  if e.picture(key, w.frame): w.frameAt = ui.now
+  if w.frame != nil:
+    pushClip(page)
+    if w.frame.w < pw or w.frame.h < ph: fill(page, th.field)   # (a picture of the size before)
+    drawBitmap(rect(page.x, page.y, (w.frame.w + s - 1) div s, (w.frame.h + s - 1) div s), w.frame)
+    popClip()
+  else: webPlaceholder(page, w)
+  # (what the user does over it: the page's pixels)
+  let id = idOf("web:" & key)
+  let hit = interact(id, vis)
+  let at = point((ui.mx - page.x) * s, (ui.my - page.y) * s)
+  let mods = ui.mods
+  template give(k: WebInputKind; b = 0) =
+    e.input(key, WebInput(kind: k, x: at.x, y: at.y, button: b, mods: mods))
+  let held = ui.active == id
+  if hit.hover or held:
+    if not w.frameIn or at != w.framePt:
+      e.input(key, WebInput(kind: wiMove, x: at.x, y: at.y, button: (if held and ui.mouseDown: 1 else: 0),
+                            mods: mods))
+      w.framePt = at
+      w.frameIn = true
+  elif w.frameIn:
+    give(wiLeave)
+    w.frameIn = false
+  if held and ui.pressed:
+    if not w.frameFocus:
+      give(wiFocus)
+      w.frameFocus = true
+    give(wiDown, 1)
+  if hit.clicked or (held and ui.released): give(wiUp, 1)
+  if hit.hover and ui.rpressed and not ui.menuKey:
+    give(wiDown, 3)
+    give(wiUp, 3)
+  if hit.hover and ui.mpressed:
+    give(wiDown, 2)
+    give(wiUp, 2)
+  if hit.hover and not ui.wheelUsed and (ui.wheel != 0 or ui.wheelX != 0):
+    # (a notch up is the page's content down: GDK's and the browsers' sign)
+    var dx = float(ui.wheelX)
+    var dy = -float(ui.wheel)
+    if ShiftPressed in mods and ui.wheelX == 0:
+      dx = -float(ui.wheel)
+      dy = 0
+    e.input(key, WebInput(kind: wiWheel, x: at.x, y: at.y, dx: dx, dy: dy, mods: mods))
+    ui.wheelUsed = true
+  if (hit.hover or held) and not ui.panUsed and (ui.panX != 0 or ui.panY != 0):
+    # (a finger's drag scrolls the page as the wheel would: its pixels, a notch some 50 of them)
+    e.input(key, WebInput(kind: wiWheel, x: at.x, y: at.y, dx: -float(ui.panX * s) / 50,
+                          dy: -float(ui.panY * s) / 50, mods: mods))
+    ui.panUsed = true
+  if hit.focused:
+    ui.takesText = true
+    if not w.frameFocus:
+      give(wiFocus)
+      w.frameFocus = true
+    if ui.key != KeyNone and not ui.keyUsed:
+      e.input(key, WebInput(kind: wiKey, key: ui.key, mods: mods))
+      ui.keyUsed = true
+    if ui.typed.len > 0:
+      e.input(key, WebInput(kind: wiText, text: ui.typed, mods: mods))
+  elif w.frameFocus:
+    give(wiBlur)
+    w.frameFocus = false
+
 proc webFallback(r: Rect; url: string; ev: var WebEvent) =
   ## A page on the web where the kit has no browser engine: the address and
   ## a button that opens it in the browser.
@@ -2329,7 +2488,7 @@ proc webFallback(r: Rect; url: string; ev: var WebEvent) =
     discard popFrame()
 
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false; engineName = ""): WebEvent {.discardable.} =
+              under = false; engineName = ""; inFrame = false): WebEvent {.discardable.} =
   ## A web page in the window, `height` pixels high (-1: the room left).
   ## `url` is "https://...", a "file://" address or a path, or "html:" and
   ## the HTML itself; giving another address shows that page. `engine`
@@ -2369,6 +2528,13 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   ## `engineName` (0.99.18): an engine registered by that name (`registerWebEngine`) shows it --
   ## a package's CEF or WPE WebKit --, where it can (`WebEngineProcs.available`); "" or "system":
   ## as `engine` says.
+  ##
+  ## `inFrame` (0.99.19): the page drawn in the app's frame, where the engine can
+  ## (`WebEngineProcs.frames`: WebKitGTK on Linux, in a window off the screen; Android 8 and later,
+  ## the page laid under the app's picture and copied as it draws): its pictures drawn as the kit's
+  ## own -- under glass, in a panel that scrolls, moved by an animation, under the app's menus with
+  ## nothing hidden --, the presses, the wheel and the keys over it given to it. Where it cannot,
+  ## the system's view as without it.
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   let w = webOf(key)
   # who shows it
@@ -2381,10 +2547,19 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
         break
   let mode = if eng > 0: wmNative
              elif useSystemWebView and engine != weKit: wmRelay
-             elif engine == weSystem and webNativeAvailable(): wmNative
+             elif engine == weSystem and (webNativeAvailable() or (inFrame and webNativeFrames())): wmNative
              else: wmKit
-  if mode != w.mode or (mode == wmNative and eng != w.eng):
+  let framed = inFrame and ((mode == wmNative and webEngines[eng].e.frames != nil and
+                             webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
+  if mode != w.mode or (mode == wmNative and eng != w.eng) or framed != w.framed:
     if w.shown: w.engHide(key)                 # (by the engine that showed it)
+    if w.frameSent and not framed and w.mode == wmRelay: discard systemCall("web.frame", key & "\t0")
+    w.framed = framed
+    w.frame = nil
+    w.frameIn = false
+    w.frameFocus = false
+    w.frameSent = false
+    w.frameVer = 0
     w.eng = eng
     w.shown = false
     w.mode = mode
@@ -2405,7 +2580,7 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
     w.snapshot = nil
     w.progress = if w.mode != wmKit: 0 else: 100
   w.drawn = ui.frameNo
-  let underNow = under and w.mode == wmRelay
+  let underNow = (under or w.framed) and w.mode == wmRelay   # (0.99.19: a framed page lies under too)
   if underNow != w.under or not w.underSent:
     if w.mode == wmRelay and (underNow or w.underSent):
       discard systemCall("web.under", key & "\t" & (if underNow: "1" else: "0"))
@@ -2421,12 +2596,15 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
     # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
     # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
     let inPic = viewsInPicture() and w.mode == wmRelay
-    if w.under: underView("web:" & key, vis)
+    if w.framed and w.mode == wmNative: w.framedView(key, page, vis)
+    elif w.under:
+      underView("web:" & key, vis)
+      if w.framed: w.relayPicture(key, vis)
     else:
       webPlaceholder(page, w)
       if inPic: overView("web:" & key, vis)
       else: viewNode("web:" & key, vis)
-    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and (ui.inertDepth > 0 or (not inPic and
+    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
                   ((ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
                   (ui.popup != 0 and meets(ui.popupRect, vis)) or
                   meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))))   # (a drop-down)
@@ -2451,12 +2629,18 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
       let zoom = if w.zoom > 0: w.zoom else: 1.0
       # (the address the app asked: a page the engine went on to is not loaded
       #  again when the view only moves)
-      if not w.shown or dr != w.rect or w.sent != w.asked or zoom != w.zoomSent:
+      # (a page framed off the screen -- WebKitGTK's -- is shown by `framedView`; Android's framed
+      # page lies under the app's picture, shown here as any)
+      if not (w.framed and w.mode == wmNative) and
+         (not w.shown or dr != w.rect or w.sent != w.asked or zoom != w.zoomSent):
         if not w.shown: w.shownAt = ui.now
         w.engShow(key, dr, w.asked)
         w.shown = true
         w.rect = dr
         w.sent = w.asked
+      if w.framed and w.mode == wmRelay and not w.frameSent:
+        # (0.99.19: its copies, once Java has the page)
+        w.frameSent = systemCall("web.frame", key & "\t1") == "1"
       if not w.hostsSent and (w.hosts.len > 0 or w.mode == wmNative): w.engAllow(key)
       if w.pending.len > 0:
         for js in w.pending: w.engRun(key, js)
@@ -2466,7 +2650,7 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
       #  that give it later)
       # (when it did something since the last; else every 10 seconds, for what
       #  moves by itself)
-      if w.mode == wmNative and w.progress >= 100 and ui.now - w.shownAt >= 300 and
+      if w.mode == wmNative and not w.framed and w.progress >= 100 and ui.now - w.shownAt >= 300 and
          ((ui.now - w.snapAt > 2000 and w.changedAt > w.snapAt) or ui.now - w.snapAt > 10000):
         w.engSnap(key)
       # what the page does by itself (links followed, its title, loading,
@@ -2493,6 +2677,19 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
         if st.backOut: w.backOut = true
         w.kept += st.kept
         w.fullscreen = st.fullscreen
+        if st.gone:
+          # (its engine went, the app stayed: the page made afresh -- shown, allowed, framed again;
+          # not a fourth time within a minute: an engine that crashes as it starts -- the
+          # emulator's, every 35 seconds -- is let be)
+          w.goneTimes = if ui.now - w.goneAt < 60_000: w.goneTimes + 1 else: 1
+          w.goneAt = ui.now
+          if w.goneTimes <= 3:
+            w.shown = false
+            w.hostsSent = false
+            w.permitSent = false
+            w.frameSent = false
+            w.zoomSent = 0
+            ui.redraw = true
         for n in st.notes: w.takeNote(key, n)
         for b in st.blocked:
           let l = b.toLowerAscii

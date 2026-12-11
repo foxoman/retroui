@@ -65,6 +65,11 @@ proc allMsgsOf(rowsSel: seq[Msg]): seq[Msg] = rowsSel
 
 # ---- the Outlook bar ---------------------------------------------------------------------
 
+var barKeys: seq[string]
+var barKeysMade = false
+var barIcons: array[5, Icon]               # (made once: one made each frame allocated at rest)
+var unreadText: tuple[n: int; text: string]
+
 proc outlookBar() =
   let r = place(available(), remainingH(), fill = true)
   fill(r, ui.theme.shadow)
@@ -75,11 +80,11 @@ proc outlookBar() =
       for f in fs:
         if f.role == "inbox": n += f.unread
     n
-  for (v, px, name) in [(vMail, pxMail, "Mail"), (vCalendar, pxCalendar, "Calendar"),
-                        (vPeople, pxUser, "People"), (vTodo, pxCheck, "To Do"),
-                        (vNotes, pxNote, "Notes")]:
+  for i, (v, px, name) in [(vMail, pxMail, "Mail"), (vCalendar, pxCalendar, "Calendar"),
+                           (vPeople, pxUser, "People"), (vTodo, pxCheck, "To Do"),
+                           (vNotes, pxNote, "Notes")]:
     let cell = rect(r.x + dp(4), y, r.w - dp(8), dp(62))
-    let hit = interact(idOf("obar" & name), cell, focusable = false)
+    let hit = interact(idOfLabel("obar", name), cell, focusable = false)
     let on = view == v or (v == vMail and view == vStart)
     if hit.clicked:
       view = v
@@ -91,12 +96,13 @@ proc outlookBar() =
       sunken(cell)
     elif hit.hover:
       raised(cell, 1)
-    let ic = pixelIcon(px, big = true)
-    image(cell.x + (cell.w - ic.w) div 2, cell.y + dp(6), ic)
+    if barIcons[i].w == 0: barIcons[i] = pixelIcon(px, big = true)
+    image(cell.x + (cell.w - barIcons[i].w) div 2, cell.y + dp(6), barIcons[i])
     text(cell.x + (cell.w - textWidth(name)) div 2, cell.y + dp(42), name,
          if on: ui.theme.text else: rgb(255, 255, 255))
     if v == vMail and unread > 0:
-      let s = $unread
+      if unreadText.n != unread or unreadText.text.len == 0: unreadText = (unread, $unread)
+      template s: string = unreadText.text
       let bw = textWidth(s, style(bold = true, size = 0.8)) + dp(8)
       roundRect(rect(cell.x + cell.w - bw - dp(4), cell.y + dp(4), bw, dp(16)), float(dp(7)),
                 rgb(200, 0, 0))
@@ -271,12 +277,16 @@ proc folderTree() =
     elif treeSel.startsWith("search:"):
       openSearchFolder(try: parseInt(treeSel[7 .. ^1]) except ValueError: -1)
 
+var contactsVer = -1
+
 proc contactsPane() =
   let r = place(available(), lineHeight() + dp(8), fill = true)
   fill(r, ui.theme.face)
   raised(r, 1)
   text(r.x + dp(6), r.y + dp(4), "Contacts", ui.theme.text, style(bold = true))
-  if contactNames.len == 0 or listVer mod 7 == 0:
+  if contactsVer != listVer:
+    # (read again when the mail's data changed: with none, it was read each frame)
+    contactsVer = listVer
     contactNames.setLen(0)
     contactMails.setLen(0)
     for c in store0.contacts(limit = 200):
@@ -339,8 +349,12 @@ proc mailToolbar() =
   let has = selRow >= 0 and selectedMsgs().len > 0
   let ms = if has: selectedMsgs() else: @[]
   let y0 = ui.barY
+  if not barKeysMade:
+    # (the bar's buttons from the setting once, again when it changes -- customizeDialog)
+    barKeys = toolKeys(pref("toolbar", ""), mailToolDefaults, mailTools)
+    barKeysMade = true
   toolbar:
-    for k in toolKeys(pref("toolbar", ""), mailToolDefaults, mailTools):
+    for k in barKeys:
       case k
       of "-": toolSeparator()
       of "compose":
@@ -415,10 +429,12 @@ proc mailToolbar() =
 
 proc customizeDialog() =
   ## View, Customize Toolbar.
+  if not customizing: return
   var keys = toolKeys(pref("toolbar", ""), mailToolDefaults, mailTools)
   var look = toolbarLookPref()
   if customizeToolbar(customizing, keys, mailTools, mailToolDefaults, look):
     prefs.put("toolbar", toolKeysText(keys))
+    barKeysMade = false
     prefs.put("toolbarLook", case look
                              of blTextBeside: "beside"
                              of blIconOnly: "icons"

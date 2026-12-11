@@ -19,6 +19,7 @@ const tips = [
     "Tools, Options, Signatures."]
 
 var tipAt = 0
+var todoKept: tuple[ver: int; text: string]
 var dayPick: Date
 
 proc startLink(px, title, detail: string; strong = false): bool =
@@ -99,7 +100,10 @@ proc startPage() =
         space()
         label "Contacts", bold = true
         if startLink(pxUser, "Open the Address Book...", "Ctrl+Shift+B"): view = vPeople
-        if startLink(pxCheck, "To Do", $store0.tasks().countIt(not it.done) & " things to do"):
+        if todoKept.ver != dataVer or todoKept.text.len == 0:
+          # (the tasks counted again when the data changed, not each frame)
+          todoKept = (dataVer, $store0.tasks().countIt(not it.done) & " things to do")
+        if startLink(pxCheck, "To Do", todoKept.text):
           view = vTodo
         if not first:
           space()

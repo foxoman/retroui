@@ -211,6 +211,25 @@ jobs:
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+
+  # (0.99.19) Windows' GPU, live check and apps beside its tests: in one job they ran past its two
+  # hours (the tests an hour, each Direct3D 12 test 3 minutes to build) and were cancelled
+  windows-gpu:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Drawn by Direct3D 12 and 11 (WARP), under their debug layers
         if: always()
         shell: bash

@@ -21,7 +21,9 @@
 
 import std/[os, strutils, times, exitprocs]
 import retroui
-import retroui/[htmlview, imaging, charts, media]
+import retroui/[htmlview, imaging, charts, media, webnative, frameprof]
+import retroui/uirelays/input except sleep
+import retroui/uirelays/services
 
 const WebPage = """<!doctype html><html><head><meta charset="utf-8">
 <title>Live check</title></head><body style="font-family:sans-serif">
@@ -34,7 +36,12 @@ window.addEventListener("retro", function (e) {
 retro.post("ready");
 </script></body></html>"""
 
-type Page = enum pgControls, pgGrid, pgChart, pgHtml, pgMenu, pgDialog, pgWeb, pgVideo, pgDone
+const FramePage = """<!doctype html><html><body style="margin:0;font-family:sans-serif;background:#fffbe6">
+<button id="b" style="width:100%;height:200px;font-size:24px">Press me</button>
+<script>document.getElementById("b").onclick=function(){retro.post("clicked")};retro.post("ready");</script>
+</body></html>"""
+
+type Page = enum pgControls, pgGrid, pgChart, pgHtml, pgMenu, pgDialog, pgWeb, pgFrame, pgVideo, pgDone
 
 var
   outDir = getEnv("RETRO_LIVE_OUT")
@@ -59,9 +66,11 @@ var
   dlgOpen = false
   # the web page's
   webAsk = -1
-  webReady, webRunOk, webRound, webNative = false
+  webReady, webRunOk, webRound, webIsNative = false
   webSent = false
   webNote = ""
+  # the page in the app's frame (0.99.19)
+  frameReady, frameClicked, frameFed = false
   # the video's
   videoFile = getEnv("RETRO_LIVE_VIDEO", "tests/data/media/live.mp4")
   videoMaxPos = 0
@@ -114,6 +123,7 @@ createDir(outDir)
 for o in getEnv("RETRO_LIVE_ONLY").split(','):
   if o.strip.len > 0: only.add o.strip.toLowerAscii
 writeFile(outDir / "page.html", WebPage)
+writeFile(outDir / "frame.html", FramePage)
 webAppFolder(outDir)
 if not wanted(page): next()
 pageStart = epochTime()
@@ -126,8 +136,10 @@ app "Live check", 800, 600:
   inc pageFrames
   # (nobody points at the window: where the system's own mouse pointer is --
   #  over a bar of the chart, on a Windows runner -- lights nothing up)
-  ui.mx = -10000
-  ui.my = -10000
+  # (the page in the frame is pressed by the check itself: there the pointer is its)
+  if page != pgFrame:
+    ui.mx = -10000
+    ui.my = -10000
   # (gray text on every system, as the reference pictures: not the
   #  system's sharp text where it is the default)
   if ui.frameNo <= 1:
@@ -211,7 +223,7 @@ app "Live check", 800, 600:
   of pgWeb:
     # (the page at the app's own address: its folder served by the engine)
     let ev = webView(webAppUrl("page.html"), key = "live", engine = weSystem, height = 300)
-    webNative = ev.native
+    webIsNative = ev.native
     for m in ev.messages:
       if m == "ready": webReady = true
       elif m == "pong:hello": webRound = true
@@ -226,7 +238,7 @@ app "Live check", 800, 600:
     label "Engine: " & (if ev.native: "the system's" else: "the kit's") &
           "  Title: " & ev.title
     let done = webReady and webRunOk and webRound
-    if not webNative and pageFrames >= 5:
+    if not webIsNative and pageFrames >= 5:
       let kind = if getEnv("RETRO_LIVE_WEB") == "need": "FAIL" else: "SKIP"
       note(kind, "web", "no browser engine of the system's")
       next()
@@ -237,6 +249,40 @@ app "Live check", 800, 600:
       save("web")
       webClose("live")
       next()
+  of pgFrame:
+    # (0.99.19: the page drawn in the app's frame -- the engine's pictures, a press given to it;
+    # on Android its copies from under the app's picture -- a press there is a real touch, Java's)
+    if not (webNativeFrames() or (defined(android) and systemCall("web.frames", "") == "1")):
+      note(if getEnv("RETRO_LIVE_WEB") == "need" and defined(linux): "FAIL" else: "SKIP", "web in the frame",
+           "no engine that draws in the frame here")
+      next()
+    else:
+      let ev = webView(webAppUrl("frame.html"), key = "frame", engine = weSystem, height = 300,
+                       inFrame = true)
+      let r = ui.lastRect
+      for m in ev.messages:
+        if m == "ready": frameReady = true
+        elif m == "clicked": frameClicked = true
+      var copied = false
+      for (name, fact) in frameReportFacts:
+        if name == "web in the frame": copied = true
+      if frameReady and not frameFed and shown > 1.5 and not defined(android):
+        # (a press in the middle of its button, through the kit: the kit gives it to the page)
+        let x = r.x + r.w div 2
+        let y = r.y + 60
+        feedEvent(Event(kind: MouseMoveEvent, x: x, y: y))
+        feedEvent(Event(kind: MouseDownEvent, x: x, y: y, button: LeftButton, clicks: 1))
+        feedEvent(Event(kind: MouseUpEvent, x: x, y: y, button: LeftButton))
+        frameFed = true
+      if frameClicked or (defined(android) and frameReady and copied and shown > 3.0) or shown > 20.0:
+        note(if frameReady: "PASS" else: "FAIL", "web in the frame: the page loaded")
+        when defined(android):
+          note(if copied: "PASS" else: "FAIL", "web in the frame: its copies drawn by the kit")
+        else:
+          note(if frameClicked: "PASS" else: "FAIL", "web in the frame: a press given to it")
+        save("frame")
+        webClose("frame")
+        next()
   of pgVideo:
     if not fileExists(videoFile):
       note("SKIP", "video", "no " & videoFile & " here")

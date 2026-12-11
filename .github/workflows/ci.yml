@@ -18,7 +18,9 @@ jobs:
         nim: ["2.4.2", "2.2.6"]
     name: test (Nim ${{ matrix.nim }})
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # (0.99.19: the same tests took 85 minutes on one runner, 130 on another -- with the steps after
+    # them, past three hours)
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -71,7 +73,7 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: Five examples at rest allocate nothing (0.99.16) -- 120 frames each, counted by Nim's allocator
+      - name: Fifteen examples at rest allocate nothing (0.99.16, 0.99.19) -- 120 frames each, counted by Nim's allocator
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim

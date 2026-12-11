@@ -433,6 +433,15 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | room a worker thread keeps | `onThreadDestruction(freeIt)` once a thread -- a proc of its own, not a closure written in the hot proc |
 | a page's words warmed that come late | `if framesShown() >= 3 and not warmed: warmText(...)` |
 
+What 0.99.19 adds:
+
+| | |
+|---|---|
+| a web page under your glass, in your panels, moved by your animations | `webView(url, inFrame = true)` (Linux with WebKitGTK, Android 8 and later) |
+| an engine of your own that draws in the frame | `WebEngineProcs(frames: ..., frame: ..., picture: ..., input: ...)` |
+| a value you keep and give each frame | return it `lent` (`pixelIcon` does); draw each branch, not `label(if a: x else: y)` |
+| where your example allocates at rest | `tools/restallocs.sh NAME` (a folder app by its name), then BUILDING.md's traced `malloc` |
+
 ## 4. Change the kit
 
 When the control itself should be different for every app -- a new option,

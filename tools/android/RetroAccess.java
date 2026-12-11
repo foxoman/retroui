@@ -144,6 +144,11 @@ public class RetroAccess {
   static void send(int type, int vid) {
     if (host == null) return;
     ViewParent p = host.getParent();
+    // (0.99.19) accessibility off by now -- a reader of the window (uiautomator) done with it:
+    // Android throws, and the app stopped with it
+    AccessibilityManager am =
+        (AccessibilityManager) host.getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+    if (p == null || am == null || !am.isEnabled()) return;
     AccessibilityEvent e = AccessibilityEvent.obtain(type);
     e.setPackageName(host.getContext().getPackageName());
     if (vid == View.NO_ID) e.setSource(host);
@@ -159,7 +164,7 @@ public class RetroAccess {
           e.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
       }
     }
-    if (p != null) p.requestSendAccessibilityEvent(host, e);
+    try { p.requestSendAccessibilityEvent(host, e); } catch (IllegalStateException x) { }   // (off meanwhile)
   }
 
   static String className(int role) {

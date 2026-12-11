@@ -3,6 +3,19 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.19
+
+- A web page in your app's frame: `webView(url, inFrame = true)` -- under your glass, in a panel
+  that scrolls, moved by your animations, menus over it with nothing hidden; the page takes the
+  presses, the wheel and the typing (Linux with WebKitGTK, Android 8+; elsewhere as before)
+  (controls.md). On Android a page whose engine crashed no longer stops the app: made afresh.
+- Android: an app no longer stops when accessibility goes off as the kit tells the screen readers
+  of a change (uiautomator's dump, TalkBack switched off) -- nothing to change in your app.
+- At rest, nothing made each frame: no closure written in the app's block, no text made to
+  compare, no store asked again; the kit's kept values (`pixelIcon`, `deviceName`, `osVersion`,
+  `userName`) are given as kept -- not inside an `if` expression with another text
+  (performance.md, nim-rules.md).
+
 ## 0.99.18
 
 - The speed log counts a call into the system once even when the call round it ends a frame

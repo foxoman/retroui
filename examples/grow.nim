@@ -45,6 +45,12 @@ proc compute*(monthly, target: float; years: int; ratePct: float): Plan =
 
 proc money*(v: float): string = formatNumber(v, 0)
 
+var
+  estFor: tuple[monthly, target: float; years, rate: int]
+  estKept: Plan
+  yearsText: tuple[n: int; text: string]
+  cardTexts: tuple[years: int; shown, total, target: float; title, money, goal: string]
+
 const
   Rates = [0.0, 3.0, 5.0, 8.0]
   RateNames = ["0%", "3%", "5%", "8%"]
@@ -151,16 +157,27 @@ proc planPage() =
       field("&Goal:"): edit goal
       field("&Target:"): numberEdit(target, decimals = 0, w = 0, lo = 1, hi = 1e12)
       field("Each &month:"): numberEdit(monthly, decimals = 0, w = 0, lo = 0, hi = 1e9)
-      field("&Years: " & $years):
+      if yearsText.n != years or yearsText.text.len == 0: yearsText = (years, "&Years: " & $years)
+      field(yearsText.text):
         slider(years, 1, 30, ticks = 6)
       field("Gro&wth a year:"):
         segmented(RateNames, rateSel, w = layoutWidth())
   # (a first look that glides as the numbers change)
-  let est = compute(monthly, target, years, Rates[rateSel])
-  card "In " & $years & (if years == 1: " year" else: " years"):
+  # (worked out again when its numbers change: each frame it made the plan's list of years)
+  if estFor != (monthly, target, years, rateSel) or estKept.years.len == 0:
+    estFor = (monthly, target, years, rateSel)
+    estKept = compute(monthly, target, years, Rates[rateSel])
+  template est: Plan = estKept
+  let shownTotal = animated(est.total, 300)
+  # (the card's texts made when its numbers change, not each frame: 0.99.19, at rest)
+  if cardTexts.years != years or cardTexts.shown != shownTotal or cardTexts.total != est.total or
+     cardTexts.target != target or cardTexts.title.len == 0:
+    cardTexts = (years, shownTotal, est.total, target, "In " & $years & (if years == 1: " year" else: " years"),
+                 money(shownTotal), $int(round(est.total / target * 100)) & "% of the goal")
+  card cardTexts.title:
     row([-1, 0]):
-      styledText(money(animated(est.total, 300)), style(bold = true, size = 1.8))
-      label $int(round(est.total / target * 100)) & "% of the goal", color = ui.theme.gray
+      styledText(cardTexts.money, style(bold = true, size = 1.8))
+      label cardTexts.goal, color = ui.theme.gray
     progress(min(1.0, animated(est.total / target, 300)))
   spring()                                      # (the main action where the thumb is)
   if button("&See my plan", nfLineChart, isDefault = true, w = layoutWidth(), h = dp(48)):

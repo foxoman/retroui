@@ -1,10 +1,21 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.19 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.19
+
+- `webView(url, inFrame = true)`: the page drawn in the app's frame -- frosted glass over it blurs
+  it, a panel that scrolls clips it, an animation moves it, the app's menus open over it with
+  nothing hidden; presses, the wheel, a finger's drags and the typing over it go to the page. Linux
+  (WebKitGTK off the screen) and Android 8+ (the page copied from under the app's picture); on
+  macOS, iOS and Windows it is the system's view as without it. An engine of your own draws in
+  the frame by giving `WebEngineProcs` its `frames`, `frame`, `picture` and `input`.
+- On Android a page whose engine crashed (or was let go for memory) no longer stops the app: the
+  page is made afresh by itself, three times a minute at most (`WebNativeState.gone`, for an engine of your own to say the same).
 
 ## New in 0.99.18
 
@@ -300,7 +311,9 @@ material3("Gold", color(255, 196, 60), metallic = 0.7, glow = 0.4)`,
 `b.pos = vec3(...)`, `b.scale = ...`, `s.add b`; `addLine`, `addLabel`;
 `fitView(s, cam)`. Meshes move each frame (`s.meshes[i].scale.y = h`);
 `view3d(s, cam).picked` is the mesh tapped. Drawn on the GPU where frames
-are, materials or not (examples/grow.nim).
+are drawn by OpenGL, materials or not (examples/grow.nim); Vulkan's frames
+(Android's first), Metal's and Direct3D's leave it to the CPU --
+`setGpuApis([gaGl])` before `app` for it on the GPU.
 
 **More windows**: `window(toolsOpen, "Tools", 240, 360): body` -- a
 window of the system's own, drawn where the frame reaches it; its close

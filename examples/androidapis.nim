@@ -59,6 +59,9 @@ onBackgroundCheck(checkInBackground)
 proc back() =
   kept.page = pHome
 
+proc noteFile(): string = dataDir("") / "note.txt"
+proc noteFiles(): seq[string] = @[noteFile()]
+
 proc header() =
   if navBar($kept.page, back = "Back") == npBack: back()
 
@@ -240,9 +243,10 @@ app "Android APIs", 420, 760, look = "apis":
     let card = place(0, dp(70), fill = true)
     roundRect(card, float(dp(12)), accentColor())
     text(card.x + dp(16), card.y + dp(24), "note.txt -- hold and drag me", color(255, 255, 255))
-    let mine = dataDir("") / "note.txt"
+    let mine = noteFile()
     if not fileExists(mine): writeFile(mine, "A note from Android APIs")
-    if fileDragSource(card, proc (): seq[string] = @[mine]): say "dragged out"
+    # (a proc of its own: a closure written here would make the app block's room every frame)
+    if fileDragSource(card, noteFiles): say "dragged out"
     logView()
   of pStore:
     header()

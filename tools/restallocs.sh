@@ -16,7 +16,7 @@
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
-names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts}"
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail native podcast communicator tasks grow}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0
@@ -27,17 +27,20 @@ for arg in $list; do
   e=${arg%%@*}
   page=""
   case "$arg" in *@*) page=${arg#*@} ;; esac
+  # (0.99.19: an app in a folder of its own, examples/NAME/NAME.nim, named NAME)
+  src="examples/$e.nim"
+  [ -f "$src" ] || src="examples/$e/$e.nim"
   if [ ! -x "$out/$e" ] && ! nim c --hints:off -d:release -d:nimAllocStats --nimcache:"$out/nc_$e" \
-       -o:"$out/$e" "examples/$e.nim" > "$out/$e.build" 2>&1; then
+       -o:"$out/$e" "$src" > "$out/$e.build" 2>&1; then
     echo "FAIL $e: did not build"; tail -5 "$out/$e.build"; failed=1; continue
   fi
   mkdir -p "$out/home_$e"
   open=""
   [ -n "$page" ] && open="click:$page; wait:1; "
   # (RETRO_SYSTEM_DARK: the system's look not asked every 5 seconds -- on Linux a program started
-  # -- while it rests)
-  said=$(HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 RETRO_SCRIPT="wait:2; ${open}frames:120; quit" \
-         timeout 120 "$out/$e" 2>&1)
+  # -- while it rests. 0.99.19: in its home -- what an app writes where it runs goes there)
+  said=$(cd "$out/home_$e" && HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 \
+         RETRO_SCRIPT="wait:2; ${open}frames:120; quit" timeout 120 "$out/$e" 2>&1)
   n=$(echo "$said" | grep "RETRO_SCRIPT: frames:120 made" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
   if [ -z "$n" ]; then
     echo "FAIL $arg: no count (did it start? $(echo "$said" | grep RETRO_SCRIPT | head -3))"; failed=1

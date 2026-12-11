@@ -8,6 +8,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[locks, dynlib, os, tables, exitprocs]
+from std/unicode import runes, toUTF8
 from std/posix import exitnow
 import uirelays/drivers/x11_driver
 
@@ -28,7 +29,7 @@ proc skipWebKitTeardown() {.noconv.} =
 
 type
   GtkCmdKind = enum gcShow, gcHide, gcClose, gcNav, gcRun, gcAllow, gcQuit, gcPermit, gcClear,
-                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus
+                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus, gcFrame, gcInput
   GtkCmd = object
     kind: GtkCmdKind
     key: string
@@ -40,6 +41,7 @@ type
     hosts: seq[string]
     zoom: float
     permit: set[WebPermission]
+    input: WebInput           ## (gcInput)
   GtkView = object
     win, wv, ucm: pointer
     xid: culong
@@ -47,6 +49,8 @@ type
     hosts: seq[string]
     zoom: float
     permit: set[WebPermission]
+    framed: bool              ## (0.99.19) in an off-screen window: its pictures drawn in the app's frame
+    fw, fh: int               ## ... its size
   GCallback = proc () {.cdecl.}
 
 var
@@ -63,6 +67,11 @@ var
   gtkPermits: Table[string, set[WebPermission]]   # (under the lock) what the app allows
   gtkFilter: pointer                         # (GTK's thread only) the block list, compiled
   gtkBlockSent = 0                           # (the app's thread) the block list given GTK
+  gtkFrames: Table[string, tuple[pic: Bitmap; ver: int]]   # (under the lock, 0.99.19) a framed
+                                             # page's newest picture
+  gtkFramesNew: int                          # (under the lock) pictures made, all pages
+  gtkCapture: seq[string]                    # (GTK's thread only) pages drawn into: their pictures next
+  gtkSeen: Table[string, int]                # (the app's thread) the picture of each page taken last
 
   # GTK, GDK, GLib, GObject
   gtk_init_check: proc (argc, argv: pointer): cint {.cdecl, gcsafe.}
@@ -89,6 +98,30 @@ var
   XReparentWindow: proc (dpy: pointer; w, parent: culong; x, y: cint): cint {.cdecl, gcsafe.}
   XSetInputFocus: proc (dpy: pointer; w: culong; revert: cint; time: culong): cint {.cdecl, gcsafe.}
   XFlush: proc (dpy: pointer): cint {.cdecl, gcsafe.}
+  # (0.99.19) a page in an off-screen window, its pictures and the input made for it
+  gtk_offscreen_window_new: proc (): pointer {.cdecl, gcsafe.}
+  gtk_offscreen_window_get_pixbuf: proc (w: pointer): pointer {.cdecl, gcsafe.}
+  gdk_pixbuf_get_pixels: proc (p: pointer): ptr UncheckedArray[uint8] {.cdecl, gcsafe.}
+  gdk_pixbuf_get_rowstride: proc (p: pointer): cint {.cdecl, gcsafe.}
+  gdk_pixbuf_get_n_channels: proc (p: pointer): cint {.cdecl, gcsafe.}
+  gdk_pixbuf_get_width: proc (p: pointer): cint {.cdecl, gcsafe.}
+  gdk_pixbuf_get_height: proc (p: pointer): cint {.cdecl, gcsafe.}
+  gdk_event_new: proc (kind: cint): pointer {.cdecl, gcsafe.}
+  gdk_event_free: proc (e: pointer) {.cdecl, gcsafe.}
+  gdk_event_set_device: proc (e, d: pointer) {.cdecl, gcsafe.}
+  gdk_display_get_default_seat: proc (d: pointer): pointer {.cdecl, gcsafe.}
+  gdk_seat_get_pointer: proc (s: pointer): pointer {.cdecl, gcsafe.}
+  gdk_seat_get_keyboard: proc (s: pointer): pointer {.cdecl, gcsafe.}
+  gdk_unicode_to_keyval: proc (c: uint32): cuint {.cdecl, gcsafe.}
+  gdk_keymap_get_for_display: proc (d: pointer): pointer {.cdecl, gcsafe.}
+  gdk_keymap_get_entries_for_keyval: proc (m: pointer; keyval: cuint; keys: ptr pointer;
+                                           n: ptr cint): cint {.cdecl, gcsafe.}
+  gtk_main_do_event: proc (e: pointer) {.cdecl, gcsafe.}
+  gtk_widget_send_focus_change: proc (w, e: pointer): cint {.cdecl, gcsafe.}
+  g_object_ref: proc (o: pointer): pointer {.cdecl, gcsafe.}
+  g_get_monotonic_time: proc (): int64 {.cdecl, gcsafe.}
+  gdk_x11_display_error_trap_push: proc (d: pointer) {.cdecl, gcsafe.}
+  gdk_x11_display_error_trap_pop_ignored: proc (d: pointer) {.cdecl, gcsafe.}
   # WebKit
   webkit_user_content_manager_new: proc (): pointer {.cdecl, gcsafe.}
   webkit_user_content_manager_register_script_message_handler: proc (m: pointer; name: cstring): cint {.cdecl, gcsafe.}
@@ -231,6 +264,30 @@ proc loadGtk(): bool =
   x11.get(XReparentWindow, "XReparentWindow")
   x11.get(XSetInputFocus, "XSetInputFocus")
   x11.get(XFlush, "XFlush")
+  # (0.99.19: pages drawn in the app's frame -- each of these, or none)
+  gtk.get(gtk_offscreen_window_new, "gtk_offscreen_window_new", false)
+  gtk.get(gtk_offscreen_window_get_pixbuf, "gtk_offscreen_window_get_pixbuf", false)
+  gtk.get(gtk_main_do_event, "gtk_main_do_event", false)
+  gtk.get(gtk_widget_send_focus_change, "gtk_widget_send_focus_change", false)
+  gdk.get(gdk_event_new, "gdk_event_new", false)
+  gdk.get(gdk_event_free, "gdk_event_free", false)
+  gdk.get(gdk_event_set_device, "gdk_event_set_device", false)
+  gdk.get(gdk_display_get_default_seat, "gdk_display_get_default_seat", false)
+  gdk.get(gdk_seat_get_pointer, "gdk_seat_get_pointer", false)
+  gdk.get(gdk_seat_get_keyboard, "gdk_seat_get_keyboard", false)
+  gdk.get(gdk_unicode_to_keyval, "gdk_unicode_to_keyval", false)
+  gdk.get(gdk_keymap_get_for_display, "gdk_keymap_get_for_display", false)
+  gdk.get(gdk_keymap_get_entries_for_keyval, "gdk_keymap_get_entries_for_keyval", false)
+  glib.get(g_get_monotonic_time, "g_get_monotonic_time", false)
+  gdk.get(gdk_x11_display_error_trap_push, "gdk_x11_display_error_trap_push", false)
+  gdk.get(gdk_x11_display_error_trap_pop_ignored, "gdk_x11_display_error_trap_pop_ignored", false)
+  let pixbuf = loadLib("libgdk_pixbuf-2.0.so.0")
+  if pixbuf != nil:
+    pixbuf.get(gdk_pixbuf_get_pixels, "gdk_pixbuf_get_pixels", false)
+    pixbuf.get(gdk_pixbuf_get_rowstride, "gdk_pixbuf_get_rowstride", false)
+    pixbuf.get(gdk_pixbuf_get_n_channels, "gdk_pixbuf_get_n_channels", false)
+    pixbuf.get(gdk_pixbuf_get_width, "gdk_pixbuf_get_width", false)
+    pixbuf.get(gdk_pixbuf_get_height, "gdk_pixbuf_get_height", false)
   wk.get(webkit_web_view_get_snapshot, "webkit_web_view_get_snapshot", false)
   wk.get(webkit_web_view_get_snapshot_finish, "webkit_web_view_get_snapshot_finish", false)
   let cairo = loadLib("libcairo.so.2")
@@ -247,6 +304,7 @@ proc loadGtk(): bool =
   glib.get(g_error_new_literal, "g_error_new_literal")
   glib.get(g_error_free, "g_error_free")
   gobj.get(g_object_unref, "g_object_unref")
+  gobj.get(g_object_ref, "g_object_ref", false)
   gobj.get(g_type_check_instance_is_a, "g_type_check_instance_is_a")
   gio.get(g_memory_input_stream_new_from_data, "g_memory_input_stream_new_from_data")
   glib.get(g_bytes_new, "g_bytes_new")
@@ -586,43 +644,375 @@ proc onSnap(view, res, data: pointer) {.cdecl, gcsafe.} =
         if gtkShared.hasKey(key): gtkShared[key].snapshot = pic
     cairo_surface_destroy(surface)
 
+# ---- (0.99.19) a page in an off-screen window: its pictures and the input made for it ----------------
+
+type
+  # (GDK 3's events, as gdkevents.h lays them out)
+  GdkEvButton {.bycopy.} = object
+    kind: cint
+    window: pointer
+    sendEvent: int8
+    time: uint32
+    x, y: cdouble
+    axes: pointer
+    state, button: cuint
+    device: pointer
+    xRoot, yRoot: cdouble
+  GdkEvMotion {.bycopy.} = object
+    kind: cint
+    window: pointer
+    sendEvent: int8
+    time: uint32
+    x, y: cdouble
+    axes: pointer
+    state: cuint
+    isHint: int16
+    device: pointer
+    xRoot, yRoot: cdouble
+  GdkEvScroll {.bycopy.} = object
+    kind: cint
+    window: pointer
+    sendEvent: int8
+    time: uint32
+    x, y: cdouble
+    state, direction: cuint
+    device: pointer
+    xRoot, yRoot: cdouble
+    deltaX, deltaY: cdouble
+    isStop: cuint
+  GdkEvKey {.bycopy.} = object
+    kind: cint
+    window: pointer
+    sendEvent: int8
+    time: uint32
+    state, keyval: cuint
+    length: cint
+    str: cstring
+    hardwareKeycode: uint16
+    group: uint8
+    isModifier: cuint
+  GdkEvFocus {.bycopy.} = object
+    kind: cint
+    window: pointer
+    sendEvent: int8
+    inside: int16
+  GdkEvCrossing {.bycopy.} = object
+    kind: cint
+    window: pointer
+    sendEvent: int8
+    subwindow: pointer
+    time: uint32
+    x, y, xRoot, yRoot: cdouble
+    mode, detail: cint
+    focus: cint
+    state: cuint
+  GdkKeymapKey {.bycopy.} = object
+    keycode: cuint
+    group, level: cint
+
+const
+  GdkMotionNotify = 3.cint
+  GdkButtonPress = 4.cint
+  GdkButtonRelease = 7.cint
+  GdkKeyPress = 8.cint
+  GdkKeyRelease = 9.cint
+  GdkLeaveNotify = 11.cint
+  GdkFocusChange = 12.cint
+  GdkScroll = 31.cint
+  GdkScrollSmooth = 4.cuint
+  GdkShiftMask = 1'u32
+  GdkControlMask = 4'u32
+  GdkMod1Mask = 8'u32
+  GdkButton1Mask = 256'u32
+
+proc framesLoaded(): bool =
+  gtk_offscreen_window_new != nil and gtk_offscreen_window_get_pixbuf != nil and
+    gdk_pixbuf_get_pixels != nil and gdk_pixbuf_get_rowstride != nil and
+    gdk_pixbuf_get_n_channels != nil and gdk_pixbuf_get_width != nil and gdk_pixbuf_get_height != nil and
+    gdk_event_new != nil and gdk_event_free != nil and gtk_main_do_event != nil and g_object_ref != nil and
+    gdk_event_set_device != nil and gdk_display_get_default_seat != nil and gdk_seat_get_pointer != nil and
+    gdk_seat_get_keyboard != nil and gdk_unicode_to_keyval != nil and gtk_widget_send_focus_change != nil and
+    g_get_monotonic_time != nil and gdk_x11_display_error_trap_push != nil and
+    gdk_x11_display_error_trap_pop_ignored != nil
+
+proc capturePages(data: pointer): cint {.cdecl, gcsafe.} =
+  ## (the pages drawn into since the last: each one's picture, for the app's next frame)
+  {.cast(gcsafe).}:
+    var keys: seq[string]
+    swap(keys, gtkCapture)
+    var made = 0
+    for key in keys:
+      if not gtkViews.hasKey(key) or not gtkViews[key].framed: continue
+      let pb = gtk_offscreen_window_get_pixbuf(gtkViews[key].win)
+      if pb == nil: continue
+      let w = int(gdk_pixbuf_get_width(pb))
+      let h = int(gdk_pixbuf_get_height(pb))
+      let n = int(gdk_pixbuf_get_n_channels(pb))
+      let stride = int(gdk_pixbuf_get_rowstride(pb))
+      let data = gdk_pixbuf_get_pixels(pb)
+      if w > 0 and h > 0 and n >= 3 and data != nil:
+        # (GdkPixbuf's R, G, B, [A] bytes as the kit's 0xAARRGGBB; a page is opaque)
+        let pic = newBitmap(w, h)
+        for y in 0 ..< h:
+          var o = y * stride
+          for x in 0 ..< w:
+            pic.px[y * w + x] = 0xFF000000'u32 or (uint32(data[o]) shl 16) or
+                                (uint32(data[o + 1]) shl 8) or uint32(data[o + 2])
+            o += n
+        pic.opaque = true
+        withLock gtkLock:
+          let ver = gtkFrames.getOrDefault(key).ver + 1
+          gtkFrames[key] = (pic, ver)
+          inc gtkFramesNew
+        inc made
+      g_object_unref(pb)
+    # (the app's wait for input ended: it draws the picture now)
+    if made > 0: interruptWaitEvent()
+  0
+
+proc onDamage(win, event, data: pointer): cint {.cdecl, gcsafe.} =
+  ## (a framed page's window was drawn into: its picture taken once GTK is done drawing)
+  {.cast(gcsafe).}:
+    let key = gtkKeyOf.getOrDefault(win)
+    if key.len > 0 and key notin gtkCapture:
+      if gtkCapture.len == 0: discard g_idle_add(capturePages, nil)
+      gtkCapture.add key
+  0
+
+proc keyvalOf(k: KeyCode): cuint =
+  ## (a key that types nothing, as GDK names it; 0: one that types, sent as text)
+  case k
+  of KeyEnter: 0xff0d
+  of KeyBackspace: 0xff08
+  of KeyTab: 0xff09
+  of KeyEsc: 0xff1b
+  of KeyDelete: 0xffff
+  of KeyLeft: 0xff51
+  of KeyUp: 0xff52
+  of KeyRight: 0xff53
+  of KeyDown: 0xff54
+  of KeyHome: 0xff50
+  of KeyEnd: 0xff57
+  of KeyPageUp: 0xff55
+  of KeyPageDown: 0xff56
+  of KeyInsert: 0xff63
+  of KeyF1 .. KeyF12: cuint(0xffbe + (ord(k) - ord(KeyF1)))
+  else: 0
+
+proc gdkState(m: set[Modifier]; buttonHeld = false): cuint =
+  if ShiftPressed in m: result = result or GdkShiftMask
+  if CtrlPressed in m: result = result or GdkControlMask
+  if AltPressed in m: result = result or GdkMod1Mask
+  if buttonHeld: result = result or GdkButton1Mask
+
+proc sendKey(v: GtkView; keyval: cuint; text: string; state: cuint) =
+  ## (a key pressed and let go in the page: WebKit's input method types `text`)
+  let target = gtk_widget_get_window(v.wv)
+  if target == nil: return
+  var code = 0'u16
+  let km = gdk_keymap_get_for_display(gdk_display_get_default())
+  if km != nil and gdk_keymap_get_entries_for_keyval != nil:
+    var keys: pointer
+    var n: cint
+    if gdk_keymap_get_entries_for_keyval(km, keyval, addr keys, addr n) != 0 and n > 0 and keys != nil:
+      code = uint16(cast[ptr GdkKeymapKey](keys).keycode)
+      g_free(keys)
+  let kb = gdk_seat_get_keyboard(gdk_display_get_default_seat(gdk_display_get_default()))
+  for kind in [GdkKeyPress, GdkKeyRelease]:
+    let ev = gdk_event_new(kind)
+    let k = cast[ptr GdkEvKey](ev)
+    k.window = g_object_ref(target)
+    k.sendEvent = 1
+    k.time = uint32(g_get_monotonic_time() div 1000)
+    k.state = state
+    k.keyval = keyval
+    k.hardwareKeycode = code
+    if text.len > 0:
+      # (GDK frees it with the event)
+      let p = cast[cstring](g_malloc(csize_t(text.len + 1)))
+      copyMem(p, unsafeAddr text[0], text.len)
+      cast[ptr UncheckedArray[char]](p)[text.len] = '\0'
+      k.str = p
+      k.length = cint(text.len)
+    if kb != nil: gdk_event_set_device(ev, kb)
+    gtk_main_do_event(ev)
+    gdk_event_free(ev)
+
+proc sendInput(v: GtkView; e: WebInput) =
+  ## (what the user did to the page in the app's frame, made a GDK event of the page's window)
+  let target = gtk_widget_get_window(v.wv)
+  if target == nil: return
+  let seat = gdk_display_get_default_seat(gdk_display_get_default())
+  let pointer = if seat == nil: nil else: gdk_seat_get_pointer(seat)
+  let time = uint32(g_get_monotonic_time() div 1000)
+  case e.kind
+  of wiMove:
+    let ev = gdk_event_new(GdkMotionNotify)
+    let m = cast[ptr GdkEvMotion](ev)
+    m.window = g_object_ref(target)
+    m.sendEvent = 1
+    m.time = time
+    m.x = cdouble(e.x)
+    m.y = cdouble(e.y)
+    m.xRoot = m.x
+    m.yRoot = m.y
+    m.state = gdkState(e.mods, e.button == 1)
+    if pointer != nil: gdk_event_set_device(ev, pointer)
+    gtk_main_do_event(ev)
+    gdk_event_free(ev)
+  of wiDown, wiUp:
+    let ev = gdk_event_new(if e.kind == wiDown: GdkButtonPress else: GdkButtonRelease)
+    let b = cast[ptr GdkEvButton](ev)
+    b.window = g_object_ref(target)
+    b.sendEvent = 1
+    b.time = time
+    b.x = cdouble(e.x)
+    b.y = cdouble(e.y)
+    b.xRoot = b.x
+    b.yRoot = b.y
+    b.button = cuint(max(1, e.button))
+    b.state = gdkState(e.mods, e.kind == wiUp and e.button == 1)
+    if pointer != nil: gdk_event_set_device(ev, pointer)
+    gtk_main_do_event(ev)
+    gdk_event_free(ev)
+  of wiWheel:
+    let ev = gdk_event_new(GdkScroll)
+    let w = cast[ptr GdkEvScroll](ev)
+    w.window = g_object_ref(target)
+    w.sendEvent = 1
+    w.time = time
+    w.x = cdouble(e.x)
+    w.y = cdouble(e.y)
+    w.xRoot = w.x
+    w.yRoot = w.y
+    w.direction = GdkScrollSmooth
+    w.deltaX = cdouble(e.dx)
+    w.deltaY = cdouble(e.dy)
+    w.state = gdkState(e.mods)
+    if pointer != nil: gdk_event_set_device(ev, pointer)
+    gtk_main_do_event(ev)
+    gdk_event_free(ev)
+  of wiLeave:
+    let ev = gdk_event_new(GdkLeaveNotify)
+    let c = cast[ptr GdkEvCrossing](ev)
+    c.window = g_object_ref(target)
+    c.sendEvent = 1
+    c.time = time
+    c.x = cdouble(e.x)
+    c.y = cdouble(e.y)
+    if pointer != nil: gdk_event_set_device(ev, pointer)
+    gtk_main_do_event(ev)
+    gdk_event_free(ev)
+  of wiFocus, wiBlur:
+    # (the off-screen window has the keyboard, as a window shown would: WebKit's page is told)
+    let top = gtk_widget_get_window(v.win)
+    if top != nil:
+      let ev = gdk_event_new(GdkFocusChange)
+      let f = cast[ptr GdkEvFocus](ev)
+      f.window = g_object_ref(top)
+      f.sendEvent = 1
+      f.inside = int16(ord(e.kind == wiFocus))
+      discard gtk_widget_send_focus_change(v.win, ev)
+      gdk_event_free(ev)
+    if e.kind == wiFocus: gtk_widget_grab_focus(v.wv)
+  of wiKey:
+    let kv = keyvalOf(e.key)
+    if kv != 0: v.sendKey(kv, "", gdkState(e.mods))
+    elif CtrlPressed in e.mods or AltPressed in e.mods:
+      # (Ctrl + a letter: a shortcut of the page's -- Ctrl+A, Ctrl+C)
+      let c = ord(e.key) - ord(KeyA)
+      if c >= 0 and c < 26: v.sendKey(cuint(ord('a') + c), "", gdkState(e.mods))
+  of wiText:
+    for r in e.text.runes:
+      let kv = gdk_unicode_to_keyval(uint32(r))
+      v.sendKey(kv, r.toUTF8, gdkState(e.mods - {CtrlPressed, AltPressed}))
+
+proc makeView(c: GtkCmd): GtkView =
+  ## (WebKit's view of a page, its handlers and its start script: in a window of its own next)
+  {.cast(gcsafe).}:
+    var v: GtkView
+    v.ucm = webkit_user_content_manager_new()
+    gtkKeyOf[v.ucm] = c.key
+    connect(v.ucm, "script-message-received::retro", onMessage)
+    discard webkit_user_content_manager_register_script_message_handler(v.ucm, "retro")
+    let script = webkit_user_script_new(
+      (shimFor("window.webkit.messageHandlers.retro.postMessage") & c.start).cstring,
+      InjectTopFrame, InjectAtStart, nil, nil)
+    webkit_user_content_manager_add_script(v.ucm, script)
+    # (the manager keeps the script, the view the manager: each was kept
+    # once more here, and stayed when the page was closed -- a tab's
+    # script and manager each time one closed)
+    if webkit_user_script_unref != nil: webkit_user_script_unref(script)
+    if gtkFilter != nil: webkit_user_content_manager_add_filter(v.ucm, gtkFilter)
+    v.wv = webkit_web_view_new_with_user_content_manager(v.ucm)
+    g_object_unref(v.ucm)
+    gtkKeyOf[v.wv] = c.key
+    if not teardownSkipped:
+      # (after WebKit registered its own end: this one runs before it)
+      teardownSkipped = true
+      discard c_atexit(skipWebKitTeardown)
+    # (Inspect Element in the page's menu only when asked for)
+    webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(v.wv),
+                                                cint(webToolsWanted()))
+    for s in ["notify::uri", "notify::title", "notify::estimated-load-progress",
+              "load-changed"]:
+      connect(v.wv, s, onChange)
+    connect(v.wv, "decide-policy", onPolicy)
+    connect(v.wv, "permission-request", onPermission)
+    connect(v.wv, "button-press-event", onPress)
+    connect(v.wv, "enter-fullscreen", onFullOn)
+    connect(v.wv, "leave-fullscreen", onFullOff)
+    v
+
+proc dropView(key: string) =
+  {.cast(gcsafe).}:
+    if gtkViews.hasKey(key):
+      let v = gtkViews[key]
+      gtkKeyOf.del v.wv
+      gtkKeyOf.del v.ucm
+      gtkKeyOf.del v.win
+      gtk_widget_destroy(v.win)
+      gtkViews.del key
+
 proc exec(c: GtkCmd) =
   {.cast(gcsafe).}:
     case c.kind
-    of gcShow:
+    of gcFrame:
+      # (0.99.19: the page in an off-screen window of its size: its pictures drawn by the app)
+      if gtkViews.hasKey(c.key) and not gtkViews[c.key].framed: dropView(c.key)
       var v = gtkViews.getOrDefault(c.key)
       if v.wv == nil:
-        v.ucm = webkit_user_content_manager_new()
-        gtkKeyOf[v.ucm] = c.key
-        connect(v.ucm, "script-message-received::retro", onMessage)
-        discard webkit_user_content_manager_register_script_message_handler(v.ucm, "retro")
-        let script = webkit_user_script_new(
-          (shimFor("window.webkit.messageHandlers.retro.postMessage") & c.start).cstring,
-          InjectTopFrame, InjectAtStart, nil, nil)
-        webkit_user_content_manager_add_script(v.ucm, script)
-        # (the manager keeps the script, the view the manager: each was kept
-        # once more here, and stayed when the page was closed -- a tab's
-        # script and manager each time one closed)
-        if webkit_user_script_unref != nil: webkit_user_script_unref(script)
-        if gtkFilter != nil: webkit_user_content_manager_add_filter(v.ucm, gtkFilter)
-        v.wv = webkit_web_view_new_with_user_content_manager(v.ucm)
-        g_object_unref(v.ucm)
-        gtkKeyOf[v.wv] = c.key
-        if not teardownSkipped:
-          # (after WebKit registered its own end: this one runs before it)
-          teardownSkipped = true
-          discard c_atexit(skipWebKitTeardown)
-        # (Inspect Element in the page's menu only when asked for)
-        webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(v.wv),
-                                                    cint(webToolsWanted()))
-        for s in ["notify::uri", "notify::title", "notify::estimated-load-progress",
-                  "load-changed"]:
-          connect(v.wv, s, onChange)
-        connect(v.wv, "decide-policy", onPolicy)
-        connect(v.wv, "permission-request", onPermission)
-        connect(v.wv, "button-press-event", onPress)
-        connect(v.wv, "enter-fullscreen", onFullOn)
-        connect(v.wv, "leave-fullscreen", onFullOff)
+        v = makeView(c)
+        v.framed = true
+        v.win = gtk_offscreen_window_new()
+        gtkKeyOf[v.win] = c.key
+        connect(v.win, "damage-event", onDamage)
+        gtk_window_set_default_size(v.win, cint(max(1, c.w)), cint(max(1, c.h)))
+        gtk_container_add(v.win, v.wv)
+        gtk_widget_show_all(v.win)
+      if c.w != v.fw or c.h != v.fh:
+        v.fw = c.w
+        v.fh = c.h
+        gtk_window_resize(v.win, cint(max(1, c.w)), cint(max(1, c.h)))
+      if c.zoom > 0 and c.zoom != v.zoom:
+        v.zoom = c.zoom
+        webkit_web_view_set_zoom_level(v.wv, c.zoom)
+      if c.text != v.loaded: v.load(c.text)
+      v.permit = c.permit
+      gtkViews[c.key] = v
+    of gcInput:
+      if gtkViews.hasKey(c.key) and gtkViews[c.key].framed:
+        # (GTK asks X where the pointer is over a window that is not on the screen -- a focus
+        # given, a press: X's answer, an error, ignored, not the end of the program)
+        let d = gdk_display_get_default()
+        gdk_x11_display_error_trap_push(d)
+        gtkViews[c.key].sendInput(c.input)
+        gdk_x11_display_error_trap_pop_ignored(d)
+    of gcShow:
+      if gtkViews.hasKey(c.key) and gtkViews[c.key].framed: dropView(c.key)
+      var v = gtkViews.getOrDefault(c.key)
+      if v.wv == nil:
+        v = makeView(c)
         v.win = gtk_window_new(GtkWindowPopup)
         gtkKeyOf[v.win] = c.key
         connect(v.win, "focus-in-event", onFocus)
@@ -651,13 +1041,8 @@ proc exec(c: GtkCmd) =
          cairo_image_surface_get_data != nil:
         webkit_web_view_get_snapshot(gtkViews[c.key].wv, 0, 0, nil, cast[pointer](onSnap), nil)
     of gcClose:
-      if gtkViews.hasKey(c.key):
-        let v = gtkViews[c.key]
-        gtkKeyOf.del v.wv
-        gtkKeyOf.del v.ucm
-        gtkKeyOf.del v.win
-        gtk_widget_destroy(v.win)
-        gtkViews.del c.key
+      dropView(c.key)
+      withLock gtkLock: gtkFrames.del c.key
     of gcNav:
       if gtkViews.hasKey(c.key):
         let wv = gtkViews[c.key].wv
@@ -749,12 +1134,8 @@ proc webkitLoop() {.thread.} =
 
 # ---- in the app's thread --------------------------------------------------------------------------
 
-proc webNativeAvailable*(): bool =
-  ## Whether the system has a browser engine the kit can show pages in
-  ## (WebKitGTK here, with the X11 driver's window). The first call starts
-  ## it (a second or so). Not with the Wayland driver: there is no X11
-  ## window to put pages in.
-  if x11Window() == 0: return false
+proc gtkStarted(): bool =
+  ## (WebKitGTK loaded and its thread started -- the first call starts it, a second or so)
   if gtkState == 0:
     gtkState = 1
     if not loadGtk():
@@ -771,12 +1152,24 @@ proc webNativeAvailable*(): bool =
     waited += 10
   var s: int
   withLock gtkLock: s = gtkState
-  s == 2 and x11Window() != 0
+  s == 2
+
+proc webNativeAvailable*(): bool =
+  ## Whether the system has a browser engine the kit can show pages in
+  ## (WebKitGTK here, with the X11 driver's window). The first call starts
+  ## it (a second or so). Not with the Wayland driver: there is no X11
+  ## window to put pages in.
+  x11Window() != 0 and gtkStarted()
+
+proc webNativeFrames*(): bool =
+  ## (0.99.19) Whether pages can be drawn in the app's frame (`webNativeFrame`): WebKitGTK in
+  ## off-screen windows -- an X server is all it needs, not the X11 driver's window.
+  getEnv("DISPLAY").len > 0 and gtkStarted() and framesLoaded()
 
 proc send(c: sink GtkCmd) =
-  if not webNativeAvailable(): return
+  if not gtkStarted(): return
   withLock gtkLock:
-    if c.kind == gcShow and not gtkShared.hasKey(c.key):
+    if c.kind in {gcShow, gcFrame} and not gtkShared.hasKey(c.key):
       gtkShared[c.key] = WebNativeState(progress: 0)
     gtkCmds.add c
   discard g_idle_add(drain, nil)
@@ -793,6 +1186,44 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
     send GtkCmd(kind: gcBlock, text: contentRules(blocks.hosts, blocks.patterns, blocks.spared))
   send GtkCmd(kind: gcShow, key: key, x: r.x, y: r.y, w: r.w, h: r.h, parent: x11Window(),
               text: url, zoom: zoom, permit: permit, start: startScriptOf(key))
+
+proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) =
+  ## (0.99.19) The page `key` in a window of its own off the screen, `w` x `h` pixels, showing
+  ## `url`: its pictures come through `webNativePicture`, what the user does to it through
+  ## `webNativeInput`. The page's other calls -- `webNativeRun`, `webNativeTake`... -- as for a
+  ## page shown (`webNativeShow`, the other way: shown again so, the off-screen window goes).
+  var permit: set[WebPermission]
+  withLock gtkLock: permit = gtkPermits.getOrDefault(key)
+  let blocks = blockListNow()
+  if blocks.gen != gtkBlockSent:
+    gtkBlockSent = blocks.gen
+    send GtkCmd(kind: gcBlock, text: contentRules(blocks.hosts, blocks.patterns, blocks.spared))
+  send GtkCmd(kind: gcFrame, key: key, w: w, h: h, text: url, zoom: zoom, permit: permit,
+              start: startScriptOf(key))
+
+proc webNativePicture*(key: string; into: var Bitmap): bool =
+  ## (0.99.19) The framed page's newest picture copied into `into` (made, or made again at its
+  ## size) when it is newer than the one taken last: true then, `into` marked changed.
+  if gtkState != 2: return false
+  var pic: Bitmap
+  var ver: int
+  withLock gtkLock:
+    let f = gtkFrames.getOrDefault(key)
+    if f.pic != nil and f.ver != gtkSeen.getOrDefault(key):
+      pic = f.pic
+      ver = f.ver
+  if pic == nil: return false
+  gtkSeen[key] = ver
+  if into == nil or into.w != pic.w or into.h != pic.h:
+    into = newBitmap(pic.w, pic.h)
+    into.opaque = true
+  copyMem(addr into.px[0], unsafeAddr pic.px[0], pic.px.len * 4)
+  changed(into)
+  true
+
+proc webNativeInput*(key: string; e: WebInput) =
+  ## (0.99.19) What the user did to the framed page `key`, given to it as GTK's events.
+  if gtkState == 2: send GtkCmd(kind: gcInput, key: key, input: e)
 
 proc webNativeSnap*(key: string) =
   ## A picture of the page as it is on the screen now (WebKit's): in a
@@ -838,6 +1269,7 @@ proc webNativeHide*(key: string) = send GtkCmd(kind: gcHide, key: key)
 proc webNativeClose*(key: string) =
   ## Lets the page go.
   send GtkCmd(kind: gcClose, key: key)
+  gtkSeen.del key
   if gtkState == 2:
     withLock gtkLock: gtkShared.del key
 

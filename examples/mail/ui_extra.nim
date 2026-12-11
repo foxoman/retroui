@@ -435,6 +435,7 @@ proc emlDialogs() =
   if fileDialog(openEmlOpen, openEmlPath, fmOpen, ["Mail Messages (*.eml)", "All Files (*.*)"],
                 "Open a Saved Message"):
     showEml(openEmlPath)
+  if not emlShown: return     # (its title not made each frame for nothing)
   let w = min(ui.w - dp(24), dp(900))
   dialog emlShown, (if emlTitle.len > 0: emlTitle else: "(no subject)") & " - Message", w:
     for l in emlHeader.splitLines: label l

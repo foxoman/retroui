@@ -128,9 +128,15 @@ def compare(ref, runs, check, out_json):
                 for which, exe in (("base", base), ("head", head)):
                     if which == "base" and s not in base_scenes:
                         continue
+                    t0 = time.time()
                     r = run(exe, s, env, False, rest_ms=300)
                     if r:
                         res[which][s].append(r)
+                    else:
+                        # (0.99.19: said as it happens -- Windows' job ran past its time saying
+                        # nothing, each scene stopped at 120 s)
+                        print("bench: %s %s: no result in %.0f s" % (which, s, time.time() - t0),
+                              flush=True)
     finally:
         if xvfb:
             xvfb.terminate()

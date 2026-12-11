@@ -12,3 +12,7 @@ retroui/vkglspv glslShaders    # 0.99.6: OpenGL ES on Vulkan (vkgl) is gone, its
 retroui/vkglspv GlslSpv        # 0.99.6: as glslShaders
 retroui/vkglspv GlslUniform    # 0.99.6: as glslShaders
 retroui/vulkan vkglCopiesInPass  # 0.99.6: a deprecated template giving vulkanCopiesInPass: code that reads it builds as before
+retroui/native deviceName      # 0.99.19: gives the kept text (lent string), read once: code as before builds as before
+retroui/native osVersion       # 0.99.19: as deviceName
+retroui/native userName        # 0.99.19: as deviceName
+retroui/pixelicons pixelIcon   # 0.99.19: gives the kept icon (lent Icon), made once: code as before builds as before

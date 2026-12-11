@@ -169,6 +169,8 @@ proc leftPane() =
   else:
     folderTree()
 
+var statusKept: tuple[ver, view, accounts, convs: int; status, sync, a, b, c: string]
+
 proc mainWindow() =
   menus()
   case view
@@ -192,15 +194,20 @@ proc mainWindow() =
       if barButton(pxMail, "New Mail", enabled = accountsC.len > 0): openCompose("new")
       if barButton(pxRefresh, "Send/Recv", enabled = accountsC.len > 0):
         link.cmds.send(SyncCmd(kind: scSyncNow))
-  let waiting = store0.actionsWaiting()
-  statusbar(
-    (if status.len > 0: status
-     elif view == vMail: $convs.len & " thread(s), " & $unreadAll() & " unread" else: ""),
-    (if syncText.len > 0: syncText
-     elif waiting > 0: $waiting & " waiting to be sent"
-     elif accountsC.len == 0: "No account yet"
-     else: "Working Online"),
-    $store0.messageCount() & " messages offline")
+  # (the bar's texts made again when what they say changed: two counts read from the store and
+  # three texts made each frame were allocations at rest)
+  if statusKept.ver != dataVer or statusKept.view != ord(view) or statusKept.accounts != accountsC.len or
+     statusKept.convs != convs.len or statusKept.status != status or statusKept.sync != syncText:
+    let waiting = store0.actionsWaiting()
+    statusKept = (dataVer, ord(view), accountsC.len, convs.len, status, syncText,
+      (if status.len > 0: status
+       elif view == vMail: $convs.len & " thread(s), " & $unreadAll() & " unread" else: ""),
+      (if syncText.len > 0: syncText
+       elif waiting > 0: $waiting & " waiting to be sent"
+       elif accountsC.len == 0: "No account yet"
+       else: "Working Online"),
+      $store0.messageCount() & " messages offline")
+  statusbar(statusKept.a, statusKept.b, statusKept.c)
   split(barW, -1):
     outlookBar()
   do:

@@ -838,7 +838,17 @@ template expander*(label: string; open: var bool; body: untyped) =
     body
     endExpander()
 
-var cardStack: seq[tuple[cell: Rect; fillAt: int; title: string; minH: int]]
+var cardStack: seq[tuple[cell: Rect; fillAt: int; minH: int]]
+var cardTitles: seq[string]
+  ## (0.99.19) each open card's title, by its depth -- its room kept from frame to frame: the title
+  ## copied into the stack each frame was an allocation at rest
+
+proc keepCardTitle(title: string) =
+  let d = cardStack.len
+  if cardTitles.len <= d: cardTitles.add title
+  else:
+    cardTitles[d].setLen(0)
+    cardTitles[d].add title
 
 proc beginCard*(title = "") =
   ## A panel holding widgets, drawn as a Windows 3.1 group box: a frame
@@ -846,12 +856,14 @@ proc beginCard*(title = "") =
   ## raised panel with a title strip).
   if groupLook == glCaption:
     beginGroup(title, glCaption)
-    cardStack.add (rect(0, 0, 0, 0), -1, title, 0)
+    keepCardTitle(title)
+    cardStack.add (rect(0, 0, 0, 0), -1, 0)
     return
   let cell = beginCell(0, fill = true)
   let minH = rowHeight()
   let titleH = if title.len > 0: FontH + dp(2) else: 0
-  cardStack.add (cell, reserveFill(), title, minH)
+  keepCardTitle(title)
+  cardStack.add (cell, reserveFill(), minH)
   pushFrame(rect(cell.x + Pad + 2, cell.y + Pad + 2 + titleH,
                  cell.w - 2 * Pad - 4, 0), reserve = Pad + 2, inPage = true)
 
@@ -862,7 +874,8 @@ proc endCard*() =
     endGroup()
     return
   let h = popFrame()
-  let (cell, fillAt, title, minH) = cardStack.pop()
+  let (cell, fillAt, minH) = cardStack.pop()
+  template title: string = cardTitles[cardStack.len]
   let titleH = if title.len > 0: FontH + dp(2) else: 0
   let natural = h + 2 * Pad + 4 + titleH
   let r = rect(cell.x, cell.y, cell.w, max(natural, minH))

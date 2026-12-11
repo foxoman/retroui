@@ -1380,10 +1380,16 @@ build/retroapk tests/android/streamcheck.nim --debuggable --abi:arm64-v8a --java
 sh tests/android/streamcheck.sh build/streamcheck.apk live/stream
 ```
 
+(0.99.19) A command these scripts give `run-as`'s shell is quoted twice --
+`adb shell "run-as $pkg sh -c '...'"` --: adb joins its words, and quotes of the script's own
+alone leave the device `sh -c rm`. In the systems workflow each check has 20 minutes
+(`tests/android/emulator.sh`).
+
 The Java check (0.99.16): the app's cache folder, a sound and a buzz asked in a frame, the Java
 garbage of the polls an app asks every frame (ART's own count, beside frames asking nothing), and
 `notifyAt` with the app's process killed -- its notification looked for at its time. About three
-minutes; on a phone the same:
+minutes; on a phone the same (the script installs it with its permissions granted, `adb install
+-g`: on Android 13 and later its notification needs POST_NOTIFICATIONS):
 
 ```sh
 build/retroapk tests/android/javacheck.nim --debuggable --abi:arm64-v8a -o:build/javacheck.apk
@@ -1397,11 +1403,19 @@ javacheck`); it ends by itself, so the notification with the app closed is said 
 
 Examples at rest (0.99.16, 0.99.17): `tools/restallocs.sh` builds each example named with
 `-d:nimAllocStats` and counts 120 frames at rest; `NAME@CONTROL` clicks CONTROL first (a page of
-it; a space in its name written `_`):
+it; a space in its name written `_`); an app in a folder of its own by its name (`ramsatv`,
+0.99.19), each run in a home of its own:
 
 ```sh
 xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh ledger podcast@Queue grow@See_my_plan
 ```
+
+Where an example allocates at rest (0.99.19): build it with `--debugger:native` and preload a
+`malloc` that keeps each call's stack once the app has settled (`backtrace`, `dladdr`), then
+`addr2line -i` the app's addresses: the line of the app's own code under the allocator is the
+place. A page drawn in the app's frame (`webView(inFrame = true)`) is checked by the live check's
+"frame" page (WebKitGTK, a press given to it; `RETRO_LIVE_ONLY=web,frame`; on Android 8 and
+later, its copies drawn -- in the systems workflow's emulators).
 
 An app's memory from a script (0.99.18): `memory:FILE` writes `memoryReport` and every line of
 `memoryFacts` -- what the kit holds by part, its fonts by face, the GPU's textures -- once the

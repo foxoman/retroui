@@ -403,15 +403,24 @@ proc retroOr*(px, nf: string): string {.inline.} =
   ## `px` (a pixel icon) when `retroIcons`, else `nf` (a Nerd Fonts symbol).
   if retroIcons: px else: nf
 
-proc pixelIcon*(glyph: string; big = false): Icon =
-  ## The art of a pixel icon (`pxFolder`), 16 x 16 or 32 x 32.
+var
+  pixKept: seq[tuple[small, big: Icon; made: bool]]   # (0.99.19: each icon made once)
+  noIcon: Icon
+
+proc pixelIcon*(glyph: string; big = false): lent Icon =
+  ## The art of a pixel icon (`pxFolder`), 16 x 16 or 32 x 32. (0.99.19) Made the first time it
+  ## is asked for and kept, given as it is kept: asked every frame -- an app's bar, its start
+  ## page --, it was made each time (Retro Mail's allocations at rest, two for a big one).
   let i = if glyph.len == 4: int(glyph.runeAt(0)) - PixIconFirst else: -1
-  if i < 0 or i >= artAt.len: return Icon()
-  var at = int(artAt[i])
-  result = artIcon(at)
-  if big:
-    let b = artIcon(at)
-    if b.w > 0: result = b
+  if i < 0 or i >= artAt.len: return noIcon
+  if pixKept.len < artAt.len: pixKept.setLen(artAt.len)
+  if not pixKept[i].made:
+    var at = int(artAt[i])
+    pixKept[i].small = artIcon(at)
+    pixKept[i].big = artIcon(at)
+    pixKept[i].made = true
+  if big and pixKept[i].big.w > 0: return pixKept[i].big
+  pixKept[i].small
 
 const pixelIconNames* = ["Folder", "FolderOpen", "Documents", "Downloads", "Pictures", "Music", "Videos", "FolderStar", "FolderPlus", "FolderUp", "Home", "Desktop", "Computer", "Drive", "SdCard", "Phone", "Trash", "TrashFull", "File", "Text", "Markdown", "Code", "Web", "Data", "Sheet", "Document", "Slides", "Pdf", "Image", "Audio", "Video", "Archive", "App", "Script", "Font", "Info", "Question", "Error", "Warning", "New", "Open", "Save", "Cut", "Copy", "Paste", "Print", "Help", "Back", "Forward", "Up", "Refresh", "Delete", "Rename", "Properties", "Search", "Details", "Icons", "Star", "Share", "Select", "Undo", "Redo", "Settings", "Tiles", "Tree", "Preview", "TwoPanes", "Columns", "Eye", "OpenWith", "Bell", "Check", "Lock", "Play", "User", "Inbox", "Fit", "Hourglass", "Hourglass2", "Chart", "PieChart", "Report", "Map", "Cube", "Paint", "Speaker", "Camera", "Calendar", "Clock", "Kanban", "Gantt", "OrgChart", "Calculator", "Mail", "Database", "Globe", "Window", "Terminal", "Gauge", "Key", "Add", "Remove", "Filter", "Sort", "Pin", "ZoomIn", "ZoomOut", "Pause", "Stop", "Record", "MarqueeRect", "MarqueeEllipse", "Lasso", "MoveTool", "MagicWand", "HandTool", "ZoomTool", "Crop", "Eraser", "Pencil", "LineTool", "Airbrush", "Brush", "Stamp", "Smudge", "Blur", "Sharpen", "Dodge", "Burn", "Sponge", "Pen", "PathArrow", "PenAdd", "PenRemove", "ConvertPoint", "TypeTool", "Gradient", "Bucket", "Eyedropper", "StandardMode", "QuickMask", "ScreenWindow", "ScreenFullMenu", "ScreenFull", "SpotHeal", "Heal", "Patch", "RedEye", "AdjustLayer", "LayerMask", "AlignLeft", "AlignCenter", "AlignRight", "JustifyLeft", "JustifyCenter", "JustifyRight", "JustifyAll", "FauxBold", "FauxItalic", "AllCaps", "SmallCaps", "Superscript", "Subscript", "Underline", "Strikethrough", "WarpText", "TypePath", "LayerStyle", "Character", "Paragraph", "RectShape", "RoundRectShape", "EllipseShape", "PolygonShape", "CustomShape", "ShapeLayer", "ClipLayer", "Plugin", "Symmetry", "ProofColors", "SmartObject", "QuickSelect", "ObjectSelect", "PathSelect", "HistoryBrush", "MixerBrush", "RemoveTool", "ContentMove", "Navigator", "History", "Snapshot", "Actions", "Guides", "Grid", "AlignEdgeLeft", "AlignEdgeHCenter", "AlignEdgeRight", "AlignEdgeTop", "AlignEdgeVCenter", "AlignEdgeBottom", "Warp", "PuppetWarp", "Sky", "FillLayer", "SelNew", "SelAdd", "SelSubtract", "SelIntersect", "GradLinear", "GradRadial", "GradAngle", "GradReflected", "GradDiamond", "MarqueeRow", "MarqueeColumn", "PolyLasso", "TypeMask", "PatternStamp", "MoreTools", "PerspCrop", "BgEraser", "FreeformPen", "CurvaturePen", "StarShape", "Spiral", "ColorReplace", "Slice", "Note", "Count", "RotateView", "ArtHistory", "Timeline", "ParaStyle", "CharStyle", "OpenType", "ScriptEdit", "Language", "Layers", "Channels", "Swatches", "ColorPanel", "Histogram", "Glyphs", "Commands", "ToolPresets", "LayerComps", "Libraries", "Scratch", "ColorThemes", "Patterns", "BrushSettings", "QuickActions", "SelectionBrush", "AdjustBrush", "ContentTrace", "MagicEraser", "MagicWandShapes", "MagneticLasso", "LassoPoints", "VectorCrop", "SliceSelect", "BrushVector", "PathEraser", "EraserShapes", "SymbolStainer", "SymbolSprayer", "SymbolShifter", "SymbolSizer", "SymbolScruncher", "SymbolSpinner", "ToneBrush", "LivePaintBucket", "LivePaintSelect", "GroupSelect", "ShapeBuilder", "ColorSamplerTool", "PerspSelect", "TypeMaskVertical", "TypePathVertical", "Join", "Smooth", "Reshape", "MedianBrush", "PageTool", "ChartStacked", "ChartBar", "ChartBarStacked", "ChartLine", "ChartArea", "ChartScatter", "ChartRadar", "TypeVertical", "TypeArea", "TypeAreaVertical", "TouchType", "TriangleShape", "FrameRect", "FrameEllipse", "FramePolygon", "Contour", "PolarGrid", "ArcShape", "CornerTool", "Scallop", "Crystallize", "Twirl", "Bloat", "Wrinkle", "Deform", "MeshTool", "MeshWarp", "WidthTool", "RotateTool", "ShearTool", "ScaleTool", "FreeTransform", "PointTransform", "AreaTool", "DimensionTool", "Shaper", "GradientFeather", "BlendTool", "ArtboardTool", "KnifeTool", "TrimTool", "ExtendTool", "TangentArc", "CircleThreePoints", "ArrowTool"]
   ## The names of the pixel icons, in the order of their characters.

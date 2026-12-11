@@ -12,7 +12,10 @@ apk=${1:-build/javacheck.apk}
 dir=${2:-live/java}
 pkg=org.retro.javacheck
 mkdir -p "$dir"
-adb install -r "$apk" < /dev/null
+# (0.99.19: its permissions granted as it is installed -- Android 13 and later show no
+# notification without POST_NOTIFICATIONS, and none is there to answer its question: the alarm
+# came, its notification never showed)
+adb install -r -g "$apk" < /dev/null
 adb shell am force-stop $pkg < /dev/null
 adb shell input keyevent KEYCODE_WAKEUP < /dev/null > /dev/null 2>&1
 adb shell wm dismiss-keyguard < /dev/null > /dev/null 2>&1

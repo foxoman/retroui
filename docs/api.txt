@@ -3120,14 +3120,14 @@ module retroui/htmlview
   proc webStartScript(key: string; js: string)
   proc webStop(key = "")
   proc webTrust(key: string; origins: openArray[string])
-  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = ""): WebEvent
+  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = ""; inFrame = false): WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages
   type HtmlImageSource
   type HtmlPageInfo fields: height right text words links images wantedImages
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
-  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown
+  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input
   type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready
   type WebHandler
   type WebResult fields: id value error
@@ -4197,7 +4197,7 @@ module retroui/native
   proc contentSizeScale(category: string): float
   proc desktopFontScale(points: float): float
   proc deviceModel(): string
-  proc deviceName(): string
+  proc deviceName(): lent string
   proc fontSizeOf(setting: string): float
   proc inTermux(): bool
   proc isNil(o: JObject): bool
@@ -4220,7 +4220,7 @@ module retroui/native
   proc nativeLib(names: varargs[string]): NativeLib
   proc nativeProc(lib: NativeLib; name: string): T
   proc openSettings(kind = ""): bool
-  proc osVersion(): string
+  proc osVersion(): lent string
   proc pageLink(): string
   proc pageUrl(path: string): string
   proc prefsOfGnome(o: string): SystemPrefs
@@ -4239,7 +4239,7 @@ module retroui/native
   proc toJArg(i: int64): JArg
   proc toJArg(o: JObject): JArg
   proc toJArg(s: string): JArg
-  proc userName(): string
+  proc userName(): lent string
   proc vibrate(ms = 50): bool
   template onUiThread(body: untyped)
   type JArg
@@ -7012,7 +7012,7 @@ module retroui/pixelicons
   const pxZoomIn
   const pxZoomOut
   const pxZoomTool
-  proc pixelIcon(glyph: string; big = false): Icon
+  proc pixelIcon(glyph: string; big = false): lent Icon
   proc retroOr(px: string; nf: string): string
   var retroIcons
 
@@ -9071,10 +9071,14 @@ module retroui/webnative
   proc webNativeClearData()
   proc webNativeClose(key: string)
   proc webNativeFocus(key: string)
+  proc webNativeFrame(key: string; w: int; h: int; url: string; zoom: float)
+  proc webNativeFrames(): bool
   proc webNativeHide(key: string)
+  proc webNativeInput(key: string; e: WebInput)
   proc webNativeMute(key: string; on: bool): bool
   proc webNativeNav(key: string; what: WebNav)
   proc webNativePermit(key: string; allowed: set[WebPermission])
+  proc webNativePicture(key: string; into: var Bitmap): bool
   proc webNativeRun(key: string; js: string)
   proc webNativeShow(key: string; r: Rect; url: string; zoom: float)
   proc webNativeShutdown()
@@ -9084,7 +9088,9 @@ module retroui/webnative
   proc webNativeTake(key: string): WebNativeState
   proc wildRegex(pattern: string): string
   type WebDownload fields: url file progress done failed
-  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen
+  type WebInput fields: kind x y button dx dy key mods text
+  type WebInputKind enum: wiMove wiDown wiUp wiWheel wiKey wiText wiFocus wiBlur wiLeave
+  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone
   type WebNav enum: wnBack wnForward wnReload wnStop wnPrint
   type WebPermission enum: wpCamera wpMicrophone wpLocation wpNotifications
   var webPageBase

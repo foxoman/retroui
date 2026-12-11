@@ -69,7 +69,13 @@ the kit's releases since 0.99.9 mended -- read them to see how a whole app is pu
 phone: Dial (`dial.nim`), Ramsa TV (`ramsatv/`) and Now Playing (`nowplaying/`). The two in a
 folder of their own build from it: `nim c -r -d:release examples/ramsatv/ramsatv.nim`. The kit and
 every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), because it carries
-FFmpeg's sound decoders, built for it.
+FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
+has a `config.nims` that finds the kit).
+
+At rest (0.99.19): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
+Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks and Grow draw a frame with nothing changed
+without one allocation -- CI holds them to it (`tools/restallocs.sh`); the others still make
+something each frame, and are the next to mend.
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,

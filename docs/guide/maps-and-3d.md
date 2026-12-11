@@ -639,7 +639,9 @@ pictures), its nodes and clips.
 proc view3dOnGpu*(key = ""): bool
 ```
 
-The 3D view `key`'s last picture was drawn by the GPU.
+The 3D view `key`'s last picture was drawn by the GPU. The GPU's 3D is OpenGL's: where the
+frames are drawn by Vulkan (Android's first), Metal or Direct3D, the scene is drawn by the CPU --
+`setGpuApis([gaGl])` puts it on the GPU.
 
 ```nim
 proc view3dPicture*(key = ""): Bitmap

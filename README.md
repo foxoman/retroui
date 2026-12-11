@@ -1130,6 +1130,17 @@ app "Notes", 420, 300:
   fuzzers and the sanitizers found mended (a PSD of 32 GB, a font's ranges
   that took minutes, two threads' buffers and a request's headers never let
   go of); a chart's numbers no longer made each frame on 32-bit systems.
+- **The web in the app's frame** (0.99.19): `webView(..., inFrame = true)`
+  draws the page as the kit's own -- under glass, clipped by a panel that
+  scrolls, moved by an animation, under the app's menus --, the presses,
+  the wheel and the typing over it given to it: WebKitGTK off the screen on
+  Linux, the page laid under the app's picture and copied as it draws on
+  Android 8 and later; elsewhere the system's view as before. An engine of
+  your own draws in the frame the same way (`WebEngineProcs.frames`).
+  Every example counted at rest: five more allocate nothing (pixel icons,
+  settings, the device's name and battery no longer made or read each
+  frame); the nightly workflow runs again. On Android a page whose engine
+  crashed, or accessibility going off, no longer stops the app.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -3367,6 +3378,12 @@ page can run code or reach the network. `htmlToMarkdown` converts a page.
   when the first page is shown, and without it the kit's engine stands in.
   Scripts, forms and video work; links are followed in it, with
   `webGoBack`, `webGoForward`, `webReload`, `webStop` and `webClose`.
+  `webView(inFrame = true)` (0.99.19) draws its page in the app's frame:
+  WebKitGTK renders it off the screen (any X server, not only the X11
+  driver's window), Android 8 and later copy it from under the app's
+  picture, and the kit draws the pictures as its own -- glass over it, a
+  panel that scrolls it, an animation that moves it -- and gives it the
+  presses, the wheel and the typing over it.
 - **The kit's own** (`weKit`, and the default on desktops): local pages
   (`file://`, paths, `html:` text) drawn with `htmlView`, and pages on the
   web get a button that opens them in the browser.
@@ -4860,6 +4877,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_pipback`, `test_apkclang`, `test_appblock` | the small window over the others and back where it was (X11); an APK built with clang and lld without the NDK (0.99.13); the `app` block's names each frame's own (0.99.14) |
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
+| `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
 | `test_v09918` | 0.99.18: a call into the system counted once though the call round it ends a frame later, the screen's change of rate said once (`refreshChangesText`), a page's first glyphs by the size `warmText` takes, the pictures that failed by kind and server (`failKind`), a late frame's stretch named by memos, an engine of the web view's own (`registerWebEngine`), a 32-bit program's functions (`readElfSymbols`) |
 | `test_v09917` | 0.99.17: a call into the system inside another counted once and named only when slow, a late frame's container saying its longest stretch of the app's own code, the pictures that failed counted by why (`picturesFailedText`), `pictureFromBytes`, Android's alarm tags kept on the Nim side, a page's first frame saying the glyphs not made ahead and `warmText`'s made, the textures by part (`drawingTextures`), `accessName` made only with a screen reader, `addNumber` and `addDate` |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
@@ -5087,7 +5105,10 @@ says how.
   app's menus and dialogs are drawn over the live page (0.99.3);
   `webView(under = true)` puts it under the app's drawing instead (as
   `videoView(under = true)` does a video): the app's own controls are
-  drawn on it too. It is used with the X11 driver (and Termux:X11),
+  drawn on it too; `webView(inFrame = true)` draws a copy of the page as
+  the kit's own (0.99.19: WebKitGTK off the screen, Android's page
+  copied from under the app's picture -- macOS, iOS and Windows keep the
+  system's view). It is used with the X11 driver (and Termux:X11),
   WinAPI, Cocoa and UIKit; on Wayland's own driver, SDL, GTK 4 and Siwin
   the kit's engine shows pages. WebKitGTK was run end to end on X11;
   WebView2 and WKWebView run in the live check on GitHub: on Windows,

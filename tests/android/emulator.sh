@@ -8,23 +8,32 @@
 # check (tests/android/javacheck.sh, 0.99.16: the cache folder, a sound off the frame, the polls'
 # garbage in Java, notifyAt with the app closed; its results in live/java), then every app opened
 # and driven (tests/android/apps.sh). Ends with 1 when one of them failed.
+#
+# (0.99.19) Each check has 20 minutes at most: one that hung (the device check, since 0.99.16 --
+# its app stopped when uiautomator let go of accessibility) took the job's 90 with it, and none
+# after it ran.
 set -u
-sh tests/live/android.sh; live=$?
+bounded() {
+  timeout -k 10 1200 "$@"; r=$?
+  [ $r -eq 124 ] && echo "FAIL $2: still running after 20 minutes, stopped"
+  return $r
+}
+bounded sh tests/live/android.sh; live=$?
 gpu=0
 if [ -f build/gpu3dcheck.apk ]; then
-  sh tests/live/android.sh build/gpu3dcheck.apk org.retro.gpu3dcheck live/gpu3d; gpu=$?
+  bounded sh tests/live/android.sh build/gpu3dcheck.apk org.retro.gpu3dcheck live/gpu3d; gpu=$?
 fi
 dev=0
 if [ -f build/devicecheck.apk ]; then
-  sh tests/android/devicecheck.sh build/devicecheck.apk live/device; dev=$?
+  bounded sh tests/android/devicecheck.sh build/devicecheck.apk live/device; dev=$?
 fi
 stream=0
 if [ -f build/streamcheck.apk ]; then
-  sh tests/android/streamcheck.sh build/streamcheck.apk live/stream; stream=$?
+  bounded sh tests/android/streamcheck.sh build/streamcheck.apk live/stream; stream=$?
 fi
 java=0
 if [ -f build/javacheck.apk ]; then
-  sh tests/android/javacheck.sh build/javacheck.apk live/java; java=$?
+  bounded sh tests/android/javacheck.sh build/javacheck.apk live/java; java=$?
 fi
 sh tests/android/apps.sh build/apps/list.txt; apps=$?
 [ $live -eq 0 ] && [ $gpu -eq 0 ] && [ $dev -eq 0 ] && [ $stream -eq 0 ] && [ $java -eq 0 ] &&

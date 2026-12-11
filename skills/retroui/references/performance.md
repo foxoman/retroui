@@ -1,9 +1,21 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.18 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.19 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.19
+
+Every example was counted at rest (`tools/restallocs.sh NAME`, an app in a folder by its name):
+what made Android APIs, Retro Mail, Native APIs and Retro Podcast allocate each frame is what to
+avoid in yours -- a closure written anywhere in the app's block (its room made every frame, even
+for a page not shown: a proc of its own), a text made only to compare with the last frame's (keep
+its parts), a query of the store asked again because it found nothing (keep "asked for this
+version"), a title made before `if shown`, `"Ctrl+" & $n` for each shortcut (a const array).
+`pixelIcon`, `deviceName`, `osVersion` and `userName` are kept by the kit and given as kept
+(`lent`): call them each frame, but do not put them in an `if` expression with another text --
+draw each branch.
 
 ## New in 0.99.18
 

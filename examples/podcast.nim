@@ -589,7 +589,8 @@ proc trayFrame() =
     of 4: quitApp()
     else: discard
 
-var widgetShown = ""   # (what the widget on the home screen shows)
+var widgetFor: tuple[playing: string; on, made: bool]   # (what the home screen's widget shows)
+var queuedText: tuple[n: int; text: string]
 
 proc widgetFrame() =
   ## The widget on a phone's home screen (Android): what plays, Play or
@@ -600,15 +601,16 @@ proc widgetFrame() =
     of "Play", "Pause": playVideo(PlayerKey, action == "Play")
     of "Ahead": skip(lib.skipAhead)
     else: discard
+  # (made again when what plays, or whether it plays, changed: its texts made each frame to
+  # compare were allocations at rest)
+  if widgetFor.made and widgetFor.playing == lib.nowPlaying and widgetFor.on == lastPlaying: return
+  widgetFor = (lib.nowPlaying, lastPlaying, true)
   let (s, _) = lib.find(lib.nowPlaying)
   let title = if s >= 0: lib.shows[s].title else: "Retro Podcast"
   let text = if lib.nowPlaying.len == 0: "Nothing playing"
              else: (if lastPlaying: "" else: "Paused: ") & episodeOf(lib.nowPlaying).title
-  let shown = title & "\n" & text & "\n" & $lastPlaying
-  if shown != widgetShown:
-    widgetShown = shown
-    homeWidget(title, text, if lib.nowPlaying.len == 0: @[]
-                            else: @[if lastPlaying: "Pause" else: "Play", "Ahead"])
+  homeWidget(title, text, if lib.nowPlaying.len == 0: @[]
+                          else: @[if lastPlaying: "Pause" else: "Play", "Ahead"])
 
 # ---- the app --------------------------------------------------------------------------------------
 
@@ -659,8 +661,8 @@ when isMainModule and not declared(podcastUnderTest):
     if hotkeyPressed("Ctrl+P") and lib.nowPlaying.len > 0: playVideo(PlayerKey, not lastPlaying)
     if hotkeyPressed("Ctrl+Left"): skip(-lib.skipBack)
     if hotkeyPressed("Ctrl+Right"): skip(lib.skipAhead)
-    for i in 0 .. 3:
-      if hotkeyPressed("Ctrl+" & $(i + 1)):
+    for i, k in ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4"]:   # (not made each frame: "Ctrl+" & $n)
+      if hotkeyPressed(k):
         section = i
         nav.goHome()
 
@@ -673,7 +675,9 @@ when isMainModule and not declared(podcastUnderTest):
         playVideo(PlayerKey, not lastPlaying)
       if barButton(pxBack, "Back", enabled = lib.nowPlaying.len > 0): skip(-lib.skipBack)
       if barButton(pxForward, "Ahead", enabled = lib.nowPlaying.len > 0): skip(lib.skipAhead)
-    statusbar(status, if lib.queue.len > 0: $lib.queue.len & " queued" else: "",
+    if queuedText.n != lib.queue.len or queuedText.text.len == 0:
+      queuedText = (lib.queue.len, if lib.queue.len > 0: $lib.queue.len & " queued" else: "")
+    statusbar(status, queuedText.text,
               if sleepAt > 0: "Sleep in " & $((sleepAt - ui.now) div 60_000 + 1) & " min" else: "")
 
     jobsDone()
