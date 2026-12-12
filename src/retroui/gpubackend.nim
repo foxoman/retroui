@@ -32,6 +32,9 @@ type
     tkRgb565     ## 2 bytes a pixel: a photo kept small (0.99.1)
     tkGrayAlpha  ## 2 bytes a pixel: gray and alpha (a packed alpha picture)
     tkTarget     ## 4 bytes a pixel, drawn into: R, G, B, A (a pass's, the kept frame)
+    tkEtc2       ## (0.99.22) ETC2 blocks, opaque: `data` the blocks (`retroui/etc2`), made whole only;
+                 ## read as the kit's pictures are (red and blue as `tkColor`'s) -- where `etc2`
+    tkEtc2Alpha  ## (0.99.22) ETC2 with EAC alpha, the same
 
   Vtx* = object
     ## A rectangle's corner: four a rectangle, its two triangles 0 1 2 and 0 2 3.
@@ -77,6 +80,7 @@ type
     targets*: bool             ## it can draw into textures (the kept frame, the passes)
     copies*: bool              ## ... and copy what it drew into one (moves, glass, masks)
     blendColor*: bool          ## it blends by a colour of the draw's (text in colour strips)
+    etc2*: bool                ## (0.99.22) it reads ETC2 pictures as they are (`tkEtc2`)
 
   GpuBackend* = object
     ## A GPU's API, as the renderer uses it. Every proc is set; the renderer calls them on the

@@ -64,6 +64,8 @@ type
     cap, join, rule, stops, gtype: int
     ts, te, toff: Prop           # (a trim path's start, end and offset; `tmode` 2: each path apart)
     tmode: int
+    grad: CanvasGradient         # (0.99.22: its gradient as last made, and what made it: one that
+    gradKey: Hash                # does not change made once)
 
   Mask = object
     mode: char                   # (a add, s subtract, i intersect, n none)
@@ -521,15 +523,22 @@ proc addTrimmed(ctx: Canvas2D; items: openArray[Item]; tm: Item; t: float; m: Ma
         if d1 > 0 and d0 < L: emit(ctx, q, max(0.0, d0), min(L, d1))
       at += L
 
+var gradVals {.threadvar.}: seq[float]
+
 proc gradientOf(ctx: Canvas2D; it: Item; t: float; m: Mat; alpha: float): CanvasGradient =
   let s = ap(m, valueAt(it.gs, t, 0, 0), valueAt(it.gs, t, 1, 0))
   let e = ap(m, valueAt(it.ge, t, 0, 0), valueAt(it.ge, t, 1, 0))
+  let n = max(1, it.stops)
+  template vals: untyped = gradVals
+  let count = if it.g.keys.len == 0: it.g.still.len else: max(it.g.keys[0].s.len, n * 4)
+  vals.setLen(count)
+  for i in 0 ..< count: vals[i] = valueAt(it.g, t, i, 0)
+  var key = hash(it.gtype) !& hash(s[0]) !& hash(s[1]) !& hash(e[0]) !& hash(e[1]) !& hash(alpha)
+  for v in vals: key = key !& hash(v)
+  key = !$key
+  if it.grad != nil and it.gradKey == key: return it.grad
   result = if it.gtype == 2: ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], hypot(e[0] - s[0], e[1] - s[1]))
            else: ctx.createLinearGradient(s[0], s[1], e[0], e[1])
-  let n = max(1, it.stops)
-  var vals: seq[float]
-  let count = if it.g.keys.len == 0: it.g.still.len else: max(it.g.keys[0].s.len, n * 4)
-  for i in 0 ..< count: vals.add valueAt(it.g, t, i, 0)
   let k = block:
     var big = false
     for i in 0 ..< min(vals.len, n * 4):
@@ -542,6 +551,8 @@ proc gradientOf(ctx: Canvas2D; it: Item; t: float; m: Mat; alpha: float): Canvas
     result.addColorStop(clamp(vals[i * 4], 0, 1),
                         color(uint8(clamp(vals[i * 4 + 1] * k, 0, 255)), uint8(clamp(vals[i * 4 + 2] * k, 0, 255)),
                               uint8(clamp(vals[i * 4 + 3] * k, 0, 255)), uint8(clamp(a * 255, 0, 255))))
+  it.grad = result
+  it.gradKey = key
 
 proc drawItems(ctx: Canvas2D; items: seq[Item]; t: float; m: Mat; alpha: float) =
   ## (a group's items, the last first -- under the ones before it --: each group drawn as it

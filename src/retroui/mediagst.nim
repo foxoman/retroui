@@ -35,10 +35,23 @@ type
     size, maxsize: csize_t
     userData: array[4, pointer]
     reserved: array[4, pointer]
+  DmaFrame* = object
+    ## (0.99.22, Linux) A video's picture the decoder left in the GPU's memory, as dma-buf
+    ## planes: read in place by OpenGL (`videotexture.useDmabufVideo`), not copied through the CPU.
+    w*, h*: int
+    fourcc*: uint32           ## its DRM format: 'NV12', 'P010', 'XR24'...
+    modifier*: uint64         ## its DRM layout (a GPU's tiling; 0 rows as they are)
+    hasModifier*: bool        ## (GStreamer 1.24's DMA_DRM says it; before: rows as they are)
+    planes*: int
+    fd*: array[4, cint]
+    offset*, pitch*: array[4, int]
+    stamp*: int               ## (one more each new picture: 0 none yet)
   GstPlayer* = ref object
     ## A file playing through GStreamer: its picture (video), where it is.
     pipe, sink, bus: pointer
     frame*: Bitmap           ## the latest picture of a video (nil: none yet)
+    dma*: DmaFrame           ## (0.99.22) the latest, in the GPU's memory (`gstOpen(dmabuf = true)`)
+    dmaSample: pointer       # (its sample, held while it is drawn)
     ended*: bool             ## it played to the end
     failed*: bool            ## GStreamer could not play it
     video: bool
@@ -72,6 +85,16 @@ var
   parseBin: proc (desc: cstring; ghost: cint; err: ptr pointer): pointer {.cdecl, gcsafe.}
   binByName: proc (bin: pointer; name: cstring): pointer {.cdecl, gcsafe.}
   factoryFind: proc (name: cstring): pointer {.cdecl, gcsafe.}
+  # (0.99.22: a picture in dma-bufs -- not needed to play)
+  capsFeatures: proc (c: pointer; i: cuint): pointer {.cdecl, gcsafe.}
+  featuresHas: proc (f: pointer; name: cstring): cint {.cdecl, gcsafe.}
+  structString: proc (s: pointer; field: cstring): cstring {.cdecl, gcsafe.}
+  findMemory: proc (b: pointer; offset, size: csize_t; idx, length: ptr cuint;
+                    skip: ptr csize_t): cint {.cdecl, gcsafe.}
+  peekMemory: proc (b: pointer; idx: cuint): pointer {.cdecl, gcsafe.}
+  dmabufFd: proc (mem: pointer): cint {.cdecl, gcsafe.}
+  isDmabuf: proc (mem: pointer): cint {.cdecl, gcsafe.}
+  videoMeta: proc (b: pointer): pointer {.cdecl, gcsafe.}
 
 const
   FormatTime = 3
@@ -128,6 +151,17 @@ proc loadGst(): bool =
     parseBin = cast[typeof(parseBin)](core.symAddr("gst_parse_bin_from_description"))
     binByName = cast[typeof(binByName)](core.symAddr("gst_bin_get_by_name"))
     factoryFind = cast[typeof(factoryFind)](core.symAddr("gst_element_factory_find"))
+    capsFeatures = cast[typeof(capsFeatures)](core.symAddr("gst_caps_get_features"))
+    featuresHas = cast[typeof(featuresHas)](core.symAddr("gst_caps_features_contains"))
+    structString = cast[typeof(structString)](core.symAddr("gst_structure_get_string"))
+    findMemory = cast[typeof(findMemory)](core.symAddr("gst_buffer_find_memory"))
+    peekMemory = cast[typeof(peekMemory)](core.symAddr("gst_buffer_peek_memory"))
+    let alloc = loadLib("libgstallocators-1.0.so.0")
+    let vid = loadLib("libgstvideo-1.0.so.0")
+    if alloc != nil:
+      dmabufFd = cast[typeof(dmabufFd)](alloc.symAddr("gst_dmabuf_memory_get_fd"))
+      isDmabuf = cast[typeof(isDmabuf)](alloc.symAddr("gst_is_dmabuf_memory"))
+    if vid != nil: videoMeta = cast[typeof(videoMeta)](vid.symAddr("gst_buffer_get_video_meta"))
     gstInit(nil, nil)
     true
 
@@ -146,6 +180,9 @@ proc gstAvailable*(): bool {.gcsafe.} =
 proc close*(p: GstPlayer) =
   ## Stops it and lets it go.
   if p == nil or p.pipe == nil: return
+  if p.dmaSample != nil:
+    miniUnref(p.dmaSample)
+    p.dmaSample = nil
   discard setState(p.pipe, StateNull)
   if p.eq != nil: objUnref(p.eq)
   p.eq = nil
@@ -175,11 +212,24 @@ proc gstEqualizerAvailable*(): bool =
   objUnref(f)
   true
 
-proc gstOpen*(path: string; video: bool; audioSink = ""; equalizer = false): GstPlayer =
+proc gstDmabufReady*(): bool =
+  ## (0.99.22) GStreamer can hand a video's pictures as dma-bufs here (`gstOpen(dmabuf = true)`).
+  gstAvailable() and capsFeatures != nil and featuresHas != nil and structString != nil and
+    findMemory != nil and peekMemory != nil and dmabufFd != nil and isDmabuf != nil and videoMeta != nil
+
+var gstDmabufNext* = false
+  ## (0.99.22) The next `gstOpen` of a video asks for dma-bufs (`retroui/media`'s window video, when
+  ## `videotexture.useDmabufVideo` can draw them), then it is false again.
+
+proc gstOpen*(path: string; video: bool; audioSink = ""; equalizer = false;
+              dmabuf = gstDmabufNext): GstPlayer =
   ## `path` ready to play (paused on its first picture); nil when
   ## GStreamer is not there or cannot make the player. `audioSink`: an
   ## element for the sound ("fakesink": none; "" the system's). `equalizer`: a sound with an
-  ## equalizer of 10 bands (`setEqualizer`), where GStreamer has one.
+  ## equalizer of 10 bands (`setEqualizer`), where GStreamer has one. `dmabuf` (0.99.22, a
+  ## video): its pictures in `dma` where the decoder can leave them in the GPU's memory (a VA-API
+  ## one), else in `frame` as before.
+  gstDmabufNext = false
   let l = path.toLowerAscii
   let stream = l.startsWith("http://") or l.startsWith("https://") or l.startsWith("rtsp://")
   if not gstAvailable() or not (stream or fileExists(path)): return nil
@@ -210,7 +260,9 @@ proc gstOpen*(path: string; video: bool; audioSink = ""; equalizer = false): Gst
   if video:
     let sink = makeElement("appsink", nil)
     if sink != nil:
-      let caps = capsFrom("video/x-raw,format=BGRx")
+      const Own = cstring"video/x-raw,format=BGRx"
+      const Either = cstring"video/x-raw(memory:DMABuf); video/x-raw,format=BGRx"
+      let caps = capsFrom(if dmabuf and gstDmabufReady(): Either else: Own)
       objSet(sink, "caps", caps, nil)
       miniUnref(caps)
       objSet(sink, "max-buffers", cint(2), nil)
@@ -317,16 +369,80 @@ proc setEqualizer*(p: GstPlayer; gains: openArray[float]) =
 proc showFirstPicture*(p: GstPlayer) =
   ## Gets the first picture of a video without playing it (it plays,
   ## silent, until the picture comes; `poll` then pauses it at the start).
-  if p == nil or p.pipe == nil or p.sink == nil or p.frame != nil: return
+  if p == nil or p.pipe == nil or p.sink == nil or p.frame != nil or p.dma.stamp > 0: return
   p.posterPending = true
   objSet(p.pipe, "volume", cdouble(0), nil)
   discard setState(p.pipe, StatePlaying)
+
+proc fourccOf*(name: string): uint32 =
+  ## (0.99.22) The DRM format of a dma-buf picture: GStreamer 1.24's "drm-format" ("NV12",
+  ## "NV12:0x0100000000000002"), or an older one's video format ("NV12", "BGRx"); 0 none known.
+  let n = name.split(':')[0]
+  let drm = case n
+            of "BGRx": "XR24"
+            of "BGRA": "AR24"
+            of "RGBx": "XB24"
+            of "RGBA": "AB24"
+            of "I420": "YU12"
+            of "P010_10LE": "P010"
+            else: n
+  if drm.len != 4 or n notin ["NV12", "P010", "P010_10LE", "XR24", "AR24", "XB24", "AB24", "BGRx",
+                               "BGRA", "RGBx", "RGBA", "YU12", "I420", "YV12"]: return 0
+  uint32(drm[0]) or (uint32(drm[1]) shl 8) or (uint32(drm[2]) shl 16) or (uint32(drm[3]) shl 24)
+
+proc modifierOf*(name: string): tuple[has: bool; m: uint64] =
+  ## (0.99.22) The DRM layout after the format in GStreamer 1.24's "drm-format" (none: rows as
+  ## they are).
+  let i = name.find(":0x")
+  if i < 0: return (false, 0'u64)
+  try: (true, fromHex[uint64](name[i + 3 .. ^1]))
+  except ValueError: (false, 0'u64)
+
+proc takeDma(p: GstPlayer; sample, buf, st: pointer; w, h: int): bool =
+  ## (a dma-buf picture: its planes found -- the sample held for drawing; false: not one known)
+  let f = structString(st, "drm-format")
+  let name = if f != nil: $f
+             else: (let g = structString(st, "format"); if g != nil: $g else: "")
+  let fourcc = fourccOf(name)
+  let meta = videoMeta(buf)
+  if fourcc == 0 or meta == nil: return false
+  # (GstVideoMeta: GstMeta, its buffer, flags, format, id, width, height, n_planes, offset[4],
+  # stride[4] -- as gstvideometa.h lays it out)
+  let planes = int(cast[ptr cuint](cast[uint](meta) + 44)[])
+  if planes notin 1 .. 4: return false
+  var d = DmaFrame(w: w, h: h, fourcc: fourcc, planes: planes, stamp: p.dma.stamp + 1)
+  (d.hasModifier, d.modifier) = modifierOf(name)
+  for i in 0 ..< planes:
+    let off = cast[ptr csize_t](cast[uint](meta) + 48 + uint(8 * i))[]
+    d.pitch[i] = int(cast[ptr cint](cast[uint](meta) + 80 + uint(4 * i))[])
+    var idx, length: cuint
+    var skip: csize_t
+    if findMemory(buf, off, 1, addr idx, addr length, addr skip) == 0: return false
+    let mem = peekMemory(buf, idx)
+    if mem == nil or isDmabuf(mem) == 0: return false
+    d.fd[i] = dmabufFd(mem)
+    # (GstMemory: a GstMiniObject, its allocator, parent, maxsize, align, offset)
+    d.offset[i] = int(skip) + int(cast[ptr csize_t](cast[uint](mem) + uint(sizeof(GstMiniObjectHead)) + 32)[])
+    if d.fd[i] < 0: return false
+  if p.dmaSample != nil: miniUnref(p.dmaSample)
+  p.dmaSample = sample
+  p.dma = d
+  true
 
 proc takeSample(p: GstPlayer; sample: pointer) =
   if sample == nil: return
   let buf = sampleBuffer(sample)
   let caps = sampleCaps(sample)
   var w, h: cint
+  if buf != nil and caps != nil and capsFeatures != nil and featuresHas != nil and
+     (let ft = capsFeatures(caps, 0); ft != nil and featuresHas(ft, "memory:DMABuf") != 0):
+    let st = capsStruct(caps, 0)
+    if st != nil and structInt(st, "width", addr w) != 0 and structInt(st, "height", addr h) != 0 and
+       w > 0 and h > 0 and w <= 8192 and h <= 8192 and gstDmabufReady() and
+       p.takeDma(sample, buf, st, w, h):
+      return                                 # (held: let go when the next comes, or closed)
+    miniUnref(sample)
+    return
   if buf != nil and caps != nil:
     let st = capsStruct(caps, 0)
     if st != nil and structInt(st, "width", addr w) != 0 and structInt(st, "height", addr h) != 0 and
@@ -336,10 +452,12 @@ proc takeSample(p: GstPlayer; sample: pointer) =
         let n = int(w) * int(h)
         if int(info.size) >= n * 4:
           if p.frame == nil or p.frame.w != w or p.frame.h != h: p.frame = newBitmap(w, h)
-          let d = info.data
-          for i in 0 ..< n:
-            p.frame.px[i] = 0xFF000000'u32 or uint32(d[i * 4]) or (uint32(d[i * 4 + 1]) shl 8) or
-                            (uint32(d[i * 4 + 2]) shl 16)
+          # (BGRx is the kit's own pixel, read a word at a time, its alpha made whole -- 0.99.22:
+          # not put together a byte at a time: a 1080p picture 3 times faster)
+          let d = cast[ptr UncheckedArray[uint32]](info.data)
+          let px = cast[ptr UncheckedArray[uint32]](addr p.frame.px[0])
+          for i in 0 ..< n: px[i] = d[i] or 0xFF000000'u32
+          p.frame.opaque = true
           p.frame.changed()
         bufUnmap(buf, addr info)
   miniUnref(sample)
@@ -364,7 +482,7 @@ proc poll*(p: GstPlayer): bool =
       p.takeSample(s)
       got = true
       s = pullSample(p.sink, 0)
-    if not got and p.frame == nil:
+    if not got and p.frame == nil and p.dma.stamp == 0:
       let pre = pullPreroll(p.sink, 0)
       if pre != nil:
         p.takeSample(pre)

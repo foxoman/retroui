@@ -105,7 +105,7 @@ what it needs (see "What the app declares").
 | notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts; 0.99.12: with the app closed too, started for them* | ✓ *0.99.11: an app in a bundle; 0.99.12: a bare program through a helper bundle* | ✓ | ✓ *0.99.11* | – |
 | other apps' media sessions (`mediaSessions`) | ✓ MPRIS | ✓ *0.99.11* | – | ✓ *Notification access* | – | – |
 | time zones (`retroui/timezones`) | ✓ zoneinfo | ✓ *0.99.11: ICU* | ✓ zoneinfo | ✓ | ✓ zoneinfo | – |
-| a video drawn as the kit's picture (`drawVideoTexture`) | ✓ *0.99.11: GStreamer* | ✓ *0.99.11: Media Foundation* | ✓ *0.99.11: AVFoundation* | ✓ *the GPU's texture; 0.99.12: Vulkan's, `useVulkanVideo`* | ✓ *0.99.11* | ✓ *0.99.11* |
+| a video drawn as the kit's picture (`drawVideoTexture`) | ✓ *0.99.11: GStreamer; 0.99.22: VA-API's dma-bufs through EGL, `useDmabufVideo`* | ✓ *0.99.11: Media Foundation* | ✓ *0.99.11: AVFoundation* | ✓ *the GPU's texture; 0.99.12: Vulkan's, `useVulkanVideo`* | ✓ *0.99.11* | ✓ *0.99.11* |
 | a folder watched (`watchFolder`) | ✓ | ✓ | ✓ | ✓ the app's files | ✓ the app's files | – |
 | installed for the user alone (`retroui/install`) | ✓ ~/.local | ✓ %LOCALAPPDATA%, Start menu, Settings | ✓ ~/Applications | – | – | – |
 | a Retro package's own code (`retroui/glue`: `glueCall`, `onGlue`, `glueView`; docs/packages.md) | its C (`retro_glue_post`) | its C | its C, Objective-C | ✓ its Java, its views over the window | its C, Objective-C | ✓ its scripts, its elements over the canvas |

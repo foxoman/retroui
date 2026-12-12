@@ -21,7 +21,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, uri, os, locks, tables, json, times]
+import std/[strutils, uri, os, locks, tables, json]
 import uirelays/target
 import uirelays/[coords, services]
 import uirelays/input except sleep   # (0.99.19: `WebInput`'s keys; os's sleep)
@@ -399,6 +399,7 @@ elif WebGtk:
 # ---- Windows: WebView2 ----------------------------------------------------------------------------
 
 elif WebWin:
+  import std/times
   include webnative_win
   # (0.99.20: a page drawn in the app's frame by its snapshots, `webFramesBySnapshot`)
   var snapFramedAt: Table[string, int64]   # (when its last snapshot was asked, ms)
@@ -425,6 +426,7 @@ elif WebWin:
 # ---- macOS and iOS: WKWebView ---------------------------------------------------------------------
 
 elif WebWk:
+  import std/times
   include webnative_wk
   # (0.99.20: a page drawn in the app's frame by its snapshots, `webFramesBySnapshot`)
   var snapFramedAt: Table[string, int64]   # (when its last snapshot was asked, ms)

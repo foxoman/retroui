@@ -8,7 +8,7 @@
 ##   if photo != nil: drawBitmap(rect(10, 10, 160, 120), photo)
 
 import std/[math, strutils]
-import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy, webp, gifanim
+import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy, webp, gifanim, etc2
 import uirelays/services
 when not (defined(android) or defined(ios)): import uirelays/input   # (the clipboard's pictures)
 
@@ -159,6 +159,7 @@ proc thumbnail*(b: Bitmap; maxW, maxH: int): Bitmap =
   ## A copy of `b` that fits in `maxW` x `maxH`, averaging the pixels each
   ## new pixel covers (smooth, not jagged). `b` itself when it fits.
   if b == nil or (b.w <= maxW and b.h <= maxH): return b
+  if b.format != bfArgb32: return thumbnail(toFormat(b, bfArgb32), maxW, maxH)   # (a packed one, 0.99.22)
   let k = min(maxW / b.w, maxH / b.h)
   let w = max(1, int(b.w.float * k))
   let h = max(1, int(b.h.float * k))
@@ -239,7 +240,8 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
   ## The picture in the file `path`, no larger than `maxW` x `maxH`; nil
   ## when it cannot be read or decoded here. (Kinds of file a program
   ## taught it, `addPictureReader`, first.) A big PNG, JPEG or BMP is read
-  ## a band at a time (`bigPictureBytes`).
+  ## a band at a time (`bigPictureBytes`). A KTX file of ETC2 (`retroui/etc2`, 0.99.22) is kept as
+  ## it is: the GPU is sent its blocks.
   result = nil         # (a value at once: see tools/writecheck.py)
   strictIo("a picture decoded", path)   # (RETRO_STRICT: `pictureAsync` or `picture` would not)
   try:
@@ -260,6 +262,9 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
       result = thumbnail(result, maxW, maxH); return
     let n = f.readBuffer(addr head[0], 8)
     f.close()
+    if n >= 8 and head == "\xABKTX 11\xBB":
+      # (0.99.22: ETC2 kept as it is -- sent to the GPU so -- unless it is bigger than asked)
+      result = thumbnail(readKtx(readFile(path)), maxW, maxH); return
     if n >= 8 and head == "\x89PNG\r\n\x1a\n":
       let big = readBigPicture(path, maxW, maxH)
       if big.read: result = big.b; return
@@ -294,7 +299,8 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
     result = nil
 
 proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap =
-  ## (0.99.17) The picture in a file's bytes -- PNG, JPEG, GIF (its first frame), BMP or WebP --
+  ## (0.99.17) The picture in a file's bytes -- PNG, JPEG, GIF (its first frame), BMP, WebP, or a KTX
+  ## file of ETC2 (0.99.22: kept so, for the GPU) --
   ## no larger than `maxW` x `maxH`, as `loadPicture` gives a file's; nil when they are none of
   ## these or damaged. A media session's picture (`sessionArt`), a download kept in memory.
   ## A JPEG bigger than wanted is decoded at an eighth, a quarter or a half.
@@ -316,6 +322,7 @@ proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap =
     elif data.startsWith("BM"): result = decodeBmp(data)
     elif data.startsWith("RIFF") and data.len > 12 and data[8 .. 11] == "WEBP":
       result = decodeWebp(data)
+    elif isKtx(data): result = readKtx(data)          # (0.99.22: ETC2, kept as it is)
   except CatchableError, Defect:
     result = nil
   if result != nil and (result.w <= 0 or result.h <= 0): result = nil

@@ -7,7 +7,7 @@ when not (androidApp or defined(ios)):
   import std/osproc
 import uirelays/[services, input]
 import core, gfx
-from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, parseFace, size
+from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, fontFamily, parseFace, size
 import fontdirs
 
 export services.dataDir, services.openUrl, services.platformName,
@@ -367,7 +367,7 @@ proc readSystemFont(): bool =
     # (0.99.21: the files mapped from the disk -- the system's pages, shared with every program
     # that draws in them --, not read into this one's memory: `fontFileBytes`)
     let data = fontFileBytes(f.regular)
-    let family = parseFace(data).family
+    let family = fontFamily(data)          # (its names alone: no outline read, 0.99.22)
     if f.variable and data.size > 0:
       setUiFontVariable(data, 400.0, 700.0)
     else:

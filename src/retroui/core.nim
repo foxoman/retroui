@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.21"
+const RetroVersion* = "0.99.22"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -99,7 +99,9 @@ type
     scrollX*, scrollY*: int       ## how far its content is scrolled
     aux*, aux2*: int              ## anything else the widget keeps
     buf*: string                  ## text being typed (number fields, editors)
-    lines*: seq[int32]            ## measured line heights (rows that wrap)
+    lines*: seq[int32]            ## measured line heights (rows that wrap): past 4 lines (0.99.22)
+    lineN: int32                  ## (0.99.22) how many lines it measured ...
+    lineIn: array[4, int32]       ## ... up to 4 here: a row scrolled into a list makes no seq
     seen: int                    ## last frame it was used
 
   Metrics* = object
@@ -4003,8 +4005,8 @@ proc beginRowPx*(widths: openArray[int] = []; rowH = CtrlH; scaled = false) =
                  id: makeId(0x526f77'u32), springX: -1)
   let st = addr state(f.id)
   f.prevH = st.aux
-  f.prevN = min(st.lines.len, f.prevLines.len)
-  for i in 0 ..< f.prevN: f.prevLines[i] = st.lines[i]
+  f.prevN = min(int(st.lineN), f.prevLines.len)
+  for i in 0 ..< f.prevN: f.prevLines[i] = (if st.lineN <= 4: st.lineIn[i] else: st.lines[i])
   f.tailPrev = st.aux2
   f.springsPrev = st.scrollY            # (a row's state: its springs and their room, last frame)
   f.freePrev = st.scrollX
@@ -4110,8 +4112,12 @@ proc endRow*() =
           break
     if not same:
       let st = addr state(f.id)
-      st.lines.setLen(n)
-      for i in 0 ..< n: st.lines[i] = f.lineNat[i]
+      st.lineN = int32(n)
+      if n <= 4:
+        for i in 0 ..< n: st.lineIn[i] = f.lineNat[i]
+      else:
+        st.lines.setLen(n)
+        for i in 0 ..< n: st.lines[i] = f.lineNat[i]
       ui.redraw = true
     let tail = if f.springX >= 0: max(0, f.tailNow - Gap) else: 0
     if tail != f.tailPrev:

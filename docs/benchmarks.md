@@ -411,6 +411,29 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.22 against 0.99.21
+
+The same machine, `tools/bench.nim` of each built alike (`-d:nimAllocStats`) and run in turn, each
+scene once on the processor and once on OpenGL; what a frame allocated and what the GPU was given:
+
+| | 0.99.21 | 0.99.22 |
+|---|---|---|
+| Lottie on OpenGL | 240 allocations, 7.9 draw calls, 362,260 pixels sent, 3.1 ms | 0, 1 draw call, no pixels, 0.75 ms |
+| The sidebar (either) | 494 allocations | 0 |
+| Quotes (either) | 360 allocations | 0 |
+| The table (either) | 234 allocations | 0 |
+| Messages (either) | 81 allocations | 0 |
+| The feed (either) | 13.3 allocations | 0.12 (a new post's words) |
+| Turned sprites on OpenGL | 5,000 allocations | 0 |
+| Glass on OpenGL | 1.2 allocations | 0 |
+
+Lottie's twelve canvases were made pictures each frame for the one gradient in their animation;
+its gradient is an island now, painted once and kept. Vulkan (lavapipe) gives the same numbers.
+The processor's times of the other scenes are as they were (a test suite ran beside them: within
+its noise). Instancing was measured and left: bunnymark's 10,000 sprites send 1.6 MB of vertices
+a frame, and of its 4.1 ms of drawing by the GPU here 3.0 are llvmpipe's own work on them, which
+instancing keeps.
+
 ## 0.99.21 against 0.99.20
 
 The same machine (two cores, Xvfb, Mesa's llvmpipe for OpenGL), `tools/bench.nim` of each built

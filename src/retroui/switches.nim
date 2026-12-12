@@ -55,6 +55,8 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_ALL", "setVulkanAllDrivers", "Vulkan is first started"),
   ("RETRO_VULKAN_DIRECT", "setVulkanDirect", "the window's swapchain is made"),
   ("RETRO_VULKAN_VIDEO", "useVulkanVideo", "the GPU starts"),
+  ("RETRO_ETC2", "setEtc2Textures", "the GPU starts"),
+  ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
   ("RETRO_ANGLE", "setAngle", "the GPU starts"),
@@ -133,6 +135,9 @@ proc setVulkanMailbox*(on = true) = onOff("RETRO_VULKAN_MAILBOX", on, "")
 proc setVulkanAllDrivers*(on = true) = onOff("RETRO_VULKAN_ALL", on, "")
   ## (0.99.21, Linux) Vulkan's loader loads every driver installed, not only those of the
   ## machine's graphics cards.
+proc setEtc2Textures*(on: bool) = onOff("RETRO_ETC2", on, "0", "")
+  ## (0.99.22) ETC2 pictures (`retroui/etc2`) kept on the GPU as their blocks where it reads them
+  ## (on: the default); off, sent as their pixels decoded.
 proc setVulkanDirect*(on: bool) = onOff("RETRO_VULKAN_DIRECT", on, "0", "")
   ## (0.99.12) Vulkan draws a window's frame straight into its images (on: the default); off,
   ## into an image of its own put on the window.

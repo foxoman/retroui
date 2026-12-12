@@ -3,6 +3,18 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.22 (fewer copies, less memory)
+
+- An app's icons and sprites can be ETC2: `etc2Of(b)`, or KTX files from `tools/etc2pack.nim` read
+  by `loadPicture` -- an eighth of the memory, kept so on the GPU (performance.md).
+- `for x in aSeq` / `for k, v in aTable` over elements with texts or lists: `mitems`, `mpairs`;
+  sort in place; a cache's miss in a proc of its own (performance.md).
+- A canvas or Lottie animation drawn every frame: gradients and clips stay on the GPU now; keep
+  text and `drawImage` out of it (performance.md).
+- Linux video from VA-API without copies: `useDmabufVideo()`, opt in (controls.md).
+- Nothing else to change: strokes and Lottie frames allocate nothing, Retro Files answers a local
+  disk at once, a user font's styles are read when first drawn.
+
 ## 0.99.21 (speed and memory)
 
 - A dialog with a closure is two procs, the check and the body -- the closure's room is made at

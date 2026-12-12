@@ -1,9 +1,26 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.21 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.22 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.22
+
+An app's own pictures -- icons, backgrounds, sprites -- can be ETC2 (`import retroui/etc2`):
+`etc2Of(b)` (or a KTX file made by `tools/etc2pack.nim`, read by `loadPicture`) keeps an eighth of
+the pixels' memory (a quarter with alpha), and the GPU keeps the blocks as they are where it reads
+ETC2 (`gpuReadsEtc2()`); drawing it is `drawBitmap` as before. Not for photos a user edits: ETC2
+loses a little (35 to 40 dB). More that allocates every frame without looking like it: `for x in
+aSeq` and `for k, v in aTable` copy elements holding texts or lists (`mitems`, `mpairs`, an index);
+`algorithm.sort` makes a buffer each call (sort in place, or only when the list changes); a cache
+lookup with a closure for a miss makes the closure's room on every hit (look up first, call the
+proc with the closure only on a miss). A 2D canvas or a Lottie drawn by the GPU stays the GPU's
+with gradients, even-odd fills and clipped groups in it: each is painted alone and kept while it is
+the same; text, pictures (`drawImage`) and composite operations other than source-over still make
+the whole canvas a picture -- keep those out of an animation drawn every frame. Linux:
+`useDmabufVideo()` (`retroui/videotexture`, opt in) has a VA-API decoder's pictures drawn by
+OpenGL ES as they are, never copied through the CPU.
 
 ## New in 0.99.21
 

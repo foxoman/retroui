@@ -279,7 +279,13 @@ proc face*(id: FaceId): Face =
         for c in 32 .. 126: asciiAdv[id][c] += boldExtra[id]
       return faces[id]
     if faces[id] == nil:
-      faces[id] = if checked[id] != nil: move(checked[id]) else: parseFace(fontFiles[id])
+      faces[id] =
+        if checked[id] != nil: move(checked[id])
+        elif id in [fUserBold, fUserItalic, fUserBoldItalic]:
+          # (a style read when first drawn: one that cannot be, the regular -- 0.99.22)
+          try: parseFace(fontFiles[id])
+          except CatchableError: face(fUser)
+        else: parseFace(fontFiles[id])
     let f = faces[id]
     let em = float32(f.unitsPerEm)
     for c in 32 .. 126:
@@ -326,16 +332,15 @@ proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes =
   ## The font of files as the faces `fUser` .. `fUserBoldItalic` (`bold`, `italic`, `boldItalic`:
   ## its other styles, when it has them -- a style not given, nil, is made from the regular), its
   ## bytes shared with its faces, not copied (0.99.21: `fontFileBytes` maps a file). Raises
-  ## `FontError` when one is not a TrueType font we read.
+  ## `FontError` when one is not a TrueType font we read. (0.99.22) The regular is read now; the
+  ## other styles are looked at (`fontReadable`) and read when they are first drawn -- a PostScript
+  ## font's made TrueType then, not at the start: one that cannot be read is drawn as the regular.
   let f = parseFace(regular)
   if f == nil or f.unitsPerEm <= 0 or f.glyphOf(ord('A')) == 0: raise newException(FontError, "not a font we read")
   var styles = [bold, italic, boldItalic]
-  var parsed: array[3, Face]
   for i, what in ["the bold", "the italic", "the bold italic"]:
     if styles[i].size > 0:
-      parsed[i] = parseFace(styles[i])
-      if parsed[i] == nil or parsed[i].unitsPerEm <= 0:
-        raise newException(FontError, what & " is not a font we read")
+      if not fontReadable(styles[i]): raise newException(FontError, what & " is not a font we read")
     else: styles[i] = nil
   given[fUser] = regular
   given[fUserBold] = styles[0]
@@ -344,9 +349,6 @@ proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes =
   for id in fUser .. fUserBoldItalic: userVar[id] = @[]
   forgetFaces([fUser, fUserBold, fUserItalic, fUserBoldItalic])
   checked[fUser] = f
-  checked[fUserBold] = parsed[0]
-  checked[fUserItalic] = parsed[1]
-  checked[fUserBoldItalic] = parsed[2]
 
 proc setUserFont*(regular: sink string; bold: sink string = ""; italic: sink string = "";
                   boldItalic: sink string = "") =
@@ -1364,9 +1366,16 @@ proc ownShaped(cp: int): bool {.inline.} =
     cp in 0x06FA .. 0x06FF or cp in 0x0750 .. 0x077F or cp in 0x08A0 .. 0x08FF or
     cp == 0x0670 or cp in [0x200C, 0x200D]
 
+var shapeTmp {.threadvar.}: tuple[cps, order, at: seq[int]]
+  ## (0.99.22) `build`'s lists, their room kept from line to line: a line scrolled in makes its
+  ## run and nothing on the way
+
 proc build(s: string; base: FaceId; rtl: int): Run =
   ## `rtl`: -1 from the text, 0 left to right, 1 right to left.
-  var cps: seq[int]
+  template cps: untyped = shapeTmp.cps
+  template order: untyped = shapeTmp.order
+  template at: untyped = shapeTmp.at
+  cps.setLen(0)
   for r in s.runes: cps.add int(r)
   let sc = scanText(cps)
   # (a face with its own Arabic shaping: the letters kept for it, else joined here into their
@@ -1374,17 +1383,17 @@ proc build(s: string; base: FaceId; rtl: int): Run =
   let own = sc.arabic and shapesOwnArabic(base)
   if sc.arabic and not own: shapeArabic(cps)
   result.rtl = if rtl >= 0: rtl == 1 else: textIsRtl(s) or (rtlInterface and sc.rtl)
-  var order: seq[int]
   var levels: seq[int8]
   if sc.bidi or result.rtl:
     levels = bidiLevels(cps, result.rtl)
     order = visualOrder(levels)
   else:
-    order = newSeq[int](cps.len)
+    order.setLen(cps.len)
     for i in 0 ..< cps.len: order[i] = i
   # glyphs in visual order
-  var at = newSeq[int](cps.len)          # logical index -> glyph index
+  at.setLen(cps.len)                      # logical index -> glyph index
   for i in 0 ..< at.len: at[i] = -1
+  result.glyphs = newSeqOfCap[PGlyph](cps.len)   # (one room, not one each time it fills)
   # (the Arabic runs the face shapes itself: each the letters, marks and joiners in a row of one
   # direction that the face has, shaped whole by its GSUB and GPOS)
   var segOf = newSeq[int](if own: cps.len else: 0)

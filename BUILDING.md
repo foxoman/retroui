@@ -1421,6 +1421,15 @@ for lines that are exact; a line inside a template names the template's line). A
 "frame" page (WebKitGTK, a press given to it; `RETRO_LIVE_ONLY=web,frame`; on Android 8 and
 later, its copies drawn -- in the systems workflow's emulators).
 
+An app's pictures as ETC2 (0.99.22): `tools/etc2pack.nim` writes each picture named as a KTX file
+beside it (`--alpha` keeps its alpha, `--opaque` drops it; by itself it looks), saying its size and
+how far it is from the picture in dB; `loadPicture` reads the file as it is, the GPU keeping its
+blocks:
+
+```sh
+nim r -d:release tools/etc2pack.nim --alpha assets/icon.png assets/sprites.png
+```
+
 The API's checks (0.99.20; the docs step of CI runs the first two):
 
 ```sh
@@ -1555,6 +1564,8 @@ starts.
 | `RETRO_VULKAN_DIRECT=0` | Vulkan draws a window's frame into an image of its own, put on the window turned the right way up -- not straight into the window's images (`setVulkanDirect(false)`, 0.99.12) |
 | `RETRO_VULKAN_UPRIGHT=1` | tests: Vulkan's frame off the screen drawn upright, as a window's image is drawn straight (0.99.12) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
+| `RETRO_ETC2=0` | The GPU is sent an ETC2 picture's pixels decoded, not its blocks, also where it reads ETC2 (OpenGL ES 3, OpenGL 4.3, Vulkan's `textureCompressionETC2`; `gpuReadsEtc2()`; `setEtc2Textures(false)`, 0.99.22) |
+| `RETRO_DMABUF_VIDEO=1` | Linux: a video in the window from a decoder that leaves its pictures in the GPU's memory (VA-API's) drawn from there by OpenGL ES through EGL, as `useDmabufVideo()` (0.99.22, opt in) |
 | `RETRO_VULKAN_ALL=1` | Linux: Vulkan's loader loads every driver installed, not only the ones of the graphics cards in the machine (`/sys/class/drm`'s vendors; `setVulkanAllDrivers()`, 0.99.21). Setting `VK_LOADER_DRIVERS_SELECT`, `VK_DRIVER_FILES` or `VK_ICD_FILENAMES` yourself does the same |
 | `RETRO_ANGLE_DIR=DIR` | where ANGLE's libEGL and libGLESv2 are, before the app's own folder (0.99.2) |
 | `RETRO_ANGLE=0` | Windows, macOS: an app with ANGLE beside it drawn with the system's OpenGL (or the CPU) all the same (0.99.2) |

@@ -11,6 +11,8 @@ var
   glsl3 = false
     ## (0.99.1: the context is OpenGL ES 3 -- the shaders compiled as GLSL ES 3.00; one it refuses
     ## is compiled as 1.00. RETRO_GLES2=1: never.)
+  glEtc2 = false
+    ## (0.99.22) the context reads ETC2 pictures as they are
   glProg, glVbo, glIbo: GLuint
   glScaleLoc: GLint = -1
   glFlat6: seq[Vtx]               ## (no drawElements: each rectangle's two triangles written out)
@@ -123,6 +125,7 @@ proc glFormat(kind: TexKind): (GLenum, GLenum, GLint) =
   of tkMask: (GL_ALPHA, GL_UNSIGNED_BYTE, 1'i32)
   of tkRgb565: (GlRgb, GlShort565, 2'i32)
   of tkGrayAlpha: (GlLuminanceAlpha, GL_UNSIGNED_BYTE, 2'i32)
+  of tkEtc2, tkEtc2Alpha: (GL_RGBA, GL_UNSIGNED_BYTE, 4'i32)   # (made by `glNewEtc2`)
 
 proc newTexture(w, h: int; fmt: GLenum; filter = GL_NEAREST; data: pointer = nil): GLuint =
   ## (a texture of OpenGL's own: the filters' and the ink's, off the frame -- on the unit bound now)
@@ -235,6 +238,14 @@ proc glStart(why: var string): bool {.nimcall.} =
   var mt: GLint
   gl.getIntegerv(GL_MAX_TEXTURE_SIZE, addr mt)
   glMaxTex = clamp(int(mt), 256, 8192)
+  # (0.99.22: ETC2 read as it is -- OpenGL ES 3 has it, OpenGL from 4.3 too; the channels swapped
+  # by the texture -- 3.3 and ES 3 -- for the kit's shader, which reads its pictures blue first)
+  let ver = glVersion.split(' ')
+  let num = if es: (if ver.len > 2: ver[2] else: "") else: (if ver.len > 0: ver[0] else: "")
+  let major = (try: parseInt(num.split('.')[0]) except ValueError: 0)
+  let minor = (try: parseInt(num.split('.')[1]) except ValueError, IndexDefect: 0)
+  glEtc2 = gl.compressedTexImage2D != nil and getEnv("RETRO_ETC2") != "0" and
+           (if es: major >= 3 else: major > 4 or (major == 4 and minor >= 3))
   glGen = -1
   glDropState()
   true
@@ -263,7 +274,7 @@ proc glInfo(): GpuInfo {.nimcall.} =
           shaders: (if glsl3: "GLSL ES 3.00" elif gl.es: "GLSL ES 1.00" else: "GLSL 1.10"),
           targets: glTargets(),
           copies: glTargets() and gl.copyTexSubImage2D != nil,
-          blendColor: gl.blendColor != nil)
+          blendColor: gl.blendColor != nil, etc2: glEtc2)
 
 proc glReady(): bool {.nimcall.} = gpuRelays.gpuReady == nil or gpuRelays.gpuReady()
 
@@ -303,7 +314,39 @@ proc glBegin(w, h: int; seeThrough: bool): bool {.nimcall.} =
   glColorNow = 0
   true
 
+proc glNewEtc2(w, h: int; kind: TexKind; data: pointer): Tex =
+  ## (0.99.22: an ETC2 picture as it is -- red and blue swapped as it is read, as the kit's own
+  ## pictures are kept blue first)
+  if not glEtc2 or data == nil: return Tex(0)
+  const
+    SwizzleR = 0x8E42'u32
+    SwizzleB = 0x8E44'u32
+    GlRed = 0x1903'i32
+    GlBlue = 0x1905'i32
+  let alpha = kind == tkEtc2Alpha
+  let size = ((w + 3) div 4) * ((h + 3) div 4) * (if alpha: 16 else: 8)
+  var id: GLuint
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  gl.genTextures(1, addr id)
+  gl.bindTexture(GL_TEXTURE_2D, id)
+  glNearest(id)
+  gl.texParameteri(GL_TEXTURE_2D, SwizzleR, GlBlue)
+  gl.texParameteri(GL_TEXTURE_2D, SwizzleB, GlRed)
+  discard gl.getError()
+  gl.compressedTexImage2D(GL_TEXTURE_2D, 0, (if alpha: 0x9278'u32 else: 0x9274'u32), GLsizei(w),
+                          GLsizei(h), 0, GLsizei(size), data)
+  let err = gl.getError()
+  gl.bindTexture(GL_TEXTURE_2D, 0)
+  if err != 0:
+    gl.deleteTextures(1, addr id)
+    glEtc2 = false                     # (the driver said it had it, and refused it: not asked again)
+    gpuDebug("ETC2 refused (" & $err & "): pictures unpacked for the GPU")
+    return Tex(0)
+  result = Tex(id)
+  glTexSize[id] = (w, h, kind)
+
 proc glNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
+  if kind in {tkEtc2, tkEtc2Alpha}: return glNewEtc2(w, h, kind, data)
   let (fmt, typ, align) = glFormat(kind)
   var id: GLuint
   gl.activeTexture(GL_TEXTURE0 + 3)
@@ -322,6 +365,7 @@ proc glNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
     result = Tex(0)
 
 proc glUpdateTexture(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.} =
+  if kind in {tkEtc2, tkEtc2Alpha}: return        # (made whole only)
   let (fmt, typ, align) = glFormat(kind)
   gl.activeTexture(GL_TEXTURE0 + 3)
   gl.bindTexture(GL_TEXTURE_2D, GLuint(t))

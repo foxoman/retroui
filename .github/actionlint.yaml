@@ -1,0 +1,4 @@
+# (actionlint: the labels of this project's own runners -- the Raspberry Pi of devices.yml)
+self-hosted-runner:
+  labels:
+    - raspberrypi

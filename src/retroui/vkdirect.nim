@@ -522,7 +522,7 @@ proc vdWarm(): bool {.nimcall.} =
 
 proc vdInfo(): GpuInfo {.nimcall.} =
   GpuInfo(api: gaVulkan, renderer: vk.name, version: vdApi, software: vulkanSoftware(), maxTexture: gMaxTex,
-          shaders: "SPIR-V", targets: true, copies: true, blendColor: true)
+          shaders: "SPIR-V", targets: true, copies: true, blendColor: true, etc2: vk.etc2)
 
 proc vdReady(): bool {.nimcall.} =
   if vdPixels: gStarted and not gLost and gpuRelays.gpuPixelsSize != nil and gpuRelays.gpuPixelsSize().w > 0
@@ -570,6 +570,10 @@ proc vdKind(kind: TexKind): (int32, int, VkComponents) =
   of tkMask: (FmtR8, 1, VkComponents(r: 1, g: 1, b: 1, a: 3))
   of tkRgb565: (FmtR5G6B5, 2, VkComponents())
   of tkGrayAlpha: (FmtRg8, 2, VkComponents(r: 3, g: 3, b: 3, a: 4))
+  # (0.99.22: ETC2 as it is, red and blue swapped as it is read -- the kit's pictures are kept blue
+  # first; its block's bytes, negative)
+  of tkEtc2: (FmtEtc2Rgb, -8, VkComponents(r: 5, g: 4, b: 3, a: 6))
+  of tkEtc2Alpha: (FmtEtc2Rgba, -16, VkComponents(r: 5, g: 4, b: 3, a: 6))
 
 proc vdUpdate(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.} =
   let i = int(uint32(t))
@@ -968,7 +972,8 @@ proc vulkanFacts(): seq[(string, string)] {.nimcall.} =
   for t in gTexes:
     if t.used and not t.swap and t.img != 0:
       inc n
-      bytes += int64(t.w) * int64(t.h) * int64(max(1, t.bpp))
+      bytes += (if t.bpp < 0: int64((t.w + 3) div 4) * int64((t.h + 3) div 4) * int64(-t.bpp)
+                else: int64(t.w) * int64(t.h) * int64(max(1, t.bpp)))
   var bufs = 0
   var bufBytes = 0'i64
   for s in gSlots:

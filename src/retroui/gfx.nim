@@ -18,7 +18,7 @@ when (defined(gcc) or defined(clang)) and not defined(retroSizeOnly):
   {.localPassC: "-O3".}
 from std/strutils import toLowerAscii, contains
 import uirelays/[coords, screen]
-import ttf, typeset, raster, parallel, simdkit, frameprof, lru
+import ttf, typeset, raster, parallel, simdkit, frameprof, lru, etc2dec
 
 proc hashF*(x: float): Hash {.inline.} =
   ## A float's hash from all its bits. (Nim's `hash(float)` keeps only the
@@ -95,6 +95,9 @@ type
                  ## an opaque photo -- a poster, a backdrop -- in half the memory
     bfAlpha8     ## one byte a pixel in `packed`: how much of `ink` shows there -- a mask, a
                  ## shade, a shadow -- in a quarter of the memory
+    bfEtc2       ## (0.99.22) ETC2 blocks in `packed`, half a byte a pixel, opaque: what the GPU
+                 ## keeps as it is (`retroui/etc2`) -- an eighth of the memory there
+    bfEtc2Alpha  ## (0.99.22) ETC2 with EAC alpha, a byte a pixel: a quarter
 
   Bitmap* {.acyclic.} = ref object     # (no cycles: ORC never walks them, 0.97)
     ## A picture of any size (a photo, a thumbnail), 0xAARRGGBB per pixel.
@@ -107,7 +110,7 @@ type
     px*: seq[uint32]
     opaque*: bool        ## every pixel's alpha is 255 (drawn by copying)
     format*: BitmapFormat   ## (0.99) bfArgb32: `px`; the others: `packed`
-    packed*: seq[byte]      ## (0.99) the pixels of bfRgb565 and bfAlpha8
+    packed*: seq[byte]      ## (0.99) the pixels of bfRgb565 and bfAlpha8; bfEtc2's blocks (0.99.22)
     ink*: uint32            ## (0.99) bfAlpha8's color, 0xRRGGBB (black by default)
     stamp: uint64        ## any change
     whole: uint64        ## the last change of all of it
@@ -2179,15 +2182,18 @@ proc pixelsReady*(b: Bitmap): bool {.inline.} =
   b != nil and b.w > 0 and b.h > 0 and (case b.format
     of bfArgb32: b.px.len >= b.w * b.h
     of bfRgb565: b.packed.len >= 2 * b.w * b.h
-    of bfAlpha8: b.packed.len >= b.w * b.h)
+    of bfAlpha8: b.packed.len >= b.w * b.h
+    of bfEtc2, bfEtc2Alpha: b.packed.len >= etc2Bytes(b.w, b.h, b.format == bfEtc2Alpha))
 
 proc bitmapBytes*(b: Bitmap): int =
-  ## The memory `b`'s pixels take (0.99): 4, 2 or 1 bytes a pixel by its format.
+  ## The memory `b`'s pixels take (0.99): 4, 2 or 1 bytes a pixel by its format (ETC2's blocks:
+  ## half a byte, or one).
   if b == nil: 0
   else: (case b.format
-    of bfArgb32: 4
-    of bfRgb565: 2
-    of bfAlpha8: 1) * b.w * b.h
+    of bfArgb32: 4 * b.w * b.h
+    of bfRgb565: 2 * b.w * b.h
+    of bfAlpha8: b.w * b.h
+    of bfEtc2, bfEtc2Alpha: etc2Bytes(b.w, b.h, b.format == bfEtc2Alpha))
 
 proc rgb565Of*(argb: uint32): uint16 {.inline.} =
   ## A color as bfRgb565 keeps it (rounded to the nearest).
@@ -2212,6 +2218,22 @@ proc pixelOf*(b: Bitmap; x, y: int): uint32 =
   of bfArgb32: b.px[i]
   of bfRgb565: argbOf565(uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8)
   of bfAlpha8: (uint32(b.packed[i]) shl 24) or (b.ink and 0xFFFFFF'u32)
+  of bfEtc2, bfEtc2Alpha:
+    # (its block read: the one pixel of it)
+    let alpha = b.format == bfEtc2Alpha
+    let bb = if alpha: 16 else: 8
+    let at = ((y div 4) * ((b.w + 3) div 4) + x div 4) * bb
+    var blk: array[16, uint32]
+    var v = 0'u64
+    for k in 0 ..< 8: v = (v shl 8) or uint64(b.packed[at + (if alpha: 8 else: 0) + k])
+    colorBlock(v, blk)
+    if alpha:
+      v = 0
+      for k in 0 ..< 8: v = (v shl 8) or uint64(b.packed[at + k])
+      alphaBlock(v, blk)
+    blk[(y mod 4) * 4 + x mod 4]
+
+proc changed*(b: Bitmap)
 
 proc packedBitmap*(w, h: int; format: BitmapFormat; ink = 0'u32): Bitmap =
   ## A `w` x `h` bitmap of `format` (0.99): bfRgb565 black, bfAlpha8 clear (`ink` its color).
@@ -2224,12 +2246,25 @@ proc packedBitmap*(w, h: int; format: BitmapFormat; ink = 0'u32): Bitmap =
     result.packed = newSeq[byte](2 * result.w * result.h)
     result.opaque = true
   of bfAlpha8: result.packed = newSeq[byte](result.w * result.h)
+  of bfEtc2, bfEtc2Alpha:
+    result.packed = newSeq[byte](etc2Bytes(result.w, result.h, format == bfEtc2Alpha))
+    result.opaque = format == bfEtc2
 
 proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
   ## `b` in another format (0.99): bfRgb565 keeps the colors (on black where `b` is see-through,
   ## rounded to 5 and 6 bits), bfAlpha8 the alpha (`ink` its color), bfArgb32 all of it. `b` itself
-  ## when it is in that format already.
+  ## when it is in that format already. (0.99.22) A bfEtc2 picture is read in any of them; one
+  ## made ETC2 is `retroui/etc2`'s `etc2Of` (asked here: bfArgb32).
   if b == nil or (b.format == format and (format != bfAlpha8 or ink == 0 or ink == b.ink)): return b
+  if format in {bfEtc2, bfEtc2Alpha}: return toFormat(b, bfArgb32)
+  if b.format in {bfEtc2, bfEtc2Alpha}:
+    # (its blocks read once, then as any picture of all its pixels)
+    let whole = Bitmap(w: b.w, h: b.h, format: bfArgb32, opaque: b.format == bfEtc2)
+    etc2Decode(b.w, b.h, b.packed, b.format == bfEtc2Alpha, whole.px)
+    if format == bfArgb32:
+      changed(whole)
+      return whole
+    return toFormat(whole, format, ink)
   result = packedBitmap(b.w, b.h, format, if format == bfAlpha8 and ink == 0: b.ink else: ink)
   if not b.pixelsReady: return
   let n = b.w * b.h
@@ -2240,6 +2275,7 @@ proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
     of bfArgb32: b.px[i]
     of bfRgb565: argbOf565(uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8)
     of bfAlpha8: (uint32(b.packed[i]) shl 24) or (b.ink and 0xFFFFFF'u32)
+    of bfEtc2, bfEtc2Alpha: 0'u32                 # (read above)
   case format
   of bfArgb32:
     for i in 0 ..< n: result.px[i] = src(i)
@@ -2258,6 +2294,7 @@ proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
     if b.format == bfAlpha8: result.packed = b.packed      # (another ink: the same alpha)
     else:
       for i in 0 ..< n: result.packed[i] = byte(src(i) shr 24)
+  of bfEtc2, bfEtc2Alpha: discard                         # (returned above)
 
 proc changed*(b: Bitmap) =
   ## Tell the screen that `b.px` changed.
@@ -2340,12 +2377,20 @@ proc gpuHolds*(b: Bitmap): bool
   ## (0.99.11) The GPU holds `b` whole -- drawn from its texture: its pixels may be let go of
   ## (`releasePixels`).
 
+proc unpackedView(b: Bitmap): Bitmap
+proc drawnWithGpu*(): bool
+
 proc drawBitmap*(r: Rect; b: Bitmap) =
   ## Draw `b` stretched into `r`; the pixels are sampled at the screen's
   ## full resolution, so a photo stays sharp at any zoom. A big picture drawn
   ## at a quarter of its size or less, the same two frames running, is drawn
-  ## from a copy made at that size (`smallCopyBudget`).
+  ## from a copy made at that size (`smallCopyBudget`). (0.99.22) An ETC2 picture goes to the GPU
+  ## as it is; drawn by the processor, it is unpacked while it is drawn (the last four kept).
   if b == nil or r.w <= 0 or r.h <= 0 or intersect(r, curClip).w == 0: return
+  if b.format in {bfEtc2, bfEtc2Alpha} and not drawnWithGpu() and b.pixelsReady:
+    if b.stamp == 0: changed(b)
+    drawBitmap(r, unpackedView(b))
+    return
   if not b.pixelsReady and not gpuHolds(b): return    # (0.99.11: one the GPU holds alone too)
   if b.stamp == 0: changed(b)
   let small = if b.pixelsReady: smallCopyOf(b, r) else: nil
@@ -2769,6 +2814,22 @@ template masked*(r: Rect; corner: float; body: untyped) =
   try: body
   finally: endMask()
 
+proc sortInPlace[T](a: var seq[T]; before: proc (x, y: T): bool {.nimcall.}) =
+  ## (0.99.22) `a` put in order in place (Shell's sort): `algorithm.sort` makes a list for its
+  ## merges -- each frame it sorts in, an allocation. Not stable.
+  var gap = a.len div 2
+  while gap > 0:
+    for i in gap ..< a.len:
+      let t = a[i]
+      var j = i
+      while j >= gap and before(t, a[j - gap]):
+        a[j] = a[j - gap]
+        j -= gap
+      a[j] = t
+    gap = gap div 2
+
+var antRuns: seq[tuple[key: int64; r: array[4, int32]]]
+
 proc marchingAnts*(area: Rect; segs: openArray[array[4, int32]]; phase: int) =
   ## A selection's outline over a picture drawn in `area`: `segs` are
   ## horizontal and vertical runs (x0, y0, x1, y1; device pixels from the
@@ -2783,10 +2844,12 @@ proc marchingAnts*(area: Rect; segs: openArray[array[4, int32]]; phase: int) =
   const PieceW = 256
   let ox = area.x * pxScale
   let oy = area.y * pxScale
-  var pieces: Table[int64, seq[int32]]
+  # (0.99.22: the runs in a list kept, put in order of their piece -- a table of lists made each
+  # frame the ants march, before)
+  antRuns.setLen(0)
   template put(x0, y0, x1, y1: int) =
     let key = (int64((oy + y0) div PieceH) shl 32) or int64((ox + x0) div PieceW)
-    pieces.mgetOrPut(key, @[]).add [int32(x0), int32(y0), int32(x1), int32(y1)]
+    antRuns.add (key, [int32(x0), int32(y0), int32(x1), int32(y1)])
   for s in segs:
     if s[1] == s[3] - 1 or s[1] == s[3]:            # horizontal
       var x = int(s[0])
@@ -2802,12 +2865,17 @@ proc marchingAnts*(area: Rect; segs: openArray[array[4, int32]]; phase: int) =
         let ny = min(ye, ((oy + y) div PieceH + 1) * PieceH - oy)
         put(int(s[0]), y, int(s[0]) + 1, ny)
         y = ny
-  for key, list in pieces:
+  sortInPlace(antRuns, proc (x, y: tuple[key: int64; r: array[4, int32]]): bool {.nimcall.} = x.key < y.key)
+  var i = 0
+  while i < antRuns.len:
+    var j = i
     var bx0, by0 = high(int)
     var bx1, by1 = low(int)
-    for i in countup(0, list.high, 4):
-      bx0 = min(bx0, int(list[i])); by0 = min(by0, int(list[i + 1]))
-      bx1 = max(bx1, int(list[i + 2])); by1 = max(by1, int(list[i + 3]))
+    while j < antRuns.len and antRuns[j].key == antRuns[i].key:
+      let q = antRuns[j].r
+      bx0 = min(bx0, int(q[0])); by0 = min(by0, int(q[1]))
+      bx1 = max(bx1, int(q[2])); by1 = max(by1, int(q[3]))
+      inc j
     # (the box in logical pixels, a pixel larger than the device run)
     let s = max(1, pxScale)
     let box = rect(area.x + bx0 div s, area.y + by0 div s, (bx1 - bx0 + s - 1) div s + 1,
@@ -2815,11 +2883,14 @@ proc marchingAnts*(area: Rect; segs: openArray[array[4, int32]]; phase: int) =
     let a = imgArena.len
     imgArena.add cast[uint32](int32(ox))           # (the area's corner, device pixels)
     imgArena.add cast[uint32](int32(oy))
-    for v in list: imgArena.add cast[uint32](v)
-    add Cmd(kind: ckAnts, r: box, clip: cl, a: a.int32, b: int32(list.len), mag: int32(phase and 7))
     var h = 0xcbf29ce484222325'u64
-    for v in list: h = (h xor uint64(cast[uint32](v))) * 0x100000001B3'u64
+    for k in i ..< j:
+      for v in antRuns[k].r:
+        imgArena.add cast[uint32](v)
+        h = (h xor uint64(cast[uint32](v))) * 0x100000001B3'u64
+    add Cmd(kind: ckAnts, r: box, clip: cl, a: a.int32, b: int32((j - i) * 4), mag: int32(phase and 7))
     mixLast(h xor uint64(phase and 7))
+    i = j
 
 # ---- Rasterizing ------------------------------------------------------------
 #
@@ -3945,6 +4016,7 @@ proc rasterBitmap(c: Cmd) =
   let dh = c.r.h * s
   let cl = intersect(devClip(c.clip), rect(dx, dy, dw, dh))
   if cl.w <= 0 or cl.h <= 0 or not b.pixelsReady: return
+  if b.format in {bfEtc2, bfEtc2Alpha}: return      # (unpacked when drawn: `drawBitmap`)
   if b.format != bfArgb32:
     # (a packed picture, 0.99: each screen pixel's nearest, unpacked as it is drawn -- bfRgb565
     # copied, bfAlpha8 its ink mixed in by its alpha)
@@ -5499,7 +5571,7 @@ proc takeScreenPixel(fb: ptr UncheckedArray[uint32]) =
 proc forgetBlurs(all = false) =
   ## (the blurs kept that were not on the screen in the last frames let go of: all of them)
   var gone: seq[uint64]
-  for key, k in blurKept:
+  for key, k in blurKept.mpairs:        # (not `pairs`: each blur's pixels copied, 0.99.22)
     if all or k.used + 1 < frameNo: gone.add key
   for key in gone:
     let k = addr blurKept[key]
@@ -5913,7 +5985,11 @@ proc drawingMemory*(): seq[tuple[what: string; bytes: int64]] =
   for e in texCache.values:
     if not e.outside:
       for t in e.tiles:
-        if t.page < 0: pics += int64(t.w) * t.h * (if e.packed: 2 else: 4)
+        if t.page < 0:
+          pics += (case e.etc2
+                   of 1: int64(t.w) * t.h div 2
+                   of 2: int64(t.w) * t.h
+                   else: int64(t.w) * t.h * (if e.packed: 2 else: 4))
   result.add ("GPU pictures", pics)
   var pages = 0'i64
   for a in picPages:

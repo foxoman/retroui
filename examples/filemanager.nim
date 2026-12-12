@@ -3167,10 +3167,22 @@ var
   statusOf: Hash = 1                     # (what the status bar's texts were made for)
   statusLeft, statusFree, statusClip, statusZone: string
 
+proc sizeShown(bytes: int64): int64 =
+  ## (a number that changes when `sizeText(bytes)` does: the free space moves by bytes all the
+  ## time -- other programs write --, its text by a tenth of a gigabyte: 0.99.22)
+  if bytes < 1024: return bytes
+  var v = bytes.float / 1024
+  var u = 0
+  while v >= 1024 and u < 4:
+    v /= 1024
+    inc u
+  (int64(u + 1) shl 56) or (if v < 10: int64(v * 10 + 0.5) else: int64(v + 0.5) * 10)
+
 proc status() =
   # (its texts made again only when what they say changed: nothing made each frame -- 0.99.20)
   let space = if tab.special == spFolder: diskSpaceCached(folder.dir) else: (0'i64, 0'i64)
-  var k = hash(tab.special) !& hash(uiLanguageGeneration()) !& hash(space.free) !& hash(space.total) !&
+  var k = hash(tab.special) !& hash(uiLanguageGeneration()) !& hash(sizeShown(space.free)) !&
+          hash(sizeShown(space.total)) !&
           hash(clipPaths.len) !& hash(clipCut) !& hash(placeList().len) !& hash(trashBox.items.len)
   if tab.special == spFolder:
     var bytes = 0'i64

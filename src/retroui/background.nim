@@ -514,12 +514,85 @@ proc laterAsk(what: AskKind; path: string; flag: bool; freshMs, waitMs: int) =
         var x = laters[key]
         if x.gen != asked: return
         x.pending = false
+        let changed = not x.known or x.value != r.answer   # (0.99.22: no frame for the same answer)
         x.known = true
         x.value = move r.answer
         x.at = ui.now
         laters[key] = x
-        ui.redraw = true)
+        if changed: ui.redraw = true)
     if not e.known: waitFor(key, waitMs)
+
+when defined(linux) and not defined(emscripten):
+  import std/[posix, hashes]
+
+  # (0.99.22: a folder's date and its disk's free space, asked again every few seconds, asked here
+  # on a disk of this machine -- a stat, nothing made --; on a network's (NFS, SMB, a FUSE file
+  # system) on a thread as before: one that does not answer holds up nothing)
+  var
+    mountsBuf: array[65536, char]
+    mountsHash = 0
+    mountsAt = -100_000
+    mountsLocal: seq[tuple[point: string; local: bool]]   # (made again when the mounts change)
+    hereBuf: string
+
+  proc onLocalDisk(path: string): bool =
+    if path.len == 0 or path[0] != '/': return false
+    if ui.now - mountsAt > 1500 or ui.now < mountsAt:
+      mountsAt = ui.now
+      var n = 0
+      let fd = posix.open("/proc/self/mounts", O_RDONLY)
+      if fd >= 0:
+        while n < mountsBuf.len:
+          let r = posix.read(fd, addr mountsBuf[n], mountsBuf.len - n)
+          if r <= 0: break
+          n += r
+        discard posix.close(fd)
+      let h = int(hash(toOpenArray(mountsBuf, 0, n - 1)))
+      if h != mountsHash or mountsLocal.len == 0:
+        mountsHash = h
+        mountsLocal.setLen(0)
+        var txt = newString(n)                 # (when the mounts changed only)
+        if n > 0: copyMem(addr txt[0], addr mountsBuf[0], n)
+        for line in txt.splitLines:
+          let f = line.split(' ')
+          if f.len < 3: continue
+          let kind = f[2]
+          let remote = kind in ["nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "ceph",
+                                "glusterfs", "davfs", "lustre", "gfs2", "ocfs2"] or
+                       (kind.startsWith("fuse.") and kind != "fuse.portal")
+          mountsLocal.add (f[1].replace("\\040", " "), not remote)
+    var best = -1
+    var local = false
+    for m in mountsLocal.mitems:         # (not `items`: each mount's text copied, each look)
+      template p: untyped = m.point
+      if p.len > best and path.startsWith(p) and
+         (p.len == 1 or path.len == p.len or path[p.len] == '/'):
+        best = p.len
+        local = m.local
+    local
+
+  proc answerHere(what: AskKind; path: string; value: var seq[string]): bool =
+    ## (a local disk's answer, written over the last one: true when it changed)
+    var a, b: int64
+    case what
+    of akModTime:
+      var st: Stat
+      if stat(path.cstring, st) != 0: return false
+      a = int64(st.st_mtim.tv_sec)
+      b = int64(st.st_mtim.tv_nsec)
+    of akDiskSpace:
+      var sv: Statvfs
+      if statvfs(path.cstring, sv) != 0: return false
+      a = int64(sv.f_bavail) * int64(sv.f_frsize)
+      b = int64(sv.f_blocks) * int64(sv.f_frsize)
+    else: return false
+    for i in 0 .. 1:
+      hereBuf.setLen(0)
+      hereBuf.addInt(if i == 0: a else: b)
+      if value[i] != hereBuf:
+        value[i].setLen(0)
+        value[i].add hereBuf
+        result = true
 
 proc laterAt(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): ptr Later =
   ## (`later` as it is kept -- nil while nothing is known of it --: what is known and fresh is
@@ -531,6 +604,11 @@ proc laterAt(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0
   laters.withValue(laterKeyBuf, e):
     let stale = freshMs >= 0 and (ui.now - e.at > freshMs or ui.now < e.at)
     if e.known and (not stale or e.pending): return addr e[]
+    when declared(answerHere):
+      if what in {akModTime, akDiskSpace} and e.known and e.value.len == 2 and onLocalDisk(path):
+        if answerHere(what, path, e.value): ui.redraw = true
+        e.at = ui.now
+        return addr e[]
   laterAsk(what, path, flag, freshMs, waitMs)
   laterKeyBuf.setLen(0)
   laterKeyBuf.addInt ord(what)

@@ -232,12 +232,32 @@ proc setUp() =
     turnedSheet = spriteSheet(bunny, smooth = true)
     turnedSprites.setLen(2000)
 
+var figure: string
+
+proc add2(s: var string; n: int) =
+  if n < 10: s.add '0'
+  s.addInt n
+
+template numbered(what: string; i: int): string =
+  figure.setLen(0)
+  figure.add what
+  figure.addInt i
+  figure
+
+template written(body: untyped): string =
+  # (0.99.22: a text of several parts written in the kept buffer -- `figure.add`... --, as GPUI
+  # Fast's scenes and the feed now write theirs: what is counted is the kit's)
+  figure.setLen(0)
+  body
+  figure
+
 proc post(i: int; w: int) =
   ## (one post of the feed)
   withId(i):
     row:
       avatar(Names[i mod Names.len], size = dp(36))
-      label Names[i mod Names.len] & " · " & $(i mod 59 + 1) & "m", bold = true
+      label written((figure.add Names[i mod Names.len]; figure.add " · "; figure.addInt(i mod 59 + 1);
+                    figure.add 'm')), bold = true
     paragraph(Texts[(i * 7) mod Texts.len], w = w)
     if i mod 3 == 0:
       drawBitmap(place(0, w * 9 div 16, fill = true), photos[i mod photos.len])
@@ -252,17 +272,19 @@ const SceneFrames = 600
 # (0.99.5: each scene's text made in a buffer kept from frame to frame -- `addInt`, a grid's
 # `cell(row, col, into)`, `withId` for a spring in a loop --, as an app that allocates nothing a
 # frame writes it: what is counted is the kit's)
-var figure: string
-
-proc add2(s: var string; n: int) =
-  if n < 10: s.add '0'
-  s.addInt n
-
-template numbered(what: string; i: int): string =
-  figure.setLen(0)
-  figure.add what
-  figure.addInt i
-  figure
+proc quoteCell(row, col: int; into: var string) =
+  case col
+  of 0: (into.add "SYM"; into.addInt row)
+  of 1: (into.add Names[row mod Names.len]; into.add " Holdings")
+  of 2: into.addNumber(float(row mod 997) + 0.25, 2, thousands = false)
+  of 3:
+    into.add(if row mod 3 == 0: "-" else: "+")
+    into.addNumber(float(row mod 13) / 10, 2, thousands = false)
+    into.add '%'
+  of 4: into.addInt(row * 37 mod 100_000)
+  of 5: into.addNumber(float(row mod 997) + 1.5, 2, thousands = false)
+  of 6: into.addNumber(float(row mod 997) - 1.5, 2, thousands = false)
+  else: into.add(if row mod 2 == 0: "NASDAQ" else: "NYSE")
 
 proc logCell(row, col: int; into: var string) =
   case col
@@ -530,13 +552,14 @@ app "Bench", 800, 600:
     beginPanel(area.h, "side", scrollBy = (if phase != 2: 0 elif was == sideScroll and was > 0: -was else: 32))
     sideScroll = was                       # (at its end it stays: back to its top then)
     for i in 0 ..< 243:
-      label "Page " & $(i + 1) & ": " & Names[i mod Names.len] & "'s components"
+      label written((figure.add "Page "; figure.addInt(i + 1); figure.add ": ";
+                    figure.add Names[i mod Names.len]; figure.add "'s components"))
     endPanel()
     discard popFrame()
     pushFrame(rect(area.x + 230, area.y, area.w - 230, 0))
     label "Buttons", bold = true
     row:
-      for k in 0 ..< 4: discard button("Button " & $k)
+      for k in 0 ..< 4: discard button(numbered("Button ", k))
     var on = true
     discard checkbox("A checkbox", on)
     var v = 40
@@ -547,16 +570,7 @@ app "Bench", 800, 600:
     # (GPUI Fast's: a data table of 5,000 rows, scrolled 32 pixels a frame, back at its end)
     if phase == 2 and tableId != 0:
       state(tableId).scrollY = (state(tableId).scrollY + 32) mod (5000 * ItemH - 400)
-    discard grid(tableCols, 5000, proc (row, col: int): string =
-      case col
-      of 0: "SYM" & $row
-      of 1: Names[row mod Names.len] & " Holdings"
-      of 2: formatFloat(float(row mod 997) + 0.25, ffDecimal, 2)
-      of 3: (if row mod 3 == 0: "-" else: "+") & formatFloat(float(row mod 13) / 10, ffDecimal, 2) & "%"
-      of 4: $(row * 37 mod 100_000)
-      of 5: formatFloat(float(row mod 997) + 1.5, ffDecimal, 2)
-      of 6: formatFloat(float(row mod 997) - 1.5, ffDecimal, 2)
-      else: (if row mod 2 == 0: "NASDAQ" else: "NYSE"), tableSel, height = -1)
+    discard grid(tableCols, 5000, quoteCell, tableSel, height = -1)
     tableId = ui.lastId
   of "messages":
     # (GPUI Fast's: a list of 5,000 messages, scrolled 32 pixels a frame)
@@ -566,7 +580,8 @@ app "Bench", 800, 600:
         row:
           avatar(Names[i mod Names.len], size = dp(28))
           label Names[i mod Names.len], bold = true
-          label $(i mod 12 + 1) & ":" & align($(i mod 60), 2, '0'), color = ui.theme.gray
+          label written((figure.addInt(i mod 12 + 1); figure.add ':'; figure.add2(i mod 60))),
+                color = ui.theme.gray
         paragraph(Texts[(i * 3) mod Texts.len], w = available())
   of "quotes":
     # (GPUI Fast's: a trading workspace's watchlist, a stream of quotes changing a tenth of it
@@ -580,10 +595,11 @@ app "Bench", 800, 600:
         quotes[i] = (quotes[i][0] + d, d)
     for i in 0 ..< 60:
       row([70, 180, 90, 80]):
-        label "SYM" & $i, bold = true
-        label Names[i mod Names.len] & " Holdings"
-        label formatFloat(quotes[i][0], ffDecimal, 2)
-        label (if quotes[i][1] >= 0: "+" else: "") & formatFloat(quotes[i][1], ffDecimal, 2),
+        label numbered("SYM", i), bold = true
+        label written((figure.add Names[i mod Names.len]; figure.add " Holdings"))
+        label written(figure.addNumber(quotes[i][0], 2, thousands = false))
+        label written((if quotes[i][1] >= 0: figure.add '+'
+                       figure.addNumber(quotes[i][1], 2, thousands = false))),
               color = (if quotes[i][1] >= 0: color(20, 140, 60) else: color(200, 40, 40))
   else:
     label $count, bold = true

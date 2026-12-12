@@ -363,6 +363,7 @@ type
     swapchainOk: bool
     api: uint32                        ## (0.99.12: the device's Vulkan version)
     ahb: bool                          ## (0.99.12, Android: a video decoder's buffers read in place)
+    etc2: bool                         ## (0.99.22: the device reads ETC2 pictures -- turned on)
 
 var
   vk: VkState
@@ -558,10 +559,22 @@ proc open(): bool =
           devExts.add "VK_EXT_queue_family_foreign"
           ycbcr = VkYcbcrFeatures(sType: 1000156004, samplerYcbcrConversion: 1)
           vk.ahb = true
+  # (0.99.22: ETC2 pictures read as they are, where the device has them: a feature to turn on)
+  var feats: array[55, uint32]
+  var asked: array[55, uint32]
+  let getFeats = cast[proc (d: VkHandle; f: ptr array[55, uint32]) {.vkcall.}](
+    vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceFeatures"))
+  vk.etc2 = false
+  if getFeats != nil and getEnv("RETRO_ETC2") != "0":
+    getFeats(vk.phys, addr feats)
+    if feats[20] != 0:                     # (textureCompressionETC2)
+      asked[20] = 1
+      vk.etc2 = true
   var dinfo = VkDeviceCreateInfo(sType: StDeviceCreateInfo, pNext: (if vk.ahb: addr ycbcr else: nil),
                                  queueCreateInfoCount: 1, pQueueCreateInfos: addr qinfo,
                                  enabledExtensionCount: uint32(devExts.len),
-                                 ppEnabledExtensionNames: if devExts.len > 0: addr devExts[0] else: nil)
+                                 ppEnabledExtensionNames: if devExts.len > 0: addr devExts[0] else: nil,
+                                 pEnabledFeatures: (if vk.etc2: addr asked else: nil))
   vk.dev = nil
   if vk.ahb and (vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil):
     # (a driver that lists them and refuses them: the device as before, videos through OpenGL)

@@ -52,6 +52,8 @@ type
     stamp: uint64              ## ... and its last change
     used: int                  ## the frame it was last drawn in
     packed: bool               ## (0.99.1) two bytes a pixel: a bfRgb565 or bfAlpha8 picture's
+    etc2: int8                 ## (0.99.22) held as ETC2 on the GPU: 1 opaque (half a byte a pixel),
+                               ## 2 with alpha (a byte)
     changes: int               ## (0.99.21) its changes sent while it is in a page: past a few, a
                                ## texture of its own
 
@@ -180,6 +182,9 @@ var gpuTally*: tuple[frames, draws, vertices, pixels: int]
   ## (0.99.21) What the GPU was given since the app started: the frames it showed, its draw
   ## calls, the vertices and the pixels sent (pictures, glyphs, shapes). A smoke run's line says it
   ## a frame (`RETRO_SMOKE`, tools/appbench.sh's table).
+var
+  trimGone: seq[pointer]                ## (0.99.22) the textures trimmed: lists kept
+  trimAll: seq[(int, int, pointer)]
 
 proc newTex(w, h: int; kind: TexKind; data: pointer): Tex {.inline.} =
   if data != nil: inc gpuTally.pixels, w * h
@@ -284,8 +289,8 @@ proc shaped(b: Bitmap): bool =
   ## (a picture whose corners are see-through -- a rounded pane, an icon, a mask --: a square
   ## placeholder would not be its shape)
   case b.format
-  of bfRgb565: false
-  of bfAlpha8: true
+  of bfRgb565, bfEtc2: false
+  of bfAlpha8, bfEtc2Alpha: true
   of bfArgb32:
     not b.opaque and b.w > 0 and b.h > 0 and b.px.len >= b.w * b.h and
       ((b.px[0] shr 24) < 255 or (b.px[b.w - 1] shr 24) < 255 or
@@ -316,7 +321,7 @@ proc forgetGpuBlurs() =
   ## (the blurs made by shaders, whose texture is gone, forgotten: made again, the frame under
   ## them drawn again)
   var gone: seq[uint64]
-  for key, k in blurKept:
+  for key, k in blurKept.mpairs:        # (not `pairs`: each blur's pixels copied, 0.99.22)
     if k.tex == 0 and k.px.len == 0: gone.add key
   for key in gone: blurKept.del key
 
@@ -426,7 +431,7 @@ proc gpuTrimAtRest(deep = true) =
   ## backend's own image: what the very next frame has to make again before it can be shown.
   if not gpuOn or gpuGen < 0 or not be.ready(): return
   var gone: seq[pointer]
-  for k, e in texCache:
+  for k, e in texCache.mpairs:          # (not `pairs`: each entry's tiles copied, 0.99.22)
     if e.used < gpuFrame and not e.outside: gone.add k
   for k in gone:
     for t in texCache[k].tiles: freeTile(t)
@@ -801,14 +806,19 @@ proc bitsMask(key: uint64; w, h: int; build: proc (put: proc (x, y: int) {.closu
     if x >= 0 and y >= 0 and x < w and y < h: scratchBytes[y * w + x] = 255)
   maskAtlas.atlasPut(key, w, h, addr scratchBytes[0])
 
+var sysTextNow: string
+
 proc gpuSysText(c: Cmd; clip: Rect) =
   ## The platform's text (scripts the built-in fonts lack), as the driver
   ## hands it out (`renderText`): its coverage in the mask atlas, in the
   ## text's color. (A driver without it: not drawn on the GPU.)
-  let run = sysRunOf(arena[c.a ..< c.a + c.b])
+  # (0.99.22: the text out of the arena into a string kept, not two new ones a draw)
+  sysTextNow.setLen(c.b)
+  if c.b > 0: copyMem(addr sysTextNow[0], unsafeAddr arena[c.a], c.b)
+  let run = sysRunOf(sysTextNow)
   if run == nil or run.w <= 0 or run.h <= 0: return
   var key = 0xcbf29ce484222325'u64
-  for ch in arena[c.a ..< c.a + c.b]: key = (key xor ord(ch).uint64) * 0x100000001B3'u64
+  for ch in sysTextNow: key = (key xor ord(ch).uint64) * 0x100000001B3'u64
   key = (7'u64 shl 56) xor (key shr 8) xor uint64(FontH * pxScale)
   let e = maskAtlas.atlasPut(key, run.w, run.h, addr run.cover[0])
   if e.w < 0: return
@@ -1002,6 +1012,34 @@ proc colorPicture(key: uint64; w, h: int; src: proc (i: int): uint32 {.closure.}
     scratchPx[i] = if (p shr 24) != 0: p or 0xFF000000'u32 else: 0'u32
   colorAtlas.atlasPut(key, w, h, addr scratchPx[0])
 
+# (0.99.22: what the atlas lacks made in procs of their own, called only then -- a closure in a
+# proc makes its room at each call, the picture in the atlas or not)
+template atlasOr(a: Atlas; key: uint64; make: untyped): AtlasEntry =
+  var found: AtlasEntry
+  var has = false
+  a.map.withValue(key, e):
+    found = e[]
+    has = true
+  if not has: found = make
+  found
+
+proc makeImage(key: uint64; w, h, a: int): AtlasEntry =
+  colorPicture(key, w, h, proc (i: int): uint32 = imgArena[a + i])
+
+proc makePix(key: uint64; ic: ptr Icon): AtlasEntry =
+  colorPicture(key, ic.w, ic.h, proc (i: int): uint32 = ic.px[i])
+
+proc makePixEmboss(key: uint64; ic: ptr Icon): AtlasEntry =
+  let iw = ic.w
+  let ih = ic.h
+  bitsMask(key, iw, ih, proc (put: proc (x, y: int) {.closure.}) =
+    for j in 0 ..< ih:
+      for i in 0 ..< iw:
+        let p = ic.px[j * iw + i]
+        if (p shr 24) == 0: continue
+        let luma = ((p shr 16) and 0xFF) * 3 + ((p shr 8) and 0xFF) * 6 + (p and 0xFF)
+        if luma < 1300: put(i, j))
+
 proc gpuImage(c: Cmd; clip: Rect) =
   let cl = intersect(clip, devClip(c.clip))
   let m = max(1, c.mag.int)
@@ -1011,8 +1049,7 @@ proc gpuImage(c: Cmd; clip: Rect) =
   var key = 0xcbf29ce484222325'u64
   for i in 0 ..< w * h: key = (key xor uint64(imgArena[c.a.int + i])) * 0x100000001B3'u64
   key = (5'u64 shl 56) xor (key shr 8) xor uint64(w)
-  let a = c.a.int
-  let e = colorPicture(key, w, h, proc (i: int): uint32 = imgArena[a + i])
+  let e = colorAtlas.atlasOr(key, makeImage(key, w, h, c.a.int))
   if e.w < 0: return
   let s = pxScale * m
   colorAtlas.atlasQuad(e, float32(c.r.x * pxScale), float32(c.r.y * pxScale), float32(w * s),
@@ -1036,14 +1073,7 @@ proc gpuPixIcon(c: Cmd; clip: Rect) =
   if c.flags != 0:
     # disabled: the dark pixels embossed (white, then gray one pixel up-left)
     let key = (7'u64 shl 56) or (uint64(c.a) shl 1) or uint64(ord(big)) or hk
-    let px = ic.px
-    let e = bitsMask(key, iw, ih, proc (put: proc (x, y: int) {.closure.}) =
-      for j in 0 ..< ih:
-        for i in 0 ..< iw:
-          let p = px[j * iw + i]
-          if (p shr 24) == 0: continue
-          let luma = ((p shr 16) and 0xFF) * 3 + ((p shr 8) and 0xFF) * 6 + (p and 0xFF)
-          if luma < 1300: put(i, j))
+    let e = maskAtlas.atlasOr(key, makePixEmboss(key, ic))
     if e.w < 0: return
     let d = float32(d0)
     maskAtlas.atlasQuad(e, float32(ox) + d, float32(oy) + d, float32(iw * f), float32(ih * f),
@@ -1052,8 +1082,7 @@ proc gpuPixIcon(c: Cmd; clip: Rect) =
                         0x808080'u32, 255, cl)
     return
   let key = (6'u64 shl 56) or (uint64(c.a) shl 1) or uint64(ord(big)) or hk
-  let px = ic.px
-  let e = colorPicture(key, iw, ih, proc (i: int): uint32 = px[i])
+  let e = colorAtlas.atlasOr(key, makePix(key, ic))
   if e.w < 0: return
   colorAtlas.atlasQuad(e, float32(ox), float32(oy), float32(iw * f), float32(ih * f), 0, 255, cl)
 
@@ -1273,6 +1302,29 @@ proc syncPacked(e: var TexEntry; b: Bitmap; dirty: Rect; whole: bool) =
       elif dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
         uploadPacked(t, b, dirty.y, dirty.y + dirty.h, false)
 
+var etc2Px: seq[uint32]             ## (a GPU without ETC2: a picture of it unpacked to be sent)
+
+proc syncEtc2(e: var TexEntry; b: Bitmap) =
+  ## (0.99.22) An ETC2 picture's texture: its blocks as they are, where the GPU reads them and it
+  ## fits one texture -- else unpacked and sent as any picture's (in tiles), not kept unpacked.
+  for t in e.tiles: freeTile(t)
+  e.tiles.setLen(0)
+  e.w = b.w
+  e.h = b.h
+  e.packed = false
+  e.etc2 = 0
+  let alpha = b.format == bfEtc2Alpha
+  if gpuCaps.etc2 and b.w <= maxTex and b.h <= maxTex:
+    let tex = newTex(b.w, b.h, (if alpha: tkEtc2Alpha else: tkEtc2), unsafeAddr b.packed[0])
+    if tex != Tex(0):
+      e.tiles.add ownTile(tex, 0, 0, b.w, b.h)
+      e.etc2 = (if alpha: 2 else: 1)
+      return
+  etc2Decode(b.w, b.h, b.packed, alpha, etc2Px)
+  if etc2Px.len > 0:
+    syncPixels(e, cast[ptr UncheckedArray[uint32]](addr etc2Px[0]), b.w, b.h, rect(0, 0, 0, 0), true)
+  etc2Px = @[]                          # (a big poster's pixels: not kept)
+
 proc syncBitmap(b: Bitmap): ptr TexEntry =
   ## The bitmap's textures, brought up to date (only the rows that changed
   ## sent again, when that is all).
@@ -1280,6 +1332,14 @@ proc syncBitmap(b: Bitmap): ptr TexEntry =
   result = addr texCache.mgetOrPut(key, TexEntry())
   if not b.pixelsReady:
     result.used = gpuFrame                # (0.99.11: held by the GPU alone -- `releasePixels`)
+    return
+  if b.format in {bfEtc2, bfEtc2Alpha}:
+    if result.whole != b.whole or result.stamp != b.stamp or result.tiles.len == 0 or
+       result.w != b.w or result.h != b.h:
+      syncEtc2(result[], b)
+      result.whole = b.whole
+      result.stamp = b.stamp
+    result.used = gpuFrame
     return
   if b.format != bfArgb32:
     if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
@@ -1398,26 +1458,28 @@ proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: u
     v(pts[0]); v(pts[i]); v(pts[i + 1]); v(pts[i + 1])
     batches[^1].count += 4
 
-proc clipPoly(pts: seq[array[4, float32]]; cl: Rect): seq[array[4, float32]] =
-  ## (a convex shape cut to the rectangle `cl`, its texture coordinates cut with it)
-  result = pts
+var clipSpare: seq[array[4, float32]]
+  ## (0.99.22: `clipPoly`'s other list, kept -- a turned sprite cut makes none)
+
+proc clipPoly(pts: var seq[array[4, float32]]; cl: Rect) =
+  ## (a convex shape cut to the rectangle `cl` in place, its texture coordinates cut with it)
   let edges = [(0, float32(cl.x), 1'f32), (0, float32(cl.x + cl.w), -1'f32),
                (1, float32(cl.y), 1'f32), (1, float32(cl.y + cl.h), -1'f32)]
   for (axis, at, side) in edges:
-    if result.len == 0: return
-    let inp = result
-    result.setLen(0)
-    for i in 0 ..< inp.len:
-      let a = inp[i]
-      let b = inp[(i + 1) mod inp.len]
+    if pts.len == 0: return
+    clipSpare.setLen(0)
+    for i in 0 ..< pts.len:
+      let a = pts[i]
+      let b = pts[(i + 1) mod pts.len]
       let da = (a[axis] - at) * side
       let db = (b[axis] - at) * side
-      if da >= 0: result.add a
+      if da >= 0: clipSpare.add a
       if (da >= 0) != (db >= 0):
         let t = da / (da - db)
         var m: array[4, float32]
         for k in 0 .. 3: m[k] = a[k] + (b[k] - a[k]) * t
-        result.add m
+        clipSpare.add m
+    swap(pts, clipSpare)
 
 var turnedPts: seq[array[4, float32]]
 
@@ -1468,7 +1530,8 @@ proc gpuTurned(c: Cmd; clip: Rect) =
     turnedPts[1] = [p1[0], p1[1], u1, v0]
     turnedPts[2] = [p2[0], p2[1], u1, v1]
     turnedPts[3] = [p3[0], p3[1], u0, v1]
-    polyTex(clipPoly(turnedPts, cl), tl.tex, linear, al, tint)
+    clipPoly(turnedPts, cl)
+    polyTex(turnedPts, tl.tex, linear, al, tint)
 
 proc gpuTex(c: Cmd; clip: Rect) =
   ## A picture sent with `gpuImage`, at its device rectangle.
@@ -1675,6 +1738,10 @@ proc gpuBarrier(c: Cmd) =
 
 proc weighedPass(f: FxPass; src: Tex; area: Rect; params: var seq[float32])
 
+var passPs: seq[float32]
+  ## (0.99.22: a pass's numbers, a list kept -- a pane, a glass, a mask's corner drawn each frame
+  ## make none)
+
 proc gpuMaterial(c: Cmd) =
   ## (0.99.11) A pane of the glass material by its shader (`fxMaterial`): no picture made, sent or
   ## kept -- the grain a tile of 128 x 128 on the GPU. Where the GPU has no such pass: its pixels
@@ -1702,7 +1769,9 @@ proc gpuMaterial(c: Cmd) =
     grainTex = newTex(128, 128, tkMask, addr g[0])
   let w = float32(dr.w)
   let h = float32(dr.h)
-  var ps = @[float32(dr.x), float32(dr.y), w, h,
+  template ps: untyped = passPs
+  ps.setLen(0)
+  ps.add [float32(dr.x), float32(dr.y), w, h,
              p(2), p(3), p(4), p(5),
              p(7), p(8), p(9), p(10),
              p(12), p(13), p(14), p(15),
@@ -1787,18 +1856,24 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
   # textures of bitmaps not drawn for a while given back; and past the
   # budget, the least recently drawn at once
   if gpuFrame mod 16 == 0:
-    var gone: seq[pointer]
-    var all: seq[(int, int, pointer)]           # (used, bytes, key)
+    template gone: untyped = trimGone           # (0.99.22: lists kept, not two new ones each 16 frames)
+    template all: untyped = trimAll             # (used, bytes, key)
+    gone.setLen(0)
+    all.setLen(0)
     var total = 0
-    for k, e in texCache:
+    for k, e in texCache.mpairs:        # (not `pairs`: each entry's tiles copied, 0.99.22)
       var bytes = 0
-      for t in e.tiles: bytes += t.w * t.h * (if e.packed: 2 else: 4)
+      for t in e.tiles:
+        bytes += (case e.etc2
+                  of 1: t.w * t.h div 2
+                  of 2: t.w * t.h
+                  else: t.w * t.h * (if e.packed: 2 else: 4))
       if gpuFrame - e.used > 120 and gpuFrame mod 64 == 0: gone.add k
       else:
         total += bytes
         all.add (e.used, bytes, k)
     if total > gpuTextureBudget:
-      all.sort(proc (a, b: (int, int, pointer)): int = cmp(a[0], b[0]))
+      sortInPlace(all, proc (x, y: (int, int, pointer)): bool {.nimcall.} = x[0] < y[0])
       for (used, bytes, k) in all:
         if total <= gpuTextureBudget * 3 div 4 or used >= gpuFrame - 1: break
         gone.add k
@@ -2501,6 +2576,10 @@ proc gpuMode*(): GpuMode = gpuWanted
   ## How frames are to be drawn (see `setGpuMode`).
 
 proc drawnWithGpu*(): bool = gpuOn
+
+proc gpuReadsEtc2*(): bool = gpuOn and gpuCaps.etc2
+  ## (0.99.22) Whether the GPU drawing now takes ETC2 pictures as they are (bfEtc2, bfEtc2Alpha:
+  ## `retroui/etc2`); false: they are unpacked for it.
   ## Frames are being drawn with the GPU now.
 
 proc gpuDescription*(): string =
@@ -2728,7 +2807,9 @@ proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
     k.tex = uint32(newTex(k.sw, k.sh, tkColor, addr texPx[0]))
     if k.tex == 0: return
   # (its numbers in its shader's order: uSrc, uTint, uRect, uSmall, uRad, uKit, uPass)
-  var ps = @[float32(k.src.x), float32(k.src.y), float32(k.f), float32(fbH),
+  template ps: untyped = passPs
+  ps.setLen(0)
+  ps.add [float32(k.src.x), float32(k.src.y), float32(k.f), float32(fbH),
              float32((c.color shr 16) and 255), float32((c.color shr 8) and 255), float32(c.color and 255),
              float32(c.color shr 24),
              float32(dr.x), float32(dr.y), float32(dr.w), float32(dr.h),
@@ -2767,7 +2848,9 @@ proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32; squircle
   ## 0.99.9: that much of what was drawn kept inside, the rest put back; `squircle`, 0.99.10: its
   ## corners a squircle's -- the radius given below 0)
   # (uPart -- its rows from the bottom --, uRect, uRadH, uKeep, uPass)
-  var ps = @[float32(r.x), float32(fbH - r.y - r.h), float32(r.w), float32(r.h),
+  template ps: untyped = passPs
+  ps.setLen(0)
+  ps.add [float32(r.x), float32(fbH - r.y - r.h), float32(r.w), float32(r.h),
              float32(dr.x), float32(dr.y), float32(dr.w), float32(dr.h),
              (if squircle: -rad else: rad), float32(fbH), keep, 0'f32]
   be.clip(partScissor)

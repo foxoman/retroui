@@ -17,7 +17,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, algorithm, times, os, math, tables, sequtils]
+import std/[strutils, times, os, math, tables]
 import retroui
 import retroui/[sysmon, system]
 
@@ -45,7 +45,8 @@ var
   selKey: tuple[pid: int; started: float] = (-1, 0.0)   ## ... the process it is
   sortCol = 2
   sortDesc = true
-  shown: seq[ProcInfo]                 ## the processes in the list, sorted, filtered
+  shown: seq[int32]                    ## the processes in the list, sorted, filtered: each its
+                                       ## place in `current`'s (0.99.22: none copied a sample)
   shownOf = -1.0                       ## (the sample they come from)
   speed = 1                            ## 0 high, 1 normal, 2 low, 3 paused
   perfSel = 0                          ## the resource on the Performance page
@@ -118,60 +119,84 @@ proc stateName(c: char): string =
 proc pct(v: float): string =
   if v < 0: "" elif v < 0.05: "0" elif v < 10: formatFloat(v, ffDecimal, 1) else: $int(v + 0.5)
 
-proc procCell(p: ProcInfo; col: int): string =
+proc shownAt(r: int): ptr ProcInfo =
+  ## (row `r`'s process, in the sample shown)
+  addr current.processes[shown[r]]
+
+proc cellInto(p: ProcInfo; col: int; into: var string) =
+  ## (a cell's text written over the one it had: a sample makes no text where it can)
+  into.setLen(0)
   case col
-  of 0: p.name
-  of 1: $p.pid
-  of 2: pct(p.cpu)
-  of 3: bytesText(p.memory)
-  of 4: (if p.readRate + p.writeRate > 0: rateText(p.readRate + p.writeRate) else: "")
-  of 5: (if p.threads > 0: $p.threads else: "")
-  of 6: p.user
-  else: stateName(p.state)
+  of 0: into.add p.name
+  of 1: into.addInt p.pid
+  of 2:
+    if p.cpu < 0: discard
+    elif p.cpu < 0.05: into.add '0'
+    elif p.cpu < 10: into.addNumber(p.cpu, 1, thousands = false)
+    else: into.addInt int(p.cpu + 0.5)
+  of 3: into.addBytesText p.memory
+  of 4: (if p.readRate + p.writeRate > 0: into.addRateText(p.readRate + p.writeRate))
+  of 5: (if p.threads > 0: into.addInt p.threads)
+  of 6: into.add p.user
+  else: into.add stateName(p.state)
 
 proc makeCells() =
   cellText.setLen(shown.len)
-  for r, p in shown:
-    for c in 0 .. 7: cellText[r][c] = procCell(p, c)
+  for r in 0 ..< shown.len:
+    for c in 0 .. 7: cellInto(shownAt(r)[], c, cellText[r][c])
 
 proc findSelected() =
   sel = -1
-  for i, p in shown:
-    if p.pid == selKey.pid and p.started == selKey.started: sel = i
+  for r in 0 ..< shown.len:
+    let p = shownAt(r)
+    if p.pid == selKey.pid and p.started == selKey.started: sel = r
+
+proc before(a, b: ProcInfo): bool =
+  ## (the list's order: the column sorted by, then the id)
+  var c = case sortCol
+          of 0: cmpIgnoreCase(a.name, b.name)
+          of 1: cmp(a.pid, b.pid)
+          of 2: cmp(a.cpu, b.cpu)
+          of 3: cmp(a.memory, b.memory)
+          of 4: cmp(a.readRate + a.writeRate, b.readRate + b.writeRate)
+          of 5: cmp(a.threads, b.threads)
+          of 6: cmp(a.user, b.user)
+          else: cmp(a.state, b.state)
+  if c == 0: c = cmp(a.pid, b.pid)
+  if sortDesc: c = -c
+  c < 0
 
 proc sortShown() =
-  let c = sortCol
-  let d = sortDesc
-  shown.sort(proc (a, b: ProcInfo): int =
-    result = case c
-             of 0: cmp(a.name.toLowerAscii, b.name.toLowerAscii)
-             of 1: cmp(a.pid, b.pid)
-             of 2: cmp(a.cpu, b.cpu)
-             of 3: cmp(a.memory, b.memory)
-             of 4: cmp(a.readRate + a.writeRate, b.readRate + b.writeRate)
-             of 5: cmp(a.threads, b.threads)
-             of 6: cmp(a.user, b.user)
-             else: cmp(a.state, b.state)
-    if result == 0: result = cmp(a.pid, b.pid)
-    if d: result = -result)
+  # (in place, Shell's sort -- `sort` makes a list for its merges -- the rows' places moved, not
+  # the processes: 0.99.22)
+  var gap = shown.len div 2
+  while gap > 0:
+    for i in gap ..< shown.len:
+      let t = shown[i]
+      var j = i
+      while j >= gap and before(current.processes[t], current.processes[shown[j - gap]]):
+        shown[j] = shown[j - gap]
+        j -= gap
+      shown[j] = t
+    gap = gap div 2
 
 proc refreshShown(s: Sample) =
-  ## The list from a sample: filtered, sorted, the selection kept on the
+  ## The list from a sample (`current`): filtered, sorted, the selection kept on the
   ## same process (an id is used again: with its start time).
   shown.setLen(0)
   if s == nil: return
-  let q = query.strip.toLowerAscii
-  for p in s.processes:
+  let q = if query.len == 0: "" else: query.strip.toLowerAscii   # (nothing made: no search)
+  for i, p in s.processes.mpairs:
     if q.len == 0 or q in p.name.toLowerAscii or q in $p.pid or q in p.user.toLowerAscii or
        q in p.command.toLowerAscii:
-      shown.add p
+      shown.add int32(i)
   sortShown()
   makeCells()
   findSelected()
   shownOf = s.at
 
 proc selected(): ProcInfo =
-  if sel in 0 ..< shown.len: shown[sel] else: ProcInfo(pid: -1)
+  if sel in 0 ..< shown.len: shownAt(sel)[] else: ProcInfo(pid: -1)
 
 proc endSelected(tree: bool) =
   let p = selected()
@@ -245,8 +270,8 @@ proc procCellInto(r, c: int; into: var string) =
 proc procCellStyle(r, c: int): CellStyle =
   ## (a busy process: its CPU cell yellower the busier)
   let col = if compactNow: phoneOf[c] else: c
-  if r < shown.len and col == 2 and shown[r].cpu >= 1:
-    let k = clamp(shown[r].cpu / 50, 0.0, 1.0)
+  if r < shown.len and col == 2 and shownAt(r).cpu >= 1:
+    let k = clamp(shownAt(r).cpu / 50, 0.0, 1.0)
     CellStyle(bg: color(255, uint8(255 - int(k * 60)), uint8(200 - int(k * 130))))
   else: CellStyle()
 
@@ -266,42 +291,24 @@ proc processesPage(s: Sample) =
                 sortColumn = (if compact: max(0, phoneOf.find(sortCol)) else: sortCol),
                 sortDescending = sortDesc, typeToEdit = false, style = procCellStyle)
   if ev.selChanged and sel in 0 ..< shown.len:
-    selKey = (shown[sel].pid, shown[sel].started)
+    selKey = (shownAt(sel).pid, shownAt(sel).started)
   if ev.sorted:
     sortCol = if compact: phoneOf[clamp(ev.sortColumn, 0, phoneOf.high)] else: ev.sortColumn
     sortDesc = ev.sortDescending
     sortShown()
     makeCells()
     findSelected()
-  if ev.activated and sel in 0 ..< shown.len: showProperties(shown[sel])
+  if ev.activated and sel in 0 ..< shown.len: showProperties(shownAt(sel)[])
   contextMenu: processMenu()
   if s != nil and not s.seesAll:
     label "This system shows an app its own processes only."
 
 # ---- performance ---------------------------------------------------------------------------------
 
-proc resources(s: Sample): seq[tuple[name, value: string]] =
-  result.add ("CPU", pct(s.cpu) & " %")
-  result.add ("Memory", bytesText(s.memUsed) & " / " & bytesText(s.memTotal))
-  for d in s.disks: result.add ("Disk " & d.name, pct(d.busy) & " %")
-  for n in s.nets: result.add ("Network " & n.name, rateText(n.rxRate + n.txRate))
-  if s.battery >= 0: result.add ("Battery", $s.battery & " %" & (if s.charging: ", charging" else: ""))
-
 proc detail(name, value: string) =
   row([140, -1]):
     label name
     label value, bold = true
-
-proc uptimeText(t: float): string =
-  let d = int(t) div 86400
-  let h = (int(t) div 3600) mod 24
-  let m = (int(t) div 60) mod 60
-  (if d > 0: $d & " d " else: "") & align($h, 2, '0') & ":" & align($m, 2, '0') & ":" &
-    align($(int(t) mod 60), 2, '0')
-
-proc graphOf(pick: proc (p: HistoryPoint): float): seq[float] =
-  ## (the last 60 values of one resource, oldest first)
-  for i in max(0, recent.len - 60) ..< recent.len: result.add pick(recent[i])
 
 proc topOf(values: openArray[float]; least: float): float =
   ## (the top of a graph of bytes a second: a power of two over the most,
@@ -310,92 +317,217 @@ proc topOf(values: openArray[float]; least: float): float =
   for v in values: most = max(most, v)
   pow(2.0, ceil(log2(most * 1.1)))
 
-proc perfDetail(s: Sample; res: seq[tuple[name, value: string]]) =
-  let name = res[perfSel].name
-  heading name, 2
-  if name == "CPU":
-    liveGraph("cpu", graphOf(proc (p: HistoryPoint): float = max(0.0, p.cpu)), sampleNo,
-              h = dp(150), label = "% Utilization", caption = "60 seconds")
+# (0.99.22: the Performance page's texts and graphs made once a sample -- and when another resource
+# is picked --, each written over the last: between samples a frame makes nothing)
+type PerfKind = enum pkCpu, pkMemory, pkDisk, pkNet, pkBattery
+var
+  perfOf = (-1, -1, false)             ## (the sample, the resource and the look they were made for)
+  perfRes: seq[tuple[kind: PerfKind; at: int; name, value: string]]   ## the resources (`at`: which)
+  perfItems, perfItemsCompact: seq[string]   ## ... as the list and the phone's list show them
+  perfDetails: seq[tuple[name, value: string]]
+  perfDetailN = 0                      ## (how many of `perfDetails` are shown)
+  perfCaption = ""                     ## (the big graph's caption)
+  perfGraph: seq[float]                ## the big graph's last 60 values ...
+  perfTop = 100.0                      ## ... and its top
+  coreGraphs: seq[seq[float]]          ## each core's
+  coreKeys: seq[string]
+
+template put(s: var string; body: untyped) =
+  s.setLen(0)
+  body
+
+proc addPct(s: var string; v: float) =
+  if v < 0: discard
+  elif v < 0.05: s.add '0'
+  elif v < 10: s.addNumber(v, 1, thousands = false)
+  else: s.addInt int(v + 0.5)
+
+proc addTwo(s: var string; n: int) =
+  if n < 10: s.add '0'
+  s.addInt n
+
+proc addUptime(s: var string; t: float) =
+  let d = int(t) div 86400
+  if d > 0: (s.addInt d; s.add " d ")
+  s.addTwo((int(t) div 3600) mod 24)
+  s.add ':'
+  s.addTwo((int(t) div 60) mod 60)
+  s.add ':'
+  s.addTwo(int(t) mod 60)
+
+proc resAt(i: int): var tuple[kind: PerfKind; at: int; name, value: string] =
+  if perfRes.len <= i: perfRes.setLen(i + 1)
+  perfRes[i]
+
+proc nextDetail(): var tuple[name, value: string] =
+  if perfDetails.len <= perfDetailN: perfDetails.setLen(perfDetailN + 1)
+  inc perfDetailN
+  perfDetails[perfDetailN - 1]
+
+template detailOf(n: string; body: untyped) =
+  block:
+    let d = addr nextDetail()
+    d.name.put: d.name.add n
+    template it: untyped = d.value
+    d.value.put: body
+
+proc graphFrom(into: var seq[float]; kind: PerfKind; core = -1) =
+  ## (the last 60 values of one resource, oldest first, written over `into`)
+  let first = max(0, recent.len - 60)
+  into.setLen(recent.len - first)
+  for i in first ..< recent.len:
+    let p = addr recent[i]
+    into[i - first] = case kind
+      of pkCpu: (if core < 0: max(0.0, p.cpu)
+                 elif core < p.cores.len: max(0.0, p.cores[core]) else: 0.0)
+      of pkMemory: p.memPercent
+      of pkDisk: p.diskRate
+      of pkNet: p.netRate
+      of pkBattery: 0.0
+
+proc perfMake(s: Sample) =
+  ## (the page's texts and graphs, for this sample and the resource picked)
+  var n = 0
+  block:
+    let r = addr resAt(n)
+    r.kind = pkCpu
+    r.name.put: r.name.add "CPU"
+    r.value.put: (r.value.addPct s.cpu; r.value.add " %")
+    inc n
+  block:
+    let r = addr resAt(n)
+    r.kind = pkMemory
+    r.name.put: r.name.add "Memory"
+    r.value.put: (r.value.addBytesText s.memUsed; r.value.add " / "; r.value.addBytesText s.memTotal)
+    inc n
+  for i, d in s.disks.mpairs:
+    let r = addr resAt(n)
+    r.kind = pkDisk
+    r.at = i
+    r.name.put: (r.name.add "Disk "; r.name.add d.name)
+    r.value.put: (r.value.addPct d.busy; r.value.add " %")
+    inc n
+  for i, nt in s.nets.mpairs:
+    let r = addr resAt(n)
+    r.kind = pkNet
+    r.at = i
+    r.name.put: (r.name.add "Network "; r.name.add nt.name)
+    r.value.put: r.value.addRateText(nt.rxRate + nt.txRate)
+    inc n
+  if s.battery >= 0:
+    let r = addr resAt(n)
+    r.kind = pkBattery
+    r.name.put: r.name.add "Battery"
+    r.value.put: (r.value.addInt s.battery; r.value.add " %";
+                  (if s.charging: r.value.add ", charging"))
+    inc n
+  perfRes.setLen(n)
+  perfItems.setLen(n)
+  perfItemsCompact.setLen(n)
+  for i in 0 ..< n:
+    perfItems[i].put: (perfItems[i].add perfRes[i].name; perfItems[i].add '\t'; perfItems[i].add perfRes[i].value)
+    perfItemsCompact[i].put: (perfItemsCompact[i].add perfRes[i].name; perfItemsCompact[i].add "  ";
+                              perfItemsCompact[i].add perfRes[i].value)
+  perfSel = clamp(perfSel, 0, n - 1)
+  # (the resource picked: its graphs and details)
+  perfDetailN = 0
+  let r = addr perfRes[perfSel]
+  graphFrom(perfGraph, r.kind)
+  case r.kind
+  of pkCpu:
+    if coreKeys.len != s.cores.len:
+      coreKeys.setLen(s.cores.len)
+      for i in 0 ..< s.cores.len: coreKeys[i].put: (coreKeys[i].add "core"; coreKeys[i].addInt i)
+    coreGraphs.setLen(s.cores.len)
+    for i in 0 ..< s.cores.len: graphFrom(coreGraphs[i], pkCpu, i)
+    detailOf("Utilization"): (it.addPct s.cpu; it.add " %")
+    var mhz = 0
+    for c in s.cores: mhz = max(mhz, c.mhz)
+    if mhz > 0: detailOf("Speed"): (it.addNumber(mhz / 1000, 2, thousands = false); it.add " GHz")
+    detailOf("Processes"): it.addInt s.processes.len
+    if s.threadCount > 0: detailOf("Threads"): it.addInt s.threadCount
+    detailOf("Cores"): it.addInt s.cores.len
+    if s.uptime > 0: detailOf("Up time"): it.addUptime s.uptime
+  of pkMemory:
+    perfCaption.put: perfCaption.addBytesText s.memTotal
+    detailOf("In use"): it.addBytesText s.memUsed
+    detailOf("Available"): it.addBytesText s.memAvailable
+    if s.memCached > 0: detailOf("Cached"): it.addBytesText s.memCached
+    if s.swapTotal > 0: detailOf("Swap"): (it.addBytesText s.swapUsed; it.add " / "; it.addBytesText s.swapTotal)
+    detailOf("Total"): it.addBytesText s.memTotal
+  of pkDisk:
+    if r.at < s.disks.len:
+      let d = addr s.disks[r.at]
+      perfTop = topOf(perfGraph, 1048576)
+      perfCaption.put: perfCaption.addRateText(d.readRate + d.writeRate)
+      detailOf("Active time"): (it.addPct d.busy; it.add " %")
+      detailOf("Reading"): it.addRateText d.readRate
+      detailOf("Writing"): it.addRateText d.writeRate
+    for v in s.volumes.mitems:
+      detailOf(v.path): (it.addBytesText(v.total - v.free); it.add " used of "; it.addBytesText v.total)
+  of pkNet:
+    if r.at < s.nets.len:
+      let nt = addr s.nets[r.at]
+      perfTop = topOf(perfGraph, 65536)
+      perfCaption.put: perfCaption.addRateText(nt.rxRate + nt.txRate)
+      detailOf("Receiving"): it.addRateText nt.rxRate
+      detailOf("Sending"): it.addRateText nt.txRate
+      detailOf("Received"): it.addBytesText nt.rxTotal
+      detailOf("Sent"): it.addBytesText nt.txTotal
+  of pkBattery:
+    detailOf("Charge"): (it.addInt s.battery; it.add " %")
+    detailOf("Charging"): it.add(if s.charging: "yes" else: "no")
+
+proc perfDetail(s: Sample) =
+  if perfOf[1] != perfSel:               # (picked in the list this frame)
+    perfMake(s)
+    perfOf[1] = perfSel
+  let r = addr perfRes[perfSel]
+  heading r.name, 2
+  case r.kind
+  of pkCpu:
+    liveGraph("cpu", perfGraph, sampleNo, h = dp(150), label = "% Utilization", caption = "60 seconds")
     if s.cores.len > 1:
       # each core, small
       let per = min(s.cores.len, if isCompact(): 4 else: 8)
       let w = max(dp(40), (available() - (per - 1) * Gap) div per)
       var i = 0
-      while i < s.cores.len:
+      while i < coreGraphs.len:
         row:
-          for k in i ..< min(i + per, s.cores.len):
-            let ci = k
-            liveGraph("core" & $ci, graphOf(proc (p: HistoryPoint): float =
-                        (if ci < p.cores.len: max(0.0, p.cores[ci]) else: 0.0)),
-                      sampleNo, w = w, h = dp(44), step = 2)
+          for k in i ..< min(i + per, coreGraphs.len):
+            liveGraph(coreKeys[k], coreGraphs[k], sampleNo, w = w, h = dp(44), step = 2)
         i += per
-    space()
-    detail "Utilization", pct(s.cpu) & " %"
-    var mhz = 0
-    for c in s.cores: mhz = max(mhz, c.mhz)
-    if mhz > 0: detail "Speed", formatFloat(mhz / 1000, ffDecimal, 2) & " GHz"
-    detail "Processes", $s.processes.len
-    if s.threadCount > 0: detail "Threads", $s.threadCount
-    detail "Cores", $s.cores.len
-    if s.uptime > 0: detail "Up time", uptimeText(s.uptime)
-  elif name == "Memory":
-    liveGraph("mem", graphOf(proc (p: HistoryPoint): float = p.memPercent), sampleNo,
-              h = dp(150), color = color(150, 110, 255), label = "Memory in use",
-              caption = bytesText(s.memTotal), fillUnder = true)
-    space()
-    detail "In use", bytesText(s.memUsed)
-    detail "Available", bytesText(s.memAvailable)
-    if s.memCached > 0: detail "Cached", bytesText(s.memCached)
-    if s.swapTotal > 0: detail "Swap", bytesText(s.swapUsed) & " / " & bytesText(s.swapTotal)
-    detail "Total", bytesText(s.memTotal)
-  elif name.startsWith("Disk "):
-    let dn = name[5 .. ^1]
-    for d in s.disks:
-      if d.name != dn: continue
-      let vals = graphOf(proc (p: HistoryPoint): float = p.diskRate)
-      liveGraph("disk", vals, sampleNo, maxValue = topOf(vals, 1048576), h = dp(150),
-                color = color(90, 210, 90), label = "Read and written (every disk)",
-                caption = rateText(d.readRate + d.writeRate))
-      space()
-      detail "Active time", pct(d.busy) & " %"
-      detail "Reading", rateText(d.readRate)
-      detail "Writing", rateText(d.writeRate)
-    for v in s.volumes:
-      detail v.path, bytesText(v.total - v.free) & " used of " & bytesText(v.total)
-  elif name.startsWith("Network "):
-    let nn = name[8 .. ^1]
-    for n in s.nets:
-      if n.name != nn: continue
-      let vals = graphOf(proc (p: HistoryPoint): float = p.netRate)
-      liveGraph("net", vals, sampleNo, maxValue = topOf(vals, 65536), h = dp(150),
-                color = color(255, 170, 50), label = "Received and sent (every network)",
-                caption = rateText(n.rxRate + n.txRate))
-      space()
-      detail "Receiving", rateText(n.rxRate)
-      detail "Sending", rateText(n.txRate)
-      detail "Received", bytesText(n.rxTotal)
-      detail "Sent", bytesText(n.txTotal)
-  else:
+  of pkMemory:
+    liveGraph("mem", perfGraph, sampleNo, h = dp(150), color = color(150, 110, 255),
+              label = "Memory in use", caption = perfCaption, fillUnder = true)
+  of pkDisk:
+    liveGraph("disk", perfGraph, sampleNo, maxValue = perfTop, h = dp(150),
+              color = color(90, 210, 90), label = "Read and written (every disk)", caption = perfCaption)
+  of pkNet:
+    liveGraph("net", perfGraph, sampleNo, maxValue = perfTop, h = dp(150),
+              color = color(255, 170, 50), label = "Received and sent (every network)",
+              caption = perfCaption)
+  of pkBattery:
     progress(s.battery / 100)
-    detail "Charge", $s.battery & " %"
-    detail "Charging", (if s.charging: "yes" else: "no")
+  if r.kind != pkBattery: space()
+  for i in 0 ..< perfDetailN: detail perfDetails[i].name, perfDetails[i].value
 
 proc performancePage(s: Sample) =
   if s == nil:
     label "Reading the system..."
     return
-  let res = resources(s)
-  perfSel = clamp(perfSel, 0, res.high)
-  var items: seq[string]
-  for r in res: items.add r.name & "\t" & r.value
-  if isCompact():
-    discard combo(items.mapIt(it.replace("\t", "  ")), perfSel)
-    perfDetail(s, res)
+  let compact = isCompact()
+  if perfOf != (sampleNo, perfSel, compact):
+    perfMake(s)
+    perfOf = (sampleNo, perfSel, compact)
+  if compact:
+    discard combo(perfItemsCompact, perfSel)
+    perfDetail(s)
   else:
     split(perfListW, -1):
-      discard listbox(items, perfSel, rows = -1, tabs = [dp(110)])
+      discard listbox(perfItems, perfSel, rows = -1, tabs = [dp(110)])
     do:
-      perfDetail(s, res)
+      perfDetail(s)
 
 # ---- startup, network, history --------------------------------------------------------------------
 
@@ -460,6 +592,8 @@ proc networkPage(s: Sample) =
                    else: (if k.pid >= 0: $k.pid else: ""),
                connSel, height = -1, typeToEdit = false)
 
+var histUse, histMoved: array[2, seq[float]]   ## (the charts' series: CPU and memory, disks and network)
+
 proc historyPage() =
   let span = [3600.0, 86400.0, 7 * 86400.0][histRange]
   row:
@@ -473,14 +607,23 @@ proc historyPage() =
     histLabels.setLen(0)
     let fmt = if histRange < 2: "HH:mm" else: "ddd HH:mm"
     for p in hist: histLabels.add fromUnixFloat(p.at).local.format(fmt)
+    # (0.99.22: the charts' series made when the history is read, not each frame)
+    for k in 0 .. 1:
+      histUse[k].setLen(hist.len)
+      histMoved[k].setLen(hist.len)
+    for i, p in hist.mpairs:
+      histUse[0][i] = p.cpu.float
+      histUse[1][i] = p.memPercent
+      histMoved[0][i] = p.diskRate / 1048576
+      histMoved[1][i] = p.netRate / 1048576
   if hist.len < 2:
     paragraph "The history fills while Retro Task Manager runs (a point every 5 seconds, " &
               "kept for 7 days)."
     return
-  lineChart([hist.mapIt(it.cpu.float), hist.mapIt(it.memPercent)], histLabels,
+  lineChart(histUse, histLabels,
             names = ["CPU %", "Memory %"], h = max(dp(160), remainingH() div 2 - Gap),
             title = "Processor and memory")
-  lineChart([hist.mapIt(it.diskRate / 1048576), hist.mapIt(it.netRate / 1048576)], histLabels,
+  lineChart(histMoved, histLabels,
             names = ["Disk MB/s", "Network MB/s"], h = max(dp(160), remainingH()),
             title = "Disks and network")
 
@@ -555,7 +698,7 @@ proc takeNewSample() =
     lastRecorded = s.at
   if speed == 3 and current != nil: return          # (paused: what is shown stays)
   current = s
-  recent = monitorHistory()
+  monitorHistoryInto(recent)
   inc sampleNo
   refreshShown(s)
 

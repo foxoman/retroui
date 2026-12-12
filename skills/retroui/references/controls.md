@@ -1,10 +1,19 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.21 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.22 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.22
+
+- `loadPicture` reads KTX files of ETC2 (`retroui/etc2`, `tools/etc2pack.nim`): `drawBitmap` draws
+  them as any picture, the GPU keeping their blocks.
+- `useDmabufVideo()` (Linux, `retroui/videotexture`, before the video opens): `videoView` and
+  `drawVideoTexture` draw a VA-API decoder's pictures from the GPU's memory; opt in.
+- A 2D canvas's gradients, even-odd fills and clipped groups (a Lottie's masks) are drawn by the
+  GPU with the rest of its shapes; text and pictures in it still make it a picture.
 
 ## New in 0.99.21
 

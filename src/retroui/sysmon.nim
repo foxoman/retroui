@@ -132,22 +132,42 @@ type
     diskRate*, netRate*: float
     cores*: seq[float]
 
-proc bytesText*(n: int64): string =
-  ## 512 B, 1.5 KB, 23.4 MB, 1.21 GB (1024 a step).
+proc addOneDecimal(s: var string; v: float) =
+  ## (`formatFloat(v, ffDecimal, 1)` added to `s`: C's own, as it does -- nothing made)
+  when defined(js):
+    s.add formatFloat(v, ffDecimal, 1)
+  else:
+    proc c_snprintf(buf: cstring; n: csize_t; fmt: cstring): cint {.importc: "snprintf",
+      header: "<stdio.h>", varargs.}
+    var b: array[48, char]
+    let k = c_snprintf(cast[cstring](addr b[0]), csize_t(b.len), "%.1f", v)
+    for i in 0 ..< clamp(k, 0, b.len - 1): s.add b[i]
+
+proc addBytesText*(s: var string; n: int64) =
+  ## (0.99.22) `bytesText(n)` added to `s`, nothing made on the way: a list of processes written
+  ## over its last text each sample.
   const units = ["B", "KB", "MB", "GB", "TB"]
   var v = n.float
   var u = 0
   while abs(v) >= 1024 and u < units.high:
     v /= 1024
     inc u
-  if u == 0: $n & " B"
-  elif v >= 100: $int(v + 0.5) & " " & units[u]
-  else: formatFloat(v, ffDecimal, 1) & " " & units[u]
+  if u == 0: (s.addInt n; s.add " B")
+  elif v >= 100: (s.addInt int(v + 0.5); s.add ' '; s.add units[u])
+  else: (s.addOneDecimal v; s.add ' '; s.add units[u])
+
+proc bytesText*(n: int64): string =
+  ## 512 B, 1.5 KB, 23.4 MB, 1.21 GB (1024 a step).
+  result.addBytesText n
+
+proc addRateText*(s: var string; bytesPerSecond: float) =
+  ## (0.99.22) `rateText` added to `s`, nothing made on the way.
+  if bytesPerSecond < 1024: (s.add(if bytesPerSecond < 1: "0" else: "1"); s.add " KB/s")
+  else: (s.addBytesText int64(bytesPerSecond); s.add "/s")
 
 proc rateText*(bytesPerSecond: float): string =
   ## "0 KB/s", "1.4 MB/s".
-  if bytesPerSecond < 1024: (if bytesPerSecond < 1: "0" else: "1") & " KB/s"
-  else: bytesText(int64(bytesPerSecond)) & "/s"
+  result.addRateText bytesPerSecond
 
 # ---- the raw counters kept between two reads ----------------------------------------------------
 
@@ -1074,6 +1094,26 @@ proc monitorHistory*(): seq[HistoryPoint] =
   ## The samples of the last minutes (oldest first): for the charts.
   if not running: return
   withLock lock: result = history
+
+proc monitorHistoryInto*(into: var seq[HistoryPoint]) =
+  ## (0.99.22) `monitorHistory()` written over `into`, its room and its points' kept: a copy each
+  ## sample with nothing made.
+  if not running:
+    into.setLen(0)
+    return
+  withLock lock:
+    into.setLen(history.len)
+    for i in 0 ..< history.len:
+      let src = addr history[i]
+      let dst = addr into[i]
+      dst.at = src.at
+      dst.cpu = src.cpu
+      dst.memUsed = src.memUsed
+      dst.memPercent = src.memPercent
+      dst.diskRate = src.diskRate
+      dst.netRate = src.netRate
+      dst.cores.setLen(src.cores.len)
+      for k in 0 ..< src.cores.len: dst.cores[k] = src.cores[k]
 
 proc endProcess*(p: ProcInfo; force = false): string =
   ## Asks process `p` to end (`force`: ends it at once). "" when done, else

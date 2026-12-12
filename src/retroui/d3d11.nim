@@ -102,9 +102,11 @@ when defined(windows):
     retro_d3d11_begin(cint(w), cint(h), cint(ord(seeThrough))) != 0
 
   proc d11NewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
+    if kind in {tkEtc2, tkEtc2Alpha}: return Tex(0)   # (0.99.22: ETC2 unpacked for it: `etc2` false)
     Tex(uint32(retro_d3d11_new_texture(cint(w), cint(h), cint(ord(kind)), data)))
 
   proc d11Update(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.} =
+    if kind in {tkEtc2, tkEtc2Alpha}: return
     retro_d3d11_update_texture(cint(uint32(t)), cint(ord(kind)), cint(x), cint(y), cint(w), cint(h), data)
 
   proc d11Free(t: Tex) {.nimcall.} = retro_d3d11_free_texture(cint(uint32(t)))

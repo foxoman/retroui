@@ -251,6 +251,11 @@ type
     made: PathB             # (a Path2D's path as an op draws it: kept, its points with it)
     deferred, painting, dirty, retained: bool
     direct: bool            ## (0.99.1: this frame's shapes drawn as the window's own -- by the GPU)
+    islands: seq[tuple[h: Hash; bmp: Bitmap]]
+      ## (0.99.22: with its shapes the GPU's, what the GPU can't draw as a shape -- a gradient's
+      ## shape, one filled even-odd, a clipped group -- painted by the CPU, as big as its box, a
+      ## picture of its own drawn in its place; kept while it is the same)
+    islandN: int            ## (how many of them this frame)
     ops: seq[Op]
     hash, lastHash: Hash
     rasterized: int         ## how many times it was rasterized (for tests)
@@ -1254,10 +1259,7 @@ proc oriented(p: seq[Vec]): seq[Vec] =
     for i in 0 ..< p.len: result[i] = p[p.high - i]
   else: result = p
 
-proc circlePoly(c: Vec; r: float; segs: int): seq[Vec] =
-  for i in 0 ..< segs:
-    let t = 2 * PI * float(i) / float(segs)
-    result.add (c.x + r * cos(t), c.y + r * sin(t))
+proc segsFor(r: float): int = clamp(toI(ceil(PI / arccos(clamp(1 - Tol / max(r, Tol), -1.0, 1.0)))), 8, 512)
 
 proc dashed(pts: seq[Vec]; closed: bool; dash: seq[float]; offset: float): seq[seq[Vec]] =
   ## The pieces of a polyline that the dash pattern draws.
@@ -1313,93 +1315,115 @@ proc arcPoints(res: var seq[Vec]; c: Vec; r, a0, sweep: float; segs: int) =
     let t = a0 + sweep * float(i) / float(n)
     res.add (c.x + r * cos(t), c.y + r * sin(t))
 
-proc strokePolys(pts0: seq[Vec]; closed: bool; hw: float; cap: CanvasLineCap; join: CanvasLineJoin;
-                 miterLimit: float; segsFor: proc (r: float): int;
-                 t0: Vec = (0.0, 0.0); t1: Vec = (0.0, 0.0)): seq[seq[Vec]] =
-  ## The outline of a stroke of half width `hw` along `pts0`: a closed
+var
+  spPts, spLeft, spRight, spDirs {.threadvar.}: seq[Vec]
+  spLens {.threadvar.}: seq[float]
+    ## (0.99.22: a stroke's lists, kept -- a frame's strokes make none)
+
+proc nextPoly(outs: var seq[seq[Vec]]; n: var int): ptr seq[Vec] =
+  ## (`outs`'s next polygon, emptied: its list kept)
+  if outs.len <= n: outs.setLen(n + 1)
+  outs[n].setLen(0)
+  result = addr outs[n]
+  inc n
+
+proc unitOr(t, fallback: Vec): Vec =
+  let l = hypot(t.x, t.y)
+  if fin(l) and l > 1e-12: (t.x / l, t.y / l) else: fallback
+
+proc strokePolys(pts0: openArray[Vec]; closed: bool; hw: float; cap: CanvasLineCap;
+                 join: CanvasLineJoin; miterLimit, scale: float; budget: int; t0, t1: Vec;
+                 outs: var seq[seq[Vec]]; n: var int) =
+  ## The outline of a stroke of half width `hw` along `pts0`, added to `outs[n ..]`: a closed
   ## subpath gives two rings (filled nonzero, the band between them), an
   ## open one a single loop with its caps. At a corner the outer side gets
   ## the join; the inner side passes through the corner point, which keeps
-  ## the band whole for any angle.
-  var pts: seq[Vec]
+  ## the band whole for any angle. Round parts get points for radius times `scale`, `budget` at
+  ## most.
+  template pts: untyped = spPts
+  pts.setLen(0)
   for v in pts0:
     if pts.len == 0 or hypot(v.x - pts[^1].x, v.y - pts[^1].y) > 1e-9: pts.add v
   if closed and pts.len > 1 and hypot(pts[0].x - pts[^1].x, pts[0].y - pts[^1].y) <= 1e-9:
     pts.setLen(pts.len - 1)
-  let segs = segsFor(hw)
+  let segs = min(segsFor(hw * scale), budget)
   if pts.len == 1:
     # a zero-length subpath: a dot with round or square caps
     let c = pts[0]
     case cap
-    of lcRound: result.add circlePoly(c, hw, segs)
+    of lcRound:
+      let o = nextPoly(outs, n)
+      for i in 0 ..< segs:
+        let t = 2 * PI * float(i) / float(segs)
+        o[].add (c.x + hw * cos(t), c.y + hw * sin(t))
     of lcSquare:
-      result.add @[(c.x - hw, c.y - hw), (c.x + hw, c.y - hw), (c.x + hw, c.y + hw),
-                   (c.x - hw, c.y + hw)]
+      let o = nextPoly(outs, n)
+      o[].add (c.x - hw, c.y - hw)
+      o[].add (c.x + hw, c.y - hw)
+      o[].add (c.x + hw, c.y + hw)
+      o[].add (c.x - hw, c.y + hw)
     of lcButt: discard
     return
   if pts.len < 2: return
-  let n = pts.len
-  let segN = if closed: n else: n - 1
-  var dirs = newSeq[Vec](segN)
-  var lens = newSeq[float](segN)
+  let np = pts.len
+  let segN = if closed: np else: np - 1
+  spDirs.setLen(segN)
+  spLens.setLen(segN)
   for i in 0 ..< segN:
     let a = pts[i]
-    let b = pts[(i + 1) mod n]
+    let b = pts[(i + 1) mod np]
     let l = hypot(b.x - a.x, b.y - a.y)
-    dirs[i] = ((b.x - a.x) / l, (b.y - a.y) / l)
-    lens[i] = l
+    spDirs[i] = ((b.x - a.x) / l, (b.y - a.y) / l)
+    spLens[i] = l
   # the directions at the open ends: a curve's own, else the end segment's
-  proc unit(t, fallback: Vec): Vec =
-    let l = hypot(t.x, t.y)
-    if fin(l) and l > 1e-12: (t.x / l, t.y / l) else: fallback
-  let d0 = unit(t0, dirs[0])
-  let dl = unit(t1, dirs[segN - 1])
-  proc side(sign: float): seq[Vec] =
+  let d0 = unitOr(t0, spDirs[0])
+  let dl = unitOr(t1, spDirs[segN - 1])
+  template side(res: var seq[Vec]; sign: float) =
     ## The offset line on one side, from the first point to the last.
-    result = newSeqOfCap[Vec](n + 8)
-    for j in 0 ..< n:
+    res.setLen(0)
+    for j in 0 ..< np:
       let p = pts[j]
       let hasPrev = closed or j > 0
-      let hasNext = closed or j < n - 1
+      let hasNext = closed or j < np - 1
       if not hasPrev or not hasNext:
         let d = if hasNext: d0 else: dl
-        result.add (p.x - d.y * hw * sign, p.y + d.x * hw * sign)
+        res.add (p.x - d.y * hw * sign, p.y + d.x * hw * sign)
         continue
-      let da = dirs[(j - 1 + segN) mod segN]
-      let db = dirs[j mod segN]
-      let pa = (p.x - da.y * hw * sign, p.y + da.x * hw * sign)
-      let pb = (p.x - db.y * hw * sign, p.y + db.x * hw * sign)
+      let da = spDirs[(j - 1 + segN) mod segN]
+      let db = spDirs[j mod segN]
+      let pa: Vec = (p.x - da.y * hw * sign, p.y + da.x * hw * sign)
+      let pb: Vec = (p.x - db.y * hw * sign, p.y + db.x * hw * sign)
       let cross = da.x * db.y - da.y * db.x
       let dot = da.x * db.x + da.y * db.y
       if abs(cross) < 1e-12 and dot > 0:
-        result.add pa
+        res.add pa
         continue
       if dot > 0.94:
         # a slight bend (a flattened curve): where the two offset lines
         # meet, when that point stays on both segments
         let k = 1 / (1 + dot)
         let spill = hw * abs(cross) * k           # hw * tan(angle / 2)
-        let la = lens[(j - 1 + segN) mod segN]
-        let lb = lens[j mod segN]
+        let la = spLens[(j - 1 + segN) mod segN]
+        let lb = spLens[j mod segN]
         if sign * cross < 0 or spill < 0.5 * min(la, lb):
-          result.add (p.x - (da.y + db.y) * hw * sign * k, p.y + (da.x + db.x) * hw * sign * k)
+          res.add (p.x - (da.y + db.y) * hw * sign * k, p.y + (da.x + db.x) * hw * sign * k)
           continue
       if sign * cross > 0:
         # the inner side of the turn: through the corner
-        result.add pa
-        result.add p
-        result.add pb
+        res.add pa
+        res.add p
+        res.add pb
         continue
-      result.add pa
+      res.add pa
       case join
       of ljBevel: discard
       of ljRound:
-        let a0 = arctan2(pa[1] - p.y, pa[0] - p.x)
-        let a1 = arctan2(pb[1] - p.y, pb[0] - p.x)
+        let a0 = arctan2(pa.y - p.y, pa.x - p.x)
+        let a1 = arctan2(pb.y - p.y, pb.x - p.x)
         var sw = a1 - a0                 # the short way round: the outer side
         while sw > PI: sw -= 2 * PI
         while sw < -PI: sw += 2 * PI
-        arcPoints(result, p, hw, a0, sw, segs)
+        arcPoints(res, p, hw, a0, sw, segs)
       of ljMiter:
         let cosHalf = sqrt(max(0.0, (1 + dot) / 2))
         if cosHalf > 1e-9 and 1 / cosHalf <= miterLimit:
@@ -1408,35 +1432,32 @@ proc strokePolys(pts0: seq[Vec]; closed: bool; hw: float; cap: CanvasLineCap; jo
           let ml = hypot(mx, my)
           if ml > 1e-12:
             let len = hw / cosHalf
-            result.add (p.x + mx / ml * len * sign, p.y + my / ml * len * sign)
-      result.add pb
-  let left = side(1)
-  let right = side(-1)
+            res.add (p.x + mx / ml * len * sign, p.y + my / ml * len * sign)
+      res.add pb
+  side(spLeft, 1)
+  side(spRight, -1)
   if closed:
-    result.add left
-    var r = right
-    r.reverse()
-    result.add r
+    let l = nextPoly(outs, n)
+    l[].add spLeft
+    let r = nextPoly(outs, n)
+    for i in countdown(spRight.high, 0): r[].add spRight[i]
     return
   # open: one loop -- the left side, the end cap, the right side back, the
   # start cap
-  var loop = left
   if cap == lcSquare:
-    loop[0] = (loop[0].x - d0.x * hw, loop[0].y - d0.y * hw)
-    loop[^1] = (loop[^1].x + dl.x * hw, loop[^1].y + dl.y * hw)
-  var r = right
-  if cap == lcSquare:
-    r[0] = (r[0].x - d0.x * hw, r[0].y - d0.y * hw)
-    r[^1] = (r[^1].x + dl.x * hw, r[^1].y + dl.y * hw)
+    spLeft[0] = (spLeft[0].x - d0.x * hw, spLeft[0].y - d0.y * hw)
+    spLeft[^1] = (spLeft[^1].x + dl.x * hw, spLeft[^1].y + dl.y * hw)
+    spRight[0] = (spRight[0].x - d0.x * hw, spRight[0].y - d0.y * hw)
+    spRight[^1] = (spRight[^1].x + dl.x * hw, spRight[^1].y + dl.y * hw)
+  let loop = nextPoly(outs, n)
+  loop[].add spLeft
   if cap == lcRound:
     let e = pts[^1]
-    arcPoints(loop, e, hw, arctan2(loop[^1].y - e.y, loop[^1].x - e.x), -PI, segs)
-  r.reverse()
-  loop.add r
+    arcPoints(loop[], e, hw, arctan2(loop[][^1].y - e.y, loop[][^1].x - e.x), -PI, segs)
+  for i in countdown(spRight.high, 0): loop[].add spRight[i]
   if cap == lcRound:
     let s0 = pts[0]
-    arcPoints(loop, s0, hw, arctan2(loop[^1].y - s0.y, loop[^1].x - s0.x), -PI, segs)
-  result.add loop
+    arcPoints(loop[], s0, hw, arctan2(loop[][^1].y - s0.y, loop[][^1].x - s0.x), -PI, segs)
 
 # ---- the canvas --------------------------------------------------------------------------------
 
@@ -1941,20 +1962,85 @@ proc toCov(f: seq[float32]): seq[uint8] =
   result = newSeq[uint8](f.len)
   for i, v in f: result[i] = uint8(clamp(v, 0'f32, 1'f32) * 255 + 0.5)
 
+proc hashPaint(h: var Hash; p: Paint)
+
+var contKept {.threadvar.}: seq[seq[(float, float)]]
+  ## (0.99.22: a shape's outlines for the window's own, kept)
+
+proc islandArea(c: Canvas2D; ar: Area): Area =
+  ## (`ar` widened to whole logical pixels: its picture drawn one to one)
+  let s = max(1, toI(c.ratio))
+  let x0 = ar.x - ar.x mod s
+  let y0 = ar.y - ar.y mod s
+  let x1 = min(c.w, (ar.x + ar.w + s - 1) div s * s)
+  let y1 = min(c.h, (ar.y + ar.h + s - 1) div s * s)
+  if ar.w <= 0 or ar.h <= 0: return (0, 0, 0, 0)
+  (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
+
+proc islandSlot(c: Canvas2D; ar: Area; h: Hash): tuple[at: int; fresh: bool] =
+  ## (this frame's next island: painted again -- `fresh`, its part of `pm` cleared -- unless it
+  ## was the same last frame)
+  let i = c.islandN
+  inc c.islandN
+  if i >= c.islands.len: c.islands.setLen(i + 1)
+  template e: untyped = c.islands[i]
+  let fresh = e.bmp == nil or e.h != h or e.bmp.w != ar.w or e.bmp.h != ar.h
+  if fresh:
+    if e.bmp == nil or e.bmp.w != ar.w or e.bmp.h != ar.h: e.bmp = newBitmap(ar.w, ar.h)
+    e.h = h
+    for y in 0 ..< ar.h: zeroMem(addr c.pm[(ar.y + y) * c.w + ar.x], ar.w * sizeof(uint32))
+  (i, fresh)
+
+proc islandPut(c: Canvas2D; i: int; ar: Area; fresh: bool) =
+  ## (island `i`'s picture -- made from `pm` when `fresh`, `pm` left clear -- drawn in its place)
+  let b = c.islands[i].bmp
+  if fresh:
+    for y in 0 ..< ar.h:
+      let at = (ar.y + y) * c.w + ar.x
+      for x in 0 ..< ar.w:
+        b.px[y * ar.w + x] = unpremul(c.pm[at + x])
+        c.pm[at + x] = 0
+    b.opaque = false
+    changed(b)
+  let s = max(1, toI(c.ratio))
+  drawBitmap(rect(c.screen.x + ar.x div s, c.screen.y + ar.y div s, ar.w div s, ar.h div s), b)
+
 proc fillPolys(c: Canvas2D; ps: openArray[seq[Vec]]; rule: CanvasFillRule; p: Paint) =
+  if c.direct and (p.kind != paColor or rule != frNonZero):
+    # (0.99.22: a gradient's shape, or one filled even-odd: an island -- `islands`)
+    let ar = c.islandArea(areaOf(ps, c.w, c.h))
+    if ar.w <= 0 or ar.h <= 0 or c.pm.len < c.w * c.h: return
+    var h = Hash(ord(rule)) !& ar.x !& ar.y !& ar.w !& ar.h !& hash(bits(c.st.alpha)) !&
+            ord(c.st.smoothing)
+    hashPaint(h, p)
+    let m = c.st.ctm
+    for v in [m.a, m.b, m.c, m.d, m.e, m.f]: h = h !& hash(bits(v))
+    for q in ps:
+      h = h !& q.len
+      for v in q: h = h !& hash(bits(v.x)) !& hash(bits(v.y))
+    let (i, fresh) = c.islandSlot(ar, !$h)
+    if fresh:
+      let was = c.dirty
+      c.direct = false
+      c.fillPolys(ps, rule, p)
+      c.direct = true
+      c.dirty = was
+    c.islandPut(i, ar, fresh)
+    return
   if c.direct:
     # (0.99.1: the shape as the window's own, in its logical pixels -- the GPU draws it, its mask
     # kept while it is the same)
     let a = int((p.color shr 24) and 255'u32) * clamp(int(c.st.alpha * 255 + 0.5), 0, 255) div 255
     if a <= 0 or ps.len == 0: return
-    var cs: seq[seq[(float, float)]]
+    var n = 0
     let k = 1.0 / c.ratio
     for q in ps:
       if q.len < 3: continue
-      var cn = newSeq[(float, float)](q.len)
-      for i, v in q: cn[i] = (float(c.screen.x) + v.x * k, float(c.screen.y) + v.y * k)
-      cs.add cn
-    fillContours(cs, Color(r: uint8((p.color shr 16) and 255), g: uint8((p.color shr 8) and 255),
+      if contKept.len <= n: contKept.setLen(n + 1)
+      contKept[n].setLen(q.len)
+      for i, v in q: contKept[n][i] = (float(c.screen.x) + v.x * k, float(c.screen.y) + v.y * k)
+      inc n
+    fillContours(contKept.toOpenArray(0, n - 1), Color(r: uint8((p.color shr 16) and 255), g: uint8((p.color shr 8) and 255),
                            b: uint8(p.color and 255), a: (if a >= 255: 0'u8 else: uint8(max(2, a)))))
     return
   var ar = areaOf(ps, c.w, c.h)
@@ -2005,32 +2091,38 @@ proc fillPolys(c: Canvas2D; ps: openArray[seq[Vec]]; rule: CanvasFillRule; p: Pa
     coverage(ps, ar, rule, scratch)
   c.paintCov(scratch, ar, p)
 
-proc segsFor(r: float): int = clamp(toI(ceil(PI / arccos(clamp(1 - Tol / max(r, Tol), -1.0, 1.0)))), 8, 512)
+var
+  stUsers, strokeKept {.threadvar.}: seq[seq[Vec]]
+  stDashes {.threadvar.}: seq[bool]
+    ## (0.99.22: a stroke's subpaths in user space, its polygons: kept)
 
-proc strokeOutline(c: Canvas2D; path: PathB): seq[seq[Vec]] =
+proc strokeInto(c: Canvas2D; path: PathB; outs: var seq[seq[Vec]]): int =
   ## The stroke of `path` with the current line style, as polygons in
-  ## backing pixels: made in user space (so a scaled transform scales the
+  ## backing pixels, in `outs[0 ..< result]`: made in user space (so a scaled transform scales the
   ## width), then transformed.
-  let st = c.st
-  if not fin(st.lineWidth) or st.lineWidth <= 0: return
+  template st: untyped = c.st
+  if not fin(st.lineWidth) or st.lineWidth <= 0: return 0
   var ok: bool
   let inv = st.ctm.invert(ok)
-  if not ok: return
+  if not ok: return 0
   let hw = min(st.lineWidth / 2, 1e6)
   let m = st.ctm
   let scale = sqrt(abs(m.a * m.d - m.b * m.c))
   # the subpaths in user space; how many dash pieces they would make (a
   # pattern finer than 20000 pieces in one stroke draws a solid line)
-  var users = newSeq[seq[Vec]](path.subs.len)
-  var dashes = newSeq[bool](path.subs.len)
+  if stUsers.len < path.subs.len: stUsers.setLen(path.subs.len)
+  stDashes.setLen(path.subs.len)
   var total = 0.0
   for d in st.dash: total += d
   var piecesLeft = 20_000.0
   var work = 0
-  for k, sp in path.subs:
-    var u = newSeq[Vec](sp.pts.len)
-    for i, v in sp.pts: u[i] = inv.apply(v.x, v.y)
+  for k in 0 ..< path.subs.len:
+    template sp: untyped = path.subs[k]
+    template u: untyped = stUsers[k]
+    u.setLen(sp.pts.len)
+    for i in 0 ..< sp.pts.len: u[i] = inv.apply(sp.pts[i].x, sp.pts[i].y)
     work += u.len
+    stDashes[k] = false
     if st.dash.len > 0 and total > 0:
       var len = 0.0
       for i in 1 ..< u.len: len += hypot(u[i].x - u[i - 1].x, u[i].y - u[i - 1].y)
@@ -2038,27 +2130,26 @@ proc strokeOutline(c: Canvas2D; path: PathB): seq[seq[Vec]] =
       let n = len / total * float(st.dash.len) + 2
       if fin(n) and n <= piecesLeft:
         piecesLeft -= n
-        dashes[k] = true
+        stDashes[k] = true
         work += 2 * int(n)
-    users[k] = move u
   # round joins and caps get fewer points when there are very many of them
   let budget = max(8, 2_000_000 div max(1, work))
-  proc segs(r: float): int = min(segsFor(r * scale), budget)
-  for k, sp in path.subs:
-    let u = users[k]
-    let t0: Vec = (inv.a * sp.t0.x + inv.c * sp.t0.y, inv.b * sp.t0.x + inv.d * sp.t0.y)
-    let t1: Vec = (inv.a * sp.t1.x + inv.c * sp.t1.y, inv.b * sp.t1.x + inv.d * sp.t1.y)
-    var pieces: seq[tuple[pts: seq[Vec]; closed: bool]]
-    if dashes[k]:
-      for d in dashed(u, sp.closed, st.dash, st.dashOffset): pieces.add (d, false)
-    else: pieces.add (u, sp.closed)
-    for (pp, cl) in pieces:
-      let whole = not dashes[k]
-      for poly in strokePolys(pp, cl, hw, st.cap, st.join, st.miterLimit, segs,
-                              if whole: t0 else: (0.0, 0.0), if whole: t1 else: (0.0, 0.0)):
-        var dev = newSeq[Vec](poly.len)
-        for i, v in poly: dev[i] = clampFar(m.apply(v.x, v.y))
-        result.add dev
+  var n = 0
+  for k in 0 ..< path.subs.len:
+    template sp: untyped = path.subs[k]
+    let first = n
+    if stDashes[k]:
+      for d in dashed(stUsers[k], sp.closed, st.dash, st.dashOffset):
+        strokePolys(d, false, hw, st.cap, st.join, st.miterLimit, scale, budget, (0.0, 0.0),
+                    (0.0, 0.0), outs, n)
+    else:
+      let t0: Vec = (inv.a * sp.t0.x + inv.c * sp.t0.y, inv.b * sp.t0.x + inv.d * sp.t0.y)
+      let t1: Vec = (inv.a * sp.t1.x + inv.c * sp.t1.y, inv.b * sp.t1.x + inv.d * sp.t1.y)
+      strokePolys(stUsers[k], sp.closed, hw, st.cap, st.join, st.miterLimit, scale, budget, t0, t1,
+                  outs, n)
+    for q in first ..< n:
+      for i in 0 ..< outs[q].len: outs[q][i] = clampFar(m.apply(outs[q][i].x, outs[q][i].y))
+  n
 
 # ---- text ----------------------------------------------------------------------------------------
 
@@ -2488,15 +2579,15 @@ proc exec(c: Canvas2D; o: Op) =
       let n = polysKept(c.pathFor(o)[])
       c.fillPolys(polyKept.toOpenArray(0, n - 1), CanvasFillRule(o.n), c.st.fill)
     of okStroke:
-      let ps = c.strokeOutline(c.pathFor(o)[])
-      if ps.len > 0: c.fillPolys(ps, frNonZero, c.st.stroke)
+      let n = c.strokeInto(c.pathFor(o)[], strokeKept)
+      if n > 0: c.fillPolys(strokeKept.toOpenArray(0, n - 1), frNonZero, c.st.stroke)
     of okFillRect, okStrokeRect, okClearRect:
       var p: PathB
       p.pRect(c.st.ctm, f[0], f[1], f[2], f[3])
       if o.kind == okFillRect: c.fillPolys(polys(p), frNonZero, c.st.fill)
       elif o.kind == okStrokeRect:
-        let ps = c.strokeOutline(p)
-        if ps.len > 0: c.fillPolys(ps, frNonZero, c.st.stroke)
+        let n = c.strokeInto(p, strokeKept)
+        if n > 0: c.fillPolys(strokeKept.toOpenArray(0, n - 1), frNonZero, c.st.stroke)
       else:
         var cov: seq[uint8]
         let ps = polys(p)
@@ -3070,13 +3161,15 @@ proc isPointInPath*(c: Canvas2D; path: Path2D; x, y: float; rule = frNonZero): b
 proc isPointInStroke*(c: Canvas2D; x, y: float): bool =
   ## Whether the point is on the line the current path would draw.
   if not finite(x, y): return false
-  windingAt(c.strokeOutline(c.path), x * c.ratio, y * c.ratio) != 0
+  let n = c.strokeInto(c.path, strokeKept)
+  windingAt(strokeKept.toOpenArray(0, n - 1), x * c.ratio, y * c.ratio) != 0
 proc isPointInStroke*(c: Canvas2D; path: Path2D; x, y: float): bool =
   ## Whether the point is on a kept path's line.
   if path == nil or not finite(x, y): return false
   var p: PathB
   for po in path.ops: p.applyOp(c.st.ctm, po)
-  windingAt(c.strokeOutline(p), x * c.ratio, y * c.ratio) != 0
+  let n = c.strokeInto(p, strokeKept)
+  windingAt(strokeKept.toOpenArray(0, n - 1), x * c.ratio, y * c.ratio) != 0
 
 proc reset*(c: Canvas2D) =
   ## Clears the pixels, the path and the state (as a new canvas).
@@ -3187,29 +3280,100 @@ var canvasOnGpu* = true
   ## (0.99.1) A canvas whose frame is only plain shapes -- filled and stroked in plain colors, moved,
   ## turned, see-through by `globalAlpha` -- drawn by the GPU as the window's own shapes when the GPU
   ## draws the window (a Lottie animation of shapes too), not made into a picture by the CPU first.
+  ## 0.99.22: a gradient's shape, one filled even-odd and a clipped group (a Lottie layer's masks)
+  ## too -- each painted by the CPU as big as its box only, a picture of its own drawn in its place
+  ## and kept while it is the same; text, pictures and other ways of combining still make the
+  ## whole canvas a picture.
 
 var canvasGpuFrames*: int
   ## (0.99.1) How many canvases' frames were drawn so (tests, the inspector).
 
+proc groupEnd(c: Canvas2D; i: int): int =
+  ## (where the clip at op `i` ends: the `restore` back past it -- or the frame's end)
+  var depth = 0
+  for k in i + 1 ..< c.ops.len:
+    case c.ops[k].kind
+    of okSave: inc depth
+    of okRestore:
+      if depth == 0: return k
+      dec depth
+    else: discard
+  c.ops.len
+
 proc directOk(c: Canvas2D): bool =
-  ## (this frame's drawing all of what the window's shapes can be)
+  ## (this frame's drawing all of what the window's shapes can be -- or islands, 0.99.22)
   if not c.deferred or c.painting or not canvasOnGpu or not drawnWithGpu(): return false
-  for o in c.ops:
+  var i = 0
+  while i < c.ops.len:
+    template o: untyped = c.ops[i]
     case o.kind
     of okSave, okRestore, okSetTransform, okTransform, okResetTransform, okLineWidth, okCap, okJoin,
        okMiter, okDash, okDashOffset, okAlpha, okFont, okAlign, okBaseline, okDirection, okSmoothing,
-       okBeginPath, okPath, okStroke, okFillRect, okStrokeRect, okShadowBlur, okShadowX, okShadowY:
+       okBeginPath, okPath, okStroke, okFillRect, okStrokeRect, okShadowBlur, okShadowX, okShadowY,
+       okFill, okFillStyle, okStrokeStyle:
       discard
-    of okFill:
-      if CanvasFillRule(o.n) != frNonZero: return false
-    of okFillStyle, okStrokeStyle:
-      if o.paint.kind != paColor: return false
     of okComposite:
       if CanvasCompositeOp(o.n) != coSourceOver: return false
     of okShadowColor:
       if (o.u shr 24) != 0: return false
+    of okClip:
+      # (a clipped group: an island, painted over nothing -- what would read or clear what is
+      # under it, not)
+      let j = c.groupEnd(i)
+      for k in i + 1 ..< j:
+        case c.ops[k].kind
+        of okClearRect, okPutImageData: return false
+        of okComposite:
+          if CanvasCompositeOp(c.ops[k].n) != coSourceOver: return false
+        else: discard
+      i = j
+      continue
     else: return false
+    inc i
   true
+
+proc stateHash(c: Canvas2D): Hash =
+  ## (what the state draws with, hashed: a clipped group's start)
+  template s: untyped = c.st
+  var h = Hash(0)
+  for v in [s.ctm.a, s.ctm.b, s.ctm.c, s.ctm.d, s.ctm.e, s.ctm.f, s.lineWidth, s.miterLimit,
+            s.dashOffset, s.alpha, s.fontSize, s.shadowBlur, s.shadowX, s.shadowY]:
+    h = h !& hash(bits(v))
+  for v in s.dash: h = h !& hash(bits(v))
+  hashPaint(h, s.fill)
+  hashPaint(h, s.stroke)
+  h = h !& ord(s.cap) !& ord(s.join) !& ord(s.op) !& hash(s.font) !& ord(s.bold) !& ord(s.italic) !&
+      ord(s.mono) !& ord(s.serif) !& ord(s.sans) !& ord(s.align) !& ord(s.baseline) !& ord(s.dir) !&
+      hash(s.shadowColor) !& ord(s.smoothing)
+  h
+
+proc clipIsland(c: Canvas2D; i: int): int =
+  ## (the clip at op `i` and what it clips, to its `restore`: an island as big as the clip's box --
+  ## painted again only when it changed. The op it ends at is next)
+  let j = c.groupEnd(i)
+  let n = polysKept(c.pathFor(c.ops[i])[])
+  let ar = c.islandArea(areaOf(polyKept.toOpenArray(0, n - 1), c.w, c.h))
+  let shown = ar.w > 0 and ar.h > 0 and c.pm.len >= c.w * c.h
+  var at = -1
+  var fresh = false
+  if shown:
+    var h = c.stateHash() !& c.ops[i].n !& ar.x !& ar.y !& ar.w !& ar.h
+    for q in 0 ..< n:
+      h = h !& polyKept[q].len
+      for v in polyKept[q]: h = h !& hash(bits(v.x)) !& hash(bits(v.y))
+    for k in i + 1 ..< j: hashOp(h, c.ops[k])
+    (at, fresh) = c.islandSlot(ar, !$h)
+  # (its ops run all the same: the state and the path come out as they would -- painting only
+  # when it changed)
+  let was = c.dirty
+  c.direct = false
+  c.painting = fresh
+  for k in i ..< j: c.exec(c.ops[k])
+  c.painting = true
+  c.direct = true
+  c.dirty = was
+  if shown: c.islandPut(at, ar, fresh)
+  j
 
 proc endCanvas2D*(c: Canvas2D) =
   ## Shows the canvas: made again from this frame's drawing only when it
@@ -3223,7 +3387,14 @@ proc endCanvas2D*(c: Canvas2D) =
     c.direct = true
     c.painting = true
     pushClip(c.screen)
-    for i in 0 ..< c.ops.len: c.exec(c.ops[i])
+    c.islandN = 0
+    var i = 0
+    while i < c.ops.len:
+      if c.ops[i].kind == okClip: i = c.clipIsland(i)
+      else:
+        c.exec(c.ops[i])
+        inc i
+    if c.islands.len > c.islandN: c.islands.setLen(c.islandN)
     popClip()
     c.direct = false
     c.painting = false
@@ -3233,6 +3404,7 @@ proc endCanvas2D*(c: Canvas2D) =
     ui.lastId = c.id
     ui.lastRect = c.screen
     return
+  if c.islands.len > 0: c.islands.setLen(0)
   if c.deferred:
     if not c.painting and (c.hash != c.lastHash or c.bmp == nil):
       c.startPainting()

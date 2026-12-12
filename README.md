@@ -1162,6 +1162,15 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **Fewer copies, less memory, faster** (0.99.22): pictures kept as ETC2
+  blocks (`retroui/etc2`, KTX files, `tools/etc2pack.nim`) that the GPU
+  reads as they are; a Lottie's gradients and masks drawn by the GPU beside
+  its shapes, its frames allocating nothing; the bench's scrolling scenes
+  allocating nothing a frame; a font's styles read when first drawn (a
+  first start 130 ms to 74); Retro Files answering a local disk at once and
+  Task Manager making its pages once a sample (both counted at rest in CI);
+  a video's pictures copied a word at a time on Linux, and taken as
+  dma-bufs where the decoder can (`useDmabufVideo`, opt in).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -2029,6 +2038,16 @@ A picture only drawn -- a poster, a backdrop -- can be kept in half the memory a
 (`drawBitmap`, `drawBitmapCover`, on the CPU and the GPU alike); `toFormat(b, bfArgb32)` gives
 the kit's other tools one they read.
 
+An app's own pictures -- icons, backgrounds, a game's sprites -- can be kept as ETC2 (0.99.22,
+`retroui/etc2`): `etc2Of(b)` makes one `bfEtc2` (half a byte a pixel, opaque) or `bfEtc2Alpha` (a
+byte a pixel, with EAC alpha), an eighth or a quarter of its pixels' memory, about 35 to 40 dB
+from the picture. The GPU keeps the blocks as they are where it reads ETC2 (OpenGL ES 3, OpenGL
+4.3, Vulkan with `textureCompressionETC2`: phones, most PCs' drivers -- `gpuReadsEtc2()`); else
+they are decoded once, as the GPU would (the decoder gives Mesa's pixels bit for bit), and on the
+CPU a block is read where it is drawn. `tools/etc2pack.nim` writes a picture as a KTX file
+(`--alpha`, `--opaque`), and `loadPicture` reads one as it is; `ktxBytes`, `readKtx`, `isKtx` in
+code. `RETRO_ETC2=0` has the GPU sent decoded pixels.
+
 File jobs work in slices so the window stays alive, never follow links
 out of a folder they delete, refuse to copy a folder into itself, and
 leave no half-written file when cancelled. `jkUnzip` extracts tar
@@ -2688,7 +2707,10 @@ where it is sent -- a spring (`springBouncy`) or a timed curve (`ease(300, cvBac
 SwiftUI's `withAnimation` does; `keyframes([(0, 0.0), (300, -24.0), (600, 0.0)])` for a hop or a
 pulse. **Lottie** animations -- After Effects' through Bodymovin, LottieFiles' -- play with
 `lottie(readLottie("hello.json"), 240, 240)` (`retroui/lottie`), drawn crisp at any size, with
-their masks, track mattes and trim paths (0.98). With less movement asked, each is at its end,
+their masks, track mattes and trim paths (0.98). Drawn by the GPU, a Lottie of shapes is the
+window's own shapes; its gradients and masked layers (0.99.22) are each painted alone, as big as
+their box, and kept while they stay the same -- a frame of one allocates nothing, on the CPU or
+the GPU. With less movement asked, each is at its end,
 or a still frame, at once; while the device saves power, what moves by itself runs at 30 frames
 a second (`retroui/powerwatch`, 0.98).
 
@@ -3658,6 +3680,14 @@ moment it is made, as Android 12 and later want), on iOS with
 `playVideo` move and start it from the app. `videoInfo`, `videoFrameAt`
 and `videoFrames` read a video's pictures; `beginVideo`, `addFrame` and
 `finish` write an MP4.
+
+On Linux a decoder that leaves its pictures in the GPU's memory (VA-API's) can hand them to the
+window as they are (0.99.22, `useDmabufVideo()` from `retroui/videotexture`, or
+`RETRO_DMABUF_VIDEO=1`): each a dma-buf read by OpenGL ES through EGL, copied by the GPU into the
+picture drawn -- no copy through the processor, nothing sent to the GPU again. Opt in: it has not
+run on a PC's GPU yet; a decoder that cannot, frames drawn by Vulkan or on the CPU show the
+pictures GStreamer converts, as before (copied a word at a time now: a 1080p picture in a third
+of the time).
 
 What the other apps play is `mediaSessions()` (`retroui/mediasession`): each
 app's title, artist, album, where it is, whether it plays, and its buttons --
@@ -4901,6 +4931,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
 | `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
+| `test_v09922` | 0.99.22: ETC2 made, read back, kept in KTX files and drawn by the GPU as blocks (the CPU's pixels), random blocks of every mode decoded whole; a font's family read from its names, its styles read when drawn; a local file's time answered at once; a system monitor's numbers written in place; dma-buf formats and EGL's numbers, a decoder that cannot giving its pictures as before, an EGL image drawn through the external texture; a Lottie's frames allocating nothing |
 | `test_v09921` | 0.99.21: a font's bytes shared, a font file mapped and its one copy kept; `online()` and a `webView` at rest making nothing; on the GPU (OpenGL off the screen) small pictures on one page in few draws, a canvas sending only the rows that changed |
 | `test_v09920` | 0.99.20: the deprecated names gone and the ones in their place there; a Windows build's manifest; why a scrolled view was drawn again (`scrollMoveWhy`); `keptText` made once a key and a place, given as kept, one in another's; `webInputScript`'s scripts as the page's events (node reads them); the version the kit says `retroui.nimble`'s and the changelog's; every exported routine documented, every call the skill shows the kit's |
 | `test_v09918` | 0.99.18: a call into the system counted once though the call round it ends a frame later, the screen's change of rate said once (`refreshChangesText`), a page's first glyphs by the size `warmText` takes, the pictures that failed by kind and server (`failKind`), a late frame's stretch named by memos, an engine of the web view's own (`registerWebEngine`), a 32-bit program's functions (`readElfSymbols`) |

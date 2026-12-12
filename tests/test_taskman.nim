@@ -51,16 +51,16 @@ block processes:
   doAssert current != nil, "a sample"
   doAssert shown.len > 0 and shown.len == current.processes.len
   var mine = -1
-  for i, p in shown:
-    if p.pid == getCurrentProcessId(): mine = i
+  for i in 0 ..< shown.len:              # (0.99.22: `shown` the sample's indices, `shownAt` a row's)
+    if shownAt(i).pid == getCurrentProcessId(): mine = i
   doAssert mine >= 0, "this program among them"
   # sorted by CPU, the busiest first
-  for i in 1 ..< shown.len: doAssert shown[i - 1].cpu >= shown[i].cpu
+  for i in 1 ..< shown.len: doAssert shownAt(i - 1).cpu >= shownAt(i).cpu
   # selected: it stays selected as new samples come and the order changes
   sel = mine
-  selKey = (shown[mine].pid, shown[mine].started)
+  selKey = (shownAt(mine).pid, shownAt(mine).started)
   waitSamples(1)
-  doAssert sel >= 0 and shown[sel].pid == getCurrentProcessId(), "the same process kept selected"
+  doAssert sel >= 0 and shownAt(sel).pid == getCurrentProcessId(), "the same process kept selected"
   shot("processes")
   # the menu's keys: Ctrl+C copies it, Alt+Enter its properties, Delete asks
   key(KeyC, {CtrlPressed})
@@ -80,8 +80,10 @@ block processes:
   # searched
   query = "test_taskman"
   refreshShown(current)
-  doAssert shown.len >= 1 and shown.allIt("test_taskman" in it.name or "test_taskman" in it.command or
-                                         "test_taskman" in it.user.toLowerAscii)
+  doAssert shown.len >= 1
+  for i in 0 ..< shown.len:
+    let it = shownAt(i)
+    doAssert "test_taskman" in it.name or "test_taskman" in it.command or "test_taskman" in it.user.toLowerAscii
   query = ""
   refreshShown(current)
   # sorted by name
@@ -89,7 +91,7 @@ block processes:
   sortDesc = false
   sortShown()
   for i in 1 ..< shown.len:
-    doAssert cmp(shown[i - 1].name.toLowerAscii, shown[i].name.toLowerAscii) <= 0
+    doAssert cmp(shownAt(i - 1).name.toLowerAscii, shownAt(i).name.toLowerAscii) <= 0
   sortCol = 2
   sortDesc = true
   sortShown()

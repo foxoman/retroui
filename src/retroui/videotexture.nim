@@ -16,15 +16,20 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[hashes, tables]
+import std/[hashes, tables, strutils]
 import gfx, glapi, core, gpubackend
 import uirelays/[services, target]
 when androidApp:
-  import std/strutils
   import frameprof
   proc urHardwareBuffer(name: cstring; nn: cint; arg: cstring; na: cint): pointer
     {.importc: "uirelays_hardware_buffer", cdecl.}
 else: import mediaplayer
+
+const dmaHere = defined(linux) and not androidApp and not defined(wasm)
+  ## (0.99.22: GStreamer's player, whose pictures can be dma-bufs)
+when dmaHere:
+  import std/os
+  import mediagst
 
 type
   TexVideo = object
@@ -37,6 +42,7 @@ type
     error: string
     vulkan: bool             # (0.99.12: the decoder's buffers read in place by Vulkan, into `btex`)
     btex: Tex
+    dmaStamp: int            # (0.99.22: the dma-buf picture last drawn into `tex`)
 
 const GL_TEXTURE_EXTERNAL_OES = 0x8D65'u32
 
@@ -67,6 +73,10 @@ var
   oesProg: GLuint
   oesEpoch = -1
 
+when dmaHere:
+  proc drawDmaFrame*(key: string; p: MediaPlayer; r: Rect): bool
+  proc dmabufWanted*(): bool
+
 when not androidApp:
   var players: Table[string, MediaPlayer]   # (0.99.11: elsewhere than Android, the system's player)
 
@@ -79,6 +89,7 @@ when not androidApp:
       if key in players: players[key].close()
       players.del key
       v = TexVideo(path: path)
+      when dmaHere: gstDmabufNext = dmabufWanted()
       let p = openPlayer(path, video = true)
       if p == nil: v.error = "The system cannot play this video."
       else:
@@ -87,13 +98,18 @@ when not androidApp:
     if key in players:
       let p = players[key]
       discard p.poll()
-      if p.frame != nil: drawBitmap(r, p.frame)
+      when dmaHere:
+        if not drawDmaFrame("dma:" & key, p, r) and p.frame != nil: drawBitmap(r, p.frame)
+      else:
+        if p.frame != nil: drawBitmap(r, p.frame)
       v.ended = p.ended
       v.playing = p.playing and not p.ended
       v.pos = p.positionMs
       v.dur = p.durationMs
       if p.failed: v.error = "The system cannot play this video."
-      if v.playing or p.frame == nil: wakeIn(16)
+      var none = p.frame == nil
+      when compiles(p.dma): none = none and p.dma.stamp == 0
+      if v.playing or none: wakeIn(16)
     vids[key] = v
     v.error.len == 0
 
@@ -189,6 +205,150 @@ proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float
     gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, 0)
     result = true
   gpuEndOffscreen(old)
+
+var dmabufVideo = -1        # (`useDmabufVideo`; -1: $RETRO_DMABUF_VIDEO, read as the first video opens)
+
+proc useDmabufVideo*(on = true) =
+  ## (0.99.22, Linux) A video in the window (`videoView`, `drawVideoTexture`) whose decoder can
+  ## leave its pictures in the GPU's memory -- VA-API's, through GStreamer -- drawn from there:
+  ## each picture a dma-buf read by OpenGL ES in place, as Android's are, never copied through the
+  ## CPU nor sent to the GPU again. Only while frames are drawn by OpenGL through EGL (the X11,
+  ## Wayland and framebuffer windows); a decoder that cannot, a Vulkan frame, frames drawn on the
+  ## CPU: its pictures as before. Opt in, called before the video opens: it has not run on a GPU
+  ## of a PC yet. $RETRO_DMABUF_VIDEO=1 asks the same.
+  dmabufVideo = ord(on)
+
+when dmaHere:
+  import std/dynlib
+
+  proc dmabufOn(): bool =
+    if dmabufVideo < 0: dmabufVideo = ord(getEnv("RETRO_DMABUF_VIDEO") == "1")
+    dmabufVideo == 1
+
+  proc dmaAttrs*(f: DmaFrame; into: var array[64, int32]): int =
+    ## (0.99.22) `f`'s planes as EGL_EXT_image_dma_buf_import's numbers, ended by EGL_NONE: how many.
+    ## A YUV picture's colors BT.709's from 720 rows, else BT.601's, in TV's range.
+    const
+      FdAt = [0x3272'i32, 0x3275, 0x3278, 0x3440]
+      OffsetAt = [0x3273'i32, 0x3276, 0x3279, 0x3441]
+      PitchAt = [0x3274'i32, 0x3277, 0x327A, 0x3442]
+      ModLoAt = [0x3443'i32, 0x3445, 0x3447, 0x3449]
+      ModHiAt = [0x3444'i32, 0x3446, 0x3448, 0x344A]
+    var n = 0
+    template put(a, b: int32) =
+      into[n] = a
+      into[n + 1] = b
+      n += 2
+    put(0x3057, int32(f.w))                  # EGL_WIDTH
+    put(0x3056, int32(f.h))                  # EGL_HEIGHT
+    put(0x3271, cast[int32](f.fourcc))       # EGL_LINUX_DRM_FOURCC_EXT
+    for i in 0 ..< clamp(f.planes, 0, 4):
+      put(FdAt[i], f.fd[i])
+      put(OffsetAt[i], int32(f.offset[i]))
+      put(PitchAt[i], int32(f.pitch[i]))
+      if f.hasModifier:
+        put(ModLoAt[i], cast[int32](uint32(f.modifier and 0xFFFFFFFF'u64)))
+        put(ModHiAt[i], cast[int32](uint32(f.modifier shr 32)))
+    let c = [char(f.fourcc and 255), char((f.fourcc shr 8) and 255)]
+    if (c[0] == 'N' and c[1] == 'V') or c[0] == 'P' or (c[0] == 'Y' and c[1] in {'U', 'V'}):
+      put(0x327B, if f.h >= 720: 0x3280 else: 0x327F)   # (BT.709, BT.601)
+      put(0x327C, 0x3283)                                # (TV's range)
+    into[n] = 0x3038                                     # EGL_NONE
+    n + 1
+
+  var
+    eglTried = false
+    eglCurrentDisplay: proc (): pointer {.cdecl, gcsafe.}
+    eglQueryStr: proc (d: pointer; name: int32): cstring {.cdecl, gcsafe.}
+    eglCreateImage: proc (d, ctx: pointer; target: uint32; buf: pointer; attrs: ptr int32): pointer {.cdecl, gcsafe.}
+    eglDestroyImage: proc (d, img: pointer): uint32 {.cdecl, gcsafe.}
+    imageTarget: proc (target: uint32; img: pointer) {.cdecl, gcsafe.}
+    dmaCan = (epoch: -1, ok: false)
+
+  proc eglFns(): bool =
+    if not eglTried:
+      eglTried = true
+      let lib = loadLib("libEGL.so.1")
+      if lib != nil:
+        let gpa = cast[proc (name: cstring): pointer {.cdecl, gcsafe.}](lib.symAddr("eglGetProcAddress"))
+        eglCurrentDisplay = cast[typeof(eglCurrentDisplay)](lib.symAddr("eglGetCurrentDisplay"))
+        eglQueryStr = cast[typeof(eglQueryStr)](lib.symAddr("eglQueryString"))
+        if gpa != nil:
+          eglCreateImage = cast[typeof(eglCreateImage)](gpa("eglCreateImageKHR"))
+          eglDestroyImage = cast[typeof(eglDestroyImage)](gpa("eglDestroyImageKHR"))
+          imageTarget = cast[typeof(imageTarget)](gpa("glEGLImageTargetTexture2DOES"))
+    eglCurrentDisplay != nil and eglQueryStr != nil and eglCreateImage != nil and
+      eglDestroyImage != nil and imageTarget != nil
+
+  proc dmaReady(gl: ptr GlTable): bool =
+    ## (frames drawn by OpenGL ES through EGL, which takes dma-bufs; the program that copies them)
+    if not (drawnWithGpu() and gpuApi() == gaGl and gpuFiltersReady() and eglFns()): return false
+    if dmaCan.epoch != gpuEpoch():
+      let d = eglCurrentDisplay()
+      let ext = if d != nil: eglQueryStr(d, 0x3055) else: nil      # EGL_EXTENSIONS
+      dmaCan = (gpuEpoch(), ext != nil and "EGL_EXT_image_dma_buf_import" in $ext and gl.uniform4f != nil)
+    if not dmaCan.ok: return false
+    if oesProg == 0 or oesEpoch != gpuEpoch():
+      oesProg = compileOes(gl)
+      oesEpoch = gpuEpoch()
+    oesProg != 0
+
+  proc imageInto(gl: ptr GlTable; key: string; img: pointer; w, h: int): bool =
+    ## (an EGL image -- a dma-buf picture -- copied by the GPU into the kit's texture of `key`)
+    var v = vids.getOrDefault(key)
+    if v.oes == 0 or v.epoch != gpuEpoch(): makeTextures(gl, v)
+    gl.activeTexture(GL_TEXTURE0 + 3)
+    gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, v.oes)
+    imageTarget(GL_TEXTURE_EXTERNAL_OES, img)
+    gl.bindTexture(GL_TEXTURE_EXTERNAL_OES, 0)
+    gl.activeTexture(GL_TEXTURE0)
+    # (its rows from the top, as the kit's textures are: the shader's turn undone)
+    const Flip = [1'f32, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1]
+    result = copyPicture(gl, v, w, h, Flip)
+    if result:
+      inc v.ver
+      gpuShowTexture(keyOf(key), v.tex, w, h)
+    vids[key] = v
+
+  proc drawDmaFrame*(key: string; p: MediaPlayer; r: Rect): bool =
+    ## (0.99.22) `p`'s newest dma-buf picture (`useDmabufVideo`) drawn in `r` as the kit's own: false
+    ## when it has none, or it cannot be drawn so (draw `p.frame` then).
+    if not dmabufOn() or p == nil or p.dma.stamp == 0: return false
+    let gl = gpuGl()
+    if not dmaReady(gl): return false
+    var v = vids.getOrDefault(key)
+    if v.dmaStamp != p.dma.stamp or v.epoch != gpuEpoch() or v.tex == 0:
+      var attrs: array[64, int32]
+      discard dmaAttrs(p.dma, attrs)
+      let d = eglCurrentDisplay()
+      let img = eglCreateImage(d, nil, 0x3270, nil, addr attrs[0])   # EGL_LINUX_DMA_BUF_EXT
+      if img == nil:
+        # (this driver takes no such picture: the next videos ask GStreamer for its own pictures)
+        dmaCan = (gpuEpoch(), false)
+        return false
+      let ok = imageInto(gl, key, img, p.dma.w, p.dma.h)
+      discard eglDestroyImage(d, img)
+      if not ok: return false
+      v = vids[key]
+      v.dmaStamp = p.dma.stamp
+      vids[key] = v
+    drawGpuImage(keyOf(key), rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale), v.ver,
+                 smooth = true)
+    true
+
+  proc dmabufWanted*(): bool =
+    ## (0.99.22) A video opened now asks for dma-bufs: `useDmabufVideo`, frames drawn by OpenGL ES
+    ## through EGL that takes them.
+    dmabufOn() and gstDmabufReady() and dmaReady(gpuGl())
+
+  proc imageCopyCheck*(img: pointer; w, h: int; key = "dmacheck"): bool =
+    ## (tests: an EGL image drawn as `drawDmaFrame` draws one -- its texture `key`)
+    let gl = gpuGl()
+    if not (drawnWithGpu() and gpuApi() == gaGl and gpuFiltersReady() and eglFns()): return false
+    if oesProg == 0 or oesEpoch != gpuEpoch():
+      oesProg = compileOes(gl)
+      oesEpoch = gpuEpoch()
+    oesProg != 0 and imageInto(gl, key, img, w, h)
 
 proc pollState(key: string; v: var TexVideo) =
   ## (where the system's player is: every quarter of a second)
@@ -390,6 +550,7 @@ proc closeVideoTexture*(key: string) =
     if key in players:
       players[key].close()
       players.del key
+    if not key.startsWith("dma:") and ("dma:" & key) in vids: closeVideoTexture("dma:" & key)
   if key notin vids: return
   discard systemCall("media.texClose", key)
   let v = vids[key]

@@ -1661,11 +1661,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Twenty-six examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21): `tools/restallocs.sh`
+- **Twenty-eight examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21, 0.99.22): `tools/restallocs.sh`
   (in CI) builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, androidapis,
   mail, native, podcast, communicator, tasks, grow, music, site, retrodns, gallery, higdesk,
-  higphone, starcatch, nowplaying, dial, retroboard and photo (`photo~20`: settled 20 seconds,
-  its start looks through the system's fonts) with
+  higphone, starcatch, nowplaying, dial, retroboard, photo (`photo~20`: settled 20 seconds,
+  its start looks through the system's fonts), filemanager and taskman (0.99.22) with
   `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
   its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
   clicking CONTROL opens. A number or a date written each frame goes in place (`addNumber`,
@@ -1757,6 +1757,31 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.22 taught** (keep to it):
+  - `for x in aSeq` and `for k, v in aTable` copy each element that holds a seq or a string when
+    Nim cannot prove the loop changes nothing (an app's frame calls anything): `mitems`, `mpairs`,
+    or an index and `addr`.
+  - A closure's room is made at the proc's start even when it returns before reaching it: a cache
+    lookup is a template in the caller (`atlasOr(atlas, key, make)`), the closure in a proc of its
+    own called only on a miss.
+  - `algorithm.sort` makes a buffer for its merge each call: a list sorted each frame is sorted in
+    place (gfx's `sortInPlace`, Task Manager's `sortShown`).
+  - Strokes and outlines are written into kept lists (`strokeInto`, `polysKept`, `contKept`), a
+    count returned and `toOpenArray(0, n - 1)` passed on; a stroker's helpers are templates or
+    procs taking what they read, not nested procs.
+  - A shape the GPU cannot draw as one -- a gradient's, an even-odd one, a clipped group -- does
+    not make the whole canvas a picture: it is painted alone, as big as its box, and kept while it
+    hashes the same (canvas2d's islands). Isolating is exact only for source-over: anything that
+    reads or clears what is under it keeps the canvas whole.
+  - A value read every frame that the disk answers at once on a local file system is answered in
+    place (`stat`, `statvfs`); a network file system (NFS, SMB, FUSE, 9p) still on a thread --
+    `/proc/self/mounts` says which, read again only when it changed.
+  - A format that is only read is checked by its whole magic (KTX's 12 bytes): a test that loads
+    the file is what found `loadPicture` comparing 7 of its 8.
+  - A block at the top of a test that sets `view` to a proc reading the block's `let`s leaves it
+    pointing at what the block's end destroyed: set `view` again before the block ends.
+  - Measure before building: instancing was dropped when bunnymark showed its vertices' making and
+    sending were 0.3 ms of the 4.1 ms the GPU's draw took; CPU drawing in bands was already there.
 - **What 0.99.18's CI and sanitizers taught** (keep to it):
   - A float in a cache's key is hashed with `hashF` (gfx): Nim's `hash(float)` keeps the low 32
     bits on a 32-bit system (WebAssembly), where 10, 20 and 40 hash alike -- a cache keyed so

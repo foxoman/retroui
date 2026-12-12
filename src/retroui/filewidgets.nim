@@ -856,13 +856,14 @@ proc update*(m: FolderModel) =
     return
   m.step()
   if m.dir.len == 0 or m.ticket != 0 or m.deep or ui.now - m.checkedAt < 1500: return
-  # (its date, asked on a thread every second and a half: `later`)
-  let a = later(akModTime, m.dir, freshMs = 1500)
-  if not a.known: return
+  # (its date, asked every second and a half -- on a thread where the disk is a network's:
+  # `later`; as it is kept, not copied: 0.99.22)
+  let a = laterValue(akModTime, m.dir, freshMs = 1500)
+  if a == nil: return
   m.checkedAt = ui.now
   var t = Time()
-  if a.value.len == 2:
-    try: t = initTime(parseBiggestInt(a.value[0]), parseInt(a.value[1]))
+  if a[].len == 2:
+    try: t = initTime(parseBiggestInt(a[][0]), parseInt(a[][1]))
     except ValueError: discard
   if t != m.stamp:
     m.stamp = t

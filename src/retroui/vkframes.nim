@@ -272,6 +272,8 @@ const
   FmtRg8 = 16'i32
   FmtR5G6B5 = 4'i32
   FmtBgra8 = 44'i32
+  FmtEtc2Rgb = 147'i32                   # (VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK, 0.99.22)
+  FmtEtc2Rgba = 151'i32                  # (VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK)
   LayoutUndef = 0'i32
   LayoutColor = 2'i32
   LayoutRead = 5'i32
@@ -568,10 +570,11 @@ proc dropTex(t: var GTex) =
 
 proc makeImage(t: var GTex; w, h: int; format: int32; swizzle: VkComponents): bool =
   dropTex(t)
-  let attach = format == FmtRgba8
+  let attach = format == FmtRgba8          # (an ETC2 picture's: sampled and sent, no more)
   var info = VkImageCreateInfo(sType: 14, imageType: 1, format: format,
     extent: VkExtent3(w: uint32(w), h: uint32(h), d: 1), mipLevels: 1, arrayLayers: 1, samples: 1,
-    tiling: 0, usage: UsageSampled or UsageTDst or UsageTSrc or (if attach: UsageColor else: 0'u32),
+    tiling: 0, usage: UsageSampled or UsageTDst or
+      (if format in [FmtEtc2Rgb, FmtEtc2Rgba]: 0'u32 else: UsageTSrc) or (if attach: UsageColor else: 0'u32),
     initialLayout: LayoutUndef)
   if gf.createImage(vk.dev, addr info, nil, addr t.img) != 0: return false
   var req: VkMemoryRequirements
@@ -602,7 +605,8 @@ proc upload(t: int; x, y, w, h: int; data: pointer) =
   ## through the ring)
   if data == nil or w <= 0 or h <= 0 or not ensureCmd(): return
   template x0: untyped = gTexes[t - 1]
-  let bytes = w * x0.bpp * h
+  # (an ETC2 picture's `bpp` is its block's bytes, negative: sent whole, block by block)
+  let bytes = if x0.bpp < 0: ((w + 3) div 4) * ((h + 3) div 4) * -x0.bpp else: w * x0.bpp * h
   let (buf, off, p) = ringAlloc(bytes, 4)
   if p == nil: return
   copyMem(p, data, bytes)

@@ -1,5 +1,126 @@
 # Changes
 
+## 0.99.22
+
+Fewer copies, less memory, faster -- the last of it before the hardening (0.99.23). Each change has
+a check (`tests/test_v09922.nim`, `tests/test_canvasgpu.nim`, the examples' count at rest, the
+bench).
+
+**Pictures as ETC2** (`retroui/etc2`, new)
+
+- `etc2Of(b)` keeps a picture as ETC2 blocks: `bfEtc2` (opaque, half a byte a pixel) or
+  `bfEtc2Alpha` (with EAC alpha, a byte a pixel) -- an eighth or a quarter of its pixels' memory,
+  35 to 40 dB from the picture (the encoder tries each block's individual and differential colors,
+  both ways of splitting it, and EAC's tables; under a microsecond a pixel). For an app's own
+  pictures -- icons, backgrounds, a game's sprites --, not a photo a user edits.
+- The GPU keeps the blocks as they are where it reads ETC2: OpenGL ES 3 and OpenGL 4.3 (its
+  swizzle giving the kit's blue-first order), Vulkan with `textureCompressionETC2` (asked for when
+  the device has it). Elsewhere, and with `RETRO_ETC2=0` (`setEtc2Textures(false)`), they are decoded once and sent as
+  pixels; on the CPU a block is decoded where it is drawn. `gpuReadsEtc2()` says which. (Vulkan's
+  blocks have not run here -- lavapipe has no ETC2 --; its decoded way is checked.) The
+  decoder (`retroui/etc2dec`: `etc2Decode`, `colorBlock`, `alphaBlock`, `etc2Bytes`) gives Mesa's
+  pixels bit for bit -- every mode, T, H and planar too, 4,096 blocks made at random --, and EAC's
+  alpha within one step.
+- KTX files: `ktxBytes`, `readKtx`, `isKtx`; `loadPicture` and `pictureFromBytes` read one as it is
+  (made smaller first only when it is bigger than asked). `tools/etc2pack.nim` writes pictures as
+  KTX files beside them (`--alpha`, `--opaque`), saying their size and dB. `memoryFacts()` counts
+  them at their size.
+
+**Lottie and the 2D canvas on the GPU**
+
+- A canvas drawn by the GPU as the window's own shapes (0.99.1) stays so with a gradient's shape,
+  one filled even-odd, and a clipped group in it -- a Lottie's gradient fills and strokes and its
+  layers' masks: each is an island, painted by the CPU alone, as big as its box, a picture of its
+  own drawn in its place and kept while it hashes the same; the rest is still the GPU's shapes.
+  The bench's Lottie scene on OpenGL: one draw call a frame where it made 7.9, no pixels sent
+  where it sent 362,260 (its twelve canvases were made pictures each frame for their gradient).
+  Text, `drawImage`, `putImageData` and other ways of combining still make the whole canvas a
+  picture: what reads or clears what is under it cannot be painted alone.
+- Strokes, fills and Lottie's frames allocate nothing: a stroke's outline is written into kept
+  lists (`strokeInto`), its helpers no longer closures; the GPU's outlines of a shape kept; a
+  Lottie's gradient made once while its stops, ends and opacity stay the same.
+
+**Allocations a frame**
+
+- The bench's scenes on the CPU and on OpenGL --
+
+  | Scene | 0.99.21, the CPU | 0.99.22, the CPU | 0.99.21, OpenGL | 0.99.22, OpenGL |
+  |---|---|---|---|---|
+  | the sidebar (243 pages down the side) | 494 | 0 | 494 | 0 |
+  | quotes | 360 | 0 | 360 | 0 |
+  | Lottie (twelve animations) | 240 | 0 | 240 | 0 |
+  | the table | 234 | 0 | 234 | 0 |
+  | messages | 81 | 0 | 81 | 0 |
+  | the feed | 13.3 | 0.12 (a new post's words shaped) | 13.5 | 0.12 |
+  | turned sprites | 0 | 0 | 5,000 | 0 |
+  | glass | 0 | 0 | 1.2 | 0 |
+  | bunnymark, the gallery, the list, memo, spinner | 0 | 0 | 0.01 to 0.12 | 0 |
+
+  Vulkan's (lavapipe) the same. The Lottie scene on OpenGL takes 0.75 ms of the processor a frame
+  where it took 3.1.
+
+  What made them: `for x in aSeq` and `for k, v in aTable` copied each element holding a text or a
+  list (`mitems`, `mpairs` now); a cache's lookup made its miss's closure on every hit (gfxgpu's
+  `atlasOr`: the closure in a proc called on a miss); `algorithm.sort`'s buffer each frame (sorted
+  in place: `sortInPlace`); a row's line heights in a list of their own (its first four kept in the
+  row); a grid's cells, a feed's posts and quotes written in kept texts; `later()`'s copy of its
+  answer (`laterValue`); the GPU's own text and the textures trimmed into kept lists; a turned
+  sprite cut to the clip in new lists five times (cut in place now), the glass pane's, a glass's
+  and a mask corner's numbers for their shaders in a new list each frame (one kept).
+- **Retro Files at rest allocates nothing**: the folder's date and the disk's free space of a
+  local disk are asked in place (`stat`, `statvfs`), on the frame, written into what it keeps --
+  a network file system (NFS, SMB, 9p, a FUSE one but the portal's) on a thread as before, which
+  `/proc/self/mounts` says, read again only when it changed. A frame is drawn when an answer
+  changed, not when it came the same.
+- **Task Manager makes its Performance page once a sample**: its lists, graphs and texts made
+  when a new sample comes or the page changes, not each frame; its processes sorted in place,
+  their numbers written in kept texts (`addBytesText`, `addRateText`, `monitorHistoryInto` in
+  `retroui/sysmon`). A sample made some 2,000 allocations; it makes about 25 (its new texts).
+- CI counts Retro Files and Task Manager at rest too: twenty-eight examples.
+
+**Starting**
+
+- A user font's styles are read when first drawn: `setUserFont` reads the regular, looks at the
+  others (`fontReadable`: their tables are there) and makes each a face when text first needs it
+  -- a PostScript font made TrueType then, not at the start. The system's fonts are listed by
+  their names alone (`fontFamily`: the name table, not the whole font). hello's first frame in a
+  new home: 74 ms where it was 130 (its system font's four styles were made TrueType at the
+  start); 56 ms after.
+- Measured and kept: OpenGL's programs are linked when a pass first needs one, and Mesa keeps
+  compiled shaders itself (hello's first start on OpenGL 332 ms, the next 105); Vulkan keeps its
+  pipeline cache (0.99.17). Nothing of the kit's to add.
+
+**Video on Linux**
+
+- GStreamer's pictures are copied a word at a time, their alpha made whole, and marked opaque:
+  a 1080p picture in 0.63 ms where its bytes were put together one at a time in 1.9.
+- `useDmabufVideo()` (`retroui/videotexture`, or `RETRO_DMABUF_VIDEO=1`; opt in): a video in the
+  window (`videoView`, `drawVideoTexture`) asks GStreamer for dma-bufs where the decoder can leave
+  its pictures in the GPU's memory (VA-API's), and OpenGL ES reads each in place -- an EGL image of
+  its planes (`EGL_EXT_image_dma_buf_import`, its layout's modifier, BT.709 or BT.601) on an
+  external texture, copied by the GPU into the picture drawn, as Android's are: nothing through
+  the processor, nothing sent again. A decoder that cannot gives its pictures as before (checked:
+  GStreamer's software decoder here); frames drawn by Vulkan or the CPU, an EGL without the
+  extension: as before. The way from an EGL image to the picture is checked on Mesa; a VA-API
+  decoder's dma-bufs have not run on a PC's GPU yet. `gstOpen(dmabuf = true)`, `GstPlayer.dma`
+  (`DmaFrame`), `gstDmabufReady`, `fourccOf`, `modifierOf`, `dmaAttrs`.
+
+**Measured, not built**
+
+- Drawing on the processor uses every core already: the frame's commands are drawn in bands by
+  the threads when a frame covers 96 K pixels or more. bunnymark: 12.3 ms of the processor a frame
+  on one thread, 8.1 on two.
+- Instancing (one record a rectangle on OpenGL and Vulkan): bunnymark, the busiest scene (10,000
+  sprites), sends 1.6 MB of vertices a frame; of its 4.1 ms of GPU drawing here, 3.0 are the
+  driver's (llvmpipe's own work on the vertices, which instancing keeps), and copying the vertices
+  is a fraction of the rest. Not worth new shaders in two backends.
+
+**Fixes**
+
+- `gpuTally`'s doc comment had moved to the next variable.
+- `retroui/webnative` imported `times` where it is not used (Android, the web): a warning.
+- actionlint knows the device workflow's own runner (`.github/actionlint.yaml`).
+
 ## 0.99.21
 
 Less memory, and faster on the GPU and on the processor, before the hardening (0.99.22). Each change

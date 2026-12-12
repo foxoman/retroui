@@ -56,6 +56,12 @@ from std/math import round
 import gfx, core, widgets, platform, pixelicons, imaging, simdkit
 import uirelays/services
 import mediaaudio, mediagif, mediagst, mediaplayer
+when defined(linux) and not androidApp and not defined(wasm):
+  import videotexture      # (0.99.22: a picture in dma-bufs drawn by OpenGL ES: `useDmabufVideo`)
+
+template dmaStamp(g: MediaPlayer): int =
+  ## (0.99.22: the newest dma-buf picture's number -- 0 none, or none here)
+  when compiles(g.dma): g.dma.stamp else: 0
 when androidApp:
   import offframe   # (0.99.16: a sound asked of Java off the drawing thread)
 from thumbcache import cacheFolder
@@ -549,6 +555,8 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
   of 2:
     if v.gst == nil and not v.tried:
       v.tried = true
+      when declared(dmabufWanted):
+        if not v.audio: gstDmabufNext = dmabufWanted()
       when declared(openStream):
         v.gst = if v.headers.len > 0: openStream(v.path, video = not v.audio, v.headers)
                 else: openPlayer(v.path, video = not v.audio, audioSink = gstAudioSink,
@@ -603,7 +611,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
         result = true
       v.pos = g.positionMs
       if v.dur == 0: v.dur = g.durationMs
-      if v.playing or (g.frame == nil and not v.audio):
+      if v.playing or (g.frame == nil and g.dmaStamp == 0 and not v.audio):
         if v.audio: wakeIn(250)            # (sound plays on when scrolled away)
         else: wakeInShown(area, 15, "a video playing")
   of 3:
@@ -715,13 +723,19 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   of 2:
     fill(area, color(0, 0, 0))
     let g = v.gst
-    if g != nil and g.frame != nil and not audio:
+    if g != nil and (g.frame != nil or g.dmaStamp > 0) and not audio:
       # the picture, as large as fits, in proportion
-      let f = g.frame
-      let s = min(area.w / f.w, area.h / f.h)
-      let pw = int(f.w.float * s)
-      let ph = int(f.h.float * s)
-      drawBitmap(rect(area.x + (area.w - pw) div 2, area.y + (area.h - ph) div 2, pw, ph), f)
+      var (fw, fh) = (0, 0)
+      when compiles(g.dma):
+        if g.dma.stamp > 0: (fw, fh) = (g.dma.w, g.dma.h)
+      if fw == 0: (fw, fh) = (g.frame.w, g.frame.h)
+      let s = min(area.w / fw, area.h / fh)
+      let pw = int(fw.float * s)
+      let ph = int(fh.float * s)
+      let pr = rect(area.x + (area.w - pw) div 2, area.y + (area.h - ph) div 2, pw, ph)
+      when declared(drawDmaFrame):
+        if not drawDmaFrame("video:" & k, g, pr) and g.frame != nil: drawBitmap(pr, g.frame)
+      else: drawBitmap(pr, g.frame)
   of 3: discard
   else:
     # no player in the window here: the system's player, on request
@@ -887,6 +901,7 @@ proc preloadVideo*(path: string; key: string; headers: openArray[(string, string
   v.headers = @headers
   videos[key] = v
   v.tried = true
+  when declared(dmabufWanted): gstDmabufNext = dmabufWanted()
   when declared(openStream):
     v.gst = if v.headers.len > 0: openStream(path, video = true, v.headers)
             else: openPlayer(path, video = true, audioSink = gstAudioSink)
@@ -936,6 +951,7 @@ proc closeVideo*(key: string) =
   if v.sound != NoSound: stopSound(v.sound)
   if v.gst != nil: v.gst.close()
   if v.shown or mediaThroughSystem: discard systemCall("media.videoClose", key)
+  when declared(closeVideoTexture): closeVideoTexture("video:" & key)   # (its dma-buf pictures' textures)
   videos.del key
 
 # ---- a player with no view: a music app's own --------------------------------------------------------

@@ -256,6 +256,9 @@ type
       ## `glInvalidateFramebuffer` (OpenGL ES 3, 0.99.1)
     copyTexSubImage2D*: proc (target: GLenum; level, xoff, yoff, x, y: GLint; w, h: GLsizei) {.cdecl, gcsafe.}
       ## `glCopyTexSubImage2D` (0.99.2: frosted glass blurred without reading the frame back)
+    compressedTexImage2D*: proc (target: GLenum; level: GLint; internal: GLenum; w, h: GLsizei;
+                                 border: GLint; size: GLsizei; data: pointer) {.cdecl, gcsafe.}
+      ## `glCompressedTexImage2D` (0.99.22: ETC2 pictures sent as they are; nil without it)
 
 proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.}; es: bool): bool =
   ## Every function from `getProc` (the driver's) into `t`; `es`: the driver
@@ -333,6 +336,7 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   opt(renderbufferStorage, "glRenderbufferStorage")
   opt(framebufferRenderbuffer, "glFramebufferRenderbuffer")
   opt(drawElements, "glDrawElements")
+  opt(compressedTexImage2D, "glCompressedTexImage2D")
   opt(depthFunc, "glDepthFunc")
   opt(depthMask, "glDepthMask")
   opt(uniform3f, "glUniform3f")

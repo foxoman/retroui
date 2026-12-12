@@ -111,9 +111,11 @@ when defined(macosx) or defined(ios):
     retro_mtl_begin(cint(w), cint(h), cint(ord(seeThrough))) != 0
 
   proc mtlNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
+    if kind in {tkEtc2, tkEtc2Alpha}: return Tex(0)   # (0.99.22: ETC2 unpacked for it: `etc2` false)
     Tex(uint32(retro_mtl_new_texture(cint(w), cint(h), cint(ord(kind)), data)))
 
   proc mtlUpdate(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.nimcall.} =
+    if kind in {tkEtc2, tkEtc2Alpha}: return
     retro_mtl_update_texture(cint(uint32(t)), cint(ord(kind)), cint(x), cint(y), cint(w), cint(h), data)
 
   proc mtlFree(t: Tex) {.nimcall.} = retro_mtl_free_texture(cint(uint32(t)))

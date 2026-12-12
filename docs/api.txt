@@ -1758,6 +1758,21 @@ module retroui/edgetrace
   proc simplify(pts: seq[(float, float)]; tolerance: float): seq[(float, float)]
   type EdgeMap fields: w h scale gw gh detail strength index chains
 
+module retroui/etc2
+  const GlEtc2Rgb
+  const GlEtc2Rgba
+  proc etc2Of(b: Bitmap; alpha = -1): Bitmap
+  proc etc2Pixels(b: Bitmap): seq[uint32]
+  proc isKtx(data: openArray[char]): bool
+  proc ktxBytes(b: Bitmap): string
+  proc readKtx(data: openArray[char]): Bitmap
+
+module retroui/etc2dec
+  proc alphaBlock(blk: uint64; px: var array[16, uint32])
+  proc colorBlock(blk: uint64; px: var array[16, uint32])
+  proc etc2Bytes(w: int; h: int; alpha: bool): int
+  proc etc2Decode(w: int; h: int; blocks: openArray[byte]; alpha: bool; into: var seq[uint32])
+
 module retroui/ews
   proc close(c: EwsClient)
   proc deleteItems(c: EwsClient; ids: openArray[string]; forever = false)
@@ -2452,6 +2467,7 @@ module retroui/gfx
   proc gpuInkImage(key: uint64; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; clear = true): bool
   proc gpuMaxTextureSize(): int
   proc gpuMode(): GpuMode
+  proc gpuReadsEtc2(): bool
   proc gpuShaders(): string
   proc gpuShowBackendTexture(key: uint64; tex: Tex; w: int; h: int)
   proc gpuShowTexture(key: uint64; tex: GLuint; w: int; h: int)
@@ -2582,7 +2598,7 @@ module retroui/gfx
   template withTextStyle(st: TextStyle; body: untyped)
   type Align enum: alLeft alCenter alRight
   type Bitmap fields: w h px opaque format packed ink
-  type BitmapFormat enum: bfArgb32 bfRgb565 bfAlpha8
+  type BitmapFormat enum: bfArgb32 bfRgb565 bfAlpha8 bfEtc2 bfEtc2Alpha
   type DrawMark
   type FrameState fields: extra
   type GpuMode enum: gmAuto gmGpu gmCpu
@@ -2736,7 +2752,7 @@ module retroui/glapi
   type GLint
   type GLsizei
   type GLuint
-  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D
+  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D
 
 module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
@@ -2781,9 +2797,9 @@ module retroui/gpubackend
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
   type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls warm video
   type GpuBackendMaker
-  type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor
+  type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor etc2
   type Tex
-  type TexKind enum: tkColor tkMask tkRgb565 tkGrayAlpha tkTarget
+  type TexKind enum: tkColor tkMask tkRgb565 tkGrayAlpha tkTarget tkEtc2 tkEtc2Alpha
   type Vtx fields: x y u v col mode shape
   var gpuBackendFacts
   var gpuBackendMakers
@@ -3873,9 +3889,12 @@ module retroui/mediagif
 module retroui/mediagst
   proc close(p: GstPlayer)
   proc durationMs(p: GstPlayer): int
+  proc fourccOf(name: string): uint32
   proc gstAvailable(): bool
+  proc gstDmabufReady(): bool
   proc gstEqualizerAvailable(): bool
-  proc gstOpen(path: string; video: bool; audioSink = ""; equalizer = false): GstPlayer
+  proc gstOpen(path: string; video: bool; audioSink = ""; equalizer = false; dmabuf = gstDmabufNext): GstPlayer
+  proc modifierOf(name: string): tuple[has: bool, m: uint64]
   proc pause(p: GstPlayer)
   proc play(p: GstPlayer)
   proc playing(p: GstPlayer): bool
@@ -3887,7 +3906,9 @@ module retroui/mediagst
   proc setVolume(p: GstPlayer; v: float)
   proc showFirstPicture(p: GstPlayer)
   proc waitReady(p: GstPlayer; ms: int): bool
-  type GstPlayer fields: frame ended failed
+  type DmaFrame fields: w h fourcc modifier hasModifier planes fd offset pitch stamp
+  type GstPlayer fields: frame dma ended failed
+  var gstDmabufNext
 
 module retroui/mediaplayer
   proc isStream(path: string): bool
@@ -7685,6 +7706,7 @@ module retroui/switches
   proc setD3dDebug(on = true)
   proc setD3dWarp(on = true)
   proc setDriver(name: string)
+  proc setEtc2Textures(on: bool)
   proc setFontAtStart(face: string)
   proc setFrameStats(on = true)
   proc setGameInput(on = true)
@@ -7729,6 +7751,8 @@ module retroui/symbolize
 
 module retroui/sysmon
   const HistoryLength
+  proc addBytesText(s: var string; n: int64)
+  proc addRateText(s: var string; bytesPerSecond: float)
   proc appendHistory(path: string; s: Sample)
   proc bytesText(n: int64): string
   proc connections(): tuple[list: seq[Connection], why: string]
@@ -7737,6 +7761,7 @@ module retroui/sysmon
   proc latestSample(): Sample
   proc loadHistory(path: string; since: float; points = 300): seq[HistoryPoint]
   proc monitorHistory(): seq[HistoryPoint]
+  proc monitorHistoryInto(into: var seq[HistoryPoint])
   proc rateText(bytesPerSecond: float): string
   proc setMonitorInterval(ms: int)
   proc setPriority(p: ProcInfo; nice: int): string
@@ -8255,10 +8280,12 @@ module retroui/ttf
   proc fontBytes(f: Face): tuple[p: ptr UncheckedArray[uint8], len: int]
   proc fontCount(data: string): int
   proc fontData(f: Face): string
+  proc fontFamily(b: FontBytes; index = 0): string
   proc fontFileBytes(path: string): FontBytes
   proc fontMapped(f: Face): bool
   proc fontName(f: Face; nameId: int): string
   proc fontProblemOf(data: string): string
+  proc fontReadable(b: FontBytes; index = 0): bool
   proc glyphOf(f: Face; cp: int): int
   proc hasColorLayers(f: Face): bool
   proc hasColorPictures(f: Face): bool
@@ -8901,10 +8928,15 @@ module retroui/vectorplus
 module retroui/videotexture
   proc closePlayerVideo(key: string)
   proc closeVideoTexture(key: string)
+  proc dmaAttrs(f: DmaFrame; into: var array[64, int32]): int
+  proc dmabufWanted(): bool
+  proc drawDmaFrame(key: string; p: MediaPlayer; r: Rect): bool
   proc drawPlayerVideo(key: string; player: pointer; r: Rect): bool
   proc drawVideoTexture(key: string; path: string; r: Rect; autoplay = true): bool
+  proc imageCopyCheck(img: pointer; w: int; h: int; key = "dmacheck"): bool
   proc playVideoTexture(key: string; play = true)
   proc seekVideoTexture(key: string; ms: int)
+  proc useDmabufVideo(on = true)
   proc useVulkanVideo(on = true)
   proc videoSurface(key: string; r: Rect): bool
   proc videoTextureState(key: string): tuple[playing, ended: bool, positionMs, durationMs: int, error: string]

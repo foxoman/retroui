@@ -1216,6 +1216,54 @@ proc parseFace*(b: FontBytes; index = 0; loose = false): Face =
     return parseFace(b.own, index, loose)
   faceOf(b, index, loose)
 
+proc dirOf(f: Face; index: int): int =
+  ## (where face `index`'s table directory is: -1 when it is no TrueType or OpenType face)
+  if f.src.len < 12: return -1
+  template tagIs(at: int; t: string): bool =
+    at + 4 <= f.src.len and f.src[at] == t[0] and f.src[at + 1] == t[1] and f.src[at + 2] == t[2] and
+      f.src[at + 3] == t[3]
+  var at = 0
+  if tagIs(0, "ttcf"):
+    if index < 0 or index >= f.u32(8): return -1
+    at = f.u32(12 + 4 * index)
+  if tagIs(at, "OTTO") or tagIs(at, "true") or tagIs(at, "\x00\x01\x00\x00"): at else: -1
+
+proc tableOf(f: Face; dir: int; tag: string): int =
+  ## (table `tag`'s place in the face whose directory is at `dir`; -1 when it has none)
+  for i in 0 ..< f.u16(dir + 4):
+    let r = dir + 12 + 16 * i
+    if r + 16 > f.src.len: break
+    if f.src[r] == tag[0] and f.src[r + 1] == tag[1] and f.src[r + 2] == tag[2] and f.src[r + 3] == tag[3]:
+      let o = f.u32(r + 8)
+      return if o < f.src.len: o else: -1
+  -1
+
+proc fontFamily*(b: FontBytes; index = 0): string =
+  ## (0.99.22) The family's name of face `index` of a TrueType or OpenType font, read from its
+  ## names alone -- no outline read, a PostScript (CFF) one not made TrueType: a list of fonts,
+  ## the system's font named, at once. "" when it is not one (WOFF, a bitmap font: `parseFace`).
+  if b == nil or b.n < 12: return ""
+  let f = Face(src: b)
+  let dir = f.dirOf(index)
+  if dir < 0: return ""
+  f.readNames(f.tableOf(dir, "name"))
+  f.family
+
+proc fontReadable*(b: FontBytes; index = 0): bool =
+  ## (0.99.22) Whether face `index` of `b` looks like a font we read -- a TrueType or OpenType
+  ## face with its header, its characters' table and its glyphs' --, nothing parsed past that: a
+  ## style checked when it is given, read when it is first drawn (`setUserFont`). WOFF and the
+  ## other kinds `parseFace` makes TrueType: parsed to tell.
+  if b == nil or b.n < 12: return false
+  let head = b[0 .. 3]
+  if head == "wOFF" or head == "wOF2" or isBitmapFon(b.own) or isType1(b.own):
+    try: return parseFace(b, index).unitsPerEm > 0
+    except CatchableError: return false
+  let f = Face(src: b)
+  let dir = f.dirOf(index)
+  dir >= 0 and f.tableOf(dir, "head") >= 0 and f.tableOf(dir, "cmap") >= 0 and
+    (f.tableOf(dir, "glyf") >= 0 or f.tableOf(dir, "CFF ") >= 0 or f.tableOf(dir, "CFF2") >= 0)
+
 proc faceOf(src: FontSrc; index: int; loose: bool): Face =
   ## (`parseFace` from bytes that are a TrueType face or a collection of them: its own, or a
   ## file mapped)

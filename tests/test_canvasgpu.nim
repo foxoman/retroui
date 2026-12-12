@@ -1,6 +1,9 @@
 ## A canvas of plain shapes drawn by the GPU as the window's own shapes (0.99.1, `canvasOnGpu`):
 ## filled and stroked, turned, see-through -- no picture made by the CPU (`timesRasterized`), the
-## CPU's canvas's pixels within the edges' rounding; a gradient or text left to the CPU's picture.
+## CPU's canvas's pixels within the edges' rounding; text left to the CPU's picture. 0.99.22: a
+## gradient's shape, one filled even-odd and a clipped group (text in it too) are islands -- each
+## painted by the CPU as big as its box, the rest still the GPU's shapes: the CPU's pixels, and a
+## frame the same as the last sends nothing.
 
 import std/[os, math]
 import retroui
@@ -37,6 +40,32 @@ proc scene() =
   fill(rect(0, 0, W, H), Color(r: 255, g: 255, b: 255, a: 255))
   if kind == 2:
     discard lottie(shapesAnim, 100, 100, playing = false)
+    return
+  if kind == 3:
+    last = beginCanvas2D(300, 200, key = "islands")
+    let ctx = last
+    let g = ctx.createLinearGradient(10, 0, 150, 0)
+    g.addColorStop(0, "#ff0000")
+    g.addColorStop(1, "#0000ff")
+    ctx.fillStyle = g
+    ctx.fillRect(10, 10, 140, 60)
+    ctx.fillStyle = "#208020"
+    ctx.fillRect(160, 10, 60, 60)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(80, 140, 50, 0, 2 * PI)
+    ctx.clip()
+    ctx.fillStyle = "#c08020"
+    ctx.fillRect(0, 100, 300, 100)
+    ctx.fillStyle = "black"
+    ctx.fillText("clipped", 50, 145)
+    ctx.restore()
+    ctx.fillStyle = "#4040a0"
+    ctx.beginPath()
+    ctx.rect(200, 100, 80, 80)
+    ctx.rect(220, 120, 40, 40)
+    ctx.fill(frEvenOdd)
+    endCanvas2D(ctx)
     return
   last = beginCanvas2D(300, 200, key = "shapes")
   let ctx = last
@@ -126,5 +155,33 @@ for y in 0 ..< 120:
     if d > 24: inc loff
 check canvasGpuFrames > before and loff < 120, "a Lottie animation of shapes: drawn by the GPU, the CPU's pixels (" &
       $loff & " differ at the edges)"
+# (0.99.22: islands -- a gradient's shape, an even-odd one, a clipped group with text in it)
+kind = 3
+setGpuMode(gmCpu)
+invalidate()
+run(2)
+let icpu = pixels
+setGpuMode(gmGpu)
+let ibefore = canvasGpuFrames
+invalidate()
+run(2)
+let itimes = last.timesRasterized
+let ig = gpuSnapshot()
+var ioff = 0
+for y in 0 ..< 220:
+  for x in 0 ..< 320:
+    let a = icpu[y * W + x] and 0xFFFFFF'u32
+    let b = ig[y * W + x] and 0xFFFFFF'u32
+    var d = 0
+    for k in 0 .. 2: d = max(d, abs(int((a shr (8 * k)) and 255) - int((b shr (8 * k)) and 255)))
+    if d > 24: inc ioff
+check canvasGpuFrames > ibefore and ioff < 60,
+      "a gradient, an even-odd shape, a clipped group: islands by the GPU, the CPU's pixels (" &
+      $ioff & " differ)"
+let sentBefore = gpuTally.pixels
+invalidate()
+run(2)
+check last.timesRasterized == itimes and gpuTally.pixels == sentBefore,
+      "the same frame again: no picture made, nothing sent (" & $(gpuTally.pixels - sentBefore) & " pixels)"
 setGpuMode(gmCpu)
 echo "canvasgpu: ", passed, " checks passed"
