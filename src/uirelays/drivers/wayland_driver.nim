@@ -1687,7 +1687,7 @@ proc wlWaitEvent(e: var input.Event; timeoutMs: int; flags: set[InputFlag]): boo
     var fds = @[TPollfd(fd: conn.fd, events: POLLIN)]
     if gAtspi:
       for fd in atspiFds(): fds.add TPollfd(fd: fd, events: POLLIN)
-    for fd in waitSourceFds(): fds.add TPollfd(fd: fd, events: POLLIN)
+    for fd in eachWaitFd(): fds.add TPollfd(fd: fd, events: POLLIN)
     if wakeRead >= 0: fds.add TPollfd(fd: wakeRead, events: POLLIN)   # (interruptWaitEvent)
     discard poll(addr fds[0], Tnfds(fds.len), cint(wait))
     drainWakePipe()
