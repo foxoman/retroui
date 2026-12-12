@@ -120,9 +120,13 @@ var
   picPages: seq[Atlas]         ## (0.99.21) pages of small pictures: `TexTile.page`
   pageLive: seq[int]           ## ... the pictures in each (none: its texture given back)
   verts: seq[Vtx]
+  insts: seq[Inst]             ## (0.99.23: rectangles as records, where the backend draws them so)
   batches: seq[Batch]
   lastVerts: seq[Vtx]          ## the last frame shown (`overlayNow`)
+  lastInsts: seq[Inst]
   lastBatches: seq[Batch]
+  instOn = false               ## (0.99.23: this frame's rectangles records -- `be.drawInst`)
+  instRefused = false          ## (... the self test drew them wrong: corners, as before)
   gpuFrame: int
   scratchBytes: seq[uint8]
   scratchPx: seq[uint32]
@@ -390,6 +394,7 @@ proc dropGpuState() =
   fxSpare.setLen(0)
   gpuMasks.setLen(0)
   lastVerts.setLen(0)
+  lastInsts.setLen(0)
   lastBatches.setLen(0)
   keptTex = Tex(0)
   keptW = 0
@@ -501,6 +506,7 @@ proc trimGpuCaches() =
   moveW = 0
   moveH = 0
   lastVerts.setLen(0)
+  lastInsts.setLen(0)
   lastBatches.setLen(0)
   gpuMasks.setLen(0)
   be.trim()
@@ -509,26 +515,31 @@ proc trimGpuCaches() =
 
 proc flushDraw(blend = blOver) =
   ## The rectangles so far drawn, sent to the GPU in their batches.
-  if verts.len == 0:
+  if verts.len == 0 and insts.len == 0:
     batches.setLen(0)
     return
-  be.draw(verts, batches, maskNow, colorAtlas.tex, blend)
+  if insts.len > 0: be.drawInst(verts, insts, batches, maskNow, colorAtlas.tex, blend)
+  else: be.draw(verts, batches, maskNow, colorAtlas.tex, blend)
   inc gpuTally.draws, be.drawCalls()
-  inc gpuTally.vertices, verts.len
+  # (0.99.23: the corners drawn -- a record is four --, and the bytes sent for them)
+  inc gpuTally.vertices, verts.len + 4 * insts.len
   if profOn:
-    profCount("GPU vertices", verts.len)
-    profCount("GPU bytes sent", verts.len * sizeof(Vtx))
+    profCount("GPU vertices", verts.len + 4 * insts.len)
+    profCount("GPU bytes sent", verts.len * sizeof(Vtx) + insts.len * sizeof(Inst))
     profCount("GPU draw calls", be.drawCalls())
     profCount("GPU flushes", 1)
   if not intoKept and not directPart and blend == blOver:
     # (drawn onto the screen: `overlayNow` draws this again under what it shows)
     let base = int32(lastVerts.len)
+    let baseI = int32(lastInsts.len)
     for bt in batches:
       var c = bt
-      c.first += base
+      c.first += (if c.inst: baseI else: base)
       lastBatches.add c
     lastVerts.add verts
+    lastInsts.add insts
   verts.setLen(0)
+  insts.setLen(0)
   batches.setLen(0)
 
 var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a1: uint32]
@@ -557,16 +568,19 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
     let dv = (v1 - v0) / (y1 - y0)
     nv0 = v0 + (cy0 - y0) * dv
     nv1 = v0 + (cy1 - y0) * dv
-  if batches.len > 0 and batches[^1].lcd != lcd:
-    batches.add Batch(first: int32(verts.len), tex: tex, linear: linear, lcd: lcd)
+  # (0.99.23: a record of its own where the backend draws instances -- a batch of records or of
+  # corners, not both)
+  let at = if instOn: int32(insts.len) else: int32(verts.len)
+  if batches.len > 0 and (batches[^1].lcd != lcd or batches[^1].inst != instOn):
+    batches.add Batch(first: at, tex: tex, linear: linear, lcd: lcd, inst: instOn)
   elif tex != Tex(0) and (batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear):
     if batches.len > 0 and batches[^1].tex == Tex(0):
       batches[^1].tex = tex
       batches[^1].linear = linear
     else:
-      batches.add Batch(first: int32(verts.len), tex: tex, linear: linear, lcd: lcd)
+      batches.add Batch(first: at, tex: tex, linear: linear, lcd: lcd, inst: instOn)
   elif batches.len == 0:
-    batches.add Batch(first: int32(verts.len), lcd: lcd)
+    batches.add Batch(first: at, lcd: lcd, inst: instOn)
   var c = [uint8((col shr 16) and 255), uint8((col shr 8) and 255), uint8(col and 255), alpha]
   var c2 = c
   if shadeNow.on:
@@ -580,6 +594,11 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
     c = at(cy0)
     c2 = at(cy1)
   let md = [mode, p1, p2, p3]
+  if instOn:
+    insts.add Inst(x0: cx0, y0: cy0, x1: cx1, y1: cy1, u0: nu0, v0: nv0, u1: nu1, v1: nv1, top: c,
+                   foot: c2, mode: md, shape: shape)
+    inc batches[^1].count
+    return
   template v(px, py, pu, pv: float32; cc: array[4, uint8]) =
     verts.add Vtx(x: px, y: py, u: pu, v: pv, col: cc, mode: md, shape: shape)
   # (its four corners: the triangles are 0 1 2 and 0 2 3 -- `flushDraw`)
@@ -1441,8 +1460,8 @@ proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: u
              col = 0'u32) =
   ## (a convex shape of a picture's texture -- each corner x, y, u, v -- as a fan of quads)
   if pts.len < 3: return
-  if batches.len > 0 and batches[^1].lcd != 0:
-    batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+  if batches.len > 0 and (batches[^1].lcd != 0 or batches[^1].inst):
+    batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)   # (0.99.23: corners, not records)
   elif batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear:
     if batches.len > 0 and batches[^1].tex == Tex(0) and batches[^1].count == 0:
       batches[^1].tex = tex
@@ -1834,7 +1853,9 @@ proc beginGpuFrame(): bool =
   maskNow = maskAtlas.tex
   inc gpuFrame
   verts.setLen(0)
+  insts.setLen(0)
   batches.setLen(0)
+  instOn = be.drawInst != nil and gpuCaps.instances and not instRefused
   bandClip = rect(0, 0, fbW, fbH)
   true
 
@@ -2169,6 +2190,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     if partsDrawn.len > MaxParts: regather(partsDrawn)
     known = partsArea(partsDrawn) * 2 < screenArea
   lastVerts.setLen(0)
+  lastInsts.setLen(0)
   lastBatches.setLen(0)
   inc frameNo
   glyphsMadeKinds = 0              # (0.99.17: this frame's glyphs made, counted afresh)
@@ -2273,16 +2295,20 @@ proc gpuOverlay(r: Rect) =
     screenStale = true
     return
   let keepV = lastVerts
+  let keepI = lastInsts
   let keepB = lastBatches
   verts = keepV
+  insts = keepI
   batches = keepB
   lastVerts.setLen(0)
+  lastInsts.setLen(0)
   lastBatches.setLen(0)
   be.clear(if transparentFrame: 0'u32 else: clearColor and 0xFFFFFF'u32, if transparentFrame: 0'u8 else: 255'u8)
   flushDraw()
   for c in layers[0]: gpuCmd(c)
   discard endGpuFrame()
   lastVerts = keepV
+  lastInsts = keepI
   lastBatches = keepB
   screenStale = true
 
@@ -2302,6 +2328,7 @@ proc gpuSelfTest(): bool =
   var px: seq[uint32]
   for x in [1, 8, 9, 17]: be.readBack(rect(x, 0, 1, 1), px)
   lastVerts.setLen(0)
+  lastInsts.setLen(0)
   lastBatches.setLen(0)
   maskAtlas.map.clear()
   maskAtlas.sky = @[(0, 0, maskAtlas.size)]
@@ -2546,7 +2573,15 @@ proc startWith(): bool =
     guardOff()
     return false
   gpuGen = -1
-  if fbW <= 0 or fbH <= 0 or not gpuSelfTest():
+  # (0.99.23: rectangles as records where the backend draws instances -- $RETRO_INSTANCING=0 not;
+  # a driver that draws them wrong, the self test again with corners)
+  instRefused = getEnv("RETRO_INSTANCING") == "0"
+  var tested = fbW > 0 and fbH > 0 and gpuSelfTest()
+  if not tested and fbW > 0 and fbH > 0 and be.drawInst != nil and gpuCaps.instances and not instRefused:
+    instRefused = true
+    gpuDebug("instances drawn wrong: rectangles as corners")
+    tested = gpuSelfTest()
+  if not tested:
     gpuDebug("the self test failed")
     gpuWhyNot = gpuCaps.renderer & " drew the start-up test wrong"
     freeGpuState()
@@ -2576,11 +2611,15 @@ proc gpuMode*(): GpuMode = gpuWanted
   ## How frames are to be drawn (see `setGpuMode`).
 
 proc drawnWithGpu*(): bool = gpuOn
+  ## Frames are being drawn with the GPU now.
 
 proc gpuReadsEtc2*(): bool = gpuOn and gpuCaps.etc2
   ## (0.99.22) Whether the GPU drawing now takes ETC2 pictures as they are (bfEtc2, bfEtc2Alpha:
   ## `retroui/etc2`); false: they are unpacked for it.
-  ## Frames are being drawn with the GPU now.
+
+proc gpuDrawsInstances*(): bool = gpuOn and be.drawInst != nil and gpuCaps.instances and not instRefused
+  ## (0.99.23) Whether the GPU drawing now sends a rectangle as one record of 64 bytes, drawn as an
+  ## instance (OpenGL ES 3, OpenGL 3.3, Vulkan; $RETRO_INSTANCING=0 not), not four corners of 40.
 
 proc gpuDescription*(): string =
   ## What draws the frames, for a settings page: the GPU's name and its API (0.99.5) -- and the

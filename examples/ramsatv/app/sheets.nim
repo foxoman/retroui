@@ -181,7 +181,7 @@ proc sheets() =
       names.add "New Block..."
       pickTitle = "Put \"" & chMenu.name & "\" in"
     let b = actionSheet(pickOpen, pickTitle, names)
-    if b == names.high:
+    if b >= 0 and b == names.high:        # (at rest `names` is empty and `b` -1: not "New Block...")
       nameFor = -1
       nameAdds = true
       nameText = ""

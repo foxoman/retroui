@@ -1,6 +1,6 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.22 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.23 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
@@ -13,7 +13,8 @@ and the mistakes that come up most.
   -- `RETRO_SMOKE_FLAGS` and `RETRO_SMOKE_WRAP` run the kit's smoke test so
   (`tests/smoke/run.sh`). Under ASan: `--cc:clang -d:useMalloc --passC:-fsanitize=address
   --passL:-fsanitize=address`.
-- `RETRO_SCRIPT` takes `frames:N`: N frames with nothing changed.
+- `RETRO_SCRIPT` takes `frames:N`: N frames with nothing changed; `nodialog` (0.99.23) fails when a
+  dialog or sheet is open -- an app's start shows none.
 
 ## In detail
 

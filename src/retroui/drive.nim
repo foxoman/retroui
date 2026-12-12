@@ -34,6 +34,8 @@
 ## scroll      the wheel over a control or at `x`, `y`: `lines` (up > 0)
 ## focused     the control with the keyboard's focus is this one (as
 ##             `find`): fails, saying which has it, when it is another
+## nodialog    no dialog or sheet is open (0.99.23): fails, naming it,
+##             when one is
 ## press       a control pressed as a screen reader presses it (no pointer)
 ## focus       the keyboard's focus to a control
 ## set         a control's value as a screen reader sets it: `value` (a
@@ -84,7 +86,8 @@
 ## `shot:FILE` (a picture then), `scroll:SECONDS` (or `scroll:SECONDS:NAME`: a finger's swipes up and
 ## down that long, in the control), `report:FILE` (the frame report so far, `frameReportText` with
 ## the app's notes: a script with one counts the frames from its start), `memory:FILE` (0.99.18:
-## the program's memory, `memoryReport` and `memoryFacts`), `quit`; "\;" a semicolon
+## the program's memory, `memoryReport` and `memoryFacts`), `nodialog` (0.99.23: fails when a
+## dialog or a sheet is open -- an app at rest at its start shows none), `quit`; "\;" a semicolon
 ## in a step. The first step waits for the window's first frame on the screen; RETRO_SNAPSHOT
 ## with no steps is that frame. A self test of an app on a phone, in one line (0.99.9):
 ##
@@ -287,7 +290,7 @@ when not defined(wasm):
     result.add '"'
 
   type
-    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee, wAsk
+    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee, wAsk, wNoDialog
     Pending = object
       what: Waiting
       req: Req
@@ -589,6 +592,13 @@ when not defined(wasm):
       let i = lookup(req)
       if i < 0: fail(req, noControl(req))
       else: answer(req, "\"ok\":true,\"node\":" & nodeJson(i, accessLast[i]))
+    of "nodialog":
+      # (0.99.23: no dialog or sheet open -- an app at rest at its start shows none; Ramsa TV's
+      # New Block dialog did, its sheet's "last item" matched an empty list's -1. Looked at in a
+      # frame's whole tree made after it is asked: after `frames:N`, none is kept)
+      accessKeep = true
+      pending = Pending(what: wNoDialog, req: req)
+      nextFrame()
     of "focused":
       var at = -1
       for i, n in accessLast:
@@ -780,8 +790,8 @@ when not defined(wasm):
       except CatchableError as e: toolSaid = (true, "failed: " & e.msg)
       nextFrame()
     else:
-      fail(req, "no command \"" & cmd & "\" (tree, find, focused, info, click, move, scroll, " &
-                "drag, press, focus, set, key, type, wait, quit, shot, tools, tool)")
+      fail(req, "no command \"" & cmd & "\" (tree, find, focused, nodialog, info, click, move, " &
+                "scroll, drag, press, focus, set, key, type, wait, quit, shot, tools, tool)")
 
   proc pendingDone(): bool =
     ## (the command waited for is done: answered)
@@ -815,6 +825,17 @@ when not defined(wasm):
         if i >= 0: res.add ",\"node\":" & nodeJson(i, accessLast[i])
       let done {.used.} = move(pending)
       answer(p.req, res)
+    of wNoDialog:
+      inc pending.count
+      if pending.count < 2:
+        nextFrame()
+        return false
+      let done {.used.} = move(pending)
+      var at = -1
+      for i, n in accessLast:
+        if at < 0 and (n.role == arDialog or asModal in n.states): at = i
+      if at < 0: answer(p.req, "\"ok\":true")
+      else: fail(p.req, "a dialog is open: \"" & accessLast[at].name & "\"")
     of wFrames:
       inc pending.count
       # (0.99.16: the frames' own allocations -- the one before, which took the step, aside)
@@ -956,9 +977,9 @@ when not defined(wasm):
     for st in steps:
       let verb = st.split(':', 1)[0].strip.toLowerAscii
       if verb notin ["click", "dblclick", "rclick", "drag", "type", "key", "wait", "shot", "quit", "focus",
-                     "set", "scroll", "report", "frames", "memory"]:
+                     "set", "scroll", "report", "frames", "memory", "nodialog"]:
         return "no step \"" & verb & "\" (click, dblclick, rclick, drag, type, key, wait, shot, focus, " &
-               "set, scroll, report, frames, memory, quit)"
+               "set, scroll, report, frames, memory, nodialog, quit)"
     ""
 
   proc pointArg(a: string): seq[string] =
@@ -1006,6 +1027,7 @@ when not defined(wasm):
       if p.len > 1 and p[1].strip.len > 0: result.add ("name", p[1].strip, true)
     of "report": result.add [("cmd", "report", true), ("file", arg.strip, true)]
     of "memory": result.add [("cmd", "memory", true), ("file", arg.strip, true)]
+    of "nodialog": result.add ("cmd", "nodialog", true)
     of "frames":
       # (0.99.15: "frames:N" -- N frames with nothing changed, drawn anew: RETRO_STRICT's
       # allocations, a frame's cost at rest)

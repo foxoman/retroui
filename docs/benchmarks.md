@@ -411,6 +411,21 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.23: a rectangle a record
+
+bunnymark (10,000 sprites), `RETRO_INSTANCING=0` against the default, the same build, on this
+machine's software drivers:
+
+| | four corners (40 bytes each) | one record (64 bytes) |
+|---|---|---|
+| bytes sent a frame | 1.6 MB | 0.64 MB |
+| Vulkan (lavapipe): the GPU's drawing, processor ms a frame | 1.40 | 1.04 |
+| Vulkan: the frame's processor time | 3.7 ms | 3.2 ms |
+| OpenGL ES 3 (llvmpipe): the GPU's drawing | 4.6 ms | 4.8 ms (its own vertex work, the same) |
+
+On a GPU of its own the bytes are what changes: 0.96 MB a frame less over its bus. The pixels are
+the same (`test_v09923` on Vulkan, `test_canvasgpu` on OpenGL ES 3).
+
 ## 0.99.22 against 0.99.21
 
 The same machine, `tools/bench.nim` of each built alike (`-d:nimAllocStats`) and run in turn, each

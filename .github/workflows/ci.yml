@@ -75,8 +75,14 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: Twenty-eight examples at rest allocate nothing (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22) -- 120 frames each, counted by Nim's allocator
+      - name: Twenty-eight examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23) -- 120 frames each, counted by Nim's allocator
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
+      - name: Ramsa TV starts with no dialog open (0.99.23; its New Block dialog opened at every start in 0.99.20-22)
+        run: |
+          nim c -d:release --hints:off --warnings:off --path:src -o:build/ramsatv examples/ramsatv/ramsatv.nim
+          home=$(mktemp -d)
+          (cd "$home" && HOME="$home" RETRO_SYSTEM_DARK=0 RETRO_SCRIPT="wait:3; frames:5; nodialog; quit" \
+            xvfb-run -a -s "-screen 0 1280x800x24" "$GITHUB_WORKSPACE/build/ramsatv")
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim
       - name: Drawn by the Vulkan backend under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice, a window read back (0.99.5; on OpenGL and the CPU among the tests)

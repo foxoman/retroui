@@ -35,3 +35,9 @@ leak:libgstvideo-1.0.so
 leak:libEGL_mesa.so
 leak:libgallium
 leak:libGLX_mesa.so
+
+# lavapipe (Mesa's Vulkan on the processor) keeps what it made for a pipeline and an image where
+# no pointer LeakSanitizer reads reaches it: reported even for the compute pipelines `vulkan` holds
+# in its state to the end (0.99.23: a program that only asks `vulkanReady()` shows three). The
+# kit's own device memory is counted at each call and free (`vkMemBytes`)
+leak:libvulkan_lvp.so

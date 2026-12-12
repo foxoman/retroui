@@ -40,7 +40,7 @@ proc settle(until: proc (): bool; most = 5_000) =
 
 proc pageOf(text, page: string): string =
   ## (the report's lines for `page`)
-  let a = text.find("page " & page & "\n")
+  let a = text.find("page " & page & " (first shown at ")   # (0.99.23: its time beside it)
   if a < 0: return ""
   let b = text.find("\npage ", a + 1)
   if b < 0: text[a .. ^1] else: text[a ..< b]

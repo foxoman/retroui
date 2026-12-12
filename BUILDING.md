@@ -1371,6 +1371,20 @@ build/retroapk tests/android/devicecheck.nim --debuggable --abi:arm64-v8a -o:bui
 sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet
 ```
 
+(0.99.23) It ends with what only a real GPU shows: an ETC2 picture drawn as its blocks where the
+GPU reads them -- Vulkan's `textureCompressionETC2` on a phone not seen before -- against the
+pixels the kit's decoder gives ("PASS ETC2: ... the GPU as its blocks"), and whether the
+rectangles went as records or as corners. The posters' A2 lines are the scrolled page on that
+GPU. On a Linux PC with a graphics card the live check says the same, and with
+`RETRO_DMABUF_VIDEO=1` how many of its video's pictures were read from VA-API's dma-bufs in place
+(`gstreamer1.0-vaapi` or `gstreamer1.0-plugins-bad`'s `va` decoders installed):
+
+```sh
+nim c -d:release -o:build/livecheck tests/live/livecheck.nim
+RETRO_LIVE_ONLY=video,etc2 RETRO_GPU_API=vulkan RETRO_LIVE_OUT=live build/livecheck
+RETRO_LIVE_ONLY=video,etc2 RETRO_GPU_API=gl RETRO_DMABUF_VIDEO=1 RETRO_LIVE_OUT=live build/livecheck
+```
+
 The stream check (0.99.7): retro_exoplayer playing a film whose sound is AC-3 -- its sound listed,
 FFmpeg's decoders loaded --, what it waits for while nothing shows, a stream that never answers
 stopped at its time out. FFmpeg's library first (`packages/retro_exoplayer/ffmpeg/build-ffmpeg.sh`,
@@ -1445,6 +1459,14 @@ steps before it are done:
 
 ```sh
 RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit" xvfb-run -a ./hello
+```
+
+No dialog open at rest (0.99.23): `nodialog` fails, naming it, when a dialog or a sheet is open --
+Ramsa TV's New Block dialog opened at every start, which no other step saw; CI starts it so, and
+`tools/restallocs.sh` holds its examples to it:
+
+```sh
+RETRO_SCRIPT="wait:3;frames:5;nodialog;quit" xvfb-run -a ./ramsatv
 ```
 
 The three apps in folders of their own (0.99.18) build from the repository's folder, and their own
@@ -1564,6 +1586,7 @@ starts.
 | `RETRO_VULKAN_DIRECT=0` | Vulkan draws a window's frame into an image of its own, put on the window turned the right way up -- not straight into the window's images (`setVulkanDirect(false)`, 0.99.12) |
 | `RETRO_VULKAN_UPRIGHT=1` | tests: Vulkan's frame off the screen drawn upright, as a window's image is drawn straight (0.99.12) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
+| `RETRO_INSTANCING=0` | The GPU is sent each rectangle as its four corners (40 bytes each), not one record of 64 drawn as an instance -- OpenGL ES 3, OpenGL 3.3 and Vulkan do (`gpuDrawsInstances()`; `setInstancing(false)`, 0.99.23) |
 | `RETRO_ETC2=0` | The GPU is sent an ETC2 picture's pixels decoded, not its blocks, also where it reads ETC2 (OpenGL ES 3, OpenGL 4.3, Vulkan's `textureCompressionETC2`; `gpuReadsEtc2()`; `setEtc2Textures(false)`, 0.99.22) |
 | `RETRO_DMABUF_VIDEO=1` | Linux: a video in the window from a decoder that leaves its pictures in the GPU's memory (VA-API's) drawn from there by OpenGL ES through EGL, as `useDmabufVideo()` (0.99.22, opt in) |
 | `RETRO_VULKAN_ALL=1` | Linux: Vulkan's loader loads every driver installed, not only the ones of the graphics cards in the machine (`/sys/class/drm`'s vendors; `setVulkanAllDrivers()`, 0.99.21). Setting `VK_LOADER_DRIVERS_SELECT`, `VK_DRIVER_FILES` or `VK_ICD_FILENAMES` yourself does the same |

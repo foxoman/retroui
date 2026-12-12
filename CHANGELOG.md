@@ -1,5 +1,87 @@
 # Changes
 
+## 0.99.23
+
+The hardening release, with what the apps' reports asked: Dial 2.17's log on 0.99.22, Now Playing
+2.7.2, Ramsa TV's New Block dialog. Each change has a check (`tests/test_v09923.nim`, the GPU tests,
+the fuzzers' new targets, CI's examples at rest).
+
+**A rectangle a record** (OpenGL ES 3, OpenGL 3.3, Vulkan)
+
+- The frame's rectangles are sent to the GPU as records of 64 bytes (`Inst`: its two corners, its
+  texture's, its colour at its top and foot, what is drawn, a shape's numbers), each drawn as an
+  instance of the square's four corners (`shaders/inst.vert`), not four corners of 40 bytes.
+  Turned pictures and the other backends keep corners. bunnymark's 10,000 sprites: 0.64 MB sent a
+  frame where it was 1.6; on Vulkan (lavapipe) the GPU's drawing 1.04 ms of the processor a frame
+  where it was 1.40; on OpenGL (llvmpipe) the same as before -- its own work on the vertices is
+  most of it. The same pixels as corners (`test_v09923`, `test_canvasgpu`). A driver whose start-up
+  test draws records wrong is drawn with corners; `RETRO_INSTANCING=0` (`setInstancing(false)`)
+  asks for them; `gpuDrawsInstances()` says which.
+
+**The apps' reports**
+
+- **Ramsa TV**: its New Block dialog opened at every start (0.99.20 to 0.99.22) -- the sheet's
+  "last item" compared with a list filled only while it is open: -1 and -1. `b >= 0` now (Ramsa
+  TV 2.9.4 has it). The driver's `nodialog` step (`RETRO_SCRIPT`, `driveAsk`) fails when a dialog
+  or a sheet is open, naming it; CI starts Ramsa TV with it, and the twenty-eight examples at rest
+  are held to it too.
+- **Dial 2.17**: the stopwatch's and timer's buttons warmed in bold 1.1 (its report's first frame
+  made 4 glyphs).
+- **Now Playing 2.7.2** (on 0.99.22): its version, the example the app's source.
+- **The screen's rate as a guess**: the kit has the rate from the frames' pace only, and under
+  Xvfb each new guess was reported as the screen changing ("60 Hz, 50 Hz from 1.8 s, 48 Hz from
+  3.6 s"). A guess is said to be one now ("guessed from the frames' pace"), the report's frames are
+  late or not by the first guess to its end, and a change is said only as the system says it
+  (`systemRefreshHz`: Android's display, asked when the guess moves; `refreshTold()`).
+- **The letters of glyphs not made ahead**: "size 0.83, 10 px: 3 -- 'O','N','%'". A glyph is the
+  same in every colour: what makes one apart is its face, its size to a quarter of a pixel, the
+  quarter of a pixel it falls on, sharp text and an outline (and on the GPU, small text under 20
+  pixels) -- `warmText`'s doc said light text on dark was made apart, which it was not.
+- **The report's pages with their first frame's time**: "page World (first shown at 1.2 s)" --
+  in the order first seen, the start's page first.
+- **`cancelNotifyAt` on Linux** of a tag the system's schedule never took (systemd-run or
+  notify-send missing) ran `systemctl --user stop` of no timer: 5.4 ms on average, off the frame.
+  The system is asked only for a tag it holds, or one whose set is still on its way; `notifyAt`
+  the same for the tag set before.
+- **Vulkan's memory beside the unnamed**: the device memory the kit asked for
+  (`vkAllocateMemory`, counted at each call and free) is in the memory's facts ("Vulkan memory the
+  kit allocated") and beside "(no name: anonymous memory)" in the map's parts -- the rest of that
+  is the driver's or another's (`gpuMemoryAsked`).
+
+**Hardening**
+
+- The fuzzers' new targets: `ktx` (a KTX file of ETC2 read and decoded), `etc2` (any bytes
+  decoded as blocks), `drmformat` (a dma-buf's format as GStreamer names it), and `font` reads a
+  font's family and whether it can be read before its tables. Their seeds made by
+  `tests/fuzz/makeseeds.nim`.
+- What the runs found: libFuzzer under ASan and UBSan, two minutes a target on `ktx`, `etc2`,
+  `drmformat`, `font` and `lottie` -- nothing; the inputs it kept read again by a 32-bit build --
+  KTX's sizes out of an int's range (Fixes). Eight tests under ASan and UBSan (`test_v09923`,
+  `test_v09922`, `test_v09918`, `test_notifyat`, `test_canvasgpu`, `test_canvas2d`,
+  `test_lottie`, `test_media`): nothing of the kit's -- lavapipe keeps what it made for a
+  pipeline where LeakSanitizer does not see it, a program that only asks `vulkanReady()` shows
+  three, so `tests/lsan.supp` names it (the nightly's runner has no Vulkan: it was not seen
+  there). Valgrind: `test_notifyat` no error, nothing lost; `test_v09918` no error in what it ran
+  (it stops at a check of 200 ms, which Valgrind is too slow for). Ten minutes of the soak: Dial
+  0.1 MB more at the end than half way in, the Control Gallery 11.7 (its limit 16).
+- **What only real hardware shows, said by the checks that run there**: the Android device check
+  (CI's emulator; Firebase Test Lab's phones, OpenGL ES and Vulkan) ends with an ETC2 picture
+  drawn as its blocks where the GPU reads them, against the decoder's pixels, and whether the
+  rectangles went as records; the live check says the same on a PC, and with
+  `RETRO_DMABUF_VIDEO=1` how many of its video's pictures were read from VA-API's dma-bufs in
+  place (`dmabufPictures`). BUILDING.md has the commands. Not run on such hardware by me: here
+  lavapipe has no ETC2 (its decoded way passes), GStreamer's decoder is the software one (the
+  live check says SKIP), and there is no phone.
+
+**Fixes**
+
+- `readKtx` read a KTX file's sizes as `int`: where an int is 32 bits (WebAssembly, an old
+  phone) a size over 2 GB was a RangeDefect, not a refused file. Read as 64 bits now; the two
+  files the fuzzer's 32-bit pass found it with are in `tests/data/fuzz` (`test_v091` reads them
+  again, the nightly's 32-bit run too).
+- `test_v09922` checked the version was 0.99.22: the next release's failed it (test_v09920 holds
+  the version said alike everywhere).
+
 ## 0.99.22
 
 Fewer copies, less memory, faster -- the last of it before the hardening (0.99.23). Each change has

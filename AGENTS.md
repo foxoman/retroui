@@ -1757,6 +1757,28 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.23 taught** (keep to it):
+  - A sheet's or a list's answer is -1 at rest, and an empty list's `high` is -1 too: compare
+    with a last item only when the answer is >= 0. A dialog open at an app's start is caught by
+    the driver's `nodialog` -- `tools/restallocs.sh` and CI's Ramsa TV step run it.
+  - A field added to a type the C backends read (`Batch`: d3d11, d3d12, metal) goes where the C
+    struct has padding, or it changes their layout: `Batch.inst` sits after `linear`.
+  - Every `RETRO_*` switch the kit reads has a proc in `switches.nim` (`test_switches` checks):
+    `RETRO_ETC2`, `RETRO_DMABUF_VIDEO`, `RETRO_INSTANCING` were added late.
+  - `defined(linux)` is true for the web build too (emscripten, `--os:linux`): what needs
+    GStreamer's Linux says `defined(linux) and not androidApp and not defined(wasm)` --
+    `videotexture`'s dma-buf code broke Windows and the web until `nim check` on each said so.
+  - A release's test does not check that the version is that release's: the next one fails it
+    (test_v09920 checks the version is said alike everywhere).
+  - A rate measured from the frames is a guess: say so, keep the first for what it judges, and
+    say a change only when the system reports one.
+  - Instancing was built at the user's word after being measured small: on lavapipe the GPU's
+    drawing took 1.04 ms where it took 1.40, on llvmpipe the same -- the driver's vertex work is
+    most of it there. Give the numbers either way.
+  - What cannot run here (a phone's Vulkan ETC2, a VA-API decoder's dma-bufs) goes into a check
+    that runs where it can -- the device check, the live check -- and says PASS, FAIL or SKIP
+    there; BUILDING.md has the commands. Say it was not run, never that it works.
+
 - **What 0.99.22 taught** (keep to it):
   - `for x in aSeq` and `for k, v in aTable` copy each element that holds a seq or a string when
     Nim cannot prove the loop changes nothing (an app's frame calls anything): `mitems`, `mpairs`,

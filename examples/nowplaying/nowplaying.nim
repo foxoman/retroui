@@ -20,7 +20,7 @@ import media, player
 import retroui/wallpaper
 
 const
-  Version = "2.7.1"
+  Version = "2.7.2"
   AppIcon = staticRead("icon.png")
   # the pill, in design pixels at its Medium size (everything in it is the kit's, and
   # grows and shrinks with the kit's own scale: `setUiScale`)

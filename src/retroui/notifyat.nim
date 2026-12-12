@@ -49,6 +49,10 @@ var
   setDone: seq[tuple[tag: string; at: int64; ok: bool]]   # guarded by setLock: what the schedule said
 initLock(setLock)
 
+var setsAsked: seq[string]
+  ## (0.99.23: the tags whose set is on the kit's thread, not answered yet -- the system's
+  ## schedule may hold them)
+
 proc offOrNow(name: string; work: sink OffWork) =
   ## (0.99.14: on the kit's thread for system calls while the app runs; a program without frames
   ## -- one that ends right after -- waits for it here)
@@ -314,6 +318,8 @@ proc due() =
     var said: seq[tuple[tag: string; at: int64; ok: bool]]
     withLock setLock: swap(said, setDone)
     for s in said:
+      let k = setsAsked.find(s.tag)              # (0.99.23: its set answered: not in flight)
+      if k >= 0: setsAsked.delete(k)
       for p in pendingAt.mitems:
         if p.tag == s.tag and p.at == s.at and p.sys != s.ok:
           p.sys = s.ok
@@ -368,23 +374,28 @@ proc notifyAt*(at: Time; title, body: string; tag: string; repeatDays: set[WeekD
     result = true
   else:
     hook()
+    # (`had`: one of the tag the system's schedule may hold -- 0.99.23: not one it refused, as
+    # where systemd-run or notify-send is missing: `systemctl --user stop` of no timer was 5 ms)
     var had = false
     for i in countdown(pendingAt.high, 0):
       if pendingAt[i].tag == tag:
+        if pendingAt[i].sys: had = true
         pendingAt.delete(i)
-        had = true
+    if tag in setsAsked: had = true
     var p: Pending = (tag, at.toUnix, daysMask(repeatDays), title, body, false)
     if p.at > getTime().toUnix:
       when schedOff:
         if appRunning():
           let q = p
+          let h = had
+          setsAsked.add tag
           offFrame("system: notifyAt", proc () {.gcsafe.} =
             {.cast(gcsafe).}:
-              let ok = systemSet(q, had)
+              let ok = systemSet(q, h)
               withLock setLock: setDone.add (q.tag, q.at, ok))
         else: p.sys = systemSet(p, had)
       else: p.sys = systemSet(p, had)
-    else:
+    elif had:
       when schedOff: offOrNow("system: notifyAt", proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
       else: systemUnset(tag)
     pendingAt.add p
@@ -405,16 +416,22 @@ proc cancelNotifyAt*(tag: string) =
     # (0.99.15: a tag not set costs nothing -- no write, no call into the system: Dial cancels
     # eight tags before it sets three)
     var found = false
+    var held = tag in setsAsked                   # (0.99.23: a set still in flight)
     for i in countdown(pendingAt.high, 0):
       if pendingAt[i].tag == tag:
+        if pendingAt[i].sys: held = true
         pendingAt.delete(i)
         found = true
     if not found:
       clearNotification("notify-at-" & tag)   # (one that came: gone from the screen -- handed over)
       return
     save()
-    when schedOff: offOrNow("system: cancelNotifyAt", proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
-    else: systemUnset(tag)
+    # (0.99.23: the system's schedule asked only when it holds the tag -- one it refused, where
+    # systemd-run or notify-send is missing, has no timer to stop: `systemctl --user stop` of
+    # none took 5.4 ms on average, Dial 2.15 on Linux)
+    if held:
+      when schedOff: offOrNow("system: cancelNotifyAt", proc () {.gcsafe.} = {.cast(gcsafe).}: systemUnset(tag))
+      else: systemUnset(tag)
     clearNotification("notify-at-" & tag)
 
 proc notifyAtTags*(): seq[string] =

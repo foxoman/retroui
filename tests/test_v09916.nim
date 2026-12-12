@@ -177,8 +177,13 @@ block:
   let rate = block:
     let a = log.find("Refresh: ")
     if a < 0: "" else: log[a + 9 ..< log.find(' ', a + 9)]
-  let oneRate = rate.len > 0 and ("Refresh: " & rate & " Hz (as the frame report counts by)") in log and
-                ("(" & rate & " Hz:") in log
+  # (0.99.23: a rate guessed from the frames' pace is said to be one: "Refresh: 60 Hz (guessed ...,
+  # as the frame report counts by)")
+  var line = ""
+  for ln in log.splitLines:
+    if ln.startsWith("Refresh: "): line = ln
+  let oneRate = rate.len > 0 and line.startsWith("Refresh: " & rate & " Hz (") and
+                line.endsWith("as the frame report counts by)") and ("(" & rate & " Hz:") in log
   if not oneRate:
     for ln in log.splitLines:
       if "Hz" in ln: echo "    ", ln

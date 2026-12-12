@@ -70,9 +70,11 @@ phone: Dial (`dial.nim`), Ramsa TV (`ramsatv/`) and Now Playing (`nowplaying/`).
 folder of their own build from it: `nim c -r -d:release examples/ramsatv/ramsatv.nim`. The kit and
 every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), because it carries
 FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
-has a `config.nims` that finds the kit).
+has a `config.nims` that finds the kit). (0.99.23) Their sources are these: Dial 2.17, Now
+Playing 2.7.2 -- its own repository a release of this folder --, and Ramsa TV's, its New Block
+dialog no longer opened at every start.
 
-At rest (0.99.22): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
+At rest (0.99.23, no dialog open either: `nodialog`; Ramsa TV's start checked so in CI): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
 Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,
 the gallery, the HIG desk and phone, Star Catch, Now Playing, Dial, Retro Board, Retro Atelier,
 Retro Files and Task Manager draw a frame with nothing changed without one allocation -- CI holds

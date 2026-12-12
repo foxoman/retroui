@@ -183,5 +183,24 @@ invalidate()
 run(2)
 check last.timesRasterized == itimes and gpuTally.pixels == sentBefore,
       "the same frame again: no picture made, nothing sent (" & $(gpuTally.pixels - sentBefore) & " pixels)"
+# (0.99.23: OpenGL ES 3 sends a rectangle as a record, drawn as an instance -- the same pixels as its
+# four corners, $RETRO_INSTANCING=0)
+setGpuMode(gmGpu)
+invalidate()
+run(2)
+let withRecords = gpuDrawsInstances()
+let rec = gpuSnapshot()
+setGpuMode(gmCpu)
+putEnv("RETRO_INSTANCING", "0")
+setGpuMode(gmGpu)
+invalidate()
+run(2)
+let cor = gpuSnapshot()
+var recDiffer = 0
+for i in 0 ..< min(rec.len, cor.len):
+  if rec[i] != cor[i]: inc recDiffer
+check withRecords and not gpuDrawsInstances() and rec.len == cor.len and recDiffer == 0,
+      "OpenGL ES 3's rectangles as records: the same pixels as corners (" & $recDiffer & " differ)"
+delEnv("RETRO_INSTANCING")
 setGpuMode(gmCpu)
 echo "canvasgpu: ", passed, " checks passed"

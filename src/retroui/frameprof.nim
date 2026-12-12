@@ -92,6 +92,8 @@ type
                                      ## `(inputs + secondPasses) / inputs`
     firstGlyphs*: string             ## (0.99.17) the glyphs its first frame had to make, by style:
                                      ## "59 (size 1.4: 25, bold 1.6: 5)" -- what `warmText` missed
+    firstAt*: float                  ## (0.99.23) when its first frame came, seconds into the report
+                                     ## -- the pages listed in that order: the start's page first
 
 var
   glyphsMadeHook*: proc (): string {.nimcall.}
@@ -281,7 +283,21 @@ var
   rateNow = 0
   rateChanges: seq[tuple[secs: float; hz: int]]
     ## (0.99.18) the screen's rate as the report started, then each change -- Dial 2.15's log
-    ## counted one page by 144 Hz and the others by 120 and did not say why
+    ## counted one page by 144 Hz and the others by 120 and did not say why. (0.99.23) A change
+    ## only as the system says it (`systemRefreshHz`): the frames' pace guessed anew is not one
+    ## -- under Xvfb the log said "60 Hz, 50 Hz from 1.8 s, 48 Hz from 3.6 s" of no screen
+  rateTold = false                 # (0.99.23: `rateNow` the system's, not guessed)
+  lastGuess = 0                    # (... the frames' pace as last guessed: the system asked when it moves)
+
+var systemRefreshHz*: proc (): int {.nimcall, gcsafe.}
+  ## (0.99.23) The screen's refresh rate as the system says it, 0 when it does not; asked when the
+  ## rate guessed from the frames' pace (`screenRefreshHz`) moves. Not set -- the rate is a guess:
+  ## the first one counts the report's frames late or not to its end, and no change is said.
+  ## `retroui/speedlog` sets it on Android (the display's own rate).
+
+proc refreshTold*(): bool =
+  ## (0.99.23) The report counts by the rate the system said, not one guessed from the frames.
+  withLock profLock: result = rateTold
 
 proc noteReport(f: FrameProfile) =
   ## (a frame into the report: its page's counts, and its slowest if it is one -- the lock held)
@@ -293,7 +309,8 @@ proc noteReport(f: FrameProfile) =
   if k < 0:
     # (0.99.17: its first frame's glyphs made -- what was not made ahead -- said by the drawing)
     reportPages.add PageReport(page: f.page,
-                               firstGlyphs: if glyphsMadeHook != nil: glyphsMadeHook() else: "")
+                               firstGlyphs: if glyphsMadeHook != nil: glyphsMadeHook() else: "",
+                               firstAt: float((getMonoTime() - reportFrom).inMilliseconds) / 1000)
     k = reportPages.high
   template c: untyped = reportPages[k].counts[f.state]
   inc c.frames
@@ -303,11 +320,21 @@ proc noteReport(f: FrameProfile) =
   c.maxMs = max(c.maxMs, f.ms)
   # (0.99.14: late by its own work -- the wait for the screen is no work: a frame of 11.6 ms that
   # waited 11.4 of them is not late -- against the screen's own refresh, not 60 Hz's)
-  let hz = if f.refreshHz > 0: f.refreshHz else: 60
+  # (0.99.23: the rate the system says, where it does, asked when the guess moves -- else the
+  # first guess, kept: a guess moved by busy frames does not move "late")
+  if f.refreshHz > 0 and f.refreshHz != lastGuess:
+    lastGuess = f.refreshHz
+    let told = if systemRefreshHz != nil: systemRefreshHz() else: 0
+    let secs = float((getMonoTime() - reportFrom).inMilliseconds) / 1000
+    if told > 0:
+      if told != rateNow: rateChanges.add (secs, told)
+      rateNow = told
+      rateTold = true
+    elif rateNow == 0:
+      rateNow = f.refreshHz
+      rateChanges.add (secs, rateNow)
+  let hz = if rateNow > 0: rateNow else: 60
   let turn = 1000 / float(hz)
-  if f.refreshHz > 0 and f.refreshHz != rateNow:
-    rateNow = f.refreshHz
-    rateChanges.add (float((getMonoTime() - reportFrom).inMilliseconds) / 1000, f.refreshHz)
   if c.firstHz == 0: c.firstHz = hz
   c.refreshHz = hz
   c.workMs += f.workMs
@@ -337,6 +364,8 @@ proc startFrameReport*(slowestKept = 8) =
     reportFrom = getMonoTime()
     rateNow = 0
     rateChanges.setLen(0)
+    rateTold = false
+    lastGuess = 0
     profOn = true
     frameStart = getMonoTime()
 
@@ -358,6 +387,7 @@ proc frameReport*(): seq[PageReport] =
 proc refreshChangesText*(): string =
   ## (0.99.18) "" while the screen kept one rate since the report started, else what it was and
   ## when it changed: "144 Hz, 120 Hz from 10.5 s" -- each frame late by the rate it was drawn at.
+  ## (0.99.23) Changes the system said (`systemRefreshHz`) only.
   withLock profLock:
     if rateChanges.len < 2: return ""
     for i, c in rateChanges:
@@ -383,17 +413,27 @@ proc frameReportText*(spansOfSlowest = 3): string =
   ## themselves apart, and the frames each input cost.
   let pages = frameReport()
   for (name, fact) in frameReportFacts: result.add name & ": " & fact & "\n"
-  let rates = refreshChangesText()
-  if rates.len > 0:
-    result.add "the screen changed its rate while counting: " & rates &
-               " (each frame late by its own)\n"
   if frameReportNotes != nil:
     try:
       let n = frameReportNotes()
       if n.len > 0: result.add n & (if n.endsWith("\n"): "" else: "\n")
     except CatchableError: discard
+  let rates = refreshChangesText()
+  if rates.len > 0:
+    result.add "the screen changed its rate while counting: " & rates &
+               " (each frame late by its own)\n"
+  elif not refreshTold() and pages.len > 0:
+    # (0.99.23: a rate guessed from the frames' pace is said to be one)
+    var hz = 0
+    for p in pages:
+      for st in FrameDoing:
+        if p.counts[st].refreshHz > 0: hz = p.counts[st].refreshHz
+    if hz > 0:
+      result.add "the screen's rate: " & $hz & " Hz, guessed from the frames' pace (the system " &
+                 "does not say it here) -- each frame late or not by it\n"
   for p in pages:
-    result.add "page " & (if p.page.len > 0: p.page else: "(none set)") & "\n"
+    result.add "page " & (if p.page.len > 0: p.page else: "(none set)") & " (first shown at " &
+               formatFloat(p.firstAt, ffDecimal, 1) & " s)\n"
     for st in FrameDoing:
       let c = p.counts[st]
       if c.frames == 0: continue

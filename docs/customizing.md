@@ -429,6 +429,8 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | a late frame of memos, said between which | nothing to do: the stretch is "after memo KEY, before memo KEY2" |
 | a web page shown by an engine of your own | `registerWebEngine("name", WebEngineProcs(...))`, `webView(url, engineName = "name")`; `webEngineNames()` |
 | your app's memory in a script | `RETRO_SCRIPT="wait:3;memory:FILE;quit"` |
+| no dialog open at your app's start | `RETRO_SCRIPT="wait:3;nodialog;quit"` fails, naming it, when one is (0.99.23) |
+| whether the screen's rate was the system's or a guess | `refreshTold()`; set `systemRefreshHz` where your system says it (Android: the kit does) |
 | a cache keyed by a float | `hashF(x)` (gfx), never `hash(x)`: 32-bit systems |
 | room a worker thread keeps | `onThreadDestruction(freeIt)` once a thread -- a proc of its own, not a closure written in the hot proc |
 | a page's words warmed that come late | `if framesShown() >= 3 and not warmed: warmText(...)` |

@@ -22,7 +22,7 @@ startApp("v0.99.18", W, H)
 
 proc pageOf(text, page: string): string =
   ## (the report's lines for `page`)
-  let a = text.find("page " & page & "\n")
+  let a = text.find("page " & page & " (first shown at ")   # (0.99.23: its time beside it)
   if a < 0: return ""
   let b = text.find("\npage ", a + 1)
   if b < 0: text[a .. ^1] else: text[a ..< b]
@@ -50,10 +50,13 @@ block:
 
 # ---- the screen's rate changed while counting: said once (Dial 2.15: 144 Hz on one page, 120 on the others) --
 
+var toldHz = 0          # (0.99.23: a change only as the system says it -- here, as the tablet's would)
 block:
   view = proc () = discard
+  systemRefreshHz = proc (): int {.nimcall, gcsafe.} = {.cast(gcsafe).}: toldHz
   startFrameReport()
   for hz in [144, 144, 120, 120]:
+    toldHz = hz
     profFrameBegin()
     profScreen(0, hz)
     profFrameEnd()
@@ -70,6 +73,7 @@ block:
     profFrameEnd()
   check refreshChangesText() == "", "...nothing while it kept one rate"
   stopFrameReport()
+  systemRefreshHz = nil
 
 # ---- a page's first frame: its glyphs by the size `warmText` takes (Dial: "size 0.7" for 0.75) ---------
 

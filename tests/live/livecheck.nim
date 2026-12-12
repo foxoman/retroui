@@ -18,10 +18,15 @@
 ## installs one everywhere), $RETRO_LIVE_VIDEO_NEED=1 a missing video
 ## player, $RETRO_LIVE_GPU_NEED=1 frames not drawn by the GPU (0.99.3); $RETRO_LIVE_ONLY=web,grid only those pages; $RETRO_LIVE_VIDEO the
 ## video it plays (tests/data/media/live.mp4).
+##
+## (0.99.23) What only a real GPU shows, said as it goes: an ETC2 picture drawn as its blocks
+## where the GPU reads them (`RETRO_GPU_API=vulkan` for Vulkan's), the decoder's pixels; the
+## rectangles sent as records or as corners; with `RETRO_DMABUF_VIDEO=1` on Linux, how many of the
+## video's pictures were read from VA-API's dma-bufs in place.
 
 import std/[os, strutils, times, exitprocs]
 import retroui
-import retroui/[htmlview, imaging, charts, media, webnative, frameprof]
+import retroui/[htmlview, imaging, charts, media, webnative, frameprof, etc2, videotexture]
 import retroui/uirelays/input except sleep
 import retroui/uirelays/services
 
@@ -41,7 +46,8 @@ const FramePage = """<!doctype html><html><body style="margin:0;font-family:sans
 <script>document.getElementById("b").onclick=function(){retro.post("clicked")};retro.post("ready");</script>
 </body></html>"""
 
-type Page = enum pgControls, pgGrid, pgChart, pgHtml, pgMenu, pgDialog, pgWeb, pgFrame, pgVideo, pgDone
+type Page = enum pgControls, pgGrid, pgChart, pgHtml, pgMenu, pgDialog, pgWeb, pgFrame, pgVideo, pgEtc2,
+                 pgDone
 
 var
   outDir = getEnv("RETRO_LIVE_OUT")
@@ -74,6 +80,7 @@ var
   # the video's
   videoFile = getEnv("RETRO_LIVE_VIDEO", "tests/data/media/live.mp4")
   videoMaxPos = 0
+  etcPic: Bitmap               # (0.99.23: an ETC2 picture, 32 points a side)
 
 proc cellOf(row, col: int): string =
   const people = [["Salim", "Nizwa", "1,200.000"], ["Maryam", "Sohar", "1,350.500"],
@@ -305,9 +312,42 @@ app "Live check", 800, 600:
              $videoMaxPos & " ms of " & $v.durationMs & (if v.error.len > 0: ": " & v.error else: ""))
         note(if v.durationMs in 1500 .. 2500: "PASS" else: "FAIL", "video length",
              $v.durationMs & " ms (2000)")
+        if getEnv("RETRO_DMABUF_VIDEO") == "1":
+          note(if dmabufPictures > 0: "PASS" else: "SKIP", "video from dma-bufs",
+               if dmabufPictures > 0: $dmabufPictures & " pictures read in place"
+               else: "none: the decoder gave its own pictures (no VA-API one, or frames not by OpenGL ES)")
         save("video")
         closeVideo("live")
         next()
+  of pgEtc2:
+    let s = 32 * pxScale
+    if etcPic == nil:
+      let b = newBitmap(s, s)
+      for y in 0 ..< s:
+        for x in 0 ..< s:
+          b.px[y * s + x] = 0xFF000000'u32 or uint32(x * 255 div s) shl 16 or uint32(y * 255 div s) shl 8 or
+                            uint32(((x div 4 + y div 4) and 1) * 200)
+      changed(b)
+      etcPic = etc2Of(b)
+    fill(rect(0, 100, 200, 100), color(255, 255, 255))
+    drawBitmap(rect(16, 116, 32, 32), etcPic)
+    if settled:
+      let pic = framePicture()
+      let want = etc2Pixels(etcPic)
+      var worst = 256
+      if pic != nil and want.len == s * s and pic.w >= 16 * pxScale + s and pic.h >= 116 * pxScale + s:
+        worst = 0
+        for y in 0 ..< s:
+          for x in 0 ..< s:
+            let a = pic.px[(116 * pxScale + y) * pic.w + 16 * pxScale + x]
+            for sh in [0, 8, 16]:
+              worst = max(worst, abs(int((a shr sh) and 255) - int((want[y * s + x] shr sh) and 255)))
+      note(if worst <= 2: "PASS" else: "FAIL", "ETC2 picture",
+           (if not drawnWithGpu(): "drawn by the CPU" elif gpuReadsEtc2(): "the GPU's as its blocks (" & gpuDescription() & ")"
+            else: "decoded for the GPU (no ETC2 here)") & ", the decoder's pixels (" & $worst & " most apart)")
+      if drawnWithGpu():
+        note("PASS", "rectangles", if gpuDrawsInstances(): "sent as records, an instance each" else: "sent as corners")
+      next()
   of pgDone:
     if not waitingBack: finish()
     else:

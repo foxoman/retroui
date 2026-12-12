@@ -9,7 +9,10 @@
 ## - a page of posters scrolled on the GPU: its frames the same pixels as drawn whole, its views
 ##   moved, the frames a second it scrolls at;
 ## - started again with RETRO_GPU_API=vulkan and DEVICECHECK_ONLY=posters (the script does): the
-##   posters drawn by Vulkan (C6), the same checks.
+##   posters drawn by Vulkan (C6), the same checks;
+## - after the posters (0.99.23): an ETC2 picture drawn by the GPU -- as its blocks where it reads
+##   them, Vulkan's on a phone too -- the pixels the kit's decoder gives; whether the rectangles
+##   went to the GPU as records (instancing) or as corners.
 ##
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there (the script's answer) before going on.
@@ -26,12 +29,12 @@
 
 import std/[os, strutils, exitprocs]
 import retroui
-import retroui/[htmlview, media, feed, gpuframes, vulkan]
+import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2]
 import retroui/uirelays/services
 from retroui/gfx import scrollMoves, scrollMoveWhy
 
 type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
-                  phPosters = "posters", phDone = "done"
+                  phPosters = "posters", phEtc2 = "etc2", phDone = "done"
 
 var
   outDir = getEnv("RETRO_LIVE_OUT")
@@ -53,6 +56,8 @@ var
   shotWhole: seq[uint32]
   compareStep = 0
   posters: seq[Bitmap]
+  etcPic: Bitmap                     # (0.99.23: the ETC2 picture, its side 32 points)
+  etcStep = 0
 if outDir.len == 0: outDir = dataDir("devicecheck")
 let loop = getEnv("RETRO_TEST_LOOP").len > 0   # (a Game Loop test: no script answers)
 createDir(outDir)
@@ -263,6 +268,41 @@ app "devicecheck", 720, 1280:
           if whole[i] != shotWhole[i]: inc off
         say (if off == 0 and whole.len == shotWhole.len: "PASS" else: "FAIL") &
             " A2: a scrolled frame the same pixels as drawn whole on the GPU (" & $off & " differ)"
+      enter(phEtc2)
+  of phEtc2:
+    # (0.99.23) an ETC2 picture at one pixel a pixel: on the GPU as its blocks where it reads them
+    # (Vulkan's textureCompressionETC2 not seen before on a phone), the decoder's pixels
+    let s = 32 * pxScale
+    if etcPic == nil:
+      let b = newBitmap(s, s)
+      for y in 0 ..< s:
+        for x in 0 ..< s:
+          b.px[y * s + x] = 0xFF000000'u32 or uint32(x * 255 div s) shl 16 or uint32(y * 255 div s) shl 8 or
+                            uint32(((x div 4 + y div 4) and 1) * 200)
+      changed(b)
+      etcPic = etc2Of(b)
+    fill(rect(0, 0, ui.w, ui.h), color(255, 255, 255))
+    drawBitmap(rect(16, 16, 32, 32), etcPic)
+    inc etcStep
+    if etcStep < 4: wakeIn(0)
+    else:
+      if not drawnWithGpu(): say "SKIP ETC2: drawn by the CPU (" & gpuDescription() & ")"
+      else:
+        let pic = framePicture()
+        let want = etc2Pixels(etcPic)
+        var worst = 256
+        if pic != nil and want.len == s * s and pic.w >= 16 * pxScale + s and pic.h >= 16 * pxScale + s:
+          worst = 0
+          for y in 0 ..< s:
+            for x in 0 ..< s:
+              let a = pic.px[(16 * pxScale + y) * pic.w + 16 * pxScale + x]
+              for sh in [0, 8, 16]:
+                worst = max(worst, abs(int((a shr sh) and 255) - int((want[y * s + x] shr sh) and 255)))
+        say (if worst <= 2: "PASS" else: "FAIL") & " ETC2: a picture of ETC2 blocks drawn by " &
+            (if gpuReadsEtc2(): "the GPU as its blocks" else: "the GPU, decoded (no ETC2 here)") &
+            ": the decoder's pixels (" & $worst & " most apart)"
+      say "INFO the rectangles sent to the GPU as " &
+          (if gpuDrawsInstances(): "records, an instance each" else: "corners (no instancing here)")
       enter(phDone)
   of phDone:
     finish()

@@ -33,7 +33,8 @@ type
                                c: ptr VkObj): VkResult {.vkcall.}
     getPipelineCacheData: proc (dev: VkHandle; c: VkObj; size: ptr csize_t; data: pointer): VkResult {.vkcall.}
   VdProg = enum
-    vpMain, vpBlit, vpDown, vpBox, vpGlass, vpCopy, vpCut, vpLens, vpMaterial
+    vpMain, vpBlit, vpDown, vpBox, vpGlass, vpCopy, vpCut, vpLens, vpMaterial,
+    vpInst                             ## (0.99.23: the rectangles as records, drawn as instances)
   VdBlend = enum
     vbOver, vbOverSee, vbLcd, vbCopy, vbKeepOut, vbAdd
 
@@ -56,6 +57,7 @@ var
   vdWarmAt: int                   # (0.99.7: how far `vdWarm` has gone through `vdWarmList`)
   vdCacheDirty: bool              # (a pipeline made since the cache was kept on the disk)
   vdIndex: GpuBuf
+  vdCorners: GpuBuf               # (0.99.23: the square's four corners, each record's instance of them)
   vdPools: array[2, VkObj]
   vdPoolEpoch: array[2, int]
   vdNearest, vdLinear: VkObj
@@ -76,7 +78,8 @@ proc vdFail(why: string): bool =
   false
 
 let vdInfos: array[VdProg, ShaderInfo] = [mainFragInfo, blitFragInfo, downFragInfo, boxFragInfo, glassFragInfo,
-                                         copyFragInfo, cutFragInfo, lensFragInfo, materialFragInfo]
+                                         copyFragInfo, cutFragInfo, lensFragInfo, materialFragInfo,
+                                         mainFragInfo]
   ## (each program's block, copied once: a `const` one given by a proc was copied -- its lists and
   ## names -- at each draw, 0.99.20)
 
@@ -163,6 +166,7 @@ proc vdMake(): bool =
       of vpCut: (vdModule(fxVertSpirv), vdModule(cutFragSpirv))
       of vpLens: (vdModule(fxVertSpirv), vdModule(lensFragSpirv))
       of vpMaterial: (vdModule(fxVertSpirv), vdModule(materialFragSpirv))
+      of vpInst: (vdModule(instVertSpirv), vdModule(mainFragSpirv))
     if v == 0 or f == 0: return vdFail("a shader module not made")
     vdMods[p] = (v, f)
   # (every program's set: textures at 0..2, their samplers at 4..6)
@@ -194,6 +198,10 @@ proc vdMake(): bool =
     if vk.f.createDescriptorPool(vk.dev, addr pinfo, nil, addr p) != 0: return vdFail("no descriptor pool")
   vdIndex = newBuf(VdQuads * 6 * 2, usage = UsageIndex)
   if vdIndex.buf == 0 or vdIndex.data == nil: return vdFail("no index buffer")
+  vdCorners = newBuf(8 * sizeof(float32), usage = UsageVertex)
+  if vdCorners.buf == 0 or vdCorners.data == nil: return vdFail("no corners' buffer")
+  let cs = cast[ptr UncheckedArray[float32]](vdCorners.data)
+  for i, c in [0'f32, 0, 1, 0, 1, 1, 0, 1]: cs[i] = c
   let idx = cast[ptr UncheckedArray[uint16]](vdIndex.data)
   for q in 0 ..< VdQuads:
     let b = uint16(q * 4)
@@ -221,8 +229,8 @@ type VdPipeBuild = object
   ## (what a pipeline is made from, in one place -- its parts point at each other, so it stays where
   ## it was filled: 0.99.18, several made at once on the cores)
   stages: array[2, VkPipelineShaderStageCreateInfo]
-  binding: VkVertexBinding
-  attrs: array[5, VkVertexAttribute]
+  bindings: array[2, VkVertexBinding]
+  attrs: array[7, VkVertexAttribute]
   vi: VkVertexInputState
   ia: VkInputAssemblyState
   vp: VkViewportState
@@ -245,8 +253,22 @@ proc vdFill(x: var VdPipeBuild; p: VdProg; b: VdBlend; rgba, bgra: bool) =
     VkPipelineShaderStageCreateInfo(sType: StPipelineShaderStageCreateInfo, stage: 1, module: vdMods[p].v, pName: "main"),
     VkPipelineShaderStageCreateInfo(sType: StPipelineShaderStageCreateInfo, stage: 0x10, module: vdMods[p].f, pName: "main")]
   var n = 0
-  if p == vpMain:
-    x.binding = VkVertexBinding(binding: 0, stride: uint32(sizeof(Vtx)))
+  var nb = 1
+  if p == vpInst:
+    # (0.99.23: the square's corners one a vertex, the records one an instance -- `Inst`)
+    x.bindings[0] = VkVertexBinding(binding: 0, stride: 8)
+    x.bindings[1] = VkVertexBinding(binding: 1, stride: uint32(sizeof(Inst)), inputRate: 1)
+    x.attrs[0] = VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)
+    x.attrs[1] = VkVertexAttribute(location: 1, binding: 1, format: 109'i32, offset: 0)
+    x.attrs[2] = VkVertexAttribute(location: 2, binding: 1, format: 109'i32, offset: 16)
+    x.attrs[3] = VkVertexAttribute(location: 3, binding: 1, format: FmtRgba8Unorm, offset: 32)
+    x.attrs[4] = VkVertexAttribute(location: 4, binding: 1, format: FmtRgba8Unorm, offset: 36)
+    x.attrs[5] = VkVertexAttribute(location: 5, binding: 1, format: FmtRgba8Unorm, offset: 40)
+    x.attrs[6] = VkVertexAttribute(location: 6, binding: 1, format: 109'i32, offset: 48)
+    n = 7
+    nb = 2
+  elif p == vpMain:
+    x.bindings[0] = VkVertexBinding(binding: 0, stride: uint32(sizeof(Vtx)))
     x.attrs[0] = VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)
     x.attrs[1] = VkVertexAttribute(location: 1, binding: 0, format: FmtRg32f, offset: 8)
     x.attrs[2] = VkVertexAttribute(location: 2, binding: 0, format: FmtRgba8Unorm, offset: 16)
@@ -254,11 +276,11 @@ proc vdFill(x: var VdPipeBuild; p: VdProg; b: VdBlend; rgba, bgra: bool) =
     x.attrs[4] = VkVertexAttribute(location: 4, binding: 0, format: 109'i32, offset: 24)   # (R32G32B32A32_SFLOAT: `shape`)
     n = 5
   else:
-    x.binding = VkVertexBinding(binding: 0, stride: 8)
+    x.bindings[0] = VkVertexBinding(binding: 0, stride: 8)
     x.attrs[0] = VkVertexAttribute(location: 0, binding: 0, format: FmtRg32f, offset: 0)
     n = 1
-  x.vi = VkVertexInputState(sType: 19, bindingCount: 1, pBindings: addr x.binding, attributeCount: uint32(n),
-                            pAttributes: addr x.attrs[0])
+  x.vi = VkVertexInputState(sType: 19, bindingCount: uint32(nb), pBindings: addr x.bindings[0],
+                            attributeCount: uint32(n), pAttributes: addr x.attrs[0])
   x.ia = VkInputAssemblyState(sType: 20, topology: 3)
   x.vp = VkViewportState(sType: 22, viewportCount: 1, scissorCount: 1)
   x.rs = VkRasterizationState(sType: 23, polygonMode: 0, cullMode: 0, frontFace: 0, lineWidth: 1)
@@ -456,7 +478,9 @@ proc vdStart(why: var string): bool {.nimcall.} =
   let t0 = profBegin("screen: Vulkan's pipelines made")
   var first: seq[tuple[p: VdProg; b: VdBlend; rgba: bool]]
   for bl in [vbOver, vbOverSee, vbLcd, vbCopy]:
-    for rgba in [false, true]: first.add (vpMain, bl, rgba)
+    for rgba in [false, true]:
+      first.add (vpMain, bl, rgba)
+      if getEnv("RETRO_INSTANCING") != "0": first.add (vpInst, bl, rgba)   # (0.99.23)
   first.add (vpBlit, vbCopy, true)
   vdPipesAtOnce(first)
   for f in first: discard vdPipe(f.p, f.b, f.rgba)      # (any the cores could not make: here)
@@ -522,7 +546,8 @@ proc vdWarm(): bool {.nimcall.} =
 
 proc vdInfo(): GpuInfo {.nimcall.} =
   GpuInfo(api: gaVulkan, renderer: vk.name, version: vdApi, software: vulkanSoftware(), maxTexture: gMaxTex,
-          shaders: "SPIR-V", targets: true, copies: true, blendColor: true, etc2: vk.etc2)
+          shaders: "SPIR-V", targets: true, copies: true, blendColor: true, etc2: vk.etc2,
+          instances: vdMods[vpInst].v != 0)
 
 proc vdReady(): bool {.nimcall.} =
   if vdPixels: gStarted and not gLost and gpuRelays.gpuPixelsSize != nil and gpuRelays.gpuPixelsSize().w > 0
@@ -640,27 +665,48 @@ proc vdClear(color: uint32; alpha: uint8) {.nimcall.} =
   var cr = VkClearRect(rect: r, layerCount: 1)
   gf.cmdClearAttachments(gSlots[gSlot].cmd, 1, addr a, 1, addr cr)
 
-proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.} =
+proc vdDrawAll(v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask, color: Tex; blend: Blend) =
+  ## (the rectangles, by their batches: corners -- four each, their indices kept --, or 0.99.23's
+  ## records, each an instance of the square's four corners)
   vdCalls = 0
-  if v.len == 0 or not vdEnsure(): return
+  if (v.len == 0 and r.len == 0) or not vdEnsure(): return
   # (what it samples made readable first: outside the render pass)
   let mt = vdReadable(int(uint32(mask)))
   let ct = vdReadable(int(uint32(color)))
   var bt {.global.}: seq[int]           # (0.99.21: kept, not made each draw)
   bt.setLen(b.len)
   for i, x in b: bt[i] = vdReadable(int(uint32(x.tex)))
-  let (vb, voff, vp) = ringAlloc(v.len * sizeof(Vtx), 16)
-  if vp == nil: return
-  copyMem(vp, unsafeAddr v[0], v.len * sizeof(Vtx))
+  var (vb, voff) = (VkObj(0), 0)
+  if v.len > 0:
+    let (b0, o0, p0) = ringAlloc(v.len * sizeof(Vtx), 16)
+    if p0 == nil: return
+    copyMem(p0, unsafeAddr v[0], v.len * sizeof(Vtx))
+    (vb, voff) = (b0, o0)
+  var (ib, ioff) = (VkObj(0), 0)
+  if r.len > 0:
+    let (b1, o1, p1) = ringAlloc(r.len * sizeof(Inst), 16)
+    if p1 == nil: return
+    copyMem(p1, unsafeAddr r[0], r.len * sizeof(Inst))
+    (ib, ioff) = (b1, o1)
   if not vdBegin(): return
   let cmd = gSlots[gSlot].cmd
   vdScissor(false)
   let (tw, th) = vdSize(vdTarget)
   var scale = [2'f32 / float32(tw), 2'f32 / float32(th)]
   vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, 8, addr scale[0])
-  var vbuf = vb
-  var vo = uint64(voff)
-  gf.cmdBindVertexBuffers(cmd, 0, 1, addr vbuf, addr vo)
+  var bound = -1                        # (0.99.23: the buffers bound -- 0 the corners', 1 the records')
+  template cornersBound() =
+    if bound != 0 and vb != 0:
+      var vbuf = vb
+      var vo = uint64(voff)
+      gf.cmdBindVertexBuffers(cmd, 0, 1, addr vbuf, addr vo)
+      bound = 0
+  template recordsBound() =
+    if bound != 1:
+      var bufs = [vdCorners.buf, ib]
+      var offs = [0'u64, uint64(ioff)]
+      gf.cmdBindVertexBuffers(cmd, 0, 2, addr bufs[0], addr offs[0])
+      bound = 1
   gf.cmdBindIndexBuffer(cmd, vdIndex.buf, 0, 0)
   let rgba = vdFrameRgba()
   let bgra = vdBgra()
@@ -673,7 +719,7 @@ proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
                elif x.lcd != 0: vbLcd
                elif vdSeeThrough: vbOverSee
                else: vbOver
-    let p = vdPipe(vpMain, kind, rgba, bgra)
+    let p = vdPipe(if x.inst: vpInst else: vpMain, kind, rgba, bgra)
     if p == 0: continue
     if p != pipeNow:
       vk.f.cmdBindPipeline(cmd, 0, p)
@@ -685,6 +731,12 @@ proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
     var set = vdSet([mt, ct, bt[i]], [false, false, x.linear])
     if set == 0: continue
     vk.f.cmdBindDescriptorSets(cmd, 0, vdLayout, 0, 1, addr set, 0, nil)
+    if x.inst:
+      recordsBound()
+      gf.cmdDrawIndexed(cmd, 6, uint32(x.count), 0, 0, uint32(x.first))
+      inc vdCalls
+      continue
+    cornersBound()
     var q = int(x.first) div 4
     let qEnd = int(x.first + x.count) div 4
     while q < qEnd:
@@ -693,6 +745,13 @@ proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
       gf.cmdDrawIndexed(cmd, uint32(n * 6), 1, uint32((q - w * VdQuads) * 6), int32(w * VdQuads * 4), 0)
       inc vdCalls
       q += n
+
+proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.} =
+  vdDrawAll(v, [], b, mask, color, blend)
+
+proc vdDrawInst(v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask, color: Tex;
+                blend: Blend) {.nimcall.} =
+  vdDrawAll(v, r, b, mask, color, blend)
 
 proc vdCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
   let d = int(uint32(dst))
@@ -953,6 +1012,7 @@ proc vulkanBackend*(): GpuBackend {.nimcall.} =
   GpuBackend(api: gaVulkan, start: vdStart, stop: vdStop, info: vdInfo, ready: vdReady, generation: vdGeneration,
              bufferAge: vdBufferAge, begin: vdBeginFrame, newTexture: vdNewTexture, updateTexture: vdUpdate,
              freeTexture: vdFreeTexture, target: vdSetTarget, clip: vdSetClip, clear: vdClear, draw: vdDraw,
+             drawInst: vdDrawInst,
              copyOut: vdCopyOut, fx: vdFx, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
              trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm, video: vdVideo)
 
@@ -985,8 +1045,13 @@ proc vulkanFacts(): seq[(string, string)] {.nimcall.} =
       bufBytes += int64(b.cap)
   result.add ("Vulkan textures", $n & ", " & mb(bytes))
   result.add ("Vulkan buffers", $bufs & ", " & mb(bufBytes))
+  # (0.99.23: all the device memory the kit asked for -- beside the memory the system names no one:
+  # what of that is the kit's, the rest the driver's)
+  result.add ("Vulkan memory the kit allocated (vkAllocateMemory)", mb(vkMemBytes) & " in " &
+              $vkMemHeld.len & " blocks")
   result.add ("Vulkan let go of, not yet destroyed", $gGraveyard.len)
   result.add ("Vulkan sets the last frame took", $vdSetsLast)
 
 gpuBackendMakers[gaVulkan] = vulkanBackend
 gpuBackendFacts = vulkanFacts
+gpuMemoryAsked = proc (): int64 {.nimcall.} = (if gStarted: vkMemBytes else: 0)

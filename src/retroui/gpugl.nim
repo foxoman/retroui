@@ -12,6 +12,10 @@ var
     ## (0.99.1: the context is OpenGL ES 3 -- the shaders compiled as GLSL ES 3.00; one it refuses
     ## is compiled as 1.00. RETRO_GLES2=1: never.)
   glEtc2 = false
+  glInstOk = false                ## (0.99.23: rectangles drawn as instances -- ES 3, OpenGL 3.3)
+  glInstProg: GLuint              ## (... their program: inst.vert and main.frag)
+  glInstScaleLoc: GLint = -1
+  glCornerVbo, glInstVbo: GLuint  ## (... the square's four corners, the frame's records)
     ## (0.99.22) the context reads ETC2 pictures as they are
   glProg, glVbo, glIbo: GLuint
   glScaleLoc: GLint = -1
@@ -140,6 +144,10 @@ proc glDropState() =
   glVbo = 0
   glIbo = 0
   glScaleLoc = -1
+  glInstProg = 0
+  glInstScaleLoc = -1
+  glCornerVbo = 0
+  glInstVbo = 0
   glTexSize.clear()
   glFbos.clear()
   for p in glPassProgs.mitems: p = 0
@@ -154,6 +162,18 @@ proc glMakeProgram(): bool =
   if glProg == 0: return false
   glScaleLoc = gl.getUniformLocation(glProg, "uScale")
   gl.genBuffers(1, addr glVbo)
+  # (0.99.23: the rectangles as instances, where the context has them -- else corners, as before)
+  if glInstOk:
+    glInstProg = glLink(instVertGl, mainFragGl, half = true)
+    if glInstProg != 0:
+      glInstScaleLoc = gl.getUniformLocation(glInstProg, "uScale")
+      gl.genBuffers(1, addr glInstVbo)
+      gl.genBuffers(1, addr glCornerVbo)
+      var corners = [0'f32, 0, 1, 0, 1, 1, 0, 1]
+      gl.bindBuffer(GL_ARRAY_BUFFER, glCornerVbo)
+      gl.bufferData(GL_ARRAY_BUFFER, sizeof(corners), addr corners[0], GL_STATIC_DRAW)
+      gl.useProgram(glProg)
+    else: gpuDebug("the instances' program did not link: rectangles as corners")
   true
 
 proc glBlendOver() =
@@ -246,6 +266,9 @@ proc glStart(why: var string): bool {.nimcall.} =
   let minor = (try: parseInt(num.split('.')[1]) except ValueError, IndexDefect: 0)
   glEtc2 = gl.compressedTexImage2D != nil and getEnv("RETRO_ETC2") != "0" and
            (if es: major >= 3 else: major > 4 or (major == 4 and minor >= 3))
+  # (0.99.23: a rectangle a record, drawn as an instance -- ES 3, OpenGL 3.3)
+  glInstOk = gl.vertexAttribDivisor != nil and gl.drawElementsInstanced != nil and gl.drawElements != nil and
+             (if es: major >= 3 else: major > 3 or (major == 3 and minor >= 3))
   glGen = -1
   glDropState()
   true
@@ -272,6 +295,7 @@ proc glTargets(): bool =
 proc glInfo(): GpuInfo {.nimcall.} =
   GpuInfo(api: gaGl, renderer: glRenderer, version: glVersion, software: glSoftware, maxTexture: glMaxTex,
           shaders: (if glsl3: "GLSL ES 3.00" elif gl.es: "GLSL ES 1.00" else: "GLSL 1.10"),
+          instances: glInstOk,
           targets: glTargets(),
           copies: glTargets() and gl.copyTexSubImage2D != nil,
           blendColor: gl.blendColor != nil, etc2: glEtc2)
@@ -310,6 +334,10 @@ proc glBegin(w, h: int; seeThrough: bool): bool {.nimcall.} =
   glClipR = Rect()
   glSetTarget(Tex(0), true)
   gl.uniform2f(glScaleLoc, 2'f32 / float32(w), 2'f32 / float32(h))
+  if glInstProg != 0:
+    gl.useProgram(glInstProg)
+    gl.uniform2f(glInstScaleLoc, 2'f32 / float32(w), 2'f32 / float32(h))
+    gl.useProgram(glProg)
   glMaskNow = 0
   glColorNow = 0
   true
@@ -424,11 +452,13 @@ proc glQuadIndices(): bool =
 
 var glCalls = 0   ## (the draw calls of the last `draw`)
 
-proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.} =
+proc glDrawAll(v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask, color: Tex;
+               blend: Blend) =
   ## The rectangles: their corners sent once each (four a rectangle, the indices kept on the
-  ## GPU), drawn in as few calls as their textures and blending allow.
+  ## GPU), drawn in as few calls as their textures and blending allow. (0.99.23) A batch of
+  ## records (`Batch.inst`): each rectangle an instance of the square's four corners.
   glCalls = 0
-  if v.len == 0: return
+  if v.len == 0 and r.len == 0: return
   gl.useProgram(glProg)
   if GLuint(mask) != glMaskNow:
     gl.activeTexture(GL_TEXTURE0)
@@ -440,8 +470,12 @@ proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
     glColorNow = GLuint(color)
   glBlend(blend)
   let indexed = glQuadIndices()
+  if r.len > 0:
+    gl.bindBuffer(GL_ARRAY_BUFFER, glInstVbo)
+    gl.bufferData(GL_ARRAY_BUFFER, r.len * sizeof(Inst), unsafeAddr r[0], GL_STREAM_DRAW)
   gl.bindBuffer(GL_ARRAY_BUFFER, glVbo)
-  if indexed:
+  if v.len == 0: discard
+  elif indexed:
     gl.bufferData(GL_ARRAY_BUFFER, v.len * sizeof(Vtx), unsafeAddr v[0], GL_STREAM_DRAW)
   else:
     glFlat6.setLen(v.len div 4 * 6)
@@ -455,16 +489,49 @@ proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
     gl.bufferData(GL_ARRAY_BUFFER, glFlat6.len * sizeof(Vtx), addr glFlat6[0], GL_STREAM_DRAW)
   let st = GLsizei(sizeof(Vtx))
   var window = -1                       # (the 16,384 rectangles the attributes point at)
+  var instNow = false                   # (0.99.23: the instances' program and attributes on)
   template pointAt(w: int) =
     if w != window:
       window = w
+      gl.bindBuffer(GL_ARRAY_BUFFER, glVbo)
       let off = w * QuadsPerDraw * 4 * sizeof(Vtx)
       gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, st, cast[pointer](off))
       gl.vertexAttribPointer(1, 2, GL_FLOAT, 0, st, cast[pointer](off + 8))
       gl.vertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 16))
       gl.vertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, st, cast[pointer](off + 20))
       gl.vertexAttribPointer(4, 4, GL_FLOAT, 0, st, cast[pointer](off + 24))
-  pointAt(0)
+  template cornersOn() =
+    # (back from records: the corners' program, its attributes one a vertex again)
+    if instNow:
+      instNow = false
+      gl.useProgram(glProg)
+      for i in 1'u32 .. 6'u32: gl.vertexAttribDivisor(i, 0)
+      if gl.disableVertexAttribArray != nil:
+        gl.disableVertexAttribArray(5)
+        gl.disableVertexAttribArray(6)
+      window = -1
+  template recordsAt(first: int32) =
+    # (a batch of records: the square's corners one a vertex, the records one an instance, from
+    # the batch's first -- no base instance in OpenGL ES 3: its attributes pointed there)
+    if not instNow:
+      instNow = true
+      gl.useProgram(glInstProg)
+      gl.bindBuffer(GL_ARRAY_BUFFER, glCornerVbo)
+      gl.vertexAttribPointer(0, 2, GL_FLOAT, 0, 8, nil)
+      gl.vertexAttribDivisor(0, 0)
+      for i in 1'u32 .. 6'u32:
+        gl.enableVertexAttribArray(i)
+        gl.vertexAttribDivisor(i, 1)
+    gl.bindBuffer(GL_ARRAY_BUFFER, glInstVbo)
+    let ist = GLsizei(sizeof(Inst))
+    let off = int(first) * sizeof(Inst)
+    gl.vertexAttribPointer(1, 4, GL_FLOAT, 0, ist, cast[pointer](off))
+    gl.vertexAttribPointer(2, 4, GL_FLOAT, 0, ist, cast[pointer](off + 16))
+    gl.vertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, ist, cast[pointer](off + 32))
+    gl.vertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, ist, cast[pointer](off + 36))
+    gl.vertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, 1, ist, cast[pointer](off + 40))
+    gl.vertexAttribPointer(6, 4, GL_FLOAT, 0, ist, cast[pointer](off + 48))
+  if v.len > 0: pointAt(0)
   for i in 0'u32 .. 4'u32: gl.enableVertexAttribArray(i)
   gl.activeTexture(GL_TEXTURE0 + 2)
   var lcdNow = 0'u32
@@ -490,6 +557,13 @@ proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
       gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f)
       texNow = GLuint(bt.tex)
       linearNow = ord(bt.linear)
+    if bt.inst:
+      if glInstProg == 0 or not indexed: continue      # (not asked for: `drawInst` is nil then)
+      recordsAt(bt.first)
+      gl.drawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, nil, GLsizei(bt.count))
+      inc glCalls
+      continue
+    cornersOn()
     if indexed:
       var q = bt.first div 4
       let qEnd = (bt.first + bt.count) div 4
@@ -504,8 +578,37 @@ proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
     else:
       gl.drawArrays(GL_TRIANGLES, GLint(bt.first div 4 * 6), GLsizei(bt.count div 4 * 6))
       inc glCalls
+  cornersOn()
   if lcdNow != 0: glBlendOver()
   if blend != blOver: glBlend(blOver)
+
+proc glDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.} =
+  glDrawAll(v, [], b, mask, color, blend)
+
+var
+  glSpareV: seq[Vtx]
+  glSpareB: seq[Batch]              ## (records drawn as corners after all: lists kept)
+
+proc glDrawInst(v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask, color: Tex;
+                blend: Blend) {.nimcall.} =
+  ## (0.99.23) `glDraw`, its batches of records drawn as instances -- as corners where their
+  ## program did not link)
+  if r.len == 0 or (glInstProg != 0 and glQuadIndices()):
+    glDrawAll(v, r, b, mask, color, blend)
+    return
+  glSpareV.setLen(0)
+  glSpareB.setLen(0)
+  for bt in b:
+    var c = bt
+    c.first = int32(glSpareV.len)
+    if bt.inst:
+      for k in bt.first ..< bt.first + bt.count: glSpareV.addCorners(r[k])
+      c.count = bt.count * 4
+      c.inst = false
+    else:
+      for k in bt.first ..< bt.first + bt.count: glSpareV.add v[k]
+    glSpareB.add c
+  glDrawAll(glSpareV, [], glSpareB, mask, color, blend)
 
 proc glCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
   if gl.copyTexSubImage2D == nil or src.w <= 0 or src.h <= 0: return false
@@ -639,6 +742,7 @@ proc glBackend(): GpuBackend {.nimcall.} =
   GpuBackend(api: gaGl, start: glStart, stop: glStop, info: glInfo, ready: glReady, generation: glGeneration,
              bufferAge: glBufferAge, begin: glBegin, newTexture: glNewTexture, updateTexture: glUpdateTexture,
              freeTexture: glFreeTexture, target: glTarget, clip: glClip, clear: glClear, draw: glDraw,
+             drawInst: glDrawInst,
              copyOut: glCopyOut, fx: glFx, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
              drawCalls: proc (): int {.nimcall.} = glCalls)
 

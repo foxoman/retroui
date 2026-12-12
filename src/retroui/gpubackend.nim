@@ -44,11 +44,37 @@ type
     shape*: array[4, float32]  ## (0.99.11) a shape's own numbers -- a rounded rectangle's half
                                ## sizes and corners, a line's, an arc's -- for its shader
 
+  Inst* = object
+    ## (0.99.23) A rectangle in one record, for a backend that draws them as instances
+    ## (`drawInst`: OpenGL ES 3 and Vulkan): what its four `Vtx` held -- its two corners, its
+    ## texture's, its colour at its top and foot, what is drawn and the shape's numbers. 64 bytes,
+    ## not 160.
+    x0*, y0*, x1*, y1*: float32
+    u0*, v0*, u1*, v1*: float32
+    top*, foot*: array[4, uint8]   ## R, G, B, A
+    mode*: array[4, uint8]
+    pad: uint32
+    shape*: array[4, float32]
+
+static: doAssert sizeof(Inst) == 64
+
+proc addCorners*(v: var seq[Vtx]; r: Inst) =
+  ## (0.99.23) A record's four corners, as `draw` takes them: top left, top right, foot right, foot
+  ## left -- for a backend whose instances could not be made after all.
+  v.add Vtx(x: r.x0, y: r.y0, u: r.u0, v: r.v0, col: r.top, mode: r.mode, shape: r.shape)
+  v.add Vtx(x: r.x1, y: r.y0, u: r.u1, v: r.v0, col: r.top, mode: r.mode, shape: r.shape)
+  v.add Vtx(x: r.x1, y: r.y1, u: r.u1, v: r.v1, col: r.foot, mode: r.mode, shape: r.shape)
+  v.add Vtx(x: r.x0, y: r.y1, u: r.u0, v: r.v1, col: r.foot, mode: r.mode, shape: r.shape)
+
+type
   Batch* = object
     ## Rectangles drawn with one picture, one way of blending.
-    first*, count*: int32      ## corners, from the first of the vertices sent with it
+    first*, count*: int32      ## corners, from the first of the vertices sent with it -- (0.99.23)
+                               ## records of `Inst`, from the first sent, when `inst`
     tex*: Tex                  ## the picture (0: none)
     linear*: bool              ## read between its pixels (else the nearest)
+    inst*: bool                ## (0.99.23) its rectangles are records (`drawInst`) -- in what was
+                               ## `linear`'s padding: the C backends' struct is as it was
     lcd*: uint32               ## 0, or text in the screen's colour strips: its colour or'd with 1 shl 24
 
   Blend* = enum
@@ -81,6 +107,7 @@ type
     copies*: bool              ## ... and copy what it drew into one (moves, glass, masks)
     blendColor*: bool          ## it blends by a colour of the draw's (text in colour strips)
     etc2*: bool                ## (0.99.22) it reads ETC2 pictures as they are (`tkEtc2`)
+    instances*: bool           ## (0.99.23) it draws a rectangle a record (`drawInst`)
 
   GpuBackend* = object
     ## A GPU's API, as the renderer uses it. Every proc is set; the renderer calls them on the
@@ -113,6 +140,10 @@ type
     clear*: proc (color: uint32; alpha: uint8) {.nimcall.}
       ## The part cleared to 0x..RRGGBB and `alpha`.
     draw*: proc (v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Blend) {.nimcall.}
+    drawInst*: proc (v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask, color: Tex;
+                     blend: Blend) {.nimcall.}
+      ## (0.99.23) As `draw`, its batches' rectangles records (`Batch.inst`) or corners: set by a
+      ## backend that draws a record as an instance (OpenGL ES 3, Vulkan) -- nil, `draw` alone
       ## Rectangles: their corners `v`, in batches `b`, the atlases `mask` and `color` with them.
     copyOut*: proc (src: Rect; dst: Tex): bool {.nimcall.}
       ## The target's pixels at `src` copied to `dst`'s top left (`dst` as big or bigger).
@@ -155,6 +186,9 @@ var
   gpuVulkanVideo* = false
     ## (0.99.12, Android) A video's pictures read in place by Vulkan -- `retroui/videotexture`'s
     ## `useVulkanVideo`, or $RETRO_VULKAN_VIDEO=1 --: asked for before the device is made.
+  gpuMemoryAsked*: proc (): int64 {.nimcall.}
+    ## (0.99.23) The device memory the backend asked the GPU's API for itself (Vulkan's
+    ## `vkAllocateMemory`), not freed yet: `memwatch` says it beside the memory no one is named for.
   gpuBackendFacts*: proc (): seq[(string, string)] {.nimcall.}
     ## (0.99.15) What the backend that draws holds itself -- its textures, buffers, the sets a frame
     ## takes --, for `memwatch.memoryFacts`: a count that rises frame after frame is a leak.

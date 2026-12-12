@@ -243,22 +243,25 @@ proc readKtx*(data: openArray[char]): Bitmap =
   ## A KTX 1 file of ETC2 or ETC2 with EAC alpha (its first level) as a bfEtc2 or bfEtc2Alpha
   ## picture; nil when it is not one.
   if not isKtx(data): return nil
-  template u32(at: int): int =
-    int(uint32(uint8(data[at])) or (uint32(uint8(data[at + 1])) shl 8) or
-        (uint32(uint8(data[at + 2])) shl 16) or (uint32(uint8(data[at + 3])) shl 24))
+  # (0.99.23: its numbers as int64 -- a size over 2 GB was out of an int's range where it is 32
+  # bits (WebAssembly, an old phone): a RangeDefect, found by the fuzzer's 32-bit pass)
+  template u32(at: int): int64 =
+    int64(uint32(uint8(data[at])) or (uint32(uint8(data[at + 1])) shl 8) or
+          (uint32(uint8(data[at + 2])) shl 16) or (uint32(uint8(data[at + 3])) shl 24))
   if u32(12) != 0x04030201: return nil     # (written big-endian: not read)
   let f = case uint32(u32(28))
           of GlEtc2Rgb: bfEtc2
           of GlEtc2Rgba: bfEtc2Alpha
           else: return nil
-  let w = u32(36)
-  let h = u32(40)
-  if w <= 0 or h <= 0 or w > 65536 or h > 65536: return nil
+  if u32(36) <= 0 or u32(40) <= 0 or u32(36) > 65536 or u32(40) > 65536: return nil
+  let w = int(u32(36))
+  let h = int(u32(40))
   let at = 64 + u32(60)
   if at + 4 > data.len: return nil
-  let size = u32(at)
-  if size < etc2Bytes(w, h, f == bfEtc2Alpha) or at + 4 + size > data.len: return nil
+  let size = u32(int(at))
+  let need = int64((w + 3) div 4) * int64((h + 3) div 4) * (if f == bfEtc2Alpha: 16 else: 8)
+  if size < need or at + 4 + size > data.len: return nil
   result = Bitmap(w: w, h: h, format: f, opaque: f == bfEtc2)
   result.packed = newSeq[byte](etc2Bytes(w, h, f == bfEtc2Alpha))
-  copyMem(addr result.packed[0], unsafeAddr data[at + 4], result.packed.len)
+  copyMem(addr result.packed[0], unsafeAddr data[int(at) + 4], result.packed.len)
   changed(result)

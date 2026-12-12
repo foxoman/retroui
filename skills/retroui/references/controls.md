@@ -1,6 +1,6 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.22 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.23 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
@@ -12,6 +12,7 @@ of your own, files, settings and CSV.
   them as any picture, the GPU keeping their blocks.
 - `useDmabufVideo()` (Linux, `retroui/videotexture`, before the video opens): `videoView` and
   `drawVideoTexture` draw a VA-API decoder's pictures from the GPU's memory; opt in.
+  `dmabufPictures` (0.99.23) counts those read in place: 0 means the decoder gave its own.
 - A 2D canvas's gradients, even-odd fills and clipped groups (a Lottie's masks) are drawn by the
   GPU with the rest of its shapes; text and pictures in it still make it a picture.
 

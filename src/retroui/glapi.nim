@@ -259,6 +259,11 @@ type
     compressedTexImage2D*: proc (target: GLenum; level: GLint; internal: GLenum; w, h: GLsizei;
                                  border: GLint; size: GLsizei; data: pointer) {.cdecl, gcsafe.}
       ## `glCompressedTexImage2D` (0.99.22: ETC2 pictures sent as they are; nil without it)
+    vertexAttribDivisor*: proc (index, divisor: GLuint) {.cdecl, gcsafe.}
+      ## `glVertexAttribDivisor` (OpenGL ES 3, OpenGL 3.3; 0.99.23: a rectangle a record)
+    drawElementsInstanced*: proc (mode: GLenum; count: GLsizei; typ: GLenum; offset: pointer;
+                                  instances: GLsizei) {.cdecl, gcsafe.}
+      ## `glDrawElementsInstanced` (the same)
 
 proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.}; es: bool): bool =
   ## Every function from `getProc` (the driver's) into `t`; `es`: the driver
@@ -337,6 +342,8 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   opt(framebufferRenderbuffer, "glFramebufferRenderbuffer")
   opt(drawElements, "glDrawElements")
   opt(compressedTexImage2D, "glCompressedTexImage2D")
+  opt(vertexAttribDivisor, "glVertexAttribDivisor")
+  opt(drawElementsInstanced, "glDrawElementsInstanced")
   opt(depthFunc, "glDepthFunc")
   opt(depthMask, "glDepthMask")
   opt(uniform3f, "glUniform3f")

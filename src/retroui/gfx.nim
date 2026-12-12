@@ -1457,7 +1457,10 @@ proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g
   ## (0.99.15) The glyphs of `texts` in `st` made while nothing moves (`prepareTextAhead`), and on
   ## the GPU sent to its atlas then: a page about to show -- the next tab's, a pager's next --
   ## draws its first frame with letters ready (Dial's World page made 88 glyphs and sent 138
-  ## masks in its first frame, 13 ms). `color`: the text's (light text on dark is made apart).
+  ## masks in its first frame, 13 ms). `color`: the text's -- a glyph is the same in every color
+  ## (0.99.23: said; what makes one apart is its face, its size to a quarter of a pixel, the quarter
+  ## of a pixel it falls on, sharp text (`setSubpixelText`) and an outline; on the GPU small text,
+  ## under 20 pixels, has its own).
   ## 0.99.17: in each of the four places a letter can fall between two pixels -- a glyph is made
   ## for its quarter of a pixel, and a line warmed at the left edge had only those of its own
   ## (Dial's desktop World page still made 26 in its first frame); and 8 ms at a time while
@@ -3173,20 +3176,47 @@ var
                                    # (... the other quarters' glyphs, for the GPU's atlas after the lines)
   extraColor: uint32
   warmingAhead = false             # (... text made ahead: not counted as the frame's own)
-  glyphsMadeNow: array[12, tuple[face: FaceId; sq: uint64; n: int]]   # (this frame's, by style)
+  glyphsMadeNow: array[12, tuple[face: FaceId; sq: uint64; n: int; gids: array[8, uint16]; gn: int]]
+    ## (this frame's, by style -- 0.99.23: and the first 8 glyphs of each, to name its letters)
   glyphsMadeKinds = 0
 
-proc noteGlyphMade(f: FaceId; sq: uint64) =
+proc noteGlyphMade(f: FaceId; sq: uint64; gid: uint16) =
   ## (a glyph the frame had to make, counted by its face and size -- for the report's line on a
   ## page's first frame: what `warmText` did not make)
+  template one(i: int) =
+    inc glyphsMadeNow[i].n
+    block seen:
+      for k in 0 ..< glyphsMadeNow[i].gn:
+        if glyphsMadeNow[i].gids[k] == gid: break seen
+      if glyphsMadeNow[i].gn < glyphsMadeNow[i].gids.len:
+        glyphsMadeNow[i].gids[glyphsMadeNow[i].gn] = gid
+        inc glyphsMadeNow[i].gn
   for i in 0 ..< glyphsMadeKinds:
     if glyphsMadeNow[i].face == f and glyphsMadeNow[i].sq == sq:
-      inc glyphsMadeNow[i].n
+      one(i)
       return
   if glyphsMadeKinds < glyphsMadeNow.len:
-    glyphsMadeNow[glyphsMadeKinds] = (f, sq, 1)
+    glyphsMadeNow[glyphsMadeKinds].face = f
+    glyphsMadeNow[glyphsMadeKinds].sq = sq
+    glyphsMadeNow[glyphsMadeKinds].n = 0
+    glyphsMadeNow[glyphsMadeKinds].gn = 0
     inc glyphsMadeKinds
+    one(glyphsMadeKinds - 1)
   else: inc glyphsMadeNow[^1].n
+
+proc letterOf(f: FaceId; gid: uint16): string =
+  ## (the letter a glyph draws, as the report names it: 'O' -- searched in the Latin and Arabic
+  ## letters, else its glyph's number)
+  let fc = face(f)
+  for (a, b) in [(32, 0x24F), (0x370, 0x3FF), (0x400, 0x4FF), (0x600, 0x6FF), (0x2000, 0x206F),
+                 (0x20A0, 0x20CF), (0x2100, 0x21FF)]:
+    for cp in a .. b:
+      if fc.glyphOf(cp) == int(gid):
+        var r = "'"
+        r.add Rune(cp).toUTF8
+        r.add '\''
+        return r
+  "#" & $gid
 
 proc sizeWord(v: float): string =
   ## (a style's size as `style(size = ...)` takes it: two decimals at most, no zeros after them)
@@ -3209,6 +3239,13 @@ proc glyphsMadeText(): string {.nimcall.} =
     if i > 0: result.add ", "
     result.add (if bold: "bold " else: "size ") & sizeWord(float(g.sq) / 4 / max(1.0, base)) & ", " &
                sizeWord(float(g.sq) / 4) & " px: " & $g.n
+    # (0.99.23: which letters -- a glyph made for each quarter of a pixel it fell on counts apart)
+    if g.gn > 0:
+      result.add " -- "
+      for k in 0 ..< g.gn:
+        if k > 0: result.add ','
+        result.add letterOf(g.face, g.gids[k])
+      if g.n > g.gn and g.gn == g.gids.len: result.add ",..."
   result.add ")"
 
 glyphsMadeHook = glyphsMadeText
@@ -3233,7 +3270,7 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int3
     return int32(s2)
   if profOn:
     profCount("CPU glyphs rendered", 1)
-    if not warmingAhead: noteGlyphMade(f, sq)
+    if not warmingAhead: noteGlyphMade(f, sq, gid)
   # (rendered where it is kept -- into the room of the glyph it takes the place of: nothing
   # allocated, 0.99.5)
   template renderTo(m: var Mask) =

@@ -2257,6 +2257,7 @@ module retroui/frameprof
   proc profiledCall(name: string; work: proc ())
   proc profilerFacts(): seq[(string, string)]
   proc refreshChangesText(): string
+  proc refreshTold(): bool
   proc setReportFact(name: string; fact: string)
   proc startFrameReport(slowestKept = 8)
   proc startTrace(path = "")
@@ -2268,7 +2269,7 @@ module retroui/frameprof
   type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz firstHz
   type FrameDoing enum: fdRest fdFinger fdGlide fdAnimating
   type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz input secondPass thread
-  type PageReport fields: page counts slowest inputs secondPasses firstGlyphs
+  type PageReport fields: page counts slowest inputs secondPasses firstGlyphs firstAt
   type ProfSpan fields: name at dur depth thread inner
   type SpanSummary
   var frameReportFacts
@@ -2279,6 +2280,7 @@ module retroui/frameprof
   var profOn
   var profPage
   var profState
+  var systemRefreshHz
 
 module retroui/freehand
   proc inkOptions(size: float; thinning = 0.5; smoothing = 0.5; streamline = 0.5; simulatePressure = true): InkOptions
@@ -2457,6 +2459,7 @@ module retroui/gfx
   proc gpuColorTable(px: openArray[uint32]; w: int; h: int; lut: openArray[uint32]; n: int): seq[uint32]
   proc gpuCompileProgram(vertex: string; fragment: string; attribs: openArray[string]; needHigh = false): GLuint
   proc gpuDescription(): string
+  proc gpuDrawsInstances(): bool
   proc gpuEndOffscreen(oldFb: GLint)
   proc gpuEpoch(): int
   proc gpuFiltersReady(): bool
@@ -2752,7 +2755,7 @@ module retroui/glapi
   type GLint
   type GLsizei
   type GLuint
-  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D
+  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D vertexAttribDivisor drawElementsInstanced
 
 module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
@@ -2790,14 +2793,16 @@ module retroui/gmicbridge
 
 module retroui/gpubackend
   proc `==`(a: Tex; b: Tex): bool
+  proc addCorners(v: var seq[Vtx]; r: Inst)
   proc gpuApiOrder(): seq[GpuApi]
-  type Batch fields: first count tex linear lcd
+  type Batch fields: first count tex linear inst lcd
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
-  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw copyOut fx canPass readBack present trim drawCalls warm video
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim drawCalls warm video
   type GpuBackendMaker
-  type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor etc2
+  type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor etc2 instances
+  type Inst fields: x0 y0 x1 y1 u0 v0 u1 v1 top foot mode shape
   type Tex
   type TexKind enum: tkColor tkMask tkRgb565 tkGrayAlpha tkTarget tkEtc2 tkEtc2Alpha
   type Vtx fields: x y u v col mode shape
@@ -2805,6 +2810,7 @@ module retroui/gpubackend
   var gpuBackendMakers
   var gpuCacheFolder
   var gpuKitVersion
+  var gpuMemoryAsked
   var gpuScreenWait
   var gpuVulkanVideo
 
@@ -2902,6 +2908,12 @@ module retroui/gpushaders
   const inkVertMsl
   const inkVertSpirv
   const inkVertWgsl
+  const instVertGl
+  const instVertHlsl
+  const instVertInfo
+  const instVertMsl
+  const instVertSpirv
+  const instVertWgsl
   const lensFragGl
   const lensFragHlsl
   const lensFragInfo
@@ -7716,6 +7728,7 @@ module retroui/switches
   proc setGpuDebug(on = true)
   proc setGpuFrames(api: string)
   proc setGpuKeep(on: bool)
+  proc setInstancing(on: bool)
   proc setLookAtStart(look: string)
   proc setPseudoText(on = true)
   proc setScrollAs(system: string)
@@ -8940,6 +8953,7 @@ module retroui/videotexture
   proc useVulkanVideo(on = true)
   proc videoSurface(key: string; r: Rect): bool
   proc videoTextureState(key: string): tuple[playing, ended: bool, positionMs, durationMs: int, error: string]
+  var dmabufPictures
 
 module retroui/view3d
   const Identity4
@@ -9050,6 +9064,7 @@ module retroui/vulkan
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
   var keptBudget
+  var vkMemBytes
   var vulkanCopiesInPass
 
 module retroui/vulkanspv

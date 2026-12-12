@@ -207,6 +207,9 @@ proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float
   gpuEndOffscreen(old)
 
 var dmabufVideo = -1        # (`useDmabufVideo`; -1: $RETRO_DMABUF_VIDEO, read as the first video opens)
+var dmabufPictures* = 0
+  ## (0.99.23) How many of a video's pictures were read from dma-bufs in place (`useDmabufVideo`):
+  ## 0 while the decoder gives its own -- the live check says it.
 
 proc useDmabufVideo*(on = true) =
   ## (0.99.22, Linux) A video in the window (`videoView`, `drawVideoTexture`) whose decoder can
@@ -332,6 +335,7 @@ when dmaHere:
       v = vids[key]
       v.dmaStamp = p.dma.stamp
       vids[key] = v
+      inc dmabufPictures
     drawGpuImage(keyOf(key), rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale), v.ver,
                  smooth = true)
     true

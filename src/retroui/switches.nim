@@ -56,6 +56,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_DIRECT", "setVulkanDirect", "the window's swapchain is made"),
   ("RETRO_VULKAN_VIDEO", "useVulkanVideo", "the GPU starts"),
   ("RETRO_ETC2", "setEtc2Textures", "the GPU starts"),
+  ("RETRO_INSTANCING", "setInstancing", "the GPU starts"),
   ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
@@ -135,6 +136,9 @@ proc setVulkanMailbox*(on = true) = onOff("RETRO_VULKAN_MAILBOX", on, "")
 proc setVulkanAllDrivers*(on = true) = onOff("RETRO_VULKAN_ALL", on, "")
   ## (0.99.21, Linux) Vulkan's loader loads every driver installed, not only those of the
   ## machine's graphics cards.
+proc setInstancing*(on: bool) = onOff("RETRO_INSTANCING", on, "0", "")
+  ## (0.99.23) The rectangles sent to the GPU as records of 64 bytes, drawn as instances, where it
+  ## can (OpenGL ES 3, OpenGL 3.3, Vulkan; on: the default) -- off, four corners of 40 bytes each.
 proc setEtc2Textures*(on: bool) = onOff("RETRO_ETC2", on, "0", "")
   ## (0.99.22) ETC2 pictures (`retroui/etc2`) kept on the GPU as their blocks where it reads them
   ## (on: the default); off, sent as their pixels decoded.

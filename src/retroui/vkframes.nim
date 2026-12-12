@@ -427,7 +427,7 @@ proc collect() =
       if g.fb != 0: gf.destroyFramebuffer(vk.dev, g.fb, nil)
       if g.view != 0: gf.destroyImageView(vk.dev, g.view, nil)
       if g.img != 0: gf.destroyImage(vk.dev, g.img, nil)
-      if g.mem != 0: vk.f.freeMemory(vk.dev, g.mem, nil)
+      vkFree(g.mem)
     else: keep.add g
   gGraveyard = keep
 
@@ -582,7 +582,7 @@ proc makeImage(t: var GTex; w, h: int; format: int32; swizzle: VkComponents): bo
   let mt = memoryType(req.memoryTypeBits, true)
   if mt < 0: return false
   var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(mt))
-  if vk.f.allocateMemory(vk.dev, addr ainfo, nil, addr t.mem) != 0: return false
+  if not vkAlloc(ainfo, addr t.mem): return false
   if gf.bindImageMemory(vk.dev, t.img, t.mem, 0) != 0: return false
   var vinfo = VkImageViewCreateInfo(sType: 15, image: t.img, viewType: 1, format: format, components: swizzle,
                                     subresourceRange: VkSubRange(aspectMask: 1, levelCount: 1, layerCount: 1))

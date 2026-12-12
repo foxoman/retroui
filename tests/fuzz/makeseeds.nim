@@ -7,9 +7,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, json]
-import retroui/[gfx, imaging, imageformats, apng, jxl, exr, photohdr, psd, photo, photofiles, abr,
-                adobefiles, iccprofile, pdf, peres, photopaint, webp, nif, arrowtool]
+import std/[os, strutils, json, sequtils]
+import retroui/[gfx, imageformats, apng, jxl, exr, photohdr, psd, photo, photofiles, abr,
+                adobefiles, iccprofile, pdf, peres, photopaint, webp, nif, arrowtool, etc2]
 
 let root = if paramCount() >= 1: paramStr(1) else: "build/fuzzseeds"
 
@@ -32,6 +32,10 @@ proc uni(s: string): string =
 var bmp = newBitmap(6, 4)
 for y in 0 ..< 4:
   for x in 0 ..< 6: bmp.px[y * 6 + x] = 0xFF000000'u32 or uint32(x * 40) shl 16 or uint32(y * 60) shl 8 or 90
+seed("ktx", "opaque.ktx", ktxBytes(etc2Of(bmp)))           # (0.99.23)
+seed("ktx", "alpha.ktx", ktxBytes(etc2Of(bmp, alpha = 1)))
+seed("etc2", "blocks.bin", "\5\3\0" & etc2Of(bmp).packed.mapIt(char(it)).join(""))
+seed("drmformat", "nv12.txt", "NV12:0x0100000000000002")
 seed("tga", "rle.tga", encodeTga(bmp))
 seed("tga", "plain.tga", encodeTga(bmp, rle = false))
 seed("tiff", "lzw.tif", encodeTiff(bmp))

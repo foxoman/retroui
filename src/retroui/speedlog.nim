@@ -39,6 +39,21 @@
 
 import std/[strutils, monotimes, times, math, algorithm, tables]
 import core, widgets, frameprof, memwatch, desktop
+when defined(android):
+  import native
+
+  proc androidRefreshHz(): int {.nimcall, gcsafe.} =
+    ## (0.99.23: the display's own rate, asked of Android when the frames' pace moves)
+    {.cast(gcsafe).}:
+      if not javaAvailable(): return 0
+      let wm = javaActivityObj("getWindowManager")
+      let d = javaCallObj(wm, "getDefaultDisplay")
+      try: result = int(round(parseFloat(javaCall(d, "getRefreshRate"))))
+      except ValueError: result = 0
+      javaRelease(d)
+      javaRelease(wm)
+
+  systemRefreshHz = androidRefreshHz
 import system
 from uirelays/input import putClipboardText, KeyL, CtrlPressed, AltPressed, ShiftPressed
 
@@ -209,10 +224,16 @@ proc buildText(secs: float): string =
     for st in FrameDoing:
       if p.counts[st].frames > 0 and p.counts[st].refreshHz > 0: hz = p.counts[st].refreshHz
   if hz == 0: hz = screenRefreshHz()
-  t.add "Refresh: " & (if hz > 0: $hz & " Hz (as the frame report counts by)" else: "not known")
-  # (0.99.18: the screen's rate changed while recording -- said once, here)
+  # (0.99.23: the system's rate, or a guess from the frames' pace called one -- a guess moved by
+  # busy frames under Xvfb was said as the screen changing)
+  t.add "Refresh: " & (if hz == 0: "not known"
+                       elif refreshTold(): $hz & " Hz (the system's, as the frame report counts by)"
+                       else: $hz & " Hz (guessed from the frames' pace -- the system does not say it " &
+                             "here --, as the frame report counts by)")
+  # (0.99.18: the screen's rate changed while recording -- said once, here; 0.99.23: as the system
+  # said it)
   let rates = refreshChangesText()
-  if rates.len > 0: t.add "; it changed while recording: " & rates & ", each frame late by its own"
+  if rates.len > 0: t.add "; the system changed it while recording: " & rates & ", each frame late by its own"
   t.add "\n"
   let logTurn = 1000 / float(if hz > 0: hz else: 60)
   for line in headLines: t.add line & "\n"

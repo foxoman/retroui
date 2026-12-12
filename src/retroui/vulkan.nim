@@ -367,6 +367,13 @@ type
 
 var
   vk: VkState
+
+var
+  vkMemHeld: Table[VkObj, int64]
+  vkMemBytes*: int64
+    ## (0.99.23) What the kit asked Vulkan for (`vkAllocateMemory`), in bytes, not freed yet: on a
+    ## phone, the part of the memory the system names no one (the driver maps it unnamed) that is
+    ## the kit's -- the rest of it is the driver's own, or another's (Dial's tablet: 37.7 MB unnamed)
   vkLock: Lock
 initLock(vkLock)
 
@@ -576,6 +583,8 @@ proc open(): bool =
                                  ppEnabledExtensionNames: if devExts.len > 0: addr devExts[0] else: nil,
                                  pEnabledFeatures: (if vk.etc2: addr asked else: nil))
   vk.dev = nil
+  vkMemHeld.clear()               # (0.99.23: a new device's memory counted from nothing)
+  vkMemBytes = 0
   if vk.ahb and (vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil):
     # (a driver that lists them and refuses them: the device as before, videos through OpenGL)
     vk.ahb = false
@@ -713,10 +722,23 @@ type GpuBuf = object
   cap: int                      ## (its bytes)
   local: bool
 
+proc vkAlloc(info: var VkMemoryAllocateInfo; mem: ptr VkObj): bool =
+  ## (memory of the device, counted in `vkMemBytes`)
+  if vk.f.allocateMemory(vk.dev, addr info, nil, mem) != 0: return false
+  vkMemHeld[mem[]] = int64(info.allocationSize)
+  vkMemBytes += int64(info.allocationSize)
+  true
+
+proc vkFree(mem: VkObj) =
+  if mem == 0: return
+  vk.f.freeMemory(vk.dev, mem, nil)
+  var n: int64
+  if vkMemHeld.pop(mem, n): vkMemBytes -= n
+
 proc freeBuf(b: var GpuBuf) =
   if b.data != nil: vk.f.unmapMemory(vk.dev, b.mem)
   if b.buf != 0: vk.f.destroyBuffer(vk.dev, b.buf, nil)
-  if b.mem != 0: vk.f.freeMemory(vk.dev, b.mem, nil)
+  vkFree(b.mem)
   b = GpuBuf()
 
 proc newBuf(bytes: int; local = false; usage = UsageStorage or UsageTransferSrc or UsageTransferDst): GpuBuf =
@@ -733,7 +755,7 @@ proc newBuf(bytes: int; local = false; usage = UsageStorage or UsageTransferSrc 
     freeBuf(result)
     return
   var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(t))
-  if vk.f.allocateMemory(vk.dev, addr ainfo, nil, addr result.mem) != 0 or
+  if not vkAlloc(ainfo, addr result.mem) or
      vk.f.bindBufferMemory(vk.dev, result.buf, result.mem, 0) != 0:
     freeBuf(result)
     return

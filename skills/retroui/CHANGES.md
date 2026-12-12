@@ -3,6 +3,15 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.23 (hardening; the apps' reports)
+
+- A sheet whose actions are made only while it is open: compare its answer with the last action
+  only when it is >= 0 (`actionSheet` gives -1 at rest; an empty list's `high` is -1 too -- Ramsa
+  TV's New Block dialog opened at every start). Check a start with
+  `RETRO_SCRIPT="wait:3;nodialog;quit"`.
+- The frame report names the letters not warmed: warm those in their size (performance.md).
+- Nothing else to change: rectangles go to the GPU as records where it can.
+
 ## 0.99.22 (fewer copies, less memory)
 
 - An app's icons and sprites can be ETC2: `etc2Of(b)`, or KTX files from `tools/etc2pack.nim` read

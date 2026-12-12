@@ -43,9 +43,14 @@ for arg in $list; do
   # (RETRO_SYSTEM_DARK: the system's look not asked every 5 seconds -- on Linux a program started
   # -- while it rests. 0.99.19: in its home -- what an app writes where it runs goes there)
   said=$(cd "$out/home_$e" && HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 \
-         RETRO_SCRIPT="wait:$settle; ${open}frames:120; quit" timeout 120 "$out/$e" 2>&1)
+         RETRO_SCRIPT="wait:$settle; ${open}frames:120; nodialog; quit" timeout 120 "$out/$e" 2>&1)
   n=$(echo "$said" | grep "RETRO_SCRIPT: frames:120 made" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
-  if [ -z "$n" ]; then
+  # (0.99.23: and no dialog or sheet open at rest -- Ramsa TV's New Block dialog opened at its
+  # start)
+  open_dialog=$(echo "$said" | grep "(nodialog) failed" | sed -n 's/.*failed: //p')
+  if [ -n "$open_dialog" ]; then
+    echo "FAIL $arg: at rest, $open_dialog"; failed=1
+  elif [ -z "$n" ]; then
     echo "FAIL $arg: no count (did it start? $(echo "$said" | grep RETRO_SCRIPT | head -3))"; failed=1
   elif [ "$n" -gt 0 ]; then
     echo "FAIL $arg: 120 frames at rest made $n allocations"; failed=1

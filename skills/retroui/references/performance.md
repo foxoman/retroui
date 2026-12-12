@@ -1,9 +1,20 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.22 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.23 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.23
+
+The GPU gets each rectangle as one record of 64 bytes, drawn as an instance (OpenGL ES 3, OpenGL
+3.3, Vulkan): nothing to change in an app. The frame report names the letters its first frame had
+to make ("size 0.83, 10 px: 3 -- 'O','N','%'") -- warm those, in that size; a glyph is the same
+in every colour, so `warmText`'s colour matters not. A rate the report says is "guessed from the
+frames' pace" is not the screen's: under Xvfb or a busy machine it moves; frames are late or not
+by the first guess. On a phone, the memory the system names no one: the Vulkan memory the kit
+asked for is said beside it -- the rest is the driver's. `RETRO_SCRIPT="wait:3;nodialog;quit"`
+checks an app's start shows no dialog.
 
 ## New in 0.99.22
 

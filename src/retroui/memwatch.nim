@@ -49,7 +49,7 @@ import uirelays/services          # (the system's memory warning: `memoryWarning
 import core
 from typeset import userFontBytes, fontMemory, fontsHeld, FaceId
 from gfx import drawingMemory
-from gpubackend import gpuBackendFacts
+from gpubackend import gpuBackendFacts, gpuMemoryAsked
 from frameprof import profilerFacts, memoryReportHook
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when androidApp: from native import javaKept
@@ -397,6 +397,14 @@ proc memoryFacts*(): seq[(string, string)] =
     for i in 0 ..< min(6, restNames.len):
       if restNames[i][1] <= 0: break
       said.add (if said.len > 0: ", " else: "") & restNames[i][0] & " " & sizeText(restNames[i][1])
+    # (0.99.23: beside the memory no one is named for, what of it the kit asked the GPU's API for --
+    # the rest of it the driver's, or another's: Dial's tablet, 37.7 MB unnamed and no one's)
+    let asked = if gpuMemoryAsked != nil: gpuMemoryAsked() else: 0
+    if asked > 0:
+      for (nm, b) in restNames:
+        if nm == "(no name: anonymous memory)" and b > 0:
+          said.add " -- of the unnamed, the kit's own GPU memory (vkAllocateMemory) " & sizeText(asked) &
+                   ": the rest the driver's or another's"
     if said.len > 0: result.add ("  the rest, its own by name", said)
   let held = heapHeld()
   if held > 0: result.add ("the allocator holds", sizeText(held))

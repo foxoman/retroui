@@ -40,7 +40,7 @@ const
             ("Tokyo", "Asia/Tokyo"), ("Sydney", "Australia/Sydney")]      # (their summer time kept: retroui/timezones)
   DayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   Orange = color(255, 90, 31)
-  Version = "2.16"
+  Version = "2.17"
   PageNames = ["Dial", "Focus", "Stopwatch", "World"]
   Digits = ["01110 10001 10001 10001 10001 10001 01110", "00100 01100 00100 00100 00100 00100 01110",
             "01110 10001 00001 00010 00100 01000 11111", "11110 00001 00001 01110 00001 00001 11110",
@@ -788,6 +788,8 @@ app "Dial", 390, 800, theme = GlassLight, gpu = gmGpu:
     warmText([now().format("dddd d MMMM") & "  ·  0123456789: here", presets], style(size = 1.4), secondaryText())
     warmText(["Timer Stopwatch World"], style(bold = true, size = 1.6), ui.theme.text)
     warmText(["Alarms"], style(bold = true, size = 1.15), ui.theme.text)
+    # (2.17: the stopwatch's and timer's buttons -- the report's first frame made these 4)
+    warmText(["Lap Reset Start Stop Pause Resume"], style(bold = true, size = 1.1), ui.theme.text)
     warmText(["0123456789:"], style(size = 1.35), ui.theme.text)
     warmText([gpuDescription()], style(size = smallText(0.75)), ui.theme.line)
   profPage = PageNames[page]                 # (the frame report's pages)

@@ -11,8 +11,8 @@ cd "$(dirname "$0")"
 
 NAME="Now Playing"
 ID="net.foxoman.nowplaying"
-VERSION="2.7.1"
-CODE="30"
+VERSION="2.7.2"
+CODE="31"
 ABIS="${ABIS:-arm64-v8a}"
 
 case "${1:-apk}" in

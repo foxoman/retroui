@@ -10,7 +10,7 @@
 import std/[os, strutils, math, times, hashes, dynlib]
 import retroui/uirelays/[eglload, screen]
 import retroui
-import retroui/[etc2, etc2dec, imaging, ttf, typeset, background, sysmon, canvas2d, lottie, gfx,
+import retroui/[etc2, etc2dec, imaging, ttf, typeset, background, sysmon, lottie, gfx,
                 mediagst, videotexture, glapi]
 import harness
 
@@ -24,7 +24,8 @@ let here = currentSourcePath().parentDir
 let tmp = getTempDir() / "retro-v09922"
 createDir(tmp)
 
-check RetroVersion == "0.99.22", "the version is 0.99.22"
+# (the version said alike everywhere: test_v09920 -- 0.99.23: not this release's alone, which failed
+# the next's)
 
 # ---- ETC2: made, read, kept ------------------------------------------------------------------------
 
