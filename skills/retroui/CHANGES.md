@@ -3,6 +3,17 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.21 (speed and memory)
+
+- A dialog with a closure is two procs, the check and the body -- the closure's room is made at
+  each call, closed too; lists given each frame are `const` or kept (performance.md).
+- `let ev {.cursor.} = webView(...)`: the event is the kit's, kept, not copied (controls.md).
+- `setUserFont(fontFileBytes(path))` maps a font file; a font's bytes are shared (`FontBytes`)
+  (performance.md).
+- Nothing else to change: small pictures share GPU pages, a canvas sends the rows that changed,
+  Android's page in the frame is read in place, Vulkan on Linux loads only the drivers of the
+  machine's cards (`RETRO_VULKAN_ALL=1` for all).
+
 ## 0.99.20 (the 1.0 candidate)
 
 - The deprecated names are gone: `lookGlass`, `GlassLight`, `GlassDark` (for Matte), `ufSans`

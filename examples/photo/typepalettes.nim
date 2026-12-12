@@ -848,6 +848,11 @@ proc typeMenuItems() =
 
 var fgSeen = 0'u32               ## (the foreground color as last seen: `fgToText`)
 
+proc textColorNow(c: uint32) =
+  ## (the text's color applied: in a proc of its own -- its closure in `fgToText`, run at each frame's
+  ## start, made that proc's environment each frame, 0.99.21)
+  applyChar("Text Color", proc (x: var CharStyle) = x.color = c)
+
 proc fgToText() {.nimcall.} =
   ## A foreground color chosen -- a swatch, the Color panel, the picker, a library's color, the
   ## eyedropper -- while the Type tool works on a type layer (or its text is edited): the text
@@ -860,8 +865,7 @@ proc fgToText() {.nimcall.} =
   let L = typeTarget()
   if L == nil or (L.locked and not te.on): return
   if shownStyle().color == fg: return
-  let c = fg
-  applyChar("Text Color", proc (x: var CharStyle) = x.color = c)
+  textColorNow(fg)
 
 beginFrameHooks.add fgToText
 

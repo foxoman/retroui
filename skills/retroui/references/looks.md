@@ -1,6 +1,6 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.20 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.21 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony), fonts and text
 size, the window's frame, the glass material, pictures drawn as nine-patches.

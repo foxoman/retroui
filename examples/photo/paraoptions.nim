@@ -172,17 +172,8 @@ proc startParaOptions(name: string) =
   poDlg = (true, name, L, L.text, editing, min(te.caret, te.anchor), max(te.caret, te.anchor), f, true, "")
   poPending = true
 
-proc paraOptionsDialog() =
-  let d = cur()
-  let L = poDlg.layer
-  if not poDlg.open:
-    if poPending:
-      # (closed from outside: as Cancel)
-      poPending = false
-      if d != nil and L in d.layers and L.text != poDlg.snap:
-        d.setText(L, poDlg.snap)
-        d.markAll()
-    return
+proc paraOptionsDialogNow(d: Doc; L: Layer) =
+  ## `paraOptionsDialog` while it is open (apart, so its closures cost nothing while it is closed)
   if d == nil or L notin d.layers:
     poDlg.open = false
     poPending = false
@@ -413,6 +404,19 @@ proc paraOptionsDialog() =
     d.setText(L, if poDlg.preview: poApplied(poDlg.snap) else: poDlg.snap)
     d.markAll()
 
+proc paraOptionsDialog() =
+  let d = cur()
+  let L = poDlg.layer
+  if not poDlg.open:
+    if poPending:
+      # (closed from outside: as Cancel)
+      poPending = false
+      if d != nil and L in d.layers and L.text != poDlg.snap:
+        d.setText(L, poDlg.snap)
+        d.markAll()
+    return
+  paraOptionsDialogNow(d, L)
+
 proc startLineOptions(strike: bool) =
   ## (Underline Options, Strikethrough Options: as the letters picked have them)
   if typeTarget() == nil:
@@ -422,8 +426,8 @@ proc startLineOptions(strike: bool) =
   lineDlg = if strike: (true, true, s.strike, s.stWeight, s.stOffset, s.stColor)
             else: (true, false, s.underline, s.ulWeight, s.ulOffset, s.ulColor)
 
-proc lineOptionsDialog() =
-  if not lineDlg.open: return
+proc lineOptionsDialogNow() =
+  ## `lineOptionsDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let d = cur()
   if d == nil or typeTarget() == nil:
     lineDlg.open = false
@@ -467,6 +471,10 @@ proc lineOptionsDialog() =
         x.ulWeight = v.weight
         x.ulOffset = v.offset
         x.ulColor = v.color)
+
+proc lineOptionsDialog() =
+  if not lineDlg.open: return
+  lineOptionsDialogNow()
 
 # ---- Paragraph Style Options -------------------------------------------------------------------------------
 

@@ -667,8 +667,8 @@ proc shapePicture(word: string; st: CharStyle; w, h: int): Bitmap =
   try: result.px = renderText(t, w, h)
   except CatchableError: discard
 
-proc wordShapesDialog() =
-  if not shapesDlg.open: return
+proc wordShapesDialogNow() =
+  ## `wordShapesDialog` while it is open (apart, so its closures cost nothing while it is closed)
   dialog(shapesDlg.open, "Word Shapes", 420):
     let st = shownStyle()
     let word = shapesDlg.word
@@ -710,6 +710,10 @@ proc wordShapesDialog() =
     row:
       spring()
       if button("Close", isDefault = true, w = dp(80)): shapesDlg.open = false
+
+proc wordShapesDialog() =
+  if not shapesDlg.open: return
+  wordShapesDialogNow()
 
 # ---- text from page to page -------------------------------------------------------------------------------
 

@@ -415,8 +415,8 @@ proc startGeoPattern() =
   if gpDlg.cell <= 0: gpDlg.cell = max(16, min(cur().w, cur().h) div 8)
   gpDlg.open = true
 
-proc geoPatternDialog() =
-  if not gpDlg.open: return
+proc geoPatternDialogNow() =
+  ## `geoPatternDialog` while it is open (apart, so its closures cost nothing while it is closed)
   var go = false
   dialog(gpDlg.open, "Islamic Pattern", 420):
     var names: seq[string]
@@ -454,3 +454,7 @@ proc geoPatternDialog() =
     let nm = if border: tr("A Border of Stars") else: tr($GeoPattern(gpDlg.kind))
     d.stepOnce("Islamic Pattern", proc () = discard d.addShapeLayer(sd, nm))
     status = nm & ": " & $p.subs.len & tr(" shapes")
+
+proc geoPatternDialog() =
+  if not gpDlg.open: return
+  geoPatternDialogNow()

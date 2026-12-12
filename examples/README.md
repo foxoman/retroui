@@ -72,12 +72,17 @@ every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), becaus
 FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
 has a `config.nims` that finds the kit).
 
-At rest (0.99.20): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
+At rest (0.99.21): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
 Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,
-the gallery, the HIG desk and phone, Star Catch and Now Playing draw a frame with nothing changed
-without one allocation -- CI holds them to it (`tools/restallocs.sh`). Retro Files, speed, Ramsa TV,
-Task Manager, Retro Navigator and Dial make a few a frame (the CHANGELOG says what), Retro Board
-and Retro Atelier tens -- far fewer than before, and the next to mend.
+the gallery, the HIG desk and phone, Star Catch, Now Playing, Dial, Retro Board and Retro Atelier
+draw a frame with nothing changed without one allocation -- CI holds them to it
+(`tools/restallocs.sh`; Retro Atelier as `photo~20`, settled 20 seconds: its start looks through
+the system's fonts). Task Manager, Retro Navigator and Ramsa TV make none either, counted here but
+not in CI: Task Manager's sample of the system comes each second, Navigator's page needs WebKitGTK
+and Ramsa TV's lists the network. Retro Files asks the folder's date and the disk's free space on
+a thread every second and a half and every three seconds (a network drive that does not answer
+holds up nothing): a few each time, none a frame. speed shows how fast its frames are: drawn 120
+times on purpose, its numbers change each time.
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,

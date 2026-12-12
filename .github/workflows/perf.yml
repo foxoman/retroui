@@ -172,3 +172,41 @@ jobs:
         with:
           name: native-${{ runner.os }}
           path: build/bench/native.json
+
+  # Every example app measured, drawn by the processor and by the GPU (0.99.21: tools/appbench.sh)
+  # -- its program's size, the first frame, its memory at rest and at most while the smoke run
+  # works it, the processor at rest, and on the GPU (Mesa's lavapipe here) what it was given a
+  # frame: draw calls and pixels sent. The table in the run's summary; told, not failed.
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Xvfb, Mesa's GPU drivers, WebKitGTK, GStreamer
+        run: |
+          sh tools/apt.sh xvfb libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers \
+            libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+      - name: Every example, on the processor and on the GPU
+        run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/appbench.sh
+      - name: The table
+        if: always()
+        run: cat build/appbench/table.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: appbench
+          path: |
+            build/appbench/table.md
+            build/appbench/results.txt
+            build/appbench/*-smoke.txt

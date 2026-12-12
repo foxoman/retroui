@@ -976,13 +976,39 @@ proc online*(): bool =
     var f: uint32
     InternetGetConnectedState(addr f, 0) != 0
   elif defined(linux):
-    # a default route (Linux): no network has none
-    try:
-      for line in lines("/proc/net/route"):
-        let f = line.splitWhitespace
-        if f.len > 2 and f[1] == "00000000" and f[0] != "lo": return true
-      false
-    except IOError, OSError: true
+    # a default route (Linux): no network has none. (0.99.21: read into a buffer of its own and
+    # looked through where it lies -- asked once a second while a download list ticks, its lines
+    # and their fields were strings made each time)
+    var buf {.global.}: array[16384, char]
+    var f: File
+    if not open(f, "/proc/net/route"): return true
+    let n = (try: readBuffer(f, addr buf[0], buf.len) except IOError, OSError: -1)
+    close(f)
+    if n < 0: return true
+    var i = 0
+    var first = true                  # (the first line names the columns)
+    while i < n:
+      var e = i
+      while e < n and buf[e] != '\n': inc e
+      if not first:
+        # (the line's first two fields: its interface, its destination)
+        var a = i
+        while a < e and buf[a] in {' ', '\t'}: inc a
+        var b = a
+        while b < e and buf[b] notin {' ', '\t'}: inc b
+        var c = b
+        while c < e and buf[c] in {' ', '\t'}: inc c
+        var d = c
+        while d < e and buf[d] notin {' ', '\t'}: inc d
+        let lo = b - a == 2 and buf[a] == 'l' and buf[a + 1] == 'o'
+        var zeros = d - c == 8
+        if zeros:
+          for k in c ..< d:
+            if buf[k] != '0': zeros = false
+        if zeros and not lo and d < e: return true
+      first = false
+      i = e + 1
+    false
   else:
     true
 

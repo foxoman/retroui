@@ -52,6 +52,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN", "setVulkanCompute", "numbers are first worked out on the GPU"),
   ("RETRO_VULKAN_STAGED", "setVulkanStaged", "numbers are first worked out on the GPU"),
   ("RETRO_VULKAN_MAILBOX", "setVulkanMailbox", "the GPU starts"),
+  ("RETRO_VULKAN_ALL", "setVulkanAllDrivers", "Vulkan is first started"),
   ("RETRO_VULKAN_DIRECT", "setVulkanDirect", "the window's swapchain is made"),
   ("RETRO_VULKAN_VIDEO", "useVulkanVideo", "the GPU starts"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
@@ -129,6 +130,9 @@ proc setVulkanStaged*(on = true) = onOff("RETRO_VULKAN_STAGED", on, "")
   ## Vulkan's numbers sent through a staging buffer on any device.
 proc setVulkanMailbox*(on = true) = onOff("RETRO_VULKAN_MAILBOX", on, "")
   ## Vulkan's swapchains show the newest frame at the next refresh, none waited for.
+proc setVulkanAllDrivers*(on = true) = onOff("RETRO_VULKAN_ALL", on, "")
+  ## (0.99.21, Linux) Vulkan's loader loads every driver installed, not only those of the
+  ## machine's graphics cards.
 proc setVulkanDirect*(on: bool) = onOff("RETRO_VULKAN_DIRECT", on, "0", "")
   ## (0.99.12) Vulkan draws a window's frame straight into its images (on: the default); off,
   ## into an image of its own put on the window.

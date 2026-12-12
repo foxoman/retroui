@@ -815,7 +815,7 @@ proc lineK(): float32 =
   else: f + 0.02
 
 var
-  varFont: string                           # (`setUiFontVariable`: its file)
+  varFont: FontBytes                        # (`setUiFontVariable`: its file, shared with its faces)
   varWeights: (float, float)
   varOptical: bool
   varGiven: float32                         # (... the text size its optical size was made for)
@@ -823,7 +823,7 @@ var
 proc varStyles() =
   ## (the variable font's four styles at the text size now: its weights, its italic -- `ital`,
   ## or `slnt` -- where it has them, its optical size the text's, in points)
-  let axes = parseFace(varFont).axes
+  let axes = parseFace(varFont).axes        # (0.99.21: its bytes not copied, `FontBytes`)
   var tags: seq[string]
   for a in axes: tags.add a.tag
   var common: seq[(string, float)]
@@ -847,7 +847,7 @@ proc setTextSize*(em: float) =
   ## tablets, 15 on phones: `core`'s `DesktopTextEm`, `TouchTextEm`).
   ## `FontH` and `FontAscent` follow.
   textEm = clamp(float32(em), 6, 96)
-  if varFont.len > 0 and varOptical and textEm != varGiven: varStyles()
+  if varFont.size > 0 and varOptical and textEm != varGiven: varStyles()
   let e = textEm
   FontH = max(8, int(round(e * lineK())))
   FontAscent = int(round((float32(FontH) - lineFactor(uiBase(), true) * e) / 2 +
@@ -934,29 +934,39 @@ proc setHdText*(on: bool) =
 proc hdText*(): bool = hdTextOn
   ## See `setHdText`.
 
-proc setUiFontFile*(regular: string; bold = ""; italic = ""; boldItalic = "") =
-  ## A font of the user's as the UI's (TrueType bytes; `bold`, `italic`,
-  ## `boldItalic`: its other styles, or "" to make them from the regular):
-  ## `ufFile`. Raises `FontError` when it is not a font we read.
+proc setUiFontFile*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil;
+                    boldItalic: FontBytes = nil) =
+  ## A font of the user's as the UI's (`bold`, `italic`, `boldItalic`: its other styles, or nil to
+  ## make them from the regular): `ufFile`. Its bytes shared with its faces (0.99.21:
+  ## `fontFileBytes` maps a file from the disk, nothing copied). Raises `FontError` when it is not
+  ## a font we read.
   systemFontIn = false                   # (its faces the file's now)
-  varFont = ""
+  varFont = nil
   setUserFont(regular, bold, italic, boldItalic)
   forgetGlyphs()
   inc fontGen
   uiFontSel = ufSans                     # (made to apply again)
   setUiFont(ufFile)
 
-proc setUiFontVariable*(data: string; regular = 400.0; bold = 700.0; opticalSize = true) =
+proc setUiFontFile*(regular: sink string; bold: sink string = ""; italic: sink string = "";
+                    boldItalic: sink string = "") =
+  ## A font of the user's as the UI's (TrueType bytes, taken over; `bold`, `italic`,
+  ## `boldItalic`: its other styles, or "" to make them from the regular): `ufFile`. Raises
+  ## `FontError` when it is not a font we read.
+  proc held(s: sink string): FontBytes = (if s.len > 0: fontBytes(s) else: nil)
+  setUiFontFile(fontBytes(regular), held(bold), held(italic), held(boldItalic))
+
+proc setUiFontVariable*(d: FontBytes; regular = 400.0; bold = 700.0; opticalSize = true) =
   ## One variable font file as the UI's font (`ufFile`): its regular and bold the font at
   ## weights `regular` and `bold` (its `wght` axis), its italics at `ital` 1 (or `slnt`) where it
   ## has those axes -- else slanted from the regular --, and with `opticalSize`, where it has an
   ## `opsz` axis, the optical size of the UI's text size in points, made again when the size
-  ## changes. One file for every style: an app ships one. Raises `FontError` when it is not a
-  ## font we read.
+  ## changes. One file for every style: an app ships one. Its bytes shared, not copied (0.99.21).
+  ## Raises `FontError` when it is not a font we read.
   systemFontIn = false
-  varFont = ""
-  if parseFace(data) == nil: raise newException(FontError, "not a font we read")
-  varFont = data
+  varFont = nil
+  if parseFace(d) == nil: raise newException(FontError, "not a font we read")
+  varFont = d
   varWeights = (regular, bold)
   varOptical = opticalSize
   varStyles()
@@ -964,6 +974,11 @@ proc setUiFontVariable*(data: string; regular = 400.0; bold = 700.0; opticalSize
   inc fontGen
   uiFontSel = ufSans                     # (made to apply again)
   setUiFont(ufFile)
+
+proc setUiFontVariable*(data: sink string; regular = 400.0; bold = 700.0; opticalSize = true) =
+  ## `setUiFontVariable` of a font file's bytes (taken over). Raises `FontError` when it is not a
+  ## font we read.
+  setUiFontVariable(fontBytes(data), regular, bold, opticalSize)
 
 
 proc style*(bold = false; italic = false; mono = false; size = 1.0;
@@ -4267,29 +4282,41 @@ proc rasterTurned(c: Cmd) =
           let i = row + x
           p[i] = if a >= 255: col or 0xFF000000'u32 else: blend(p[i], col, a)
       continue
+    # (0.99.21: its place in the picture stepped along the row in fixed point, 16 bits of a
+    # pixel's fraction -- not worked out with two divisions, two floors and four conversions at
+    # each pixel: the turned sprites' scene a third quicker)
+    var u0 = (lx + t.w / 2) / kx - 0.5
+    var v0 = (ly + t.h / 2) / ky - 0.5
+    var du = t.co / kx
+    var dv = -t.si / ky
+    if flipX:
+      u0 = float32(t.sw - 1) - u0
+      du = -du
+    if flipY:
+      v0 = float32(t.sh - 1) - v0
+      dv = -dv
+    var uq = int(floor(float(u0) * 65536))
+    var vq = int(floor(float(v0) * 65536))
+    let duq = int(round(float(du) * 65536))
+    let dvq = int(round(float(dv) * 65536))
     for x in x0 .. x1:
       let ex = t.w / 2 - abs(lx)           # (how far in from its edges, device pixels)
       let ey = t.h / 2 - abs(ly)
       if ex > -0.5 and ey > -0.5:
-        var u = (lx + t.w / 2) / kx - 0.5
-        var v = (ly + t.h / 2) / ky - 0.5
-        if flipX: u = float32(t.sw - 1) - u
-        if flipY: v = float32(t.sh - 1) - v
         var col: uint32
         var a: uint32
         if nearest:
-          let q = bp[(t.sy + clampI(int(v + 0.5), 0, t.sh - 1)) * b.w + t.sx + clampI(int(u + 0.5), 0, t.sw - 1)]
+          let q = bp[(t.sy + clampI(ashr(vq + 32768, 16), 0, t.sh - 1)) * b.w + t.sx +
+                     clampI(ashr(uq + 32768, 16), 0, t.sw - 1)]
           col = q
           a = if b.opaque: 255'u32 else: q shr 24
         else:
-          let fu = floor(u)
-          let fv = floor(v)
-          let i0 = t.sx + clampI(int(fu), 0, t.sw - 1)
-          let j0 = t.sy + clampI(int(fv), 0, t.sh - 1)
+          let i0 = t.sx + clampI(ashr(uq, 16), 0, t.sw - 1)
+          let j0 = t.sy + clampI(ashr(vq, 16), 0, t.sh - 1)
           let i1 = min(i0 + 1, t.sx + t.sw - 1)
           let j1 = min(j0 + 1, t.sy + t.sh - 1)
-          let tx = uint32(clampI(int((u - fu) * 256), 0, 256))
-          let ty = uint32(clampI(int((v - fv) * 256), 0, 256))
+          let tx = uint32(ashr(uq, 8) and 255)
+          let ty = uint32(ashr(vq, 8) and 255)
           let q00 = bp[j0 * b.w + i0]
           let q10 = bp[j0 * b.w + i1]
           let q01 = bp[j1 * b.w + i0]
@@ -4299,6 +4326,8 @@ proc rasterTurned(c: Cmd) =
             if ((q00 or q10 or q01 or q11) shr 24) == 0:
               lx += t.co
               ly -= t.si
+              uq += duq
+              vq += dvq
               continue                       # (all four clear: nothing here)
             let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
             let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
@@ -4314,6 +4343,8 @@ proc rasterTurned(c: Cmd) =
           p[i] = if a >= 255: col or 0xFF000000'u32 else: blend(p[i], col, a)
       lx += t.co
       ly -= t.si
+      uq += duq
+      vq += dvq
 
 proc cmdBox(c: Cmd): Rect =
   ## The logical rectangle command `c` can touch.
@@ -5881,8 +5912,13 @@ proc drawingMemory*(): seq[tuple[what: string; bytes: int64]] =
   var pics = 0'i64
   for e in texCache.values:
     if not e.outside:
-      for t in e.tiles: pics += int64(t.w) * t.h * (if e.packed: 2 else: 4)
+      for t in e.tiles:
+        if t.page < 0: pics += int64(t.w) * t.h * (if e.packed: 2 else: 4)
   result.add ("GPU pictures", pics)
+  var pages = 0'i64
+  for a in picPages:
+    if a.tex != Tex(0): pages += int64(a.size) * a.size * (if a.fmt == tkRgb565: 2 else: 4)
+  result.add ("GPU pages of small pictures", pages)
   var blurs = 0'i64
   for k in blurKept.values:
     if k.tex != 0: blurs += int64(k.sw) * k.sh * 4
@@ -5900,8 +5936,14 @@ proc drawingTextures*(): seq[tuple[what: string; n: int]] =
   result.add ("atlases", atl)
   var pics = 0
   for e in texCache.values:
-    if not e.outside: pics += e.tiles.len
+    if not e.outside:
+      for t in e.tiles:
+        if t.page < 0: inc pics
   result.add ("pictures (their tiles)", pics)
+  var pages = 0
+  for a in picPages:
+    if a.tex != Tex(0): inc pages
+  result.add ("pages of small pictures", pages)
   var kept = 0
   for k in blurKept.values:
     if k.tex != 0: inc kept

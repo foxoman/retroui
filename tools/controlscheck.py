@@ -134,7 +134,7 @@ NOT_CONTROLS = {
     "dock": {  # (the dock's model; dockPanels draws it)
         "dockPanel", "newDock", "addColumn", "addGroup", "width", "hasPanel",
         "panelShown", "closePanel", "showPanel", "togglePanel", "toJson",
-        "loadDock", "keys", "panelHeaderH", "coverRects", "dockMenuOpen",
+        "loadDock", "keys", "panelHeaderH", "coverRects", "coverRectsInto", "dockMenuOpen",
     },
     "toolcustom": {
         "toolKeys", "toolKeysText",                          # the bar as text

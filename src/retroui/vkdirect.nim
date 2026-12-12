@@ -642,7 +642,8 @@ proc vdDraw(v: openArray[Vtx]; b: openArray[Batch]; mask, color: Tex; blend: Ble
   # (what it samples made readable first: outside the render pass)
   let mt = vdReadable(int(uint32(mask)))
   let ct = vdReadable(int(uint32(color)))
-  var bt = newSeq[int](b.len)
+  var bt {.global.}: seq[int]           # (0.99.21: kept, not made each draw)
+  bt.setLen(b.len)
   for i, x in b: bt[i] = vdReadable(int(uint32(x.tex)))
   let (vb, voff, vp) = ringAlloc(v.len * sizeof(Vtx), 16)
   if vp == nil: return

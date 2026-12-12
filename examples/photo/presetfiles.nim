@@ -150,9 +150,14 @@ proc exportPresets(path: string) =
     status = $myPresets.len & " adjustment presets saved in " & p.extractFilename
   else: discard
 
+var presetAsked: tuple[key: int; patterns: seq[string]; title: string] = (-1, @[], "")
+
 proc presetFileDialog() =
-  if filePicker(presetPick, presetPath, (if presetSave: fmSave else: fmOpen), presetPatterns(presetFor, presetSave),
-                (if presetSave: "Save " else: "Load ") & $presetFor):
+  let k = ord(presetFor) * 2 + ord(presetSave)
+  if k != presetAsked.key:                 # (made when they change, not each frame)
+    presetAsked = (k, presetPatterns(presetFor, presetSave), (if presetSave: "Save " else: "Load ") & $presetFor)
+  if filePicker(presetPick, presetPath, (if presetSave: fmSave else: fmOpen), presetAsked.patterns,
+                presetAsked.title):
     try:
       if presetSave: exportPresets(presetPath)
       else: importPresets(presetPath)

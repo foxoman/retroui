@@ -57,8 +57,8 @@ proc nlDrawCreate() =
   status = if nlDraw.tmpl >= 0: "A template: each shape and text is a layer to change; File > Save writes an SVG"
            else: "A drawing: its shapes, pen paths and type stay vectors; File > Save writes an SVG"
 
-proc newDrawingDialog() =
-  if not nlDraw.open: return
+proc newDrawingDialogNow() =
+  ## `newDrawingDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let (W, detailsW, cardsH, cw) = nlLayout()
   var create = false
   dialog(nlDraw.open, "New Drawing", W):
@@ -131,6 +131,10 @@ proc newDrawingDialog() =
           if button(tr("Close"), w = dp(76)): nlDraw.open = false
   if create and nlDraw.open: nlDrawCreate()
 
+proc newDrawingDialog() =
+  if not nlDraw.open: return
+  newDrawingDialogNow()
+
 # ---- New Book ---------------------------------------------------------------------------------------------
 
 proc nlBookPick(p: BookPreset) =
@@ -184,8 +188,8 @@ proc nlBookCreate() =
   except CatchableError:
     status = "Could not make the book: " & getCurrentExceptionMsg()
 
-proc newBookDialog() =
-  if not nlBook.open: return
+proc newBookDialogNow() =
+  ## `newBookDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let (W, detailsW, cardsH, cw) = nlLayout()
   var create = false
   dialog(nlBook.open, "New Book", W):
@@ -257,3 +261,7 @@ proc newBookDialog() =
           if button(tr("Create"), isDefault = true, w = dp(86)): create = true
           if button(tr("Close"), w = dp(76)): nlBook.open = false
   if create and nlBook.open: nlBookCreate()
+
+proc newBookDialog() =
+  if not nlBook.open: return
+  newBookDialogNow()

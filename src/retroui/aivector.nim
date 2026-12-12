@@ -157,6 +157,20 @@ proc newVectorAsk*(kind = vkSubject): VectorAsk =
   ## Generate Vector's dialog, closed.
   VectorAsk(kind: kind)
 
+proc startVector(v: VectorAsk; s: AiSettings; onDone: proc (svg, error, words: string) {.closure.};
+                 colors: openArray[uint32]) =
+  ## (Generate pressed: the job asked for. 0.99.21: in a proc of its own -- its closure in
+  ## `vectorDialog` made that proc's environment at every call, each frame, the dialog closed)
+  v.open = false
+  v.busy = true
+  let words = v.words.strip
+  let cs = if v.inColors: @colors else: @[]
+  let vv = v
+  v.job = askVector(s, words, v.kind, cs, onDone = proc () =
+    vv.busy = false
+    let (svg, err) = vectorAnswer(s, vv.job)
+    onDone(svg, err, words))
+
 proc vectorDialog*(v: VectorAsk; s: AiSettings; onDone: proc (svg, error, words: string) {.closure.};
                    colors: openArray[uint32] = []; title = "Generate Vector";
                    hint = "Vector art from your words, as shapes you can change.") =
@@ -186,13 +200,4 @@ proc vectorDialog*(v: VectorAsk; s: AiSettings; onDone: proc (svg, error, words:
       if button("&Generate", isDefault = true, w = dp(96),
                 enabled = s.connected and v.words.strip.len > 0 and not v.busy): go = true
       if button("Cancel", w = dp(80)): v.open = false
-  if go:
-    v.open = false
-    v.busy = true
-    let words = v.words.strip
-    let cs = if v.inColors: @colors else: @[]
-    let vv = v
-    v.job = askVector(s, words, v.kind, cs, onDone = proc () =
-      vv.busy = false
-      let (svg, err) = vectorAnswer(s, vv.job)
-      onDone(svg, err, words))
+  if go: startVector(v, s, onDone, colors)

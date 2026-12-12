@@ -171,7 +171,11 @@ def parse_call(line):
     for p in parts:
         head, eq, dflt = p.partition(" = ")
         nm, _, typ = head.partition(": ")
-        out.append((nm.strip(), typ.strip(), bool(eq)))
+        typ = typ.strip()
+        # (0.99.21: a parameter taken over -- `sink T` -- takes what a T took: its calls build as before)
+        if typ.startswith("sink "):
+            typ = typ[5:]
+        out.append((nm.strip(), typ, bool(eq)))
     return kind, name, out, ret
 
 

@@ -156,6 +156,12 @@ proc pageFor(url: string): string =
 
 template t: untyped = tabList[cur]
 
+proc pageOf(i: int): lent string =
+  ## (the page tab `i` shows, as it is kept: our own pages' HTML, else the address asked)
+  if tabList[i].asked == "about:welcome": return welcomePage
+  if tabList[i].asked == "about:handbook": return handbookPage
+  tabList[i].asked
+
 proc go(t: var Tab; url: string; secure = true) =
   ## Shows `url` in `t` (an address, or "about:welcome" and "about:handbook");
   ## over https when the shield asks for it (`secure`: an address typed with
@@ -718,13 +724,9 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     # (the system's engine; the kit's when $RETRO_WEB says "kit": the soak's,
     # whose random input WebKitGTK's own memory grows under)
     # (the page given as it is kept: `pageFor`'s copy of it, every frame, was the welcome page's
-    # whole HTML)
-    template viewOf(page: string): WebEvent =
-      webView(page, key = t.key, engine = if webEngine == weKit: weKit else: weSystem)
-    var ev: WebEvent                  # (each branch's moved in: an `if` that gives it copies it)
-    if t.asked == "about:welcome": ev = viewOf(welcomePage)
-    elif t.asked == "about:handbook": ev = viewOf(handbookPage)
-    else: ev = viewOf(t.asked)
+    # whole HTML; 0.99.21: the event the view keeps, not a copy of it -- `webView` gives it lent)
+    let ev {.cursor.} = webView(pageOf(cur), key = t.key,
+                                engine = if webEngine == weKit: weKit else: weSystem)
     if t.nextGo.len > 0 and t.asked == "about:blank":
       t.asked = t.nextGo
       t.nextGo = ""
@@ -733,13 +735,12 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     t.progress = ev.progress
     t.canBack = ev.canGoBack
     t.canForward = ev.canGoForward
-    t.title = ev.title
+    if t.title != ev.title: t.title = ev.title    # (copied when it changed, not each frame)
     # (our own pages and the blank one in between: the address they were asked by)
-    let now = if ev.url.len == 0 or ev.url.startsWith("html:") or ev.url == "about:blank" or
-                 ev.url.startsWith("data:text/html"): t.asked
-              else: ev.url
-    if now != t.shown:
-      t.shown = now
+    let ours = ev.url.len == 0 or ev.url.startsWith("html:") or ev.url == "about:blank" or
+               ev.url.startsWith("data:text/html")
+    if (if ours: t.asked != t.shown else: ev.url != t.shown):
+      if ours: t.shown = t.asked else: t.shown = ev.url
       t.blocked = 0
       t.kept = 0
       if not t.typed: t.location = t.shown

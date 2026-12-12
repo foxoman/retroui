@@ -654,8 +654,9 @@ proc actionDialogs() =
               actStepSel = at
               saveActions()
         if button("Cancel", w = dp(80)): actNameOpen = false
+  const actPatterns = ["*.actions", "*.txt", "*.atn"]   # (saving: the first two)
   if filePicker(actFilePick, actFilePath, (if actFileSave: fmSave else: fmOpen),
-                (if actFileSave: @["*.actions", "*.txt"] else: @["*.actions", "*.txt", "*.atn"]),
+                actPatterns.toOpenArray(0, if actFileSave: 1 else: 2),
                 if actFileSave: "Save Actions" else: "Load Actions"):
     try:
       if actFileSave:
@@ -1155,6 +1156,14 @@ proc scaleLayersTo(d: Doc; to: Rect) =
   d.carryShots(shots, r, quadOf(to), proc (L: Layer) = d.renderSmartLayer(L), prefs.scaleStrokes)
   d.putDownShots(shots, r, quadOf(to))
 
+# (the Properties panel's changes: their closures made here, so the panel's frames make none --
+# a closure in propertiesBody made its environment each frame the panel showed: 0.99.21)
+proc stepMove(d: Doc; ls: seq[Layer]; dx, dy: int) = d.stepOnce("Move", proc () = d.shiftLayers(ls, dx, dy))
+proc stepAdjust(d: Doc; L: Layer; a: Adjustment) = d.stepOnce(L.adjust.kind, proc () = d.setAdjustment(L, a))
+proc stepShape(d: Doc; L: Layer; s: ShapeData) = d.stepOnce("Fill Color", proc () = d.setShape(L, s))
+proc stepDensity(d: Doc; L: Layer; v: int) = d.stepOnce("Mask Density", proc () = (L.maskDensity = v; d.markAll()))
+proc stepFeather(d: Doc; L: Layer; v: float) = d.stepOnce("Mask Feather", proc () = (L.maskFeather = v; d.markAll()))
+
 proc severalProps(d: Doc) =
   ## Properties with several layers picked (as the photo editor shows them):
   ## how many, where they are together -- W, H, X, Y set them all -- and
@@ -1189,7 +1198,7 @@ proc severalProps(d: Doc) =
           let dx = x - b.x
           let dy = y - b.y
           let ls = d.transformLayersOf.filterIt(not it.locked and not it.lockPosition and not it.background)
-          d.stepOnce("Move", proc () = d.shiftLayers(ls, dx, dy))
+          stepMove(d, ls, dx, dy)
   group("Align"):
     row:
       for (how, icon) in [(AlignHow.alLeft, pxAlignEdgeLeft), (alHCenter, pxAlignEdgeHCenter), (AlignHow.alRight, pxAlignEdgeRight),
@@ -1262,7 +1271,7 @@ proc propertiesBody(d: Doc) =
             if L.group:
               for j in d.blockStart(k) .. k: ls.add d.layers[j]
             else: ls.add L
-            d.stepOnce("Move", proc () = d.shiftLayers(ls, dx, dy))
+            stepMove(d, ls, dx, dy)
   # how text keeps out of it (the Text Wrap panel has the rest)
   if not L.background and not L.group and L.adjust.kind.len == 0:
     group("Text Wrap"):
@@ -1325,7 +1334,7 @@ proc propertiesBody(d: Doc) =
           changed = true
       if changed:
         let a = Adjustment(kind: L.adjust.kind, args: args)
-        d.stepOnce(L.adjust.kind, proc () = d.setAdjustment(L, a))
+        stepAdjust(d, L, a)
       label(case L.adjust.kind
             of "Clarity": "Contrast in the midtones, where details are (negative: softer)."
             of "Dehaze": "Haze taken away (negative: added)."
@@ -1350,7 +1359,7 @@ proc propertiesBody(d: Doc) =
           var s = L.shape
           s.fill.color = c
           let cc = s
-          d.stepOnce("Fill Color", proc () = d.setShape(L, cc))
+          stepShape(d, L, cc)
       if button("Edit Fill...", w = dp(104)): startFillLayer(f.kind, L)
   elif L.isText:
     group("Character"):
@@ -1436,11 +1445,11 @@ proc propertiesBody(d: Doc) =
       var dens = L.maskDensity
       if propSlider("Density:", dens, 0, 100):
         let v = dens
-        d.stepOnce("Mask Density", proc () = (L.maskDensity = v; d.markAll()))
+        stepDensity(d, L, v)
       var fe = int(round(L.maskFeather))
       if propSlider("Feather:", fe, 0, 250):
         let v = fe.float
-        d.stepOnce("Mask Feather", proc () = (L.maskFeather = v; d.markAll()))
+        stepFeather(d, L, v)
       let (inv, off) = twoButtons("Invert", if L.maskOff: "Enable" else: "Disable")
       if inv:
         d.layersChange("Invert Mask"):

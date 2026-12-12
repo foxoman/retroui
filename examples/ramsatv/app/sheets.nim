@@ -347,10 +347,14 @@ proc sheets() =
   if rf >= 0:
     optRefresh = rf
     markDirty()
-  var names: seq[string]
-  for n, name in SleepNames:
-    names.add(if n == 0 and sleepAt > 0: "Off (" & $((sleepAt - ui.now) div 60_000 + 1) & " min left)" else: name)
-  let sl = actionSheet(sleepOpen, "Sleep Timer", names)
+  # (its choices made while it is open, kept as they were while it closes: not made each frame)
+  var sleepNames {.global.}: seq[string]
+  if sleepOpen:
+    sleepNames.setLen(0)
+    for n, name in SleepNames:
+      sleepNames.add(if n == 0 and sleepAt > 0: "Off (" & $((sleepAt - ui.now) div 60_000 + 1) & " min left)"
+                     else: name)
+  let sl = actionSheet(sleepOpen, "Sleep Timer", sleepNames)
   if sl >= 0:
     sleepAt = if SleepMinutes[sl] > 0: ui.now + SleepMinutes[sl] * 60_000 else: 0
     if sleepAt > 0: toast("The channel stops in " & SleepNames[sl], glyph = nfMoon)

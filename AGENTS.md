@@ -20,8 +20,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   built only when asked, one at a time (`nimble photo`, `nimble photoexe`,
   `RETRO_APP=photo nimble exe`...), never by `nimble install`. GitHub's
   Release workflow (`.github/workflows/release.yml`, on a `v...` tag or by
-  hand) builds Gallery, Files, Photo, Board, Mail, Navigator, DNS, 7GUIs,
-  Podcast and Music for Linux, Windows, Android and macOS onto the release; CI
+  hand) builds Gallery, Files, Photo, Board, Mail, Navigator, DNS, Podcast,
+  Music, Dial and the Player for Linux, Windows, Android and macOS, and Ramsa
+  TV for Android only (`ANDROID_ONLY` in it), onto the release; CI
   builds Retro Atelier's Windows .exe on every push, with zig and with GCC
   (artifacts RetroAtelier-windows and -gcc). `nimble exe` builds with zig
   0.15's clang where it finds one (`RETRO_ZIG`, the PATH, `pip install
@@ -1044,7 +1045,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   change could cost speed or memory (`--profile`: where each frame's time
   goes too, from `retroui/frameprof`). `sh tools/appbench.sh` measures the
   apps themselves (size, first frame, memory at rest and at most, the
-  processor at rest) for the page's last table; its smoke run clicks at
+  processor at rest; 0.99.21: every example, drawn by the CPU and by the GPU --
+  `APPBENCH_PATHS="cpu gpu"` --, the GPU's draw calls and pixels sent a frame)
+  for the page's last table (the Performance workflow's `apps` job runs it); its smoke run clicks at
   random, so run it as a user of its own (`APPBENCH_PREBUILT=1` measures
   programs built by another).
 - `docs/syntax.md` -- the study of the syntax: every form as a whole program
@@ -1658,10 +1661,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Twenty-three examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20): `tools/restallocs.sh`
+- **Twenty-six examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21): `tools/restallocs.sh`
   (in CI) builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, androidapis,
   mail, native, podcast, communicator, tasks, grow, music, site, retrodns, gallery, higdesk,
-  higphone, starcatch and nowplaying with
+  higphone, starcatch, nowplaying, dial, retroboard and photo (`photo~20`: settled 20 seconds,
+  its start looks through the system's fonts) with
   `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
   its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
   clicking CONTROL opens. A number or a date written each frame goes in place (`addNumber`,
@@ -1725,6 +1729,34 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - The allocation tracer keeps the main thread only (WebKit's and the drivers' threads allocate
     too) and builds with `--opt:none` for exact lines; a line inside a template names the
     template's.
+- **What 0.99.21 taught** (keep to it):
+  - A loop over a container reached through a template that looks up a table (`for k in
+    m.rects.keys` with `template m: untyped = mdis[key]`) copies the container at each loop: take
+    the entry's address once (`let mp = addr mdis[key]; template m: untyped = mp[]`).
+  - `let x = aProcGivingLent()` copies when Nim cannot prove nothing changes the source while `x`
+    lives (the app's frame changes everything): `let x {.cursor.} = ...` reads it in place
+    (`webView`'s event).
+  - A proc with a closure makes the closure's room at its start, every call, also when it returns
+    at once: a dialog with closures is two procs -- the check of whether it is open, and its body
+    (`exportDialog` / `exportDialogNow`) -- or its closures in small procs of their own taking what
+    they read (`stepMove(d, ls, dx, dy)`). Atelier had some thirty so, each a frame at rest.
+  - A list given to a call each frame is made when what it is made of changes (`presetAsked`,
+    `exportPattern`), or is a `const` read through `toOpenArray`; `@[...]` in a call is a new seq
+    each frame, `"*" & ext` a new string.
+  - A font's bytes are a `FontBytes`, shared by everything that reads them (the faces, the layout,
+    the PDF writer), and a TrueType file on the disk is mapped, not read (`fontFileBytes`).
+  - A small picture on the GPU goes on a page shared with others (`pageTile`, a pixel of its edge
+    around it) -- one texture bound for many; a picture changed more than three times gets its own
+    (a page written while the GPU draws from it may be copied whole). Pages are 512 pixels: 1024
+    held more and cost the gallery 3 MB.
+  - A saving that compares (a canvas's rows) costs what it saves when everything changes: compare
+    while the changes are small, and stop for a while when they are not (`wholeFor`). Measure the
+    bench's scenes against the last release before keeping such a change (`tools/bench.py
+    --compare v0.99.20`): Lottie got 10 % slower on the GPU until then.
+  - Numbers of what the GPU was given (`gpuTally`) are counted in the renderer, not the backend: the
+    six backends count alike.
+  - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
+    quick, and 4000 of them end before it starts.
 - **What 0.99.18's CI and sanitizers taught** (keep to it):
   - A float in a cache's key is hashed with `hashF` (gfx): Nim's `hash(float)` keeps the low 32
     bits on a 32-bit system (WebAssembly), where 10, 20 and 40 hash alike -- a cache keyed so

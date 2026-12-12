@@ -478,40 +478,43 @@ proc layersToFiles(d: Doc) =
   endBusy(cancel = true)
   status = tr("Layers to Files:") & " " & $n & " " & tr("files in") & " " & dst
 
-proc layersToFilesDialog() =
-  if ltfOpen:
-    let d = cur()
-    if d == nil:
-      ltfOpen = false
-      return
-    dialog(ltfOpen, "Export Layers to Files", 440):
-      group("Destination"):
-        row([-1, 90]):
-          let shown = if ltfDir.len > 0: ltfDir elif d.path.len > 0: d.path.parentDir else: picturesDir()
-          label(ellipsize(shown, available()))
-          if button("Choose...", w = dp(86)):
-            proc go() =
-              if ltfDir.len == 0: ltfDir = if d.path.len > 0: d.path.parentDir else: picturesDir()
-              ltfPick = true
-            if storageFor(go): go()
-        row:
-          label "File Name Prefix:"
-          edit(ltfPrefix, w = dp(200))
-      group("Options"):
-        row:
-          label "File Type:"
-          combo(["PNG-24", "JPEG", "WebP"], ltfFormat, w = dp(110))
-          if ltfFormat > 0:
-            label "Quality:"
-            spin(ltfQuality, 1, 100, w = dp(60))
-        checkbox("Visible Layers Only", ltfVisible)
-        checkbox("Trim Layers", ltfTrim)
+proc layersToFilesBox() =
+  ## `layersToFilesDialog` while it is open (apart, so its closures cost nothing while it is closed)
+  let d = cur()
+  if d == nil:
+    ltfOpen = false
+    return
+  dialog(ltfOpen, "Export Layers to Files", 440):
+    group("Destination"):
+      row([-1, 90]):
+        let shown = if ltfDir.len > 0: ltfDir elif d.path.len > 0: d.path.parentDir else: picturesDir()
+        label(ellipsize(shown, available()))
+        if button("Choose...", w = dp(86)):
+          proc go() =
+            if ltfDir.len == 0: ltfDir = if d.path.len > 0: d.path.parentDir else: picturesDir()
+            ltfPick = true
+          if storageFor(go): go()
       row:
-        spring()
-        if button("Run", isDefault = true, w = dp(80)):
-          ltfOpen = false
-          layersToFiles(d)
-        if button("Cancel", w = dp(80)): ltfOpen = false
+        label "File Name Prefix:"
+        edit(ltfPrefix, w = dp(200))
+    group("Options"):
+      row:
+        label "File Type:"
+        combo(["PNG-24", "JPEG", "WebP"], ltfFormat, w = dp(110))
+        if ltfFormat > 0:
+          label "Quality:"
+          spin(ltfQuality, 1, 100, w = dp(60))
+      checkbox("Visible Layers Only", ltfVisible)
+      checkbox("Trim Layers", ltfTrim)
+    row:
+      spring()
+      if button("Run", isDefault = true, w = dp(80)):
+        ltfOpen = false
+        layersToFiles(d)
+      if button("Cancel", w = dp(80)): ltfOpen = false
+
+proc layersToFilesDialog() =
+  if ltfOpen: layersToFilesBox()
   if filePicker(ltfPick, ltfDir, fmFolder, [], "Layers to Files: Destination"): discard
 
 # ---- Contact Sheet ------------------------------------------------------------------------------------------

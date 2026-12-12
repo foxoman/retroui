@@ -6,17 +6,18 @@
 #
 #   xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh hello notepad
 #
-# (no names: the ones CI looks at -- 0.99.20: twenty-three). The builds go to a folder of their own,
+# (no names: the ones CI looks at -- 0.99.21: twenty-six). The builds go to a folder of their own,
 # deleted after. The system's look is not asked meanwhile (RETRO_SYSTEM_DARK=0: on Linux a
 # program started every 5 seconds). (0.99.17) NAME@CONTROL: the example's page that clicking
 # CONTROL opens, at rest -- "podcast@Queue", "grow@See_my_plan" (a space written "_") --; each
 # example built once. The frames are counted as the user has them: the tree for screen readers
-# made only with one on.
+# made only with one on. (0.99.21) NAME~SECONDS: left to settle that long first, not 2 -- an app
+# whose start goes on for a while (Retro Atelier looks through the system's fonts: "photo~20").
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
-names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail native podcast communicator tasks grow music site retrodns gallery higdesk higphone starcatch nowplaying}"
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail native podcast communicator tasks grow music site retrodns gallery higdesk higphone starcatch nowplaying dial retroboard photo~20}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0
@@ -24,6 +25,8 @@ list=$(printf '%s\n' $names | sed 's/_/ /g')     # (one a line; "_" a space in a
 IFS='
 '
 for arg in $list; do
+  settle=2
+  case "$arg" in *~*) settle=${arg##*~}; arg=${arg%~*} ;; esac
   e=${arg%%@*}
   page=""
   case "$arg" in *@*) page=${arg#*@} ;; esac
@@ -40,7 +43,7 @@ for arg in $list; do
   # (RETRO_SYSTEM_DARK: the system's look not asked every 5 seconds -- on Linux a program started
   # -- while it rests. 0.99.19: in its home -- what an app writes where it runs goes there)
   said=$(cd "$out/home_$e" && HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 \
-         RETRO_SCRIPT="wait:2; ${open}frames:120; quit" timeout 120 "$out/$e" 2>&1)
+         RETRO_SCRIPT="wait:$settle; ${open}frames:120; quit" timeout 120 "$out/$e" 2>&1)
   n=$(echo "$said" | grep "RETRO_SCRIPT: frames:120 made" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
   if [ -z "$n" ]; then
     echo "FAIL $arg: no count (did it start? $(echo "$said" | grep RETRO_SCRIPT | head -3))"; failed=1

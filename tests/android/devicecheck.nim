@@ -47,6 +47,7 @@ var
   toggles = 0
   news: Feed
   scrolled = 0
+  scrollAt = 0                       # (ui.now the scrolling began)
   scrollFrom = 0
   movesFrom = 0
   shotWhole: seq[uint32]
@@ -215,15 +216,18 @@ app "devicecheck", 720, 1280:
       masked(pr, float(dp(10))):
         drawBitmap(pr, posters[i mod 3])
       drawLabel(r.x + dp(140), r.y + dp(16), "Poster " & $i, color(230, 230, 240), bold = true)
+    # (0.99.21: scrolled for 40 frames however long they take -- a slow GPU's first frames, its
+    # pipelines made, took the whole 3 seconds the scrolling had: none scrolled, A2 failed)
     if since < 500:
       scrollFrom = ui.frameNo
       movesFrom = scrollMoves
-    elif since < 3500:
+      scrollAt = ui.now
+    elif scrolled < 40 and since < 60_000:
       scrollBy(news, dp(9))
       inc scrolled
       wakeIn(0)
     elif compareStep == 0:
-      let secs = 3.0
+      let secs = max(0.001, float(ui.now - scrollAt) / 1000)
       say "INFO posters: " & $int(float(scrolled) / secs) & " frames a second scrolling, " & gpuDescription()
       if drawnWithGpu(): say "PASS C1: drawn by the GPU"
       else: say "FAIL C1: drawn by the CPU (" & gpuDescription() & ")"
@@ -241,10 +245,17 @@ app "devicecheck", 720, 1280:
       compareStep = 1
       wakeIn(0)
     elif compareStep == 1:
+      # (0.99.21: the scroll asked for in the frame before is drawn in this one -- its picture taken
+      # in the next: the snapshot is of the frame drawn last. Before, the frame before the move was
+      # taken and set against the one after it, 9 pixels apart)
+      compareStep = 2
+      wakeIn(0)
+    elif compareStep == 2:
       shotWhole = gpuSnapshot()                # (the frame moved: what the screen got)
       invalidate()
-      compareStep = 2
-    elif compareStep == 2:
+      compareStep = 3
+      wakeIn(0)
+    elif compareStep == 3:
       if drawnWithGpu():
         let whole = gpuSnapshot()
         var off = 0

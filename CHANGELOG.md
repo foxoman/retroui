@@ -1,5 +1,109 @@
 # Changes
 
+## 0.99.21
+
+Less memory, and faster on the GPU and on the processor, before the hardening (0.99.22). Each change
+has a check (`tests/test_v09921.nim`, the examples' count at rest, `tools/appbench.sh` in the
+Performance workflow, the Android device check).
+
+**Memory**
+
+- **A font's bytes kept once** (`FontBytes`): the faces parsed from a font, the layout and the PDF
+  writer share one copy of its bytes, where the kit kept copies of them. A TrueType or OpenType
+  file on the disk is mapped, not read (`fontFileBytes(path)`): the system pages in what is read.
+  A window with a label in it (hello) holds 19.8 MB at rest where it held 22.2 (its heap 6.3 MB
+  where it was 12, Valgrind's massif). `setUserFont`, `setUserFontVariable`, `setUiFontFile` and
+  `setUiFontVariable` take `FontBytes` (a `string` as before); `parseFace(FontBytes)`,
+  `fontBytes(s)`, `size`, `bytes`, `copyBytes`.
+- **Pictures on a phone**: the GPU's budget for pictures on Android and iOS is 2 % of the device's
+  memory, 24 to 96 MB.
+- **The examples at rest make nothing**: 120 frames with nothing changed (`tools/restallocs.sh`),
+  the allocations they made --
+
+  | App | 0.99.20 | 0.99.21 |
+  |---|---|---|
+  | Retro Atelier | 5,593 | 0 |
+  | Retro Board | 3,213 | 0 |
+  | Dial | 639 | 0 |
+  | Retro Navigator | 367 | 0 (its page loaded first: settled 10 seconds) |
+  | Task Manager | 357 | 0 (between its samples) |
+  | Ramsa TV | 144 | 0 |
+  | Retro Files | 4 | 4 to 8 (not a frame's: the folder's date, the disk's free space -- on a thread) |
+  | speed | 24 | 18 (the numbers of the frames it is made to draw) |
+
+  CI counts Dial, Retro Board and Retro Atelier now too: twenty-six examples (Task Manager,
+  Navigator and Ramsa TV only here -- a sample each second, WebKitGTK, the network).
+  `tools/restallocs.sh NAME~SECONDS` lets an app settle that long first (`photo~20`: its start
+  looks through the system's fonts). What made them:
+  - a proc with a closure makes the closure's room at each call, also when it returns at its
+    first line: some thirty dialogs of Retro Atelier drawn each frame "if open", closed, made one
+    each frame; each is two procs now, its check and its body, or its closures in small procs of
+    their own (the Properties panel's `stepMove`, `stepAdjust`...);
+  - a loop over a table's entry reached through a template copied the entry's lists each frame
+    (the MDI areas: `let mp = addr t[key]` once);
+  - a `webView`'s event was copied each frame: it is given `lent` now (`let ev {.cursor.} =
+    webView(...)`), its address and title set only when they change;
+  - lists for a file picker made each frame (`@["*.png"]`, `"*" & ext`), `for g, grp in` a list
+    of tool groups (a copy of each);
+  - the system's places listed every five seconds (Linux: asked again when the mounts or the
+    user's folders change), `online()` reading /proc/net/route into a new string (a buffer of its
+    own now).
+
+**The GPU**
+
+- **Small pictures share pages**: a picture up to 254 pixels a side goes in a page of them (512 x
+  512, a pixel of its edge around it, eight pages of each kind at most), so a screen of
+  thumbnails and icons binds one texture, not one each. The bench's gallery (`tools/bench.py`, on
+  OpenGL here): 1 draw call a frame where it made 10.9, the processor's time a frame 0.24 ms
+  where it was 0.28, the same memory. A picture changed in its page has its changed rows sent in
+  its place; one that keeps changing (an animation) gets a texture of its own after three changes
+  -- a page written while the GPU still draws from it may be copied whole first. `memoryFacts()`
+  says "GPU pages of small pictures".
+- **A 2D canvas sends only the rows that changed**: its picture compared row by row as it is made
+  (`endCanvas2D`), changed where it changed -- a moving part sent to the GPU, or drawn again on
+  the screen, only where it moved. One that changed in half its rows or more (an animation) is
+  made whole for the next seven frames: comparing would cost what it saves (the bench's Lottie
+  scene as fast as before).
+- **What the GPU was given a frame, counted** (`gpuTally`: frames, draw calls, vertices, pixels
+  sent), in the renderer for all six backends: `smokeReport`'s line says it, and
+  `tools/appbench.sh` measures every example drawn by the CPU and by the GPU (`APPBENCH_PATHS`),
+  its draw calls and pixels sent a frame beside its memory. The Performance workflow's new `apps`
+  job runs it on every push and puts the table in its summary.
+- **Android: a page in the frame read in place**: `webView(inFrame = true)` on Android 10 and
+  later, drawn with Vulkan, takes the page's own drawing as the system's HardwareBuffers (an
+  `ImageReader`, `lockHardwareCanvas`), read by the GPU as they are (`be.video`) -- where 0.99.19
+  copied the window's pixels (`PixelCopy`) and sent them. OpenGL, and Android before 10, as
+  before; a buffer that does not come for 3 seconds: the copies again.
+- **Vulkan on Linux loads only the drivers of the machine's cards**: the loader loaded every
+  driver installed (Intel's, AMD's, NVIDIA's, the software one with LLVM) to ask each; the kit
+  gives it the drivers of the cards in `/sys/class/drm` (`VK_LOADER_DRIVERS_SELECT`), every driver
+  when none of them gives a device, a card of another maker, or `RETRO_VULKAN_ALL=1`
+  (`setVulkanAllDrivers()`).
+- **The Android device check's posters (A2)**: they scroll by frames, not by time (Vulkan on a slow
+  emulator drew no frame in the time asked: nothing moved), and the comparison of the same pixels
+  waits a frame for the page's picture (OpenGL's was 9 pixels off). Both pass here on the
+  processor's OpenGL and Vulkan (llvmpipe, lavapipe); CI's emulator is the next run's to say.
+
+**The processor**
+
+- **Turned sprites**: the general path steps through the source in fixed point (16.16), not
+  floats: the bench's turned scene (2,000 sprites drawn smooth, half turning, half larger) 26.5 ms
+  a frame on the processor where it took 34.6, the same pixels.
+
+**Not done**
+
+- One GPU record a rectangle (instancing) is left out: the busiest of the bench's interface
+  scenes sends 9,336 vertices a frame (365 KB), bunnymark's 10,000 sprites 40,001 (1.6 MB);
+  instancing takes these to about a third, for new pipelines on all six backends -- Metal's and
+  Direct3D's run on no machine here. The pages above took the draw calls down instead.
+
+**The apps**
+
+- The release builds Dial for Linux, Windows, macOS and Android (its icon `tools/gendialicon.py`),
+  and Ramsa TV for Android (a phone's and a TV box's app: its widget, picture in picture, the
+  TV's banner); 7GUIs no longer (an example to read, not an app to use). Every example in a folder
+  of its own builds by its name (`nimble apps`).
+
 ## 0.99.20
 
 The 1.0 candidate: the deprecated names gone and each name spelled one way, every exported routine

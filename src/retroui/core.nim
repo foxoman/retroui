@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.20"
+const RetroVersion* = "0.99.21"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -6361,12 +6361,18 @@ proc smokeReport(closed = false): int =
   let faults = (if faultPath.len > 0 and fileExists(faultPath):
                   (try: readFile(faultPath) except IOError: "") else: "") & ui.lastFault
   let busy = smoke.idleFrames > smokeIdleFrames or smoke.idleCpu > smokeIdleCpu
-  let line = (if ui.title.len > 0: ui.title else: "the app") & ": first frame " & $firstShownMs &
+  var line = (if ui.title.len > 0: ui.title else: "the app") & ": first frame " & $firstShownMs &
              " ms; untouched 3 s: " & $smoke.idleFrames & " frames (" & $smoke.idleShown & " shown), " &
              $int(smoke.idleCpu * 1000) & " ms of processor; " & $smoke.events & " events; " &
              (if faults.len > 0: "FAULT: " & faults.strip.splitLines[0] elif busy: "BUSY while untouched"
               elif closed: "ok (it closed itself: a click on Exit or its close box)"
               else: "ok")
+  if gpuTally.frames > 0:
+    # (0.99.21: what the GPU was given a frame, the start's frames in it -- tools/appbench.sh)
+    let n = float(gpuTally.frames)
+    line.add "; GPU a frame: " & formatFloat(float(gpuTally.draws) / n, ffDecimal, 1) & " draw calls, " &
+             $(gpuTally.vertices div gpuTally.frames) & " vertices, " &
+             $(gpuTally.pixels div gpuTally.frames) & " pixels sent"
   stderr.writeLine "smoke: ", line
   let outFile = getEnv("RETRO_SMOKE_OUT")
   if outFile.len > 0:

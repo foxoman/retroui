@@ -47,7 +47,7 @@ import std/[strutils, tables, os, hashes, times, base64, math, json, random]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core, widgets, markdown, pixelicons, nerdicons, imaging, htmldom, htmllayout, htmlcss
-import webp, gifanim, frameprof
+import webp, gifanim, frameprof, gpubackend
 import uirelays/[services, input]
 import webnative
 export webnative.WebPermission, webnative.WebDownload, webnative.webPageBase, webnative.webFramesBySnapshot
@@ -1432,6 +1432,7 @@ type
     run*: proc (key, js: string) {.nimcall.}
     allow*: proc (key: string; hosts: seq[string]) {.nimcall.}
     take*: proc (key: string): WebNativeState {.nimcall.}
+      ## (its `url` and `title` may both be "" while they stay the same: 0.99.21)
     snap*: proc (key: string) {.nimcall.}
     permit*: proc (key: string; allowed: set[WebPermission]) {.nimcall.}
     mute*: proc (key: string; on: bool): bool {.nimcall.}
@@ -1449,6 +1450,7 @@ type
       ## what the user did to it, in its pixels
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
+    ev: WebEvent                  # (0.99.21: its event, kept: `webView` gives it, not a copy)
     kitFor: string                # (0.99.20: the address `kitHtml` and `kitTitle` were read from)
     kitHtml, kitTitle: string     # (an "html:" page the kit shows: its HTML and title, read once)
     asked: string        ## the address the app gave last
@@ -1495,6 +1497,10 @@ type
     frameVer: int        ## ... (Android) the number of the copy taken last
     frameOff: Point      ## ... where it starts in the page (a part off the window: not copied)
     frameSent: bool      ## ... (Android) the page's copies asked for
+    hbOn: bool           ## ... (0.99.21, Android, Vulkan) as HardwareBuffers read in place
+    hbFrom: int          ## ... since when (none came in 3 s: the window's copies instead)
+    hbTex: Tex           ## ... the texture the newest is drawn into, its size, its number
+    hbW, hbH, hbVer, hbEpoch: int
     goneTimes: int       ## (0.99.19) its engine went: how many times in a row, a minute apart
     goneAt: int          ## ... the last
     frameAsk: JavaAsked
@@ -2348,10 +2354,84 @@ proc relayFrames(): bool =
     relayFramesKnown = if systemCall("web.frames", "") == "1": 1 else: -1
   relayFramesKnown == 1
 
-proc relayPicture(w: WebState; key: string; vis: Rect) =
+when androidApp:
+  proc urHardwareBuffer(name: cstring; nn: cint; arg: cstring; na: cint): pointer
+    {.importc: "uirelays_hardware_buffer", cdecl.}
+
+proc relayBuffers(): bool =
+  ## (0.99.21, Android) The page's pictures can come as HardwareBuffers the GPU reads in place:
+  ## frames drawn by a Vulkan that reads them (Android 10 and later says so itself).
+  when androidApp:
+    if not drawnWithGpu() or gpuApi() != gaVulkan: return false
+    let be = gpuBackend()
+    be.video != nil and be.video(nil, Tex(0), default(array[6, float32]))
+  else: false
+
+proc dropBuffers(w: WebState) =
+  ## (the HardwareBuffers' texture given back; its picture forgotten)
+  if w.hbTex != Tex(0) and w.hbEpoch == gpuEpoch(): gpuBackend().freeTexture(w.hbTex)
+  w.hbTex = Tex(0)
+  w.hbW = 0
+  w.hbH = 0
+  w.hbVer = 0
+
+proc webTexKey(key: string): uint64 = uint64(hash("webframe:" & key)) or 1'u64 shl 62
+
+proc relayBufferPicture(w: WebState; key: string; page, vis: Rect): bool =
+  ## (0.99.21, Android, Vulkan) The page drawn by Android into HardwareBuffers -- its root's own
+  ## drawing, not the window's --, the newest read in place by Vulkan into a texture of the kit's
+  ## and drawn over the page's place: no copy through the processor (PixelCopy, `getPixels`, the
+  ## bytes to the native side and up to the GPU again before). False when none came in 3 seconds:
+  ## the window's copies are asked for instead.
+  when androidApp:
+    if w.hbEpoch != gpuEpoch():
+      # (the backend made again: its textures gone with it)
+      w.hbTex = Tex(0)
+      w.hbVer = 0
+      w.hbEpoch = gpuEpoch()
+    if ui.now - w.frameAt < 1000 or askJava(w.frameAsk, 1000) or w.hbVer == 0:
+      let f = systemCall("web.hbTake", key)
+      if f.startsWith("1\t") and not f.endsWith("\tsame"):
+        let p = f.split('\t')
+        let fw = (try: parseInt(p[1]) except ValueError: 0)
+        let fh = (try: parseInt(p[2]) except ValueError: 0)
+        let buf = urHardwareBuffer("web.buffer", cint(10), cstring(key), cint(key.len))
+        if buf != nil and fw > 0 and fh > 0:
+          let be = gpuBackend()
+          if w.hbTex == Tex(0) or w.hbW != fw or w.hbH != fh:
+            w.dropBuffers()
+            w.hbTex = be.newTexture(fw, fh, tkTarget, nil)
+            w.hbW = fw
+            w.hbH = fh
+            w.hbEpoch = gpuEpoch()
+          if w.hbTex != Tex(0) and be.video(buf, w.hbTex, [0'f32, 0, 1, 0, 0, 1]):
+            inc w.hbVer
+            w.frameAt = ui.now
+            gpuShowBackendTexture(webTexKey(key), w.hbTex, fw, fh)
+            setReportFact("web in the frame", "HardwareBuffer " & $w.hbVer & ", " & $fw & "x" & $fh)
+    if ui.now - w.frameAt < 1000: wakeIn(33)      # (it changes: looked at again soon)
+    if w.hbVer > 0:
+      let s = max(1, pxScale)
+      pushClip(vis)
+      drawGpuImage(webTexKey(key), rect(page.x * s, page.y * s, w.hbW, w.hbH), w.hbVer, smooth = false)
+      popClip()
+      return true
+    ui.now - w.hbFrom < 3000
+  else:
+    discard (w, key, page, vis)
+    false
+
+proc relayPicture(w: WebState; key: string; page, vis: Rect) =
   ## (0.99.19, Android) The page laid under the app's picture, as with `under`, its copy drawn
   ## over its place -- until the first comes, the page itself shows through. Java is asked while
-  ## the page changes, else when it says a copy came, or once a second.
+  ## the page changes, else when it says a copy came, or once a second. (0.99.21: with Vulkan, as
+  ## HardwareBuffers read in place: `relayBufferPicture`.)
+  if w.hbOn:
+    if w.relayBufferPicture(key, page, vis): return
+    # (none came: the window's copies, as before)
+    w.hbOn = false
+    w.dropBuffers()
+    discard systemCall("web.frame", key & "\t1")
   block:
     if ui.now - w.frameAt < 1000 or askJava(w.frameAsk, 1000):
       let b = systemCall("web.picture", key & "\t" & $w.frameVer)
@@ -2493,8 +2573,291 @@ proc webFallback(r: Rect; url: string; ev: var WebEvent) =
       if openUrl(url): ev.opened = true
     discard popFrame()
 
+proc keepSet(s: var string; v: string) {.inline.} =
+  ## (a text of the kept event set only when it changed: not copied each frame)
+  if s != v: s = v
+
+proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: string;
+               engine: WebEngine; under: bool; engineName: string; inFrame: bool) =
+  ## (`webView`'s work, its event `w.ev`: the frame's parts emptied, the texts kept)
+  wev.progress = 0
+  wev.loading = false
+  wev.canGoBack = false
+  wev.canGoForward = false
+  wev.link.setLen(0)
+  wev.opened = false
+  wev.back = false
+  wev.native = false
+  wev.messages.setLen(0)
+  wev.results.setLen(0)
+  wev.blocked.setLen(0)
+  wev.asked.setLen(0)
+  wev.downloads.setLen(0)
+  wev.kept = 0
+  wev.fullscreen = false
+  wev.ready = false
+  let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  # who shows it
+  # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
+  var eng = 0
+  if engineName.len > 0 and engineName != "system":
+    for i, x in webEngines:
+      if x.name == engineName and (x.e.available == nil or x.e.available()):
+        eng = i
+        break
+  let mode = if eng > 0: wmNative
+             elif useSystemWebView and engine != weKit: wmRelay
+             elif engine == weSystem and (webNativeAvailable() or (inFrame and webNativeFrames())): wmNative
+             else: wmKit
+  let framed = inFrame and ((mode == wmNative and webEngines[eng].e.frames != nil and
+                             webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
+  if mode != w.mode or (mode == wmNative and eng != w.eng) or framed != w.framed:
+    if w.shown: w.engHide(key)                 # (by the engine that showed it)
+    if w.frameSent and not framed and w.mode == wmRelay: discard systemCall("web.frame", key & "\t0")
+    w.framed = framed
+    w.frame = nil
+    w.hbOn = false
+    w.dropBuffers()
+    w.frameIn = false
+    w.frameFocus = false
+    w.frameSent = false
+    w.frameVer = 0
+    w.eng = eng
+    w.shown = false
+    w.mode = mode
+    w.sent = ""
+    w.hostsSent = false
+    # (the page asked, afresh: not the address the other engine went on to)
+    w.cur = w.asked
+    w.history.setLen(0)
+    w.title = ""
+    w.progress = if mode != wmKit: 0 else: 100
+    w.snapshot = nil
+    w.permitSent = false
+  if url != w.asked:
+    w.asked = url
+    w.cur = url
+    w.history.setLen(0)
+    w.title = ""
+    w.snapshot = nil
+    w.progress = if w.mode != wmKit: 0 else: 100
+  w.drawn = ui.frameNo
+  let underNow = (under or w.framed) and w.mode == wmRelay   # (0.99.19: a framed page lies under too)
+  if underNow != w.under or not w.underSent:
+    if w.mode == wmRelay and (underNow or w.underSent):
+      discard systemCall("web.under", key & "\t" & (if underNow: "1" else: "0"))
+      if w.shown: w.engHide(key)          # (shown again where it goes now)
+      w.shown = false
+    w.under = underNow
+    w.underSent = true
+  if w.mode != wmKit:
+    let page = w.pageBars(key, r)
+    # only the part of it on screen; hidden under the app's menus and dialogs -- or, under the
+    # app's drawing, shown with them over it
+    let vis = intersect(page, clipRect())
+    # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
+    # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
+    let inPic = viewsInPicture() and w.mode == wmRelay
+    if w.framed and w.mode == wmNative: w.framedView(key, page, vis)
+    elif w.under:
+      underView(keptText(key, "web:" & key), vis)
+      if w.framed: w.relayPicture(key, page, vis)
+    else:
+      webPlaceholder(page, w)
+      if inPic: overView(keptText(key, "web:" & key), vis)
+      else: viewNode(keptText(key, "web:" & key), vis)
+    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
+                  ((ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
+                  (ui.popup != 0 and meets(ui.popupRect, vis)) or
+                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))))   # (a drop-down)
+    if covered:
+      w.wasCovered = true
+      if w.shown:
+        # (the page as it is now, drawn in its place while it is hidden)
+        if ui.now - w.shownAt >= 300: w.engSnap(key)
+        let st = w.engTake(key)
+        if st.snapshot != nil: w.snapshot = st.snapshot
+        for n in st.notes: w.takeNote(key, n)
+        w.engHide(key)
+        w.shown = false
+    elif w.wasCovered:
+      # (shown again a frame later: a menu or dialog opened in this frame is
+      #  drawn after the view, and it would flash over it)
+      w.wasCovered = false
+      ui.redraw = true
+    else:
+      let sv = if w.under or inPic: onScreenRect(vis) else: vis
+      let dr = rect(sv.x * pxScale, sv.y * pxScale, sv.w * pxScale, sv.h * pxScale)
+      let zoom = if w.zoom > 0: w.zoom else: 1.0
+      # (the address the app asked: a page the engine went on to is not loaded
+      #  again when the view only moves)
+      # (a page framed off the screen -- WebKitGTK's -- is shown by `framedView`; Android's framed
+      # page lies under the app's picture, shown here as any)
+      if not (w.framed and w.mode == wmNative) and
+         (not w.shown or dr != w.rect or w.sent != w.asked or zoom != w.zoomSent):
+        if not w.shown: w.shownAt = ui.now
+        w.engShow(key, dr, w.asked)
+        w.shown = true
+        w.rect = dr
+        w.sent = w.asked
+      if w.framed and w.mode == wmRelay and not w.frameSent:
+        # (0.99.19: its copies, once Java has the page)
+        # (0.99.21: with Vulkan, the page's own drawing as HardwareBuffers -- Java answers "2"
+        # where it can, Android 10 and later --, else copies of the window)
+        let hb = relayBuffers()
+        let ans = systemCall("web.frame", key & (if hb: "\t1\thb" else: "\t1"))
+        w.frameSent = ans == "1" or ans == "2"
+        w.hbOn = ans == "2"
+        if w.hbOn: w.hbFrom = ui.now
+      if not w.hostsSent and (w.hosts.len > 0 or w.mode == wmNative): w.engAllow(key)
+      if w.pending.len > 0:
+        for js in w.pending: w.engRun(key, js)
+        w.pending.setLen(0)
+      if w.permitSet and not w.permitSent: w.engPermit(key)
+      # (a picture of the page now and then, for when it is hidden: engines
+      #  that give it later)
+      # (when it did something since the last; else every 10 seconds, for what
+      #  moves by itself)
+      if w.mode == wmNative and not w.framed and w.progress >= 100 and ui.now - w.shownAt >= 300 and
+         ((ui.now - w.snapAt > 2000 and w.changedAt > w.snapAt) or ui.now - w.snapAt > 10000):
+        w.engSnap(key)
+      # what the page does by itself (links followed, its title, loading,
+      # what its scripts post)
+      # (closer while it scrolls -- the kit's scroll bar follows it -- and
+      #  while it loads or has just done something; a page at rest less often)
+      let every = if w.ownBars and ui.now - w.sbAt < 500: 30
+                  elif w.progress < 100 or ui.now - w.changedAt < 3000: 100
+                  elif ui.now - w.changedAt < 10_000: 250
+                  else: 1000
+      if ui.now - w.polledAt >= every or ui.now < w.polledAt:
+        w.polledAt = ui.now
+        let st = w.engTake(key)
+        if (st.url.len > 0 and st.url != w.cur) or
+           ((st.url.len > 0 or st.title.len > 0) and st.title != w.title) or
+           st.progress != w.progress or st.notes.len > 0:
+          w.changedAt = ui.now
+        if st.url.len > 0 and st.url != w.cur:
+          w.cur = st.url
+          inc w.pageGen                      # (the calls of the page before: closed)
+        # (0.99.21: an engine may give its address and title only after they changed -- both ""
+        # while they stay: WebKitGTK's)
+        if (st.url.len > 0 or st.title.len > 0) and st.title != w.title: w.title = st.title
+        w.progress = st.progress
+        w.canBack = st.canBack
+        w.canForward = st.canForward
+        if st.backOut: w.backOut = true
+        w.kept += st.kept
+        w.fullscreen = st.fullscreen
+        if st.gone:
+          # (its engine went, the app stayed: the page made afresh -- shown, allowed, framed again;
+          # not a fourth time within a minute: an engine that crashes as it starts -- the
+          # emulator's, every 35 seconds -- is let be)
+          w.goneTimes = if ui.now - w.goneAt < 60_000: w.goneTimes + 1 else: 1
+          w.goneAt = ui.now
+          if w.goneTimes <= 3:
+            w.shown = false
+            w.hostsSent = false
+            w.permitSent = false
+            w.frameSent = false
+            w.zoomSent = 0
+            ui.redraw = true
+        for n in st.notes: w.takeNote(key, n)
+        for b in st.blocked:
+          let l = b.toLowerAscii
+          if l.startsWith("http:") or l.startsWith("https:"): w.blocked.add b
+          elif openLink(b): discard         # (mail, phone, maps: their apps; nothing else)
+        for p in st.asked:
+          if p notin w.refused: w.refused.add p
+        for d in st.downloads: w.downloads.add d
+        if st.snapshot != nil: w.snapshot = st.snapshot
+      # (what the engine says is looked at often while the page moves, then
+      # once a second: a page at rest costs a frame a second, not four)
+      wakeIn(if w.ownBars and ui.now - w.sbAt < 500: 30
+             elif w.progress < 100 or ui.now - w.changedAt < 3000: 100
+             elif ui.now - w.changedAt < 10_000: 250
+             else: 1000)
+    keepSet(wev.url, w.cur)
+    keepSet(wev.title, w.title)
+    wev.progress = w.progress
+    wev.loading = w.progress < 100
+    wev.canGoBack = w.canBack
+    wev.canGoForward = w.canForward
+    wev.back = w.backOut
+    wev.native = true
+    swap(wev.messages, w.messages)
+    swap(wev.results, w.results)
+    swap(wev.blocked, w.blocked)
+    swap(wev.asked, w.refused)
+    swap(wev.downloads, w.downloads)
+    wev.kept = w.kept
+    w.kept = 0
+    wev.fullscreen = w.fullscreen
+    w.backOut = false
+    if not wev.loading and w.cur.len > 0 and w.cur != w.readyFor:
+      # (a page loaded: said once; a muted view's new page muted again)
+      w.readyFor = w.cur
+      wev.ready = true
+      if w.muted != 0:
+        if not useSystemWebView and w.mode == wmNative and w.engOf.mute != nil:
+          discard w.engOf.mute(key, w.muted == 1)
+        discard webRun(key, muteScript(w.muted == 1))
+    ui.lastRect = r
+    return
+  # the kit shows it itself (it runs no scripts)
+  w.pending.setLen(0)
+  wev.progress = 100
+  template cur: untyped = w.cur      # (not a copy of it each frame)
+  if cur.startsWith("html:"):
+    if w.kitFor != cur:                # (its HTML and title read when it changed, not each frame)
+      w.kitFor = cur
+      w.kitHtml = cur[5 .. ^1]
+      w.kitTitle = htmlTitle(w.kitHtml)
+    pushFrame(rect(r.x, r.y, r.w, r.h))
+    let ev = htmlView(w.kitHtml, height = r.h, key = keptText(key, "web:" & key))
+    discard popFrame()
+    keepSet(wev.title, w.kitTitle)
+    if ev.link.len > 0:
+      wev.link = ev.link
+      w.follow(ev.link, wev)
+  elif isWeb(cur):
+    webFallback(r, cur, wev)
+    keepSet(wev.title, cur)
+  else:
+    let path = localPath(cur)
+    if path.len == 0 or not fileExists(path):
+      pushFrame(rect(r.x, r.y, r.w, r.h))
+      discard htmlView("<h3>This page is not there</h3><p>" & htmlEscape(cur) & "</p>",
+                       height = r.h, key = keptText(key, "web:" & key))
+      discard popFrame()
+    else:
+      let text = w.pageText(path)
+      let ext = path.splitFile.ext.toLowerAscii
+      pushFrame(rect(r.x, r.y, r.w, r.h))
+      var ev: HtmlEvent
+      if ext in [".md", ".markdown"]:
+        let m = markdownView(text, height = r.h, baseDir = path.parentDir,
+                             key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+        ev.link = m.link
+        wev.title = path.extractFilename
+      elif ext in [".html", ".htm", ".xhtml", ".xht", ""]:
+        ev = htmlView(text, baseDir = path.parentDir, height = r.h,
+                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+        wev.title = htmlTitle(text)
+        if wev.title.len == 0: wev.title = path.extractFilename
+      else:
+        ev = htmlView("<pre>" & htmlEscape(text) & "</pre>", height = r.h,
+                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+        wev.title = path.extractFilename
+      discard popFrame()
+      if ev.link.len > 0:
+        wev.link = ev.link
+        w.follow(ev.link, wev)
+  keepSet(wev.url, w.cur)
+  wev.canGoBack = w.history.len > 0
+  ui.lastRect = r
+
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false; engineName = ""; inFrame = false): WebEvent {.discardable.} =
+              under = false; engineName = ""; inFrame = false): lent WebEvent {.discardable.} =
   ## A web page in the window, `height` pixels high (-1: the room left).
   ## `url` is "https://...", a "file://" address or a path, or "html:" and
   ## the HTML itself; giving another address shows that page. `engine`
@@ -2543,252 +2906,11 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   ## the system's view as without it. On macOS and Windows (0.99.20) by the system's snapshots of
   ## the page, with `webFramesBySnapshot = true`: about ten pictures a second, the user's presses
   ## and typing given to it as its own events.
-  let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  ##
+  ## (0.99.21) Its event is kept with the view and given, not made each frame: its address and
+  ## title not copied while they stay the same. `let ev {.cursor.} = webView(...)` reads it where
+  ## it is kept (where the app changes things before it is done with it, a plain `let` is a copy:
+  ## two texts a frame); it holds until the next `webView` of that key.
   let w = webOf(key)
-  # who shows it
-  # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
-  var eng = 0
-  if engineName.len > 0 and engineName != "system":
-    for i, x in webEngines:
-      if x.name == engineName and (x.e.available == nil or x.e.available()):
-        eng = i
-        break
-  let mode = if eng > 0: wmNative
-             elif useSystemWebView and engine != weKit: wmRelay
-             elif engine == weSystem and (webNativeAvailable() or (inFrame and webNativeFrames())): wmNative
-             else: wmKit
-  let framed = inFrame and ((mode == wmNative and webEngines[eng].e.frames != nil and
-                             webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
-  if mode != w.mode or (mode == wmNative and eng != w.eng) or framed != w.framed:
-    if w.shown: w.engHide(key)                 # (by the engine that showed it)
-    if w.frameSent and not framed and w.mode == wmRelay: discard systemCall("web.frame", key & "\t0")
-    w.framed = framed
-    w.frame = nil
-    w.frameIn = false
-    w.frameFocus = false
-    w.frameSent = false
-    w.frameVer = 0
-    w.eng = eng
-    w.shown = false
-    w.mode = mode
-    w.sent = ""
-    w.hostsSent = false
-    # (the page asked, afresh: not the address the other engine went on to)
-    w.cur = w.asked
-    w.history.setLen(0)
-    w.title = ""
-    w.progress = if mode != wmKit: 0 else: 100
-    w.snapshot = nil
-    w.permitSent = false
-  if url != w.asked:
-    w.asked = url
-    w.cur = url
-    w.history.setLen(0)
-    w.title = ""
-    w.snapshot = nil
-    w.progress = if w.mode != wmKit: 0 else: 100
-  w.drawn = ui.frameNo
-  let underNow = (under or w.framed) and w.mode == wmRelay   # (0.99.19: a framed page lies under too)
-  if underNow != w.under or not w.underSent:
-    if w.mode == wmRelay and (underNow or w.underSent):
-      discard systemCall("web.under", key & "\t" & (if underNow: "1" else: "0"))
-      if w.shown: w.engHide(key)          # (shown again where it goes now)
-      w.shown = false
-    w.under = underNow
-    w.underSent = true
-  if w.mode != wmKit:
-    let page = w.pageBars(key, r)
-    # only the part of it on screen; hidden under the app's menus and dialogs -- or, under the
-    # app's drawing, shown with them over it
-    let vis = intersect(page, clipRect())
-    # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
-    # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
-    let inPic = viewsInPicture() and w.mode == wmRelay
-    if w.framed and w.mode == wmNative: w.framedView(key, page, vis)
-    elif w.under:
-      underView(keptText(key, "web:" & key), vis)
-      if w.framed: w.relayPicture(key, vis)
-    else:
-      webPlaceholder(page, w)
-      if inPic: overView(keptText(key, "web:" & key), vis)
-      else: viewNode(keptText(key, "web:" & key), vis)
-    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
-                  ((ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
-                  (ui.popup != 0 and meets(ui.popupRect, vis)) or
-                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))))   # (a drop-down)
-    if covered:
-      w.wasCovered = true
-      if w.shown:
-        # (the page as it is now, drawn in its place while it is hidden)
-        if ui.now - w.shownAt >= 300: w.engSnap(key)
-        let st = w.engTake(key)
-        if st.snapshot != nil: w.snapshot = st.snapshot
-        for n in st.notes: w.takeNote(key, n)
-        w.engHide(key)
-        w.shown = false
-    elif w.wasCovered:
-      # (shown again a frame later: a menu or dialog opened in this frame is
-      #  drawn after the view, and it would flash over it)
-      w.wasCovered = false
-      ui.redraw = true
-    else:
-      let sv = if w.under or inPic: onScreenRect(vis) else: vis
-      let dr = rect(sv.x * pxScale, sv.y * pxScale, sv.w * pxScale, sv.h * pxScale)
-      let zoom = if w.zoom > 0: w.zoom else: 1.0
-      # (the address the app asked: a page the engine went on to is not loaded
-      #  again when the view only moves)
-      # (a page framed off the screen -- WebKitGTK's -- is shown by `framedView`; Android's framed
-      # page lies under the app's picture, shown here as any)
-      if not (w.framed and w.mode == wmNative) and
-         (not w.shown or dr != w.rect or w.sent != w.asked or zoom != w.zoomSent):
-        if not w.shown: w.shownAt = ui.now
-        w.engShow(key, dr, w.asked)
-        w.shown = true
-        w.rect = dr
-        w.sent = w.asked
-      if w.framed and w.mode == wmRelay and not w.frameSent:
-        # (0.99.19: its copies, once Java has the page)
-        w.frameSent = systemCall("web.frame", key & "\t1") == "1"
-      if not w.hostsSent and (w.hosts.len > 0 or w.mode == wmNative): w.engAllow(key)
-      if w.pending.len > 0:
-        for js in w.pending: w.engRun(key, js)
-        w.pending.setLen(0)
-      if w.permitSet and not w.permitSent: w.engPermit(key)
-      # (a picture of the page now and then, for when it is hidden: engines
-      #  that give it later)
-      # (when it did something since the last; else every 10 seconds, for what
-      #  moves by itself)
-      if w.mode == wmNative and not w.framed and w.progress >= 100 and ui.now - w.shownAt >= 300 and
-         ((ui.now - w.snapAt > 2000 and w.changedAt > w.snapAt) or ui.now - w.snapAt > 10000):
-        w.engSnap(key)
-      # what the page does by itself (links followed, its title, loading,
-      # what its scripts post)
-      # (closer while it scrolls -- the kit's scroll bar follows it -- and
-      #  while it loads or has just done something; a page at rest less often)
-      let every = if w.ownBars and ui.now - w.sbAt < 500: 30
-                  elif w.progress < 100 or ui.now - w.changedAt < 3000: 100
-                  elif ui.now - w.changedAt < 10_000: 250
-                  else: 1000
-      if ui.now - w.polledAt >= every or ui.now < w.polledAt:
-        w.polledAt = ui.now
-        let st = w.engTake(key)
-        if (st.url.len > 0 and st.url != w.cur) or st.title != w.title or
-           st.progress != w.progress or st.notes.len > 0:
-          w.changedAt = ui.now
-        if st.url.len > 0 and st.url != w.cur:
-          w.cur = st.url
-          inc w.pageGen                      # (the calls of the page before: closed)
-        w.title = st.title
-        w.progress = st.progress
-        w.canBack = st.canBack
-        w.canForward = st.canForward
-        if st.backOut: w.backOut = true
-        w.kept += st.kept
-        w.fullscreen = st.fullscreen
-        if st.gone:
-          # (its engine went, the app stayed: the page made afresh -- shown, allowed, framed again;
-          # not a fourth time within a minute: an engine that crashes as it starts -- the
-          # emulator's, every 35 seconds -- is let be)
-          w.goneTimes = if ui.now - w.goneAt < 60_000: w.goneTimes + 1 else: 1
-          w.goneAt = ui.now
-          if w.goneTimes <= 3:
-            w.shown = false
-            w.hostsSent = false
-            w.permitSent = false
-            w.frameSent = false
-            w.zoomSent = 0
-            ui.redraw = true
-        for n in st.notes: w.takeNote(key, n)
-        for b in st.blocked:
-          let l = b.toLowerAscii
-          if l.startsWith("http:") or l.startsWith("https:"): w.blocked.add b
-          elif openLink(b): discard         # (mail, phone, maps: their apps; nothing else)
-        for p in st.asked:
-          if p notin w.refused: w.refused.add p
-        for d in st.downloads: w.downloads.add d
-        if st.snapshot != nil: w.snapshot = st.snapshot
-      # (what the engine says is looked at often while the page moves, then
-      # once a second: a page at rest costs a frame a second, not four)
-      wakeIn(if w.ownBars and ui.now - w.sbAt < 500: 30
-             elif w.progress < 100 or ui.now - w.changedAt < 3000: 100
-             elif ui.now - w.changedAt < 10_000: 250
-             else: 1000)
-    result.url = w.cur
-    result.title = w.title
-    result.progress = w.progress
-    result.loading = w.progress < 100
-    result.canGoBack = w.canBack
-    result.canGoForward = w.canForward
-    result.back = w.backOut
-    result.native = true
-    swap(result.messages, w.messages)
-    swap(result.results, w.results)
-    swap(result.blocked, w.blocked)
-    swap(result.asked, w.refused)
-    swap(result.downloads, w.downloads)
-    result.kept = w.kept
-    w.kept = 0
-    result.fullscreen = w.fullscreen
-    w.backOut = false
-    if not result.loading and w.cur.len > 0 and w.cur != w.readyFor:
-      # (a page loaded: said once; a muted view's new page muted again)
-      w.readyFor = w.cur
-      result.ready = true
-      if w.muted != 0:
-        if not useSystemWebView and w.mode == wmNative and w.engOf.mute != nil:
-          discard w.engOf.mute(key, w.muted == 1)
-        discard webRun(key, muteScript(w.muted == 1))
-    ui.lastRect = r
-    return
-  # the kit shows it itself (it runs no scripts)
-  w.pending.setLen(0)
-  result.progress = 100
-  template cur: untyped = w.cur      # (not a copy of it each frame)
-  if cur.startsWith("html:"):
-    if w.kitFor != cur:                # (its HTML and title read when it changed, not each frame)
-      w.kitFor = cur
-      w.kitHtml = cur[5 .. ^1]
-      w.kitTitle = htmlTitle(w.kitHtml)
-    pushFrame(rect(r.x, r.y, r.w, r.h))
-    let ev = htmlView(w.kitHtml, height = r.h, key = keptText(key, "web:" & key))
-    discard popFrame()
-    result.title = w.kitTitle
-    if ev.link.len > 0:
-      result.link = ev.link
-      w.follow(ev.link, result)
-  elif isWeb(cur):
-    webFallback(r, cur, result)
-    result.title = cur
-  else:
-    let path = localPath(cur)
-    if path.len == 0 or not fileExists(path):
-      pushFrame(rect(r.x, r.y, r.w, r.h))
-      discard htmlView("<h3>This page is not there</h3><p>" & htmlEscape(cur) & "</p>",
-                       height = r.h, key = keptText(key, "web:" & key))
-      discard popFrame()
-    else:
-      let text = w.pageText(path)
-      let ext = path.splitFile.ext.toLowerAscii
-      pushFrame(rect(r.x, r.y, r.w, r.h))
-      var ev: HtmlEvent
-      if ext in [".md", ".markdown"]:
-        let m = markdownView(text, height = r.h, baseDir = path.parentDir,
-                             key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-        ev.link = m.link
-        result.title = path.extractFilename
-      elif ext in [".html", ".htm", ".xhtml", ".xht", ""]:
-        ev = htmlView(text, baseDir = path.parentDir, height = r.h,
-                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-        result.title = htmlTitle(text)
-        if result.title.len == 0: result.title = path.extractFilename
-      else:
-        ev = htmlView("<pre>" & htmlEscape(text) & "</pre>", height = r.h,
-                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-        result.title = path.extractFilename
-      discard popFrame()
-      if ev.link.len > 0:
-        result.link = ev.link
-        w.follow(ev.link, result)
-  result.url = w.cur
-  result.canGoBack = w.history.len > 0
-  ui.lastRect = r
+  webViewIn(w, w.ev, url, height, key, engine, under, engineName, inFrame)
+  w.ev

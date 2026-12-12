@@ -2,8 +2,9 @@ name: Release
 
 # The example apps I use and work on every day -- Retro Gallery, Retro
 # Files, Retro Atelier, Retro Board, Retro Mail, Retro Navigator, Retro DNS,
-# 7GUIs, Retro Podcast, Retro Music and the Retro Player -- built for every
-# system and put on a GitHub release, so users find them ready to run:
+# Retro Podcast, Retro Music, Dial and the Retro Player -- built for every
+# system and put on a GitHub release, so users find them ready to run (Ramsa
+# TV too, on Android only: a phone's and a TV box's app):
 #
 #   Linux    an AppImage (one file, runs on most distributions)
 #   Windows  an .exe (with its icon and version)
@@ -34,7 +35,7 @@ on:
       apps:
         description: "The apps, by their keys in retroui.nimble"
         required: false
-        default: "gallery files photo board mail navigator dns sevenguis podcast music player"
+        default: "gallery files photo board mail navigator dns podcast music dial ramsatv player"
 
 # Retro Mail's app registrations (examples/mail/appids.nim) and Retro Music's Google client
 # (examples/music/appids.nim; Mail's when it has none): repository secrets, so the packages
@@ -53,24 +54,29 @@ jobs:
     timeout-minutes: 10
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
+      desktop: ${{ steps.plan.outputs.desktop }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
       - id: plan
         env:
-          APPS: ${{ inputs.apps || 'gallery files photo board mail navigator dns sevenguis podcast music player' }}
+          APPS: ${{ inputs.apps || 'gallery files photo board mail navigator dns podcast music dial ramsatv player' }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          ANDROID_ONLY: ramsatv
         run: |
           echo "apps=$(printf '%s\n' $APPS | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+          # (the apps of Android only left out of Linux, Windows and macOS)
+          echo "desktop=$(printf '%s\n' $APPS | grep -vx "$ANDROID_ONLY" | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   linux:
     needs: plan
+    if: needs.plan.outputs.desktop != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+        app: ${{ fromJSON(needs.plan.outputs.desktop) }}
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -98,12 +104,13 @@ jobs:
     # others: ThinLTO; Windows 10 and 11), MinGW where zig could not be had:
     # the icon and the version go into the .exe
     needs: plan
+    if: needs.plan.outputs.desktop != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+        app: ${{ fromJSON(needs.plan.outputs.desktop) }}
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -210,12 +217,13 @@ jobs:
 
   macos:
     needs: plan
+    if: needs.plan.outputs.desktop != '[]'
     runs-on: macos-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+        app: ${{ fromJSON(needs.plan.outputs.desktop) }}
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2

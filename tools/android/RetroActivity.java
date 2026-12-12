@@ -932,6 +932,7 @@ public class RetroActivity extends NativeActivity {
   public Object uirelaysObject(String name, String arg) {
     try {
       if (name.equals("media.texBuffer")) return RetroMedia.texBuffer(arg);
+      if (name.equals("web.buffer")) return RetroWeb.hbBuffer(arg);     // (0.99.21: a page's)
     } catch (Throwable t) { }
     return null;
   }

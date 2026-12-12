@@ -254,9 +254,10 @@ the tools on Linux, Windows and macOS (the examples when run by hand) and
 builds Retro Atelier's Windows .exe with MinGW's GCC and with zig (the
 run's Artifacts: `RetroAtelier-windows`, `RetroAtelier-windows-zig`);
 **Release** -- a `v...` tag pushed, or by hand -- makes the apps I use
-every day, Retro Gallery, Retro Files, Retro Atelier, Retro Board and Retro
-Mail, as an AppImage, a Windows .exe, an APK and a macOS .app, and puts
-them on the GitHub release of that tag. Its APKs are signed with the key in
+every day, Retro Gallery, Retro Files, Retro Atelier, Retro Board, Retro
+Mail, Retro Navigator, Retro DNS, Retro Podcast, Retro Music, Dial and the
+Retro Player, as an AppImage, a Windows .exe, an APK and a macOS .app (Ramsa
+TV as an APK only, 0.99.21), and puts them on the GitHub release of that tag. Its APKs are signed with the key in
 the secrets `ANDROID_KEY_PEM` and `ANDROID_CERT_DER` (base64 of the files in
 `~/.retro/android`), so a new one installs over the one before.
 
@@ -1152,6 +1153,15 @@ app "Notes", 420, 300:
   true)` on macOS and Windows too (`webFramesBySnapshot`); Chromium as a
   `webView` engine of its own (`packages/retro_cef`); a Windows build with a
   manifest (#11), a stream's memory kept flat on Linux (#12).
+- **Less memory, the GPU and the CPU faster** (0.99.21): a font's bytes
+  kept once and shared, a font file mapped instead of read; small pictures on
+  the GPU sharing pages, a canvas sending only the rows that changed; Retro
+  Atelier, Retro Board, Dial, Task Manager, Retro Navigator and Ramsa TV at
+  rest making nothing; an Android page in the frame read by Vulkan in
+  place; Vulkan on Linux loading only the drivers of the machine's cards;
+  turned sprites drawn in fixed point; every example measured on the CPU and
+  the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
+  Dial for every system and Ramsa TV for Android.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -1271,7 +1281,9 @@ Italic and bold italic are the fonts' own italics, not slanted copies.
 `setUiFontVariable` one variable font file for all of them (its weights,
 its italic, its optical size following the text's size -- tested with a
 font of weights and optical sizes, `SansVar-Test.ttf`: narrower letters at
-64 pixels than at 12).
+64 pixels than at 12). Both take a file's bytes as a `string` or as
+`fontFileBytes(path)` (0.99.21): the file mapped, not read, its bytes kept
+once for the faces, the layout and the PDF writer.
 A font with Arabic and GSUB's joining forms is shaped by its own tables,
 with presentation forms or without them; its marks go where its GPOS puts
 them, and where it has none the kit places them above or below their
@@ -4889,6 +4901,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
 | `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
+| `test_v09921` | 0.99.21: a font's bytes shared, a font file mapped and its one copy kept; `online()` and a `webView` at rest making nothing; on the GPU (OpenGL off the screen) small pictures on one page in few draws, a canvas sending only the rows that changed |
 | `test_v09920` | 0.99.20: the deprecated names gone and the ones in their place there; a Windows build's manifest; why a scrolled view was drawn again (`scrollMoveWhy`); `keptText` made once a key and a place, given as kept, one in another's; `webInputScript`'s scripts as the page's events (node reads them); the version the kit says `retroui.nimble`'s and the changelog's; every exported routine documented, every call the skill shows the kit's |
 | `test_v09918` | 0.99.18: a call into the system counted once though the call round it ends a frame later, the screen's change of rate said once (`refreshChangesText`), a page's first glyphs by the size `warmText` takes, the pictures that failed by kind and server (`failKind`), a late frame's stretch named by memos, an engine of the web view's own (`registerWebEngine`), a 32-bit program's functions (`readElfSymbols`) |
 | `test_v09917` | 0.99.17: a call into the system inside another counted once and named only when slow, a late frame's container saying its longest stretch of the app's own code, the pictures that failed counted by why (`picturesFailedText`), `pictureFromBytes`, Android's alarm tags kept on the Nim side, a page's first frame saying the glyphs not made ahead and `warmText`'s made, the textures by part (`drawingTextures`), `accessName` made only with a screen reader, `addNumber` and `addDate` |
@@ -4918,7 +4931,7 @@ it is and how to run it.
 | `examples/book.nim` | a small Arabic book made with the layout engine (`retroui/photobook`): bound on the right, facing pages, a title page of its own margins, its title justified with kashidas, masters with a running head under a paragraph rule and page numbers, a story through as many pages as it needs, round a picture, with footnotes, a sorted table; saved as .rpb, PDF and pictures of its spreads |
 | `examples/taskman.nim` | Retro Task Manager: the processes (end one or a tree, a priority), the processor, the memory, the disks and the network as graphs that move, what starts with the system, the connections, the last week (also an APK: `nimble taskmanapk`) |
 | `examples/retroboard.nim` | Retro Board: a whiteboard in the manner of tldraw -- ink, shapes, arrows, notes, frames, pages; PNG, SVG and PDF (also an APK: `nimble boardapk`) |
-| `examples/sevenguis.nim` | 7GUIs: the seven tasks of the GUI benchmark -- a counter, a temperature converter, a flight booker, a timer, CRUD, a circle drawer with undo, a spreadsheet with formulas (also an APK: `RETRO_APP=sevenguis nimble appapk`; released with the apps) |
+| `examples/sevenguis.nim` | 7GUIs: the seven tasks of the GUI benchmark -- a counter, a temperature converter, a flight booker, a timer, CRUD, a circle drawer with undo, a spreadsheet with formulas (also an APK: `RETRO_APP=sevenguis nimble appapk`) |
 | `examples/navigator.nim` | Retro Navigator: a web browser in the manner of 1995's -- the tool bar, the Location box, the directory buttons, a logo that moves while a page loads, the key, bookmarks, the Go menu, find, print, the source -- around the system's own engine (`webView`, `weSystem`), with tabs, ads and trackers blocked, secure connections, links loaded ahead, tabs that sleep, Clear Browsing Data |
 | `examples/retrodns.nim` | Retro DNS: a DNS changer with 47 public servers, what each is good for, speed tests and your own -- on Android a VPN of its own Java (`--java`), on Windows, Linux and macOS the computer's DNS as its administrator (`retroui/admin`), on macOS and iOS a profile of encrypted DNS |
 | `examples/music.nim` | Retro Music: your own music (songs, albums, artists, genres, playlists, Up Next, an equalizer, a sleep timer, on in the background); free music with nothing to set up -- YouTube Music (through Piped and Invidious, in YouTube's own player; a playlist's link pasted stays), radio stations (Radio Browser), Audius, the Internet Archive --; your own Subsonic server (Navidrome, Airsonic, Gonic); Spotify Connect (Premium); lyrics from LrcLib timed to the song, over the cover on Now Playing; a side menu on a phone, the places down the left on a tablet (also an APK: `RETRO_APP=music nimble appapk`; released with the apps) |
@@ -4927,8 +4940,8 @@ it is and how to run it.
 | `packages/` | three Retro packages (docs/packages.md): retro_gauges (`dial`, a dial gauge, Nim only), retro_exoplayer (`exoView`: Media3's ExoPlayer on Android, the kit's player elsewhere) and retro_cef (Chromium as a `webView` engine, 0.99.20) |
 | `examples/tasks.nim` | Retro Tasks: tasks and notes for a phone -- lists ticked off and put in order, a day and time on wheels, reminders also with the app closed, Today, Upcoming, Flagged, Completed, notes, a search (also an APK: `RETRO_APP=tasks nimble appapk`; [lesson 17](tutorials/17-whole-app/) builds it) |
 | `examples/grow.nim` | Grow: a savings goal planner for phones -- the plan, then its result counted up, a ring, a 3D bar for each year rising one after another, a gold coin, Share (also an APK: `RETRO_APP=grow nimble appapk`) |
-| `examples/dial.nim` | Dial: a timer on a dial, alarms that ring with the app closed (`notifyAt`), a stopwatch with laps, the time in other cities -- a phone app in one file, and the speed log's own app (0.99.18) |
-| `examples/ramsatv/` | Ramsa TV: an IPTV player for phones, tablets and TV boxes -- M3U, Xtream Codes and Stalker playlists, films and series as a film service lays them out, the guide, recordings, picture in picture, a TV's remote; GPL-3, with FFmpeg's sound decoders (0.99.18) |
+| `examples/dial.nim` | Dial: a timer on a dial, alarms that ring with the app closed (`notifyAt`), a stopwatch with laps, the time in other cities -- a phone app in one file, and the speed log's own app (0.99.18; released with the apps since 0.99.21: `RETRO_APP=dial nimble appapk`) |
+| `examples/ramsatv/` | Ramsa TV: an IPTV player for phones, tablets and TV boxes -- M3U, Xtream Codes and Stalker playlists, films and series as a film service lays them out, the guide, recordings, picture in picture, a TV's remote; GPL-3, with FFmpeg's sound decoders (0.99.18; its APK released with the apps since 0.99.21: `RETRO_APP=ramsatv nimble appapk`) |
 | `examples/nowplaying/` | Now Playing: what any app on the phone plays, read from the system's media sessions, as a record that turns on a pill of glass floating over the other apps (0.99.18) |
 | `examples/bmi.nim` | BMI Studio: a window with a look of its own made of the kit's styling, nothing drawn by hand -- the Glass look, cards of the glass material glowing in the result's colour, a segmented choice, large light digits, a capsule button of its own style, a dial in bands -- light or dark, on a desktop and a phone; the worked example of docs/customizing.md (`nimble bmi`; also an APK: `RETRO_APP=bmi nimble appapk`) |
 | `examples/hrbook.nim` | HR Book: the staff records of a group of hotels, private on a tablet -- smart Excel import, letters and certificates, charts, expiry alerts, encrypted backups |

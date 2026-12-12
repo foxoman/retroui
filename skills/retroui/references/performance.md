@@ -1,9 +1,28 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.20 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.21 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.21
+
+A proc with a closure in it makes the closure's room each time it is called, also when it returns
+at its first line: a dialog with a closure (`stepOnce(..., proc () = ...)`, `job(proc ...)`, a
+callback) drawn each frame "if open" made one each frame, closed. Write the check and the body as
+two procs -- the check calls the body only while the dialog is open -- or put the closure in a small
+proc taking what it reads (`proc stepMove(d: Doc; dx, dy: int) = d.stepOnce("Move", proc () = ...)`).
+A list given to a call each frame (`filePicker(..., @["*.png"], ...)`, `["*" & ext]`) is made each
+frame: a `const` (several lengths: `pats.toOpenArray(0, n)`), or a variable made when it changes.
+A table's entry reached through a template (`template m: untyped = t[key]`) is copied by `for x in
+m.items`: `let mp = addr t[key]` once. `webView` gives its event `lent`: `let ev {.cursor.} =
+webView(...)` reads it without a copy (the kit keeps it, its address and title set only when they
+change). Fonts: `setUserFont(fontFileBytes(path))` maps a TrueType file instead of reading it,
+and the kit, its layout and the PDF writer share one copy of a font's bytes (`FontBytes`; a
+`string` still works). On the GPU, small pictures share pages (one texture bound for many,
+`memoryFacts()` counts "GPU pages of small pictures"); a canvas that changes a few rows sends
+those rows only. `smokeReport` says what the GPU was given a frame (`gpuTally`: draw calls,
+vertices, pixels sent).
 
 ## New in 0.99.20
 

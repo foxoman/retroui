@@ -1576,15 +1576,8 @@ proc startTransformEach() =
   d.beginStep("Transform Each")
   d.touchLayers()
 
-proc transformEachDialog() =
-  let d = cur()
-  if not teDlg.open:
-    if tePending:
-      tePending = false
-      if d != nil and d.stepOpen:
-        d.cancelStep()
-        d.markAll()
-    return
+proc transformEachDialogNow(d: Doc) =
+  ## `transformEachDialog` while it is open (apart, so its closures cost nothing while it is closed)
   if d == nil:
     teDlg.open = false
     return
@@ -1653,6 +1646,17 @@ proc transformEachDialog() =
     if d.stepOpen:
       d.cancelStep()
       d.markAll()
+
+proc transformEachDialog() =
+  let d = cur()
+  if not teDlg.open:
+    if tePending:
+      tePending = false
+      if d != nil and d.stepOpen:
+        d.cancelStep()
+        d.markAll()
+    return
+  transformEachDialogNow(d)
 
 # ---- the Eyedropper, taking a shape's look ----------------------------------------------------------------
 

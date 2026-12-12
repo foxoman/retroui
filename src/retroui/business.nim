@@ -567,8 +567,9 @@ proc alignedText(r: Rect; s: string; a: Align; c: Color; bold = false) =
      of alRight: r.x + r.w - 5 - tw)
   let tw = textWidth(s, bold)
   if tw > r.w - 9 and r.w > 16:
-    let cut = ellipsize(s, r.w - 9, TextStyle(bold: bold))
-    text(at(textWidth(cut, bold)), r.y + (r.h - FontH) div 2, cut, c, bold)
+    # (0.99.21: cut where it is kept -- a long cell of a grid drawn every frame was cut again)
+    let cut = ellipsizeKept(s, r.w - 9, TextStyle(bold: bold))
+    text(at(textWidth(cut[], bold)), r.y + (r.h - FontH) div 2, cut[], c, bold)
   else:
     text(at(tw), r.y + (r.h - FontH) div 2, s, c, bold)
 

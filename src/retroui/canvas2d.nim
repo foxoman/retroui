@@ -244,6 +244,7 @@ type
     ratio: float
     pm: seq[uint32]         # premultiplied 0xAARRGGBB
     bmp: Bitmap             # straight, what the screen shows
+    wholeFor: int           # (0.99.21) frames made whole, not compared row by row (it changed widely)
     st: State
     stack: seq[State]
     path: PathB
@@ -3238,12 +3239,36 @@ proc endCanvas2D*(c: Canvas2D) =
     c.lastHash = c.hash
     c.painting = false
   if c.dirty or c.bmp == nil or c.bmp.w != c.w or c.bmp.h != c.h:
-    if c.bmp == nil or c.bmp.w != c.w or c.bmp.h != c.h: c.bmp = newBitmap(c.w, c.h)
-    if c.pm.len > 0:
-      when kitSimd: unpremulRow(addr c.bmp.px[0], addr c.pm[0], c.pm.len)   # (0.98)
-      else:
-        for i in 0 ..< c.pm.len: c.bmp.px[i] = unpremul(c.pm[i])
-    changed(c.bmp)
+    let fresh = c.bmp == nil or c.bmp.w != c.w or c.bmp.h != c.h
+    if fresh: c.bmp = newBitmap(c.w, c.h)
+    # (one that changed in half its rows or more -- an animation -- is made whole the next 7 frames:
+    # comparing its rows costs what it saves)
+    let compare = c.wholeFor == 0 and c.pm.len > 0 and not fresh and c.pm.len == c.w * c.h
+    if c.wholeFor > 0: dec c.wholeFor
+    if compare:
+      # (0.99.21: row by row, the rows that changed marked alone -- a frame of an animation sent
+      # to the GPU, or drawn again on the screen, only where it moved; none: nothing at all)
+      var row {.global.}: seq[uint32]
+      row.setLen(c.w)
+      var y0 = -1
+      var y1 = -1
+      for y in 0 ..< c.h:
+        let at = y * c.w
+        when kitSimd: unpremulRow(addr row[0], addr c.pm[at], c.w)
+        else:
+          for i in 0 ..< c.w: row[i] = unpremul(c.pm[at + i])
+        if not equalMem(addr row[0], addr c.bmp.px[at], c.w * 4):
+          copyMem(addr c.bmp.px[at], addr row[0], c.w * 4)
+          if y0 < 0: y0 = y
+          y1 = y
+      if y0 >= 0: changed(c.bmp, rect(0, y0, c.w, y1 - y0 + 1))
+      if y0 >= 0 and (y1 - y0 + 1) * 2 >= c.h: c.wholeFor = 7
+    else:
+      if c.pm.len > 0:
+        when kitSimd: unpremulRow(addr c.bmp.px[0], addr c.pm[0], c.pm.len)   # (0.98)
+        else:
+          for i in 0 ..< c.pm.len: c.bmp.px[i] = unpremul(c.pm[i])
+      changed(c.bmp)
     c.dirty = false
   drawBitmap(c.screen, c.bmp)
   if c.input.focused: focusDots(inset(c.screen, 1))

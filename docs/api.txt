@@ -1670,6 +1670,7 @@ module retroui/dock
   proc addGroup(d: Dock; col: int; panels: openArray[DockPanel]; share = 100; sel = 0; folded = false): DockGroup
   proc closePanel(d: Dock; key: string)
   proc coverRects(d: Dock; area = ""): seq[Rect]
+  proc coverRectsInto(d: Dock; into: var seq[Rect]; area = "")
   proc dockMenuOpen(d: Dock): bool
   proc dockPanel(key: string; title: string; icon = ""): DockPanel
   proc dockPanels(d: Dock; area = ""; body: proc (key: string); menu: proc (key: string) = nil): DockEvent
@@ -2540,8 +2541,10 @@ module retroui/gfx
   proc setTextSize(em: float)
   proc setTextStyleNow(st: TextStyle; h: int; ascent: int)
   proc setUiFont(f: UiFont)
-  proc setUiFontFile(regular: string; bold = ""; italic = ""; boldItalic = "")
-  proc setUiFontVariable(data: string; regular = 400.0; bold = 700.0; opticalSize = true)
+  proc setUiFontFile(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil; boldItalic: FontBytes = nil)
+  proc setUiFontFile(regular: sink string; bold: sink string = ""; italic: sink string = ""; boldItalic: sink string = "")
+  proc setUiFontVariable(d: FontBytes; regular = 400.0; bold = 700.0; opticalSize = true)
+  proc setUiFontVariable(data: sink string; regular = 400.0; bold = 700.0; opticalSize = true)
   proc softRoundRect(r: Rect; radius: float; blur: float; c: Color; hollow = false)
   proc squircleReach(dx: float32; dy: float32; rad: float32): float32
   proc stampOf(b: Bitmap): uint64
@@ -2605,6 +2608,7 @@ module retroui/gfx
   var gpuReadBacks
   var gpuRendererRelays
   var gpuStartTries
+  var gpuTally
   var gpuTextureBudget
   var gpuUploadBudget
   var headlessFrames
@@ -3109,7 +3113,7 @@ module retroui/htmlview
   proc webStartScript(key: string; js: string)
   proc webStop(key = "")
   proc webTrust(key: string; origins: openArray[string])
-  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = ""; inFrame = false): WebEvent
+  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = ""; inFrame = false): lent WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages
   type HtmlImageSource
@@ -7700,6 +7704,7 @@ module retroui/switches
   proc setSystemWebEngine(on = true)
   proc setThemeAtStart(theme: string)
   proc setTouchUi(on = true)
+  proc setVulkanAllDrivers(on = true)
   proc setVulkanCompute(on: bool)
   proc setVulkanDirect(on: bool)
   proc setVulkanMailbox(on = true)
@@ -8235,18 +8240,22 @@ module retroui/ttf
   proc advance(f: Face; g: int): int
   proc axes(f: Face): seq[Axis]
   proc bounds(f: Face; g: int): tuple[x0, y0, x1, y1: int]
+  proc bytes(b: FontBytes): lent string
   proc charMap(f: Face; most = 200000): seq[tuple[cp, gid: int]]
   proc codeGlyph(f: Face; code: int): int
   proc colorLayers(f: Face; gid: int; palette = 0): seq[tuple[gid: int, color: uint32]]
   proc colorPicture(f: Face; gid: int; ppem: float): tuple[png: string, strike: int, x, y, w, h: float32]
   proc contours(f: Face; g: int; steps = 6): seq[seq[(float32, float32)]]
+  proc copyBytes(b: FontBytes): string
   proc darkening(f: Face; size: float32): float32
   proc faceInfo(f: File): seq[FaceInfo]
   proc faceInfo(path: string): seq[FaceInfo]
   proc faceInfoData(data: string): seq[FaceInfo]
+  proc fontBytes(data: sink string): FontBytes
   proc fontBytes(f: Face): tuple[p: ptr UncheckedArray[uint8], len: int]
   proc fontCount(data: string): int
   proc fontData(f: Face): string
+  proc fontFileBytes(path: string): FontBytes
   proc fontMapped(f: Face): bool
   proc fontName(f: Face; nameId: int): string
   proc fontProblemOf(data: string): string
@@ -8262,10 +8271,12 @@ module retroui/ttf
   proc kerningTable(f: Face; glyphs: openArray[int]): seq[int]
   proc leftBearing(f: Face; g: int): int
   proc openFace(path: string; index = 0): Face
-  proc parseFace(data: string; index = 0; loose = false): Face
+  proc parseFace(b: FontBytes; index = 0; loose = false): Face
+  proc parseFace(data: sink string; index = 0; loose = false): Face
   proc render(f: Face; g: int; size: float32; dx = 0.0'f32; shear = 0.0'f32; embolden = 0.0'f32; hint = true; fitStems = false; bold = false; grid = 0; darken = 0.0'f32; xScale = 1.0'f32): Mask
   proc renderInto(f: Face; g: int; size: float32; into: var Mask; dx = 0.0'f32; shear = 0.0'f32; embolden = 0.0'f32; hint = true; fitStems = false; bold = false; grid = 0; darken = 0.0'f32; xScale = 1.0'f32)
-  proc sfntOf(data: string; index: int): string
+  proc sfntOf(data: sink string; index: int): string
+  proc size(b: FontBytes): int
   proc stemWidth(f: Face): int
   proc tableRange(f: Face; tag: string): tuple[at, len: int]
   proc varCoords(f: Face): lent seq[int]
@@ -8275,6 +8286,7 @@ module retroui/ttf
   type Axis fields: tag name minV defV maxV
   type Face fields: shaper unitsPerEm ascent descent lineGap numGlyphs fixedAdvance family style weight italic underlinePos underlineThick
   type FaceInfo
+  type FontBytes
   type FontError
   type Mask fields: w h left top a lcd
   var fontCacheDir
@@ -8329,8 +8341,10 @@ module retroui/typeset
   proc plainLetters(s: string): string
   proc regularOf(id: FaceId): FaceId
   proc setRtlInterface(on: bool)
-  proc setUserFont(regular: string; bold = ""; italic = ""; boldItalic = "")
-  proc setUserFontVariable(data: string; regular: seq[(string, float)]; bold: seq[(string, float)]; italic: seq[(string, float)]; boldItalic: seq[(string, float)])
+  proc setUserFont(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil; boldItalic: FontBytes = nil)
+  proc setUserFont(regular: sink string; bold: sink string = ""; italic: sink string = ""; boldItalic: sink string = "")
+  proc setUserFontVariable(d: FontBytes; regular: seq[(string, float)]; bold: seq[(string, float)]; italic: seq[(string, float)]; boldItalic: seq[(string, float)])
+  proc setUserFontVariable(data: sink string; regular: seq[(string, float)]; bold: seq[(string, float)]; italic: seq[(string, float)]; boldItalic: seq[(string, float)])
   proc shape(s: string; base = fSans; rtl = -1): Run
   proc shapeCached(s: string; base = fSans; rtl = -1): ptr Run
   proc shapesMade(): int

@@ -129,8 +129,8 @@ proc hyperlinkCommand(name: string): bool =
       else: status = tr("Text Variables: click in a text with the Type tool first")
     else: result = false
 
-proc hyperlinkDialog() =
-  if not hlDlg.open: return
+proc hyperlinkDialogNow() =
+  ## `hyperlinkDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let d = cur()
   if d == nil:
     hlDlg.open = false
@@ -216,6 +216,10 @@ proc hyperlinkDialog() =
         editText(proc (t: var TextData) = t.restyle(at, at + n, proc (st: var CharStyle) = st.link = v))
   elif cancel:
     hlDlg.open = false
+
+proc hyperlinkDialog() =
+  if not hlDlg.open: return
+  hyperlinkDialogNow()
 
 proc bookmarksBody() =
   ## Window > Bookmarks: the document's bookmarks, as the PDF's outline will have them

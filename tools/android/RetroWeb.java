@@ -101,6 +101,18 @@ public final class RetroWeb {
     ViewTreeObserver.OnDrawListener onDraw;
     int[] pixels;                      // (the copy's pixels as the app takes them, kept)
     byte[] sent;
+    // (0.99.21, Android 10 and later, the app drawing with Vulkan) the page drawn into
+    // HardwareBuffers the GPU reads in place -- no copy through the processor: its root's drawing
+    // made into an ImageReader's Surface instead of the window's (the page lies under the app's
+    // picture: nothing of it was seen there), the newest buffer taken by the app ("web.hbTake",
+    // "web.buffer")
+    boolean hb;
+    android.media.ImageReader reader;
+    android.view.Surface surface;
+    int rw, rh, hbVer;
+    final ArrayList<android.media.Image> held = new ArrayList<android.media.Image>();
+    final ArrayList<Object> heldBufs = new ArrayList<Object>();
+    Object now;                        // (the newest HardwareBuffer the app was told of)
     volatile boolean gone;             // (0.99.19) its engine gone: made afresh when shown again
   }
 
@@ -110,9 +122,107 @@ public final class RetroWeb {
     return Build.VERSION.SDK_INT >= 26 && RetroUnder.canPlace(a);
   }
 
+  /** (0.99.21) The page's buffers made for its size: an ImageReader of HardwareBuffers the GPU
+   *  samples and draws into, made again for another size. On the UI thread. */
+  static void hbReader(Web wb, int w, int h) {
+    if (Build.VERSION.SDK_INT < 29 || w <= 0 || h <= 0) return;
+    synchronized (wb) {
+      if (wb.reader != null && wb.rw == w && wb.rh == h) return;
+      hbLetGo(wb);
+      wb.reader = android.media.ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 4,
+          android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE |
+          android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
+      wb.surface = wb.reader.getSurface();
+      wb.rw = w;
+      wb.rh = h;
+    }
+  }
+
+  static void hbLetGo(Web wb) {
+    synchronized (wb) {
+      for (android.media.Image i : wb.held) i.close();
+      for (Object b : wb.heldBufs) ((android.hardware.HardwareBuffer) b).close();
+      wb.held.clear();
+      wb.heldBufs.clear();
+      wb.now = null;
+      if (wb.reader != null) wb.reader.close();
+      wb.reader = null;
+      wb.surface = null;
+      wb.rw = 0;
+      wb.rh = 0;
+    }
+  }
+
+  /** (the buffers' Surface the root draws into now, made for its size; null: the window's) */
+  static android.view.Surface hbSurface(View root, Web wb) {
+    if (!wb.hb || !wb.framed || Build.VERSION.SDK_INT < 29) return null;
+    int w = root.getWidth(), h = root.getHeight();
+    if (w <= 0 || h <= 0) return null;
+    hbReader(wb, w, h);
+    synchronized (wb) {
+      return wb.surface != null && wb.surface.isValid() ? wb.surface : null;
+    }
+  }
+
+  /** (a drawing of the page went into the buffers: its number, the app woken) */
+  static void hbDrew(Web wb) {
+    synchronized (wb) { wb.hbVer++; }
+    long now = SystemClock.uptimeMillis();
+    if (now - wb.postedAt > 500) {
+      wb.postedAt = now;
+      RetroActivity.posted();
+    }
+  }
+
+  /** (0.99.21) "web.hbTake": key -- the newest buffer of the page taken: "1", its width, height
+   *  and number; "0" when none came. From the native thread. */
+  static String hbTake(String key) {
+    Web wb;
+    synchronized (webs) { wb = webs.get(key); }
+    if (wb == null) return "0";
+    synchronized (wb) {
+      android.media.Image img = null;
+      try { if (wb.reader != null) img = wb.reader.acquireLatestImage(); } catch (Throwable e) { }
+      if (img == null) return wb.now == null ? "0" : "1\t" + wb.rw + "\t" + wb.rh + "\t" + wb.hbVer + "\tsame";
+      if (Build.VERSION.SDK_INT >= 33) {
+        // (the page's drawing done before the GPU reads it)
+        try {
+          android.hardware.SyncFence f = img.getFence();
+          if (f.isValid()) f.awaitForever();
+          f.close();
+        } catch (Throwable e) { }
+      }
+      android.hardware.HardwareBuffer b = img.getHardwareBuffer();
+      if (b == null) { img.close(); return "0"; }
+      wb.held.add(img);
+      wb.heldBufs.add(b);
+      wb.now = b;
+      // (three kept: a frame in flight may read the two before the newest)
+      while (wb.held.size() > 3) {
+        wb.held.remove(0).close();
+        ((android.hardware.HardwareBuffer) wb.heldBufs.remove(0)).close();
+      }
+      return "1\t" + b.getWidth() + "\t" + b.getHeight() + "\t" + wb.hbVer;
+    }
+  }
+
+  /** (0.99.21, RetroActivity.uirelaysObject, "web.buffer"): the page's newest buffer taken. */
+  static Object hbBuffer(String key) {
+    Web wb;
+    synchronized (webs) { wb = webs.get(key); }
+    if (wb == null) return null;
+    synchronized (wb) { return wb.now; }
+  }
+
   /** (0.99.19) The page's copies on or off. On the UI thread. */
   static void frameOn(final Activity act, final Web wb, boolean on) {
     wb.framed = on;
+    if (!on || !wb.hb) hbLetGo(wb);
+    if (wb.hb && on) {
+      // (0.99.21: its drawing goes into the buffers; no copies of the window)
+      wb.root.invalidate();
+      return;
+    }
     if (on && wb.onDraw == null) {
       wb.onDraw = new ViewTreeObserver.OnDrawListener() {
         public void onDraw() { frameSoon(act, wb); }
@@ -372,6 +482,36 @@ public final class RetroWeb {
   static final class Root extends FrameLayout {
     final Web web;
     Root(Activity a, Web w) { super(a); web = w; }
+
+    /** (0.99.21) Drawn into the HardwareBuffers' Surface while the page is framed so -- not into
+     *  the window's, under the app's picture where it was not seen --, then the app woken. */
+    @Override
+    public void draw(Canvas c) {
+      android.view.Surface sf = hbSurface(this, web);
+      if (sf == null) {
+        super.draw(c);
+        return;
+      }
+      try {
+        Canvas hc = sf.lockHardwareCanvas();
+        try {
+          hc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
+          super.draw(hc);
+        } finally {
+          sf.unlockCanvasAndPost(hc);
+        }
+        hbDrew(web);
+      } catch (Throwable t) {
+        super.draw(c);
+      }
+    }
+
+    @Override
+    public void onDescendantInvalidated(View child, View target) {
+      super.onDescendantInvalidated(child, target);
+      // (the page drew again: this root's own drawing asked for, which takes it into the buffers)
+      if (web.hb && web.framed) invalidate();
+    }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
@@ -761,14 +901,18 @@ public final class RetroWeb {
       return "1";
     }
     if (what.equals("frames")) return canFrame(act) ? "1" : "0";
+    if (what.equals("hbTake")) return hbTake(key);              // (0.99.21)
     if (what.equals("frame")) {
       // (0.99.19) key, 1 or 0: the page's copies for the app's frame on or off
       final Web w;
       synchronized (webs) { w = webs.get(key); }
       if (w == null) return "0";
       final boolean on = a.length > 1 && a[1].equals("1");
-      act.runOnUiThread(new Runnable() { public void run() { frameOn(act, w, on); } });
-      return "1";
+      // (0.99.21: "hb" -- the app draws with Vulkan, which reads HardwareBuffers: the page drawn
+      // into them, Android 10 and later; "2" says so)
+      final boolean hb = on && a.length > 2 && a[2].equals("hb") && Build.VERSION.SDK_INT >= 29;
+      act.runOnUiThread(new Runnable() { public void run() { w.hb = hb; frameOn(act, w, on); } });
+      return hb ? "2" : "1";
     }
     if (what.equals("under")) {
       // key, 1 or 0: its page under the app's picture from its next show (0.99)

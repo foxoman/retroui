@@ -502,15 +502,7 @@ proc menus() =
     menu "&Help":
       if menuItem("&About Retro Task Manager..."): aboutOpen = true
 
-proc dialogs() =
-  case msgBox(askEnd, AppTitle, "End " & selected().name & "?\n\nWhat it has not saved is lost.",
-              ["&End task", "Cancel"], miWarning)
-  of 1: endSelected(false)
-  else: discard
-  case msgBox(askTree, AppTitle, "End " & selected().name & " and every program it started?",
-              ["&End process tree", "Cancel"], miWarning)
-  of 1: endSelected(true)
-  else: discard
+proc propsDialog() =
   dialog propsOpen, propsOf.name & " Properties", 460:
     detail "Process id", $propsOf.pid
     detail "Started by", $propsOf.ppid
@@ -528,6 +520,20 @@ proc dialogs() =
     row:
       spring()
       if button("OK", isDefault = true, w = dp(80)): propsOpen = false
+
+proc dialogs() =
+  # (0.99.21: their texts made only while they are open -- each frame before, closed too)
+  if askEnd:
+    case msgBox(askEnd, AppTitle, "End " & selected().name & "?\n\nWhat it has not saved is lost.",
+                ["&End task", "Cancel"], miWarning)
+    of 1: endSelected(false)
+    else: discard
+  if askTree:
+    case msgBox(askTree, AppTitle, "End " & selected().name & " and every program it started?",
+                ["&End process tree", "Cancel"], miWarning)
+    of 1: endSelected(true)
+    else: discard
+  if propsOpen: propsDialog()
   aboutBox(aboutOpen, AppTitle, AppVersion,
            ["What the computer is doing: the programs, the processor, the memory, the disks, " &
             "the network, what starts with the system, and the last week.",

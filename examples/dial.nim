@@ -400,6 +400,10 @@ proc timerPane(p: Rect; wide: bool): int =
                 if s.running: nfPause else: nfPlay, blIconOnly): startPause()
   by + dp(64)
 
+var
+  meterLine = ""                              # (the speed meter's text, and the numbers in it)
+  meterAt = (tenths: -1, used: -1, hz: -1)
+
 proc alarmCard(i: int; c: Rect) =
   ## An alarm on its card: its ON tag turns it on and off, the rest opens it.
   let (face, ink, th) = (ui.theme.field, ui.theme.text, ui.theme)
@@ -412,7 +416,7 @@ proc alarmCard(i: int; c: Rect) =
     arm(a)
     dirty = true
     haptic(hSelection)
-  if control(idOf("edit"), c, arButton, "Edit " & a.name).clicked:
+  if control(idOf("edit"), c, arButton, keptText(hash(a.name), "Edit " & a.name)).clicked:
     (editing, draft, sheetOpen) = (i, a, true)
   let p = sprung(if a.on: 1.0 else: 0.0, springSnappy)
   card(c)
@@ -828,8 +832,23 @@ app "Dial", 390, 800, theme = GlassLight, gpu = gmGpu:
   # ---- how fast the frames are: a frame's time (the app's code and its drawing), and a verdict
   let (work, hz, fv) = (frameWork(), screenRefreshHz(), frameVerdict())
   let used = if hz > 0: int(work * float(hz) / 10) else: 0             # of a screen's turn, in percent
-  let line = formatFloat(work, ffDecimal, 1) & " ms a frame" &
-             (if hz > 0: " (" & $used & "% of " & $hz & " Hz).  " else: ".  ")
+  # (written again in place when its numbers change: no new text each frame)
+  let tenths = int(work * 10 + 0.5)
+  if tenths != meterAt.tenths or used != meterAt.used or hz != meterAt.hz:
+    meterAt = (tenths, used, hz)
+    meterLine.setLen(0)
+    meterLine.addInt(tenths div 10)
+    meterLine.add '.'
+    meterLine.addInt(tenths mod 10)
+    meterLine.add " ms a frame"
+    if hz > 0:
+      meterLine.add " ("
+      meterLine.addInt(used)
+      meterLine.add "% of "
+      meterLine.addInt(hz)
+      meterLine.add " Hz).  "
+    else: meterLine.add ".  "
+  template line: untyped = meterLine
   let (verdict, tone) = case fv
                         of fvSmooth: ("Good: smooth", goodInk())
                         of fvDropping: ("Not good: dropping frames", warnColor())

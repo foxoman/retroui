@@ -255,8 +255,8 @@ proc itemOn(it: ToolItem): bool =
 
 proc groupOf(t: Tool): int =
   ## (the group showing the tool in use; -1 none)
-  for g, grp in toolGroups:
-    for it in grp.items:
+  for g in 0 ..< toolGroups.len:          # (`for g, grp in` copied each group: 0.99.21)
+    for it in toolGroups[g].items:
       if itemOn(it): return g
   -1
 
@@ -550,6 +550,24 @@ proc toolboxBody() =
     toolboxBodyH = used
     ui.redraw = true
 
+proc modeStrip(cols, cw, ch: int; glyphs, tips: openArray[string]; on: openArray[bool]): int =
+  ## (buttons side by side across the toolbox -- the mask modes, the screen modes. 0.99.21: a proc
+  ## of its own, ids made of their tips without a new text, which is on given as a list: the nested
+  ## proc and its two closures made `toolboxContent`'s environment each frame)
+  result = -1
+  let n = glyphs.len
+  let w = cols * cw + 1
+  let r = place(w, ch + 1)
+  for k in 0 ..< n:
+    let x0 = r.x + k * w div n
+    let x1 = r.x + (k + 1) * w div n
+    let br = rect(x0, r.y, x1 - x0 + (if k < n - 1: 1 else: 0), ch + 1)
+    let hit = interact(idOfLabel("strip:", tips[k]), br, focusable = false)
+    toolFace(br, glyphs[k], hit.down, on[k], false)
+    tooltip(tips[k])
+    if hit.clicked: result = k
+    if hit.down and ui.pressed and ui.clicks >= 2: result = 10 + k    # (a double-click)
+
 proc toolboxContent() =
   let (cw, ch) = toolCell()
   let cols = toolColumns()
@@ -657,27 +675,14 @@ proc toolboxContent() =
   let qm = cur() != nil and cur().quickMask
   if cols >= 2:
     # the two mask modes, the three screen modes: buttons side by side
-    proc strip(n: int; glyphs: openArray[string]; tips: openArray[string]; on: proc (k: int): bool): int =
-      result = -1
-      let w = cols * cw + 1
-      let r = place(w, ch + 1)
-      for k in 0 ..< n:
-        let x0 = r.x + k * w div n
-        let x1 = r.x + (k + 1) * w div n
-        let br = rect(x0, r.y, x1 - x0 + (if k < n - 1: 1 else: 0), ch + 1)
-        let hit = interact(idOf("strip:" & tips[k]), br, focusable = false)
-        toolFace(br, glyphs[k], hit.down, on(k), false)
-        tooltip(tips[k])
-        if hit.clicked: result = k
-        if hit.down and ui.pressed and ui.clicks >= 2: result = 10 + k    # (a double-click)
-    let m = strip(2, [pxStandardMode, pxQuickMask], ["Standard mode (Q)", "Quick Mask mode (Q)"],
-                  proc (k: int): bool = (k == 1) == qm)
+    let m = modeStrip(cols, cw, ch, [pxStandardMode, pxQuickMask], ["Standard mode (Q)", "Quick Mask mode (Q)"],
+                      [not qm, qm])
     if m >= 10: startQuickMaskOptions()
     elif m >= 0 and cur() != nil:
       if m == 1: cur().enterQuickMask() else: cur().leaveQuickMask()
-    let sm = strip(3, [pxScreenWindow, pxScreenFullMenu, pxScreenFull],
-                   ["Standard screen mode (F)", "Full screen with menu bar (F)", "Full screen (F)"],
-                   proc (k: int): bool = k == screenMode)
+    let sm = modeStrip(cols, cw, ch, [pxScreenWindow, pxScreenFullMenu, pxScreenFull],
+                       ["Standard screen mode (F)", "Full screen with menu bar (F)", "Full screen (F)"],
+                       [screenMode == 0, screenMode == 1, screenMode == 2])
     if sm >= 0:
       screenMode = sm mod 10
       if active != nil: active.win.maximized = screenMode > 0

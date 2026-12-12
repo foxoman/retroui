@@ -292,6 +292,7 @@ type
   VkFns = object
     getInstanceProc: proc (inst: VkHandle; name: cstring): pointer {.vkcall.}
     createInstance: proc (info: ptr VkInstanceCreateInfo; alloc: pointer; inst: ptr VkHandle): VkResult {.vkcall.}
+    destroyInstance: proc (inst: VkHandle; alloc: pointer) {.vkcall.}
     enumerateInstanceExtensionProperties: proc (layer: cstring; count: ptr uint32;
                                                 props: ptr VkExtensionProperties): VkResult {.vkcall.}
     enumeratePhysicalDevices: proc (inst: VkHandle; count: ptr uint32; devs: ptr VkHandle): VkResult {.vkcall.}
@@ -381,10 +382,47 @@ proc fail(why: string): bool =
 const SurfaceExts = ["VK_KHR_surface", "VK_KHR_xlib_surface", "VK_KHR_win32_surface",
                      "VK_KHR_wayland_surface", "VK_KHR_android_surface"]
 
+when defined(linux) and not defined(android):
+  proc driverGlobs(): string =
+    ## (0.99.21) The Vulkan drivers of this computer's graphics cards, as the loader's patterns of
+    ## their files' names (VK_LOADER_DRIVERS_SELECT): the loader loads only those -- it loaded every
+    ## driver installed (Intel's, AMD's, NVIDIA's, the software one with LLVM: some 6 MB and the time
+    ## to load them, and more with LLVM's) to ask each. "": every driver -- a card of another maker,
+    ## none (a server, Xvfb: the software one is the one), or patterns set already
+    ## (VK_LOADER_DRIVERS_SELECT, VK_ICD_FILENAMES, VK_DRIVER_FILES; RETRO_VULKAN_ALL=1).
+    if existsEnv("VK_LOADER_DRIVERS_SELECT") or existsEnv("VK_ICD_FILENAMES") or
+       existsEnv("VK_DRIVER_FILES") or getEnv("RETRO_VULKAN_ALL") == "1": return ""
+    var globs: seq[string]
+    try:
+      for kind, p in walkDir("/sys/class/drm"):
+        let name = p.extractFilename
+        if not name.startsWith("card") or '-' in name: continue
+        let v = (try: readFile(p / "device" / "vendor").strip.toLowerAscii except IOError, OSError: "")
+        case v
+        of "0x8086": globs.add "*intel*"
+        of "0x1002": globs.add ["*radeon*", "*amd*"]
+        of "0x10de": globs.add ["*nvidia*", "*nouveau*"]
+        of "0x1af4": globs.add "*virtio*"
+        else: return ""                        # (another maker's card: every driver, as before)
+    except OSError: return ""
+    var kept: seq[string]
+    for g in globs:
+      if g notin kept: kept.add g
+    kept.join(",")
+
 proc open(): bool =
   ## (the library, an instance, the best device with compute, the matrices' pipeline)
   vk.tried = true
   if getEnv("RETRO_VULKAN") == "0": return fail("RETRO_VULKAN=0")
+  # (0.99.21, Linux: only the drivers of the cards there are loaded -- `driverGlobs`; none found
+  # with them: every driver, as before)
+  when defined(linux) and not defined(android):
+    let globs = driverGlobs()
+    if globs.len > 0: putEnv("VK_LOADER_DRIVERS_SELECT", globs)
+    defer:
+      if globs.len > 0: delEnv("VK_LOADER_DRIVERS_SELECT")   # (not handed to programs it starts)
+  else:
+    const globs = ""
   for n in libNames():
     vk.lib = loadLib(n)
     if vk.lib != nil: break
@@ -424,6 +462,18 @@ proc open(): bool =
     vk.f.field = cast[typeof(vk.f.field)](vk.f.getInstanceProc(vk.inst, name))
     if vk.f.field == nil: return fail(name & " missing")
   inst(enumeratePhysicalDevices, "vkEnumeratePhysicalDevices")
+  when defined(linux) and not defined(android):
+    if globs.len > 0:
+      # (the cards' own drivers gave no device: every driver, as before)
+      var n0 = 0'u32
+      if vk.f.enumeratePhysicalDevices(vk.inst, addr n0, nil) != 0 or n0 == 0:
+        let destroy = cast[typeof(vk.f.destroyInstance)](vk.f.getInstanceProc(vk.inst, "vkDestroyInstance"))
+        if destroy != nil: destroy(vk.inst, nil)
+        vk.inst = nil
+        delEnv("VK_LOADER_DRIVERS_SELECT")
+        if vk.f.createInstance(addr info, nil, addr vk.inst) != 0 or vk.inst == nil:
+          return fail("vkCreateInstance failed")
+        inst(enumeratePhysicalDevices, "vkEnumeratePhysicalDevices")
   inst(getPhysicalDeviceProperties, "vkGetPhysicalDeviceProperties")
   inst(getPhysicalDeviceQueueFamilyProperties, "vkGetPhysicalDeviceQueueFamilyProperties")
   inst(getPhysicalDeviceMemoryProperties, "vkGetPhysicalDeviceMemoryProperties")

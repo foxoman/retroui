@@ -739,8 +739,8 @@ proc bgMax(k: float): float =
     for p in bgPins: m = max(m, p[2])
   max(0.0, m * k)
 
-proc blurGalleryDialog() =
-  if not bgOpen or bgDoc == nil: return
+proc blurGalleryDialogNow() =
+  ## `blurGalleryDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let d = bgDoc
   var go = false
   dialog(bgOpen, "Blur Gallery", 660):
@@ -925,6 +925,10 @@ proc blurGalleryDialog() =
         variableBlur(src, rr, mx, bok))
       d.endStep()
     finally: endBusy()
+
+proc blurGalleryDialog() =
+  if not bgOpen or bgDoc == nil: return
+  blurGalleryDialogNow()
 
 proc smartDialogs() =
   smartFiles()

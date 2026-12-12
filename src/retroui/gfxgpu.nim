@@ -36,7 +36,13 @@ type
     map: Table[uint64, AtlasEntry]
     ahead: Tex                 ## (0.99.15) its next size, made between frames as it filled
 
-  TexTile = tuple[tex: Tex; x, y, w, h: int; linear: bool]
+  TexTile = object
+    tex: Tex
+    x, y, w, h: int            ## where it is in its picture
+    linear: bool
+    page: int = -1             ## (0.99.21) a page of small pictures it is in (`picPages`), -1 none:
+    ox, oy: int                ## ... and where in it (a pixel round it, its edges' own: its
+                               ## pictures share one texture, one batch -- a list of covers one draw)
 
   TexEntry = object
     tiles: seq[TexTile]
@@ -46,6 +52,8 @@ type
     stamp: uint64              ## ... and its last change
     used: int                  ## the frame it was last drawn in
     packed: bool               ## (0.99.1) two bytes a pixel: a bfRgb565 or bfAlpha8 picture's
+    changes: int               ## (0.99.21) its changes sent while it is in a page: past a few, a
+                               ## texture of its own
 
 const
   ModeSolid = 0'u8
@@ -107,6 +115,8 @@ var
   maskAtlas, colorAtlas: Atlas
   maskNow: Tex                 ## the mask atlas, or a mask too big for it drawn now
   texCache: Table[pointer, TexEntry]
+  picPages: seq[Atlas]         ## (0.99.21) pages of small pictures: `TexTile.page`
+  pageLive: seq[int]           ## ... the pictures in each (none: its texture given back)
   verts: seq[Vtx]
   batches: seq[Batch]
   lastVerts: seq[Vtx]          ## the last frame shown (`overlayNow`)
@@ -166,11 +176,52 @@ when defined(wasm) and not defined(useOpenGl):
   import webgpu as webGpuBackendModule
   {.pop.}
 
+var gpuTally*: tuple[frames, draws, vertices, pixels: int]
+  ## (0.99.21) What the GPU was given since the app started: the frames it showed, its draw
+  ## calls, the vertices and the pixels sent (pictures, glyphs, shapes). A smoke run's line says it
+  ## a frame (`RETRO_SMOKE`, tools/appbench.sh's table).
+
+proc newTex(w, h: int; kind: TexKind; data: pointer): Tex {.inline.} =
+  if data != nil: inc gpuTally.pixels, w * h
+  be.newTexture(w, h, kind, data)
+
+proc updateTex(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.inline.} =
+  inc gpuTally.pixels, w * h
+  be.updateTexture(t, kind, x, y, w, h, data)
+
+proc ownTile(tex: Tex; x, y, w, h: int; linear = false): TexTile {.inline.} =
+  TexTile(tex: tex, x: x, y: y, w: w, h: h, linear: linear)
+
+proc freeTile(t: TexTile) =
+  ## (a picture's texture given back; one in a page: the page when it holds no other)
+  if t.page < 0:
+    if t.tex != Tex(0): be.freeTexture(t.tex)
+    return
+  if t.page >= pageLive.len: return
+  dec pageLive[t.page]
+  if pageLive[t.page] <= 0 and picPages[t.page].tex != Tex(0):
+    be.freeTexture(picPages[t.page].tex)
+    picPages[t.page] = Atlas()
+    pageLive[t.page] = 0
+
+proc freePages() =
+  ## (every page given back: the pictures' textures all were)
+  for a in picPages:
+    if a.tex != Tex(0): be.freeTexture(a.tex)
+  picPages.setLen(0)
+  pageLive.setLen(0)
+
+proc tileUv(t: TexTile; u, v: float32): (float32, float32) {.inline.} =
+  ## (a place `u`, `v` of a tile -- 0..1 across it -- in its texture: a page's, its part)
+  if t.page < 0: return (u, v)
+  let s = float32(picPages[t.page].size)
+  ((float32(t.ox) + u * float32(t.w)) / s, (float32(t.oy) + v * float32(t.h)) / s)
+
 proc initAtlas(a: var Atlas; size, most: int; fmt: TexKind) =
   a.size = min(size, maxTex)
   a.most = max(a.size, min(most, maxTex))
   a.fmt = fmt
-  a.tex = be.newTexture(a.size, a.size, fmt, nil)
+  a.tex = newTex(a.size, a.size, fmt, nil)
   a.sky = @[(0, 0, a.size)]
   a.map.clear()
 
@@ -298,7 +349,7 @@ proc fxTexture(w, h: int; kind: TexKind): Tex =
       result = fxSpare[i].t
       fxSpare.del i
       return
-  result = be.newTexture(w, h, kind, nil)
+  result = newTex(w, h, kind, nil)
   if profOn and result != Tex(0): profCount("GPU blur textures made", 1)
 
 proc fxGiveBack(t: Tex; w, h: int; kind: TexKind) =
@@ -325,6 +376,8 @@ proc dropGpuState() =
   colorAtlas = Atlas()
   maskNow = Tex(0)
   texCache.clear()
+  picPages.setLen(0)
+  pageLive.setLen(0)
   tempTextures.setLen(0)
   frameTexs.setLen(0)
   for k in blurKept.mvalues: k.tex = 0
@@ -351,7 +404,9 @@ proc freeGpuState() =
   if gpuGen < 0: return
   for e in texCache.values:
     if not e.outside:
-      for t in e.tiles: be.freeTexture(t.tex)
+      for t in e.tiles:
+        if t.page < 0: be.freeTexture(t.tex)
+  freePages()
   for a in [addr maskAtlas, addr colorAtlas]:
     if a.tex != Tex(0): be.freeTexture(a.tex)
     if a.ahead != Tex(0): be.freeTexture(a.ahead)
@@ -374,7 +429,7 @@ proc gpuTrimAtRest(deep = true) =
   for k, e in texCache:
     if e.used < gpuFrame and not e.outside: gone.add k
   for k in gone:
-    for t in texCache[k].tiles: be.freeTexture(t.tex)
+    for t in texCache[k].tiles: freeTile(t)
     texCache.del k
   if profOn: profCount("GPU textures let go of at rest", float(gone.len))
   if not deep: return
@@ -420,8 +475,9 @@ proc trimGpuCaches() =
   for e in texCache.values:
     if not e.outside:
       for t in e.tiles:
-        if t.tex != Tex(0): be.freeTexture(t.tex)
+        if t.page < 0 and t.tex != Tex(0): be.freeTexture(t.tex)
   texCache.clear()
+  freePages()
   for k in blurKept.mvalues:
     if k.tex != 0:
       be.freeTexture(Tex(k.tex))
@@ -452,6 +508,8 @@ proc flushDraw(blend = blOver) =
     batches.setLen(0)
     return
   be.draw(verts, batches, maskNow, colorAtlas.tex, blend)
+  inc gpuTally.draws, be.drawCalls()
+  inc gpuTally.vertices, verts.len
   if profOn:
     profCount("GPU vertices", verts.len)
     profCount("GPU bytes sent", verts.len * sizeof(Vtx))
@@ -538,7 +596,7 @@ proc resetAtlas(a: var Atlas; grow = false) =
       a.ahead = Tex(0)
       if profOn: profCount("GPU atlas grown (made ahead)", 1)
     else:
-      a.tex = be.newTexture(a.size, a.size, a.fmt, nil)
+      a.tex = newTex(a.size, a.size, a.fmt, nil)
       if profOn: profCount("GPU atlas grown", 1)
     if wasMask: maskNow = a.tex
   elif profOn: profCount("GPU atlas wiped", 1)
@@ -612,7 +670,7 @@ proc atlasPut(a: var Atlas; key: uint64; w, h: int; data: pointer): AtlasEntry =
   if profOn:
     profCount("GPU atlas uploads", 1)
     profCount("GPU atlas pixels sent", w * h)
-  be.updateTexture(a.tex, a.fmt, at.x, at.y, w, h, data)
+  updateTex(a.tex, a.fmt, at.x, at.y, w, h, data)
   result = (int32(at.x), int32(at.y), int32(w), int32(h))
   a.map[key] = result
   a.skyAdd(at.i, at.x, at.y, min(w + 1, a.size), min(h + 1, a.size))
@@ -666,7 +724,7 @@ proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
     # (bigger than the atlas: a texture of its own, for this frame -- what
     # was drawn from the atlas before it drawn first, while it is bound)
     flushDraw()
-    let t = be.newTexture(m.w, m.h, tkMask, data)
+    let t = newTex(m.w, m.h, tkMask, data)
     if t == Tex(0): return
     tempTextures.add t
     maskNow = t
@@ -1014,18 +1072,112 @@ proc uploadRows(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0, y1: int
     for y in ra ..< rb:
       copyMem(addr scratchPx[(y - ra) * t.w], addr px[y * pw + t.x], t.w * 4)
     p = addr scratchPx[0]
-  be.updateTexture(t.tex, tkColor, 0, ra - t.y, t.w, rb - ra, p)
+  updateTex(t.tex, tkColor, 0, ra - t.y, t.w, rb - ra, p)
 
-proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirty: Rect; whole: bool) =
+const
+  PageSide = 512         ## (0.99.21) a page of small pictures: its side (1 MB: a thumbnail's six)
+  PagedMost = 254        ## ... the largest picture put in one, each side
+  PagesMost = 8          ## ... of each kind at most: past them a picture has a texture of its own
+  PagedChanges = 3       ## ... a picture changed more often (an animation): one of its own -- a page
+                         ## written while the GPU still draws from it may be copied whole first
+
+proc pageTile(w, h: int; kind: TexKind): TexTile =
+  ## (room for a `w` x `h` picture in a page of `kind` -- a pixel round it --; `page` -1: none,
+  ## too big or the pages full)
+  if w > PagedMost or h > PagedMost or w <= 0 or h <= 0 or kind notin {tkColor, tkRgb565}: return TexTile(page: -1)
+  let side = min(PageSide, maxTex)
+  if w + 2 > side or h + 2 > side: return TexTile(page: -1)
+  var made = 0
+  for i in 0 ..< picPages.len:
+    if picPages[i].tex == Tex(0) or picPages[i].fmt != kind: continue
+    inc made
+    let at = picPages[i].skyFit(w + 2, h + 2)
+    if at.x >= 0:
+      picPages[i].skyAdd(at.i, at.x, at.y, w + 2, h + 2)
+      inc pageLive[i]
+      return TexTile(tex: picPages[i].tex, w: w, h: h, page: i, ox: at.x + 1, oy: at.y + 1)
+  if made >= PagesMost: return TexTile(page: -1)
+  var slot = -1
+  for i in 0 ..< picPages.len:
+    if picPages[i].tex == Tex(0):
+      slot = i
+      break
+  if slot < 0:
+    picPages.add Atlas()
+    pageLive.add 0
+    slot = picPages.high
+  picPages[slot].initAtlas(side, side, kind)
+  if picPages[slot].tex == Tex(0):
+    picPages[slot] = Atlas()
+    return TexTile(page: -1)
+  let at = picPages[slot].skyFit(w + 2, h + 2)
+  picPages[slot].skyAdd(at.i, at.x, at.y, w + 2, h + 2)
+  pageLive[slot] = 1
+  return TexTile(tex: picPages[slot].tex, w: w, h: h, page: slot, ox: at.x + 1, oy: at.y + 1)
+
+proc uploadPaged(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0 = 0; y1 = high(int)) =
+  ## (a picture in a page sent -- its rows `y0 ..< y1` --, a pixel round it its edges' own: nothing
+  ## of its neighbours read when it is drawn between pixels)
+  let w = t.w
+  let h = t.h
+  let gw = w + 2
+  let ra = max(y0, 0)
+  let rb = min(y1, h)
+  if rb <= ra: return
+  let a = if ra == 0: -1 else: ra             # (the first row and the last: their edge's too)
+  let b = if rb == h: h + 1 else: rb
+  if (ra == 0 and rb == h) or pw != w:
+    # (all of it, or rows not lying one after another: copied with their edge, one upload)
+    scratchPx.setLen(gw * (b - a))
+    for y in a ..< b:
+      let src = clamp(y, 0, h - 1) * pw
+      let dst = (y - a) * gw
+      copyMem(addr scratchPx[dst + 1], addr px[src], w * 4)
+      scratchPx[dst] = px[src]
+      scratchPx[dst + w + 1] = px[src + w - 1]
+    if profOn: profCount("GPU picture pixels sent", gw * (b - a))
+    updateTex(t.tex, tkColor, t.ox - 1, t.oy + a, gw, b - a, addr scratchPx[0])
+    return
+  # (rows of it -- an animation's frame --: sent as they are kept, not copied first; the column
+  # each side of them, and the row of the edge above or under when it is the first or the last)
+  updateTex(t.tex, tkColor, t.ox, t.oy + ra, w, rb - ra, addr px[ra * pw])
+  scratchPx.setLen(b - a)
+  for side in 0 .. 1:
+    let x = if side == 0: 0 else: w - 1
+    for y in a ..< b: scratchPx[y - a] = px[clamp(y, 0, h - 1) * pw + x]
+    updateTex(t.tex, tkColor, (if side == 0: t.ox - 1 else: t.ox + w), t.oy + a, 1, b - a, addr scratchPx[0])
+  if ra == 0: updateTex(t.tex, tkColor, t.ox, t.oy - 1, w, 1, addr px[0])
+  if rb == h: updateTex(t.tex, tkColor, t.ox, t.oy + h, w, 1, addr px[(h - 1) * pw])
+  if profOn:
+    profCount("GPU picture pixels sent", w * (rb - ra) + 2 * (b - a) + w * (ord(ra == 0) + ord(rb == h)))
+
+proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirty: Rect; whole: bool;
+                pageable = false) =
   ## The textures of a picture brought up to date: made again (in tiles no
   ## bigger than the GPU takes) when `whole` or of another size, else only
-  ## the rows of `dirty` sent.
+  ## the rows of `dirty` sent. `pageable` (0.99.21): a small one goes in a page of them.
   e.used = gpuFrame
+  var whole = whole
+  if e.tiles.len == 1 and e.tiles[0].page >= 0:
+    # (one in a page, changed: sent in its place, its changed rows only -- past a few changes, a
+    # texture of its own)
+    inc e.changes
+    if e.changes > PagedChanges: whole = true
+    elif e.w == w and e.h == h:
+      if whole: uploadPaged(e.tiles[0], px, w)
+      elif dirty.w > 0 and dirty.h > 0: uploadPaged(e.tiles[0], px, w, dirty.y, dirty.y + dirty.h)
+      return
   if whole or e.w != w or e.h != h or e.tiles.len == 0:
-    for t in e.tiles: be.freeTexture(t.tex)
+    for t in e.tiles: freeTile(t)
     e.tiles.setLen(0)
     e.w = w
     e.h = h
+    if pageable and e.changes <= PagedChanges:
+      let t = pageTile(w, h, tkColor)
+      if t.page >= 0:
+        uploadPaged(t, px, w)
+        e.tiles.add t
+        return
     let ts = max(64, maxTex)
     var y = 0
     while y < h:
@@ -1033,14 +1185,15 @@ proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirt
       let th = min(ts, h - y)
       while x < w:
         let tw = min(ts, w - x)
-        let t: TexTile = (be.newTexture(tw, th, tkColor, nil), x, y, tw, th, false)
+        let t = ownTile(newTex(tw, th, tkColor, nil), x, y, tw, th)
         uploadRows(t, px, w, 0, 0, true)
         e.tiles.add t
         x += tw
       y += th
   elif dirty.w > 0 and dirty.h > 0:
     for t in e.tiles:
-      if dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
+      if t.page >= 0: uploadPaged(t, px, w, dirty.y, dirty.y + dirty.h)
+      elif dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
         uploadRows(t, px, w, dirty.y, dirty.y + dirty.h, false)
 
 var scratch16: seq[uint16]
@@ -1061,18 +1214,46 @@ proc uploadPacked(t: TexTile; b: Bitmap; y0, y1: int; full: bool) =
           let v = uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8
           (v and 0x07E0'u16) or (v shr 11) or ((v and 0x1F'u16) shl 11)
         else: 0x00FF'u16 or (uint16(b.packed[i]) shl 8)          # (luminance 255, then alpha)
-  be.updateTexture(t.tex, (if b.format == bfRgb565: tkRgb565 else: tkGrayAlpha), 0, ra - t.y, t.w, rb - ra,
+  updateTex(t.tex, (if b.format == bfRgb565: tkRgb565 else: tkGrayAlpha), 0, ra - t.y, t.w, rb - ra,
                    addr scratch16[0])
 
+proc uploadPagedPacked(t: TexTile; b: Bitmap) =
+  ## (as `uploadPaged`, a bfRgb565 picture: two bytes a pixel, its red and blue swapped)
+  let w = t.w
+  let h = t.h
+  let gw = w + 2
+  scratch16.setLen(gw * (h + 2))
+  for y in -1 .. h:
+    let sy = clamp(y, 0, h - 1)
+    for x in -1 .. w:
+      let i = sy * b.w + clamp(x, 0, w - 1)
+      let v = uint16(b.packed[2 * i]) or uint16(b.packed[2 * i + 1]) shl 8
+      scratch16[(y + 1) * gw + x + 1] = (v and 0x07E0'u16) or (v shr 11) or ((v and 0x1F'u16) shl 11)
+  if profOn: profCount("GPU picture pixels sent", gw * (h + 2))
+  updateTex(t.tex, tkRgb565, t.ox - 1, t.oy - 1, gw, h + 2, addr scratch16[0])
+
 proc syncPacked(e: var TexEntry; b: Bitmap; dirty: Rect; whole: bool) =
-  ## (as `syncPixels`, for a packed picture)
+  ## (as `syncPixels`, for a packed picture; a small bfRgb565 one in a page: 0.99.21)
   e.used = gpuFrame
   e.packed = true
+  var whole = whole
+  if e.tiles.len == 1 and e.tiles[0].page >= 0:
+    inc e.changes
+    if e.changes > PagedChanges: whole = true
+    elif e.w == b.w and e.h == b.h and b.format == bfRgb565:
+      uploadPagedPacked(e.tiles[0], b)              # (in its place: sent whole, small)
+      return
   if whole or e.w != b.w or e.h != b.h or e.tiles.len == 0:
-    for t in e.tiles: be.freeTexture(t.tex)
+    for t in e.tiles: freeTile(t)
     e.tiles.setLen(0)
     e.w = b.w
     e.h = b.h
+    if b.format == bfRgb565 and e.changes <= PagedChanges:
+      let t = pageTile(b.w, b.h, tkRgb565)
+      if t.page >= 0:
+        uploadPagedPacked(t, b)
+        e.tiles.add t
+        return
     let ts = max(64, maxTex)
     var y = 0
     while y < b.h:
@@ -1080,15 +1261,16 @@ proc syncPacked(e: var TexEntry; b: Bitmap; dirty: Rect; whole: bool) =
       let th = min(ts, b.h - y)
       while x < b.w:
         let tw = min(ts, b.w - x)
-        let t: TexTile = (be.newTexture(tw, th, (if b.format == bfRgb565: tkRgb565 else: tkGrayAlpha), nil),
-                          x, y, tw, th, false)
+        let t = ownTile(newTex(tw, th, (if b.format == bfRgb565: tkRgb565 else: tkGrayAlpha), nil),
+                        x, y, tw, th)
         uploadPacked(t, b, 0, 0, true)
         e.tiles.add t
         x += tw
       y += th
   elif dirty.w > 0 and dirty.h > 0:
     for t in e.tiles:
-      if dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
+      if t.page >= 0: uploadPagedPacked(t, b)        # (small: sent whole)
+      elif dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
         uploadPacked(t, b, dirty.y, dirty.y + dirty.h, false)
 
 proc syncBitmap(b: Bitmap): ptr TexEntry =
@@ -1111,11 +1293,12 @@ proc syncBitmap(b: Bitmap): ptr TexEntry =
     return
   let px = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
   if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
-    syncPixels(result[], px, b.w, b.h, rect(0, 0, 0, 0), true)
+    syncPixels(result[], px, b.w, b.h, rect(0, 0, 0, 0), true, pageable = true)
     result.whole = b.whole
     result.stamp = b.stamp
   elif result.stamp != b.stamp:
-    syncPixels(result[], px, b.w, b.h, (if b.dirty.w > 0: b.dirty else: rect(0, 0, b.w, b.h)), false)
+    syncPixels(result[], px, b.w, b.h, (if b.dirty.w > 0: b.dirty else: rect(0, 0, b.w, b.h)), false,
+               pageable = true)
     result.stamp = b.stamp
   result.used = gpuFrame
 
@@ -1184,8 +1367,10 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
   let r16 = clamp(int(roundClip.rad * 16 + 0.5), 0, 65535)
   let rc = roundClip.dr
   for t in e.tiles:
+    let (u0, v0) = t.tileUv(0, 0)
+    let (u1, v1) = t.tileUv(1, 1)
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
-         dy + float32(t.y + t.h) * ky, 0, 0, 1, 1,
+         dy + float32(t.y + t.h) * ky, u0, v0, u1, v1,
          (if b.format == bfAlpha8: (b.ink and 0xFFFFFF'u32) xor 0xFFFFFF'u32 else: 0'u32),   # (its ink)
          255, (if rounded: ModeBitmapRound else: ModeBitmap), cl, tex = t.tex, linear = linear,
          p1 = uint8(ord(roundClip.sq)), p2 = uint8(r16 shr 8), p3 = uint8(r16 and 255),
@@ -1267,10 +1452,8 @@ proc gpuTurned(c: Cmd; clip: Rect) =
     let x1 = min(tl.x + tl.w, t.sx + t.sw)
     let y1 = min(tl.y + tl.h, t.sy + t.sh)
     if x0 >= x1 or y0 >= y1: continue
-    let u0 = float32(x0 - tl.x) / float32(tl.w)
-    let v0 = float32(y0 - tl.y) / float32(tl.h)
-    let u1 = float32(x1 - tl.x) / float32(tl.w)
-    let v1 = float32(y1 - tl.y) / float32(tl.h)
+    let (u0, v0) = tl.tileUv(float32(x0 - tl.x) / float32(tl.w), float32(y0 - tl.y) / float32(tl.h))
+    let (u1, v1) = tl.tileUv(float32(x1 - tl.x) / float32(tl.w), float32(y1 - tl.y) / float32(tl.h))
     let p0 = at(float32(x0), float32(y0))
     let p1 = at(float32(x1), float32(y0))
     let p2 = at(float32(x1), float32(y1))
@@ -1303,8 +1486,10 @@ proc gpuTex(c: Cmd; clip: Rect) =
   let ky = dh / float32(p.h)
   let al = uint8(clamp(c.mag, 0, 255))
   for t in p.tiles:
+    let (u0, v0) = t.tileUv(0, 0)
+    let (u1, v1) = t.tileUv(1, 1)
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
-         dy + float32(t.y + t.h) * ky, 0, 0, 1, 1, 0, al, ModeBitmap, cl, tex = t.tex, linear = linear)
+         dy + float32(t.y + t.h) * ky, u0, v0, u1, v1, 0, al, ModeBitmap, cl, tex = t.tex, linear = linear)
 
 proc gpuChecker(c: Cmd; clip: Rect) =
   let cl = intersect(clip, devClip(c.clip))
@@ -1351,7 +1536,7 @@ proc readBack(r: Rect; into: var seq[uint32]) =
 
 proc frameTexture(w, h: int; px: var seq[uint32]): Tex =
   ## (a texture of `px`, 0xAARRGGBB, for this frame and the next)
-  result = be.newTexture(w, h, tkColor, addr px[0])
+  result = newTex(w, h, tkColor, addr px[0])
   if result != Tex(0): frameTexs.add result
 
 proc glassReady(): bool
@@ -1400,7 +1585,7 @@ proc gpuBarrier(c: Cmd) =
     if k.tex == 0:
       texPx.setLen(k.px.len)
       for i in 0 ..< k.px.len: texPx[i] = k.px[i] or 0xFF000000'u32
-      k.tex = uint32(be.newTexture(k.sw, k.sh, tkColor, addr texPx[0]))
+      k.tex = uint32(newTex(k.sw, k.sh, tkColor, addr texPx[0]))
     let ta = c.color shr 24
     let tint = c.color and 0xFFFFFF'u32
     # (the small blur, the GPU's filter between its pixels, the tint over it; the corners each a
@@ -1452,7 +1637,7 @@ proc gpuBarrier(c: Cmd) =
       # (0.99.3: what is under its corners copied by the GPU -- nothing read back)
       for i, r in m.parts:
         if r.w <= 0 or r.h <= 0: continue
-        let t = be.newTexture(r.w, r.h, tkColor, nil)
+        let t = newTex(r.w, r.h, tkColor, nil)
         if t == Tex(0): continue
         discard be.copyOut(r, t)
         m.texs[i] = t
@@ -1514,7 +1699,7 @@ proc gpuMaterial(c: Cmd) =
     var g = newSeq[uint8](128 * 128)
     for y in 0 ..< 128:
       for x in 0 ..< 128: g[y * 128 + x] = uint8(grainAt(x, y))
-    grainTex = be.newTexture(128, 128, tkMask, addr g[0])
+    grainTex = newTex(128, 128, tkMask, addr g[0])
   let w = float32(dr.w)
   let h = float32(dr.h)
   var ps = @[float32(dr.x), float32(dr.y), w, h,
@@ -1620,7 +1805,7 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
         total -= bytes
     for k in gone:
       if not texCache[k].outside:
-        for t in texCache[k].tiles: be.freeTexture(t.tex)
+        for t in texCache[k].tiles: freeTile(t)
       texCache.del k
   let swapAt = getMonoTime()
   result = be.present(changed)
@@ -1649,7 +1834,7 @@ proc keepFrame(): bool =
   if keptTex != Tex(0): be.freeTexture(keptTex)
   keptTex = Tex(0)
   if fbW > maxTex or fbH > maxTex: return false
-  keptTex = be.newTexture(fbW, fbH, tkTarget, nil)
+  keptTex = newTex(fbW, fbH, tkTarget, nil)
   if keptTex == Tex(0):
     gpuDebug("no texture to draw the kept frame into: every frame is drawn whole")
     keepOk = false
@@ -1843,6 +2028,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     if age == 1: movedInto = 1
     elif canKeep and keptValid and keptTex != Tex(0) and keptW == fbW and keptH == fbH: movedInto = 2
   if scrolled and movedInto == 0:
+    if gpuDebugOn:
+      gpuDebug("scroll not moved: force " & $force & ", stale " & $screenStale & ", part " & $part &
+               ", copies " & $gpuCaps.copies & ", age " & $age & ", keep " & $canKeep & ", kept " & $keptValid)
     # (0.99.20: why the GPU draws it again -- literals, nothing made)
     scrollMoveWhy = if full: "the GPU drew the frame whole"
                     elif screenStale: "the GPU's screen stale"
@@ -1982,6 +2170,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   rememberParts(partsNow)
   screenStale = false
   shown = true
+  inc gpuTally.frames
   true
 
 proc gpuOverlay(r: Rect) =
@@ -2067,7 +2256,7 @@ proc gpuWarmStep*(): bool =
       if atlasAheadWanted(a[]):
         # (0.99.15: an atlas past 60 % full: its next size made now, nothing moving -- not in the
         # frame that fills it)
-        a.ahead = be.newTexture(min(a.size * 2, a.most), min(a.size * 2, a.most), a.fmt, nil)
+        a.ahead = newTex(min(a.size * 2, a.most), min(a.size * 2, a.most), a.fmt, nil)
         if a.ahead == Tex(0): a.most = a.size    # (no room for it: it grows no more)
         profEnd("GPU: warm", t)
         return true
@@ -2458,7 +2647,7 @@ proc gpuMoveRows(ad: Rect; d: int): bool {.nimcall.} =
     if moveTex != Tex(0): be.freeTexture(moveTex)
     moveW = min(maxTex, max(moveW, (ad.w + 63) and not 63))
     moveH = min(maxTex, max(moveH, (h + 63) and not 63))
-    moveTex = be.newTexture(moveW, moveH, tkColor, nil)
+    moveTex = newTex(moveW, moveH, tkColor, nil)
     if profOn: profCount("GPU move texture made", 1)
     if moveTex == Tex(0):
       moveW = 0
@@ -2536,7 +2725,7 @@ proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
     # (a see-through frame's alpha kept: blurred with its colors)
     let al = if transparentFrame: 0'u32 else: 0xFF000000'u32
     for i in 0 ..< k.px.len: texPx[i] = k.px[i] or al
-    k.tex = uint32(be.newTexture(k.sw, k.sh, tkColor, addr texPx[0]))
+    k.tex = uint32(newTex(k.sw, k.sh, tkColor, addr texPx[0]))
     if k.tex == 0: return
   # (its numbers in its shader's order: uSrc, uTint, uRect, uSmall, uRad, uKit, uPass)
   var ps = @[float32(k.src.x), float32(k.src.y), float32(k.f), float32(fbH),
@@ -2882,11 +3071,11 @@ proc gpuInkImage*(key: uint64; w, h: int; tip: openArray[uint8]; tw, th: int; qu
     var clear = clear
     if e.w != w or e.h != h or e.tiles.len != 1:
       clear = true
-      for t in e.tiles: be.freeTexture(t.tex)
+      for t in e.tiles: freeTile(t)
       e.tiles.setLen(0)
-      let t = be.newTexture(w, h, tkColor, nil)
+      let t = newTex(w, h, tkColor, nil)
       if t == Tex(0): return false
-      e.tiles.add (t, 0, 0, w, h, false)
+      e.tiles.add ownTile(t, 0, 0, w, h)
       e.w = w
       e.h = h
     var tipPx = newSeq[uint32](tip.len)
@@ -3054,14 +3243,14 @@ proc gpuShowTexture*(key: uint64; tex: GLuint; w, h: int) =
   ## colors as the bitmaps' (blue, green, red, alpha). The texture stays
   ## the caller's to give back.
   {.cast(gcsafe).}:
-    texCache[cast[pointer](key)] = TexEntry(tiles: @[(Tex(tex), 0, 0, w, h, true)], w: w, h: h,
+    texCache[cast[pointer](key)] = TexEntry(tiles: @[ownTile(Tex(tex), 0, 0, w, h, true)], w: w, h: h,
                                             outside: true, used: gpuFrame)
 
 proc gpuShowBackendTexture*(key: uint64; tex: Tex; w, h: int) =
   ## (0.99.5) A texture the backend made for other code (a system's video frame: `retroui/videotexture`
   ## with Vulkan or Metal) shown as the picture `key`, as `gpuShowTexture`.
   {.cast(gcsafe).}:
-    texCache[cast[pointer](key)] = TexEntry(tiles: @[(tex, 0, 0, w, h, true)], w: w, h: h,
+    texCache[cast[pointer](key)] = TexEntry(tiles: @[ownTile(tex, 0, 0, w, h, true)], w: w, h: h,
                                             outside: true, used: gpuFrame)
 
 proc gpuEndOffscreen*(oldFb: GLint) =

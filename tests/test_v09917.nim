@@ -171,7 +171,9 @@ block:
 block:
   var names: seq[string]
   for (what, n) in drawingTextures(): names.add what
-  check names == @["atlases", "pictures (their tiles)", "blurs kept", "blurs' spares", "frame kept"],
+  # (0.99.21: the pages of small pictures among them)
+  check names == @["atlases", "pictures (their tiles)", "pages of small pictures", "blurs kept",
+                   "blurs' spares", "frame kept"],
         "drawingTextures: the drawing's textures by part"
 
 # ---- a name for a screen reader made only while one is on --------------------------------------------

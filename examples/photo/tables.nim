@@ -292,8 +292,9 @@ proc tableMoreDialogs() =
       tableEdit("Sort", proc (t: var TextData) = done = t.sortTable(col, desc))
       if not done: status = tr("Sort: cells merged across rows of the body, or fewer than two rows to sort.")
 
-proc tableDialogs() =
-  tableMoreDialogs()
+proc tableBoxes() =
+  ## (Insert Table, Table Options, Cell Options -- apart from `tableDialogs`, so their closures
+  ## cost nothing while they are closed: 0.99.21)
   if tblIns.open:
     var ok = false
     dialog(tblIns.open, "Insert Table", 560):
@@ -528,6 +529,10 @@ proc tableDialogs() =
       row:
         spring()
         if button("Close", isDefault = true, w = dp(80)): cellDlg.open = false
+
+proc tableDialogs() =
+  if tblMore.open or tblSort.open: tableMoreDialogs()
+  if tblIns.open or tblDlg or cellDlg.open: tableBoxes()
 
 proc tableStylesBody(cells: bool) =
   ## The Table Styles and Cell Styles panels: the document's styles; a click gives one to the

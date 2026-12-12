@@ -916,17 +916,22 @@ proc dockPanels*(d: Dock; area = ""; body: proc (key: string); menu: proc (key: 
   swap(d.zones, d.nextZones)
   swap(d.zoneMids, d.nextZoneMids)
 
+proc coverRectsInto*(d: Dock; into: var seq[Rect]; area = "") =
+  ## (0.99.21) `coverRects` added to `into` (its room kept: a canvas that asks every frame makes no
+  ## list each time).
+  let a = mdiAreaRect(area)
+  let total = d.width
+  if total > 0: into.add rect(a.x + a.w - total, a.y, total, a.h)
+  for g in d.floating:
+    if g.win.open: into.add rect(a.x + g.win.r.x, a.y + g.win.r.y, g.win.r.w, g.win.r.h)
+  if d.fly != nil: into.add rect(a.x + d.flyWin.r.x, a.y + d.flyWin.r.y, d.flyWin.r.w, d.flyWin.r.h)
+
 proc coverRects*(d: Dock; area = ""): seq[Rect] =
   ## Where the dock covers the area now (as last drawn): its columns, its
   ## floating palettes, a collapsed column's group shown beside its icons --
   ## for what the area draws by hand under them (a canvas) to leave their
-  ## clicks to them.
-  let a = mdiAreaRect(area)
-  let total = d.width
-  if total > 0: result.add rect(a.x + a.w - total, a.y, total, a.h)
-  for g in d.floating:
-    if g.win.open: result.add rect(a.x + g.win.r.x, a.y + g.win.r.y, g.win.r.w, g.win.r.h)
-  if d.fly != nil: result.add rect(a.x + d.flyWin.r.x, a.y + d.flyWin.r.y, d.flyWin.r.w, d.flyWin.r.h)
+  ## clicks to them. (`coverRectsInto`: into a list of the caller's.)
+  d.coverRectsInto(result, area)
 
 proc dockMenuOpen*(d: Dock): bool =
   ## A panel's menu is open.

@@ -166,6 +166,39 @@ proc srcOf(data: sink string): FontSrc =
   if result.n > 0: result.p = cast[ptr UncheckedArray[char]](addr result.own[0])
 
 proc len(s: FontSrc): int {.inline.} = s.n
+
+type FontBytes* = FontSrc
+  ## (0.99.21) A font file's bytes held once: the faces parsed from them share them
+  ## (`parseFace(FontBytes)`), nothing copied -- a face parsed from a string holds a copy of it.
+
+proc fontBytes*(data: sink string): FontBytes = srcOf(data)
+  ## `data` as a font file's bytes to be shared (taken over: a string not used after is moved).
+
+proc size*(b: FontBytes): int {.inline.} = (if b == nil: 0 else: b.n)
+  ## Its length in bytes; 0 for none (nil).
+
+let noBytes = ""
+
+proc sfntOf*(data: sink string; index: int): string
+
+proc copyBytes*(b: FontBytes): string =
+  ## A copy of its bytes (a mapped file's too, a collection whole), not kept: for a worker
+  ## thread to parse a face of its own.
+  if b == nil or b.n == 0: return ""
+  result = newString(b.n)
+  copyMem(addr result[0], b.p, b.n)
+
+proc bytes*(b: FontBytes): lent string =
+  ## Its bytes as a string, not copied ("" for none) -- a file mapped from the disk
+  ## (`fontFileBytes`) copied into one the first time it is asked for (a collection's first face
+  ## as a file of its own: what a PDF embeds).
+  if b == nil: return noBytes
+  when canMap:
+    if b.mapped and b.own.len == 0 and b.n > 0:
+      var s = newString(b.n)
+      copyMem(addr s[0], b.p, b.n)
+      b.own = sfntOf(move s, 0)
+  b.own
 proc `[]`(s: FontSrc; i: int): char {.inline.} = s.p[i]
   ## (not checked: only `u8` and `u16` read single bytes, after their own check of `i`)
 proc `[]`(s: FontSrc; r: HSlice[int, int]): string =
@@ -1010,11 +1043,8 @@ proc fontCount*(data: string): int =
   elif data.len >= 4: 1
   else: 0
 
-proc sfntOf*(data: string; index: int): string =
-  ## Face `index` of a .ttc collection as a font file of its own (its
-  ## tables copied out): what code that reads a font's tables from the
-  ## start of the file (the PDF writer) takes. A plain font file: itself.
-  if fontCount(data) <= 1 or data[0 .. 3] != "ttcf": return data
+proc ttcFaceOf(data: string; index: int): string =
+  ## (`sfntOf` of a collection)
   proc be32(i: int): int =
     (ord(data[i]) shl 24) or (ord(data[i + 1]) shl 16) or (ord(data[i + 2]) shl 8) or ord(data[i + 3])
   proc be16(i: int): int = (ord(data[i]) shl 8) or ord(data[i + 1])
@@ -1035,6 +1065,14 @@ proc sfntOf*(data: string; index: int): string =
     body.add data[off ..< off + len]
     while body.len mod 4 != 0: body.add '\0'
   result.add body
+
+proc sfntOf*(data: sink string; index: int): string =
+  ## Face `index` of a .ttc collection as a font file of its own (its
+  ## tables copied out): what code that reads a font's tables from the
+  ## start of the file (the PDF writer) takes. A plain font file: itself
+  ## (taken over, not copied).
+  if fontCount(data) <= 1 or data[0 .. 3] != "ttcf": return data
+  ttcFaceOf(data, index)
 
 type FaceInfo* = tuple[family, style: string; weight: int; italic: bool; index: int;
                        variable, symbol: bool]
@@ -1147,7 +1185,7 @@ proc faceInfo*(path: string): seq[FaceInfo] =
 
 proc faceOf(src: FontSrc; index: int; loose: bool): Face
 
-proc parseFace*(data: string; index = 0; loose = false): Face =
+proc parseFace*(data: sink string; index = 0; loose = false): Face =
   ## A face from the bytes of a .ttf file (or the `index`th of a .ttc).
   ## `loose`: a font cut down to what a document uses (a PDF's), which may
   ## have no character map -- its glyphs are reached by number.
@@ -1167,6 +1205,16 @@ proc parseFace*(data: string; index = 0; loose = false): Face =
     if s.len == 0: fail("a damaged PostScript Type 1 font")
     return parseFace(s, 0, loose)
   faceOf(srcOf(data), index, loose)
+
+proc parseFace*(b: FontBytes; index = 0; loose = false): Face =
+  ## (0.99.21) A face from shared bytes (`fontBytes`), not copied: every face parsed from them
+  ## holds the same bytes. A WOFF, a Windows bitmap font or a Type 1 font is made TrueType first
+  ## (that face holds what it was made into).
+  if b == nil or b.n < 12: fail("not a font file")
+  let head = b[0 .. 3]
+  if head == "wOFF" or head == "wOF2" or isBitmapFon(b.own) or isType1(b.own):
+    return parseFace(b.own, index, loose)
+  faceOf(b, index, loose)
 
 proc faceOf(src: FontSrc; index: int; loose: bool): Face =
   ## (`parseFace` from bytes that are a TrueType face or a collection of them: its own, or a
@@ -1400,6 +1448,29 @@ proc openFace*(path: string; index = 0): Face =
       try: mf.close()
       except OSError: discard
   parseFace(readFile(path), index)
+
+proc fontFileBytes*(path: string): FontBytes =
+  ## (0.99.21) The bytes of the font file at `path`, to be shared by its faces
+  ## (`parseFace(FontBytes)`): a TrueType or OpenType file, or a collection of them, mapped from
+  ## the disk -- the system's pages, read as the glyphs need them and shared with the other
+  ## programs that use it, not copied into this program's memory --; another kind read. Raises
+  ## `IOError` when it cannot be read.
+  when canMap:
+    var mf: MemFile
+    var opened = false
+    try:
+      mf = memfiles.open(path)
+      opened = true
+    except OSError, IOError: discard
+    if opened:
+      if mf.size >= 12:
+        let p = cast[ptr UncheckedArray[char]](mf.mem)
+        let tag = $p[0] & $p[1] & $p[2] & $p[3]
+        if tag in ["\x00\x01\x00\x00", "true", "ttcf", "OTTO"]:
+          return FontSrc(p: p, n: mf.size, mf: mf, mapped: true)
+      try: mf.close()
+      except OSError: discard
+  fontBytes(readFile(path))
 
 proc fontProblemOf*(data: string): string =
   ## Why the bytes of a file are no font the kit can draw -- a kind it does not read, a damaged

@@ -704,7 +704,7 @@ proc lottieAt*(id: Id; a: Lottie; w, h: int; playing = true; loop = true; speed 
   let ww = if w > 0: w elif a != nil: int(a.w) else: 100
   let hh = if h > 0: h elif a != nil: int(a.h) else: 100
   let frame = lottieFrameAt(id, a, playing, loop, speed, still)
-  let ctx = beginCanvas2D(ww, hh, key = "lottie" & $id, captureDrag = false)
+  let ctx = beginCanvas2D(ww, hh, key = keptText(int(id), "lottie" & $id), captureDrag = false)
   drawLottie(ctx, a, frame, 0, 0, float(ww), float(hh))
   endCanvas2D(ctx)
   result = ui.lastRect

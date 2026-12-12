@@ -1303,7 +1303,14 @@ proc webNativeTake*(key: string): WebNativeState =
   if gtkState != 2: return
   withLock gtkLock:
     if gtkShared.hasKey(key):
+      # (0.99.21: the address and the title given once after they changed -- `onChange` sets
+      # them --, not copied at each look: "" both while they stay the same)
+      var u, t: string
+      swap(u, gtkShared[key].url)
+      swap(t, gtkShared[key].title)
       result = gtkShared[key]
+      result.url = move u
+      result.title = move t
       gtkShared[key].notes.setLen(0)
       gtkShared[key].blocked.setLen(0)
       gtkShared[key].asked.setLen(0)

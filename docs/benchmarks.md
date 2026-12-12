@@ -411,6 +411,25 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.21 against 0.99.20
+
+The same machine (two cores, Xvfb, Mesa's llvmpipe for OpenGL), `tools/bench.nim` of each built
+alike and run in turn, three runs a scene; the processor's time a frame and what the GPU was given:
+
+| | 0.99.20 | 0.99.21 |
+|---|---|---|
+| The gallery on OpenGL | 0.27 to 0.30 ms, 10.9 draw calls | 0.23 to 0.24 ms, 1 draw call |
+| Lottie on OpenGL | 2.89 to 2.97 ms, 7.5 draw calls, 360,000 pixels sent | 2.85 to 2.99 ms, 7.9 draw calls, 362,260 pixels sent |
+| The feed on OpenGL | 0.58 to 0.63 ms, 3.3 draw calls | 0.59 to 0.61 ms, 3.3 draw calls |
+| Turned sprites on the processor | 34.5 to 34.7 ms | 26.2 to 26.7 ms |
+
+The gallery's small pictures share a page (one texture bound for them all, 512 x 512), its memory
+the same; Lottie's animations change every frame, so each keeps a texture of its own, and its 2D
+canvases are made whole while they change widely (compared row by row, they cost 10 % more on the
+GPU for 4 % fewer pixels sent). Turned sprites step through their picture in fixed point.
+Instancing (one record a rectangle) was left again: the busiest interface scene sends 9,336
+vertices a frame.
+
 ## Beside the systems' own toolkits
 
 The same list -- 100,000 rows of three texts, scrolled 8 pixels a frame for 600 frames after a
@@ -445,6 +464,23 @@ The kit's own apps, built for release (`-d:release -d:strip -d:lto`,
 `sh tools/appbench.sh` on the same machine: each started in a home of its
 own on Xvfb, left alone, then clicked, typed and scrolled through for 16
 seconds by the kit's smoke run (`RETRO_SMOKE`).
+
+0.99.21, five of them drawn by the processor and by the GPU (Mesa's
+llvmpipe here: the GPU's memory is the process's own, LLVM's 43 MB with it,
+so the GPU columns are no phone's), and what the GPU was given a frame
+while the smoke run worked them. The Performance workflow's `apps` job
+measures every example so on each push (the run's summary):
+
+| App | Program (stripped) | First frame (CPU / GPU) | Memory at rest (CPU / GPU) | Most memory in use (CPU / GPU) | Processor at rest, 3 s (CPU / GPU) | GPU a frame: draw calls | GPU a frame: pixels sent |
+|---|---|---|---|---|---|---|---|
+| hello | 4.1 MB | 156 ms / 344 ms | 19.8 MB / 149.1 MB | 19.9 MB / 149.2 MB | 1 ms / 2 ms | 1.2 | 94 |
+| gallery | 9.1 MB | 147 ms / 370 ms | 21.2 MB / 135.0 MB | 25.3 MB / 157.7 MB | 0 ms / 0 ms | 1.3 | 46 |
+| dial | 4.4 MB | 172 ms / 578 ms | 18.4 MB / 158.0 MB | 22.1 MB / 164.1 MB | 0 ms / 0 ms | 1.6 | 60 |
+| retroboard | 7.2 MB | 189 ms / 410 ms | 30.0 MB / 174.0 MB | 30.0 MB / 181.5 MB | 1 ms / 75 ms | 2.0 | 1237 |
+| photo | 28.6 MB | 186 ms / 421 ms | 39.6 MB / 189.3 MB | 41.9 MB / 193.8 MB | 1 ms / 1 ms | 1.8 | 1592 |
+
+Retro Board's 75 ms at rest on the GPU is the one frame drawn in those 3
+seconds. Measured in 0.81.0, the twelve apps on the processor:
 
 | App | Program (stripped) | First frame | Memory at rest | Most memory in use | Processor at rest (3 s) |
 |---|---|---|---|---|---|

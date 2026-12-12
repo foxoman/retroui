@@ -741,6 +741,17 @@ proc pickAnywhereFrame() =
       status = (if pickAnywhere.bg: tr("Background: ") else: tr("Foreground: ")) & "#" & toHex(c and 0xFFFFFF'u32, 6)
     else: ui.redraw = true
 
+var pk: tuple[hsb: tuple[h, s, b: float]; c: uint32]
+  ## (0.99.21: what the Picker's sliders color their bars by -- read by procs that capture nothing:
+  ## closures over `pickerBody`'s own made its environment each frame)
+
+proc barColorAt(bar: Rect; x, y: int): uint32 =
+  ## (the color bar's: the spectrum, then black to white)
+  let u = (x - bar.x) / max(1, bar.w - 1)
+  let v = (y - bar.y) / max(1, bar.h - 1)
+  if v < 0.7: fromHsb(u * 360, 1.0, 1.0)
+  else: grayPx(int(u * 255))
+
 proc pickerBody() =
   row:
     # which one is edited: the foreground or the background
@@ -762,23 +773,24 @@ proc pickerBody() =
       let w = available() - dp(40)
       case pickerSliders
       of 1:
-        var hsb = toHsb(c)
+        let hsb = toHsb(c)
+        pk.hsb = (hsb.h, hsb.s, hsb.b)
         var h = int(round(hsb.h))
         var s = int(round(hsb.s * 100))
         var b = int(round(hsb.b * 100))
         var ch = false
         row:
           label "H"
-          if gradientSlider(h, 359, w, proc (t: float): uint32 = fromHsb(t * 359, max(0.3, hsb.s), max(0.6, hsb.b))): ch = true
-          label $h
+          if gradientSlider(h, 359, w, proc (t: float): uint32 = fromHsb(t * 359, max(0.3, pk.hsb.s), max(0.6, pk.hsb.b))): ch = true
+          label keptText(h, $h)
         row:
           label "S"
-          if gradientSlider(s, 100, w, proc (t: float): uint32 = fromHsb(hsb.h, t, hsb.b)): ch = true
-          label $s
+          if gradientSlider(s, 100, w, proc (t: float): uint32 = fromHsb(pk.hsb.h, t, pk.hsb.b)): ch = true
+          label keptText(s, $s)
         row:
           label "B"
-          if gradientSlider(b, 100, w, proc (t: float): uint32 = fromHsb(hsb.h, hsb.s, t)): ch = true
-          label $b
+          if gradientSlider(b, 100, w, proc (t: float): uint32 = fromHsb(pk.hsb.h, pk.hsb.s, t)): ch = true
+          label keptText(b, $b)
         if ch: setColor(fromHsb(h.float, s / 100, b / 100), pickerTarget == 1)
       of 2:
         var k = 100 - lumaOf(c) * 100 div 255
@@ -786,35 +798,32 @@ proc pickerBody() =
           label "K"
           if gradientSlider(k, 100, w, proc (t: float): uint32 = grayPx(int((1 - t) * 255))):
             setColor(grayPx(int(round((100 - k).float * 2.55))), pickerTarget == 1)
-          label $k & "%"
+          label keptText(k, $k & "%")
       else:
+        pk.c = c
         var r2 = rOf(c)
         var g = gOf(c)
         var b = bOf(c)
         row:
           label "R"
-          if gradientSlider(r2, 255, w, proc (t: float): uint32 = argb(255, int(t * 255), gOf(c), bOf(c))):
+          if gradientSlider(r2, 255, w, proc (t: float): uint32 = argb(255, int(t * 255), gOf(pk.c), bOf(pk.c))):
             setColor(argb(255, r2, gOf(c), bOf(c)), pickerTarget == 1)
-          label $r2
+          label keptText(r2, $r2)
         row:
           label "G"
-          if gradientSlider(g, 255, w, proc (t: float): uint32 = argb(255, rOf(c), int(t * 255), bOf(c))):
+          if gradientSlider(g, 255, w, proc (t: float): uint32 = argb(255, rOf(pk.c), int(t * 255), bOf(pk.c))):
             setColor(argb(255, rOf(c), g, bOf(c)), pickerTarget == 1)
-          label $g
+          label keptText(g, $g)
         row:
           label "B"
-          if gradientSlider(b, 255, w, proc (t: float): uint32 = argb(255, rOf(c), gOf(c), int(t * 255))):
+          if gradientSlider(b, 255, w, proc (t: float): uint32 = argb(255, rOf(pk.c), gOf(pk.c), int(t * 255))):
             setColor(argb(255, rOf(c), gOf(c), b), pickerTarget == 1)
-          label $b
+          label keptText(b, $b)
   # the color bar: the spectrum, then black to white
   let bar = place(0, dp(18), fill = true)
   let hit = interact(idOf("colorbar"), bar, focusable = false)
   if hit.down or ui.active == idOf("colorbar"): ui.dragsActive = true
-  proc barColor(x, y: int): uint32 =
-    let u = (x - bar.x) / max(1, bar.w - 1)
-    let v = (y - bar.y) / max(1, bar.h - 1)
-    if v < 0.7: fromHsb(u * 360, 1.0, 1.0)
-    else: grayPx(int(u * 255))
+  template barColor(x, y: int): uint32 = barColorAt(bar, x, y)
   for x in 0 ..< bar.w:
     vline(bar.x + x, bar.y, bar.h * 7 div 10, colorOf(barColor(bar.x + x, bar.y)))
     vline(bar.x + x, bar.y + bar.h * 7 div 10, bar.h - bar.h * 7 div 10, colorOf(barColor(bar.x + x, bar.y + bar.h - 1)))
@@ -830,23 +839,37 @@ proc pickerBody() =
       pickAnywhere.on = not pickAnywhere.on
       status = if pickAnywhere.on: "Tap or click anywhere in the window to take its color (Alt: the background)"
                else: ""
-    var names = @[tr("Swatches")]
-    for b in colorBooks: names.add b.title
+    # (0.99.21: the list made when the books or the language changed, not each frame)
+    var names {.global.}: seq[string]
+    var namesOf {.global.} = -1
+    let nk = colorBooks.len * 100_003 + uiLanguageGeneration()
+    if nk != namesOf or names.len == 0:
+      namesOf = nk
+      names.setLen(0)
+      names.add tr("Swatches")
+      for b in colorBooks: names.add b.title
     colorSource = clamp(colorSource, 0, names.high)
     accessName(tr("Colors from"))
     discard combo(names, colorSource)
-  var colors: seq[uint32]
-  if colorSource == 0: colors = swatches
-  else:
-    for c in colorBooks[colorSource - 1].colors: colors.add c.color or 0xFF000000'u32
+  # (a book's colors made when it is chosen; the swatches as they are kept: a copy of them was
+  # made each frame)
+  var bookColors {.global.}: seq[uint32]
+  var bookOf {.global.} = -1
+  if colorSource > 0 and bookOf != colorSource * 100_003 + colorBooks.len:
+    bookOf = colorSource * 100_003 + colorBooks.len
+    bookColors.setLen(0)
+    for c in colorBooks[colorSource - 1].colors: bookColors.add c.color or 0xFF000000'u32
+  let nColors = if colorSource == 0: swatches.len else: bookColors.len
   let cell = swatchSize()
   let perRow = max(1, (available() - SbW - dp(4)) div cell)
-  let rows = (colors.len + perRow - 1) div perRow
+  let rows = (nColors + perRow - 1) div perRow
   beginScroll(min(cell * 5, max(cell, rows * cell) + dp(4)), "colorsource")
-  let ev = swatchGrid(colors, perRow * cell, cell, key = "colorpanel" & $colorSource)
+  let gridKey = keptText(colorSource, "colorpanel" & $colorSource)
+  let ev = if colorSource == 0: swatchGrid(swatches, perRow * cell, cell, key = gridKey)
+           else: swatchGrid(bookColors, perRow * cell, cell, key = gridKey)
   endScroll()
-  if ev.pick >= 0 and ev.pick < colors.len:
-    setColor(colors[ev.pick], ev.alt or pickerTarget == 1)
+  if ev.pick >= 0 and ev.pick < nColors:
+    setColor(if colorSource == 0: swatches[ev.pick] else: bookColors[ev.pick], ev.alt or pickerTarget == 1)
     if colorSource > 0:
       let b = colorBooks[colorSource - 1]
       status = b.fullName(b.colors[ev.pick])

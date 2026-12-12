@@ -56,8 +56,12 @@ const
   FetchGroup = 970_102       ## (... and of these downloads)
 
 var
-  pictureBudget* = cacheBudget(0.04, 24 shl 20, 256 shl 20)
-    ## How many bytes of decoded pictures `picture` keeps (a share of the device's memory).
+  pictureBudget* = when defined(android) or defined(ios): cacheBudget(0.02, 24 shl 20, 96 shl 20)
+                    else: cacheBudget(0.04, 24 shl 20, 256 shl 20)
+    ## How many bytes of decoded pictures `picture` keeps (a share of the device's memory): on a
+    ## phone or a tablet 2%, at most 96 MB (0.99.21; 4% and 256 MB before -- a long scroll through
+    ## posters grew an app past what the system leaves an app in the background), elsewhere 4%,
+    ## at most 256 MB.
   kept = initLru[PicKey, Bitmap](100_000)
   keptBytes = 0'i64
   lastOf: Table[string, PicKey]        # (the last size each picture was kept at: shown while another comes)

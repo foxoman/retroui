@@ -7,7 +7,7 @@ when not (androidApp or defined(ios)):
   import std/osproc
 import uirelays/[services, input]
 import core, gfx
-from ttf import sfntOf, faceInfoData, faceInfo
+from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, parseFace, size
 import fontdirs
 
 export services.dataDir, services.openUrl, services.platformName,
@@ -167,10 +167,10 @@ proc loadUiFontFile*(path: string) =
   if path == appFontKey and hasAppFont():
     setUiFontFile(appFontRegular, appFontBold, appFontItalic, appFontBoldItalic)
   else:
-    proc styleFile(bold, italic: bool): string =
+    proc styleFile(bold, italic: bool): FontBytes =
       let p = styleBeside(path, bold, italic)
-      if p.len > 0: sfntOf(readFile(p), 0) else: ""
-    setUiFontFile(sfntOf(readFile(path), 0), styleFile(true, false), styleFile(false, true),
+      if p.len > 0: fontFileBytes(p) else: nil
+    setUiFontFile(fontFileBytes(path), styleFile(true, false), styleFile(false, true),
                   styleFile(true, true))
   uiFontPath = path
 
@@ -364,14 +364,16 @@ proc readSystemFont(): bool =
   let f = systemFontFiles()
   if f.regular.len == 0: return false
   try:
-    let data = sfntOf(readFile(f.regular), 0)
-    if f.variable and data.len > 0:
+    # (0.99.21: the files mapped from the disk -- the system's pages, shared with every program
+    # that draws in them --, not read into this one's memory: `fontFileBytes`)
+    let data = fontFileBytes(f.regular)
+    let family = parseFace(data).family
+    if f.variable and data.size > 0:
       setUiFontVariable(data, 400.0, 700.0)
     else:
-      proc style(p: string): string = (if p.len > 0: sfntOf(readFile(p), 0) else: "")
+      proc style(p: string): FontBytes = (if p.len > 0: fontFileBytes(p) else: nil)
       setUiFontFile(data, style(f.bold), style(f.italic), style(f.boldItalic))
-    let info = faceInfoData(data)
-    systemFontNameNow = if info.len > 0: info[0].family else: f.regular.splitFile.name
+    systemFontNameNow = if family.len > 0: family else: f.regular.splitFile.name
     systemFontFileNow = f.regular
     true
   except CatchableError:

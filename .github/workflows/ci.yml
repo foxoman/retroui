@@ -75,7 +75,7 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: Twenty-three examples at rest allocate nothing (0.99.16, 0.99.19, 0.99.20) -- 120 frames each, counted by Nim's allocator
+      - name: Twenty-six examples at rest allocate nothing (0.99.16, 0.99.19, 0.99.20, 0.99.21) -- 120 frames each, counted by Nim's allocator
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim

@@ -311,8 +311,8 @@ proc startExport(dw: DocWin) =
   exportGuess = ("", 0)
   exportOpen = true
 
-proc exportDialog() =
-  if not exportOpen or exportDoc == nil: return
+proc exportDialogNow() =
+  ## `exportDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let d = exportDoc.doc
   dialog(exportOpen, "Export As", 400):
     let f = exportFormats[clamp(exportFmt, 0, exportFormats.high)]
@@ -440,6 +440,10 @@ proc exportDialog() =
           exportPick = true
         if storageFor(go): go()
       if button("Cancel", w = dp(80)): exportOpen = false
+
+proc exportDialog() =
+  if not exportOpen or exportDoc == nil: return
+  exportDialogNow()
 
 proc exportTo(dw: DocWin; path: string) =
   try:
@@ -707,8 +711,10 @@ proc openShared(path, origin: string) =
   if origin.len > 0: adoptSystemFile(path, origin)
   elif path notin readOnlyCopies: readOnlyCopies.add path
 
+var exportPattern: array[1, string]
+
 proc fileDialogs() =
-  bigPictureDialogs()
+  if bigAsk.on or bigPart.on: bigPictureDialogs()
   if openedBox.open:
     # (a Photoshop document opened: what became pixels, what was not kept, the fonts not here)
     dialog(openedBox.open, "Opened " & openedBox.name, 480):
@@ -725,8 +731,10 @@ proc fileDialogs() =
   if filePicker(layerFilePick, openPath, fmOpen, openPatterns, "Layer from File"):
     let d = cur()
     if d != nil: d.layerFromFile(openPath)
-  if filePicker(exportPick, exportPath, fmSave, ["*" & formatExts[exportFormats[clamp(exportFmt, 0, exportFormats.high)]]],
-                "Export As"):
+  let ext = formatExts[exportFormats[clamp(exportFmt, 0, exportFormats.high)]]
+  if exportPattern[0].len != ext.len + 1 or not exportPattern[0].endsWith(ext):
+    exportPattern[0] = "*" & ext           # (made when the format changes, not each frame)
+  if filePicker(exportPick, exportPath, fmSave, exportPattern, "Export As"):
     if exportDoc != nil:
       var p = exportPath
       let want = formatExts[exportFormats[clamp(exportFmt, 0, exportFormats.high)]]
@@ -858,23 +866,26 @@ proc pageSetupDialog() =
         for b in ["Screens...", "Transfer...", "Border...", "Bleed..."]:
           discard button(b, w = dp(86), enabled = false)
 
+proc textureFill() =
+  let d = cur()
+  if d != nil:
+    let b = try: loadPicture(texturePath, 2000, 2000) except CatchableError: nil
+    if b == nil or b.w <= 0:
+      status = "Could not read " & texturePath.extractFilename
+    else:
+      let tw = b.w
+      let th2 = b.h
+      let px = b.px
+      d.beginStep("Texture Fill")
+      d.mapPixels(d.layer, d.bounds, proc (p: uint32; x, y: int): uint32 =
+        grayPx(lumaOf(px[(y mod th2) * tw + (x mod tw)])))
+      d.endStep()
+
 proc textureDialogs() =
   ## Render > Texture Fill: a picture (made gray) tiled in the selection.
   if filePicker(texturePick, texturePath, fmOpen, ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"],
                 "Texture Fill"):
-    let d = cur()
-    if d != nil:
-      let b = try: loadPicture(texturePath, 2000, 2000) except CatchableError: nil
-      if b == nil or b.w <= 0:
-        status = "Could not read " & texturePath.extractFilename
-      else:
-        let tw = b.w
-        let th2 = b.h
-        let px = b.px
-        d.beginStep("Texture Fill")
-        d.mapPixels(d.layer, d.bounds, proc (p: uint32; x, y: int): uint32 =
-          grayPx(lumaOf(px[(y mod th2) * tw + (x mod tw)])))
-        d.endStep()
+    textureFill()
 
 # ---- adjustments: previewed on the image ---------------------------------------------------------------
 
@@ -1801,8 +1812,8 @@ proc paramsBody() =
         apVals = @[]
         for p in ps: apVals.add p.val
 
-proc adjustDialog() =
-  if not adjOpen: return
+proc adjustDialogNow() =
+  ## `adjustDialog` while it is open (apart, so its closures cost nothing while it is closed)
   if adjDoc == nil:
     # (its document closed under it -- Close All, a script --: the dialog with it)
     adjOpen = false
@@ -1876,6 +1887,10 @@ proc adjustDialog() =
       adjSig = sig
       adjAt = ui.now
     elif sig != adjSig: wakeIn(70)
+
+proc adjustDialog() =
+  if not adjOpen: return
+  adjustDialogNow()
 
 # ---- filters: previewed in their box ------------------------------------------------------------------
 
@@ -2702,11 +2717,8 @@ proc dropDraft() =
   if fDraft.doc != nil and fDraft.doc.live.len > 0: fDraft.doc.endLive()
   fDraft = (nil, "")
 
-proc filterDialog() =
-  if not fOpen:
-    if fCanvasOn.doc != nil: dropCanvasPreview()
-    if fDraft.doc != nil: dropDraft()
-    return
+proc filterDialogNow() =
+  ## `filterDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let d = cur()
   if d == nil:
     fOpen = false
@@ -2875,6 +2887,13 @@ proc filterDialog() =
           fOpen = false
           dropCanvasPreview()
         checkbox("Preview", fCanvas)
+
+proc filterDialog() =
+  if not fOpen:
+    if fCanvasOn.doc != nil: dropCanvasPreview()
+    if fDraft.doc != nil: dropDraft()
+    return
+  filterDialogNow()
 
 # ---- Develop: a photo's everyday corrections in one go, previewed in its box ------------------------------
 
@@ -3497,8 +3516,8 @@ proc startShear() =
   shKey = ""
   shOpen = true
 
-proc shearDialog() =
-  if not shOpen: return
+proc shearDialogNow() =
+  ## `shearDialog` while it is open (apart, so its closures cost nothing while it is closed)
   let d = cur()
   if d == nil:
     shOpen = false
@@ -3531,6 +3550,10 @@ proc shearDialog() =
           d.endStep()
         if button("Cancel", w = dp(86)): shOpen = false
         if button("Defaults", w = dp(86)): shPts = @[(0.0, 0.0), (0.0, 1.0)]
+
+proc shearDialog() =
+  if not shOpen: return
+  shearDialogNow()
 
 # ---- Apply Image, Calculations --------------------------------------------------------------------------
 
@@ -4078,8 +4101,8 @@ var
   numVal = 1
   numHi = 250
 
-proc fillDialog() =
-  if not fillOpen: return
+proc fillDialogNow() =
+  ## `fillDialog` while it is open (apart, so its closures cost nothing while it is closed)
   dialog(fillOpen, "Fill", 360):
     row([-1, 92]):
       col:
@@ -4114,6 +4137,10 @@ proc fillDialog() =
               record(ActStep(kind: acFill, name: "Fill", vals: @[fillUse.float, fillOpacity.float, fillMode.float,
                                                                  fillColor.float]))
         if button("Cancel", w = dp(80)): fillOpen = false
+
+proc fillDialog() =
+  if not fillOpen: return
+  fillDialogNow()
 
 proc strokeDialog() =
   if not strokeOpen: return

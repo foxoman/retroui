@@ -2219,6 +2219,28 @@ when defined(windows):
         let c = char(ord('A') + i)
         result.add ($c & ":", $c & ":\\")
 
+when defined(linux) and not androidApp:
+  var placesStampWas = 0'i64
+  var userDirsFile = ""
+
+  proc placesStamp(): int64 =
+    ## (0.99.21) What the places are made of, as a number -- the mounts (a disk plugged in) and the
+    ## user's folders' file (Desktop, Documents... named again) --, read with nothing made: the
+    ## places asked again only when it changed, not every five seconds.
+    var buf {.global.}: array[65536, char]
+    var h = 0'i64
+    var f: File
+    if open(f, "/proc/self/mounts"):
+      let n = (try: readBuffer(f, addr buf[0], buf.len) except IOError, OSError: 0)
+      close(f)
+      h = int64(hash(toOpenArray(buf, 0, max(0, n) - 1)))
+    if userDirsFile.len == 0:
+      userDirsFile = getEnv("XDG_CONFIG_HOME", getHomeDir() / ".config") / "user-dirs.dirs"
+    if fileExists(userDirsFile):        # (none: no exception made each time)
+      try: h = h xor (getLastModificationTime(userDirsFile).toUnix * 1_000_003)
+      except OSError: discard
+    h
+
 proc placeList*(): lent seq[tuple[name, path: string]] =
   ## `places()`, asked at most every 5 seconds (it can be slow). On
   ## Windows the drives are those Windows lists (a network drive that is
@@ -2242,6 +2264,12 @@ proc placeList*(): lent seq[tuple[name, path: string]] =
         tree.placesAt = ui.now - 4900          # (not there yet: looked for again in a moment)
         return tree.places
     else:
+      when defined(linux) and not androidApp:
+        let st = placesStamp()
+        if st == placesStampWas and tree.places.len > 0:
+          tree.placesAt = ui.now
+          return tree.places
+        placesStampWas = st
       tree.places = places()
     when androidApp:
       # Termux's home, given through its documents provider (docfs)

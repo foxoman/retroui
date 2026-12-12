@@ -91,24 +91,8 @@ proc quranCheck() =
     te.anchor = a0 + diffs[0].a
     te.caret = a0 + max(diffs[0].b, diffs[0].a)
 
-proc quranDialog() =
-  if qrJob != nil and qrJob.done:
-    let err = qrJob.value
-    qrJob = nil
-    if err.len == 0:
-      # (not a Tanzil text -- a page in its place --: not kept, to be tried again)
-      if not quranLoad(quranFolder() / quranFile):
-        try: removeFile(quranFolder() / quranFile) except OSError: discard
-    else: qr.note = tr("Could not download it: ") & err & tr(" -- download it at tanzil.net/download and open it here")
-  if qrPick:
-    if filePicker(qrPick, qrPath, fmOpen, ["*.txt"], "Open a Quran Text"):
-      if quranLoad(qrPath):
-        # (kept: opened again next time)
-        try:
-          createDir(quranFolder())
-          copyFile(qrPath, quranFolder() / quranFile)
-        except CatchableError: discard
-  if not qr.open: return
+proc quranDialogNow() =
+  ## `quranDialog` while it is open (apart, so its closures cost nothing while it is closed)
   var doInsert, doCheck = false
   dialog(qr.open, "Quran", 560):
     if not qr.loaded:
@@ -172,3 +156,23 @@ proc quranDialog() =
       if button("Close", w = dp(80)): qr.open = false
   if doInsert: quranInsert()
   if doCheck: quranCheck()
+
+proc quranDialog() =
+  if qrJob != nil and qrJob.done:
+    let err = qrJob.value
+    qrJob = nil
+    if err.len == 0:
+      # (not a Tanzil text -- a page in its place --: not kept, to be tried again)
+      if not quranLoad(quranFolder() / quranFile):
+        try: removeFile(quranFolder() / quranFile) except OSError: discard
+    else: qr.note = tr("Could not download it: ") & err & tr(" -- download it at tanzil.net/download and open it here")
+  if qrPick:
+    if filePicker(qrPick, qrPath, fmOpen, ["*.txt"], "Open a Quran Text"):
+      if quranLoad(qrPath):
+        # (kept: opened again next time)
+        try:
+          createDir(quranFolder())
+          copyFile(qrPath, quranFolder() / quranFile)
+        except CatchableError: discard
+  if not qr.open: return
+  quranDialogNow()

@@ -1,10 +1,19 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.20 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.21 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.21
+
+- `webView` gives its event `lent`: `let ev {.cursor.} = webView(url)` (a plain `let` may copy
+  it each frame). The kit keeps the event, its `url` and `title` set only when they change: a
+  frame at rest makes nothing. On Android 10 and later, drawn with Vulkan, a
+  page `inFrame` comes as the system's own drawing buffer, read by the GPU in place, where it was
+  a copy of its pixels.
+- `dock.coverRectsInto(list, area)`: `coverRects` into a list of yours, its room kept.
 
 ## New in 0.99.20
 

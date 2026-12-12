@@ -116,9 +116,12 @@ proc packedFontFile*(file: string): string =
   ""
 
 var
-  fontFiles: array[FaceId, string]          # unpacked or read, kept for the app's life
+  fontFiles: array[FaceId, FontBytes]       # unpacked or read, kept for the app's life (nil: not
+                                            # yet); its face shares them (0.99.21: not a copy)
   faces: array[FaceId, Face]
-  given: array[FaceId, string]              # fonts handed over (`setUserFont`)
+  given: array[FaceId, FontBytes]           # fonts handed over (`setUserFont`); shared the same
+  checked: array[FaceId, Face]              # (their faces parsed when they were checked: not
+                                            # parsed again -- an OpenType one made TrueType once)
   resolved: array[FaceId, bool]             # where a face's font comes from: worked out
   standIn: array[FaceId, FaceId]            # ... or another face (itself: none)
   faux: array[FaceId, tuple[bold, italic: bool]]  # ... made bold or slanted from it
@@ -170,16 +173,16 @@ proc resolve(id: FaceId) =
   resolved[id] = true
   standIn[id] = id
   faux[id] = (false, false)
-  if builtinFace(id) or given[id].len > 0: return
+  if builtinFace(id) or given[id].size > 0: return
   let bold = isBold(id)
   let italic = isItalic(id)
   let reg = regularOf(id)
-  if userVar[id].len > 0 and given[reg].len > 0:
+  if userVar[id].len > 0 and given[reg].size > 0:
     standIn[id] = reg                     # (an instance of the regular's variable font)
     return
-  if given[reg].len == 0:
+  if given[reg].size == 0:
     standIn[id] = lastResort(id)          # (no font from a file: FreeSans)
-  elif bold and italic and given[styled(reg, true, false)].len > 0:
+  elif bold and italic and given[styled(reg, true, false)].size > 0:
     # (a bold italic the font lacks: from its bold)
     standIn[id] = styled(reg, true, false)
     faux[id] = (false, true)
@@ -195,23 +198,23 @@ proc unpackFacesSoon*(ids: openArray[FaceId]) =
   ## for the first frame to find them there: the bold of the UI, the icons.
   withLock unpackLock:
     for id in ids:
-      if (id == fIcons or builtinFace(id)) and fontFiles[id].len == 0 and soon[id] < 0:
+      if (id == fIcons or builtinFace(id)) and fontFiles[id].size == 0 and soon[id] < 0:
         soon[id] = unpackSoon(if id == fIcons: iconsPacked else: packedFont(id))
 
 proc load(id: FaceId) =
   ## Face `id`'s font bytes into `fontFiles` (a stand-in's: none).
-  if fontFiles[id].len > 0: return
+  if fontFiles[id].size > 0: return
   resolve(id)
   if standIn[id] != id: return
   if id == fIcons or builtinFace(id):
     if soon[id] >= 0:
-      fontFiles[id] = unpacked(soon[id])      # (unpacked meanwhile, or waited for)
+      fontFiles[id] = fontBytes(unpacked(soon[id]))   # (unpacked meanwhile, or waited for)
       soon[id] = -1
-      if fontFiles[id].len > 0: return
+      if fontFiles[id].size > 0: return
     let packed = if id == fIcons: iconsPacked else: packedFont(id)
-    fontFiles[id] = unpackBytes(packed)        # (zlib, or LZMA: `retroui/lzma`)
-  elif given[id].len > 0:
-    fontFiles[id] = given[id]
+    fontFiles[id] = fontBytes(unpackBytes(packed))   # (zlib, or LZMA: `retroui/lzma`)
+  elif given[id].size > 0:
+    fontFiles[id] = given[id]                # (shared, not copied)
 
 proc dataOfLocked(id: FaceId): FaceId =
   ## (`dataOf` with `unpackLock` held)
@@ -249,7 +252,7 @@ proc faceBytes*(id: FaceId): string =
   ## of its own (faces are not shared between threads; see `threadFace`).
   {.cast(gcsafe).}:
     withLock unpackLock:
-      result = fontFiles[dataOfLocked(id)]
+      result = fontFiles[dataOfLocked(id)].copyBytes   # (a mapped file's not kept copied)
 
 proc threadFace*(id: FaceId): Face =
   ## Face `id` parsed anew, for a worker thread.
@@ -275,7 +278,8 @@ proc face*(id: FaceId): Face =
       if boldExtra[id] > 0:
         for c in 32 .. 126: asciiAdv[id][c] += boldExtra[id]
       return faces[id]
-    if faces[id] == nil: faces[id] = parseFace(fontFiles[id])
+    if faces[id] == nil:
+      faces[id] = if checked[id] != nil: move(checked[id]) else: parseFace(fontFiles[id])
     let f = faces[id]
     let em = float32(f.unitsPerEm)
     for c in 32 .. 126:
@@ -300,7 +304,8 @@ proc fontName*(id: FaceId): string =
 proc forgetFaces(ids: openArray[FaceId]) =
   for id in ids:
     faces[id] = nil
-    withLock unpackLock: fontFiles[id] = ""
+    checked[id] = nil
+    withLock unpackLock: fontFiles[id] = nil
     resolved[id] = false
     joinsArabic[id] = -1
   for id in FaceId:
@@ -316,30 +321,48 @@ for id in FaceId:
   joinsArabic[id] = -1
   ownArabic[id] = -1
 
-proc setUserFont*(regular: string; bold = ""; italic = ""; boldItalic = "") =
-  ## The font from a file (TrueType bytes; `bold`, `italic`, `boldItalic`:
-  ## its other styles, when it has them -- a style not given is made from
-  ## the regular): the faces `fUser` .. `fUserBoldItalic`. Raises
+proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil;
+                  boldItalic: FontBytes = nil) =
+  ## The font of files as the faces `fUser` .. `fUserBoldItalic` (`bold`, `italic`, `boldItalic`:
+  ## its other styles, when it has them -- a style not given, nil, is made from the regular), its
+  ## bytes shared with its faces, not copied (0.99.21: `fontFileBytes` maps a file). Raises
   ## `FontError` when one is not a TrueType font we read.
   let f = parseFace(regular)
   if f == nil or f.unitsPerEm <= 0 or f.glyphOf(ord('A')) == 0: raise newException(FontError, "not a font we read")
-  for (s, what) in [(bold, "the bold"), (italic, "the italic"), (boldItalic, "the bold italic")]:
-    if s.len > 0:
-      let b = parseFace(s)
-      if b == nil or b.unitsPerEm <= 0: raise newException(FontError, what & " is not a font we read")
+  var styles = [bold, italic, boldItalic]
+  var parsed: array[3, Face]
+  for i, what in ["the bold", "the italic", "the bold italic"]:
+    if styles[i].size > 0:
+      parsed[i] = parseFace(styles[i])
+      if parsed[i] == nil or parsed[i].unitsPerEm <= 0:
+        raise newException(FontError, what & " is not a font we read")
+    else: styles[i] = nil
   given[fUser] = regular
-  given[fUserBold] = bold
-  given[fUserItalic] = italic
-  given[fUserBoldItalic] = boldItalic
+  given[fUserBold] = styles[0]
+  given[fUserItalic] = styles[1]
+  given[fUserBoldItalic] = styles[2]
   for id in fUser .. fUserBoldItalic: userVar[id] = @[]
   forgetFaces([fUser, fUserBold, fUserItalic, fUserBoldItalic])
+  checked[fUser] = f
+  checked[fUserBold] = parsed[0]
+  checked[fUserItalic] = parsed[1]
+  checked[fUserBoldItalic] = parsed[2]
+
+proc setUserFont*(regular: sink string; bold: sink string = ""; italic: sink string = "";
+                  boldItalic: sink string = "") =
+  ## The font from a file (TrueType bytes; `bold`, `italic`, `boldItalic`:
+  ## its other styles, when it has them -- a style not given is made from
+  ## the regular): the faces `fUser` .. `fUserBoldItalic`, the bytes taken over. Raises
+  ## `FontError` when one is not a TrueType font we read.
+  proc held(s: sink string): FontBytes = (if s.len > 0: fontBytes(s) else: nil)
+  setUserFont(fontBytes(regular), held(bold), held(italic), held(boldItalic))
 
 proc userFontBytes*(): int64 =
   ## The bytes of the fonts handed over from files (`setUserFont`, `setUserFontVariable`; the
   ## system's own, read as one): what the UI's font holds while it is in use -- a font of tens
   ## of megabytes chosen in Appearance is the user's choice, not memory the app grew by (a
   ## soak's count takes it off, `memwatch`; 0.95).
-  for id in fUser .. fUserBoldItalic: result += int64(given[id].len)
+  for id in fUser .. fUserBoldItalic: result += int64(given[id].size)
 
 proc fontMemory*(): int64 =
   ## (0.99.14, `memwatch.memoryFacts`) The bytes of the fonts the kit holds: the built-in faces
@@ -347,7 +370,7 @@ proc fontMemory*(): int64 =
   ## them in use.
   {.cast(gcsafe).}:
     withLock unpackLock:
-      for f in fontFiles: result += int64(f.len)
+      for f in fontFiles: result += int64(f.size)
   result += userFontBytes()
 
 proc fontsHeld*(): seq[tuple[face: FaceId; bytes: int]] =
@@ -356,36 +379,41 @@ proc fontsHeld*(): seq[tuple[face: FaceId; bytes: int]] =
   {.cast(gcsafe).}:
     withLock unpackLock:
       for id in FaceId:
-        if fontFiles[id].len > 0: result.add (id, fontFiles[id].len)
+        if fontFiles[id].size > 0: result.add (id, fontFiles[id].size)
   for i in 1 ..< result.len:
     var j = i
     while j > 0 and result[j].bytes > result[j - 1].bytes:
       swap(result[j], result[j - 1])
       dec j
 
-proc setUserFontVariable*(data: string; regular, bold, italic, boldItalic: seq[(string, float)]) =
-  ## A variable font from a file as the faces `fUser` .. `fUserBoldItalic`: one file, each
-  ## style the font at its axis values (`regular` @[("wght", 400.0)], `bold` @[("wght",
-  ## 700.0)]...; an empty one: made from the regular, as a static font's missing style is).
-  ## Raises `FontError` when it is not a font we read.
-  let f = parseFace(data)
+proc setUserFontVariable*(d: FontBytes; regular, bold, italic, boldItalic: seq[(string, float)]) =
+  ## A variable font as the faces `fUser` .. `fUserBoldItalic`: one file, each style the font at
+  ## its axis values (`regular` @[("wght", 400.0)], `bold` @[("wght", 700.0)]...; an empty one:
+  ## made from the regular, as a static font's missing style is). Its bytes shared, not copied
+  ## (0.99.21). Raises `FontError` when it is not a font we read.
+  let f = parseFace(d)
   if f == nil or f.unitsPerEm <= 0 or f.glyphOf(ord('A')) == 0: raise newException(FontError, "not a font we read")
-  given[fUser] = data
-  given[fUserBold] = ""
-  given[fUserItalic] = ""
-  given[fUserBoldItalic] = ""
+  given[fUser] = d
+  given[fUserBold] = nil
+  given[fUserItalic] = nil
+  given[fUserBoldItalic] = nil
   userVar[fUser] = regular
   userVar[fUserBold] = bold
   userVar[fUserItalic] = italic
   userVar[fUserBoldItalic] = boldItalic
   forgetFaces([fUser, fUserBold, fUserItalic, fUserBoldItalic])
 
+proc setUserFontVariable*(data: sink string; regular, bold, italic, boldItalic: seq[(string, float)]) =
+  ## A variable font from a file as the faces `fUser` .. `fUserBoldItalic` (see the one above;
+  ## `data` taken over). Raises `FontError` when it is not a font we read.
+  setUserFontVariable(fontBytes(data), regular, bold, italic, boldItalic)
+
 proc userFontAxes*(): seq[string] =
   ## The axes of the font from a file ("wght", "opsz"...): none for a static font.
-  if given[fUser].len == 0: return
+  if given[fUser].size == 0: return
   for a in parseFace(given[fUser]).axes: result.add a.tag
 
-proc hasUserFont*(): bool = given[fUser].len > 0
+proc hasUserFont*(): bool = given[fUser].size > 0
   ## A font from a file was given (`setUserFont`).
 
 proc lineFactor*(id: FaceId; withGap = false): float32 =
@@ -1579,4 +1607,4 @@ proc fontData*(id: FaceId): lent string =
   ## own) -- for code that embeds the glyphs elsewhere (`retroui/pdf`
   ## puts their outlines into PDF files). The same bytes the screen uses:
   ## nothing is copied.
-  fontFiles[dataOf(id)]
+  fontFiles[dataOf(id)].bytes

@@ -2626,7 +2626,7 @@ proc arrangeSection(f: var Flow) =
                                 ("nextd", nfArrowDown, "Next step below (Ctrl+Down)", canNext)]:
     let r = f.nextCell(W div 7)
     if f.measure or r.y + r.h <= f.vis.y or r.y >= f.vis.y + f.vis.h: continue
-    let clicked = buttonAt("act" & key, r, "", glyph, blIconOnly, enabled = ok)
+    let clicked = buttonAt(keptText(hash(key), "act" & key), r, "", glyph, blIconOnly, enabled = ok)
     tooltip(tip)
     if clicked:
       case key
@@ -2804,16 +2804,18 @@ proc drawTopLeft() =
   let y = r.y + 3
   let pr = rect(x, y, r.w - 6 - 4 * b, b)
   let (clicked, _) = paintButton("pages", pr, popupMenuOpen("pages"), "Pages")
-  text(pr.x + 6, pr.y + (pr.h - FontH) div 2, bd.page.name & "  ▾", th.text)
+  text(pr.x + 6, pr.y + (pr.h - FontH) div 2, keptText(hash(bd.page.name), bd.page.name & "  ▾"), th.text)
   if clicked: openPopupMenu("pages", pr.x, pr.y + pr.h)
   x += pr.w
-  if iconButton("undo", rect(x, y, b, b), false, "Undo " & bd.undoName & " (Ctrl+Z)", icUndo,
+  if iconButton("undo", rect(x, y, b, b), false,
+                keptText(hash(bd.undoName), "Undo " & bd.undoName & " (Ctrl+Z)"), icUndo,
                 enabled = bd.canUndo):
     finishEdit()
     bd.undo()
     cleanSel()
   x += b
-  if iconButton("redo", rect(x, y, b, b), false, "Redo " & bd.redoName & " (Ctrl+Y)", icRedo,
+  if iconButton("redo", rect(x, y, b, b), false,
+                keptText(hash(bd.redoName), "Redo " & bd.redoName & " (Ctrl+Y)"), icRedo,
                 enabled = bd.canRedo):
     finishEdit()
     bd.redo()
@@ -2844,12 +2846,47 @@ proc drawZoom() =
   if buttonAt("zoomout", rect(r.x + 3, y, b, b), "-"): zoomSteps(false)
   let mid = rect(r.x + 3 + b, y, r.w - 6 - 2 * b, b)
   let (clicked, _) = paintButton("zoommenu", mid, popupMenuOpen("zoom"), "Zoom")
-  let lbl = $int(round(bd.page.zoom * 100)) & "%"
+  let pct = int(round(bd.page.zoom * 100))
+  template lbl: untyped = keptText(pct, $pct & "%")
   text(mid.x + (mid.w - textWidth(lbl)) div 2, mid.y + (mid.h - FontH) div 2, lbl, th.text)
   if clicked: openPopupMenu("zoom", mid.x, mid.y - dp(160))
   if buttonAt("zoomin", rect(r.x + r.w - 3 - b, y, b, b), "+"): zoomSteps(true)
 
 # ---- menus -------------------------------------------------------------------------------------
+
+# (0.99.21: what a menu or a dialog does to the selection, in procs of their own -- a closure in
+# the menu's proc made its environment each frame, the menu closed too)
+proc setSketch(d: typeof(cur.dash)) =
+  restyle("Sketch Style", proc (s: var Shape) =
+    if s.kind in {skGeo, skArrow, skLine}: s.dash = d)
+
+proc setHead(w: int; h: Arrowhead) =
+  restyle("Arrowhead", proc (s: var Shape) =
+    if s.kind == skArrow:
+      if w == 0: s.head0 = h else: s.head1 = h)
+
+proc setGeo(g: GeoKind) =
+  restyle("Shape", proc (s: var Shape) = (if s.kind == skGeo: s.geo = g))
+
+proc setLink(l: string) =
+  bd.change("Link"):
+    bd.update(sel[0], proc (s: var Shape) = s.link = l)
+
+proc setPlace(x, y, w, h, a: float) =
+  bd.change("Position and Size"):
+    bd.update(sel[0], proc (s: var Shape) =
+      if s.w > 0 and s.h > 0 and s.pts.len > 0:
+        for p in s.pts.mitems:
+          p.x = float32(p.x.float * w / s.w)
+          p.y = float32(p.y.float * h / s.h)
+      s.x = x
+      s.y = y
+      s.w = w
+      s.h = h
+      s.rot = a
+      if s.kind == skText:
+        s.autoSize = false
+        s.fitText())
 
 proc canvasMenu() =
   popupMenu("boardmenu"):
@@ -2883,19 +2920,16 @@ proc canvasMenu() =
       exportDlg = true
     if menuItem("&Zoom to Fit", "Shift+1"): zoomToFit()
   for which in 0 .. 1:
-    popupMenu("head" & $which):
+    popupMenu(if which == 0: "head0" else: "head1"):
       for h in Arrowhead:
         if menuItem(headName(h), checked = (if which == 0: cur.head0 else: cur.head1) == h):
           if which == 0: cur.head0 = h else: cur.head1 = h
-          let w = which
-          restyle("Arrowhead", proc (s: var Shape) =
-            if s.kind == skArrow:
-              if w == 0: s.head0 = h else: s.head1 = h)
+          setHead(which, h)
   popupMenu("geokind"):
     for g in GeoKind:
       if menuItem(capitalizeAscii(($g).replace("-", " "))):
         geoKind = g
-        restyle("Shape", proc (s: var Shape) = (if s.kind == skGeo: s.geo = g))
+        setGeo(g)
   popupMenu("zoom"):
     if menuItem("Zoom &In", "Ctrl+="): zoomSteps(true)
     if menuItem("Zoom &Out", "Ctrl+-"): zoomSteps(false)
@@ -3107,9 +3141,7 @@ proc mainMenu() =
         # (new shapes sketched: each edge twice, loosely -- the selection too)
         let sk = cur.dash != bdSketch
         cur.dash = if sk: bdSketch else: bdDraw
-        let d = cur.dash
-        restyle("Sketch Style", proc (s: var Shape) =
-          if s.kind in {skGeo, skArrow, skLine}: s.dash = d)
+        setSketch(cur.dash)
         saveSettingsNow()
       if menuItem("Tool &Lock", "Q", checked = toolLock):
         toolLock = not toolLock
@@ -3313,9 +3345,7 @@ proc keys() =
 
 proc dialogs() =
   if inputBox(linkDlg, "Link", "A web address the shape opens (empty: none):", linkText) == 1 and sel.len == 1:
-    let l = linkText.strip
-    bd.change("Link"):
-      bd.update(sel[0], proc (s: var Shape) = s.link = l)
+    setLink(linkText.strip)
   if inputBox(findDlg, "Find", "Words on the board:", findWhat) == 1:
     findAt = 0
     findNext()
@@ -3332,20 +3362,7 @@ proc dialogs() =
       posDlg = false
       if sel.len == 1:
         let (x, y, w, h, a) = (posX.float, posY.float, max(1, posW).float, max(1, posH).float, degToRad(posA.float))
-        bd.change("Position and Size"):
-          bd.update(sel[0], proc (s: var Shape) =
-            if s.w > 0 and s.h > 0 and s.pts.len > 0:
-              for p in s.pts.mitems:
-                p.x = float32(p.x.float * w / s.w)
-                p.y = float32(p.y.float * h / s.h)
-            s.x = x
-            s.y = y
-            s.w = w
-            s.h = h
-            s.rot = a
-            if s.kind == skText:
-              s.autoSize = false
-              s.fitText())
+        setPlace(x, y, w, h, a)
     of 2: posDlg = false
     else: discard
     endDialog()
@@ -3411,7 +3428,8 @@ proc dialogs() =
                elif boardAi.connected: "AI Connector: " & boardAi.model
                else: "AI Connector: off"
   modelStoreDialog(modelsDlg, {muChat})
-  if filePicker(exportPick, picked, fmSave, ["*" & exportExt()], "Export"): exportTo(picked)
+  if exportPick and filePicker(exportPick, picked, fmSave, ["*" & exportExt()], "Export"):
+    exportTo(picked)
   if beginDialog(exportDlg, "Export", dp(330)):
     label "Format:"
     row:
@@ -3479,22 +3497,25 @@ proc dialogs() =
       paragraph line
     if buttonRow(["OK"]) == 1: keysDlg = false
     endDialog()
-  case msgBox(askNew, AppName, "Save the changes to " & docName() & " first?", ["&Yes", "&No", "Cancel"],
-              miQuestion)
-  of 1:
-    afterSave = "new"
-    if save():
-      afterSave = ""
-      newBoardNow()
-  of 2: newBoardNow()
-  else: discard
-  case msgBox(askQuit, AppName, "Save the changes to " & docName() & "?", ["&Yes", "&No", "Cancel"],
-              miWarning)
-  of 1:
-    afterSave = "quit"
-    if save(): quitApp()
-  of 2: quitApp()
-  else: discard
+  # (their questions made only while they are asked: 0.99.21)
+  if askNew:
+    case msgBox(askNew, AppName, "Save the changes to " & docName() & " first?", ["&Yes", "&No", "Cancel"],
+                miQuestion)
+    of 1:
+      afterSave = "new"
+      if save():
+        afterSave = ""
+        newBoardNow()
+    of 2: newBoardNow()
+    else: discard
+  if askQuit:
+    case msgBox(askQuit, AppName, "Save the changes to " & docName() & "?", ["&Yes", "&No", "Cancel"],
+                miWarning)
+    of 1:
+      afterSave = "quit"
+      if save(): quitApp()
+    of 2: quitApp()
+    else: discard
   aboutBox(aboutDlg, AppName, BoardVersion,
            ["An endless whiteboard: ink, shapes, arrows, text, notes, frames and pictures, " &
             "on as many pages as you like.",
@@ -3569,7 +3590,14 @@ proc statusLine() =
   ## the shapes, the zoom, the memory used.
   if ui.now - memAt > 2000:
     memAt = ui.now
-    memText = $(programMemory() div (1024 * 1024)) & " MB"
+    # (written in place, and only when the number changed: 0.99.21)
+    var mbWas {.global.} = -1'i64
+    let mb = int64(programMemory() div (1024 * 1024))
+    if mb != mbWas:
+      mbWas = mb
+      memText.setLen(0)
+      memText.addInt(mb)
+      memText.add " MB"
   if status.len > 0 and statusAt == 0: statusAt = ui.now
   if status.len == 0: statusAt = 0
   var n = 0
@@ -3626,10 +3654,11 @@ proc boardFrame() =
   # the floating bars (they take the pointer before the canvas does)
   template l: untyped = barKept     # (worked out here, once: read as it is kept)
   discard barLayout()
-  let covers = if panelsShown: dock.coverRects("board") else: @[]
+  # (the dock's rectangles into the list kept: none made each frame -- 0.99.21)
+  blockers.setLen(0)
+  if panelsShown: dock.coverRectsInto(blockers, "board")
   # (zen and view mode: a small button at the top right, the way back)
   let leave = rect(view.x + view.w - dp(96) - dp(8), view.y + dp(8), dp(96), (if fingers(): dp(40) else: dp(28)))
-  blockers = covers
   if barShown: blockers.add l.bar
   if sideShown: blockers.add [topLeftRect(), zoomRect()]
   if moreOpen and barShown: blockers.add morePanel(l)
@@ -3671,7 +3700,8 @@ proc boardFrame() =
   canvasInput()
   drawCanvas()
   # (the bars: under the panels' palettes and the group shown beside their icons)
-  ui.blockers = covers
+  ui.blockers.setLen(0)
+  if panelsShown: dock.coverRectsInto(ui.blockers, "board")
   if barShown: drawToolbar(l)
   if moreOpen and barShown: drawMore(l)
   if sideShown:

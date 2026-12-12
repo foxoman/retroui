@@ -149,7 +149,10 @@ proc beginMdi*(height = -1; key = ""; bg = Color(); edgeToEdge = false): bool =
   # (its state where it is kept: a copy in and out of the table each frame -- its lists, its
   # tables -- made it all again, 0.99.20)
   discard mdis.hasKeyOrPut(key, MdiState())
-  template m: untyped = mdis[key]
+  # (0.99.21: through its address -- a loop over a list reached by a call, `mdis[key].z`, copied
+  # the list each time)
+  let mp = addr mdis[key]
+  template m: untyped = mp[]
   m.area = r
   m.seen.setLen(0)
   m.spans.setLen(0)
@@ -234,7 +237,8 @@ proc beginMdiWindow*(w: var MdiWindow): bool =
 
 proc openMdiWindow(w: var MdiWindow): bool =
   if not mdis.hasKey(mdiKey): return false
-  template m: untyped = mdis[mdiKey]   # (where it is kept: not copied in and out)
+  let mp = addr mdis[mdiKey]           # (where it is kept: not copied in and out -- nor its lists
+  template m: untyped = mp[]           # by a loop over them, 0.99.21)
   let key = keyOf(w)
   if w.palette:
     if key notin m.palettes: m.palettes.add key
@@ -724,7 +728,8 @@ proc endMdi*() =
   ## stacked back to front; Ctrl+F6 / Ctrl+Tab and Ctrl+F4 are handled here.
   popClip()
   if not mdis.hasKey(mdiKey): return
-  template m: untyped = mdis[mdiKey]   # (where it is kept: not copied in and out each frame)
+  let mp = addr mdis[mdiKey]           # (where it is kept: not copied in and out each frame --
+  template m: untyped = mp[]           # nor its lists by a loop over them, 0.99.21)
   # windows not drawn this frame leave the stack (each list kept in place: no new ones a frame)
   template keepSeen(list: untyped) =
     var j = 0
