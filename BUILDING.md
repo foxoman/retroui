@@ -70,7 +70,9 @@ nim c -d:release -d:useMalloc -d:mingw --cpu:amd64 --app:gui app.nim
 ```
 
 One `.exe`, no DLLs beside it. Wine runs it for a first look
-(`wine app.exe`). To give it an icon and a version, in a clone of the
+(`wine app.exe`). To give it an icon, a version and (0.99.20) a manifest -- run
+as the user, Windows 7 to 11, per-monitor DPI; a program with none of these is
+one virus scanners' guesses count against (issue #11) --, in a clone of the
 repository:
 
 ```sh
@@ -1413,9 +1415,20 @@ xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh ledger podcast@Que
 Where an example allocates at rest (0.99.19): build it with `--debugger:native` and preload a
 `malloc` that keeps each call's stack once the app has settled (`backtrace`, `dladdr`), then
 `addr2line -i` the app's addresses: the line of the app's own code under the allocator is the
-place. A page drawn in the app's frame (`webView(inFrame = true)`) is checked by the live check's
+place (0.99.20: keep only the program's main thread -- a WebKit or a Vulkan driver's threads
+allocate too --, `initial-exec` for the preload's thread-local flag, and build with `--opt:none`
+for lines that are exact; a line inside a template names the template's line). A page drawn in the app's frame (`webView(inFrame = true)`) is checked by the live check's
 "frame" page (WebKitGTK, a press given to it; `RETRO_LIVE_ONLY=web,frame`; on Android 8 and
 later, its copies drawn -- in the systems workflow's emulators).
+
+The API's checks (0.99.20; the docs step of CI runs the first two):
+
+```sh
+python3 tools/exportdocs.py      # every exported routine has a ## doc comment under its signature
+python3 tools/skillnames.py      # every call the skill's code shows is one the kit exports
+python3 tools/apicheck.py check  # what the last release exported is still there; no name spelled two ways
+python3 tools/apihtml.py site/api   # the API reference: a page a module and an index (pages.yml)
+```
 
 An app's memory from a script (0.99.18): `memory:FILE` writes `memoryReport` and every line of
 `memoryFacts` -- what the kit holds by part, its fonts by face, the GPU's textures -- once the
@@ -1510,6 +1523,7 @@ starts.
 | `RETRO_DRIVER=x11`, `wayland`, `kms`, `fb` | the driver on Linux and BSD (else the one there is) |
 | `RETRO_FRAME=classic` / `system` | the 3.1 frame the kit draws, or the system's |
 | `RETRO_CAPTION=1` | the phone's title bar on a desktop (`setPhoneCaption`) |
+| `RETRO_CEF_GPU=1` | (0.99.20, packages/retro_cef) Chromium draws with the GPU; else in software (`--disable-gpu`) |
 | `RETRO_SIZE=420x840` | the window this many design pixels (to try layouts; `startApp`'s size) |
 | `RETRO_SCALE=150` | everything this percent of its size, the window too (`setUiScale`) |
 | `RETRO_TEST=1` | a test's run (`setTestMode`, 0.99.4): the window exactly `RETRO_SIZE`, the controls exactly `RETRO_SCALE`, nothing the user kept brought back |

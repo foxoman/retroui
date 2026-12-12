@@ -6,7 +6,7 @@
 #
 #   xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh hello notepad
 #
-# (no names: the ones CI looks at). The builds go to a folder of their own,
+# (no names: the ones CI looks at -- 0.99.20: twenty-three). The builds go to a folder of their own,
 # deleted after. The system's look is not asked meanwhile (RETRO_SYSTEM_DARK=0: on Linux a
 # program started every 5 seconds). (0.99.17) NAME@CONTROL: the example's page that clicking
 # CONTROL opens, at rest -- "podcast@Queue", "grow@See_my_plan" (a space written "_") --; each
@@ -16,7 +16,7 @@
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
-names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail native podcast communicator tasks grow}"
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail native podcast communicator tasks grow music site retrodns gallery higdesk higphone starcatch nowplaying}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0

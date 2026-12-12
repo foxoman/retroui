@@ -27,6 +27,17 @@ checkbox("Keep &backups", backups)
 **API**
 
 ```nim
+proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false; mark = -1.0)
+```
+
+The square of a check box (pixel exact at 100%, drawn smooth when
+scaled). (Glass: rounded; ticked, the highlight with a white check mark.) `hot`: under
+the mouse -- the newer looks light it (3.1 did not). `mixed`: neither on nor off (things
+chosen together that differ): 3.1 fills the square with a gray check of dots, the newer
+looks put a dash in it. `mark`, 0..1: how far the phone looks' tick is in, as it comes or
+goes (`checkbox` moves it, 0.93); -1: as `checked` says.
+
+```nim
 proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}
 ```
 
@@ -63,6 +74,17 @@ checkbox("&Italic", italicState)
 ```
 
 **API**
+
+```nim
+proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false; mark = -1.0)
+```
+
+The square of a check box (pixel exact at 100%, drawn smooth when
+scaled). (Glass: rounded; ticked, the highlight with a white check mark.) `hot`: under
+the mouse -- the newer looks light it (3.1 did not). `mixed`: neither on nor off (things
+chosen together that differ): 3.1 fills the square with a gray check of dots, the newer
+looks put a dash in it. `mark`, 0..1: how far the phone looks' tick is in, as it comes or
+goes (`checkbox` moves it, 0.93); -1: as `checked` says.
 
 ```nim
 proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}

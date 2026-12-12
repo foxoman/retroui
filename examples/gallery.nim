@@ -2757,8 +2757,8 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
             label "Colors:"
             if combo(["Classic", "Gray dialogs", "Dark"], scheme):
               setScheme(scheme)
-          label "Volume " & $volume & "%, zoom " & $zoomLevel & "x, " &
-                $copies & " copies"
+          label keptText((volume, zoomLevel, copies), "Volume " & $volume & "%, zoom " & $zoomLevel & "x, " &
+                $copies & " copies")
     of 1:
       adaptive(420):
         group "Fi&les":
@@ -3135,8 +3135,9 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
   of 1: quitApp()
   else: discard
 
-  case msgBox(showDelete, "Delete", "Delete " & files[fileSel].split('\t')[0] &
-              "?\nThis cannot be undone.", ["&Delete", "Cancel"], miStop)
+  # (made once for the file it names -- built each frame, the box closed or not, it made it anew)
+  case msgBox(showDelete, "Delete", keptText(files[fileSel], "Delete " & files[fileSel].split('\t')[0] &
+              "?\nThis cannot be undone."), ["&Delete", "Cancel"], miStop)
   of 1: status = "Deleted"
   of 2: status = "Kept"
   else: discard

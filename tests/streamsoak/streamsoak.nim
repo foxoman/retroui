@@ -18,13 +18,23 @@ proc rssMb(): float =
   for l in lines("/proc/self/status"):
     if l.startsWith("VmRSS:"): return parseFloat(l.splitWhitespace()[1]) / 1024
 
+var playedFrom, playedTo = -1         # (0.99.20) the stream's position, first and last: played
+var error = ""
+
 app "streamsoak", 640, 400:
-  discard videoView(url, height = 360, w = 640, autoplay = true, controls = false, key = "tv")
+  let ev = videoView(url, height = 360, w = 640, autoplay = true, controls = false, key = "tv")
+  if ev.error.len > 0: error = ev.error
+  if ev.playing:
+    if playedFrom < 0: playedFrom = ev.positionMs
+    playedTo = ev.positionMs
   let now = epochTime() - t0
   if now - lastAt >= 10:
     lastAt = now
-    echo int(now), " s: ", formatFloat(rssMb(), ffDecimal, 1), " MB"
+    echo int(now), " s: ", formatFloat(rssMb(), ffDecimal, 1), " MB (at ", ev.positionMs div 1000, " s)"
   if now > secs.float:
     for (k, v) in memoryFacts(): echo "  ", k, ": ", v
-    quit(0)
+    # (a player that never played grows nothing: the stream played for most of the time)
+    let played = (playedTo - playedFrom) div 1000
+    echo "played: ", played, " s of the stream", (if error.len > 0: " (" & error & ")" else: "")
+    quit(if played >= secs div 2: 0 else: 3)
   wakeIn(16)

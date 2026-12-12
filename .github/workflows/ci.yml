@@ -60,10 +60,12 @@ jobs:
         run: python3 tools/namescheck.py
       - name: The GPU's shaders, written once, made into every backend's language as they are (0.99.5)
         run: python3 tools/shaders.py --check
-      - name: The docs name what is in the code; the guide shows every control
+      - name: The docs name what is in the code; the guide shows every control; every exported routine says what it does, every call the skill shows is the kit's (0.99.20)
         run: |
           python3 tools/docscheck.py
           python3 tools/controlscheck.py
+          python3 tools/exportdocs.py
+          python3 tools/skillnames.py
           python3 tools/tutorialshots/gen.py --check
       - name: Tests
         # (as many at once as the runner has cores; one that fails among
@@ -73,7 +75,7 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: Fifteen examples at rest allocate nothing (0.99.16, 0.99.19) -- 120 frames each, counted by Nim's allocator
+      - name: Twenty-three examples at rest allocate nothing (0.99.16, 0.99.19, 0.99.20) -- 120 frames each, counted by Nim's allocator
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim

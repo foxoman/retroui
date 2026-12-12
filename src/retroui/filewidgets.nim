@@ -474,9 +474,9 @@ proc diskSpaceCached*(dir: string): tuple[free, total: int64] =
   ## `diskSpace(dir)` as it was last known, asked again every 3 seconds --
   ## on a thread (`later`): a disk that does not answer (a network drive
   ## that is not there) holds up nothing. (0, 0) until it is known.
-  let a = later(akDiskSpace, dir, freshMs = 3000, waitMs = 20)
-  if a.known and a.value.len == 2:
-    try: result = (parseBiggestInt(a.value[0]), parseBiggestInt(a.value[1]))
+  let a = laterValue(akDiskSpace, dir, freshMs = 3000, waitMs = 20)   # (as kept: nothing made)
+  if a != nil and a[].len == 2:
+    try: result = (parseBiggestInt(a[][0]), parseBiggestInt(a[][1]))
     except ValueError: discard
 
 proc searching*(m: FolderModel): bool = m.deep and m.searchFor.len > 0
@@ -2188,6 +2188,17 @@ var tree: tuple[open: Table[string, bool]; kids: Table[string, seq[string]];
                 hasKids: Table[string, bool]; places: seq[tuple[name, path: string]];
                 placesAt: int]
 tree.placesAt = -100_000
+var
+  treeNames: Table[string, string]   # (0.99.20: a folder's name by its path, read once -- not each frame)
+  kidBufs: seq[string]               # (a level's folder path, written in place as the tree is walked)
+  kidDepth = 0
+
+proc folderName(path: string): lent string =
+  ## (the name of the folder at `path`, kept)
+  if path notin treeNames:
+    if treeNames.len > 4096: treeNames.clear()
+    treeNames[path] = path.extractFilename
+  treeNames[path]
 
 proc forgetFolderTree*() =
   ## The tree reads the folders again (after folders were made or removed).
@@ -2208,10 +2219,11 @@ when defined(windows):
         let c = char(ord('A') + i)
         result.add ($c & ":", $c & ":\\")
 
-proc placeList*(): seq[tuple[name, path: string]] =
+proc placeList*(): lent seq[tuple[name, path: string]] =
   ## `places()`, asked at most every 5 seconds (it can be slow). On
   ## Windows the drives are those Windows lists (a network drive that is
   ## not connected is among them, and is not asked whether it is there).
+  ## (0.99.20) Given as it is kept: a loop over it each frame copies nothing (a `let` of it does).
   if ui.now - tree.placesAt > 5000:
     when defined(windows):
       # (the user's folders, found on a thread -- `places()` asks every drive letter
@@ -2238,6 +2250,17 @@ proc placeList*(): seq[tuple[name, path: string]] =
     tree.placesAt = ui.now
   tree.places
 
+type
+  DriveBarKept = object
+    ## (0.99.20: a drive bar's buttons and their widths, kept while its places, favorites, extra
+    ## ones, language and font are the same -- one drawn every frame makes nothing)
+    stamp: Hash
+    items: seq[tuple[label, glyph, id: string]]
+    widths: seq[int]
+    total: int
+
+var driveBars: Table[Id, DriveBarKept]
+
 type DriveBarEvent* = object
   ## What happened in a `driveBar` this frame.
   picked*: string          ## the place clicked ("" if none)
@@ -2257,24 +2280,38 @@ proc driveBar*(current: string; favorites: openArray[string] = [];
   var st = state(id)
   fill(r, th.face)
   hline(r.x, r.y + r.h - 1, r.w, th.shadow)
-  var items: seq[tuple[label, glyph, id: string]]
-  for (name, path) in placeList():
-    items.add (tr(name), placeGlyph(name), path)    # (the places' names translated; favorites' not)
-  for f in favorites:
-    items.add (f.extractFilename, retroOr(pxFolderStar, nfFolderStar), f)
-  for e in extra: items.add (tr(e.label), e.glyph, e.id)
+  let pad = dp(6)
+  template pl: untyped = placeList()
+  var stamp = hash(uiLanguageGeneration()) !& hash(FontH) !& hash(pad) !& hash(pl.len) !&
+              hash(favorites.len) !& hash(extra.len)
+  for i in 0 ..< pl.len: stamp = stamp !& hash(pl[i].name) !& hash(pl[i].path)
+  for f in favorites: stamp = stamp !& hash(f)
+  for i in 0 ..< extra.len: stamp = stamp !& hash(extra[i].label) !& hash(extra[i].glyph) !& hash(extra[i].id)
+  let kept = addr driveBars.mgetOrPut(id, DriveBarKept(stamp: 1))
+  if kept.stamp != stamp:
+    kept.stamp = stamp
+    kept.items.setLen(0)
+    for (name, path) in pl:
+      kept.items.add (tr(name), placeGlyph(name), path)    # (the places' names translated; favorites' not)
+    for f in favorites:
+      kept.items.add (f.extractFilename, retroOr(pxFolderStar, nfFolderStar), f)
+    for e in extra: kept.items.add (tr(e.label), e.glyph, e.id)
+    kept.widths.setLen(0)
+    kept.total = 0
+    for it in kept.items:
+      kept.widths.add textWidth(it.glyph) + dp(4) + textWidth(it.label) + 2 * pad
+      kept.total += kept.widths[^1] + dp(2)
+  template bItems: untyped = kept.items
+  template widths: untyped = kept.widths
+  let total = kept.total
   # the place holding `current`: the longest path that starts it
   var best = -1
-  for i, it in items:
-    if current == it.id or current.startsWith(it.id & DirSep) or
-       (it.id == "/" and current.startsWith("/")):
-      if best < 0 or it.id.len > items[best].id.len: best = i
-  let pad = dp(6)
-  var widths: seq[int]
-  var total = 0
-  for it in items:
-    widths.add textWidth(it.glyph) + dp(4) + textWidth(it.label) + 2 * pad
-    total += widths[^1] + dp(2)
+  for i in 0 ..< bItems.len:
+    template bt: untyped = bItems[i]
+    if current == bt.id or (current.len > bt.id.len and current.startsWith(bt.id) and
+                            current[bt.id.len] == DirSep) or
+       (bt.id == "/" and current.startsWith("/")):
+      if best < 0 or bt.id.len > bItems[best].id.len: best = i
   # more than fits: two arrow buttons at the end scroll it (as tabs do),
   # and the wheel and a finger
   let aw = if fingers(): CtrlH else: SbW
@@ -2306,26 +2343,27 @@ proc driveBar*(current: string; favorites: openArray[string] = [];
   pushClip(strip)
   var x = r.x + dp(2) - off
   if accessOn: accessBegin(arToolBar, "Places", r)
-  for i, it in items:
+  for i in 0 ..< bItems.len:
+    template bt: untyped = bItems[i]    # (`pairs` copies each)
     let br = rect(x, r.y + dp(2), widths[i], r.h - dp(5))
     x += widths[i] + dp(2)
     if br.x + br.w < strip.x or br.x > strip.x + strip.w: continue
     let hit = interact(id + uint32(i + 1), br, focusable = false)
     if accessOn:
-      accessNode(arButton, it.label, id = id + uint32(i + 1), r = br,
-                 states = (if i == best: {asSelected} else: {}), help = it.id)
+      accessNode(arButton, bt.label, id = id + uint32(i + 1), r = br,
+                 states = (if i == best: {asSelected} else: {}), help = bt.id)
     if hit.showsHover: fill(br, hoverColor())
     if hit.down: sunken(br)
     if i == best: box(br, th.frame)                 # the current one, framed
     let ty = br.y + (br.h - FontH) div 2
-    text(br.x + pad, ty, it.glyph, th.text)
-    text(br.x + pad + textWidth(it.glyph) + dp(4), ty, it.label, th.text)
-    if hit.clicked: result.picked = it.id
-    if it.label.len > 0: tooltip(it.id)
-    if dragging("files") and not it.id.startsWith("::") or it.id == "::trash":
+    text(br.x + pad, ty, bt.glyph, th.text)
+    text(br.x + pad + textWidth(bt.glyph) + dp(4), ty, bt.label, th.text)
+    if hit.clicked: result.picked = bt.id
+    if bt.label.len > 0: tooltip(bt.id)
+    if dragging("files") and not bt.id.startsWith("::") or bt.id == "::trash":
       case dropTarget(br, "files")
       of dsOver: dropHighlight(br)
-      of dsDropped: result.drop = takeDrop(it.id)
+      of dsDropped: result.drop = takeDrop(bt.id)
       else: discard
   if accessOn: accessEnd()
   popClip()
@@ -2349,11 +2387,12 @@ proc folderNode(path, label: string; pic: Icon; hidden: bool; ev: var FolderTree
   var open = tree.open.getOrDefault(path, false)
   if not tree.hasKids.hasKey(path):
     # (asked on a thread: until it answers the folder may have folders)
-    let a = later(akHasFolders, path, hidden, waitMs = 30)
-    if a.known: tree.hasKids[path] = a.value.len > 0
+    let a = laterValue(akHasFolders, path, hidden, waitMs = 30)
+    if a != nil: tree.hasKids[path] = a[].len > 0
   let has = open or tree.hasKids.getOrDefault(path, true)
-  let shown = beginNode(label, open, pic = pic, id = (if id.len > 0: id else: path),
-                        hasKids = has)
+  # (each as it is: an `if` that gives one of two texts copies it)
+  let shown = if id.len > 0: beginNode(label, open, pic = pic, id = id, hasKids = has)
+              else: beginNode(label, open, pic = pic, id = path, hasKids = has)
   # files dragged onto the folder
   let nr = nodeRect()
   if nr.w > 0 and dragging("files"):
@@ -2379,12 +2418,24 @@ proc folderNode(path, label: string; pic: Icon; hidden: bool; ev: var FolderTree
         found.sort(proc (a, b: string): int = cmpNatural(a.extractFilename, b.extractFilename))
         tree.kids[path] = found
     let k = if retroIcons: max(16, ItemH - 1) else: min(ItemH - 3, FontH + 3)
-    # (a copy: a folder below, opened or closed, adds its own list to the
-    # table or takes it away -- the table moves its lists, and this one
-    # walked in place would be read where it no longer is)
-    let kids = tree.kids.getOrDefault(path)
-    for sub in kids:
-      folderNode(sub, sub.extractFilename, glyphIcon(retroOr(pxFolder, nfFolder), folderColor, k), hidden, ev)
+    # (a folder below, opened or closed, adds its own list to the table or takes it away -- the
+    # table moves its lists: each folder's path looked up again and written into this level's own
+    # text, its room kept -- not a copy of the list each frame, 0.99.20)
+    let depth = kidDepth
+    inc kidDepth
+    if kidBufs.len <= depth: kidBufs.setLen(depth + 1)
+    var i = 0
+    while true:
+      var more = false
+      tree.kids.withValue(path, v):
+        if i < v[].len:
+          kidBufs[depth] = v[][i]
+          more = true
+      if not more: break
+      folderNode(kidBufs[depth], folderName(kidBufs[depth]),
+                 glyphIcon(retroOr(pxFolder, nfFolder), folderColor, k), hidden, ev)
+      inc i
+    kidDepth = depth
   endNode()
   if open != tree.open.getOrDefault(path, false):
     tree.open[path] = open
@@ -2406,12 +2457,17 @@ proc folderTree*(selected: var string; favorites: openArray[string] = [];
   ## one sets `selected` to its id. `padding`: room inside its frame.
   # a folder that is both a place and a favorite is highlighted once: as
   # the place (favorites have ids of their own)
-  let places = placeList()
-  var picked = selected
+  template places: untyped = placeList()   # (as kept: not a copy)
+  # (the choice written into kept texts -- not copies made each frame, 0.99.20)
+  var picked {.global.}, shownSel {.global.}: string
+  picked = selected
   if not places.anyIt(it.path == selected):
     for f in favorites:
-      if f == selected: picked = FavId & f
-  let shownSel = picked
+      if f == selected:
+        picked.setLen(0)
+        picked.add FavId
+        picked.add f
+  shownSel = picked
   beginTree(picked, rows = rows, padding = padding)
   let k = if retroIcons: max(16, ItemH - 1) else: min(ItemH - 3, FontH + 3)
   for (label, glyph, id) in extra:
@@ -2434,9 +2490,14 @@ proc folderTree*(selected: var string; favorites: openArray[string] = [];
                    showHidden, result, id = FavId & f)
     endNode()
     tree.open["::favorites"] = favOpen
-  for (name, path) in places:
-    folderNode(path, tr(name), glyphIcon(placeGlyph(name), color(70, 110, 170), k),
-               showHidden, result)
+  for i in 0 ..< places.len:
+    # (read in place: a tuple taken apart copies its texts)
+    if translating():
+      folderNode(places[i].path, tr(places[i].name), glyphIcon(placeGlyph(places[i].name), color(70, 110, 170), k),
+                 showHidden, result)
+    else:
+      folderNode(places[i].path, places[i].name, glyphIcon(placeGlyph(places[i].name), color(70, 110, 170), k),
+                 showHidden, result)
   endTree()
   if picked != shownSel:
     if picked.startsWith(FavId): picked = picked[FavId.len .. ^1]
@@ -2463,6 +2524,11 @@ type
     takeFocus: bool
     menuFor: int                 # the folder whose subfolders drop down (-1: the hidden ones)
     menuItems: seq[string]
+    partsFor: string             # (0.99.20: the path its parts were read from -- kept until it changes)
+    parts: seq[tuple[name, path: string]]
+    widths: seq[int]
+    widthsOf: Hash               # (what the widths were measured for: the parts, the font, a finger)
+    menuKey: string
 
 var pathBars: Table[string, PathBarState]
 
@@ -2532,18 +2598,29 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
       st.editing = false             # clicked somewhere else
     elif ui.pressed and not mouseIn(r) and not mouseIn(ui.overlay): st.editing = false
     return
-  let parts = pathParts(path)
+  # (its parts, their widths and its menu's key kept while the path and the font are the same: a
+  # path bar drawn every frame makes nothing -- 0.99.20)
+  if st.partsFor != path or st.parts.len == 0:
+    st.partsFor = path
+    st.parts = pathParts(path)
+    st.widthsOf = 0
+  if st.menuKey.len == 0: st.menuKey = "pathbar-menu:" & key
+  template parts: untyped = st.parts
+  template widths: untyped = st.widths
+  template menuKey: untyped = st.menuKey
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
   let id = idOfLabel("pathbar:", key)
   fill(r, th.field)
   fieldFrame(r)
-  let menuKey = "pathbar-menu:" & key
   let sep = nfChevronRight
   let pad = if fingers(): dp(8) else: dp(4)
   let sepW = textWidth(sep) + 2 * (if fingers(): dp(6) else: dp(3))
-  var widths: seq[int]
-  # (a short name, as "/", still as wide as a finger)
-  for p in parts: widths.add max(textWidth(p.name, true) + 2 * pad, if fingers(): dp(32) else: 0)
+  let wk = hash(parts.len) !& hash(pad) !& hash(fingers()) !& hash(FontH) !& hash(st.partsFor)
+  if wk != st.widthsOf:
+    st.widthsOf = wk
+    widths.setLen(0)
+    # (a short name, as "/", still as wide as a finger)
+    for p in parts: widths.add max(textWidth(p.name, true) + 2 * pad, if fingers(): dp(32) else: 0)
   var first = 0
   var total = 0
   let lead = textWidth(retroOr(pxFolderOpen, nfFolderOpen)) + dp(8)

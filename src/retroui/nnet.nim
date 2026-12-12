@@ -40,7 +40,6 @@ type
     ## (0.99.16) A model this module cannot run (an operation it has not, a damaged file). It was
     ## `NetError`, which retroui/netconn's connections raise too: an app with both could not name
     ## either.
-  NetError* {.deprecated: "nnet's error is ModelError (0.99.16): NetError is netconn's".} = ModelError
 
 proc fail(msg: string) {.noreturn.} = raise newException(ModelError, msg)
 
@@ -141,6 +140,7 @@ proc netFor(n: int; body: NetBody; grain = 1) =
     body(0, n)
 
 proc count*(dims: openArray[int]): int =
+  ## How many values a tensor of these dimensions holds (their product).
   result = 1
   for d in dims: result *= d
 
@@ -1084,9 +1084,11 @@ proc loadNet*(path: string): Net =
       else: Tensor(dims: t.dims, i: move(t.ints), isInt: true)
 
 proc inputNames*(n: Net): seq[string] =
+  ## The names of the model's inputs, in its order (the keys `run` is given).
   for v in n.model.graph.inputs: result.add v.name
 
 proc outputNames*(n: Net): seq[string] =
+  ## The names of the model's outputs, in its order.
   for v in n.model.graph.outputs: result.add v.name
 
 proc ints(t: Tensor): seq[int] =

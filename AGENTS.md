@@ -1000,6 +1000,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   imports them; a package's `classes.dex` is made by its `build-dex.sh` and
   kept (`retro_exoplayer`'s holds Media3 and Guava, shrunk and moved under
   its own name by R8: its NOTICE.txt and THIRD-PARTY-NOTICES.md say so).
+  `retro_cef` (0.99.20) is built against a CEF distribution never kept in the repository
+  (`get-cef.sh` fetches it in CI, `-d:cefRoot`); without one it builds to nothing. Its C structs
+  are CEF's own (`importc` with their headers: the C compiler lays them out); a Nim proc's name
+  that reads as one of CEF's to Nim (`cefShutdown` is `cef_shutdown`) is renamed. A struct
+  newer CEF starts with `size` gets it set when the headers say so (`sizedIn`, read as it
+  builds; `nim check` does not run that read, a build does).
   Retro Designer adds a package's controls from its `designer.nim`
   (`packageControls` in values.nim), built in by `retrokit designer`.
 - **Maps:** `tilemap.nim` (the widget, sources, cache, workers), `geo.nim`
@@ -1090,8 +1096,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/arabiccheck.py`
    and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
    constant or variable under one name in two of them -- a new one takes a name of its own,
-   `PBox` beside Board's `Box`) (all on GitHub too), **`python3 tools/apicheck.py check`**
-   (what an app of the last release used is still there and takes what it took:
+   `PBox` beside Board's `Box`), `python3 tools/exportdocs.py` (0.99.20: every exported routine
+   has a `##` doc comment under its signature) (all on GitHub too), **`python3 tools/apicheck.py check`**
+   (what an app of the last release used is still there and takes what it took, and no name
+   spelled two ways -- Nim reads `checkBox` and `checkbox` as one, 0.99.20:
    `docs/api.txt` is that release's list; a change on purpose goes in `docs/api-breaks.txt`
    and the CHANGELOG, `docs/stability.md`), then `python3 tools/apicheck.py write` for the
    next release's list, `nimble fuzz`,
@@ -1380,8 +1388,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   as the squircle's (|x|^4 + |y|^4, `squircleReach`, the glass material's), its points
   (`roundPoints(smooth = true)`) on that curve, and the GPU's corner masks kept apart by it.
 - **The looks are four** (`uiLook`: Classic, Glass, Gloss, and since 0.90 the flat Harmony; Matte
-  went in 0.87 -- `lookMatte`, `MatteLight`, `MatteDark` and `matteLook()` are kept, deprecated, as
-  Glass's, and a kept look or a scheme's number of before maps to Glass's: `keptScheme`).
+  went in 0.87, its names in 0.99.20 -- and a kept look or a scheme's number of before maps to
+  Glass's: `keptScheme`).
   `glassLook()` is true in the three newer ones (not with a high-contrast scheme); `glossLook()`
   picks Gloss, `flatLook()` Harmony -- one color a face, no gradient, light, shadow or blur:
   its faces are the same procs' flat branch (`flatVeil`, `flatCard`, `flatInk`), and a control
@@ -1650,9 +1658,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Fifteen examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19): `tools/restallocs.sh`
+- **Twenty-three examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20): `tools/restallocs.sh`
   (in CI) builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, androidapis,
-  mail, native, podcast, communicator, tasks and grow with
+  mail, native, podcast, communicator, tasks, grow, music, site, retrodns, gallery, higdesk,
+  higphone, starcatch and nowplaying with
   `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
   its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
   clicking CONTROL opens. A number or a date written each frame goes in place (`addNumber`,
@@ -1697,6 +1706,25 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     check and the send makes Android throw, and the app stops.
   - A check in a CI script that drives a device (adb) is bounded (`timeout`): one that hangs takes
     the job's whole time and every check after it.
+- **What 0.99.20 taught** (keep to it):
+  - A text made from what does not change each frame goes through `keptText(key, body)` (one
+    expression: the kept text given as it is, `lent`; a `block:` that gave it copied it each call).
+    Its key is a hash: several parts `hash(a) !& hash(b)`, never a tuple holding texts (the tuple
+    copies them). Key by what the text is made of; something unbounded (a page's every title)
+    goes in a variable of its own made when it changed.
+  - A table's entry read for one field or changed in place is looked up where it is
+    (`withValue`, `template m: untyped = table[key]`): `getOrDefault` and `var m = t[key] ...
+    t[key] = m` copy all it holds, its lists too, each frame (memos, MDI areas, `later`).
+  - A list filtered each frame is filtered in place (`list[j] = list[i]`, `setLen`), a list made
+    each frame is a `{.global.}` written into after `setLen(0)`; a proc keeps a returned list
+    `lent` when callers only read it (`placeList`).
+  - A menu's or a sheet's items are made while it is open and kept while it closes; a tool bar's
+    overflow writes its key into a kept slot.
+  - A `const` object of lists given by a proc is copied at each call (Vulkan's shader blocks): a
+    `let` array of them, read by index.
+  - The allocation tracer keeps the main thread only (WebKit's and the drivers' threads allocate
+    too) and builds with `--opt:none` for exact lines; a line inside a template names the
+    template's.
 - **What 0.99.18's CI and sanitizers taught** (keep to it):
   - A float in a cache's key is hashed with `hashF` (gfx): Nim's `hash(float)` keeps the low 32
     bits on a 32-bit system (WebAssembly), where 10, 20 and 40 hash alike -- a cache keyed so
@@ -1917,8 +1945,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   --arabic DIR` merges the Arabic of the RetroSans release he gives (its
   `fonts/` folder) into the four FreeSans faces, their Latin and metrics kept
   -- never edit those glyphs here. Suhar App is gone (0.95): no Suhar file,
-  test font or tool comes back; `ufSuhar` and `fSuhar...` are deprecated
-  aliases of FreeSans, and `TextStyle.read` / `light` draw in the UI's font.
+  test font or tool comes back; `ufSuhar` and `fSuhar...` are gone too (0.99.20),
+  and `TextStyle.read` / `light` draw in the UI's font.
   An app's font is the system's (`ufSystem`, 0.92: read by `startApp`
   through `platform.readSystemFont` -- Segoe UI, San Francisco, the Linux
   desktop's, Android's fonts.xml), FreeSans where none can be read; the

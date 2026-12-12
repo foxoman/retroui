@@ -626,6 +626,9 @@ var
   scrollKept: Table[Rect, ScrollKept]
   scrollMoves*: int
     ## How many times a scrolled view's pixels were moved instead of drawn again (0.97).
+  scrollMoveWhy*: string
+    ## (0.99.20) Why the last scrolled view was drawn again instead of moved ("": it was moved):
+    ## what a check says when its views were not -- the emulator's GPU, A2.
 
 proc cmdBox(c: Cmd): Rect
 
@@ -779,18 +782,6 @@ proc patchFill*(i: int; r: Rect; c: Color) =
 # on whole pixels at small sizes, their strokes as the font draws them (see
 # `renderGlyph`; "Sharp" text in the screen's color strips is a choice) --
 # and kept.
-
-const
-  deprecatedFont = "the kit's text fonts are GNU FreeFont now: FreeSans (ufSans), FreeSerif (ufSerif), " &
-                   "FreeMono (ufMono)"
-  ufW98* {.deprecated: deprecatedFont.} = ufSans          ## (MS W98 UI is gone: FreeSans)
-  ufRetro* {.deprecated: deprecatedFont.} = ufSans        ## (Retro Sans is gone: FreeSans)
-  ufSmooth* {.deprecated: deprecatedFont.} = ufSans       ## (DejaVu Sans is gone: FreeSans)
-  ufOpenSans* {.deprecated: deprecatedFont.} = ufSans     ## (Open Sans is gone: FreeSans)
-  ufKawkab* {.deprecated: deprecatedFont.} = ufMono       ## (Kawkab Mono is gone: FreeMono)
-  ufFixedsys* {.deprecated: deprecatedFont.} = ufMono     ## (Fixedsys Excelsior is gone: FreeMono)
-  ufSuhar* {.deprecated: "Suhar App is gone from the kit (0.95): FreeSans, its Arabic " &
-             "RetroSans's".} = ufSans                     ## (Suhar App is gone: FreeSans)
 
 var hdTextOn = true
   ## pixel icons and small shapes at the screen's own resolution on HD
@@ -974,12 +965,6 @@ proc setUiFontVariable*(data: string; regular = 400.0; bold = 700.0; opticalSize
   uiFontSel = ufSans                     # (made to apply again)
   setUiFont(ufFile)
 
-proc setPixelFont*(on: bool) {.deprecated: "the pixel fonts are gone: setUiFont(ufSans)".} =
-  ## Old name: FreeSans either way.
-  setUiFont(ufSans)
-
-proc usesPixelFont*(): bool {.deprecated: "the pixel fonts are gone".} = false
-  ## Always false: no pixel font is left.
 
 proc style*(bold = false; italic = false; mono = false; size = 1.0;
             underline = false; strike = false; serif = false; read = false;
@@ -1271,11 +1256,16 @@ iterator iconRuns(s: string): tuple[icon: int; a, b: int] =
 proc textWidth*(s: string; st: TextStyle): int
   ## Width of `s` in logical pixels.
 
+var iconSegW, iconSegD: string   # (a text's piece between its icons: its room kept, 0.99.20)
+
 proc iconTextWidth(s: string; st: TextStyle): int =
   let lh = lineHeight(st)
   for r in iconRuns(s):
     if r.icon >= 0: result += pixIconAdvance(r.icon, lh)
-    else: result += textWidth(s[r.a ..< r.b], st)
+    else:
+      iconSegW.setLen(r.b - r.a)
+      if r.b > r.a: copyMem(addr iconSegW[0], unsafeAddr s[r.a], r.b - r.a)
+      result += textWidth(iconSegW, st)
 
 proc textWidth*(s: string; st: TextStyle): int =
   ## Width of `s` in logical pixels.
@@ -1396,9 +1386,11 @@ proc iconText(x, y: int; s: string; c: Color; st: TextStyle) =
         mixLast(uint64(r.icon) * 0x9E3779B97F4A7C15'u64 + uint64(ord(disabled)))
       cx += w
     else:
-      let seg = s[r.a ..< r.b]
-      text(cx, y, seg, c, st)
-      cx += textWidth(seg, st)
+      iconSegD.setLen(r.b - r.a)
+      if r.b > r.a: copyMem(addr iconSegD[0], unsafeAddr s[r.a], r.b - r.a)
+      let sw = textWidth(iconSegD, st)
+      text(cx, y, iconSegD, c, st)
+      cx += sw
 
 const OutlineShift = 10
   ## (a vector text command's flags from bit 10: its outline's width, logical pixels -- 0.99.1)
@@ -1820,8 +1812,16 @@ proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true) =
   closeContour()
   endPath(a, c, kind = PathArc or (if round: PathHollow else: 0'u8))
 
+var apartKnown: Table[Hash, bool]   # (0.99.20: the answers for dots seen before -- a clock's digits)
+
 proc discsApart(points: openArray[(float, float)]; r: float): bool =
-  ## (no two of the discs overlap: sorted across, each against those within a diameter of it)
+  ## (no two of the discs overlap: sorted across, each against those within a diameter of it;
+  ## the answer for the same dots kept -- the sort made a list each frame)
+  var h = hash(r)
+  for p in points: h = h !& hash(p[0]) !& hash(p[1])
+  apartKnown.withValue(h, v): return v[]
+  if apartKnown.len > 1024: apartKnown.clear()
+  apartKnown[h] = false
   var xs = newSeqOfCap[(float, float)](points.len)
   for p in points: xs.add p
   xs.sort(proc (a, b: (float, float)): int = cmp(a[0], b[0]))
@@ -1833,6 +1833,7 @@ proc discsApart(points: openArray[(float, float)]; r: float): bool =
       let dx = xs[j][0] - xs[i][0]
       if dx * dx + dy * dy < d * d: return false
       inc j
+  apartKnown[h] = true
   true
 
 proc discs*(points: openArray[(float, float)]; r: float; c: Color) =
@@ -5136,6 +5137,13 @@ proc moveScrolled() =
         profEnd("CPU: move", tMove)
         let mns = float((getMonoTime() - moveFrom).inNanoseconds) / float(max(1, ad.w * (ad.h - abs(d))))
         moveNsPx = moveNsPx * 0.9 + mns * 0.1
+    # (why not, said: literals, nothing made; no frame to move it in -- the GPU's said why)
+    if not same and (scrollMover != nil or fbMem != nil):
+      scrollMoveWhy = if k.seen == 0 or k.seen == drawCount: "the view not seen in the frame before"
+                      elif d == 0: "it did not move"
+                      elif abs(d) >= ad.h div 2: "it moved half its height or more"
+                      else: "its drawing changed, or the move was refused"
+    elif same: scrollMoveWhy = ""
     if same:
       # (the rows that only moved: not the strip it uncovered, nor the bands at the edges)
       let M = m * s

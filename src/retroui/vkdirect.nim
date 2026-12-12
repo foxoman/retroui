@@ -75,17 +75,12 @@ proc vdFail(why: string): bool =
   vdWhy = why
   false
 
-proc vdInfoOf(p: VdProg): ShaderInfo =
-  case p
-  of vpMain: mainFragInfo
-  of vpBlit: blitFragInfo
-  of vpDown: downFragInfo
-  of vpBox: boxFragInfo
-  of vpGlass: glassFragInfo
-  of vpCopy: copyFragInfo
-  of vpCut: cutFragInfo
-  of vpLens: lensFragInfo
-  of vpMaterial: materialFragInfo
+let vdInfos: array[VdProg, ShaderInfo] = [mainFragInfo, blitFragInfo, downFragInfo, boxFragInfo, glassFragInfo,
+                                         copyFragInfo, cutFragInfo, lensFragInfo, materialFragInfo]
+  ## (each program's block, copied once: a `const` one given by a proc was copied -- its lists and
+  ## names -- at each draw, 0.99.20)
+
+template vdInfoOf(p: VdProg): untyped = vdInfos[p]
 
 proc vdModule(words: openArray[uint32]): VkObj =
   var info = VkShaderModuleCreateInfo(sType: StShaderModuleCreateInfo, codeSize: csize_t(words.len * 4),
@@ -785,7 +780,9 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
     # (its numbers where its block has them)
     var pblock: array[32, float32]
     var i = 0
-    for (name, n, off) in vdInfoOf(prog).params:
+    for pi in 0 ..< vdInfoOf(prog).params.len:     # (read in place: a tuple taken apart copies its name)
+      let n = vdInfoOf(prog).params[pi][1]
+      let off = vdInfoOf(prog).params[pi][2]
       for k in 0 ..< n:
         if i < params.len and off div 4 + k < pblock.len: pblock[off div 4 + k] = params[i]
         inc i

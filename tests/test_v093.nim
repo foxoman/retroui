@@ -161,7 +161,7 @@ block:
   # (its mark half way through, drawn: the highlight in its middle)
   view = proc () =
     fill(rect(0, 0, W, H), color(255, 255, 255))
-    checkBox(rect(20, 20, 40, 40), true, false, true, mark = 0.5)
+    checkbox(rect(20, 20, 40, 40), true, false, true, mark = 0.5)
   run(1)
   let mid = px(40, 40)
   check mid != 0xFFFFFF'u32, "its mark half way: the highlight growing in it"

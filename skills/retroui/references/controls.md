@@ -1,10 +1,20 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.19 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.20 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.20
+
+- `webFramesBySnapshot = true` (in `retroui/htmlview`): `webView(url, inFrame = true)` on macOS
+  (WKWebView) and Windows (WebView2) too -- the system's view kept off the window, about ten of
+  its snapshots a second drawn by the kit, a press, the wheel and typing given to the page as its
+  own events (`webInputScript`). Off by default: a page that moves a lot is smoother as the
+  system's view.
+- `keptText(key, body)`: a text made once for its key at its place in the code -- a label joined
+  from parts in every frame made only when its key changes (see `performance.md`).
 
 ## New in 0.99.19
 

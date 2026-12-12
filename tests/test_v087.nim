@@ -131,10 +131,9 @@ block:
 # ---- the Matte look gone: its names Glass's, kept schemes by name -------------------------------
 
 block:
-  {.push warning[Deprecated]: off.}
-  check lookMatte == lookGlass and MatteLight == GlassLight and not matteLook(),
-        "lookMatte and its schemes: Glass's (deprecated names)"
-  {.pop.}
+  # (0.99.20: the deprecated names are gone; a look kept by name still loads as Glass)
+  check not compiles(lookMatte) and not compiles(MatteLight) and not compiles(matteLook()),
+        "lookMatte and its schemes: gone (0.99.20)"
   var names: seq[string]
   for t in builtinThemes: names.add t.name
   check "Matte Light" notin names and builtinThemes.len >= 37, "no Matte schemes among the 37 (more since)"

@@ -1,5 +1,175 @@
 # Changes
 
+## 0.99.20
+
+The 1.0 candidate: the deprecated names gone and each name spelled one way, every exported routine
+documented and the API reference on the site, the examples' frames at rest, a web page in the
+frame on macOS and Windows, Chromium as a package, issues #11 and #12. Each change has a check
+(`tests/test_v09920.nim`, `tools/exportdocs.py`, `tools/skillnames.py`, `tools/apicheck.py`, the
+examples' count at rest, the live check, `packages/retro_cef/tests/cefcheck.nim`). 0.99.21 is the
+hardening.
+
+**Issues**
+
+- **#11, a virus scanner's guess at a Windows app**: an app built for Windows (`nimble exe`,
+  `tools/winicon.nim`) carries a manifest beside its icon and version: run as the user, Windows 7
+  to 11, per-monitor DPI v2 (what the driver asked for at start anyway). Scanners that guess from
+  a program's shape count a program with none against it. False-positive reports to the two
+  scanners that name it are Sultan's to send.
+- **#12, Retro Music's memory while it shows TV, found**: GStreamer's `playbin` itself grew on a
+  live HLS stream -- some 10 MB a minute here, 12 to 16 in 0.99.18's runs, hours of TV to
+  gigabytes --, where `playbin3` with GStreamer's HLS demuxer of 1.22 on (`hlsdemux2`) stays the
+  same size (92 MB from its first minute to its fourth, `gst-launch-1.0` alone). The kit plays a
+  stream with `playbin3` where `hlsdemux2` is there (Linux), a file and an older GStreamer with
+  `playbin` as before: a `videoView` watching the stream grew some 1 MB a minute, then nothing.
+  The nightly soak fails at 8 MB a minute now (60 before), and when the stream did not play for
+  half its time.
+
+**The API for 1.0**
+
+- **The deprecated names are gone** -- 33 of them, deprecated from 0.87 to 0.99.16. What to write
+  instead:
+
+  | Gone | Write |
+  |---|---|
+  | `lookMatte`, `MatteLight`, `MatteDark` | `lookGlass`, `GlassLight`, `GlassDark` |
+  | `matteLook()` | nothing: it was never true |
+  | `ufSuhar`, `ufW98`, `ufRetro`, `ufSmooth`, `ufOpenSans` | `ufSans` |
+  | `ufKawkab`, `ufFixedsys` | `ufMono` |
+  | `fSuhar`, `fSuharBold`... (12 faces) | `fSans`, `fSansBold`... |
+  | `suharFace(id)` | nothing: it was never true |
+  | `setPixelFont(on)` / `usesPixelFont()` | `setUiFont(ufSans)` / nothing |
+  | retroui/feeds' `Feed` | `NewsFeed` |
+  | retroui/nnet's `NetError` | `ModelError` (`NetError` is retroui/netconn's) |
+  | `drawWithVulkanGl()` | `drawWithVulkan()` |
+  | `vkglCopiesInPass()` | `vulkanCopiesInPass()` |
+  | `vulkanRendererRelays()` | nothing: Vulkan draws through its own backend |
+
+  A look, a scheme or a font kept by name in an app's settings still loads as before.
+- **Each name spelled one way**: Nim reads `checkBox` and `checkbox` as one name, and the kit had
+  three spelled two ways -- the check box's drawing `checkBox(rect, ...)` beside the control
+  `checkbox(label, v)`, photo's `toCmyk(pixel)` beside `toCMYK(doc)`, `zigZag(path)` beside
+  photofx's `zigzag`. Now `checkbox`, `toCMYK` and `zigzag` everywhere; an app's calls build as
+  before (the same name to Nim). `tools/apicheck.py check` fails on a name spelled two ways, and
+  takes one spelled again as kept.
+- **Every exported routine says what it does**: 61 had no doc comment. `tools/exportdocs.py` lists
+  any that has none, and CI runs it.
+- **An API reference on the site** (`site/api`, `tools/apihtml.py`): every exported name of the 331
+  modules the docs name, its signature and its doc comment, a page a module and an index that
+  filters as you type. Nim's own `nim doc` stops at a `*` in the prose; its `jsondoc` reads them.
+- **Every call the skill shows is the kit's** (`tools/skillnames.py`, in CI): a name in its code
+  that the kit does not export -- one renamed or gone -- is listed.
+
+**Docs for 1.0**
+
+- The guide's 1,053 control pictures drawn again (`tools/shots.nim`; last done whole in 0.99.5)
+  and looked at against the ones before: 252 changed -- the date (the Gantt chart's today), the
+  disk's free space (the file pickers, the places), the version (the About box, the splash), the
+  charts' sample numbers and the clocks, and round edges' anti-aliasing as the drawing changed
+  since 0.99.5; none for the worse.
+- The skill is for 0.99.20, the 1.0 candidate: every name it uses is checked against the kit
+  (`tools/skillnames.py`); its notes say what to write for the names gone.
+- `docs/stability.md`: the deprecated names gone before 1.0; one spelling a name.
+
+**Frames at rest**
+
+- **`keptText(key, body)`**: a text made once for its key at its place in the code and given as
+  it is kept after -- `label(keptText(n, "Pressed " & $n & " times"))` makes nothing in a frame
+  where `n` is the same. Its key is anything `hash` takes; several as `hash(a) !& hash(b)` (a
+  tuple of texts would copy them).
+- **The kit's own, found by tracing the examples' frames at rest** -- each made something every
+  frame, now nothing: a message box's width and its buttons; the tabs' and a tab strip's labels
+  (and their widths, cut to fit where they are kept); a label of several lines; a bottom bar's
+  badges; a large title; the dock's zones, tabs and keys; `watchInbox` (the folder read only when
+  it changed); the path bar's parts and widths; the drive bar's buttons; the folder tree's lists,
+  names and choice; `placeList()` and `undoLabel()` (given as kept: `lent`); `diskSpaceCached`
+  (`laterValue`: `later`'s answer as kept); `factList`'s height (laid out once with
+  `drawFacts`); a search box's hint; `pictureAt`'s key; markdown's pictures and layouts (keyed by
+  their folder's hash); a page's text and keys on the kit's own web engine; the web view's node
+  and the frame hook's keys; text with pixel icons in it; the tool bar's "more" menu; the frame
+  profiler (its trace lines made only while a trace is written, the oldest frame kept giving its
+  room to the next); a memo looked up where it is kept (all it recorded was copied each frame);
+  the screen's refresh rate (the frames' gaps sorted in place); `discs` (whether the same dots
+  overlap, kept); the job pool's wait (`addWaitSource(fd, ready)`, `eachWaitFd()`: one socket,
+  nothing made at each wait); Vulkan's programs' blocks (copied at each draw).
+- **The examples at rest** (`tools/restallocs.sh`: what 120 frames at rest allocated, counted as
+  this release began and now; CI holds the eight at none to it, twenty-three in all):
+
+  | Example | Before | Now |
+  |---|---|---|
+  | Retro Music | 5,950 | 0 |
+  | the site | 2,499 | 0 |
+  | Retro DNS | 77,350 | 0 |
+  | the gallery | 1,309 | 0 |
+  | HIG desk, HIG phone | 714, 476 (partly mended already) | 0, 0 |
+  | Star Catch | 357 | 0 |
+  | Now Playing | 119 | 0 |
+  | Retro Files | 18,925 | 4 (the places asked again every 5 seconds) |
+  | speed | 6,803 | 24 (its frame counter's numbers) |
+  | Ramsa TV | 9,179 | 144 |
+  | Task Manager | 17,969 | 357 (its samples come while it rests) |
+  | Retro Navigator | 4,232 | 367 (the web view's event: its page's address and title) |
+  | Dial | 19,457 | 639 |
+  | Retro Board | 103,768 | 3,213 |
+  | Retro Atelier | 80,682 | 5,593 |
+
+- What makes something every frame without looking like it, for an app's own code
+  (`skills/retroui/references/performance.md`): `for i, x in aSeq` copies each `x`; `let x =
+  aSeq[i]` copies; an `if` that gives one of two texts copies the one given (draw each branch); an
+  array of text variables copies them; `tr(s)` of a text that is not a literal copies it; a
+  closure in a proc makes the proc's room at every call, whether the closure runs or not (a proc
+  of its own).
+
+**Web in the frame on macOS and Windows**
+
+- `webFramesBySnapshot = true` draws a `webView(url, inFrame = true)` in the app's frame with
+  WKWebView and WebView2 too: the system's view kept off the window, about ten of its snapshots a
+  second drawn by the kit -- under glass, in a panel that scrolls, under the app's menus --, a
+  press, the wheel and typing given to the page as its own events (`webInputScript`: the element
+  at the point, `mousedown`, `click`, `insertText`). Off by default: a page that moves a lot is
+  smoother as the system's view. The live check turns it on on macOS and Windows; what it finds
+  there is a warning until it has passed on the runners.
+- Android keeps copying the page from under the app's picture (PixelCopy). Drawing the page into
+  a hardware buffer of the app's own (an `ImageReader`'s) is not in this release: it wants a phone
+  to measure against PixelCopy, and a phone is not here.
+
+**retro_cef, Chromium as a package**
+
+- `packages/retro_cef` (0.1): Chromium -- the Chromium Embedded Framework -- as a `webView`
+  engine of its own (`engineName = "cef"`), its pages drawn off the screen and painted in the
+  app's frame (`inFrame = true`), the presses, the wheel and the typing given to it as Chromium's
+  own input; `retro.post`, `webRun`, `webPost`, Back, Forward, Reload. Built against a CEF
+  distribution (`get-cef.sh` fetches the newest stable one, `-d:cefRoot=...`); without one it
+  builds and registers nothing. Linux first. The kit's `webNativeAppFolderNow()` gives it the
+  app's own pages' folder. Newer CEF starts some of its structs (the window's, the mouse's, the
+  key's) with their `size`: the package reads that from the distribution's headers as it builds
+  and sets it, so one source builds against old and new. CEF's site could not be reached from where this was written: the
+  package is checked in CI only (the systems workflow's Linux job,
+  `packages/retro_cef/tests/cefcheck.nim`), and its failures there are not the run's until it has
+  passed.
+
+**Fixes**
+
+- The kit said it was 0.99.18 in 0.99.19 (`RetroVersion`, `retroui.nimble`'s `version`): 0.99.20
+  in both now.
+
+**Diagnostics**
+
+- `scrollMoveWhy`: why the last scrolled frame was drawn again rather than moved ("the view not
+  seen in the frame before", "its drawing changed, or the move was refused"...; "" when it was
+  moved). The Android device check's A2 says it beside its count.
+
+**Not in 0.99.20** (0.99.21 is the hardening: fuzzers, the sanitizers, Valgrind, a soak of hours)
+
+- The GPU's draws: the bench's busy scenes take 1 to 3 draw calls a frame on Vulkan and OpenGL
+  since 0.99.5; the gallery's 11 (a texture a picture) and Lottie's upload (its frame drawn by the
+  processor, 480,000 pixels a frame) stay -- an atlas and Lottie on the GPU are larger work.
+- Android's page in the frame from a hardware buffer of the app's own: PixelCopy as before.
+- The device check's A2 (scrolled frames moved on the emulator's GPU) says why now
+  (`scrollMoveWhy`); what it says is for the next CI run to show.
+- A `webView` gives its page's address and title in its event each frame: two texts a frame in an
+  app at rest with a page (Retro Navigator's).
+
 ## 0.99.19
 
 The web in the app's frame, the examples at rest, the nightly workflow back, and the checks that

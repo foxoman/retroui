@@ -43,7 +43,7 @@ NOT_CONTROLS = {
         "fieldFrame", "etchedBox", "etchedLine", "titleColors", "windowFrame",
         "captionButton", "controlMenuMark", "ditherFill", "hdDetail", "arrow",
         "captionArrow", "captionRestore", "captionMark", "pattern", "focusDots", "itemTextY",
-        "boxH", "checkBox", "radioDisc", "drawLabeled", "labeledSize",
+        "boxH", "radioDisc", "drawLabeled", "labeledSize",
         "paletteTabH", "paletteTabFace",
         # the Glass look's drawing helpers (docs/customizing.md, `uiLook`)
         "withAlpha", "glassHair", "glassRadius", "glassFace", "glassWell", "glassAccent",

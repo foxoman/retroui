@@ -1138,6 +1138,7 @@ proc onGpuNow(b: Bitmap): bool =
     return e.tiles.len > 0 and e.w == b.w and e.h == b.h and e.whole == b.whole
 
 proc gpuHolds*(b: Bitmap): bool =
+  ## `b`'s pixels are on the GPU, whole (`releasePixels` may let go of the CPU's copy).
   gpuOn and b != nil and onGpuNow(b)
 
 proc releasePixels*(b: Bitmap) =
@@ -1841,6 +1842,16 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   if not full and not screenStale and not part and scrolled and gpuCaps.copies:
     if age == 1: movedInto = 1
     elif canKeep and keptValid and keptTex != Tex(0) and keptW == fbW and keptH == fbH: movedInto = 2
+  if scrolled and movedInto == 0:
+    # (0.99.20: why the GPU draws it again -- literals, nothing made)
+    scrollMoveWhy = if full: "the GPU drew the frame whole"
+                    elif screenStale: "the GPU's screen stale"
+                    elif part: "a part of the frame shown"
+                    elif not gpuCaps.copies: "the GPU cannot copy"
+                    elif not canKeep: (if age == 0: "the window's buffer of no known age, no frame kept (keeping off)"
+                                       else: "the window's buffer older than a frame, no frame kept (keeping off)")
+                    elif not keptValid: "the kept frame not drawn yet"
+                    else: "the kept frame another size"
   if movedInto == 2: be.target(keptTex, true)
   if movedInto != 0: scrollMover = gpuMoveRows
   let tTiles = profBegin("GPU: tiles compared")

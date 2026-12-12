@@ -95,6 +95,7 @@ type Plane* = object
   v*: seq[float32]
 
 proc newPlane*(w, h: int; fill = 0'f32): Plane =
+  ## A plane of `w` x `h` values, each `fill`.
   result = Plane(w: w, h: h, v: newSeq[float32](w * h))
   if fill != 0:
     for x in result.v.mitems: x = fill

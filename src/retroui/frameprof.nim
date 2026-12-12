@@ -222,8 +222,11 @@ proc spanFrom(name: string; start: MonoTime) =
                         inner: systemDepth > 0 and name.startsWith("system: "))
       if frameOpen: current.spans.add sp
       else: between.add sp
-      emit("{\"name\":" & jsonStr(name) & ",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
-           formatFloat(a, ffDecimal, 1) & ",\"dur\":" & formatFloat(d, ffDecimal, 1) & "}")
+      # (its line made only for a trace being written: the frame report alone made it each span,
+      # every frame -- 0.99.20)
+      if traceOpen:
+        emit("{\"name\":" & jsonStr(name) & ",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
+             formatFloat(a, ffDecimal, 1) & ",\"dur\":" & formatFloat(d, ffDecimal, 1) & "}")
 
 proc profEnd*(name: string; start: MonoTime) =
   ## The end of the span `profBegin` started.
@@ -442,9 +445,24 @@ proc profFrameBegin*() =
   withLock profLock:
     let was = frameStart
     frameStart = getMonoTime()
-    current = FrameProfile(number: frameNo)
-    for sp in between.mitems: sp.at -= float((frameStart - was).inNanoseconds) / 1000
-    current.spans = move between
+    # (0.99.20: the frame's record started afresh in the room of the oldest frame kept -- swapped
+    # out of the ring at the end of the frame before --: its lists' room kept, not made each frame)
+    current.number = frameNo
+    current.ms = 0
+    current.counters.setLen(0)
+    current.state = default(FrameDoing)
+    current.waitedMs = 0
+    current.screenMs = 0
+    current.workMs = 0
+    current.refreshHz = 0
+    current.input = false
+    current.secondPass = false
+    current.thread = 0
+    current.spans.setLen(0)
+    for sp in between.mitems:
+      sp.at -= float((frameStart - was).inNanoseconds) / 1000
+      current.spans.add sp
+    between.setLen(0)
     frameOpen = true
 
 var waitFrom: MonoTime
@@ -494,25 +512,27 @@ proc profFrameEnd*() =
     current.input = inputNow.input
     current.secondPass = inputNow.again
     inputNow = (false, false)
-    emit("{\"name\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
-         formatFloat(us(frameStart), ffDecimal, 1) & ",\"dur\":" & formatFloat(current.ms * 1000, ffDecimal, 1) &
-         ",\"args\":{\"frame\":" & $frameNo & "}}")
-    if current.counters.len > 0:
+    if traceOpen:                     # (the trace's lines made only while one is written)
+      emit("{\"name\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":" & $tid & ",\"ts\":" &
+           formatFloat(us(frameStart), ffDecimal, 1) & ",\"dur\":" & formatFloat(current.ms * 1000, ffDecimal, 1) &
+           ",\"args\":{\"frame\":" & $frameNo & "}}")
+    if traceOpen and current.counters.len > 0:
       var args = ""
       for c in current.counters:
         args.add (if args.len > 0: "," else: "") & jsonStr(c.name) & ":" & formatFloat(c.value, ffDecimal, 1)
       emit("{\"name\":\"counters\",\"ph\":\"C\",\"pid\":1,\"ts\":" & formatFloat(us(frameStart), ffDecimal, 1) &
            ",\"args\":{" & args & "}}")
     frameOpen = false
-    current.page = profPage
+    current.page = profPage           # (written into its kept room: no copy made when it fits)
     current.state = profState
     if reportOn: noteReport(current)
-    if kept.len < KeptFrames: kept.add current
+    if frameWatchers.len > 0: seen = current
+    if kept.len < KeptFrames:
+      kept.add current
     else:
-      kept[keptAt] = current
+      swap(kept[keptAt], current)     # (the oldest one's room is the next frame's: nothing made)
       keptAt = (keptAt + 1) mod KeptFrames
     inc frameNo
-    if frameWatchers.len > 0: seen = current
   for w in frameWatchers: w(seen)
 
 proc profilerFacts*(): seq[(string, string)] =

@@ -167,6 +167,7 @@ proc rset*(c: Pop3Client) =
   discard c.cmd("RSET")
 
 proc noop*(c: Pop3Client) =
+  ## NOOP: the connection kept alive (the server answers nothing else).
   discard c.cmd("NOOP")
 
 proc quit*(c: Pop3Client) =

@@ -211,7 +211,7 @@ proc twist*(p: Path; angle: float): Path =
     let v = y - c[1]
     (c[0] + u * cos(t) - v * sin(t), c[1] + u * sin(t) + v * cos(t)))
 
-proc zigZag*(p: Path; size, ridges: float; smooth: bool): Path =
+proc zigzag*(p: Path; size, ridges: float; smooth: bool): Path =
   ## Zig Zag: each segment made `ridges` waves of `size` pixels either side
   ## of it, sharp or smooth.
   let n = clamp(int(round(ridges)), 0, 100)
@@ -617,7 +617,7 @@ proc applyEffects*(p: Path; es: seq[LiveEffect]): Path =
              of leTransform: transformEffect(result, e.sx, e.sy, e.dx, e.dy, e.angle, e.copies)
              of leTweak: tweak(result, e.sx, e.sy, e.seed)
              of leTwist: twist(result, e.amount)
-             of leZigZag: zigZag(result, e.amount, e.detail, e.smooth)
+             of leZigZag: zigzag(result, e.amount, e.detail, e.smooth)
              of leFreeDistort: freeDistort(result, e.corners)
              of leWarp: warpEffect(result, e.style, e.amount, e.sx, e.sy, e.vertical)
              of leOffset: offsetEffect(result, e.amount)

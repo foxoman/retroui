@@ -138,6 +138,16 @@ jobs:
       - name: What a person does with Files, DNS, Music, Mail and Atelier (tests/drive/tasks)
         if: always()
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tests/drive/tasks.sh
+      - name: retro_cef -- Chromium painting in the app's frame (0.99.20; until it has passed here, its fails are not the run's)
+        if: always()
+        continue-on-error: true
+        run: |
+          cef=$(sh packages/retro_cef/get-cef.sh build/cef | tail -1)
+          mkdir -p build/cefcheck
+          nim c -d:release --hints:off -d:cefRoot="$cef" --path:src --path:packages/retro_cef/src \
+            -o:build/cefcheck/cefcheck packages/retro_cef/tests/cefcheck.nim
+          cp -r "$cef"/Release/* "$cef"/Resources/* build/cefcheck/
+          xvfb-run -a -s "-screen 0 1280x800x24" build/cefcheck/cefcheck
       - uses: actions/upload-artifact@v6
         if: always()
         with:

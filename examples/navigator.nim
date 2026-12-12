@@ -20,7 +20,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, json, math]
+import std/[os, strutils, json, math, hashes]
 import retroui, retroui/[aiconnect, aichat, modelstore, jobs, devicemodel]
 from retroui/system import revealFile   # (Downloads: Show in Folder)
 import navigator/[places, pages, markup]
@@ -144,12 +144,14 @@ proc lookColors(): LookColors =
              link: css(c[8]), select: css(c[9]), selectText: css(c[10]),
              dark: c[0].r.int + c[0].g.int + c[0].b.int < 3 * 110)
 
+let
+  welcomePage = "html:" & welcomeHtml
+  handbookPage = "html:" & handbookHtml
+
 proc pageFor(url: string): string =
-  ## What the engine is given for `url`: Retro Navigator's own pages as their
-  ## HTML.
-  case url
-  of "about:welcome": "html:" & welcomeHtml
-  of "about:handbook": "html:" & handbookHtml
+  ## What the engine is given for `url`: Retro Navigator's own pages as their HTML (made once).
+  if url == "about:welcome": welcomePage
+  elif url == "about:handbook": handbookPage
   else: url
 
 template t: untyped = tabList[cur]
@@ -420,6 +422,20 @@ proc logo(r: Rect; moving: bool) =
 
 var zoomPct = 100                       # (the status bar's zoom box)
 
+# (0.99.20: what is made from the state, kept until it changes -- a frame at rest makes nothing)
+var
+  titleOf = "\0"                        # (the page title the window's title was made from)
+  hostFrom = "\0"                       # (the address the host was read from)
+  hostNow: string
+  suggOf: Hash                          # (what the Location box's suggestions were made from)
+  suggKept: seq[string]
+  tabsOf: Hash                          # (the tabs' labels')
+  tabLabels, tabGlyphs: seq[string]
+  barOf: Hash                           # (the status bar's)
+  barFirst: string
+  barParts: seq[string]
+  barWs: seq[int]
+
 setToolbarLook(blTextBelow)
 
 app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = IconPng,
@@ -430,9 +446,13 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
   if cur != lastCur:                         # (another tab: its own status)
     lastCur = cur
     status = ""
-  let wanted = (if t.title.len > 0: t.title & " - " else: "") & "Retro Navigator"
-  if ui.title != wanted: setTitle(wanted)
-  let host = hostOf(t.shown)
+  if t.title != titleOf:
+    titleOf = t.title
+    setTitle((if t.title.len > 0: t.title & " - " else: "") & "Retro Navigator")
+  if t.shown != hostFrom:
+    hostFrom = t.shown
+    hostNow = hostOf(t.shown)
+  template host: untyped = hostNow
   let adsHere = adsAllowedOn(prefs, host)
   let chrome = not pageFull                  # (a video full screen: the page alone)
   let bars = chrome and not userFull and not mk.open
@@ -555,7 +575,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
         toolSeparator()
         var sel = ord(look)
         if segmented(LookShort, sel): setLook(PageLook(sel))
-        tooltip(LookNames[look].replace("&", ""))
+        tooltip(keptText(look, LookNames[look].replace("&", "")))
       # the logo, at the right: it moves while a page loads; a click goes home
       if available() > lw + dp(8):
         space(available() - lw)
@@ -582,7 +602,14 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
 
   if showLocation and bars:
     # (it suggests the pages visited and the bookmarks as it is typed in)
-    let sugg = if ui.focus == locId: suggestions(history, marks) else: @[]
+    if ui.focus == locId:
+      let k = hash(history.len) !& hash(marks.len) !& (if history.len > 0: hash(history[0].url) else: 0) !&
+              (if marks.len > 0: hash(marks[^1].url) else: 0)
+      if k != suggOf or suggKept.len == 0:
+        suggOf = k
+        suggKept = suggestions(history, marks)
+    elif suggKept.len > 0: suggKept.setLen(0)
+    template sugg: untyped = suggKept
     var picked = false
     row([76, -1]):
       label "Locat&ion:"
@@ -606,11 +633,18 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
 
   # the tabs, when there are two or more
   if tabList.len > 1 and bars:
-    var labels, glyphs: seq[string]
-    for x in tabList:
-      labels.add tabName(x)
-      glyphs.add(if x.loading: pxHourglass else: "")
-    let te = tabStrip(labels, cur, glyphs, look = tlDocument)
+    var k = hash(tabList.len)
+    for i in 0 ..< tabList.len:
+      template x: untyped = tabList[i]
+      k = k !& hash(x.title) !& hash(x.shown) !& hash(x.asked) !& hash(x.loading) !& hash(x.private)
+    if k != tabsOf:
+      tabsOf = k
+      tabLabels.setLen(0)
+      tabGlyphs.setLen(0)
+      for x in tabList:
+        tabLabels.add tabName(x)
+        tabGlyphs.add(if x.loading: pxHourglass else: "")
+    let te = tabStrip(tabLabels, cur, tabGlyphs, look = tlDocument)
     if te.added: newTab(homeOf(prefs))
     if te.closed >= 0: closeTab(te.closed)
     if te.moved.a >= 0 and te.moved.b in 0 .. tabList.high:
@@ -642,33 +676,39 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
   # the status bar: what happens, what the shield kept off, the key (whole:
   # https), how much is loaded, the zoom
   if chrome:
-    let first = if mk.open and mk.status.len > 0: mk.status
-                elif mk.open: "Draw on the picture with the tools above; Save Picture keeps it"
-                elif status.len > 0: status
-                elif t.loading: "Loading " & (if t.shown.len > 0: t.shown else: t.asked) & "..."
-                elif not native: "No web engine here: pages on the web open in your browser"
-                else: "Document: Done"
-    var parts: seq[string]
-    if native and shBlockAds in shields:
-      parts.add(if adsHere: "Ads allowed" else: pxFilter & " " & $(t.blocked + t.kept) & " blocked")
-    parts.add(if isSecure(t.shown): pxKey & " Secure" else: pxWarning & " Not secure")
-    parts.add(if t.loading: $t.progress & "%" else: "Ready")
-    var ws = @[-1]
-    for _ in parts: ws.add [0, 0]
-    ws.add [0, 0, 0, textWidth("300%")]
+    # (made again when what it says changed)
+    let bk = hash(mk.open) !& hash(mk.status) !& hash(status) !& hash(t.loading) !& hash(t.shown) !&
+             hash(t.asked) !& hash(native) !& hash(shBlockAds in shields) !& hash(adsHere) !&
+             hash(t.blocked + t.kept) !& hash(t.progress) !& hash(FontH)
+    if bk != barOf or barWs.len == 0:
+      barOf = bk
+      barFirst = if mk.open and mk.status.len > 0: mk.status
+                 elif mk.open: "Draw on the picture with the tools above; Save Picture keeps it"
+                 elif status.len > 0: status
+                 elif t.loading: "Loading " & (if t.shown.len > 0: t.shown else: t.asked) & "..."
+                 elif not native: "No web engine here: pages on the web open in your browser"
+                 else: "Document: Done"
+      barParts.setLen(0)
+      if native and shBlockAds in shields:
+        barParts.add(if adsHere: "Ads allowed" else: pxFilter & " " & $(t.blocked + t.kept) & " blocked")
+      barParts.add(if isSecure(t.shown): pxKey & " Secure" else: pxWarning & " Not secure")
+      barParts.add(if t.loading: $t.progress & "%" else: "Ready")
+      barWs = @[-1]
+      for _ in barParts: barWs.add [0, 0]
+      barWs.add [0, 0, 0, textWidth("300%")]
     statusRow:
-      row(ws):
-        label first
-        for x in parts:
+      row(barWs):
+        label barFirst
+        for i in 0 ..< barParts.len:
           statusSep()
-          label x
+          label barParts[i]
         statusSep()
         label "&Zoom:"
         zoomPct = int(round(t.zoom * 100))
         if slider(zoomPct, 50, 300, w = dp(100), ticks = 0, enabled = native):
           setZoom(zoomPct / 100)
         tooltip("Ctrl and +, - or 0")
-        label $zoomPct & "%"
+        label keptText(zoomPct, $zoomPct & "%")
 
   # the page (its picture instead, while it is marked up)
   if mk.open: markupView(mk)
@@ -677,8 +717,14 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     t.asleep = false
     # (the system's engine; the kit's when $RETRO_WEB says "kit": the soak's,
     # whose random input WebKitGTK's own memory grows under)
-    let ev = webView(pageFor(t.asked), key = t.key,
-                     engine = if webEngine == weKit: weKit else: weSystem)
+    # (the page given as it is kept: `pageFor`'s copy of it, every frame, was the welcome page's
+    # whole HTML)
+    template viewOf(page: string): WebEvent =
+      webView(page, key = t.key, engine = if webEngine == weKit: weKit else: weSystem)
+    var ev: WebEvent                  # (each branch's moved in: an `if` that gives it copies it)
+    if t.asked == "about:welcome": ev = viewOf(welcomePage)
+    elif t.asked == "about:handbook": ev = viewOf(handbookPage)
+    else: ev = viewOf(t.asked)
     if t.nextGo.len > 0 and t.asked == "about:blank":
       t.asked = t.nextGo
       t.nextGo = ""

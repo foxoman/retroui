@@ -306,7 +306,19 @@ proc pickTool(g, k: int) =
     frameShape = it.mode
   status = ""
 
-proc groupHidden(g: int): bool = ("," & toolGroups[g].name & ",") in ("," & prefs.toolHidden & ",")
+var
+  hiddenFor = "\0"                 # (the setting `hiddenGroups` was read from)
+  hiddenGroups: seq[bool]
+
+proc groupHidden(g: int): bool =
+  ## (whether the group `g` was taken off the toolbar: the setting read when it changed -- each
+  ## group's name joined to it and searched made two texts a group, several times a frame)
+  if prefs.toolHidden != hiddenFor:
+    hiddenFor = prefs.toolHidden
+    hiddenGroups.setLen(toolGroups.len)
+    for i in 0 ..< toolGroups.len:
+      hiddenGroups[i] = ("," & toolGroups[i].name & ",") in ("," & prefs.toolHidden & ",")
+  g < hiddenGroups.len and hiddenGroups[g]
 
 var springKey: tuple[on, back, used: bool; key: KeyCode; shift: bool; at, last: int; t: Tool; g, k: int]
   ## a tool's letter held down: that tool while it is; let go after a moment, or
@@ -509,7 +521,7 @@ proc toolFace(cr: Rect; glyph: string; down, on, more: bool) =
     let s = max(3, dp(4))
     let x1 = cr.x + cr.w - 3 + o
     let y1 = cr.y + cr.h - 3 + o
-    polygon(@[(x1.float, (y1 - s).float), (x1.float, y1.float), ((x1 - s).float, y1.float)], ui.theme.text)
+    polygon([(x1.float, (y1 - s).float), (x1.float, y1.float), ((x1 - s).float, y1.float)], ui.theme.text)
 
 proc toolboxContent()
 
@@ -541,7 +553,8 @@ proc toolboxBody() =
 proc toolboxContent() =
   let (cw, ch) = toolCell()
   let cols = toolColumns()
-  var shown: seq[int]
+  var shown {.global.}: seq[int]                # (its room kept: not a new list each frame)
+  shown.setLen(0)
   for g in 0 ..< toolGroups.len:
     if not groupHidden(g): shown.add g
   shown.add -2                                  # ("...")
@@ -549,7 +562,8 @@ proc toolboxContent() =
   let r = place(cols * cw + 1, rows * ch + 1)
   fill(r, ui.theme.face)
   let cur = groupOf(tool)
-  for idx, g in shown:
+  for idx in 0 ..< shown.len:
+    let g = shown[idx]
     let cr = rect(r.x + (idx mod cols) * cw, r.y + (idx div cols) * ch, cw + 1, ch + 1)
     if g == -2:
       # "...": the groups taken off, Edit Toolbar
@@ -560,18 +574,20 @@ proc toolboxContent() =
         toolFly = -2
         openPopupMenu("toolfly", cr.x + cr.w + 1, cr.y)
       continue
-    let grp = toolGroups[g]
+    template grp: untyped = toolGroups[g]        # (read where they are: `let` copied each group)
     let k = shownItem(g)
-    let it = grp.items[k]
-    let hit = interact(idOf("tool:" & grp.name), cr, focusable = false)
+    template it: untyped = grp.items[k]
+    let hit = interact(idOfLabel("tool:", grp.name), cr, focusable = false)
     toolFace(cr, it.glyph, hit.down, cur == g, grp.items.len > 1)
     if accessible():
-      let n = accessNode(arToggleButton, tr(it.name), id = idOf("tool:" & grp.name), r = cr,
+      let n = accessNode(arToggleButton, tr(it.name), id = idOfLabel("tool:", grp.name), r = cr,
                          states = (if cur == g: {asChecked} else: {}) +
                                   (if grp.items.len > 1: {asExpandable} else: {}))
       if n >= 0 and grp.key in {'A' .. 'Z'}: accessTree[n].key = $grp.key
     # its help card: the tool's name and key, what it does, its keys (F1 for more)
-    tooltip(toolCard(it.name, if grp.key in {'A' .. 'Z'}: $grp.key else: ""))
+    # (made once for the tool and the language: not each frame)
+    tooltip(keptText(hash(it.name) !& hash(uiLanguageGeneration()),
+                     toolCard(it.name, if grp.key in {'A' .. 'Z'}: $grp.key else: "")))
     if hit.down and ui.pressed:
       toolPress = (g, ui.now, false)
       if AltPressed in ui.mods and grp.items.len > 1:

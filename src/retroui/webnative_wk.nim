@@ -563,6 +563,13 @@ proc webNativeSnap*(key: string) =
   objcSend(void, wkViews[i].view, "takeSnapshotWithConfiguration:completionHandler:", ObjcId(nil),
            addr snapBlock)
 
+proc snapTaken(key: string): Bitmap =
+  ## (0.99.20, a page drawn in the frame by its snapshots: the newest, taken from the page's state)
+  let i = indexOf(key)
+  if i < 0: return nil
+  result = wkViews[i].st.snapshot
+  wkViews[i].st.snapshot = nil
+
 proc webNativePermit*(key: string; allowed: set[WebPermission]) =
   ## What the page may use when it asks (the rest is refused).
   let i = indexOf(key)

@@ -12,7 +12,7 @@
 ##   `captionBar` (and the Windows 3.1 window frame on desktops:
 ##   `frameLayout`, `framePartAt`, `sizingBorder`)
 ## - the pieces they are made of: `buttonFace`, `raised`, `sunken`,
-##   `checkBox`, `radioDisc`, `arrow`, `scrollbarAt`, `focusDots`
+##   `checkbox`, `radioDisc`, `arrow`, `scrollbarAt`, `focusDots`
 
 import std/[strutils, tables, math, hashes, monotimes, times]
 from std/os import getEnv
@@ -2643,7 +2643,7 @@ proc tickLines(b: Rect; amt: float; ink: Color) =
   if c > 0:
     thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * (0.41 + 0.37 * c), y0 + w * (0.72 - 0.42 * c), t, ink)
 
-proc checkBox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false; mark = -1.0) =
+proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false; mark = -1.0) =
   ## The square of a check box (pixel exact at 100%, drawn smooth when
   ## scaled). (Glass: rounded; ticked, the highlight with a white check mark.) `hot`: under
   ## the mouse -- the newer looks light it (3.1 did not). `mixed`: neither on nor off (things
@@ -3068,7 +3068,8 @@ proc label*(s: string; size: float; bold = false; color = Color(); enabled = tru
     accessNode(arLabel, shown, id = 0, r = r, states = offWhen(enabled))
   let c = if not enabled: th.gray elif color.a == 0: th.text else: color
   var y = r.y
-  for i, l in lines:
+  for i in 0 ..< lines.len:
+    template l: untyped = lines[i]   # (`pairs` copies each, every frame)
     y += reaches[i].above
     text(lineStart(r, textWidth(l, st), textIsRtl(l)), y, l, c, st)
     y += lh + reaches[i].below
@@ -3661,7 +3662,7 @@ proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}
   let b = rect(r.x, r.y + (r.h - bs) div 2, bs, bs)
   # (the phone looks: the tick comes and goes over a short movement, 0.93)
   let mk = if glassLook() and motionMs() > 0: animatedAt(id + 0x5143, if v: 1.0 else: 0.0, motionFor(mkState)) else: -1.0
-  checkBox(b, v, hit.down, enabled, hot = enabled and hit.showsHover, mark = mk)
+  checkbox(b, v, hit.down, enabled, hot = enabled and hit.showsHover, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
   drawLabel(r.x + bs + dp(6), y0, label, if enabled: th.text else: th.gray)
   if hit.focused:
@@ -3702,7 +3703,7 @@ proc checkbox*(label: string; v: var CheckState; enabled = true): bool {.discard
   let mk = if glassLook() and motionMs() > 0 and v != csMixed:
              animatedAt(id + 0x5143, if v == csOn: 1.0 else: 0.0, motionFor(mkState))
            else: -1.0
-  checkBox(b, v == csOn, hit.down, enabled, hot = enabled and hit.showsHover, mixed = v == csMixed, mark = mk)
+  checkbox(b, v == csOn, hit.down, enabled, hot = enabled and hit.showsHover, mixed = v == csMixed, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
   drawLabel(r.x + bs + dp(6), y0, label, if enabled: th.text else: th.gray)
   if hit.focused:
@@ -6330,10 +6331,18 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
   var total = 0
   # (the palette's labels as shown, worked out once a frame)
   var plain {.global.}: seq[string]
+  var plainOf {.global.}: seq[Hash]       # (0.99.20: made again when a label or the language changed)
   if pal:
     plain.setLen(labels.len)
-    for i, l in labels: plain[i] = core.tr(plainLabel(l))
-  for i, l in labels:
+    plainOf.setLen(labels.len)
+    for i in 0 ..< labels.len:
+      template l: untyped = labels[i]   # (`pairs` copies each)
+      let h = hash(l) !& hash(uiLanguageGeneration()) !& 1
+      if plainOf[i] != h:
+        plainOf[i] = h
+        plain[i] = core.tr(plainLabel(l))
+  for i in 0 ..< labels.len:
+    template l: untyped = labels[i]   # (`pairs` copies each)
     ws[i] = if pal: textWidth(plain[i], pst) + dp(12)
             else: labelWidth(l, true) + dp(22)          # room for the bold (chosen) label
     total += ws[i]
@@ -6385,7 +6394,8 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
         (finger() and hit.clicked and mouseIn(tr))):
       sel = i
     x += ws[i]
-  for i, l in labels:
+  for i in 0 ..< labels.len:
+    template l: untyped = labels[i]   # (`pairs` copies each)
     if mnemonicHit(l): sel = i
     if accessPress != 0 and accessPress == accessSubId(id, i):
       # (a screen reader chose it)
@@ -6600,8 +6610,10 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
   let addW = if addButton: tabH else: 0
   let xw = if closable: textWidth(nfTimes) + dp(10) else: 0
   var natural = 0
-  var widths: seq[int]
-  for i, l in labels:
+  var widths {.global.}: seq[int]      # (its room kept: written each frame, not made -- 0.99.20)
+  widths.setLen(0)
+  for i in 0 ..< labels.len:
+    template l: untyped = labels[i]   # (`pairs` copies each)
     let g = if i < glyphs.len and glyphs[i].len > 0: textWidth(glyphs[i]) + dp(6) else: 0
     widths.add min(dp(240), g + textWidth(l, lst) + xw + (if pal: dp(16) else: dp(26)))
     natural += widths[^1]
@@ -6651,7 +6663,8 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
   var x = r.x + dp(2) - off
   pushClip(strip)
   if accessOn: accessBegin(arTabList, "", r, accessSubId(id, 7777), takesLabel = true)
-  for i, l in labels:
+  for i in 0 ..< labels.len:
+    template l: untyped = labels[i]   # (`pairs` copies each)
     let tw = widths[i]
     if x + tw < strip.x or x > strip.x + strip.w:
       x += tw
@@ -6729,7 +6742,7 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
     let roomL = tr.x + (if pal: dp(6) else: dp(8))
     let roomR = tr.x + tr.w - xw - (if pal: dp(2) else: dp(6))
     let gw = if i < glyphs.len and glyphs[i].len > 0: textWidth(glyphs[i]) + dp(6) else: 0
-    let shown = ellipsize(l, max(0, roomR - roomL - gw), tst)
+    template shown: untyped = ellipsizeKept(l, max(0, roomR - roomL - gw), tst)[]   # (cut where it is kept)
     var tx = if pal: roomL else: roomL + max(0, (roomR - roomL - gw - textWidth(shown, tst)) div 2)
     pushClip(rect(tr.x + 1, tr.y, tr.w - xw - dp(4), tr.h))
     if gw > 0:
@@ -8374,6 +8387,7 @@ template ToolH: int =
 
 var tbar: tuple[on, full: bool; y, h: int; chosen: string;
                 items: seq[tuple[key, label: string; enabled, down: bool]];
+                itemsN: int;    # (0.99.20: how many of `items` this frame -- their texts' room kept)
                 tailId: Id; sprung, jumped, again: bool;
                 groupX, groupSlot, groupLayer: int]
   ## The tool bar being drawn: buttons that do not fit go into its "more"
@@ -8516,7 +8530,7 @@ proc beginToolbar*() =
   inBarNow = true
   tbar.full = false
   tbar.y = r.y
-  tbar.items.setLen(0)
+  tbar.itemsN = 0
   tbar.tailId = makeId(uint32(ui.barY) * 0x9E3779B1'u32 + 0x7C)
   tbar.sprung = false
   tbar.jumped = false
@@ -8527,19 +8541,34 @@ proc overflowsNow(w: int): bool {.inline.} =
   # (what was put at the bar's right end fits there as measured: no room kept for "more")
   tbar.on and (tbar.full or available() < w + (if tbar.jumped: 0 else: (CtrlH + 1) + Gap))
 
-template overflows(w: int; key, label: string; enabled, down: bool; clicked: var bool): bool =
+template overflows(w: int; kind, a, b, label, more: string; enabled, down: bool; clicked: var bool): bool =
   ## In a tool bar too narrow for it: the button goes into the "more" menu
-  ## (and is clicked when it was picked there). (`key` and `label` are made
-  ## only then: a tool button takes no memory every frame for them.)
-  (if overflowsNow(w): overflowItem(key, label, enabled, down, clicked) else: false)
+  ## (and is clicked when it was picked there). (Its key -- `kind`, `a` and `b` -- written into
+  ## the menu's slot in place, kept from the frames before: a tool button in the menu every frame
+  ## makes nothing, 0.99.20.)
+  (if overflowsNow(w): overflowItem(kind, a, b, label, more, enabled, down, clicked) else: false)
 
-proc overflowItem(key, label: string; enabled, down: bool; clicked: var bool): bool =
+proc overflowItem(kind, a, b, label, more: string; enabled, down: bool; clicked: var bool): bool =
   if tbar.jumped: tbar.again = true      # (it grew since it was measured)
   tbar.full = true
-  tbar.items.add (key, label, enabled, down)
-  if tbar.chosen == key:
+  # (written into a slot kept from the frames before: no texts made each frame)
+  if tbar.items.len <= tbar.itemsN: tbar.items.setLen(tbar.itemsN + 1)
+  template slot: untyped = tbar.items[tbar.itemsN]
+  slot.key.setLen(0)
+  slot.key.add kind
+  slot.key.add a
+  slot.key.add b
+  slot.label.setLen(0)
+  slot.label.add label
+  if more.len > 0:                      # (its tip after its caption)
+    slot.label.add "   "
+    slot.label.add more
+  slot.enabled = enabled
+  slot.down = down
+  if tbar.chosen == slot.key:
     tbar.chosen = ""
     clicked = enabled
+  inc tbar.itemsN
   true
 
 proc endToolbar*() =
@@ -8555,7 +8584,7 @@ proc endToolbar*() =
       ui.redraw = true
   tbar.on = false
   inBarNow = false
-  if tbar.items.len > 0:
+  if tbar.itemsN > 0:
     # the buttons that did not fit, in a menu
     let r = place(CtrlH + 1, CtrlH - 1)
     let id = idOf("toolbar-more")
@@ -8577,7 +8606,8 @@ proc endToolbar*() =
       ui.popupHi = if lit: 0 else: -1     # (opened with the keys: its first item lit)
       ui.redraw = true
     if ui.popup == id and beginPopupMenu(id, max(0, r.x + r.w - dp(200)), tbar.y + tbar.h):
-      for it in tbar.items:
+      for i in 0 ..< tbar.itemsN:
+        template it: untyped = tbar.items[i]
         if menuItem(it.label, checked = it.down, enabled = it.enabled):
           tbar.chosen = it.key
       endMenu()
@@ -8621,7 +8651,7 @@ proc toolFlat(): bool {.inline.} = tbar.on and glassLook() and not glossLook()
 proc toolButton*(ic: Icon; tip = ""; down = false;
                  enabled = true): bool {.discardable.} =
   ## A tool bar button with a 16x16 icon. `down` shows it pressed in.
-  if overflows(CtrlH + 1, "tool:" & tip, tip, enabled, down, result): return
+  if overflows(CtrlH + 1, "tool:", tip, "", tip, "", enabled, down, result): return
   let r = place(CtrlH + 1, if tbar.on: tbar.h - 6 else: CtrlH - 1)
   let id = idOfLabel("tool:", tip)
   let lit = toolRun(id, r, enabled)
@@ -8649,8 +8679,8 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   let st = style(bold = bold, size = size)
   let shown = tr(caption)
   let tw = textWidth(shown, st)
-  if overflows(max(CtrlH + 1, tw + dp(10)), "tool:" & caption & tip,
-               caption & "   " & tip, enabled, down, result): return
+  if overflows(max(CtrlH + 1, tw + dp(10)), "tool:", caption, tip, caption, tip, enabled, down,
+               result): return
   let r = place(max(CtrlH + 1, tw + dp(10)), if tbar.on: tbar.h - 6 else: CtrlH - 1)
   let id = idOfLabel("tool:", caption, tip)
   let lit = toolRun(id, r, enabled)
@@ -8812,7 +8842,7 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
   let (bw, _) = labeledSize(pic, label, lk, minH = CtrlH - 1)
   # (0.99.17: its key made only when it goes into the "more" menu, as a tool button's -- made each
   # frame before; its id the same, from its words, nothing glued)
-  if overflows(bw, "bar:" & label & tip, label, enabled, down, result): return
+  if overflows(bw, "bar:", label, tip, label, "", enabled, down, result): return
   let r = place(bw, rowH)
   let id = idOfLabel("bar:", label, tip)
   let lit = toolRun(id, r, enabled)
@@ -9430,19 +9460,37 @@ proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; ico
   if open: dontAskShown.add (key, ui.frameNo)
   msgBoxOf(open, title, msg, buttons, icon, addr dontAsk, dontAskLabel)
 
+var
+  msgMeasuredFor: (Hash, int, int)
+  msgMeasured: int
+
 proc msgBoxOf(open: var bool; title, msg: string; buttons: openArray[string]; icon: MsgIcon;
               dontAsk: ptr bool; dontAskLabel: string): int =
   if not open: return 0          # (0.99.17: a closed box measures and wraps nothing -- each frame it did)
-  var tw = 0
   # (the sizes grow with the UI's: at 300% a message wrapped at 360
-  # pixels broke after every word or two, beside a tiny icon)
-  for line in wrapLines(msg, dp(360)): tw = max(tw, textWidth(line))
+  # pixels broke after every word or two, beside a tiny icon. 0.99.20: measured when the message,
+  # the size or the font changed -- an open box wrapped it again every frame)
+  let measureKey = (hash(msg), dp(360), textWidth("Mw"))     # (the font changed: "Mw" too)
+  if measureKey != msgMeasuredFor:
+    msgMeasuredFor = measureKey
+    msgMeasured = 0
+    for line in wrapLines(msg, dp(360)): msgMeasured = max(msgMeasured, textWidth(line))
+  let tw = msgMeasured
   let bw = buttons.len * dp(72) + (buttons.len - 1) * Gap
   let inner = max(tw + (if icon == miNone: 0 else: dp(48)), bw) + 8
   let w = min(inner + 2 * Pad + 10, ui.w - 16)
   let was = open
-  let last = if buttons.len > 0: buttons[^1].replace("&", "").toLowerAscii else: ""
-  dlgCloseOff = buttons.len > 1 and last notin ["cancel", "close", "ok"]
+  # (the last button is Cancel, Close or OK -- read in place: "&Cancel" is "cancel")
+  proc plainIs(b, word: string): bool =
+    var k = 0
+    for ch in b:
+      if ch == '&': continue
+      if k >= word.len or toLowerAscii(ch) != word[k]: return false
+      inc k
+    k == word.len
+  let closes = buttons.len > 0 and (plainIs(buttons[^1], "cancel") or plainIs(buttons[^1], "close") or
+                                    plainIs(buttons[^1], "ok"))
+  dlgCloseOff = buttons.len > 1 and not closes
   dlgAlert = true
   if beginDialog(open, title, w):
     row:
@@ -9456,7 +9504,8 @@ proc msgBoxOf(open: var bool; title, msg: string; buttons: openArray[string]; ic
     space(4)
     beginRow()
     space(max(0, (available() - bw) div 2))
-    for i, b in buttons:
+    for i in 0 ..< buttons.len:
+      template b: untyped = buttons[i]   # (`pairs` copies each)
       if button(b, isDefault = i == 0):
         result = i + 1
         open = false

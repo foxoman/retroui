@@ -38,10 +38,12 @@ type
     cone*: float                 ## a spot: how wide, degrees (0: 50)
 
 proc toJson*(l: RelightLight): JsonNode =
+  ## The light as JSON, as the document keeps it.
   %*{"kind": $l.kind, "x": l.x, "y": l.y, "height": l.height, "radius": l.radius, "intensity": l.intensity,
      "color": int64(l.color), "angle": l.angle, "cone": l.cone}
 
 proc relightLightFrom*(j: JsonNode): RelightLight =
+  ## A light read back from its `toJson`.
   for k in RelightKind:
     if $k == j{"kind"}.getStr: result.kind = k
   result.x = clamp(j{"x"}.getFloat(0.5), -1.0, 2.0)

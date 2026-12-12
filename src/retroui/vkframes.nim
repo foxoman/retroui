@@ -1036,12 +1036,3 @@ proc vgStop() =
 proc vulkanRendererOn*(): bool = gStarted and not gLost
   ## (0.99.2) Frames are drawn by Vulkan.
 
-proc vulkanRendererRelays*(w = 0, h = 0): GpuRelays {.deprecated: "0.99.6: OpenGL ES on Vulkan is gone -- " &
-    "Vulkan draws through its own backend: `drawWithVulkan`, `setGpuApis([gaVulkan])`".} =
-  ## (0.99.2 to 0.99.5: the GPU renderer's OpenGL ES relays on Vulkan) The driver's own relays, as
-  ## they are: Vulkan draws through its backend (`retroui/gpuframes`' `drawWithVulkan`).
-  discard w
-  discard h
-  gpuRelays
-
-template vkglCopiesInPass*(): int {.deprecated: "0.99.6: vulkanCopiesInPass".} = vulkanCopiesInPass

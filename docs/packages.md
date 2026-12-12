@@ -9,12 +9,13 @@ in the Widget Box. Nothing to copy, no build file to edit.
 I wanted this so a wrapper written once -- ExoPlayer, a maps SDK, a payment library -- can live
 in its own repository and be used by anyone in one line.
 
-Two packages come with the kit, in `packages/`:
+Three packages come with the kit, in `packages/`:
 
 | | What | Made of |
 |---|---|---|
 | [retro_gauges](../packages/retro_gauges) | `dial`: a dial gauge -- a speed, a level, a load -- in Retro Designer too | Nim only |
 | [retro_exoplayer](../packages/retro_exoplayer) | `exoView`: Media3's ExoPlayer on Android (HLS, DASH, MP4, WebM...), the kit's `videoView` elsewhere; 0.2: `streamView`, a stream's player for a TV's (headers, retries, tracks, subtitles' words, preload, FFmpeg's sound decoders, its picture under the drawing or from the GPU) | Nim, and Java with ExoPlayer in it |
+| [retro_cef](../packages/retro_cef) | (0.99.20) Chromium -- CEF -- as a `webView` engine (`engineName = "cef"`), its pages painted in the app's frame (`inFrame = true`), input given as Chromium's own; Linux first | Nim against CEF's C API and its library (`get-cef.sh`, `-d:cefRoot`) |
 
 ## Using one
 

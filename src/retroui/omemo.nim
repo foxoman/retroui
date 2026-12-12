@@ -219,6 +219,7 @@ proc ed25519Pub*(seed: string): string =
   rawPub(p)
 
 proc ed25519Sign*(seed, msg: string): string =
+  ## `msg` signed with the Ed25519 key of the 32-byte `seed` (64 bytes; IOError when it cannot).
   need()
   let p = pkNewPriv(KindEd25519, nil, bp(seed), 32)
   if p == nil: raise newException(IOError, "bad seed")
@@ -232,6 +233,7 @@ proc ed25519Sign*(seed, msg: string): string =
   result = move o
 
 proc ed25519Verify*(pub, msg, sig: string): bool =
+  ## `sig` is a signature of `msg` by the Ed25519 public key `pub`.
   need()
   if pub.len != 32 or sig.len != 64: return false
   let p = pkNewPub(KindEd25519, nil, bp(pub), 32)
@@ -424,6 +426,7 @@ type Identity* = object
   edPub*: string
 
 proc identityOf*(seed: string): Identity =
+  ## The identity of the 32-byte `seed`: its X25519 keys and its Ed25519 public key.
   result.seed = seed
   var h = sha512(seed)
   h.setLen(32)
@@ -434,6 +437,7 @@ proc identityOf*(seed: string): Identity =
   result.edPub = ed25519Pub(seed)
 
 proc xedSign*(id: Identity; msg: string): string =
+  ## `msg` signed by the identity `id` (XEdDSA: checked with its X25519 public key, `xedVerify`).
   result = ed25519Sign(id.seed, msg)
   result[63] = char(byte(result[63]) or (byte(id.edPub[31]) and 0x80))
 
@@ -452,6 +456,7 @@ type KeyPair* = object
   priv*, pub*: string
 
 proc newKeyPair*(): KeyPair =
+  ## A new X25519 key pair from the system's random bytes.
   var p = randomBytes(32)
   p[0] = char(byte(p[0]) and 248)
   p[31] = char((byte(p[31]) and 127) or 64)

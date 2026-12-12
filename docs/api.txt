@@ -234,6 +234,7 @@ module retroui/background
   proc folderAsync(path: string; showHidden = false; priority = 10; group = 0; onDone: TaskDone = nil; quick = false): int
   proc forgetLater(what: AskKind; under = "")
   proc later(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): tuple[known: bool, value: seq[string]]
+  proc laterValue(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): ptr seq[string]
   proc pageAsync(path: string; page: int; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil): int
   proc pictureAsync(path: string; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil; cover = false; compact = false; upper = false): int
   proc tasksAsked(): int
@@ -900,8 +901,6 @@ module retroui/core
   const LayerPopup
   const LayerTip
   const Mahogany
-  const MatteDark
-  const MatteLight
   const Midnight
   const Mint
   const NightNotes
@@ -930,7 +929,6 @@ module retroui/core
   const TouchTextEm
   const Twilight
   const builtinThemes
-  const lookMatte
   const retroFrame
   iterator controlPlaces(): Rect
   iterator widgetStates(): (Id, WState)
@@ -1096,7 +1094,6 @@ module retroui/core
   proc makeId(seed: uint32): Id
   proc markDouble(id: Id)
   proc markStarting(how = "start")
-  proc matteLook(): bool
   proc memoEnd()
   proc memoNote(token: uint64; r: Rect; wait: bool): bool
   proc memoReplayed(key: string; inputs: Hash): bool
@@ -1231,6 +1228,7 @@ module retroui/core
   proc translating(): bool
   proc trn(n: int; one: string; many: string): string
   proc uiLanguageCode(): string
+  proc uiLanguageGeneration(): int
   proc uiScale(): int
   proc underFocus(key: string)
   proc underHasKeys(): string
@@ -1266,6 +1264,7 @@ module retroui/core
   template covering(body: untyped): untyped
   template guarded(where: string; body: untyped)
   template inert(body: untyped)
+  template keptText(key: typed; body: untyped): untyped
   template memo(key: string; inputs: typed; body: untyped)
   template padded(n: int; body: untyped)
   template redraw(u: Ctx): bool
@@ -1878,7 +1877,6 @@ module retroui/feeds
   proc transcriptText(text: string): string
   type Chapter fields: start title url image
   type Episode fields: title guid link audio mime bytes notes image seconds published season number chapters transcript
-  type Feed
   type FeedLink
   type NewsFeed fields: url title link author description image language episodes
 
@@ -1949,7 +1947,7 @@ module retroui/files
   proc trashFor(path: string): string
   proc trashItems(): seq[TrashItem]
   proc undo(): tuple[error: string, touched: seq[string]]
-  proc undoLabel(): string
+  proc undoLabel(): lent string
   proc uniqueName(dir: string; name: string): string
   proc validName(name: string): string
   proc watchFolder(path: string; recursive = false; everyMs = 1000): FolderWatch
@@ -2031,7 +2029,7 @@ module retroui/filewidgets
   proc picturesDir(): string
   proc pixelsKept(c: PictureCache): int
   proc placeGlyph(name: string): string
-  proc placeList(): seq[tuple[name, path: string]]
+  proc placeList(): lent seq[tuple[name, path: string]]
   proc placesView(favorites: openArray[string] = []; height = -1; key = ""): string
   proc propertiesDialog(open: var bool; items: openArray[FileItem]): bool
   proc quickLook(m: FolderModel; open: var bool; viewer: proc (f: FileItem; h: int): bool = nil): PreviewEvent
@@ -2380,13 +2378,6 @@ module retroui/gfx
   const MaxLayers
   const PixIconFirst
   const builtinUiFonts
-  const ufFixedsys
-  const ufKawkab
-  const ufOpenSans
-  const ufRetro
-  const ufSmooth
-  const ufSuhar
-  const ufW98
   proc add(m: var LineMeter; s: openArray[char])
   proc addPageReader(exts: openArray[string]; read: PageReader)
   proc addPictureReader(exts: openArray[string]; read: PictureReader)
@@ -2540,7 +2531,6 @@ module retroui/gfx
   proc setHdText(on: bool)
   proc setLayer(n: int)
   proc setLineIcons(on: bool; ink = Color(r: 0, g: 0, b: 0, a: 255))
-  proc setPixelFont(on: bool)
   proc setPixelIcon(i: int; small: sink Icon; big: sink Icon = Icon())
   proc setPixelIconSource(count: int; load: proc (i: int): tuple[small, big: Icon] {.nimcall.})
   proc setPixelTwin(i: int; glyph: string; color = 0'u32)
@@ -2579,7 +2569,6 @@ module retroui/gfx
   proc trimDrawingAtRest(deep = true)
   proc uiFont(): UiFont
   proc union(a: Rect; b: Rect): Rect
-  proc usesPixelFont(): bool
   proc vline(x: int; y: int; h: int; c: Color)
   proc warmText(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g: 0, b: 0, a: 255))
   proc width(m: LineMeter): int
@@ -2625,6 +2614,7 @@ module retroui/gfx
   var presFrames
   var presentThreadOn
   var pxScale
+  var scrollMoveWhy
   var scrollMoves
   var scrollMovesAlways
   var smallCopyBudget
@@ -2814,7 +2804,6 @@ module retroui/gpucompute
 module retroui/gpuframes
   proc drawWithAngle()
   proc drawWithVulkan()
-  proc drawWithVulkanGl()
   proc drawnWithAngle(): bool
   proc drawnWithVulkan(): bool
   proc framesShownWith(): FrameApi
@@ -3579,7 +3568,7 @@ module retroui/liveeffects
   proc tweak(p: Path; h: float; v: float; seed = 1): Path
   proc twist(p: Path; angle: float): Path
   proc warpEffect(p: Path; style: int; bend: float; hDist: float; vDist: float; vertical = false): Path
-  proc zigZag(p: Path; size: float; ridges: float; smooth: bool): Path
+  proc zigzag(p: Path; size: float; ridges: float; smooth: bool): Path
 
 module retroui/liveshapes
   proc defaultParams(k: LiveShape): ShapeParams
@@ -4634,7 +4623,6 @@ module retroui/nnet
   proc wholes(dims: openArray[int]; values: openArray[int64] = []): Tensor
   type ModelError
   type Net fields: model path
-  type NetError
   type Tensor fields: dims f i isInt
   var netProfile
   var netTimes
@@ -5430,7 +5418,7 @@ module retroui/photo
   proc toBitmap(d: Doc; bg = 0'u32): Bitmap
   proc toBitmapMode(d: Doc; dither = true; threshold = 128)
   proc toCMYK(d: Doc)
-  proc toCmyk(p: uint32): tuple[c, m, y, k: int]
+  proc toCMYK(p: uint32): tuple[c, m, y, k: int]
   proc toDuotone(d: Doc; inks: seq[DuotoneInk])
   proc toGrayscale(d: Doc)
   proc toHsb(p: uint32): tuple[h, s, b: float]
@@ -8312,18 +8300,6 @@ module retroui/typeforms
 
 module retroui/typeset
   const FauxBoldEm
-  const fSuhar
-  const fSuharBold
-  const fSuharBoldItalic
-  const fSuharItalic
-  const fSuharLight
-  const fSuharLightBold
-  const fSuharLightBoldItalic
-  const fSuharLightItalic
-  const fSuharRead
-  const fSuharReadBold
-  const fSuharReadBoldItalic
-  const fSuharReadItalic
   iterator asciiGlyphs(s: openArray[char]; base: FaceId): PGlyph
   proc advanceFactor(id: FaceId): float32
   proc arabicSource(bold: bool; italic = false): FaceId
@@ -8362,7 +8338,6 @@ module retroui/typeset
   proc shownRtl(s: string): bool
   proc strongDir(s: string): int
   proc styled(id: FaceId; bold: bool; italic: bool): FaceId
-  proc suharFace(id: FaceId): bool
   proc textIsRtl(s: string): bool
   proc thaiPlace(letter: int; lf: Face; lg: int; mark: int; mf: Face; mg: int; above = 0.0'f32; beforeAm = false): tuple[left, y: float32]
   proc threadFace(id: FaceId): Face
@@ -8642,6 +8617,8 @@ module retroui/uirelays/eglload
 
 module retroui/uirelays/input
   const OutsideWindow
+  iterator eachWaitFd(): cint
+  proc addWaitSource(fd: cint; ready: proc (): bool {.nimcall, gcsafe.})
   proc addWaitSource(fds: proc (): seq[cint] {.nimcall, gcsafe.}; ready: proc (): bool {.nimcall, gcsafe.})
   proc getClipboardImage(): ClipImage
   proc getClipboardText(): string
@@ -8669,7 +8646,7 @@ module retroui/uirelays/input
   type KeyCode enum: KeyNone KeyA KeyB KeyC KeyD KeyE KeyF KeyG KeyH KeyI KeyJ KeyK KeyL KeyM KeyN KeyO KeyP KeyQ KeyR KeyS KeyT KeyU KeyV KeyW KeyX KeyY KeyZ Key0 Key1 Key2 Key3 Key4 Key5 Key6 Key7 Key8 Key9 KeyF1 KeyF2 KeyF3 KeyF4 KeyF5 KeyF6 KeyF7 KeyF8 KeyF9 KeyF10 KeyF11 KeyF12 KeyEnter KeySpace KeyEsc KeyTab KeyBackspace KeyDelete KeyInsert KeyLeft KeyRight KeyUp KeyDown KeyPageUp KeyPageDown KeyHome KeyEnd KeyCapslock KeyComma KeyPeriod KeySlash KeyMinus KeyEqual KeyPlus KeyLeftBracket KeyRightBracket KeySemicolon KeyQuote KeyBackslash KeyBackquote KeyMenu
   type Modifier enum: ShiftPressed CtrlPressed AltPressed GuiPressed
   type MouseButton enum: LeftButton RightButton MiddleButton BackButton ForwardButton
-  type WaitSource fields: fds ready
+  type WaitSource fields: fds ready fd1
   var clipboardRelays
   var globalKeyRelays
   var inputRelays
@@ -9024,10 +9001,8 @@ module retroui/vulkan
   proc vulkanReady(): bool
   proc vulkanRendererError(): string
   proc vulkanRendererOn(): bool
-  proc vulkanRendererRelays(w = 0; h = 0): GpuRelays
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
-  template vkglCopiesInPass(): int
   var keptBudget
   var vulkanCopiesInPass
 
@@ -9062,8 +9037,10 @@ module retroui/webnative
   proc hostRegex(host: string): string
   proc isUnder(host: string; sites: openArray[string]): bool
   proc mimeOf(path: string): string
+  proc webInputScript(e: WebInput): string
   proc webNativeAllow(key: string; hosts: seq[string])
   proc webNativeAppFolder(folder: string)
+  proc webNativeAppFolderNow(): string
   proc webNativeAppUrl(path: string): string
   proc webNativeAutoplay(key: string; on: bool)
   proc webNativeAvailable(): bool
@@ -9093,6 +9070,7 @@ module retroui/webnative
   type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone
   type WebNav enum: wnBack wnForward wnReload wnStop wnPrint
   type WebPermission enum: wpCamera wpMicrophone wpLocation wpNotifications
+  var webFramesBySnapshot
   var webPageBase
 
 module retroui/webp
@@ -9153,8 +9131,8 @@ module retroui/widgets
   proc captionMark(r: Rect; mark: CaptionMark; pressed = false; enabled = true)
   proc captionRestore(r: Rect; pressed = false)
   proc captionStrip(r: Rect; title: string)
-  proc checkBox(b: Rect; checked: bool; down: bool; enabled: bool; hot = false; mixed = false; mark = -1.0)
   proc checkSize(): int
+  proc checkbox(b: Rect; checked: bool; down: bool; enabled: bool; hot = false; mixed = false; mark = -1.0)
   proc checkbox(label: string; v: var CheckState; enabled = true): bool
   proc checkbox(label: string; v: var bool; enabled = true): bool
   proc clusterAfter(s: string; i: int): int

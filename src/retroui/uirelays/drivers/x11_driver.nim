@@ -4057,7 +4057,7 @@ proc x11WaitEvent(e: var input.Event; timeoutMs: int;
         xFdSet(fd, addr fds)
         top = max(top, fd)
     # (and the program's own sockets: `addWaitSource`)
-    for fd in waitSourceFds():
+    for fd in eachWaitFd():
       xFdSet(fd, addr fds)
       top = max(top, fd)
     if gWakeRead >= 0:

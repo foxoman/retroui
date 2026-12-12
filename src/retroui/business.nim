@@ -1211,7 +1211,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         else: arrow(hr.x + hr.w div 2, y + rowH div 2, dRight, th.text, 4)
     if boxW > rhW:
       let bs = dp(13)
-      checkBox(rect(area.x - sx + rhW + (boxW - rhW - bs) div 2, y + (rowH - bs) div 2,
+      checkbox(rect(area.x - sx + rhW + (boxW - rhW - bs) div 2, y + (rowH - bs) div 2,
                     bs, bs), marked != nil and marked[][ri], false, enabled)
     var cx = x0
     for ci in 0 ..< cols.len:
@@ -1250,7 +1250,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
                    of alLeft: cr.x + 4
                    of alRight: cr.x + cr.w - bs - 5
                    of alCenter: cr.x + (cr.w - bs) div 2
-          checkBox(rect(bx, y + (rowH - bs) div 2, bs, bs), isChecked(v), false,
+          checkbox(rect(bx, y + (rowH - bs) div 2, bs, bs), isChecked(v), false,
                    enabled and cols[ci].editable)
         of ckColor:
           let c = namedColor(v)
@@ -2244,7 +2244,7 @@ proc iconView*(count: int; label: proc (i: int): string;
       if i == sel and hit.focused: dots(lr, fg)
     if checkboxes:
       let bs = dp(13)
-      checkBox(rect(tr.x + 3, tr.y + 3, bs, bs), marked[i], false, true)
+      checkbox(rect(tr.x + 3, tr.y + 3, bs, bs), marked[i], false, true)
     if result.dropOver == i: dropHighlight(inset(tr, 1))
   if press.id == id and press.band:
     let bx = if cw: press.x + (press.top - top) else: press.x
@@ -2688,7 +2688,7 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
     let y = r.y + 1 + i * rowH - off
     let bs = dp(13)
     let b = rect(area.x + 4, y + (rowH - bs) div 2, bs, bs)
-    checkBox(b, checked[i], false, enabled)
+    checkbox(b, checked[i], false, enabled)
     text(b.x + bs + dp(6), y + (rowH - FontH) div 2, items[i],
          if enabled: th.fieldText else: th.gray)
     if hit.focused and i == cur:

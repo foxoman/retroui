@@ -1,9 +1,27 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.19 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.20 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.20
+
+`keptText(key, body)` makes a text once for its key at its place in the code and gives the kept
+one after: `label(keptText(n, "Pressed " & $n & " times"))`, `beginArea(keptText(i, "row" & $i))`
+-- no `(n, text)` of your own to keep. The key is anything `hash` takes -- several as `hash(a) !& hash(b)`
+(a tuple of texts copies them); the texts are kept for the app's life, so key them by what is shown, not by time.
+More that allocates every frame without looking like it: `for i, x in aSeq` copies each `x` (read
+`aSeq[i]` by index, or `template x: untyped = aSeq[i]`); `let x = aSeq[i]` copies; `if c: a else:
+b` between two texts that are not literals copies the one chosen; `[a, b]` of text variables
+copies them; `@arr` makes a seq; `tr(s)` copies a text that is not a literal (`if translating():
+tr(s) else: s`); a closure in a proc makes that proc's room at every call, even when the closure
+does not run (a `job(proc ...)` in a page's proc: put it in a proc of its own). A menu or a sheet's
+items: make them while it is open, and keep them while it closes. The kit's own -- a message box, the
+tabs and tab strips, labels of several lines, the path and drive bars, the folder tree, `factList`,
+`pictureAt`, markdown, the frame profiler, memos -- make nothing now; `placeList()` and `undoLabel()`
+are given as kept, `laterValue` is `later` without the copy. A `webView` still gives its page's
+address and title in its event each frame: two texts.
 
 ## New in 0.99.19
 
@@ -252,7 +270,7 @@ first frame made 88 glyphs and sent 138 masks in it, 13 ms).
   install), a page with WebGPU, then WebGL 2 (`retroui/webgpu`; `?webgpu=0` or `Retro.boot({ webgpu:
   false })` keeps WebGL 2); `RETRO_GPU_API=d3d12|d3d11`, `-d:useD3D12`, `-d:useD3D11`,
   `RETRO_D3D_DEBUG=1` (the debug layer's words on stderr). OpenGL ES on Vulkan is gone:
-  `drawWithVulkan()` (`drawWithVulkanGl` and `vulkanRendererRelays` are deprecated). An app's own
+  `drawWithVulkan()` (`drawWithVulkanGl` and `vulkanRendererRelays` are gone, 0.99.20). An app's own
   OpenGL shaders still ask for `setGpuApis([gaGl])`.
 
 - Pictures in less memory (0.99): `decodeJpeg(data, scale = 2, format = bfRgb565)` (two bytes a

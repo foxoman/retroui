@@ -17,7 +17,7 @@
 ## runAll(job)                     # (in an app: `run(job)` each frame)
 ## ```
 
-import std/[os, times, strutils, algorithm, monotimes]
+import std/[os, times, strutils, algorithm, monotimes, hashes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import gfx, icons, business, zip, tar, docfs, core, digest, busy
 import std/tables
@@ -1858,9 +1858,20 @@ proc remember*(j: FileJob) =
 
 proc canUndo*(): bool = undoSteps.len > 0
   ## There is a file operation to undo (see `undoLabel`).
-proc undoLabel*(): string =
-  ## "Undo Rename notes.txt" ("Undo" when there is nothing).
-  if undoSteps.len == 0: tr("Undo") else: tr("Undo ") & undoSteps[^1].what
+var
+  undoLabelKept: string
+  undoLabelOf: Hash = 1
+
+proc undoLabel*(): lent string =
+  ## "Undo Rename notes.txt" ("Undo" when there is nothing). (0.99.20) Made when the last step or
+  ## the language changed, given as it is kept: a menu or a tip that shows it every frame makes
+  ## nothing.
+  let k = hash(undoSteps.len) !& (if undoSteps.len > 0: hash(undoSteps[^1].what) else: 0) !&
+          hash(uiLanguageGeneration())
+  if k != undoLabelOf:
+    undoLabelOf = k
+    undoLabelKept = if undoSteps.len == 0: tr("Undo") else: tr("Undo ") & undoSteps[^1].what
+  undoLabelKept
 
 proc undo*(): tuple[error: string; touched: seq[string]] =
   ## Takes back the last step: names back, moves back, copies and new items

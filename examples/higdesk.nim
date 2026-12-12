@@ -81,11 +81,21 @@ proc save(): bool =
   saveDlg = true
   false                   # (not saved yet: the dialog asks where)
 
-proc change(label: string; edit: proc ()) =
-  ## (a change to the report, kept for Undo under its name)
-  let before = report
-  edit()
-  history.record(label, report, before)
+template change(label: string; edit: untyped) =
+  ## (a change to the report, kept for Undo under its name; a template, not a closure: a closure
+  ## over the frame's locals makes the frame's room anew every frame)
+  block:
+    let before = report
+    edit
+    history.record(label, report, before)
+
+# (kept from frame to frame, made again only when what they show changed: nothing at rest)
+var
+  titleShown, sectionsText, propsTitle, docShown: string
+  titleOf: (string, bool, string)
+  sectionsOf = -1
+  names: seq[string]
+  nameEdit, bodyEdit: string
 
 proc fillSheet() =
   pTitle = report.title
@@ -97,7 +107,7 @@ proc fillSheet() =
   propsChanged = false
 
 proc applySheet() =
-  change("Properties") do ():
+  change("Properties"):
     report.title = pTitle
     report.author = pAuthor
     report.summaryLines = pLines
@@ -105,8 +115,12 @@ proc applySheet() =
       for s in report.sections.mitems: s.inSummary = pSummary == csOn
 
 app "Retro Report", 720, 480:
-  let wanted = docName() & (if history.changed: "*" else: "") & " - Retro Report"
-  if ui.title != wanted: setTitle(wanted)
+  if titleOf != (path, history.changed, report.title):
+    titleOf = (path, history.changed, report.title)
+    docShown = docName()
+    titleShown = docShown & (if history.changed: "*" else: "") & " - Retro Report"
+    propsTitle = report.title & " Properties"
+  if ui.title != titleShown: setTitle(titleShown)
 
   menubar:
     menu "&File":
@@ -124,13 +138,13 @@ app "Retro Report", 720, 480:
       undoMenuItems(history)
       menuSeparator()
       if menuItem("&Add Section", "Ctrl+Enter", hint = "A new section after this one"):
-        change("Add Section") do ():
+        change("Add Section"):
           report.sections.insert(Section(name: "New Section"), sel + 1)
         inc sel
       if menuItem("&Delete Section", enabled = report.sections.len > 1,
                   hint = if report.sections.len > 1: "Takes this section out of the report"
                          else: "A report keeps one section at least"):
-        change("Delete Section") do ():
+        change("Delete Section"):
           report.sections.delete(sel)
         sel = min(sel, report.sections.high)
     menu "&View":
@@ -150,7 +164,7 @@ app "Retro Report", 720, 480:
     if toolButton(nfRedo, "Redo", enabled = history.canRedo): history.redo()
     toolSeparator()
     if toolButton(nfPlus, "Add Section (Ctrl+Enter)"):
-      change("Add Section") do ():
+      change("Add Section"):
         report.sections.insert(Section(name: "New Section"), sel + 1)
       inc sel
     if toolButton(nfInfo, "Properties"):
@@ -158,44 +172,51 @@ app "Retro Report", 720, 480:
       propsOpen = true
 
   if showStatusBar:
-    let hint = menuHint()
-    statusbar(if hint.len > 0: hint
-              elif status.len > 0: status
-              elif history.changed: "Modified" else: "Ready",
-              $report.sections.len & " sections")
+    if sectionsOf != report.sections.len:
+      sectionsOf = report.sections.len
+      sectionsText = $sectionsOf & " sections"
+    # (each its own call: an `if` choosing between two strings copies the one it gives)
+    if menuHint().len > 0: statusbar(menuHint(), sectionsText)
+    elif status.len > 0: statusbar(status, sectionsText)
+    else: statusbar(if history.changed: "Modified" else: "Ready", sectionsText)
 
   row([200, -1]):
     col:
       label "&Sections:"
-      var names: seq[string]
-      for s in report.sections: names.add s.name
+      var same = names.len == report.sections.len
+      if same:
+        for i, s in report.sections:
+          if names[i] != s.name: same = false
+      if not same:
+        names.setLen 0
+        for s in report.sections: names.add s.name
       if listbox(names, sel, rows = -1): status = ""
       helpText "The report's sections, in order. Choose one to edit it on the right."
     col:
       form 90:
         field "&Name:":
-          var name = report.sections[sel].name
-          if edit(name):
-            change("Rename") do (): report.sections[sel].name = name
+          if nameEdit != report.sections[sel].name: nameEdit = report.sections[sel].name
+          if edit(nameEdit):
+            change("Rename"): report.sections[sel].name = nameEdit
         field "":
           var inSummary = report.sections[sel].inSummary
           if checkbox("In the s&ummary", inSummary):
-            change("Summary") do (): report.sections[sel].inSummary = inSummary
+            change("Summary"): report.sections[sel].inSummary = inSummary
           helpText "Its first lines go in the summary at the top of the printed report."
-      var body = report.sections[sel].body
-      if editArea(body, lines = -1):
+      if bodyEdit != report.sections[sel].body: bodyEdit = report.sections[sel].body
+      if editArea(bodyEdit, lines = -1):
         let before = report
-        report.sections[sel].body = body
+        report.sections[sel].body = bodyEdit
         history.record("Typing", report, before, merge = "typing" & $sel)
 
   undoKeys(history)
   if hotkeyPressed("Ctrl+S"): discard save()
   if hotkeyPressed("Ctrl+Enter"):
-    change("Add Section") do ():
+    change("Add Section"):
       report.sections.insert(Section(name: "New Section"), sel + 1)
     inc sel
 
-  let answer = propertySheet(propsOpen, report.title & " Properties", propsPage,
+  let answer = propertySheet(propsOpen, propsTitle, propsPage,
                              ["General", "Summary"], 420, propsChanged):
     case propsPage
     of 0:
@@ -227,6 +248,6 @@ app "Retro Report", 720, 480:
   aboutBox(aboutOpen, "Retro Report", "1.0",
            ["The desktop app of the Retro UI Interface Guidelines."])
 
-  closeGuard(history.changed, docName()) do () -> bool:
+  closeGuard(history.changed, docShown) do () -> bool:
     closeAfterSave = true                  # (no file yet: closed once it is named and saved)
     save()

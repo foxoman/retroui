@@ -18,6 +18,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, math, atomics]
+from std/times import Time, `==`
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 when not compileOption("threads") or defined(ios):
   import std/times     # (epochTime: the inbox looked at without a watcher, a shake)
@@ -230,9 +231,15 @@ proc readInbox() {.nimcall.} =
 
 when compileOption("threads"):
   proc watchInbox(dir: string) {.thread.} =
-    ## (a look at the inbox every 0.3 s: the screen's loop woken when something came)
+    ## (a look at the inbox every 0.3 s: the screen's loop woken when something came. 0.99.20: the
+    ## folder read only when its time changed -- something came or went --, not three times a
+    ## second: reading it made its files' names each time)
+    var seenAt: Time
     while true:
       sleep(300)
+      let at = try: getLastModificationTime(dir) except CatchableError: Time()
+      if at == seenAt: continue
+      seenAt = at
       var found = false
       try:
         for f in inboxFiles(dir):

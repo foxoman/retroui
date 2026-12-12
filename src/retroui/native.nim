@@ -771,8 +771,17 @@ proc systemDarkMode*(): bool =
   ## screenshot.
   when defined(wasm): return systemCall("dark", "") == "1"
   else:
-    let forced = if darkSaid.len > 0: darkSaid else: getEnv("RETRO_SYSTEM_DARK")
-    if forced.len > 0: return forced notin ["0", "false", "no", "off"]
+    # (asked each frame: the setting read where it is -- a copy of it, or of the environment's
+    # word, was made at every call, 0.99.20)
+    if darkSaid.len > 0: return darkSaid notin ["0", "false", "no", "off"]
+    when defined(posix):
+      proc cGetenv(name: cstring): cstring {.importc: "getenv", header: "<stdlib.h>".}
+      let e = cGetenv("RETRO_SYSTEM_DARK")
+      if e != nil and e[0] != '\0':
+        return not (e == cstring"0" or e == cstring"false" or e == cstring"no" or e == cstring"off")
+    else:
+      let forced = getEnv("RETRO_SYSTEM_DARK")
+      if forced.len > 0: return forced notin ["0", "false", "no", "off"]
     let now = epochTime()
     if now - darkCache.at < 5: return darkCache.v
     var dark = false

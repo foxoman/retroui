@@ -41,12 +41,15 @@ const
            ("What's New", News)]
     ## (the pages of the tree but the guide's and the lessons')
 
-proc root(): string =
+proc rootOf(): string =
   ## (where the pages are: the site's files in a browser, else beside the program or here)
   when defined(wasm): "/app"
   else:
     let d = getAppDir()
     if fileExists(d / Home): d else: RepoDir
+
+let rootDir = rootOf()       # (found once: not the program's folder asked of the system each frame)
+template root(): string = rootDir
 
 var
   texts: Table[string, string]           # (the pages read: the file's text)
@@ -85,9 +88,8 @@ proc linksIn(md, prefix: string; dirs: bool): seq[(string, string)] =
       result.add (title, target)
     i = b
 
-proc readPage(path: string): string =
-  ## (a page's text, read once; What's New: the latest versions, the rest on GitHub)
-  if path in texts: return texts[path]
+proc readPageNow(path: string): string =
+  ## (a page's text; What's New: the latest versions, the rest on GitHub)
   result = try: readFile(root() / path)
            except CatchableError: "# Not found\n\nThere is no page `" & path & "` here: [back to the start](" &
                                   relativePath(Home, path.parentDir, '/') & ")."
@@ -105,7 +107,11 @@ proc readPage(path: string): string =
     if at > 0:
       result = result[0 ..< at] & "\n\n---\n\nThe versions before these: [the whole history](" & Repo &
                "/blob/main/CHANGELOG.md).\n"
-  texts[path] = result
+
+proc readPage(path: string): lent string =
+  ## (a page's text, read once -- given as it is kept, not a copy each frame)
+  if path notin texts: texts[path] = readPageNow(path)
+  texts[path]
 
 proc titleOf(path: string): string =
   for (t, p) in Pages: (if p == path: return t)
@@ -229,7 +235,7 @@ proc followAddress() =
 # ---- the page read ---------------------------------------------------------------------------------
 
 proc pageView(path: string) =
-  let ev = markdownView(readPage(path), -1, baseDir = root() / path.parentDir, key = path)
+  let ev = markdownView(readPage(path), -1, baseDir = keptText(path, root() / path.parentDir), key = path)
   if ev.link.len > 0: follow(ev.link, path)
 
 proc aboutText(): string =

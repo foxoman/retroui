@@ -33,13 +33,20 @@ proc goodHost*(h: string): bool =
     h.allIt(it in {'a'..'z', '0'..'9', '-', '.'})
 
 proc goodIpv4*(s: string): bool =
-  ## `s` is an IPv4 address (1.1.1.1).
-  let parts = s.split('.')
-  if parts.len != 4: return false
-  for p in parts:
-    if p.len == 0 or p.len > 3 or not p.allIt(it in Digits): return false
-    if parseInt(p) > 255: return false
-  true
+  ## `s` is an IPv4 address (1.1.1.1). (Read in place: nothing made -- the list asks each frame.)
+  var parts, digits, v = 0
+  for c in s:
+    if c == '.':
+      if digits == 0: return false
+      inc parts
+      digits = 0
+      v = 0
+    elif c in Digits:
+      inc digits
+      v = v * 10 + (ord(c) - ord('0'))
+      if digits > 3 or v > 255: return false
+    else: return false
+  parts == 3 and digits > 0
 
 proc goodIpv6*(s: string): bool =
   ## `s` looks like an IPv6 address (2606:4700::1111): hex digits and colons.

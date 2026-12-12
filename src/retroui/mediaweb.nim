@@ -41,37 +41,45 @@ proc refresh(p: MediaPlayer) =
   p.failed = p.state[2] != 0
 
 proc close*(p: MediaPlayer) =
+  ## The player let go of (its video element removed).
   if p != nil and p.id > 0:
     rwVideoClose(p.id)
     p.id = 0
 
 proc play*(p: MediaPlayer) =
+  ## Playing from where it is.
   if p != nil and p.id > 0:
     p.ended = false
     rwVideoPlay(p.id, 1)
 
 proc pause*(p: MediaPlayer) =
+  ## Paused where it is.
   if p != nil and p.id > 0: rwVideoPlay(p.id, 0)
 
 proc playing*(p: MediaPlayer): bool =
+  ## It is playing (not paused or ended).
   if p == nil or p.id <= 0: return false
   p.refresh()
   p.state[0] != 0
 
 proc positionMs*(p: MediaPlayer): int =
+  ## Where it is, in milliseconds.
   if p == nil or p.id <= 0: return 0
   p.refresh()
   p.state[3]
 
 proc durationMs*(p: MediaPlayer): int =
+  ## How long it is, in milliseconds (0: not known yet).
   if p == nil or p.id <= 0: return 0
   p.refresh()
   p.state[4]
 
 proc seekMs*(p: MediaPlayer; ms: int) =
+  ## Moved to `ms` milliseconds.
   if p != nil and p.id > 0: rwVideoSeek(p.id, cint(ms))
 
 proc setVolume*(p: MediaPlayer; v: float) =
+  ## Its sound at `v` (0..1).
   if p != nil and p.id > 0: rwVideoVolume(p.id, cdouble(v))
 
 proc setRate*(p: MediaPlayer; rate: float) =

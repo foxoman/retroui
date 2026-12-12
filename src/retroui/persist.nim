@@ -782,11 +782,13 @@ proc `==`*(a, b: Rope): bool = a.root == b.root or (a.len == b.len and $a == $b)
 # ---- to NIF and back ----------------------------------------------------------------------------
 
 proc writeNifOf*[T](w: var NifWriter; v: PVec[T]) =
+  ## `v` written to the NIF writer, as `readNifOf` reads it back.
   w.open("pvec")
   for x in v: w.writeNif(x)
   w.close()
 
 proc readNifOf*[T](n: NifNode; v: var PVec[T]) =
+  ## `v` read from the NIF node `writeNifOf` wrote.
   if n.kind != nifTree: raise newException(NifError, "NIF: (pvec ...) expected")
   var b = vecBuilder[T](n.kids.len)
   for k in n.kids:
@@ -796,6 +798,7 @@ proc readNifOf*[T](n: NifNode; v: var PVec[T]) =
   v = freeze(b)
 
 proc writeNifOf*[K, V](w: var NifWriter; m: PMap[K, V]) =
+  ## `v` written to the NIF writer, as `readNifOf` reads it back.
   w.open("pmap")
   for k, v in m:
     w.open("kv")
@@ -805,6 +808,7 @@ proc writeNifOf*[K, V](w: var NifWriter; m: PMap[K, V]) =
   w.close()
 
 proc readNifOf*[K, V](n: NifNode; m: var PMap[K, V]) =
+  ## `v` read from the NIF node `writeNifOf` wrote.
   if n.kind != nifTree: raise newException(NifError, "NIF: (pmap ...) expected")
   m = PMap[K, V]()
   for kv in n.kids:
@@ -816,11 +820,13 @@ proc readNifOf*[K, V](n: NifNode; m: var PMap[K, V]) =
     m = m.put(k, v)
 
 proc writeNifOf*[K](w: var NifWriter; s: PSet[K]) =
+  ## `v` written to the NIF writer, as `readNifOf` reads it back.
   w.open("pset")
   for k in s: w.writeNif(k)
   w.close()
 
 proc readNifOf*[K](n: NifNode; s: var PSet[K]) =
+  ## `v` read from the NIF node `writeNifOf` wrote.
   if n.kind != nifTree: raise newException(NifError, "NIF: (pset ...) expected")
   s = PSet[K]()
   for kn in n.kids:
@@ -831,14 +837,17 @@ proc readNifOf*[K](n: NifNode; s: var PSet[K]) =
 proc writeNifOf*(w: var NifWriter; r: Rope) = w.strLit($r)
 
 proc readNifOf*(n: NifNode; r: var Rope) =
+  ## `v` read from the NIF node `writeNifOf` wrote.
   if n.kind != nifStr: raise newException(NifError, "NIF: a string expected")
   r = toRope(n.s)
 
 proc writeNifOf*[T](w: var NifWriter; b: PBox[T]) =
+  ## `v` written to the NIF writer, as `readNifOf` reads it back.
   if b.p == nil: w.emptyLit()
   else: w.writeNif(b.p.val)
 
 proc readNifOf*[T](n: NifNode; b: var PBox[T]) =
+  ## `v` read from the NIF node `writeNifOf` wrote.
   if n.kind == nifEmpty: b = PBox[T]()
   else:
     var v: T

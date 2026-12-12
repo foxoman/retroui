@@ -3,6 +3,22 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.20 (the 1.0 candidate)
+
+- The deprecated names are gone: `lookGlass`, `GlassLight`, `GlassDark` (for Matte), `ufSans`
+  and `ufMono` (for the old fonts' names), `fSans...` (for `fSuhar...`), `setUiFont`,
+  `NewsFeed` (feeds' `Feed`), `ModelError` (nnet's `NetError`), `drawWithVulkan`,
+  `vulkanCopiesInPass` -- write these. Each name is spelled one way: `checkbox`, `toCMYK`,
+  `zigzag` (looks.md, performance.md).
+- At rest, nothing made: `keptText(key, body)` for a text made from what changes seldom; several
+  keys `hash(a) !& hash(b)`; read lists by index, draw each branch of a text `if`, keep a menu's
+  items while it is closed, a `job(proc ...)` in a proc of its own (performance.md).
+- `placeList()` and `undoLabel()` are given as kept; `laterValue` is `later` without the copy;
+  `addWaitSource(fd, ready)` for one socket (performance.md).
+- A web page in the frame on macOS and Windows too: `webFramesBySnapshot = true` (controls.md).
+- Chromium as an engine of its own: `packages/retro_cef`, `webView(engineName = "cef", inFrame =
+  true)` (controls.md).
+
 ## 0.99.19
 
 - A web page in your app's frame: `webView(url, inFrame = true)` -- under your glass, in a panel

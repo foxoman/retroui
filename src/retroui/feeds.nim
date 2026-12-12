@@ -47,8 +47,6 @@ type
     title*: string
     url*, image*: string     ## a link and a picture it has ("": none)
 
-type Feed* {.deprecated: "NewsFeed -- Feed is retroui/feed's list".} = NewsFeed
-
 proc parseDuration*(s: string): int =
   ## A length as feeds write it -- "1:02:03", "62:03", "3723", "3723.5" --
   ## in seconds (0 when it is none of these).

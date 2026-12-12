@@ -6481,6 +6481,7 @@ proc listToJson(p: ParaStyle; j: JsonNode) =
   if p.listIndent != 0: j["listIndent"] = %p.listIndent
 
 proc cellToJson*(c: TableCell): JsonNode =
+  ## The table cell as JSON, as the document keeps it.
   result = newJObject()
   if c.fill != 0: result["fill"] = %int64(c.fill)
   for i, sk in c.strokes:
@@ -6497,6 +6498,7 @@ proc cellToJson*(c: TableCell): JsonNode =
     if c.diagWidth > 0: result["diagWidth"] = %c.diagWidth
 
 proc cellFrom*(j: JsonNode): TableCell =
+  ## A table cell read back from `cellToJson`.
   if j == nil or j.kind != JObject: return
   result.fill = uint32(int64(j.getF("fill")) and 0xFFFFFFFF'i64)
   for i in 0 .. 3:
@@ -6518,6 +6520,7 @@ proc cellFrom*(j: JsonNode): TableCell =
   result.diagWidth = clamp(float32(j.getF("diagWidth")), 0, 1000)
 
 proc tableToJson*(ts: TableStyle): JsonNode =
+  ## The table style as JSON, as the document keeps it.
   result = %*{"headerRows": ts.headerRows, "headerFill": int64(ts.headerFill),
               "headerColor": int64(ts.headerColor), "headerBold": ts.headerBold, "fill": int64(ts.fill),
               "bodyColor": int64(ts.bodyColor),
@@ -6557,6 +6560,7 @@ proc tableToJson*(ts: TableStyle): JsonNode =
     result["rowFmts"] = rf
 
 proc tableFrom*(j: JsonNode): TableStyle =
+  ## A table style read back from `tableToJson`.
   if j == nil or j.kind != JObject: return
   template c(k: string): uint32 = uint32(int64(j.getF(k)) and 0xFFFFFFFF'i64)
   result = TableStyle(on: true, headerRows: clamp(int(j.getF("headerRows")), 0, 100), headerFill: c("headerFill"),

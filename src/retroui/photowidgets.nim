@@ -1739,7 +1739,7 @@ proc colorPickerDialog*(open: var bool; title: string; c: var uint32;
         space(dp(6))
         # Lab and CMYK to type, as in Photoshop's picker
         var lab = toLab(pickerColor(p))
-        var cm = toCmyk(pickerColor(p))
+        var cm = toCMYK(pickerColor(p))
         var (ll, la, lb) = (lab.l, lab.a, lab.b)
         template labRow(lab0: string; v: var int; lo, hi: int) {.redefine.} =
           row:

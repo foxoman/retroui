@@ -66,12 +66,13 @@ reader listens. `id`, `r`: the widget's (the last one `interact` saw).
 A control without a `name` takes the label drawn just before it.
 
 ```nim
-proc accessName*(name: string)
+template accessName*(name: string)
 ```
 
 The name the next control is read by -- for a button with only an icon,
 a box with no label before it. (Labels name the control after them on
-their own.)
+their own.) (0.99.17) `name` is made only while a screen reader is on (`accessOn`):
+"Line " & $i made for each row each frame was the app's allocations at rest.
 
 ```nim
 proc accessNameOr*(name: string)

@@ -44,7 +44,8 @@ proc diagWhere(): string =
 proc diagFrame() =
   ## Called once a frame: the page said to the kit's frame report, the app's memory noted every
   ## ten seconds. (2.7: the frames' own count is the kit's -- `startFrameReport`, 0.99.7.)
-  profPage = diagWhere()
+  # (its name made when the page changed, written in place: not each frame -- 0.99.20)
+  profPage = keptText(hash(plOpen) !& hash(nav.page) !& hash(tab), diagWhere())
   if ui.now >= diagMemAt:
     diagMemAt = ui.now + 10_000
     diagMem.add int(memoryNumbers().program div (1024 * 1024))

@@ -136,6 +136,8 @@ proc webGl3dProgram*(vertex, fragment: string; attribs: openArray[string]): GLui
               p cast[pointer](cstring(names))))
 
 proc webGl3dBegin*(): GLint =
+  ## The GL state the 3D view draws in (no blending, scissor, depth test or culling); what
+  ## `webGl3dEnd` takes back.
   table.disable(GL_BLEND)
   table.disable(GL_SCISSOR_TEST)
   table.disable(GL_DEPTH_TEST)
@@ -145,6 +147,7 @@ proc webGl3dBegin*(): GLint =
   0
 
 proc webGl3dEnd*(old: GLint) =
+  ## The framebuffer `old` (`webGl3dBegin`'s) bound again.
   table.bindFramebuffer(GL_FRAMEBUFFER, GLuint(old))
 
 proc webGl3dShow*(key: uint64; w, h: int) =

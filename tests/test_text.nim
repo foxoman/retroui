@@ -798,11 +798,9 @@ block oldSettings:
   restoreAppearance(chosen)
   doAssert uiFont() == ufSerif, "a choice made now is kept"
   setUiFont(ufSans)
-  # the old names compile (deprecated) as the fonts that took their place
-  {.push warning[Deprecated]: off.}
-  doAssert ufW98 == ufSans and ufRetro == ufSans and ufSmooth == ufSans and ufOpenSans == ufSans
-  doAssert ufKawkab == ufMono and ufFixedsys == ufMono
-  {.pop.}
+  # the old names, deprecated since 0.95, are gone (0.99.20)
+  doAssert not compiles(ufW98) and not compiles(ufRetro) and not compiles(ufSuhar)
+  doAssert not compiles(ufKawkab) and not compiles(ufFixedsys) and not compiles(setPixelFont(true))
   run(2)
 
 block wrappedLinesKeepTheParagraphDirection:

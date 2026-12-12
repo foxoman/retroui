@@ -452,6 +452,10 @@ proc blockTiles() =
     blkMenuAt = bh.held
     blkMenuOpen = true
 
+proc trendJobFor(key: string): Job[seq[string]] =
+  ## (a proc of its own: its closure in `homePage` made homePage's room every frame)
+  job(proc (): seq[string] {.gcsafe.} = loadTrending(key))
+
 proc homePage() =
   ## Home: the banner, what was watched lately, your playlists, the film and series channels.
   if not hasCur():
@@ -624,8 +628,7 @@ proc homePage() =
   if tmdbKey.strip.len > 0 and not trendAsked and chans.len > 0:
     trendAsked = true
     trendOn = true
-    let key = tmdbKey
-    trendJob = job(proc (): seq[string] {.gcsafe.} = loadTrending(key))
+    trendJob = trendJobFor(tmdbKey)
   if trendOn and trendJob.ended:
     trendOn = false
     if trendJob.done:

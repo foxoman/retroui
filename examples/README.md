@@ -72,17 +72,19 @@ every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), becaus
 FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
 has a `config.nims` that finds the kit).
 
-At rest (0.99.19): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
-Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks and Grow draw a frame with nothing changed
-without one allocation -- CI holds them to it (`tools/restallocs.sh`); the others still make
-something each frame, and are the next to mend.
+At rest (0.99.20): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
+Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,
+the gallery, the HIG desk and phone, Star Catch and Now Playing draw a frame with nothing changed
+without one allocation -- CI holds them to it (`tools/restallocs.sh`). Retro Files, speed, Ramsa TV,
+Task Manager, Retro Navigator and Dial make a few a frame (the CHANGELOG says what), Retro Board
+and Retro Atelier tens -- far fewer than before, and the next to mend.
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,
-sandboxed; and `packages/` holds two Retro packages an app imports for more
-controls -- retro_gauges (`dial`, a dial gauge) and retro_exoplayer (`exoView`,
-ExoPlayer on Android) -- with [docs/packages.md](../docs/packages.md) on
-making your own.
+sandboxed; and `packages/` holds three Retro packages an app imports for more
+controls -- retro_gauges (`dial`, a dial gauge), retro_exoplayer (`exoView`,
+ExoPlayer on Android) and retro_cef (Chromium as a `webView` engine, 0.99.20) --
+with [docs/packages.md](../docs/packages.md) on making your own.
 
 The pictures of hello, the gallery (and its Forms & Code page), charts,
 native, HR Book, the magazine, 7GUIs, Retro Navigator, Retro DNS, Retro

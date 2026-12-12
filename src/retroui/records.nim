@@ -826,7 +826,7 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
     of pkBool:
       let bs = dp(13)
       let b = rect(valR.x + dp(4), y + (rh - bs) div 2, bs, bs)
-      checkBox(b, p.on, false, not p.readOnly)
+      checkbox(b, p.on, false, not p.readOnly)
       text(b.x + bs + dp(6), y + (rh - FontH) div 2, valueText(p),
            if p.readOnly: th.gray else: th.fieldText)
     of pkColor:

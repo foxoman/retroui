@@ -109,10 +109,12 @@ proc canUndo*(): bool
 There is a file operation to undo (see `undoLabel`).
 
 ```nim
-proc undoLabel*(): string
+proc undoLabel*(): lent string
 ```
 
-"Undo Rename notes.txt" ("Undo" when there is nothing).
+"Undo Rename notes.txt" ("Undo" when there is nothing). (0.99.20) Made when the last step or
+the language changed, given as it is kept: a menu or a tip that shows it every frame makes
+nothing.
 
 ```nim
 proc changed*(b: Bitmap)

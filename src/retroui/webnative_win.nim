@@ -538,6 +538,13 @@ proc webNativeSnap*(key: string) =
     wvViews[i].capture = nil
     release(stream)
 
+proc snapTaken(key: string): Bitmap =
+  ## (0.99.20, a page drawn in the frame by its snapshots: the newest, taken from the page's state)
+  let i = viewIndex(key)
+  if i < 0: return nil
+  result = wvViews[i].st.snapshot
+  wvViews[i].st.snapshot = nil
+
 proc webNativePermit*(key: string; allowed: set[WebPermission]) =
   ## What the page may use when it asks (the rest is refused).
   wvViews[viewFor(key)].permit = allowed

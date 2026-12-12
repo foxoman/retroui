@@ -13,7 +13,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, times, strutils, tables, math]
+import std/[os, times, strutils, tables, math, hashes]
 import retroui
 import retroui/[floating, native, nerdicons, motion]
 import media, player
@@ -225,11 +225,17 @@ proc drawPill(x0, y0: int; t: float; floating: bool; body = true) =
         if buttonAt("close", rect(mx + mw - dp(24), y0 + dp(10), dp(26), dp(26)), nfTimes): quitApp()
     # the artist: an instrument's label (small capitals of the fixed-width font, muted)
     let small = style(mono = true, bold = true)
-    let line2 = (if not now.access: "Open the app to allow it"
-                 elif not now.has: "Start music or a video"
-                 elif now.artist.len > 0: now.artist
-                 elif now.album.len > 0: now.album
-                 else: now.app).toUpperAscii
+    # (in capitals, made when what it says changed: not each frame)
+    var line2 {.global.}: string
+    var line2Of {.global.}: Hash
+    let lk = hash(now.access) !& hash(now.has) !& hash(now.artist) !& hash(now.album) !& hash(now.app)
+    if lk != line2Of or line2.len == 0:
+      line2Of = lk
+      line2 = (if not now.access: "Open the app to allow it"
+               elif not now.has: "Start music or a video"
+               elif now.artist.len > 0: now.artist
+               elif now.album.len > 0: now.album
+               else: now.app).toUpperAscii
     pushClip(rect(mx, y0 + dp(40), mw, lineHeight(small)))
     text(mx, y0 + dp(40), line2, quiet(), small)
     popClip()

@@ -84,10 +84,20 @@ build with:
   of an enum, gone.
 
 A name moved to another module an app reaches through `import retroui` is
-still there. What is taken out on purpose (deprecated for a release first,
+still there. A name spelled again another way is the same name to Nim (all
+but its first letter, without `_`, in any case): kept; and since 0.99.20 the
+check fails when the kit spells one name two ways (`checkBox` beside
+`checkbox`). A result now given as kept (`lent T` for `T`) builds as before. What is taken out on purpose (deprecated for a release first,
 as above) is named in `docs/api-breaks.txt` with why, and the CHANGELOG
 says what to write instead. Then `python3 tools/apicheck.py write` makes
 the list again for the next release.
+
+## Before 1.0: the deprecated names gone (0.99.20)
+
+0.99.20, the 1.0 candidate, took out the 33 names deprecated from 0.87 to
+0.99.16 -- the Matte look's, the old fonts', `Feed`, nnet's `NetError`, the
+Vulkan relays' -- each in `docs/api-breaks.txt` and in the CHANGELOG with what
+to write instead. 1.0 starts with none deprecated.
 
 ## After 1.0
 

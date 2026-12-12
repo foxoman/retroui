@@ -37,6 +37,7 @@ proc tlv*(tag: byte; content: openArray[byte]): seq[byte] =
   result.add content
 
 proc derSeq*(parts: varargs[seq[byte]]): seq[byte] =
+  ## A DER SEQUENCE of `parts`, in their order.
   var c: seq[byte]
   for p in parts: c.add p
   tlv(0x30, c)
@@ -59,6 +60,7 @@ proc derSet*(parts: varargs[seq[byte]]): seq[byte] =
   tlv(0x31, c)
 
 proc derInt*(v: int): seq[byte] =
+  ## `v` as a DER INTEGER.
   var b: seq[byte]
   var x = v
   while true:
@@ -68,6 +70,7 @@ proc derInt*(v: int): seq[byte] =
   tlv(0x02, b)
 
 proc derOid*(s: string): seq[byte] =
+  ## The dotted object identifier `s` ("1.2.840.113549.1.1.11") as a DER OBJECT IDENTIFIER.
   let parts = s.split('.')
   var c = @[byte(parseInt(parts[0]) * 40 + parseInt(parts[1]))]
   for p in parts[2 .. ^1]:

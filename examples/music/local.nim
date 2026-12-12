@@ -222,8 +222,11 @@ proc loadLibrary*() =
   except CatchableError: discard
   if folders.len == 0: folders = musicFolders()
 
+var libraryGen*: int    ## (one more each time the library changed: what is made from it is kept until then)
+
 proc changed() =
   dirty = true
+  inc libraryGen
 
 # ---- looking through the folders ------------------------------------------------------------------
 
@@ -446,6 +449,11 @@ proc coverOf*(s: Song): Bitmap =
   nil
 
 proc coverOf*(path: string): Bitmap = coverOf(songAt(path))
+
+proc coversKnown*(): int = covers.len
+  ## (how many albums' covers were read: one more when one came)
+proc coversReading*(): bool = coverJobs.len > 0
+  ## (whether covers are being read now)
 
 proc artPath(s: Song): string =
   ## (the playing song's cover in a file of the app's: what the system's controls show)
@@ -1660,12 +1668,27 @@ proc importLibrary*(path: string): string =
   changed()
   "Brought in: " & $found & " songs found here, " & $lists & " playlists."
 
+var addNames: seq[string]     # (Add to Playlist's: made again only when the playlists changed)
+
+proc speedNamesOf(): seq[string] =
+  for x in Speeds:
+    var t = formatFloat(x, ffDecimal, 2)
+    t.trimZeros()
+    result.add t & "x" & (if x == 1.0: " (as recorded)" else: "")
+
+let speedNames = speedNamesOf()
+
 proc localDialogs*() =
   ## Ours: Add to Playlist, the sleep timer, a new playlist's name, a song's menu, a folder.
-  var names: seq[string]
-  for l in userLists: names.add l.name
-  names.add "New Playlist..."
-  let pick = actionSheet(addOpen, "Add to Playlist", names)
+  var same = addNames.len == userLists.len + 1
+  if same:
+    for i in 0 ..< userLists.len:
+      if addNames[i] != userLists[i].name: same = false
+  if not same:
+    addNames.setLen(0)
+    for l in userLists: addNames.add l.name
+    addNames.add "New Playlist..."
+  let pick = actionSheet(addOpen, "Add to Playlist", addNames)
   if pick >= 0 and pick < userLists.len: addToList(userLists[pick].name, addPath)
   elif pick == userLists.len:
     newListName = ""
@@ -1690,11 +1713,6 @@ proc localDialogs*() =
     sleepAt = 0
     sleepEndOfSong = false
   else: discard
-  var speedNames: seq[string]
-  for x in Speeds:
-    var t = formatFloat(x, ffDecimal, 2)
-    t.trimZeros()
-    speedNames.add t & "x" & (if x == 1.0: " (as recorded)" else: "")
   let lp = currentPath()
   let ly = actionSheet(lyricsOpen, "Lyrics", ["Sooner by Half a Second", "Later by Half a Second",
                                               "As They Came", "Smaller", "Larger"])

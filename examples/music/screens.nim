@@ -9,7 +9,7 @@
 ## playlists, a Google account, step by step. (examples/music.nim opens the window;
 ## tests/test_music.nim and tests/test_musicsources.nim draw them.)
 
-import std/[json, strutils, tables, times, os, uri]
+import std/[json, strutils, tables, times, os, uri, hashes]
 import retroui
 import retroui/[oauth, secrets, jobs, http, jpeg, imaging, webp]
 import retroui/uirelays/input
@@ -259,6 +259,13 @@ proc testYoutubeKey*() =
   youtubeOk = 0
   ask(rkKeyTest, youtubeSearchUrl("music", youtubeKey, limit = 1))
 
+proc refreshJob(p: OAuthProvider; t: OAuthTokens): Job[OAuthTokens] =
+  ## (the tokens renewed on a thread: a proc of its own -- a closure in pollServices made its
+  ## room every frame)
+  job(proc (): OAuthTokens {.gcsafe.} =
+    var x = t
+    if refresh(p, x).len == 0: x else: OAuthTokens())
+
 proc pollServices*() =
   ## Every frame: the answers that came; what plays read every 3 seconds; the token renewed.
   if refreshing != nil and refreshing.ended:
@@ -268,11 +275,7 @@ proc pollServices*() =
     else: message = "Spotify: sign in again (Settings)"
     refreshing = nil
   if signedIn() and refreshing == nil and tokens.expiresAt > 0 and tokens.expiresAt - epochTime() < 60:
-    let p = spotifyProvider()
-    let t = tokens
-    refreshing = job(proc (): OAuthTokens {.gcsafe.} =
-      var x = t
-      if refresh(p, x).len == 0: x else: OAuthTokens())
+    refreshing = refreshJob(spotifyProvider(), tokens)
   if gRefreshing != nil and gRefreshing.ended:
     if gRefreshing.done and gRefreshing.value.accessToken.len > 0:
       gTokens = gRefreshing.value
@@ -281,11 +284,7 @@ proc pollServices*() =
     gRefreshing = nil
   if googleIn() and gRefreshing == nil and gTokens.expiresAt > 0 and gTokens.expiresAt - epochTime() < 60 and
      gTokens.refreshToken.len > 0:
-    let p = googleProviderOf()
-    let t = gTokens
-    gRefreshing = job(proc (): OAuthTokens {.gcsafe.} =
-      var x = t
-      if refresh(p, x).len == 0: x else: OAuthTokens())
+    gRefreshing = refreshJob(googleProviderOf(), gTokens)
   if gSignIn != nil:
     case gSignIn.state
     of osDone:
@@ -681,6 +680,16 @@ proc openPlaylist(p: Playlist; youtubeList: bool) =
     spotify(rkListTracks, "/playlists/" & p.id & "/tracks?limit=50")
   libraryPage = "list"
 
+var
+  homeShelfOf = (-1, -1)                # (the library's and the covers' count it was made for)
+  homeCards: seq[ShelfCard]
+  homeKeys: seq[string]
+  homeFirsts: seq[int]
+
+proc drawHomeArt(c: int; r: Rect) =
+  ## (the home shelf's album with no cover: its artwork made from it, as on Now Playing)
+  if c < homeFirsts.len and homeFirsts[c] < songs.len: drawArtwork(r, songs[homeFirsts[c]], words = false)
+
 proc homeScreen() =
   let t = nowTrack()
   if t.title.len > 0:
@@ -690,22 +699,24 @@ proc homeScreen() =
       if tableRow(t.title, if on: "playing" else: "", taChevron, subtitle = t.artist, picture = pic).clicked:
         nowOpen = true
   if songs.len > 0:
-    # (your own: the albums that came lately, on a shelf; what you played last)
-    var cards: seq[ShelfCard]
-    var keys: seq[string]
-    var firsts: seq[int]
-    for i in smartSongs(skAdded) & smartSongs(skPlayed):
-      let k = albumKey(songs[i])
-      if k in keys or keys.len >= 12: continue
-      keys.add k
-      firsts.add i
-      cards.add (songs[i].album, songs[i].artist, coverOf(songs[i]), nfMusic)
-    if cards.len > 0:
+    # (your own: the albums that came lately, on a shelf; what you played last -- made again when
+    # the library changed or a cover came, and while covers are read: their reading goes on)
+    if homeShelfOf != (libraryGen, coversKnown()) or coversReading():
+      homeShelfOf = (libraryGen, coversKnown())
+      homeCards.setLen(0)
+      homeKeys.setLen(0)
+      homeFirsts.setLen(0)
+      for i in smartSongs(skAdded) & smartSongs(skPlayed):
+        let k = albumKey(songs[i])
+        if k in homeKeys or homeKeys.len >= 12: continue
+        homeKeys.add k
+        homeFirsts.add i
+        homeCards.add (songs[i].album, songs[i].artist, coverOf(songs[i]), nfMusic)
+    if homeCards.len > 0:
       label("On This Device", bold = true)
       # (an album with no cover: its artwork made from it, as on Now Playing)
-      let k = cardShelf(cards, "local", art = proc (c: int; r: Rect) =
-        drawArtwork(r, songs[firsts[c]], words = false))
-      if k >= 0: goLocal("local:album:" & keys[k])
+      let k = cardShelf(homeCards, "local", art = drawHomeArt)
+      if k >= 0: goLocal("local:album:" & homeKeys[k])
   elif musicAccess():
     tableGroup("", "Put songs in your Music folder, and they are here too: Library > On This Device."):
       if tableRow("Your Music", if scanningNow(): "looking..." else: "none yet", taChevron, glyph = nfMusic,
@@ -731,7 +742,7 @@ proc homeScreen() =
                                    (SecAudius, nfBolt, color(204, 31, 228), "its artists' own"),
                                    (SecArchive, nfArchive, color(110, 110, 118), "concerts, old records")]:
       if tableRow(Sections[sec], "", taChevron, subtitle = detail, glyph = g, tint = tint,
-                  key = "home" & $sec).clicked: goSection(sec)
+                  key = keptText(sec, "home" & $sec)).clicked: goSection(sec)
   if not server.ready or not signedIn():
     tableGroup("Your Accounts", "Your own music server (Navidrome, Airsonic, Gonic...), or Spotify " &
                                 "on your Spotify apps and speakers (Premium)."):
@@ -1314,7 +1325,10 @@ proc pageBody(margin: int) =
     space(-g)
     searchField()
     ui.m.gap = g
-  beginPanel(-1, "music:" & $tab & ":" & $nowOpen & libraryPage & settingsPage & onlinePage, plain = true)
+  # (its key hashed from its parts: a tuple of them would copy the texts)
+  beginPanel(-1, keptText(hash(tab) !& hash(nowOpen) !& hash(libraryPage) !& hash(settingsPage) !&
+                          hash(onlinePage),
+                          "music:" & $tab & ":" & $nowOpen & libraryPage & settingsPage & onlinePage), plain = true)
   if not nowOpen and tab in [0, 2, SecSpotify] and pullRefresh(libraryLoading()): reloadLibrary()
   if not nowOpen and tab == SecTV and pullRefresh(tvState == 1): tvState = 0     # (the list asked again)
   if margin > 0:
@@ -1338,13 +1352,17 @@ proc menuItems() =
   for (head, items) in MenuParts:
     sideMenuHeader(head)
     for (sec, g) in items:
-      let detail = if sec == SecServer and serverOk == 1: "on"
-                   elif sec == SecSpotify and signedIn(): "on"
-                   elif sec == SecRadio and favStations.len > 0: $favStations.len
-                   elif sec == SecTV and tvFavs.len > 0: $tvFavs.len
-                   else: ""
-      if sideMenuItem(Sections[sec], g, detail, selected = tab == sec and not nowOpen, key = "sec" & $sec):
-        goSection(sec)
+      # (each drawn as it is: a text chosen in an `if` between ones not literals is a copy)
+      template item(detail: string): bool =
+        sideMenuItem(Sections[sec], g, detail, selected = tab == sec and not nowOpen,
+                     key = keptText(sec, "sec" & $sec))
+      let picked =
+        if sec == SecServer and serverOk == 1: item("on")
+        elif sec == SecSpotify and signedIn(): item("on")
+        elif sec == SecRadio and favStations.len > 0: item(keptText(favStations.len, $favStations.len))
+        elif sec == SecTV and tvFavs.len > 0: item(keptText(tvFavs.len, $tvFavs.len))
+        else: item("")
+      if picked: goSection(sec)
 
 proc nowPlayingItem() =
   ## (what plays, in the menu: a tap opens Now Playing)

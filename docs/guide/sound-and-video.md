@@ -476,9 +476,10 @@ reads no notification: the system gives the media sessions only to such an app).
 proc sessionArt*(s: MediaSession): string
 ```
 
-The session's picture, its file's bytes (a PNG or a JPEG: `decodeImage`); "" when it has
-none or it is on the web (Linux: `artUrl`, for the app to fetch). Windows: read from the
-system each time (keep it while the title is the same).
+The session's picture, its file's bytes (a PNG or a JPEG: `pictureFromBytes` of
+retroui/imaging, 0.99.17); "" when it has none or it is on the web (Linux: `artUrl`, for
+the app to fetch). Windows: read from the system each time (keep it while the title is the
+same).
 
 ```nim
 proc pressSession*(s: MediaSession; key: MediaKey; ms = 0)
@@ -511,7 +512,7 @@ a bar that moves between reads (0.87).
 proc sessionAppIcon*(s: MediaSession): string
 ```
 
-The playing app's icon, PNG bytes (`decodeImage`); "" none (Android; 0.87).
+The playing app's icon, PNG bytes (`pictureFromBytes`, retroui/imaging); "" none (Android; 0.87).
 
 ```nim
 proc sessionActionIcon*(s: MediaSession; action: string): string

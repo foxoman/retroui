@@ -828,7 +828,7 @@ proc tvView() =
       let barY0 = layoutY()
       var barArea = rect(content.x, barY0, content.w, max(barHWas, dp(58)))
       barOver(barArea):
-        let gone = panelScrollOf("tv:" & nav.page & curId)
+        let gone = panelScrollOf(keptText(hash(nav.page) !& hash(curId), "tv:" & nav.page & curId))
         gradientFill(rect(ui.winX, 0, ui.w, barArea.y + barArea.h + dp(90)), withAlpha(color(72, 6, 18), 215),
                      withAlpha(color(72, 6, 18), 1))
         if gone > 0:
@@ -840,7 +840,7 @@ proc tvView() =
           # (a place's first page: its name large, its buttons round at the end)
           let hr = place(0, dp(58), fill = true)
           let hs = style(bold = true, size = 1.7)
-          let headName = tr(RootTitles[tab])
+          template headName: untyped = tr(RootTitles[tab])   # (a literal's: `tr` copies none)
           text(if manualRtl: hr.x + hr.w - dp(16) - textWidth(headName, hs) else: hr.x + dp(16),
                hr.y + (hr.h - lineHeight(hs)) div 2, headName, ui.theme.text, hs)
           let bstep = if manualRtl: -dp(46) else: dp(46)
@@ -878,12 +878,12 @@ proc tvView() =
           ui.m.gap = 0
           space(-g)
           if page == "home": searchBar(words, "Channels, films, groups")
-          else: searchBar(filter, "Search in " & pageTitle())
+          else: searchBar(filter, keptText(hash(nav.page) !& hash(curId), "Search in " & pageTitle()))
           ui.m.gap = g
         barArea.h = layoutY() - barY0
         barHWas = barArea.h
       pageView(nav):
-        beginPanel(-1, "tv:" & nav.page & curId, plain = true)
+        beginPanel(-1, keptText(hash(nav.page) !& hash(curId), "tv:" & nav.page & curId), plain = true)
         if benchScroll > 0: panelScrollTo(benchScroll)
         pageScroll = panelScrollY()
         if page == "home" and pullRefresh(loading()): startLoad(fresh = true)

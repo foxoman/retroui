@@ -54,6 +54,8 @@ jobs:
         run: RETROWEB=build/retroweb RETRO_SITE_OUT=site sh tools/site.sh atelier
       - name: The Control Gallery
         run: RETROWEB=build/retroweb RETRO_SITE_OUT=site sh tools/site.sh gallery
+      - name: The API reference (0.99.20)
+        run: python3 tools/apihtml.py site/api
       - name: What it weighs
         run: du -sh site site/*
       - uses: actions/upload-pages-artifact@v3

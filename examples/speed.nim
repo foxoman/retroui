@@ -67,12 +67,12 @@ proc post(i, w: int) =
   withId(i):
     row:
       avatar(Names[i mod Names.len], size = dp(36))
-      label Names[i mod Names.len] & " · " & $(i mod 59 + 1) & "m", bold = true
+      label keptText(i mod (Names.len * 59), Names[i mod Names.len] & " · " & $(i mod 59 + 1) & "m"), bold = true
     paragraph(Texts[(i * 7) mod Texts.len], w = w)
     if i mod 3 == 0:
-      discard picture(photoPath(i), h = w * 9 div 16)
+      discard picture(keptText(i mod Photos, photoPath(i)), h = w * 9 div 16)
     elif video.len > 0 and i mod 10 == 5:
-      listVideo(video, key = $i)
+      listVideo(video, key = keptText(i, $i))
     space()
 
 proc numbers() =
@@ -83,11 +83,29 @@ proc numbers() =
   frameTimes.add now
   while frameTimes.len > 0 and (now - frameTimes[0]).inMilliseconds > 1000: frameTimes.delete(0)
   if firstFrameMs < 0: firstFrameMs = int((now - started).inMilliseconds)
+  # (each number written into its own kept text: one that changes every frame makes nothing)
+  var startText {.global.}, fpsText {.global.}, msText {.global.}, mbText {.global.}: string
+  startText.setLen(0)
+  startText.add "Start "
+  startText.addInt firstFrameMs
+  startText.add(if made: " ms (photos made)" else: " ms")
+  fpsText.setLen(0)
+  fpsText.addInt frameTimes.len
+  fpsText.add " fps"
+  let tenths = int(round(frameMs * 10))
+  msText.setLen(0)
+  msText.addInt tenths div 10
+  msText.add '.'
+  msText.addInt tenths mod 10
+  msText.add " ms a frame"
+  mbText.setLen(0)
+  mbText.addInt programMemory() div (1024 * 1024)
+  mbText.add " MB"
   row:
-    label "Start " & $firstFrameMs & " ms" & (if made: " (photos made)" else: "")
-    label $frameTimes.len & " fps"
-    label formatFloat(frameMs, ffDecimal, 1) & " ms a frame"
-    label $(programMemory() div (1024 * 1024)) & " MB"
+    label startText
+    label fpsText
+    label msText
+    label mbText
     checkbox "Scroll by itself", selfScroll
 
 proc speedView*() =
@@ -108,7 +126,7 @@ proc speedView*() =
       let inner = max(40, (available() - (cols - 1) * ui.m.gap) div cols)   # (the feed's width)
       row:
         for c in 0 ..< cols:
-          discard picture(photoPath(r * cols + c), w = inner, h = inner)
+          discard picture(keptText((r * cols + c) mod Photos, photoPath(r * cols + c)), w = inner, h = inner)
   if selfScroll: wakeIn(1)
 
 when isMainModule:

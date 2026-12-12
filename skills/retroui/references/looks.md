@@ -1,6 +1,6 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.19 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.20 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony), fonts and text
 size, the window's frame, the glass material, pictures drawn as nine-patches.
@@ -113,7 +113,7 @@ themselves; an app's own important control: `glassButton(label, prominent = true
   build with `-d:retroNoSystemFont`). FreeSans (its Arabic RetroSans's, drawn for it: Latin
   and Arabic on one line), FreeSerif, FreeMono (`setUiFont(ufSerif)`...), built in with
   Arabic, Thai and Vietnamese -- a letter a face has not drawn (Thai) from FreeFont; Suhar
-  App is gone (0.95: `ufSuhar` is FreeSans; `style(read = true)` and `style(light = true)`
+  App is gone (0.95; `ufSuhar` gone too, 0.99.20: `ufSans`; `style(read = true)` and `style(light = true)`
   in the UI's font); `loadUiFontFile(path)` for a font of your own,
   `setUiFontVariable(data)` one variable font file for every style (its weights, italic and
   optical size); a font's own GSUB and GPOS shape its Arabic (with presentation forms or
@@ -143,8 +143,8 @@ themselves; an app's own important control: `glassButton(label, prominent = true
   pinstripes (`glossPinstripes = true`), its blue parts in the scheme's hue -- `glossTone(s, v)`,
   `glossTint(iOS6color)`, `glossDetail()` -- gray buttons and
   the default one blue -- `button(label, isDefault = true)`; `GlossLight`, `GlossDark`), at the same sizes; `glassLook()` is true in it too,
-  `glossLook()` tells it apart (the Matte look is gone since 0.87: `lookMatte` is Glass's,
-  deprecated -- never use it); `lookSchemes(look)`, `titleBar`, `barFace`, `tintedFace`.
+  `glossLook()` tells it apart (the Matte look is gone since 0.87, `lookMatte` since 0.99.20:
+  `lookGlass`); `lookSchemes(look)`, `titleBar`, `barFace`, `tintedFace`.
 
 - Harmony: `uiLook = lookHarmony` (or `setLook(lookHarmony)`): flat -- every face one plain
   color, no outline, light, shadow or blur: buttons gray pills, their labels in the highlight

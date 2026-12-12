@@ -113,7 +113,9 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   elif glossLook(): glossTopShade(inset(r, 1), float(r.h) / 2 - 1, [87, 41, 15])
   if s.len == 0:
     pushClip(inset(er, 1))
-    text(er.x + 3, r.y + (r.h - FontH) div 2, tr(placeholder), secondaryText())
+    # (as it is when nothing translates: `tr` gives a copy of a text that is not a literal)
+    if translating(): text(er.x + 3, r.y + (r.h - FontH) div 2, tr(placeholder), secondaryText())
+    else: text(er.x + 3, r.y + (r.h - FontH) div 2, placeholder, secondaryText())
     popClip()
   if cw > 0:
     let cr = rect(r.x + r.w - cw, r.y, cw, r.h)
@@ -1987,14 +1989,11 @@ type FactsLaid = object
 var factsMemo = initLru[Hash, FactsLaid](16)
   ## (0.99.16: the facts laid out lately -- a details pane drawn every frame allocates nothing)
 
-proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
-                bottom = high(int)): int =
-  ## "Size:  4.5 KB" lines (labels gray, values wrapped) drawn from `x`, `y`,
-  ## `w` wide, stopping above `bottom`; returns the y under them. The
-  ## labels are translated (`setUiLanguage`), the values are not.
+proc factsLaid(w: int; facts: openArray[(string, string)]): ptr FactsLaid =
+  ## (`facts` laid out `w` wide: kept while they are the same)
   let ts = textStyleNow()             # (the text's style now: part of the key)
   var h = hash(w) !& hashF(ts.size) !& hash(ts.bold) !& hash(ts.mono) !& hash(FontH)
-  for (k, v) in facts: h = h !& hash(k) !& hash(v)
+  for i in 0 ..< facts.len: h = h !& hash(facts[i][0]) !& hash(facts[i][1])   # (read in place, not copied)
   let key = !$h
   var e = factsMemo.lookup(key)
   proc same(a: seq[(string, string)]; b: openArray[(string, string)]): bool =
@@ -2019,6 +2018,14 @@ proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
       # a label too long for the label column (a narrow card): the value goes under it
       e.under.add textWidth(e.labels[i]) > e.lw
       e.values.add wrapLines(v, max(dp(40), w - e.lw - dp(8)))
+  e
+
+proc drawFacts*(x, y, w: int; facts: openArray[(string, string)];
+                bottom = high(int)): int =
+  ## "Size:  4.5 KB" lines (labels gray, values wrapped) drawn from `x`, `y`,
+  ## `w` wide, stopping above `bottom`; returns the y under them. The
+  ## labels are translated (`setUiLanguage`), the values are not.
+  let e = factsLaid(w, facts)
   var y = y
   for i in 0 ..< e.labels.len:
     if y + FontH > bottom: break
@@ -2036,13 +2043,12 @@ proc factList*(facts: openArray[(string, string)]; w = 0) =
   ## Label / value lines as a widget: `factList({"Size": "4.5 KB",
   ## "Modified": "today"})`; long values wrap under themselves.
   let width = if w > 0: w else: available()
-  var lw = 0
-  for (k, _) in facts: lw = max(lw, textWidth(tr(k) & ":"))
-  lw = min(lw, width div 2)
+  # (its height from the facts as `drawFacts` lays them out, kept: nothing made each frame -- 0.99.20)
+  let e = factsLaid(width, facts)
   var h = 0
-  for (k, v) in facts:
-    h += max(1, wrapLines(v, max(dp(40), width - lw - dp(8))).len) * FontH + dp(2)
-    if textWidth(tr(k) & ":") > lw: h += FontH
+  for i in 0 ..< e.values.len:
+    h += max(1, e.values[i].len) * FontH + dp(2)
+    if e.under[i]: h += FontH
   let r = place(width, h)
   ui.lastId = 0
   ui.lastRect = r
@@ -2273,6 +2279,7 @@ proc pager*(page: var int; pages: int; enabled = true): bool {.discardable.} =
 
 var
   navBadges: seq[string]   # (the places' badges this call: `bottomNav` with badges)
+  navBadgeCount = 0        # (... how many of them are this call's)
   navSearch = -1           # (... the search place, drawn apart)
   navMin: tuple[t: float; at: int; want: bool]   # (the floating bar shrunk: 0 not .. 1 all the way)
 
@@ -2289,10 +2296,15 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
   ## of the glyph ("3" unread; "" none). Numbers only, as the guide says -- for what the user
   ## would like to know of but needn't see at once. `search`: the place that is search -- with
   ## the glass effect a round button of its own at the bar's end, apart from the others.
-  navBadges = @badges
+  # (0.99.20: copied into the same strings each frame, their room kept -- `@badges` made a seq and
+  # its strings anew every frame; `navBadgeCount` says how many are this call's)
+  if navBadges.len < badges.len: navBadges.setLen(badges.len)
+  for i, b in badges:
+    if navBadges[i] != b: navBadges[i] = b
+  navBadgeCount = badges.len
   navSearch = search
   result = bottomNav(items, sel)
-  navBadges.setLen(0)
+  navBadgeCount = 0
   navSearch = -1
 
 var navOrder: seq[int]
@@ -2539,10 +2551,10 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       let l = ellipsizeKept(label, slot - dp(4), lst)
       text(cell.x + (cell.w - textWidth(l[], lst)) div 2,
            cell.y + dp(6) + lineHeight(gst), l[], lc, lst)
-    if i < navBadges.len and navBadges[i].len > 0:
+    if i < navBadgeCount and navBadges[i].len > 0:
       # (its badge: a red capsule, white bold digits, at the glyph's top right)
       let bst = style(size = smallText(0.72), bold = true)
-      let bt = navBadges[i]
+      template bt: untyped = navBadges[i]      # (read in place: a `let` copies it)
       let bh = lineHeight(bst) + dp(2)
       let bw = max(bh, textWidth(bt, bst) + dp(10))
       let gTop = if gloss: r.y + max(dp(3), (h - lineHeight(gst) - lineHeight(lst)) div 2)
@@ -2555,7 +2567,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
       text(br.x + (bw - textWidth(bt, bst)) div 2, br.y + (bh - lineHeight(bst)) div 2, bt, color(255, 255, 255), bst)
     if on and focused and not ui.touch: focusDots(inset(cell, dp(3)))
     if accessOn:
-      let k = accessNode(arTab, (if i < navBadges.len and navBadges[i].len > 0: label & ", " & navBadges[i] else: label),
+      let k = accessNode(arTab, (if i < navBadgeCount and navBadges[i].len > 0: label & ", " & navBadges[i] else: label),
                          id = id, r = cell, states = (if on: {asSelected} else: {}))
       accessItem(k, i + 1, items.len)
       if on and focused: accessFocus(k)

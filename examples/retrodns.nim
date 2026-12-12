@@ -17,7 +17,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[strutils, sequtils, tables, os, algorithm, times]
+import std/[strutils, sequtils, tables, os, algorithm, times, hashes]
 import retroui
 import retroui/[parallel, admin, forcegraph, domains]
 from retroui/system import homeWidget, notificationActions
@@ -58,6 +58,7 @@ var
                                         # address: these stay globals)
   sortBySpeed = false
   paneW = 470
+  serversGen = 0                        # (one more when the servers changed: what is made from them is kept)
   paneH = 360
   stateDirty = false
   lastSave = 0.0
@@ -108,7 +109,8 @@ proc errorPath(): string = appDir() / "last-error.txt"
   ## (where the script run as the administrator says why it failed: Windows)
 
 proc indexOfKey(key: string): int =
-  for i, s in servers:
+  for i in 0 ..< servers.len:
+    template s: untyped = servers[i]   # (`pairs` copies each)
     if s.key == key: return i
   -1
 
@@ -206,12 +208,34 @@ proc speedRank(key: string): int =
   let v = speedOf(key)
   if v < 0: int.high - 1 else: v
 
-proc shownServers(): seq[int] =
-  for i, s in servers:
+proc listStamp(): Hash =
+  ## (what the list shown is made from: the servers, the chip, the search, the favourites, the
+  ## tests -- hashed, nothing made)
+  result = hash(chip) !& hash(query) !& hash(sortBySpeed) !& hash(servers.len) !& hash(serversGen) !&
+           hash(testing.len) !& hash(timings.len)
+  for f in favs: result = result !& hash(f)
+  for v in timings.values: result = result !& hash(v)
+  for k in testing.keys: result = result !& hash(k)
+
+proc shownServersNow(): seq[int] =
+  for i in 0 ..< servers.len:
+    template s: untyped = servers[i]   # (`pairs` copies each)
     if matches(s): result.add i
   if sortBySpeed:
     result.sort(proc (a, b: int): int =
       cmp(speedRank(servers[a].key), speedRank(servers[b].key)))
+
+var
+  shownOf: Hash = 1                     # (the stamp `shownKept` was made for)
+  shownKept: seq[int]
+
+proc shownServers(): lent seq[int] =
+  ## The servers shown: made again only when what they are made from changed.
+  let k = listStamp()
+  if k != shownOf:
+    shownOf = k
+    shownKept = shownServersNow()
+  shownKept
 
 proc testServer(s: Server) =
   if s.key in testing: return
@@ -286,7 +310,7 @@ proc vpnStart(key: string) =
   ## first, the first time; then Android's consent dialog, the first time.
   let i = indexOfKey(key)
   if i < 0: return
-  let s = servers[i]
+  template s: untyped = servers[i]   # (not a copy of it)
   if not vpnReady(s):
     failMsg = s.name & " has no encrypted DNS (DNS over HTTPS or TLS), which the VPN " &
               "sends lookups with. Use it on Wi-Fi or a router instead: Use on Wi-Fi " &
@@ -366,7 +390,7 @@ proc useHere(key: string) =
   ## (the system asks for its administrator), or a profile on macOS and iOS.
   let i = indexOfKey(key)
   if i < 0 or adminAsk.len > 0: return
-  let s = servers[i]
+  template s: untyped = servers[i]   # (not a copy of it)
   case hereWay(s)
   of hwVpn: vpnStart(key)
   of hwSystem:
@@ -458,7 +482,7 @@ proc startEdit(key: string) =
   editMsg = ""
   let i = indexOfKey(key)
   if i >= 0:
-    let s = servers[i]
+    template s: untyped = servers[i]   # (not a copy of it)
     eName = s.name
     eDot = s.dot
     eDoh = s.doh
@@ -520,8 +544,10 @@ proc saveEdit() =
     let fav = favs.find(editKey)
     if fav >= 0: favs[fav] = s.key
     servers[old] = s
+    inc serversGen
   else:
     servers.add s
+    inc serversGen
   selKey = s.key
   stateDirty = true
   saveCustomServers()
@@ -533,6 +559,7 @@ proc deleteSelected() =
   let at = favs.find(selKey)
   if at >= 0: favs.delete(at)
   servers.delete(i)
+  inc serversGen
   selKey = ""
   stateDirty = true
   saveCustomServers()
@@ -555,6 +582,7 @@ proc importServers(): int =
   for s in fromTable(parseCsv(importText)):
     if indexOfKey(s.key) < 0:
       servers.add s
+      inc serversGen
       inc result
   if result > 0:
     stateDirty = true
@@ -771,8 +799,9 @@ proc herePart() =
     let at = indexOfKey(hereKey)
     row:
       led(at >= 0, "")
-      label("This " & deviceWord() & ": " &
-            (if at >= 0: servers[at].name else: "its network's own DNS"), bold = true)
+      label(keptText(hash(at) !& hash(serversGen),
+                     "This " & deviceWord() & ": " & (if at >= 0: servers[at].name else: "its network's own DNS")),
+            bold = true)
     if at >= 0 and hereProfile:
       label("Its profile sends the lookups there, encrypted.")
     if adminAsk.len > 0:
@@ -782,11 +811,12 @@ proc herePart() =
       return
     let i = indexOfKey(selKey)
     let way = if i >= 0: hereWay(servers[i]) else: hwNone
-    let useText = if way == hwProfile: "&Install Profile" else: "&Use on This " &
-                                                                 deviceWord().capitalizeAscii
     row:
-      if button(useText, isDefault = true,
-                enabled = i >= 0 and way != hwNone and servers[i].key != hereKey):
+      template useButton(t: string): bool =
+        button(t, isDefault = true, enabled = i >= 0 and way != hwNone and servers[i].key != hereKey)
+      # (each drawn as it is: an `if` that gives a text copies it)
+      if (if way == hwProfile: useButton("&Install Profile")
+          else: useButton(keptText(0, "&Use on This " & deviceWord().capitalizeAscii))):
         useHere(selKey)
       if at >= 0 and button("&Back to Automatic"): resetHere()
 
@@ -810,12 +840,19 @@ proc serverList(list: seq[int]; rows: int) =
     emptyState(pxSearch, "No server matches", h = h,
                detail = "Clear the search, or pick All.")
     return
-  var items: seq[string]
-  for i in list:
-    let s = servers[i]
-    let mark = if s.key in favs: "* " else: ""
-    let inUse = if vpnServes(s): " (in use)" else: ""
-    items.add mark & s.name & inUse & "\t" & s.group & "\t" & speedText(s.key)
+  # (its lines made again when the list, the tests or what is in use changed)
+  var items {.global.}: seq[string]
+  var itemsOf {.global.}: Hash
+  var k = listStamp() !& hash(list.len) !& hash(hereKey) !& hash(vpnNow.state) !& hash(vpnNow.server)
+  for i in list: k = k !& hash(i) !& hash(vpnServes(servers[i]))
+  if k != itemsOf or items.len != list.len:
+    itemsOf = k
+    items.setLen(0)
+    for i in list:
+      template s: untyped = servers[i]   # (not a copy of it)
+      let mark = if s.key in favs: "* " else: ""
+      let inUse = if vpnServes(s): " (in use)" else: ""
+      items.add mark & s.name & inUse & "\t" & s.group & "\t" & speedText(s.key)
   listSel = 0
   var found = false
   for n, i in list:
@@ -823,8 +860,8 @@ proc serverList(list: seq[int]; rows: int) =
       listSel = n
       found = true
   if not found: selKey = servers[list[0]].key
-  let tabs = if isCompact(): @[205, 300] else: @[300, 410]
-  if listbox(items, listSel, rows = rows, tabs = tabs):
+  if (if isCompact(): listbox(items, listSel, rows = rows, tabs = [205, 300])
+      else: listbox(items, listSel, rows = rows, tabs = [300, 410])):
     selKey = servers[list[listSel]].key
     stateDirty = true
 
@@ -840,7 +877,7 @@ proc details(i: int) =
     emptyState(pxGlobe, "Pick a server",
                detail = "Its addresses, what it is good for, and Connect.")
     return
-  let s = servers[i]
+  template s: untyped = servers[i]   # (not a copy of it)
   let way = hereWay(s)
   let inUse = vpnServes(s) or (not onAndroid() and s.key == hereKey)
   heading(s.name, 2)
@@ -853,12 +890,18 @@ proc details(i: int) =
     if not s.plain: pill("Encrypted only", cMaroon)
     if s.custom: pill("Yours", cGrey)
   if s.note.len > 0: paragraph(s.note)
-  var facts: seq[(string, string)]
-  if s.dot.len > 0: facts.add ("Private DNS", s.dot)
-  if s.doh.len > 0: facts.add ("DoH", s.doh)
-  if s.ipv4.len > 0: facts.add ("IPv4", s.ipv4.join(", "))
-  if s.ipv6.len > 0: facts.add ("IPv6", s.ipv6.join(", "))
-  facts.add ("Speed", timingText(s.key))
+  # (its facts made again when the server or its test changed)
+  var facts {.global.}: seq[(string, string)]
+  var factsOf {.global.}: Hash
+  let fk = hash(s.key) !& hash(serversGen) !& hash(s.key in testing) !& hash(speedOf(s.key))
+  if fk != factsOf or facts.len == 0:
+    factsOf = fk
+    facts.setLen(0)
+    if s.dot.len > 0: facts.add ("Private DNS", s.dot)
+    if s.doh.len > 0: facts.add ("DoH", s.doh)
+    if s.ipv4.len > 0: facts.add ("IPv4", s.ipv4.join(", "))
+    if s.ipv6.len > 0: facts.add ("IPv6", s.ipv6.join(", "))
+    facts.add ("Speed", timingText(s.key))
   factList(facts)
   speedGraph(s.key)
   space(6)
@@ -1043,8 +1086,10 @@ proc dialogs() =
 
   # questions and problems
   let delAt = indexOfKey(selKey)
-  let delName = if delAt >= 0: servers[delAt].name else: "this server"
-  case msgBox(deleteOpen, "Delete Server", "Delete " & delName & " from your servers?",
+  case msgBox(deleteOpen, "Delete Server",
+              keptText(hash(delAt) !& hash(serversGen),
+                       "Delete " & (if delAt >= 0: servers[delAt].name else: "this server") &
+                       " from your servers?"),
               ["&Delete", "Cancel"], miWarning)
   of 1: deleteSelected()
   else: discard
@@ -1105,7 +1150,8 @@ proc phoneSpeed(key: string): string =
 
 proc phoneFind(): seq[int] =
   ## (the servers the search finds, all of them while it is empty)
-  for i, s in servers:
+  for i in 0 ..< servers.len:
+    template s: untyped = servers[i]   # (`pairs` copies each)
     if query.len == 0: result.add i
     else:
       let hay = (s.name & " " & s.group & " " & s.note & " " & s.dot & " " & s.doh).toLowerAscii
@@ -1122,7 +1168,7 @@ proc openServer(key: string) =
 proc serverRow(i: int; detail = ""; glyph = ""; tint = Color()) =
   ## (a server's row: ticked when it is the one picked; its speed; a tap picks it, its info
   ## button opens its page, a finger held on it what can be done to it)
-  let s = servers[i]
+  template s: untyped = servers[i]   # (not a copy of it)
   let inUse = vpnServes(s) or (not onAndroid() and s.key == hereKey)
   let h = tableRow(s.name, if detail.len > 0: detail else: phoneSpeed(s.key), taInfo,
                    glyph = if glyph.len > 0: glyph elif s.key == selKey: nfCheck else: " ", tint = tint,
@@ -1144,7 +1190,7 @@ proc rowMenu() =
   if i < 0:
     rowMenuOpen = false
     return
-  let s = servers[i]
+  template s: untyped = servers[i]   # (not a copy of it)
   var acts: seq[string]
   let way = hereWay(s)
   let useWord = if way == hwVpn: "Connect" elif way == hwProfile: "Install Profile"
@@ -1294,7 +1340,8 @@ proc segmentRow(options: openArray[string]; sel: var int): bool =
 proc fastest(n: int): seq[int] =
   ## (the `n` servers that answered fastest from here, the fastest first)
   var tested: seq[(int, int)]
-  for i, s in servers:
+  for i in 0 ..< servers.len:
+    template s: untyped = servers[i]   # (`pairs` copies each)
     let v = speedOf(s.key)
     if v >= 0 and v != int.high: tested.add (v, i)
   tested.sort()
@@ -1332,7 +1379,7 @@ proc phoneDns() =
     if tableRow("Server", curName, taChevron, glyph = nfServer, tint = color(84, 96, 118)).clicked:
       phoneSec = secServers
     if cur >= 0 and onAndroid():
-      let s = servers[cur]
+      template s: untyped = servers[cur]   # (not a copy of it)
       let kinds = (if s.doh.len > 0: @["HTTPS"] else: @[]) & (if s.dot.len > 0: @["TLS"] else: @[])
       discard tableRow("Encrypted With", if kinds.len > 0: kinds.join(", ") else: "none: for Wi-Fi only",
                        glyph = nfLock, tint = color(40, 150, 90))
@@ -1400,7 +1447,7 @@ proc phoneServer() =
   if i < 0:
     emptyState(pxGlobe, "Pick a server")
     return
-  let s = servers[i]
+  template s: untyped = servers[i]   # (not a copy of it)
   let way = hereWay(s)
   let inUse = vpnServes(s) or (not onAndroid() and s.key == hereKey)
   tableGroup("", s.note):
@@ -1667,15 +1714,18 @@ proc shell() =
     if layoutWanted == 1 or (layoutWanted == 0 and isCompact()): phoneShell() else: tabletShell()
     dialogs()
     return
-  let list = shownServers()
+  template list: untyped = shownServers()   # (as kept: not a copy each frame)
   let compact = isCompact()
   menus(indexOfKey(selKey))
   if not compact: tools()
   let here = indexOfKey(hereKey)
-  let right = if not onAndroid(): (if here >= 0: "DNS: " & servers[here].name else: "DNS: automatic")
-              elif vpnNow.state == vsOn: "VPN: " & vpnNow.server
-              else: "VPN off"
-  statusbar(statusText(list), right)
+  # (its texts made when what they say changed)
+  statusbar(keptText(hash(list.len) !& hash(servers.len) !& hash(favs.len) !& hash(testing.len),
+                     statusText(list)),
+            keptText(hash(here) !& hash(serversGen) !& hash(vpnNow.state) !& hash(vpnNow.server),
+                     if not onAndroid(): (if here >= 0: "DNS: " & servers[here].name else: "DNS: automatic")
+                     elif vpnNow.state == vsOn: "VPN: " & vpnNow.server
+                     else: "VPN off"))
   if compact:
     # a phone held upright: one page that scrolls
     panel:

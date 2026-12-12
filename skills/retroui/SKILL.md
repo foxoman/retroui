@@ -8,7 +8,8 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.19. This file has the rules, a first app and three recipes; the
+This skill is for 0.99.20, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+(`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
 ## Read the latest docs first

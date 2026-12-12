@@ -29,7 +29,7 @@
 ##     discard dockPanels(dk, "ws", proc (key: string) = panelBody(key), proc (key: string) = panelMenu(key))
 ##     endMdi()
 
-import std/json
+import std/[json, hashes]
 import gfx, core, widgets, desktop
 import uirelays/input
 
@@ -63,7 +63,8 @@ type
     kind: ZoneKind
     prio: int            # (smaller first)
     group: DockGroup     # zkInto: that group
-    mids: seq[int]       # zkInto over its tabs: their middles (where it goes in)
+    midA, midN: int      # zkInto over its tabs: their middles (where it goes in) -- in the dock's
+                         # `zoneMids`, from `midA` (0.99.20: no seq a zone, made each frame)
     col: DockColumn      # zkNewGroup: that column; zkNewColumn: the column it goes left of
     before: DockGroup    # zkNewGroup: the group it goes over (nil: at the bottom)
 
@@ -71,6 +72,7 @@ type
     ## Columns of panels (`columns`, right to left), floating groups, and
     ## the panels closed (where they were).
     columns*: seq[DockColumn]  ## right to left
+    walk: seq[DockColumn]       # (dockPanels' copy of the columns as it walks them: its room kept)
     floating*: seq[DockGroup]  ## groups in palettes of their own, over the documents
     closed*: seq[tuple[p: DockPanel; col, group: int]]
       ## panels closed, with the column and group they were in (to open them there again)
@@ -82,6 +84,7 @@ type
     dragPanel: DockPanel
     dragGroup: DockGroup # a floating group dragged by its title bar
     zones, nextZones: seq[Zone]
+    zoneMids, nextZoneMids: seq[int]   # (the zones' tabs' middles, kept with them)
     target: int          # the zone the mouse is over (-1: none -- out: it floats)
     press: tuple[x, y: int; g: DockGroup; i: int]
     menuFor: string
@@ -93,7 +96,7 @@ type
     picked*: string      ## a panel brought up by a click on its tab or its icon
     floated*: string     ## a panel dragged out over the documents (it floats now)
 
-proc refId(x: ref; s: string): Id = idOf(s & ":" & $cast[uint](x))
+proc refId(x: ref; s: string): Id = idOf(x[], s)    # (0.99.20: its address and `s`, no text made)
 
 proc dockPanel*(key, title: string; icon = ""): DockPanel =
   ## A panel to put in a group.
@@ -138,11 +141,11 @@ proc width*(d: Dock): int =
 proc find(d: Dock; key: string): tuple[g: DockGroup; i: int; col: int] =
   for ci, c in d.columns:
     for g in c.groups:
-      for i, p in g.panels:
-        if p.key == key: return (g, i, ci)
+      for i in 0 ..< g.panels.len:              # (read in place: `for i, p in` copies each)
+        if g.panels[i].key == key: return (g, i, ci)
   for g in d.floating:
-    for i, p in g.panels:
-      if p.key == key: return (g, i, -1)
+    for i in 0 ..< g.panels.len:
+      if g.panels[i].key == key: return (g, i, -1)
   (nil, -1, -1)
 
 proc hasPanel*(d: Dock; key: string): bool =
@@ -335,32 +338,39 @@ proc groupTabs(d: Dock; g: DockGroup; r: Rect; ev: var DockEvent; folding: bool)
   # (the labels whole when they can be: less room around them first, then
   # a size smaller; only then are some cut short)
   var st = style(size = 0.9)
-  var natural = newSeq[int](g.panels.len)
+  # (0.99.20: the widths' room kept, the panels read in place, their titles given as they are
+  # when no language is set -- a dock at rest made all of them anew every frame)
+  var natural {.global.}: seq[int]
+  var widths {.global.}: seq[int]
+  natural.setLen(g.panels.len)
   var total = 0
   for (size, pad) in [(0.9, 12), (0.9, 6), (0.8, 6)]:
     st = style(size = size)
     total = 0
-    for i, p in g.panels:
-      natural[i] = textWidth(tr(p.title), st) + dp(pad)
+    for i in 0 ..< g.panels.len:
+      natural[i] = (if translating(): textWidth(tr(g.panels[i].title), st)
+                    else: textWidth(g.panels[i].title, st)) + dp(pad)
       total += natural[i] - 1
     if total <= room: break
-  var widths = natural
+  widths.setLen(natural.len)
+  for i in 0 ..< natural.len: widths[i] = natural[i]
   if total > room and g.panels.len > 1:
     let mine = min(natural[clamp(g.sel, 0, g.panels.high)], room div 2)
     let each = max(dp(22), (room - mine) div (g.panels.len - 1) + 1)
     for i in 0 ..< g.panels.len:
       widths[i] = if i == g.sel: mine else: min(natural[i], each)
   var x = r.x
-  var mids: seq[int]
+  let midA = d.nextZoneMids.len
   let shown = not g.folded
-  for i, p in g.panels:
+  for i in 0 ..< g.panels.len:
+    template p: untyped = g.panels[i]
     let tw = widths[i]
     let front = i == g.sel and shown
     let tr = rect(x, r.y + (if front: 0 else: dp(2)), tw, r.h - (if front: 0 else: dp(2)))
     let tid = idOfLabel("docktab:", p.key)
     let hit = interact(tid, tr, focusable = false)
     if accessOn:
-      let k = accessNode(arTab, tr(p.title), id = tid, r = tr,
+      let k = accessNode(arTab, (if translating(): tr(p.title) else: p.title), id = tid, r = tr,
                          states = (if front: {asSelected} else: {}))
       accessItem(k, i + 1, g.panels.len)
     if accessPressed == tid:
@@ -368,10 +378,13 @@ proc groupTabs(d: Dock; g: DockGroup; r: Rect; ev: var DockEvent; folding: bool)
       g.sel = i
       g.folded = false
       ui.redraw = true
-    let l = if tw < natural[i]: ellipsize(tr(p.title), max(dp(8), tw - dp(10)), st) else: tr(p.title)
-    if tw < natural[i] and hit.hover: ui.tip = tr(p.title)
-    tabLook(tr, l, front, hit.showsHover, st)
-    mids.add tr.x + tr.w div 2
+    if tw < natural[i]:
+      tabLook(tr, keptText(hash(p.title) !& hash(tw) !& hash(uiLanguageGeneration()), ellipsize(tr(p.title), max(dp(8), tw - dp(10)), st)),
+              front, hit.showsHover, st)
+      if hit.hover: ui.tip = tr(p.title)   # (a copy: only while it is pointed at)
+    elif translating(): tabLook(tr, tr(p.title), front, hit.showsHover, st)
+    else: tabLook(tr, p.title, front, hit.showsHover, st)
+    d.nextZoneMids.add tr.x + tr.w div 2
     if hit.down and ui.pressed:
       if ui.clicks >= 2 and folding and i == g.sel:
         g.folded = not g.folded
@@ -405,7 +418,8 @@ proc groupTabs(d: Dock; g: DockGroup; r: Rect; ev: var DockEvent; folding: bool)
       openPopupMenu("dock:menu", ui.mx, ui.my)
     ui.lastRect = mr
     tooltip("The panel's menu")
-  d.nextZones.add Zone(r: r, mark: r, kind: zkInto, prio: 0, group: g, mids: mids)
+  d.nextZones.add Zone(r: r, mark: r, kind: zkInto, prio: 0, group: g, midA: midA,
+                       midN: d.nextZoneMids.len - midA)
 
 proc groupBody(d: Dock; g: DockGroup; r: Rect; body: proc (key: string)) =
   ## The panel shown, in `r`: what is taller scrolls.
@@ -424,8 +438,8 @@ proc groupBody(d: Dock; g: DockGroup; r: Rect; body: proc (key: string)) =
     # (a panel that fails says so where it is; the program goes on)
     let before = ui.lastFault
     ui.lastFault = ""
-    beginArea("dock:" & key)              # (F6 goes from panel to panel)
-    guarded("the " & key & " panel"):
+    beginArea(keptText(key, "dock:" & key))              # (F6 goes from panel to panel)
+    guarded(keptText(key, "the " & key & " panel")):
       body(key)
     endArea()
     if ui.lastFault.len > 0:
@@ -613,13 +627,14 @@ proc iconColumn(d: Dock; ci: int; c: DockColumn; r: Rect; ev: var DockEvent) =
   let ih = if fingers(): dp(40) else: dp(26)
   for gi, g in c.groups:
     let y0 = y
-    for i, p in g.panels:
+    for i in 0 ..< g.panels.len:
+      template p: untyped = g.panels[i]
       let br = rect(r.x + dp(2), y, r.w - dp(4), ih)
       let iid = idOfLabel("dockicon:", p.key)
       let hit = interact(iid, br, focusable = false)
       let on = d.fly == g and g.sel == i
       if accessOn:
-        accessNode(arToggleButton, tr(p.title), id = iid, r = br,
+        accessNode(arToggleButton, (if translating(): tr(p.title) else: p.title), id = iid, r = br,
                    states = (if on: {asPressed, asChecked} else: {}))
       if on:
         fill(br, th.select)
@@ -631,10 +646,10 @@ proc iconColumn(d: Dock; ci: int; c: DockColumn; r: Rect; ev: var DockEvent) =
         let s = if fingers(): dp(22) else: dp(16)
         image(br.x + (br.w - s) div 2, br.y + (br.h - s) div 2, glyphIcon(p.icon, ink, s))
       else:
-        let t = if p.title.len > 0: p.title[0 .. 0] else: "?"
+        template t: untyped = keptText(p.title, (if p.title.len > 0: p.title[0 .. 0] else: "?"))
         text(br.x + (br.w - textWidth(t)) div 2, br.y + (br.h - FontH) div 2, t, ink)
       ui.lastRect = br
-      tooltip(tr(p.title))
+      if translating(): tooltip(tr(p.title)) else: tooltip(p.title)
       if hit.down and ui.pressed:
         d.press = (ui.mx, ui.my, g, i)
       if hit.clicked:
@@ -689,8 +704,8 @@ proc dropPanel(d: Dock; a: Rect; ev: var DockEvent) =
   of zkInto:
     if z.group == src and src.panels.len == 1: return
     var at = z.group.panels.len
-    for k, m in z.mids:
-      if ui.mx < m:
+    for k in 0 ..< z.midN:
+      if ui.mx < d.zoneMids[z.midA + k]:
         at = k
         break
     if z.group == src and si < at: dec at
@@ -763,6 +778,7 @@ proc dockPanels*(d: Dock; area = ""; body: proc (key: string); menu: proc (key: 
   ## `left` says where the documents' room ends.
   let a = mdiAreaRect(area)
   d.nextZones.setLen(0)
+  d.nextZoneMids.setLen(0)
   let total = d.width
   d.left = a.w - total
   if total > 0:
@@ -771,8 +787,11 @@ proc dockPanels*(d: Dock; area = ""; body: proc (key: string); menu: proc (key: 
       var x = a.x + a.w
       # (a copy of the list walked: a panel drawn -- the app's own code -- may open, close or
       # move one, and the list itself must not change under its loop)
-      let cols = d.columns
-      for c in cols:
+      # (0.99.20: copied into the dock's own list, its room kept -- not a new list each frame)
+      d.walk.setLen(0)
+      for c in d.columns: d.walk.add c
+      for wi in 0 ..< d.walk.len:
+        let c = d.walk[wi]
         let ci = d.columns.find(c)
         if ci < 0: continue
         let w = c.colWidth
@@ -895,6 +914,7 @@ proc dockPanels*(d: Dock; area = ""; body: proc (key: string); menu: proc (key: 
         let ps = g.panels
         for p in ps: d.closePanel(p.key)
   swap(d.zones, d.nextZones)
+  swap(d.zoneMids, d.nextZoneMids)
 
 proc coverRects*(d: Dock; area = ""): seq[Rect] =
   ## Where the dock covers the area now (as last drawn): its columns, its

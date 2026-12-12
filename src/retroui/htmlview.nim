@@ -50,7 +50,7 @@ import core, widgets, markdown, pixelicons, nerdicons, imaging, htmldom, htmllay
 import webp, gifanim, frameprof
 import uirelays/[services, input]
 import webnative
-export webnative.WebPermission, webnative.WebDownload, webnative.webPageBase
+export webnative.WebPermission, webnative.WebDownload, webnative.webPageBase, webnative.webFramesBySnapshot
 
 export htmldom.decodeEntities, htmldom.htmlEscape
 
@@ -1449,6 +1449,8 @@ type
       ## what the user did to it, in its pixels
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
+    kitFor: string                # (0.99.20: the address `kitHtml` and `kitTitle` were read from)
+    kitHtml, kitTitle: string     # (an "html:" page the kit shows: its HTML and title, read once)
     asked: string        ## the address the app gave last
     cur: string          ## shown now
     history: seq[string]
@@ -1690,7 +1692,8 @@ proc engTake(w: WebState; key: string): WebNativeState =
 
 proc framesPoll(): bool {.nimcall.} =
   ## (0.99.19, while the app waits for input: a framed page's new picture taken -- a frame for it)
-  for k, w in webs:
+  for k in webs.keys:             # (not `pairs`: its keys copied each time)
+    let w = webs[k]
     if w.framed and w.shown and w.mode == wmNative and w.engOf.picture != nil and
        w.engOf.picture(k, w.frame):
       w.frameAt = ui.now
@@ -1700,13 +1703,14 @@ proc webFrameHook() {.nimcall.} =
   ## Views not drawn in the frame before go away (the system's view is
   ## not part of the kit's drawing: it would stay over the window).
   var framedNow = false
-  for k, w in webs:
+  for w in webs.values:          # (not `pairs`: its keys copied, every frame -- 0.99.20)
     if w.framed and w.shown and w.drawn >= ui.frameNo - 1: framedNow = true
   if not framedNow:
     # (0.99.19: no page in the frame now -- the wait for input asks for none of their pictures)
     let i = idlePollers.find(framesPoll)
     if i >= 0: idlePollers.delete(i)
-  for k, w in webs:
+  for k in webs.keys:
+    let w = webs[k]
     if w.shown and w.drawn < ui.frameNo - 1:
       w.engHide(k)
       w.shown = false
@@ -2327,11 +2331,13 @@ proc webPlaceholder(r: Rect; w: WebState) =
     return
   fill(r, th.field)
   box(r, th.edge)
-  let t = if w.progress < 100: "Loading... " & $w.progress & "%"
-          elif w.title.len > 0: w.title
-          else: w.cur
-  let line = ellipsize(t, r.w - dp(16))
-  text(r.x + (r.w - textWidth(line)) div 2, r.y + (r.h - FontH) div 2, line, th.gray)
+  # (each drawn as it is, cut where it is kept: nothing made each frame -- 0.99.20)
+  template say(t: string) =
+    let line = ellipsizeKept(t, r.w - dp(16))
+    text(r.x + (r.w - textWidth(line[])) div 2, r.y + (r.h - FontH) div 2, line[], th.gray)
+  if w.progress < 100: say(keptText(w.progress, "Loading... " & $w.progress & "%"))
+  elif w.title.len > 0: say(w.title)
+  else: say(w.cur)
 
 var relayFramesKnown = 0   # (Android: whether its pages can be drawn in the frame -- 1 yes, -1 no)
 
@@ -2398,7 +2404,7 @@ proc framedView(w: WebState; key: string; page, vis: Rect) =
     popClip()
   else: webPlaceholder(page, w)
   # (what the user does over it: the page's pixels)
-  let id = idOf("web:" & key)
+  let id = idOfLabel("web:", key)
   let hit = interact(id, vis)
   let at = point((ui.mx - page.x) * s, (ui.my - page.y) * s)
   let mods = ui.mods
@@ -2534,7 +2540,9 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   ## the page laid under the app's picture and copied as it draws): its pictures drawn as the kit's
   ## own -- under glass, in a panel that scrolls, moved by an animation, under the app's menus with
   ## nothing hidden --, the presses, the wheel and the keys over it given to it. Where it cannot,
-  ## the system's view as without it.
+  ## the system's view as without it. On macOS and Windows (0.99.20) by the system's snapshots of
+  ## the page, with `webFramesBySnapshot = true`: about ten pictures a second, the user's presses
+  ## and typing given to it as its own events.
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   let w = webOf(key)
   # who shows it
@@ -2598,12 +2606,12 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
     let inPic = viewsInPicture() and w.mode == wmRelay
     if w.framed and w.mode == wmNative: w.framedView(key, page, vis)
     elif w.under:
-      underView("web:" & key, vis)
+      underView(keptText(key, "web:" & key), vis)
       if w.framed: w.relayPicture(key, vis)
     else:
       webPlaceholder(page, w)
-      if inPic: overView("web:" & key, vis)
-      else: viewNode("web:" & key, vis)
+      if inPic: overView(keptText(key, "web:" & key), vis)
+      else: viewNode(keptText(key, "web:" & key), vis)
     let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
                   ((ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
                   (ui.popup != 0 and meets(ui.popupRect, vis)) or
@@ -2735,12 +2743,16 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   # the kit shows it itself (it runs no scripts)
   w.pending.setLen(0)
   result.progress = 100
-  let cur = w.cur
+  template cur: untyped = w.cur      # (not a copy of it each frame)
   if cur.startsWith("html:"):
+    if w.kitFor != cur:                # (its HTML and title read when it changed, not each frame)
+      w.kitFor = cur
+      w.kitHtml = cur[5 .. ^1]
+      w.kitTitle = htmlTitle(w.kitHtml)
     pushFrame(rect(r.x, r.y, r.w, r.h))
-    let ev = htmlView(cur[5 .. ^1], height = r.h, key = "web:" & key)
+    let ev = htmlView(w.kitHtml, height = r.h, key = keptText(key, "web:" & key))
     discard popFrame()
-    result.title = htmlTitle(cur[5 .. ^1])
+    result.title = w.kitTitle
     if ev.link.len > 0:
       result.link = ev.link
       w.follow(ev.link, result)
@@ -2752,7 +2764,7 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
     if path.len == 0 or not fileExists(path):
       pushFrame(rect(r.x, r.y, r.w, r.h))
       discard htmlView("<h3>This page is not there</h3><p>" & htmlEscape(cur) & "</p>",
-                       height = r.h, key = "web:" & key)
+                       height = r.h, key = keptText(key, "web:" & key))
       discard popFrame()
     else:
       let text = w.pageText(path)
@@ -2761,17 +2773,17 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
       var ev: HtmlEvent
       if ext in [".md", ".markdown"]:
         let m = markdownView(text, height = r.h, baseDir = path.parentDir,
-                             key = "web:" & key & ":" & path)
+                             key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
         ev.link = m.link
         result.title = path.extractFilename
       elif ext in [".html", ".htm", ".xhtml", ".xht", ""]:
         ev = htmlView(text, baseDir = path.parentDir, height = r.h,
-                      key = "web:" & key & ":" & path)
+                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
         result.title = htmlTitle(text)
         if result.title.len == 0: result.title = path.extractFilename
       else:
         ev = htmlView("<pre>" & htmlEscape(text) & "</pre>", height = r.h,
-                      key = "web:" & key & ":" & path)
+                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
         result.title = path.extractFilename
       discard popFrame()
       if ev.link.len > 0:

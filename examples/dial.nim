@@ -11,7 +11,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[math, times, os, json, jsonutils, strutils]
+import std/[math, times, os, json, jsonutils, strutils, hashes]
 import retroui, retroui/[motion, system, gpubackend, media, mobile, notifyat, timezones, frameprof, switches, speedlog]
 
 # ---- what the app keeps -----------------------------------------------------------------------
@@ -116,8 +116,9 @@ proc due(st: var Saved; t: DateTime): seq[string] =
   ## The alarms to ring now (up to half an hour late: a phone asleep), each marked as rung.
   for a in st.alarms.mitems:
     let late = t.hour * 60 + t.minute - (a.h * 60 + a.m)
-    let key = t.format("yyyy-MM-dd") & hhmm(a)
-    if a.on and late in 0 .. 30 and a.fired != key and (not a.repeats or a.days[ord(t.weekday)]):
+    if not (a.on and late in 0 .. 30 and (not a.repeats or a.days[ord(t.weekday)])): continue
+    let key = t.format("yyyy-MM-dd") & hhmm(a)    # (made only for one that may ring: not each frame)
+    if a.fired != key:
       a.fired = key
       if not a.repeats: a.on = false
       result.add a.name & "  " & hhmm(a)
@@ -166,7 +167,9 @@ proc saveLater() =
 
 # ---- the timer and the stopwatch ----------------------------------------------------------------
 
-proc clock(): string = (let n = int(ceil(s.left)); two(n div 60) & ":" & two(n mod 60))
+proc clockNow(): string = (let n = int(ceil(s.left)); two(n div 60) & ":" & two(n mod 60))
+template clock(): string = keptText(int(ceil(s.left)), clockNow())
+  ## (the timer's minutes and seconds, made once for each second: not each frame)
 
 proc setMinutes(m: int) =
   if m == s.minutes: return
@@ -231,7 +234,8 @@ proc dots(x, y, pitch: float; str: string; c, back: Color; live = false) =
       if was[i] != ch: (was[i] = ch; changed[i] = epochTime())
       a = clamp((epochTime() - changed[i]) / 0.3, 0, 1)
       if a < 1: (c = mixColor(back, c, a); y -= (1 - a) * pitch * 1.5; wakeIn(16))
-    var pts: seq[(float, float)] = @[]         # (a digit's dots as one call: 0.99.14 draws them in the shader)
+    var pts {.global.}: seq[(float, float)]     # (a digit's dots as one call: 0.99.14 draws them in the shader;
+    pts.setLen(0)                              # 0.99.20: their room kept, not made each frame)
     if ch == ':':
       for row in [2, 4]: pts.add (x, y + float(row) * pitch)
     elif ch == '.': pts.add (x, y + 6 * pitch)
@@ -402,7 +406,8 @@ proc alarmCard(i: int; c: Rect) =
   let small = style(size = smallText(0.8))
   template a: untyped = s.alarms[i]
   let tag = rect(c.x + dp(12), c.y + dp(12), dp(38), dp(20))
-  if control(idOf("on"), tag, arToggleButton, a.name & " " & hhmm(a), if a.on: "on" else: "off").clicked:
+  if control(idOf("on"), tag, arToggleButton, keptText(hash(a.name) !& hash(a.h * 60 + a.m), a.name & " " & hhmm(a)),
+             if a.on: "on" else: "off").clicked:
     a.on = not a.on
     arm(a)
     dirty = true
@@ -415,9 +420,13 @@ proc alarmCard(i: int; c: Rect) =
   centered(float(tag.x) + float(tag.w) / 2, float(tag.y) + float(tag.h) / 2, if a.on: "ON" else: "OFF",
            mixColor(secondaryText(), face, p), style(bold = true, size = smallText(0.7)))
   textEllipsized(c.x + dp(12), c.y + dp(42), a.name, c.w - dp(24), secondaryText())
-  dots(float(c.x + dp(12)), float(c.y + dp(64)), min(float(c.w - dp(24)), float(dp(110))) / dotsWidth(hhmm(a), 1),
-       hhmm(a), mixColor(th.line, ink, p), face)
-  text(c.x + dp(12), c.y + c.h - dp(24), daysText(a), mixColor(th.line, secondaryText(), p), small)
+  # (its time and days made when they changed: not each frame)
+  template time: untyped = keptText(a.h * 60 + a.m, hhmm(a))
+  dots(float(c.x + dp(12)), float(c.y + dp(64)), min(float(c.w - dp(24)), float(dp(110))) / dotsWidth(time, 1),
+       time, mixColor(th.line, ink, p), face)
+  var days = 0
+  for k in 0 ..< a.days.len: days = days * 2 + ord(a.days[k])
+  text(c.x + dp(12), c.y + c.h - dp(24), keptText(days, daysText(a)), mixColor(th.line, secondaryText(), p), small)
 
 proc alarmsPane(p: Rect; wide: bool) =
   ## The alarms: a shelf that slides sideways on a phone, a grid that scrolls on a tablet.
@@ -425,7 +434,7 @@ proc alarmsPane(p: Rect; wide: bool) =
   var count = 0
   for a in s.alarms: count += ord(a.on)
   text(p.x + m, p.y + dp(4), "Alarms", ui.theme.text, style(bold = true, size = 1.15))
-  text(p.x + m + textWidth("Alarms", style(bold = true, size = 1.15)) + dp(10), p.y + dp(8), $count & " ON",
+  text(p.x + m + textWidth("Alarms", style(bold = true, size = 1.15)) + dp(10), p.y + dp(8), keptText(count, $count & " ON"),
        secondaryText(), style(size = smallText(0.8)))
   styled(buttonStyle, roundStyle()):
     if buttonAt("add", rect(p.x + p.w - m - dp(36), p.y - dp(4), dp(36), dp(36)), "New alarm", nfPlus, blIconOnly):
@@ -534,10 +543,12 @@ proc worldPage(win: Rect; wide: bool) =
     card(c)
     disc(float(c.x + c.w - dp(20)), float(c.y + dp(22)), float(dp(5)), if night: mixColor(ink, face, 0.3) else: Orange)
     text(c.x + dp(12), c.y + dp(12), name, ink, style(bold = true))
-    let str = two(there.hour) & ":" & two(there.minute)
+    template str: untyped = keptText(there.hour * 60 + there.minute, two(there.hour) & ":" & two(there.minute))
     dots(float(c.x + dp(12)), float(c.y + dp(44)), min(float(cw - dp(24)), float(dp(110))) / dotsWidth(str, 1), str, ink, face)
-    text(c.x + dp(12), c.y + ch - dp(24), day & ", " & (if diff >= 0: "+" else: "-") & $(abs(diff) div 60) &
-         (if abs(diff) mod 60 > 0: ":" & two(abs(diff) mod 60) else: "") & " h", secondaryText(), style(size = smallText(0.8)))
+    text(c.x + dp(12), c.y + ch - dp(24),
+         keptText(hash(day) !& hash(diff), day & ", " & (if diff >= 0: "+" else: "-") & $(abs(diff) div 60) &
+                  (if abs(diff) mod 60 > 0: ":" & two(abs(diff) mod 60) else: "") & " h"),
+         secondaryText(), style(size = smallText(0.8)))
   text(win.x + m, area.y + (Cities.len + cols - 1) div cols * (ch + gap) + dp(16) - cityScroll, gpuDescription(),
        th.line, style(size = smallText(0.75)))
   popClip()
@@ -738,7 +749,7 @@ proc tabBar(win: Rect) =
   var x = bar.x + dp(6)
   for i, (name, glyph) in Tabs:
     let r = rect(x, bar.y + dp(6), widths[i], bar.h - dp(12))
-    if control(idOf("tab" & name), r, arTab, name & " page").clicked and page != i:
+    if control(idOfLabel("tab", name), r, arTab, keptText(i, name & " page")).clicked and page != i:
       (page, pageAt, open) = (i, ui.now, false)
     if i == page: roundRect(r, float(r.h) / 2, face)
     let c = if i == page: ink else: mixColor(ink, face, 0.6)

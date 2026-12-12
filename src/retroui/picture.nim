@@ -290,7 +290,7 @@ proc keyOf(src: string; w, h: int; fit: PictureFit; full: bool): PicKey =
   let s = max(1, pxScale)
   (src, w * s, h * s, fit != pfContain, fit == pfTop, full)
 
-proc tokenOf(k: PicKey; round: bool): uint64 = cast[uint64](hash((k, round)))
+proc tokenOf(k: PicKey; round: bool): uint64 = cast[uint64](hash(k) !& hash(round))
 
 proc noteSlot(t: uint64; which: string; k: PicKey; fit: PictureFit; round: bool) =
   if slots.len > 16384: slots.clear()          # (memos forgotten long ago: their code runs again)
@@ -388,6 +388,27 @@ proc slotHook(token: uint64; r: Rect; wait: bool): bool {.nimcall.} =
     discard drawAt(r, s.which, s.k, s.fit, s.round)
     false
 
+var pkNow: PicKey   # (pictureAt's key: written in place, its text's room kept -- none made each frame, 0.99.20)
+
+proc pictureOfAt(r: Rect; which: string; fit: PictureFit; round, fullColor: bool): bool =
+  ## (`pictureAt` of the one it shows: not a copy of it chosen between `src` and `dark`)
+  if which.len == 0 or r.w <= 0 or r.h <= 0: return false
+  hook()
+  let s = max(1, pxScale)           # (as `keyOf`)
+  pkNow.src = which
+  pkNow.w = r.w * s
+  pkNow.h = r.h * s
+  pkNow.cover = fit != pfContain
+  pkNow.upper = fit == pfTop
+  pkNow.full = fullColor
+  let got = kept.lookup(pkNow)
+  if got == nil or (not got[].pixelsReady and not gpuHolds(got[])):
+    let t = tokenOf(pkNow, round)
+    if memoNote(t, r, false):
+      noteSlot(t, which, pkNow, fit, round)
+      return false
+  drawAt(r, which, pkNow, fit, round)
+
 proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
                 fullColor = false): bool {.discardable.} =
   ## (0.99.4) `picture` in `r`, not laid out -- a poster on a shelf, a backdrop, a face in a card
@@ -395,17 +416,8 @@ proc pictureAt*(r: Rect; src: string; fit = pfCover; round = false; dark = "";
   ## there (a picture's sign where it cannot be had); true when it is shown. `fullColor`: as
   ## `pictureBitmap`'s. (0.99.16) In a `memo`'s code, one not come yet is drawn into its place
   ## each time the memo is drawn: the memo's code does not run again when it comes.
-  let which = if dark.len > 0 and darkScheme(): dark else: src
-  if which.len == 0 or r.w <= 0 or r.h <= 0: return false
-  hook()
-  let k = keyOf(which, r.w, r.h, fit, fullColor)
-  let got = kept.lookup(k)
-  if got == nil or (not got[].pixelsReady and not gpuHolds(got[])):
-    let t = tokenOf(k, round)
-    if memoNote(t, r, false):
-      noteSlot(t, which, k, fit, round)
-      return false
-  drawAt(r, which, k, fit, round)
+  if dark.len > 0 and darkScheme(): pictureOfAt(r, dark, fit, round, fullColor)
+  else: pictureOfAt(r, src, fit, round, fullColor)
 
 proc picture*(src: string; w = 0; h = 0; dark = ""; fit = pfCover; round = false;
               ratio = 0.0; fullColor = false): Rect {.discardable.} =

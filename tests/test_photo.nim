@@ -40,9 +40,9 @@ block colors:
   doAssert same(fromHsb(hsb.h, hsb.s, hsb.b), c, 1)
   let hsl = toHsl(c)
   doAssert same(fromHsl(hsl.h, hsl.s, hsl.l), c, 1)
-  let k = toCmyk(argb(255, 0, 0, 0))
+  let k = toCMYK(argb(255, 0, 0, 0))
   doAssert k.k > 80 and k.c + k.m + k.y + k.k <= 301          # (a rich black within the ink limit)
-  doAssert toCmyk(argb(255, 255, 255, 255)) == (0, 0, 0, 0)
+  doAssert toCMYK(argb(255, 255, 255, 255)) == (0, 0, 0, 0)
   doAssert lumaOf(0xFFFFFFFF'u32) == 255 and lumaOf(0xFF000000'u32) == 0
 
 block blendModes:

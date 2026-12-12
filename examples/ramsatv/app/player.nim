@@ -885,7 +885,7 @@ proc tvPlayer(whole0: Rect) =
           else: plUiAt = ui.now
 
 
-proc playerSheets() =
+proc playerSheetsOpen() =
   if not plOpen or plAt < 0 or plAt >= plList.len: return
   let c = plList[plAt]
   var acts = @["Guide", if recOn: "Stop Recording" else: "Record", "Sleep Timer"]
@@ -1016,3 +1016,7 @@ proc playerSheets() =
               plResumed = true
               guideOpen = false
       endPanel()
+
+proc playerSheets() =
+  ## (the player's sheets: called only while it is open -- its closures' room was made each frame)
+  if plOpen and plAt >= 0 and plAt < plList.len: playerSheetsOpen()

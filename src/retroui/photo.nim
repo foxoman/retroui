@@ -153,7 +153,7 @@ proc fromHsl*(h, s, l: float; a = 255): uint32 =
   argb(a, int(round(hue2(p, q, hh + 1/3) * 255)), int(round(hue2(p, q, hh) * 255)),
        int(round(hue2(p, q, hh - 1/3) * 255)))
 
-proc toCmyk*(p: uint32): tuple[c, m, y, k: int] =
+proc toCMYK*(p: uint32): tuple[c, m, y, k: int] =
   ## The printing inks of a color, in % (as the printing setup separates
   ## it: what the Info palette and the color picker show).
   let i = inkOf(p)
@@ -9818,6 +9818,7 @@ type RpdPart* = object
 # ---- Graphic Styles ---------------------------------------------------------------------------------------
 
 proc graphicStyleIndex*(d: Doc; name: string): int =
+  ## The place of the graphic style `name` in `d` (-1: none has it).
   for i, s in d.graphicStyles:
     if s.name == name: return i
   -1
@@ -9850,6 +9851,7 @@ proc applyGraphicStyle*(d: Doc; L: Layer; name: string) =
 # ---- Object Styles ----------------------------------------------------------------------------------------
 
 proc objectStyleIndex*(d: Doc; name: string): int =
+  ## The place of the object style `name` in `d` (-1: none has it).
   for i, s in d.objectStyles:
     if s.name == name: return i
   -1
@@ -10047,6 +10049,8 @@ proc redefineObjectStyle*(d: Doc; def: ObjectStyleDef) =
     if L.objectStyle == def.name: d.objectStyled(L, def)
 
 proc renameObjectStyle*(d: Doc; old, name: string) =
+  ## The object style `old` named `name`, and the objects of it with it (nothing when `name` is
+  ## taken or empty).
   let k = d.objectStyleIndex(old)
   if k < 0 or name.len == 0 or d.objectStyleIndex(name) >= 0: return
   d.objectStyles[k].name = name
@@ -10208,6 +10212,7 @@ proc wrapFromJson*(j: JsonNode): WrapOptions =
   result.inset = clamp(float32(j{"inset"}.getFloat(0)), -2000, 2000)
 
 proc objectStyleToJson*(s: ObjectStyleDef): JsonNode =
+  ## The object style as JSON, as the document keeps it.
   result = %*{"name": s.name, "useFill": s.useFill, "useStroke": s.useStroke, "useEffects": s.useEffects,
               "useFrame": s.useFrame, "useParagraph": s.useParagraph, "shape": s.shape.toJson,
               "fx": s.fx.toJson, "opacity": s.opacity, "fillOpacity": s.fillOpacity, "mode": $s.mode,
@@ -10221,6 +10226,7 @@ proc objectStyleToJson*(s: ObjectStyleDef): JsonNode =
     result["wrapOpts"] = s.wrapOpts.wrapToJson
 
 proc objectStyleFromJson*(j: JsonNode): ObjectStyleDef =
+  ## An object style read back from `objectStyleToJson`.
   if j == nil or j.kind != JObject: return
   result.name = j{"name"}.getStr
   result.useFill = j{"useFill"}.getBool
@@ -10252,9 +10258,11 @@ proc objectStyleFromJson*(j: JsonNode): ObjectStyleDef =
   result.paraStyle = j{"paraStyle"}.getStr
 
 proc graphicStyleToJson*(g: GraphicStyleDef): JsonNode =
+  ## The graphic style as JSON, as the document keeps it.
   %*{"name": g.name, "look": g.look.toJson, "fx": g.fx.toJson, "opacity": g.opacity, "mode": $g.mode}
 
 proc graphicStyleFromJson*(j: JsonNode): GraphicStyleDef =
+  ## A graphic style read back from `graphicStyleToJson`.
   if j == nil or j.kind != JObject: return
   result.name = j{"name"}.getStr
   if j.hasKey("look"): result.look = shapeFrom(j["look"])

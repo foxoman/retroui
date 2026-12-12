@@ -39,6 +39,13 @@ proc addrsOf*(s: Server): seq[string] =
   for a in s.ipv6:
     if goodIpv6(a): result.add a
 
+proc hasAddrs(s: Server): bool =
+  ## (whether `s` has an address that is well formed: `addrsOf` without making the list)
+  for a in s.ipv4:
+    if goodIpv4(a): return true
+  for a in s.ipv6:
+    if goodIpv6(a): return true
+
 proc encrypted(s: Server): bool =
   goodDohUrl(s.doh) or goodHost(s.dot)
 
@@ -50,10 +57,10 @@ proc hereWay*(s: Server): HereWay =
   elif defined(wasm) or defined(js): hwNone
   elif defined(macosx):
     if encrypted(s): hwProfile
-    elif addrsOf(s).len > 0 and canRunAsAdmin(): hwSystem
+    elif hasAddrs(s) and canRunAsAdmin(): hwSystem
     else: hwNone
   else:
-    if addrsOf(s).len > 0 and canRunAsAdmin(): hwSystem else: hwNone
+    if hasAddrs(s) and canRunAsAdmin(): hwSystem else: hwNone
 
 # ---- the scripts --------------------------------------------------------------------------------
 

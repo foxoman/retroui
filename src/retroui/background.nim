@@ -488,16 +488,11 @@ proc waitFor(key: string; ms: int) =
     sleep(1)
   waitedMs += getTicks() - t0
 
-proc later*(what: AskKind; path: string; flag = false; freshMs = -1;
-            waitMs = 0): tuple[known: bool; value: seq[string]] =
-  ## What the file system says of `path` (`what`: see `AskKind`; `flag`:
-  ## hidden folders count too), without the window ever waiting for a
-  ## disk: the answer last had (`known` false until there is one), asked
-  ## on a thread the first time, and again when it is older than `freshMs`
-  ## (-1: once is enough). A frame is drawn when an answer comes. `waitMs`:
-  ## the first time, wait this long for it (a disk that is there answers
-  ## in a millisecond or two, and what is drawn is whole at once); what
-  ## does not answer in time is drawn when it does.
+var laterKeyBuf: string   # (0.99.20: a question's key written in place to look it up -- nothing made)
+
+proc laterAsk(what: AskKind; path: string; flag: bool; freshMs, waitMs: int) =
+  ## (`later`'s slow way: asked on a thread -- and waited for a moment -- when it is not known or
+  ## is old)
   let key = laterKey(what, path, flag)
   var e = laters.getOrDefault(key)
   let stale = e.known and freshMs >= 0 and (ui.now - e.at > freshMs or ui.now < e.at)
@@ -525,8 +520,44 @@ proc later*(what: AskKind; path: string; flag = false; freshMs = -1;
         laters[key] = x
         ui.redraw = true)
     if not e.known: waitFor(key, waitMs)
-    e = laters.getOrDefault(key)
-  (e.known, e.value)
+
+proc laterAt(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): ptr Later =
+  ## (`later` as it is kept -- nil while nothing is known of it --: what is known and fresh is
+  ## looked up with nothing made; good until the next question)
+  laterKeyBuf.setLen(0)
+  laterKeyBuf.addInt ord(what)
+  laterKeyBuf.add(if flag: '+' else: '-')
+  laterKeyBuf.add path
+  laters.withValue(laterKeyBuf, e):
+    let stale = freshMs >= 0 and (ui.now - e.at > freshMs or ui.now < e.at)
+    if e.known and (not stale or e.pending): return addr e[]
+  laterAsk(what, path, flag, freshMs, waitMs)
+  laterKeyBuf.setLen(0)
+  laterKeyBuf.addInt ord(what)
+  laterKeyBuf.add(if flag: '+' else: '-')
+  laterKeyBuf.add path
+  laters.withValue(laterKeyBuf, e): return addr e[]
+  nil
+
+proc laterValue*(what: AskKind; path: string; flag = false; freshMs = -1;
+                 waitMs = 0): ptr seq[string] =
+  ## (0.99.20) `later`'s answer as it is kept -- nil until it is known --: one asked every frame
+  ## makes nothing (`later` gives a copy). Good until the next question of the file system.
+  let e = laterAt(what, path, flag, freshMs, waitMs)
+  if e != nil and e.known: addr e.value else: nil
+
+proc later*(what: AskKind; path: string; flag = false; freshMs = -1;
+            waitMs = 0): tuple[known: bool; value: seq[string]] =
+  ## What the file system says of `path` (`what`: see `AskKind`; `flag`:
+  ## hidden folders count too), without the window ever waiting for a
+  ## disk: the answer last had (`known` false until there is one), asked
+  ## on a thread the first time, and again when it is older than `freshMs`
+  ## (-1: once is enough). A frame is drawn when an answer comes. `waitMs`:
+  ## the first time, wait this long for it (a disk that is there answers
+  ## in a millisecond or two, and what is drawn is whole at once); what
+  ## does not answer in time is drawn when it does.
+  let e = laterAt(what, path, flag, freshMs, waitMs)
+  if e != nil: (e.known, e.value) else: (false, newSeq[string]())
 
 proc askNow*(what: AskKind; path: string; flag = false; waitMs = 1000): tuple[known: bool; value: seq[string]] =
   ## The file system asked now, for something the user asked for (a folder

@@ -146,14 +146,16 @@ proc beginMdi*(height = -1; key = ""; bg = Color(); edgeToEdge = false): bool =
     # (down to the foot -- or to a status bar drawn before it)
     if height < 0: r.h = max(r.h, ui.bottom - r.y)
   mdiKey = key
-  var m = mdis.getOrDefault(key)
+  # (its state where it is kept: a copy in and out of the table each frame -- its lists, its
+  # tables -- made it all again, 0.99.20)
+  discard mdis.hasKeyOrPut(key, MdiState())
+  template m: untyped = mdis[key]
   m.area = r
   m.seen.setLen(0)
   m.spans.setLen(0)
   m.spanKeys.setLen(0)
   m.titles.setLen(0)
   m.iconAt = 0
-  mdis[key] = m
   # (the workspace: the panels' gray, unless asked)
   fill(r, if bg.a == 0: th.face else: bg)
   if edgeToEdge:
@@ -232,7 +234,7 @@ proc beginMdiWindow*(w: var MdiWindow): bool =
 
 proc openMdiWindow(w: var MdiWindow): bool =
   if not mdis.hasKey(mdiKey): return false
-  var m = mdis[mdiKey]
+  template m: untyped = mdis[mdiKey]   # (where it is kept: not copied in and out)
   let key = keyOf(w)
   if w.palette:
     if key notin m.palettes: m.palettes.add key
@@ -285,7 +287,6 @@ proc openMdiWindow(w: var MdiWindow): bool =
     if m.cmdKey == key: w.open = false
   else: discard
   if not w.open:
-    mdis[mdiKey] = m
     return false
   # a new window: a place of its own
   if w.r.w <= 0 or w.r.h <= 0:
@@ -350,7 +351,6 @@ proc openMdiWindow(w: var MdiWindow): bool =
       text(lr.x + 2, lr.y + 1, label, th.selectText)
     else:
       text(lr.x + 2, lr.y + 1, label, th.text)
-    mdis[mdiKey] = m
     return false
   # where it is now, and what lies over it
   var sr = if w.maximized: inset(a, 1)
@@ -398,7 +398,6 @@ proc openMdiWindow(w: var MdiWindow): bool =
       box(sr, th.frame)
       client = inset(sr, 1)
     m.rects[key] = sr
-    mdis[mdiKey] = m
     fill(client, th.window)
     pushClip(client)
     beginClipped()
@@ -409,7 +408,6 @@ proc openMdiWindow(w: var MdiWindow): bool =
   if w.palette and w.bare:
     # (nothing of its own: what it holds draws it all)
     m.rects[key] = sr
-    mdis[mdiKey] = m
     pushClip(sr)
     beginClipped()
     pushFrame(sr)
@@ -477,7 +475,6 @@ proc openMdiWindow(w: var MdiWindow): bool =
         line(sr.x + sr.w - 2 - k * dp(3), sr.y + sr.h - 2, sr.x + sr.w - 2, sr.y + sr.h - 2 - k * dp(3), th.shadow)
     let client = rect(sr.x + 1, title2.y + barH + 1, sr.w - 2, sr.y + sr.h - 1 - (title2.y + barH + 1))
     m.rects[key] = sr
-    mdis[mdiKey] = m
     # (what is taller than the palette scrolls: a short screen, a touch screen)
     var cs = state(id + 6)
     let scrolls = cs.aux > client.h
@@ -653,10 +650,8 @@ proc openMdiWindow(w: var MdiWindow): bool =
   let client = rect(title.x, title.y + barH + 1, title.w, sr.y + sr.h - border - (title.y + barH + 1))
   fill(client, th.window)
   m.rects[key] = sr
-  mdis[mdiKey] = m
   if w.flush:
     m.rects[key] = sr
-    mdis[mdiKey] = m
     pushClip(client)
     beginClipped()
     pushFrame(client)
@@ -729,35 +724,35 @@ proc endMdi*() =
   ## stacked back to front; Ctrl+F6 / Ctrl+Tab and Ctrl+F4 are handled here.
   popClip()
   if not mdis.hasKey(mdiKey): return
-  var m = mdis[mdiKey]
-  # windows not drawn this frame leave the stack
-  var z: seq[uint]
-  for k in m.z:
-    if k in m.seen: z.add k
-  m.z = z
-  var gone: seq[uint]
+  template m: untyped = mdis[mdiKey]   # (where it is kept: not copied in and out each frame)
+  # windows not drawn this frame leave the stack (each list kept in place: no new ones a frame)
+  template keepSeen(list: untyped) =
+    var j = 0
+    for i in 0 ..< list.len:
+      if list[i] in m.seen:
+        list[j] = list[i]
+        inc j
+    list.setLen(j)
+  keepSeen(m.z)
+  var goneN = 0
   for k in m.rects.keys:
-    if k notin m.seen: gone.add k
-  for k in gone: m.rects.del k
-  var pals: seq[uint]
-  for k in m.palettes:
-    if k in m.seen: pals.add k
-  m.palettes = pals
-  var maxed: seq[uint]
-  for k in m.maxed:
-    if k in m.seen: maxed.add k
-  m.maxed = maxed
-  var docked: seq[uint]
-  for k in m.docked:
-    if k in m.seen: docked.add k
-  m.docked = docked
+    if k notin m.seen: inc goneN
+  if goneN > 0:
+    var gone: seq[uint]
+    for k in m.rects.keys:
+      if k notin m.seen: gone.add k
+    for k in gone: m.rects.del k
+  keepSeen(m.palettes)
+  keepSeen(m.maxed)
+  keepSeen(m.docked)
   if m.chosen notin m.z: m.chosen = 0
   m.nOpen = 0
   for k in m.spanKeys:
     if k notin m.palettes and k notin m.docked: inc m.nOpen
   m.nIcons = m.iconAt
   # draw them back to front
-  var order: seq[int]
+  var order {.global.}: seq[int]
+  order.setLen(0)
   var h: Hash = 0
   for k in m.z:
     let i = m.spanKeys.find(k)
@@ -782,7 +777,6 @@ proc endMdi*() =
       m.cmdKey = m.mdiTop
       ui.keyUsed = true
       ui.redraw = true
-  mdis[mdiKey] = m
 
 template mdiArea*(height: int; body: untyped) =
   ## A workspace for `mdiWindow`s: `mdiArea(-1): mdiWindow(w1): ...`.
@@ -823,7 +817,7 @@ proc mdiTitleDragged*(w: var MdiWindow): bool =
 
 proc mdiAreaRect*(key = ""): Rect =
   ## Where the area was drawn last (its windows' `r` are relative to it).
-  mdis.getOrDefault(key).area
+  mdis.withValue(key, m): return m.area      # (not a copy of all it holds, as before)
 
 proc paletteTabs*(labels: openArray[string]; sel: var int; menu = true): tuple[changed, menu: bool] =
   ## The tabs of a palette that holds several (Brushes and Options,

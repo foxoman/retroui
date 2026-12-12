@@ -1572,7 +1572,7 @@ proc infoPalBody() =
   vline(r.x + half, r.y, r.h, ui.theme.shadow)
   let c = info.c
   let shown = d != nil and info.inside
-  let cm = if shown: toCmyk(c) else: (c: 0, m: 0, y: 0, k: 0)   # (the inks' table: made when first needed)
+  let cm = if shown: toCMYK(c) else: (c: 0, m: 0, y: 0, k: 0)   # (the inks' table: made when first needed)
   cell(r.x + dp(2), r.y, pxEyedropper, [("R:", if shown: $rOf(c) else: ""), ("G:", if shown: $gOf(c) else: ""),
                           ("B:", if shown: $bOf(c) else: "")])
   cell(r.x + half + dp(4), r.y, pxEyedropper, [("C:", if shown: $cm.c & "%" else: ""), ("M:", if shown: $cm.m & "%" else: ""),

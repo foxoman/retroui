@@ -11,7 +11,10 @@ release's) and names what an app that used it would no longer build with:
   - a proc gone, or one whose parameters changed: one of the same name must take the same
     parameters, in their order, with the same types, and give the same -- parameters added
     after them, each with a default, are fine;
-  - a type, a constant, a variable gone; an object's exported field gone; an enum's value gone.
+  - a type, a constant, a variable gone; an object's exported field gone; an enum's value gone;
+  - (0.99.20) one name spelled two ways: Nim reads `checkBox` and `checkbox` as one name (all but
+    its first letter, without `_`, in any case), so the kit spells each one way. A name spelled
+    again another way is not missed: an app's call still finds it.
 
 Something taken out on purpose is named in docs/api-breaks.txt (its module, its name, why),
 and stays out of the next list.
@@ -146,6 +149,9 @@ def parse_call(line):
     if not m:
         return None
     kind, name, args, ret = m.group(1), m.group(2), m.group(3), m.group(4) or ""
+    # (a result given as it is kept -- `lent T` -- is a T to the caller: its calls build as before)
+    if ret.startswith("lent "):
+        ret = ret[5:]
     parts = []
     depth = 0
     cur = ""
@@ -193,6 +199,27 @@ def call_kept(old, news):
     return False
 
 
+def nim_key(name):
+    """A name as Nim reads it: its first letter as written, the rest without `_`, in any case."""
+    return name[:1] + name[1:].replace("_", "").lower()
+
+
+def spellings(api):
+    """The names the kit exports spelled two ways (Nim's one name)."""
+    seen = collections.defaultdict(set)
+    for m, lines in api.items():
+        for l in lines:
+            parts = l.split(" ", 1)
+            if len(parts) == 2:
+                name = re.split(r"[(\s]", parts[1], maxsplit=1)[0].strip("`").rstrip(":*=")
+                seen[nim_key(name)].add((name, m))
+    out = []
+    for k, v in sorted(seen.items()):
+        if len({n for n, _ in v}) > 1:
+            out.append(", ".join("%s (%s)" % (n, m) for n, m in sorted(v)))
+    return out
+
+
 def breaks():
     out = set()
     if os.path.exists(BREAKS):
@@ -201,7 +228,7 @@ def breaks():
                 line = line.split("#", 1)[0].strip()
                 if line:
                     mod, _, name = line.partition(" ")
-                    out.add((mod, name.split()[0] if name else ""))
+                    out.add((mod, nim_key(name.split()[0]) if name else ""))
     return out
 
 
@@ -220,10 +247,10 @@ def check(api):
         for l in now + anywhere:
             parts = l.split(" ", 1)
             if len(parts) == 2:
-                by_name[(parts[0], re.split(r"[(\s]", parts[1], maxsplit=1)[0])].append(l)
+                by_name[(parts[0], nim_key(re.split(r"[(\s]", parts[1], maxsplit=1)[0]))].append(l)
         for l in lines:
             kind, rest = l.split(" ", 1)
-            name = re.split(r"[(\s]", rest, maxsplit=1)[0]
+            name = nim_key(re.split(r"[(\s]", rest, maxsplit=1)[0])
             if (m, name) in meant:
                 continue
             same = by_name.get((kind, name), [])
@@ -236,20 +263,24 @@ def check(api):
                     continue
                 for tag in ("fields: ", "enum: "):
                     if tag in l:
-                        had = set(l.split(tag, 1)[1].split())
+                        had = {nim_key(x) for x in l.split(tag, 1)[1].split()}
                         has = set()
                         for s in same:
                             if tag in s:
-                                has |= set(s.split(tag, 1)[1].split())
+                                has |= {nim_key(x) for x in s.split(tag, 1)[1].split()}
                         lost = sorted(had - has)
                         if lost:
                             missing.append((m, "%s %s" % (kind, name),
                                             "lost " + tag.rstrip(": ") + " " + " ".join(lost)))
     for m, l, why in missing:
         print("  %s: %s -- %s" % (m, l, why))
+    twice = spellings(api)
+    for t in twice:
+        print("  spelled two ways: " + t)
     n = sum(len(v) for v in api.values())
-    print("apicheck: %d names in %d modules; %d an app would miss" % (n, len(api), len(missing)))
-    return 1 if missing else 0
+    print("apicheck: %d names in %d modules; %d an app would miss; %d spelled two ways"
+          % (n, len(api), len(missing), len(twice)))
+    return 1 if missing or twice else 0
 
 
 def main():

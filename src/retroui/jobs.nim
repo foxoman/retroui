@@ -114,10 +114,6 @@ when compileOption("threads"):
   when (defined(linux) or defined(bsd)) and not defined(android):
     var wakePipe: array[2, cint] = [-1.cint, -1]
 
-    proc pipeFds(): seq[cint] {.nimcall, gcsafe.} =
-      {.cast(gcsafe).}:
-        if wakePipe[0] >= 0: result.add wakePipe[0]
-
     proc pipeReady(): bool {.nimcall, gcsafe.} =
       ## (the bytes taken: a job ended, a frame is wanted)
       {.cast(gcsafe).}:
@@ -262,7 +258,7 @@ proc submit(r: sink Runner) =
         if pipe(wakePipe) == 0:
           for fd in wakePipe:
             discard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) or O_NONBLOCK)
-          addWaitSource(pipeFds, pipeReady)
+          addWaitSource(wakePipe[0], pipeReady)     # (one socket: nothing made at each wait)
       for i in 0 ..< workerCount: createThread(workers[i], work)
   if not hooked:
     hooked = true

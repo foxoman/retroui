@@ -44,21 +44,6 @@ type
     rtl*: bool               ## the text reads right to left
 
 const
-  deprecatedSuhar = "Suhar App is gone from the kit (0.95): FreeSans, its Arabic RetroSans's"
-  fSuhar* {.deprecated: deprecatedSuhar.} = fSans                 ## (FreeSans)
-  fSuharBold* {.deprecated: deprecatedSuhar.} = fSansBold
-  fSuharItalic* {.deprecated: deprecatedSuhar.} = fSansItalic
-  fSuharBoldItalic* {.deprecated: deprecatedSuhar.} = fSansBoldItalic
-  fSuharRead* {.deprecated: deprecatedSuhar.} = fSans
-  fSuharReadBold* {.deprecated: deprecatedSuhar.} = fSansBold
-  fSuharReadItalic* {.deprecated: deprecatedSuhar.} = fSansItalic
-  fSuharReadBoldItalic* {.deprecated: deprecatedSuhar.} = fSansBoldItalic
-  fSuharLight* {.deprecated: deprecatedSuhar.} = fSans
-  fSuharLightBold* {.deprecated: deprecatedSuhar.} = fSansBold
-  fSuharLightItalic* {.deprecated: deprecatedSuhar.} = fSansItalic
-  fSuharLightBoldItalic* {.deprecated: deprecatedSuhar.} = fSansBoldItalic
-
-const
   faceFiles: array[fSans .. fMonoBoldItalic, string] = [
     "FreeSans", "FreeSansBold", "FreeSansOblique", "FreeSansBoldOblique",
     "FreeSerif", "FreeSerifBold", "FreeSerifItalic", "FreeSerifBoldItalic",
@@ -172,10 +157,6 @@ proc styled*(id: FaceId; bold, italic: bool): FaceId {.inline.} =
 proc builtinFace*(id: FaceId): bool {.inline.} =
   ## Face `id` is one of the program's own (GNU FreeFont, the icons).
   id == fIcons or id <= fMonoBoldItalic
-
-proc suharFace*(id: FaceId): bool {.inline, deprecated: deprecatedSuhar.} =
-  ## (Suhar App is gone, 0.95: no face is)
-  false
 
 proc lastResort(id: FaceId): FaceId =
   ## (a face with no font of its own, none of its family either: drawn as)

@@ -396,6 +396,11 @@ proc restyle(name: string; f: proc (s: var Shape)) =
         f(t)
         if t.kind == skText: t.fitText())
 
+proc restyleSet[T](name: string; v: T; f: proc (s: var Shape; v: T) {.nimcall.}) =
+  ## (0.99.20) `restyle` with the value it sets given, not kept by a closure made in the panel's
+  ## proc: a closure there over its locals made the proc's room anew every frame, clicked or not
+  restyle(name, proc (s: var Shape) = f(s, v))
+
 proc kindsShown(): set[ShapeKind] =
   ## The kinds of shape the style panel is for: the selection's, or the tool's.
   if sel.len > 0:
@@ -1033,12 +1038,24 @@ proc exportShare() =
 
 # ---- drawing helpers ---------------------------------------------------------------------------
 
+var strokesKept: Table[Hash, seq[seq[(float, float)]]]
+  ## (0.99.20: a line's outline kept by its points, its width and whether it is closed -- the
+  ## panels' pictures were made into shapes again every frame)
+
 proc strokeScr(pts: openArray[P]; w: float; c: Color; closed = false) =
   ## A line through screen points.
+  if pts.len == 0: return
+  var h = hash(w) !& hash(closed)
+  for p in pts: h = h !& hash(p.x) !& hash(p.y)
+  let k = !$h
+  strokesKept.withValue(k, kept):
+    fillContours(kept[], c)
+    return
   var ps: seq[tuple[x, y: float]]
   for p in pts: ps.add (p.x, p.y)
-  if ps.len == 0: return
-  fillContours(styledStroke(ps, w, closed, bdSolid, 0), c)
+  if strokesKept.len >= 4096: strokesKept.clear()   # shortcut: all let go at 4096, a canvas moved under them
+  strokesKept[k] = styledStroke(ps, w, closed, bdSolid, 0)
+  fillContours(strokesKept[k], c)
 
 proc strokePg(pts: openArray[P]; w: float; c: Color; closed = false) =
   var s: seq[P]
@@ -1125,6 +1142,24 @@ proc drawIcon(ic: Icon; r: Rect; c: Color; geo = gkRectangle) =
   of icMenu: drawGlyph(r, nfBars)
   of icFill, icDash: discard
 
+# (0.99.20: a tool's picture drawn once a size and a color, then shown as it is -- its lines were
+# made into shapes again every frame)
+var iconPics: Table[(Icon, GeoKind, int, int, int, uint32), Bitmap]
+
+proc iconPicture(ic: Icon; r: Rect; c: Color; geo: GeoKind): Bitmap =
+  ## (a proc of its own: its closure in `drawIconKept` made drawIconKept's room at every call)
+  pictureOf(r, proc () = drawIcon(ic, r, c, geo))
+
+proc drawIconKept(ic: Icon; r: Rect; c: Color; geo = gkRectangle) =
+  let extra = if ic == icStyle: ord(cur.color) * 2 + ord(darkMode) else: 0
+  let k = (ic, geo, r.w, r.h, pxScale * 1000 + extra,
+           uint32(c.a) shl 24 or uint32(c.r) shl 16 or uint32(c.g) shl 8 or uint32(c.b))
+  var b = iconPics.getOrDefault(k)
+  if b == nil:
+    b = iconPicture(ic, r, c, geo)
+    iconPics[k] = b
+  drawBitmap(r, b)
+
 proc panel(r: Rect) =
   ## A raised bar floating over the canvas.
   fill(r, th.face)
@@ -1137,7 +1172,7 @@ proc panel(r: Rect) =
 proc iconButton(key: string; r: Rect; down: bool; tip: string; ic: Icon; geo = gkRectangle;
                 enabled = true): bool =
   ## A button of a floating bar with a picture: true when clicked.
-  let id = idOf("bb:" & key)                 # (one id: a second `idOf` is another)
+  let id = idOfLabel("bb", key)              # (one id: a second `idOf` is another; no text joined)
   let hit = interact(id, r, focusable = false, enabled = enabled)
   if accessible():
     accessNode(if down: arToggleButton else: arButton, tip, id = id, r = r,
@@ -1146,13 +1181,13 @@ proc iconButton(key: string; r: Rect; down: bool; tip: string; ic: Icon; geo = g
   buttonFace(r, pressed, 1, rounded = false, bevel = 1, hot = enabled and hovered(r))
   if down and not hit.down: checker(inset(r, 2), th.light)
   let d = if pressed: 1 else: 0
-  drawIcon(ic, rect(r.x + d, r.y + d, r.w, r.h), if enabled: th.text else: th.gray, geo)
+  drawIconKept(ic, rect(r.x + d, r.y + d, r.w, r.h), if enabled: th.text else: th.gray, geo)
   tooltip(tip)
   hit.clicked
 
 proc paintButton(key: string; r: Rect; down: bool; tip: string): tuple[clicked: bool; r: Rect] =
   ## A button whose picture the caller draws (in the rectangle returned).
-  let id = idOf("bp:" & key)
+  let id = idOfLabel("bp", key)
   let hit = interact(id, r, focusable = false)
   if accessible():
     accessNode(if down: arToggleButton else: arButton, tip, id = id, r = r,
@@ -1983,12 +2018,25 @@ type BarLayout = object
   bar: Rect
   btn: int
 
-proc barLayout(): BarLayout =
+proc barLayoutInto(result: var BarLayout)
+
+var barKept: BarLayout     # (the tool bar's layout, its list's room kept)
+
+proc barLayout(): lent BarLayout =
+  ## (the layout as it is kept: worked out again each call, into the same room)
+  barLayoutInto(barKept)
+  barKept
+
+proc barLayoutInto(result: var BarLayout) =
   ## Where the tool bar is, and what is on it.
   let compact = isCompact()
-  result.tools = if compact: @[tSelect, tDraw, tEraser, tArrow, tText, tNote, tGeo]
-                 else: @[tSelect, tHand, tDraw, tEraser, tArrow, tText, tNote, tGeo, tLine, tHighlight,
-                         tLaser, tFrame]
+  # (its tools written into the kept layout's list: a new one each call made three a frame)
+  const Compact = [tSelect, tDraw, tEraser, tArrow, tText, tNote, tGeo]
+  const Wide = [tSelect, tHand, tDraw, tEraser, tArrow, tText, tNote, tGeo, tLine, tHighlight,
+                tLaser, tFrame]
+  result.tools.setLen(0)
+  if compact: result.tools.add Compact
+  else: result.tools.add Wide
   result.more = true
   result.style = false             # (the style: in the panels now)
   let n = result.tools.len + 1 + (if result.style: 1 else: 0)
@@ -2018,13 +2066,13 @@ proc drawMore(l: BarLayout) =
     result = rect(r.x + 3 + (i mod cols) * b, r.y + 3 + (i div cols) * b, b, b)
     inc i
   for t in [tHand, tLine, tHighlight, tLaser, tFrame]:
-    if iconButton("more" & $t, cell(), tool == t, $t & " (" & toolKey[t] & ")", toolIcon[t]):
+    if iconButton(keptText(t, "more" & $t), cell(), tool == t, keptText(t, $t & " (" & toolKey[t] & ")"), toolIcon[t]):
       setTool(t)
   if iconButton("moreimg", cell(), false, "Insert Picture...", icImage):
     moreOpen = false
     pictureDlg = true
   for g in GeoKind:
-    if iconButton("geo" & $g, cell(), tool == tGeo and geoKind == g, capitalizeAscii(($g).replace("-", " ")),
+    if iconButton(keptText(g, "geo" & $g), cell(), tool == tGeo and geoKind == g, keptText(g, capitalizeAscii(($g).replace("-", " "))),
                   icGeo, g):
       geoKind = g
       setTool(tGeo)
@@ -2035,8 +2083,9 @@ proc drawToolbar(l: BarLayout) =
   let y = l.bar.y + 3
   let b = l.btn
   for t in l.tools:
-    let tip = if t == tGeo: capitalizeAscii(($geoKind).replace("-", " ")) & " (R)" else: $t & " (" & toolKey[t] & ")"
-    if iconButton("tool" & $t, rect(x, y, b, b), tool == t, tip, toolIcon[t], geoKind):
+    template tip: untyped = keptText((t, geoKind), (if t == tGeo: capitalizeAscii(($geoKind).replace("-", " ")) & " (R)"
+                                                    else: $t & " (" & toolKey[t] & ")"))
+    if iconButton(keptText(t, "tool" & $t), rect(x, y, b, b), tool == t, tip, toolIcon[t], geoKind):
       setTool(t)
     x += b
   if iconButton("more", rect(x, y, b, b), moreOpen, "More tools and shapes", icMore):
@@ -2336,12 +2385,12 @@ proc colorSection(f: var Flow) =
   f.heading("Stroke")
   for c in BoardColor:
     if c == bcWhite: continue
-    let (clicked, r) = f.cell("col" & $c, cur.color == c, capitalizeAscii(($c).replace("-", " ")), W div 6)
+    let (clicked, r) = f.cell(keptText(c, "col" & $c), cur.color == c,
+                              keptText(c, capitalizeAscii(($c).replace("-", " "))), W div 6)
     if not f.measure: disc(r.x.float + r.w / 2, r.y.float + r.h / 2, min(r.w, r.h).float * 0.32, tint(inkOf(c, darkMode)))
     if clicked:
       cur.color = c
-      let cc = c
-      restyle("Color", proc (s: var Shape) = s.color = cc)
+      restyleSet("Color", c, proc (s: var Shape; v: BoardColor) = s.color = v)
   f.heading("Background")
   let (same, rs) = f.cell("bgsame", cur.fillColor == 0, "The stroke's color", W div 6)
   if not f.measure: text(rs.x + (rs.w - textWidth("=")) div 2, rs.y + (rs.h - FontH) div 2, "=", th.text)
@@ -2350,75 +2399,72 @@ proc colorSection(f: var Flow) =
     restyle("Background", proc (s: var Shape) = (if s.kind in {skGeo, skDraw}: s.fillColor = 0))
   for c in BoardColor:
     if c in {bcBlack, bcWhite}: continue
-    let (clicked, r) = f.cell("bg" & $c, cur.fillColor == ord(c) + 1,
-                              "Background: " & capitalizeAscii(($c).replace("-", " ")), W div 6)
+    let (clicked, r) = f.cell(keptText(c, "bg" & $c), cur.fillColor == ord(c) + 1,
+                              keptText(c, "Background: " & capitalizeAscii(($c).replace("-", " "))), W div 6)
     if not f.measure: swatch(r, semiOf(c, darkMode))
     if clicked:
       cur.fillColor = ord(c) + 1
       if cur.fill == bfNone: cur.fill = bfSemi
-      let v = cur.fillColor
-      let fl = cur.fill
-      restyle("Background", proc (s: var Shape) =
+      restyleSet("Background", (cur.fillColor, cur.fill), proc (s: var Shape; v: (int, BoardFill)) =
         if s.kind in {skGeo, skDraw}:
-          s.fillColor = v
-          if s.fill == bfNone: s.fill = fl)
+          s.fillColor = v[0]
+          if s.fill == bfNone: s.fill = v[1])
   f.heading("Opacity")
   for i, o in opacities:
-    let (clicked, r) = f.cell("op" & $i, abs(cur.opacity - o) < 0.01, "Opacity " & $int(o * 100) & "%",
-                              W div opacities.len)
+    let (clicked, r) = f.cell(keptText(i, "op" & $i), abs(cur.opacity - o) < 0.01,
+                              keptText(i, "Opacity " & $int(o * 100) & "%"), W div opacities.len)
     if not f.measure:
       disc(r.x.float + r.w / 2, r.y.float + r.h / 2, min(r.w, r.h).float * 0.28, tint(inkOf(cur.color, darkMode), o))
     if clicked:
       cur.opacity = o
-      restyle("Opacity", proc (s: var Shape) = s.opacity = o)
+      restyleSet("Opacity", o, proc (s: var Shape; v: float) = s.opacity = v)
 
 proc strokeSection(f: var Flow) =
   let W = f.r.w - 8
   f.heading("Stroke style")
   for d in BoardDash:
-    let (clicked, r) = f.cell("dash" & $d, cur.dash == d, "Line: " & capitalizeAscii($d), W div 5)
+    let (clicked, r) = f.cell(keptText(d, "dash" & $d), cur.dash == d, keptText(d, "Line: " & capitalizeAscii($d)), W div 5)
     if not f.measure: dashIcon(r, d)
     if clicked:
       cur.dash = d
-      restyle("Stroke Style", proc (s: var Shape) = (if s.kind in {skGeo, skDraw, skArrow, skLine}: s.dash = d))
+      restyleSet("Stroke Style", d, proc (s: var Shape; v: BoardDash) =
+        (if s.kind in {skGeo, skDraw, skArrow, skLine}: s.dash = v))
   f.heading("Stroke width and size")
   for z in BoardSize:
-    let (clicked, r) = f.cell("size" & $z, cur.size == z, "Size " & toUpperAscii($z), W div 4)
+    let (clicked, r) = f.cell(keptText(z, "size" & $z), cur.size == z, keptText(z, "Size " & toUpperAscii($z)), W div 4)
     if not f.measure:
-      let lbl = toUpperAscii($z)
+      template lbl: untyped = keptText(z, toUpperAscii($z))
       text(r.x + (r.w - textWidth(lbl)) div 2, r.y + (r.h - FontH) div 2, lbl, th.text)
     if clicked:
       cur.size = z
-      restyle("Size", proc (s: var Shape) =
+      restyleSet("Size", z, proc (s: var Shape; v: BoardSize) =
         s.scale = 1                    # (the size chosen: its letters as that size has them)
-        s.size = z)
+        s.size = v)
   f.heading("Sloppiness")
   for (lv, name) in [(-1, "Architect"), (0, "Artist"), (1, "Cartoonist")]:
-    let lv = lv                    # (its own copy: the proc below keeps it -- Nim 2.4 asks for it)
-    let (clicked, r) = f.cell("slop" & $lv, cur.roughness == lv, "Sloppiness: " & name, W div 3)
+    let (clicked, r) = f.cell(keptText(lv, "slop" & $lv), cur.roughness == lv, keptText(lv, "Sloppiness: " & name), W div 3)
     if not f.measure: slopIcon(r, lv)
     if clicked:
       cur.roughness = lv
-      restyle("Sloppiness", proc (s: var Shape) = (if s.kind in {skGeo, skArrow, skLine}: s.roughness = lv))
+      restyleSet("Sloppiness", lv, proc (s: var Shape; v: int) = (if s.kind in {skGeo, skArrow, skLine}: s.roughness = v))
   f.heading("Edges")
   for (rd, name) in [(false, "Sharp"), (true, "Round")]:
-    let rd = rd   # (its own copy: a proc below keeps it -- Nim 2.4 asks for it)
-    let (clicked, r) = f.cell("edge" & $rd, cur.round == rd, "Edges: " & name, W div 2)
+    let (clicked, r) = f.cell(keptText(rd, "edge" & $rd), cur.round == rd, keptText(rd, "Edges: " & name), W div 2)
     if not f.measure: edgeIcon(r, rd)
     if clicked:
       cur.round = rd
-      restyle("Edges", proc (s: var Shape) = (if s.kind in {skGeo, skFrame, skImage}: s.round = rd))
+      restyleSet("Edges", rd, proc (s: var Shape; v: bool) = (if s.kind in {skGeo, skFrame, skImage}: s.round = v))
 
 proc fillSection(f: var Flow) =
   let W = f.r.w - 8
   f.heading("Fill")
   for fl in BoardFill:
-    let (clicked, r) = f.cell("fill" & $fl, cur.fill == fl,
-                              "Fill: " & (if fl == bfPattern: "Hachure" else: capitalizeAscii($fl)), W div 4)
+    let (clicked, r) = f.cell(keptText(fl, "fill" & $fl), cur.fill == fl,
+                              keptText(fl, "Fill: " & (if fl == bfPattern: "Hachure" else: capitalizeAscii($fl))), W div 4)
     if not f.measure: fillIcon(r, fl, (if cur.fillColor > 0: BoardColor(cur.fillColor - 1) else: cur.color))
     if clicked:
       cur.fill = fl
-      restyle("Fill", proc (s: var Shape) = (if s.kind in {skGeo, skDraw}: s.fill = fl))
+      restyleSet("Fill", fl, proc (s: var Shape; v: BoardFill) = (if s.kind in {skGeo, skDraw}: s.fill = v))
   f.heading("Background")
   let (same, rs) = f.cell("fbgsame", cur.fillColor == 0, "The stroke's color", W div 6)
   if not f.measure: text(rs.x + (rs.w - textWidth("=")) div 2, rs.y + (rs.h - FontH) div 2, "=", th.text)
@@ -2427,57 +2473,69 @@ proc fillSection(f: var Flow) =
     restyle("Background", proc (s: var Shape) = (if s.kind in {skGeo, skDraw}: s.fillColor = 0))
   for c in BoardColor:
     if c in {bcBlack, bcWhite}: continue
-    let (clicked, r) = f.cell("fbg" & $c, cur.fillColor == ord(c) + 1,
-                              "Fill color: " & capitalizeAscii(($c).replace("-", " ")), W div 6)
+    let (clicked, r) = f.cell(keptText(c, "fbg" & $c), cur.fillColor == ord(c) + 1,
+                              keptText(c, "Fill color: " & capitalizeAscii(($c).replace("-", " "))), W div 6)
     if not f.measure: swatch(r, semiOf(c, darkMode))
     if clicked:
       cur.fillColor = ord(c) + 1
-      let v = cur.fillColor
-      restyle("Background", proc (s: var Shape) = (if s.kind in {skGeo, skDraw}: s.fillColor = v))
+      restyleSet("Background", cur.fillColor, proc (s: var Shape; v: int) = (if s.kind in {skGeo, skDraw}: s.fillColor = v))
 
 proc textSection(f: var Flow) =
   let W = f.r.w - 8
   f.heading("Font")
   for fn in BoardFont:
-    let (clicked, r) = f.cell("font" & $fn, cur.font == fn, "Font: " & fontNames[fn], W div 5)
+    let (clicked, r) = f.cell(keptText(fn, "font" & $fn), cur.font == fn, keptText(fn, "Font: " & fontNames[fn]), W div 5)
     if not f.measure: fontSample(r, fn)
     if clicked:
       cur.font = fn
-      restyle("Font", proc (s: var Shape) = s.font = fn)
+      restyleSet("Font", fn, proc (s: var Shape; v: BoardFont) = s.font = v)
   f.heading("Size")
   for z in BoardSize:
-    let (clicked, r) = f.cell("tsize" & $z, cur.size == z, "Size " & toUpperAscii($z), W div 4)
+    let (clicked, r) = f.cell(keptText(z, "tsize" & $z), cur.size == z, keptText(z, "Size " & toUpperAscii($z)), W div 4)
     if not f.measure:
-      let lbl = toUpperAscii($z)
+      template lbl: untyped = keptText(z, toUpperAscii($z))
       text(r.x + (r.w - textWidth(lbl)) div 2, r.y + (r.h - FontH) div 2, lbl, th.text)
     if clicked:
       cur.size = z
-      restyle("Size", proc (s: var Shape) =
+      restyleSet("Size", z, proc (s: var Shape; v: BoardSize) =
         s.scale = 1                    # (the size chosen: its letters as that size has them)
-        s.size = z)
+        s.size = v)
   f.heading("Align")
   for (al, g) in [(baStart, nfAlignLeft), (baMiddle, nfAlignCenter), (baEnd, nfAlignRight)]:
-    let al = al   # (its own copy: a proc below keeps it -- Nim 2.4 asks for it)
     let down = if singleKind() == skText: cur.textAlign == al else: cur.align == al
-    let (clicked, r) = f.cell("al" & $al, down, "Align " & (case al
+    let (clicked, r) = f.cell(keptText(al, "al" & $al), down, keptText(al, "Align " & (case al
                                                            of baStart: "left"
                                                            of baMiddle: "center"
-                                                           else: "right"), W div 6)
+                                                           else: "right")), W div 6)
     if not f.measure: drawGlyph(r, g, 1.0)
     if clicked:
       cur.textAlign = al
       cur.align = al
-      restyle("Align Text", proc (s: var Shape) = s.align = al)
+      restyleSet("Align Text", al, proc (s: var Shape; v: BoardAlign) = s.align = v)
   for al in [baStart, baMiddle, baEnd]:
-    let al = al   # (its own copy: a proc below keeps it -- Nim 2.4 asks for it)
-    let (clicked, r) = f.cell("va" & $al, cur.valign == al, "In a shape or a note: at the " & (case al
+    let (clicked, r) = f.cell(keptText(al, "va" & $al), cur.valign == al, keptText(al, "In a shape or a note: at the " & (case al
                                                                                          of baStart: "top"
                                                                                          of baMiddle: "middle"
-                                                                                         else: "bottom"), W div 6)
+                                                                                         else: "bottom")), W div 6)
     if not f.measure: valignIcon(r, al)
     if clicked:
       cur.valign = al
-      restyle("Align Text", proc (s: var Shape) = (if s.kind in {skGeo, skNote}: s.valign = al))
+      restyleSet("Align Text", al, proc (s: var Shape; v: BoardAlign) = (if s.kind in {skGeo, skNote}: s.valign = v))
+
+proc setArrowKind(k: int) =
+  ## (an arrow straight, curved or with elbows: its own proc, its closure made as it is clicked)
+  cur.elbow = k == 2
+  var lens: Table[int, float]
+  for id in sel:
+    let a = bd.find(id)
+    if a != nil and a.kind == skArrow:
+      let (p0, p1) = bd.arrowEnds(a[])
+      lens[id] = hypot(p1.x - p0.x, p1.y - p0.y)
+  restyle("Arrow Type", proc (s: var Shape) =
+    if s.kind == skArrow:
+      s.elbow = k == 2
+      if k == 1 and abs(s.bend) < 0.5: s.bend = lens.getOrDefault(s.id, 100.0) * 0.2
+      if k != 1: s.bend = 0)
 
 proc arrowSection(f: var Flow) =
   let W = f.r.w - 8
@@ -2488,50 +2546,34 @@ proc arrowSection(f: var Flow) =
                of 2: cur.elbow
                of 1: not cur.elbow and curved
                else: not cur.elbow and not curved
-    let (clicked, r) = f.cell("akind" & $k, down, "Arrow: " & name, W div 3)
+    let (clicked, r) = f.cell(keptText(k, "akind" & $k), down, keptText(k, "Arrow: " & name), W div 3)
     if not f.measure: arrowKindIcon(r, k)
-    if clicked:
-      cur.elbow = k == 2
-      let kk = k
-      var lens: Table[int, float]
-      for id in sel:
-        let a = bd.find(id)
-        if a != nil and a.kind == skArrow:
-          let (p0, p1) = bd.arrowEnds(a[])
-          lens[id] = hypot(p1.x - p0.x, p1.y - p0.y)
-      restyle("Arrow Type", proc (s: var Shape) =
-        if s.kind == skArrow:
-          s.elbow = kk == 2
-          if kk == 1 and abs(s.bend) < 0.5: s.bend = lens.getOrDefault(s.id, 100.0) * 0.2
-          if kk != 1: s.bend = 0)
+    if clicked: setArrowKind(k)
   for which in 0 .. 1:
     f.heading(if which == 0: "Arrowhead at the start" else: "Arrowhead at the end")
     for h in Arrowhead:
       let now = if which == 0: cur.head0 else: cur.head1
-      let (clicked, r) = f.cell("hd" & $which & $h, now == h, headName(h), W div 7)
+      let (clicked, r) = f.cell(keptText((which, h), "hd" & $which & $h), now == h, headName(h), W div 7)
       if not f.measure: headIcon(r, h, atStart = which == 0)
       if clicked:
         if which == 0: cur.head0 = h else: cur.head1 = h
-        let w = which
-        let hh = h
-        restyle("Arrowhead", proc (s: var Shape) =
+        restyleSet("Arrowhead", (which, h), proc (s: var Shape; v: (int, Arrowhead)) =
           if s.kind == skArrow:
-            if w == 0: s.head0 = hh else: s.head1 = hh)
+            if v[0] == 0: s.head0 = v[1] else: s.head1 = v[1])
   f.heading("Lines")
   for (sp, name) in [(false, "Straight"), (true, "Curved")]:
-    let sp = sp   # (its own copy: a proc below keeps it -- Nim 2.4 asks for it)
-    let (clicked, r) = f.cell("spline" & $sp, cur.spline == sp, "A line through its points: " & name, W div 2)
+    let (clicked, r) = f.cell(keptText(sp, "spline" & $sp), cur.spline == sp, keptText(sp, "A line through its points: " & name), W div 2)
     if not f.measure: text(r.x + (r.w - textWidth(name)) div 2, r.y + (r.h - FontH) div 2, name, th.text)
     if clicked:
       cur.spline = sp
-      restyle("Line", proc (s: var Shape) = (if s.kind == skLine: s.spline = sp))
+      restyleSet("Line", sp, proc (s: var Shape; v: bool) = (if s.kind == skLine: s.spline = v))
 
 proc shapeSection(f: var Flow) =
   let W = f.r.w - 8
   f.heading(if sel.len > 0 and singleKind() == skGeo: "Change the shape" else: "Shape to draw")
   for g in GeoKind:
     let shown = if sel.len == 1 and singleKind() == skGeo: bd.find(sel[0]).geo else: geoKind
-    let (clicked, r) = f.cell("pg" & $g, shown == g, capitalizeAscii(($g).replace("-", " ")), W div 6)
+    let (clicked, r) = f.cell(keptText(g, "pg" & $g), shown == g, keptText(g, capitalizeAscii(($g).replace("-", " "))), W div 6)
     if not f.measure: drawIcon(icGeo, r, th.text, g)
     if clicked:
       geoKind = g
@@ -2539,7 +2581,7 @@ proc shapeSection(f: var Flow) =
       for id in bd.members(sel):
         let s = bd.find(id)
         if s != nil and s.kind == skGeo: any = true
-      if any: restyle("Shape", proc (s: var Shape) = (if s.kind == skGeo: s.geo = g))
+      if any: restyleSet("Shape", g, proc (s: var Shape; v: GeoKind) = (if s.kind == skGeo: s.geo = v))
       else: setTool(tGeo)
 
 proc openPosition()
@@ -2551,23 +2593,23 @@ proc arrangeSection(f: var Flow) =
   f.heading("Layers")
   for (how, name) in [("back", "Send to back"), ("backward", "Send backward"), ("forward", "Bring forward"),
                       ("front", "Bring to front")]:
-    let (clicked, r) = f.cell("layer" & how, false, name, W div 4)
+    let (clicked, r) = f.cell(keptText(how, "layer" & how), false, name, W div 4)
     if not f.measure: layerIcon(r, how)
     if clicked and some: arrange(how)
   f.heading("Align")
   for how in ["left", "center", "right", "top", "middle", "bottom"]:
-    let (clicked, r) = f.cell("align" & how, false, "Align " & how & " (two or more)", W div 6)
+    let (clicked, r) = f.cell(keptText(how, "align" & how), false, keptText(how, "Align " & how & " (two or more)"), W div 6)
     if not f.measure: alignIcon(r, how)
     if clicked and sel.len > 1:
       let h = how
       bd.change("Align"): bd.alignShapes(sel, h)
   for (hz, name) in [(true, "Distribute across (three or more)"), (false, "Distribute down (three or more)")]:
-    let (clicked, r) = f.cell("spread" & $hz, false, name, W div 4)
+    let (clicked, r) = f.cell(keptText(hz, "spread" & $hz), false, name, W div 4)
     if not f.measure: alignIcon(r, if hz: "hspread" else: "vspread")
     if clicked and sel.len > 2:
       bd.change("Distribute"): bd.distribute(sel, hz)
   for (hz, name) in [(true, "Flip across (Shift+H)"), (false, "Flip upside down (Shift+V)")]:
-    let (clicked, r) = f.cell("flip" & $hz, false, name, W div 4)
+    let (clicked, r) = f.cell(keptText(hz, "flip" & $hz), false, name, W div 4)
     if not f.measure: flipIcon(r, hz)
     if clicked and some:
       bd.change("Flip"): bd.flipShapes(sel, hz)
@@ -2639,7 +2681,7 @@ proc boardPanel() =
     let W = f.r.w - 8
     f.heading("Canvas")
     for i, pc in paperColors:
-      let (clicked, r) = f.cell("paper" & $i, bd.paper == i, "Canvas: " & pc.name, W div paperColors.len)
+      let (clicked, r) = f.cell(keptText(i, "paper" & $i), bd.paper == i, keptText(i, "Canvas: " & pc.name), W div paperColors.len)
       if not f.measure: swatch(r, if darkMode: pc.dark else: pc.light)
       if clicked:
         bd.paper = i
@@ -2791,7 +2833,7 @@ proc zoomRect(): Rect =
     if tl.x + tl.w + w + dp(16) <= view.x + view.w:
       return rect(view.x + view.w - w - dp(8), view.y + dp(8), w, b + 6)
     return rect(view.x + view.w - w - dp(8), tl.y + tl.h + dp(6), w, b + 6)
-  let l = barLayout()
+  template l: untyped = barLayout()
   rect(view.x + dp(8), l.bar.y + l.bar.h - b - 6, w, b + 6)
 
 proc drawZoom() =
@@ -3530,22 +3572,36 @@ proc statusLine() =
     memText = $(programMemory() div (1024 * 1024)) & " MB"
   if status.len > 0 and statusAt == 0: statusAt = ui.now
   if status.len == 0: statusAt = 0
-  let hint = if status.len > 0: status
-             elif editing != 0: "Typing: Esc or a click outside ends it"
-             elif sel.len > 0: $sel.len & " selected -- drag to move, the handles to size and turn"
-             else: toolHints[tool]
   var n = 0
   for s in bd.page.shapes:
     if s.kind != skGroup: inc n
-  let z = $int(round(bd.page.zoom * 100)) & "%"
+  # (its texts made again when what they say changed: not each frame -- 0.99.20)
+  var hint {.global.}, z {.global.}, pageText {.global.}, shapesText {.global.}, memLine {.global.}: string
+  var said {.global.}: Hash
+  let k = hash(status) !& hash(editing != 0) !& hash(sel.len) !& hash(ord(tool)) !& hash(n) !&
+          hash(int(round(bd.page.zoom * 100))) !& hash(bd.page.name) !& hash(bd.cur) !& hash(bd.pages.len) !&
+          hash(memText)
+  if k != said or hint.len == 0:
+    said = k
+    hint = if status.len > 0: status
+           elif editing != 0: "Typing: Esc or a click outside ends it"
+           elif sel.len > 0: $sel.len & " selected -- drag to move, the handles to size and turn"
+           else: toolHints[tool]
+    z = $int(round(bd.page.zoom * 100)) & "%"
+    pageText = bd.page.name & " (" & $(bd.cur + 1) & "/" & $bd.pages.len & ")"
+    shapesText = $n & (if n == 1: " shape" else: " shapes")
+    memLine = "Memory " & memText
   if isCompact(): statusbar(hint, z, memText)
-  else:
-    statusbar(hint, bd.page.name & " (" & $(bd.cur + 1) & "/" & $bd.pages.len & ")",
-              $n & (if n == 1: " shape" else: " shapes"), z, "Memory " & memText)
+  else: statusbar(hint, pageText, shapesText, z, memLine)
 
 proc boardFrame() =
-  let wanted = AppName & " - " & docName() & (if bd.modified and bd.path.len > 0: " *" else: "")
-  if ui.title != wanted: setTitle(wanted)
+  # (the window's title made when the document's name or its state changed)
+  var titleOf {.global.}: Hash
+  let tk = hash(bd.path) !& hash(bd.modified) !& hash(bd.page.name)
+  if tk != titleOf or ui.title.len == 0:
+    titleOf = tk
+    let wanted = AppName & " - " & docName() & (if bd.modified and bd.path.len > 0: " *" else: "")
+    if ui.title != wanted: setTitle(wanted)
   if closeRequested():
     finishEdit()
     writeAutosave()
@@ -3568,7 +3624,8 @@ proc boardFrame() =
   # the canvas: the area, less the panels down its right
   view = rect(a.x, a.y, max(10, a.w - (if panelsShown: dock.width else: 0)), max(10, a.h))
   # the floating bars (they take the pointer before the canvas does)
-  let l = barLayout()
+  template l: untyped = barKept     # (worked out here, once: read as it is kept)
+  discard barLayout()
   let covers = if panelsShown: dock.coverRects("board") else: @[]
   # (zen and view mode: a small button at the top right, the way back)
   let leave = rect(view.x + view.w - dp(96) - dp(8), view.y + dp(8), dp(96), (if fingers(): dp(40) else: dp(28)))

@@ -201,8 +201,9 @@ jobs:
   streamsoak:
     # a live HLS stream (ffmpeg, served on 127.0.0.1) watched in a
     # videoView for 4 minutes, its memory sampled: issue #12's TV grew
-    # to gigabytes (GStreamer's bus messages kept); more than 60 MB a
-    # minute after the first fails (tests/streamsoak/run.sh)
+    # to gigabytes (playbin's own growth; playbin3 since 0.99.20); more
+    # than 8 MB a minute after the first, or a stream that did not play,
+    # fails (tests/streamsoak/run.sh)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

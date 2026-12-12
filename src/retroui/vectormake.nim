@@ -98,11 +98,13 @@ type
     faces*: seq[LivePaintFace]
 
 proc toJson*(lp: LivePaint): JsonNode =
+  ## The live paint group as JSON, as the document keeps it.
   var fs = newJArray()
   for f in lp.faces: fs.add %*[f.x, f.y, int64(f.color)]
   %*{"shapes": lp.shapes, "faces": fs}
 
 proc livePaintFrom*(j: JsonNode): LivePaint =
+  ## A live paint group read back from its `toJson`.
   if j == nil or j.kind != JObject: return
   for u in j{"shapes"}.getElems: result.shapes.add u.getInt
   for f in j{"faces"}.getElems:

@@ -167,11 +167,13 @@ proc overprinted*(under, over: Ink; alpha: int; overprint: bool): Ink =
                 else: uint8(u + (o - u) * alpha div 255)
 
 proc toJson*(s: SpotInk): JsonNode =
+  ## The spot ink as JSON, as the document keeps it.
   result = %*{"name": s.name, "color": s.color, "cmyk": [s.cmyk[0], s.cmyk[1], s.cmyk[2], s.cmyk[3]]}
   if s.kind != skNormal: result["kind"] = %($s.kind)
   if s.density > 0: result["density"] = %s.density
 
 proc spotFrom*(j: JsonNode): SpotInk =
+  ## A spot ink read back from its `toJson`.
   result.name = j{"name"}.getStr
   result.color = uint32(j{"color"}.getBiggestInt(0xFF000000)) or 0xFF000000'u32
   let c = j{"cmyk"}.getElems
@@ -183,6 +185,7 @@ proc spotFrom*(j: JsonNode): SpotInk =
   result.density = j{"density"}.getFloat(0)
 
 proc toJson*(s: InkSettings): JsonNode =
+  ## The ink settings as JSON, as the document keeps them.
   result = newJObject()
   if s.allToProcess: result["allToProcess"] = %true
   if s.toProcess.len > 0: result["toProcess"] = %s.toProcess
@@ -192,6 +195,7 @@ proc toJson*(s: InkSettings): JsonNode =
     result["aliases"] = a
 
 proc inkSettingsFrom*(j: JsonNode): InkSettings =
+  ## Ink settings read back from their `toJson`.
   if j == nil or j.kind != JObject: return
   result.allToProcess = j{"allToProcess"}.getBool
   for n in j{"toProcess"}.getElems: result.toProcess.add n.getStr

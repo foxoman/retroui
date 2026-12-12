@@ -134,6 +134,7 @@ proc drawingTemplates*(): seq[DrawingTemplate] =
     DrawingTemplate(name: "Quote Post", category: dcSocial, w: 1080, h: 1080, svg: quoteSvg)]
 
 proc templatesOf*(c: DrawingCategory): seq[DrawingTemplate] =
+  ## The templates of category `c`, in the order a gallery shows them.
   for t in drawingTemplates():
     if t.category == c: result.add t
 
@@ -397,5 +398,6 @@ proc bookTemplates*(): seq[BookTemplate] =
                  build: proc (): Book = cards(true))]
 
 proc templatesOf*(c: BookCategory): seq[BookTemplate] =
+  ## The templates of category `c`, in the order a gallery shows them.
   for t in bookTemplates():
     if t.category == c: result.add t

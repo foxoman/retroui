@@ -4,7 +4,10 @@
 ##
 ## writes a .ico (16, 24, 32, 48, 64 and 256 pixels, each a PNG), a .rc
 ## (the icon as resource 1 -- what the window and the taskbar show, see the
-## WinAPI driver -- and the file's version, product and company), and runs
+## WinAPI driver --, the file's version, product and company, and (0.99.20) a
+## manifest: run as the user, Windows 7 to 11, per-monitor DPI v2 as the
+## driver asks for anyway -- a program without one is what virus scanners'
+## guesses count against, issue #11), and runs
 ## windres (x86_64-w64-mingw32-windres from Linux or macOS, windres on
 ## Windows) to make the object file passed to the linker:
 ##
@@ -58,7 +61,33 @@ proc main() =
   var nums = version.split('.')
   while nums.len < 4: nums.add "0"
   let commas = nums[0 .. 3].join(",")
+  # (no assemblyIdentity: Windows checks one's version and name as the program starts, and a
+  # wrong one stops it; Visual C++'s own manifest has none either)
+  writeFile(base & ".manifest", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security><requestedPrivileges>
+      <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+    </requestedPrivileges></security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>
+""")
   writeFile(base & ".rc", "1 ICON \"" & base.extractFilename & ".ico\"\n" &
+    "1 24 \"" & base.extractFilename & ".manifest\"\n" &
     "1 VERSIONINFO\nFILEVERSION " & commas & "\nPRODUCTVERSION " & commas & "\nBEGIN\n" &
     "  BLOCK \"StringFileInfo\"\n  BEGIN\n    BLOCK \"040904B0\"\n    BEGIN\n" &
     "      VALUE \"FileDescription\", \"" & name & "\"\n" &

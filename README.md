@@ -24,8 +24,11 @@ with `MobileStyle`, as it does the desktop's controls with `Theme` and
 app made with the kit ([examples/site.nim](examples/site.nim)): this read-me, the
 controls guide, the syntax, the guidelines, the tutorials and what is new, in a
 window of 3.1 on a desktop and as a phone's app on a phone; a page's link can be
-shared. Beside it, Retro Atelier and the Control Gallery running in your browser,
-all built from the latest version (`tools/site.sh`, `.github/workflows/pages.yml`).
+shared. Beside it, Retro Atelier and the Control Gallery running in your browser, and
+(0.99.20) the API reference -- every exported name with its signature and what it does,
+filtered as you type ([foxoman.github.io/retroui/api](https://foxoman.github.io/retroui/api/),
+`tools/apihtml.py`) --, all built from the latest version (`tools/site.sh`,
+`.github/workflows/pages.yml`).
 
 **Learn the syntax: [docs/syntax.md](docs/syntax.md)** -- the whole way of
 writing an app, every form of it as a small program with a picture of what
@@ -383,9 +386,9 @@ whatever color scheme you pick. It has a light and a dark scheme of its own
 (Gloss Light, Gloss Dark), and a third:
 Gloss Onyx, black with a crimson highlight, its tab bar a capsule of black
 gloss floating over the window and its buttons pills of black gloss; a
-control of your own asks `glossLook()` or `glossOnyx()`. (The Matte look is gone since 0.87:
-`lookMatte`, `MatteLight` and `MatteDark` are Glass's, deprecated, and a look or scheme kept as
-Matte comes back as Glass.)
+control of your own asks `glossLook()` or `glossOnyx()`. (The Matte look is gone since 0.87,
+its names since 0.99.20: `lookMatte`, `MatteLight` and `MatteDark` are `lookGlass`,
+`GlassLight` and `GlassDark`; a look or scheme kept as Matte comes back as Glass.)
 
 **Harmony.** A flat look, at the same sizes again, and the quickest of the rounded ones to
 draw. `lookHarmony` gives every face one plain color -- no outline, light, shine or shadow,
@@ -1141,6 +1144,14 @@ app "Notes", 420, 300:
   settings, the device's name and battery no longer made or read each
   frame); the nightly workflow runs again. On Android a page whose engine
   crashed, or accessibility going off, no longer stops the app.
+- **The 1.0 candidate** (0.99.20): the deprecated names gone (the
+  CHANGELOG says what to write), each name spelled one way, every exported
+  routine documented and the API reference on the site (`/api`); a text made
+  once for what it shows (`keptText`) and the kit's own frames at rest made
+  of nothing -- eight more examples allocate nothing; `webView(..., inFrame =
+  true)` on macOS and Windows too (`webFramesBySnapshot`); Chromium as a
+  `webView` engine of its own (`packages/retro_cef`); a Windows build with a
+  manifest (#11), a stream's memory kept flat on Linux (#12).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -1246,8 +1257,8 @@ GSUB, the vowels and marks where GPOS puts them. Paragraphs (`paragraph`,
 Markdown's text, `style(read = true)`) and large numbers (`style(light =
 true)`) are in the UI's font. A letter a face has not drawn (Thai, a symbol
 in the bold) comes from GNU FreeFont in the same style, else its regular.
-Suhar App, the kit's font from 0.81 to 0.94, is gone (0.95): `ufSuhar` and
-the `fSuhar` faces are FreeSans's, and a look kept with it is FreeSans.
+Suhar App, the kit's font from 0.81 to 0.94, is gone (0.95), its names too (0.99.20:
+`ufSuhar` is `ufSans`, the `fSuhar` faces `fSans`...), and a look kept with it is FreeSans.
 
 GNU FreeFont is built in, to be chosen in Appearance or by the app:
 `setUiFont(ufSans)` gives **FreeSans** (in the manner of Helvetica and
@@ -1394,9 +1405,8 @@ Suhar App chosen is FreeSans; a font file stays one). `builtinUiFonts` lists
 the built-in fonts for a menu of an app's own, `uiFontKey` / `uiFontOfKey`
 name them in its settings ("system", "sans", "serif", "mono"; the words
 of before -- "suhar", "w98", "kawkab"... -- still read). The fonts' names of before
-compile for one release as deprecated aliases: `ufSuhar`, `ufW98`, `ufRetro`,
-`ufSmooth`, `ufOpenSans` are `ufSans`, `ufKawkab`, `ufFixedsys` `ufMono`; the
-faces `fSuhar`... FreeSans's.
+are gone (0.99.20): for `ufSuhar`, `ufW98`, `ufRetro`, `ufSmooth`, `ufOpenSans` write
+`ufSans`, for `ufKawkab`, `ufFixedsys` `ufMono`, for the faces `fSuhar`... `fSans`...
 
 **Licences.** GNU FreeFont is under the GNU GPL v3 or later with the
 font exception ("if you create a document which uses this font, and embed
@@ -3948,10 +3958,11 @@ onGlue("maps", proc (event, data: string) = echo event, " ", data)   # what they
 glueView("map-1", rect(x, y, w, h))                                  # their view over the window
 ```
 
-`retrokit package new retro_maps` makes one to start from. `packages/` has two:
-**retro_gauges** (`dial`, a dial gauge, Nim only) and **retro_exoplayer** (`exoView`: Media3's
+`retrokit package new retro_maps` makes one to start from. `packages/` has three:
+**retro_gauges** (`dial`, a dial gauge, Nim only), **retro_exoplayer** (`exoView`: Media3's
 ExoPlayer on Android, the kit's player elsewhere; 0.2, `streamView`: a TV's or a film's stream
-player, [its README](packages/retro_exoplayer/README.md)).
+player, [its README](packages/retro_exoplayer/README.md)) and (0.99.20) **retro_cef** (Chromium
+as a `webView` engine, its pages painted in the app's frame; [its README](packages/retro_cef/README.md)).
 
 ## Updates inside the app
 
@@ -4878,6 +4889,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
 | `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
+| `test_v09920` | 0.99.20: the deprecated names gone and the ones in their place there; a Windows build's manifest; why a scrolled view was drawn again (`scrollMoveWhy`); `keptText` made once a key and a place, given as kept, one in another's; `webInputScript`'s scripts as the page's events (node reads them); the version the kit says `retroui.nimble`'s and the changelog's; every exported routine documented, every call the skill shows the kit's |
 | `test_v09918` | 0.99.18: a call into the system counted once though the call round it ends a frame later, the screen's change of rate said once (`refreshChangesText`), a page's first glyphs by the size `warmText` takes, the pictures that failed by kind and server (`failKind`), a late frame's stretch named by memos, an engine of the web view's own (`registerWebEngine`), a 32-bit program's functions (`readElfSymbols`) |
 | `test_v09917` | 0.99.17: a call into the system inside another counted once and named only when slow, a late frame's container saying its longest stretch of the app's own code, the pictures that failed counted by why (`picturesFailedText`), `pictureFromBytes`, Android's alarm tags kept on the Nim side, a page's first frame saying the glyphs not made ahead and `warmText`'s made, the textures by part (`drawingTextures`), `accessName` made only with a screen reader, `addNumber` and `addDate` |
 | `android_mock/run.sh` | the real Android driver against a fake Android (looper, input queue, window, JNI): frames, taps, keyboard, Arabic text, insets, cancelled touches, keys, rotation, Back, an input method composing |
@@ -4912,7 +4924,7 @@ it is and how to run it.
 | `examples/music.nim` | Retro Music: your own music (songs, albums, artists, genres, playlists, Up Next, an equalizer, a sleep timer, on in the background); free music with nothing to set up -- YouTube Music (through Piped and Invidious, in YouTube's own player; a playlist's link pasted stays), radio stations (Radio Browser), Audius, the Internet Archive --; your own Subsonic server (Navidrome, Airsonic, Gonic); Spotify Connect (Premium); lyrics from LrcLib timed to the song, over the cover on Now Playing; a side menu on a phone, the places down the left on a tablet (also an APK: `RETRO_APP=music nimble appapk`; released with the apps) |
 | `examples/podcast.nim` | Retro Podcast: a podcast player for every system and the web -- shows found by name or by feed, OPML, any speed, where you left off, downloads, a queue, a sleep timer, the system's media controls, the sound playing on in the background, a tray icon (also an APK: `RETRO_APP=podcast nimble appapk`; released with the apps) |
 | `src/retroplayer.nim` | the Retro Player: runs a retro app built for it (`retrokit web app.nim --player`) in its window, sandboxed, on a computer or a phone (`retrokit play app.wasm`, `nimble player`; released with the apps) |
-| `packages/` | two Retro packages (docs/packages.md): retro_gauges (`dial`, a dial gauge, Nim only) and retro_exoplayer (`exoView`: Media3's ExoPlayer on Android, the kit's player elsewhere) |
+| `packages/` | three Retro packages (docs/packages.md): retro_gauges (`dial`, a dial gauge, Nim only), retro_exoplayer (`exoView`: Media3's ExoPlayer on Android, the kit's player elsewhere) and retro_cef (Chromium as a `webView` engine, 0.99.20) |
 | `examples/tasks.nim` | Retro Tasks: tasks and notes for a phone -- lists ticked off and put in order, a day and time on wheels, reminders also with the app closed, Today, Upcoming, Flagged, Completed, notes, a search (also an APK: `RETRO_APP=tasks nimble appapk`; [lesson 17](tutorials/17-whole-app/) builds it) |
 | `examples/grow.nim` | Grow: a savings goal planner for phones -- the plan, then its result counted up, a ring, a 3D bar for each year rising one after another, a gold coin, Share (also an APK: `RETRO_APP=grow nimble appapk`) |
 | `examples/dial.nim` | Dial: a timer on a dial, alarms that ring with the app closed (`notifyAt`), a stopwatch with laps, the time in other cities -- a phone app in one file, and the speed log's own app (0.99.18) |

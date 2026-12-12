@@ -49,6 +49,24 @@ var
 
 proc left(): int = items.countIt(not it.done)
 
+# (made again only when what they show changed: nothing made at rest)
+var
+  leftOf = -1
+  leftTitle: string
+  badges: array[3, string]                         # (the bar's: the list's count of items to buy)
+  shownBuf: seq[int]
+  itemKeys: seq[string]
+
+proc leftTexts() =
+  if leftOf != left():
+    leftOf = left()
+    leftTitle = if leftOf == 0: "Everything bought" else: $leftOf & " to buy"
+    badges[0] = if leftOf > 0: $leftOf else: ""
+
+proc itemKey(i: int): lent string =
+  while itemKeys.len <= i: itemKeys.add "item" & $itemKeys.len
+  itemKeys[i]
+
 proc pageColumn(key: string; body: proc ()) =
   ## (a page that scrolls under the bars; on a tablet its rows in a column of a reading width)
   beginPanel(-1, key, plain = true)
@@ -64,7 +82,8 @@ proc listPage() =
   if navBar("Groceries", action = if editing: "Done" else: "Edit", done = editing) == npAction:
     editing = not editing
   pageColumn("groceries:list") do ():
-    largeTitle("Groceries", if left() == 0: "Everything bought" else: $left() & " to buy")
+    leftTexts()
+    largeTitle("Groceries", leftTitle)
     if ui.now - startedAt < 600:
       skeletonRows(4, lines = 1, picture = false)      # (as the list loads: its shape at once)
       wakeIn(100)
@@ -73,21 +92,22 @@ proc listPage() =
       emptyState(nfShoppingCart, "Nothing on the list", h = 180,
                  detail = "Tap Add Item to put something on it.")
     for a, aisle in aisles:
-      var shown: seq[int]                              # (the items of this aisle: their places)
-      for i, it in items:
-        if it.aisle == a: shown.add i
+      template shown: untyped = shownBuf               # (the items of this aisle: their places)
+      shown.setLen 0
+      for i in 0 ..< items.len:                        # (`for i, it in items` copies each item)
+        if items[i].aisle == a: shown.add i
       if shown.len == 0: continue
       var gone = -1
       editTableGroup(aisle, editing):
         for i in shown:
           var done = items[i].done
-          let hit = checkRow(items[i].name, done, key = "item" & $i)
+          let hit = checkRow(items[i].name, done, key = itemKey(i))
           if done != items[i].done:
             items[i].done = done
             haptic(if done: hSuccess else: hTap)
           if hit.deleted: gone = i
           if not editing:
-            case liftMenu(ui.lastRect, "item" & $i, [if done: "Not Bought" else: "Bought", "Delete"],
+            case liftMenu(ui.lastRect, itemKey(i), [if done: "Not Bought" else: "Bought", "Delete"],
                           destructive = 1)
             of 0: items[i].done = not items[i].done
             of 1: gone = i
@@ -134,8 +154,9 @@ app "Retro Groceries", 390, 760:
   keepState("groceries.items", items)          # (written as the app goes to the background)
   keepState("groceries.place", place)
   let before = place
+  leftTexts()
   bottomNav([(nfList, "List"), (nfCog, "Settings"), (nfSearch, "Search")], place,
-            [if left() > 0: $left() else: "", "", ""], search = 2)
+            badges, search = 2)
   if place != before: editing = false
   case place
   of 0: listPage()

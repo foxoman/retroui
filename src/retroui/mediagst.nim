@@ -183,7 +183,16 @@ proc gstOpen*(path: string; video: bool; audioSink = ""; equalizer = false): Gst
   let l = path.toLowerAscii
   let stream = l.startsWith("http://") or l.startsWith("https://") or l.startsWith("rtsp://")
   if not gstAvailable() or not (stream or fileExists(path)): return nil
-  let pipe = makeElement("playbin", nil)
+  # (0.99.20, issue #12) A stream is played by playbin3 where GStreamer has its HLS demuxer of
+  # 1.22 on (hlsdemux2): playbin's own grew some 10 MB a minute on a live stream, hours of TV to
+  # gigabytes, where playbin3 stays the same size. A file, and an older GStreamer: playbin.
+  var pipe: pointer
+  if stream and factoryFind != nil:
+    let f = factoryFind("hlsdemux2")
+    if f != nil:
+      objUnref(f)
+      pipe = makeElement("playbin3", nil)
+  if pipe == nil: pipe = makeElement("playbin", nil)
   if pipe == nil: return nil
   result = GstPlayer(pipe: pipe, video: video, volume: 1.0, rate: 1.0)
   if stream:

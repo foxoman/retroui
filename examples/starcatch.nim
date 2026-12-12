@@ -127,6 +127,11 @@ proc update() =
     inc i
   sparks.step()
 
+# (the score's lines made again only when it changed: nothing made a frame)
+var
+  hudOf, overOf = (-1, -1)
+  hudText, overText: string
+
 app "Star Catch", 960, 600:
   discard gameScreen(GameW, GameH, color(8, 10, 24), color(0, 0, 0))
   if pressed(KeyP) or pressed(KeyEsc) or padPressed(pbStart): gamePaused = not gamePaused
@@ -143,11 +148,17 @@ app "Star Catch", 960, 600:
   drawParticles(sparks)
   let white = color(240, 240, 255)
   let top = gameRect(4, 3, 1, 1, fixed = true)
-  text(top.x, top.y, "Stars " & $score & "   Lives " & $lives, white, bold = true)
+  if hudOf != (score, lives):
+    hudOf = (score, lives)
+    hudText = "Stars " & $score & "   Lives " & $lives
+  text(top.x, top.y, hudText, white, bold = true)
   if over:
     let r = gameRect(GameW / 2 - 70, GameH / 2 - 14, 140, 28, fixed = true)
     fill(r, color(0, 0, 0, 180))
-    text(r.x + 8, r.y + 4, "Caught " & $score & " (best " & $best & ")", white, bold = true)
+    if overOf != (score, best):
+      overOf = (score, best)
+      overText = "Caught " & $score & " (best " & $best & ")"
+    text(r.x + 8, r.y + 4, overText, white, bold = true)
     let hint = if ui.touch: "Tap to play again" else: "Space to play again"
     text(r.x + 8, r.y + r.h div 2 + 2, hint, white)
   elif gamePaused:

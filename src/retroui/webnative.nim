@@ -21,7 +21,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, uri, os, locks, tables, json]
+import std/[strutils, uri, os, locks, tables, json, times]
 import uirelays/target
 import uirelays/[coords, services]
 import uirelays/input except sleep   # (0.99.19: `WebInput`'s keys; os's sleep)
@@ -92,6 +92,51 @@ const
      defined(dragonfly) or defined(android))
   WebWin = defined(windows) and not NoSystemDriver
   WebWk = (defined(macosx) or defined(ios)) and not NoSystemDriver
+
+
+var webFramesBySnapshot* = false
+  ## (0.99.20) A page drawn in the app's frame (`webView(..., inFrame = true)`) where the engine
+  ## cannot draw it there itself -- WKWebView (macOS), WebView2 (Windows) -- by its snapshots
+  ## instead: the system's view off the window's pixels, about ten of its pictures a second drawn
+  ## by the kit, a press, the wheel and typing given to the page as its own events (a script).
+  ## Off: the system's view as before. CI checks it on macOS and Windows (the live check's frame
+  ## page); a phone keeps its view.
+
+proc webInputScript*(e: WebInput): string =
+  ## (0.99.20) What the user did, as a script for the page: its events where they would be --
+  ## the point in the page's pixels made CSS pixels by its `devicePixelRatio` -- for an engine
+  ## that takes no input of its own off the screen (`webFramesBySnapshot`). "" for what it leaves.
+  let at = "var r=window.devicePixelRatio||1,x=" & $e.x & "/r,y=" & $e.y & "/r," &
+           "t=document.elementFromPoint(x,y)||document.body;"
+  proc fire(names: openArray[string]; button: int): string =
+    result = "["
+    for i, n in names: result.add (if i > 0: "," else: "") & escapeJson(n)
+    result.add "].forEach(function(n){t.dispatchEvent(new MouseEvent(n,{bubbles:true," &
+               "cancelable:true,view:window,clientX:x,clientY:y,button:" & $max(0, button - 1) & "}))});"
+  case e.kind
+  of wiDown:
+    "(function(){" & at & fire(["pointerdown", "mousedown"], e.button) &
+      "if(t.focus)t.focus()})()"
+  of wiUp:
+    "(function(){" & at & fire(if e.button == 3: @["pointerup", "mouseup", "contextmenu"]
+                               else: @["pointerup", "mouseup", "click"], e.button) & "})()"
+  of wiWheel:
+    "window.scrollBy(" & $int(e.dx * 48) & "," & $int(e.dy * 48) & ")"
+  of wiText:
+    "document.execCommand('insertText',false," & escapeJson(e.text) & ")"
+  of wiKey:
+    case e.key
+    of KeyBackspace: "document.execCommand('delete')"
+    of KeyDelete: "document.execCommand('forwardDelete')"
+    of KeyEnter:
+      "(function(){var a=document.activeElement;if(!a)return;if(a.form&&a.tagName!='TEXTAREA')" &
+        "{if(a.form.requestSubmit)a.form.requestSubmit();else a.form.submit()}" &
+        "else if(a.tagName=='TEXTAREA'||a.isContentEditable)document.execCommand('insertText',false,'\\n');" &
+        "else a.click()})()"
+    of KeyEsc: "document.activeElement&&document.activeElement.blur()"
+    else: ""
+  of wiBlur: "document.activeElement&&document.activeElement.blur()"
+  of wiMove, wiFocus, wiLeave: ""
 
 proc allowedBy*(hosts: openArray[string]; url: string): bool =
   ## Whether `url` may be opened in a page that is allowed `hosts` (none:
@@ -222,6 +267,11 @@ proc appFolderNow(): string {.used, gcsafe.} =
   {.cast(gcsafe).}:
     withLock appFolderLock: result = appFolder
 
+proc webNativeAppFolderNow*(): string =
+  ## (0.99.20) The folder `webNativeAppFolder` set ("" none): an engine of a package's (CEF) serves
+  ## the app's own pages from it.
+  appFolderNow()
+
 proc appFile(path: string): string {.used, gcsafe.} =
   ## The file of the app's folder an address's path names ("": none, or
   ## one outside it).
@@ -350,21 +400,53 @@ elif WebGtk:
 
 elif WebWin:
   include webnative_win
-  # (0.99.19: no page drawn in the app's frame here yet -- the system's view, over it)
-  proc webNativeFrames*(): bool = false
-  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
-  proc webNativePicture*(key: string; into: var Bitmap): bool = false
-  proc webNativeInput*(key: string; e: WebInput) = discard
+  # (0.99.20: a page drawn in the app's frame by its snapshots, `webFramesBySnapshot`)
+  var snapFramedAt: Table[string, int64]   # (when its last snapshot was asked, ms)
+  proc webNativeFrames*(): bool = webFramesBySnapshot and webNativeAvailable()
+    ## (0.99.19) Whether pages can be drawn in the app's frame here (`webNativeFrame`).
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) =
+    ## (the system's view off the window's pixels, its size the page's -- a snapshot of it is
+    ## of its own pixels)
+    webNativeShow(key, rect(-w - 64, -h - 64, w, h), url, zoom)
+  proc webNativePicture*(key: string; into: var Bitmap): bool =
+    ## (its newest snapshot, another asked ten times a second)
+    let now = int64(epochTime() * 1000)
+    if now - snapFramedAt.getOrDefault(key, 0) >= 100:
+      snapFramedAt[key] = now
+      webNativeSnap(key)
+    let pic = snapTaken(key)
+    if pic != nil:
+      into = pic
+      result = true
+  proc webNativeInput*(key: string; e: WebInput) =
+    let js = webInputScript(e)
+    if js.len > 0: webNativeRun(key, js)
 
 # ---- macOS and iOS: WKWebView ---------------------------------------------------------------------
 
 elif WebWk:
   include webnative_wk
-  # (0.99.19: no page drawn in the app's frame here yet -- the system's view, over it)
-  proc webNativeFrames*(): bool = false
-  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) = discard
-  proc webNativePicture*(key: string; into: var Bitmap): bool = false
-  proc webNativeInput*(key: string; e: WebInput) = discard
+  # (0.99.20: a page drawn in the app's frame by its snapshots, `webFramesBySnapshot`)
+  var snapFramedAt: Table[string, int64]   # (when its last snapshot was asked, ms)
+  proc webNativeFrames*(): bool = webFramesBySnapshot and webNativeAvailable()
+    ## (0.99.19) Whether pages can be drawn in the app's frame here (`webNativeFrame`).
+  proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) =
+    ## (the system's view off the window's pixels, its size the page's -- a snapshot of it is
+    ## of its own pixels)
+    webNativeShow(key, rect(-w - 64, -h - 64, w, h), url, zoom)
+  proc webNativePicture*(key: string; into: var Bitmap): bool =
+    ## (its newest snapshot, another asked ten times a second)
+    let now = int64(epochTime() * 1000)
+    if now - snapFramedAt.getOrDefault(key, 0) >= 100:
+      snapFramedAt[key] = now
+      webNativeSnap(key)
+    let pic = snapTaken(key)
+    if pic != nil:
+      into = pic
+      result = true
+  proc webNativeInput*(key: string; e: WebInput) =
+    let js = webInputScript(e)
+    if js.len > 0: webNativeRun(key, js)
 
 else:
   proc webNativeAvailable*(): bool = false

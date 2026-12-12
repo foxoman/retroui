@@ -196,6 +196,9 @@ proc inPictureInPicture*(): bool
 ```
 
 The app is in its small window over the others now: show its video alone, no controls.
+(0.99.18, Android) The answer kept, asked of Java again when the system says the small window
+came or went (its own notice), every 2 seconds besides -- a frame's ask was 0.7 to 2.7 ms of
+Ramsa TV's player frames.
 
 ```nim
 proc dragToApps*(paths: openArray[string]; text = ""): bool {.discardable.}

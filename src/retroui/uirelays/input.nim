@@ -262,6 +262,7 @@ type WaitSource* = object
   ready*: proc (): bool {.nimcall, gcsafe.}      ## what came, taken (also at
                                                  ## each poll); true: a frame
                                                  ## is wanted (a NoEvent comes)
+  fd1*: cint   ## (0.99.20) its one socket + 1 (0: `fds` says): `addWaitSource(fd, ready)`
 
 var waitSources*: seq[WaitSource]
   ## The waits' other sources (`addWaitSource`). The X11 and Wayland drivers
@@ -273,6 +274,11 @@ proc addWaitSource*(fds: proc (): seq[cint] {.nimcall, gcsafe.};
   ## Sockets the driver waits on too, and what takes what they bring.
   waitSources.add WaitSource(fds: fds, ready: ready)
 
+proc addWaitSource*(fd: cint; ready: proc (): bool {.nimcall, gcsafe.}) =
+  ## (0.99.20) One socket the driver waits on too, the same for the program's life: nothing made
+  ## at each wait to say it (`fds` gives a new seq each time).
+  waitSources.add WaitSource(fd1: fd + 1, ready: ready)
+
 proc waitSourcesReady*(): bool =
   ## (the drivers: each source's `ready` run; true when one wants a frame)
   {.cast(gcsafe).}:
@@ -283,7 +289,21 @@ proc waitSourceFds*(): seq[cint] =
   ## (the drivers: the sources' sockets)
   {.cast(gcsafe).}:
     for s in waitSources:
-      if s.fds != nil: result.add s.fds()
+      if s.fd1 > 0: result.add s.fd1 - 1
+      elif s.fds != nil: result.add s.fds()
+
+iterator eachWaitFd*(): cint =
+  ## (0.99.20; the drivers) The sources' sockets one by one: nothing made at each wait for the
+  ## ones of one socket (`waitSourceFds` made a seq each time -- a frame at rest's allocation).
+  var i = 0
+  while i < waitSources.len:
+    {.cast(gcsafe).}:
+      let fd1 = waitSources[i].fd1
+      let fds = waitSources[i].fds
+    if fd1 > 0: yield fd1 - 1
+    elif fds != nil:
+      for fd in fds(): yield fd
+    inc i
 
 proc wheelLines*(e: Event): int =
   ## How many lines a MouseWheelEvent scrolls (positive = up): the driver's

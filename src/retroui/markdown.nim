@@ -864,20 +864,20 @@ type
     height: int
     links: seq[string]
     anchors: Table[string, int]
-  LayoutKey = tuple[h: Hash; w: int; em: int; dir: string]
+  LayoutKey = tuple[h: Hash; w: int; em: int; dir: Hash]   # (its folder hashed: a text in it copied each frame, 0.99.20)
 
 var
   layoutCache: seq[(LayoutKey, Layout)]
-  pictures: Table[string, Bitmap]
+  pictures: Table[Hash, Bitmap]   # (by its source and folder: no path joined each frame, 0.99.20)
 
 proc picture(src, dir: string): Bitmap =
+  let k = hash(src) !& hash(dir)
+  pictures.withValue(k, b): return b[]
+  if pictures.len > 64: pictures.clear()
   let path = if src.isAbsolute or dir.len == 0: src else: dir / src
-  if not pictures.hasKey(path):
-    if pictures.len > 64: pictures.clear()
-    pictures[path] =
-      if src.startsWith("http://") or src.startsWith("https://"): nil
-      else: loadPicture(path, 2048, 2048)
-  pictures[path]
+  result = if src.startsWith("http://") or src.startsWith("https://"): nil
+           else: loadPicture(path, 2048, 2048)
+  pictures[k] = result
 
 proc slug(s: string): string =
   ## (a heading's anchor, as GitHub makes it: "#the-glass-look", so links between pages work in
@@ -1310,7 +1310,7 @@ proc layoutBlocks(lay: var Layout; blocks: seq[MdBlock]; doc: MdDoc; x, w: int;
       layoutTable(lay, b, doc, x, w, y, dir)
 
 proc layoutOf(md: string; w: int; dir: string): ptr Layout =
-  let key: LayoutKey = (hash(md), w, int(textSize() * 100), dir)
+  let key: LayoutKey = (hash(md), w, int(textSize() * 100), hash(dir))
   for i in 0 ..< layoutCache.len:
     if layoutCache[i][0] == key:
       if i > 0:

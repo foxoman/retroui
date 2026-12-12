@@ -199,10 +199,15 @@ proc barAlign() =
   let some = d != nil and not d.current.background
   for (how, g) in [(alTop, pxAlignEdgeTop), (alVCenter, pxAlignEdgeVCenter), (alBottom, pxAlignEdgeBottom),
                    (alLeft, pxAlignEdgeLeft), (alHCenter, pxAlignEdgeHCenter), (alRight, pxAlignEdgeRight)]:
-    if barIcon(g, "Align " & $how, enabled = some): d.alignNow(how)
+    if barIcon(g, keptText(how, "Align " & $how), enabled = some): d.alignNow(how)
   var k = ord(alignToKind)
-  var names: seq[string]
-  for a in AlignTo: names.add tr($a)
+  # (the names made for the language: not each frame)
+  var names {.global.}: seq[string]
+  var namesFor {.global.} = -1
+  if namesFor != uiLanguageGeneration():
+    namesFor = uiLanguageGeneration()
+    names.setLen(0)
+    for a in AlignTo: names.add tr($a)
   accessName(tr("Align To"))
   if combo(names, k, w = dp(170)): alignToKind = AlignTo(k)
 
@@ -231,7 +236,7 @@ proc optionsBar() =
       if toolButton("OK", "Finish (Enter)"): finishTransform(true)
       if toolButton("Cancel", "Leave it as it was (Esc)"): finishTransform(false)
     else:
-      if toolButton(glyphIcon(toolGlyph(t), ui.theme.text, dp(16)), toolName(t) & " Options (the Options palette)",
+      if toolButton(glyphIcon(toolGlyph(t), ui.theme.text, dp(16)), keptText(t, toolName(t) & " Options (the Options palette)"),
                     down = panelShown("options")):
         togglePanel("options")
       toolSeparator()

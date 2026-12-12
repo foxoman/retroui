@@ -212,6 +212,7 @@ proc openPmtiles*(path: string; headers: openArray[(string, string)] = []): Pmti
   p.ok = true
 
 proc close*(p: Pmtiles) =
+  ## Its file closed.
   if p != nil and p.file != nil:
     p.file.close()
     p.file = nil
@@ -370,6 +371,7 @@ proc tile*(m: Mbtiles; z, x, y: int): string =
   ""
 
 proc close*(m: Mbtiles) =
+  ## Its file closed.
   if m != nil and m.ok:
     m.db.close()
     m.ok = false

@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.18"
+const RetroVersion* = "0.99.20"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -500,10 +500,6 @@ const
     hover: color(24, 38, 66), face2: color(30, 31, 34),
     inactiveTitle: color(0, 0, 0), inactiveTitleText: color(124, 129, 136))
     ## ... and its dark one: black, its cards a dark gray.
-  MatteLight* {.deprecated: "the Matte look is gone (0.87): GlassLight".} = GlassLight
-    ## (the Matte look's, gone in 0.87: Glass Light)
-  MatteDark* {.deprecated: "the Matte look is gone (0.87): GlassDark".} = GlassDark
-    ## (... Glass Dark)
   GlossLight* = Theme(
     window: color(197, 204, 212), text: color(34, 36, 40),
     face: color(244, 245, 247), light: color(255, 255, 255),
@@ -784,6 +780,7 @@ type Ctx* = object
                                  # its node `after` to `before`, -1 its start or end)
   stretches: seq[tuple[node: int32; ms: float32; after, before: int32]]
                                  # (... each closed container's, while the profiler is on)
+  memoMarkN: int                 # (0.99.20: how many of `memoMarks` this frame -- their room kept)
   memoMarks: seq[string]         # (0.99.18: the memos drawn as kept, by key -- a stretch's ends
                                  # when no control was made between them: -2 - their place)
   treeHash, treeHashNow: Hash    # (the tree's shape and places: the same as the frame before?)
@@ -1171,6 +1168,55 @@ proc idOfLabel*(kind, label: string; more = ""): Id = makeId(fnv(more, fnv(label
   ## `idOf(kind & label & more)` -- the same id -- without making that
   ## string: a widget whose id is its kind and label ("tool:", a tip) takes
   ## no memory for it every frame.
+
+var
+  keptTexts: Table[Hash, string]
+  keptWaiting: seq[Hash]      # (the keys whose text is being made: one in another's, a stack)
+  keptLast: ptr string        # (the text just found or made: `keptAt` gives it)
+
+proc keptSite(file: string; line, column: int): Hash =
+  ## (`keptText`'s: its place in the code, at compile time)
+  hash(file) !& hash(line) !& hash(column)
+
+proc keptHas(key: Hash): bool =
+  ## (`keptText`'s: whether the text of `key` is kept -- then it is the one `keptAt` gives; if not,
+  ## `keptPut` keeps what is made for it)
+  keptTexts.withValue(key, v):
+    keptLast = addr v[]
+    return true
+  keptWaiting.add key
+
+proc keptPut(s: sink string): bool =
+  ## (`keptText`'s: the text made, kept for the last key that waits for one)
+  let k = keptWaiting.pop()
+  keptTexts[k] = s
+  keptLast = addr keptTexts[k]
+  true
+
+proc keptAt(found: bool): lent string =
+  ## (`keptText`'s: the text found or made -- given as it is kept, not a copy of it)
+  keptLast[]
+
+template keptText*(key: typed; body: untyped): untyped =
+  ## (0.99.20) Text made once for `key` at this place in the code, then kept: `body` is made the
+  ## first time this place asks with this `key` -- any value `hash` takes: an enum, a number, a
+  ## string; several as `hash(a) !& hash(b)` (a tuple of texts would copy them) -- and never again. A label, a tooltip or a key built from a value
+  ## each frame makes a new string each frame; given this way, a frame at rest makes none:
+  ##
+  ## .. code-block:: nim
+  ##   for c in Colors:
+  ##     if swatch(keptText(c, "col" & $c), tip = keptText(c, "Color: " & $c)): ...
+  ##
+  ## Give it as an argument (a `let` of it, or a branch of an `if` that gives a text, copies it).
+  ## The texts stay for the program's life: key it by what the text is made of, not by what
+  ## changes without end (a clock's seconds).
+  # (one expression, no block or names of its own: a block's value is a copy of the text -- an
+  # allocation each call --, and names of two in one call met in the C code)
+  keptAt(keptHas(!$(static(keptSite(instantiationInfo(-1, true).filename,
+                                    instantiationInfo(-1, true).line,
+                                    instantiationInfo(-1, true).column)) !& hash(key))) or
+         keptPut(body))
+
 proc idOf*[T](v: var T; extra = ""): Id =
   ## Id of a widget bound to a variable: its address.
   let a = uint64(cast[uint](addr v))
@@ -1476,7 +1522,7 @@ proc nodeName(tree: seq[FrameNode]; i: int): string =
   if i <= -2:
     # (0.99.18: a memo drawn as kept -- Ramsa TV's home page, its parts replayed, named nothing)
     let k = -i - 2
-    return if k < ui.memoMarks.len: "memo " & ui.memoMarks[k] else: "a memo"
+    return if k < ui.memoMarkN: "memo " & ui.memoMarks[k] else: "a memo"
   let t = tree[i]
   if t.kind != nkControl: (if t.label.len > 0: $t.kind & " " & t.label else: $t.kind)
   else: "a control at " & $t.r.x & "," & $t.r.y
@@ -2021,9 +2067,6 @@ type UiLook* = enum
                            ## easiest to make one's own: its colors are the scheme's
                            ## (`HarmonyLight`, `HarmonyDark`)
 
-const lookMatte* {.deprecated: "the Matte look is gone (0.87): it is drawn as Glass".} = lookGlass
-  ## (the Matte look, gone in 0.87: an app that asks for it gets Glass)
-
 var uiLook* = when defined(android) or defined(ios): lookGlass else: lookClassic
   ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, Glass (in
   ## `GlassLight` or `GlassDark`, as the system is light or dark) on Android and iOS -- as phones
@@ -2092,9 +2135,6 @@ var appNavBars* = false
   ## The app draws navigation bars of its own (`navBar`) on phones and tablets: in the Glass
   ## and Gloss looks the window's caption is left out there -- the status bar over the
   ## app in its bars' color --, as phone apps are. (Classic keeps the 3.1 caption.)
-
-proc matteLook*(): bool {.inline, deprecated: "the Matte look is gone (0.87)".} = false
-  ## (the Matte look, gone in 0.87: never)
 
 proc glossLook*(): bool {.inline.} =
   ## The controls drawn in the Gloss look now (`uiLook`; not with a high-contrast scheme).
@@ -2876,6 +2916,7 @@ proc agentSecret*() =
 proc agentRegionOpen*(m: AgentMark) = agentRegions.add m
   ## (`agentAsks`, `agentHidden`: a part of the window marked)
 proc agentRegionClose*() =
+  ## The part of the window marked last by `agentRegionOpen` ended.
   if agentRegions.len > 0: agentRegions.setLen(agentRegions.len - 1)
 
 template agentAsks*(what: string; body: untyped) =
@@ -4422,6 +4463,7 @@ var
   uiMids: seq[string]                         # (... and between two values: " of ")
   uiLanguage = ""
   uiPseudo = false                   # (every text stretched and marked: "pseudo")
+  uiLanguageGen = 0                  # (0.99.20: grows with each `setUiLanguage`)
 
 const pseudoLetters = [
   "\u00e5", "b", "\u00e7", "\u00f0", "\u00e9", "f", "\u011d", "\u0125", "\u00ee",
@@ -4465,6 +4507,7 @@ proc setUiLanguage*(lang: string; tables: varargs[seq[(string, string)]]) =
   ## the longer words of other languages and find the words not translated
   ## ($RETRO_LANG=pseudo does it as the app starts).
   uiStrings.clear()
+  inc uiLanguageGen
   uiLeads.clear()
   uiTails.clear()
   uiMids.setLen(0)
@@ -4488,6 +4531,9 @@ proc setUiLanguage*(lang: string; tables: varargs[seq[(string, string)]]) =
   setRtlInterface(ui.rtl)     # (mixed lines read right to left, as the interface)
   ui.force = true
 
+proc uiLanguageGeneration*(): int = uiLanguageGen
+  ## (0.99.20) A number that grows each time the interface's language is set (`setUiLanguage`):
+  ## a text kept translated is made again when it changed -- read without copying the language.
 proc uiLanguageCode*(): string = uiLanguage
   ## The interface's language ("" English).
 
@@ -6151,9 +6197,19 @@ type FrameVerdict* = enum
 
 const RefreshRates = [24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240]
 
-proc gapsSorted(): seq[float32] =
-  result = @(shownGaps.toOpenArray(0, min(shownGapN, shownGaps.len) - 1))
-  result.sort()
+var gapsBuf: seq[float32]   # (0.99.20: the gaps sorted into a kept list -- asked each frame)
+
+proc sortGaps() =
+  ## (the frames' gaps sorted into `gapsBuf`, in place: no copy, no sort's room each frame)
+  let n = min(shownGapN, shownGaps.len)
+  gapsBuf.setLen(n)
+  for i in 0 ..< n:
+    let v = shownGaps[i]
+    var j = i
+    while j > 0 and gapsBuf[j - 1] > v:
+      gapsBuf[j] = gapsBuf[j - 1]
+      dec j
+    gapsBuf[j] = v
 
 proc screenRefreshHz*(): int =
   ## (0.99.9) The screen's refresh rate as the frames shown back to back say it -- where the system
@@ -6161,8 +6217,8 @@ proc screenRefreshHz*(): int =
   ## draws at --, snapped to a known rate (60, 90, 120, 144...); 0 until a few dozen frames came
   ## one after another (an animation, a scroll).
   if shownGapN < 24: return 0
-  let g = gapsSorted()
-  let hz = 1000 / float(g[g.len div 4])          # (the shorter quarter: the screen's own turn)
+  sortGaps()
+  let hz = 1000 / float(gapsBuf[gapsBuf.len div 4])          # (the shorter quarter: the screen's own turn)
   var best = 1e9
   for r in RefreshRates:
     let d = abs(hz - float(r)) / float(r)
@@ -6177,7 +6233,8 @@ proc frameVerdict*(): FrameVerdict =
   if hz == 0: return fvUnknown
   let turn = 1000 / float(hz)
   var long = 0
-  for g in gapsSorted():
+  sortGaps()
+  for g in gapsBuf:
     if g > turn * 1.5: inc long
   let n = min(shownGapN, shownGaps.len)
   if long * 50 <= n: fvSmooth elif long * 4 <= n: fvDropping else: fvSlow
@@ -6616,7 +6673,7 @@ proc frameSetup(main: bool) =
   ui.treeAt.setLen(0)
   ui.treeGap.setLen(0)
   ui.stretches.setLen(0)
-  ui.memoMarks.setLen(0)
+  ui.memoMarkN = 0               # (the marks' texts kept: written over next frame, not made again)
   ui.treeSame = ui.treeHashNow == ui.treeHash
   ui.treeHash = ui.treeHashNow
   ui.treeHashNow = 0
@@ -7829,11 +7886,16 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
   let over = cell.w > 0 and ui.mx >= cell.x and ui.mx < cell.x + cell.w and ui.my >= cell.y
   if ui.treeGap.len > 0:
     # (0.99.18: the profiler on -- a stretch of the page's own code ends and starts at a memo too)
-    ui.memoMarks.add key
-    gapMark(int32(-2 - ui.memoMarks.high))
-  var e = memos.getOrDefault(key)
+    if ui.memoMarks.len <= ui.memoMarkN: ui.memoMarks.setLen(ui.memoMarkN + 1)
+    ui.memoMarks[ui.memoMarkN] = key
+    inc ui.memoMarkN
+    gapMark(int32(-2 - (ui.memoMarkN - 1)))
+  # (its entry where it is kept: `getOrDefault` copied all it recorded, every frame -- 0.99.20)
+  var ep: ptr MemoEntry = nil
+  memos.withValue(key, v): ep = addr v[]
+  template e: untyped = ep[]
   block tryIt:
-    if e.rec.ok and e.inputs == inputs and e.look == look and e.at.x == cell.x and
+    if ep != nil and e.rec.ok and e.inputs == inputs and e.look == look and e.at.x == cell.x and
        e.at.y == cell.y and e.at.w == cell.w and not accessOn and not ui.measuring and
        not ui.focusWanted and ui.key == KeyNone and ui.typed.len == 0 and not ui.drag.active:
       let inside = over and ui.my < cell.y + e.at.h

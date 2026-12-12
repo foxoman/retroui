@@ -57,6 +57,10 @@ proc addSheet() =
       open(editId, fresh = true)
     else: addSource(s)
 
+proc orgJobFor(path, want: string): Job[Table[string, OrgInfo]] =
+  ## (a proc of its own: its closure in `sheets` made sheets' room every frame)
+  job(proc (): Table[string, OrgInfo] {.gcsafe.} = loadOrg(path, want))
+
 proc sheets() =
   addSheet()
   if filePicker(fileOpen, filePath, patterns = ["*.m3u", "*.m3u8", "*.txt"]): discard
@@ -95,35 +99,44 @@ proc sheets() =
         foundFor = "\x01"
         markDirty()
   block:
-    var nm = ""
-    for s in sources:
-      if s.id == srcMenuId: nm = s.name
-    if actionSheet(removeAsk, "Remove \"" & nm & "\"?", ["Remove the Playlist"], destructive = 0,
+    # (its title made while it is asked: kept as it was while it closes -- not made each frame)
+    var removeTitle {.global.}: string
+    if removeAsk:
+      var nm = ""
+      for s in sources:
+        if s.id == srcMenuId: nm = s.name
+      removeTitle = "Remove \"" & nm & "\"?"
+    if actionSheet(removeAsk, removeTitle, ["Remove the Playlist"], destructive = 0,
                    message = "Its stars and what was watched go with it. Blocks keep their channels.") == 0:
       removeSource(srcMenuId)
   # a channel held: star it, put it in a block, take it out, move it, delete it
   let i = curIdx()
   if i >= 0:
-    var acts = @[if isFav(chMenu): "Out of Your Channels" else: "Keep in Your Channels", "Put in a Block..."]
-    acts.add "Channel Info"
-    if chMenu.kind != ckLive:
-      let tk = titleKey(chMenu)
-      acts.add(if tk in liked: "Liked  (take it back)" else: "I Like This")
-      acts.add(if tk in disliked: "Show on Home Again" else: "Not for Me")
-      if canKeep(chMenu): acts.add "Download"
+    # (its actions made while it is open, kept as they were while it closes: not made each frame)
+    var acts {.global.}: seq[string]
     let inBlock = chMenuBlock >= 0
     let inFavs = chMenuBlock == -2
-    if inFavs: acts.add ["Move Up", "Move Down", "Move to the Top"]
-    if inBlock: acts.add ["Move Up", "Move Down", "Take Out of This Block"]
     let inList = nav.page.startsWith("list:") or nav.page == "home" or plOpen
-    var watched = false
-    for f in sources[i].recent:
-      if same(f, chMenu): watched = true
-    if watched: acts.add "Take Out of Recently Watched"
-    if not inBlock and not inFavs and inList: acts.add "Delete from the Playlist"
+    if chMenuOpen:
+      acts.setLen(0)
+      acts.add(if isFav(chMenu): "Out of Your Channels" else: "Keep in Your Channels")
+      acts.add "Put in a Block..."
+      acts.add "Channel Info"
+      if chMenu.kind != ckLive:
+        let tk = titleKey(chMenu)
+        acts.add(if tk in liked: "Liked  (take it back)" else: "I Like This")
+        acts.add(if tk in disliked: "Show on Home Again" else: "Not for Me")
+        if canKeep(chMenu): acts.add "Download"
+      if inFavs: acts.add ["Move Up", "Move Down", "Move to the Top"]
+      if inBlock: acts.add ["Move Up", "Move Down", "Take Out of This Block"]
+      var watched = false
+      for f in sources[i].recent:
+        if same(f, chMenu): watched = true
+      if watched: acts.add "Take Out of Recently Watched"
+      if not inBlock and not inFavs and inList: acts.add "Delete from the Playlist"
     var red = -1
-    for k, x in acts:
-      if x == "Delete from the Playlist" or x == "Take Out of This Block": red = k
+    for k in 0 ..< acts.len:
+      if acts[k] == "Delete from the Playlist" or acts[k] == "Take Out of This Block": red = k
     let a = actionSheet(chMenuOpen, chMenu.name, acts, destructive = red)
     let what = if a >= 0 and a < acts.len: acts[a] else: ""
     case what
@@ -159,10 +172,15 @@ proc sheets() =
     if actionSheet(clearAsk, "Clear Recently Watched?", ["Clear It"], destructive = 0,
                    message = "Its films start from the beginning again.") == 0:
       clearWatched()
-    var names: seq[string]
-    for b in blocks: names.add b.name
-    names.add "New Block..."
-    let b = actionSheet(pickOpen, "Put \"" & chMenu.name & "\" in", names)
+    # (made while it is open, kept while it closes: as the actions above)
+    var names {.global.}: seq[string]
+    var pickTitle {.global.}: string
+    if pickOpen:
+      names.setLen(0)
+      for b in blocks: names.add b.name
+      names.add "New Block..."
+      pickTitle = "Put \"" & chMenu.name & "\" in"
+    let b = actionSheet(pickOpen, pickTitle, names)
     if b == names.high:
       nameFor = -1
       nameAdds = true
@@ -170,8 +188,11 @@ proc sheets() =
       nameOpen = true
       focusFirstText(inDialog = true)
     elif b >= 0: addToBlock(b, chMenu)
-    let bm = actionSheet(blkMenuOpen, if blkMenuAt >= 0 and blkMenuAt < blocks.len: blocks[blkMenuAt].name
-                                      else: "Block", ["Rename...", "Move Earlier", "Delete This Block"], destructive = 2)
+    # (its title as it is: an `if` that gives a block's name copies it)
+    template blockSheet(title: string): int =
+      actionSheet(blkMenuOpen, title, ["Rename...", "Move Earlier", "Delete This Block"], destructive = 2)
+    let bm = if blkMenuAt >= 0 and blkMenuAt < blocks.len: blockSheet(blocks[blkMenuAt].name)
+             else: blockSheet("Block")
     if bm >= 0 and blkMenuAt >= 0 and blkMenuAt < blocks.len:
       case bm
       of 0:
@@ -221,7 +242,7 @@ proc sheets() =
     let want = cardChan.tvg
     orgFor = want
     org.clear()
-    orgJob = job(proc (): Table[string, OrgInfo] {.gcsafe.} = loadOrg(path, want))
+    orgJob = orgJobFor(path, want)
     orgAsked = true
   bottomSheet(cardOpen, cardChan.name):
     let c = cardChan
@@ -272,9 +293,12 @@ proc sheets() =
     else: label("YouTube plays the trailer.", color = ui.theme.gray)
     if button("Open in YouTube"): openUrl("https://www.youtube.com/watch?v=" & info.trailer)
   block:
-    var seasons: seq[string]
-    for e in epList:
-      if e.group notin seasons: seasons.add e.group
+    # (made while it is open, kept while it closes: the episodes' seasons were listed each frame)
+    var seasons {.global.}: seq[string]
+    if seasonOpen:
+      seasons.setLen(0)
+      for e in epList:
+        if e.group notin seasons: seasons.add e.group
     let sp = actionSheet(seasonOpen, "Season", seasons)
     if sp >= 0: seasonSel = sp
   # the parental PIN: asked for, or set

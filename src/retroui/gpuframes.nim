@@ -143,10 +143,6 @@ proc drawWithVulkan*() =
   ## draws (`gpuDescription` says why). `RETRO_GPU_API=vulkan` does it too.
   setGpuApis([gaVulkan, gaGl])
 
-proc drawWithVulkanGl*() {.deprecated: "0.99.6: OpenGL ES on Vulkan is gone -- drawWithVulkan".} =
-  ## (0.99.5: the frames drawn through OpenGL ES on Vulkan, `vkgl`, gone in 0.99.6) `drawWithVulkan`.
-  drawWithVulkan()
-
 proc drawnWithVulkan*(): bool = drawnWithGpu() and gpuApi() == gaVulkan
   ## (0.99.2) The frames are drawn by Vulkan now.
 

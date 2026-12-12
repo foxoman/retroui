@@ -1861,6 +1861,7 @@ proc flatten*(p: Path; steps = 16): seq[seq[(float, float)]] =
     result.add poly
 
 proc bezierAt*(a, b: PathPoint; u: float): (float, float) =
+  ## The point at `u` (0..1) of the cubic Bezier from `a` to `b` (their handles between).
   let mu = 1 - u
   (mu * mu * mu * a.p[0] + 3 * mu * mu * u * a.outH[0] + 3 * mu * u * u * b.inH[0] + u * u * u * b.p[0],
    mu * mu * mu * a.p[1] + 3 * mu * mu * u * a.outH[1] + 3 * mu * u * u * b.inH[1] + u * u * u * b.p[1])

@@ -61,6 +61,8 @@ type
     special: Special
     win: MdiWindow                 # (View > Folders in Windows) its window
     searchOpen: bool               # (a narrow window) its search box shown, under the address bar
+    labelOf: Hash                  # (0.99.20: what `glyph` and `label` were made for -- kept till it changes)
+    glyph, label: string
   Pane = object
     tabs: seq[Tab]
     at: int
@@ -69,6 +71,7 @@ type
     editPath: bool                 # the path bar becomes a text box
     findNow: bool                  # the search box takes the keyboard
     menuTab: int                   # the tab whose menu is open
+    labels, glyphs: seq[string]    # (its tab strip's, written in place each frame: their room kept)
 
 const
   viewSteps = [(fvDetails, 0, "&Details"), (fvTiles, 48, "&Tiles"),
@@ -291,6 +294,15 @@ proc tabLabel(t: Tab): (string, string) =
     let p = tabKey(t)
     let n = p.extractFilename
     (pxFolder, if n.len > 0: n else: p)
+
+proc refreshLabel(t: Tab) =
+  ## (`t.glyph` and `t.label` made again only when its place or the language changed)
+  var k = hash(t.special) !& hash(uiLanguageGeneration())
+  if t.special == spFolder:
+    k = k !& hash(t.m.loading) !& (if t.m.loading: hash(t.m.loadingPath) else: hash(t.m.dir))
+  if k != t.labelOf or t.label.len == 0:
+    t.labelOf = k
+    (t.glyph, t.label) = tabLabel(t)
 
 proc eachModel(body: proc (m: FolderModel)) =
   for p in panes.mitems:
@@ -562,17 +574,20 @@ proc toOther(move: bool) =
   startJob(if move: jkMove else: jkCopy, folder.selectedPaths, o.dir,
            if move: "Moving" else: "Copying")
 
+proc selectMade(j: FileJob) =
+  ## (what a job made selected where it went -- a drop may be on the other pane; a proc of its own:
+  ## its closure in `runJob` made runJob's room every frame)
+  let into = if j.kind == jkZip: j.dest.parentDir else: j.dest
+  eachModel(proc (m: FolderModel) =
+    if m.dir == into: m.selectAfterLoad(j.created))
+
 proc runJob() =
   ## The running job's progress (and questions); its results when it ends.
   if runJobDialog(job, jobTitle):
     let j = job
     job = nil
     remember(j)                                   # for Edit > Undo
-    if j.created.len > 0 and j.kind in {jkCopy, jkMove, jkZip, jkUnzip}:
-      # what was made is selected where it went (a drop may be on the other pane)
-      let into = if j.kind == jkZip: j.dest.parentDir else: j.dest
-      eachModel(proc (m: FolderModel) =
-        if m.dir == into: m.selectAfterLoad(j.created))
+    if j.created.len > 0 and j.kind in {jkCopy, jkMove, jkZip, jkUnzip}: selectMade(j)
     refreshAll()
     if j.errors.len > 0: showError(jobSummary(j))
     elif j.state == jsDone:
@@ -1373,7 +1388,7 @@ proc openSizes*() =
     else: sizesLoose += f.size
   sizesOpen = true
 
-proc sizesDialog() =
+proc sizesDialogNow() =
   if not sizesOpen:
     if sizesRows.len > 0:
       for r in sizesRows:
@@ -1654,9 +1669,10 @@ proc detailsPane(t: Tab) =
   var y = r.y + dp(10)
   image(x, y, glyphIcon(retroOr(pxFolderOpen, nfFolderOpen), color(232, 178, 58), dp(40)))
   y += dp(46)
-  let name = if m.dir.extractFilename.len > 0: m.dir.extractFilename else: m.dir
+  # (its name read once for its folder, cut where it is kept: nothing made each frame)
+  template name: untyped = keptText(m.dir, (if m.dir.extractFilename.len > 0: m.dir.extractFilename else: m.dir))
   let big = style(bold = true, size = 1.45)
-  text(x, y, ellipsize(name, w, big), ui.theme.text, big)
+  text(x, y, ellipsizeKept(name, w, big)[], ui.theme.text, big)
   accessNode(arHeading, name, id = 0, r = rect(x, y, w, lineHeight(big)))
   y += lineHeight(big) + dp(4)
   # (the rule: the title bar's blue fading into the page)
@@ -1842,18 +1858,19 @@ proc paneTop(p: int; strip = true; key = "") =
   ## The tabs, the path bar and the search box of pane `p` (`strip` false:
   ## no tabs -- a folder's window).
   let pane = addr panes[p]
-  let key = if key.len > 0: key else: $p
   if twoPanes():
     # the active pane is the one with the colored line
     let r = canvas(0, dp(3))
     fill(r, if p == active: ui.theme.select else: ui.theme.face)
   if strip and (not isCompact() or pane.tabs.len > 1):
-    var labels, glyphs: seq[string]
-    for t in pane.tabs:
-      let (g, l) = tabLabel(t)
-      glyphs.add g
-      labels.add l
-    let ev = tabStrip(labels, pane.at, glyphs, closable = pane.tabs.len > 1,
+    # (each tab's kept label written into the pane's own lists: nothing made each frame)
+    pane.labels.setLen(pane.tabs.len)
+    pane.glyphs.setLen(pane.tabs.len)
+    for i in 0 ..< pane.tabs.len:
+      refreshLabel(pane.tabs[i])
+      pane.glyphs[i] = pane.tabs[i].glyph
+      pane.labels[i] = pane.tabs[i].label
+    let ev = tabStrip(pane.labels, pane.at, pane.glyphs, closable = pane.tabs.len > 1,
                       dropKind = "files")
     if ev.selected:
       active = p
@@ -1896,7 +1913,18 @@ proc paneTop(p: int; strip = true; key = "") =
                 else: clamp(available() div 4, dp(120), dp(200))
   let addrW = if isCompact(): 0 else: labelWidth("A&ddress") + dp(12)
   let switchW = if isCompact() or t.special != spFolder: 0 else: 3 * (CtrlH + 1) + 2 * Gap + dp(2)
-  let cols = if addrW > 0: @[addrW, -1, switchW, searchW] else: @[-1, searchW]
+  # (its columns written into a kept list: not a new one each frame)
+  var cols {.global.}: seq[int]
+  if addrW > 0:
+    cols.setLen(4)
+    cols[0] = addrW
+    cols[1] = -1
+    cols[2] = switchW
+    cols[3] = searchW
+  else:
+    cols.setLen(2)
+    cols[0] = -1
+    cols[1] = searchW
   row(cols):
     if addrW > 0:
       # (Explorer's Address bar: Alt+D) -- its label in the middle of the bar's height
@@ -1904,7 +1932,14 @@ proc paneTop(p: int; strip = true; key = "") =
       drawLabel(lr.x + dp(4), lr.y + (lr.h - FontH) div 2, "A&ddress", ui.theme.text)
     case t.special
     of spFolder:
-      let pb = pathBar(tabKey(t), key = key, editNow = pane.editPath)
+      # (its path and key as they are: `tabKey` and an `if` that gives one copy them)
+      const PaneKeys = ["0", "1"]
+      template bar(k: string): PathBarEvent =
+        (if t.m.loading: pathBar(t.m.loadingPath, key = k, editNow = pane.editPath)
+         else: pathBar(t.m.dir, key = k, editNow = pane.editPath))
+      var pb: PathBarEvent
+      if key.len > 0: pb = bar(key)
+      else: pb = bar(PaneKeys[min(p, 1)])
       pane.editPath = false
       if pb.go.len > 0:
         active = p
@@ -1912,8 +1947,8 @@ proc paneTop(p: int; strip = true; key = "") =
       if pb.drop.dropped: dropFiles(pb.drop)
       if pb.error.len > 0: showError(pb.error)
     else:
-      let (g, l) = tabLabel(t)
-      iconLabel(g, l, bold = true)
+      refreshLabel(t)
+      iconLabel(t.glyph, t.label, bold = true)
     if switchW > 0:
       # the views, as DeskFiles and Finder have them: list, icons, columns
       row:
@@ -1930,7 +1965,8 @@ proc paneTop(p: int; strip = true; key = "") =
     elif addrW > 0: discard canvas(0, 0)
     if narrowBox:
       # (the search, as a button: the box under the address bar)
-      if toolButton(pixelIcon(pxSearch), "Search " & t.m.dir.extractFilename & " (F3)", down = boxBelow):
+      if toolButton(pixelIcon(pxSearch), keptText(t.m.dir, "Search " & t.m.dir.extractFilename & " (F3)"),
+                    down = boxBelow):
         active = p
         t.searchOpen = not boxBelow
         if t.searchOpen: pane.findNow = true
@@ -1942,7 +1978,8 @@ proc paneTop(p: int; strip = true; key = "") =
       if searchW > 0 and pane.findNow:
         focusNext()
         pane.findNow = false
-      if searchW > 0 and searchBox(pane.query, tr("Search ") & t.m.dir.extractFilename):
+      if searchW > 0 and searchBox(pane.query, keptText(hash(t.m.dir) !& hash(uiLanguageGeneration()),
+                                                        tr("Search ") & t.m.dir.extractFilename)):
         active = p
         if pane.deep: t.m.search(pane.query) else: t.m.setFilter(pane.query)
   if boxBelow:
@@ -1950,7 +1987,8 @@ proc paneTop(p: int; strip = true; key = "") =
       if pane.findNow:
         focusNext()
         pane.findNow = false
-      if searchBox(pane.query, tr("Search ") & t.m.dir.extractFilename):
+      if searchBox(pane.query, keptText(hash(t.m.dir) !& hash(uiLanguageGeneration()),
+                                        tr("Search ") & t.m.dir.extractFilename)):
         active = p
         if pane.deep: t.m.search(pane.query) else: t.m.setFilter(pane.query)
   if isCompact() and t.special == spFolder and pane.findNow:
@@ -1973,9 +2011,10 @@ proc emptyTrashAsk()
 
 
 proc treePane() =
-  treeSel = if tab.special == spDevice: deviceId
-            elif tab.special == spTrash: trashId
-            else: folder.dir
+  # (each written into it: an `if` that gives one copies it)
+  if tab.special == spDevice: treeSel = deviceId
+  elif tab.special == spTrash: treeSel = trashId
+  else: treeSel = folder.dir
   # (room inside its frame, round the folders)
   let ev = folderTree(treeSel, favorites, showHidden,
                       extra = [(tr("This device"), pxComputer, deviceId), (tr("Trash"), pxTrash, trashId)],
@@ -2020,7 +2059,7 @@ proc treePane() =
     go(treeSel)
   if ev.drop.dropped: dropFiles(ev.drop)
 
-proc batchDialog() =
+proc batchDialogNow() =
   ## Rename with several selected: a pattern ("Holiday ###"), find and
   ## replace, the letters; the new names shown before they are given.
   if not batchOpen: return
@@ -2567,6 +2606,12 @@ proc gitStatusOf(dir: string): tuple[dir, branch: string; names: seq[(string, st
                    else: what
     for k, v in seen: result.names.add (k, v)
 
+proc gitAsk(d: string) =
+  ## (Git asked of folder `d` on a thread: a proc of its own -- its closure in `gitPoll` made
+  ## gitPoll's room every frame)
+  gitJob = job(proc (c: JobCtl): tuple[dir, branch: string; names: seq[(string, string)]] =
+    gitStatusOf(d))
+
 proc gitPoll() =
   ## (View > Git Status: the folders shown asked of Git, again when they change or every 10 s)
   if not showGit: return
@@ -2588,8 +2633,7 @@ proc gitPoll() =
       let d = m.dir
       if d notin gitCache: gitCache[d] = (ui.now, "", initTable[string, string]())
       else: gitCache[d].at = ui.now
-      gitJob = job(proc (c: JobCtl): tuple[dir, branch: string; names: seq[(string, string)]] =
-        gitStatusOf(d))
+      gitAsk(d)
       return
 
 proc setShowGit(on: bool) =
@@ -2928,7 +2972,12 @@ proc tools() =
       if toolButton(pxCopy, "Copy", size = s): copySel(false)
       if toolButton(pxPaste, "Paste", size = s, enabled = clipPaths.len > 0): paste()
       if toolButton(pxTrash, "Delete (to the trash)", size = s): deleteSelected()
-      if toolButton(pxUndo, undoLabel() & " (Ctrl+Z)", size = s, enabled = canUndo()): undoLast()
+      var undoTip {.global.}: string   # (made when the step changed: not each frame)
+      var undoTipOf {.global.}: Hash
+      if hash(undoLabel()) != undoTipOf:
+        undoTipOf = hash(undoLabel())
+        undoTip = undoLabel() & " (Ctrl+Z)"
+      if toolButton(pxUndo, undoTip, size = s, enabled = canUndo()): undoLast()
       if toolButton(if viewStep >= 2: pxDetails else: pxIcons, "View", size = s):
         setView(if viewStep >= 2: 0 else: 3)
       if toolButton(pxPreview, "Details pane (Alt+P)", size = s, down = showPreview):
@@ -2949,7 +2998,13 @@ proc tools() =
       if barButton(pxCopy, "Copy", "Copy (Ctrl+C)", enabled = sel): copySel(false)
       if barButton(pxPaste, "Paste", "Paste (Ctrl+V)", enabled = clipPaths.len > 0): paste()
       toolSeparator()
-      if barButton(pxUndo, "Undo", undoLabel() & " (Ctrl+Z)", enabled = canUndo()): undoLast()
+      # (its tip made when the step to take back changed: not each frame)
+      var undoTip {.global.}: string
+      var undoTipOf {.global.}: Hash
+      if hash(undoLabel()) != undoTipOf:
+        undoTipOf = hash(undoLabel())
+        undoTip = undoLabel() & " (Ctrl+Z)"
+      if barButton(pxUndo, "Undo", undoTip, enabled = canUndo()): undoLast()
       toolSeparator()
       if barButton(pxRename, "Rename", "Rename (F2; several: by a pattern)", enabled = sel): rename()
       if barButton(pxTrash, "Delete", "Delete: to the trash (Del)", enabled = sel): deleteSelected()
@@ -3108,38 +3163,56 @@ proc sharedBanner() =
   of 0: sharedFiles.setLen(0)
   else: discard
 
+var
+  statusOf: Hash = 1                     # (what the status bar's texts were made for)
+  statusLeft, statusFree, statusClip, statusZone: string
+
 proc status() =
-  var left = ""
-  case tab.special
-  of spDevice: left = countText(placeList().len, "place")
-  of spTrash: left = countText(trashBox.items.len, "item") & tr(" in the trash")
-  of spFolder:
-    left = countText(folder.items.len, "item")
-    let n = folder.markedCount
-    if n > 0:
-      var bytes = 0'i64
-      for f in folder.selectedItems: bytes += f.size
-      left.add tr(", ") & $n & tr(" selected (") & sizeText(bytes) & ")"
-    if folder.loadingFor > 150: left = tr("Reading the folder...")
-    if showGit and folder.dir in gitCache and gitCache[folder.dir].branch.len > 0:
-      left.add tr(", branch ") & gitCache[folder.dir].branch
+  # (its texts made again only when what they say changed: nothing made each frame -- 0.99.20)
   let space = if tab.special == spFolder: diskSpaceCached(folder.dir) else: (0'i64, 0'i64)
-  let free = if space.total > 0: sizeText(space.free) & tr(" free of ") & sizeText(space.total)
-             else: ""
-  let clipInfo = if clipPaths.len > 0:
-      (if clipCut: tr("Cut: ") else: tr("Copied: ")) & $clipPaths.len else: ""
-  # (the zone, as Explorer's "My Computer": the place the folder is in)
-  var zone = ""
+  var k = hash(tab.special) !& hash(uiLanguageGeneration()) !& hash(space.free) !& hash(space.total) !&
+          hash(clipPaths.len) !& hash(clipCut) !& hash(placeList().len) !& hash(trashBox.items.len)
   if tab.special == spFolder:
-    var best = 0
-    for (name, path) in placeList():
-      if (folder.dir == path or folder.dir.startsWith(path & DirSep)) and path.len > best:
-        best = path.len
-        zone = tr(name)
-  if isCompact(): statusbar(left)
+    var bytes = 0'i64
+    for i in 0 ..< min(folder.marked.len, folder.items.len):   # (in place: `selectedItems` copies them)
+      if folder.marked[i]: bytes += folder.items[i].size
+    k = k !& hash(folder.dir) !& hash(folder.items.len) !& hash(folder.markedCount) !& hash(bytes) !&
+        hash(folder.loadingFor > 150) !& hash(showGit)
+    if showGit:
+      gitCache.withValue(folder.dir, g): k = k !& hash(g.branch)
+  if k != statusOf:
+    statusOf = k
+    var left = ""
+    case tab.special
+    of spDevice: left = countText(placeList().len, "place")
+    of spTrash: left = countText(trashBox.items.len, "item") & tr(" in the trash")
+    of spFolder:
+      left = countText(folder.items.len, "item")
+      let n = folder.markedCount
+      if n > 0:
+        var bytes = 0'i64
+        for f in folder.selectedItems: bytes += f.size
+        left.add tr(", ") & $n & tr(" selected (") & sizeText(bytes) & ")"
+      if folder.loadingFor > 150: left = tr("Reading the folder...")
+      if showGit and folder.dir in gitCache and gitCache[folder.dir].branch.len > 0:
+        left.add tr(", branch ") & gitCache[folder.dir].branch
+    statusLeft = left
+    statusFree = if space.total > 0: sizeText(space.free) & tr(" free of ") & sizeText(space.total)
+                 else: ""
+    statusClip = if clipPaths.len > 0:
+        (if clipCut: tr("Cut: ") else: tr("Copied: ")) & $clipPaths.len else: ""
+    # (the zone, as Explorer's "My Computer": the place the folder is in)
+    statusZone = ""
+    if tab.special == spFolder:
+      var best = 0
+      for (name, path) in placeList():
+        if (folder.dir == path or folder.dir.startsWith(path & DirSep)) and path.len > best:
+          best = path.len
+          statusZone = tr(name)
+  if isCompact(): statusbar(statusLeft)
   elif not showStatus: discard
-  elif clipInfo.len > 0: statusbar(left, clipInfo, free, zone)
-  else: statusbar(left, free, zone)
+  elif statusClip.len > 0: statusbar(statusLeft, statusClip, statusFree, statusZone)
+  else: statusbar(statusLeft, statusFree, statusZone)
 
 proc pane(p: int) =
   paneTop(p)
@@ -3149,9 +3222,12 @@ proc driveStrip() =
   ## The places as a bar of buttons (as the drive bar of the old file
   ## managers); files dropped on one go there.
   if not showDrives or isCompact(): return
-  let cur = if tab.special == spFolder: folder.dir
-            elif tab.special == spTrash: trashId else: deviceId
-  let ev = driveBar(cur, favorites, extra = [(tr("Trash"), pxTrash, trashId)])
+  # (each as it is: an `if` that gives one of them copies it)
+  template bar(cur: string): DriveBarEvent = driveBar(cur, favorites, extra = [(tr("Trash"), pxTrash, trashId)])
+  var ev: DriveBarEvent
+  if tab.special == spFolder: ev = bar(folder.dir)
+  elif tab.special == spTrash: ev = bar(trashId)
+  else: ev = bar(deviceId)
   if ev.picked.len > 0: go(ev.picked)
   if ev.drop.dropped: dropFiles(ev.drop)
 
@@ -3172,9 +3248,12 @@ proc folderWindows() =
     for t in all:
       let k = panes[0].tabs.find(t)
       if k < 0: continue
-      let (g, l) = tabLabel(t)
-      t.win.title = if t.special == spFolder and tabKey(t).len > 0: tabKey(t) else: l   # (3.1's: the path)
-      t.win.glyph = g
+      refreshLabel(t)
+      # (3.1's: the path -- each written into the window's own, its room kept)
+      if t.special == spFolder and t.m.loading and t.m.loadingPath.len > 0: t.win.title = t.m.loadingPath
+      elif t.special == spFolder and not t.m.loading and t.m.dir.len > 0: t.win.title = t.m.dir
+      else: t.win.title = t.label
+      t.win.glyph = t.glyph
       t.win.flush = true
       # (the size grip at the lower right: always there, as big as asked -- Folder Options)
       t.win.grip = winGrip > 0
@@ -3343,7 +3422,12 @@ proc filesFrame*() =
   runJob()
   folderViewOn()
   gitPoll()
-  if tabKey(tab) != savedDir or (ui.paused and not pausedSaved):
+  # (its place compared where it is: `tabKey` gives a copy)
+  let keyChanged = case tab.special
+                   of spDevice: savedDir != deviceId
+                   of spTrash: savedDir != trashId
+                   of spFolder: (if tab.m.loading: savedDir != tab.m.loadingPath else: savedDir != tab.m.dir)
+  if keyChanged or (ui.paused and not pausedSaved):
     # phones may end the app without asking: keep the settings current
     savedDir = tabKey(tab)
     pausedSaved = ui.paused
@@ -3361,8 +3445,11 @@ proc filesFrame*() =
     if viewer != vkNone:
       viewerScreen()
     else:
-      let (_, l) = tabLabel(tab)
-      setTitle(l & " - " & AppTitle)
+      refreshLabel(tab)
+      var titleFor {.global.} = "\0"
+      if tab.label != titleFor:
+        titleFor = tab.label
+        setTitle(tab.label & " - " & AppTitle)
       menus()
       tools()
       status()
@@ -3376,10 +3463,10 @@ proc filesFrame*() =
     propertiesDialog(propsOpen, propsItems)
     settingsDialog()
     placesDialog()
-    batchDialog()
+    if batchOpen: batchDialogNow()   # (its closures' room made only while it is open)
     matchDialog()
     pickDialog()
-    sizesDialog()
+    if sizesOpen or sizesRows.len > 0: sizesDialogNow()   # (as Rename's)
     quickLookDialog()
     cutShortDialog()
     sessionDialog()

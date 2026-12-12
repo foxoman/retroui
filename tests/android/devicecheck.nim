@@ -28,7 +28,7 @@ import std/[os, strutils, exitprocs]
 import retroui
 import retroui/[htmlview, media, feed, gpuframes, vulkan]
 import retroui/uirelays/services
-from retroui/gfx import scrollMoves
+from retroui/gfx import scrollMoves, scrollMoveWhy
 
 type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
                   phPosters = "posters", phDone = "done"
@@ -235,7 +235,8 @@ app "devicecheck", 720, 1280:
         elif not vulkanReady(): say "SKIP C6: no Vulkan device here (" & vulkanError() & ")"
         else: say "FAIL C6: Vulkan here, the frames drawn by OpenGL ES (" & vulkanError() & ")"
       say (if scrollMoves > movesFrom: "PASS" else: "FAIL") & " A2: the scrolled page's pixels moved (" &
-          $(scrollMoves - movesFrom) & " times)"
+          $(scrollMoves - movesFrom) & " times" &
+          (if scrollMoveWhy.len > 0: "; the last not: " & scrollMoveWhy else: "") & ")"
       scrollBy(news, dp(9))
       compareStep = 1
       wakeIn(0)

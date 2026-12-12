@@ -1,8 +1,9 @@
 #!/bin/sh
 # A live HLS stream (ffmpeg: 720p, 25 frames a second, a tone) served on 127.0.0.1 and watched by
 # tests/streamsoak/streamsoak.nim for SOAK_SECS (240), its memory sampled; it fails when the
-# memory grew more than SOAK_MB_MIN (60) MB a minute from its first minute on -- GStreamer's own
-# player grows some 12 to 16 MB a minute here, issue #12 grew to gigabytes. RETRO_GPU as you like.
+# memory grew more than SOAK_MB_MIN (8) MB a minute from its first minute on, or the stream did not
+# play for half the time -- issue #12 grew to gigabytes: GStreamer's playbin grew some 10 MB a
+# minute, playbin3 (the kit's for a stream since 0.99.20) some 1. RETRO_GPU as you like.
 # Needs ffmpeg, GStreamer's good, bad and libav plugins, python3 and an X server (xvfb-run).
 #
 #   xvfb-run -a sh tests/streamsoak/run.sh
@@ -12,7 +13,7 @@ set -u
 cd "$(dirname "$0")/../.."
 OUT=${SOAK_OUT:-$(mktemp -d)}
 SECS=${SOAK_SECS:-240}
-LIMIT=${SOAK_MB_MIN:-60}
+LIMIT=${SOAK_MB_MIN:-8}
 mkdir -p "$OUT/hls"
 nim c -d:release -d:useMalloc --hints:off --warnings:off --path:src -o:"$OUT/streamsoak" tests/streamsoak/streamsoak.nim || exit 1
 ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=1280x720:rate=25 \

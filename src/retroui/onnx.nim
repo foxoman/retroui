@@ -398,15 +398,18 @@ proc attr*(n: OnnxNode; name: string): OnnxAttr =
     if a.name == name: return a
 
 proc intAttr*(n: OnnxNode; name: string; dflt: int64): int64 =
+  ## The node's integer attribute `name` (`dflt` where it has none).
   let a = n.attr(name)
   if a.name.len == 0: dflt else: a.i
 
 proc floatAttr*(n: OnnxNode; name: string; dflt: float32): float32 =
+  ## The node's float attribute `name` (`dflt` where it has none).
   let a = n.attr(name)
   if a.name.len == 0: dflt else: a.f
 
 proc intsAttr*(n: OnnxNode; name: string): seq[int64] = n.attr(name).ints
 
 proc strAttr*(n: OnnxNode; name: string; dflt = ""): string =
+  ## The node's text attribute `name` (`dflt` where it has none).
   let a = n.attr(name)
   if a.name.len == 0: dflt else: a.s

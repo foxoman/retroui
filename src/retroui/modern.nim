@@ -45,8 +45,12 @@ proc largeTitle*(title: string; subtitle = "") =
   let h = lineHeight(st) + (if subtitle.len > 0: lineHeight(sst) else: 0) + dp(6)
   let r = place(0, h, fill = true)
   let tx = r.x + (if glassLook(): dp(6) else: 0)
-  text(tx, r.y + dp(2), tr(title), th.text, st)
-  if subtitle.len > 0: text(tx, r.y + dp(2) + lineHeight(st), tr(subtitle), th.gray, sst)
+  # (0.99.20: given as they are when no language is set -- `tr` copied a kept text every frame)
+  if translating(): text(tx, r.y + dp(2), tr(title), th.text, st)
+  else: text(tx, r.y + dp(2), title, th.text, st)
+  if subtitle.len > 0:
+    if translating(): text(tx, r.y + dp(2) + lineHeight(st), tr(subtitle), th.gray, sst)
+    else: text(tx, r.y + dp(2) + lineHeight(st), subtitle, th.gray, sst)
   # (out from under the bars when its words' middle is below their foot)
   let barsFoot = if glassBand.frame >= ui.frameNo - 1: glassBand.r.y + glassBand.r.h else: ui.barY
   let shown = r.y + lineHeight(st) div 2 > barsFoot and clipRect().contains(point(r.x + 1, r.y + lineHeight(st) div 2))

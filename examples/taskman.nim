@@ -86,6 +86,13 @@ var
 
 const phoneOf = [0, 2, 3]              ## (the phone's columns: name, CPU, memory)
 
+# (0.99.20: made once a sample, not once a frame -- between samples a frame makes nothing)
+var
+  cellText: seq[array[8, string]]      ## (the list's cells as text, row by row)
+  compactNow = false                   ## (the phone's columns: the cells' callbacks read it)
+  barOf: (float, float, bool, int, bool) ## (what the status bar's parts were made from)
+  barParts: array[4, string]
+
 proc say(s: string) =
   status = s
   statusAt = epochTime()
@@ -122,6 +129,11 @@ proc procCell(p: ProcInfo; col: int): string =
   of 6: p.user
   else: stateName(p.state)
 
+proc makeCells() =
+  cellText.setLen(shown.len)
+  for r, p in shown:
+    for c in 0 .. 7: cellText[r][c] = procCell(p, c)
+
 proc findSelected() =
   sel = -1
   for i, p in shown:
@@ -154,6 +166,7 @@ proc refreshShown(s: Sample) =
        q in p.command.toLowerAscii:
       shown.add p
   sortShown()
+  makeCells()
   findSelected()
   shownOf = s.at
 
@@ -224,6 +237,19 @@ proc processMenu() =
   if menuItem("&Copy", "Ctrl+C", enabled = p.pid >= 0): copyProcess(p)
   if menuItem("P&roperties", "Alt+Enter", enabled = p.pid >= 0): showProperties(p)
 
+proc procCellInto(r, c: int; into: var string) =
+  ## (a cell of the list: its text made with the sample)
+  into.setLen 0
+  if r < cellText.len: into.add cellText[r][if compactNow: phoneOf[c] else: c]
+
+proc procCellStyle(r, c: int): CellStyle =
+  ## (a busy process: its CPU cell yellower the busier)
+  let col = if compactNow: phoneOf[c] else: c
+  if r < shown.len and col == 2 and shown[r].cpu >= 1:
+    let k = clamp(shown[r].cpu / 50, 0.0, 1.0)
+    CellStyle(bg: color(255, uint8(255 - int(k * 60)), uint8(200 - int(k * 130))))
+  else: CellStyle()
+
 proc processesPage(s: Sample) =
   let compact = isCompact()
   row:
@@ -232,29 +258,20 @@ proc processesPage(s: Sample) =
     if not compact:
       spring()
       if button("&End task", enabled = sel in 0 ..< shown.len, w = dp(96)): askEnd = true
-  var cols = if compact: phoneCols else: procCols
+  compactNow = compact
+  # (the columns themselves, not a copy: a copy of a seq a frame is made anew)
+  let cols = if compact: addr phoneCols else: addr procCols
   accessName "Processes"
-  let ev = grid(cols, shown.len,
-                proc (r, c: int): string =
-                  if r >= shown.len: ""
-                  elif compact: procCell(shown[r], phoneOf[c])
-                  else: procCell(shown[r], c),
-                sel, height = -1, sortColumn = (if compact: max(0, phoneOf.find(sortCol)) else: sortCol),
-                sortDescending = sortDesc, typeToEdit = false,
-                style = proc (r, c: int): CellStyle =
-                  # (a busy process: its CPU cell yellower the busier)
-                  let col = if compact: phoneOf[c] else: c
-                  if r < shown.len and col == 2 and shown[r].cpu >= 1:
-                    let k = clamp(shown[r].cpu / 50, 0.0, 1.0)
-                    CellStyle(bg: color(255, uint8(255 - int(k * 60)), uint8(200 - int(k * 130))))
-                  else: CellStyle())
-  if compact: phoneCols = cols else: procCols = cols
+  let ev = grid(cols[], shown.len, procCellInto, sel, height = -1,
+                sortColumn = (if compact: max(0, phoneOf.find(sortCol)) else: sortCol),
+                sortDescending = sortDesc, typeToEdit = false, style = procCellStyle)
   if ev.selChanged and sel in 0 ..< shown.len:
     selKey = (shown[sel].pid, shown[sel].started)
   if ev.sorted:
     sortCol = if compact: phoneOf[clamp(ev.sortColumn, 0, phoneOf.high)] else: ev.sortColumn
     sortDesc = ev.sortDescending
     sortShown()
+    makeCells()
     findSelected()
   if ev.activated and sel in 0 ..< shown.len: showProperties(shown[sel])
   contextMenu: processMenu()
@@ -551,14 +568,18 @@ proc taskmanFrame*() =
                   (pxGlobe, "Network"), (pxHistory, "History")], nav):
       page = Page(nav)
   else:
-    let cpuText = if s != nil and s.cpu >= 0: "CPU " & pct(s.cpu) & " %" else: ""
-    let memText = if s != nil and s.memTotal > 0:
-                    "Memory " & $int(s.memUsed.float * 100 / s.memTotal.float) & " %" else: ""
-    statusbar((if status.len > 0 and epochTime() - statusAt < 6: status
-               elif s != nil: "Processes: " & $s.processes.len
-               else: "Reading the system..."),
-              cpuText, memText,
-              (if s != nil and s.stale: "Not read: the last numbers" elif speed == 3: "Paused" else: ""))
+    let saying = status.len > 0 and epochTime() - statusAt < 6
+    let key = ((if s != nil: s.at else: -1.0), statusAt, saying, speed, s != nil and s.stale)
+    if key != barOf:
+      barOf = key
+      barParts[0] = if saying: status
+                    elif s != nil: "Processes: " & $s.processes.len
+                    else: "Reading the system..."
+      barParts[1] = if s != nil and s.cpu >= 0: "CPU " & pct(s.cpu) & " %" else: ""
+      barParts[2] = if s != nil and s.memTotal > 0:
+                      "Memory " & $int(s.memUsed.float * 100 / s.memTotal.float) & " %" else: ""
+      barParts[3] = if s != nil and s.stale: "Not read: the last numbers" elif speed == 3: "Paused" else: ""
+    statusbar(barParts)
   guarded("Retro Task Manager " & AppVersion):
     if portrait:
       panel:
