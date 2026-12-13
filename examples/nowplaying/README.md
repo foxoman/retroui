@@ -45,7 +45,7 @@ sh build.sh test
 
 ## How it is made
 
-`nowplaying.nim` draws the player and its drawer with retroui 0.99.22:
+`nowplaying.nim` draws the player and its drawer with retroui 0.99.24:
 `glassMaterial` for the bodies, `styled(buttonStyle, ...)` buttons, the
 kit's `slider` and `segmented`, and `retroui/floating` for the window over
 the other apps (`setFloatingWindow`, `setFloatOnly`, `setFloatingSize`).

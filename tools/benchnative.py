@@ -10,14 +10,21 @@ memory held at most, side by side.
 
 Which kits: GTK 4 and Qt 6 where pkg-config finds them (Linux), Win32 on Windows (MinGW's gcc
 or cl), SwiftUI on macOS (swiftc), Flutter where `flutter` is on the PATH (its Linux desktop
-build). On Linux with no screen, on Xvfb -- software drawing for every kit alike. In a GitHub run
-the table goes to the run's summary too. Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+build). (0.99.25) The immediate-mode kits too, on Linux: Dear ImGui (tools/compare/imgui-list,
+its library fetched at IMGUI_TAG into build/bench/native/imgui-src, drawn by OpenGL in an X11
+window) where git, c++, X11's and EGL's headers are, egui (tools/compare/egui-list, eframe's
+OpenGL) where cargo is -- and the kit drawn by OpenGL too (RETRO_GPU=1) beside its own drawing,
+as those two have no drawing on the processor. On
+Linux with no screen, on Xvfb -- software drawing for every kit alike (Mesa's llvmpipe for those
+drawn by OpenGL). In a GitHub run the table goes to the run's summary too. Developed by Sultan
+Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 """
 import json, os, platform, shutil, statistics, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "bench", "native")
 OUT = os.path.join(ROOT, "build", "bench", "native")
+IMGUI_TAG = "v1.91.5"
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import bench  # (the kit's own: its build and its screen)
 
@@ -67,6 +74,32 @@ def builds():
                 made.append(("Flutter", [exe]))
             except (OSError, subprocess.CalledProcessError) as e:
                 print("Flutter: not built (%s)" % e, file=sys.stderr)
+        # (0.99.25: the immediate-mode kits)
+        if have("git") and have("c++"):
+            src = os.path.join(OUT, "imgui-src")
+            try:
+                if not os.path.isdir(src):
+                    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", IMGUI_TAG,
+                                    "https://github.com/ocornut/imgui.git", src], check=True)
+                parts = [os.path.join(src, f) for f in ("imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp",
+                                                         "imgui_widgets.cpp")]
+                parts.append(os.path.join(src, "backends", "imgui_impl_opengl3.cpp"))
+                exe = os.path.join(OUT, "imgui")
+                cc("Dear ImGui (OpenGL)", ["c++", "-std=c++17", "-O2",
+                                           os.path.join(ROOT, "tools", "compare", "imgui-list", "imgui_list.cpp")] +
+                   parts + ["-I" + src, "-I" + os.path.join(src, "backends"), "-I" + SRC, "-lX11", "-lEGL",
+                            "-lGL", "-ldl", "-o", exe], exe)
+            except (OSError, subprocess.CalledProcessError) as e:
+                print("Dear ImGui: not built (%s)" % e, file=sys.stderr)
+        if have("cargo"):
+            target = os.path.join(OUT, "egui-target")
+            try:
+                subprocess.run(["cargo", "build", "--release", "--manifest-path",
+                                os.path.join(ROOT, "tools", "compare", "egui-list", "Cargo.toml"),
+                                "--target-dir", target], check=True)
+                made.append(("egui (OpenGL)", [os.path.join(target, "release", "egui-list")]))
+            except (OSError, subprocess.CalledProcessError) as e:
+                print("egui: not built (%s)" % e, file=sys.stderr)
     elif system == "Windows":
         exe = os.path.join(OUT, "win32.exe")
         if have("gcc"):
@@ -106,6 +139,10 @@ def main():
         for _ in range(runs):
             r = bench.run(ours, "list", env, False)
             if r: res.setdefault("Retro Nim UI", []).append(r)
+            if platform.system() == "Linux":
+                # (0.99.25: drawn by OpenGL too -- Mesa's, as the immediate-mode kits are)
+                r = bench.run(ours, "list", dict(env, RETRO_GPU="1", RETRO_GPU_API="gl"), False)
+                if r: res.setdefault("Retro Nim UI (OpenGL)", []).append(r)
             for kit, cmd in kits:
                 r = runOne(cmd, env)
                 if r: res.setdefault(kit, []).append(r)

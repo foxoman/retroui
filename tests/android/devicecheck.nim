@@ -13,6 +13,12 @@
 ## - after the posters (0.99.23): an ETC2 picture drawn by the GPU -- as its blocks where it reads
 ##   them, Vulkan's on a phone too -- the pixels the kit's decoder gives; whether the rectangles
 ##   went to the GPU as records (instancing) or as corners.
+## - at the end (0.99.25), said as INFO, what only the device shows of 0.99.24's and 0.99.25's:
+##   the frames by the screen's buffers' age (EGL's buffer age, Vulkan's -- 1: only what changed
+##   drawn), those shown telling the system what changed (EGL's swap with damage, Vulkan's
+##   incremental present), the shapes drawn as strips, how Vulkan's window images are turned
+##   (pre-rotation; the check turned the device itself where it can), each input's time to the
+##   screen, and the frame report's facts (OpenGL's programs kept, Vulkan's present mode, ...).
 ##
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there (the script's answer) before going on.
@@ -29,7 +35,7 @@
 
 import std/[os, strutils, exitprocs]
 import retroui
-import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2]
+import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof]
 import retroui/uirelays/services
 from retroui/gfx import scrollMoves, scrollMoveWhy
 
@@ -89,7 +95,25 @@ proc expect(what: string; r: Rect) =
     f.close()
   except IOError: discard
 
+proc deviceFacts() =
+  ## (0.99.25: what the device showed of what only it can, said as INFO)
+  say "INFO the frames by the screen's buffers' age (not known, 1, 2, 3 or more): " & $gpuScreenAges &
+      "; shown telling the system only what changed: " & $gpuDamageShown
+  say "INFO shapes drawn as strips (rows of four): " & $gpuStripsDrawn & "; kept frames made: " & $gpuKeptMade
+  if drawnWithVulkan():
+    say "INFO Vulkan: incremental present " & (if vulkanIncremental(): "on" else: "not here") &
+        "; the window's images " & ["upright", "turned a quarter", "turned a half",
+                                    "turned three quarters"][clamp(vulkanTurn(), 0, 3)] &
+        (if vulkanTurn() > 0: " -- drawn turned (pre-rotation)" else: "")
+  let st = inputToScreenStats()
+  if st.n > 0:
+    say "INFO input to the screen: " & formatFloat(st.median, ffDecimal, 1) & " ms the median, " &
+        formatFloat(st.p95, ffDecimal, 1) & " for 95 in 100, " & formatFloat(st.most, ffDecimal, 1) &
+        " the most (" & $st.n & " inputs, " & $st.fromSystem & " from the system's time)"
+  for (name, fact) in frameReportFacts: say "INFO " & name & ": " & fact
+
 proc finish() =
+  deviceFacts()
   say "DONE " & $failed
   try: writeFile(outDir / "results.txt", lines.join("\n") & "\n")
   except IOError: echo "devicecheck: results.txt not written"

@@ -125,7 +125,10 @@ To run them again: `tools/compare/egui-list`, `tools/compare/iced-list` (`ICED_B
 on the processor), `tools/compare/slint-list` (`SLINT_BACKEND=winit-software`: on the processor)
 -- `cargo build --release`, then the program under a screen --, `tools/compare/silky-list/silkylist.nim`
 (silky and what its `nimby.lock` names on the path, `FONT=` a .ttf); `RETRO_BENCH=list
-RETRO_GPU=cpu|1 RETRO_GPU_API=gl|vulkan` the kit's (`tools/bench.nim`).
+RETRO_GPU=cpu|1 RETRO_GPU_API=gl|vulkan` the kit's (`tools/bench.nim`). Since 0.99.25 egui's window is
+800 x 600 as the kit's bench's (it was 640 x 480 here), its first frame counted from the
+program's start, and `tools/benchnative.py` runs it with Dear ImGui (`tools/compare/imgui-list`)
+beside the systems' toolkits -- "Beside the systems' own toolkits" below.
 
 ## On the GPU (0.99.5)
 
@@ -416,6 +419,51 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.25 against 0.99.24
+
+Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare
+v0.99.24 --runs 3`; Vulkan and OpenGL by the same scenes, each twice, the medians). This release
+adds what a phone shows -- Vulkan's turned window, lag from the system's time -- so the bench's
+scenes come out the same:
+
+- The processor: every scene the same within the noise. Turned, type and Lottie read slower in
+  the comparison and were run again in turn, quiet: 23.9 ms against 24.4, 1.28 against 1.23, 3.30
+  against 3.24.
+- Vulkan (lavapipe): the same time a frame, the same draw calls and pixels sent. The turn, first
+  read from a push constant, held 5 MB more in every scene, turned or not; as a constant of the
+  pipeline it holds 0.7 to 2 MB more at most (the list 163.5 MB against 162.8).
+- OpenGL (llvmpipe): the same. The comparison first showed 9 MB more in every scene: 0.99.24's
+  programs were on the disk from an earlier run, 0.99.25's not -- neither writes them in a bench
+  run (they are written as the GPU stops, at the deep rest, in the background). With none on the
+  disk for either, the list held 122.1 MB against 122.0.
+- A release APK's library: built so on Linux (clang, thin LTO), the bench's program 5.44 MB where
+  it was 5.94 with its unreached sections left out, 0.3 MB less resident at rest.
+- Not made, by their numbers: the first frame's glyphs are 11, made in 0.08 ms (a glyph atlas on
+  the disk would save that); the UI's face unpacked ahead on the worker started no sooner on two
+  cores (the median of twelve starts 50 ms against 48.5).
+- From the apps' reports: Vulkan's first frame with nothing cached 158 ms where it was 202 (9
+  pipelines made, not 17; lavapipe, the median of four); a scrolled view's move at 2560 x 1600
+  (the messages scene on Vulkan) 0.04 ms where it was 0.34, the frame 0.63 ms of the processor
+  where 0.94 (the table 0.14 where 0.21).
+
+### Lag: an input's time to the screen (0.99.25)
+
+`python3 tools/bench.py --latency`: a finger drags the list of 100,000 rows (the bench's `drag`
+scene), its moves sent through X11's XTest 120 a second, 480 of them; each input's time to the
+screen counted from the X server's time of it (`Event.time`), the medians of three runs:
+
+| Drawn by | Median | 95 in 100 | Longest | A frame's processor time |
+|---|---|---|---|---|
+| the processor | 0.4 ms | 0.6 ms | 1.6 ms | 0.38 ms |
+| OpenGL (llvmpipe) | 4.0 ms | 6.4 ms | 7.3 ms | 0.66 ms |
+| Vulkan (lavapipe) | 4.2 ms | 5.9 ms | 7.6 ms | 0.36 ms |
+
+On the GPU almost all of it is the present: llvmpipe's swap (1.9 ms) and the scroll's copy that
+waits for its drawing (1.7 ms), lavapipe's present copying the image to the X server (3.7 ms);
+the kit's own work a frame is 0.1 ms. Moves sent 480 a second took lavapipe to 6.8 ms (each waits
+for the present before it). What a phone's screen adds -- its frames queued, its refresh -- is
+not here: the frame report's "input to the screen" line and the device check say it on one.
+
 ## 0.99.24 against 0.99.23
 
 Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare
@@ -503,17 +551,32 @@ second at rest -- made with each system's own toolkit (`bench/native/`) and meas
 by `python3 tools/benchnative.py`: from the program's start to its first frame, the processor's
 time a frame while it scrolls (the whole process's, every thread), the memory it held at most.
 The Performance workflow runs it on Linux (GTK 4, Qt 6, Flutter), Windows (Win32's ListView) and
-macOS (SwiftUI's Table), in its summary. On the machine above, Linux on Xvfb -- no graphics card,
-each kit drawing as it does without one (GTK 4's renderer on the processor through Mesa):
+macOS (SwiftUI's Table), in its summary. Since 0.99.25 it runs the immediate-mode kits too --
+Dear ImGui (`tools/compare/imgui-list`, its table drawn with `ImGuiListClipper`, OpenGL in an X11
+window) and egui (`tools/compare/egui-list`, eframe on OpenGL) -- and the kit drawn by OpenGL
+beside its own drawing, as those two draw only with a GPU. On the machine above, Linux on Xvfb --
+no graphics card, each kit drawing as it does without one (GTK 4's renderer, ImGui's, egui's and
+the kit's OpenGL on the processor through Mesa's llvmpipe); 0.99.25, one sitting:
 
 | Kit | Start to the first frame | A frame scrolling (processor) | Memory at most |
 |---|---|---|---|
-| Retro Nim UI | 33 ms | 0.69 ms | 14.3 MB |
-| Qt 6 (Widgets, QTableView) | 40 ms | 0.60 ms | 35.4 MB |
-| GTK 4 (GtkColumnView) | 197 ms | 9.02 ms | 204.8 MB |
+| Retro Nim UI | 78 ms | 0.68 ms | 15.7 MB |
+| Retro Nim UI (OpenGL) | 161 ms | 0.93 ms | 120.3 MB |
+| Qt 6 (Widgets, QTableView) | 54 ms | 0.82 ms | 35.0 MB |
+| GTK 4 (GtkColumnView) | 274 ms | 10.00 ms | 202.5 MB |
+| Dear ImGui 1.91.5 (OpenGL) | 74 ms | 9.29 ms | 99.3 MB |
+| egui 0.33 (OpenGL) | 81 ms | 6.18 ms | 111.6 MB |
 
-The kit starts sooner and holds less than both; Qt 6 scrolls this list with a little less of the
-processor than the kit does. Win32, SwiftUI and Flutter are measured on GitHub's machines.
+The kit takes the least of the processor a frame of all of them, drawn either way: ImGui and egui
+lay out and draw the whole window every frame -- on llvmpipe that is every pixel, on the
+processor --, the kit moves the rows that were there and draws the strip that came in. On a GPU of
+its own each of them costs the processor far less; on a machine without one (a VM, a remote
+desktop, Termux:X11) this is what they cost. Drawn by the processor the kit holds the least
+memory; drawn by OpenGL it holds the most of the three that are, and it is slower to its first
+frame there -- not looked into yet: what is next to win.
+Qt 6 starts sooner. Earlier sittings had the kit at 33 to 68 ms to its first frame on its own
+drawing: compare a column within one table. Win32, SwiftUI and Flutter are measured on GitHub's
+machines.
 
 The same list on phones and with Windows' newer toolkit (0.99.1): Android Views (a ListView,
 `android_views.java`), Jetpack Compose (a LazyColumn, `compose.kt`), UIKit (a UITableView,

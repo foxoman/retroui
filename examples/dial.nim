@@ -40,7 +40,7 @@ const
             ("Tokyo", "Asia/Tokyo"), ("Sydney", "Australia/Sydney")]      # (their summer time kept: retroui/timezones)
   DayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   Orange = color(255, 90, 31)
-  Version = "2.17"
+  Version = "2.18"
   PageNames = ["Dial", "Focus", "Stopwatch", "World"]
   Digits = ["01110 10001 10001 10001 10001 10001 01110", "00100 01100 00100 00100 00100 00100 01110",
             "01110 10001 00001 00010 00100 01000 11111", "11110 00001 00001 01110 00001 00001 11110",
@@ -784,7 +784,10 @@ app "Dial", 390, 800, theme = GlassLight, gpu = gmGpu:
     for (name, _) in Presets: presets.add " " & name
     warmText(names & @["Lap Reset Start Stop"], style(bold = true), ui.theme.text)
     warmText(["Lap 0123456789:."], TextStyle(), secondaryText())
-    warmText(["Today, Tomorrow, Yesterday +-0123456789: h ON"], style(size = smallText(0.8)), secondaryText())
+    # (2.18: the speed meter's words too -- its "%", "H", "z" were made in its first frame)
+    warmText(["Today, Tomorrow, Yesterday +-0123456789: h ON",
+              "0.0 ms a frame (100% of 120 Hz)."],
+             style(size = smallText(0.8)), secondaryText())
     warmText([now().format("dddd d MMMM") & "  ·  0123456789: here", presets], style(size = 1.4), secondaryText())
     warmText(["Timer Stopwatch World"], style(bold = true, size = 1.6), ui.theme.text)
     warmText(["Alarms"], style(bold = true, size = 1.15), ui.theme.text)

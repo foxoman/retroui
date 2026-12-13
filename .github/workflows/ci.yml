@@ -100,6 +100,14 @@ jobs:
             RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_UPRIGHT=1 nim c -r --hints:off tests/$t.nim 2>&1 | tee vku-$t.log
             if grep -q "Validation Error" vku-$t.log; then echo "$t (upright): Vulkan's validation layer said no"; exit 1; fi
           done
+          # (0.99.25: drawn turned -- Android's pre-rotation -- a quarter, a half, three quarters: the
+          # same pixels read back)
+          for turn in 1 2 3; do
+            for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09916 test_vkpixels; do
+              RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_TURN=$turn nim c -r --hints:off tests/$t.nim 2>&1 | tee vkt-$t.log
+              if grep -q "Validation Error" vkt-$t.log; then echo "$t (turned $turn): Vulkan's validation layer said no"; exit 1; fi
+            done
+          done
           # (a window: the frame on X11's swapchain -- drawn straight into it, 0.99.12, and through the
           # frame's own image --, read back from the window itself)
           for direct in 1 0; do

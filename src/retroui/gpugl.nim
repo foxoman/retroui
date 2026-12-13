@@ -91,6 +91,9 @@ proc glSamplers(p: GLuint; fs: GlShader) =
   gl.useProgram(p)
   for (name, binding) in fs.info.textures: gl.uniform1i(gl.getUniformLocation(p, cstring(name)), GLint(binding))
 
+const GlBinsMost = 4 * 1024 * 1024
+  ## (0.99.25: the programs' file's most; past it, begun again)
+
 proc glBinsLoad() =
   ## (the programs this driver linked before for this version of the kit: from the cache folder)
   glBins.clear()
@@ -104,11 +107,20 @@ proc glBinsLoad() =
   glBinOk = n > 0 and getEnv("RETRO_GL_PROGRAMS") != "0"
   if not glBinOk or gpuCacheFolder.len == 0: return
   let who = $gl.getString(GL_VENDOR) & "|" & glRenderer & "|" & glVersion
-  glBinPath = gpuCacheFolder / ("gl-" & toHex(uint64(hash(who)), 16) & "-" & gpuKitVersion & ".programs")
+  # (0.99.25: named by the driver, not the kit's version too -- an update was a start with nothing
+  # kept; a shader changed since has another key, and is linked. One named with a version by
+  # 0.99.24 is read once, written under the new name)
+  let stem = "gl-" & toHex(uint64(hash(who)), 16)
+  glBinPath = gpuCacheFolder / (stem & ".programs")
   var d = ""
   try:
     if fileExists(glBinPath): d = readFile(glBinPath)
+    else:
+      for kind, f in walkDir(gpuCacheFolder):
+        let name = extractFilename(f)
+        if name.startsWith(stem & "-") and name.endsWith(".programs"): d = readFile(f)
   except CatchableError: d = ""
+  if d.len > GlBinsMost: d = ""       # (what versions left in it, past its room: begun again)
   # (each: its key, its format, its length -- 8, 4 and 4 bytes, little-endian -- then the binary)
   var i = 0
   while i + 16 <= d.len:
@@ -124,6 +136,8 @@ proc glBinsLoad() =
                 (if glBins.len > 0: $glBins.len & " read from " else: "none yet in ") & glBinPath)
 
 proc glBinsSave() =
+  ## (0.99.25: the programs read and those linked since -- a shader changed in an update leaves its
+  ## old program in it, until the file passes `GlBinsMost`)
   if not glBinsNew or glBinPath.len == 0: return
   glBinsNew = false
   var d = ""

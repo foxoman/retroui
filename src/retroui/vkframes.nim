@@ -254,6 +254,9 @@ type
     upright: bool                        ## (0.99.12: its rows from the top -- a window's image drawn
                                          ## straight --, not as OpenGL keeps them)
     swap: bool                           ## (0.99.12: a window's image: the swapchain's, not let go of here)
+    turn: int                            ## (0.99.25: upright and turned -- Android's pre-rotation -- a
+                                         ## quarter (1), a half (2), three quarters (3): it lies as the
+                                         ## screen does, the renderer's frame turned on it)
   GSlot = object
     cmd: VkHandle
     fence, pool, acquired: VkObj
@@ -310,6 +313,7 @@ var
     ## holds it at 0.
   gSlotsMade = false                     ## (the render pass, the pools, the slots: made)
   gW, gH = 0
+  gTurn = 0                              ## (0.99.25: the window's images turned -- `vulkanTurn`)
   gSurface, gSwap: VkObj
   gSwapImgs: seq[VkObj]
   gSwapDrawn: seq[VkObj]                 ## (0.99.8: an image's "drawn" semaphore, one each -- a slot's,
@@ -431,6 +435,22 @@ proc collect() =
     else: keep.add g
   gGraveyard = keep
 
+proc texSize(x: GTex): (int, int) =
+  ## (0.99.25: its size as the renderer draws it -- a window's image turned a quarter lies the other
+  ## way)
+  if x.turn == 1 or x.turn == 3: (x.h, x.w) else: (x.w, x.h)
+
+proc imageRect(x: GTex; r: Rect): Rect =
+  ## (0.99.25: the renderer's rectangle `r` -- its rows from the top, within `texSize` -- in the
+  ## image's own numbers: its rows from the bottom as OpenGL keeps them; from the top where it is
+  ## upright, turned as the image lies where it is turned)
+  if not x.upright: return rect(r.x, x.h - r.y - r.h, r.w, r.h)
+  case x.turn
+  of 1: rect(x.w - r.y - r.h, r.x, r.h, r.w)
+  of 2: rect(x.w - r.x - r.w, x.h - r.y - r.h, r.w, r.h)
+  of 3: rect(r.y, x.h - r.x - r.w, r.h, r.w)
+  else: r
+
 when androidApp:
   proc uirelays_bar_rows(h: cint; yt, yb: ptr cint) {.importc, cdecl.}
   proc uirelays_system_bars(top, bottom: uint32) {.importc, cdecl.}
@@ -443,18 +463,19 @@ proc barsAsk(s: var GSlot) =
     # (0.99.12: the frame's image -- its own, or the window's drawn straight, upright)
     let f = gFrame
     if f <= 0: return
-    let h = gTexes[f - 1].h
-    let w = gTexes[f - 1].w
+    let (w, h) = texSize(gTexes[f - 1])
     if w < 2 or h < 2: return
     if s.bars.buf == 0: s.bars = newBuf(8)
     if s.bars.data == nil: return
     var yt, yb: cint
     uirelays_bar_rows(cint(h), addr yt, addr yb)
-    let up = gTexes[f - 1].upright
-    var rs = [VkBufferImageCopy(bufferOffset: 0, aspectMask: 1, layerCount: 1, x: int32(w div 2),
-                                y: (if up: int32(yt) else: int32(h - 1 - yt)), w: 1, h: 1, d: 1),
-              VkBufferImageCopy(bufferOffset: 4, aspectMask: 1, layerCount: 1, x: int32(w div 2),
-                                y: (if up: int32(yb) else: int32(h - 1 - yb)), w: 1, h: 1, d: 1)]
+    # (0.99.25: where the image lies turned, its pixels there)
+    let a = imageRect(gTexes[f - 1], rect(w div 2, int(yt), 1, 1))
+    let b = imageRect(gTexes[f - 1], rect(w div 2, int(yb), 1, 1))
+    var rs = [VkBufferImageCopy(bufferOffset: 0, aspectMask: 1, layerCount: 1, x: int32(a.x), y: int32(a.y),
+                                w: 1, h: 1, d: 1),
+              VkBufferImageCopy(bufferOffset: 4, aspectMask: 1, layerCount: 1, x: int32(b.x), y: int32(b.y),
+                                w: 1, h: 1, d: 1)]
     toLayout(f, LayoutSrc)
     gf.cmdCopyImageToBuffer(s.cmd, gTexes[f - 1].img, LayoutSrc, s.bars.buf, 2, addr rs[0])
     s.barsRead = true
@@ -538,8 +559,10 @@ proc submit(wait, signal: VkObj; waitStage: uint32): bool =
     info.pSignalSemaphores = addr sg
   if vk.f.resetFences(vk.dev, 1, addr s.fence) != 0: return false
   var r: VkResult
+  let tSub = profBegin("screen: the commands sent")       # (0.99.25: named -- a first one is slow)
   withLock vkLock:
     r = vk.f.queueSubmit(vk.queue, 1, addr info, s.fence)
+  profEnd("screen: the commands sent", tSub)
   if r != 0:
     gLost = true
     return false
@@ -570,7 +593,8 @@ proc dropTex(t: var GTex) =
 
 proc makeImage(t: var GTex; w, h: int; format: int32; swizzle: VkComponents): bool =
   dropTex(t)
-  let attach = format == FmtRgba8          # (an ETC2 picture's: sampled and sent, no more)
+  # (an ETC2 picture's: sampled and sent, no more; 0.99.25: a view turned round -- swizzled -- too)
+  let attach = format == FmtRgba8 and swizzle == VkComponents()
   var info = VkImageCreateInfo(sType: 14, imageType: 1, format: format,
     extent: VkExtent3(w: uint32(w), h: uint32(h), d: 1), mipLevels: 1, arrayLayers: 1, samples: 1,
     tiling: 0, usage: UsageSampled or UsageTDst or
@@ -697,26 +721,31 @@ proc ownImage(w, h: int): bool =
   if gOwn == 0:
     gTexes.add GTex(used: true)
     gOwn = gTexes.len
-  if gTexes[gOwn - 1].w == w and gTexes[gOwn - 1].h == h: return true
+  # (0.99.25, for tests: off the screen, drawn turned as a window's image turned is -- RETRO_VULKAN_TURN
+  # 1, 2, 3: a quarter, a half, three quarters)
+  let turn = if gWindowed: 0 else: max(0, "0123".find((getEnv("RETRO_VULKAN_TURN") & "0")[0]))
+  if texSize(gTexes[gOwn - 1]) == (w, h) and gTexes[gOwn - 1].turn == turn: return true
   gOwnFresh = true
   if not ensureCmd(): return false
-  if not makeImage(gTexes[gOwn - 1], w, h, FmtRgba8, VkComponents()): return glFail("no image for the frame")
+  let (iw, ih) = if turn == 1 or turn == 3: (h, w) else: (w, h)
+  if not makeImage(gTexes[gOwn - 1], iw, ih, FmtRgba8, VkComponents()): return glFail("no image for the frame")
   gTexes[gOwn - 1].bpp = 4
   # (0.99.12, for tests: drawn upright as a window's image is drawn straight -- its numbers turned
   # the same way, the passes told the same -- off the screen)
-  gTexes[gOwn - 1].upright = getEnv("RETRO_VULKAN_UPRIGHT") == "1"
+  gTexes[gOwn - 1].upright = getEnv("RETRO_VULKAN_UPRIGHT") == "1" or turn > 0
+  gTexes[gOwn - 1].turn = turn
   gW = w
   gH = h
   # (cleared at first: the renderer may draw only what changed)
   endPass()
   toLayout(gOwn, LayoutColor)
   var info = VkRenderPassBeginInfo(sType: 43, renderPass: gPass, framebuffer: gTexes[gOwn - 1].fb,
-                                   renderArea: VkRect2(w: uint32(w), h: uint32(h)))
+                                   renderArea: VkRect2(w: uint32(iw), h: uint32(ih)))
   gf.cmdBeginRenderPass(gSlots[gSlot].cmd, addr info, 0)
   gInPass = true
   gPassTex = gOwn
   var a = VkClearAttachment(aspectMask: 1)
-  var cr = VkClearRect(rect: VkRect2(w: uint32(w), h: uint32(h)), layerCount: 1)
+  var cr = VkClearRect(rect: VkRect2(w: uint32(iw), h: uint32(ih)), layerCount: 1)
   gf.cmdClearAttachments(gSlots[gSlot].cmd, 1, addr a, 1, addr cr)
   true
 
@@ -774,6 +803,23 @@ proc makeGlSwapchainImpl(): bool =
   let mode = presentModeFor(gSurface)
   let w = if caps.currentW == 0xFFFFFFFF'u32: uint32(max(1, gW)) else: caps.currentW
   let h = if caps.currentH == 0xFFFFFFFF'u32: uint32(max(1, gH)) else: caps.currentH
+  # (0.99.25: the window turned from the screen's own way -- a phone on its side --: its images made
+  # as the screen lies and drawn turned, Android's pre-rotation, so the system turns no frame (on a
+  # Pixel 4 its compositor's turns took 1 to 3 ms of the GPU a frame); drawn straight only.
+  # RETRO_VULKAN_PREROTATE=0: the images upright, the system turns them as before)
+  var turn = 0
+  if gDirect and getEnv("RETRO_VULKAN_PREROTATE") != "0" and
+     (caps.supportedTransforms and caps.currentTransform) != 0:
+    turn = case caps.currentTransform
+           of 2'u32: 1
+           of 4'u32: 2
+           of 8'u32: 3
+           else: 0
+  if turn != gTurn or turn > 0:
+    setReportFact("Vulkan's window", ["as the screen lies", "turned a quarter", "turned a half",
+                  "turned three quarters"][turn] & (if turn > 0: ", drawn so (pre-rotation)" else: ""))
+  gTurn = turn
+  let (iw, ih) = if turn == 1 or turn == 3: (h, w) else: (w, h)
   var count = max(2'u32, caps.minImageCount)
   if caps.maxImageCount > 0: count = min(count, caps.maxImageCount)
   let clear = gSeeThrough
@@ -786,8 +832,9 @@ proc makeGlSwapchainImpl(): bool =
   # (0.99.12: drawn straight, every pixel kept -- `clipped` off --: what an image holds is the frame
   # it was shown with, all of it, and only what changed since is drawn into it)
   var info = VkSwapchainCreateInfo(sType: 1000001000, surface: gSurface, minImageCount: count,
-    imageFormat: fmts[pick].format, imageColorSpace: fmts[pick].colorSpace, imageW: w, imageH: h,
-    imageArrayLayers: 1, imageUsage: usage, preTransform: upright(caps), compositeAlpha: alpha,
+    imageFormat: fmts[pick].format, imageColorSpace: fmts[pick].colorSpace, imageW: iw, imageH: ih,
+    imageArrayLayers: 1, imageUsage: usage,
+    preTransform: (if turn > 0: caps.currentTransform else: upright(caps)), compositeAlpha: alpha,
     presentMode: mode, clipped: (if gDirect: 0'u32 else: 1'u32), oldSwapchain: old)
   if gf.createSwapchain(vk.dev, addr info, nil, addr gSwap) != 0:
     gSwap = old
@@ -820,15 +867,15 @@ proc makeGlSwapchainImpl(): bool =
     inc at
     made.add slot
     template x: untyped = gTexes[slot - 1]
-    x = GTex(used: true, swap: true, upright: true, img: gSwapImgs[i], w: int(w), h: int(h), bpp: 4, format: fmt,
-             layout: LayoutUndef, attach: gDirect)
+    x = GTex(used: true, swap: true, upright: true, img: gSwapImgs[i], w: int(iw), h: int(ih), bpp: 4, format: fmt,
+             layout: LayoutUndef, attach: gDirect, turn: turn)
     if gDirect:
       var vinfo = VkImageViewCreateInfo(sType: 15, image: x.img, viewType: 1, format: fmt,
                                         subresourceRange: VkSubRange(aspectMask: 1, levelCount: 1, layerCount: 1))
       if gf.createImageView(vk.dev, addr vinfo, nil, addr x.view) != 0: return glFail("no view of the window's image")
       var view = x.view
       var finfo = VkFramebufferCreateInfo(sType: 37, renderPass: (if fmt == FmtBgra8: gPassesB[0] else: gPass),
-                                          attachmentCount: 1, pAttachments: addr view, width: w, height: h, layers: 1)
+                                          attachmentCount: 1, pAttachments: addr view, width: iw, height: ih, layers: 1)
       if gf.createFramebuffer(vk.dev, addr finfo, nil, addr x.fb) != 0: return glFail("no framebuffer of the window's image")
   for t in gSwapTex:
     if t notin made: gTexes[t - 1] = GTex()   # (free for a texture of the kit's)
@@ -879,7 +926,12 @@ proc vgAcquire(): bool =
 
 proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   ## (the device, the render pass, the slots; the window's swapchain, or `w` x `h` off the screen)
-  if not vulkanReady(): return glFail("no Vulkan: " & vulkanError())
+  # (0.99.25: the first frame's parts named -- Ramsa TV's first frame on a Maleoon had 147 ms of
+  # its 184 in "present" in none of them)
+  let tDev = profBegin("screen: Vulkan's device")
+  let ready = vulkanReady()
+  profEnd("screen: Vulkan's device", tDev)
+  if not ready: return glFail("no Vulkan: " & vulkanError())
   if not vk.graphics: return glFail("the device does not draw (no graphics queue)")
   gWindowed = kind.len > 0
   if gWindowed and not vk.swapchainOk: return glFail("the device shows no windows")
@@ -917,7 +969,9 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
       if s.ring.buf == 0: return glFail("no ring buffer")
     gSlotsMade = true
   if gWindowed:
+    let tSurf = profBegin("screen: the window's surface made")
     let (s, why) = makeSurface(kind, a, b)
+    profEnd("screen: the window's surface made", tSurf)
     if s == 0: return glFail(why)
     gSurface = s
     gWinKind = kind
@@ -1001,7 +1055,9 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
       let x1 = min(gW, d.x + d.w)
       let y1 = min(gH, d.y + d.h)
       if x1 > x0 and y1 > y0:
-        rects[n] = VkRectLayer(x: int32(x0), y: int32(y0), w: uint32(x1 - x0), h: uint32(y1 - y0))
+        # (0.99.25: in the image's numbers -- where it is turned, as it lies)
+        let q = imageRect(gTexes[t - 1], rect(x0, y0, x1 - x0, y1 - y0))
+        rects[n] = VkRectLayer(x: int32(q.x), y: int32(q.y), w: uint32(q.w), h: uint32(q.h))
         inc n
     if n > 0:
       region = VkPresentRegion(rectangleCount: uint32(n), pRectangles: addr rects[0])
@@ -1056,6 +1112,15 @@ proc vgStop() =
   for s in gSlots.mitems: s.busy = false
   gDone = gSent
   gStarted = false
+
+proc vulkanTurn*(): int = gTurn
+  ## (0.99.25) How the window's images are turned -- Android's pre-rotation: the screen held other
+  ## than its own way, the frames drawn turned on them so the system need not turn each --: 0 not,
+  ## 1 a quarter, 2 a half, 3 three quarters (`RETRO_VULKAN_PREROTATE=0`: never).
+
+proc vulkanIncremental*(): bool = vk.incremental
+  ## (0.99.25) Vulkan tells the system what changed with each frame it shows
+  ## (VK_KHR_incremental_present: the device has it and `setVulkanIncremental` left it on).
 
 proc vulkanRendererOn*(): bool = gStarted and not gLost
   ## (0.99.2) Frames are drawn by Vulkan.

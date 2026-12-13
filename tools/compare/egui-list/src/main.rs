@@ -64,13 +64,17 @@ impl eframe::App for Bench {
                 let mut g = self.gaps.clone();
                 g.sort_by(|a, b| a.partial_cmp(b).unwrap());
                 let cpu = (cpu_seconds() - cpu0) * 1000.0 / FRAMES as f64;
+                // (0.99.25: also as bench/native/common.h names them -- startupMs, peakKb --
+                // for tools/benchnative.py)
                 println!(
-                    "{{\"kit\":\"egui\",\"scene\":\"list\",\"cpuMsPerFrame\":{:.3},\"medianMs\":{:.2},\"p99Ms\":{:.2},\"maxRssMb\":{:.1},\"firstFrameMs\":{:.0}}}",
+                    "{{\"kit\":\"egui\",\"scene\":\"list\",\"cpuMsPerFrame\":{:.3},\"medianMs\":{:.2},\"p99Ms\":{:.2},\"maxRssMb\":{:.1},\"firstFrameMs\":{:.0},\"startupMs\":{:.0},\"peakKb\":{:.0}}}",
                     cpu,
                     g[g.len() / 2],
                     g[(g.len() as f64 * 0.99) as usize],
                     max_rss_mb(),
-                    self.first_ms.unwrap_or(0.0)
+                    self.first_ms.unwrap_or(0.0),
+                    self.first_ms.unwrap_or(0.0),
+                    max_rss_mb() * 1024.0
                 );
                 std::process::exit(0);
             }
@@ -80,22 +84,25 @@ impl eframe::App for Bench {
 }
 
 fn main() -> eframe::Result {
+    // (0.99.25: from the program's start, as the others count it -- not from the app made, after
+    // the window: 2 ms said so)
+    let started = Instant::now();
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([640.0, 480.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([800.0, 600.0]),   // (0.99.25: the kit's bench's)
         vsync: false,
         ..Default::default()
     };
     eframe::run_native(
         "egui list",
         opts,
-        Box::new(|_| {
+        Box::new(move |_| {
             Ok(Box::new(Bench {
                 frame: 0,
                 start: None,
                 gaps: vec![],
                 last: None,
                 offset: 0.0,
-                started: Instant::now(),
+                started,
                 first_ms: None,
             }))
         }),

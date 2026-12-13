@@ -93,7 +93,10 @@ block aSelfTest:
   doAssert r.code == 0, r.output
   doAssert epochTime() - t >= 1.0, "scroll:1 swiped for a second"
   let rep = readFile(dir / "self.txt")
-  doAssert rep.startsWith("notes from the app\n") and "page Script" in rep and "finger down:" in rep, rep
+  # (0.99.25: the kit's facts first -- "input to the screen" --, then the app's notes, then pages)
+  let notesAt = ("\n" & rep).find("\nnotes from the app\n")
+  doAssert notesAt >= 0 and notesAt < rep.find("page Script") and "finger down:" in rep, rep
+  doAssert "input to the screen: " in rep, rep
 
 block secondsAsTheyPass:
   let t = epochTime()

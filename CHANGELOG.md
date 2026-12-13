@@ -1,5 +1,152 @@
 # Changes
 
+## 0.99.25
+
+The fastest for 2027, measured: what was left after 0.99.24 -- Vulkan turning the frame itself,
+lag measured where it starts, less code in an APK, the kit beside the immediate-mode kits --,
+each measured on one machine before release and against 0.99.24 (`tools/bench.py --compare
+v0.99.24`; Vulkan and OpenGL the same way).
+
+**Vulkan turns the frame itself (Android's pre-rotation)**
+
+- A phone held on its side shows a window turned from the screen's own way, and the system turned
+  every frame Vulkan showed -- on a Pixel 4 that took 1 to 3 ms of the GPU a frame (Android's own
+  measure). The window's images are made as the screen lies now (`preTransform` the surface's
+  `currentTransform`: a quarter, a half, three quarters) and the frame drawn turned on them: the
+  vertex shaders turn what they draw, the passes that read where their pixel is turn back,
+  scissors, clears and the rectangles told to the system (incremental present) are turned; a
+  turned image's part is copied out by drawing it turned back (a copy cannot turn), and read back
+  turned again. The turn is a constant of the pipeline (`TURN`): read from a push constant it
+  held 5 MB more on lavapipe in every scene, turned or not; as a constant an upright pipeline is
+  the one it was. `vulkanTurn()` says how; the frame report's "Vulkan's window" line too.
+  `RETRO_VULKAN_PREROTATE=0` (`setVulkanPreRotation(false)`) leaves the images upright, the
+  system turning each frame as before. Frames drawn straight into the window only.
+- Off the screen `RETRO_VULKAN_TURN=1|2|3` turns the frame's own image: the GPU tests -- the
+  golden frames, scrolled views, pages under the drawing, glass, 0.99.12's, 0.99.14's to 0.99.16's,
+  the driver's buffer read back, fades -- the same pixels drawn turned as upright, Khronos'
+  validation layer finding nothing; CI runs them so. Breaking the turn back on purpose made the
+  golden test fail by 94,452 pixels: the test sees a turn. Not run on a device here.
+
+**Lag, measured where it starts**
+
+- An event carries when the system says it happened (`Event.time`: X11's server time, Wayland's,
+  Android's `AMotionEvent_getEventTime` -- each CLOCK_MONOTONIC; 0 where a system does not say),
+  and an input's time to the screen is counted from then: its wait in the system's queue and the
+  kit's too (`inputToScreenMs`). `inputToScreenStats()` keeps the last 128: the median, 95 in 100,
+  the longest; the frame report has the line "input to the screen" at its top, with the kit's
+  other facts, before the app's notes.
+- `tools/bench.py --latency` drags a list with a finger through X11's XTest, 120 moves a second
+  (the bench's new `drag` scene). On Xvfb: drawn by the processor 0.4 ms the median (0.6 for 95 in
+  100), by OpenGL 4.0 (6.4), by Vulkan 4.2 (5.9) -- llvmpipe's and lavapipe's present is nearly
+  all of that, the kit's own work 0.1 ms. No cut made blind: what a phone's screen adds (its
+  frames queued, its refresh) needs a phone's numbers, and the device check says them now.
+
+**What only the device shows, said by the device check**
+
+- Its last lines say as INFO: the frames by the screen's buffers' age (`gpuScreenAges`: EGL's and
+  Vulkan's -- 1, only what changed drawn), those shown telling the system only what changed
+  (`gpuDamageShown`), the shapes drawn as strips (`gpuStripsDrawn`), Vulkan's incremental present
+  (`vulkanIncremental()`) and its window's turn, each input's time to the screen, and the frame
+  report's facts (OpenGL's programs kept, Vulkan's present mode, ...): 0.99.24's EGL and Vulkan
+  work, never run on a device here, told by Firebase's phones and the person's own.
+
+**Less code in an APK**
+
+- A release APK's library puts each function and each piece of data in a section of its own and
+  leaves out at the link what nothing reaches (`-ffunction-sections -fdata-sections
+  -Wl,--gc-sections`): built so on Linux beside thin LTO, the bench's program came out 8% smaller
+  (5.44 MB where 5.94) and held 0.3 MB less at rest, its speed as it was (release APKs have had
+  thin LTO since 0.97).
+- Measured and not made: a glyph atlas kept on the disk -- a window's first frame made its 11
+  glyphs in 0.08 ms of a 40 ms start; the UI's face unpacked ahead on the worker thread (it is unpacked
+  by the first text, 4 ms) -- no quicker on two cores, the median of twelve starts 50 ms against
+  48.5.
+
+**Beside the immediate-mode kits**
+
+- `tools/benchnative.py` builds Dear ImGui (`tools/compare/imgui-list`, the library fetched at
+  v1.91.5) and egui (`tools/compare/egui-list`) where it can, and runs the kit drawn by OpenGL
+  too: the same list of 100,000 rows, scrolled 8 pixels a frame, each drawn by the same software
+  OpenGL on Xvfb (`docs/benchmarks.md`): the kit 0.68 ms of the processor a frame on its own
+  drawing, 0.93 on OpenGL; Dear ImGui 9.29, egui 6.18 (they lay out and draw the whole window
+  every frame, the kit only the strip that came in); Qt 6 0.82, GTK 4 10.00. Drawn by the
+  processor the kit holds the least memory (15.7 MB); on OpenGL it holds more than ImGui (120
+  against 99 MB) and starts later (161 ms against 74): what is next to win.
+- egui's list (`tools/compare/egui-list`) counts its first frame from the program's start (it
+  counted from its app, made after the window: 2 ms) and has the kit's bench's window, 800 x 600.
+
+**The apps' reports**
+
+- Ramsa TV 2.9.5 and 2.9.6 on a Huawei MRDI-W09 (Maleoon 920, Vulkan 1.3, Android 12): the
+  screen's rate read 72 Hz in one run and 100 in the next, "guessed from the frames' pace", where
+  0.99.17 said 120. 0.99.17 read nothing of the system's: it took each frame's own pace as the
+  rate (120 while scrolling, an impossible 144 in the player). Since 0.99.23 the first guess was
+  kept, the system asked only through Java's `Display.getRefreshRate()` -- with the speed log alone
+  in the app, and on Android 12 that may be the app's override, not the screen's. The kit asks the
+  screen's beat itself now: the vsyncs' times Choreographer gives, the shortest of the last 32
+  gaps (`uirelays_vsync_hz`, every Android app's frame report); the speed log falls back to the
+  display's mode (`getMode().getRefreshRate()`). Not run on the tablet here.
+- Vulkan's pipeline cache and OpenGL's programs are named by the device and its driver, no longer
+  by the kit's version too: each kit update was a start with none cached (241 ms of a first frame
+  of 430 on the Maleoon, made one at a time whatever the cores). The driver checks the cache's
+  header is its own; a shader changed since is not found in it and made. A file named with a
+  version by 0.99.24 is read once (this update is not a cold start either), and one past its room
+  (2 MB, 4 MB for OpenGL's) is begun again.
+- A start with none cached makes 9 pipelines where it made 17: a see-through window's and subpixel
+  text's (neither the default) are made while nothing moves, or when first drawn with -- lavapipe's
+  first frame with nothing cached 158 ms where it was 202.
+- The first frame's parts named (184 ms in "present", 147 in none of them): Vulkan's device, the
+  window's surface, Vulkan's shaders and layouts, the pipeline cache read, the commands sent, and
+  `GPU: started` round the backend's start. A frame's setting up ("frame: set up") and the rest's
+  trims ("rest: the kit's caches let go of", "... deep", "rest: the app's own (onRest)") named
+  too: Ramsa TV's Home had a frame of 36.5 ms, 29 of them in no part named.
+- `homeWidget` goes off the drawing thread on Android ("system: homeWidget", in the order asked; its
+  answer the last call's): 7.4 ms in the frame the player opened with.
+- A scrolled view's move marks the tiles under what is drawn over it -- this frame or the last,
+  there or where its rows came from -- once, not each tile against each rectangle, and hashes only
+  the ring of its edge tiles: the bench's messages at 2560 x 1600 spent 0.04 ms of a frame in it
+  where it spent 0.34 (the frame 0.63 ms of the processor where 0.94); the tablet's channel list
+  spent 4 to 5 ms of a scroll frame there (not run on it here). The same pixels (`test_scrollmove`, `test_gpuscroll`, the
+  golden frames, upright and turned).
+- Dial 2.18 (examples/dial.nim): its small style's warm line takes the speed meter's words too --
+  "glyphs not made ahead 3 ('%','H','z')" --, no page's first frame makes one now. Its bell's tone
+  and buzz were already off the frame (0.99.16, 0.99.17), named in the report since 0.99.18; a
+  recording of one ringing is still the tablet's to make.
+- Dial on Vulkan (lavapipe), its Focus timer running four minutes: 181.2 MB from the 45th second
+  to the end, nothing climbing (the tablet's +7.8 MB a minute was 0.99.17's; its next log has
+  Vulkan's own memory beside it). Focus animating here: 0.7 ms of its own work a frame on Vulkan,
+  1.0 on the processor -- the tablet's 2.0 to 4.3 (0.99.16 to 0.99.17) is not seen here, and
+  Dial's source needs 0.99.23's names, so it cannot be built on 0.99.16 to find the step.
+- Now Playing 2.7.3: a rebuild on 0.99.24 -- its version, its build's code 32, its README. Its
+  floating window drawn into 30 times a second while it plays and twice at rest does not make and
+  let go of the kept frame in turn: it is let go of only after 600 frames not drawn into (five
+  minutes at two a second), made again only when a frame needs it; `gpuKeptMade` counts them, the
+  device check says it, and `test_v09925` draws 1,300 frames of a small change: none made.
+
+**Measured before release** (`docs/benchmarks.md`, "0.99.25 against 0.99.24")
+
+- Every scene against 0.99.24, the processor, Vulkan and OpenGL, in turn: the same time a frame,
+  the same draws and pixels sent. The comparison caught the turn read from a push constant holding
+  5 MB more on Vulkan in every scene (made a constant of the pipeline: 0.7 to 2 MB on lavapipe
+  now), and showed OpenGL 9 MB worse that was only 0.99.24's programs kept on the disk from an
+  earlier run: neither writes them in a bench run, and with none on the disk the two are the
+  same.
+
+**Checks**
+
+- `tests/test_v09925.nim`: the switch; frames turned 1, 2 and 3 against the upright one (the
+  snapshot and the driver's own buffer); the screen's ages and strips counted, no turn by default;
+  1,300 frames of a small change make one kept frame at most; an input the system stamped 30 ms ago
+  measured as 30 ms or more, one with no time as the kit's own.
+- The Vulkan tests turned -- golden, gpuscroll, cheapglass, under, v09912, v09914, v09915, v09916,
+  vkpixels, fade -- each in turns 0 to 3: 40 runs, the validation layer silent. CI runs seven of
+  them in turns 1 to 3; scrollmove, scrollground and v09920 for the scroll's tiles.
+- The suite, 352 tests: two failed and are fixed -- `test_frameprof` (the set-up span began before
+  its frame: it begins after now) and `test_script` (the report's first line is the kit's "input
+  to the screen", the app's notes after it).
+- warncheck 0 (Android's compile too), the docs checks, apicheck (8,930 names), the shaders (20)
+  made again and checked.
+
 ## 0.99.24
 
 Less memory, less sent to the GPU, quicker on the processor -- each change measured against

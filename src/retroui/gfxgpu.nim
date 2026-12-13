@@ -184,6 +184,19 @@ when defined(wasm) and not defined(useOpenGl):
   {.pop.}
 
 var gpuTally*: tuple[frames, draws, vertices, pixels: int]
+var gpuScreenAges*: array[4, int]
+  ## (0.99.25) The frames drawn by the screen's buffers' age -- 0 not known (all of it drawn), 1 the
+  ## last frame (only what changed drawn, straight on it), 2, 3 or more -- for the device check: what
+  ## a phone's EGL or Vulkan told.
+var gpuKeptMade*: int
+  ## (0.99.25) The kept frames made since the start -- a screen's worth each: the first, one for each
+  ## new size, one after each let go of (600 frames not drawn into). Climbing while nothing changes
+  ## size would be one made and dropped in turn (the device check says it).
+var gpuStripsDrawn*: int
+  ## (0.99.25) The shapes drawn by rows of four since the start (`gpuStrips`), for the device check.
+var gpuDamageShown*: int
+  ## (0.99.25) The frames shown telling the system only what changed (EGL's swap with damage,
+  ## Vulkan's incremental present -- where the backend can, `be.present`'s rectangles).
 var
   gpuPathRaster: Raster            ## (0.99.24: a shape's coverage made in these, shape after shape)
   gpuPathMask: Mask
@@ -844,6 +857,7 @@ proc stripsQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect; al
     for kk, f in stripSeen:
       if f < gpuFrame - 600: stripOld.add kk
     for kk in stripOld: stripSeen.del kk
+  inc gpuStripsDrawn
   if profOn: profCount("GPU shapes drawn as strips", 1)
   true
 
@@ -2026,6 +2040,7 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
         for t in texCache[k].tiles: freeTile(t)
       texCache.del k
   let swapAt = getMonoTime()
+  if changed.len > 0: inc gpuDamageShown
   result = be.present(changed)
   screenWaited += float((getMonoTime() - swapAt).inMicroseconds) / 1000   # (the swap: `frameWork`)
   # (0.99.15: and the backend's other waits for the screen in it -- Vulkan's fence, the window's
@@ -2053,6 +2068,7 @@ proc keepFrame(): bool =
   keptTex = Tex(0)
   if fbW > maxTex or fbH > maxTex: return false
   keptTex = newTex(fbW, fbH, tkTarget, nil)
+  inc gpuKeptMade
   if keptTex == Tex(0):
     gpuDebug("no texture to draw the kept frame into: every frame is drawn whole")
     keepOk = false
@@ -2223,6 +2239,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   defer: budgetLeft = high(int) div 2
   let canKeep = keepOk and fbW <= maxTex and fbH <= maxTex
   let age = be.bufferAge()
+  inc gpuScreenAges[clamp(age, 0, 3)]
   # (what the screen shows of the frame: all of it, or -- a floating window -- its top left,
   # `frameShown`: nothing outside it drawn, put on the screen or sent)
   let screenR = if frameShown.w > 0: intersect(frameShown, rect(0, 0, fbW, fbH))
@@ -2690,7 +2707,10 @@ proc startWith(): bool =
   gpuFramesOk = 0
   gpuStartedAt = getMonoTime()
   var why = ""
-  if not be.start(why):
+  let tStart = profBegin("GPU: started")              # (0.99.25: the backend's start, all of it)
+  let started = be.start(why)
+  profEnd("GPU: started", tStart)
+  if not started:
     gpuDebug($be.api & ": " & why)
     gpuWhyNot = why
     guardOff()

@@ -761,6 +761,11 @@ stripped, a copy with its functions' names kept beside the APK (`APP-symbols/`),
 carries a small table of those names (0.99.4): its "stopped" screen names a crash's frames by
 itself. `--no-crash-names` leaves the table out (a few hundred KB less).
 
+A release build (0.99.25) puts each function and each piece of data in a section of its own and
+leaves out at the link those nothing reaches (`-ffunction-sections -fdata-sections
+-Wl,--gc-sections`), beside the thin LTO it has had since 0.97: the bench's program built so on
+Linux (clang, thin LTO) came out 8% smaller and held 0.3 MB less at rest, its speed as it was.
+
 `--small` (0.99.9) builds for size, not speed: Nim's `--opt:size`, each function in a section of
 its own and the unused ones left out at the link, the same ones folded into one, no table of
 names. `--size-report` says after the build what takes the room: the APK's files by what each
@@ -875,7 +880,13 @@ The job `devicecheck` (0.99.4) runs the device check
 Loop test on a phone, a tablet and a TV box -- scenario 1 drawn with
 OpenGL ES, scenario 2 with Vulkan --, brings its PASS, FAIL and INFO
 lines back from Test Lab's bucket into the job's log and artifact
-(`tools/ftlresults.py`), and fails on a FAIL, a crash or no lines. The
+(`tools/ftlresults.py`), and fails on a FAIL, a crash or no lines. Its
+last lines (0.99.25) say as INFO what only the device shows: the frames
+by the screen's buffers' age (EGL's and Vulkan's), those shown telling
+the system only what changed, the shapes drawn as strips, Vulkan's
+incremental present and whether its window's images are turned
+(pre-rotation), each input's time to the screen, and the frame report's
+facts. The
 same secret and variable; the service account also reads the results'
 bucket (*Storage Object Viewer*). The variable `FTL_DEVICES` picks the
 devices (`model=oriole,version=33;model=gts8wifi,version=33`), else the
@@ -1585,6 +1596,8 @@ starts.
 | `RETRO_VULKAN_MAILBOX=1` | Vulkan's swapchains show the newest frame at the next refresh, none waited for (MAILBOX, where the surface has it; 0.99.2) |
 | `RETRO_VULKAN_DIRECT=0` | Vulkan draws a window's frame into an image of its own, put on the window turned the right way up -- not straight into the window's images (`setVulkanDirect(false)`, 0.99.12) |
 | `RETRO_VULKAN_UPRIGHT=1` | tests: Vulkan's frame off the screen drawn upright, as a window's image is drawn straight (0.99.12) |
+| `RETRO_VULKAN_TURN=1` | tests: Vulkan's frame off the screen drawn turned -- 1 a quarter, 2 a half, 3 three quarters -- as a window's image turned is, and read back turned again (0.99.25) |
+| `RETRO_VULKAN_PREROTATE=0` | Vulkan's window images upright where the screen is held other than its own way, the system turning each frame -- not drawn turned on them (Android's pre-rotation; `vulkanTurn()`; `setVulkanPreRotation(false)`, 0.99.25) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
 | `RETRO_GPU_STRIPS=0` | A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a chart's area -- sent as its whole mask, not by rows of four with only its edges' coverage sent (`setGpuStrips(false)`, 0.99.24; the same pixels either way) |
 | `RETRO_GL_PROGRAMS=0` | OpenGL's programs compiled at every start, not kept on the disk as the driver's binaries (`setGlPrograms(false)`, 0.99.24) |

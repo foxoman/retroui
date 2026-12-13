@@ -72,7 +72,9 @@ every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), becaus
 FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
 has a `config.nims` that finds the kit). (0.99.23) Their sources are these: Dial 2.17, Now
 Playing 2.7.2 -- its own repository a release of this folder --, and Ramsa TV's, its New Block
-dialog no longer opened at every start.
+dialog no longer opened at every start. (0.99.25) Dial 2.18: its small style's warm line takes
+the speed meter's words too (no page's first frame makes a glyph now); Now Playing 2.7.3, a
+rebuild on 0.99.24 (its version, its build's code 32).
 
 At rest (0.99.23, no dialog open either: `nodialog`; Ramsa TV's start checked so in CI): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
 Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,

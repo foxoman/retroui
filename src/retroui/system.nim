@@ -45,7 +45,7 @@ when not (defined(wasm) or androidApp):
   import std/streams
 import uirelays/services
 import native, notify
-when androidApp: import offframe
+when androidApp: import offframe, std/atomics
 
 export notify.notify, notify.notifyAvailable, notify.clearNotification, notify.setBadge,
        notify.notificationActions,
@@ -517,6 +517,9 @@ proc installApk*(path: string): ApkInstall =
   else:
     aiNotHere
 
+when androidApp:
+  var widgetNone: Atomic[bool]   # (0.99.25: the last homeWidget said there is no widget)
+
 proc homeWidget*(title, text: string; buttons: openArray[string] = []): bool {.discardable.} =
   ## What the app's widget on the home screen shows (Android, an APK made
   ## with `retroapk --widget`): its icon, `title`, `text` (a line or two)
@@ -524,12 +527,17 @@ proc homeWidget*(title, text: string; buttons: openArray[string] = []): bool {.d
   ## widget opens the app; a button opens it too, and its press comes as
   ## `notificationActions()` with the tag "widget". False where there is
   ## no widget.
+  ## (0.99.25: on Android off the drawing thread -- 7.4 ms in the frame Ramsa TV's player opened
+  ## with --, in the order asked; the answer the last call's: true until one says there is none)
   when androidApp:
     proc clean(s: string): string = s.multiReplace(("\t", " "), ("\u0001", " "))
     var bs: seq[string]
     for b in buttons: bs.add clean(b).replace("\n", " ")
-    systemCall("homeWidget", clean(title).replace("\n", " ") & "\t" & clean(text) & "\t" &
-                             bs.join("\u0001")) == "1"
+    let line = clean(title).replace("\n", " ") & "\t" & clean(text) & "\t" & bs.join("\u0001")
+    offFrame("system: homeWidget", proc () {.gcsafe.} =
+      {.cast(gcsafe).}:
+        widgetNone.store(systemCall("homeWidget", line) != "1"))
+    not widgetNone.load
   else:
     false
 

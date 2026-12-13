@@ -5257,6 +5257,8 @@ template eachTile(d: Rect; t: untyped; body: untyped) =
         body
 
 var
+  scrollBlock: seq[int32]         # (0.99.25: a tile under what is drawn over a moved view: this stamp)
+  scrollStamp: int32
   scrollSends: seq[Rect]          # (views moved this frame: sent whole)
   scrollOver: seq[Rect]           # (`moveScrolled`'s lists, reused)
   scrollOuter: Table[int, uint64]
@@ -5299,14 +5301,31 @@ proc moveScrolled() =
             outer[ty * tilesX + tx] = 0xcbf29ce484222325'u64
       if outer.len > 0:
         let edge = rect(ad.x - TileW, ad.y - BandH, ad.w + 2 * TileW, ad.h + 2 * BandH)
+        # (0.99.25: only the ring of the view's own tiles each command is looked for in -- those
+        # partly in it are on its first and last row and column; a page's background walked all
+        # its tiles, a table's lookup each: 4 to 5 ms of a scroll frame on a 2560 x 1600 tablet)
+        let rx0 = max(0, ad.x div TileW)
+        let rx1 = min(tilesX - 1, (ad.x + ad.w - 1) div TileW)
+        let ry0 = max(0, ad.y div BandH)
+        let ry1 = min(tilesY - 1, (ad.y + ad.h - 1) div BandH)
         for l in 0 ..< MaxLayers:
           for i in 0 ..< layers[l].len:
             if l == n.layer and i >= n.a and i < n.b: continue
             let cd = cmdDev[l][i]
-            if not intersects(cd, edge): continue
+            if not intersects(cd, edge) or cd.w <= 0 or cd.h <= 0: continue
             let hh = layers[l][i].h xor (uint64(l) shl 61)
-            eachTile(cd, t):
-              outer.withValue(t, v): mix(v[], hh)
+            let cx0 = max(rx0, cd.x div TileW)
+            let cx1 = min(rx1, (cd.x + cd.w - 1) div TileW)
+            let cy0 = max(ry0, cd.y div BandH)
+            let cy1 = min(ry1, (cd.y + cd.h - 1) div BandH)
+            if cx0 > cx1 or cy0 > cy1: continue
+            for ty in cy0 .. cy1:
+              if ty == ry0 or ty == ry1:
+                for tx in cx0 .. cx1:          # (a ring row: each of its tiles)
+                  outer.withValue(ty * tilesX + tx, v): mix(v[], hh)
+              else:
+                if cx0 == rx0: outer.withValue(ty * tilesX + rx0, v): mix(v[], hh)
+                if cx1 == rx1 and rx1 != rx0: outer.withValue(ty * tilesX + rx1, v): mix(v[], hh)
     let kp = addr scrollKept.mgetOrPut(n.area, ScrollKept())
     template k: untyped = kp[]
     let d = (n.offset - k.offset) * s            # (> 0: its content went up)
@@ -5367,20 +5386,22 @@ proc moveScrolled() =
       # (each tile it touches: as it should be now when wholly in those rows -- but one under what
       # is drawn over it now or was then, or one it reaches into whose other drawing changed:
       # drawn again)
+      # (0.99.25: the tiles under what is drawn over it now, or was then -- there, or where its rows
+      # came from -- marked once, not each tile tested against each: 4,000 tiles of a 2560 x 1600
+      # view against all drawn over it took 4 to 5 ms of a scroll frame on a tablet)
+      inc scrollStamp
+      if scrollBlock.len != tilesX * tilesY:
+        scrollBlock.setLen(tilesX * tilesY)
+        for b in scrollBlock.mitems: b = 0
+      for o in over:
+        eachTile(o, t): scrollBlock[t] = scrollStamp
+      for o in k.over:
+        eachTile(o, t): scrollBlock[t] = scrollStamp
+        let back = intersect(rect(o.x, o.y - d, o.w, o.h), ad)   # (over the rows where they came from)
+        eachTile(back, t): scrollBlock[t] = scrollStamp
       eachTile(ad, t):
         let tr = rect((t mod tilesX) * TileW, (t div tilesX) * BandH, TileW, BandH)
-        let inner = intersect(tr, ad)
-        let src = rect(inner.x, inner.y + d, inner.w, inner.h)
-        var clean = tr.y >= goodY0 and tr.y + tr.h <= goodY1
-        for o in over:
-          if intersects(o, tr):
-            clean = false
-            break
-        if clean:
-          for o in k.over:
-            if intersects(o, src) or intersects(o, tr):
-              clean = false
-              break
+        var clean = tr.y >= goodY0 and tr.y + tr.h <= goodY1 and scrollBlock[t] != scrollStamp
         if clean and t in outer and k.outer.getOrDefault(t, 1) != outer[t]: clean = false
         shownTiles[t] = if clean: tileHash[t] else: 0
       scrollSends.add ad

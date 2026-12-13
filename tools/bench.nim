@@ -37,6 +37,10 @@
 ##              ring, a gradient bar), each on another frame every frame: Canvas 2D's drawing
 ##   paths      (0.99.24) 12 blobs of 64 points and a chart's area of 100 points, their shapes
 ##              changing every frame: shapes with no shader of their own (on the GPU, strips)
+##   drag       (0.99.25) a finger dragging the list of `list`, the moves from the system --
+##              `tools/bench.py --latency` sends them through X11's XTest, 120 a second --, the
+##              frames as they come: each input's time to the screen (`inputToScreenStats`: its
+##              median, 95th percentile, longest; from the X server's time of each). Not in "all".
 ##
 ## (0.99.4) GPUI Fast's `gpui_perf` showcase's scenes, written the kit's way (32 pixels a frame, as
 ## its runs scroll):
@@ -210,6 +214,7 @@ proc makePhoto(seed: int): Bitmap =
   changed(result)
 
 proc setUp() =
+  if scene == "drag": setTouchScreen(true)     # (a finger: a drag scrolls the list)
   if scene == "phone":          # (last of all: the looks after it would be its own)
     uiLook = lookGloss
     ui.theme = GlossLight
@@ -385,23 +390,44 @@ app "Bench", 800, 600:
       sceneCpu0 = cpuSeconds()
       wakeIn(16)
   of 2:
-    frameStarts.add getMonoTime()
-    if frameStarts.len == SceneFrames - 120: allocs0 = getAllocStats()
-    if frameStarts.len > SceneFrames:
-      let d = getAllocStats() - allocs0     # (first: the numbers' own allocations not counted)
-      res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float)
-      let ds = $d                    # ("(allocCount: n, deallocCount: m)": its fields are private)
-      let a = ds.find("allocCount: ") + 12
-      res["allocsPerFrame"] = %(float(parseInt(ds[a ..< ds.find(',', a)])) / 121.0)
-      if scene == "bunnymark":
-        res["spritesAt60"] = %int(float(bunnies.len) * 16.6 /
-                                  max(0.01, (cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float))
-      finish()
-    wakeIn(16)
+    if scene == "drag":
+      # (0.99.25: the frames as the moves bring them -- none asked for; tools/bench.py told to start)
+      if frameStarts.len == 0:
+        echo "bench: drag ready"
+        stdout.flushFile()
+        sceneCpu0 = cpuSeconds()
+      frameStarts.add getMonoTime()
+      if ui.released and frameStarts.len > 30:
+        let st = inputToScreenStats()
+        res["inputs"] = %st.n
+        res["fromSystem"] = %st.fromSystem
+        res["inputMedianMs"] = %st.median
+        res["inputP95Ms"] = %st.p95
+        res["inputMostMs"] = %st.most
+        res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / float(frameStarts.len))
+        res["frames"] = %frameStarts.len
+        finish()
+    else:
+      frameStarts.add getMonoTime()
+      if frameStarts.len == SceneFrames - 120: allocs0 = getAllocStats()
+      if frameStarts.len > SceneFrames:
+        let d = getAllocStats() - allocs0     # (first: the numbers' own allocations not counted)
+        res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float)
+        let ds = $d                    # ("(allocCount: n, deallocCount: m)": its fields are private)
+        let a = ds.find("allocCount: ") + 12
+        res["allocsPerFrame"] = %(float(parseInt(ds[a ..< ds.find(',', a)])) / 121.0)
+        if scene == "bunnymark":
+          res["spritesAt60"] = %int(float(bunnies.len) * 16.6 /
+                                    max(0.01, (cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float))
+        finish()
+      wakeIn(16)
   else: discard
 
   let n = frameStarts.len
   case scene
+  of "drag":
+    # (0.99.25: the list a finger drags -- the system's moves scroll it)
+    discard grid(cols, 100_000, logCell, gridSel, height = -1)
   of "list":
     if phase == 2 and gridId != 0: state(gridId).scrollY += 8
     discard grid(cols, 100_000, logCell, gridSel, height = -1)

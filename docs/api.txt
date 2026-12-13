@@ -1061,6 +1061,7 @@ module retroui/core
   proc inColumn(): bool
   proc inWindow(): bool
   proc inputToScreenMs(): tuple[last, lately: float]
+  proc inputToScreenStats(): tuple[n, fromSystem: int, median, p95, most: float]
   proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false): Hit
   proc invalidate()
   proc isCompact(): bool
@@ -2622,12 +2623,16 @@ module retroui/gfx
   var framePresenter
   var frameShown
   var glyphCacheBudget
+  var gpuDamageShown
   var gpuGuardPath
+  var gpuKeptMade
   var gpuMoreToSend
   var gpuReadBacks
   var gpuRendererRelays
+  var gpuScreenAges
   var gpuStartTries
   var gpuStrips
+  var gpuStripsDrawn
   var gpuTally
   var gpuTextureBudget
   var gpuUploadBudget
@@ -7752,6 +7757,7 @@ module retroui/switches
   proc setVulkanDirect(on: bool)
   proc setVulkanIncremental(on: bool)
   proc setVulkanMailbox(on = true)
+  proc setVulkanPreRotation(on: bool)
   proc setVulkanStaged(on = true)
   proc setWaylandDebug(level: int)
   proc setWholeWindowSurface(on = true)
@@ -8702,7 +8708,7 @@ module retroui/uirelays/input
   proc wheelLines(e: Event): int
   type ClipImage fields: png w h px
   type ClipboardRelays fields: getText putText getImage putImage
-  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window
+  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window time
   type EventKind enum: NoEvent KeyDownEvent KeyUpEvent TextInputEvent MouseDownEvent MouseUpEvent MouseMoveEvent MouseWheelEvent WindowResizeEvent WindowMetricsEvent WindowCloseEvent WindowFocusGainedEvent WindowFocusLostEvent QuitEvent AppPauseEvent AppResumeEvent GestureEvent FileDropEvent TextEditingEvent WindowHiddenEvent WindowShownEvent GlobalKeyEvent
   type GesturePhase enum: gsBegin gsChange gsEnd
   type GlobalKeyRelays fields: register unregister
@@ -9068,6 +9074,7 @@ module retroui/vulkan
   proc vulkanFramesOff()
   proc vulkanFramesOn(): bool
   proc vulkanFramesShown(): int
+  proc vulkanIncremental(): bool
   proc vulkanKeptBytes(): int
   proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
   proc vulkanReady(): bool
@@ -9075,6 +9082,7 @@ module retroui/vulkan
   proc vulkanRendererOn(): bool
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
+  proc vulkanTurn(): int
   var keptBudget
   var vkMemBytes
   var vulkanCopiesInPass

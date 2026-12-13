@@ -137,6 +137,10 @@ type
                            ## 0 = derive from `y` notches (see `wheelLines`)
     window*: int           ## which window it is for: 0 the program's own,
                            ## else one `windowsRelays.openWindow` made
+    time*: int64           ## when the system says it happened, in milliseconds
+                           ## of the monotonic clock (CLOCK_MONOTONIC: Nim's
+                           ## `getMonoTime`); 0 where it does not say (keys,
+                           ## presses and moves on X11, Wayland, Android)
 
   ClipboardRelays* = object
     ## The system clipboard's text (UTF-8) and pictures, filled by the driver.

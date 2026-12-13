@@ -3,6 +3,15 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.25 (the fastest for 2027, measured)
+
+- Nothing to change. Lag: read the frame report's "input to the screen" line, or
+  `inputToScreenStats()` (from the system's time of each input on X11, Wayland, Android). That
+  line is the report's first after 16 inputs: a test that wanted `frameReportNotes` first looks for
+  its line instead.
+- A device that draws a turned window wrong with Vulkan: `setVulkanPreRotation(false)`
+  (`RETRO_VULKAN_PREROTATE=0`); `vulkanTurn()` says how it is turned.
+
 ## 0.99.24 (memory, the GPU, the processor)
 
 - Nothing to change. A shape built from data every frame is cheap on the GPU now (only its edges

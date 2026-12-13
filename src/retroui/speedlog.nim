@@ -42,14 +42,22 @@ import core, widgets, frameprof, memwatch, desktop
 when defined(android):
   import native
 
+  proc uirelaysVsyncHz(): cint {.importc: "uirelays_vsync_hz", cdecl, gcsafe.}
+
   proc androidRefreshHz(): int {.nimcall, gcsafe.} =
-    ## (0.99.23: the display's own rate, asked of Android when the frames' pace moves)
+    ## (0.99.23: the display's own rate, asked of Android when the frames' pace moves; 0.99.25: as
+    ## its vsyncs come first -- Choreographer's --, else the display's mode: `getRefreshRate()`
+    ## said 60 and 72 on a 120 Hz Huawei, an app's override of Android 12's)
+    result = int(uirelaysVsyncHz())
+    if result > 0: return
     {.cast(gcsafe).}:
       if not javaAvailable(): return 0
       let wm = javaActivityObj("getWindowManager")
       let d = javaCallObj(wm, "getDefaultDisplay")
-      try: result = int(round(parseFloat(javaCall(d, "getRefreshRate"))))
+      let m = javaCallObj(d, "getMode")
+      try: result = int(round(parseFloat(javaCall(m, "getRefreshRate"))))
       except ValueError: result = 0
+      javaRelease(m)
       javaRelease(d)
       javaRelease(wm)
 

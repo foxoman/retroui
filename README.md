@@ -1162,6 +1162,17 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **The fastest for 2027, measured** (0.99.25): Vulkan on Android draws a
+  phone held on its side turned on the window's images, so the system
+  turns no frame (pre-rotation); lag is measured from the system's own
+  time of each input (the frame report's "input to the screen";
+  `tools/bench.py --latency`); release APKs leave out the code nothing
+  reaches; and the kit beside Dear ImGui and egui on the same list,
+  each drawn by the same software OpenGL (Mesa's, on Xvfb): a tenth of
+  their processor's time a frame -- it draws only what changed. And the
+  apps' reports: the screen's rate from its vsyncs on Android, GPU caches
+  kept across kit updates, a scroll frame's move 8 times cheaper at
+  tablet size, Dial 2.18 and Now Playing 2.7.3.
 - **Less memory, less sent to the GPU, quicker on the processor** (0.99.24):
   a shape that changes every frame sends only its edges' coverage to the
   GPU (the bench's new paths scene: 46,737 pixels a frame where it sent
@@ -4952,6 +4963,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
 | `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
 | `test_v09924` | 0.99.24: the built-in faces' lines from a table, FreeSans not unpacked at the start, the table held to the fonts; a face unpacked ahead let go of; a turned and a resized picture's rows four at a time, the very values of their loop; the new switches; on Vulkan, shapes drawn first by strips the pixels of their whole masks |
+| `test_v09925` | 0.99.25: Vulkan's frame drawn turned a quarter, a half and three quarters (pre-rotation) and read back, the pixels drawn upright -- the driver's buffer too; an input's time to the screen from the system's time of it; the device check's counts; the switch |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |
 | `test_v09922` | 0.99.22: ETC2 made, read back, kept in KTX files and drawn by the GPU as blocks (the CPU's pixels), random blocks of every mode decoded whole; a font's family read from its names, its styles read when drawn; a local file's time answered at once; a system monitor's numbers written in place; dma-buf formats and EGL's numbers, a decoder that cannot giving its pictures as before, an EGL image drawn through the external texture; a Lottie's frames allocating nothing |
 | `test_v09921` | 0.99.21: a font's bytes shared, a font file mapped and its one copy kept; `online()` and a `webView` at rest making nothing; on the GPU (OpenGL off the screen) small pictures on one page in few draws, a canvas sending only the rows that changed |

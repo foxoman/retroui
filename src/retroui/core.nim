@@ -29,7 +29,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.24"
+const RetroVersion* = "0.99.25"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -3702,6 +3702,13 @@ when androidApp:
   {.compile: "crashlog.c".}
   proc retroCrashLog(path: cstring) {.importc: "retro_crash_log", cdecl.}
 
+when androidApp:
+  # (0.99.25: the screen's rate as its vsyncs come -- Choreographer's times, the glue's -- for the
+  # frame report and the speed log: an app with no speed log had only a guess from its frames'
+  # pace, 72 Hz in one run and 100 in the next on a 120 Hz Huawei)
+  proc uirelaysVsyncHz(): cint {.importc: "uirelays_vsync_hz", cdecl, gcsafe.}
+  systemRefreshHz = proc (): int {.nimcall, gcsafe.} = int(uirelaysVsyncHz())
+
 # ---- a stop right after the start ------------------------------------------------------------------
 #
 # A file in the app's data folder says it is starting ("start"; "again"
@@ -5012,11 +5019,32 @@ var
   inputAt: MonoTime              # (when this frame's first input came in: 0 none)
   inputLatency = 0.0             # (input to the screen, lately: ms)
   inputLatencyLast = 0.0
+  inputLags: array[128, float32] # (0.99.25: the last inputs' times to the screen, ms)
+  inputLagN = 0
+  inputLagSystem = 0             # (0.99.25: ... of them, those timed from the system's own time)
 
 proc inputToScreenMs*(): tuple[last, lately: float] = (inputLatencyLast, inputLatency)
   ## How long the last input took from coming in to its frame on the screen, and lately (an
   ## average), in milliseconds -- the kit's part of what a person feels as lag; the system's
-  ## part (the touch screen, the compositor, the display) comes on top (0.97).
+  ## part (the touch screen, the compositor, the display) comes on top (0.97). (0.99.25) From when
+  ## the system says it happened, where it says (X11, Wayland, Android: `Event.time`) -- its wait
+  ## in the system's queue and the kit's too --, else from when the kit took it.
+
+proc inputToScreenStats*(): tuple[n, fromSystem: int; median, p95, most: float] =
+  ## (0.99.25) The last 128 inputs' times to the screen (`inputToScreenMs`): how many, how many of
+  ## them timed from the system's own time, their median, 95th percentile and longest, in ms.
+  let n = min(inputLagN, inputLags.len)
+  if n == 0: return
+  var a: array[128, float32]
+  for i in 0 ..< n: a[i] = inputLags[i]
+  for i in 1 ..< n:                      # (insertion: 128 at most, nothing allocated)
+    let v = a[i]
+    var j = i - 1
+    while j >= 0 and a[j] > v:
+      a[j + 1] = a[j]
+      dec j
+    a[j + 1] = v
+  (inputLagN, inputLagSystem, float(a[n div 2]), float(a[min(n - 1, n * 95 div 100)]), float(a[n - 1]))
 
 # ---- system views under the app's drawing (0.99) ---------------------------------------------------
 
@@ -5189,6 +5217,12 @@ proc applyEvent(e: Event): bool =
   if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
                 TextInputEvent} and inputAt == MonoTime():
     inputAt = getMonoTime()
+    if e.time > 0:
+      # (0.99.25: from when the system says it happened -- its wait in the system's queue too)
+      let ago = inputAt.ticks div 1_000_000 - e.time
+      if ago in 0'i64 .. 2000'i64:
+        inputAt = inputAt - initDuration(milliseconds = ago)
+        inc inputLagSystem
   case e.kind
   of MouseMoveEvent:
     if e.hasMods: ui.mods = e.mods
@@ -6164,10 +6198,14 @@ proc onRest*(p: proc () {.nimcall.}; last = false) =
   if last: restLastHooks.add p else: restHooks.add p
 
 proc trimAtRest() =
+  # (0.99.25: named in the frame it runs in -- Ramsa TV's Home had a frame of 36.5 ms, 29 of them
+  # in no part named)
   restDeep = restDeepMs <= restTrimMs
-  trimDrawingAtRest(restDeep)
-  for p in restHooks: p()
-  for p in restLastHooks: p()
+  profiled("rest: the kit's caches let go of"): trimDrawingAtRest(restDeep)
+  if restHooks.len > 0 or restLastHooks.len > 0:
+    profiled("rest: the app's own (onRest)"):
+      for p in restHooks: p()
+      for p in restLastHooks: p()
 
 proc restDueMs(): int =
   ## (how long until the rest's trim, -1 none: the loop wakes for it once -- not a frame the app
@@ -6614,6 +6652,7 @@ var
   tipEscaped: uint32       # (the tip Esc put away: not shown again until another is, 0.94)
   tipWasUp: bool           # (the last frame showed a tip)
 
+var setUpSpan: MonoTime
 proc frameSetup(main: bool) =
   ## (the frame started, its input in: what the input means, the layout
   ## begun; `main`: the program's own window, else one besides it)
@@ -6641,6 +6680,7 @@ proc frameSetup(main: bool) =
   if main:
     statT0 = getMonoTime()
     profFrameBegin()
+    setUpSpan = profBegin("frame: set up")   # (after the frame's start: a span is inside its frame)
   ui.now = getTicks()
   if main:
     ui.dt = if ui.lastFrameAt == 0: 0.0 else: clamp(float(ui.now - ui.lastFrameAt) / 1000, 0.0, 0.25)
@@ -7026,10 +7066,12 @@ proc beginFrame*(): bool =
     ui.pressed = true
     if ui.pressAgain.released: ui.released = true
   ui.popupBefore = ui.popup
+  # (0.99.25: the frame's setting up named -- the page's layout; begun in frameSetup)
   fadeThemeStart()
   frameSetup(true)
   if startMark.len > 0: startMarkFrame()
   if smoke.secs > 0: smokeFrame()
+  profEnd("frame: set up", setUpSpan)
   appSpan = profBegin("app")
   true
 
@@ -7812,6 +7854,15 @@ proc endFrame*() =
     inputLatency = if inputLatency <= 0: inputLatencyLast else: inputLatency * 0.9 + inputLatencyLast * 0.1
     if profOn: profCount("input to screen (ms)", inputLatencyLast)
     inputAt = MonoTime()
+    inputLags[inputLagN mod inputLags.len] = float32(inputLatencyLast)
+    inc inputLagN
+    if inputLagN mod 16 == 0:
+      # (0.99.25: in the report, now and then -- the line made 16 inputs apart)
+      let st = inputToScreenStats()
+      setReportFact("input to the screen", formatFloat(st.median, ffDecimal, 1) & " ms the median, " &
+                    formatFloat(st.p95, ffDecimal, 1) & " for 95 in 100, " & formatFloat(st.most, ffDecimal, 1) &
+                    " the most (the last " & $min(st.n, 128) & " inputs" &
+                    (if st.fromSystem > 0: "; from the system's time of each" else: "") & ")")
   if shown:
     ui.lastPresent = ui.now
     restTrimmed = false                          # (the rest's trim due again: `restDueMs`)
@@ -7827,7 +7878,7 @@ proc endFrame*() =
     trimAtRest()
   elif restTrimmed and not restDeep and restTrimMs > 0 and ui.now - ui.lastPresent >= restDeepMs:
     restDeep = true                              # (0.99.16: long at rest -- what the next frame needs too)
-    trimDrawingAtRest(true)
+    profiled("rest: the kit's caches let go of, deep"): trimDrawingAtRest(true)
   ui.force = false
   noteFrame(true)
 

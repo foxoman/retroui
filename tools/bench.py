@@ -14,6 +14,13 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
                                        vertices and pixels sent a frame, the
                                        memory, the first frame; written to
                                        docs/benchmarks.md's "On the GPU")
+    python3 tools/bench.py --latency [cpu,gl,vulkan] [--runs N]
+                                      (0.99.25, Linux: a finger dragging a list --
+                                       the bench's drag scene --, its moves sent
+                                       by X11's XTest 120 a second; each input's
+                                       time to the screen from the X server's
+                                       time of it: median, 95th percentile,
+                                       longest, a frame's processor time)
     python3 tools/bench.py --compare REF [--check] [--json FILE]
                                       (this tree against git's REF -- HEAD~1,
                                        a branch, a tag -- built and run in turn
@@ -273,8 +280,88 @@ def gpu(apis, runs):
     print("written:", path)
 
 
+def finger(display, ready, x, y, moves, step, hz):
+    """(0.99.25) A finger through X11's XTest -- what the X server sends as a person's own:
+    pressed at `x`, `y` once `ready` is set, `moves` moves of `step` pixels up, `hz` a second,
+    let go."""
+    import ctypes
+    x11 = ctypes.CDLL("libX11.so.6")
+    xt = ctypes.CDLL("libXtst.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    d = ctypes.c_void_p(x11.XOpenDisplay(display.encode()))
+    if not d:
+        return
+    ready.wait(60)
+    xt.XTestFakeMotionEvent(d, -1, x, y, 0)
+    xt.XTestFakeButtonEvent(d, 1, 1, 0)
+    x11.XFlush(d)
+    t = time.monotonic()
+    for i in range(moves):
+        t += 1.0 / hz
+        time.sleep(max(0.0, t - time.monotonic()))
+        xt.XTestFakeMotionEvent(d, -1, x, y - (i + 1) * step % 300, 0)
+        x11.XFlush(d)
+    xt.XTestFakeButtonEvent(d, 1, 0, 0)
+    x11.XFlush(d)
+    x11.XCloseDisplay(d)
+
+
+def latency(apis, runs):
+    """(0.99.25) The drag scene on each of `apis` (cpu, gl, vulkan), `runs` times: what an input
+    costs to reach the screen."""
+    import threading
+    os.makedirs(OUT, exist_ok=True)
+    exe = exe_name("bench-latency")
+    build(ROOT, exe)
+    env = dict(os.environ)
+    xvfb = screen(env)
+    res = {a: [] for a in apis}
+    try:
+        for _ in range(runs):
+            for a in apis:
+                e = dict(env, RETRO_BENCH="drag", RETRO_BENCH_OUT="", RETRO_BENCH_REST="300")
+                if a != "cpu":
+                    e.update(RETRO_GPU="1", RETRO_GPU_API=a)
+                p = subprocess.Popen([exe], env=e, stdout=subprocess.PIPE, text=True)
+                ready = threading.Event()
+                f = threading.Thread(target=finger, args=(e["DISPLAY"], ready, 400, 450, 480, 4, 120))
+                f.start()
+                out = []
+                for line in p.stdout:
+                    out.append(line)
+                    if "drag ready" in line:
+                        ready.set()
+                p.wait(120)
+                ready.set()
+                f.join()
+                got = [json.loads(l) for l in out if l.startswith("{")]
+                if got:
+                    res[a].append(got[-1])
+    finally:
+        if xvfb:
+            xvfb.terminate()
+    print("| Drawn by | Inputs | From the system's time | Median | 95 in 100 | Longest | A frame's processor time |")
+    print("|---|---|---|---|---|---|---|")
+    for a in apis:
+        rs = res[a]
+        if not rs:
+            print("| %s | no result | | | | | |" % a)
+            continue
+        m = lambda k: statistics.median(r[k] for r in rs)
+        print("| %s | %d | %d | %.1f ms | %.1f ms | %.1f ms | %.2f ms |" % (
+            rs[-1].get("renderer", a), m("inputs"), m("fromSystem"), m("inputMedianMs"), m("inputP95Ms"),
+            m("inputMostMs"), m("cpuMsPerFrame")))
+    return res
+
+
 def main():
     runs = 5
+    if "--latency" in sys.argv:
+        i = sys.argv.index("--latency")
+        apis = sys.argv[i + 1].split(",") if i + 1 < len(sys.argv) and not sys.argv[i + 1].startswith("-") \
+            else ["cpu", "gl", "vulkan"]
+        latency(apis, int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 3)
+        return
     profile = "--profile" in sys.argv
     if "--runs" in sys.argv:
         runs = int(sys.argv[sys.argv.index("--runs") + 1])

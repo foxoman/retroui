@@ -58,6 +58,7 @@ typedef struct {
   int32_t kind, x, y, button, clicks, key, meta;
   char text[8];
   float pressure, tilt, azimuth, twist;   /* a pen's (pressure < 0: not a pen) */
+  int64_t time;                           /* (0.99.25) when it happened: CLOCK_MONOTONIC ms, 0 not known */
 } UrEvent;
 
 enum {
@@ -210,12 +211,15 @@ static int64_t nowMs(void) {
 
 /* ---- the event queue (app thread only) --------------------------------- */
 
+static int64_t g_evTime;     /* (0.99.25: the input event being read: its time, ms; 0 none) */
+
 static UrEvent *push(int kind) {
   if (g.qLen == QN) { g.qHead = (g.qHead + 1) % QN; g.qLen--; }
   UrEvent *e = &g.q[(g.qHead + g.qLen) % QN];
   g.qLen++;
   memset(e, 0, sizeof *e);
   e->kind = kind;
+  if (kind >= UR_MOVE && kind <= UR_TEXT) e->time = g_evTime;
   return e;
 }
 
@@ -265,6 +269,7 @@ static void pushMove(int x, int y) {
   if (l && l->kind == UR_MOVE) {
     l->x = x; l->y = y; l->meta = pointerMeta();
     withPen(l);
+    if (!l->time) l->time = g_evTime;   /* (the first one's time kept: the move waited since) */
     return;
   }
   UrEvent *e = push(UR_MOVE);
@@ -2147,7 +2152,12 @@ static void processInput(void) {
   AInputEvent *ev = NULL;
   while (g.queue && AInputQueue_getEvent(g.queue, &ev) >= 0) {
     if (AInputQueue_preDispatchEvent(g.queue, ev)) continue;  /* the IME has it */
+    /* (0.99.25: its time -- the system's CLOCK_MONOTONIC, ns -- on what it makes) */
+    int type = AInputEvent_getType(ev);
+    g_evTime = (type == AINPUT_EVENT_TYPE_MOTION ? AMotionEvent_getEventTime(ev)
+                : type == AINPUT_EVENT_TYPE_KEY ? AKeyEvent_getEventTime(ev) : 0) / 1000000;
     int handled = translate(ev);
+    g_evTime = 0;
     AInputQueue_finishEvent(g.queue, ev, handled);
   }
 }
@@ -2188,8 +2198,32 @@ static void vsTry(void) {
   *(void **)&vs.thermalAcquire = dlsym(lib, "AThermal_acquireManager");
   *(void **)&vs.thermalStatus = dlsym(lib, "AThermal_getCurrentThermalStatus");
 }
-static void onVsync64(int64_t t, void *d) { (void)t; (void)d; vs.pending = 0; vs.fired = 1; }
-static void onVsync(long t, void *d) { (void)t; (void)d; vs.pending = 0; vs.fired = 1; }
+/* (0.99.25) The screen's own beat, from the vsyncs' times Choreographer gives: the shortest of
+   the last 32 gaps between two (a frame that took two beats leaves a gap of two) -- the rate the
+   window's frames are shown at, an app's override of Android 12 too; Java's getRefreshRate()
+   said 60 and 72 on a 120 Hz Huawei where the frames came at 120. */
+static int64_t vsLast, vsLastAt, vsGaps[32];
+static int vsGapN;
+static void noteVsync(int64_t t) {
+  if (vsLast > 0 && t > vsLast) {
+    int64_t d = t - vsLast;
+    if (d > 3000000 && d < 50000000) vsGaps[vsGapN++ % 32] = d;
+  }
+  vsLast = t;
+  vsLastAt = nowMs();
+}
+static void onVsync64(int64_t t, void *d) { (void)d; noteVsync(t); vs.pending = 0; vs.fired = 1; }
+static void onVsync(long t, void *d) { (void)d; noteVsync((int64_t)t); vs.pending = 0; vs.fired = 1; }
+
+/* (0.99.25) The screen's rate as its vsyncs come lately, in Hz; 0 before 8 gaps were seen or 10 s
+   after the last (nothing moved since: not known now). */
+int uirelays_vsync_hz(void) {
+  int n = vsGapN < 32 ? vsGapN : 32;
+  if (n < 8 || nowMs() - vsLastAt > 10000) return 0;
+  int64_t m = vsGaps[0];
+  for (int i = 1; i < n; i++) if (vsGaps[i] < m) m = vsGaps[i];
+  return (int)(1e9 / (double)m + 0.5);
+}
 
 /* A frame wanted at the next vsync: 1 when it will come so. */
 static int askVsync(void) {

@@ -612,6 +612,18 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `vdKey(..., bgra)`). `vdBufferAge` is the frames since that image was shown. Run the GPU tests
   with `RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_UPRIGHT=1` too (the frame upright off the screen)
   under the validation layer, and test_vkwindow with `RETRO_VULKAN_DIRECT` 1 and 0.
+  (0.99.25) A window's image may be `turn`ed too -- Android's pre-rotation: `preTransform` the
+  surface's `currentTransform` (90, 180, 270), the image as the screen lies (a quarter turn: its
+  sides swapped), drawn straight only. `texSize` is its size as the renderer draws it, `imageRect`
+  the renderer's rectangle in the image's numbers (`vdPlace` clamps and turns scissors and clears;
+  the damage rectangles too); the shaders' `TURN` is a pipeline constant (`constant_id = 0`,
+  Vulkan's SPIR-V only; `vdPipe(..., turn)` makes a turned target's pipelines of their own): the
+  vertex shaders turn `gl_Position`, the passes' `fragXY()` turn back with `uTurnW` (push offset
+  120) and `uFlipH` (124). A turn read from a push constant cost lavapipe 5 MB in every scene,
+  turned or not: a constant leaves an upright pipeline as it was. A turned image's part is copied
+  out by `vdCopyTurned` (copied as it lies, drawn turned back: a copy cannot turn) and read by
+  `vdReadTurned`. Off the screen `RETRO_VULKAN_TURN=1|2|3` turns the frame's own image: run the
+  GPU tests so too (CI does, under the validation layer).
 - Vulkan's video on Android (0.99.12): `useVulkanVideo` (gpubackend's `gpuVulkanVideo`) asks
   vulkan.nim for the AHardwareBuffer extension and the YCbCr feature; `GpuBackend.video` (vkdirect's
   `vdVideo`, the C in vkvideo_android.c: the import, the conversion, its pipeline) draws a buffer
@@ -1757,6 +1769,32 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.25 taught** (keep to it):
+  - Read the build before promising a flag: release APKs had thin LTO since 0.97 (`retroapk`'s
+    `-d:lto_incremental`); what was missing was the sections left out at the link.
+  - Time the part before making its cache: the first frame's glyphs were 11 in 0.08 ms, so no
+    glyph atlas on the disk; the UI's face unpacked ahead on the worker measured no quicker on two
+    cores (the worker and the window's start share them) and was left.
+  - Latency is measured from the system's own time of the input (`Event.time`: X11's server time,
+    Wayland's, Android's `AMotionEvent_getEventTime`, all CLOCK_MONOTONIC) -- not from when the kit
+    took it; `tools/bench.py --latency` drives X11 through XTest. On Xvfb the GPU's share is
+    llvmpipe's and lavapipe's present; a cut that needs vsync is measured on a device first.
+  - A drawing change that turns where pixels land (pre-rotation) is proved by breaking its turn
+    back on purpose: the golden tests must fail then (94,452 pixels did) -- a test that passes
+    either way proves nothing.
+  - A swizzled image view cannot be a framebuffer's attachment (the validation layer says so):
+    `makeImage` gives a swizzled RGBA view no framebuffer.
+  - The screen's rate on Android is the vsyncs' own (Choreographer's times, `uirelays_vsync_hz`),
+    not Java's `Display.getRefreshRate()` (an app's override on Android 12) nor the frames' pace (a
+    guess: 72 Hz in one run, 100 in the next, 144 on a 120 Hz screen).
+  - A GPU cache is named by the device and its driver, not the kit's version: the driver checks
+    its own header, a changed shader misses and is made; a version in the name made every update a
+    cold start. Read the old-named one once; cap it (2 MB, 4 MB) so old entries cannot pile up.
+  - A per-tile test against a list of rectangles is marked once, not looped (`scrollBlock`): 4,000
+    tiles at 2560 x 1600 times what is drawn over a view was 4 to 5 ms of a tablet's scroll frame.
+  - Name every part of a frame that can take time: the report's "in none of its parts" and a
+    frame's own work beside "app" alone are where to add a span (Vulkan's start, the rest's trims).
+
 - **What 0.99.24 taught** (keep to it):
   - Measure before believing the docs' tables: the GPUI Fast scenes' allocations (494 a frame)
     and Lottie's pixels sent (480,000) were 0.99.4's and 0.99.5's; both were 0 already. Run the

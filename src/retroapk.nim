@@ -153,6 +153,8 @@ Options:
                      comes to the app as Android 16 says it, the gesture's
                      and the button's alike)
   --no-lto           not optimized as one program (release builds are, thin: 0.97) -- quicker
+                     (release builds also leave out what nothing reaches -- each function
+                     and its data in a section of its own: 0.99.25)
   --debuggable       allow debugging (run-as, logcat of the app; RETRO_ settings
                      in its start's extras -- RETRO_DRIVE, RETRO_SCRIPT...: without
                      it only those that change the look are taken); its library
@@ -2465,6 +2467,11 @@ proc main() =
     nimFlags.add ["--opt:size", "--passC:-ffunction-sections", "--passC:-fdata-sections",
                   "--passL:-Wl,--gc-sections", "--passL:-Wl,--icf=all"]
     crashNames = false
+  elif not debuggable:
+    # (0.99.25: a release build's functions and data each in a section of their own, those nothing
+    # reaches left out at the link -- built so on Linux, beside thin LTO, the bench's program came
+    # out 8% smaller and held 0.3 MB less at rest; the speed as it was, not --small's -Os)
+    nimFlags.add ["--passC:-ffunction-sections", "--passC:-fdata-sections", "--passL:-Wl,--gc-sections"]
   if outPath.len == 0:
     outPath = src.changeFileExt("") & (if variant.len > 0: "-" & variant else: "") & (if aab: ".aab" else: ".apk")
   if aab and install:

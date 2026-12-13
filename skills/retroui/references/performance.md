@@ -1,9 +1,21 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.24 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.25 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.25
+
+Nothing to change in an app. On Android with Vulkan, a phone held on its side draws its frames
+turned on the window's images (pre-rotation): the system turns nothing. Lag is measured from the
+system's own time of each touch, key or move: the frame report's "input to the screen" line
+(median, 95 in 100, the most), `inputToScreenStats()`, `inputToScreenMs()`. Send that line with a
+complaint of lag; `tools/bench.py --latency` measures a drag on Linux. Release APKs leave out the
+code nothing reaches (smaller library, less memory at rest). On Android the report's screen rate
+is the vsyncs' own now (it was a guess from the frames' pace); `homeWidget` no longer costs a
+frame; GPU caches survive kit updates (no cold start after each); a scrolled list's move costs a
+tenth of what it did on a big tablet.
 
 ## New in 0.99.24
 

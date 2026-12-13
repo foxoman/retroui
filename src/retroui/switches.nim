@@ -60,6 +60,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_GPU_STRIPS", "setGpuStrips", "the GPU starts"),
   ("RETRO_GL_PROGRAMS", "setGlPrograms", "the GPU starts"),
   ("RETRO_VULKAN_INCREMENTAL", "setVulkanIncremental", "Vulkan starts"),
+  ("RETRO_VULKAN_PREROTATE", "setVulkanPreRotation", "the window's images are made"),
   ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
@@ -153,6 +154,10 @@ proc setGlPrograms*(on: bool) = onOff("RETRO_GL_PROGRAMS", on, "0", "")
 proc setVulkanIncremental*(on: bool) = onOff("RETRO_VULKAN_INCREMENTAL", on, "0", "")
   ## (0.99.24) What changed told to the system with each frame Vulkan shows
   ## (VK_KHR_incremental_present, where the device has it: on, the default) -- it composes only that.
+proc setVulkanPreRotation*(on: bool) = onOff("RETRO_VULKAN_PREROTATE", on, "0", "")
+  ## (0.99.25) Vulkan's frames drawn turned on the window's images where the screen is held other
+  ## than its own way -- Android's pre-rotation (on: the default) --, so the system turns no frame;
+  ## off, the images upright and the system turns each (`vulkanTurn` says which).
 proc setEtc2Textures*(on: bool) = onOff("RETRO_ETC2", on, "0", "")
   ## (0.99.22) ETC2 pictures (`retroui/etc2`) kept on the GPU as their blocks where it reads them
   ## (on: the default); off, sent as their pixels decoded.
