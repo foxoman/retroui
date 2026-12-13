@@ -141,3 +141,16 @@ proc selectPredPx*(t, l, tl: uint32): uint32 {.importc: "ruk_select_pred", heade
 proc clampFullPx*(a, b, c: uint32): uint32 {.importc: "ruk_clamp_full", header: kitKernels, cdecl.}
 proc clampHalfPx*(a, b, c: uint32): uint32 {.importc: "ruk_clamp_half", header: kitKernels, cdecl.}
   ## WebP lossless's predictions that weigh each byte, a pixel's four bytes at once (0.98)
+
+proc turnedRow*(d: ptr uint32; n: int; bp: ptr uint32; bw: int; sx, sy, sw, sh: int32;
+                uq, vq, duq, dvq: int32; opaque: int32; al: uint32)
+  {.importc: "ruk_turned_row", header: kitKernels, cdecl.}
+  ## (0.99.24) A turned picture's row where no edge of it is: `n` pixels of `d`, each from the
+  ## picture's four round (uq, vq) (16.16) stepped by (duq, dvq), smooth, by its alpha and `al` --
+  ## four at a time (the values of `rasterTurned`'s own loop).
+
+proc uprightRow*(d: ptr uint32; n: int; r0, r1: ptr uint32; cols: pointer; ty: uint32; opaque: int32;
+                 al: uint32) {.importc: "ruk_upright_row", header: kitKernels, cdecl.}
+  ## (0.99.24) A picture's row at another size, upright and smooth, where no edge of it is: `n`
+  ## pixels of `d` between rows `r0` and `r1` (by `ty`), its columns in `cols` (gfx's
+  ## `TurnedCol`s) -- four at a time (the values of `rasterTurned`'s own loop).

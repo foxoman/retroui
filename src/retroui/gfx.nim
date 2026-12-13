@@ -913,6 +913,8 @@ proc setUiFont*(f: UiFont) =
   if not appStarted: defaultUiFont = f   # (chosen before the app started: its own default)
   if f == uiFontSel: return
   uiFontSel = f
+  # (0.99.24: FreeSans's bold unpacked ahead for the UI, let go of when the UI's text is another's)
+  forgetSoonBut([styled(uiBase(), true, false)])
   setTextSize(float(textEm))
 
 proc systemFontRead*(): bool = systemFontIn
@@ -3572,6 +3574,22 @@ proc roundRow(g: RoundGeom; y, xa, xb: int; buf: ptr UncheckedArray[uint8]): tup
     for x in xa ..< xb: buf[x - xa] = g.roundAt(x, y)
     return (xb, xb, 0'u8)
   let mid = g.roundAt(ml, y)
+  if g.soft:
+    # (0.99.24: a soft one's -- a shadow's -- row in its corners: level with a corner's middle,
+    # the row's middle's coverage; out past where it fades, none; only between them measured.
+    # The very values of measuring each: `softCover`'s own numbers, a pixel's margin out)
+    let hx = (g.x1 - g.x0) / 2
+    let hy = (g.y1 - g.y0) / 2
+    let dy = abs(cy - (g.y0 + hy)) - (hy - g.rad)
+    if dy > 0:
+      let q = (g.rad + g.blur / 2) * (g.rad + g.blur / 2) - dy * dy
+      let reach = if q > 0: sqrt(q) + 1 else: 1'f32
+      template one(x: int) =
+        let dx = abs(float32(x) + 0.5 - (g.x0 + hx)) - (hx - g.rad)
+        buf[x - xa] = if dx <= 0: mid elif dx > reach: 0'u8 else: softCover(g, x, y)
+      for x in xa ..< ml: one(x)
+      for x in mr ..< xb: one(x)
+      return (ml, mr, mid)
   if g.rad > 0 and not g.frame and not g.soft and side > 0:
     # (a corner's row of a filled one: only the pixels near its circle are partly covered --
     # those well inside it all, those well outside none --, so only they are measured; the
@@ -3707,19 +3725,23 @@ proc arcOf*(c: Cmd): tuple[cx, cy, r, hw, cm, sm, hs: float32; round: bool] =
   result = (cx, cy, r, sqrt(ex * ex + ey * ey) - r, mx / r, my / r,
             arccos(clamp((sx * mx + sy * my) / (sl * r), -1'f32, 1'f32)), (c.flags and PathHollow) != 0)
 
-proc arcCover(g: tuple[cx, cy, r, hw, cm, sm, hs: float32; round: bool]; vx, vy: float32): float32 =
+proc arcCover(g: tuple[cx, cy, r, hw, cm, sm, hs: float32; round: bool]; ch, sh: float32;
+              vx, vy: float32): float32 =
   ## (an arc's cover of the pixel whose middle is `vx`, `vy` from its middle, turned so its middle
-  ## point is on the right: the shaders' -- the band along it, its ends round or cut)
+  ## point is on the right: the shaders' -- the band along it, its ends round or cut; `ch`, `sh`
+  ## its half turn's cosine and sine, worked out once an arc: 0.99.24)
   let len = sqrt(vx * vx + vy * vy)
   let radial = bandCover(len - g.r, g.hw)
-  if g.hs >= 3.1415: return radial
+  # (0.99.24: off the band none of it -- a round end is in it too, as near its circle: what was
+  # worked out for every pixel of its box)
+  if g.hs >= 3.1415 or radial <= 0: return radial
   let sg = if vy < 0: -1'f32 else: 1'f32
   if g.round:
-    if vx >= len * cos(g.hs): return radial    # (within its turn: |angle| <= its half turn)
-    let ex = g.r * cos(g.hs) - vx
-    let ey = sg * g.r * sin(g.hs) - vy
+    if vx >= len * ch: return radial    # (within its turn: |angle| <= its half turn)
+    let ex = g.r * ch - vx
+    let ey = sg * g.r * sh - vy
     return clamp(g.hw - sqrt(ex * ex + ey * ey) + 0.5'f32, 0, 1)
-  radial * clamp(0.5'f32 + vx * sin(g.hs) - vy * sg * cos(g.hs), 0, 1)
+  radial * clamp(0.5'f32 + vx * sh - vy * sg * ch, 0, 1)
 
 proc exactMaskInto(c: Cmd; clip: Rect; m: var Mask) =
   ## (`pathMaskInto` for a line or an arc: each pixel's cover by its distance -- the GPU's shader
@@ -3738,11 +3760,13 @@ proc exactMaskInto(c: Cmd; clip: Rect; m: var Mask) =
         m.a[j * w + i] = uint8(lineCover(g, float32(clip.x - 1 + i) + 0.5'f32 - g.cx, dy) * 255 + 0.5)
   else:
     let g = arcOf(c)
+    let ch = cos(g.hs)
+    let sh = sin(g.hs)
     for j in 0 ..< clip.h:
       let dy = float32(clip.y + j) + 0.5'f32 - g.cy
       for i in 0 ..< w:
         let dx = float32(clip.x - 1 + i) + 0.5'f32 - g.cx
-        m.a[j * w + i] = uint8(arcCover(g, dx * g.cm + dy * g.sm, dy * g.cm - dx * g.sm) * 255 + 0.5)
+        m.a[j * w + i] = uint8(arcCover(g, ch, sh, dx * g.cm + dy * g.sm, dy * g.cm - dx * g.sm) * 255 + 0.5)
 
 proc pathMaskInto(c: Cmd; clip: Rect; r: var Raster; m: var Mask) =
   ## Path command `c`'s coverage in device rectangle `clip` (its left edge
@@ -4239,6 +4263,7 @@ type TurnedCol = object
   i0, i1: int32         # (the picture's two columns it falls between)
   tx: uint32            # (how far to the second, of 256)
 var turnedCols {.threadvar.}: seq[TurnedCol]
+static: doAssert sizeof(TurnedCol) == 16     # (simdkit.h's ruk_tcol: `uprightRow` reads them)
 
 proc rasterTurned(c: Cmd) =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
@@ -4317,6 +4342,7 @@ proc rasterTurned(c: Cmd) =
   let upright = t.si == 0 and t.co == 1 and not nearest
   var colsX0 = 0
   var colsX1 = -1
+  var colIn0, colIn1 = 0
   let bp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
   for y in d.y ..< d.y + d.h:
     let fy = float32(y) + 0.5 - t.cy
@@ -4356,6 +4382,11 @@ proc rasterTurned(c: Cmd) =
           cx += t.co
         colsX0 = x0
         colsX1 = x1
+        # (0.99.24: the columns no edge of it is in, from the first to the last)
+        colIn0 = 0
+        while colIn0 < turnedCols.len and not (turnedCols[colIn0].ex >= 0.5): inc colIn0
+        colIn1 = turnedCols.len - 1
+        while colIn1 >= colIn0 and not (turnedCols[colIn1].ex >= 0.5): dec colIn1
       let ey = t.h / 2 - abs(ly)
       if not (ey > -0.5): continue
       var v = (ly + t.h / 2) / ky - 0.5
@@ -4366,30 +4397,46 @@ proc rasterTurned(c: Cmd) =
       let ty = uint32(clampI(int((v - fv) * 256), 0, 256))
       let r0 = j0 * b.w
       let r1 = j1 * b.w
-      for x in x0 .. x1:
-        let cc = turnedCols[x - x0]
-        if not (cc.ex > -0.5): continue
-        let tx = cc.tx
-        let q00 = bp[r0 + cc.i0]
-        let q10 = bp[r0 + cc.i1]
-        let q01 = bp[r1 + cc.i0]
-        let q11 = bp[r1 + cc.i1]
-        var a: uint32
-        if b.opaque: a = 255
-        else:
-          if ((q00 or q10 or q01 or q11) shr 24) == 0: continue
-          let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
-          let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
-          a = (a0 * (256 - ty) + a1 * ty) shr 16
-        var col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
-        if not plain: col = tinted(col, tint)
-        if cc.ex < 0.5 or ey < 0.5:
-          let edge = min(clamp(cc.ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
-          a = uint32(float32(a * al div 255) * edge)
-        elif al < 255: a = a * al div 255
-        if a > 0:
-          let i = row + x
-          p[i] = if a >= 255: col or 0xFF000000'u32 else: blend(p[i], col, a)
+      template one(x: int) =
+        block pixel:
+          let cc = turnedCols[x - x0]
+          if not (cc.ex > -0.5): break pixel
+          let tx = cc.tx
+          let q00 = bp[r0 + cc.i0]
+          let q10 = bp[r0 + cc.i1]
+          let q01 = bp[r1 + cc.i0]
+          let q11 = bp[r1 + cc.i1]
+          var a: uint32
+          if b.opaque: a = 255
+          else:
+            if ((q00 or q10 or q01 or q11) shr 24) == 0: break pixel
+            let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
+            let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
+            a = (a0 * (256 - ty) + a1 * ty) shr 16
+          var col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+          if not plain: col = tinted(col, tint)
+          if cc.ex < 0.5 or ey < 0.5:
+            let edge = min(clamp(cc.ex + 0.5, 0, 1), clamp(ey + 0.5, 0, 1))
+            a = uint32(float32(a * al div 255) * edge)
+          elif al < 255: a = a * al div 255
+          if a > 0:
+            let i = row + x
+            p[i] = if a >= 255: col or 0xFF000000'u32 else: blend(p[i], col, a)
+      # (0.99.24: the columns where no edge is, in a row where none is, four at a time --
+      # `uprightRow`, the very values of `one`)
+      var xa = x1 + 1
+      var xb = x1
+      when kitSimd:
+        if plain and ey >= 0.5 and colIn1 - colIn0 >= 7:
+          xa = x0 + colIn0
+          xb = x0 + colIn1
+      if xa <= xb:
+        for x in x0 ..< xa: one(x)
+        uprightRow(addr p[row + xa], xb - xa + 1, addr bp[r0], addr bp[r1], addr turnedCols[colIn0], ty,
+                   int32(ord(b.opaque)), al)
+        for x in xb + 1 .. x1: one(x)
+      else:
+        for x in x0 .. x1: one(x)
       continue
     # (0.99.21: its place in the picture stepped along the row in fixed point, 16 bits of a
     # pixel's fraction -- not worked out with two divisions, two floors and four conversions at
@@ -4408,7 +4455,33 @@ proc rasterTurned(c: Cmd) =
     var vq = int(floor(float(v0) * 65536))
     let duq = int(round(float(du) * 65536))
     let dvq = int(round(float(dv) * 65536))
-    for x in x0 .. x1:
+    # (0.99.24: where no edge of it is -- its pixels this far in --, smooth and untinted, the row
+    # four at a time: `turnedRow`, the very values of this loop; its numbers kept as this loop
+    # steps them, after)
+    let fast = kitSimd and not nearest and plain and abs(uq) < (1 shl 30) and abs(vq) < (1 shl 30) and
+               abs(duq) < (1 shl 20) and abs(dvq) < (1 shl 20)
+    let inX = t.w / 2 - 0.51
+    let inY = t.h / 2 - 0.51
+    var x = x0
+    while x <= x1:
+      when kitSimd:
+        if fast and abs(lx) <= inX and abs(ly) <= inY:
+          var k = float32(x1 - x)
+          if t.co > 1e-6: k = min(k, (inX - lx) / t.co)
+          elif t.co < -1e-6: k = min(k, (-inX - lx) / t.co)
+          if t.si > 1e-6: k = min(k, (ly + inY) / t.si)
+          elif t.si < -1e-6: k = min(k, (ly - inY) / t.si)
+          let m = int(k) + 1
+          if m >= 8 and abs(uq + m * duq) < (1 shl 30) and abs(vq + m * dvq) < (1 shl 30):
+            turnedRow(addr p[row + x], m, bp[0].addr, b.w, int32(t.sx), int32(t.sy), int32(t.sw),
+                      int32(t.sh), int32(uq), int32(vq), int32(duq), int32(dvq), int32(ord(b.opaque)), al)
+            for _ in 0 ..< m:
+              lx += t.co
+              ly -= t.si
+            uq += m * duq
+            vq += m * dvq
+            x += m
+            continue
       let ex = t.w / 2 - abs(lx)           # (how far in from its edges, device pixels)
       let ey = t.h / 2 - abs(ly)
       if ex > -0.5 and ey > -0.5:
@@ -4437,6 +4510,7 @@ proc rasterTurned(c: Cmd) =
               ly -= t.si
               uq += duq
               vq += dvq
+              inc x
               continue                       # (all four clear: nothing here)
             let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
             let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
@@ -4454,6 +4528,7 @@ proc rasterTurned(c: Cmd) =
       ly -= t.si
       uq += duq
       vq += dvq
+      inc x
 
 proc cmdBox(c: Cmd): Rect =
   ## The logical rectangle command `c` can touch.

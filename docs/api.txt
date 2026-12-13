@@ -2627,6 +2627,7 @@ module retroui/gfx
   var gpuReadBacks
   var gpuRendererRelays
   var gpuStartTries
+  var gpuStrips
   var gpuTally
   var gpuTextureBudget
   var gpuUploadBudget
@@ -2711,12 +2712,15 @@ module retroui/glapi
   const GL_MAX_TEXTURE_SIZE
   const GL_NEAREST
   const GL_NO_ERROR
+  const GL_NUM_PROGRAM_BINARY_FORMATS
   const GL_ONE
   const GL_ONE_MINUS_SRC_ALPHA
   const GL_ONE_MINUS_SRC_COLOR
   const GL_OUT_OF_MEMORY
   const GL_PACK_ALIGNMENT
   const GL_PIXEL_PACK_BUFFER
+  const GL_PROGRAM_BINARY_LENGTH
+  const GL_PROGRAM_BINARY_RETRIEVABLE_HINT
   const GL_RENDERBUFFER
   const GL_RENDERER
   const GL_REPEAT
@@ -2755,7 +2759,7 @@ module retroui/glapi
   type GLint
   type GLsizei
   type GLuint
-  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D vertexAttribDivisor drawElementsInstanced
+  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D vertexAttribDivisor drawElementsInstanced getProgramBinary programBinary programParameteri
 
 module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
@@ -7616,8 +7620,10 @@ module retroui/simdkit
   proc pngFilterSums(cp: ptr uint8; up: ptr uint8; n: int; ch: cint; sums: ptr int64)
   proc selectPredPx(t: uint32; l: uint32; tl: uint32): uint32
   proc triRow(px: ptr uint32; z: ptr float32; n: int; t: ptr float32; flat: uint32; smooth: cint; rgb: uint32)
+  proc turnedRow(d: ptr uint32; n: int; bp: ptr uint32; bw: int; sx: int32; sy: int32; sw: int32; sh: int32; uq: int32; vq: int32; duq: int32; dvq: int32; opaque: int32; al: uint32)
   proc uncrossRow(px: ptr uint32; n: int; m: uint32)
   proc unpremulRow(d: ptr uint32; s: ptr uint32; n: int)
+  proc uprightRow(d: ptr uint32; n: int; r0: ptr uint32; r1: ptr uint32; cols: pointer; ty: uint32; opaque: int32; al: uint32)
   proc vp8Filter(p: ptr uint8; i: int; s: int; along: int; n: int; thresh: int; ithresh: int; hevT: int; mode: int)
   proc widenRow(dst: ptr uint32; src: ptr uint32; n: int; k: cint)
   proc yccRow(o: ptr uint32; y: ptr uint8; cb: ptr uint8; cr: ptr uint8; n: int)
@@ -7722,12 +7728,14 @@ module retroui/switches
   proc setFontAtStart(face: string)
   proc setFrameStats(on = true)
   proc setGameInput(on = true)
+  proc setGlPrograms(on: bool)
   proc setGles2Shaders(on = true)
   proc setGpuAsync(on: bool)
   proc setGpuComposite(on: bool)
   proc setGpuDebug(on = true)
   proc setGpuFrames(api: string)
   proc setGpuKeep(on: bool)
+  proc setGpuStrips(on: bool)
   proc setInstancing(on: bool)
   proc setLookAtStart(look: string)
   proc setPseudoText(on = true)
@@ -7742,6 +7750,7 @@ module retroui/switches
   proc setVulkanAllDrivers(on = true)
   proc setVulkanCompute(on: bool)
   proc setVulkanDirect(on: bool)
+  proc setVulkanIncremental(on: bool)
   proc setVulkanMailbox(on = true)
   proc setVulkanStaged(on = true)
   proc setWaylandDebug(level: int)
@@ -8352,6 +8361,7 @@ module retroui/typeforms
 
 module retroui/typeset
   const FauxBoldEm
+  const builtinLines
   iterator asciiGlyphs(s: openArray[char]; base: FaceId): PGlyph
   proc advanceFactor(id: FaceId): float32
   proc arabicSource(bold: bool; italic = false): FaceId
@@ -8367,6 +8377,7 @@ module retroui/typeset
   proc fontMemory(): int64
   proc fontName(id: FaceId): string
   proc fontsHeld(): seq[tuple[face: FaceId, bytes: int]]
+  proc forgetSoonBut(keep: openArray[FaceId])
   proc hasGlyphs(s: string; base = fSans): bool
   proc hasUserFont(): bool
   proc isBold(id: FaceId): bool
@@ -8851,6 +8862,7 @@ module retroui/undo
   type UndoStack fields: limit mergeMs revision
 
 module retroui/unpacking
+  proc forgetUnpacked(ticket: int)
   proc unpackBytes(p: string): string
   proc unpackSoon(packed: string): int
   proc unpacked(ticket: int): string

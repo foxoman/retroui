@@ -1,5 +1,83 @@
 # Changes
 
+## 0.99.24
+
+Less memory, less sent to the GPU, quicker on the processor -- each change measured against
+0.99.23 on one machine, in turn (`tools/bench.py --compare v0.99.23`; Vulkan and OpenGL the same
+way), and its pixels compared with 0.99.23's (`tests/test_v09924.nim`, `test_canvasgpu`).
+
+**Memory**
+
+- FreeSans was unpacked at every start (517 KB) to read its line's height, though an app draws in
+  the system's font: the built-in faces' numbers are a table now (`builtinLines`, held to the
+  fonts by the test). The faces unpacked ahead for the UI are let go of when the UI's font is
+  another (`forgetSoonBut`, `unpacking.forgetUnpacked`). A window at rest holds 12.6 to 12.8 MB
+  where it held 13.1 to 13.4; its heap 0.86 MB where it was 1.4.
+- On the GPU, the kept frame -- a screen's worth, 16 MB on a 2560 x 1600 tablet -- is let go of
+  after 600 frames it was not drawn into, where the screen's buffer holds the last frame (a
+  scrolled view's kept frame, the view gone still); made again for the next scroll. Drawing what
+  changed straight into an older buffer (Vulkan's three images), with no kept frame at all, was
+  tried and left: `test_gpuparts` found pixels apart at age 2.
+- Measured and already so: glyph masks one byte a pixel; two frames in flight; small pictures in
+  one atlas (120 icons: 4 textures, 8 Vulkan blocks in all -- no allocator of its own needed).
+  ASTC not made: ETC2 already keeps an eighth, and every GPU with ASTC reads ETC2; ASTC's 6 x 6 is
+  11% smaller.
+
+**The GPU**
+
+- A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a
+  chart's area -- is drawn by rows of four: where it covers all of a run, a plain rectangle; none,
+  nothing; only its edges' coverage is sent, packed into one picture of the atlas. A shape drawn
+  again has its whole mask, kept, as before. The bench's new `paths` scene: 46,737 pixels sent a
+  frame where whole masks sent 299,591. The same pixels on Vulkan and OpenGL (`test_v09924`); `RETRO_GPU_STRIPS=0`
+  (`setGpuStrips(false)`) sends whole masks. Its mask and raster are kept for the next shape: 18
+  allocations a frame there, 0 now.
+- Android shows only what changed: the window's buffer's age (EGL_EXT_buffer_age) and the frame
+  shown with what changed (EGL_KHR_swap_buffers_with_damage) -- what changed drawn straight onto a
+  buffer that holds the last frame, else only the parts the buffer lacks copied from the kept
+  frame (it was all of it, every frame: the age was not known), the system composing only that. OpenGL ES 3 is asked for first (records,
+  ETC2), 2 where there is none. Not run on a device here: the device check and Firebase say it.
+- Vulkan tells the system what changed with each frame where the device has
+  VK_KHR_incremental_present (`RETRO_VULKAN_INCREMENTAL=0` not); lavapipe has it, and Khronos'
+  validation layer finds nothing.
+- OpenGL's programs are kept on the disk as the driver's binaries (the app's cache folder, beside
+  Vulkan's pipelines), written as the GPU stops and when its caches are trimmed (at rest, in the
+  background, short of memory: Android may end an app without a stop), and given back at the next
+  start -- the driver checks them; one refused is linked again (`RETRO_GL_PROGRAMS=0` not).
+  llvmpipe with Mesa's own cache off: the first frame 549 ms where it was 596 (its draw-time
+  compiles remain), and every scene 5 to 10 MB less on llvmpipe (its GLSL compiler not run); a
+  driver with no cache of its own saves all its linking.
+- Measured and already so: Lottie's shapes send nothing (Canvas 2D drawn by the GPU since 0.99.1:
+  `docs/benchmarks.md`'s 480,000 pixels a frame were 0.99.5's).
+
+**The processor**
+
+- A turned or resized picture's row is drawn four pixels at a time where no edge of it is
+  (`simdkit.turnedRow`, `uprightRow`: SSE2, NEON; the very values of the loop -- the test holds
+  them side by side): the turned sprites' scene 24.5 ms a frame where it was 29.2.
+- An arc's coverage worked out only near its band (its turn's cosine and sine once an arc, not
+  each pixel); a soft shape's -- a shadow's -- corner rows measured only where they fade: the shapes scene 4.8 ms a frame where it was 5.8.
+  The same pixels as 0.99.23's, frame by frame.
+- Measured and already so: no scene allocates every frame -- GPUI Fast's scenes' 494, 266, 81 and
+  360 in `docs/benchmarks.md` were 0.99.4's; the feed's few are its caches filling as posts come.
+- Not made: records of fewer than 64 bytes. Lossless they reach 60 (a line's and an arc's numbers
+  ride in the picture's corners), 16-bit corners would move pixels.
+
+**Measured before release** (`docs/benchmarks.md`, "0.99.24 against 0.99.23")
+
+- Every scene against 0.99.23, the processor, Vulkan and OpenGL, in turn. The comparison caught one
+  of these changes making Lottie worse on the GPU (50,566 bytes a frame where it sent 4,928: its
+  frames, each back every 60, forgotten by the strips after two frames and so never kept whole):
+  shapes are remembered for 600 frames now, Lottie's numbers 0.99.23's again. The first frame came
+  out 10 ms later in that sitting and the same in runs of each in turn after it.
+
+**Checks**
+
+- `tests/test_v09924.nim`: the table against the fonts, FreeSans not unpacked at the start, a face
+  let go of, the four-at-a-time rows against their loop, the switches, strips against whole masks
+  on Vulkan. `test_canvasgpu`: OpenGL's programs written as it stops and read at the next start,
+  the same pixels.
+
 ## 0.99.23
 
 The hardening release, with what the apps' reports asked: Dial 2.17's log on 0.99.22, Now Playing

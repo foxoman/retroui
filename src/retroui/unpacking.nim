@@ -25,7 +25,7 @@ when Threads:
 type
   Job = object
     packed, output: string
-    state: int                 # 0 waiting, 1 being unpacked, 2 done, 3 handed out
+    state: int                 # 0 waiting, 1 being unpacked, 2 done, 3 handed out, 4 not wanted
 
 type Shared = object
   jobs: seq[Job]
@@ -75,8 +75,10 @@ when Threads:
           p = move jobs[i].packed
         let o = unzip(p)
         withLock lk:
-          jobs[i].output = o
-          jobs[i].state = 2
+          if jobs[i].state == 4: jobs[i].state = 3      # (let go of while it was unpacked)
+          else:
+            jobs[i].output = o
+            jobs[i].state = 2
           broadcast(cv)
 
 proc unpackSoon*(packed: string): int =
@@ -96,6 +98,20 @@ proc unpackSoon*(packed: string): int =
       if started: joinThread(worker)      # (the one before: ended, or ending now)
       createThread(worker, work)
       started = true
+
+proc forgetUnpacked*(ticket: int) =
+  ## (0.99.24) `unpackSoon`'s `ticket` not wanted after all: its bytes let go of (or never made).
+  withLock lk:
+    if ticket < 0 or ticket >= jobs.len: return
+    case jobs[ticket].state
+    of 0:
+      jobs[ticket].packed = ""
+      jobs[ticket].state = 3
+    of 1: jobs[ticket].state = 4
+    of 2:
+      jobs[ticket].output = ""
+      jobs[ticket].state = 3
+    else: discard
 
 proc unpacked*(ticket: int): string =
   ## The bytes of `unpackSoon`'s `ticket` (waited for when they are being

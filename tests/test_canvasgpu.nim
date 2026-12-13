@@ -5,9 +5,9 @@
 ## painted by the CPU as big as its box, the rest still the GPU's shapes: the CPU's pixels, and a
 ## frame the same as the last sends nothing.
 
-import std/[os, math]
+import std/[os, math, strutils]
 import retroui
-import retroui/[canvas2d, lottie]
+import retroui/[canvas2d, lottie, gpubackend, frameprof]
 import retroui/uirelays/[eglload, screen]
 import harness
 
@@ -203,4 +203,31 @@ check withRecords and not gpuDrawsInstances() and rec.len == cor.len and recDiff
       "OpenGL ES 3's rectangles as records: the same pixels as corners (" & $recDiffer & " differ)"
 delEnv("RETRO_INSTANCING")
 setGpuMode(gmCpu)
+# (0.99.24: OpenGL's programs kept as the driver's binaries -- written as it stops, read at the next
+# start, nothing compiled: the same pixels)
+let progDir = getTempDir() / "retroui-glprograms-" & $getCurrentProcessId()
+gpuCacheFolder = progDir
+setGpuMode(gmGpu)
+invalidate()
+run(2)
+setGpuMode(gmCpu)
+var keptFile = false
+for kind, f in walkDir(progDir):
+  if f.endsWith(".programs"): keptFile = true
+setGpuMode(gmGpu)
+invalidate()
+run(2)
+let fromKept = gpuSnapshot()
+var said = ""
+for (k, v) in frameReportFacts:
+  if k == "OpenGL's programs kept": said = v
+var keptDiffer = 0
+for i in 0 ..< min(rec.len, fromKept.len):
+  if rec[i] != fromKept[i]: inc keptDiffer
+check keptFile and said.contains(" read from ") and fromKept.len == rec.len and keptDiffer == 0,
+      "OpenGL's programs kept on the disk, read at the next start: the same pixels (" & said & ", " &
+      $keptDiffer & " differ)"
+setGpuMode(gmCpu)
+gpuCacheFolder = ""
+removeDir(progDir)
 echo "canvasgpu: ", passed, " checks passed"

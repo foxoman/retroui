@@ -58,6 +58,9 @@ const
   GL_INFO_LOG_LENGTH* = 0x8B84'u32  ## `getShaderiv`, `getProgramiv`: the length of the log
   GL_MAX_TEXTURE_SIZE* = 0x0D33'u32  ## `getIntegerv`: the largest texture's side
   GL_VENDOR* = 0x1F00'u32  ## `getString`: who made the driver
+  GL_PROGRAM_BINARY_LENGTH* = 0x8741'u32       ## `getProgramiv`: its binary's bytes (0.99.24)
+  GL_NUM_PROGRAM_BINARY_FORMATS* = 0x87FE'u32  ## `getIntegerv`: how many binary formats there are
+  GL_PROGRAM_BINARY_RETRIEVABLE_HINT* = 0x8257'u32  ## `programParameteri`: its binary to be asked for
   GL_RENDERER* = 0x1F01'u32  ## `getString`: the GPU's name
   GL_VERSION* = 0x1F02'u32  ## `getString`: the OpenGL version
   GL_NO_ERROR* = 0'u32  ## `getError`: none
@@ -264,6 +267,13 @@ type
     drawElementsInstanced*: proc (mode: GLenum; count: GLsizei; typ: GLenum; offset: pointer;
                                   instances: GLsizei) {.cdecl, gcsafe.}
       ## `glDrawElementsInstanced` (the same)
+    getProgramBinary*: proc (p: GLuint; size: GLsizei; length: ptr GLsizei; format: ptr GLenum;
+                             data: pointer) {.cdecl, gcsafe.}
+      ## `glGetProgramBinary` (OpenGL ES 3, OpenGL 4.1; 0.99.24: programs kept on the disk)
+    programBinary*: proc (p: GLuint; format: GLenum; data: pointer; length: GLsizei) {.cdecl, gcsafe.}
+      ## `glProgramBinary` (the same)
+    programParameteri*: proc (p: GLuint; name: GLenum; value: GLint) {.cdecl, gcsafe.}
+      ## `glProgramParameteri` (the same)
 
 proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.}; es: bool): bool =
   ## Every function from `getProc` (the driver's) into `t`; `es`: the driver
@@ -344,6 +354,9 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   opt(compressedTexImage2D, "glCompressedTexImage2D")
   opt(vertexAttribDivisor, "glVertexAttribDivisor")
   opt(drawElementsInstanced, "glDrawElementsInstanced")
+  opt(getProgramBinary, "glGetProgramBinary")
+  opt(programBinary, "glProgramBinary")
+  opt(programParameteri, "glProgramParameteri")
   opt(depthFunc, "glDepthFunc")
   opt(depthMask, "glDepthMask")
   opt(uniform3f, "glUniform3f")

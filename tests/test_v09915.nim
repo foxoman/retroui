@@ -286,7 +286,9 @@ else:
         for c in f.counters:
           if c.name == name: result += c.value
     stopTrace()
-  # (shapes of their own -- masks of 150 x 150 each, apart by their shape --, 30 a frame)
+  # (shapes of their own -- masks of 150 x 150 each, apart by their shape --, 30 a frame; 0.99.24:
+  # sent whole, as this fills the atlas -- by strips their edges alone, a tenth of it)
+  gpuStrips = false
   var shapes = 0
   view = proc () =
     fill(rect(0, 0, W, H), color(20, 20, 30))

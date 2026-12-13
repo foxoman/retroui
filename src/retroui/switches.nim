@@ -57,6 +57,9 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_VIDEO", "useVulkanVideo", "the GPU starts"),
   ("RETRO_ETC2", "setEtc2Textures", "the GPU starts"),
   ("RETRO_INSTANCING", "setInstancing", "the GPU starts"),
+  ("RETRO_GPU_STRIPS", "setGpuStrips", "the GPU starts"),
+  ("RETRO_GL_PROGRAMS", "setGlPrograms", "the GPU starts"),
+  ("RETRO_VULKAN_INCREMENTAL", "setVulkanIncremental", "Vulkan starts"),
   ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
@@ -139,6 +142,17 @@ proc setVulkanAllDrivers*(on = true) = onOff("RETRO_VULKAN_ALL", on, "")
 proc setInstancing*(on: bool) = onOff("RETRO_INSTANCING", on, "0", "")
   ## (0.99.23) The rectangles sent to the GPU as records of 64 bytes, drawn as instances, where it
   ## can (OpenGL ES 3, OpenGL 3.3, Vulkan; on: the default) -- off, four corners of 40 bytes each.
+proc setGpuStrips*(on: bool) = onOff("RETRO_GPU_STRIPS", on, "0", "")
+  ## (0.99.24) A shape that changes every frame -- one the GPU has not drawn before: a Lottie's
+  ## path, a chart's area -- drawn by rows of four, only its edges' coverage sent, the rest plain
+  ## rectangles (on: the default); off, its whole mask, as before. The same pixels either way.
+proc setGlPrograms*(on: bool) = onOff("RETRO_GL_PROGRAMS", on, "0", "")
+  ## (0.99.24) OpenGL's programs kept on the disk as the driver's binaries (the app's cache
+  ## folder), given back at the next start, nothing compiled (on: the default; the driver checks
+  ## them, one refused is linked again).
+proc setVulkanIncremental*(on: bool) = onOff("RETRO_VULKAN_INCREMENTAL", on, "0", "")
+  ## (0.99.24) What changed told to the system with each frame Vulkan shows
+  ## (VK_KHR_incremental_present, where the device has it: on, the default) -- it composes only that.
 proc setEtc2Textures*(on: bool) = onOff("RETRO_ETC2", on, "0", "")
   ## (0.99.22) ETC2 pictures (`retroui/etc2`) kept on the GPU as their blocks where it reads them
   ## (on: the default); off, sent as their pixels decoded.

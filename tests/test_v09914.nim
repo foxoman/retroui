@@ -168,6 +168,12 @@ else:
         if c.name == name: result += c.value
     stopTrace()
   faded = true
+  # (0.99.24: a shape's first frame by strips, its whole mask the next, kept -- both before the
+  # profiler, whose frames `counted` sums from the first it kept)
+  for i in 0 ..< 2:
+    inc dotsT
+    invalidate()
+    run(1)
   discard counted("GPU atlas uploads", 2, proc () = inc dotsT)      # (the first fade: its mask once)
   let uploads = counted("GPU atlas uploads", 8, proc () = inc dotsT)
   check uploads == 0, "a dot cell changing and a shape fading under a small blur, 8 frames: " &

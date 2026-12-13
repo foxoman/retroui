@@ -1,9 +1,20 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.23 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.24 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.24
+
+Nothing to change in an app. On the GPU a shape that changes every frame -- a path you build
+from data, a chart's area, a blob -- sends only its edges' coverage (the rest plain rectangles):
+build it as `polygon` / `fillContours` freely each frame. Shapes with shaders of their own still
+send nothing: `roundRect`, `softRoundRect`, `arc`, `thickLine`, `disc` -- prefer them for what
+moves. A turned or resized sprite and a soft shadow cost less on the CPU. At rest the kit no
+longer unpacks FreeSans for its line height. Android draws only what changed and tells the system
+so (and Vulkan does where it has incremental present): one small change, one small redraw, no
+screen-sized copy each frame.
 
 ## New in 0.99.23
 

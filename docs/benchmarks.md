@@ -33,20 +33,25 @@ A number and three buttons, 5 seconds after its first frame, nothing happening.
 | A document: 40 paragraphs (20,000 letters) wrapped to a new width every frame | 0.76 ms | 61.8 | 17.1 ms | 18.2 MB | 0 |
 | Type: 24 lines, each in another of 48 sizes and four faces every frame | 1.08 ms | 62.0 | 17.1 ms | 21.2 MB | 0 |
 | A phone: a settings page in the Gloss look, a pixel lower every frame | 0.64 ms | 62.0 | 17.1 ms | 15.8 MB | 0 |
-| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.59 ms | 66.2 | 17.0 ms | 45.4 MB | 20 |
+| A feed: 5,000 posts with faces, text, photos and videos' stills, scrolled 8 pixels a frame | 0.59 ms | 66.2 | 17.0 ms | 45.4 MB | 0 |
 | A gallery: 10,000 photos of 1600 x 1200 in 200-pixel cells, scrolled 8 pixels a frame | 0.38 ms | 62.0 | 16.8 ms | 43.9 MB | 0 |
 | Bunnymark: 10,000 sprites moving and bouncing (`retroui/game`'s `drawSprites`) | 6.35 ms | 62.0 | 17.5 ms | 18.9 MB | 0 |
 | Springs: 500 values springing to new places every second | 1.12 ms | 61.8 | 17.1 ms | 14.9 MB | 0 |
 | A spinner: a window of 300 still controls, a spinner turning beside them | 0.26 ms | 62.9 | 16.6 ms | 15.3 MB | 0 |
-| Memo: the same, the still part in a `memo` | 0.10 ms | 63.2 | 16.4 ms | 15.5 MB | 5 |
-| A sidebar of 243 pages beside a page of components, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.64 ms | 62.6 | 17.1 ms | 16.1 MB | 494 |
-| A data table of 5,000 rows and 8 columns, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.67 ms | 62.0 | 17.0 ms | 15.2 MB | 266 |
-| A list of 5,000 messages, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.30 ms | 157.7 | 16.9 ms | 16.3 MB | 81 |
-| A watchlist of 60 symbols, a tenth of its quotes changing every frame (GPUI Fast's), 0.99.4 | 0.34 ms | 61.9 | 16.8 ms | 15.9 MB | 360 |
-| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D) | 2.81 ms | 62.0 | 17.0 ms | 18.7 MB | 276 |
+| Memo: the same, the still part in a `memo` | 0.10 ms | 63.2 | 16.4 ms | 15.5 MB | 0 |
+| A sidebar of 243 pages beside a page of components, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.64 ms | 62.6 | 17.1 ms | 16.1 MB | 0 |
+| A data table of 5,000 rows and 8 columns, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.67 ms | 62.0 | 17.0 ms | 15.2 MB | 0 |
+| A list of 5,000 messages, scrolled 32 pixels a frame (GPUI Fast's), 0.99.4 | 0.30 ms | 157.7 | 16.9 ms | 16.3 MB | 0 |
+| A watchlist of 60 symbols, a tenth of its quotes changing every frame (GPUI Fast's), 0.99.4 | 0.34 ms | 61.9 | 16.8 ms | 15.9 MB | 0 |
+| Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D) | 2.81 ms | 62.0 | 17.0 ms | 18.7 MB | 0 |
 | Turned: 2,000 sprites drawn smooth, half turning, half one and a half times their size | 26.99 ms | 34.4 | 37.9 ms | 15.9 MB | 0 |
 | Shapes: 60 cards whose corners and shadows change every frame, arcs growing, hands turning, 0.99.11 | 3.98 ms | 62.0 | 17.0 ms | 14.6 MB | 0 |
 | Glass: six panes of the glass material, one growing and shrinking every frame, 0.99.11 | 0.56 ms | 61.9 | 16.8 ms | 25.9 MB | 0 |
+| Paths: 12 blobs of 64 points and a chart's area of 100, their shapes changing every frame, 0.99.24 | 1.04 ms | 60.0 | 17.9 ms | 14.0 MB | 0 |
+
+The allocations a frame are 0.99.24's (`tools/bench.py --compare v0.99.23`): the GPUI Fast
+scenes' (494, 266, 81, 360), memo's, the feed's and Lottie's had come to 0 since their rows were
+measured; the paths row is 0.99.24's, its other numbers from that comparison.
 
 The processor's time is the whole process's (every thread). The frame rate
 stops at the 62 frames a second the scenes ask for (one each 16 ms); the
@@ -147,7 +152,7 @@ Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4). Start to the first
 | spinner | 16.4 ms | 17.6 ms | 0.31 ms | 0 | 2 | 0 | 120.7 MB |
 | sidebar | 16.8 ms | 18.1 ms | 0.85 ms | 3 | 3667 | 0 | 123.6 MB |
 | table | 16.8 ms | 18.8 ms | 0.87 ms | 2 | 2524 | 0 | 126.2 MB |
-| lottie | 16.8 ms | 19.1 ms | 3.98 ms | 9 | 200 | 480000 | 133.6 MB |
+| lottie | 16.8 ms | 19.1 ms | 3.98 ms | 9 | 200 | 480000 (0.99.24: 0) | 133.6 MB |
 | turned | 26.5 ms | 39.0 ms | 1.22 ms | 1 | 12000 | 0 | 125.7 MB |
 
 ### gl
@@ -168,7 +173,7 @@ Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (OpenGL). Start to the first fra
 | spinner | 16.4 ms | 16.9 ms | 0.30 ms | 0 | 2 | 0 | 111.6 MB |
 | sidebar | 16.1 ms | 17.1 ms | 1.25 ms | 3 | 3667 | 0 | 118.7 MB |
 | table | 16.2 ms | 17.1 ms | 1.36 ms | 2 | 2524 | 0 | 120.6 MB |
-| lottie | 16.2 ms | 17.1 ms | 4.03 ms | 9 | 200 | 480000 | 117.5 MB |
+| lottie | 16.2 ms | 17.1 ms | 4.03 ms | 9 | 200 | 480000 (0.99.24: 0) | 117.5 MB |
 | turned | 33.1 ms | 47.8 ms | 1.89 ms | 1 | 12000 | 0 | 113.6 MB |
 
 ## On your devices (0.99.5)
@@ -410,6 +415,29 @@ vertices, 224 KB; the list 101 KB), so vertex arrays, instancing and uniform buf
 nothing off it. Frosted glass is now blurred on the GPU with nothing read back (where it waited
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
+
+## 0.99.24 against 0.99.23
+
+Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare
+v0.99.23 --runs 3`; Vulkan and OpenGL by the same scenes, each run twice, the medians). What changed:
+
+| Scene | | 0.99.23 | 0.99.24 |
+|---|---|---|---|
+| turned (2,000 sprites, the processor) | a frame | 29.2 ms | 24.5 ms |
+| shapes (corners, shadows, arcs, the processor) | a frame | 5.76 ms | 4.77 ms |
+| paths, Vulkan and OpenGL (lavapipe, llvmpipe) | pixels sent a frame | 299,591 | 46,737 |
+| paths, Vulkan | allocations a frame | 18 | 0 |
+| a window at rest, the processor: the kit's own | resident | 13.1 - 13.4 MB | 12.6 - 12.8 MB |
+| ... its heap | | 1.4 MB | 0.86 MB (FreeSans not unpacked) |
+| every scene, OpenGL (llvmpipe) | most memory | 111 - 206 MB | 5 - 10 MB less each |
+| OpenGL's first frame, Mesa's own cache off | | 596 ms | 549 ms |
+
+The OpenGL memory is llvmpipe's: its programs given back as binaries, its GLSL compiler not run.
+Every other scene the same within the noise, on the processor, Vulkan and OpenGL; pixels the same
+as 0.99.23's (the turned and shapes scenes compared frame by frame; the strips against whole
+masks on Vulkan and OpenGL). The first frame came out 10 ms later in that comparison and the same
+in five runs of each in turn after it (40 and 41 ms): the sitting's, not the change's. The paths
+scene is new in 0.99.24 (`tools/bench.nim`); its 0.99.23 numbers are `RETRO_GPU_STRIPS=0`'s.
 
 ## 0.99.23: a rectangle a record
 

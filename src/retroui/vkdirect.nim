@@ -962,7 +962,7 @@ proc vdPresent(damage: openArray[Rect]): bool {.nimcall.} =
                                                 rects: openArray[Rect]): seq[Rect] =
                                   vdReadInto(px, stride, w, h, rects)):
       return false
-  vgSwap()
+  vgSwap(damage)
 
 proc vdTrim() {.nimcall.} =
   ## (short of memory, in the background, at rest -- 0.99.11 --: what is done with freed, and the

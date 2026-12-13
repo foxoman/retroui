@@ -1162,6 +1162,15 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **Less memory, less sent to the GPU, quicker on the processor** (0.99.24):
+  a shape that changes every frame sends only its edges' coverage to the
+  GPU (the bench's new paths scene: 46,737 pixels a frame where it sent
+  299,591); Android and Vulkan show only what changed, a kept frame not
+  drawn into is let go of; OpenGL's programs kept on the disk;
+  turned and resized pictures four pixels at a time (the turned sprites
+  24.5 ms where 29.2), arcs and shadows measured only where they fade
+  (4.8 ms where 5.8); FreeSans no longer unpacked at the start -- each
+  measured against 0.99.23 in turn, the same pixels.
 - **A rectangle a record, and the apps' reports** (0.99.23): the GPU sent
   each rectangle as one record of 64 bytes drawn as an instance (OpenGL
   ES 3, OpenGL 3.3, Vulkan), not four corners of 40 -- bunnymark's 1.6 MB
@@ -4942,6 +4951,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09914`, `test_ninepatch`, `test_v09915` | 0.99.14-0.99.15 from Dial's speed logs: calls into the system off the frame, the report by each frame's own work, `memoryFacts`; nine-patches stretched and tiled; the speed log, a sheet's scrim, `query(group)`, `job(key, debounce)` |
 | `test_dialfixes`, `test_v09916` | 0.99.16: a short rest keeping what the next frame needs (`restDeepMs`), the blur's source in steps, sound and vibration off the frame; a web picture whose file the cache kept, why a picture failed (`pictureError`), pictures in a memo's code drawn into their places, a list in its own order with the app's pass on the worker, a stream recorded with no player (`recordStream`), a late frame's slowest containers named, the speed log's notes and gesture, a sheet the dialog on top only in its layer, any call into the system named in the speed log, Java asked only when it said something came (`askJava`) |
 | `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
+| `test_v09924` | 0.99.24: the built-in faces' lines from a table, FreeSans not unpacked at the start, the table held to the fonts; a face unpacked ahead let go of; a turned and a resized picture's rows four at a time, the very values of their loop; the new switches; on Vulkan, shapes drawn first by strips the pixels of their whole masks |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |
 | `test_v09922` | 0.99.22: ETC2 made, read back, kept in KTX files and drawn by the GPU as blocks (the CPU's pixels), random blocks of every mode decoded whole; a font's family read from its names, its styles read when drawn; a local file's time answered at once; a system monitor's numbers written in place; dma-buf formats and EGL's numbers, a decoder that cannot giving its pictures as before, an EGL image drawn through the external texture; a Lottie's frames allocating nothing |
 | `test_v09921` | 0.99.21: a font's bytes shared, a font file mapped and its one copy kept; `online()` and a `webView` at rest making nothing; on the GPU (OpenGL off the screen) small pictures on one page in few draws, a canvas sending only the rows that changed |

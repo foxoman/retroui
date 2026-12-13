@@ -1586,6 +1586,9 @@ starts.
 | `RETRO_VULKAN_DIRECT=0` | Vulkan draws a window's frame into an image of its own, put on the window turned the right way up -- not straight into the window's images (`setVulkanDirect(false)`, 0.99.12) |
 | `RETRO_VULKAN_UPRIGHT=1` | tests: Vulkan's frame off the screen drawn upright, as a window's image is drawn straight (0.99.12) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
+| `RETRO_GPU_STRIPS=0` | A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a chart's area -- sent as its whole mask, not by rows of four with only its edges' coverage sent (`setGpuStrips(false)`, 0.99.24; the same pixels either way) |
+| `RETRO_GL_PROGRAMS=0` | OpenGL's programs compiled at every start, not kept on the disk as the driver's binaries (`setGlPrograms(false)`, 0.99.24) |
+| `RETRO_VULKAN_INCREMENTAL=0` | Vulkan shows each frame without telling the system what changed (VK_KHR_incremental_present, used where the device has it: `setVulkanIncremental(false)`, 0.99.24) |
 | `RETRO_INSTANCING=0` | The GPU is sent each rectangle as its four corners (40 bytes each), not one record of 64 drawn as an instance -- OpenGL ES 3, OpenGL 3.3 and Vulkan do (`gpuDrawsInstances()`; `setInstancing(false)`, 0.99.23) |
 | `RETRO_ETC2=0` | The GPU is sent an ETC2 picture's pixels decoded, not its blocks, also where it reads ETC2 (OpenGL ES 3, OpenGL 4.3, Vulkan's `textureCompressionETC2`; `gpuReadsEtc2()`; `setEtc2Textures(false)`, 0.99.22) |
 | `RETRO_DMABUF_VIDEO=1` | Linux: a video in the window from a decoder that leaves its pictures in the GPU's memory (VA-API's) drawn from there by OpenGL ES through EGL, as `useDmabufVideo()` (0.99.22, opt in) |

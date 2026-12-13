@@ -934,8 +934,9 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   inc gGen
   true
 
-proc vgSwap(): bool =
-  ## (the frame drawn: turned the right way up into the swapchain's next image and shown)
+proc vgSwap(damage: openArray[Rect] = []): bool =
+  ## (the frame drawn: turned the right way up into the swapchain's next image and shown -- 0.99.24:
+  ## `damage`, what changed since the frame before, told with it where the device can)
   if gLost or not gStarted: return false
   if not ensureCmd(): return false
   endPass()
@@ -987,6 +988,25 @@ proc vgSwap(): bool =
   var sc = gSwap
   var pinfo = VkPresentInfo(sType: 1000001001, waitSemaphoreCount: 1, pWaitSemaphores: addr drawn,
                             swapchainCount: 1, pSwapchains: addr sc, pImageIndices: addr index)
+  # (0.99.24: what changed, where the image showed the frame before -- the system composes that
+  # alone; an image that is new, or showed an older frame, all of it, as before)
+  var rects: array[64, VkRectLayer]
+  var region: VkPresentRegion
+  var regions: VkPresentRegions
+  if vk.incremental and damage.len in 1 .. rects.len and not stale:
+    var n = 0
+    for d in damage:
+      let x0 = max(0, d.x)
+      let y0 = max(0, d.y)
+      let x1 = min(gW, d.x + d.w)
+      let y1 = min(gH, d.y + d.h)
+      if x1 > x0 and y1 > y0:
+        rects[n] = VkRectLayer(x: int32(x0), y: int32(y0), w: uint32(x1 - x0), h: uint32(y1 - y0))
+        inc n
+    if n > 0:
+      region = VkPresentRegion(rectangleCount: uint32(n), pRectangles: addr rects[0])
+      regions = VkPresentRegions(sType: 1000084000, swapchainCount: 1, pRegions: addr region)
+      pinfo.pNext = addr regions
   var pr: VkResult
   let t0 = profBegin("screen: shown")
   withLock vkLock:

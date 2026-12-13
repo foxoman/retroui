@@ -35,6 +35,8 @@
 ##              one and a half times their size, upright
 ##   lottie     12 Lottie animations of 200 x 200 (a turning square, a circle crossing, a stroked
 ##              ring, a gradient bar), each on another frame every frame: Canvas 2D's drawing
+##   paths      (0.99.24) 12 blobs of 64 points and a chart's area of 100 points, their shapes
+##              changing every frame: shapes with no shader of their own (on the GPU, strips)
 ##
 ## (0.99.4) GPUI Fast's `gpui_perf` showcase's scenes, written the kit's way (32 pixels a frame, as
 ## its runs scroll):
@@ -63,7 +65,7 @@ import retroui/[frameprof, motion, feed, game, lottie]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
                    "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes", "phone",
-                   "lottie", "turned", "shapes", "glass"]
+                   "lottie", "turned", "shapes", "glass", "paths"]
 let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
   ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
   ## after another, in one run)
@@ -500,6 +502,26 @@ app "Bench", 800, 600:
       let (cx, cy) = (float(r.x + r.w div 2), float(r.y + r.h div 2))
       arc(cx, cy, float(min(r.w, r.h)) / 2 - 4, -PI / 2, -PI / 2 + 2 * PI * k, 5, color(250, 250, 250))
       thickLine(cx, cy, cx + 20 * cos(k * 2 * PI), cy + 20 * sin(k * 2 * PI), 3, color(20, 20, 20))
+  of "paths":
+    # (0.99.24: shapes of curves changing every frame -- a Lottie's paths, a chart's area, a blob --
+    # no shader of their own: each its coverage made on the CPU, sent to the GPU)
+    let area = place(0, remainingH(), fill = true)
+    for i in 0 ..< 12:
+      let cx = float(area.x + 110 + (i mod 6) * 200)
+      let cy = float(area.y + 110 + (i div 6) * 230)
+      var pts: array[64, (float, float)]
+      for k in 0 ..< 64:
+        let t = float(k) / 64 * 2 * PI
+        let r = 70 + 18 * sin(3 * t + float(n) * 0.11 + float(i)) + 9 * cos(5 * t - float(n) * 0.07)
+        pts[k] = (cx + r * cos(t), cy + r * sin(t))
+      polygon(pts, color(uint8(40 + i * 17), 120, 200))
+    var area2: array[102, (float, float)]
+    for k in 0 ..< 100:
+      area2[k] = (float(area.x + 20 + k * 12),
+                  float(area.y + area.h - 40) - 60 - 50 * sin(float(k) * 0.2 + float(n) * 0.09))
+    area2[100] = (float(area.x + 20 + 99 * 12), float(area.y + area.h - 40))
+    area2[101] = (float(area.x + 20), float(area.y + area.h - 40))
+    polygon(area2, color(46, 160, 90, 200))
   of "glass":
     # (0.99.11: six panes of the glass material, one growing and shrinking every frame -- the
     # GPU's shader: no picture made for each size)

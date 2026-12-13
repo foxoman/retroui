@@ -431,6 +431,9 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | your app's memory in a script | `RETRO_SCRIPT="wait:3;memory:FILE;quit"` |
 | no dialog open at your app's start | `RETRO_SCRIPT="wait:3;nodialog;quit"` fails, naming it, when one is (0.99.23) |
 | whether the screen's rate was the system's or a guess | `refreshTold()`; set `systemRefreshHz` where your system says it (Android: the kit does) |
+| a shape changing every frame sent whole to the GPU (a device that draws strips wrong) | `setGpuStrips(false)` before the app starts (0.99.24) |
+| OpenGL's programs compiled at every start, none kept | `setGlPrograms(false)` (0.99.24) |
+| Vulkan not telling the system what changed | `setVulkanIncremental(false)` (0.99.24) |
 | a cache keyed by a float | `hashF(x)` (gfx), never `hash(x)`: 32-bit systems |
 | room a worker thread keeps | `onThreadDestruction(freeIt)` once a thread -- a proc of its own, not a closure written in the hot proc |
 | a page's words warmed that come late | `if framesShown() >= 3 and not warmed: warmText(...)` |

@@ -6,6 +6,8 @@
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
+from std/os import `/`, fileExists, createDir, parentDir, walkDir, removeFile, extractFilename
+
 var
   gl: GlTable
   glsl3 = false
@@ -21,6 +23,14 @@ var
   glScaleLoc: GLint = -1
   glFlat6: seq[Vtx]               ## (no drawElements: each rectangle's two triangles written out)
   glRenderer, glVersion: string
+  # (0.99.24) The programs linked before, kept on the disk as the driver's binaries -- one with no
+  # cache of its own links each again at every start (llvmpipe with Mesa's cache off: 3 s); the
+  # driver checks a binary is its own and refuses one that is not (linked again then)
+  glBinOk = false
+  glBinPath = ""
+  glBins: Table[uint64, tuple[format: uint32; data: string]]
+  glBinsNew = false
+  glBinRead, glBinMade = 0
   glSoftware: bool
   glMaxTex = 2048
   glGen = -1                      ## (the context's generation the programs were made in)
@@ -77,10 +87,85 @@ proc compileAs(kind: GLenum; sh: GlShader; needHigh, three: bool; half = false):
     gl.deleteShader(result)
     result = 0
 
+proc glSamplers(p: GLuint; fs: GlShader) =
+  gl.useProgram(p)
+  for (name, binding) in fs.info.textures: gl.uniform1i(gl.getUniformLocation(p, cstring(name)), GLint(binding))
+
+proc glBinsLoad() =
+  ## (the programs this driver linked before for this version of the kit: from the cache folder)
+  glBins.clear()
+  glBinsNew = false
+  glBinRead = 0
+  glBinMade = 0
+  glBinPath = ""
+  var n: GLint
+  if gl.getProgramBinary != nil and gl.programBinary != nil:
+    gl.getIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, addr n)
+  glBinOk = n > 0 and getEnv("RETRO_GL_PROGRAMS") != "0"
+  if not glBinOk or gpuCacheFolder.len == 0: return
+  let who = $gl.getString(GL_VENDOR) & "|" & glRenderer & "|" & glVersion
+  glBinPath = gpuCacheFolder / ("gl-" & toHex(uint64(hash(who)), 16) & "-" & gpuKitVersion & ".programs")
+  var d = ""
+  try:
+    if fileExists(glBinPath): d = readFile(glBinPath)
+  except CatchableError: d = ""
+  # (each: its key, its format, its length -- 8, 4 and 4 bytes, little-endian -- then the binary)
+  var i = 0
+  while i + 16 <= d.len:
+    var key: uint64
+    var fmt, len: uint32
+    copyMem(addr key, addr d[i], 8)
+    copyMem(addr fmt, addr d[i + 8], 4)
+    copyMem(addr len, addr d[i + 12], 4)
+    if int(len) > d.len - i - 16: break
+    glBins[key] = (fmt, d[i + 16 ..< i + 16 + int(len)])
+    i += 16 + int(len)
+  setReportFact("OpenGL's programs kept",
+                (if glBins.len > 0: $glBins.len & " read from " else: "none yet in ") & glBinPath)
+
+proc glBinsSave() =
+  if not glBinsNew or glBinPath.len == 0: return
+  glBinsNew = false
+  var d = ""
+  for key, b in glBins:
+    var k = key
+    var f = b.format
+    var n = uint32(b.data.len)
+    let at = d.len
+    d.setLen(at + 16)
+    copyMem(addr d[at], addr k, 8)
+    copyMem(addr d[at + 8], addr f, 4)
+    copyMem(addr d[at + 12], addr n, 4)
+    d.add b.data
+  try:
+    createDir(parentDir(glBinPath))
+    for kind, f in walkDir(parentDir(glBinPath)):     # (the kit's other versions', other drivers')
+      if f != glBinPath and extractFilename(f).startsWith("gl-") and f.endsWith(".programs"):
+        try: removeFile(f) except CatchableError: discard
+    writeFile(glBinPath, d)
+    setReportFact("OpenGL's programs written", $glBins.len & " to " & glBinPath)
+  except CatchableError as e:
+    setReportFact("OpenGL's programs written", "not: " & e.msg)
+
 proc glLink(vs, fs: GlShader; needHigh = false; half = false): GLuint =
   ## (a program of two shaders, as GLSL ES 3.00 when the context is ES 3 -- both as 1.00 when it
   ## refuses one: a program's shaders are of one version --, its inputs at their locations, each
   ## sampler on the unit of its binding)
+  let key = (vs.info.hash * 0x100000001B3'u64) xor fs.info.hash xor (uint64(ord(needHigh)) shl 1) xor
+            (uint64(ord(half)) shl 2) xor (uint64(ord(glsl3)) shl 3)
+  if glBinOk:
+    glBins.withValue(key, b):
+      # (0.99.24: linked before by this driver: its binary given back, nothing compiled)
+      let p = gl.createProgram()
+      gl.programBinary(p, GLenum(b.format), (if b.data.len > 0: addr b.data[0] else: nil), GLsizei(b.data.len))
+      var ok: GLint
+      gl.getProgramiv(p, GL_LINK_STATUS, addr ok)
+      if ok != 0:
+        glSamplers(p, fs)
+        inc glBinRead
+        return p
+      gl.deleteProgram(p)
+    glBins.del key                  # (refused -- another driver's since --: linked again)
   var v, f: GLuint
   if glsl3:
     v = compileAs(GL_VERTEX_SHADER, vs, needHigh, true)
@@ -102,6 +187,7 @@ proc glLink(vs, fs: GlShader; needHigh = false; half = false): GLuint =
   gl.attachShader(p, v)
   gl.attachShader(p, f)
   for (name, loc) in vs.info.inputs: gl.bindAttribLocation(p, GLuint(loc), cstring(name))
+  if glBinOk and gl.programParameteri != nil: gl.programParameteri(p, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, 1)
   gl.linkProgram(p)
   gl.deleteShader(v)
   gl.deleteShader(f)
@@ -110,8 +196,21 @@ proc glLink(vs, fs: GlShader; needHigh = false; half = false): GLuint =
   if ok == 0:
     gl.deleteProgram(p)
     return 0
-  gl.useProgram(p)
-  for (name, binding) in fs.info.textures: gl.uniform1i(gl.getUniformLocation(p, cstring(name)), GLint(binding))
+  glSamplers(p, fs)
+  if glBinOk:
+    var n: GLint
+    gl.getProgramiv(p, GL_PROGRAM_BINARY_LENGTH, addr n)
+    if n > 0:
+      var b = (format: 0'u32, data: newString(int(n)))
+      var got: GLsizei
+      var fmt: GLenum
+      gl.getProgramBinary(p, GLsizei(n), addr got, addr fmt, addr b.data[0])
+      if got > 0:
+        b.data.setLen(int(got))
+        b.format = uint32(fmt)
+        glBins[key] = b
+        glBinsNew = true
+        inc glBinMade
   p
 
 proc glNearest(t: GLuint; linear = false) =
@@ -271,9 +370,11 @@ proc glStart(why: var string): bool {.nimcall.} =
              (if es: major >= 3 else: major > 3 or (major == 3 and minor >= 3))
   glGen = -1
   glDropState()
+  glBinsLoad()
   true
 
 proc glStop() {.nimcall.} =
+  glBinsSave()
   if gl.ok and glGen >= 0:
     if glVbo != 0: gl.deleteBuffers(1, addr glVbo)
     if glIbo != 0: gl.deleteBuffers(1, addr glIbo)
@@ -736,7 +837,10 @@ proc glPresent(damage: openArray[Rect]): bool {.nimcall.} =
   if damage.len > 0 and gpuRelays.swapGpuDamage != nil: gpuRelays.swapGpuDamage(damage)
   else: gpuRelays.swapGpu == nil or gpuRelays.swapGpu()
 
-proc glTrim() {.nimcall.} = discard
+proc glTrim() {.nimcall.} =
+  ## (0.99.24: short of memory, in the background, at rest -- the programs linked since kept on the
+  ## disk; Android may end the app without `stop`)
+  glBinsSave()
 
 proc glBackend(): GpuBackend {.nimcall.} =
   GpuBackend(api: gaGl, start: glStart, stop: glStop, info: glInfo, ready: glReady, generation: glGeneration,

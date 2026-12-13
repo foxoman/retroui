@@ -70,6 +70,8 @@ proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
 proc urGlStart(): cint {.importc: "uirelays_gl_start", cdecl.}
 proc urGlStop() {.importc: "uirelays_gl_stop", cdecl.}
 proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
+proc urGlAge(): cint {.importc: "uirelays_gl_age", cdecl.}
+proc urGlSwapDamage(rects: ptr cint; n: cint): cint {.importc: "uirelays_gl_swap_damage", cdecl.}
 proc urGlReady(): cint {.importc: "uirelays_gl_ready", cdecl.}
 proc urGlGen(): cint {.importc: "uirelays_gl_gen", cdecl.}
 proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
@@ -176,4 +178,16 @@ proc initAndroidDriver*() =
     gpuProc: proc (name: cstring): pointer = urGlProc(name),
     gpuIsEs: proc (): bool = true,
     gpuGeneration: proc (): int = int(urGlGen()),
-    gpuReady: proc (): bool = urGlReady() != 0)
+    gpuReady: proc (): bool = urGlReady() != 0,
+    # (0.99.24: the window's buffer's age -- the frame drawn into it only where it changed, no
+    # kept frame copied over all of it each time --, and what changed told to the system)
+    gpuBufferAge: proc (): int = int(urGlAge()),
+    swapGpuDamage: proc (rects: openArray[Rect]): bool =
+      var r: array[256, cint]
+      let n = if rects.len <= 64: rects.len else: 0      # (more: all of it shown)
+      for i in 0 ..< n:
+        r[4 * i] = cint(rects[i].x)
+        r[4 * i + 1] = cint(rects[i].y)
+        r[4 * i + 2] = cint(rects[i].w)
+        r[4 * i + 3] = cint(rects[i].h)
+      urGlSwapDamage(addr r[0], cint(n)) != 0)

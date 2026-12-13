@@ -1757,6 +1757,26 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.24 taught** (keep to it):
+  - Measure before believing the docs' tables: the GPUI Fast scenes' allocations (494 a frame)
+    and Lottie's pixels sent (480,000) were 0.99.4's and 0.99.5's; both were 0 already. Run the
+    bench on the tree first (CPU, Vulkan, OpenGL), keep the numbers, compare at the end
+    (`tools/bench.py --compare vX`); a docs table carries the version it was measured in.
+  - A speed-up of a drawing loop keeps its values: build the same drawing with and without the
+    change (or against the last tag's sources, `--path:../retroui/src`) and compare the frames
+    byte for byte; the SIMD kernels against their plain loop in a test (`test_v09924`).
+  - Profile before writing SIMD: callgrind (`valgrind --tool=callgrind`, `callgrind_control -d`
+    while it runs) names the line. The turned sprites were half upright scaled ones in another
+    loop; 16-bit lanes measured no faster than 32-bit here -- the gathers cost, not the sums.
+  - What is unpacked at the start stays: gdb's `rbreak unpackBytes` with `bt` named who
+    unpacked FreeSans (its line height, at gfx's init). A number a table can hold is not a reason
+    to unpack a font.
+  - A Vulkan test that draws starts with `fakeDriver()` and `startApp` (test_vkpixels'),
+    else the GPU is never tried.
+  - A buffer older than the last frame keeps the kept frame's path: drawing what changed since
+    straight into it was tried and `test_gpuparts` found 10 pixels apart at age 2 (not found
+    why). Run the suite's GPU tests on any change to `gpuPresent`'s choice of path.
+
 - **What 0.99.23 taught** (keep to it):
   - A sheet's or a list's answer is -1 at rest, and an empty list's `high` is -1 too: compare
     with a last item only when the answer is >= 0. A dialog open at an app's start is caught by

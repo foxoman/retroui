@@ -361,6 +361,7 @@ type
     surfaceExts: seq[string]           ## (0.99.1: the windows' surfaces the instance has)
     graphics: bool                     ## (0.99.2: its queue draws too)
     swapchainOk: bool
+    incremental: bool       ## (0.99.24) VK_KHR_incremental_present: what changed told with each frame shown
     api: uint32                        ## (0.99.12: the device's Vulkan version)
     ahb: bool                          ## (0.99.12, Android: a video decoder's buffers read in place)
     etc2: bool                         ## (0.99.22: the device reads ETC2 pictures -- turned on)
@@ -546,6 +547,11 @@ proc open(): bool =
         elif name == "VK_KHR_swapchain" and "VK_KHR_surface" in vk.surfaceExts:
           devExts.add "VK_KHR_swapchain"            # (0.99.1: frames shown)
           vk.swapchainOk = true
+      # (0.99.24: what changed told to the system with each frame -- it composes only that -- where
+      # the device can; after the swapchain's, which it needs)
+      if vk.swapchainOk and "VK_KHR_incremental_present" in has and getEnv("RETRO_VULKAN_INCREMENTAL") != "0":
+        devExts.add "VK_KHR_incremental_present"
+        vk.incremental = true
   var prio = 1'f32
   var qinfo = VkDeviceQueueCreateInfo(sType: StDeviceQueueCreateInfo, queueFamilyIndex: vk.family,
                                       queueCount: 1, pQueuePriorities: addr prio)
@@ -1011,6 +1017,18 @@ type
     pSwapchains: ptr VkObj
     pImageIndices: ptr uint32
     pResults: pointer
+  VkRectLayer = object                       # (VK_KHR_incremental_present's)
+    x, y: int32
+    w, h: uint32
+    layer: uint32
+  VkPresentRegion = object
+    rectangleCount: uint32
+    pRectangles: ptr VkRectLayer
+  VkPresentRegions = object
+    sType: int32
+    pNext: pointer
+    swapchainCount: uint32
+    pRegions: ptr VkPresentRegion
   VkSemaphoreCreateInfo = object
     sType: int32
     pNext: pointer

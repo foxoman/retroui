@@ -201,6 +201,16 @@ proc unpackFacesSoon*(ids: openArray[FaceId]) =
       if (id == fIcons or builtinFace(id)) and fontFiles[id].size == 0 and soon[id] < 0:
         soon[id] = unpackSoon(if id == fIcons: iconsPacked else: packedFont(id))
 
+proc forgetSoonBut*(keep: openArray[FaceId]) =
+  ## (0.99.24) The built-in faces being unpacked ahead (`unpackFacesSoon`) not wanted now but
+  ## `keep` (and the icons): let go of -- the UI's font became the system's or a file's, and
+  ## FreeSans's bold, unpacked for it, stayed unasked for (432 KB).
+  withLock unpackLock:
+    for id in FaceId:
+      if soon[id] >= 0 and id != fIcons and id notin keep:
+        forgetUnpacked(soon[id])
+        soon[id] = -1
+
 proc load(id: FaceId) =
   ## Face `id`'s font bytes into `fontFiles` (a stand-in's: none).
   if fontFiles[id].size > 0: return
@@ -418,19 +428,39 @@ proc userFontAxes*(): seq[string] =
 proc hasUserFont*(): bool = given[fUser].size > 0
   ## A font from a file was given (`setUserFont`).
 
+const builtinLines*: array[fSans .. fMonoBoldItalic, tuple[upem, ascent, descent, gap: int16]] = [
+  (1000'i16, 900'i16, -200'i16, 100'i16), (1000'i16, 900'i16, -200'i16, 100'i16),
+  (1000'i16, 900'i16, -200'i16, 100'i16), (1000'i16, 900'i16, -200'i16, 100'i16),
+  (1000'i16, 900'i16, -200'i16, 100'i16), (1000'i16, 900'i16, -200'i16, 100'i16),
+  (1000'i16, 900'i16, -200'i16, 100'i16), (1000'i16, 900'i16, -200'i16, 100'i16),
+  (1000'i16, 800'i16, -200'i16, 0'i16), (1000'i16, 800'i16, -200'i16, 0'i16),
+  (1000'i16, 800'i16, -200'i16, 0'i16), (1000'i16, 800'i16, -200'i16, 0'i16)]
+  ## (0.99.24) The built-in faces' lines -- head's units an em, hhea's ascent, descent and line
+  ## gap, as `face` reads them --: a line's height known without unpacking its face (FreeSans,
+  ## 517 KB, was unpacked at every start for it, an app drawn in the system's font then).
+  ## `test_v09924` holds them to the fonts.
+
+proc lineNumbers(id: FaceId): tuple[upem, ascent, descent, gap: int; builtin: bool] =
+  when not defined(wasm):
+    if id <= fMonoBoldItalic and id in builtin:
+      let m = builtinLines[id]
+      return (int(m.upem), int(m.ascent), int(m.descent), int(m.gap), true)
+  let f = face(id)
+  (f.unitsPerEm, f.ascent, f.descent, f.lineGap, builtinFace(dataOf(id)))
+
 proc lineFactor*(id: FaceId; withGap = false): float32 =
   ## Height of a line of face `id`, in ems: ascent + descent, and with its
   ## line gap for a font not built in or when `withGap` (the UI's lines).
-  let f = face(id)
-  let gap = if withGap or not builtinFace(dataOf(id)): max(0, f.lineGap) else: 0
-  float32(f.ascent - f.descent + gap) / float32(f.unitsPerEm)
+  let f = lineNumbers(id)
+  let gap = if withGap or not f.builtin: max(0, f.gap) else: 0
+  float32(f.ascent - f.descent + gap) / float32(f.upem)
 
 proc ascentFactor*(id: FaceId; withGap = false): float32 =
   ## Height of face `id` above the baseline, in ems: with half its line gap
   ## for a font not built in or when `withGap` (the UI's lines).
-  let f = face(id)
-  let gap = if withGap or not builtinFace(dataOf(id)): max(0, f.lineGap) else: 0
-  float32(f.ascent + gap div 2) / float32(f.unitsPerEm)
+  let f = lineNumbers(id)
+  let gap = if withGap or not f.builtin: max(0, f.gap) else: 0
+  float32(f.ascent + gap div 2) / float32(f.upem)
 
 proc lineFactor*(): float32 = lineFactor(fSans)
   ## Height of a line of FreeSans, in ems (ascent + descent).

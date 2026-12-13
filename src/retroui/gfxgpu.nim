@@ -143,6 +143,7 @@ var
   moveTex: Tex                 ## (0.99.7) a scrolled view's rows on their way (`gpuMoveRows`), kept
   moveW, moveH: int            ## ... its size: the largest asked for
   keptValid: bool              ## it holds the frame on the screen (but `overlayNow`'s)
+  keptUsed: int                ## (0.99.24) the GPU frame it was last drawn into
   intoKept: bool               ## this frame is drawn into it (else onto the screen)
   keepOk: bool                 ## a frame can be kept (drawn into, put on the screen)
   keepTried: bool
@@ -183,6 +184,13 @@ when defined(wasm) and not defined(useOpenGl):
   {.pop.}
 
 var gpuTally*: tuple[frames, draws, vertices, pixels: int]
+var
+  gpuPathRaster: Raster            ## (0.99.24: a shape's coverage made in these, shape after shape)
+  gpuPathMask: Mask
+var gpuStrips* = true
+  ## (0.99.24) A shape that changes every frame -- one not drawn before: a Lottie's path, a chart's
+  ## area -- drawn by rows of four, only its edges' coverage sent to the GPU, the rest plain
+  ## rectangles (`RETRO_GPU_STRIPS=0`, or false: its whole mask, as before)
   ## (0.99.21) What the GPU was given since the app started: the frames it showed, its draw
   ## calls, the vertices and the pixels sent (pictures, glyphs, shapes). A smoke run's line says it
   ## a frame (`RETRO_SMOKE`, tools/appbench.sh's table).
@@ -734,6 +742,111 @@ proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
   colorAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), 0xFFFFFF'u32, 255,
                        clip, lcd = (col and 0xFFFFFF'u32) or (1'u32 shl 24))
 
+type StripRun = object
+  x0, x1, y: int32               ## (the mask's own columns x0 ..< x1, rows y ..< y + 4)
+  full: bool                     ## (all of it covered: a plain rectangle; else its coverage sent)
+  sx, sy: int32                  ## (a partly covered one's place in the sheet)
+
+var
+  stripRuns: seq[StripRun]
+  stripSeen: Table[uint64, int]  ## (0.99.24: shapes drawn as strips: the GPU frame they were)
+  stripOld: seq[uint64]
+
+const StripH = 4                 ## (a strip's rows)
+
+proc stripsQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect; alpha: uint8): bool =
+  ## (0.99.24) A shape not drawn before -- one that changes every frame: a Lottie's path, a chart's
+  ## area -- by rows of four: where it covers all of a run, a plain rectangle; none, nothing; only
+  ## its edges' coverage sent, packed into one picture of the atlas (as Vello's sparse strips). The
+  ## pixels of its whole mask's. False where that saves little: its mask then, kept.
+  if m.w < 16 or m.h < 2 * StripH or m.a.len < m.w * m.h: return false
+  stripRuns.setLen(0)
+  var sheetW = 0
+  var edges = 0
+  var by = 0
+  while by < m.h:
+    let bh = min(StripH, m.h - by)
+    var tx = 0
+    var runKind = -1                    # (0 none, 1 all, 2 part)
+    var runAt = 0
+    template close(at: int) =
+      if runKind == 1 or runKind == 2:
+        stripRuns.add StripRun(x0: int32(runAt), x1: int32(at), y: int32(by), full: runKind == 1)
+        if runKind == 2: edges += (at - runAt) * bh
+    while tx < m.w:
+      let tw = min(8, m.w - tx)
+      var all = true
+      var none = true
+      for r in 0 ..< bh:
+        let row = (by + r) * m.w + tx
+        if tw == 8:
+          # (eight at a time)
+          var v: uint64
+          copyMem(addr v, unsafeAddr m.a[row], 8)
+          if v != not 0'u64: all = false
+          if v != 0: none = false
+        else:
+          for i in 0 ..< tw:
+            let v = m.a[row + i]
+            if v != 255: all = false
+            if v != 0: none = false
+      let kind = if none: 0 elif all and bh == StripH: 1 else: 2
+      if kind != runKind:
+        close(tx)
+        runKind = kind
+        runAt = tx
+      tx += tw
+    close(m.w)
+    by += StripH
+  if edges * 2 > m.w * m.h: return false              # (mostly edges: its mask)
+  # (the edges' runs packed into a sheet as wide as the mask, rows of four)
+  var sx = 0
+  var sy = 0
+  for r in stripRuns.mitems:
+    if r.full: continue
+    let w = int(r.x1 - r.x0)
+    if sx + w > m.w:
+      sx = 0
+      sy += StripH
+    r.sx = int32(sx)
+    r.sy = int32(sy)
+    sx += w
+    sheetW = max(sheetW, sx)
+  let sheetH = sy + StripH
+  scratchBytes.setLen(sheetW * sheetH)
+  zeroMem(addr scratchBytes[0], scratchBytes.len)
+  for r in stripRuns:
+    if r.full: continue
+    let w = int(r.x1 - r.x0)
+    for k in 0 ..< min(StripH, m.h - int(r.y)):
+      copyMem(addr scratchBytes[(int(r.sy) + k) * sheetW + int(r.sx)], unsafeAddr m.a[(int(r.y) + k) * m.w + int(r.x0)], w)
+  let e = maskAtlas.atlasPut(key xor 0x5354524950'u64, sheetW, sheetH, addr scratchBytes[0])
+  if e.w < 0: return false
+  let k = 1'f32 / float32(maskAtlas.size)
+  for r in stripRuns:
+    let h = min(StripH, m.h - int(r.y))
+    let x0 = float32(x + int(r.x0))
+    let x1 = float32(x + int(r.x1))
+    let y0 = float32(y + int(r.y))
+    if r.full:
+      quad(x0, y0, x1, y0 + float32(h), 0, 0, 0, 0, col, alpha, ModeSolid, clip)
+    else:
+      let u0 = float32(e.x + int(r.sx))
+      let v0 = float32(e.y + int(r.sy))
+      quad(x0, y0, x1, y0 + float32(h), u0 * k, v0 * k, (u0 + x1 - x0) * k, (v0 + float32(h)) * k, col, alpha,
+           ModeMask, clip)
+  stripSeen[key] = gpuFrame
+  if stripSeen.len > 8192 and gpuFrame mod 16 == 0:
+    # (those not seen for ten seconds of frames let go of -- a shape that changes every frame is new
+    # every frame; one that comes back, a Lottie's frame by frame every 60, is remembered: its
+    # whole mask made and kept the second time, as before strips)
+    stripOld.setLen(0)
+    for kk, f in stripSeen:
+      if f < gpuFrame - 600: stripOld.add kk
+    for kk in stripOld: stripSeen.del kk
+  if profOn: profCount("GPU shapes drawn as strips", 1)
+  true
+
 proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
               lut: ptr array[256, uint8] = nil; alpha = 255'u8) =
   ## A coverage mask at `x`, `y` (device pixels) in `col` (`alpha` of it, 0.99.14).
@@ -978,7 +1091,16 @@ proc gpuPath(c: Cmd; screen: Rect) =
     if profOn: profCount("GPU uploads held for the next frame", 1)
     return
   madeShapes.add cl
-  let m = pathMask(c, cl, coverOnly = plain)
+  # (0.99.24: into a mask kept for the next shape -- a raster and a mask were made each, a chart's
+  # changing area or a blob 18 allocations a frame)
+  var pc = c
+  if plain: pc.color = pc.color and 0xFFFFFF'u32
+  pathMaskInto(pc, cl, gpuPathRaster, gpuPathMask)
+  template m: untyped = gpuPathMask
+  # (0.99.24: one not drawn before by strips -- its edges alone sent --; drawn so again, a shape
+  # that stays: its whole mask then, kept)
+  if gpuStrips and key notin stripSeen and
+     stripsQuad(key, unsafeAddr m, cl.x - 1, cl.y, c.color and 0xFFFFFF'u32, clip, alpha): return
   maskQuad(key, unsafeAddr m, cl.x - 1, cl.y, c.color and 0xFFFFFF'u32, clip, alpha = alpha)
 
 proc gpuDots(c: Cmd; clip: Rect) =
@@ -2204,9 +2326,17 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   let tDraw = profBegin("GPU: draw")
   if age == 1 and known:
     # the screen holds the last frame: only what changed, straight onto it
+    # (0.99.24: drawing into an older buffer what changed since -- no kept frame -- was tried and
+    # left: `test_gpuparts` found pixels apart at age 2)
     directPart = true
     drawParts(partsDrawn, false)
     directPart = false
+    if keptTex != Tex(0) and gpuFrame - keptUsed > 600:
+      # (0.99.24: the kept frame not drawn into for 600 frames -- a scrolled view's, gone still --
+      # let go of, a screen's worth: made again for the next scroll)
+      be.freeTexture(keptTex)
+      keptTex = Tex(0)
+      keptValid = false
   elif age >= 2 and canKeep and keepFrame():
     # the screen holds an older frame: this one kept (what changed drawn
     # into it, all of it when it holds none), then put on the screen where
@@ -2258,7 +2388,9 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     for r in gpuDeferred:
       eachTile(r, t): shownTiles[t] = 0
     gpuMoreToSend = true
-  if intoKept: keptValid = true
+  if intoKept:
+    keptValid = true
+    keptUsed = gpuFrame
   elif keptTex != Tex(0): keptValid = false
   intoKept = false
   if full:
@@ -2576,6 +2708,7 @@ proc startWith(): bool =
   # (0.99.23: rectangles as records where the backend draws instances -- $RETRO_INSTANCING=0 not;
   # a driver that draws them wrong, the self test again with corners)
   instRefused = getEnv("RETRO_INSTANCING") == "0"
+  if getEnv("RETRO_GPU_STRIPS") == "0": gpuStrips = false
   var tested = fbW > 0 and fbH > 0 and gpuSelfTest()
   if not tested and fbW > 0 and fbH > 0 and be.drawInst != nil and gpuCaps.instances and not instRefused:
     instRefused = true

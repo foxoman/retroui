@@ -3,6 +3,15 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.24 (memory, the GPU, the processor)
+
+- Nothing to change. A shape built from data every frame is cheap on the GPU now (only its edges
+  sent); the shaders' shapes (`roundRect`, `softRoundRect`, `arc`, `thickLine`, `disc`) still cost
+  nothing as they change -- prefer them for what moves.
+- Switches, for a device that misbehaves: `setGpuStrips(false)`, `setGlPrograms(false)`,
+  `setVulkanIncremental(false)` (`RETRO_GPU_STRIPS=0`, `RETRO_GL_PROGRAMS=0`,
+  `RETRO_VULKAN_INCREMENTAL=0`).
+
 ## 0.99.23 (hardening; the apps' reports)
 
 - A sheet whose actions are made only while it is open: compare its answer with the last action

@@ -1383,6 +1383,9 @@ typedef unsigned int EGLBoolean_;
 #define R_EGL_DEPTH_SIZE 0x3025
 #define R_EGL_NATIVE_VISUAL_ID 0x302E
 #define R_EGL_CONTEXT_CLIENT_VERSION 0x3098
+#define R_EGL_EXTENSIONS 0x3055
+#define R_EGL_HEIGHT 0x3056
+#define R_EGL_BUFFER_AGE_EXT 0x313D
 #define R_EGL_CONTEXT_LOST 0x300E
 #define R_EGL_BAD_ALLOC 0x3003
 #define R_EGL_BAD_CURRENT_SURFACE 0x3007
@@ -1410,6 +1413,12 @@ static struct {
   EGLBoolean_ (*Terminate)(EGLDisplay_);
   EGLint_ (*GetError)(void);
   void *(*GetProcAddress)(const char *);
+  /* (0.99.24: what changed shown alone -- the buffer's age known, the frame drawn into it where
+     it changed; told to the system, which composes only that. Each nil where the driver lacks it) */
+  const char *(*QueryString)(EGLDisplay_, EGLint_);
+  EGLBoolean_ (*QuerySurface)(EGLDisplay_, EGLSurface_, EGLint_, EGLint_ *);
+  EGLBoolean_ (*SwapWithDamage)(EGLDisplay_, EGLSurface_, EGLint_ *, EGLint_);
+  int hasAge;
 } gl;
 
 static int glLoad(void) {
@@ -1425,6 +1434,8 @@ static int glLoad(void) {
   SYM(DestroyContext, "eglDestroyContext"); SYM(Terminate, "eglTerminate");
   SYM(GetError, "eglGetError"); SYM(GetProcAddress, "eglGetProcAddress");
 #undef SYM
+  *(void **)&gl.QueryString = dlsym(gl.lib, "eglQueryString");
+  *(void **)&gl.QuerySurface = dlsym(gl.lib, "eglQuerySurface");
   gl.gles = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
   return 1;
 }
@@ -1459,8 +1470,12 @@ static void syncSystemBarsGl(void) {
 }
 
 static int glContext(void) {
+  /* (0.99.24: OpenGL ES 3 asked for first -- the frame's rectangles as records, ETC2 read by the
+     GPU --, 2 where the device has no 3) */
+  const EGLint_ c3[] = { R_EGL_CONTEXT_CLIENT_VERSION, 3, R_EGL_NONE };
   const EGLint_ ca[] = { R_EGL_CONTEXT_CLIENT_VERSION, 2, R_EGL_NONE };
-  gl.ctx = gl.CreateContext(gl.dpy, gl.cfg, 0, ca);
+  gl.ctx = gl.CreateContext(gl.dpy, gl.cfg, 0, c3);
+  if (!gl.ctx) gl.ctx = gl.CreateContext(gl.dpy, gl.cfg, 0, ca);
   if (!gl.ctx) return 0;
   gl.gen++;
   return 1;
@@ -1500,6 +1515,15 @@ int uirelays_gl_start(void) {
   gl.dpy = gl.GetDisplay(0);
   EGLint_ ma, mi;
   if (!gl.dpy || !gl.Initialize(gl.dpy, &ma, &mi)) { gl.dpy = 0; return 0; }
+  {
+    const char *ext = gl.QueryString ? gl.QueryString(gl.dpy, R_EGL_EXTENSIONS) : 0;
+    gl.hasAge = ext && gl.QuerySurface && strstr(ext, "EGL_EXT_buffer_age") != 0;
+    gl.SwapWithDamage = 0;
+    if (ext && strstr(ext, "EGL_KHR_swap_buffers_with_damage"))
+      *(void **)&gl.SwapWithDamage = gl.GetProcAddress("eglSwapBuffersWithDamageKHR");
+    if (!gl.SwapWithDamage && ext && strstr(ext, "EGL_EXT_swap_buffers_with_damage"))
+      *(void **)&gl.SwapWithDamage = gl.GetProcAddress("eglSwapBuffersWithDamageEXT");
+  }
   const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
                          R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
                          R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
@@ -1578,12 +1602,42 @@ void *uirelays_gl_proc(const char *name) {
   return p;
 }
 
+/* How many frames old the window's buffer is about to be drawn into: 1 the frame shown last, 0 not
+   known (no EGL_EXT_buffer_age, a new surface). (0.99.24) */
+int uirelays_gl_age(void) {
+  if (!gl.on || !gl.surf || !gl.hasAge) return 0;
+  EGLint_ v = 0;
+  if (!gl.QuerySurface(gl.dpy, gl.surf, R_EGL_BUFFER_AGE_EXT, &v)) return 0;
+  return v;
+}
+
+static int glSwapWith(const int *rects, int n);
+
 /* The frame drawn shown. 0: drawing with the GPU cannot go on. */
-int uirelays_gl_swap(void) {
+int uirelays_gl_swap(void) { return glSwapWith(0, 0); }
+
+/* The same, only `rects` (x, y, w, h each, rows from the top) changed since the last: the system
+   composes only them where it can. (0.99.24) */
+int uirelays_gl_swap_damage(const int *rects, int n) { return glSwapWith(rects, n); }
+
+static int glSwapWith(const int *rects, int n) {
   if (!gl.on) return 0;
   if (!gl.surf) return 1;            /* no window now: nothing to show */
   syncSystemBarsGl();
-  if (!gl.SwapBuffers(gl.dpy, gl.surf)) {
+  EGLBoolean_ ok;
+  EGLint_ h = 0;
+  if (rects && n > 0 && n <= 64 && gl.SwapWithDamage && gl.QuerySurface &&
+      gl.QuerySurface(gl.dpy, gl.surf, R_EGL_HEIGHT, &h) && h > 0) {
+    EGLint_ r[256];
+    for (int i = 0; i < n; i++) {
+      r[4 * i] = rects[4 * i];
+      r[4 * i + 1] = h - rects[4 * i + 1] - rects[4 * i + 3];    /* (EGL's rows count from the bottom) */
+      r[4 * i + 2] = rects[4 * i + 2];
+      r[4 * i + 3] = rects[4 * i + 3];
+    }
+    ok = gl.SwapWithDamage(gl.dpy, gl.surf, r, n);
+  } else ok = gl.SwapBuffers(gl.dpy, gl.surf);
+  if (!ok) {
     EGLint_ e = gl.GetError();
     if (e == R_EGL_CONTEXT_LOST) {
       glSurfaceDrop();
