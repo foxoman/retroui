@@ -22,6 +22,6 @@ app "Contacts", 420, 300:
     book.add draft
     history.record("Add", book, before)   # Undo puts `before` back
     draft = Contact()
-  mark "add"
+  #> mark "add"
   gridOf(book, sel, height = 3)
   undoKeys(history)                  # Ctrl+Z and Ctrl+Y, after the text boxes

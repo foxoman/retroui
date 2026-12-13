@@ -16,13 +16,13 @@ var newTask = ""
 app "To do", 320, 240:
   row([-1, 0]):
     edit newTask
-    mark "new"
+    #> mark "new"
     if button("&Add", isDefault = true) and newTask.len > 0:
       tasks.add newTask
       done.add false
       newTask = ""
   checkList(tasks, done, rows = 6)
-  mark "list"
+  #> mark "list"
   row:
     if button("&Clear done", enabled = true in done):
       for i in countdown(tasks.high, 0):

@@ -26,7 +26,7 @@ app "Tasks", 320, 560, GlossLight:
     tableGroup "":
       for i, t in tasks.mpairs:
         if checkRow(t.title, t.done, accessory = taChevron, key = $i).clicked: open = i
-        if i == 0: mark "first"
+        #> if i == 0: mark "first"
   else:
     template t: untyped = tasks[open]
     if navBar("Task", back = "Tasks") == npBack or backPressed():   # its Back, the phone's
@@ -36,6 +36,6 @@ app "Tasks", 320, 560, GlossLight:
       edit t.title
       tableGroup "Due":
         if tableSwitch("On a Day", t.hasDay, glyph = nfCalendar): t.day = today()
-        mark "on a day"
+        #> mark "on a day"
       if t.hasDay: dateWheels(t.day)
       segmented(["None", "Low", "Medium", "High"], t.priority)

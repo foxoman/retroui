@@ -16,7 +16,7 @@ app "Shop", 300, 360:
     of "shop":
       pageHeader(nav, "Shop")
       if button("Dates, 1 kg"): nav.push("dates")
-      mark "dates"
+      #> mark "dates"
       button("Coffee, 250 g")
     of "dates":
       pageHeader(nav, "Dates, 1 kg")       # Back: its button, the phone's, Esc

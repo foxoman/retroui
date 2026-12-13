@@ -28,7 +28,7 @@ app "Tasks", 320, 520, GlossLight:
   discard navBar("Tasks")
   row([-1, 0]):
     edit(newTitle, hint = "New task")
-    mark "new"
+    #> mark "new"
     if button("Add") or keyHit(KeyEnter):
       if newTitle.len > 0:
         tasks.add Task(title: newTitle)
@@ -37,5 +37,5 @@ app "Tasks", 320, 520, GlossLight:
   tableGroup "":
     for i, t in tasks.mpairs:
       let h = checkRow(t.title, t.done, key = $i)   # a tap on its circle ticks it
-      if i == 0: mark "first"
+      #> if i == 0: mark "first"
       if h.toggled: save()

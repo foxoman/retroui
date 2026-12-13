@@ -1071,9 +1071,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - `tutorials/` -- the lessons, easy to advanced. Each step is a whole
   program (`tutorials/LESSON/stepN.nim`, with `#>` script lines the lesson
   leaves out; `#> build-only` for those built, not pictured), shown in the
-  lesson's README.md as it is. `nimble tutorials` (`sh
+  lesson's README.md as it is. A step builds by itself with `nim c` as a
+  reader copies it: the picture's own calls (`mark`) go in an indented `#> `
+  line, a comment there, code only in the picture's build (issue 13: bare
+  `mark` lines broke every step that had one). `nimble tutorials` (`sh
   tools/tutorialshots/make.sh`) remakes the pictures and builds every
-  step for every system; CI checks the lessons show their steps' code.
+  step for every system; CI checks the lessons show their steps' code and
+  that each step builds alone.
 
 ## Before you change anything
 

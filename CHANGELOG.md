@@ -1,5 +1,13 @@
 # Changes
 
+## 0.99.26 (not released yet)
+
+- **Every tutorial step builds by itself** (issue 13): 16 steps called `mark`, a helper of the
+  tool that makes the lessons' pictures, and failed to compile when copied out ("undeclared
+  identifier: 'mark'"). The picture's own calls are comments in the steps now (an indented `#> `
+  line, made code only in the pictures' build), and lesson 17's README shows none. Lesson 6 used
+  `Feed`, a name gone since 0.99.20: `NewsFeed` now. CI builds each step alone.
+
 ## 0.99.25
 
 The fastest for 2027, measured: what was left after 0.99.24 -- Vulkan turning the frame itself,

@@ -20,5 +20,5 @@ app "Contacts", 480, 380:
   if button("&Add", enabled = formValid(draft)):   # grayed until the form is right
     book.add draft
     draft = Contact()
-  mark "add"
+  #> mark "add"
   gridOf(book, sel, height = 4)      # a column for each field; a header's click sorts

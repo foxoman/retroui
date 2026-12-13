@@ -24,7 +24,7 @@ app "Notes", 320, 520, GlossLight:
     if navBar("Notes", action = "New") == npAction:
       notes.add ""
       open = notes.high
-    mark "new"
+    #> mark "new"
     tableGroup "":
       for i, n in notes:
         if tableRow(titleOf(n), "", taChevron, key = $i).clicked: open = i
@@ -34,4 +34,4 @@ app "Notes", 320, 520, GlossLight:
       open = -1
     else:
       editArea(notes[open], lines = -1)   # the rest of the page
-      mark "text"
+      #> mark "text"

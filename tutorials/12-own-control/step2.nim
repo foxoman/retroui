@@ -28,5 +28,5 @@ var level = 30
 
 app "Gauge", 220, 190:
   if gauge(level): discard           # true on the frames it changed
-  mark "gauge"
+  #> mark "gauge"
   label "Level: " & $level

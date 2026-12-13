@@ -37,7 +37,6 @@ app "Tasks", 320, 520, GlossLight:
   tableGroup "":
     for i, t in tasks.mpairs:
       let h = checkRow(t.title, t.done, key = $i)   # a tap on its circle ticks it
-      if i == 0: mark "first"
       if h.toggled: save()
 ```
 
@@ -73,7 +72,6 @@ app "Tasks", 320, 560, GlossLight:
     tableGroup "":
       for i, t in tasks.mpairs:
         if checkRow(t.title, t.done, accessory = taChevron, key = $i).clicked: open = i
-        if i == 0: mark "first"
   else:
     template t: untyped = tasks[open]
     if navBar("Task", back = "Tasks") == npBack or backPressed():   # its Back, the phone's
@@ -113,7 +111,6 @@ app "Tasks", 320, 440, GlossLight:
         let x = editRow(t, i)          # its minus, then Delete; its grip, dragged
         if x.kind != reNone: e = x
       else: discard tableRow(t)
-      if i == 1: mark "second"
     case e.kind                        # the list changed after the rows were drawn
     of reDelete: tasks.delete(e.index)
     of reMove:

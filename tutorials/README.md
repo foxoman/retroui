@@ -1,6 +1,6 @@
 # Tutorials
 
-Step-by-step lessons, from a first window to your own controls, the stores, a whole phone app, a desktop app by the guidelines and a game. Each step is a whole program you can run, with a picture of what it draws; the pictures are made from the very programs (`sh tools/tutorialshots/make.sh`), so code and pictures never drift apart. Start with [Start here](00-start-here/), then go in order, or jump to what you need.
+Step-by-step lessons, from a first window to your own controls, the stores, a whole phone app, a desktop app by the guidelines and a game. Each step is a whole program you can run, with a picture of what it draws; the pictures are made from the very programs (`sh tools/tutorialshots/make.sh`), so code and pictures never drift apart. A step builds by itself, `nim c -r step1.nim` as well as `retrokit run step1.nim` (which adds `-d:release -d:useMalloc`, nothing more); its `#>` lines are the picture's script, comments to Nim, and can go. Start with [Start here](00-start-here/), then go in order, or jump to what you need.
 
 | | Lesson | You make | Time |
 |---|---|---|---|

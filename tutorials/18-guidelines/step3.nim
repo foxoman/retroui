@@ -20,7 +20,7 @@ app "Report", 460, 260:
   let before = body
   if edit(body):
     history.record("Typing", body, before, merge = "body")
-  mark "body"
+  #> mark "body"
   undoKeys(history)                         # Ctrl+Z, Ctrl+Y
   statusbar(if history.changed: "Modified" else: "Saved")
   closeGuard(history.changed, "Report") do () -> bool:

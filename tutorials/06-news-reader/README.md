@@ -17,13 +17,13 @@ const sample = """<rss><channel><title>Nim News</title>
 <item><title>A new tutorial series</title><pubDate>Sun, 01 Nov 2026 08:00:00 GMT</pubDate></item>
 </channel></rss>"""
 
-var reading: Job[Feed] = nil         # (a job while it runs)
-var news: Feed
+var reading: Job[NewsFeed] = nil         # (a job while it runs)
+var news: NewsFeed
 
 app "News", 340, 150:
   if button("&Read the news"):
     # on a worker thread: here a feed in the program; fetch(url) brings one from the web
-    reading = job(proc (): Feed = parseFeed(sample))
+    reading = job(proc (): NewsFeed = parseFeed(sample))
   if reading != nil and reading.done:          # read between frames, like a click
     news = reading.value
     reading = nil
@@ -33,7 +33,7 @@ app "News", 340, 150:
 
 ![Read the news, then Nim News and two headlines](step1.png)
 
-- `job(proc (): Feed = ...)` runs the proc on a worker and returns a `Job[Feed]` at once.
+- `job(proc (): NewsFeed = ...)` runs the proc on a worker and returns a `Job[NewsFeed]` at once.
 - In the frames: `done`, then its `value`. The kit draws a frame when it ends.
 - `fetch(url)` is the same for a web request: `fetch("https://nim-lang.org/feed.xml")`, then `parseFeed(j.value.body)`. Here the feed is in the program, so the lesson runs without a network.
 - The worker's proc touches no control and no global of the app: it is handed what it needs (here, the text) and returns what it made.
@@ -73,15 +73,15 @@ app "News", 520, 220:
 import retroui
 import retroui/[jobs, feeds]
 
-var reading: Job[Feed] = nil
-var news: Feed
+var reading: Job[NewsFeed] = nil
+var news: NewsFeed
 var problem = ""
 
 app "News", 360, 120:
   row:
     if button("&Refresh", enabled = reading == nil):
       problem = ""
-      reading = job(proc (): Feed = parseFeed("<html>not a feed</html>"))   # raises
+      reading = job(proc (): NewsFeed = parseFeed("<html>not a feed</html>"))   # raises
     if reading != nil: spinner()     # turning while it works
   if reading != nil and reading.ended:
     if reading.done: news = reading.value
@@ -104,4 +104,4 @@ A job that raises ends `failed`, its `error` the exception's message: show it in
 
 ## Try it
 
-Add a Cancel button: a job made with `proc (c: JobCtl): Feed` can check `c.cancelled` and stop; `reading.cancel()` asks it to. Report `c.progress(f)` and show it with `progress(reading.progress)`.
+Add a Cancel button: a job made with `proc (c: JobCtl): NewsFeed` can check `c.cancelled` and stop; `reading.cancel()` asks it to. Report `c.progress(f)` and show it with `progress(reading.progress)`.

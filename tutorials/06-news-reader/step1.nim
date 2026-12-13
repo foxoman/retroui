@@ -11,14 +11,14 @@ const sample = """<rss><channel><title>Nim News</title>
 <item><title>A new tutorial series</title><pubDate>Sun, 01 Nov 2026 08:00:00 GMT</pubDate></item>
 </channel></rss>"""
 
-var reading: Job[Feed] = nil         # (a job while it runs)
-var news: Feed
+var reading: Job[NewsFeed] = nil         # (a job while it runs)
+var news: NewsFeed
 
 app "News", 340, 150:
   if button("&Read the news"):
     # on a worker thread: here a feed in the program; fetch(url) brings one from the web
-    reading = job(proc (): Feed = parseFeed(sample))
-  mark "read"
+    reading = job(proc (): NewsFeed = parseFeed(sample))
+  #> mark "read"
   if reading != nil and reading.done:          # read between frames, like a click
     news = reading.value
     reading = nil

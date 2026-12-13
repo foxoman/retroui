@@ -13,10 +13,10 @@ app "Report", 460, 280:
     all = mixedOf(inSummary)                # the copy made from the real thing
     changed = false
     open = true
-  mark "properties"
+  #> mark "properties"
   let answer = propertySheet(open, "Report Properties", page, ["Summary"], 320, changed):
     if checkbox("&All sections in the summary", all): changed = true
-    mark "all"
+    #> mark "all"
     helpText "On: every section's first lines; off: none; mixed: as each section says."
   if answer in {saOk, saApply} and all != csMixed:
     for v in inSummary.mitems: v = all == csOn   # OK and Apply put the copy in

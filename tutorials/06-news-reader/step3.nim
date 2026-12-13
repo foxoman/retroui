@@ -6,16 +6,16 @@
 import retroui
 import retroui/[jobs, feeds]
 
-var reading: Job[Feed] = nil
-var news: Feed
+var reading: Job[NewsFeed] = nil
+var news: NewsFeed
 var problem = ""
 
 app "News", 360, 120:
   row:
     if button("&Refresh", enabled = reading == nil):
       problem = ""
-      reading = job(proc (): Feed = parseFeed("<html>not a feed</html>"))   # raises
-    mark "refresh"
+      reading = job(proc (): NewsFeed = parseFeed("<html>not a feed</html>"))   # raises
+    #> mark "refresh"
     if reading != nil: spinner()     # turning while it works
   if reading != nil and reading.ended:
     if reading.done: news = reading.value

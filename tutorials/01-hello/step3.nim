@@ -14,6 +14,6 @@ app "Hello", 320, 150:
     if button("&Greet", isDefault = true):   # true on the frame it is clicked
       greeted = "Hello, " & name & "!"
       inc times
-    mark "greet"
+    #> mark "greet"
     if button("E&xit"): quitApp()
   label greeted & (if times > 1: " (" & $times & " times)" else: "")

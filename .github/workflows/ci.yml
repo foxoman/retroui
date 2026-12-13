@@ -67,6 +67,10 @@ jobs:
           python3 tools/exportdocs.py
           python3 tools/skillnames.py
           python3 tools/tutorialshots/gen.py --check
+      - name: "Every tutorial step builds by itself, as a reader copies it (issue 13: the pictures' mark lines broke 16 of them)"
+        run: |
+          ls tutorials/*/step*.nim | xargs -P "$(nproc)" -I{} sh -c \
+            'nim check --hints:off --warnings:off --path:src --path:tests "{}" > /dev/null 2>&1 || { echo "does not build by itself: {}"; exit 1; }'
       - name: Tests
         # (as many at once as the runner has cores; one that fails among
         # the others is run again alone: "flaky" when it passes then)

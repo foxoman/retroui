@@ -16,7 +16,7 @@ build = os.path.join(here, "build")
 
 def shown(lines):
     """The code the lesson shows."""
-    code = [l for l in lines if not l.startswith("#>") and not l.strip().startswith("mark ")]
+    code = [l for l in lines if not l.strip().startswith("#>")]
     while code and not code[0].strip():
         code.pop(0)
     return "\n".join(code) + "\n"
@@ -51,6 +51,8 @@ for lesson, path, lines in steps():
     for l in lines:
         if l.startswith("#>") or l.strip() == "import retroui":
             continue
+        if l.strip().startswith("#> "):        # (indented: code for the picture only, `mark`)
+            l = l.replace("#> ", "", 1)
         if l.startswith("import ") or l.startswith("from "):
             imports.add(l)
             continue
