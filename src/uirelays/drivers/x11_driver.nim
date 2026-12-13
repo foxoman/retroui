@@ -916,9 +916,23 @@ var gGpu = false    ## the window is drawn with OpenGL
 var gEventWindow = 0   ## the window the X event being read is for (`Event.window`)
 var gShmState = 0      ## MIT-SHM: 0 not tried, 1 working, -1 not to be had
 
+var gEventTime: uint32     # (the X event being read: its server time, ms; 0 none)
+
+proc systemTime(t: uint32): int64 =
+  ## An X server's time -- milliseconds of its monotonic clock, 32 bits -- in this
+  ## program's (CLOCK_MONOTONIC): on Linux the server keeps the same clock; one
+  ## that is not within 2 s before now (another machine's server) is not known: 0
+  if t == 0: return 0
+  let now = getMonoTime().ticks div 1_000_000
+  let ago = int64((uint32(now and 0xFFFFFFFF) - t) and 0xFFFFFFFF'u32)
+  if ago < 2000: now - ago else: 0
+
 proc pushEvent(e: input.Event) =
   var e = e
   e.window = gEventWindow
+  if e.time == 0 and e.kind in {KeyDownEvent, KeyUpEvent, TextInputEvent, MouseDownEvent, MouseUpEvent,
+                                MouseMoveEvent, MouseWheelEvent}:
+    e.time = systemTime(gEventTime)
   # Pointer motion is coalesced: X11 sends one event per hardware sample --
   # a thousand a second with the mice that report that fast -- and a host that
   # repaints per event would repaint a thousand times to follow one sweep of
@@ -927,6 +941,8 @@ proc pushEvent(e: input.Event) =
   # else in between (a click, a key) ends the run and is kept in order.
   if e.kind == MouseMoveEvent and eventQueue.len > 0 and
      eventQueue[^1].kind == MouseMoveEvent and eventQueue[^1].window == e.window:
+    # (the first one's time kept: the move waited since then)
+    if eventQueue[^1].time != 0 and e.time != 0: e.time = eventQueue[^1].time
     eventQueue[^1] = e
   else:
     eventQueue.add e
@@ -2167,10 +2183,17 @@ proc extraEvent(xev: XEvent; id: int): bool =
 proc processXEvent(xev: XEvent) =
   # (a window besides the program's own: its events carry its number)
   gEventWindow = if gWins.len > 0: winOfXid(xev.xany.window) else: 0
+  # (a key's, a button's or a move's server time: the three keep it in the same place)
+  gEventTime = case xev.theType
+               of KeyPress, KeyRelease, ButtonPress, ButtonRelease, MotionNotify: uint32(xev.xkey.time)
+               else: 0'u32
   if gEventWindow != 0 and extraEvent(xev, gEventWindow):
     gEventWindow = 0
+    gEventTime = 0
     return
-  defer: gEventWindow = 0
+  defer:
+    gEventWindow = 0
+    gEventTime = 0                     # (0.99.25: none left for what comes after -- a key's repeat)
   case xev.theType
   of Expose:
     if xev.xexpose.count == 0 and gGpu:

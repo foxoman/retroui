@@ -208,15 +208,31 @@ proc winOfSurface(s: uint32): WlWin =
 
 var debugEvents = getEnv("RETRO_WAYLAND_DEBUG") == "2"
 
+var wlTime: uint32   # (the input message being read: its time, ms; 0 none -- a key's repeat has none)
+
+proc systemTime(t: uint32): int64 =
+  ## (a compositor's time -- milliseconds of its monotonic clock, 32 bits -- in this program's: the
+  ## same clock where it is within 2 s before now, else not known: 0)
+  if t == 0: return 0
+  var ts: Timespec
+  discard clock_gettime(CLOCK_MONOTONIC, ts)
+  let now = int64(ts.tv_sec) * 1000 + int64(ts.tv_nsec) div 1_000_000
+  let ago = int64((uint32(now and 0xFFFFFFFF) - t) and 0xFFFFFFFF'u32)
+  if ago < 2000: now - ago else: 0
+
 proc pushEvent(e: input.Event; win = 0) =
   var e = e
   e.window = win
+  if e.time == 0 and e.kind in {KeyDownEvent, KeyUpEvent, TextInputEvent, MouseDownEvent, MouseUpEvent,
+                                MouseMoveEvent, MouseWheelEvent}:
+    e.time = systemTime(wlTime)
   if debugEvents:
     stderr.writeLine "wayland event: ", e.kind, " window ", win, " at ", e.x, ",", e.y,
                      " key ", e.key, " button ", e.button, " clicks ", e.clicks, " mods ", e.mods
   # (a move behind another not read yet replaces it)
   if e.kind == MouseMoveEvent and eventQueue.len > 0 and
      eventQueue[^1].kind == MouseMoveEvent and eventQueue[^1].window == win:
+    if eventQueue[^1].time != 0 and e.time != 0: e.time = eventQueue[^1].time   # (it waited since)
     eventQueue[^1] = e
   else:
     eventQueue.add e
@@ -834,7 +850,7 @@ proc pointerEvent(m: var WlMsg) =
                             x: OutsideWindow, y: OutsideWindow), w.id)
     pointerWin = -1
   of 2:                                                       # motion
-    discard m.u32
+    wlTime = m.u32
     pointerX = m.fixed
     pointerY = m.fixed
     let w = winById(pointerWin)
@@ -845,6 +861,7 @@ proc pointerEvent(m: var WlMsg) =
   of 3:                                                       # button
     let serial = m.u32
     let time = m.u32
+    wlTime = time
     let button = m.u32
     let state = m.u32
     inputSerial = serial
@@ -937,7 +954,7 @@ proc keyboardEvent(m: var WlMsg) =
     shiftDown = false
   of 3:                                                       # key
     inputSerial = m.u32
-    discard m.u32
+    wlTime = m.u32
     let key = int(m.u32)
     let state = m.u32
     if state == 1:
@@ -980,7 +997,7 @@ proc touchEvent(m: var WlMsg) =
   case m.op
   of 0:                                                       # down
     let serial = m.u32
-    discard m.u32
+    wlTime = m.u32
     let s = m.u32
     let id = m.i32
     let x = m.fixed
@@ -1001,7 +1018,7 @@ proc touchEvent(m: var WlMsg) =
     buttonsDown.incl LeftButton
   of 1:                                                       # up
     discard m.u32
-    discard m.u32
+    wlTime = m.u32
     let id = m.i32
     if id != touchPrimary: return
     touchPrimary = -1
@@ -1011,7 +1028,7 @@ proc touchEvent(m: var WlMsg) =
     pushEvent(input.Event(kind: MouseUpEvent, button: LeftButton,
                           x: w.toPx(touchX), y: w.toPx(touchY)), w.id)
   of 2:                                                       # motion
-    discard m.u32
+    wlTime = m.u32
     let id = m.i32
     let x = m.fixed
     let y = m.fixed
@@ -1144,6 +1161,9 @@ proc textInputEvent(m: var WlMsg) =
   else: discard
 
 proc dispatchOne(m: var WlMsg) =
+  # (0.99.25: an input message sets it as it is read; none left for what comes after -- a key's repeat)
+  wlTime = 0
+  defer: wlTime = 0
   if m.obj == 1:                                              # wl_display
     case m.op
     of 0:

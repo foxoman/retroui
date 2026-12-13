@@ -32,6 +32,7 @@ typedef struct {
   int32_t kind, x, y, button, clicks, key, meta;
   char text[8];
   float pressure, tilt, azimuth, twist;   /* a pen's (pressure < 0: not a pen) */
+  int64_t time;                           /* (0.99.25: Android's input time; 0 here, not known) */
 } UrEvent;
 
 /* meta bits as on Android, so the Nim side reads both the same way */
