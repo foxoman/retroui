@@ -419,6 +419,35 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.26 against 0.99.25
+
+Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare
+v0.99.25 --runs 3`; Vulkan and OpenGL by the same scenes, each twice, the medians; the first
+frame ten times each; lag and the soak in turn too). This release adds what only a device can say
+-- the lag to the glass, which part of the memory grows -- and frames paced on Android, none of it
+on Xvfb; so here:
+
+- The processor: every scene the same within the noise, and no allocation a frame in any of them
+  (the first comparison found one a frame in each: the minute's memory sample, see the
+  changelog). Bunnymark read 15% slower in the comparison and was run again in turn, quiet: 7.55 ms
+  against 7.43, the medians of four. A window at rest 16.2 MB against 16.1, its first frame 75 ms
+  against 77.
+- Vulkan (lavapipe) and OpenGL (llvmpipe): every scene the same time a frame within the noise,
+  the same memory, no allocation a frame (turned: 0.36, the minute's sample of memory's parts on
+  the kit's thread -- the bench counts every thread's).
+- Vulkan's first frame (the rest scene, the median of ten): 123.5 ms, where 0.99.25's came at 133.5
+  and this release's with its early thread off at 144 -- the device made meanwhile, 48 to 58 ms on
+  its thread.
+- Lag (`--latency`, in turn, the medians of two runs each): the same -- the processor 0.4 to 0.5
+  ms, OpenGL 4.0 to 5.0, Vulkan 4.5 to 5.6, each way. The lead from the system's times is a
+  finger's, the pacing Android's: X11's mouse is neither.
+- Memory that keeps growing (`tools/scenesoak.py`'s measure, three minutes, Vulkan): the feed's
+  floor +12 KB a minute (0.99.25 +24), the messages' +4 (+0) -- both flat; their peaks 238.5 and
+  163.1 MB against 237.3 and 164.5.
+- Vulkan's memory in blocks, measured and left off: the test's frame had 9 allocations (5.4 MB);
+  4 MB blocks made 3 but set aside 9.2 MB, 1 MB blocks 8 and 7.2 MB -- the kit already packs small
+  pictures into atlases, and a phone's driver gives all of a block at once.
+
 ## 0.99.25 against 0.99.24
 
 Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare

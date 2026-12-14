@@ -2656,14 +2656,58 @@ proc startWith(): bool
 var gpuPassedOver = ""
   ## (0.99.5) The APIs tried before the one that draws, each with why it does not.
 
+var
+  earlyApi = -1                       # (0.99.26: the API whose device an early thread makes)
+  guardReadEarly = false              # (... and the guard read then: not again, it says "starting")
+
+proc startGpuEarly() {.nimcall.} =
+  ## (0.99.26) As the app starts: the first API's device made on a thread of its own, where the
+  ## frames will be drawn with it -- the guard written first, so a start that stops the app there is
+  ## counted as one of that API's. RETRO_GPU_EARLY=0: not.
+  if gpuWanted == gmCpu or gpuTried or earlyApi >= 0 or getEnv("RETRO_GPU_EARLY") == "0": return
+  if getEnv("RETRO_GPU").toLowerAscii in ["0", "cpu"]: return
+  if gpuRelays.startGpu == nil and gpuRendererRelays == nil: return
+  let tried = gpuApisTried()
+  if tried.len == 0 or gpuEarly[tried[0]].start == nil: return
+  let api = tried[0]
+  let forced = getEnv("RETRO_GPU").toLowerAscii in ["1", "gpu"]
+  if gpuWanted == gmAuto and not forced and not hasGpuDevice(): return
+  readGuard()
+  guardReadEarly = true
+  if guardFails[api] >= gpuStartTries and not forced: return
+  guardStarting = ord(api)
+  writeGuard()
+  earlyApi = ord(api)
+  gpuEarly[api].start()
+
+gpuStartEarly = startGpuEarly
+
+var earlyGuardOff = false
+
+proc gpuEarlyTick*() =
+  ## (0.99.26) Each frame, on the app's thread: the early thread ended without stopping the app --
+  ## the guard's "starting" taken off (a start the system ends meanwhile is not the API's fault);
+  ## the frames' start on the GPU writes it again.
+  if earlyApi < 0 or earlyGuardOff: return
+  let f = gpuEarly[GpuApi(earlyApi)].finished
+  if f != nil and f():
+    earlyGuardOff = true
+    if guardStarting == earlyApi: guardOff()
+
 proc startGpu(): bool =
   ## The GPU tried (once): each API of `gpuApisTried` in turn -- the newest first -- until one
   ## starts and draws its first frame right; OpenGL with the renderer's own relays first when it
   ## has them (Vulkan's OpenGL ES, ANGLE), else the driver's. None: the CPU, nothing shown.
   gpuTried = true
+  defer:
+    # (0.99.26: the early thread waited for, done with)
+    if earlyApi >= 0:
+      if gpuEarly[GpuApi(earlyApi)].done != nil: gpuEarly[GpuApi(earlyApi)].done()
+      earlyApi = -1
   if gpuWanted == gmCpu: return false
   gpuNoDevice = false
-  readGuard()
+  if guardReadEarly: guardReadEarly = false
+  else: readGuard()
   var why: seq[string]
   template started() =
     gpuPassedOver = why.join("; ")      # (what was tried first, and why it does not draw)
@@ -2707,6 +2751,8 @@ proc startWith(): bool =
   gpuFramesOk = 0
   gpuStartedAt = getMonoTime()
   var why = ""
+  gpuPresentId = nil                                  # (0.99.26: the backend's own, if it times frames)
+  gpuGlassNs = nil
   let tStart = profBegin("GPU: started")              # (0.99.25: the backend's start, all of it)
   let started = be.start(why)
   profEnd("GPU: started", tStart)

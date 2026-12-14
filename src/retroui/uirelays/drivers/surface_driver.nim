@@ -14,6 +14,7 @@ type
     text: array[8, char]
     pressure, tilt, azimuth, twist: float32   # a pen's (pressure < 0: not a pen)
     time: int64                               # (0.99.25) when it happened, ms of CLOCK_MONOTONIC; 0 not known
+    moveUs: int64                             # (0.99.26) a move: when its place was, us; 0 not known
 
 const
   evMove = 1'i32
@@ -171,6 +172,7 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
               phase: GesturePhase(clamp(r.button, 0, 2)))
   else: return false
   if r.kind in evMove .. evText: e.time = r.time     # (0.99.25: when the system says it happened)
+  if r.kind == evMove: e.moveUs = r.moveUs           # (0.99.26: when its place was)
   true
 
 proc pack(c: Color): uint32 =

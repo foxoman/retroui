@@ -19,6 +19,10 @@
 ##   incremental present), the shapes drawn as strips, how Vulkan's window images are turned
 ##   (pre-rotation; the check turned the device itself where it can), each input's time to the
 ##   screen, and the frame report's facts (OpenGL's programs kept, Vulkan's present mode, ...).
+##   (0.99.26) Each input's time to the glass and a frame's wait at the screen, as the system says
+##   when each frame was there (Vulkan's display timing, EGL's frame timestamps); whether Vulkan's
+##   device was made as the app started; the memory as the map and Android itself count it (its
+##   graphics the GPU's), and which part of it grows.
 ##
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there (the script's answer) before going on.
@@ -35,7 +39,7 @@
 
 import std/[os, strutils, exitprocs]
 import retroui
-import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof]
+import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof, memwatch]
 import retroui/uirelays/services
 from retroui/gfx import scrollMoves, scrollMoveWhy
 
@@ -110,6 +114,26 @@ proc deviceFacts() =
     say "INFO input to the screen: " & formatFloat(st.median, ffDecimal, 1) & " ms the median, " &
         formatFloat(st.p95, ffDecimal, 1) & " for 95 in 100, " & formatFloat(st.most, ffDecimal, 1) &
         " the most (" & $st.n & " inputs, " & $st.fromSystem & " from the system's time)"
+  # (0.99.26: to the glass, the finger ahead, Vulkan's early device, the memory's parts)
+  let g = inputToGlassStats()
+  if g.n > 0:
+    say "INFO input to the glass: " & formatFloat(g.median, ffDecimal, 1) & " ms the median, " &
+        formatFloat(g.p95, ffDecimal, 1) & " for 95 in 100, " & formatFloat(g.most, ffDecimal, 1) &
+        " the most (" & $g.n & " inputs)"
+  else:
+    say "INFO input to the glass: the system did not say when the frames were on the screen"
+  let q = toGlassStats()
+  if q.n > 0:
+    say "INFO a frame given to the system, to the glass: " & formatFloat(q.median, ffDecimal, 1) &
+        " ms the median, " & formatFloat(q.p95, ffDecimal, 1) & " for 95 in 100"
+  if vulkanEarlyMs() > 0:
+    say "INFO Vulkan's device made as the app started, on a thread of its own: " &
+        formatFloat(vulkanEarlyMs(), ffDecimal, 1) & " ms"
+  memoryPartsSample()
+  for (name, fact) in memoryFacts(): say "INFO memory: " & name & ": " & fact
+  for gr in partsGrowth(1.0):
+    say "INFO memory grows: " & gr.part & " +" & formatFloat(gr.mbPerMinute, ffDecimal, 2) &
+        " MB a minute (over " & formatFloat(gr.minutes, ffDecimal, 1) & " minutes)"
   for (name, fact) in frameReportFacts: say "INFO " & name & ": " & fact
 
 proc finish() =

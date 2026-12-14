@@ -366,7 +366,9 @@ as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
 (the desktop audit's probes in each of the four looks, docs/desktop-audit.md:
 PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
-end of its own log), `nimble fuzz`,
+end of its own log), `python3 tools/scenesoak.py` (0.99.26: the bench's feed, messages and
+Lottie three minutes each, drawn by the CPU and by Vulkan, failing when the memory's floor
+rises more than 1 MB a minute -- the Performance workflow runs it on each push), `nimble fuzz`,
 `sh tests/run32.sh` (0.99.18: each test with the flags `tests/runall.sh` gives it; as 32-bit programs: `apt install gcc-multilib` and
 the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
@@ -886,7 +888,12 @@ by the screen's buffers' age (EGL's and Vulkan's), those shown telling
 the system only what changed, the shapes drawn as strips, Vulkan's
 incremental present and whether its window's images are turned
 (pre-rotation), each input's time to the screen, and the frame report's
-facts. The
+facts; (0.99.26) each input's time to the glass and a frame's wait at the
+screen, as the system says when each frame was there (Vulkan's
+VK_GOOGLE_display_timing, EGL's frame timestamps), whether Vulkan's device
+was made as the app started, the memory as the map and Android itself
+count it -- its graphics the GPU's, mapped or not -- and which part grows.
+The
 same secret and variable; the service account also reads the results'
 bucket (*Storage Object Viewer*). The variable `FTL_DEVICES` picks the
 devices (`model=oriole,version=33;model=gts8wifi,version=33`), else the
@@ -1598,6 +1605,13 @@ starts.
 | `RETRO_VULKAN_UPRIGHT=1` | tests: Vulkan's frame off the screen drawn upright, as a window's image is drawn straight (0.99.12) |
 | `RETRO_VULKAN_TURN=1` | tests: Vulkan's frame off the screen drawn turned -- 1 a quarter, 2 a half, 3 three quarters -- as a window's image turned is, and read back turned again (0.99.25) |
 | `RETRO_VULKAN_PREROTATE=0` | Vulkan's window images upright where the screen is held other than its own way, the system turning each frame -- not drawn turned on them (Android's pre-rotation; `vulkanTurn()`; `setVulkanPreRotation(false)`, 0.99.25) |
+| `RETRO_VULKAN_BLOCK_MB=4` | Vulkan's images and buffers made in blocks of that many MB of the device's memory, a piece of one each -- for a driver that limits how many allocations there are (off by default: each an allocation of its own; `setVulkanBlocks`, 0.99.26) |
+| `RETRO_VULKAN_TIMING=0` | Vulkan's frames not numbered for the system to say when each was on the glass (VK_GOOGLE_display_timing; `setVulkanTiming(false)`, 0.99.26) |
+| `RETRO_GL_TIMING=0` | Android: OpenGL's frames not timed on the glass (EGL_ANDROID_get_frame_timestamps; `setGlTiming(false)`, 0.99.26) |
+| `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |
+| `RETRO_TOUCH_PREDICT=0` | content a finger drags led by the finger's speed as the frames took it (0.97's), not by its places and the system's times of them (`setTouchPrediction(false)`, 0.99.26) |
+| `RETRO_FRAME_PACING=0` | Android: a frame for each move as it comes, not paced to the display's beat while something moves (`setFramePacing(false)`, 0.99.26) |
+| `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `memoryPartsOn`, 0.99.26) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
 | `RETRO_GPU_STRIPS=0` | A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a chart's area -- sent as its whole mask, not by rows of four with only its edges' coverage sent (`setGpuStrips(false)`, 0.99.24; the same pixels either way) |
 | `RETRO_GL_PROGRAMS=0` | OpenGL's programs compiled at every start, not kept on the disk as the driver's binaries (`setGlPrograms(false)`, 0.99.24) |

@@ -1,9 +1,25 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.25 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.26
+
+Nothing to change in an app. Vulkan's device is made on a thread of its own while the app starts
+(its window, its fonts, its first frame laid out). What a finger scrolls leads it by where the finger will be
+as the frame shows, from the system's own times of its places (since 0.97 from its speed as the
+frames took it); the finger's own place (`ui.mx`, `ui.my`) is as the system said, for strokes and
+drags (`setTouchPrediction(false)`: the old lead; `fingerAheadPx`). On
+Android, while something moves, frames come one a refresh -- a move between two waits for the
+next -- and a finger's moves of the refresh are waited for a moment. Where the system tells when
+each frame was on the screen (Vulkan's display timing, Android's EGL frame timestamps) the frame
+report has "input to the glass" -- the lag a person sees, the screen's queue and the compositor
+included -- and how long a frame waits at the screen: send those with a complaint of lag.
+A driver that limits how many allocations there are: `setVulkanBlocks(4)` puts Vulkan's images
+and buffers in shared blocks (off by default: they set memory aside). The memory facts name which part grows after two minutes ("grows: the rest, no
+name +7.5 MB a minute"), with Android's own count beside the map's (its graphics the GPU's).
 
 ## New in 0.99.25
 

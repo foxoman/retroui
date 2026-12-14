@@ -351,6 +351,11 @@ proc glSetTarget(t: Tex; frame: bool) =
 
 # ---- the backend's procs ----------------------------------------------------------------------------
 
+when androidApp:
+  # (0.99.26: when each frame was on the glass -- the glue's EGL_ANDROID_get_frame_timestamps)
+  proc glueGlFrameId(): int64 {.importc: "uirelays_gl_frame_id", cdecl.}
+  proc glueGlGlassNs(id: int64): int64 {.importc: "uirelays_gl_glass_ns", cdecl.}
+
 proc glStart(why: var string): bool {.nimcall.} =
   if gpuRelays.startGpu == nil or gpuRelays.gpuProc == nil or not gpuRelays.startGpu():
     why = "no OpenGL context on the window"
@@ -385,10 +390,17 @@ proc glStart(why: var string): bool {.nimcall.} =
   glGen = -1
   glDropState()
   glBinsLoad()
+  when androidApp:
+    # (0.99.26: the window's own EGL surface tells when its frames were on the glass: asked)
+    if glueGlFrameId() >= 0:
+      gpuPresentId = proc (): int64 {.nimcall.} = max(0'i64, glueGlFrameId())
+      gpuGlassNs = proc (id: int64): int64 {.nimcall.} = glueGlGlassNs(id)
   true
 
 proc glStop() {.nimcall.} =
   glBinsSave()
+  gpuPresentId = nil
+  gpuGlassNs = nil
   if gl.ok and glGen >= 0:
     if glVbo != 0: gl.deleteBuffers(1, addr glVbo)
     if glIbo != 0: gl.deleteBuffers(1, addr glIbo)

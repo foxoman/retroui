@@ -546,6 +546,10 @@ proc vdStart(why: var string): bool {.nimcall.} =
   vdCacheSave()
   vdCacheDirty = false
   vdWarmAt = 0
+  if vk.timing and gWindowed:
+    # (0.99.26: each frame's time on the glass, where the device tells it)
+    gpuPresentId = vkPresentId
+    gpuGlassNs = vkGlassNs
   true
 
 when androidApp:
@@ -565,6 +569,8 @@ when androidApp:
 
 proc vdStop() {.nimcall.} =
   vdCacheSave()
+  gpuPresentId = nil
+  gpuGlassNs = nil
   when androidApp:
     if vdVideoOpen: retroVkvClose()
     vdVideoOpen = false
@@ -1131,6 +1137,7 @@ proc vdTrim() {.nimcall.} =
   dropOwnImage()
   if vdTurnPic > 0 and vdTurnPic <= gTexes.len: dropTex(gTexes[vdTurnPic - 1])   # (0.99.25: made again when needed)
   collect()
+  vkTrimBlocks()                 # (0.99.26: the blocks left empty)
 
 proc vdVideo(buf: pointer; into: Tex; uv: array[6, float32]): bool {.nimcall.} =
   ## (0.99.12, Android: `gpuVulkanVideo` and a device with all it needs) A video decoder's buffer
@@ -1210,10 +1217,11 @@ proc vulkanFacts(): seq[(string, string)] {.nimcall.} =
   # (0.99.23: all the device memory the kit asked for -- beside the memory the system names no one:
   # what of that is the kit's, the rest the driver's)
   result.add ("Vulkan memory the kit allocated (vkAllocateMemory)", mb(vkMemBytes) & " in " &
-              $vkMemHeld.len & " blocks")
+              vkBlockFacts() & "; " & mb(vkPieceBytes) & " of it used")
   result.add ("Vulkan let go of, not yet destroyed", $gGraveyard.len)
   result.add ("Vulkan sets the last frame took", $vdSetsLast)
 
 gpuBackendMakers[gaVulkan] = vulkanBackend
+gpuEarly[gaVulkan] = (vulkanStartEarly, vulkanEarlyEnd, vulkanEarlyFinished)
 gpuBackendFacts = vulkanFacts
 gpuMemoryAsked = proc (): int64 {.nimcall.} = (if gStarted: vkMemBytes else: 0)

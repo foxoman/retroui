@@ -56,6 +56,11 @@
 ## (`renderer`: "CPU", or `gpuDescription`'s -- RETRO_GPU=1 RETRO_GPU_API=vulkan asks for one, 0.99.5);
 ## `medianMs` and `p99Ms` are the time between frames, the median and the 99th percentile.
 ##
+## RETRO_BENCH_SOAK=SECONDS (0.99.26): the scene run that long instead of 600 frames, the memory
+## (resident) read every 5 seconds -- `soakKb` --, and how fast its floor rose after the first
+## third of the time (`growthKbPerMinute`: the least of the middle third against the least of the
+## last -- what comes and goes again swings above it): a scene's floor that keeps rising is a leak. `tools/scenesoak.py` runs some of them so and holds them to a limit.
+##
 ## RETRO_BENCH_PROFILE=1: the frame profiler (`retroui/frameprof`) on for the scene, its spans
 ## and counters over the last frames added to the numbers ("profile": each span's average and
 ## longest ms, each counter's average and most) -- where a frame's time goes; drawn by the GPU,
@@ -163,6 +168,10 @@ var
   restCpu0: float
   sceneCpu0: float
   frameStarts = newSeqOfCap[MonoTime](700)   # (room for a scene's frames: none made while counted)
+  soakSecs = parseInt(getEnv("RETRO_BENCH_SOAK", "0"))
+  soakFrom: MonoTime
+  soakNextMs = 0'i64
+  soakKb = newSeqOfCap[int](800)              # (0.99.26: a sample every 5 s, an hour's room)
   res = %*{"scene": scene}
   count = 0
   gridSel = 0
@@ -407,6 +416,36 @@ app "Bench", 800, 600:
         res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / float(frameStarts.len))
         res["frames"] = %frameStarts.len
         finish()
+    elif soakSecs > 0:
+      # (0.99.26: the scene run for a while, its memory read every 5 s -- the frames' starts kept
+      # as a ring, so the scenes that change with their count go on changing)
+      let at = getMonoTime()
+      if soakFrom == MonoTime():
+        soakFrom = at
+        soakNextMs = 0
+      if frameStarts.len >= SceneFrames: frameStarts.setLen(0)
+      frameStarts.add at
+      let el = (at - soakFrom).inMilliseconds
+      if el >= soakNextMs:
+        soakKb.add memKb("VmRSS")
+        soakNextMs += 5000
+      if el >= int64(soakSecs) * 1000:
+        # (how fast its floor rose: the least of the middle third against the least of the last,
+        # KB a minute -- what a scene takes and lets go of again, pictures coming and going, swings
+        # above it; a leak lifts it)
+        let a = soakKb.len div 3
+        let b = soakKb.len * 2 div 3
+        var growth = 0.0
+        if soakKb.len >= 6 and b > a:
+          let lowA = min(soakKb[a ..< b])
+          let lowB = min(soakKb[b .. ^1])
+          let minutes = float((soakKb.len - b + b - a) div 2) * 5 / 60
+          growth = float(lowB - lowA) / max(minutes, 1e-3)
+        res["soakKb"] = %soakKb
+        res["growthKbPerMinute"] = %growth
+        res["soakSeconds"] = %soakSecs
+        finish()
+      wakeIn(16)
     else:
       frameStarts.add getMonoTime()
       if frameStarts.len == SceneFrames - 120: allocs0 = getAllocStats()

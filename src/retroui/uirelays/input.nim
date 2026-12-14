@@ -141,6 +141,10 @@ type
                            ## of the monotonic clock (CLOCK_MONOTONIC: Nim's
                            ## `getMonoTime`); 0 where it does not say (keys,
                            ## presses and moves on X11, Wayland, Android)
+    moveUs*: int64         ## MouseMoveEvent: when the system says the pointer
+                           ## was at `x`, `y`, in microseconds of the same
+                           ## clock -- the latest of the moves joined into one
+                           ## (`time` is the first's); 0 where it does not say
 
   ClipboardRelays* = object
     ## The system clipboard's text (UTF-8) and pictures, filled by the driver.

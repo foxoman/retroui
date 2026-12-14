@@ -15,7 +15,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[dynlib, locks, os, strutils, tables]
+import std/[dynlib, locks, os, strutils, tables, atomics]
 import vulkanspv, gpubackend, gpushaders, frameprof, parallel
 import std/[monotimes, times]
 import uirelays/[coords, screen, target]
@@ -365,9 +365,12 @@ type
     api: uint32                        ## (0.99.12: the device's Vulkan version)
     ahb: bool                          ## (0.99.12, Android: a video decoder's buffers read in place)
     etc2: bool                         ## (0.99.22: the device reads ETC2 pictures -- turned on)
+    timing: bool                       ## (0.99.26) VK_GOOGLE_display_timing: when each frame was on the glass
 
 var
   vk: VkState
+  vkEarly = false              # (0.99.26: the device being made by the early thread)
+  vkEarlyMs = 0.0
 
 var
   vkMemHeld: Table[VkObj, int64]
@@ -377,6 +380,50 @@ var
     ## the kit's -- the rest of it is the driver's own, or another's (Dial's tablet: 37.7 MB unnamed)
   vkLock: Lock
 initLock(vkLock)
+
+type
+  VkBlock = object
+    mem: VkObj
+    size: uint64
+    typ: int                      ## (its memory type)
+    image: bool                   ## (a block of images', else of buffers')
+    mapped: pointer               ## (the CPU's view of all of it: a buffers' block it sees; else nil)
+    free: seq[tuple[at, size: uint64]]   ## (its free ranges, by where they start)
+    pieces: int
+  VkPiece = object
+    mem: VkObj                    ## (the memory it is in)
+    offset, size: uint64
+    blk: int                      ## (its block in `vkBlocks`; -1 an allocation of its own)
+    data: pointer                 ## (the CPU's view of it, where its block is mapped)
+
+var
+  vkBlocks: seq[VkBlock]
+  vkPiecesNow, vkPieceBytes: int64        ## (pieces held, and their bytes)
+  vkBlockLock: Lock                       ## (compute threads make buffers, the frame thread images)
+  VkBlockBytes* = 0'u64
+    ## (0.99.26) The device memory a block holds; 0 (the default): every image and buffer an
+    ## allocation of its own. $RETRO_VULKAN_BLOCK_MB sets it as the device is made -- for a driver
+    ## that limits how many allocations there are: the kit already packs small pictures into
+    ## atlases, so blocks saved few allocations and set aside up to a block a kind more (a phone's
+    ## driver gives all of a block at once).
+  VkPieceMost* = 1'u64 shl 20
+    ## (0.99.26) A piece bigger than this is an allocation of its own (a frame's image, an atlas).
+initLock(vkBlockLock)
+
+proc blocksAsked() =
+  ## (as the device is made: $RETRO_VULKAN_BLOCK_MB's size, else none)
+  VkBlockBytes = 0
+  VkPieceMost = 1'u64 shl 20
+  let mbEnv = getEnv("RETRO_VULKAN_BLOCK_MB")
+  if mbEnv.len > 0:
+    try:
+      let m = parseInt(mbEnv)
+      if m <= 0: VkBlockBytes = 0
+      else:
+        VkBlockBytes = uint64(m) shl 20
+        VkPieceMost = max(64'u64 shl 10, VkBlockBytes div 4)
+    except ValueError: discard
+
 
 proc libNames(): seq[string] =
   when defined(windows): @["vulkan-1.dll"]
@@ -419,19 +466,11 @@ when defined(linux) and not defined(android):
       if g notin kept: kept.add g
     kept.join(",")
 
-proc open(): bool =
-  ## (the library, an instance, the best device with compute, the matrices' pipeline)
+proc open(globs: string): bool =
+  ## (the library, an instance, the best device with compute, the matrices' pipeline; `globs` the
+  ## drivers the loader was told to load -- $VK_LOADER_DRIVERS_SELECT set by the caller)
   vk.tried = true
   if getEnv("RETRO_VULKAN") == "0": return fail("RETRO_VULKAN=0")
-  # (0.99.21, Linux: only the drivers of the cards there are loaded -- `driverGlobs`; none found
-  # with them: every driver, as before)
-  when defined(linux) and not defined(android):
-    let globs = driverGlobs()
-    if globs.len > 0: putEnv("VK_LOADER_DRIVERS_SELECT", globs)
-    defer:
-      if globs.len > 0: delEnv("VK_LOADER_DRIVERS_SELECT")   # (not handed to programs it starts)
-  else:
-    const globs = ""
   for n in libNames():
     vk.lib = loadLib(n)
     if vk.lib != nil: break
@@ -479,6 +518,11 @@ proc open(): bool =
         let destroy = cast[typeof(vk.f.destroyInstance)](vk.f.getInstanceProc(vk.inst, "vkDestroyInstance"))
         if destroy != nil: destroy(vk.inst, nil)
         vk.inst = nil
+        if vkEarly:
+          # (0.99.26: not on the early thread -- the app's thread reads the environment --: it is
+          # asked again there, `vulkanReady`)
+          vk.tried = false
+          return fail("the cards' drivers gave no device")
         delEnv("VK_LOADER_DRIVERS_SELECT")
         if vk.f.createInstance(addr info, nil, addr vk.inst) != 0 or vk.inst == nil:
           return fail("vkCreateInstance failed")
@@ -552,6 +596,12 @@ proc open(): bool =
       if vk.swapchainOk and "VK_KHR_incremental_present" in has and getEnv("RETRO_VULKAN_INCREMENTAL") != "0":
         devExts.add "VK_KHR_incremental_present"
         vk.incremental = true
+      # (0.99.26: when each frame's light left the screen, where the device tells -- Android's -- for
+      # an input's time to the glass and frames paced to the screen)
+      vk.timing = false
+      if vk.swapchainOk and "VK_GOOGLE_display_timing" in has and getEnv("RETRO_VULKAN_TIMING") != "0":
+        devExts.add "VK_GOOGLE_display_timing"
+        vk.timing = true
   var prio = 1'f32
   var qinfo = VkDeviceQueueCreateInfo(sType: StDeviceQueueCreateInfo, queueFamilyIndex: vk.family,
                                       queueCount: 1, pQueuePriorities: addr prio)
@@ -591,6 +641,10 @@ proc open(): bool =
   vk.dev = nil
   vkMemHeld.clear()               # (0.99.23: a new device's memory counted from nothing)
   vkMemBytes = 0
+  vkBlocks.setLen(0)              # (0.99.26: and its blocks)
+  blocksAsked()
+  vkPiecesNow = 0
+  vkPieceBytes = 0
   if vk.ahb and (vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil):
     # (a driver that lists them and refuses them: the device as before, videos through OpenGL)
     vk.ahb = false
@@ -691,12 +745,76 @@ proc open(): bool =
   vk.ok = true
   true
 
+proc openHere(): bool =
+  ## (0.99.21, Linux: only the drivers of the cards there are loaded -- `driverGlobs`; none found
+  ## with them: every driver, as before)
+  when defined(linux) and not defined(android):
+    let globs = driverGlobs()
+    if globs.len > 0: putEnv("VK_LOADER_DRIVERS_SELECT", globs)
+    defer:
+      if globs.len > 0: delEnv("VK_LOADER_DRIVERS_SELECT")   # (not handed to programs it starts)
+    open(globs)
+  else:
+    open("")
+
+var vkEarlyRunning: Atomic[bool]   # (0.99.26: the early thread making the device now)
+
 proc vulkanReady*(): bool =
-  ## Vulkan is here, with a device that computes (made the first time it is asked).
+  ## Vulkan is here, with a device that computes (made the first time it is asked; 0.99.26: by
+  ## `vulkanStartEarly`'s thread as the app starts, waited for here).
+  while vkEarlyRunning.load: sleep(1)    # (its thread may not have taken the lock yet)
   withLock vkLock:
     {.cast(gcsafe).}:
-      if not vk.tried: discard open()
+      if not vk.tried: discard openHere()
       result = vk.ok
+
+var
+  vkEarlyGlobs = ""            # (the drivers the early thread's loader was told: cleared after)
+  vkEarlyStarted = false
+when compileOption("threads"):
+  var vkEarlyThread: Thread[string]
+
+proc earlyOpen(globs: string) {.thread.} =
+  {.cast(gcsafe).}:
+    withLock vkLock:
+      if not vk.tried:
+        vkEarly = true
+        let t0 = getMonoTime()
+        discard open(globs)
+        vkEarly = false
+        vkEarlyMs = float((getMonoTime() - t0).inMicroseconds) / 1000
+    vkEarlyRunning.store(false)
+
+proc vulkanStartEarly*() =
+  ## (0.99.26) The instance and the device made on a thread of their own while the app starts --
+  ## its window, its fonts, its first frame laid out --, not after: Ramsa TV's first frame waited
+  ## 52.7 ms for Vulkan's device. `vulkanReady` waits for it. Once. (Without threads: made when
+  ## first asked, as before.)
+  when compileOption("threads"):
+    if vkEarlyStarted or vk.tried: return
+    vkEarlyStarted = true
+    when defined(linux) and not defined(android):
+      # (the loader's drivers told here, on the app's thread: the early thread reads the environment)
+      vkEarlyGlobs = driverGlobs()
+      if vkEarlyGlobs.len > 0: putEnv("VK_LOADER_DRIVERS_SELECT", vkEarlyGlobs)
+    vkEarlyRunning.store(true)
+    createThread(vkEarlyThread, earlyOpen, vkEarlyGlobs)
+
+proc vulkanEarlyEnd*() =
+  ## (0.99.26) The early thread done with: waited for, and the loader's drivers taken out of the
+  ## environment (not handed to programs the app starts). From the app's thread.
+  if not vkEarlyStarted: return
+  when compileOption("threads"): joinThread(vkEarlyThread)
+  vkEarlyStarted = false
+  if vkEarlyGlobs.len > 0:
+    delEnv("VK_LOADER_DRIVERS_SELECT")
+    vkEarlyGlobs = ""
+
+proc vulkanEarlyFinished*(): bool = not vkEarlyRunning.load
+  ## (0.99.26) The early thread has ended (or none was started).
+
+proc vulkanEarlyMs*(): float = vkEarlyMs
+  ## (0.99.26) How long the early thread took to make the device, ms (0: not made so).
 
 proc vulkanDevice*(): string =
   ## The device's name ("" without one).
@@ -722,11 +840,10 @@ proc memoryType(bits: uint32; local: bool): int =
     elif (f and (HostVisible or HostCoherent)) == (HostVisible or HostCoherent): return i
   -1
 
-type GpuBuf = object
-  buf, mem: VkObj
-  data: pointer                 ## (mapped: what the CPU writes and reads; nil for the device's own)
-  cap: int                      ## (its bytes)
-  local: bool
+# ---- (0.99.26) the device's memory in blocks: images and buffers each a piece of one, not an
+# allocation of its own -- a phone's driver rounds each allocation up and counts how many there are.
+# Images and buffers in blocks apart (no bufferImageGranularity between them); a piece past
+# `VkPieceMost` an allocation of its own, as before; a block the CPU sees mapped once, whole.
 
 proc vkAlloc(info: var VkMemoryAllocateInfo; mem: ptr VkObj): bool =
   ## (memory of the device, counted in `vkMemBytes`)
@@ -741,10 +858,165 @@ proc vkFree(mem: VkObj) =
   var n: int64
   if vkMemHeld.pop(mem, n): vkMemBytes -= n
 
+proc takeRange(b: var VkBlock; size, align: uint64): int64 =
+  ## (the first free range of `b` that holds `size` bytes at `align`: its offset, -1 none)
+  let a = max(1'u64, align)
+  for i in 0 ..< b.free.len:
+    let (at, n) = b.free[i]
+    let off = (at + a - 1) div a * a
+    if off + size > at + n: continue
+    # (what is left before and after the piece stays free -- in place: nothing made)
+    let before = off - at
+    let after = at + n - off - size
+    if before > 0 and after > 0:
+      b.free[i] = (at, before)
+      b.free.insert((off + size, after), i + 1)
+    elif before > 0: b.free[i] = (at, before)
+    elif after > 0: b.free[i] = (off + size, after)
+    else: b.free.delete(i)
+    return int64(off)
+  -1
+
+proc giveRange(b: var VkBlock; at, size: uint64) =
+  ## (a piece's range free again, joined to the free ranges beside it)
+  var i = 0
+  while i < b.free.len and b.free[i].at < at: inc i
+  b.free.insert((at, size), i)
+  if i + 1 < b.free.len and b.free[i].at + b.free[i].size == b.free[i + 1].at:
+    b.free[i].size += b.free[i + 1].size
+    b.free.delete(i + 1)
+  if i > 0 and b.free[i - 1].at + b.free[i - 1].size == b.free[i].at:
+    b.free[i - 1].size += b.free[i].size
+    b.free.delete(i)
+
+proc vkBlockRangesCheck*(): bool =
+  ## (0.99.26, for tests) A block's ranges taken and given back in a shuffled order, aligned: no
+  ## two pieces overlap, and all of it is one free range again at the end. No Vulkan needed.
+  var b = VkBlock(size: 1 shl 20, free: @[(0'u64, 1'u64 shl 20)])
+  var held: seq[tuple[at, size: uint64]]
+  var seed = 12345'u32
+  for round in 0 ..< 400:
+    seed = seed * 1664525 + 1013904223
+    if held.len > 0 and (seed shr 28) < 6:
+      let k = int(seed shr 8) mod held.len
+      giveRange(b, held[k].at, held[k].size)
+      held.del(k)
+    else:
+      let size = uint64(1 + int(seed shr 12) mod 20000)
+      let align = [1'u64, 16, 256, 4096][int(seed shr 4) mod 4]
+      let off = takeRange(b, size, align)
+      if off < 0: continue
+      if uint64(off) mod align != 0: return false
+      for h in held:
+        if uint64(off) < h.at + h.size and h.at < uint64(off) + size: return false
+      held.add (uint64(off), size)
+  for h in held: giveRange(b, h.at, h.size)
+  b.free.len == 1 and b.free[0] == (0'u64, 1'u64 shl 20)
+
+proc vkTake(req: VkMemoryRequirements; typ: int; image: bool): VkPiece =
+  ## (0.99.26) Device memory for an image or a buffer: a piece of a block of its memory type and
+  ## kind, or an allocation of its own when it is big (or blocks are off). `mem` 0: none.
+  let mapIt = not image and (vk.mem.memoryTypes[typ].propertyFlags and HostVisible) != 0
+  if VkBlockBytes == 0 or req.size > VkPieceMost:
+    var own = VkPiece(blk: -1, size: req.size)
+    var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size,
+                                     memoryTypeIndex: uint32(typ))
+    withLock vkBlockLock:
+      if not vkAlloc(ainfo, addr own.mem): return VkPiece(blk: -1)
+      if mapIt and vk.f.mapMemory(vk.dev, own.mem, 0, not 0'u64, 0, addr own.data) != 0:
+        vkFree(own.mem)
+        return VkPiece(blk: -1)
+      inc vkPiecesNow
+      vkPieceBytes += int64(req.size)
+    return own
+  withLock vkBlockLock:
+    for i in 0 ..< vkBlocks.len:
+      template b: untyped = vkBlocks[i]
+      if b.mem == 0 or b.typ != typ or b.image != image: continue
+      let off = takeRange(b, req.size, req.alignment)
+      if off < 0: continue
+      inc b.pieces
+      inc vkPiecesNow
+      vkPieceBytes += int64(req.size)
+      return VkPiece(mem: b.mem, offset: uint64(off), size: req.size, blk: i,
+                     data: (if b.mapped != nil: cast[pointer](cast[uint](b.mapped) + uint(off)) else: nil))
+    # (none with room: a new block, in a place an empty one left if there is one)
+    var nb = VkBlock(size: VkBlockBytes, typ: typ, image: image, free: @[(0'u64, VkBlockBytes)])
+    var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: VkBlockBytes,
+                                     memoryTypeIndex: uint32(typ))
+    if not vkAlloc(ainfo, addr nb.mem): return VkPiece(blk: -1)
+    if mapIt and vk.f.mapMemory(vk.dev, nb.mem, 0, not 0'u64, 0, addr nb.mapped) != 0:
+      vkFree(nb.mem)
+      return VkPiece(blk: -1)
+    var i = vkBlocks.find(VkBlock())
+    if i < 0:
+      i = vkBlocks.len
+      vkBlocks.add nb
+    else: vkBlocks[i] = nb
+    let off = takeRange(vkBlocks[i], req.size, req.alignment)
+    inc vkBlocks[i].pieces
+    inc vkPiecesNow
+    vkPieceBytes += int64(req.size)
+    return VkPiece(mem: nb.mem, offset: uint64(off), size: req.size, blk: i,
+                     data: (if nb.mapped != nil: cast[pointer](cast[uint](nb.mapped) + uint(off)) else: nil))
+
+proc vkGive(p: var VkPiece) =
+  ## (0.99.26) A piece let go of (the GPU done with it): its range free again; a block left empty
+  ## let go of when another of its kind is empty too (one kept for the next).
+  if p.mem == 0: return
+  withLock vkBlockLock:
+    dec vkPiecesNow
+    vkPieceBytes -= int64(p.size)
+    if p.blk < 0:
+      if p.data != nil: vk.f.unmapMemory(vk.dev, p.mem)
+      vkFree(p.mem)
+    elif p.blk < vkBlocks.len and vkBlocks[p.blk].mem == p.mem:
+      template b: untyped = vkBlocks[p.blk]
+      giveRange(b, p.offset, p.size)
+      dec b.pieces
+      if b.pieces == 0:
+        var another = false
+        for j, o in vkBlocks:
+          if j != p.blk and o.mem != 0 and o.pieces == 0 and o.typ == b.typ and o.image == b.image:
+            another = true
+        if another:
+          if b.mapped != nil: vk.f.unmapMemory(vk.dev, b.mem)
+          vkFree(b.mem)
+          b = VkBlock()
+  p = VkPiece(blk: -1)
+
+proc vkTrimBlocks() =
+  ## (0.99.26: at rest, short of memory) The empty blocks let go of.
+  withLock vkBlockLock:
+    for b in vkBlocks.mitems:
+      if b.mem != 0 and b.pieces == 0:
+        if b.mapped != nil: vk.f.unmapMemory(vk.dev, b.mem)
+        vkFree(b.mem)
+        b = VkBlock()
+
+proc vkBlockFacts(): string =
+  ## ("12 blocks of 4 MB, 340 pieces in them, 6 of their own")
+  var blocks = 0
+  var own = vkPiecesNow
+  withLock vkBlockLock:
+    for b in vkBlocks:
+      if b.mem != 0:
+        inc blocks
+        own -= int64(b.pieces)
+  if VkBlockBytes == 0: return $vkMemHeld.len & " allocations, an image or a buffer each"
+  $vkMemHeld.len & " allocations: " & $blocks & " blocks of " & $(VkBlockBytes shr 20) & " MB, " &
+    $(vkPiecesNow - own) & " images and buffers in them, " & $own & " of their own"
+
+type GpuBuf = object
+  buf: VkObj
+  mem: VkPiece
+  data: pointer                 ## (mapped: what the CPU writes and reads; nil for the device's own)
+  cap: int                      ## (its bytes)
+  local: bool
+
 proc freeBuf(b: var GpuBuf) =
-  if b.data != nil: vk.f.unmapMemory(vk.dev, b.mem)
   if b.buf != 0: vk.f.destroyBuffer(vk.dev, b.buf, nil)
-  vkFree(b.mem)
+  vkGive(b.mem)
   b = GpuBuf()
 
 proc newBuf(bytes: int; local = false; usage = UsageStorage or UsageTransferSrc or UsageTransferDst): GpuBuf =
@@ -760,13 +1032,13 @@ proc newBuf(bytes: int; local = false; usage = UsageStorage or UsageTransferSrc 
   if t < 0:
     freeBuf(result)
     return
-  var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(t))
-  if not vkAlloc(ainfo, addr result.mem) or
-     vk.f.bindBufferMemory(vk.dev, result.buf, result.mem, 0) != 0:
+  result.mem = vkTake(req, t, image = false)
+  if result.mem.mem == 0 or vk.f.bindBufferMemory(vk.dev, result.buf, result.mem.mem, result.mem.offset) != 0:
     freeBuf(result)
     return
-  if not local and vk.f.mapMemory(vk.dev, result.mem, 0, not 0'u64, 0, addr result.data) != 0:
-    freeBuf(result)
+  if not local:
+    result.data = result.mem.data
+    if result.data == nil: freeBuf(result)
 
 # ---- (0.99.1) kept buffers: made once, grown as the work grows, used again by each call; the
 # device's own beside each where the GPU has memory of its own (`staged`); and matrices kept there

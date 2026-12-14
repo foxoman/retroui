@@ -226,6 +226,8 @@ proc pushEvent(e: input.Event; win = 0) =
   if e.time == 0 and e.kind in {KeyDownEvent, KeyUpEvent, TextInputEvent, MouseDownEvent, MouseUpEvent,
                                 MouseMoveEvent, MouseWheelEvent}:
     e.time = systemTime(wlTime)
+  # (0.99.26: a move's own place in time -- the newest's, where `time` keeps the first's)
+  if e.kind == MouseMoveEvent and e.moveUs == 0: e.moveUs = e.time * 1000
   if debugEvents:
     stderr.writeLine "wayland event: ", e.kind, " window ", win, " at ", e.x, ",", e.y,
                      " key ", e.key, " button ", e.button, " clicks ", e.clicks, " mods ", e.mods

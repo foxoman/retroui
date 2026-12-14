@@ -61,6 +61,13 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_GL_PROGRAMS", "setGlPrograms", "the GPU starts"),
   ("RETRO_VULKAN_INCREMENTAL", "setVulkanIncremental", "Vulkan starts"),
   ("RETRO_VULKAN_PREROTATE", "setVulkanPreRotation", "the window's images are made"),
+  ("RETRO_VULKAN_BLOCK_MB", "setVulkanBlocks", "Vulkan is first started"),
+  ("RETRO_VULKAN_TIMING", "setVulkanTiming", "Vulkan is first started"),
+  ("RETRO_GL_TIMING", "setGlTiming", "the GPU starts"),
+  ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
+  ("RETRO_TOUCH_PREDICT", "setTouchPrediction", "the app starts"),
+  ("RETRO_FRAME_PACING", "setFramePacing", "the app starts"),
+  ("RETRO_MEMORY_PARTS", "memoryPartsOn", "at once"),
   ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
@@ -158,6 +165,23 @@ proc setVulkanPreRotation*(on: bool) = onOff("RETRO_VULKAN_PREROTATE", on, "0", 
   ## (0.99.25) Vulkan's frames drawn turned on the window's images where the screen is held other
   ## than its own way -- Android's pre-rotation (on: the default) --, so the system turns no frame;
   ## off, the images upright and the system turns each (`vulkanTurn` says which).
+proc setVulkanBlocks*(mb: int) = setSwitch("RETRO_VULKAN_BLOCK_MB", (if mb <= 0: "" else: $mb))
+  ## (0.99.26) Vulkan's images and buffers made in blocks of `mb` MB of the device's memory, a
+  ## piece of one each -- for a driver that limits how many allocations there are; 0 (the
+  ## default), each an allocation of its own. Read as Vulkan starts.
+proc setVulkanTiming*(on: bool) = onOff("RETRO_VULKAN_TIMING", on, "0", "")
+  ## (0.99.26) Each frame Vulkan shows numbered, so the system says when it was on the glass
+  ## (VK_GOOGLE_display_timing, where the device has it: on, the default) -- the frame report's
+  ## "input to the glass".
+proc setGlTiming*(on: bool) = onOff("RETRO_GL_TIMING", on, "0", "")
+  ## (0.99.26, Android) The same for OpenGL's frames (EGL_ANDROID_get_frame_timestamps: on).
+proc setGpuEarly*(on: bool) = onOff("RETRO_GPU_EARLY", on, "0", "")
+  ## (0.99.26) The GPU's device (Vulkan's) made on a thread of its own while the app starts (on,
+  ## the default); off, when the first frame is shown, as before.
+proc setFramePacing*(on: bool) = onOff("RETRO_FRAME_PACING", on, "0", "")
+  ## (0.99.26, Android) While something moves, frames paced to the display's beat: a move between
+  ## two beats waits for the next, a finger's moves of the beat a moment waited for (on, the
+  ## default); off, a frame for each move as it comes, as before.
 proc setEtc2Textures*(on: bool) = onOff("RETRO_ETC2", on, "0", "")
   ## (0.99.22) ETC2 pictures (`retroui/etc2`) kept on the GPU as their blocks where it reads them
   ## (on: the default); off, sent as their pixels decoded.

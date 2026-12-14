@@ -26,7 +26,9 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
                                        a branch, a tag -- built and run in turn
                                        on this machine; --check: 1 when a scene
                                        got more than 10% slower, bigger or
-                                       allocates more a frame)
+                                       allocates more a frame -- 0.99.26: or its
+                                       slowest frames, the 99th percentile,
+                                       more than 25% and 1 ms slower)
 
 Linux, Windows and macOS: on Linux on the screen there is ($DISPLAY), else on
 Xvfb (software drawing: what a machine with no graphics card does). With
@@ -65,7 +67,10 @@ NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame
 BUDGET_REST_KB = 20 * 1024     # (a plain window at rest on Linux: 14 to 16 MB in 0.97)
 # (what --check holds a scene to: no more than 10% worse, and worse by more than the noise)
 GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memory at most"),
-         ("allocsPerFrame", 0.10, 5, "allocations a frame")]
+         ("allocsPerFrame", 0.10, 5, "allocations a frame"),
+         # (0.99.26: the slowest frames too -- an average hides a stutter; noisier on a shared
+         # runner, so a quarter and a millisecond)
+         ("p99Ms", 0.25, 1.0, "the slowest frames (99th percentile)")]
 
 
 def build(src_root, exe):
@@ -191,7 +196,7 @@ def report(res, ref, system, time_noise=0.0):
             b, h = med(res["base"], s, key), med(res["head"], s, key)
             if h != h:      # (NaN: not measured)
                 continue
-            if key == "cpuMsPerFrame":
+            if key in ("cpuMsPerFrame", "p99Ms"):
                 rel = max(rel, time_noise)
                 floor = max(floor, spread(res["base"], s, key), spread(res["head"], s, key))
             mark = ""

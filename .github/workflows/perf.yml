@@ -10,6 +10,8 @@ name: Performance
 #   desktop  Linux (Xvfb: drawn by the processor), Windows, macOS
 #   android  the emulator (x86_64, Android 15), every scene in one run of the APK
 #   web      headless Chromium, every scene in one run of the page
+#   soak     (0.99.26) three scenes three minutes each, on the CPU and Vulkan: memory whose floor
+#            keeps rising fails it (tools/scenesoak.py)
 #
 # By hand too (Actions > Performance > Run workflow), against any commit, branch or tag.
 
@@ -173,6 +175,31 @@ jobs:
         with:
           name: native-${{ runner.os }}
           path: build/bench/native.json
+
+  # Memory that keeps growing (0.99.26: tools/scenesoak.py): three of the bench's scenes -- a feed of
+  # pictures, a list of messages, Lottie -- three minutes each, drawn by the processor and by
+  # Vulkan (Mesa's lavapipe), the memory read every 5 s; a scene whose floor rose more than 1 MB a
+  # minute after the first minute fails the job. The table in the run's summary.
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Xvfb, Mesa's Vulkan on the CPU
+        run: sh tools/apt.sh xvfb libvulkan1 mesa-vulkan-drivers
+      - name: Three scenes for three minutes each
+        run: python3 tools/scenesoak.py --seconds 180 --scenes feed,messages,lottie --apis cpu,vulkan
 
   # Every example app measured, drawn by the processor and by the GPU (0.99.21: tools/appbench.sh)
   # -- its program's size, the first frame, its memory at rest and at most while the smoke run

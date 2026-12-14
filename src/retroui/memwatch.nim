@@ -52,7 +52,9 @@ from gfx import drawingMemory
 from gpubackend import gpuBackendFacts, gpuMemoryAsked
 from frameprof import profilerFacts, memoryReportHook
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
-when androidApp: from native import javaKept
+when androidApp: from native import javaKept, javaAvailable, javaNew, javaStatic, javaCall, javaRelease, isNil, toJArg
+import offframe                   # (0.99.26: memory's parts sampled on the kit's own thread)
+import std/locks
 when not defined(windows): from std/os import getAppFilename
 
 when not defined(useMalloc) and not defined(retroNimAlloc) and not defined(nimscript):
@@ -284,12 +286,16 @@ proc sizeText(b: int64): string =
   if b >= MB: formatFloat(b.float / float(MB), ffDecimal, 1) & " MB"
   else: $((b + 1023) div 1024) & " KB"
 
-proc mapPart(name: string): string =
-  ## (a mapping of the program's memory, by its name in /proc/self/smaps: whose it is)
-  let n = name.toLowerAscii
-  proc has(words: openArray[string]): bool =
-    for w in words:
-      if w in n: return true
+when not defined(windows):
+  let appFile = getAppFilename()   # (the program's own path, once)
+
+proc hasAny(n: string; words: openArray[string]): bool =
+  for w in words:
+    if w in n: return true
+
+proc mapPartLow(n, name: string): string =
+  ## (`mapPart` of a name already in lower case `n`: nothing made)
+  template has(words: openArray[string]): bool = hasAny(n, words)
   if has(["kgsl", "/dev/mali", "libmali", "[anon:mali", "/dev/dri", "dmabuf", "dma_buf", "gralloc",
           "vulkan", "libgles", "libegl", "libglx", "libgl.so", "libgl_", "adreno", "libgsl", "glnext",
           "maleoon", "libpvr", "libdrm", "gallium", "_dri.so", "/dri/", "nvidia", "libgbm"]):
@@ -307,10 +313,182 @@ proc mapPart(name: string): string =
     "the native heap"
   elif has(["[stack", "stack_and_tls", "signal stack"]): "stacks"
   elif has([".ttf", ".otf", ".ttc", "/fonts/"]): "fonts mapped"
-  elif n.endsWith("libmain.so") or (when defined(windows): false else: name == getAppFilename()):
+  elif n.endsWith("libmain.so") or (when defined(windows): false else: name == appFile):
     "the program's own code"
   elif ".so" in n: "libraries"
   else: "the rest"
+
+proc mapPart(name: string): string =
+  ## (a mapping of the program's memory, by its name in /proc/self/smaps: whose it is)
+  mapPartLow(name.toLowerAscii, name)
+
+when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm)):
+  var smapsText {.threadvar.}, smapsName {.threadvar.}, smapsLow {.threadvar.}: string
+    # (each thread's -- the kit's, or a test's --: their room kept from sample to sample)
+
+proc residentParts(): seq[(string, int64)] =
+  ## (0.99.26) What is resident, by whose it is as the system's map names it (`mapPart`) -- the
+  ## anonymous memory with no name apart --, in bytes. Reads /proc/self/smaps a piece at a time
+  ## (64 KB, its room kept: a GPU driver's process maps megabytes of it), off the frame; a sample
+  ## once a minute makes a few strings, not thousands.
+  when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm)):
+    let f = c_fopen("/proc/self/smaps", "r")
+    if f == nil: return
+    if smapsText.len < 65536: smapsText.setLen(65536)
+    var have = 0                        # (bytes in the buffer: a line cut by the last read first)
+    var k = -1
+    var ended = false
+    while not ended:
+      let n = int(c_fread(addr smapsText[have], 1, csize_t(smapsText.len - have), f))
+      if n <= 0: ended = true
+      let stop = have + max(n, 0)
+      var i = 0
+      while i < stop:
+        var e = i
+        while e < stop and smapsText[e] != '\n': inc e
+        if e == stop and not ended:
+          break                         # (a line the next read ends)
+        if e > i:
+          if smapsText[i] in HexDigits:
+            # (a mapping: address, rights, offset, device, inode, then its name -- the sixth field)
+            var j = i
+            var field = 0
+            while j < e and field < 5:
+              while j < e and smapsText[j] != ' ': inc j
+              while j < e and smapsText[j] == ' ': inc j
+              inc field
+            smapsName.setLen(0)
+            smapsLow.setLen(0)
+            var t = e
+            while t > j and smapsText[t - 1] == ' ': dec t
+            for x in j ..< t:
+              smapsName.add smapsText[x]
+              smapsLow.add toLowerAscii(smapsText[x])
+            var part = mapPartLow(smapsLow, smapsName)
+            if part == "the rest" and smapsName.len == 0: part = "the rest, no name"
+            k = -1
+            for q in 0 ..< result.len:
+              if result[q][0] == part: k = q
+            if k < 0:
+              result.add (part, 0'i64)
+              k = result.high
+          elif e - i > 4 and smapsText[i] == 'R' and smapsText[i + 1] == 's' and
+               smapsText[i + 2] == 's' and smapsText[i + 3] == ':' and k >= 0:
+            var x = i + 4
+            while x < e and smapsText[x] == ' ': inc x
+            var kb = 0'i64
+            while x < e and smapsText[x] in {'0' .. '9'}:
+              kb = kb * 10 + int64(ord(smapsText[x]) - ord('0'))
+              inc x
+            result[k][1] += kb * 1024
+        i = e + 1
+      # (the cut line to the front, the next read after it)
+      have = 0
+      if i < stop:
+        if stop - i >= smapsText.len: break        # (a line longer than the buffer: none is)
+        moveMem(addr smapsText[0], addr smapsText[i], stop - i)
+        have = stop - i
+    discard c_fclose(f)
+
+when androidApp:
+  proc androidMemory(): seq[(string, int64)] =
+    ## (0.99.26) Android's own count of the app's memory, as `dumpsys meminfo` gives it
+    ## (Debug.getMemoryInfo): its Java heap, native heap, code, stacks, graphics -- the GPU's, by
+    ## the system's memory tracker, mapped or not --, the rest of its own, the system's; in bytes,
+    ## PSS. Tens of ms: off the frame, or for a log.
+    if not javaAvailable(): return
+    let mi = javaNew("android.os.Debug$MemoryInfo")
+    if mi.isNil: return
+    discard javaStatic("android.os.Debug", "getMemoryInfo", mi)
+    for (key, name) in [("summary.java-heap", "Java heap"), ("summary.native-heap", "native heap"),
+                        ("summary.code", "code"), ("summary.stack", "stacks"),
+                        ("summary.graphics", "graphics"), ("summary.private-other", "other, its own"),
+                        ("summary.system", "the system's"), ("summary.total-pss", "all of it")]:
+      let v = javaCall(mi, "getMemoryStat", key)
+      try: result.add (name, parseBiggestInt(v) * 1024)
+      except ValueError: discard
+    javaRelease(mi)
+
+# ---- (0.99.26) which part grows: memory's parts sampled now and then off the frame, the first
+# sample after half a minute against the latest -- Dial's tablet grew 7.8 MB a minute, 37.7 MB of
+# it named no one's
+
+type PartsSample = object
+  at: MonoTime
+  parts: seq[(string, int64)]
+
+var
+  partsLock: Lock
+  partsFirst, partsLast: PartsSample      # (guarded by partsLock)
+  partsAsked = MonoTime()                 # (the app's thread's: when a sample was last asked for)
+  partsStarted = MonoTime()
+var memoryPartsOn* = true
+  ## (0.99.26) Memory's parts sampled once a minute on the kit's own thread, for `memoryFacts`'
+  ## "grows" line (RETRO_MEMORY_PARTS=0: not).
+initLock(partsLock)
+
+proc samplePartsNow(kitParts: seq[(string, int64)]) =
+  ## (on the kit's thread: the map's parts, Android's own count, the kit's own beside them)
+  var s = PartsSample(at: getMonoTime())
+  for p in residentParts(): s.parts.add p
+  when androidApp:
+    for (n, b) in androidMemory(): s.parts.add ("Android: " & n, b)
+  for p in kitParts: s.parts.add p
+  withLock partsLock:
+    if partsFirst.parts.len == 0: partsFirst = s
+    partsLast = s
+
+proc kitParts(): seq[(string, int64)] =
+  ## (what the kit holds itself, by part: the app's thread's numbers)
+  result.add ("the kit's fonts", fontMemory())
+  for (what, bytes) in drawingMemory(): result.add ("the kit's " & what, bytes)
+  if gpuMemoryAsked != nil: result.add ("the kit's GPU memory (asked of the API)", gpuMemoryAsked())
+
+proc askPartsSample(kit: seq[(string, int64)]) =
+  ## (the sample handed to the kit's thread -- a proc of its own: a closure's captured values are
+  ## made as the proc that holds it starts, each frame if `partsTick` held it)
+  offFrame("memory: its parts sampled", proc () {.gcsafe.} =
+    {.cast(gcsafe).}: samplePartsNow(kit))
+
+proc partsTick(now: MonoTime) =
+  ## (the app's thread, each frame: a sample asked for 30 s after the start, then every minute)
+  if not memoryPartsOn: return
+  if partsStarted == MonoTime():
+    partsStarted = now
+    if getEnv("RETRO_MEMORY_PARTS") == "0": memoryPartsOn = false
+    return
+  let since = (now - partsStarted).inSeconds
+  if since < 30 or (partsAsked != MonoTime() and (now - partsAsked).inSeconds < 60): return
+  partsAsked = now
+  askPartsSample(kitParts())
+
+proc memoryPartsSample*() =
+  ## (0.99.26) Memory's parts sampled now, on this thread -- for a test, a log --, as the watch does
+  ## once a minute off the frame (`partsGrowth`).
+  samplePartsNow(kitParts())
+
+proc memoryPartsLast*(): seq[(string, int64)] =
+  ## (0.99.26) The last sample's parts (`memoryPartsSample`, the watch's): the map's, Android's own
+  ## count ("Android: ..."), the kit's own ("the kit's ..."), in bytes.
+  withLock partsLock: result = partsLast.parts
+
+proc partsGrowth*(atLeastMinutes = 2.0): seq[tuple[part: string; mbPerMinute: float; minutes: float]] =
+  ## (0.99.26) Each part of the memory that grew between the first sample (half a minute after the
+  ## start) and the latest, `atLeastMinutes` or more apart: by how much a minute -- the leak's owner.
+  var a, b: PartsSample
+  withLock partsLock:
+    a = partsFirst
+    b = partsLast
+  let mins = float((b.at - a.at).inMilliseconds) / 60000
+  if a.parts.len == 0 or mins < atLeastMinutes or mins <= 0: return
+  for (name, bytes) in b.parts:
+    var before = 0'i64
+    for (n0, b0) in a.parts:
+      if n0 == name: before = b0
+    let rate = float(bytes - before) / float(MB) / mins
+    if rate >= 0.1: result.add (name, rate, mins)
+  result.sort(proc (x, y: tuple[part: string; mbPerMinute: float; minutes: float]): int =
+    cmp(y.mbPerMinute, x.mbPerMinute))
 
 var memoryFactsMore*: seq[proc (): seq[(string, string)] {.nimcall.}]
   ## (0.99.15) The kit's modules' own lines in `memoryFacts` -- the pictures kept
@@ -432,6 +610,20 @@ proc memoryFacts*(): seq[(string, string)] =
     for f in gpuBackendFacts(): result.add f
   when androidApp:
     result.add ("Java objects kept for Nim", $javaKept())
+    # (0.99.26: Android's own count beside the map's -- its graphics the GPU's, mapped or not)
+    var said = ""
+    for (n, b) in androidMemory():
+      said.add (if said.len > 0: ", " else: "") & n & " " & sizeText(b)
+    if said.len > 0: result.add ("Android's count (PSS)", said)
+  # (0.99.26: which parts grew since half a minute after the start, a minute apart or more)
+  var grew = ""
+  var span = 0.0
+  for g in partsGrowth():
+    span = g.minutes
+    grew.add (if grew.len > 0: ", " else: "") & g.part & " +" & formatFloat(g.mbPerMinute, ffDecimal, 1) &
+             " MB a minute"
+  if grew.len > 0:
+    result.add ("grows (over " & formatFloat(span, ffDecimal, 1) & " minutes)", grew)
   for f in profilerFacts(): result.add f
   for p in memoryFactsMore:
     for f in p(): result.add f
@@ -508,6 +700,7 @@ proc watchTick() {.nimcall.} =
   # (every frame: cheap -- the numbers are measured every two seconds)
   let now = getMonoTime()
   logHeld(now)
+  partsTick(now)
   if ui.pressed or ui.key != KeyNone or ui.wheel != 0 or ui.mouseMoved: lastInput = now
   if ui.paused and not wasPaused:
     wasPaused = true

@@ -624,6 +624,16 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   out by `vdCopyTurned` (copied as it lies, drawn turned back: a copy cannot turn) and read by
   `vdReadTurned`. Off the screen `RETRO_VULKAN_TURN=1|2|3` turns the frame's own image: run the
   GPU tests so too (CI does, under the validation layer).
+  (0.99.26) Images and buffers take their memory from `vkTake` -- an allocation of its own, or with
+  `RETRO_VULKAN_BLOCK_MB` a piece of a block of their kind and memory type (`VkPiece`: its memory,
+  offset, block, and the CPU's view where the block is mapped) -- and give it back with `vkGive`,
+  never `vkAllocateMemory`, `vkMapMemory` or `vkFreeMemory` of their own; `vkBlockRangesCheck`
+  holds the ranges' arithmetic. Blocks are off by default: the kit packs small pictures into
+  atlases, so they saved few allocations and set aside up to a block a kind. The device is made by `vulkanStartEarly`'s thread as the app starts
+  (`gpuEarly`, called from `startApp` through `gpuStartEarly`, the guard written first). With
+  VK_GOOGLE_display_timing each present carries its number (`gPresentNo`), the past timings are
+  read after each present into `gGlass`, and `gpuPresentId` / `gpuGlassNs` hand them to core's
+  "input to the glass".
 - Vulkan's video on Android (0.99.12): `useVulkanVideo` (gpubackend's `gpuVulkanVideo`) asks
   vulkan.nim for the AHardwareBuffer extension and the YCbCr feature; `GpuBackend.video` (vkdirect's
   `vdVideo`, the C in vkvideo_android.c: the import, the conversion, its pipeline) draws a buffer
@@ -1773,6 +1783,32 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.26 taught** (keep to it):
+  - Grep for what the kit already does before adding it: content a finger drags had a lead since
+    0.97 (`panAxis`, `PredictMs`); a second one on top drew the drag 74 points ahead (test_latency
+    caught it). Feed the old one better data (the system's times, `leadOf`), and never move the
+    finger's own place (`ui.mx`): test_canvas2d's finger painting drew past the lift.
+  - Read the system's input path before pacing frames: Android hands NativeActivity's input over
+    once a refresh (ViewRootImpl batches and resamples it, a Java thread later), so a frame started
+    later only makes it older. What helps there: one frame a refresh while something moves (a move
+    between two waits for the next) and a moment at the refresh for that refresh's moves.
+  - A thread that makes Vulkan's device as the app starts is waited for by a flag, not only the
+    lock (the app's thread may take the lock first and make it itself), and the environment the
+    loader reads (`VK_LOADER_DRIVERS_SELECT`) is set on the app's thread before and cleared after
+    it joined -- `setenv` while another thread reads it is a crash; the all-drivers fallback is
+    the app's thread's.
+  - Device memory in blocks: images apart from buffers (no `bufferImageGranularity` between
+    them), a block the CPU sees mapped once (one memory object cannot be mapped twice), big pieces
+    an allocation of their own, one empty block kept a kind. Count before turning it on: the kit's
+    frame had 9 allocations (small pictures are in atlases); 4 MB blocks made 3 but set aside 9.2
+    MB for 5.4 used -- a phone's driver gives all of a block at once. Off by default.
+  - A soak's line through its samples is fooled by what comes and goes (pictures decoded and let
+    go of swing 7 MB): hold the floor -- the least of the middle third against the least of the
+    last (`tools/scenesoak.py`). Warm-up is the first third; 40 seconds is too short to say.
+  - When the system tells when frames were on the glass (VK_GOOGLE_display_timing,
+    EGL_ANDROID_get_frame_timestamps) count from there; "input to the screen" ends where the
+    frame is handed over, a refresh or two early.
+
 - **What 0.99.25 taught** (keep to it):
   - Read the build before promising a flag: release APKs had thin LTO since 0.97 (`retroapk`'s
     `-d:lto_incremental`); what was missing was the sections left out at the link.

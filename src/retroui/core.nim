@@ -24,12 +24,13 @@ export access
 when (defined(linux) or defined(bsd)) and not defined(android):
   import uirelays/atspi           # (screen readers told the toolkit's and the app's name)
 import gfx, busy, hangwatch, frameprof
+import predict                    # (0.99.26: where a finger will be)
 import gpubackend
 from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.25"
+const RetroVersion* = "0.99.26"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -2515,7 +2516,24 @@ const PredictMs = 8.0
   ## (how far ahead of the finger content dragged by it is drawn: what a frame takes to reach the
   ## screen hidden -- the finger's speed lately, this many milliseconds on, 0.97)
 
-proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
+var
+  fingerTrail: FingerTrail        # (0.99.26: a finger's last places, with the system's times)
+  touchPredictOn = true           # (RETRO_TOUCH_PREDICT=0: where the system said, as before)
+  fingerTimed = false             # (0.99.26: the finger's last place came with the system's time of it)
+  fingerAheadPx*: tuple[x, y: int]
+    ## (0.99.26) How far ahead of where the system last said it was a finger that scrolls is taken
+    ## to be this frame (`retroui/predict`): 0, 0 when it is not.
+
+proc leadOf(a: ScrollAnim; along: int): float =
+  ## (how far ahead of the finger content it drags is shown: where it will be as the frame is on the
+  ## screen. 0.99.26: from the system's own times of the finger's places where it gives them --
+  ## `fingerAhead`, the time the system held the touch counted too --, else the finger's speed as
+  ## the frames took it, 8 ms on, as since 0.97; never more than 24 points)
+  if not finger(): return 0.0
+  let lead = if fingerTimed and touchPredictOn: float(along) else: a.fingerSpeed() * PredictMs
+  clamp(lead, -float(dp(24)), float(dp(24)))
+
+proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: int) =
   let k = uint32(id)
   var a = scrollAnims.getOrDefault(k)
   if d != 0:
@@ -2527,7 +2545,7 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
     # frame is on the screen -- never past an end, and not more than 24 points ahead)
     a.pos = clamp(a.pos + float(d), 0, float(max(0, hi)))
     a.noteFinger(float(d))
-    let ahead = if finger(): clamp(a.fingerSpeed() * PredictMs, -float(dp(24)), float(dp(24))) else: 0.0
+    let ahead = a.leadOf(along)
     v = clamp(int(round(a.pos + ahead)), 0, max(0, hi))
     # (an end reached by the guess is reached: the rest of the drag goes on to the scroller round
     # it, and the content does not step back from its end when the finger slows)
@@ -2536,7 +2554,7 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int) =
     scrollAnims[k] = a
   elif a.mode == smFinger and ui.mouseDown and not ui.released:
     # (held still: the guess ahead of it taken back as the finger's speed falls)
-    let ahead = if finger(): clamp(a.fingerSpeed() * PredictMs, -float(dp(24)), float(dp(24))) else: 0.0
+    let ahead = a.leadOf(along)
     let nv = clamp(int(round(a.pos + ahead)), 0, max(0, hi))
     if nv != v:
       v = nv
@@ -2585,8 +2603,8 @@ proc scrollPan2*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
   # (the share of the gesture this one takes: `panShare`)
   let owner = uint32(if idY != 0: idY else: idX)
   let (dx, dy) = panShare(owner, area, vx, hiX, vy, hiY)
-  if hiY > 0 or scrolling(idY): panAxis(idY, vy, hiY, area, dy)
-  if hiX > 0 or scrolling(idX): panAxis(idX, vx, hiX, area, dx)
+  if hiY > 0 or scrolling(idY): panAxis(idY, vy, hiY, area, dy, -fingerAheadPx.y)
+  if hiX > 0 or scrolling(idX): panAxis(idX, vx, hiX, area, dx, -fingerAheadPx.x)
   dy != 0 or dx != 0
 
 proc scrollPan*(id: Id; v: var int; hi: int; area: Rect; sideways = false): bool {.discardable.} =
@@ -3708,6 +3726,7 @@ when androidApp:
   # pace, 72 Hz in one run and 100 in the next on a 120 Hz Huawei)
   proc uirelaysVsyncHz(): cint {.importc: "uirelays_vsync_hz", cdecl, gcsafe.}
   systemRefreshHz = proc (): int {.nimcall, gcsafe.} = int(uirelaysVsyncHz())
+  proc uirelaysPacing(on: cint) {.importc: "uirelays_pacing", cdecl.}
 
 # ---- a stop right after the start ------------------------------------------------------------------
 #
@@ -5030,21 +5049,94 @@ proc inputToScreenMs*(): tuple[last, lately: float] = (inputLatencyLast, inputLa
   ## the system says it happened, where it says (X11, Wayland, Android: `Event.time`) -- its wait
   ## in the system's queue and the kit's too --, else from when the kit took it.
 
-proc inputToScreenStats*(): tuple[n, fromSystem: int; median, p95, most: float] =
-  ## (0.99.25) The last 128 inputs' times to the screen (`inputToScreenMs`): how many, how many of
-  ## them timed from the system's own time, their median, 95th percentile and longest, in ms.
-  let n = min(inputLagN, inputLags.len)
+proc lagStats(ring: array[128, float32]; count: int): tuple[median, p95, most: float] =
+  ## (the median, 95th percentile and longest of a ring's last 128: sorted in a copy, nothing allocated)
+  let n = min(count, ring.len)
   if n == 0: return
-  var a: array[128, float32]
-  for i in 0 ..< n: a[i] = inputLags[i]
-  for i in 1 ..< n:                      # (insertion: 128 at most, nothing allocated)
+  var a = ring
+  for i in 1 ..< n:                      # (insertion: 128 at most)
     let v = a[i]
     var j = i - 1
     while j >= 0 and a[j] > v:
       a[j + 1] = a[j]
       dec j
     a[j + 1] = v
-  (inputLagN, inputLagSystem, float(a[n div 2]), float(a[min(n - 1, n * 95 div 100)]), float(a[n - 1]))
+  (float(a[n div 2]), float(a[min(n - 1, n * 95 div 100)]), float(a[n - 1]))
+
+proc inputToScreenStats*(): tuple[n, fromSystem: int; median, p95, most: float] =
+  ## (0.99.25) The last 128 inputs' times to the screen (`inputToScreenMs`): how many, how many of
+  ## them timed from the system's own time, their median, 95th percentile and longest, in ms.
+  let st = lagStats(inputLags, inputLagN)
+  (inputLagN, inputLagSystem, st.median, st.p95, st.most)
+
+var
+  glassLags: array[128, float32]   # (0.99.26: the last inputs' times to the glass, ms)
+  glassLagN = 0
+  queueLags: array[128, float32]   # (0.99.26: the last frames' times from being given to the
+  queueLagN = 0                    # system to the glass -- its queue, the compositor --, ms)
+  glassWait: array[32, tuple[id: int64; input, given: MonoTime]]   # (frames shown, their light not seen yet)
+  glassWaitN = 0
+
+proc inputToGlassStats*(): tuple[n: int; median, p95, most: float] =
+  ## (0.99.26) The last 128 inputs' times to the glass -- when the frame that showed each was on the
+  ## screen, as the system says (Vulkan's VK_GOOGLE_display_timing, Android's EGL frame timestamps):
+  ## the screen's queue, the compositor and the display included, where `inputToScreenStats` ends
+  ## as the frame is given to the system --: how many, their median, 95th percentile and longest,
+  ## in ms. n 0 where the system does not tell.
+  let st = lagStats(glassLags, glassLagN)
+  (glassLagN, st.median, st.p95, st.most)
+
+proc toGlassStats*(): tuple[n: int; median, p95, most: float] =
+  ## (0.99.26) The last 128 frames' times from being given to the system to the glass, ms: how long
+  ## a frame waits at the screen. Where it is more than a refresh and a half, frames queue there.
+  let st = lagStats(queueLags, queueLagN)
+  (queueLagN, st.median, st.p95, st.most)
+
+proc ms1(x: float): string = formatFloat(x, ffDecimal, 1)
+
+proc glassNoted(id: int64; input, given: MonoTime) =
+  ## (0.99.26: a frame given to the system: its light asked after at the next frames)
+  if gpuPresentId == nil or id <= 0: return
+  if glassWaitN == glassWait.len:
+    for i in 1 ..< glassWait.len: glassWait[i - 1] = glassWait[i]
+    dec glassWaitN
+  glassWait[glassWaitN] = (id, input, given)
+  inc glassWaitN
+
+proc glassPoll() =
+  ## (0.99.26: the frames whose light the system now tells: their inputs' times to the glass, and
+  ## how long each waited at the screen)
+  if glassWaitN == 0 or gpuGlassNs == nil: return
+  var keep = 0
+  for i in 0 ..< glassWaitN:
+    let w = glassWait[i]
+    let ns = gpuGlassNs(w.id)
+    if ns == -2:
+      glassWait[keep] = w
+      inc keep
+      continue
+    if ns <= 0: continue
+    let q = float(ns - w.given.ticks) / 1e6
+    if q >= 0 and q < 2000:
+      queueLags[queueLagN mod queueLags.len] = float32(q)
+      inc queueLagN
+      if queueLagN mod 16 == 0:
+        let st = toGlassStats()
+        setReportFact("a frame given to the system, to the glass", ms1(st.median) & " ms the median, " &
+                      ms1(st.p95) & " for 95 in 100, " & ms1(st.most) & " the most (the last " &
+                      $min(st.n, 128) & " frames)")
+    if w.input != MonoTime():
+      let g = float(ns - w.input.ticks) / 1e6
+      if g >= 0 and g < 2000:
+        glassLags[glassLagN mod glassLags.len] = float32(g)
+        inc glassLagN
+        if profOn: profCount("input to the glass (ms)", g)
+        if glassLagN mod 16 == 0:
+          let st = inputToGlassStats()
+          setReportFact("input to the glass", ms1(st.median) & " ms the median, " & ms1(st.p95) &
+                        " for 95 in 100, " & ms1(st.most) & " the most (the last " & $min(st.n, 128) &
+                        " inputs, as the system says when each frame was on the screen)")
+  glassWaitN = keep
 
 # ---- system views under the app's drawing (0.99) ---------------------------------------------------
 
@@ -5232,6 +5324,12 @@ proc applyEvent(e: Event): bool =
     ui.rawMy = ui.my
     penFrom(e)
     ui.mouseMoved = true
+    if ui.fingerDown and ui.mouseDown:
+      # (0.99.26: the finger's way, each place with the system's time of it -- else when it came)
+      let nowUs = getMonoTime().ticks div 1000
+      fingerTimed = e.moveUs > 0 and nowUs - e.moveUs in 0'i64 .. 2_000_000'i64
+      let us = if fingerTimed: e.moveUs else: nowUs
+      fingerTrail.add(us, float(ui.rawMx), float(ui.rawMy))
     # moving with no button down: a mouse or a pen, not a finger
     if not ui.mouseDown and (e.fromMouse or not ui.touch): ui.hovering = true
   of WindowFocusGainedEvent, WindowFocusLostEvent:
@@ -5310,6 +5408,8 @@ proc applyEvent(e: Event): bool =
     ui.mouseMoved = true
     ui.active31 = true
     ui.fingerDown = ui.touch and not e.fromMouse
+    fingerTrail.clear()                # (0.99.26: a new way)
+    fingerTimed = false
     if e.fromMouse: ui.hovering = true
     if helpCard.on:
       helpCard.on = false
@@ -5348,6 +5448,7 @@ proc applyEvent(e: Event): bool =
     ui.rawMx = ui.mx
     ui.rawMy = ui.my
     penFrom(e)
+    fingerTrail.clear()
     if e.button == LeftButton and helpUp:
       helpUp = false
       return true
@@ -6000,6 +6101,13 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   try: gpuCacheFolder = cacheFolder(appIdent) / "gpu"
   except CatchableError: discard
   gpuKitVersion = RetroVersion
+  if getEnv("RETRO_TOUCH_PREDICT") == "0": touchPredictOn = false
+  when androidApp:
+    # (0.99.26: frames paced to the display's beat while something moves -- the glue's)
+    if getEnv("RETRO_FRAME_PACING") == "0": uirelaysPacing(0)
+  # (0.99.26: the GPU's device made on a thread of its own meanwhile -- the window, the fonts, the
+  # first frame laid out --, where the frames will be drawn with an API that can: Vulkan)
+  if gpuStartEarly != nil: gpuStartEarly()
   let l = createWindow(w * max(1, ui.zoomWanted), h * max(1, ui.zoomWanted), icon = windowIcon)
   setWindowTitle(title)
   if maxKept and resizableWanted: maximizeWindow(true)
@@ -6624,6 +6732,26 @@ var touchFeel*: proc (kind: int) {.nimcall, gcsafe.}
   ## (a tap the user feels -- retroui/system's `haptic`, set there: 0 a tap, 1 a firm one -- a
   ## long press --, 5 a selection)
 
+proc fingerAhead() =
+  ## (0.99.26) Where a finger that scrolls a view will be as the frame is shown: a refresh ahead
+  ## (8 ms at most) of where the system last said, from its way so far and the system's own times
+  ## of it (`fingerAheadPx`: 0, 0 once it stops, turns, lifts). The view a finger pans leads by it
+  ## (`panAxis`, `leadOf`) -- a drag, a stroke on a canvas, a slider have the finger's own place
+  ## (`ui.mx`, `ui.my`).
+  fingerAheadPx = (0, 0)
+  if touchPredictOn and fingerTimed and ui.fingerDown and ui.mouseDown and not ui.pressed and not ui.released:
+    var hz = 0
+    when androidApp: hz = int(uirelaysVsyncHz())
+    let aheadUs = if hz > 0: min(8000'i64, 1_000_000'i64 div hz) else: 8000'i64
+    let p = fingerTrail.predict(getMonoTime().ticks div 1000, aheadUs)
+    if p.ok: fingerAheadPx = (int(round(p.x)) - ui.rawMx, int(round(p.y)) - ui.rawMy)
+
+proc setTouchPrediction*(on: bool) =
+  ## (0.99.26) A view a finger scrolls drawn where the finger will be as the frame shows (on: the
+  ## default); off, where the system last said it was. $RETRO_TOUCH_PREDICT=0 too.
+  touchPredictOn = on
+  if not on: fingerAheadPx = (0, 0)
+
 proc snapPress() =
   ## (a finger's press on none of last frame's controls, but within reach of a small one -- grown
   ## to `TouchTarget` across the side it is small in --: moved onto its nearest point)
@@ -6681,6 +6809,7 @@ proc frameSetup(main: bool) =
     statT0 = getMonoTime()
     profFrameBegin()
     setUpSpan = profBegin("frame: set up")   # (after the frame's start: a span is inside its frame)
+    gpuEarlyTick()                           # (0.99.26: the early GPU thread's guard)
   ui.now = getTicks()
   if main:
     ui.dt = if ui.lastFrameAt == 0: 0.0 else: clamp(float(ui.now - ui.lastFrameAt) / 1000, 0.0, 0.25)
@@ -6741,6 +6870,7 @@ proc frameSetup(main: bool) =
       ui.pressX = ui.mx
       ui.pressY = ui.my
       ui.panFrom = point(ui.mx, ui.my)
+  if main: fingerAhead()
   if ui.pressed and main and not ui.pressAgain.on:
     # (0.99.3: the press is the control's drawn last -- on top -- where it went down, last frame;
     # others under it there do not take it)
@@ -7848,6 +7978,10 @@ proc endFrame*() =
   if strictOn:
     inFrameNow = false
     strictFrameEnd(presentAt, shown)
+  if shown and gpuPresentId != nil:
+    # (0.99.26: the frame numbered by the system: its light, and its input's, asked after)
+    glassNoted(gpuPresentId(), inputAt, getMonoTime())
+  glassPoll()
   if inputAt != MonoTime() and (shown or not ui.redraw):
     # (the input came in, its frame is on the screen -- or nothing changed: then measured too)
     inputLatencyLast = float((getMonoTime() - inputAt).inMicroseconds) / 1000

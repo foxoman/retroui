@@ -3,6 +3,19 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.26 (speed, memory and lag, better and steady)
+
+- Nothing to change. Lag as a person sees it: the frame report's "input to the glass" (or
+  `inputToGlassStats()`), where the system says when frames were shown; `toGlassStats()` how long
+  a frame waits at the screen.
+- What a finger scrolls leads it by the system's own times of the finger (`fingerAheadPx`);
+  `ui.mx`, `ui.my` stay the finger's own place -- a stroke or a drag needs nothing.
+- A leak: `memoryFacts()`' "grows" line names the part after two minutes; `memoryPartsSample()`
+  and `partsGrowth()` for a test.
+- Switches for a device that misbehaves: `setGpuEarly(false)`, `setFramePacing(false)`,
+  `setVulkanTiming(false)`, `setGlTiming(false)`; `setVulkanBlocks(4)` for a driver that limits
+  how many allocations there are (off by default).
+
 ## 0.99.25 (the fastest for 2027, measured)
 
 - Nothing to change. Lag: read the frame report's "input to the screen" line, or

@@ -1060,6 +1060,7 @@ module retroui/core
   proc idOfLabel(kind: string; label: string; more = ""): Id
   proc inColumn(): bool
   proc inWindow(): bool
+  proc inputToGlassStats(): tuple[n: int, median, p95, most: float]
   proc inputToScreenMs(): tuple[last, lately: float]
   proc inputToScreenStats(): tuple[n, fromSystem: int, median, p95, most: float]
   proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false): Hit
@@ -1182,6 +1183,7 @@ module retroui/core
   proc setTestMode(on = true)
   proc setTextScale(percent: int)
   proc setTitle(title: string)
+  proc setTouchPrediction(on: bool)
   proc setTouchScreen(on = true)
   proc setUiLanguage(lang: string; tables: varargs[seq[(string, string)]])
   proc setUiScale(percent: int)
@@ -1225,6 +1227,7 @@ module retroui/core
   proc themeIndex(): int
   proc themeIsDark(t: Theme): bool
   proc tipShown(): string
+  proc toGlassStats(): tuple[n: int, median, p95, most: float]
   proc tr(s: sink string): string
   proc translating(): bool
   proc trn(n: int; one: string; many: string): string
@@ -1333,6 +1336,7 @@ module retroui/core
   var endHooks
   var eventTap
   var fadeScrolling
+  var fingerAheadPx
   var fingerDragOut
   var focusRing
   var frameAllocs
@@ -2461,6 +2465,7 @@ module retroui/gfx
   proc gpuCompileProgram(vertex: string; fragment: string; attribs: openArray[string]; needHigh = false): GLuint
   proc gpuDescription(): string
   proc gpuDrawsInstances(): bool
+  proc gpuEarlyTick()
   proc gpuEndOffscreen(oldFb: GLint)
   proc gpuEpoch(): int
   proc gpuFiltersReady(): bool
@@ -2818,9 +2823,13 @@ module retroui/gpubackend
   var gpuBackendFacts
   var gpuBackendMakers
   var gpuCacheFolder
+  var gpuEarly
+  var gpuGlassNs
   var gpuKitVersion
   var gpuMemoryAsked
+  var gpuPresentId
   var gpuScreenWait
+  var gpuStartEarly
   var gpuVulkanVideo
 
 module retroui/gpucompute
@@ -3967,9 +3976,12 @@ module retroui/memwatch
   proc heapHeld(): int64
   proc memoryFacts(): seq[(string, string)]
   proc memoryNumbers(): MemoryNumbers
+  proc memoryPartsLast(): seq[(string, int64)]
+  proc memoryPartsSample()
   proc memoryPressure(): MemoryPressure
   proc memoryReport(prefix = true): string
   proc onMemoryPressure(p: proc (level: MemoryPressure) {.closure.})
+  proc partsGrowth(atLeastMinutes = 2.0): seq[tuple[part: string, mbPerMinute: float, minutes: float]]
   proc pretendMemoryPressure(level: MemoryPressure; on = true)
   proc programBudget(): int64
   proc programMemory(): int64
@@ -3979,6 +3991,7 @@ module retroui/memwatch
   type MemoryPressure enum: mpNone mpLow mpCritical
   var heldAccounted
   var memoryFactsMore
+  var memoryPartsOn
 
 module retroui/mime
   proc `$`(a: MailAddress): string
@@ -7154,6 +7167,12 @@ module retroui/powerwatch
   var followPowerSaving
   var savingNow
 
+module retroui/predict
+  proc add(f: var FingerTrail; us: int64; x: float; y: float)
+  proc clear(f: var FingerTrail)
+  proc predict(f: FingerTrail; nowUs: int64; aheadUs: int64): tuple[ok: bool, x, y: float]
+  type FingerTrail
+
 module retroui/preflight
   proc preflight(b: Book; ppi = 300; keep: openArray[int] = []): seq[PreflightItem]
   proc preflight(d: Doc; ppi = 300; safe = 0; page = -1): seq[PreflightItem]
@@ -7731,13 +7750,16 @@ module retroui/switches
   proc setDriver(name: string)
   proc setEtc2Textures(on: bool)
   proc setFontAtStart(face: string)
+  proc setFramePacing(on: bool)
   proc setFrameStats(on = true)
   proc setGameInput(on = true)
   proc setGlPrograms(on: bool)
+  proc setGlTiming(on: bool)
   proc setGles2Shaders(on = true)
   proc setGpuAsync(on: bool)
   proc setGpuComposite(on: bool)
   proc setGpuDebug(on = true)
+  proc setGpuEarly(on: bool)
   proc setGpuFrames(api: string)
   proc setGpuKeep(on: bool)
   proc setGpuStrips(on: bool)
@@ -7753,12 +7775,14 @@ module retroui/switches
   proc setThemeAtStart(theme: string)
   proc setTouchUi(on = true)
   proc setVulkanAllDrivers(on = true)
+  proc setVulkanBlocks(mb: int)
   proc setVulkanCompute(on: bool)
   proc setVulkanDirect(on: bool)
   proc setVulkanIncremental(on: bool)
   proc setVulkanMailbox(on = true)
   proc setVulkanPreRotation(on: bool)
   proc setVulkanStaged(on = true)
+  proc setVulkanTiming(on: bool)
   proc setWaylandDebug(level: int)
   proc setWholeWindowSurface(on = true)
   proc setWindowOnBareScreen(on = true)
@@ -8708,7 +8732,7 @@ module retroui/uirelays/input
   proc wheelLines(e: Event): int
   type ClipImage fields: png w h px
   type ClipboardRelays fields: getText putText getImage putImage
-  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window time
+  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window time moveUs
   type EventKind enum: NoEvent KeyDownEvent KeyUpEvent TextInputEvent MouseDownEvent MouseUpEvent MouseMoveEvent MouseWheelEvent WindowResizeEvent WindowMetricsEvent WindowCloseEvent WindowFocusGainedEvent WindowFocusLostEvent QuitEvent AppPauseEvent AppResumeEvent GestureEvent FileDropEvent TextEditingEvent WindowHiddenEvent WindowShownEvent GlobalKeyEvent
   type GesturePhase enum: gsBegin gsChange gsEnd
   type GlobalKeyRelays fields: register unregister
@@ -9063,10 +9087,15 @@ module retroui/vision
   type TextLine fields: text corners score
 
 module retroui/vulkan
+  proc vkBlockRangesCheck(): bool
+  proc vkGlassMargin(id: int64): int64
   proc vulkanBackend(): GpuBackend
   proc vulkanBackendOffscreen(w: int; h: int)
   proc vulkanConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
   proc vulkanDevice(): string
+  proc vulkanEarlyEnd()
+  proc vulkanEarlyFinished(): bool
+  proc vulkanEarlyMs(): float
   proc vulkanError(): string
   proc vulkanFramePresent(px: ptr UncheckedArray[uint32]; w: int; h: int; rows: openArray[tuple[y0, y1: int]]; whole: bool): bool
   proc vulkanFrames(kind: string; a: pointer; b: pointer): bool
@@ -9082,7 +9111,10 @@ module retroui/vulkan
   proc vulkanRendererOn(): bool
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
+  proc vulkanStartEarly()
   proc vulkanTurn(): int
+  var VkBlockBytes
+  var VkPieceMost
   var keptBudget
   var vkMemBytes
   var vulkanCopiesInPass

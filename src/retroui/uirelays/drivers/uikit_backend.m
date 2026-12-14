@@ -33,6 +33,7 @@ typedef struct {
   char text[8];
   float pressure, tilt, azimuth, twist;   /* a pen's (pressure < 0: not a pen) */
   int64_t time;                           /* (0.99.25: Android's input time; 0 here, not known) */
+  int64_t moveUs;                         /* (0.99.26: Android's move's own time; 0 here) */
 } UrEvent;
 
 /* meta bits as on Android, so the Nim side reads both the same way */

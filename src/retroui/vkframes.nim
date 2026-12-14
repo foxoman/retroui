@@ -243,10 +243,24 @@ type
     swapchainImages: proc (dev: VkHandle; s: VkObj; n: ptr uint32; imgs: ptr VkObj): VkResult {.vkcall.}
     acquire: proc (dev: VkHandle; s: VkObj; timeout: uint64; sem, fence: VkObj; index: ptr uint32): VkResult {.vkcall.}
     present: proc (q: VkHandle; info: ptr VkPresentInfo): VkResult {.vkcall.}
+    pastTiming: proc (dev: VkHandle; s: VkObj; n: ptr uint32; t: ptr VkPastTiming): VkResult {.vkcall.}
+    refreshCycle: proc (dev: VkHandle; s: VkObj; d: ptr uint64): VkResult {.vkcall.}
 
+  VkPresentTime = object                 ## (0.99.26: VK_GOOGLE_display_timing's)
+    presentID: uint32
+    desiredPresentTime: uint64
+  VkPresentTimesInfo = object
+    sType: int32
+    pNext: pointer
+    swapchainCount: uint32
+    pTimes: ptr VkPresentTime
+  VkPastTiming = object
+    presentID: uint32
+    desiredPresentTime, actualPresentTime, earliestPresentTime, presentMargin: uint64
   GTex = object
     used: bool
-    img, mem, view, fb: VkObj
+    img, view, fb: VkObj
+    mem: VkPiece                         ## (0.99.26: a piece of a block of images', or its own)
     w, h, bpp: int
     format: int32
     layout: int32
@@ -321,7 +335,7 @@ var
   gSwapFmt = FmtBgra8
   gSwapStale = true
   gWindowed = false
-  gGraveyard: seq[tuple[frame: int; img, mem, view, fb: VkObj]]
+  gGraveyard: seq[tuple[frame: int; img: VkObj; mem: VkPiece; view, fb: VkObj]]
   gUboAlign = 256
   gMaxTex = 4096
   gGen = 0
@@ -343,6 +357,10 @@ var
   gSwapTex: seq[int]                     ## (the window's images as textures: `gTexes` index + 1)
   gSwapAt: seq[int]                      ## (the frame each was last shown with -- `gShown` --: its age)
   gShown = 0                             ## (frames shown)
+  gPresentNo = 0'i64                     ## (0.99.26: frames shown to the window, each its number to time it by)
+  gGlass: array[64, tuple[id, ns, margin: int64]]  ## (... the last ones' times on the glass, and slack)
+  gGlassN = 0
+  gRefreshNs = 0'i64                     ## (0.99.26: the screen's refresh, as Vulkan's display timing says)
   gOwnAt = 0                             ## (... the one the frame's own image holds)
   gHeld = -1                             ## (the window's image acquired for the frame, not shown yet)
   gHeldStale = false                     ## (... acquired, the swapchain no longer the surface's best)
@@ -425,13 +443,14 @@ proc toLayout(t: int; layout: int32) =
 
 proc collect() =
   ## (what was let go of and the GPU has finished with, destroyed)
-  var keep: seq[tuple[frame: int; img, mem, view, fb: VkObj]]
+  var keep: seq[tuple[frame: int; img: VkObj; mem: VkPiece; view, fb: VkObj]]
   for g in gGraveyard:
     if g.frame <= gDone:
       if g.fb != 0: gf.destroyFramebuffer(vk.dev, g.fb, nil)
       if g.view != 0: gf.destroyImageView(vk.dev, g.view, nil)
       if g.img != 0: gf.destroyImage(vk.dev, g.img, nil)
-      vkFree(g.mem)
+      var p = g.mem
+      vkGive(p)
     else: keep.add g
   gGraveyard = keep
 
@@ -580,12 +599,12 @@ proc flushWait(): bool =
 # ---- textures ---------------------------------------------------------------------------------------------
 
 proc dropTex(t: var GTex) =
-  if t.img != 0 or t.mem != 0:
+  if t.img != 0 or t.mem.mem != 0:
     # (0.99.3: by the commands sent next -- what is being recorded now may use it; a frame's
     # number freed it with them in flight once a read back mid-frame had waited for that frame)
     gGraveyard.add (gSent + 1, t.img, t.mem, t.view, t.fb)
   t.img = 0
-  t.mem = 0
+  t.mem = VkPiece(blk: -1)
   t.view = 0
   t.fb = 0
   t.w = 0
@@ -605,9 +624,9 @@ proc makeImage(t: var GTex; w, h: int; format: int32; swizzle: VkComponents): bo
   gf.imageMemory(vk.dev, t.img, addr req)
   let mt = memoryType(req.memoryTypeBits, true)
   if mt < 0: return false
-  var ainfo = VkMemoryAllocateInfo(sType: StMemoryAllocateInfo, allocationSize: req.size, memoryTypeIndex: uint32(mt))
-  if not vkAlloc(ainfo, addr t.mem): return false
-  if gf.bindImageMemory(vk.dev, t.img, t.mem, 0) != 0: return false
+  t.mem = vkTake(req, mt, image = true)
+  if t.mem.mem == 0: return false
+  if gf.bindImageMemory(vk.dev, t.img, t.mem.mem, t.mem.offset) != 0: return false
   var vinfo = VkImageViewCreateInfo(sType: 15, image: t.img, viewType: 1, format: format, components: swizzle,
                                     subresourceRange: VkSubRange(aspectMask: 1, levelCount: 1, layerCount: 1))
   if gf.createImageView(vk.dev, addr vinfo, nil, addr t.view) != 0: return false
@@ -705,6 +724,11 @@ proc loadGlFns(): bool =
     dev(swapchainImages, "vkGetSwapchainImagesKHR")
     dev(acquire, "vkAcquireNextImageKHR")
     dev(present, "vkQueuePresentKHR")
+    if vk.timing:
+      # (0.99.26: asked for where the device has them; none: not timed)
+      gf.pastTiming = cast[typeof(gf.pastTiming)](vk.f.getDeviceProc(vk.dev, "vkGetPastPresentationTimingGOOGLE"))
+      gf.refreshCycle = cast[typeof(gf.refreshCycle)](vk.f.getDeviceProc(vk.dev, "vkGetRefreshCycleDurationGOOGLE"))
+      if gf.pastTiming == nil: vk.timing = false
   true
 
 var gOwnFresh = false   ## (0.99.11: the frame's image made new for this frame: nothing of the last in it)
@@ -905,6 +929,46 @@ proc makeGlSwapchain(): bool =
   result = makeGlSwapchainImpl()
   profEnd("screen: the window's images made", t0)
 
+proc readGlass() =
+  ## (0.99.26) The frames' times on the glass the system has for us now -- each told once --, kept
+  ## for `vkGlassNs`; the screen's refresh once.
+  if gf.pastTiming == nil or gSwap == 0: return
+  var past: array[16, VkPastTiming]
+  var n = uint32(past.len)
+  if gf.pastTiming(vk.dev, gSwap, addr n, addr past[0]) < 0: return
+  for i in 0 ..< int(min(n, uint32(past.len))):
+    # (the 32-bit number back to ours: the latest one with those low bits)
+    let low = int64(past[i].presentID)
+    var id = (gPresentNo and not 0xFFFF_FFFF'i64) or low
+    if id > gPresentNo: id -= 0x1_0000_0000'i64
+    gGlass[gGlassN mod gGlass.len] = (id, int64(past[i].actualPresentTime), int64(past[i].presentMargin))
+    inc gGlassN
+  if gRefreshNs == 0 and gf.refreshCycle != nil:
+    var d = 0'u64
+    if gf.refreshCycle(vk.dev, gSwap, addr d) == 0 and d > 0:
+      gRefreshNs = int64(d)
+      setReportFact("the screen's refresh (Vulkan's display timing)",
+                    formatFloat(1e9 / float(d), ffDecimal, 1) & " Hz")
+
+proc vkPresentId(): int64 {.nimcall.} =
+  ## (0.99.26: `gpuPresentId`'s) The last frame shown's number; 0 where it is not timed.
+  if vk.timing and gWindowed and gSwap != 0: gPresentNo else: 0
+
+proc vkGlassNs(id: int64): int64 {.nimcall.} =
+  ## (0.99.26: `gpuGlassNs`'s) When frame `id` was on the glass: ns, -2 not yet, -1 never.
+  if not vk.timing or id <= 0: return -1
+  readGlass()
+  for i in 0 ..< min(gGlassN, gGlass.len):
+    if gGlass[i].id == id: return (if gGlass[i].ns > 0: gGlass[i].ns else: -1)
+  if gPresentNo - id > 48: -1 else: -2
+
+proc vkGlassMargin*(id: int64): int64 =
+  ## (0.99.26) How early frame `id` was given to the system for the refresh it was shown at, ns
+  ## (VK_GOOGLE_display_timing's presentMargin); -1 not known.
+  for i in 0 ..< min(gGlassN, gGlass.len):
+    if gGlass[i].id == id: return gGlass[i].margin
+  -1
+
 proc vgAcquire(): bool =
   ## (0.99.12) The window's next image, held for the frame -- drawn straight into it, or the frame's
   ## own image put on it --: its semaphore waited for by the next commands sent.
@@ -1063,11 +1127,20 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
       region = VkPresentRegion(rectangleCount: uint32(n), pRectangles: addr rects[0])
       regions = VkPresentRegions(sType: 1000084000, swapchainCount: 1, pRegions: addr region)
       pinfo.pNext = addr regions
+  # (0.99.26: the frame numbered, so the system tells when it was on the glass)
+  var ptime: VkPresentTime
+  var ptimes: VkPresentTimesInfo
+  if vk.timing:
+    inc gPresentNo
+    ptime = VkPresentTime(presentID: uint32(gPresentNo and 0xFFFF_FFFF))
+    ptimes = VkPresentTimesInfo(sType: 1000092000, pNext: pinfo.pNext, swapchainCount: 1, pTimes: addr ptime)
+    pinfo.pNext = addr ptimes
   var pr: VkResult
   let t0 = profBegin("screen: shown")
   withLock vkLock:
     pr = gf.present(vk.queue, addr pinfo)
   profEnd("screen: shown", t0)
+  if vk.timing: readGlass()
   gSlot = (gSlot + 1) mod gSlots.len
   if pr == ErrorOutOfDate or pr == Suboptimal or stale or gSwapClear != gSeeThrough:
     # (0.99.10: also the window made see-through, or whole again: composited so from the next)

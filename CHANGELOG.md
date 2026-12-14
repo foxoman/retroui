@@ -1,12 +1,137 @@
 # Changes
 
-## 0.99.26 (not released yet)
+## 0.99.26
 
-- **Every tutorial step builds by itself** (issue 13): 16 steps called `mark`, a helper of the
-  tool that makes the lessons' pictures, and failed to compile when copied out ("undeclared
-  identifier: 'mark'"). The picture's own calls are comments in the steps now (an indented `#> `
-  line, made code only in the pictures' build), and lesson 17's README shows none. Lesson 6 used
-  `Feed`, a name gone since 0.99.20: `NewsFeed` now. CI builds each step alone.
+Speed, memory and lag, made better and steady: what the last releases could not say without a
+phone -- the lag a person sees, which part of the memory grows -- now said by the device itself;
+Vulkan's device made while the app starts, the scroll's lead from the system's own times of the
+finger, frames paced to the screen on Android; Vulkan's memory in blocks for a driver that needs
+it; and CI holding the slowest frames and memory that keeps growing. Each measured against
+0.99.25 at one sitting (docs/benchmarks.md).
+
+**The lag a person sees: an input's time to the glass**
+
+- Where the system says when each frame was on the screen -- Vulkan's VK_GOOGLE_display_timing
+  (Android's drivers have it), Android's EGL_ANDROID_get_frame_timestamps for OpenGL -- each frame
+  shown is numbered and its time on the glass read back: `inputToGlassStats()` and the frame
+  report's "input to the glass" count from the system's time of the input to the light leaving
+  the screen (the screen's queue, the compositor, the display included -- "input to the screen"
+  ends where the frame is handed over); `toGlassStats()` and "a frame given to the system, to the
+  glass" say how long a frame waits at the screen. Vulkan's refresh as the display timing says it
+  goes into the report too. `RETRO_VULKAN_TIMING=0`, `RETRO_GL_TIMING=0` (`setVulkanTiming`,
+  `setGlTiming`). Desktops (Mesa's X11 and Wayland, lavapipe) do not tell: nothing changes there.
+  Not run on a device here; the device check says it.
+
+**Frames paced to the screen on Android**
+
+- Read before changing it: Android hands NativeActivity its touches once a refresh (batched and
+  resampled by the system, a Java thread after the vsync), so a frame started later would show an
+  older touch, not a newer one -- the plan's "draw as late as possible" was not made. What was:
+  while something moves, a move that comes between two beats waits for the next with the others
+  (it made a second frame in the same refresh, queued at the screen behind the first); a press, a
+  release, a key still at once; and at the beat, a finger on the screen whose moves of that refresh
+  are not there yet is given a moment for them (a quarter of a refresh, 2 ms at most), so the
+  frame shows where the finger is now, not where it was a refresh ago. `RETRO_FRAME_PACING=0`
+  (`setFramePacing(false)`): a frame for each move, as before. Not run on a device here.
+
+**A view a finger scrolls, kept with where the finger is going -- by the system's times**
+
+- Content a finger drags has been shown a little ahead of it since 0.97 (its speed as the frames
+  took it, 8 ms on, 24 points at most). Where the system says when the finger was at each place
+  (`Event.moveUs`: X11's, Wayland's, Android's, the latest of the moves joined into one), the lead
+  comes from those times now: a line fitted to the finger's last 32 ms (`retroui/predict`), the
+  place a refresh on (8 ms at most) counted from the system's own time of it -- the time the system
+  and the kit held the touch included --, none once the finger turns back, slows to a third, stops
+  (24 ms with no move) or lifts. Without the system's times, as before. `fingerAheadPx` says how
+  far; `RETRO_TOUCH_PREDICT=0` (`setTouchPrediction(false)`): the lead as before. The plan to draw
+  the finger's own place ahead was made first and taken out: the suite's finger-painting test found
+  the last dot drawn past where the finger lifted, and the latency test the drag 74 points ahead
+  -- the old lead and the new one on top of each other. A stroke, a drag, a slider have `ui.mx`,
+  `ui.my` as the system said.
+
+**Vulkan's device made while the app starts**
+
+- The instance and the device are made on a thread of their own from `startApp`, while the
+  window opens, the fonts load and the first frame is laid out -- Ramsa TV's first frame waited
+  52.7 ms for the device after all that. The frames' start waits for the thread; the loader's
+  drivers are told on the app's thread and taken out of the environment after (a `setenv` while
+  another thread reads is a crash). The GPU's start guard says "starting Vulkan" while the thread
+  works and is taken off once it ended, so a start the system ends meanwhile is not counted
+  against Vulkan. On lavapipe the first frame came at 123.5 ms, the median of ten, where 0.99.25's
+  came at 133.5 and this one with it off at 144 (the device took 48 to 58 ms on its thread).
+  `RETRO_GPU_EARLY=0` (`setGpuEarly(false)`); `vulkanEarlyMs()`.
+
+**Vulkan's memory in blocks, for a driver that needs it**
+
+- `RETRO_VULKAN_BLOCK_MB=N` (`setVulkanBlocks(N)`): images and buffers take a piece of an N MB
+  block of the device's memory -- images and buffers in blocks apart, a block the CPU sees mapped
+  once, a piece past a quarter of a block an allocation of its own, one empty block kept a kind,
+  the rest let go of at rest -- where each is an allocation of its own: for a driver that limits
+  how many there are. Off by default, by its numbers: the kit already packs small pictures into
+  atlases, so the test's frame had 9 allocations; 4 MB blocks made them 3 but set aside 9.2 MB for
+  the 5.4 used (1 MB blocks: 8 allocations, 7.2 MB) -- and a phone's driver gives all of a block at
+  once. The memory facts' Vulkan line says the allocations, and the blocks and what of them is used
+  where they are on.
+
+**Which part of the memory grows**
+
+- Memory's parts are sampled half a minute after the start and then every minute, on the kit's
+  own thread -- the system's map read 64 KB at a time (a driver's process maps megabytes of it),
+  Android's own count beside it (Debug.getMemoryInfo: Java heap, native heap, code, stacks,
+  graphics -- the GPU's, by the system's memory tracker, mapped or not --, the rest) and the kit's
+  own --, and after two minutes the memory facts say which part grew and how fast ("grows: the
+  rest, no name +7.5 MB a minute"): Dial's tablet's 7.8 MB a minute, 37.7 MB of it no one's, gets
+  an owner. `memoryPartsSample()`, `memoryPartsLast()`, `partsGrowth()`; `RETRO_MEMORY_PARTS=0`.
+  The device check says Android's count and what grows.
+
+**CI holds the slowest frames and memory that keeps growing**
+
+- `tools/bench.py --compare --check` fails a scene whose slowest frames (the 99th percentile) got
+  25% and 1 ms slower, beside its time a frame, memory and allocations.
+- `tools/scenesoak.py` (the Performance workflow's new `soak` job): the bench's feed, messages and
+  Lottie three minutes each, drawn by the processor and by Vulkan, the memory read every 5 s
+  (`RETRO_BENCH_SOAK`); a scene whose floor -- the least of the middle third against the least of
+  the last: pictures that come and go swing 7 MB above it -- rose more than 1 MB a minute fails.
+  Feed and messages on Vulkan here: +12 and +4 KB a minute, 0.99.25's +24 and +0.
+
+**Every tutorial step builds by itself** (issue 13)
+
+- 16 steps called `mark`, a helper of the tool that makes the lessons' pictures, and failed to
+  compile when copied out ("undeclared identifier: 'mark'"). The picture's own calls are comments
+  in the steps now (an indented `#> ` line, made code only in the pictures' build), and lesson
+  17's README shows none. Lesson 6 used `Feed`, a name gone since 0.99.20: `NewsFeed` now. CI
+  builds each step alone.
+
+**Measured before release**
+
+- A sample of memory's parts once a minute made each frame of every scene allocate once: the
+  closure handed to the kit's thread was in the proc that runs each frame, and Nim makes a
+  closure's captured values as that proc starts, whether it gets there or not. In a proc of its
+  own now: 0 again. Then the turned scene, long enough to reach a sample, counted 183 allocations
+  a frame -- the map parsed line by line into strings on the kit's thread (the bench counts every
+  thread's) -- and held 6 to 13 MB more on Vulkan (the whole map read at once): now read 64 KB at
+  a time into buffers kept, 0.36 allocations a frame over that scene and its memory as 0.99.25's
+  (one run of three 6 MB more, as the kit's thread started).
+
+**Checks**
+
+- `tests/test_v09926.nim` (31 checks): the early thread returns at once and makes the device, the
+  loader's drivers not left in the environment, the guard while it works and after; where a finger
+  will be (straight, stopped, turned back, too fast, too few places), a feed's lead from the
+  system's times of the finger -- 24 points at most, none held still --, the finger's own place as
+  the system said; an input's time to the glass and a frame's wait at the screen from a system
+  that tells; memory's parts sampled, the heap that grew named, the map read in pieces adding up
+  to what is resident; a block's ranges, a frame's images and buffers in blocks, a picture drawn
+  right in one; the switches.
+- The suite, 353 tests: one failed first and is fixed (`test_switches`: the memory switch was
+  declared inside a `var` block); before it, `test_canvas2d` and `test_latency` caught the finger's
+  own place moved and two leads on top of each other (above).
+- The Vulkan tests turned -- golden, vkpixels, gpuscroll, v09926 -- each in turns 0 to 3 under the
+  validation layer on the final code: 16 runs, nothing found; before the blocks were made a switch,
+  with them on for every image, golden, vkpixels, gpuscroll, cheapglass, v09916, v09925 and v09926
+  in turns 0 to 3: 28 runs, nothing.
+- warncheck 0 (the web's build without threads too), the Android glue checked by the NDK's clang,
+  the docs checks, apicheck (8,960 names), the shaders (20) as they are.
 
 ## 0.99.25
 

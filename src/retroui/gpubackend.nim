@@ -198,6 +198,21 @@ var
     ## straight into it begins) -- the frame's wait for the screen, not its work (`frameWork`).
 
 var gpuBackendMakers*: array[GpuApi, GpuBackendMaker]
+
+var
+  gpuEarly*: array[GpuApi, tuple[start, done: proc () {.nimcall.}; finished: proc (): bool {.nimcall.}]]
+    ## (0.99.26) An API's device made on a thread of its own as the app starts (`start`), that
+    ## thread waited for once the frames started on the GPU (`done`), and whether it has ended
+    ## (`finished`): Vulkan's.
+  gpuStartEarly*: proc () {.nimcall.}
+    ## (0.99.26) `gfxgpu`'s: the first API's `gpuEarly` started, where the frames will be drawn with
+    ## it -- called by `startApp` before the window is made.
+  gpuPresentId*: proc (): int64 {.nimcall.}
+    ## (0.99.26) The last frame shown's number, as the backend asked the system to tell when its
+    ## light left the screen (Vulkan's VK_GOOGLE_display_timing, Android's EGL frame timestamps);
+    ## nil or 0: not told here.
+  gpuGlassNs*: proc (id: int64): int64 {.nimcall.}
+    ## (0.99.26) When frame `id` was on the glass, CLOCK_MONOTONIC ns; -2 not yet known, -1 never.
   ## The backends compiled in (each module registers its own: `retroui/gfx` OpenGL's,
   ## `retroui/vulkan` Vulkan's, `retroui/metal` Metal's).
 
