@@ -59,6 +59,8 @@ typedef struct {
   char text[8];
   float pressure, tilt, azimuth, twist;   /* a pen's (pressure < 0: not a pen) */
   int64_t time;                           /* (0.99.25) when it happened: CLOCK_MONOTONIC ms, 0 not known */
+  int64_t moveUs;                         /* (0.99.26) a move: when its place was, us -- the latest's of those
+                                             joined --; 0 not known */
 } UrEvent;
 
 enum {
@@ -212,6 +214,7 @@ static int64_t nowMs(void) {
 /* ---- the event queue (app thread only) --------------------------------- */
 
 static int64_t g_evTime;     /* (0.99.25: the input event being read: its time, ms; 0 none) */
+static int64_t g_evUs;       /* (0.99.26: ... in us, for a move's place) */
 
 static UrEvent *push(int kind) {
   if (g.qLen == QN) { g.qHead = (g.qHead + 1) % QN; g.qLen--; }
@@ -220,6 +223,7 @@ static UrEvent *push(int kind) {
   memset(e, 0, sizeof *e);
   e->kind = kind;
   if (kind >= UR_MOVE && kind <= UR_TEXT) e->time = g_evTime;
+  if (kind == UR_MOVE) e->moveUs = g_evUs;
   return e;
 }
 
@@ -270,6 +274,7 @@ static void pushMove(int x, int y) {
     l->x = x; l->y = y; l->meta = pointerMeta();
     withPen(l);
     if (!l->time) l->time = g_evTime;   /* (the first one's time kept: the move waited since) */
+    l->moveUs = g_evUs;                 /* (0.99.26: the place's own time: the latest's) */
     return;
   }
   UrEvent *e = push(UR_MOVE);
@@ -1424,6 +1429,14 @@ static struct {
   EGLBoolean_ (*QuerySurface)(EGLDisplay_, EGLSurface_, EGLint_, EGLint_ *);
   EGLBoolean_ (*SwapWithDamage)(EGLDisplay_, EGLSurface_, EGLint_ *, EGLint_);
   int hasAge;
+  /* (0.99.26: when each frame was on the glass -- EGL_ANDROID_get_frame_timestamps; nil without) */
+  EGLBoolean_ (*SurfaceAttrib)(EGLDisplay_, EGLSurface_, EGLint_, EGLint_);
+  EGLBoolean_ (*GetNextFrameId)(EGLDisplay_, EGLSurface_, uint64_t *);
+  EGLBoolean_ (*TimestampSupported)(EGLDisplay_, EGLSurface_, EGLint_);
+  EGLBoolean_ (*GetFrameTimestamps)(EGLDisplay_, EGLSurface_, uint64_t, EGLint_, const EGLint_ *, int64_t *);
+  int timestamps;              /* the surface tells them */
+  int64_t frameNo;             /* frames swapped, by our count */
+  uint64_t frameIds[64];       /* EGL's id of each of the last ones + 1 (0: none), by frameNo % 64 */
 } gl;
 
 static int glLoad(void) {
@@ -1501,6 +1514,12 @@ static int glSurfaceMake(void) {
   ANativeWindow_setBuffersGeometry(g.window, 0, 0, vid);
   gl.surf = gl.CreateWindowSurface(gl.dpy, gl.cfg, g.window, 0);
   if (!gl.surf) return 0;
+  /* (0.99.26: the frames' times on the glass asked for, where the surface tells them; a new surface's
+     frames numbered on, the old ones' ids forgotten) */
+  memset(gl.frameIds, 0, sizeof gl.frameIds);
+  gl.timestamps = gl.SurfaceAttrib && gl.GetNextFrameId && gl.GetFrameTimestamps && gl.TimestampSupported &&
+                  gl.TimestampSupported(gl.dpy, gl.surf, 0x343A) &&      /* EGL_DISPLAY_PRESENT_TIME_ANDROID */
+                  gl.SurfaceAttrib(gl.dpy, gl.surf, 0x3430, 1);           /* EGL_TIMESTAMPS_ANDROID */
   if (!gl.MakeCurrent(gl.dpy, gl.surf, gl.surf, gl.ctx)) {
     if (gl.GetError() != R_EGL_CONTEXT_LOST) { glSurfaceDrop(); return 0; }
     /* the context was lost while away: a new one */
@@ -1528,6 +1547,14 @@ int uirelays_gl_start(void) {
       *(void **)&gl.SwapWithDamage = gl.GetProcAddress("eglSwapBuffersWithDamageKHR");
     if (!gl.SwapWithDamage && ext && strstr(ext, "EGL_EXT_swap_buffers_with_damage"))
       *(void **)&gl.SwapWithDamage = gl.GetProcAddress("eglSwapBuffersWithDamageEXT");
+    gl.GetNextFrameId = 0; gl.GetFrameTimestamps = 0; gl.TimestampSupported = 0;
+    const char *timing = getenv("RETRO_GL_TIMING");      /* ("0": not asked) */
+    if (ext && strstr(ext, "EGL_ANDROID_get_frame_timestamps") && !(timing && strcmp(timing, "0") == 0)) {
+      *(void **)&gl.SurfaceAttrib = dlsym(gl.lib, "eglSurfaceAttrib");
+      *(void **)&gl.GetNextFrameId = gl.GetProcAddress("eglGetNextFrameIdANDROID");
+      *(void **)&gl.GetFrameTimestamps = gl.GetProcAddress("eglGetFrameTimestampsANDROID");
+      *(void **)&gl.TimestampSupported = gl.GetProcAddress("eglGetFrameTimestampSupportedANDROID");
+    }
   }
   const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
                          R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
@@ -1625,10 +1652,32 @@ int uirelays_gl_swap(void) { return glSwapWith(0, 0); }
    composes only them where it can. (0.99.24) */
 int uirelays_gl_swap_damage(const int *rects, int n) { return glSwapWith(rects, n); }
 
+/* (0.99.26) The last frame swapped's number, by our count -- 0 none yet --; -1 where the surface
+   does not tell when frames were on the glass. */
+int64_t uirelays_gl_frame_id(void) { return gl.on && gl.surf && gl.timestamps ? gl.frameNo : -1; }
+
+/* (0.99.26) When frame `no` was on the glass: CLOCK_MONOTONIC ns; -2 not yet known, -1 never. */
+int64_t uirelays_gl_glass_ns(int64_t no) {
+  if (!gl.on || !gl.surf || !gl.timestamps || no <= 0 || no > gl.frameNo || gl.frameNo - no >= 64) return -1;
+  uint64_t id = gl.frameIds[no % 64];
+  if (!id) return -1;
+  const EGLint_ names[1] = { 0x343A };         /* EGL_DISPLAY_PRESENT_TIME_ANDROID */
+  int64_t v = -1;
+  if (!gl.GetFrameTimestamps(gl.dpy, gl.surf, id - 1, 1, names, &v)) return -1;
+  return v;                                    /* (-2: EGL_TIMESTAMP_PENDING_ANDROID) */
+}
+
 static int glSwapWith(const int *rects, int n) {
   if (!gl.on) return 0;
   if (!gl.surf) return 1;            /* no window now: nothing to show */
   syncSystemBarsGl();
+  if (gl.timestamps) {
+    uint64_t id = 0;
+    if (gl.GetNextFrameId(gl.dpy, gl.surf, &id)) {
+      gl.frameNo++;
+      gl.frameIds[gl.frameNo % 64] = id + 1;
+    }
+  }
   EGLBoolean_ ok;
   EGLint_ h = 0;
   if (rects && n > 0 && n <= 64 && gl.SwapWithDamage && gl.QuerySurface &&
@@ -2154,10 +2203,13 @@ static void processInput(void) {
     if (AInputQueue_preDispatchEvent(g.queue, ev)) continue;  /* the IME has it */
     /* (0.99.25: its time -- the system's CLOCK_MONOTONIC, ns -- on what it makes) */
     int type = AInputEvent_getType(ev);
-    g_evTime = (type == AINPUT_EVENT_TYPE_MOTION ? AMotionEvent_getEventTime(ev)
-                : type == AINPUT_EVENT_TYPE_KEY ? AKeyEvent_getEventTime(ev) : 0) / 1000000;
+    int64_t evNs = type == AINPUT_EVENT_TYPE_MOTION ? AMotionEvent_getEventTime(ev)
+                   : type == AINPUT_EVENT_TYPE_KEY ? AKeyEvent_getEventTime(ev) : 0;
+    g_evTime = evNs / 1000000;
+    g_evUs = evNs / 1000;
     int handled = translate(ev);
     g_evTime = 0;
+    g_evUs = 0;
     AInputQueue_finishEvent(g.queue, ev, handled);
   }
 }
@@ -2259,21 +2311,70 @@ int uirelays_heat(void) {
   return vs.heat;
 }
 
+/* (0.99.26) Frames paced to the display's beat while something moves: a move that comes between
+   two beats waits for the next with the others -- not a frame of its own, a second one in the same
+   refresh, queued behind the first at the screen --; a press, a release, a key at once. At the beat,
+   a finger on the screen whose moves of this refresh are not here yet (Android hands them over a
+   thread later) is given a moment for them: the frame shows where the finger is now. Off:
+   uirelays_pacing(0). */
+static int paceOn = 1;
+void uirelays_pacing(int on) { paceOn = on; }
+
+static int64_t nowNs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static int queuedKind(int move) {
+  /* 1: a move is queued (move), or something else is (!move) */
+  for (int i = 0; i < g.qLen; i++) {
+    int k = g.q[(g.qHead + i) % QN].kind;
+    if (move ? k == UR_MOVE : k != UR_MOVE) return 1;
+  }
+  return 0;
+}
+
+/* (0.99.26) The last vsync's time, CLOCK_MONOTONIC ns (0: none seen). */
+int64_t uirelays_vsync_last_ns(void) { return vsLast; }
+
 /* The next event, waiting up to `timeoutMs` (-1: for ever). */
 int uirelays_wait(UrEvent *out, int timeoutMs) {
   int64_t deadline = timeoutMs < 0 ? -1 : nowMs() + timeoutMs;
   /* (something moves: the frame comes with the display's next beat, the deadline as a fallback) */
   int moving = timeoutMs > 0 && timeoutMs <= 34;
   askRate(moving);
-  if (moving && askVsync()) deadline = nowMs() + 50;
+  int paced = 0;
+  if (moving && askVsync()) { deadline = nowMs() + 50; paced = paceOn; }
   vs.fired = 0;
+  int64_t startAt = 0;        /* (paced: when the frame starts, its beat come; 1 at once) */
   for (;;) {
-    if (pop(out)) return 1;
-    if (vs.fired) { vs.fired = 0; return pop(out); }
+    if (paced) {
+      if (queuedKind(0)) return pop(out);          /* a press, a release, a key: at once */
+      int touching = g.pointerId >= 0 && !g_mouse;
+      if (vs.fired && !startAt) {
+        vs.fired = 0;
+        /* (a moment -- a quarter of a refresh, 2 ms at most -- for the finger's moves) */
+        int n = vsGapN < 32 ? vsGapN : 32;
+        int64_t beat = 16666667;
+        for (int i = 0; i < n; i++) if (vsGaps[i] < beat) beat = vsGaps[i];
+        int64_t grace = beat / 4 < 2000000 ? beat / 4 : 2000000;
+        startAt = touching && !queuedKind(1) ? vsLast + grace : 1;
+      }
+      if (startAt == 1 || (startAt > 1 && (nowNs() >= startAt || queuedKind(1)))) return pop(out);
+    } else {
+      if (pop(out)) return 1;
+      if (vs.fired) { vs.fired = 0; return pop(out); }
+    }
     int t = -1;
     if (deadline >= 0) {
       int64_t left = deadline - nowMs();
       t = left < 0 ? 0 : (int)left;
+    }
+    if (startAt > 1) {
+      int64_t left = (startAt - nowNs() + 999999) / 1000000;
+      if (left < 0) left = 0;
+      if (t < 0 || left < t) t = (int)left;
     }
     int ident = ALooper_pollOnce(t, NULL, NULL, NULL);
     if (ident == LOOPER_ID_CMD) {

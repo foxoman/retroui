@@ -933,6 +933,8 @@ proc pushEvent(e: input.Event) =
   if e.time == 0 and e.kind in {KeyDownEvent, KeyUpEvent, TextInputEvent, MouseDownEvent, MouseUpEvent,
                                 MouseMoveEvent, MouseWheelEvent}:
     e.time = systemTime(gEventTime)
+  # (0.99.26: a move's own place in time -- the newest's, where `time` keeps the first's)
+  if e.kind == MouseMoveEvent and e.moveUs == 0: e.moveUs = e.time * 1000
   # Pointer motion is coalesced: X11 sends one event per hardware sample --
   # a thousand a second with the mice that report that fast -- and a host that
   # repaints per event would repaint a thousand times to follow one sweep of
