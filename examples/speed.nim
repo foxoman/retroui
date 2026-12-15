@@ -9,7 +9,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, monotimes, times, strutils, math]
+import std/[os, monotimes, times, math]
 import retroui
 import retroui/[feed, picture, thumbcache, jpeg, memwatch]
 

@@ -8,6 +8,13 @@
 ##   nim c -r -d:release --hints:off tools/shots.nim      (from the repository's root)
 ##   SHOTS_ONLY=button,combo ./shots                      only these pictures, no guide
 ##   SHOTS_MD=part.md SHOTS_ONLY=button ./shots            ... and their parts of the guide in part.md
+##   SHOTS_COST=cost.tsv ./shots                           (0.99.27) each example's cost, no pictures
+##
+## SHOTS_COST (0.99.27, built with -d:nimAllocStats for its allocations): each example of the guide
+## drawn in its window for 60 frames that change nothing -- its own work a frame (the view and the
+## frame's end: what a control costs while anything else on the page moves), its allocations a
+## frame -- and 20 drawn whole (the window's every pixel again); a line each, the most costly first.
+## `tools/controlcost.py` runs it and says the slowest.
 ##
 ## Headless: a fake screen driver, the built-in fonts, no window. The files
 ## the file controls show are made in the temp folder ($HOME is set to a
@@ -3604,9 +3611,10 @@ example("codesread", "qrRead, barcodeRead, barcodeBitmap, scannerView",
         "Codes read from a picture: `qrRead` the QR codes in it (turned, in perspective, a little damaged: mended by their error correction), `barcodeRead` barcodes -- EAN-13, UPC-A, EAN-8, Code 128, Code 39 -- across it, down it or upside down (`retroui/barcode`, which makes them too: `barcodeBitmap`). `scannerView` (`retroui/scanner`) is the camera with a guide, reading both a few times a second on a worker and handing back each code once.",
         320, 130, ["qrRead", "qrDecodeModules", "barcodeRead", "barcodeBitmap", "barcodeModules", "scannerView"], std3):
   let ean = barcodeBitmap(bcEan13, "4006381333931", module = 2, height = 60)
+  let eanRead = "Read: " & barcodeRead(ean)[0].text    # (read once: not every frame)
 do:
   drawBitmap(canvas(ean.w, ean.h), ean)
-  label "Read: " & barcodeRead(ean)[0].text
+  label eanRead
 
 example("animation", "animation (animated GIFs)",
         "The frames of `loadGif` played round and round, each for its delay. The app wakes only when the next frame is due.",
@@ -4754,9 +4762,10 @@ proc main() =
   let outDir = "docs" / "controls"
   let only = getEnv("SHOTS_ONLY").split(',').filterIt(it.len > 0)
   createDir(outDir)
-  # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's or SHOTS_PROBE's
-  # runs, which make none)
-  if only.len == 0 and getEnv("SHOTS_IDLE").len == 0 and getEnv("SHOTS_PROBE").len == 0:
+  # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's, SHOTS_PROBE's or
+  # SHOTS_COST's runs, which make none)
+  if only.len == 0 and getEnv("SHOTS_IDLE").len == 0 and getEnv("SHOTS_PROBE").len == 0 and
+     getEnv("SHOTS_COST").len == 0:
     for f in walkFiles(outDir / "*.png"): removeFile(f)
   fakeDriver()
   pixels = newSeq[uint32](W * H)
@@ -4787,6 +4796,59 @@ proc main() =
                                    else: "wakeIn at " & wakeSite.file & ":" & $wakeSite.line)
     writeFile(getEnv("SHOTS_IDLE"), lines.join("\n") & (if lines.len > 0: "\n" else: ""))
     echo shots.len, " examples left alone; ", lines.len, " still asking for frames"
+    removeDir(sampleRoot)
+    return
+  let costOut = getEnv("SHOTS_COST")
+  if costOut.len > 0:
+    # (SHOTS_COST=file, 0.99.27: each example's own work a frame at rest and drawn whole, its
+    # allocations a frame at rest; a line each, the most costly first)
+    type Cost = tuple[name: string; w, h: int; restUs, wholeUs, viewUs, allocs: float]
+    var costs: seq[Cost]
+    proc median(v: var seq[float]): float =
+      v.sort()
+      if v.len == 0: 0.0 else: v[v.len div 2]
+    for s in shots:
+      if only.len > 0 and s.name notin only: continue
+      if s.noPicture.len > 0: continue
+      resize(s.w, s.h, false)
+      var viewTook = 0.0
+      let draw = s.draw
+      view = proc () =
+        let t0 = epochTime()
+        draw()
+        viewTook = (epochTime() - t0) * 1e6
+      settle(s.settle)
+      run(8)
+      var rest = newSeqOfCap[float](60)            # (made before: not counted)
+      var views = newSeqOfCap[float](60)
+      var whole = newSeqOfCap[float](20)
+      let a0 = getAllocStats()
+      for i in 0 ..< 60:
+        let t0 = epochTime()
+        run(1)
+        rest.add (epochTime() - t0) * 1e6
+        views.add viewTook
+      let a1 = getAllocStats()
+      for i in 0 ..< 20:
+        invalidate()
+        let t0 = epochTime()
+        run(1)
+        whole.add (epochTime() - t0) * 1e6
+      let ds = $(a1 - a0)               # ("(allocCount: n, deallocCount: m)": its fields are private)
+      let at = ds.find("allocCount: ") + 12
+      var e = at
+      while e < ds.len and ds[e] in Digits: inc e
+      let allocs = (try: float(parseInt(ds[at ..< e])) except ValueError: 0.0) / 60
+      costs.add (s.name, s.w, s.h, median(rest), median(whole), median(views), allocs)
+      if s.reset != nil: s.reset()
+    costs.sort(proc (x, y: Cost): int = cmp(y.restUs, x.restUs))
+    var lines = @["name\tw\th\trestUs\tviewUs\twholeUs\tallocsPerFrame"]
+    for c in costs:
+      lines.add c.name & "\t" & $c.w & "\t" & $c.h & "\t" & formatFloat(c.restUs, ffDecimal, 1) & "\t" &
+                formatFloat(c.viewUs, ffDecimal, 1) & "\t" & formatFloat(c.wholeUs, ffDecimal, 1) & "\t" &
+                formatFloat(c.allocs, ffDecimal, 2)
+    writeFile(costOut, lines.join("\n") & "\n")
+    echo costs.len, " examples measured into ", costOut
     removeDir(sampleRoot)
     return
   let probeOut = getEnv("SHOTS_PROBE")

@@ -15,7 +15,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, algorithm]
+import std/[os, strutils, algorithm, monotimes, times]
 import core, widgets, jobs, fetch, sha2, aiconnect, zip
 import uirelays/services
 
@@ -392,15 +392,23 @@ proc modelStoreDialog*(open: var bool; uses: set[ModelUse] = {muChat, muEmbed};
 proc deviceModelPicker*(path: var string; use = muChat; w = 0): bool {.discardable.} =
   ## A list of the installed models of `use` (and GGUF files put in the folder by hand) to
   ## choose one; `path` its file. True when the choice changed.
-  var names: seq[string]
-  var paths: seq[string]
-  for m in installedModels(use):
-    names.add m.name
-    paths.add modelPath(m)
-  if use == muChat:
-    for f in otherModelFiles():
-      names.add f.extractFilename
-      paths.add f
+  # (0.99.27: the installed models looked for again every two seconds, not each frame -- each
+  # model's files looked for and its checksum's file read, the folder listed: 4,000 allocations
+  # and some forty calls into the system a frame at rest)
+  var kept {.global.}: array[ModelUse, tuple[at: MonoTime; names, paths: seq[string]]]
+  template names: untyped = kept[use].names
+  template paths: untyped = kept[use].paths
+  if kept[use].at == MonoTime() or getMonoTime() - kept[use].at > initDuration(seconds = 2):
+    kept[use].at = getMonoTime()
+    names.setLen(0)
+    paths.setLen(0)
+    for m in installedModels(use):
+      names.add m.name
+      paths.add modelPath(m)
+    if use == muChat:
+      for f in otherModelFiles():
+        names.add f.extractFilename
+        paths.add f
   if names.len == 0:
     label(tr("No model is installed yet."), color = ui.theme.gray)
     return false

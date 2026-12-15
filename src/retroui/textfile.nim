@@ -51,10 +51,12 @@ proc closeBlocks(b: var BlockFile) =
     b.f.close()
     b.open = false
 
-proc fetch(b: var BlockFile; at, n: int64): string =
-  ## Bytes `at ..< at + n` (fewer at the end of the file).
+proc window(b: var BlockFile; at, n: int64): Slice[int] =
+  ## (where bytes `at ..< at + n` are in the window read -- fewer at the end of the file --, read
+  ## in first; an empty slice when none are)
+  result = 0 .. -1
   let n = min(n, b.size - at)
-  if n <= 0 or at < 0: return ""
+  if n <= 0 or at < 0: return
   if b.bufAt < 0 or at < b.bufAt or at + n > b.bufAt + b.buf.len:
     let start = max(0'i64, at - Window div 4)
     let len = int(min(int64(max(Window, int(n) + Window div 4)), b.size - start))
@@ -72,8 +74,8 @@ proc fetch(b: var BlockFile; at, n: int64): string =
     b.bufAt = start
   # (the file may have become shorter since it was opened: a log rotated)
   let o = at - b.bufAt
-  if o < 0 or o >= b.buf.len: return ""
-  b.buf[int(o) ..< int(min(int64(b.buf.len), o + n))]
+  if o < 0 or o >= b.buf.len: return
+  result = int(o) .. int(min(int64(b.buf.len), o + n)) - 1
 
 # ---- text ------------------------------------------------------------------------------
 
@@ -127,15 +129,24 @@ proc lineCount*(t: TextFile): int =
   ## The lines known so far (all of them once `done`).
   if t.done: t.starts.len else: max(0, t.starts.len - 1)
 
-proc line*(t: TextFile; i: int): string =
-  ## Line `i`, without its line end (long lines are cut).
-  if i < 0 or i >= t.starts.len: return ""
+proc lineInto*(t: TextFile; i: int; s: var string) =
+  ## Line `i` added to `s`, without its line end (long lines are cut, a tab four spaces): nothing
+  ## made once `s` has the room (0.99.27: `textFileView`'s each frame).
+  if i < 0 or i >= t.starts.len: return
   let a = t.starts[i]
   let b = if i + 1 < t.starts.len: t.starts[i + 1] else: t.data.size
-  result = t.data.fetch(a, min(b - a, MaxLine))
-  if result.endsWith('\n'): result.setLen(result.len - 1)
-  if result.endsWith('\r'): result.setLen(result.len - 1)
-  result = result.replace("\t", "    ")
+  let w = t.data.window(a, min(b - a, MaxLine))
+  var e = w.b
+  if e >= w.a and t.data.buf[e] == '\n': dec e
+  if e >= w.a and t.data.buf[e] == '\r': dec e
+  for k in w.a .. e:
+    let c = t.data.buf[k]
+    if c == '\t': s.add "    "
+    else: s.add c
+
+proc line*(t: TextFile; i: int): string =
+  ## Line `i`, without its line end (long lines are cut).
+  t.lineInto(i, result)
 
 proc close*(t: TextFile) =
   ## Closes the file.
@@ -156,19 +167,30 @@ proc error*(h: HexFile): string = h.data.error
 proc lineCount*(h: HexFile): int = int((h.data.size + 15) div 16)
   ## How many lines of 16 bytes it shows.
 
+proc lineInto*(h: HexFile; i: int; s: var string) =
+  ## "00000010  48 65 6C 6C 6F ...  Hello..." for bytes 16 i ..< 16 i + 16, added to `s`: nothing
+  ## made once `s` has the room (0.99.27: `hexFileView`'s each frame).
+  const Hex = "0123456789ABCDEF"
+  let at = int64(i) * 16
+  let w = h.data.window(at, 16)
+  for k in countdown(7, 0): s.add Hex[int((at shr (4 * k)) and 15)]
+  s.add "  "
+  for k in 0 ..< 16:
+    if k < w.len:
+      let c = ord(h.data.buf[w.a + k])
+      s.add Hex[c shr 4]
+      s.add Hex[c and 15]
+      s.add ' '
+    else: s.add "   "
+    if k == 7: s.add ' '
+  s.add ' '
+  for k in 0 ..< w.len:
+    let c = h.data.buf[w.a + k]
+    s.add(if c in {' '..'~'}: c else: '.')
+
 proc line*(h: HexFile; i: int): string =
   ## "00000010  48 65 6C 6C 6F ...  Hello..." for bytes 16 i ..< 16 i + 16.
-  let at = int64(i) * 16
-  let bytes = h.data.fetch(at, 16)
-  result = toHex(at, 8) & "  "
-  var chars = ""
-  for k in 0 ..< 16:
-    if k < bytes.len:
-      result.add toHex(ord(bytes[k]), 2) & " "
-      chars.add(if bytes[k] in {' '..'~'}: bytes[k] else: '.')
-    else: result.add "   "
-    if k == 7: result.add " "
-  result.add " " & chars
+  h.lineInto(i, result)
 
 proc close*(h: HexFile) =
   ## Closes the file.

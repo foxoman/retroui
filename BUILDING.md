@@ -368,7 +368,10 @@ PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (eac
 hour under random input, its memory watched; one that fails prints the
 end of its own log), `python3 tools/scenesoak.py` (0.99.26: the bench's feed, messages and
 Lottie three minutes each, drawn by the CPU and by Vulkan, failing when the memory's floor
-rises more than 1 MB a minute -- the Performance workflow runs it on each push), `nimble fuzz`,
+rises more than 1 MB a minute -- the Performance workflow runs it on each push; 0.99.27:
+`--scenes video` plays a live HLS stream it makes with ffmpeg, issue 12's), `python3
+tools/controlcost.py` (0.99.27: every example of the guide in its own window, its frame's time at
+rest, drawn whole, and its allocations a frame at rest, the costliest first), `nimble fuzz`,
 `sh tests/run32.sh` (0.99.18: each test with the flags `tests/runall.sh` gives it; as 32-bit programs: `apt install gcc-multilib` and
 the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
@@ -381,10 +384,10 @@ after `result` was set: Nim 2.2 leaks the old value) and `python3
 tools/writecheck.py` (no `var` or `result` given a value in a branch or a
 loop and then another: Nim 2.2 leaks the first; `docs/nim-bugs.md`) and
 `python3 tools/addcheck.py` (no `s.add` given something read from
-`s[^1]`: Nim 2.4.2 reads it after `add` has moved the seq) and `python3
+`s[^1]`: Nim 2.4 -- 2.4.2, 2.4.4 -- reads it after `add` has moved the seq) and `python3
 tools/arabiccheck.py` (every text Retro Atelier shows has its Arabic in
 `examples/photo/lang_ar.nim`: a fixed part glued to a value too).
-The kit is built, tested and released with Nim 2.4; CI runs the suite with
+The kit is built, tested and released with Nim 2.4 (2.4.4 since 0.99.27); CI runs the suite with
 Nim 2.2.6 as well (`ci.yml`'s matrix), so code stays within what 2.2
 compiles. Nim 2.4's `--ic:on` and `--strings:sso` are not used yet. Tried
 again with 2.4.2: `--ic:on` builds a small program and rebuilds it in 3
@@ -1393,7 +1396,19 @@ sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet
 GPU reads them -- Vulkan's `textureCompressionETC2` on a phone not seen before -- against the
 pixels the kit's decoder gives ("PASS ETC2: ... the GPU as its blocks"), and whether the
 rectangles went as records or as corners. The posters' A2 lines are the scrolled page on that
-GPU. On a Linux PC with a graphics card the live check says the same, and with
+GPU.
+
+(0.99.27) 0.99.26's switches tried each way on the one device, the APK as above:
+
+```sh
+sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet ab
+```
+
+-- its list dragged by the script (twelve strokes of `adb shell input swipe`) four ways, by OpenGL
+ES and by Vulkan: frames paced to the display's beat or not, the scroll's lead from the system's
+times of the finger or 0.97's; each way's input to the screen and to the glass in results.txt
+("INFO gl: ab paced, ..."). Then six starts, Vulkan's early device off and on in turn, each first
+frame's time ("INFO first frame: ... RETRO_GPU_EARLY=0"). On a Linux PC with a graphics card the live check says the same, and with
 `RETRO_DMABUF_VIDEO=1` how many of its video's pictures were read from VA-API's dma-bufs in place
 (`gstreamer1.0-vaapi` or `gstreamer1.0-plugins-bad`'s `va` decoders installed):
 
@@ -1609,6 +1624,7 @@ starts.
 | `RETRO_VULKAN_TIMING=0` | Vulkan's frames not numbered for the system to say when each was on the glass (VK_GOOGLE_display_timing; `setVulkanTiming(false)`, 0.99.26) |
 | `RETRO_GL_TIMING=0` | Android: OpenGL's frames not timed on the glass (EGL_ANDROID_get_frame_timestamps; `setGlTiming(false)`, 0.99.26) |
 | `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |
+| `RETRO_CPU_FIRST=0` | the first frame of an app drawn by the GPU drawn by the GPU too, not shown by the processor while the GPU starts (`setCpuFirst(false)`, 0.99.27, Linux's X11) |
 | `RETRO_TOUCH_PREDICT=0` | content a finger drags led by the finger's speed as the frames took it (0.97's), not by its places and the system's times of them (`setTouchPrediction(false)`, 0.99.26) |
 | `RETRO_FRAME_PACING=0` | Android: a frame for each move as it comes, not paced to the display's beat while something moves (`setFramePacing(false)`, 0.99.26) |
 | `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `memoryPartsOn`, 0.99.26) |

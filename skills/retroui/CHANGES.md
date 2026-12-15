@@ -3,6 +3,20 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.27 (issue 12, the first frame, the controls at rest)
+
+- Nothing to change. A live stream (`videoView` of an HLS address) on Linux is played by
+  GStreamer's new demuxers even where the system ranked them under the old ones; with a GStreamer
+  before 1.22 it still grows some 8 MB a minute: tell the person to update GStreamer.
+- A view of lines of your own: `lineView(count, proc (i: int; s: var string) = ..., sel)` writes
+  each line into `s` (nothing made a frame); the old form, a text returned, still works.
+- A table's chart (`chart(title, kind, table, ...)`) is read again only when its cells change:
+  give it the same table each frame, not one parsed again (`parseCsv` once, outside the frame).
+- `python3 tools/controlcost.py` (in the kit's repository) says what each control costs a frame at
+  rest; the frame profiler's "allocations" what your own pages do.
+- The first frame of an X11 app is shown by the processor while the GPU starts:
+  `setCpuFirst(false)` turns it off.
+
 ## 0.99.26 (speed, memory and lag, better and steady)
 
 - Nothing to change. Lag as a person sees it: the frame report's "input to the glass" (or

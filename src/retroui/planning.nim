@@ -865,7 +865,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     of gsDay:
       if weekday(d) in weekend: fill(rect(x, hdr.y + lineH, ppd, lineH - 1), mixColor(th.face, th.shadow, 0.25))
       vline(x, hdr.y + lineH, lineH, th.shadow)
-      let s = $d.day
+      template s: untyped = DayTexts[d.day]
       text(x + (ppd - textWidth(s, smallSt())) div 2, ty + dp(1), s, th.text, smallSt())
     of gsWeek:
       if weekday(d) == firstWeekday:
@@ -1119,7 +1119,11 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
     if toolButton(retroOr(pxBack, nfChevronLeft), "Previous (Page Up)"): step(-1)
     if toolButton(retroOr(pxForward, nfChevronRight), "Next (Page Down)"): step(1)
     if button("&Today"): day = today()
-    label(periodTitle(day, mode), bold = true)
+    # (0.99.27: the period's title written again only when it changes, not each frame)
+    var titled {.global.}: tuple[day: Date; mode: AgendaMode; text: string]
+    if titled.text.len == 0 or titled.day != day or titled.mode != mode:
+      titled = (day, mode, periodTitle(day, mode))
+    label(titled.text, bold = true)
     spring()
     if segmented(["Month", "Week", "Day"], modeSlot[]): mode = AgendaMode(modeSlot[])
   let h = if height < 0: remainingH() else: max(dp(80), total - CtrlH - Gap)
@@ -1253,7 +1257,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
       if k == dragTo: fill(c, mixColor(th.field, th.select, 0.15))
       hline(c.x, c.y + c.h - 1, c.w, th.face)
       vline(c.x + c.w - 1, c.y, c.h, th.face)
-      let s = $d.day
+      template s: untyped = DayTexts[d.day]
       let nw = textWidth(s, true) + dp(8)
       let nr = rect(c.x + c.w - nw - dp(3), c.y + dp(1), nw, FontH + 1)
       if dn0 + k == tdn:

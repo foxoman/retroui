@@ -7,9 +7,14 @@
 # Fails when a check failed, the app stopped, or no results came.
 #
 #   sh tests/android/devicecheck.sh [APK] [DIR]
+#   sh tests/android/devicecheck.sh APK DIR ab     (0.99.27, a device of one's own: the list dragged
+#       with 0.99.26's switches each way -- paced or not, the lead timed or 0.97's --, by OpenGL ES
+#       and by Vulkan; then the app started six times, Vulkan's early device off and on in turn,
+#       each first frame's time. The lines in DIR/results.txt)
 set -u
 apk=${1:-build/devicecheck.apk}
 dir=${2:-live/device}
+mode=${3:-}
 pkg=org.retro.devicecheck
 mkdir -p "$dir"
 # (every adb reads from /dev/null: adb shell would eat the script's input. 0.99.19: a command for
@@ -24,12 +29,53 @@ adb shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-
 act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg \
       < /dev/null 2>/dev/null | tr -d '\r' | tail -1)
 adb logcat -c < /dev/null > /dev/null 2>&1
-adb shell am start -W -n "$act" --es RETRO_GPU 1 < /dev/null > /dev/null 2>&1
 phase() { adb shell run-as $pkg cat files/phase.txt < /dev/null 2>/dev/null | tr -d '\r'; }
 ack() { adb shell run-as $pkg touch "files/ack-$1" < /dev/null > /dev/null 2>&1; }
 finished() { adb shell run-as $pkg ls files/results.txt < /dev/null > /dev/null 2>&1; }
 running() { [ -n "$(adb shell pidof $pkg < /dev/null 2>/dev/null | tr -d '\r')" ]; }
 shot() { adb exec-out screencap -p > "$dir/$1.png" 2>/dev/null < /dev/null; }
+if [ "$mode" = ab ]; then
+  fresh() {
+    adb shell am force-stop $pkg < /dev/null
+    adb shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*'" < /dev/null > /dev/null 2>&1
+    adb shell am start -W -n "$act" --es RETRO_GPU 1 "$@" < /dev/null > /dev/null 2>&1
+  }
+  results() { adb exec-out run-as $pkg cat files/results.txt < /dev/null 2>/dev/null; }
+  size=$(adb shell wm size < /dev/null | tr -d '\r' | tail -1 | sed 's/.*: *//')
+  w=${size%x*}; h=${size#*x}
+  : > "$dir/results.txt"
+  for api in gl vulkan; do
+    fresh --es RETRO_GPU_API $api --es DEVICECHECK_ONLY ab
+    for i in $(seq 1 240); do
+      finished && break
+      p=$(phase)
+      case "$p" in
+        ab-*)
+          [ -n "$(adb shell run-as $pkg ls "files/ack-$p" < /dev/null 2>/dev/null | tr -d '\r')" ] && { sleep 1; continue; }
+          for k in 1 2 3 4 5 6; do      # (a finger up the list and down again, 400 ms each way)
+            adb shell input swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 4)) 400 < /dev/null
+            adb shell input swipe $((w / 2)) $((h / 4)) $((w / 2)) $((h * 3 / 4)) 400 < /dev/null
+          done
+          sleep 1
+          ack "$p" ;;
+        *) sleep 1 ;;
+      esac
+    done
+    results | grep -E "^(FAIL|INFO ab)" | sed "s/^\(INFO\|FAIL\) /\1 $api: /" >> "$dir/results.txt"
+  done
+  for k in 1 2 3; do
+    for early in 0 1; do
+      fresh --es RETRO_GPU_API vulkan --es RETRO_GPU_EARLY $early --es DEVICECHECK_ONLY first
+      for i in $(seq 1 30); do finished && break; sleep 1; done
+      results | grep "^INFO first frame" >> "$dir/results.txt"
+    done
+  done
+  adb shell am force-stop $pkg < /dev/null
+  cat "$dir/results.txt"
+  ! grep -q '^FAIL' "$dir/results.txt"
+  exit
+fi
+adb shell am start -W -n "$act" --es RETRO_GPU 1 < /dev/null > /dev/null 2>&1
 extra=""
 looked=0; resized=0; asked=0; gone=0
 for i in $(seq 1 400); do

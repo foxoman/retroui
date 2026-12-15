@@ -60,6 +60,13 @@ proc parseMask(mask: string): seq[MaskTok] =
     result.add (c in {'#', '9', 'A', 'U', 'L', 'X', '*'}, c)
     inc i
 
+const CharTexts = block:
+  ## (0.99.27: each byte as a text of its own, made once -- a masked field's letters were two texts
+  ## each, every frame)
+  var a: array[256, string]
+  for i in 0 .. 255: a[i] = $char(i)
+  a
+
 proc fits(kind, ch: char): bool =
   case kind
   of '#', '9': ch in Digits
@@ -166,7 +173,7 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
     if t.slot:
       slotX[k] = x
       inc k
-    x += textWidth($ch)
+    x += textWidth(CharTexts[ord(ch)])
     inc ti
   slotX[n] = x
   proc tryPut(v: var string; at: int; ch: char): bool =
@@ -265,7 +272,7 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
   k = 0
   ti = 0
   for t in toks:
-    let ch = $full[ti]
+    template ch: untyped = CharTexts[ord(full[ti])]
     let c = if not enabled: th.gray
             elif t.slot and k >= value.len: th.gray
             else: th.fieldText

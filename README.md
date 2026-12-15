@@ -1162,6 +1162,16 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **A TV channel's memory flat, the first frame sooner, the controls cheap at
+  rest** (0.99.27): a live stream played by GStreamer's new demuxers even
+  where the system ranks them under the old ones (issue 12: 50 MB a minute,
+  now GStreamer's own half a megabyte); the first frame of an X11 app drawn
+  by the processor while the GPU starts (49 ms where OpenGL's came at 77);
+  every example of the guide measured a frame at rest (`tools/controlcost.py`)
+  and the costliest made cheap -- a table's charts, the glyph picker, the
+  font lists, the file views, the code editor, the terminal's Arabic rows, the
+  calendars; the device check trying 0.99.26's switches each way on one
+  tablet; and Nim 2.4.4.
 - **Speed, memory and lag, better and steady** (0.99.26): the lag a person
   sees, from the input to the light on the glass, where the system says when
   each frame was shown (Vulkan's display timing, Android's EGL timestamps);
@@ -4633,7 +4643,7 @@ own among them.
   (`return x` after `result` was set; a `var` or `result` given a value in
   a branch or a loop and then another, the first never freed): none in
   the kit or the apps, on every push; `tools/addcheck.py` the shape Nim
-  2.4.2 reads freed memory with (`s.add s[^1] + x`).
+  2.4 (2.4.2, 2.4.4) reads freed memory with (`s.add s[^1] + x`).
 - **Threads:** work on worker threads never shares state with the UI
   thread except through a locked queue; results are handed over at the
   start of a frame. A file that changes or shrinks while it is shown (a
@@ -4974,6 +4984,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09919` | 0.99.19: a page drawn in the app's frame (`webView(inFrame = true)`): the engine's picture drawn in the page's place, a press, typing, Backspace and the wheel given to it in its pixels, the system's view where the engine cannot; Android's copies drawn, a page whose engine went made afresh; no workflow's step name that would make it no YAML |
 | `test_v09924` | 0.99.24: the built-in faces' lines from a table, FreeSans not unpacked at the start, the table held to the fonts; a face unpacked ahead let go of; a turned and a resized picture's rows four at a time, the very values of their loop; the new switches; on Vulkan, shapes drawn first by strips the pixels of their whole masks |
 | `test_v09926` | 0.99.26: Vulkan's device made on an early thread and the guard around it; where a finger will be (`retroui/predict`), a feed's lead from the system's times of it, the finger's own place left as it was; an input's time to the glass from a system that says when frames were shown; memory's parts sampled, the one that grew named, the map read in pieces adding up to what is resident; Vulkan's blocks: their ranges, a frame's images and buffers in them, a picture drawn right; the switches |
+| `test_v09927` | 0.99.27: hlsdemux2 ranked over the old demuxer when the environment put it under (issue 12); what a table's charts, a glyph picker, the font lists, two file views, a code editor and a calendar make a frame at rest; a terminal's right-to-left row making no more than a Latin one; the file views' lines and the hex dump's columns written in place; a colour read once; a city by its name in any case; the A/B's stats counted again; the switch |
 | `test_v09925` | 0.99.25: Vulkan's frame drawn turned a quarter, a half and three quarters (pre-rotation) and read back, the pixels drawn upright -- the driver's buffer too; an input's time to the screen from the system's time of it; the device check's counts; the switch |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |
 | `test_v09922` | 0.99.22: ETC2 made, read back, kept in KTX files and drawn by the GPU as blocks (the CPU's pixels), random blocks of every mode decoded whole; a font's family read from its names, its styles read when drawn; a local file's time answered at once; a system monitor's numbers written in place; dma-buf formats and EGL's numbers, a decoder that cannot giving its pictures as before, an EGL image drawn through the external texture; a Lottie's frames allocating nothing |

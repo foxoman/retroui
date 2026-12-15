@@ -1237,7 +1237,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 ## Rules
 
 - **Nim 2.4 is the kit's compiler; Nim 2.2 its fallback.** Build, test
-  and release with Nim 2.4 (CI's main jobs, the APKs, the web pages, the
+  and release with Nim 2.4 -- 2.4.4 since 0.99.27 -- (CI's main jobs, the APKs, the web pages, the
   releases' files); CI runs the whole suite with Nim 2.2.6 too, so code
   stays within what 2.2 compiles: no 2.4-only syntax in the kit (sum
   types, `{.cyclic.}` imports, `owned` refs), and the checks for 2.2's
@@ -1611,10 +1611,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   copy as its first line (`let kind = kind`). Only a real build says so,
   not `nim check`, so the warning check misses it:
   `python3 tools/lentfix.py FILE.nim` with Nim 2.4 finds and fixes them.
-- **Nim 2.4.2 reads `s[^1]` after `s.add` moved it** (`s.add s[^1] + x`:
+- **Nim 2.4 (2.4.2 and 2.4.4) reads `s[^1]` after `s.add` moved it** (`s.add s[^1] + x`:
   docs/nim-bugs.md): take the value into a `let`, then add it;
   `python3 tools/addcheck.py` finds every one and must say 0.
-- **Nim 2.4.2 leaks a string of a literal array in a `for` whose runes it
+- **Nim 2.4 (2.4.2 and 2.4.4) leaks a string of a literal array in a `for` whose runes it
   reads** (`for s in ["a", "b"]: for r in s.runes`, or
   `for c in s.toOpenArray(...)`: a copy of each, every time --
   docs/nim-bugs.md 8): put the list in a `let` or a `const` first. The
@@ -1783,6 +1783,24 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.27 taught** (keep to it):
+  - A control drawn each frame makes nothing at rest: a key of text (`path & "#" & $size`, a
+    font's name and a size) is a tuple of a hash and numbers, or written into a kept buffer; a
+    list kept in a table is not returned by a proc (that copies it): read it where it is, or keep
+    your own until what it comes from changes (a counter such as `fontsChanged`, the text itself
+    compared); a line given to a view is written into the view's buffer (`lineView`'s `lineInto`);
+    a word compared is compared in place, not cut out. `python3 tools/controlcost.py` says each
+    example's allocations a frame at rest; find where they come from by malloc's callers, not by
+    guessing.
+  - A cost run must make no pictures and remove none (`SHOTS_COST` with `SHOTS_IDLE` and
+    `SHOTS_PROBE` in the shots tool's guard): the first run deleted docs/controls/.
+  - GStreamer picks a demuxer by rank, not by what is installed: before choosing playbin3 for a
+    stream, rank hlsdemux2 (dashdemux2, mssdemux2) over the old one (`gstDemuxersRanked`). A
+    stream's leak is measured against `gst-launch-1.0` alone before it is called the kit's.
+  - Vulkan's numbers from a driver are not trusted to fit: a uint64 "not known" past int64's
+    raised RangeDefect in a frame on a Maleoon 920; take such a value as not told.
+  - The first frame shown by the processor while the GPU starts (X11): the GPU is started at the
+    next present, which is drawn whole (`gpuStartDue`), and the next frame asked for at once.
 - **What 0.99.26 taught** (keep to it):
   - Grep for what the kit already does before adding it: content a finger drags had a lead since
     0.97 (`panAxis`, `PredictMs`); a second one on top drew the drag 74 points ahead (test_latency

@@ -1,5 +1,142 @@
 # Changes
 
+## 0.99.27
+
+Issue 12 found and fixed, the first frame sooner, what each control costs a frame measured and the
+costliest made cheap, the device check able to try 0.99.26's switches each way on one tablet, a
+crash of Vulkan's display timing on a Maleoon 920 fixed, and Nim 2.4.4. Each measured against
+0.99.26 at one sitting (docs/benchmarks.md).
+
+**Issue 12: a TV channel's memory growing to gigabytes**
+
+- Reproduced with a live HLS stream of this machine's own (ffmpeg's test picture and tone, 1280 x
+  720, 2-second pieces, served here), played for 8 minutes at a time on the CPU, OpenGL and
+  Vulkan. 0.99.26 as it is grew some 1 MB a minute at first on the CPU (119 to 127 MB), 0.5 on
+  OpenGL and Vulkan. The old path -- playbin with the old hlsdemux, what a GStreamer before 1.22
+  gets -- 8 MB a minute. And playbin3 with hlsdemux2 ranked under the old demuxer
+  (`GST_PLUGIN_FEATURE_RANK=hlsdemux2:NONE`, as a system may have it) 50 MB a minute, 116 to 341 MB
+  in five minutes: 3 GB an hour, the issue's gigabytes and then a crash. The kit chose playbin3
+  whenever hlsdemux2 was there, whether or not GStreamer would use it.
+- The new demuxers -- hlsdemux2, dashdemux2, mssdemux2 -- are ranked over the old ones now before
+  a stream is opened (`gstDemuxersRanked()`, `gstDemuxerRank(name)`): the same run with
+  hlsdemux2 ranked NONE stayed at 116 to 120 MB over four minutes.
+- What is left is GStreamer's own: 15 minutes on the CPU went from 116 to 121 MB, all of it in
+  memory with no name (its threads'), and `gst-launch-1.0 playbin3` alone, no kit, from 97 to 104
+  MB in ten minutes, slowing. Two malloc arenas instead of many made no difference. Without
+  hlsdemux2 (GStreamer before 1.22) a stream is still played by playbin, 8 MB a minute: update
+  GStreamer.
+- The bench has a video scene (`RETRO_BENCH=video`, `RETRO_BENCH_VIDEO`), and `tools/scenesoak.py
+  --scenes video` plays a live HLS stream it makes with ffmpeg; the Performance workflow's soak job
+  plays one six minutes on the CPU and on Vulkan with hlsdemux2 ranked NONE, failing past 2 MB a
+  minute. Here, four minutes: +1.2 MB a minute on the CPU, +1.8 on Vulkan (lavapipe), both
+  GStreamer's first minutes; ten on Vulkan: 281 MB after the first minute, 286 at the end.
+
+**The first frame shown by the processor while the GPU starts**
+
+- On Linux's X11 an app drawn by the GPU shows its first frame drawn by the processor at once and
+  starts the GPU for the second, asked for at once: on Xvfb the first frame came at 49 ms where
+  OpenGL's came at 77, and at 66 where Vulkan's came at 97 (the median of four, the same program
+  with it on and off). The window takes the GPU's surface after it. Android's window cannot be
+  given back by the processor without a private call, and Windows' and macOS' are not measured
+  here: there, as before. `RETRO_CPU_FIRST=0` (`setCpuFirst(false)`): the GPU's from the first
+  frame.
+
+**What each control costs a frame, and the costliest made cheap**
+
+- `tools/controlcost.py` (the shots tool's `SHOTS_COST`): every example of the guide drawn in its
+  own window, 60 frames that change nothing and 20 drawn whole -- the frame's time at rest, the
+  view's alone, a frame drawn whole, the allocations a frame at rest. To find where they came from
+  I counted malloc's callers by their place in the source (a small LD_PRELOAD library, not in the
+  repository) and fixed them where the kit made them:
+  - a chart of a table (`chart(title, kind, table, labelCol, valueCols)`) read every cell into
+    numbers and labels each frame: kept until the table's cells change -- the guide's 21 charts
+    3,054 allocations a frame to 219, 250 to 146 us;
+  - the glyph picker copied the font's list of glyphs out of its cache each frame, and made a key
+    of text for each glyph in view: 3,037 to 1, 152 to 23 us;
+  - the font lists (`fontCombo`, `fontStyleCombo`) made and sorted the families and the styles
+    each frame, and a text key for each sample: 1,052 to 0, 56 to 5 us (`fontsChanged` counts the
+    fonts there are changing);
+  - the file views wrote each line in view into a new text, the hex view three texts a byte:
+    `lineView` takes `lineInto(i, s)` now, written in place (`TextFile.lineInto`,
+    `HexFile.lineInto`) -- 143 to 3;
+  - a code editor went through every line above the view each frame for a comment going on, and
+    cut each line in view into words: its lines' colored parts found again only when its text
+    changes, the words compared in place -- 66 to 6;
+  - a terminal's row with right-to-left letters put in order and its runs written again each frame:
+    kept by its cells, the run's letters written in place -- 78 to 0;
+  - a calendar's 42 day numbers and its days' names made each frame (`DayTexts`), an agenda's and a
+    Gantt chart's too, the agenda's title -- 44 to 2, 63 to 19;
+  - a map's cities found by making each one's name lower case: compared in place, 102 to 18;
+  - a canvas's colour read from its text each time it is set: read once (`parseColor`), 124 to 31;
+  - the device model picker looked for each model's files and read its checksum's file each frame:
+    every two seconds now, 45 to 4;
+  - the picture cache made three texts for its key for each picture shown: written in place (a
+    folder's icons 58 to 42);
+  - a pager's page numbers and their tips, and a masked field's letters (two texts each): kept --
+    38 to 10, 37 to 9.
+  The guide's own example read a barcode every frame (1,636 allocations); it reads it once now.
+  All the examples together: 2,081 allocations a frame at rest, where they made 10,613.
+
+**The device check tries 0.99.26's switches each way on one device**
+
+- `sh tests/android/devicecheck.sh APK DIR ab`: the device check started with
+  `DEVICECHECK_ONLY=ab`, by OpenGL ES and by Vulkan, its list dragged by the script (adb's `input
+  swipe`, twelve strokes) four ways -- frames paced to the display's beat or not, the scroll's lead
+  from the system's times of the finger or 0.97's -- and each way's input to the screen and to the
+  glass said ("ab ..."); then started six times with Vulkan's early device off and on in turn
+  (`DEVICECHECK_ONLY=first`), each first frame's time. `lagStatsReset()` counts the inputs again
+  from now; `framePacingNow(on)` paces Android's frames or not from now. Not run on a device here.
+
+**Vulkan's display timing on a Maleoon 920**
+
+- The driver says "not known" for a frame's time on the glass with a number past int64's, and the
+  conversion raised RangeDefect in the middle of a frame: such a time is taken as not told now, and
+  a refresh of a second or more is not taken (found on the tablet).
+
+**Ramsa TV's channel list, Dial's Focus page**
+
+- The channel list's 4 to 5 ms of a scroll frame comparing tiles was 0.99.24's: at 2560 x 1600 on
+  Vulkan here the bench's messages spend 0.02 ms of a frame in "GPU: tiles compared" and its feed
+  0.05 (0.99.25's ring of edge tiles). Nothing to change; the tablet's next log says.
+- Dial's Focus page animating went from 2.0 to 4.3 ms of its own work a frame on the tablet between
+  0.99.16 and 0.99.17. The frame profiler's own cost, which 0.99.17 added to, is not it: the
+  bench's sidebar took 0.51 to 0.57 ms a frame with it on and off. Not seen here; the A/B's
+  tablet run and the memory's parts are what can tell.
+
+**Nim 2.4.4**
+
+- The kit is built, tested and released with Nim 2.4.4 (CI, the APKs, the web pages); 2.2.6 stays
+  in CI's matrix. Of docs/nim-bugs.md's programs under the sanitizers, 2.4.4 fixes the leak of
+  `return x` after `result` was set (nim-lang/Nim#26845) and the long exponent's overflow, and
+  half of the leak of a `var` given twice (the `if` cases; the loop's is still there); a thread's
+  cycle buffer, `s.add s[^1] + x`, a literal array's strings in a `for` and a constructor whose
+  field raises are as they were. Its other fixes the kit may meet: seq and string growth with the
+  GC locked (#26782), two of ORC's use-after-frees (#26773, #26808), no huge temporaries on the
+  stack (#26850 and others), a table's `clear`. The whole suite passes on it, and the warnings
+  check: one warning, an unused import in examples/speed.nim (0.99.26's too), is gone.
+
+**Checks**
+
+- `tests/test_v09927.nim` (28 checks): the demuxers ranked over the old ones when the
+  environment put hlsdemux2 under; what a table's four charts, a glyph picker, the font lists, two
+  file views, a code editor and a calendar make a frame at rest; a terminal's right-to-left row
+  making no more than a row of Latin letters; the file views' lines, a tab, the line ends, the hex
+  dump's columns; a colour read once, right and wrong; a city by its name in any case; the stats
+  counted again; the switch.
+- The suite, 354 tests, on Nim 2.4.4: all pass (test_v09920 once again after docs/api.txt was
+  written: the skill named `setCpuFirst` before the list had it).
+- CI's Vulkan step under the validation layer, on the final code: 17 tests, 8 drawn upright, 7 in
+  each of the three turns, the X11 window both ways (the first frame the processor's) -- the layer
+  found nothing. Two stop at a check of their own here, test_canvasgpu's programs and
+  test_gpubackends' pipelines kept on the disk, and 0.99.26's stop at the same checks on this
+  machine: its lavapipe's, not this release's.
+- Against 0.99.26 (docs/benchmarks.md), both built with Nim 2.4.4, in turn: the first frame by
+  OpenGL 80 ms where it came at 114, by Vulkan 83 where it came at 112.5 (medians of eight),
+  Vulkan's memory at rest 130.7 MB against 135.3; every scene of the bench the same time a frame
+  within the noise on the processor, OpenGL and Vulkan, none allocating a frame -- the gallery
+  and the paths a little quicker; what the comparison flagged (Vulkan's type, OpenGL's Lottie)
+  the same when run again in turn.
+
 ## 0.99.26
 
 Speed, memory and lag, made better and steady: what the last releases could not say without a

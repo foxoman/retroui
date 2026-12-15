@@ -117,6 +117,10 @@ var memFonts: seq[tuple[entry: FontEntry; ticket: int; face: Face]]
 var fileFonts: seq[FontEntry]
   ## Font files offered one by one (`addFontFile`): a folder of the user's own.
 
+var fontsChanged*: int
+  ## (0.99.27) Counted up each time the fonts there are change -- the font folders looked through, a
+  ## font offered or let go of --: a list of them kept until it moves (the font lists' each frame).
+
 var fontReader*: proc (path: string): string {.nimcall, gcsafe.}
   ## Reads a font the program cannot open by its path -- a phone's folder given through its
   ## picker ("<doc:...>", `retroui/fontfolders`) --: its bytes ("" when it is not there).
@@ -132,11 +136,13 @@ proc addFontFile*(family, style, path: string; weight = 400; italic = false; ind
                     symbol: symbol)
   fileFonts.add e
   if scanned: catalog.add e
+  inc fontsChanged
 
 proc dropFontFiles*(prefix: string) =
   ## Lets go of the font files offered whose path starts with `prefix` (a folder taken away).
   fileFonts.keepItIf(not it.path.startsWith(prefix))
   if scanned: catalog.keepItIf(not (it.path.startsWith(prefix) and it.path.len > 0))
+  inc fontsChanged
 
 proc addFontData*(family, style: string; data: string; packed = false; weight = 400; italic = false) =
   ## Offers a font the program carries -- its bytes (`packed`: zlib or
@@ -149,6 +155,7 @@ proc addFontData*(family, style: string; data: string; packed = false; weight = 
                           italic: italic), (if packed: unpackSoon(data) else: -1),
                 (if packed: nil else: parseFace(data)))
   if scanned: catalog.add memFonts[^1].entry
+  inc fontsChanged
 
 proc memFace(path: string): Face =
   ## (a carried font's face, unpacked the first time)
@@ -271,6 +278,7 @@ proc scanFonts*(force = false) =
   ## Looks through the font folders (once; again with `force`).
   if scanned and not force: return
   scanned = true
+  inc fontsChanged
   if force:
     loaded.clear()                    # (files fetched or replaced since: read again)
     loadedUse.clear()

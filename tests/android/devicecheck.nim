@@ -23,6 +23,12 @@
 ##   when each frame was there (Vulkan's display timing, EGL's frame timestamps); whether Vulkan's
 ##   device was made as the app started; the memory as the map and Android itself count it (its
 ##   graphics the GPU's), and which part of it grows.
+## - (0.99.27) DEVICECHECK_ONLY=ab: the posters' list dragged by the script (adb's input swipe)
+##   with 0.99.26's switches each way in turn -- frames paced to the display's beat or not, the
+##   scroll's lead from the system's times of the finger's places or 0.97's --, each way's input to
+##   the screen and to the glass said as INFO ("ab ..."); DEVICECHECK_ONLY=first: the first frame's
+##   time said and the app ended, for the script's starts with RETRO_GPU_EARLY 0 and 1 in turn.
+##   `sh tests/android/devicecheck.sh APK DIR ab` runs both, on a device of one's own.
 ##
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there (the script's answer) before going on.
@@ -44,7 +50,8 @@ import retroui/uirelays/services
 from retroui/gfx import scrollMoves, scrollMoveWhy
 
 type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
-                  phPosters = "posters", phEtc2 = "etc2", phDone = "done"
+                  phPosters = "posters", phEtc2 = "etc2", phAb = "ab", phFirst = "first",
+                  phDone = "done"
 
 var
   outDir = getEnv("RETRO_LIVE_OUT")
@@ -68,6 +75,8 @@ var
   posters: seq[Bitmap]
   etcPic: Bitmap                     # (0.99.23: the ETC2 picture, its side 32 points)
   etcStep = 0
+  abStep = 0                         # (0.99.27: which of the four ways the list is dragged now)
+  abSet = false
 if outDir.len == 0: outDir = dataDir("devicecheck")
 let loop = getEnv("RETRO_TEST_LOOP").len > 0   # (a Game Loop test: no script answers)
 createDir(outDir)
@@ -136,6 +145,31 @@ proc deviceFacts() =
         " MB a minute (over " & formatFloat(gr.minutes, ffDecimal, 1) & " minutes)"
   for (name, fact) in frameReportFacts: say "INFO " & name & ": " & fact
 
+proc f1(x: float): string = formatFloat(x, ffDecimal, 1)
+
+const AbWays = ["paced, the lead from the system's times", "paced, 0.97's lead",
+                "not paced, the lead from the system's times", "not paced, 0.97's lead"]
+
+proc abSay(way: string) =
+  ## (0.99.27: one way's inputs, as the script dragged the list)
+  let st = inputToScreenStats()
+  let g = inputToGlassStats()
+  let q = toGlassStats()
+  say "INFO ab " & way & ": input to the screen " & f1(st.median) & " ms the median, " & f1(st.p95) &
+      " for 95 in 100 (" & $st.n & " inputs); to the glass " &
+      (if g.n > 0: f1(g.median) & " ms the median, " & f1(g.p95) & " for 95 in 100 (" & $g.n & ")"
+       else: "not told") &
+      (if q.n > 0: "; a frame's wait at the screen " & f1(q.median) & " ms the median" else: "")
+
+proc drawPosters() =
+  for i in feed(400, news):
+    let r = place(available(), dp(200))
+    roundRect(r, float(dp(14)), color(36, 36, 44))
+    let pr = rect(r.x + dp(10), r.y + dp(10), dp(120), dp(180))
+    masked(pr, float(dp(10))):
+      drawBitmap(pr, posters[i mod 3])
+    drawLabel(r.x + dp(140), r.y + dp(16), "Poster " & $i, color(230, 230, 240), bold = true)
+
 proc finish() =
   deviceFacts()
   say "DONE " & $failed
@@ -166,7 +200,10 @@ for p in Phase: removeFile(outDir / ("ack-" & $p))
 
 app "devicecheck", 720, 1280:
   if ui.frameNo <= 2:
-    enter(if getEnv("DEVICECHECK_ONLY") == "posters" or getEnv("RETRO_TEST_LOOP") == "2": phPosters
+    let only = getEnv("DEVICECHECK_ONLY")
+    enter(if only == "posters" or getEnv("RETRO_TEST_LOOP") == "2": phPosters
+          elif only == "ab": phAb
+          elif only == "first": phFirst
           else: phKeys)
   let since = ui.now - phaseAt
   case phase
@@ -262,13 +299,7 @@ app "devicecheck", 720, 1280:
     wakeIn(100)
   of phPosters:
     # (A2, D3, C1) a page of posters scrolled: on the GPU, moved, the same pixels
-    for i in feed(400, news):
-      let r = place(available(), dp(200))
-      roundRect(r, float(dp(14)), color(36, 36, 44))
-      let pr = rect(r.x + dp(10), r.y + dp(10), dp(120), dp(180))
-      masked(pr, float(dp(10))):
-        drawBitmap(pr, posters[i mod 3])
-      drawLabel(r.x + dp(140), r.y + dp(16), "Poster " & $i, color(230, 230, 240), bold = true)
+    drawPosters()
     # (0.99.21: scrolled for 40 frames however long they take -- a slow GPU's first frames, its
     # pipelines made, took the whole 3 seconds the scrolling had: none scrolled, A2 failed)
     if since < 500:
@@ -351,6 +382,39 @@ app "devicecheck", 720, 1280:
             ": the decoder's pixels (" & $worst & " most apart)"
       say "INFO the rectangles sent to the GPU as " &
           (if gpuDrawsInstances(): "records, an instance each" else: "corners (no instancing here)")
+      enter(phDone)
+  of phAb:
+    # (0.99.27) each way set, the stats counted again, phase.txt "ab-N": the script drags the list,
+    # then touches ack-ab-N
+    drawPosters()
+    if since < 1000: wakeIn(100)
+    elif abStep >= AbWays.len: enter(phDone)
+    elif not abSet:
+      framePacingNow(abStep < 2)
+      setTouchPrediction(abStep mod 2 == 0)
+      lagStatsReset()
+      try: writeFile(outDir / "phase.txt", "ab-" & $abStep)
+      except IOError: discard
+      abSet = true
+      wakeIn(250)
+    elif fileExists(outDir / ("ack-ab-" & $abStep)):
+      abSay(AbWays[abStep])
+      inc abStep
+      abSet = false
+      wakeIn(0)
+    elif since > 180_000:
+      say "FAIL ab: the script never dragged the list (" & AbWays[abStep] & ")"
+      enter(phDone)
+    else: wakeIn(250)
+  of phFirst:
+    # (0.99.27) the first frame's time, the GPU's own frames come by a second and a half later
+    label "The first frame"
+    if since < 1500: wakeIn(100)
+    else:
+      say "INFO first frame: " & $firstFrameMs() & " ms (RETRO_GPU_EARLY=" &
+          getEnv("RETRO_GPU_EARLY", "1") & ", " & gpuDescription() & ")" &
+          (if vulkanEarlyMs() > 0: "; Vulkan's device made early in " & f1(vulkanEarlyMs()) & " ms"
+           else: "")
       enter(phDone)
   of phDone:
     finish()

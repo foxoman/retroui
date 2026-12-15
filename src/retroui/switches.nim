@@ -65,6 +65,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_TIMING", "setVulkanTiming", "Vulkan is first started"),
   ("RETRO_GL_TIMING", "setGlTiming", "the GPU starts"),
   ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
+  ("RETRO_CPU_FIRST", "setCpuFirst", "the app starts"),
   ("RETRO_TOUCH_PREDICT", "setTouchPrediction", "the app starts"),
   ("RETRO_FRAME_PACING", "setFramePacing", "the app starts"),
   ("RETRO_MEMORY_PARTS", "memoryPartsOn", "at once"),
@@ -178,6 +179,10 @@ proc setGlTiming*(on: bool) = onOff("RETRO_GL_TIMING", on, "0", "")
 proc setGpuEarly*(on: bool) = onOff("RETRO_GPU_EARLY", on, "0", "")
   ## (0.99.26) The GPU's device (Vulkan's) made on a thread of its own while the app starts (on,
   ## the default); off, when the first frame is shown, as before.
+proc setCpuFirst*(on: bool) = onOff("RETRO_CPU_FIRST", on, "0", "")
+  ## (0.99.27, Linux's X11) The app's first frame drawn by the processor and shown at once, the GPU
+  ## started for the second (on, the default): on Xvfb 77 -> 49 ms to the first frame with OpenGL,
+  ## 97 -> 66 with Vulkan. Off, the GPU started before the first frame is shown, as before.
 proc setFramePacing*(on: bool) = onOff("RETRO_FRAME_PACING", on, "0", "")
   ## (0.99.26, Android) While something moves, frames paced to the display's beat: a move between
   ## two beats waits for the next, a finger's moves of the beat a moment waited for (on, the

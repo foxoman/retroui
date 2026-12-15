@@ -259,6 +259,8 @@ proc release*(c: PictureCache; keep = 0.5) =
   c.trimTo(int(c.budget.float * clamp(keep, 0.0, 1.0)), all = ui.paused, since = ui.frameNo - 1)
   if c.failed.len > 4096: c.failed.clear()
 
+var getBase, getKey: string
+
 proc get*(c: PictureCache; path: string; maxW, maxH: int; stamp = 0'i64;
           priority = 1; group = 0): Bitmap =
   ## The picture `path` fitted into `maxW` x `maxH` device pixels: nil until
@@ -267,11 +269,20 @@ proc get*(c: PictureCache; path: string; maxW, maxH: int; stamp = 0'i64;
   ## while the larger one comes. `stamp` (the file's time) tells versions
   ## of a file apart.
   let size = bucket(max(maxW, maxH))
-  let base = pictureKey(path, stamp)
-  let key = base & "#" & $size
-  if key in c.pics:
-    c.pics[key].used = ui.frameNo
-    return c.pics[key].bmp
+  # (0.99.27: its key written in place -- made for each picture shown each frame, three texts)
+  getBase.setLen(0)
+  getBase.add path
+  getBase.add '\0'
+  getBase.addInt(stamp)
+  getKey.setLen(0)
+  getKey.add getBase
+  getKey.add '#'
+  getKey.addInt(size)
+  c.pics.withValue(getKey, p):
+    p.used = ui.frameNo
+    return p.bmp
+  let base = getBase
+  let key = getKey
   if key notin c.asked and base notin c.failed:
     c.asked.incl key
     discard pictureAsync(path, size, size, priority, group,
@@ -2756,13 +2767,13 @@ proc textFileView*(t: TextFile; sel: var int; numbers = true; height = -1;
   if t == nil: return
   t.index(6)
   if not t.done: wakeIn(1)
-  lineView(t.lineCount, proc (i: int): string = t.line(i), sel, height, w,
+  lineView(t.lineCount, proc (i: int; s: var string) = t.lineInto(i, s), sel, height, w,
            numbers = numbers)
 
 proc hexFileView*(h: HexFile; sel: var int; height = -1; w = 0): LineViewEvent {.discardable.} =
   ## Any file as hex dump lines (read as they are shown).
   if h == nil: return
-  lineView(h.lineCount, proc (i: int): string = h.line(i), sel, height, w)
+  lineView(h.lineCount, proc (i: int; s: var string) = h.lineInto(i, s), sel, height, w)
 
 proc textFileStatus*(t: TextFile): string =
   ## "12,345 lines, 1.2 MB", or "counting lines... 40%" while it counts

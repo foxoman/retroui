@@ -419,6 +419,31 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.27 against 0.99.26
+
+Both built with Nim 2.4.4 and run in turn at one sitting on this machine (`python3 tools/bench.py
+--compare v0.99.26 --runs 3`, and twice each with `RETRO_GPU=1 RETRO_GPU_API=vulkan` and `gl`);
+what the comparison flagged run again in turn, quiet, eight times (the first frame, the memory)
+or four (a frame's time), the medians:
+
+- The first frame, drawn by the GPU: OpenGL (llvmpipe) 80 ms where 0.99.26's came at 114, Vulkan
+  (lavapipe) 83 where it came at 112.5 -- the first frame shown by the processor while the GPU
+  starts. Vulkan's memory at rest 130.7 MB against 135.3, OpenGL's 114.8 against 115.4. On the
+  processor alone the same: 65.5 ms against 73.5 (the noise), 16.2 MB against 16.4.
+- The processor: every scene the same within the noise, none allocating a frame; the gallery
+  0.343 ms a frame against 0.418, the paths 0.801 against 0.893, the turned scene's slowest
+  frames 34.9 ms against 45.9. Vulkan's type (flagged at 0.932 against 0.808) in turn: 1.05
+  against 1.13; OpenGL's Lottie (0.857 against 0.760) in turn: 0.769 against 0.781 -- the same.
+- What each control costs a frame at rest (`tools/controlcost.py`, every example of the guide in
+  its own window): 2,081 allocations a frame all together, where 0.99.26's made 10,613 -- the
+  guide's 21 charts of a table 3,054 to 219 (250 to 145 us), the glyph picker 3,037 to 1 (152 to
+  23 us), the font lists 1,052 to 0 (56 to 5 us), the file views 143 to 3, a terminal's Arabic
+  row 78 to 0, a code editor 66 to 6, a calendar 44 to 2.
+- A live HLS stream (`tools/scenesoak.py --scenes video`, issue 12): with hlsdemux2 ranked under
+  the old demuxer, 0.99.26 grew 50 MB a minute on the CPU; this release +1.2 MB a minute over
+  four minutes on the CPU and +1.8 on Vulkan, GStreamer's first minutes -- ten minutes on Vulkan
+  281 MB after the first and 286 at the end.
+
 ## 0.99.26 against 0.99.25
 
 Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare

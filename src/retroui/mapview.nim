@@ -251,9 +251,21 @@ proc latLonOf*(code: string): tuple[lat, lon: float] =
 proc cityLatLon*(name: string): tuple[found: bool; lat, lon: float] =
   ## One of the cities the map knows (capitals and business cities: Muscat,
   ## Dubai, London...); case does not matter.
-  let n = name.strip.toLowerAscii
+  # (0.99.27: compared in place, case and the spaces around let be -- each city's name made lower
+  # case for each look, a marker given each frame cost some 110 allocations)
+  var a = 0
+  var b = name.len
+  while a < b and name[a] in Whitespace: inc a
+  while b > a and name[b - 1] in Whitespace: dec b
   for i in 0 ..< WorldCities:
-    if worldCityNames[i].toLowerAscii == n:
+    template w: untyped = worldCityNames[i]
+    if w.len != b - a: continue
+    var same = true
+    for k in 0 ..< w.len:
+      if toLowerAscii(w[k]) != toLowerAscii(name[a + k]):
+        same = false
+        break
+    if same:
       return (true, float(worldCityAt[2*i + 1]) / WorldScale,
               float(worldCityAt[2*i]) / WorldScale)
 

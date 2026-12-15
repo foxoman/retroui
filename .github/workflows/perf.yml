@@ -11,7 +11,8 @@ name: Performance
 #   android  the emulator (x86_64, Android 15), every scene in one run of the APK
 #   web      headless Chromium, every scene in one run of the page
 #   soak     (0.99.26) three scenes three minutes each, on the CPU and Vulkan: memory whose floor
-#            keeps rising fails it (tools/scenesoak.py)
+#            keeps rising fails it (tools/scenesoak.py); 0.99.27: a live HLS stream played six
+#            minutes each way (issue 12)
 #
 # By hand too (Actions > Performance > Run workflow), against any commit, branch or tag.
 
@@ -26,7 +27,7 @@ on:
         required: false
 
 env:
-  NIM_VERSION: "2.4.2"
+  NIM_VERSION: "2.4.4"
 
 jobs:
   desktop:
@@ -179,7 +180,8 @@ jobs:
   # Memory that keeps growing (0.99.26: tools/scenesoak.py): three of the bench's scenes -- a feed of
   # pictures, a list of messages, Lottie -- three minutes each, drawn by the processor and by
   # Vulkan (Mesa's lavapipe), the memory read every 5 s; a scene whose floor rose more than 1 MB a
-  # minute after the first minute fails the job. The table in the run's summary.
+  # minute after the first minute fails the job. The table in the run's summary. (0.99.27) Then a
+  # live HLS stream of the job's own (ffmpeg) played through GStreamer, six minutes each way.
   soak:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -196,10 +198,19 @@ jobs:
         with:
           nim-version: ${{ env.NIM_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Xvfb, Mesa's Vulkan on the CPU
-        run: sh tools/apt.sh xvfb libvulkan1 mesa-vulkan-drivers
+      - name: Xvfb, Mesa's Vulkan on the CPU, ffmpeg and GStreamer (the video scene)
+        run: |
+          sh tools/apt.sh xvfb libvulkan1 mesa-vulkan-drivers ffmpeg gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Three scenes for three minutes each
         run: python3 tools/scenesoak.py --seconds 180 --scenes feed,messages,lottie --apis cpu,vulkan
+      # (0.99.27, issue 12: a live HLS stream played six minutes, with hlsdemux2 ranked under the
+      # old demuxer as some systems have it -- 50 MB a minute before the kit ranked it back; GStreamer's
+      # own playbin3 grows some 0.5 MB a minute after its first two here, so 2 MB a minute is the limit)
+      - name: A live stream for six minutes
+        env:
+          GST_PLUGIN_FEATURE_RANK: "hlsdemux2:NONE"
+        run: python3 tools/scenesoak.py --seconds 360 --scenes video --apis cpu,vulkan --limit 2048
 
   # Every example app measured, drawn by the processor and by the GPU (0.99.21: tools/appbench.sh)
   # -- its program's size, the first frame, its memory at rest and at most while the smoke run

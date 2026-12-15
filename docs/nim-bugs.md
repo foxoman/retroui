@@ -8,6 +8,13 @@ below is what goes on https://github.com/nim-lang/Nim/issues: the
 program, what it prints, what it should print. They are seen with Nim 2.2.6 (Linux, amd64), `--mm:orc`
 (the default), with and without `-d:useMalloc`, in debug and release.
 
+**Nim 2.4.4** (0.99.27: each program below built with clang's AddressSanitizer and
+UndefinedBehaviorSanitizer, `-d:useMalloc`, on 2.4.2 and 2.4.4): 1 is fixed there (`made 10,
+freed 10` both times: nim-lang/Nim#26845); 3 too (`inf`, no overflow); 5 in part -- the two
+`if` cases free what they made, the loop's does not (`made 10, freed 0`); 6, 7, 8 and 9 are as
+they were. The kit's checks (`tools/returncheck.py`, `tools/writecheck.py`, `tools/addcheck.py`)
+stay: CI builds with 2.2.6 too.
+
 ---
 
 ## 1. `return x` after `result` was set does not free the old `result`

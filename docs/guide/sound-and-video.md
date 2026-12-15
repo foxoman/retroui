@@ -16,9 +16,10 @@ Codes read from a picture: `qrRead` the QR codes in it (turned, in perspective, 
 
 ```nim
 let ean = barcodeBitmap(bcEan13, "4006381333931", module = 2, height = 60)
+let eanRead = "Read: " & barcodeRead(ean)[0].text
 
 drawBitmap(canvas(ean.w, ean.h), ean)
-label "Read: " & barcodeRead(ean)[0].text
+label eanRead
 ```
 
 **API**

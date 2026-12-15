@@ -85,6 +85,8 @@ var
   parseBin: proc (desc: cstring; ghost: cint; err: ptr pointer): pointer {.cdecl, gcsafe.}
   binByName: proc (bin: pointer; name: cstring): pointer {.cdecl, gcsafe.}
   factoryFind: proc (name: cstring): pointer {.cdecl, gcsafe.}
+  getRank: proc (f: pointer): cuint {.cdecl, gcsafe.}
+  setRank: proc (f: pointer; rank: cuint) {.cdecl, gcsafe.}
   # (0.99.22: a picture in dma-bufs -- not needed to play)
   capsFeatures: proc (c: pointer; i: cuint): pointer {.cdecl, gcsafe.}
   featuresHas: proc (f: pointer; name: cstring): cint {.cdecl, gcsafe.}
@@ -151,6 +153,8 @@ proc loadGst(): bool =
     parseBin = cast[typeof(parseBin)](core.symAddr("gst_parse_bin_from_description"))
     binByName = cast[typeof(binByName)](core.symAddr("gst_bin_get_by_name"))
     factoryFind = cast[typeof(factoryFind)](core.symAddr("gst_element_factory_find"))
+    getRank = cast[typeof(getRank)](core.symAddr("gst_plugin_feature_get_rank"))
+    setRank = cast[typeof(setRank)](core.symAddr("gst_plugin_feature_set_rank"))
     capsFeatures = cast[typeof(capsFeatures)](core.symAddr("gst_caps_get_features"))
     featuresHas = cast[typeof(featuresHas)](core.symAddr("gst_caps_features_contains"))
     structString = cast[typeof(structString)](core.symAddr("gst_structure_get_string"))
@@ -221,6 +225,36 @@ var gstDmabufNext* = false
   ## (0.99.22) The next `gstOpen` of a video asks for dma-bufs (`retroui/media`'s window video, when
   ## `videotexture.useDmabufVideo` can draw them), then it is false again.
 
+proc gstDemuxersRanked*(): int =
+  ## (0.99.27, issue #12) The streams' demuxers of GStreamer 1.22 on -- hlsdemux2, dashdemux2,
+  ## mssdemux2 -- ranked over the old ones (PRIMARY + 1 at least), where something had put them
+  ## under (GST_PLUGIN_FEATURE_RANK, a distribution's choice): how many were raised; -1 where there
+  ## is no hlsdemux2 (GStreamer before 1.22, or not there: a stream is played by playbin).
+  if not gstAvailable() or factoryFind == nil: return -1
+  let f = factoryFind("hlsdemux2")
+  if f == nil: return -1
+  objUnref(f)
+  if getRank == nil or setRank == nil: return 0
+  for (newer, older) in [("hlsdemux2", "hlsdemux"), ("dashdemux2", "dashdemux"),
+                         ("mssdemux2", "mssdemux")]:
+    let n = factoryFind(newer.cstring)
+    if n == nil: continue
+    let o = factoryFind(older.cstring)
+    let floor = max(257'u32, (if o != nil: getRank(o) + 1 else: 0'u32))   # (PRIMARY + 1)
+    if getRank(n) < floor:
+      setRank(n, floor)
+      inc result
+    if o != nil: objUnref(o)
+    objUnref(n)
+
+proc gstDemuxerRank*(name: string): int =
+  ## (0.99.27) A GStreamer element's rank (`gstDemuxersRanked`'s), -1 where it is not there.
+  if not gstAvailable() or factoryFind == nil or getRank == nil: return -1
+  let f = factoryFind(name.cstring)
+  if f == nil: return -1
+  result = int(getRank(f))
+  objUnref(f)
+
 proc gstOpen*(path: string; video: bool; audioSink = ""; equalizer = false;
               dmabuf = gstDmabufNext): GstPlayer =
   ## `path` ready to play (paused on its first picture); nil when
@@ -236,12 +270,13 @@ proc gstOpen*(path: string; video: bool; audioSink = ""; equalizer = false;
   # (0.99.20, issue #12) A stream is played by playbin3 where GStreamer has its HLS demuxer of
   # 1.22 on (hlsdemux2): playbin's own grew some 10 MB a minute on a live stream, hours of TV to
   # gigabytes, where playbin3 stays the same size. A file, and an older GStreamer: playbin.
+  # (0.99.27) Measured on a live HLS stream of this machine's: playbin3 with hlsdemux2 1 MB a
+  # minute at first, then flat; playbin with the old hlsdemux 8 MB a minute; playbin3 with the old
+  # one 50 MB a minute -- 3 GB an hour, the issue's "many GB" -- which is what a GStreamer that has
+  # hlsdemux2 but ranks it under the old one (a distribution's choice, GST_PLUGIN_FEATURE_RANK)
+  # gave. So the new demuxers are ranked over the old ones here before playbin3 is made.
   var pipe: pointer
-  if stream and factoryFind != nil:
-    let f = factoryFind("hlsdemux2")
-    if f != nil:
-      objUnref(f)
-      pipe = makeElement("playbin3", nil)
+  if stream and gstDemuxersRanked() >= 0: pipe = makeElement("playbin3", nil)
   if pipe == nil: pipe = makeElement("playbin", nil)
   if pipe == nil: return nil
   result = GstPlayer(pipe: pipe, video: video, volume: 1.0, rate: 1.0)

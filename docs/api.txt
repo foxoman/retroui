@@ -428,6 +428,7 @@ module retroui/booklists
   type TocOptions fields: numbers between leader sorted levelStyles titleStyle
 
 module retroui/business
+  const DayTexts
   const monthNames
   proc `$`(d: Date): string
   proc `&lt;=`(a: Date; b: Date): bool
@@ -1036,6 +1037,7 @@ module retroui/core
   proc focusNext()
   proc forceAccessTree(on = true)
   proc frameBottom(): int
+  proc framePacingNow(on: bool)
   proc frameTime(): float
   proc frameTree(): lent seq[FrameNode]
   proc frameTreeSame(): bool
@@ -1058,6 +1060,7 @@ module retroui/core
   proc idOf(label: string): Id
   proc idOf(v: var T; extra = ""): Id
   proc idOfLabel(kind: string; label: string; more = ""): Id
+  proc idScope(): uint32
   proc inColumn(): bool
   proc inWindow(): bool
   proc inputToGlassStats(): tuple[n: int, median, p95, most: float]
@@ -1078,6 +1081,7 @@ module retroui/core
   proc kioskScreen(): bool
   proc labelWidth(label: string; bold = false): int
   proc labelWidth(label: string; st: TextStyle): int
+  proc lagStatsReset()
   proc lastDragOut(): DragOutResult
   proc lastRunStopped(): bool
   proc lastStartMark(): string
@@ -1844,6 +1848,7 @@ module retroui/extras
   proc initialsOf(name: string): string
   proc inputField(label: string; s: var string; caption = ""; icon = ""; error = ""; hint = ""; password = false; enabled = true; w = 0; check: proc (s: string): string = nil; required = false): bool
   proc lineView(count: int; line: proc (i: int): string; sel: var int; height = -1; w = 0; mono = true; numbers = false; wrap = false): LineViewEvent
+  proc lineView(count: int; lineInto: proc (i: int; s: var string); sel: var int; height = -1; w = 0; mono = true; numbers = false; wrap = false): LineViewEvent
   proc openColorDialog(key: string; c: Color; title = "Color"; alpha = false)
   proc pager(page: var int; pages: int; enabled = true): bool
   proc parseHexColor(s: string; c: var Color): bool
@@ -2635,6 +2640,7 @@ module retroui/gfx
   var gpuReadBacks
   var gpuRendererRelays
   var gpuScreenAges
+  var gpuStartNext
   var gpuStartTries
   var gpuStrips
   var gpuStripsDrawn
@@ -3921,6 +3927,8 @@ module retroui/mediagst
   proc durationMs(p: GstPlayer): int
   proc fourccOf(name: string): uint32
   proc gstAvailable(): bool
+  proc gstDemuxerRank(name: string): int
+  proc gstDemuxersRanked(): int
   proc gstDmabufReady(): bool
   proc gstEqualizerAvailable(): bool
   proc gstOpen(path: string; video: bool; audioSink = ""; equalizer = false; dmabuf = gstDmabufNext): GstPlayer
@@ -7745,6 +7753,7 @@ module retroui/switches
   proc setAngle(on: bool)
   proc setAngleDir(dir: string)
   proc setControlsFor(kind: string)
+  proc setCpuFirst(on: bool)
   proc setD3dDebug(on = true)
   proc setD3dWarp(on = true)
   proc setDriver(name: string)
@@ -8165,6 +8174,7 @@ module retroui/textengine
   type WarpStyle enum: wsNone wsArc wsArcLower wsArcUpper wsArch wsBulge wsShellLower wsShellUpper wsFlag wsWave wsFish wsRise wsFisheye wsInflate wsSqueeze wsTwist
   var fontMemoryBudget
   var fontReader
+  var fontsChanged
   var grepHook
 
 module retroui/textfile
@@ -8177,6 +8187,8 @@ module retroui/textfile
   proc line(t: TextFile; i: int): string
   proc lineCount(h: HexFile): int
   proc lineCount(t: TextFile): int
+  proc lineInto(h: HexFile; i: int; s: var string)
+  proc lineInto(t: TextFile; i: int; s: var string)
   proc openHexFile(path: string): HexFile
   proc openTextFile(path: string): TextFile
   proc progress(t: TextFile): float

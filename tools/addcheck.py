@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Finds `s.add` given something read from the end of `s` itself.
 
-Nim 2.4.2 builds `s.add s[^1] + x` (and a tuple or object made from
+Nim 2.4 (2.4.2, and 2.4.4 still) builds `s.add s[^1] + x` (and a tuple or object made from
 `s[^1]` in the call) so that it makes room in `s` first -- which can move
 the seq -- and only then reads `s[^1]` where the seq was: memory already
 freed (docs/nim-bugs.md). A sum of floats reads garbage; under the

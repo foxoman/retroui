@@ -70,14 +70,19 @@ const
 
 var memos: Table[Id, CodeMemo]
 
-proc wordsOf(lang: CodeLang): seq[string] =
+proc isWord(lang: CodeLang; line: string; i, j: int): bool =
+  ## (`line[i ..< j]` one of the language's words: compared in place -- 0.99.27, the list was
+  ## copied for each line and each word cut out of it, every frame)
+  template look(list: openArray[string]) =
+    for w in list:
+      if w.len == j - i and line.continuesWith(w, i): return true
   case lang
-  of clNim: @nimWords
-  of clPython: @pyWords
-  of clC: @cWords
-  of clShell: @shWords
-  of clJson: @["true", "false", "null"]
-  of clNone: @[]
+  of clNim: look(nimWords)
+  of clPython: look(pyWords)
+  of clC: look(cWords)
+  of clShell: look(shWords)
+  of clJson: look(["true", "false", "null"])
+  of clNone: discard
 
 proc lineComment(lang: CodeLang): string =
   case lang
@@ -90,7 +95,6 @@ proc tokens(line: string; lang: CodeLang; inBlock: var bool):
   ## The colored parts of `line` (`inBlock`: a block comment or a long
   ## string goes on from the line before, and on to the next).
   if lang == clNone: return
-  let words = wordsOf(lang)
   var i = 0
   let n = line.len
   template add(a0, b0: int; k0: TokKind) = result.add (a0, b0, k0)
@@ -146,9 +150,8 @@ proc tokens(line: string; lang: CodeLang; inBlock: var bool):
     if c in IdentStartChars:
       var j = i
       while j < n and line[j] in IdentChars: inc j
-      let w = line[i ..< j]
-      if w in words: add(i, j, tkKeyword)
-      elif lang in {clNim, clC} and w[0].isUpperAscii: add(i, j, tkType)
+      if isWord(lang, line, i, j): add(i, j, tkKeyword)
+      elif lang in {clNim, clC} and line[i].isUpperAscii: add(i, j, tkType)
       i = j
       continue
     inc i
@@ -174,6 +177,7 @@ proc tokColor(k: TokKind; dark: bool): Color =
     of tkText: th.fieldText
 
 proc lineStarts(s: string): seq[int] =
+  result = newSeqOfCap[int](s.count('\n') + 1)       # (0.99.27: made once, not grown)
   result.add 0
   for i, c in s:
     if c == '\n': result.add i + 1
@@ -193,6 +197,37 @@ proc lineText(s: string; starts: seq[int]; k: int): string =
 
 proc indentOf(line: string): int =
   while result < line.len and line[result] == ' ': inc result
+
+type CodeLayout = object
+  ## (0.99.27) an editor's text as last drawn and its lines' colored parts
+  text: string
+  lang: CodeLang
+  toks: seq[seq[tuple[a, b: int; k: TokKind]]]
+
+var
+  layouts: Table[Id, CodeLayout]
+  lnBuf, pieceBuf, numBuf: string    # (a line, a part of it, a line's number: written in place)
+
+proc addPart(d: var string; s: string; a, b: int) =
+  ## (`s[a ..< b]` added to `d`: nothing made once `d` has the room)
+  if b <= a: return
+  let at = d.len
+  d.setLen(at + b - a)
+  copyMem(addr d[at], unsafeAddr s[a], b - a)
+
+proc layoutOf(id: Id; s: string; starts: seq[int]; lang: CodeLang): ptr CodeLayout =
+  ## (0.99.27: the lines' parts found again only when the text changes -- each frame every line
+  ## above the view was gone through for a comment going on, the ones in view cut into words: 66
+  ## allocations a frame for a short text, more the further down it is scrolled)
+  result = addr layouts.mgetOrPut(id, CodeLayout())
+  if result.text == s and result.lang == lang and result.toks.len == starts.len: return
+  result.text = s
+  result.lang = lang
+  result.toks.setLen(starts.len)
+  var inBlock = false
+  for k in 0 ..< starts.len:
+    if lang == clNone: result.toks[k].setLen(0)
+    else: result.toks[k] = tokens(lineText(s, starts, k), lang, inBlock)
 
 var caretMoved: Table[Id, int]   # (when each editor's caret last moved: it blinks a while from there)
 
@@ -489,16 +524,18 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   let a0 = min(st.caret, st.anchor)
   let b0 = max(st.caret, st.anchor)
   let first = clamp(st.scrollY div lh, 0, starts.high)
-  var inBlock = false
-  if lang != clNone:
-    for k in 0 ..< first: discard tokens(lineText(s, starts, k), lang, inBlock)
+  let lay = layoutOf(id, s, starts, lang)
   pushClip(inner)
   for k in first .. min(starts.high, first + visLines + 1):
     let y = inner.y + k * lh - st.scrollY
-    let ln = lineText(s, starts, k)
+    lnBuf.setLen(0)
+    lnBuf.addPart(s, starts[k], if k < starts.high: starts[k + 1] - 1 else: s.len)
+    template ln: untyped = lnBuf
     let la = starts[k]
     if lineNumbers:
-      let num = $(k + 1)
+      numBuf.setLen(0)
+      numBuf.addInt(k + 1)
+      template num: untyped = numBuf
       text(inner.x + gutter - dp(8) - textWidth(num, mono), y, num,
            if k == ck and focused: th.fieldText else: th.gray, mono)
     pushClip(rect(textX, inner.y, viewW + dp(4), inner.h))
@@ -522,12 +559,14 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       if b0 > la + ln.len: sw += cw div 2
       fill(rect(x0 + textWidth(ln[0 ..< sa], mono), y, sw, lh), th.select)
     # the letters, part by part in their colors
-    let toks = tokens(ln, lang, inBlock)
+    template toks: untyped = lay.toks[k]
     var p = 0
     var x = x0
     template part(e: int; c: Color) =
       if e > p:
-        let piece = ln[p ..< e]
+        pieceBuf.setLen(0)
+        pieceBuf.addPart(ln, p, e)
+        template piece: untyped = pieceBuf
         text(x, y, piece, c, mono)
         x += textWidth(piece, mono)
         p = e

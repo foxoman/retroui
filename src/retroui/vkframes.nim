@@ -941,11 +941,15 @@ proc readGlass() =
     let low = int64(past[i].presentID)
     var id = (gPresentNo and not 0xFFFF_FFFF'i64) or low
     if id > gPresentNo: id -= 0x1_0000_0000'i64
-    gGlass[gGlassN mod gGlass.len] = (id, int64(past[i].actualPresentTime), int64(past[i].presentMargin))
+    # (a driver may say "not known" with a number past int64's -- a Maleoon 920 does, and the
+    # conversion raised RangeDefect in the middle of a frame: -1 never, no margin)
+    let shownAt = if past[i].actualPresentTime > uint64(high(int64)): -1'i64 else: int64(past[i].actualPresentTime)
+    let margin = if past[i].presentMargin > uint64(high(int64)): 0'i64 else: int64(past[i].presentMargin)
+    gGlass[gGlassN mod gGlass.len] = (id, shownAt, margin)
     inc gGlassN
   if gRefreshNs == 0 and gf.refreshCycle != nil:
     var d = 0'u64
-    if gf.refreshCycle(vk.dev, gSwap, addr d) == 0 and d > 0:
+    if gf.refreshCycle(vk.dev, gSwap, addr d) == 0 and d > 0 and d < 1_000_000_000'u64:
       gRefreshNs = int64(d)
       setReportFact("the screen's refresh (Vulkan's display timing)",
                     formatFloat(1e9 / float(d), ffDecimal, 1) & " Hz")

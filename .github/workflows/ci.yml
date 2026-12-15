@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        nim: ["2.4.2", "2.2.6"]
+        nim: ["2.4.4", "2.2.6"]
     name: test (Nim ${{ matrix.nim }})
     runs-on: ubuntu-latest
     # (0.99.19: the same tests took 85 minutes on one runner, 130 on another -- with the steps after
@@ -52,7 +52,7 @@ jobs:
         run: python3 tools/returncheck.py
       - name: No var given in a branch, then again (Nim 2.2 leaks the first)
         run: python3 tools/writecheck.py
-      - name: No add that reads its own seq from the end (Nim 2.4.2 reads it after it moved)
+      - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
         run: python3 tools/addcheck.py
       - name: Every text Retro Atelier shows has its Arabic
         run: python3 tools/arabiccheck.py
@@ -153,12 +153,12 @@ jobs:
         id: setupnim
         continue-on-error: true   # (a download cut off: tried once more below)
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: jiro4989/setup-nim-action@v2
         if: steps.setupnim.outcome == 'failure'
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v5
         with:
@@ -185,12 +185,12 @@ jobs:
         id: setupnim
         continue-on-error: true   # (a download cut off: tried once more below)
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: jiro4989/setup-nim-action@v2
         if: steps.setupnim.outcome == 'failure'
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Every example, checked
         run: EXAMPLES_FOR=${{ matrix.for == 'linux' && '' || matrix.for }} sh tools/examplescheck.sh
@@ -216,12 +216,12 @@ jobs:
         id: setupnim
         continue-on-error: true   # (a download cut off: tried once more below)
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: jiro4989/setup-nim-action@v2
         if: steps.setupnim.outcome == 'failure'
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Examples (only when run by hand)
         if: github.event_name == 'workflow_dispatch'
@@ -259,12 +259,12 @@ jobs:
         id: setupnim
         continue-on-error: true   # (a download cut off: tried once more below)
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: jiro4989/setup-nim-action@v2
         if: steps.setupnim.outcome == 'failure'
         with:
-          nim-version: "2.4.2"
+          nim-version: "2.4.4"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: MinGW (GCC builds it, its windres makes the icon)
         if: matrix.cc == 'gcc'

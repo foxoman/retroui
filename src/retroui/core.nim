@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.26"
+const RetroVersion* = "0.99.27"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1116,6 +1116,11 @@ proc mixId*(a, b: uint32): uint32 {.inline.} =
   var h = (a xor (b + 0x9e3779b9'u32 + (a shl 6) + (a shr 2)))
   h = h xor (h shr 15)
   h * 0x2c1b3c6d'u32
+
+proc idScope*(): uint32 {.inline.} =
+  ## (0.99.27) The id scope the code is in now (`withId`, a panel's...): 0 at the top -- for a
+  ## control's own cache kept apart per place, as its id would be.
+  if ui.idStack.len > 0: ui.idStack[^1] else: 0
 
 var memoKeys: seq[uint32]      # (the ids' keys made while a `memo` records: made again when it replays)
 var memoIds: seq[Id]           # (... and the ids they gave)
@@ -5092,6 +5097,14 @@ proc toGlassStats*(): tuple[n: int; median, p95, most: float] =
   let st = lagStats(queueLags, queueLagN)
   (queueLagN, st.median, st.p95, st.most)
 
+proc lagStatsReset*() =
+  ## (0.99.27) The inputs' times to the screen and to the glass, and the frames' waits at the screen,
+  ## counted again from now: a setting tried one way, then the other (the device check's A/B).
+  inputLagN = 0
+  inputLagSystem = 0
+  glassLagN = 0
+  queueLagN = 0
+
 proc ms1(x: float): string = formatFloat(x, ffDecimal, 1)
 
 proc glassNoted(id: int64; input, given: MonoTime) =
@@ -6746,6 +6759,11 @@ proc fingerAhead() =
     let p = fingerTrail.predict(getMonoTime().ticks div 1000, aheadUs)
     if p.ok: fingerAheadPx = (int(round(p.x)) - ui.rawMx, int(round(p.y)) - ui.rawMy)
 
+proc framePacingNow*(on: bool) =
+  ## (0.99.27, Android) Frames paced to the display's beat while something moves, on or off from now
+  ## on (`setFramePacing`, RETRO_FRAME_PACING=0: off from the start); elsewhere nothing.
+  when androidApp: uirelaysPacing(cint(ord(on)))
+
 proc setTouchPrediction*(on: bool) =
   ## (0.99.26) A view a finger scrolls drawn where the finger will be as the frame shows (on: the
   ## default); off, where the system last said it was. $RETRO_TOUCH_PREDICT=0 too.
@@ -7969,6 +7987,10 @@ proc endFrame*() =
   let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
   profEnd("present", tShow)
+  if gpuStartNext:
+    # (0.99.27: the first frame shown by the processor: the GPU starts with the next, at once)
+    gpuStartNext = false
+    wakeIn(1)
   if gpuMoreToSend:
     # (0.99.7: the GPU held new pictures back for the next frame -- `gpuUploadBudget`)
     gpuMoreToSend = false

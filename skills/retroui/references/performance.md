@@ -98,7 +98,10 @@ one after: `label(keptText(n, "Pressed " & $n & " times"))`, `beginArea(keptText
 -- no `(n, text)` of your own to keep. The key is anything `hash` takes -- several as `hash(a) !& hash(b)`
 (a tuple of texts copies them); the texts are kept for the app's life, so key them by what is shown, not by time.
 More that allocates every frame without looking like it: `for i, x in aSeq` copies each `x` (read
-`aSeq[i]` by index, or `template x: untyped = aSeq[i]`); `let x = aSeq[i]` copies; `if c: a else:
+`aSeq[i]` by index, or `template x: untyped = aSeq[i]`); `let x = aSeq[i]` copies; a text made
+into a key each frame (`name & "/" & $size`): key a table by a tuple of numbers and a hash
+(`(hash(name), size)`) or write the text into one kept (`buf.setLen(0); buf.add ...`); a proc that
+returns a whole list kept elsewhere copies it each call (keep your own until it changes); `if c: a else:
 b` between two texts that are not literals copies the one chosen; `[a, b]` of text variables
 copies them; `@arr` makes a seq; `tr(s)` copies a text that is not a literal (`if translating():
 tr(s) else: s`); a closure in a proc makes that proc's room at every call, even when the closure

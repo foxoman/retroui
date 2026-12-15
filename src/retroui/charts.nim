@@ -2243,15 +2243,69 @@ proc tableSeries*(t: DataTable; kind: ChartKind; cols: openArray[int]): seq[Seri
   else:
     for i in c: result.add series(t.headers[i], t.column(i))
 
+type TableChart = object
+  ## (0.99.27) a table's chart as last drawn: the cells it was made of, its labels and series
+  scope: uint32
+  kind: ChartKind
+  title, key, labelCol: string
+  valueCols, headers, labels: seq[string]
+  rows: seq[seq[string]]
+  series: seq[Series]
+  used: int
+
+var tableCharts: seq[TableChart]
+
+proc tableChartOf(t: DataTable; kind: ChartKind; title, key, labelCol: string;
+                  valueCols: openArray[string]): int =
+  ## (0.99.27) The labels and series of a table's chart, made again only when its cells or its
+  ## columns change -- compared each frame, nothing made: the guide's 21 charts of one table read
+  ## every cell into numbers and labels each frame, 3,054 allocations a frame at rest; none now. One
+  ## a chart (its kind, title, key and place), let go of after 300 frames not drawn.
+  let scope = idScope()
+  var at = -1
+  for i in 0 ..< tableCharts.len:
+    let c = addr tableCharts[i]
+    if c.scope == scope and c.kind == kind and c.title == title and c.key == key and
+       c.labelCol == labelCol and c.valueCols.len == valueCols.len:
+      var same = true
+      for j in 0 ..< valueCols.len:
+        if c.valueCols[j] != valueCols[j]:
+          same = false
+          break
+      if same:
+        at = i
+        break
+  if at >= 0 and tableCharts[at].headers == t.headers and tableCharts[at].rows == t.rows:
+    tableCharts[at].used = ui.frameNo
+    return at
+  if at < 0:
+    var keep = 0
+    for i in 0 ..< tableCharts.len:
+      if ui.frameNo - tableCharts[i].used < 300:
+        if keep != i: tableCharts[keep] = move tableCharts[i]
+        inc keep
+    tableCharts.setLen(keep)
+    tableCharts.add TableChart(scope: scope, kind: kind, title: title, key: key, labelCol: labelCol,
+                               valueCols: @valueCols)
+    at = tableCharts.high
+  var cols: seq[int]
+  for n in valueCols: cols.add t.colIndex(n)
+  tableCharts[at].headers = t.headers
+  tableCharts[at].rows = t.rows
+  tableCharts[at].labels = t.labels(labelCol)
+  tableCharts[at].series = tableSeries(t, kind, cols)
+  tableCharts[at].used = ui.frameNo
+  at
+
 proc chart*(title: string; kind: ChartKind; t: DataTable; labelCol: string;
             valueCols: openArray[string]; height = 0; w = 0;
             opts = ChartOpts()): ChartEvent {.discardable.} =
   ## A chart of a table's columns: the labels from `labelCol`, the values
   ## from `valueCols` (see `tableSeries`):
   ## `chart("Sales", chBar, readCsv("sales.csv"), "Month", ["2025", "2026"])`.
-  var cols: seq[int]
-  for n in valueCols: cols.add t.colIndex(n)
-  chartImpl(kind, t.labels(labelCol), tableSeries(t, kind, cols), opts, height, w, title)
+  ## (0.99.27) Read into labels and numbers only when the table's cells change.
+  let i = tableChartOf(t, kind, title, opts.key, labelCol, valueCols)
+  chartImpl(kind, tableCharts[i].labels, tableCharts[i].series, opts, height, w, title)
 
 # ---- the charts of before ----------------------------------------------------------------------------
 

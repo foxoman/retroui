@@ -165,6 +165,15 @@ proc calendarSize*(): tuple[w, h, cw, ch: int] =
   let ch = ItemH + 3
   (7 * cw + 2, ItemH + 8 + ch + 6 * ch + 4, cw, ch)
 
+const
+  DayAbbrs = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+  DayTexts* = block:
+    var a: array[32, string]
+    for i in 1 .. 31: a[i] = $i
+    a
+  ## (0.99.27) The days of a month, 1 to 31, as text, written once: a calendar's 42 numbers made
+  ## again each frame, with its days' names, were 62 allocations a frame.
+
 proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
                 picked: var bool): bool =
   ## A month view at `r`; `keys`: arrow keys move the day.
@@ -256,7 +265,7 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
     arrow(b.x + b.w div 2, b.y + b.h div 2, dir, th.frame)
   let wy = head.y + head.h
   for c in 0 ..< 7:
-    let name = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][(c + firstWeekday) mod 7]
+    template name: untyped = DayAbbrs[(c + firstWeekday) mod 7]
     text(grid.x + c * cw + (cw - textWidth(name, true)) div 2,
          wy + (ch - FontH) div 2, name, th.fieldText, true)
   hline(grid.x + 2, wy + ch - 1, grid.w - 4, th.line)
@@ -265,7 +274,7 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
   for i in 0 ..< 42:
     let day = first.addDays(i - offset)
     let cr = rect(grid.x + (i mod 7) * cw, grid.y + (i div 7) * ch, cw, ch)
-    let s = $day.day
+    template s: untyped = DayTexts[day.day]
     let inMonth = day.month == vm
     var c = if inMonth: th.fieldText else: th.gray
     let dnum = dayNumber(day)

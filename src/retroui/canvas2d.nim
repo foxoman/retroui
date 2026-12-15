@@ -341,10 +341,7 @@ const namedColors = {
   "linen": 0xFAF0E6, "cadetblue": 0x5F9EA0, "darkcyan": 0x008B8B,
   "darkviolet": 0x9400D3, "rebeccapurple": 0x663399}.toTable
 
-proc parseColor*(s: string; c: var uint32): bool =
-  ## A CSS color -- "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb(...)",
-  ## "rgba(...)", "hsl(...)", "hsla(...)", a name ("gold"), "transparent" --
-  ## as straight 0xAARRGGBB. False (and `c` untouched) when it is none.
+proc readColor(s: string; c: var uint32): bool =
   let t = s.strip.toLowerAscii
   if t.len == 0: return false
   proc hexv(ch: char): int =
@@ -411,6 +408,23 @@ proc parseColor*(s: string; c: var uint32): bool =
   template ch(v: float): uint32 = uint32(clamp(int(v + 0.5), 0, 255))
   c = (ch(alpha * 255) shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
   true
+
+var colorsRead {.threadvar.}: Table[string, tuple[ok: bool; c: uint32]]
+  ## (0.99.27: the colors' texts read before, and what they were -- a fill style set each frame from
+  ## its text was eight allocations; read once now)
+
+proc parseColor*(s: string; c: var uint32): bool =
+  ## A CSS color -- "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb(...)",
+  ## "rgba(...)", "hsl(...)", "hsla(...)", a name ("gold"), "transparent" --
+  ## as straight 0xAARRGGBB. False (and `c` untouched) when it is none.
+  colorsRead.withValue(s, kept):
+    if kept.ok: c = kept.c
+    return kept.ok
+  var v = c
+  result = readColor(s, v)
+  if result: c = v
+  if colorsRead.len >= 512: colorsRead.clear()
+  colorsRead[s] = (result, v)
 
 proc colorText(c: uint32): string =
   let a = c shr 24

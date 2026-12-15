@@ -1776,14 +1776,22 @@ type LineViewEvent* = object
   activated*: bool     ## double click or Enter on `sel`
   copied*: bool        ## Ctrl+C copied the selected lines
 
-proc lineView*(count: int; line: proc (i: int): string; sel: var int;
+var lineBuf, lineNumBuf: string   # (lineView's line and its number, written in place: 0.99.27)
+
+proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
                height = -1; w = 0; mono = true; numbers = false;
                wrap = false): LineViewEvent {.discardable.} =
   ## A fast read-only view of `count` lines (only the visible ones are asked
   ## for): logs, big text files, hex dumps. A click (or the arrows) selects
   ## a line, Shift or a mouse drag extends, Ctrl+A all, Ctrl+C copies them.
   ## The wheel scrolls (Shift + the wheel sideways), a finger drags. `wrap`
-  ## is off: long lines scroll sideways.
+  ## is off: long lines scroll sideways. (0.99.27) `lineInto` writes line `i` into `s` (emptied
+  ## for it, its room kept from line to line): nothing made a frame -- `textFileView`'s and
+  ## `hexFileView`'s.
+  template line(i: int): untyped =
+    lineBuf.setLen(0)
+    lineInto(i, lineBuf)
+    lineBuf
   let st0 = style(mono = mono)
   let lh = lineHeight(st0) + (if fingers(): dp(6) else: 1)
   let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height,
@@ -1895,13 +1903,17 @@ proc lineView*(count: int; line: proc (i: int): string; sel: var int;
     let i = top + k
     if i >= count: break
     let y = body.y + i * lh - off
-    let s = line(i)
+    lineBuf.setLen(0)
+    lineInto(i, lineBuf)
+    template s: untyped = lineBuf
     let selected = i >= a and i <= b and count > 0
     if selected:
       fill(rect(body.x + gutter, y, body.w - gutter, lh),
            if hit.focused: th.select else: th.face)
     if gutter > 0:
-      let n = $(i + 1)
+      lineNumBuf.setLen(0)
+      lineNumBuf.addInt(i + 1)
+      template n: untyped = lineNumBuf
       text(body.x + gutter - dp(8) - textWidth(n, st0), y + (lh - FontH) div 2, n,
            th.gray, st0)
     pushClip(rect(body.x + gutter, y, body.w - gutter, lh))
@@ -1936,6 +1948,13 @@ proc lineView*(count: int; line: proc (i: int): string; sel: var int;
 # ---- empty and busy states, facts -------------------------------------------------------------
 
 var emptyMemo = initLru[(Hash, int), tuple[msg, detail, lang: string; lines, more: seq[string]]](16)
+
+
+proc lineView*(count: int; line: proc (i: int): string; sel: var int;
+               height = -1; w = 0; mono = true; numbers = false;
+               wrap = false): LineViewEvent {.discardable.} =
+  ## `lineView` with each line made by `line` (a text of its own each frame for each line shown).
+  lineView(count, proc (i: int; s: var string) = s = line(i), sel, height, w, mono, numbers, wrap)
 
 proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   ## A framed area with a large glyph and a message ("This folder is
@@ -2266,7 +2285,7 @@ proc pager*(page: var int; pages: int; enabled = true): bool {.discardable.} =
     for p in shown:
       if p < 0:
         label "..."
-      elif toolButton($(p + 1), "Page " & $(p + 1), down = p == page,
+      elif toolButton(keptText(p, $(p + 1)), keptText(p, "Page " & $(p + 1)), down = p == page,
                       bold = p == page, enabled = enabled):
         if p != page:
           page = p

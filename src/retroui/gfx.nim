@@ -5723,14 +5723,31 @@ proc trimDrawingAtRest*(deep = true) =
   forgetBlurs()
   gpuTrimAtRest(deep)
 
+var
+  cpuFirstDone = false
+  gpuStartDue = false                  # (the next present starts the GPU: drawn whole, never passed over)
+  gpuStartNext* = false
+    ## (0.99.27) The first frame was shown by the processor and the GPU starts with the next: the
+    ## app's loop draws that one at once (`core`).
+
+proc cpuFirstNow(): bool =
+  ## (0.99.27) The first frame of an app drawn by the GPU shown by the processor while the GPU
+  ## starts -- once, in an X11 window (the window takes the GPU's surface after it; Android's
+  ## does not let go of the processor's hold without a private call, Windows' and macOS' are not
+  ## measured). RETRO_CPU_FIRST=0: the GPU's from the first frame, as before.
+  if cpuFirstDone: return false
+  cpuFirstDone = true
+  if getEnv("RETRO_CPU_FIRST") == "0" or windowRelays.nativeWindow == nil: return false
+  windowRelays.nativeWindow().kind == "x11"
+
 proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver
   ## call -- when the frame is the one already on screen; otherwise only
   ## the tiles that changed are drawn and sent.
   presentedDraw = drawCount
   screenWaited = 0
-  if not force and frameHash == shownHash and devW == fbW and devH == fbH and not screenPick.want and
-     frameShown == shownBefore:
+  if not force and not gpuStartDue and frameHash == shownHash and devW == fbW and devH == fbH and
+     not screenPick.want and frameShown == shownBefore:
     return false
   let waitAt = getMonoTime()
   presentWait()                         # (the last frame put before this one is drawn: 0.99.1)
@@ -5752,7 +5769,13 @@ proc present*(devW, devH: int; force: bool): bool =
     if gpuRetryIn == 0: gpuTried = false
   if not drawingExtra and not gpuTried and gpuWanted != gmCpu and
      (gpuRelays.startGpu != nil or gpuRendererRelays != nil):
-    if startGpu():
+    if cpuFirstNow():
+      # (0.99.27: the first frame shown by the processor -- on Xvfb 49 ms after the start where
+      # OpenGL's came at 77, 66 where Vulkan's came at 97 --, the GPU started for the next, asked
+      # for at once: `gpuStartNext`)
+      gpuStartNext = true
+      gpuStartDue = true
+    elif (gpuStartDue = false; startGpu()):
       fb = @[]
       fbMem = nil
       fbSurface = false

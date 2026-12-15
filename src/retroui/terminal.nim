@@ -23,9 +23,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[deques, strutils, os, uri, monotimes, times, tables, base64, sequtils]
+import std/[deques, strutils, os, uri, monotimes, times, tables, base64, sequtils, hashes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
-from std/unicode import Rune, toUtf8, runeLen
+from std/unicode import Rune, toUtf8, runeLen, add
 import core, widgets, codec, imaging
 from typeset import bidiInfo, visualOrderOf
 import uirelays/[input, target]
@@ -2165,6 +2165,36 @@ proc bidiRow(t: Terminal; l: ptr TermLine; br: var BidiRow): bool =
   for i in 0 ..< n: br.visOf[br.logOf[i]] = i
   true
 
+var rtlWord: string                    # (a right-to-left run's letters, as they are drawn)
+
+var bidiKept: Table[Hash, BidiRow]
+  ## (0.99.27: the rows with right-to-left letters as last shown, by their cells -- each such row
+  ## put in order again each frame was some 47 allocations, its text made a letter at a time)
+
+proc bidiRowKept(t: Terminal; l: ptr TermLine): ptr BidiRow =
+  ## (`bidiRow` kept by the row's cells -- characters, colors, styles --: nil for a row of
+  ## left-to-right text alone, or with `bidi` off)
+  if not t.bidi: return nil
+  let n = min(l.cells.len, t.cols)
+  var any = false
+  var h: Hash = n
+  for c in 0 ..< n:
+    let x = l.cells[c]
+    if not any and rtlLetter(x.ch): any = true
+    var a = 0
+    for f in x.attrs: a = a or (1 shl ord(f))
+    h = h !& int(x.ch) !& int(x.fg) !& int(x.bg) !& a
+  if not any: return nil
+  h = !$h
+  result = addr bidiKept.mgetOrPut(h, BidiRow())
+  if result.line.cells.len == n: return
+  if bidiKept.len > 400:
+    bidiKept.clear()
+    result = addr bidiKept.mgetOrPut(h, BidiRow())
+  if not t.bidiRow(l, result[]):
+    bidiKept.del(h)
+    return nil
+
 proc shownText*(t: Terminal; row: int): string =
   ## The text of row `row` of the screen as it is shown, its cells from left to right: a row
   ## with right-to-left letters (Arabic, Hebrew) in the order it is read (`bidi`), else as
@@ -2180,7 +2210,6 @@ proc logicalCol(t: Terminal; li, col: int): int =
   if col < t.cols and t.bidiRow(t.lineAt(li), br) and col < br.logOf.len: br.logOf[col] else: col
 
 var
-  rowBidi: BidiRow                 # (the row drawn, when it has right-to-left letters)
   rowFg: seq[Color]                # (a row's letters' colors, worked out once: kept for the next)
   rowText: string                  # (a run of a row's letters)
 
@@ -2419,7 +2448,9 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
     if rowFg.len < n: rowFg.setLen(n)
     # (a row with right-to-left letters: its cells in the order they are read, each one's own
     # column kept for the chosen text and the cursor)
-    let bidi = t.bidiRow(l, rowBidi)
+    let bp = t.bidiRowKept(l)
+    let bidi = bp != nil
+    template rowBidi: untyped = bp[]
     if bidi:
       l = addr rowBidi.line
       if li == cursorLine and t.cx < rowBidi.visOf.len: cursorCol = rowBidi.visOf[t.cx]
@@ -2482,10 +2513,11 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
                l.cells[e + 1].ch <= 32):
           inc e
           if l.cells[e].ch > 32: last = e
-        var word = ""
+        rtlWord.setLen(0)               # (0.99.27: written in place, its room kept)
+        template word: untyped = rtlWord
         for v in countdown(last, c):
           let ch = l.cells[v].ch
-          if ch > 32 and ch < 0x110000: word.add Rune(ch).toUtf8
+          if ch > 32 and ch < 0x110000: word.add Rune(ch)
           elif ch != -1: word.add ' '
         let room = (last - c + 1) * cw
         var st = styles[sk]

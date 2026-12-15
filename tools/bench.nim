@@ -41,6 +41,9 @@
 ##              `tools/bench.py --latency` sends them through X11's XTest, 120 a second --, the
 ##              frames as they come: each input's time to the screen (`inputToScreenStats`: its
 ##              median, 95th percentile, longest; from the X server's time of each). Not in "all".
+##   video      (0.99.27, issue #12) a video playing the whole run, its picture under no controls:
+##              $RETRO_BENCH_VIDEO, a file or an address (`tools/scenesoak.py --scenes video` gives
+##              it a live HLS stream of its own, made by ffmpeg). Not in "all".
 ##
 ## (0.99.4) GPUI Fast's `gpui_perf` showcase's scenes, written the kit's way (32 pixels a frame, as
 ## its runs scroll):
@@ -670,6 +673,10 @@ app "Bench", 800, 600:
           label written((figure.addInt(i mod 12 + 1); figure.add ':'; figure.add2(i mod 60))),
                 color = ui.theme.gray
         paragraph(Texts[(i * 3) mod Texts.len], w = available())
+  of "video":
+    let src = getEnv("RETRO_BENCH_VIDEO")
+    if src.len == 0: label "RETRO_BENCH_VIDEO: a file or an address to play"
+    else: videoView(src, autoplay = true, controls = false, key = "bench")
   of "quotes":
     # (GPUI Fast's: a trading workspace's watchlist, a stream of quotes changing a tenth of it
     # every frame)
