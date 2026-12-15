@@ -6,6 +6,12 @@
 
 import std/dynlib
 import target
+from std/os import getEnv
+
+proc swapEvery*(): int32 =
+  ## (0.99.28) Frames shown in step with the screen's refresh (1), or at once, tearing where they
+  ## meet the refresh -- RETRO_TEARING=1, `setTearing`: a game's lowest lag (0).
+  if getEnv("RETRO_TEARING") == "1": 0 else: 1
 
 type
   EGLDisplay* = pointer
@@ -207,7 +213,7 @@ proc openOnWindow*(e: var Egl; xDisplay: pointer; xWindow: uint; visual: int): b
   if e.surf == nil or e.makeCurrent(e.dpy, e.surf, e.surf, e.ctx) == 0:
     e.close()
     return false
-  discard e.swapInterval(e.dpy, 1)
+  discard e.swapInterval(e.dpy, swapEvery())
   e.findDamageCalls()
   e.ok = true
   true
@@ -264,7 +270,7 @@ proc openAngle*(e: var Egl; eglFiles, glesFiles: openArray[string]; backend: EGL
   if e.surf == nil or e.makeCurrent(e.dpy, e.surf, e.surf, e.ctx) == 0:
     e.close()
     return false
-  discard e.swapInterval(e.dpy, 1)
+  discard e.swapInterval(e.dpy, swapEvery())
   e.findDamageCalls()
   e.ok = true
   true

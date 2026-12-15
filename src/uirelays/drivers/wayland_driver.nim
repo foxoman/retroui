@@ -45,7 +45,8 @@ type
     okOutput, okDataManager, okDataDevice, okDataSource, okDataOffer,
     okDecoManager, okDeco, okFracManager, okFrac, okViewporter, okViewport,
     okShapeManager, okShapeDevice, okTextInputManager, okTextInput, okActivation,
-    okActivationToken, okCursorSurface, okBlurManager, okBlur, okEffectManager, okEffect, okRegion
+    okActivationToken, okCursorSurface, okBlurManager, okBlur, okEffectManager, okEffect, okRegion,
+    okTearingManager, okTearing
 
   Obj = object
     kind: ObjKind
@@ -103,6 +104,7 @@ var
   registry: uint32
   compositorId, shmId, wmBaseId, seatId, dataManagerId, decoManagerId: uint32
   fracManagerId, viewporterId, shapeManagerId, textInputManagerId, activationId: uint32
+  tearingManagerId: uint32        ## (0.99.28: wp_tearing_control_manager_v1, bound with RETRO_TEARING=1)
   compositorVersion, seatVersion, wmBaseVersion, dataVersion: uint32
   outputs: seq[Output]
   wins: seq[WlWin]                ## the program's window first
@@ -485,6 +487,8 @@ proc ensureConn(): bool =
     of "xdg_activation_v1": activationId = bindGlobal(g, okActivation, 1)
     of "ext_background_effect_manager_v1": effectManagerId = bindGlobal(g, okEffectManager, 1)
     of "org_kde_kwin_blur_manager": blurManagerId = bindGlobal(g, okBlurManager, 1)
+    of "wp_tearing_control_manager_v1":
+      if getEnv("RETRO_TEARING") == "1": tearingManagerId = bindGlobal(g, okTearingManager, 1)
     else: discard
   if compositorId == 0 or shmId == 0 or wmBaseId == 0:
     conn.close()
@@ -1341,6 +1345,12 @@ proc makeWindow(w: WlWin; title: string; parent: WlWin) =
   w.front = -1
   w.surface = newObj(okSurface, w.id)
   conn.send(compositorId, 0, wu(w.surface))                   # create_surface
+  if tearingManagerId != 0:
+    # (0.99.28, RETRO_TEARING=1: the frames shown at once, tearing where they meet the refresh --
+    # a game's -- where the compositor lets a window: wp_tearing_control_v1's "async")
+    let tc = newObj(okTearing, w.id)
+    conn.send(tearingManagerId, 1, wu(tc), wu(w.surface))     # get_tearing_control
+    conn.send(tc, 0, wu(1))                                   # set_presentation_hint(async)
   if fracManagerId != 0 and viewporterId != 0:
     w.frac = newObj(okFrac, w.id)
     conn.send(fracManagerId, 1, wu(w.frac), wu(w.surface))

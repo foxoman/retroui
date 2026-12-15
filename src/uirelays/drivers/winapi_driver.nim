@@ -725,7 +725,7 @@ proc winStartGpu(): bool =
     gGlRC = nil
     return false
   let swapInterval = cast[proc (n: int32): int32 {.stdcall.}](winGpuProc("wglSwapIntervalEXT"))
-  if swapInterval != nil: discard swapInterval(1)
+  if swapInterval != nil: discard swapInterval(if getEnv("RETRO_TEARING") == "1": 0'i32 else: 1'i32)   # (0.99.28: `setTearing`)
   gGpu = true
   true
 
