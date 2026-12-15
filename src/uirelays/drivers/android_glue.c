@@ -2264,11 +2264,19 @@ static void processInput(void) {
  * as the app runs: nothing missing on older Androids. */
 typedef void (*UrFrameCb64)(int64_t frameTimeNanos, void *data);
 typedef void (*UrFrameCb)(long frameTimeNanos, void *data);
+typedef void (*UrVsyncCb)(const void *frameData, void *data);
 static struct {
   int tried;
   void *(*getInstance)(void);
   void (*post64)(void *ch, UrFrameCb64 cb, void *data);
   void (*post)(void *ch, UrFrameCb cb, void *data);
+  /* (0.99.29, Android 13 on: the vsync with its frame timelines -- each frame's deadline and when
+     it will be on the glass, as the system plans them) */
+  void (*postVsync)(void *ch, UrVsyncCb cb, void *data);
+  int64_t (*cbTime)(const void *d);
+  size_t (*cbPreferred)(const void *d);
+  int64_t (*cbPresent)(const void *d, size_t i);
+  int64_t (*cbDeadline)(const void *d, size_t i);
   int32_t (*setFrameRate)(ANativeWindow *w, float rate, int8_t compat);
   void *(*thermalAcquire)(void);
   int (*thermalStatus)(void *mgr);
@@ -2287,6 +2295,15 @@ static void vsTry(void) {
   *(void **)&vs.getInstance = dlsym(lib, "AChoreographer_getInstance");
   *(void **)&vs.post64 = dlsym(lib, "AChoreographer_postFrameCallback64");
   *(void **)&vs.post = dlsym(lib, "AChoreographer_postFrameCallback");
+  const char *tl = getenv("RETRO_FRAME_TIMELINES");
+  if (!tl || strcmp(tl, "0") != 0) {
+    *(void **)&vs.postVsync = dlsym(lib, "AChoreographer_postVsyncCallback");
+    *(void **)&vs.cbTime = dlsym(lib, "AChoreographerFrameCallbackData_getFrameTimeNanos");
+    *(void **)&vs.cbPreferred = dlsym(lib, "AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex");
+    *(void **)&vs.cbPresent = dlsym(lib, "AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos");
+    *(void **)&vs.cbDeadline = dlsym(lib, "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos");
+    if (!vs.cbTime || !vs.cbPreferred || !vs.cbPresent || !vs.cbDeadline) vs.postVsync = NULL;
+  }
   *(void **)&vs.setFrameRate = dlsym(lib, "ANativeWindow_setFrameRate");
   *(void **)&vs.thermalAcquire = dlsym(lib, "AThermal_acquireManager");
   *(void **)&vs.thermalStatus = dlsym(lib, "AThermal_getCurrentThermalStatus");
@@ -2306,6 +2323,20 @@ static void noteVsync(int64_t t) {
   vsLastAt = nowMs();
 }
 static void onVsync64(int64_t t, void *d) { (void)d; noteVsync(t); vs.pending = 0; vs.fired = 1; }
+/* (0.99.29) The preferred frame timeline of the last vsync: the frame begun now must be queued by
+   `vsDeadline` to be on the glass at `vsPresent` (CLOCK_MONOTONIC ns; 0: not told). */
+static int64_t vsDeadline, vsPresent;
+static int vsTimelines;
+static void onVsyncData(const void *fd, void *d) {
+  (void)d;
+  noteVsync(vs.cbTime(fd));
+  size_t i = vs.cbPreferred(fd);
+  vsDeadline = vs.cbDeadline(fd, i);
+  vsPresent = vs.cbPresent(fd, i);
+  vsTimelines++;
+  vs.pending = 0;
+  vs.fired = 1;
+}
 static void onVsync(long t, void *d) { (void)d; noteVsync((int64_t)t); vs.pending = 0; vs.fired = 1; }
 
 /* (0.99.25) The screen's rate as its vsyncs come lately, in Hz; 0 before 8 gaps were seen or 10 s
@@ -2324,7 +2355,8 @@ static int askVsync(void) {
   if (vs.pending) return 1;
   void *ch = vs.getInstance ? vs.getInstance() : NULL;
   if (!ch) return 0;
-  if (vs.post64) vs.post64(ch, onVsync64, NULL);
+  if (vs.postVsync) vs.postVsync(ch, onVsyncData, NULL);
+  else if (vs.post64) vs.post64(ch, onVsync64, NULL);
   else if (vs.post) vs.post(ch, onVsync, NULL);
   else return 0;
   vs.pending = 1;
@@ -2445,6 +2477,13 @@ int uirelays_perf_reported(void) { return ph.reported; }
 /* (0.99.26) The last vsync's time, CLOCK_MONOTONIC ns (0: none seen). */
 int64_t uirelays_vsync_last_ns(void) { return vsLast; }
 
+/* (0.99.29, Android 13 on) When the frame begun at the last vsync is planned to be on the glass, and
+   by when it must be queued for that (CLOCK_MONOTONIC ns): the system's frame timeline; 0 where
+   it does not tell (older Androids, RETRO_FRAME_TIMELINES=0). How many vsyncs told them. */
+int64_t uirelays_present_expected(void) { return vsPresent; }
+int64_t uirelays_frame_deadline(void) { return vsDeadline; }
+int uirelays_frame_timelines(void) { return vsTimelines; }
+
 /* (0.99.28) A frame begun late: while a finger is on the screen, its moves are held until just
    before the next refresh -- `lateLead` ns before it, what the app's frames take lately and a
    margin (the app says, each frame) -- so the frame shows where the finger is then, not where it
@@ -2483,10 +2522,13 @@ int uirelays_wait(UrEvent *out, int timeoutMs) {
         int64_t beat = 16666667;
         for (int i = 0; i < n; i++) if (vsGaps[i] < beat) beat = vsGaps[i];
         int64_t grace = beat / 4 < 2000000 ? beat / 4 : 2000000;
-        if (late && touching && lateLead < beat * 3 / 4) {
-          /* (0.99.28: the frame begun its lead before the next refresh) */
-          startAt = vsLast + beat - lateLead;
-          lateTarget = vsLast + beat;
+        /* (0.99.29: by the system's own deadline for the frame where it tells -- Android 13 on --,
+           else the next refresh) */
+        int64_t due = vsDeadline > vsLast && vsDeadline - vsLast < beat * 3 ? vsDeadline : vsLast + beat;
+        if (late && touching && lateLead < (due - vsLast) * 3 / 4) {
+          /* (0.99.28: the frame begun its lead before it is due) */
+          startAt = due - lateLead;
+          lateTarget = due;
           held = 1;
         } else startAt = touching && !queuedKind(1) ? vsLast + grace : 1;
       }
@@ -2811,9 +2853,14 @@ static void onStart(ANativeActivity *a) { if (a == g.activity) writeCmd(CMD_STAR
 static void onStop(ANativeActivity *a) { if (a == g.activity) writeCmd(CMD_STOP); }
 
 /* The system short of memory (onLowMemory): told to the app's caches by uirelays_memory_warning,
- * the next frame or poll. */
+ * the next frame or poll -- 0.99.29: the app's loop woken for it, so an app in the background, its
+ * loop waiting with nothing to draw, lets go then, not once it comes back. */
 static volatile int g_memWarn;
-static void onLowMemory(ANativeActivity *a) { if (a == g.activity) g_memWarn = 2; }
+static void onLowMemory(ANativeActivity *a) {
+  if (a != g.activity) return;
+  g_memWarn = 2;
+  uirelays_wake();
+}
 int uirelays_memory_warning(void) { int w = g_memWarn; g_memWarn = 0; return w; }
 
 /* (a relaunch's new activity came in time, or the app ended: nothing to do) */

@@ -706,22 +706,88 @@ void uirelays_wake(void) {
   CFRunLoopStop(CFRunLoopGetMain());
 }
 
+/* ---- the display's own beat (0.99.29) ---------------------------------------------------------
+ * While something moves (a frame asked for within two refreshes), the next frame waits for the
+ * display's refresh -- CADisplayLink --, not a timer: frames in step with the screen, and on a
+ * ProMotion screen at its 120 Hz while they move (iOS 15 on; the Info.plist retroios writes lets an
+ * iPhone go past 60), the system's own rate at rest. A press, a release, a key at once; the moves
+ * wait for the refresh, one frame for all of them. RETRO_FRAME_PACING=0: a timer, as before. */
+@interface RetroBeat : NSObject
+- (void)tick:(CADisplayLink *)link;
+@end
+
+static CADisplayLink *gLink;
+static RetroBeat *gBeatTarget;
+static volatile int gBeatFired;
+static int gBeatFast = -1, gBeatOff = -1;
+
+@implementation RetroBeat
+- (void)tick:(CADisplayLink *)link {
+  gBeatFired = 1;
+  link.paused = YES;          /* (one refresh a frame asks for: none at rest) */
+}
+@end
+
+static void beatRate(int fast) {
+  if (!gLink || fast == gBeatFast) return;
+  gBeatFast = fast;
+  if (@available(iOS 15.0, *)) {
+    float top = (float)UIScreen.mainScreen.maximumFramesPerSecond;
+    gLink.preferredFrameRateRange = fast && top > 60 ? CAFrameRateRangeMake(60, top, top)
+                                                     : CAFrameRateRangeDefault;
+  }
+}
+
+/* The next refresh asked for: 1 when it will come so. */
+static int beatAsk(void) {
+  if (gBeatOff < 0) {
+    const char *p = getenv("RETRO_FRAME_PACING");
+    gBeatOff = p && strcmp(p, "0") == 0;
+  }
+  if (gBeatOff) return 0;
+  if (!gLink) {
+    gBeatTarget = [RetroBeat new];
+    gLink = [CADisplayLink displayLinkWithTarget:gBeatTarget selector:@selector(tick:)];
+    if (!gLink) return 0;
+    gLink.paused = YES;
+    [gLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+  }
+  beatRate(1);
+  gBeatFired = 0;
+  gLink.paused = NO;
+  return 1;
+}
+
+static int queuedBut(int kind) {
+  /* (1: something other than `kind` is queued) */
+  for (int i = 0; i < qLen; i++) if (q[(qHead + i) % QN].kind != kind) return 1;
+  return 0;
+}
+
 int uirelays_wait(UrEvent *out, int timeoutMs) {
   @autoreleasepool {
-    if (pop(out)) return 1;
+    int moving = timeoutMs > 0 && timeoutMs <= 34;
+    int paced = moving && beatAsk();
+    if (!moving) beatRate(0);
+    if (!paced && pop(out)) return 1;
     /* (gWake is not cleared here: a wake that came just before this wait ends it;
      * a stale one only ends a later wait early, as waitEvent allows) */
-    int64_t deadline = timeoutMs < 0 ? -1 : uirelays_ticks() + timeoutMs;
+    int64_t deadline = timeoutMs < 0 ? -1 : uirelays_ticks() + (paced ? 50 : timeoutMs);
     for (;;) {
+      if (paced && (queuedBut(UR_MOVE) || gBeatFired)) {
+        gBeatFired = 0;
+        if (pop(out)) return 1;
+        return 0;
+      }
       double wait = 1.0;
       if (deadline >= 0) {
         int64_t left = deadline - uirelays_ticks();
         wait = left > 0 ? left / 1000.0 : 0;
       }
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait, true);
-      if (pop(out)) return 1;
-      if (__atomic_exchange_n(&gWake, 0, __ATOMIC_SEQ_CST)) return 0;
-      if (deadline >= 0 && uirelays_ticks() >= deadline) return 0;
+      if (!paced && pop(out)) return 1;
+      if (__atomic_exchange_n(&gWake, 0, __ATOMIC_SEQ_CST)) return paced ? pop(out) : 0;
+      if (deadline >= 0 && uirelays_ticks() >= deadline) return pop(out);
     }
   }
 }

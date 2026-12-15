@@ -46,7 +46,7 @@ type
     okDecoManager, okDeco, okFracManager, okFrac, okViewporter, okViewport,
     okShapeManager, okShapeDevice, okTextInputManager, okTextInput, okActivation,
     okActivationToken, okCursorSurface, okBlurManager, okBlur, okEffectManager, okEffect, okRegion,
-    okTearingManager, okTearing
+    okTearingManager, okTearing, okPresentation, okFeedback
 
   Obj = object
     kind: ObjKind
@@ -105,6 +105,10 @@ var
   compositorId, shmId, wmBaseId, seatId, dataManagerId, decoManagerId: uint32
   fracManagerId, viewporterId, shapeManagerId, textInputManagerId, activationId: uint32
   tearingManagerId: uint32        ## (0.99.28: wp_tearing_control_manager_v1, bound with RETRO_TEARING=1)
+  presentationId: uint32          ## (0.99.29: wp_presentation -- when each frame was on the glass)
+  presClock = 1'i32               ## (... the clock its times are in: CLOCK_MONOTONIC unless it says)
+  shownFrame: int64               ## (the program's window's frames given to the compositor, numbered)
+  glassOf: array[64, tuple[id, ns: int64]]   ## (the last ones: when each was on the glass, -2 not yet)
   compositorVersion, seatVersion, wmBaseVersion, dataVersion: uint32
   outputs: seq[Output]
   wins: seq[WlWin]                ## the program's window first
@@ -413,6 +417,12 @@ proc present(w: WlWin) =
   if syncDone.len > 32: syncDone.delete(0)
   frameCb = newObj(okCallback)
   conn.send(w.surface, 3, wu(frameCb))                        # frame
+  if presentationId != 0 and w.id == 0:
+    # (0.99.29: the compositor asked to say when this frame is on the glass)
+    inc shownFrame
+    let fb = newObj(okFeedback, 0, int(shownFrame))
+    conn.send(presentationId, 1, wu(w.surface), wu(fb))       # feedback
+    glassOf[shownFrame mod glassOf.len] = (shownFrame, -2'i64)
   conn.send(w.surface, 6)                                     # commit
   w.bufs[i].busy = true
   for j in 0 ..< w.bufs.len:
@@ -487,6 +497,7 @@ proc ensureConn(): bool =
     of "xdg_activation_v1": activationId = bindGlobal(g, okActivation, 1)
     of "ext_background_effect_manager_v1": effectManagerId = bindGlobal(g, okEffectManager, 1)
     of "org_kde_kwin_blur_manager": blurManagerId = bindGlobal(g, okBlurManager, 1)
+    of "wp_presentation": presentationId = bindGlobal(g, okPresentation, 1)
     of "wp_tearing_control_manager_v1":
       if getEnv("RETRO_TEARING") == "1": tearingManagerId = bindGlobal(g, okTearingManager, 1)
     else: discard
@@ -1208,6 +1219,26 @@ proc dispatchOne(m: var WlMsg) =
             if w.configured: rescale(w)
   of okCallback:
     syncDone.add m.obj
+  of okPresentation:
+    if m.op == 0: presClock = m.i32                           # clock_id
+  of okFeedback:
+    # (0.99.29: presented -- its time on the compositor's clock --, or discarded; the object then
+    # ends, deleted by the compositor)
+    let k = o.tag mod glassOf.len
+    if glassOf[k].id == o.tag:
+      if m.op == 1:
+        let hi = int64(m.u32)
+        let lo = int64(m.u32)
+        let nsec = int64(m.u32)
+        var at = (hi shl 32 or lo) * 1_000_000_000 + nsec
+        if ClockId(presClock) != CLOCK_MONOTONIC:
+          var a, b: Timespec
+          discard clock_gettime(CLOCK_MONOTONIC, a)
+          discard clock_gettime(ClockId(presClock), b)
+          at += (int64(a.tv_sec) - int64(b.tv_sec)) * 1_000_000_000 + (a.tv_nsec - b.tv_nsec)
+        glassOf[k].ns = at
+      elif m.op == 2:
+        glassOf[k].ns = -1
   of okWmBase:
     if m.op == 0: conn.send(wmBaseId, 3, wu(m.u32))           # ping -> pong
   of okSeat:
@@ -1426,6 +1457,16 @@ proc wlGetWindowLayout(): ScreenLayout =
 
 proc wlRefresh() =
   present(cur)
+
+proc wlShownId(): int64 =
+  ## (0.99.29) The program's window's last frame given to the compositor, as it will say when that
+  ## was on the glass (wp_presentation); 0: it does not tell.
+  if presentationId == 0: 0'i64 else: shownFrame
+
+proc wlGlassNs(id: int64): int64 =
+  ## (0.99.29) When frame `id` was on the glass, CLOCK_MONOTONIC ns; -2 not yet told, -1 never.
+  let g = glassOf[id mod glassOf.len]
+  if g.id == id: g.ns else: -1'i64
 
 proc wlWaitVblank(): bool =
   ## (an animation's next frame when the compositor wants it -- its frame callback, the
@@ -1809,7 +1850,7 @@ proc initWaylandDriver*() =
                                 target: wlTarget, framed: wlWindowFramed)
   windowRelays = WindowRelays(
     createWindow: wlCreateWindow, getWindowLayout: wlGetWindowLayout,
-    refresh: wlRefresh, waitVblank: wlWaitVblank, saveState: wlSaveState, restoreState: wlRestoreState,
+    refresh: wlRefresh, waitVblank: wlWaitVblank, shownId: wlShownId, glassNs: wlGlassNs, saveState: wlSaveState, restoreState: wlRestoreState,
     setClipRect: wlSetClipRect, setCursor: wlSetCursor, pointerHeight: wlPointerHeight,
     setWindowTitle: wlSetWindowTitle, setTransparent: wlSetTransparent, setBlurBehind: wlSetBlurBehind)
   fontRelays = ftFontRelays()
