@@ -416,6 +416,13 @@ app "Bench", 800, 600:
         res["inputMedianMs"] = %st.median
         res["inputP95Ms"] = %st.p95
         res["inputMostMs"] = %st.most
+        # (0.99.28: each frame's newest input too -- what a frame begun late shows sooner -- and the
+        # frames begun late)
+        let nw = newestInputStats()
+        res["newestMedianMs"] = %nw.median
+        res["newestP95Ms"] = %nw.p95
+        res["lateHeld"] = %lateHeld
+        res["lateMissed"] = %lateMissed
         res["cpuMsPerFrame"] = %((cpuSeconds() - sceneCpu0) * 1000 / float(frameStarts.len))
         res["frames"] = %frameStarts.len
         finish()

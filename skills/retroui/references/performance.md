@@ -27,7 +27,10 @@ Nothing to change in an app. On Android with Vulkan, a phone held on its side dr
 turned on the window's images (pre-rotation): the system turns nothing. Lag is measured from the
 system's own time of each touch, key or move: the frame report's "input to the screen" line
 (median, 95 in 100, the most), `inputToScreenStats()`, `inputToScreenMs()`. Send that line with a
-complaint of lag; `tools/bench.py --latency` measures a drag on Linux. Release APKs leave out the
+complaint of lag; `tools/bench.py --latency` measures a drag on Linux. (0.99.28) For the lowest lag:
+`setLowLatency(true)` before the app starts; a game: `setTearing(true)`; a pen on Android:
+`setFrontBufferInk(true)`, then `frontBufferInk(true)` while drawing. Read `newestInputStats()`
+too -- a frame begun late shows its newest input sooner while its first waits longer. Release APKs leave out the
 code nothing reaches (smaller library, less memory at rest). On Android the report's screen rate
 is the vsyncs' own now (it was a guess from the frames' pace); `homeWidget` no longer costs a
 frame; GPU caches survive kit updates (no cold start after each); a scrolled list's move costs a

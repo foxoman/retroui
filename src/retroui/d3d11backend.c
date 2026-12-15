@@ -319,6 +319,17 @@ static int makeSwapchain(int w, int h) {
   IDXGIFactory1 *f1 = NULL;
   IDXGIFactory2 *f2 = NULL;
   HRESULT hr = ID3D11Device_QueryInterface(dev, &IID_IDXGIDevice, (void **)&dd);
+  {
+    /* (0.99.28, RETRO_LOW_LATENCY=1: one frame queued for the screen at most, not DXGI's three --
+       a frame shows the input it began with a refresh or two sooner) */
+    const char *ll = getenv("RETRO_LOW_LATENCY");
+    IDXGIDevice1 *dd1 = NULL;
+    if (ll && strcmp(ll, "1") == 0 && SUCCEEDED(hr) &&
+        SUCCEEDED(IDXGIDevice_QueryInterface(dd, &IID_IDXGIDevice1, (void **)&dd1))) {
+      IDXGIDevice1_SetMaximumFrameLatency(dd1, 1);
+      IDXGIDevice1_Release(dd1);
+    }
+  }
   if (SUCCEEDED(hr)) hr = IDXGIDevice_GetAdapter(dd, &ad);
   if (SUCCEEDED(hr)) hr = IDXGIAdapter_GetParent(ad, &IID_IDXGIFactory1, (void **)&f1);
   if (FAILED(hr)) {

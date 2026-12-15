@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 /* (as retroui/gpubackend has them) */
@@ -379,6 +380,14 @@ int retro_mtl_start(void *v, const char *archivePath) {
       layer.framebufferOnly = YES;
       layer.opaque = YES;
       layer.frame = view.bounds;
+      {
+        /* (0.99.28, RETRO_LOW_LATENCY=1: two drawables, not three -- one frame queued for the screen
+           at most) */
+        const char *ll = getenv("RETRO_LOW_LATENCY");
+        if (ll && strcmp(ll, "1") == 0) {
+          if (@available(macOS 10.13.2, iOS 11.2, *)) layer.maximumDrawableCount = 2;
+        }
+      }
 #if TARGET_OS_IPHONE
       layer.contentsScale = view.contentScaleFactor;
 #else

@@ -20,7 +20,10 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
                                        by X11's XTest 120 a second; each input's
                                        time to the screen from the X server's
                                        time of it: median, 95th percentile,
-                                       longest, a frame's processor time)
+                                       longest, a frame's processor time;
+                                       0.99.28: each frame's newest input
+                                       too, and with RETRO_LATE_START=1 the
+                                       frames begun late)
     python3 tools/bench.py --compare REF [--check] [--json FILE]
                                       (this tree against git's REF -- HEAD~1,
                                        a branch, a tag -- built and run in turn
@@ -345,17 +348,17 @@ def latency(apis, runs):
     finally:
         if xvfb:
             xvfb.terminate()
-    print("| Drawn by | Inputs | From the system's time | Median | 95 in 100 | Longest | A frame's processor time |")
-    print("|---|---|---|---|---|---|---|")
+    print("| Drawn by | Inputs | From the system's time | Median | 95 in 100 | Longest | The newest, median | Begun late (missed) | A frame's processor time |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for a in apis:
         rs = res[a]
         if not rs:
-            print("| %s | no result | | | | | |" % a)
+            print("| %s | no result | | | | | | | |" % a)
             continue
-        m = lambda k: statistics.median(r[k] for r in rs)
-        print("| %s | %d | %d | %.1f ms | %.1f ms | %.1f ms | %.2f ms |" % (
+        m = lambda k: statistics.median(r.get(k, 0) for r in rs)
+        print("| %s | %d | %d | %.1f ms | %.1f ms | %.1f ms | %.1f ms | %d (%d) | %.2f ms |" % (
             rs[-1].get("renderer", a), m("inputs"), m("fromSystem"), m("inputMedianMs"), m("inputP95Ms"),
-            m("inputMostMs"), m("cpuMsPerFrame")))
+            m("inputMostMs"), m("newestMedianMs"), m("lateHeld"), m("lateMissed"), m("cpuMsPerFrame")))
     return res
 
 

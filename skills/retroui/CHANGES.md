@@ -3,6 +3,19 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.28 (ultra low latency)
+
+- Nothing to change: on Android touches come as they happen, the screen runs at its highest rate
+  during a gesture, and the system is told what frames take -- on by default
+  (`setUnbufferedTouch(false)`, `setPerfHints(false)` to turn off).
+- For the lowest lag without tearing: `setLowLatency(true)` before the app starts (a finger's
+  frames begun just before the refresh on Android, one frame queued for the screen at most). A
+  game that accepts tearing: `setTearing(true)`.
+- A drawing app on Android (a pen, a signature): `setFrontBufferInk(true)` before the start, then
+  `frontBufferInk(true)` while the drawing page shows and `frontBufferInk(false)` as it goes; OpenGL
+  ES only (with Vulkan it says false).
+- Lag measured: `newestInputStats()` beside `inputToScreenStats()`.
+
 ## 0.99.27 (issue 12, the first frame, the controls at rest)
 
 - Nothing to change. A live stream (`videoView` of an HLS address) on Linux is played by

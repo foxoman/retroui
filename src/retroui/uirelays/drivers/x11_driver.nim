@@ -3097,6 +3097,13 @@ proc x11CreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
       var pid = clong(c_getpid())
       discard XChangeProperty(gDisplay, gWindow, pidAtom, XA_CARDINAL, 32,
                               PropModeReplace, addr pid, 1)
+    if getEnv("RETRO_LOW_LATENCY") == "1":
+      # (0.99.28: the compositor asked to leave the window to the screen when it fills it -- a
+      # frame it does not compose shows a refresh sooner)
+      let bypass = XInternAtom(gDisplay, "_NET_WM_BYPASS_COMPOSITOR", 0)
+      if bypass != 0:
+        var one = clong(1)
+        discard XChangeProperty(gDisplay, gWindow, bypass, XA_CARDINAL, 32, PropModeReplace, addr one, 1)
     var host = newString(256)
     if c_gethostname(cstring(host), 255) == 0:
       host.setLen(host.cstring.len)

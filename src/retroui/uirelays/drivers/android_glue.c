@@ -36,6 +36,7 @@
 #include <stdint.h>
 #include <time.h>
 #include <dlfcn.h>
+#include <sys/resource.h>
 
 #define TAG "uirelays"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -1435,6 +1436,7 @@ static struct {
   EGLBoolean_ (*TimestampSupported)(EGLDisplay_, EGLSurface_, EGLint_);
   EGLBoolean_ (*GetFrameTimestamps)(EGLDisplay_, EGLSurface_, uint64_t, EGLint_, const EGLint_ *, int64_t *);
   int timestamps;              /* the surface tells them */
+  int mutableOk, autoRefresh, front;   /* (0.99.28: front-buffer ink -- see uirelays_gl_front) */
   int64_t frameNo;             /* frames swapped, by our count */
   uint64_t frameIds[64];       /* EGL's id of each of the last ones + 1 (0: none), by frameNo % 64 */
 } gl;
@@ -1507,6 +1509,8 @@ static void glSurfaceDrop(void) {
 }
 
 /* A surface on the window, the context current on it. */
+int uirelays_gl_front(int on);
+
 static int glSurfaceMake(void) {
   if (!g.window || !gl.ctx) return 0;
   EGLint_ vid = 0;
@@ -1529,7 +1533,50 @@ static int glSurfaceMake(void) {
       return 0;
     }
   }
-  gl.SwapInterval(gl.dpy, 1);
+  {
+    const char *tear = getenv("RETRO_TEARING");   /* (0.99.28: "1", at once, tearing: a game's) */
+    gl.SwapInterval(gl.dpy, tear && strcmp(tear, "1") == 0 ? 0 : 1);
+  }
+  if (gl.front) {                                 /* (0.99.28: a new surface drawn as the last was) */
+    gl.front = 0;
+    uirelays_gl_front(1);
+  }
+  return 1;
+}
+
+/* The configuration the window's surfaces are made with. (0.99.28) With RETRO_FRONT_BUFFER=1, one
+   whose surface may be drawn straight on the screen's buffer (EGL_KHR_mutable_render_buffer), where
+   there is one -- else as before. */
+static int glChoose(int alpha, EGLint_ *n) {
+  const char *fb = getenv("RETRO_FRONT_BUFFER");
+  if (gl.mutableOk && fb && strcmp(fb, "1") == 0) {
+    const EGLint_ am[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT | 0x1000,   /* EGL_MUTABLE_RENDER_BUFFER_BIT_KHR */
+                           R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
+                           R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
+                           R_EGL_ALPHA_SIZE, alpha ? 8 : 0,
+                           R_EGL_DEPTH_SIZE, 0, R_EGL_NONE };
+    if (gl.ChooseConfig(gl.dpy, am, &gl.cfg, 1, n) && *n >= 1) return 1;
+    gl.mutableOk = 0;
+  }
+  const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
+                         R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
+                         R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
+                         R_EGL_ALPHA_SIZE, alpha ? 8 : 0,
+                         R_EGL_DEPTH_SIZE, 0, R_EGL_NONE };
+  return gl.ChooseConfig(gl.dpy, at, &gl.cfg, 1, n);
+}
+
+/* (0.99.28) Front-buffer ink: the window's frames drawn straight on the buffer the screen shows (`on`),
+   not on one queued behind it -- a pen's stroke on the glass a refresh or two sooner, what changes
+   seen as it is drawn (a big change may tear) --, or as before. Only where the surface was made for
+   it (RETRO_FRONT_BUFFER=1, EGL_KHR_mutable_render_buffer); from the next frame shown. 1 when so. */
+int uirelays_gl_front(int on) {
+  on = on ? 1 : 0;
+  if (!gl.on || !gl.surf || !gl.mutableOk || !gl.SurfaceAttrib) return 0;
+  if (on == gl.front) return 1;
+  if (!gl.SurfaceAttrib(gl.dpy, gl.surf, 0x3086, on ? 0x3085 : 0x3084)) return 0;   /* EGL_RENDER_BUFFER: SINGLE / BACK */
+  if (on && gl.autoRefresh) gl.SurfaceAttrib(gl.dpy, gl.surf, 0x314C, 1);   /* EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID */
+  gl.front = on;
   return 1;
 }
 
@@ -1542,6 +1589,10 @@ int uirelays_gl_start(void) {
   {
     const char *ext = gl.QueryString ? gl.QueryString(gl.dpy, R_EGL_EXTENSIONS) : 0;
     gl.hasAge = ext && gl.QuerySurface && strstr(ext, "EGL_EXT_buffer_age") != 0;
+    /* (0.99.28: front-buffer ink, where the surface may be single-buffered) */
+    gl.mutableOk = ext && strstr(ext, "EGL_KHR_mutable_render_buffer") != 0;
+    gl.autoRefresh = ext && strstr(ext, "EGL_ANDROID_front_buffer_auto_refresh") != 0;
+    if (gl.mutableOk && !gl.SurfaceAttrib) *(void **)&gl.SurfaceAttrib = dlsym(gl.lib, "eglSurfaceAttrib");
     gl.SwapWithDamage = 0;
     if (ext && strstr(ext, "EGL_KHR_swap_buffers_with_damage"))
       *(void **)&gl.SwapWithDamage = gl.GetProcAddress("eglSwapBuffersWithDamageKHR");
@@ -1556,13 +1607,8 @@ int uirelays_gl_start(void) {
       *(void **)&gl.TimestampSupported = gl.GetProcAddress("eglGetFrameTimestampSupportedANDROID");
     }
   }
-  const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
-                         R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
-                         R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
-                         R_EGL_ALPHA_SIZE, alphaOn ? 8 : 0,
-                         R_EGL_DEPTH_SIZE, 0, R_EGL_NONE };
   EGLint_ n = 0;
-  if (!gl.ChooseConfig(gl.dpy, at, &gl.cfg, 1, &n) || n < 1 || !glContext()) {
+  if (!glChoose(alphaOn, &n) || n < 1 || !glContext()) {
     gl.Terminate(gl.dpy);
     gl.dpy = 0;
     return 0;
@@ -1613,13 +1659,8 @@ int uirelays_set_alpha(int on) {
     glSurfaceDrop();
     gl.DestroyContext(gl.dpy, gl.ctx);
     gl.ctx = 0;
-    const EGLint_ at[] = { R_EGL_SURFACE_TYPE, R_EGL_WINDOW_BIT,
-                           R_EGL_RENDERABLE_TYPE, R_EGL_OPENGL_ES2_BIT,
-                           R_EGL_RED_SIZE, 8, R_EGL_GREEN_SIZE, 8, R_EGL_BLUE_SIZE, 8,
-                           R_EGL_ALPHA_SIZE, on ? 8 : 0,
-                           R_EGL_DEPTH_SIZE, 0, R_EGL_NONE };
     EGLint_ n = 0;
-    if (!gl.ChooseConfig(gl.dpy, at, &gl.cfg, 1, &n) || n < 1 || !glContext()) return 0;
+    if (!glChoose(on, &n) || n < 1 || !glContext()) return 0;
     if (g.window) glSurfaceMake();
   }
   if (g.shadow) markDirty(0, g.shH);
@@ -2290,10 +2331,16 @@ static int askVsync(void) {
   return 1;
 }
 
-/* The rate the window would have: high while things move, the system's at rest. */
+/* (0.99.28) The screen's highest refresh rate, as the activity says it (its display's modes): 0 not
+   known -- 120 asked then, as before. */
+static float maxHz;
+void uirelays_max_hz(int hz) { maxHz = (float)hz; }
+
+/* The rate the window would have: high while things move -- the screen's highest (0.99.28: 120
+   before, a 144 Hz tablet's gestures held at 120) --, the system's at rest. */
 static void askRate(int moving) {
   vsTry();
-  float want = moving ? 120.0f : 0.0f;
+  float want = moving ? (maxHz > 0 ? maxHz : 120.0f) : 0.0f;
   if (!vs.setFrameRate || !g.window || want == vs.rateAsked) return;
   vs.rateAsked = want;
   vs.setFrameRate(g.window, want, 0);       /* ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT */
@@ -2335,22 +2382,99 @@ static int queuedKind(int move) {
   return 0;
 }
 
+/* ---- (0.99.28) the system told how long frames take: Android's performance hints -------------
+ * A session of the app's thread (APerformanceHint, Android 13 on) told the time a frame may take --
+ * the screen's refresh -- and the time each frame that moves took: the system raises the processor's
+ * clock before a frame is late, not after (a gesture's first frames, on a phone that has slowed
+ * down at rest). The app's thread at the display's priority, where Android lets an app set it. */
+static struct {
+  int tried, on, nice;
+  void *(*getManager)(void);
+  void *(*create)(void *mgr, const int32_t *tids, size_t n, int64_t targetNs);
+  int (*update)(void *s, int64_t targetNs);
+  int (*report)(void *s, int64_t ns);
+  void *session;
+  int64_t target;
+  int reported;
+} ph = { 0, 0, 99 };
+
+/* The performance hints on for this thread (the app's), its priority the display's: the priority
+   got (a nice value; 99 not changed). */
+int uirelays_perf_start(int on) {
+  ph.on = on;
+  if (!on || ph.nice != 99) return ph.nice;
+  pid_t tid = gettid();
+  /* (Android's THREAD_PRIORITY_URGENT_DISPLAY, else _DISPLAY: what its own render thread has) */
+  if (setpriority(PRIO_PROCESS, tid, -8) == 0) ph.nice = -8;
+  else if (setpriority(PRIO_PROCESS, tid, -4) == 0) ph.nice = -4;
+  return ph.nice;
+}
+
+/* A frame that moved took `workNs` of the app's thread; it may take `targetNs` (the refresh). 1 when
+   the system was told. */
+int uirelays_perf_report(int64_t workNs, int64_t targetNs) {
+  if (!ph.on || targetNs <= 0) return 0;
+  if (!ph.tried) {
+    ph.tried = 1;
+    void *lib = dlopen("libandroid.so", RTLD_NOW);
+    if (lib) {
+      *(void **)&ph.getManager = dlsym(lib, "APerformanceHint_getManager");
+      *(void **)&ph.create = dlsym(lib, "APerformanceHint_createSession");
+      *(void **)&ph.update = dlsym(lib, "APerformanceHint_updateTargetWorkDuration");
+      *(void **)&ph.report = dlsym(lib, "APerformanceHint_reportActualWorkDuration");
+    }
+    if (!ph.getManager || !ph.create || !ph.update || !ph.report) ph.getManager = NULL;
+  }
+  if (!ph.getManager) return 0;
+  if (!ph.session) {
+    void *mgr = ph.getManager();
+    int32_t tid = (int32_t)gettid();
+    ph.session = mgr ? ph.create(mgr, &tid, 1, targetNs) : NULL;
+    if (!ph.session) { ph.getManager = NULL; return 0; }
+    ph.target = targetNs;
+  }
+  if (targetNs != ph.target && ph.update(ph.session, targetNs) == 0) ph.target = targetNs;
+  if (workNs <= 0 || ph.report(ph.session, workNs) != 0) return 0;
+  ph.reported++;
+  return 1;
+}
+
+/* How many frames the system was told of (0: no hints here). */
+int uirelays_perf_reported(void) { return ph.reported; }
+
 /* (0.99.26) The last vsync's time, CLOCK_MONOTONIC ns (0: none seen). */
 int64_t uirelays_vsync_last_ns(void) { return vsLast; }
+
+/* (0.99.28) A frame begun late: while a finger is on the screen, its moves are held until just
+   before the next refresh -- `lateLead` ns before it, what the app's frames take lately and a
+   margin (the app says, each frame) -- so the frame shows where the finger is then, not where it
+   was at the refresh before. A press, a release, a key at once. 0 lead: off. */
+static int lateOn;
+static int64_t lateLead, lateTarget;
+void uirelays_late_start(int on, int64_t leadNs) { lateOn = on; lateLead = leadNs; }
+/* The refresh the frame now begun was held for (CLOCK_MONOTONIC ns), 0 when it was not. */
+int64_t uirelays_late_target(void) { return lateTarget; }
 
 /* The next event, waiting up to `timeoutMs` (-1: for ever). */
 int uirelays_wait(UrEvent *out, int timeoutMs) {
   int64_t deadline = timeoutMs < 0 ? -1 : nowMs() + timeoutMs;
   /* (something moves: the frame comes with the display's next beat, the deadline as a fallback) */
   int moving = timeoutMs > 0 && timeoutMs <= 34;
-  askRate(moving);
+  int fingerOn = g.pointerId >= 0 && !g_mouse;
+  int late = lateOn && lateLead > 0 && fingerOn && timeoutMs != 0;   /* (0.99.28) */
+  askRate(moving || fingerOn);
   int paced = 0;
-  if (moving && askVsync()) { deadline = nowMs() + 50; paced = paceOn; }
+  if ((moving || late) && askVsync()) {
+    if (moving) deadline = nowMs() + 50;
+    paced = paceOn || late;
+  }
   vs.fired = 0;
+  if (timeoutMs != 0) lateTarget = 0;          /* (the drain after a frame's first event keeps it) */
   int64_t startAt = 0;        /* (paced: when the frame starts, its beat come; 1 at once) */
+  int held = 0;               /* (0.99.28: startAt is the late start's -- moves wait for it) */
   for (;;) {
     if (paced) {
-      if (queuedKind(0)) return pop(out);          /* a press, a release, a key: at once */
+      if (queuedKind(0)) { lateTarget = 0; return pop(out); }   /* a press, a release, a key: at once */
       int touching = g.pointerId >= 0 && !g_mouse;
       if (vs.fired && !startAt) {
         vs.fired = 0;
@@ -2359,9 +2483,23 @@ int uirelays_wait(UrEvent *out, int timeoutMs) {
         int64_t beat = 16666667;
         for (int i = 0; i < n; i++) if (vsGaps[i] < beat) beat = vsGaps[i];
         int64_t grace = beat / 4 < 2000000 ? beat / 4 : 2000000;
-        startAt = touching && !queuedKind(1) ? vsLast + grace : 1;
+        if (late && touching && lateLead < beat * 3 / 4) {
+          /* (0.99.28: the frame begun its lead before the next refresh) */
+          startAt = vsLast + beat - lateLead;
+          lateTarget = vsLast + beat;
+          held = 1;
+        } else startAt = touching && !queuedKind(1) ? vsLast + grace : 1;
       }
-      if (startAt == 1 || (startAt > 1 && (nowNs() >= startAt || queuedKind(1)))) return pop(out);
+      if (held && startAt > 1 && nowNs() >= startAt) {
+        if (queuedKind(1)) return pop(out);
+        /* (nothing moved this refresh: the next one waited for, no empty frame) */
+        startAt = 0;
+        held = 0;
+        lateTarget = 0;
+        if (!askVsync()) return pop(out);
+      } else if (!held && (startAt == 1 || (startAt > 1 && (nowNs() >= startAt || queuedKind(1))))) {
+        return pop(out);
+      }
     } else {
       if (pop(out)) return 1;
       if (vs.fired) { vs.fired = 0; return pop(out); }
@@ -2382,6 +2520,8 @@ int uirelays_wait(UrEvent *out, int timeoutMs) {
       if (read(g.msgread, &cmd, 1) == 1) processCmd(cmd);
     } else if (ident == LOOPER_ID_INPUT) {
       processInput();
+    } else if (ident == ALOOPER_POLL_TIMEOUT && held) {
+      /* (0.99.28: the late start's time come -- looked at above) */
     } else if (ident == ALOOPER_POLL_TIMEOUT || ident == ALOOPER_POLL_ERROR ||
                ident == ALOOPER_POLL_WAKE) {
       /* (ALOOPER_POLL_WAKE: uirelays_wake, interruptWaitEvent) */

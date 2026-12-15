@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.27"
+const RetroVersion* = "0.99.28"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -3732,6 +3732,14 @@ when androidApp:
   proc uirelaysVsyncHz(): cint {.importc: "uirelays_vsync_hz", cdecl, gcsafe.}
   systemRefreshHz = proc (): int {.nimcall, gcsafe.} = int(uirelaysVsyncHz())
   proc uirelaysPacing(on: cint) {.importc: "uirelays_pacing", cdecl.}
+  # (0.99.28: the screen's highest rate, performance hints, a frame begun late)
+  proc uirelaysMaxHz(hz: cint) {.importc: "uirelays_max_hz", cdecl.}
+  proc uirelaysPerfStart(on: cint): cint {.importc: "uirelays_perf_start", cdecl.}
+  proc uirelaysPerfReport(workNs, targetNs: int64): cint {.importc: "uirelays_perf_report", cdecl.}
+  proc uirelaysPerfReported(): cint {.importc: "uirelays_perf_reported", cdecl.}
+  proc uirelaysLateStart(on: cint; leadNs: int64) {.importc: "uirelays_late_start", cdecl.}
+  proc uirelaysLateTarget(): int64 {.importc: "uirelays_late_target", cdecl.}
+  proc uirelaysGlFront(on: cint): cint {.importc: "uirelays_gl_front", cdecl.}
 
 # ---- a stop right after the start ------------------------------------------------------------------
 #
@@ -5054,6 +5062,10 @@ proc inputToScreenMs*(): tuple[last, lately: float] = (inputLatencyLast, inputLa
   ## the system says it happened, where it says (X11, Wayland, Android: `Event.time`) -- its wait
   ## in the system's queue and the kit's too --, else from when the kit took it.
 
+var newestInputAt: MonoTime   # (0.99.28: when the frame's newest input came)
+var newestLags: array[128, float32]   # (0.99.28: the newest input of each frame, to the screen: ms)
+var newestLagN = 0
+
 proc lagStats(ring: array[128, float32]; count: int): tuple[median, p95, most: float] =
   ## (the median, 95th percentile and longest of a ring's last 128: sorted in a copy, nothing allocated)
   let n = min(count, ring.len)
@@ -5097,11 +5109,19 @@ proc toGlassStats*(): tuple[n: int; median, p95, most: float] =
   let st = lagStats(queueLags, queueLagN)
   (queueLagN, st.median, st.p95, st.most)
 
+proc newestInputStats*(): tuple[n: int; median, p95, most: float] =
+  ## (0.99.28) The last 128 frames' newest input, to the screen -- `inputToScreenStats` counts each
+  ## frame's first --: how many, their median, 95th percentile and longest, ms. A frame begun just
+  ## before the refresh (`setLateStart`) takes in newer input: this falls where the first's may rise.
+  let st = lagStats(newestLags, newestLagN)
+  (newestLagN, st.median, st.p95, st.most)
+
 proc lagStatsReset*() =
   ## (0.99.27) The inputs' times to the screen and to the glass, and the frames' waits at the screen,
   ## counted again from now: a setting tried one way, then the other (the device check's A/B).
   inputLagN = 0
   inputLagSystem = 0
+  newestLagN = 0
   glassLagN = 0
   queueLagN = 0
 
@@ -5304,11 +5324,14 @@ proc underTake(e: Event): bool =
     return true
   false
 
+var frameTookOther = false   # (0.99.28: this frame's input had something but moves -- a press, a key)
+
 proc applyEvent(e: Event): bool =
   ## An event into `ui` (the window's whose frame runs); true when the frame
   ## starts with it -- a press, a key, a close -- and the events after it
   ## wait for the next.
   inc frameEvents
+  if e.kind notin {MouseMoveEvent, MouseWheelEvent}: frameTookOther = true   # (0.99.28: the late start's)
   if underForward != nil and (underHeld.len > 0 or underLast.len > 0) and
      e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, GestureEvent} and underTake(e):
     return false
@@ -5319,6 +5342,13 @@ proc applyEvent(e: Event): bool =
     elif e.kind == KeyDownEvent and e.key == KeyEsc:
       underFocus("")
       return false
+  if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
+                TextInputEvent}:
+    # (0.99.28: the newest input of the frame too -- what a frame begun late shows sooner)
+    newestInputAt = getMonoTime()
+    if e.time > 0:
+      let ago = newestInputAt.ticks div 1_000_000 - e.time
+      if ago in 0'i64 .. 2000'i64: newestInputAt = newestInputAt - initDuration(milliseconds = ago)
   if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
                 TextInputEvent} and inputAt == MonoTime():
     inputAt = getMonoTime()
@@ -5656,6 +5686,136 @@ proc pump(waitMs: int) =
   while nextEvent(e, t):
     t = 0
     if takeEvent(e): break
+
+# ---- (0.99.28) a frame begun just before the screen's next refresh ---------------------------------
+#
+# Android: while a finger is on the screen, a frame is begun late, its lead before the refresh it is
+# for -- what the app's frames that moved took lately (the 90th percentile of the last 32, their
+# wait on the screen not counted) and a margin, grown by a millisecond each time a frame's work
+# ended after its refresh, shrunk slowly as they make it --: its input is the newest there is when
+# it begins, not the refresh's before. A press, a release, a key: at once. The glue's wait does it
+# (Android's frames are always held to the refresh). Tried on the desktop and left out: on Xvfb,
+# where nothing holds frames to a refresh, it only added lag (a drag's newest input 8 ms to the
+# screen where 5.2, OpenGL and Vulkan). Off by default: `setLateStart`, `setLowLatency`.
+
+var
+  lateStartOn* = false
+    ## (0.99.28, Android) A finger's frames begun just before the next refresh (`setLateStart`).
+  frameWorkAt: MonoTime           # (when the frame's work began: after its wait)
+  frameCosts: array[32, int32]    # (the last frames that moved: their work, us)
+  frameCostN = 0
+  lateMarginUs = 4000              # (the room left for the GPU and the system: grown as frames miss, 1 to 8 ms)
+  lateTargetNs = 0'i64            # (the refresh this frame was begun for, ns: 0 none)
+  lateHeld* = 0
+    ## (0.99.28) Frames begun late so far.
+  lateMissed* = 0
+    ## (0.99.28) ... of them, those whose work ended after the refresh they were begun for.
+
+proc frameCostUs*(pct: int): int =
+  ## (0.99.28) What the app's frames that moved took lately, us: their `pct` percentile (of the last
+  ## 32; 0 none yet).
+  let n = min(frameCostN, frameCosts.len)
+  if n == 0: return 0
+  var a = frameCosts
+  for i in 1 ..< n:                      # (insertion: 32 at most)
+    let v = a[i]
+    var j = i - 1
+    while j >= 0 and a[j] > v:
+      a[j + 1] = a[j]
+      dec j
+    a[j + 1] = v
+  int(a[clamp(n * pct div 100, 0, n - 1)])
+
+proc lateLeadNs*(): int64 =
+  ## (0.99.28) How long before a refresh a frame begun late begins: its work lately and the margin.
+  int64(frameCostUs(90) + lateMarginUs) * 1000
+
+var
+  perfHintsOn = false             # (0.99.28: Android's performance hints asked for)
+  perfNice = 99                   # (... the app's thread's priority got: 99 not changed)
+  unbufferedTouch = false         # (... each touch handed over as it comes)
+  displayTopHz = 0                # (... the screen's highest rate, the activity's word)
+
+proc frameWorkDone(shown: bool) =
+  ## (a frame that moved: its work counted -- the late start's lead --, the system told of it --
+  ## Android's performance hints --, and whether it made the refresh it was begun for)
+  if frameWorkAt == MonoTime(): return
+  let now = getMonoTime()
+  # (its own work: its wait for the screen -- the frame before done, a swap that blocks until the
+  # refresh -- not counted, nor in when its work ended)
+  let waited = int64(screenWaitMs() * 1e6)
+  let workNs = max(0'i64, (now - frameWorkAt).inNanoseconds - waited)
+  let workEnd = now.ticks - waited
+  frameWorkAt = MonoTime()
+  when androidApp:
+    lateTargetNs = uirelaysLateTarget()
+    if lateTargetNs > 0: inc lateHeld
+  let moved = frameEvents > 0 or (ui.wakeAt > 0 and ui.wakeAt - ui.now <= 34)
+  if not shown or not moved:
+    lateTargetNs = 0
+    return
+  frameCosts[frameCostN mod frameCosts.len] = int32(min(workNs div 1000, int64(high(int32))))
+  inc frameCostN
+  when androidApp:
+    if perfHintsOn:
+      let hz = int(uirelaysVsyncHz())
+      if hz > 0: discard uirelaysPerfReport(workNs, 1_000_000_000'i64 div hz)
+  if lateTargetNs > 0:
+    if workEnd > lateTargetNs:
+      inc lateMissed
+      lateMarginUs = min(8000, lateMarginUs + 1000)
+    else:
+      lateMarginUs = max(1000, lateMarginUs - 50)
+    lateTargetNs = 0
+    if lateHeld mod 32 == 0:
+      setReportFact("frames begun late", $lateHeld & " begun just before the refresh, " & $lateMissed &
+                    " missed it; the lead " & formatFloat(float(lateLeadNs()) / 1e6, ffDecimal, 1) & " ms")
+
+proc lowLatencyStart() =
+  ## (0.99.28, as the app starts: what `setLowLatency` and its parts ask)
+  let all = getEnv("RETRO_LOW_LATENCY") == "1"
+  lateStartOn = getEnv("RETRO_LATE_START") == "1" or (all and getEnv("RETRO_LATE_START") != "0")
+  when androidApp:
+    if getEnv("RETRO_UNBUFFERED_TOUCH") != "0":
+      unbufferedTouch = systemCall("unbufferedTouch", "1") == "1"
+    displayTopHz = try: parseInt(systemCall("displayMaxHz", "")) except ValueError: 0
+    if displayTopHz > 0: uirelaysMaxHz(cint(displayTopHz))
+    perfHintsOn = getEnv("RETRO_PERF_HINTS") != "0"
+    if perfHintsOn: perfNice = int(uirelaysPerfStart(1))
+    setReportFact("touch", if unbufferedTouch: "each touch handed over as it comes (unbuffered)"
+                           else: "touches handed over once a refresh, as Android batches them")
+    setReportFact("the app's thread", (if perfNice == 99: "its priority as Android gave it"
+                                       else: "the display's priority (" & $perfNice & ")") &
+                                      (if perfHintsOn: "; frames' times told to the system (performance hints)" else: ""))
+  if lateStartOn: setReportFact("frames begun late", "on: just before the refresh, where it is known")
+
+proc lateStartNow*(on: bool) =
+  ## (0.99.28, Android) A finger's frames begun just before the next refresh, or not, from now on
+  ## (`setLateStart` before the app starts).
+  lateStartOn = on
+
+proc unbufferedTouchNow*(on: bool) =
+  ## (0.99.28, Android 11 on) Each touch handed over as it comes -- not held to the next refresh and
+  ## resampled -- or as Android batches them, from now on (`setUnbufferedTouch` before the start).
+  when androidApp: unbufferedTouch = systemCall("unbufferedTouch", if on: "1" else: "0") == "1" and on
+
+proc frontBufferInk*(on: bool): bool {.discardable.} =
+  ## (0.99.28, Android, OpenGL ES) The window's frames drawn straight on the buffer the screen shows
+  ## (`on`) -- a pen's stroke on the glass a refresh or two sooner, what changes seen as it is drawn
+  ## (a big change may tear: turn it on while a drawing page shows, off as it goes) -- or as before.
+  ## Only where the app started with `setFrontBufferInk(true)` (RETRO_FRONT_BUFFER=1) and the
+  ## surface can (EGL_KHR_mutable_render_buffer); with Vulkan, none. True when so, from the next
+  ## frame shown.
+  when androidApp: uirelaysGlFront(cint(ord(on))) != 0
+  else: false
+
+proc lowLatencyFacts*(): tuple[unbuffered, perfHints: bool; nice, topHz, held, missed: int; leadMs: float] =
+  ## (0.99.28) What the low-latency parts did here: touches unbuffered, performance hints told (how
+  ## many frames), the app thread's priority (99: not changed), the screen's highest rate, frames
+  ## begun late and those that missed their refresh, the late start's lead now.
+  var told = false
+  when androidApp: told = perfHintsOn and uirelaysPerfReported() > 0
+  (unbufferedTouch, told, perfNice, displayTopHz, lateHeld, lateMissed, float(lateLeadNs()) / 1e6)
 
 # ---- long work: a box with an animation, the events kept read ---------------------------------------
 
@@ -6118,6 +6278,7 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   when androidApp:
     # (0.99.26: frames paced to the display's beat while something moves -- the glue's)
     if getEnv("RETRO_FRAME_PACING") == "0": uirelaysPacing(0)
+  lowLatencyStart()
   # (0.99.26: the GPU's device made on a thread of its own meanwhile -- the window, the fonts, the
   # first frame laid out --, where the frames will be drawn with an API that can: Vulkan)
   if gpuStartEarly != nil: gpuStartEarly()
@@ -6755,7 +6916,12 @@ proc fingerAhead() =
   if touchPredictOn and fingerTimed and ui.fingerDown and ui.mouseDown and not ui.pressed and not ui.released:
     var hz = 0
     when androidApp: hz = int(uirelaysVsyncHz())
-    let aheadUs = if hz > 0: min(8000'i64, 1_000_000'i64 div hz) else: 8000'i64
+    var aheadUs = if hz > 0: min(8000'i64, 1_000_000'i64 div hz) else: 8000'i64
+    # (0.99.28: where the system says when frames reach the glass, as far ahead as this frame will
+    # take to get there -- its work lately and its wait at the screen --, two refreshes at most)
+    let q = toGlassStats()
+    if q.n >= 16 and hz > 0:
+      aheadUs = clamp(int64(frameCostUs(50)) + int64(q.median * 1000), 1000'i64, 2_000_000'i64 div hz)
     let p = fingerTrail.predict(getMonoTime().ticks div 1000, aheadUs)
     if p.ok: fingerAheadPx = (int(round(p.x)) - ui.rawMx, int(round(p.y)) - ui.rawMy)
 
@@ -7181,9 +7347,12 @@ proc beginFrame*(): bool =
     else: restDueMs()
   ui.redraw = false
   frameEvents = 0
+  frameTookOther = false
+  when androidApp: uirelaysLateStart(cint(ord(lateStartOn)), lateLeadNs())
   profWaitBegin()
   pump(waitMs)
   profWaitEnd()
+  frameWorkAt = getMonoTime()
   # (0.99.15: a frame no input brought, the clock's -- a timer's, a spring's --: "animating" in
   # the report, not "at rest")
   frameByClock = not busy and frameEvents == 0 and not polledAwake and ui.wakeAt > 0 and
@@ -7986,6 +8155,7 @@ proc endFrame*() =
   let tShow = profBegin("present")
   let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
+  frameWorkDone(shown)
   profEnd("present", tShow)
   if gpuStartNext:
     # (0.99.27: the first frame shown by the processor: the GPU starts with the next, at once)
@@ -8012,6 +8182,10 @@ proc endFrame*() =
     inputAt = MonoTime()
     inputLags[inputLagN mod inputLags.len] = float32(inputLatencyLast)
     inc inputLagN
+    if newestInputAt != MonoTime():
+      newestLags[newestLagN mod newestLags.len] = float32((getMonoTime() - newestInputAt).inMicroseconds) / 1000
+      inc newestLagN
+      newestInputAt = MonoTime()
     if inputLagN mod 16 == 0:
       # (0.99.25: in the report, now and then -- the line made 16 inputs apart)
       let st = inputToScreenStats()

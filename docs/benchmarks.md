@@ -419,6 +419,36 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.28 against 0.99.27
+
+Both built with Nim 2.4.4 and run in turn at one sitting on this machine (`python3 tools/bench.py
+--compare v0.99.27 --runs 3`, and twice each with `RETRO_GPU=1 RETRO_GPU_API=vulkan` and `gl`);
+the first frame and the memory at rest run again in turn, quiet, eight times, the medians:
+
+- The first frame: OpenGL (llvmpipe) 69 ms where 0.99.27's came at 67, Vulkan (lavapipe) 80
+  where 80.5, the processor 72 where 73 -- the same; the memory at rest the same (OpenGL 112.4 MB
+  against 112.3, Vulkan 162.9 against 162.9, the processor 15.8 against 16.4).
+- Every scene the same time a frame within the noise on the processor, OpenGL and Vulkan, none
+  allocating a frame. What the comparison flagged better -- the spinner on the processor (0.256 ms
+  against 0.295), the glass on Vulkan (0.569 against 0.655), the gallery on OpenGL (0.348 against
+  0.386) -- is the noise: on the desktop nothing in a frame changed unless a switch asks for it.
+
+## 0.99.28: the late start, measured and kept to Android
+
+`RETRO_LATE_START=0` and `1 python3 tools/bench.py --latency cpu,gl,vulkan --runs 2` on Xvfb (the
+drag scene: a finger's moves sent by XTest, 120 a second; the medians), each frame's first input
+and its newest to the screen:
+
+| Drawn by | First, as before | First, begun late | Newest, as before | Newest, begun late |
+|---|---|---|---|---|
+| CPU | 0.5 ms | 10.4 ms | 0.5 ms | 2.1 ms |
+| OpenGL (llvmpipe) | 5.2 ms | 11.8 ms | 5.2 ms | 8.0 ms |
+| Vulkan (lavapipe) | 5.3 ms | 16.0 ms | 5.3 ms | 7.9 ms |
+
+Nothing holds Xvfb's frames to a refresh -- each move made a frame of its own, shown at once --, so
+holding the input was only lag: the late start is Android's alone, where frames are always held to
+the refresh (the device check's A/B measures it there).
+
 ## 0.99.27 against 0.99.26
 
 Both built with Nim 2.4.4 and run in turn at one sitting on this machine (`python3 tools/bench.py

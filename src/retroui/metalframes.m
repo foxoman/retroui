@@ -8,6 +8,8 @@
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <stdlib.h>
+#include <string.h>
 
 static id<MTLDevice> mDevice;
 static id<MTLCommandQueue> mQueue;
@@ -30,6 +32,13 @@ int retro_metal_frames(void *view) {
     mLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     mLayer.framebufferOnly = NO;              /* (copied into: not only drawn on) */
     mLayer.opaque = YES;
+    {
+      /* (0.99.28, RETRO_LOW_LATENCY=1: two drawables -- one frame queued at most) */
+      const char *ll = getenv("RETRO_LOW_LATENCY");
+      if (ll && strcmp(ll, "1") == 0) {
+        if (@available(macOS 10.13.2, *)) mLayer.maximumDrawableCount = 2;
+      }
+    }
     mLayer.frame = v.bounds;
     mLayer.contentsScale = v.window ? v.window.backingScaleFactor : 1.0;
     mLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;

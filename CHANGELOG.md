@@ -1,5 +1,105 @@
 # Changes
 
+## 0.99.28
+
+Ultra low latency: what a touch takes to reach the glass cut where the system lets an app cut it.
+On Android each touch handed over as it comes, the screen at its highest rate while a finger is
+on it, the system told what each frame takes and the app's thread at the display's priority; a
+finger's frames begun just before the refresh, and its lead to when the frame will be on the
+glass; one frame queued for the screen at most on every API that queues; tearing for games;
+front-buffer ink for a pen. What only a device can prove is said as such: the device check's A/B
+tries each way on a tablet.
+
+**Android: each touch as it comes**
+
+- 0.99.26 found Android hands an app its touches once a refresh, batched and resampled after the
+  vsync. The activity now asks for each as it comes (`requestUnbufferedDispatch`, Android 11 on):
+  a move reaches the frame that is being made, not the next. On by default;
+  `setUnbufferedTouch(false)` (RETRO_UNBUFFERED_TOUCH=0), `unbufferedTouchNow` at run time.
+- The window asked for the screen's highest rate while something moves or a finger is on the
+  screen -- the activity's display says its modes (`displayMaxHz`) -- where it asked for 120: a
+  144 Hz tablet's gestures were held at 120.
+- The system told what frames take (performance hints, Android 13 on): a session of the app's
+  thread, its target the refresh, each frame that moved reported, so the processor's clock is
+  raised before a frame is late (a gesture's first frames after a rest); the app's thread at the
+  display's priority (-8, else -4, where Android lets an app). On by default; `setPerfHints(false)`
+  (RETRO_PERF_HINTS=0). The frame report says both ("touch", "the app's thread").
+
+**A finger's frames begun just before the refresh** (Android, off by default)
+
+- `setLateStart(true)` (RETRO_LATE_START=1, or `setLowLatency`): while a finger is on the screen,
+  its moves are held until just before the next refresh -- the lead what the app's frames that
+  moved took lately (their 90th percentile, their wait on the screen not counted) and a margin,
+  4 ms to start, grown by a millisecond each time a frame's work ended after its refresh, shrunk
+  slowly as they make it -- so the frame shows where the finger is then, not where it was at the
+  refresh before. A press, a release, a key at once; a refresh with no move makes no frame.
+  `lateLeadNs`, `frameCostUs`, `lateHeld`, `lateMissed`; the report's "frames begun late".
+- Tried on the desktop too and left out: on Xvfb, where nothing holds frames to a refresh, it only
+  added lag -- a drag's newest input 8.0 ms to the screen where it took 5.2, OpenGL and Vulkan,
+  and on the processor 2.1 where 0.5. Android's frames are always held to the refresh.
+- The lead of what a finger scrolls (0.99.26's) reaches as far as the frame will take to get to
+  the glass -- its work lately and its wait at the screen, where the system tells when frames
+  were shown --, two refreshes at most (a refresh before). The submit-time shift of a scrolled view
+  ("late latching") needs the view drawn past its edges: not done.
+- `newestInputStats()`: each frame's newest input to the screen, beside `inputToScreenStats`'
+  first -- what a frame begun late shows sooner; `tools/bench.py --latency` says it, and the frames
+  begun late.
+
+**One frame queued for the screen at most** (`setLowLatency(true)`, RETRO_LOW_LATENCY=1)
+
+- Vulkan: FIFO_LATEST_READY where the device has it (VK_KHR_ or VK_EXT_present_mode_fifo_latest_ready,
+  its feature on) -- in step with the display, never tearing, the newest frame ready shown at each
+  refresh, none behind another (`pickPresentMode`, `PresentLatestReady`). Not on lavapipe here.
+- Direct3D 11: one frame of latency (DXGI's three before); Direct3D 12: a waitable swapchain of
+  one, each frame begun once the screen has taken the one before. Metal: two drawables, not three.
+  X11: the compositor asked to step aside for a window that fills the screen
+  (`_NET_WM_BYPASS_COMPOSITOR`). Built here with MinGW for Direct3D; Metal's is CI's.
+
+**Tearing, for games** (`setTearing(true)`, RETRO_TEARING=1)
+
+- Frames shown at once, tearing where they meet the refresh: Vulkan's IMMEDIATE (else MAILBOX),
+  OpenGL's swap interval 0 (EGL on Linux and Android, WGL), Wayland's tearing control
+  (`wp_tearing_control_v1`, "async") for the kit's own window.
+
+**Front-buffer ink** (Android, OpenGL ES)
+
+- `setFrontBufferInk(true)` (RETRO_FRONT_BUFFER=1) before the start makes the window's surface so
+  it may be single-buffered (EGL_KHR_mutable_render_buffer); `frontBufferInk(true)` then draws the
+  frames straight on the buffer the screen shows (with EGL_ANDROID_front_buffer_auto_refresh) -- a
+  pen's stroke on the glass a refresh or two sooner; a big change may tear, so a drawing page turns
+  it on while it shows. With Vulkan none: its shared presentable image needs its images' layouts
+  changed, which wants a device to test.
+
+**uirelays: nim-lang's latest merged** (724be1f)
+
+- macOS's and GTK 4's waits return the events already queued before they pump the system again
+  (upstream #73): each frame drained more pointer moves into the queue and input lagged behind --
+  as the X11 and Windows waits already did.
+
+**The device check tries them**
+
+- `sh tests/android/devicecheck.sh APK DIR ab`: six ways now -- as 0.99.27, not paced, 0.97's lead,
+  unbuffered touch, the late start, both --, each way's input to the screen and to the glass, and a
+  line of what the low-latency parts did (`lowLatencyFacts`: touch, the thread's priority, the
+  hints, the screen's highest rate, frames begun late and missed). Not run on a device here.
+
+**Checks**
+
+- `tests/test_v09928.nim` (19 checks): the switches; the present mode picked from a surface's
+  modes; OpenGL's swap interval with tearing; frames that moved counted for the lead, their wait
+  on the screen left out; each frame's newest input to the screen; the parts' word off Android;
+  front-buffer ink none there.
+- The device check built as an APK here (arm64, NDK r27c): the glue, the Java (androiddex.nim made
+  again) and the Nim compile.
+- The suite, 355 tests, on Nim 2.4.4: all pass, none flaky. `tools/warncheck.sh`: no warning on
+  any system.
+- The Vulkan window under the validation layer, as it was, with `RETRO_LOW_LATENCY=1`, with
+  `RETRO_TEARING=1` and with both, drawn straight into the window and through the frame's own
+  image, and test_vkpixels and test_golden: the layer found nothing.
+- Against 0.99.27 (docs/benchmarks.md), both built with Nim 2.4.4, in turn: the first frame and
+  the memory at rest the same on the processor, OpenGL and Vulkan (medians of eight); every scene
+  of the bench the same time a frame within the noise, none allocating a frame.
+
 ## 0.99.27
 
 Issue 12 found and fixed, the first frame sooner, what each control costs a frame measured and the

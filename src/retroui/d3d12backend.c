@@ -645,7 +645,14 @@ static int getBacks(void) {
   return 1;
 }
 
+/* (0.99.28, RETRO_LOW_LATENCY=1: a waitable swapchain, one frame queued at most -- a frame begins once
+   the screen has taken the one before, not three behind it) */
+static HANDLE latencyWait;
+static UINT swapFlags;
+
 static int makeSwapchain(int w, int h) {
+  const char *ll = getenv("RETRO_LOW_LATENCY");
+  swapFlags = ll && strcmp(ll, "1") == 0 ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0;
   DXGI_SWAP_CHAIN_DESC1 d;
   memset(&d, 0, sizeof d);
   d.Width = (UINT)w;
@@ -657,12 +664,21 @@ static int makeSwapchain(int w, int h) {
   d.Scaling = DXGI_SCALING_STRETCH;
   d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
   d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+  d.Flags = swapFlags;
   IDXGISwapChain1 *s1 = NULL;
   HRESULT hr = IDXGIFactory4_CreateSwapChainForHwnd(factory, (IUnknown *)queue, hwnd, &d, NULL, NULL, &s1);
+  if (FAILED(hr) && swapFlags) {
+    swapFlags = 0;                                  /* (a system that will not: as before) */
+    d.Flags = 0;
+    hr = IDXGIFactory4_CreateSwapChainForHwnd(factory, (IUnknown *)queue, hwnd, &d, NULL, NULL, &s1);
+  }
   if (FAILED(hr)) return fail("no swapchain for the window", hr);
   hr = IDXGISwapChain1_QueryInterface(s1, &IID_IDXGISwapChain3, (void **)&swap);
   IDXGISwapChain1_Release(s1);
   if (FAILED(hr)) return fail("no DXGI 1.4 swapchain", hr);
+  latencyWait = NULL;
+  if (swapFlags && SUCCEEDED(IDXGISwapChain3_SetMaximumFrameLatency(swap, 1)))
+    latencyWait = IDXGISwapChain3_GetFrameLatencyWaitableObject(swap);
   IDXGIFactory4_MakeWindowAssociation(factory, hwnd, DXGI_MWA_NO_ALT_ENTER);
   swapW = w;
   swapH = h;
@@ -701,6 +717,7 @@ static void dropDevice(void) {
   REL(samplerHeap);
   REL(rtvHeap);
   REL(swap);
+  if (latencyWait) { CloseHandle(latencyWait); latencyWait = NULL; }
   REL(list);
   REL(fence);
   REL(queue);
@@ -903,12 +920,14 @@ int retro_d3d12_begin(int w, int h, int clear) {
   if (swap && (w != swapW || h != swapH)) {
     submit(true);
     dropBacks();
-    HRESULT hr = IDXGISwapChain3_ResizeBuffers(swap, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0);
+    HRESULT hr = IDXGISwapChain3_ResizeBuffers(swap, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, swapFlags);
     if (FAILED(hr)) { checkLost(hr); return fail("the swapchain not sized", hr); }
     swapW = w;
     swapH = h;
     if (!getBacks()) return 0;
   }
+  /* (0.99.28: the screen has taken the frame before -- a second at most) */
+  if (latencyWait) WaitForSingleObjectEx(latencyWait, 1000, TRUE);
   if (!ensureCmd()) return 0;
   XTex *o = texOf(own);
   if (!o || o->w != w || o->h != h) {

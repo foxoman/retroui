@@ -28,6 +28,9 @@
 ##   scroll's lead from the system's times of the finger's places or 0.97's --, each way's input to
 ##   the screen and to the glass said as INFO ("ab ..."); DEVICECHECK_ONLY=first: the first frame's
 ##   time said and the app ended, for the script's starts with RETRO_GPU_EARLY 0 and 1 in turn.
+##   (0.99.28) The A/B's ways: paced or not, the timed lead or 0.97's, unbuffered touch, the late
+##   start, both; at the end the low-latency facts (touch, the thread's priority, the performance
+##   hints, the screen's highest rate, frames begun late and missed).
 ##   `sh tests/android/devicecheck.sh APK DIR ab` runs both, on a device of one's own.
 ##
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder; phase.txt says what it
@@ -108,6 +111,8 @@ proc expect(what: string; r: Rect) =
     f.close()
   except IOError: discard
 
+proc f1(x: float): string = formatFloat(x, ffDecimal, 1)
+
 proc deviceFacts() =
   ## (0.99.25: what the device showed of what only it can, said as INFO)
   say "INFO the frames by the screen's buffers' age (not known, 1, 2, 3 or more): " & $gpuScreenAges &
@@ -135,6 +140,11 @@ proc deviceFacts() =
   if q.n > 0:
     say "INFO a frame given to the system, to the glass: " & formatFloat(q.median, ffDecimal, 1) &
         " ms the median, " & formatFloat(q.p95, ffDecimal, 1) & " for 95 in 100"
+  let ll = lowLatencyFacts()
+  say "INFO low latency: touch " & (if ll.unbuffered: "unbuffered" else: "batched") & ", the app's thread " &
+      (if ll.nice == 99: "as Android gave it" else: "at priority " & $ll.nice) & ", performance hints " &
+      (if ll.perfHints: "told" else: "not here") & ", the screen's highest rate " & $ll.topHz &
+      " Hz, frames begun late " & $ll.held & " (" & $ll.missed & " missed; lead " & f1(ll.leadMs) & " ms)"
   if vulkanEarlyMs() > 0:
     say "INFO Vulkan's device made as the app started, on a thread of its own: " &
         formatFloat(vulkanEarlyMs(), ffDecimal, 1) & " ms"
@@ -145,10 +155,9 @@ proc deviceFacts() =
         " MB a minute (over " & formatFloat(gr.minutes, ffDecimal, 1) & " minutes)"
   for (name, fact) in frameReportFacts: say "INFO " & name & ": " & fact
 
-proc f1(x: float): string = formatFloat(x, ffDecimal, 1)
-
-const AbWays = ["paced, the lead from the system's times", "paced, 0.97's lead",
-                "not paced, the lead from the system's times", "not paced, 0.97's lead"]
+const AbWays = ["as 0.99.27: paced, the lead from the system's times", "not paced", "0.97's lead",
+                "unbuffered touch", "late start", "unbuffered touch and late start"]
+  ## (0.99.28: 0.99.26's switches and 0.99.28's, each against the default)
 
 proc abSay(way: string) =
   ## (0.99.27: one way's inputs, as the script dragged the list)
@@ -390,8 +399,10 @@ app "devicecheck", 720, 1280:
     if since < 1000: wakeIn(100)
     elif abStep >= AbWays.len: enter(phDone)
     elif not abSet:
-      framePacingNow(abStep < 2)
-      setTouchPrediction(abStep mod 2 == 0)
+      framePacingNow(abStep != 1)
+      setTouchPrediction(abStep != 2)
+      unbufferedTouchNow(abStep in [3, 5])
+      lateStartNow(abStep in [4, 5])
       lagStatsReset()
       try: writeFile(outDir / "phase.txt", "ab-" & $abStep)
       except IOError: discard
@@ -402,7 +413,7 @@ app "devicecheck", 720, 1280:
       inc abStep
       abSet = false
       wakeIn(0)
-    elif since > 180_000:
+    elif since > 300_000:
       say "FAIL ab: the script never dragged the list (" & AbWays[abStep] & ")"
       enter(phDone)
     else: wakeIn(250)

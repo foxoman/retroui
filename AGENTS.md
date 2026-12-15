@@ -1783,6 +1783,26 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     six backends count alike.
   - The tracer needs the app to run past the time it waits (`MT_FRAMES`): frames at rest are
     quick, and 4000 of them end before it starts.
+- **What 0.99.28 taught** (keep to it):
+  - Holding input for a late start is lag unless something holds the frames to the refresh: on
+    Xvfb (frames shown as soon as they are made) it made a drag's newest input 8 ms where it was
+    5.2. Android's frames are always held (BufferQueue, Choreographer), so the late start is the
+    glue's (`uirelays_late_start`, `uirelays_late_target`) and not the desktop's. Measure a lag
+    change by each frame's newest input too (`newestInputStats`), not only its first: a frame
+    begun late takes in more input, so its first input waits longer by design.
+  - A frame's own work is its time less its wait on the screen (`screenWaitMs`: the frame before
+    done, a swap that blocks); a cost that counts the wait leads the late start to begin too early.
+  - Android's touches as they come: the activity's `requestUnbufferedDispatch` (Android 11 on, by
+    reflection: RetroActivity's "unbufferedTouch"); Java changed means `sh tools/android/build_dex.sh`
+    (android.jar 33 or later, dalvik-exchange) and androiddex.nim committed with it.
+  - Android's performance hints (APerformanceHint) and the thread's priority: in the glue, looked up
+    by dlsym, nothing on older Androids; told only frames that moved, their target the refresh.
+  - A present mode of a device extension (FIFO_LATEST_READY) wants the extension and its feature
+    in the device's pNext chain beside the others (the YCbCr one): keep the chain whole on the
+    fallback that drops the hardware buffers. Extension names to `devExts` as string literals,
+    never a loop's copy (a dangling cstring by vkCreateDevice).
+  - Tearing is a game's choice, never the default: `setTearing` reaches Vulkan (IMMEDIATE), OpenGL
+    (swap interval 0) and Wayland (tearing control) only when asked.
 - **What 0.99.27 taught** (keep to it):
   - A control drawn each frame makes nothing at rest: a key of text (`path & "#" & $size`, a
     font's name and a size) is a tuple of a hash and numbers, or written into a kept buffer; a

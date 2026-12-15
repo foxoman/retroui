@@ -1037,6 +1037,7 @@ module retroui/core
   proc focusNext()
   proc forceAccessTree(on = true)
   proc frameBottom(): int
+  proc frameCostUs(pct: int): int
   proc framePacingNow(on: bool)
   proc frameTime(): float
   proc frameTree(): lent seq[FrameNode]
@@ -1046,6 +1047,7 @@ module retroui/core
   proc frameWork(): float
   proc framesHeld(): bool
   proc framesShown(): int
+  proc frontBufferInk(on: bool): bool
   proc glassLook(): bool
   proc globalX(x: int): int
   proc glossLook(): bool
@@ -1085,6 +1087,8 @@ module retroui/core
   proc lastDragOut(): DragOutResult
   proc lastRunStopped(): bool
   proc lastStartMark(): string
+  proc lateLeadNs(): int64
+  proc lateStartNow(on: bool)
   proc layoutDepth(): int
   proc layoutMark(): LayoutMark
   proc layoutOrigin(): (int, int)
@@ -1097,6 +1101,7 @@ module retroui/core
   proc longPressed(): bool
   proc lookChanged(): bool
   proc lookSchemes(look: UiLook): tuple[light, dark: Theme]
+  proc lowLatencyFacts(): tuple[unbuffered, perfHints: bool, nice, topHz, held, missed: int, leadMs: float]
   proc makeId(seed: uint32): Id
   proc markDouble(id: Id)
   proc markStarting(how = "start")
@@ -1112,6 +1117,7 @@ module retroui/core
   proc mouseBack(): bool
   proc mouseForward(): bool
   proc mouseIn(r: Rect): bool
+  proc newestInputStats(): tuple[n: int, median, p95, most: float]
   proc nodeBegin(kind: NodeKind; id: Id; r: Rect; label = "")
   proc nodeEnd(h = -1)
   proc nodeScroll(y: int)
@@ -1238,6 +1244,7 @@ module retroui/core
   proc uiLanguageCode(): string
   proc uiLanguageGeneration(): int
   proc uiScale(): int
+  proc unbufferedTouchNow(on: bool)
   proc underFocus(key: string)
   proc underHasKeys(): string
   proc underView(key: string; r: Rect)
@@ -1360,6 +1367,9 @@ module retroui/core
   var inputAs
   var lastPresentMs
   var lastPress
+  var lateHeld
+  var lateMissed
+  var lateStartOn
   var macTextKeys
   var mainScroll
   var memoSlotHook
@@ -7761,6 +7771,7 @@ module retroui/switches
   proc setFontAtStart(face: string)
   proc setFramePacing(on: bool)
   proc setFrameStats(on = true)
+  proc setFrontBufferInk(on: bool)
   proc setGameInput(on = true)
   proc setGlPrograms(on: bool)
   proc setGlTiming(on: bool)
@@ -7773,7 +7784,10 @@ module retroui/switches
   proc setGpuKeep(on: bool)
   proc setGpuStrips(on: bool)
   proc setInstancing(on: bool)
+  proc setLateStart(on: bool)
   proc setLookAtStart(look: string)
+  proc setLowLatency(on: bool)
+  proc setPerfHints(on: bool)
   proc setPseudoText(on = true)
   proc setScrollAs(system: string)
   proc setSharedSurface(on: bool)
@@ -7781,8 +7795,10 @@ module retroui/switches
   proc setSwitch(name: string; value: string)
   proc setSystemDarkTaken(dark: bool)
   proc setSystemWebEngine(on = true)
+  proc setTearing(on: bool)
   proc setThemeAtStart(theme: string)
   proc setTouchUi(on = true)
+  proc setUnbufferedTouch(on: bool)
   proc setVulkanAllDrivers(on = true)
   proc setVulkanBlocks(mb: int)
   proc setVulkanCompute(on: bool)
@@ -8713,6 +8729,7 @@ module retroui/uirelays/eglload
   proc surfaceHeight(e: Egl): int
   proc swap(e: Egl): bool
   proc swapDamaged(e: Egl; rects: openArray[tuple[x, y, w, h: int]]; height: int): bool
+  proc swapEvery(): int32
   type EGLBoolean
   type EGLConfig
   type EGLContext
@@ -9099,6 +9116,8 @@ module retroui/vision
   type TextLine fields: text corners score
 
 module retroui/vulkan
+  const PresentLatestReady
+  proc pickPresentMode(modes: openArray[int32]; tearing: bool; mailbox: bool; latestReady: bool): int32
   proc vkBlockRangesCheck(): bool
   proc vkGlassMargin(id: int64): int64
   proc vulkanBackend(): GpuBackend

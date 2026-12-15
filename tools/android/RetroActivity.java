@@ -950,6 +950,29 @@ public class RetroActivity extends NativeActivity {
       Method m = c.getMethod("call", android.app.Activity.class, String.class, String[].class);
       return (String) m.invoke(null, this, name.substring(dot + 1), a);
     }
+    if (name.equals("unbufferedTouch")) {
+      // (0.99.28) "1": each touch handed over as it comes, not held to the next refresh and
+      // resampled (Android 11 on); "0": as before. "1" back where it was asked.
+      if (Build.VERSION.SDK_INT < 30) return "0";
+      final int source = a[0].equals("1") ? 2 : 0;             // InputDevice.SOURCE_CLASS_POINTER
+      runOnUiThread(new Runnable() {
+        public void run() {
+          try {
+            View.class.getMethod("requestUnbufferedDispatch", int.class)
+                .invoke(getWindow().getDecorView(), source);
+          } catch (Throwable t) { }
+        }
+      });
+      return "1";
+    }
+    if (name.equals("displayMaxHz")) {
+      // (0.99.28) the screen's highest refresh rate: what a gesture's frames are asked for at
+      float most = 0;
+      android.view.Display d = getWindowManager().getDefaultDisplay();
+      for (android.view.Display.Mode m : d.getSupportedModes()) most = Math.max(most, m.getRefreshRate());
+      if (most <= 0) most = d.getRefreshRate();
+      return String.valueOf(Math.round(most));
+    }
     if (name.equals("sharedIn")) {
       // (what came, taken: entries apart by \u0001)
       synchronized (shared) {

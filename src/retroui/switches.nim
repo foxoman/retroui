@@ -66,6 +66,12 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_GL_TIMING", "setGlTiming", "the GPU starts"),
   ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
   ("RETRO_CPU_FIRST", "setCpuFirst", "the app starts"),
+  ("RETRO_LOW_LATENCY", "setLowLatency", "the app and the GPU start"),
+  ("RETRO_LATE_START", "setLateStart", "the app starts"),
+  ("RETRO_UNBUFFERED_TOUCH", "setUnbufferedTouch", "the app starts"),
+  ("RETRO_PERF_HINTS", "setPerfHints", "the app starts"),
+  ("RETRO_TEARING", "setTearing", "the GPU starts"),
+  ("RETRO_FRONT_BUFFER", "setFrontBufferInk", "the GPU starts"),
   ("RETRO_TOUCH_PREDICT", "setTouchPrediction", "the app starts"),
   ("RETRO_FRAME_PACING", "setFramePacing", "the app starts"),
   ("RETRO_MEMORY_PARTS", "memoryPartsOn", "at once"),
@@ -183,6 +189,28 @@ proc setCpuFirst*(on: bool) = onOff("RETRO_CPU_FIRST", on, "0", "")
   ## (0.99.27, Linux's X11) The app's first frame drawn by the processor and shown at once, the GPU
   ## started for the second (on, the default): on Xvfb 77 -> 49 ms to the first frame with OpenGL,
   ## 97 -> 66 with Vulkan. Off, the GPU started before the first frame is shown, as before.
+proc setLowLatency*(on: bool) = onOff("RETRO_LOW_LATENCY", on, "", "1")
+  ## (0.99.28) The lowest lag the system allows without tearing (off, the default): on Android a
+  ## finger's frames begun just before the refresh (`setLateStart`); one frame queued for the screen
+  ## at most -- Vulkan's FIFO_LATEST_READY where the device has it, Direct3D's waitable swapchain of
+  ## one, two Metal drawables --; X11's compositor asked to step aside. Set before the app starts.
+proc setLateStart*(on: bool) = onOff("RETRO_LATE_START", on, "0", "1")
+  ## (0.99.28, Android) While a finger is on the screen, frames begun just before the next refresh,
+  ## their lead what the app's frames take lately and a margin that grows as they miss: their input
+  ## the newest. On with `setLowLatency` too; off here even then.
+proc setUnbufferedTouch*(on: bool) = onOff("RETRO_UNBUFFERED_TOUCH", on, "0", "")
+  ## (0.99.28, Android 11 on) Each touch handed over as it comes (on, the default), not held to the
+  ## next refresh and resampled.
+proc setPerfHints*(on: bool) = onOff("RETRO_PERF_HINTS", on, "0", "")
+  ## (0.99.28, Android) The app's thread at the display's priority and each frame's time told to the
+  ## system (performance hints, Android 13 on: the clock raised before a frame is late; on, the
+  ## default).
+proc setTearing*(on: bool) = onOff("RETRO_TEARING", on, "", "1")
+  ## (0.99.28) A game's: frames shown at once, tearing where they meet the refresh (off, the
+  ## default) -- Vulkan's IMMEDIATE, OpenGL's swap interval 0, Wayland's tearing control.
+proc setFrontBufferInk*(on: bool) = onOff("RETRO_FRONT_BUFFER", on, "", "1")
+  ## (0.99.28, Android, OpenGL ES) The window's surface made so it may be drawn straight on the
+  ## screen's buffer (`frontBufferInk`, a drawing page's): set before the app starts.
 proc setFramePacing*(on: bool) = onOff("RETRO_FRAME_PACING", on, "0", "")
   ## (0.99.26, Android) While something moves, frames paced to the display's beat: a move between
   ## two beats waits for the next, a finger's moves of the beat a moment waited for (on, the

@@ -438,6 +438,12 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | Vulkan's images and buffers in blocks (a driver that limits its allocations) | `setVulkanBlocks(4)` before Vulkan starts (0.99.26; off by default) |
 | the GPU's device made when the first frame shows, not as the app starts | `setGpuEarly(false)` (0.99.26) |
 | the first frame drawn by the GPU too, not shown by the processor while the GPU starts (X11) | `setCpuFirst(false)` (0.99.27) |
+| the lowest lag without tearing: a finger's frames begun late (Android), one frame queued for the screen | `setLowLatency(true)` (0.99.28) |
+| a finger's frames begun just before the refresh (Android) | `setLateStart(true)` (0.99.28) |
+| touches batched once a refresh, as Android hands them over, not each as it comes | `setUnbufferedTouch(false)` (0.99.28) |
+| no performance hints, the app's thread at Android's priority | `setPerfHints(false)` (0.99.28) |
+| a game's frames shown at once, tearing | `setTearing(true)` (0.99.28) |
+| a pen's frames drawn straight on the screen's buffer (Android, OpenGL ES; then `frontBufferInk`) | `setFrontBufferInk(true)` (0.99.28) |
 | content a finger drags led as before 0.99.26, not by the system's times | `setTouchPrediction(false)`; `fingerAheadPx` says how far ahead (0.99.26) |
 | Android: a frame for each move, not paced to the display's beat | `setFramePacing(false)` before the app starts (0.99.26) |
 | an input's time to the glass, a frame's wait at the screen | `inputToGlassStats()`, `toGlassStats()` -- where the system says when frames were shown (0.99.26) |

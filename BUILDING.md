@@ -1408,7 +1408,9 @@ sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet ab
 ES and by Vulkan: frames paced to the display's beat or not, the scroll's lead from the system's
 times of the finger or 0.97's; each way's input to the screen and to the glass in results.txt
 ("INFO gl: ab paced, ..."). Then six starts, Vulkan's early device off and on in turn, each first
-frame's time ("INFO first frame: ... RETRO_GPU_EARLY=0"). On a Linux PC with a graphics card the live check says the same, and with
+frame's time ("INFO first frame: ... RETRO_GPU_EARLY=0"). (0.99.28) Six ways: as 0.99.27, not
+paced, 0.97's lead, unbuffered touch, the late start, both -- and a line of what the low-latency
+parts did ("INFO low latency: touch unbuffered, the app's thread at priority -8, ..."). On a Linux PC with a graphics card the live check says the same, and with
 `RETRO_DMABUF_VIDEO=1` how many of its video's pictures were read from VA-API's dma-bufs in place
 (`gstreamer1.0-vaapi` or `gstreamer1.0-plugins-bad`'s `va` decoders installed):
 
@@ -1625,6 +1627,12 @@ starts.
 | `RETRO_GL_TIMING=0` | Android: OpenGL's frames not timed on the glass (EGL_ANDROID_get_frame_timestamps; `setGlTiming(false)`, 0.99.26) |
 | `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |
 | `RETRO_CPU_FIRST=0` | the first frame of an app drawn by the GPU drawn by the GPU too, not shown by the processor while the GPU starts (`setCpuFirst(false)`, 0.99.27, Linux's X11) |
+| `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D's latency of one, two Metal drawables --, X11's compositor asked to step aside (`setLowLatency(true)`, 0.99.28) |
+| `RETRO_LATE_START=1` | Android: while a finger is on the screen, frames begun just before the next refresh, the newest input in them (`setLateStart(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.28) |
+| `RETRO_UNBUFFERED_TOUCH=0` | Android: touches handed over once a refresh, batched, as before -- not each as it comes (`setUnbufferedTouch(false)`, 0.99.28) |
+| `RETRO_PERF_HINTS=0` | Android: no performance hints, the app's thread at the priority Android gave it (`setPerfHints(false)`, 0.99.28) |
+| `RETRO_TEARING=1` | a game's: frames shown at once, tearing -- Vulkan's IMMEDIATE, OpenGL's swap interval 0, Wayland's tearing control (`setTearing(true)`, 0.99.28) |
+| `RETRO_FRONT_BUFFER=1` | Android, OpenGL ES: the window's surface made so it may be drawn straight on the screen's buffer -- `frontBufferInk(true)` (`setFrontBufferInk(true)`, 0.99.28) |
 | `RETRO_TOUCH_PREDICT=0` | content a finger drags led by the finger's speed as the frames took it (0.97's), not by its places and the system's times of them (`setTouchPrediction(false)`, 0.99.26) |
 | `RETRO_FRAME_PACING=0` | Android: a frame for each move as it comes, not paced to the display's beat while something moves (`setFramePacing(false)`, 0.99.26) |
 | `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `memoryPartsOn`, 0.99.26) |

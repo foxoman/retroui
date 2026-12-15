@@ -8,9 +8,10 @@
 #
 #   sh tests/android/devicecheck.sh [APK] [DIR]
 #   sh tests/android/devicecheck.sh APK DIR ab     (0.99.27, a device of one's own: the list dragged
-#       with 0.99.26's switches each way -- paced or not, the lead timed or 0.97's --, by OpenGL ES
-#       and by Vulkan; then the app started six times, Vulkan's early device off and on in turn,
-#       each first frame's time. The lines in DIR/results.txt)
+#       with 0.99.26's switches each way -- paced or not, the lead timed or 0.97's -- and 0.99.28's --
+#       unbuffered touch, the late start, both --, by OpenGL ES and by Vulkan; then the app started
+#       six times, Vulkan's early device off and on in turn, each first frame's time. The lines in
+#       DIR/results.txt)
 set -u
 apk=${1:-build/devicecheck.apk}
 dir=${2:-live/device}

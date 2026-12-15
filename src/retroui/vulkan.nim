@@ -79,6 +79,10 @@ type
     enabledExtensionCount: uint32
     ppEnabledExtensionNames: ptr cstring
     pEnabledFeatures: pointer
+  VkLatestReadyFeatures = object       # (0.99.28: VkPhysicalDevicePresentModeFifoLatestReadyFeaturesEXT)
+    sType: int32
+    pNext: pointer
+    presentModeFifoLatestReady: uint32
   VkYcbcrFeatures = object             # (0.99.12: VkPhysicalDeviceSamplerYcbcrConversionFeatures)
     sType: int32
     pNext: pointer
@@ -366,6 +370,7 @@ type
     ahb: bool                          ## (0.99.12, Android: a video decoder's buffers read in place)
     etc2: bool                         ## (0.99.22: the device reads ETC2 pictures -- turned on)
     timing: bool                       ## (0.99.26) VK_GOOGLE_display_timing: when each frame was on the glass
+    latestReady: bool                  ## (0.99.28) FIFO_LATEST_READY asked for (`setLowLatency`)
 
 var
   vk: VkState
@@ -602,6 +607,17 @@ proc open(globs: string): bool =
       if vk.swapchainOk and "VK_GOOGLE_display_timing" in has and getEnv("RETRO_VULKAN_TIMING") != "0":
         devExts.add "VK_GOOGLE_display_timing"
         vk.timing = true
+      # (0.99.28, `setLowLatency`: FIFO_LATEST_READY -- in step with the display, never tearing, but
+      # the newest frame ready shown at each refresh, none queued behind another --, where the
+      # device has it: its extension and its feature)
+      vk.latestReady = false
+      if vk.swapchainOk and getEnv("RETRO_LOW_LATENCY") == "1":
+        if "VK_KHR_present_mode_fifo_latest_ready" in has:
+          devExts.add "VK_KHR_present_mode_fifo_latest_ready"
+          vk.latestReady = true
+        elif "VK_EXT_present_mode_fifo_latest_ready" in has:
+          devExts.add "VK_EXT_present_mode_fifo_latest_ready"
+          vk.latestReady = true
   var prio = 1'f32
   var qinfo = VkDeviceQueueCreateInfo(sType: StDeviceQueueCreateInfo, queueFamilyIndex: vk.family,
                                       queueCount: 1, pQueuePriorities: addr prio)
@@ -633,7 +649,11 @@ proc open(globs: string): bool =
     if feats[20] != 0:                     # (textureCompressionETC2)
       asked[20] = 1
       vk.etc2 = true
-  var dinfo = VkDeviceCreateInfo(sType: StDeviceCreateInfo, pNext: (if vk.ahb: addr ycbcr else: nil),
+  var latest = VkLatestReadyFeatures(sType: 1000361000, presentModeFifoLatestReady: 1,
+                                     pNext: (if vk.ahb: pointer(addr ycbcr) else: nil))
+  var dinfo = VkDeviceCreateInfo(sType: StDeviceCreateInfo,
+                                 pNext: (if vk.latestReady: pointer(addr latest)
+                                         elif vk.ahb: pointer(addr ycbcr) else: nil),
                                  queueCreateInfoCount: 1, pQueueCreateInfos: addr qinfo,
                                  enabledExtensionCount: uint32(devExts.len),
                                  ppEnabledExtensionNames: if devExts.len > 0: addr devExts[0] else: nil,
@@ -649,7 +669,8 @@ proc open(globs: string): bool =
     # (a driver that lists them and refuses them: the device as before, videos through OpenGL)
     vk.ahb = false
     devExts.setLen(devExts.len - 2)
-    dinfo.pNext = nil
+    latest.pNext = nil
+    dinfo.pNext = if vk.latestReady: pointer(addr latest) else: nil
     dinfo.enabledExtensionCount = uint32(devExts.len)
     vk.dev = nil
   if vk.dev == nil and (vk.f.createDevice(vk.phys, addr dinfo, nil, addr vk.dev) != 0 or vk.dev == nil):
@@ -1438,15 +1459,35 @@ proc vulkanFrames*(kind: string; a, b: pointer): bool =
       frError = ""
       result = true
 
+const PresentLatestReady* = 1000361000'i32
+  ## (0.99.28) VK_PRESENT_MODE_FIFO_LATEST_READY: in step with the display, the newest frame ready.
+
+proc pickPresentMode*(modes: openArray[int32]; tearing, mailbox, latestReady: bool): int32 =
+  ## (0.99.28) The present mode a window's frames go with, of those its surface has (`modes`):
+  ## `tearing` (RETRO_TEARING=1, a game's) IMMEDIATE -- at once, tearing where it meets the
+  ## refresh --, else MAILBOX; `mailbox` (RETRO_VULKAN_MAILBOX=1) MAILBOX; `latestReady` (the
+  ## extension on, `setLowLatency`) FIFO_LATEST_READY; FIFO, in step with the display, else.
+  if tearing and 0'i32 in modes: return 0
+  if (tearing or mailbox) and 1'i32 in modes: return 1
+  if latestReady and PresentLatestReady in modes: return PresentLatestReady
+  PresentFifo
+
 proc presentModeFor(s: VkObj): int32 =
   ## (FIFO, in step with the display; with RETRO_VULKAN_MAILBOX=1, MAILBOX where the surface has
-  ## it: the newest frame shown at the next refresh, none waited for)
+  ## it: the newest frame shown at the next refresh, none waited for. 0.99.28: FIFO_LATEST_READY with
+  ## `setLowLatency`, IMMEDIATE with `setTearing` -- `pickPresentMode`)
   result = PresentFifo
   defer:
     # (0.99.15: at the top of the frame report and the speed log)
-    setReportFact("Vulkan's present mode", if result == 1: "MAILBOX (RETRO_VULKAN_MAILBOX=1)"
-                                           else: "FIFO, in step with the display")
-  if getEnv("RETRO_VULKAN_MAILBOX") != "1": return
+    setReportFact("Vulkan's present mode",
+                  case result
+                  of 0: "IMMEDIATE, tearing (RETRO_TEARING=1)"
+                  of 1: "MAILBOX (RETRO_VULKAN_MAILBOX=1" & (if getEnv("RETRO_TEARING") == "1": ", RETRO_TEARING=1)" else: ")")
+                  of PresentLatestReady: "FIFO_LATEST_READY, the newest frame at each refresh (RETRO_LOW_LATENCY=1)"
+                  else: "FIFO, in step with the display")
+  let tearing = getEnv("RETRO_TEARING") == "1"
+  let mailbox = getEnv("RETRO_VULKAN_MAILBOX") == "1"
+  if not (tearing or mailbox or vk.latestReady): return
   let f = cast[proc (pd: VkHandle; s: VkObj; n: ptr uint32; m: ptr int32): VkResult {.vkcall.}](
     vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceSurfacePresentModesKHR"))
   if f == nil: return
@@ -1454,7 +1495,7 @@ proc presentModeFor(s: VkObj): int32 =
   discard f(vk.phys, s, addr n, nil)
   var modes = newSeq[int32](n)
   if n > 0: discard f(vk.phys, s, addr n, addr modes[0])
-  if 1'i32 in modes: result = 1
+  result = pickPresentMode(modes, tearing, mailbox, vk.latestReady)
 
 proc upright(caps: VkSurfaceCaps): uint32 =
   ## (the swapchain's images shown as they are -- the system turns them for a phone held
