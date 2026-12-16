@@ -74,6 +74,8 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_FRONT_BUFFER", "setFrontBufferInk", "the GPU starts"),
   ("RETRO_TOUCH_PREDICT", "setTouchPrediction", "the app starts"),
   ("RETRO_FRAME_PACING", "setFramePacing", "the app starts"),
+  ("RETRO_FRAME_TIMELINES", "setFrameTimelines", "the app starts"),
+  ("RETRO_HANG_WATCH", "setHangWatch", "the app starts"),
   ("RETRO_MEMORY_PARTS", "memoryPartsOn", "at once"),
   ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
@@ -192,8 +194,9 @@ proc setCpuFirst*(on: bool) = onOff("RETRO_CPU_FIRST", on, "0", "")
 proc setLowLatency*(on: bool) = onOff("RETRO_LOW_LATENCY", on, "", "1")
   ## (0.99.28) The lowest lag the system allows without tearing (off, the default): on Android a
   ## finger's frames begun just before the refresh (`setLateStart`); one frame queued for the screen
-  ## at most -- Vulkan's FIFO_LATEST_READY where the device has it, Direct3D's waitable swapchain of
-  ## one, two Metal drawables --; X11's compositor asked to step aside. Set before the app starts.
+  ## at most -- Vulkan's FIFO_LATEST_READY where the device has it, Direct3D 12's and (0.99.29) 11's
+  ## waitable swapchain of one, two Metal drawables --; X11's compositor asked to step aside. Set
+  ## before the app starts.
 proc setLateStart*(on: bool) = onOff("RETRO_LATE_START", on, "0", "1")
   ## (0.99.28, Android) While a finger is on the screen, frames begun just before the next refresh,
   ## their lead what the app's frames take lately and a margin that grows as they miss: their input
@@ -207,14 +210,25 @@ proc setPerfHints*(on: bool) = onOff("RETRO_PERF_HINTS", on, "0", "")
   ## default).
 proc setTearing*(on: bool) = onOff("RETRO_TEARING", on, "", "1")
   ## (0.99.28) A game's: frames shown at once, tearing where they meet the refresh (off, the
-  ## default) -- Vulkan's IMMEDIATE, OpenGL's swap interval 0, Wayland's tearing control.
+  ## default) -- Vulkan's IMMEDIATE, OpenGL's swap interval 0, Wayland's tearing control, 0.99.29
+  ## Direct3D 11's and 12's (DXGI's ALLOW_TEARING, where the system lets a window).
 proc setFrontBufferInk*(on: bool) = onOff("RETRO_FRONT_BUFFER", on, "", "1")
-  ## (0.99.28, Android, OpenGL ES) The window's surface made so it may be drawn straight on the
-  ## screen's buffer (`frontBufferInk`, a drawing page's): set before the app starts.
+  ## (0.99.28, Android) The window's surface made so it may be drawn straight on the screen's buffer
+  ## (`frontBufferInk`, a drawing page's) -- OpenGL ES's mutable surface, 0.99.29 Vulkan's shared
+  ## presentable image: set before the app starts.
 proc setFramePacing*(on: bool) = onOff("RETRO_FRAME_PACING", on, "0", "")
   ## (0.99.26, Android) While something moves, frames paced to the display's beat: a move between
   ## two beats waits for the next, a finger's moves of the beat a moment waited for (on, the
   ## default); off, a frame for each move as it comes, as before.
+proc setFrameTimelines*(on: bool) = onOff("RETRO_FRAME_TIMELINES", on, "0", "")
+  ## (0.99.29, Android 13 on) The system's frame timelines read with each vsync -- each frame's
+  ## deadline and when it will be on the glass --: the late start begins a frame its lead before
+  ## that deadline, a finger's lead reaches to that time (on, the default); off, the next refresh
+  ## and the frames' own times, as 0.99.28.
+proc setHangWatch*(on: bool) = onOff("RETRO_HANG_WATCH", on, "0", "")
+  ## (0.99.29, Android) A frame's work that goes on three seconds without the app's loop taking its
+  ## events -- Android says "not responding" at five --: where the app's thread was, written into the
+  ## fault log the next start shows (on, the default).
 proc setEtc2Textures*(on: bool) = onOff("RETRO_ETC2", on, "0", "")
   ## (0.99.22) ETC2 pictures (`retroui/etc2`) kept on the GPU as their blocks where it reads them
   ## (on: the default); off, sent as their pixels decoded.

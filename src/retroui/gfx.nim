@@ -1340,6 +1340,11 @@ proc plainStyle(bold: bool; mag: int): TextStyle {.inline.} =
   result.bold = result.bold or bold
   result.size = sizeOf(baseStyle) * float32(mag)
 
+proc plainTextStyle*(bold = false): TextStyle =
+  ## (0.99.29) The style plain text is in now -- the UI's, or `withTextStyle`'s --, bold or not:
+  ## what `textWidth(s, bold)` measures in.
+  plainStyle(bold, 1)
+
 proc inkReach*(s: string; bold = false): tuple[above, below: int] =
   ## How far the ink of `s` in the UI's text (`textWidth(s, bold)`'s style) reaches out of its
   ## line (see the other `inkReach`).
@@ -2757,6 +2762,20 @@ proc drawBitmap*(r: Rect; b: Bitmap; radius: float; squircle = false) =
   beginMask(r, radius, squircle)
   drawBitmap(r, b)
   endMask()
+
+proc drawBitmapFaded*(r: Rect; b: Bitmap; alpha: int; radius = 0.0; squircle = false) =
+  ## (0.99.29) `b` stretched into `r`, `alpha` of it showing (0..255) -- a cover fading out as the
+  ## next one comes, a picture laid soft over another --, its corners rounded `radius` (a
+  ## squircle's with `squircle`) where given. The GPU's turned-picture draw, unturned: as cheap
+  ## as `drawBitmap`, no layer faded (`beginFade` fades what several draws make together).
+  if b == nil or alpha <= 0 or r.w <= 0 or r.h <= 0: return
+  if alpha >= 255 and radius <= 0:
+    drawBitmap(r, b)
+    return
+  if radius > 0: beginMask(r, radius, squircle)
+  drawBitmapTurned(b, float(r.x) + float(r.w) / 2, float(r.y) + float(r.h) / 2, float(r.w), float(r.h),
+                   0.0, min(alpha, 255))
+  if radius > 0: endMask()
 
 const MaskFade = 1'u16
   ## (a mask's flag: a fade -- all it holds kept `mag` / 255 of, what was under it the rest)

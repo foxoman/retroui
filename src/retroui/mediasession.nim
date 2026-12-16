@@ -37,7 +37,7 @@ import uirelays/target
 when not (androidApp or defined(windows) or defined(macosx)):
   import std/os
 when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
-  import std/uri       # (an MPRIS player's file:// picture)
+  import std/[uri, hashes]       # (an MPRIS player's file:// picture; its address's stamp)
 when not defined(macosx):
   import std/strutils
 when androidApp or defined(wasm):
@@ -489,6 +489,9 @@ type
     readAt*: float             ## when `positionMs` was true (epochTime): `sessionPositionNow`
     volume*, volumeMax*: int   ## its own volume, of so many steps (Android; 0, 0 not told)
     canSetVolume*: bool        ## ... and it can be set (`setSessionVolume`)
+    artStamp*: int64           ## (0.99.29) moves when its picture does: `sessionArt` asked again
+                               ## then, not polled (Android: its size and some of its pixels;
+                               ## Linux: its address; 0 not told -- Windows: ask when the title moves)
 
 when not defined(macosx):
   proc windowsAppName(id: string): string =
@@ -611,6 +614,7 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
       if not s.playing: s.speed = 0
       elif s.speed <= 0: s.speed = 1
       s.readAt = epochTime()
+      if s.artUrl.len > 0: s.artStamp = int64(hash(s.artUrl)) or 1   # (0.99.29: its address)
       result.add s
 
 proc mediaSessions*(): seq[MediaSession] =
@@ -650,6 +654,7 @@ proc mediaSessions*(): seq[MediaSession] =
           s.volume = (try: parseInt(v[0]) except ValueError: 0)
           s.volumeMax = (try: parseInt(v[1]) except ValueError: 0)
           s.canSetVolume = v[2] == "1"
+      if f.len > 13: s.artStamp = (try: parseBiggestInt(f[13]) except ValueError: 0'i64)
       result.add s
   elif defined(windows): winSessions()
   elif not (defined(macosx) or defined(ios) or defined(js) or defined(wasm)):

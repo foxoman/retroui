@@ -419,6 +419,43 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.29 against 0.99.28
+
+Both built with Nim 2.4.4 and run in turn at one sitting on this machine (`python3 tools/bench.py
+--compare v0.99.28 --runs 3`, and twice each with `RETRO_GPU=1 RETRO_GPU_API=vulkan` and `gl`);
+the first frame and the memory at rest run again in turn, eight to twenty-four times each, half
+with one release first and half with the other, the medians:
+
+- The first frame: Vulkan (lavapipe) 91 ms where 0.99.28's came at 90 with this release first,
+  102.5 against 96 with it second -- whichever runs second is the slower; the feedback each
+  pipeline now gives, off, made no difference (101.5 against 104.5). OpenGL (llvmpipe) 82 to 84
+  against 82.5 to 85.5. The processor lands on one of two ticks 17 ms apart, about 71 or 88 ms,
+  both releases on each: 87 against 81.5 over twenty-four runs.
+- The memory at rest the same: Vulkan 161.6 MB against 161.5, OpenGL 111.1 to 111.5 against
+  111.0 to 111.5, the processor 15.0 against 15.2.
+- Every scene the same time a frame within the noise on the processor, OpenGL and Vulkan, none
+  allocating a frame. What the comparison flagged better -- the gallery's slowest frames on the
+  processor (18.1 ms against 28.5), the shapes' on Vulkan, the document and bunnymark on OpenGL --
+  is the noise: on the desktop nothing in a frame changed unless a switch asks for it. The memo
+  scene was not compared on the processor (the tool's own slip, fixed for the GPU runs: see the
+  changelog); on Vulkan 0.475 ms against 0.493, on OpenGL 0.138 against 0.146.
+
+## 0.99.29: Vulkan's memory in blocks, measured
+
+`RETRO_VULKAN_BLOCK_MB` unset, 16, 32 and 64 (`setVulkanBlocks`, 0.99.26: off by default), the
+bench drawn by Vulkan (lavapipe) on Xvfb, the medians of three runs, MB:
+
+| Blocks | At rest | The gallery, the most | The feed, the most | The turned scene, the most |
+|---|---|---|---|---|
+| none (each an allocation) | 159.9 | 192.5 | 238.2 | 286.6 |
+| 16 MB | 159.7 | 192.7 | 239.0 | 286.1 |
+| 32 MB | 159.6 | 191.9 | 246.0 | 286.6 |
+| 64 MB | 159.7 | 192.1 | 246.8 | 291.3 |
+
+The same within the noise, the bigger blocks a little more at the most: lavapipe's memory is the
+program's own, no driver's room around each allocation. Left off; a phone's driver -- Mali's,
+Adreno's -- is where blocks could tell, not measured there.
+
 ## 0.99.28 against 0.99.27
 
 Both built with Nim 2.4.4 and run in turn at one sitting on this machine (`python3 tools/bench.py

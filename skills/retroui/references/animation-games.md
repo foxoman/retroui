@@ -82,8 +82,9 @@ app "Game", 960, 540:
 
 - Pictures: `drawBitmapTurned(b, cx, cy, w, h, angle, alpha)` (turned and scaled, smooth, the
   GPU's where it draws; `smooth = false` while it moves), `drawBitmapRound(b, cx, cy, r, angle)`
-  (cut into a disc once, turned), `marqueeText(r, text)` / `marquee(text)` (glides when it
-  doesn't fit), `ui.dt` (seconds since the last frame); `let pic = offscreen(r): button("Play")` makes what kit drawing puts
+  (cut into a disc once, turned), `drawBitmapFaded(r, b, alpha, radius)` (laid `alpha` of it
+  over what is there), `marqueeText(r, text, fade = 16)` / `marquee(text)` (glides when it
+  doesn't fit, its ends faded), `ui.dt` (seconds since the last frame); `let pic = offscreen(r): button("Play")` makes what kit drawing puts
   in `r` a picture (clear where nothing is; the controls still take clicks at `r`); a canvas's
   still part: `ctx.layer("face", version, back): back.fillRect(...)` drawn once, put back one to
   one each frame -- what moves is drawn on `ctx` after it. `ctx.drawImage(b, x, y)` one to one

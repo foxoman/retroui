@@ -15,7 +15,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <d3d11sdklayers.h>
-#include <dxgi1_2.h>
+#include <dxgi1_5.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -312,6 +312,24 @@ static int backBuffer(void) {
   return 1;
 }
 
+/* (0.99.29: with RETRO_LOW_LATENCY=1 a waitable swapchain, one frame queued at most -- a frame begins
+   once the screen has taken the one before, as Direct3D 12's; with RETRO_TEARING=1 frames shown at
+   once, tearing where they meet the refresh, where the system lets a window -- flip model only) */
+static UINT swapFlags;
+static HANDLE latencyWait;
+static int tearing;
+
+static int tearingAllowed(IDXGIFactory1 *f1) {
+  IDXGIFactory5 *f5 = NULL;
+  BOOL allow = FALSE;
+  if (SUCCEEDED(IDXGIFactory1_QueryInterface(f1, &IID_IDXGIFactory5, (void **)&f5))) {
+    if (FAILED(IDXGIFactory5_CheckFeatureSupport(f5, DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof allow)))
+      allow = FALSE;
+    IDXGIFactory5_Release(f5);
+  }
+  return allow != FALSE;
+}
+
 static int makeSwapchain(int w, int h) {
   /* (a flip model swapchain -- Windows 10's, then 8's --, else the blt model's: the window's alone) */
   IDXGIDevice *dd = NULL;
@@ -337,9 +355,19 @@ static int makeSwapchain(int w, int h) {
     REL(dd);
     return fail("no DXGI factory", hr);
   }
+  swapFlags = 0;
+  latencyWait = NULL;
+  tearing = 0;
   if (SUCCEEDED(IDXGIFactory1_QueryInterface(f1, &IID_IDXGIFactory2, (void **)&f2))) {
+    const char *ll = getenv("RETRO_LOW_LATENCY"), *te = getenv("RETRO_TEARING");
+    tearing = te && strcmp(te, "1") == 0 && tearingAllowed(f1);
+    UINT asked = (ll && strcmp(ll, "1") == 0 ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0) |
+                 (tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
     DXGI_SWAP_EFFECT effects[2] = {DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL};
-    for (int i = 0; i < 2 && !swap; i++) {
+    /* (each effect with the flags asked, then without: a system that will not, as before) */
+    for (int i = 0; i < 4 && !swap; i++) {
+      UINT flags = i % 2 == 0 ? asked : 0;
+      if (i % 2 == 1 && asked == 0) continue;
       DXGI_SWAP_CHAIN_DESC1 d;
       memset(&d, 0, sizeof d);
       d.Width = (UINT)w;
@@ -349,12 +377,22 @@ static int makeSwapchain(int w, int h) {
       d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
       d.BufferCount = 2;
       d.Scaling = DXGI_SCALING_STRETCH;
-      d.SwapEffect = effects[i];
+      d.SwapEffect = effects[i / 2];
       d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+      d.Flags = flags;
       IDXGISwapChain1 *s1 = NULL;
       if (SUCCEEDED(IDXGIFactory2_CreateSwapChainForHwnd(f2, (IUnknown *)dev, hwnd, &d, NULL, NULL, &s1))) {
         swap = (IDXGISwapChain *)s1;
+        swapFlags = flags;
       }
+    }
+    if (!(swapFlags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)) tearing = 0;
+    IDXGISwapChain2 *s2 = NULL;
+    if (swap && (swapFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) &&
+        SUCCEEDED(IDXGISwapChain_QueryInterface(swap, &IID_IDXGISwapChain2, (void **)&s2))) {
+      if (SUCCEEDED(IDXGISwapChain2_SetMaximumFrameLatency(s2, 1)))
+        latencyWait = IDXGISwapChain2_GetFrameLatencyWaitableObject(s2);
+      IDXGISwapChain2_Release(s2);
     }
   }
   if (!swap) {
@@ -404,6 +442,7 @@ static void dropDevice(void) {
   REL(quadIndex);
   REL(cbuf);
   REL(backRtv);
+  if (latencyWait) { CloseHandle(latencyWait); latencyWait = NULL; }
   REL(swap);
   REL(infoq);
   REL(ctx);
@@ -563,12 +602,13 @@ int retro_d3d11_begin(int w, int h, int clear) {
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
     bound = -1;
     REL(backRtv);
-    HRESULT hr = IDXGISwapChain_ResizeBuffers(swap, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0);
+    HRESULT hr = IDXGISwapChain_ResizeBuffers(swap, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, swapFlags);
     if (FAILED(hr)) return fail("the swapchain not sized", hr);
     swapW = w;
     swapH = h;
     if (!backBuffer()) return 0;
   }
+  if (latencyWait) WaitForSingleObjectEx(latencyWait, 1000, TRUE);
   DTex *o = texOf(own);
   if (!o || o->w != w || o->h != h) {
     if (o) {
@@ -895,7 +935,7 @@ int retro_d3d11_present(void) {
     }
     if (mine) ID3D11Buffer_Release(mine);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 3, none);
-    HRESULT hr = IDXGISwapChain_Present(swap, 1, 0);
+    HRESULT hr = IDXGISwapChain_Present(swap, tearing ? 0 : 1, tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     drainInfo();
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
       lost = 1;           /* (the device gone: made again at the next start -- `retroui/d3d11`) */

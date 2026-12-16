@@ -163,7 +163,7 @@ proc tick*(d: Downloads) =
   ## Each frame (or from a timer): what ended taken from its job, what waits started (as many as
   ## `most`, on the network asked for), the list kept, the notification brought up to date. The
   ## network is asked about at most once a second (0.99.3), so a tick costs nothing that scrolling
-  ## would feel.
+  ## would feel -- 0.99.29: and only while one waits or runs.
   for k in countdown(d.running.high, 0):
     let (id, j) = d.running[k]
     if not j.ended: continue
@@ -179,9 +179,18 @@ proc tick*(d: Downloads) =
       d.items[i].error = j.error
       d.items[i].state = if onlineNow(): dsFailed else: dsWaiting
     d.dirty = true
+  # (0.99.29: nothing waiting and nothing running: the network not asked -- on Android each question a
+  # call into the system's service, 2 to 3 ms in a frame once a second on a Maleoon tablet)
+  var waiting = d.running.len > 0
+  if not waiting:
+    for it in d.items:
+      if it.state == dsWaiting:
+        waiting = true
+        break
   # (a metered network: the running ones paused for it, waiting again)
-  let canRun = onlineNow() and not (d.unmeteredOnly and metered())
-  if not canRun:
+  let canRun = waiting and onlineNow() and not (d.unmeteredOnly and metered())
+  if not waiting: discard
+  elif not canRun:
     for it in d.items.mitems:
       if it.state == dsRunning:
         d.stopJob(it.id)

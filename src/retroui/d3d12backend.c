@@ -18,7 +18,7 @@
 #include <windows.h>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
-#include <dxgi1_4.h>
+#include <dxgi1_5.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -649,10 +649,25 @@ static int getBacks(void) {
    the screen has taken the one before, not three behind it) */
 static HANDLE latencyWait;
 static UINT swapFlags;
+/* (0.99.29, RETRO_TEARING=1: frames shown at once, tearing where they meet the refresh, where the
+   system lets a window) */
+static int tearing;
 
 static int makeSwapchain(int w, int h) {
-  const char *ll = getenv("RETRO_LOW_LATENCY");
+  const char *ll = getenv("RETRO_LOW_LATENCY"), *te = getenv("RETRO_TEARING");
   swapFlags = ll && strcmp(ll, "1") == 0 ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0;
+  tearing = 0;
+  if (te && strcmp(te, "1") == 0) {
+    IDXGIFactory5 *f5 = NULL;
+    BOOL allow = FALSE;
+    if (SUCCEEDED(IDXGIFactory4_QueryInterface(factory, &IID_IDXGIFactory5, (void **)&f5))) {
+      if (FAILED(IDXGIFactory5_CheckFeatureSupport(f5, DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof allow)))
+        allow = FALSE;
+      IDXGIFactory5_Release(f5);
+    }
+    tearing = allow != FALSE;
+    if (tearing) swapFlags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+  }
   DXGI_SWAP_CHAIN_DESC1 d;
   memset(&d, 0, sizeof d);
   d.Width = (UINT)w;
@@ -669,6 +684,7 @@ static int makeSwapchain(int w, int h) {
   HRESULT hr = IDXGIFactory4_CreateSwapChainForHwnd(factory, (IUnknown *)queue, hwnd, &d, NULL, NULL, &s1);
   if (FAILED(hr) && swapFlags) {
     swapFlags = 0;                                  /* (a system that will not: as before) */
+    tearing = 0;
     d.Flags = 0;
     hr = IDXGIFactory4_CreateSwapChainForHwnd(factory, (IUnknown *)queue, hwnd, &d, NULL, NULL, &s1);
   }
@@ -677,7 +693,8 @@ static int makeSwapchain(int w, int h) {
   IDXGISwapChain1_Release(s1);
   if (FAILED(hr)) return fail("no DXGI 1.4 swapchain", hr);
   latencyWait = NULL;
-  if (swapFlags && SUCCEEDED(IDXGISwapChain3_SetMaximumFrameLatency(swap, 1)))
+  if ((swapFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) &&
+      SUCCEEDED(IDXGISwapChain3_SetMaximumFrameLatency(swap, 1)))
     latencyWait = IDXGISwapChain3_GetFrameLatencyWaitableObject(swap);
   IDXGIFactory4_MakeWindowAssociation(factory, hwnd, DXGI_MWA_NO_ALT_ENTER);
   swapW = w;
@@ -1284,7 +1301,7 @@ int retro_d3d12_present(void) {
     moveTo(backs[bi], &backState[bi], D3D12_RESOURCE_STATE_PRESENT);
     bound = -1;
     if (!submit(false)) return 0;
-    HRESULT hr = IDXGISwapChain3_Present(swap, 1, 0);
+    HRESULT hr = IDXGISwapChain3_Present(swap, tearing ? 0 : 1, tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     drainInfo();
     if (FAILED(hr)) {
       checkLost(hr);

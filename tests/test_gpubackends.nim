@@ -107,7 +107,8 @@ if real.len > 0:
   if real[0] == gaVulkan:
     var kept = false
     for kind, f in walkDir(cache):
-      if extractFilename(f).startsWith("vulkan-") and f.endsWith("-test.pipelines") and getFileSize(f) > 0:
+      # (0.99.25 on: named by the device and its driver, not the kit's version)
+      if extractFilename(f).startsWith("vulkan-") and f.endsWith(".pipelines") and getFileSize(f) > 0:
         kept = true
     check kept, "its pipelines kept in the cache folder for the next start"
     # (0.99.17: the report says where they are kept and that they were written -- Ramsa TV's

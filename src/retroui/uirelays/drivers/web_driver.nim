@@ -77,11 +77,20 @@ var
   fonts: seq[tuple[h: cint; m: FontMetrics]]
   clipboardText: string
 
+type
+  WebTimespec {.importc: "struct timespec", header: "<time.h>".} = object
+    ## (0.99.29, pull request 14: the web libc's own `struct timespec` -- `time_t tv_sec` (a long
+    ## long there), `long tv_nsec` --, as x11_driver's `Timespec`: clang 22 takes another type's
+    ## pointer where `clock_gettime` wants this one for an error)
+    tv_sec: int64
+    tv_nsec: clong
+
+proc clock_gettime(c: cint; ts: ptr WebTimespec): cint {.importc, header: "<time.h>".}
+
 proc ticks(): int =
-  proc clock_gettime(c: cint; ts: ptr array[2, int64]): cint {.importc, header: "<time.h>".}
-  var ts: array[2, int64]
+  var ts: WebTimespec
   discard clock_gettime(1, addr ts)
-  int(ts[0] * 1000 + ts[1] div 1_000_000)
+  int(ts.tv_sec * 1000 + int64(ts.tv_nsec) div 1_000_000)
 
 proc readSize() =
   var s: array[4, int32]

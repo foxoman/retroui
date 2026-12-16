@@ -10,7 +10,7 @@
 ##   for e in zipEntries("notes.zip"): echo e.name, " ", e.size
 ##   extractZip("notes.zip", "out")
 
-import std/[os, times, strutils]
+import std/[os, times, strutils, locks]
 import codec
 
 export codec.Bytes, codec.toBytes
@@ -50,8 +50,14 @@ proc rd32(s: string; i: int): int =
 proc rd64(s: string; i: int): int64 =
   for k in countdown(7, 0): result = (result shl 8) or int64(ord(s[i + k]))
 
+# (0.99.29: std/times's local time is C's localtime, one buffer for every thread: two archives read
+# at once on the work's threads raced on it -- ThreadSanitizer, docs/nim-bugs.md 10)
+var localLock: Lock
+initLock(localLock)
+
 proc dosTime(t: Time): tuple[time, date: int] =
-  let d = t.local
+  var d: DateTime
+  withLock localLock: d = t.local
   let y = max(1980, d.year)
   ((d.hour shl 11) or (d.minute shl 5) or (d.second div 2),
    ((y - 1980) shl 9) or (ord(d.month) shl 5) or d.monthday)
@@ -67,11 +73,12 @@ proc fromDos(time, date: int): Time =
   if month notin 1 .. 12 or day notin 1 .. getDaysInMonth(Month(month), year) or
      hour > 23 or minute > 59 or second > 59:
     return fromUnix(315532800)
-  try:
-    dateTime(year, Month(month), MonthdayRange(day), HourRange(hour),
-             MinuteRange(minute), SecondRange(second), 0, local()).toTime
-  except ValueError:
-    fromUnix(315532800)
+  withLock localLock:
+    try:
+      result = dateTime(year, Month(month), MonthdayRange(day), HourRange(hour),
+                        MinuteRange(minute), SecondRange(second), 0, local()).toTime
+    except ValueError:
+      result = fromUnix(315532800)
 
 # ---- reading ------------------------------------------------------------------
 

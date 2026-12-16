@@ -151,9 +151,34 @@ public class RetroSystem {
   }
 
   // ---- the network, the language ----
+
+  /* (0.99.29) The network as the system's own callback last told it (Android 7 on): each question
+     was a call into the system's service -- 2 to 3 ms in a frame, once a second while a download
+     list ticked, on a Maleoon tablet. Asked of the service only until the callback has said. */
+  private static volatile String netOnline, netMetered;
+  private static boolean netWatched;
+
+  private static void watchNetwork(ConnectivityManager cm) {
+    if (netWatched || android.os.Build.VERSION.SDK_INT < 24) return;
+    netWatched = true;
+    try {
+      cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+        @Override public void onAvailable(android.net.Network n) { netOnline = "1"; }
+        @Override public void onLost(android.net.Network n) { netOnline = "0"; netMetered = null; }
+        @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+          netOnline = "1";
+          netMetered = c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ? "0" : "1";
+        }
+      });
+    } catch (Throwable t) { }   // (no ACCESS_NETWORK_STATE: asked each time, as before)
+  }
+
   public static String online(Activity a) {
+    String known = netOnline;
+    if (known != null) return known;
     ConnectivityManager cm = (ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
     if (cm == null) return "1";
+    watchNetwork(cm);
     try {
       NetworkInfo n = cm.getActiveNetworkInfo();
       return n != null && n.isConnected() ? "1" : "0";
@@ -164,8 +189,11 @@ public class RetroSystem {
 
   /** The network costs by what is used (mobile data, a hotspot): "1". */
   public static String metered(Activity a) {
+    String known = netMetered;
+    if (known != null) return known;
     ConnectivityManager cm = (ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
     if (cm == null) return "0";
+    watchNetwork(cm);
     try { return cm.isActiveNetworkMetered() ? "1" : "0"; }
     catch (SecurityException e) { return "0"; }
   }

@@ -296,13 +296,13 @@ __attribute__((target("avx2,f16c,fma"))) static float ruk_f16_dot3(const uint16_
   for (; i < n; i++) r += ruk_llm_h2f(w[i]) * x[i];
   return r;
 }
-static volatile int ruk_f16c_state = -1;
+static int ruk_f16c_state = -1;   /* (0.99.29: read and set atomically -- the work's threads ask at once) */
 static inline int ruk_has_f16c(void) {
-  int s = ruk_f16c_state;
+  int s = RUK_GET(ruk_f16c_state);
   if (s >= 0) return s;
   unsigned a, b, c, d;
   s = ruk_has_avx2() && __get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 29)) && (c & (1u << 12)) ? 1 : 0;
-  ruk_f16c_state = s;
+  RUK_SET(ruk_f16c_state, s);
   return s;
 }
 #endif

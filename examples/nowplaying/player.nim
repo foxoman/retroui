@@ -21,6 +21,11 @@ type
     fade*: float             ## 0: the old picture .. 1: the new one
     artPhase*: float         ## where the artwork's own movement is (moves on while it plays)
     appIcon*: Bitmap         ## the icon of the app that plays, cut round (nil: none)
+    square*: Bitmap          ## the artwork's middle square (the card's cover)
+    blur*: Bitmap            ## the artwork, blurred (the card's body)
+    poster*: Bitmap          ## the artwork going over into its blur below (the tall card's body)
+    cover*: Bitmap           ## the artwork's middle square, its corners rounded (the card's cover)
+    prevCover*, prevBlur*, prevPoster*: Bitmap    ## the ones before, while the new come in
     accent*: Color           ## the artwork's colour: the glow, the slider, the play button
     lastTick: float
 
@@ -93,6 +98,77 @@ proc cutRound*(b: Bitmap; size: int): Bitmap =
   result.opaque = false
   result.changed()
 
+proc squareOf*(b: Bitmap; size: int): Bitmap =
+  ## A picture's middle square, `size` pixels a side.
+  if b == nil or b.w <= 0 or b.h <= 0 or size <= 0: return nil
+  result = newBitmap(size, size)
+  let side = min(b.w, b.h)
+  let ox = (b.w - side) div 2
+  let oy = (b.h - side) div 2
+  for y in 0 ..< size:
+    let sy = oy + min(side - 1, y * side div size)
+    for x in 0 ..< size:
+      result.px[y * size + x] = b.px[sy * b.w + ox + min(side - 1, x * side div size)] or 0xff000000'u32
+  result.opaque = true
+  result.changed()
+
+proc roundedOf*(square: Bitmap; corner = 0.23): Bitmap =
+  ## A square picture with its corners rounded (`corner` of its side their radius), the edge
+  ## smooth: a cover that the GPU then scales, turns and fades (`drawBitmapTurned`).
+  if square == nil or square.w <= 0 or square.w != square.h: return nil
+  let n = square.w
+  result = newBitmap(n, n)
+  let rad = float(n) * corner
+  for y in 0 ..< n:
+    let dy = max(0.0, max(rad - (float(y) + 0.5), (float(y) + 0.5) - (float(n) - rad)))
+    for x in 0 ..< n:
+      let dx = max(0.0, max(rad - (float(x) + 0.5), (float(x) + 0.5) - (float(n) - rad)))
+      let cover = if dx > 0 and dy > 0: clamp(rad - hypot(dx, dy) + 0.5, 0.0, 1.0) else: 1.0
+      result.px[y * n + x] = (square.px[y * n + x] and 0x00ffffff'u32) or
+                             (uint32(cover * 255 + 0.5) shl 24)
+  result.opaque = false
+  result.changed()
+
+proc sampled(b: Bitmap; u, v: float): tuple[r, g, b: float] =
+  ## The picture at (u, v), each 0 .. 1 across it, between its pixels.
+  let fx = clamp(u * float(b.w) - 0.5, 0.0, float(b.w - 1))
+  let fy = clamp(v * float(b.h) - 0.5, 0.0, float(b.h - 1))
+  let x0 = int(fx)
+  let y0 = int(fy)
+  let x1 = min(b.w - 1, x0 + 1)
+  let y1 = min(b.h - 1, y0 + 1)
+  let ax = fx - float(x0)
+  let ay = fy - float(y0)
+  template at(x, y, sh: int): float = float((b.px[y * b.w + x] shr sh) and 255)
+  template ch(sh: int): float =
+    (at(x0, y0, sh) * (1 - ax) + at(x1, y0, sh) * ax) * (1 - ay) +
+    (at(x0, y1, sh) * (1 - ax) + at(x1, y1, sh) * ax) * ay
+  (ch(16), ch(8), ch(0))
+
+proc posterOf*(square, blur: Bitmap; w, h: int): Bitmap =
+  ## The tall card's body, `w` x `h` (taller than wide): the artwork across its top, going
+  ## over into its own blur -- which fills the rest -- from the middle of the artwork down.
+  if square == nil or blur == nil or w <= 0 or h <= w: return nil
+  result = newBitmap(w, h)
+  for y in 0 ..< h:
+    # how much of the sharp picture is left on this row: all of it down to 0.5 of the
+    # artwork's height, none from 0.97
+    let k = clamp((float(y) / float(w) - 0.5) / 0.47, 0.0, 1.0)
+    let sharp = 1 - k * k * (3 - 2 * k)
+    for x in 0 ..< w:
+      let u = (float(x) + 0.5) / float(w)
+      let soft = sampled(blur, u, (float(y) + 0.5) / float(h))
+      var c = soft
+      if sharp > 0:
+        let s = sampled(square, u, (float(y) + 0.5) / float(w))
+        c = (s.r * sharp + soft.r * (1 - sharp), s.g * sharp + soft.g * (1 - sharp),
+             s.b * sharp + soft.b * (1 - sharp))
+      result.px[y * w + x] = 0xff000000'u32 or (uint32(clamp(int(c.r + 0.5), 0, 255)) shl 16) or
+                             (uint32(clamp(int(c.g + 0.5), 0, 255)) shl 8) or
+                             uint32(clamp(int(c.b + 0.5), 0, 255))
+  result.opaque = true
+  result.changed()
+
 proc tick*(p: var Player; playing: bool; now: float): bool =
   ## Moves the record, the arm and the artwork on to `now`. True while
   ## something still moves (a frame is wanted).
@@ -108,7 +184,11 @@ proc tick*(p: var Player; playing: bool; now: float): bool =
   let fading = p.fade < 1
   if fading:
     p.fade = min(1.0, p.fade + dt * 2.2)
-    if p.fade >= 1: p.prevArt = nil
+    if p.fade >= 1:
+      p.prevArt = nil
+      p.prevCover = nil
+      p.prevBlur = nil
+      p.prevPoster = nil
   playing or fading or p.speed > 0.001 or (p.speed, p.arm) != before
 
 proc white(a: int): Color = Color(r: 255, g: 255, b: 255, a: uint8(clamp(a, 0, 255)))
@@ -194,3 +274,49 @@ proc drawArtwork*(p: Player; cx, cy, r: float; dark: bool) =
     disc(bx, by + 1.5, br + 1, black(60))
     disc(bx, by, br, if dark: color(58, 59, 65) else: color(255, 255, 255))
     drawBitmapTurned(p.appIcon, bx, by, 2 * br * 0.86, 2 * br * 0.86)
+
+proc eased*(p: Player): float =
+  ## How far the new pictures have come in, 0 .. 1: quick, then settling.
+  1 - pow(1 - clamp(p.fade, 0.0, 1.0), 3)
+
+proc drawCover*(p: Player; cx, cy, side: float; dark: bool; badge = true) =
+  ## The card's cover at (cx, cy), `side` across, alive while it plays as the record's
+  ## artwork is: it swells and sways a little, its colour breathes round it; a new track's
+  ## cover grows in as the last one fades. The playing app's icon is a badge at its corner.
+  let e = p.eased
+  let swell = 1 + 0.018 * sin(p.artPhase * 1.3) * p.speed
+  let sway = 0.03 * sin(p.artPhase * 0.6) * p.speed
+  if p.speed > 0.01 and (p.cover != nil or p.prevCover != nil):
+    let g = side * (1.0 + 0.10 + 0.03 * sin(p.artPhase * 2.2))
+    roundRect(rect(int(cx - g / 2), int(cy - g / 2), int(g), int(g)), g * 0.25,
+              faded(p.accent, p.speed * (0.20 + 0.14 * sin(p.artPhase * 2.2))), true)
+  if e < 1 and p.prevCover != nil:
+    let k = swell * (1 + 0.10 * e)
+    drawBitmapTurned(p.prevCover, cx, cy, side * k, side * k, sway, int((1 - e) * 255))
+  if p.cover != nil:
+    let k = swell * (0.82 + 0.18 * e)
+    drawBitmapTurned(p.cover, cx, cy, side * k, side * k, sway, int(e * 255))
+  elif e >= 1 or p.prevCover == nil:
+    roundRect(rect(int(cx - side / 2), int(cy - side / 2), int(side), int(side)), side * 0.23,
+              p.accent, true)
+    let st = style(size = side / 26)
+    let w = textWidth(nfMusic, st)
+    text(int(cx) - w div 2, int(cy) - lineHeight(st) div 2 + int(2.5 * sin(p.artPhase * 1.6)),
+         nfMusic, white(225), st)
+  if badge and p.appIcon != nil:
+    let br = max(9.0, side * 0.2)
+    let bx = cx + side / 2 - br * 0.55
+    let by = cy + side / 2 - br * 0.55
+    disc(bx, by + 1.5, br + 1, black(60))
+    disc(bx, by, br, if dark: color(58, 59, 65) else: color(255, 255, 255))
+    drawBitmapTurned(p.appIcon, bx, by, 2 * br * 0.86, 2 * br * 0.86)
+
+proc drawBody*(p: Player; now, before: Bitmap; cx, cy, w, h: float; alive = false) =
+  ## A card's body in the rectangle about (cx, cy) -- to be drawn in a mask of its shape: the
+  ## picture before under the new one coming in; `alive`: a little larger and swaying slowly
+  ## while it plays (larger always: its edges never show).
+  let e = p.eased
+  let k = if alive: 1.035 + 0.012 * sin(p.artPhase * 0.5) * p.speed else: 1.0
+  let turn = if alive: 0.006 * sin(p.artPhase * 0.35) * p.speed else: 0.0
+  if e < 1 and before != nil: drawBitmapTurned(before, cx, cy, w * k, h * k, turn)
+  if now != nil: drawBitmapTurned(now, cx, cy, w * k, h * k, turn, (if before != nil: int(e * 255) else: 255))

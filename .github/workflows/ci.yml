@@ -92,7 +92,9 @@ jobs:
       - name: Drawn by the Vulkan backend under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice, a window read back (0.99.5; on OpenGL and the CPU among the tests)
         run: |
           # (a Vulkan call the spec does not allow fails the step, as any test that fails: Mali and
-          # Adreno are less forgiving than lavapipe)
+          # Adreno are less forgiving than lavapipe. 0.99.29: GitHub's bash runs a step without
+          # pipefail -- a test that failed into `tee` passed here since 0.99.24, two of them)
+          set -o pipefail
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends; do
             RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
@@ -119,6 +121,10 @@ jobs:
             grep -q "test_vkwindow: ok" vk-window.log || { echo "test_vkwindow: the window was not drawn by Vulkan"; exit 1; }
             if grep -q "Validation Error" vk-window.log; then echo "test_vkwindow: Vulkan's validation layer said no"; exit 1; fi
           done
+          # (0.99.29: the device lost -- a GPU reset -- and made again, the processor drawing meanwhile)
+          xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_vklost.nim 2>&1 | tee vk-lost.log
+          grep -q "test_vklost: ok" vk-lost.log || { echo "test_vklost: the device was not made again"; exit 1; }
+          if grep -q "Validation Error" vk-lost.log; then echo "test_vklost: Vulkan's validation layer said no"; exit 1; fi
       - name: Vulkan on the Wayland driver (weston, headless) and on the screen driver, its frames read into their buffers (0.99.7)
         run: |
           sh tools/apt.sh weston

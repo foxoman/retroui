@@ -208,7 +208,8 @@ public final class RetroSessions {
          .append(ps == null ? 0 : ps.getActions()).append(SEP)
          .append(own.toString().replace(SEP, ' ').replace(REC, ' ')).append(SEP)
          .append(ps == null ? 0 : ps.getLastPositionUpdateTime()).append(SEP)
-         .append(volumeOf(mc));
+         .append(volumeOf(mc)).append(SEP)
+         .append(artStamp(md, pkg));
       }
     } catch (Throwable t) {
       return "";
@@ -231,6 +232,43 @@ public final class RetroSessions {
       }
       return any;
     } catch (Throwable t) { return null; }
+  }
+
+  /** (0.99.29) A number that moves when the session's picture does -- its size and sixteen of its
+   *  pixels; else its address; else when its notification was posted --, 0 none: an app asks for
+   *  the picture (`art`) once each time it moves, not over and over. */
+  static long artStamp(MediaMetadata md, String pkg) {
+    try {
+      Bitmap bm = null;
+      if (md != null) {
+        bm = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (bm == null) bm = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (bm == null) bm = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+      }
+      if (bm != null) {
+        long h = bm.getWidth() * 65537L + bm.getHeight();
+        try {
+          int w = bm.getWidth(), ht = bm.getHeight();
+          for (int i = 0; i < 16; i++)
+            h = h * 1000003L + bm.getPixel((w - 1) * ((i % 4) * 2 + 1) / 8, (ht - 1) * ((i / 4) * 2 + 1) / 8);
+        } catch (Throwable t) { h = h * 31 + bm.getGenerationId(); }   // (a picture not to be read)
+        return h == 0 ? 1 : h;
+      }
+      if (md != null) {
+        for (String k : new String[] { MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI,
+                                       MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI }) {
+          String u = md.getString(k);
+          if (u != null && u.length() > 0) return u.hashCode() * 2L + 1;
+        }
+      }
+      if (Watch.live != null) {
+        for (android.service.notification.StatusBarNotification n : Watch.live.getActiveNotifications())
+          if (n.getPackageName().equals(pkg) &&
+              n.getNotification().extras.get(android.app.Notification.EXTRA_LARGE_ICON) != null)
+            return n.getPostTime() * 2 + 1;
+      }
+    } catch (Throwable t) { }
+    return 0;
   }
 
   /** The session's volume: "now max settable" ("" none). */

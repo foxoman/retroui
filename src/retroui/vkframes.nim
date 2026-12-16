@@ -245,6 +245,29 @@ type
     present: proc (q: VkHandle; info: ptr VkPresentInfo): VkResult {.vkcall.}
     pastTiming: proc (dev: VkHandle; s: VkObj; n: ptr uint32; t: ptr VkPastTiming): VkResult {.vkcall.}
     refreshCycle: proc (dev: VkHandle; s: VkObj; d: ptr uint64): VkResult {.vkcall.}
+    surfaceCaps2: proc (pd: VkHandle; info: ptr VkSurfaceInfo2; c: ptr VkSurfaceCaps2): VkResult {.vkcall.}
+
+  VkCreationFeedback = object            ## (0.99.29: VkPipelineCreationFeedback)
+    flags: uint32
+    duration: uint64
+  VkCreationFeedbackInfo = object        ## (VkPipelineCreationFeedbackCreateInfo)
+    sType: int32
+    pNext: pointer
+    pPipelineCreationFeedback: ptr VkCreationFeedback
+    pipelineStageCreationFeedbackCount: uint32
+    pPipelineStageCreationFeedbacks: ptr VkCreationFeedback
+  VkSurfaceInfo2 = object                ## (0.99.29: VkPhysicalDeviceSurfaceInfo2KHR)
+    sType: int32
+    pNext: pointer
+    surface: VkObj
+  VkSharedCaps = object                  ## (VkSharedPresentSurfaceCapabilitiesKHR)
+    sType: int32
+    pNext: pointer
+    usage: uint32
+  VkSurfaceCaps2 = object                ## (VkSurfaceCapabilities2KHR)
+    sType: int32
+    pNext: pointer
+    caps: VkSurfaceCaps
 
   VkPresentTime = object                 ## (0.99.26: VK_GOOGLE_display_timing's)
     presentID: uint32
@@ -297,6 +320,8 @@ const
   LayoutSrc = 6'i32
   LayoutDst = 7'i32
   LayoutPresent = 1000001002'i32
+  LayoutShared = 1000111000'i32          # (0.99.29: VK_IMAGE_LAYOUT_SHARED_PRESENT_KHR)
+  PresentSharedDemand = 1000111000'i32   # (VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR)
   UsageTSrc = 1'u32
   UsageTDst = 2'u32
   UsageSampled = 4'u32
@@ -418,6 +443,7 @@ proc layoutStage(layout: int32; src: bool): tuple[access, stage: uint32] =
   of LayoutColor: (0x100'u32 or 0x80'u32, 0x400'u32)
   of LayoutRead: ((if src: 0'u32 else: 0x20'u32), 0x80'u32)
   of LayoutPresent: (0'u32, (if src: 0x2000'u32 else: 1'u32))
+  of LayoutShared: (0x1000'u32, 0x1000'u32)      # (0.99.29: only ever copied into)
   else: (0'u32, 0x10000'u32)
 
 proc barrier(img: VkObj; old, new: int32) =
@@ -724,6 +750,11 @@ proc loadGlFns(): bool =
     dev(swapchainImages, "vkGetSwapchainImagesKHR")
     dev(acquire, "vkAcquireNextImageKHR")
     dev(present, "vkQueuePresentKHR")
+    if vk.shared:
+      # (0.99.29: front-buffer ink's -- what the surface lets a shared image be used for)
+      gf.surfaceCaps2 = cast[typeof(gf.surfaceCaps2)](vk.f.getInstanceProc(vk.inst,
+                          "vkGetPhysicalDeviceSurfaceCapabilities2KHR"))
+      if gf.surfaceCaps2 == nil: vk.shared = false
     if vk.timing:
       # (0.99.26: asked for where the device has them; none: not timed)
       gf.pastTiming = cast[typeof(gf.pastTiming)](vk.f.getDeviceProc(vk.dev, "vkGetPastPresentationTimingGOOGLE"))
@@ -786,6 +817,30 @@ proc settleAcquire() =
   ## swapchain goes, or the device stops)
   if gAcqWait != 0 and ensureCmd(): discard flushWait()
 
+var
+  gInk = false          ## (0.99.29: front-buffer ink asked for -- `vulkanFrontBuffer`)
+  gShared = false       ## (... the window's swapchain is one image the screen shows as it is drawn)
+  gSharedHeld = false   ## (... and that image acquired: once, it stays the app's)
+
+proc surfaceModes(s: VkObj): seq[int32] =
+  let f = cast[proc (pd: VkHandle; s: VkObj; n: ptr uint32; m: ptr int32): VkResult {.vkcall.}](
+    vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceSurfacePresentModesKHR"))
+  if f == nil: return
+  var n = 0'u32
+  discard f(vk.phys, s, addr n, nil)
+  result = newSeq[int32](n)
+  if n > 0: discard f(vk.phys, s, addr n, addr result[0])
+
+proc sharedInkOk(): bool =
+  ## (0.99.29: the window's surface can be one image shown as it is drawn -- a shared presentable
+  ## image refreshed when asked -- copied into)
+  if not vk.shared or gf.surfaceCaps2 == nil or gSurface == 0: return false
+  var sc = VkSharedCaps(sType: 1000111000)
+  var c2 = VkSurfaceCaps2(sType: 1000119001, pNext: addr sc)
+  var si = VkSurfaceInfo2(sType: 1000119000, surface: gSurface)
+  if gf.surfaceCaps2(vk.phys, addr si, addr c2) != 0: return false
+  (sc.usage and UsageTDst) != 0 and PresentSharedDemand in surfaceModes(gSurface)
+
 proc makeGlSwapchainImpl(): bool =
   var caps: VkSurfaceCaps
   if gf.surfaceCaps(vk.phys, gSurface, addr caps) != 0: return glFail("the surface's sizes not read")
@@ -824,7 +879,14 @@ proc makeGlSwapchainImpl(): bool =
       pick = best
       usage = UsageTDst or UsageTSrc or UsageColor
       gDirect = true
-  let mode = presentModeFor(gSurface)
+  # (0.99.29: front-buffer ink -- `vulkanFrontBuffer` --: one image the screen shows as it is drawn,
+  # the frame drawn in its own image and copied into it, a refresh asked for with each)
+  let ink = gInk and sharedInkOk()
+  if ink:
+    gDirect = false
+    usage = UsageTDst
+  let mode = if ink: PresentSharedDemand else: presentModeFor(gSurface)
+  if ink: setReportFact("Vulkan's present mode", "SHARED_DEMAND_REFRESH, one image shown as it is drawn (front-buffer ink)")
   let w = if caps.currentW == 0xFFFFFFFF'u32: uint32(max(1, gW)) else: caps.currentW
   let h = if caps.currentH == 0xFFFFFFFF'u32: uint32(max(1, gH)) else: caps.currentH
   # (0.99.25: the window turned from the screen's own way -- a phone on its side --: its images made
@@ -846,6 +908,7 @@ proc makeGlSwapchainImpl(): bool =
   let (iw, ih) = if turn == 1 or turn == 3: (h, w) else: (w, h)
   var count = max(2'u32, caps.minImageCount)
   if caps.maxImageCount > 0: count = min(count, caps.maxImageCount)
+  if ink: count = 1
   let clear = gSeeThrough
   let alpha = compositeFor(caps.supportedCompositeAlpha, clear)
   settleAcquire()
@@ -864,6 +927,8 @@ proc makeGlSwapchainImpl(): bool =
     gSwap = old
     return glFail("vkCreateSwapchainKHR failed")
   if old != 0: gf.destroySwapchain(vk.dev, old, nil)
+  gShared = ink
+  gSharedHeld = false
   var k = 0'u32
   discard gf.swapchainImages(vk.dev, gSwap, addr k, nil)
   gSwapImgs.setLen(k)
@@ -978,6 +1043,12 @@ proc vgAcquire(): bool =
   ## own image put on it --: its semaphore waited for by the next commands sent.
   if gHeld >= 0: return true
   if gSwap == 0 or not ensureCmd(): return false
+  if gShared and gSharedHeld:
+    # (0.99.29: front-buffer ink's one image, acquired once: the app's from then on)
+    gHeld = 0
+    gHeldStale = false
+    gAcqWait = 0
+    return true
   var index = 0'u32
   let t0 = profBegin("screen: the window's image")
   let w0 = getMonoTime()
@@ -990,6 +1061,7 @@ proc vgAcquire(): bool =
   gHeld = int(index)
   gHeldStale = r == Suboptimal
   gAcqWait = gSlots[gSlot].acquired
+  if gShared: gSharedHeld = true
   true
 
 proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
@@ -1056,10 +1128,23 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   inc gGen
   true
 
+var
+  gLoseAt = 0                            ## (0.99.29, for tests: `vulkanLoseDeviceAt`)
+  gLosses = 0                            ## (0.99.29: the devices lost, made again)
+
+proc vulkanLoseDeviceAt*(shown: int) =
+  ## (0.99.29, for tests) Vulkan's device taken as lost -- as VK_ERROR_DEVICE_LOST, a GPU reset --
+  ## as the frame numbered `shown` (frames shown since the start) is shown; once. 0: never.
+  gLoseAt = shown
+
 proc vgSwap(damage: openArray[Rect] = []): bool =
   ## (the frame drawn: turned the right way up into the swapchain's next image and shown -- 0.99.24:
   ## `damage`, what changed since the frame before, told with it where the device can)
   if gLost or not gStarted: return false
+  if gLoseAt > 0 and gShown + 1 >= gLoseAt:
+    gLoseAt = 0
+    gLost = true
+    return false
   if not ensureCmd(): return false
   endPass()
   if not gWindowed or gSwap == 0:
@@ -1084,8 +1169,14 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
     # one drawn upright, for tests, as it lies)
     toLayout(gOwn, LayoutSrc)
     barsAsk(gSlots[gSlot])
-    gTexes[t - 1].layout = LayoutUndef     # (all of it written again: nothing of it kept)
-    toLayout(t, LayoutDst)
+    if gShared:
+      # (0.99.29: front-buffer ink's image -- the screen reads it as it is written -- made shared
+      # once, kept so; each copy into it after the one before)
+      if gTexes[t - 1].layout == LayoutShared: barrier(gTexes[t - 1].img, LayoutShared, LayoutShared)
+      else: toLayout(t, LayoutShared)
+    else:
+      gTexes[t - 1].layout = LayoutUndef     # (all of it written again: nothing of it kept)
+      toLayout(t, LayoutDst)
     let ow = int32(gTexes[gOwn - 1].w)
     let oh = int32(gTexes[gOwn - 1].h)
     let up = gTexes[gOwn - 1].upright
@@ -1093,10 +1184,11 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
                            srcOffsets: [VkOffset3(), VkOffset3(x: ow, y: oh, z: 1)],
                            dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
                            dstOffsets: [VkOffset3(y: (if up: 0'i32 else: oh)), VkOffset3(x: ow, y: (if up: oh else: 0'i32), z: 1)])
-    gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, gTexes[t - 1].img, LayoutDst, 1, addr blit, 0)
+    gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, gTexes[t - 1].img,
+                    (if gShared: LayoutShared else: LayoutDst), 1, addr blit, 0)
   else:
     barsAsk(gSlots[gSlot])                 # (0.99.12: drawn straight into it)
-  toLayout(t, LayoutPresent)
+  if not gShared: toLayout(t, LayoutPresent)
   var drawn = gSwapDrawn[int(index)]
   # (the image waited for by the copy alone when the frame was drawn in its own -- its drawing goes
   # on meanwhile --, by all of it when drawn straight into it)
@@ -1115,7 +1207,7 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
   var rects: array[64, VkRectLayer]
   var region: VkPresentRegion
   var regions: VkPresentRegions
-  if vk.incremental and damage.len in 1 .. rects.len and not stale:
+  if vk.incremental and damage.len in 1 .. rects.len and not stale and not gShared:
     var n = 0
     for d in damage:
       let x0 = max(0, d.x)
@@ -1134,7 +1226,7 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
   # (0.99.26: the frame numbered, so the system tells when it was on the glass)
   var ptime: VkPresentTime
   var ptimes: VkPresentTimesInfo
-  if vk.timing:
+  if vk.timing and not gShared:
     inc gPresentNo
     ptime = VkPresentTime(presentID: uint32(gPresentNo and 0xFFFF_FFFF))
     ptimes = VkPresentTimesInfo(sType: 1000092000, pNext: pinfo.pNext, swapchainCount: 1, pTimes: addr ptime)
@@ -1150,6 +1242,17 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
     # (0.99.10: also the window made see-through, or whole again: composited so from the next)
     gSwapStale = true
     discard makeGlSwapchain()
+  true
+
+proc vulkanFrontBuffer*(on: bool): bool =
+  ## (0.99.29) The window's frames drawn on the one image the screen shows (`on`) -- a pen's stroke on
+  ## the glass a refresh or two sooner, what changes seen as it is drawn (a big change may tear) --,
+  ## or as before; from the next frame shown (VK_KHR_shared_presentable_image). Only where the app
+  ## started with RETRO_FRONT_BUFFER=1 and the device and the window's surface can: true then.
+  if not gStarted or not gWindowed or not sharedInkOk(): return false
+  if gInk != on or gShared != on:
+    gInk = on
+    gSwapStale = true
   true
 
 proc vgWindowOk(): bool =

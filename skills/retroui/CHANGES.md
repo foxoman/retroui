@@ -3,6 +3,34 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.29 (lower latency, less memory, steadier)
+
+- Nothing to change. Android 13 and later: the late start and a finger's lead go by the system's
+  own frame timelines (`setFrameTimelines(false)` for 0.99.28's guess). iOS: an iPhone's app goes
+  past 60 Hz on a ProMotion screen and its frames are paced to the screen while something moves
+  (`retroios` writes the Info.plist key; rebuild the app). Wayland: "input to the glass" in the
+  frame report too.
+- `setTearing(true)` now reaches Direct3D 11 and 12; `setLowLatency(true)` gives Direct3D 11 the
+  waitable swapchain.
+- A drawing app on Android: `frontBufferInk` works with Vulkan too (its shared presentable image),
+  after `setFrontBufferInk(true)` before the start.
+- A GPU reset on Vulkan no longer leaves the app drawn by the processor for good: the device is
+  made again (`vulkanDeviceLosses()` says how many times).
+- Android: a frame that keeps the app's thread three seconds is written into the fault log with
+  where the thread was -- send that with a "not responding" report (`setHangWatch(false)` to turn
+  it off).
+- A download list no longer asks the network while nothing waits or runs: an app that ticked its
+  `Downloads` only when busy to save that can tick it every frame again. `online()` and `metered()`
+  on Android answer from the system's network callback.
+- A media player of other apps' sessions: ask `sessionArt` only when `MediaSession.artStamp` moves.
+  A floating player: `floatingTap(r)` for a tap on its body (not a drag). Lyrics in a large type:
+  `wrapLines(text, width, style)`. A cover fading: `drawBitmapFaded(r, b, alpha, radius)`. A
+  title gliding: `marqueeText(..., fade = 16)`. A name from outside on a button:
+  `literalLabel(name)`. A veil: `gradientFill(r, withAlpha(c, 0), c)` -- one shape.
+- The frame report: "Vulkan's pipelines at the start: N found in the cache, M made anew" -- M > 0 on
+  the first start after a kit update, 0 after; a late frame's container is divided at every control
+  in it (a row of buttons too).
+
 ## 0.99.28 (ultra low latency)
 
 - Nothing to change: on Android touches come as they happen, the screen runs at its highest rate
@@ -13,7 +41,7 @@ The whole list of every change is the kit's CHANGELOG.md.
   game that accepts tearing: `setTearing(true)`.
 - A drawing app on Android (a pen, a signature): `setFrontBufferInk(true)` before the start, then
   `frontBufferInk(true)` while the drawing page shows and `frontBufferInk(false)` as it goes; OpenGL
-  ES only (with Vulkan it says false).
+  ES only (with Vulkan it said false; 0.99.29 Vulkan too).
 - Lag measured: `newestInputStats()` beside `inputToScreenStats()`.
 
 ## 0.99.27 (issue 12, the first frame, the controls at rest)

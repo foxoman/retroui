@@ -91,6 +91,7 @@ proc vdModule(words: openArray[uint32]): VkObj =
   if vk.f.createShaderModule(vk.dev, addr info, nil, addr result) != 0: result = 0
 
 var vdCacheHad: bool     # (0.99.16: the pipelines' cache read from the disk had something)
+var vdTurnPic = 0   # (0.99.25: the picture a turned window's part is copied into as it lies)
 
 proc vdBytes(n: int): string =
   ## (a size for the report: under a KB in bytes -- SwiftShader's cache is a few hundred)
@@ -277,6 +278,17 @@ type VdPipeBuild = object
   turn: int32                  ## (0.99.25: the shaders' TURN, constant 0 -- a window's image turned)
   specEntry: VkSpecMapEntry
   spec: VkSpecInfo
+  fb: VkCreationFeedback                 ## (0.99.29: whether the cache had it -- `vk.feedback`)
+  fbStages: array[2, VkCreationFeedback]
+  fbInfo: VkCreationFeedbackInfo
+
+var vdFromCache, vdCompiled: int         ## (0.99.29: the pipelines made, found in the cache or not)
+
+proc vdCounted(x: VdPipeBuild) =
+  ## (a pipeline made: counted as found in the cache or made anew, where the device says)
+  if x.made == 0 or (x.fb.flags and 1'u32) == 0: return      # (VALID: said)
+  if (x.fb.flags and 2'u32) != 0: inc vdFromCache            # (APPLICATION_PIPELINE_CACHE_HIT)
+  else: inc vdCompiled
 
 proc vdFill(x: var VdPipeBuild; p: VdProg; b: VdBlend; rgba, bgra: bool; turn = 0) =
   ## (the pipeline for a program, a way of blending and the channels written, described in `x` --
@@ -342,6 +354,11 @@ proc vdFill(x: var VdPipeBuild; p: VdProg; b: VdBlend; rgba, bgra: bool; turn = 
     pInputAssemblyState: addr x.ia, pViewportState: addr x.vp, pRasterizationState: addr x.rs, pMultisampleState: addr x.ms,
     pColorBlendState: addr x.cb, pDynamicState: addr x.ds, layout: vdLayout,
     renderPass: (if bgra: gPassesB[0] else: gPass), basePipelineIndex: -1)
+  if vk.feedback:
+    x.fbInfo = VkCreationFeedbackInfo(sType: 1000192000, pPipelineCreationFeedback: addr x.fb,
+                                      pipelineStageCreationFeedbackCount: 2,
+                                      pPipelineStageCreationFeedbacks: addr x.fbStages[0])
+    x.info.pNext = addr x.fbInfo
 
 proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false; turn = 0): VkObj =
   ## (the pipeline for a program, a way of blending and the channels written: made the first time,
@@ -355,6 +372,8 @@ proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false; turn = 0): VkObj =
   if result != 0:
     vdPipes[x.key] = result
     vdCacheDirty = true
+    x.made = result
+    vdCounted(x)
 
 proc vdPipesAtOnce(want: openArray[tuple[p: VdProg; b: VdBlend; rgba: bool]]) =
   ## (0.99.18: the pipelines a frame is drawn with made on the cores at once, into the one cache --
@@ -383,6 +402,7 @@ proc vdPipesAtOnce(want: openArray[tuple[p: VdProg; b: VdBlend; rgba: bool]]) =
     if x.made != 0 and vdPipes.getOrDefault(x.key) == 0:
       vdPipes[x.key] = x.made
       vdCacheDirty = true
+      vdCounted(x)
 
 proc vdEnsure(): bool =
   ## (the frame's commands begun -- its slot's set pool emptied when the slot comes round again)
@@ -541,8 +561,15 @@ proc vdStart(why: var string): bool {.nimcall.} =
   first.add (vpBlit, vbCopy, true)
   vdPipesAtOnce(first)
   for f in first: discard vdPipe(f.p, f.b, f.rgba)      # (any the cores could not make: here)
-  profEnd(if vdCacheHad: "screen: Vulkan's pipelines made (from the cache)"
-          else: "screen: Vulkan's pipelines made (none cached)", t0)
+  # (0.99.29: where the device says, whether they were in it -- a kit's new pipelines are made anew
+  # once, then kept: Ramsa TV's first start on 0.99.28 read 0.99.24's cache, half of them in it)
+  profEnd(if not vdCacheHad: "screen: Vulkan's pipelines made (none cached)"
+          elif vk.feedback and vdCompiled > 0 and vdFromCache == 0: "screen: Vulkan's pipelines made (none in the cache)"
+          elif vk.feedback and vdCompiled > 0: "screen: Vulkan's pipelines made (some not in the cache)"
+          else: "screen: Vulkan's pipelines made (from the cache)", t0)
+  if vk.feedback:
+    setReportFact("Vulkan's pipelines at the start", $vdFromCache & " found in the cache, " & $vdCompiled &
+                  " made anew (kept in it for the next start)")
   vdCacheSave()
   vdCacheDirty = false
   vdWarmAt = 0
@@ -550,6 +577,7 @@ proc vdStart(why: var string): bool {.nimcall.} =
     # (0.99.26: each frame's time on the glass, where the device tells it)
     gpuPresentId = vkPresentId
     gpuGlassNs = vkGlassNs
+  if vk.shared and gWindowed: gpuFrontBuffer = vulkanFrontBuffer   # (0.99.29: front-buffer ink)
   true
 
 when androidApp:
@@ -567,14 +595,87 @@ when androidApp:
     vdVideoVs = videoVertSpirv   # (the shaders' words where the C side may keep pointing)
     vdVideoFs = videoFragSpirv
 
+proc vdForgetDevice() =
+  ## (0.99.29: the device lost -- a GPU reset, a driver's: VK_ERROR_DEVICE_LOST --, its frames' things
+  ## let go of: the window's swapchain and surface destroyed -- a window has one swapchain, the new
+  ## device's needs it gone --, the rest left with the lost device; the next start makes a new
+  ## instance and device, and the GPU draws again, the CPU meanwhile)
+  # shortcut: the images, pipelines and pools of the lost device are not destroyed one by one -- left
+  # with it, the kit trying three times a run (`gpuLosses`); destroyed one by one if a driver keeps much
+  if vk.dev != nil and gSwap != 0 and gf.destroySwapchain != nil: gf.destroySwapchain(vk.dev, gSwap, nil)
+  if vk.inst != nil and gSurface != 0 and gf.destroySurface != nil: gf.destroySurface(vk.inst, gSurface, nil)
+  gf = GlFns()
+  gTexes.setLen(0)
+  gPass = 0
+  gCmdPool = 0
+  gSlots = default(typeof(gSlots))
+  gSlot = 0
+  gSent = 0
+  gDone = 0
+  gRecording = false
+  gInPass = false
+  gPassTex = 0
+  gOwn = 0
+  gStandIn = 0
+  gSlotsMade = false
+  gSurface = 0
+  gSwap = 0
+  gSwapImgs.setLen(0)
+  gSwapDrawn.setLen(0)
+  gSwapTex.setLen(0)
+  gSwapAt.setLen(0)
+  gSwapStale = true
+  gGraveyard.setLen(0)
+  gLost = false
+  gStarted = false
+  gWinA = nil
+  gWinB = nil
+  gHeld = -1
+  gAcqWait = 0
+  gPassesB = default(typeof(gPassesB))
+  gFrame = 0
+  gGlassN = 0
+  gShared = false
+  gSharedHeld = false
+  vd = VdFns()
+  vdMade = false
+  vdSetLayout = 0
+  vdLayout = 0
+  vdCache = 0
+  vdPassClear = 0
+  vdMods = default(typeof(vdMods))
+  vdPipes.clear()
+  vdWarmAt = 0
+  vdIndex = GpuBuf()
+  vdCorners = GpuBuf()
+  vdPools = default(typeof(vdPools))
+  vdNearest = 0
+  vdLinear = 0
+  vdTarget = 0
+  vdTurnPic = 0
+  vdFromCache = 0
+  vdCompiled = 0
+  slots = default(typeof(slots))
+  keptMats.setLen(0)
+  keptBytes = 0
+  vk = VkState()
+  inc gLosses
+  setReportFact("Vulkan's device", "lost " & $gLosses & (if gLosses == 1: " time" else: " times") &
+                " (a GPU reset): made again, the processor drawing meanwhile")
+
 proc vdStop() {.nimcall.} =
-  vdCacheSave()
+  if not gLost: vdCacheSave()           # (0.99.29: a lost device's pipelines not kept)
   gpuPresentId = nil
   gpuGlassNs = nil
+  gpuFrontBuffer = nil
   when androidApp:
     if vdVideoOpen: retroVkvClose()
     vdVideoOpen = false
   vgStop()
+  if gLost and not frOn: vdForgetDevice()
+
+proc vulkanDeviceLosses*(): int = gLosses
+  ## (0.99.29) How many times Vulkan's device was lost this run (a GPU reset) and made again.
 
 const vdWarmList = block:
   ## (0.99.7: the passes' pipelines a frame may ask for, the most asked first -- a scrolled view's
@@ -821,7 +922,6 @@ proc vdDrawInst(v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask
                 blend: Blend) {.nimcall.} =
   vdDrawAll(v, r, b, mask, color, blend)
 
-var vdTurnPic = 0   # (0.99.25: the picture a turned window's part is copied into as it lies)
 
 proc vdCopyTurned(s, d: int; r: Rect): bool =
   ## (0.99.25: the part `r` -- the renderer's, rows from the top -- of a window's image turned, into

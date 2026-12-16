@@ -92,6 +92,12 @@ type
       ## Waits for the display's next refresh -- what moves is then drawn in step with the
       ## screen, not a timer that drifts against it (Windows: DwmFlush). False, or nil: it cannot
       ## here.
+    shownId*: proc (): int64 {.nimcall.}
+      ## (0.99.29) The last frame put on the screen, numbered as the system will tell when its
+      ## light left the screen (Wayland's wp_presentation); 0 or nil: it does not tell here.
+    glassNs*: proc (id: int64): int64 {.nimcall.}
+      ## (0.99.29) When frame `id` (`shownId`'s) was on the glass, CLOCK_MONOTONIC ns; -2 not yet
+      ## told, -1 never (not shown, or too long ago).
     setWindowTitle*: proc (title: string) {.nimcall.}
       ## What the window says it is *showing* -- a document name, typically,
       ## and it changes as often as that does. What it says it *is* is

@@ -108,6 +108,7 @@ proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
   <key>NSCameraUsageDescription</key><string>$1 uses the camera when you ask it to.</string>
   <key>NSMicrophoneUsageDescription</key><string>$1 records sound when you ask it to.</string>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>CADisableMinimumFrameDurationOnPhone</key><true/>
 $8  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
   <key>UILaunchScreen</key><dict/>

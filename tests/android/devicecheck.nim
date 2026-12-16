@@ -144,7 +144,8 @@ proc deviceFacts() =
   say "INFO low latency: touch " & (if ll.unbuffered: "unbuffered" else: "batched") & ", the app's thread " &
       (if ll.nice == 99: "as Android gave it" else: "at priority " & $ll.nice) & ", performance hints " &
       (if ll.perfHints: "told" else: "not here") & ", the screen's highest rate " & $ll.topHz &
-      " Hz, frames begun late " & $ll.held & " (" & $ll.missed & " missed; lead " & f1(ll.leadMs) & " ms)"
+      " Hz, frames begun late " & $ll.held & " (" & $ll.missed & " missed; lead " & f1(ll.leadMs) & " ms)" &
+      ", frame timelines " & (if frameTimelinesTold() > 0: $frameTimelinesTold() & " vsyncs" else: "not told")
   if vulkanEarlyMs() > 0:
     say "INFO Vulkan's device made as the app started, on a thread of its own: " &
         formatFloat(vulkanEarlyMs(), ffDecimal, 1) & " ms"

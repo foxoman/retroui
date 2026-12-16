@@ -4,6 +4,8 @@ name: Nightly
 #
 #   sanitizers  the headless tests under AddressSanitizer and UBSan (leaks
 #               too: tests/lsan.supp names the few that are not the kit's)
+#   threads     (0.99.29) the tests whose work runs on threads under
+#               ThreadSanitizer: what two threads touch at once
 #   fuzz        the mutation fuzzers, long runs, under the sanitizers
 #   libfuzzer   every reader of what comes from outside under libFuzzer
 #               (tests/fuzz/libfuzz.sh): coverage-guided, four minutes a
@@ -56,6 +58,42 @@ jobs:
           LSAN_OPTIONS=suppressions=$PWD/tests/lsan.supp \
           RETRO_TEST_FLAGS="--warnings:off --cc:clang -d:useMalloc -d:retroSanitized --debugger:native --passC:-fsanitize=address,undefined --passC:-fno-omit-frame-pointer --passC:-fno-sanitize=function --passL:-fsanitize=address,undefined" \
           sh tests/runall.sh
+
+  threads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Libraries the tests load
+        run: sh tools/apt.sh clang libegl1 libgles2 libegl-mesa0
+      - name: The threaded tests under ThreadSanitizer
+        env:
+          # (a thread never joined is not a race: the kit lets some run to the end on their own)
+          TSAN_OPTIONS: report_thread_leaks=0 halt_on_error=1 second_deadlock_stack=1
+        run: |
+          # (0.99.29: the work's threads -- pictures read, files listed, a terminal, the network --
+          # and what they share. Not the ones that play media or compute on the GPU: GStreamer's,
+          # GLib's and lavapipe's own reports are theirs, libraries not built for it; nor those that
+          # time frames, slow under it)
+          mkdir -p build/tsan
+          for t in test_parallel test_bgcheck test_files test_v09916 test_photomore test_morepictures \
+                   test_svgimport test_terminal test_downloads test_perspectivegrid; do
+            nim c --hints:off --warnings:off --cc:clang -d:useMalloc --debugger:native \
+              --passC:-fsanitize=thread --passC:-fno-omit-frame-pointer --passL:-fsanitize=thread \
+              -o:build/tsan/$t tests/$t.nim
+            (cd build/tsan && ./$t) || { echo "$t: ThreadSanitizer found a race (or the test failed)"; exit 1; }
+          done
 
   memory:
     runs-on: ubuntu-latest

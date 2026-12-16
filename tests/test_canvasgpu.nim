@@ -224,9 +224,10 @@ for (k, v) in frameReportFacts:
 var keptDiffer = 0
 for i in 0 ..< min(rec.len, fromKept.len):
   if rec[i] != fromKept[i]: inc keptDiffer
-check keptFile and said.contains(" read from ") and fromKept.len == rec.len and keptDiffer == 0,
-      "OpenGL's programs kept on the disk, read at the next start: the same pixels (" & said & ", " &
-      $keptDiffer & " differ)"
+if gpuApi() == gaGl:    # (0.99.29: under RETRO_TEST_GPU_API=vulkan Vulkan's pipelines, test_gpubackends')
+  check keptFile and said.contains(" read from ") and fromKept.len == rec.len and keptDiffer == 0,
+        "OpenGL's programs kept on the disk, read at the next start: the same pixels (" & said & ", " &
+        $keptDiffer & " differ)"
 setGpuMode(gmCpu)
 gpuCacheFolder = ""
 removeDir(progDir)

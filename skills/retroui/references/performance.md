@@ -29,9 +29,14 @@ system's own time of each touch, key or move: the frame report's "input to the s
 (median, 95 in 100, the most), `inputToScreenStats()`, `inputToScreenMs()`. Send that line with a
 complaint of lag; `tools/bench.py --latency` measures a drag on Linux. (0.99.28) For the lowest lag:
 `setLowLatency(true)` before the app starts; a game: `setTearing(true)`; a pen on Android:
-`setFrontBufferInk(true)`, then `frontBufferInk(true)` while drawing. Read `newestInputStats()`
-too -- a frame begun late shows its newest input sooner while its first waits longer. Release APKs leave out the
-code nothing reaches (smaller library, less memory at rest). On Android the report's screen rate
+`setFrontBufferInk(true)`, then `frontBufferInk(true)` while drawing (OpenGL ES; 0.99.29 Vulkan too).
+Read `newestInputStats()` too -- a frame begun late shows its newest input sooner while its first
+waits longer. (0.99.29) Android 13's frame timelines steer the late start and a finger's lead (off:
+`setFrameTimelines(false)`); iOS frames are paced to the screen at its top rate while they move;
+Wayland tells "input to the glass"; "Vulkan's pipelines at the start" says how many the cache had.
+A Vulkan device lost to a GPU reset is made again (`vulkanDeviceLosses()`); on Android a frame that
+keeps the app's thread three seconds goes into the fault log with where it was. Release APKs leave
+out the code nothing reaches (smaller library, less memory at rest). On Android the report's screen rate
 is the vsyncs' own now (it was a guess from the frames' pace); `homeWidget` no longer costs a
 frame; GPU caches survive kit updates (no cold start after each); a scrolled list's move costs a
 tenth of what it did on a big tablet.

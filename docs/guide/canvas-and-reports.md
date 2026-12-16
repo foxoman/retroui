@@ -419,7 +419,7 @@ false: each pixel the picture's nearest -- less work for the CPU while it moves 
 
 ## marqueeText, marquee, drawBitmapRound, tinted
 
-A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen. `marquee(text)` is one in the layout. `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.
+A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen; `fade = 16` fades its ends over 16 pixels while it glides (0.99.29). `marquee(text)` is one in the layout. `drawBitmapFaded(r, b, alpha, radius)` lays a picture over what is there, `alpha` of it (0.99.29). `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|

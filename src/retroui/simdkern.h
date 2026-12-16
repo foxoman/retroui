@@ -122,9 +122,9 @@ static inline uint32_t rui_amt1(const rui_mixopt* o, int x, uint32_t op, uint32_
 #undef RUI_ATTR
 /* Whether the processor (and the system: its registers saved) has AVX2 -- asked once;
  * `rui_force_avx2` (0 or 1) settles it for a test. */
-static volatile int rui_avx2_state = -1;
+static int rui_avx2_state = -1;   /* (0.99.29: read and set atomically -- the work's threads ask at once) */
 static inline int rui_has_avx2(void) {
-  int v = rui_avx2_state;
+  int v = __atomic_load_n(&rui_avx2_state, __ATOMIC_RELAXED);
   if (v >= 0) return v;
   unsigned a = 0, b = 0, c = 0, d = 0;
   v = 0;
@@ -134,7 +134,7 @@ static inline int rui_has_avx2(void) {
     (void)hi;
     if ((lo & 6) == 6 && __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & (1u << 5))) v = 1;
   }
-  rui_avx2_state = v;
+  __atomic_store_n(&rui_avx2_state, v, __ATOMIC_RELAXED);
   return v;
 }
 #else
@@ -144,7 +144,7 @@ static inline int rui_has_avx2(void) { return 0; }
 
 static inline void rui_force_avx2(int on) {
 #if RUI_AVX2
-  rui_avx2_state = on < 0 ? -1 : on;
+  __atomic_store_n(&rui_avx2_state, on < 0 ? -1 : on, __ATOMIC_RELAXED);
 #else
   (void)on;
 #endif

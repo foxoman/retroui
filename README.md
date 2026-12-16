@@ -1162,6 +1162,19 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **Lower latency, less memory, steadier** (0.99.29): Android 13's frame
+  timelines steering the late start and a finger's lead; iOS frames paced to
+  the screen at a ProMotion screen's 120 Hz; tearing on Direct3D 11 and 12,
+  Direct3D 11's waitable swapchain; Wayland's "input to the glass";
+  front-buffer ink on Vulkan; an app in the background letting go when
+  Android asks; a lost Vulkan device made again; Android's "not responding"
+  written into the fault log with where the app's thread was; ThreadSanitizer
+  in the nightly run. From Ramsa TV's report: each Vulkan pipeline said found
+  in the cache or made anew, a download list asking the network nothing while
+  idle, a row of controls dividing the profiler's stretch; pull request 14's
+  web clock. For Now Playing (2.10.1 in the examples): a session picture's
+  stamp, `floatingTap`, `wrapLines` in a style, `drawBitmapFaded`, a marquee
+  faded at its ends, `literalLabel`.
 - **Ultra low latency** (0.99.28): on Android each touch handed over as it
   comes, the screen at its highest rate during a gesture, the system told
   what frames take and the app's thread at the display's priority; a
@@ -4994,6 +5007,8 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09926` | 0.99.26: Vulkan's device made on an early thread and the guard around it; where a finger will be (`retroui/predict`), a feed's lead from the system's times of it, the finger's own place left as it was; an input's time to the glass from a system that says when frames were shown; memory's parts sampled, the one that grew named, the map read in pieces adding up to what is resident; Vulkan's blocks: their ranges, a frame's images and buffers in them, a picture drawn right; the switches |
 | `test_v09927` | 0.99.27: hlsdemux2 ranked over the old demuxer when the environment put it under (issue 12); what a table's charts, a glyph picker, the font lists, two file views, a code editor and a calendar make a frame at rest; a terminal's right-to-left row making no more than a Latin one; the file views' lines and the hex dump's columns written in place; a colour read once; a city by its name in any case; the A/B's stats counted again; the switch |
 | `test_v09928` | 0.99.28: the low-latency switches; the present mode picked from a surface's modes (FIFO_LATEST_READY, IMMEDIATE, MAILBOX, FIFO); OpenGL's swap interval with tearing; frames that moved counted for the late start's lead, their wait on the screen left out; each frame's newest input to the screen; the parts' word and front-buffer ink off Android |
+| `test_v09929` | 0.99.29: the switches; Wayland's frames on the glass (a driver's numbers counted, a frame numbered twice once); frame timelines and front-buffer ink off Android, front-buffer ink going to the GPU backend that has it; a window put away letting go; Android's watch of a thread that does not answer, its C run (told once each time, not while waiting nor while taking events, not while starting); iOS's Info.plist past 60 Hz |
+| `test_vklost` | 0.99.29: Vulkan's device lost (`vulkanLoseDeviceAt`) and made again -- the processor drawing meanwhile, a new device after, the window's pixels right each time |
 | `test_v09925` | 0.99.25: Vulkan's frame drawn turned a quarter, a half and three quarters (pre-rotation) and read back, the pixels drawn upright -- the driver's buffer too; an input's time to the screen from the system's time of it; the device check's counts; the switch |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |
 | `test_v09922` | 0.99.22: ETC2 made, read back, kept in KTX files and drawn by the GPU as blocks (the CPU's pixels), random blocks of every mode decoded whole; a font's family read from its names, its styles read when drawn; a local file's time answered at once; a system monitor's numbers written in place; dma-buf formats and EGL's numbers, a decoder that cannot giving its pictures as before, an EGL image drawn through the external texture; a Lottie's frames allocating nothing |

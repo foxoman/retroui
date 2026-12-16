@@ -39,7 +39,7 @@ Xvfb (software drawing: what a machine with no graphics card does). With
 standard output and, in a GitHub run, to the run's summary. Developed by
 Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 """
-import json, os, platform, shutil, statistics, subprocess, sys, time
+import json, os, platform, re, shutil, statistics, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
@@ -129,7 +129,8 @@ def compare(ref, runs, check, out_json):
     head, base = exe_name("bench-head"), exe_name("bench-base")
     # (the scenes `ref`'s bench has: one it lacks would run its plain window instead)
     base_src = open(os.path.join(base_dir, "tools", "bench.nim")).read()
-    base_scenes = {s for s in SCENES if s == "rest" or 'of "%s"' % s in base_src}
+    # (0.99.29: a scene sharing its `of` with another -- `of "spinner", "memo":` -- counted too)
+    base_scenes = {s for s in SCENES if s == "rest" or re.search(r'\bof [^\n:]*"%s"' % s, base_src)}
     try:
         build(ROOT, head)
         build(base_dir, base)

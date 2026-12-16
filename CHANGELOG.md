@@ -1,5 +1,174 @@
 # Changes
 
+## 0.99.29
+
+Lower latency, less memory, steadier. The late start and a finger's lead go by Android's own plan
+of each frame; iOS frames come in step with the screen at its top rate; Direct3D tears for a game
+and queues one frame; Wayland says when frames were on the glass; Vulkan draws a pen's ink on the
+screen's own buffer. An app in the background lets go when Android asks; a lost Vulkan device is
+made again; a thread that does not answer is written down with where it was.
+
+**Android 13's frame timelines**
+
+- The vsync comes with the system's frame timelines (`AChoreographer_postVsyncCallback`): the
+  frame begun now, by when it must be done and when it will be on the glass. The late start
+  begins a finger's frame its lead before that deadline (the next refresh before, a guess); a
+  finger's lead reaches to when the frame will be on the glass, three refreshes at most (its work
+  and its wait lately before). `frameTimelinesTold()`; `setFrameTimelines(false)`
+  (RETRO_FRAME_TIMELINES=0: as 0.99.28); the device check says them.
+
+**iOS: in step with the screen, at 120 Hz**
+
+- The Info.plist `retroios` writes lets an iPhone's app go past 60 Hz
+  (`CADisableMinimumFrameDurationOnPhone`): on a ProMotion iPhone every app of the kit was held at
+  60. While something moves, a frame waits for the display's refresh (CADisplayLink) -- a timer
+  before -- and asks for the screen's top rate (iOS 15 on), the system's rate at rest; a press, a
+  release, a key at once, the moves one frame for all of them. RETRO_FRAME_PACING=0: as before.
+
+**Direct3D**
+
+- `setTearing` reaches Direct3D 11 and 12: frames shown at once (DXGI's ALLOW_TEARING, where the
+  system lets a window; sync interval 0). `setLowLatency` gives Direct3D 11 the waitable swapchain
+  of one Direct3D 12 got in 0.99.28 (flip model; a system that will not, as before).
+
+**Wayland: the glass**
+
+- The compositor asked when each frame was on the glass (`wp_presentation`): the frame report's
+  "input to the glass" on Wayland too, the processor's frames and the GPU's -- on sway, headless,
+  16.1 ms from an input to the glass, the median. The relays `shownId` and `glassNs` for a driver
+  that puts the frames on the screen itself; a frame numbered as the one before (nothing new
+  shown) is counted once. A frame's target time (commit timing) is not asked: it helps only a
+  desktop late start, measured worse in 0.99.28.
+
+**Front-buffer ink on Vulkan**
+
+- `frontBufferInk` with Vulkan too (Android, after `setFrontBufferInk(true)`): the window's
+  swapchain one image the screen shows as it is drawn (VK_KHR_shared_presentable_image, refreshed
+  when asked), the frame drawn in its own image and copied into it; where the device and the
+  window's surface can (`vulkanFrontBuffer`; the GPU backends' `gpuFrontBuffer`).
+
+**Memory**
+
+- An app in the background lets go when Android asks: TRIM_MEMORY_BACKGROUND tells its caches
+  too (only RUNNING_LOW, RUNNING_CRITICAL and MODERATE on did), and the warning wakes the app's
+  loop -- waiting with nothing to draw, it saw the warning only when it came back. The kit's own
+  pause already told its caches to keep little.
+- A window put away (minimized, hidden) lets go as an app in the background does.
+- Vulkan's memory in blocks (0.99.26, off): the same here with blocks of 16, 32 and 64 MB as
+  without (docs/benchmarks.md), left off; a phone's driver is where it could tell.
+
+**Steadier**
+
+- Vulkan's device lost (a GPU reset, VK_ERROR_DEVICE_LOST) is made again: the window's swapchain
+  and surface destroyed, what was made on it forgotten, a new instance and device at the GPU's
+  next start, the processor drawing meanwhile. Before, the kit's three tries started on the lost
+  device, and the processor drew from then on. `vulkanDeviceLosses()`, the report's "Vulkan's
+  device"; `vulkanLoseDeviceAt` for tests.
+- Android: a frame's work that goes on three seconds without the app's loop taking its events --
+  Android says "not responding" at five -- is written into the fault log the next start shows,
+  with where the app's thread was (its code addresses, as a crash's): once each time, six a run,
+  not while the app starts. `setHangWatch(false)` (RETRO_HANG_WATCH=0). Windows has had its own
+  since 0.53 (`retroui/hangwatch`).
+- ThreadSanitizer in the nightly run ("threads": ten tests whose work runs on threads). It found
+  the processor's AVX2, FMA and F16C flags set by one of the work's threads as another read them
+  -- read and set atomically now (`RUK_GET`, `RUK_SET`) --, and two zip archives read at once
+  racing on std/times's local time (C's `localtime`, one buffer for every thread): taken under a
+  lock (`retroui/zip`; docs/nim-bugs.md 10, for Nim).
+- `tools/bench.py --compare` left out a scene sharing its `of` with another in the older tree's
+  bench (`of "spinner", "memo":`): the memo scene is compared now.
+- CI's Vulkan step ran without pipefail (GitHub's bash with no `shell:`), so a test failing into
+  `tee` passed it: two had failed there unseen since 0.99.24 under `RETRO_TEST_GPU_API=vulkan`.
+  test_gpubackends looked for Vulkan's pipelines under a name with the kit's version (named by the
+  device and its driver since 0.99.25); test_canvasgpu checked OpenGL's kept programs on Vulkan.
+  Both right now, and the step fails with any test in it.
+
+**Ramsa TV's report on 0.99.28** (a Maleoon 920 tablet)
+
+- Each pipeline Vulkan makes says whether the cache had it (VK_EXT_pipeline_creation_feedback):
+  the first frame's span reads "(from the cache)" only when all were there, "(some not in the
+  cache)" or "(none in the cache)" else, and the report's "Vulkan's pipelines at the start" counts
+  both. Ramsa TV's first start on 0.99.28 read 0.99.24's cache, 103 KB, and wrote 206 KB: the
+  pipelines changed since were made anew -- the 170 ms "from the cache" -- and are in it for the
+  next start. A cache that does not all match is not thrown away: the driver takes what is its own
+  and the rest is made, as it would be with none.
+- A download list asks the network nothing while nothing waits or runs (`Downloads.tick`): it
+  asked once a second, 2 to 3 ms inside a frame on Android. And on Android the answer is the
+  system's network callback's (Android 7 on): `online` and `metered` no longer call into the
+  system's service each time.
+- The profiler's longest stretch of a container's own code is divided at every control in it,
+  also one that takes no press now -- out of sight, under a dialog, a page coming in: the title
+  page's row of six buttons said one stretch of 12.3 ms, "after its start, before its end".
+- Frame to the glass 14.2 ms, the median, at 120 Hz: SurfaceFlinger takes a frame at the refresh
+  after it is given and shows it at the one after -- not frames queued behind each other, which the
+  pacing keeps from happening, so MAILBOX (a newer frame in place of one waiting) has nothing to
+  replace and would not shorten it. The late start (`setLateStart(true)`), now by Android 13's own
+  deadline, cuts the input's wait before the frame begins: try it with the device check's A/B.
+
+**Now Playing 2.10.1 in the examples, and what it asked for**
+
+- `examples/nowplaying` is Now Playing 2.10.1, its own repository's 2.8.0 to 2.10.1 taken whole
+  (it was 2.7.3): the Card style, small and tall; lyrics and the artist's songs, looked up on the
+  web only once turned on (`online.nim`: lrclib.net and iTunes Search, the title and the artist
+  sent, nothing else); the glass's lip; a new track's cover asked for again; the card's cover
+  alive; Motion, Sleep, Source and the time left. Its test's unused import left out (the kit's
+  warning check).
+- `MediaSession.artStamp`: moves when the session's picture does (Android: its size and sixteen
+  of its pixels, else its address, else when its notification was posted; Linux: its address) --
+  `sessionArt` asked once each time, not every 0.3 s while a cover is late.
+- `floatingTap(r)`: a tap in `r` beside the controls while the window floats, told from a drag
+  (Android: a drag never reaches the app; a desktop: the window where it was at the release).
+- `wrapLines(text, width, style)`: wrapped in a style's own size, weight and font -- the lyrics in
+  a large type, kept as the plain wraps are (`plainTextStyle` the style plain text is in).
+- `drawBitmapFaded(r, b, alpha, radius)`: a picture laid `alpha` of it over what is there, its
+  corners rounded where asked -- the GPU's turned-picture draw, unturned, no layer faded.
+- `marqueeText(..., fade = 16)` (and `marquee`): its ends faded while it glides -- the right one
+  always, the left once it has moved off its start.
+- `literalLabel(s)`: a name from outside on a button or a segmented choice as it is, each "&"
+  doubled; "&&" in a label of the app's own was already an "&".
+- Already there: `gradientFill(r, top, bottom)` fills with both colors' alphas between them
+  (`withAlpha(c, 0)` to `c`: a veil in one shape, not 65 rows).
+
+**Pull request 14** (ryback08)
+
+- The web driver's clock read into the web C library's own `struct timespec`: clang 22 takes a
+  pointer of another type where `clock_gettime` wants it for an error, and the web build stopped.
+  nim-lang/uirelays' open pull requests looked at: #74 (Nimony) is not one the kit needs now.
+
+**Not done**
+
+- A scrolled view shifted at the last moment ("late latching"): in an immediate-mode kit the
+  content past a view's edge is never drawn -- a list draws the rows that show --, so a shift at
+  the submit has nothing for the strip it opens. Done right, every scrolling control would draw a
+  margin into a layer of its own on each GPU API. A finger's lead to the system's planned glass
+  time covers the same lag.
+
+**Checks**
+
+- `tests/test_v09929.nim` (22 checks): the switches; Wayland's frames on the glass as a driver
+  numbers them, a frame numbered twice counted once; frame timelines and front-buffer ink off
+  Android, front-buffer ink going to the GPU backend that has it; a window put away letting go;
+  Android's watch of a thread that does not answer, its C run here (told once each time, not while
+  it waits nor while it takes its events, not while it starts); iOS's Info.plist; what Now Playing
+  asked for: `literalLabel` and "&&", `wrapLines` in a style, `drawBitmapFaded`, a marquee's faded
+  end, `floatingTap` beside a button and not on it.
+- `tests/test_vklost.nim`: the device lost and made again, the window's pixels right before,
+  meanwhile and after -- forty runs, and six under the validation layer (nothing found). CI's
+  Vulkan step runs it under the layer.
+- The Wayland check on sway (the processor and the GPU): all pass, "input to the glass" among them.
+- Built here: Direct3D 11 and 12 with MinGW, the glue and crashlog.c with the NDK (arm64), the
+  activity's Java (androiddex.nim made again). Metal, iOS and every Android part not run here.
+- The whole suite here on Nim 2.4.4, 357 tests: all pass; `tools/warncheck.sh` 0 warnings in the
+  kit's files; the docs, names, API, return, write and add checks 0.
+- CI's Vulkan step run here as CI runs it, under the validation layer: its 16 tests and
+  test_v09929, upright and turned, the window drawn straight and through its own image and with
+  `RETRO_LOW_LATENCY`, `RETRO_TEARING`, both and `RETRO_FRONT_BUFFER`, test_vklost -- 53 runs,
+  no validation error (the two tests above fixed, run under it again).
+- The nightly's ThreadSanitizer tests here: nothing found in the ten.
+- Against 0.99.28 (`tools/bench.py --compare`, the processor, OpenGL and Vulkan): the same time a
+  frame, the same memory, the same first frame, nothing allocated a frame (docs/benchmarks.md).
+- Now Playing: `tools/restallocs.sh nowplaying` -- nothing allocated a frame at rest; its own
+  test passes.
+
 ## 0.99.28
 
 Ultra low latency: what a touch takes to reach the glass cut where the system lets an app cut it.

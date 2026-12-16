@@ -372,8 +372,10 @@ public class RetroActivity extends NativeActivity {
   @Override
   public void onTrimMemory(int level) {
     super.onTrimMemory(level);
-    // TRIM_MEMORY_RUNNING_LOW 10, RUNNING_CRITICAL 15, MODERATE 60, COMPLETE 80
-    if (level == 10 || level == 15 || level >= 60) onLowMemory();
+    // TRIM_MEMORY_RUNNING_LOW 10, RUNNING_CRITICAL 15, BACKGROUND 40, MODERATE 60, COMPLETE 80 (0.99.29:
+    // BACKGROUND too -- the app among the first Android ends: it keeps little; UI_HIDDEN 20 is the
+    // kit's own pause, its caches told then)
+    if (level == 10 || level == 15 || level >= 40) onLowMemory();
   }
 
   /** The user leaves the app (Home, the recent apps): into the small window by itself when the

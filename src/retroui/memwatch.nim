@@ -659,7 +659,7 @@ proc tell(level: MemoryPressure) =
   for w in watchers: w(level)
   # (short of memory, or in the background: the drawing's own caches too --
   # glyphs, icons, buffers -- made again when they are needed)
-  if level == mpCritical or ui.paused: dropDrawingCaches()
+  if level == mpCritical or ui.paused or ui.hidden: dropDrawingCaches()
   trimHeap()                                # (what they let go of: back to the system)
   trimmedAt = getMonoTime()
   trimmedSize = memoryNumbers().program
@@ -702,11 +702,12 @@ proc watchTick() {.nimcall.} =
   logHeld(now)
   partsTick(now)
   if ui.pressed or ui.key != KeyNone or ui.wheel != 0 or ui.mouseMoved: lastInput = now
-  if ui.paused and not wasPaused:
+  # (0.99.29: a window put away -- minimized, hidden -- as an app in the background)
+  if (ui.paused or ui.hidden) and not wasPaused:
     wasPaused = true
     tell(max(mpLow, memoryPressure()))     # (in the background: keep little)
     return
-  if not ui.paused: wasPaused = false
+  if not (ui.paused or ui.hidden): wasPaused = false
   let level = memoryPressure()
   if level == mpNone:
     told = mpNone

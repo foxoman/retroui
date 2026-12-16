@@ -2753,6 +2753,7 @@ proc startWith(): bool =
   var why = ""
   gpuPresentId = nil                                  # (0.99.26: the backend's own, if it times frames)
   gpuGlassNs = nil
+  gpuFrontBuffer = nil                                # (0.99.29: ... and if it draws on the front buffer)
   let tStart = profBegin("GPU: started")              # (0.99.25: the backend's start, all of it)
   let started = be.start(why)
   profEnd("GPU: started", tStart)

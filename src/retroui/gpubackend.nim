@@ -213,6 +213,9 @@ var
     ## nil or 0: not told here.
   gpuGlassNs*: proc (id: int64): int64 {.nimcall.}
     ## (0.99.26) When frame `id` was on the glass, CLOCK_MONOTONIC ns; -2 not yet known, -1 never.
+  gpuFrontBuffer*: proc (on: bool): bool {.nimcall.}
+    ## (0.99.29) The frames drawn on the image the screen shows, or as before (`frontBufferInk`):
+    ## Vulkan's shared presentable image; nil where the backend has none.
   ## The backends compiled in (each module registers its own: `retroui/gfx` OpenGL's,
   ## `retroui/vulkan` Vulkan's, `retroui/metal` Metal's).
 

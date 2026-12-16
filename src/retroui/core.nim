@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.28"
+const RetroVersion* = "0.99.29"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1468,6 +1468,25 @@ proc gapMark(at: int32) =
   ui.treeGap[^1].last = now
   ui.treeGap[^1].prev = at
 
+proc markAdd(kind: string; key: string; r = Rect()) =
+  ## (0.99.18, the profiler on: a stretch of the open container's own code ends and starts here too --
+  ## a memo drawn as kept (`key`), or 0.99.29 a control that took no node (`r`); its name kept in
+  ## `memoMarks`, written over next frame)
+  if ui.memoMarks.len <= ui.memoMarkN: ui.memoMarks.setLen(ui.memoMarkN + 1)
+  template m: untyped = ui.memoMarks[ui.memoMarkN]
+  m.setLen(0)
+  m.add kind
+  if key.len > 0:
+    m.add ' '
+    m.add key
+  else:
+    m.add " at "
+    m.addInt r.x
+    m.add ','
+    m.addInt r.y
+  inc ui.memoMarkN
+  gapMark(int32(-2 - (ui.memoMarkN - 1)))
+
 proc nodeAdd(kind: NodeKind; id: Id; r: Rect; input = false; whole = false): int32 {.inline.} =
   result = int32(ui.treeNow.len)
   let parent = if ui.treeOpen.len > 0: ui.treeOpen[^1] else: -1'i32
@@ -1530,7 +1549,7 @@ proc nodeName(tree: seq[FrameNode]; i: int): string =
   if i <= -2:
     # (0.99.18: a memo drawn as kept -- Ramsa TV's home page, its parts replayed, named nothing)
     let k = -i - 2
-    return if k < ui.memoMarkN: "memo " & ui.memoMarks[k] else: "a memo"
+    return if k < ui.memoMarkN: ui.memoMarks[k] else: "a memo"
   let t = tree[i]
   if t.kind != nkControl: (if t.label.len > 0: $t.kind & " " & t.label else: $t.kind)
   else: "a control at " & $t.r.x & "," & $t.r.y
@@ -1716,6 +1735,11 @@ proc recordHit(id: Id; r: Rect; whole = false; again = false) {.inline.} =
         if pressSiteWanted and id == lastPress.id and (id != 0 or seen == lastPress.r):
           pressSiteWanted = false
           lastPress.site = callSite()
+      return
+  # (0.99.29, the profiler on: a control that takes no press now -- out of sight, under a dialog, a
+  # page coming in -- divides its container's stretches of the app's own code all the same: Ramsa
+  # TV's title page said one stretch of 12 ms for a row of six buttons)
+  if ui.treeGap.len > 0 and not again: markAdd("a control", "", r)
 
 proc hitOnTop*(id: Id; r: Rect) =
   ## (0.99.3) The control `id`, asked this frame, put on top again at `r` for a press: a part a
@@ -3724,6 +3748,10 @@ when androidApp:
   # is left out on Android, where the runtime uses the signals itself)
   {.compile: "crashlog.c".}
   proc retroCrashLog(path: cstring) {.importc: "retro_crash_log", cdecl.}
+  # (0.99.29: the app's thread that does not answer -- what it was in, into the fault log)
+  proc retroHangWatch(ms: cint) {.importc: "retro_hang_watch", cdecl.}
+  proc retroHangUp() {.importc: "retro_hang_up", cdecl.}
+  proc retroHangBusy(on: cint) {.importc: "retro_hang_busy", cdecl.}
 
 when androidApp:
   # (0.99.25: the screen's rate as its vsyncs come -- Choreographer's times, the glue's -- for the
@@ -3740,6 +3768,9 @@ when androidApp:
   proc uirelaysLateStart(on: cint; leadNs: int64) {.importc: "uirelays_late_start", cdecl.}
   proc uirelaysLateTarget(): int64 {.importc: "uirelays_late_target", cdecl.}
   proc uirelaysGlFront(on: cint): cint {.importc: "uirelays_gl_front", cdecl.}
+  # (0.99.29: Android 13's frame timelines -- when the frame begun now will be on the glass)
+  proc uirelaysPresentExpected(): int64 {.importc: "uirelays_present_expected", cdecl.}
+  proc uirelaysFrameTimelines(): cint {.importc: "uirelays_frame_timelines", cdecl.}
 
 # ---- a stop right after the start ------------------------------------------------------------------
 #
@@ -4776,6 +4807,17 @@ proc globalX*(x: int): int =
       let a = keepStack[k].area
       result = 2 * a.x + a.w - 1 - result
 
+proc literalLabel*(s: string): string =
+  ## (0.99.29) `s` given to a control as it is: each '&' doubled, none taken for the mark of a
+  ## shortcut's letter -- a name from outside (an app's, a song's, a file's) on a button or a
+  ## segmented choice: "Rock & Roll" shown so, not "Rock  Roll" with its space underlined. `s`
+  ## itself when it has none. (A label of the app's own writes "&&" for an "&".)
+  if '&' notin s: return s
+  result = newStringOfCap(s.len + 4)
+  for c in s:
+    if c == '&': result.add '&'
+    result.add c
+
 proc splitMnemonic*(label: string): tuple[text: string, at: int] =
   ## "&File" -> ("File", 0): the text to show and where to underline
   ## (another language's: its text, nothing underlined).
@@ -4879,7 +4921,12 @@ proc nextEvent(e: var Event; timeout: int): bool =
     hasPending = false
     return true
   let flags = keyboardFlags()
-  if timeout == 0: pollEvent(e, flags) else: waitEvent(e, timeout, flags)
+  if timeout == 0:
+    when androidApp: retroHangBusy(1)   # (0.99.29: events taken -- the app answers --, the time from now)
+    return pollEvent(e, flags)
+  when androidApp: retroHangBusy(0)     # (0.99.29: waiting, not stuck)
+  result = waitEvent(e, timeout, flags)
+  when androidApp: retroHangBusy(1)
 
 var layoutFont = uiFont()       # the font the metrics were made for
 var layoutLook = uiLook         # ... and the look (Gloss on a phone's or a tablet's system: finger-sized)
@@ -5091,12 +5138,15 @@ var
   glassLagN = 0
   queueLags: array[128, float32]   # (0.99.26: the last frames' times from being given to the
   queueLagN = 0                    # system to the glass -- its queue, the compositor --, ms)
-  glassWait: array[32, tuple[id: int64; input, given: MonoTime]]   # (frames shown, their light not seen yet)
+  glassWait: array[32, tuple[id: int64; input, given: MonoTime; driver: bool]]   # (frames shown, their
+                                   # light not seen yet; the driver's numbers or the GPU backend's)
   glassWaitN = 0
+  glassLastId: array[bool, int64]  # (0.99.29: the last frame noted, of each: the driver's, the GPU's)
 
 proc inputToGlassStats*(): tuple[n: int; median, p95, most: float] =
   ## (0.99.26) The last 128 inputs' times to the glass -- when the frame that showed each was on the
-  ## screen, as the system says (Vulkan's VK_GOOGLE_display_timing, Android's EGL frame timestamps):
+  ## screen, as the system says (Vulkan's VK_GOOGLE_display_timing, Android's EGL frame timestamps,
+  ## 0.99.29: Wayland's wp_presentation):
   ## the screen's queue, the compositor and the display included, where `inputToScreenStats` ends
   ## as the frame is given to the system --: how many, their median, 95th percentile and longest,
   ## in ms. n 0 where the system does not tell.
@@ -5127,23 +5177,25 @@ proc lagStatsReset*() =
 
 proc ms1(x: float): string = formatFloat(x, ffDecimal, 1)
 
-proc glassNoted(id: int64; input, given: MonoTime) =
+proc glassNoted(id: int64; input, given: MonoTime; driver: bool) =
   ## (0.99.26: a frame given to the system: its light asked after at the next frames)
-  if gpuPresentId == nil or id <= 0: return
+  if id <= 0 or id == glassLastId[driver]: return    # (0.99.29: the same frame -- nothing new shown)
+  glassLastId[driver] = id
   if glassWaitN == glassWait.len:
     for i in 1 ..< glassWait.len: glassWait[i - 1] = glassWait[i]
     dec glassWaitN
-  glassWait[glassWaitN] = (id, input, given)
+  glassWait[glassWaitN] = (id, input, given, driver)
   inc glassWaitN
 
 proc glassPoll() =
   ## (0.99.26: the frames whose light the system now tells: their inputs' times to the glass, and
   ## how long each waited at the screen)
-  if glassWaitN == 0 or gpuGlassNs == nil: return
+  if glassWaitN == 0: return
   var keep = 0
   for i in 0 ..< glassWaitN:
     let w = glassWait[i]
-    let ns = gpuGlassNs(w.id)
+    let ns = if w.driver: (if windowRelays.glassNs != nil: windowRelays.glassNs(w.id) else: -1'i64)
+             else: (if gpuGlassNs != nil: gpuGlassNs(w.id) else: -1'i64)
     if ns == -2:
       glassWait[keep] = w
       inc keep
@@ -5800,12 +5852,13 @@ proc unbufferedTouchNow*(on: bool) =
   when androidApp: unbufferedTouch = systemCall("unbufferedTouch", if on: "1" else: "0") == "1" and on
 
 proc frontBufferInk*(on: bool): bool {.discardable.} =
-  ## (0.99.28, Android, OpenGL ES) The window's frames drawn straight on the buffer the screen shows
-  ## (`on`) -- a pen's stroke on the glass a refresh or two sooner, what changes seen as it is drawn
-  ## (a big change may tear: turn it on while a drawing page shows, off as it goes) -- or as before.
-  ## Only where the app started with `setFrontBufferInk(true)` (RETRO_FRONT_BUFFER=1) and the
-  ## surface can (EGL_KHR_mutable_render_buffer); with Vulkan, none. True when so, from the next
-  ## frame shown.
+  ## (0.99.28, Android) The window's frames drawn straight on the buffer the screen shows (`on`) -- a
+  ## pen's stroke on the glass a refresh or two sooner, what changes seen as it is drawn (a big
+  ## change may tear: turn it on while a drawing page shows, off as it goes) -- or as before. Only
+  ## where the app started with `setFrontBufferInk(true)` (RETRO_FRONT_BUFFER=1) and the surface can:
+  ## OpenGL ES's EGL_KHR_mutable_render_buffer, 0.99.29 Vulkan's VK_KHR_shared_presentable_image (the
+  ## frame copied into the one image the screen shows). True when so, from the next frame shown.
+  if gpuFrontBuffer != nil: return gpuFrontBuffer(on)
   when androidApp: uirelaysGlFront(cint(ord(on))) != 0
   else: false
 
@@ -5816,6 +5869,13 @@ proc lowLatencyFacts*(): tuple[unbuffered, perfHints: bool; nice, topHz, held, m
   var told = false
   when androidApp: told = perfHintsOn and uirelaysPerfReported() > 0
   (unbufferedTouch, told, perfNice, displayTopHz, lateHeld, lateMissed, float(lateLeadNs()) / 1e6)
+
+proc frameTimelinesTold*(): int =
+  ## (0.99.29, Android 13 on) How many vsyncs came with the system's frame timelines -- each frame's
+  ## deadline and when it will be on the glass, what the late start and a finger's lead go by --;
+  ## 0 elsewhere, on older Androids and with RETRO_FRAME_TIMELINES=0.
+  when androidApp: int(uirelaysFrameTimelines())
+  else: 0
 
 # ---- long work: a box with an animation, the events kept read ---------------------------------------
 
@@ -5831,6 +5891,7 @@ proc busyPump(boxShown: bool) =
   ## typed). Once the box shows, a key or a click is dropped (the window is
   ## busy, and says so).
   var e: Event
+  when androidApp: retroHangBusy(1)     # (0.99.29: long work that takes its events answers)
   while true:
     if hasPending:
       e = pending
@@ -6300,6 +6361,9 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   startHangWatch(writeFault)
   when androidApp:
     if faultPath.len > 0: retroCrashLog(faultPath.cstring)
+    # (0.99.29: a frame's work that goes on three seconds without the loop taking events -- Android
+    # says "not responding" at five --: where the app's thread was, into the fault log)
+    if faultPath.len > 0 and getEnv("RETRO_HANG_WATCH") != "0": retroHangWatch(0)
   case getEnv("RETRO_GPU").toLowerAscii
   of "0", "cpu": setGpuMode(gmCpu)
   of "1", "gpu": setGpuMode(gmGpu)
@@ -6922,6 +6986,13 @@ proc fingerAhead() =
     let q = toGlassStats()
     if q.n >= 16 and hz > 0:
       aheadUs = clamp(int64(frameCostUs(50)) + int64(q.median * 1000), 1000'i64, 2_000_000'i64 div hz)
+    when androidApp:
+      # (0.99.29: where the system plans when this frame will be on the glass -- Android 13's frame
+      # timeline --, as far ahead as that, three refreshes at most)
+      let present = uirelaysPresentExpected()
+      let now = getMonoTime().ticks
+      if present > now and hz > 0:
+        aheadUs = clamp((present - now) div 1000, 1000'i64, 3_000_000'i64 div hz)
     let p = fingerTrail.predict(getMonoTime().ticks div 1000, aheadUs)
     if p.ok: fingerAheadPx = (int(round(p.x)) - ui.rawMx, int(round(p.y)) - ui.rawMy)
 
@@ -7145,7 +7216,9 @@ proc frameSetup(main: bool) =
     ui.panning = false
     ui.dragsActive = false
   inc ui.frameNo
-  if ui.frameNo == 3: hangUp()          # (past its start: a window that stops answering is told)
+  if ui.frameNo == 3:
+    hangUp()                            # (past its start: a window that stops answering is told)
+    when androidApp: retroHangUp()
   inc ui.gen
   ui.popupOpened = false
   ui.inputLayer =
@@ -8170,9 +8243,12 @@ proc endFrame*() =
   if strictOn:
     inFrameNow = false
     strictFrameEnd(presentAt, shown)
-  if shown and gpuPresentId != nil:
-    # (0.99.26: the frame numbered by the system: its light, and its input's, asked after)
-    glassNoted(gpuPresentId(), inputAt, getMonoTime())
+  if shown:
+    # (0.99.26: the frame numbered by the system: its light, and its input's, asked after -- 0.99.29:
+    # the window's driver's numbers first, where it puts the frames on the screen itself: Wayland)
+    let shownBy = if windowRelays.shownId != nil: windowRelays.shownId() else: 0'i64
+    if shownBy > 0: glassNoted(shownBy, inputAt, getMonoTime(), true)
+    elif gpuPresentId != nil: glassNoted(gpuPresentId(), inputAt, getMonoTime(), false)
   glassPoll()
   if inputAt != MonoTime() and (shown or not ui.redraw):
     # (the input came in, its frame is on the screen -- or nothing changed: then measured too)
@@ -8279,10 +8355,7 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
   let over = cell.w > 0 and ui.mx >= cell.x and ui.mx < cell.x + cell.w and ui.my >= cell.y
   if ui.treeGap.len > 0:
     # (0.99.18: the profiler on -- a stretch of the page's own code ends and starts at a memo too)
-    if ui.memoMarks.len <= ui.memoMarkN: ui.memoMarks.setLen(ui.memoMarkN + 1)
-    ui.memoMarks[ui.memoMarkN] = key
-    inc ui.memoMarkN
-    gapMark(int32(-2 - (ui.memoMarkN - 1)))
+    markAdd("memo", key)
   # (its entry where it is kept: `getOrDefault` copied all it recorded, every frame -- 0.99.20)
   var ep: ptr MemoEntry = nil
   memos.withValue(key, v): ep = addr v[]

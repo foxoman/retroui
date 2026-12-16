@@ -10,6 +10,17 @@ other apps. Made with [Retro Nim UI](https://github.com/foxoman/retroui).
   there shows here.
 - Play, pause, next, previous, a seek on the slider, the volume: sent back
   to the app that plays. A tap on the artwork opens that app.
+- **Two styles:** the **Card** -- its body the artwork, blurred; press the
+  cover and it grows tall, the cover across its top -- and the **Record**, a
+  pill with a record that turns. The gear's drawer has the choice.
+- **More in the drawer:** Motion (the cover and the record alive while it
+  plays, or still), Sleep (pause after 15, 30 or 60 minutes), Source (which
+  app's media, when several have some). The time at the slider's right end,
+  pressed, says what is left of the track.
+- **Lyrics and the artist** (the tall card's two buttons): the lyrics line
+  by line as they are sung, and some of the artist's songs. They are looked
+  up on the web -- the track's title and artist go to lrclib.net and to
+  Apple's iTunes Search, nothing else -- and only once you turn it on.
 - **It floats:** with Android's two permissions given, the app is a small
   window over the other apps and nothing else -- opened from its icon it
   floats at once. Drag it anywhere; its controls work there, the rest of it
@@ -45,11 +56,12 @@ sh build.sh test
 
 ## How it is made
 
-`nowplaying.nim` draws the player and its drawer with retroui 0.99.24:
+`nowplaying.nim` draws the player and its drawer with retroui 0.99.28:
 `glassMaterial` for the bodies, `styled(buttonStyle, ...)` buttons, the
 kit's `slider` and `segmented`, and `retroui/floating` for the window over
 the other apps (`setFloatingWindow`, `setFloatOnly`, `setFloatingSize`).
-`player.nim` is the record and the artwork; `media.nim` reads the media
+`player.nim` is the record and the artwork; `online.nim` the lyrics and the
+artist's songs; `media.nim` reads the media
 sessions with the kit's `retroui/mediasession` (no Java of the app's own). It draws 30 times a second while a record turns,
 twice a second at rest, and not at all under a dark screen.
 

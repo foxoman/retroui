@@ -618,3 +618,42 @@ proc floatingEnd() =
       if not onControl and ui.active == 0: discard startWindowMove()
 
 endFrameHooks.add floatingEnd
+
+# ---- (0.99.29) a tap beside the controls -----------------------------------------------------------
+
+var
+  tapArmed = false              # (a press beside the controls while it floats: a tap, or a drag)
+  tapFrom: tuple[x, y: int]     # (... where the window was then: a desktop's)
+  tapAt = point(-1, -1)         # (the last tap's place, and its frame)
+  tapFrame = -1
+
+proc floatingTapPress() {.nimcall.} =
+  ## (a frame ends: a press no control took -- beside them -- while it floats: a tap, or a drag)
+  if floatOn and ui.pressed and ui.active == 0:
+    tapArmed = true
+    when not androidApp:
+      let p = desktopPlace()
+      tapFrom = (p.x, p.y)
+
+proc floatingTapRelease() {.nimcall.} =
+  ## (a frame begins: the armed press let go with the window where it was -- on Android a drag
+  ## never comes to the app, only a tap --: a tap, for the app's code of this frame)
+  if not ui.released: return
+  if tapArmed and floatOn:
+    var still = true
+    when not androidApp:
+      let p = desktopPlace()
+      still = abs(p.x - tapFrom.x) + abs(p.y - tapFrom.y) < 6
+    if still:
+      tapAt = point(ui.mx, ui.my)
+      tapFrame = ui.frameNo
+  tapArmed = false
+
+endFrameHooks.add floatingTapPress
+beginFrameHooks.add floatingTapRelease
+
+proc floatingTap*(r: Rect): bool =
+  ## (0.99.29) A tap in `r` beside the app's controls while the window floats -- told from a
+  ## drag, which moves the window and is no tap --: the player's cover or body pressed. True in
+  ## the frame of the release.
+  tapFrame == ui.frameNo and r.contains(tapAt)

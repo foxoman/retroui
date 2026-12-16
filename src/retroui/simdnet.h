@@ -125,15 +125,15 @@ __attribute__((target("avx2,fma"))) static void ruk_net_gemm2(const float* a, co
     intptr_t m, intptr_t k, intptr_t lda, intptr_t ldb, intptr_t ldc, intptr_t j0, intptr_t j1, int over) {
   RUK_NET_GEMM_BODY(ruk_net_tile4f, ruk_net_tile1f)
 }
-static volatile int ruk_fma_state = -1;
+static int ruk_fma_state = -1;   /* (0.99.29: read and set atomically -- the work's threads ask at once) */
 static inline int ruk_has_fma(void) {
   /* (AVX2 as `ruk_force_avx2` leaves it, and the processor's FMA) */
   if (!ruk_has_avx2()) return 0;
-  if (ruk_fma_state < 0) {
+  if (RUK_GET(ruk_fma_state) < 0) {
     unsigned int ea, eb, ec, ed;
-    ruk_fma_state = __get_cpuid(1, &ea, &eb, &ec, &ed) && (ec & (1u << 12)) ? 1 : 0;
+    RUK_SET(ruk_fma_state, __get_cpuid(1, &ea, &eb, &ec, &ed) && (ec & (1u << 12)) ? 1 : 0);
   }
-  return ruk_fma_state;
+  return RUK_GET(ruk_fma_state);
 }
 #endif
 

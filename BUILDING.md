@@ -446,6 +446,15 @@ nim c -r --hints:off --cc:clang -d:useMalloc --debugger:native \
   --passL:"-fsanitize=address,undefined" tests/test_widgets.nim
 ```
 
+Under ThreadSanitizer (0.99.29; the nightly run's "threads" job, the tests whose work runs on
+threads -- not the ones that play media: GStreamer's and GLib's own reports are theirs):
+
+```sh
+TSAN_OPTIONS="report_thread_leaks=0 halt_on_error=1" \
+nim c -r --hints:off --cc:clang -d:useMalloc --debugger:native \
+  --passC:"-fsanitize=thread -fno-omit-frame-pointer" --passL:-fsanitize=thread tests/test_parallel.nim
+```
+
 ---
 
 ## Android
@@ -1627,14 +1636,16 @@ starts.
 | `RETRO_GL_TIMING=0` | Android: OpenGL's frames not timed on the glass (EGL_ANDROID_get_frame_timestamps; `setGlTiming(false)`, 0.99.26) |
 | `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |
 | `RETRO_CPU_FIRST=0` | the first frame of an app drawn by the GPU drawn by the GPU too, not shown by the processor while the GPU starts (`setCpuFirst(false)`, 0.99.27, Linux's X11) |
-| `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D's latency of one, two Metal drawables --, X11's compositor asked to step aside (`setLowLatency(true)`, 0.99.28) |
+| `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D 12's and (0.99.29) 11's waitable swapchain of one, two Metal drawables --, X11's compositor asked to step aside (`setLowLatency(true)`, 0.99.28) |
 | `RETRO_LATE_START=1` | Android: while a finger is on the screen, frames begun just before the next refresh, the newest input in them (`setLateStart(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.28) |
 | `RETRO_UNBUFFERED_TOUCH=0` | Android: touches handed over once a refresh, batched, as before -- not each as it comes (`setUnbufferedTouch(false)`, 0.99.28) |
 | `RETRO_PERF_HINTS=0` | Android: no performance hints, the app's thread at the priority Android gave it (`setPerfHints(false)`, 0.99.28) |
-| `RETRO_TEARING=1` | a game's: frames shown at once, tearing -- Vulkan's IMMEDIATE, OpenGL's swap interval 0, Wayland's tearing control (`setTearing(true)`, 0.99.28) |
-| `RETRO_FRONT_BUFFER=1` | Android, OpenGL ES: the window's surface made so it may be drawn straight on the screen's buffer -- `frontBufferInk(true)` (`setFrontBufferInk(true)`, 0.99.28) |
+| `RETRO_TEARING=1` | a game's: frames shown at once, tearing -- Vulkan's IMMEDIATE, OpenGL's swap interval 0, Wayland's tearing control, Direct3D 11's and 12's ALLOW_TEARING (0.99.29) (`setTearing(true)`, 0.99.28) |
+| `RETRO_FRONT_BUFFER=1` | Android: the window's surface made so it may be drawn straight on the screen's buffer -- `frontBufferInk(true)`; OpenGL ES's mutable surface, Vulkan's shared presentable image (0.99.29) (`setFrontBufferInk(true)`, 0.99.28) |
+| `RETRO_FRAME_TIMELINES=0` | Android 13 on: the system's frame timelines not read with each vsync -- the late start by the next refresh, a finger's lead by the frames' own times, as 0.99.28 (`setFrameTimelines(false)`, 0.99.29) |
+| `RETRO_HANG_WATCH=0` | Android: a frame's work that goes on three seconds without the loop taking events not written into the fault log (`setHangWatch(false)`, 0.99.29) |
 | `RETRO_TOUCH_PREDICT=0` | content a finger drags led by the finger's speed as the frames took it (0.97's), not by its places and the system's times of them (`setTouchPrediction(false)`, 0.99.26) |
-| `RETRO_FRAME_PACING=0` | Android: a frame for each move as it comes, not paced to the display's beat while something moves (`setFramePacing(false)`, 0.99.26) |
+| `RETRO_FRAME_PACING=0` | Android: a frame for each move as it comes, not paced to the display's beat while something moves (`setFramePacing(false)`, 0.99.26); iOS (0.99.29): a timer, not the display's refresh (CADisplayLink) |
 | `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `memoryPartsOn`, 0.99.26) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
 | `RETRO_GPU_STRIPS=0` | A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a chart's area -- sent as its whole mask, not by rows of four with only its edges' coverage sent (`setGpuStrips(false)`, 0.99.24; the same pixels either way) |

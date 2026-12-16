@@ -443,10 +443,13 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | touches batched once a refresh, as Android hands them over, not each as it comes | `setUnbufferedTouch(false)` (0.99.28) |
 | no performance hints, the app's thread at Android's priority | `setPerfHints(false)` (0.99.28) |
 | a game's frames shown at once, tearing | `setTearing(true)` (0.99.28) |
-| a pen's frames drawn straight on the screen's buffer (Android, OpenGL ES; then `frontBufferInk`) | `setFrontBufferInk(true)` (0.99.28) |
+| a pen's frames drawn straight on the screen's buffer (Android, OpenGL ES; 0.99.29 Vulkan too; then `frontBufferInk`) | `setFrontBufferInk(true)` (0.99.28) |
+| Android 13's frame timelines not read: the late start by the next refresh, as 0.99.28 | `setFrameTimelines(false)` (0.99.29) |
+| no note of a frame that keeps the app's thread three seconds (Android's fault log) | `setHangWatch(false)` (0.99.29) |
+| how many times Vulkan's device was lost (a GPU reset) and made again | `vulkanDeviceLosses()` (0.99.29) |
 | content a finger drags led as before 0.99.26, not by the system's times | `setTouchPrediction(false)`; `fingerAheadPx` says how far ahead (0.99.26) |
 | Android: a frame for each move, not paced to the display's beat | `setFramePacing(false)` before the app starts (0.99.26) |
-| an input's time to the glass, a frame's wait at the screen | `inputToGlassStats()`, `toGlassStats()` -- where the system says when frames were shown (0.99.26) |
+| an input's time to the glass, a frame's wait at the screen | `inputToGlassStats()`, `toGlassStats()` -- where the system says when frames were shown (0.99.26; Wayland 0.99.29) |
 | which part of your app's memory grows | `memoryFacts()`' "grows" line after two minutes; `memoryPartsSample()`, `partsGrowth()` (0.99.26) |
 | a cache keyed by a float | `hashF(x)` (gfx), never `hash(x)`: 32-bit systems |
 | room a worker thread keeps | `onThreadDestruction(freeIt)` once a thread -- a proc of its own, not a closure written in the hot proc |

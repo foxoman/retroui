@@ -232,11 +232,19 @@ static inline void ruk_widen_row(uint32_t* dst, const uint32_t* src, intptr_t n,
 
 /* ---- AVX2 -------------------------------------------------------------------------------- */
 
-static volatile int ruk_avx2_state = -1;
+/* (0.99.29: a flag asked by several threads at once -- the work's -- read and set atomically) */
+#if defined(__GNUC__) || defined(__clang__)
+#define RUK_GET(x) __atomic_load_n(&(x), __ATOMIC_RELAXED)
+#define RUK_SET(x, v) __atomic_store_n(&(x), (v), __ATOMIC_RELAXED)
+#else
+#define RUK_GET(x) (x)
+#define RUK_SET(x, v) ((x) = (v))
+#endif
+static int ruk_avx2_state = -1;
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
 #include <cpuid.h>
 static inline int ruk_has_avx2(void) {
-  int s = ruk_avx2_state;
+  int s = RUK_GET(ruk_avx2_state);
   if (s >= 0) return s;
   unsigned a, b, c, d;
   s = 0;
@@ -248,7 +256,7 @@ static inline int ruk_has_avx2(void) {
       s = (b & (1u << 5)) ? 1 : 0;
     }
   }
-  ruk_avx2_state = s;
+  RUK_SET(ruk_avx2_state, s);
   return s;
 }
 #else
@@ -256,9 +264,10 @@ static inline int ruk_has_avx2(void) { return 0; }
 #endif
 
 static inline void ruk_force_avx2(int on) {
-  if (on < 0) { ruk_avx2_state = -1; (void)ruk_has_avx2(); }
-  else if (on == 0) ruk_avx2_state = 0;
-  else { ruk_avx2_state = -1; if (ruk_has_avx2()) ruk_avx2_state = 1; }
+  /* (off: none; else as the processor has it, asked again) */
+  if (on == 0) { RUK_SET(ruk_avx2_state, 0); return; }
+  RUK_SET(ruk_avx2_state, -1);
+  (void)ruk_has_avx2();
 }
 
 /* a picture's row over the screen's: each source pixel's alpha mixes it in (255: copied;

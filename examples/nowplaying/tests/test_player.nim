@@ -3,10 +3,10 @@
 ##   nim c -r tests/test_player.nim
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
-import std/[times, strutils, math]
+import std/[times, math]
 import retroui
 import retroui/mediasession
-import ../media, ../player
+import ../media, ../player, ../online
 
 # the artwork's colour: its vivid pixels; a gray picture has none of its own
 block:
@@ -25,6 +25,25 @@ block:
   doAssert r.px[32 * 64 + 32] == 0xff204080'u32            # (the middle: the picture)
   doAssert (r.px[32 * 64 + 0] shr 24) in 1'u32 .. 255'u32  # (the edge: smooth)
   doAssert cutRound(nil, 64) == nil
+
+# the card's pictures: the middle square, and the cover going over into its blur
+block:
+  let pic = newBitmap(300, 200, 0xff204080'u32)
+  let sq = squareOf(pic, 64)
+  doAssert sq.w == 64 and sq.h == 64 and sq.opaque and sq.px[0] == 0xff204080'u32
+  let top = newBitmap(64, 64, 0xffff0000'u32)          # (a red cover)
+  let soft = newBitmap(4, 4, 0xff0000ff'u32)           # (its "blur", blue: to tell them apart)
+  let p = posterOf(top, soft, 64, 96)
+  doAssert p.w == 64 and p.h == 96 and p.opaque
+  doAssert p.px[10 * 64 + 30] == 0xffff0000'u32        # (the top: the cover)
+  doAssert p.px[90 * 64 + 30] == 0xff0000ff'u32        # (the bottom: the blur)
+  let mid = p.px[48 * 64 + 30]                         # (between: both)
+  doAssert ((mid shr 16) and 255) in 20'u32 .. 235'u32 and (mid and 255) in 20'u32 .. 235'u32
+  doAssert posterOf(nil, soft, 64, 96) == nil and posterOf(top, soft, 64, 64) == nil
+  let rc = roundedOf(top)                              # (the cover: its corners clear)
+  doAssert rc.w == 64 and not rc.opaque and (rc.px[0] shr 24) == 0
+  doAssert rc.px[32 * 64 + 32] == 0xffff0000'u32 and rc.px[2 * 64 + 32] == 0xffff0000'u32
+  doAssert roundedOf(nil) == nil
 
 # the record: it speeds up when the track plays, turns, and comes to rest when it stops
 block:
@@ -60,6 +79,7 @@ block:
   c.playing = false
   doAssert choose([a, b, c], "c") == 2 and choose([a, b, c], "") == 0
   doAssert choose(newSeq[MediaSession](), "a") == -1
+  doAssert choose([a, b, c], "c", "a") == 0 and choose([a, b, c], "c", "gone") == 2   # (the user's choice)
   doAssert ownButtons([("like", "Like"), ("n:0", "Previous"), ("n:1", "Pause")]) == @[("like", "Like")]
   doAssert ownButtons([("n:0", "Previous"), ("n:1", "Pause"), ("n:2", "Next"), ("n:3", "Thumbs up")]) ==
            @[("n:3", "Thumbs up")]
@@ -68,6 +88,32 @@ block:
   doAssert positionNow(n) >= 3400 and positionNow(n) < 4500
   n.playing = false
   doAssert positionNow(n) == 1500
+
+# the web's answers read: a title tidied, lyrics with their times, an artist's songs
+block:
+  doAssert tidy("Levitating (Official Video) [4K] | Dua Lipa") == "Levitating"
+  doAssert whoAndWhat("STARNEWS", "Ariana Grande - bye (Slowed)") == ("Ariana Grande", "bye")
+  doAssert whoAndWhat("Dua Lipa - Topic", "Levitating") == ("Dua Lipa", "Levitating")
+  let lines = parseLrc("[ar:Someone]\n[00:12.50] First\n[01:02.00][00:30.00] Again\n\nno time\n[00:20,25]")
+  doAssert lines.len == 4 and lines[0] == LyricLine(ms: 12_500, text: "First")
+  doAssert lines[1] == LyricLine(ms: 20_250, text: "") and lines[2].ms == 30_000 and lines[3].ms == 62_000
+  let body = """[{"trackName":"A","duration":100.0,"syncedLyrics":"[00:01.00] far"},
+                 {"trackName":"A","duration":203.4,"syncedLyrics":"[00:05.00] one\n[00:09.00] two","plainLyrics":"one\ntwo"},
+                 {"trackName":"A","duration":203.0,"plainLyrics":"plain"}]"""
+  let l = lyricsFrom(body, 203_000)
+  doAssert l.found and l.timed and l.lines.len == 2 and l.lines[1].text == "two"
+  doAssert lineAt(l, 0) == -1 and lineAt(l, 5000) == 0 and lineAt(l, 60_000) == 1
+  let p = lyricsFrom("""[{"duration":50,"plainLyrics":"x\ny"}]""", 50_000)
+  doAssert p.found and not p.timed and p.lines.len == 2 and lineAt(p, 1000) == -1
+  doAssert not lyricsFrom("[]", 1000).found and not lyricsFrom("not json", 1000).found
+  let a = artistFrom("""{"resultCount":3,"results":[
+    {"kind":"song","artistName":"Dua Lipa","primaryGenreName":"Pop","trackName":"One Kiss","collectionName":"One Kiss - Single","releaseDate":"2018-04-06T07:00:00Z","artworkUrl100":"https://x/a.jpg"},
+    {"kind":"song","artistName":"Dua Lipa","trackName":"One Kiss (Remix)","collectionName":"R","releaseDate":"2018"},
+    {"kind":"music-video","trackName":"Skipped"},
+    {"kind":"song","artistName":"Dua Lipa","trackName":"New Rules","collectionName":"Dua Lipa (Deluxe)","releaseDate":"2017-06-02T07:00:00Z"}]}""")
+  doAssert a.found and a.name == "Dua Lipa" and a.genre == "Pop" and a.songs.len == 2
+  doAssert a.songs[0].year == "2018" and a.songs[1].title == "New Rules"
+  doAssert not artistFrom("{}").found
 
 # the made-up player: its buttons
 block:

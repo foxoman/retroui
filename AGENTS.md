@@ -1803,6 +1803,43 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     never a loop's copy (a dangling cstring by vkCreateDevice).
   - Tearing is a game's choice, never the default: `setTearing` reaches Vulkan (IMMEDIATE), OpenGL
     (swap interval 0) and Wayland (tearing control) only when asked.
+- **What 0.99.29 taught** (keep to it):
+  - Read what the kit already does before saying it does not: the app's pause already told its
+    caches to keep little (memwatch's `watchTick`); the gap was a warning that came while the loop
+    waited in the background, seen only when the app came back -- a warning wakes the loop now.
+  - A frame numbered by the system is noted once (`glassLastId`): a driver that put nothing new on
+    the screen gives the last number again, and counting it again gave a wrong time to the glass.
+  - A lost Vulkan device is not started again as it was: the kit's three tries all failed on it.
+    What was made on it is forgotten (`vdForgetDevice`: every module-level handle back to its
+    first value), the window's swapchain and surface destroyed first (a window has one
+    swapchain), and the next start makes a new instance and device. Test it with
+    `vulkanLoseDeviceAt` (test_vklost), under the validation layer too.
+  - A flag the work's threads ask at once is read and set atomically (`RUK_GET`, `RUK_SET` in
+    simdkit.h): ThreadSanitizer found the AVX2 flag set by one thread as another read it. Run it
+    on the threaded tests (the nightly's "threads" job); GStreamer's and GLib's own reports are
+    theirs (libraries not built for it), and a thread never joined is not a race
+    (`report_thread_leaks=0`). Rebuild with `-f` after a C header changes: Nim does not see a
+    header a `{.compile.}`d file includes, and the old object was tested.
+  - std/times's local time (`local`, `now`) is C's `localtime` on POSIX, one buffer for every
+    thread: take it under a lock where the work's threads ask for it (`retroui/zip`'s
+    `localLock`; docs/nim-bugs.md 10).
+  - A watch that writes where a thread is (Android's not answering, crashlog.c) signals that thread
+    (SIGURG, ignored where not caught) with SA_RESTART, so a call it was blocked in goes on.
+  - A report says what the system says, not what the kit supposes: "from the cache" was the cache
+    file's being there; each Vulkan pipeline now says whether the cache had it (creation feedback).
+  - No question to Java (a binder call: 2 to 3 ms on a Maleoon) for an answer nothing will use:
+    `Downloads.tick` asks the network only while an item waits or runs; and an answer the system
+    can push (a network callback) is kept from it, not asked of its service each time.
+  - The profiler divides a container's stretch at every control, a node or not (`markAdd`): a
+    control that takes no press now made no node, and a row's 12 ms said nothing of where.
+  - In an immediate-mode kit a scrolled view's content past its edges is never drawn: shifting it at
+    the last moment ("late latching") needs every scrolling control to draw a margin into a layer
+    of its own on every GPU API -- not done; the finger's lead to the system's planned glass time
+    covers the same lag.
+  - A GitHub step with no `shell:` runs `bash -e`, without pipefail: a test piped into `tee`
+    passes the step whatever it did. Put `set -o pipefail` first in such a step; CI's Vulkan step
+    hid two tests failing under `RETRO_TEST_GPU_API=vulkan` from 0.99.24 (a cache file's name
+    changed, an OpenGL check run on Vulkan). Run a CI step here as CI runs it, its exit read.
 - **What 0.99.27 taught** (keep to it):
   - A control drawn each frame makes nothing at rest: a key of text (`path & "#" & $size`, a
     font's name and a size) is a tuple of a hash and numbers, or written into a kept buffer; a

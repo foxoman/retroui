@@ -2885,11 +2885,13 @@ proc lineStart*(r: Rect; lineW: int; rtlText: bool): int =
   if rtlText and not ui.rtl: r.x + r.w - lineW else: r.x
 
 proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0;
-                  pause = 1500; key = "") =
+                  pause = 1500; key = ""; fade = 0) =
   ## `s` in `r` on one line: when it fits, still; when it doesn't, gliding left `speed` logical
   ## pixels a second, round and round with a gap, resting `pause` ms at its start each time --
   ## a long song title in a player. Asks for its own frames only while it moves and can be seen
-  ## (`wakeInShown`). `key` tells apart two with the same text (0.87).
+  ## (`wakeInShown`). `key` tells apart two with the same text (0.87). `fade` (0.99.29): its ends
+  ## faded over that many logical pixels while it does not fit -- the right one always, the left
+  ## once it has moved off its start: words going under an edge, not cut by it.
   let ink = if color.a != 0: color else: th.text
   let tw = textWidth(s, st)
   let ty = r.y + (r.h - lineHeight(st)) div 2
@@ -2906,18 +2908,37 @@ proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed =
   let loopMs = int(float(tw + gap) / max(1.0, speed) * 1000) + pause
   let t = (ui.now - w.aux) mod max(1, loopMs)
   let off = if t < pause: 0 else: int(float(t - pause) * speed / 1000)
-  pushClip(r)
-  text(r.x - off, ty, s, ink, st)
-  if off > tw + gap - r.w: text(r.x - off + tw + gap, ty, s, ink, st)
-  popClip()
+  template line(cl: Rect; c: Color) =
+    pushClip(cl)
+    text(r.x - off, ty, s, c, st)
+    if off > tw + gap - r.w: text(r.x - off + tw + gap, ty, s, c, st)
+    popClip()
+  let f = if fade > 0: min(dp(fade), r.w div 3) else: 0
+  if f <= 0: line(r, ink)
+  else:
+    # (0.99.29: the ends in strips, each a little fainter toward the edge -- a fade of each strip
+    # alone, small: a text's color takes no alpha)
+    const Strips = 6
+    let left = if off > 0: f else: 0
+    line(rect(r.x + left, r.y, r.w - left - f, r.h), ink)
+    for i in 0 ..< Strips:
+      let a = 255 * (2 * i + 1) div (2 * Strips)
+      let x0 = f * i div Strips
+      let x1 = f * (i + 1) div Strips
+      if x1 <= x0: continue
+      for strip in [rect(r.x + r.w - x1, r.y, x1 - x0, r.h), rect(r.x + x0, r.y, x1 - x0, r.h)]:
+        if strip.x < r.x + left or strip.x >= r.x + r.w - f:
+          beginFade(a, strip)
+          line(strip, ink)
+          endFade()
   wakeInShown(r, if t < pause: max(16, pause - t) else: 33, "a marquee")
 
-proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0) =
+proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0; fade = 0) =
   ## A label of one line (`marqueeText`) in the layout, `w` wide (0: the room left): it glides
-  ## when it doesn't fit (0.87).
+  ## when it doesn't fit (0.87); `fade`: its ends faded (0.99.29).
   let st = style(bold = bold)
   let r = place(if w > 0: w else: 0, lineHeight(st), fill = w <= 0)
-  marqueeText(r, s, color, st, speed)
+  marqueeText(r, s, color, st, speed, fade = fade)
   ui.lastRect = r
   if accessOn: accessNode(arLabel, s, r = r)
 
@@ -3084,11 +3105,11 @@ proc putLine(lines: var seq[string]; n: var int; src: openArray[char]) =
   if src.len > 0: copyMem(addr lines[n][0], unsafeAddr src[0], src.len)
   inc n
 
-proc wrapAscii(para: string; pa, pb, maxW: int; bold: bool; lines: var seq[string]; n: var int) =
+proc wrapAscii(para: string; pa, pb, maxW: int; st: TextStyle; lines: var seq[string]; n: var int) =
   ## (`wrapOther` for a paragraph of plain ASCII, `para[pa ..< pb]`: the same lines, each word
   ## measured once and the line's width carried on by `LineMeter` -- not the whole line measured
   ## again for every word -- and each line a piece of `para` written into a kept buffer)
-  let none = lineMeter(bold)
+  let none = lineMeter(st)
   template widthOf(a, b: int): int =
     (var m = none; m.add para.toOpenArray(a, b - 1); m.width)
   var line = none                       # the line so far: para[ls ..< le], its width `line`
@@ -3141,26 +3162,26 @@ proc wrapAscii(para: string; pa, pb, maxW: int; bold: bool; lines: var seq[strin
     ws = we + 1
   putLine(lines, n, para.toOpenArray(ls, le - 1))
 
-proc wrapOther(para: string; maxW: int; bold: bool): seq[string] =
+proc wrapOther(para: string; maxW: int; st: TextStyle): seq[string] =
   ## (a paragraph not of plain ASCII wrapped: its words measured as they join a line)
   var line = ""
   for w in para.split(' '):
     var word = w
     let cand = if line.len == 0: word else: line & " " & word
-    if line.len > 0 and textWidth(cand, bold) > maxW:
+    if line.len > 0 and textWidth(cand, st) > maxW:
       result.add line
       line = ""
-    elif line.len > 0 or textWidth(word, bold) <= maxW:
+    elif line.len > 0 or textWidth(word, st) <= maxW:
       line = cand
       continue
     # `word` starts a line; break it while it is too wide -- after a
     # "/" or "-" when there is one (paths, names), else where it must
-    while textWidth(word, bold) > maxW and word.runeLen > 1:
+    while textWidth(word, st) > maxW and word.runeLen > 1:
       var lo = 1
       var hi = min(word.runeLen - 1, max(1, maxW))   # (glyphs are 1 px or more)
       while lo < hi:                   # the longest start that fits
         let mid = (lo + hi + 1) div 2
-        if textWidth(word.runeSubStr(0, mid), bold) <= maxW: lo = mid
+        if textWidth(word.runeSubStr(0, mid), st) <= maxW: lo = mid
         else: hi = mid - 1
       let head = word.runeSubStr(0, lo)
       var cut = -1
@@ -3184,19 +3205,19 @@ proc wrapOther(para: string; maxW: int; bold: bool): seq[string] =
       if textIsRtl(result[i]) != rtl:
         result[i] = (if rtl: "\u200F" else: "\u200E") & result[i]
 
-proc wrapInto(s: string; maxW: int; bold: bool; lines: var seq[string]) =
+proc wrapInto(s: string; maxW: int; st: TextStyle; lines: var seq[string]) =
   ## (`s` wrapped into `lines`, each line written into the buffer kept there: a paragraph of
   ## plain ASCII wrapped to a new width allocates nothing once the buffers are warm, 0.99.5)
   var n = 0
-  let plain = lineMeter(bold).ok
+  let plain = lineMeter(st).ok
   var a = 0
   while true:
     var b = s.find('\n', a)
     if b < 0: b = s.len
     if plain and plainAscii(s.toOpenArray(a, b - 1)):
-      wrapAscii(s, a, b, maxW, bold, lines, n)   # (no right-to-left letters: no marks to add)
+      wrapAscii(s, a, b, maxW, st, lines, n)   # (no right-to-left letters: no marks to add)
     else:
-      for l in wrapOther(s[a ..< b], maxW, bold): putLine(lines, n, l)
+      for l in wrapOther(s[a ..< b], maxW, st): putLine(lines, n, l)
     if b >= s.len: break
     a = b + 1
   while lines.len > n: wrapSpare.add lines.pop()   # (the buffers kept for the next wrap)
@@ -3236,8 +3257,30 @@ proc wrapLinesKept*(s: string; maxW: int; bold = false): ptr seq[string] =
   inc wrapsDone
   let e = wrapMemo.slot(key)      # (the oldest entry's room taken over: its text's, its lines')
   e.s = s
-  wrapInto(s, maxW, bold, e.lines)
+  wrapInto(s, maxW, plainTextStyle(bold), e.lines)
   addr e.lines
+
+var
+  styledWraps = initLru[(Hash, int, Hash), tuple[s: string; lines: seq[string]]](256)
+    ## (0.99.29: `wrapLines` in a style of the app's own: the 256 wrapped most recently)
+  styledFont = 0
+
+proc wrapLines*(s: string; maxW: int; st: TextStyle): seq[string] =
+  ## (0.99.29) `wrapLines` in style `st` -- its size, its weight, its font --: the lines
+  ## `text(x, y, line, color, st)` draws one under another, a song's lyrics in a large type.
+  ## Kept as the plain ones are (the 256 wrapped most recently, forgotten when the font changes).
+  let f = wrapStamp()
+  if f != styledFont:
+    styledWraps.clear()
+    styledFont = f
+  let key = (hash(s), maxW, hash((st.bold, st.italic, st.mono, st.rtl, st.size, st.serif, st.read, st.light)))
+  let kept = styledWraps.lookup(key)
+  if kept != nil and kept.s == s: return kept.lines
+  inc wrapsDone
+  let e = styledWraps.slot(key)
+  e.s = s
+  wrapInto(s, maxW, st, e.lines)
+  e.lines
 
 proc wrapsMade*(): int = wrapsDone
   ## How many texts were wrapped (not found among those kept) since the program started (0.97):

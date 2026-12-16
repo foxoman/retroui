@@ -165,6 +165,10 @@ app "wlcheck", 640, 420:
   of 10:
     if wait(1.0):
       check(shownMatches(), "what the compositor shows is what was drawn")
+      # (0.99.29: the compositor said when the frames were on the glass -- wp_presentation)
+      let g = inputToGlassStats()
+      check(g.n > 0, "input to the glass, as the compositor told (" & $g.n & " inputs, " &
+            formatFloat(g.median, ffDecimal, 1) & " ms the median)")
       next()
   of 11:
     vin.inputStream.close()

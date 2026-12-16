@@ -1,4 +1,4 @@
-# Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and two leaks in Nim 2.4, ready to report
+# Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and two leaks in Nim 2.4, a race in std/times, ready to report
 
 Retro Nim UI works around the leaks (see `tools/returncheck.py`,
 `tools/writecheck.py` and AGENTS.md) and the cut letter (`import std/unicode except strip`, kept by
@@ -444,6 +444,38 @@ Expected: no leak -- the fields worked out before the object is allocated, or wh
 it freed when one raises. Retro Nim UI reads into a `let` first and makes the object or the tuple
 from it (libFuzzer's leak check found both in the readers of the photo program's descriptors:
 `retroui/psd`, 0.91).
+
+## 10. `std/times`: local time on two threads at once races (C's `localtime`, not `localtime_r`)
+
+**Title:** `times.local` is not thread-safe on POSIX: `getLocalOffsetAndDst` calls `localtime`
+
+`getLocalOffsetAndDst` calls C's `localtime`, which returns one `struct tm` for the whole process:
+two threads that ask for a local time at once write it as the other reads it. A date read on the
+work's threads -- a zip archive's entries, a file's time -- may come out with the other thread's
+offset.
+
+```nim
+import std/[times, typedthreads]
+
+proc work() {.thread.} =
+  for i in 0 ..< 20_000:
+    discard fromUnix(i * 3600).local
+
+var t: array[2, Thread[void]]
+for x in t.mitems: createThread(x, work)
+joinThreads(t)
+```
+
+```
+$ nim c -r --cc:clang -d:useMalloc --debugger:native --passC:-fsanitize=thread --passL:-fsanitize=thread a.nim
+WARNING: ThreadSanitizer: data race
+    #0 localtime
+    #1 times::getLocalOffsetAndDst(int64) lib/pure/times.nim:1349
+```
+
+Expected: no race -- `localtime_r` (`localtime_s` on Windows) into a `tm` of the caller's. Retro Nim
+UI takes the local time under a lock where its threads ask for it (`retroui/zip`, 0.99.29: found by
+ThreadSanitizer in the nightly run).
 
 ---
 

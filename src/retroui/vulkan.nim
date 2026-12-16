@@ -371,6 +371,9 @@ type
     etc2: bool                         ## (0.99.22: the device reads ETC2 pictures -- turned on)
     timing: bool                       ## (0.99.26) VK_GOOGLE_display_timing: when each frame was on the glass
     latestReady: bool                  ## (0.99.28) FIFO_LATEST_READY asked for (`setLowLatency`)
+    caps2: bool                        ## (0.99.29) VK_KHR_get_surface_capabilities2 on (RETRO_FRONT_BUFFER=1)
+    shared: bool                       ## (0.99.29) VK_KHR_shared_presentable_image on: front-buffer ink
+    feedback: bool                     ## (0.99.29) VK_EXT_pipeline_creation_feedback: a pipeline found in the cache, said
 
 var
   vk: VkState
@@ -504,6 +507,12 @@ proc open(globs: string): bool =
         elif name in SurfaceExts:
           exts.add cstring(SurfaceExts[SurfaceExts.find(name)])
           vk.surfaceExts.add name
+        # (0.99.29, RETRO_FRONT_BUFFER=1: what a shared presentable image needs -- front-buffer ink)
+        elif name == "VK_KHR_get_surface_capabilities2" and getEnv("RETRO_FRONT_BUFFER") == "1":
+          exts.add "VK_KHR_get_surface_capabilities2"
+          vk.caps2 = true
+        elif name == "VK_KHR_get_physical_device_properties2" and getEnv("RETRO_FRONT_BUFFER") == "1":
+          exts.add "VK_KHR_get_physical_device_properties2"
   var app = VkApplicationInfo(sType: StApplicationInfo, pApplicationName: "Retro Nim UI",
                               pEngineName: "Retro Nim UI", apiVersion: (1'u32 shl 22) or (1'u32 shl 12))
   var info = VkInstanceCreateInfo(sType: StInstanceCreateInfo, flags: flags, pApplicationInfo: addr app,
@@ -618,6 +627,18 @@ proc open(globs: string): bool =
         elif "VK_EXT_present_mode_fifo_latest_ready" in has:
           devExts.add "VK_EXT_present_mode_fifo_latest_ready"
           vk.latestReady = true
+      # (0.99.29: each pipeline made says whether the cache had it -- the report's "from the cache"
+      # was the file's being there, not the pipelines' being in it)
+      vk.feedback = false
+      if "VK_EXT_pipeline_creation_feedback" in has:
+        devExts.add "VK_EXT_pipeline_creation_feedback"
+        vk.feedback = true
+      # (0.99.29, RETRO_FRONT_BUFFER=1: a window's single image the screen shows as it is drawn --
+      # `frontBufferInk` --, where the device has it)
+      vk.shared = false
+      if vk.swapchainOk and vk.caps2 and "VK_KHR_shared_presentable_image" in has:
+        devExts.add "VK_KHR_shared_presentable_image"
+        vk.shared = true
   var prio = 1'f32
   var qinfo = VkDeviceQueueCreateInfo(sType: StDeviceQueueCreateInfo, queueFamilyIndex: vk.family,
                                       queueCount: 1, pQueuePriorities: addr prio)

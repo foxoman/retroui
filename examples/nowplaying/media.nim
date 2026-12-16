@@ -46,9 +46,13 @@ proc positionNow*(n: NowPlaying): int =
   if n.durMs > 0: result = min(result, n.durMs)
   result = max(result, 0)
 
-proc choose*(all: openArray[MediaSession]; last: string): int =
-  ## Which of the sessions to show: the one shown before while it plays, else the first that
-  ## plays, else the one shown before, else the first; -1 of none.
+proc choose*(all: openArray[MediaSession]; last: string; pinned = ""): int =
+  ## Which of the sessions to show: the one the user chose (`pinned`) while it is there; else
+  ## the one shown before while it plays, else the first that plays, else the one shown
+  ## before, else the first; -1 of none.
+  if pinned.len > 0:
+    for i, s in all:
+      if s.id == pinned: return i
   var kept = -1
   var first = -1
   for i, s in all:
@@ -126,7 +130,23 @@ proc demoState(): NowPlaying =
 
 var
   shownId = ""                 # the session shown last
+  pinnedId = ""                # the one the user chose to see
+  seenIds: seq[string]         # the sessions there, the last time read
+  seenApps: seq[string]
+
   demoOn* = getEnv("NOWPLAYING_DEMO").len > 0    ## the made-up player shown
+
+proc sources*(): int =
+  ## How many apps have media to show.
+  seenIds.len
+
+proc nextSource*() =
+  ## The next app's media shown, and kept to while it is there.
+  if seenIds.len < 2: return
+  var i = seenIds.find(shownId)
+  i = (i + 1) mod seenIds.len
+  pinnedId = seenIds[i]
+  shownId = pinnedId
 
 proc readNowPlaying*(): NowPlaying =
   if demoOn: return demoState()
@@ -134,7 +154,12 @@ proc readNowPlaying*(): NowPlaying =
   result.access = canSeeSessions()
   if not result.access: return
   let all = mediaSessions()
-  let i = choose(all, shownId)
+  seenIds.setLen 0
+  seenApps.setLen 0
+  for s in all:
+    seenIds.add s.id
+    seenApps.add s.app
+  let i = choose(all, shownId, pinnedId)
   if i < 0:
     if not onAndroid() and getEnv("NOWPLAYING_REAL").len == 0:
       # (a desktop with nothing playing: the made-up player, to see and test the app)

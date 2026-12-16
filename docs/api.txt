@@ -1040,6 +1040,7 @@ module retroui/core
   proc frameCostUs(pct: int): int
   proc framePacingNow(on: bool)
   proc frameTime(): float
+  proc frameTimelinesTold(): int
   proc frameTree(): lent seq[FrameNode]
   proc frameTreeSame(): bool
   proc frameVerdict(): FrameVerdict
@@ -1098,6 +1099,7 @@ module retroui/core
   proc layoutY(): int
   proc lifted(): bool
   proc linkIsSafe(url: string): bool
+  proc literalLabel(s: string): string
   proc longPressed(): bool
   proc lookChanged(): bool
   proc lookSchemes(look: UiLook): tuple[light, dark: Theme]
@@ -2152,6 +2154,7 @@ module retroui/floating
   proc floatingBlurred(): bool
   proc floatingHidden(): bool
   proc floatingPlace(): tuple[x, y, screenW, screenH: int]
+  proc floatingTap(r: Rect): bool
   proc floatingWindow(): bool
   proc hideFloating()
   proc moveFloatingWindow(x: int; y: int)
@@ -2449,6 +2452,7 @@ module retroui/gfx
   proc drawBitmap(r: Rect; b: Bitmap)
   proc drawBitmap(r: Rect; b: Bitmap; radius: float; squircle = false)
   proc drawBitmapCover(r: Rect; b: Bitmap)
+  proc drawBitmapFaded(r: Rect; b: Bitmap; alpha: int; radius = 0.0; squircle = false)
   proc drawBitmapPart(b: Bitmap; src: Rect; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32)
   proc drawBitmapRound(b: Bitmap; cx: float; cy: float; r: float; angle = 0.0; alpha = 255; smooth = true)
   proc drawBitmapTurned(b: Bitmap; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true)
@@ -2543,6 +2547,7 @@ module retroui/gfx
   proc pixelIconChar(i: int): string
   proc pixelOf(b: Bitmap; x: int; y: int): uint32
   proc pixelsReady(b: Bitmap): bool
+  proc plainTextStyle(bold = false): TextStyle
   proc polygon(pts: openArray[(float, float)]; c: Color)
   proc polygonShaded(pts: openArray[(float, float)]; top: Color; bottom: Color)
   proc popClip()
@@ -2840,6 +2845,7 @@ module retroui/gpubackend
   var gpuBackendMakers
   var gpuCacheFolder
   var gpuEarly
+  var gpuFrontBuffer
   var gpuGlassNs
   var gpuKitVersion
   var gpuMemoryAsked
@@ -3984,7 +3990,7 @@ module retroui/mediasession
   proc setSessionVolume(s: MediaSession; v: int): bool
   type MediaKey enum: mkPlay mkPause mkPlayPause mkStop mkNext mkPrevious mkSeekTo mkSeekBy mkRaise
   type MediaKeyEvent fields: key ms
-  type MediaSession fields: id app title artist album durationMs positionMs playing canPlay canPause canNext canPrevious canSeek actions artUrl speed readAt volume volumeMax canSetVolume
+  type MediaSession fields: id app title artist album durationMs positionMs playing canPlay canPause canNext canPrevious canSeek actions artUrl speed readAt volume volumeMax canSetVolume artStamp
   type NowPlaying fields: title artist album artPath playing positionMs durationMs canNext canPrevious canSeek video
 
 module retroui/memwatch
@@ -7771,6 +7777,7 @@ module retroui/switches
   proc setFontAtStart(face: string)
   proc setFramePacing(on: bool)
   proc setFrameStats(on = true)
+  proc setFrameTimelines(on: bool)
   proc setFrontBufferInk(on: bool)
   proc setGameInput(on = true)
   proc setGlPrograms(on: bool)
@@ -7783,6 +7790,7 @@ module retroui/switches
   proc setGpuFrames(api: string)
   proc setGpuKeep(on: bool)
   proc setGpuStrips(on: bool)
+  proc setHangWatch(on: bool)
   proc setInstancing(on: bool)
   proc setLateStart(on: bool)
   proc setLookAtStart(look: string)
@@ -8827,7 +8835,7 @@ module retroui/uirelays/screen
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch
   type SurfaceRelays fields: lockSurface presentSurface
   type TextExtent fields: w h
-  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove setBlurBehind nativeWindow
+  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank shownId glassNs setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove setBlurBehind nativeWindow
   type WindowsRelays fields: openWindow closeWindow setTitle layout target toFront framed
   var drawRelays
   var fontRelays
@@ -9124,6 +9132,7 @@ module retroui/vulkan
   proc vulkanBackendOffscreen(w: int; h: int)
   proc vulkanConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
   proc vulkanDevice(): string
+  proc vulkanDeviceLosses(): int
   proc vulkanEarlyEnd()
   proc vulkanEarlyFinished(): bool
   proc vulkanEarlyMs(): float
@@ -9134,8 +9143,10 @@ module retroui/vulkan
   proc vulkanFramesOff()
   proc vulkanFramesOn(): bool
   proc vulkanFramesShown(): int
+  proc vulkanFrontBuffer(on: bool): bool
   proc vulkanIncremental(): bool
   proc vulkanKeptBytes(): int
+  proc vulkanLoseDeviceAt(shown: int)
   proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
   proc vulkanReady(): bool
   proc vulkanRendererError(): string
@@ -9400,8 +9411,8 @@ module retroui/widgets
   proc listbox(items: openArray[string]; sel: var int; rows = 6; w = 0; tabs: openArray[int] = []; enabled = true): bool
   proc lookGap(): int
   proc lumaOfColor(c: Color): int
-  proc marquee(s: string; w = 0; color = Color(); bold = false; speed = 30.0)
-  proc marqueeText(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0; pause = 1500; key = "")
+  proc marquee(s: string; w = 0; color = Color(); bold = false; speed = 30.0; fade = 0)
+  proc marqueeText(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0; pause = 1500; key = ""; fade = 0)
   proc materialBehind(mark: int; r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1)
   proc materialLabel(label: string; value = ""; ink = Color(); apart = false)
   proc materialMuted(): Color
@@ -9505,6 +9516,7 @@ module retroui/widgets
   proc windowFrame(r: Rect; border = 5)
   proc withAlpha(c: Color; a: int): Color
   proc wrapLines(s: string; maxW: int; bold = false): seq[string]
+  proc wrapLines(s: string; maxW: int; st: TextStyle): seq[string]
   proc wrapLinesKept(s: string; maxW: int; bold = false): ptr seq[string]
   proc wrapsMade(): int
   template barOver(area: Rect; body: untyped)
