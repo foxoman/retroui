@@ -25,6 +25,8 @@ type
     kind, x, y, button, clicks, mods, flags: int32
     key: array[24, char]          ## KeyboardEvent.code; the text of a text event
     dx, dy, pressure: float32
+    time: float64                 ## (0.99.30) the browser's time of it, ms of performance.now() --
+                                  ## the program's clock (`rl_now`); 0 not told
 
 const
   weMove = 1'i32
@@ -107,7 +109,8 @@ proc layoutNow(): ScreenLayout =
   ScreenLayout(width: winW, height: winH, scaleX: 1, scaleY: 1, uiScale: winScale, touch: winTouch)
 
 proc webCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
-  rwWindowOpen("", cint(layout.width), cint(layout.height), 0)
+  # (0.99.30: 1 -- RETRO_LOW_LATENCY=1, `setLowLatency`: a canvas drawn past the page's compositor)
+  rwWindowOpen("", cint(layout.width), cint(layout.height), cint(ord(getEnv("RETRO_LOW_LATENCY") == "1")))
   readSize()
   layout = layoutNow()
 
@@ -228,8 +231,10 @@ proc translate(w: WebEvent) =
   of weMove:
     var e = input.Event(kind: MouseMoveEvent, x: w.x, y: w.y, hasMods: true, mods: mods,
                         fromMouse: (w.flags and 1) != 0, pen: (w.flags and 2) != 0,
-                        pressure: w.pressure)
-    if queue.len > 0 and queue[^1].kind == MouseMoveEvent: queue[^1] = e
+                        pressure: w.pressure, time: int64(w.time), moveUs: int64(w.time * 1000))
+    if queue.len > 0 and queue[^1].kind == MouseMoveEvent:
+      if queue[^1].time > 0: e.time = queue[^1].time   # (the first's time, the latest's place)
+      queue[^1] = e
     else: queue.add e
   of weDown, weUp:
     let b = case w.button
@@ -241,7 +246,7 @@ proc translate(w: WebEvent) =
     var e = input.Event(kind: if w.kind == weDown: MouseDownEvent else: MouseUpEvent,
                         x: w.x, y: w.y, button: b, hasMods: true, mods: mods,
                         fromMouse: (w.flags and 1) != 0, pen: (w.flags and 2) != 0,
-                        pressure: w.pressure)
+                        pressure: w.pressure, time: int64(w.time))
     if w.kind == weDown:
       let now = ticks()
       let near = max(4, 4 * winScale div 100)
