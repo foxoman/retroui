@@ -1207,12 +1207,26 @@ proc setPageLink*(link: string; step = true) =
 proc openSettings*(kind = ""): bool {.discardable.} =
   ## Opens the system's settings: `kind` "" (the main page), "wifi",
   ## "bluetooth", "display", "sound", "battery", "location", "app" (this
-  ## app's page; Android) -- where the system has such a page. False when it
-  ## could not.
+  ## app's page; Android) -- where the system has such a page; 0.99.32: "storage", "memory",
+  ## "developer" too (`openSystemSettings`). False when it could not.
   try:
     when androidApp:
       if not javaAvailable(): return false
+      if kind == "memory":
+        # (Android's memory page, where the system has it -- else its developer options, where
+        # "Memory" is)
+        let it = javaNew("android.content.Intent")
+        if not it.isNil:
+          discard javaCall(it, "setClassName", "com.android.settings",
+                           "com.android.settings.Settings$MemorySettingsActivity")
+          discard javaActivity("startActivity", it)
+          let ok = javaError().len == 0
+          javaRelease(it)
+          if ok: return true
+        return openSettings("developer")
       let action = case kind
+        of "storage": "android.settings.INTERNAL_STORAGE_SETTINGS"
+        of "developer": "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
         of "wifi": "android.settings.WIFI_SETTINGS"
         of "bluetooth": "android.settings.BLUETOOTH_SETTINGS"
         of "display": "android.settings.DISPLAY_SETTINGS"
@@ -1241,6 +1255,7 @@ proc openSettings*(kind = ""): bool {.discardable.} =
         of "sound": "com.apple.preference.sound"
         of "battery": "com.apple.preference.battery"
         of "location": "com.apple.preference.security?Privacy_LocationServices"
+        of "storage", "memory": "com.apple.settings.Storage"
         else: ""
       result = systemRelays.openUrl("x-apple.systempreferences:" & pane)
     elif defined(windows):
@@ -1251,7 +1266,25 @@ proc openSettings*(kind = ""): bool {.discardable.} =
         of "sound": "sound"
         of "battery": "batterysaver"
         of "location": "privacy-location"
+        of "storage": "storagesense"
+        of "memory": "about"
+        of "developer": "developers"
+        of "app": "appsfeatures"
         else: ""
       result = systemRelays.openUrl("ms-settings:" & page)
   except CatchableError:
     result = false
+
+type SystemSettingsPage* = enum
+  ## (0.99.32) A page of the system's settings (`openSystemSettings`).
+  sspMain = "", sspWifi = "wifi", sspBluetooth = "bluetooth", sspDisplay = "display",
+  sspSound = "sound", sspBattery = "battery", sspLocation = "location",
+  sspStorage = "storage", sspMemory = "memory", sspDeveloper = "developer",
+  sspAppDetails = "app"   ## this app's own page
+
+proc openSystemSettings*(page: SystemSettingsPage): bool {.discardable.} =
+  ## (0.99.32) Opens `page` of the system's settings, where it has it (`openSettings`): Android
+  ## its pages' intents -- memory: its Memory page where the system has one, else the developer
+  ## options --; iOS this app's page always; macOS, Windows their settings' pages. False when it
+  ## could not.
+  openSettings($page)

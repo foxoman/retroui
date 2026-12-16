@@ -21,6 +21,10 @@
 ## `dock`            docked panels as Photoshop's: tabbed groups, icons, floating palettes
 ## `charts`          21 kinds of business chart, CSV tables, PNG export
 ## `planning`        kanban, Gantt, agenda, org chart, KPI tiles
+## `dashboard`       cards as tall as their content, progress rings, number tiles, meters,
+##                   trends, busy bars, notices; parts rising in, numbers counting up (0.99.32)
+## `shellparts`      a sidebar, rows dragged into order in sections and folders, a command
+##                   palette, a peek window: a browser's parts (0.99.32)
 ## `report`, `pdf`   reports from Nim or HTML templates; PDF; printing; preview
 ## `templates`       Mustache-style text templates
 ## `mapview`         a world map with values, markers and routes
@@ -101,11 +105,11 @@ export core, widgets, business, extras, markdown, icons, nerdicons, pixelicons,
 import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
                 report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect,
                 drive, undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
-                modern, nif, persist, appstate, powerwatch]
+                modern, nif, persist, appstate, powerwatch, dashboard, shellparts]
 export records, desktop, planning, view3d, mapview, htmlview, native, media,
        report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect, drive,
        undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
-       persist, appstate, powerwatch
+       persist, appstate, powerwatch, dashboard, shellparts
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)

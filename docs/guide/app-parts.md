@@ -1063,7 +1063,7 @@ Label / value lines as a widget: `factList({"Size": "4.5 KB",
 
 ## bottomNav, fab
 
-The parts of a phone app: the navigation bar at the bottom and the round floating button.
+The parts of a phone app: the navigation bar at the bottom and the round floating button. `bottomNav(..., transition = ptSlide)` with `navPages(page): body` (0.99.32) draws the page going and the page coming together as the place changes, slid or faded.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1091,7 +1091,7 @@ discard fab(nfPlus, "New")
 
 ```nim
 proc bottomNav*(items: openArray[(string, string)]; sel: var int;
-                badges: openArray[string]; search = -1): bool {.discardable.}
+                badges: openArray[string]; search = -1; transition = ptNone): bool {.discardable.}
 ```
 
 `bottomNav` with a badge on the places that have news: a number in a red capsule at the top
@@ -1100,13 +1100,15 @@ would like to know of but needn't see at once. `search`: the place that is searc
 the glass effect a round button of its own at the bar's end, apart from the others.
 
 ```nim
-proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.}
+proc bottomNav*(items: openArray[(string, string)]; sel: var int;
+                transition = ptNone): bool {.discardable.}
 ```
 
 The navigation bar of a phone app at the bottom of the window: a glyph
 and a label per place (`[(nfHome, "Home"), (nfSearch, "Search")]`).
 Call it before the content (like `statusbar`). True when `sel` changed.
 While the on-screen keyboard is up it is left out, as phone apps leave it (`keyboardUp`).
+`transition` (0.99.32): how `navPages` changes the pages it draws -- faded, slid.
 
 ```nim
 proc fab*(glyph: string; tip = ""; color = Color()): bool
@@ -1115,6 +1117,23 @@ proc fab*(glyph: string; tip = ""; color = Color()): bool
 The round "floating action button" at the bottom right, over the
 content (the main action of a screen: new message, add item). Call it
 after the status or navigation bar and before the content.
+
+```nim
+template navPages*(page: int; body: untyped)
+```
+
+The pages of a `bottomNav` or a `navRail` (0.99.32): `body` draws the page `navPage` -- while
+`page` changes, twice, the page going and the page coming together, as the `bottomNav`'s or `navRail`'s `transition` has
+them (`navTransition`) (faded, slid the way the places are in order) for a page's movement (`motionFor`,
+`mkPage`); the one going takes no input. At once with less movement asked.
+
+```nim
+discard bottomNav([(nfHome, "Home"), (nfCog, "Settings")], page, transition = ptSlide)
+navPages(page):
+  case navPage
+  of 0: homePage()
+  else: settingsPage()
+```
 
 ## bottomNav with badges and a search place
 

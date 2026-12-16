@@ -1,10 +1,39 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.32 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.32
+
+- A dashboard's parts (`retroui/dashboard`, in `import retroui`), every look, light and dark --
+  use them, never a ring or a tile drawn by hand:
+
+  ```nim
+  risen(0):                                           # (comes in as its page opens)
+    surfaceCard("Memory"):                            # (as tall as what is in it)
+      cardTrailing: pill("Busy", warnColor())
+      if ringProgress(used, 0, 100, inner = swap, caption = "in use").clicked: showGb = not showGb
+  row([-1, -1, -1]):
+    statTile("Available", tAvail, availFrac, goodColor())
+  trendChart(trend, 0, 100, version = sampleNo)       # (glides left as each value comes)
+  meterBar(0.7); busyBar(working); noticeCard(nfShield, "Root", "Needs root.", bkWarning)
+  ```
+
+  `legendDot(color, title, detail)`; `tableRow(..., meter = frac, meterColor = c)`; `countUp(v,
+  suffix = "%")` for `drawTabular`; `beat(key)` / `pulse(key)`; `arc(..., to = c2, glow = 4)`;
+  `beginSurfaceCard(onTap = true, elevation = 1)` / `endSurfaceCard()` for a card to tap. Left
+  alone two seconds they jump, not glide (`liveMs(ms)` for a glide of your own): no timer of yours.
+- Pages that slide: `bottomNav(places, page, transition = ptSlide)` (or `navRail`), then
+  `navPages(page): case navPage ...` -- both pages drawn while it moves.
+- A browser's parts (`retroui/shellparts`): `sidebar(open, width): body` (in a `row([0, -1])`),
+  `sortableList(rows, sel, closable = true)` (sections, folders, dragged into order),
+  `commandPalette(open, query, items)` (-2: what is typed), `peekWindow(open, expanded, title):
+  body`. Two panes: `split(pos, -1): a do: b`.
+- `segmented` in a `tableGroup` fills the row; `row([-1, 0]): space(0); button("OK")` puts OK at
+  the end; a bottom sheet's content is inset as a table row's words.
 
 ## New in 0.99.22
 
@@ -399,6 +428,17 @@ its procs typed: `import retroui/webbind`, `webBind addNote` (the page:
 `await retro.call("addNote", n)`; `webClientTs()` its TypeScript), events with
 `webEmit(key, name, json)` (`retro.on`), other sites allowed with `webTrust`.
 
+**A browser** (0.99.32; Retro Navigator is one): `webSuspend(key)` lets a tab go and keeps its
+history and place (drawn again, it wakes; `webSuspended`); `webFind(key, text, forward)` --
+`ev.findCurrent` of `ev.findTotal`; `ev.windows` the new windows a page asked for (open them as
+tabs, or not); `ev.menu` a long press or a right click (`menu.link`, `menu.image`); `ev.favicon`,
+`ev.security`; a download's `name`, `mime`, `size`; `webRules([WebRule(pattern: "ads.example",
+action: wrBlock)])` for each request, `webInject([WebInjection(site, js, css, atStart)])`,
+`webDesktopMode`, `webUserAgent`, `webForceDark`, `webProfile(key, "work", private)`.
+`webCapabilities()` says what the engine here has: show only that (Android's WebView keeps no
+profiles apart). `useWebEngine("gecko")` with `import retro_geckoview` (packages/: Android, arm64)
+makes GeckoView the engine of every page.
+
 **Grid sorting:** the grid does not reorder your data. Keep the order in
 your own variables, pass it in for the header's arrow, and sort a list of
 row numbers when a header is clicked:
@@ -573,6 +613,8 @@ costs what its visible rows cost.
 | A sheet of your own without `sheetScrim` | the page under it still takes taps; Back closes the app | `if sheetScrim(t, r): open = false` before its face |
 | A text box with no label before it | a screen reader reads nothing | a label first, or `accessName("...")` |
 | Expecting `grid` to sort the data | the rows stay as they are | sort on `ev.sorted` yourself |
+| A ring, a tile or a meter drawn by hand on a dashboard | one look only, no screen reader, text made each frame | `ringProgress`, `statTile`, `meterBar` (0.99.32) |
+| A page's parts timed from a `pageAt` of your own | one more variable to set at every page change | `risen(i): body` (0.99.32): timed from the page's opening by itself |
 
 ## In five lines
 

@@ -19,7 +19,7 @@ set -u
 cd "$(dirname "$0")/.."
 # (0.99.31: mail@Cancel, higdesk@OK -- their first start's wizard and tip closed: a fresh home opens
 # them, as for a user; CI said "a dialog is open" of both since 0.99.23)
-names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail@Cancel native podcast communicator tasks grow music site retrodns gallery higdesk@OK higphone starcatch nowplaying dial reel retroboard photo~20 filemanager taskman}"
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail@Cancel native podcast communicator tasks grow music site retrodns gallery higdesk@OK higphone starcatch nowplaying dial reel dhakira retroboard photo~20 filemanager taskman}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0

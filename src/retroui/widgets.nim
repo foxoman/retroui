@@ -877,9 +877,11 @@ proc rimLight*(r: Rect; radius: float) =
   let lw = max(1, dp(1))
   let reach = float(dp(160))
   let rr = int(ceil(max(0.0, min(radius, float(min(r.w, r.h)) / 2))))
-  proc lit(x, y: int): int =
-    let d = sqrt(float((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y)))
-    let k = max(0.0, 1.0 - d / reach)
+  # (0.99.32: a template, not a closure -- one was made each frame the pointer was near a card)
+  template lit(atX, atY: int): int =
+    let dx = float(atX - p.x)
+    let dy = float(atY - p.y)
+    let k = max(0.0, 1.0 - sqrt(dx * dx + dy * dy) / reach)
     int(peak * k * k)
   let seg = max(2, dp(3))
   var x = r.x + rr

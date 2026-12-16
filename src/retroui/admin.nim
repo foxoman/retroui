@@ -8,7 +8,8 @@
 ## It runs on a thread of its own, so the window keeps drawing while the
 ## system asks and the command runs. The first call with a key starts it;
 ## each later one says how it goes, until it is no longer `adWaiting` --
-## then the key is free again, and the next call starts it anew.
+## then the key is free again, and the next call starts it anew. `runAsRoot` (0.99.32): a shell
+## command as root -- a rooted Android's su, the computer's administrator elsewhere.
 ##
 ## .. code-block:: nim
 ##   import retroui, retroui/admin
@@ -30,8 +31,8 @@ import uirelays/drivers/winimport   # (Windows' functions in the import table: w
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 const posixDesktop = not (androidApp or defined(ios) or defined(wasm) or defined(js) or
                           defined(windows))
-when posixDesktop: import std/osproc
-when posixDesktop and not defined(macosx): import std/os
+when posixDesktop or androidApp: import std/osproc
+when (posixDesktop and not defined(macosx)) or androidApp: import std/os
 
 type
   AdminState* = enum
@@ -124,6 +125,34 @@ when defined(windows) and not defined(js):
   proc CoInitializeEx(r: pointer; flags: uint32): int32 {.stdcall, winapi: "ole32", importc.}
   proc CoUninitialize() {.stdcall, winapi: "ole32", importc.}
 
+when androidApp:
+  proc suPath(): string =
+    ## (the device's su: where rooting puts it -- Magisk, KernelSU, APatch, the old ones --, else
+    ## on the PATH; "" none)
+    for p in ["/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su", "/system_ext/bin/su",
+              "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su", "/debug_ramdisk/su"]:
+      if fileExists(p): return p
+    findExe("su")
+
+proc rootNow(command: string): AdminRun =
+  ## (`command` run by the device's su, waited for: on the job's thread)
+  when androidApp:
+    let su = suPath()
+    if su.len == 0: return AdminRun(state: adNone, output: "This device has no su: it is not rooted.")
+    try:
+      # (no input: su's own prompt is its app's dialog, not this stdin)
+      let (output, code) = execCmdEx(quoteShell(su) & " -c " & quoteShell(command) & " </dev/null",
+                                     options = {poStdErrToStdOut, poEvalCommand})
+      let low = output.toLowerAscii
+      if code != 0 and ("denied" in low or "not allowed" in low or "rejected" in low or
+                        ("not permitted" in low and "su" in low)):
+        AdminRun(state: adRefused, output: output.strip)
+      else: AdminRun(state: adDone, code: code, output: output.strip)
+    except CatchableError as e:
+      AdminRun(state: adFailed, output: e.msg)
+  else:
+    AdminRun(state: adNone, output: command)
+
 proc runNow(exe: string; args: seq[string]; why: string): AdminRun =
   ## (the command run as the administrator, waited for: on the job's thread)
   when androidApp or defined(ios) or defined(wasm) or defined(js):
@@ -191,12 +220,20 @@ when compileOption("threads") and not defined(js) and not defined(wasm):
   # as it ended, what Nim's cycle collector had begun for it -- a soak of Retro DNS grew
   # 1.5 MB a minute)
   var
-    asks: Channel[(string, string, seq[string], string)]
+    asks: Channel[(string, string, seq[string], string, bool)]
     done: Channel[(string, AdminRun)]
     worker: Thread[void]
     opened = false
     waiting: Table[string, bool]
     came: Table[string, AdminRun]
+
+  proc roomFor[T](c: var Channel[T]; n: int) =
+    ## (`n` sent and taken before the worker starts: Nim's channel reads its size unlocked while a
+    ## send grows it -- a race ThreadSanitizer names --, so it grows here, with one thread)
+    # shortcut: more than `n` waiting at once grows it again (the same harmless read), a channel of
+    # the kit's own if that is ever not enough
+    for _ in 0 ..< n: c.send(default(T))
+    for _ in 0 ..< n: discard c.recv()
 
   proc work() {.thread.} =
     while true:
@@ -204,20 +241,17 @@ when compileOption("threads") and not defined(js) and not defined(wasm):
       if a[0].len == 0: break
       var r: AdminRun
       {.cast(gcsafe).}:
-        r = runNow(a[1], a[2], a[3])
+        r = if a[4]: rootNow(a[1]) else: runNow(a[1], a[2], a[3])
       done.send((a[0], r))
 
-proc runAsAdmin*(key, exe: string; args: openArray[string] = []; why = ""): AdminRun =
-  ## Runs `exe` with `args` as the administrator, the system asking the user
-  ## (`why`: the reason macOS's dialog gives). The first call with `key`
-  ## starts it and says `adWaiting`; ask again with the same key (each
-  ## frame, or in `wakeIn`'s) until it says how it went.
-  when androidApp or defined(ios) or defined(wasm) or defined(js):
-    AdminRun(state: adNone, output: "There is no administrator to ask here.")
-  elif compileOption("threads"):
+proc ask(key, exe: string; args: openArray[string]; why: string; root: bool): AdminRun =
+  ## (`runAsAdmin`'s and `runAsRoot`'s: started on the thread, or how it went)
+  when compileOption("threads") and not defined(js) and not defined(wasm):
     if not opened:
       asks.open()
       done.open()
+      asks.roomFor(8)
+      done.roomFor(8)
       opened = true
       createThread(worker, work)
     while true:
@@ -231,7 +265,42 @@ proc runAsAdmin*(key, exe: string; args: openArray[string] = []; why = ""): Admi
       return
     if key notin waiting:
       waiting[key] = true
-      asks.send((key, exe, @args, why))
+      asks.send((key, exe, @args, why, root))
     AdminRun(state: adWaiting)
   else:
-    runNow(exe, @args, why)
+    if root: rootNow(exe) else: runNow(exe, @args, why)
+
+proc runAsAdmin*(key, exe: string; args: openArray[string] = []; why = ""): AdminRun =
+  ## Runs `exe` with `args` as the administrator, the system asking the user
+  ## (`why`: the reason macOS's dialog gives). The first call with `key`
+  ## starts it and says `adWaiting`; ask again with the same key (each
+  ## frame, or in `wakeIn`'s) until it says how it went. Phones: `adNone` at once -- a rooted
+  ## Android's root is `runAsRoot`'s.
+  when androidApp or defined(ios) or defined(wasm) or defined(js):
+    AdminRun(state: adNone, output: "There is no administrator to ask here.")
+  else:
+    ask(key, exe, args, why, false)
+
+proc canRunAsRoot*(): bool =
+  ## (0.99.32) A command can be run as root here (`runAsRoot`): a rooted Android -- its su is
+  ## there (whether it lets this app is asked as it runs) --, or a computer whose administrator
+  ## can be asked (`canRunAsAdmin`).
+  when androidApp: suPath().len > 0
+  elif defined(ios) or defined(wasm) or defined(js): false
+  else: canRunAsAdmin()
+
+proc runAsRoot*(key, command: string; why = ""): AdminRun =
+  ## (0.99.32) Runs the shell `command` as root, off the frame, answering as `runAsAdmin` does
+  ## (`adWaiting` until it ran; `adDone` with its `code` and `output`; `adRefused`; `adNone`
+  ## where there is no root -- an Android not rooted, an iPhone, the web). A rooted Android: its
+  ## `su -c` (the root app asks its owner the first time); a computer: `sh -c` as the
+  ## administrator (Windows: `cmd /c`), the system asking (`why`).
+  ##
+  ## .. code-block:: nim
+  ##   let r = runAsRoot("swap", "swapon /data/local/app.swap")
+  ##   if r.state == adWaiting: wakeIn(200)
+  when androidApp: ask(key, command, [], why, true)
+  elif defined(ios) or defined(wasm) or defined(js):
+    AdminRun(state: adNone, output: "There is no root here.")
+  elif defined(windows): runAsAdmin(key, "cmd.exe", ["/c", command], why)
+  else: runAsAdmin(key, "/bin/sh", ["-c", command], why)

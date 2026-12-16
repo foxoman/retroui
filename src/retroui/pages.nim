@@ -53,8 +53,10 @@ var
 
 proc pagesChanged*() =
   ## The page shown changed (0.99): what `sharedRect` draws on both moves. `push`, `pop` and
-  ## `goHome` say it themselves; an app switching its pages its own way says it.
+  ## `goHome` say it themselves; an app switching its pages its own way says it. 0.99.32: what
+  ## rises in as a page opens (`risen`) starts again (`notePageOpened`).
   inc pageGen
+  notePageOpened()
 
 proc sharedRect*(key: string; r: Rect; ms = 360): Rect =
   ## Where to draw the picture `key` -- a poster, a face -- this frame (0.99, a shared element):

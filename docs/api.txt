@@ -15,8 +15,10 @@ module retroui
 module retroui/admin
   proc appleScriptText(s: string): string
   proc canRunAsAdmin(): bool
+  proc canRunAsRoot(): bool
   proc posixCommand(exe: string; args: openArray[string]): string
   proc runAsAdmin(key: string; exe: string; args: openArray[string] = []; why = ""): AdminRun
+  proc runAsRoot(key: string; command: string; why = ""): AdminRun
   proc windowsArgs(args: openArray[string]): string
   type AdminRun fields: state code output
   type AdminState enum: adNone adWaiting adDone adRefused adFailed
@@ -993,6 +995,7 @@ module retroui/core
   proc classicFrameWanted(): bool
   proc closeRequested(): bool
   proc color(r: int; g: int; b: int; a = 255): Color
+  proc columnFilled(): bool
   proc columnsFor(minW: int; maxCols = 6): int
   proc controlSizes(): ControlSizes
   proc dp(v: int): int
@@ -1102,6 +1105,7 @@ module retroui/core
   proc lifted(): bool
   proc linkIsSafe(url: string): bool
   proc literalLabel(s: string): string
+  proc liveMs(ms: int): int
   proc longPressed(): bool
   proc lookChanged(): bool
   proc lookSchemes(look: UiLook): tuple[light, dark: Theme]
@@ -1130,6 +1134,7 @@ module retroui/core
   proc noteMainScroll(area: Rect; was: int; now: int)
   proc noteMenuBar(first: Id)
   proc noteMotion()
+  proc notePageOpened()
   proc notePlaced(r: Rect)
   proc noteTextCaret(r: Rect)
   proc noteTipHelp(text: string)
@@ -1140,6 +1145,7 @@ module retroui/core
   proc overView(key: string; r: Rect)
   proc overlayBars(): bool
   proc pageMoving(): bool
+  proc pageOpened(): int
   proc panShare(id: uint32; area: Rect; vx: int; hiX: int; vy: int; hiY: int): tuple[dx, dy: int]
   proc peekFaults(): string
   proc peekId(label: string): Id
@@ -1154,7 +1160,7 @@ module retroui/core
   proc popId()
   proc pressWarningsSaid(): seq[string]
   proc pseudoText(s: string): string
-  proc pushFrame(r: Rect; reserve = 0; inPage = false)
+  proc pushFrame(r: Rect; reserve = 0; inPage = false; filled = false)
   proc pushId(key: int)
   proc pushId(key: string)
   proc pushIdOf(kind: string; key: string)
@@ -1165,6 +1171,7 @@ module retroui/core
   proc resizable(): bool
   proc resizedAt(id: Id; r: Rect): bool
   proc responsive(compact: T; medium: T; expanded: T): T
+  proc restingMs(): int
   proc rightToLeft(): bool
   proc rowHeight(): int
   proc runWhenStill(work: proc () {.closure.})
@@ -1383,6 +1390,7 @@ module retroui/core
   var optionLetters
   var pageBar
   var pageBarX
+  var pageLeaving
   var pauseHooks
   var placeGlide
   var pressWarnings
@@ -1424,6 +1432,32 @@ module retroui/d3d11frames
   proc d3d11FramesOff()
   proc d3d11FramesOn(): bool
   proc d3d11FramesShown(): int
+
+module retroui/dashboard
+  proc beat(key: string)
+  proc beginRisen(i: int; ms = 420; step = 70; dy = 22; comesFrom = rfBelow)
+  proc beginSurfaceCard(title = ""; pad = -1; corner = -1.0; tint = Color(); onTap = false; elevation = 0; key = "")
+  proc busyBar(shown = true; h = 0; color = Color(); name = "Busy"; key = "")
+  proc cardFace(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false)
+  proc cardTitleRow(): Rect
+  proc countUpAt(id: Id; value: float; ms = 700; decimals = 0; suffix = ""): lent string
+  proc endRisen(i = 0)
+  proc endSurfaceCard(): Hit
+  proc legendDot(color: Color; title: string; detail = ""; key = "")
+  proc meterBar(frac: float; color = Color(); h = 0; name = ""; key = "")
+  proc noticeCard(glyph: string; title: string; text: string; kind = bkInfo; key = "")
+  proc pulse(key: string; ms = 700; steps = 0): float
+  proc ringProgress(value: float; lo = 0.0; hi = 1.0; size = 0; width = 0; color = Color(); inner = NaN; innerColor = Color(); label = ""; caption = ""; name = ""; countUp = true; roundEnds = true; to = Color(); glow = 0; key = ""): Hit
+  proc statTile(label: string; value: float; decimals = 0; suffix = ""; frac = NaN; color = Color(); glyph = ""; key = "")
+  proc statTile(label: string; value: string; frac = NaN; color = Color(); glyph = ""; key = "")
+  proc trendChart(values: openArray[float]; lo = 0.0; hi = 100.0; version = -1; h = 0; color = Color(); smooth = true; fill = true; grid = 3; points = 60; name = ""; key = "")
+  template cardTrailing(body: untyped)
+  template countUp(value: float; ms = 700; decimals = 0; suffix = ""; key = ""): untyped
+  template risen(i: int; body: untyped)
+  template risen(i: int; comesFrom: RiseFrom; body: untyped)
+  template surfaceCard(body: untyped)
+  template surfaceCard(title: string; body: untyped)
+  type RiseFrom enum: rfBelow rfRight rfOpen
 
 module retroui/dastkhat
   const DastkhatFamily
@@ -1833,8 +1867,8 @@ module retroui/extras
   proc beginCard(title = "")
   proc beginExpander(label: string; open: var bool): bool
   proc beginSurface(s: Surface; w = 0; h = 0; key = "")
-  proc bottomNav(items: openArray[(string, string)]; sel: var int): bool
-  proc bottomNav(items: openArray[(string, string)]; sel: var int; badges: openArray[string]; search = -1): bool
+  proc bottomNav(items: openArray[(string, string)]; sel: var int; badges: openArray[string]; search = -1; transition = ptNone): bool
+  proc bottomNav(items: openArray[(string, string)]; sel: var int; transition = ptNone): bool
   proc busyState(msg: string; h = -1)
   proc checkFields()
   proc checkedFill(r: Rect; c: Color)
@@ -1845,6 +1879,7 @@ module retroui/extras
   proc colorWell(c: var Color; key: string; w = 0; title = "Color"; enabled = true; alpha = false): bool
   proc dismissToast()
   proc drawFacts(x: int; y: int; w: int; facts: openArray[(string, string)]; bottom = high(int)): int
+  proc drawMeter(r: Rect; frac: float; color = Color(); id: Id = 0)
   proc drawSpinner(cx: int; cy: int; d: int; color = Color())
   proc drawSurface(r: Rect; s: Surface)
   proc drawSwitch(track: Rect; on: bool; enabled: bool; down = false; thumbX = -1)
@@ -1890,13 +1925,16 @@ module retroui/extras
   proc usageBar(used: int64; total: int64; w = 0; h = 0)
   template card(title: string; body: untyped)
   template expander(label: string; open: var bool; body: untyped)
+  template navPages(page: int; body: untyped)
   template surface(s: Surface; body: untyped)
   type BannerKind enum: bkInfo bkSuccess bkWarning bkError
   type ChipEvent fields: clicked closed
   type DropZone fields: files browse over
   type LineViewEvent fields: activated copied
+  type NavTransition enum: ptNone ptFade ptSlide
   type Surface fields: blur face corner shadow border pad
   var customColors
+  var navTransition
   var tabBarMinimizes
 
 module retroui/feed
@@ -2427,7 +2465,7 @@ module retroui/gfx
   proc addPageReader(exts: openArray[string]; read: PageReader)
   proc addPictureReader(exts: openArray[string]; read: PictureReader)
   proc anchoredX(x: int; w: int; align: Align): int
-  proc arc(cx: float; cy: float; r: float; a0: float; a1: float; width: float; c: Color; round = true)
+  proc arc(cx: float; cy: float; r: float; a0: float; a1: float; width: float; c: Color; round = true; to = Color(); glow = 0.0)
   proc arcOf(c: Cmd): tuple[cx, cy, r, hw, cm, sm, hs: float32, round: bool]
   proc argbOf565(v: uint16): uint32
   proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
@@ -3160,45 +3198,61 @@ module retroui/htmlview
   proc registerWebEngine(name: string; e: WebEngineProcs)
   proc reply(c: WebCall; value: JsonNode = newJNull())
   proc send(c: WebCall; value: JsonNode)
+  proc useWebEngine(name: string)
   proc webAllow(key: string; hosts: openArray[string])
   proc webAppFolder(folder: string)
   proc webAppUrl(path = "index.html"): string
   proc webAutoplay(key: string; on: bool)
   proc webBlockList(hosts: openArray[string]; patterns: openArray[string] = []; spared: openArray[string] = [])
   proc webBroadcast(event: string; value: JsonNode = newJNull())
+  proc webCapabilities(engineName = ""): set[WebCapability]
   proc webClearData()
   proc webClose(key = "")
+  proc webDesktopMode(key: string; on: bool)
   proc webEmit(key: string; event: string; value: JsonNode = newJNull())
   proc webEngineNames(): seq[string]
+  proc webFind(key: string; text: string; forward = true)
+  proc webFindClear(key: string)
   proc webFocus(key: string)
+  proc webForceDark(key: string; on: bool)
   proc webGoBack(key = ""): bool
   proc webGoForward(key = ""): bool
   proc webHandle(name: string; handler: WebHandler)
+  proc webInfoState(info: string): WebNativeState
+  proc webInject(items: openArray[WebInjection])
   proc webMute(key: string; on: bool)
   proc webPermit(key: string; allowed: set[WebPermission])
   proc webPost(key: string; message: string)
   proc webPrint(key: string)
+  proc webProfile(key: string; profile: string; private = false)
   proc webReload(key = "")
+  proc webRestore(key: string)
+  proc webRules(rules: openArray[WebRule])
   proc webRun(key: string; js: string): int
   proc webScrollBars(key: string; kit = true)
+  proc webSetting(key: string; name: string; value: string)
   proc webSnapshot(key: string): Bitmap
   proc webSnapshotNow(key: string)
   proc webStartScript(key: string; js: string)
   proc webStop(key = "")
+  proc webSuspend(key: string)
+  proc webSuspended(key: string): bool
   proc webTrust(key: string; origins: openArray[string])
-  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = ""; inFrame = false): lent WebEvent
+  proc webUserAgent(key: string; agent: string)
+  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = webEngineChosen; inFrame = false): lent WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages
   type HtmlImageSource
   type HtmlPageInfo fields: height right text words links images wantedImages
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
-  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input
-  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready
+  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input restore find setting rules inject caps place
+  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready favicon security windows menu findCurrent findTotal
   type WebHandler
   type WebResult fields: id value error
   var useSystemWebView
   var webEngine
+  var webEngineChosen
 
 module retroui/http
   proc formDecode(s: string): seq[(string, string)]
@@ -4078,7 +4132,7 @@ module retroui/mobile
   proc indexBar(letters: openArray[string]; h = 0): int
   proc messageBubble(text: string; kind = bkTheirs; time = ""; maxW = 0)
   proc navBar(title: string; back = ""; action = ""; enabled = true; done = false; menu = false; cancel = ""; actionEnabled = true): NavPick
-  proc navRail(labels: openArray[string]; sel: var int; glyphs: openArray[string]; w = 0; badges: openArray[string] = []; key = "navrail"): bool
+  proc navRail(labels: openArray[string]; sel: var int; glyphs: openArray[string]; w = 0; badges: openArray[string] = []; key = "navrail"; transition = ptNone): bool
   proc pageDots(page: var int; pages: int; enabled = true; label = "Page"): bool
   proc quantity(v: var int; lo: int; hi: int; step = 1; w = 0; enabled = true; label = ""): bool
   proc ratingStars(v: var int; stars = 5; size = 0; enabled = true): bool
@@ -4101,7 +4155,8 @@ module retroui/mobile
   proc swipeRow(title: string; actions: openArray[string]; detail = ""; glyph = ""; colors: openArray[Color] = []; back = Color(); key = ""): SwipeHit
   proc tableButton(title: string; destructive = false; enabled = true): bool
   proc tableMoved(): tuple[moved: bool, a, b: int]
-  proc tableRow(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = ""; enabled = true; key = ""; picture: Bitmap = nil; tint = Color(); selected = false; count = ""): TableHit
+  proc tableRadius(): float
+  proc tableRow(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = ""; enabled = true; key = ""; picture: Bitmap = nil; tint = Color(); selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit
   proc tableSwitch(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true; tint = Color()): bool
   proc texture(r: Rect; kind: Texture; tint = Color(); lineH = 0)
   proc timeWheels(h: var int; m: var int; minuteStep = 1; hours12 = false; enabled = true): bool
@@ -4300,6 +4355,7 @@ module retroui/native
   proc nativeLib(names: varargs[string]): NativeLib
   proc nativeProc(lib: NativeLib; name: string): T
   proc openSettings(kind = ""): bool
+  proc openSystemSettings(page: SystemSettingsPage): bool
   proc osVersion(): lent string
   proc pageLink(): string
   proc pageUrl(path: string): string
@@ -4326,6 +4382,7 @@ module retroui/native
   type JObject
   type NativeLib
   type SystemPrefs fields: reduceMotion highContrast reduceTransparency textScale
+  type SystemSettingsPage enum: sspMain sspWifi sspBluetooth sspDisplay sspSound sspBattery sspLocation sspStorage sspMemory sspDeveloper sspAppDetails
 
 module retroui/nerdicons
   const nerdIconNames
@@ -7596,6 +7653,21 @@ module retroui/shell
   proc registerFileTypes(exts: openArray[string]; description: string; icon = ""): bool
   proc setDockMenu(items: openArray[string]): bool
 
+module retroui/shellparts
+  proc beginPeek(open: var bool; expanded: var bool; title: string; key = "peek"): bool
+  proc beginSidebar(open: var bool; width: var int; key = "sidebar"; minW = 160; maxW = 480): bool
+  proc commandPalette(open: var bool; query: var string; items: openArray[PaletteItem]; placeholder = "Search, or type an address"; rows = 8): int
+  proc endPeek()
+  proc endSidebar()
+  proc sidebarRect(): Rect
+  proc sidebarSwipe(page: var int; count: int; key = "sidebar"): bool
+  proc sortableList(rows: var seq[SortRow]; sel: var int; closable = false; key = "sortable"): SortEvent
+  template peekWindow(open: var bool; expanded: var bool; title: string; body: untyped)
+  template sidebar(open: var bool; width: var int; body: untyped)
+  type PaletteItem fields: title detail glyph kind weight
+  type SortEvent fields: clicked toggled closed moved
+  type SortRow fields: title detail glyph section folder open depth key
+
 module retroui/shelves
   proc backdropHeader(b: Bitmap; height: int; drift = 3; tint = Color()): Rect
   proc bigNumeral(r: Rect; n: int)
@@ -7870,9 +7942,11 @@ module retroui/sysmon
   type HistoryPoint fields: at cpu memUsed memPercent diskRate netRate cores
   type NetInfo fields: name rxRate txRate rxTotal txTotal
   type ProcInfo fields: pid ppid name exe command user state cpu memory threads readRate writeRate cpuSeconds started nice
-  type Sample fields: at cpu cores memTotal memUsed memAvailable memCached swapTotal swapUsed disks volumes nets battery charging uptime processes threadCount seesAll stale readMs
+  type Sample fields: at cpu cores memTotal memUsed memAvailable memCached swapTotal swapUsed disks volumes nets battery charging uptime processes threadCount seesAll stale readMs memInfo swaps swappiness zramSize zramStored zramCompressed zramAlgorithm pressure lowMemory lowThreshold
   type StartupItem fields: name command where enabled canChange forAll
+  type SwapArea fields: name kind size used priority
   type VolumeInfo fields: path device total free
+  var sampleWakes
 
 module retroui/system
   proc battery(): Battery
@@ -9228,12 +9302,18 @@ module retroui/webnative
   proc webNativeSuspend(key: string)
   proc webNativeTake(key: string): WebNativeState
   proc wildRegex(pattern: string): string
-  type WebDownload fields: url file progress done failed
+  type WebCapability enum: wcSessions wcSuspend wcSnapshot wcFind wcContextMenu wcNewWindow wcIntercept wcRedirect wcInject wcUserAgent wcDesktopMode wcForceDark wcProfiles wcPrivate wcExtensions wcTrackingProtection wcInFrame
+  type WebDownload fields: url file progress done failed name mime size
+  type WebInjection fields: site js css atStart
   type WebInput fields: kind x y button dx dy key mods text
   type WebInputKind enum: wiMove wiDown wiUp wiWheel wiKey wiText wiFocus wiBlur wiLeave
-  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone
+  type WebMenu fields: shown x y link image text
+  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone favicon security windows menu findCurrent findTotal
   type WebNav enum: wnBack wnForward wnReload wnStop wnPrint
   type WebPermission enum: wpCamera wpMicrophone wpLocation wpNotifications
+  type WebRule fields: pattern action to
+  type WebRuleAction enum: wrAllow wrBlock wrRedirect
+  type WebSecurity enum: wsUnknown wsSecure wsInsecure wsBroken
   var webFramesBySnapshot
   var webPageBase
 

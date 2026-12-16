@@ -15,6 +15,17 @@
 ## own -- this device's own model sends nothing anywhere (Options > AI
 ## Connector).
 ##
+## 0.7 (Retro Nim UI 0.99.32), what a tablet's browser has now, in the same
+## 1995 dress: the tabs down a sidebar (View > Tabs Sidebar, F9) -- dragged
+## into order, their pictures on its second page --, two tabs side by side
+## (View > Split View, Ctrl+\), the command palette (Ctrl+K: tabs, history,
+## bookmarks and commands found together), a link looked at in a window over
+## the page before it is opened (a long press or a right click on it: Peek),
+## tabs asleep woken where they were, find in page counted, a page's new
+## window as a tab, and the engine chosen (Options > Web Engine): the
+## system's, or GeckoView where the app is built with retro_geckoview
+## (`-d:navigatorGecko`; Android, arm64).
+##
 ##   nimble navigator     (or: nim c -r -d:release examples/navigator.nim;
 ##                         Linux and BSD: libwebkit2gtk-4.1 installed)
 ##
@@ -24,9 +35,10 @@ import std/[os, strutils, json, math, hashes]
 import retroui, retroui/[aiconnect, aichat, modelstore, jobs, devicemodel]
 from retroui/system import revealFile   # (Downloads: Show in Folder)
 import navigator/[places, pages, markup]
+when defined(navigatorGecko): import retro_geckoview   # (GeckoView: Options > Web Engine)
 
 const
-  NavigatorVersion = "0.6.0"
+  NavigatorVersion = "0.7.0"
   SleepAfter = 5 * 60_000                          # a tab not seen this long sleeps (ms)
   IconPng = staticRead("assets/navigator-icon.png")
   Directory = [("&Welcome", "about:welcome"),
@@ -117,6 +129,23 @@ var
   navAi: AiSettings                   # (Options > AI Connector: the service)
   navAiLoaded = false
   reader = ""                         # the page as the Reader shows it (HTML)
+  # (0.7) the sidebar of tabs and its pictures, two tabs side by side, the command palette, a link
+  # peeked at, the engine
+  showSide = prefs.getOrDefault("sidebar", "off") == "on"
+  sideW = 240
+  sidePage = 0
+  sideRows: seq[SortRow]
+  sideSel = 0
+  sideOf = Hash(-1)
+  splitOn = false
+  splitPos = 440
+  paletteOpen = false
+  paletteQuery = ""
+  paletteItems: seq[PaletteItem]
+  peekOpen, peekWhole = false
+  peekUrl = ""
+  menuLink = ""                       # (the link a page's long press or right click was on)
+  engineName = prefs.getOrDefault("engine", "system")
 
 proc historyFile(): string = dataDir(SettingsName) / "history.txt"
 proc blockFile(): string = dataDir(SettingsName) / "blocklist.txt"
@@ -203,6 +232,7 @@ proc newTab(url: string; behind = false; private = false) =
   # most then, the first closed, so its memory says what a leak would)
   if smokeOn() and tabList.len >= 8: closeTab(0)
   var n = Tab(key: "page" & $made, zoom: 1.0, progress: 100, seen: ui.now, private: private)
+  if private: webProfile(n.key, "private", private = true)   # (where the engine keeps them apart)
   webStartScript(n.key, shieldJs)
   webScrollBars(n.key, classicBars)       # (the page's own scroll bar: the kit's)
   n.go(url)
@@ -274,6 +304,8 @@ proc keepPrefs() =
   s["sleepTabs"] = (if sleepTabs: "on" else: "off")
   s["look"] = $look
   s["scrollBars"] = (if classicBars: "on" else: "off")
+  s["sidebar"] = (if showSide: "on" else: "off")
+  s["engine"] = engineName
   s["adsAllowed"] = adsAllowedOf(prefs).join(" ")
   s.setBookmarks(marks)
   saveSettings(SettingsName, s)
@@ -288,9 +320,13 @@ proc addMark() =
   else: status = "This page is in the bookmarks already"
 
 proc findInPage(backwards = false) =
-  ## The next match of the find bar's text on the page (`window.find`).
+  ## The next match of the find bar's text on the page: the engine's own, its matches counted
+  ## (0.7), where it has it; else the page's `window.find`.
   if finder.what.len == 0:
     finder.open = true
+    return
+  if wcFind in webCapabilities():
+    webFind(t.key, finder.what, not backwards)
     return
   findAsk = webRun(t.key, "window.find(" & $(%finder.what) & "," & $finder.matchCase & "," &
                           $backwards & ",true)")
@@ -444,6 +480,58 @@ var
 
 setToolbarLook(blTextBelow)
 
+useWebEngine(engineName)              # (0.7: the engine chosen, for the tabs made from here)
+
+var
+  links0: seq[string]                 # (0.7: the new windows the page asked for: tabs, made after)
+  findCurrent, findTotal = 0          # (find in page's matches, as the engine counts them)
+
+proc sideContent() =
+  ## (0.7) The sidebar: the tabs -- dragged into order, a click shows one, its x closes it --, and,
+  ## swiped to its second page, their pictures.
+  sidebarSwipe(sidePage, 2)
+  if sidePage == 0:
+    # (its rows made again when the tabs changed)
+    var k = hash(tabList.len)
+    for x in tabList: k = k !& hash(tabName(x)) !& hash(x.asleep) !& hash(x.private)
+    if k != sideOf:
+      sideOf = k
+      sideRows.setLen(0)
+      sideRows.add SortRow(title: "Tabs", section: true)
+      for x in tabList:
+        sideRows.add SortRow(title: tabName(x), glyph: (if x.private: nfEyeSlash elif x.asleep: nfMoon else: nfGlobe),
+                             key: x.key)
+    sideSel = cur + 1
+    let e = sortableList(sideRows, sideSel, closable = true, key = "navigator:tabs")
+    if e.clicked > 0: cur = e.clicked - 1
+    if e.closed > 0: closeTab(e.closed - 1)
+    if e.moved >= 0:
+      # (the tabs in the rows' new order, the one shown followed)
+      var order: seq[Tab]
+      let shownKey = t.key
+      for r in sideRows:
+        for x in tabList:
+          if x.key == r.key and r.key.len > 0: order.add x
+      if order.len == tabList.len:
+        tabList = order
+        for i, x in tabList:
+          if x.key == shownKey: cur = i
+      sideOf = Hash(-1)
+    if button("&New Tab"): newTab(homeOf(prefs))
+  else:
+    # (each tab's picture: asked as this page shows, drawn as it comes)
+    label "Tabs at a glance", bold = true
+    for i, x in tabList:
+      if i != cur and ui.frameNo mod 120 == 0: webSnapshotNow(x.key)
+      let pic = webSnapshot(x.key)
+      let r = place(0, dp(96), fill = true)
+      if pic != nil: drawBitmap(r, pic)
+      else:
+        fill(r, ui.theme.field)
+        box(r, ui.theme.shadow)
+      text(r.x + dp(4), r.y + r.h - FontH - dp(2), tabName(x), ui.theme.text)
+      if control(idOfLabel("navigator:thumb", x.key), r, arButton, tabName(x)).clicked: cur = i
+
 app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = IconPng,
     version = NavigatorVersion:
   if themeColors() != colorsNow: applyShields()   # (the first frame, and a theme changed)
@@ -506,6 +594,12 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
         readerAsk = webRun(t.key, ReaderJs)
       if menuItem("S&ummary", enabled = native and t.shown.len > 0): askSummary()
       menuSeparator()
+      if menuItem("Tabs Side&bar", "F9", checked = showSide):
+        showSide = not showSide
+        keepPrefs()
+      if menuItem("Split &View", "Ctrl+\\", checked = splitOn, enabled = tabList.len > 1): splitOn = not splitOn
+      if menuItem("Command &Palette...", "Ctrl+K"): (paletteOpen = true; paletteQuery = "")
+      menuSeparator()
       if menuItem("Document So&urce", enabled = native):
         sourceAsk = webRun(t.key, "document.documentElement.outerHTML")
     menu "&Go":
@@ -534,6 +628,15 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
       if menuItem("&Security Preferences..."): openPrefs(2)
       if menuItem("&Network Preferences..."): openPrefs(3)
       if menuItem("AI Co&nnector..."): showAi = true
+      submenu "Web &Engine":
+        # (the system's, or GeckoView where the app has it: tabs opened from now on)
+        for name in webEngineNames():
+          let label = if name == "gecko": "&GeckoView" else: "&System"
+          if menuItem(label, checked = (if engineName == "system": name == "system" else: name == engineName)):
+            engineName = name
+            useWebEngine(name)
+            keepPrefs()
+            for x in tabList.mitems: x.remake()
       menuSeparator()
       if menuItem("Allow Ads on This S&ite", checked = adsHere,
                   enabled = shBlockAds in shields and host.len > 0):
@@ -602,6 +705,11 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
   if hotkeyPressed("Ctrl+Shift+T") and closedTabs.len > 0: newTab(closedTabs.pop())
   if hotkeyPressed("Ctrl+Shift+Delete"): showClear = true
   if hotkeyPressed("Ctrl+Shift+S") and native and not mk.open: takeShot()
+  if hotkeyPressed("F9"):
+    showSide = not showSide
+    keepPrefs()
+  if hotkeyPressed("Ctrl+\\") and tabList.len > 1: splitOn = not splitOn
+  if hotkeyPressed("Ctrl+K"): (paletteOpen = true; paletteQuery = "")
   if hotkeyPressed("F11"):
     userFull = not userFull
     fullScreenWindow(userFull or pageFull)
@@ -637,8 +745,8 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
       for (name, url) in Directory:
         if button(name): t.go(if url.len > 0: url else: Searches[searchOf(prefs)][2])
 
-  # the tabs, when there are two or more
-  if tabList.len > 1 and bars:
+  # the tabs, when there are two or more (in the sidebar instead, when it shows)
+  if tabList.len > 1 and bars and not showSide:
     var k = hash(tabList.len)
     for i in 0 ..< tabList.len:
       template x: untyped = tabList[i]
@@ -665,6 +773,11 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
       if menuItem("&New Tab", "Ctrl+T"): newTab(homeOf(prefs))
       if menuItem("&Duplicate Tab"):
         newTab(if tabList[i].shown.len > 0: tabList[i].shown else: tabList[i].asked)
+      if menuItem("Put to &Sleep", enabled = i != cur and not tabList[i].asleep and
+                  wcSuspend in webCapabilities()):
+        # (0.7: its memory given back now; shown again, it wakes where it was)
+        webSuspend(tabList[i].key)
+        tabList[i].asleep = true
       menuSeparator()
       if menuItem("&Close Tab", "Ctrl+W"): closeTab(i)
       if menuItem("Close &Other Tabs"):
@@ -685,12 +798,14 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     # (made again when what it says changed)
     let bk = hash(mk.open) !& hash(mk.status) !& hash(status) !& hash(t.loading) !& hash(t.shown) !&
              hash(t.asked) !& hash(native) !& hash(shBlockAds in shields) !& hash(adsHere) !&
-             hash(t.blocked + t.kept) !& hash(t.progress) !& hash(FontH)
+             hash(t.blocked + t.kept) !& hash(t.progress) !& hash(FontH) !& hash(findCurrent) !&
+             hash(findTotal) !& hash(finder.open)
     if bk != barOf or barWs.len == 0:
       barOf = bk
       barFirst = if mk.open and mk.status.len > 0: mk.status
                  elif mk.open: "Draw on the picture with the tools above; Save Picture keeps it"
                  elif status.len > 0: status
+                 elif finder.open and findTotal > 0: "Match " & $findCurrent & " of " & $findTotal
                  elif t.loading: "Loading " & (if t.shown.len > 0: t.shown else: t.asked) & "..."
                  elif not native: "No web engine here: pages on the web open in your browser"
                  else: "Document: Done"
@@ -725,8 +840,34 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     # whose random input WebKitGTK's own memory grows under)
     # (the page given as it is kept: `pageFor`'s copy of it, every frame, was the welcome page's
     # whole HTML; 0.99.21: the event the view keeps, not a copy of it -- `webView` gives it lent)
-    let ev {.cursor.} = webView(pageOf(cur), key = t.key,
-                                engine = if webEngine == weKit: weKit else: weSystem)
+    # (0.7: the sidebar of tabs beside the page, and two tabs side by side)
+    let area = rect(layoutX(), layoutY(), layoutWidth(), max(dp(60), remainingH()))
+    var sw = 0
+    if showSide and bars:
+      pushFrame(rect(area.x, area.y, area.w, area.h))
+      sidebar(showSide, sideW):
+        sideContent()
+      sw = sidebarRect().w
+      discard popFrame()
+    pushFrame(rect(area.x + sw, area.y, area.w - sw, area.h))
+    var evp: ptr WebEvent
+    let other = if splitOn and tabList.len > 1: (if cur + 1 < tabList.len: cur + 1 else: cur - 1) else: -1
+    if other >= 0:
+      beginSplit(splitPos, -1)
+      evp = addr webView(pageOf(cur), key = t.key, engine = if webEngine == weKit: weKit else: weSystem)
+      splitNext()
+      tabList[other].seen = ui.now
+      tabList[other].asleep = false
+      let ev2 {.cursor.} = webView(pageOf(other), key = tabList[other].key,
+                                   engine = if webEngine == weKit: weKit else: weSystem)
+      if tabList[other].title != ev2.title: tabList[other].title = ev2.title
+      tabList[other].loading = ev2.loading
+      endSplit()
+    else:
+      evp = addr webView(pageOf(cur), key = t.key, engine = if webEngine == weKit: weKit else: weSystem)
+    discard popFrame()
+    discard place(0, area.h, fill = true)
+    template ev: untyped = evp[]
     if t.nextGo.len > 0 and t.asked == "about:blank":
       t.asked = t.nextGo
       t.nextGo = ""
@@ -804,6 +945,14 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
                  of "back": "The video is back in the page"
                  of "full": "The video is full screen (Esc ends it)"
                  else: "No video on this page"
+    # (0.7: a new window the page asked for, a tab; its long press or right click, a menu; find in
+    # page's count)
+    for u in ev.windows: links0.add u
+    if ev.menu.shown and (ev.menu.link.len > 0 or ev.menu.image.len > 0):
+      menuLink = if ev.menu.link.len > 0: ev.menu.link else: ev.menu.image
+      openPopupMenu("navigator:link", ui.mx, ui.my)
+    findCurrent = ev.findCurrent
+    findTotal = ev.findTotal
     var links: seq[(string, bool)]              # (links into a new tab: made after)
     for m in ev.messages:
       if m.startsWith("blocked:"):
@@ -814,6 +963,12 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     for (u, behind) in links:
       newTab(u, behind)
       if behind: status = "Opened in a new tab: " & u
+    for u in links0: newTab(u)
+    links0.setLen(0)
+  popupMenu "navigator:link":                    # (a link's menu: its own tab, a peek, its address)
+    if menuItem("Open Link in New &Tab"): newTab(menuLink, behind = true)
+    if menuItem("&Peek at Link"): (peekUrl = menuLink; peekOpen = true; peekWhole = false)
+    if menuItem("&Copy Link Address"): putClipboardText(menuLink)
 
   # the picture of the page asked for: marked up when it comes
   if shotWait > 0:
@@ -831,7 +986,8 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
   if sleepTabs:
     for i, x in tabList.mpairs:
       if i != cur and not x.asleep and x.shown.len > 0 and ui.now - x.seen > SleepAfter:
-        x.remake()
+        # (0.7: asleep where the engine can -- woken where it was, its Back kept; else made again)
+        if wcSuspend in webCapabilities(): webSuspend(x.key) else: x.remake()
         x.asleep = true
 
   # the keys (while the page has the keyboard, its own come first)
@@ -994,8 +1150,9 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     else:
       var names: seq[string]
       for d in downloads:
-        let name = if d.file.len > 0: d.file.extractFilename else: d.url
-        names.add name & "\t" & (if d.failed: "failed" elif d.done: "done" else: $d.progress & " %")
+        let name = if d.name.len > 0: d.name elif d.file.len > 0: d.file.extractFilename else: d.url
+        names.add name & (if d.size > 0: " (" & $(d.size div 1024) & " KB)" else: "") & "\t" &
+                  (if d.failed: "failed" elif d.done: "done" else: $d.progress & " %")
       downloadSel = clamp(downloadSel, 0, downloads.high)
       discard listbox(names, downloadSel, rows = 8, tabs = [dp(380)])
       let d = downloads[downloadSel]
@@ -1065,6 +1222,52 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     row:
       spring()
       if button("Close", isDefault = true): showSource = false
+
+  # (0.7) the command palette: the tabs, the bookmarks, the history and the commands, found together
+  if paletteOpen:
+    if paletteItems.len == 0 or paletteQuery.len == 0:
+      paletteItems.setLen(0)
+      for i, x in tabList: paletteItems.add PaletteItem(title: tabName(x), detail: x.shown, kind: "Tab", weight: 3)
+      for m in marks: paletteItems.add PaletteItem(title: m.title, detail: m.url, kind: "Bookmark", weight: 2)
+      for i, h in history:
+        if i >= 200: break
+        paletteItems.add PaletteItem(title: (if h.title.len > 0: h.title else: h.url), detail: h.url,
+                                     kind: "History", weight: 1)
+      for c in ["New Tab", "New Private Tab", "Split View", "Tabs Sidebar", "Find on Page", "Downloads",
+                "Take a Screenshot", "Reader"]:
+        paletteItems.add PaletteItem(title: c, kind: "Command", weight: 0.5)
+    let pick = commandPalette(paletteOpen, paletteQuery, paletteItems)
+    if pick == -2: t.go(locationUrl(paletteQuery, Searches[searchOf(prefs)][1]))
+    elif pick >= 0:
+      let it = paletteItems[pick]
+      case it.kind
+      of "Tab":
+        for i, x in tabList:
+          if x.shown == it.detail and tabName(x) == it.title: cur = i
+      of "Bookmark", "History": t.go(it.detail)
+      else:
+        case it.title
+        of "New Tab": newTab(homeOf(prefs))
+        of "New Private Tab": newTab(homeOf(prefs), private = true)
+        of "Split View": splitOn = not splitOn
+        of "Tabs Sidebar": showSide = not showSide
+        of "Find on Page": finder.open = true
+        of "Downloads": showDownloads = true
+        of "Take a Screenshot": takeShot()
+        of "Reader": readerAsk = webRun(t.key, ReaderJs)
+        else: discard
+
+  # (0.7) a link peeked at: its page in a window over this one -- made whole, or a tab of its own
+  peekWindow(peekOpen, peekWhole, peekUrl):
+    discard webView(peekUrl, key = "peek", engine = if webEngine == weKit: weKit else: weSystem)
+    row:
+      spring()
+      if button("Open in &Tab"):
+        newTab(peekUrl)
+        peekOpen = false
+  if not peekOpen and peekUrl.len > 0:      # (dismissed: its page let go of)
+    webClose("peek")
+    peekUrl = ""
 
   aboutBox(showAbout, "Retro Navigator", NavigatorVersion,
            ["A web browser in the manner of 1995's, made with Retro Nim UI.",

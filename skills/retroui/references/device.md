@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.32 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -171,7 +171,13 @@ the memory, the disks, the network, the battery, every process),
 computer's administrator (a setting of the whole computer): `import
 retroui/admin` -- `runAsAdmin(key, exe, args, why)` each frame until it is
 not `adWaiting` (the system asks: UAC, polkit's pkexec, macOS's password
-dialog; `adNone` on phones and pages; `canRunAsAdmin()`). An Android app's
+dialog; `adNone` on phones and pages; `canRunAsAdmin()`). A rooted Android's root (0.99.32):
+`runAsRoot(key, "swapon /data/x.swap")` the same way -- its `su -c` off the frame; a computer's
+administrator elsewhere; `canRunAsRoot()`. `std/osproc` builds for Android as it is (`retroapk`
+passes `-d:useFork`). `sysmon` (0.99.32) wakes a frame for each sample (`sampleWakes`) and reads the
+memory's own: `memInfo`, `swaps`, `swappiness`, `zramSize` / `zramStored` / `zramCompressed`,
+`pressure`, Android's `lowMemory`. `openSystemSettings(sspMemory)` (`sspStorage`, `sspDeveloper`,
+`sspAppDetails`...) opens the system's settings there. An Android app's
 own Java (a service, a receiver, a VPN): `retroapk --java:DIR` puts
 DIR/classes.dex in as classes2.dex and DIR/manifest.txt's entries in the
 manifest; call it by reflection (`retroui/native`). examples/retrodns.nim

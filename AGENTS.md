@@ -1023,6 +1023,13 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   imports them; a package's `classes.dex` is made by its `build-dex.sh` and
   kept (`retro_exoplayer`'s holds Media3 and Guava, shrunk and moved under
   its own name by R8: its NOTICE.txt and THIRD-PARTY-NOTICES.md say so).
+  `retro_geckoview` (0.99.32) is the exception: its `classes.dex` is built against GeckoView
+  from Mozilla's Maven by its `build-dex.sh` and not kept (`.gitignore`): CI builds it, then
+  Retro Navigator's arm64 APK with GeckoView taken by `retroapk --maven` -- this machine cannot
+  reach that Maven. Its engine answers "info" as `RetroWeb` does (`webInfoState` reads both);
+  its built-in web extension is `packages/retro_geckoview/src/android/assets/retro-gecko` (`retroapk` puts a Java
+  folder's `assets/` in the APK); its page is drawn by GeckoDisplay into a SurfaceView the kit
+  lays out (`glueView`, through the engine's `place`), never GeckoView's own View.
   `retro_cef` (0.99.20) is built against a CEF distribution never kept in the repository
   (`get-cef.sh` fetches it in CI, `-d:cefRoot`); without one it builds to nothing. Its C structs
   are CEF's own (`importc` with their headers: the C compiler lays them out); a Nim proc's name
@@ -1883,6 +1890,40 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.32 taught** (keep to it):
+  - An app's finding is fixed in the kit, then the app is written again on the kit's call: what an
+    app drew by hand twice (a ring, a tile, a meter, a trend) is a control, in every look, light
+    and dark, a node a screen reader reads, nothing made at rest -- `test_v09932` draws each in
+    each look and counts what a frame makes.
+  - `makeId` counts the same seed used again in a frame (two "OK" buttons): an id that must be the
+    same at two calls of one frame -- a beat and its pulse, a part's begin and its end -- is made
+    once and kept, or a plain hash.
+  - A template's optional untyped argument does not work, and a call's block after a named
+    argument goes to the parameter after that one: a template with a body has its options
+    first and positional (`navPages(page): body`, `surfaceCard(title): body`), the rest in a
+    `beginX` / `endX` pair. Two templates of one name whose bodies differ in place: the block is
+    checked against the other's typed parameter, and a name it injects is not there.
+  - A proc returning `lent` takes its first argument by address: give it a variable, not an
+    expression (`let cid = id + 4`), or the C compiler refuses it.
+  - Text made each frame is found where the frame makes nothing visible change: a branch of two
+    texts (`if a: tUsed else: ""` copies `tUsed`), a tuple taken apart in a `for` (its strings
+    copied), a number written into a string -- keep it (`keptText`), index the seq in place, or
+    write into a kept buffer. The Glass `rangeBar` and `rimLight` (a closure) made something each
+    frame for many releases; a new look on old code finds them.
+  - An engine's interface grows by optional procs (nil: it has none) and says what it has
+    (`caps`): an app shows only what the engine here can do. A package's engine on Android
+    answers the WebView glue's way ("info" and its notes), so the kit reads both alike
+    (`webInfoState`).
+  - Code built against a library this machine cannot fetch (GeckoView, Mozilla's Maven) is built
+    where it can be (CI's `build-dex.sh`), its API names checked against its own docs before it is
+    written; what could not be run is said in the release, not claimed.
+  - A live value (a sample each second) that glides makes thirty frames a second: left alone, a
+    monitor must wake once a sample. The dashboard's parts glide `liveMs(ms)` -- 0, there at
+    once, when nobody has been at the app two seconds (`restingMs`); `RETRO_SMOKE=14` on
+    `examples/dhakira.nim` counts it.
+  - Nim's `Channel` reads its size unlocked while a send grows it: ThreadSanitizer names it the
+    first time a thread's channel is used. A worker's channels grow before it starts (admin's
+    `roomFor`); a release's test that starts a thread is in the nightly ThreadSanitizer list.
 - **What 0.99.27 taught** (keep to it):
   - A control drawn each frame makes nothing at rest: a key of text (`path & "#" & $size`, a
     font's name and a size) is a tuple of a hash and numbers, or written into a kept buffer; a

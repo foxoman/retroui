@@ -1,5 +1,147 @@
 # Changes
 
+## 0.99.32
+
+What building Dhakira -- a memory monitor with real swap for rooted phones -- asked of the kit:
+its seven findings fixed, the parts it drew by hand made controls of the kit's, in every look,
+light and dark; and the web view made able to carry a tablet's browser -- many pages, pages
+asleep and woken, find in page, each request's rules, each page's settings, GeckoView beside the
+system's engine -- with Retro Navigator carrying it all in its 1995 dress.
+
+**From Dhakira**
+
+- `retroapk` passes `-d:useFork` itself: `std/osproc` (an app that runs a command) built for
+  Android with no `.nims` beside it -- Android before 9 has no `posix_spawn`. BUILDING says so.
+- A bottom sheet's content stands as far in from its sides as a table row's words do.
+- Harmony, dark: a segmented choice's chosen part is a soft pill of the chosen place's color
+  (`flatChosen`), its label in it -- it was the card's face on a track of nearly the same; an app
+  no longer sets `segmentStyle` each frame for it.
+- A `segmented` given no width in a `tableGroup` fills the row (`pushFrame(filled = true)`,
+  `columnFilled`).
+- `rangeBar` and `gauge` drawn flat in Harmony: rounded cells and round-ended bands, no outline,
+  no shadow under the knob; bands given no color take the scheme's good, warn and bad. Their
+  numbers kept, not written each frame (Glass made them each frame too).
+- `row([-1, 0]): space(0); button(...)` puts the button at the row's end: `space(0)` in a row of
+  widths is that column's cell, left empty (it took no cell: the button took the wide one).
+  `row: spring(); button(...)` stays the other way. Retro Photo's dialogs had the same.
+- A test's run (`RETRO_TEST=1`, `setTestMode`) keeps nothing: `restoreState` gives the default,
+  `writeStates` writes none.
+
+**A dashboard's parts** (`retroui/dashboard`, every look, light and dark, CPU and GPU, read by a
+screen reader, named for RETRO_SCRIPT, nothing made at rest -- `test_v09932` draws them all in
+each)
+
+- `surfaceCard(title): body` -- a card as tall as what is in it; `cardTrailing:` a control at its
+  title's end; `beginSurfaceCard(pad, corner, tint, onTap, elevation)` for the rest, its `Hit` from
+  `endSurfaceCard`. `cardFace(r, ...)` the look's card face for a box of one's own; Harmony's has a
+  shadow only with an `elevation`.
+- `ringProgress(value, lo, hi, ...)` -- a ring to its value, a thinner one inside (`inner`), its
+  number counting up the first time, a label and a caption, round ends or cut, a color turning
+  to another and a glow; tapped, its `Hit`; a progress bar to a screen reader, with its value.
+- `statTile(label, value, frac, color)` -- a tile of one number with a meter, folding in an
+  `adaptive` row; a number's own form glides to it.
+- `legendDot(color, title, detail)` -- what a color is, cut with "..." to its cell.
+- `meterBar(frac, color, h)` -- a thin bar gliding to its value; `drawMeter` for a place of one's
+  own; `tableRow(..., meter = frac, meterColor = c)`.
+- `trendChart(values, lo, hi, version = n)` -- the last values on a fixed scale, smooth, a soft
+  fill fading down, a light grid, a dot on the newest, gliding left a step as each value comes;
+  the GPU's shapes, no picture kept.
+- `busyBar(shown)` -- busy with no end known: 3.1's blocks crossing a sunk box, the newer looks' a
+  capsule; frames only while it can be seen; still with less movement asked. `spinner` drawn in
+  Harmony as an arc of the accent going round, and read by a screen reader as "Busy".
+- `noticeCard(glyph, title, text, kind)` -- something worth knowing, as tall as its words, tinted
+  by its kind.
+
+**Movement**
+
+- `risen(i): body` -- a part coming in as its page opens, up a little from clear, after the ones
+  before it; timed from the page's opening by itself (`pageOpened`, `notePageOpened`: a
+  `bottomNav`'s or `navRail`'s place, a page pushed), standing still with less movement asked
+  and while its page goes. `risen(i, rfRight)`, `rfOpen`; `beginRisen` for its time and distance.
+- `bottomNav(..., transition = ptSlide)` and `navRail(..., transition)` with `navPages(page): body`
+  (the page drawn `navPage`): the page going and the page coming drawn together for a page's
+  movement, faded or slid the way the places are in order; the one going takes no input.
+- `countUp(value, decimals, suffix)` -- the text of a number gliding to it, kept, written in its
+  own room as it changes; for `drawTabular`.
+- `beat(key)` and `pulse(key, ms)` -- one beat, 1 to 0.
+- Live values rest when the app is left alone: `restingMs()` is how long nobody has been at it,
+  `liveMs(ms)` the glide's time while someone is and 0 after two seconds -- `countUp`,
+  `ringProgress`, `drawMeter`, `trendChart` and `pulse` take it, so a monitor left on a table wakes
+  once a sample (Dhakira: 6 frames in its 3 s untouched, from 132). `animatedAt(..., 0)` is there
+  at once.
+- `arc(..., to = color2, glow = n)` -- an arc turning from one color to another, a soft light round
+  it; arcs, on the CPU and the GPU alike.
+
+**The system**
+
+- `runAsRoot(key, command, why)` and `canRunAsRoot()` (`retroui/admin`): a rooted Android's `su -c`
+  off the frame, answering as `runAsAdmin` does; a computer's administrator elsewhere (`sh -c`,
+  `cmd /c`). `runAsAdmin` still answers `adNone` on phones.
+- `sysmon`: a sample wakes the window's frame as it comes (`sampleWakes`, on); its memory's own
+  numbers where the system lets them be read -- `memInfo` (the kernel's lines), each swap area,
+  the swappiness, zram's size, what it holds and its algorithm, the memory's pressure (PSI) --,
+  and Android's own view of it (`lowMemory`, `lowThreshold`).
+- `openSystemSettings(sspMemory | sspStorage | sspDeveloper | sspAppDetails | ...)`: the system's
+  settings at that page (Android's intents; a memory page where the device has one, else the
+  developer options; macOS, Windows their pages; iOS the app's).
+
+**A browser's web view**
+
+- One engine interface for them all (`WebEngineProcs`): besides showing, loading, the history and
+  the input, now `restore`, `find`, `setting`, `rules`, `inject`, `caps` and `place`; `useWebEngine`
+  picks the engine of every page as the app starts (`webEngineNames`).
+- Pages asleep: `webSuspend(key)` lets a page go, its history and place kept (`webSuspended`);
+  shown again, or `webRestore`, it comes back as it was. Android: its WebView's state kept, the view
+  destroyed.
+- What a page says, the same from every engine (`WebEvent`): its icon (`favicon`), how safely it
+  came (`security`), the windows it asked for (`windows`, the app opening them as tabs or not), a
+  long press's or a right click's `menu` (a link, a picture), find in page's count
+  (`findCurrent`, `findTotal`), a download's name, type and size.
+- `webFind(key, text, forward)`, `webFindClear`; `webRules([WebRule(pattern, action, to)])` --
+  each request allowed, blocked or sent elsewhere; `webInject([WebInjection(site, js, css,
+  atStart)])`; `webUserAgent`, `webDesktopMode`, `webForceDark` (Android 10 and later),
+  `webProfile(key, profile, private)` where the engine keeps cookies apart; `webCapabilities()`
+  says what the engine has here (Android's WebView: no profiles).
+- `webInfoState(info)`: the Android glue's way of telling a page's state, for a package's engine.
+- `retro_geckoview` (packages/retro_geckoview): GeckoView as an engine (Android, arm64) -- one
+  GeckoRuntime, a GeckoSession a page, drawn by GeckoDisplay into a surface the kit lays out
+  (not GeckoView's View), touches, the wheel, keys and the on-screen keyboard given to it; its
+  delegates told as the WebView glue tells; profiles (`contextId`), private pages, tracking
+  protection, a built-in web extension for the app's scripts, styles, each request's rules and
+  the pages' icons. Its Java is built against GeckoView from Mozilla's Maven
+  (`build-dex.sh`); the APK takes GeckoView with `retroapk --maven`. `retroapk` puts a Java
+  folder's `assets/` in the APK (the extension's).
+
+**A browser's parts** (`retroui/shellparts`, every look, light and dark)
+
+- `sidebar(open, width): body` -- folds away, takes the width it is dragged to; `sidebarSwipe(page,
+  count)` its pages swiped between; `sidebarRect()` where it is.
+- `sortableList(rows, sel, closable)` -- rows in sections and folders dragged into another order,
+  into a folder under an open one; `SortEvent` says what happened.
+- `commandPalette(open, query, items)` -- one field, tabs, history and commands found together,
+  ranked by how well each matches and its weight; Enter with nothing found gives what is typed.
+- `peekWindow(open, expanded, title): body` -- a window over the page, made whole or dismissed.
+- Two panes with a bar dragged between them: `split` and `vsplit`, as they were.
+
+**Found on the way**
+
+- A card in Glass and Gloss made a closure each frame the pointer was near it (`rimLight`'s light):
+  none now. Harmony's table group headers were written in capitals each frame: kept.
+- `runAsAdmin`'s worker and the frame raced on Nim's channel growing as the first command was sent
+  (its size read unlocked; ThreadSanitizer named it as `runAsRoot` was tested): the channels grow
+  before the worker starts. `test_v09932` joins the nightly ThreadSanitizer run.
+
+**Examples**
+
+- [examples/dhakira.nim](examples/dhakira.nim): Dhakira, the memory monitor, on the kit's
+  new calls: its ring, tiles, trend, legend, meters, busy bar and notice the kit's; its root
+  `runAsRoot`, its kernel numbers `sysmon`'s; its pages rising in and sliding; no `.nims`; 326
+  lines (494 before); nothing made at rest, a frame a sample when left alone.
+- Retro Navigator 0.7: in its 1995 dress, the tabs down a sidebar (F9) dragged into order with
+  their pictures on its second page, two tabs side by side (Ctrl+\\), the command palette (Ctrl+K),
+  a link peeked at, tabs asleep woken where they were, find in page counted, a page's new window a
+  tab, and Options > Web Engine: the system's, or GeckoView with `-d:navigatorGecko`.
+
 ## 0.99.31
 
 Nim 2.4.4 or newer only; what was left deprecated, gone; every failure of 0.99.29's and

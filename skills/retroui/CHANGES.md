@@ -3,6 +3,31 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.32 (a dashboard's parts, a tablet's browser)
+
+- Draw a dashboard with the kit's parts, not by hand: `surfaceCard(title): body` (a card as tall as
+  what is in it; `cardTrailing:` at its title's end), `ringProgress(v, lo, hi, inner = ...,
+  caption = ...)`, `statTile(label, value, frac, color)`, `legendDot(color, title, detail)`,
+  `meterBar(frac)` and `tableRow(..., meter = frac)`, `trendChart(values, lo, hi, version = n)`,
+  `busyBar(shown)`, `noticeCard(glyph, title, text, bkWarning)` -- every look, light and dark.
+- A page's parts come in as it opens with `risen(i): body` -- no time of your own to keep. Pages
+  of a `bottomNav` slide or fade: `bottomNav(..., transition = ptSlide)` then `navPages(page):
+  case navPage ...`. A number counting up: `countUp(v, suffix = "%")`; a beat: `beat(key)` and
+  `pulse(key)`. Left alone two seconds, these stop gliding (`liveMs`, `restingMs`): remove your
+  own "is the person here" timer.
+- Remove what you wrote for these: `segmentStyle` set each frame for Harmony's dark segmented
+  (fixed), `w = layoutWidth()` on a `segmented` in a `tableGroup` (it fills now), a `.nims` with
+  `-d:useFork` for `std/osproc` on Android (`retroapk` passes it), your own `su -c` (use
+  `runAsRoot(key, cmd)`, off the frame), `wakeIn` for each `sysmon` sample (`sampleWakes`).
+- `space(0)` in a row of widths is an empty cell now: `row([-1, 0]): space(0); button("OK")`
+  puts OK at the end. A test's run (`RETRO_TEST=1`) keeps no state.
+- A browser: `webSuspend(key)` (asleep, woken where it was), `webFind`, `webRules`, `webInject`,
+  `webDesktopMode`, `webProfile`, `WebEvent.windows` / `.menu` / `.favicon` / `.security`;
+  `webCapabilities()` says what the engine here has -- show only that. GeckoView on Android:
+  `import retro_geckoview` and `useWebEngine("gecko")` (packages/retro_geckoview's README).
+- A browser's parts: `sidebar(open, width): body`, `sortableList(rows, sel)`, `commandPalette(open,
+  query, items)`, `peekWindow(open, expanded, title): body`.
+
 ## 0.99.31 (Nim 2.4.4 only, nothing deprecated, CI's failures fixed)
 
 - Nim 2.4.4 or newer: `nimble install` refuses an older Nim (2.2 no more).

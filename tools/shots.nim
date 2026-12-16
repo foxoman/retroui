@@ -2084,8 +2084,8 @@ example("avatar", "avatar, factList",
       factList({"Orders": "10", "Best month": "May"})
 
 example("bottomnav", "bottomNav, fab",
-        "The parts of a phone app: the navigation bar at the bottom and the round floating button.",
-        360, 160, ["bottomNav", "fab"], std3):
+        "The parts of a phone app: the navigation bar at the bottom and the round floating button. `bottomNav(..., transition = ptSlide)` with `navPages(page): body` (0.99.32) draws the page going and the page coming together as the place changes, slid or faded.",
+        360, 160, ["bottomNav", "fab", "navPages"], std3):
   var nav = 0
 do:
   label "Content"
@@ -3156,6 +3156,59 @@ example("orgchart", "orgChart",
 do:
   orgChart(orgStaff, orgSel)
 
+let eightLooks = @[lookOf("Classic", lookClassic), lookOf("Classic, dark", lookClassic, true),
+                     lookOf("Glass", lookGlass), lookOf("Glass, dark", lookGlass, true),
+                     lookOf("Gloss", lookGloss), lookOf("Gloss, dark", lookGloss, true),
+                     lookOf("Harmony", lookHarmony), lookOf("Harmony, dark", lookHarmony, true)]
+
+example("dashboard", "surfaceCard, ringProgress, statTile, legendDot, meterBar, trendChart, busyBar, noticeCard",
+        "A dashboard's parts (0.99.32, `retroui/dashboard`), in every look, light and dark: `surfaceCard` a card as tall as what is in it (a title, `cardTrailing` a control at its end, a tap with `beginSurfaceCard(onTap = true)`); `ringProgress` a ring filled to its value, a second one inside, its number counting up the first time (`countUp`), tapped as a button; `statTile` a tile of one number with a meter; `legendDot` what a color is; `meterBar` a thin bar gliding to its value (and `tableRow(meter = ...)`); `trendChart` the last values on a fixed scale, smooth, its fill fading, gliding left as each value comes (`version`) -- the GPU's shapes, no picture kept; `busyBar` and `spinner` busy with no end known; `noticeCard` something worth knowing, as tall as its words. Parts rise in as their page opens (`risen`), numbers count up (`countUp`), a dot beats (`beat`, `pulse`).",
+        620, 560, ["surfaceCard", "ringProgress", "statTile", "legendDot", "meterBar", "trendChart",
+                   "busyBar", "noticeCard", "countUp", "risen", "drawMeter", "tableRadius"], std3):
+  var dashTrend = @[52.0, 55, 54, 58, 61, 60, 63, 62, 66, 64, 63, 65]
+do:
+  row([-1, -1]):
+    surfaceCard("Memory"):
+      cardTrailing: pill("Busy", warnColor())
+      discard ringProgress(63, 0, 100, size = dp(120), inner = 20, caption = "in use", name = "Memory in use")
+      row([-1, -1]):
+        legendDot(accentColor(), "Memory", "5.1 GB of 8 GB")
+        legendDot(warnColor(), "Swap", "0.4 GB of 2 GB")
+    col:
+      row([-1, -1]):
+        statTile("Available", "2.9 GB", 0.36, goodColor())
+        statTile("Cached", "1.2 GB", 0.15, infoColor())
+      surfaceCard("The last minute"):
+        trendChart(dashTrend, 0, 100, h = dp(64), points = dashTrend.len, name = "Memory over the last minute")
+      meterBar(0.72, name = "Storage")
+      busyBar(name = "Making swap")
+  noticeCard(nfShield, "No app can add swap without root",
+             "Turning swap on is the kernel's swapon call; Android gives it to root alone.", bkWarning)
+opts(looks = eightLooks, settle = 900)
+
+example("shellparts", "sidebar, sortableList, commandPalette, peekWindow",
+        "A browser's parts (0.99.32, `retroui/shellparts`), in every look, light and dark: `sidebar` a pane that folds away, takes the width it is dragged to and swipes between its pages (`sidebarSwipe`); `sortableList` rows in sections and folders dragged into another order, a close button on the row under the pointer; `commandPalette` one field finding tabs, history and commands together, ranked; `peekWindow` a window over the page, made whole or dismissed. Two panes with a bar between them are `split`.",
+        620, 300, ["sidebar", "sortableList", "commandPalette", "peekWindow", "sidebarSwipe"], std3):
+  var shellOpen = true
+  var shellW = 220
+  var shellPage = 0
+  var shellRows = @[SortRow(title: "Today", section: true),
+                    SortRow(title: "Retro Nim UI", glyph: nfGlobe, detail: "2"),
+                    SortRow(title: "Work", folder: true, open: true),
+                    SortRow(title: "Invoices", glyph: nfGlobe, depth: 1),
+                    SortRow(title: "Calendar", glyph: nfGlobe, depth: 1),
+                    SortRow(title: "Pinned", section: true),
+                    SortRow(title: "Mail", glyph: nfGlobe)]
+  var shellSel = 1
+do:
+  row([0, -1]):
+    sidebar(shellOpen, shellW):
+      discard sortableList(shellRows, shellSel, closable = true)
+      sidebarSwipe(shellPage, 2)
+    surfaceCard("The page"):
+      paragraph("What the chosen tab shows. Drag a row to reorder it; drop it under an open folder to put it in.")
+opts(looks = eightLooks)
+
 # ======================================================================================================
 # Maps and 3D
 # ======================================================================================================
@@ -3274,12 +3327,14 @@ example("htmlview", "htmlView, htmlBlock",
            "<ul><li>North<li>South</ul>", height = 210)
 
 example("webview", "webView, webRun, webPost",
-        "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = \"name\")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
+        "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = \"name\")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has; `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
         420, 220, ["webView", "webGoBack", "webGoForward", "webReload", "webStop", "webRun",
                    "webPost", "webAllow", "webZoom", "webMute", "webAutoplay", "webFocus", "webClose", "webPermit", "webPrint",
                    "webStartScript", "webBlockList", "webScrollBars", "webClearData", "registerWebEngine", "webEngineNames", "webAppFolder", "webAppUrl",
                    "webSnapshot", "webSnapshotNow", "webHandle", "webEmit", "webBroadcast",
-                   "webTrust"], std3):
+                   "webTrust", "useWebEngine", "webSuspend", "webRestore", "webSuspended", "webFind", "webFindClear",
+                   "webSetting", "webUserAgent", "webDesktopMode", "webForceDark", "webProfile", "webRules",
+                   "webInject", "webCapabilities", "webInfoState"], std3):
   let ev = webView("html:<title>Order 1042</title><h3>Order 1042</h3>" &
                    "<p>Ready to <b>ship</b> on Sunday.</p><ul><li>12 chairs<li>2 tables</ul>",
                    height = 150, key = "order", engine = weSystem)

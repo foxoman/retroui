@@ -88,7 +88,7 @@ jobs:
           # time frames, slow under it)
           mkdir -p build/tsan
           for t in test_parallel test_bgcheck test_files test_docfs test_v09916 test_photomore test_morepictures \
-                   test_svgimport test_terminal test_downloads test_perspectivegrid test_v09931; do
+                   test_svgimport test_terminal test_downloads test_perspectivegrid test_v09931 test_v09932; do
             nim c --hints:off --warnings:off --cc:clang -d:useMalloc --debugger:native \
               --passC:-fsanitize=thread --passC:-fno-omit-frame-pointer --passL:-fsanitize=thread \
               -o:build/tsan/$t tests/$t.nim

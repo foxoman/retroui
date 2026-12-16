@@ -44,6 +44,7 @@
 import std/[strutils, tables, times, locks, algorithm]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
+import core              # (0.99.32: `wakeIn`, a frame for each sample -- `sampleWakes`)
 when not defined(wasm):
   import std/os
 when defined(macosx) and not defined(ios):
@@ -104,6 +105,12 @@ type
     name*: string
     rxRate*, txRate*: float  ## bytes a second in, out
     rxTotal*, txTotal*: int64
+  SwapArea* = object
+    ## (0.99.32) A swap area: zram's, a swap file, a partition.
+    name*: string            ## its file or device ("/dev/block/zram0")
+    kind*: string            ## "partition" or "file"
+    size*, used*: int64
+    priority*: int
   Sample* = ref object
     ## Everything read at one moment.
     at*: float               ## when (epochTime)
@@ -123,6 +130,19 @@ type
                              ## shows this program its own only)
     stale*: bool             ## the last read failed: these are the last good numbers
     readMs*: float           ## how long the read took
+    # (0.99.32: the memory's own, where the system lets them be read -- Linux, Android)
+    memInfo*: seq[tuple[name: string; bytes: int64]]
+                             ## the kernel's own lines of its memory (`/proc/meminfo`), in order
+    swaps*: seq[SwapArea]    ## each swap area (`/proc/swaps`): zram, a file, a partition
+    swappiness*: int         ## how readily the kernel swaps, 0..200 (-1 not readable)
+    zramSize*: int64         ## zram's size (0 none or not readable) ...
+    zramStored*: int64       ## ... the memory it holds ...
+    zramCompressed*: int64   ## ... and what that takes, compressed
+    zramAlgorithm*: string   ## ... how it compresses ("lz4")
+    pressure*: float         ## the memory's pressure: percent of the last 10 s some work
+                             ## waited for memory (PSI's "some avg10"; -1 not readable)
+    lowMemory*: bool         ## Android: the system thinks memory is low (ActivityManager's)
+    lowThreshold*: int64     ## ... below this much available it starts ending apps (0 unknown)
 
   HistoryPoint* = object
     ## (a sample, small: for the charts of the last minutes, and the history)
@@ -257,12 +277,50 @@ when (defined(linux) or defined(android) or defined(bsd)) and not defined(wasm):
       if c <= 0: continue
       let v = line[c + 1 .. ^1].strip.split(' ')[0]
       m[line[0 ..< c]] = (try: parseBiggestInt(v) * 1024 except ValueError: 0'i64)
+      s.memInfo.add (line[0 ..< c], m[line[0 ..< c]])
     s.memTotal = m.getOrDefault("MemTotal")
     s.memAvailable = m.getOrDefault("MemAvailable", m.getOrDefault("MemFree"))
     s.memUsed = max(0'i64, s.memTotal - s.memAvailable)
     s.memCached = m.getOrDefault("Cached") + m.getOrDefault("Buffers") + m.getOrDefault("SReclaimable")
     s.swapTotal = m.getOrDefault("SwapTotal")
     s.swapUsed = max(0'i64, s.swapTotal - m.getOrDefault("SwapFree"))
+    # (0.99.32: each swap area, the swappiness, zram, the pressure -- what can be read of them)
+    let lines = readSmall("/proc/swaps").splitLines
+    for i in 1 ..< lines.len:
+      let f = lines[i].splitWhitespace
+      if f.len >= 5:
+        s.swaps.add SwapArea(name: f[0], kind: f[1],
+                             size: (try: parseBiggestInt(f[2]) * 1024 except ValueError: 0'i64),
+                             used: (try: parseBiggestInt(f[3]) * 1024 except ValueError: 0'i64),
+                             priority: (try: parseInt(f[4]) except ValueError: 0))
+    s.swappiness = (try: parseInt(readSmall("/proc/sys/vm/swappiness").strip) except ValueError: -1)
+    s.zramSize = (try: parseBiggestInt(readSmall("/sys/block/zram0/disksize").strip) except ValueError: 0'i64)
+    if s.zramSize > 0:
+      let st = readSmall("/sys/block/zram0/mm_stat").splitWhitespace   # orig, compressed, used...
+      if st.len >= 2:
+        s.zramStored = (try: parseBiggestInt(st[0]) except ValueError: 0'i64)
+        s.zramCompressed = (try: parseBiggestInt(st[1]) except ValueError: 0'i64)
+      for a in readSmall("/sys/block/zram0/comp_algorithm").splitWhitespace:
+        if a.len > 2 and a[0] == '[': s.zramAlgorithm = a[1 .. ^2]
+    s.pressure = -1
+    for line in readSmall("/proc/pressure/memory").splitLines:
+      if line.startsWith("some"):
+        for f in line.splitWhitespace:
+          if f.startsWith("avg10="): s.pressure = (try: parseFloat(f[6 .. ^1]) except ValueError: -1.0)
+    when androidApp:
+      # (what the system itself thinks of the memory: ActivityManager.MemoryInfo)
+      if javaAvailable():
+        let am = javaActivityObj("getSystemService", "activity")
+        let mi = javaNew("android.app.ActivityManager$MemoryInfo")
+        if not am.isNil and not mi.isNil:
+          discard javaCall(am, "getMemoryInfo", mi)
+          s.lowMemory = javaCall(mi, "lowMemory") == "true"
+          s.lowThreshold = (try: parseBiggestInt(javaCall(mi, "threshold")) except ValueError: 0'i64)
+          if s.memTotal == 0:
+            s.memTotal = (try: parseBiggestInt(javaCall(mi, "totalMem")) except ValueError: 0'i64)
+            s.memAvailable = (try: parseBiggestInt(javaCall(mi, "availMem")) except ValueError: 0'i64)
+            s.memUsed = max(0'i64, s.memTotal - s.memAvailable)
+        javaRelease(mi, am)
 
   proc readProcesses(s: Sample; dt: float) =
     readBoot()
@@ -1007,6 +1065,10 @@ proc makeLocks() =
     initLock(readLock)
     locksMade = true
 
+var sampleWakes* = true
+  ## (0.99.32) `latestSample` asks for the frame a sample comes in: the window draws each one as it
+  ## comes, the app need not wake itself for them (`wakeIn`). False: the app's own frames only.
+
 proc takeSample*(): Sample =
   ## Reads the system now, on this thread (the first one has no rates:
   ## they need two reads). Use `startMonitor` and `latestSample` in a window
@@ -1014,7 +1076,7 @@ proc takeSample*(): Sample =
   makeLocks()
   withLock readLock:
     let t0 = epochTime()
-    result = Sample(at: t0, cpu: -1, battery: -1)
+    result = Sample(at: t0, cpu: -1, battery: -1, swappiness: -1, pressure: -1)
     let dt = if raw.at > 0: t0 - raw.at else: 0.0
     try:
       readAll(result, dt)
@@ -1079,7 +1141,8 @@ proc stopMonitor*() =
   stopAsked = false
 
 proc latestSample*(): Sample =
-  ## The newest sample (nil before the first). Never waits. Without threads
+  ## The newest sample (nil before the first). Never waits. With `sampleWakes` (0.99.32) the
+  ## window's next frame comes as the next sample does. Without threads
   ## (a web page) it reads here, at most once an interval.
   when not threaded:
     if running and (latest == nil or epochTime() - latest.at >= intervalMs / 1000):
@@ -1088,7 +1151,16 @@ proc latestSample*(): Sample =
       history.add pointOf(s)
       if history.len > HistoryLength: history.delete(0)
   if not running: return nil
-  withLock lock: result = latest
+  var every = 1000
+  withLock lock:
+    result = latest
+    every = intervalMs
+  if sampleWakes:
+    # (the frame the next one comes in: its time, and a little for its read)
+    let due = if result == nil: 50
+              else: int((result.at + every / 1000 - epochTime()) * 1000) + int(result.readMs) + 20
+    # (late -- a slow read --: looked for again in a tenth of a second, not each frame)
+    wakeIn(if due <= 0: 100 else: min(due, every + 50))
 
 proc monitorHistory*(): seq[HistoryPoint] =
   ## The samples of the last minutes (oldest first): for the charts.

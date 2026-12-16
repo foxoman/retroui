@@ -62,3 +62,4 @@ tests/build/
 
 # reports of tools/strix.sh
 strix_runs/
+packages/retro_geckoview/src/android/classes.dex

@@ -705,6 +705,10 @@ retroapk app.nim --name:"My App" --id:com.me.myapp \
   -o:build/MyApp.apk
 ```
 
+An app that runs a command (`std/osproc`: `execCmdEx`, `startProcess`, the kit's `runAsRoot`)
+builds as it is (0.99.32): `retroapk` passes `-d:useFork` itself -- Android before 9, the API the
+APKs are made for, has no `posix_spawn` -- so no `.nims` beside the app is needed for it.
+
 Three more an app may need: `--cleartext` lets it use plain `http://`
 addresses (Android 9 and later refuse them; without it the kit asks for
 the https address instead), `--share-target:text/plain,image/*` puts
@@ -767,6 +771,23 @@ SDK's command-line tools): what nothing uses is left out, the libraries' own `pr
 rules and aapt2's kept; `--keep-rules:FILE` adds yours, for the classes your Java reaches. The
 manifest merger takes the app's `tools:replace`, `tools:remove` and `tools:node`, and fills a
 library's `${applicationId}` and those you give with `--placeholder:key=value`.
+
+**GeckoView, Firefox's engine (0.99.32, `packages/retro_geckoview`).** A browser that shows its
+pages with GeckoView instead of Android's WebView: its Java is built against GeckoView once, then
+the APK takes GeckoView from Mozilla's Maven (arm64; GeckoView is large -- tens of MB):
+
+```sh
+sh packages/retro_geckoview/src/android/build-dex.sh        # classes.dex beside it (GECKOVIEW=version, else the newest)
+V=$(curl -s https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml |
+    sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+retroapk examples/navigator.nim --abi:arm64-v8a --permission:INTERNET --nim:-d:navigatorGecko \
+  --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview:$V \
+  --path:src --path:packages/retro_geckoview/src -o:navigator-gecko.apk
+```
+
+In the app: `import retro_geckoview` and `useWebEngine("gecko")` (Retro Navigator: Options > Web
+Engine). A Java folder's `assets/` go in the APK (the package's built-in web extension). CI builds
+it so; the GeckoView half has to be tried on a device.
 
 A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
 and faster code for a minute more of building; `--no-lto` leaves it out. Its library is

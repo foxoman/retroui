@@ -54,6 +54,7 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [grow](#grow) | Grow, a savings goal planner for phones, its years as 3D bars |
 | [dial](#dial) | Dial: a timer, alarms, a stopwatch and world clocks -- one file, and the speed log's own app |
 | [reel](#reel) | Reel: the photo library as a strip flat in the middle that bends away into a narrow neck at both sides -- one file ([lesson 21](../tutorials/21-reel/) teaches its parts) |
+| [dhakira](#dhakira) | Dhakira: an honest memory monitor, with real swap for rooted phones -- the kit's dashboard parts, one file |
 | [ramsatv](#ramsa-tv) | Ramsa TV, an IPTV player for phones, tablets and TV boxes (a folder of its own; GPL-3) |
 | [nowplaying](#now-playing) | Now Playing: what any app on the phone plays, as a record that turns, floating over the other apps (a folder of its own) |
 | [bmi](#bmi-studio) | BMI Studio, a window with a look of its own in the Glass look: the example of changing controls by their options |
@@ -1016,7 +1017,21 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   button opens in a tab behind, a link for a new window in a new tab; a
   tab's menu (Duplicate, Close Other Tabs), and tabs dragged into order;
   **private tabs** (New Private Tab, Ctrl+Shift+N) kept out of the
-  history, the session and the closed tabs;
+  history, the session and the closed tabs (and their cookies apart where the
+  engine can: `webProfile`);
+- (0.7, the kit's 0.99.32) the **tabs sidebar** (View > Tabs Sidebar, F9): the
+  tabs down the side, dragged into order, closed with their x, their
+  pictures on its second page (swiped to, or Ctrl+Right); **split view**
+  (View > Split View, Ctrl+\\): the tab and the next side by side, the bar
+  between them dragged; the **command palette** (Ctrl+K): the tabs, the
+  bookmarks, the history and the commands found together as you type, an
+  address gone to when nothing is found; a link's long press or right click:
+  Open Link in New Tab, **Peek at Link** (its page in a window over this one,
+  made whole or opened as a tab), Copy Link Address; tabs asleep woken where
+  they were (`webSuspend`: their Back kept); find in page counted ("Match 2 of
+  7"); a page's new window opened as a tab; and **Options > Web Engine**: the
+  system's, or GeckoView where the app is built with `retro_geckoview`
+  (`-d:navigatorGecko`, Android arm64 -- BUILDING.md);
 - **History** (Ctrl+H: find, go to, remove, clear), **Downloads** (Ctrl+J:
   open, show in the folder, clear the finished) and **Reader** (Ctrl+Alt+R:
   the page's article alone, in large type);
@@ -1379,6 +1394,27 @@ words are made ahead (`warmText`) so its first frame has its letters ready.
 ```sh
 nim c -r -d:release examples/dial.nim
 retroapk examples/dial.nim --name:Dial --id:net.foxoman.dial --orientation:portrait
+```
+
+## Dhakira
+
+![Dhakira: the memory as a ring with the swap inside it, three tiles, the last minute's trend, the ranges](../docs/examples/dhakira.png)
+
+`dhakira.nim` (0.99.32) is an honest memory monitor, in the Harmony look with colors of its own:
+what the memory, the swap and zram are doing, live, and -- only where the device is rooted -- a
+real swap file (mkswap, swapon) and the swappiness set. Without root it promises nothing: Android
+lets no app add swap. Its pages are the kit's dashboard parts: the memory as a `ringProgress` with
+the swap inside it, `legendDot`s, three `statTile`s, the last minute as a `trendChart` on a fixed
+scale, a `rangeBar`, a `noticeCard`; the storage's rows with a `meter`; a `busyBar` while root
+works. Its parts come in as a page opens (`risen`), its pages slide (`bottomNav(..., transition
+= ptSlide)`, `navPages`), its live dot beats (`beat`, `pulse`). The kernel's numbers are
+`sysmon`'s (`memInfo`, `swaps`, `swappiness`, zram, the pressure), each sample waking its frame;
+root is `runAsRoot`, off the frame. It builds for Android with no `.nims` and makes nothing at rest;
+left alone it wakes once a sample, its values there at once (`liveMs`).
+
+```sh
+nim c -r -d:release -d:useMalloc examples/dhakira.nim
+retroapk examples/dhakira.nim --name:"Dhakira" --id:net.foxoman.dhakira --small
 ```
 
 ## Reel

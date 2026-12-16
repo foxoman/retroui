@@ -114,6 +114,14 @@ public final class RetroWeb {
     final ArrayList<Object> heldBufs = new ArrayList<Object>();
     Object now;                        // (the newest HardwareBuffer the app was told of)
     volatile boolean gone;             // (0.99.19) its engine gone: made afresh when shown again
+    // (0.99.32) a browser's: its icon (a PNG's path), how safely it came (1 https, 2 http, 3 its
+    // certificate wrong), what find in page looks for, where the finger was last (a menu's place)
+    volatile String favicon = "";
+    volatile boolean iconTold = true;
+    volatile int security;
+    String findText = "";
+    volatile float touchX, touchY;
+    final ArrayList<String> downloadInfo = new ArrayList<String>();   // name \3 type \3 size
   }
 
   /** (0.99.19) Whether a page can be drawn in the app's frame here: laid under its picture, its
@@ -477,6 +485,109 @@ public final class RetroWeb {
   static final HashMap<String, Web> webs = new HashMap<String, Web>();
   /** The app's script for every page of a view, run as each page starts ("web.script"). */
   static final HashMap<String, String> starts = new HashMap<String, String>();
+  // (0.99.32) each page's own settings ("web.set": ua, desktop, dark), kept to be put on it each
+  // time it is made; a page let go of (asleep): its history and place ("web.suspend")
+  static final HashMap<String, HashMap<String, String>> settings = new HashMap<String, HashMap<String, String>>();
+  static final HashMap<String, Bundle> asleep = new HashMap<String, Bundle>();
+  // (0.99.32) the rules of each request ("web.rules": pattern, allow / block / redirect, to) and the
+  // scripts and styles of each site's pages ("web.inject": site, at its start, script, style)
+  static volatile String[][] rules = new String[0][];
+  static volatile String[][] injections = new String[0][];
+
+  /** (0.99.32) A rule's or an injection's pattern matches `url`: "" any; with "*" the whole address
+   *  ("*://*.site.com/ads/*"); else the site and those under it. */
+  static boolean matches(String pattern, String url) {
+    if (pattern.length() == 0) return true;
+    if (url == null) return false;
+    if (pattern.indexOf('*') >= 0) {
+      StringBuilder rx = new StringBuilder();
+      for (char c : pattern.toCharArray()) {
+        if (c == '*') rx.append(".*");
+        else if ("\\.[]{}()+-?^$|".indexOf(c) >= 0) rx.append('\\').append(c);
+        else rx.append(c);
+      }
+      try { return java.util.regex.Pattern.compile(rx.toString(), java.util.regex.Pattern.CASE_INSENSITIVE).matcher(url).matches(); }
+      catch (Throwable t) { return false; }
+    }
+    String host = "";
+    try { host = Uri.parse(url).getHost(); } catch (Throwable t) { }
+    if (host == null) return false;
+    host = host.toLowerCase();
+    String p = pattern.toLowerCase();
+    return host.equals(p) || host.endsWith("." + p);
+  }
+
+  /** (0.99.32) The first rule for `url`: its action ("allow", "block", "redirect") and where to,
+   *  null none. */
+  static String[] ruleFor(String url) {
+    for (String[] r : rules) if (r.length >= 2 && matches(r[0], url)) return r;
+    return null;
+  }
+
+  /** (0.99.32) The scripts and styles of the site of `url`, at its start or at its end: one script. */
+  static String injectFor(String url, boolean atStart) {
+    StringBuilder j = new StringBuilder();
+    for (String[] it : injections) {
+      if (it.length < 4 || !matches(it[0], url) || it[1].equals("1") != atStart) continue;
+      if (it[3].length() > 0) {
+        j.append("(function(){var s=document.createElement('style');s.textContent=")
+         .append(org.json.JSONObject.quote(it[3]))
+         .append(";(document.head||document.documentElement).appendChild(s);})();");
+      }
+      if (it[2].length() > 0) j.append(it[2]).append(';');
+    }
+    return j.toString();
+  }
+
+  /** (0.99.32) A page's own settings put on its view: what it calls itself, a computer's pages,
+   *  dark. */
+  static void applySettings(Web w) {
+    HashMap<String, String> m;
+    synchronized (settings) { m = settings.get(w.key); }
+    if (m == null) return;
+    WebSettings s = w.view.getSettings();
+    String ua = m.get("ua");
+    boolean desktop = "1".equals(m.get("desktop"));
+    try {
+      String agent = ua != null && ua.length() > 0 ? ua : null;
+      if (agent == null && desktop) {
+        // (the system's name for itself, its phone's words taken out: a computer's pages)
+        agent = WebSettings.getDefaultUserAgent(w.act).replace("; wv", "").replace(" Mobile", "")
+                  .replaceAll("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64)");
+      }
+      s.setUserAgentString(agent);
+      s.setUseWideViewPort(true);
+      s.setLoadWithOverviewMode(true);
+    } catch (Throwable t) { }
+    boolean dark = "1".equals(m.get("dark"));
+    try {
+      if (Build.VERSION.SDK_INT >= 33) s.setAlgorithmicDarkeningAllowed(dark);
+      else if (Build.VERSION.SDK_INT >= 29) s.setForceDark(dark ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
+    } catch (Throwable t) { }
+  }
+
+  /** (0.99.32) A long press or a right click on the page: what is under it told ("C"). */
+  static boolean menuAt(Web w) {
+    WebView.HitTestResult h = w.view.getHitTestResult();
+    if (h == null) return false;
+    int t = h.getType();
+    String extra = h.getExtra() == null ? "" : h.getExtra();
+    String link = "", image = "";
+    if (t == WebView.HitTestResult.SRC_ANCHOR_TYPE) link = extra;
+    else if (t == WebView.HitTestResult.IMAGE_TYPE) image = extra;
+    else if (t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+      image = extra;
+      // (the link round the picture: asked of the page)
+      android.os.Message msg = new Handler(Looper.getMainLooper()).obtainMessage();
+      w.view.requestFocusNodeHref(msg);
+      String href = msg.getData().getString("url");
+      if (href != null) link = href;
+    } else return false;           // (text: the system's own selection and its menu)
+    synchronized (w.notes) {
+      w.notes.add("C" + (int) w.touchX + "\u0003" + (int) w.touchY + "\u0003" + link + "\u0003" + image + "\u0003");
+    }
+    return true;
+  }
   static boolean watching;
 
   static final class Root extends FrameLayout {
@@ -621,11 +732,30 @@ public final class RetroWeb {
     s.setAllowFileAccess(false);
     s.setAllowFileAccessFromFileURLs(false);
     s.setAllowUniversalAccessFromFileURLs(false);
+    s.setSupportMultipleWindows(true);     // (0.99.32: a new window told the app, not opened)
     v.setWebViewClient(new WebViewClient() {
       @Override
       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest r) {
         WebResourceResponse f = appFile(r.getUrl().toString());
         if (f != null) return f;
+        // (0.99.32: the app's rules first -- allowed past the block list, blocked, or fetched from
+        // another address)
+        String[] rule = ruleFor(r.getUrl().toString());
+        if (rule != null && rule[1].equals("allow")) return null;
+        if (rule != null && rule[1].equals("block")) {
+          nw.kept++;
+          return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null,
+              new java.io.ByteArrayInputStream(new byte[0]));
+        }
+        if (rule != null && rule[1].equals("redirect") && rule.length > 2 && !r.isForMainFrame()) {
+          try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(rule[2]).openConnection();
+            String type = c.getContentType() == null ? "application/octet-stream" : c.getContentType();
+            String mime = type.split(";")[0].trim();
+            return new WebResourceResponse(mime, c.getContentEncoding() == null ? "utf-8" : c.getContentEncoding(),
+                                           c.getInputStream());
+          } catch (Throwable t) { return null; }
+        }
         if (blocked(r.getUrl(), nw.url)) {        // (the block list: refused, never fetched)
           nw.kept++;
           return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null,
@@ -637,6 +767,15 @@ public final class RetroWeb {
       public boolean shouldOverrideUrlLoading(WebView view, String url) {
         String l = url.toLowerCase();
         if (url.startsWith(APP_PREFIX)) return false;
+        String[] rule = ruleFor(url);           // (0.99.32: a page's own address sent elsewhere)
+        if (rule != null && rule[1].equals("redirect") && rule.length > 2 && !rule[2].equals(url)) {
+          view.loadUrl(rule[2]);
+          return true;
+        }
+        if (rule != null && rule[1].equals("block")) {
+          nw.kept++;
+          return true;
+        }
         if (l.startsWith("http:") || l.startsWith("https:")) {
           if (allowed(nw, url)) return false;
           synchronized (nw.notes) { nw.notes.add("b" + url); }   // the app is told
@@ -654,7 +793,11 @@ public final class RetroWeb {
       public void onPageStarted(WebView view, String url, Bitmap icon) {
         nw.url = url == null ? "" : url;
         nw.progress = 0;
+        String low = nw.url.toLowerCase();
+        nw.security = low.startsWith("https:") ? 1 : low.startsWith("http:") ? 2 : 0;
         if (nw.start.length() > 0) view.evaluateJavascript(nw.start, null);
+        String inj = injectFor(nw.url, true);
+        if (inj.length() > 0) view.evaluateJavascript(inj, null);
       }
       @Override
       public void onPageFinished(WebView view, String url) {
@@ -662,6 +805,13 @@ public final class RetroWeb {
         nw.progress = 100;
         nw.canBack = view.canGoBack();
         nw.canForward = view.canGoForward();
+        String inj = injectFor(nw.url, false);
+        if (inj.length() > 0) view.evaluateJavascript(inj, null);
+      }
+      @Override
+      public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler h, android.net.http.SslError e) {
+        nw.security = 3;                    // (0.99.32: told, and not gone on with)
+        h.cancel();
       }
       @Override
       public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail d) {
@@ -690,6 +840,44 @@ public final class RetroWeb {
       public void onHideCustomView() { endFull(a); }
       @Override
       public void onReceivedTitle(WebView view, String t) { nw.title = t == null ? "" : t; }
+      @Override
+      public void onReceivedIcon(WebView view, Bitmap icon) {
+        // (0.99.32: its icon, a PNG in the app's cache -- one a site)
+        if (icon == null) return;
+        try {
+          File dir = new File(a.getCacheDir(), "retro-web-icons");
+          dir.mkdirs();
+          String host = Uri.parse(view.getUrl() == null ? "" : view.getUrl()).getHost();
+          File f = new File(dir, (host == null ? "page" : host.replaceAll("[^A-Za-z0-9.-]", "_")) + ".png");
+          FileOutputStream o = new FileOutputStream(f);
+          icon.compress(Bitmap.CompressFormat.PNG, 100, o);
+          o.close();
+          nw.favicon = f.getAbsolutePath();
+          nw.iconTold = false;
+        } catch (Throwable t) { }
+      }
+      @Override
+      public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, android.os.Message result) {
+        // (0.99.32: a new window -- a link to _blank, window.open -- told the app with its address:
+        // a page of its own takes it to see where it goes, and is let go)
+        final WebView peek = new WebView(a);
+        peek.setWebViewClient(new WebViewClient() {
+          boolean told;
+          @Override
+          public boolean shouldOverrideUrlLoading(WebView v2, String url) {
+            if (!told) {
+              told = true;
+              synchronized (nw.notes) { nw.notes.add("N" + url); }
+            }
+            v2.post(new Runnable() { public void run() { try { peek.destroy(); } catch (Throwable t) { } } });
+            return true;
+          }
+        });
+        WebView.WebViewTransport tr = (WebView.WebViewTransport) result.obj;
+        tr.setWebView(peek);
+        result.sendToTarget();
+        return true;
+      }
       @Override
       public void onPermissionRequest(final PermissionRequest r) {
         // only what the app allowed (webPermit) -- and has itself
@@ -732,6 +920,7 @@ public final class RetroWeb {
       public void onDownloadStart(String url, String agent, String disposition, String mime, long length) {
         try {
           String name = URLUtil.guessFileName(url, disposition, mime);
+          final String info = name + "\u0003" + (mime == null ? "" : mime) + "\u0003" + length;
           DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
           r.setMimeType(mime);
           r.addRequestHeader("User-Agent", agent);
@@ -742,6 +931,7 @@ public final class RetroWeb {
           synchronized (nw.notes) {
             nw.downloads.add(new long[] { id });
             nw.downloadUrls.add(url);
+            nw.downloadInfo.add(info);
           }
         } catch (Throwable t) {
           synchronized (nw.notes) { nw.notes.add("d" + url + "\u0003\u00030\u0003-1"); }
@@ -749,7 +939,30 @@ public final class RetroWeb {
       }
     });
     v.addJavascriptInterface(new Bridge(nw), "retro");
+    // (0.99.32: find in page's count; a long press or a right click told; where the finger is)
+    v.setFindListener(new WebView.FindListener() {
+      public void onFindResultReceived(int at, int count, boolean done) {
+        if (!done) return;
+        synchronized (nw.notes) { nw.notes.add("F" + (count > 0 ? at + 1 : 0) + "\u0003" + count); }
+      }
+    });
+    v.setOnTouchListener(new View.OnTouchListener() {
+      public boolean onTouch(View vv, MotionEvent e) {
+        nw.touchX = e.getX();
+        nw.touchY = e.getY();
+        return false;
+      }
+    });
+    v.setOnLongClickListener(new View.OnLongClickListener() {
+      public boolean onLongClick(View vv) { return menuAt(nw); }
+    });
+    if (Build.VERSION.SDK_INT >= 23) {
+      v.setOnContextClickListener(new View.OnContextClickListener() {
+        public boolean onContextClick(View vv) { return menuAt(nw); }
+      });
+    }
     nw.view = v;
+    applySettings(nw);
     nw.root = new Root(a, nw);
     // (Back as Android 16 says it, while the page has the keys: RetroActivity.onBack)
     final Root root = nw.root;
@@ -784,6 +997,18 @@ public final class RetroWeb {
     }
     else if (url.startsWith("/")) w.view.loadUrl("file://" + url);
     else w.view.loadUrl(url);
+  }
+
+  /** (0.99.32) The page shown: brought back as it was when it was let go of asleep ("web.suspend"),
+   *  else loaded. */
+  static void loadOrWake(Web w, String url) {
+    Bundle b;
+    synchronized (asleep) { b = asleep.remove(w.key); }
+    if (b != null && w.view.restoreState(b) != null) {
+      w.loaded = url;
+      return;
+    }
+    load(w, url);
   }
 
   static void remove(Web w) {
@@ -947,7 +1172,7 @@ public final class RetroWeb {
                   wb.root.setVisibility(View.VISIBLE);
                   wb.view.onResume();
                 }
-                if (!url.equals(wb.loaded)) load(wb, url);
+                if (!url.equals(wb.loaded)) loadOrWake(wb, url);
               }
               return;
             }
@@ -971,11 +1196,57 @@ public final class RetroWeb {
               }
               act.getWindowManager().updateViewLayout(wb.root, wb.lp);
             }
-            if (!url.equals(wb.loaded)) load(wb, url);
+            if (!url.equals(wb.loaded)) loadOrWake(wb, url);
           } catch (Throwable t) { }
         }
       });
       return "";
+    }
+    if (what.equals("set")) {
+      // (0.99.32) key, name, value: a page's own setting, kept and put on it now
+      if (a.length < 3) return "";
+      final String name = a[1], value = a[2];
+      synchronized (settings) {
+        HashMap<String, String> m = settings.get(key);
+        if (m == null) { m = new HashMap<String, String>(); settings.put(key, m); }
+        m.put(name, value);
+      }
+      final Web sw;
+      synchronized (webs) { sw = webs.get(key); }
+      if (sw != null && !sw.gone) act.runOnUiThread(new Runnable() {
+        public void run() {
+          try {
+            applySettings(sw);
+            if (name.equals("desktop") || name.equals("ua")) sw.view.reload();
+          } catch (Throwable t) { }
+        }
+      });
+      return "1";
+    }
+    if (what.equals("rules")) {
+      // (0.99.32) the rules, \2 between them: pattern \3 allow/block/redirect \3 to
+      StringBuilder j = new StringBuilder(a.length > 0 ? a[0] : "");
+      for (int i = 1; i < a.length; i++) j.append('\t').append(a[i]);
+      ArrayList<String[]> l = new ArrayList<String[]>();
+      for (String r : j.toString().split("\u0002")) if (r.length() > 0) l.add(r.split("\u0003", -1));
+      rules = l.toArray(new String[0][]);
+      return "1";
+    }
+    if (what.equals("inject")) {
+      // (0.99.32) site \3 at start (1/0) \3 script \3 style, \2 between them
+      StringBuilder j = new StringBuilder(a.length > 0 ? a[0] : "");
+      for (int i = 1; i < a.length; i++) j.append('\t').append(a[i]);
+      ArrayList<String[]> l = new ArrayList<String[]>();
+      for (String r : j.toString().split("\u0002")) if (r.length() > 0) l.add(r.split("\u0003", -1));
+      injections = l.toArray(new String[0][]);
+      return "1";
+    }
+    if (what.equals("caps")) {
+      // (0.99.32) what Android's WebView does here (no cookies apart: they are the app's)
+      String c = "sessions,suspend,snapshot,find,contextmenu,newwindow,intercept,redirect,inject,useragent,desktopmode";
+      if (Build.VERSION.SDK_INT >= 29) c += ",forcedark";
+      if (canFrame(act)) c += ",inframe";
+      return c;
     }
     final Web wb;
     synchronized (webs) { wb = webs.get(key); }
@@ -988,6 +1259,11 @@ public final class RetroWeb {
       wb.kept -= kept;
       if (kept > 0) notes.append('k').append(kept).append('\u0002');
       notes.append(wb.full ? "f1" : "f0").append('\u0002');
+      notes.append('S').append(wb.security).append('\u0002');                 // (0.99.32)
+      if (!wb.iconTold) {
+        wb.iconTold = true;
+        notes.append('I').append(wb.favicon).append('\u0002');
+      }
       synchronized (wb.notes) {
         for (String n : wb.notes) notes.append(n).append('\u0002');
         wb.notes.clear();
@@ -1010,8 +1286,13 @@ public final class RetroWeb {
                 int pct = all > 0 ? (int) (got * 100 / all) : 0;
                 notes.append("d").append(wb.downloadUrls.get(i)).append('\u0003')
                      .append(file == null ? "" : file).append('\u0003').append(pct).append('\u0003')
-                     .append(end).append('\u0002');
-                if (!end.equals("0")) { wb.downloads.remove(i); wb.downloadUrls.remove(i); }
+                     .append(end).append('\u0003')
+                     .append(i < wb.downloadInfo.size() ? wb.downloadInfo.get(i) : "").append('\u0002');
+                if (!end.equals("0")) {
+                  wb.downloads.remove(i);
+                  wb.downloadUrls.remove(i);
+                  if (i < wb.downloadInfo.size()) wb.downloadInfo.remove(i);
+                }
               }
             } catch (Throwable t) {
             } finally { if (c != null) c.close(); }
@@ -1028,6 +1309,42 @@ public final class RetroWeb {
       return "1";
     }
     if (wb == null) return what.equals("back") ? "0" : "";
+    if (what.equals("suspend")) {
+      // (0.99.32) asleep: its history and place kept, its view let go -- the memory given back;
+      // shown again, made afresh from them ("g": the app shows it again)
+      act.runOnUiThread(new Runnable() {
+        public void run() {
+          try {
+            Bundle b = new Bundle();
+            wb.view.saveState(b);
+            synchronized (asleep) { asleep.put(key, b); }
+            frameOn(act, wb, false);
+            remove(wb);
+            wb.view.destroy();
+          } catch (Throwable t) { }
+          wb.gone = true;
+          synchronized (wb.notes) { wb.notes.add("g"); }
+        }
+      });
+      return "1";
+    }
+    if (what.equals("find")) {
+      // (0.99.32) key, forward (1/0), text: found and marked; the same text again: the next
+      final boolean fwd = a.length > 1 && a[1].equals("1");
+      StringBuilder j = new StringBuilder(a.length > 2 ? a[2] : "");
+      for (int i = 3; i < a.length; i++) j.append('\t').append(a[i]);
+      final String text = j.toString();
+      act.runOnUiThread(new Runnable() {
+        public void run() {
+          try {
+            if (text.length() == 0) { wb.view.clearMatches(); wb.findText = ""; }
+            else if (text.equals(wb.findText)) wb.view.findNext(fwd);
+            else { wb.findText = text; wb.view.findAllAsync(text); }
+          } catch (Throwable t) { }
+        }
+      });
+      return "1";
+    }
     if (what.equals("permit")) {
       wb.permit = a.length > 1 ? a[1] : "";
       return "1";

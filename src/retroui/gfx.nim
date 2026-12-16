@@ -1830,11 +1830,19 @@ proc ring*(cx, cy, r, width: float; c: Color) =
   if width < r: circlePoints(cx, cy, r - width, reverse = true)
   endPath(a, c, circle = r, hole = max(0.0, r - width))
 
-proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true) =
-  ## A part of a circle's outline (0.99.9), `width` thick inside radius `r`, from angle `a0` to
-  ## `a1` -- radians, as a canvas's `arc`: 0 at three o'clock, going clockwise on the screen; `a1`
-  ## less than `a0` goes the other way --, its ends round (`round`) or cut square: a dial's
-  ## track and its value, a progress ring, a gauge. A whole turn or more is `ring`.
+proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true; to = Color(); glow = 0.0)
+
+proc alphaOf(c: Color): int {.inline.} = (if c.a == 0: 255 else: int(c.a))
+  ## (a color's alpha: 0 is opaque in a `Color` made without one)
+
+proc mixColor2(a, b: Color; t: float): Color =
+  ## (`a` moved `t` of the way to `b`, its alpha too)
+  template m(x, y: int): uint8 = uint8(clamp(int(float(x) + (float(y) - float(x)) * t + 0.5), 1, 255))
+  Color(r: m(int(a.r), int(b.r)), g: m(int(a.g), int(b.g)), b: m(int(a.b), int(b.b)),
+        a: m(alphaOf(a), alphaOf(b)))
+
+proc arcPlain(cx, cy, r, a0, a1, width: float; c: Color; round: bool) =
+  ## (one arc in one color: `arc`'s)
   if c.a == 1 or r <= 0 or width <= 0 or a0 == a1: return
   if abs(a1 - a0) >= 2 * PI:
     ring(cx, cy, r, width, c)
@@ -1853,6 +1861,39 @@ proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true) =
   pt(cx - r - 1, cy - r - 1); pt(cx + r + 1, cy + r + 1)
   closeContour()
   endPath(a, c, kind = PathArc or (if round: PathHollow else: 0'u8))
+
+proc arc*(cx, cy, r, a0, a1, width: float; c: Color; round = true; to = Color(); glow = 0.0) =
+  ## A part of a circle's outline (0.99.9), `width` thick inside radius `r`, from angle `a0` to
+  ## `a1` -- radians, as a canvas's `arc`: 0 at three o'clock, going clockwise on the screen; `a1`
+  ## less than `a0` goes the other way --, its ends round (`round`) or cut square: a dial's
+  ## track and its value, a progress ring, a gauge. A whole turn or more is `ring`.
+  ## `to` (0.99.32): the color it turns to along it, `c` at `a0` (a gradient); `glow`: pixels of
+  ## a soft light of its color round it. Both drawn as arcs: the GPU's shapes, no picture.
+  if c.a == 1 or r <= 0 or width <= 0 or a0 == a1: return
+  let w = min(width, r)
+  if glow > 0:
+    # (the light: wider arcs under it, fainter outward)
+    for k in countdown(3, 1):
+      let g = glow * float(k) / 3
+      var tint = if to.a != 0: mixColor2(c, to, 0.5) else: c
+      tint.a = uint8(max(1, alphaOf(tint) * (4 - k) div 12))
+      arcPlain(cx, cy, r + g, a0, a1, w + 2 * g, tint, true)
+  if to.a == 0 or to == c or abs(a1 - a0) >= 2 * PI:
+    arcPlain(cx, cy, r, a0, a1, width, c, round)
+    return
+  # (a gradient: pieces cut square, a little over each other when they are opaque, the ends
+  # rounded by a disc of their color)
+  let n = clamp(int(abs(a1 - a0) / 0.1) + 1, 2, 48)
+  let mid = r - w / 2
+  let over = if alphaOf(c) == 255 and alphaOf(to) == 255: 0.6 / max(1.0, mid) else: 0.0
+  let dir = if a1 > a0: 1.0 else: -1.0
+  for i in 0 ..< n:
+    let s0 = a0 + (a1 - a0) * float(i) / float(n)
+    let s1 = a0 + (a1 - a0) * float(i + 1) / float(n) + (if i < n - 1: over * dir else: 0.0)
+    arcPlain(cx, cy, r, s0, s1, w, mixColor2(c, to, (float(i) + 0.5) / float(n)), false)
+  if round:
+    disc(cx + mid * cos(a0), cy + mid * sin(a0), w / 2, c)
+    disc(cx + mid * cos(a1), cy + mid * sin(a1), w / 2, to)
 
 var apartKnown: Table[Hash, bool]   # (0.99.20: the answers for dots seen before -- a clock's digits)
 

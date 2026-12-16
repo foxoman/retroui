@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.31"
+const RetroVersion* = "0.99.32"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -129,6 +129,7 @@ type
     fixed: bool                    ## a bar's row: not in the scrolling page
     oneLine: bool                  ## a row that never wraps (`keepOneLine`, 0.99.9)
     center: bool                   ## columns: cells narrower than it in its middle (`centered`)
+    filled: bool                   ## columns: a choice's own width fills it (a table group's, 0.99.32)
     springX, tailPrev, tailNow: int ## rows: where `spring` jumped to; how
                                     ## wide what follows it is (last frame, now)
     natW: int                      ## rows: how wide what is in it is, springs left out
@@ -1991,12 +1992,25 @@ type AnimState = object
 
 var anims: Table[Id, AnimState]   # (the values `animated` moves, by where they are asked)
 var motionAt = -1_000_000          # (0.99.7: the last frame something moved -- `pageMoving`)
+var touchedNow = int.low          # (0.99.32: the frame the person was last at the app -- `restingMs`)
+
+proc restingMs*(): int =
+  ## (0.99.32) How long the person has left the app alone -- no press, pointer, key or wheel --,
+  ## ms; 0 as they use it (and as it opens).
+  if touchedNow == int.low: 0 else: ui.now - touchedNow
+
+proc liveMs*(ms: int): int =
+  ## (0.99.32) `ms` for a glide while the person is at the app; 0 -- there at once -- once they
+  ## have left it alone two seconds: a live value (a monitor's, each second) then moves in one
+  ## frame, not thirty. The dashboard's parts glide so (`countUp`, `ringProgress`, `drawMeter`,
+  ## `trendChart`, `pulse`).
+  if restingMs() >= 2000: 0 else: ms
 
 proc animatedAt*(id: Id; target: float; ms: int; start = NaN): float =
   ## `animated` for a value of your own id (`idOf`).
   let now = ui.now
   if id notin anims:
-    if start.isNaN or start == target or not smoothScrolling:
+    if start.isNaN or start == target or ms <= 0 or not smoothScrolling:
       anims[id] = AnimState(frm: target, to: target, cur: target, t0: now, ms: ms, seen: now)
       return target
     # (the first time, from `start`: a number counting up as a page opens)
@@ -2011,8 +2025,8 @@ proc animatedAt*(id: Id; target: float; ms: int; start = NaN): float =
   a.ms = max(1, ms)
   a.seen = now
   let d = now - a.t0
-  if d >= a.ms or not smoothScrolling:
-    a.cur = a.to                 # (less movement asked: there at once)
+  if d >= a.ms or ms <= 0 or not smoothScrolling:
+    a.cur = a.to                 # (less movement asked, or no time: there at once)
   else:
     a.cur = a.frm + (a.to - a.frm) * easeOut(d / a.ms)     # (fast, then slowing)
     motionAt = now
@@ -2043,6 +2057,25 @@ proc easedSince*(start: int; ms: int; delay = 0): float =
   let el = ui.now - start - delay
   if el < max(1, ms): wakeIn(16)
   easeOut(el / max(1, ms))
+
+var
+  pageOpenedAt = -1      # (0.99.32: when the page shown opened -- `pageOpened`)
+  pageLeaving* = false
+    ## (0.99.32) A page that goes is drawn now (`navPages`): what rises as a page opens (`risen`)
+    ## stands where it is.
+
+proc notePageOpened*() =
+  ## (0.99.32) A page opened now: `bottomNav`'s and `navRail`'s places through `navPages`, the
+  ## pages of `retroui/pages` as they say `pagesChanged`; an app switching pages its own way
+  ## says it -- what rises in as a page opens (`risen`) starts again.
+  pageOpenedAt = ui.now
+  ui.redraw = true
+
+proc pageOpened*(): int =
+  ## (0.99.32) When the page shown opened (a `ui.now`): the app's first frame, else the last
+  ## `notePageOpened`. What comes in as the page opens is timed from it (`risen`, `easedSince`).
+  if pageOpenedAt < 0: pageOpenedAt = ui.now
+  pageOpenedAt
 
 template animated*(target: float; ms = 200; key = ""; start = NaN): float =
   ## `target`, reached smoothly: when it changes, the value glides from
@@ -4054,9 +4087,17 @@ proc columnsFor*(minW: int; maxCols = 6): int =
 proc space*(px = Gap; scaled = false) =
   ## Empty space: down in a column, right in a row -- `px` logical pixels, or with `scaled`
   ## design pixels (as `col`'s width and `beginRow`'s widths are: `space(16, scaled = true)`).
-  ## After a row's `spring` it is kept at the row's end too.
+  ## After a row's `spring` it is kept at the row's end too. In a row of widths `space(0)` is
+  ## an empty cell: `row([-1, 0]): space(0); button("OK")` puts OK at the row's end (as
+  ## `row: spring(); button("OK")` does).
   let f = top()
   let px = if scaled: dp(px) else: px
+  if f.kind == lkRow and px == 0 and f.nw > 0:
+    # (0.99.32: in a row of widths `space(0)` is its cell, left empty -- `row([-1, 0]): space(0);
+    # button(...)` puts the button at the row's end; before, it took no cell and the button the
+    # wide one)
+    if f.widths[f.idx mod f.nw] > 0: discard place(1, 0)
+    return
   if f.kind == lkRow:
     f.cx += px
     f.natW += px
@@ -4348,15 +4389,21 @@ proc shiftContent*(dy: int) =
   ui.frames[0].bottom += dy
   ui.contentTop += dy
 
-proc pushFrame*(r: Rect; reserve = 0; inPage = false) =
+proc pushFrame*(r: Rect; reserve = 0; inPage = false; filled = false) =
   ## A column at an explicit rectangle (dialogs, popups, panes). A height
   ## (`r.h` > 0) is what `remainingH` hands out inside it. Panels drawn in
   ## the window's content (tabs, cards) pass `inPage`, and `reserve`: the
-  ## room their border needs below what is inside.
+  ## room their border needs below what is inside. `filled` (0.99.32): a choice of its own
+  ## width -- `segmented` -- fills it, as a table group's rows do (`columnFilled`).
   let dy = if inPage and ui.frames.len > 0: top().dy else: 0
   ui.frames.add LFrame(kind: lkCol, x: r.x, y: r.y, w: r.w, cx: r.x,
                        cy: r.y, bottom: r.y, dy: dy, reserve: reserve,
-                       limitY: if r.h > 0: r.y + r.h else: 0)
+                       limitY: if r.h > 0: r.y + r.h else: 0, filled: filled)
+
+proc columnFilled*(): bool =
+  ## (0.99.32) The cells go down a column whose choices fill it (`pushFrame(filled = true)`: a
+  ## table group's): a `segmented` of no width given is as wide as the column.
+  ui.frames.len > 0 and top().kind != lkRow and top().filled
 
 proc popFrame*(): int =
   ## Pops a `pushFrame` column and returns the height its content used.
@@ -7058,6 +7105,9 @@ proc frameSetup(main: bool) =
     setUpSpan = profBegin("frame: set up")   # (after the frame's start: a span is inside its frame)
     gpuEarlyTick()                           # (0.99.26: the early GPU thread's guard)
   ui.now = getTicks()
+  if main and (touchedNow == int.low or ui.pressed or ui.mouseDown or ui.mouseMoved or
+               ui.key != KeyNone or ui.wheel != 0 or ui.wheelX != 0):
+    touchedNow = ui.now
   if main:
     ui.dt = if ui.lastFrameAt == 0: 0.0 else: clamp(float(ui.now - ui.lastFrameAt) / 1000, 0.0, 0.25)
     ui.lastFrameAt = ui.now

@@ -51,6 +51,8 @@ import webp, gifanim, frameprof, gpubackend
 import uirelays/[services, input]
 import webnative
 export webnative.WebPermission, webnative.WebDownload, webnative.webPageBase, webnative.webFramesBySnapshot
+export webnative.WebSecurity, webnative.WebMenu, webnative.WebCapability, webnative.WebRuleAction,
+       webnative.WebRule, webnative.WebInjection   # (0.99.32: a browser's)
 
 export htmldom.decodeEntities, htmldom.htmlEscape
 
@@ -1416,6 +1418,13 @@ type
                          ## button): the app may give the view the whole window
     ready*: bool         ## (0.99) the page finished loading this frame: once a page --
                          ## run a script on it, show it, take a placeholder away
+    favicon*: string     ## (0.99.32) the page's icon: a PNG's path, else its address ("" none)
+    security*: WebSecurity   ## ... how safely it came (https, http, a certificate wrong)
+    windows*: seq[string]    ## ... addresses it asked to open in a new window this frame: the
+                             ## app opens them (a new tab) or not -- the engine opens none
+    menu*: WebMenu       ## ... a long press or a right click in it this frame (`menu.shown`)
+    findCurrent*, findTotal*: int  ## ... find in page (`webFind`): the match shown (1 the
+                                   ## first), how many there are; 0 none
   WebEngineProcs* = object
     ## (0.99.18) An engine a `webView` is shown by, besides the kit's own: what the kit asks of it,
     ## each for the view `key` -- `registerWebEngine` names it, `webView(..., engineName =
@@ -1448,6 +1457,23 @@ type
       ## its newest picture into `into` (made at its size), `changed`: true when it is newer
     input*: proc (key: string; e: WebInput) {.nimcall.}
       ## what the user did to it, in its pixels
+    # (0.99.32: a browser's -- each nil where the engine has none, `caps` saying what it has)
+    restore*: proc (key: string) {.nimcall.}
+      ## a page let go of (`suspend`) brought back: its history and its place in the page
+    find*: proc (key, text: string; forward: bool) {.nimcall.}
+      ## find in page ("" the matches cleared); its count in `take`'s `findCurrent`, `findTotal`
+    setting*: proc (key, name, value: string) {.nimcall.}
+      ## a page's own setting: "ua" (the engine's name for itself, "" its own), "desktop" and
+      ## "dark" ("1", "0"), "profile" (its group's name) and "private" ("1") before it is shown
+    rules*: proc (rules: seq[WebRule]) {.nimcall.}
+      ## each request's rules (`webRules`), every page
+    inject*: proc (items: seq[WebInjection]) {.nimcall.}
+      ## the scripts and styles put in each site's pages (`webInject`)
+    caps*: proc (): set[WebCapability] {.nimcall.}
+      ## what it can do (nil: what its procs say)
+    place*: proc (key: string; r: Rect; under: bool) {.nimcall.}
+      ## each frame the page is drawn: its place, the window's logical pixels, under the app's
+      ## drawing or over it -- for an engine whose view the kit lays out (a package's `glueView`)
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
     ev: WebEvent                  # (0.99.21: its event, kept: `webView` gives it, not a copy)
@@ -1506,6 +1532,13 @@ type
     frameAsk: JavaAsked
     kept: int            ## (requests the block list refused, for the event)
     fullscreen: bool     ## the page has an element in full screen
+    favicon: string      ## (0.99.32) its icon, how safely it came, the windows it asked for,
+    security: WebSecurity  ## its menu, find in page's matches
+    windows: seq[string]
+    menu: WebMenu
+    findCurrent, findTotal: int
+    suspended: bool      ## ... let go of by `webSuspend`: brought back when shown
+    settings: Table[string, string]   ## ... `webSetting`'s, sent again each time it is made
     file: tuple[path, text: string; stamp: Time]
     token: string        ## (the kit's calls carry it: not a frame's of the page)
     trusted: seq[string] ## other sites whose pages may call the app (`webTrust`)
@@ -1580,11 +1613,12 @@ var
   barKeys: seq[string]                 # (`webScrollBars`: the views with the kit's)
   tokenRng = initRand(int64(epochTime() * 1_000_000) xor int64(getCurrentProcessId()) * 7919)
 
-proc relayTake(key: string): WebNativeState =
-  ## (the Android protocol: "web.info" -- url, title, progress, can go back,
-  ## Back with no page before, can go forward, then the notes)
-  let info = systemCall("web.info", key)
-  if info == "\0": return
+proc webInfoState*(info: string): WebNativeState =
+  ## (0.99.32) A page's state as Android's WebView glue tells it ("web.info": its address, title,
+  ## progress, can go back, Back with no page before, can go forward, then its notes, each a letter
+  ## and what it says) -- an engine of a package that answers the same way (`retro_geckoview`)
+  ## gives its `take` with this.
+  if info.len == 0 or info == "\0": return
   let p = info.split('\t', 6)
   if p.len >= 5:
     result.url = p[0]
@@ -1605,13 +1639,39 @@ proc relayTake(key: string): WebNativeState =
         for p in WebPermission:
           if ($p)[2 .. ^1].toLowerAscii == n[1 .. ^1]: result.asked.add p
       of 'd':
-        # (a download: url, file, progress, done/failed)
+        # (a download: url, file, progress, done/failed -- 0.99.32: its name, type, size)
         let d = n[1 .. ^1].split('\3')
         if d.len >= 4:
           result.downloads.add WebDownload(url: d[0], file: d[1],
             progress: (try: parseInt(d[2]) except ValueError: 0), done: d[3] == "1",
-            failed: d[3] == "-1")
+            failed: d[3] == "-1", name: (if d.len > 4: d[4] else: ""),
+            mime: (if d.len > 5: d[5] else: ""),
+            size: (if d.len > 6: (try: parseBiggestInt(d[6]) except ValueError: -1'i64) else: -1'i64))
+      # (0.99.32: its icon, how safely it came, a window asked for, a menu, find's matches)
+      of 'I': result.favicon = n[1 .. ^1]
+      of 'S': result.security = WebSecurity(clamp((try: parseInt(n[1 .. ^1]) except ValueError: 0), 0, 3))
+      of 'N': result.windows.add n[1 .. ^1]
+      of 'C':
+        let c = n[1 .. ^1].split('\3')
+        if c.len >= 5:
+          result.menu = WebMenu(shown: true, x: (try: parseInt(c[0]) except ValueError: 0),
+                                y: (try: parseInt(c[1]) except ValueError: 0), link: c[2],
+                                image: c[3], text: c[4])
+      of 'F':
+        let f = n[1 .. ^1].split('\3')
+        if f.len >= 2:
+          result.findCurrent = (try: parseInt(f[0]) except ValueError: 0)
+          result.findTotal = (try: parseInt(f[1]) except ValueError: 0)
+      of 'P':
+        # (a picture of the page an engine made since: a PNG, taken and let go of)
+        let pic = try: decodePng(readFile(n[1 .. ^1])) except CatchableError: nil
+        if pic != nil: result.snapshot = pic
+        try: removeFile(n[1 .. ^1]) except OSError: discard
       else: result.notes.add n[1 .. ^1]
+
+proc relayTake(key: string): WebNativeState =
+  ## (the Android protocol: "web.info")
+  webInfoState(systemCall("web.info", key))
 
 proc localPath(u: string): string
 
@@ -2218,6 +2278,155 @@ proc webZoom*(key: string; zoom: float) =
   let w = webOf(key)
   w.zoom = clamp(if zoom <= 0: 1.0 else: zoom, 0.5, 3.0)
 
+# ---- a browser's: pages let go and brought back, find, each page's settings, rules (0.99.32) ----
+
+var
+  webEngineChosen* = ""
+    ## (0.99.32) The engine of every `webView` not given one by name (`useWebEngine`).
+  webRulesNow: seq[WebRule]
+  webInjectNow: seq[WebInjection]
+
+proc useWebEngine*(name: string) =
+  ## (0.99.32) The registered engine (`registerWebEngine`, `webEngineNames`) that shows every
+  ## `webView` not given one by `engineName` -- "gecko" once `retro_geckoview` registered it,
+  ## "system" (or "") the system's. Pick it as the app starts: pages shown already stay with theirs
+  ## until `webClose`.
+  webEngineChosen = if name == "system": "" else: name
+
+proc relaySet(key, name, value: string) =
+  discard systemCall("web.set", key & "\t" & name & "\t" & value)
+
+proc webSetting*(key, name, value: string) =
+  ## (0.99.32) A setting of the page of the `webView` with `key`, as its engine takes it (`webUserAgent`,
+  ## `webDesktopMode`, `webForceDark`, `webProfile` are these): kept, sent each time it is made.
+  let w = webOf(key)
+  w.settings[name] = value
+  case w.mode
+  of wmRelay: relaySet(key, name, value)
+  of wmNative:
+    if w.engOf.setting != nil: w.engOf.setting(key, name, value)
+  of wmKit: discard
+
+proc webUserAgent*(key, agent: string) =
+  ## (0.99.32) What the page's engine calls itself to sites ("" its own).
+  webSetting(key, "ua", agent)
+
+proc webDesktopMode*(key: string; on: bool) =
+  ## (0.99.32) The page asks for sites as a computer does -- their whole page, not the phone's --
+  ## and lays it out at a computer's width (the page loaded again).
+  webSetting(key, "desktop", if on: "1" else: "0")
+
+proc webForceDark*(key: string; on: bool) =
+  ## (0.99.32) The page made dark where it has no dark look of its own (Android 10 and later,
+  ## GeckoView).
+  webSetting(key, "dark", if on: "1" else: "0")
+
+proc webProfile*(key, profile: string; private = false) =
+  ## (0.99.32) The cookies and storage of the page kept with those of its `profile` -- a browser's
+  ## space -- apart from the others'; `private`: none kept on the disk, gone as it closes. Before
+  ## it is first shown. Where the engine can (`wcProfiles`, `wcPrivate`): GeckoView always,
+  ## Android's WebView not (its cookies are the app's).
+  webSetting(key, "profile", profile)
+  if private: webSetting(key, "private", "1")
+
+proc webSuspend*(key: string) =
+  ## (0.99.32) The page let go of -- its engine's memory given back -- its history and its place in
+  ## the page kept: a tab asleep. Shown again (`webView`, or `webRestore`), it comes back as it was.
+  let w = webOf(key)
+  if w.suspended: return
+  w.suspended = true
+  case w.mode
+  of wmRelay:
+    discard systemCall("web.suspend", key)
+    w.shown = false
+  of wmNative:
+    if w.engOf.setting != nil: w.engOf.setting(key, "sleep", "1")
+    elif w.engOf.suspend != nil: w.engOf.suspend(key)
+    w.shown = false
+  of wmKit: discard
+
+proc webRestore*(key: string) =
+  ## (0.99.32) A page let go of (`webSuspend`) brought back now, before it is drawn -- its history
+  ## and place as they were. Drawing it does it too.
+  let w = webOf(key)
+  if not w.suspended: return
+  w.suspended = false
+  if w.mode == wmNative and w.engOf.restore != nil: w.engOf.restore(key)
+  ui.redraw = true
+
+proc webSuspended*(key: string): bool =
+  ## (0.99.32) The page is let go of (`webSuspend`), not shown since.
+  key in webs and webs[key].suspended
+
+proc webFind*(key, text: string; forward = true) =
+  ## (0.99.32) Finds `text` in the page, each match marked, the next one (`forward`; else the one
+  ## before) shown: called again with the same text, it goes on. How many and which:
+  ## `WebEvent.findCurrent`, `findTotal`. "" clears them.
+  let w = webOf(key)
+  w.changedAt = ui.now
+  if text.len == 0: (w.findCurrent, w.findTotal) = (0, 0)
+  case w.mode
+  of wmRelay: discard systemCall("web.find", key & "\t" & (if forward: "1" else: "0") & "\t" & text)
+  of wmNative:
+    if w.engOf.find != nil: w.engOf.find(key, text, forward)
+  of wmKit: discard
+
+proc webFindClear*(key: string) =
+  ## (0.99.32) Find in page's marks taken away.
+  webFind(key, "")
+
+proc ruleText(r: WebRule): string =
+  r.pattern & "\3" & ($r.action)[2 .. ^1].toLowerAscii & "\3" & r.to
+
+proc webRules*(rules: openArray[WebRule]) =
+  ## (0.99.32) A rule for each request every page makes, the first that matches deciding -- allowed
+  ## (past the block list), blocked, or sent to another address (`wrRedirect`: a page's own
+  ## address on Android's WebView, any request on GeckoView with its extension). With
+  ## `webBlockList` beside it: the rules are asked first.
+  webRulesNow = @rules
+  if useSystemWebView:
+    var l: seq[string]
+    for r in rules: l.add ruleText(r)
+    discard systemCall("web.rules", l.join("\2"))
+  for x in webEngines:
+    if x.e.rules != nil: x.e.rules(webRulesNow)
+
+proc webInject*(items: openArray[WebInjection]) =
+  ## (0.99.32) Scripts and styles put in the pages of their sites -- as each page begins
+  ## (`atStart`: before its own scripts, where the engine can) or once it has loaded --, every page.
+  webInjectNow = @items
+  if useSystemWebView:
+    var l: seq[string]
+    for it in items:
+      l.add it.site & "\3" & (if it.atStart: "1" else: "0") & "\3" &
+            it.js.replace("\t", " ").replace("\2", " ") & "\3" & it.css.replace("\t", " ").replace("\2", " ")
+    discard systemCall("web.inject", l.join("\2"))
+  for x in webEngines:
+    if x.e.inject != nil: x.e.inject(webInjectNow)
+
+proc webCapabilities*(engineName = ""): set[WebCapability] =
+  ## (0.99.32) What the engine called `engineName` (`webEngineNames`; "": the one `useWebEngine`
+  ## picked, else the system's) can do here, now -- a browser shows only what it has.
+  let name = if engineName.len > 0: engineName else: webEngineChosen
+  if (name.len == 0 or name == "system") and useSystemWebView:
+    for c in systemCall("web.caps", "").split(','):
+      for k in WebCapability:
+        if ($k)[2 .. ^1].toLowerAscii == c: result.incl k
+    return
+  for x in webEngines:
+    if x.name == (if name.len == 0: "system" else: name):
+      if x.e.available != nil and not x.e.available(): return
+      if x.e.caps != nil: return x.e.caps()
+      result.incl wcSessions
+      if x.e.snap != nil: result.incl wcSnapshot
+      if x.e.restore != nil: result.incl wcSuspend
+      if x.e.find != nil: result.incl wcFind
+      if x.e.rules != nil: result.incl {wcIntercept, wcRedirect}
+      if x.e.inject != nil: result.incl wcInject
+      if x.e.setting != nil: result.incl {wcUserAgent, wcDesktopMode}
+      if x.e.frames != nil and x.e.frames(): result.incl wcInFrame
+      return
+
 proc follow(w: WebState; link: string; ev: var WebEvent) =
   ## A link clicked in a page the kit shows: another local page is shown
   ## here (Back returns), anything else goes to the system (the browser,
@@ -2596,6 +2805,8 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   wev.kept = 0
   wev.fullscreen = false
   wev.ready = false
+  wev.windows.setLen(0)
+  wev.menu.shown = false
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   # who shows it
   # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
@@ -2642,6 +2853,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
     w.snapshot = nil
     w.progress = if w.mode != wmKit: 0 else: 100
   w.drawn = ui.frameNo
+  if w.suspended: webRestore(key)          # (0.99.32: a page asleep, drawn: back as it was)
   let underNow = (under or w.framed) and w.mode == wmRelay   # (0.99.19: a framed page lies under too)
   if underNow != w.under or not w.underSent:
     if w.mode == wmRelay and (underNow or w.underSent):
@@ -2658,6 +2870,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
     # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
     # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
     let inPic = viewsInPicture() and w.mode == wmRelay
+    if w.mode == wmNative and w.engOf.place != nil: w.engOf.place(key, vis, under)   # (0.99.32)
     if w.framed and w.mode == wmNative: w.framedView(key, page, vis)
     elif w.under:
       underView(keptText(key, "web:" & key), vis)
@@ -2770,6 +2983,12 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
           if p notin w.refused: w.refused.add p
         for d in st.downloads: w.downloads.add d
         if st.snapshot != nil: w.snapshot = st.snapshot
+        # (0.99.32: what a browser needs to know)
+        if st.favicon.len > 0 and st.favicon != w.favicon: w.favicon = st.favicon
+        if st.security != wsUnknown: w.security = st.security
+        for u in st.windows: w.windows.add u
+        if st.menu.shown: w.menu = st.menu
+        if st.findTotal != 0 or st.findCurrent != 0: (w.findCurrent, w.findTotal) = (st.findCurrent, st.findTotal)
       # (what the engine says is looked at often while the page moves, then
       # once a second: a page at rest costs a frame a second, not four)
       wakeIn(if w.ownBars and ui.now - w.sbAt < 500: 30
@@ -2792,6 +3011,13 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
     wev.kept = w.kept
     w.kept = 0
     wev.fullscreen = w.fullscreen
+    keepSet(wev.favicon, w.favicon)
+    wev.security = w.security
+    swap(wev.windows, w.windows)
+    wev.menu = w.menu
+    w.menu.shown = false
+    wev.findCurrent = w.findCurrent
+    wev.findTotal = w.findTotal
     w.backOut = false
     if not wev.loading and w.cur.len > 0 and w.cur != w.readyFor:
       # (a page loaded: said once; a muted view's new page muted again)
@@ -2857,7 +3083,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   ui.lastRect = r
 
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false; engineName = ""; inFrame = false): lent WebEvent {.discardable.} =
+              under = false; engineName = webEngineChosen; inFrame = false): lent WebEvent {.discardable.} =
   ## A web page in the window, `height` pixels high (-1: the room left).
   ## `url` is "https://...", a "file://" address or a path, or "html:" and
   ## the HTML itself; giving another address shows that page. `engine`

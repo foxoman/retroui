@@ -2469,6 +2469,9 @@ type Band* = object
 
 proc bandColor(bands: openArray[Band]; i: int): Color =
   if bands[i].color.a != 0: return bands[i].color
+  if flatLook() and bands.len >= 2:
+    # (Harmony, 0.99.32: the scheme's own -- the first band good, the last bad, between them warn)
+    return if i == 0: goodColor() elif i == bands.high: badColor() else: warnColor()
   case i mod 4
   of 0: infoColor()
   of 1: goodColor()
@@ -2627,8 +2630,8 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
     let kx = cx + mid * cos(t)
     let ky = cy + mid * sin(t)
     let kr = bandW * 0.5 + float(dp(4))
-    disc(kx, ky + float(dp(1)), kr + 1, withAlpha(color(0, 0, 0), 60))
-    disc(kx, ky, kr, color(255, 255, 255))
+    if not flatLook(): disc(kx, ky + float(dp(1)), kr + 1, withAlpha(color(0, 0, 0), 60))   # (Harmony: no shadow)
+    disc(kx, ky, kr, if flatLook(): th.field else: color(255, 255, 255))
     disc(kx, ky, kr - float(dp(3)), if at >= 0: bandColor(bands, at) else: th.text)
   # the number inside the arc, the band's name under it
   var noValue {.global.} = "--.-"
@@ -2670,15 +2673,16 @@ proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];
   ## it is in. `ticks`: small marks along the bands; `boundLabels`: the
   ## bounds' numbers round the dial. A band's `sweep` gives it more of the
   ## dial than its numbers would (a narrow range that matters). `title`
-  ## names it for screen readers. In the Glass look (0.88): the bands round-ended arcs apart,
-  ## the value's lit, a knob on the arc, the number in light numerals inside it (`ticks`
-  ## unused).
+  ## names it for screen readers. In the Glass look (0.88) and Harmony (0.99.32, flat): the
+  ## bands round-ended arcs apart, the value's lit, a knob on the arc, the number in light
+  ## numerals inside it (`ticks` unused). Harmony's bands of no colour: the scheme's good, warn
+  ## and bad.
   result = ChartEvent(series: -1, index: -1, hidden: -1)
   let r = place(if w > 0: w else: 0, if height > 0: height else: dp(200), fill = w <= 0)
   ui.lastId = 0
   ui.lastRect = r
   if bands.len == 0 or hi <= lo: return
-  if modernGlass():
+  if modernGlass() or flatLook():      # (Harmony, 0.99.32: as Glass's, flat)
     glassGauge(title, value, lo, hi, bands, boundLabels, valueStyle, r)
     return
   let vst = if valueStyle == TextStyle(): style(bold = true, size = 2.4) else: valueStyle
@@ -2771,11 +2775,20 @@ proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];
                        r = r)
     accessRange(k, lo, hi, v, 0)
 
+proc bandRange(b: Band; i, high: int; a: float): ptr string =
+  ## (a band's numbers as `rangeBar` writes them: its own, else made of its bounds -- kept, made
+  ## once, 0.99.32: each frame before)
+  if b.range.len > 0: return unsafeAddr b.range
+  unsafeAddr keptText(hash(i == 0) !& hash(i == high) !& hash(a) !& hash(b.upTo),
+                      (if i == 0: "< " & numText(b.upTo)
+                       elif i == high: "≥ " & numText(a)
+                       else: numText(a) & " – " & numText(b.upTo)))
+
 proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0) =
   ## A bar of ranges: a coloured cell a band with its name and its numbers,
   ## and a marker over the one `value` is in (NaN: none). The cells are the
-  ## bands' colours made pale, so their text reads. In the Glass look (0.88):
-  ## rounded cells apart, tinted, the value's in its own colour.
+  ## bands' colours made pale, so their text reads. In the Glass look (0.88) and Harmony
+  ## (0.99.32): rounded cells apart, tinted, the value's in its own colour.
   let st = style(bold = true)
   let rst = style(size = 0.95)
   let markH = dp(11)
@@ -2786,8 +2799,9 @@ proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0) =
   if bands.len == 0: return
   let strip = rect(r.x, r.y + markH, r.w, r.h - markH)
   let at = bandOf(bands, value)
-  if modernGlass():
-    # (the Glass look, 0.88: rounded cells apart, tinted in their colors, the value's in its own)
+  if modernGlass() or flatLook():
+    # (the Glass look, 0.88: rounded cells apart, tinted in their colors, the value's in its own;
+    # Harmony, 0.99.32, the same: flat, no outline, the scheme's good, warn and bad)
     let gap = dp(4)
     let muted = if onMaterialNow(): materialMuted() else: th.gray
     let dark = lumaOfColor(th.window) < 128
@@ -2800,10 +2814,8 @@ proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0) =
       let mine = i == at
       roundRect(cr, float(dp(10)), if mine: bc else: withAlpha(bc, if dark: 46 else: 38))
       let ink = if mine: contrastInk(bc, color(0, 0, 0), color(255, 255, 255)) else: th.text
-      let range = if b.range.len > 0: b.range
-                  elif i == 0: "< " & numText(b.upTo)
-                  elif i == bands.high: "≥ " & numText(a)
-                  else: numText(a) & " – " & numText(b.upTo)
+      let rp = bandRange(b, i, bands.high, a)
+      template range: string = rp[]
       let y0 = cr.y + (cr.h - lineHeight(st) - lineHeight(rst)) div 2
       pushClip(inset(cr, 1))
       text(cr.x + (cr.w - textWidth(b.label, st)) div 2, y0, b.label, ink, st)
@@ -2828,10 +2840,8 @@ proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0) =
     let ink = contrastInk(c, color(0, 0, 0), color(255, 255, 255))
     fill(cr, c)
     box(cr, mixColor(c, th.frame, 0.4))
-    let range = if b.range.len > 0: b.range
-                elif i == 0: "< " & numText(b.upTo)
-                elif i == bands.high: "≥ " & numText(a)
-                else: numText(a) & " – " & numText(b.upTo)
+    let rp = bandRange(b, i, bands.high, a)
+    template range: string = rp[]
     let y0 = cr.y + (cr.h - lineHeight(st) - lineHeight(rst)) div 2
     pushClip(inset(cr, 1))
     text(cr.x + (cr.w - textWidth(b.label, st)) div 2, y0, b.label, ink, st)

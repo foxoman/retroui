@@ -506,6 +506,22 @@ jobs:
           build/retroapk examples/nowplaying/nowplaying.nim --name:"Now Playing" --id:net.foxoman.nowplaying \
             --icon:examples/nowplaying/icon.png --abi:x86_64 --debuggable --nim:--path:src -o:build/nowplaying.apk
           ls -la build/dial.apk build/ramsatv.apk build/nowplaying.apk
+      - name: Dhakira and Retro Navigator packaged -- Navigator with GeckoView (arm64, 0.99.32)
+        # (built and not run: Dhakira with no .nims of its own; GeckoView's glue built against its
+        # newest release from Mozilla's Maven, the APK taking GeckoView from there)
+        if: matrix.api == 35
+        run: |
+          build/retroapk examples/dhakira.nim --name:Dhakira --id:net.foxoman.dhakira --orientation:portrait \
+            --abi:x86_64 --debuggable --nim:--path:src -o:build/dhakira.apk
+          GECKOVIEW=$(curl -sfL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml |
+                      sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+          echo "GeckoView $GECKOVIEW"
+          GECKOVIEW=$GECKOVIEW sh packages/retro_geckoview/src/android/build-dex.sh
+          build/retroapk examples/navigator.nim --name:"Retro Navigator" --id:net.foxoman.navigator \
+            --permission:INTERNET --abi:arm64-v8a --nim:-d:navigatorGecko \
+            --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview:$GECKOVIEW \
+            --nim:--path:src --nim:--path:packages/retro_geckoview/src -o:build/navigator-gecko.apk
+          ls -la build/dhakira.apk build/navigator-gecko.apk
       - name: The apps' APKs (x86_64, for the emulator), and the tour that drives them
         run: |
           nimble emuapks -y

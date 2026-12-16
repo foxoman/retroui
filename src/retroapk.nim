@@ -2517,6 +2517,9 @@ proc main() =
     echo "Compiling ", src, " for ", abi.name, " (", tc.what, ") ..."
     var args = @[nim, "c", "--os:android", "--cpu:" & abi.cpu, "--app:lib",
                  "--noMain", "-d:noSignalHandler", "-d:release", "--cc:clang",
+                 # (0.99.32: std/osproc forks -- Android before 9, the API the APKs are made for, has
+                 # no posix_spawn: an app that runs a command did not build without a .nims of its own)
+                 "-d:useFork",
                  "--clang.exe:" & tc.cc, "--clang.linkerexe:" & tc.ld,
                  # replaces Termux's "-landroid-glob" (an app cannot load
                  # Termux's libraries), strips the library and aligns it for
@@ -2862,6 +2865,12 @@ proc main() =
       if not dex.startsWith("dex\n"): die dexPath & " is not a dex file"
       dexes.add dex
       dexFrom.add d
+    if dirExists(d / "assets"):
+      # (0.99.32: a --java folder's assets -- a package's: retro_geckoview's built-in extension --
+      # go in as an AAR's do)
+      for f in walkDirRec(d / "assets"):
+        let inZip = "assets/" & f.relativePath(d / "assets").replace('\\', '/')
+        if not assets.anyIt(it[0] == inZip): assets.add (inZip, f)
     if fileExists(d / "manifest.txt"): manifestFiles.add d / "manifest.txt"
     elif not fileExists(dexPath) and not dirExists(d / "lib"):
       die "--java:" & d & " has no classes.dex, no manifest.txt and no lib/ (native libraries)"

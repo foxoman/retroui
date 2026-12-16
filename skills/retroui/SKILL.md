@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.31, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.32, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -54,7 +54,11 @@ code under its control, `var` lines at the top -- and never write a file it hold
    finger that moves a few pixels pans the page under it and `h.dragging` goes false -- on a
    phone only; the mouse drags fine.
 7. Change how a control looks with its options, a look, a scheme or a `ControlStyle` -- never by
-   drawing it by hand (it loses the keys, the focus and the screen reader).
+   drawing it by hand (it loses the keys, the focus and the screen reader). A dashboard's parts
+   are the kit's (0.99.32, `retroui/dashboard`): `surfaceCard`, `ringProgress`, `statTile`,
+   `legendDot`, `meterBar`, `trendChart`, `busyBar`, `noticeCard`; parts rising in as a page opens
+   `risen(i):`, numbers gliding `countUp(v)`; a browser's (`retroui/shellparts`): `sidebar`,
+   `sortableList`, `commandPalette`, `peekWindow`.
 8. The text size is the person's: `setBaseTextSize` for your 100 %, never `setTextScale(100)`.
    Secondary words in `secondaryText()`, not `th.gray`.
 9. **An app at rest draws nothing**: frames only for input and for what moves (`animated`,
@@ -175,7 +179,10 @@ Each reference ends with its common mistakes (mistake, what happens, the fix) an
 lines. What changed in each release for app writers: `CHANGES.md`.
 
 Whole apps to read before you write one (0.99.18, in the kit's `examples/`): `dial.nim` -- a phone
-app in one file: four pages, alarms with the app closed, the speed log; `ramsatv/` -- an app of
+app in one file: four pages, alarms with the app closed, the speed log; `dhakira.nim` (0.99.32) --
+a dashboard on the kit's parts, pages that slide and rise in, root through `runAsRoot`, the
+kernel's numbers from `sysmon`, nothing hand-drawn; `navigator.nim` -- a browser: tabs in a
+sidebar, split view, a command palette, a peek window, tabs asleep, the engine chosen; `ramsatv/` -- an app of
 many pages: an IPTV player, its readers on worker threads, memos, picture in picture, a TV's remote
 (GPL-3: read it, do not copy it into an MIT app); `nowplaying/` -- media sessions, the floating
 window, glass over the wallpaper.

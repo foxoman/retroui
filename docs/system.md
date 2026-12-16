@@ -1011,3 +1011,28 @@ app "Settings", 400, 200:
 On Windows the command gives nothing back but its exit code: a script
 that must say why it failed writes it to a file (Retro DNS's does).
 
+**Root on a rooted Android** (0.99.32): `runAsRoot(key, command, why)` runs a shell command as
+root the same way -- the device's `su -c` off the frame (its root app asks its owner the first
+time), answering `adWaiting`, then `adDone` (`code`, `output`), `adRefused`, or `adNone` where
+there is no su. On a computer it is `sh -c` as the administrator (Windows: `cmd /c`).
+`canRunAsRoot()` says whether su is there. Dhakira (`examples/dhakira.nim`) makes a swap file so:
+
+```nim
+let r = runAsRoot("swap", "mkswap /data/local/x.swap && swapon /data/local/x.swap")
+if r.state == adWaiting: wakeIn(200)     # (asked again each frame until it ran)
+```
+
+`std/osproc` builds for Android as it is: `retroapk` passes `-d:useFork`.
+
+**The memory's own numbers** (0.99.32, `retroui/sysmon`): a sample also carries the kernel's
+lines of its memory (`memInfo`), each swap area (`swaps`), the swappiness, zram's size, what it
+holds and how small it makes it (`zramSize`, `zramStored`, `zramCompressed`, `zramAlgorithm`) and
+the memory's pressure (`pressure`, PSI's share of the last ten seconds some work waited) -- where
+the system lets an app read them --, and on Android what the system itself thinks (`lowMemory`,
+`lowThreshold`). `latestSample()` asks for the frame the next sample comes in (`sampleWakes`).
+
+**The system's settings at a page** (0.99.32): `openSystemSettings(sspMemory)` -- `sspStorage`,
+`sspBattery`, `sspDeveloper`, `sspAppDetails`, `sspWifi`... -- Android's intent for it (a memory
+page where the device has one, else the developer options), macOS's and Windows' settings pages,
+iOS this app's page.
+

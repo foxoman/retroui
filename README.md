@@ -1162,6 +1162,17 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **A dashboard's parts, a tablet's browser** (0.99.32): what building Dhakira found -- a
+  bottom sheet's room, Harmony's segmented and bars, a segmented filling its group, `space(0)`
+  a cell, a test's run keeping nothing, `std/osproc` on Android with no `.nims` -- fixed, and
+  what it drew by hand made the kit's: `surfaceCard`, `ringProgress`, `statTile`, `legendDot`,
+  `meterBar`, `trendChart`, `busyBar`, `noticeCard`, in every look, light and dark; parts that
+  rise in as their page opens, pages that slide, numbers that count up; root on a rooted phone
+  (`runAsRoot`), the memory's own numbers, the system's settings pages. The web view carries a
+  browser: pages asleep and woken where they were, find in page, each request's rules, each
+  site's scripts and styles, a page's settings and profile, what the engine can do asked; a
+  sidebar, rows dragged into order, a command palette, a peek window; GeckoView as an engine on
+  Android (`retro_geckoview`). Dhakira as an example; Retro Navigator 0.7 with all of it.
 - **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
   kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
   `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
@@ -2028,6 +2039,31 @@ let o = orgChart(staff, person)          # who reports to whom; branches fold
 All of them take mouse, keyboard and fingers, draw only what is in view
 (thousands of tasks or cards stay fast) and scroll with the standard
 scroll bars.
+
+A phone's or a tablet's dashboard (0.99.32, `retroui/dashboard`), in every look, light and dark,
+each read by a screen reader and making nothing at rest:
+
+```nim
+risen(0):                                    # comes in as its page opens, after those before it
+  surfaceCard("Memory"):                     # as tall as what is in it
+    cardTrailing: pill("Busy", warnColor())
+    if ringProgress(used, 0, 100, inner = swap, caption = "in use").clicked: showGb = not showGb
+row([-1, -1, -1]):
+  statTile("Available", tAvail, availFrac, goodColor())     # a number and its meter
+legendDot(accentColor(), "Memory", tSubtitle)
+trendChart(lastMinute, 0, 100, version = sampleNo)          # glides left as each value comes
+meterBar(0.72); busyBar(working)
+noticeCard(nfShield, "Root", "Real swap needs root.", bkWarning)
+drawTabular(x, y, countUp(usedPct, suffix = "%"), ink)      # a number counting up to its value
+```
+
+Left alone two seconds (`restingMs()`), these stop gliding: a sample each second changes the
+page in one frame, not thirty. A glide of your own does the same with `liveMs(ms)`.
+
+A browser's parts beside them (`retroui/shellparts`): `sidebar(open, width): body` (folds away,
+dragged to its width, `sidebarSwipe` between its pages), `sortableList(rows, sel)` (sections and
+folders, dragged into order), `commandPalette(open, query, items)` (everything found together,
+ranked), `peekWindow(open, expanded, title): body`. `examples/dhakira.nim` is a dashboard of them.
 
 ## Desktop apps
 
@@ -2903,8 +2939,9 @@ an APK (`nimble boardapk`).
 ## What the computer is doing
 
 `retroui/sysmon` reads the processor (all of it and each core), the
-memory, the disks, the network, the battery and every process with its
-share of them -- on a thread of its own, so the window never waits for the
+memory (0.99.32: its kernel's own lines, each swap area, the swappiness, zram, the pressure, and
+Android's own view of it), the disks, the network, the battery and every process with its
+share of them -- each sample waking the window's frame as it comes -- on a thread of its own, so the window never waits for the
 system. What Argus taught about doing that lightly is in it: a read that
 fails leaves the last good numbers (`stale`), a process is known by its id
 *and* its start (an id is used again: `endProcess` leaves another program
@@ -3646,6 +3683,22 @@ for p in ui.asked: echo "the page wanted ", p # asked and not allowed
 for d in ui.downloads: echo d.file, " ", d.done   # into the Downloads folder
 if button("&Print"): webPrint("ui")          # the system's print dialog
 ```
+
+A browser (0.99.32; Retro Navigator is one) asks more of its pages:
+
+```nim
+webSuspend("tab3")                           # asleep: its memory given back, its history and place kept
+let ev {.cursor.} = webView(url, key = "tab1")
+for u in ev.windows: tabs.add u              # a new window the page asked for: the app's to open
+if ev.menu.shown: link = ev.menu.link        # a long press or a right click on a link: its menu
+webFind("tab1", "nim")                       # ev.findCurrent of ev.findTotal
+webRules([WebRule(pattern: "ads.example", action: wrBlock)])   # each request, every page
+webDesktopMode("tab1", true)                 # a computer's pages; webProfile("tab2", "work")
+if wcProfiles in webCapabilities(): discard  # what the engine here can do
+```
+
+`useWebEngine("gecko")` with `import retro_geckoview` (packages/; Android, arm64) shows every page
+with GeckoView, Firefox's engine: profiles kept apart, private pages, tracking protection.
 
 A script of the app's can go into every page a view shows, before the
 page's own (an ad blocker's, a polyfill), and what the engine keeps can be

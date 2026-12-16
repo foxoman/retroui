@@ -48,6 +48,7 @@ proc writeStates*() =
   ## Writes every kept state that changed since it was written last (the kit does it as the app
   ## is paused and as it ends; call it after a change that must not be lost).
   if globalsGone: return       # (the program's variables already freed: nothing to read)
+  if testMode(): return        # (0.99.32: a test's run keeps nothing -- `setTestMode`)
   for name, make in kept:
     let t = try: make() except CatchableError: ""
     if t.len == 0 or written.getOrDefault(name) == t: continue
@@ -79,7 +80,9 @@ template keepState*(name: string; v: untyped) =
 
 proc restoreState*[T](name: string; default: T): T =
   ## The state `name` as it was kept (`keepState`) when the app was paused or ended last;
-  ## `default` the first time, or when it can't be read.
+  ## `default` the first time, or when it can't be read -- and in a test's run (`setTestMode`,
+  ## `RETRO_TEST=1`: 0.99.32), which neither reads nor writes one.
+  if testMode(): return default
   result = loadNif(statePath(name), T, default)
   try:
     if fileExists(statePath(name)): written[name] = readFile(statePath(name))

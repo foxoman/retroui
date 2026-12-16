@@ -1,9 +1,23 @@
 # Animation and games
 
-(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.32 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
+
+## New in 0.99.32
+
+- A page's parts come in as it opens: `risen(i): body` -- up a little from clear, each after the
+  one before, timed from the page's opening by the kit (`pageOpened`; `notePageOpened()` when you
+  switch pages your own way). `risen(i, rfRight)`, `rfOpen`; `beginRisen(i, ms, step, dy)`.
+- Pages of a `bottomNav` or `navRail` slide or fade together: `transition = ptSlide` and
+  `navPages(page): case navPage ...`.
+- A number gliding to its value as text: `countUp(v, decimals = 1, suffix = "%")` (kept: nothing
+  made at rest). One beat: `beat("sample")` as a value comes, `pulse("sample")` 1 to 0.
+- Left alone two seconds (`restingMs()`), live values jump instead of gliding: a glide of your
+  own takes `liveMs(ms)` (0 then) -- a monitor wakes once a sample, not thirty times.
+- `arc(cx, cy, r, a0, a1, w, c, to = c2, glow = 4)`: an arc turning color, a soft light round it.
+- Everything above stands still at once with less movement asked.
 
 ## New in 0.99.31
 

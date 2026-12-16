@@ -642,15 +642,17 @@ var segWidths: seq[int]
 
 proc segmented*(options: openArray[string]; sel: var int; w = 0;
                 enabled = true): bool {.discardable.} =
-  ## Buttons joined in a row, one of them pressed in: a choice of a few.
-  ## A click or a tap picks one; Left, Right, Home and End move the choice;
-  ## Alt + a letter picks that one.
+  ## Buttons joined in a row, one of them pressed in: a choice of a few. `w`: its width (0:
+  ## its labels', in a `tableGroup` the row's -- 0.99.32). A click or a tap picks one; Left,
+  ## Right, Home and End move the choice; Alt + a letter picks that one.
   template widths: untyped = segWidths    # (0.99.15: kept, not made each frame)
   widths.setLen(0)
   var total = 0
   for o in options:
     widths.add labelWidth(o) + dp(20)
     total += widths[^1]
+  # (0.99.32: in a table group -- `columnFilled` -- of no width given: the row's width)
+  let w = if w <= 0 and columnFilled(): layoutWidth() else: w
   let r = place(if w > 0: w else: total, CtrlH)
   if w > 0 and total > 0:
     var given = 0
@@ -763,14 +765,17 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
       if down:
         if inked and modernGlass(): glassBlue(pill, float(pill.h) / 2, glow = false)
         elif inked: glassAccent(pill, glassRadius(pill))
-        elif flatLook(): roundRect(pill, float(pill.h) / 2, th.field)   # (Harmony: a card's white)
+        elif flatLook():
+          # (Harmony: a soft pill in the chosen place's color, as a tab bar's chosen place --
+          # 0.99.32: a card's face was lost on a dark scheme's track)
+          roundRect(pill, float(pill.h) / 2, withAlpha(flatChosen(), if dark: 60 else: 36))
         else: glassFace(pill, radius = float(pill.h) / 2)
       elif enabled and hovered(pill) and canInput():
         roundRect(pill, glassRadius(pill), withAlpha(th.text, if lumaOfColor(th.window) < 128: 26 else: 14))
       let tw = labelWidth(o, down)
       drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - FontH) div 2, o,
-                if not enabled: th.gray elif inked: accentInk() elif down: th.text
-                else: mixColor(th.text, th.window, 0.25), down)
+                if not enabled: th.gray elif inked: accentInk() elif down and flatLook(): flatChosen()
+                elif down: th.text else: mixColor(th.text, th.window, 0.25), down)
       if down and hit.focused: focusDots(pill)
       if mnemonicHit(o) and enabled:
         sel = i
@@ -1177,6 +1182,18 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
     pixelIconAt(rect(cx - d div 2, cy - d div 2, d, d), g)
     wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 600 - ui.now mod 600, "a spinner")
     return
+  if flatLook():
+    # (Harmony, 0.99.32: an arc of the accent going round, growing and shrinking as it goes)
+    let c = if color.a == 0: accentColor() else: color
+    let w = max(2.0, float(d) / 9)
+    let rad = float(d) / 2 - 0.5
+    let t = float(ui.now mod 1333) / 1333
+    let sweep = PI * (0.25 + 1.25 * (0.5 - 0.5 * cos(2 * PI * t)))
+    let a0 = 2 * PI * float(ui.now mod 1700) / 1700 - PI / 2
+    ring(float(cx), float(cy), rad, w, withAlpha(c, 40))
+    arc(float(cx), float(cy), rad, a0, a0 + sweep, w, c)
+    wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 16, "a spinner")
+    return
   if glossLook() or glassLook():
     # (Gloss, Glass: twelve spokes, the light going round them)
     let c = if color.a == 0: (if lumaOfColor(th.window) < 128: color(235, 235, 235) else: color(90, 90, 96))
@@ -1204,12 +1221,15 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
   wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 90 - ui.now mod 90, "a spinner")
 
 proc spinner*(size = 0; color = Color()) =
-  ## A busy indicator: dots going round (animates by itself).
+  ## A busy indicator: dots going round (animates by itself) -- Glass and Gloss: spokes, the
+  ## light going round them; Harmony (0.99.32): an arc of the accent going round. A screen
+  ## reader reads it as "Busy".
   let d = if size > 0: size else: FontH + dp(4)
   let r = place(d, d)
   ui.lastId = 0
   ui.lastRect = r
   drawSpinner(r.x + d div 2, r.y + d div 2, d, color)
+  if accessOn: accessNode(arProgressBar, "Busy", r = r)   # (0.99.32: a screen reader hears it)
 
 var
   toastMsg: string
@@ -2307,10 +2327,21 @@ var tabBarMinimizes* = false
   ## round button of the place that is chosen, the content left the room -- and comes back as it
   ## scrolls up, or with a tap on it. For apps whose pages are long reads (a player, a reader).
 
-proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.}
+type NavTransition* = enum
+  ## How one page of a `bottomNav` or a `navRail` gives way to the next (`navPages`, 0.99.32).
+  ptNone,     ## at once
+  ptFade,     ## the one going fades out as the one coming fades in
+  ptSlide     ## they slide together, the way the places are in order
+
+var navTransition* = ptNone
+  ## (0.99.32) The way `navPages` changes pages: what the `bottomNav` or `navRail` drawn last
+  ## asked (their `transition`).
 
 proc bottomNav*(items: openArray[(string, string)]; sel: var int;
-                badges: openArray[string]; search = -1): bool {.discardable.} =
+                transition = ptNone): bool {.discardable.}
+
+proc bottomNav*(items: openArray[(string, string)]; sel: var int;
+                badges: openArray[string]; search = -1; transition = ptNone): bool {.discardable.} =
   ## `bottomNav` with a badge on the places that have news: a number in a red capsule at the top
   ## of the glyph ("3" unread; "" none). Numbers only, as the guide says -- for what the user
   ## would like to know of but needn't see at once. `search`: the place that is search -- with
@@ -2322,17 +2353,20 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
     if navBadges[i] != b: navBadges[i] = b
   navBadgeCount = badges.len
   navSearch = search
-  result = bottomNav(items, sel)
+  result = bottomNav(items, sel, transition)
   navBadgeCount = 0
   navSearch = -1
 
 var navOrder: seq[int]
 
-proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.} =
+proc bottomNav*(items: openArray[(string, string)]; sel: var int;
+                transition = ptNone): bool {.discardable.} =
   ## The navigation bar of a phone app at the bottom of the window: a glyph
   ## and a label per place (`[(nfHome, "Home"), (nfSearch, "Search")]`).
   ## Call it before the content (like `statusbar`). True when `sel` changed.
   ## While the on-screen keyboard is up it is left out, as phone apps leave it (`keyboardUp`).
+  ## `transition` (0.99.32): how `navPages` changes the pages it draws -- faded, slid.
+  navTransition = transition
   if items.len == 0 or keyboardUp(): return
   let st = style(size = smallText(0.8))
   # (the bottom-most bar also covers the system's gesture area)
@@ -2596,6 +2630,78 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discar
   if fx: ui.blockers.add cap
   if fx and searchAt >= 0: ui.blockers.add sr
 
+var
+  navShown = -1                  # (the page `navPages` drew last)
+  navGone = -1                   # (... the one going while it changes, -1 none)
+  navAt = 0                      # (... since when)
+  navKind = ptNone
+  navRoom: Rect
+  navInert: InertState
+
+proc navPagesStep(page: int; kind: NavTransition): int =
+  ## (`navPages`: the page going while one changes to another, -1 none)
+  if navShown != page:
+    if navShown >= 0:
+      navGone = navShown
+      navAt = ui.now
+      navKind = kind
+      notePageOpened()
+    navShown = page
+  if navGone < 0 or navKind == ptNone: return -1
+  let ms = motionFor(mkPage)
+  if ms <= 0 or ui.now - navAt >= ms:       # (there: one page again -- at once with less movement)
+    navGone = -1
+    return -1
+  wakeIn(16)
+  navGone
+
+proc navPageBegin(k, page, gone: int) =
+  ## (`navPages`: the page coming, `k` 0, or going, 1, drawn where it is on the way)
+  if gone < 0: return
+  if k == 0: navRoom = rect(layoutX(), layoutY(), layoutWidth(), max(1, remainingH()))
+  let t = easeOut((ui.now - navAt) / max(1, motionFor(mkPage)))
+  var r = navRoom
+  if navKind == ptSlide:
+    # (a place further along comes from the right -- the left in a right-to-left interface)
+    let dir = (if page > gone: 1 else: -1) * (if ui.rtl: -1 else: 1)
+    r.x += (if k == 0: int(float(dir * r.w) * (1 - t)) else: -int(float(dir * r.w) * t))
+  if k == 1:
+    navInert = beginInert()           # (the one going takes no input)
+    pageLeaving = true
+  pushClip(navRoom)
+  pushFrame(r)
+  if navKind == ptFade: beginFade(int(255 * (if k == 0: t else: 1 - t)))
+
+proc navPageEnd(k, gone: int) =
+  if gone < 0: return
+  if navKind == ptFade: endFade()
+  discard popFrame()
+  popClip()
+  if k == 1:
+    pageLeaving = false
+    endInert(navInert)
+    discard place(0, navRoom.h, fill = true)
+
+template navPages*(page: int; body: untyped) =
+  ## The pages of a `bottomNav` or a `navRail` (0.99.32): `body` draws the page `navPage` -- while
+  ## `page` changes, twice, the page going and the page coming together, as the `bottomNav`'s or `navRail`'s `transition` has
+  ## them (`navTransition`) (faded, slid the way the places are in order) for a page's movement (`motionFor`,
+  ## `mkPage`); the one going takes no input. At once with less movement asked.
+  ##
+  ## .. code-block:: nim
+  ##   discard bottomNav([(nfHome, "Home"), (nfCog, "Settings")], page, transition = ptSlide)
+  ##   navPages(page):
+  ##     case navPage
+  ##     of 0: homePage()
+  ##     else: settingsPage()
+  block:
+    let navGoing = navPagesStep(page, navTransition)
+    for navK in 0 .. (if navGoing >= 0: 1 else: 0):
+      let navPage {.inject.} = if navK == 0: page else: navGoing
+      navPageBegin(navK, page, navGoing)
+      body
+      navPageEnd(navK, navGoing)
+
 proc fab*(glyph: string; tip = ""; color = Color()): bool =
   ## The round "floating action button" at the bottom right, over the
   ## content (the main action of a screen: new message, add item). Call it
@@ -2630,6 +2736,27 @@ proc fab*(glyph: string; tip = ""; color = Color()): bool =
   hit.clicked
 
 # ---- small charts ------------------------------------------------------------------------------
+
+proc drawMeter*(r: Rect; frac: float; color = Color(); id: Id = 0) =
+  ## (0.99.32) `meterBar`'s bar in `r`, drawn where you put it (in a row of your own): `id` makes
+  ## it glide to `frac` (0 at once).
+  if r.w <= 0 or r.h <= 0: return
+  let target = if frac != frac: 0.0 else: clamp(frac, 0.0, 1.0)
+  let shown = if id != 0: animatedAt(id, target, liveMs(500)) else: target
+  let c = if color.a != 0: color else: accentColor()
+  if not glassLook():
+    # (3.1: a sunk box, the part done in the highlight's blocks' color)
+    fill(r, ui.theme.field)
+    box(r, ui.theme.shadow)
+    let w = int(float(r.w - 2) * shown)
+    if w > 0: fill(rect(r.x + 1, r.y + 1, w, r.h - 2), c)
+    return
+  let rad = float(r.h) / 2
+  roundRect(r, rad, if flatLook(): flatVeil() else: withAlpha(ui.theme.text, if lumaOfColor(ui.theme.window) < 128: 40 else: 24))
+  if shown > 0.002:
+    let fr = rect(r.x, r.y, max(r.h, int(float(r.w) * shown)), r.h)
+    if glossLook(): roundRectShaded(fr, rad, mixColor(c, color(255, 255, 255), 0.3), mixColor(c, color(0, 0, 0), 0.12))
+    else: roundRect(fr, rad, c)
 
 proc sparkline*(values: openArray[float]; w = 0; h = 0; color = Color();
                 fillUnder = true) =

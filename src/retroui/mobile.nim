@@ -1156,9 +1156,12 @@ proc sideGlass(r: Rect): Rect =
   let m = dp(10)
   rect(r.x + (if ui.rtl: 0 else: m), r.y + ui.safe.top + m, r.w - m, r.h - ui.safe.top - ui.safe.bottom - 2 * m)
 
+proc tableRowPad(): int {.inline.} = (if fingers(): dp(12) else: dp(10))
+  ## How far a table row's words are in from its sides.
+
 proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: int;
                 anchor = Rect(); handle = false; drawFace = true; tapCloses = true;
-                escCloses = true): bool =
+                escCloses = true; side = -1): bool =
   if not open: return false
   var st = state(id)          # aux: its content's height last frame; aux2: when it opened; scrollY: dragged down by
   if sheetSeen.getOrDefault(id, -10) < ui.frameNo - 1:
@@ -1333,7 +1336,8 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     # (its bar from one side to the other, under the status bar on a phone's whole screen)
     pushFrame(rect(r.x, r.y + (if fullForm: max(0, ui.safe.top - r.y) else: 0), r.w, 0))
   else:
-    pushFrame(rect(r.x + CardPad + edge, r.y + handleH + titleH + CardPad + edge, r.w - 2 * CardPad - 2 * edge, 0))
+    let sp = if side >= 0: side else: CardPad
+    pushFrame(rect(r.x + sp + edge, r.y + handleH + titleH + CardPad + edge, r.w - 2 * sp - 2 * edge, 0))
   true
 
 proc endSheet() =
@@ -1571,7 +1575,9 @@ proc sheetFace*(r: Rect) =
 
 proc beginBottomSheet*(open: var bool; title: string; width = 560): bool =
   ## Starts a bottom sheet (see `bottomSheet`): true while it is `open`.
-  beginSheet(open, idOfLabel("bottomsheet:", title), title, skBottom, width, handle = true)
+  # (0.99.32: its content in from its sides as far as a table row's words are in from the row's)
+  beginSheet(open, idOfLabel("bottomsheet:", title), title, skBottom, width, handle = true,
+             side = max(CardPad, tableRowPad()))
 
 proc endBottomSheet*() =
   ## Ends a `beginBottomSheet`.
@@ -1788,14 +1794,17 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
 # ---- a navigation rail ---------------------------------------------------------------------------
 
 proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string];
-              w = 0; badges: openArray[string] = []; key = "navrail"): bool {.discardable.} =
+              w = 0; badges: openArray[string] = []; key = "navrail";
+              transition = ptNone): bool {.discardable.} =
   ## A tablet's places down its side: a column of icons, each with its name under it, the one
   ## shown on a capsule of the highlight (Harmony: in the highlight's color) -- what a phone's
   ## tab bar is at its foot, on a screen
   ## wide enough to keep its height for the content (Android's navigation rail, a tablet's
   ## sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
   ## `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
-  ## the focus, Enter or Space chooses. True when `sel` changed.
+  ## the focus, Enter or Space chooses. True when `sel` changed. `transition` (0.99.32): how
+  ## `navPages` changes the pages it draws.
+  navTransition = transition
   let rw = if w > 0: w else: dp(80)
   let full = place(rw, max(dp(80), remainingH()))
   let th = ui.theme
@@ -2005,7 +2014,8 @@ var
   tableDrag: tuple[group: Id; row, rowH, top: int]   # (a row's grip held: its group, its row)
   tableMoves: tuple[frame: int; group: Id; a, b: int]  # (a row let go of in its new place)
 
-proc tableRadius(): float =
+proc tableRadius*(): float =
+  ## (0.99.32) The corner of a card or a group of rows in the look now (`tableGroup`, `surfaceCard`).
   if mobileStyle.groupCorner < 0: 0.0
   elif mobileStyle.groupCorner > 0: float(dp(1)) * mobileStyle.groupCorner
   elif mobileStyle.cardCorner < 0: 0.0
@@ -2044,8 +2054,8 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
     # (the earlier Glass's headers in capitals; the glass effect's, as written: title case.
     # 0.99.16: one with no translation drawn as it is -- a day's header was copied every frame)
     if glassLook() and not gloss and not glassFx():
-      let t = tr(header).toUpper
-      headerText(t)
+      # (0.99.32: the capitals kept -- made each frame before, Harmony's headers too)
+      headerText(keptText(hash(header) !& hash(uiLanguageCode()), tr(header).toUpper))
     elif translating():
       let t = tr(header)
       headerText(t)
@@ -2065,7 +2075,7 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
   else: fill(cell, th.field)
   tableGroups.add (id, cell, 0, st.aux2, ui.m.gap, footer, editing, reorder and editing)
   ui.m.gap = 0
-  pushFrame(rect(cell.x, cell.y, cell.w, 0))
+  pushFrame(rect(cell.x, cell.y, cell.w, 0), filled = true)
 
 proc floatingRow(gid: Id; g: Rect)
 
@@ -2255,7 +2265,7 @@ proc textAtEnd(endX, y: int; s: string; maxW: int; c: Color): int =
 
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
-               selected = false; count = ""): TableHit =
+               selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit =
   ## A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
   ## on a rounded tile, gray or `tint`) or a `picture` (a cover, a face: square, its corners
   ## rounded), its `title`, a gray
@@ -2266,12 +2276,13 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
   ## page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
   ## number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
   ## A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
-  ## `actionSheet`).
+  ## `actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
+  ## (`meterBar`), in `meterColor` -- a drive's room used.
   let two = subtitle.len > 0
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("tablerow:"))) else: fnv(title, static(fnv("tablerow:"))))))
-  let pad = if fingers(): dp(12) else: dp(10)
+  let pad = tableRowPad()
   # (edit mode -- `editTableGroup` --: the red minus, its Delete, the grip; first, they take
   # their own presses)
   let editing = tableGroups.len > 0 and tableGroups[^1].editing
@@ -2415,6 +2426,10 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
                elif gloss: white elif glassLook(): th.text else: th.light
     text(cr.x + (cw - textWidth(count, cst)) div 2, cr.y + (ch - lineHeight(cst)) div 2, count, cink, cst)
     endX -= cw + dp(8)
+  if meter == meter:
+    let mw = dp(76)
+    drawMeter(rect(endX - mw, r.y + r.h div 2 - dp(3), mw, dp(6)), meter, meterColor, id + 9)
+    endX -= mw + dp(10)
   let room = endX - x
   if detail.len > 0:
     let dw = textAtEnd(endX, r.y + (r.h - FontH) div 2, detail, max(dp(30), room div 2),

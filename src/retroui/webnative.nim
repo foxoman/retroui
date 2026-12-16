@@ -53,6 +53,58 @@ type
     file*: string               ## where it goes ("" until it is known)
     progress*: int              ## 0..100
     done*, failed*: bool
+    name*: string               ## (0.99.32) its file's name as the site gives it ("" not told)
+    mime*: string               ## ... its type ("application/pdf")
+    size*: int64                ## ... its size, bytes (-1 not told)
+  WebSecurity* = enum
+    ## (0.99.32) How safely a page came (`WebEvent.security`).
+    wsUnknown,                  ## not said (a local page, the engine does not tell)
+    wsSecure,                   ## over https, its certificate good
+    wsInsecure,                 ## over plain http
+    wsBroken                    ## its certificate wrong, or parts of it over http
+  WebMenu* = object
+    ## (0.99.32) A long press or a right click in a page (`WebEvent.menu`): what was under it --
+    ## the app shows its own menu.
+    shown*: bool                ## one came this frame
+    x*, y*: int                 ## where, the page's pixels
+    link*: string               ## a link's address ("" none)
+    image*: string              ## an image's address ("" none)
+    text*: string               ## the text selected, or the link's ("" none)
+  WebCapability* = enum
+    ## (0.99.32) What an engine can do (`webCapabilities`).
+    wcSessions,                 ## many pages, any number of them shown at once
+    wcSuspend,                  ## a page let go of and brought back, its history and place kept
+    wcSnapshot,                 ## a picture of a page (`webSnapshot`)
+    wcFind,                     ## find in the page, its matches counted (`webFind`)
+    wcContextMenu,              ## a long press or a right click told (`WebEvent.menu`)
+    wcNewWindow,                ## a page's new window told, the app deciding (`WebEvent.windows`)
+    wcIntercept,                ## each request allowed or blocked (`webRules`)
+    wcRedirect,                 ## ... or sent elsewhere
+    wcInject,                   ## scripts and styles put in each site's pages (`webInject`)
+    wcUserAgent,                ## the engine's name for itself set (`webUserAgent`)
+    wcDesktopMode,              ## a computer's pages asked for (`webDesktopMode`)
+    wcForceDark,                ## pages made dark (`webForceDark`)
+    wcProfiles,                 ## cookies and storage kept apart per group (`webProfile`)
+    wcPrivate,                  ## a page that leaves nothing on the disk
+    wcExtensions,               ## web extensions installed (GeckoView)
+    wcTrackingProtection,       ## trackers kept out by the engine itself
+    wcInFrame                   ## drawn in the app's own frame, under its controls
+  WebRuleAction* = enum
+    ## (0.99.32) What a `WebRule` does to a request.
+    wrAllow, wrBlock, wrRedirect
+  WebRule* = object
+    ## (0.99.32) A rule for each request a page makes (`webRules`): `pattern` a site ("ads.com":
+    ## it and its subdomains) or an address with `*` ("*://*/track*"); `to` the address a
+    ## redirect goes to.
+    pattern*: string
+    action*: WebRuleAction
+    to*: string
+  WebInjection* = object
+    ## (0.99.32) A script and a style put in a site's pages (`webInject`): `site` as a rule's
+    ## pattern ("" every site), `atStart` as the page begins (else when it has loaded).
+    site*: string
+    js*, css*: string
+    atStart*: bool
   WebNativeState* = object
     ## A page as the system's engine has it now.
     url*, title*: string
@@ -72,6 +124,11 @@ type
                                 ## engine says so: the page cannot pretend it)
     gone*: bool                 ## (0.99.19, Android) its engine went (crashed, or let go
                                 ## for memory): the page is made afresh when shown again
+    favicon*: string            ## (0.99.32) its icon: a PNG's path, or its address ("" none yet)
+    security*: WebSecurity      ## ... how safely it came
+    windows*: seq[string]       ## ... the addresses it asked to open in a new window
+    menu*: WebMenu              ## ... a long press or a right click in it
+    findCurrent*, findTotal*: int   ## ... find in page: the match shown, how many (-1: none asked)
 
 
 var webPageBase* = ""
