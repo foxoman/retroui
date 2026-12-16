@@ -43,6 +43,8 @@ when defined(windows):
   proc retro_d3d11_fx(prog, src, dst, ax, ay, aw, ah: cint; params: ptr float32; np, blend: cint): cint {.importc, cdecl.}
   proc retro_d3d11_read_back(x, y, w, h: cint; outp: ptr uint32) {.importc, cdecl.}
   proc retro_d3d11_present(): cint {.importc, cdecl.}
+  proc retro_d3d11_present_id(): int64 {.importc, cdecl.}
+  proc retro_d3d11_glass_ns(id: int64): int64 {.importc, cdecl.}
   proc retro_d3d11_trim() {.importc, cdecl.}
 
   static:
@@ -71,11 +73,16 @@ when defined(windows):
       return false
     d11Window = w
     d11Started = true
+    # (0.99.30: when each frame was on the glass, as DXGI's frame statistics say -- dxgiglass.h)
+    gpuPresentId = proc (): int64 {.nimcall.} = retro_d3d11_present_id()
+    gpuGlassNs = proc (id: int64): int64 {.nimcall.} = retro_d3d11_glass_ns(id)
     true
 
   proc d11Stop() {.nimcall.} =
     if d11Started: retro_d3d11_stop()
     d11Started = false
+    gpuPresentId = nil
+    gpuGlassNs = nil
 
   proc d11Info(): GpuInfo {.nimcall.} =
     GpuInfo(api: gaD3D11, renderer: $retro_d3d11_device(), version: $retro_d3d11_version(),

@@ -34,6 +34,10 @@ Read `newestInputStats()` too -- a frame begun late shows its newest input soone
 waits longer. (0.99.29) Android 13's frame timelines steer the late start and a finger's lead (off:
 `setFrameTimelines(false)`); iOS frames are paced to the screen at its top rate while they move;
 Wayland tells "input to the glass"; "Vulkan's pipelines at the start" says how many the cache had.
+(0.99.30) "Input to the glass" on Windows (Direct3D 11, 12) and Apple's systems (Metal) too; a web
+page's inputs carry the browser's time and its canvas is `desynchronized` with `setLowLatency`. The
+whole method -- measure, then one switch at a time -- is docs/guide/speed-memory-and-latency.md and
+lesson 20; `RETRO_BENCH_FACTS=1` makes `tools/bench.nim` print the memory's parts at rest.
 A Vulkan device lost to a GPU reset is made again (`vulkanDeviceLosses()`); on Android a frame that
 keeps the app's thread three seconds goes into the fault log with where it was. Release APKs leave
 out the code nothing reaches (smaller library, less memory at rest). On Android the report's screen rate

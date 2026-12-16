@@ -43,6 +43,8 @@ when defined(windows):
   proc retro_d3d12_fx(prog, src, dst, ax, ay, aw, ah: cint; params: ptr float32; np, blend: cint): cint {.importc, cdecl.}
   proc retro_d3d12_read_back(x, y, w, h: cint; outp: ptr uint32) {.importc, cdecl.}
   proc retro_d3d12_present(): cint {.importc, cdecl.}
+  proc retro_d3d12_present_id(): int64 {.importc, cdecl.}
+  proc retro_d3d12_glass_ns(id: int64): int64 {.importc, cdecl.}
   proc retro_d3d12_trim() {.importc, cdecl.}
   proc retro_d3d12_cache(data: pointer; len: cint): cint {.importc, cdecl.}
   proc retro_d3d12_cache_size(): cint {.importc, cdecl.}
@@ -102,6 +104,9 @@ when defined(windows):
       return false
     d12Window = w
     d12Started = true
+    # (0.99.30: when each frame was on the glass, as DXGI's frame statistics say -- dxgiglass.h)
+    gpuPresentId = proc (): int64 {.nimcall.} = retro_d3d12_present_id()
+    gpuGlassNs = proc (id: int64): int64 {.nimcall.} = retro_d3d12_glass_ns(id)
     true
 
   proc d12Stop() {.nimcall.} =
@@ -109,6 +114,8 @@ when defined(windows):
       d12CacheSave()
       retro_d3d12_stop()
     d12Started = false
+    gpuPresentId = nil
+    gpuGlassNs = nil
 
   proc d12Info(): GpuInfo {.nimcall.} =
     GpuInfo(api: gaD3D12, renderer: $retro_d3d12_device(), version: $retro_d3d12_version(),

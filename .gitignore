@@ -25,6 +25,7 @@ tests/*
 !tests/*.nims
 !tests/*.py
 !tests/*.supp
+!tests/*.c
 !tests/*.sh
 !tests/*/
 tests/fuzz/fuzz

@@ -244,6 +244,50 @@ jobs:
           nim c -d:release --hints:off -o:build/retrokit src/retrokit.nim
           nim c -d:release --hints:off -o:build/retroios src/retroios.nim
 
+  desktop-tests:
+    # (0.99.30) the headless tests of the kit's own logic -- layout, text, keys, Undo, threads, the
+    # timer, the SIMD paths -- on Windows and macOS, where CI only built the tools before: the 44
+    # that pass built with MinGW under Wine on Linux. Those that need Linux's paths, Python or Nim
+    # at run time, the system's own Recycle Bin or a speed only a quiet machine gives stay on the
+    # Linux runner's list (tests/runall.sh).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    name: desktop tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: "2.4.4"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: "2.4.4"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: The headless tests, one after another
+        shell: bash
+        run: |
+          failed=""
+          for t in \
+            test_access test_animate test_bidi test_codes test_dialfixes test_dimensions test_editcommands \
+            test_flexlayout test_frameprof test_gaps test_input test_jobs test_keys test_layoutmore \
+            test_lorem test_lru test_lzma test_memo test_mime test_morecontrols test_motion test_parallel \
+            test_qrcode test_records test_richedit test_rows test_scale test_scroll test_simd test_simdkit \
+            test_singleinstance test_switches test_textchanges test_textsearch test_timezones \
+            test_touchsizes test_typeforms test_uistrings test_undo test_v09928 test_v09929 test_widgetfixes \
+            test_widgets test_windows
+          do
+            echo "== $t"
+            nim c -r --hints:off --warnings:off --path:src --path:tests --outdir:build tests/$t.nim || failed="$failed $t"
+          done
+          if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+
   atelier-windows:
     # Retro Atelier's Windows program on every push, from Linux, to download
     # from the run's Artifacts without waiting for a release: with zig's

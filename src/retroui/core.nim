@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.29"
+const RetroVersion* = "0.99.30"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5146,7 +5146,7 @@ var
 proc inputToGlassStats*(): tuple[n: int; median, p95, most: float] =
   ## (0.99.26) The last 128 inputs' times to the glass -- when the frame that showed each was on the
   ## screen, as the system says (Vulkan's VK_GOOGLE_display_timing, Android's EGL frame timestamps,
-  ## 0.99.29: Wayland's wp_presentation):
+  ## 0.99.29: Wayland's wp_presentation, 0.99.30: DXGI's frame statistics, Metal's presentedTime):
   ## the screen's queue, the compositor and the display included, where `inputToScreenStats` ends
   ## as the frame is given to the system --: how many, their median, 95th percentile and longest,
   ## in ms. n 0 where the system does not tell.

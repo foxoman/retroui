@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "dxgiglass.h"
 
 /* (as retroui/gpubackend has them) */
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
@@ -584,7 +585,12 @@ void retro_d3d11_stop(void) {
   drainInfo();
   dropDevice();
   hwnd = NULL;
+  glassReset();
 }
+
+/* (0.99.30: `gpuPresentId` and `gpuGlassNs` -- dxgiglass.h) */
+long long retro_d3d11_present_id(void) { return started && swap ? (long long)glassGivenNo : 0; }
+long long retro_d3d11_glass_ns(long long id) { return started ? glassNsOf(swap, id) : -1; }
 
 int retro_d3d11_lost(void) { return lost; }
 
@@ -941,6 +947,7 @@ int retro_d3d11_present(void) {
       lost = 1;           /* (the device gone: made again at the next start -- `retroui/d3d11`) */
       return 0;
     }
+    glassGiven(swap);     /* (0.99.30: its number, for when it is on the glass) */
     return 1;
   }
   ID3D11DeviceContext_Flush(ctx);

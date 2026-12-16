@@ -1,6 +1,6 @@
 # Screen readers and input methods
 
-[The guide](../controls.md) · Before: [Looks](looks.md)
+[The guide](../controls.md) · Before: [Looks](looks.md) · Next: [Speed, memory and latency](speed-memory-and-latency.md)
 
 Every control tells screen readers what it is, its name, its value and its
 state as it is drawn: Orca on Linux and BSD (AT-SPI, which the kit speaks
@@ -272,4 +272,4 @@ draw calls, bytes sent).
 
 ---
 
-[The guide](../controls.md) · Before: [Looks](looks.md)
+[The guide](../controls.md) · Before: [Looks](looks.md) · Next: [Speed, memory and latency](speed-memory-and-latency.md)

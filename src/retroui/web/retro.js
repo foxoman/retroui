@@ -698,8 +698,11 @@ class RetroWeb {
     const k = this.dpr();
     return [Math.floor((e.clientX - r.left) * k), Math.floor((e.clientY - r.top) * k)];
   }
-  open() {
+  open(flags) {
     const root = this.root;
+    // (0.99.30: the program's RETRO_LOW_LATENCY=1 -- `setLowLatency` -- or the page's: a canvas
+    // drawn past the page's compositor, `desynchronized`, where the browser has it)
+    this.lowLat = ((flags | 0) & 1) !== 0 || (this.rt.env || {}).RETRO_LOW_LATENCY === "1";
     if (getComputedStyle(root).position === "static") root.style.position = "relative";
     const c = this.canvas = document.createElement("canvas");
     c.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;outline:none";
@@ -729,7 +732,7 @@ class RetroWeb {
       try {
         const off = c.transferControlToOffscreen();
         const pw = new Worker(scriptUrl, { name: "retro-present" });
-        pw.postMessage({ retroPresent: true, canvas: off, memory: this.rt.memory }, [off]);
+        pw.postMessage({ retroPresent: true, canvas: off, memory: this.rt.memory, lowLat: this.lowLat }, [off]);
         this.presenter = pw;
         this.cw = this.ch = 0;
       } catch (e) { this.presenter = null; }
@@ -774,7 +777,7 @@ class RetroWeb {
       return;
     }
     if (this.rt.opts.gl !== false) this.gl = this.startGl(c);
-    if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+    if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false, desynchronized: !!this.lowLat });
   }
   async prepareGpu(rt) {
     // (0.99.6) WebGPU's device, before the app starts: where the GPU renderer will draw (a real GPU,
@@ -792,7 +795,8 @@ class RetroWeb {
   startGl(c) {
     let gl;
     try { gl = c.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false,
-                                         preserveDrawingBuffer: true, premultipliedAlpha: false }); }
+                                         preserveDrawingBuffer: true, premultipliedAlpha: false,
+                                         desynchronized: !!this.lowLat }); }
     catch (e) { gl = null; }
     if (!gl) return null;
     const sh = (kind, src) => {
@@ -841,7 +845,7 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       if (this.gp !== g) return;
       this.gp = null;
       if (this.rt.opts.gl !== false) this.gl = this.startGl(c);
-      if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false });
+      if (!this.gl) this.ctx2d = c.getContext("2d", { alpha: false, desynchronized: !!this.lowLat });
       this.push({ kind: EV.resize, full: true });
     };
     navigator.gpu.requestAdapter().then((a) => (a ? a.requestDevice() : null)).then((dev) => {
@@ -942,14 +946,17 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         t.focus({ preventScroll: true });
         this.resumeAudio();
       }
-      this.push({ kind, x, y, button, mods: this.mods(e), flags, pressure: e.pressure || 0 });
+      // (0.99.30: with the browser's time of it -- performance.now()'s, the program's clock --: the
+      // kit's own finger prediction runs on the page too)
+      this.push({ kind, x, y, button, mods: this.mods(e), flags, pressure: e.pressure || 0, t: e.timeStamp || 0 });
       if (kind !== EV.move) e.preventDefault();
     };
     c.addEventListener("pointerdown", pointer(EV.down));
     c.addEventListener("pointerup", pointer(EV.up));
     c.addEventListener("pointercancel", pointer(EV.up));
     c.addEventListener("pointermove", (e) => {
-      // (every sample the browser kept, not just the last)
+      // (the newest sample the browser kept, its place and time: the driver joins a frame's moves
+      // into one anyway -- input.Event's `moveUs` the latest's)
       const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       pointer(EV.move)(list.length ? list[list.length - 1] : e);
     });
@@ -2266,7 +2273,7 @@ registerProcessor("retro-sound", RetroSound);`;
     const str = (p) => rt.str(p);
     const text = (p, n) => decodeAt(rt.u8(), p, p + n);
     return {
-      rw_window_open: (title, w, h, flags) => self.open(),
+      rw_window_open: (title, w, h, flags) => self.open(flags),
       rw_window_size: (out) => {
         const dv = new DataView(rt.mem.buffer);
         dv.setInt32(out, self.w, true);
@@ -2334,6 +2341,7 @@ registerProcessor("retro-sound", RetroSound);`;
         dv.setFloat32(out + 52, e.dx || 0, true);
         dv.setFloat32(out + 56, e.dy || 0, true);
         dv.setFloat32(out + 60, e.pressure || 0, true);
+        dv.setFloat64(out + 64, e.t || 0, true);     // (0.99.30: the browser's time of it, ms)
         return 1;
       },
       rw_event_text: (p, cap) => {
@@ -3803,7 +3811,7 @@ async function decodeFor(m) {
 // memory where the page's thread says the changed rows are
 function presentWorker(d) {
   const canvas = d.canvas;
-  const me = { rt: { mem: d.memory }, glLost: false, guUsed: false };
+  const me = { rt: { mem: d.memory }, glLost: false, guUsed: false, lowLat: !!d.lowLat };
   me.gl = RetroWeb.prototype.startGl.call(me, canvas);
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); me.glLost = true; });
   canvas.addEventListener("webglcontextrestored", () => {

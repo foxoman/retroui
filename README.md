@@ -1162,6 +1162,13 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **Glass times everywhere, the web's lag, measured** (0.99.30): when frames
+  reach the glass on Windows (DXGI's frame statistics, Direct3D 11 and 12) and
+  on macOS and iOS (Metal's presented time), beside Android's and Wayland's; a
+  web page's inputs with the browser's time of each -- the kit's finger
+  prediction there too -- and its canvas drawn past the page's compositor
+  with `setLowLatency`; the headless tests on Windows and macOS in CI; a
+  guide page and lesson 20 on speed, memory and latency.
 - **Lower latency, less memory, steadier** (0.99.29): Android 13's frame
   timelines steering the late start and a finger's lead; iOS frames paced to
   the screen at a ProMotion screen's 120 Hz; tearing on Direct3D 11 and 12,
@@ -5009,6 +5016,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09928` | 0.99.28: the low-latency switches; the present mode picked from a surface's modes (FIFO_LATEST_READY, IMMEDIATE, MAILBOX, FIFO); OpenGL's swap interval with tearing; frames that moved counted for the late start's lead, their wait on the screen left out; each frame's newest input to the screen; the parts' word and front-buffer ink off Android |
 | `test_v09929` | 0.99.29: the switches; Wayland's frames on the glass (a driver's numbers counted, a frame numbered twice once); frame timelines and front-buffer ink off Android, front-buffer ink going to the GPU backend that has it; a window put away letting go; Android's watch of a thread that does not answer, its C run (told once each time, not while waiting nor while taking events, not while starting); iOS's Info.plist past 60 Hz |
 | `test_vklost` | 0.99.29: Vulkan's device lost (`vulkanLoseDeviceAt`) and made again -- the processor drawing meanwhile, a new device after, the window's pixels right each time |
+| `test_v09930` | 0.99.30: Windows' glass times from DXGI's frame statistics (`dxgiglass.h` against a swapchain of the test's own: a frame told, one between two reads never known, one not told after 48 frames, a 3.58 MHz counter on Nim's clock) |
 | `test_v09925` | 0.99.25: Vulkan's frame drawn turned a quarter, a half and three quarters (pre-rotation) and read back, the pixels drawn upright -- the driver's buffer too; an input's time to the screen from the system's time of it; the device check's counts; the switch |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |
 | `test_v09922` | 0.99.22: ETC2 made, read back, kept in KTX files and drawn by the GPU as blocks (the CPU's pixels), random blocks of every mode decoded whole; a font's family read from its names, its styles read when drawn; a local file's time answered at once; a system monitor's numbers written in place; dma-buf formats and EGL's numbers, a decoder that cannot giving its pictures as before, an EGL image drawn through the external texture; a Lottie's frames allocating nothing |

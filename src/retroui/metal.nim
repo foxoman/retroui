@@ -7,7 +7,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 when defined(macosx) or defined(ios):
-  import std/os
+  import std/[os, monotimes]
   import gpubackend, gpushaders
   import uirelays/[coords, screen]
 
@@ -41,6 +41,9 @@ when defined(macosx) or defined(ios):
   proc retro_mtl_fx(prog, src, dst, ax, ay, aw, ah: cint; params: ptr float32; np, blend: cint): cint {.importc, cdecl.}
   proc retro_mtl_read_back(x, y, w, h: cint; outp: ptr uint32) {.importc, cdecl.}
   proc retro_mtl_present(): cint {.importc, cdecl.}
+  proc retro_mtl_present_id(): int64 {.importc, cdecl.}
+  proc retro_mtl_glass(no: int64): cdouble {.importc, cdecl.}
+  proc retro_mtl_media_now(): cdouble {.importc, cdecl.}
 
   static:
     doAssert sizeof(Vtx) == 40 and sizeof(Batch) == 20, "metalbackend.m's RetroVtx and RetroBatch"
@@ -92,11 +95,21 @@ when defined(macosx) or defined(ios):
         return false
     retro_mtl_warm()
     mtlStarted = true
+    # (0.99.30: when each frame was on the glass -- the drawable's presentedTime --, on Nim's clock:
+    # how long ago, now, on Core Animation's)
+    gpuPresentId = proc (): int64 {.nimcall.} = retro_mtl_present_id()
+    gpuGlassNs = proc (id: int64): int64 {.nimcall.} =
+      let t = retro_mtl_glass(id)
+      if t == 0: -2'i64
+      elif t < 0: -1'i64
+      else: getMonoTime().ticks - int64((retro_mtl_media_now() - t) * 1e9)
     true
 
   proc mtlStop() {.nimcall.} =
     if mtlStarted: retro_mtl_stop()
     mtlStarted = false
+    gpuPresentId = nil
+    gpuGlassNs = nil
 
   proc mtlInfo(): GpuInfo {.nimcall.} =
     GpuInfo(api: gaMetal, renderer: $retro_mtl_device(), version: $retro_mtl_version(), software: false,

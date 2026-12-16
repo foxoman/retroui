@@ -187,12 +187,20 @@ jobs:
           nim-version: ${{ env.NIM_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the tests load
-        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers xvfb
       - name: Each test three times
         env:
           RETRO_REPEAT: "3"
           RETRO_FLAKY_FAILS: "1"
         run: sh tests/runall.sh
+      - name: Vulkan's device lost and made again, twenty times (0.99.30 -- it hung once in 40 runs in 0.99.29's checks, never again)
+        run: |
+          nim c -d:release --hints:off --warnings:off --path:src -o:build/vklost tests/test_vklost.nim
+          for i in $(seq 1 20); do
+            timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" ./build/vklost > build/tests/vklost-$i.log 2>&1 ||
+              { echo "test_vklost: run $i of 20 failed or hung"; tail -20 build/tests/vklost-$i.log; exit 1; }
+          done
+          echo "test_vklost: 20 of 20"
       - uses: actions/upload-artifact@v6
         if: failure()
         with:

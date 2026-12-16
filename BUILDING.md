@@ -1636,7 +1636,7 @@ starts.
 | `RETRO_GL_TIMING=0` | Android: OpenGL's frames not timed on the glass (EGL_ANDROID_get_frame_timestamps; `setGlTiming(false)`, 0.99.26) |
 | `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |
 | `RETRO_CPU_FIRST=0` | the first frame of an app drawn by the GPU drawn by the GPU too, not shown by the processor while the GPU starts (`setCpuFirst(false)`, 0.99.27, Linux's X11) |
-| `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D 12's and (0.99.29) 11's waitable swapchain of one, two Metal drawables --, X11's compositor asked to step aside (`setLowLatency(true)`, 0.99.28) |
+| `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D 12's and (0.99.29) 11's waitable swapchain of one, two Metal drawables --, X11's compositor asked to step aside, (0.99.30) a web page's canvas `desynchronized` (`setLowLatency(true)`, 0.99.28) |
 | `RETRO_LATE_START=1` | Android: while a finger is on the screen, frames begun just before the next refresh, the newest input in them (`setLateStart(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.28) |
 | `RETRO_UNBUFFERED_TOUCH=0` | Android: touches handed over once a refresh, batched, as before -- not each as it comes (`setUnbufferedTouch(false)`, 0.99.28) |
 | `RETRO_PERF_HINTS=0` | Android: no performance hints, the app's thread at the priority Android gave it (`setPerfHints(false)`, 0.99.28) |
@@ -1686,6 +1686,7 @@ starts.
 | `RETRO_TRACE=FILE` | the frame profiler on (`retroui/frameprof`): each frame's spans -- the app's code, laying out, drawing, the GPU's draw and swap -- and counters (draw calls, vertices, bytes and pictures sent) written to FILE as a Chrome trace (chrome://tracing, ui.perfetto.dev, Speedscope; `startTrace`) |
 | `RETRO_LANG=pseudo` | every text stretched a third and marked ("[Šåvé ··]"): the layouts too tight for longer words, and the words not translated, seen at once (`setUiLanguage("pseudo")`) |
 | `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type, phone, feed, gallery, bunnymark, springs, spinner, memo; `all`: one after another, the default on Android and in a page) and where its numbers go (`python3 tools/bench.py` runs them all; `--compare REF --check` against another commit) |
+| `RETRO_BENCH_FACTS=1` | tools/bench.nim at rest prints the memory's parts to stderr -- the process's (libraries, the heap, the GPU's driver) beside the kit's (fonts, pictures, the GPU's textures and buffers): `memoryFacts`, 0.99.30 |
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
 | `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |
 | `RETRO_BENCH_PROFILE=1` | tools/bench.nim's numbers with the frame profiler's: each span's average and longest time, each counter's average (`python3 tools/bench.py --profile`) |

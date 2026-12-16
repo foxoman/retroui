@@ -18,6 +18,7 @@
 #import <Cocoa/Cocoa.h>
 #endif
 #include <dispatch/dispatch.h>
+#include <os/lock.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -58,6 +59,11 @@ static int paramBytes[PrCount];
 static id<MTLSamplerState> nearest, linearS;
 static id<MTLBuffer> quadIndex;
 static id<MTLBuffer> rings[2];
+/* (0.99.30: when each frame was on the glass -- the drawable's presentedTime, told on a thread of
+   Metal's: macOS 10.15.4 and iOS 10.3 on) */
+static int64_t glassGivenNo;                    /* (the last frame given's number) */
+static struct { int64_t no; double t; } glassSeen[64];
+static os_unfair_lock glassLock = OS_UNFAIR_LOCK_INIT;
 static int ringSlot, ringUsed;
 static dispatch_semaphore_t inFlight;
 static id<MTLCommandBuffer> cmd;
@@ -699,6 +705,17 @@ int retro_mtl_present(void) {
           [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
         [e endEncoding];
+        if (@available(macOS 10.15.4, iOS 10.3, *)) {
+          /* (0.99.30: its number; told when it was on the glass -- 0 not shown, a newer one in place) */
+          int64_t no = ++glassGivenNo;
+          [d addPresentedHandler:^(id<MTLDrawable> shown) {
+            double t = shown.presentedTime;
+            os_unfair_lock_lock(&glassLock);
+            glassSeen[no % 64].no = no;
+            glassSeen[no % 64].t = t;
+            os_unfair_lock_unlock(&glassLock);
+          }];
+        }
         [cmd presentDrawable:d];
       }
     }
@@ -706,6 +723,22 @@ int retro_mtl_present(void) {
     return 1;
   }
 }
+
+/* (0.99.30: `gpuPresentId` and `gpuGlassNs` -- retroui/metal) */
+long long retro_mtl_present_id(void) { return started && layer ? glassGivenNo : 0; }
+
+double retro_mtl_glass(long long no) {
+  /* (when frame `no` was on the glass, s on CACurrentMediaTime's clock: 0 not yet, -1 never) */
+  double r;
+  if (no <= 0) return -1;
+  os_unfair_lock_lock(&glassLock);
+  if (glassSeen[no % 64].no == no) r = glassSeen[no % 64].t > 0 ? glassSeen[no % 64].t : -1;
+  else r = glassGivenNo - no > 48 ? -1 : 0;
+  os_unfair_lock_unlock(&glassLock);
+  return r;
+}
+
+double retro_mtl_media_now(void) { return CACurrentMediaTime(); }
 
 int retro_mtl_ready(void) {
   if (!started) return 0;

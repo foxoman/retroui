@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "dxgiglass.h"
 
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
@@ -922,7 +923,12 @@ void retro_d3d12_stop(void) {
   drainInfo();
   dropDevice();
   hwnd = NULL;
+  glassReset();
 }
+
+/* (0.99.30: `gpuPresentId` and `gpuGlassNs` -- dxgiglass.h) */
+long long retro_d3d12_present_id(void) { return started && swap ? (long long)glassGivenNo : 0; }
+long long retro_d3d12_glass_ns(long long id) { return started ? glassNsOf((IDXGISwapChain *)swap, id) : -1; }
 
 int retro_d3d12_ready(void) {
   if (!started || lost) return 0;
@@ -1307,6 +1313,7 @@ int retro_d3d12_present(void) {
       checkLost(hr);
       return lost ? 0 : 1;
     }
+    glassGiven((IDXGISwapChain *)swap);   /* (0.99.30: its number, for when it is on the glass) */
     return 1;
   }
   if (!submit(false)) return 0;

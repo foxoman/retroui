@@ -74,6 +74,8 @@ jobs:
       - name: On real phones
         if: env.HAS_KEY == 'true'
         run: |
+          # (0.99.30: a run that failed on the phones fails the step -- `tee` alone passed it)
+          set -o pipefail
           gcloud config set project "${{ vars.FIREBASE_PROJECT }}"
           gcloud firebase test android run --type robo --app build/livecheck.apk \
             --device model=oriole,version=33 --device model=a51,version=31 \

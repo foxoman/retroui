@@ -3,6 +3,16 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.30 (glass times everywhere, the web's lag, measured)
+
+- Nothing to change. "Input to the glass" (`inputToGlassStats()`, `toGlassStats()`) now comes on
+  Windows with Direct3D 11 and 12 and on macOS and iOS with Metal, beside Android and Wayland.
+- A web page: the inputs carry the browser's time (`inputToScreenStats().fromSystem`) and the
+  finger prediction works there; `setLowLatency(true)` gives the page a `desynchronized` canvas.
+- To make an app faster: measure first -- docs/guide/speed-memory-and-latency.md, lesson 20
+  (tutorials/20-fast-and-light). A frame at rest should allocate nothing: build with
+  `-d:nimAllocStats`, run with `RETRO_SCRIPT="wait:2; frames:120; quit"`, read the count.
+
 ## 0.99.29 (lower latency, less memory, steadier)
 
 - Nothing to change. Android 13 and later: the late start and a finger's lead go by the system's

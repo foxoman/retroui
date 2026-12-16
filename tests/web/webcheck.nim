@@ -98,6 +98,10 @@ app "webcheck", 640, 480:
   of 1:
     if clicks >= 2 or stepFrames > 300:
       check(clicks == 2, "two clicks on the button: " & $clicks)
+      # (0.99.30: the page's pointer events with the browser's time of each -- the kit's finger
+      # prediction and its input times from them)
+      let lag = inputToScreenStats()
+      check(lag.fromSystem > 0, "inputs with the browser's time of each: " & $lag.fromSystem)
       echo "NEXT typing"
       next()
   of 2:

@@ -1840,6 +1840,22 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     passes the step whatever it did. Put `set -o pipefail` first in such a step; CI's Vulkan step
     hid two tests failing under `RETRO_TEST_GPU_API=vulkan` from 0.99.24 (a cache file's name
     changed, an OpenGL check run on Vulkan). Run a CI step here as CI runs it, its exit read.
+- **What 0.99.30 taught** (keep to it):
+  - Grep for a feature before proposing it: Vulkan's pipelines were made on every core since
+    0.99.18 and Android's glass times came in 0.99.26 -- two of the release's eleven ideas were in.
+    Read the code under a comment too: the page's "every sample the browser kept" handed over one.
+  - Windows without Windows: a test built with MinGW (`-d:mingw --os:windows
+    --gcc.exe:x86_64-w64-mingw32-gcc --gcc.linkerexe:x86_64-w64-mingw32-gcc`) runs under Wine here.
+    What fails there for the test's own reasons (a Linux path, Python or Nim wanted at run time, the
+    system's own Recycle Bin, a file Windows keeps open) stays out of CI's Windows list; what fails
+    for the kit's is a bug.
+  - pipefail where a result flows into `tee`, not on every step: `ccache -s | head` and a lookup
+    through `grep | head` end their left side early, and would fail the step.
+  - A clock converted is the clock Nim reads: Windows' MonoTime is the counter times 10^9 div its
+    frequency, whole numbers (not a float's); Apple's presented time is converted through
+    Core Animation's now, not assumed to be Nim's.
+  - A lesson whose output is numbers that change each run is `#> build-only`: no picture made of
+    it differs every time it is made.
 - **What 0.99.27 taught** (keep to it):
   - A control drawn each frame makes nothing at rest: a key of text (`path & "#" & $size`, a
     font's name and a size) is a tuple of a hash and numbers, or written into a kept buffer; a

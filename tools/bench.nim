@@ -73,7 +73,7 @@
 
 import std/[os, strutils, times, monotimes, algorithm, json, sequtils, math]
 import retroui
-import retroui/[frameprof, motion, feed, game, lottie]
+import retroui/[frameprof, motion, feed, game, lottie, memwatch]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
                    "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes", "phone",
@@ -395,6 +395,9 @@ app "Bench", 800, 600:
     if rested < restMs: wakeIn(int(restMs - rested))
     else:
       res["restKb"] = %memKb("VmRSS")
+      if getEnv("RETRO_BENCH_FACTS") == "1":
+        # (0.99.30: what the memory at rest is, the kit's and the driver's -- `memoryFacts`)
+        for (k, v) in memoryFacts(): stderr.writeLine "bench: ", k, ": ", v
       res["restCpuPct"] = %((cpuSeconds() - restCpu0) / max(0.001, rested.float / 1000) * 100)
       if scene == "rest": finish()
       phase = 2

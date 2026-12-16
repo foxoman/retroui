@@ -449,7 +449,7 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | how many times Vulkan's device was lost (a GPU reset) and made again | `vulkanDeviceLosses()` (0.99.29) |
 | content a finger drags led as before 0.99.26, not by the system's times | `setTouchPrediction(false)`; `fingerAheadPx` says how far ahead (0.99.26) |
 | Android: a frame for each move, not paced to the display's beat | `setFramePacing(false)` before the app starts (0.99.26) |
-| an input's time to the glass, a frame's wait at the screen | `inputToGlassStats()`, `toGlassStats()` -- where the system says when frames were shown (0.99.26; Wayland 0.99.29) |
+| an input's time to the glass, a frame's wait at the screen | `inputToGlassStats()`, `toGlassStats()` -- where the system says when frames were shown (0.99.26; Wayland 0.99.29; Direct3D 11 and 12, Metal 0.99.30) |
 | which part of your app's memory grows | `memoryFacts()`' "grows" line after two minutes; `memoryPartsSample()`, `partsGrowth()` (0.99.26) |
 | a cache keyed by a float | `hashF(x)` (gfx), never `hash(x)`: 32-bit systems |
 | room a worker thread keeps | `onThreadDestruction(freeIt)` once a thread -- a proc of its own, not a closure written in the hot proc |

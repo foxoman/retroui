@@ -419,6 +419,23 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.30 against 0.99.29
+
+Nothing in Linux's drawing changed (the release's code is Direct3D's, Metal's and the web page's):
+`python3 tools/bench.py --compare v0.99.29 --runs 2` on the processor, as a guard. Every scene the
+same time a frame within the noise, none allocating a frame; the memory at rest 16.3 MB against
+16.6; the first frame 88.5 ms against 80.5 -- the two ticks 17 ms apart 0.99.29's runs showed, one
+release on each. The memo scene compared now (0.193 ms against 0.191).
+
+## 0.99.30: Vulkan's memory at rest, measured
+
+The bench's rest scene on lavapipe, `RETRO_BENCH_FACTS=1`: 154.6 MB resident on Vulkan, 110.7 on
+OpenGL (llvmpipe). The kit's own memory of the device: 5.0 MB in 8 allocations (its textures 3.8
+MB, its buffers 1.0). The rest is lavapipe's: its library 20.5 MB against llvmpipe's 11.1, its
+unnamed memory 20.1 against 2.8, and its heap 43.3 MB against 26.2 -- some 2 MB of compiled code for
+each pipeline (without the four of instancing, `RETRO_INSTANCING=0`: 34.2 MB). A GPU's pipeline is
+a few KB; nothing of the kit's to cut.
+
 ## 0.99.29 against 0.99.28
 
 Both built with Nim 2.4.4 and run in turn at one sitting on this machine (`python3 tools/bench.py

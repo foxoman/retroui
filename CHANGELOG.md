@@ -1,5 +1,105 @@
 # Changes
 
+## 0.99.30
+
+When frames reach the glass, now on Windows and Apple's systems too; the kit's finger prediction
+on a web page, and a canvas drawn past the page's compositor; the headless tests on Windows and
+macOS in CI; a guide page and a lesson on speed, memory and latency.
+
+**When frames reach the glass: Windows, macOS, iOS**
+
+- Direct3D 11 and 12 read DXGI's frame statistics against each frame's present count
+  (`dxgiglass.h`, one for both): `inputToGlassStats`, `toGlassStats` and the frame report's
+  "input to the glass" on Windows, where Android and Wayland had them. A swapchain of the flip
+  model (what the kit makes from Windows 8 on); an older one in a window has no statistics, and
+  nothing is told, as before. On Nim's clock as Windows has it (the counter times 10^9 div its
+  frequency, whole numbers): the glass times and the inputs' on one clock.
+- Metal: the drawable's `presentedTime` (macOS 10.15.4 and iOS 10.3 on), told on a thread of
+  Metal's, on Nim's clock through Core Animation's (how long ago, now). A drawable not shown -- a
+  newer one in its place --: never.
+
+**A web page**
+
+- The page's pointer events carry the browser's time of each (`timeStamp`: performance.now()'s,
+  the program's own clock): the inputs timed by the system on the web too
+  (`inputToScreenStats().fromSystem`, their wait in the page counted), and the kit's finger
+  prediction runs there -- it goes by the system's times of a finger's places, and the page gave
+  none. The browser's own prediction (`getPredictedEvents`, Chromium's) is not taken: the kit's
+  reaches as far as the frame will take to the glass, on every system the same.
+- `setLowLatency(true)` (or the page's RETRO_LOW_LATENCY=1) reaches the page: its canvas
+  `desynchronized`, drawn past the page's compositor where the browser has it -- WebGL 2 and 2D,
+  also in the worker that puts the frame.
+- The page's comment said every sample the browser joined into a move was handed over; the newest
+  is, with its time (the driver joins a frame's moves into one anyway).
+
+**CI**
+
+- The headless tests on Windows and macOS (`desktop-tests`): CI only built the tools there. The 44
+  of the kit's own logic -- layout, text, the keys, Undo, threads, the timer, the SIMD paths, the
+  0.99.28 and 0.99.29 checks -- that pass built with MinGW and run under Wine here; of the 53 tried,
+  the rest want Linux's paths, Python or Nim at run time, the system's own Recycle Bin, Windows'
+  UI Automation (Wine has none) or a quiet machine's speed (test_charts' 100,000 points), and stay
+  on the Linux runner's list. macOS runs the same 44, not tried here.
+- "On real phones" (Firebase's robo run) ran without pipefail, `tee` after it: a run that failed on
+  the phones passed the step. The other piped steps were read one by one: the device checks read
+  `PIPESTATUS` themselves; `ccache -s | head` and the lookups through `grep | head` must not fail
+  a step, so pipefail is set where it is wanted, not on every workflow.
+- The nightly run makes Vulkan's device lost and made again twenty times (test_vklost, under
+  xvfb): it hung once in 0.99.29's checks, in 40 runs, and not again.
+
+**The guide and a lesson**
+
+- [Speed, memory and latency](docs/guide/speed-memory-and-latency.md): how to measure first (the
+  frame report, a trace, `speedLog`, the lag numbers, where each system says when frames reach the
+  glass), every latency switch with what it costs, the first frame, the memory, a frame that does
+  little.
+- [Lesson 20, Fast and light](tutorials/20-fast-and-light/): one small app measured, its frame at
+  rest from 178619 allocations in 120 frames to none, then the lowest lag under a finger, measured
+  both ways.
+
+**Measured: Vulkan's memory at rest**
+
+- The bench's rest scene on lavapipe: 154.6 MB on Vulkan, 110.7 on OpenGL (llvmpipe). Of Vulkan's,
+  the kit's own memory of the device is 5.0 MB (8 allocations); the rest is lavapipe's -- its
+  library (20.5 MB against llvmpipe's 11.1), its unnamed memory (20.1 against 2.8), and some 2 MB
+  of compiled code in the heap for each pipeline (without the four of instancing 34.2 MB of heap,
+  not 43.3). A GPU's pipeline is a few KB: nothing of the kit's to cut. `RETRO_BENCH_FACTS=1`
+  prints the memory's parts at rest (`tools/bench.nim`).
+
+**Not done**
+
+- Android: each frame told which refresh it is for. The NDK names a frame's vsync to the system
+  only through a SurfaceControl (`ASurfaceTransaction_setFrameTimeline`): the kit puts its frames
+  on the window's own surface, and moving to a SurfaceControl is how the whole of it reaches the
+  screen. A window's desired present time (EGL's `eglPresentationTimeANDROID`, Vulkan's
+  `desiredPresentTime`) holds a frame back so it is not shown early -- Android's frame pacing
+  library keeps an even beat so, below the screen's rate --; it never brings a frame sooner, and
+  can only add to the lag.
+- Vulkan's pipelines made on the early thread, as the app starts. They are made on every core at
+  once since 0.99.18; making them before the window means Vulkan's start split in two across
+  threads (the device's part -- its functions, the render pass, the shaders, the cache -- there,
+  the window's here), and what it saves comes once, at the first start after an update: 0.99.29
+  keeps every pipeline in the cache after. On lavapipe they are 24.7 ms of the GPU's 27.4 at the
+  start, on the second frame (the processor draws the first).
+
+**Checks**
+
+- test_v09930 (12 checks): dxgiglass.h against a swapchain of the test's own -- a frame told, a
+  frame between two reads never known, one not told after 48 frames, a counter of 3.58 MHz on
+  Nim's clock.
+- The web check in headless Chromium: the inputs with the browser's time of each; Chromium takes
+  `desynchronized` on WebGL 2 and 2D.
+- Direct3D 11 and 12 compiled with MinGW, their Nim side checked for Windows; Metal's not built
+  here (no Apple SDK): read, not run.
+- Direct3D 11 and 12 built with MinGW and run under Wine (its Direct3D on OpenGL): both draw; Wine
+  tells no frame statistics, so nothing is told there -- as on a swapchain without them. The glass
+  times themselves not seen on Windows here.
+- The whole suite here on Nim 2.4.4, 358 tests: all pass. The files changed, checked for warnings
+  on each system they are built for: none. The docs, names, API, return, write, add and tutorial
+  checks: 0.
+- Against 0.99.29 on the processor (`tools/bench.py --compare`): the same (docs/benchmarks.md).
+  Vulkan's code did not change: its validation run not made again.
+
 ## 0.99.29
 
 Lower latency, less memory, steadier. The late start and a finger's lead go by Android's own plan

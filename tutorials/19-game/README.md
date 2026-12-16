@@ -164,3 +164,5 @@ app "Catch", 660, 400:
 - [examples/starcatch.nim](../../examples/starcatch.nim): rocks, lives, a tile layer of far stars drifting, a game over.
 - `retroui/game`'s tile layers (`tileLayer`, `drawTiles`, `moveBy` against solid tiles: a platformer), `follow` for a camera over a world bigger than the screen, `SpatialGrid` for many things meeting many.
 - `retroapk tutorials/19-game/step3.nim` makes it an APK; `retrokit web` a page.
+
+Next: [Lesson 20, Fast and light](../20-fast-and-light/) -- the app measured, and made faster where the numbers say.
