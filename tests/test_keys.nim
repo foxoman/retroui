@@ -40,7 +40,9 @@ block wordKeys:
   key(KeyHome)
   when defined(macosx): key(KeyDelete, {AltPressed}) else: key(KeyDelete, {CtrlPressed})
   run()
-  doAssert s == "", "Ctrl+Delete: the word after it (" & s & ")"
+  # (0.99.31: a Mac's Option+Delete to the word's end -- `wordEnd`, the space after it left, as
+  # TextEdit does; Ctrl+Delete the word and the spaces after it)
+  doAssert s == (when defined(macosx): " " else: ""), "Ctrl+Delete: the word after it (" & s & ")"
   s = "ab"
   run()
   key(KeyEnd)

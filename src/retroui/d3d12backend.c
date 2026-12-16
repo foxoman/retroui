@@ -102,6 +102,11 @@ struct RetroPipeLib { const RetroPipeLibVtbl *lpVtbl; };
 static const GUID RetroIidPipeLib = {0xc64226a8, 0x9201, 0x46af, {0xb4, 0xcc, 0x53, 0xfb, 0x9f, 0xf7, 0x41, 0x4f}};
 static RetroPipeLib *lib;
 static bool libGrew;
+/* (0.99.31: the bytes a library was made from, kept as long as it is -- Direct3D 12 reads them
+ * as it goes, not copied: given the Nim side's string, freed as the call returned, a second start
+ * read freed memory in LoadGraphicsPipeline, and the exit's Serialize too: CI's crashes) */
+static void *libBlob;
+
 static Slot slots[SLOTS];
 static int slot;
 static bool open;
@@ -125,6 +130,12 @@ static void release(IUnknown **p) {
   if (*p) { IUnknown_Release(*p); *p = NULL; }
 }
 #define REL(p) release((IUnknown **)&(p))
+
+static void dropLib(void) {   /* (0.99.31: the library and the bytes it was made from) */
+  REL(lib);
+  free(libBlob);
+  libBlob = NULL;
+}
 
 static int fail(const char *what, HRESULT hr) {
   snprintf(err, sizeof err, "%s (0x%08lx)", what, (unsigned long)hr);
@@ -559,13 +570,21 @@ static ID3D12PipelineState *pipe(int prog, int pk, bool rgba, bool screen) {
  * nothing kept. Then, when it grew, its bytes for the app to keep. */
 int retro_d3d12_cache(const void *data, int len) {
   if (!dev) return 0;
-  REL(lib);
+  dropLib();
   ID3D12Device1 *d1 = NULL;
   if (FAILED(ID3D12Device_QueryInterface(dev, &IID_ID3D12Device1, (void **)&d1)) || !d1) return 0;
-  HRESULT hr = ID3D12Device1_CreatePipelineLibrary(d1, len > 0 ? data : NULL, (SIZE_T)(len > 0 ? len : 0),
-                                                    &RetroIidPipeLib, (void **)&lib);
-  if (FAILED(hr) && len > 0)                     /* (another driver's, another kit's: a new one) */
+  if (len > 0 && data) {
+    libBlob = malloc((size_t)len);
+    if (libBlob) memcpy(libBlob, data, (size_t)len);
+  }
+  HRESULT hr = libBlob ? ID3D12Device1_CreatePipelineLibrary(d1, libBlob, (SIZE_T)len, &RetroIidPipeLib, (void **)&lib)
+                       : E_FAIL;
+  if (FAILED(hr)) {                              /* (none kept, another driver's, another kit's: a new one) */
+    lib = NULL;
+    free(libBlob);
+    libBlob = NULL;
     hr = ID3D12Device1_CreatePipelineLibrary(d1, NULL, 0, &RetroIidPipeLib, (void **)&lib);
+  }
   ID3D12Device1_Release(d1);
   if (FAILED(hr)) lib = NULL;
   libGrew = false;
@@ -708,7 +727,7 @@ static void dropDevice(void) {
     submit(true);
     waitFor(fenceValue);
   }
-  REL(lib);
+  dropLib();
   for (int s = 0; s < SLOTS; s++) {
     emptyGarbage(&slots[s]);
     free(slots[s].garbage);

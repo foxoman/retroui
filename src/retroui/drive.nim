@@ -79,7 +79,8 @@
 ##
 ## The steps: `click:NAME` (or `click:@X,Y`, a point in logical pixels: a canvas, a picture),
 ## `dblclick:NAME`, `rclick:NAME`, `drag:NAME>@X,Y` (or `drag:@X,Y>@X,Y`: pressed there, moved,
-## let go at the second point), `type:TEXT`, `key:ctrl+s`,
+## let go at the second point; 0.99.31: a finger's on a touch screen, RETRO_TOUCH=1 -- past a few
+## pixels it pans what is under it unless the control keeps it), `type:TEXT`, `key:ctrl+s`,
 ## `wait:SECONDS` (the seconds as they pass -- with RETRO_SNAPSHOT too, whose window keeps a
 ## faster clock of its own: a thread's or the network's answer has the time it takes) or
 ## `wait:NAME` (until it is there), `focus:NAME`, `set:NAME=VALUE`,
@@ -297,6 +298,7 @@ when not defined(wasm):
       count: int                  # frames seen
       frames: int                 # frames asked for
       allocs: int                 # (0.99.16: what those frames allocated -- -d:nimAllocStats)
+      moved, movedAllocs: int     # (0.99.31: of them, those that changed the screen, and what they made)
       untilMs: int                # (ui.now) when it is given up, or done
       target: uint32              # the control acted on: its id
       name: string
@@ -686,7 +688,10 @@ when not defined(wasm):
                   $ui.h & ")")
         return
       let z = max(1, zoom)
-      let mouse = not req.flag("finger")
+      # (0.99.31: a script's drag on a touch screen -- RETRO_TOUCH=1 -- is a finger's: past a few
+      # pixels it pans what is under it, as a phone does, unless the control it pressed keeps it;
+      # as the mouse's, a control of its own that lost a real finger's drag moved fine here)
+      let mouse = not req.flag("finger") and not (ui.touch and req.str("step").len > 0)
       let b = case req.str("button", "left").toLowerAscii
               of "right": RightButton
               of "middle": MiddleButton
@@ -838,8 +843,13 @@ when not defined(wasm):
       else: fail(p.req, "a dialog is open: \"" & accessLast[at].name & "\"")
     of wFrames:
       inc pending.count
-      # (0.99.16: the frames' own allocations -- the one before, which took the step, aside)
-      if pending.count >= 2 and frameAllocs > 0: pending.allocs += frameAllocs
+      # (0.99.16: the frames' own allocations -- the one before, which took the step, aside;
+      # 0.99.31: the frames at rest alone -- one that changed the screen, a clock turned over, a
+      # marquee moved, counted apart: `frameChangedScreen`)
+      if pending.count >= 2 and frameAllocs > 0:
+        if frameChangedScreen: pending.movedAllocs += frameAllocs
+        else: pending.allocs += frameAllocs
+      if pending.count >= 2 and frameChangedScreen: inc pending.moved
       if pending.count <= p.frames:
         nextFrame()
         return false
@@ -847,7 +857,11 @@ when not defined(wasm):
       accessKeep = true
       if frameAllocs >= 0:
         # (built with -d:nimAllocStats: said, for a test of frames at rest -- tools/restallocs.sh)
-        stderr.writeLine "RETRO_SCRIPT: frames:" & $p.frames & " made " & $p.allocs & " allocations"
+        # (0.99.31: `done`'s count -- `p`, copied as this call began, lacked the last frame's)
+        stderr.writeLine "RETRO_SCRIPT: frames:" & $done.frames & " made " & $done.allocs & " allocations" &
+                         (if done.moved > 0: " (" & $done.moved & " of them changed the screen: " &
+                                             $done.movedAllocs & " more allocations there, not counted)"
+                          else: "")
       answer(p.req, "\"ok\":true")
     of wHold:
       if ui.now < p.untilMs:

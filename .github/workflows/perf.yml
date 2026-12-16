@@ -5,7 +5,9 @@ name: Performance
 # 500 springs -- built from this push and from the one before it (a pull request: its base),
 # run in turn on the same machine, their medians side by side in the run's summary. A scene that
 # got more than 10% slower, bigger or allocates more a frame -- by more than the noise -- fails
-# the job (tools/bench.py --check):
+# the job (tools/bench.py --check); 0.99.31: once worse, run as many times again each way before
+# it fails, and on a phone and in a page the slowest frames worse only when later by more than a
+# frame (one missed beat of the screen came and went at random):
 #
 #   desktop  Linux (Xvfb: drawn by the processor), Windows, macOS
 #   android  the emulator (x86_64, Android 15), every scene in one run of the APK
@@ -55,6 +57,12 @@ jobs:
       - name: Xvfb
         if: runner.os == 'Linux'
         run: sh tools/apt.sh xvfb
+      - name: Drawn by the processor on Windows
+        # (0.99.31: the runner's only adapter is WARP -- the processor's --; the kit started on it
+        # gave no numbers in 120 s, every scene, since 0.99.19. As the smoke and drive runs are)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "RETRO_GPU=cpu" >> "$GITHUB_ENV"
       - name: This push against the one before
         shell: bash
         run: |
@@ -168,6 +176,12 @@ jobs:
         continue-on-error: true      # (no Flutter: the others still measured)
         with:
           channel: stable
+      - name: Drawn by the processor on Windows
+        # (0.99.31: the runner's only adapter is WARP -- the processor's --; the kit started on it
+        # gave no numbers in 120 s, every scene, since 0.99.19. As the smoke and drive runs are)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "RETRO_GPU=cpu" >> "$GITHUB_ENV"
       - name: The same list in each kit
         shell: bash
         run: python3 tools/benchnative.py --runs 3 --json build/bench/native.json
@@ -180,7 +194,7 @@ jobs:
   # Memory that keeps growing (0.99.26: tools/scenesoak.py): three of the bench's scenes -- a feed of
   # pictures, a list of messages, Lottie -- three minutes each, drawn by the processor and by
   # Vulkan (Mesa's lavapipe), the memory read every 5 s; a scene whose floor rose more than 1 MB a
-  # minute after the first minute fails the job. The table in the run's summary. (0.99.27) Then a
+  # minute after the first minute -- its ceiling too, 0.99.31 -- fails the job. The table in the run's summary. (0.99.27) Then a
   # live HLS stream of the job's own (ffmpeg) played through GStreamer, six minutes each way.
   soak:
     runs-on: ubuntu-latest

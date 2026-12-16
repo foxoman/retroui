@@ -39,9 +39,10 @@ const
 type
   CmdKind = enum ckFill, ckDots, ckImage, ckSysText, ckLine, ckBitmap,
     ckVText, ckPath, ckPixIcon, ckAnts, ckTex, ckChecker, ckTurned,
-    ckBlur, ckMaskSave, ckMaskCut, ckHole, ckMaterial
+    ckBlur, ckMaskSave, ckMaskCut, ckHole, ckMaterial, ckMesh
       ## (blur and the masks read what is drawn before them: `backdropBlur`, `beginMask`;
-      ## ckMaterial, 0.99.11: the glass material's pane, its numbers in `pathArena`)
+      ## ckMaterial, 0.99.11: the glass material's pane, its numbers in `pathArena`;
+      ## ckMesh, 0.99.31: a picture over a mesh, its corners in `imgArena`)
   Cmd = object
     kind: CmdKind
     bold: bool
@@ -419,6 +420,16 @@ proc mirrorCmd(c: var Cmd) =
           put(i + 2, m - x0)
           put(i + 4, m - at(i + 4))
     mirrorRect(c.r)
+  of ckMesh:
+    # (0.99.31: the mesh moved where its box goes, as a picture is -- not turned round)
+    let s = float32(max(1, pxScale))
+    let dx = if noMirror.len > 0: float32(noMirror[^1]) * s
+             else: float32(mirrorW - 2 * c.r.x - c.r.w) * s
+    let n = int(imgArena[c.a] + 1) * int(imgArena[c.a + 1] + 1)
+    for k in 0 ..< n:
+      let i = c.a.int + 2 + k * 5
+      imgArena[i] = cast[uint32](cast[float32](imgArena[i]) + dx)
+    mirrorRect(c.r)
   else: mirrorRect(c.r)
   if c.kind notin {ckFill, ckHole} and c.clip.w > 0: mirrorRect(c.clip)
 
@@ -487,7 +498,7 @@ proc endRecording*(m: RecordMark): Recording =
       if c.a < m.path: return
     of ckBitmap:
       if c.a < m.bmps: return
-    of ckTurned:
+    of ckTurned, ckMesh:
       if c.a < m.img or c.b < m.bmps: return
     else: discard
     result.cmds.add c
@@ -524,7 +535,7 @@ proc replay*(rec: Recording): bool =
     of ckImage, ckAnts, ckTex, ckChecker: c.a += di
     of ckPath, ckMaterial: c.a += dp
     of ckBitmap: c.a += db
-    of ckTurned:
+    of ckTurned, ckMesh:
       c.a += di
       c.b += db
     else: discard
@@ -631,7 +642,8 @@ var
     ## How many times a scrolled view's pixels were moved instead of drawn again (0.97).
   scrollMoveWhy*: string
     ## (0.99.20) Why the last scrolled view was drawn again instead of moved ("": it was moved):
-    ## what a check says when its views were not -- the emulator's GPU, A2.
+    ## what a check says when its views were not -- the emulator's GPU, A2. (0.99.31) A view
+    ## whose content cannot be moved says so too: the emulator's A2 said 0 moves and no reason.
 
 proc cmdBox(c: Cmd): Rect
 
@@ -660,6 +672,7 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
   n.a = mark
   n.b = layers[curLayer].len
   n.ok = flat and mirrorW == 0
+  if not n.ok: scrollMoveWhy = (if flat: "the page mirrored" else: "more than one flat color under the view")
   n.frame = drawCount
   n.local.setLen(0)
   let view = if viewClip.w > 0: viewClip else: area
@@ -668,8 +681,9 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
       var c = layers[curLayer][i]
       var k = 0x9E3779B97F4A7C15'u64
       case c.kind
-      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur, ckMaterial:
+      of ckTex, ckChecker, ckAnts, ckTurned, ckBlur, ckMaterial, ckMesh:
         n.ok = false                    # (where they are is in their data too; a blur reads round it)
+        scrollMoveWhy = "a GPU picture, a checker, ants, a turned picture, a blur or glass in the view"
         break
       of ckPath:
         # (its points where they are in the content, to a 256th of a pixel: the same shape a few
@@ -2498,6 +2512,65 @@ proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alp
           (uint64(ord(flipX) + 2 * ord(flipY)) shl 62))
   mix(frameHash, b.stamp)
 
+proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
+                     tex: openArray[(float, float)] = []; tints: openArray[uint32] = [];
+                     alpha = 255; smooth = true) =
+  ## (0.99.31) `b` drawn over a grid of `cols` x `rows` cells whose corners are `pos` -- (cols + 1)
+  ## x (rows + 1) points, logical pixels, row by row --: each cell two triangles of the picture,
+  ## so it bends, curls, wraps round a cylinder or leans in perspective as the points do.
+  ## `tex`: where each corner is in the picture, in its pixels (none: an even grid over all of
+  ## it; past its edges nothing is drawn). `tints`: each corner's colors and alpha times its own
+  ## (0xAARRGGBB; white as they are), mixed across the cells -- a shade where it bends away, a
+  ## fade at an end. One command, one draw on the GPU; the CPU draws the same pixels (each whose
+  ## middle is in a triangle). `smooth` false: each pixel the picture's nearest.
+  ##
+  ## .. code-block:: nim
+  ##   var pos: seq[(float, float)]
+  ##   for j in 0 .. 1:
+  ##     for i in 0 .. 8:                          # (a strip of 8 cells, bent round its middle)
+  ##       let a = (i / 8 - 0.5) * PI / 2
+  ##       pos.add (cx + sin(a) * 120, top + float(j) * 160 - cos(a) * 12)
+  ##   drawBitmapMesh(photo, 8, 1, pos)
+  if b != nil and b.format != bfArgb32 and b.pixelsReady and b.stamp != 0:
+    drawBitmapMesh(unpackedView(b), cols, rows, pos, tex, tints, alpha, smooth)
+    return
+  let n = (cols + 1) * (rows + 1)
+  if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or cols <= 0 or rows <= 0 or
+     pos.len < n or (tex.len > 0 and tex.len < n) or (tints.len > 0 and tints.len < n) or
+     alpha <= 0: return
+  var x0, y0 = Inf
+  var x1, y1 = -Inf
+  for i in 0 ..< n:
+    x0 = min(x0, pos[i][0])
+    y0 = min(y0, pos[i][1])
+    x1 = max(x1, pos[i][0])
+    y1 = max(y1, pos[i][1])
+  if not (x1 >= x0 and y1 >= y0) or x1 - x0 > 1e6 or y1 - y0 > 1e6: return   # (NaN, or no size)
+  let box = rect(int(floor(x0)) - 1, int(floor(y0)) - 1, int(ceil(x1)) - int(floor(x0)) + 3,
+                 int(ceil(y1)) - int(floor(y0)) + 3)
+  if intersect(box, curClip).w == 0: return
+  if b.stamp == 0: changed(b)
+  frameBitmaps.add b
+  let s = float(max(1, pxScale))
+  let a = imgArena.len
+  imgArena.add uint32(cols)
+  imgArena.add uint32(rows)
+  var h = 0x9E3779B97F4A7C15'u64
+  for i in 0 ..< n:
+    let u = if tex.len > 0: tex[i][0] else: float(i mod (cols + 1)) * float(b.w) / float(cols)
+    let v = if tex.len > 0: tex[i][1] else: float(i div (cols + 1)) * float(b.h) / float(rows)
+    for f in [pos[i][0] * s, pos[i][1] * s, u, v]:
+      let w = cast[uint32](float32(f))
+      imgArena.add w
+      mix(h, uint64(w))
+    let t = if tints.len > 0: tints[i] else: 0xFFFFFFFF'u32
+    imgArena.add t
+    mix(h, uint64(t))
+  add Cmd(kind: ckMesh, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
+          mag: int32(clamp(alpha, 0, 255)), flags: uint16(ord(not smooth)))
+  mixLast(h xor b.whole xor (cast[uint64](b) shl 1))
+  mix(frameHash, b.stamp)
+
 proc drawBitmapTurned*(b: Bitmap; cx, cy, w, h: float; angle = 0.0; alpha = 255; smooth = true) =
   ## `b` drawn `w` x `h` logical pixels with its middle at `cx`, `cy`, turned `angle` radians
   ## (clockwise, the screen's y growing down), `alpha` of it showing (0..255): a record that
@@ -4284,6 +4357,104 @@ type TurnedCol = object
 var turnedCols {.threadvar.}: seq[TurnedCol]
 static: doAssert sizeof(TurnedCol) == 16     # (simdkit.h's ruk_tcol: `uprightRow` reads them)
 
+proc rasterMesh(c: Cmd) =
+  ## (0.99.31: a picture over a mesh -- `drawBitmapMesh` --: each cell two triangles, each pixel
+  ## whose middle is in one -- on an edge, the triangle the edge is the top or the left of, as a
+  ## GPU has it -- taken from the picture where it falls, between its four nearest or the
+  ## nearest, times the corners' tints mixed. Only in the band: the bands are drawn at once)
+  let bmp = unsafeAddr frameBitmaps[c.b]
+  template b: untyped = bmp[]
+  let d = intersect(devClip(c.r), devClip(c.clip))
+  if d.w <= 0 or d.h <= 0 or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h: return
+  let cols = int(imgArena[c.a])
+  let rows = int(imgArena[c.a + 1])
+  let p = fbPtr()
+  let bp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
+  let al = float32(c.mag) / 255
+  let nearest = (c.flags and 1) != 0
+  let base = c.a.int + 2
+  template f(k, j: int): float32 = cast[float32](imgArena[base + k * 5 + j])
+  template tintOf(k: int): uint32 = imgArena[base + k * 5 + 4]
+  template owns(dx, dy: float32): bool = dy < 0 or (dy == 0 and dx > 0)   # (top or left)
+  template tri(k0, k1, k2: int) =
+    block triangle:
+      var ka = k0
+      var kb = k1
+      var kc = k2
+      let area = (f(kb, 0) - f(ka, 0)) * (f(kc, 1) - f(ka, 1)) - (f(kb, 1) - f(ka, 1)) * (f(kc, 0) - f(ka, 0))
+      if abs(area) < 1e-6 or area != area: break triangle
+      if area < 0: swap(kb, kc)
+      let ax = f(ka, 0)
+      let ay = f(ka, 1)
+      let bx = f(kb, 0)
+      let by = f(kb, 1)
+      let cx = f(kc, 0)
+      let cy = f(kc, 1)
+      let inv = 1 / abs(area)
+      let x0 = max(d.x, int(floor(min(ax, min(bx, cx)))))
+      let x1 = min(d.x + d.w - 1, int(ceil(max(ax, max(bx, cx)))))
+      let y0 = max(d.y, int(floor(min(ay, min(by, cy)))))
+      let y1 = min(d.y + d.h - 1, int(ceil(max(ay, max(by, cy)))))
+      if x0 > x1 or y0 > y1: break triangle
+      let ta = tintOf(ka)
+      let tb = tintOf(kb)
+      let tc = tintOf(kc)
+      let plain = ta == 0xFFFFFFFF'u32 and tb == ta and tc == ta
+      template ch(t: uint32; sh: int): float32 = float32((t shr sh) and 255)
+      template side(px, py, ux, uy, vx, vy: float32): float32 = (vx - ux) * (py - uy) - (vy - uy) * (px - ux)
+      let oa = owns(cx - bx, cy - by)        # (the edge across from each corner)
+      let ob = owns(ax - cx, ay - cy)
+      let oc = owns(bx - ax, by - ay)
+      for y in y0 .. y1:
+        let py = float32(y) + 0.5'f32
+        let row = y * fbW
+        for x in x0 .. x1:
+          let px = float32(x) + 0.5'f32
+          let wa = side(px, py, bx, by, cx, cy)
+          let wb = side(px, py, cx, cy, ax, ay)
+          let wc = side(px, py, ax, ay, bx, by)
+          if wa < 0 or wb < 0 or wc < 0: continue
+          if (wa == 0 and not oa) or (wb == 0 and not ob) or (wc == 0 and not oc): continue
+          let la = wa * inv
+          let lb = wb * inv
+          let lc = wc * inv
+          let u = la * f(ka, 2) + lb * f(kb, 2) + lc * f(kc, 2)
+          let v = la * f(ka, 3) + lb * f(kb, 3) + lc * f(kc, 3)
+          if u < 0 or v < 0 or u > float32(b.w) or v > float32(b.h): continue   # (past its edge: none)
+          var col: uint32
+          if nearest:
+            col = bp[clamp(int(floor(v)), 0, b.h - 1) * b.w + clamp(int(floor(u)), 0, b.w - 1)]
+          else:
+            let su = u - 0.5
+            let sv = v - 0.5
+            let fu = floor(su)
+            let fv = floor(sv)
+            let i0 = clamp(int(fu), 0, b.w - 1)
+            let i1 = clamp(int(fu) + 1, 0, b.w - 1)
+            let j0 = clamp(int(fv), 0, b.h - 1) * b.w
+            let j1 = clamp(int(fv) + 1, 0, b.h - 1) * b.w
+            let tx = uint32(clamp(int((su - fu) * 256), 0, 256))
+            let ty = uint32(clamp(int((sv - fv) * 256), 0, 256))
+            col = mixPx(mixPx(bp[j0 + i0], bp[j0 + i1], tx), mixPx(bp[j1 + i0], bp[j1 + i1], tx), ty)
+          var a = if b.opaque: 255'f32 else: float32(col shr 24)
+          if not plain:
+            let tr = la * ch(ta, 16) + lb * ch(tb, 16) + lc * ch(tc, 16)
+            let tg = la * ch(ta, 8) + lb * ch(tb, 8) + lc * ch(tc, 8)
+            let tbl = la * ch(ta, 0) + lb * ch(tb, 0) + lc * ch(tc, 0)
+            let tal = la * ch(ta, 24) + lb * ch(tb, 24) + lc * ch(tc, 24)
+            col = tinted(col, (uint32(clamp(int(tr + 0.5), 0, 255)) shl 16) or
+                              (uint32(clamp(int(tg + 0.5), 0, 255)) shl 8) or uint32(clamp(int(tbl + 0.5), 0, 255)))
+            a = a * tal / 255
+          let ai = uint32(clamp(int(a * al + 0.5), 0, 255))
+          if ai == 0: continue
+          p[row + x] = if ai >= 255: col or 0xFF000000'u32 else: blend(p[row + x], col, ai)
+  for r in 0 ..< rows:
+    for q in 0 ..< cols:
+      let k00 = r * (cols + 1) + q
+      let k01 = k00 + cols + 1
+      tri(k00, k00 + 1, k01 + 1)
+      tri(k00, k01 + 1, k01)
+
 proc rasterTurned(c: Cmd) =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
   ## its four nearest -- or the nearest, not smooth --, its edges soft. Each row only where the
@@ -4691,6 +4862,7 @@ proc rasterCmd(c: Cmd): bool =
   of ckAnts: rasterAnts(c)
   of ckChecker: rasterChecker(c)
   of ckTurned: rasterTurned(c)
+  of ckMesh: rasterMesh(c)
   of ckTex: discard              # (the GPU's own pictures)
   of ckBlur, ckMaskSave, ckMaskCut: discard   # (between the bands: `present`)
   of ckSysText:

@@ -907,7 +907,21 @@ if canContacts():
   else: discard
 for e in calendarEvents(now(), now() + 7.days): echo e.title
 addCalendarEvent("Lunch with Sami", start, start + 1.hours)
-for p in photos(50): show(photoPicture(p, 160))
+```
+
+The photos take a while -- the system's list, each picture read --: in a frame, off the frame
+(0.99.31), each answer in a later frame:
+
+```nim
+import retroui, retroui/[personal, jobs]
+var list: Job[seq[PhotoItem]]
+var thumbs: seq[Job[Bitmap]]
+app "Photos", 400, 700:
+  if list == nil: list = photosJob(50)
+  if list.done and thumbs.len == 0:
+    for p in list.value: thumbs.add photoPictureJob(p, 160)
+  for t in thumbs:
+    if t.done and t.value != nil: drawBitmapCover(place(dp(160), dp(160)), t.value)
 ```
 
 | | Android | iOS | macOS | Linux | Windows |

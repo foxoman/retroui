@@ -85,7 +85,8 @@ proc fakeDriver*() =
   inputRelays.waitEvent = proc (e: var Event; t: int;
                                 fl: set[InputFlag]): bool =
     inputRelays.pollEvent(e, fl)
-  inputRelays.getTicks = proc (): int = ticks
+  # (0.99.31: read on the pool's threads too -- `background`'s asks -- so atomically)
+  inputRelays.getTicks = proc (): int = atomicLoadN(addr ticks, ATOMIC_RELAXED)
   inputRelays.shutdown = proc () = discard
   clipboardRelays.getText = proc (): string = clip
   clipboardRelays.putText = proc (t: string) = clip = t
@@ -146,7 +147,7 @@ proc run*(n = 1) =
     view()
     endFrame()
     inc i
-    ticks += 16
+    atomicStoreN(addr ticks, ticks + 16, ATOMIC_RELAXED)
 
 proc click*(r: Rect; dx = 10; dy = -1; clicks = 1) =
   ## Press and release inside `r` (`dy` -1: the middle).

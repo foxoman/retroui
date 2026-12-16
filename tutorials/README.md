@@ -1,6 +1,6 @@
 # Tutorials
 
-Step-by-step lessons, from a first window to your own controls, the stores, a whole phone app, a desktop app by the guidelines, a game, and an app made fast and light. Each step is a whole program you can run, with a picture of what it draws; the pictures are made from the very programs (`sh tools/tutorialshots/make.sh`), so code and pictures never drift apart. A step builds by itself, `nim c -r step1.nim` as well as `retrokit run step1.nim` (which adds `-d:release -d:useMalloc`, nothing more); its `#>` lines are the picture's script, comments to Nim, and can go. Start with [Start here](00-start-here/), then go in order, or jump to what you need.
+Step-by-step lessons, from a first window to your own controls, the stores, a whole phone app, a desktop app by the guidelines, a game, an app made fast and light, and a strip of photos that bends. Each step is a whole program you can run, with a picture of what it draws; the pictures are made from the very programs (`sh tools/tutorialshots/make.sh`), so code and pictures never drift apart. A step builds by itself, `nim c -r step1.nim` as well as `retrokit run step1.nim` (which adds `-d:release -d:useMalloc`, nothing more); its `#>` lines are the picture's script, comments to Nim, and can go. Start with [Start here](00-start-here/), then go in order, or jump to what you need.
 
 | | Lesson | You make | Time |
 |---|---|---|---|
@@ -25,6 +25,7 @@ Step-by-step lessons, from a first window to your own controls, the stores, a wh
 | | [18 A desktop app by the guidelines](18-guidelines/) | menus that say what they do, a property sheet, a check box of three states, Undo, "Save changes?" | 30 min |
 | **A game** | [19 A game](19-game/) | a game's own screen, a fixed step, sprites, the keys and a controller, sparks and sounds | 30 min |
 | **Fast and light** | [20 Fast and light](20-fast-and-light/) | the app measured, a frame at rest that allocates nothing, the lowest lag under a finger | 30 min |
+| | [21 A strip that bends](21-reel/) | a finger's drag on a control of your own, a value thrown to a step, a picture over a mesh, photos off the frame | 25 min |
 
 | | | |
 |---|---|---|

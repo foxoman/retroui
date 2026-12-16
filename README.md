@@ -157,8 +157,8 @@ every module is in `docs/api/` (open `docs/api/retro.html`).
 
 ## Install
 
-You need **Nim 2.4** (the kit is built, tested and released with it; Nim
-2.2 still builds it and is tested too) and **a C compiler**:
+You need **Nim 2.4.4 or newer** (the kit is built, tested and released with
+it; Nim 2.2 no more since 0.99.31) and **a C compiler**:
 
 | System | Get them | Notes |
 |---|---|---|
@@ -1162,6 +1162,18 @@ app "Notes", 420, 300:
   turned sprites drawn in fixed point; every example measured on the CPU and
   the GPU (`tools/appbench.sh`, the Performance workflow). The release builds
   Dial for every system and Ramsa TV for Android.
+- **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
+  kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
+  `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
+  library given bytes that outlive it (CI's crashes at a second start and at
+  exit); the examples at rest counted on the frames that changed nothing; the
+  background quiet before the app's globals go; Windows' bench drawn by the
+  processor on the runner, a worse scene run again before it fails; Android's
+  emulator checks running the parts they ask for, and ending in their time
+  when the emulator freezes. From Reel: a control of your own that keeps a
+  finger's drag (`interact(id, r, drags = true)`), a picture drawn over a
+  mesh on the GPU and the CPU (`drawBitmapMesh`), a value thrown to a step
+  (`flung`), photos read off the frame, Reel as an example and lesson 21.
 - **Glass times everywhere, the web's lag, measured** (0.99.30): when frames
   reach the glass on Windows (DXGI's frame statistics, Direct3D 11 and 12) and
   on macOS and iOS (Metal's presented time), beside Android's and Wayland's; a
@@ -4231,8 +4243,8 @@ which draw that frame (a native activity taking the window's surface whole
 had none), and a touch that comes down beside the picture -- the title bar,
 the window's edges -- is the frame's. In split screen and a small window the
 app is laid out between the status and navigation bars, as other apps are;
-filling the screen it is as before, under them. `RETRO_WINDOW_SURFACE=1` in the start's extras (`adb shell am
-start ... --es RETRO_WINDOW_SURFACE 1`) takes the window's surface whole again.
+filling the screen it is as before, under them. (`RETRO_WINDOW_SURFACE=1`, the window's surface
+taken whole again, is gone in 0.99.31.)
 
 **The system's views** (0.99.3): a video, a web page or a package's view
 lies in the window's views under the app's picture for its whole life,
@@ -4666,12 +4678,11 @@ own among them.
   and LeakSanitizer (`--cc:clang -d:useMalloc
   --passC:"-fsanitize=address,undefined" --passL:"-fsanitize=address,undefined"`,
   `LSAN_OPTIONS=suppressions=tests/lsan.supp` for what Nim's runtime keeps
-  for each thread), without a report. `tools/returncheck.py` and
-  `tools/writecheck.py` find the two shapes of code Nim 2.2 leaks with
-  (`return x` after `result` was set; a `var` or `result` given a value in
-  a branch or a loop and then another, the first never freed): none in
-  the kit or the apps, on every push; `tools/addcheck.py` the shape Nim
-  2.4 (2.4.2, 2.4.4) reads freed memory with (`s.add s[^1] + x`).
+  for each thread), without a report. `tools/writecheck.py` finds the shape
+  of code Nim 2.4.4 still leaks with (a `var` or `result` filled in a loop
+  and then given another, the first never freed): none in the kit or the
+  apps, on every push; `tools/addcheck.py` the shape Nim 2.4 (2.4.2, 2.4.4)
+  reads freed memory with (`s.add s[^1] + x`).
 - **Threads:** work on worker threads never shares state with the UI
   thread except through a locked queue; results are handed over at the
   start of a frame. A file that changes or shrinks while it is shown (a
@@ -4719,7 +4730,8 @@ before they are committed.
 `tests/android/devicecheck.sh`): a soft keyboard's digit sent as a key
 typed, a page under the app's drawing and one over it on the screen with
 the app's drawing on them (each color counted in a screenshot), the window
-resized while a video plays under the drawing, the window read the way a
+resized while a video plays under the drawing (in the emulator a web page:
+its own decoder froze it there, 0.99.31), the window read the way a
 screen reader reads it (uiautomator) while views come and go, a page of
 posters scrolled on the GPU -- the same pixels as drawn whole, its views
 moved, its frames a second -- and drawn again by Vulkan.
@@ -5016,6 +5028,8 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09928` | 0.99.28: the low-latency switches; the present mode picked from a surface's modes (FIFO_LATEST_READY, IMMEDIATE, MAILBOX, FIFO); OpenGL's swap interval with tearing; frames that moved counted for the late start's lead, their wait on the screen left out; each frame's newest input to the screen; the parts' word and front-buffer ink off Android |
 | `test_v09929` | 0.99.29: the switches; Wayland's frames on the glass (a driver's numbers counted, a frame numbered twice once); frame timelines and front-buffer ink off Android, front-buffer ink going to the GPU backend that has it; a window put away letting go; Android's watch of a thread that does not answer, its C run (told once each time, not while waiting nor while taking events, not while starting); iOS's Info.plist past 60 Hz |
 | `test_vklost` | 0.99.29: Vulkan's device lost (`vulkanLoseDeviceAt`) and made again -- the processor drawing meanwhile, a new device after, the window's pixels right each time |
+| `test_v09931` | 0.99.31: built by Nim 2.4.4 or newer; `takePress()` gone, `takeAnyPress()` in its place; views in the picture Android's alone; `backgroundQuiet` (what was not begun dropped and no longer waited for, nothing finished after it); a frame that changed the screen told from frames at rest (`frameChangedScreen`); a scrolled view over two colors saying why it is not moved, over one moved and saying nothing; `flung` held, let go on the nearest step, a third of the way past an end, sprung to a step the app set |
+| `test_fingerdrag` | 0.99.31 (from Reel): a control of your own dragged by a finger -- a script's drag on a touch screen (RETRO_TOUCH=1) a finger's: `interact(id, r)` alone loses it a few pixels on, `drags = true` keeps it to the end |
 | `test_v09930` | 0.99.30: Windows' glass times from DXGI's frame statistics (`dxgiglass.h` against a swapchain of the test's own: a frame told, one between two reads never known, one not told after 48 frames, a 3.58 MHz counter on Nim's clock) |
 | `test_v09925` | 0.99.25: Vulkan's frame drawn turned a quarter, a half and three quarters (pre-rotation) and read back, the pixels drawn upright -- the driver's buffer too; an input's time to the screen from the system's time of it; the device check's counts; the switch |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |

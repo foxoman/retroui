@@ -48,7 +48,7 @@ retrokit drive 7000 tree                 # every control, as screen readers see 
 ## Checks the kit runs on itself
 
 - `RETRO_SMOKE=14 ./myapp`: the app started for real, its first frame timed, 3 s untouched measured (an app at rest should run next to no frames), then clicks and keys until it ends; a fault fails it.
-- The kit's `tools/returncheck.py` and `tools/writecheck.py` find two patterns Nim 2.2 leaks with: `python3 path/to/retroui/tools/returncheck.py app.nim`.
+- The kit's `tools/writecheck.py` and `tools/addcheck.py` find two patterns Nim 2.4 leaks or misreads with: `python3 path/to/retroui/tools/writecheck.py app.nim`.
 
 ## What you learned
 

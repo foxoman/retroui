@@ -29,7 +29,7 @@ var
   coverWhole = false            # (... asked with whole = true)
   bannerAfter = false           # (a banner asked after the button on it)
   scrimOver = false             # (a scrim asked after a panel, in `covering`)
-  oldForm = false               # (`hover(r) and takePress()`, deprecated 0.99.4)
+  anyPress = false              # (0.99.31: `takeAnyPress`, the press wherever it went down)
   coverId: Id
 
 const area = rect(40, 40, 300, 200)     # (a video's tap area, a page)
@@ -57,7 +57,7 @@ view = proc () =
     if interact(idOf("inner"), rect(430, 270, 120, 100)).clicked: clicks.add "inner"
     coverId = idOf("cover")
     if interact(coverId, rect(420, 260, 150, 120), whole = coverWhole).clicked: clicks.add "cover"
-  if oldForm and hover(rect(10, 400, 40, 40)) and takePress(): clicks.add "old"
+  if anyPress and hover(rect(10, 400, 40, 40)) and takeAnyPress(): clicks.add "any"
   if scrimOver:
     if interact(idOf("under"), rect(430, 270, 120, 100)).clicked: clicks.add "under"
     if covering(interact(idOf("scrim"), rect(420, 260, 150, 120))).clicked: clicks.add "scrim"
@@ -148,13 +148,12 @@ run(2)
 check tap(460, 305) == @["scrim"] and pressWarningsSaid().len == 1,
       "a scrim asked after a panel in `covering`: its press, and nothing more said"
 scrimOver = false
-oldForm = true
+anyPress = true
 run(2)
 let saidBefore = pressWarningsSaid().len
-check tap(20, 410) == @["old"] and pressWarningsSaid().len == saidBefore + 1 and
-      (not compileOption("stacktrace") or pressWarningsSaid()[^1].startsWith("test_topmost.nim(")),
-      "the old form still takes its press, and is said once, where: " & $pressWarningsSaid()
-discard tap(20, 410)
-check pressWarningsSaid().len == saidBefore + 1, "... once"
-oldForm = false
+check tap(20, 410) == @["any"] and pressWarningsSaid().len == saidBefore,
+      "takeAnyPress: the press taken, nothing said (0.99.31)"
+anyPress = false
+check not compiles(takePress()),
+      "takePress() is gone (0.99.31): an error that says to write takePressIn(r) or takeAnyPress()"
 echo "test_topmost: ", passed, " checks passed"

@@ -292,12 +292,13 @@ What a control of your own owes its user:
 | | |
 |---|---|
 | the mouse and the finger | `interact(id, r)`: `hover`, `down`, `clicked`, `focused` |
+| dragged | `interact(id, r, drags = true)` (0.99.31): `dragging`, `x`, `y`, `startX`, `startY` while held -- the finger kept, as a slider keeps it; without it a finger that moves a few pixels pans the page under it and `dragging` goes false. Thrown along steps and sprung to the nearest: `flung(hit, sel, pitch, 0 .. last)` (`retroui/motion`) |
 | the keyboard | `interact` puts it in Tab's order; `spaceKey(id, hit)` for Space and Enter; `keyHit(KeyLeft)`... while `hit.focused` for its own keys; `mnemonicHit(label)` for Alt and its underlined letter |
 | the focus | `focusDots(r)` inside it; the ring round it is drawn by the kit. `focusFrame(r)` when the ring should go round more than the rectangle given to `interact` (a list with its scroll bar) |
 | a text box | `ui.editsText = true` while it has the focus: the arrows are its caret's, and bring no ring |
 | screen readers, the driver, tests | `accessNode(role, name, value, states, id, r)` |
 | disabled | `interact(id, r, enabled = false)`, drawn in `ui.theme.gray` |
-| drawn on top | a press goes to the control drawn last where it went down (0.99.3): a control of yours that takes the press itself asks `takePressIn(r)`, not `hover(r) and takePress()`, which takes it under one drawn over it; a control drawn as parts on its whole place (a row with a checkbox and a minus on it) asks `interact(id, r, whole = true)` for the whole, so its parts take their own (a part asked with `takePressIn` before the control it lies in is its part too); a part a container of yours draws over what the app drew in it after it -- a size grip -- is put on top again with `hitOnTop(id, r)` |
+| drawn on top | a press goes to the control drawn last where it went down (0.99.3): a control of yours that takes the press itself asks `takePressIn(r)` (`takePress()` is gone, 0.99.31: it took a press under one drawn over it; a press anywhere is `takeAnyPress()`); a control drawn as parts on its whole place (a row with a checkbox and a minus on it) asks `interact(id, r, whole = true)` for the whole, so its parts take their own (a part asked with `takePressIn` before the control it lies in is its part too); a part a container of yours draws over what the app drew in it after it -- a size grip -- is put on top again with `hitOnTop(id, r)` |
 | a container of yours | `nodeBegin(nkGroup, 0, r)` ... `nodeEnd()` round it: the arrow keys move inside it before they leave it (`arrowFocus`), the inspector times it |
 | every screen | `dp()` for your own sizes; sizes from `lineHeight()` and `textWidth()` so it grows with the text |
 | every scheme | colours from `ui.theme` and the state colours, never fixed ones |

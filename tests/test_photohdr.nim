@@ -73,7 +73,6 @@ block toning:
       for c in 0 .. 2: e.layer.hdr[4 * i + c] = float32(i) / 300
       e.layer.hdr[4 * i + 3] = 1
     e.depth = 32
-    e.layer.hdrVer = e.layer.ver
     e.toneMap(16, m)
     doAssert e.depth == 16 and e.hiValid(e.layer), $m
     doAssert e.layer.hdr.len == 0

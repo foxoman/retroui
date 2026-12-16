@@ -3,6 +3,25 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.31 (Nim 2.4.4 only, nothing deprecated, CI's failures fixed)
+
+- Nim 2.4.4 or newer: `nimble install` refuses an older Nim (2.2 no more).
+- `takePress()` no longer builds: a control of your own takes its presses with
+  `takePressIn(r)`; a press anywhere, under nothing in particular, with `takeAnyPress()`.
+- Android: `RETRO_WINDOW_SURFACE` and `setWholeWindowSurface` are gone -- the system's views are
+  in the picture always. `RETRO_LOOK=matte` is no look: write `glass`.
+- A test that ends while pictures or folders are still being read on the workers calls
+  `backgroundQuiet()` last (the kit does as the app ends).
+- At rest: `RETRO_SCRIPT="wait:2; frames:120; quit"` counts the allocations of the frames that
+  changed nothing; a clock or a moving progress bar no longer counts against the app.
+- A control of your own that is dragged: `interact(id, r, drags = true)` -- without it a finger
+  loses the drag a few pixels on (the mouse does not). A script's drag with RETRO_TOUCH=1 is a
+  finger's now, so a test sees it.
+- New: `drawBitmapMesh(b, cols, rows, pos, tex, tints)` (a picture bent, curled or leaning, one
+  draw), `flung(hit, step, pitch, 0 .. last)` (a strip, a wheel, pages thrown to a step),
+  `photosJob`/`photoPictureJob` (photos off the frame), `color(r, g, b)` of ints, `retroapk
+  --path:DIR`. examples/reel.nim and lesson 21 use them.
+
 ## 0.99.30 (glass times everywhere, the web's lag, measured)
 
 - Nothing to change. "Input to the glass" (`inputToGlassStats()`, `toGlassStats()`) now comes on

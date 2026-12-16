@@ -6,7 +6,7 @@
 #
 #   xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh hello notepad
 #
-# (no names: the ones CI looks at -- 0.99.22: twenty-eight). The builds go to a folder of their own,
+# (no names: the ones CI looks at -- 0.99.31: twenty-nine). The builds go to a folder of their own,
 # deleted after. The system's look is not asked meanwhile (RETRO_SYSTEM_DARK=0: on Linux a
 # program started every 5 seconds). (0.99.17) NAME@CONTROL: the example's page that clicking
 # CONTROL opens, at rest -- "podcast@Queue", "grow@See_my_plan" (a space written "_") --; each
@@ -17,7 +17,9 @@
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
-names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail native podcast communicator tasks grow music site retrodns gallery higdesk higphone starcatch nowplaying dial retroboard photo~20 filemanager taskman}"
+# (0.99.31: mail@Cancel, higdesk@OK -- their first start's wizard and tip closed: a fresh home opens
+# them, as for a user; CI said "a dialog is open" of both since 0.99.23)
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail@Cancel native podcast communicator tasks grow music site retrodns gallery higdesk@OK higphone starcatch nowplaying dial reel retroboard photo~20 filemanager taskman}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0
@@ -43,8 +45,14 @@ for arg in $list; do
   # (RETRO_SYSTEM_DARK: the system's look not asked every 5 seconds -- on Linux a program started
   # -- while it rests. 0.99.19: in its home -- what an app writes where it runs goes there)
   said=$(cd "$out/home_$e" && HOME="$out/home_$e" RETRO_SYSTEM_DARK=0 \
-         RETRO_SCRIPT="wait:$settle; ${open}frames:120; nodialog; quit" timeout 120 "$out/$e" 2>&1)
-  n=$(echo "$said" | grep "RETRO_SCRIPT: frames:120 made" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
+         RETRO_SCRIPT="wait:$settle; ${open}frames:120; frames:120; nodialog; quit" timeout 150 "$out/$e" 2>&1)
+  # (0.99.31: two windows of 120 frames, one after the other, the frames at rest of each alone --
+  # one that changed the screen not counted, `frameChangedScreen`. What allocates at rest steadily
+  # does in both; a one-off -- a lazy first use, a minute turned over: Dial's one allocation, at
+  # an hour no settle foresees -- falls in one at most. The fewer of the two is the count.)
+  counts=$(echo "$said" | grep "RETRO_SCRIPT: frames:120 made" | sed -n 's/.* made \([0-9]*\) allocations.*/\1/p')
+  n=$(echo "$counts" | sort -n | head -1)
+  [ "$(echo "$counts" | grep -c .)" -ge 2 ] || n=""
   # (0.99.23: and no dialog or sheet open at rest -- Ramsa TV's New Block dialog opened at its
   # start)
   open_dialog=$(echo "$said" | grep "(nodialog) failed" | sed -n 's/.*failed: //p')
@@ -53,7 +61,7 @@ for arg in $list; do
   elif [ -z "$n" ]; then
     echo "FAIL $arg: no count (did it start? $(echo "$said" | grep RETRO_SCRIPT | head -3))"; failed=1
   elif [ "$n" -gt 0 ]; then
-    echo "FAIL $arg: 120 frames at rest made $n allocations"; failed=1
+    echo "FAIL $arg: 120 frames at rest made $n allocations (each window: $(echo $counts))"; failed=1
   else
     echo "ok   $arg: 120 frames at rest, no allocation"
   fi

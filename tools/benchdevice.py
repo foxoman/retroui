@@ -77,7 +77,8 @@ def android(ref, abi):
         sh(adb + ["install", "-r", apk], stdin=subprocess.DEVNULL)
         built[which] = pkg
     res = {"head": {}, "base": {}}
-    for _ in range(2):
+
+    def once():
         for which in [w for w in ("base", "head") if w in built]:
             pkg = built[which]
             subprocess.run(adb + ["logcat", "-c"], stdin=subprocess.DEVNULL)
@@ -95,7 +96,9 @@ def android(ref, abi):
                     break
             for r in got:
                 res[which].setdefault(r["scene"], []).append(r)
-    return res
+    for _ in range(2):
+        once()
+    return res, once
 
 
 def android_gpu(apis, abi, runs=2):
@@ -160,21 +163,24 @@ def web(ref):
             "--path:" + os.path.join(tree, "src"), "-d:nimAllocStats"], cwd=tree)
         pages[which] = out
     res = {"head": {}, "base": {}}
-    port = 8790
-    for _ in range(2):
+    port = [8790]
+
+    def once():
         for which in [w for w in ("base", "head") if w in pages]:
-            srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"],
+            srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port[0]), "--bind", "127.0.0.1"],
                                    cwd=pages[which], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(1)
             try:
-                p = subprocess.run(["node", js, "http://127.0.0.1:%d/" % port], capture_output=True,
+                p = subprocess.run(["node", js, "http://127.0.0.1:%d/" % port[0]], capture_output=True,
                                    text=True, cwd=ROOT, timeout=900)
                 for r in lines_of(p.stdout):
                     res[which].setdefault(r["scene"], []).append(r)
             finally:
                 srv.terminate()
-            port += 1
-    return res
+            port[0] += 1
+    for _ in range(2):
+        once()
+    return res, once
 
 
 def main():
@@ -192,11 +198,17 @@ def main():
         sys.exit(__doc__)
     ref = sys.argv[sys.argv.index("--compare") + 1]
     try:
-        res = android(ref, abi) if sys.argv[1] == "android" else web(ref)
+        res, once = android(ref, abi) if sys.argv[1] == "android" else web(ref)
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", os.path.join(OUT, "base")], cwd=ROOT)
-    # (an emulator's and a browser's frame times move by a tenth from one run to the next)
-    worse = bench.report(res, ref, sys.argv[1], time_noise=0.25)
+    # (an emulator's and a browser's frame times move by a tenth from one run to the next, their
+    # slowest frames by a beat of the screen; 0.99.31: anything worse, each tree run once more
+    # before it fails)
+    if "--check" in sys.argv and bench.report(res, ref, sys.argv[1], time_noise=0.25,
+                                              frame_floor=True, say=False):
+        print("benchdevice: worse once; each run again, to be sure", flush=True)
+        once()
+    worse = bench.report(res, ref, sys.argv[1], time_noise=0.25, frame_floor=True)
     if worse and "--check" in sys.argv:
         sys.exit(1)
 

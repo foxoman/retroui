@@ -307,7 +307,7 @@ app "$1", 800, 520:
 proc nimbleFor(name: string): string =
   "# Package\n\nversion       = \"0.1.0\"\nauthor        = \"You\"\n" &
   "description   = \"" & name & ", made with Retro Nim UI\"\nlicense       = \"MIT\"\n" &
-  "bin           = @[\"" & name & "\"]\n\n# Dependencies\n\nrequires \"nim >= 2.2.0\"\n" &
+  "bin           = @[\"" & name & "\"]\n\n# Dependencies\n\nrequires \"nim >= 2.4.4\"\n" &
   "requires \"retroui\"\n\n# Tasks\n\n" &
   "task run, \"Build and run\":\n  exec \"nim c -r -d:release " & name & ".nim\"\n\n" &
   "task small, \"The smallest build\":\n  exec \"nim c -d:release -d:useMalloc --opt:size -d:lto --passL:-s " &
@@ -672,7 +672,7 @@ proc watchRun(app: string; extra: seq[string]): int =
   # again: a change to an app built in a few seconds, not tens. Its cache is the app's own and
   # stays for the next session; RETRO_IC=0, or --incremental:off, builds as before. 0.98)
   var ic = getEnv("RETRO_IC") != "0" and "--incremental:off" notin extra and
-           "--incremental:on" notin extra and NimMajor * 100 + NimMinor >= 204
+           "--incremental:on" notin extra
   let icCache = getTempDir() / ("retrokit-ic-" & name & "-" & $(hash(dir) and 0xFFFFFF))
 
   proc buildOnce(): string =

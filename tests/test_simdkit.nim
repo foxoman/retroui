@@ -4,6 +4,12 @@
 import std/random
 import retroui/simdkit
 
+# (0.99.31: no multiply and add fused into one -- FMA -- in this test's build: on ARM clang fuses
+# them by default, one rounding not two, and the kit's plain path and this test's own sums, the
+# same arithmetic in other shapes, came apart in the last bit (macOS's CI). The paths are checked
+# to agree exactly; an app may fuse -- its sums as close)
+when defined(gcc) or defined(clang): {.passC: "-ffp-contract=off".}
+
 var r = initRand(7)
 
 proc blendRef(q, c, a: uint32): uint32 =

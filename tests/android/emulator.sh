@@ -12,12 +12,18 @@
 # (0.99.19) Each check has 20 minutes at most: one that hung (the device check, since 0.99.16 --
 # its app stopped when uiautomator let go of accessibility) took the job's 90 with it, and none
 # after it ran.
+#
+# (0.99.31) After each, the emulator asked if it still answers: one that froze -- its own video
+# decoder, the device check's resize -- is said once and the rest left, the job ended in its time
+# (before, each check after it waited its 20 minutes and the job was cancelled at 90).
 set -u
 bounded() {
   timeout -k 10 1200 "$@"; r=$?
   [ $r -eq 124 ] && echo "FAIL $2: still running after 20 minutes, stopped"
+  alive || { echo "FAIL the emulator stopped answering during $2: the checks after it not run"; exit 1; }
   return $r
 }
+alive() { timeout 60 adb shell true < /dev/null > /dev/null 2>&1; }
 bounded sh tests/live/android.sh; live=$?
 gpu=0
 if [ -f build/gpu3dcheck.apk ]; then
@@ -36,5 +42,6 @@ if [ -f build/javacheck.apk ]; then
   bounded sh tests/android/javacheck.sh build/javacheck.apk live/java; java=$?
 fi
 sh tests/android/apps.sh build/apps/list.txt; apps=$?
+alive || echo "FAIL the emulator stopped answering during the apps"
 [ $live -eq 0 ] && [ $gpu -eq 0 ] && [ $dev -eq 0 ] && [ $stream -eq 0 ] && [ $java -eq 0 ] &&
   [ $apps -eq 0 ]

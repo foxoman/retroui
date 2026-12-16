@@ -60,17 +60,14 @@ where nothing else is touched. Macros become plugins: the kit has six (`app`, `k
 kinds differ. A nightly job, allowed to fail, runs `nimony c` on the kit's pure modules and says
 how many pass.
 
-## Nim 2.2's and 2.4's own leaks (the tools find them)
+## Nim 2.4's own leaks (the tools find them)
 
-- `return x` (or `return nil`) after `result` was set, in a proc that returns
-  a picture, a string, a seq or an object: Nim 2.2 never frees what `result`
-  held. Write `result = x; return`, or build the value in a local and set
-  `result` once at the end. The kit's `tools/returncheck.py` finds them:
-  `python3 path/to/retroui/tools/returncheck.py app.nim src/`.
+The kit needs Nim 2.4.4 or later (0.99.31). 2.4.4 frees the old `result`
+after `return x`, which 2.2 did not.
 
 - `var x: seq[T]` (a string, a picture, an object of them) declared without
   a value, given one in an `if` or filled in a loop, and then given another
-  (`x = sorted(x)`, `x = @[]`): Nim 2.2 never frees the first. The same for
+  (`x = sorted(x)`, `x = @[]`): Nim (2.4.4 too, in a loop) never frees the first. The same for
   `result`. Give `x` its value where it is declared (`var x: seq[T] =
   @[]`), `result` one at the proc's start; `python3
   path/to/retroui/tools/writecheck.py app.nim src/` finds them.
@@ -107,7 +104,6 @@ how many pass.
 | `idOf("kind:" & label)` | a string made each frame | `idOfLabel("kind:", label)` -- the same id |
 | A helper proc inside a proc of the frame | a closure made each frame | lift it to the module |
 | A callback that holds its owner | a cycle: never freed under ARC, work for ORC | an id or an index; `{.cursor.}` for a back pointer |
-| `return x` after `result` was set (Nim 2.2) | the old `result` never freed | `result = x; return`; `tools/returncheck.py` |
 | A new macro | a plugin to write for Nim 3 | a template or a proc |
 | `for i, x in aSeq` in the frame's path | `x` copied each time (`pairs`) | `for i in 0 ..< aSeq.len` and `aSeq[i]` |
 | `f(if c: a else: b)` with strings | the one chosen copied into a temporary | `if c: f(a) else: f(b)` |
@@ -124,4 +120,4 @@ how many pass.
 2. Nothing made in a frame at rest: kept buffers, `idOfLabel`, counted by `-d:nimAllocStats`.
 3. No cycles: ids, indexes, `{.cursor.}`; proven under `--mm:arc` and `--mm:atomicArc`.
 4. Nim 3: atomicArc, nil said in one place, raises marked, no new macros, no methods.
-5. The tools: `returncheck.py`, `writecheck.py`, `addcheck.py`, ASan, Valgrind.
+5. The tools: `writecheck.py`, `addcheck.py`, ASan, Valgrind.

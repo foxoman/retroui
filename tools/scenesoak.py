@@ -2,7 +2,8 @@
 """Memory that keeps growing, caught (0.99.26): tools/bench.nim's scenes run for a while each --
 RETRO_BENCH_SOAK -- drawn by the processor and by the GPU's APIs asked for, the memory read every
 5 seconds, and how fast its floor rose after the first third of the time (the least of the middle
-third against the least of the last: pictures that come and go swing above it, a leak lifts it).
+third against the least of the last: pictures that come and go swing above it, a leak lifts it;
+0.99.31: its ceiling too, the smaller rise of the two -- a leak lifts both, a swing one).
 A scene that grew faster than the limit fails the run: Dial's tablet grew 7.8 MB a minute.
 Beside tools/soak.sh -- each app an hour under random input, nightly, on the CPU --, this is for
 every push: the kit's own scenes, a few minutes each, Vulkan's too.

@@ -39,7 +39,7 @@
 ## decode pictures: a folder is shown while its thumbnails are still
 ## being made, and a question nobody answers holds up no picture.
 
-import std/[locks, tables, os, times, strutils]
+import std/[locks, tables, os, times, strutils, monotimes]
 import gfx, files, imaging, core, thumbcache, docfs
 from uirelays/input import getTicks
 from uirelays/services import places
@@ -444,6 +444,29 @@ proc tasksAsked*(): int =
   ## test compares to see that a view does not ask the same again every frame.
   nextTicket
 
+proc backgroundQuiet*(waitMs = 2000) =
+  ## (0.99.31) The background let go quiet: what was asked and not begun is dropped, what runs is
+  ## waited for, up to `waitMs`. The kit does it as the app ends (`endHooks`), before the program's
+  ## globals go -- a task still reading one then read freed memory (a folder listed after the app
+  ## had ended: test_docfs on CI). A test that ends with asks in flight calls it last.
+  if not started: return
+  when compileOption("threads"):
+    {.cast(gcsafe).}:
+      acquire(lock)
+      for t in todo: callbacks.del t.ticket     # (the dropped: no longer waited for, `busy`)
+      for t in asks: callbacks.del t.ticket
+      pendingCount -= todo.len + asks.len
+      todo.setLen(0)
+      asks.setLen(0)
+      release(lock)
+      let t0 = getMonoTime()   # (the real clock: a test's ticks move only with its frames)
+      while true:
+        acquire(lock)
+        let r = running
+        release(lock)
+        if r == 0 or (getMonoTime() - t0).inMilliseconds > waitMs: break
+        sleep(2)
+
 proc busy*(): bool =
   ## Requests are waiting, being worked on, or not taken yet.
   if not started: return false
@@ -694,3 +717,4 @@ proc toBitmap*(r: sink TaskResult): Bitmap =
   result.changed()
 
 beginFrameHooks.add takeDone
+endHooks.add proc () {.nimcall.} = backgroundQuiet()   # (0.99.31: nothing runs as the globals go)

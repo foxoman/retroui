@@ -46,7 +46,11 @@ check "Asia/Muscat" in names and "Europe/London" in names and not names.anyIt(it
 
 # ---- Android's one file of zones ------------------------------------------------------------------
 
-block:
+if not dirExists("/usr/share/zoneinfo"):
+  # (0.99.31: Windows has no zone files -- its zones are ICU's, checked above -- to build one of
+  # Android's from)
+  echo "  (no /usr/share/zoneinfo here: Android's one file of zones not built)"
+else:
   # (made as Android makes it: a header, a 52-byte entry a zone, their data one after another)
   let list = ["Test/Bundled", "Asia/Muscat"]
   var datas: seq[string]

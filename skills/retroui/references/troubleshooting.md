@@ -151,8 +151,9 @@ and the mistakes that come up most.
 
 - Guessing a parameter name: check the signature in the source or docs.
 
-- A control of your own taking a press with `hover(r) and takePress()`: it takes it even where
-  something is drawn over it, and a debug build says so (0.99.4). Use `takePressIn(r)` (0.99.3);
+- `takePress()` is gone (0.99.31): a control of your own takes its press with `takePressIn(r)`
+  -- only where nothing drawn after it over the press takes them --, a press anywhere (a sheet
+  closed by a press beside it) with `takeAnyPress()`. The old form fails to build, saying so;
   a control drawn as parts on its whole place asks `interact(id, r, whole = true)` for the whole.
   The press goes to the control drawn last: a tap meant to take a picture's or a row's presses
   is asked after it, in `covering(...)`.

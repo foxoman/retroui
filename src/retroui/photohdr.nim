@@ -132,7 +132,6 @@ proc showLight(d: Doc; L: Layer) =
   ## (a layer's pixels from its light, at the document's exposure)
   L.px = shownAt(L.hdr, d.exposure, (if d.viewGamma <= 0: 1.0 else: d.viewGamma))
   inc L.ver
-  L.hdrVer = L.ver
 
 proc showLightIn*(d: Doc; L: Layer; r: Rect) =
   ## After the light of `r` was worked on: what is shown there made from it.
@@ -163,10 +162,7 @@ proc toHdr*(d: Doc) =
   for L in d.layers:
     if L.group or L.px.len != d.w * d.h: continue
     L.hdr = d.hdrPixels(L)
-    L.hdrVer = L.ver
   d.setDepth(32)
-  for L in d.layers:
-    if L.hdr.len > 0: L.hdrVer = L.ver
   d.exposure = 0
   d.viewGamma = 1
 
@@ -320,7 +316,6 @@ proc toneMap*(d: Doc; bits: int; m = tmHighlights; exposure = 0.0; gamma = 1.0; 
     L.px = move px8
     inc L.ver
     L.hdr = @[]
-    L.hdrVer = 0
     if hi.len > 0: d.setHi(L, move hi)
   d.setDepth(if bits >= 16: 16 else: 8)
   d.exposure = 0

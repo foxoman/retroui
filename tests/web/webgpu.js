@@ -79,13 +79,21 @@ const { chromium } = require("playwright");
     }
     const gl = await shot("?gpu=1&webgpu=0");
     const cpu = await shot("");
+    // (0.99.31: a browser's WebGPU that draws the kit's start-up test wrong every time -- CI's Chrome
+    // 153 with SwiftShader, three loads -- is refused by the kit, as it should be: said, a warning,
+    // its frame still checked against the CPU's below; any other way WebGPU did not draw fails)
+    const refused = /drew the start-up test wrong/.test(wg.said);
     if (wg.said.startsWith("GPU yes") && /\(WebGPU/.test(wg.said)) console.log("PASS asked, WebGPU drew: " + wg.said);
+    else if (refused) {
+      console.log("SKIP asked, this browser's WebGPU drew the kit's start-up test wrong, refused: " + wg.said);
+      console.log("::warning::WebGPU refused here (its start-up test drawn wrong): " + wg.said);
+    }
     else { console.log("FAIL asked, WebGPU did not draw: " + wg.said + " " + wg.warn.join(" | ")); failures++; }
     if (gl.said.startsWith("GPU yes") && /\(OpenGL/.test(gl.said)) console.log("PASS without WebGPU, WebGL 2 drew: " + gl.said);
     else { console.log("FAIL without WebGPU: " + gl.said); failures++; }
     if (cpu.said.startsWith("GPU no")) console.log("PASS not asked, the CPU drew: " + cpu.said);
     else { console.log("FAIL not asked: " + cpu.said); failures++; }
-    for (const [name, got] of [["WebGPU", wg], ["WebGL 2", gl]]) {
+    for (const [name, got] of [[refused ? "WebGPU refused, its fallback" : "WebGPU", wg], ["WebGL 2", gl]]) {
       if (got.px.w !== cpu.px.w || got.px.h !== cpu.px.h) {
         console.log("FAIL " + name + "'s page and the CPU's are not one size");
         failures++;

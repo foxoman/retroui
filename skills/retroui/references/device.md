@@ -264,6 +264,7 @@ a layout for other languages.
 | `paramCount`/`paramStr` in an app | an Android or iOS app has no command line: it raises at its start | `appArguments()` |
 | A phone layout by the window's pixels | a tablet gets a stretched phone | `sizeClass()`, `upright()`, `column(maxW = 560)` |
 | A bar of your own at the window's foot while typing | under the keyboard | above `keyboardRect().y` |
+| A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31) |
 | Driving an APK with `RETRO_DRIVE` built without `--debuggable` | only the look's settings are read | `retroapk app.nim --debuggable` |
 
 ## In five lines

@@ -63,6 +63,9 @@
 ## (resident) read every 5 seconds -- `soakKb` --, and how fast its floor rose after the first
 ## third of the time (`growthKbPerMinute`: the least of the middle third against the least of the
 ## last -- what comes and goes again swings above it): a scene's floor that keeps rising is a leak. `tools/scenesoak.py` runs some of them so and holds them to a limit.
+## (0.99.31) The floor and the ceiling both: a leak lifts both, a swing one of them -- the feed on
+## Vulkan moved between three levels 7 MB apart, its lowest seen once in the middle third, and
+## its floor "rose" 7 MB a minute, its ceiling 0.1.
 ##
 ## RETRO_BENCH_PROFILE=1: the frame profiler (`retroui/frameprof`) on for the scene, its spans
 ## and counters over the last frames added to the numbers ("profile": each span's average and
@@ -365,6 +368,7 @@ proc finish() =
   else: echo line
   if queue.len <= 1:
     echo "bench: done"            # (benchdevice.py waits for it in a phone's log, a page's console)
+    stdout.flushFile()            # (0.99.31: in the pipe before the end, whatever the end does)
     quit 0
   # (all: the next scene, in the same window)
   queue.delete(0)
@@ -453,7 +457,9 @@ app "Bench", 800, 600:
           let lowA = min(soakKb[a ..< b])
           let lowB = min(soakKb[b .. ^1])
           let minutes = float((soakKb.len - b + b - a) div 2) * 5 / 60
-          growth = float(lowB - lowA) / max(minutes, 1e-3)
+          # (0.99.31: and its ceiling -- a leak lifts both, what swings between levels one)
+          let rise = min(lowB - lowA, max(soakKb[b .. ^1]) - max(soakKb[a ..< b]))
+          growth = float(rise) / max(minutes, 1e-3)
         res["soakKb"] = %soakKb
         res["growthKbPerMinute"] = %growth
         res["soakSeconds"] = %soakSecs

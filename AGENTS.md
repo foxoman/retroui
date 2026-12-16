@@ -758,8 +758,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   and the fake in `tests/test_htmlview.nim` check the kit's side. (0.99.3) Over the drawing too:
   every system view is placed there for its whole life (`RetroUnder.place(..., under)`, a
   screen reader kept off it when under) -- never moved into a window of its own and back
-  (TalkBack stopped on that) -- unless `RETRO_WINDOW_SURFACE=1` (`RetroUnder.canPlace` false:
-  the old windows); over, the kit cuts its place clear at the end of its layer (`overView`,
+  (TalkBack stopped on that; 0.99.31: `RETRO_WINDOW_SURFACE=1`, the old windows, gone); over, the kit cuts its place clear at the end of its layer (`overView`,
   `gfx.holeAtEnd`, `frameFinish`) and does not hide it for menus and dialogs
   (`viewsInPicture()`). `tests/test_overview.nim`; on a device, `tests/android/devicecheck.nim`.
 - The frame tree (0.99.3, `core.nim`): `nodeAdd` from `nodeBegin`/`nodeEnd` (rows in
@@ -821,8 +820,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   the first line outside the kit and Nim's library, the kit's line beside it). Not said with
   `whole`, in `covering(...)` (`coverMeant`), or for one put on top again (`hitOnTop`). A
   warning from a kit control is the kit's bug: make the part a part, ask the whole with
-  `whole = true`, or cover in `covering`. `takePress()` asked from outside the kit is said once
-  (`oldPressAsked`: the frame above `takePress` in the stack). `lastPress` (the press search in
+  `whole = true`, or cover in `covering`. `takePress()` is gone (0.99.31: an `{.error.}` template
+  that says what to write): the kit's own presses anywhere take `takeAnyPress()`, a control
+  `takePressIn(r)`. `lastPress` (the press search in
   `frameSetup`) and `showPresses` (`inspect.nim`'s `drawPresses`, on `LayerTip`).
 - A test's run (0.99.4): `setTestMode`/`RETRO_TEST` -- `startApp` takes no kept frame, place or
   window size and does not grow the window by the scale; `restoreAppearance` brings nothing
@@ -1121,8 +1121,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    push to `main` (the only branch: no `next` to try it first).
 4. Before a release, run the tests under the sanitizers too (the command
    is at the top of `tests/lsan.supp`); a leak found goes into
-   `test_hardening`. Also `python3 tools/returncheck.py`,
-   `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/arabiccheck.py`
+   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/arabiccheck.py`
    and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
    constant or variable under one name in two of them -- a new one takes a name of its own,
    `PBox` beside Board's `Box`), `python3 tools/exportdocs.py` (0.99.20: every exported routine
@@ -1236,12 +1235,11 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 
 ## Rules
 
-- **Nim 2.4 is the kit's compiler; Nim 2.2 its fallback.** Build, test
+- **Nim 2.4.4 is the kit's compiler, and the oldest it takes.** Build, test
   and release with Nim 2.4 -- 2.4.4 since 0.99.27 -- (CI's main jobs, the APKs, the web pages, the
-  releases' files); CI runs the whole suite with Nim 2.2.6 too, so code
-  stays within what 2.2 compiles: no 2.4-only syntax in the kit (sum
-  types, `{.cyclic.}` imports, `owned` refs), and the checks for 2.2's
-  leaks (`tools/returncheck.py`, `tools/writecheck.py`) still pass.
+  releases' files); Nim 2.4.4 or later only (0.99.31: Nim 2.2 no more, on any system), and
+  still no syntax newer than 2.4's (sum types, `{.cyclic.}` imports, `owned` refs); the checks for
+  2.4's leaks (`tools/writecheck.py`, `tools/addcheck.py`) pass.
 - **Every text Retro Atelier shows has its Arabic** in
   `examples/photo/lang_ar.nim` (the kit's own words in
   `src/retroui/lang_ar.nim`): a label, a menu item, a status message. One
@@ -1687,10 +1685,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Twenty-eight examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21, 0.99.22): `tools/restallocs.sh`
+- **Twenty-nine examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.31): `tools/restallocs.sh`
   (in CI) builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, androidapis,
   mail, native, podcast, communicator, tasks, grow, music, site, retrodns, gallery, higdesk,
-  higphone, starcatch, nowplaying, dial, retroboard, photo (`photo~20`: settled 20 seconds,
+  higphone, starcatch, nowplaying, dial, reel (0.99.31), retroboard, photo (`photo~20`: settled 20 seconds,
   its start looks through the system's fonts), filemanager and taskman (0.99.22) with
   `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
   its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
@@ -1856,6 +1854,35 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     Core Animation's now, not assumed to be Nim's.
   - A lesson whose output is numbers that change each run is `#> build-only`: no picture made of
     it differs every time it is made.
+- **What 0.99.31 taught** (keep to it):
+  - Read every failed job of the last runs before a release, not only the job asked about:
+    Performance had not passed from 0.99.23 to 0.99.30 and nobody read why -- Windows' bench gave nothing at all,
+    the soak's floor swung, the slowest frames moved by one beat of the screen. A check that fails
+    every run is a check nobody believes; fix it or the kit.
+  - A bound for each wait in a CI script: a run's numbers taken as they are printed, a process
+    still going after them stopped and said; an emulator asked if it still answers after each
+    check. A frozen device must end the job in minutes with one line, not at the job's limit.
+  - What reaches an Android app from `am start --es` is what its activity copies: RETRO_ settings
+    alone. A check's switch of its own is named RETRO_ too, or it never arrives.
+  - Bytes a system keeps reading (Direct3D 12's pipeline library, a mapped file, a buffer an API
+    reads later) are the C side's, kept as long as what reads them -- never a Nim string's, freed
+    as the call returns.
+  - Memory that swings between levels is not a leak: a leak lifts the floor and the ceiling both.
+    An allocation count is every thread's: count frames, not seconds, and the frames that changed
+    nothing.
+  - A worker still running as the program ends reads freed globals: let the background go quiet
+    (`backgroundQuiet`) in the end hooks; a test's clock moved by one thread and read by others
+    is atomic.
+  - Something deprecated goes in the next release that removes things: in `docs/api-breaks.txt`
+    with what to write, a call to it an `{.error.}` that says so as it builds.
+  - A finger is not a mouse: what a control does under a finger -- the slop, the page's pan, a
+    long press -- is checked with a finger's events (a harness's with `ui.touch`, a script's drag
+    with RETRO_TOUCH=1), never only with the mouse's. A control of the kit's or yours that is
+    dragged asks `interact(..., drags = true)`.
+  - A new drawing command (`drawBitmapMesh`) goes through every place a command kind is read: its
+    recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
+    command and its textures kept -- and a test of the CPU's pixels against each GPU API's
+    (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
 - **What 0.99.27 taught** (keep to it):
   - A control drawn each frame makes nothing at rest: a key of text (`path & "#" & $size`, a
     font's name and a size) is a tuple of a hash and numbers, or written into a kept buffer; a
@@ -2124,10 +2151,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   parameter -- a parameter a nested proc reads is copied whole into its
   closure otherwise), and decode only what is used (`readPsd`'s
   `merged`, `layerPixels`).
-- **Nim 2.2 leaks** in three shapes, worked around in the kit: `return x`
-  after `result` was already set, `return nil` too (write `result = x;
-  return`, or keep the value in a local until it is whole;
-  `python3 tools/returncheck.py` finds every one and must say 0); `x = y`
+- **Nim's leaks** in three shapes, worked around in the kit (the first Nim 2.2's alone, fixed in
+  2.4.4 -- the kit's code keeps its form): `return x` after `result` was already set, `return nil`
+  too (write `result = x; return`, or keep the value in a local until it is whole); `x = y`
   after `x` was filled in a loop or a branch -- a `var x: T` declared
   without a value, and `result` too (give `x` a value where it is
   declared, `result` one at the proc's start; `python3

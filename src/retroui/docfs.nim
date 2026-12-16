@@ -70,7 +70,11 @@ proc refreshDocRoots*() {.gcsafe.} =
 proc docRoots*(): seq[DocRoot] {.gcsafe.} =
   ## The folders of other apps this app was given.
   {.cast(gcsafe).}:
-    if not rootsLoaded: refreshDocRoots()
+    # (0.99.31: read under the lock too -- two of the background's askers at once raced on it,
+    # ThreadSanitizer said; both may read them, no harm)
+    var loaded: bool
+    withLock rootsLock: loaded = rootsLoaded
+    if not loaded: refreshDocRoots()
     withLock rootsLock: result = roots
 
 proc rootOf(path: string): DocRoot {.gcsafe.} =

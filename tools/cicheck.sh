@@ -1,6 +1,6 @@
 #!/bin/sh
 # What GitHub's CI checks, run here before a release (or before you push):
-# the return check, the warnings on every system, the tests, a short fuzz,
+# the warnings on every system, the tests, a short fuzz,
 # the Android driver on a fake Android, the tests as WebAssembly under Node
 # (when clang, wasm-ld and node are here), the tools built, the live check
 # and the pixel compare compiled (they run on the systems workflow), the
@@ -30,7 +30,6 @@ step() {
     failed=$((failed + 1))
   fi
 }
-step returncheck python3 tools/returncheck.py
 step writecheck python3 tools/writecheck.py
 step docscheck python3 tools/docscheck.py
 step controlscheck python3 tools/controlscheck.py

@@ -19,6 +19,7 @@
 #endif
 #include <dispatch/dispatch.h>
 #include <os/lock.h>
+#include <objc/message.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -705,16 +706,20 @@ int retro_mtl_present(void) {
           [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
         [e endEncoding];
-        if (@available(macOS 10.15.4, iOS 10.3, *)) {
-          /* (0.99.30: its number; told when it was on the glass -- 0 not shown, a newer one in place) */
+        /* (0.99.30: its number; told when it was on the glass -- 0 not shown, a newer one in place.
+           0.99.31: asked of the drawable as it runs -- iOS's SDK in Xcode 26 does not declare
+           addPresentedHandler: and presentedTime to code built for it, which then did not build) */
+        SEL addSel = NSSelectorFromString(@"addPresentedHandler:");
+        if ([(id)d respondsToSelector:addSel]) {
           int64_t no = ++glassGivenNo;
-          [d addPresentedHandler:^(id<MTLDrawable> shown) {
-            double t = shown.presentedTime;
+          void (^told)(id) = ^(id shown) {
+            double t = ((double (*)(id, SEL))objc_msgSend)(shown, NSSelectorFromString(@"presentedTime"));
             os_unfair_lock_lock(&glassLock);
             glassSeen[no % 64].no = no;
             glassSeen[no % 64].t = t;
             os_unfair_lock_unlock(&glassLock);
-          }];
+          };
+          ((void (*)(id, SEL, void (^)(id)))objc_msgSend)((id)d, addSel, told);
         }
         [cmd presentDrawable:d];
       }

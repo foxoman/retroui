@@ -44,3 +44,6 @@ retroui/typeset fSuharReadBoldItalic # 0.99.20: deprecated since 0.87-0.99.16, g
 retroui/typeset fSuharReadItalic    # 0.99.20: deprecated since 0.87-0.99.16, gone (llms.txt and the changelog: what to write)
 retroui/typeset suharFace           # 0.99.20: deprecated since 0.87-0.99.16, gone (llms.txt and the changelog: what to write)
 retroui/vulkan vulkanRendererRelays # 0.99.20: deprecated since 0.87-0.99.16, gone (llms.txt and the changelog: what to write)
+retroui/core takePress              # 0.99.31: the old form since 0.99.4, gone -- takePressIn(r) for a control's own, takeAnyPress() for a press anywhere (a call to takePress() says so as it builds)
+retroui/switches setWholeWindowSurface # 0.99.31: RETRO_WINDOW_SURFACE gone -- Android's views are in the picture always
+retroui/photo Layer                 # 0.99.31: its fields hiVer and hdrVer, kept for old code and never read, gone

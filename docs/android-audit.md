@@ -70,7 +70,7 @@ to be tried is listed at the end.
   because it checks things inside.
 - **Fix**: an APK made without `--debuggable` takes only the settings of its look from its start:
   `RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`, `TEXT`, `LANG`, `CONTROLS`, `TOUCH`, `FRAME`,
-  `CAPTION`, `STATS`, `SYSTEM_DARK`, `SYSTEM_CONTRAST`, `WINDOW_SURFACE`. To drive an APK, build
+  `CAPTION`, `STATS`, `SYSTEM_DARK`, `SYSTEM_CONTRAST`. To drive an APK, build
   it with `--debuggable`.
 - **Tested**: `test_androidaudit` (ten that never come from another app, four that do).
 

@@ -3445,6 +3445,29 @@ do:
     drawBitmapTurned(disc8, float(r.x + dp(60) + i * dp(100)), float(r.y + r.h div 2),
                      float(dp(50 + i * 15)), float(dp(50 + i * 15)), float(i) * 0.7)
 
+example("mesh", "drawBitmapMesh",
+        "A picture drawn over a mesh (0.99.31): `drawBitmapMesh(b, cols, rows, pos, tex, tints)` -- a grid of `cols` x `rows` cells whose corners are `pos`, each cell two triangles of the picture --, so it bends, curls, wraps round a cylinder or leans in perspective as the points do; each corner's tint mixed across the cells (a shade where it bends away). One draw on the GPU, the same pixels on the CPU.",
+        340, 140, ["drawBitmapMesh"], std3):
+  let strip8 = block:
+    var b = newBitmap(96, 64)
+    for y in 0 ..< 64:
+      for x in 0 ..< 96:
+        let band = (x div 12 + y div 16) mod 2
+        b.px[y * 96 + x] = if band == 0: 0xFF3A6EA5'u32 else: 0xFFE8D27A'u32
+    b
+do:
+  let r = place(0, dp(120))
+  var pos: seq[(float, float)]
+  var tints: seq[uint32]
+  let cx = float(r.x + r.w div 2)
+  for j in 0 .. 1:
+    for i in 0 .. 12:
+      let a = (i / 12 - 0.5) * PI * 0.8           # (round a cylinder: its sides further, darker)
+      pos.add (cx + sin(a) * float(dp(150)), float(r.y + dp(10) + j * dp(96)) + (1 - cos(a)) * float(dp(14)) * float(1 - 2 * j))
+      let k = uint32(255 - int(abs(i / 12 - 0.5) * 260))
+      tints.add 0xFF000000'u32 or k shl 16 or k shl 8 or k
+  drawBitmapMesh(strip8, 12, 1, pos, tints = tints)
+
 example("marquee", "marqueeText, marquee, drawBitmapRound, tinted",
         "A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen. `marquee(text)` is one in the layout. `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.",
         340, 120, ["marqueeText", "marquee", "drawBitmapRound", "tinted"], std3):

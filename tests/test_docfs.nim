@@ -5,7 +5,7 @@
 
 import std/[os, strutils, posix, times, algorithm]
 import retroui
-import retroui/[files, zip, imaging, gfx]
+import retroui/[files, zip, imaging, gfx, background]
 import retroui/uirelays/[input, services]
 import harness
 
@@ -219,6 +219,9 @@ block filesOfTheModel:
   doAssert dirExists(disk / "Work") and not dirExists(disk / "Projects")
   view = proc () = discard
 
+# (0.99.31: what the frames asked in the background let finish before the program's globals go --
+# a folder still listed then read freed memory: CI's crash)
+backgroundQuiet()
 removeDir(disk)
 removeDir(root)
 echo "docfs tests passed"

@@ -1238,7 +1238,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     elif escCloses and backPressed():
       cancelClose()
       open = false
-    elif ui.pressed and not mouseIn(r) and takePress():
+    elif ui.pressed and not mouseIn(r) and takeAnyPress():
       if tapCloses: open = false
     elif kind == skBottom:
       let grab = rect(r.x, r.y, r.w, max(handleH + titleH, dp(12)))
@@ -1552,7 +1552,7 @@ proc sheetScrim*(t: float; sheet: Rect; key = ""): bool =
   if backPressed():
     cancelClose()
     return true
-  if ui.pressed and not mouseIn(sheet) and takePress(): return true
+  if ui.pressed and not mouseIn(sheet) and takeAnyPress(): return true
 
 proc sheetFace*(r: Rect) =
   ## (0.99.9) The face the kit's bottom sheet has in the look now, drawn at `r` (`sheetCard`): the

@@ -192,7 +192,7 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
     if ui.pressed and not mr.contains(point(ui.mx, ui.my)) and ui.now - lifting.at > 250:
       lifting = ("", Rect(), 0, -1)
       ui.redraw = true
-      discard takePress()
+      discard takeAnyPress()
     elif keyHit(KeyEsc):
       lifting = ("", Rect(), 0, -1)
 

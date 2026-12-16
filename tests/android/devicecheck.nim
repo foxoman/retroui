@@ -4,11 +4,14 @@
 ## - a soft keyboard that sends a digit as a key types it;
 ## - a web page laid under the app's drawing shows there, what the app draws on it too; one over
 ##   the drawing shows, a menu's corner drawn over it too;
-## - a video under the drawing, the window resized while it plays: no crash;
+## - a video under the drawing, the window resized while it plays: no crash (0.99.31: in the
+##   emulator -- RETRO_DEVICECHECK_VIDEO=0, the script says it -- a web page under it instead: the
+##   emulator's own decoder, on the host, froze the whole emulator when its window was resized,
+##   0.99.27 to 0.99.30, two runs in three);
 ## - views coming and going while a screen reader's service reads the window: no crash;
 ## - a page of posters scrolled on the GPU: its frames the same pixels as drawn whole, its views
 ##   moved, the frames a second it scrolls at;
-## - started again with RETRO_GPU_API=vulkan and DEVICECHECK_ONLY=posters (the script does): the
+## - started again with RETRO_GPU_API=vulkan and RETRO_DEVICECHECK_ONLY=posters (the script does): the
 ##   posters drawn by Vulkan (C6), the same checks;
 ## - after the posters (0.99.23): an ETC2 picture drawn by the GPU -- as its blocks where it reads
 ##   them, Vulkan's on a phone too -- the pixels the kit's decoder gives; whether the rectangles
@@ -23,10 +26,10 @@
 ##   when each frame was there (Vulkan's display timing, EGL's frame timestamps); whether Vulkan's
 ##   device was made as the app started; the memory as the map and Android itself count it (its
 ##   graphics the GPU's), and which part of it grows.
-## - (0.99.27) DEVICECHECK_ONLY=ab: the posters' list dragged by the script (adb's input swipe)
+## - (0.99.27) RETRO_DEVICECHECK_ONLY=ab: the posters' list dragged by the script (adb's input swipe)
 ##   with 0.99.26's switches each way in turn -- frames paced to the display's beat or not, the
 ##   scroll's lead from the system's times of the finger's places or 0.97's --, each way's input to
-##   the screen and to the glass said as INFO ("ab ..."); DEVICECHECK_ONLY=first: the first frame's
+##   the screen and to the glass said as INFO ("ab ..."); RETRO_DEVICECHECK_ONLY=first: the first frame's
 ##   time said and the app ended, for the script's starts with RETRO_GPU_EARLY 0 and 1 in turn.
 ##   (0.99.28) The A/B's ways: paced or not, the timed lead or 0.97's, unbuffered touch, the late
 ##   start, both; at the end the low-latency facts (touch, the thread's priority, the performance
@@ -210,7 +213,7 @@ for p in Phase: removeFile(outDir / ("ack-" & $p))
 
 app "devicecheck", 720, 1280:
   if ui.frameNo <= 2:
-    let only = getEnv("DEVICECHECK_ONLY")
+    let only = getEnv("RETRO_DEVICECHECK_ONLY")
     enter(if only == "posters" or getEnv("RETRO_TEST_LOOP") == "2": phPosters
           elif only == "ab": phAb
           elif only == "first": phFirst
@@ -262,6 +265,9 @@ app "devicecheck", 720, 1280:
     wakeIn(200)
   of phVideo:
     # (B3) a video under the drawing, the window resized as it plays
+    if not clipTried and getEnv("RETRO_DEVICECHECK_VIDEO") == "0":
+      clipTried = true
+      say "INFO an emulator: the resize with a web page under (its host's video decoder froze it)"
     if not clipTried:
       clipTried = true
       let path = outDir / "clip.mp4"

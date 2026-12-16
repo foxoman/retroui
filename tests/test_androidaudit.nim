@@ -81,7 +81,7 @@ let looks = act[act.find("static boolean lookSetting") .. act.find("static void 
 for k in ["RETRO_DRIVE", "RETRO_SCRIPT", "RETRO_PLAY", "RETRO_SNAPSHOT", "RETRO_HTTP_CURL_COMMAND",
           "RETRO_SECRETS_DIR", "RETRO_UPDATE_KEY", "RETRO_FONT\"", "RETRO_INSPECT", "RETRO_SMOKE"]:
   check k notin looks, k.strip(chars = {'"'}) & ": never from another app's start"
-for k in ["RETRO_THEME", "RETRO_LOOK", "RETRO_SCALE", "RETRO_WINDOW_SURFACE"]:
+for k in ["RETRO_THEME", "RETRO_LOOK", "RETRO_SCALE"]:
   check k in looks, k & ": a look's, taken"
 check "actionKey(this)" in act and "key.equals(actionKey(this))" in act and
       "it.putExtra(KeyExtra, actionKey(c))" in act and

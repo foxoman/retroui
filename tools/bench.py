@@ -39,7 +39,7 @@ Xvfb (software drawing: what a machine with no graphics card does). With
 standard output and, in a GitHub run, to the run's summary. Developed by
 Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 """
-import json, os, platform, re, shutil, statistics, subprocess, sys, time
+import collections, json, os, platform, re, shutil, statistics, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
@@ -101,11 +101,33 @@ def run(exe, scene, env, profile, rest_ms=None):
         e["RETRO_BENCH_PROFILE"] = "1"
     if rest_ms is not None and scene != "rest":
         e["RETRO_BENCH_REST"] = str(rest_ms)
+    # (0.99.31: its numbers taken as they are printed. One still running 10 s after them is
+    # stopped and said -- Windows' runner waited 120 s for every scene, nothing kept --, and one
+    # that never printed them says its last words)
+    p = subprocess.Popen([exe], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err, done = [], collections.deque(maxlen=6), threading.Event()
+
+    def read(f, into, last):
+        for l in f:
+            into.append(l.rstrip())
+            if last and l.startswith("bench: done"):
+                done.set()
+        if last:
+            done.set()
+    threading.Thread(target=read, args=(p.stdout, out, True), daemon=True).start()
+    threading.Thread(target=read, args=(p.stderr, err, False), daemon=True).start()
+    done.wait(120)
     try:
-        p = subprocess.run([exe], env=e, capture_output=True, text=True, timeout=120)
+        p.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        return None
-    line = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        p.kill()
+        p.wait()
+        if any(l.startswith("bench: done") for l in out):
+            print("%sbench: %s still running 10 s after its numbers: stopped" %
+                  ("::warning::" if os.environ.get("GITHUB_ACTIONS") else "", scene), flush=True)
+    line = [l for l in out if l.startswith("{")]
+    if not line and err:
+        print("bench: %s said last: %s" % (scene, " | ".join(err)), flush=True)
     return json.loads(line[-1]) if line else None
 
 
@@ -139,9 +161,10 @@ def compare(ref, runs, check, out_json):
     env = dict(os.environ)
     xvfb = screen(env)
     res = {"head": {s: [] for s in SCENES}, "base": {s: [] for s in SCENES}}
-    try:
-        for _ in range(runs):
-            for s in SCENES:
+
+    def rounds(scenes, n):
+        for _ in range(n):
+            for s in scenes:
                 for which, exe in (("base", base), ("head", head)):
                     if which == "base" and s not in base_scenes:
                         continue
@@ -154,6 +177,15 @@ def compare(ref, runs, check, out_json):
                         # nothing, each scene stopped at 120 s)
                         print("bench: %s %s: no result in %.0f s" % (which, s, time.time() - t0),
                               flush=True)
+    try:
+        rounds(SCENES, runs)
+        # (0.99.31: a scene worse on a shared runner is run as many times again, each way, before
+        # it fails the job -- macOS' gallery, 1.53 -> 1.77 ms one push, was its noise)
+        again = [s for s in SCENES if any(w.startswith(s + ":") for w in
+                                          report(res, ref, platform.system(), say=False))]
+        if again and check:
+            print("bench: again, to be sure: " + ", ".join(again), flush=True)
+            rounds(again, runs)
     finally:
         if xvfb:
             xvfb.terminate()
@@ -186,11 +218,14 @@ def spread(results, scene, key):
     return max(v) - min(v) if len(v) > 1 else 0.0
 
 
-def report(res, ref, system, time_noise=0.0):
+def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
     """`res` ({"head"|"base": {scene: [results]}}) as a table, `ref`'s against this tree's, on the
-    standard output and in a GitHub run's summary; what got worse past the gates. A frame's time
-    is worse only past the runs' own spread too, and past `time_noise` of it (0.99.18: an
-    emulator's one run a scene moves 10 % from one run to the next)."""
+    standard output and in a GitHub run's summary (`say`); what got worse past the gates. A
+    frame's time is worse only past the runs' own spread too, and past `time_noise` of it
+    (0.99.18: an emulator's one run a scene moves 10 % from one run to the next). `frame_floor`
+    (0.99.31, a phone's and a page's frames, each at the screen's beat): the slowest frames
+    worse only when later by more than one frame -- one missed beat, 16.7 -> 33.3 ms, came and
+    went from scene to scene, push to push, on the emulator and in headless Chromium."""
     rows = ["| Scene | | %s | this tree | |" % ref, "|---|---|---|---|---|"]
     worse = []
     for s in SCENES:
@@ -203,6 +238,8 @@ def report(res, ref, system, time_noise=0.0):
             if key in ("cpuMsPerFrame", "p99Ms"):
                 rel = max(rel, time_noise)
                 floor = max(floor, spread(res["base"], s, key), spread(res["head"], s, key))
+                if frame_floor and key == "p99Ms":
+                    floor = max(floor, 1.1 * med(res["head"], s, "medianMs"))
             mark = ""
             if b == b and key in [g[0] for g in GATES] and h > b * (1 + rel) and h - b > floor:
                 mark = "worse"
@@ -211,6 +248,8 @@ def report(res, ref, system, time_noise=0.0):
                 mark = "better"
             rows.append("| %s | %s | %s | %s | %s |" % (s, what, shown(key, b) if b == b else "(new)",
                                                        shown(key, h), mark))
+    if not say:
+        return worse
     table = "\n".join(rows)
     print(table)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")

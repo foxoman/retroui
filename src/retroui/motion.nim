@@ -251,7 +251,7 @@ proc dragSnapAt*(id: Id; r: Rect; snaps: openArray[(int, int)]; origin: (int, in
     cx = sprungAt(xid, float(home[0] - ox), spec)
     cy = sprungAt(yid, float(home[1] - oy), spec)
   let shown = rect(int(round(cx)) + ox, int(round(cy)) + oy, r.w, r.h)
-  discard interact(id, shown, focusable = false)
+  discard interact(id, shown, focusable = false, drags = true)   # (0.99.31: a finger's too)
   result.snapped = s.snapped
   if ui.active == id and ui.mouseDown:
     if not s.held:
@@ -316,6 +316,92 @@ template dragSnap*(r: Rect; snaps: openArray[(int, int)] = []; key = ""; spec = 
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
   dragSnapAt(makeId(fnv(key, static(fnv(site)))), r, snaps, layoutOrigin(), spec)
+
+# ---- a value dragged, thrown and sprung to a step ----------------------------------------------------
+
+type
+  Fling* = object
+    ## A value a finger or the mouse drags and throws along steps (`flung`).
+    pos*: float       ## where it is now, in pixels: 0 at the first step, `pitch` each step on --
+                      ## held past an end, a third of the way the finger went
+    held*: bool       ## held now
+    moving*: bool     ## held, or springing to its step: frames are asked for while it is
+
+  FlingState = object
+    held: bool
+    grab, grabAt: float        # where it was when taken, where the pointer was
+    last, v: float             # the pointer a moment ago, its speed (px/s)
+    lastT, seen: int
+    step: int                  # the step it is at, or goes to
+
+var flings: Table[Id, FlingState]
+
+proc flungAt*(id: Id; hit: Hit; step: var int; pitch: float; steps: Slice[int]; vertical = false;
+              spec = springSnappy; throw = 0.2): Fling =
+  ## `flung` for a value of your own id (`idOf`).
+  let now = ui.now
+  let pid = mixId(id, 7)
+  let pitch = max(pitch, 1.0)                           # (no step narrower than a pixel)
+  let lo = float(steps.a) * pitch
+  let hi = float(max(steps.a, steps.b)) * pitch
+  var s = flings.getOrDefault(id, FlingState(step: step))
+  s.seen = now
+  if not s.held and step != s.step: s.step = step          # (the app moved it: keys, a tap)
+  s.step = clamp(s.step, steps.a, max(steps.a, steps.b))
+  let p = float(if vertical: hit.y else: hit.x)
+  if hit.dragging:
+    if not s.held:
+      s.held = true
+      s.grab = if pid in springs: springs[pid].x else: float(s.step) * pitch
+      s.grabAt = p
+      s.last = p
+      s.lastT = now
+      s.v = 0
+    let dt = float(now - s.lastT) / 1000
+    if dt > 0.004:
+      # (the pointer's speed, smoothed: the throw when it is let go)
+      s.v = 0.6 * (p - s.last) / dt + 0.4 * s.v
+      s.last = p
+      s.lastT = now
+    var x = s.grab - (p - s.grabAt)                      # (the content goes with the finger)
+    if x < lo: x = lo - (lo - x) / 3                      # (past an end: a third of the way)
+    elif x > hi: x = hi + (x - hi) / 3
+    springSet(pid, x, -s.v)
+    s.step = clamp(int(round(x / pitch)), steps.a, max(steps.a, steps.b))
+    result.pos = x
+    result.held = true
+    result.moving = true
+  else:
+    if s.held:
+      # let go: the step nearest where it was thrown
+      s.held = false
+      if now - s.lastT > 80: s.v = 0                     # (held still before it was let go)
+      let at = if pid in springs: springs[pid].x else: float(s.step) * pitch
+      s.step = clamp(int(round((at - s.v * throw) / pitch)), steps.a, max(steps.a, steps.b))
+    result.pos = sprungAt(pid, float(s.step) * pitch, spec)
+    result.moving = pid in springs and not springs[pid].resting
+  step = s.step
+  flings[id] = s
+  forget(flings)
+
+template flung*(hit: Hit; step: var int; pitch: float; steps: Slice[int]; key = "";
+                vertical = false; spec = springSnappy): Fling =
+  ## (0.99.31) A value dragged along steps `pitch` pixels apart -- a strip of photos, a picker's
+  ## wheel, pages: it follows the finger or the mouse (`hit`: the control's `interact`, given
+  ## `drags = true`), goes a third of the way past the ends, and let go it springs -- with the
+  ## speed it was thrown at -- to the nearest step, `step` (the app's: set it to go there).
+  ## `.pos` is where to draw from, in pixels (`step * pitch` at rest); frames are asked for only
+  ## while it moves. `vertical`: along y.
+  ##
+  ## .. code-block:: nim
+  ##   let r = place(available(), dp(160))
+  ##   let hit = interact(idOf("strip"), r, drags = true)
+  ##   let f = flung(hit, sel, float(dp(120)), 0 .. photos.high)
+  ##   for i, p in photos:
+  ##     drawBitmap(rect(r.x + r.w div 2 - dp(55) + int(float(i * dp(120)) - f.pos), r.y, dp(110), dp(150)), p)
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  flungAt(makeId(fnv(key, static(fnv(site)))), hit, step, pitch, steps, vertical, spec)
 
 # ---- rows one after another ------------------------------------------------------------------------
 

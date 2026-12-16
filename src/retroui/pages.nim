@@ -165,7 +165,7 @@ proc pageSwipe*(p: var PageStack; area: Rect): int =
     p.speed = 0
     p.lastX = ui.mx
     p.lastT = ui.now
-    discard takePress()
+    discard takeAnyPress()
   if p.swiping:
     if ui.mouseDown:
       p.swipeDx = max(0, if ui.rtl: p.swipeX0 - ui.mx else: ui.mx - p.swipeX0)

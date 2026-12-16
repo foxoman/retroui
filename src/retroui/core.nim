@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.30"
+const RetroVersion* = "0.99.31"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1423,24 +1423,31 @@ proc hovered*(r: Rect): bool =
   ## The mouse rests over `r` (no button down): for hover highlights.
   canHover() and not ui.mouseDown and hover(r)
 
+proc color*(r, g, b: int; a = 255): Color {.inline.} =
+  ## (0.99.31) A color from numbers a calculation made -- `color(base + k * 3, 40, 255 - k)` --:
+  ## each kept to 0 .. 255 (the `uint8` one takes no `int` that is not a literal).
+  Color(r: uint8(clamp(r, 0, 255)), g: uint8(clamp(g, 0, 255)), b: uint8(clamp(b, 0, 255)),
+        a: uint8(clamp(a, 0, 255)))
+
 proc markDouble*(id: Id) =
   ## Widget `id` got a double click (or Enter) this frame.
   ui.doubleClick = true
   ui.doubleClickId = id
 
-proc oldPressAsked()
-
-proc takePress*(): bool =
-  ## The left button went down this frame and nobody took it yet. (A control of your own: rather
-  ## `takePressIn(r)`, which takes it only when nothing drawn after it over the press is there;
-  ## `hover(r) and takePress()` asked by the app's own code is said, once where, in a debug
-  ## build: the old form, deprecated -- 0.99.4; `takePress` marked `{.deprecated.}` in 1.0, for
-  ## app code: the kit's own controls go on taking presses with it, and `hover` stays.)
+proc takeAnyPress*(): bool =
+  ## (0.99.31) The left button went down this frame, wherever it went down, and nobody took it yet:
+  ## taken. For a press anywhere -- a sheet closed by a press beside it, a page that keeps every
+  ## press. A control of your own takes its presses with `takePressIn(r)`: only where nothing drawn
+  ## after it over the press takes them.
   if ui.pressed and not ui.pressUsed:
     ui.pressUsed = true
-    when compileOption("stacktrace"): oldPressAsked()
     true
   else: false
+
+template takePress*(): bool {.error: "takePress() is gone (0.99.31; the old form since 0.99.4): " &
+    "a control of your own takes its presses with takePressIn(r), a press anywhere with takeAnyPress()".} =
+  ## (gone in 0.99.31: `hover(r) and takePress()` took a press under a control drawn after it)
+  false
 
 var
   frameTimesOn* = false
@@ -1653,23 +1660,6 @@ proc callSite(): string =
     if inKit.len > 0: return inKit
   ""
 
-proc oldPressAsked() =
-  ## (0.99.4, C1: `takePress()` asked by the app's own code -- `hover(r) and takePress()`, the
-  ## form before `takePressIn(r)` -- said once where it was asked; the kit's own asks are not)
-  when compileOption("stacktrace"):
-    if not pressWarnings: return
-    let es = getStackTraceEntries()
-    if es.len < 3: return
-    let f = ($es[^3].filename).replace('\\', '/')      # (who asked `takePress`)
-    if f.startsWith(currentSourcePath().parentDir.replace('\\', '/')): return
-    let site = f.extractFilename & "(" & $es[^3].line & ")"
-    if site in coverSites: return
-    coverSites.add site
-    stderr.writeLine "retroui: takePress() asked at " & site & " is the old form (deprecated, 0.99.4; marked " &
-                     "{.deprecated.} in 1.0) -- " &
-                     "write takePressIn(r): `hover(r) and takePress()` takes a press under a control drawn " &
-                     "after it (the control drawn last takes the press, 0.99.3)"
-
 proc coverCheck(i: int) =
   ## (`pressWarnings`: the control just asked -- node `i` -- covering controls asked before it in
   ## its layer, wholly; a part of it (`partOf`) keeps its presses and is not counted. Said at the
@@ -1757,10 +1747,10 @@ proc pressIsFor(id: Id; r: Rect): bool {.inline.} =
 
 proc takePressIn*(r: Rect): bool =
   ## (0.99.3) The press went down this frame in `r`, and `r` is on top there -- nothing drawn
-  ## after it over the press takes presses (`hover(r) and takePress()` takes it even then, being
-  ## asked first). For a control of your own: `if takePressIn(r): dragFrom = ...`.
+  ## after it over the press takes presses. For a control of your own: `if takePressIn(r):
+  ## dragFrom = ...`.
   recordHit(0, r)
-  hover(r) and pressIsFor(0, r) and takePress()
+  hover(r) and pressIsFor(0, r) and takeAnyPress()
 
 proc panShare*(id: uint32; area: Rect; vx, hiX, vy, hiY: int): tuple[dx, dy: int] =
   ## The part of this frame's finger movement the scroller `id` takes: its
@@ -3437,12 +3427,15 @@ var underOn = false
   ## are kept -- a press on one is the app's, not the view's)
 
 proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false;
-               whole = false): Hit =
+               whole = false; drags = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
   ## controls and takes the presses they leave (a feed's row): a finger's press beside a small
   ## control on it is still the small control's (0.97). A press goes to the control drawn last
   ## where it went down -- the one on top (0.99.3); `whole`: this is a control's whole place,
   ## asked after its own parts (a stepper's - and + asked first): a press on a part is the part's.
+  ## `drags` (0.99.31): the control is dragged by what pressed it -- a knob, a strip, a canvas.
+  ## A finger that moves past a few pixels otherwise pans the page under it and the control's
+  ## `dragging` goes false: with `drags` it keeps the finger, as a slider does, while it is held.
   ui.lastId = id
   ui.lastRect = r
   if accessOn: accessAtInteract = accessTree.len
@@ -3482,7 +3475,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   let over = hover(r)
   if over:
     ui.hot = id
-    if pressIsFor(id, r) and takePress():
+    if pressIsFor(id, r) and takeAnyPress():
       ui.active = id
       ui.spaceDown = false
       if focusable:
@@ -3497,6 +3490,9 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
     else:
       result.down = over and ui.mouseDown
       result.dragging = ui.mouseDown
+      # (0.99.31: held, the finger is the control's -- set in the frame it went down, before the
+      # next frame's touch code would start a pan past the slop)
+      if drags and ui.mouseDown: ui.dragsActive = true
   result.hover = over
   result.x = ui.mx
   result.y = ui.my
@@ -5242,22 +5238,13 @@ var
 var overNow: seq[tuple[layer: int; r: Rect]]
   ## (this frame's system views over the app's drawing: their places, cut clear as it ends)
 
-var inPictureKnown = 0
-
 proc viewsInPicture*(): bool =
   ## (0.99.3) The system's views -- a video, a web page, a package's view -- are laid under the
-  ## app's picture, over it or under it alike (Android, unless RETRO_WINDOW_SURFACE=1): one place
-  ## for each for its whole life. Over: the app leaves its place clear (`overView`) -- a menu, a
-  ## dialog drawn over it still covers it.
-  when androidApp:
-    if inPictureKnown == 0:
-      inPictureKnown = if getEnv("RETRO_WINDOW_SURFACE") == "1": 2 else: 1
-      if inPictureKnown == 2:
-        # (C1, 0.99.4: the old ways of laying a system view over the drawing, said where they are)
-        stderr.writeLine "retroui: RETRO_WINDOW_SURFACE=1 -- the window's own surface, and the old ways of " &
-                         "laying a video or a page over the drawing -- is deprecated (0.99.4) and goes in 1.0"
-    inPictureKnown == 1
-  else: false
+  ## app's picture, over it or under it alike (Android): one place for each for its whole life.
+  ## Over: the app leaves its place clear (`overView`) -- a menu, a dialog drawn over it still
+  ## covers it. (0.99.31: always on Android -- RETRO_WINDOW_SURFACE=1, the window's own surface
+  ## and the old ways of laying a view over the drawing, deprecated since 0.99.4, is gone.)
+  androidApp
 
 proc seeThrough() =
   if not underOn:
@@ -5613,6 +5600,11 @@ var idlePollers* = newSeqOfCap[proc (): bool {.nimcall.}](16)
 var polledAwake: bool             # (this frame was woken by a poller)
 var frameByClock: bool            # (0.99.15: ... by the clock alone: `wakeIn`, no input)
 var inputBefore, secondPassNow: bool  # (0.99.15: the frame before took input; this one runs again for it)
+var frameChangedScreen* = false
+  ## (0.99.31) The last frame changed something: shown with something new on the screen, brought by
+  ## an input, or run again for one -- not a frame at rest. RETRO_SCRIPT's "frames:" counts the
+  ## allocations of the others alone (`tools/restallocs.sh`), as RETRO_STRICT does: a clock that
+  ## turns over, a marquee that moves are not at rest.
 var frameAllocs* = -1
   ## (0.99.15) The allocations the last frame made, built with `-d:nimAllocStats` (-1 without):
   ## a frame that changed nothing on the screen should make none -- the profiler's counter
@@ -6886,7 +6878,7 @@ proc themeFromEnv*() =
   ## `RETRO_LOOK` (classic, glass, gloss, harmony) the look.
   case getEnv("RETRO_LOOK").toLowerAscii
   of "classic": uiLook = lookClassic
-  of "glass", "matte": uiLook = lookGlass   # (Matte: gone in 0.87)
+  of "glass": uiLook = lookGlass
   of "gloss": uiLook = lookGloss
   of "harmony", "flat": uiLook = lookHarmony
   else: discard
@@ -8222,9 +8214,12 @@ proc endFrame*() =
   if not hasPending and not ui.inputOnly:
     hasPending = pollEvent(pending, keyboardFlags())
   if hasPending and not ui.inputOnly and ui.now - ui.lastPresent < 50:
+    frameChangedScreen = true           # (an input waiting: shown with the next)
     noteFrame(false)
     return
-  if ui.paused or ui.hidden: return     # (nobody sees it: not drawn)
+  if ui.paused or ui.hidden:            # (nobody sees it: not drawn)
+    frameChangedScreen = false
+    return
   let tShow = profBegin("present")
   let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
@@ -8240,6 +8235,7 @@ proc endFrame*() =
     wakeIn(1)
   guardCheck()
   if frameTimesOn: lastPresentMs = float((getMonoTime() - presentAt).inMicroseconds) / 1000
+  frameChangedScreen = shown or inputBefore or secondPassNow
   if strictOn:
     inFrameNow = false
     strictFrameEnd(presentAt, shown)

@@ -567,7 +567,8 @@ costs what its visible rows cost.
 | Keeping state in a local of the frame's code | it starts again every frame | a `var` at the top, or a field of an object you keep |
 | The same control drawn twice in a loop without `withId` | they share their state: one's text in the other | `withId(i): ...` round each |
 | A `col` in a plain `row` | it takes all the room, what follows is squeezed to nothing | give the row its widths: `row([40, -1, 0])` |
-| A control of your own taking presses with `hover(r) and takePress()` | it takes them under what is drawn over it | `interact(id, r)`, or `takePressIn(r)` |
+| A control of your own taking presses with `hover(r) and takePress()` | gone (0.99.31): it fails to build | `interact(id, r)`, or `takePressIn(r)`; a press anywhere: `takeAnyPress()` |
+| A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31) |
 | Drawing a button by hand to change its color | no keys, no focus ring, no screen reader | a `ControlStyle`, the control's own options, or `control(id, r, role, label)` |
 | A sheet of your own without `sheetScrim` | the page under it still takes taps; Back closes the app | `if sheetScrim(t, r): open = false` before its face |
 | A text box with no label before it | a screen reader reads nothing | a label first, or `accessName("...")` |

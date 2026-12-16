@@ -53,6 +53,7 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [tasks](#retro-tasks) | Retro Tasks, a whole phone app: tasks and notes ([lesson 17](../tutorials/17-whole-app/) builds it) |
 | [grow](#grow) | Grow, a savings goal planner for phones, its years as 3D bars |
 | [dial](#dial) | Dial: a timer, alarms, a stopwatch and world clocks -- one file, and the speed log's own app |
+| [reel](#reel) | Reel: the photo library as a strip flat in the middle that bends away into a narrow neck at both sides -- one file ([lesson 21](../tutorials/21-reel/) teaches its parts) |
 | [ramsatv](#ramsa-tv) | Ramsa TV, an IPTV player for phones, tablets and TV boxes (a folder of its own; GPL-3) |
 | [nowplaying](#now-playing) | Now Playing: what any app on the phone plays, as a record that turns, floating over the other apps (a folder of its own) |
 | [bmi](#bmi-studio) | BMI Studio, a window with a look of its own in the Glass look: the example of changing controls by their options |
@@ -1378,6 +1379,26 @@ words are made ahead (`warmText`) so its first frame has its letters ready.
 ```sh
 nim c -r -d:release examples/dial.nim
 retroapk examples/dial.nim --name:Dial --id:net.foxoman.dial --orientation:portrait
+```
+
+## Reel
+
+![Reel: a photo flat in the middle, its neighbours bending away into a narrow neck at both sides, darker as they turn](../docs/examples/reel.png)
+
+`reel.nim` (0.99.31) is the photo library in one file: the device's photos -- on a computer, the
+Pictures folder -- on a strip that lies flat in the middle and bends away into a narrow neck at
+both sides. A finger or the mouse drags it and throws it, and it settles on a photo (`flung`);
+the wheel and the arrow keys go a photo at a time. Each photo is drawn over a mesh
+(`drawBitmapMesh`) whose columns its `bend` places, narrower, shorter and darker as they turn
+away: one draw a photo, its edges lines. The photos are listed and read off the frame
+(`photosJob`, `photoPictureJob`), the nearest to the middle first, the far ones let go; the
+system's question asked by a button. The window is one control of its own, dragged with
+`drags = true`: a finger keeps it on a phone. What building it found made 0.99.31's calls. It
+allocates nothing at rest.
+
+```sh
+nim c -r -d:release -d:useMalloc examples/reel.nim
+retroapk examples/reel.nim --name:"Reel" --id:net.foxoman.reel
 ```
 
 ## Ramsa TV

@@ -1,7 +1,7 @@
 # Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and two leaks in Nim 2.4, a race in std/times, ready to report
 
-Retro Nim UI works around the leaks (see `tools/returncheck.py`,
-`tools/writecheck.py` and AGENTS.md) and the cut letter (`import std/unicode except strip`, kept by
+Retro Nim UI works around the leaks (see `tools/writecheck.py`, `tools/addcheck.py` and
+AGENTS.md) and the cut letter (`import std/unicode except strip`, kept by
 `tests/test_hardening.nim`), but they belong in Nim itself, as does the
 overflow. Each report
 below is what goes on https://github.com/nim-lang/Nim/issues: the
@@ -12,8 +12,8 @@ program, what it prints, what it should print. They are seen with Nim 2.2.6 (Lin
 UndefinedBehaviorSanitizer, `-d:useMalloc`, on 2.4.2 and 2.4.4): 1 is fixed there (`made 10,
 freed 10` both times: nim-lang/Nim#26845); 3 too (`inf`, no overflow); 5 in part -- the two
 `if` cases free what they made, the loop's does not (`made 10, freed 0`); 6, 7, 8 and 9 are as
-they were. The kit's checks (`tools/returncheck.py`, `tools/writecheck.py`, `tools/addcheck.py`)
-stay: CI builds with 2.2.6 too.
+they were. The kit needs 2.4.4 since 0.99.31: the return check that kept 1 away (its tool) went
+with Nim 2.2; `tools/writecheck.py` (5, the loop) and `tools/addcheck.py` (7) stay.
 
 ---
 

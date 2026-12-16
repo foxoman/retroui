@@ -199,8 +199,12 @@ let cor = gpuSnapshot()
 var recDiffer = 0
 for i in 0 ..< min(rec.len, cor.len):
   if rec[i] != cor[i]: inc recDiffer
-check withRecords and not gpuDrawsInstances() and rec.len == cor.len and recDiffer == 0,
-      "OpenGL ES 3's rectangles as records: the same pixels as corners (" & $recDiffer & " differ)"
+if withRecords or gpuApi() == gaGl:
+  # (0.99.31: OpenGL ES 3's and Vulkan's -- Metal and Direct3D send corners, no records to compare)
+  check withRecords and not gpuDrawsInstances() and rec.len == cor.len and recDiffer == 0,
+        "rectangles as records: the same pixels as corners (" & $recDiffer & " differ)"
+else:
+  echo "  (", gpuApi(), " draws no rectangle as a record: nothing to compare)"
 delEnv("RETRO_INSTANCING")
 setGpuMode(gmCpu)
 # (0.99.24: OpenGL's programs kept as the driver's binaries -- written as it stops, read at the next

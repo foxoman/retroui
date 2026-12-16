@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.30, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.31, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -30,7 +30,7 @@ retrokit new myapp --kind:business     # kinds: hello, form, business, files, ch
 cd myapp && nimble run
 ```
 
-Nim 2.4 (2.4.4; 2.2 still builds it) and a C compiler. Build with `-d:release -d:useMalloc`. The person
+Nim 2.4.4 or newer (2.2 no more) and a C compiler. Build with `-d:release -d:useMalloc`. The person
 may design windows in Retro Designer (`retrokit designer app.nim`, docs/designer.md): write apps
 it can read -- `app` blocks or procs that draw controls, values written in the calls, an event's
 code under its control, `var` lines at the top -- and never write a file it holds (`.NAME.lock`).
@@ -50,6 +50,9 @@ code under its control, `var` lines at the top -- and never write a file it hold
    what is left: `row([50, -1]):`. A `col` in a plain `row` takes all the room.
 6. A control of your own: `let r = place(w, h)`, `let h = interact(idOf("dial"), r)`, draw with
    the kit's shapes, `accessNode(arSlider, "Volume", $v)` so a screen reader and a script find it.
+   **One that is dragged takes `drags = true`** (`interact(id, r, drags = true)`): without it a
+   finger that moves a few pixels pans the page under it and `h.dragging` goes false -- on a
+   phone only; the mouse drags fine.
 7. Change how a control looks with its options, a look, a scheme or a `ControlStyle` -- never by
    drawing it by hand (it loses the keys, the focus and the screen reader).
 8. The text size is the person's: `setBaseTextSize` for your 100 %, never `setTextScale(100)`.
@@ -97,7 +100,7 @@ var level, grab = 0.4
 app "Dial", 360, 420:
   centered:
     let r = place(220, 220)
-    let h = interact(idOf("dial"), r)
+    let h = interact(idOf("dial"), r, drags = true)  # (a finger's drag kept: no page pan)
     accessNode(arSlider, "Level", $int(level * 100))
     if not h.dragging: grab = level
     else: level = clamp(grab + float(h.startY - h.y) / 200, 0.0, 1.0)   # (held, anywhere)
@@ -107,6 +110,12 @@ app "Dial", 360, 420:
     arc(cx, cy, 100, -PI / 2, -PI / 2 + 2 * PI * shown, 14, accentColor())
     text(int(cx), int(cy) - FontH div 2, $int(shown * 100) & "%", ui.theme.text, align = alCenter)
 ```
+
+A window drawn whole by hand (a clock, a photo strip, a game): `setBareWindow()` first in the
+`app` block -- no title bar of the kit's, no padding -- then `let whole = canvas(0, remainingH())`
+is all of it to draw in (examples/dial.nim, examples/reel.nim). Something dragged along steps --
+a strip, a wheel, pages -- that is thrown and springs to the nearest: `flung(h, sel, pitch, 0 ..
+last)` (`retroui/motion`), its `.pos` the pixels to draw from.
 
 **A sheet of your own** -- placed and moved as the kit's bottom sheet, the page behind dimmed, a
 tap beside it, Esc and Back closing it (`sheetScrim`, 0.99.15), lifted over the keyboard:

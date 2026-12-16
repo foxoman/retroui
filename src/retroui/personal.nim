@@ -30,9 +30,9 @@
 
 import std/[os, strutils, times]
 import uirelays/target
-when androidApp: import std/base64
+when androidApp: import std/base64, uirelays/services
 elif not defined(wasm): import std/algorithm
-import core, gfx
+import core, gfx, jobs
 when not defined(wasm): import imaging
 when androidApp or defined(ios) or defined(macosx):
   import native
@@ -727,7 +727,7 @@ proc photos*(most = 200): seq[PhotoItem] =
       result.add PhotoItem(id: f, taken: t.local, name: f.extractFilename)
 
 when defined(ios) or defined(macosx):
-  var gotImage: ObjcId
+  var gotImage {.threadvar.}: ObjcId   # (0.99.31: each thread's -- `photoPictureJob`s at once)
   proc onImage(b: ptr ReplyBlock; img, info: ObjcId) {.cdecl.} =
     if img != nil: gotImage = objcSend(ObjcId, img, "retain")
   when defined(ios):
@@ -738,6 +738,15 @@ proc photoPicture*(p: PhotoItem; side = 512): Bitmap =
   ## show it: the screen's size); nil when it can't be read.
   when androidApp:
     if not javaAvailable(): return nil
+    # (0.99.31, from Reel: the system's decoder straight to pixels -- BitmapFactory through the
+    # glue, as a document's picture is read -- not a PNG made in Java, sent as base64 and decoded
+    # again: a 1280-pixel photo made strings of megabytes)
+    var d = systemRelays.decodeImage(p.id, side, side)
+    if d.w > 0 and d.h > 0 and d.px.len >= d.w * d.h:
+      result = newBitmap(d.w, d.h)
+      result.px = move d.px
+      result.changed()
+      return
     let b64 = javaStatic("org.retro.RetroPersonal", "photo", jactivity(), p.id, side)
     if b64.len == 0: return nil
     try: decodePng(decode(b64)) except CatchableError: nil
@@ -780,3 +789,21 @@ proc photoPicture*(p: PhotoItem; side = 512): Bitmap =
   elif defined(wasm): nil
   else:
     loadPicture(p.id, side, side)
+
+proc photosJob*(most = 200): Job[seq[PhotoItem]] =
+  ## (0.99.31) `photos` on a worker thread, the frame going on meanwhile: its `value` once
+  ## `done` -- the system's list takes a while on a phone with thousands.
+  ##
+  ## .. code-block:: nim
+  ##   var list: Job[seq[PhotoItem]]
+  ##   if list == nil: list = photosJob(50)
+  ##   if list.done:
+  ##     for p in list.value: label p.name
+  job(proc (): seq[PhotoItem] =
+    {.cast(gcsafe).}: photos(most))        # (the system's calls are made from any thread)
+
+proc photoPictureJob*(p: PhotoItem; side = 512): Job[Bitmap] =
+  ## (0.99.31) `photoPicture` on a worker thread: its `value` the picture once `done` (nil when it
+  ## could not be read). Ask one for each photo shown; the four workers read them in turn.
+  job(proc (): Bitmap =
+    {.cast(gcsafe).}: photoPicture(p, side))

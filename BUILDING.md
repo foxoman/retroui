@@ -368,7 +368,8 @@ PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (eac
 hour under random input, its memory watched; one that fails prints the
 end of its own log), `python3 tools/scenesoak.py` (0.99.26: the bench's feed, messages and
 Lottie three minutes each, drawn by the CPU and by Vulkan, failing when the memory's floor
-rises more than 1 MB a minute -- the Performance workflow runs it on each push; 0.99.27:
+rises more than 1 MB a minute -- its ceiling too since 0.99.31: memory that swings between levels
+is no leak -- the Performance workflow runs it on each push; 0.99.27:
 `--scenes video` plays a live HLS stream it makes with ffmpeg, issue 12's), `python3
 tools/controlcost.py` (0.99.27: every example of the guide in its own window, its frame's time at
 rest, drawn whole, and its allocations a frame at rest, the costliest first), `nimble fuzz`,
@@ -379,17 +380,15 @@ a plug-in of the kit's own built with MinGW and run under Wine --
 `sh tests/wayland/run.sh` (sway), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
 Xvfb, the CPU and the GPU),
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
-WebAssembly under Node), `python3 tools/returncheck.py` (no `return x`
-after `result` was set: Nim 2.2 leaks the old value) and `python3
-tools/writecheck.py` (no `var` or `result` given a value in a branch or a
-loop and then another: Nim 2.2 leaks the first; `docs/nim-bugs.md`) and
+WebAssembly under Node), `python3
+tools/writecheck.py` (no `var` or `result` given a value in a loop and
+then another: Nim 2.4.4 still leaks the first; `docs/nim-bugs.md` 5) and
 `python3 tools/addcheck.py` (no `s.add` given something read from
 `s[^1]`: Nim 2.4 -- 2.4.2, 2.4.4 -- reads it after `add` has moved the seq) and `python3
 tools/arabiccheck.py` (every text Retro Atelier shows has its Arabic in
 `examples/photo/lang_ar.nim`: a fixed part glued to a value too).
-The kit is built, tested and released with Nim 2.4 (2.4.4 since 0.99.27); CI runs the suite with
-Nim 2.2.6 as well (`ci.yml`'s matrix), so code stays within what 2.2
-compiles. Nim 2.4's `--ic:on` and `--strings:sso` are not used yet. Tried
+The kit is built, tested and released with Nim 2.4.4 (since 0.99.27), and needs it: 2.4.4 or later
+on every system (0.99.31: Nim 2.2 no more -- `retroui.nimble`'s `requires`). Nim 2.4's `--ic:on` and `--strings:sso` are not used yet. Tried
 again with 2.4.2: `--ic:on` builds a small program and rebuilds it in 3
 seconds after a change, but stops on Retro Atelier ("internal error: expr:
 var not init" in `std/objectdollar`); with `--strings:sso` two strings of
@@ -522,7 +521,7 @@ compiler; clang + lld or zig compile the app for Android):
    Fedora `sudo dnf install gcc clang lld`, Arch `sudo pacman -S gcc clang lld`
    (or zig instead of clang and lld).
 2. **Nim:** `curl https://nim-lang.org/choosenim/init.sh -sSf | sh` (or
-   your distribution's `nim` package if it is 2.2 or newer).
+   your distribution's `nim` package if it is 2.4.4 or newer).
 3. **Retro:** `nimble install retroui`.
 4. **Build:** `retroapk app.nim --name:"My App" --id:com.me.myapp`.
 
@@ -809,7 +808,8 @@ import it. `retroui/imaging`'s clipboard pictures (0.99.11) the same way: `src/r
 (no permission), in the APK of every app that imports `retroui/imaging` (`build-dex.sh` beside it).
 
 `--aab` makes an Android App Bundle for Google Play instead (below).
-`retroapk --help` lists every option.
+`--path:DIR` (0.99.31) is where Nim looks for modules too, as `nim c`'s (`--nim:FLAG` passes any
+other flag). `retroapk --help` lists every option.
 
 The Java of the Retro packages the app imports goes in by itself
 (docs/packages.md): `retroapk` reads the app's C for their marks and puts
@@ -1443,7 +1443,12 @@ sh tests/android/streamcheck.sh build/streamcheck.apk live/stream
 (0.99.19) A command these scripts give `run-as`'s shell is quoted twice --
 `adb shell "run-as $pkg sh -c '...'"` --: adb joins its words, and quotes of the script's own
 alone leave the device `sh -c rm`. In the systems workflow each check has 20 minutes
-(`tests/android/emulator.sh`).
+(`tests/android/emulator.sh`); 0.99.31: after each the emulator is asked if it still answers, and
+one that froze ends the run with one line. A switch of a check's own given with `am start --es`
+is named RETRO_ (`RETRO_DEVICECHECK_ONLY=posters`, `ab`, `first`): the activity copies those
+alone. In the emulator the device check puts a web page under the drawing while it resizes the
+window, not a video (`RETRO_DEVICECHECK_VIDEO=0`): the emulator's decoder, on the host, froze it
+there.
 
 The Java check (0.99.16): the app's cache folder, a sound and a buzz asked in a frame, the Java
 garbage of the polls an app asks every frame (ART's own count, beside frames asking nothing), and
@@ -1582,7 +1587,7 @@ environment of its own: `adb shell am start -n PACKAGE/org.retro.RetroActivity
 APK made with `--debuggable`; without it, since any app may start another's
 activity, only those of its look (`RETRO_THEME`, `LOOK`, `SCALE`, `ZOOM`,
 `TEXT`, `LANG`, `CONTROLS`, `TOUCH`, `FRAME`, `CAPTION`, `STATS`,
-`SYSTEM_DARK`, `SYSTEM_CONTRAST`, `WINDOW_SURFACE`; 0.95).
+`SYSTEM_DARK`, `SYSTEM_CONTRAST`; 0.95).
 
 From the app's own code (0.99.7): `import retroui/switches` -- each switch the kit reads as it
 runs has a proc there (`setDriver("wayland")`, `setVulkanMailbox()`, `setGpuKeep(false)`,
@@ -1606,7 +1611,7 @@ starts.
 | `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only (`setTouchScreen`, `setControlSizes`) |
 | `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
-| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss` or `harmony` (`matte`: Glass; `uiLook`) |
+| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss` or `harmony` (`uiLook`) |
 | `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips (`setSubpixelText`) |
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |
@@ -1660,7 +1665,6 @@ starts.
 | `RETRO_TEST_GPU_API=vulkan` / `metal` / `d3d12` / `d3d11` | tests: a test's GPU frames drawn by that backend, off the screen (0.99.5; Direct3D 0.99.6 -- a page's `?testgpu=webgpu` for WebGPU's) |
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
-| `RETRO_WINDOW_SURFACE=1` | Android: the app draws in its window's surface taken whole, as before 0.83 -- not in a surface view in the window's views (a free or floating window then has no system frame; a video or a web page over the drawing is then a window of its own over it, as before 0.99.3) |
 | `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots; `pretendSystemDark`) |
 | `RETRO_3D_GPU=0` | the 3D view drawn on the CPU |
 | `RETRO_KMS_CARD`, `RETRO_KMS_MODE`, `RETRO_FBDEV` | the screen driver's card, mode, framebuffer |

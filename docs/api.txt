@@ -227,6 +227,7 @@ module retroui/audiotags
 
 module retroui/background
   proc askNow(what: AskKind; path: string; flag = false; waitMs = 1000): tuple[known: bool, value: seq[string]]
+  proc backgroundQuiet(waitMs = 2000)
   proc busy(): bool
   proc cancelTask(ticket: int): bool
   proc cancelTasks(kind: TaskKind; group = -1)
@@ -991,6 +992,7 @@ module retroui/core
   proc classicFrame(): bool
   proc classicFrameWanted(): bool
   proc closeRequested(): bool
+  proc color(r: int; g: int; b: int; a = 255): Color
   proc columnsFor(minW: int; maxCols = 6): int
   proc controlSizes(): ControlSizes
   proc dp(v: int): int
@@ -1069,7 +1071,7 @@ module retroui/core
   proc inputToGlassStats(): tuple[n: int, median, p95, most: float]
   proc inputToScreenMs(): tuple[last, lately: float]
   proc inputToScreenStats(): tuple[n, fromSystem: int, median, p95, most: float]
-  proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false): Hit
+  proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false; drags = false): Hit
   proc invalidate()
   proc isCompact(): bool
   proc keepOneLine()
@@ -1225,10 +1227,10 @@ module retroui/core
   proc tabIndex(n: int)
   proc tabStop(id: Id; r: Rect; first = true): bool
   proc tabStops(): seq[Id]
+  proc takeAnyPress(): bool
   proc takeFaults(): string
   proc takePan(r: Rect; id = Id(0)): int
   proc takePanX(r: Rect; id = Id(0)): int
-  proc takePress(): bool
   proc takePressIn(r: Rect): bool
   proc tapIn(r: Rect): bool
   proc testMode(): bool
@@ -1290,6 +1292,7 @@ module retroui/core
   template row(body: untyped)
   template row(widths: openArray[int]; body: untyped)
   template rowPx(widths: openArray[int]; body: untyped)
+  template takePress(): bool
   template wakeIn(ms: int)
   template wakeInShown(r: Rect; ms: int; what = "")
   template windowBox(r: Rect; body: untyped)
@@ -1354,6 +1357,7 @@ module retroui/core
   var focusRing
   var frameAllocs
   var frameCause
+  var frameChangedScreen
   var frameEvents
   var frameTimesOn
   var frostedGlass
@@ -2453,6 +2457,7 @@ module retroui/gfx
   proc drawBitmap(r: Rect; b: Bitmap; radius: float; squircle = false)
   proc drawBitmapCover(r: Rect; b: Bitmap)
   proc drawBitmapFaded(r: Rect; b: Bitmap; alpha: int; radius = 0.0; squircle = false)
+  proc drawBitmapMesh(b: Bitmap; cols: int; rows: int; pos: openArray[(float, float)]; tex: openArray[(float, float)] = []; tints: openArray[uint32] = []; alpha = 255; smooth = true)
   proc drawBitmapPart(b: Bitmap; src: Rect; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32)
   proc drawBitmapRound(b: Bitmap; cx: float; cy: float; r: float; angle = 0.0; alpha = 255; smooth = true)
   proc drawBitmapTurned(b: Bitmap; cx: float; cy: float; w: float; h: float; angle = 0.0; alpha = 255; smooth = true)
@@ -4202,6 +4207,7 @@ module retroui/motion
   proc eased(t: float; curve = cvCubic; side = easeEnd): float
   proc easedToAt(id: Id; target: float; ms = 250; curve = cvCubic; side = easeEnd; start = NaN): float
   proc fixedStepsAt(id: Id; stepMs: float; running = true; maxSteps = 8): tuple[n: int, alpha: float]
+  proc flungAt(id: Id; hit: Hit; step: var int; pitch: float; steps: Slice[int]; vertical = false; spec = springSnappy; throw = 0.2): Fling
   proc glidedAt(id: Id; r: Rect; origin: (int, int) = (0, 0); spec = springSmooth): Rect
   proc keyframeValue(frames: openArray[tuple[ms: int, value: float]]; at: float; curve = cvCubic; side = easeBoth): float
   proc keyframesAt(id: Id; frames: openArray[tuple[ms: int, value: float]]; curve = cvCubic; side = easeBoth; loop = true; playing = true): float
@@ -4221,6 +4227,7 @@ module retroui/motion
   template dragSnap(r: Rect; snaps: openArray[(int, int)] = []; key = ""; spec = springSnappy): Drag
   template easedTo(target: float; ms = 250; curve = cvCubic; side = easeEnd; key = ""; start = NaN): float
   template fixedSteps(stepMs = 1000 / 60; running = true; maxSteps = 8; key = ""): tuple[n: int, alpha: float]
+  template flung(hit: Hit; step: var int; pitch: float; steps: Slice[int]; key = ""; vertical = false; spec = springSnappy): Fling
   template glided(r: Rect; key = ""; spec = springSmooth): Rect
   template keyframes(frames: openArray[tuple[ms: int, value: float]]; curve = cvCubic; side = easeBoth; loop = true; playing = true; key = ""): float
   template played(forward: bool; steps: openArray[Tween]; together = false; loop = false; key = ""): seq[float]
@@ -4232,6 +4239,7 @@ module retroui/motion
   type Curve enum: cvLinear cvQuad cvCubic cvQuart cvQuint cvSine cvExpo cvCirc cvBack cvElastic cvBounce
   type Drag fields: r dragging dropped snapped
   type EaseSide enum: easeEnd easeStart easeBoth
+  type Fling fields: pos held moving
   type Presence fields: present t leaving
   type Spring fields: response damping
   type Tween fields: a b ms delay curve side
@@ -5126,8 +5134,10 @@ module retroui/personal
   proc contacts(most = 2000): seq[Person]
   proc contactsAllowed(): PersonalAllowed
   proc photoPicture(p: PhotoItem; side = 512): Bitmap
+  proc photoPictureJob(p: PhotoItem; side = 512): Job[Bitmap]
   proc photos(most = 200): seq[PhotoItem]
   proc photosAllowed(): PersonalAllowed
+  proc photosJob(most = 200): Job[seq[PhotoItem]]
   type CalEvent fields: title start finish place allDay
   type Person fields: name phones emails
   type PersonalAllowed enum: paYes paNo paAsk paNone
@@ -5586,7 +5596,7 @@ module retroui/photo
   type Guide fields: vertical pos
   type Histogram fields: counts total
   type ImageInfo fields: caption author title keywords copyright url
-  type Layer fields: name boardMark pxRaw hi hiVer hdr hdrVer opacity mode visible lockAlpha background ver boxVer box mask maskOff gray adjust text fx clipped shape group depth collapsed passThrough picked label blendIf maskFeather gradFeather smart locked lockPixels lockPosition link pins board uid wrap wrapGap wrapOpts meta objectStyle anchorTo anchorAt anchorDx anchorDy ignoreWrap wrapSide fromSpan fromMaster masterUid masterId noOverride flowPage flowOut flowFrom attrs
+  type Layer fields: name boardMark pxRaw hi hdr opacity mode visible lockAlpha background ver boxVer box mask maskOff gray adjust text fx clipped shape group depth collapsed passThrough picked label blendIf maskFeather gradFeather smart locked lockPixels lockPosition link pins board uid wrap wrapGap wrapOpts meta objectStyle anchorTo anchorAt anchorDx anchorDy ignoreWrap wrapSide fromSpan fromMaster masterUid masterId noOverride flowPage flowOut flowFrom attrs
   type LayerAttrs fields: overprintFill overprintStroke nonprinting alt artifact tag field placeholder
   type LayerComp fields: name comment visibility position appearance states
   type LayerEffect fields: on mode opacity color color2 mode2 opacity2 angle altitude distance size spread depth soften style down scale pattern patternW patternH patternName stops gradStyle
@@ -7817,7 +7827,6 @@ module retroui/switches
   proc setVulkanStaged(on = true)
   proc setVulkanTiming(on: bool)
   proc setWaylandDebug(level: int)
-  proc setWholeWindowSurface(on = true)
   proc setWindowOnBareScreen(on = true)
   proc setWorkerThreads(n: int)
   proc switchValue(name: string): string

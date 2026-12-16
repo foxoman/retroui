@@ -46,7 +46,7 @@ if [ "$mode" = ab ]; then
   w=${size%x*}; h=${size#*x}
   : > "$dir/results.txt"
   for api in gl vulkan; do
-    fresh --es RETRO_GPU_API $api --es DEVICECHECK_ONLY ab
+    fresh --es RETRO_GPU_API $api --es RETRO_DEVICECHECK_ONLY ab
     for i in $(seq 1 240); do
       finished && break
       p=$(phase)
@@ -66,7 +66,7 @@ if [ "$mode" = ab ]; then
   done
   for k in 1 2 3; do
     for early in 0 1; do
-      fresh --es RETRO_GPU_API vulkan --es RETRO_GPU_EARLY $early --es DEVICECHECK_ONLY first
+      fresh --es RETRO_GPU_API vulkan --es RETRO_GPU_EARLY $early --es RETRO_DEVICECHECK_ONLY first
       for i in $(seq 1 30); do finished && break; sleep 1; done
       results | grep "^INFO first frame" >> "$dir/results.txt"
     done
@@ -76,7 +76,15 @@ if [ "$mode" = ab ]; then
   ! grep -q '^FAIL' "$dir/results.txt"
   exit
 fi
-adb shell am start -W -n "$act" --es RETRO_GPU 1 < /dev/null > /dev/null 2>&1
+# (0.99.31: in the emulator no video under the drawing as the window is resized -- its decoder,
+# on the host, froze the emulator then, two runs in three: adb never answered again)
+emu=$(adb shell getprop ro.boot.qemu < /dev/null 2>/dev/null | tr -d '\r')
+[ "$emu" = 1 ] || emu=$(adb shell getprop ro.kernel.qemu < /dev/null 2>/dev/null | tr -d '\r')
+if [ "$emu" = 1 ]; then
+  adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_DEVICECHECK_VIDEO 0 < /dev/null > /dev/null 2>&1
+else
+  adb shell am start -W -n "$act" --es RETRO_GPU 1 < /dev/null > /dev/null 2>&1
+fi
 extra=""
 looked=0; resized=0; asked=0; gone=0
 for i in $(seq 1 400); do
@@ -136,7 +144,7 @@ done
 if [ -s "$dir/results.txt" ]; then
   adb shell am force-stop $pkg < /dev/null
   adb shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*'" < /dev/null > /dev/null 2>&1
-  adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_GPU_API vulkan --es DEVICECHECK_ONLY posters \
+  adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_GPU_API vulkan --es RETRO_DEVICECHECK_ONLY posters \
     < /dev/null > /dev/null 2>&1
   for i in $(seq 1 90); do finished && break; sleep 1; done
   shot vulkan

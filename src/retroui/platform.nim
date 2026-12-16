@@ -527,7 +527,7 @@ proc restoreAppearance*(s: Settings) =
   else: discard
   case s.getOrDefault("look.look", "")
   of "classic": uiLook = lookClassic
-  of "glass", "matte": uiLook = lookGlass   # (Matte: gone in 0.87, Glass instead)
+  of "glass": uiLook = lookGlass
   of "gloss": uiLook = lookGloss
   of "harmony", "flat": uiLook = lookHarmony
   else: discard

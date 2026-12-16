@@ -158,7 +158,7 @@ public class RetroActivity extends NativeActivity {
       case "RETRO_THEME": case "RETRO_LOOK": case "RETRO_SCALE": case "RETRO_ZOOM":
       case "RETRO_TEXT": case "RETRO_LANG": case "RETRO_CONTROLS": case "RETRO_TOUCH":
       case "RETRO_FRAME": case "RETRO_CAPTION": case "RETRO_STATS": case "RETRO_FPS": case "RETRO_SYSTEM_DARK":
-      case "RETRO_SYSTEM_CONTRAST": case "RETRO_WINDOW_SURFACE":
+      case "RETRO_SYSTEM_CONTRAST":
         return true;
       default:
         return false;
@@ -225,10 +225,9 @@ public class RetroActivity extends NativeActivity {
    *  taken whole: the window's views are drawn too -- in a free or floating window (desktop
    *  windowing, a tablet's small window) the system's frame round it, its title bar and the
    *  edges it is sized by, as other apps have. Filling the screen it is as before: the picture
-   *  under the status and navigation bars, the app told where they are. RETRO_WINDOW_SURFACE=1
-   *  in the start's extras: the window's surface, as before. */
+   *  under the status and navigation bars, the app told where they are. (0.99.31: always --
+   *  RETRO_WINDOW_SURFACE=1, the window's surface taken whole, deprecated since 0.99.4, is gone) */
   private void pictureInView() {
-    if ("1".equals(System.getenv("RETRO_WINDOW_SURFACE"))) return;
     try {
       SurfaceView sv = new SurfaceView(this);
       sv.getHolder().addCallback(this);            // (NativeActivity's: the surface to the app)
@@ -607,8 +606,10 @@ public class RetroActivity extends NativeActivity {
    *  larger, upright: [width, height, ARGB pixels...]; null if it cannot. */
   public int[] decodeImage(String path, int maxW, int maxH) {
     try {
-      // a document of another app (Termux's files): read through its provider
-      Uri doc = new java.io.File(path).canRead() ? null : docUriFor(path);
+      // a document of another app (Termux's files): read through its provider; (0.99.31) a
+      // content:// address -- a photo of the gallery's (photoPicture) -- as it is
+      Uri doc = path.startsWith("content://") ? Uri.parse(path)
+              : new java.io.File(path).canRead() ? null : docUriFor(path);
       BitmapFactory.Options o = new BitmapFactory.Options();
       o.inJustDecodeBounds = true;
       if (doc != null) {

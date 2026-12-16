@@ -1688,6 +1688,107 @@ proc gpuTurned(c: Cmd; clip: Rect) =
     clipPoly(turnedPts, cl)
     polyTex(turnedPts, tl.tex, linear, al, tint)
 
+var meshPts, meshSpare: seq[array[8, float32]]
+  ## (0.99.31: a mesh's triangle cut to a tile of its picture and to the clip -- x, y, u, v and the
+  ## vertex's colors -- kept from frame to frame: a mesh drawn makes none)
+
+proc meshCut(axis: int; at, side: float32) =
+  ## (`meshPts`, a convex shape, cut where `axis` crosses `at`, the side `side` kept)
+  if meshPts.len == 0: return
+  meshSpare.setLen(0)
+  for i in 0 ..< meshPts.len:
+    let a = meshPts[i]
+    let b = meshPts[(i + 1) mod meshPts.len]
+    let da = (a[axis] - at) * side
+    let db = (b[axis] - at) * side
+    if da >= 0: meshSpare.add a
+    if (da >= 0) != (db >= 0):
+      let t = da / (da - db)
+      var m: array[8, float32]
+      for k in 0 .. 7: m[k] = a[k] + (b[k] - a[k]) * t
+      meshSpare.add m
+  swap(meshPts, meshSpare)
+
+proc gpuMesh(c: Cmd; clip: Rect) =
+  ## (0.99.31) A picture over a mesh (`drawBitmapMesh`): each cell two triangles, each cut to the
+  ## tiles of the picture it reaches and to the clip, their corners' tints as the vertices'
+  ## colors -- one batch for the picture, one draw.
+  let b = frameBitmaps[c.b]
+  if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
+  let cl = intersect(clip, devClip(c.clip))
+  if cl.w <= 0 or cl.h <= 0: return
+  let e = syncBitmap(b)
+  let linear = (c.flags and 1) == 0
+  let al = float32(clamp(c.mag, 0, 255))
+  let cols = int(imgArena[c.a])
+  let rows = int(imgArena[c.a + 1])
+  let base = c.a.int + 2
+  template vert(k: int): array[8, float32] =
+    (let t = imgArena[base + k * 5 + 4];
+     # (the tint as the vertex's colors: white none -- the shader takes them away from one)
+     [cast[float32](imgArena[base + k * 5]), cast[float32](imgArena[base + k * 5 + 1]),
+      cast[float32](imgArena[base + k * 5 + 2]), cast[float32](imgArena[base + k * 5 + 3]),
+      float32(255 - ((t shr 16) and 255)), float32(255 - ((t shr 8) and 255)), float32(255 - (t and 255)),
+      al * float32(t shr 24) / 255])
+  proc emit(tex: Tex; linear: bool) =
+    if meshPts.len < 3: return
+    if batches.len > 0 and (batches[^1].lcd != 0 or batches[^1].inst):
+      batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+    elif batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear:
+      if batches.len > 0 and batches[^1].tex == Tex(0) and batches[^1].count == 0:
+        batches[^1].tex = tex
+        batches[^1].linear = linear
+      else:
+        batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+    let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
+    template v(q: array[8, float32]) =
+      verts.add Vtx(x: q[0], y: q[1], u: q[2], v: q[3], mode: md,
+                    col: [uint8(clamp(q[4] + 0.5, 0, 255)), uint8(clamp(q[5] + 0.5, 0, 255)),
+                          uint8(clamp(q[6] + 0.5, 0, 255)), uint8(clamp(q[7] + 0.5, 0, 255))])
+    for i in 1 ..< meshPts.len - 1:
+      v(meshPts[0]); v(meshPts[i]); v(meshPts[i + 1]); v(meshPts[i + 1])
+      batches[^1].count += 4
+  template tri(k0, k1, k2: int) =
+    let p0 = vert(k0)
+    let p1 = vert(k1)
+    let p2 = vert(k2)
+    let u0 = min(p0[2], min(p1[2], p2[2]))
+    let u1 = max(p0[2], max(p1[2], p2[2]))
+    let v0 = min(p0[3], min(p1[3], p2[3]))
+    let v1 = max(p0[3], max(p1[3], p2[3]))
+    for tl in e.tiles:
+      # (each tile of the picture it reaches: cut to the tile where it reaches past it)
+      let tx0 = float32(tl.x)
+      let ty0 = float32(tl.y)
+      let tx1 = float32(tl.x + tl.w)
+      let ty1 = float32(tl.y + tl.h)
+      if u1 < tx0 or u0 > tx1 or v1 < ty0 or v0 > ty1: continue
+      meshPts.setLen(3)
+      meshPts[0] = p0
+      meshPts[1] = p1
+      meshPts[2] = p2
+      # (past the picture's edge nothing is drawn: a small one's tile is in a page of others)
+      if u0 < tx0: meshCut(2, tx0, 1)
+      if u1 > tx1: meshCut(2, tx1, -1)
+      if v0 < ty0: meshCut(3, ty0, 1)
+      if v1 > ty1: meshCut(3, ty1, -1)
+      meshCut(0, float32(cl.x), 1)
+      meshCut(0, float32(cl.x + cl.w), -1)
+      meshCut(1, float32(cl.y), 1)
+      meshCut(1, float32(cl.y + cl.h), -1)
+      if meshPts.len >= 3:
+        for q in meshPts.mitems:
+          let (tu, tv) = tl.tileUv((q[2] - tx0) / float32(tl.w), (q[3] - ty0) / float32(tl.h))
+          q[2] = tu
+          q[3] = tv
+        emit(tl.tex, linear)
+  for r in 0 ..< rows:
+    for q in 0 ..< cols:
+      let k00 = r * (cols + 1) + q
+      let k01 = k00 + cols + 1
+      tri(k00, k00 + 1, k01 + 1)
+      tri(k00, k01 + 1, k01)
+
 proc gpuTex(c: Cmd; clip: Rect) =
   ## A picture sent with `gpuImage`, at its device rectangle.
   let cl = intersect(clip, devClip(c.clip))
@@ -1969,6 +2070,7 @@ proc gpuCmd(c: Cmd) =
   of ckTex: gpuTex(c, screen)
   of ckChecker: gpuChecker(c, screen)
   of ckTurned: gpuTurned(c, screen)
+  of ckMesh: gpuMesh(c, screen)
   of ckSysText: gpuSysText(c, devClip(c.clip))
   of ckBlur, ckMaskSave, ckMaskCut: gpuBarrier(c)
   of ckMaterial: gpuMaterial(c)
@@ -2098,7 +2200,7 @@ proc gpuKeepAlive(c: Cmd) =
   case c.kind
   of ckBitmap:
     texCache.withValue(cast[pointer](frameBitmaps[c.a]), e): e.used = gpuFrame
-  of ckTurned:
+  of ckTurned, ckMesh:
     texCache.withValue(cast[pointer](frameBitmaps[c.b]), e): e.used = gpuFrame
   of ckTex:
     let key = uint64(imgArena[c.a]) or (uint64(imgArena[c.a + 1]) shl 32)
@@ -2554,7 +2656,7 @@ proc apisAsked(): seq[GpuApi] =
   ## (RETRO_GPU_API's, in its order)
   for w in getEnv("RETRO_GPU_API").toLowerAscii.split({',', ' '}):
     case w
-    of "vulkan", "vk", "vkgl": result.add gaVulkan      # (vkgl: 0.99.2's, gone in 0.99.6)
+    of "vulkan", "vk": result.add gaVulkan
     of "metal": result.add gaMetal
     of "gl", "opengl", "gles", "webgl", "angle": result.add gaGl
     of "d3d12", "directx", "direct3d": result.add gaD3D12

@@ -419,6 +419,20 @@ nothing off it. Frosted glass is now blurred on the GPU with nothing read back (
 for the GPU on every frame something moved under it) -- with the CPU's own blur, not a Kawase
 one, so the two draw the same pixels.
 
+## 0.99.31 against 0.99.30
+
+What changed for the processor's drawing is a reason said (`scrollMoveWhy`) and the background let
+go quiet as the app ends: `python3 tools/bench.py --compare v0.99.30 --runs 2 --check` on the
+processor, as a guard, passed -- no scene worse, none run again; every scene the same time a frame
+within the noise (bunnymark 6.95 ms against 7.20, turned 19.6 against 19.3), none allocating a
+frame; the memory at rest 15.7 MB against 16.3; the first frame 73.0 ms against 60.5, the two
+ticks the runs have shown each release.
+
+The soak's measure (`tools/scenesoak.py`), the feed on Vulkan for three minutes: its memory moved
+between three levels some 7 MB apart, 226, 234 and 241 MB, to the end; its floor alone had
+"risen" 7.5 MB a minute, the lowest level seen once in the middle third. Its floor and its ceiling
+both: 24 KB a minute.
+
 ## 0.99.30 against 0.99.29
 
 Nothing in Linux's drawing changed (the release's code is Direct3D's, Metal's and the web page's):

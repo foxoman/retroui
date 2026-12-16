@@ -10,12 +10,12 @@ jobs:
   test:
     # the headless tests (a fake screen driver: no display needed), a short
     # run of the fuzzers, and the Android driver on a fake Android -- with
-    # Nim 2.4 (what the kit is built and released with) and with Nim 2.2
-    # (still built and tested, for those who keep it)
+    # Nim 2.4.4, what the kit is built and released with (0.99.31: Nim 2.2 no
+    # more, on any system)
     strategy:
       fail-fast: false
       matrix:
-        nim: ["2.4.4", "2.2.6"]
+        nim: ["2.4.4"]
     name: test (Nim ${{ matrix.nim }})
     runs-on: ubuntu-latest
     # (0.99.19: the same tests took 85 minutes on one runner, 130 on another -- with the steps after
@@ -48,9 +48,7 @@ jobs:
         run: |
           python3 -c "import yaml" 2> /dev/null || sh tools/apt.sh python3-yaml
           python3 -c "import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
-      - name: No return after result (Nim 2.2 leaks the old value)
-        run: python3 tools/returncheck.py
-      - name: No var given in a branch, then again (Nim 2.2 leaks the first)
+      - name: No var given in a loop, then again (Nim 2.4 leaks the first)
         run: python3 tools/writecheck.py
       - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
         run: python3 tools/addcheck.py
@@ -79,7 +77,7 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
-      - name: Twenty-eight examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23) -- 120 frames each, counted by Nim's allocator
+      - name: Twenty-nine examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23, 0.99.31) -- 120 frames each, counted by Nim's allocator
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: Ramsa TV starts with no dialog open (0.99.23; its New Block dialog opened at every start in 0.99.20-22)
         run: |
@@ -96,7 +94,7 @@ jobs:
           # pipefail -- a test that failed into `tee` passed here since 0.99.24, two of them)
           set -o pipefail
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends; do
+          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends test_mesh; do
             RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
             if grep -q "Validation Error" vk-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
           done

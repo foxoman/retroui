@@ -500,12 +500,10 @@ type
     hi*: seq[uint16]        ## a 16-bit document's layer at 16 bits (R G B A for each pixel);
                             ## `px` is it at 8 bits. A channel a tool changed at 8 bits no
                             ## longer matches: it is taken at 8 bits there (see `hiPixels`)
-    hiVer*: int             ## (kept for old code: not looked at)
     hdr*: seq[float32]      ## a 32-bit document's layer in light as it is (linear R G B A for each
                             ## pixel, 1 the white of the screen, more brighter); `px` is it shown
                             ## at the document's exposure, and a pixel a tool changed at 8 bits
                             ## no longer matches: its light is made from what is shown
-    hdrVer*: int            ## (kept for old code: not looked at)
     opacity*: int           ## 0..100
     mode*: BlendMode        ## how it mixes with what is under it
     visible*: bool          ## shown (the eye in the Layers palette)
@@ -5080,7 +5078,6 @@ proc setHi*(d: Doc; L: Layer; hi: sink seq[uint16]) =
   ## The layer's pixels at 16 bits (R G B A each, as big as the document);
   ## its 8 bits made from them.
   L.hi = hi
-  L.hiVer = L.ver
   if L.hi.len != d.w * d.h * 4: return
   if L.px.len != d.w * d.h: L.px = newSeq[uint32](d.w * d.h)
   let o = cast[ptr UncheckedArray[uint32]](addr L.px[0])
@@ -5133,11 +5130,9 @@ proc setDepth*(d: Doc; bits: int) =
   if d.depth == 8:
     for L in d.layers:
       L.hi = @[]
-      L.hiVer = 0
   if d.depth != 32:
     for L in d.layers:
       L.hdr = @[]
-      L.hdrVer = 0
 
 var flatten16Hook*: proc (d: Doc): seq[uint16] {.nimcall.}
   ## The image composited at 16 bits (set by `retroui/photodeep`; empty when
@@ -10736,7 +10731,6 @@ proc loadRpd*(path: string): Doc =
       if raw.len == w * h * 16:
         L.hdr = newSeqUninit[float32](w * h * 4)
         copyMem(addr L.hdr[0], unsafeAddr raw[0], raw.len)
-        L.hdrVer = L.ver
     let hif = lj{"hi"}.getStr
     if hif.len > 0 and files.hasKey(hif):
       # (its 16 bits)
@@ -10943,8 +10937,6 @@ proc loadRpd*(path: string): Doc =
   if bits in [16, 32]: result.depth = bits
   result.exposure = j{"exposure"}.getFloat(0)
   result.viewGamma = j{"viewGamma"}.getFloat(1)
-  for L in result.layers:
-    if L.hdr.len == w * h * 4: L.hdrVer = L.ver      # (the light read is what it shows)
   if not j.hasKey("overset"):
     # (a file from before text kept to its box: a box of one column that did not hold its text --
     # drawn below it then -- made as tall as its text, Auto-Size, so it shows what it showed)

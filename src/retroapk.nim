@@ -190,6 +190,7 @@ Options:
                      device's screen into FILE.png when SECONDS (default 4) have
                      passed -- repeatable, each after the one before
   --nim:FLAG         pass a flag to the Nim compiler (repeatable)
+  --path:DIR         where Nim looks for modules too (repeatable): --nim:--path:DIR
   --verbose          show the commands
   --jobs:N           N C compilers at once (else one a core while the memory
                      lasts, at most 4 in Termux; or $RETRO_JOBS)
@@ -2432,6 +2433,7 @@ proc main() =
         if p[0].len == 0 or secs < 0: die "--screenshot:FILE.png[,SECONDS] (not " & val & ")"
         shots.add (p[0], secs)
       of "nim": nimFlags.add val
+      of "path": nimFlags.add "--path:" & val        # (0.99.31: as `nim c`'s, not only through --nim)
       of "verbose", "v": verbose = true
       of "jobs": jobsAsked = (try: max(1, parseInt(val)) except ValueError: 0)
       of "noautopermissions": autoPermissions = false

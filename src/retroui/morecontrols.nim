@@ -330,7 +330,7 @@ proc autocomplete*(s: var string; choices: openArray[string]; w = 0; rows = 6;
     ui.hot = id
     let i = (ui.my - lr.y - 1) div ItemH
     if i in 0 .. vis - 1 and ui.mouseMoved: st.aux = i
-    if ui.pressed and takePress():
+    if ui.pressed and takeAnyPress():
       s = shown[clamp(i, 0, shown.high)]
       result = true
       st.aux2 = 1

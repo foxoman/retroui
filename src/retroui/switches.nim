@@ -84,7 +84,6 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_ANGLE_DIR", "setAngleDir", "the GPU starts"),
   ("RETRO_3D_GPU", "set3dOnGpu", "a 3D view is drawn"),
   ("RETRO_SURFACE", "setSharedSurface", "the window opens"),
-  ("RETRO_WINDOW_SURFACE", "setWholeWindowSurface", "the window opens"),
   ("RETRO_SYSTEM_DARK", "setSystemDarkTaken", "at once"),
   ("RETRO_GAMEINPUT", "setGameInput", "a controller is first read"),
   ("RETRO_FPS", "showFrameTimes", "at once"),
@@ -247,8 +246,6 @@ proc set3dOnGpu*(on: bool) = onOff("RETRO_3D_GPU", on, "0", "")
   ## The 3D view drawn with the GPU (on: the default).
 proc setSharedSurface*(on: bool) = onOff("RETRO_SURFACE", on, "0", "")
   ## Memory shared with the screen (MIT-SHM, the DIB section; on: the default).
-proc setWholeWindowSurface*(on = true) = onOff("RETRO_WINDOW_SURFACE", on, "")
-  ## Android: the app draws in its window's surface taken whole, as before 0.83.
 proc setSystemDarkTaken*(dark: bool) = onOff("RETRO_SYSTEM_DARK", dark, "0", "1")
   ## The system taken to be dark (or light) on any system (`systemDarkMode`).
 proc setGameInput*(on = true) = onOff("RETRO_GAMEINPUT", on, "")

@@ -417,6 +417,66 @@ spins, a picture that grows as it opens, a needle on a dial. Smooth at any size 
 its edges soft; drawn by the GPU where it draws the window, else by the CPU. `smooth`
 false: each pixel the picture's nearest -- less work for the CPU while it moves (0.87).
 
+## drawBitmapMesh
+
+A picture drawn over a mesh (0.99.31): `drawBitmapMesh(b, cols, rows, pos, tex, tints)` -- a grid of `cols` x `rows` cells whose corners are `pos`, each cell two triangles of the picture --, so it bends, curls, wraps round a cylinder or leans in perspective as the points do; each corner's tint mixed across the cells (a shade where it bends away). One draw on the GPU, the same pixels on the CPU.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![drawBitmapMesh, normal](../controls/mesh-normal.png) | ![drawBitmapMesh, touch screen](../controls/mesh-touch-screen.png) | ![drawBitmapMesh, dark scheme](../controls/mesh-dark-scheme.png) |
+
+```nim
+let strip8 = block:
+  var b = newBitmap(96, 64)
+  for y in 0 ..< 64:
+    for x in 0 ..< 96:
+      let band = (x div 12 + y div 16) mod 2
+      b.px[y * 96 + x] = if band == 0:
+        0xFF3A6EA5'u32
+      else:
+        0xFFE8D27A'u32
+  b
+
+let r = place(0, dp(120))
+var pos: seq[(float, float)]
+var tints: seq[uint32]
+let cx = float(r.x + r.w div 2)
+for j in 0 .. 1:
+  for i in 0 .. 12:
+    let a = (i / 12 - 0.5) * PI * 0.8
+    pos.add (cx + sin(a) * float(dp(150)), float(r.y + dp(10) + j * dp(96)) +
+        (1 - cos(a)) * float(dp(14)) * float(1 - 2 * j))
+    let k = uint32(255 - int(abs(i / 12 - 0.5) * 260))
+    tints.add 0xFF000000'u32 or k shl 16 or k shl 8 or k
+drawBitmapMesh(strip8, 12, 1, pos, tints = tints)
+```
+
+**API**
+
+```nim
+proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
+                     tex: openArray[(float, float)] = []; tints: openArray[uint32] = [];
+                     alpha = 255; smooth = true)
+```
+
+(0.99.31) `b` drawn over a grid of `cols` x `rows` cells whose corners are `pos` -- (cols + 1)
+x (rows + 1) points, logical pixels, row by row --: each cell two triangles of the picture,
+so it bends, curls, wraps round a cylinder or leans in perspective as the points do.
+`tex`: where each corner is in the picture, in its pixels (none: an even grid over all of
+it; past its edges nothing is drawn). `tints`: each corner's colors and alpha times its own
+(0xAARRGGBB; white as they are), mixed across the cells -- a shade where it bends away, a
+fade at an end. One command, one draw on the GPU; the CPU draws the same pixels (each whose
+middle is in a triangle). `smooth` false: each pixel the picture's nearest.
+
+```nim
+var pos: seq[(float, float)]
+for j in 0 .. 1:
+  for i in 0 .. 8:                          # (a strip of 8 cells, bent round its middle)
+    let a = (i / 8 - 0.5) * PI / 2
+    pos.add (cx + sin(a) * 120, top + float(j) * 160 - cos(a) * 12)
+drawBitmapMesh(photo, 8, 1, pos)
+```
+
 ## marqueeText, marquee, drawBitmapRound, tinted
 
 A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen; `fade = 16` fades its ends over 16 pixels while it glides (0.99.29). `marquee(text)` is one in the layout. `drawBitmapFaded(r, b, alpha, radius)` lays a picture over what is there, `alpha` of it (0.99.29). `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.

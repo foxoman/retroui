@@ -70,7 +70,7 @@ Developed by Sultan Al Isaiee [@foxoman](https://www.foxoman.net).
 
 ## Build
 
-Needs Nim 2.2+, a C compiler and retroui 0.99.17 (`nimble install retroui`).
+Needs Nim 2.4.4+, a C compiler and retroui 0.99.17 (`nimble install retroui`).
 
 ```sh
 # desktop (to try it)

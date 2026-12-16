@@ -28,15 +28,15 @@ final class RetroUnder {
   }
 
   /** (0.99.3) The app draws in a surface view of its own, so a view can be laid under its picture
-   *  -- false only where it draws in the window's surface (RETRO_WINDOW_SURFACE=1): a moment
-   *  without the surface (a freeform window resized) is not that. */
+   *  (0.99.31: always; a moment without the surface -- a freeform window resized -- is not a
+   *  reason against it). */
   static boolean canPlace(Activity a) {
-    return a instanceof RetroActivity && !"1".equals(System.getenv("RETRO_WINDOW_SURFACE"));
+    return a instanceof RetroActivity;
   }
 
   /** `v` (the view `key`) under the app's picture at x, y, w, h -- the picture's own pixels --,
-   *  behind every other view of the window; false where it cannot be (the app drawing in the
-   *  window's own surface: RETRO_WINDOW_SURFACE=1 -- the caller shows it over, as before). On the
+   *  behind every other view of the window; false where it cannot be (not the kit's activity, or
+   *  its surface not made yet). On the
    *  UI thread. (0.99.3) A view over the app's drawing is laid here too -- the app leaves its
    *  place clear over all it draws but its menus and dialogs --: one parent for its whole life,
    *  over or under only how the app draws round it. `under`: a screen reader leaves it alone

@@ -1,5 +1,136 @@
 # Changes
 
+## 0.99.31
+
+Nim 2.4.4 or newer only; what was left deprecated, gone; every failure of 0.99.29's and
+0.99.30's CI runs looked into, and fixed where the kit or its checks were at fault; and what
+building Reel -- a photo strip that bends at its sides -- found, with Reel as an example and a
+lesson.
+
+**From Reel**
+
+- A control of your own lost a finger's drag: `interact` gave `dragging` with the mouse, but a
+  finger that moved past a few pixels started the page's pan, and the control's press was
+  dropped. `interact(id, r, drags = true)` keeps it, as a slider does (`ui.dragsActive` while it
+  is held); `dragSnap` uses it -- it had the same fault on a phone. The skill's recipe of a
+  control of your own takes it, and the common mistakes in the skill's controls and device notes
+  name it.
+- It could not be seen on a desktop: a script's drag with RETRO_TOUCH=1 is a finger's now (past
+  the slop it pans, unless the control keeps it) -- `test_fingerdrag` drags a control of its own
+  both ways.
+- `drawBitmapMesh(b, cols, rows, pos, tex, tints, alpha, smooth)`: a picture over a grid of cells
+  whose corners are `pos`, each cell two triangles -- bent, curled, round a cylinder, leaning in
+  perspective --, each corner's tint mixed across (a shade, a fade). One command, one draw on the
+  GPU (OpenGL, Vulkan, Direct3D 12 and 11 checked; Metal and WebGPU draw the same vertices); the
+  CPU draws the same pixels -- each whose middle is in a triangle, an edge two share drawn once.
+  Reel had cut each photo into 2 dp slices with `drawBitmapPart`: 1,900 vertices a frame, its
+  edges steps. `test_mesh`; the guide's page on canvases.
+- `flung(hit, step, pitch, 0 .. last)` (`retroui/motion`): a value dragged along steps, a third
+  of the way past the ends, thrown and sprung to the nearest step -- the step the app's, set it
+  to go there --, frames asked for only while it moves. `dragSnap` was for a box and points.
+- `photoPicture` on Android: the system's decoder straight to pixels (BitmapFactory through the
+  glue, a content:// address read as it is), not a PNG made in Java, sent as base64 and decoded
+  again. `photosJob(most)` and `photoPictureJob(p, side)`: the two on a worker thread; iOS's
+  picture handler's state is each thread's. `docs/system.md` shows the pattern.
+- `color(r, g, b, a)` takes ints too -- numbers from a calculation --, each kept to 0 .. 255.
+- `retroapk --path:DIR`, as `nim c`'s (it needed `--nim:--path:DIR`); `--help` says it.
+- The skill: a whole window drawn by hand, `setBareWindow()` and `canvas(0, remainingH())`,
+  beside the recipe of a control of your own.
+- [examples/reel.nim](examples/reel.nim): the photo library as a strip flat in the middle that
+  bends away into a narrow neck at both sides -- Reel as it was written, on the new calls:
+  `drags = true` in place of setting `ui.dragsActive` by hand, `flung` in place of its own spring,
+  `drawBitmapMesh` in place of 2 dp slices (smooth edges where the slices showed stripes),
+  `photosJob` and `photoPictureJob` in place of its own jobs; nothing allocated at rest (and in
+  the at-rest check). [Lesson 21, A strip that bends](tutorials/21-reel/) teaches its parts in
+  three steps.
+
+**Nim 2.4.4 or newer**
+
+- `retroui.nimble` and the apps `retrokit` makes require Nim 2.4.4: the kit is made, tested and
+  released with it. CI's Nim 2.2.6 job is gone, and with it the return check (its tool) -- the leak it
+  kept away (`return x` after `result` was set) is fixed in 2.4. `tools/writecheck.py` and
+  `tools/addcheck.py` stay: 2.4 still leaks the first value of a `var` given in a loop, and an
+  `add` that reads its own seq from its end.
+
+**Gone (deprecated before)**
+
+- `takePress()`, the old form since 0.99.4: a call to it says as it builds what to write --
+  `takePressIn(r)` for a control's own presses, `takeAnyPress()` for a press anywhere (the same
+  as `takePress()` was, without the warning).
+- `RETRO_WINDOW_SURFACE` and `setWholeWindowSurface`: Android's views are in the picture always
+  (`viewsInPicture()` is true on Android, false elsewhere).
+- A photo layer's `hiVer` and `hdrVer`, kept for old code and never read.
+- `matte` as a look's name (`RETRO_LOOK`, a saved look): Glass since 0.87. `vkgl` in
+  `RETRO_GPU_API`: since 0.99.6. Each in `docs/api-breaks.txt` where an app would miss it.
+
+**The CI's failures**
+
+- The examples at rest (CI's test job): Now Playing made 957 allocations in its 120 frames, Dial
+  476, the report and the mail wizard showed a dialog. The script's `frames:` counted every
+  frame, those that changed the screen too -- a clock turning over, a song's place moving -- and
+  left out the last; it counts now as RETRO_STRICT does, only the frames that changed nothing
+  (`frameChangedScreen`), and says how many changed it and what they made. `tools/restallocs.sh`
+  closes the dialogs it opens by their buttons, settles, and takes the smaller of two windows of
+  120 frames: Nim's count is every thread's, a worker's one allocation not the frame's.
+- test_docfs on Nim 2.2.6, and in ThreadSanitizer: a worker listed a folder after the program's
+  globals were gone. `backgroundQuiet()` -- what was asked and not begun dropped, what runs waited
+  for -- runs as the app ends; the test harness's clock is read and moved atomically. The nightly
+  run checks test_docfs under ThreadSanitizer, and test_v09931 -- thirty folders listed at once:
+  two of the background's askers raced on whether the other apps' folders were read yet
+  (`docRoots`), now read under its lock.
+- Direct3D 12 on CI's runner (WARP, its debug layer): a second start crashed in
+  `LoadGraphicsPipeline`, the exit in `Serialize`. A pipeline library reads the bytes it was made
+  from as it goes, not a copy: the kit gave it the Nim side's string, freed as the call returned.
+  The bytes are kept with the library now. test_golden, test_gpubudget, test_v09910, test_under
+  and test_canvasgpu crashed so.
+- test_canvasgpu on Metal and Direct3D: its rectangles-as-records check is OpenGL's (the others
+  draw no records); there it is said, not failed.
+- iOS: the Metal backend's presented-time handler is called through the runtime -- iOS's SDK in
+  Xcode 26 did not declare it, and the iOS build failed.
+- The headless tests on Windows and macOS: test_timezones read Android's time zones where there
+  is no `/usr/share/zoneinfo` (Windows: left out, said); test_keys -- macOS's Option+Delete goes
+  to the word's end and leaves the space; test_simdkit -- clang on arm64 joins a multiply and an
+  add into one (fused), a hair from the plain loop's numbers: built with `-ffp-contract=off`.
+- The web: Chromium's software WebGPU (SwiftShader, Chrome 153) draws the kit's start-up test
+  wrong at every load since 0.99.8 pinned Playwright 1.63.0 -- the kit refuses it and draws with
+  WebGL 2, as it should. The WebGPU checks say so (SKIP, a warning) and still compare the frame
+  drawn by what it fell back to.
+- Performance: Windows' bench gave no numbers at all since 0.99.19 (each scene stopped at 120 s,
+  the job cancelled at 90 minutes): the runner's only adapter is WARP; drawn by the processor
+  there now, as the smoke and drive runs are. `tools/bench.py` takes a scene's numbers as they
+  are printed, stops a run still going 10 s after them (said, its numbers kept), and says the
+  last words of one that printed none. A scene that got worse is run as many times again each
+  way before it fails the job: macOS' gallery, 1.53 -> 1.77 ms one push, was its noise. On a
+  phone and in a page the slowest frames are worse only when later by more than a frame: one
+  missed beat, 16.7 -> 33.3 ms, came and went from scene to scene, push to push.
+- The memory soak: the feed on Vulkan (lavapipe) moved between three levels some 7 MB apart, its
+  lowest seen once in the middle third, and its floor "rose" 6.6 MB a minute (0.99.29: -6.5). A
+  leak lifts the floor and the ceiling both; the smaller rise of the two is taken now (24 KB a
+  minute here).
+- Android's emulator: the device check's runs of one part -- the posters drawn by Vulkan, the A/B,
+  the first frame -- never ran as asked: `DEVICECHECK_ONLY` was not a RETRO_ setting, and the
+  activity passes those alone. `RETRO_DEVICECHECK_ONLY` now. The emulator froze in two runs of
+  three during the device check, at the window's resize with a video under the drawing (its
+  decoder is the host's): there a web page is under it (`RETRO_DEVICECHECK_VIDEO=0`, the script
+  says it), and after each check the emulator is asked if it still answers -- one that does not
+  is said once and the job ends in its time, not cancelled at 90 minutes.
+- A scrolled view whose pixels cannot be moved says why in `scrollMoveWhy` -- more than one flat
+  color under it, the page mirrored, a GPU picture, a blur or glass in it: the emulator's A2 said
+  "0 times" and no reason.
+
+**Not fixed**
+
+- Reel on a phone: its drag (now `drags = true`) and its photos read through the decoder were
+  checked here -- the drag through a script's finger, the photos on a computer, the APK built --,
+  not on a device.
+- A2 on the emulator (the posters' pixels moved 0 times, the same pixels as drawn whole): it
+  passes on Linux's lavapipe and llvmpipe and drawn by the processor, touch or not, in every look;
+  the next run says why.
+- WebGL 2 on a canvas WebGPU took and lost: a canvas keeps the first kind of context it gives.
+- Windows' runner drawing the bench by its GPU (WARP): why it gave nothing is not known yet --
+  the bench says its last words now.
+- iOS's build and the macOS tests are not run here: CI says.
+
 ## 0.99.30
 
 When frames reach the glass, now on Windows and Apple's systems too; the kit's finger prediction

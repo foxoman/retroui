@@ -99,6 +99,14 @@ the list again for the next release.
 Vulkan relays' -- each in `docs/api-breaks.txt` and in the CHANGELOG with what
 to write instead. 1.0 starts with none deprecated.
 
+0.99.31 took out what was left: `takePress()` (the old form since 0.99.4 --
+a call to it now says, as it builds, to write `takePressIn(r)` or
+`takeAnyPress()`), `RETRO_WINDOW_SURFACE` and `setWholeWindowSurface`
+(Android's views are in the picture always), a photo layer's `hiVer` and
+`hdrVer` (kept for old code, never read), the look named `matte` in
+`RETRO_LOOK` and in a saved look (Glass since 0.87), `vkgl` in
+`RETRO_GPU_API` (since 0.99.6). And Nim 2.2: the kit needs Nim 2.4.4 or newer.
+
 ## After 1.0
 
 Semantic versioning: 1.x keeps every settled and every moving part that

@@ -111,4 +111,4 @@ For a drawing page on Android, `setFrontBufferInk(true)` before the start and `f
 - A frame at rest should allocate nothing: make strings and lists once, not in the frame.
 - Each latency switch has a cost; try one at a time, and measure both ways.
 
-That is the last lesson. [The guide](../../docs/controls.md) has every control; [the examples](../../examples/README.md) are whole apps to read.
+Next: [Lesson 21, A strip that bends](../21-reel/) -- a finger's drag on a control of your own, a picture over a mesh.

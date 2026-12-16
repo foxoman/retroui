@@ -5,6 +5,18 @@
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
 
+## New in 0.99.31
+
+- `flung(hit, step, pitch, 0 .. last)` (`retroui/motion`): a value a finger or the mouse drags
+  along steps -- a strip of photos, a picker's wheel, pages --, a third of the way past the ends,
+  thrown and sprung to the nearest step (`step`, the app's: set it to go there); `.pos` the pixels
+  to draw from. `hit` is the control's `interact(id, r, drags = true)` -- `drags` keeps a finger's
+  drag on a phone.
+- `drawBitmapMesh(b, cols, rows, pos, tex, tints)`: a picture over a grid of cells whose corners
+  are `pos` -- bent round a cylinder, a page's curl, perspective --, each corner's tint mixed
+  across (a shade where it turns away). One draw on the GPU, the same pixels on the CPU.
+  examples/reel.nim and tutorials/21-reel bend a photo strip so.
+
 ## New in 0.99.15
 
 - Frames a timer asked for (`wakeIn`, `wakeInShown`), a spring's or a clock's, are counted
