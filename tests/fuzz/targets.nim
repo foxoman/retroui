@@ -31,8 +31,15 @@ proc fuzzOne*(target, s: string) =
   case target
   of "png": discard decodePng(s)
   of "bmp": discard decodeBmp(s)
-  of "jpg": discard decodeJpeg(s)
-  of "webp": discard decodeWebp(s)
+  # (0.99.33: a picture of more than 16 million pixels -- a few bytes saying 16383 x 16383 -- is read
+  # whole by a decoder in seconds, ten and more under the sanitizers, a "slow unit" each time: its
+  # head read, its pixels not; what the fuzzer looks for is in the reading, not in its size)
+  of "jpg":
+    let (w, h) = jpegSize(s)
+    if w.int64 * h.int64 <= 16_000_000: discard decodeJpeg(s)
+  of "webp":
+    let i = try: webpInfo(s) except CatchableError: (w: 0, h: 0, frames: 0, alpha: false, lossless: false, animated: false)
+    if i.w.int64 * i.h.int64 <= 16_000_000: discard decodeWebp(s)
   of "inflate": discard zlibDecompress(s.toOpenArrayByte(0, s.high))
   of "md": discard parseMarkdown(s)
   of "html": discard parseHtml(s)

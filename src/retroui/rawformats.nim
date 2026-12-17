@@ -137,7 +137,17 @@ proc find(d: Dir; tag: int): int =
     if t.tag == tag: return i
   -1
 
+proc numRaw(r: Rd; t: Tag; i = 0): float
+
 proc num(r: Rd; t: Tag; i = 0): float =
+  ## (0.99.33: kept within +-2e9, not a number 0 -- every `int` of it defined, a 32-bit program's
+  ## too; a damaged FLOAT's NaN made one undefined, the fuzzer's)
+  result = numRaw(r, t, i)
+  if result != result: result = 0.0
+  elif result > 2e9: result = 2e9
+  elif result < -2e9: result = -2e9
+
+proc numRaw(r: Rd; t: Tag; i = 0): float =
   let at = t.at + i * kindSize(t.kind)
   case t.kind
   of 1, 7, 2: r.b.at(at).float
@@ -167,6 +177,11 @@ proc nums(r: Rd; d: Dir; tag: int; most = 1 shl 16): seq[float] =
   for i in 0 ..< min(d[k].count, most):
     try: result.add r.num(d[k], i)
     except RawError: break
+
+proc whole(f: float): int =
+  ## (0.99.33: a tag's number as an offset or a count -- -1 when it is none: not a number, below 0,
+  ## past 2 GB; `int` of such a float is undefined, the fuzzer's)
+  if f != f or f < 0 or f > 2e9: -1 else: int(f)
 
 proc str(r: Rd; d: Dir; tag: int): string =
   let k = d.find(tag)
@@ -1275,8 +1290,11 @@ proc stripsOf(r: Rd; d: Dir): tuple[at, len: int] =
   let offs = r.nums(d, 273)
   let cnts = r.nums(d, 279)
   if offs.len == 0: bad("a raw picture without its data")
-  result.at = int(offs[0])
-  for c in cnts: result.len += int(c)
+  result.at = whole(offs[0])
+  if result.at < 0: bad("a raw picture without its data")
+  for c in cnts:
+    if whole(c) < 0 or result.len > 2_000_000_000 - whole(c): bad("a raw picture without its data")
+    result.len += whole(c)
 
 proc cfaOf(s: var Sensor; r: Rd; d: Dir; default: array[4, int]) =
   ## The 2 x 2 mosaic's colors from its directory's CFAPattern.
@@ -1677,9 +1695,9 @@ proc sonyTiles(b: Bytes; r: Rd; d: Dir; w, h: int): seq[uint16] =
   for k in 0 ..< offs.len:
     let ty = (k div across) * th
     let tx = (k mod across) * tw
-    let o = int(offs[k])
-    let n = if k < cnts.len: int(cnts[k]) else: b.n - o
-    if o < 0 or n <= 0 or o + n > b.n: bad("the file ends early")
+    let o = whole(offs[k])
+    let n = if k < cnts.len: whole(cnts[k]) else: b.n - o
+    if o < 0 or n <= 0 or o > b.n or n > b.n - o: bad("the file ends early")
     s.setLen(n)
     copyMem(addr s[0], addr b.p[o], n)
     let j = decodeLj92(s, 0, n)
@@ -1876,8 +1894,9 @@ proc readCr2(data: string; b: Bytes): Sensor =
     let offs = r.nums(d, 273)
     let cnts = r.nums(d, 279)
     if offs.len != 1 or cnts.len != 1: continue
-    let o = int(offs[0])
-    if o + 4 > b.n or b.p[o] != 0xFF or b.p[o + 1] != 0xD8: continue
+    let o = whole(offs[0])
+    # (0.99.33: a damaged offset below 0 or past the end -- the fuzzer's)
+    if o < 0 or o > b.n - 4 or b.p[o] != 0xFF or b.p[o + 1] != 0xD8: continue
     # (a lossless one: an SOF3 before the scan)
     var q = o + 2
     var lossless = false
@@ -1885,17 +1904,18 @@ proc readCr2(data: string; b: Bytes): Sensor =
     while q + 4 <= min(b.n, o + 4096) and b.p[q] == 0xFF:
       let mk = int(b.p[q + 1])
       if mk == 0xC3:
+        if q + 12 > b.n: break            # (0.99.33: an SOF3 cut short -- read past the end, the fuzzer's)
         lossless = true
         pr = int(b.p[q + 4])
         let samp = int(b.p[q + 11])
         if (samp shr 4) * (samp and 15) > 1: bad("a Canon sRAW or mRAW (not a mosaic), which we do not read")
       if mk == 0xDA: break
       q += 2 + ((int(b.p[q + 2]) shl 8) or int(b.p[q + 3]))
-    if lossless and int(cnts[0]) > size:
+    if lossless and whole(cnts[0]) > size:
       raw = d
       prec = pr
       at = o
-      size = int(cnts[0])
+      size = whole(cnts[0])
       found = true
   if not found: bad("no raw picture in the CR2")
   let j = decodeLj92(data, at, size)
@@ -2478,16 +2498,16 @@ proc readOrf(data: string; b: Bytes): Sensor =
   let rowBytes = w * 12 div 8
   var short = -1
   for k in 0 ..< offs.len - 1:
-    if k < cnts.len and int(cnts[k]) < int(cnts[0]): short = k
+    if k < cnts.len and whole(cnts[k]) < whole(cnts[0]): short = k
   if bps == 12 and size * 2 == w * (h - (h0 and 1)) * 3 and short >= 0 and (w * 12) mod 32 == 0:
     # (older cameras: the even rows, then the odd rows)
     result.px = newSeq[uint16](w * h)
     var irow = 0
     let half = (h + 1) shr 1
     for k in 0 ..< min(offs.len, cnts.len):
-      let rows = int(cnts[k]) div rowBytes
+      let rows = whole(cnts[k]) div rowBytes
       if k == short + 1: irow = half
-      let part = packedMsb(b, int(offs[k]), w, rows, 12)
+      let part = packedMsb(b, whole(offs[k]), w, rows, 12)
       for y in 0 ..< rows:
         let row = if irow < half: irow * 2 else: (irow - half) * 2 + 1
         if row < h:

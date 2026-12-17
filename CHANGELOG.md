@@ -1,5 +1,123 @@
 # Changes
 
+## 0.99.33
+
+What an issue from Windows and the nightly run asked: an app that stood still as it started on
+some Windows machines made to start, and every failure the nightly found fixed -- a use after free,
+a read past a raw photo's end, the 32-bit run's, the fuzzers' --; the web view told by its engine
+when a page changed instead of asking it, its pages put to sleep for real and when memory runs
+short; and what 0.99.32 left: GeckoView's file chooser, zoom, extensions and tracking levels, the
+app's shortcuts kept from a page, the designer knowing the dashboard's and the browser's parts.
+
+**Windows: an app that stood still as it started (#15)**
+
+- The frosted glass's shader, the box blur's and the blur's took a sample in a loop whose level
+  came of its neighbours: Windows' shader compiler unrolled the loop to have them and, on some
+  machines, never ended -- every app on Direct3D stood still before its first frame. They take
+  their samples at level 0 (the GPU has no smaller copies of the frame anyway) and keep their
+  loops (`[loop]` in HLSL); OpenGL ES 2 keeps its own, as it has no level in a fragment shader
+  (`tools/shaders.py` makes it with `RETRO_GLES2`).
+- Direct3D's shaders are compiled on a thread of their own from the app's start, while its window
+  is made, and the device takes them ready; one that takes 15 seconds passes Direct3D over for the
+  next API -- and this version's next starts skip it at once (`d3d-stuck.txt` in its cache).
+- The GPU's start guard read its file by words: "Direct3D 12" is two, and its stops were never
+  counted -- a Direct3D that stopped the app was tried again at every start. Names are read whole.
+- The hang watcher tells a start that does not answer for 30 seconds, where its thread is (it said
+  nothing while an app started).
+- `test_hlslcompile`, on the Windows runner: every HLSL shader compiled by Windows' own compiler,
+  for shader models 5 and 4, ten seconds each at most.
+
+**The nightly made green**
+
+- `keptText`: a call with two -- `label(keptText(a, ...), tip = keptText(b, ...))` -- read the
+  first from where the store had been before the second grew it: a use after free
+  (AddressSanitizer's, on RetroBoard). Each text is kept in a place of its own; `countUp`'s too.
+- The camera raw reader: a CR2 offset below 0 or past the end, and a lossless JPEG's frame header
+  cut short, read past the file's end (the fuzzer's). A tag's number is kept within 2e9 either
+  way and not a number is 0: `int` of a damaged float was undefined, a 32-bit program's too.
+- CFF fonts: a real number kept within 2e9; a DICT read 64 KB at most and 256 font dicts at most
+  (one said to run on a megabyte, read for each of thousands of dicts, took half a minute).
+  FDSelect's ranges are read going up: 65535 of them over each other were two billion steps.
+- An ICC profile's color table of a precision other than one or two bytes read past the
+  profile's end (the fuzzer's; kept in tests/data/fuzz, read again by test_v091).
+- A mail's date: a zone of more digits than four is no zone (one of 19 overflowed).
+- NIF: trees 500 deep at most (a 32-bit program's stack ran out first).
+- A Photoshop pattern's lengths, channel count and rectangle checked before they are added up: a
+  32-bit program's sum overflowed (the fuzzer's).
+- Retro Atelier: a book's window closed after its Export, Print Booklet, Booklet or Save PDF
+  dialog stayed in memory with its page -- the dialog kept the book (an hour of random input on
+  CI ended with three images closed and still held, 400 MB). So did the artboards' names, Print's
+  dialog, Text Wrap's handle and the 360 view's source. `test_photoleaks` opens each on a book.
+- The fuzzers read a JPEG's or a WebP's head and skip its pixels past 16 million: a few bytes
+  saying 16383 x 16383 took more than ten seconds each under the sanitizers.
+- Retro Atelier's frames kept each layer's box by its address: a new layer at a freed one's place
+  took its box, and a frame's pixels were moved away (the 32-bit run's). By its uid now.
+- HTTP with the curl command -- where libcurl is not, a 32-bit program's -- gives `onChunk` the
+  body as curl writes it, not whole at the end.
+- Tests: random 32-bit pixels made to fit a 32-bit program; the time a test allows under the
+  sanitizers raised where they took longer; a feed's finger tried again on a busy machine; the
+  off-screen EGL context let go of at the end (Mesa's blocks were "definitely lost").
+
+**Quicker, lighter**
+
+- An engine that says when a page changed is asked then -- and every 5 seconds -- not every second:
+  WebKitGTK's (`webNativeChanged`), Android's WebView (`systemRelays.webChanged`), GeckoView's,
+  and a package's engine with `told`. Retro Navigator left alone: 9 frames in 3 seconds, from 19.
+  A page at rest is no longer pictured every 10 seconds.
+- `webSuspend` with WebKitGTK puts the page to sleep for real: its history and place kept, its
+  view and web process let go (`WebEngineProcs.sleep`) -- some 100 MB a page; it comes back where
+  it was. A tab behind is only paused, as before.
+- Short of memory (`onMemoryPressure`), the pictures of pages not drawn this second are let go,
+  and pages hidden a minute -- every one hidden, when it is critical -- put to sleep.
+- A `videoView` not drawn and not playing -- on a tab behind -- lets its player go when memory
+  runs short (GStreamer's pipeline and its decoders, Media Foundation's, AVFoundation's) and opens
+  again where it was when drawn; `videoPlayersOpen` counts the players open. The Control
+  Gallery's System tab kept 13 MB so for the rest of an hour's soak.
+- The gauges glide only while someone is at the app (`liveMs`), as the dashboard's parts; the
+  plain gauge makes no text each frame for its id.
+- Measured (`tools/webmeasure.nim`, WebKitGTK drawn by the processor): the first page 273 MB with
+  the engine's own processes, each page after it about 105 MB, eight pages 1,034 MB -- 302 MB
+  with seven of them asleep. A frame over a page: 4.3 ms of the processor with the command
+  palette, 1.4 ms with the sidebar, 6.3 ms with a peek window and its page.
+
+**Controls**
+
+- `sortableList`: Alt+Up and Alt+Down move the chosen row (and what is in it) a place, a screen
+  reader told where.
+- `commandPalette(busy, version)`: results that come later are ranked as they come, the chosen
+  one kept chosen; a line crosses under the field while more may come.
+- `webAppKeys(["Ctrl+L", "F9"])`: the app's shortcuts stay the app's while a page has the
+  keyboard -- WebKitGTK, Android's WebView and GeckoView keep them from it and the app has them
+  (`hotkeyPressed`). `webAppKeysText` says them as Android's key codes.
+- `webCapabilities` says `wcZoom` and `wcFileChooser`; `WebNativeState` carries a file input
+  pressed (`fileAsked`, `fileMultiple`, `fileAccept`) and the app's shortcuts pressed (`appKeys`).
+- Retro Designer knows the dashboard's and the browser's parts: `surfaceCard`, `ringProgress`,
+  `statTile`, `trendChart`, `sidebar`, `sortableList`, `commandPalette`, `peekWindow` and the rest
+  are in its registry and drawn on its canvas. The registry is made again whole: the guide's
+  examples since 0.99.19 in the Widget Box (242), `ninepatch` and `speedlog` among its modules, a
+  call whose result is `lent` given its first argument in a variable (C has no address of a
+  converted value: `countUpAt(Id(...))`).
+
+**GeckoView** (`retro_geckoview` 0.2.0)
+
+- A page's file input asks the system's picker and gives the page what was picked.
+- Each tab's zoom (`webZoom`), by the built-in extension.
+- Extensions: `geckoExtensions`, `geckoInstallExtension(url)` (an .xpi; it gets what it asks
+  for -- ask the person first), `geckoRemoveExtension`, `geckoEnableExtension`.
+- Tracking protection's level, every page: `geckoTracking(gtOff | gtStandard | gtStrict)`.
+- It tells the app when a page changed, and keeps the app's shortcuts from its pages.
+
+**Examples**
+
+- Retro Navigator 0.8: its shortcuts its own over a page; with GeckoView, Options > Web Engine >
+  Tracking Protection (Off, Standard, Strict) and Extensions...; tabs asleep free their engine's
+  memory on Linux too; its handbook tells the sidebar, Split View, the palette, peeking at a link
+  and the keys.
+- `tools/webmeasure.nim`: the web view's memory a page and its frames under the overlays.
+- CI's smoke run on Linux starts Retro Navigator and Dhakira too (`RETRO_SMOKE_MORE`).
+- The Control Gallery writes a memory log under `tools/soak.sh` (`RETRO_MEMLOG=1`): what it holds
+  every 20 seconds, the tabs shown since, the memory's parts -- a soak's growth names its tab.
+
 ## 0.99.32
 
 What building Dhakira -- a memory monitor with real swap for rooted phones -- asked of the kit:

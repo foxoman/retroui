@@ -179,7 +179,9 @@ block:
   discard refused("psd-cmyk-short.psd")     # (an IndexDefect before: read past a plane's end)
   check refused("psd-layer-huge.psd"),
         "readPsd: a CMYK plane cut short read without going past its end; a layer its bytes cannot hold refused"
-  check (getMonoTime() - t0).inMilliseconds < 200, "...at once (a layer of a gigabyte was made first)"
+  # (0.99.33: the sanitizers some 7 times slower -- 200 ms not enough there, the nightly's)
+  check (getMonoTime() - t0).inMilliseconds < (when defined(retroSanitized): 1500 else: 200),
+        "...at once (a layer of a gigabyte was made first)"
   # (charMap tries no more characters than Unicode has -- a font whose ranges overlap took minutes;
   # a font made right still gives all it asks for)
   let f = parseFace(readFile(currentSourcePath().parentDir.parentDir / "src" / "retroui" / "fonts" / "FreeMono.ttf"))

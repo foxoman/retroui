@@ -24,7 +24,7 @@ MODULES = [
     "mapview", "view3d", "htmlview", "markdown", "richedit", "media",
     "qrcode", "canvas2d", "report", "pdfview", "board", "tilemap",
     "capture", "mediasession", "mobile", "modern", "barcode", "scanner",
-    "shelves",
+    "shelves", "dashboard", "shellparts",
 ]
 # Not in the list: calendar (there is no calendar.nim: `calendar` is in
 # business), photowidgets (Retro Atelier's own panels, not for other apps),

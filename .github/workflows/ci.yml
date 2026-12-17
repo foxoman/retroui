@@ -279,7 +279,7 @@ jobs:
             test_qrcode test_records test_richedit test_rows test_scale test_scroll test_simd test_simdkit \
             test_singleinstance test_switches test_textchanges test_textsearch test_timezones \
             test_touchsizes test_typeforms test_uistrings test_undo test_v09928 test_v09929 test_widgetfixes \
-            test_widgets test_windows
+            test_widgets test_windows test_hlslcompile
           do
             echo "== $t"
             nim c -r --hints:off --warnings:off --path:src --path:tests --outdir:build tests/$t.nim || failed="$failed $t"

@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.32"
+const RetroVersion* = "0.99.33"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1179,7 +1179,9 @@ proc idOfLabel*(kind, label: string; more = ""): Id = makeId(fnv(more, fnv(label
   ## no memory for it every frame.
 
 var
-  keptTexts: Table[Hash, string]
+  keptTexts: Table[Hash, ref string]
+    # (0.99.33: each text in a place of its own -- the table grown by a second `keptText` of one
+    # call moved the first's, still given: a use after free, AddressSanitizer's on RetroBoard)
   keptWaiting: seq[Hash]      # (the keys whose text is being made: one in another's, a stack)
   keptLast: ptr string        # (the text just found or made: `keptAt` gives it)
 
@@ -1191,15 +1193,17 @@ proc keptHas(key: Hash): bool =
   ## (`keptText`'s: whether the text of `key` is kept -- then it is the one `keptAt` gives; if not,
   ## `keptPut` keeps what is made for it)
   keptTexts.withValue(key, v):
-    keptLast = addr v[]
+    keptLast = addr v[][]
     return true
   keptWaiting.add key
 
 proc keptPut(s: sink string): bool =
   ## (`keptText`'s: the text made, kept for the last key that waits for one)
   let k = keptWaiting.pop()
-  keptTexts[k] = s
-  keptLast = addr keptTexts[k]
+  let r = new string
+  r[] = s
+  keptTexts[k] = r
+  keptLast = addr r[]
   true
 
 proc keptAt(found: bool): lent string =

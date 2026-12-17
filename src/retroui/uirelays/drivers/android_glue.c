@@ -661,6 +661,18 @@ static void JNICALL nativeWake(JNIEnv *env, jclass cls) {
   uirelays_wake();
 }
 
+/* (0.99.33) how many times a page of the WebView changed (RetroWeb: nativeWebChanged): the app
+ * takes a page then -- at rest it asks Java nothing, not once a second */
+static volatile int webChanged;
+int uirelays_web_changed(void) { return __atomic_load_n(&webChanged, __ATOMIC_ACQUIRE); }
+
+static void JNICALL nativeWebChanged(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  __atomic_add_fetch(&webChanged, 1, __ATOMIC_RELEASE);
+  uirelays_wake();
+}
+
 static void registerNatives(JNIEnv *env, jobject activity) {
   jclass cls = (*env)->GetObjectClass(env, activity);
   if (!cls) return;
@@ -685,6 +697,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { "nativeWake", "()V", (void *)nativeWake },
   };
   if ((*env)->RegisterNatives(env, cls, mk, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  JNINativeMethod mweb[] = {
+    { "nativeWebChanged", "()V", (void *)nativeWebChanged },
+  };
+  if ((*env)->RegisterNatives(env, cls, mweb, 1) != 0) jniFailed(env);  /* (an activity of before 0.99.33) */
   JNINativeMethod mi[] = {
     { "nativeCompose", "(Ljava/lang/String;I)V", (void *)nativeCompose },
     { "nativeKey", "(IZ)V", (void *)nativeKey },

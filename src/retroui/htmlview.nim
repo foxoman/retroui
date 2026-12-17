@@ -50,6 +50,7 @@ import core, widgets, markdown, pixelicons, nerdicons, imaging, htmldom, htmllay
 import webp, gifanim, frameprof, gpubackend
 import uirelays/[services, input]
 import webnative
+import memwatch                    # (0.99.33: pages hidden let go when memory runs short)
 export webnative.WebPermission, webnative.WebDownload, webnative.webPageBase, webnative.webFramesBySnapshot
 export webnative.WebSecurity, webnative.WebMenu, webnative.WebCapability, webnative.WebRuleAction,
        webnative.WebRule, webnative.WebInjection   # (0.99.32: a browser's)
@@ -1474,6 +1475,13 @@ type
     place*: proc (key: string; r: Rect; under: bool) {.nimcall.}
       ## each frame the page is drawn: its place, the window's logical pixels, under the app's
       ## drawing or over it -- for an engine whose view the kit lays out (a package's `glueView`)
+    sleep*: proc (key: string) {.nimcall.}
+      ## (0.99.33) the page let go of, its history and place kept (`webSuspend`) -- its memory given
+      ## back; shown again, it comes back. nil: `setting(key, "sleep", "1")`, else `suspend`
+    told*: proc (): int {.nimcall.}
+      ## (0.99.33) how many times it said a page changed, from the start -- it wakes the app then
+      ## (`webNativeChanged`); its pages are taken when it changes and every 5 seconds, not looked
+      ## at every second at rest. nil: it does not say (looked at as before)
   WebMode = enum wmKit, wmRelay, wmNative
   WebState = ref object
     ev: WebEvent                  # (0.99.21: its event, kept: `webView` gives it, not a copy)
@@ -1494,6 +1502,7 @@ type
     rect: Rect           ## ... at this place, in screen pixels
     zoomSent: float      ## ... at this zoom
     polledAt: int
+    toldSeen: int        ## (0.99.33) the engine's count of changes when it was last taken
     title: string
     progress: int
     canBack, canForward, backOut: bool
@@ -1511,6 +1520,7 @@ type
     permitSet: bool      ## (`webPermit` was called)
     snapshot: Bitmap     ## the page as it was last seen (drawn while it is hidden)
     snapAt: int          ## when one was asked (ms)
+    drawnAt: int         ## (0.99.33) when `webView` last drew it (ms): a page hidden that long
     shownAt: int         ## when the view was shown (ms; a picture taken just after
                          ## may come before the engine drew it)
     wasCovered: bool     ## it was under a menu or dialog the frame before
@@ -1572,7 +1582,9 @@ registerWebEngine("system", WebEngineProcs(
   suspend: webNativeSuspend, nav: webNativeNav, run: webNativeRun, allow: webNativeAllow,
   take: webNativeTake, snap: webNativeSnap, permit: webNativePermit, mute: webNativeMute,
   autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown,
-  frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput))
+  frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput,
+  told: (if webNativeTells: webNativeTold else: nil),
+  sleep: (when declared(webNativeSleep): webNativeSleep else: nil)))
 
 template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
 
@@ -1649,6 +1661,16 @@ proc webInfoState*(info: string): WebNativeState =
             size: (if d.len > 6: (try: parseBiggestInt(d[6]) except ValueError: -1'i64) else: -1'i64))
       # (0.99.32: its icon, how safely it came, a window asked for, a menu, find's matches)
       of 'I': result.favicon = n[1 .. ^1]
+      of 'K':
+        # (0.99.33: one of the app's shortcuts pressed in the page -- its index)
+        let k = (try: parseInt(n[1 .. ^1]) except ValueError: -1)
+        if k >= 0: result.appKeys.add k
+      of 'U':
+        # (0.99.33: a file input pressed -- several or one, the kinds it takes)
+        let u = n[1 .. ^1].split('\x03')
+        result.fileAsked = true
+        result.fileMultiple = u[0] == "1"
+        result.fileAccept = if u.len > 1: u[1] else: ""
       of 'S': result.security = WebSecurity(clamp((try: parseInt(n[1 .. ^1]) except ValueError: 0), 0, 3))
       of 'N': result.windows.add n[1 .. ^1]
       of 'C':
@@ -1750,6 +1772,18 @@ proc engPermit(w: WebState; key: string) =
   of wmKit: discard
   w.permitSent = true
 
+proc engTold(w: WebState): int =
+  ## (0.99.33: how many times the engine said a page changed; -1: it does not say)
+  case w.mode
+  of wmRelay: (if systemRelays.webChanged != nil: systemRelays.webChanged() else: -1)
+  of wmNative: (if w.engOf.told != nil: w.engOf.told() else: -1)
+  else: -1
+
+proc downloading(w: WebState): bool =
+  ## (a download not ended: its progress looked at, the engine does not tell it)
+  for d in w.downloads:
+    if not d.done and not d.failed: return true
+
 proc engTake(w: WebState; key: string): WebNativeState =
   case w.mode
   of wmRelay: relayTake(key)
@@ -1840,6 +1874,21 @@ proc sendStart(key: string; w: WebState) =
   webNativeStartScript(key, js)
   if useSystemWebView: discard systemCall("web.script", key & "\t" & js)
 
+proc webSuspend*(key: string)
+
+proc websLetGo(level: MemoryPressure) =
+  ## (0.99.33: the device short of memory -- the pictures of pages not drawn this second let go;
+  ## those hidden a minute, or every one hidden when it is critical, put to sleep: their history
+  ## and place kept, shown again as they were)
+  if level == mpNone: return
+  var sleepy: seq[string]
+  for key, w in webs:
+    if ui.now - w.drawnAt > 1000:
+      w.snapshot = nil
+      if w.mode != wmKit and not w.suspended and (level == mpCritical or ui.now - w.drawnAt > 60_000):
+        sleepy.add key
+  for key in sleepy: webSuspend(key)
+
 proc webOf(key: string): WebState =
   result = webs.getOrDefault(key, nil)
   if result == nil:
@@ -1851,6 +1900,7 @@ proc webOf(key: string): WebState =
     hooked = true
     beginFrameHooks.add webFrameHook
     stopAppHooks.add webStopAll
+    onMemoryPressure(websLetGo)
 
 proc isWeb(u: string): bool =
   let l = u.toLowerAscii
@@ -2329,6 +2379,50 @@ proc webProfile*(key, profile: string; private = false) =
   webSetting(key, "profile", profile)
   if private: webSetting(key, "private", "1")
 
+proc webAppKeysText*(): string =
+  ## (0.99.33) The app's shortcuts (`webAppKeys`) as an Android web view is told them: each the
+  ## system's key code and its Ctrl (1), Alt (2), Shift (4) and Meta (8) -- "46,1" -- a tab apart.
+  for (k, m) in webAppKeysNow():
+    let code = if systemRelays.nativeKeyOf != nil: systemRelays.nativeKeyOf(ord(k)) else: -1
+    if code < 0: continue
+    if result.len > 0: result.add '\t'
+    result.add $code & "," & $(int(CtrlPressed in m) + 2 * int(AltPressed in m) + 4 * int(ShiftPressed in m) +
+                               8 * int(GuiPressed in m))
+
+proc webAppKeys*(keys: openArray[string]) =
+  ## (0.99.33) Shortcuts that stay the app's while a page has the keyboard -- "Ctrl+L", "F9",
+  ## "Ctrl+K": the engine keeps them from the page and the app has them as if it had the keys
+  ## (`hotkeyPressed` sees them). WebKitGTK's, Android's WebView and GeckoView keep them; the
+  ## others give the page every key.
+  var list: seq[tuple[key: KeyCode; mods: set[Modifier]]]
+  for s in keys:
+    var mods: set[Modifier]
+    let parts = s.split('+')
+    var key = KeyNone
+    for i, part in parts:
+      let p = part.strip
+      if i < parts.high:
+        case p.toLowerAscii
+        of "ctrl", "cmd", "command": mods.incl CtrlPressed
+        of "alt", "option": mods.incl AltPressed
+        of "shift": mods.incl ShiftPressed
+        of "win", "super", "meta", "control": mods.incl (if p.toLowerAscii == "control": CtrlPressed else: GuiPressed)
+        else: discard
+      else:
+        let want = case p
+                   of "\\": "Backslash"
+                   of "/": "Slash"
+                   of ",": "Comma"
+                   of ".": "Period"
+                   of "[": "LeftBracket"
+                   of "]": "RightBracket"
+                   else: p
+        for k in KeyCode:
+          if k != KeyNone and cmpIgnoreCase(($k)[3 .. ^1], want) == 0: key = k
+    if key != KeyNone: list.add (key, mods)
+  setWebAppKeys(list)
+  if useSystemWebView: discard systemCall("web.keys", webAppKeysText())
+
 proc webSuspend*(key: string) =
   ## (0.99.32) The page let go of -- its engine's memory given back -- its history and its place in
   ## the page kept: a tab asleep. Shown again (`webView`, or `webRestore`), it comes back as it was.
@@ -2340,7 +2434,8 @@ proc webSuspend*(key: string) =
     discard systemCall("web.suspend", key)
     w.shown = false
   of wmNative:
-    if w.engOf.setting != nil: w.engOf.setting(key, "sleep", "1")
+    if w.engOf.sleep != nil: w.engOf.sleep(key)          # (0.99.33: WebKitGTK's)
+    elif w.engOf.setting != nil: w.engOf.setting(key, "sleep", "1")
     elif w.engOf.suspend != nil: w.engOf.suspend(key)
     w.shown = false
   of wmKit: discard
@@ -2417,9 +2512,10 @@ proc webCapabilities*(engineName = ""): set[WebCapability] =
     if x.name == (if name.len == 0: "system" else: name):
       if x.e.available != nil and not x.e.available(): return
       if x.e.caps != nil: return x.e.caps()
-      result.incl wcSessions
+      result.incl {wcSessions, wcZoom}    # (0.99.33: `show` takes its zoom, every engine)
+      if x.name == "system": result.incl wcFileChooser   # (WebKitGTK's, WebView2's, WKWebView's own)
       if x.e.snap != nil: result.incl wcSnapshot
-      if x.e.restore != nil: result.incl wcSuspend
+      if x.e.restore != nil or x.e.sleep != nil: result.incl wcSuspend
       if x.e.find != nil: result.incl wcFind
       if x.e.rules != nil: result.incl {wcIntercept, wcRedirect}
       if x.e.inject != nil: result.incl wcInject
@@ -2931,19 +3027,28 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       #  that give it later)
       # (when it did something since the last; else every 10 seconds, for what
       #  moves by itself)
+      # (0.99.33: an engine that tells: when it did something only -- one asked every 10 seconds
+      # took a picture of a page at rest)
+      let told = w.engTold()
       if w.mode == wmNative and not w.framed and w.progress >= 100 and ui.now - w.shownAt >= 300 and
-         ((ui.now - w.snapAt > 2000 and w.changedAt > w.snapAt) or ui.now - w.snapAt > 10000):
+         ((ui.now - w.snapAt > 2000 and w.changedAt > w.snapAt) or
+          (told < 0 and ui.now - w.snapAt > 10000)):
         w.engSnap(key)
       # what the page does by itself (links followed, its title, loading,
       # what its scripts post)
       # (closer while it scrolls -- the kit's scroll bar follows it -- and
       #  while it loads or has just done something; a page at rest less often)
+      # (0.99.33: an engine that tells -- WebKitGTK's, Android's -- taken when it said a page
+      # changed, and every 5 seconds: a page at rest costs no frame)
+      let quiet = told >= 0 and not w.downloading()
       let every = if w.ownBars and ui.now - w.sbAt < 500: 30
+                  elif quiet: 5000
                   elif w.progress < 100 or ui.now - w.changedAt < 3000: 100
                   elif ui.now - w.changedAt < 10_000: 250
                   else: 1000
-      if ui.now - w.polledAt >= every or ui.now < w.polledAt:
+      if (told >= 0 and told != w.toldSeen) or ui.now - w.polledAt >= every or ui.now < w.polledAt:
         w.polledAt = ui.now
+        w.toldSeen = told
         let st = w.engTake(key)
         if (st.url.len > 0 and st.url != w.cur) or
            ((st.url.len > 0 or st.title.len > 0) and st.title != w.title) or
@@ -2982,6 +3087,12 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
         for p in st.asked:
           if p notin w.refused: w.refused.add p
         for d in st.downloads: w.downloads.add d
+        # (0.99.33: the app's shortcuts the page kept for it: pressed as if the app had the keys)
+        for k in st.appKeys:
+          let (key, mods) = webAppKeyAt(k)
+          if key != KeyNone:
+            feedEvent(Event(kind: KeyDownEvent, key: key, mods: mods))
+            feedEvent(Event(kind: KeyUpEvent, key: key, mods: mods))
         if st.snapshot != nil: w.snapshot = st.snapshot
         # (0.99.32: what a browser needs to know)
         if st.favicon.len > 0 and st.favicon != w.favicon: w.favicon = st.favicon
@@ -2991,10 +3102,8 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
         if st.findTotal != 0 or st.findCurrent != 0: (w.findCurrent, w.findTotal) = (st.findCurrent, st.findTotal)
       # (what the engine says is looked at often while the page moves, then
       # once a second: a page at rest costs a frame a second, not four)
-      wakeIn(if w.ownBars and ui.now - w.sbAt < 500: 30
-             elif w.progress < 100 or ui.now - w.changedAt < 3000: 100
-             elif ui.now - w.changedAt < 10_000: 250
-             else: 1000)
+      # (0.99.33: one that tells wakes the app itself; 5 seconds the most it waits)
+      wakeIn(every)
     keepSet(wev.url, w.cur)
     keepSet(wev.title, w.title)
     wev.progress = w.progress
@@ -3138,5 +3247,6 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   ## it is kept (where the app changes things before it is done with it, a plain `let` is a copy:
   ## two texts a frame); it holds until the next `webView` of that key.
   let w = webOf(key)
+  w.drawnAt = ui.now
   webViewIn(w, w.ev, url, height, key, engine, under, engineName, inFrame)
   w.ev

@@ -360,4 +360,7 @@ else:
         $none & " without it)"
   setGpuMode(gmCpu)
 
+# (0.99.33: the off-screen context let go of -- Mesa's EGL keeps blocks reachable only from its
+# display until it is ended: Valgrind's "definitely lost" in the nightly's memory job)
+if gpuHere and not directGpu: egl.close()
 echo "v0.99.15: ", passed, " checks passed"

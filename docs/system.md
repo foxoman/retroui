@@ -409,7 +409,9 @@ screen's own rate at rest (`ANativeWindow_setFrameRate`); Windows' DWM (`DwmFlus
 frame callback --, and on a hot phone (Android 11's thermal status, 3 and above) draws with one
 thread. The system's own word that memory is short -- Android's `onLowMemory`, iOS's memory
 warning -- tells the caches at once (`memoryPressure` is `mpCritical` for ten seconds after it;
-`onMemoryPressure`'s procs are called).
+`onMemoryPressure`'s procs are called). 0.99.33: the web views too -- the pictures of pages not
+drawn this second let go, pages hidden a minute (every one hidden, when it is critical) put to
+sleep (`webSuspend`: their history and place kept; with WebKitGTK about 100 MB each).
 
 **Game controllers** (`retroui/game`'s `pad(i)`): the same buttons and sticks everywhere, in the
 web's standard layout:

@@ -21,7 +21,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, os, strutils, tables]
-import retroui, retroui/[glue, webnative]
+import retroui, retroui/[glue, webnative, systemfiles]
 
 retroGlue(android = "android")
 
@@ -31,6 +31,9 @@ when defined(android):
   var
     placed: Table[string, bool]          # (the pages laid out: under the drawing or over it)
     noteHook = false
+    told = 0                             # (0.99.33: how many times a page said it changed)
+    fileAsks: Table[string, bool]        # (0.99.33: pages whose file input waits for the picker)
+    keysSent = 0                         # (0.99.33: the app's shortcuts as last told, `webAppKeys`)
 
   proc call(what: string; args: varargs[string]): string = glueCall(geckoClass, what, args)
 
@@ -39,12 +42,28 @@ when defined(android):
   proc gShow(key: string; r: Rect; url: string; zoom: float) =
     if not noteHook:
       noteHook = true
-      onGlue("gecko", proc (event, data: string) = ui.redraw = true)   # (a page said something)
-    discard call("show", key, url)
+      onGlue("gecko", proc (event, data: string) =   # (a page said something: taken now)
+        inc told
+        ui.redraw = true)
+    discard call("show", key, url, $zoom)
 
   proc gPlace(key: string; r: Rect; under: bool) =
     glueView("gecko:" & key, r, under = under)
     placed[key] = under
+    if keysSent != webAppKeysVersion():
+      keysSent = webAppKeysVersion()
+      discard call("keys", webAppKeysText().split('\t'))
+    # (0.99.33: a page's file input -- the system's picker, its file given to the page; left, none)
+    if fileAsks.hasKey(key):
+      var open = fileAsks[key]
+      var path = ""
+      if systemFileDialog(open, path, false, "gecko-file:" & key):
+        discard call("file", key, "file://" & path)
+        fileAsks.del key
+      elif not open:
+        discard call("file", key)
+        fileAsks.del key
+      else: fileAsks[key] = open
 
   proc gHide(key: string) = discard call("hide", key)
   proc gSuspend(key: string) = discard call("hide", key)
@@ -61,7 +80,12 @@ when defined(android):
     of wnPrint: discard
   proc gRun(key, js: string) = discard call("run", key, js)
   proc gAllow(key: string; hosts: seq[string]) = discard call("allow", @[key] & hosts)
-  proc gTake(key: string): WebNativeState = webInfoState(call("info", key))
+  proc gTake(key: string): WebNativeState =
+    result = webInfoState(call("info", key))
+    if result.fileAsked:
+      if hasSystemFiles(): fileAsks[key] = true
+      else: discard call("file", key)      # (no picker here: the page told none)
+  proc gTold(): int = told
   proc gSnap(key: string) =
     discard call("snap", key, getTempDir() / ("gecko-" & $getCurrentProcessId() & "-" & key & ".png"))
   proc gPermit(key: string; allowed: set[WebPermission]) =
@@ -89,11 +113,56 @@ when defined(android):
   registerWebEngine("gecko", WebEngineProcs(
     available: gAvailable, show: gShow, hide: gHide, close: gClose, suspend: gSuspend, nav: gNav,
     run: gRun, allow: gAllow, take: gTake, snap: gSnap, permit: gPermit, restore: gRestore,
-    find: gFind, setting: gSetting, rules: gRules, inject: gInject, caps: gCaps, place: gPlace))
+    find: gFind, setting: gSetting, rules: gRules, inject: gInject, caps: gCaps, place: gPlace,
+    told: gTold))
 else:
   # (no GeckoView here: the engine registered as not there, the system's pages instead)
   proc gNone(): bool = false
   registerWebEngine("gecko", WebEngineProcs(available: gNone))
+
+type
+  GeckoExtension* = object
+    ## (0.99.33) A web extension put in GeckoView (`geckoExtensions`).
+    id*, name*, version*: string
+    enabled*: bool
+    failed*: bool       ## it could not be put in: `id` is the address it was asked from
+  GeckoTracking* = enum
+    ## (0.99.33) How much of the trackers GeckoView keeps out, every page (`geckoTracking`).
+    gtOff, gtStandard, gtStrict
+
+proc geckoExtensions*(): seq[GeckoExtension] =
+  ## (0.99.33) The extensions put in (the package's own not among them), as GeckoView last said --
+  ## asked again each call, the answer here a frame or so later. Android with GeckoView only.
+  when defined(android):
+    for item in call("ext").split('\x02'):
+      if item.len == 0: continue
+      if item[0] == '!':
+        result.add GeckoExtension(id: item[1 .. ^1], failed: true)
+        continue
+      let f = item.split('\x03')
+      if f.len >= 4: result.add GeckoExtension(id: f[0], name: f[1], version: f[2], enabled: f[3] == "1")
+
+proc geckoInstallExtension*(url: string) =
+  ## (0.99.33) A web extension put in from `url` (an .xpi: addons.mozilla.org's, or a file's
+  ## address), given what it asks for -- ask the person first. `geckoExtensions` shows it once in.
+  when defined(android): discard call("ext.install", url)
+  else: discard url
+
+proc geckoRemoveExtension*(id: string) =
+  ## (0.99.33) The extension `id` taken out.
+  when defined(android): discard call("ext.remove", id)
+  else: discard id
+
+proc geckoEnableExtension*(id: string; on: bool) =
+  ## (0.99.33) The extension `id` turned on or off.
+  when defined(android): discard call("ext.enable", id, if on: "1" else: "0")
+  else: discard (id, on)
+
+proc geckoTracking*(level: GeckoTracking) =
+  ## (0.99.33) How much GeckoView keeps trackers out, every page: none, its standard lists, or
+  ## strict (more pages may break).
+  when defined(android): discard call("tracking", $ord(level))
+  else: discard level
 
 proc geckoBlockList*(hosts: openArray[string]; patterns: openArray[string] = [];
                      spared: openArray[string] = []) =

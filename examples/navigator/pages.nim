@@ -92,6 +92,19 @@ Ctrl (Cmd on a Mac) or the middle button opens in a tab behind, which loads
 when you go to it; a link for a new window opens in a new tab. Close a tab
 with its x or Ctrl+W, and bring the last one closed back with Ctrl+Shift+T.
 Drag a tab to move it; right-click it for its menu.</p>
+<h3>The sidebar, two tabs side by side, the palette</h3>
+<p><i>View &gt; Tabs Sidebar</i> (F9) puts the tabs down the left instead:
+drag them into another order, close one with its x, and swipe to the
+sidebar's second page for a picture of each. <i>View &gt; Split View</i>
+(Ctrl+\) shows two tabs side by side, the bar between them dragged where you
+want it. <i>View &gt; Command Palette</i> (Ctrl+K) is one box that finds your
+tabs, the pages you visited and the menus' commands together: type a few
+letters, then Enter, or an address to go there.</p>
+<h3>A link: open it, peek at it</h3>
+<p>Right-click a link, or hold your finger on it: <i>Open Link in New Tab</i>,
+<i>Peek at Link</i> -- the page in a window over this one, made whole or
+closed with Esc -- and <i>Copy Link Address</i>. A page that opens a window
+of its own opens it as a new tab.</p>
 <h3>Private tabs</h3>
 <p><i>File &gt; New Private Tab</i> (Ctrl+Shift+N) opens a tab whose pages are
 not kept: not in the history, not in the session brought back at the next
@@ -123,9 +136,11 @@ this is in <i>Options &gt; Security Preferences</i>.</p>
 <p>A link of this site is loaded ahead while the pointer rests on it, so it
 opens at once when you click. In <i>Options &gt; Network Preferences</i> you
 can also keep videos and sounds from playing until you click. Tabs you have
-not looked at for five minutes sleep: they free their memory and load their
-page again when you go back to them (and a tab behind is paused at once,
-where the engine can).</p>
+not looked at for five minutes sleep: they free their memory -- about 100 MB
+a page with WebKitGTK -- and come back where they were, Back and all, when you
+go to them (a tab behind is paused at once, where the engine can). Right-click
+a tab and choose <i>Put to Sleep</i> to do it now. When the computer runs short
+of memory, the tabs behind sleep at once.</p>
 <h3>Size, full screen, video</h3>
 <p>The <b>Zoom</b> slider in the status bar makes the page larger or smaller
 (Ctrl and +, Ctrl and -, Ctrl+0 too). A video's full-screen button fills the
@@ -162,9 +177,11 @@ cookies, so you are signed out, their stored data and the cache.</p>
 <tr><td><kbd>Ctrl++</kbd>, <kbd>Ctrl+-</kbd>, <kbd>Ctrl+0</kbd></td><td>Larger, Smaller, Actual Size</td></tr>
 <tr><td><kbd>Ctrl+Shift+S</kbd></td><td>a screenshot to mark up</td></tr>
 <tr><td><kbd>F11</kbd></td><td>Full Screen</td></tr>
+<tr><td><kbd>F9</kbd>, <kbd>Ctrl+\</kbd>, <kbd>Ctrl+K</kbd></td><td>Tabs Sidebar, Split View, Command Palette</td></tr>
 </table>
-<p>While a page has the keyboard, its own keys come first: click the tool bar
-or the Location box for these.</p>
+<p>These keys are Retro Navigator's even while a page has the keyboard (with
+WebKitGTK, Android's WebView and GeckoView): the page has the rest, Esc among
+them.</p>
 <h3>Bookmarks and the Go menu</h3>
 <p><i>Bookmarks &gt; View Bookmarks</i> lists them: go to one, or remove it.
 The <i>Go</i> menu lists the pages of this session, the last first; the
@@ -174,6 +191,11 @@ them (<i>Clear Browsing Data</i>).</p>
 <p>Retro Navigator draws its window itself and leaves the pages to the
 system: WebView2 on Windows, WebKit on macOS and iOS, WebKitGTK on Linux
 (<i>libwebkit2gtk-4.1</i>), Android's WebView. Where there is none, it shows
-its own pages and offers to open the others in your browser.</p>
+its own pages and offers to open the others in your browser. Built with
+GeckoView (Android), <i>Options &gt; Web Engine</i> chooses the system's or
+Firefox's own: GeckoView's tabs keep their pages in their own processes, its
+<i>Tracking Protection</i> is off, standard or strict, and <i>Extensions</i>
+puts in a Firefox extension from its address (an .xpi), turns one off or takes
+it out. A page's file button asks the system's picker with either.</p>
 </div></body></html>
 """

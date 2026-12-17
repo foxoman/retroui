@@ -1235,10 +1235,12 @@ proc toolStops(): seq[GradientStop]
 proc dropRecovery(dw: DocWin)
 
 proc forgetDoc(dw: DocWin)
+proc forgetWin(dw: DocWin)
 
 proc closeDoc(dw: DocWin) =
   dw.dropRecovery()
   forgetDoc(dw)
+  forgetWin(dw)
   let i = docs.find(dw)
   if i >= 0: docs.delete(i)
   if tabCur == dw:
@@ -5955,9 +5957,29 @@ proc forgetDoc(dw: DocWin) =
   if genRun.d == d: genRun.d = nil
   if fitRun.d == d: fitRun.d = nil
   if mine(fitRun.layer): fitRun.layer = nil
+  # (0.99.33: the artboards' names, Print's dialog, Text Wrap's handle and the 360 view kept one
+  # too -- an hour of random input on CI ended with three images closed and still held)
+  if abName.d == d: drop(abName)
+  if abRenameAt.d == d: drop(abRenameAt)
+  if abPages.d == d: drop(abPages)
+  if prDlg.d == d: drop(prDlg)
+  if wrapGrab.dw == dw or mine(wrapGrab.layer): drop(wrapGrab)
+  if cast[pointer](d) in view360: view360.del(cast[pointer](d))
+  for v in view360.mvalues:
+    if v.src == d: v.src = nil     # (Apply View then says the 360 picture was closed)
   boxCache.clear()
   chanThumbs.clear()               # (keyed by where the image was: a new one may come there)
   GC_fullCollect()                 # (an image's parts that point at each other: let go now)
+
+proc forgetWin(dw: DocWin) =
+  ## (a window closed -- not a book's page turned: the book dialogs and Save PDF that were for
+  ## it let go of the book, and its page shown with it)
+  proc its(bw: BookWin): bool = bw != nil and bw.dw == dw
+  if its(bookPdf): bookPdf = nil
+  if its(exDlg.bw): exDlg.bw = nil
+  if its(blDlg.bw): blDlg.bw = nil
+  if its(bk.bw): bk.bw = nil
+  if its(prDlg.bw): prDlg.bw = nil
 
 proc headlessRun(args: seq[string]) =
   ## The command line without a window (--headless): the files opened, the commands and scripts

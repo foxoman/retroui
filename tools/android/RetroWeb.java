@@ -436,6 +436,12 @@ public final class RetroWeb {
 
   static void refused(Web w, String what) {
     synchronized (w.notes) { w.notes.add("p" + what); }
+    told();
+  }
+
+  /** (0.99.33) The app told a page changed: it takes the page then, not every second. */
+  static void told() {
+    try { RetroActivity.nativeWebChanged(); } catch (Throwable t) { }
   }
 
   /** <input type=file>: the system's picker, its answer from the activity. */
@@ -464,6 +470,7 @@ public final class RetroWeb {
     @JavascriptInterface
     public void post(String m) {
       synchronized (web.notes) { web.notes.add("m" + (m == null ? "" : m)); }
+      told();
     }
   }
 
@@ -492,6 +499,22 @@ public final class RetroWeb {
   // (0.99.32) the rules of each request ("web.rules": pattern, allow / block / redirect, to) and the
   // scripts and styles of each site's pages ("web.inject": site, at its start, script, style)
   static volatile String[][] rules = new String[0][];
+  /** (0.99.33) The app's shortcuts kept from its pages ("web.keys"): Android's key code and its
+   *  Ctrl (1), Alt (2), Shift (4), Meta (8) -- the page never sees them, the app is told ("K"). */
+  static volatile int[][] appKeys = new int[0][];
+
+  static int metaOf(KeyEvent e) {
+    return (e.isCtrlPressed() ? 1 : 0) | (e.isAltPressed() ? 2 : 0) | (e.isShiftPressed() ? 4 : 0) |
+           (e.isMetaPressed() ? 8 : 0);
+  }
+
+  /** (0.99.33) The index of the app's shortcut this key is, -1 none. */
+  static int appKey(int code, KeyEvent e) {
+    int[][] ks = appKeys;
+    int m = metaOf(e);
+    for (int i = 0; i < ks.length; i++) if (ks[i][0] == code && ks[i][1] == m) return i;
+    return -1;
+  }
   static volatile String[][] injections = new String[0][];
 
   /** (0.99.32) A rule's or an injection's pattern matches `url`: "" any; with "*" the whole address
@@ -586,6 +609,7 @@ public final class RetroWeb {
     synchronized (w.notes) {
       w.notes.add("C" + (int) w.touchX + "\u0003" + (int) w.touchY + "\u0003" + link + "\u0003" + image + "\u0003");
     }
+    told();
     return true;
   }
   static boolean watching;
@@ -779,6 +803,7 @@ public final class RetroWeb {
         if (l.startsWith("http:") || l.startsWith("https:")) {
           if (allowed(nw, url)) return false;
           synchronized (nw.notes) { nw.notes.add("b" + url); }   // the app is told
+          told();
           return true;
         }
         if (l.startsWith("file:") || l.startsWith("about:") || l.startsWith("data:")) return false;
@@ -798,6 +823,7 @@ public final class RetroWeb {
         if (nw.start.length() > 0) view.evaluateJavascript(nw.start, null);
         String inj = injectFor(nw.url, true);
         if (inj.length() > 0) view.evaluateJavascript(inj, null);
+        told();
       }
       @Override
       public void onPageFinished(WebView view, String url) {
@@ -807,11 +833,13 @@ public final class RetroWeb {
         nw.canForward = view.canGoForward();
         String inj = injectFor(nw.url, false);
         if (inj.length() > 0) view.evaluateJavascript(inj, null);
+        told();
       }
       @Override
       public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler h, android.net.http.SslError e) {
         nw.security = 3;                    // (0.99.32: told, and not gone on with)
         h.cancel();
+        told();
       }
       @Override
       public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail d) {
@@ -822,6 +850,7 @@ public final class RetroWeb {
         try { remove(nw); view.destroy(); } catch (Throwable t) { }
         nw.gone = true;
         synchronized (nw.notes) { nw.notes.add("g"); }
+        told();
         return true;
       }
       @Override
@@ -829,17 +858,18 @@ public final class RetroWeb {
         nw.url = url == null ? "" : url;
         nw.canBack = view.canGoBack();
         nw.canForward = view.canGoForward();
+        told();
       }
     });
     v.setWebChromeClient(new WebChromeClient() {
       @Override
-      public void onProgressChanged(WebView view, int p) { nw.progress = p; }
+      public void onProgressChanged(WebView view, int p) { nw.progress = p; told(); }
       @Override
       public void onShowCustomView(android.view.View view, CustomViewCallback cb) { showFull(a, nw, view, cb); }
       @Override
       public void onHideCustomView() { endFull(a); }
       @Override
-      public void onReceivedTitle(WebView view, String t) { nw.title = t == null ? "" : t; }
+      public void onReceivedTitle(WebView view, String t) { nw.title = t == null ? "" : t; told(); }
       @Override
       public void onReceivedIcon(WebView view, Bitmap icon) {
         // (0.99.32: its icon, a PNG in the app's cache -- one a site)
@@ -854,6 +884,7 @@ public final class RetroWeb {
           o.close();
           nw.favicon = f.getAbsolutePath();
           nw.iconTold = false;
+          told();
         } catch (Throwable t) { }
       }
       @Override
@@ -868,6 +899,7 @@ public final class RetroWeb {
             if (!told) {
               told = true;
               synchronized (nw.notes) { nw.notes.add("N" + url); }
+              told();
             }
             v2.post(new Runnable() { public void run() { try { peek.destroy(); } catch (Throwable t) { } } });
             return true;
@@ -936,6 +968,7 @@ public final class RetroWeb {
         } catch (Throwable t) {
           synchronized (nw.notes) { nw.notes.add("d" + url + "\u0003\u00030\u0003-1"); }
         }
+        told();
       }
     });
     v.addJavascriptInterface(new Bridge(nw), "retro");
@@ -944,6 +977,19 @@ public final class RetroWeb {
       public void onFindResultReceived(int at, int count, boolean done) {
         if (!done) return;
         synchronized (nw.notes) { nw.notes.add("F" + (count > 0 ? at + 1 : 0) + "\u0003" + count); }
+        told();
+      }
+    });
+    // (0.99.33: the app's shortcuts -- its Ctrl+L, its F9 -- kept from the page and told)
+    v.setOnKeyListener(new View.OnKeyListener() {
+      public boolean onKey(View vv, int code, KeyEvent e) {
+        int k = appKey(code, e);
+        if (k < 0) return false;
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+          synchronized (nw.notes) { nw.notes.add("K" + k); }
+          told();
+        }
+        return true;
       }
     });
     v.setOnTouchListener(new View.OnTouchListener() {
@@ -1223,6 +1269,15 @@ public final class RetroWeb {
       });
       return "1";
     }
+    if (what.equals("keys")) {
+      ArrayList<int[]> l = new ArrayList<int[]>();
+      for (String s : a) {
+        String[] p = s.split(",");
+        if (p.length == 2) try { l.add(new int[] { Integer.parseInt(p[0]), Integer.parseInt(p[1]) }); } catch (Throwable t) { }
+      }
+      appKeys = l.toArray(new int[0][]);
+      return "1";
+    }
     if (what.equals("rules")) {
       // (0.99.32) the rules, \2 between them: pattern \3 allow/block/redirect \3 to
       StringBuilder j = new StringBuilder(a.length > 0 ? a[0] : "");
@@ -1243,7 +1298,7 @@ public final class RetroWeb {
     }
     if (what.equals("caps")) {
       // (0.99.32) what Android's WebView does here (no cookies apart: they are the app's)
-      String c = "sessions,suspend,snapshot,find,contextmenu,newwindow,intercept,redirect,inject,useragent,desktopmode";
+      String c = "sessions,suspend,snapshot,find,contextmenu,newwindow,intercept,redirect,inject,useragent,desktopmode,zoom,filechooser";
       if (Build.VERSION.SDK_INT >= 29) c += ",forcedark";
       if (canFrame(act)) c += ",inframe";
       return c;

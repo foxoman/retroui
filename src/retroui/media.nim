@@ -56,6 +56,7 @@ from std/math import round
 import gfx, core, widgets, platform, pixelicons, imaging, simdkit
 import uirelays/services
 import mediaaudio, mediagif, mediagst, mediaplayer
+import memwatch   # (0.99.33: short of memory, a video not shown lets its player go)
 when defined(linux) and not androidApp and not defined(wasm):
   import videotexture      # (0.99.22: a picture in dma-bufs drawn by OpenGL ES: `useDmabufVideo`)
 
@@ -471,6 +472,26 @@ proc hideCovered() =
       v.gst.pause()                  # (a sound plays on: `closeVideo` stops it)
       v.playing = false
 
+proc videosLetGo(level: MemoryPressure) =
+  ## (0.99.33) Short of memory: a video not drawn for a few frames and not playing lets its player
+  ## go -- GStreamer's pipeline and its decoders, Media Foundation's, AVFoundation's -- and opens
+  ## again where it was when it is drawn (the Control Gallery's System tab, hidden, kept 13 MB so).
+  if level < mpLow: return
+  for key, v in videos:
+    if v.headless or v.audio or v.playing or v.gst == nil or ui.frameNo - v.drawnFrame <= 2: continue
+    if v.pos > 0 and v.askSeek < 0: v.askSeek = v.pos
+    v.gst.close()
+    v.gst = nil
+    v.tried = false
+    when declared(closeVideoTexture): closeVideoTexture("video:" & key)
+
+proc videoPlayersOpen*(): int =
+  ## (0.99.33) How many `videoView` and `audioView` players hold the system's player open now:
+  ## a video drawn, or paused and not let go of yet -- short of memory one not drawn is (for a
+  ## memory log, a test).
+  for v in videos.values:
+    if v.gst != nil or v.sound != NoSound: inc result
+
 proc timeText(ms: int): string =
   let s = max(0, ms) div 1000
   $(s div 60) & ":" & align($(s mod 60), 2, '0')
@@ -667,6 +688,10 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   ## `videoTracks`, `chooseVideoTrack`, `videoCue`; opened ahead: `preloadVideo`. A stream's
   ## player of its own on Android (Media3: HLS, MPEG-TS, FFmpeg's sound): `retro_exoplayer`'s
   ## `streamView`.
+  ##
+  ## (0.99.33) Short of memory, a video not drawn and not playing -- on a tab behind -- lets its
+  ## player go (its pipeline, its decoders) and opens again where it was when it is drawn;
+  ## `videoPlayersOpen` counts the players open.
   let k = if key.len > 0: key else: path
   let shownName = if title.len > 0: title else: path.extractFilename
   var v = videos.getOrDefault(k)
@@ -679,6 +704,7 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   if not videoHook:
     videoHook = true
     endFrameHooks.add hideCovered
+    onMemoryPressure(videosLetGo)
   let barH = if controls: CtrlH + dp(6) else: 0
   let hh = if height < 0: remainingH() else: height
   let r = place(if w > 0: w else: 0, hh, fill = w <= 0)
@@ -979,6 +1005,7 @@ proc audioPlayer*(path: string; key: string; autoplay = false; speed = 1.0): Vid
   if not videoHook:
     videoHook = true
     endFrameHooks.add hideCovered
+    onMemoryPressure(videosLetGo)
   v.drawnFrame = ui.frameNo
   let exists = isStream(path) or fileExists(path)
   if not exists: v.error = "There is no file " & path.extractFilename & "."

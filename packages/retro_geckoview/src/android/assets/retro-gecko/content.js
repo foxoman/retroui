@@ -11,7 +11,12 @@ function style(css) {
   (document.head || document.documentElement).appendChild(s);
 }
 
-port.onMessage.addListener(m => { if (m.t === "run") run(m.js); });
+// (0.99.33: the tab's zoom -- the page drawn so much larger, its layout as at that size)
+function zoom(z) { document.documentElement.style.zoom = z === 1 ? "" : String(z); }
+port.onMessage.addListener(m => {
+  if (m.t === "run") run(m.js);
+  else if (m.t === "zoom") zoom(m.z);
+});
 
 // (the page's own `retro.post(text)`: to the app, as Android's WebView pages have it)
 exportFunction(function (text) { port.postMessage({ t: "post", m: String(text) }); },

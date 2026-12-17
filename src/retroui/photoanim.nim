@@ -13,11 +13,14 @@
 import std/tables
 import gfx, photo
 
-var boxCache: Table[(pointer, int), Rect]   # (a layer and its `ver`: where its content is)
+var boxCache: Table[(int, int), Rect]   # (a layer's uid and its `ver`: where its content is --
+                                        # 0.99.33: not its address, which a new layer takes again
+                                        # once one is freed: a stale box moved a frame's pixels
+                                        # away, the 32-bit run's)
 
 proc boxOf(d: Doc; L: Layer): Rect =
   if L.group or L.adjust.kind.len > 0: return rect(0, 0, 0, 0)
-  let k = (cast[pointer](L), L.ver)
+  let k = (L.uidOf, L.ver)
   if k in boxCache: return boxCache[k]
   if boxCache.len > 4096: boxCache.clear()
   result = d.layerBox(L)

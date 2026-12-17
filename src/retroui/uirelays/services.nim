@@ -57,6 +57,14 @@ type
       ## notification's button, a share, a package's event, a media key (Android: Java woke the
       ## native loop for it) --, counted from the start; `askJava` asks for them only when it
       ## changed. nil: not said here (asked as before).
+    nativeKeyOf*: proc (key: int): int {.gcsafe, nimcall.}
+      ## (0.99.33) The system's own code of a key (`ord` of a KeyCode; Android: its KEYCODE_), -1
+      ## when it has none: what a web view is told of the app's shortcuts it keeps from its page.
+      ## nil: not said here.
+    webChanged*: proc (): int {.gcsafe, nimcall.}
+      ## (0.99.33) How many times the system's web view said a page changed (its address, title,
+      ## loading, a post of its script...), counted from the start: a page is taken when it
+      ## changed, not looked at every second. nil: not said here (looked at as before).
 
   WindowPart* = enum
     ## A part of a window whose frame the app draws itself: what the mouse

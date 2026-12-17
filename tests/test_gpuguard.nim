@@ -80,6 +80,11 @@ restart("failed OpenGL 5\n")
 check drawnWithGpu(), "RETRO_GPU=1: tried whatever the guard says"
 delEnv("RETRO_GPU")
 
+# (0.99.33, #15: a name with a space -- Direct3D's -- read whole, its count kept and added to)
+restart("starting Direct3D 12\nfailed Direct3D 12 1\nfailed Direct3D 11 1\n")
+check "failed Direct3D 12 2" in readFile(guard) and "failed Direct3D 11 1" in readFile(guard),
+      "Direct3D's names read: its stops counted (" & readFile(guard).strip & ")"
+
 setGpuMode(gmCpu)
 check not fileExists(guard), "the mode changed by hand: the counts forgotten"
 removeDir(guard.parentDir)

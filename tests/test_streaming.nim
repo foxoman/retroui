@@ -36,6 +36,22 @@ check r.status == 200 and r.body.len == 0 and got == want, "the body as it came,
 check told == want.len, "its size, as the server said it"
 when not defined(android) and not defined(ios):
   check pieces > 1, "in pieces (" & $pieces & ")"
+  # (0.99.33: the curl command too -- a 32-bit program has no libcurl: the body as curl writes it)
+  putEnv("RETRO_HTTP_CURL_COMMAND", "1")
+  got = ""
+  pieces = 0
+  let rc = httpRequest("GET", base & "/file.bin", onChunk = proc (data: string; total: int64): bool =
+    {.cast(gcsafe).}:
+      got.add data
+      inc pieces
+      told = total
+    true)
+  delEnv("RETRO_HTTP_CURL_COMMAND")
+  if rc.error.startsWith("neither libcurl nor the curl command"):
+    echo "  (no curl command here: its pieces not tried)"
+  else:
+    check rc.status == 200 and got == want and pieces > 1 and told == want.len,
+          "the curl command's body in pieces too (" & $pieces & ", " & rc.error & ")"
 # stopped by the answer to a piece
 var n = 0
 let s = httpRequest("GET", base & "/slow", onChunk = proc (data: string; total: int64): bool =

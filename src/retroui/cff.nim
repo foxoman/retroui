@@ -90,6 +90,9 @@ proc readDict(s: string; a, b: int): Table[int, seq[float]] =
   ## default values kept.)
   var ops: seq[float]
   var i = a
+  # (0.99.33: a DICT is small -- one said to run on a megabyte, read for each of thousands of font
+  # dicts, took the fuzzer half a minute)
+  let b = min(b, a + 65536)
   while i < b and i < s.len:
     let c = u8(s, i)
     if c == 23:
@@ -132,7 +135,11 @@ proc readDict(s: string; a, b: int): Table[int, seq[float]] =
             of 14: txt.add '-'
             of 15: break reading
             else: discard
-      ops.add(try: parseFloat(txt) except ValueError: 0.0)
+      # (0.99.33: a real kept within +-2e9, not a number 0 -- `int` of "1E999" was undefined, the
+      # fuzzer's)
+      var v = try: parseFloat(txt) except ValueError: 0.0
+      if v != v: v = 0.0
+      ops.add clamp(v, -2e9, 2e9)
     elif c >= 32 and c <= 246:
       ops.add float(c - 139)
       inc i
@@ -158,7 +165,8 @@ proc parseCff2(data: string): CffFont =
   f.charStrings = readIndex2(data, int(top[17][0]))[0]
   let n = f.charStrings.len
   if top.hasKey(1236) and top[1236].len > 0:
-    for (a, b) in readIndex2(data, int(top[1236][0]))[0]:
+    let fds = readIndex2(data, int(top[1236][0]))[0]
+    for (a, b) in fds.toOpenArray(0, min(fds.high, 255)):   # (0.99.33: 256 at most, as CFF's)
       let fd = readDict(data, a, b)
       var subrs: seq[(int, int)]
       var vsi = 0
@@ -179,18 +187,22 @@ proc parseCff2(data: string): CffFont =
       for g in 0 ..< n: f.fdSelect[g] = uint8(u8(data, at + 1 + g))
     of 3:
       let nr = u16(data, at + 1)
+      var done = 0                   # (0.99.33: ranges go up -- ones over each other each glyph once)
       for r in 0 ..< nr:
         let first = u16(data, at + 3 + r * 3)
         let fdi = u8(data, at + 5 + r * 3)
-        let next = u16(data, at + 6 + r * 3)
-        for g in first ..< min(next, n): f.fdSelect[g] = uint8(fdi)
+        let next = min(u16(data, at + 6 + r * 3), n)
+        for g in max(first, done) ..< next: f.fdSelect[g] = uint8(fdi)
+        done = max(done, next)
     of 4:
       let nr = u32(data, at + 1)
+      var done = 0
       for r in 0 ..< min(nr, 65536):
         let first = u32(data, at + 5 + r * 6)
         let fdi = u16(data, at + 9 + r * 6)
-        let next = u32(data, at + 11 + r * 6)
-        for g in first ..< min(next, n): f.fdSelect[g] = uint8(min(fdi, 255))
+        let next = min(u32(data, at + 11 + r * 6), n)
+        for g in max(first, done) ..< next: f.fdSelect[g] = uint8(min(fdi, 255))
+        done = max(done, next)
     else: discard
   # (the variation store: how many regions each blend's deltas are for)
   if top.hasKey(24) and top[24].len > 0:
@@ -237,7 +249,8 @@ proc parseCff*(data: string): CffFont =
   if f.cid:
     if top.hasKey(1236) and top[1236].len > 0:
       let (fds, _) = readIndex(data, int(top[1236][0]))
-      for (a, b) in fds:
+      # (0.99.33: an FDSelect names 256 at most: more are not read)
+      for (a, b) in fds.toOpenArray(0, min(fds.high, 255)):
         let fd = readDict(data, a, b)
         f.fdSubrs.add privateOf(fd)[0]
     if top.hasKey(1237) and top[1237].len > 0:
@@ -249,11 +262,14 @@ proc parseCff*(data: string): CffFont =
         for g in 0 ..< n: f.fdSelect[g] = uint8(u8(data, at + 1 + g))
       of 3:
         let nr = u16(data, at + 1)
+        var done = 0                 # (0.99.33: ranges go up -- 65535 over each other were 4 billion
+                                     # steps, the fuzzer's 14 seconds)
         for r in 0 ..< nr:
           let first = u16(data, at + 3 + r * 3)
           let fdi = u8(data, at + 5 + r * 3)
-          let next = u16(data, at + 6 + r * 3)
-          for g in first ..< min(next, n): f.fdSelect[g] = uint8(fdi)
+          let next = min(u16(data, at + 6 + r * 3), n)
+          for g in max(first, done) ..< next: f.fdSelect[g] = uint8(fdi)
+          done = max(done, next)
       else: discard
   else:
     let (subrs, dw, nw) = privateOf(top)

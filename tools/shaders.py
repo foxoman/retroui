@@ -192,7 +192,14 @@ def make():
                 "glslang (Vulkan's) " + name)
             run([val, "--target-env", "vulkan1.1", vkspv], "spirv-val (Vulkan's) " + name)
             reflect = json.loads(run([cross, spv, "--reflect"], "reflect " + name))
-            es100 = gl_body(run([cross, spv, "--es", "--version", "100", "--glsl-emit-ubo-as-plain-uniforms"],
+            # (0.99.33: a source that asks it has OpenGL ES 2's own SPIR-V, RETRO_GLES2 defined -- a
+            # tap without its level, which ES 2 has not in a fragment shader)
+            es2spv = spv
+            if b"RETRO_GLES2" in src:
+                es2spv = os.path.join(tmp, name.replace("/", "_") + ".es2.spv")
+                run([glslang, "-V", "--target-env", "vulkan1.1", "-DRETRO_GLES2", "-o", es2spv, path],
+                    "glslang (OpenGL ES 2's) " + name)
+            es100 = gl_body(run([cross, es2spv, "--es", "--version", "100", "--glsl-emit-ubo-as-plain-uniforms"],
                                 "GLSL ES 1.00 " + name), reflect)
             es300 = gl_body(run([cross, spv, "--es", "--version", "300", "--glsl-emit-ubo-as-plain-uniforms"],
                                 "GLSL ES 3.00 " + name), reflect)

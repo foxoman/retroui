@@ -7,7 +7,7 @@
 import std/[strutils, os, json, math, times]
 import retroui
 import retroui/[tilemap, system, capture, secrets, jobs, tray, motion, forcegraph, queries, terminal,
-                floating, mediasession, canvas2d, hardware, shell, personal, lottie]
+                floating, mediasession, canvas2d, hardware, shell, personal, lottie, memwatch]
 
 const
   languages = ["English", "Deutsch", "Français", "Español", "Italiano",
@@ -2599,6 +2599,34 @@ proc setScheme(i: int) =
   scheme = i
   ui.theme = [Classic, Gray, Dark][i]
 
+const tabNames = ["Controls", "Lists", "Business", "Charts", "Drawing", "Scrolling",
+                  "More", "Markdown", "Apps", "Files", "Records", "Windows", "Planning",
+                  "Map && 3D", "Canvas", "HTML", "Reports", "System", "Forms && Code", "Guidelines"]
+
+let memLogOn = getEnv("RETRO_MEMLOG") == "1"
+var
+  memLogAt = 0'i64
+  memLogTabs: set[0 .. 31]
+
+proc memLogTick() =
+  ## RETRO_MEMLOG=1 (tools/soak.sh): every 20 seconds a line on stderr -- the memory held and the
+  ## tabs shown since the line before, so the soak's growth says which tab holds it (0.99.33).
+  if not memLogOn: return
+  memLogTabs.incl tab
+  if ui.now < memLogAt: return
+  memLogAt = ui.now + 20_000
+  var shown: seq[string]
+  for t in memLogTabs: shown.add tabNames[t].replace("&&", "&")
+  memLogTabs = {}
+  memoryPartsSample()
+  var parts: seq[string]
+  for (what, bytes) in memoryPartsLast():
+    if bytes >= 4 shl 20: parts.add what & " " & $(bytes shr 20) & " MB"
+  try:
+    stderr.writeLine "memlog: " & $(heapHeld() shr 20) & " MB held; tabs shown: " & shown.join(", ") &
+                     "; " & parts.join(", ")
+  except IOError: discard
+
 # (`look`: the colors, sizes and font chosen in View, Appearance kept for
 # the next start; the frame the user picks is kept by the toolkit itself)
 app "Control Gallery", 760, 540, look = "retro-gallery":
@@ -2685,9 +2713,8 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
   # (the tabs: Ctrl+Tab and Ctrl+Shift+Tab, or the arrows on the strip --
   # twenty of them would take most letters, and Alt + a letter is the
   # menus' (F, E, V, I, W, H) and the controls' of each page)
-  tabs(tab, ["Controls", "Lists", "Business", "Charts", "Drawing", "Scrolling",
-             "More", "Markdown", "Apps", "Files", "Records", "Windows", "Planning",
-             "Map && 3D", "Canvas", "HTML", "Reports", "System", "Forms && Code", "Guidelines"]):
+  memLogTick()
+  tabs(tab, tabNames):
     case tab
     of 19: guidelinesTab()
     of 18: kitTab()

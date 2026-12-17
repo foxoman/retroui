@@ -3,6 +3,28 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.33 (Windows starting again, the nightly green, web pages told and asleep)
+
+- A browser's shortcuts over its page: `webAppKeys(["Ctrl+L", "Ctrl+K", "F9"])` once -- WebKitGTK,
+  Android's WebView and GeckoView keep them from the page, `hotkeyPressed` sees them.
+- Results that come later in a palette: append them to `items` and pass `busy = true` while more
+  may come (`version` when they change but not their number); the choice stays where it was.
+- `sortableList` moves its chosen row with Alt+Up and Alt+Down; nothing to add.
+- `webSuspend(key)` frees a WebKitGTK page's memory now (about 100 MB); short of memory the kit
+  puts pages hidden a minute to sleep itself. Do not suspend a tab behind yourself each frame.
+- An engine of your own (`registerWebEngine`): give it `told` (a count it raises when a page
+  changes, waking the app with `webNativeChanged`) and `sleep`; without `told` it is asked each
+  second.
+- Two `keptText` or `countUp` in one call are safe now; nothing to change.
+- GeckoView (`retro_geckoview` 0.2): `geckoTracking(gtStrict)`, `geckoExtensions()`,
+  `geckoInstallExtension(url)` (ask the person first), `geckoRemoveExtension`,
+  `geckoEnableExtension`; a page's file input uses the system's picker by itself.
+- A `videoView` on a tab behind, paused, lets its player go by itself when memory runs short and
+  comes back where it was; nothing to do. `videoPlayersOpen()` for a memory log.
+- A dialog kept in a global tuple and closed with `open = false` still holds what it points at --
+  a document, its window. Clear those fields where the document closes (Retro Atelier's
+  `forgetDoc`, `forgetWin`), or a closed image stays in memory as long as the app runs.
+
 ## 0.99.32 (a dashboard's parts, a tablet's browser)
 
 - Draw a dashboard with the kit's parts, not by hand: `surfaceCard(title): body` (a card as tall as

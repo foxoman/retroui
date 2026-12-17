@@ -980,8 +980,36 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
         return failed("cannot write in " & getTempDir())
       var output = ""
       var exitCode = -1
+      let streamed = chunkTo != nil and meth != "HEAD"
       try:
         let p = startProcess(tool, args = args, options = {poStdErrToStdOut})
+        if streamed:
+          # (0.99.33: the body given as curl writes it -- a piece each time its file grows; it came
+          # whole with the command, in pieces only with libcurl: a 32-bit program has none)
+          var f: File
+          var opened = false
+          var sent = 0
+          var buf = newString(1 shl 16)
+          var r = HttpResponse()
+          proc pump(): bool =
+            ## (what was written since: given; false when the answer says stop)
+            if not opened: opened = open(f, base & ".body")
+            if not opened: return true
+            if r.headers.len == 0:
+              try: r.headerLines(readFile(base & ".head")) except IOError: discard
+            while true:
+              f.setFilePos(sent)               # (the end met before: read on from there)
+              let n = f.readBuffer(addr buf[0], buf.len)
+              if n <= 0: return true
+              sent += n
+              if not toChunks(addr r, addr buf[0], n): return false
+          var going = true
+          while going and p.running:
+            going = pump()
+            if going: sleep(10)
+          if going: going = pump()
+          if opened: f.close()
+          if not going: p.kill()
         output = p.outputStream.readAll()
         exitCode = p.waitForExit()
         p.close()
@@ -998,7 +1026,7 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
       result.status = status
       try: result.headerLines(readFile(base & ".head"))
       except IOError: discard
-      if meth != "HEAD":
+      if meth != "HEAD" and not streamed:
         try: result.body = readFile(base & ".body")
         except IOError: discard
 

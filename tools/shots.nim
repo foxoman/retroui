@@ -3164,7 +3164,9 @@ let eightLooks = @[lookOf("Classic", lookClassic), lookOf("Classic, dark", lookC
 example("dashboard", "surfaceCard, ringProgress, statTile, legendDot, meterBar, trendChart, busyBar, noticeCard",
         "A dashboard's parts (0.99.32, `retroui/dashboard`), in every look, light and dark: `surfaceCard` a card as tall as what is in it (a title, `cardTrailing` a control at its end, a tap with `beginSurfaceCard(onTap = true)`); `ringProgress` a ring filled to its value, a second one inside, its number counting up the first time (`countUp`), tapped as a button; `statTile` a tile of one number with a meter; `legendDot` what a color is; `meterBar` a thin bar gliding to its value (and `tableRow(meter = ...)`); `trendChart` the last values on a fixed scale, smooth, its fill fading, gliding left as each value comes (`version`) -- the GPU's shapes, no picture kept; `busyBar` and `spinner` busy with no end known; `noticeCard` something worth knowing, as tall as its words. Parts rise in as their page opens (`risen`), numbers count up (`countUp`), a dot beats (`beat`, `pulse`).",
         620, 560, ["surfaceCard", "ringProgress", "statTile", "legendDot", "meterBar", "trendChart",
-                   "busyBar", "noticeCard", "countUp", "risen", "drawMeter", "tableRadius"], std3):
+                   "busyBar", "noticeCard", "countUp", "countUpAt", "beat", "pulse", "risen",
+                   "beginRisen", "endRisen", "beginSurfaceCard", "endSurfaceCard", "cardTitleRow",
+                   "cardTrailing", "cardFace", "drawMeter", "tableRadius", "restingMs", "liveMs"], std3):
   var dashTrend = @[52.0, 55, 54, 58, 61, 60, 63, 62, 66, 64, 63, 65]
 do:
   row([-1, -1]):
@@ -3188,7 +3190,8 @@ opts(looks = eightLooks, settle = 900)
 
 example("shellparts", "sidebar, sortableList, commandPalette, peekWindow",
         "A browser's parts (0.99.32, `retroui/shellparts`), in every look, light and dark: `sidebar` a pane that folds away, takes the width it is dragged to and swipes between its pages (`sidebarSwipe`); `sortableList` rows in sections and folders dragged into another order, a close button on the row under the pointer; `commandPalette` one field finding tabs, history and commands together, ranked; `peekWindow` a window over the page, made whole or dismissed. Two panes with a bar between them are `split`.",
-        620, 300, ["sidebar", "sortableList", "commandPalette", "peekWindow", "sidebarSwipe"], std3):
+        620, 300, ["sidebar", "sortableList", "commandPalette", "peekWindow", "sidebarSwipe",
+                   "beginSidebar", "endSidebar", "sidebarRect", "beginPeek", "endPeek"], std3):
   var shellOpen = true
   var shellW = 220
   var shellPage = 0
@@ -3334,7 +3337,7 @@ example("webview", "webView, webRun, webPost",
                    "webSnapshot", "webSnapshotNow", "webHandle", "webEmit", "webBroadcast",
                    "webTrust", "useWebEngine", "webSuspend", "webRestore", "webSuspended", "webFind", "webFindClear",
                    "webSetting", "webUserAgent", "webDesktopMode", "webForceDark", "webProfile", "webRules",
-                   "webInject", "webCapabilities", "webInfoState"], std3):
+                   "webInject", "webCapabilities", "webInfoState", "webAppKeys", "webAppKeysText"], std3):
   let ev = webView("html:<title>Order 1042</title><h3>Order 1042</h3>" &
                    "<p>Ready to <b>ship</b> on Sunday.</p><ul><li>12 chairs<li>2 tables</ul>",
                    height = 150, key = "order", engine = weSystem)
@@ -3705,7 +3708,7 @@ do:
 
 example("videoview", "videoView",
         "A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `videoTextOff` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).",
-        420, 280, ["videoView", "closeVideo", "videoFullScreen", "preloadVideo", "videoTracks", "chooseVideoTrack",
+        420, 280, ["videoView", "closeVideo", "videoPlayersOpen", "videoFullScreen", "preloadVideo", "videoTracks", "chooseVideoTrack",
                    "videoTextOff", "videoCue", "VideoTrack"], std3):
   let movie = getHomeDir() / "Videos" / "Harbour.avi"
 do:
@@ -4321,7 +4324,7 @@ const apiModules = ["widgets", "extras", "business", "morecontrols", "records", 
   "view3d", "htmlview", "markdown", "richedit", "media", "qrcode", "pdfview", "core", "gfx",
   "platform", "files", "textfile", "mediagif", "imaging", "templates", "native", "canvas2d",
   "report", "tilemap", "gltf", "capture", "mediasession", "motion", "forcegraph", "forcelayout", "assistant", "aichat", "aiimage", "modelstore", "devicemodel", "llm", "meaning", "terminal", "mobile", "textengine", "modern", "barcode", "scanner",
-  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves"]
+  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts"]
   ## Where the API is read from; a name in several is shown from the first
   ## (or as "module.name").
 

@@ -525,6 +525,22 @@ progress, can go back, Back with no page before, can go forward, then its notes,
 and what it says) -- an engine of a package that answers the same way (`retro_geckoview`)
 gives its `take` with this.
 
+```nim
+proc webAppKeys*(keys: openArray[string])
+```
+
+(0.99.33) Shortcuts that stay the app's while a page has the keyboard -- "Ctrl+L", "F9",
+"Ctrl+K": the engine keeps them from the page and the app has them as if it had the keys
+(`hotkeyPressed` sees them). WebKitGTK's, Android's WebView and GeckoView keep them; the
+others give the page every key.
+
+```nim
+proc webAppKeysText*(): string
+```
+
+(0.99.33) The app's shortcuts (`webAppKeys`) as an Android web view is told them: each the
+system's key code and its Ctrl (1), Alt (2), Shift (4) and Meta (8) -- "46,1" -- a tab apart.
+
 ## markdownView, markdown
 
 Markdown: headings, emphasis, code, lists, task lists (a click ticks them: `toggleTask`), tables, quotes and links -- right to left where they are in Arabic. Screen readers read its words (`mdPlainText`). A link to a heading of the page ("#the-heading", as GitHub names headings) glides there; another link is returned, for the app to follow -- `markdownJump(key, anchor)` shows a heading of the page next drawn (a link from another page): the kit's own site (`examples/site.nim`) is pages read so.

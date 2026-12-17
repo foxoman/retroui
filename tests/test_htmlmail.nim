@@ -818,7 +818,7 @@ block hostile:
   doAssert word.right <= 300 and word.height > 1000
   # (the sanitizers: some 7 times slower; a busy runner twice, 0.99.18 -- a line broken a letter
   # at a time took minutes)
-  doAssert (getMonoTime() - t1).inMilliseconds < (when defined(retroSanitized): 40_000 else: 20_000)
+  doAssert (getMonoTime() - t1).inMilliseconds < (when defined(retroSanitized): 120_000 else: 20_000)   # (0.99.33: 40 s was not enough there)
   var wide = "<table><tr>"
   for i in 0 ..< 5000: wide.add "<td>c" & $i & "</td>"
   wide.add "</tr></table>"

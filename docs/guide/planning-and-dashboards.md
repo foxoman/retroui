@@ -293,6 +293,208 @@ noticeCard(nfShield, "No app can add swap without root", "Turning swap on is the
 **API**
 
 ```nim
+template surfaceCard*(body: untyped)
+```
+
+(0.99.32) A card as tall as what is in it (a frame later, as a dialog's), in the look's face
+(`cardFace`): `body` laid out inside it, the look's room round it. As an expression, its
+`Hit`. `beginSurfaceCard` takes the rest: its room, corner, tint, a tap, a shadow.
+
+```nim
+template surfaceCard*(title: string; body: untyped)
+```
+
+A card with `title` at its top (a screen reader's name for it, and RETRO_SCRIPT's);
+`cardTrailing` puts a control at the title's end.
+
+```nim
+surfaceCard("The last minute"):
+  cardTrailing: pill("Busy", warnColor())
+  trendChart(trend, 0, 100, version = sampleNo)
+```
+
+```nim
+proc ringProgress*(value: float; lo = 0.0; hi = 1.0; size = 0; width = 0; color = Color();
+                   inner = NaN; innerColor = Color(); label = ""; caption = ""; name = "";
+                   countUp = true; roundEnds = true; to = Color(); glow = 0;
+                   key = ""): Hit {.discardable.}
+```
+
+(0.99.32) A ring filled from the top as `value` goes from `lo` to `hi`, gliding to it; in its
+middle `label` (else the value's percent, counting up from 0 the first time: `countUp`)
+and `caption` under it ("in use"). `inner`: a second value, a thinner ring inside (swap
+beside memory), in `innerColor`. `size`: across, pixels (0: 160 design pixels); `width`:
+the ring's (0: a tenth of it). `to` and `glow`: the arc turning to another color, a light
+round it (`arc`); `roundEnds` false: cut square (3.1's always). Tap it: its `Hit` (it
+springs in under a finger). A screen reader reads it as a progress bar named `name` (else
+the caption), with its value.
+
+```nim
+proc statTile*(label, value: string; frac = NaN; color = Color(); glyph = ""; key = "")
+```
+
+(0.99.32) A tile of one number: `label` small at its top, `value` large under it (its digits
+in their places as it changes), a `meterBar` `frac` full at its foot (NaN: none) in `color`.
+As wide as its cell: three in a `row([-1, -1, -1])`, folding in an `adaptive` row.
+
+```nim
+proc statTile*(label: string; value: float; decimals = 0; suffix = ""; frac = NaN;
+               color = Color(); glyph = ""; key = "")
+```
+
+A tile of a number that glides to `value` as it changes (`countUp`), with `decimals` and
+`suffix`.
+
+```nim
+proc legendDot*(color: Color; title: string; detail = ""; key = "")
+```
+
+(0.99.32) What a color of a chart is: a dot of `color`, `title` beside it, `detail` small
+under it -- each cut with "..." to its cell's width.
+
+```nim
+proc meterBar*(frac: float; color = Color(); h = 0; name = ""; key = "")
+```
+
+(0.99.32) A thin rounded bar `frac` (0..1) full, in `color` (the accent's), gliding to it
+when it changes: a tile's, a storage row's. `h`: its height (6 design pixels; 3.1's 8).
+`name`: a screen reader's (and RETRO_SCRIPT's).
+
+```nim
+proc trendChart*(values: openArray[float]; lo = 0.0; hi = 100.0; version = -1; h = 0;
+                 color = Color(); smooth = true; fill = true; grid = 3; points = 60;
+                 name = ""; key = "")
+```
+
+(0.99.32) The last `values` (the newest at the right) on a fixed scale, `lo` to `hi` -- a
+small change stays small --: a line in `color` (the accent's), `smooth` through its
+points, a soft fill under it fading down (`fill`), `grid` light lines across, a dot on the
+newest. `version` grows by one with each value (a sample's number): the line glides left a
+step as it comes, as `liveGraph`'s; -1 none. `points`: how many fit across. Drawn by the
+GPU's shapes, no picture kept. `name`: a screen reader's.
+
+```nim
+proc busyBar*(shown = true; h = 0; color = Color(); name = "Busy"; key = "")
+```
+
+(0.99.32) An indeterminate bar while `shown`: a light crossing it, over and over, fading in
+and out as it comes and goes (it takes its room only then). 3.1: blocks crossing a sunk
+box; the phone looks: a capsule. Frames only while it can be seen; with less movement
+asked, a still part of it. `name`: a screen reader's.
+
+```nim
+proc noticeCard*(glyph, title, text: string; kind = bkInfo; key = "")
+```
+
+(0.99.32) A card that says something worth knowing: `glyph` in the color of its `kind`
+(info, success, warning, error), `title` bold beside it, `text` under it wrapped -- as tall
+as the text. Its face tinted faintly with the kind's color.
+
+```nim
+template countUp*(value: float; ms = 700; decimals = 0; suffix = ""; key = ""): untyped
+```
+
+(0.99.32) The text of `value` gliding to it -- from 0 the first time, then from the number
+shown to the new one -- with `decimals` and `suffix` ("%", " GB"): for `text` or
+`drawTabular` (its digits keep their places as they change). The text is kept, written only
+as the number shown changes: a frame at rest makes none. At once with less movement asked,
+and with the app left alone (`liveMs`).
+Each call is its own number by where it is in the code (and `key`, for one in a loop).
+
+```nim
+drawTabular(x, y, countUp(usedPct, suffix = "%"), ui.theme.text, style(size = 2.4))
+```
+
+```nim
+proc countUpAt*(id: Id; value: float; ms = 700; decimals = 0; suffix = ""): lent string
+```
+
+`countUp` for a number of your own id (`idOf`).
+
+```nim
+proc beat*(key: string)
+```
+
+(0.99.32) One beat of `key` starts now: `pulse(key)` goes from 1 to 0 -- a dot that beats as a
+value comes, a tile that flashes when its number changes.
+
+```nim
+proc pulse*(key: string; ms = 700; steps = 0): float
+```
+
+(0.99.32) The beat of `key` (`beat`) now: 1 as it starts, eased to 0 over `ms` -- frames asked
+only on its way; 0 before the first, with less movement asked and with the app left alone
+(`liveMs`). `steps`: in so many frames, not smoothly -- a monitor's beat each second that
+leaves it near rest (2: on, then half, then off).
+
+```nim
+template risen*(i: int; body: untyped)
+```
+
+(0.99.32) `body` comes in as its page opens -- up a little, from clear --, the `i`-th part
+after the ones before it (staggered): timed from the page's opening by itself
+(`pageOpened`: a `bottomNav`'s place, a page pushed), no time of the app's to keep. It
+stands where it is at once with less movement asked, and while its page goes (`navPages`).
+`beginRisen` takes the rest: its time, its stagger, how far, from where (`RiseFrom`).
+
+```nim
+template risen*(i: int; comesFrom: RiseFrom; body: untyped)
+```
+
+`risen` from another side: `rfRight`, `rfOpen`.
+
+```nim
+proc beginRisen*(i: int; ms = 420; step = 70; dy = 22; comesFrom = rfBelow)
+```
+
+Starts a part that rises in (see `risen`): `ms` its movement, `step` the delay of each one
+after the one before (`i`'s), `dy` how far it comes from, design pixels.
+
+```nim
+proc endRisen*(i = 0)
+```
+
+Ends a `beginRisen` (`i`: the same).
+
+```nim
+proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTap = false;
+                       elevation = 0; key = "")
+```
+
+Starts a card (see `surfaceCard`): `pad` the room round what is in it and `corner` its
+corner, design pixels (-1: the look's); `tint` its face (`cardFace`); `onTap` a card to tap,
+pressed in under a finger (`endSurfaceCard` gives its `Hit`); `elevation` a shadow under it
+(Harmony's cards have none without one). `key`: two cards of one title apart.
+
+```nim
+proc endSurfaceCard*(): Hit {.discardable.}
+```
+
+Ends a `beginSurfaceCard`: what happened to it, a card to tap (`onTap`).
+
+```nim
+proc cardTitleRow*(): Rect
+```
+
+(0.99.32) The line of the `surfaceCard` being drawn's title (`cardTrailing`'s room).
+
+```nim
+template cardTrailing*(body: untyped)
+```
+
+(0.99.32) In a `surfaceCard` with a title: `body` at the end of the title's line (a pill, a
+button, a switch).
+
+```nim
+proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false)
+```
+
+(0.99.32) A card's face in `r` in the look now -- 3.1: white, a line round it, a shadow under
+it when it stands off; Gloss: off-white, a gray line round it; Glass: a card over the
+window, its soft shadow; Harmony: one flat color, its shadow only with an `elevation` (1 a
+card's, 2 floating). `tint` another face; `pressed` darker, as under a finger.
+
+```nim
 proc drawMeter*(r: Rect; frac: float; color = Color(); id: Id = 0)
 ```
 
@@ -304,6 +506,22 @@ proc tableRadius*(): float
 ```
 
 (0.99.32) The corner of a card or a group of rows in the look now (`tableGroup`, `surfaceCard`).
+
+```nim
+proc restingMs*(): int
+```
+
+(0.99.32) How long the person has left the app alone -- no press, pointer, key or wheel --,
+ms; 0 as they use it (and as it opens).
+
+```nim
+proc liveMs*(ms: int): int
+```
+
+(0.99.32) `ms` for a glide while the person is at the app; 0 -- there at once -- once they
+have left it alone two seconds: a live value (a monitor's, each second) then moves in one
+frame, not thirty. The dashboard's parts glide so (`countUp`, `ringProgress`, `drawMeter`,
+`trendChart`, `pulse`).
 
 ## sidebar, sortableList, commandPalette, peekWindow
 
@@ -346,6 +564,90 @@ row([0, -1]):
     paragraph("What the chosen tab shows. Drag a row to reorder it; drop it under an open folder to put it in.")
 ```
 
----
+**API**
 
-[The guide](../controls.md) · Before: [Charts](charts.md) · Next: [Maps and 3D](maps-and-3d.md)
+```nim
+template sidebar*(open: var bool; width: var int; body: untyped)
+```
+
+(0.99.32) A pane at the side of a row -- a browser's tabs, an editor's files --, `width`
+design pixels wide (dragging its edge changes it), folding away and back as `open` changes.
+Put it first in a `row([0, -1])`, the page after it. `sidebarSwipe` in it: pages swiped
+between. A screen reader reads it as a pane.
+
+```nim
+proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key = "sortable"): SortEvent
+```
+
+(0.99.32) Rows in sections and folders, as a browser's tabs and an editor's files: a click
+or a tap chooses one (`sel`); a folder's chevron opens and closes it; a row dragged up or
+down goes there -- a folder with what is in it, into a folder when let go under an open one
+--; `closable`: a close button on the row under the pointer (and the chosen one). Up and
+Down move the choice with the focus; 0.99.33: Alt+Up and Alt+Down move the chosen row (and
+what is in it) a place, a screen reader told where. What happened: `SortEvent`.
+
+```nim
+proc commandPalette*(open: var bool; query: var string; items: openArray[PaletteItem];
+                     placeholder = "Search, or type an address"; rows = 8; busy = false;
+                     version = 0): int
+```
+
+(0.99.32) A palette over the window while `open`: one field, and under it what it finds of
+`items` -- tabs, history, commands, all together --, ranked by how well each matches what
+is typed (its letters in order, at its words' starts first) and by its `weight`. Up and
+Down move the choice, Enter or a click takes it: its index in `items` (and it closes);
+Enter with nothing found: -2, what is typed is the app's (an address to open). Esc, a
+click beside it: closed, -1. What it finds is worked out as the text changes, not each frame.
+(0.99.33) Results that come later -- a search, a history read off the frame -- are added to
+`items` as they come: ranked again as their number (or `version`) changes, the chosen one
+kept chosen; `busy`: a bar under the field while more may come.
+
+```nim
+template peekWindow*(open: var bool; expanded: var bool; title: string; body: untyped)
+```
+
+(0.99.32) A window over the page while `open` -- a link looked at before it is opened, a
+picture, a note --: `title` on its bar, `body` in it (a `webView` the whole of it: `height
+= -1`), what is behind it dimmed. Its bar's Expand makes it as big as the window
+(`expanded`; again: back), Close, Esc, the phone's Back or a press beside it dismiss it.
+
+```nim
+proc sidebarSwipe*(page: var int; count: int; key = "sidebar"): bool {.discardable.}
+```
+
+(0.99.32) In a `sidebar`, its pages -- a browser's spaces --: a finger's or the pointer's
+sideways swipe across it goes to the next or the one before, dots at its foot say which;
+true when `page` changed. Left and Right with Ctrl too.
+
+```nim
+proc beginSidebar*(open: var bool; width: var int; key = "sidebar"; minW = 160; maxW = 480): bool
+```
+
+Starts a sidebar (see `sidebar`): false while it is folded away (its content is not drawn).
+`width`, design pixels, is what dragging its edge makes it, `minW` .. `maxW`.
+
+```nim
+proc endSidebar*()
+```
+
+Ends a `beginSidebar` that gave true.
+
+```nim
+proc sidebarRect*(): Rect
+```
+
+(0.99.32) Where the `sidebar` drawn last is (as it folds away: narrower, to 0) -- what is
+beside it starts at its right.
+
+```nim
+proc beginPeek*(open: var bool; expanded: var bool; title: string; key = "peek"): bool
+```
+
+Starts a peek window (see `peekWindow`): true while it is `open`.
+
+```nim
+proc endPeek*()
+```
+
+Ends a `beginPeek` that gave true.
+

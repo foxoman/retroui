@@ -11,6 +11,7 @@ import std/[locks, dynlib, os, tables, exitprocs]
 from std/unicode import runes, toUTF8
 from std/posix import exitnow
 import uirelays/drivers/x11_driver
+import uirelays/drivers/keysyms   # (0.99.33: a page's key as the kit's: `webAppKeys`)
 
 proc c_atexit(f: proc () {.noconv.}): cint {.importc: "atexit", header: "<stdlib.h>".}
 
@@ -29,7 +30,7 @@ proc skipWebKitTeardown() {.noconv.} =
 
 type
   GtkCmdKind = enum gcShow, gcHide, gcClose, gcNav, gcRun, gcAllow, gcQuit, gcPermit, gcClear,
-                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus, gcFrame, gcInput
+                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus, gcFrame, gcInput, gcSleep
   GtkCmd = object
     kind: GtkCmdKind
     key: string
@@ -156,6 +157,13 @@ var
   jsc_value_to_string: proc (v: pointer): cstring {.cdecl, gcsafe.}
   # pictures of a page (WebKit draws them: X11, XWayland, any scale)
   webkit_web_view_get_snapshot: proc (v: pointer; region, options: cint; cancel, cb, data: pointer) {.cdecl, gcsafe.}
+  # (0.99.33: a page asleep -- its history and place kept, its view and its process let go)
+  webkit_web_view_get_session_state: proc (v: pointer): pointer {.cdecl, gcsafe.}
+  webkit_web_view_restore_session_state: proc (v, state: pointer) {.cdecl, gcsafe.}
+  webkit_web_view_session_state_unref: proc (state: pointer) {.cdecl, gcsafe.}
+  webkit_web_view_get_back_forward_list: proc (v: pointer): pointer {.cdecl, gcsafe.}
+  webkit_back_forward_list_get_current_item: proc (list: pointer): pointer {.cdecl, gcsafe.}
+  webkit_web_view_go_to_back_forward_list_item: proc (v, item: pointer) {.cdecl, gcsafe.}
   webkit_web_view_get_snapshot_finish: proc (v, res: pointer; err: ptr pointer): pointer {.cdecl, gcsafe.}
   cairo_surface_flush: proc (s: pointer) {.cdecl, gcsafe.}
   cairo_surface_destroy: proc (s: pointer) {.cdecl, gcsafe.}
@@ -340,6 +348,12 @@ proc loadGtk(): bool =
   wk.get(webkit_web_view_reload, "webkit_web_view_reload")
   wk.get(webkit_web_view_stop_loading, "webkit_web_view_stop_loading")
   wk.get(webkit_web_view_set_zoom_level, "webkit_web_view_set_zoom_level")
+  wk.get(webkit_web_view_get_session_state, "webkit_web_view_get_session_state", false)
+  wk.get(webkit_web_view_restore_session_state, "webkit_web_view_restore_session_state", false)
+  wk.get(webkit_web_view_session_state_unref, "webkit_web_view_session_state_unref", false)
+  wk.get(webkit_web_view_get_back_forward_list, "webkit_web_view_get_back_forward_list", false)
+  wk.get(webkit_back_forward_list_get_current_item, "webkit_back_forward_list_get_current_item", false)
+  wk.get(webkit_web_view_go_to_back_forward_list_item, "webkit_web_view_go_to_back_forward_list_item", false)
   # (2.40 and later; older ones have run_javascript)
   wk.get(webkit_web_view_evaluate_javascript, "webkit_web_view_evaluate_javascript", false)
   wk.get(webkit_web_view_run_javascript, "webkit_web_view_run_javascript", false)
@@ -400,6 +414,7 @@ template shared(key: string; body: untyped) =
       if gtkShared.hasKey(key):
         var it {.inject.} = addr gtkShared[key]
         body
+    webNativeChanged()               # (0.99.33: the app told -- it takes the page now)
 
 proc onChange(wv, a, b: pointer) {.cdecl, gcsafe.} =
   ## The page's address, title, loading or history changed.
@@ -569,6 +584,32 @@ proc onPress(widget, event, data: pointer): cint {.cdecl, gcsafe.} =
       gtk_widget_grab_focus(v.wv)
   0
 
+type GdkEventKeyHead = object
+  ## (the start of GTK 3's GdkEventKey: what a key press says)
+  kind: cint
+  window: pointer
+  sendEvent: int8
+  time: uint32
+  state: uint32
+  keyval: uint32
+
+proc onKey(wv, event, data: pointer): cint {.cdecl, gcsafe.} =
+  ## (0.99.33) A key pressed in the page: one of the app's shortcuts (`webAppKeys`) kept from it,
+  ## its index told -- the app's Ctrl+L, its F9, as when the app has the keyboard.
+  if event == nil: return 0
+  let e = cast[ptr GdkEventKeyHead](event)
+  var mods: set[Modifier]
+  if (e.state and 1) != 0: mods.incl ShiftPressed
+  if (e.state and 4) != 0: mods.incl CtrlPressed
+  if (e.state and 8) != 0: mods.incl AltPressed
+  if (e.state and (1'u32 shl 26)) != 0: mods.incl GuiPressed
+  var k = keyOfSym(uint(e.keyval))
+  if k == KeyNone and e.keyval >= 0x61 and e.keyval <= 0x7a: k = keyOfSym(uint(e.keyval - 0x20))
+  let at = webAppKeyOf(k, mods)
+  if at < 0: return 0
+  shared(keyOf(wv)): it.appKeys.add at
+  1
+
 proc onFocus(win, event, data: pointer): cint {.cdecl, gcsafe.} =
   let key = keyOf(win)
   shared(key): it.focused = true
@@ -591,8 +632,27 @@ proc onBlur(win, event, data: pointer): cint {.cdecl, gcsafe.} =
 proc connect(inst: pointer; signal: string; handler: pointer) =
   discard g_signal_connect_data(inst, signal.cstring, cast[GCallback](handler), nil, nil, 0)
 
+var gtkAsleep: Table[string, pointer]   # (GTK's thread only) a page asleep: its session state
+
+proc canSleep(): bool =
+  webkit_web_view_get_session_state != nil and webkit_web_view_restore_session_state != nil and
+    webkit_web_view_session_state_unref != nil and webkit_web_view_get_back_forward_list != nil and
+    webkit_back_forward_list_get_current_item != nil and webkit_web_view_go_to_back_forward_list_item != nil
+
 proc load(v: var GtkView; url: string) =
   v.loaded = url
+  {.cast(gcsafe).}:
+    let k = gtkKeyOf.getOrDefault(v.wv)
+    if k.len > 0 and gtkAsleep.hasKey(k):
+      # (0.99.33: a page woken: its history back, the page it was on -- not the app's address again)
+      let st = gtkAsleep[k]
+      gtkAsleep.del k
+      webkit_web_view_restore_session_state(v.wv, st)
+      webkit_web_view_session_state_unref(st)
+      let item = webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(v.wv))
+      if item != nil:
+        webkit_web_view_go_to_back_forward_list_item(v.wv, item)
+        return
   if url.startsWith("html:"): webkit_web_view_load_html(v.wv, url[5 .. ^1].cstring, nil)
   elif url.len > 0 and url[0] == '/': webkit_web_view_load_uri(v.wv, fileUrl(url).cstring)
   else: webkit_web_view_load_uri(v.wv, url.cstring)
@@ -642,6 +702,7 @@ proc onSnap(view, res, data: pointer) {.cdecl, gcsafe.} =
       pic.opaque = true
       withLock gtkLock:
         if gtkShared.hasKey(key): gtkShared[key].snapshot = pic
+      webNativeChanged()
     cairo_surface_destroy(surface)
 
 # ---- (0.99.19) a page in an off-screen window: its pictures and the input made for it ----------------
@@ -960,6 +1021,7 @@ proc makeView(c: GtkCmd): GtkView =
     connect(v.wv, "decide-policy", onPolicy)
     connect(v.wv, "permission-request", onPermission)
     connect(v.wv, "button-press-event", onPress)
+    connect(v.wv, "key-press-event", onKey)            # (0.99.33: the app's shortcuts kept for it)
     connect(v.wv, "enter-fullscreen", onFullOn)
     connect(v.wv, "leave-fullscreen", onFullOff)
     v
@@ -1035,6 +1097,15 @@ proc exec(c: GtkCmd) =
       gtkViews[c.key] = v
     of gcHide:
       if gtkViews.hasKey(c.key): gtk_widget_hide(gtkViews[c.key].win)
+    of gcSleep:
+      # (0.99.33: its history and place kept, its view let go -- and with it its web process,
+      # some 100 MB a page)
+      if gtkViews.hasKey(c.key) and canSleep():
+        let st = webkit_web_view_get_session_state(gtkViews[c.key].wv)
+        if st != nil:
+          if gtkAsleep.hasKey(c.key): webkit_web_view_session_state_unref(gtkAsleep[c.key])
+          gtkAsleep[c.key] = st
+          dropView(c.key)
     of gcSnap:
       # (the part of the page on screen, as WebKit draws it; it comes a moment later)
       if gtkViews.hasKey(c.key) and webkit_web_view_get_snapshot != nil and
@@ -1042,6 +1113,9 @@ proc exec(c: GtkCmd) =
         webkit_web_view_get_snapshot(gtkViews[c.key].wv, 0, 0, nil, cast[pointer](onSnap), nil)
     of gcClose:
       dropView(c.key)
+      if gtkAsleep.hasKey(c.key):
+        webkit_web_view_session_state_unref(gtkAsleep[c.key])
+        gtkAsleep.del c.key
       withLock gtkLock: gtkFrames.del c.key
     of gcNav:
       if gtkViews.hasKey(c.key):
@@ -1154,6 +1228,8 @@ proc gtkStarted(): bool =
   withLock gtkLock: s = gtkState
   s == 2
 
+webNativeTells = true                # (0.99.33: every change of a page told -- `shared`)
+
 proc webNativeAvailable*(): bool =
   ## Whether the system has a browser engine the kit can show pages in
   ## (WebKitGTK here, with the X11 driver's window). The first call starts
@@ -1263,6 +1339,10 @@ proc webNativeClearData*() =
 proc webNativeSuspend*(key: string) = discard
   ## (WebKit slows a hidden page's timers by itself)
 
+proc webNativeSleep*(key: string) = send GtkCmd(kind: gcSleep, key: key)
+  ## (0.99.33) The page asleep (`webSuspend`): its history and place kept, its view and its web
+  ## process let go -- some 100 MB a page; shown again, it comes back where it was.
+
 proc webNativeHide*(key: string) = send GtkCmd(kind: gcHide, key: key)
   ## Hides the page (kept with its place in history).
 
@@ -1312,6 +1392,7 @@ proc webNativeTake*(key: string): WebNativeState =
       result.url = move u
       result.title = move t
       gtkShared[key].notes.setLen(0)
+      gtkShared[key].appKeys.setLen(0)
       gtkShared[key].blocked.setLen(0)
       gtkShared[key].asked.setLen(0)
       gtkShared[key].snapshot = nil

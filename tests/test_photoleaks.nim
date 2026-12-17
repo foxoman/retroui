@@ -4,7 +4,7 @@
 ## variable of its own (a dialog's, a request's in flight, a cache's) without `forgetDoc` letting
 ## go of it keeps the image's layers and its history in memory for as long as the program runs:
 ## an hour of random input found 800 MB held so, and this test found four more (Fade, Generate
-## Vector, Record Timelapse, Text in Picture).
+## Vector, Record Timelapse, Text in Picture) -- and a book's dialogs keeping its window (0.99.33).
 
 import std/[strutils, os, algorithm]
 import retroui/uirelays/input
@@ -74,6 +74,33 @@ for n in names:
   run(4)
   closeAll()
   if docsAlive() > base + kept.len: kept.add n
+doAssert kept.len == 0, "closed images kept alive by: " & kept.join(", ")
+
+# a book's window (File > New Book) closed after its dialogs: Export, Print Booklet, Booklet,
+# Print and Save PDF kept the book, and the page it showed, for as long as the program ran
+# (0.99.33: an hour of random input on CI ended with three images closed and still held)
+proc bookDialog(step: int) =
+  addBook(newBook(bookSetup(210, 297, 96, true), 4, "Leak Book"))
+  run(3)
+  let bw = curBook()
+  bw.showPage(2)
+  run(2)
+  case step
+  of 0: startBookExport(exPdf)
+  of 1: startPrintBooklet()
+  of 2: startBooklet()
+  of 3: startPrintPages(bw.dw.doc)
+  else: bookPdfFor(bw.dw)
+  run(2)
+  exDlg.open = false
+  blDlg.open = false
+  bk.open = false
+  prDlg.open = false
+  bookPdfPick = false
+for step in 0 .. 4:
+  bookDialog(step)
+  closeAll()
+  if docsAlive() > base + kept.len: kept.add "a book's dialog " & $step
 doAssert kept.len == 0, "closed images kept alive by: " & kept.join(", ")
 
 # every tool of the tool box: a drag on the image, a double click, Enter -- the image closed

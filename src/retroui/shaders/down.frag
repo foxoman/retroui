@@ -15,6 +15,17 @@ layout(push_constant) uniform P {
 // 1 to 3; a constant of the pipeline, so one drawn upright is made as before, no branch in it)
 layout(constant_id = 0) const int TURN = 0;
 #endif
+// (0.99.33: a tap at level 0, not one whose level comes of its neighbours' -- Direct3D's compiler
+// unrolled a loop to have them and never ended, #15; OpenGL ES 2 has no level in a fragment shader,
+// and the loop is its own there; no loop unrolled -- `[loop]` in HLSL)
+#extension GL_EXT_control_flow_attributes : require
+#ifdef RETRO_GLES2
+#define TAP(uv) texture(sampler2D(uTex, uTexS), uv)
+#define LOOP
+#else
+#define TAP(uv) textureLod(sampler2D(uTex, uTexS), uv, 0.0)
+#define LOOP [[dont_unroll]]
+#endif
 layout(location = 0) out vec4 fragColor;
 // (where this pixel is in the target, its rows counted from the bottom as OpenGL counts them --
 // 0.99.12: Vulkan drawing upright into a window's image counts them from its top, uFlipH its height)
@@ -36,14 +47,14 @@ void main() {
   float y0 = j * p.uF;
   float y1 = min(p.uSrc.y, y0 + p.uF);
   vec4 acc = vec4(0.0);
-  for (int b = 0; b < 16; b++) {
+  LOOP for (int b = 0; b < 16; b++) {
     float y = y0 + float(b);
     if (y >= y1) break;
     float ty = (p.uSrc.y - y - 0.5) / p.uSrc.y;
-    for (int a = 0; a < 16; a++) {
+    LOOP for (int a = 0; a < 16; a++) {
       float x = x0 + float(a);
       if (x >= x1) break;
-      acc += floor(texture(sampler2D(uTex, uTexS), vec2((x + 0.5) / p.uSrc.x, ty)) * 255.0 + 0.5);
+      acc += floor(TAP(vec2((x + 0.5) / p.uSrc.x, ty)) * 255.0 + 0.5);
     }
   }
   float n = (x1 - x0) * (y1 - y0);

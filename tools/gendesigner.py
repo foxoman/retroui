@@ -32,7 +32,7 @@ import controlscheck as cc  # noqa: E402
 OUT = os.path.join(ROOT, "src", "retrodesigner", "registry.nim")
 EXTRA = ["textwidgets", "richedit", "qrcode", "pdfview",    # not in `import retroui`
          "tilemap", "gltf", "capture", "mediasession", "forcegraph", "barcode", "scanner",
-         "device", "feed", "picture", "game", "lottie", "shelves"]
+         "device", "feed", "picture", "game", "lottie", "shelves", "ninepatch", "speedlog"]
 # Layout from core that the designer offers (the rest of core is the frame
 # loop, input, ids).
 CORE = {"row", "col", "rowPx", "spring", "space", "withId", "adaptive",
@@ -671,8 +671,13 @@ var
             if not p["kind"]:
                 continue        # (its default)
             argl.append("%s = %s" % (p["name"], accessor(i, p, enums)))
-        callx = "%s(%s)" % (c["name"], ", ".join(argl))
         emit("proc %s(a: var Args): Value =" % fn, who)
+        if (c["ret"] or "").startswith("lent ") and argl and params[0]["kind"] and not params[0].get("own"):
+            # (a `lent` result borrows from the first argument: the C code takes its address, and a
+            # converted value -- `Id(a.argInt(0, 0))` -- has none: it is held in a local first)
+            emit("  let first = %s" % argl[0].split(" = ", 1)[1], who)
+            argl[0] = "%s = first" % params[0]["name"]
+        callx = "%s(%s)" % (c["name"], ", ".join(argl))
         if c["ret"] and c["ret"] != "void":
             emit("  toValue(%s)" % callx, who)
         else:

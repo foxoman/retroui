@@ -2723,11 +2723,21 @@ proc readGuard() =
   let text = try: readFile(gpuGuardPath) except CatchableError: ""
   var dying = -1
   for line in text.splitLines:
-    let w = strutils.splitWhitespace(line)
+    # (0.99.33: an API's name may have a space -- "Direct3D 12" --: what follows "starting", or
+    # what lies between "failed" and the count, read whole; #15: a stuck Direct3D was tried again
+    # at every start, its count never read)
+    let l = line.strip
+    var name, count = ""
+    if l.startsWith("starting "): name = l["starting ".len .. ^1].strip
+    elif l.startsWith("failed "):
+      let sp = l.rfind(' ')
+      if sp > "failed".len:
+        name = l["failed ".len ..< sp].strip
+        count = l[sp + 1 .. ^1]
     for a in GpuApi:
-      if w.len >= 2 and w[1] == $a:
-        if w[0] == "starting": dying = ord(a)
-        elif w[0] == "failed" and w.len >= 3: guardFails[a] = (try: parseInt(w[2]) except ValueError: 0)
+      if name.len > 0 and name == $a:
+        if count.len == 0: dying = ord(a)
+        else: guardFails[a] = (try: parseInt(count) except ValueError: 0)
   # (a guard of before 0.99.7 -- "starting the GPU" --: the first API counted)
   if dying < 0 and text.startsWith("starting the GPU"):
     let order = gpuApisTried()

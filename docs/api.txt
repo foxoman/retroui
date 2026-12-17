@@ -3201,6 +3201,8 @@ module retroui/htmlview
   proc useWebEngine(name: string)
   proc webAllow(key: string; hosts: openArray[string])
   proc webAppFolder(folder: string)
+  proc webAppKeys(keys: openArray[string])
+  proc webAppKeysText(): string
   proc webAppUrl(path = "index.html"): string
   proc webAutoplay(key: string; on: bool)
   proc webBlockList(hosts: openArray[string]; patterns: openArray[string] = []; spared: openArray[string] = [])
@@ -3246,7 +3248,7 @@ module retroui/htmlview
   type HtmlPageInfo fields: height right text words links images wantedImages
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
-  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input restore find setting rules inject caps place
+  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input restore find setting rules inject caps place sleep told
   type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready favicon security windows menu findCurrent findTotal
   type WebHandler
   type WebResult fields: id value error
@@ -3946,6 +3948,7 @@ module retroui/media
   proc videoFrames(path: string; everyMs: int; maxFrames = 300; maxSide = 0; fromMs = 0; toMs = -1): seq[tuple[bmp: Bitmap, ms: int]]
   proc videoFullScreen(key: string; on: bool)
   proc videoInfo(path: string): VideoInfo
+  proc videoPlayersOpen(): int
   proc videoPlaysInWindow(): bool
   proc videoTextOff(key: string)
   proc videoTracks(key: string): seq[VideoTrack]
@@ -7656,7 +7659,7 @@ module retroui/shell
 module retroui/shellparts
   proc beginPeek(open: var bool; expanded: var bool; title: string; key = "peek"): bool
   proc beginSidebar(open: var bool; width: var int; key = "sidebar"; minW = 160; maxW = 480): bool
-  proc commandPalette(open: var bool; query: var string; items: openArray[PaletteItem]; placeholder = "Search, or type an address"; rows = 8): int
+  proc commandPalette(open: var bool; query: var string; items: openArray[PaletteItem]; placeholder = "Search, or type an address"; rows = 8; busy = false; version = 0): int
   proc endPeek()
   proc endSidebar()
   proc sidebarRect(): Rect
@@ -8970,7 +8973,7 @@ module retroui/uirelays/services
   type FrameRelays fields: setSystemFrame dragWindow setMaximized maximized setFullScreen active menuItem menuItemChosen setResizable
   type JavaAsked
   type KeptPlace fields: found x y w h
-  type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call javaPosted
+  type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call javaPosted nativeKeyOf webChanged
   type WindowPart enum: wpClient wpCaption wpLeft wpRight wpTop wpBottom wpTopLeft wpTopRight wpBottomLeft wpBottomRight wpMaxButton
   var fileDragRelays
   var frameRelays
@@ -9275,6 +9278,11 @@ module retroui/webnative
   proc hostRegex(host: string): string
   proc isUnder(host: string; sites: openArray[string]): bool
   proc mimeOf(path: string): string
+  proc setWebAppKeys(keys: openArray[tuple[key: KeyCode, mods: set[Modifier]]])
+  proc webAppKeyAt(i: int): tuple[key: KeyCode, mods: set[Modifier]]
+  proc webAppKeyOf(key: KeyCode; mods: set[Modifier]): int
+  proc webAppKeysNow(): seq[tuple[key: KeyCode, mods: set[Modifier]]]
+  proc webAppKeysVersion(): int
   proc webInputScript(e: WebInput): string
   proc webNativeAllow(key: string; hosts: seq[string])
   proc webNativeAppFolder(folder: string)
@@ -9283,6 +9291,7 @@ module retroui/webnative
   proc webNativeAutoplay(key: string; on: bool)
   proc webNativeAvailable(): bool
   proc webNativeBlock(hosts: openArray[string]; patterns: openArray[string]; spared: openArray[string] = [])
+  proc webNativeChanged()
   proc webNativeClearData()
   proc webNativeClose(key: string)
   proc webNativeFocus(key: string)
@@ -9297,24 +9306,27 @@ module retroui/webnative
   proc webNativeRun(key: string; js: string)
   proc webNativeShow(key: string; r: Rect; url: string; zoom: float)
   proc webNativeShutdown()
+  proc webNativeSleep(key: string)
   proc webNativeSnap(key: string)
   proc webNativeStartScript(key: string; js: string)
   proc webNativeSuspend(key: string)
   proc webNativeTake(key: string): WebNativeState
+  proc webNativeTold(): int
   proc wildRegex(pattern: string): string
-  type WebCapability enum: wcSessions wcSuspend wcSnapshot wcFind wcContextMenu wcNewWindow wcIntercept wcRedirect wcInject wcUserAgent wcDesktopMode wcForceDark wcProfiles wcPrivate wcExtensions wcTrackingProtection wcInFrame
+  type WebCapability enum: wcSessions wcSuspend wcSnapshot wcFind wcContextMenu wcNewWindow wcIntercept wcRedirect wcInject wcUserAgent wcDesktopMode wcForceDark wcProfiles wcPrivate wcExtensions wcTrackingProtection wcInFrame wcZoom wcFileChooser
   type WebDownload fields: url file progress done failed name mime size
   type WebInjection fields: site js css atStart
   type WebInput fields: kind x y button dx dy key mods text
   type WebInputKind enum: wiMove wiDown wiUp wiWheel wiKey wiText wiFocus wiBlur wiLeave
   type WebMenu fields: shown x y link image text
-  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone favicon security windows menu findCurrent findTotal
+  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone favicon security windows menu findCurrent findTotal fileAsked fileMultiple fileAccept appKeys
   type WebNav enum: wnBack wnForward wnReload wnStop wnPrint
   type WebPermission enum: wpCamera wpMicrophone wpLocation wpNotifications
   type WebRule fields: pattern action to
   type WebRuleAction enum: wrAllow wrBlock wrRedirect
   type WebSecurity enum: wsUnknown wsSecure wsInsecure wsBroken
   var webFramesBySnapshot
+  var webNativeTells
   var webPageBase
 
 module retroui/webp

@@ -129,7 +129,7 @@ jobs:
         if: always()
         run: |
           sh tools/apt.sh xdotool
-          xvfb-run -a -s "-screen 0 1280x800x24" sh tests/smoke/run.sh
+          xvfb-run -a -s "-screen 0 1280x800x24" env RETRO_SMOKE_MORE="navigator dhakira" sh tests/smoke/run.sh
       - name: The apps driven by their controls' names (every tab, every menu)
         if: always()
         env:

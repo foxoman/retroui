@@ -62,9 +62,14 @@ designer with other packages is built once more, beside the first.
   comes with it: its variables (named so that they are new in your file)
   and the modules it uses (`import retroui/richedit`, `import std/os`).
   The part **Feeds, games and animation** (0.97) has `feed`, `picture`, `memo`, `animate`,
-  `lottie` and a game's sprites; **Phone controls** (0.99.4) a film service's shelves too
-  (`retroui/shelves`): `posterShelf`, `logoShelf`, `heroBanner`, `titleCard`, `waitFor`,
-  `backdropHeader`.
+  `lottie` and a game's sprites; **Planning and dashboards** (0.99.33) a dashboard's parts --
+  `surfaceCard`, `ringProgress`, `statTile`, `legendDot`, `meterBar`, `trendChart`, `busyBar`,
+  `noticeCard` -- and a browser's: `sidebar`, `sortableList`, `commandPalette`, `peekWindow`
+  (`risen` is drawn as a box: it moves as its page opens); **Phone controls** (0.99.4) a film
+  service's shelves too (`retroui/shelves`): `posterShelf`, `logoShelf`, `heroBanner`,
+  `titleCard`, `waitFor`, `backdropHeader`. Since 0.99.33 the box has the guide's examples made
+  after 0.99.19 too -- a nine-patch picture (`import retroui/ninepatch`), the speed log
+  (`retroui/speedlog`) among them: 242 examples, 849 calls.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark

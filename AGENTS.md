@@ -1890,6 +1890,36 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.33 taught** (keep to it):
+  - A proc that gives a `lent` or a `ptr` into a store that grows (a Table, a seq) is a use after
+    free the second time it is called in the same call: `f(kept(a), kept(b))` reads `a` from
+    where the store was. Each such value lives in a place of its own (`ref`): `keptText`,
+    `countUp`. AddressSanitizer found it; the nightly runs it.
+  - A shader's sample in a loop takes its level explicitly (`textureLod(..., 0.0)`, `TAP` in
+    the shaders that loop): Windows' compiler unrolls a loop to have the neighbours an implicit
+    level needs, and on some machines never ends (#15). OpenGL ES 2's own: `RETRO_GLES2`.
+    `test_hlslcompile` runs every shader through Windows' compiler on the Windows runner.
+  - A name read from a file the kit wrote is read whole, not by words: "Direct3D 12" is two
+    words, and the GPU guard never counted its stops.
+  - A cache keyed by an object's address is wrong once the object is freed: a new one takes the
+    address (Retro Atelier's layer boxes, seen first by the 32-bit run). Key it by an id that is
+    never given again (`uidOf`).
+  - `int` of a float read from a file is undefined when it is not a number or beyond `int`:
+    clamp where the number is read (`rawformats.num`, CFF's reals), not at each use.
+  - An engine asked each second makes a frame a second forever; one that says when it changed
+    (`webNativeChanged`, `systemRelays.webChanged`, `WebEngineProcs.told`) costs nothing at rest.
+  - `suspend` of an engine is a pause for a tab behind; `sleep` lets its page go (`webSuspend`).
+    Two procs, or a hidden tab reloads every time it is shown.
+  - Measure a web engine's memory by every process of the app and by Pss (a library they all map
+    counted once): `tools/webmeasure.nim`. VmRSS summed counts WebKit's libraries in each.
+  - A dialog closed with `open = false` keeps what its tuple points at: a window, a book, an
+    image. Retro Atelier's `forgetDoc` lets go of an image's, `forgetWin` of a closed window's
+    (a book's Export kept its page: 400 MB on CI's soak). A new global that points at one goes
+    in there, and `test_photoleaks` opens it.
+  - A proc whose result is `lent` takes its first argument's address in C: a call with a converted
+    value there (`countUpAt(Id(x))`) does not compile. Hold it in a `let` first (the designer's
+    generator does). And run `python3 tools/gendesigner.py` with every control added: the registry
+    had stood still since 0.99.19, and `test_designer` found it only when it was made again.
 - **What 0.99.32 taught** (keep to it):
   - An app's finding is fixed in the kit, then the app is written again on the kit's call: what an
     app drew by hand twice (a ring, a tile, a meter, a trend) is a control, in every look, light

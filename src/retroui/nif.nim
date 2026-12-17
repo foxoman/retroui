@@ -157,6 +157,8 @@ proc parseNif*(s: string): NifNode =
   ## The tree of NIF text `s` (its `(.nif27)` header and other directives skipped): the first
   ## tree after them, or the one atom.
   var i = 0
+  var depth = 0                  # (0.99.33: trees in trees, 500 deep at most -- the fuzzer's ran out
+                                 # of stack, a 32-bit program's first)
   proc skip() =
     while i < s.len:
       if s[i] in {' ', '\t', '\n', '\r'}: inc i
@@ -181,6 +183,8 @@ proc parseNif*(s: string): NifNode =
           tag.add s[i]
           inc i
       result = NifNode(kind: nifTree, tag: tag)
+      inc depth
+      if depth > 500: fail("NIF: trees more than 500 deep")
       while true:
         skip()
         if i >= s.len: fail("NIF: a tree not closed")
@@ -188,6 +192,7 @@ proc parseNif*(s: string): NifNode =
           inc i
           break
         result.kids.add node()
+      dec depth
     of '"':
       inc i
       var t = ""

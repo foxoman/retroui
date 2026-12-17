@@ -112,6 +112,7 @@ when HangWatched:
   const
     MostFrames = 48
     AfterMs = 5000              # (not answering this long: told)
+    StartMs = 30_000            # (0.99.33: a start not answering this long: told -- #15's was not)
     GoneMs = 30_000             # (still there this long after its window closed: ended)
 
   var
@@ -209,6 +210,7 @@ when HangWatched:
   proc watch() {.thread.} =
     var silentSince = 0'u64         # (when it last stopped answering; 0: it answers)
     var told = false
+    var toldStart = false
     var reports = 0
     while true:
       Sleep(1000)
@@ -234,8 +236,17 @@ when HangWatched:
           silentSince = 0
           told = false
           continue
-        if not upFlag.load: continue      # (still starting: a start is as long as it is)
         if silentSince == 0: silentSince = now
+        if not upFlag.load:
+          # (still starting: a start is as long as it is -- but one silent 30 seconds is told once,
+          # where its thread is: 0.99.33, #15's sat in Windows' shader compiler and said nothing)
+          if not toldStart and now - silentSince >= StartMs and reports < 6:
+            toldStart = true
+            inc reports
+            if noteProc != nil:
+              noteProc(report("the window did not answer for " & $(StartMs div 1000) &
+                              " seconds as the program started: its thread was in"))
+          continue
         if not told and now - silentSince >= AfterMs and reports < 6:
           told = true
           inc reports

@@ -88,7 +88,9 @@ type
     wcPrivate,                  ## a page that leaves nothing on the disk
     wcExtensions,               ## web extensions installed (GeckoView)
     wcTrackingProtection,       ## trackers kept out by the engine itself
-    wcInFrame                   ## drawn in the app's own frame, under its controls
+    wcInFrame,                  ## drawn in the app's own frame, under its controls
+    wcZoom,                     ## (0.99.33) each page's own zoom (`webZoom`)
+    wcFileChooser               ## (0.99.33) a page's file input answered with the system's picker
   WebRuleAction* = enum
     ## (0.99.32) What a `WebRule` does to a request.
     wrAllow, wrBlock, wrRedirect
@@ -129,6 +131,11 @@ type
     windows*: seq[string]       ## ... the addresses it asked to open in a new window
     menu*: WebMenu              ## ... a long press or a right click in it
     findCurrent*, findTotal*: int   ## ... find in page: the match shown, how many (-1: none asked)
+    fileAsked*: bool            ## (0.99.33) ... a file input pressed: files to give (`fileAccept`,
+    fileMultiple*: bool         ## ... several), answered by the engine's own call
+    fileAccept*: string         ## ... the kinds it takes ("image/*,.pdf"; "": any)
+    appKeys*: seq[int]          ## (0.99.33) ... the app's shortcuts pressed in it (`webAppKeys`'
+                                ## indexes): the app's, not the page's
 
 
 var webPageBase* = ""
@@ -403,6 +410,59 @@ proc shimFor(post: string): string {.used.} =
   ## The script put in every page before its own: `retro.post(text)`.
   "(function(){if(window.retro&&window.retro.post)return;" &
     "window.retro={post:function(m){" & post & "(String(m));}};})();"
+
+# ---- an engine telling the app (0.99.33) ---------------------------------------------------------
+
+var webTold: int                       # (how many times an engine said a page changed)
+var webNativeTells* = false
+  ## (0.99.33) Whether this system's engine says when a page changed (`webNativeChanged`): its
+  ## pages are taken then -- and every 5 seconds --, not looked at every second at rest.
+  ## WebKitGTK's does; Android's WebView says it through `systemRelays.webChanged`.
+
+proc webNativeChanged*() {.gcsafe.} =
+  ## (0.99.33) An engine, from any thread: something of a page changed -- the app woken to take it.
+  discard atomicInc(webTold)
+  interruptWaitEvent()
+
+var
+  appKeyLock: Lock
+  appKeyList: seq[tuple[key: KeyCode; mods: set[Modifier]]]
+  appKeyVersion: int
+initLock(appKeyLock)
+
+proc webAppKeysVersion*(): int = appKeyVersion
+  ## (0.99.33: how many times the app's shortcuts were set -- an engine tells its side again)
+
+proc setWebAppKeys*(keys: openArray[tuple[key: KeyCode; mods: set[Modifier]]]) =
+  ## (0.99.33) The shortcuts that stay the app's while a page has the keyboard (`webAppKeys`): an
+  ## engine that sees one keeps it from the page and tells its index (`appKeys`).
+  inc appKeyVersion
+  withLock appKeyLock:
+    appKeyList.setLen(0)
+    for k in keys: appKeyList.add (k.key, k.mods * {CtrlPressed, AltPressed, ShiftPressed, GuiPressed})
+
+proc webAppKeyOf*(key: KeyCode; mods: set[Modifier]): int {.gcsafe.} =
+  ## (0.99.33: the index of the app's shortcut `key` with `mods` -- Ctrl, Alt, Shift and the logo
+  ## key alone counted --, -1 none; from any thread)
+  let m = mods * {CtrlPressed, AltPressed, ShiftPressed, GuiPressed}
+  result = -1
+  {.cast(gcsafe).}:
+    withLock appKeyLock:
+      for i, k in appKeyList:
+        if k.key == key and k.mods == m: return i
+
+proc webAppKeysNow*(): seq[tuple[key: KeyCode; mods: set[Modifier]]] =
+  ## (0.99.33: the app's shortcuts, a copy -- for an engine of a package to tell its own side)
+  withLock appKeyLock: result = appKeyList
+
+proc webAppKeyAt*(i: int): tuple[key: KeyCode; mods: set[Modifier]] =
+  ## (0.99.33: the app's shortcut of that index)
+  withLock appKeyLock:
+    if i in 0 ..< appKeyList.len: result = appKeyList[i]
+
+proc webNativeTold*(): int =
+  ## (0.99.33) How many times an engine said a page changed, from the start.
+  atomicLoadN(addr webTold, ATOMIC_ACQUIRE)
 
 # ---- per system -------------------------------------------------------------------------------
 #

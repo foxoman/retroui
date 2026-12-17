@@ -13,6 +13,11 @@ import retroui/[typeset, ttf, unpacking, simdkit, gpubackend, vulkan, switches]
 import retroui/uirelays/screen
 import harness
 
+proc rand32(r: var Rand): uint32 =
+  ## (a random 32-bit pixel, of two 16-bit halves: `int(high(uint32))` does not fit a 32-bit
+  ## program's int -- 0.99.33, the nightly 32-bit run's)
+  (uint32(r.rand(0xFFFF)) shl 16) or uint32(r.rand(0xFFFF))
+
 var passed = 0
 template check(cond: bool; what: string) =
   doAssert cond, what
@@ -73,7 +78,7 @@ proc onePx(d: var uint32; q00, q10, q01, q11, tx, ty: uint32; opaque: bool; al: 
 block:
   var rng = initRand(2024)
   var pic = newSeq[uint32](40 * 30)
-  for p in pic.mitems: p = uint32(rng.rand(int(high(uint32)) shr 1)) * 2 + uint32(rng.rand(1))
+  for p in pic.mitems: p = rng.rand32()
   var differ = 0
   for trial in 0 ..< 400:
     let n = 1 + rng.rand(37)
@@ -85,7 +90,7 @@ block:
     let opaque = trial mod 3 == 0
     let al = [255'u32, 200, 77, 1][trial mod 4]
     var got = newSeq[uint32](n)
-    for p in got.mitems: p = uint32(rng.rand(int(high(uint32)) shr 1))
+    for p in got.mitems: p = rng.rand32()
     var want = got
     turnedRow(addr got[0], n, addr pic[0], 40, sx, sy, sw, sh, uq, vq, duq, dvq, int32(ord(opaque)), al)
     for i in 0 ..< n:
@@ -111,7 +116,7 @@ type TCol = object
 block:
   var rng = initRand(99)
   var pic = newSeq[uint32](32 * 8)
-  for p in pic.mitems: p = uint32(rng.rand(int(high(uint32)) shr 1)) * 2 + uint32(rng.rand(1))
+  for p in pic.mitems: p = rng.rand32()
   var differ = 0
   for trial in 0 ..< 300:
     let n = 1 + rng.rand(29)
@@ -126,7 +131,7 @@ block:
     let al = [255'u32, 128, 3][trial mod 3]
     let r0 = rng.rand(6)
     var got = newSeq[uint32](n)
-    for p in got.mitems: p = uint32(rng.rand(int(high(uint32)) shr 1))
+    for p in got.mitems: p = rng.rand32()
     var want = got
     uprightRow(addr got[0], n, addr pic[r0 * 32], addr pic[(r0 + 1) * 32], addr cols[0], ty, int32(ord(opaque)), al)
     for i in 0 ..< n:

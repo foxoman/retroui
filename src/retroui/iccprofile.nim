@@ -304,6 +304,11 @@ proc tableCurves(s: string; at, n, entries, bytes: int): IccStage =
 proc gridStage(s: string; at: int; grid: seq[int]; outputs, bytes: int; ok: var bool): IccStage =
   ## A grid of colors (`bytes` 1 or 2 per value) starting at `at`.
   result = IccStage(kind: iccGrid, grid: grid, outputs: outputs)
+  if bytes notin [1, 2]:
+    # (0.99.33: a damaged table's precision -- 0 or 3 -- read two bytes a value past its end,
+    # the fuzzer's)
+    ok = false
+    return
   var total = outputs
   for g in grid:
     if g < 2 or total > maxLutValues div g:

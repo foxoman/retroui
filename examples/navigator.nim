@@ -38,7 +38,7 @@ import navigator/[places, pages, markup]
 when defined(navigatorGecko): import retro_geckoview   # (GeckoView: Options > Web Engine)
 
 const
-  NavigatorVersion = "0.7.0"
+  NavigatorVersion = "0.8.0"
   SleepAfter = 5 * 60_000                          # a tab not seen this long sleeps (ms)
   IconPng = staticRead("assets/navigator-icon.png")
   Directory = [("&Welcome", "about:welcome"),
@@ -103,6 +103,9 @@ var
   showLocation = prefs.getOrDefault("location", "on") != "off"
   showDirectory = prefs.getOrDefault("directory", "on") != "off"
   showAbout, showPrefs, showMarks, showSource, showClear, openDlg = false
+  showExtensions = false                           # (0.8: GeckoView's extensions)
+  extAddress = ""                                  # ... an .xpi's address to put in
+  extSel = 0
   prefTab = 0                         # Preferences: General, Appearance, Security, Network
   homeEdit = ""
   searchSel = searchOf(prefs)
@@ -146,6 +149,8 @@ var
   peekUrl = ""
   menuLink = ""                       # (the link a page's long press or right click was on)
   engineName = prefs.getOrDefault("engine", "system")
+  # (0.8: GeckoView's tracking protection: 0 off, 1 standard, 2 strict)
+  trackLevel = clamp((try: parseInt(prefs.getOrDefault("tracking", "1")) except ValueError: 1), 0, 2)
 
 proc historyFile(): string = dataDir(SettingsName) / "history.txt"
 proc blockFile(): string = dataDir(SettingsName) / "blocklist.txt"
@@ -306,6 +311,7 @@ proc keepPrefs() =
   s["scrollBars"] = (if classicBars: "on" else: "off")
   s["sidebar"] = (if showSide: "on" else: "off")
   s["engine"] = engineName
+  s["tracking"] = $trackLevel
   s["adsAllowed"] = adsAllowedOf(prefs).join(" ")
   s.setBookmarks(marks)
   saveSettings(SettingsName, s)
@@ -481,6 +487,11 @@ var
 setToolbarLook(blTextBelow)
 
 useWebEngine(engineName)              # (0.7: the engine chosen, for the tabs made from here)
+when defined(navigatorGecko): geckoTracking(GeckoTracking(trackLevel))
+# (0.8: Navigator's own keys even while a page has the keyboard -- the page has Esc and the rest)
+webAppKeys(["Ctrl+L", "Ctrl+K", "F9", "Ctrl+T", "Ctrl+W", "Ctrl+Shift+T", "Ctrl+Shift+N", "Ctrl+\\",
+            "Ctrl+F", "F3", "F5", "F11", "Ctrl+D", "Ctrl+H", "Ctrl+J", "Ctrl+O", "Ctrl+P", "Ctrl+Shift+S",
+            "Alt+Left", "Alt+Right", "Alt+Home", "Ctrl+Alt+R", "Ctrl+Shift+Delete"])
 
 var
   links0: seq[string]                 # (0.7: the new windows the page asked for: tabs, made after)
@@ -637,6 +648,17 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
             useWebEngine(name)
             keepPrefs()
             for x in tabList.mitems: x.remake()
+        when defined(navigatorGecko):
+          # (0.8: GeckoView's own -- how much of the trackers it keeps out, its extensions)
+          if engineName == "gecko":
+            menuSeparator()
+            for (lvl, label) in [(0, "Tracking Protection &Off"), (1, "Tracking Protection &Standard"),
+                                 (2, "Tracking Protection S&trict")]:
+              if menuItem(label, checked = trackLevel == lvl):
+                trackLevel = lvl
+                geckoTracking(GeckoTracking(lvl))
+                keepPrefs()
+            if menuItem("E&xtensions..."): showExtensions = true
       menuSeparator()
       if menuItem("Allow Ads on This S&ite", checked = adsHere,
                   enabled = shBlockAds in shields and host.len > 0):
@@ -1104,6 +1126,31 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
         applyShields()
         showPrefs = false
       if button("Cancel"): showPrefs = false
+
+  when defined(navigatorGecko):
+    # (0.8: GeckoView's extensions -- put in from an address, turned off, taken out)
+    dialog(showExtensions, "Extensions", 520):
+      let exts = geckoExtensions()
+      var names: seq[string]
+      for e in exts:
+        names.add (if e.failed: "Could not be put in: " & e.id
+                   else: e.name & " " & e.version & (if e.enabled: "" else: " (off)"))
+      extSel = clamp(extSel, 0, max(0, exts.high))
+      discard listbox(names, extSel, rows = 8)
+      row:
+        let one = exts.len > 0 and not exts[extSel].failed
+        if button(if one and not exts[extSel].enabled: "Turn &On" else: "Turn O&ff", enabled = one):
+          geckoEnableExtension(exts[extSel].id, not exts[extSel].enabled)
+        if button("&Remove", enabled = one): geckoRemoveExtension(exts[extSel].id)
+      label "Put in an extension from its address (an .xpi, as addons.mozilla.org gives it):"
+      edit(extAddress)
+      label("It gets what it asks for: put in only what you trust.", color = ui.theme.gray)
+      row:
+        spring()
+        if button("&Put In", isDefault = true, enabled = extAddress.strip.len > 0):
+          geckoInstallExtension(extAddress.strip)
+          extAddress = ""
+        if button("Close"): showExtensions = false
 
   dialog(showClear, "Clear Browsing Data", 460):
     label "Clear from Retro Navigator:"

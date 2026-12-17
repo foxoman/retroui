@@ -4,7 +4,7 @@
 
 import std/[os, strutils, math, sequtils]
 import retroui
-import retroui/media
+import retroui/[media, memwatch]
 import retroui/mediaaudio except Sound
 import retroui/uirelays/[input, services]
 import harness
@@ -449,6 +449,22 @@ block gstVideo:
       inc guard
     doAssert ended, "it plays to the end"
     doAssert not ev.playing
+    # (0.99.33) not drawn and short of memory: its player let go; drawn again, it is back
+    doAssert videoPlayersOpen() == 1
+    let shown = view
+    view = proc () = discard
+    run(4)
+    pretendMemoryPressure(mpCritical)
+    run(1)
+    pretendMemoryPressure(mpCritical, on = false)
+    doAssert videoPlayersOpen() == 0, "a video not shown lets its player go when memory is short"
+    view = shown
+    guard = 0
+    while (not drawnPicture() or videoPlayersOpen() == 0) and guard < 200:
+      run()
+      os.sleep(10)
+      inc guard
+    doAssert videoPlayersOpen() == 1 and drawnPicture(), "... and opens again when it is shown"
     closeVideo("clip")
     # sound files through GStreamer
     let s = playSound("tests/data/media/beep.ogg")

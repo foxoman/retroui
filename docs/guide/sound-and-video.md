@@ -199,12 +199,24 @@ the system's player takes them (Android's, AVFoundation's). Its sounds and subti
 player of its own on Android (Media3: HLS, MPEG-TS, FFmpeg's sound): `retro_exoplayer`'s
 `streamView`.
 
+(0.99.33) Short of memory, a video not drawn and not playing -- on a tab behind -- lets its
+player go (its pipeline, its decoders) and opens again where it was when it is drawn;
+`videoPlayersOpen` counts the players open.
+
 ```nim
 proc closeVideo*(key: string)
 ```
 
 Lets the player of the `videoView` (or `audioView`) with this `key`
 (or path) go.
+
+```nim
+proc videoPlayersOpen*(): int
+```
+
+(0.99.33) How many `videoView` and `audioView` players hold the system's player open now:
+a video drawn, or paused and not let go of yet -- short of memory one not drawn is (for a
+memory log, a test).
 
 ```nim
 proc videoFullScreen*(key: string; on: bool)

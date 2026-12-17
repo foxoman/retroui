@@ -137,6 +137,9 @@ Copy. Its Forms & Code > Motion page has every part of `retroui/motion` --
 springs, glides, `animateChanges` and `keyframes` -- and a Lottie
 animation drawn by Canvas 2D (a ring drawn by a trim path, a dot through a
 mask).
+Under `tools/soak.sh` (`RETRO_MEMLOG=1`) it writes a line every 20 seconds
+-- what it holds, the tabs shown since and the memory's parts -- so a soak's
+growth names the tab that holds it (0.99.33).
 
 ![The Gallery's Forms & Code page: a form made from a Nim object, and a grid of them](../docs/examples/gallery-forms.png)
 
@@ -1032,6 +1035,12 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   7"); a page's new window opened as a tab; and **Options > Web Engine**: the
   system's, or GeckoView where the app is built with `retro_geckoview`
   (`-d:navigatorGecko`, Android arm64 -- BUILDING.md);
+- (0.8, the kit's 0.99.33) its **keys over the page**: Ctrl+L, Ctrl+K, F9, Ctrl+T and the rest
+  stay Retro Navigator's while a page has the keyboard (`webAppKeys`); with GeckoView,
+  **Options > Web Engine > Tracking Protection** (Off, Standard, Strict) and **Extensions...**
+  (a Firefox extension put in from its .xpi's address, turned off, taken out); tabs asleep free
+  their engine's memory on Linux too -- some 100 MB a page with WebKitGTK; left alone it asks its
+  engine nothing (WebKitGTK says when a page changed); the handbook tells all of it;
 - **History** (Ctrl+H: find, go to, remove, clear), **Downloads** (Ctrl+J:
   open, show in the folder, clear the finished) and **Reader** (Ctrl+Alt+R:
   the page's article alone, in large type);

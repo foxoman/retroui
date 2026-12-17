@@ -2624,7 +2624,8 @@ proc glassGauge(title: string; value: float; lo, hi: float; bands: openArray[Ban
       if i < bands.len: bound = bands[i].upTo
   # the knob, gliding to the value
   let v = clamp(if has: value else: lo, lo, hi)
-  let shown = animatedAt(makeId(fnv(title, static(fnv("charts.glassGauge:gauge:")))), v, 450)
+  # (0.99.33: at once when the app is left alone -- a monitor's value each second, `liveMs`)
+  let shown = animatedAt(makeId(fnv(title, static(fnv("charts.glassGauge:gauge:")))), v, liveMs(450))
   if has:
     let t = bandAngle(bands, lo, shown)
     let kx = cx + mid * cos(t)
@@ -2739,7 +2740,8 @@ proc gauge*(title: string; value: float; lo, hi: float; bands: openArray[Band];
   # the needle, gliding to the value
   let has = value == value
   let v = clamp(if has: value else: lo, lo, hi)
-  let shown = animated(v, 450, "gauge:" & title)
+  # (0.99.33: its id of the title, no text made each frame; at once when the app is left alone)
+  let shown = animatedAt(makeId(fnv(title, static(fnv("charts.gauge:")))), v, liveMs(450))
   if has:
     let t = bandAngle(bands, lo, shown)
     let tip = rad - 3

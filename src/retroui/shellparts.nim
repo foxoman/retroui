@@ -188,12 +188,38 @@ proc blockEnd(rows: openArray[SortRow]; i: int): int =
   elif rows[i].folder:
     while result < rows.len and not rows[result].section and rows[result].depth > rows[i].depth: inc result
 
+proc moveBlock(rows: var seq[SortRow]; sel: var int; i, at: int): int =
+  ## (row `i` and what is in it put before row `at` -- in the folder it goes under, or as deep as
+  ## the row before it --, `sel` following; where it is now, -1 when it did not move)
+  let e = blockEnd(rows, i)
+  var to = at
+  if not (to < i or to > e): return -1
+  let before = to - 1
+  let depth = if before < 0 or rows[before].section: 0
+              elif rows[before].folder and rows[before].open: rows[before].depth + 1
+              else: rows[before].depth
+  let shift = depth - rows[i].depth
+  sortMoving.setLen(0)
+  for m in i ..< e:
+    var row = rows[m]
+    row.depth = max(0, row.depth + shift)
+    sortMoving.add row
+  let wasSel = sel
+  rows.delete(i .. e - 1)
+  if to > i: to -= e - i
+  rows.insert(sortMoving, to)
+  if wasSel >= i and wasSel < e: sel = to + wasSel - i
+  elif wasSel >= e and wasSel < to + (e - i): sel = wasSel - (e - i)
+  elif wasSel >= to and wasSel < i: sel = wasSel + (e - i)
+  to
+
 proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key = "sortable"): SortEvent =
   ## (0.99.32) Rows in sections and folders, as a browser's tabs and an editor's files: a click
   ## or a tap chooses one (`sel`); a folder's chevron opens and closes it; a row dragged up or
   ## down goes there -- a folder with what is in it, into a folder when let go under an open one
   ## --; `closable`: a close button on the row under the pointer (and the chosen one). Up and
-  ## Down move the choice with the focus. What happened: `SortEvent`.
+  ## Down move the choice with the focus; 0.99.33: Alt+Up and Alt+Down move the chosen row (and
+  ## what is in it) a place, a screen reader told where. What happened: `SortEvent`.
   result = SortEvent(clicked: -1, toggled: -1, closed: -1, moved: -1)
   let id = idOfLabel("sortable:", key)
   let rowH = if fingers(): dp(40) else: max(ItemH, dp(26))
@@ -208,7 +234,27 @@ proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key =
   var st = state(id)                 # (aux: the row pressed + 1; scrollY: dragged by; anchor: pressed at)
   if hit.focused and canInput() and sortVisible.len > 0:
     var at = max(0, sortVisible.find(sel))
-    if keyHit(KeyUp):
+    if AltPressed in ui.mods and (ui.key == KeyUp or ui.key == KeyDown) and sel in 0 ..< rows.len and
+       not rows[sel].section:
+      # (0.99.33: the chosen row moved a place by the keys -- before the shown row above it, or
+      # after the one below with what is in it)
+      let up = keyHit(KeyUp)
+      if not up: discard keyHit(KeyDown)
+      var to = -1
+      if up and at > 0: to = sortVisible[at - 1]
+      elif not up:
+        let e = blockEnd(rows, sel)
+        for k in at + 1 ..< sortVisible.len:
+          if sortVisible[k] >= e:
+            to = blockEnd(rows, sortVisible[k])
+            break
+      if to >= 0:
+        let now = moveBlock(rows, sel, sel, to)
+        if now >= 0:
+          result.moved = now
+          ui.redraw = true
+          if accessOn: accessAnnounce(rows[sel].title & ", " & $(sel + 1) & " / " & $rows.len)
+    elif keyHit(KeyUp):
       at = max(0, at - 1)
       while at > 0 and rows[sortVisible[at]].section: dec at
       sel = sortVisible[at]
@@ -258,28 +304,9 @@ proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key =
           if ui.my < y2 + h div 2: break
           y2 += h
           inc k
-        let e = blockEnd(rows, i)
-        var to = if k < sortVisible.len: sortVisible[k] else: rows.len
-        if to < i or to > e:
-          # (its new depth: in the folder it goes under, or as deep as the row before it)
-          let before = to - 1
-          let depth = if before < 0 or rows[before].section: 0
-                      elif rows[before].folder and rows[before].open: rows[before].depth + 1
-                      else: rows[before].depth
-          let shift = depth - rows[i].depth
-          sortMoving.setLen(0)
-          for m in i ..< e:
-            var row = rows[m]
-            row.depth = max(0, row.depth + shift)
-            sortMoving.add row
-          let wasSel = sel
-          rows.delete(i .. e - 1)
-          if to > i: to -= e - i
-          rows.insert(sortMoving, to)
-          if wasSel >= i and wasSel < e: sel = to + wasSel - i
-          elif wasSel >= e and wasSel < to + (e - i): sel = wasSel - (e - i)
-          elif wasSel >= to and wasSel < i: sel = wasSel + (e - i)
-          result.moved = to
+        let now = moveBlock(rows, sel, i, if k < sortVisible.len: sortVisible[k] else: rows.len)
+        if now >= 0:
+          result.moved = now
           ui.redraw = true
     st.aux = 0
     st.scrollY = 0
@@ -354,6 +381,7 @@ type PaletteItem* = object
 var
   palShown: seq[tuple[score: float; i: int]]   # (found: kept, sorted)
   palFor = "\0"                                 # (... for this query)
+  palVersion = 0                                # (... and these items)
   palCount = -1                                 # (... of this many items)
   palSel = 0
   palWas = false
@@ -378,14 +406,28 @@ proc fuzzyScore(q, s: string): float =
   if toLowerAscii(s[0]) == toLowerAscii(q[0]): result += 2    # (it starts so)
   result -= float(s.len) * 0.01
 
+proc drawBusyLine(r: Rect) =
+  ## (0.99.33: a thin light crossing `r`, over and over -- more may come)
+  let c = if glassLook(): accentColor() else: ui.theme.select
+  let at = if smoothScrolling: float(ui.now mod 1100) / 1100 else: 0.35
+  let w = max(r.h, r.w div 4)
+  pushClip(r)
+  fill(rect(r.x - w + int(float(r.w + w) * at), r.y, w, r.h), c)
+  popClip()
+  if smoothScrolling: wakeInShown(r, 16, "a palette finding more")
+
 proc commandPalette*(open: var bool; query: var string; items: openArray[PaletteItem];
-                     placeholder = "Search, or type an address"; rows = 8): int =
+                     placeholder = "Search, or type an address"; rows = 8; busy = false;
+                     version = 0): int =
   ## (0.99.32) A palette over the window while `open`: one field, and under it what it finds of
   ## `items` -- tabs, history, commands, all together --, ranked by how well each matches what
   ## is typed (its letters in order, at its words' starts first) and by its `weight`. Up and
   ## Down move the choice, Enter or a click takes it: its index in `items` (and it closes);
   ## Enter with nothing found: -2, what is typed is the app's (an address to open). Esc, a
   ## click beside it: closed, -1. What it finds is worked out as the text changes, not each frame.
+  ## (0.99.33) Results that come later -- a search, a history read off the frame -- are added to
+  ## `items` as they come: ranked again as their number (or `version`) changes, the chosen one
+  ## kept chosen; `busy`: a bar under the field while more may come.
   result = -1
   if not open:
     palWas = false
@@ -394,9 +436,12 @@ proc commandPalette*(open: var bool; query: var string; items: openArray[Palette
     palWas = true
     palSel = 0
     palFor = "\0"
-  if query != palFor or items.len != palCount:
+  if query != palFor or items.len != palCount or version != palVersion:
+    # (0.99.33: more found while the text stays -- the chosen one kept, not the first again)
+    let keep = if query == palFor and palSel < palShown.len: palShown[palSel].i else: -1
     palFor = query
     palCount = items.len
+    palVersion = version
     palShown.setLen(0)
     for i, it in items:
       let s = fuzzyScore(query, it.title)
@@ -405,6 +450,10 @@ proc commandPalette*(open: var bool; query: var string; items: openArray[Palette
       if best >= 0 or query.len == 0: palShown.add (max(0.0, best) + it.weight, i)
     palShown.sort(proc (a, b: tuple[score: float; i: int]): int = cmp(b.score, a.score))
     palSel = 0
+    for k, (_, i) in palShown:
+      if i == keep:
+        palSel = k
+        break
   let id = idOfLabel("commandpalette:", "")
   let was = ui.curDialog
   ui.curDialog = id
@@ -424,6 +473,7 @@ proc commandPalette*(open: var bool; query: var string; items: openArray[Palette
   discard edit(query, hint = placeholder)
   if ui.focus != ui.lastId and ui.lastId != 0: ui.focus = ui.lastId   # (the field keeps the keys)
   discard popFrame()
+  if busy: drawBusyLine(rect(r.x + dp(12), r.y + fieldH - dp(5), r.w - dp(24), dp(3)))
   if canInput():
     ui.takesEnter = true   # (Enter takes the chosen row, not a dialog's default button: #9)
     if keyHit(KeyEsc) or backPressed(): open = false

@@ -1386,6 +1386,13 @@ and writes what it says on stderr. Built on Linux with MinGW, a Windows program'
 tried under Wine (vkd3d draws Direct3D 12 with Vulkan, wined3d 11 with OpenGL): AGENTS.md says
 how.
 
+(0.99.33) Direct3D's shaders are compiled the first time on a thread of their own, from the
+app's start while its window is made, and kept in the app's cache folder; one that Windows'
+compiler has not finished in 15 seconds passes Direct3D over for the next API, and the next starts
+of that version skip it at once (`d3d-stuck.txt` in the cache). The hang watcher writes in the
+fault log where a start sat for 30 seconds. `tests/test_hlslcompile.nim` compiles every shader with
+Windows' compiler -- the Windows runner runs it.
+
 The shaders are written once, in `src/retroui/shaders` (GLSL 4.50); a change to one is made
 into every language by `python3 tools/shaders.py` (`src/retroui/shaders/vulkan`: Vulkan's alone,
 SPIR-V only), which needs glslangValidator and

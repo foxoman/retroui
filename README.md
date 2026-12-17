@@ -1173,6 +1173,16 @@ app "Notes", 420, 300:
   site's scripts and styles, a page's settings and profile, what the engine can do asked; a
   sidebar, rows dragged into order, a command palette, a peek window; GeckoView as an engine on
   Android (`retro_geckoview`). Dhakira as an example; Retro Navigator 0.7 with all of it.
+- **Windows starting again, the nightly green, pages told and asleep** (0.99.33): an app that
+  stood still on some Windows machines as Direct3D compiled its glass (#15) starts -- the shaders'
+  loops sample at level 0, compiled on their own thread from the start with a time at most, the
+  GPU guard reading "Direct3D 12" whole, the hang watcher telling a start that sits; every
+  failure of the nightly fixed (a use after free in `keptText`, a raw photo read past its end, a
+  CFF font's half minute, the 32-bit run's, Retro Atelier's book windows held by their dialogs);
+  a web engine that says when its page changed asked then, not every second; WebKitGTK's pages
+  asleep for real, and pages hidden -- and videos behind -- let go of when memory runs short; `webAppKeys`, a palette's results that come later, a sortable row moved by
+  its keys; GeckoView's file chooser, zoom, extensions and tracking levels; the designer knowing
+  the dashboard's and the browser's parts; Retro Navigator 0.8.
 - **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
   kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
   `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
@@ -3699,6 +3709,15 @@ if wcProfiles in webCapabilities(): discard  # what the engine here can do
 
 `useWebEngine("gecko")` with `import retro_geckoview` (packages/; Android, arm64) shows every page
 with GeckoView, Firefox's engine: profiles kept apart, private pages, tracking protection.
+
+A browser's own keys stay its own while a page has the keyboard (0.99.33; WebKitGTK, Android's
+WebView, GeckoView), and an engine that says when its page changed is asked only then:
+
+```nim
+webAppKeys(["Ctrl+L", "Ctrl+K", "F9", "Ctrl+T"])   # once: hotkeyPressed("Ctrl+L") sees them
+webSuspend("tab3")                                  # WebKitGTK: its process let go, about 100 MB
+geckoTracking(gtStrict); geckoInstallExtension(url) # retro_geckoview 0.2
+```
 
 A script of the app's can go into every page a view shows, before the
 page's own (an ad blocker's, a polyfill), and what the engine keeps can be

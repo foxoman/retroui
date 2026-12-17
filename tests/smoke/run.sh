@@ -8,12 +8,17 @@
 #
 #   sh tests/smoke/run.sh                       every app below
 #   sh tests/smoke/run.sh filemanager photo     these
+#   RETRO_SMOKE_MORE=navigator sh tests/smoke/run.sh   every app below, and these
 #
 # Linux without a screen: xvfb-run -a sh tests/smoke/run.sh
 # Under Valgrind (0.99.15; the nightly's): RETRO_SMOKE_FLAGS="-d:useMalloc --debugger:native"
 # RETRO_SMOKE_WRAP="valgrind --error-exitcode=9" -- a memory error stops it with code 9.
 set -u
 apps=${*:-gallery filemanager photo retroboard mail taskman hrbook notepad}
+# (0.99.33: RETRO_SMOKE_MORE -- apps for this system only: Retro Navigator where its engine says
+# when a page changed, WebKitGTK's (elsewhere the engine is asked each second); Dhakira where
+# asking for root fails at once with no one to answer, as on a Linux runner)
+apps="$apps ${RETRO_SMOKE_MORE:-}"
 secs=${RETRO_SMOKE_SECS:-14}
 out=build/smoke
 mkdir -p "$out"

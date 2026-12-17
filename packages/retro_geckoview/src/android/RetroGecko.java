@@ -67,6 +67,9 @@ public final class RetroGecko {
     volatile String permit = "";
     volatile String[] hosts = new String[0];
     String findText = "";
+    volatile float zoom = 1f;                    // (0.99.33: its pages' zoom, the content script's)
+    GeckoSession.PromptDelegate.FilePrompt filePrompt;          // (0.99.33: a page's file input asked)
+    GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileAnswer;
     final ArrayList<String> notes = new ArrayList<String>();
     final ArrayList<String> pending = new ArrayList<String>();   // (scripts before its port came)
   }
@@ -102,9 +105,15 @@ public final class RetroGecko {
       return true;
     }
     @Override public boolean onKeyDown(int code, KeyEvent e) {
+      int k = appKey(code, e);                   // (0.99.33: the app's shortcuts, not the page's)
+      if (k >= 0) {
+        if (e.getRepeatCount() == 0) note(tab, "K" + k);
+        return true;
+      }
       return tab.session != null && tab.session.getTextInput().onKeyDown(code, e);
     }
     @Override public boolean onKeyUp(int code, KeyEvent e) {
+      if (appKey(code, e) >= 0) return true;
       return tab.session != null && tab.session.getTextInput().onKeyUp(code, e);
     }
     @Override public boolean onCheckIsTextEditor() { return true; }
@@ -176,6 +185,10 @@ public final class RetroGecko {
         .contentBlocking(new ContentBlocking.Settings.Builder()
             .antiTracking(ContentBlocking.AntiTracking.DEFAULT).build());
     runtime = GeckoRuntime.create(a.getApplicationContext(), b.build());
+    try {
+      runtime.getWebExtensionController().setPromptDelegate(
+          (org.mozilla.geckoview.WebExtensionController.PromptDelegate) promptDelegate());
+    } catch (Throwable x) { }
     runtime.getWebExtensionController()
         .ensureBuiltIn("resource://android/assets/retro-gecko/", EXT_ID)
         .accept(e -> {
@@ -258,12 +271,94 @@ public final class RetroGecko {
           }
           @Override public void onDisconnect(WebExtension.Port p) { if (t.port == p) t.port = null; }
         });
+        if (t.zoom != 1f) zoomIn(t);             // (0.99.33: a new page at the tab's zoom)
         synchronized (t.pending) {
           for (String js : t.pending) runIn(t, js);
           t.pending.clear();
         }
       }
     }, "retro");
+  }
+
+  /** (0.99.33) The app's shortcuts kept from the pages ("keys"): Android's key code and its Ctrl
+   *  (1), Alt (2), Shift (4), Meta (8). */
+  static volatile int[][] appKeys = new int[0][];
+
+  static int appKey(int code, KeyEvent e) {
+    int m = (e.isCtrlPressed() ? 1 : 0) | (e.isAltPressed() ? 2 : 0) | (e.isShiftPressed() ? 4 : 0) |
+            (e.isMetaPressed() ? 8 : 0);
+    int[][] ks = appKeys;
+    for (int i = 0; i < ks.length; i++) if (ks[i][0] == code && ks[i][1] == m) return i;
+    return -1;
+  }
+
+  /** (0.99.33) The tab's zoom to its page's content script: the page drawn so much larger. */
+  static void zoomIn(Tab t) {
+    if (t.port == null) return;
+    try {
+      JSONObject m = new JSONObject();
+      m.put("t", "zoom");
+      m.put("z", (double) t.zoom);
+      t.port.postMessage(m);
+    } catch (Throwable x) { }
+  }
+
+  /** (0.99.33) The extensions put in, as the kit reads them ("ext"): id, name, version, on -- each
+   *  \u0003 apart, one after another \u0002 apart; the built-in one not among them. */
+  static volatile String extList = "";
+
+  static void listExtensions() {
+    if (runtime == null) return;
+    runtime.getWebExtensionController().list().accept(all -> {
+      StringBuilder b = new StringBuilder();
+      if (all != null)
+        for (WebExtension e : all) {
+          if (EXT_ID.equals(e.id)) continue;
+          b.append(e.id).append('\u0003').append(e.metaData.name == null ? e.id : e.metaData.name)
+           .append('\u0003').append(e.metaData.version).append('\u0003').append(e.metaData.enabled ? "1" : "0")
+           .append('\u0002');
+        }
+      extList = b.toString();
+      wake();
+    }, err -> { });
+  }
+
+  static void withExtension(final String id, final java.util.function.Consumer<WebExtension> f) {
+    if (runtime == null) return;
+    runtime.getWebExtensionController().list().accept(all -> {
+      if (all != null)
+        for (WebExtension e : all)
+          if (e.id.equals(id) && !EXT_ID.equals(id)) { f.accept(e); return; }
+    }, err -> { });
+  }
+
+  /** (0.99.33: an extension put in by the app -- the person asked for it -- has what it asks for;
+   *  GeckoView's prompt delegate changed its methods over its versions: answered by name) */
+  static Object promptDelegate() {
+    final Class<?> pd = org.mozilla.geckoview.WebExtensionController.PromptDelegate.class;
+    return java.lang.reflect.Proxy.newProxyInstance(pd.getClassLoader(), new Class<?>[] { pd },
+      (proxy, m, args) -> {
+        String n = m.getName();
+        if (n.equals("onInstallPromptRequest")) return GeckoResult.fromValue(granted());
+        if (n.equals("onInstallPrompt") || n.equals("onUpdatePrompt")) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+        if (n.equals("onOptionalPrompt")) return GeckoResult.fromValue(AllowOrDeny.DENY);
+        if (n.equals("hashCode")) return System.identityHashCode(proxy);
+        if (n.equals("equals")) return proxy == args[0];
+        if (n.equals("toString")) return "RetroGecko's prompts";
+        return null;
+      });
+  }
+
+  static Object granted() {
+    try {
+      Class<?> c = Class.forName("org.mozilla.geckoview.WebExtension$PermissionPromptResponse");
+      for (java.lang.reflect.Constructor<?> k : c.getConstructors()) {
+        Object[] v = new Object[k.getParameterTypes().length];
+        for (int i = 0; i < v.length; i++) v[i] = i == 0 ? Boolean.TRUE : Boolean.FALSE;   // (its permissions; not private mode)
+        return k.newInstance(v);
+      }
+    } catch (Throwable x) { }
+    return AllowOrDeny.ALLOW;
   }
 
   static void runIn(Tab t, String js) {
@@ -296,9 +391,10 @@ public final class RetroGecko {
       @Override public void onLocationChange(GeckoSession g, String url,
           List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
         t.url = url == null ? "" : url;
+        wake();                                  // (0.99.33: the app told at each change, not asking)
       }
-      @Override public void onCanGoBack(GeckoSession g, boolean can) { t.canBack = can; }
-      @Override public void onCanGoForward(GeckoSession g, boolean can) { t.canForward = can; }
+      @Override public void onCanGoBack(GeckoSession g, boolean can) { t.canBack = can; wake(); }
+      @Override public void onCanGoForward(GeckoSession g, boolean can) { t.canForward = can; wake(); }
       @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession g,
           GeckoSession.NavigationDelegate.LoadRequest r) {
         String url = r.uri;
@@ -344,10 +440,11 @@ public final class RetroGecko {
         t.progress = 100;
         wake();
       }
-      @Override public void onProgressChange(GeckoSession g, int p) { t.progress = p; }
+      @Override public void onProgressChange(GeckoSession g, int p) { t.progress = p; wake(); }
       @Override public void onSecurityChange(GeckoSession g, GeckoSession.ProgressDelegate.SecurityInformation si) {
         if (si.isSecure) t.security = 1;
         else if (t.url.toLowerCase().startsWith("https:")) t.security = 3;
+        wake();
       }
       @Override public void onSessionStateChange(GeckoSession g, GeckoSession.SessionState st) { t.state = st; }
     });
@@ -368,6 +465,18 @@ public final class RetroGecko {
       @Override public void onExternalResponse(GeckoSession g, WebResponse r) { download(a, t, r); }
       @Override public void onCrash(GeckoSession g) { gone(t); }
       @Override public void onKill(GeckoSession g) { gone(t); }
+    });
+    // (0.99.33: a page's file input -- the app's picker asked through the kit, "U": accept, multiple)
+    s.setPromptDelegate(new GeckoSession.PromptDelegate() {
+      @Override public GeckoResult<GeckoSession.PromptDelegate.PromptResponse> onFilePrompt(GeckoSession g,
+          GeckoSession.PromptDelegate.FilePrompt p) {
+        if (t.fileAnswer != null && t.filePrompt != null) t.fileAnswer.complete(t.filePrompt.dismiss());
+        t.filePrompt = p;
+        t.fileAnswer = new GeckoResult<GeckoSession.PromptDelegate.PromptResponse>();
+        String accept = p.mimeTypes == null ? "" : String.join(",", p.mimeTypes);
+        note(t, "U" + (p.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE ? "1" : "0") + "\u0003" + accept);
+        return t.fileAnswer;
+      }
     });
     s.setPermissionDelegate(new GeckoSession.PermissionDelegate() {
       @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession g,
@@ -480,9 +589,11 @@ public final class RetroGecko {
     }
   }
 
-  /** The kit's commands: show (key, url), hide, close, back, forward, reload, stop, sleep (key),
+  /** The kit's commands: show (key, url, zoom), hide, close, back, forward, reload, stop, sleep (key),
    *  run (key, script), allow (key, hosts...), permit (key, what), find (key, forward, text), set
-   *  (key, name, value), rules, inject, block (their JSON), snap (key, path), caps, and info (key) --
+   *  (key, name, value), rules, inject, block (their JSON), snap (key, path), caps, file (key,
+   *  addresses...), ext, ext.install (address), ext.remove (id), ext.enable (id, 1/0), tracking
+   *  (0/1/2) and info (key) --
    *  what Android's WebView glue answers, the same way. */
   public static String call(final Activity a, final String what, final String[] args) {
     final String key = args.length > 0 ? args[0] : "";
@@ -490,7 +601,52 @@ public final class RetroGecko {
     if (what.equals("available")) return "1";
     if (what.equals("caps")) {
       return "sessions,suspend,snapshot,find,contextmenu,newwindow,intercept,redirect,inject,useragent," +
-             "desktopmode,forcedark,profiles,private,extensions,trackingprotection";
+             "desktopmode,forcedark,profiles,private,extensions,trackingprotection,zoom,filechooser";
+    }
+    // (0.99.33: the extensions -- put in from an address (an .xpi), listed, taken out, turned on
+    // and off; the tracking protection's level, every page's)
+    if (what.equals("keys")) {
+      ArrayList<int[]> l = new ArrayList<int[]>();
+      for (String s : args) {
+        String[] p = s.split(",");
+        if (p.length == 2) try { l.add(new int[] { Integer.parseInt(p[0]), Integer.parseInt(p[1]) }); } catch (Throwable x) { }
+      }
+      appKeys = l.toArray(new int[0][]);
+      return "1";
+    }
+    if (what.equals("ext")) {
+      a.runOnUiThread(new Runnable() { public void run() { runtime(a); listExtensions(); } });
+      return extList;
+    }
+    if (what.equals("ext.install")) {
+      a.runOnUiThread(new Runnable() { public void run() {
+        runtime(a).getWebExtensionController().install(key).accept(e -> listExtensions(), err -> {
+          extList = extList + "!" + key + "\u0002";   // (told: it could not be put in)
+          wake();
+        });
+      }});
+      return "1";
+    }
+    if (what.equals("ext.remove") || what.equals("ext.enable")) {
+      final boolean on = arg.equals("1");
+      a.runOnUiThread(new Runnable() { public void run() {
+        withExtension(key, e -> {
+          org.mozilla.geckoview.WebExtensionController c = runtime.getWebExtensionController();
+          int user = org.mozilla.geckoview.WebExtensionController.EnableSource.USER;
+          if (what.equals("ext.remove")) c.uninstall(e).accept(x -> listExtensions(), err -> { });
+          else if (on) c.enable(e, user).accept(x -> listExtensions(), err -> { });
+          else c.disable(e, user).accept(x -> listExtensions(), err -> { });
+        });
+      }});
+      return "1";
+    }
+    if (what.equals("tracking")) {
+      a.runOnUiThread(new Runnable() { public void run() {
+        int level = key.equals("0") ? ContentBlocking.EtpLevel.NONE
+                  : key.equals("2") ? ContentBlocking.EtpLevel.STRICT : ContentBlocking.EtpLevel.DEFAULT;
+        runtime(a).getSettings().getContentBlocking().setEnhancedTrackingProtectionLevel(level);
+      }});
+      return "1";
     }
     if (what.equals("rules") || what.equals("inject") || what.equals("block")) {
       if (what.equals("rules")) rulesJson = key;
@@ -531,8 +687,13 @@ public final class RetroGecko {
       return "1";
     }
     if (what.equals("show")) {
+      final float zoom = args.length > 2 ? Float.parseFloat(args[2]) : 1f;
       a.runOnUiThread(new Runnable() { public void run() {
         Tab t = tab(a, key);
+        if (zoom > 0 && zoom != t.zoom) {          // (0.99.33: the tab's zoom, its page told)
+          t.zoom = zoom;
+          zoomIn(t);
+        }
         if (t.view == null) {
           t.view = new Surface(a, t);
           RetroGlue.view(a, "gecko:" + key, t.view);
@@ -609,6 +770,17 @@ public final class RetroGecko {
         else if (what.equals("stop")) s.stop();
         else if (what.equals("run")) runIn(t, arg);
         else if (what.equals("sleep")) sleep(t);
+        else if (what.equals("file")) {
+          // (0.99.33: the picker's answer -- its files' addresses; none: left)
+          if (t.fileAnswer == null || t.filePrompt == null) return;
+          ArrayList<Uri> us = new ArrayList<Uri>();
+          for (int i = 1; i < args.length; i++) if (args[i].length() > 0) us.add(Uri.parse(args[i]));
+          GeckoResult<GeckoSession.PromptDelegate.PromptResponse> r = t.fileAnswer;
+          GeckoSession.PromptDelegate.FilePrompt p = t.filePrompt;
+          t.fileAnswer = null;
+          t.filePrompt = null;
+          r.complete(us.isEmpty() ? p.dismiss() : p.confirm(a, us.toArray(new Uri[0])));
+        }
         else if (what.equals("find")) {
           String text = args.length > 2 ? args[2] : "";
           if (text.length() == 0) {

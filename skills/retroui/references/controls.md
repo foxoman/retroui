@@ -6,6 +6,16 @@ What to draw and where: the rules of immediate mode in full, rows and columns, t
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
 
+## New in 0.99.33
+
+- A browser keeps its own keys over its page: `webAppKeys(["Ctrl+L", "Ctrl+K", "F9", "Ctrl+T"])`
+  once, before the app (WebKitGTK, Android's WebView, GeckoView); `hotkeyPressed` then sees them.
+- `commandPalette(open, query, items, busy = searching)` -- append results as they come; the
+  choice stays. `sortableList`: Alt+Up / Alt+Down move the chosen row.
+- `webSuspend(key)` lets a WebKitGTK page's process go (history kept); `webCapabilities()` has
+  `wcZoom`, `wcFileChooser`. GeckoView: `geckoTracking`, `geckoExtensions`,
+  `geckoInstallExtension`, `geckoRemoveExtension`, `geckoEnableExtension`.
+
 ## New in 0.99.32
 
 - A dashboard's parts (`retroui/dashboard`, in `import retroui`), every look, light and dark --
@@ -610,6 +620,8 @@ costs what its visible rows cost.
 | A control of your own taking presses with `hover(r) and takePress()` | gone (0.99.31): it fails to build | `interact(id, r)`, or `takePressIn(r)`; a press anywhere: `takeAnyPress()` |
 | A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31) |
 | Drawing a button by hand to change its color | no keys, no focus ring, no screen reader | a `ControlStyle`, the control's own options, or `control(id, r, role, label)` |
+| A helper of your own giving a `ptr` or a `lent` into a table or seq it grows | two calls in one statement: the first reads freed memory | keep each value in a `ref` of its own, as `keptText` does (0.99.33) |
+| A browser's Ctrl+L or Ctrl+K dead while the page has the keyboard | the page takes them | `webAppKeys(["Ctrl+L", "Ctrl+K"])` once (0.99.33) |
 | A sheet of your own without `sheetScrim` | the page under it still takes taps; Back closes the app | `if sheetScrim(t, r): open = false` before its face |
 | A text box with no label before it | a screen reader reads nothing | a label first, or `accessName("...")` |
 | Expecting `grid` to sort the data | the rows stay as they are | sort on `ev.sorted` yourself |

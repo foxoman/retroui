@@ -175,18 +175,27 @@ block:
       label "Post " & $i
   run(3)
   var y = 300
-  down(200, y)
-  run(1)
-  let start = scrolled
+  var start = 0
   var leadSeen = 0
-  for k in 0 ..< 10:
-    y -= 12
-    var e = Event(kind: MouseMoveEvent, x: 200, y: y)
-    e.moveUs = getMonoTime().ticks div 1000 - 2000      # (the system saw it 2 ms ago)
-    queue.add e
+  # (0.99.33: a machine busy with other tests can hold a frame past the 40 ms after which a finger
+  # counts as still -- no lead then, not a wrong one: the drag tried again, three times at most)
+  for attempt in 0 ..< 3:
+    if attempt > 0:
+      up(200, y)
+      run(3)
+    y = 300
+    down(200, y)
     run(1)
-    leadSeen = max(leadSeen, (scrolled - start) - (300 - y))
-    os.sleep(8)
+    start = scrolled
+    for k in 0 ..< 10:
+      y -= 12
+      var e = Event(kind: MouseMoveEvent, x: 200, y: y)
+      e.moveUs = getMonoTime().ticks div 1000 - 2000      # (the system saw it 2 ms ago)
+      queue.add e
+      run(1)
+      leadSeen = max(leadSeen, (scrolled - start) - (300 - y))
+      os.sleep(8)
+    if leadSeen > 0: break
   check leadSeen > 0 and leadSeen <= 24, "a feed dragged by a finger the system times: shown ahead of it, " &
         "at most 24 points (" & $leadSeen & ")"
   for k in 0 ..< 4:

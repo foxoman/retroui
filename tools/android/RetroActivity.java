@@ -39,6 +39,7 @@ import java.lang.reflect.Method;
 public class RetroActivity extends NativeActivity {
   static native void nativeText(String text);
   static native void nativeWake();       // (0.99.4: the native loop woken -- a button pressed in place)
+  static native void nativeWebChanged(); // (0.99.33: a page changed -- RetroWeb's -- the app woken to take it)
 
   /** (0.99.16) Something kept for the native side -- a share, a notification's button, a
    *  package's event, a media key --: the loop woken and the count of them it reads moved on, so

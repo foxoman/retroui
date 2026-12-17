@@ -1298,7 +1298,10 @@ proc parseMailDate*(s: string): float =
           hour = parseInt(f[0])
           minute = parseInt(f[1])
           if f.len > 2: second = parseInt(f[2].split('.')[0])
-      elif tok[0] in {'+', '-'} and tok.len >= 3 and tok[1 .. ^1].replace(":", "").allCharsInSet(Digits):
+      elif tok[0] in {'+', '-'} and tok.len >= 3 and tok.len <= 6 and
+           tok[1 .. ^1].replace(":", "").allCharsInSet(Digits):
+        # (0.99.33: a zone is 4 digits at most -- one of 19 overflowed as it was made minutes, the
+        # fuzzer's)
         let d = tok[1 .. ^1].replace(":", "")
         let v = if d.len <= 2: parseInt(d) * 100 else: parseInt(d)
         zone = (v div 100) * 60 + v mod 100

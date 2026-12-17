@@ -32,7 +32,8 @@ type CountText = object
   suffix: uint32      # (the suffix it was written with, hashed)
 
 var counts: Table[Id, int]
-var countTexts: seq[CountText]
+var countTexts: seq[ref CountText]   # (0.99.33: each in a place of its own -- one given while
+                                     # a second, new, grew the list: a use after free)
 
 proc addFixed(s: var string; n: int64; decimals: int) =
   ## (`n` over ten to `decimals`, written with that many decimals)
@@ -61,8 +62,10 @@ proc countUpAt*(id: Id; value: float; ms = 700; decimals = 0; suffix = ""): lent
   if k < 0:
     k = countTexts.len
     counts[id] = k
-    countTexts.add CountText(n: n + 1)
-  template c: untyped = countTexts[k]
+    let r = new CountText
+    r.n = n + 1
+    countTexts.add r
+  template c: untyped = countTexts[k][]
   let sh = fnv(suffix)
   if c.n != n or c.suffix != sh or c.s.len == 0:
     c.n = n

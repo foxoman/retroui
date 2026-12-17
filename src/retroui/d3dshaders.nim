@@ -3,10 +3,14 @@
 ## Windows 10 and 11) the first time a device asks, then kept in the app's cache folder: the next
 ## start reads them, nothing compiled.
 ##
+## (0.99.33, #15) Compiled on a thread of its own, from the app's start -- while the window is made --
+## and waited for a time at most: a compile that does not end (one Windows' compiler stuck on a loop
+## it unrolled) passes Direct3D over for the next API, and the next starts of this version skip it.
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 when defined(windows):
-  import std/[os, strutils]
+  import std/[os, strutils, locks, monotimes, times]
   import gpubackend, gpushaders
   import uirelays/screen
   import uirelays/drivers/winimport
@@ -39,16 +43,8 @@ when defined(windows):
     if gpuCacheFolder.len == 0: ""
     else: gpuCacheFolder / ("d3d-" & toHex(fnv64(gpuKitVersion & "\0" & target & "\0" & hlsl)) & "-" & target & ".dxbc")
 
-  proc d3dShader*(hlsl, target: string; why: var string; fresh = false): string =
-    ## (`hlsl` as DXBC for `target` -- "vs_5_0", "ps_5_0", "ps_4_0"...: the one kept, else compiled
-    ## and kept; `fresh`: compiled again, the kept one thrown away)
-    let path = keptPath(hlsl, target)
-    if path.len > 0 and not fresh:
-      try:
-        if fileExists(path):
-          let b = readFile(path)
-          if b.len > 32 and b.startsWith("DXBC"): return b
-      except CatchableError: discard
+  proc compileNow(hlsl, target: string; why: var string): string =
+    ## (`hlsl` compiled to DXBC for `target`, here and now)
     var code, errs: pointer = nil
     # (D3DCOMPILE_OPTIMIZATION_LEVEL3)
     let hr = D3DCompile(unsafeAddr hlsl[0], csize_t(hlsl.len), "retro", nil, nil, "main", cstring(target),
@@ -58,12 +54,127 @@ when defined(windows):
       why = "HLSL " & target & ": " & (if msg.len > 0: msg.strip else: "0x" & toHex(uint32(hr)))
       discard blobBytes(code)
       return ""
-    result = blobBytes(code)
-    if path.len > 0:
+    blobBytes(code)
+
+  # (0.99.33: the compiles asked, done on a thread of their own -- the app's thread waits for its
+  # one a time at most, #15)
+  type D3dJob = object
+    hlsl, target, dxbc, why: string
+    taken, done: bool
+  var jobLock: Lock
+  var jobs: seq[D3dJob]                 # (guarded by jobLock; let go of once the start is done)
+  var worker: Thread[void]
+  var workerRuns, workerMade, stuck = false
+  const CompileLimitMs = 15_000         # (a compile's time at most -- the slowest seen is under 2 s)
+  initLock(jobLock)
+
+  proc work() {.thread.} =
+    ## (each compile asked, in turn; none left: the thread ends)
+    {.cast(gcsafe).}:
+      while true:
+        var at = -1
+        var h, t: string
+        withLock jobLock:
+          for i in 0 ..< jobs.len:
+            if not jobs[i].taken:
+              at = i
+              break
+          if at < 0:
+            workerRuns = false
+          else:
+            jobs[at].taken = true
+            h = jobs[at].hlsl
+            t = jobs[at].target
+        if at < 0: return
+        var why = ""
+        let r = compileNow(h, t, why)
+        withLock jobLock:
+          jobs[at].dxbc = r
+          jobs[at].why = why
+          jobs[at].done = true
+
+  proc ask(hlsl, target: string; fresh: bool): int =
+    ## (the compile of `hlsl` for `target` asked -- one asked before taken, unless `fresh` --, the
+    ## thread started if it is not running)
+    var start = false
+    withLock jobLock:
+      result = -1
+      if not fresh:
+        for i in 0 ..< jobs.len:
+          if jobs[i].hlsl == hlsl and jobs[i].target == target: result = i
+      if result < 0:
+        jobs.add D3dJob(hlsl: hlsl, target: target)
+        result = jobs.high
+      if not workerRuns:
+        workerRuns = true
+        start = true
+    if start:
+      if workerMade: joinThread(worker)  # (the last one ended: nothing left to it)
+      workerMade = true
+      createThread(worker, work)
+
+  proc stuckPath(): string =
+    if gpuCacheFolder.len == 0: "" else: gpuCacheFolder / "d3d-stuck.txt"
+
+  proc stuckBefore(): bool =
+    ## (a start of this version found Windows' compiler stuck: Direct3D passed over at once)
+    let p = stuckPath()
+    if p.len == 0: return false
+    try: fileExists(p) and readFile(p).strip == gpuKitVersion except CatchableError: false
+
+  proc d3dShader*(hlsl, target: string; why: var string; fresh = false): string =
+    ## (`hlsl` as DXBC for `target` -- "vs_5_0", "ps_5_0", "ps_4_0"...: the one kept, else compiled
+    ## and kept; `fresh`: compiled again, the kept one thrown away. 0.99.33: compiled on the
+    ## compiling thread, waited for 15 seconds at most: longer, Direct3D passed over -- for this
+    ## start and this version's next, #15)
+    let path = keptPath(hlsl, target)
+    if path.len > 0 and not fresh:
+      try:
+        if fileExists(path):
+          let b = readFile(path)
+          if b.len > 32 and b.startsWith("DXBC"): return b
+      except CatchableError: discard
+    if stuck or stuckBefore():
+      stuck = true
+      why = "Windows' shader compiler did not end on this computer (a start of " & gpuKitVersion &
+            "): Direct3D passed over"
+      return ""
+    let i = ask(hlsl, target, fresh)
+    let until = getMonoTime() + initDuration(milliseconds = CompileLimitMs)
+    while true:
+      var done = false
+      withLock jobLock:
+        if jobs[i].done:
+          done = true
+          result = jobs[i].dxbc
+          if result.len == 0: why = jobs[i].why
+      if done: break
+      if getMonoTime() > until:
+        # (its thread left to it -- it cannot be stopped safely --, this version's next starts told)
+        stuck = true
+        why = "Windows' shader compiler did not end " & target & " in " & $(CompileLimitMs div 1000) &
+              " seconds: Direct3D passed over"
+        let p = stuckPath()
+        if p.len > 0:
+          try:
+            createDir(parentDir(p))
+            writeFile(p, gpuKitVersion & "\n")
+          except CatchableError: discard
+        return ""
+      sleep(1)
+    if result.len > 0 and path.len > 0:
       try:
         createDir(parentDir(path))
         writeFile(path, result)
       except CatchableError: discard
+
+  proc d3dLetGo() =
+    ## (the compiles done with: their texts let go of, when none is still running)
+    withLock jobLock:
+      var busy = false
+      for j in jobs:
+        if not j.done: busy = true
+      if not busy: jobs = @[]
 
   proc d3dKeepOnly*(targets: openArray[(string, string)]) =
     ## (the kept shaders but those of these HLSL and targets thrown away: another version's, another
@@ -133,4 +244,25 @@ when defined(windows):
       kept.add (vs, "vs_" & model)
       kept.add (fs, "ps_" & model)
     d3dKeepOnly(kept)
+    d3dLetGo()
     true
+
+  proc d3dWarm() {.nimcall.} =
+    ## (0.99.33: as the app starts, Direct3D first: every shader not kept asked of the compiling
+    ## thread -- compiled while the window is made, the device takes them ready)
+    if stuckBefore(): return
+    for (vs, fs, bytes) in d3dPrograms:
+      for (hlsl, target) in [(vs, "vs_5_0"), (fs, "ps_5_0")]:
+        let path = keptPath(hlsl, target)
+        if path.len == 0 or not fileExists(path): discard ask(hlsl, target, false)
+
+  proc d3dWarmDone() {.nimcall.} = discard
+
+  proc d3dWarmFinished(): bool {.nimcall.} =
+    withLock jobLock:
+      result = true
+      for j in jobs:
+        if not j.done: result = false
+
+  gpuEarly[gaD3D12] = (d3dWarm, d3dWarmDone, d3dWarmFinished)
+  gpuEarly[gaD3D11] = (d3dWarm, d3dWarmDone, d3dWarmFinished)

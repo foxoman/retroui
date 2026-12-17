@@ -405,9 +405,13 @@ proc readPat*(s: string): seq[PatternPreset] =
     # the virtual memory array list
     if be32(s, at) != 3: bad("a damaged pattern")
     let vlen = be32(s, at + 4)
+    # (0.99.33: a length, a channel count and a rectangle's sides bounded before they are added or
+    # taken from each other -- in a 32-bit program one past 2^31 reads below 0, and a sum
+    # overflowed: the 32-bit run's)
+    if vlen < 0 or vlen > s.len - at - 8: bad("a damaged pattern")
     let vEnd = at + 8 + vlen
     var p = at + 8 + 16                              # (its rectangle)
-    let nch = be32(s, p)
+    let nch = clamp(be32(s, p), 0, 64)
     p += 4
     var chans: seq[seq[uint8]]
     for c in 0 ..< nch + 2:
@@ -417,6 +421,7 @@ proc readPat*(s: string): seq[PatternPreset] =
         p += 4
         continue
       let clen = be32(s, p + 4)
+      if clen < 0 or clen > s.len - p - 8: break
       let cEnd = p + 8 + clen
       var q = p + 8
       let depth = be32(s, q)
@@ -426,10 +431,10 @@ proc readPat*(s: string): seq[PatternPreset] =
       let r = be32(s, q + 16)
       let comp = u8(s, q + 22)
       q += 23
-      let cw = r - l
-      let chh = b - t
+      let cw = int64(r) - int64(l)
+      let chh = int64(b) - int64(t)
       if depth == 8 and cw == w and chh == h and cw > 0 and chh > 0:
-        chans.add unpackRows(s, q, cw, chh, comp)
+        chans.add unpackRows(s, q, int(cw), int(chh), comp)
       p = cEnd
     at = vEnd
     if w <= 0 or h <= 0 or w * h > 64_000_000: continue
