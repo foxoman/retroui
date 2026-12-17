@@ -30,7 +30,7 @@ from thumbcache import cacheFolder
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.33"
+const RetroVersion* = "0.99.34"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -2956,6 +2956,13 @@ var
   accessHiddenLast*: seq[uint32]
     ## The ids of `accessLast`'s nodes scrolled out of view (outside the pane that holds
     ## them): a click there would land on something else. The driver scrolls to them first.
+  sourcePlacesOn*: bool
+    ## (0.99.34) Each control under the mouse told where in the app's code it was made
+    ## (`sourcePlaces`): the inspector's "Made at", Ctrl+F12 opens it. A debug build's (its stack
+    ## traces); nothing in a release one.
+  sourcePlaces*: seq[tuple[id: uint32; file: string; line: int]]
+    ## (0.99.34) This frame's: each control under the mouse and the line of the app's code that
+    ## made it (the first frame of the call's stack outside the kit and Nim's library).
 
 # ---- what an AI agent driving the app may do (0.93) --------------------------------------------------
 # (an agent works the app through the driver -- `retroui/drive`, `retrokit mcp` -- or an assistant
@@ -3119,6 +3126,26 @@ proc freshNode(): AccessNode =
     result.help.setLen(0)
     result.key.setLen(0)
 
+when compileOption("stacktrace"):
+  import std/compilesettings
+  const
+    kitDir = currentSourcePath().parentDir.parentDir          # (src: retroui and its packages')
+    nimLib = querySetting(libPath)
+  proc under(f, dir: string): bool =
+    ## (`f` in `dir`: Windows' paths in any case, either slash)
+    when defined(windows):
+      f.replace('/', '\\').toLowerAscii.startsWith(dir.replace('/', '\\').toLowerAscii)
+    else: f.startsWith(dir)
+  proc appPlace(): tuple[file: string; line: int] =
+    ## (the line of the app's code that made the control: the call's stack from its innermost,
+    ## the first frame outside the kit and Nim's library)
+    let st = getStackTraceEntries()
+    for i in countdown(st.high, 0):
+      let f = $st[i].filename
+      if f.under(kitDir) or f.under(nimLib) or st[i].line <= 0: continue
+      return (f, int(st[i].line))
+    ("", 0)
+
 proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessState] = {};
                  id: Id = ui.lastId; r: Rect = ui.lastRect; help = ""): int {.discardable.} =
   ## Adds a node to this frame's tree under the container open now (the
@@ -3166,6 +3193,10 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
     for c in n.name: mixH(uint32(ord(c)))
     mixH(uint32(r.x and 0xFFFF)); mixH(uint32(r.y and 0xFFFF))
     n.id = h or 0x80000000'u32
+  when compileOption("stacktrace"):
+    if sourcePlacesOn and r.contains(point(ui.mx, ui.my)):
+      let (f, l) = appPlace()
+      if f.len > 0: sourcePlaces.add (n.id, f, l)
   if accessSee != 0 and n.id == uint32(accessSee):
     ui.seeRect = r                         # (the page scrolls to it: `endPage`)
     ui.seeAt = ui.frameNo
@@ -3365,6 +3396,7 @@ proc accessFrameStart() =
     accessSpare.add move(accessTree[i])
   accessTree.setLen(0)
   accessHidden.setLen(0)
+  sourcePlaces.setLen(0)
   agentMarks.clear()
   agentNext = AgentMark()
   agentRegions.setLen(0)
@@ -6284,9 +6316,18 @@ proc kioskScreen*(): bool =
   elif declared(relaysBackend.useScreen): relaysBackend.useScreen()
   else: false
 
+when androidApp:
+  # (android_glue.c's; weak: a program without the Android driver has none)
+  proc bgParkHere() {.importc: "uirelays_bg_registered", cdecl,
+                      codegenDecl: "$1 $2$3 __attribute__((weak))".}
+
 proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   ## Open the window. `zoom` forces whole-pixel magnification (0 = the
   ## display's own scale).
+  when androidApp:
+    # (0.99.34: a process started with no window -- a background check, the boot, a tile, a service
+    # started again -- waits here, its start run up to the window: what it registered is there)
+    if cast[pointer](bgParkHere) != nil: bgParkHere()
   if appIdent.len == 0: appIdent = appBaseName(title)
   if getEnv("RETRO_LANG") == "pseudo": setUiLanguage("pseudo")
   # (the app's font: the system's, read now -- the app may have chosen another before it

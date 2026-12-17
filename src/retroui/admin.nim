@@ -9,7 +9,8 @@
 ## system asks and the command runs. The first call with a key starts it;
 ## each later one says how it goes, until it is no longer `adWaiting` --
 ## then the key is free again, and the next call starts it anew. `runAsRoot` (0.99.32): a shell
-## command as root -- a rooted Android's su, the computer's administrator elsewhere.
+## command as root -- a rooted Android's su, the computer's administrator elsewhere. (0.99.34) Its
+## answer asks for the window's next frame by itself, as a job's end does: no `wakeIn` to poll it.
 ##
 ## .. code-block:: nim
 ##   import retroui, retroui/admin
@@ -19,7 +20,7 @@
 ##     if asked:
 ##       let r = runAsAdmin("flush", "resolvectl", ["flush-caches"])
 ##       case r.state
-##       of adWaiting: wakeIn(200)                 # (asked again soon)
+##       of adWaiting: discard                     # (its answer brings the next frame)
 ##       of adDone: asked = false; toast(if r.code == 0: "Done" else: r.output)
 ##       of adRefused: asked = false; toast("Not allowed")
 ##       of adNone, adFailed: asked = false; toast(r.output)
@@ -216,6 +217,7 @@ proc runNow(exe: string; args: seq[string]; why: string): AdminRun =
 
 when compileOption("threads") and not defined(js) and not defined(wasm):
   import std/[typedthreads, tables]
+  from uirelays/input import interruptWaitEvent
   # (one thread for all of them, for the program's life: a thread each would leave behind,
   # as it ended, what Nim's cycle collector had begun for it -- a soak of Retro DNS grew
   # 1.5 MB a minute)
@@ -243,6 +245,8 @@ when compileOption("threads") and not defined(js) and not defined(wasm):
       {.cast(gcsafe).}:
         r = if a[4]: rootNow(a[1]) else: runNow(a[1], a[2], a[3])
       done.send((a[0], r))
+      # (0.99.34: the answer asks for its frame, as a job's end does -- the app polls nothing)
+      interruptWaitEvent()
 
 proc ask(key, exe: string; args: openArray[string]; why: string; root: bool): AdminRun =
   ## (`runAsAdmin`'s and `runAsRoot`'s: started on the thread, or how it went)
@@ -298,9 +302,19 @@ proc runAsRoot*(key, command: string; why = ""): AdminRun =
   ##
   ## .. code-block:: nim
   ##   let r = runAsRoot("swap", "swapon /data/local/app.swap")
-  ##   if r.state == adWaiting: wakeIn(200)
+  ##   if r.state == adDone: toast("Swap on")      # (adWaiting: its answer brings the next frame)
   when androidApp: ask(key, command, [], why, true)
   elif defined(ios) or defined(wasm) or defined(js):
     AdminRun(state: adNone, output: "There is no root here.")
   elif defined(windows): runAsAdmin(key, "cmd.exe", ["/c", command], why)
   else: runAsAdmin(key, "/bin/sh", ["-c", command], why)
+
+proc runAsRootNow*(command: string; why = ""): AdminRun =
+  ## (0.99.34) `runAsRoot`'s command run here and waited for: for work with no window -- `onBoot`,
+  ## `onTile`, a background check, a service's tick -- where no frame comes to ask again. Never in a
+  ## frame: the window would stand still while su (or the system's dialog) answers.
+  when androidApp: rootNow(command)
+  elif defined(ios) or defined(wasm) or defined(js):
+    AdminRun(state: adNone, output: "There is no root here.")
+  elif defined(windows): runNow("cmd.exe", @["/c", command], why)
+  else: runNow("/bin/sh", @["-c", command], why)

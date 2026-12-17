@@ -58,6 +58,7 @@ proc chart*(title: string; kind: ChartKind; t: DataTable; labelCol: string;
 A chart of a table's columns: the labels from `labelCol`, the values
 from `valueCols` (see `tableSeries`):
 `chart("Sales", chBar, readCsv("sales.csv"), "Month", ["2025", "2026"])`.
+(0.99.27) Read into labels and numbers only when the table's cells change.
 
 ```nim
 proc series*(name: string; values: openArray[float]; color = Color()): Series
@@ -134,9 +135,10 @@ changes), the number under it in `valueStyle` and the name of the band
 it is in. `ticks`: small marks along the bands; `boundLabels`: the
 bounds' numbers round the dial. A band's `sweep` gives it more of the
 dial than its numbers would (a narrow range that matters). `title`
-names it for screen readers. In the Glass look (0.88): the bands round-ended arcs apart,
-the value's lit, a knob on the arc, the number in light numerals inside it (`ticks`
-unused).
+names it for screen readers. In the Glass look (0.88) and Harmony (0.99.32, flat): the
+bands round-ended arcs apart, the value's lit, a knob on the arc, the number in light
+numerals inside it (`ticks` unused). Harmony's bands of no colour: the scheme's good, warn
+and bad.
 
 ## gauge in bands, rangeBar
 
@@ -168,8 +170,8 @@ proc rangeBar*(bands: openArray[Band]; value: float; lo: float; h = 0)
 
 A bar of ranges: a coloured cell a band with its name and its numbers,
 and a marker over the one `value` is in (NaN: none). The cells are the
-bands' colours made pale, so their text reads. In the Glass look (0.88):
-rounded cells apart, tinted, the value's in its own colour.
+bands' colours made pale, so their text reads. In the Glass look (0.88) and Harmony
+(0.99.32): rounded cells apart, tinted, the value's in its own colour.
 
 ## barChart, lineChart, pieChart
 

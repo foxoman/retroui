@@ -2392,9 +2392,17 @@ proc driveBar*(current: string; favorites: openArray[string] = [];
     if accessOn:
       accessNode(arButton, bt.label, id = id + uint32(i + 1), r = br,
                  states = (if i == best: {asSelected} else: {}), help = bt.id)
-    if hit.showsHover: fill(br, hoverColor())
-    if hit.down: sunken(br)
-    if i == best: box(br, th.frame)                 # the current one, framed
+    if glassLook():
+      # (0.99.34: the newer looks' -- the current one a soft pill of the highlight, a press and the
+      # hover a pill of their own, nothing sunken)
+      let rad = float(br.h) / 2
+      if i == best: roundRect(br, rad, withAlpha(th.select, 60))
+      if hit.down: roundRect(br, rad, withAlpha(th.text, 40))
+      elif hit.showsHover: roundRect(br, rad, hoverColor())
+    else:
+      if hit.showsHover: fill(br, hoverColor())
+      if hit.down: sunken(br)
+      if i == best: box(br, th.frame)                 # the current one, framed
     let ty = br.y + (br.h - FontH) div 2
     text(br.x + pad, ty, bt.glyph, th.text)
     text(br.x + pad + textWidth(bt.glyph) + dp(4), ty, bt.label, th.text)

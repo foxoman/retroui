@@ -146,7 +146,9 @@ proc space*(px = Gap; scaled = false)
 
 Empty space: down in a column, right in a row -- `px` logical pixels, or with `scaled`
 design pixels (as `col`'s width and `beginRow`'s widths are: `space(16, scaled = true)`).
-After a row's `spring` it is kept at the row's end too.
+After a row's `spring` it is kept at the row's end too. In a row of widths `space(0)` is
+an empty cell: `row([-1, 0]): space(0); button("OK")` puts OK at the row's end (as
+`row: spring(); button("OK")` does).
 
 ## setBareWindow, a look of your own: setLook
 
@@ -185,7 +187,9 @@ proc space*(px = Gap; scaled = false)
 
 Empty space: down in a column, right in a row -- `px` logical pixels, or with `scaled`
 design pixels (as `col`'s width and `beginRow`'s widths are: `space(16, scaled = true)`).
-After a row's `spring` it is kept at the row's end too.
+After a row's `spring` it is kept at the row's end too. In a row of widths `space(0)` is
+an empty cell: `row([-1, 0]): space(0); button("OK")` puts OK at the row's end (as
+`row: spring(); button("OK")` does).
 
 ## setFloatingWindow, setTransparentWindow
 

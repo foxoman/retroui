@@ -64,6 +64,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_BLOCK_MB", "setVulkanBlocks", "Vulkan is first started"),
   ("RETRO_VULKAN_TIMING", "setVulkanTiming", "Vulkan is first started"),
   ("RETRO_GL_TIMING", "setGlTiming", "the GPU starts"),
+  ("RETRO_GL_AHEAD", "setGlAhead", "the GPU starts"),
   ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
   ("RETRO_CPU_FIRST", "setCpuFirst", "the app starts"),
   ("RETRO_LOW_LATENCY", "setLowLatency", "the app and the GPU start"),
@@ -95,6 +96,9 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_STRICT", "setStrictFrames", "the window opens"),
   ("RETRO_THREADS", "setWorkerThreads", "the workers start"),
   ("RETRO_WEB", "setSystemWebEngine", "a web view opens"),
+  ("RETRO_WEB_SHARE", "webShareProcess", "the program starts"),
+  ("RETRO_TERM", "setTerminalWay", "the window opens"),
+  ("RETRO_TERM_SCALE", "setTerminalScale", "the window opens"),
   ("RETRO_SPELL", "spellCheckOff", "at once"),
   ("RETRO_SECRETS_DIR", "secretsFolder", "at once"),
   ("RETRO_WAYLAND_DEBUG", "setWaylandDebug", "the window opens"),
@@ -116,7 +120,7 @@ template onOff(name: string; on: bool; offValue = "0"; onValue = "1") =
   setSwitch(name, if on: onValue else: offValue)
 
 proc setDriver*(name: string) = setSwitch("RETRO_DRIVER", name)
-  ## Linux and BSD: the driver -- "x11", "wayland", "kms", "fb" ("" the one there is).
+  ## Linux and BSD: the driver -- "x11", "wayland", "kms", "fb", (0.99.34) "term" ("" the one there is).
 proc setWindowOnBareScreen*(on = true) = onOff("RETRO_WINDOW", on, "")
   ## A screen with no window manager (Termux:X11): the app a window of its own size.
 proc setTouchUi*(on = true) = onOff("RETRO_TOUCH", on, "")
@@ -258,5 +262,13 @@ proc setWorkerThreads*(n: int) = setSwitch("RETRO_THREADS", if n > 0: $n else: "
   ## The worker threads (0: one a processor, at most 16).
 proc setSystemWebEngine*(on = true) = onOff("RETRO_WEB", on, "", "system")
   ## Every `webView` in the system's browser engine.
+proc setGlAhead*(on: bool) = onOff("RETRO_GL_AHEAD", on, "0", "")
+  ## (0.99.34) OpenGL's effect programs begun as the GPU starts, where the driver compiles in
+  ## parallel (on, the default); off, each as it is first drawn.
+proc setTerminalWay*(way: string) = setSwitch("RETRO_TERM", way)
+  ## (0.99.34) The terminal driver's (`setDriver("term")`): "kitty" -- pictures --, "cells" --
+  ## half-block cells --, "" the terminal says which.
+proc setTerminalScale*(px: int) = setSwitch("RETRO_TERM_SCALE", if px > 0: $px else: "")
+  ## (0.99.34) The terminal driver's cells: the app's pixels a cell's width (1-16; 0: 4).
 proc setWaylandDebug*(level: int) = setSwitch("RETRO_WAYLAND_DEBUG", if level > 0: $level else: "")
   ## What the Wayland driver finds (1), and every event (2).

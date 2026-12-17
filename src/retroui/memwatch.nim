@@ -450,15 +450,20 @@ proc askPartsSample(kit: seq[(string, int64)]) =
   offFrame("memory: its parts sampled", proc () {.gcsafe.} =
     {.cast(gcsafe).}: samplePartsNow(kit))
 
-proc partsTick(now: MonoTime) =
-  ## (the app's thread, each frame: a sample asked for 30 s after the start, then every minute)
+proc partsTick(now: MonoTime; resting: bool) =
+  ## (the app's thread, each frame: a sample asked for 30 s after the start, then every minute --
+  ## every ten minutes while the app is left alone: a sample makes a few strings, and an app at
+  ## rest allocates nothing. 0.99.34: a test of frames at rest that ran past a minute under the
+  ## sanitizers on a busy machine counted the sample's)
   if not memoryPartsOn: return
   if partsStarted == MonoTime():
     partsStarted = now
     if getEnv("RETRO_MEMORY_PARTS") == "0": memoryPartsOn = false
     return
   let since = (now - partsStarted).inSeconds
-  if since < 30 or (partsAsked != MonoTime() and (now - partsAsked).inSeconds < 60): return
+  let every = if resting: 600 else: 60
+  if since < (if resting: 600 else: 30) or
+     (partsAsked != MonoTime() and (now - partsAsked).inSeconds < every): return
   partsAsked = now
   askPartsSample(kitParts())
 
@@ -700,7 +705,7 @@ proc watchTick() {.nimcall.} =
   # (every frame: cheap -- the numbers are measured every two seconds)
   let now = getMonoTime()
   logHeld(now)
-  partsTick(now)
+  partsTick(now, resting = (now - lastInput).inMilliseconds >= 2000)
   if ui.pressed or ui.key != KeyNone or ui.wheel != 0 or ui.mouseMoved: lastInput = now
   # (0.99.29: a window put away -- minimized, hidden -- as an app in the background)
   if (ui.paused or ui.hidden) and not wasPaused:

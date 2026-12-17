@@ -651,3 +651,6 @@ proc endPeek*()
 
 Ends a `beginPeek` that gave true.
 
+---
+
+[The guide](../controls.md) · Before: [Charts](charts.md) · Next: [Maps and 3D](maps-and-3d.md)

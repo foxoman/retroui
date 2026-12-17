@@ -782,3 +782,118 @@ template keyframes*(frames: openArray[tuple[ms: int; value: float]]; curve = cvC
   const at = instantiationInfo(-1, true)
   const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
   keyframesAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, frames, curve, side, loop, playing)
+
+# ---- along a path, one shape into another (0.99.34) ---------------------------------------------------
+
+type
+  PathPosition* = tuple[x, y, angle: float]
+    ## A place on a path and the way it goes there (radians, 0 to the right, growing clockwise on
+    ## the screen): what a thing moving along it is drawn at, turned by `angle`.
+
+proc pathLengths(pts: openArray[(float, float)]; closed: bool): seq[float] =
+  ## (how far along the line each point is, the first at 0; closed: the way back to the first last)
+  result = newSeq[float](pts.len + ord(closed and pts.len > 1))
+  for i in 1 ..< pts.len:
+    result[i] = result[i - 1] + hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  if closed and pts.len > 1:
+    result[^1] = result[^2] + hypot(pts[0][0] - pts[^1][0], pts[0][1] - pts[^1][1])
+
+proc pointAlong*(pts: openArray[(float, float)]; t: float; closed = false): PathPosition =
+  ## The place `t` of the way along the line through `pts` (0 its start, 1 its end -- for a
+  ## `closed` one the first point again), by its length: an even speed whatever the points'
+  ## spacing. Its `angle` is the way the line goes there.
+  if pts.len == 0: return (0.0, 0.0, 0.0)
+  if pts.len == 1: return (pts[0][0], pts[0][1], 0.0)
+  let lens = pathLengths(pts, closed)
+  let total = lens[^1]
+  let want = clamp(t, 0.0, 1.0) * total
+  var i = 0
+  while i < lens.len - 2 and lens[i + 1] < want: inc i
+  let a = pts[i]
+  let b = pts[(i + 1) mod pts.len]
+  let span = lens[i + 1] - lens[i]
+  let k = if span > 0: (want - lens[i]) / span else: 0.0
+  (mix(a[0], b[0], k), mix(a[1], b[1], k), arctan2(b[1] - a[1], b[0] - a[0]))
+
+proc resampled*(pts: openArray[(float, float)]; n: int; closed = false): seq[(float, float)] =
+  ## `n` points spaced evenly along the line through `pts` (for a `closed` one round it, the first
+  ## not again at the end): what two shapes of different points are brought to to be mixed.
+  if pts.len == 0 or n <= 0: return
+  let steps = if closed: n else: max(1, n - 1)
+  for k in 0 ..< n:
+    let p = pointAlong(pts, float(k) / float(steps), closed)
+    result.add (p.x, p.y)
+
+proc morphPoints*(a, b: openArray[(float, float)]; t: float; n = 0; closed = true): seq[(float, float)] =
+  ## The shape `t` of the way from `a` to `b` (0 `a`, 1 `b`): both brought to `n` points along
+  ## them (0: the more of their two, at least 16) and each point moved between its two. A
+  ## `closed` shape is turned round to start where it is nearest the other's start, so it does not
+  ## twist on its way.
+  let m = if n > 0: n else: max(16, max(a.len, b.len))
+  let pa = resampled(a, m, closed)
+  var pb = resampled(b, m, closed)
+  if pa.len == 0 or pb.len == 0: return (if t < 0.5: pa else: pb)
+  if closed:
+    # (the start of b turned to the point that, with all the rest in order, is nearest a's)
+    var best = 0
+    var bestD = Inf
+    for s in 0 ..< m:
+      var d = 0.0
+      for k in countup(0, m - 1, max(1, m div 16)):
+        let q = pb[(k + s) mod m]
+        d += (q[0] - pa[k][0]) ^ 2 + (q[1] - pa[k][1]) ^ 2
+      if d < bestD:
+        bestD = d
+        best = s
+    if best != 0:
+      var turned = newSeq[(float, float)](m)
+      for k in 0 ..< m: turned[k] = pb[(k + best) mod m]
+      pb = turned
+  let k = clamp(t, 0.0, 1.0)
+  result = newSeq[(float, float)](m)
+  for i in 0 ..< m: result[i] = (mix(pa[i][0], pb[i][0], k), mix(pa[i][1], pb[i][1], k))
+
+var alongs: Table[Id, tuple[t0, seen: int]]
+
+proc alongPathAt*(id: Id; pts: openArray[(float, float)]; ms = 2000; closed = false; loop = true;
+                  playing = true; curve = cvLinear; side = easeBoth): PathPosition =
+  ## `alongPath` for a line of your own id (`idOf`).
+  let now = ui.now
+  if not playing or reducedMotion() or ms <= 0:
+    alongs.del id
+    return pointAlong(pts, 0.0, closed)
+  let s = alongs.mgetOrPut(id, (now, now))
+  alongs[id].seen = now
+  forget(alongs)
+  var at = float(now - s.t0) / float(ms)
+  if loop: at = at - floor(at)
+  elif at >= 1:
+    return pointAlong(pts, 1.0, closed)
+  wakeIn(16)
+  pointAlong(pts, eased(at, curve, side), closed)
+
+template alongPath*(pts: openArray[(float, float)]; ms = 2000; closed = false; loop = true;
+                    playing = true; curve = cvLinear; side = easeBoth; key = ""): PathPosition =
+  ## A thing moving along the line through `pts` (0.99.34): where it is now, and the way it goes
+  ## there (`angle`) -- the whole line in `ms`, from the frame it is first asked, at an even speed
+  ## (`curve` to slow it at its ends), again and again while `loop` (else it stays at the end).
+  ## Not `playing`, or with less movement asked: its start, and no frames asked. `retroui/canvas2d`
+  ## has it for a `Path2D` too.
+  ##
+  ## .. code-block:: nim
+  ##   let p = alongPath(route, ms = 3000)
+  ##   drawPlane(p.x, p.y, p.angle)
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  alongPathAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1, pts, ms, closed, loop, playing,
+              curve, side)
+
+template morphed*(a, b: openArray[(float, float)]; toB: bool; how: Animation = springSmooth;
+                  n = 0; closed = true; key = ""): seq[(float, float)] =
+  ## A shape on its way to `b` while `toB`, else back to `a` (0.99.34): `morphPoints` at the place
+  ## an animation (`how`: a spring, `ease`) has come to -- a play button turning to pause, a
+  ## heart filling, one mark becoming another.
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  morphPoints(a, b, animateAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1,
+                              if toB: 1.0 else: 0.0, how), n, closed)

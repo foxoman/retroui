@@ -1818,7 +1818,22 @@ proc disc*(cx, cy, r: float; c: Color) =
   if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   if r <= 0: return
   let a = beginPath()
-  circlePoints(cx, cy, r)
+  if r * float(pxScale) < 4000:
+    # (0.99.34: drawn by its middle and radius -- the GPU's shader, the CPU's own cover --, its
+    # points only its four extremes, where its box and its middle are: a dot matrix's hundreds of
+    # dots a frame wrote a dozen points each)
+    pathArena.setLen(a + 10)
+    pathArena[a] = float32(cx + r)
+    pathArena[a + 1] = float32(cy)
+    pathArena[a + 2] = float32(cx)
+    pathArena[a + 3] = float32(cy + r)
+    pathArena[a + 4] = float32(cx - r)
+    pathArena[a + 5] = float32(cy)
+    pathArena[a + 6] = float32(cx)
+    pathArena[a + 7] = float32(cy - r)
+    pathArena[a + 8] = NaN
+    pathArena[a + 9] = NaN
+  else: circlePoints(cx, cy, r)
   endPath(a, c, circle = r)
 
 proc ring*(cx, cy, r, width: float; c: Color) =
@@ -1899,9 +1914,12 @@ var apartKnown: Table[Hash, bool]   # (0.99.20: the answers for dots seen before
 
 proc discsApart(points: openArray[(float, float)]; r: float): bool =
   ## (no two of the discs overlap: sorted across, each against those within a diameter of it;
-  ## the answer for the same dots kept -- the sort made a list each frame)
+  ## the answer for the same dots kept -- the sort made a list each frame. 0.99.34: the same dots
+  ## anywhere are the same: kept by where each is from the first -- a clock's digits on a card
+  ## that moves, scrolled or rising as its page opens, were sorted again each frame)
   var h = hash(r)
-  for p in points: h = h !& hash(p[0]) !& hash(p[1])
+  let (x0, y0) = points[0]
+  for p in points: h = h !& hash(p[0] - x0) !& hash(p[1] - y0)
   apartKnown.withValue(h, v): return v[]
   if apartKnown.len > 1024: apartKnown.clear()
   apartKnown[h] = false

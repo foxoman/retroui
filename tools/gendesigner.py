@@ -821,4 +821,20 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--check" in sys.argv[1:]:
+        # (0.99.34: CI's -- the registry made again and compared with the one in the repo: it had
+        # stood still from 0.99.19 to 0.99.33, the controls of fourteen releases missing from the
+        # designer, and test_designer found it only when it was made again)
+        with open(OUT, encoding="utf-8") as f:
+            kept = f.read()
+        main()
+        with open(OUT, encoding="utf-8") as f:
+            made = f.read()
+        if made != kept:
+            with open(OUT, "w", encoding="utf-8") as f:
+                f.write(kept)
+            sys.exit("gendesigner: src/retrodesigner/registry.nim is not as the kit is now -- "
+                     "python3 tools/gendesigner.py, and commit it")
+        print("gendesigner: the registry is as the kit is")
+    else:
+        main()

@@ -33,5 +33,8 @@ check uniform() and px(pane.x + 10, pane.y + 10) == 0xFFFFFF'u32, "cheaper form:
 cheapGlass = false
 run(3)
 check not uniform(), "blurred again"
-check not blurCostly(pane), "a small pane on this machine's CPU: not costly"
+# (0.99.34: what the CPU's blur costs is timed: under the sanitizers, on a runner busy with three
+# other tests, even a small pane's is costly -- the machine's speed, not the code's)
+when defined(retroSanitized): echo "  (not costly: not asked under the sanitizers -- timed)"
+else: check not blurCostly(pane), "a small pane on this machine's CPU: not costly"
 echo "test_cheapglass: ", passed, " checks passed"

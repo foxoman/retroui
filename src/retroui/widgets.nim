@@ -325,6 +325,57 @@ proc contrastOf*(a, b: Color): float =
   let lb = wcagLuma(b)
   (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
+proc harmonyScheme*(accent, paper, ink: Color; dark: bool): Theme =
+  ## (0.99.34) A whole scheme from a few colors -- the one that matters (`accent`), the window's
+  ## (`paper`) and the text's (`ink`) --, Harmony's way: the fields, faces, lines, edges, the hover,
+  ## the gray, the tooltips and the state colors (good, warn, bad, info) worked out from them, each
+  ## readable on the window (4.5 to 1 for text, by `contrastOf`). `dark`: a dark scheme's (lighter
+  ## states, black shadows). For `schemePair` (light and dark) or `ui.theme`.
+  ##
+  ## .. code-block:: nim
+  ##   schemePair(harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), false),
+  ##              harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), true))
+  result = if dark: HarmonyDark else: HarmonyLight
+  let white = color(255, 255, 255)
+  proc readable(c, on: Color; atLeast = 4.5): Color =
+    ## (`c` moved toward the text until it reads on `on`)
+    result = c
+    var k = 0
+    while contrastOf(result, on) < atLeast and k < 12:
+      result = mixColor(result, ink, 0.12)
+      inc k
+  result.window = paper
+  result.text = ink
+  result.field = if dark: mixColor(paper, ink, 0.07) else: mixColor(paper, white, 0.75)
+  result.fieldText = ink
+  result.face = mixColor(paper, ink, if dark: 0.16 else: 0.07)
+  result.face2 = result.field
+  result.light = if dark: mixColor(paper, ink, 0.26) else: white
+  result.shadow = if dark: color(0, 0, 0) else: mixColor(paper, ink, 0.15)
+  result.frame = mixColor(paper, ink, 0.45)
+  result.select = accent
+  result.selectText = contrastInk(accent, white, mixColor(ink, color(0, 0, 0), if dark: 0.85 else: 0.4))
+  result.gray = readable(mixColor(paper, ink, 0.5), paper, 3.0)
+  result.scroll = paper
+  result.tip = if dark: mixColor(paper, ink, 0.12) else: white
+  result.tipText = ink
+  result.line = mixColor(paper, ink, if dark: 0.1 else: 0.06)
+  result.edge = mixColor(paper, ink, if dark: 0.16 else: 0.12)
+  result.link = readable(accent, paper)
+  result.hover = mixColor(paper, accent, if dark: 0.16 else: 0.1)
+  result.inactiveTitle = paper
+  result.inactiveTitleText = result.gray
+  result.accent = accent
+  result.accentText = result.selectText
+  result.good = readable(if dark: color(74, 222, 128) else: color(22, 140, 84), paper, 3.0)
+  result.warn = readable(if dark: color(251, 191, 36) else: color(196, 120, 0), paper, 3.0)
+  result.bad = readable(if dark: color(248, 113, 113) else: color(200, 52, 52), paper, 3.0)
+  result.info = result.link
+  result.goodBack = mixColor(paper, result.good, 0.16)
+  result.warnBack = mixColor(paper, result.warn, 0.16)
+  result.badBack = mixColor(paper, result.bad, 0.16)
+  result.infoBack = mixColor(paper, result.info, 0.16)
+
 proc flatChosen*(): Color =
   ## Harmony: the color of the place chosen in a tab bar or a rail -- the accent, darker on a
   ## light window (lighter on a dark one) until it reads clearly there (4.5:1), so where you

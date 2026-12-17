@@ -30,6 +30,8 @@
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
 enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrMaterial, PrCount };
+/* (0.99.34: an app's effects past the kit's programs -- `retroui/effects`, one a number, 32 at most) */
+enum { PrEffects = 32, PrAll = PrCount + PrEffects };
 enum { PkOver, PkOverSee, PkLcd, PkCopy, PkKeepOut, PkAdd };
 
 typedef struct { int32_t first, count; uint32_t tex; bool linear; uint32_t lcd; } RetroBatch;
@@ -55,8 +57,8 @@ static NSView *view;
 #endif
 static NSMutableArray *texs;                   /* (a handle - 1 each: RetroTex, or NSNull) */
 static NSMutableDictionary *pipes;
-static id<MTLFunction> vfn[PrCount], ffn[PrCount];
-static int paramBytes[PrCount];
+static id<MTLFunction> vfn[PrAll], ffn[PrAll];
+static int paramBytes[PrAll];
 static id<MTLSamplerState> nearest, linearS;
 static id<MTLBuffer> quadIndex;
 static id<MTLBuffer> rings[2];
@@ -215,8 +217,60 @@ void retro_mtl_free_texture(int t) {
   if (target == t) target = own;
 }
 
+/* (0.99.34) The programs' MSL compiled ahead, as the app starts -- before its window is made --,
+   each on a thread of the system's (a dispatch group): the start of the frames on Metal then
+   finds them made, not compiled one after another on the app's thread. */
+static dispatch_group_t earlyGroup;
+static id<MTLFunction> evfn[PrAll], effn[PrAll];
+
+void retro_mtl_early(int n, const char **vsrc, const char **fsrc) {
+  @autoreleasepool {
+    if (earlyGroup || n <= 0 || n > PrCount) return;
+    if (@available(macOS 10.15, iOS 13.0, *)) {} else return;
+    if (!dev) dev = MTLCreateSystemDefaultDevice();
+    if (!dev) return;
+    earlyGroup = dispatch_group_create();
+    id<MTLDevice> d = dev;
+    for (int i = 0; i < n; i++) {
+      NSString *vs = [NSString stringWithUTF8String:vsrc[i]];
+      NSString *fs = [NSString stringWithUTF8String:fsrc[i]];
+      dispatch_group_async(earlyGroup, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+          NSError *e = nil;
+          id<MTLLibrary> vl = [d newLibraryWithSource:vs options:nil error:&e];
+          id<MTLLibrary> fl = vl ? [d newLibraryWithSource:fs options:nil error:&e] : nil;
+          if (vl && fl) {
+            evfn[i] = [vl newFunctionWithName:@"main0"];
+            effn[i] = [fl newFunctionWithName:@"main0"];
+          }
+        }
+      });
+    }
+  }
+}
+
+int retro_mtl_early_finished(void) {
+  return earlyGroup && dispatch_group_wait(earlyGroup, DISPATCH_TIME_NOW) == 0;
+}
+
+void retro_mtl_early_wait(void) {
+  if (earlyGroup) dispatch_group_wait(earlyGroup, DISPATCH_TIME_FOREVER);
+}
+
 int retro_mtl_program(int i, const char *vsrc, const char *fsrc, int bytes) {
-  if (i < 0 || i >= PrCount) return 0;
+  if (i < 0 || i >= PrAll) return 0;
+  if (earlyGroup) {
+    /* (made ahead: taken -- the wait is what is left of it, if anything) */
+    dispatch_group_wait(earlyGroup, DISPATCH_TIME_FOREVER);
+    if (evfn[i] && effn[i]) {
+      vfn[i] = evfn[i];
+      ffn[i] = effn[i];
+      evfn[i] = nil;
+      effn[i] = nil;
+      paramBytes[i] = bytes;
+      return 1;
+    }
+  }
   NSError *e = nil;
   id<MTLLibrary> vl = [dev newLibraryWithSource:[NSString stringWithUTF8String:vsrc] options:nil error:&e];
   if (!vl) { snprintf(err, sizeof err, "a vertex shader: %s", e.localizedDescription.UTF8String); return 0; }
@@ -600,7 +654,7 @@ int retro_mtl_copy_out(int x, int y, int w, int h, int dst) {
 }
 
 int retro_mtl_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, const float *params, int np, int blend) {
-  if (!started || prog < 0 || prog >= PrCount) return 0;
+  if (!started || prog < 0 || prog >= PrAll) return 0;
   @autoreleasepool {
     int back = target;
     bool backFrame = targetFrame;

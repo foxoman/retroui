@@ -1,9 +1,18 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
+
+## New in 0.99.34
+
+- A frame as text: `frameText()` (indented, each control's kind, name, value and states);
+  `matchesFrameText("tests/frames/form.txt")` writes it the first time and gives a diff when it
+  changes (`RETRO_TEXT_WRITE=1` takes the new one). Needs `accessKeep = true`.
+- F12 (a debug build) names the line that made the control under the mouse; Ctrl+F12 opens it
+  in your editor (`RETRO_EDITOR`, `VISUAL`, `EDITOR`).
+- Over SSH with no display: `RETRO_DRIVER=term ./app` (kitty's pictures, else coloured cells).
 
 ## New in 0.99.15
 

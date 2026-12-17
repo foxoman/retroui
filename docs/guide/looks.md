@@ -299,6 +299,71 @@ template withTheme*(t: Theme; body: untyped)
 Draws `body` in the colours of `t`, then puts the window's own back:
 one control, or a part of the window, in colours of its own.
 
+## harmonyScheme, schemeEditor: a scheme from three colours
+
+`harmonyScheme(accent, paper, ink, dark)` makes a whole scheme from the colour that matters, the window's and the text's -- the fields, faces, lines, the hover, the gray, the tips and the state colours worked out, each readable. `schemeEditor` lets a person choose them: three wells, Dark (the other made by `darkOf`), ready ones to start from (`SchemeStarts`), how well each reads, Copy as code (`schemeCode`) and a card drawn in it; `schemeOf` is the scheme, for `ui.theme` or `schemePair` (0.99.34).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![harmonyScheme, schemeEditor: a scheme from three colours, normal](../controls/schemeeditor-normal.png) | ![harmonyScheme, schemeEditor: a scheme from three colours, touch screen](../controls/schemeeditor-touch-screen.png) | ![harmonyScheme, schemeEditor: a scheme from three colours, dark scheme](../controls/schemeeditor-dark-scheme.png) |
+
+```nim
+var shotScheme = SchemeStarts[0].light
+
+schemeEditor(shotScheme, "shot")
+```
+
+**API**
+
+```nim
+proc harmonyScheme*(accent, paper, ink: Color; dark: bool): Theme
+```
+
+(0.99.34) A whole scheme from a few colors -- the one that matters (`accent`), the window's
+(`paper`) and the text's (`ink`) --, Harmony's way: the fields, faces, lines, edges, the hover,
+the gray, the tooltips and the state colors (good, warn, bad, info) worked out from them, each
+readable on the window (4.5 to 1 for text, by `contrastOf`). `dark`: a dark scheme's (lighter
+states, black shadows). For `schemePair` (light and dark) or `ui.theme`.
+
+```nim
+schemePair(harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), false),
+           harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), true))
+```
+
+```nim
+proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.discardable.}
+```
+
+(0.99.34) Makes a scheme from three colours, as people choose one: wells for the highlight,
+the window and the text, a Dark check box (the other made from it, `darkOf`), ready ones to
+start from (`SchemeStarts`), how well each reads (4.5 to 1 and more for text: a warning
+below), Copy as code (`schemeCode`), and -- `preview` -- a card drawn in it. True when `s`
+changed; `schemeOf(s)` is the scheme, for `ui.theme` or `schemePair`.
+
+```nim
+var mine = SchemeStarts[0].light
+if schemeEditor(mine, "colors"): ui.theme = schemeOf(mine)
+```
+
+```nim
+proc schemeOf*(s: SchemeColors): Theme
+```
+
+(0.99.34) The whole scheme `s` makes (`harmonyScheme`).
+
+```nim
+proc schemeCode*(s: SchemeColors): string
+```
+
+(0.99.34) `s` as the line of Nim that makes it: `harmonyScheme(color(0, 128, 114), ...)`.
+
+```nim
+proc darkOf*(s: SchemeColors): SchemeColors
+```
+
+(0.99.34) A dark scheme from a light one (or a light from a dark): the window and the text
+changing places, deepened or lightened, the highlight lightened (or deepened) until it reads.
+
 ## The state colours
 
 Good, warning, bad and for your information, in every scheme: the colour itself (text, a tag, a band) and a pale background that text reads on.

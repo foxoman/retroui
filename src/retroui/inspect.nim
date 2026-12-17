@@ -12,16 +12,19 @@
 ##   for: an app at rest waits for input;
 ## - the control under the mouse, outlined (its kind, name, value, id,
 ##   place, states) and the one with the focus;
-## - the tree of the frame's controls, as a screen reader gets it.
+## - the tree of the frame's controls, as a screen reader gets it;
+## - (0.99.34) where the control under the mouse was made -- the line of the
+##   app's code (a debug build's) -- and Ctrl+F12 opens it in the editor
+##   (`openInEditor`).
 ##
 ## Shift+F12 moves the panel to the other side. It takes no click and no
 ## key but those: what is under it still gets them.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, monotimes, times, math]
+import std/[os, strutils, monotimes, times, math, osproc]
 import core, gfx, frameprof
-import uirelays/[input, access]
+import uirelays/[input, access, services]
 
 var
   inspectorOn = false                  # shown now
@@ -33,6 +36,7 @@ var
   profByUs = false                     # the profiler on because the panel is shown
   timesShown = false                   # the frames' times shown (`showFrameTimes`)
   pressesShown = false                 # the last press shown (`showPresses`)
+  hotPlace: tuple[file: string; line: int]   # where the control under the mouse was made (0.99.34)
 
 proc profileFollows() =
   ## (the frame profiler on while the panel is shown -- off again when it is hidden, unless the
@@ -43,6 +47,57 @@ proc profileFollows() =
   elif not inspectorOn and profByUs:
     stopTrace()
     profByUs = false
+
+proc editorCommand*(file: string; line: int): seq[string] =
+  ## (0.99.34) The command `openInEditor` runs for `file` at `line`: `RETRO_EDITOR` -- a command
+  ## with `{file}` and `{line}` in it (`code -g {file}:{line}`; without `{file}` the file goes at
+  ## its end) --, else `VISUAL` or `EDITOR` in the form its editor takes (VS Code's `-g file:line`;
+  ## Sublime's and Zed's `file:line`; vi's, Emacs's, nano's `+line file` -- in a terminal of its
+  ## own: `TERMINAL` or `x-terminal-emulator`), else VS Code when it is there. Empty: none known
+  ## (`openInEditor` opens the file as the system does).
+  let own = getEnv("RETRO_EDITOR")
+  if own.len > 0:
+    var parts = own.splitWhitespace
+    var hasFile = false
+    for p in parts.mitems:
+      if "{file}" in p: hasFile = true
+      p = p.replace("{file}", file).replace("{line}", $line)
+    if not hasFile: parts.add file
+    return parts
+  var ed = getEnv("VISUAL")
+  if ed.len == 0: ed = getEnv("EDITOR")
+  if ed.len == 0 and findExe("code").len > 0: ed = "code"
+  if ed.len == 0: return @[]
+  let parts = ed.splitWhitespace
+  let name = parts[0].extractFilename.changeFileExt("").toLowerAscii
+  case name
+  of "code", "codium", "code-insiders", "cursor", "windsurf", "vscodium":
+    parts & @["-g", file & ":" & $line]
+  of "subl", "sublime_text", "zed", "zeditor", "hx", "helix", "micro", "lapce", "kate":
+    if name == "kate": parts & @["-l", $line, file] else: parts & @[file & ":" & $line]
+  of "vi", "vim", "nvim", "nano", "emacs", "emacsclient", "kak", "ne", "mcedit", "ned", "joe", "jed":
+    let cmd = parts & @["+" & $line, file]
+    if name == "emacsclient" or "-c" in parts or "--create-frame" in parts: return cmd
+    when defined(windows) or defined(macosx): cmd
+    else:
+      let term = if getEnv("TERMINAL").len > 0: getEnv("TERMINAL")
+                 elif findExe("x-terminal-emulator").len > 0: "x-terminal-emulator"
+                 else: ""
+      if term.len > 0: @[term, "-e"] & cmd else: @[]
+  else: parts & @[file]
+
+proc openInEditor*(file: string; line = 1): bool {.discardable.} =
+  ## (0.99.34) Opens `file` at `line` in the programmer's editor (`editorCommand`), or as the
+  ## system opens such a file when no editor is known. The inspector's Ctrl+F12 opens the line
+  ## that made the control under the mouse.
+  let cmd = editorCommand(file, line)
+  if cmd.len > 0:
+    try:
+      let p = startProcess(cmd[0], args = cmd[1 .. ^1], options = {poUsePath, poDaemon})
+      p.close()
+      return true
+    except OSError: discard
+  openFile(file)
 
 proc inspectorShown*(): bool = inspectorOn
   ## The inspector is shown.
@@ -192,6 +247,8 @@ proc inspectBegin() =
   if inspectorKey and ui.key == KeyF12 and not ui.keyUsed:
     ui.keyUsed = true
     if ShiftPressed in ui.mods: inspectorLeft = not inspectorLeft
+    elif CtrlPressed in ui.mods:
+      if inspectorOn and hotPlace.file.len > 0: openInEditor(hotPlace.file, hotPlace.line)
     else:
       inspectorOn = not inspectorOn
       whyFrames = inspectorOn
@@ -199,6 +256,7 @@ proc inspectBegin() =
       profileFollows()
     ui.redraw = true
   frameTimesOn = timesShown or inspectorOn
+  sourcePlacesOn = inspectorOn
   if frameTimesOn: frameStart = getMonoTime()
 
 proc inspectDraw() =
@@ -280,6 +338,7 @@ proc inspectDraw() =
   y += 4
   hline(x, y, pw - 16, th.shadow)
   y += 6
+  hotPlace = ("", 0)
   if hot >= 0:
     let n = tree[hot]
     let r = logical(n)
@@ -289,6 +348,24 @@ proc inspectDraw() =
          th.gray)
     if n.states.len > 0: line(stateNames(n.states), th.gray)
     if n.help.len > 0: line(n.help, th.gray)
+    # (0.99.34: the line of the app's code that made it -- the innermost of the app's under the
+    # mouse when this one is the kit's own part)
+    hotPlace = ("", 0)
+    var k = hot
+    var steps = 0
+    while k >= 0 and steps < 64 and hotPlace.file.len == 0:
+      for sp in sourcePlaces:
+        if sp.id == tree[k].id:
+          hotPlace = (sp.file, sp.line)
+          break
+      if k == 0: break
+      k = int(tree[k].parent)
+      inc steps
+    if hotPlace.file.len > 0:
+      line("Made at " & hotPlace.file.extractFilename & ":" & $hotPlace.line & " (Ctrl+F12 opens it)",
+           th.gray)
+    elif not compileOption("stacktrace"):
+      line("(where it was made: a debug build's)", th.gray)
   if focusAt >= 0:
     line("Focused: " & nodeLine(tree[focusAt]))
   # (0.99.3: the frame tree -- the containers under the mouse, each with its time -- and the
@@ -366,3 +443,66 @@ proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole]
 
 proc nodeRect*(n: AccessNode): Rect = logical(n)
   ## A node's place in the window's logical pixels (where a click goes).
+
+proc frameText*(tree: openArray[AccessNode]; places = false): string =
+  ## (0.99.34) A frame as text: a line a control, indented under what holds it -- its kind, its
+  ## name, its value (`nodeLine`), its states in brackets (focused, checked, disabled, selected,
+  ## expanded...; not "focusable"), "out of view" when it is scrolled out of its pane (a password's
+  ## text never: "(hidden)"), and with
+  ## `places` where it is ("@ x,y w x h", the window's logical pixels). For tests that read what a
+  ## frame shows as a person would and say what changed as lines of a diff -- no picture's pixels:
+  ## `matchesFrameText`. The tree is the last frame's (`accessLast`): set `accessKeep = true`
+  ## before the frames.
+  for i, n in tree:
+    result.add repeat("  ", depth(tree, i))
+    if n.role == arPasswordField:
+      var hid = n                      # (a password's text never written out)
+      hid.value = if n.value.len > 0: "(hidden)" else: ""
+      result.add nodeLine(hid)
+    else: result.add nodeLine(n)
+    var st = n.states
+    st.excl asFocusable
+    if st.len > 0: result.add " [" & stateNames(st) & "]"
+    if n.id in accessHiddenLast: result.add " (out of view)"
+    if places:
+      let r = logical(n)
+      result.add " @ " & $r.x & "," & $r.y & " " & $r.w & " x " & $r.h
+    result.add '\n'
+
+proc frameText*(places = false): string = frameText(accessLast, places)
+  ## (0.99.34) The last frame as text (`frameText(accessLast, places)`).
+
+proc matchesFrameText*(path: string; places = false): bool =
+  ## (0.99.34) The last frame's text (`frameText`) is the one kept in `path`: true. The first time
+  ## -- no file yet -- or with RETRO_TEXT_WRITE=1 it is written there (and true). When it differs,
+  ## the new one is written beside it (`path.new`, to look at, or to take with a rename) and the
+  ## lines that differ go to stderr: false.
+  ##
+  ## .. code-block:: nim
+  ##   accessKeep = true
+  ##   run(2)
+  ##   doAssert matchesFrameText("tests/frames/login.txt")
+  let now = frameText(places)
+  if not fileExists(path) or getEnv("RETRO_TEXT_WRITE") == "1":
+    createDir(path.parentDir)
+    writeFile(path, now)
+    return true
+  let kept = readFile(path).replace("\r\n", "\n")     # (a checkout's Windows line ends: the same text)
+  if kept == now: return true
+  writeFile(path & ".new", now)
+  let a = kept.splitLines
+  let b = now.splitLines
+  stderr.writeLine "frame text: " & path & " differs (the new one: " & path & ".new)"
+  var shown = 0
+  for i in 0 ..< max(a.len, b.len):
+    let x = if i < a.len: a[i] else: ""
+    let y = if i < b.len: b[i] else: ""
+    if x != y:
+      stderr.writeLine "  line " & $(i + 1) & ":"
+      if i < a.len: stderr.writeLine "  - " & x
+      if i < b.len: stderr.writeLine "  + " & y
+      inc shown
+      if shown >= 12:
+        stderr.writeLine "  ..."
+        break
+  false

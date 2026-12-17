@@ -54,7 +54,7 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [grow](#grow) | Grow, a savings goal planner for phones, its years as 3D bars |
 | [dial](#dial) | Dial: a timer, alarms, a stopwatch and world clocks -- one file, and the speed log's own app |
 | [reel](#reel) | Reel: the photo library as a strip flat in the middle that bends away into a narrow neck at both sides -- one file ([lesson 21](../tutorials/21-reel/) teaches its parts) |
-| [dhakira](#dhakira) | Dhakira: an honest memory monitor, with real swap for rooted phones -- the kit's dashboard parts, one file |
+| [dhakira](#dhakira) | Dhakira: an honest memory monitor, with real swap for rooted phones -- the kit's dashboard parts, its own scheme, a service, a tile and a widget, one file |
 | [ramsatv](#ramsa-tv) | Ramsa TV, an IPTV player for phones, tablets and TV boxes (a folder of its own; GPL-3) |
 | [nowplaying](#now-playing) | Now Playing: what any app on the phone plays, as a record that turns, floating over the other apps (a folder of its own) |
 | [bmi](#bmi-studio) | BMI Studio, a window with a look of its own in the Glass look: the example of changing controls by their options |
@@ -65,6 +65,7 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [speed](#retro-speed) | Retro Speed: a feed of 5,000 posts with photos and a gallery of 10,000 photos, with its start, frames a second and memory |
 | [starcatch](#star-catch) | Star Catch, a small game: sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
 | [skinned](#skinned) | Skinned: buttons and a panel drawn from pictures (nine-patches): corners kept, sides stretched or tiled, one gray face tinted |
+| [shaderfx](#shader-effects) | Shader Effects: two shaders of the app's own -- a ripple over a picture, stripes that move -- made by `tools/shaders.py --effect` and drawn with `drawEffect` |
 
 Three of them (0.99.18) are apps people use, as they are released, each the app that found what
 the kit's releases since 0.99.9 mended -- read them to see how a whole app is put together on a
@@ -1041,6 +1042,9 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   (a Firefox extension put in from its .xpi's address, turned off, taken out); tabs asleep free
   their engine's memory on Linux too -- some 100 MB a page with WebKitGTK; left alone it asks its
   engine nothing (WebKitGTK says when a page changed); the handbook tells all of it;
+- (0.8.1, the kit's 0.99.34) each tab a web process of its own (`webShareProcess = false`): a tab
+  asleep lets its process go with its memory, where pages sharing one would keep it while one of
+  them is awake;
 - **History** (Ctrl+H: find, go to, remove, clear), **Downloads** (Ctrl+J:
   open, show in the folder, clear the finished) and **Reader** (Ctrl+Alt+R:
   the page's article alone, in large type);
@@ -1398,7 +1402,10 @@ days set. The dial ticks under the finger (`haptic`), the bell rings (`playSound
 It is the app the kit's speed log was made for (`retroui/speedlog`): a tap on the meter at the
 top opens it -- Record, use the app, a tap on the meter stops it --, and the text it gives -- the frames each page drew, the late ones and where their time went, the
 calls into the system, the memory -- is what each of Dial's reports to the kit was. A page's
-words are made ahead (`warmText`) so its first frame has its letters ready.
+words are made ahead (`warmText`) so its first frame has its letters ready. (2.19, the kit's
+0.99.34) Its World page works out the cities' times, offsets and days once a minute, not each
+frame, and its dots cost a quarter of what they did (the kit's `disc` and `discs`): a phone's
+speed log had the page at 9 to 29 ms of the app's own time a frame.
 
 ```sh
 nim c -r -d:release examples/dial.nim
@@ -1421,9 +1428,18 @@ works. Its parts come in as a page opens (`risen`), its pages slide (`bottomNav(
 root is `runAsRoot`, off the frame. It builds for Android with no `.nims` and makes nothing at rest;
 left alone it wakes once a sample, its values there at once (`liveMs`).
 
+1.2 (the kit's 0.99.34, from its second brief): its colours a scheme of its own, light and dark as
+the system is (`harmonyScheme`, `schemePair`); its pages `scrollPage`s; "Turn swap on at start"
+(`onBoot`, `runAtBoot`: the swap file turned on after the phone starts); a tile in the quick
+settings that turns the swap on and off (`onTile`, `tileState`); "Keep watching in the
+background" -- a foreground service whose line says the memory, a warning when it runs short
+(`startService`, `onServiceTick`); the home screen's widget a ring of the memory, drawn by the kit
+every 30 seconds (`homeWidgetPicture`); and an Apps page -- every app's memory and swap, with root
+or with Shizuku (`setProcessInterval`, `appLabelOf`; `packages/retro_shizuku`).
+
 ```sh
 nim c -r -d:release -d:useMalloc examples/dhakira.nim
-retroapk examples/dhakira.nim --name:"Dhakira" --id:net.foxoman.dhakira --small
+retroapk examples/dhakira.nim --name:"Dhakira" --id:net.foxoman.dhakira --small --boot --tile:"Swap=swap"
 ```
 
 ## Reel
@@ -1663,4 +1679,20 @@ padding). The button is a control of its own: `place`, `interact`, `accessNode` 
 
 ```sh
 nim c -r -d:release examples/skinned.nim
+```
+
+## Shader Effects
+
+`shaderfx.nim` (0.99.34) draws a shader of its own: rings running over a picture, written once in
+GLSL (`examples/effects/ripple.frag`: `vec4 effect(vec2 uv, vec2 px)`, its numbers in a uniform
+block, `picture(uv)` what is under it), made into `ripplefx.nim` by `tools/shaders.py --effect` --
+its code for OpenGL, OpenGL ES, Vulkan, Direct3D 11 and 12, Metal and WebGPU in it -- and drawn
+with `drawEffect(r, rippleEffect, [speed, red, green, blue, strength], input = under)` by
+whichever GPU draws the window. Where the processor draws, the same rings come from a Nim proc
+(`rippleEffect.cpu`). Its rings move by the kit's time (`uTime`): frames only while it is shown.
+`examples/effects/stripes.frag` is the second, as `tests/test_effects.nim` draws it.
+
+```sh
+python3 tools/shaders.py --effect examples/effects/ripple.frag    # after a change to the .frag
+nim c -r -d:release examples/shaderfx.nim
 ```

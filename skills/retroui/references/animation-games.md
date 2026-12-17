@@ -1,9 +1,22 @@
 # Animation and games
 
-(Retro Nim UI 0.99.32 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
+
+## New in 0.99.34
+
+- Along a path: `let p = alongPath(points, ms = 3000, closed = true)` then draw at `p.x`, `p.y`
+  turned by `p.angle`; `pointAlong(points, t)` for a place of your own. A canvas's `Path2D`:
+  `alongPath(newPath2D("M10 80 C40 10, 65 10, 95 80"))`, `pointAlong(path, t)`.
+- One shape into another: `morphed(playShape, pauseShape, playing)` on a spring;
+  `morphPath(a, b, t)` for paths.
+- Lottie plays repeaters, text and picture layers, Fill/Tint/Drop Shadow/Gaussian Blur and the
+  usual expressions (`loopOut`, `wiggle`); an SVG's own animation:
+  `svgAnimation(readSvgAnimation("loading.svg"), 64, 64)` (`import retroui/svganim`).
+- A shader of the app's own over a place: `python3 tools/shaders.py --effect ripple.frag`, then
+  `drawEffect(r, rippleEffect, [strength])` (examples/shaderfx.nim).
 
 ## New in 0.99.32
 

@@ -254,12 +254,21 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
     st.scrollX = d.year * 12 + d.month - 1
   state(id) = st
   # draw
-  fill(r, th.field)
-  box(r, th.edge)
-  fill(head, th.select)
+  let round = glassLook()
   let title = monthNames[vm - 1] & " " & $vy
-  text(head.x + (head.w - textWidth(title, true)) div 2,
-       head.y + (head.h - FontH) div 2, title, th.selectText, true)
+  if round:
+    # (0.99.34: the newer looks' calendar -- a card with rounded corners, the month's name on it,
+    # the day picked a disc of the highlight, today a ring of it, the keys' ring the look's)
+    roundRect(r, fieldRadius(r), th.field)
+    roundFrame(r, fieldRadius(r), 1, th.edge)
+    text(head.x + (head.w - textWidth(title, true)) div 2,
+         head.y + (head.h - FontH) div 2, title, th.fieldText, true)
+  else:
+    fill(r, th.field)
+    box(r, th.edge)
+    fill(head, th.select)
+    text(head.x + (head.w - textWidth(title, true)) div 2,
+         head.y + (head.h - FontH) div 2, title, th.selectText, true)
   for (b, dir) in [(prev, dLeft), (next, dRight)]:
     buttonFace(b, false, rounded = false, bevel = 1)
     arrow(b.x + b.w div 2, b.y + b.h div 2, dir, th.frame)
@@ -278,7 +287,16 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
     let inMonth = day.month == vm
     var c = if inMonth: th.fieldText else: th.gray
     let dnum = dayNumber(day)
-    if dnum == sn:
+    if round and (dnum == sn or dnum == tn):
+      let side = min(cr.w, cr.h) - dp(2)
+      let disc = rect(cr.x + (cr.w - side) div 2, cr.y + (cr.h - side) div 2, side, side)
+      if dnum == sn:
+        roundRect(disc, float(side) / 2, th.select)
+        c = th.selectText
+        if focused and ui.focusCues: focusHalo(disc, float(side) / 2)
+      else:
+        roundFrame(disc, float(side) / 2, 1.5, th.select)
+    elif dnum == sn:
       fill(inset(cr, 1), th.select)
       c = th.selectText
       if focused: dots(inset(cr, 1), th.selectText)
@@ -2857,6 +2875,129 @@ proc intEdit*(v: var int; w = 80; lo = low(int); hi = high(int);
        f < high(int).float:
       v = clamp(int(f), lo, hi)
       result = true
+
+# ---- numbers dragged (0.99.34) -------------------------------------------------------
+
+var dragFrom: tuple[id: Id; v: float; x: int; moved: bool]   # (the drag going on: one at a time)
+
+proc axisColor*(label: string): Color =
+  ## (0.99.34) The colour of an axis's tab (`dragNumber`): X red, Y green, Z blue, W and any other
+  ## the accent's.
+  case label.toUpperAscii
+  of "X", "R": Color(r: 214, g: 64, b: 56, a: 255)
+  of "Y", "G": Color(r: 72, g: 160, b: 64, a: 255)
+  of "Z", "B": Color(r: 56, g: 112, b: 214, a: 255)
+  else: accentColor()
+
+proc dragNumber*(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2; w = 80;
+                 label = ""; enabled = true): bool {.discardable.} =
+  ## (0.99.34) A number dragged across: right more, left less, `speed` a pixel (Shift ten times
+  ## as fast, Alt a tenth) -- a position's, a size's, a strength's, as an editor's inspector has
+  ## them. A click without a drag (or Enter) types in it (`numberEdit`'s field: Enter or a click
+  ## away takes it, Esc leaves it); with the keyboard the arrows step it. `label`: a tab at its
+  ## left ("X": red, "Y": green, "Z": blue -- `axisColor`). Kept from `lo` to `hi`, shown and kept
+  ## to `decimals` places. True when `v` changed.
+  let id = idOf(v, "dragnum")
+  let typeId = id + 7
+  let editId = typeId + 31
+  let d = clamp(decimals, 0, 12)
+  let unit = pow(10.0, float(d))
+  template kept(x: float): float = clamp(round(x * unit) / unit, lo, hi)
+  if state(id).aux == 1:
+    # (typed in: the number field, until Enter or Esc -- the keyboard back on the number to drag
+    # -- or the focus leaves it)
+    if ui.focus == editId or state(typeId).aux == 2:
+      let had = ui.focus == editId
+      if had: ui.takesEnter = true            # (Enter takes the number typed: the default button leaves it)
+      let enter = had and not ui.keyUsed and ui.key in {KeyEnter, KeyEsc}
+      if enter and ui.key == KeyEsc: ui.keyUsed = true       # (Esc: the number as it was typed so far)
+      result = numberAt(typeId, v, d, w, lo, hi, false, enabled)
+      if result: v = kept(v)
+      if enter or (had and ui.focus == 0):
+        ui.keyUsed = ui.keyUsed or enter
+        ui.focus = id
+        state(id).aux = 0
+        ui.redraw = true
+      return
+    state(id).aux = 0
+  let r = place(w, EditH)
+  let hit = interact(id, r, enabled = enabled, drags = true)
+  if enabled and (hit.hover or ui.active == id): ui.cursor = curSizeWE
+  var nv = v
+  if enabled and hit.down and ui.pressed:
+    dragFrom = (id, v, ui.mx, false)
+    ui.dragsActive = true
+  if enabled and ui.active == id and ui.mouseDown and dragFrom.id == id:
+    let dx = ui.mx - dragFrom.x
+    if abs(dx) > dp(2): dragFrom.moved = true
+    if dragFrom.moved:
+      let k = if ShiftPressed in ui.mods: 10.0 elif AltPressed in ui.mods: 0.1 else: 1.0
+      nv = kept(dragFrom.v + float(dx) * speed * k)
+  if hit.focused: ui.takesEnter = true      # (Enter types in it: a default button leaves it, #9)
+  if hit.clicked and dragFrom.id == id and not dragFrom.moved or
+     (hit.focused and not ui.keyUsed and ui.key == KeyEnter):
+    # (a click, not a drag: typed in, the number selected)
+    ui.keyUsed = ui.keyUsed or ui.key == KeyEnter
+    state(id).aux = 1
+    state(typeId).aux = 2
+    ui.focus = editId
+    ui.redraw = true
+  if not ui.mouseDown and dragFrom.id == id: dragFrom.id = 0
+  if enabled and hit.focused and not ui.keyUsed:
+    let step = max(speed, 1 / unit) * (if ShiftPressed in ui.mods: 10.0 else: 1.0)
+    case ui.key
+    of KeyLeft, KeyDown: nv = kept(v - step); ui.keyUsed = true
+    of KeyRight, KeyUp: nv = kept(v + step); ui.keyUsed = true
+    of KeyHome:
+      if lo > NegInf: nv = lo; ui.keyUsed = true
+    of KeyEnd:
+      if hi < Inf: nv = hi; ui.keyUsed = true
+    else: discard
+  if accessOn and enabled and accessValueFor(id): nv = kept(accessSet.num)
+  if nv != v and nv == nv:
+    v = nv
+    result = true
+  # (its face: a field, the axis's tab at its left, the number in its middle)
+  fieldFace(r, if enabled: th.field else: th.window, enabled, hit.focused, hit.showsHover)
+  var inner = r
+  if label.len > 0:
+    let tw = textWidth(label) + dp(8)
+    let tab = rect(r.x + 2, r.y + 2, tw, r.h - 4)
+    let c = if enabled: axisColor(label) else: th.gray
+    if glassLook(): roundRect(tab, float(tab.h) / 2, c) else: fill(tab, c)
+    text(tab.x + (tab.w - textWidth(label)) div 2, tab.y + (tab.h - FontH) div 2, label,
+         Color(r: 255, g: 255, b: 255, a: 255), bold = true)
+    inner.x = tab.x + tab.w
+    inner.w = r.x + r.w - inner.x
+  let s = formatNumber(v, d, false)
+  pushClip(inset(r, 1))
+  text(inner.x + (inner.w - textWidth(s)) div 2, r.y + (r.h - FontH) div 2, s,
+       if enabled: th.fieldText else: th.gray)
+  popClip()
+  if hit.focused and not ui.touch: focusDots(inset(r, 2))
+  if accessOn:
+    let k = accessNode(arSpinButton, label, value = s, id = id, r = r,
+                       states = (if enabled: {} else: {asDisabled}))
+    accessRange(k, (if lo > NegInf: lo else: -1e9), (if hi < Inf: hi else: 1e9), v, max(speed, 1 / unit))
+
+proc dragNumbers*[T: SomeFloat](v: var openArray[T]; speed = 0.1; lo = NegInf; hi = Inf;
+                                decimals = 2; w = 0; labels = "XYZW"; enabled = true): bool {.discardable.} =
+  ## (0.99.34) Two to four `dragNumber`s side by side, one for each of `v` -- a point's x and y, a
+  ## size, a colour's or a rotation's x, y, z (and w) --, `labels`' letters on their tabs (""
+  ## none), `w` the whole row's width (0: the room there is). True when any changed.
+  let n = v.len
+  if n == 0: return
+  let gap = dp(4)
+  let whole = if w > 0: w else: available()
+  let each = max(dp(40), (whole - gap * (n - 1)) div n)
+  row:
+    for i in 0 ..< n:
+      var x = float(v[i])
+      let lab = if i < labels.len: $labels[i] else: ""
+      withId(i):
+        if dragNumber(x, speed, lo, hi, decimals, each, lab, enabled):
+          v[i] = T(x)
+          result = true
 
 # ---- auto-complete combo ------------------------------------------------------------
 

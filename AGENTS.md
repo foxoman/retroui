@@ -309,7 +309,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `retroui/photosvg` writes (`svgOf`, `svgLosses`, `svgOwn`). What one
   writes the other must read back the same: `tests/test_photosvg.nim`
   opens what was written and compares the layers, the type, the picture
-  and the file written again. How it is drawn is compared with resvg:
+  and the file written again. Its SMIL animation (0.99.34: `parseSvgAnimation`, `svgFrame`;
+  `retroui/svganim` in the layout) sets each animated attribute on a copy of the file's tree and
+  reads it as a still: a new thing a still reads, an animation draws too.
+  How it is drawn is compared with resvg:
   `tests/data/svg/*.svg`, each with a .png of it as resvg draws it; a new
   thing read gets a drawing there (`fx-*.svg`: made with resvg_py, 96
   pixels wide, FreeSans given for the text), and where resvg and the
@@ -896,7 +899,12 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   naga) remakes `gpushaders.nim`. The WGSL is made from the SPIR-V as Vulkan draws it (naga turns
   the clip space itself: from the turned one it was drawn upside down), its push constants made a
   uniform block (group 1) and every `textureSample` a `textureSampleLevel(..., 0.0)`. CI runs
-  `tools/shaders.py --check`. A backend's own checks: `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+  `tools/shaders.py --check` (examples/effects too). An app's own shader (0.99.34) is
+  `tools/shaders.py --effect file.frag`: its `effect(uv, px)` after the kit's head (`uSrc`,
+  `picture`), its module `<name>fx.nim` with every API's code; `effects.nim` draws it through
+  `GpuBackend.effect` -- a new backend gives it one too (its programs kept apart from the kit's:
+  `PrAll` in the C backends, a pipeline key of its own in Vulkan) and `test_effects` runs on it.
+  A backend's own checks: `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
   RETRO_TEST_GPU_API=vulkan` for test_golden, test_gpuscroll, test_under, test_canvasgpu,
   test_gpubackends, test_vkupload (it must say nothing); `RETRO_TEST_GPU_API=metal
   MTL_DEBUG_LAYER=1` on a Mac (CI's macOS job; the Objective-C is not compiled anywhere else);
@@ -958,8 +966,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   names shared with X11 in `cursorart.nim`, `keysyms.nim`),
   `drivers/fb_driver.nim` (DRM/KMS, the framebuffer, evdev: the ioctl
   structures are Nim objects whose sizes the kernel checks -- keep them
-  exact), `drivers/web_driver.nim` (WebAssembly). `backend.nim` picks the
-  Linux driver (`useScreen`, `RETRO_DRIVER`).
+  exact), `drivers/web_driver.nim` (WebAssembly), `drivers/term_driver.nim` (0.99.34: a
+  terminal -- kitty's pictures or half-block cells, xterm's keys and SGR mouse; its parser and
+  its cells tested without a terminal by `test_termdriver`, its terminal put back on the way
+  out). `backend.nim` picks the Linux driver (`useScreen`, `useTerminal`, `RETRO_DRIVER`).
 - **The web build:** `src/retroweb.nim` carries `src/retroui/web/libc` (the
   C library: only what Nim's C and the kit call; a missing function shows
   as wasm-ld's "undefined symbol", or at run time as an import the page
@@ -1036,6 +1046,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   that reads as one of CEF's to Nim (`cefShutdown` is `cef_shutdown`) is renamed. A struct
   newer CEF starts with `size` gets it set when the headers say so (`sizedIn`, read as it
   builds; `nim check` does not run that read, a build does).
+  `retro_shizuku` (0.99.34) calls Shizuku's API by reflection (`RetroShizuku.java`, no jar of
+  Shizuku's to build against; the app adds Shizuku's API and provider with `retroapk --maven`):
+  the kit's `sysmon` reads the whole phone's processes through it (`privilegedShell`).
   Retro Designer adds a package's controls from its `designer.nim`
   (`packageControls` in values.nim), built in by `retrokit designer`.
 - **Maps:** `tilemap.nim` (the widget, sources, cache, workers), `geo.nim`
@@ -1890,6 +1903,45 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.34 taught** (keep to it):
+  - Nim's names are style-insensitive for files too: a module `stripes_effect.nim` and a const
+    `stripesEffect` in it clash. A made module's name has no underscore that its contents' names
+    could match (`tools/shaders.py --effect` makes `<name>fx.nim`).
+  - A tuple with an `openArray` in it does not make C code: take its length, or a `seq`.
+  - A tool that clears a folder before it writes into it clears it only on the runs that write:
+    `SHOTS_AUDIT` wrote nothing to docs/controls and took its 1072 pictures away. Look at
+    `git status` after a tool's run, not only at its output.
+  - The guide's pictures are made again with each release that changes a control's drawing
+    (`./shots`, then `git status docs/controls`): some had stood since 0.99.20 (the splash box's
+    version, Harmony's segmented). Pictures of what moves by the clock (a spinner, a marquee, a
+    dashboard's live parts) differ from run to run: run it twice, keep only what changed the
+    same way both times.
+  - Work done off the frames' thread ends with `interruptWaitEvent()`, not a `wakeIn` the app
+    must remember: `runAsRoot`'s worker, `homeWidgetPicture` from a service.
+  - A background start (a boot receiver, a tile, a service, a background check) runs the app's
+    code without a window: what it calls must not need one. `headlessHooks` names each; the
+    tests run them with `setTestMode(true)` (a boot entry written in ~/.config/autostart by a
+    test is the user's from then on).
+  - `retroapk` reads what an app uses from its C: the umbrella module's C file is
+    `@pretroui.nim.c`, not `@m...` -- look for both, or a `homeWidgetPicture` called through it
+    is missed.
+  - A feed held at its end lets go when the person scrolls: compare where it was scrolled as each
+    frame starts with the last frame's, not with where its end is (new rows move the end).
+    A frame that moved under the feed (its anchor kept, a jump) asks for nothing (`older`).
+  - A control the stack names is a debug build's: `getStackTraceEntries` costs, so only for the
+    controls under the mouse while the inspector is shown, and nothing in a release build.
+  - A password's text is never written out: the access tree has none (`[protected]`), and
+    `frameText` hides one if it had.
+  - A rounded mask the shader can round holds one picture or one fill in each corner: the kit's
+    own parts keep everything else out of it (a shelf's dim, its progress line, its placeholder
+    round themselves). Each mask that is not copies its corners and breaks the GPU's batch --
+    a page of posters was 40 breaks a frame on an Adreno 610. Count "GPU masks' corners
+    copied" in the speed log of a page of rounded pictures.
+  - A drawing primitive the shader draws from a few numbers (a disc: its middle and radius)
+    writes only what finds them -- its box --, not the polygon the CPU would fill: a dot matrix
+    wrote and hashed a dozen points a dot. A cache of a shape's answer is keyed by the shape
+    where it is relative to itself, not where it is on the screen: a moving card was a miss
+    each frame.
 - **What 0.99.33 taught** (keep to it):
   - A proc that gives a `lent` or a `ptr` into a store that grows (a Table, a seq) is a use after
     free the second time it is called in the same call: `f(kept(a), kept(b))` reads `a` from

@@ -327,8 +327,11 @@ proc noteReport(f: FrameProfile) =
     let told = if systemRefreshHz != nil: systemRefreshHz() else: 0
     let secs = float((getMonoTime() - reportFrom).inMilliseconds) / 1000
     if told > 0:
-      if told != rateNow: rateChanges.add (secs, told)
-      rateNow = told
+      # (0.99.34: 59, 60 and 61 Hz are one rate -- a system that measures its own says each in
+      # turn, and the report read as if the screen changed its rate eight times a minute)
+      if rateNow == 0 or abs(told - rateNow) > 2:
+        rateChanges.add (secs, told)
+        rateNow = told
       rateTold = true
     elif rateNow == 0:
       rateNow = f.refreshHz

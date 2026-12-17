@@ -414,6 +414,11 @@ proc shimFor(post: string): string {.used.} =
 # ---- an engine telling the app (0.99.33) ---------------------------------------------------------
 
 var webTold: int                       # (how many times an engine said a page changed)
+var webShareProcess* = getEnv("RETRO_WEB_SHARE") != "0"
+  ## (0.99.34) Pages of the system's engine made beside one open share its web process where the
+  ## engine lets them (WebKitGTK: `related-view`) -- each page after the first some 70 MB less. A
+  ## page that brings its process down brings down the others with it: false (or
+  ## RETRO_WEB_SHARE=0) gives each page a process of its own, as before.
 var webNativeTells* = false
   ## (0.99.33) Whether this system's engine says when a page changed (`webNativeChanged`): its
   ## pages are taken then -- and every 5 seconds --, not looked at every second at rest.

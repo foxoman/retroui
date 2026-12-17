@@ -147,5 +147,7 @@ proc pollProbes() =
         for k in variants.keys:
           variants.del(k)
           break
-      markDirty()
+      # (kept, not drawn -- a card shows none of it, 0.99.34's examples: `markDirty` made every card
+      # on the page drawn again each time a probe answered, as the list scrolled -- 10 ms frames)
+      dirty = true
   if ended.len > 0: ui.redraw = true

@@ -4,7 +4,7 @@
 
 ## Install
 
-You need **Nim 2.4.4 or newer** and **a C compiler** (on Windows `choosenim`
+You need **Nim 2.4** (2.2 still builds the kit) and **a C compiler** (on Windows `choosenim`
 brings MinGW-w64; on macOS `xcode-select --install`; on Linux `gcc` or
 `clang` from your package manager; in Termux `pkg install nim clang`).
 Then:

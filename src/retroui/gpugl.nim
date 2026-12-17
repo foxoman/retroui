@@ -45,6 +45,9 @@ var
   glFbos: Table[uint32, GLuint]   ## a target texture's framebuffer
   glPassProgs: array[FxPass, GLuint]
   glPassFailed: array[FxPass, bool]
+  glEffectProgs: Table[int, int]    ## (0.99.34: an app's effects' programs by their number; 0 failed)
+  glPassAhead: array[FxPass, GLuint]   ## (0.99.34: linked ahead by the driver's threads, not looked at yet)
+  glParallel = false              ## (0.99.34: the driver compiles on threads of its own)
   glPassVbo: GLuint
   glMaskNow, glColorNow: GLuint   ## (the atlases on units 0 and 1)
 
@@ -53,12 +56,11 @@ const
   GlLuminanceAlpha = 0x190A'u32
   GlShort565 = 0x8363'u32
 
-proc compileAs(kind: GLenum; sh: GlShader; needHigh, three: bool; half = false): GLuint =
-  ## (a shader of `gpushaders` compiled: its head -- the version, the floats' precision -- put first:
+proc shaderText(kind: GLenum; sh: GlShader; needHigh, three: bool): string =
+  ## (a shader of `gpushaders` with its head -- the version, the floats' precision -- first:
   ## GLSL ES 3.00 on an ES 3 context, else 1.00; desktop OpenGL's 1.10 the 1.00 one, its
   ## precisions none. `needHigh`: a fragment shader that must have 32-bit floats -- on an ES 2 GPU
-  ## without them it does not compile; else `highp` is what the GPU has. `half` (0.99.4): its
-  ## colors in 16-bit floats where the GPU has them, the places it reads -- `highp` -- in 32)
+  ## without them it does not compile; else `highp` is what the GPU has)
   let frag = kind == GL_FRAGMENT_SHADER
   var full: string
   if three:
@@ -72,6 +74,12 @@ proc compileAs(kind: GLenum; sh: GlShader; needHigh, three: bool; half = false):
     full = "#version 110\n#define highp\n#define mediump\n#define lowp\n"
     for line in sh.es100.splitLines:
       if not line.startsWith("precision "): full.add line & "\n"
+  full
+
+proc compileAs(kind: GLenum; sh: GlShader; needHigh, three: bool; half = false): GLuint =
+  ## (a shader compiled, as `shaderText` writes it. `half` (0.99.4): its colors in 16-bit floats
+  ## where the GPU has them, the places it reads -- `highp` -- in 32)
+  let full = shaderText(kind, sh, needHigh, three)
   discard half          # (the source says which of its numbers are 16-bit: `main.frag`)
   result = gl.createShader(kind)
   var cs = cstring(full)
@@ -161,12 +169,33 @@ proc glBinsSave() =
   except CatchableError as e:
     setReportFact("OpenGL's programs written", "not: " & e.msg)
 
+proc linkKey(vs, fs: GlShader; needHigh, half: bool): uint64 =
+  (vs.info.hash * 0x100000001B3'u64) xor fs.info.hash xor (uint64(ord(needHigh)) shl 1) xor
+    (uint64(ord(half)) shl 2) xor (uint64(ord(glsl3)) shl 3)
+
+proc glLinked(p: GLuint; fs: GlShader; key: uint64) =
+  ## (a program linked: its samplers on their units, its binary kept for the next start)
+  glSamplers(p, fs)
+  if glBinOk:
+    var n: GLint
+    gl.getProgramiv(p, GL_PROGRAM_BINARY_LENGTH, addr n)
+    if n > 0:
+      var b = (format: 0'u32, data: newString(int(n)))
+      var got: GLsizei
+      var fmt: GLenum
+      gl.getProgramBinary(p, GLsizei(n), addr got, addr fmt, addr b.data[0])
+      if got > 0:
+        b.data.setLen(int(got))
+        b.format = uint32(fmt)
+        glBins[key] = b
+        glBinsNew = true
+        inc glBinMade
+
 proc glLink(vs, fs: GlShader; needHigh = false; half = false): GLuint =
   ## (a program of two shaders, as GLSL ES 3.00 when the context is ES 3 -- both as 1.00 when it
   ## refuses one: a program's shaders are of one version --, its inputs at their locations, each
   ## sampler on the unit of its binding)
-  let key = (vs.info.hash * 0x100000001B3'u64) xor fs.info.hash xor (uint64(ord(needHigh)) shl 1) xor
-            (uint64(ord(half)) shl 2) xor (uint64(ord(glsl3)) shl 3)
+  let key = linkKey(vs, fs, needHigh, half)
   if glBinOk:
     glBins.withValue(key, b):
       # (0.99.24: linked before by this driver: its binary given back, nothing compiled)
@@ -210,22 +239,53 @@ proc glLink(vs, fs: GlShader; needHigh = false; half = false): GLuint =
   if ok == 0:
     gl.deleteProgram(p)
     return 0
-  glSamplers(p, fs)
-  if glBinOk:
-    var n: GLint
-    gl.getProgramiv(p, GL_PROGRAM_BINARY_LENGTH, addr n)
-    if n > 0:
-      var b = (format: 0'u32, data: newString(int(n)))
-      var got: GLsizei
-      var fmt: GLenum
-      gl.getProgramBinary(p, GLsizei(n), addr got, addr fmt, addr b.data[0])
-      if got > 0:
-        b.data.setLen(int(got))
-        b.format = uint32(fmt)
-        glBins[key] = b
-        glBinsNew = true
-        inc glBinMade
+  glLinked(p, fs, key)
   p
+
+proc glLinkAhead(vs, fs: GlShader; needHigh = false): GLuint =
+  ## (0.99.34) A program's compile and link begun and not waited for -- nothing asked of it --: a
+  ## driver with `GL_KHR_parallel_shader_compile` compiles it on its own threads as the frames go
+  ## on, and its first use finds it linked. 0: one kept from before (its binary is read at its use,
+  ## at once) or none.
+  if glBinOk and linkKey(vs, fs, needHigh, false) in glBins: return 0
+  let v = gl.createShader(GL_VERTEX_SHADER)
+  let f = gl.createShader(GL_FRAGMENT_SHADER)
+  for (sh, src, k) in [(v, vs, GL_VERTEX_SHADER), (f, fs, GL_FRAGMENT_SHADER)]:
+    var cs = cstring(shaderText(k, src, needHigh, glsl3))
+    gl.shaderSource(sh, 1, addr cs, nil)
+    gl.compileShader(sh)
+  result = gl.createProgram()
+  gl.attachShader(result, v)
+  gl.attachShader(result, f)
+  for (name, loc) in vs.info.inputs: gl.bindAttribLocation(result, GLuint(loc), cstring(name))
+  if glBinOk and gl.programParameteri != nil:
+    gl.programParameteri(result, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, 1)
+  gl.linkProgram(result)
+  gl.deleteShader(v)                # (they go with the program)
+  gl.deleteShader(f)
+
+proc passShaders(f: FxPass): (GlShader, GlShader) =
+  case f
+  of fxBlit: (blitVertGl, blitFragGl)
+  of fxDown: (fxVertGl, downFragGl)
+  of fxBox: (fxVertGl, boxFragGl)
+  of fxGlass: (fxVertGl, glassFragGl)
+  of fxCopy: (fxVertGl, copyFragGl)
+  of fxCut: (fxVertGl, cutFragGl)
+  of fxLens: (fxVertGl, lensFragGl)
+  of fxMaterial: (fxVertGl, materialFragGl)
+
+proc glHasExt(name: string): bool =
+  ## (an extension of the context: its list, or one by one in a core context)
+  let all = gl.getString(GL_EXTENSIONS)
+  if all != nil: return name in ($all).split(' ')
+  discard gl.getError()             # (a core context refuses GL_EXTENSIONS there)
+  if gl.getStringi == nil: return false
+  var n: GLint
+  gl.getIntegerv(GL_NUM_EXTENSIONS, addr n)
+  for i in 0 ..< int(n):
+    let e = gl.getStringi(GL_EXTENSIONS, GLuint(i))
+    if e != nil and $e == name: return true
 
 proc glNearest(t: GLuint; linear = false) =
   ## (the texture bound now read the nearest pixel, or between them; its edges clamped)
@@ -265,6 +325,8 @@ proc glDropState() =
   glFbos.clear()
   for p in glPassProgs.mitems: p = 0
   for f in glPassFailed.mitems: f = false
+  for p in glPassAhead.mitems: p = 0
+  glEffectProgs.clear()
   glPassVbo = 0
   glMaskNow = 0
   glColorNow = 0
@@ -390,6 +452,16 @@ proc glStart(why: var string): bool {.nimcall.} =
   glGen = -1
   glDropState()
   glBinsLoad()
+  # (0.99.34: where the driver compiles on threads of its own, every effect's program begun now --
+  # the frosted glass, the blurs, the lens --, not on the frame that first draws one)
+  glParallel = gl.maxShaderCompilerThreads != nil and getEnv("RETRO_GL_AHEAD") != "0" and
+               (glHasExt("GL_KHR_parallel_shader_compile") or glHasExt("GL_ARB_parallel_shader_compile"))
+  if glParallel:
+    gl.maxShaderCompilerThreads(0xFFFF_FFFF'u32)   # (as many as the driver likes)
+    for f in FxPass:
+      let (vs, fs) = passShaders(f)
+      glPassAhead[f] = glLinkAhead(vs, fs, needHigh = true)
+    gpuDebug("programs compiled ahead by the driver's threads (GL_KHR_parallel_shader_compile)")
   when androidApp:
     # (0.99.26: the window's own EGL surface tells when its frames were on the glass: asked)
     if glueGlFrameId() >= 0:
@@ -407,6 +479,10 @@ proc glStop() {.nimcall.} =
     if glProg != 0: gl.deleteProgram(glProg)
     if glPassVbo != 0: gl.deleteBuffers(1, addr glPassVbo)
     for p in glPassProgs:
+      if p != 0: gl.deleteProgram(p)
+    for _, p in glEffectProgs:
+      if p > 0: gl.deleteProgram(GLuint(p))
+    for p in glPassAhead:
       if p != 0: gl.deleteProgram(p)
     for fb in glFbos.values:
       var id = fb
@@ -749,15 +825,19 @@ proc glCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
 proc glPassProgram(f: FxPass): GLuint =
   if glPassProgs[f] != 0 or glPassFailed[f]: return glPassProgs[f]
   # (frosted glass's sums of whole levels, the copies' places want 32-bit floats: without them, the CPU)
-  let p = case f
-          of fxBlit: glLink(blitVertGl, blitFragGl, needHigh = true)
-          of fxDown: glLink(fxVertGl, downFragGl, needHigh = true)
-          of fxBox: glLink(fxVertGl, boxFragGl, needHigh = true)
-          of fxGlass: glLink(fxVertGl, glassFragGl, needHigh = true)
-          of fxCopy: glLink(fxVertGl, copyFragGl, needHigh = true)
-          of fxCut: glLink(fxVertGl, cutFragGl, needHigh = true)
-          of fxLens: glLink(fxVertGl, lensFragGl, needHigh = true)
-          of fxMaterial: glLink(fxVertGl, materialFragGl, needHigh = true)
+  let (vs, fs) = passShaders(f)
+  var p: GLuint
+  if glPassAhead[f] != 0:
+    # (0.99.34: linked ahead -- asked now, waited for only if the driver is not done)
+    p = glPassAhead[f]
+    glPassAhead[f] = 0
+    var ok: GLint
+    gl.getProgramiv(p, GL_LINK_STATUS, addr ok)
+    if ok != 0: glLinked(p, fs, linkKey(vs, fs, true, false))
+    else:
+      gl.deleteProgram(p)
+      p = 0
+  if p == 0: p = glLink(vs, fs, needHigh = true)   # (as GLSL ES 1.00 too, if 3.00 was refused)
   if p == 0: glPassFailed[f] = true
   glPassProgs[f] = p
   p
@@ -771,22 +851,15 @@ proc glParams(p: GLuint; sh: GlShader; params: openArray[float32]) =
     case n
     of 1: gl.uniform1f(loc, params[i])
     of 2: gl.uniform2f(loc, params[i], params[i + 1])
+    of 3:
+      if gl.uniform3f != nil: gl.uniform3f(loc, params[i], params[i + 1], params[i + 2])
     of 4: gl.uniform4f(loc, params[i], params[i + 1], params[i + 2], params[i + 3])
     else: discard
     i += n
 
-proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blend: Blend): bool {.nimcall.} =
-  let p = glPassProgram(f)
-  if p == 0: return false
-  let sh = case f
-           of fxBlit: blitFragGl
-           of fxDown: downFragGl
-           of fxBox: boxFragGl
-           of fxGlass: glassFragGl
-           of fxCopy: copyFragGl
-           of fxCut: cutFragGl
-           of fxLens: lensFragGl
-           of fxMaterial: materialFragGl
+proc glQuad(p: GLuint; sh: GlShader; blit: bool; src, dst: Tex; area: Rect; params: openArray[float32];
+            blend: Blend): bool =
+  ## (a pass's square drawn with program `p` -- the kit's passes, an app's effect)
   let into = dst != Tex(0)
   var tw = glTargetW
   var th = glTargetH
@@ -802,7 +875,7 @@ proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
     gl.colorMask(1, 1, 1, 1)
   let a = if area.w > 0 and area.h > 0: area else: rect(0, 0, tw, th)
   var v: array[12, float32]
-  if f == fxBlit:
+  if blit:
     # (its square in 0..1: the kept frame's place where it is drawn, rows from the bottom)
     let x0 = float32(a.x) / float32(tw)
     let x1 = float32(a.x + a.w) / float32(tw)
@@ -827,7 +900,7 @@ proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
   gl.bindTexture(GL_TEXTURE_2D, GLuint(src))
   glMaskNow = GLuint(src)            # (unit 0 holds it now: the mask atlas bound again at the next draw)
   glBlend(blend)
-  if f == fxBlit: gl.colorMask(1, 1, 1, 1)    # (the screen's alpha written: whole, or a clear frame's)
+  if blit: gl.colorMask(1, 1, 1, 1)    # (the screen's alpha written: whole, or a clear frame's)
   gl.drawArrays(GL_TRIANGLES, 0, 6)
   result = gl.getError() == GL_NO_ERROR
   gl.bindTexture(GL_TEXTURE_2D, 0)
@@ -837,7 +910,36 @@ proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
   if into: glSetTarget(glTargetTex, glTargetFrame)
   else: glMaskAlpha()
 
+proc glFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blend: Blend): bool {.nimcall.} =
+  let p = glPassProgram(f)
+  if p == 0: return false
+  let sh = case f
+           of fxBlit: blitFragGl
+           of fxDown: downFragGl
+           of fxBox: boxFragGl
+           of fxGlass: glassFragGl
+           of fxCopy: copyFragGl
+           of fxCut: cutFragGl
+           of fxLens: lensFragGl
+           of fxMaterial: materialFragGl
+  glQuad(p, sh, f == fxBlit, src, dst, area, params, blend)
+
 proc glCanPass(f: FxPass): bool {.nimcall.} = glPassProgram(f) != 0
+
+proc glEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.nimcall.} =
+  ## (0.99.34) An app's effect over all of `dst`: its program linked the first time (none: false, the
+  ## processor's proc then), its block's numbers set as its uniforms are named
+  let sh = GlShader(info: e.info, es100: e.es100, es300: e.es300)
+  var p = glEffectProgs.getOrDefault(e.id, -1)
+  if p < 0:
+    p = int(glLink(fxVertGl, sh, needHigh = true))
+    if p == 0: gpuDebug("an effect's program not linked: " & e.info.name)
+    glEffectProgs[e.id] = p
+  if p == 0: return false
+  var ordered: seq[float32]
+  for (name, n, off) in e.info.params:
+    for k in 0 ..< n: ordered.add (if off div 4 + k < params.len: params[off div 4 + k] else: 0'f32)
+  glQuad(GLuint(p), sh, false, src, dst, Rect(), ordered, blCopy)
 
 proc glReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
   if r.w <= 0 or r.h <= 0: return
@@ -873,7 +975,7 @@ proc glBackend(): GpuBackend {.nimcall.} =
              bufferAge: glBufferAge, begin: glBegin, newTexture: glNewTexture, updateTexture: glUpdateTexture,
              freeTexture: glFreeTexture, target: glTarget, clip: glClip, clear: glClear, draw: glDraw,
              drawInst: glDrawInst,
-             copyOut: glCopyOut, fx: glFx, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
+             copyOut: glCopyOut, fx: glFx, effect: glEffect, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
              drawCalls: proc (): int {.nimcall.} = glCalls)
 
 gpuBackendMakers[gaGl] = glBackend

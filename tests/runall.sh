@@ -13,7 +13,8 @@
 #   RETRO_RETRY=0                           a failure stands (no run alone)
 #   RETRO_FLAKY_FAILS=1                     a flaky test fails the run too
 #   RETRO_TEST_FLAGS="--cc:clang ..."       for every build (the sanitizers)
-#   RETRO_TEST_MINUTES=30                   a test that runs longer is stopped
+#   RETRO_TEST_MINUTES=30                   a test that runs longer is stopped (one that says
+#                                           "## runall: minutes N" in its file: N, when more)
 #
 # Exit code: 0 when every test passed (flaky ones too, unless
 # RETRO_FLAKY_FAILS=1), else 1.
@@ -39,7 +40,13 @@ if [ "${1:-}" = "--one" ]; then
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/rt.XXXXXX")
   mkdir -p "$OUT/bin"
   limit=""
-  command -v timeout > /dev/null && limit="timeout -k 10 $((${RETRO_TEST_MINUTES:-30} * 60))"
+  # (0.99.34: a test that says it needs more -- "## runall: minutes N" in its file -- gets it: the
+  # hand pass of every Retro Atelier tool under the sanitizers, three other tests beside it, ran
+  # past 30 minutes)
+  mins=${RETRO_TEST_MINUTES:-30}
+  own=$(sed -n 's/^## runall: minutes \([0-9]*\).*/\1/p' "tests/$src.nim" | head -1)
+  [ -n "$own" ] && [ "$own" -gt "$mins" ] && mins=$own
+  command -v timeout > /dev/null && limit="timeout -k 10 $((mins * 60))"
   start=$(date +%s)
   # (a test of its own build folder: the variant of a test beside it)
   # shellcheck disable=SC2086
@@ -50,7 +57,7 @@ if [ "${1:-}" = "--one" ]; then
     rm -rf "$tmp" "$OUT/bin/$job"
   else
     code=$?
-    [ $code = 124 ] && echo "(stopped: ran over ${RETRO_TEST_MINUTES:-30} minutes)" >> "$log"
+    [ $code = 124 ] && echo "(stopped: ran over $mins minutes)" >> "$log"
     echo "(its temporary folder: $tmp)" >> "$log"
     # (the first failure's log kept: a later round that passes writes the test's log again)
     [ -f "$OUT/$job.failed.log" ] || cp "$log" "$OUT/$job.failed.log"
@@ -118,7 +125,14 @@ done
 gh=${GITHUB_ACTIONS:-}
 howFailed() {
   # howFailed LOG N: a sanitizer's report from its start -- what was read or written, where,
-  # who let it go: its end alone is the shadow bytes' legend --; else the log's last N lines
+  # who let it go: its end alone is the shadow bytes' legend --; else the log's last N lines.
+  # (0.99.34) The test's own failure first, when it has one -- a check that failed, an exception:
+  # LeakSanitizer then reports the failure's own message as memory lost, and that alone was all
+  # a CI's log showed of nine tests that failed under load.
+  if grep -qE "Error: unhandled exception|FAILED|\[AssertionDefect\]|stopped: ran over" "$1" 2>/dev/null; then
+    grep -v "^\s*$" "$1" | grep -m4 -B3 -E "Error: unhandled exception|FAILED|\[AssertionDefect\]|stopped: ran over"
+    echo "  --"
+  fi
   if grep -q "ERROR: AddressSanitizer\|ERROR: LeakSanitizer\|runtime error:" "$1" 2>/dev/null; then
     grep -v "^\s*$" "$1" | grep -m1 -A45 "ERROR: AddressSanitizer\|ERROR: LeakSanitizer\|runtime error:"
   else

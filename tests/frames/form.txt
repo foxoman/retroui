@@ -1,0 +1,7 @@
+Window "Text"
+  Label "Name:"
+  Text field "Name:" = World [focused]
+  Label "Password:"
+  Password field "Password:" [protected]
+  Check box "Agree" [checked]
+  Button "Send" [default]

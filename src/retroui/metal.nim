@@ -26,6 +26,9 @@ when defined(macosx) or defined(ios):
   proc retro_mtl_calls(): cint {.importc, cdecl.}
   proc retro_mtl_program(i: cint; vsrc, fsrc: cstring; bytes: cint): cint {.importc, cdecl.}
   proc retro_mtl_warm() {.importc, cdecl.}
+  proc retro_mtl_early(n: cint; vsrc, fsrc: cstringArray) {.importc, cdecl.}
+  proc retro_mtl_early_finished(): cint {.importc, cdecl.}
+  proc retro_mtl_early_wait() {.importc, cdecl.}
   proc retro_mtl_can_pass(prog: cint): cint {.importc, cdecl.}
   proc retro_mtl_archive_save() {.importc, cdecl.}
   proc retro_mtl_ready(): cint {.importc, cdecl.}
@@ -51,6 +54,7 @@ when defined(macosx) or defined(ios):
   var
     mtlOffscreen = false
     mtlStarted = false
+    mtlEffects: seq[int8]   # (0.99.34: an app's effects given to the device -- 1, or -1 refused; again at a start)
 
   proc mtlProgOf(f: FxPass): cint =
     ## (as metalbackend.m numbers them: 0 the frame's rectangles, then the passes)
@@ -63,6 +67,34 @@ when defined(macosx) or defined(ios):
     of fxCut: 6
     of fxLens: 7
     of fxMaterial: 8
+
+  const mtlProgs = [(mainVertMsl, mainFragMsl, mainFragInfo.paramBytes),
+                    (blitVertMsl, blitFragMsl, blitFragInfo.paramBytes),
+                    (fxVertMsl, downFragMsl, downFragInfo.paramBytes),
+                    (fxVertMsl, boxFragMsl, boxFragInfo.paramBytes),
+                    (fxVertMsl, glassFragMsl, glassFragInfo.paramBytes),
+                    (fxVertMsl, copyFragMsl, copyFragInfo.paramBytes),
+                    (fxVertMsl, cutFragMsl, cutFragInfo.paramBytes),
+                    (fxVertMsl, lensFragMsl, lensFragInfo.paramBytes),
+                    (fxVertMsl, materialFragMsl, materialFragInfo.paramBytes)]
+
+  proc mtlEarly() {.nimcall.} =
+    ## (0.99.34) Every program's MSL compiled ahead on the system's threads as the app starts
+    ## (`gpuEarly`): the frames' start on Metal finds them made.
+    var vs, fs: seq[string]
+    for (v, f, _) in mtlProgs:
+      vs.add v
+      fs.add f
+    let va = allocCStringArray(vs)
+    let fa = allocCStringArray(fs)
+    retro_mtl_early(cint(mtlProgs.len), va, fa)   # (their text copied there, at once)
+    deallocCStringArray(va)
+    deallocCStringArray(fa)
+
+  proc mtlEarlyFinished(): bool {.nimcall.} = retro_mtl_early_finished() != 0
+  proc mtlEarlyDone() {.nimcall.} = retro_mtl_early_wait()
+
+  gpuEarly[gaMetal] = (mtlEarly, mtlEarlyDone, mtlEarlyFinished)
 
   proc mtlStart(why: var string): bool {.nimcall.} =
     var v: pointer = nil
@@ -79,16 +111,8 @@ when defined(macosx) or defined(ios):
     if retro_mtl_start(v, cstring(archive)) == 0:
       why = $retro_mtl_error()
       return false
-    let progs = [(mainVertMsl, mainFragMsl, mainFragInfo.paramBytes),
-                 (blitVertMsl, blitFragMsl, blitFragInfo.paramBytes),
-                 (fxVertMsl, downFragMsl, downFragInfo.paramBytes),
-                 (fxVertMsl, boxFragMsl, boxFragInfo.paramBytes),
-                 (fxVertMsl, glassFragMsl, glassFragInfo.paramBytes),
-                 (fxVertMsl, copyFragMsl, copyFragInfo.paramBytes),
-                 (fxVertMsl, cutFragMsl, cutFragInfo.paramBytes),
-                 (fxVertMsl, lensFragMsl, lensFragInfo.paramBytes),
-                 (fxVertMsl, materialFragMsl, materialFragInfo.paramBytes)]
-    for i, (vs, fs, bytes) in progs:
+    mtlEffects.setLen(0)
+    for i, (vs, fs, bytes) in mtlProgs:
       if retro_mtl_program(cint(i), cstring(vs), cstring(fs), cint(bytes)) == 0:
         why = $retro_mtl_error()
         retro_mtl_stop()
@@ -153,6 +177,21 @@ when defined(macosx) or defined(ios):
     retro_mtl_fx(mtlProgOf(f), cint(uint32(src)), cint(uint32(dst)), cint(area.x), cint(area.y), cint(area.w),
                  cint(area.h), addr ps[0], cint(min(params.len, ps.len)), cint(ord(blend))) != 0
 
+  proc mtlEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.nimcall.} =
+    ## (0.99.34) An app's effect over all of `dst`: its MSL compiled the first time, a program past the
+    ## kit's (metalbackend.m's PrAll: 32 of them)
+    if not mtlStarted or e.id >= 32 or e.msl.len == 0: return false
+    let slot = cint(mtlProgs.len + e.id)
+    if mtlEffects.len <= e.id: mtlEffects.setLen(e.id + 1)
+    if mtlEffects[e.id] == 0:
+      mtlEffects[e.id] = if retro_mtl_program(slot, cstring(fxVertMsl), cstring(e.msl), cint(e.info.paramBytes)) != 0: 1
+                         else: -1
+    if mtlEffects[e.id] < 0: return false
+    var ps: array[32, float32]
+    for i in 0 ..< min(params.len, ps.len): ps[i] = params[i]
+    retro_mtl_fx(slot, cint(uint32(src)), cint(uint32(dst)), 0, 0, 0, 0, addr ps[0], cint(min(params.len, ps.len)),
+                 cint(ord(blCopy))) != 0
+
   proc mtlCanPass(f: FxPass): bool {.nimcall.} = mtlStarted and retro_mtl_can_pass(mtlProgOf(f)) != 0
 
   proc mtlReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
@@ -170,7 +209,7 @@ when defined(macosx) or defined(ios):
     GpuBackend(api: gaMetal, start: mtlStart, stop: mtlStop, info: mtlInfo, ready: mtlReady,
                generation: mtlGeneration, bufferAge: mtlBufferAge, begin: mtlBegin, newTexture: mtlNewTexture,
                updateTexture: mtlUpdate, freeTexture: mtlFree, target: mtlTarget, clip: mtlClip, clear: mtlClear,
-               draw: mtlDraw, copyOut: mtlCopyOut, fx: mtlFx, canPass: mtlCanPass, readBack: mtlReadBack,
+               draw: mtlDraw, copyOut: mtlCopyOut, fx: mtlFx, effect: mtlEffect, canPass: mtlCanPass, readBack: mtlReadBack,
                present: mtlPresent, trim: mtlTrim, drawCalls: proc (): int {.nimcall.} = int(retro_mtl_calls()))
 
   proc metalBackendOffscreen*(on = true) =

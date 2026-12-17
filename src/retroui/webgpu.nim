@@ -50,6 +50,8 @@ when defined(wasm):
   var
     wgOffscreen = false
     wgStarted = false
+    wgEffects: seq[int8]   # (0.99.34: an app's effects given to the device -- 1, or -1 refused)
+    wgEffectsGen = -1      # (... for the device of this generation)
 
   proc wgProgOf(f: FxPass): cint =
     case f
@@ -116,6 +118,25 @@ when defined(wasm):
     rw_wg_fx(wgProgOf(f), cint(uint32(src)), cint(uint32(dst)), cint(area.x), cint(area.y), cint(area.w),
              cint(area.h), addr ps[0], cint(min(params.len, ps.len)), cint(ord(blend))) != 0
 
+  proc wgEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.nimcall.} =
+    ## (0.99.34) An app's effect over all of `dst`: its WGSL made a module the first time, a program past
+    ## the kit's
+    if not wgStarted or e.wgsl.len == 0: return false
+    if wgEffectsGen != int(rw_wg_generation()):
+      wgEffects.setLen(0)
+      wgEffectsGen = int(rw_wg_generation())
+    let slot = cint(wgPrograms.len + e.id)
+    if wgEffects.len <= e.id: wgEffects.setLen(e.id + 1)
+    if wgEffects[e.id] == 0:
+      let vs = fxVertWgsl
+      wgEffects[e.id] = if rw_wg_program(slot, unsafeAddr vs[0], cint(vs.len), unsafeAddr e.wgsl[0], cint(e.wgsl.len),
+                                         cint(e.info.paramBytes)) != 0: 1 else: -1
+    if wgEffects[e.id] < 0: return false
+    var ps: array[32, float32]
+    for i in 0 ..< min(params.len, ps.len): ps[i] = params[i]
+    rw_wg_fx(slot, cint(uint32(src)), cint(uint32(dst)), 0, 0, 0, 0, addr ps[0], cint(min(params.len, ps.len)),
+             cint(ord(blCopy))) != 0
+
   proc wgCanPass(f: FxPass): bool {.nimcall.} = wgStarted
 
   proc wgReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
@@ -133,7 +154,7 @@ when defined(wasm):
     GpuBackend(api: gaWebGpu, start: wgStart, stop: wgStop, info: wgInfo, ready: wgReady,
                generation: wgGeneration, bufferAge: wgBufferAge, begin: wgBegin, newTexture: wgNewTexture,
                updateTexture: wgUpdate, freeTexture: wgFree, target: wgTarget, clip: wgClip, clear: wgClear,
-               draw: wgDraw, copyOut: wgCopyOut, fx: wgFx, canPass: wgCanPass, readBack: wgReadBack,
+               draw: wgDraw, copyOut: wgCopyOut, fx: wgFx, effect: wgEffect, canPass: wgCanPass, readBack: wgReadBack,
                present: wgPresent, trim: wgTrim, drawCalls: proc (): int {.nimcall.} = int(rw_wg_calls()))
 
   proc webGpuBackendOffscreen*(on = true) =

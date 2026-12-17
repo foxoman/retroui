@@ -9,6 +9,8 @@
 ##   SHOTS_ONLY=button,combo ./shots                      only these pictures, no guide
 ##   SHOTS_MD=part.md SHOTS_ONLY=button ./shots            ... and their parts of the guide in part.md
 ##   SHOTS_COST=cost.tsv ./shots                           (0.99.27) each example's cost, no pictures
+##   SHOTS_AUDIT=audit.tsv ./shots                         (0.99.34) each example in the four looks,
+##                                                         light and dark: what is wrong in which
 ##
 ## SHOTS_COST (0.99.27, built with -d:nimAllocStats for its allocations): each example of the guide
 ## drawn in its window for 60 frames that change nothing -- its own work a frame (the view and the
@@ -1172,6 +1174,16 @@ do:
     field "&Quantity:": intEdit(qty, enabled = shotEnabled)
     field "&Amount:": numberEdit(amount, enabled = shotEnabled)
 
+example("dragnumber", "dragNumber, dragNumbers",
+        "A number dragged across, as an editor's inspector has them: right more, left less, `speed` a pixel (Shift ten times as fast, Alt a tenth). A click without a drag, or Enter, types in it; the arrows step it. `label` a tab at its left -- X red, Y green, Z blue (`axisColor`). `dragNumbers` two to four side by side: a point, a size, a rotation (0.99.34).",
+        420, 110, ["dragNumber", "dragNumbers", "axisColor"], input4):
+  var shotPos: array[3, float32] = [12'f32, 4.5, 0]
+  var shotOpacity = 80.0
+do:
+  dragNumbers(shotPos, w = 380, enabled = shotEnabled)
+  dragNumber(shotOpacity, speed = 1, lo = 0, hi = 100, decimals = 0, w = 200, label = "Opacity",
+             enabled = shotEnabled)
+
 
 example("numberspin", "numberSpin, spin with wrap",
         "`numberSpin` a number with decimals -- a type size in points, a length in millimeters -- with arrows, and with `sizes` a list of the usual ones beside it, as a font's size box has; it shows no more decimals than it needs. `wrap` (on `spin` too): stepping past an end goes round to the other, as a clock's minutes.",
@@ -2092,6 +2104,18 @@ do:
   discard bottomNav([(pxHome, "Home"), (pxSearch, "Search"), (pxUser, "Me")], nav)
   discard fab(nfPlus, "New")
 opts(looks = phoneLooks, both = true)
+
+example("scrollpage", "scrollPage",
+        "A page that scrolls, its parts in a column of a reading width: on a phone the whole width less the side margins, on a tablet or a computer a column 600 dp wide at most, in the middle; room at its end. `scrollPage(key, maxW, margin, bottomPad): body` (all three, in order) sets them; `scrollPageBegin` and `scrollPageEnd` for code of your own between (0.99.34).",
+        420, 200, ["scrollPage", "scrollPageBegin", "scrollPageEnd"], std3):
+  var shotNotify = true
+do:
+  scrollPage("shotpage", 300, 16, 16):
+    label "Settings", bold = true
+    paragraph "A column of a reading width in the middle of a wide window, and a page that scrolls when it is long."
+    checkbox("&Notifications", shotNotify)
+    discard button("&Sign out")
+opts(looks = phoneLooks)
 
 
 example("bottomnavbadges", "bottomNav with badges and a search place",
@@ -3457,6 +3481,32 @@ example("canvas2dpainter", "circle, ellipseRect, createBoxGradient, drawBoxShado
     ctx.fillStyle = "white"
     ctx.fill(newPath2D("M246 70 l20 20 l40 -40 l10 10 l-50 50 l-30 -30 z"))
 
+example("pathmotion", "pathPoints, pointAlong, alongPath, morphPath",
+        "A path to move along and shapes made into others (0.99.34): `pointAlong(path, t)` the place `t` of the way along a path by its length and the way it goes there (`angle`), `alongPath(path, ms)` a thing going along it in time (`motion.alongPath` for points of your own), `morphPath(a, b, t)` the shape `t` of the way from one path to another, `pathPoints` a path as lines of points.",
+        380, 200, ["pathPoints", "pointAlong", "alongPath", "morphPath"], std3):
+  canvas2d(ctx, 360, 180):
+    let road = newPath2D("M 20 150 C 90 10, 200 10, 240 100 S 320 170, 340 40")
+    ctx.strokeStyle = "#8a94a6"
+    ctx.lineWidth = 3
+    ctx.stroke(road)
+    for k in 0 .. 4:
+      let p = pointAlong(road, k / 4)
+      ctx.fillStyle = "#1f6feb"
+      ctx.beginPath()
+      ctx.circle(p.x, p.y, 5)
+      ctx.fill()
+    let at = pointAlong(road, 0.6)
+    ctx.save()
+    ctx.translate(at.x, at.y)
+    ctx.rotate(at.angle)
+    ctx.fillStyle = "#d9480f"
+    ctx.fill(newPath2D("M 12 0 L -8 -8 L -4 0 L -8 8 Z"))
+    ctx.restore()
+    let square = newPath2D("M 40 20 h 60 v 60 h -60 Z")
+    let star = newPath2D("M 70 14 L 80 40 L 106 42 L 86 58 L 92 84 L 70 70 L 48 84 L 54 58 L 34 42 L 60 40 Z")
+    ctx.fillStyle = "rgba(46, 125, 50, 0.85)"
+    ctx.fill(morphPath(square, star, 0.5))
+
 const shotTemplate = """
 <header><span>Gulf Print House</span><span>Quote {{number}}</span></header>
 <footer><span></span><span>Page {page} of {pages}</span></footer>
@@ -4110,6 +4160,13 @@ example("accent", "The accent button; a button's own text and height",
       button("Drawn")
       button("in the accent's")
       button("colours")
+
+example("schemeeditor", "harmonyScheme, schemeEditor: a scheme from three colours",
+        "`harmonyScheme(accent, paper, ink, dark)` makes a whole scheme from the colour that matters, the window's and the text's -- the fields, faces, lines, the hover, the gray, the tips and the state colours worked out, each readable. `schemeEditor` lets a person choose them: three wells, Dark (the other made by `darkOf`), ready ones to start from (`SchemeStarts`), how well each reads, Copy as code (`schemeCode`) and a card drawn in it; `schemeOf` is the scheme, for `ui.theme` or `schemePair` (0.99.34).",
+        560, 330, ["harmonyScheme", "schemeEditor", "schemeOf", "schemeCode", "darkOf"], std3):
+  var shotScheme = SchemeStarts[0].light
+do:
+  schemeEditor(shotScheme, "shot")
 
 example("statecolors", "The state colours",
         "Good, warning, bad and for your information, in every scheme: the colour itself (text, a tag, a band) and a pale background that text reads on.",
@@ -4843,10 +4900,10 @@ proc main() =
   let outDir = "docs" / "controls"
   let only = getEnv("SHOTS_ONLY").split(',').filterIt(it.len > 0)
   createDir(outDir)
-  # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's, SHOTS_PROBE's or
-  # SHOTS_COST's runs, which make none)
+  # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's, SHOTS_PROBE's,
+  # SHOTS_COST's or SHOTS_AUDIT's runs, which make none here)
   if only.len == 0 and getEnv("SHOTS_IDLE").len == 0 and getEnv("SHOTS_PROBE").len == 0 and
-     getEnv("SHOTS_COST").len == 0:
+     getEnv("SHOTS_COST").len == 0 and getEnv("SHOTS_AUDIT").len == 0:
     for f in walkFiles(outDir / "*.png"): removeFile(f)
   fakeDriver()
   pixels = newSeq[uint32](W * H)
@@ -4932,6 +4989,112 @@ proc main() =
     echo costs.len, " examples measured into ", costOut
     removeDir(sampleRoot)
     return
+  let auditOut = getEnv("SHOTS_AUDIT")
+  if auditOut.len > 0:
+    # (SHOTS_AUDIT=file, 0.99.34: each example drawn in Classic, Glass, Gloss and Harmony, in each
+    # one's light and dark schemes, and looked at: a dark scheme drawn as the light one (the
+    # control keeps colours of its own), a dark scheme with a light page in it, a picture with
+    # nothing to see (all of one shade), the frame left asking for more (it never rests). A line
+    # each finding: name, look, scheme, what; the counts at the end.)
+    const content = ["herobanner", "tilemap", "canvas", "canvas2d", "canvas2dpainter", "reportview",
+                     "pdfview", "sprites", "texture", "appicon", "qrcode", "codesread", "videoview",
+                     "clockface", "mobilestyle", "actionsheet", "slidetoconfirm"]
+      ## (what they show is the app's, not the scheme's: a picture, a map, a page of paper, a code a
+      ## camera reads -- dark on light --, an app's own colours (`MobileStyle`), a light clock and a
+      ## dark one side by side; iOS 6's own silver action sheet and knob on black in Gloss)
+    proc luma(c: uint32): int =
+      (int((c shr 16) and 255) * 299 + int((c shr 8) and 255) * 587 + int(c and 255) * 114) div 1000
+    proc edges(px: seq[uint32]; w, h: int): seq[bool] =
+      ## (where the picture's shade jumps: its shapes, whatever their colours)
+      result = newSeq[bool](px.len)
+      for y in 0 ..< h - 1:
+        for x in 0 ..< w - 1:
+          let l = luma(px[y * w + x])
+          result[y * w + x] = abs(l - luma(px[y * w + x + 1])) > 40 or abs(l - luma(px[(y + 1) * w + x])) > 40
+    let shapesOut = getEnv("SHOTS_AUDIT_SHAPES")
+    var shapeLines: seq[string]
+    var lines = @["name\tlook\tscheme\tfinding"]
+    var tried = 0
+    let lks = [lookClassic, lookGlass, lookGloss, lookHarmony]
+    for s in shots:
+      if only.len > 0 and s.name notin only: continue
+      if s.noPicture.len > 0: continue
+      var classicEdges: seq[bool]
+      for lk in lks:
+        var light: seq[uint32]
+        for dark in [false, true]:
+          uiLook = lk
+          ui.theme = if dark: lookSchemes(lk).dark else: lookSchemes(lk).light
+          resize(s.w, s.h, false)       # (each look at a computer's sizes: their shapes compared)
+          view = s.draw
+          invalidate()
+          run(4)
+          if s.settle > 0: settle(s.settle)
+          run(2)
+          inc tried
+          let before = lines.len
+          let scheme = if dark: "dark" else: "light"
+          var lo = 255
+          var hi = 0
+          var bright = 0
+          for c in pixels:
+            let l = luma(c)
+            lo = min(lo, l)
+            hi = max(hi, l)
+            if l > 200: inc bright
+          let n = max(1, pixels.len)
+          if hi - lo < 24:
+            lines.add s.name & "\t" & $lk & "\t" & scheme & "\tnothing to see: all of one shade (" & $lo & ".." & $hi & ")"
+          if dark and bright * 100 div n > 45:
+            lines.add s.name & "\t" & $lk & "\t" & scheme & "\ta light page in the dark scheme: " &
+                      $(bright * 100 div n) & "% of it light"
+          if not dark and shapesOut.len > 0 and lk != lookClassic and s.w * s.h == pixels.len:
+            # (SHOTS_AUDIT_SHAPES=file: drawn in a newer look with Classic's very shapes -- its
+            # outlines where Classic's are, nothing rounded --: a control the look forgot)
+            let e = edges(pixels, s.w, s.h)
+            if lk == lookGlass or classicEdges.len == e.len:
+              var both, either = 0
+              for i in 0 ..< e.len:
+                if e[i] and classicEdges[i]: inc both
+                if e[i] or classicEdges[i]: inc either
+              if either > 200 and both * 100 div either >= 92:
+                shapeLines.add s.name & "\t" & $lk & "\t" & $(both * 100 div either) & "% of Classic's edges"
+                if getEnv("SHOTS_AUDIT_PICTURES").len > 0:
+                  createDir(getEnv("SHOTS_AUDIT_PICTURES"))
+                  capture(getEnv("SHOTS_AUDIT_PICTURES") / (s.name & "-" & $lk & "-shapes.png"))
+          if not dark and lk == lookClassic: classicEdges = edges(pixels, s.w, s.h)
+          if not dark: light = pixels
+          elif light.len == pixels.len:
+            var same, keptLight = 0
+            for i in 0 ..< pixels.len:
+              if pixels[i] == light[i]:
+                inc same
+                if luma(pixels[i]) > 200: inc keptLight
+            if same * 100 div n > 85:
+              lines.add s.name & "\t" & $lk & "\t" & scheme & "\tdrawn as in the light scheme: " &
+                        $(same * 100 div n) & "% the same pixels"
+            elif keptLight * 100 div n >= 6:
+              # (a part kept light in both: a colour of the control's own, not the scheme's)
+              lines.add s.name & "\t" & $lk & "\t" & scheme & "\ta part as light as in the light scheme: " &
+                        $(keptLight * 100 div n) & "% of it"
+          if dark and lines.len > before and getEnv("SHOTS_AUDIT_PICTURES").len > 0:
+            # (the picture of a finding, to look at: SHOTS_AUDIT_PICTURES=folder)
+            createDir(getEnv("SHOTS_AUDIT_PICTURES"))
+            capture(getEnv("SHOTS_AUDIT_PICTURES") / (s.name & "-" & $lk & ".png"))
+          if s.reset != nil: s.reset()
+    uiLook = lookClassic
+    ui.theme = Classic
+    writeFile(auditOut, lines.join("\n") & "\n")
+    if shapesOut.len > 0: writeFile(shapesOut, shapeLines.join("\n") & "\n")
+    var gaps: seq[string]
+    for l in lines[1 .. ^1]:
+      if l.split('\t')[0] notin content: gaps.add l
+    echo tried, " pictures looked at; ", lines.len - 1, " findings in ", auditOut, ", ", gaps.len,
+         " of controls (the rest what an example shows)"
+    for g in gaps: echo "  ", g
+    removeDir(sampleRoot)
+    if gaps.len > 0: quit 1
+    return
   let probeOut = getEnv("SHOTS_PROBE")
   if probeOut.len > 0:
     # (SHOTS_PROBE=file: each example tried with the mouse, the keys, the wheel and a finger;
@@ -5010,6 +5173,25 @@ proc main() =
       headingsOf(outro, pg, used)
       body.add outro & "\n\n"
     pg.body = body
+    guide.add pg
+  # (0.99.34: pages written by hand -- tools/guide/*.md, "# Title" first, "###" headings and links
+  # as a part's, from docs/ -- after the parts': each a page of its own, in the contents and in the
+  # pages' Before and Next. docs/guide/ is made whole here: a page put there by hand was lost.)
+  var handPages: seq[string]
+  for f in walkFiles("tools" / "guide" / "*.md"): handPages.add f
+  handPages.sort()
+  for f in handPages:
+    let text = readFile(f)
+    let nl = text.find('\n')
+    var used = initCountTable[string]()
+    var pg = GuidePage(title: text[2 ..< nl].strip)
+    pg.file = slug(pg.title, used) & ".md"
+    pg.body = text[nl + 1 .. ^1].strip & "\n\n"
+    var inCode = false
+    for l in pg.body.splitLines:
+      if l.startsWith("```"): inCode = not inCode
+      if not inCode and l.startsWith("### "):
+        pg.entries.add (l[4 .. ^1], slug(l[4 .. ^1], used))
     guide.add pg
   # (where each anchor is: a link to one on another page goes to that page)
   var anchorPage = initTable[string, string]()

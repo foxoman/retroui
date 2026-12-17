@@ -6,54 +6,80 @@
 ## What it does: shows what the memory, the swap and zram are doing (live, animated), reads the
 ## kernel's own numbers, and -- only where the device is rooted -- makes a real swap file
 ## (mkswap, swapon) and sets the swappiness. Without root it promises nothing: Android lets no
-## app add swap.
+## app add swap. (1.2) It turns the swap file on as the phone starts, keeps watching in the
+## background with its numbers in a notification, has a Quick Settings tile for the swap, an Apps
+## page with each app's memory (root), and a home screen widget with the ring.
 ##
 ##   nim c -r -d:release -d:useMalloc examples/dhakira.nim                        # this computer
-##   retroapk examples/dhakira.nim --name:"Dhakira" --id:net.foxoman.dhakira --small
+##   retroapk examples/dhakira.nim --name:"Dhakira" --id:net.foxoman.dhakira --boot --tile:"Swap=swap"
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[math, strutils]
-import retroui, retroui/[system, sysmon, admin]
+import std/[math, strutils, os, algorithm]
+import retroui, retroui/[system, sysmon, admin, bgcheck, service, notify]
 
 const
-  Version = "1.1"
+  Version = "1.2"
   SwapFile = "/data/local/dhakira.swap"
   Sizes = [1, 2, 4, 8]                       # a swap file's size, GB
   Intervals = [1000, 2000, 5000]             # how often the numbers are read, ms
 
 # ---- the app's own colors: sea green on warm paper, mint on a deep night ---------------------------
 
-proc scheme(dark: bool): Theme =
-  ## Harmony's schemes with this app's colors (the kit draws every control from them).
-  if dark:
-    result = HarmonyDark
-    result.window = color(9, 14, 15);     result.text = color(226, 236, 233)
-    result.field = color(22, 30, 31);     result.fieldText = result.text
-    result.face = color(34, 45, 46);      result.face2 = result.field
-    result.light = color(58, 74, 75);     result.shadow = color(0, 0, 0)
-    result.select = color(52, 211, 178);  result.selectText = color(4, 28, 24)
-    result.link = color(94, 226, 199);    result.hover = color(18, 44, 41)
-    result.line = color(36, 47, 48);      result.edge = color(48, 62, 63)
-    result.gray = color(112, 128, 126);   result.scroll = result.window
-    result.tip = color(30, 40, 41);       result.tipText = result.text
-    result.good = color(74, 222, 128);    result.warn = color(251, 191, 36)
-    result.bad = color(248, 113, 113);    result.info = color(94, 226, 199)
-  else:
-    result = HarmonyLight
-    result.window = color(244, 241, 234); result.text = color(22, 34, 36)
-    result.field = color(255, 254, 251);  result.fieldText = result.text
-    result.face = color(232, 228, 219);   result.face2 = result.field
-    result.shadow = color(212, 207, 196); result.scroll = result.window
-    result.select = color(0, 128, 114);   result.selectText = color(255, 255, 255)
-    result.link = color(0, 128, 114);     result.hover = color(224, 240, 236)
-    result.line = color(233, 229, 220);   result.edge = color(220, 215, 204)
-    result.gray = color(140, 144, 138)
-    result.good = color(22, 140, 84);     result.warn = color(196, 120, 0)
-    result.bad = color(200, 52, 52);      result.info = color(0, 128, 114)
-  result.inactiveTitle = result.window
-  result.accent = result.select
-  result.accentText = result.selectText
+let
+  lightScheme = harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), dark = false)
+  darkScheme = harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), dark = true)
+
+# ---- work with no window: at the start of the phone, a tile, the service's tick --------------------
+
+proc swapIsOn(): bool =
+  ## (the swap file among the swap areas the kernel uses -- root's /proc/swaps where the app's hides it)
+  SwapFile in readFile("/proc/swaps") or
+    (canRunAsRoot() and SwapFile in runAsRootNow("cat /proc/swaps").output)
+
+proc atBoot() {.nimcall, gcsafe.} =
+  ## (the phone started: the swap file turned on again, when there is one)
+  discard runAsRootNow("[ -f " & SwapFile & " ] && swapon " & SwapFile)
+  tileState("swap", swapIsOn(), "At start")
+
+proc atTile(action: string) {.nimcall, gcsafe.} =
+  ## (the Quick Settings tile: the swap file off, or on again)
+  if action != "swap": return
+  let on = swapIsOn()
+  let r = runAsRootNow(if on: "swapoff " & SwapFile else: "[ -f " & SwapFile & " ] && swapon " & SwapFile)
+  let now = if r.state == adDone and r.code == 0: not on else: on
+  tileState("swap", now, if r.state == adNone: "Needs root" elif now: "On" else: "Off")
+
+proc ring(used, swapped: float) =
+  ## (the widget's picture: the ring alone, as the Overview has it)
+  centered:
+    discard ringProgress(round(used), 0, 100, size = dp(140), color = accentColor(), inner = round(swapped),
+                         innerColor = mixColor(accentColor(), ui.theme.field, 0.45), caption = "in use",
+                         name = "Memory in use")
+
+proc numbersOf(s: Sample): tuple[used, swapped: float; line: string] =
+  result.used = if s.memTotal > 0: 100 * float(s.memUsed) / float(s.memTotal) else: 0
+  result.swapped = if s.swapTotal > 0: 100 * float(s.swapUsed) / float(s.swapTotal) else: 0
+  result.line = "Memory " & $int(round(result.used)) & " %, swap " &
+                (if s.swapTotal > 0: bytesText(s.swapUsed) else: "none")
+
+var tickWarned = false
+proc tick() {.nimcall, gcsafe.} =
+  ## (the service's one wake: a sample's numbers in the notification and the widget, a warning when tight)
+  {.cast(gcsafe).}:                # (on the service's thread: the sample, the notification, the widget)
+    let s = latestSample()
+    if s == nil or s.memTotal <= 0: return
+    let n = numbersOf(s)
+    updateService("Dhakira", n.line)
+    homeWidgetPicture("memory", 160, 160, proc () = ring(n.used, n.swapped))
+    if n.used >= 92 and not tickWarned:
+      tickWarned = true
+      discard notify("Memory is tight", n.line, tag = "tight")
+    elif n.used < 80: tickWarned = false
+
+onBoot(atBoot)
+onTile(atTile)
+onServiceTick(5000, tick)
 
 # ---- the state ------------------------------------------------------------------------------------
 
@@ -64,7 +90,8 @@ var
   sizeAt = restoreState("dhakira.size", 1)         # of Sizes
   buzz = restoreState("dhakira.buzz", true)
   warn = restoreState("dhakira.warn", true)
-  dark = false
+  watching = restoreState("dhakira.watch", false)  # the service: on in the background
+  atStart = runsAtBoot()                           # the swap file on again at the phone's start
   cur: Sample
   sampleNo = 0
   trend: seq[float]                                # the last minute, percent used
@@ -77,11 +104,13 @@ var
   swappySet = false
   removeOpen, aboutOpen = false
   removeFrom: Rect
+  widgetAt = 0.0                                   # when the widget was drawn last
   # the words drawn, made when a sample comes (nothing made in a frame at rest)
   usedPct, swapPct, availFrac, cachedFrac = 0.0
   tSubtitle = "Reading..."
   tUsed, tTotal, tAvail, tCached, tSwap, tSwapOf, tSwapLine, tSwapAreas, tUptime, tZram, tSwappy, tPressure: string
   tSwaps, tVolumes: seq[(string, string, float)]
+  apps: seq[tuple[name, memory, swapped: string; frac: float]]   # the Apps page's rows
 
 proc tap() =
   if buzz: discard haptic(hTap)
@@ -129,29 +158,40 @@ proc takeSample() =
   for v in s.volumes:
     if v.total > 0 and tVolumes.len < 4:
       tVolumes.add (v.path, bytesText(v.free) & " free of " & bytesText(v.total), 1 - float(v.free) / float(v.total))
+  # (the Apps page: the twelve that hold the most, by memory and swap -- their names as the launcher has them)
+  if page == 3 and s.processes.len > 0:
+    var ps = s.processes
+    ps.sort(proc (a, b: ProcInfo): int = cmp(b.memory + b.swapped, a.memory + a.swapped))
+    apps.setLen 0
+    for p in ps:
+      if apps.len >= 12: break
+      let label = appLabelOf(p.package)
+      apps.add ((if label.len > 0: label else: p.name), bytesText(p.memory),
+                (if p.swapped > 0: bytesText(p.swapped) & " in swap" else: ""),
+                float(p.memory + p.swapped) / float(max(1'i64, s.memTotal)))
   if warn and (usedPct >= 92 or s.lowMemory) and not warned:
     warned = true
     if not notify("Memory is tight", tSubtitle, tag = "tight"): toast(tSubtitle, title = "Memory is tight")
   elif usedPct < 80: warned = false
+  # (the home screen's widget: the ring again each half a minute while the window is open)
+  if s.at - widgetAt >= 30:
+    widgetAt = s.at
+    let (u, w) = (usedPct, swapPct)
+    homeWidgetPicture("memory", 160, 160, proc () = ring(u, w))
 
 proc run(what, cmd: string) =
   (working, workCmd) = (what, cmd)
 
-template pageColumn(key: string; body: untyped) =
-  ## A page that scrolls; on a tablet its parts in a column of a reading width.
-  beginPanel(-1, key, plain = true)
-  let (fx, _) = layoutOrigin()
-  let w = layoutWidth()
-  let cw = if isCompact(): w - 2 * dp(16) else: min(w - 2 * dp(24), dp(600))
-  pushFrame(rect(fx + (w - cw) div 2, layoutY() + dp(4), cw, 0))
-  body
-  discard place(0, popFrame() + dp(16))
-  endPanel()
+proc watch(on: bool) =
+  ## (the background watch: the service and its notification, or none)
+  if on:
+    if not startService("Dhakira", tSubtitle, buttons = ["Stop"]): watching = false
+  else: stopService()
 
 # ---- the pages -------------------------------------------------------------------------------------
 
 proc overviewPage() =
-  pageColumn("dhakira:overview"):
+  scrollPage("dhakira:overview"):
     largeTitle("Memory", tSubtitle)
     if cur == nil: skeletonRows(4, lines = 2, picture = false)
     else:
@@ -191,7 +231,7 @@ proc overviewPage() =
                     Band(upTo: 100, label: "Tight")], usedPct, 0)
 
 proc detailsPage() =
-  pageColumn("dhakira:details"):
+  scrollPage("dhakira:details"):
     largeTitle("Details", "What the kernel says")
     if cur == nil: skeletonRows(6, lines = 1, picture = false)
     else:
@@ -222,24 +262,24 @@ proc detailsPage() =
         if tableRow("Memory settings", "", taChevron, glyph = nfCog).clicked: openSystemSettings(sspMemory)
 
 proc swapPage() =
-  # (root: asked once, off the frame; then each command, its answer as a toast)
+  # (root: asked once, off the frame -- its answer brings the next frame; then each command, its
+  # answer as a toast)
   if root == 1:
     let r = runAsRoot("root", "id -u")
-    if r.state == adWaiting: wakeIn(200)
-    else:
+    if r.state != adWaiting:
       root = if r.state == adDone and r.code == 0: 2 else: 3
       if buzz: discard haptic(if root == 2: hSuccess else: hTap)
   if working.len > 0:
     let r = runAsRoot(working, workCmd)
-    if r.state == adWaiting: wakeIn(200)
-    else:
+    if r.state != adWaiting:
       let ok = r.state == adDone and r.code == 0
       toast(if ok: working & ": done" elif r.output.len > 0: r.output.splitLines[^1] else: "It did not work",
             title = if ok: "Dhakira" else: working)
       working = ""
+      tileState("swap", ok and workCmd.contains("swapon"), "")
   let busy = working.len > 0
   let gbs = Sizes[clamp(sizeAt, 0, Sizes.high)]
-  pageColumn("dhakira:swap"):
+  scrollPage("dhakira:swap"):
     largeTitle("Swap", "Real swap needs root")
     risen(0):
       noticeCard(nfShield, "No app can add swap without root",
@@ -251,7 +291,7 @@ proc swapPage() =
                        tint = if root == 2: goodColor() elif root == 3: badColor() else: Color())
       if tableButton("Check Root Access", enabled = root != 1):
         root = if canRunAsRoot(): 1 else: 3
-    tableGroup("Swap file", "A file of this size at " & SwapFile & ". It is off again after a restart."):
+    tableGroup("Swap file", "A file of this size at " & SwapFile & "."):
       discard segmented(["1 GB", "2 GB", "4 GB", "8 GB"], sizeAt, enabled = not busy)
       space(dp(8), scaled = false)
       if slideToConfirm(keptText(gbs, "Slide to make " & $gbs & " GB of swap"), enabled = root == 2 and not busy):
@@ -259,6 +299,8 @@ proc swapPage() =
         run("Swap file", "swapoff " & SwapFile & " 2>/dev/null; dd if=/dev/zero of=" & SwapFile & " bs=1048576 count=" &
             $(gbs * 1024) & " && chmod 600 " & SwapFile & " && mkswap " & SwapFile & " && swapon " & SwapFile)
       busyBar(busy, name = "Working")             # (a light crossing a bar until it is done)
+      if canRunAtBoot() and tableSwitch("Turn swap on at start", atStart, glyph = nfPower, enabled = root == 2):
+        if not runAtBoot(atStart): atStart = runsAtBoot()
       if tableButton("Remove Swap File", destructive = true, enabled = root == 2 and not busy): removeOpen = true
       removeFrom = ui.lastRect
     tableGroup("Swappiness", "How readily the kernel moves idle memory to swap. Android's zram likes 60 to 100."):
@@ -272,8 +314,21 @@ proc swapPage() =
   of 0: run("Remove", "swapoff " & SwapFile & "; rm -f " & SwapFile)
   else: discard
 
+proc appsPage() =
+  scrollPage("dhakira:apps"):
+    largeTitle("Apps", "What each holds in memory")
+    if not canListProcesses():
+      noticeCard(nfLock, "Android shows an app its own memory alone",
+                 "On a rooted phone Dhakira reads every app's memory and swap through root.")
+    elif apps.len == 0: skeletonRows(6, lines = 1, picture = false)
+    else:
+      tableGroup("The most memory", "Memory and swap, read every ten seconds."):
+        for i in 0 ..< apps.len:
+          withId(i): discard tableRow(apps[i].name, apps[i].memory, subtitle = apps[i].swapped,
+                                      meter = apps[i].frac, meterColor = tone(apps[i].frac * 400))
+
 proc settingsPage() =
-  pageColumn("dhakira:settings"):
+  scrollPage("dhakira:settings"):
     largeTitle("Settings")
     tableGroup("Colors"):
       if segmented(["As the system", "Light", "Dark"], mode): tap()
@@ -282,6 +337,9 @@ proc settingsPage() =
     tableGroup("", "A notice once when 92 % of the memory is in use."):
       discard tableSwitch("Warn when memory is tight", warn, glyph = nfWarning)
       discard tableSwitch("Haptics", buzz, glyph = nfBolt)
+    if canRunService():
+      tableGroup("", "Its numbers in a notification while the window is closed, and the warning."):
+        if tableSwitch("Keep watching in the background", watching, glyph = nfEye): watch(watching)
     tableGroup(""):
       if tableRow("About Dhakira", Version, taChevron, glyph = nfInfo).clicked: aboutOpen = true
   bottomSheet(aboutOpen, "Dhakira " & Version):
@@ -296,31 +354,35 @@ proc settingsPage() =
 
 # ---- the app ---------------------------------------------------------------------------------------
 
-systemColors = false                       # the colors are the app's own, light and dark
 uiLook = lookHarmony
 appNavBars = true
-dark = if mode == 0: systemDarkMode() else: mode == 2
+# (light or dark as the system goes, or as chosen: the kit changes over with a cross-fade)
+schemePair(lightScheme, darkScheme, followSystem = mode == 0, useDark = mode == 2)
 startMonitor(Intervals[clamp(every, 0, Intervals.high)])  # (each sample wakes the window: sampleWakes)
+if watching: watch(true)
 
-app "Dhakira", 400, 820, theme = scheme(dark), version = Version, id = "net.foxoman.dhakira":
-  # (light or dark: as the system is, or as chosen; one cross-fade to the other)
-  let wantDark = if mode == 0: systemDarkMode() else: mode == 2
-  if wantDark != dark:
-    dark = wantDark
-    fadeToTheme(scheme(dark))
+app "Dhakira", 400, 820, version = Version, id = "net.foxoman.dhakira":
+  schemePair(lightScheme, darkScheme, followSystem = mode == 0, useDark = mode == 2)
   keepState("dhakira.page", page)
   keepState("dhakira.mode", mode)
   keepState("dhakira.every", every)
   keepState("dhakira.size", sizeAt)
   keepState("dhakira.buzz", buzz)
   keepState("dhakira.warn", warn)
+  keepState("dhakira.watch", watching)
+  setProcessInterval(if page == 3: 10_000 else: 0)   # (every app's memory: read while its page shows)
   takeSample()
-  if bottomNav([(nfHome, "Overview"), (nfList, "Details"), (nfServer, "Swap"), (nfCog, "Settings")], page,
-               transition = ptSlide): tap()
+  for a in notificationActions():
+    if a.tag == "service" and a.action == "Stop":
+      watching = false
+      watch(false)
+  if bottomNav([(nfHome, "Overview"), (nfList, "Details"), (nfServer, "Swap"), (nfThLarge, "Apps"),
+                (nfCog, "Settings")], page, transition = ptSlide): tap()
   navPages(page):                          # (the page going and the page coming slide together)
     case navPage
     of 0: overviewPage()
     of 1: detailsPage()
     of 2: swapPage()
+    of 3: appsPage()
     else: settingsPage()
-  if closeRequested(): stopMonitor()
+  if closeRequested() and not serviceRunning(): stopMonitor()

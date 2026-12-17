@@ -72,11 +72,15 @@ view = proc () =
     label "Post " & $i
     rects[i] = picture(dir / "p" & $i & ".jpg", h = 150, dark = if darkWanted: dir / "night.jpg" else: "")
 
+const Wait = when defined(retroSanitized): 90_000 else: 20_000
+  ## (0.99.34: how long the workers are waited for -- under the sanitizers, on a runner busy with
+  ## three other tests, 20 s was not always enough)
+
 proc settle() =
   ## (frames, real time passing, until the workers have nothing left)
   let t0 = getMonoTime()
   run(2)
-  while (busy() or tasksAsked() == 0) and (getMonoTime() - t0).inMilliseconds < 20_000:
+  while (busy() or tasksAsked() == 0) and (getMonoTime() - t0).inMilliseconds < Wait:
     sleep(20)
     run()
   run(2)
@@ -133,7 +137,7 @@ check b0 == nil, "let go: asked again"
 var most = 0
 var frames = 0
 let t0 = getMonoTime()
-while (getMonoTime() - t0).inMilliseconds < 20_000:
+while (getMonoTime() - t0).inMilliseconds < Wait:
   let before = keptPictureBytes()
   discard beginFrame()
   view()
@@ -142,14 +146,14 @@ while (getMonoTime() - t0).inMilliseconds < 20_000:
   let got = keptPictureBytes() - before
   if got > 0: most = max(most, int((got + int64(r0.w * 150)) div int64(r0.w * 150 * 2)))   # (565: 2 bytes)
   if not busy() and keptPictureBytes() > 0 and frames > 3 and got == 0: break
-  sleep(200)                         # (time for several to be decoded between two frames)
+  sleep(when defined(retroSanitized): 1000 else: 200)   # (time for several to be decoded between two frames)
 let p0 = pictureBitmap(dir / "p0.jpg", r0.w, 150)
 check p0 != nil and p0.format == bfRgb565 and p0.px.len == 0, "a photo kept packed, as the worker packed it"
 block:
   # (0.99.9: one asked for in full color kept in four bytes a pixel)
   var full: Bitmap
   let t1 = getMonoTime()
-  while full == nil and (getMonoTime() - t1).inMilliseconds < 20_000:
+  while full == nil and (getMonoTime() - t1).inMilliseconds < Wait:
     full = pictureBitmap(dir / "p0.jpg", r0.w, 150, fullColor = true)
     discard beginFrame()
     view()

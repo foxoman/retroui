@@ -355,6 +355,18 @@ follow the phone's dark theme by themselves, changing over when it does
 scheme turns it off). An app's own theme stays as it is. `RETRO_SYSTEM_DARK=1` (or `0`)
 says the system is dark (or light) on any system, for a test or a screenshot.
 
+**A scheme of the app's own from three colours** (0.99.34): `harmonyScheme(accent, paper, ink,
+dark)` works out the rest -- fields, faces, lines, the hover, the gray, the tips, the state
+colours --, each readable on the window; `schemePair(light, dark)` gives the app both, following
+the system. `schemeEditor(colors, "key")` lets a person choose them: three wells, Dark (the other
+made from it), six ready schemes, how well each reads, Copy as code, a card drawn in it
+(`SchemeColors`, `schemeOf`, `schemeCode`, `darkOf`). Retro Designer has it as its Colors tab.
+
+```nim
+schemePair(harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), false),
+           harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), true))
+```
+
 **Appearance as a phone's settings.** With touch sizes in Glass or
 Gloss, `appearanceSettings` draws its rows in groups, as phones had their
 settings: Look, Color scheme and Light or dark as the system; the sizes with -
@@ -602,7 +614,11 @@ file read-only for the others). Dialogs and menus open over their window
 when you choose something in them; F5 shows the window working, in each
 look. View > Names and Tab Order numbers the stops of Tab -- drag a
 number onto another to change the order (`tabIndex` written) -- and File >
-Export Driver Test writes a test of the window for `retrokit drive`.
+Export Driver Test writes a test of the window for `retrokit drive`. Its
+Motion tab (0.99.34) animates a control's number by keyframes on a strip --
+keys chosen, dragged and added, the curve, a play head, Play and Loop --,
+written as `keyframes(...)`; its Colors tab makes a scheme from three
+colours (`schemeEditor`) and shows the page in it.
 
 It comes with the package and builds itself the first time you run it, for
 your computer and your Nim: Windows, macOS, Linux and BSD, and Termux on
@@ -718,10 +734,10 @@ each state, is **[docs/controls.md](docs/controls.md)**. In short:
 | Buttons | `button` (also with a picture: icon only, text only, text below or beside the icon -- `ButtonLook`), `barButton` (tool bars; `setToolbarLook`), `buttonAt`, `toolButton`, `menuButton`, `splitButton`, `segmented`, `buttonRow`, `glassButton` (regular, prominent, clear) |
 | Choices | `checkbox` (also on, off or mixed: `CheckState`, `mixedOf`), `radio`, `toggle` (3.1 slide switch), `chips`, `tagInput`, `rating`, `knob`, `unfoldButton` (Options >>) |
 | Text input | `edit` (`maxLen`, `autoExit`), `editArea`, `searchBox`, `inputField` (a form's field: its label, an icon, a caption, an error; a password's eye), `codeInput` (a one-time code's boxes), `autocomplete`, `maskedEdit`, `comboEdit`, `hotkeyEdit`, `codeEdit` (code, colored) |
-| Numbers, dates, colours | `spin` (`wrap`), `numberSpin` (decimals, a list of the usual), `intEdit`, `numberEdit`, `slider`, `rangeSlider`, `progress`, `datePicker`, `calendar`, `dateRange`, `timePicker`, `colorPicker` |
+| Numbers, dates, colours | `spin` (`wrap`), `numberSpin` (decimals, a list of the usual), `intEdit`, `numberEdit`, `dragNumber` and `dragNumbers` (dragged across, X Y Z tabs), `schemeEditor` (a scheme from three colours), `slider`, `rangeSlider`, `progress`, `datePicker`, `calendar`, `dateRange`, `timePicker`, `colorPicker` |
 | Lists | `listbox`, `combo`, `checkList`, `grid` (with cell kinds), `gridOf` (a seq of your type), `tree`, `treeGrid`, `iconView`, `lineView`, `dualList`, `propertyGrid` |
 | Status | `progressRing`, `spinner`, `sparkline`, `usageBar`, `banner`, `toast`, `led`, `pill`, `timeline`, `emptyState`, `busyState`, `statusbar` |
-| Containers | `group`, `card`, `tabs`, `tabStrip`, `expander`, `accordionHeader`, `form`/`field`, `formOf` (a form of your type), `pageView` (pages over pages), `listDetail`, `split`, `vsplit`, `sidePane`, `scrollPanel`, `adaptive`, `row`, `col` |
+| Containers | `group`, `card`, `tabs`, `tabStrip`, `expander`, `accordionHeader`, `form`/`field`, `formOf` (a form of your type), `pageView` (pages over pages), `listDetail`, `split`, `vsplit`, `sidePane`, `scrollPanel`, `scrollPage` (a column of a reading width that scrolls), `adaptive`, `row`, `col` |
 | Menus and bars | `menubar`, `menu`, `menuItem`, `submenu`, `undoMenuItems`, `contextMenu`, `popupMenu`, `toolbar`, `statusbar`, `breadcrumb`, `pathBar`, `driveBar`, `pager`, `stepper`, `recordNav`, `findBar`, `trayIcon` (the system's tray) |
 | Dialogs | `dialog`, `msgBox` (with "Don't show this again"), `inputBox`, `progressBox`, `wizard`, `propertySheet` (OK, Cancel, Apply), `saveChangesBox`, `closeGuard`, `aboutBox`, `fileDialog` (3.1), `filePicker` (modern), `propertiesDialog` |
 | Help | `tooltip`, `helpText` (What's This? -- Shift+F1, `startHelpMode` -- and F1), `menuItem(hint = ...)` in the status bar (`menuHint`), the keys' sheet (Ctrl held, `shortcutSheet`), the command search (Ctrl+Shift+P) |
@@ -1720,7 +1736,12 @@ at the side of the window:
 - the frame's controls as a tree, as a screen reader reads them;
 - the frame tree's containers under the mouse -- panel, row, group, bar,
   sheet, dialog -- each with the time its code took, and the slowest of
-  the frame (0.99.3).
+  the frame (0.99.3);
+- (0.99.34) the line of your code that made the control under the mouse
+  ("Made at app.nim:42"), and Ctrl+F12 opens it in your editor
+  (`openInEditor`): `RETRO_EDITOR` -- a command with `{file}` and
+  `{line}` in it, `code -g {file}:{line}` --, else `VISUAL` or `EDITOR` in
+  the form that editor takes, else VS Code when it is there.
 
 On a device, without the panel: `showFrameTimes()` or `RETRO_FPS=1` (an
 Android app: `adb shell am start --es RETRO_FPS 1 ...`, in any APK) puts a
@@ -1729,7 +1750,25 @@ code and putting the frame on the screen (the last, the slowest of 60), GPU
 or CPU, and the containers that took longest (`slowestNodes`).
 
 Shift+F12 moves it to the other side. It takes no click: what is under it
-gets them. Its first find was in the kit itself: on X11 every frame shown
+gets them.
+
+**A frame as text** (0.99.34): `frameText()` writes the last frame as a person
+reads it -- a line a control, indented under what holds it, its kind, name,
+value and states (`places = true`: where it is) --, and
+`matchesFrameText("tests/frames/form.txt")` checks a frame against the text
+kept there: written the first time (or with `RETRO_TEXT_WRITE=1`), the new
+one beside it and the lines that differ when it changed. A test that says
+what changed in words, not in pixels (`accessKeep = true` first).
+
+```text
+Window "Text"
+  Label "Name:"
+  Text field "Name:" = World [focused]
+  Label "Password:"
+  Password field "Password:" [protected]
+  Check box "Agree" [checked]
+  Button "Send" [default]
+``` Its first find was in the kit itself: on X11 every frame shown
 woke the program for a second frame (the server's answer to the copy of
 the picture), so each caret blink and each timer cost two frames. Now one.
 
@@ -2790,6 +2829,12 @@ app "News", 420, 800:
   if news.more: loadMore()
 ```
 
+A chat or a log is a feed held at its end (0.99.34): `talk.follow = true`, and it starts at
+its last row and stays there as rows come, gliding to them, while it was there; scrolled up it
+stays where it is and a pill at its foot says how many came ("3 new": `newBelow`, a tap back at
+the end: `toEnd`). `older` says its top is near -- fetch the history and put it in with
+`inserted(talk, 0, n)`: what is in view stays.
+
 `pictureBitmap(src, w, h)` and `pictureAt(r, src)` (0.99.4) give the same pipeline to drawing
 of the app's own -- a poster on a shelf (`ShelfItem.src`), a backdrop, a face on a card.
 
@@ -2849,6 +2894,39 @@ their box, and kept while they stay the same -- a frame of one allocates nothing
 the GPU. With less movement asked, each is at its end,
 or a still frame, at once; while the device saves power, what moves by itself runs at 30 frames
 a second (`retroui/powerwatch`, 0.98).
+
+0.99.34 plays more of what files carry: a Lottie's repeaters, text and picture layers, the
+effects Fill, Tint, Drop Shadow and Gaussian Blur, masks' feather and opacity, luma mattes and
+the expressions After Effects writes most -- `loopOut`, `loopIn`, `wiggle`, a value growing with
+`time` -- (read from their text: no JavaScript is run). An **SVG's own animation** (SMIL:
+`animate`, `set`, `animateTransform`, `animateMotion`) plays with
+`svgAnimation(readSvgAnimation("loading.svg"), 64, 64)` (`retroui/svganim`), each frame drawn by
+the kit's SVG reader at the screen's resolution; CSS animations and those a click begins are not
+played. **Along a path**: `alongPath(points, ms)` gives a place and the way it goes there
+(`x`, `y`, `angle`) moving in time, `pointAlong(points, t)` one place; `morphed(a, b, toB)` makes
+one shape into another on a spring (a play mark into a pause), `morphPoints` at a place of your
+own. A canvas's paths take the same: `pointAlong(path, t)`, `alongPath(path)`, `morphPath(a, b,
+t)`, `pathPoints`.
+
+```nim
+import retroui, retroui/canvas2d
+let road = newPath2D("M 20 150 C 90 10, 200 10, 240 100 S 320 170, 340 40")
+app "Along", 380, 200:
+  canvas2d(ctx, 360, 180):
+    ctx.stroke(road)
+    let p = alongPath(road, ms = 3000)
+    ctx.translate(p.x, p.y)
+    ctx.rotate(p.angle)
+    ctx.fill(newPath2D("M 12 0 L -8 -8 L -4 0 L -8 8 Z"))
+```
+
+**Shaders of your own** (0.99.34, `retroui/effects`): write a fragment shader's
+`vec4 effect(vec2 uv, vec2 px)` -- `picture(uv)` is what is under it, its numbers in a uniform
+block of up to 128 bytes --, make it a Nim module with `python3 tools/shaders.py --effect
+ripple.frag` (its code for OpenGL, OpenGL ES, Vulkan, Direct3D 11 and 12, Metal and WebGPU), and
+draw it over a place: `drawEffect(r, rippleEffect, [strength])`. One that uses `uTime` moves while
+it is shown and asks for nothing when it is not; `newEffect(..., cpu = ...)` gives it a way on
+the CPU where there is no GPU. examples/shaderfx.nim.
 
 ## Whiteboard
 
@@ -2958,7 +3036,10 @@ fails leaves the last good numbers (`stale`), a process is known by its id
 alone), rates come from the real time between two reads, what does not
 change (a program's file, its command line, its user) is read once per
 process, and the system is read less often while nobody looks
-(`setMonitorInterval`).
+(`setMonitorInterval`). On Android (0.99.34) the other apps' processes are read with root, or
+with Shizuku (`packages/retro_shizuku`) on a phone that is not rooted -- each with its swap, its
+package and its label (`appLabelOf`, `appIconOf`) --, only while asked (`setProcessInterval`;
+`canListProcesses`).
 
 ```nim
 import retroui, retroui/sysmon
@@ -4168,6 +4249,9 @@ glueView("map-1", rect(x, y, w, h))                                  # their vie
 ExoPlayer on Android, the kit's player elsewhere; 0.2, `streamView`: a TV's or a film's stream
 player, [its README](packages/retro_exoplayer/README.md)) and (0.99.20) **retro_cef** (Chromium
 as a `webView` engine, its pages painted in the app's frame; [its README](packages/retro_cef/README.md)).
+Beside them **retro_geckoview** (0.99.32: GeckoView as an Android app's web engine) and (0.99.34)
+**retro_shizuku** (shell commands with the shell's rights through Shizuku, on an Android phone
+that is not rooted: `canRunAsShell`, `runAsShell`, `shellNow`; [its README](packages/retro_shizuku/README.md)).
 
 ## Updates inside the app
 
@@ -4284,6 +4368,17 @@ puts buttons on a notification (`notificationActions`). Retro DNS adds a
 tile to the quick settings with Java of its own (`--java`). `--icon-fg` and `--icon-bg` make
 the icon Android 8's adaptive one, `--shortcut:"New list=new"` a shortcut on the icon (its
 press: the tag "shortcut"), and `--tv` puts the app on a TV box's home row (`--banner`).
+
+**Work with no window** (0.99.34): `onBoot` runs after the phone starts (`retroapk --boot`;
+`runAtBoot(true)` turns it on -- on a desktop a logon task, a launch agent or an autostart
+entry); `--tile:"Swap=swap"` puts up to three tiles in the quick settings (`onTile`,
+`tileState`); `retroui/service` keeps a foreground service -- `startService(title, text)`,
+`updateService`, `stopService`, `onServiceTick(ms, work)` each tick on a thread of its own --
+and the app with it. `homeWidgetPicture(key, w, h, draw)` makes the widget a picture the kit
+draws (a ring, a chart), in the system's light or dark, from any of them. What they call must not
+need the window. `retroui/sysmon` reads every app's processes with root, or with Shizuku
+through `packages/retro_shizuku` on a phone that is not rooted (`setProcessInterval`,
+`canListProcesses`, `appLabelOf`). Dhakira (examples/dhakira.nim) uses all of them.
 
 **When an app stops:** a crash of its Nim code, of its native code (a
 signal) or of Java is written to its fault log; the next start shows it
@@ -4468,6 +4563,15 @@ screen's size in millimetres; Ctrl+Alt+F1..F12 switch consoles and give
 the screen back, Ctrl+Alt+Backspace closes the app. `tests/kiosk/run.sh`
 checks it with a file as the screen and pipes as the devices.
 
+**In a terminal** (0.99.34): `RETRO_DRIVER=term ./app` runs it in the terminal it was started
+from -- over SSH, in a tmux pane, on a server with no display (Linux, the BSDs, Termux). Where
+the terminal draws pictures (kitty's protocol: kitty, WezTerm, Ghostty, Konsole) the window is
+the terminal's own pixels; elsewhere two pixels a cell in 24-bit colour, the app drawn at
+`RETRO_TERM_SCALE` pixels a cell (4) -- its layout and colours, its text too small to read --,
+only the cells that changed written. `RETRO_TERM=kitty` or `cells` chooses. The keys, the text,
+the mouse (presses, drags, the wheel), focus and the terminal's size are followed; the terminal
+is put back as it was when the app ends.
+
 ## Shipping to the stores
 
 What each store takes is made in Nim, on any system: no Android SDK, no
@@ -4500,6 +4604,7 @@ installed and removed) and by macOS (`codesign --verify --deep --strict`).
 | Linux / BSD, X11 | X11 (Xlib loaded at run time) | `nim c -d:release app.nim` | run, screenshots, every test; GitHub: the live check under Xvfb with WebKitGTK, on the CPU and the GPU renderer (Mesa) |
 | Linux / BSD, Wayland | Wayland, the protocol spoken by the kit (no libwayland) | the same build (`RETRO_DRIVER=wayland`, or by itself with no X11) or `-d:wayland` | sway with no screen, 100 % and 150 %, the CPU's frames and the GPU's (here and on GitHub); weston by hand |
 | Linux, no desktop | the screen driver: DRM/KMS, else the framebuffer; evdev input | the same build (on a console, or `RETRO_DRIVER=kms`), or `-d:kiosk` | a file as the screen and pipes as the devices, three sizes and depths, the CPU's frames and the GPU's (here and on GitHub); not yet on a real DRM screen |
+| Linux / BSD / Termux, a terminal | the terminal driver: kitty's pictures, else half-block cells; xterm's keys and mouse | the same build, `RETRO_DRIVER=term` (0.99.34) | its keys, mouse and cells from bytes given by hand (`test_termdriver`); an app in a pseudo terminal (drawn, clicked, resized, put back); not in kitty itself |
 | Windows | WinAPI (GDI) | `nim c -d:release --app:gui app.nim` | Wine; GitHub: the portable tests, the live check (WebView2), a program signed and an MSIX installed by Windows |
 | Windows from Linux | WinAPI | `nim c -d:release -d:mingw --cpu:amd64 --app:gui --passL:-static app.nim` | built |
 | macOS | Cocoa | `nim c -d:release app.nim` (`retrokit mac` for the `.app`) | GitHub: the portable tests, the live check (WKWebView) drawn by the GPU, an `.app` signed in Nim checked by `codesign` and run |
@@ -4936,7 +5041,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_access` | the screen readers' tree: every control's role, name (from the label before it), value, state, place in its list; the grid's headers, rows and cells, the tree's levels, the check list, the calendar's days, charts; presses, text, values and focus asked for, done by the next frame; nothing made without a screen reader |
 | `test_atspi` | Orca's side on a real X server and AT-SPI bus: the window's objects walked, text put in a box, a button pressed, the focus moved and its event heard |
 | `test_uia` | (Windows, also under Wine) the UI Automation provider: the tree a client reads, names, the patterns (invoke, value, toggle, range, selection) |
-| `test_inspect` | the inspector: its panel over the app, why each frame ran (the input, the line that asked: `ui.redraw = true`, `wakeIn`), where the last frames' time went (the profiler on while it is shown, off when hidden), the control under the mouse and found by name, F12 |
+| `test_inspect` | the inspector: its panel over the app, why each frame ran (the input, the line that asked: `ui.redraw = true`, `wakeIn`), where the last frames' time went (the profiler on while it is shown, off when hidden), the control under the mouse and found by name, F12; the line of the test that made the control under the mouse, the editor command Ctrl+F12 runs (0.99.34) |
 | `test_drive` | the driver: a client in the same program finds controls by name, clicks, types (Arabic too), presses keys, sets values, waits for a control and for its going, opens a drop-down past a default button with Enter, closes the window |
 | `test_sevenguis` | the 7GUIs example driven by its controls' names: each task as its rules ask (the flight booked only when the dates allow, the timer stopping at its duration, CRUD's filter, the circles' undo, the cells' formulas and their cycles) |
 | `test_navigator` | Retro Navigator's places: what the Location box goes to (an address, a host, a file that is there, words searched for), the key, the bookmarks kept, the pages of a session, the history kept and what the Location box suggests; its shield: secure addresses (not on the local network), the ad and tracker hosts and patterns, a block list imported (hosts files, `||site^`), its settings and the sites ads are allowed on, its script; the pages' looks (Modern, Classic, Plain, the 3.1 scroll bars) |
@@ -5047,7 +5152,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_latency` | input to the screen: `inputToScreenMs`, a drag drawn ahead of the finger, a fling from where it shows |
 | `test_game` | `retroui/game` (0.97): the game's screen in whole pixels, sprites from a sheet's frames -- mirrored, tinted, faded, turned, by depth --, the camera, a point of the window in the game, 60 and 30 steps a second, none paused, an animation's frames, keys held and let go, a box landing on tiles and stopped by a wall, a grid of many things, particles |
 | `test_animate` | `animate` (a timed curve, a color's channels), `animateChanges` (a row added above: the one below gliding down; sorted again: each row by its id; less movement: at once), `keyframes` |
-| `test_lottie` | Lottie (0.97): a file read, its frames drawn -- keyframes linear, eased and held, a group's transform, an ellipse's stroke, a parent, a precomposition, a solid, a gradient, twice its size --; played in the layout, frames only while it plays, a still frame with less movement |
+| `test_lottie` | Lottie (0.97): a file read, its frames drawn -- keyframes linear, eased and held, a group's transform, an ellipse's stroke, a parent, a precomposition, a solid, a gradient, twice its size --; played in the layout, frames only while it plays, a still frame with less movement; (0.99.34) repeaters, text and image layers, Fill, Tint, Drop Shadow and Gaussian Blur, feathered masks, luma mattes, `loopOut`, `loopIn` and `wiggle` |
 | `test_speedapp` | the speed example as a design: nothing past the edge at four widths, no sideways scroll, its text 4.5 to 1 in light and dark, no frames at rest, frames scrolling by itself |
 | `test_winimports` | Windows programs that do not look like malware (0.96.1): the kit's Windows functions declared with `winapi`, in the import table, none looked up by name in the sources; an app's C for Windows without the thread-taking calls (`-d:retroHangStacks` has them) or GetAsyncKeyState; 32-bit Windows' `dynlib`; with MinGW, hello.exe read by `tools/winimports.py --check` |
 | `test_player` | the Retro Player (0.96): an app built for it (`retrokit web --player`) run in its window on wasm3 -- its picture drawn in the kit's fonts, clicks and typing handed to it, its files written in its own home, an import the Player has no answer for answered 0 |
@@ -5102,6 +5207,15 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_vklost` | 0.99.29: Vulkan's device lost (`vulkanLoseDeviceAt`) and made again -- the processor drawing meanwhile, a new device after, the window's pixels right each time |
 | `test_v09931` | 0.99.31: built by Nim 2.4.4 or newer; `takePress()` gone, `takeAnyPress()` in its place; views in the picture Android's alone; `backgroundQuiet` (what was not begun dropped and no longer waited for, nothing finished after it); a frame that changed the screen told from frames at rest (`frameChangedScreen`); a scrolled view over two colors saying why it is not moved, over one moved and saying nothing; `flung` held, let go on the nearest step, a third of the way past an end, sprung to a step the app set |
 | `test_fingerdrag` | 0.99.31 (from Reel): a control of your own dragged by a finger -- a script's drag on a touch screen (RETRO_TOUCH=1) a finger's: `interact(id, r)` alone loses it a few pixels on, `drags = true` keeps it to the end |
+| `test_v09934` | 0.99.34: under an overlay nothing drawn again that did not change (the palette's part alone); a path's points, a place along it and a thing moving on it in time, one shape made into another; an SVG's SMIL animation at its times (a colour, a length, a turn, a motion along a path, a frozen end); the newer looks' calendar, timeline and drive bar in their own shapes |
+| `test_effects` | an app's own shader (0.99.34): made by `tools/shaders.py --effect`, drawn over a place on the CPU and the GPU alike, its numbers taken, `uTime` asking for frames only while shown (CI: OpenGL, Vulkan under its validation, upright and turned, Direct3D, Metal) |
+| `test_termdriver` | the terminal driver (0.99.34): the terminal's keys, text, mouse and focus made events from bytes given by hand, a sequence cut in two waited for; half-block cells written only when they change, a colour said once; kitty's picture in chunks |
+| `test_feedfollow` | a feed held at its end (0.99.34): it starts there and stays as rows come; scrolled up it stays put, "2 new" said and tapped back; older rows asked for at its top once and put in above, what is in view staying |
+| `test_dragnumber` | `dragNumber` (0.99.34): dragged 40 pixels at 0.5 is 20, Shift ten times as fast, kept to its range; a click types in it, Enter and Esc give it the keyboard again, the arrows step it; `dragNumbers` in a row |
+| `test_schemeeditor` | `schemeEditor` (0.99.34): the ready schemes read well light and dark, `darkOf` too; a swatch picks one, Dark makes the other, Copy as code, the preview |
+| `test_frametext` | `frameText` (0.99.34): a frame as lines, its states, a password's text never; `matchesFrameText` written the first time, false and the new one beside it when it changed, RETRO_TEXT_WRITE |
+| `test_dhakirakit` | Dhakira's second brief (0.99.34): `scrollPage`, root's work waking the frame, `harmonyScheme` and `schemePair`, boot and tile and service hooks run with no window, `homeWidgetPicture`, `parseOthers` and the process list's parts |
+| `test_macreal` | a real Cocoa window on macOS (0.99.34, CI): the menu bar as a Mac's -- About first, Settings… with Command+comma, no Exit -- and the system's dark mode followed |
 | `test_v09930` | 0.99.30: Windows' glass times from DXGI's frame statistics (`dxgiglass.h` against a swapchain of the test's own: a frame told, one between two reads never known, one not told after 48 frames, a 3.58 MHz counter on Nim's clock) |
 | `test_v09925` | 0.99.25: Vulkan's frame drawn turned a quarter, a half and three quarters (pre-rotation) and read back, the pixels drawn upright -- the driver's buffer too; an input's time to the screen from the system's time of it; the device check's counts; the switch |
 | `test_v09923` | 0.99.23: a rectangle a record and its corners again; a first frame's glyphs named by their letters, the page's first time, a rate guessed anew not said as a change and the first kept; the driver's `nodialog` failing on a dialog open and passing with none; Vulkan's rectangles as records, the same pixels as corners, and the memory the kit asked it for in the memory's facts |

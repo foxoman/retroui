@@ -73,6 +73,15 @@ int Java_org_retro_RetroBackground_nativeCheck(void *env, void *cls, void *dataD
 }
 """.}
 
+when androidApp:
+  {.emit: """
+extern int uirelays_bg_native_call(void *env, void *cls, void *dataDir, void *what, void *arg) __attribute__((weak));
+__attribute__((visibility("default")))
+int Java_org_retro_RetroBackground_nativeCall(void *env, void *cls, void *dataDir, void *what, void *arg) {
+  return uirelays_bg_native_call ? uirelays_bg_native_call(env, cls, dataDir, what, arg) : 0;
+}
+""".}
+
 var bgExitHooks*: seq[proc () {.nimcall.}]
   ## (what runs when a program started for a check ends: retroui/notify waits for its
   ## notifications to be handed to the system)
@@ -230,7 +239,8 @@ proc onBackgroundCheck*(check: BackgroundCheck) =
   ## runs it here and ends.
   theCheck = check
   when androidApp:
-    if cast[pointer](bgRegistered) != nil: bgRegistered()
+    discard   # (0.99.34: the start goes on to the window -- `app` --, where a process started for a
+              # check, a boot, a tile waits: what is registered after this is there too)
   elif defined(ios): registerTask()
   elif not defined(wasm):
     if CheckFlag in appArguments():
@@ -289,3 +299,169 @@ proc retroBackgroundCheck*(): cint {.exportc: "uirelays_background_check", dynli
   inCheck = false
   running.store(false)
   1
+
+# ---- (0.99.34) once at the start of the device, a tile pressed: work with no window -----------------
+
+type
+  BootWork* = proc () {.nimcall, gcsafe.}
+    ## What runs once as the device starts (Android) or the user logs on (computers), no window.
+  TileWork* = proc (action: string) {.nimcall, gcsafe.}
+    ## What a Quick Settings tile's press does (`retroapk --tile:"Label=action"`), no window.
+
+var
+  theBoot: BootWork
+  theTile: TileWork
+  headlessHooks*: seq[proc (what, arg: string): bool {.nimcall, gcsafe.}]
+    ## (the kit's other work with no window -- `retroui/service`'s: a service started again --, each
+    ## asked in turn; true: it was theirs)
+
+const BootFlag = "--retro-boot"
+
+proc runHeadless(what, arg: string): cint {.gcsafe.} =
+  ## (the work asked for, on this thread: what it raises written to stderr, not passed on)
+  try:
+    case what
+    of "boot":
+      var w: BootWork
+      {.cast(gcsafe).}: w = theBoot
+      if w == nil: return 0
+      w()
+      return 1
+    of "tile":
+      var w: TileWork
+      {.cast(gcsafe).}: w = theTile
+      if w == nil: return 0
+      w(arg)
+      return 1
+    else:
+      {.cast(gcsafe).}:
+        for h in headlessHooks:
+          if h(what, arg): return 1
+      return 0
+  except CatchableError, Defect:
+    try: stderr.writeLine what & ": " & getCurrentExceptionMsg()
+    except IOError: discard
+
+proc retroHeadlessCall*(what, arg: cstring): cint {.exportc: "uirelays_headless_call", dynlib, cdecl, gcsafe.} =
+  ## (0.99.34) The system's side's call for work with no window (android_glue.c, on a thread of
+  ## Java's, the app's start run first): "boot", "tile" with its action, the kit's others
+  ## (`headlessHooks`). 1 when it ran.
+  runHeadless($what, $arg)
+
+proc bootName(): string =
+  result = "retro-boot-"
+  for c in getAppFilename().splitFile.name:
+    result.add(if c in {'a'..'z', 'A'..'Z', '0'..'9', '-'}: c else: '_')
+
+proc onBoot*(work: BootWork) =
+  ## (0.99.34) Registers what runs once when the device starts (Android: its BOOT_COMPLETED, the
+  ## process started with no window -- `retroapk --boot`) or the user logs on (Windows' Task
+  ## Scheduler, a LaunchAgent of the user's on macOS, an autostart entry on Linux), with no window:
+  ## files, `runAsRootNow`, `notify`, `tileState`. It runs only once `runAtBoot(true)` turned it on.
+  ## Call it at every start, before the window (before `app`).
+  ##
+  ## .. code-block:: nim
+  ##   proc atBoot() {.nimcall, gcsafe.} =
+  ##     if fileExists(swapFile): discard runAsRootNow("swapon " & swapFile)
+  ##   onBoot(atBoot)
+  theBoot = work
+  when not (androidApp or defined(ios) or defined(wasm)):
+    if BootFlag in appArguments():
+      discard runHeadless("boot", "")
+      for h in bgExitHooks: h()
+      quit(0)
+
+proc bootFlagFile(): string = getHomeDir() / ".cache" / "retroui" / bootName() & ".on"
+
+proc androidBoot(on: bool): bool =
+  ## (tools/android/RetroBoot.java: its receiver's switch, kept in the app's settings)
+  javaStatic("org.retro.RetroBoot", "enable", jactivity(), on) == "true"
+
+proc canRunAtBoot*(): bool =
+  ## (0.99.34) `onBoot`'s work can be run at the start here: an APK made with `retroapk --boot`
+  ## (its receiver is in it), Windows, macOS, a Linux with an autostart folder; false on iOS and
+  ## the web.
+  when androidApp:
+    javaAvailable() and javaStatic("org.retro.RetroBoot", "present", jactivity()) == "true"
+  elif defined(ios) or defined(wasm): false
+  else: true
+
+proc runsAtBoot*(): bool =
+  ## (0.99.34) `runAtBoot` is on.
+  when androidApp:
+    javaAvailable() and javaStatic("org.retro.RetroBoot", "enabled", jactivity()) == "true"
+  elif defined(ios) or defined(wasm): false
+  else: fileExists(bootFlagFile())
+
+proc runAtBoot*(on: bool): bool {.discardable.} =
+  ## (0.99.34) Has `onBoot`'s work run at each start of the device (Android) or log-on (computers),
+  ## or no more. False where it cannot (`canRunAtBoot`).
+  when androidApp:
+    if not javaAvailable(): return false
+    androidBoot(on)
+  elif defined(ios) or defined(wasm):
+    discard on
+    false
+  else:
+    if testMode(): return false                   # (a test's run: the user's log-on left alone)
+    let exe = getAppFilename()
+    let name = bootName()
+    when defined(windows):
+      let task = "Retro\\" & name
+      result = if on: run("schtasks", ["/Create", "/F", "/SC", "ONLOGON", "/TN", task, "/TR",
+                                       quoteShell(exe) & " " & BootFlag])
+               else: run("schtasks", ["/Delete", "/F", "/TN", task]) or not fileExists(bootFlagFile())
+    elif defined(macosx):
+      let path = getHomeDir() / "Library" / "LaunchAgents" / name & ".plist"
+      proc x(s: string): string = s.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"))
+      try:
+        if on:
+          createDir(path.parentDir)
+          writeFile(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD " &
+            "PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n" &
+            "<key>Label</key><string>" & x(name) & "</string>\n<key>ProgramArguments</key><array><string>" &
+            x(exe) & "</string><string>" & BootFlag & "</string></array>\n<key>RunAtLoad</key><true/>\n" &
+            "<key>ProcessType</key><string>Background</string>\n</dict></plist>\n")
+        else: removeFile(path)
+        result = true
+      except IOError, OSError: result = false
+    else:
+      # (the freedesktop's autostart: every desktop of Linux and the BSDs starts it at log-on)
+      let path = getConfigDir() / "autostart" / name & ".desktop"
+      try:
+        if on:
+          createDir(path.parentDir)
+          writeFile(path, "[Desktop Entry]\nType=Application\nName=" & exe.splitFile.name & " at log-on\n" &
+                          "Exec=\"" & exe.replace("\"", "\\\"") & "\" " & BootFlag & "\nNoDisplay=true\n" &
+                          "X-GNOME-Autostart-enabled=true\n")
+        else: removeFile(path)
+        result = true
+      except IOError, OSError: result = false
+    if result:
+      try:
+        if on:
+          createDir(bootFlagFile().parentDir)
+          writeFile(bootFlagFile(), "1")
+        else: removeFile(bootFlagFile())
+      except IOError, OSError: discard
+
+proc onTile*(work: TileWork) =
+  ## (0.99.34) Registers what a Quick Settings tile's press does -- an APK made with
+  ## `retroapk --tile:"Label=action"` (up to three) --: `work` runs with the tile's action, on a
+  ## thread of its own, the app's window open or not (the app started with no window when it is
+  ## not: as for `onBoot`). It sets the tile with `tileState`. Call it at every start, before the
+  ## window. Nothing on other systems.
+  theTile = work
+
+proc androidTile(action: string; on: bool; text: string): bool =
+  ## (tools/android/RetroTile.java: kept in the app's settings, the tile asked to show it)
+  javaStatic("org.retro.RetroTile", "state", jactivity(), action, on, text) == "true"
+
+proc tileState*(action: string; on: bool; text = ""): bool {.discardable.} =
+  ## (0.99.34) The Quick Settings tile of `action` on or off, and its second line (`text`: "" its
+  ## label alone). Kept: the tile shows it whenever the panel is opened. Android; false elsewhere.
+  when androidApp:
+    javaAvailable() and androidTile(action, on, text)
+  else:
+    discard (action, on, text)
+    false

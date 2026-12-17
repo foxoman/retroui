@@ -306,6 +306,59 @@ block refusesWhatDoesNotRead:
   change(t & "\n  label (\n")
   expect(src.text == t and status.startsWith("Not done"), "a change that would not read is refused")
 
+# ---- the Motion pane's keyframes (0.99.34) ---------------------------------------------------------
+
+block motionTimeline:
+  # pure: keys read, moved, added, taken away, written as Nim
+  let s0 = parseSrc("let y = keyframes([(0, 0.0), (300, -24.5), (600, 0.0)], cvSine, loop = false)\n")
+  var found: seq[Track]
+  s0.tracksIn(s0.tree, "y", found)
+  expect(found.len == 1 and found[0].keys.len == 3 and found[0].curve == cvSine and not found[0].loop,
+         "a line of keyframes read as a track: its keys, curve and loop")
+  if found.len == 1:
+    let t = found[0]
+    expect(abs(t.valueAt(150) - t.valueAt(450)) < 1e-6 and t.valueAt(300) == -24.5, "its value along it")
+    let (moved, k) = movedKey(t.keys, 1, 100)
+    expect(moved[1].ms == 100 and k == 1, "a key moved in time")
+    let (past, k2) = movedKey(t.keys, 0, 900)
+    expect(past[^1].ms == 900 and k2 == 2 and past[0].ms == 300, "a key moved past another: in order again")
+    let (added, k3) = withKey(t.keys, (450, 3.0))
+    expect(added.len == 4 and k3 == 2, "a key added in its place")
+    expect(withoutKey(withoutKey(t.keys, 0), 0).len == 2, "two keys are always left")
+    expect(apply(s0.text, [s0.keysEdit(t, added)]) ==
+           "let y = keyframes([(0, 0.0), (300, -24.5), (450, 3.0), (600, 0.0)], cvSine, loop = false)\n",
+           "written back as Nim, only the keys changed")
+  expect(animatedCode("0.4", false) == "keyframes([(0, 0.4), (300, 0.4), (600, 0.4)])" and
+         animatedCode("12", true).startsWith("int(keyframes([(0, 12.0)"), "a number made a line of keyframes")
+  # in the designer: a progress bar's value animated, its keys changed, the file still compiles
+  writeFile(tmp / "motion.nim", "import retroui\nimport retroui/motion\n\napp \"Motion\", 320, 120:\n" &
+            "  progress(0.4)\n  let lift = keyframes([(0, 0.0), (300, -24.0)])\n  label \"Moving\"\n")
+  openFile(tmp / "motion.nim")
+  sel = @[findItem("progress")]
+  expect(sel[0] != nil, "the progress bar")
+  if sel[0] != nil:
+    animateParam(sel[0], 0)
+    expect("progress(keyframes([(0, 0.4), (300, 0.4), (600, 0.4)]))" in src.text, "its value animated: " & status)
+    readTracks()
+    expect(tracks.len == 2 and tracks[0].what == "progress's value" and tracks[1].what == "lift",
+           "the Motion pane's tracks: a control's argument, a let (" & tracks.mapIt(it.what).join(", ") & ")")
+    if tracks.len == 2:
+      var keys = tracks[0].keys
+      keys[1].value = 1.0
+      writeKeys(tracks[0], keys)
+      readTracks()
+      expect(tracks[0].keys[1].value == 1.0 and "(300, 1.0)" in src.text, "a key's value written")
+      timelineMs = 300
+      let v = ev.valueOf(tracks[0].call)
+      expect(v.kind == vkFloat and abs(v.f - 1.0) < 1e-6, "the page drawn as it is at the play head")
+      timelineMs = 0
+      tryChange(proc (): string = src.setArg(tracks[0].call, CurveArg, "curve", "cvBack"), tracks[0].line)
+      readTracks()
+      expect(tracks[0].curve == cvBack, "its curve set")
+    save()
+    let (ok, text) = nimCheck(tmp / "motion.nim")
+    expect(ok, "the animated file compiles:\n" & text)
+
 # ---- names and the keyboard -----------------------------------------------------------------------
 
 block namesAndTabOrder:

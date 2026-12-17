@@ -218,6 +218,16 @@ public class RetroSystem {
     return (anim == 0f ? "1" : "0") + " " + (contrast != 0 ? "1" : "0") + " " + scale;
   }
 
+  /** (0.99.34) An installed app's name by its package ("" none): retroui/sysmon's processes. */
+  public static String appLabel(Context c, String pkg) {
+    try {
+      android.content.pm.PackageManager pm = c.getPackageManager();
+      return String.valueOf(pm.getApplicationInfo(pkg, 0).loadLabel(pm));
+    } catch (Throwable t) {
+      return "";
+    }
+  }
+
   public static String language() {
     return Locale.getDefault().toLanguageTag();
   }

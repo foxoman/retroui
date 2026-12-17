@@ -116,7 +116,9 @@ block speed:
   echo doc.pageCount, " pages of tables: ", pdf.len div 1024, " KB in ",
        formatFloat(dt * 1000, ffDecimal, 0), " ms"
   doAssert doc.pageCount >= 100
-  doAssert dt < (when defined(release) or defined(danger): 1.0 else: 15.0), "well under a second"
+  # (0.99.34: the sanitizers on a busy runner: a check of speed that says nothing there)
+  doAssert dt < (when defined(retroSanitized): 120.0 elif defined(release) or defined(danger): 1.0
+                 else: 15.0), "well under a second"
 
 block keptGroups:
   let n = linesOnFirstPage()

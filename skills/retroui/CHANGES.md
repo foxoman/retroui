@@ -3,6 +3,43 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.34 (shaders of the app's own, motion from files, the terminal, Dhakira's background work)
+
+- A shader of your own: write `vec4 effect(vec2 uv, vec2 px)` in a .frag (a `uniform P {...} p`
+  block with `vec2 uSize`, 128 bytes at most; `picture(uv)` is what is under it), run
+  `python3 tools/shaders.py --effect my.frag`, import `myfx` and call
+  `drawEffect(r, myEffect, [params...])`. Give `newEffect(..., cpu = proc ...)` a CPU's way where
+  there may be no GPU.
+- Lottie files with repeaters, text, pictures, the common effects and `loopOut`/`wiggle`
+  expressions play now; an animated SVG: `svgAnimation(readSvgAnimation("x.svg"), 64, 64)`.
+- Along a path: `let p = alongPath(points, ms = 2000)` (`p.x`, `p.y`, `p.angle`); one shape into
+  another: `morphed(a, b, toB)`; a canvas's paths: `pointAlong`, `morphPath`.
+- A page that scrolls in a column of a reading width: `scrollPage("key"): body` -- not a panel
+  and frames of your own.
+- A scheme of your own: `harmonyScheme(accent, paper, ink, dark)`, both with
+  `schemePair(light, dark)`; let the person choose: `schemeEditor(colors, "key")`.
+- Numbers an editor drags: `dragNumber(v, speed = 0.1)`, `dragNumbers(position)` (X, Y, Z tabs).
+- A chat or a log: `feed(n, f)` with `f.follow = true` -- it stays at its end, `f.older` asks for
+  history above (`inserted(f, 0, n)`).
+- Android's background (`retroapk --boot`, `--tile:"Name=action"`): `onBoot`, `runAtBoot`,
+  `onTile`, `startService` / `onServiceTick` / `stopService`, `homeWidgetPicture`. They run with
+  no window: call nothing in them that needs one.
+- Root's work ends with the frame woken (`runAsRoot`): drop the `wakeIn` you waited with.
+- Tests: `frameText()` and `matchesFrameText("tests/frames/form.txt")` (with `accessKeep = true`)
+  -- a frame read as text, a diff when it changes.
+- Debug builds: F12's inspector names the line that made a control; Ctrl+F12 opens it
+  (`RETRO_EDITOR="code -g {file}:{line}"`).
+- `RETRO_DRIVER=term` runs the app in a terminal (over SSH too).
+- A rounded mask (`masked`, `beginMask`) is cheapest with one picture or one fill in each corner:
+  the GPU rounds it as it draws. Put a dim, a progress line, a placeholder outside it -- rounded
+  themselves (`roundRect`, `gradientFill(radius = ...)`, `shimmer(r, radius)`) or clear of the
+  corners -- or the GPU copies what is under each corner and puts it back, a break in its
+  drawing for each (Ramsa TV's home: 40 a frame).
+- Something worked out from the clock that changes once a minute (a city's time, a day's word):
+  keep it and work it out again when the minute changes, not in every frame.
+- A `memo`'s inputs: what that part shows, not a counter every change of the app bumps -- a
+  card drawn again whenever anything is saved costs a frame at a time on a slow box.
+
 ## 0.99.33 (Windows starting again, the nightly green, web pages told and asleep)
 
 - A browser's shortcuts over its page: `webAppKeys(["Ctrl+L", "Ctrl+K", "F9"])` once -- WebKitGTK,

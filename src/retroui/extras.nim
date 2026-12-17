@@ -2702,6 +2702,192 @@ template navPages*(page: int; body: untyped) =
       body
       navPageEnd(navK, navGoing)
 
+proc scrollPageBegin*(key: string; maxW = 600; margin = -1) =
+  ## (`scrollPage`'s start)
+  beginPanel(-1, key, plain = true)
+  let (fx, _) = layoutOrigin()
+  let w = layoutWidth()
+  let side = if margin >= 0: dp(margin) elif isCompact(): dp(16) else: dp(24)
+  let cw = if isCompact(): w - 2 * side else: min(w - 2 * side, dp(maxW))
+  pushFrame(rect(fx + (w - cw) div 2, layoutY() + dp(4), cw, 0))
+
+proc scrollPageEnd*(bottomPad = 16) =
+  ## (`scrollPage`'s end: its parts' height, and room after them)
+  discard place(0, popFrame() + dp(bottomPad))
+  endPanel()
+
+template scrollPage*(key: string; body: untyped) =
+  ## (0.99.34) A page that scrolls, its parts in a column of a reading width: on a phone (compact)
+  ## the whole width less the side margins, on a tablet or a computer a column `maxW` wide at most
+  ## (600 dp), in the middle; room at its end. Its place is kept by `key`; it works inside
+  ## `navPages`. `scrollPage(key, maxW, margin, bottomPad): body` -- all three, in order -- for the
+  ## column's width (dp), the side margins (dp; -1: 16 on a phone, 24 else) and the room at the end.
+  ##
+  ## .. code-block:: nim
+  ##   scrollPage("settings"):
+  ##     largeTitle("Settings")
+  ##     tableGroup("Colors"): ...
+  scrollPageBegin(key)
+  body
+  scrollPageEnd()
+
+template scrollPage*(key: string; maxW, margin, bottomPad: int; body: untyped) =
+  ## (0.99.34) `scrollPage` with its column's width, its side margins and the room at its end, all
+  ## three in order (a named one before the body would not be taken).
+  scrollPageBegin(key, maxW, margin)
+  body
+  scrollPageEnd(bottomPad)
+
+# ---- a scheme from three colours (0.99.34) -------------------------------------------------------
+
+type
+  SchemeColors* = object
+    ## (0.99.34) The few colours `harmonyScheme` makes a whole scheme of -- what `schemeEditor`
+    ## edits and an app keeps (its settings): the highlight, the window's, the text's, and whether
+    ## it is a dark scheme.
+    accent*, paper*, ink*: Color
+    dark*: bool
+
+const SchemeStarts*: array[6, tuple[name: string; light, dark: SchemeColors]] = [
+  ## (0.99.34) Ready schemes to start from (`schemeEditor`'s swatches): each a light and a dark.
+  ("Teal", SchemeColors(accent: Color(r: 0, g: 128, b: 114, a: 255), paper: Color(r: 244, g: 241, b: 234, a: 255),
+                        ink: Color(r: 22, g: 34, b: 36, a: 255)),
+           SchemeColors(accent: Color(r: 52, g: 211, b: 178, a: 255), paper: Color(r: 9, g: 14, b: 15, a: 255),
+                        ink: Color(r: 226, g: 236, b: 233, a: 255), dark: true)),
+  ("Indigo", SchemeColors(accent: Color(r: 63, g: 81, b: 181, a: 255), paper: Color(r: 246, g: 246, b: 251, a: 255),
+                          ink: Color(r: 26, g: 28, b: 44, a: 255)),
+             SchemeColors(accent: Color(r: 140, g: 158, b: 255, a: 255), paper: Color(r: 16, g: 17, b: 28, a: 255),
+                          ink: Color(r: 228, g: 230, b: 244, a: 255), dark: true)),
+  ("Rose", SchemeColors(accent: Color(r: 196, g: 48, b: 92, a: 255), paper: Color(r: 252, g: 244, b: 246, a: 255),
+                        ink: Color(r: 46, g: 24, b: 32, a: 255)),
+           SchemeColors(accent: Color(r: 255, g: 128, b: 164, a: 255), paper: Color(r: 24, g: 12, b: 16, a: 255),
+                        ink: Color(r: 246, g: 228, b: 234, a: 255), dark: true)),
+  ("Amber", SchemeColors(accent: Color(r: 160, g: 92, b: 0, a: 255), paper: Color(r: 250, g: 246, b: 236, a: 255),
+                         ink: Color(r: 40, g: 32, b: 20, a: 255)),
+            SchemeColors(accent: Color(r: 255, g: 183, b: 77, a: 255), paper: Color(r: 20, g: 16, b: 10, a: 255),
+                         ink: Color(r: 244, g: 236, b: 222, a: 255), dark: true)),
+  ("Forest", SchemeColors(accent: Color(r: 46, g: 125, b: 50, a: 255), paper: Color(r: 242, g: 246, b: 240, a: 255),
+                          ink: Color(r: 24, g: 36, b: 26, a: 255)),
+             SchemeColors(accent: Color(r: 129, g: 199, b: 132, a: 255), paper: Color(r: 11, g: 18, b: 12, a: 255),
+                          ink: Color(r: 226, g: 238, b: 226, a: 255), dark: true)),
+  ("Graphite", SchemeColors(accent: Color(r: 64, g: 72, b: 84, a: 255), paper: Color(r: 245, g: 245, b: 245, a: 255),
+                            ink: Color(r: 24, g: 24, b: 26, a: 255)),
+               SchemeColors(accent: Color(r: 176, g: 188, b: 204, a: 255), paper: Color(r: 18, g: 18, b: 20, a: 255),
+                            ink: Color(r: 232, g: 232, b: 236, a: 255), dark: true))]
+
+var
+  previewOn = true                       # (`schemeEditor`'s preview: its controls work)
+  previewText = "Text in a field"
+  previewPick = 1
+
+proc schemeOf*(s: SchemeColors): Theme =
+  ## (0.99.34) The whole scheme `s` makes (`harmonyScheme`).
+  harmonyScheme(s.accent, s.paper, s.ink, s.dark)
+
+proc schemeCode*(s: SchemeColors): string =
+  ## (0.99.34) `s` as the line of Nim that makes it: `harmonyScheme(color(0, 128, 114), ...)`.
+  proc c(x: Color): string = "color(" & $x.r & ", " & $x.g & ", " & $x.b & ")"
+  "harmonyScheme(" & c(s.accent) & ", " & c(s.paper) & ", " & c(s.ink) & ", " & $s.dark & ")"
+
+proc darkOf*(s: SchemeColors): SchemeColors =
+  ## (0.99.34) A dark scheme from a light one (or a light from a dark): the window and the text
+  ## changing places, deepened or lightened, the highlight lightened (or deepened) until it reads.
+  result = s
+  result.dark = not s.dark
+  let black = color(0, 0, 0)
+  let white = color(255, 255, 255)
+  if result.dark:
+    result.paper = mixColor(s.ink, black, 0.55)
+    result.ink = mixColor(s.paper, white, 0.4)
+    var k = 0
+    while contrastOf(result.accent, result.paper) < 4.5 and k < 12:
+      result.accent = mixColor(result.accent, white, 0.12)
+      inc k
+  else:
+    result.paper = mixColor(s.ink, white, 0.7)
+    result.ink = mixColor(s.paper, black, 0.6)
+    var k = 0
+    while contrastOf(result.accent, result.paper) < 4.5 and k < 12:
+      result.accent = mixColor(result.accent, black, 0.12)
+      inc k
+
+proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.discardable.} =
+  ## (0.99.34) Makes a scheme from three colours, as people choose one: wells for the highlight,
+  ## the window and the text, a Dark check box (the other made from it, `darkOf`), ready ones to
+  ## start from (`SchemeStarts`), how well each reads (4.5 to 1 and more for text: a warning
+  ## below), Copy as code (`schemeCode`), and -- `preview` -- a card drawn in it. True when `s`
+  ## changed; `schemeOf(s)` is the scheme, for `ui.theme` or `schemePair`.
+  ##
+  ## .. code-block:: nim
+  ##   var mine = SchemeStarts[0].light
+  ##   if schemeEditor(mine, "colors"): ui.theme = schemeOf(mine)
+  withId("schemeEditor:" & key):
+    row:
+      label "&Highlight:"
+      if colorWell(s.accent, key & ":accent", title = "Highlight"): result = true
+      label "&Window:"
+      if colorWell(s.paper, key & ":paper", title = "Window"): result = true
+      label "&Text:"
+      if colorWell(s.ink, key & ":ink", title = "Text"): result = true
+      var dk = s.dark
+      if checkbox("&Dark", dk):
+        s = darkOf(s)
+        result = true
+    row:
+      for i, st in SchemeStarts:
+        let pick = if s.dark: st.dark else: st.light
+        let r = place(dp(28), dp(28))
+        let id = idOfLabel("schemestart:", st.name)
+        var hit = interact(id, r)
+        spaceKey(id, hit)
+        if hit.focused: ui.takesEnter = true     # (as a button: a default button leaves Enter to it)
+        if hit.focused and keyHit(KeyEnter): hit.clicked = true
+        let half = rect(r.x, r.y, r.w, r.h div 2)
+        if glassLook():
+          roundRect(r, float(r.h) / 2, pick.paper)
+          roundRect(inset(r, dp(6)), float(r.h) / 2 - float(dp(6)), pick.accent)
+        else:
+          fill(r, pick.paper)
+          fill(rect(half.x, half.y + half.h, half.w, r.h - half.h), pick.accent)
+          box(r, th.frame)
+        if pick.accent == s.accent and pick.paper == s.paper and pick.ink == s.ink:
+          box(inset(r, -2), th.select, 2)
+        elif hit.showsHover: box(inset(r, -1), th.frame)
+        if hit.focused and not ui.touch: focusDots(inset(r, -3))
+        tooltip(st.name)
+        if accessOn: accessNode(arButton, st.name, id = id, r = r)
+        if hit.clicked:
+          s = pick
+          result = true
+    # (how well each reads: text on the window, the highlight on it, text on the highlight)
+    let t = schemeOf(s)
+    proc ratio(a, b: Color; want: float): tuple[text: string; ok: bool] =
+      let k = contrastOf(a, b)
+      (formatFloat(k, ffDecimal, 1) & ":1", k >= want)
+    let reads = [("Text", ratio(s.ink, s.paper, 4.5)), ("Highlight", ratio(s.accent, s.paper, 3.0)),
+                 ("On the highlight", ratio(t.selectText, s.accent, 4.5))]
+    row:
+      for (name, rv) in reads:
+        label name & " " & rv.text & (if rv.ok: "" else: "  " & tr("reads poorly")),
+              color = if rv.ok: th.gray else: th.bad
+      if button("&Copy as code"):
+        putClipboardText(schemeCode(s))
+        toast(tr("Copied"))
+    if preview:
+      withTheme(t):
+        card "Preview":
+          label "A label, and a link below it"
+          discard link("A link")
+          row:
+            discard button("OK", isDefault = true)
+            discard button("Cancel")
+            discard checkbox("Checked", previewOn)
+          row:
+            discard edit(previewText, w = dp(160))
+            discard radio("One", previewPick, 0)
+            discard radio("Two", previewPick, 1)
+          progress(0.6)
+
 proc fab*(glyph: string; tip = ""; color = Color()): bool =
   ## The round "floating action button" at the bottom right, over the
   ## content (the main action of a screen: new message, add item). Call it

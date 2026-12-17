@@ -3,6 +3,9 @@
 ## waits for, finds the control under the mouse and by its name, and draws
 ## its panel over the app without taking its clicks.
 ##
+## (0.99.34) It tells where the control under the mouse was made (a debug build's) and the
+## editor's command Ctrl+F12 runs.
+##
 ## INSPECT_SHOT=file.png saves a picture of it over a small form.
 
 import std/[os, strutils]
@@ -101,6 +104,36 @@ block findAndPoint:
   click(r, dx = r.w div 2)
   run(2)
   doAssert clicks == 1
+
+block madeAt:
+  # (0.99.34) the control under the mouse: the line of this file that made it; Ctrl+F12's command
+  let b = findNode(accessLast, "Greet", {arButton})
+  let r = nodeRect(accessLast[b])
+  move(r.x + 3, r.y + 3)
+  run(2)
+  when compileOption("stacktrace"):
+    var found = false
+    for sp in sourcePlaces:
+      if sp.id == accessLast[b].id:
+        found = true
+        doAssert sp.file.extractFilename == currentSourcePath().extractFilename and
+                 sp.line == lineOf("if button(\"&Greet\""), sp.file & ":" & $sp.line
+    doAssert found, "the button's place: " & $sourcePlaces.len
+  putEnv("RETRO_EDITOR", "myed --at {file}:{line}")
+  doAssert editorCommand("/a/b.nim", 7) == @["myed", "--at", "/a/b.nim:7"]
+  putEnv("RETRO_EDITOR", "myed")
+  doAssert editorCommand("/a/b.nim", 7) == @["myed", "/a/b.nim"]
+  delEnv("RETRO_EDITOR")
+  putEnv("VISUAL", "code --wait")
+  doAssert editorCommand("/a/b.nim", 7) == @["code", "--wait", "-g", "/a/b.nim:7"]
+  putEnv("VISUAL", "subl")
+  doAssert editorCommand("/a/b.nim", 7) == @["subl", "/a/b.nim:7"]
+  when not defined(windows) and not defined(macosx):
+    putEnv("VISUAL", "nvim")
+    putEnv("TERMINAL", "xterm")
+    doAssert editorCommand("/a/b.nim", 7) == @["xterm", "-e", "nvim", "+7", "/a/b.nim"]
+    delEnv("TERMINAL")
+  delEnv("VISUAL")
 
 block frameTimes:
   # shown, it has the frame profiler on: the last frames' spans to show (the app's code, putting

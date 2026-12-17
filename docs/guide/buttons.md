@@ -269,9 +269,9 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
                 enabled = true): bool {.discardable.}
 ```
 
-Buttons joined in a row, one of them pressed in: a choice of a few.
-A click or a tap picks one; Left, Right, Home and End move the choice;
-Alt + a letter picks that one.
+Buttons joined in a row, one of them pressed in: a choice of a few. `w`: its width (0:
+its labels', in a `tableGroup` the row's -- 0.99.32). A click or a tap picks one; Left,
+Right, Home and End move the choice; Alt + a letter picks that one.
 
 ## Control styles: ControlStyle, styled
 

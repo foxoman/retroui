@@ -32,6 +32,13 @@ public class RetroWidget extends AppWidgetProvider {
     return show(c);
   }
 
+  /** (0.99.34) A picture the app drew (a PNG file of its own: retroui's homeWidgetPicture) shown
+   *  as the whole widget; "" the words and buttons again. False when the app has no widget. */
+  public static boolean picture(Context c, String path) {
+    c.getSharedPreferences("org.retro", Context.MODE_PRIVATE).edit().putString("widgetPicture", path).commit();
+    return show(c);
+  }
+
   static String[] read(Context c) {
     String[] r = { "", "", "" };
     try {
@@ -63,14 +70,28 @@ public class RetroWidget extends AppWidgetProvider {
       String title = s[0].length() > 0 ? s[0]
           : String.valueOf(c.getApplicationInfo().loadLabel(c.getPackageManager()));
       RemoteViews v = new RemoteViews(pkg, layout);
+      // (0.99.34: a picture the app drew -- homeWidgetPicture --: shown over all of it, the words
+      // and buttons left out)
+      int pic = r.getIdentifier("picture", "id", pkg);
+      String pp = c.getSharedPreferences("org.retro", Context.MODE_PRIVATE).getString("widgetPicture", "");
+      android.graphics.Bitmap bm = pic != 0 && pp.length() > 0 ? android.graphics.BitmapFactory.decodeFile(pp) : null;
+      if (bm != null) {
+        v.setImageViewBitmap(pic, bm);
+        v.setViewVisibility(pic, View.VISIBLE);
+        v.setViewVisibility(r.getIdentifier("box", "id", pkg), View.GONE);
+      } else if (pic != 0) {
+        v.setViewVisibility(pic, View.GONE);
+        v.setViewVisibility(r.getIdentifier("box", "id", pkg), View.VISIBLE);
+      }
       v.setTextViewText(r.getIdentifier("title", "id", pkg), title);
       int text = r.getIdentifier("text", "id", pkg);
       v.setTextViewText(text, s[1]);
       v.setViewVisibility(text, s[1].length() > 0 ? View.VISIBLE : View.GONE);
       Intent launch = c.getPackageManager().getLaunchIntentForPackage(pkg);
       if (launch != null) {
-        v.setOnClickPendingIntent(r.getIdentifier("box", "id", pkg),
-            PendingIntent.getActivity(c, 0, launch, 0x04000000 | 0x08000000));
+        PendingIntent open = PendingIntent.getActivity(c, 0, launch, 0x04000000 | 0x08000000);
+        v.setOnClickPendingIntent(r.getIdentifier("box", "id", pkg), open);
+        if (pic != 0) v.setOnClickPendingIntent(pic, open);
       }
       String[] bs = s[2].length() > 0 ? s[2].split("\u0001") : new String[0];
       for (int k = 0; k < 2; k++) {

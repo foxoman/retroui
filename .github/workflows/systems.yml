@@ -254,7 +254,7 @@ jobs:
           export RETRO_D3D_WARP=1
           failed=""
           for api in d3d12 d3d11; do
-            for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_gpuwindow test_mesh; do
+            for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_gpuwindow test_mesh test_effects; do
               echo "::group::$t on $api"
               RETRO_TEST_GPU_API=$api nim c -r --hints:off tests/$t.nim > d3d-$api-$t.log 2>&1 || failed="$failed $api/$t"
               cat d3d-$api-$t.log
@@ -333,12 +333,15 @@ jobs:
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+      - name: "The Mac's own menu bar and appearance, on the Mac (0.99.34: the Apple audit's \"not tried here\")"
+        if: always()
+        run: nim c -r --hints:off tests/test_macreal.nim
       - name: Drawn by the Metal backend under Metal's API validation -- the kept pictures, scrolled views, glass (0.99.5)
         if: always()
         run: |
           export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert
           failed=""
-          for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_mesh; do
+          for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_mesh test_effects; do
             echo "::group::$t on Metal"
             RETRO_TEST_GPU_API=metal nim c -r --hints:off tests/$t.nim || { echo "::error::$t failed on Metal"; failed="$failed $t"; }
             echo "::endgroup::"
@@ -479,6 +482,9 @@ jobs:
             --id:org.retro.devicecheck --name:Devicecheck --nim:--path:src -o:build/devicecheck.apk
           build/retroapk tests/android/javacheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.javacheck --name:Javacheck --nim:--path:src -o:build/javacheck.apk
+          # (0.99.34: the Android audit's "not tried here" and the WebView's keys, in the emulator)
+          build/retroapk tests/android/auditcheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.auditcheck --name:Auditcheck --nim:--path:src -o:build/auditcheck.apk
           nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
       - name: The stream check's APK -- retro_exoplayer with FFmpeg's sound decoders (x86_64; 0.99.7)
         # (FFmpeg 6.0 and Media3's JNI built with the runner's NDK, the emulator's ABI alone; ffmpeg
@@ -511,8 +517,10 @@ jobs:
         # newest release from Mozilla's Maven, the APK taking GeckoView from there)
         if: matrix.api == 35
         run: |
+          # (0.99.34: its boot work, its swap tile -- its service and its widget taken from its code --,
+          # no Java and no .nims of its own)
           build/retroapk examples/dhakira.nim --name:Dhakira --id:net.foxoman.dhakira --orientation:portrait \
-            --abi:x86_64 --debuggable --nim:--path:src -o:build/dhakira.apk
+            --boot --tile:"Swap=swap" --abi:x86_64 --debuggable --nim:--path:src -o:build/dhakira.apk
           GECKOVIEW=$(curl -sfL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml |
                       sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
           echo "GeckoView $GECKOVIEW"

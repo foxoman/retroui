@@ -65,6 +65,12 @@ jobs:
           python3 tools/exportdocs.py
           python3 tools/skillnames.py
           python3 tools/tutorialshots/gen.py --check
+      - name: "Every control of the guide in Classic, Glass, Gloss and Harmony, light and dark: none keeps the light scheme's colours in the dark one, none draws nothing (0.99.34)"
+        run: |
+          nim c -d:release --hints:off --warnings:off -o:build/shots tools/shots.nim
+          SHOTS_AUDIT=build/looks-audit.tsv build/shots
+      - name: "Retro Designer's registry is as the kit is (0.99.34: it had stood still since 0.99.19)"
+        run: python3 tools/gendesigner.py --check
       - name: "Every tutorial step builds by itself, as a reader copies it (issue 13: the pictures' mark lines broke 16 of them)"
         run: |
           ls tutorials/*/step*.nim | xargs -P "$(nproc)" -I{} sh -c \
@@ -94,20 +100,20 @@ jobs:
           # pipefail -- a test that failed into `tee` passed here since 0.99.24, two of them)
           set -o pipefail
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends test_mesh; do
+          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends test_mesh test_effects; do
             RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
             if grep -q "Validation Error" vk-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
           done
           # (0.99.12: the frame drawn upright, as a window's image is drawn straight -- the passes told
           # so --: the same pixels)
-          for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915 test_v09916; do
+          for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915 test_v09916 test_effects; do
             RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_UPRIGHT=1 nim c -r --hints:off tests/$t.nim 2>&1 | tee vku-$t.log
             if grep -q "Validation Error" vku-$t.log; then echo "$t (upright): Vulkan's validation layer said no"; exit 1; fi
           done
           # (0.99.25: drawn turned -- Android's pre-rotation -- a quarter, a half, three quarters: the
           # same pixels read back)
           for turn in 1 2 3; do
-            for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09916 test_vkpixels; do
+            for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09916 test_vkpixels test_effects; do
               RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_TURN=$turn nim c -r --hints:off tests/$t.nim 2>&1 | tee vkt-$t.log
               if grep -q "Validation Error" vkt-$t.log; then echo "$t (turned $turn): Vulkan's validation layer said no"; exit 1; fi
             done

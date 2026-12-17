@@ -1,0 +1,81 @@
+#!/bin/sh
+# The Android audit's check in the emulator (tests/android/auditcheck.nim, 0.99.34): each phase
+# answered with adb as a person would -- a WebView's field tapped and typed into, Back, Android's
+# font size made larger, a cutout put on and the phone turned, a mouse's click in a text field --,
+# then its results.txt fetched into DIR. What it changed on the device put back. Fails when a check
+# failed, the app stopped, or no results came.
+#
+#   sh tests/android/auditcheck.sh [APK] [DIR]
+#
+# Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+set -u
+apk=${1:-build/auditcheck.apk}
+dir=${2:-live/audit}
+pkg=org.retro.auditcheck
+mkdir -p "$dir"
+a() { adb "$@" < /dev/null; }
+a install -r "$apk"
+a shell am force-stop $pkg
+a shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1
+a shell wm dismiss-keyguard > /dev/null 2>&1
+a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout'" > /dev/null 2>&1
+a shell settings put system font_scale 1.0 > /dev/null 2>&1
+act=$(a shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg 2>/dev/null |
+      tr -d '\r' | tail -1)
+a logcat -c > /dev/null 2>&1
+a shell am start -W -n "$act" > /dev/null 2>&1
+phase() { a shell run-as $pkg cat files/phase.txt 2>/dev/null | tr -d '\r'; }
+ack() { a shell run-as $pkg touch "files/ack-$1" > /dev/null 2>&1; }
+xy() { a shell run-as $pkg cat "files/$1.txt" 2>/dev/null | tr -d '\r'; }
+finished() { a shell run-as $pkg ls files/results.txt > /dev/null 2>&1; }
+done_=""
+turned=0
+for i in $(seq 1 240); do
+  finished && break
+  p=$(phase)
+  case " $done_ " in *" $p "*) sleep 1; continue ;; esac
+  case "$p" in
+    webview)
+      sleep 4                                        # (the page loaded)
+      set -- $(xy webview)
+      [ $# -eq 2 ] && { a shell input tap "$1" "$2"; sleep 1; a shell input text abc; sleep 1; }
+      ack webview ;;
+    back)
+      sleep 1
+      a shell input keyevent KEYCODE_BACK
+      ack back ;;
+    text)
+      a shell settings put system font_scale 1.3
+      sleep 3
+      ack text ;;
+    sideways)
+      a shell cmd overlay enable com.android.internal.display.cutout.emulation.corner > /dev/null 2>&1 ||
+        a shell run-as $pkg touch files/nocutout > /dev/null 2>&1
+      a shell settings put system accelerometer_rotation 0
+      a shell settings put system user_rotation 1
+      turned=1
+      sleep 4
+      ack sideways ;;
+    mouse)
+      a shell settings put system user_rotation 0
+      sleep 3
+      set -- $(xy mouse)
+      [ $# -eq 2 ] && a shell input mouse tap "$1" "$2"
+      sleep 1
+      ack mouse ;;
+    *) sleep 1; continue ;;
+  esac
+  done_="$done_ $p"
+done
+a shell settings put system font_scale 1.0 > /dev/null 2>&1
+if [ $turned -eq 1 ]; then
+  a shell settings put system user_rotation 0 > /dev/null 2>&1
+  a shell cmd overlay disable com.android.internal.display.cutout.emulation.corner > /dev/null 2>&1
+fi
+a exec-out screencap -p > "$dir/end.png" 2>/dev/null
+a exec-out run-as $pkg cat files/results.txt > "$dir/results.txt" 2>/dev/null
+a logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|$pkg|retro *:|uirelays" | tail -80 > "$dir/logcat.txt"
+a shell am force-stop $pkg
+[ -s "$dir/results.txt" ] || { echo "FAIL no results from the audit check (phase $(phase))"; exit 1; }
+cat "$dir/results.txt"
+! grep -q '^FAIL' "$dir/results.txt"

@@ -116,6 +116,11 @@ Options:
   --placeholder:K=V  a library manifest's ${K} (beside ${applicationId})
   --background       the app checks while it is closed (retroui/bgcheck): its
                      job service, kept across reboots
+  --boot             (0.99.34) the app's onBoot work runs as the device starts
+                     (retroui/bgcheck's runAtBoot): its BOOT_COMPLETED receiver
+  --tile:"Label=action"  (0.99.34) a tile in Quick Settings, up to three: its
+                     press runs the app's onTile with the action (retroui/bgcheck),
+                     the app sets it with tileState
   --share-target:TYPES  the app is in other apps' share sheets for these
                      kinds (comma separated: text/plain, image/*, */*); what
                      comes is retroui/system's sharedIn()
@@ -225,7 +230,9 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     if module in texts: return texts[module]
     result = ""
     for f in files:
-      if f.endsWith("@s" & module & ".nim.c") or f.endsWith("@m" & module & ".nim.c"):
+      # (0.99.34: "@p" too -- the kit's umbrella module, retroui.nim, found on a --path:)
+      if f.endsWith("@s" & module & ".nim.c") or f.endsWith("@m" & module & ".nim.c") or
+         f.extractFilename == "@p" & module & ".nim.c":
         try: result = readFile(f) except IOError: discard
         break
     texts[module] = result
@@ -262,6 +269,18 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     # (a sound plays on with the app in the background: RetroPlayback)
     need("FOREGROUND_SERVICE", "sounds playing on in the background (audioView, audioPlayer)")
     need("FOREGROUND_SERVICE_MEDIA_PLAYBACK", "sounds playing on in the background (audioView, audioPlayer)")
+  if uses("service", ["startService"]):
+    # (0.99.34: retroui/service -- a foreground service of the special use kind, its notification)
+    need("FOREGROUND_SERVICE", "a service that keeps running (retroui/service)")
+    need("FOREGROUND_SERVICE_SPECIAL_USE", "a service that keeps running, Android 14 on (retroui/service)")
+    need("FOREGROUND_SERVICE_DATA_SYNC", "a service that keeps running, before Android 14 (retroui/service)")
+    need("POST_NOTIFICATIONS", "a running service's notification (retroui/service)")
+  if uses("system", ["homeWidget"]) or uses("retroui", ["homeWidgetPicture"]):
+    # (0.99.34: not a permission: the widget's receiver -- retroapk adds it, as --widget does)
+    need("APP_WIDGET", "the home screen's widget (homeWidget, homeWidgetPicture)")
+  if uses("sysmon", ["appLabelOf"]):
+    # (not a permission: the launchers' apps seen, their names -- retroapk adds the query)
+    need("QUERY_LAUNCHERS", "the apps' names in the processes (retroui/sysmon's appLabelOf)")
   if uses("media", ["setPlayerEqualizer"]):
     need("MODIFY_AUDIO_SETTINGS", "the equalizer (setPlayerEqualizer)")
   if uses("media", ["askMusicAccess"]):
@@ -714,7 +733,8 @@ type
     shortcuts*: seq[string]   ## --shortcut: the launcher's shortcuts' labels
 
 const
-  WidgetIds = ["box", "icon", "title", "text", "button1", "button2"]
+  WidgetIds = ["box", "icon", "title", "text", "button1", "button2", "picture"]
+    ## ("picture", 0.99.34: a picture the app drew over all of it -- homeWidgetPicture)
   WidgetLayout = "res/layout/retro_widget.xml"
   WidgetInfo = "res/xml/retro_widget.xml"
   AdaptiveIcon = "res/drawable-anydpi-v26/icon.xml"
@@ -930,7 +950,11 @@ proc widgetLayout(): XNode =
           a("paddingLeft", 0x010100d6, dp(8), TDimen),
           a("layout_weight", 0x01010181, int(0x3f800000'u32), TFloat)] & size(dp(0), Wrap),
           kids: @[label("title", 15, 1, true), label("text", 13, 2, false)]),
-        button("button1"), button("button2")])])
+        button("button1"), button("button2")]),
+      XNode(name: "ImageView", attrs: @[
+        a("id", 0x010100d0, widgetId("picture"), TRef),
+        a("scaleType", 0x0101011d, 3),                         # fitCenter
+        a("visibility", 0x010100dc, 2)] & size(Match, Match))])
 
 proc widgetInfo(): XNode =
   ## (the widget for the launcher: four cells by one, sized as the user
@@ -2347,6 +2371,9 @@ proc main() =
     shots: seq[(string, int)]   ## (--screenshot: the file, the seconds before it)
     iconFg, iconBg, bannerPath = ""
     shortcuts: seq[(string, string)]   ## (label, action)
+    tiles: seq[(string, string)]       ## (0.99.34: --tile, label and action)
+    boot = false                       ## (0.99.34: --boot)
+    launchersSeen = false              ## (0.99.34: the launchers' apps in <queries>: sysmon's names)
     signer = "auto"
     workDir = ""
     variant = ""                       ## (0.99.7: --variant)
@@ -2374,6 +2401,12 @@ proc main() =
         let eq = val.find('=')
         if eq <= 0 or eq == val.high: die "--shortcut:\"Label=action\" (not " & val & ")"
         shortcuts.add (val[0 ..< eq].strip, val[eq + 1 .. ^1].strip)
+      of "tile":
+        let eq = val.find('=')
+        if eq <= 0 or eq == val.high: die "--tile:\"Label=action\" (not " & val & ")"
+        if tiles.len >= 3: die "--tile: three at most"
+        tiles.add (val[0 ..< eq].strip, val[eq + 1 .. ^1].strip)
+      of "boot": boot = true
       of "abi": abiList = val.split(',')
       of "orientation": orientation = val.toLowerAscii
       of "permission":
@@ -2636,6 +2669,12 @@ proc main() =
       if p == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
         if not mediaWatch: echo "  the media sessions' listener: ", why
         mediaWatch = true
+      elif p == "android.permission.APP_WIDGET":
+        if not widget: echo "  the home screen's widget: ", why
+        widget = true
+      elif p == "android.permission.QUERY_LAUNCHERS":
+        if not launchersSeen: echo "  the launchers' apps seen: ", why
+        launchersSeen = true
       elif p notin permissions:
         permissions.add p
         echo "  ", p.replace("android.permission.", ""), ": ", why
@@ -2806,6 +2845,44 @@ proc main() =
         XNode(name: "meta-data", attrs: @[
           sAttr("name", 0x01010003, "android.appwidget.provider"),
           iAttr("resource", 0x01010025, WidgetInfoRes, TRef)])])
+  if "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" in permissions:
+    # (0.99.34) a service that keeps running, its notification live (retroui/service): of the special
+    # use kind on Android 14 (its reason said, as Play asks), data sync's before it
+    app.kids.add XNode(name: "service", attrs: @[
+      sAttr("name", 0x01010003, "org.retro.RetroService"),
+      iAttr("foregroundServiceType", 0x01010599, 0x40000001, THex),     # specialUse|dataSync
+      bAttr("exported", 0x01010010, false)],
+      kids: @[XNode(name: "property", attrs: @[
+        sAttr("name", 0x01010003, "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"),
+        sAttr("value", 0x01010024, "Keeps doing what the user started, its notification live")])])
+  if boot:
+    # (0.99.34) the app's work at the device's start (retroui/bgcheck's onBoot): the system's
+    # broadcast, so exported; it runs only when the app turned it on
+    app.kids.add XNode(name: "receiver", attrs: @[
+      sAttr("name", 0x01010003, "org.retro.RetroBoot"),
+      bAttr("exported", 0x01010010, true)],
+      kids: @[XNode(name: "intent-filter", kids: @[
+        XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "android.intent.action.BOOT_COMPLETED")]),
+        XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "android.intent.action.LOCKED_BOOT_COMPLETED")])])])
+    if "android.permission.RECEIVE_BOOT_COMPLETED" notin permissions:
+      permissions.add "android.permission.RECEIVE_BOOT_COMPLETED"
+  for i, (label, action) in tiles:
+    # (0.99.34) a tile in Quick Settings (retroui/bgcheck's onTile, tileState): only the system binds
+    app.kids.add XNode(name: "service", attrs: @[
+      sAttr("name", 0x01010003, "org.retro.RetroTile$T" & $i),
+      sAttr("label", 0x01010001, label),
+      iAttr("icon", 0x01010002, int(IconRes), TRef),
+      sAttr("permission", 0x01010006, "android.permission.BIND_QUICK_SETTINGS_TILE"),
+      bAttr("exported", 0x01010010, true)],
+      kids: @[
+        XNode(name: "intent-filter", kids: @[XNode(name: "action", attrs: @[
+          sAttr("name", 0x01010003, "android.service.quicksettings.action.QS_TILE")])]),
+        XNode(name: "meta-data", attrs: @[
+          sAttr("name", 0x01010003, "org.retro.tileAction"),
+          sAttr("value", 0x01010024, action)]),
+        XNode(name: "meta-data", attrs: @[
+          sAttr("name", 0x01010003, "android.service.quicksettings.TOGGLEABLE_TILE"),
+          bAttr("value", 0x01010024, true)])])
   if tvApp:
     app.attrs.add iAttr("banner", 0x010103f2,
                         if res.banner: resId(res, "drawable", "banner") else: int(IconRes), TRef)
@@ -2849,7 +2926,8 @@ proc main() =
   for f in features.deduplicate:
     manifest.kids.add XNode(name: "uses-feature", attrs: @[sAttr("name", 0x01010003, f),
                                                            bAttr("required", 0x0101028e, false)])
-  if queries.len > 0 or mediaWatch: manifest.kids.add queriesNode(queries, launchers = mediaWatch)
+  if queries.len > 0 or mediaWatch or launchersSeen:
+    manifest.kids.add queriesNode(queries, launchers = mediaWatch or launchersSeen)
   manifest.kids.add app
   # the app's own Java (--java) and manifest entries (--java, --manifest)
   var dexes: seq[string]                    ## (classes2.dex, classes3.dex...)

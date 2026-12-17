@@ -1016,8 +1016,15 @@ proc readGlass() =
     var d = 0'u64
     if gf.refreshCycle(vk.dev, gSwap, addr d) == 0 and d > 0 and d < 1_000_000_000'u64:
       gRefreshNs = int64(d)
+      # (0.99.34: the driver's own number -- an Adreno 610 said 30 Hz of a 60 Hz screen --: said
+      # beside the system's when the two differ; the frames are paced by the screen, not by it)
+      let vkHz = 1e9 / float(d)
+      let sysHz = if systemRefreshHz != nil: systemRefreshHz() else: 0
       setReportFact("the screen's refresh (Vulkan's display timing)",
-                    formatFloat(1e9 / float(d), ffDecimal, 1) & " Hz")
+                    formatFloat(vkHz, ffDecimal, 1) & " Hz" &
+                    (if sysHz > 0 and abs(float(sysHz) - vkHz) > 0.1 * float(sysHz):
+                       " -- the driver's own number; the system says " & $sysHz & " Hz"
+                     else: ""))
 
 proc vkPresentId(): int64 {.nimcall.} =
   ## (0.99.26: `gpuPresentId`'s) The last frame shown's number; 0 where it is not timed.

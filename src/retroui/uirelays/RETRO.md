@@ -144,6 +144,15 @@ is in `docs/uirelays-pr.md`.
   console (`backend.useScreen`: `RETRO_DRIVER=kms|fb`, else no X11 or
   Wayland and a screen there). `RETRO_FB_FILE` and `RETRO_FB_INPUT` give
   it a file as the screen and pipes as the devices, for tests.
+- `drivers/term_driver.nim` -- a terminal (0.99.34): the program's window is the terminal's
+  screen, drawn from a shadow buffer (`pixbuf.nim`, fonts through `ftfonts.nim`) as kitty's
+  pictures (kitty, WezTerm, Ghostty, Konsole: in the stream, or through a file of its own to kitty
+  itself on this computer) or as half-block cells in 24-bit colour, only the
+  changed cells written; xterm's keys (CSI and SS3, modifiers, Alt as Esc first, Esc alone after
+  a moment), UTF-8 text and bracketed pastes, SGR mouse reports (1006; pixels by 1016), focus
+  (1004), SIGWINCH, the clipboard through OSC 52; raw mode, the screen and modes put back on the
+  way out. A Linux or BSD build has it (`backend.useTerminal`: `RETRO_DRIVER=term`;
+  `RETRO_TERM=kitty|cells`, `RETRO_TERM_SCALE`). Its `parse` takes bytes, for tests.
 - `drivers/web_driver.nim` -- a page in the browser (`-d:wasm`, WebAssembly):
   the frame put on a canvas, input, the clipboard, fonts and sound through
   functions the page gives the program (its imports), a frame at a time;

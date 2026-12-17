@@ -1,5 +1,171 @@
 # Changes
 
+## 0.99.34
+
+All of the list in one release: the app's own shaders, Lottie and SVG that move as their files
+say, a path to move along and a shape made into another, the designer's keyframes, every look
+checked for what it draws wrong, the iPad's pointer, Windows' shaders compiled where they cannot
+stop the app, the web views told and asleep, CI on real Macs and Android phones; what Dhakira's
+second brief asked -- work at the boot, a service, a tile, a picture on the home screen, the
+processes of the whole phone --; and six ideas from looking at other kits: the app in a terminal,
+the inspector naming the line that made a control, a feed held at its end, numbers dragged, a
+scheme made from three colours, a frame read as text in tests.
+
+**The app in a terminal**
+
+- `RETRO_DRIVER=term` runs an app in a terminal -- over SSH, in a tmux pane, on a machine with no
+  display -- on Linux, the BSDs and Termux (`term_driver`, `useTerminal`). Where the terminal
+  draws pictures (kitty's protocol: kitty, WezTerm, Ghostty, Konsole) the window is its own
+  pixels, each frame in the stream (to kitty itself on this computer through a file of its own);
+  elsewhere two pixels a cell (▀) in 24-bit colour, the app drawn at
+  `RETRO_TERM_SCALE` pixels a cell (4) and only the cells that changed written. `RETRO_TERM=kitty`
+  or `cells` chooses.
+- Its keys as the terminal sends them -- arrows, Home, End, Page Up and Down, Insert, Delete,
+  F1 to F12 with Shift, Ctrl and Alt, Ctrl and a letter, Alt and a key, Esc alone, Shift+Tab --,
+  its text as typed (UTF-8, a paste too); the mouse by SGR reports (presses, drags, moves, the
+  wheel; pixels under kitty); focus in and out; the terminal's size followed; copying to the
+  terminal's clipboard (OSC 52). The terminal as it was on the way out. `test_termdriver`.
+
+**Shaders of the app's own**
+
+- `tools/shaders.py --effect file.frag` makes an app's fragment shader -- `vec4 effect(vec2 uv,
+  vec2 px)` with a uniform block of up to 128 bytes, `picture(uv)` what is under it -- into a
+  Nim module (`<name>fx.nim`) with its code for every API: GLSL ES 1 and 3, SPIR-V, Metal, HLSL,
+  WGSL. `drawEffect(r, effect, params)` draws it over a place of the window (`effects.nim`:
+  `newEffect`, `effectBlock`, `effectInput`, `closeEffect`); on OpenGL, Vulkan, Direct3D 11 and
+  12, Metal and WebGPU (`GpuBackend.effect`), its `cpu` proc where there is no GPU. One that asks
+  for `uTime` asks for frames only while it is shown. examples/shaderfx.nim, examples/effects/,
+  `test_effects` (and under Vulkan's validation, upright and turned).
+
+**Motion**
+
+- Lottie: repeaters; text layers (each keyframe's words, size, font, fill, stroke,
+  justification); image layers (in the file, or beside it); the effects Fill, Tint, Drop Shadow
+  and Gaussian Blur; masks' opacity and feather; luma mattes; and the expressions files carry
+  most -- `loopOut`, `loopIn` (cycle, pingpong, offset, continue), `wiggle`, a value growing
+  with `time` --, read from their text (no JavaScript is run).
+- SVG's own animation (SMIL): `animate`, `set`, `animateTransform`, `animateMotion` (along a path,
+  turned with it), from, to, by and values, linear, discrete, paced and spline timing, `additive`,
+  `accumulate`, repeats and `freeze` (`parseSvgAnimation`, `svgFrame`); `retroui/svganim`:
+  `readSvgAnimation`, `svgAnimation(a, w, h)` in the layout, frames only while it is shown. CSS
+  animations and those begun by a click are not played.
+- A path to move along and a shape made into another: `pointAlong(points, t)` (where and which
+  way), `alongPath(points, ms)` a thing going along it in time, `morphPoints` and `morphed(a, b,
+  toB)` one shape to another on a spring; for a canvas's `Path2D`: `pathPoints`, `pointAlong`,
+  `alongPath`, `morphPath`.
+
+**Controls**
+
+- `dragNumber(v, speed, lo, hi, decimals)`: a number dragged across, as an editor's inspector has
+  them (Shift ten times as fast, Alt a tenth); a click types in it, the arrows step it; an axis's
+  tab (X red, Y green, Z blue: `axisColor`). `dragNumbers` two to four side by side.
+  `test_dragnumber`.
+- `schemeEditor(s, key)`: a scheme made from three colours -- the highlight, the window's, the
+  text's -- with Dark (the other made from it: `darkOf`), six ready ones (`SchemeStarts`), how
+  well each reads, Copy as code (`schemeCode`) and a card drawn in it; `SchemeColors`, `schemeOf`.
+  `test_schemeeditor`.
+- `feed` held at its end -- a chat, a log -- with `Feed.follow`: it starts at its last row and
+  stays there as rows come, while it was there; scrolled up it stays put and a pill says how many
+  came ("3 new", `newBelow`), a tap back at the end (`toEnd`); `atEnd`; `older` at its top, once
+  until rows come. `test_feedfollow`.
+- `scrollPage(key): body`: a page that scrolls, its parts in a column of a reading width.
+- The newer looks' calendar is theirs (a rounded card, the month on it, the day picked a disc of
+  the highlight, today a ring), the timeline's dots round, the drive bar's current drive a soft
+  pill -- found by the looks' audit below.
+
+**The inspector and tests**
+
+- The inspector (F12) names the line of the app's code that made the control under the mouse
+  ("Made at app.nim:42", a debug build's), and Ctrl+F12 opens it in the editor: `openInEditor`,
+  `editorCommand` (`RETRO_EDITOR` with `{file}` and `{line}`, else `VISUAL` or `EDITOR` in the
+  form its editor takes, else VS Code). `sourcePlacesOn`, `sourcePlaces`.
+- `frameText()`: the last frame as text, a line a control indented under what holds it, its
+  states, where it is with `places`; `matchesFrameText(path)` checks it against the text kept
+  there -- written the first time or with `RETRO_TEXT_WRITE=1`, the new one beside it and the
+  lines that differ when it changed. `test_frametext`.
+- `tools/shots.nim` `SHOTS_AUDIT`: every example of the guide in the four looks, light and dark,
+  each picture checked (nothing drawn, a light page in a dark scheme, a part as light as in the
+  light scheme, a newer look in Classic's shapes) -- 2048 pictures, on CI; it no longer clears the
+  guide's pictures. The guide's pictures made again (some had stood since 0.99.20).
+
+**Dhakira's second brief**
+
+- `harmonyScheme(accent, paper, ink, dark)`: a whole scheme from three colours, each part
+  readable; `schemePair(light, dark)` the app's light and dark, following the system.
+- `scrollPage` (above). Root's work (`runAsRoot`) wakes the frame when it ends -- no `wakeIn` to
+  wait with --; `runAsRootNow` for work with no window.
+- `onBoot` and `runAtBoot`: work after the device starts (Android's boot, a Windows logon task, a
+  macOS launch agent, Linux's autostart), `runsAtBoot`, `canRunAtBoot`; `retroapk --boot`.
+- `retroui/service`: a foreground service on Android -- `startService`, `updateService` (its
+  notification's line), `stopService`, `serviceRunning`, `onServiceTick` (each tick, on a thread
+  of its own, with or without the window) --, the app kept while it runs.
+- `onTile` and `tileState`: up to three Quick Settings tiles (`retroapk --tile:"Swap=swap"`).
+- `homeWidgetPicture(key, w, h, draw)`: the home screen's widget as a picture the kit draws --
+  a ring, a chart, text --, in the system's light or dark, from any thread.
+- `sysmon`: the processes of the whole phone with root or Shizuku (`setProcessInterval`,
+  `canListProcesses`, a process's swap, package and label, `appLabelOf`, `appIconOf`);
+  `packages/retro_shizuku` 0.1 (`canRunAsShell`, `runAsShell`, `shellNow`).
+- Dhakira 1.2: its own scheme light and dark, swap turned on at the boot, a tile, a service
+  watching in the background, the widget's ring, an Apps page.
+
+**The designer**
+
+- A Motion tab: a control's number animated by keyframes on a strip -- a ruler, the curve, keys to
+  choose, drag and add, a play head, Play, the curve, Loop -- written as `keyframes(...)`.
+- A Colors tab: `schemeEditor`, and Look: Own colors shows the page in it.
+
+**Quicker to start, steadier**
+
+- Direct3D's shaders are compiled in a helper process (the app's own program with
+  `--retro-d3d-compile`), stopped past 15 seconds: a compiler that never ends cannot hold the app.
+- Metal's libraries are compiled ahead, as the app starts; OpenGL's effect programs begun ahead
+  where the driver compiles in parallel (`RETRO_GL_AHEAD=0`).
+- WebView2 and WKWebView tell the kit when a page changed (its address, title, history, loading)
+  instead of being asked.
+- WebKitGTK: pages share one web process (`webShareProcess`, `RETRO_WEB_SHARE=0`), the second
+  page ~55 MB instead of ~110; pages hidden for `webSleepAfter` (10 minutes) put to sleep; memory
+  running short tells them after 20 seconds, not 60. Retro Navigator 0.8.1.
+- `tools/webmeasure.nim` measured 25 ms an overlay: its own full redraw. The palette's, sidebar's
+  and peek's frames are under a millisecond.
+
+**From two speed logs: Dial's World page, Ramsa TV on a TV box**
+
+- A dot drawn by its middle and radius (`disc`) writes four points, not a dozen: a dot matrix's
+  hundreds of dots a frame were each a polygon of points written and hashed, drawn by the
+  shader anyway. `discs` keeps whether its dots overlap by their places from the first: a
+  clock's digits on a card that moves -- scrolled, rising as its page opens -- were sorted again
+  each frame. Dial's World page: 0.32 ms a frame here, 0.09 now; its dots 0.21 ms, 0.05.
+- Dial 2.19: the cities' times, offsets and days worked out once a minute, not each frame.
+- A shelf's poster (`posterShelf`, `posterRow`, `logoShelf`) and a title card keep only the
+  picture in their rounded mask -- the GPU's shader rounds it as it draws --; the placeholder,
+  the dim and the progress line round themselves or keep clear of the corners. With them in the
+  mask the GPU copied what was under each corner and put it back: Ramsa TV's home broke its
+  drawing 40 times a frame, 48 ms of drawing on an Adreno 610.
+- `inPictureInPicture` asks Java every 10 seconds besides the system's own notice (it was 2: one
+  ask took 12.7 ms on a TV box).
+- The speed log: 59, 60 and 61 Hz are one rate (it said the screen changed its rate eight times a
+  minute); Vulkan's display timing's number is said beside the system's when they differ (an
+  Adreno 610 says 30 Hz of a 60 Hz screen -- the frames are paced by the screen, not by it).
+- Ramsa TV in the examples: a stream's probe answering no longer draws every card again (it
+  marked the whole page changed, each time, as the list scrolled).
+
+**The iPad's pointer**
+
+- A mouse or a trackpad on an iPad: the pointer's moves (hover), the wheel and the trackpad's
+  scroll, the right button; an I-beam over text.
+
+**Tests and CI**
+
+- macOS on CI: a real Cocoa window's menu bar (About first, Settings… with Command+comma, no
+  Exit) and the system's dark mode followed (`test_macreal`). Android's emulators: the web view's
+  keys, Back, the font scale, a cutout turned sideways, a mouse's I-beam (`auditcheck`).
+- A fuzzer's input printed in its log; `tests/fuzz/fromlog.sh` takes them back out, a GitHub
+  job's log too. The designer's registry checked on CI (`tools/gendesigner.py --check`).
+- Under the sanitizers: memwatch's samples while resting, the PDF's and the report's budgets,
+  the picture's waits; `## runall: minutes N` in a test that needs longer.
+- New: test_v09934, test_effects, test_macreal, test_dhakirakit, test_termdriver,
+  test_feedfollow, test_dragnumber, test_schemeeditor, test_frametext.
+
 ## 0.99.33
 
 What an issue from Windows and the nightly run asked: an app that stood still as it started on

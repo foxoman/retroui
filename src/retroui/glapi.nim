@@ -60,6 +60,7 @@ const
   GL_VENDOR* = 0x1F00'u32  ## `getString`: who made the driver
   GL_PROGRAM_BINARY_LENGTH* = 0x8741'u32       ## `getProgramiv`: its binary's bytes (0.99.24)
   GL_NUM_PROGRAM_BINARY_FORMATS* = 0x87FE'u32  ## `getIntegerv`: how many binary formats there are
+  GL_NUM_EXTENSIONS* = 0x821D'u32  ## `getIntegerv`: how many extensions `getStringi` names (0.99.34)
   GL_PROGRAM_BINARY_RETRIEVABLE_HINT* = 0x8257'u32  ## `programParameteri`: its binary to be asked for
   GL_RENDERER* = 0x1F01'u32  ## `getString`: the GPU's name
   GL_VERSION* = 0x1F02'u32  ## `getString`: the OpenGL version
@@ -274,6 +275,11 @@ type
       ## `glProgramBinary` (the same)
     programParameteri*: proc (p: GLuint; name: GLenum; value: GLint) {.cdecl, gcsafe.}
       ## `glProgramParameteri` (the same)
+    getStringi*: proc (name: GLenum; index: GLuint): cstring {.cdecl, gcsafe.}
+      ## `glGetStringi` (OpenGL 3, ES 3; 0.99.34: a core context's extensions, one by one)
+    maxShaderCompilerThreads*: proc (count: GLuint) {.cdecl, gcsafe.}
+      ## `glMaxShaderCompilerThreadsKHR` (or ARB's; 0.99.34: programs compiled by the driver's
+      ## threads, `GL_KHR_parallel_shader_compile` -- nil without it)
 
 proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.}; es: bool): bool =
   ## Every function from `getProc` (the driver's) into `t`; `es`: the driver
@@ -357,6 +363,9 @@ proc loadGl*(t: var GlTable; getProc: proc (name: cstring): pointer {.nimcall.};
   opt(getProgramBinary, "glGetProgramBinary")
   opt(programBinary, "glProgramBinary")
   opt(programParameteri, "glProgramParameteri")
+  opt(getStringi, "glGetStringi")
+  opt(maxShaderCompilerThreads, "glMaxShaderCompilerThreadsKHR")
+  if t.maxShaderCompilerThreads == nil: opt(maxShaderCompilerThreads, "glMaxShaderCompilerThreadsARB")
   opt(depthFunc, "glDepthFunc")
   opt(depthMask, "glDepthMask")
   opt(uniform3f, "glUniform3f")

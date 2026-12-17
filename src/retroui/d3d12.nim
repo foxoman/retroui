@@ -86,6 +86,7 @@ when defined(windows):
     d12Started = false
     d12Window: pointer = nil
     d12Gen = 0
+    d12Effects: seq[int8]    # (0.99.34: an app's effects given to the device -- 1, or -1 refused; again at a start)
 
   proc d12Programs(why: var string): bool =
     d3dCompileAll("5_0", why, proc (i: int; v, f: string; bytes: int): string =
@@ -99,6 +100,7 @@ when defined(windows):
       why = $retro_d3d12_error()
       return false
     d12CacheLoad()
+    d12Effects.setLen(0)
     if not d12Programs(why):
       retro_d3d12_stop()
       return false
@@ -133,6 +135,7 @@ when defined(windows):
         d12Started = false
         return false
       inc d12Gen
+      d12Effects.setLen(0)
     retro_d3d12_ready() != 0
 
   proc d12Generation(): int {.nimcall.} = d12Gen
@@ -168,6 +171,23 @@ when defined(windows):
     retro_d3d12_fx(d3dProgOf(f), cint(uint32(src)), cint(uint32(dst)), cint(area.x), cint(area.y), cint(area.w),
                    cint(area.h), addr ps[0], cint(min(params.len, ps.len)), cint(ord(blend))) != 0
 
+  proc d12Effect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.nimcall.} =
+    ## (0.99.34) An app's effect over all of `dst`: its pixel shader compiled the first time, a program
+    ## past the kit's
+    if not d12Started or e.id >= 32: return false
+    if d12Effects.len <= e.id: d12Effects.setLen(e.id + 1)
+    if d12Effects[e.id] == 0:
+      var why = ""
+      let (v, f) = d3dEffectCode(e, "5_0", why)
+      d12Effects[e.id] = if v.len > 0 and f.len > 0 and
+                         retro_d3d12_program(cint(d3dEffectSlot + e.id), unsafeAddr v[0], cint(v.len), unsafeAddr f[0],
+                                         cint(f.len), cint(e.info.paramBytes)) != 0: 1 else: -1
+    if d12Effects[e.id] < 0: return false
+    var ps: array[32, float32]
+    for i in 0 ..< min(params.len, ps.len): ps[i] = params[i]
+    retro_d3d12_fx(cint(d3dEffectSlot + e.id), cint(uint32(src)), cint(uint32(dst)), 0, 0, 0, 0, addr ps[0],
+               cint(min(params.len, ps.len)), cint(ord(blCopy))) != 0
+
   proc d12CanPass(f: FxPass): bool {.nimcall.} = d12Started and retro_d3d12_can_pass(d3dProgOf(f)) != 0
 
   proc d12ReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
@@ -186,7 +206,7 @@ when defined(windows):
     GpuBackend(api: gaD3D12, start: d12Start, stop: d12Stop, info: d12Info, ready: d12Ready,
                generation: d12Generation, bufferAge: d12BufferAge, begin: d12Begin, newTexture: d12NewTexture,
                updateTexture: d12Update, freeTexture: d12Free, target: d12Target, clip: d12Clip, clear: d12Clear,
-               draw: d12Draw, copyOut: d12CopyOut, fx: d12Fx, canPass: d12CanPass, readBack: d12ReadBack,
+               draw: d12Draw, copyOut: d12CopyOut, fx: d12Fx, effect: d12Effect, canPass: d12CanPass, readBack: d12ReadBack,
                present: d12Present, trim: d12Trim, drawCalls: proc (): int {.nimcall.} = int(retro_d3d12_calls()))
 
   proc d3d12BackendOffscreen*(on = true) =

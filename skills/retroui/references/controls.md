@@ -1,10 +1,22 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.32 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.34
+
+- A page that scrolls, its parts in a column of a reading width: `scrollPage("settings"): body`
+  (`scrollPage(key, maxW, margin, bottomPad): body` -- all three, in order).
+- Numbers dragged: `dragNumber(size, speed = 0.5, lo = 0, label = "W")`; `dragNumbers(pos)` two to
+  four side by side, X Y Z W tabs (`labels = "WH"`, `""` none). A click types in it.
+- A scheme the person makes: `var c = SchemeStarts[0].light; if schemeEditor(c, "colors"):
+  ui.theme = schemeOf(c)`; `schemeCode(c)` the Nim line.
+- A chat, a log: `var talk: Feed; talk.follow = true; for i in feed(msgs.len, talk): label msgs[i]`; it
+  stays at its end, "N new" when scrolled up (`newBelow`, `toEnd`), `talk.older` for history.
+- A frame as text for a test: `accessKeep = true; run(2); doAssert matchesFrameText("tests/frames/form.txt")`.
 
 ## New in 0.99.33
 

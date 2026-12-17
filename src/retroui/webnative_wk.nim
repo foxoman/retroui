@@ -106,6 +106,15 @@ proc onScriptMessage(self, cmd, controller, message: ObjcId) {.cdecl.} =
   if i < 0: return
   let body = objcSend(ObjcId, message, "body")
   if body != nil: wkViews[i].st.notes.add toNim(objcSend(ObjcId, body, "description"))
+  webNativeChanged()
+
+# (0.99.34: a page's change told -- its navigation's steps, and what the app reads of it watched by
+# key-value observing: the app takes the page then, and every 5 seconds, not each second)
+const wkWatched = ["title", "URL", "estimatedProgress", "loading", "canGoBack", "canGoForward"]
+
+proc onNavStep(self, cmd, webView, navigation: ObjcId) {.cdecl.} = webNativeChanged()
+proc onNavFailed(self, cmd, webView, navigation, error: ObjcId) {.cdecl.} = webNativeChanged()
+proc onObserved(self, cmd, keyPath, obj, change: ObjcId; context: pointer) {.cdecl.} = webNativeChanged()
 
 proc callDecision(handler: pointer; policy: int) =
   ## (WebKit's decision handler is a block: its function is 16 bytes in)
@@ -262,6 +271,13 @@ proc loadWebKit(): bool =
       cast[pointer](onMedia), "v@:@@@q@?")
     discard class_addMethod(cls, sel("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"),
                             cast[pointer](onOpenPanel), "v@:@@@@?")
+    for step in ["webView:didStartProvisionalNavigation:", "webView:didCommitNavigation:",
+                 "webView:didFinishNavigation:"]:
+      discard class_addMethod(cls, sel(step), cast[pointer](onNavStep), "v@:@@")
+    for failed in ["webView:didFailNavigation:withError:", "webView:didFailProvisionalNavigation:withError:"]:
+      discard class_addMethod(cls, sel(failed), cast[pointer](onNavFailed), "v@:@@@")
+    discard class_addMethod(cls, sel("observeValueForKeyPath:ofObject:change:context:"),
+                            cast[pointer](onObserved), "v@:@@@^v")
     for p in ["WKScriptMessageHandler", "WKNavigationDelegate", "WKUIDelegate"]:
       let proto = objc_getProtocol(cstring(p))
       if proto != nil: discard class_addProtocol(cls, proto)
@@ -414,6 +430,9 @@ proc makeView(host: ObjcId; frame: CGRect; key: string): ObjcId =
   objcSend(void, config, "release")
   objcSend(void, result, "setNavigationDelegate:", wkHandler)
   objcSend(void, result, "setUIDelegate:", wkHandler)
+  for kp in wkWatched:          # (NSKeyValueObservingOptionNew; let go of in webNativeClose)
+    objcSend(void, result, "addObserver:forKeyPath:options:context:", wkHandler, nsString(kp), 1,
+             pointer(nil))
   # (Safari's Web Inspector reaches it only when asked for: macOS 13.3, iOS 16.4)
   if webToolsWanted() and respondsTo(result, "setInspectable:"):
     objcSend(void, result, "setInspectable:", true)
@@ -490,6 +509,9 @@ proc webNativeClose*(key: string) =
   let i = indexOf(key)
   if i < 0: return
   objcSend(void, wkViews[i].view, "removeFromSuperview")
+  # (the observers off first: a view let go of while watched is a crash in KVO)
+  for kp in wkWatched:
+    objcSend(void, wkViews[i].view, "removeObserver:forKeyPath:", wkHandler, nsString(kp))
   objcSend(void, wkViews[i].view, "release")
   wkViews[i].view = nil
 
@@ -604,3 +626,5 @@ proc webNativeTake*(key: string): WebNativeState =
   for d in wkViews[i].st.downloads:
     if not (d.done or d.failed): keep.add d
   wkViews[i].st.downloads = keep
+
+webNativeTells = true                # (0.99.34: its navigation and what it shows observed -- `onObserved`)

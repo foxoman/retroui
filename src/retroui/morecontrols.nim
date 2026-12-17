@@ -457,7 +457,7 @@ proc accordionHeader*(title: string; index: int; open: var int): bool =
 
 proc timeline*(items: openArray[tuple[time, title, detail: string]]; current = -1) =
   ## Events down a line: their time, a dot (the `current` one filled), the
-  ## title and a line of detail.
+  ## title and a line of detail. (0.99.34) In Glass, Gloss and Harmony the dots are round.
   let st = style(size = 0.9)
   for i, it in items:
     let h = FontH * (if it.detail.len > 0: 2 else: 1) + dp(8)
@@ -467,8 +467,13 @@ proc timeline*(items: openArray[tuple[time, title, detail: string]]; current = -
     if i < items.high: vline(tx, r.y + dp(6), h, th.shadow)
     if i > 0: vline(tx, r.y - dp(2), dp(8), th.shadow)
     let dot = rect(tx - dp(4), r.y + dp(2), dp(9), dp(9))
-    fill(dot, if i == current: th.select else: th.field)
-    box(dot, th.frame)
+    if glassLook():
+      # (0.99.34: the newer looks' dot round, its ring the scheme's line -- Classic's square kept)
+      roundRect(dot, float(dot.w) / 2, if i == current: th.select else: th.field)
+      roundFrame(dot, float(dot.w) / 2, 1, if i == current: th.select else: th.gray)
+    else:
+      fill(dot, if i == current: th.select else: th.field)
+      box(dot, th.frame)
     drawLabel(tx + dp(12), r.y, it.title, th.text, bold = i == current)
     if it.detail.len > 0: text(tx + dp(12), r.y + FontH, it.detail, th.gray, st)
 

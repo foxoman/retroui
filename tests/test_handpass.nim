@@ -4,6 +4,7 @@
 ## on a touch screen (a tap, a drag, a long press) and a pen (pressure, its eraser end); then
 ## Enter, Esc, the arrows, Delete. Nothing may fail (a fault the program caught fails the test
 ## too), and everything done is taken back by undoing it all: the picture as it was.
+## runall: minutes 75
 
 import std/[strutils, os]
 import retroui/uirelays/input

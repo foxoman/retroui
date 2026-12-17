@@ -177,10 +177,19 @@ make it larger or smaller from there.
 - The text at Android's largest sizes.
 - A mouse's pointer on a tablet and in DeX.
 
+**Tried in CI** (0.99.34): `tests/android/auditcheck.nim`, run by `tests/android/emulator.sh` on
+the emulators of APIs 30, 35 and 36 (`auditcheck.sh`): a web page's keys and its text reaching
+the app; Back closing a dialog and leaving the app (API 36: through `OnBackInvokedCallback`);
+`font_scale` 1.3 making the text larger, no more than 1.31 times; a display cutout emulated and
+the screen turned, the safe area at the side (skipped where the emulator has no overlay or does
+not turn); a mouse's tap on a text box asking for the I-beam. What an emulator is not: a real
+phone's gesture bar, a camera at the side, DeX.
+
 ## Checks to run again
 
 ```sh
 nim c -r tests/test_androidaudit.nim
 nim c -r tests/test_systemtext.nim
 nim c -r tests/test_apk.nim
+sh tests/android/auditcheck.sh          # on a running emulator or phone (adb)
 ```

@@ -81,7 +81,7 @@ grayed (Done until the form is filled).
 
 ```nim
 proc bottomNav*(items: openArray[(string, string)]; sel: var int;
-                badges: openArray[string]; search = -1): bool {.discardable.}
+                badges: openArray[string]; search = -1; transition = ptNone): bool {.discardable.}
 ```
 
 `bottomNav` with a badge on the places that have news: a number in a red capsule at the top
@@ -90,13 +90,15 @@ would like to know of but needn't see at once. `search`: the place that is searc
 the glass effect a round button of its own at the bar's end, apart from the others.
 
 ```nim
-proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.}
+proc bottomNav*(items: openArray[(string, string)]; sel: var int;
+                transition = ptNone): bool {.discardable.}
 ```
 
 The navigation bar of a phone app at the bottom of the window: a glyph
 and a label per place (`[(nfHome, "Home"), (nfSearch, "Search")]`).
 Call it before the content (like `statusbar`). True when `sel` changed.
 While the on-screen keyboard is up it is left out, as phone apps leave it (`keyboardUp`).
+`transition` (0.99.32): how `navPages` changes the pages it draws -- faded, slid.
 
 ```nim
 proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool {.discardable.}
@@ -124,7 +126,7 @@ A group of rows with a header and no footer (see the other `tableGroup`).
 ```nim
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
-               selected = false; count = ""): TableHit
+               selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit
 ```
 
 A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
@@ -137,7 +139,8 @@ button: `info`. `key`: its own id (rows of the same title). `selected`: the row 
 page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
 number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
 A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
-`actionSheet`).
+`actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
+(`meterBar`), in `meterColor` -- a drive's room used.
 
 ```nim
 proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
@@ -698,7 +701,7 @@ A group of rows with a header and no footer (see the other `tableGroup`).
 ```nim
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
-               selected = false; count = ""): TableHit
+               selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit
 ```
 
 A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
@@ -711,7 +714,8 @@ button: `info`. `key`: its own id (rows of the same title). `selected`: the row 
 page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
 number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
 A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
-`actionSheet`).
+`actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
+(`meterBar`), in `meterColor` -- a drive's room used.
 
 ```nim
 proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
@@ -2308,7 +2312,8 @@ row([dp(84), -1]):
 
 ```nim
 proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string];
-              w = 0; badges: openArray[string] = []; key = "navrail"): bool {.discardable.}
+              w = 0; badges: openArray[string] = []; key = "navrail";
+              transition = ptNone): bool {.discardable.}
 ```
 
 A tablet's places down its side: a column of icons, each with its name under it, the one
@@ -2317,7 +2322,8 @@ tab bar is at its foot, on a screen
 wide enough to keep its height for the content (Android's navigation rail, a tablet's
 sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
 `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
-the focus, Enter or Space chooses. True when `sel` changed.
+the focus, Enter or Space chooses. True when `sel` changed. `transition` (0.99.32): how
+`navPages` changes the pages it draws.
 
 ## posterShelf, logoShelf
 

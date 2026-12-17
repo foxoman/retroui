@@ -29,6 +29,8 @@
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
 enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrMaterial, PrCount };
+/* (0.99.34: an app's effects past the kit's programs -- `retroui/effects`, one a number, 32 at most) */
+enum { PrEffects = 32, PrAll = PrCount + PrEffects };
 enum { PkOver, PkOverSee, PkLcd, PkCopy, PkKeepOut, PkAdd, PkCount };
 
 typedef struct { int32_t first, count; uint32_t tex; bool linear; uint32_t lcd; } RetroBatch;
@@ -79,10 +81,10 @@ static ID3D12DescriptorHeap *srvHeap, *samplerHeap, *rtvHeap;
 static UINT srvStep, rtvStep;
 static bool rtvUsed[RTVS];
 static ID3D12Resource *quadIndex;
-static D3D12_SHADER_BYTECODE vsCode[PrCount], psCode[PrCount];
-static void *codeMem[PrCount * 2];
-static int paramBytes[PrCount];
-static ID3D12PipelineState *pipes[PrCount][PkCount][2][2];   /* (program, blend, all four channels, the screen's) */
+static D3D12_SHADER_BYTECODE vsCode[PrAll], psCode[PrAll];
+static void *codeMem[PrAll * 2];
+static int paramBytes[PrAll];
+static ID3D12PipelineState *pipes[PrAll][PkCount][2][2];   /* (program, blend, all four channels, the screen's) */
 /* (0.99.11: the pipelines made before, kept by the app in its cache folder -- a library of them, where
  * the device has one: none made again as the first frames are drawn; a stale one the device refuses) */
 typedef struct RetroPipeLib RetroPipeLib;   /* (ID3D12PipelineLibrary, Windows 10 1607 on: MinGW's d3d12.h has none) */
@@ -480,7 +482,7 @@ static int keepCode(D3D12_SHADER_BYTECODE *c, void **mem, const void *code, int 
 static ID3D12PipelineState *pipe(int prog, int pk, bool rgba, bool screen);
 
 int retro_d3d12_program(int i, const void *vcode, int vlen, const void *fcode, int flen, int bytes) {
-  if (i < 0 || i >= PrCount || !dev) return 0;
+  if (i < 0 || i >= PrAll || !dev) return 0;
   for (int a = 0; a < PkCount; a++)
     for (int b = 0; b < 2; b++)
       for (int c = 0; c < 2; c++) REL(pipes[i][a][b][c]);
@@ -744,7 +746,7 @@ static void dropDevice(void) {
   bound = -1;
   dropBacks();
   memset(rtvUsed, 0, sizeof rtvUsed);
-  for (int i = 0; i < PrCount; i++)
+  for (int i = 0; i < PrAll; i++)
     for (int a = 0; a < PkCount; a++)
       for (int b = 0; b < 2; b++)
         for (int c = 0; c < 2; c++) REL(pipes[i][a][b][c]);
@@ -1173,7 +1175,7 @@ int retro_d3d12_copy_out(int x, int y, int w, int h, int dst) {
 }
 
 int retro_d3d12_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, const float *params, int np, int blend) {
-  if (!started || lost || prog < 0 || prog >= PrCount || !vsCode[prog].pShaderBytecode || !ensureCmd() || !room(3))
+  if (!started || lost || prog < 0 || prog >= PrAll || !vsCode[prog].pShaderBytecode || !ensureCmd() || !room(3))
     return 0;
   int back = target;
   bool backFrame = targetFrame;
@@ -1233,7 +1235,7 @@ int retro_d3d12_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, c
 }
 
 int retro_d3d12_can_pass(int prog) {
-  return started && prog >= 0 && prog < PrCount && pipe(prog, PkCopy, true, false) != NULL;
+  return started && prog >= 0 && prog < PrAll && pipe(prog, PkCopy, true, false) != NULL;
 }
 
 void retro_d3d12_read_back(int x, int y, int w, int h, uint32_t *out) {

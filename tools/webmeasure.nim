@@ -104,19 +104,25 @@ app "Web measure", 1024, 700:
   else:
     if overlay == 0 and frames == 0:
       echo ""
-      echo "| Over the page | Frame, wall | Frame, processor |"
+      echo "| Over the page (a part of it changed each frame) | Frame, wall | Frame, processor |"
       echo "|---|---|---|"
       overlay = 1
     palOpen = overlay == 1
     sideOpen = overlay == 2
     peekOpen = overlay == 3
+    # (0.99.34: a frame as one is made in use -- one small part changed, a count in the overlay --
+    # not the whole window drawn again: `invalidate` timed that, and what is under an overlay is
+    # not drawn again when it did not change)
     if sideOpen:
       sidebar(sideOpen, sideW):
+        label "Frame " & $frames
         for i in 0 ..< 12: label "Tab " & $i
     discard webView("file://" & page, key = "t" & $(tabs - 1))
-    if palOpen: discard commandPalette(palOpen, query, items)
+    if palOpen:
+      query = $(frames mod 10)
+      discard commandPalette(palOpen, query, items)
     if peekOpen:
-      peekWindow(peekOpen, peekWide, "A link"):
+      peekWindow(peekOpen, peekWide, "A link " & $frames):
         discard webView("file://" & page, key = "peek")
     if frames == 30:
       t0 = getMonoTime()
@@ -132,5 +138,4 @@ app "Web measure", 1024, 700:
       if overlay > 3: quitApp()
     else:
       inc frames
-    invalidate()
     wakeIn(1)

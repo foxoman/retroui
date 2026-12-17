@@ -32,6 +32,22 @@ if [ -z "$targets" ]; then
 fi
 failed=""
 
+# (0.99.34: an input found printed in the log too, as base64 -- a CI's own files cannot always be
+# fetched, and a crash not kept is a crash not fixed. tests/fuzz/fromlog.sh takes them out of a
+# log -- a GitHub job's too -- into build/fuzz/fromlog, to be replayed:
+#   FUZZ_TARGET=T ./lfr build/fuzz/fromlog/T-NAME     (lfr: the -d:fuzzStandalone build, libfuzz.nim))
+showInput() {
+  [ -f "$2" ] || return 0
+  n=$(wc -c < "$2")
+  if [ "$n" -gt 131072 ]; then
+    echo "    $(basename "$2"): $n bytes, too big for the log (sha256 $(sha256sum < "$2" | cut -c1-16))"
+    return 0
+  fi
+  echo "-----BEGIN $1 $(basename "$2") ($n bytes)-----"
+  base64 -w 76 "$2"
+  echo "-----END $1-----"
+}
+
 if [ $bits = 32 ]; then
   nim c -d:fuzzStandalone -d:release --stackTrace:on --lineTrace:on --hints:off --cpu:i386 \
     --passC:"-m32 -msse2 -mfpmath=sse" --passL:"-m32" -o:"$out/lf32" tests/fuzz/libfuzz.nim || exit 1
@@ -46,6 +62,7 @@ if [ $bits = 32 ]; then
       echo "FOUND -- $out/$t.32.log (its end: the input and where)"
       # (the input and where, here too: a CI's own files are not always reachable)
       grep -v "^  refused:" "$out/$t.32.log" | tail -8 | sed 's/^/    /'
+      showInput "$t" "$(grep "^$t: " "$out/$t.32.log" | tail -1 | sed "s/^$t: //")"
       failed="$failed $t"
     fi
   done
@@ -62,7 +79,8 @@ nim c --cc:clang --noMain -d:useMalloc -d:release -d:noSignalHandler --debugger:
 nim c -r --hints:off -o:"$out/makeseeds" tests/fuzz/makeseeds.nim "$out/seeds" > /dev/null || exit 1
 for t in $targets; do
   mkdir -p "$out/corpus/$t" "$out/crashes/$t" "$out/seeds/$t"
-  before=$(ls "$out/crashes/$t" | wc -l)
+  ls "$out/crashes/$t" > "$out/$t.before"
+  before=$(wc -l < "$out/$t.before")
   printf '%s: ' "$t"
   (cd "$out/crashes/$t" && FUZZ_TARGET=$t ../../lf -max_total_time="$secs" -rss_limit_mb=4096 \
      -timeout=20 "../../corpus/$t" ../../seeds/"$t" ../../../../tests/fuzz/seeds > ../../"$t.log" 2>&1)
@@ -75,6 +93,9 @@ for t in $targets; do
     # (what it was -- a Defect, a sanitizer's report, an input too slow or too big --, here too)
     grep -E "^Defect:|ERROR: |SUMMARY: |Slowest unit|out-of-memory|timeout after|^ *#[0-9]+ .* in [a-zA-Z]" "$out/$t.log" |
       grep -v "in __\|in fuzzer::\|in main " | head -12 | sed 's/^/    /'
+    ls "$out/crashes/$t" | grep -vxF -f "$out/$t.before" | head -3 | while read -r f; do
+      showInput "$t" "$out/crashes/$t/$f"
+    done
     failed="$failed $t"
   fi
 done

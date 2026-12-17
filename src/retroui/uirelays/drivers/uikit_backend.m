@@ -165,14 +165,19 @@ static void ensureShadow(void) {
 - (BOOL)isEmpty { return self.from == self.to; }
 @end
 
-@interface UrView : UIView <UITextInput>
+@interface UrView : UIView <UITextInput, UIPointerInteractionDelegate>
 @property (nonatomic, weak) id<UITextInputDelegate> inputDelegate;
 @property (nonatomic, copy) NSDictionary *markedTextStyle;
 - (void)dropComposing;
 @end
 
+static int gPointerKind;   /* (0.99.34) the cursor the app asks for (uirelays_pointer): its look on an iPad */
+
 @implementation UrView {
   UITouch *tracked;
+  CGFloat wheelX, wheelY;           /* (0.99.34) a trackpad's scroll not yet a notch */
+  int downButton;                   /* (0.99.34) the button of the press now (1: the right)*/
+  CGPoint panLast;
   NSMutableString *marked;          /* what an input method composes now */
   NSRange markedSel;                /* ... its selection (the caret: empty) */
   id<UITextInputTokenizer> tok;
@@ -187,6 +192,19 @@ static void ensureShadow(void) {
   /* no shortcut bar over the app on iPads */
   self.inputAssistantItem.leadingBarButtonGroups = @[];
   self.inputAssistantItem.trailingBarButtonGroups = @[];
+  /* (0.99.34: an iPad's mouse or trackpad -- the pointer over the app hovers as a computer's does,
+     its wheel and two-finger scroll scroll, its own cursor follows the app's: a beam in text) */
+  if (@available(iOS 13.0, *)) {
+    UIHoverGestureRecognizer *h = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(hovered:)];
+    [self addGestureRecognizer:h];
+  }
+  if (@available(iOS 13.4, *)) {
+    UIPanGestureRecognizer *sp = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(scrolled:)];
+    sp.allowedScrollTypesMask = UIScrollTypeMaskAll;
+    sp.allowedTouchTypes = @[];        /* (no finger: a finger's drag is the app's own) */
+    [self addGestureRecognizer:sp];
+    [self addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
+  }
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
   [nc addObserver:self selector:@selector(keyboardChanged:)
              name:UIKeyboardWillChangeFrameNotification object:nil];
@@ -271,16 +289,31 @@ static int touchMeta(UIEvent *event) {
   reshow = 1;
   CGPoint p = [self pixelOf:tracked];
   int meta = touchMeta(event);
+  /* (0.99.34: a mouse's or a trackpad's click -- an indirect pointer --: a mouse's, its right
+     button the right one; a finger's as before) */
+  int button = 0;
+  if (@available(iOS 13.4, *)) {
+    if (tracked.type == UITouchTypeIndirectPointer) {
+      meta |= 0x100;
+      gTouchMeta |= 0x100;
+      if (event.buttonMask & UIEventButtonMaskSecondary) button = 1;
+    }
+  }
   pushMove((int)p.x, (int)p.y);
   UrEvent *e = push(UR_DOWN);
   e->x = (int)p.x; e->y = (int)p.y; e->clicks = (int)tracked.tapCount;
   e->meta = meta;
+  e->button = button;
+  downButton = button;
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
   if (!tracked || ![touches containsObject:tracked]) return;
   CGPoint p = [self pixelOf:tracked];
   touchMeta(event);
+  if (@available(iOS 13.4, *)) {
+    if (tracked.type == UITouchTypeIndirectPointer) gTouchMeta |= 0x100;
+  }
   pushMove((int)p.x, (int)p.y);
 }
 
@@ -288,10 +321,17 @@ static int touchMeta(UIEvent *event) {
   if (!tracked || ![touches containsObject:tracked]) return;
   CGPoint p = [self pixelOf:tracked];
   int meta = touchMeta(event);
+  if (@available(iOS 13.4, *)) {
+    if (tracked.type == UITouchTypeIndirectPointer) {
+      meta |= 0x100;
+      gTouchMeta |= 0x100;
+    }
+  }
   pushMove((int)p.x, (int)p.y);
   UrEvent *e = push(UR_UP);
   e->x = (int)p.x; e->y = (int)p.y;
   e->meta = meta;
+  e->button = downButton;
   tracked = nil;
 }
 
@@ -302,6 +342,64 @@ static int touchMeta(UIEvent *event) {
   UrEvent *e = push(UR_UP);
   e->x = -100000; e->y = -100000;
   tracked = nil;
+}
+
+/* (0.99.34) The pointer of an iPad's mouse or trackpad over the app, no button down: moves as a
+   computer's (`fromMouse`), what is under it hovered; gone from the view: far away, nothing hovered. */
+- (void)hovered:(UIHoverGestureRecognizer *)g API_AVAILABLE(ios(13.0)) {
+  if (tracked) return;                  /* (a button down: its own moves) */
+  if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+    pushMove(-100000, -100000);
+    return;
+  }
+  CGPoint p = [g locationInView:self];
+  int keep = gTouchMeta;
+  if (@available(iOS 13.4, *)) gTouchMeta = metaOf(g.modifierFlags);
+  gTouchMeta |= 0x100;
+  pushMove((int)(p.x * gScale), (int)(p.y * gScale));
+  gTouchMeta = keep;
+}
+
+/* (0.99.34) A mouse's wheel, a trackpad's two fingers: notches of the wheel, as a computer's -- a
+   trackpad's points kept until they make one (a line, 16 points), up and right above 0 as ours. */
+- (void)scrolled:(UIPanGestureRecognizer *)g API_AVAILABLE(ios(13.4)) {
+  if (g.state == UIGestureRecognizerStateBegan) {
+    panLast = CGPointZero;
+    wheelX = wheelY = 0;
+  }
+  CGPoint t = [g translationInView:self];
+  CGFloat dx = t.x - panLast.x, dy = t.y - panLast.y;
+  panLast = t;
+  if (dy * wheelY < 0) wheelY = 0;
+  if (dx * wheelX < 0) wheelX = 0;
+  wheelY += dy / 16.0;
+  wheelX -= dx / 16.0;
+  int ny = (int)wheelY, nx = (int)wheelX;
+  wheelY -= ny;
+  wheelX -= nx;
+  if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) panLast = CGPointZero;
+  if (nx == 0 && ny == 0) return;
+  CGPoint p = [g locationInView:self];
+  pushMove((int)(p.x * gScale), (int)(p.y * gScale));
+  UrEvent *e = push(UR_WHEEL);
+  e->x = nx; e->y = ny;
+  e->meta = metaOf(g.modifierFlags) | 0x100;
+}
+
+/* (0.99.34) The iPad's pointer as the app's cursor: a beam over text, the system's own round
+   pointer for the rest. */
+- (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)i styleForRegion:(UIPointerRegion *)r
+    API_AVAILABLE(ios(13.4)) {
+  switch (gPointerKind) {
+    case 2: return [UIPointerStyle styleWithShape:[UIPointerShape beamWithPreferredLength:20 axis:UIAxisVertical]
+                                   constrainedAxes:UIAxisNeither];
+    default: return nil;
+  }
+}
+- (UIPointerRegion *)pointerInteraction:(UIPointerInteraction *)i regionForRequest:(UIPointerRegionRequest *)q
+                          defaultRegion:(UIPointerRegion *)d API_AVAILABLE(ios(13.4)) {
+  /* (a region of its own for each cursor: the style asked again when the app's changes) */
+  return [UIPointerRegion regionWithRect:self.bounds identifier:@(gPointerKind)];
 }
 
 /* UIKeyInput: the soft keyboard (and typing on a hardware one) */
@@ -1028,6 +1126,17 @@ void uirelays_finish(void) {
 /* ---- files and pictures ------------------------------------------------------ */
 
 int uirelays_minimize(void) { return 0; }        /* iOS apps cannot */
+
+/* (0.99.34) The cursor the app asks for (CursorKind's number): an iPad's pointer takes its look
+   (UIPointerInteraction asked again); a phone's finger has none. */
+void uirelays_pointer(int kind) {
+  if (kind == gPointerKind) return;
+  gPointerKind = kind;
+  if (@available(iOS 13.4, *)) {
+    for (id<UIInteraction> i in gView.interactions)
+      if ([i isKindOfClass:UIPointerInteraction.class]) [(UIPointerInteraction *)i invalidate];
+  }
+}
 int uirelays_has_storage(void) { return 1; }     /* the app's own sandbox */
 void uirelays_ask_storage(void) {}
 

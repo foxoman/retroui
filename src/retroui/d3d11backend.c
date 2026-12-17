@@ -27,6 +27,8 @@
 enum { KindColor, KindMask, Kind565, KindGrayAlpha, KindTarget };
 enum { BlOver, BlCopy, BlKeepOut, BlAdd };
 enum { PrMain, PrBlit, PrDown, PrBox, PrGlass, PrCopy, PrCut, PrLens, PrMaterial, PrCount };
+/* (0.99.34: an app's effects past the kit's programs -- `retroui/effects`, one a number, 32 at most) */
+enum { PrEffects = 32, PrAll = PrCount + PrEffects };
 enum { PkOver, PkOverSee, PkLcd, PkCopy, PkKeepOut, PkAdd, PkCount };
 
 typedef struct { int32_t first, count; uint32_t tex; bool linear; uint32_t lcd; } RetroBatch;
@@ -50,10 +52,10 @@ static IDXGISwapChain *swap;
 static ID3D11RenderTargetView *backRtv;
 static HWND hwnd;
 static int swapW, swapH;
-static ID3D11VertexShader *vs[PrCount];
-static ID3D11PixelShader *ps[PrCount];
+static ID3D11VertexShader *vs[PrAll];
+static ID3D11PixelShader *ps[PrAll];
 static ID3D11InputLayout *layoutMain, *layoutFx;
-static int paramBytes[PrCount];
+static int paramBytes[PrAll];
 static ID3D11BlendState *blends[PkCount][2];
 static ID3D11RasterizerState *raster;
 static ID3D11SamplerState *nearest, *linearS;
@@ -233,7 +235,7 @@ void retro_d3d11_free_texture(int t) {
 /* ---- the programs, the ways it blends ----------------------------------------------------- */
 
 int retro_d3d11_program(int i, const void *vcode, int vlen, const void *fcode, int flen, int bytes) {
-  if (i < 0 || i >= PrCount || !dev) return 0;
+  if (i < 0 || i >= PrAll || !dev) return 0;
   REL(vs[i]);
   REL(ps[i]);
   HRESULT hr = ID3D11Device_CreateVertexShader(dev, vcode, (SIZE_T)vlen, NULL, &vs[i]);
@@ -432,7 +434,7 @@ static void dropDevice(void) {
   own = standIn = 0;
   target = 0;
   bound = -1;
-  for (int i = 0; i < PrCount; i++) { REL(vs[i]); REL(ps[i]); }
+  for (int i = 0; i < PrAll; i++) { REL(vs[i]); REL(ps[i]); }
   for (int i = 0; i < PkCount; i++) { REL(blends[i][0]); REL(blends[i][1]); }
   REL(layoutMain);
   REL(layoutFx);
@@ -813,7 +815,7 @@ int retro_d3d11_copy_out(int x, int y, int w, int h, int dst) {
 }
 
 int retro_d3d11_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, const float *params, int np, int blend) {
-  if (!started || lost || prog < 0 || prog >= PrCount || !vs[prog] || !ps[prog]) return 0;
+  if (!started || lost || prog < 0 || prog >= PrAll || !vs[prog] || !ps[prog]) return 0;
   int back = target;
   bool backFrame = targetFrame;
   if (dst) {
@@ -871,7 +873,7 @@ int retro_d3d11_fx(int prog, int src, int dst, int ax, int ay, int aw, int ah, c
 }
 
 int retro_d3d11_can_pass(int prog) {
-  return started && prog >= 0 && prog < PrCount && vs[prog] && ps[prog] && blendOf(PkCopy, true) != NULL;
+  return started && prog >= 0 && prog < PrAll && vs[prog] && ps[prog] && blendOf(PkCopy, true) != NULL;
 }
 
 void retro_d3d11_read_back(int x, int y, int w, int h, uint32_t *out) {

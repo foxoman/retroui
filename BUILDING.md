@@ -98,6 +98,7 @@ it takes what it finds, and the environment chooses:
 |---|---|
 | `RETRO_DRIVER=x11` / `wayland` | X11 (or XWayland) / the Wayland driver (taken by itself when there is no X11; fontconfig and FreeType, loaded when it starts, find its fonts) |
 | `RETRO_DRIVER=kms` / `fb` | the screen driver: DRM/KMS, or the framebuffer (taken by itself on a text console with no X11 or Wayland) |
+| `RETRO_DRIVER=term` | (0.99.34) the terminal driver: the app in the terminal it was started from, over SSH too -- kitty's pictures (kitty, WezTerm, Ghostty, Konsole), else half-block cells in 24-bit colour; nothing else needed |
 | `-d:wayland`, `-d:kiosk` | a build with only that driver (smaller; a kiosk image needs nothing else) |
 | `RETRO_KMS_CARD=/dev/dri/card1`, `RETRO_KMS_MODE=1280x800`, `RETRO_FBDEV=/dev/fb1` | the screen driver's screen and mode |
 | `RETRO_FB_GRAB=0` | the screen driver leaves the input devices to others too |
@@ -718,7 +719,8 @@ same, with the document to write back to when that app allows it), and
 `--widget` gives it a widget for the home screen: its icon, a title, a
 line and two buttons, which the app sets with `homeWidget` (its buttons
 come as `notificationActions()` with the tag "widget"). Retro DNS and
-Retro Podcast have one. `--links:myapp,https://foxoman.net/app` makes those
+Retro Podcast have one; an app that calls `homeWidgetPicture` (0.99.34) gets its picture there,
+drawn by the kit. `--links:myapp,https://foxoman.net/app` makes those
 links open the app -- a scheme of its own, or a web address's start -- (the
 link comes as `takeLink()`, `retroui/device`), and `--pip` lets it go on in a
 small window over the others (`pictureInPicture()`). `--overlay` lets it
@@ -737,6 +739,14 @@ it starts the app, and `notificationActions()` gives ("shortcut", "new"). `--tv`
 on a TV box's home row too (Android TV's launcher; no touch screen needed), with
 `--banner:banner.png` (320 x 180) as its picture there, else the icon. A `--java` folder's own
 native libraries, `DIR/lib/<abi>/*.so` (what its Java loads: a decoder), go in beside the app's.
+
+Work with no window (0.99.34): `--boot` runs the app's `onBoot` after the phone starts (a
+receiver for BOOT_COMPLETED); `--tile:"Swap=swap"` (up to three) puts a tile in the quick
+settings, its press `onTile("swap")`, its state `tileState`. An app that calls `startService`
+gets the foreground service and its permissions by itself (its type `specialUse` on Android 14,
+`dataSync` before), one that calls `appLabelOf` the right to see the launcher's apps. Shizuku
+(`packages/retro_shizuku`): `--maven:dev.rikka.shizuku:api:13.1.5
+--maven:dev.rikka.shizuku:provider:13.1.5`.
 
 `--screenshot:shot.png,4` (repeatable) installs the app, starts it and saves the device's screen
 four seconds later (adb) -- a quick look at a build without picking the phone up.
@@ -1391,7 +1401,11 @@ app's start while its window is made, and kept in the app's cache folder; one th
 compiler has not finished in 15 seconds passes Direct3D over for the next API, and the next starts
 of that version skip it at once (`d3d-stuck.txt` in the cache). The hang watcher writes in the
 fault log where a start sat for 30 seconds. `tests/test_hlslcompile.nim` compiles every shader with
-Windows' compiler -- the Windows runner runs it.
+Windows' compiler -- the Windows runner runs it. (0.99.34) Each compile runs in a helper process --
+the app's own program started with `--retro-d3d-compile` -- stopped past 15 seconds: a compiler
+that never ends holds the helper, not the app. A DLL's build compiles on its thread as before.
+Metal's libraries are compiled ahead as the app starts, and OpenGL's effect programs where the
+driver compiles in parallel (`RETRO_GL_AHEAD=0` turns that off).
 
 The shaders are written once, in `src/retroui/shaders` (GLSL 4.50); a change to one is made
 into every language by `python3 tools/shaders.py` (`src/retroui/shaders/vulkan`: Vulkan's alone,
@@ -1399,6 +1413,11 @@ SPIR-V only), which needs glslangValidator and
 spirv-val (`apt install glslang-tools spirv-tools`), spirv-cross (`apt install spirv-cross`)
 and naga (`cargo install naga-cli`). An app never needs them: `src/retroui/gpushaders.nim` is
 in the repository.
+
+An app's own shader (0.99.34): `python3 tools/shaders.py --effect my.frag` (the same tools) makes
+`myfx.nim` beside it -- its code for every API in it, so the app builds without them; keep the
+`.frag` and the `.nim` together, and make the `.nim` again when the `.frag` changes
+(`tools/shaders.py --check` checks examples/effects).
 
 ### Measuring on your devices
 
@@ -1628,7 +1647,9 @@ starts.
 
 | Setting | What it does |
 |---|---|
-| `RETRO_DRIVER=x11`, `wayland`, `kms`, `fb` | the driver on Linux and BSD (else the one there is) |
+| `RETRO_DRIVER=x11`, `wayland`, `kms`, `fb`, `term` | the driver on Linux and BSD (else the one there is; `term`, 0.99.34: in the terminal) |
+| `RETRO_TERM=kitty` / `cells` | (0.99.34) the terminal driver's way: pictures or half-block cells (else the terminal says: KITTY_WINDOW_ID, TERM, TERM_PROGRAM; `setTerminalWay`) |
+| `RETRO_TERM_SCALE=4` | (0.99.34) the terminal driver's cells: the app's pixels a cell's width (1-16; `setTerminalScale`) |
 | `RETRO_FRAME=classic` / `system` | the 3.1 frame the kit draws, or the system's |
 | `RETRO_CAPTION=1` | the phone's title bar on a desktop (`setPhoneCaption`) |
 | `RETRO_CEF_GPU=1` | (0.99.20, packages/retro_cef) Chromium draws with the GPU; else in software (`--disable-gpu`) |
@@ -1648,6 +1669,8 @@ starts.
 | `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
 | `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL (`setGpuMode`) (0.99.3: OpenGL on every system with a GPU -- macOS, iOS, Wayland, the screen driver, SDL too; `gpuDescription()` says why it is the CPU) |
 | `RETRO_FPS=1` | the frames' times over the app, at its top right (`showFrameTimes`; an Android app: `--es RETRO_FPS 1`, any APK; 0.99.3) |
+| `RETRO_EDITOR="code -g {file}:{line}"` | (0.99.34) the editor the inspector's Ctrl+F12 opens a control's line in (`openInEditor`; else `VISUAL`, `EDITOR`, VS Code) |
+| `RETRO_TEXT_WRITE=1` | (0.99.34) `matchesFrameText` writes the frame's text where it is kept instead of comparing |
 | `RETRO_PRESSES=1` | the control that took the last press drawn over the app, where it was asked (`showPresses`, 0.99.4) |
 | `RETRO_GOLDEN_WRITE=1` | `tests/test_golden.nim` makes the kept pictures again from the CPU's frames (0.99.3) |
 | `RETRO_LIVE_GPU_NEED=1` | the live check fails where the GPU renderer does not draw (0.99.3) |
@@ -1656,6 +1679,7 @@ starts.
 | `RETRO_VULKAN_STAGED=1` | Vulkan's numbers sent through a staging buffer to the device's own memory on any device, as on a graphics card (tests, 0.99.1) |
 | `RETRO_GPU_FRAMES=1` / `vulkan` / `d3d11` / `metal` | the CPU's frame shown through the GPU's API (`retroui/gpuframes` imported, 0.99.1) |
 | `RETRO_GLES2=1` | an OpenGL ES 3 context's shaders compiled as GLSL ES 1.00, as before 0.99.1 |
+| `RETRO_GL_AHEAD=0` | (0.99.34) OpenGL's effect programs not begun ahead at the start (where the driver compiles in parallel; `setGlAhead`) |
 | `RETRO_GPU_API=vulkan` / `metal` / `d3d12` / `d3d11` / `gl` / `angle` | the GPU's API the renderer draws with, that one alone, then the CPU (`vulkan,gl`: in that order) -- `setGpuApis`, 0.99.5; `d3d12`, `d3d11` 0.99.6; `angle` (`drawWithAngle`) with `retroui/gpuframes` imported, 0.99.2; `vkgl` (0.99.2 to 0.99.5) asks for Vulkan |
 | `RETRO_D3D_DEBUG=1` | Direct3D 12 and 11 made with their debug layer (Windows' Graphics Tools), what it says written on stderr ("D3D12 ERROR: ...") (0.99.6) |
 | `RETRO_D3D_WARP=1` | Direct3D draws with WARP, Windows' own on the processor (a CI's machine; 0.99.6) |
@@ -1726,6 +1750,7 @@ starts.
 | `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps; `modelsDir`) |
 | `RETRO_WEB=system` | every `webView` in the system's browser engine (`webEngine`) |
 | `RETRO_WEB_TOOLS=1` | the system's web view with its developer tools |
+| `RETRO_WEB_SHARE=0` | (0.99.34) each page of WebKitGTK a web process of its own (`webShareProcess`; shared by default: each page after the first some 55 MB less) |
 | `RETRO_SPELL=none` | no spell checking (else the system's checker, or Hunspell; `spellCheckOff`) |
 | `RETRO_SECRETS_DIR=FOLDER` | `saveSecret` keeps secrets in files there, not in the system's keychain (`secretsFolder`) |
 | `RETRO_HTTP_CURL_COMMAND=1` | `httpRequest` runs the `curl` program, not libcurl |

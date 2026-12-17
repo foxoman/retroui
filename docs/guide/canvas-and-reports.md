@@ -98,7 +98,8 @@ proc drawBitmap*(r: Rect; b: Bitmap)
 Draw `b` stretched into `r`; the pixels are sampled at the screen's
 full resolution, so a photo stays sharp at any zoom. A big picture drawn
 at a quarter of its size or less, the same two frames running, is drawn
-from a copy made at that size (`smallCopyBudget`).
+from a copy made at that size (`smallCopyBudget`). (0.99.22) An ETC2 picture goes to the GPU
+as it is; drawn by the processor, it is unpacked while it is drawn (the last four kept).
 
 ```nim
 proc drawBitmap*(r: Rect; b: Bitmap; radius: float; squircle = false)
@@ -324,6 +325,71 @@ The path of SVG path data `d` added ("M10 10 h 80 v 80 h -80 Z": the letters M L
 T A Z, small for relative), as the browser's `new Path2D(d)` reads it; what it can't read
 from there on is left out. 0.87.
 
+## pathPoints, pointAlong, alongPath, morphPath
+
+A path to move along and shapes made into others (0.99.34): `pointAlong(path, t)` the place `t` of the way along a path by its length and the way it goes there (`angle`), `alongPath(path, ms)` a thing going along it in time (`motion.alongPath` for points of your own), `morphPath(a, b, t)` the shape `t` of the way from one path to another, `pathPoints` a path as lines of points.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![pathPoints, pointAlong, alongPath, morphPath, normal](../controls/pathmotion-normal.png) | ![pathPoints, pointAlong, alongPath, morphPath, touch screen](../controls/pathmotion-touch-screen.png) | ![pathPoints, pointAlong, alongPath, morphPath, dark scheme](../controls/pathmotion-dark-scheme.png) |
+
+```nim
+canvas2d(ctx, 360, 180):
+  let road = newPath2D("M 20 150 C 90 10, 200 10, 240 100 S 320 170, 340 40")
+  ctx.strokeStyle = "#8a94a6"
+  ctx.lineWidth = 3
+  ctx.stroke(road)
+  for k in 0 .. 4:
+    let p = pointAlong(road, k / 4)
+    ctx.fillStyle = "#1f6feb"
+    ctx.beginPath()
+    ctx.circle(p.x, p.y, 5)
+    ctx.fill()
+  let at = pointAlong(road, 0.6)
+  ctx.save()
+  ctx.translate(at.x, at.y)
+  ctx.rotate(at.angle)
+  ctx.fillStyle = "#d9480f"
+  ctx.fill(newPath2D("M 12 0 L -8 -8 L -4 0 L -8 8 Z"))
+  ctx.restore()
+  let square = newPath2D("M 40 20 h 60 v 60 h -60 Z")
+  let star = newPath2D("M 70 14 L 80 40 L 106 42 L 86 58 L 92 84 L 70 70 L 48 84 L 54 58 L 34 42 L 60 40 Z")
+  ctx.fillStyle = "rgba(46, 125, 50, 0.85)"
+  ctx.fill(morphPath(square, star, 0.5))
+```
+
+**API**
+
+```nim
+proc pathPoints*(path: Path2D): seq[seq[(float, float)]]
+```
+
+(0.99.34) A kept path as lines of points, in its own coordinates -- its curves and arcs made
+into short lines --, one a subpath: what `alongPath` follows and `morphPath` mixes.
+
+```nim
+proc pointAlong*(path: Path2D; t: float): PathPosition
+```
+
+(0.99.34) The place `t` of the way along a kept path's first subpath, by its length, and the
+way it goes there (`motion.pointAlong`).
+
+```nim
+template alongPath*(path: Path2D; ms = 2000; loop = true; playing = true; curve = cvLinear;
+                    side = easeBoth; key = ""): PathPosition
+```
+
+(0.99.34) A thing moving along a kept path's first subpath -- `motion.alongPath` for a
+`Path2D` (one of SVG's `d`: `newPath2D("M 10 80 C 40 10, 65 10, 95 80")`).
+
+```nim
+proc morphPath*(a, b: Path2D; t: float; n = 0): Path2D
+```
+
+(0.99.34) The shape `t` of the way from path `a` to path `b`, subpath by subpath (one without
+a match shrinks to its middle, or grows from it), as a path of lines to fill or stroke:
+`motion.morphPoints` for each.
+
 ## A canvas's still layer: layer
 
 A part of the canvas that changes seldom -- a background, a dial's face -- drawn once into a picture of its own and put back one to one each frame (a copy, not a drawing again: `drawImage` of a picture one to one on whole pixels is copied straight in, fast at any size); its block runs again only when `version` changes. What moves is drawn after it: a frame costs what moves.
@@ -479,7 +545,7 @@ drawBitmapMesh(photo, 8, 1, pos)
 
 ## marqueeText, marquee, drawBitmapRound, tinted
 
-A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen; `fade = 16` fades its ends over 16 pixels while it glides (0.99.29). `marquee(text)` is one in the layout. `drawBitmapFaded(r, b, alpha, radius)` lays a picture over what is there, `alpha` of it (0.99.29). `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.
+A line that glides when it doesn't fit: `marqueeText(r, text)` -- still when it fits; when it doesn't, it glides left (`speed` pixels a second), round and round with a gap, resting at its start (`pause` ms), asking for its own frames only while it can be seen. `marquee(text)` is one in the layout. `drawBitmapRound(b, cx, cy, r, angle)` draws a picture cut into a disc -- its middle filling it, the edge soft -- turned: made once for the picture and its size, then only drawn (a record's label, a round avatar). `tinted(icon, color)` makes an icon one color: a picture on a styled button is drawn so.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -508,20 +574,22 @@ marqueeText(rect(r.x + dp(110), r.y + dp(52), dp(180), lineHeight()),
 
 ```nim
 proc marqueeText*(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0;
-                  pause = 1500; key = "")
+                  pause = 1500; key = ""; fade = 0)
 ```
 
 `s` in `r` on one line: when it fits, still; when it doesn't, gliding left `speed` logical
 pixels a second, round and round with a gap, resting `pause` ms at its start each time --
 a long song title in a player. Asks for its own frames only while it moves and can be seen
-(`wakeInShown`). `key` tells apart two with the same text (0.87).
+(`wakeInShown`). `key` tells apart two with the same text (0.87). `fade` (0.99.29): its ends
+faded over that many logical pixels while it does not fit -- the right one always, the left
+once it has moved off its start: words going under an edge, not cut by it.
 
 ```nim
-proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0)
+proc marquee*(s: string; w = 0; color = Color(); bold = false; speed = 30.0; fade = 0)
 ```
 
 A label of one line (`marqueeText`) in the layout, `w` wide (0: the room left): it glides
-when it doesn't fit (0.87).
+when it doesn't fit (0.87); `fade`: its ends faded (0.99.29).
 
 ```nim
 proc drawBitmapRound*(b: Bitmap; cx, cy, r: float; angle = 0.0; alpha = 255; smooth = true)

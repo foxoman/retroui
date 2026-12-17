@@ -40,7 +40,7 @@ const
             ("Tokyo", "Asia/Tokyo"), ("Sydney", "Australia/Sydney")]      # (their summer time kept: retroui/timezones)
   DayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   Orange = color(255, 90, 31)
-  Version = "2.18"
+  Version = "2.19"
   PageNames = ["Dial", "Focus", "Stopwatch", "World"]
   Digits = ["01110 10001 10001 10001 10001 10001 01110", "00100 01100 00100 00100 00100 00100 01110",
             "01110 10001 00001 00010 00100 01000 11111", "11110 00001 00001 01110 00001 00001 11110",
@@ -523,36 +523,53 @@ proc stopwatchPage(win: Rect; wide: bool) =
 
 # ---- page 4: the time in other cities ----------------------------------------------------------------
 
-proc worldPage(win: Rect; wide: bool) =
-  let (face, ink, th) = (ui.theme.field, ui.theme.text, ui.theme)
-  let (m, gap, t) = (dp(24), dp(10), now())
+var
+  worldAt = -1'i64                          # (the minute the cities were worked out for)
+  worldHead = ""
+  worldRows: seq[tuple[time, line: string; night: bool]]
+
+proc worldNow() =
+  ## (2.19: the cities' times, how far each is from here and their day -- worked out once a minute,
+  ## not each frame: the page's frames draw them, nothing more)
+  let t = now()
+  let minute = t.toTime.toUnix div 60
+  if minute == worldAt and worldRows.len == Cities.len: return
+  worldAt = minute
   let here = t.utcOffset div -60             # minutes east
   let known = zoneKnown(Cities[0][1])       # (the system's zone files are there to read)
+  worldHead = t.format("dddd d MMMM") & "  ·  " & t.format("HH:mm") & " here"
+  worldRows.setLen(0)
+  for (name, zoneName) in Cities:
+    let there = zoneTime(zoneName)
+    let diff = utcOffsetAt(zoneName) div 60 - here
+    let day = if not known: "No zone files" elif there.monthday == t.monthday: "Today" elif diff > 0: "Tomorrow" else: "Yesterday"
+    worldRows.add (two(there.hour) & ":" & two(there.minute),
+                   day & ", " & (if diff >= 0: "+" else: "-") & $(abs(diff) div 60) &
+                     (if abs(diff) mod 60 > 0: ":" & two(abs(diff) mod 60) else: "") & " h",
+                   there.hour < 6 or there.hour >= 18)
+
+proc worldPage(win: Rect; wide: bool) =
+  let (face, ink, th) = (ui.theme.field, ui.theme.text, ui.theme)
+  let (m, gap) = (dp(24), dp(10))
+  worldNow()
   text(win.x + m, win.y + dp(40) + rise(0), "World", ink, style(bold = true, size = 1.6))
-  text(win.x + m, win.y + dp(66) + rise(0), t.format("dddd d MMMM") & "  ·  " & t.format("HH:mm") & " here",
-       secondaryText(), style(size = 1.4))
+  text(win.x + m, win.y + dp(66) + rise(0), worldHead, secondaryText(), style(size = 1.4))
   let cols = if wide: 4 elif win.w >= dp(560): 3 else: 2
   let (cw, ch) = ((win.w - 2 * m - (cols - 1) * gap) div cols, dp(112))
   let area = rect(win.x, win.y + dp(108), win.w, win.h - dp(200))
   scrollArea("cities", area, (Cities.len + cols - 1) div cols * (ch + gap) + dp(40), cityScroll)
   pushClip(area)
-  for i, (name, zoneName) in Cities:
+  for i, (name, _) in Cities:
     let c = rect(win.x + m + i mod cols * (cw + gap), area.y + dp(8) + i div cols * (ch + gap) - cityScroll + rise(1 + i div cols),
                  cw, ch)
     if not intersects(c, area): continue
-    let there = zoneTime(zoneName)
-    let diff = utcOffsetAt(zoneName) div 60 - here
-    let day = if not known: "No zone files" elif there.monthday == t.monthday: "Today" elif diff > 0: "Tomorrow" else: "Yesterday"
-    let night = there.hour < 6 or there.hour >= 18
+    template w: untyped = worldRows[i]
     card(c)
-    disc(float(c.x + c.w - dp(20)), float(c.y + dp(22)), float(dp(5)), if night: mixColor(ink, face, 0.3) else: Orange)
+    disc(float(c.x + c.w - dp(20)), float(c.y + dp(22)), float(dp(5)), if w.night: mixColor(ink, face, 0.3) else: Orange)
     text(c.x + dp(12), c.y + dp(12), name, ink, style(bold = true))
-    template str: untyped = keptText(there.hour * 60 + there.minute, two(there.hour) & ":" & two(there.minute))
-    dots(float(c.x + dp(12)), float(c.y + dp(44)), min(float(cw - dp(24)), float(dp(110))) / dotsWidth(str, 1), str, ink, face)
-    text(c.x + dp(12), c.y + ch - dp(24),
-         keptText(hash(day) !& hash(diff), day & ", " & (if diff >= 0: "+" else: "-") & $(abs(diff) div 60) &
-                  (if abs(diff) mod 60 > 0: ":" & two(abs(diff) mod 60) else: "") & " h"),
-         secondaryText(), style(size = smallText(0.8)))
+    dots(float(c.x + dp(12)), float(c.y + dp(44)), min(float(cw - dp(24)), float(dp(110))) / dotsWidth(w.time, 1), w.time,
+         ink, face)
+    text(c.x + dp(12), c.y + ch - dp(24), w.line, secondaryText(), style(size = smallText(0.8)))
   text(win.x + m, area.y + (Cities.len + cols - 1) div cols * (ch + gap) + dp(16) - cityScroll, gpuDescription(),
        th.line, style(size = smallText(0.75)))
   popClip()

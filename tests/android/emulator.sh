@@ -6,8 +6,10 @@
 # results in live/device), the stream check (tests/android/streamcheck.sh, 0.99.7: a film with
 # AC-3 sound through retro_exoplayer and FFmpeg's decoders, its results in live/stream), the Java
 # check (tests/android/javacheck.sh, 0.99.16: the cache folder, a sound off the frame, the polls'
-# garbage in Java, notifyAt with the app closed; its results in live/java), then every app opened
-# and driven (tests/android/apps.sh). Ends with 1 when one of them failed.
+# garbage in Java, notifyAt with the app closed; its results in live/java), the audit check
+# (tests/android/auditcheck.sh, 0.99.34: a WebView's keys and its telling the app, Back over a
+# dialog, the font size, a cutout sideways, a mouse's pointer; its results in live/audit), then
+# every app opened and driven (tests/android/apps.sh). Ends with 1 when one of them failed.
 #
 # (0.99.19) Each check has 20 minutes at most: one that hung (the device check, since 0.99.16 --
 # its app stopped when uiautomator let go of accessibility) took the job's 90 with it, and none
@@ -41,7 +43,11 @@ java=0
 if [ -f build/javacheck.apk ]; then
   bounded sh tests/android/javacheck.sh build/javacheck.apk live/java; java=$?
 fi
+audit=0
+if [ -f build/auditcheck.apk ]; then
+  bounded sh tests/android/auditcheck.sh build/auditcheck.apk live/audit; audit=$?
+fi
 sh tests/android/apps.sh build/apps/list.txt; apps=$?
 alive || echo "FAIL the emulator stopped answering during the apps"
 [ $live -eq 0 ] && [ $gpu -eq 0 ] && [ $dev -eq 0 ] && [ $stream -eq 0 ] && [ $java -eq 0 ] &&
-  [ $apps -eq 0 ]
+  [ $audit -eq 0 ] && [ $apps -eq 0 ]

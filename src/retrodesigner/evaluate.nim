@@ -8,10 +8,13 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[tables, strutils]
+import std/[tables, strutils, math]
 import compiler/[ast, idents]
 import retroui
-import source, registry, values, model
+import source, registry, values, model, timeline
+
+var timelineMs* = 0.0
+  ## (0.99.34) Where the Motion pane's play head is: a `keyframes(...)` line drawn as it is then.
 
 type
   Eval* = object
@@ -169,7 +172,12 @@ proc valueOf*(e: var Eval; n: PNode): Value =
       if args.len == 1:
         let v = e.valueOf(args[0])
         if c == "float" and v.kind == vkInt: return Value(kind: vkFloat, f: float(v.i))
+        if c == "int" and v.kind == vkFloat: return Value(kind: vkInt, i: int(round(v.f)))
         return v
+    of "keyframes":
+      # (0.99.34: drawn as it is at the Motion pane's play head)
+      let (ok, t) = e.design.src.readTrack(n, "")
+      if ok: return Value(kind: vkFloat, f: t.valueAt(timelineMs))
     of "color", "rgb", "rgba":
       var xs: seq[int]
       for a in args:

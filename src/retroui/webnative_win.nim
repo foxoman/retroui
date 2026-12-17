@@ -22,7 +22,7 @@ type
     vtbl: ptr UncheckedArray[pointer]
 
   HandlerKind = enum hkNone, hkEnv, hkController, hkNavStart, hkNavDone, hkMessage, hkNewWindow,
-                     hkCapture, hkPermission, hkResource, hkFull
+                     hkCapture, hkPermission, hkResource, hkFull, hkChanged
   Handler = object
     vtbl: ptr array[4, pointer]
     refs: int32
@@ -145,6 +145,9 @@ proc hInvoke(this: ptr Handler; a, b: pointer): HRESULT {.stdcall.} =
   of hkPermission: onPermission(this.view, cast[Com](b))
   of hkResource: onResource(this.view, cast[Com](b))
   of hkFull: onFull(this.view)
+  of hkChanged: discard          # (its address, its title, its history, its loading: the app told)
+  # (0.99.34: every event of a page tells the app -- it takes the page then, not each second)
+  if this.kind notin {hkNone, hkEnv, hkController}: webNativeChanged()
   0
 
 proc newHandler(kind: HandlerKind; view = -1): ptr Handler =
@@ -277,6 +280,10 @@ proc onController(view: int; err: HRESULT; c: Com) =
   discard wv.call(44, AddHandler)(wv, newHandler(hkNewWindow, view), addr token)
   discard wv.call(23, AddHandler)(wv, newHandler(hkPermission, view), addr token)
   discard wv.call(52, AddHandler)(wv, newHandler(hkFull, view), addr token)   # (full screen)
+  # (0.99.34: its loading, its address, its history and its title changing told -- add_ContentLoading,
+  # add_SourceChanged, add_HistoryChanged, add_DocumentTitleChanged)
+  for slot in [9, 11, 13, 46]:
+    discard wv.call(slot, AddHandler)(wv, newHandler(hkChanged, view), addr token)
   # the block list: WebView2 asks for those addresses only, and is refused them
   let blocks = blockListNow()
   if blocks.hosts.len + blocks.patterns.len > 0:
@@ -611,3 +618,5 @@ proc webNativeTake*(key: string): WebNativeState =
   v.st.asked.setLen(0)
   v.st.snapshot = nil
   v.st.kept = 0
+
+webNativeTells = true                # (0.99.34: every event of a page told -- `hInvoke`)

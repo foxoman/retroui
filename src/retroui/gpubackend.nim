@@ -12,6 +12,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import uirelays/coords
+import gpushaders
 
 type
   GpuApi* = enum
@@ -109,6 +110,19 @@ type
     etc2*: bool                ## (0.99.22) it reads ETC2 pictures as they are (`tkEtc2`)
     instances*: bool           ## (0.99.23) it draws a rectangle a record (`drawInst`)
 
+  GpuEffect* = ref object
+    ## (0.99.34) An app's own effect: a fragment shader written once in GLSL 4.50 and made into
+    ## every backend's language by `tools/shaders.py --effect` (`retroui/effects` draws it).
+    id*: int                     ## (its number, made by `newEffect`: each backend's program for it)
+    info*: ShaderInfo            ## its numbers (`uSize`, `uTime` the kit's) and its texture
+    es100*, es300*: string       ## OpenGL ES 2 and 3, WebGL, OpenGL 2.1
+    spirv*: seq[uint32]          ## Vulkan
+    msl*, hlsl*, wgsl*: string   ## Metal, Direct3D 11 and 12, WebGPU
+    cpu*: proc (u, v: float32; p: openArray[float32]): uint32 {.nimcall.}
+      ## The same effect for the processor (nil: none): a pixel's 0xAARRGGBB at `u`, `v` (0..1 from
+      ## the top left), `p` its numbers as the shader's block has them (`effects.effectInput` reads
+      ## the picture given).
+
   GpuBackend* = object
     ## A GPU's API, as the renderer uses it. Every proc is set; the renderer calls them on the
     ## thread frames are drawn on.
@@ -172,6 +186,11 @@ type
       ## picture's top left lies in the buffer (0..1), then its top side, then its left side.
       ## `buf` nil: whether it can. What it kept of the buffers drawn into `into` goes with it
       ## (`freeTexture`).
+    effect*: proc (e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.nimcall.}
+      ## (0.99.34; may be nil) An app's effect drawn over all of `dst` (a `tkTarget` texture), put in
+      ## place (`blCopy`), reading `src` (a `tkColor` texture; 0: none): `params` its block of numbers
+      ## as the shader lays them out, a float at each 4 bytes. Its rows and colours as the bitmaps'
+      ## (the shader writes .bgra): shown with `gpuShowBackendTexture`.
 
   GpuBackendMaker* = proc (): GpuBackend {.nimcall.}
 

@@ -81,6 +81,59 @@ A number typed, or a little sum that makes one -- "1200/2", "40+15",
 brackets, decimals, spaces; thousands separators (",") ignored. False (`v`
 left alone) when it is not one yet ("12*"), divides by nothing, or is too big.
 
+## dragNumber, dragNumbers
+
+A number dragged across, as an editor's inspector has them: right more, left less, `speed` a pixel (Shift ten times as fast, Alt a tenth). A click without a drag, or Enter, types in it; the arrows step it. `label` a tab at its left -- X red, Y green, Z blue (`axisColor`). `dragNumbers` two to four side by side: a point, a size, a rotation (0.99.34).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![dragNumber, dragNumbers, normal](../controls/dragnumber-normal.png) | ![dragNumber, dragNumbers, touch screen](../controls/dragnumber-touch-screen.png) | ![dragNumber, dragNumbers, dark scheme](../controls/dragnumber-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![dragNumber, dragNumbers, keyboard focus](../controls/dragnumber-keyboard-focus.png) | ![dragNumber, dragNumbers, disabled](../controls/dragnumber-disabled.png) |
+
+```nim
+var shotPos: array[3, float32] = [12.0'f32, 4.5, 0]
+var shotOpacity = 80.0
+
+dragNumbers(shotPos, w = 380)
+dragNumber(shotOpacity, speed = 1, lo = 0, hi = 100, decimals = 0, w = 200,
+           label = "Opacity")
+```
+
+**API**
+
+```nim
+proc dragNumber*(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2; w = 80;
+                 label = ""; enabled = true): bool {.discardable.}
+```
+
+(0.99.34) A number dragged across: right more, left less, `speed` a pixel (Shift ten times
+as fast, Alt a tenth) -- a position's, a size's, a strength's, as an editor's inspector has
+them. A click without a drag (or Enter) types in it (`numberEdit`'s field: Enter or a click
+away takes it, Esc leaves it); with the keyboard the arrows step it. `label`: a tab at its
+left ("X": red, "Y": green, "Z": blue -- `axisColor`). Kept from `lo` to `hi`, shown and kept
+to `decimals` places. True when `v` changed.
+
+```nim
+proc dragNumbers*[T: SomeFloat](v: var openArray[T]; speed = 0.1; lo = NegInf; hi = Inf;
+                                decimals = 2; w = 0; labels = "XYZW"; enabled = true): bool {.discardable.}
+```
+
+(0.99.34) Two to four `dragNumber`s side by side, one for each of `v` -- a point's x and y, a
+size, a colour's or a rotation's x, y, z (and w) --, `labels`' letters on their tabs (""
+none), `w` the whole row's width (0: the room there is). True when any changed.
+
+```nim
+proc axisColor*(label: string): Color
+```
+
+(0.99.34) The colour of an axis's tab (`dragNumber`): X red, Y green, Z blue, W and any other
+the accent's.
+
 ## numberSpin, spin with wrap
 
 `numberSpin` a number with decimals -- a type size in points, a length in millimeters -- with arrows, and with `sizes` a list of the usual ones beside it, as a font's size box has; it shows no more decimals than it needs. `wrap` (on `spin` too): stepping past an end goes round to the other, as a clock's minutes.

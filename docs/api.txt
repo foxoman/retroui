@@ -7,8 +7,10 @@ module retroui
   proc appFrameDone()
   proc closeApp()
   proc followSystemColors()
+  proc homeWidgetPicture(key: string; w: int; h: int; draw: proc () {.closure.}): bool
   proc keepLook(name: string)
   proc openApp(title: string; w: int; h: int; theme = ui.theme; frame = wfAsBuilt; userFrame = true; gpu = gpuMode(); zoom = 0; scale = 0; font = uiFont(); id = ""; icon = ""; look = ""; resizable = true; version = ""; captionIcon = false; captionAlign = caCenter; captionStyle = TextStyle())
+  proc schemePair(light: Theme; dark: Theme; followSystem = true; useDark = false)
   proc setLook(look: UiLook)
   proc setLook(look: UiLook; dark: bool)
 
@@ -19,6 +21,7 @@ module retroui/admin
   proc posixCommand(exe: string; args: openArray[string]): string
   proc runAsAdmin(key: string; exe: string; args: openArray[string] = []; why = ""): AdminRun
   proc runAsRoot(key: string; command: string; why = ""): AdminRun
+  proc runAsRootNow(command: string; why = ""): AdminRun
   proc windowsArgs(args: openArray[string]): string
   type AdminRun fields: state code output
   type AdminState enum: adNone adWaiting adDone adRefused adFailed
@@ -256,12 +259,22 @@ module retroui/barcode
   type BarcodeRead fields: kind text row turned
 
 module retroui/bgcheck
+  proc canRunAtBoot(): bool
   proc inBackgroundCheck(): bool
   proc onBackgroundCheck(check: BackgroundCheck)
+  proc onBoot(work: BootWork)
+  proc onTile(work: TileWork)
   proc retroBackgroundCheck(): cint
+  proc retroHeadlessCall(what: cstring; arg: cstring): cint
+  proc runAtBoot(on: bool): bool
+  proc runsAtBoot(): bool
   proc scheduleBackgroundCheck(minutes: int): bool
+  proc tileState(action: string; on: bool; text = ""): bool
   type BackgroundCheck
+  type BootWork
+  type TileWork
   var bgExitHooks
+  var headlessHooks
 
 module retroui/bigpicture
   proc bigPictureInfo(path: string): tuple[w, h: int, kind: string]
@@ -440,6 +453,7 @@ module retroui/business
   proc addDays(d: Date; n: int): Date
   proc addMonths(d: Date; n: int): Date
   proc addNumber(s: var string; v: float; decimals = 2; thousands = true)
+  proc axisColor(label: string): Color
   proc badgeDots(x: int; cy: int; colors: openArray[Color]; ring: Color)
   proc badgeDotsW(n: int): int
   proc beginNode(label: string; expanded: var bool; leaf = false; icon = true; pic = Icon(); id = ""; hasKids = true): bool
@@ -464,6 +478,8 @@ module retroui/business
   proc dayNumber(d: Date): int
   proc daysInMonth(year: int; month: int): int
   proc downloadsDir(): string
+  proc dragNumber(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2; w = 80; label = ""; enabled = true): bool
+  proc dragNumbers(v: var openArray[T]; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2; w = 0; labels = "XYZW"; enabled = true): bool
   proc endNode()
   proc endSplit()
   proc endTree()
@@ -637,15 +653,18 @@ module retroui/canvas2d
   proc measureText(c: Canvas2D; text: string): TextMetrics
   proc miterLimit(c: Canvas2D): float
   proc miterLimit=(c: Canvas2D; v: float)
+  proc morphPath(a: Path2D; b: Path2D; t: float; n = 0): Path2D
   proc moveTo(c: Canvas2D; x: float; y: float)
   proc moveTo(p: Path2D; x: float; y: float)
   proc newCanvas2D(w: int; h: int; pixelRatio = 1.0): Canvas2D
   proc newPath2D(): Path2D
   proc newPath2D(d: string): Path2D
   proc parseColor(s: string; c: var uint32): bool
+  proc pathPoints(path: Path2D): seq[seq[(float, float)]]
   proc pixelHeight(c: Canvas2D): int
   proc pixelRatio(c: Canvas2D): float
   proc pixelWidth(c: Canvas2D): int
+  proc pointAlong(path: Path2D; t: float): PathPosition
   proc putImageData(c: Canvas2D; data: ImageData; dx: int; dy: int)
   proc putImageData(c: Canvas2D; data: ImageData; dx: int; dy: int; dirtyX: int; dirtyY: int; dirtyW: int; dirtyH: int)
   proc putLayer(c: Canvas2D; key: string; fresh: bool)
@@ -696,6 +715,7 @@ module retroui/canvas2d
   proc transform(c: Canvas2D; a: float; b: float; cc: float; d: float; e: float; f: float)
   proc translate(c: Canvas2D; x: float; y: float)
   proc width(c: Canvas2D): float
+  template alongPath(path: Path2D; ms = 2000; loop = true; playing = true; curve = cvLinear; side = easeBoth; key = ""): PathPosition
   template canvas2d(ctx: untyped; w: int; h: int; body: untyped)
   template canvas2dWith(ctx: untyped; w: int; h: int; options: CanvasOptions; body: untyped)
   template layer(c: Canvas2D; key: string; version: int; lc: untyped; body: untyped)
@@ -1401,6 +1421,8 @@ module retroui/core
   var ringDrawn
   var scrollFeel
   var smoothScrolling
+  var sourcePlaces
+  var sourcePlacesOn
   var stopAppHooks
   var systemColors
   var themeFade
@@ -1817,6 +1839,14 @@ module retroui/edgetrace
   proc simplify(pts: seq[(float, float)]; tolerance: float): seq[(float, float)]
   type EdgeMap fields: w h scale gw gh detail strength index chains
 
+module retroui/effects
+  proc closeEffect(e: GpuEffect; key = "")
+  proc drawEffect(r: Rect; e: GpuEffect; params: openArray[float32] = []; input: Bitmap = nil; key = "")
+  proc effectBlock(e: GpuEffect; w: int; h: int; time: float; params: openArray[float32]): seq[float32]
+  proc effectInput(u: float32; v: float32): uint32
+  proc moves(e: GpuEffect): bool
+  proc newEffect(info: ShaderInfo; es100: string; es300: string; spirv: openArray[uint32]; msl: string; hlsl: string; wgsl: string): GpuEffect
+
 module retroui/etc2
   const GlEtc2Rgb
   const GlEtc2Rgba
@@ -1860,6 +1890,7 @@ module retroui/exr
   proc writeExr(w: int; h: int; px: openArray[float32]; half = true; compression = "zip"): string
 
 module retroui/extras
+  const SchemeStarts
   const basicColors
   proc avatar(name: string; size = 0; color = Color()): bool
   proc badge(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
@@ -1877,6 +1908,7 @@ module retroui/extras
   proc colorDialogResult(key: string; c: var Color): bool
   proc colorPicker(c: var Color; enabled = true): bool
   proc colorWell(c: var Color; key: string; w = 0; title = "Color"; enabled = true; alpha = false): bool
+  proc darkOf(s: SchemeColors): SchemeColors
   proc dismissToast()
   proc drawFacts(x: int; y: int; w: int; facts: openArray[(string, string)]; bottom = high(int)): int
   proc drawMeter(r: Rect; frac: float; color = Color(); id: Id = 0)
@@ -1907,6 +1939,11 @@ module retroui/extras
   proc quietInk(bg = Color()): Color
   proc rating(v: var int; stars = 5; enabled = true): bool
   proc restoreCustomColors(s: Settings)
+  proc schemeCode(s: SchemeColors): string
+  proc schemeEditor(s: var SchemeColors; key: string; preview = true): bool
+  proc schemeOf(s: SchemeColors): Theme
+  proc scrollPageBegin(key: string; maxW = 600; margin = -1)
+  proc scrollPageEnd(bottomPad = 16)
   proc searchBox(s: var string; placeholder = "Search"; w = 0; enabled = true): bool
   proc segmented(options: openArray[string]; sel: var int; w = 0; enabled = true): bool
   proc sparkline(values: openArray[float]; w = 0; h = 0; color = Color(); fillUnder = true)
@@ -1926,12 +1963,15 @@ module retroui/extras
   template card(title: string; body: untyped)
   template expander(label: string; open: var bool; body: untyped)
   template navPages(page: int; body: untyped)
+  template scrollPage(key: string; body: untyped)
+  template scrollPage(key: string; maxW: int; margin: int; bottomPad: int; body: untyped)
   template surface(s: Surface; body: untyped)
   type BannerKind enum: bkInfo bkSuccess bkWarning bkError
   type ChipEvent fields: clicked closed
   type DropZone fields: files browse over
   type LineViewEvent fields: activated copied
   type NavTransition enum: ptNone ptFade ptSlide
+  type SchemeColors fields: accent paper ink dark
   type Surface fields: blur face corner shadow border pad
   var customColors
   var navTransition
@@ -1943,7 +1983,8 @@ module retroui/feed
   proc removed(f: var Feed; at: int; n: int)
   proc scrollBy(f: var Feed; px: int)
   proc scrollTo(f: var Feed; row: int)
-  type Feed fields: refreshing loading error empty refresh more retry tapped first last
+  proc toEnd(f: var Feed)
+  type Feed fields: refreshing loading error empty refresh more retry tapped first last follow atEnd newBelow older
 
 module retroui/feeds
   proc clockText(seconds: int): string
@@ -2786,6 +2827,7 @@ module retroui/glapi
   const GL_MAX_TEXTURE_SIZE
   const GL_NEAREST
   const GL_NO_ERROR
+  const GL_NUM_EXTENSIONS
   const GL_NUM_PROGRAM_BINARY_FORMATS
   const GL_ONE
   const GL_ONE_MINUS_SRC_ALPHA
@@ -2833,7 +2875,7 @@ module retroui/glapi
   type GLint
   type GLsizei
   type GLuint
-  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D vertexAttribDivisor drawElementsInstanced getProgramBinary programBinary programParameteri
+  type GlTable fields: ok es getString getIntegerv getError viewport clearColor clear enable disable blendFunc colorMask scissor genTextures deleteTextures bindTexture activeTexture texImage2D texSubImage2D texParameteri pixelStorei readPixels createShader shaderSource compileShader getShaderiv getShaderInfoLog deleteShader createProgram attachShader bindAttribLocation linkProgram getProgramiv getProgramInfoLog useProgram deleteProgram getUniformLocation uniform1i uniform2f genBuffers deleteBuffers bindBuffer bufferData vertexAttribPointer enableVertexAttribArray drawArrays finish flush blendFuncSeparate genFramebuffers deleteFramebuffers bindFramebuffer framebufferTexture2D checkFramebufferStatus uniform1f uniform1fv uniform4f blendColor disableVertexAttribArray genRenderbuffers deleteRenderbuffers bindRenderbuffer renderbufferStorage framebufferRenderbuffer drawElements depthFunc depthMask uniform3f mapBufferRange unmapBuffer fenceSync clientWaitSync deleteSync invalidateFramebuffer copyTexSubImage2D compressedTexImage2D vertexAttribDivisor drawElementsInstanced getProgramBinary programBinary programParameteri getStringi maxShaderCompilerThreads
 
 module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
@@ -2877,8 +2919,9 @@ module retroui/gpubackend
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
-  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim drawCalls warm video
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim drawCalls warm video effect
   type GpuBackendMaker
+  type GpuEffect fields: id info es100 es300 spirv msl hlsl wgsl cpu
   type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor etc2 instances
   type Inst fields: x0 y0 x1 y1 u0 v0 u1 v1 top foot mode shape
   type Tex
@@ -3255,6 +3298,7 @@ module retroui/htmlview
   var useSystemWebView
   var webEngine
   var webEngineChosen
+  var webSleepAfter
 
 module retroui/http
   proc formDecode(s: string): seq[(string, string)]
@@ -3534,12 +3578,17 @@ module retroui/inks
   type SpotKind enum: skNormal skTransparent skOpaque skOpaqueIgnore
 
 module retroui/inspect
+  proc editorCommand(file: string; line: int): seq[string]
   proc findNode(tree: openArray[AccessNode]; name: string; roles: set[AccessRole] = {}; nth = 0): int
+  proc frameText(places = false): string
+  proc frameText(tree: openArray[AccessNode]; places = false): string
   proc frameTimesShown(): bool
   proc inspectorShown(): bool
+  proc matchesFrameText(path: string; places = false): bool
   proc nodeAt(tree: openArray[AccessNode]; x: int; y: int): int
   proc nodeLine(n: AccessNode): string
   proc nodeRect(n: AccessNode): Rect
+  proc openInEditor(file: string; line = 1): bool
   proc pressesAreShown(): bool
   proc showFrameTimes(on = true)
   proc showInspector(on = true)
@@ -4257,6 +4306,7 @@ module retroui/motion
   const springSmooth
   const springSnappy
   converter toAnimation(s: Spring): Animation
+  proc alongPathAt(id: Id; pts: openArray[(float, float)]; ms = 2000; closed = false; loop = true; playing = true; curve = cvLinear; side = easeBoth): PathPosition
   proc animateAt(id: Id; target: Color; how: Animation = springSmooth): Color
   proc animateAt(id: Id; target: Rect; how: Animation = springSmooth): Rect
   proc animateAt(id: Id; target: float; how: Animation = springSmooth): float
@@ -4271,15 +4321,19 @@ module retroui/motion
   proc keyframesAt(id: Id; frames: openArray[tuple[ms: int, value: float]]; curve = cvCubic; side = easeBoth; loop = true; playing = true): float
   proc mix(a: Rect; b: Rect; t: float): Rect
   proc mix(a: float; b: float; t: float): float
+  proc morphPoints(a: openArray[(float, float)]; b: openArray[(float, float)]; t: float; n = 0; closed = true): seq[(float, float)]
   proc movingAt(id: Id): bool
   proc playLength(steps: openArray[Tween]; together = false): int
   proc playedAt(id: Id; forward: bool; steps: openArray[Tween]; together = false; loop = false): seq[float]
+  proc pointAlong(pts: openArray[(float, float)]; t: float; closed = false): PathPosition
   proc presenceAt(id: Id; shown: bool; ms = 180; msOut = -1; enter = false): Presence
   proc reducedMotion(): bool
+  proc resampled(pts: openArray[(float, float)]; n: int; closed = false): seq[(float, float)]
   proc sprungAt(id: Id; target: float; spec = springSmooth; start = NaN): float
   proc staggeredAt(id: Id; i: int; ms = 220; step = 40; maxDelay = 400): float
   proc travelledAt(id: Id; r: Rect; spec = springSmooth): Rect
   proc tween(a: float; b: float; ms = 300; curve = cvCubic; side = easeEnd; delay = 0): Tween
+  template alongPath(pts: openArray[(float, float)]; ms = 2000; closed = false; loop = true; playing = true; curve = cvLinear; side = easeBoth; key = ""): PathPosition
   template animate(target: T; how: Animation = springSmooth; key = ""): T
   template animateChanges(how: Animation = springSmooth; body: untyped)
   template dragSnap(r: Rect; snaps: openArray[(int, int)] = []; key = ""; spec = springSnappy): Drag
@@ -4288,6 +4342,7 @@ module retroui/motion
   template flung(hit: Hit; step: var int; pitch: float; steps: Slice[int]; key = ""; vertical = false; spec = springSnappy): Fling
   template glided(r: Rect; key = ""; spec = springSmooth): Rect
   template keyframes(frames: openArray[tuple[ms: int, value: float]]; curve = cvCubic; side = easeBoth; loop = true; playing = true; key = ""): float
+  template morphed(a: openArray[(float, float)]; b: openArray[(float, float)]; toB: bool; how: Animation = springSmooth; n = 0; closed = true; key = ""): seq[(float, float)]
   template played(forward: bool; steps: openArray[Tween]; together = false; loop = false; key = ""): seq[float]
   template presence(shown: bool; ms = 180; msOut = -1; key = ""; enter = false): Presence
   template sprung(target: float; spec = springSmooth; key = ""; start = NaN): float
@@ -4298,6 +4353,7 @@ module retroui/motion
   type Drag fields: r dragging dropped snapped
   type EaseSide enum: easeEnd easeStart easeBoth
   type Fling fields: pos held moving
+  type PathPosition
   type Presence fields: present t leaving
   type Spring fields: response damping
   type Tween fields: a b ms delay curve side
@@ -7628,6 +7684,16 @@ module retroui/secrets
   proc saveSecret(app: string; name: string; value: string): bool
   var secretsFolder
 
+module retroui/service
+  proc canRunService(): bool
+  proc onServiceTick(ms: int; work: ServiceTick)
+  proc serviceRunning(): bool
+  proc startService(title: string; text: string; glyph = ""; buttons: openArray[string] = []): bool
+  proc stopService()
+  proc updateService(title: string; text: string; progress = -1)
+  type ServiceTick
+  var ticks
+
 module retroui/sha2
   proc finish(s: var Sha256): Sha256Digest
   proc hmacSha256(key: openArray[char]; data: openArray[char]): Sha256Digest
@@ -7809,6 +7875,12 @@ module retroui/spell
   type AutoCorrectKind enum: acReplace acSuggest acSuggestArabic acCapitalize
   var spellCheckOff
 
+module retroui/svganim
+  proc readSvgAnimation(path: string): SvgAnimation
+  proc svgAnimationAt(id: Id; a: SvgAnimation; w: int; h: int; playing = true; loop = true): Rect
+  proc svgAnimationTime(id: Id; a: SvgAnimation; playing = true; loop = true): float
+  template svgAnimation(a: SvgAnimation; w: int; h: int; playing = true; loop = true; key = ""): Rect
+
 module retroui/svgimport
   proc `*`(m: SvgMatrix; n: SvgMatrix): SvgMatrix
   proc apply(m: SvgMatrix; p: (float, float)): (float, float)
@@ -7816,10 +7888,12 @@ module retroui/svgimport
   proc invert(m: SvgMatrix): SvgMatrix
   proc parsePathData(d: string): Path
   proc parseSvg(data: string; base = ""; hidden = false): SvgDoc
+  proc parseSvgAnimation(data: string; base = ""): SvgAnimation
   proc placeSvg(d: Doc; data: string; box: Rect; color = 0xFF000000'u32; asGroup = true; base = ""; hidden = false): seq[Layer]
   proc rasterizeSvg(data: string; w: int; h: int; color = 0xFF000000'u32): Bitmap
   proc rasterizeSvg(doc: SvgDoc; w: int; h: int; color = 0xFF000000'u32): Bitmap
   proc svgFont(family: string; weight = 400; italic = false): tuple[family, style: string]
+  proc svgFrame(a: SvgAnimation; t: float): SvgDoc
   proc svgMap(doc: SvgDoc; x0: float; y0: float; x1: float; y1: float): SvgMatrix
   proc svgMask(doc: SvgDoc; masks: seq[int]; clips: seq[int]; m: SvgMatrix; w: int; h: int): seq[uint8]
   proc svgPieces(doc: SvgDoc; box: (float, float, float, float); color = 0xFF000000'u32): seq[SvgPiece]
@@ -7828,6 +7902,7 @@ module retroui/svgimport
   proc svgShapes(doc: SvgDoc; box: (float, float, float, float); color = 0xFF000000'u32): seq[tuple[name: string, shape: ShapeData]]
   proc svgSize(doc: SvgDoc): (float, float)
   proc svgTextData(t: SvgText; m: SvgMatrix; color = 0xFF000000'u32): TextData
+  type SvgAnimation fields: duration
   type SvgClip fields: parts clips bounds rect
   type SvgClipPart fields: path evenOdd clips
   type SvgDoc fields: width height viewBox hasViewBox alignX alignY slice title items clips groups masks texts images patterns filters skipped
@@ -7865,6 +7940,7 @@ module retroui/switches
   proc setFrameTimelines(on: bool)
   proc setFrontBufferInk(on: bool)
   proc setGameInput(on = true)
+  proc setGlAhead(on: bool)
   proc setGlPrograms(on: bool)
   proc setGlTiming(on: bool)
   proc setGles2Shaders(on = true)
@@ -7889,6 +7965,8 @@ module retroui/switches
   proc setSystemDarkTaken(dark: bool)
   proc setSystemWebEngine(on = true)
   proc setTearing(on: bool)
+  proc setTerminalScale(px: int)
+  proc setTerminalWay(way: string)
   proc setThemeAtStart(theme: string)
   proc setTouchUi(on = true)
   proc setUnbufferedTouch(on: bool)
@@ -7922,8 +8000,11 @@ module retroui/sysmon
   const HistoryLength
   proc addBytesText(s: var string; n: int64)
   proc addRateText(s: var string; bytesPerSecond: float)
+  proc appIconOf(package: string): string
+  proc appLabelOf(package: string): string
   proc appendHistory(path: string; s: Sample)
   proc bytesText(n: int64): string
+  proc canListProcesses(): bool
   proc connections(): tuple[list: seq[Connection], why: string]
   proc endProcess(p: ProcInfo; force = false): string
   proc endProcessTree(p: ProcInfo; force = false): string
@@ -7931,9 +8012,11 @@ module retroui/sysmon
   proc loadHistory(path: string; since: float; points = 300): seq[HistoryPoint]
   proc monitorHistory(): seq[HistoryPoint]
   proc monitorHistoryInto(into: var seq[HistoryPoint])
+  proc parseOthers(text: string; s: Sample = nil): seq[ProcInfo]
   proc rateText(bytesPerSecond: float): string
   proc setMonitorInterval(ms: int)
   proc setPriority(p: ProcInfo; nice: int): string
+  proc setProcessInterval(ms: int)
   proc setStartupEnabled(item: StartupItem; on: bool): string
   proc startMonitor(everyMs = 1000)
   proc startupItems(): seq[StartupItem]
@@ -7944,11 +8027,13 @@ module retroui/sysmon
   type DiskInfo fields: name readRate writeRate busy
   type HistoryPoint fields: at cpu memUsed memPercent diskRate netRate cores
   type NetInfo fields: name rxRate txRate rxTotal txTotal
-  type ProcInfo fields: pid ppid name exe command user state cpu memory threads readRate writeRate cpuSeconds started nice
+  type ProcInfo fields: pid ppid name exe command user state cpu memory threads readRate writeRate cpuSeconds started nice swapped package label
   type Sample fields: at cpu cores memTotal memUsed memAvailable memCached swapTotal swapUsed disks volumes nets battery charging uptime processes threadCount seesAll stale readMs memInfo swaps swappiness zramSize zramStored zramCompressed zramAlgorithm pressure lowMemory lowThreshold
   type StartupItem fields: name command where enabled canChange forAll
   type SwapArea fields: name kind size used priority
   type VolumeInfo fields: path device total free
+  var privilegedHere
+  var privilegedShell
   var sampleWakes
 
 module retroui/system
@@ -8599,6 +8684,7 @@ module retroui/uirelays/atspi
 module retroui/uirelays/backend
   proc initBackend()
   proc useScreen(): bool
+  proc useTerminal(): bool
   proc useWayland(): bool
 
 module retroui/uirelays/coords
@@ -8730,6 +8816,11 @@ module retroui/uirelays/drivers/pixbuf
   proc takeDamage(b: var PixBuf): Rect
   proc union(a: Rect; b: Rect): Rect
   type PixBuf fields: px w h stride clip clipped damage serial
+
+module retroui/uirelays/drivers/term_driver
+  proc initTermDriver()
+  proc parse(s: string): int
+  proc termAvailable(): bool
 
 module retroui/uirelays/drivers/wakepipe
   proc drainWakePipe()
@@ -9328,6 +9419,7 @@ module retroui/webnative
   var webFramesBySnapshot
   var webNativeTells
   var webPageBase
+  var webShareProcess
 
 module retroui/webp
   proc decodeWebp(data: string): Bitmap
@@ -9496,6 +9588,7 @@ module retroui/widgets
   proc goodBack(): Color
   proc goodColor(): Color
   proc goodInk(): Color
+  proc harmonyScheme(accent: Color; paper: Color; ink: Color; dark: bool): Theme
   proc hdDetail(): bool
   proc hideMenu(s: MenuShown)
   proc hotFace(): Color

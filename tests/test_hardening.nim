@@ -197,9 +197,11 @@ block noCommandLineInApps:
   # raises in an Android app (no command line). The apps and the kit's
   # modules ask `appArguments` (none there); only it, the update's restart
   # on a desktop and the Magazine and Book examples (command-line tools) may
-  # ask Nim.
+  # ask Nim -- and (0.99.34) d3dshaders, Windows' alone, whose program started as Direct3D's
+  # compiling helper reads its own words before the kit starts.
   doAssert appArguments() == commandLineParams()
-  let allowed = ["src/retroui/core.nim", "src/retroui/update.nim", "examples/magazine.nim", "examples/book.nim"]
+  let allowed = ["src/retroui/core.nim", "src/retroui/update.nim", "examples/magazine.nim", "examples/book.nim",
+                 "src/retroui/d3dshaders.nim"]
   let root = currentSourcePath().parentDir.parentDir
   var bad: seq[string]
   for dir in ["src/retroui", "examples"]:

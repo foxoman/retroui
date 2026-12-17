@@ -1,9 +1,24 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.34
+
+- A rounded mask with only a picture (or one fill) in each corner is rounded by the GPU's shader
+  as it draws. Anything else in a corner -- a dim over the picture, a progress line, a placeholder
+  -- makes the GPU copy what is under the corner and put it back, a break in its drawing each:
+  draw those outside the mask, rounded themselves (`roundRect(r, radius, c)`,
+  `gradientFill(r, top, bottom, radius = ...)`, `shimmer(r, radius)`) or clear of the corners.
+  The speed log's "GPU masks' corners copied" counts them; "GPU flushes" the breaks.
+- What changes once a minute (a clock's text, a city's time, "Today") is worked out when the
+  minute changes and kept, not in each frame.
+- A `memo`'s inputs are what that part shows: a counter bumped by every save of the app draws
+  every card again with it.
+- Dots of a dot matrix: `discs(points, r, c)` for each glyph (dots apart are drawn by the
+  shader, the answer kept wherever the glyph moves).
 
 ## New in 0.99.26
 

@@ -197,8 +197,9 @@ proc inPictureInPicture*(): bool
 
 The app is in its small window over the others now: show its video alone, no controls.
 (0.99.18, Android) The answer kept, asked of Java again when the system says the small window
-came or went (its own notice), every 2 seconds besides -- a frame's ask was 0.7 to 2.7 ms of
-Ramsa TV's player frames.
+came or went (its own notice), every 10 seconds besides -- a frame's ask was 0.7 to 2.7 ms of
+Ramsa TV's player frames (0.99.34: once 12.7 on a TV box: every 2 seconds, as before, was
+too often for a notice that comes anyway).
 
 ```nim
 proc dragToApps*(paths: openArray[string]; text = ""): bool {.discardable.}
@@ -286,7 +287,8 @@ proc restoreState*[T](name: string; default: T): T
 ```
 
 The state `name` as it was kept (`keepState`) when the app was paused or ended last;
-`default` the first time, or when it can't be read.
+`default` the first time, or when it can't be read -- and in a test's run (`setTestMode`,
+`RETRO_TEST=1`: 0.99.32), which neither reads nor writes one.
 
 ```nim
 proc writeStates*()

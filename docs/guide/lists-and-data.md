@@ -652,7 +652,7 @@ lineView(100000, proc (i: int): string =
 **API**
 
 ```nim
-proc lineView*(count: int; line: proc (i: int): string; sel: var int;
+proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
                height = -1; w = 0; mono = true; numbers = false;
                wrap = false): LineViewEvent {.discardable.}
 ```
@@ -661,7 +661,17 @@ A fast read-only view of `count` lines (only the visible ones are asked
 for): logs, big text files, hex dumps. A click (or the arrows) selects
 a line, Shift or a mouse drag extends, Ctrl+A all, Ctrl+C copies them.
 The wheel scrolls (Shift + the wheel sideways), a finger drags. `wrap`
-is off: long lines scroll sideways.
+is off: long lines scroll sideways. (0.99.27) `lineInto` writes line `i` into `s` (emptied
+for it, its room kept from line to line): nothing made a frame -- `textFileView`'s and
+`hexFileView`'s.
+
+```nim
+proc lineView*(count: int; line: proc (i: int): string; sel: var int;
+               height = -1; w = 0; mono = true; numbers = false;
+               wrap = false): LineViewEvent {.discardable.}
+```
+
+`lineView` with each line made by `line` (a text of its own each frame for each line shown).
 
 ## dualList
 

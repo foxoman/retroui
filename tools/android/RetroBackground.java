@@ -24,6 +24,28 @@ public class RetroBackground extends JobService {
   static volatile Context app;                 // the application's Context
 
   static native int nativeCheck(String dataDir);
+  static native int nativeCall(String dataDir, String what, String arg);
+
+  /** (0.99.34) The app's other work with no window -- "boot" (RetroBoot), "tile" with its action
+   *  (RetroTile), "service" (RetroService started again) --, on a thread with a real stack: the
+   *  app's native library loaded and its start run first when this process has neither
+   *  (android_glue.c's uirelays_bg_native_call). `then` (may be null) runs after it. */
+  static void run(Context c, final String what, final String arg, final Runnable then) {
+    app = c.getApplicationContext();
+    final String dir = c.getFilesDir().getAbsolutePath();
+    Thread t = new Thread(null, new Runnable() {
+      public void run() {
+        try {
+          System.loadLibrary("main");
+          nativeCall(dir, what, arg);
+        } catch (Throwable e) {
+          Log.e("uirelays", what + " with no window failed", e);
+        }
+        if (then != null) then.run();
+      }
+    }, "retro-" + what, 8L << 20);
+    t.start();
+  }
 
   @Override
   public boolean onStartJob(final JobParameters params) {

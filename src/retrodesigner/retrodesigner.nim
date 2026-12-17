@@ -14,7 +14,7 @@
 import std/[os, strutils, tables, osproc, sequtils, math, algorithm]
 import compiler/[ast, idents]
 import retroui
-import source, registry, values, model, evaluate, lock
+import source, registry, values, model, evaluate, lock, timeline
 import std/macros
 
 const retroDesignerPackages {.strdefine.} = ""
@@ -41,7 +41,7 @@ app "Untitled", 480, 320:
       discard
 """
   RowLike = ["row", "rowPx", "toolbar", "statusRow", "adaptive", "kpiRow", "menubar"]
-  Looks = ["Normal", "Touch screen", "Dark", "Right to left"]
+  Looks = ["Normal", "Touch screen", "Dark", "Right to left", "Own colors"]
 
 type
   Undo = tuple[text: string; line: int]
@@ -74,6 +74,7 @@ var
   treeH = 220
   rightTab = 0
   look = 0
+  ownColors = SchemeStarts[0].light   # (0.99.34: the Colors tab's scheme, the page in it by Look: Own colors)
   previewOn = false
   # Widget Box
   boxSearch = ""
@@ -116,6 +117,17 @@ var
   nameAsk = false                  # the Name It dialog
   nameText = ""
   nameFor: Item
+  # the Motion pane (0.99.34: the page's lines of keyframes)
+  tracks: seq[Track]
+  tracksText = ""                  # (the file's text and page they were read for)
+  tracksPage = -1
+  trackSel = 0
+  keySel = -1
+  keyDrag = -1                     # a key being dragged along its track
+  playing = false
+  playStart = 0                    # (ui.now as it began, less where the head was)
+  keyMs, keyValue = ""
+  animPick = 0
 
 # ---- the file ----------------------------------------------------------------------------------
 
@@ -1094,6 +1106,7 @@ proc applyLook(k: int; body: proc ()) =
     for t in builtinThemes:
       if t.name == "Dark": ui.theme = t.theme
   of 3: ui.rtl = true
+  of 4: ui.theme = schemeOf(ownColors)
   else: discard
   try: body()
   finally:
@@ -1730,6 +1743,215 @@ proc variablesPane() =
       if src.text != was: status = "Renamed " & old & " to " & nw
       renameTo = ""
 
+# ---- the Motion pane (0.99.34) ----------------------------------------------------------------------
+
+proc readTracks() =
+  ## (the page's lines of keyframes: in its controls' arguments, in its `let`s and `var`s)
+  tracks.setLen(0)
+  tracksText = src.text
+  tracksPage = pageIdx
+  let pg = page()
+  if pg == nil: return
+  for it in pg.root.walk:
+    if it.call != nil and it.kind in {ikControl, ikEvent, ikValue, ikBlock}:
+      let params = it.chosenOverload
+      for i, p in params:
+        let a = it.argNode(params, i)
+        if a != nil: src.tracksIn((if a.kind == nkExprEqExpr: a[1] else: a), it.name & "'s " & p.name, tracks)
+    elif it.kind == ikCode and it.node != nil and it.node.kind in {nkLetSection, nkVarSection}:
+      for d in it.node:
+        if d.kind == nkIdentDefs and d.len >= 3: src.tracksIn(d[^1], src.textOf(d[0]), tracks)
+  trackSel = clamp(trackSel, 0, max(0, tracks.high))
+  if trackSel < tracks.len and keySel >= tracks[trackSel].keys.len: keySel = -1
+
+proc writeKeys(t: Track; keys: seq[TimeKey]) =
+  ## (the track's keys written into the file, one change)
+  let e = src.keysEdit(t, keys)
+  tryChange(proc (): string = apply(src.text, [e]), t.line)
+  status = "Keys of " & t.what & ": " & keysText(keys)
+
+proc animateParam(it: Item; pi: int) =
+  ## (a number of the control's made a line of keyframes, from it back to it)
+  let params = it.chosenOverload
+  if pi < 0 or pi >= params.len: return
+  let p = params[pi]
+  let a = it.argNode(params, pi)
+  let v = if a == nil: p.default
+          elif a.kind == nkExprEqExpr: src.textOf(a[1])
+          else: src.textOf(a)
+  var n = 0.0
+  try: n = parseFloat(v.strip)
+  except ValueError:
+    status = p.name & " is code, not a number: written as keyframes by hand"
+    return
+  discard n
+  let code = animatedCode(v, p.kind == kInt)
+  tryChange(proc (): string = src.setArg(it.call, pi, p.name, code, a), it.line)
+  status = p.name & " of " & it.name & " animated: drag its keys on the timeline"
+
+proc timelineStrip(t: Track; r: Rect) =
+  ## (the track drawn: its time along, a diamond a key, the play head; keys chosen, dragged, added)
+  let th = ui.theme
+  fill(r, th.window)
+  outlineRect(r, th.frame)
+  let span = max(100, int(float(t.length) * 1.15))
+  let x0 = r.x + dp(8)
+  let w = r.w - dp(16)
+  proc xOf(ms: float): int = x0 + int(ms / float(span) * float(w))
+  proc msOf(x: int): int = int(round(float(x - x0) / float(w) * float(span) / 10)) * 10
+  # (its ruler: a tick each 100 ms, a number each second or half)
+  let step = if span > 4000: 1000 elif span > 1500: 500 else: 100
+  var ms = 0
+  while ms <= span:
+    let x = xOf(float(ms))
+    fill(rect(x, r.y + 1, 1, (if ms mod (step * 2) == 0: dp(8) else: dp(4))), th.shadow)
+    if ms mod (step * 2) == 0: text(x + 2, r.y + 1, $ms, th.gray)
+    ms += step
+  # (its values, a line through the track, low at the foot)
+  var lo = Inf
+  var hi = -Inf
+  for k in t.keys:
+    lo = min(lo, k.value)
+    hi = max(hi, k.value)
+  if hi - lo < 1e-9: hi = lo + 1
+  let gy = r.y + dp(18)
+  let gh = r.h - dp(30)
+  proc yOf(v: float): int = gy + gh - int((v - lo) / (hi - lo) * float(gh))
+  var px, py = -1
+  for i in 0 .. 60:
+    let m = float(t.length) * float(i) / 60
+    let x = xOf(m)
+    let y = yOf(keyframeValue(t.keys, m, t.curve))
+    if px >= 0:
+      let (a, b) = (min(py, y), max(py, y))
+      fill(rect(px, a, max(1, x - px), max(1, b - a + 1)), mixColor(th.window, th.select, 0.35))
+    px = x
+    py = y
+  # (the keys)
+  var hit = -1
+  for i, k in t.keys:
+    let c = rect(xOf(float(k.ms)) - dp(5), yOf(k.value) - dp(5), dp(11), dp(11))
+    let on = i == keySel
+    fill(c, if on: th.select else: th.text)
+    if on: outlineRect(rect(c.x - 2, c.y - 2, c.w + 4, c.h + 4), th.select)
+    if mouseIn(c): hit = i
+  # (the play head)
+  let head = xOf(clamp(timelineMs, 0, float(span)))
+  fill(rect(head, r.y, 1, r.h), color(200, 40, 40))
+  if readOnly or inEditor: return
+  if ui.pressed and mouseIn(r):
+    if hit >= 0:
+      keySel = hit
+      keyDrag = hit
+      keyMs = $t.keys[hit].ms
+      keyValue = valueText(t.keys[hit].value)
+    elif ui.clicks >= 2:
+      # (a key added where the double click is, its value the line's there)
+      let at = max(0, msOf(ui.mx))
+      let (keys, k) = withKey(t.keys, (at, keyframeValue(t.keys, float(at), t.curve)))
+      keySel = k
+      writeKeys(t, keys)
+    else:
+      # (the play head put there: the page drawn as it is then)
+      playing = false
+      timelineMs = float(max(0, msOf(ui.mx)))
+  if keyDrag >= 0 and keyDrag < t.keys.len:
+    if ui.mouseDown:
+      let at = max(0, msOf(ui.mx))
+      timelineMs = float(at)
+      fill(rect(xOf(float(at)), r.y, 1, r.h), th.select)
+    if ui.released:
+      let at = max(0, msOf(ui.mx))
+      if at != t.keys[keyDrag].ms:
+        let (keys, k) = movedKey(t.keys, keyDrag, at)
+        keySel = k
+        writeKeys(t, keys)
+      keyDrag = -1
+
+proc colorsPane() =
+  ## (0.99.34) A scheme of the app's own from three colours (`schemeEditor`): the page shown in it
+  ## by Look: Own colors; Copy as code gives the line for the app's start.
+  if schemeEditor(ownColors, "designer", preview = false): look = 4
+  label("The page in them: Look: Own colors. Copy as code: the scheme as a line of Nim -- " &
+        "`ui.theme = harmonyScheme(...)` at the app's start, or both in `schemePair`.",
+        color = ui.theme.gray)
+
+proc motionPane() =
+  if tracksText != src.text or tracksPage != pageIdx: readTracks()
+  let it = if sel.len > 0: sel[0] else: nil
+  # (a number of the chosen control animated)
+  if it != nil and it.call != nil and not readOnly and not inEditor:
+    var names: seq[string]
+    var idx: seq[int]
+    for i, p in it.chosenOverload:
+      if p.kind in {kInt, kFloat}:
+        names.add p.name
+        idx.add i
+    if names.len > 0:
+      row([-1, 0]):
+        animPick = clamp(animPick, 0, names.high)
+        combo(names, animPick)
+        if button("&Animate"): animateParam(it, idx[animPick])
+      tooltip "Its number made a line of keyframes (`keyframes` of retroui/motion) for the timeline to change"
+  if tracks.len == 0:
+    label "This page moves nothing yet: choose a control and Animate"
+    label "one of its numbers, or write `keyframes([(0, 0.0), (300, 1.0)])`."
+    return
+  var names: seq[string]
+  for t in tracks: names.add t.what & "  (line " & $t.line & ")"
+  let before = trackSel
+  combo(names, trackSel)
+  if trackSel != before: keySel = -1
+  let t = tracks[clamp(trackSel, 0, tracks.high)]
+  # (played: the page drawn as the app draws it, again and again)
+  if playing:
+    timelineMs = float(ui.now - playStart)
+    if not t.loop and timelineMs >= float(t.length):
+      timelineMs = float(t.length)
+      playing = false
+    else:
+      if t.loop and t.length > 0: timelineMs = timelineMs mod float(t.length)
+      wakeIn(16)
+  timelineStrip(t, place(available(), dp(110)))
+  row:
+    if button(if playing: "&Stop" else: "&Play"):
+      playing = not playing
+      if playing: playStart = ui.now - int(timelineMs)
+    label "at " & $int(timelineMs) & " ms: " & valueText(t.valueAt(timelineMs))
+  if readOnly or inEditor: return
+  row([60, -1, 0]):
+    label "C&urve:"
+    var c = ord(t.curve)
+    var curves: seq[string]
+    for v in Curve: curves.add $v
+    if combo(curves, c):
+      let code = curves[c]
+      tryChange(proc (): string = src.setArg(t.call, CurveArg, "curve", code), t.line)
+    var lp = t.loop
+    if checkbox("&Loop", lp):
+      tryChange(proc (): string = src.setArg(t.call, LoopArg, "loop", $lp), t.line)
+  if keySel >= 0 and keySel < t.keys.len:
+    row([60, -1, 60, -1]):
+      label "&Time:"
+      edit keyMs
+      label "&Value:"
+      edit keyValue
+    row:
+      if button("Set &Key", isDefault = true):
+        try:
+          let ms = parseInt(keyMs.strip)
+          let v = parseFloat(keyValue.strip)
+          var (keys, k) = movedKey(t.keys, keySel, ms)
+          keys[k].value = v
+          keySel = k
+          writeKeys(t, keys)
+        except ValueError: status = "A key's time is whole milliseconds, its value a number"
+      if button("&Delete Key", enabled = t.keys.len > 2):
+        writeKeys(t, withoutKey(t.keys, keySel))
+        keySel = -1
+  else:
+    label "Click a key to change it; double-click the track to add one.", color = ui.theme.gray
+
 # ---- keys -------------------------------------------------------------------------------------
 
 proc ctrl(k: KeyCode): bool = CtrlPressed in ui.mods and ui.key == k and not ui.keyUsed
@@ -2031,11 +2253,13 @@ proc main() =
           vsplit(treeH, -1):
             treePane()
           do:
-            tabs(rightTab, ["Properties", "Events", "Variables"]):
+            tabs(rightTab, ["Properties", "Events", "Variables", "Motion", "Colors"]):
               case rightTab
               of 0: propertiesPane()
               of 1: eventsPane()
-              else: variablesPane()
+              of 2: variablesPane()
+              of 3: motionPane()
+              else: colorsPane()
     # (the designer's keys: after the panes, which take theirs first)
     if not (openDlg or saveDlg or askSave or settingsOpen or aboutOpen or nameAsk): keys()
     # the dialogs

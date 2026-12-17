@@ -6,11 +6,14 @@
 ## (0.99.33, #15) Compiled on a thread of its own, from the app's start -- while the window is made --
 ## and waited for a time at most: a compile that does not end (one Windows' compiler stuck on a loop
 ## it unrolled) passes Direct3D over for the next API, and the next starts of this version skip it.
+## (0.99.34) Each compile in a process of its own -- the app's own program, started with
+## `--retro-d3d-compile` --, ended when it runs past its time: a stuck compiler costs nothing after.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 when defined(windows):
-  import std/[os, strutils, locks, monotimes, times]
+  import std/[os, strutils, locks, monotimes, times, osproc]
+  from std/cmdline import commandLineParams
   import gpubackend, gpushaders
   import uirelays/screen
   import uirelays/drivers/winimport
@@ -39,9 +42,9 @@ when defined(windows):
     for c in s:
       result = (result xor uint64(ord(c))) * 0x100000001b3'u64
 
-  proc keptPath(hlsl, target: string): string =
+  proc keptPath(hlsl, target: string; prefix = "d3d-"): string =
     if gpuCacheFolder.len == 0: ""
-    else: gpuCacheFolder / ("d3d-" & toHex(fnv64(gpuKitVersion & "\0" & target & "\0" & hlsl)) & "-" & target & ".dxbc")
+    else: gpuCacheFolder / (prefix & toHex(fnv64(gpuKitVersion & "\0" & target & "\0" & hlsl)) & "-" & target & ".dxbc")
 
   proc compileNow(hlsl, target: string; why: var string): string =
     ## (`hlsl` compiled to DXBC for `target`, here and now)
@@ -56,16 +59,65 @@ when defined(windows):
       return ""
     blobBytes(code)
 
+  const CompileLimitMs = 15_000         # (a compile's time at most -- the slowest seen is under 2 s)
+  const HelperArg = "--retro-d3d-compile"
+  const ownProcesses = not (compileOption("app", "lib") or compileOption("app", "staticlib"))
+    ## (a DLL's "own program" is its host's: there, compiled on the thread as in 0.99.33)
+
+  when ownProcesses:
+    # (0.99.34: the app's program started to compile one shader -- `HelperArg TARGET IN OUT` --
+    # answers here, as the kit's modules start, before the app's own code runs)
+    block helper:
+      let args = commandLineParams()
+      if args.len == 4 and args[0] == HelperArg:
+        var why = ""
+        let r = try: compileNow(readFile(args[2]), args[1], why) except CatchableError: ""
+        if r.len == 0:
+          try: stderr.write why except IOError: discard
+          quit(1)
+        try: writeFile(args[3], r) except CatchableError: quit(1)
+        quit(0)
+
+  proc compileApart(hlsl, target: string; why: var string; killed: var bool): string =
+    ## (0.99.34) `hlsl` compiled by the app's program started for it, ended past `CompileLimitMs`
+    ## (`killed`); where no process can be started, here, on this thread
+    when ownProcesses:
+      let dir = getTempDir() / ("retro-d3d-" & $getCurrentProcessId())
+      let stem = dir / toHex(fnv64(target & "\0" & hlsl))
+      try:
+        createDir(dir)
+        writeFile(stem & ".hlsl", hlsl)
+      except CatchableError:
+        return compileNow(hlsl, target, why)
+      var p: Process
+      try:
+        p = startProcess(getAppFilename(), args = [HelperArg, target, stem & ".hlsl", stem & ".dxbc"],
+                         options = {poParentStreams})
+      except CatchableError, OSError:
+        return compileNow(hlsl, target, why)
+      let code = try: p.waitForExit(CompileLimitMs) except CatchableError: -1   # (ended past it)
+      try: p.close() except CatchableError: discard
+      if code == -1:
+        killed = true
+        why = "Windows' shader compiler did not end " & target & " in " & $(CompileLimitMs div 1000) &
+              " seconds: Direct3D passed over"
+      elif code == 0:
+        result = try: readFile(stem & ".dxbc") except CatchableError: ""
+      if result.len == 0 and not killed and why.len == 0: why = "HLSL " & target & ": not compiled"
+      for ext in [".hlsl", ".dxbc"]:
+        try: removeFile(stem & ext) except CatchableError: discard
+    else:
+      compileNow(hlsl, target, why)
+
   # (0.99.33: the compiles asked, done on a thread of their own -- the app's thread waits for its
-  # one a time at most, #15)
+  # one a time at most, #15; 0.99.34: the thread starts a process for each, ended past its time)
   type D3dJob = object
     hlsl, target, dxbc, why: string
-    taken, done: bool
+    taken, done, killed: bool
   var jobLock: Lock
   var jobs: seq[D3dJob]                 # (guarded by jobLock; let go of once the start is done)
   var worker: Thread[void]
   var workerRuns, workerMade, stuck = false
-  const CompileLimitMs = 15_000         # (a compile's time at most -- the slowest seen is under 2 s)
   initLock(jobLock)
 
   proc work() {.thread.} =
@@ -87,10 +139,12 @@ when defined(windows):
             t = jobs[at].target
         if at < 0: return
         var why = ""
-        let r = compileNow(h, t, why)
+        var killed = false
+        let r = compileApart(h, t, why, killed)
         withLock jobLock:
           jobs[at].dxbc = r
           jobs[at].why = why
+          jobs[at].killed = killed
           jobs[at].done = true
 
   proc ask(hlsl, target: string; fresh: bool): int =
@@ -122,12 +176,12 @@ when defined(windows):
     if p.len == 0: return false
     try: fileExists(p) and readFile(p).strip == gpuKitVersion except CatchableError: false
 
-  proc d3dShader*(hlsl, target: string; why: var string; fresh = false): string =
+  proc d3dShader*(hlsl, target: string; why: var string; fresh = false; prefix = "d3d-"): string =
     ## (`hlsl` as DXBC for `target` -- "vs_5_0", "ps_5_0", "ps_4_0"...: the one kept, else compiled
     ## and kept; `fresh`: compiled again, the kept one thrown away. 0.99.33: compiled on the
     ## compiling thread, waited for 15 seconds at most: longer, Direct3D passed over -- for this
     ## start and this version's next, #15)
-    let path = keptPath(hlsl, target)
+    let path = keptPath(hlsl, target, prefix)
     if path.len > 0 and not fresh:
       try:
         if fileExists(path):
@@ -140,14 +194,29 @@ when defined(windows):
             "): Direct3D passed over"
       return ""
     let i = ask(hlsl, target, fresh)
-    let until = getMonoTime() + initDuration(milliseconds = CompileLimitMs)
+    # (its own time, and the time of the compiles asked before it -- each ended past its own)
+    var ahead = 0
+    withLock jobLock:
+      for k in 0 ..< i:
+        if not jobs[k].done: inc ahead
+    let until = getMonoTime() + initDuration(milliseconds = CompileLimitMs * (ahead + 1) + 5_000)
     while true:
-      var done = false
+      var done, killed = false
       withLock jobLock:
         if jobs[i].done:
           done = true
+          killed = jobs[i].killed
           result = jobs[i].dxbc
           if result.len == 0: why = jobs[i].why
+      if killed:
+        stuck = true
+        let p = stuckPath()
+        if p.len > 0:
+          try:
+            createDir(parentDir(p))
+            writeFile(p, gpuKitVersion & "\n")
+          except CatchableError: discard
+        return ""
       if done: break
       if getMonoTime() > until:
         # (its thread left to it -- it cannot be stopped safely --, this version's next starts told)
@@ -199,6 +268,18 @@ when defined(windows):
                        (fxVertHlsl, lensFragHlsl, lensFragInfo.paramBytes),
                        (fxVertHlsl, materialFragHlsl, materialFragInfo.paramBytes)]
     ## (as d3d11backend.c and d3d12backend.c number them: the frame's rectangles, then the passes)
+
+  const d3dEffectSlot* = d3dPrograms.len
+    ## (0.99.34: an app's effect `e` is program d3dEffectSlot + e.id -- PrAll in the C backends: 32 of them)
+
+  proc d3dEffectCode*(e: GpuEffect; model: string; why: var string): (string, string) =
+    ## (0.99.34) An app's effect's two shaders as DXBC of `model`: the passes' vertex shader, its own
+    ## pixel shader -- kept as "d3dfx-...", which a start does not throw away as another version's)
+    # shortcut: an effect's kept DXBC of an older version stays in the cache folder; swept if many apps' pile up
+    if e.id >= 32 or e.hlsl.len == 0: return ("", "")
+    let v = d3dShader(fxVertHlsl, "vs_" & model, why)
+    if v.len == 0: return ("", "")
+    (v, d3dShader(e.hlsl, "ps_" & model, why, prefix = "d3dfx-"))
 
   proc d3dProgOf*(f: FxPass): cint =
     case f

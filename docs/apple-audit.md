@@ -248,11 +248,17 @@ The audit ran on Linux, in a window kept in memory:
 - **Apple Pay, Sign in with Apple, widgets, Live Activities**: the kit draws none of them; an app
   that adds them follows Apple's own buttons and rules, not the kit's.
 
+**Tried in CI** (0.99.34): `tests/test_macreal.nim` on the macOS runner -- a real Cocoa window's
+menu bar (About first in the app's menu, Settings… with Command-comma, no Exit in File) and the
+system's Dark appearance followed within seconds, then light again (`defaults write -g
+AppleInterfaceStyle Dark`). An iPad's pointer (0.99.34: hover, the wheel, the trackpad's scroll,
+the right button, the I-beam over text) is built by CI's iOS Simulator job, not tried by a hand.
+
 ## Checks to run again
 
 - `tests/test_apple.nim`, `tests/test_touchpages.nim`: the fixes above, kept fixed.
 - `EXAMPLES_FOR=macosx sh tools/examplescheck.sh` and `EXAMPLES_FOR=ios`: the Mac's and iOS's
   code read as they build it.
 - On a Mac: an app's About in the app's menu, Settings… with Command-comma, no Exit in File; the
-  Mac dark, the app dark; Increase Contrast on, edges firmer. On an iPhone: the text size changed
+  Mac dark, the app dark (`tests/test_macreal.nim` on a Mac: both); Increase Contrast on, edges firmer. On an iPhone: the text size changed
   in Settings, the app's text following.

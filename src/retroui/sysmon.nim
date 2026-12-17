@@ -89,6 +89,9 @@ type
                              ## pid, which process it is (an id is used again)
     nice*: int               ## its priority: -20 (first) .. 19 (last); Windows'
                              ## classes as -10 (high), -5, 0, 5, 10 (idle)
+    swapped*: int64          ## (0.99.34) bytes of it in swap (Linux, an Android app through root)
+    package*: string         ## (0.99.34, Android) the app's package it is ("" a program of the system's)
+    label*: string           ## (0.99.34, Android) ... and the app's name, as its launcher shows it
   CoreInfo* = object
     use*: float              ## percent; -1 unknown
     mhz*: int                ## its speed now (0 unknown)
@@ -201,6 +204,80 @@ type
     nets: Table[string, tuple[rx, tx: int64]]
 
 var raw: Raw                  # (the sampler's thread only)
+
+when androidApp:
+  import admin {.all.}              # (0.99.34: root's su, waited for -- the others' processes)
+  from uirelays/services import systemCall
+  var labels: Table[string, string] # (an app's name by its package, asked once)
+
+var
+  processEvery = when androidApp: 0 else: 1000
+    ## (0.99.34: how often an Android app reads the others' processes -- `setProcessInterval`)
+  privilegedShell*: proc (command: string): tuple[ok: bool; output: string] {.nimcall, gcsafe.}
+    ## (0.99.34) A shell with more rights than the app's where there is no root -- the retro_shizuku
+    ## package sets it --: an Android app's processes, swap areas, zram and pressure read through it.
+  privilegedHere*: proc (): bool {.nimcall, gcsafe.}
+    ## (0.99.34) ... and whether it can run now (Shizuku running and letting the app in).
+
+proc parseOthers*(text: string; s: Sample = nil): seq[ProcInfo] =
+  ## (0.99.34) The processes in what `ps -A -o PID,PPID,RSS,NAME`, then `grep -H '^VmSwap'
+  ## /proc/*/status`, then (optional) /proc/swaps and /proc/memory/pressure wrote, apart by
+  ## lines of "---": each with its memory and swap; an app's package (a name with a dot and no
+  ## slash) its `package`. The swap areas and the pressure go to `s` when it is given and has none.
+  let parts = text.split("---\n")
+  var at: Table[int, int]
+  if parts.len > 0:
+    for line in parts[0].splitLines:
+      let f = line.splitWhitespace
+      if f.len < 4 or f[0] == "PID": continue
+      var p = ProcInfo(name: f[3 .. ^1].join(" "))
+      p.pid = (try: parseInt(f[0]) except ValueError: continue)
+      p.ppid = (try: parseInt(f[1]) except ValueError: 0)
+      p.memory = (try: parseBiggestInt(f[2]) * 1024 except ValueError: 0'i64)
+      let n = p.name.split(':')[0]
+      if '.' in n and '/' notin n and n.len > 2: p.package = n
+      at[p.pid] = result.len
+      result.add p
+  if parts.len > 1:
+    for line in parts[1].splitLines:
+      # "/proc/123/status:VmSwap:      1234 kB"
+      if not line.startsWith("/proc/"): continue
+      let slash = line.find('/', 6)
+      if slash < 0: continue
+      let pid = (try: parseInt(line[6 ..< slash]) except ValueError: continue)
+      let f = line.splitWhitespace
+      if f.len >= 2 and pid in at:
+        result[at[pid]].swapped = (try: parseBiggestInt(f[1]) * 1024 except ValueError: 0'i64)
+  if s != nil and parts.len > 2 and s.swaps.len == 0:
+    let lines = parts[2].splitLines
+    for i in 1 ..< lines.len:
+      let f = lines[i].splitWhitespace
+      if f.len >= 5:
+        s.swaps.add SwapArea(name: f[0], kind: f[1],
+                             size: (try: parseBiggestInt(f[2]) * 1024 except ValueError: 0'i64),
+                             used: (try: parseBiggestInt(f[3]) * 1024 except ValueError: 0'i64),
+                             priority: (try: parseInt(f[4]) except ValueError: 0))
+  if s != nil and parts.len > 3 and s.pressure < 0:
+    for line in parts[3].splitLines:
+      if line.startsWith("some"):
+        for f in line.splitWhitespace:
+          if f.startsWith("avg10="): s.pressure = (try: parseFloat(f[6 .. ^1]) except ValueError: -1.0)
+
+proc canListProcesses*(): bool =
+  ## (0.99.34) Every process can be listed with its memory: a computer (its own ways); an Android
+  ## app on a rooted device or with a package's shell (`privilegedShell`: retro_shizuku). False on
+  ## an Android app without either -- Android shows an app its own process alone --, iOS, the web.
+  when androidApp:
+    suPath().len > 0 or (privilegedHere != nil and privilegedHere())
+  elif defined(ios) or defined(wasm): false
+  else: true
+
+proc setProcessInterval*(ms: int) =
+  ## (0.99.34) How often an Android app reads every process (`canListProcesses`), through root --
+  ## a slower read of its own, its list kept between --; 0 (the default) not at all: no root asked
+  ## until the app shows them. Computers read them with each sample.
+  processEvery = max(0, ms)
+
 
 when (defined(linux) or defined(android) or defined(bsd)) and not defined(wasm):
   # ---- Linux, Termux, an Android app: /proc and /sys -----------------------------------------------
@@ -478,10 +555,66 @@ when (defined(linux) or defined(android) or defined(bsd)) and not defined(wasm):
             s.charging = readSmall(dir / "status").strip in ["Charging", "Full"]
             return
 
+  when androidApp:
+    # ---- (0.99.34) an app's view of the others: through root, or a package's shell (Shizuku) ----
+    var
+      procsKept: seq[ProcInfo]        # (the last list read: kept between its reads)
+      procsAt = 0.0
+      privRefused = false             # (root said no: asked no more this run)
+      hiddenKept = ""                 # (the swap areas and the pressure, as the shell read them last)
+
+    proc privilegedOut(command: string): string =
+      ## (a command with more rights than the app's -- root's su, else `privilegedShell`'s --, its
+      ## output; "" none)
+      if privRefused: return ""
+      if suPath().len > 0:
+        let r = rootNow(command)
+        if r.state == adRefused: privRefused = true
+        return (if r.state == adDone: r.output else: "")
+      var sh: proc (command: string): tuple[ok: bool; output: string] {.nimcall, gcsafe.}
+      {.cast(gcsafe).}: sh = privilegedShell
+      if sh != nil and privilegedHere != nil and privilegedHere():
+        let (ok, o) = sh(command)
+        if ok: return o
+      ""
+
+    proc readOthers(s: Sample) =
+      ## (every process with its memory and swap -- toybox's ps and the processes' status, one
+      ## command each --, at its own interval, and what Android hides of the swap areas, zram and
+      ## the pressure with it)
+      var every: int
+      {.cast(gcsafe).}: every = processEvery
+      if every <= 0 and suPath().len == 0 and privilegedHere != nil and privilegedHere():
+        # (no root, the shell's rights there (Shizuku): what Android hides of the swap areas and the
+        # pressure read every ten seconds -- no prompt to ask)
+        if epochTime() - procsAt >= 10:
+          procsAt = epochTime()
+          hiddenKept = "---\n---\n" & privilegedOut("cat /proc/swaps") & "---\n" &
+                       privilegedOut("cat /proc/pressure/memory 2>/dev/null")
+        if hiddenKept.len > 0: discard parseOthers(hiddenKept, s)
+        return
+      if every <= 0 or not canListProcesses():
+        s.processes.add procsKept
+        return
+      let now = epochTime()
+      if now - procsAt >= every / 1000 or procsKept.len == 0:
+        procsAt = now
+        let o = privilegedOut("ps -A -o PID,PPID,RSS,NAME 2>/dev/null; echo ---; " &
+                              "grep -H '^VmSwap' /proc/[0-9]*/status 2>/dev/null; echo ---; " &
+                              "cat /proc/swaps; echo ---; cat /proc/pressure/memory 2>/dev/null")
+        if o.len > 0:
+          procsKept = parseOthers(o, s)
+      s.processes.add procsKept
+      s.seesAll = procsKept.len > 1
+
   proc readAll(s: Sample; dt: float) =
     readCpu(s, dt)
     readMemory(s)
-    readProcesses(s, dt)
+    when androidApp:
+      readOthers(s)
+      if s.processes.len == 0: readProcesses(s, dt)
+    else:
+      readProcesses(s, dt)
     readDisks(s, dt)
     readNetwork(s, dt)
     readBattery(s)
@@ -1058,6 +1191,27 @@ var
   intervalMs = 1000
   running = false
   stopAsked = false
+
+proc appLabelOf*(package: string): string =
+  ## (0.99.34, Android) An app's name by its package ("" none; asked of the system once).
+  when androidApp:
+    if package.len == 0 or not javaAvailable(): return ""
+    {.cast(gcsafe).}:
+      if package in labels: return labels[package]
+      result = javaStatic("org.retro.RetroSystem", "appLabel", jactivity(), package)
+      labels[package] = result
+  else:
+    discard package
+    ""
+
+proc appIconOf*(package: string): string =
+  ## (0.99.34, Android) An app's icon by its package, PNG bytes (`pictureFromBytes`); "" none.
+  when androidApp:
+    let r = systemCall("sessions.appIcon", package)
+    if r == "\0": "" else: r
+  else:
+    discard package
+    ""
 
 proc makeLocks() =
   if not locksMade:

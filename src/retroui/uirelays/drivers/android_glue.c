@@ -2801,6 +2801,51 @@ jint uirelays_bg_native_check(JNIEnv *env, jclass cls, jstring dataDir) {
   return uirelays_background_check();
 }
 
+/* (0.99.34) The job's, a receiver's, a tile's, a service's call for the app's other work with no
+ * window -- run at the boot (`onBoot`), a Quick Settings tile pressed (`onTile`), a running
+ * service started again by the system (`retroui/service`) --: as the check, the app's start run
+ * first when this process has not; then the Nim side's `uirelays_headless_call`. */
+extern int uirelays_headless_call(const char *what, const char *arg) __attribute__((weak));
+
+__attribute__((visibility("default")))
+jint uirelays_bg_native_call(JNIEnv *env, jclass cls, jstring dataDir, jstring what, jstring arg) {
+  pthread_mutex_lock(&bg.mu);
+  logToLogcat();
+  if (!bg.vm) (*env)->GetJavaVM(env, &bg.vm);
+  if (!bg.cls && cls) {
+    bg.call = (*env)->GetStaticMethodID(env, cls, "uirelaysCall",
+                                        "(Ljava/lang/String;Ljava/lang/String;)[B");
+    if (bg.call) bg.cls = (jclass)(*env)->NewGlobalRef(env, cls);
+    else jniFailed(env);
+  }
+  if (dataDir && !bg.dataDir[0]) {
+    int n = 0;
+    char *s = utf8String(env, dataDir, &n);
+    if (n > 0 && (size_t)n < sizeof bg.dataDir) memcpy(bg.dataDir, s, (size_t)n + 1);
+    free(s);
+  }
+  bgStartApp();
+  pthread_mutex_unlock(&bg.mu);
+  if (!uirelays_headless_call) {
+    LOGE("a call with no window: the app has no retroui/bgcheck");
+    return 0;
+  }
+  int nw = 0, na = 0;
+  char *w = what ? utf8String(env, what, &nw) : NULL;
+  char *a = arg ? utf8String(env, arg, &na) : NULL;
+  jint r = uirelays_headless_call(w ? w : "", a ? a : "");
+  free(w);
+  free(a);
+  return r;
+}
+
+/* (0.99.34) A service of the app's runs (retroui/service): its activity going -- swiped away, Back --
+ * does not end the process; the app goes on with no window, as while its activity is made again,
+ * till the user opens it. */
+static volatile int gServiceOn;
+__attribute__((visibility("default")))
+void uirelays_service_on(int on) { __atomic_store_n(&gServiceOn, on, __ATOMIC_RELEASE); }
+
 /* ---- activity callbacks (UI thread) --------------------------------------------- */
 
 static void writeCmd(int8_t cmd) {
@@ -2908,10 +2953,19 @@ static void *relaunchWatch(void *arg) {
 /* The system ends this activity to make it again at once (a change of its
  * configuration it could not hand it): the app goes on, without a window,
  * till the new one comes (ANativeActivity_onCreate). */
+static int keepWithoutActivity(ANativeActivity *a, int watch);
+
 static int relaunchStarts(ANativeActivity *a) {
   if (!g.changingMethod || !a->env || !a->clazz) return 0;
   jboolean changing = (*a->env)->CallBooleanMethod(a->env, a->clazz, g.changingMethod);
   if (jniFailed(a->env) || !changing) return 0;
+  return keepWithoutActivity(a, 1);
+}
+
+/* (the app goes on with no activity: the one going kept as `gone`, the next one taken as the
+ * app's -- `watch`: ended if none comes soon, as for one made again) */
+static int keepWithoutActivity(ANativeActivity *a, int watch) {
+  if (!a->env || !a->clazz) return 0;
   pthread_mutex_lock(&g.mu);
   int ended = g.finished;
   if (!ended) {
@@ -2929,6 +2983,10 @@ static int relaunchStarts(ANativeActivity *a) {
   }
   pthread_mutex_unlock(&g.mu);
   if (ended) return 0;
+  if (!watch) {
+    LOGI("the activity went while a service runs: the app goes on with no window");
+    return 1;
+  }
   LOGI("the activity is made again: the app waits for the new one");
   pthread_t t;
   if (pthread_create(&t, NULL, relaunchWatch, NULL) == 0) pthread_detach(t);
@@ -2940,6 +2998,7 @@ static void onDestroy(ANativeActivity *a) {
    * process is the newer one's now) */
   if (a != g.activity) return;
   if (relaunchStarts(a)) return;
+  if (__atomic_load_n(&gServiceOn, __ATOMIC_ACQUIRE) && keepWithoutActivity(a, 0)) return;
   writeCmd(CMD_DESTROY);
   /* Give the app a moment to finish (it gets a QuitEvent); then end the
    * process, so the next start runs NimMain in a fresh one. */

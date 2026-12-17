@@ -61,6 +61,7 @@
 
 import std/[math, strutils, tables, hashes, algorithm]
 import gfx, core, widgets, ttf, typeset, imaging, simdkit
+import motion   # (0.99.34: a Path2D followed, one made into another)
 
 type
   Vec = tuple[x, y: float]
@@ -3172,6 +3173,66 @@ proc isPointInPath*(c: Canvas2D; path: Path2D; x, y: float; rule = frNonZero): b
   for po in path.ops: p.applyOp(c.st.ctm, po)
   let w = windingAt(polys(p), x * c.ratio, y * c.ratio)
   if rule == frEvenOdd: (w and 1) != 0 else: w != 0
+proc pathPoints*(path: Path2D): seq[seq[(float, float)]] =
+  ## (0.99.34) A kept path as lines of points, in its own coordinates -- its curves and arcs made
+  ## into short lines --, one a subpath: what `alongPath` follows and `morphPath` mixes.
+  if path == nil: return
+  var p: PathB
+  for po in path.ops: p.applyOp(identity(), po)
+  for sp in p.subs:
+    if sp.pts.len == 0: continue
+    var line = newSeqOfCap[(float, float)](sp.pts.len)
+    for v in sp.pts: line.add (v.x, v.y)
+    result.add line
+
+proc pathClosed(path: Path2D): bool =
+  ## (its first subpath closed -- what a shape made into another is)
+  if path == nil: return false
+  var p: PathB
+  for po in path.ops: p.applyOp(identity(), po)
+  p.subs.len > 0 and p.subs[0].closed
+
+proc pointAlong*(path: Path2D; t: float): PathPosition =
+  ## (0.99.34) The place `t` of the way along a kept path's first subpath, by its length, and the
+  ## way it goes there (`motion.pointAlong`).
+  let lines = pathPoints(path)
+  if lines.len == 0: return (0.0, 0.0, 0.0)
+  pointAlong(lines[0], t, pathClosed(path))
+
+template alongPath*(path: Path2D; ms = 2000; loop = true; playing = true; curve = cvLinear;
+                    side = easeBoth; key = ""): PathPosition =
+  ## (0.99.34) A thing moving along a kept path's first subpath -- `motion.alongPath` for a
+  ## `Path2D` (one of SVG's `d`: `newPath2D("M 10 80 C 40 10, 65 10, 95 80")`).
+  const at = instantiationInfo(-1, true)
+  const site = at.filename & ":" & $at.line & ":" & $at.column & ":"
+  block:
+    let lines = pathPoints(path)
+    alongPathAt(Id(fnv(key, static(fnv(site))) and 0x7FFFFFFF) + 1,
+                (if lines.len > 0: lines[0] else: @[]), ms, pathClosed(path), loop, playing, curve, side)
+
+proc morphPath*(a, b: Path2D; t: float; n = 0): Path2D =
+  ## (0.99.34) The shape `t` of the way from path `a` to path `b`, subpath by subpath (one without
+  ## a match shrinks to its middle, or grows from it), as a path of lines to fill or stroke:
+  ## `motion.morphPoints` for each.
+  result = newPath2D()
+  let pa = pathPoints(a)
+  let pb = pathPoints(b)
+  let closed = pathClosed(a) or pathClosed(b)
+  for i in 0 ..< max(pa.len, pb.len):
+    proc middle(l: seq[(float, float)]): seq[(float, float)] =
+      var sx, sy = 0.0
+      for q in l:
+        sx += q[0]
+        sy += q[1]
+      @[(sx / float(max(1, l.len)), sy / float(max(1, l.len)))]
+    let la = if i < pa.len: pa[i] else: middle(pb[i])
+    let lb = if i < pb.len: pb[i] else: middle(pa[i])
+    let m = morphPoints(la, lb, t, n, closed)
+    if m.len == 0: continue
+    result.moveTo(m[0][0], m[0][1])
+    for k in 1 ..< m.len: result.lineTo(m[k][0], m[k][1])
+    if closed: result.closePath()
+
 proc isPointInStroke*(c: Canvas2D; x, y: float): bool =
   ## Whether the point is on the line the current path would draw.
   if not finite(x, y): return false

@@ -10,6 +10,16 @@ into SPIR-V only (`gpuVulkanShaderList`).
                                         spirv-cross, naga on the PATH or in ~/.cargo/bin)
     python3 tools/shaders.py --check    a shader changed and gpushaders.nim not made again: fails
                                         (no tools needed: each source's hash is in the file)
+    python3 tools/shaders.py --effect glow.frag [-o glowfx.nim]
+                                        (0.99.34) an app's own effect made into every backend's
+                                        language: a Nim module, glowfx.nim, with `glowEffect`
+                                        (`retroui/effects`)
+
+An app's effect is a GLSL 4.50 fragment shader's body, the kit's head and main put round it: its
+numbers a block `layout(push_constant) uniform P { vec2 uSize; ... } p;` -- `uSize` the effect's
+size in pixels and `uTime` its seconds the kit's, the rest the app's, floats and vectors of 2 to 4,
+128 bytes at most -- and `vec4 effect(vec2 uv, vec2 px)`: a pixel's colour (straight alpha) at
+`uv` (0..1 from the top left) and `px` (its pixels from there); `picture(uv)` reads the picture given.
 
 One source, so the languages cannot drift: a vertex shader is compiled twice -- as it is for
 OpenGL and Vulkan, whose clip space and fragment rows both start at memory row 0, and with
@@ -256,6 +266,81 @@ def make():
     print("shaders: %d made into %s" % (len(names) + len(vknames), os.path.relpath(OUT, ROOT)))
 
 
+EFFECT_HEAD = """#version 450
+layout(set = 0, binding = 0) uniform texture2D uSrc;
+layout(set = 0, binding = 4) uniform sampler uSrcS;
+layout(location = 0) out vec4 fragColor;
+// (the picture given, its colours straight: kept as the bitmaps are, B, G, R, A)
+vec4 picture(vec2 uv) { return texture(sampler2D(uSrc, uSrcS), uv).bgra; }
+#line 1
+"""
+EFFECT_MAIN = """
+// (drawn into a texture of its own, its row 0 the top: written as the bitmaps are)
+void main() { fragColor = effect(gl_FragCoord.xy / p.uSize, gl_FragCoord.xy).bgra; }
+"""
+
+
+def effect(path, out):
+    """(0.99.34) An app's effect: its body with the kit's head and main, in every backend's language,
+    into a Nim module of one `GpuEffect`."""
+    glslang, val, cross, naga = tool("glslangValidator"), tool("spirv-val"), tool("spirv-cross"), tool("naga")
+    body = open(path).read()
+    if not re.search(r"uniform\s+P\s*\{[^}]*\bvec2\s+uSize\b[^}]*\}\s*p\s*;", body):
+        sys.exit("shaders: %s: its numbers a block `layout(push_constant) uniform P { vec2 uSize; ... } p;`" % path)
+    if not re.search(r"\bvec4\s+effect\s*\(\s*vec2\s+\w+\s*,\s*vec2\s+\w+\s*\)", body):
+        sys.exit("shaders: %s: no `vec4 effect(vec2 uv, vec2 px)`" % path)
+    base = re.sub(r"\W", "_", os.path.splitext(os.path.basename(path))[0])
+    name = base + "Effect"
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "effect.frag")
+        open(src, "w").write(EFFECT_HEAD + body + EFFECT_MAIN)
+        spv = os.path.join(tmp, "effect.spv")
+        run([glslang, "-V", "--target-env", "vulkan1.1", "-o", spv, src], "glslang " + path)
+        run([val, "--target-env", "vulkan1.1", spv], "spirv-val " + path)
+        reflect = json.loads(run([cross, spv, "--reflect"], "reflect " + path))
+        ps, pbytes = params(reflect)
+        if pbytes > 128:
+            sys.exit("shaders: %s: its numbers take %d bytes, 128 at most" % (path, pbytes))
+        es100 = gl_body(run([cross, spv, "--es", "--version", "100", "--glsl-emit-ubo-as-plain-uniforms"],
+                            "GLSL ES 1.00 " + path), reflect)
+        es300 = gl_body(run([cross, spv, "--es", "--version", "300", "--glsl-emit-ubo-as-plain-uniforms"],
+                            "GLSL ES 3.00 " + path), reflect)
+        for head, text, what in (("#version 100\n", es100, "GLSL ES 1.00"), ("#version 300 es\n", es300, "GLSL ES 3.00")):
+            t = os.path.join(tmp, "check.frag")
+            open(t, "w").write(head + text)
+            run([glslang, t], "%s %s" % (what, path))
+        msl = run([cross, spv, "--msl", "--msl-version", "20000", "--msl-decoration-binding"], "MSL " + path)
+        hlsl = run([cross, spv, "--hlsl", "--shader-model", "50"], "HLSL " + path)
+        wgsl_path = os.path.join(tmp, "effect.wgsl")
+        run([naga, spv, wgsl_path], "WGSL " + path)
+        wgsl = wgsl_level(open(wgsl_path).read().replace("var<immediate> p: P;",
+                                                         "@group(1) @binding(0)\nvar<uniform> p: P;"))
+        words = struct.unpack("<%dI" % (os.path.getsize(spv) // 4), open(spv, "rb").read())
+    texs = [(i["name"], i["binding"]) for i in reflect.get("separate_images", [])]
+    info = "ShaderInfo(name: %s, hash: 0x%016x'u64, frag: true, params: @[%s], paramBytes: %d, " \
+           "textures: @[%s], inputs: @[], ubo: 0)" % (
+        json.dumps(os.path.basename(path)), fnv(body.encode()),
+        ", ".join("(%s, %d, %d)" % (json.dumps(n), f, o) for n, f, o in ps), pbytes,
+        ", ".join("(%s, %d)" % (json.dumps(n), b) for n, b in texs))
+    lines = ["## %s: an effect of the app's own, MADE BY tools/shaders.py --effect %s -- DO NOT EDIT:" %
+             (name, os.path.basename(path)),
+             "## run it again instead.", "", "import retroui/effects", "", "const",
+             "  %sSpirv = [" % name]
+    for i in range(0, len(words), 8):
+        lines.append("    " + ", ".join("0x%08x'u32" % w for w in words[i:i + 8]) + ",")
+    lines += ["  ]", "",
+              "let %s* = newEffect(%s," % (name, info),
+              "  es100 = %s," % json.dumps(es100),
+              "  es300 = %s," % json.dumps(es300),
+              "  spirv = %sSpirv," % name,
+              "  msl = %s," % json.dumps(msl),
+              "  hlsl = %s," % json.dumps(hlsl),
+              "  wgsl = %s)" % json.dumps(wgsl),
+              "  ## (its numbers: %s)" % (", ".join("%s %d" % (n, f) for n, f, o in ps) or "none")]
+    open(out, "w").write("\n".join(lines) + "\n")
+    print("shaders: %s made into %s" % (name, out))
+
+
 def check():
     text = open(OUT).read() if os.path.exists(OUT) else ""
     bad = []
@@ -265,6 +350,13 @@ def check():
             bad.append(rel(path))
     made = set(re.findall(r'ShaderInfo\(name: "([^"]+)"', text))
     gone = sorted(made - {rel(p) for p in sources()})
+    # (0.99.34: the kit's own example effects, each beside the module made of it)
+    for path in sorted(glob.glob(os.path.join(ROOT, "examples", "effects", "*.frag"))):
+        made_ = os.path.splitext(path)[0] + "fx.nim"
+        h = fnv(open(path).read().encode())
+        if not os.path.exists(made_) or ("hash: 0x%016x'u64" % h) not in open(made_).read():
+            bad.append(os.path.relpath(path, ROOT) + " (python3 tools/shaders.py --effect " +
+                       os.path.relpath(path, ROOT) + ")")
     if bad or gone:
         sys.exit("shaders: src/retroui/gpushaders.nim is not made from the shaders as they are " +
                  "(changed: %s; gone: %s) -- python3 tools/shaders.py" % (", ".join(bad) or "none",
@@ -273,4 +365,15 @@ def check():
 
 
 if __name__ == "__main__":
-    check() if "--check" in sys.argv else make()
+    if "--effect" in sys.argv:
+        i = sys.argv.index("--effect")
+        if i + 1 >= len(sys.argv):
+            sys.exit("shaders: --effect file.frag [-o file.nim]")
+        path = sys.argv[i + 1]
+        out = sys.argv[sys.argv.index("-o") + 1] if "-o" in sys.argv else \
+            os.path.splitext(path)[0] + "fx.nim"   # (not glow_effect: Nim reads it as glowEffect)
+        effect(path, out)
+    elif "--check" in sys.argv:
+        check()
+    else:
+        make()

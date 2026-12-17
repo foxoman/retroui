@@ -122,7 +122,10 @@ import retroui/keep as kitkeep
 when defined(retroHot):
   import retroui/hotreload     # (`retrokit run --hot`: the frame loaded again in the running window)
 
-import std/[macros, os]
+import std/[macros, os, locks]
+import retroui/uirelays/target   # (androidApp)
+when androidApp: from retroui/uirelays/input import interruptWaitEvent
+from retroui/uirelays/services import systemCall, dataDir
 from retroui/ttf import fontCacheDir
 
 var appLook = ""   # (the settings `app`'s `look` keeps the look in)
@@ -185,13 +188,97 @@ proc followContrast(start: bool) =
                elif systemDarkMode(): d else: l
     invalidate()
 
+var pairOf: tuple[on, follow, dark: bool; light, darkT: Theme]
+  ## (0.99.34: the app's two schemes -- `schemePair`)
+
+proc followPair() =
+  ## (the pair's scheme now: the system's light or dark, or the app's choice -- one cross-fade)
+  if not pairOf.on or existsEnv("RETRO_THEME"): return
+  let want = if pairOf.follow: systemDarkMode() else: pairOf.dark
+  let t = if want: pairOf.darkT else: pairOf.light
+  if ui.theme != t:
+    fadeToTheme(t)
+    invalidate()
+
+proc schemePair*(light, dark: Theme; followSystem = true; useDark = false) =
+  ## (0.99.34) The app's own two schemes (`harmonyScheme`'s, say): the kit shows the light or the
+  ## dark one as the system is now -- and changes over with a cross-fade (`fadeToTheme`) as the
+  ## system does, the app comparing nothing --, or, `followSystem` false, the dark one when
+  ## `useDark`. Call it before `app` (its first frame in the right one), and again when the user's
+  ## choice changes: called each frame it makes nothing. Over `systemColors`; $RETRO_THEME wins.
+  ##
+  ## .. code-block:: nim
+  ##   schemePair(scheme(false), scheme(true), followSystem = mode == 0, useDark = mode == 2)
+  pairOf = (true, followSystem, useDark, light, dark)
+  followPair()
+
+var
+  widgetAsks: seq[tuple[key: string; w, h: int; draw: proc () {.closure.}]]
+    ## (0.99.34: `homeWidgetPicture`s asked from another thread: drawn by the frames' thread)
+  widgetLock: Lock
+  framesThread = -1
+initLock(widgetLock)
+
+proc widgetPictureNow(key: string; w, h: int; draw: proc () {.closure.}): bool =
+  ## (drawn here, in the scheme the system's light or dark asks -- the app's pair's, else the
+  ## look's --, written beside the app's files and given to the widget)
+  let was = ui.theme
+  let dark = systemDarkMode()
+  ui.theme = if pairOf.on: (if dark: pairOf.darkT else: pairOf.light)
+             elif dark: lookSchemes(uiLook).dark
+             else: lookSchemes(uiLook).light
+  var pic: Bitmap
+  try: pic = pictureOf(rect(0, 0, max(1, w), max(1, h)), draw)
+  finally: ui.theme = was
+  if pic == nil: return false
+  let path = dataDir("widget") / ("retro-widget-" & key & ".png")
+  try: writeFile(path, encodePng(pic))
+  except IOError, OSError: return false
+  when androidApp: systemCall("homeWidgetPicture", path) == "1"
+  else: false
+
+proc homeWidgetPicture*(key: string; w, h: int; draw: proc () {.closure.}): bool {.discardable.} =
+  ## (0.99.34) The app's widget on the home screen (Android, `retroapk --widget`) as a picture the
+  ## kit draws: `draw` lays out its controls -- a `ringProgress`, a `trendChart`, text -- in a
+  ## picture of `w` x `h` (logical pixels) off the screen, in the app's light or dark scheme as the
+  ## system is (`schemePair`'s), and the widget shows it over all of it (a tap opens the app). Any
+  ## thread: from `onServiceTick`, a background check, the boot; asked off the frames' thread while
+  ## the app's window runs, it is drawn by its next frame. `homeWidget` shows words and buttons
+  ## again. False where there is no widget (iOS: not here).
+  ##
+  ## .. code-block:: nim
+  ##   homeWidgetPicture("memory", 160, 160, proc () =
+  ##     discard ringProgress(used, 0, 100, size = 140, caption = "in use"))
+  when androidApp:
+    when compileOption("threads"):
+      if ui.running and framesThread >= 0 and getThreadId() != framesThread:
+        withLock widgetLock: widgetAsks.add (key, w, h, draw)
+        interruptWaitEvent()
+        return true
+    widgetPictureNow(key, w, h, draw)
+  else:
+    discard (key, w, h, draw)
+    false
+
+beginFrameHooks.add proc () {.nimcall.} =
+  ## (the frames' thread known; the pictures asked from others drawn here)
+  when compileOption("threads"):
+    framesThread = getThreadId()
+    var asks: seq[tuple[key: string; w, h: int; draw: proc () {.closure.}]]
+    {.cast(gcsafe).}:
+      withLock widgetLock: swap(asks, widgetAsks)
+    for a in asks: discard widgetPictureNow(a.key, a.w, a.h, a.draw)
+
 proc followSystemColors*() =
   ## With `systemColors` (Android's and iOS's default): the look's own colors, light or dark as
   ## the system is now -- `openApp` and `appFrameDone` call it (the system asked every 5 seconds
   ## at most). A theme of the app's own, or $RETRO_THEME, stays. The system's high contrast is
-  ## followed too (`followSystemContrast`).
+  ## followed too (`followSystemContrast`). (0.99.34) An app's `schemePair`: its two, as above.
   followContrast(false)
   if contrastFollowed(): return
+  if pairOf.on:
+    followPair()
+    return
   if not systemColors or themeIndex() < 0 or existsEnv("RETRO_THEME"): return
   # (a scheme as dark as the system stays -- Gloss Onyx in a dark system; else the look's own)
   let dark = systemDarkMode()

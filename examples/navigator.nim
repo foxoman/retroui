@@ -38,7 +38,7 @@ import navigator/[places, pages, markup]
 when defined(navigatorGecko): import retro_geckoview   # (GeckoView: Options > Web Engine)
 
 const
-  NavigatorVersion = "0.8.0"
+  NavigatorVersion = "0.8.1"
   SleepAfter = 5 * 60_000                          # a tab not seen this long sleeps (ms)
   IconPng = staticRead("assets/navigator-icon.png")
   Directory = [("&Welcome", "about:welcome"),
@@ -487,6 +487,9 @@ var
 setToolbarLook(blTextBelow)
 
 useWebEngine(engineName)              # (0.7: the engine chosen, for the tabs made from here)
+# (0.8.1: each tab a web process of its own -- a tab asleep lets its process go, and its memory with
+# it; pages sharing one keep it while one of them is awake)
+webShareProcess = false
 when defined(navigatorGecko): geckoTracking(GeckoTracking(trackLevel))
 # (0.8: Navigator's own keys even while a page has the keyboard -- the page has Esc and the rest)
 webAppKeys(["Ctrl+L", "Ctrl+K", "F9", "Ctrl+T", "Ctrl+W", "Ctrl+Shift+T", "Ctrl+Shift+N", "Ctrl+\\",

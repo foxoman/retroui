@@ -1,0 +1,3 @@
+# retro_shizuku's manifest entries: none of its own -- Shizuku's provider comes with its AAR
+# (dev.rikka.shizuku:provider, by retroapk --maven). This file has retroapk take the folder and
+# compile RetroShizuku.java.

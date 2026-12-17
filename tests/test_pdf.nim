@@ -204,8 +204,10 @@ block speed:
   let dt = epochTime() - t0
   discard checkXref(pdf)
   echo "100 pages: ", pdf.len div 1024, " KB in ", formatFloat(dt * 1000, ffDecimal, 0), " ms"
-  doAssert dt < (when defined(release) or defined(danger): 1.0 else: 10.0),
-           "100 pages well under a second (in a release build)"
+  # (0.99.34: under the sanitizers on a runner busy with three other tests, 10 s was not enough --
+  # a check of speed that says nothing of the code there)
+  doAssert dt < (when defined(retroSanitized): 120.0 elif defined(release) or defined(danger): 1.0
+                 else: 10.0), "100 pages well under a second (in a release build)"
   writeFile(outDir / "speed.pdf", pdf)
 
 # ---- what PDF readers see --------------------------------------------------------------------

@@ -69,18 +69,20 @@ designer with other packages is built once more, beside the first.
   service's shelves too (`retroui/shelves`): `posterShelf`, `logoShelf`, `heroBanner`,
   `titleCard`, `waitFor`, `backdropHeader`. Since 0.99.33 the box has the guide's examples made
   after 0.99.19 too -- a nine-patch picture (`import retroui/ninepatch`), the speed log
-  (`retroui/speedlog`) among them: 242 examples, 849 calls.
+  (`retroui/speedlog`) among them; 0.99.34's -- `dragNumbers`, `scrollPage`, a path moved along -- too
+(`schemeEditor` is the Colors tab): 245 examples.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark
-  scheme, or right to left. Drag the frame's corner to change the window's
+  scheme, right to left, or (0.99.34) in Own colors, the Colors tab's. Drag the frame's corner to change the window's
   size (the numbers of `app "Title", 480, 320:` change).
 - **The Object Tree** (top right): what the window has, in the order of
   the file -- rows, groups, the controls in them, `if` and `case` with their
   arms. `*` marks a control with an event, `~` code the designer shows
   without changing (a loop, a call of one of your procs).
-- **Properties, Events, Variables** (bottom right): the chosen control's
-  parameters; its event; the file's variables.
+- **Properties, Events, Variables, Motion, Colors** (bottom right): the
+  chosen control's parameters; its event; the file's variables; (0.99.34)
+  its numbers animated by keyframes; a scheme of the app's own.
 
 ## What a window is
 
@@ -164,6 +166,29 @@ The file's variables and what they start with; change a value here and the
 `var` line changes. **Rename** renames a variable everywhere it is used --
 not a field or an argument of the same name, and not inside a proc that has
 its own of that name.
+
+### Motion: keyframes on a strip
+
+![The Motion tab: a button's height animated, its keys on the strip, the curve between them, the play head](designer/motion.png)
+
+**Motion** (0.99.34) animates a number of the chosen control -- its width, its height, a
+slider's value, any `int` or `float` of its call or a `let`/`var` of the page. **Animate** makes
+it `keyframes([(0, v), (300, v), (600, v)])` in your file (`int(...)` round it for an `int`);
+then the strip shows it: a ruler of milliseconds, the curve between the keys, each key a mark,
+the play head. Click a key to choose it and drag it along (10 ms a step), double-click the
+strip to add one; **Time** and **Value** with **Set Key** set the chosen one, **Delete Key**
+takes it away (two are always left). The **Curve** list (linear, ease in, ease out, both, back,
+elastic...) and **Loop** are the call's own. **Play** runs it on the window -- the control
+moving as the app will move it --, a click on the ruler puts the play head there. Each change is
+the one `keyframes(...)` line written again.
+
+### Colors: a scheme of the app's own
+
+**Colors** (0.99.34) makes a scheme from three colours with `schemeEditor` -- the highlight,
+the window's, the text's; Dark; six ready ones; how well each reads --, and **Look: Own
+colors** shows the page in it. **Copy as code** puts the line that makes it on the clipboard:
+`harmonyScheme(color(...), ...)`, for `ui.theme = ...` at the app's start or both of them in
+`schemePair(light, dark)`.
 
 ### Names and the keyboard
 

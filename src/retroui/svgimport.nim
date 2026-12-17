@@ -3503,6 +3503,8 @@ proc drawnBounds(it: SvgItem; within: Box): Box =
     if not empty(ob): result = union(result, (ob[0] / k, ob[1] / k, ob[2] / k, ob[3] / k))
     else: result = union(result, b)
 
+proc parseSvgRoot(top: XNode; base: string; hidden: bool): SvgDoc
+
 proc parseSvg*(data: string; base = ""; hidden = false): SvgDoc =
   ## An SVG file read: its size, its view box, what it draws (`items`, in
   ## user space), its texts and pictures. `base`: the folder pictures named
@@ -3511,15 +3513,20 @@ proc parseSvg*(data: string; base = ""; hidden = false): SvgDoc =
   ## too, marked `hidden` -- a document's layers that are turned off --
   ## where it is left out otherwise. Never raises: what cannot be read is
   ## passed over.
+  var top: XNode
+  try: top = parseXml(data)
+  except CatchableError: return SvgDoc(width: 0, height: 0, alignX: 0.5, alignY: 0.5)
+  parseSvgRoot(top, base, hidden)
+
+proc parseSvgRoot(top: XNode; base: string; hidden: bool): SvgDoc =
+  ## (`parseSvg` of a file's XML read already: the frames of an animated one read again, 0.99.34)
   result = SvgDoc(width: 0, height: 0, alignX: 0.5, alignY: 0.5)
+  if top == nil: return
   var root: XNode
-  try:
-    let top = parseXml(data)
-    for k in top.kids:
-      if k.tag == "svg":
-        root = k
-        break
-  except CatchableError: return
+  for k in top.kids:
+    if k.tag == "svg":
+      root = k
+      break
   if root == nil: return
   var c = Ctx(base: base, keepHidden: hidden)
   # the ids, the style sheets
@@ -6413,3 +6420,349 @@ proc rasterizeSvg*(data: string; w, h: int; color = 0xFF000000'u32): Bitmap =
   ## The SVG file `data` drawn into a `w` x `h` bitmap (see above): for
   ## thumbnails, and art too complex to keep as shapes.
   rasterizeSvg(parseSvg(data), w, h, color)
+
+
+# ---- animation (0.99.34): SMIL's animate, set, animateTransform, animateMotion ---------------------------
+
+type
+  SvgAnimKind = enum sakAnimate, sakSet, sakTransform, sakMotion
+  SvgAnimItem = object
+    kind: SvgAnimKind
+    target: XNode
+    attr: string                 # (the attribute it animates; animateTransform's: transform)
+    ttype: string                # (animateTransform's type: translate, scale, rotate, skewX, skewY)
+    values: seq[string]
+    keyTimes: seq[float]
+    splines: seq[array[4, float]]
+    calc: string                 # (linear, discrete, spline, paced)
+    begin, dur, repeat: float    # (seconds; repeat: how many times, Inf: for ever)
+    freeze, additive, autoRotate: bool
+    motion: seq[(float, float)]  # (animateMotion's path, as points)
+    rotateBy: float              # (animateMotion's rotate="N")
+
+  SvgAnimation* = ref object
+    ## (0.99.34) An SVG file with SMIL animation -- `animate`, `set`, `animateTransform`,
+    ## `animateMotion` -- read once, each frame drawn from it (`svgFrame`). CSS animations
+    ## (@keyframes) and those begun by a click or another's end are not played.
+    top: XNode
+    base: string
+    items: seq[SvgAnimItem]
+    bases: seq[tuple[n: XNode; attr: string; value: string; had: bool]]
+    duration*: float             ## how long until the last that ends has ended, seconds (Inf: one
+                                 ## plays for ever)
+
+proc setAttr(n: XNode; name, value: string) =
+  for a in n.attrs.mitems:
+    if a[0] == name:
+      a[1] = value
+      return
+  n.attrs.add (name, value)
+
+proc delAttr(n: XNode; name: string) =
+  for i in countdown(n.attrs.high, 0):
+    if n.attrs[i][0] == name: n.attrs.delete(i)
+
+proc clockOf(v: string; d: float): float =
+  ## (a SMIL clock value: "2s", "500ms", "1.5", "0:01:02.5", "1min"; `d` when it is not one)
+  let s = v.strip
+  if s.len == 0 or s == "indefinite": return d
+  try:
+    if ':' in s:
+      var t = 0.0
+      for part in s.split(':'): t = t * 60 + parseFloat(part)
+      return t
+    if s.endsWith("ms"): return parseFloat(s[0 ..^ 3]) / 1000
+    if s.endsWith("min"): return parseFloat(s[0 ..^ 4]) * 60
+    if s.endsWith("h"): return parseFloat(s[0 ..^ 2]) * 3600
+    if s.endsWith("s"): return parseFloat(s[0 ..^ 2])
+    parseFloat(s)
+  except ValueError: d
+
+proc beginOf(v: string): float =
+  ## (the first plain time of a `begin`: "1s", "0s;circle.click" -- an event's or another's end
+  ## alone: never, Inf)
+  if v.strip.len == 0: return 0
+  for part in v.split(';'):
+    let c = clockOf(part, NaN)
+    if c == c: return c
+  Inf
+
+proc numTokens(v: string): (seq[float], seq[string]) =
+  ## (a value as its numbers and the text between them -- "M10 20 L30 40", "10px", "1 0 0 1 5 5")
+  var cur = ""
+  var gap = ""
+  var i = 0
+  while i < v.len:
+    let c = v[i]
+    let startsNum = c in {'0' .. '9', '.'} or ((c == '-' or c == '+') and i + 1 < v.len and v[i + 1] in {'0' .. '9', '.'})
+    if startsNum and cur.len == 0:
+      result[1].add gap
+      gap = ""
+      cur.add c
+      inc i
+      while i < v.len and (v[i] in {'0' .. '9', '.'} or (v[i] in {'e', 'E'} and i + 1 < v.len and
+            v[i + 1] in {'0' .. '9', '-', '+'}) or ((v[i] in {'-', '+'}) and v[i - 1] in {'e', 'E'})):
+        cur.add v[i]
+        inc i
+      result[0].add (try: parseFloat(cur) except ValueError: 0.0)
+      cur = ""
+    else:
+      gap.add c
+      inc i
+  result[1].add gap
+
+proc mixValue(attr, a, b: string; f: float): string =
+  ## (the value `f` of the way from `a` to `b`: colors by their channels, anything of numbers by
+  ## its numbers when both are made alike -- a path's data, a list, a length --, else `a` before
+  ## the middle and `b` from it)
+  if f <= 0: return a
+  if f >= 1: return b
+  var ca, cb: uint32
+  if attr in ["fill", "stroke", "stop-color", "flood-color", "lighting-color", "color"] and
+     parseColor(a, ca) and parseColor(b, cb):
+    var o = 0'u32
+    for ch in 0 .. 2:
+      let x = float((ca shr (ch * 8)) and 255)
+      let y = float((cb shr (ch * 8)) and 255)
+      o = o or (uint32(clamp(round(x + (y - x) * f), 0, 255)) shl (ch * 8))
+    return "#" & toHex(o and 0xFFFFFF'u32, 6).toLowerAscii
+  let (na, ga) = numTokens(a)
+  let (nb, gb) = numTokens(b)
+  if na.len > 0 and na.len == nb.len and ga == gb:
+    result = ga[0]
+    for i in 0 ..< na.len:
+      let v = na[i] + (nb[i] - na[i]) * f
+      result.add (if abs(v - round(v)) < 1e-9: $int(round(v)) else: formatFloat(v, ffDecimal, 4))
+      result.add ga[i + 1]
+    return
+  if f < 0.5: a else: b
+
+proc splineAt(s: array[4, float]; x: float): float =
+  ## (a key spline: the curve from 0, 0 to 1, 1 through its two handles, y where it is at x)
+  var lo = 0.0
+  var hi = 1.0
+  var u = x
+  for _ in 0 ..< 24:
+    let bx = 3 * (1 - u) * (1 - u) * u * s[0] + 3 * (1 - u) * u * u * s[2] + u * u * u
+    if abs(bx - x) < 1e-6: break
+    if bx < x: lo = u else: hi = u
+    u = (lo + hi) / 2
+  3 * (1 - u) * (1 - u) * u * s[1] + 3 * (1 - u) * u * u * s[3] + u * u * u
+
+proc pointsAlong(pts: seq[(float, float)]; f: float): (float, float, float) =
+  ## (the place `f` of the way along a line of points by its length, and its way there, degrees)
+  if pts.len == 0: return (0.0, 0.0, 0.0)
+  if pts.len == 1: return (pts[0][0], pts[0][1], 0.0)
+  var total = 0.0
+  for i in 1 ..< pts.len: total += hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  var want = clamp(f, 0.0, 1.0) * total
+  for i in 1 ..< pts.len:
+    let d = hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+    if want <= d or i == pts.high:
+      let k = if d > 0: clamp(want / d, 0.0, 1.0) else: 0.0
+      return (pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k,
+              radToDeg(arctan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0])))
+    want -= d
+  (pts[^1][0], pts[^1][1], 0.0)
+
+proc linePoints(d: string): seq[(float, float)] =
+  ## (path data as points: its curves in short pieces, its subpaths one after another)
+  let p = parsePathData(d)
+  for sp in p.subs:
+    if sp.pts.len == 0: continue
+    result.add sp.pts[0].p
+    let n = sp.pts.len
+    for k in 0 ..< (if sp.closed: n else: n - 1):
+      let a = sp.pts[k]
+      let b = sp.pts[(k + 1) mod n]
+      if a.outH == a.p and b.inH == b.p: result.add b.p
+      else:
+        for t in 1 .. 16:
+          let u = t / 16
+          let mu = 1 - u
+          result.add (mu * mu * mu * a.p[0] + 3 * mu * mu * u * a.outH[0] + 3 * mu * u * u * b.inH[0] + u * u * u * b.p[0],
+                      mu * mu * mu * a.p[1] + 3 * mu * mu * u * a.outH[1] + 3 * mu * u * u * b.inH[1] + u * u * u * b.p[1])
+
+proc parseSvgAnimation*(data: string; base = ""): SvgAnimation =
+  ## (0.99.34) An SVG file's SMIL animation read: nil when it has none (draw it as a still:
+  ## `parseSvg`). `base`: the folder pictures named by a file are read from.
+  var top: XNode
+  try: top = parseXml(data)
+  except CatchableError: return nil
+  if top == nil: return nil
+  var ids: Table[string, XNode]
+  var walk = @[(top, XNode(nil))]
+  var found: seq[(XNode, XNode)]           # (an animation element, its parent)
+  while walk.len > 0:
+    let (n, parent) = walk.pop()
+    let id = n.attr("id")
+    if id.len > 0 and id notin ids: ids[id] = n
+    if n.tag in ["animate", "set", "animateTransform", "animateMotion", "animateColor"]: found.add (n, parent)
+    for k in countdown(n.kids.high, 0): walk.add (n.kids[k], n)
+  if found.len == 0: return nil
+  result = SvgAnimation(top: top, base: base)
+  var seen: Table[(uint, string), bool]
+  var longest = 0.0
+  for (n, parent) in found:
+    var target = parent
+    let href = n.hrefOf()
+    if href.startsWith("#") and href[1 .. ^1] in ids: target = ids[href[1 .. ^1]]
+    if target == nil: continue
+    var it = SvgAnimItem(target: target, calc: n.attr("calcMode"), additive: n.attr("additive") == "sum",
+                         freeze: n.attr("fill") == "freeze")
+    it.kind = case n.tag
+              of "set": sakSet
+              of "animateTransform": sakTransform
+              of "animateMotion": sakMotion
+              else: sakAnimate
+    it.attr = if it.kind in {sakTransform, sakMotion}: "transform" else: n.attr("attributeName")
+    if it.attr.len == 0: continue
+    it.ttype = n.attr("type")
+    if it.ttype.len == 0: it.ttype = "translate"
+    if it.calc.len == 0: it.calc = if it.kind == sakMotion: "paced" else: "linear"
+    it.begin = beginOf(n.attr("begin"))
+    if it.begin == Inf: continue                 # (begun by a click, by another: not played)
+    it.dur = clockOf(n.attr("dur"), Inf)
+    let rc = n.attr("repeatCount").strip
+    it.repeat = if rc == "indefinite": Inf elif rc.len > 0: (try: parseFloat(rc) except ValueError: 1.0) else: 1.0
+    let rd = n.attr("repeatDur").strip
+    if rd == "indefinite": it.repeat = Inf
+    elif rd.len > 0 and it.dur > 0 and it.dur < Inf: it.repeat = clockOf(rd, it.dur) / it.dur
+    # (its values: a list, else from / to / by)
+    let vals = n.attr("values")
+    let baseVal = target.attr(it.attr)
+    if it.kind == sakSet:
+      it.values = @[n.attr("to")]
+      if it.dur == Inf: it.freeze = true
+    elif vals.strip.len > 0:
+      for v in vals.split(';'):
+        if v.strip.len > 0: it.values.add v.strip
+    else:
+      let fr = n.attr("from")
+      let to = n.attr("to")
+      let by = n.attr("by")
+      let start = if fr.len > 0: fr else: baseVal
+      if to.len > 0: it.values = @[start, to]
+      elif by.len > 0:
+        let (ns, gs) = numTokens(start)
+        let (nb, _) = numTokens(by)
+        var e = gs[0]
+        for i in 0 ..< ns.len:
+          e.add $(ns[i] + (if i < nb.len: nb[i] else: 0.0))
+          e.add gs[i + 1]
+        it.values = @[start, e]
+    if it.kind == sakMotion:
+      var d = n.attr("path")
+      for k in n.kids:
+        if k.tag == "mpath":
+          let h = k.hrefOf()
+          if h.startsWith("#") and h[1 .. ^1] in ids: d = ids[h[1 .. ^1]].attr("d")
+      if d.len > 0: it.motion = linePoints(d)
+      elif it.values.len > 0:
+        for v in it.values:
+          let (ns, _) = numTokens(v)
+          if ns.len >= 2: it.motion.add (ns[0], ns[1])
+      let rot = n.attr("rotate").strip
+      it.autoRotate = rot in ["auto", "auto-reverse"]
+      it.rotateBy = if rot == "auto-reverse": 180.0 elif it.autoRotate: 0.0 else: (try: parseFloat(rot) except ValueError: 0.0)
+      if it.motion.len == 0: continue
+    elif it.values.len == 0: continue
+    for k in n.attr("keyTimes").split(';'):
+      if k.strip.len > 0: it.keyTimes.add (try: parseFloat(k.strip) except ValueError: 0.0)
+    for sp in n.attr("keySplines").split(';'):
+      let (ns, _) = numTokens(sp)
+      if ns.len == 4: it.splines.add [ns[0], ns[1], ns[2], ns[3]]
+    if it.dur <= 0 or it.dur == Inf:
+      if it.kind != sakSet: continue
+    # (its element's value before any animation: given back each frame first)
+    let key = (cast[uint](target), it.attr)
+    if key notin seen:
+      seen[key] = true
+      result.bases.add (target, it.attr, baseVal, target.has(it.attr))
+    let ends = if it.repeat == Inf or it.dur == Inf: Inf else: it.begin + it.dur * it.repeat
+    longest = max(longest, ends)
+    result.items.add it
+  if result.items.len == 0: return nil
+  result.duration = longest
+
+proc progressOf(it: SvgAnimItem; t: float): float =
+  ## (how far through its values it is at `t` seconds: 0 .. 1; -1 not on -- before it begins, or
+  ## after it ended without `freeze`)
+  if t < it.begin: return -1
+  if it.kind == sakSet:
+    if it.dur == Inf or t < it.begin + it.dur or it.freeze: return 1
+    return -1
+  let total = it.dur * it.repeat
+  let local = t - it.begin
+  if local >= total:
+    if not it.freeze: return -1
+    let r = it.repeat - floor(it.repeat)
+    return if r > 1e-9: r else: 1.0
+  (local mod it.dur) / it.dur
+
+proc valueAt(it: SvgAnimItem; f: float): (string, float) =
+  ## (the value at progress `f`, and -- for a motion -- its place along the line)
+  let n = it.values.len
+  if it.kind == sakMotion: return ("", f)
+  if n == 1: return (it.values[0], f)
+  if it.calc == "discrete":
+    var k = min(n - 1, int(floor(f * float(n))))
+    if it.keyTimes.len == n:
+      k = 0
+      for i in 0 ..< n:
+        if it.keyTimes[i] <= f: k = i
+    return (it.values[k], f)
+  var times = it.keyTimes
+  if times.len != n:
+    times.setLen(0)
+    for i in 0 ..< n: times.add float(i) / float(n - 1)
+  if f >= times[^1]: return (it.values[^1], f)
+  var k = 0
+  while k < n - 2 and f >= times[k + 1]: inc k
+  let span = times[k + 1] - times[k]
+  var u = if span > 0: (f - times[k]) / span else: 1.0
+  if it.calc == "spline" and k < it.splines.len: u = splineAt(it.splines[k], u)
+  (mixValue(it.attr, it.values[k], it.values[k + 1], u), f)
+
+proc setStyled(n: XNode; attr, value: string) =
+  ## (the attribute set -- and the same property in its style, which would win over it)
+  n.setAttr(attr, value)
+  let st = n.attr("style")
+  if st.len > 0 and attr in st:
+    var parts: seq[string]
+    for decl in st.split(';'):
+      let kv = decl.split(':', 1)
+      if kv.len == 2 and kv[0].strip == attr: parts.add attr & ":" & value
+      elif decl.strip.len > 0: parts.add decl
+    n.setAttr("style", parts.join(";"))
+
+proc svgFrame*(a: SvgAnimation; t: float): SvgDoc =
+  ## (0.99.34) The animation's picture at `t` seconds from its start: each animated attribute
+  ## at its value then, in the order they are written (a later one over an earlier, unless it
+  ## adds to it: `additive="sum"`), drawn as `parseSvg` reads a still.
+  if a == nil: return SvgDoc()
+  for b in a.bases:
+    if b.had: b.n.setAttr(b.attr, b.value) else: b.n.delAttr(b.attr)
+  var styleBase: Table[uint, string]
+  for it in a.items:
+    let f = it.progressOf(t)
+    if f < 0: continue
+    let (v, place) = it.valueAt(f)
+    case it.kind
+    of sakMotion:
+      let (x, y, ang) = pointsAlong(it.motion, place)
+      let turn = if it.autoRotate: ang + it.rotateBy else: it.rotateBy
+      let own = it.target.attr("transform")
+      it.target.setAttr("transform", "translate(" & $x & " " & $y & ")" &
+                        (if turn != 0: " rotate(" & $turn & ")" else: "") & (if own.len > 0: " " & own else: ""))
+    of sakTransform:
+      let tr = it.ttype & "(" & v & ")"
+      let own = it.target.attr("transform")
+      it.target.setAttr("transform", if it.additive and own.len > 0: own & " " & tr else: tr)
+    else:
+      if it.target.attr("style").len > 0 and cast[uint](it.target) notin styleBase:
+        styleBase[cast[uint](it.target)] = it.target.attr("style")
+      it.target.setStyled(it.attr, v)
+  result = parseSvgRoot(a.top, a.base, false)
+  for k, st in styleBase:
+    cast[XNode](k).setAttr("style", st)

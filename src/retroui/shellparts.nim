@@ -22,7 +22,7 @@
 
 import std/[strutils, algorithm, sequtils]
 import uirelays/input
-import gfx, core, widgets, extras, nerdicons, dashboard, motion
+import gfx, core, widgets, nerdicons, dashboard, motion
 
 proc dark(): bool {.inline.} = lumaOfColor(ui.theme.window) < 128
 

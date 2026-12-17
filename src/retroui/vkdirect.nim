@@ -53,6 +53,7 @@ var
   vdMade = false
   vdSetLayout, vdLayout, vdCache, vdPassClear: VkObj
   vdMods: array[VdProg, tuple[v, f: VkObj]]
+  vdEffectMods: Table[int, VkObj]      ## (0.99.34: an app's effects' fragment shaders by their number; 0 failed)
   vdPipes: Table[int, VkObj]
   vdWarmAt: int                   # (0.99.7: how far `vdWarm` has gone through `vdWarmList`)
   vdCacheDirty: bool              # (a pipeline made since the cache was kept on the disk)
@@ -644,6 +645,7 @@ proc vdForgetDevice() =
   vdCache = 0
   vdPassClear = 0
   vdMods = default(typeof(vdMods))
+  vdEffectMods.clear()
   vdPipes.clear()
   vdWarmAt = 0
   vdIndex = GpuBuf()
@@ -1091,6 +1093,56 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
     vdTarget = back
     vdTargetFrame = backFrame
 
+proc vdEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.nimcall.} =
+  ## (0.99.34) An app's effect over all of `dst`, put in place: its shader module and pipeline made the
+  ## first time -- the passes' square and layout, its own fragment shader --, its block pushed as it is
+  if not vdMade or e.spirv.len == 0 or not vdEnsure(): return false
+  let d = int(uint32(dst))
+  if d <= 0 or d > gTexes.len or gTexes[d - 1].fb == 0: return false
+  var fm = vdEffectMods.getOrDefault(e.id, VkObj(1))
+  if fm == VkObj(1):
+    fm = vdModule(e.spirv)
+    vdEffectMods[e.id] = fm
+  if fm == 0: return false
+  let key = (1 shl 40) + e.id
+  var pipe = vdPipes.getOrDefault(key)
+  if pipe == 0:
+    var x: VdPipeBuild
+    x.vdFill(vpCopy, vbCopy, true, false)
+    x.key = key
+    x.stages[1].module = fm
+    if gf.createGraphicsPipelines(vk.dev, vdCache, 1, addr x.info, nil, addr pipe) != 0: pipe = 0
+    if pipe == 0: return false
+    vdPipes[key] = pipe
+    vdCacheDirty = true
+    x.made = pipe
+    vdCounted(x)
+  let back = vdTarget
+  let backFrame = vdTargetFrame
+  let st = if src == Tex(0): standIn() else: vdReadable(int(uint32(src)))
+  vdSetTarget(dst, false)
+  var quad = [-1'f32, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]
+  let (vb, voff, vp) = ringAlloc(sizeof(quad), 16)
+  if vp != nil and vdBegin():
+    copyMem(vp, addr quad[0], sizeof(quad))
+    let cmd = gSlots[gSlot].cmd
+    vdScissor(true)
+    vk.f.cmdBindPipeline(cmd, 0, pipe)
+    var pblock: array[32, float32]
+    for i in 0 ..< min(params.len, pblock.len): pblock[i] = params[i]
+    vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, 128, addr pblock[0])
+    var set = vdSet([st, standIn(), standIn()], [false, false, false])
+    if set != 0:
+      vk.f.cmdBindDescriptorSets(cmd, 0, vdLayout, 0, 1, addr set, 0, nil)
+      var vbuf = vb
+      var vo = uint64(voff)
+      gf.cmdBindVertexBuffers(cmd, 0, 1, addr vbuf, addr vo)
+      gf.cmdDraw(cmd, 6, 1, 0, 0)
+      result = true
+  endPass()
+  vdTarget = back
+  vdTargetFrame = backFrame
+
 proc vdCanPass(f: FxPass): bool {.nimcall.} =
   vdMade and vdPipe(vdProgOf(f), vbCopy, true) != 0
 
@@ -1282,7 +1334,7 @@ proc vulkanBackend*(): GpuBackend {.nimcall.} =
              bufferAge: vdBufferAge, begin: vdBeginFrame, newTexture: vdNewTexture, updateTexture: vdUpdate,
              freeTexture: vdFreeTexture, target: vdSetTarget, clip: vdSetClip, clear: vdClear, draw: vdDraw,
              drawInst: vdDrawInst,
-             copyOut: vdCopyOut, fx: vdFx, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
+             copyOut: vdCopyOut, fx: vdFx, effect: vdEffect, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
              trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm, video: vdVideo)
 
 proc vulkanBackendOffscreen*(w, h: int) =

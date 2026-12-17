@@ -99,21 +99,27 @@ proc shelfPicture*(r: Rect; it: ShelfItem; corner: float) =
   ## One of a shelf's pictures in `r`: its picture filling it (or its color and first letter),
   ## darkened when `dim`, its progress line, its badge.
   let pic = if it.picture == nil and it.src.len > 0: pictureBitmap(it.src, r.w, r.h) else: it.picture
-  masked(r, corner):
-    if pic != nil and pic.pixelsReady: drawBitmapCover(r, pic)
-    elif it.src.len > 0 and not pictureFailed(it.src, r.w, r.h): shimmer(r)
-    else:
-      let c = if it.tint.a != 0: it.tint else: tintOf(it.title)
-      gradientFill(r, mixColor(c, color(255, 255, 255), 0.12), mixColor(c, color(0, 0, 0), 0.35))
-      let ls = style(bold = true, size = clamp(float(min(r.w, r.h)) / float(lineHeight(style())) * 0.45, 1.0, 4.0))
-      let l = firstLetter(it.title)
-      text(r.x + (r.w - textWidth(l, ls)) div 2, r.y + (r.h - lineHeight(ls)) div 2, l,
-           color(255, 255, 255), ls)
-    if it.dim: fill(r, withAlpha(color(4, 10, 14), 170))
-    if it.progress > 0.01:
-      let pr = rect(r.x + dp(6), r.y + r.h - dp(8), r.w - dp(12), dp(3))
-      fill(pr, withAlpha(color(255, 255, 255), 70))
-      fill(rect(pr.x, pr.y, int(float(pr.w) * min(1.0, it.progress)), pr.h), ui.theme.select)
+  # (0.99.34: the picture alone in its mask -- the GPU's shader rounds it as it is drawn; the rest
+  # rounded by its own shape, or kept clear of the corners. A dim, a progress line, a placeholder
+  # in the mask with it made the GPU copy what was under the corners and put it back: a page of
+  # them, Ramsa TV's home, broke its drawing 40 times a frame -- 48 ms on an Adreno 610)
+  if pic != nil and pic.pixelsReady:
+    masked(r, corner): drawBitmapCover(r, pic)
+  elif it.src.len > 0 and not pictureFailed(it.src, r.w, r.h): shimmer(r, corner)
+  else:
+    let c = if it.tint.a != 0: it.tint else: tintOf(it.title)
+    gradientFill(r, mixColor(c, color(255, 255, 255), 0.12), mixColor(c, color(0, 0, 0), 0.35), radius = corner)
+    let ls = style(bold = true, size = clamp(float(min(r.w, r.h)) / float(lineHeight(style())) * 0.45, 1.0, 4.0))
+    let l = firstLetter(it.title)
+    text(r.x + (r.w - textWidth(l, ls)) div 2, r.y + (r.h - lineHeight(ls)) div 2, l,
+         color(255, 255, 255), ls)
+  if it.dim: roundRect(r, corner, withAlpha(color(4, 10, 14), 170))
+  if it.progress > 0.01:
+    # (its ends clear of the rounded corners)
+    let side = max(dp(6), int(corner + 0.99))
+    let pr = rect(r.x + side, r.y + r.h - dp(8), r.w - 2 * side, dp(3))
+    fill(pr, withAlpha(color(255, 255, 255), 70))
+    fill(rect(pr.x, pr.y, int(float(pr.w) * min(1.0, it.progress)), pr.h), ui.theme.select)
   if it.badge.len > 0:
     let bs = style(bold = true, size = 0.7)
     let bw = textWidth(it.badge, bs) + dp(8)
@@ -445,12 +451,13 @@ proc titleCard*(c: TitleCard; plotLines = 4): int =
   let w = available()
   let pr = place(0, w * 9 div 16, fill = true)
   let pic = if c.picture == nil and c.src.len > 0: pictureBitmap(c.src, pr.w, pr.h) else: c.picture
-  masked(pr, float(dp(10))):
-    if pic != nil and pic.pixelsReady: drawBitmapCover(pr, pic)
-    elif c.src.len > 0 and not pictureFailed(c.src, pr.w, pr.h): shimmer(pr)
-    else:
-      let k = tintOf(c.title)
-      gradientFill(pr, mixColor(k, color(255, 255, 255), 0.1), mixColor(k, color(0, 0, 0), 0.4))
+  # (0.99.34: the picture alone in its mask -- the shader rounds it --, the others round themselves)
+  if pic != nil and pic.pixelsReady:
+    masked(pr, float(dp(10))): drawBitmapCover(pr, pic)
+  elif c.src.len > 0 and not pictureFailed(c.src, pr.w, pr.h): shimmer(pr, float(dp(10)))
+  else:
+    let k = tintOf(c.title)
+    gradientFill(pr, mixColor(k, color(255, 255, 255), 0.1), mixColor(k, color(0, 0, 0), 0.4), radius = float(dp(10)))
   label c.title, 1.4, bold = true
   if c.meta.len > 0: label c.meta, color = ui.theme.gray
   if c.plot.len > 0:

@@ -174,6 +174,8 @@ var
   # the app's own address (app://local/...)
   g_malloc: proc (n: csize_t): pointer {.cdecl, gcsafe.}
   g_object_unref: proc (o: pointer) {.cdecl, gcsafe.}
+  g_object_new: proc (t: csize_t; first: cstring): pointer {.cdecl, varargs, gcsafe.}
+  webkit_web_view_get_type: proc (): csize_t {.cdecl, gcsafe.}
   g_quark_from_static_string: proc (s: cstring): uint32 {.cdecl, gcsafe.}
   g_error_new_literal: proc (domain: uint32; code: cint; msg: cstring): pointer {.cdecl, gcsafe.}
   g_error_free: proc (e: pointer) {.cdecl, gcsafe.}
@@ -312,6 +314,7 @@ proc loadGtk(): bool =
   glib.get(g_error_new_literal, "g_error_new_literal")
   glib.get(g_error_free, "g_error_free")
   gobj.get(g_object_unref, "g_object_unref")
+  gobj.get(g_object_new, "g_object_new", false)
   gobj.get(g_object_ref, "g_object_ref", false)
   gobj.get(g_type_check_instance_is_a, "g_type_check_instance_is_a")
   gio.get(g_memory_input_stream_new_from_data, "g_memory_input_stream_new_from_data")
@@ -331,6 +334,7 @@ proc loadGtk(): bool =
   wk.get(webkit_user_content_manager_add_script, "webkit_user_content_manager_add_script")
   wk.get(webkit_user_script_unref, "webkit_user_script_unref", false)
   wk.get(webkit_web_view_new_with_user_content_manager, "webkit_web_view_new_with_user_content_manager")
+  wk.get(webkit_web_view_get_type, "webkit_web_view_get_type", false)
   wk.get(webkit_web_view_get_settings, "webkit_web_view_get_settings")
   wk.get(webkit_settings_set_enable_developer_extras, "webkit_settings_set_enable_developer_extras")
   wk.get(webkit_settings_set_media_playback_requires_user_gesture,
@@ -1005,7 +1009,19 @@ proc makeView(c: GtkCmd): GtkView =
     # script and manager each time one closed)
     if webkit_user_script_unref != nil: webkit_user_script_unref(script)
     if gtkFilter != nil: webkit_user_content_manager_add_filter(v.ucm, gtkFilter)
-    v.wv = webkit_web_view_new_with_user_content_manager(v.ucm)
+    # (0.99.34: a page made beside one open shares its web process -- some 70 MB a page less --,
+    # unless `webShareProcess` is off: a page that brings its process down then brings down the
+    # others with it)
+    var related: pointer = nil
+    if webShareProcess and g_object_new != nil and webkit_web_view_get_type != nil:
+      for o in gtkViews.values:
+        if o.wv != nil:
+          related = o.wv
+          break
+    v.wv = if related != nil:
+             g_object_new(webkit_web_view_get_type(), "user-content-manager", v.ucm, "related-view",
+                          related, nil)
+           else: webkit_web_view_new_with_user_content_manager(v.ucm)
     g_object_unref(v.ucm)
     gtkKeyOf[v.wv] = c.key
     if not teardownSkipped:

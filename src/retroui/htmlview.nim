@@ -52,6 +52,7 @@ import uirelays/[services, input]
 import webnative
 import memwatch                    # (0.99.33: pages hidden let go when memory runs short)
 export webnative.WebPermission, webnative.WebDownload, webnative.webPageBase, webnative.webFramesBySnapshot
+export webnative.webShareProcess   # (0.99.34)
 export webnative.WebSecurity, webnative.WebMenu, webnative.WebCapability, webnative.WebRuleAction,
        webnative.WebRule, webnative.WebInjection   # (0.99.32: a browser's)
 
@@ -1799,6 +1800,13 @@ proc framesPoll(): bool {.nimcall.} =
       w.frameAt = ui.now
       result = true
 
+var webSleepAfter* = 10 * 60_000
+  ## (0.99.34) A page of the system's engine not shown this long, ms -- a tab behind -- is put to
+  ## sleep by itself (`webSuspend`): its history and place kept, its view and the memory of its web
+  ## process let go; shown again, it is where it was. 0: never, but when memory runs short.
+
+proc webSuspend*(key: string)
+
 proc webFrameHook() {.nimcall.} =
   ## Views not drawn in the frame before go away (the system's view is
   ## not part of the kit's drawing: it would stay over the window).
@@ -1817,6 +1825,14 @@ proc webFrameHook() {.nimcall.} =
       # (one not shown for good -- a tab behind -- uses less: WebView2 stops
       #  it, Android pauses it; it goes on when it is shown again)
       if w.mode == wmNative and w.engOf.suspend != nil: w.engOf.suspend(k)   # (Android's "web.hide" pauses it)
+      if webSleepAfter > 0: wakeIn(webSleepAfter + 50)    # (a frame then, to put it to sleep)
+  if webSleepAfter > 0:
+    var sleepy: seq[string]
+    for k, w in webs:
+      if w.mode != wmKit and not w.shown and not w.suspended and w.drawnAt > 0 and
+         ui.now - w.drawnAt > webSleepAfter:
+        sleepy.add k
+    for k in sleepy: webSuspend(k)
 
 proc webStopAll() {.nimcall.} =
   ## The app ends: every system view let go, the engine stopped.
@@ -1874,18 +1890,16 @@ proc sendStart(key: string; w: WebState) =
   webNativeStartScript(key, js)
   if useSystemWebView: discard systemCall("web.script", key & "\t" & js)
 
-proc webSuspend*(key: string)
-
 proc websLetGo(level: MemoryPressure) =
   ## (0.99.33: the device short of memory -- the pictures of pages not drawn this second let go;
-  ## those hidden a minute, or every one hidden when it is critical, put to sleep: their history
-  ## and place kept, shown again as they were)
+  ## those hidden 20 seconds (0.99.34: a minute before), or every one hidden when it is critical,
+  ## put to sleep: their history and place kept, shown again as they were)
   if level == mpNone: return
   var sleepy: seq[string]
   for key, w in webs:
     if ui.now - w.drawnAt > 1000:
       w.snapshot = nil
-      if w.mode != wmKit and not w.suspended and (level == mpCritical or ui.now - w.drawnAt > 60_000):
+      if w.mode != wmKit and not w.suspended and (level == mpCritical or ui.now - w.drawnAt > 20_000):
         sleepy.add key
   for key in sleepy: webSuspend(key)
 

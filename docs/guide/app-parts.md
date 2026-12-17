@@ -1135,6 +1135,65 @@ navPages(page):
   else: settingsPage()
 ```
 
+## scrollPage
+
+A page that scrolls, its parts in a column of a reading width: on a phone the whole width less the side margins, on a tablet or a computer a column 600 dp wide at most, in the middle; room at its end. `scrollPage(key, maxW, margin, bottomPad): body` (all three, in order) sets them; `scrollPageBegin` and `scrollPageEnd` for code of your own between (0.99.34).
+
+| Gloss | Glass |
+|---|---|
+| ![scrollPage: Gloss](../controls/scrollpage-gloss.png) | ![scrollPage: Glass](../controls/scrollpage-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![scrollPage: Gloss, dark](../controls/scrollpage-gloss-dark.png) | ![scrollPage: Harmony](../controls/scrollpage-harmony.png) |
+
+```nim
+var shotNotify = true
+
+scrollPage("shotpage", 300, 16, 16):
+  label "Settings", bold = true
+  paragraph "A column of a reading width in the middle of a wide window, and a page that scrolls when it is long."
+  checkbox("&Notifications", shotNotify)
+  discard button("&Sign out")
+```
+
+**API**
+
+```nim
+template scrollPage*(key: string; body: untyped)
+```
+
+(0.99.34) A page that scrolls, its parts in a column of a reading width: on a phone (compact)
+the whole width less the side margins, on a tablet or a computer a column `maxW` wide at most
+(600 dp), in the middle; room at its end. Its place is kept by `key`; it works inside
+`navPages`. `scrollPage(key, maxW, margin, bottomPad): body` -- all three, in order -- for the
+column's width (dp), the side margins (dp; -1: 16 on a phone, 24 else) and the room at the end.
+
+```nim
+scrollPage("settings"):
+  largeTitle("Settings")
+  tableGroup("Colors"): ...
+```
+
+```nim
+template scrollPage*(key: string; maxW, margin, bottomPad: int; body: untyped)
+```
+
+(0.99.34) `scrollPage` with its column's width, its side margins and the room at its end, all
+three in order (a named one before the body would not be taken).
+
+```nim
+proc scrollPageBegin*(key: string; maxW = 600; margin = -1)
+```
+
+(`scrollPage`'s start)
+
+```nim
+proc scrollPageEnd*(bottomPad = 16)
+```
+
+(`scrollPage`'s end: its parts' height, and room after them)
+
 ## bottomNav with badges and a search place
 
 `bottomNav(items, sel, badges, search)`: a number in a red capsule on the places that have news (numbers only), and the search place -- with the glass effect -- a round button of its own at the bar's end. `tabBarMinimizes`: the floating bar shrinks to the chosen place while the page scrolls down.
@@ -1159,7 +1218,7 @@ label "Inbox"
 
 ```nim
 proc bottomNav*(items: openArray[(string, string)]; sel: var int;
-                badges: openArray[string]; search = -1): bool {.discardable.}
+                badges: openArray[string]; search = -1; transition = ptNone): bool {.discardable.}
 ```
 
 `bottomNav` with a badge on the places that have news: a number in a red capsule at the top
@@ -1168,13 +1227,15 @@ would like to know of but needn't see at once. `search`: the place that is searc
 the glass effect a round button of its own at the bar's end, apart from the others.
 
 ```nim
-proc bottomNav*(items: openArray[(string, string)]; sel: var int): bool {.discardable.}
+proc bottomNav*(items: openArray[(string, string)]; sel: var int;
+                transition = ptNone): bool {.discardable.}
 ```
 
 The navigation bar of a phone app at the bottom of the window: a glyph
 and a label per place (`[(nfHome, "Home"), (nfSearch, "Search")]`).
 Call it before the content (like `statusbar`). True when `sel` changed.
 While the on-screen keyboard is up it is left out, as phone apps leave it (`keyboardUp`).
+`transition` (0.99.32): how `navPages` changes the pages it draws -- faded, slid.
 
 ## captionBar
 

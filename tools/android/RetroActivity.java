@@ -992,6 +992,8 @@ public class RetroActivity extends NativeActivity {
     if (name.equals("installApk")) return String.valueOf(installApk(a[0]));
     if (name.equals("homeWidget"))
       return RetroWidget.set(this, a[0], a.length > 1 ? a[1] : "", a.length > 2 ? a[2] : "") ? "1" : "0";
+    if (name.equals("homeWidgetPicture"))
+      return RetroWidget.picture(this, a[0]) ? "1" : "0";
     if (name.equals("notifyActions")) {
       synchronized (notifyActions) {
         StringBuilder b = new StringBuilder();

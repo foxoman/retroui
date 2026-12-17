@@ -9,13 +9,14 @@ in the Widget Box. Nothing to copy, no build file to edit.
 I wanted this so a wrapper written once -- ExoPlayer, a maps SDK, a payment library -- can live
 in its own repository and be used by anyone in one line.
 
-Three packages come with the kit, in `packages/`:
+Five packages come with the kit, in `packages/`:
 
 | | What | Made of |
 |---|---|---|
 | [retro_gauges](../packages/retro_gauges) | `dial`: a dial gauge -- a speed, a level, a load -- in Retro Designer too | Nim only |
 | [retro_exoplayer](../packages/retro_exoplayer) | `exoView`: Media3's ExoPlayer on Android (HLS, DASH, MP4, WebM...), the kit's `videoView` elsewhere; 0.2: `streamView`, a stream's player for a TV's (headers, retries, tracks, subtitles' words, preload, FFmpeg's sound decoders, its picture under the drawing or from the GPU) | Nim, and Java with ExoPlayer in it |
 | [retro_geckoview](../packages/retro_geckoview) | (0.99.32) GeckoView, Firefox's engine, as a `webView` engine on Android (arm64): `useWebEngine("gecko")`; each page a GeckoSession drawn by GeckoDisplay into a surface the kit lays out; profiles, private pages, tracking protection, a built-in extension for the app's scripts, styles and rules; 0.2 (0.99.33): a page's file input through the system's picker, each tab's zoom, extensions put in and taken out (`geckoExtensions`, `geckoInstallExtension`), tracking protection's level (`geckoTracking`), the app's shortcuts kept from its pages | Nim, and Java built against GeckoView (`build-dex.sh`; the APK takes GeckoView with `retroapk --maven`) |
+| [retro_shizuku](../packages/retro_shizuku) | (0.99.34) Shizuku's shell rights on an Android phone that is not rooted: `canRunAsShell`, `runAsShell(key, command)`, `shellNow(command)`; with it the kit's `sysmon` reads the other apps' processes (Dhakira's Apps page) | Nim, and Java calling Shizuku's API by reflection (the APK takes Shizuku's API and provider with `retroapk --maven`) |
 | [retro_cef](../packages/retro_cef) | (0.99.20) Chromium -- CEF -- as a `webView` engine (`engineName = "cef"`), its pages painted in the app's frame (`inFrame = true`), input given as Chromium's own; Linux first | Nim against CEF's C API and its library (`get-cef.sh`, `-d:cefRoot`) |
 
 ## Using one

@@ -31,7 +31,9 @@ A round progress indicator, `value` from 0.0 to 1.0.
 proc spinner*(size = 0; color = Color())
 ```
 
-A busy indicator: dots going round (animates by itself).
+A busy indicator: dots going round (animates by itself) -- Glass and Gloss: spokes, the
+light going round them; Harmony (0.99.32): an arc of the accent going round. A screen
+reader reads it as "Busy".
 
 ```nim
 proc sparkline*(values: openArray[float]; w = 0; h = 0; color = Color();
@@ -215,7 +217,7 @@ proc timeline*(items: openArray[tuple[time, title, detail: string]]; current = -
 ```
 
 Events down a line: their time, a dot (the `current` one filled), the
-title and a line of detail.
+title and a line of detail. (0.99.34) In Glass, Gloss and Harmony the dots are round.
 
 ## emptyState, busyState
 
