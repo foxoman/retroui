@@ -17,6 +17,10 @@
 ##              framebuffer, evdev input); a Linux build has it too and
 ##              takes it as it starts: `useScreen`
 ##
+## A Linux or BSD build (Termux too) also runs in a terminal when
+## `RETRO_DRIVER=term` says (0.99.34, `term_driver`: kitty pictures or
+## half-block cells, the terminal's keys and mouse): `useTerminal`.
+##
 ## Android (`--os:android`) uses the NativeActivity driver for an app
 ## (`--app:lib`, an APK's library) and X11 for a program run from a shell
 ## (Termux, its window on Termux:X11); iOS (`-d:ios`) the UIKit driver.
@@ -87,7 +91,7 @@ elif defined(kiosk):
 elif defined(linux) or defined(freebsd) or defined(openbsd) or defined(netbsd) or
      defined(dragonfly):
   import std/[os, strutils]
-  import drivers/[x11_driver, wayland_driver]
+  import drivers/[x11_driver, wayland_driver, term_driver]
   when defined(linux):
     import std/posix
     import drivers/fb_driver
@@ -118,7 +122,13 @@ elif defined(linux) or defined(freebsd) or defined(openbsd) or defined(netbsd) o
     else:
       getEnv("DISPLAY").len == 0 and
         (getEnv("WAYLAND_DISPLAY").len > 0 or getEnv("WAYLAND_SOCKET").len > 0)
+  proc useTerminal*(): bool =
+    ## (0.99.34) The terminal driver (`term_driver`): `RETRO_DRIVER=term`.
+    getEnv("RETRO_DRIVER").toLowerAscii in ["term", "terminal", "tty"]
   proc initBackend*() =
+    if useTerminal():
+      initTermDriver()
+      return
     when defined(linux):
       if useScreen():
         initFbDriver()
