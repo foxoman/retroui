@@ -1,9 +1,15 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.26 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony), fonts and text
 size, the window's frame, the glass material, pictures drawn as nine-patches.
+
+## New in 0.99.35
+
+- A theme the person keeps: `saveScheme(path, colors, "Dusk")` writes JSON (docs/scheme.schema.json,
+  `SchemeSchema`), `let why = loadScheme(path, colors)` ("" when it was read); `schemeJson`,
+  `parseScheme` for text of your own. `schemeEditor` has Save... and Open....
 
 ## New in 0.99.15
 

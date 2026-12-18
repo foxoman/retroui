@@ -334,6 +334,8 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
 # ---- Android: a MediaSession (tools/android/RetroSession.java) ------------------------------------
 
 elif androidApp:
+  import offframe
+
   proc tell(old: NowPlaying; first: bool) =
     discard systemCall("session.set", [current.title, current.artist, current.album,
       current.artPath, (if current.playing: "1" else: "0"), $current.positionMs,
@@ -342,12 +344,20 @@ elif androidApp:
 
   proc untell() = discard systemCall("session.end", "")
 
-  proc pump() =
-    # (0.99.16: Java asked only when it said a key came -- not every frame)
-    var asked {.global.}: JavaAsked
-    if not askJava(asked): return
+  proc askKeys(): string {.nimcall, gcsafe.} =
     let s = systemCall("session.keys", "")
-    if s.len == 0 or s == "\0": return
+    if s == "\0": "" else: s
+
+  proc pump() =
+    # (0.99.16: Java asked only when it said a key came -- not every frame. 0.99.35: asked off the
+    # frame, the keys kept till the frame takes them -- the ask was 1 to 13 ms of a player's frame)
+    var asked {.global.}: JavaAsked
+    var kept {.global.}: KeptAsk
+    var s {.global.}: string
+    kept.append = true
+    if not keptAsk(addr kept, 60_000, askKeys, s, due = askJava(asked, 60_000), name = "system: media keys"):
+      return
+    if s.len == 0: return
     for line in s.split('\n'):
       let p = line.split('\t')
       if p.len == 0 or p[0].len == 0: continue

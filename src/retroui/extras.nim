@@ -5,7 +5,7 @@
 ## floating action button, sparklines, progress rings, empty and busy
 ## states, and label / value lists.
 
-import std/[strutils, math, tables, hashes]
+import std/[strutils, math, tables, hashes, json, os]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import core, widgets, business, platform, nerdicons, pixelicons, lru
 import uirelays/input
@@ -640,12 +640,25 @@ proc toggle*(label: string; v: var bool; enabled = true): bool {.discardable.} =
 
 var segWidths: seq[int]
 
-proc segmented*(options: openArray[string]; sel: var int; w = 0;
-                enabled = true): bool {.discardable.} =
-  ## Buttons joined in a row, one of them pressed in: a choice of a few. `w`: its width (0:
-  ## its labels', in a `tableGroup` the row's -- 0.99.32). A click or a tap picks one; Left,
-  ## Right, Home and End move the choice; Alt + a letter picks that one.
+proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id: Id; w: int;
+                   enabled: bool): bool =
+  ## (0.99.35) `segmented`'s and `toggleGroup`'s: `bits` the ones pressed in -- one, or `many`
   template widths: untyped = segWidths    # (0.99.15: kept, not made each frame)
+  template isOn(i: int): bool = ((bits shr uint64(i)) and 1) == 1
+  var cur = 0                              # (`many`: the one the keys are at, kept in the state)
+  if many: cur = clamp(state(id).aux, 0, max(0, options.high))
+  else:
+    for i in 0 ..< options.len:
+      if isOn(i): cur = i
+  template pick(i: int) =
+    if many:
+      bits = bits xor (1'u64 shl uint64(i))
+      cur = i
+      result = true
+    elif not isOn(i):
+      bits = 1'u64 shl uint64(i)
+      cur = i
+      result = true
   widths.setLen(0)
   var total = 0
   for o in options:
@@ -659,7 +672,6 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
     for i in 0 ..< widths.len:
       widths[i] = if i == widths.high: r.w - given else: widths[i] * r.w div total
       given += widths[i]
-  let id = idOf(sel, "segmented")
   var hit = interact(id, r, enabled = enabled)
   if accessPress != 0 and enabled:
     # (a screen reader picked one)
@@ -667,22 +679,19 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
       if accessPress == accessSubId(id, i):
         accessPress = 0
         ui.focus = id
-        if sel != i:
-          sel = i
-          result = true
-  if hit.focused and enabled and canInput():
-    if keyHit(KeyLeft) and sel > 0:
-      dec sel
-      result = true
-    elif keyHit(KeyRight) and sel < options.high:
-      inc sel
-      result = true
-    elif keyHit(KeyHome) and sel != 0:
-      sel = 0
-      result = true
-    elif keyHit(KeyEnd) and sel != options.high:
-      sel = options.high
-      result = true
+        pick(i)
+  if hit.focused and enabled and canInput() and many:
+    # (several pressed in: the arrows move among them, Space presses one in or lets it out)
+    if keyHit(KeyLeft) and cur > 0: dec cur
+    elif keyHit(KeyRight) and cur < options.high: inc cur
+    elif keyHit(KeyHome): cur = 0
+    elif keyHit(KeyEnd): cur = options.high
+    elif keyHit(KeySpace) and options.len > 0: pick(cur)
+  elif hit.focused and enabled and canInput():
+    if keyHit(KeyLeft) and cur > 0: pick(cur - 1)
+    elif keyHit(KeyRight) and cur < options.high: pick(cur + 1)
+    elif keyHit(KeyHome): pick(0)
+    elif keyHit(KeyEnd) and options.len > 0: pick(options.high)
   var x = r.x
   let sty = segmentStyle
   if sty.styleOn:
@@ -691,12 +700,10 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
     styledFace(sty, r)
     for i, o in options:
       let br = rect(x, r.y, widths[i], r.h)
-      let down = i == sel
-      if enabled and hit.clicked and br.contains(point(ui.mx, ui.my)) and sel != i:
-        sel = i
-        result = true
+      let down = isOn(i)
+      if enabled and hit.clicked and br.contains(point(ui.mx, ui.my)): pick(i)
       let pill = inset(br, max(2, dp(3)))
-      if i == sel:
+      if down:
         var ps = sty
         ps.shadow = 0
         ps.border = Color()
@@ -705,11 +712,9 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
         fillPaint(pill, styleRadius(sty, pill), Paint(color: withAlpha(styledInk(sty), 24)))
       let tw = labelWidth(o, sty.text)
       drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - lineHeight(sty.text)) div 2, o,
-                styledInk(sty, i == sel, enabled), sty.text)
-      if down and hit.focused: focusDots(pill)
-      if mnemonicHit(o) and enabled:
-        sel = i
-        result = true
+                styledInk(sty, down, enabled), sty.text)
+      if i == cur and hit.focused: focusDots(pill)
+      if mnemonicHit(o) and enabled: pick(i)
       x += widths[i]
   let glass = glassLook() and not sty.styleOn
   let gloss = glossLook() and not sty.styleOn
@@ -721,10 +726,8 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
   for i in 0 ..< (if sty.styleOn: 0 else: options.len):
     let o = options[i]
     let br = rect(x, r.y, widths[i] + (if i < options.high: 1 else: 0), r.h)
-    let down = i == sel
-    if enabled and hit.clicked and br.contains(point(ui.mx, ui.my)) and sel != i:
-      sel = i
-      result = true
+    let down = isOn(i)
+    if enabled and hit.clicked and br.contains(point(ui.mx, ui.my)): pick(i)
     if gloss:
       # (as phones had them then: white to light gray, the chosen one blue, a gray line round
       # them and between them; their labels bold, pressed into their faces)
@@ -750,10 +753,8 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
         if not dark: drawLabel(tx, ty + 1, o, withAlpha(color(255, 255, 255), 200), true)
         drawLabel(tx, ty, o, if not enabled: th.gray elif dark: color(220, 222, 226)
                              else: color(84, 84, 88), true)
-      if down and hit.focused: focusDots(inset(br, 3))
-      if mnemonicHit(o) and enabled:
-        sel = i
-        result = true
+      if i == cur and hit.focused: focusDots(inset(br, 3))
+      if mnemonicHit(o) and enabled: pick(i)
       x += widths[i]
       continue
     if glass:
@@ -776,10 +777,8 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
       drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - FontH) div 2, o,
                 if not enabled: th.gray elif inked: accentInk() elif down and flatLook(): flatChosen()
                 elif down: th.text else: mixColor(th.text, th.window, 0.25), down)
-      if down and hit.focused: focusDots(pill)
-      if mnemonicHit(o) and enabled:
-        sel = i
-        result = true
+      if i == cur and hit.focused: focusDots(pill)
+      if mnemonicHit(o) and enabled: pick(i)
       x += widths[i]
       continue
     buttonFace(br, down, rounded = i == 0 or i == options.high, bevel = 1)
@@ -789,23 +788,54 @@ proc segmented*(options: openArray[string]; sel: var int; w = 0;
     let o1 = if down: 1 else: 0
     drawLabel(br.x + (br.w - tw) div 2 + o1, br.y + (br.h - FontH) div 2 + o1, o,
               if enabled: th.text else: th.gray, down)
-    if mnemonicHit(o) and enabled:
-      sel = i
-      result = true
+    if mnemonicHit(o) and enabled: pick(i)
+    if many and i == cur and hit.focused: focusDots(inset(br, 3))
     x += widths[i]
-  if hit.focused and not glass: focusDots(inset(r, 3))
+  if hit.focused and not glass and not many: focusDots(inset(r, 3))
   if accessOn:
     # (a group of options, the one pressed in checked)
     accessBegin(arGroup, "", r, id, accessOff(enabled), takesLabel = true)
     var ax = r.x
     for i, o in options:
-      let k = accessNode(arRadioButton, o, id = accessSubId(id, i),
+      let k = accessNode(if many: arToggleButton else: arRadioButton, o, id = accessSubId(id, i),
                          r = rect(ax, r.y, widths[i], r.h),
-                         states = accessOff(enabled) + (if i == sel: {asChecked} else: {}))
+                         states = accessOff(enabled) +
+                                  (if isOn(i): {(if many: asPressed else: asChecked)} else: {}))
       accessItem(k, i + 1, options.len)
-      if i == sel and hit.focused: accessFocus(k)
+      if i == cur and hit.focused: accessFocus(k)
       ax += widths[i]
     accessEnd()
+  if many:
+    var st = state(id)
+    st.aux = cur
+    state(id) = st
+
+proc segmented*(options: openArray[string]; sel: var int; w = 0;
+                enabled = true): bool {.discardable.} =
+  ## Buttons joined in a row, one of them pressed in: a choice of a few. `w`: its width (0:
+  ## its labels', in a `tableGroup` the row's -- 0.99.32). A click or a tap picks one; Left,
+  ## Right, Home and End move the choice; Alt + a letter picks that one.
+  var bits = if sel in 0 ..< min(64, options.len): 1'u64 shl uint64(sel) else: 0'u64
+  result = segmentedImpl(options, bits, false, idOf(sel, "segmented"), w, enabled)
+  if result:
+    for i in 0 ..< min(64, options.len):
+      if ((bits shr uint64(i)) and 1) == 1: sel = i
+
+proc toggleGroup*(options: openArray[string]; on: var openArray[bool]; w = 0;
+                  enabled = true): bool {.discardable.} =
+  ## (0.99.35) `segmented`'s look, several pressed in at once: bold, italic, underline. `on[i]`
+  ## says whether option `i` is (as many as the options); a click or a tap presses one in or lets
+  ## it out, Alt + a letter too; with the focus the arrows move among them and Space presses.
+  ## True when one changed.
+  var bits = 0'u64
+  for i in 0 ..< min(64, min(on.len, options.len)):
+    if on[i]: bits = bits or (1'u64 shl uint64(i))
+  let id = if on.len > 0: idOf(on[0], "toggleGroup") else: idOf("toggleGroup")
+  result = segmentedImpl(options, bits, true, id, w, enabled)
+  if result:
+    for i in 0 ..< min(64, min(on.len, options.len)):
+      on[i] = ((bits shr uint64(i)) and 1) == 1
+
 
 # ---- expander, card ---------------------------------------------------------------------
 
@@ -1132,6 +1162,187 @@ proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255)) =
     tintedFace(inset(big, max(1, dp(2))), bg, radius = float(big.h) / 2)
   else: roundRect(r, h / 2, bg)
   text(r.x + (r.w - tw) div 2, r.y + (h - lineHeight(st)) div 2, s, fg, st)
+
+var badgeTexts: Table[int, string]       # (a count's words, kept: "7", "99+")
+
+proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255)) =
+  ## (0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.
+  if count <= 0: return
+  let k = if count > max: -max else: count
+  if k notin badgeTexts: badgeTexts[k] = (if count > max: $max & "+" else: $count)
+  badge(badgeTexts[k], bg, fg)
+
+proc badgeDot*(r = Rect(); color = color(220, 40, 40); size = 0) =
+  ## (0.99.35) A dot at the top right of `r` -- the control placed last when none is given --,
+  ## something new there; a ring of the window's colour round it. Takes no room.
+  let at = if r.w > 0: r else: ui.lastRect
+  let d = if size > 0: size else: dp(9)
+  let cx = float(at.x + at.w) - float(d) / 2
+  let cy = float(at.y) + float(d) / 2
+  disc(cx, cy, float(d) / 2 + float(max(1, dp(2))) / 2 + 0.5, th.window)
+  disc(cx, cy, float(d) / 2, color)
+
+proc copyButton*(text: string; tip = "Copy"; key = ""): bool {.discardable.} =
+  ## (0.99.35) A small button that puts `text` on the clipboard: its icon a check for two seconds
+  ## after, its tip "Copied". `key`: told apart from another copying the same text. True when
+  ## clicked.
+  let id = makeId(fnv(if key.len > 0: key else: text, static(fnv("copyButton:"))))
+  let r = place(CtrlH, CtrlH)
+  var hit = interact(id, r)
+  spaceKey(id, hit)
+  if hit.focused: ui.takesEnter = true
+  if hit.focused and keyHit(KeyEnter): hit.clicked = true
+  var st = state(id)
+  if hit.clicked:
+    putClipboardText(text)
+    st.aux = max(1, ui.now)
+    state(id) = st
+    result = true
+  let done = st.aux != 0 and ui.now - st.aux < 2000
+  if done: wakeIn(2000 - (ui.now - st.aux))
+  if glassLook():
+    if hit.down: roundRect(r, fieldRadius(r), withAlpha(th.text, 40))
+    elif hit.showsHover: roundRect(r, fieldRadius(r), hoverColor())
+  else: buttonFace(r, hit.down, bevel = 1, hot = hit.showsHover)
+  let k = max(12, r.h - dp(10))
+  let o = if hit.down and not glassLook(): 1 else: 0
+  image(r.x + (r.w - k) div 2 + o, r.y + (r.h - k) div 2 + o,
+        glyphIcon(if done: nfCheck else: nfCopy,
+                  if done: color(30, 150, 70) else: th.text, k))
+  if hit.focused: focusDots(inset(r, 3))
+  if accessOn: accessNode(arButton, (if done: "Copied" else: tip), id = id, r = r)
+  tooltip(if done: "Copied" else: tip)
+
+var keyCapsSplit: Table[string, seq[string]]   # ("Ctrl+Shift+P" in its keys, kept)
+
+proc capsOf(keys: string): seq[string] =
+  ## ("Ctrl+Shift+P": Ctrl, Shift, P; "Ctrl++": Ctrl, + -- a plus after a plus is a key)
+  var cur = ""
+  var i = 0
+  while i < keys.len:
+    if keys[i] == '+' and cur.len > 0:
+      result.add cur
+      cur.setLen(0)
+    else: cur.add keys[i]
+    inc i
+  if cur.len > 0: result.add cur
+
+proc keyCaps*(keys: string; size = 0.9) =
+  ## (0.99.35) A shortcut as keys to press -- "Ctrl+Shift+P" three caps side by side --, as a
+  ## menu or a help page shows it.
+  if keys notin keyCapsSplit: keyCapsSplit[keys] = capsOf(keys)
+  let st = style(size = size)
+  let h = lineHeight(st) + dp(7)
+  let gap = dp(4)
+  var w = 0
+  for k in keyCapsSplit[keys]: w += max(h, textWidth(k, st) + dp(10)) + gap
+  let r = place(max(0, w - gap), h)
+  ui.lastId = 0
+  ui.lastRect = r
+  var x = r.x
+  let rad = float(dp(4))
+  let face = if themeIsDark(th): mixColor(th.window, th.text, 0.14) else: mixColor(th.field, th.window, 0.4)
+  for k in keyCapsSplit[keys]:
+    let cw = max(h, textWidth(k, st) + dp(10))
+    let cr = rect(x, r.y, cw, h)
+    roundRect(cr, rad, mixColor(face, th.text, 0.28))             # (its edge, lower at the bottom)
+    roundRect(rect(cr.x + 1, cr.y + 1, cr.w - 2, cr.h - 1 - max(1, dp(2))), rad - 1, face)
+    text(cr.x + (cr.w - textWidth(k, st)) div 2, cr.y + (cr.h - max(1, dp(2)) - lineHeight(st)) div 2 + 1,
+         k, th.text, st)
+    x += cw + gap
+  if accessOn: accessNode(arLabel, keys, r = r)
+
+# ---- a description list -------------------------------------------------------------------
+
+type DescLaid = object
+  ## (a description list laid out: each item's row, column, span, its value's lines; rows' heights)
+  at: seq[tuple[row, col, span: int]]
+  lines, labels: seq[seq[string]]
+  rowH, rowY: seq[int]
+
+var descLaid: Table[Hash, DescLaid]
+
+proc descriptionList*(items: openArray[(string, string)]; columns = 2; bordered = false;
+                      spans: openArray[int] = []; w = 0) =
+  ## (0.99.35) Labels and their values in `columns` columns (1 to 10), a row at a time: an item
+  ## takes `spans[i]` columns (1 when not given), the last of a row the rest of it. Plain: each
+  ## label small and gray over its value; `bordered`: a table, each label in a shaded cell beside
+  ## its value. Values wrap.
+  let width = if w > 0: w else: available()
+  let n = clamp(columns, 1, 10)
+  let pad = dp(8)
+  let colW = max(dp(40), width div n)
+  let labelW = if bordered: max(dp(60), colW * 2 div 5) else: 0
+  # (laid out once for these items at this width, kept: nothing made a frame)
+  var key = hash(width) !& hash(n) !& hash(bordered) !& hash(FontH)
+  for (l, v) in items: key = key !& hash(l) !& hash(v)
+  for sp in spans: key = key !& hash(sp)
+  key = !$key
+  if key notin descLaid:
+    if descLaid.len > 64: descLaid.clear()
+    var e: DescLaid
+    var row, col = 0
+    for i in 0 ..< items.len:
+      let sp = clamp(if i < spans.len: spans[i] else: 1, 1, n)
+      if col > 0 and col + sp > n:
+        e.at[^1].span = n - e.at[^1].col        # (the row's last: the rest of it)
+        inc row
+        col = 0
+      e.at.add (row, col, sp)
+      col += sp
+    if e.at.len > 0: e.at[^1].span = n - e.at[^1].col
+    e.rowH = newSeq[int](if e.at.len > 0: e.at[^1].row + 1 else: 0)
+    for i in 0 ..< items.len:
+      let cellW = e.at[i].span * colW
+      let vw = max(dp(30), cellW - labelW - 2 * pad)
+      e.lines.add wrapLines(items[i][1], vw)
+      e.labels.add (if bordered: wrapLines(items[i][0], max(dp(20), labelW - 2 * pad)) else: @[items[i][0]])
+      let lh = if bordered: max(1, max(e.lines[i].len, e.labels[i].len)) * FontH
+               else: FontH + max(1, e.lines[i].len) * FontH
+      e.rowH[e.at[i].row] = max(e.rowH[e.at[i].row], lh + 2 * pad)
+    var y = 0
+    for rh in e.rowH:
+      e.rowY.add y
+      y += rh
+    descLaid[key] = e
+  let e = addr descLaid[key]
+  var h = 0
+  for rh in e.rowH: h += rh
+  let r = place(n * colW, h + (if bordered: 1 else: 0))
+  ui.lastId = 0
+  ui.lastRect = r
+  let small = style(size = 0.85)
+  let lineC = if glassLook(): glassHair() else: th.edge
+  let shade = mixColor(th.field, th.text, if themeIsDark(th): 0.10 else: 0.05)
+  if bordered:
+    fill(r, th.field)
+  for i in 0 ..< items.len:
+    let a = e.at[i]
+    let cell = rect(r.x + a.col * colW, r.y + e.rowY[a.row], a.span * colW, e.rowH[a.row])
+    if bordered:
+      let lr = rect(cell.x, cell.y, labelW, cell.h)
+      fill(lr, shade)
+      var ly = lr.y + pad
+      for line in e.labels[i]:
+        text(lr.x + pad, ly, line, secondaryText())
+        ly += FontH
+      vline(lr.x + lr.w, cell.y, cell.h, lineC)
+      var vy = cell.y + pad
+      for line in e.lines[i]:
+        text(lr.x + lr.w + pad, vy, line, th.fieldText)
+        vy += FontH
+      box(rect(cell.x, cell.y, cell.w + 1, cell.h + 1), lineC)
+    else:
+      text(cell.x + pad, cell.y + pad, items[i][0], secondaryText(), small)
+      var vy = cell.y + pad + FontH
+      for line in e.lines[i]:
+        text(cell.x + pad, vy, line, th.text)
+        vy += FontH
+  if accessOn:
+    accessBegin(arList, "", r, 0, {})
+    for i in 0 ..< items.len:
+      accessNode(arListItem, items[i][0] & ": " & items[i][1])
+    accessEnd()
 
 proc rating*(v: var int; stars = 5; enabled = true): bool {.discardable.} =
   ## Stars to click or tap, 0..`stars`; clicking the current one clears it.
@@ -2142,6 +2353,60 @@ proc avatar*(name: string; size = 0; color = Color()): bool {.discardable.} =
   if accessOn: accessNode(arButton, name, id = id, r = r)
   hit.clicked
 
+var avatarMore: tuple[n: int; s: string]     # (the "+3" of an avatar group, kept)
+
+proc avatarGroup*(names: openArray[string]; limit = 4; size = 0): int =
+  ## (0.99.35) People's avatars overlapping in a row, at most `limit` of them, the rest a gray
+  ## "+3"; each ringed in the window's colour. The index of the one clicked (`limit`: the "+3"),
+  ## else -1.
+  result = -1
+  let d = if size > 0: size else: FontH * 2 + dp(4)
+  let shown = min(names.len, max(1, limit))
+  let more = names.len - shown
+  let n = shown + (if more > 0: 1 else: 0)
+  let step = d * 2 div 3
+  let r = place(if n > 0: step * (n - 1) + d else: 0, d)
+  ui.lastRect = r
+  if n == 0: return
+  let id = makeId(fnv(names[0], static(fnv("avatarGroup:"))))
+  let hit = interact(id, r)
+  var under = -1                       # (the one on top under the pointer: the last that starts left of it)
+  if hit.showsHover or hit.clicked:
+    for i in 0 ..< n:
+      if ui.mx >= r.x + i * step: under = i
+  if hit.clicked: result = under
+  let ring = float(max(1, dp(2)))
+  if more > 0 and avatarMore.n != more:
+    avatarMore = (more, "+" & $more)
+  for i in 0 ..< n:
+    let cx = float(r.x + i * step) + d / 2
+    let cy = float(r.y) + d / 2
+    disc(cx, cy, d / 2, th.window)
+    let isMore = i == shown
+    var bg: Color
+    if isMore: bg = mixColor(th.window, th.text, 0.35)
+    else:
+      var h = 0'u32
+      for c in names[i]: h = h * 31 + uint32(ord(c))
+      bg = avatarColors[int(h mod uint32(avatarColors.len))]
+    if i == under and hit.showsHover: bg = mixColor(bg, th.text, 0.2)
+    disc(cx, cy, d / 2 - ring, bg)
+    let st = style(bold = true, size = d / FontH / 2.4)
+    if isMore:
+      text(int(cx) - textWidth(avatarMore.s, st) div 2, int(cy) - lineHeight(st) div 2, avatarMore.s,
+           color(255, 255, 255), st)
+    else:
+      initialsInto(names[i], avatarText)
+      text(int(cx) - textWidth(avatarText, st) div 2, int(cy) - lineHeight(st) div 2, avatarText,
+           color(255, 255, 255), st)
+  if hit.focused: focusDots(inset(r, -2))
+  if accessOn:
+    accessBegin(arGroup, "", r, id, {})
+    for i in 0 ..< n:
+      accessNode(arButton, (if i == shown: avatarMore.s & " more" else: names[i]),
+                 id = accessSubId(id, i), r = rect(r.x + i * step, r.y, d, d))
+    accessEnd()
+
 proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
   ## The steps of a task (a wizard, a checkout) as numbered circles joined
   ## by a line: done ones ticked, the current one highlighted. Returns the
@@ -2789,6 +3054,58 @@ proc schemeCode*(s: SchemeColors): string =
   proc c(x: Color): string = "color(" & $x.r & ", " & $x.g & ", " & $x.b & ")"
   "harmonyScheme(" & c(s.accent) & ", " & c(s.paper) & ", " & c(s.ink) & ", " & $s.dark & ")"
 
+const SchemeSchema* = "https://raw.githubusercontent.com/foxoman/retroui/main/docs/scheme.schema.json"
+  ## (0.99.35) The JSON schema of a theme file (`schemeJson`): docs/scheme.schema.json.
+
+proc schemeJson*(s: SchemeColors; name = ""): string =
+  ## (0.99.35) `s` as a theme file -- JSON an editor checks against `SchemeSchema`, kept beside the
+  ## app or shared: `{"$schema": ..., "name": "Teal", "dark": false, "accent": "#008072",
+  ## "paper": "#F4F1EA", "ink": "#162224"}`.
+  var j = %*{"$schema": SchemeSchema}
+  if name.len > 0: j["name"] = %name
+  j["dark"] = %s.dark
+  j["accent"] = %hexOf(s.accent)
+  j["paper"] = %hexOf(s.paper)
+  j["ink"] = %hexOf(s.ink)
+  pretty(j) & "\n"
+
+proc parseScheme*(text: string; s: var SchemeColors; name: var string): string =
+  ## (0.99.35) A theme file (`schemeJson`'s) into `s` and `name`: "" when it was one, else what was
+  ## wrong with it (`s` then left as it was).
+  var j: JsonNode
+  try: j = parseJson(text)
+  except CatchableError: return "not JSON"
+  if j.kind != JObject: return "not a theme: no object"
+  var t: SchemeColors
+  for (field, c) in [("accent", addr t.accent), ("paper", addr t.paper), ("ink", addr t.ink)]:
+    let v = j{field}
+    if v == nil or v.kind != JString: return "no \"" & field & "\" colour"
+    if not parseHexColor(v.getStr, c[]): return "\"" & field & "\" is not a colour (#RRGGBB)"
+  let d = j{"dark"}
+  if d != nil and d.kind != JBool: return "\"dark\" is not true or false"
+  t.dark = d != nil and d.getBool
+  let n = j{"name"}
+  name = if n != nil and n.kind == JString: n.getStr else: ""
+  s = t
+  ""
+
+proc saveScheme*(path: string; s: SchemeColors; name = ""): bool =
+  ## (0.99.35) `s` written to `path` as a theme file; false when it could not be.
+  try:
+    writeFile(path, schemeJson(s, name))
+    true
+  except IOError, OSError: false
+
+proc loadScheme*(path: string; s: var SchemeColors): string =
+  ## (0.99.35) A theme file read into `s`: "" when it was one, else what was wrong.
+  var text: string
+  try: text = readFile(path)
+  except IOError, OSError: return "cannot be read"
+  var name: string
+  parseScheme(text, s, name)
+
+var schemeFile: tuple[key: string; open, save: bool; path: string]   # (the theme file asked for)
+
 proc darkOf*(s: SchemeColors): SchemeColors =
   ## (0.99.34) A dark scheme from a light one (or a light from a dark): the window and the text
   ## changing places, deepened or lightened, the highlight lightened (or deepened) until it reads.
@@ -2816,7 +3133,8 @@ proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.dis
   ## the window and the text, a Dark check box (the other made from it, `darkOf`), ready ones to
   ## start from (`SchemeStarts`), how well each reads (4.5 to 1 and more for text: a warning
   ## below), Copy as code (`schemeCode`), and -- `preview` -- a card drawn in it. True when `s`
-  ## changed; `schemeOf(s)` is the scheme, for `ui.theme` or `schemePair`.
+  ## changed; `schemeOf(s)` is the scheme, for `ui.theme` or `schemePair`. (0.99.35) Save... and
+  ## Open...: the scheme kept as a theme file (JSON, `schemeJson`), or one read.
   ##
   ## .. code-block:: nim
   ##   var mine = SchemeStarts[0].light
@@ -2873,6 +3191,21 @@ proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.dis
       if button("&Copy as code"):
         putClipboardText(schemeCode(s))
         toast(tr("Copied"))
+      # (0.99.35: kept as a theme file, or one opened -- JSON, `schemeJson`)
+      if button("&Save..."): schemeFile = (key, true, true, schemeFile.path)
+      if button("O&pen..."): schemeFile = (key, true, false, schemeFile.path)
+    if schemeFile.key == key and schemeFile.open:
+      if fileDialog(schemeFile.open, schemeFile.path, if schemeFile.save: fmSave else: fmOpen,
+                    ["Theme files (*.json)", "All Files (*.*)"],
+                    if schemeFile.save: "Save the scheme" else: "Open a scheme"):
+        if schemeFile.save:
+          var p = schemeFile.path
+          if p.splitFile.ext.len == 0: p.add ".json"
+          toast(if saveScheme(p, s): tr("Saved") else: tr("Not saved"))
+        else:
+          let why = loadScheme(schemeFile.path, s)
+          if why.len == 0: result = true
+          else: toast(tr("Not a scheme") & ": " & why)
     if preview:
       withTheme(t):
         card "Preview":

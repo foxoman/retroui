@@ -586,10 +586,14 @@ proc splitView() =
                detail = if tab == 2: "A task or a note found, on the left, opens here." else: "")
   discard popFrame()
 
+var remindersAt = -1       # (the half minute the reminders were last looked at)
+
 proc tasksView*() =
   ## The whole window, every frame.
   saveSoon()
-  if epochTime().int mod 30 == 0 or ui.frameNo < 3:
+  # (0.99.35: once each half minute -- every frame of its first second before)
+  if epochTime().int div 30 != remindersAt:
+    remindersAt = epochTime().int div 30
     if raiseReminders() > 0: message = "A task is due"
   if store.badge: setBadge(dueTodayCount())
   # (the phone's Back: a page back, the app closed only from a tab's first page)

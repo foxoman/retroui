@@ -253,7 +253,8 @@ app "Live check", 800, 600:
       let kind = if getEnv("RETRO_LIVE_WEB") == "need": "FAIL" else: "SKIP"
       note(kind, "web", "no browser engine of the system's")
       next()
-    elif done or shown > 25.0:
+    # (0.99.35: 45 seconds -- WebView2's first start on a fresh Windows runner took past 25 once)
+    elif done or shown > 45.0:
       note(if webReady: "PASS" else: "FAIL", "web page loaded", ev.url)
       note(if webRunOk: "PASS" else: "FAIL", "webRun", webNote)
       note(if webRound: "PASS" else: "FAIL", "webPost and retro.post")

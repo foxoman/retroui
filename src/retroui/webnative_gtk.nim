@@ -182,6 +182,7 @@ var
   g_memory_input_stream_new_from_data: proc (data: pointer; n: int; free: pointer): pointer {.cdecl, gcsafe.}
   g_type_check_instance_is_a: proc (inst: pointer; t: csize_t): cint {.cdecl, gcsafe.}
   webkit_web_context_get_default: proc (): pointer {.cdecl, gcsafe.}
+  webkit_web_context_prewarm: proc (ctx: pointer) {.cdecl, gcsafe.}    # (0.99.35; 2.24 and later)
   webkit_web_context_get_website_data_manager: proc (c: pointer): pointer {.cdecl, gcsafe.}
   webkit_website_data_manager_clear: proc (m: pointer; types: cint; timespan: int64;
       cancel, cb, data: pointer) {.cdecl, gcsafe.}
@@ -370,6 +371,7 @@ proc loadGtk(): bool =
   wk.get(webkit_policy_decision_ignore, "webkit_policy_decision_ignore")
   wk.get(webkit_javascript_result_get_js_value, "webkit_javascript_result_get_js_value")
   wk.get(webkit_web_context_get_default, "webkit_web_context_get_default")
+  wk.get(webkit_web_context_prewarm, "webkit_web_context_prewarm", needed = false)
   wk.get(webkit_web_context_get_website_data_manager, "webkit_web_context_get_website_data_manager",
          needed = false)
   wk.get(webkit_website_data_manager_clear, "webkit_website_data_manager_clear", needed = false)
@@ -1204,6 +1206,8 @@ proc drain(data: pointer): cint {.cdecl, gcsafe.} =
   for c in cmds: exec(c)
   0
 
+var gtkWarmAsked = false      # (0.99.35: `gtkWarm` asked for a web process ahead)
+
 proc webkitLoop() {.thread.} =
   {.cast(gcsafe).}:
     if gtk_init_check(nil, nil) == 0:
@@ -1218,11 +1222,27 @@ proc webkitLoop() {.thread.} =
     if webkit_security_manager_register_uri_scheme_as_cors_enabled != nil:
       webkit_security_manager_register_uri_scheme_as_cors_enabled(sm, "app")
     discard g_signal_connect_data(ctx, "download-started", cast[GCallback](onDownload), nil, nil, 0)
+    # (0.99.35: a web process started ahead, while the app's window opens -- `webNativeWarm` --:
+    # the first page's process is there when it comes, not started then)
+    if gtkWarmAsked and webkit_web_context_prewarm != nil: webkit_web_context_prewarm(ctx)
     withLock gtkLock: gtkState = 2
     gtk_main()
     withLock gtkLock: gtkState = 3
 
 # ---- in the app's thread --------------------------------------------------------------------------
+
+proc gtkWarm() =
+  ## (0.99.35) WebKitGTK loaded and its thread started now, not waited for, a web process
+  ## started in it: what the first page waited for -- Retro Navigator's cold first frame, 3.9 s
+  ## once -- done while the window opens.
+  if gtkState != 0 or getEnv("DISPLAY").len == 0: return
+  gtkState = 1
+  if not loadGtk():
+    gtkState = -1
+    return
+  gtkWarmAsked = true
+  putEnv("GDK_BACKEND", "x11")
+  createThread(gtkThread, webkitLoop)
 
 proc gtkStarted(): bool =
   ## (WebKitGTK loaded and its thread started -- the first call starts it, a second or so)

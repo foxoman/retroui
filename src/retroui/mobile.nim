@@ -1126,9 +1126,14 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
 
 # ---- sheets: an action sheet, a bottom sheet, a popover ----------------------------------------
 
-type SheetKind = enum skBottom, skMiddle, skPopover, skSide, skForm
+type
+  SheetKind = enum skBottom, skMiddle, skPopover, skSide, skForm, skDrawer
+  DrawerEdge* = enum
+    ## (0.99.35) The edge a `drawer` slides in from.
+    deLeft, deRight, deTop, deBottom
 
 var
+  drawerAt: DrawerEdge                                 # (the edge of the drawer begun now)
   sheetSeen: Table[Id, int]                            # (the frame each was drawn last: one just opened slides in)
   sheets: seq[tuple[id: Id; was: Id; r: Rect]]         # (those being drawn, one in another)
   sheetRect: Rect                                      # (where the one begun last is: its caller draws its face)
@@ -1182,13 +1187,16 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   let fullForm = kind == skForm and (sizeClass() == scCompact or room.w < dp(width) + 2 * dp(24))
   # (the glass effect's bottom sheet: in from the screen's edges, the page showing round it)
   let floatSheet = kind == skBottom and glassFx() and not glassSolid
-  let w = if floatSheet and sizeClass() == scCompact: room.w - 2 * dp(8)
+  let across = kind == skDrawer and drawerAt in {deTop, deBottom}    # (a drawer from the top or bottom)
+  let w = if kind == skDrawer: (if across: room.w else: min(dp(width), room.w - dp(56)))
+          elif floatSheet and sizeClass() == scCompact: room.w - 2 * dp(8)
           elif kind == skBottom and sizeClass() == scCompact: room.w
           elif fullForm: room.w
           elif kind == skForm: min(dp(width), room.w - 2 * dp(24))
           elif kind == skSide: min(dp(width), room.w - dp(56))
           else: min(dp(width), room.w - 2 * dp(8))
-  let h = if kind == skSide or fullForm: room.h
+  let h = if kind == skDrawer: (if across: min(dp(width), room.h - dp(56)) else: room.h)
+          elif kind == skSide or fullForm: room.h
           elif kind == skForm: min(st.aux + CardPad, room.h - dp(48))
           else: min(handleH + titleH + st.aux + 2 * CardPad + below + 2 * edge, room.h - dp(24))
   var x = room.x + (room.w - w) div 2
@@ -1220,6 +1228,22 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
       let t = 1.0 - (ui.now - st.aux2) / 220
       let off = int(float(w) * t * t * t)
       x += (if ui.rtl: off else: -off)
+      wakeIn(16)
+  of skDrawer:
+    # (0.99.35: from its edge, sliding in)
+    case drawerAt
+    of deLeft: x = room.x; y = room.y
+    of deRight: x = room.x + room.w - w; y = room.y
+    of deTop: x = room.x; y = room.y
+    of deBottom: x = room.x; y = room.y + room.h - h
+    if smoothScrolling and ui.now - st.aux2 < 220:
+      let t = 1.0 - (ui.now - st.aux2) / 220
+      let k = t * t * t
+      case drawerAt
+      of deLeft: x -= int(float(w) * k)
+      of deRight: x += int(float(w) * k)
+      of deTop: y -= int(float(h) * k)
+      of deBottom: y += int(float(h) * k)
       wakeIn(16)
   of skPopover:
     let gap = dp(10)
@@ -1270,6 +1294,23 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   sheetRect = r
   let navy = (glossTone(0.385, 0.41), glossTone(0.65, 0.13))
   if not drawFace: discard
+  elif kind == skDrawer:
+    # (its shadow on the page beside it, on its open side; its face the window's, a line along it)
+    let sh = dp(6)
+    for k in 0 ..< sh:
+      let a = 70 * (sh - k) div sh
+      case drawerAt
+      of deLeft: fill(rect(fr.x + fr.w + k, fr.y, 1, fr.h), withAlpha(black, a))
+      of deRight: fill(rect(fr.x - 1 - k, fr.y, 1, fr.h), withAlpha(black, a))
+      of deTop: fill(rect(fr.x, fr.y + fr.h + k, fr.w, 1), withAlpha(black, a))
+      of deBottom: fill(rect(fr.x, fr.y - 1 - k, fr.w, 1), withAlpha(black, a))
+    if not (glassLook() and frostedFace(fr, th.window, 0)): fill(fr, th.window)
+    let line = if glassLook(): glassHair() else: th.frame
+    case drawerAt
+    of deLeft: vline(fr.x + fr.w - 1, fr.y, fr.h, line)
+    of deRight: vline(fr.x, fr.y, fr.h, line)
+    of deTop: hline(fr.x, fr.y + fr.h - 1, fr.w, line)
+    of deBottom: hline(fr.x, fr.y, fr.w, line)
   elif kind == skSide and modernGlass():
     # (Glass: a card of frosted glass over the page, in from the screen's edges, its corners round)
     let g = sideGlass(fr)
@@ -1317,9 +1358,11 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   if handle:
     roundRect(rect(r.x + r.w div 2 - dp(18), r.y + dp(7), dp(36), dp(5)), float(dp(5)) / 2,
               mixColor(th.window, th.text, 0.3))
+  # (a drawer along a side, or from the top: under the status bar)
+  let topIn = if kind == skDrawer and drawerAt != deBottom: max(0, ui.safe.top - (r.y - ui.winY)) else: 0
   if titleH > 0:
     let t = ellipsizeKept(tr(title), r.w - 2 * CardPad, style(bold = true))
-    text(r.x + (r.w - textWidth(t[], true)) div 2, r.y + handleH + dp(6), t[], th.text, true)
+    text(r.x + (r.w - textWidth(t[], true)) div 2, r.y + handleH + dp(6) + topIn, t[], th.text, true)
   if accessOn: accessBegin(arDialog, title, r, id, {asModal})
   state(id) = st
   sheets.add (id, was, r)
@@ -1332,6 +1375,10 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   elif kind == skSide:
     # (its items from one side to the other, under the status bar: the whole height, for a panel)
     pushFrame(rect(r.x, r.y + ui.safe.top, r.w, r.h - ui.safe.top - ui.safe.bottom))
+  elif kind == skDrawer:
+    let below = if drawerAt != deTop: ui.safe.bottom else: 0
+    pushFrame(rect(r.x + CardPad, r.y + topIn + titleH + CardPad, r.w - 2 * CardPad,
+                   max(0, r.h - topIn - titleH - 2 * CardPad - below)))
   elif kind == skForm:
     # (its bar from one side to the other, under the status bar on a phone's whole screen)
     pushFrame(rect(r.x, r.y + (if fullForm: max(0, ui.safe.top - r.y) else: 0), r.w, 0))
@@ -1665,6 +1712,29 @@ template popover*(open: var bool; anchor: Rect; width: int; body: untyped) =
       body
     finally:
       endPopover()
+
+# ---- a drawer: a panel from any edge (0.99.35) -----------------------------------------------------
+
+proc beginDrawer*(open: var bool; edge = deRight; size = 320; title = ""): bool =
+  ## Starts a drawer (see `drawer`): true while it is `open`.
+  drawerAt = edge
+  beginSheet(open, idOf(open, "drawer"), title, skDrawer, size)
+
+proc endDrawer*() =
+  ## Ends a `beginDrawer`.
+  endSheet()
+
+template drawer*(open: var bool; edge: DrawerEdge; size: int; body: untyped) =
+  ## A panel that slides in from `edge` while `open` -- `deLeft`, `deRight`, `deTop`,
+  ## `deBottom` --, over the window, dimmed beside it: `size` pixels wide (from a side) or tall
+  ## (from the top or the bottom), as tall or as wide as the window. Filters, details, settings
+  ## beside the page. Esc, the phone's Back, a click or a tap beside it close it. `beginDrawer`
+  ## also takes a title.
+  if beginDrawer(open, edge, size):
+    try:
+      body
+    finally:
+      endDrawer()
 
 # ---- a side menu: the app's places, sliding out from the left ---------------------------------------
 

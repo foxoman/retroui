@@ -122,6 +122,15 @@ public final class RetroGecko {
     }
   }
 
+  // (0.99.35: a context menu's text, where this GeckoView has it -- `textContent` came and went
+  // between versions; 162 has none, and a build against it stopped at it)
+  static String textOf(GeckoSession.ContentDelegate.ContextElement e) {
+    try {
+      Object v = e.getClass().getField("textContent").get(e);
+      return v == null ? "" : v.toString();
+    } catch (Throwable x) { return ""; }
+  }
+
   static void note(Tab t, String n) {
     synchronized (t.notes) { t.notes.add(n); }
     wake();
@@ -460,7 +469,7 @@ public final class RetroGecko {
       @Override public void onContextMenu(GeckoSession g, int x, int y, GeckoSession.ContentDelegate.ContextElement e) {
         String image = e.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE && e.srcUri != null ? e.srcUri : "";
         note(t, "C" + x + "\u0003" + y + "\u0003" + (e.linkUri == null ? "" : e.linkUri) + "\u0003" + image +
-                "\u0003" + (e.textContent == null ? "" : e.textContent));
+                "\u0003" + textOf(e));
       }
       @Override public void onExternalResponse(GeckoSession g, WebResponse r) { download(a, t, r); }
       @Override public void onCrash(GeckoSession g) { gone(t); }

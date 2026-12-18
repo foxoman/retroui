@@ -135,4 +135,4 @@ retroapk reel.nim --name:"Reel" --id:net.foxoman.reel
 - `drawBitmapMesh` draws a picture bent, curled or leaning, shaded by its corners' tints.
 - What the system takes a while to give -- photos -- is read off the frame with a job.
 
-That is the last lesson. [The guide](../../docs/controls.md) has every control; [the examples](../../examples/README.md) are whole apps to read.
+Next: [Lesson 22, An effect of your own, and things that move](../22-shader-motion/) -- a shader of the app's own, a thing along a line, a shape into another.

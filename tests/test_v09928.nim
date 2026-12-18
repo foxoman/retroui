@@ -80,7 +80,9 @@ check frameCostUs(50) > 0 and frameCostUs(90) >= frameCostUs(50), "frames that m
 check lateLeadNs() == int64(frameCostUs(90) + 4000) * 1000, "the late start's lead: their work and the margin"
 let first = inputToScreenStats()
 let newest = newestInputStats()
-check newest.n > 0 and newest.n == first.n and newest.median <= first.median + 0.001,
+# (0.99.35: within 10 us -- a Mac's runner read 1.036 and 1.035 ms: the two measured at two reads of
+# the clock, a microsecond apart)
+check newest.n > 0 and newest.n == first.n and newest.median <= first.median + 0.01,
       "each frame's newest input to the screen, no later than its first (" & $newest.median & " ms, " &
       $first.median & ")"
 lagStatsReset()

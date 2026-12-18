@@ -392,19 +392,73 @@ calendar(calDay)
 **API**
 
 ```nim
-proc calendar*(d: var Date; enabled = true): bool {.discardable.}
+proc calendar*(d: var Date; enabled = true; months = 1; minDate = Date(); maxDate = Date();
+               noWeekends = false; disabled: proc (d: Date): bool = nil): bool {.discardable.}
 ```
 
 A month calendar bound to `d`: click or tap a day; the arrows move a
 day or a week, Page Up / Page Down a month, Home / End the first /
 last day; the wheel and the < > buttons show other months.
 
+(0.99.35) `months`: that many side by side (`calendarSize(months)` says how wide). Days that
+cannot be picked -- before `minDate`, after `maxDate`, Saturdays and Sundays with `noWeekends`,
+those `disabled(day)` says -- are struck through; the arrows pass over them. The title,
+clicked, shows the year's twelve months to choose from, clicked again a dozen years (the
+arrows then a year, a dozen; Esc back).
+
 ```nim
-proc calendarSize*(): tuple[w, h, cw, ch: int]
+proc calendarSize*(months = 1): tuple[w, h, cw, ch: int]
 ```
 
 How big `calendar` is -- its width and height, a day's cell's -- at the sizes now (a finger's
-cells wider): for a pane that is to hold it whole.
+cells wider): for a pane that is to hold it whole. (0.99.35) `months`: that many side by side.
+
+## calendar: months side by side, days that cannot be picked
+
+`months`: two or three side by side (`calendarSize(months)`). Days that cannot be picked -- before `minDate`, after `maxDate`, weekends with `noWeekends`, those `disabled(day)` says -- struck through, the arrows passing over them. Its title, clicked, shows the year's months, then a dozen years (0.99.35).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![calendar: months side by side, days that cannot be picked, normal](../controls/calendarmonths-normal.png) | ![calendar: months side by side, days that cannot be picked, touch screen](../controls/calendarmonths-touch-screen.png) | ![calendar: months side by side, days that cannot be picked, dark scheme](../controls/calendarmonths-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![calendar: months side by side, days that cannot be picked, keyboard focus](../controls/calendarmonths-keyboard-focus.png) |
+
+```nim
+var calDay2 = date(2026, 2, 17)
+
+calendar(calDay2, months = 2,
+         minDate = date(2026, 2, 8), noWeekends = true, disabled = proc (
+    d: Date): bool =
+  d.month == 3 and d.day == 4)
+```
+
+**API**
+
+```nim
+proc calendar*(d: var Date; enabled = true; months = 1; minDate = Date(); maxDate = Date();
+               noWeekends = false; disabled: proc (d: Date): bool = nil): bool {.discardable.}
+```
+
+A month calendar bound to `d`: click or tap a day; the arrows move a
+day or a week, Page Up / Page Down a month, Home / End the first /
+last day; the wheel and the < > buttons show other months.
+
+(0.99.35) `months`: that many side by side (`calendarSize(months)` says how wide). Days that
+cannot be picked -- before `minDate`, after `maxDate`, Saturdays and Sundays with `noWeekends`,
+those `disabled(day)` says -- are struck through; the arrows pass over them. The title,
+clicked, shows the year's twelve months to choose from, clicked again a dozen years (the
+arrows then a year, a dozen; Esc back).
+
+```nim
+proc calendarSize*(months = 1): tuple[w, h, cw, ch: int]
+```
+
+How big `calendar` is -- its width and height, a day's cell's -- at the sizes now (a finger's
+cells wider): for a pane that is to hold it whole. (0.99.35) `months`: that many side by side.
 
 ## dateRange, presetRange
 

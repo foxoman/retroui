@@ -5,6 +5,8 @@
 ## - **Pictures** where the terminal draws them -- kitty's graphics protocol (kitty, WezTerm,
 ##   Ghostty, Konsole): the screen's own pixels, the frame sent in the stream -- through a file of
 ##   its own to kitty itself on this computer (the two frames before it taken away if unread).
+##   (0.99.35) To kitty over a line (SSH): the frame once, then only the part that changed -- the
+##   picture's frame edited in place --, each compressed (zlib, where the system has it).
 ## - **Cells** everywhere else: two pixels a cell, the upper and lower half (▀) in 24-bit colour --
 ##   the app drawn at a few pixels a cell (`RETRO_TERM_SCALE`, 4 by default) and each cell its two
 ##   halves' average: its layout and colours, its text too small to read. Only the cells that
@@ -21,7 +23,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[posix, os, strutils, base64, exitprocs, termios]
+import std/[posix, os, strutils, base64, exitprocs, termios, dynlib]
 import ../[coords, input, screen, waitinterrupt]
 import pixbuf, ftfonts, wakepipe
 
@@ -53,6 +55,8 @@ var
   pending = ""                 # (bytes read and not yet made events: a sequence cut in two)
   uiPercent = 100
   frameNo = 0                  # (pictures through a file: each frame a file of its own)
+  kittyEdits = false           # (0.99.35: kitty itself -- its picture's frame edited in place, compressed)
+  sentW, sentH = 0             # (the picture the terminal has: its size, 0 none yet)
   clipboardText = ""
   capture = false              # (tests: what would go to the terminal kept in `captured`)
   captured = ""
@@ -151,6 +155,11 @@ proc termCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   # (a frame through a file: kitty's own, on this computer -- the others take it in the stream)
   localTerm = getEnv("SSH_CONNECTION").len == 0 and getEnv("SSH_TTY").len == 0 and
               (getEnv("KITTY_WINDOW_ID").len > 0 or "kitty" in getEnv("TERM"))
+  # (0.99.35: kitty itself edits a picture's frame in place and takes zlib -- the others get whole
+  # frames; RETRO_TERM_EDITS=0 sends kitty whole frames too)
+  kittyEdits = kitty and getEnv("RETRO_TERM_EDITS") != "0" and
+               (getEnv("KITTY_WINDOW_ID").len > 0 or "kitty" in getEnv("TERM"))
+  sentW = 0
   scale = max(1, min(16, (try: parseInt(getEnv("RETRO_TERM_SCALE", "4")) except ValueError: 4)))
   rawMode()
   started = true
@@ -217,8 +226,65 @@ proc showCells(d: Rect) =
       o.setLen(0)
   if o.len > 0: put(o)
 
-proc showPicture() =
-  ## (kitty's protocol: the frame as one picture, put at the top left -- the same id replaces it)
+# (0.99.35: zlib where the system has it -- loaded as the program runs, nothing linked)
+var
+  zTried = false
+  zCompress: proc (dst: pointer; dlen: ptr culong; src: pointer; slen: culong; level: cint): cint {.cdecl, gcsafe.}
+  zBound: proc (slen: culong): culong {.cdecl, gcsafe.}
+
+proc deflated(raw: string; into: var string): bool =
+  ## (`raw` as zlib's stream in `into`; false where there is no zlib)
+  if not zTried:
+    zTried = true
+    for name in ["libz.so.1", "libz.so", "libz.dylib", "libz.1.dylib"]:
+      let lib = loadLib(name)
+      if lib != nil:
+        zCompress = cast[typeof(zCompress)](lib.symAddr("compress2"))
+        zBound = cast[typeof(zBound)](lib.symAddr("compressBound"))
+        if zCompress != nil and zBound != nil: break
+        zCompress = nil
+  if zCompress == nil or zBound == nil or raw.len == 0: return false
+  var n = zBound(culong(raw.len))
+  into.setLen(int(n))
+  if zCompress(addr into[0], addr n, unsafeAddr raw[0], culong(raw.len), 1) != 0: return false
+  into.setLen(int(n))
+  true
+
+proc sendPicture(head: string; raw: string) =
+  ## (a picture's command and its pixels in the stream: compressed where kitty edits, in chunks)
+  var z = ""
+  let packed = kittyEdits and deflated(raw, z)
+  let data = encode(if packed: z else: raw)
+  var i = 0
+  while true:
+    let n = min(4096, data.len - i)
+    let more = if i + n < data.len: 1 else: 0
+    if i == 0: put("\e_G" & head & (if packed: ",o=z" else: "") & ",m=" & $more & ";" & data[i ..< i + n] & "\e\\")
+    else: put("\e_Gm=" & $more & ";" & data[i ..< i + n] & "\e\\")
+    i += n
+    if i >= data.len: break
+
+proc showPicture(d = Rect()) =
+  ## (kitty's protocol: the frame as one picture, put at the top left -- the same id replaces it;
+  ## 0.99.35: to kitty itself in the stream, then its changed part `d` alone, the frame edited)
+  if kittyEdits and not localTerm and sentW == scrW and sentH == scrH and d.w > 0 and d.h > 0:
+    let x0 = clamp(d.x, 0, scrW)
+    let y0 = clamp(d.y, 0, scrH)
+    let x1 = clamp(d.x + d.w, x0, scrW)
+    let y1 = clamp(d.y + d.h, y0, scrH)
+    if x1 > x0 and y1 > y0 and (x1 - x0) * (y1 - y0) < scrW * scrH:
+      var part = newString((x1 - x0) * (y1 - y0) * 3)
+      var k = 0
+      for y in y0 ..< y1:
+        for x in x0 ..< x1:
+          let c = shadow[y * scrW + x]
+          part[k] = char((c shr 16) and 255)
+          part[k + 1] = char((c shr 8) and 255)
+          part[k + 2] = char(c and 255)
+          k += 3
+      sendPicture("a=f,r=1,i=1,x=" & $x0 & ",y=" & $y0 & ",s=" & $(x1 - x0) & ",v=" & $(y1 - y0) &
+                  ",f=24,q=2", part)
+      return
   var raw = newString(scrW * scrH * 3)
   var k = 0
   for c in shadow:
@@ -226,6 +292,8 @@ proc showPicture() =
     raw[k + 1] = char((c shr 8) and 255)
     raw[k + 2] = char(c and 255)
     k += 3
+  sentW = scrW
+  sentH = scrH
   if localTerm:
     # (through a file the terminal reads and removes: the stream carries its name alone)
     inc frameNo
@@ -241,25 +309,15 @@ proc showPicture() =
         frameFiles.delete(0)
       return
     except IOError, OSError: discard
-  # shortcut: over SSH the whole frame goes in the stream each time it changes (uncompressed);
-  # a frame's changed part alone, or zlib (o=z), when a big window over a slow line matters.
-  let data = encode(raw)
-  var i = 0
+  # (0.99.35: the whole frame -- the first, a new size, a terminal that edits none --, compressed
+  # to kitty itself)
   put("\e[H")
-  while i < data.len:
-    let n = min(4096, data.len - i)
-    let more = if i + n < data.len: 1 else: 0
-    if i == 0:
-      put("\e_Ga=T,f=24,s=" & $scrW & ",v=" & $scrH & ",i=1,p=1,q=2,C=1,m=" & $more & ";" &
-          data[i ..< i + n] & "\e\\")
-    else:
-      put("\e_Gm=" & $more & ";" & data[i ..< i + n] & "\e\\")
-    i += n
+  sendPicture("a=T,f=24,s=" & $scrW & ",v=" & $scrH & ",i=1,p=1,q=2,C=1", raw)
 
 proc termRefresh() =
   let d = pb.takeDamage()
   if d.w <= 0 or d.h <= 0: return
-  if kitty: showPicture() else: showCells(d)
+  if kitty: showPicture(d) else: showCells(d)
 
 # ---- what comes in ----------------------------------------------------------------------------------
 

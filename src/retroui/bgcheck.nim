@@ -31,8 +31,9 @@
 ##   import retroui, retro/[notify, bgcheck]
 ##
 ##   proc check() {.nimcall, gcsafe.} =
-##     let n = fetchNewMail()            # (the app's own)
-##     if n > 0: notify("New mail", $n & " new messages", tag = "inbox")
+##     {.cast(gcsafe).}:                 # (the kit's calls touch its own globals: allowed here)
+##       let n = fetchNewMail()          # (the app's own)
+##       if n > 0: discard notify("New mail", $n & " new messages", tag = "inbox")
 ##
 ##   onBackgroundCheck(check)            # at the start, before the window
 ##   scheduleBackgroundCheck(15)         # every 15 minutes; 0 stops it

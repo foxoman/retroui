@@ -350,8 +350,10 @@ def check():
             bad.append(rel(path))
     made = set(re.findall(r'ShaderInfo\(name: "([^"]+)"', text))
     gone = sorted(made - {rel(p) for p in sources()})
-    # (0.99.34: the kit's own example effects, each beside the module made of it)
-    for path in sorted(glob.glob(os.path.join(ROOT, "examples", "effects", "*.frag"))):
+    # (0.99.34: the kit's own example effects, each beside the module made of it; 0.99.35: the
+    # lessons' too)
+    for path in sorted(glob.glob(os.path.join(ROOT, "examples", "effects", "*.frag")) +
+                       glob.glob(os.path.join(ROOT, "tutorials", "*", "*.frag"))):
         made_ = os.path.splitext(path)[0] + "fx.nim"
         h = fnv(open(path).read().encode())
         if not os.path.exists(made_) or ("hash: 0x%016x'u64" % h) not in open(made_).read():

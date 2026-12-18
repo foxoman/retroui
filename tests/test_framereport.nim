@@ -35,6 +35,8 @@ for i in 0 ..< 6:
 up(100, 52)
 run(3)
 profPage = "Player"
+invalidate()
+run()                       # (0.99.35: its first frame, its show, counted apart)
 slow = true
 invalidate()
 run(2)
@@ -44,6 +46,7 @@ let ch = rep[0]
 check ch.counts[fdRest].frames >= 3, "at rest counted (" & $ch.counts[fdRest].frames & ")"
 check ch.counts[fdFinger].frames >= 6, "a finger down counted apart (" & $ch.counts[fdFinger].frames & ")"
 check ch.slowest.len <= 3, "the slowest kept: 3 at most"
+check ch.shows == 1 and rep[1].shows == 1, "each page's first frame counted apart, its show (0.99.35)"
 let pl = rep[1]
 var over16 = 0
 var most = 0.0

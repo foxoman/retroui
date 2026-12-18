@@ -102,3 +102,82 @@ proc offFrameWait*(timeoutMs = 3000): bool =
     if getMonoTime() >= until: return false
     sleep(2)
   true
+
+# ---- an answer of the system's, asked off the frame and kept (0.99.35) -----------------------------------
+
+type KeptAsk* = object
+  ## (0.99.35) What `keptAsk` keeps of one thing asked of the system: its last answer, asked on the
+  ## kit's thread for calls into the system, never on the frame's. One a thing, where it stays put
+  ## (a global: `var pipKept {.global.}: KeptAsk`).
+  when compileOption("threads"):
+    lock: Lock
+  made: bool
+  value: string               # (the answers come here; the frames take them -- under `lock`)
+  gen, seen: int              # (how many answers came; how many the frames took)
+  asking: bool                # (one asked, its answer not come)
+  at: MonoTime                # (when it was last asked)
+  append*: bool
+    ## each answer added to those not yet taken (a line each) -- keys pressed, events --, not put
+    ## in place of the last (a state: in a small window or not, online or not)
+
+when compileOption("threads"):
+  from uirelays/input import interruptWaitEvent
+
+proc keptAsk*(k: ptr KeptAsk; everyMs: int; ask: proc (): string {.nimcall, gcsafe.};
+              into: var string; due = false; name = ""): bool =
+  ## (0.99.35) An answer of the system's kept, asked off the frame: true when a new one came since
+  ## the last call -- put in `into`, the answers come since with `append` --, false while it is the
+  ## one the frames took last (`into` left as it was: nothing made a frame). `ask` -- a call into
+  ## Java on Android, 1 to 13 ms there -- runs on the kit's thread for calls into the system
+  ## (`offFrame`, its span `name`), the first time, every `everyMs` and when `due` (the system said
+  ## something came: `askJava`), never twice at once; its answer wakes the app when it changed.
+  ## PiP's state and its events, the network, a phone's media keys: asked each frame, none waits.
+  if not k.made:
+    k.made = true
+    when compileOption("threads"): initLock(k.lock)
+  let now = getMonoTime()
+  when compileOption("threads"):
+    var asking: bool
+    withLock k.lock: asking = k.asking
+    if not asking and (k.at == MonoTime() or due or (now - k.at).inMilliseconds >= everyMs):
+      withLock k.lock: k.asking = true
+      k.at = now
+      let kp = k
+      let w: OffWork = proc () {.gcsafe.} =
+        let v = ask()
+        var changed = false
+        {.cast(gcsafe).}:
+          withLock kp.lock:
+            if kp.append:
+              if v.len > 0:
+                if kp.value.len > 0: kp.value.add '\n'
+                kp.value.add v
+                inc kp.gen
+                changed = true
+            elif v != kp.value or kp.gen == 0:
+              kp.value = v
+              inc kp.gen
+              changed = true
+            kp.asking = false
+        if changed: interruptWaitEvent()
+      offFrame(w, name)
+    withLock k.lock:
+      if k.gen != k.seen:
+        k.seen = k.gen
+        if k.append:
+          into = move k.value
+          k.value = ""
+        else: into = k.value
+        result = true
+  else:
+    if k.at == MonoTime() or due or (now - k.at).inMilliseconds >= everyMs:
+      k.at = now
+      let v = ask()
+      if k.append:
+        into = v
+        result = v.len > 0
+      elif v != k.value or k.gen == 0:
+        k.value = v
+        inc k.gen
+        into = v
+        result = true

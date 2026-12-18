@@ -117,6 +117,26 @@ block pictures:
         "kitty: the frame a picture, in chunks")
   check(captured.endsWith("\e\\") and "\e_Gm=0;" in captured, "its last chunk")
   check(captured.count("\e_G") == (320 * 192 * 3 * 4 div 3 + 4095) div 4096, "chunks of 4096")
+  # (0.99.35: kitty itself over a line -- the frame once, then the changed part alone, its frame
+  # edited in place, compressed where the system has zlib)
+  kittyEdits = true
+  sentW = 0
+  captured = ""
+  pb.fill(Rect(x: 0, y: 0, w: scrW, h: scrH), Color(r: 10, g: 20, b: 30, a: 255))
+  pb.fill(Rect(x: 0, y: 0, w: 2, h: 2), Color(r: 11, g: 20, b: 30, a: 255))
+  termRefresh()
+  let zipped = ",o=z," in captured
+  check(captured.startsWith("\e[H\e_Ga=T,f=24,s=320,v=192,i=1,p=1,q=2,C=1"),
+        "kitty itself: the first frame whole" & (if zipped: ", compressed" else: " (no zlib here)"))
+  if zipped:
+    check(captured.len < 4000, "...a flat frame compressed to little (" & $captured.len & " bytes)")
+  captured = ""
+  pb.fill(Rect(x: 100, y: 50, w: 20, h: 10), Color(r: 200, g: 0, b: 0, a: 255))
+  termRefresh()
+  check(captured.startsWith("\e_Ga=f,r=1,i=1,x=100,y=50,s=20,v=10,f=24,q=2"),
+        "then the changed part alone, the picture's frame edited: " & captured[0 ..< min(60, captured.len)].escape)
+  check(captured.len < 1500, "...a small part sent (" & $captured.len & " bytes)")
+  kittyEdits = false
   kitty = false
 
 if failed > 0:

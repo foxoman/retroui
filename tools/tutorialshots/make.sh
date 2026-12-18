@@ -10,7 +10,7 @@
 set -e
 here=$(dirname "$0")
 python3 "$here/gen.py"
-nim c --hints:off --warnings:off -d:useMalloc --path:src \
+nim c --hints:off --warnings:off -d:useMalloc --path:src --path:tutorials/22-shader-motion \
   --nimcache:"$here/build/cache" -o:"$here/build/study" "$here/build/study.nim"
 rm -rf "$here/build/out"
 # (a home of its own: what the steps save stays there)

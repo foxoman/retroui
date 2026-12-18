@@ -338,7 +338,8 @@ proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.dis
 the window and the text, a Dark check box (the other made from it, `darkOf`), ready ones to
 start from (`SchemeStarts`), how well each reads (4.5 to 1 and more for text: a warning
 below), Copy as code (`schemeCode`), and -- `preview` -- a card drawn in it. True when `s`
-changed; `schemeOf(s)` is the scheme, for `ui.theme` or `schemePair`.
+changed; `schemeOf(s)` is the scheme, for `ui.theme` or `schemePair`. (0.99.35) Save... and
+Open...: the scheme kept as a theme file (JSON, `schemeJson`), or one read.
 
 ```nim
 var mine = SchemeStarts[0].light

@@ -42,6 +42,12 @@ for i in $(seq 1 240); do
       ack webview ;;
     back)
       sleep 1
+      # (0.99.35: the keyboard the page's field brought up closed first -- Back closes it, as a
+      # person's first Back would, and never reached the app: "the dialog is still open")
+      if a shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; then
+        a shell input keyevent KEYCODE_BACK
+        sleep 1
+      fi
       a shell input keyevent KEYCODE_BACK
       ack back ;;
     text)

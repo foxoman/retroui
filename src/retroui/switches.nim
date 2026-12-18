@@ -63,6 +63,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_PREROTATE", "setVulkanPreRotation", "the window's images are made"),
   ("RETRO_VULKAN_BLOCK_MB", "setVulkanBlocks", "Vulkan is first started"),
   ("RETRO_VULKAN_TIMING", "setVulkanTiming", "Vulkan is first started"),
+  ("RETRO_VULKAN_EARLY_PIPES", "setVulkanEarlyPipes", "Vulkan is first started"),
   ("RETRO_GL_TIMING", "setGlTiming", "the GPU starts"),
   ("RETRO_GL_AHEAD", "setGlAhead", "the GPU starts"),
   ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
@@ -99,6 +100,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_WEB_SHARE", "webShareProcess", "the program starts"),
   ("RETRO_TERM", "setTerminalWay", "the window opens"),
   ("RETRO_TERM_SCALE", "setTerminalScale", "the window opens"),
+  ("RETRO_TERM_EDITS", "setTerminalEdits", "the window opens"),
   ("RETRO_SPELL", "spellCheckOff", "at once"),
   ("RETRO_SECRETS_DIR", "secretsFolder", "at once"),
   ("RETRO_WAYLAND_DEBUG", "setWaylandDebug", "the window opens"),
@@ -185,6 +187,9 @@ proc setVulkanTiming*(on: bool) = onOff("RETRO_VULKAN_TIMING", on, "0", "")
   ## (0.99.26) Each frame Vulkan shows numbered, so the system says when it was on the glass
   ## (VK_GOOGLE_display_timing, where the device has it: on, the default) -- the frame report's
   ## "input to the glass".
+proc setVulkanEarlyPipes*(on: bool) = onOff("RETRO_VULKAN_EARLY_PIPES", on, "0", "")
+  ## (0.99.35) Vulkan's render pass and first pipelines made with the device, while the window is
+  ## made (on, the default; `vulkanEarlyPipesMs()` how long); off, with the first frame.
 proc setGlTiming*(on: bool) = onOff("RETRO_GL_TIMING", on, "0", "")
   ## (0.99.26, Android) The same for OpenGL's frames (EGL_ANDROID_get_frame_timestamps: on).
 proc setGpuEarly*(on: bool) = onOff("RETRO_GPU_EARLY", on, "0", "")
@@ -270,5 +275,8 @@ proc setTerminalWay*(way: string) = setSwitch("RETRO_TERM", way)
   ## half-block cells --, "" the terminal says which.
 proc setTerminalScale*(px: int) = setSwitch("RETRO_TERM_SCALE", if px > 0: $px else: "")
   ## (0.99.34) The terminal driver's cells: the app's pixels a cell's width (1-16; 0: 4).
+proc setTerminalEdits*(on: bool) = onOff("RETRO_TERM_EDITS", on, "0", "")
+  ## (0.99.35) Under kitty, only the part of a frame that changed sent, an edit of the frame shown
+  ## (on, the default); off, each frame whole.
 proc setWaylandDebug*(level: int) = setSwitch("RETRO_WAYLAND_DEBUG", if level > 0: $level else: "")
   ## What the Wayland driver finds (1), and every event (2).

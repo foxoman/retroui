@@ -595,3 +595,12 @@ else:
   proc webNativePicture*(key: string; into: var Bitmap): bool = false
   proc webNativeInput*(key: string; e: WebInput) = discard
   proc webNativeAppUrl*(path: string): string = "app://local/" & path.strip(chars = {'/'})
+
+proc webNativeWarm*() =
+  ## (0.99.35) The system's engine started now, nothing waited for: WebKitGTK's thread and a web
+  ## process (`webkit_web_context_prewarm`), WebView2's environment and its browser process -- what
+  ## the first page waits for, done while the app's window opens. Nothing where the first page
+  ## starts its own (WKWebView, Android's WebView) or where there is no engine.
+  when WebGtk and not androidApp and not defined(wasm): gtkWarm()
+  elif WebWin and not androidApp and not defined(wasm): winWarm()
+  else: discard

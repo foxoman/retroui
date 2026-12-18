@@ -72,10 +72,14 @@ else:
   let light = lookSchemes(uiLook).light
   let dark = lookSchemes(uiLook).dark
   check ui.theme == light, "the Mac light: the look's light scheme"
-  discard execCmd("defaults write -g AppleInterfaceStyle Dark")
-  frames(7)
-  check ui.theme == dark, "the Mac made dark while the app runs: the look's dark scheme"
-  discard execCmd("defaults delete -g AppleInterfaceStyle")
+  # (0.99.35: the Mac put back light whatever happens -- left dark, the next steps' pictures were all
+  # drawn dark: "The same pixels as the reference" 99 % off)
+  try:
+    discard execCmd("defaults write -g AppleInterfaceStyle Dark")
+    frames(7)
+    check ui.theme == dark, "the Mac made dark while the app runs: the look's dark scheme"
+  finally:
+    discard execCmd("defaults delete -g AppleInterfaceStyle > /dev/null 2>&1")
   frames(7)
   check ui.theme == light, "... and light again"
   stopApp()

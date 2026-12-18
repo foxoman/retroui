@@ -437,6 +437,12 @@ proc onResource(view: int; args: Com) =
 
 # ---- in the app's thread ------------------------------------------------------------------------
 
+proc winWarm() =
+  ## (0.99.35) WebView2's environment asked for now -- its browser process started --, not when
+  ## the first page is shown: done while the window opens.
+  if wvEnvState == 0:
+    wvEnvState = if startEnvironment(): 1 else: -1
+
 proc webNativeAvailable*(): bool =
   ## Whether the system has a browser engine the kit can show pages in
   ## (WebView2 here, with the WinAPI driver's window).

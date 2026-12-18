@@ -369,7 +369,10 @@ proc searchNotes*(q: string): seq[int] = searchNotesInto(result, q)
 
 proc dueReminders*(now: float): seq[int] =
   ## The tasks whose reminder is due and not raised yet.
-  for i, t in store.tasks:
+  # (each task where it is: `for i, t in` copied each one, its words too -- every frame of the second
+  # the reminders were looked at, 0.99.35's test_noalloc on CI)
+  for i in 0 ..< store.tasks.len:
+    template t: Task = store.tasks[i]
     if t.remind and not t.reminded and not t.done and t.hasDue and dueAt(t) <= now: result.add i
 
 proc raiseReminders*(): int =

@@ -104,20 +104,30 @@ jobs:
       - name: The Wayland driver (sway, headless; 100 % and 150 %, the CPU's frames and the GPU's)
         run: sh tests/wayland/run.sh
       - name: The screen driver (no windowing system; a file as the screen; the CPU's frames and the GPU's)
+        if: always()
         run: sh tests/kiosk/run.sh
+      - name: "The terminal driver in kitty (0.99.35: pictures over a line -- the frame once, then its changed part, zlib)"
+        if: always()
+        run: |
+          sh tools/apt.sh kitty imagemagick python3-pil
+          sh tests/term/kittycheck.sh
       - name: The GTK 4 driver (Xvfb; the CPU's frames and the GPU's, shown the same)
+        if: always()
         run: |
           sh tools/apt.sh libgtk-4-dev imagemagick
           sh tests/gtk4/run.sh
       - name: The 3D view on the GPU against the CPU (Mesa's OpenGL)
+        if: always()
         run: |
           nim c -d:release --hints:off --path:src -o:build/gpu3dcheck tests/gpu3d/gpu3dcheck.nim
           RETRO_GPU=gpu xvfb-run -a -s "-screen 0 1280x800x24" build/gpu3dcheck
       - name: Live check
+        if: always()
         run: |
           nim c -d:release --hints:off -o:build/livecheck tests/live/livecheck.nim
           xvfb-run -a -s "-screen 0 1280x800x24" env RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 build/livecheck
       - name: Live check, the GPU renderer drawing (Mesa's llvmpipe, asked for)
+        if: always()
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" env RETRO_GPU=1 RETRO_LIVE_GPU_NEED=1 \
             RETRO_LIVE_OUT=live-gpu build/livecheck
@@ -160,7 +170,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180   # (0.99.35: the 32-bit run took more than the two hours it had)
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -335,7 +345,8 @@ jobs:
           [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
       - name: "The Mac's own menu bar and appearance, on the Mac (0.99.34: the Apple audit's \"not tried here\")"
         if: always()
-        run: nim c -r --hints:off tests/test_macreal.nim
+        run: |
+          nim c -r --hints:off tests/test_macreal.nim || { defaults delete -g AppleInterfaceStyle 2>/dev/null; exit 1; }
       - name: Drawn by the Metal backend under Metal's API validation -- the kept pictures, scrolled views, glass (0.99.5)
         if: always()
         run: |

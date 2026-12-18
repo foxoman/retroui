@@ -20,11 +20,17 @@
 ## F3 and Shift+F3 (the next and the last `find`). A double click picks a
 ## word; the wheel and the scroll bars scroll.
 ##
+## (0.99.35) `server`: a language server's (`retroui/lspclient`, `startLanguageServer`) -- the
+## text sent to it as it changes, what it finds wrong a wavy line under the letters (red, amber,
+## blue), its message where the mouse rests on it; Ctrl+Space (and a ".") its list of what can be
+## typed there (Up, Down, Enter or Tab, Esc; a click), the word under a resting mouse explained.
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, tables]
-import gfx, core, widgets
+import gfx, core, widgets, lspclient
 import uirelays/[input, access]
+export lspclient
 
 template th: untyped = ui.theme
 
@@ -69,6 +75,23 @@ const
              "esac", "in", "function", "return", "export", "local", "echo", "exit", "set"]
 
 var memos: Table[Id, CodeMemo]
+
+type LspView = object
+  ## (0.99.35: an editor's side of its language server)
+  dirty: bool                  # the text changed, not sent yet
+  changedAt: int
+  open: bool                   # the completion list shown
+  asked, wordAt: int           # where it was asked for; the word's start then
+  sel, top: int
+  shown: seq[int]              # the offers that start with the word typed
+  popup: Rect                  # where the list was drawn
+  mx, my, restSince, hoverAsked: int
+var lspViews: Table[Id, LspView]
+
+proc wordStart(s: string; p: int): int =
+  ## (where the word that ends at `p` starts)
+  result = p
+  while result > 0 and s[result - 1] in IdentChars: dec result
 
 proc isWord(lang: CodeLang; line: string; i, j: int): bool =
   ## (`line[i ..< j]` one of the language's words: compared in place -- 0.99.27, the list was
@@ -232,9 +255,11 @@ proc layoutOf(id: Id; s: string; starts: seq[int]; lang: CodeLang): ptr CodeLayo
 var caretMoved: Table[Id, int]   # (when each editor's caret last moved: it blinks a while from there)
 
 proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
-               lineNumbers = true; find = ""; tabSize = 2): bool {.discardable.} =
+               lineNumbers = true; find = ""; tabSize = 2;
+               server: LanguageServer = nil): bool {.discardable.} =
   ## A code editor bound to `s` (see the module's notes), `lines` lines
-  ## high (-1: the height left); true when the text changed.
+  ## high (-1: the height left); true when the text changed. `server` (0.99.35): a language
+  ## server's diagnostics, completion and hover (the module's notes).
   let mono = TextStyle(mono: true)
   let lh = FontH
   let h = if lines < 0: remainingH() else: lines * lh + 6
@@ -258,6 +283,15 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   var moved = false
   st.caret = clamp(st.caret, 0, s.len)
   st.anchor = clamp(st.anchor, 0, s.len)
+  # (0.99.35: a language server's answers taken in; the text sent the first frame)
+  var lv: LspView
+  if server != nil:
+    pollServer(server)
+    if id notin lspViews:
+      lspViews[id] = LspView(dirty: true, asked: -1, hoverAsked: -1)
+    lv = move(lspViews[id])
+  let lspRowH = lh + dp(2)
+  let onPopup = server != nil and lv.open and lv.popup.w > 0 and mouseIn(lv.popup)
 
   template caretLine(): int = lineOfPos(starts, st.caret)
   template xOfPos(p: int): int =
@@ -311,8 +345,13 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       changed = true
       moved = true
 
-  # the mouse
-  if hit.down or (ui.active == id and ui.mouseDown):
+  # the mouse (a click on the completion list: that offer)
+  var pickItem = -1
+  if onPopup and ui.pressed:
+    let i = lv.top + (ui.my - lv.popup.y) div lspRowH
+    if i in 0 ..< lv.shown.len: pickItem = i
+  if onPopup: discard
+  elif hit.down or (ui.active == id and ui.mouseDown):
     if ui.pressed and mouseIn(inner):
       ui.focus = id
       let p = posAt(ui.mx, ui.my)
@@ -335,6 +374,29 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
 
   # the keys
   let focused = ui.focus == id
+  # (the completion list's keys first: Up, Down, Enter or Tab, Esc)
+  if server != nil and lv.open and lv.shown.len > 0 and focused and canInput() and not ui.keyUsed:
+    case ui.key
+    of KeyUp:
+      lv.sel = max(0, lv.sel - 1)
+      ui.keyUsed = true
+    of KeyDown:
+      lv.sel = min(lv.shown.high, lv.sel + 1)
+      ui.keyUsed = true
+    of KeyEnter, KeyTab:
+      pickItem = lv.sel
+      ui.keyUsed = true
+    of KeyEsc:
+      lv.open = false
+      ui.keyUsed = true
+    else: discard
+  if server != nil and lv.open and lv.shown.len > 0 and focused: ui.takesEnter = true   # (the list's)
+  if server != nil and lv.open and pickItem in 0 ..< lv.shown.len:
+    let it = server.items[lv.shown[pickItem]]
+    let ws = wordStart(s, st.caret)
+    replaceRange(ws, st.caret, it.insert)
+    lv.open = false
+    ui.focus = id
   if focused and canInput() and not ui.keyUsed:
     let shift = ShiftPressed in ui.mods
     let ctrl = CtrlPressed in ui.mods
@@ -342,6 +404,18 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
     let b0 = max(st.caret, st.anchor)
     var used = true
     case ui.key
+    of KeySpace:
+      # (0.99.35: Ctrl+Space, what can be typed here -- the text sent first, as it is now)
+      if ctrl and server != nil:
+        sendText(server, s)
+        lv.dirty = false
+        askCompletion(server, st.caret)
+        lv.open = true
+        lv.asked = st.caret
+        lv.wordAt = wordStart(s, st.caret)
+        lv.sel = 0
+        lv.top = 0
+      else: used = false
     of KeyLeft:
       if not shift and a0 != b0: moveTo(a0, false)
       elif ctrl:
@@ -502,6 +576,38 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       for ch in ui.typed:
         if ch >= ' ' or ch.uint8 >= 0x80: t.add ch
       if t.len > 0: replaceSel(t)
+      # (0.99.35: a "." typed: what follows it asked for)
+      if server != nil and t.len > 0 and t[^1] == '.':
+        sendText(server, s)
+        lv.dirty = false
+        askCompletion(server, st.caret)
+        lv.open = true
+        lv.asked = st.caret
+        lv.wordAt = st.caret
+        lv.sel = 0
+        lv.top = 0
+
+  if server != nil:
+    if changed:
+      lv.dirty = true
+      lv.changedAt = ui.now
+    if lv.dirty:
+      # (sent when the typing paused 300 ms: not each letter)
+      if ui.now - lv.changedAt >= 300:
+        sendText(server, s)
+        lv.dirty = false
+      else: wakeIn(300 - (ui.now - lv.changedAt))
+    if lv.open:
+      let ws = wordStart(s, st.caret)
+      if st.caret < lv.wordAt or ws != lv.wordAt or st.caret != st.anchor or not focused:
+        lv.open = false
+      elif server.itemsFor == lv.asked:
+        lv.shown.setLen(0)
+        let word = s[ws ..< st.caret]
+        for i, it in server.items:
+          if word.len == 0 or it.label.toLowerAscii.startsWith(word.toLowerAscii): lv.shown.add i
+        lv.sel = clamp(lv.sel, 0, max(0, lv.shown.high))
+      else: lv.shown.setLen(0)
 
   # the caret in view
   let ck = caretLine()
@@ -580,6 +686,27 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       let sbb = clamp(b0 - la, 0, ln.len)
       if sbb > sa:
         text(x0 + textWidth(ln[0 ..< sa], mono), y, ln[sa ..< sbb], th.selectText, mono)
+    # (0.99.35: what the language server found wrong, a wavy line under it)
+    if server != nil:
+      for d in server.diags:
+        if k < d.line or k > d.endLine: continue
+        var c0 = clamp(if k == d.line: d.col else: 0, 0, ln.len)
+        var c1 = clamp(if k == d.endLine: d.endCol else: ln.len, 0, ln.len)
+        if c1 <= c0:                     # (a place, not a stretch: the letter there, or one more)
+          if c0 >= ln.len: c0 = max(0, ln.len - 1)
+          c1 = min(ln.len, c0 + 1)
+        let sx = x0 + textWidth(ln[0 ..< c0], mono)
+        let sw = max(cw, textWidth(ln[c0 ..< c1], mono))
+        let wc = case d.severity
+                 of lsError: color(220, 40, 40)
+                 of lsWarning: color(200, 140, 0)
+                 else: color(40, 110, 220)
+        let wy = y + lh - max(2, dp(3))
+        var i = 0
+        while i < sw:
+          fill(rect(sx + i, wy + (if (i div max(1, dp(2))) mod 2 == 0: 0 else: max(1, dp(1))), 1,
+                    max(1, dp(1))), wc)
+          inc i
     if focused and ui.active31 and k == ck and
        ((ui.now div 530) mod 2 == 0 or moved or changed or ui.now - caretAt >= CaretBlinkFor):
       vline(x0 + textWidth(ln[0 ..< clamp(st.caret - la, 0, ln.len)], mono), y, lh, th.fieldText)
@@ -601,6 +728,83 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   if accessOn:
     discard accessNode(arTextArea, value = s, id = id, r = r,
                        states = (if readOnly: {asReadOnly} else: {}) + {asMultiLine})
+  if server != nil:
+    # (0.99.35) the completion list under the caret
+    lv.popup = Rect()
+    if lv.open and lv.shown.len > 0:
+      let rows = min(8, lv.shown.len)
+      if lv.sel < lv.top: lv.top = lv.sel
+      if lv.sel >= lv.top + rows: lv.top = lv.sel - rows + 1
+      lv.top = clamp(lv.top, 0, max(0, lv.shown.len - rows))
+      var pw = dp(120)
+      for j in lv.top ..< lv.top + rows:
+        let it = server.items[lv.shown[j]]
+        pw = max(pw, textWidth(it.label, mono) + (if it.detail.len > 0: min(dp(220), textWidth(it.detail)) + dp(16) else: 0) + dp(12))
+      pw = min(pw, dp(520))
+      let cx = textX - st.scrollX + xOfPos(st.caret)
+      var py = inner.y + (ck + 1) * lh - st.scrollY
+      if py + rows * lspRowH > ui.h: py = inner.y + ck * lh - st.scrollY - rows * lspRowH
+      let pr = rect(clamp(cx - dp(4), 0, max(0, ui.w - pw)), py, pw, rows * lspRowH + 2)
+      lv.popup = pr
+      pushLayer(LayerPopup)
+      fill(rect(pr.x + 3, pr.y + 3, pr.w, pr.h), withAlpha(color(0, 0, 0), 60))
+      fill(pr, th.field)
+      box(pr, th.frame)
+      for j in lv.top ..< lv.top + rows:
+        let it = server.items[lv.shown[j]]
+        let rr = rect(pr.x + 1, pr.y + 1 + (j - lv.top) * lspRowH, pr.w - 2, lspRowH)
+        let chosen = j == lv.sel
+        if chosen: fill(rr, th.select)
+        elif mouseIn(rr): fill(rr, hoverColor())
+        pushClip(rr)
+        text(rr.x + dp(6), rr.y + (rr.h - lh) div 2, it.label, if chosen: th.selectText else: th.fieldText, mono)
+        if it.detail.len > 0:
+          let dw = textWidth(it.detail)
+          text(rr.x + rr.w - dw - dp(6), rr.y + (rr.h - FontH) div 2, it.detail,
+               if chosen: th.selectText else: th.gray)
+        popClip()
+      popLayer()
+    # (the mouse resting on a word: what is wrong there, and what the word is)
+    if hit.hover and canHover() and mouseIn(inner) and not onPopup and not ui.mouseDown:
+      if ui.mx != lv.mx or ui.my != lv.my:
+        lv.mx = ui.mx
+        lv.my = ui.my
+        lv.restSince = ui.now
+      let rested = ui.now - lv.restSince
+      if rested < 500: wakeIn(500 - rested)
+      else:
+        let p = posAt(ui.mx, ui.my)
+        if lv.hoverAsked != p and p < s.len and s[p] in IdentChars and not lv.dirty:
+          lv.hoverAsked = p
+          askHover(server, p)
+        var tip = ""
+        let pk = lineOfPos(starts, p)
+        let pc = p - starts[pk]
+        for d in server.diags:
+          if (pk > d.line or pk == d.line and pc >= d.col) and
+             (pk < d.endLine or pk == d.endLine and pc <= max(d.endCol, d.col + 1)):
+            if tip.len > 0: tip.add "\n"
+            tip.add d.message
+        if server.hoverFor == lv.hoverAsked and lv.hoverAsked == p and server.hover.len > 0:
+          if tip.len > 0: tip.add "\n\n"
+          tip.add server.hover
+        if tip.len > 0:
+          var tl: seq[string]
+          for line in tip.splitLines:
+            for part in wrapLines(line, dp(420)): tl.add part
+            if tl.len >= 14: break
+          var tw = 0
+          for line in tl: tw = max(tw, textWidth(line))
+          let tr0 = rect(clamp(ui.mx + dp(8), 0, max(0, ui.w - tw - dp(14))), ui.my + dp(18),
+                         tw + dp(12), tl.len * FontH + dp(8))
+          pushLayer(LayerPopup)
+          fill(rect(tr0.x + 2, tr0.y + 2, tr0.w, tr0.h), withAlpha(color(0, 0, 0), 50))
+          fill(tr0, mixColor(th.field, color(255, 255, 220), if themeIsDark(th): 0.0 else: 0.6))
+          box(tr0, th.frame)
+          for i, line in tl: text(tr0.x + dp(6), tr0.y + dp(4) + i * FontH, line, th.fieldText)
+          popLayer()
+    else: lv.mx = -1
+    lspViews[id] = move(lv)
   state(id) = st
   memos[id] = memo
   changed

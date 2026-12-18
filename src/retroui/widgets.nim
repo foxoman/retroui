@@ -10074,8 +10074,10 @@ proc captionBar*() =
   when not (defined(android) or defined(ios)):
     let barR = rect(boxR.x + boxR.w + 3, cap.y, right - (boxR.x + boxR.w + 3), ch)
     if canInput() and takePressIn(barR): discard startWindowMove()
-  # the title, centered between them (or as `captionAlign` says)
+  # the title, centered between them (or as `captionAlign` says) -- kept to the bar (0.99.35: its
+  # line's box, taller than the bar, reached into the page under it: no scrolled view moved there)
   let titleInk = if glassLook(): titleColors(true).fg else: th.selectText
+  pushClip(cap)
   if captionAlign == caLeft or captionIcon or captionStyle != TextStyle():
     captionTitle(boxR.x + boxR.w + 3, right - 3, cap.y, ch, titleInk)
   else:
@@ -10085,6 +10087,7 @@ proc captionBar*() =
     let tx = max(boxR.x + boxR.w + 6, cap.x + (cap.w - tw) div 2)
     if glossLook(): text(tx, cap.y + (ch - FontH) div 2 - 1, t, withAlpha(black, 110), true)
     text(tx, cap.y + (ch - FontH) div 2, t, titleInk, true)
+  popClip()
   # its menu
   if ui.popup == menuId and inWindow() and beginPopupMenu(menuId, boxR.x, cap.y + ch):
     # (a window besides the app's: its size is the app's)

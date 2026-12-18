@@ -26,6 +26,8 @@ Step-by-step lessons, from a first window to your own controls, the stores, a wh
 | **A game** | [19 A game](19-game/) | a game's own screen, a fixed step, sprites, the keys and a controller, sparks and sounds | 30 min |
 | **Fast and light** | [20 Fast and light](20-fast-and-light/) | the app measured, a frame at rest that allocates nothing, the lowest lag under a finger | 30 min |
 | | [21 A strip that bends](21-reel/) | a finger's drag on a control of your own, a value thrown to a step, a picture over a mesh, photos off the frame | 25 min |
+| **Beyond the window** | [22 An effect of your own, and things that move](22-shader-motion/) | a shader of the app's own on every GPU and the processor, a thing along a line, a shape into another, an SVG that moves | 30 min |
+| | [23 Work while the app is closed](23-closed-app/) | a check every so often, the device's start, a Quick Settings tile, a service, the home screen's widget | 30 min |
 
 | | | |
 |---|---|---|

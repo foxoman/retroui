@@ -1,6 +1,6 @@
 # A Retro package with Java of its own: GeckoView as the engine of Retro Nim UI's webView in
 # Android apps, arm64 (docs/packages.md)
-version       = "0.2.0"
+version       = "0.2.1"
 author        = "Sultan Al Isaiee"
 description   = "retro_geckoview: GeckoView pages in Retro Nim UI apps on Android"
 license       = "MIT"

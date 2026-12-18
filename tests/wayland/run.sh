@@ -31,7 +31,7 @@ output HEADLESS-1 resolution 1200x780 scale $scale
 default_border none
 for_window [app_id="wlcheck"] fullscreen enable
 EOF
-  rm -f "$XDG_RUNTIME_DIR"/wayland-*
+  rm -f "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
   WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
     sway -c "$OUT/sway.conf" > "$OUT/sway-$scale.log" 2>&1 &
   sway=$!
@@ -40,6 +40,13 @@ EOF
     sleep 0.25
   done
   export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)")
+  # (0.99.35: sway ready -- its output made, not only its socket: on CI the first run, sway still
+  # starting, told the app "invalid object 0" and never configured its window)
+  for i in $(seq 1 40); do
+    sock=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2> /dev/null | head -1)
+    [ -n "$sock" ] && SWAYSOCK=$sock swaymsg -t get_outputs 2> /dev/null | grep -q HEADLESS-1 && break
+    sleep 0.25
+  done
   echo "== $scale x, $mode"
   gpu=cpu; [ "$mode" = gpu ] && gpu=1
   # (0.99.9: the driver's events kept, and shown when a run fails -- CI's lost click, not seen here)

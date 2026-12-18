@@ -973,13 +973,29 @@ when defined(windows):
   # (outside the proc: the import library is linked at the module's level)
   proc InternetGetConnectedState(flags: ptr uint32; reserved: uint32): int32 {.stdcall, winapi: "wininet", importc.}
 
+when androidApp:
+  var
+    onlineAsk, meteredAsk: KeptAsk         # (0.99.35: asked off the frame, kept)
+    onlineAnswer, meteredAnswer: string
+    onlineKept = true
+    meteredKept = false
+  proc askOnline(): string {.nimcall, gcsafe.} =
+    {.cast(gcsafe).}: javaStatic("org.retro.RetroSystem", "online", jactivity())
+  proc askMetered(): string {.nimcall, gcsafe.} =
+    {.cast(gcsafe).}: javaStatic("org.retro.RetroSystem", "metered", jactivity())
+
 proc online*(): bool =
   ## The device has a network (as far as it can tell: a network can be
-  ## there and the internet not). True when it cannot tell.
+  ## there and the internet not). True when it cannot tell. (0.99.35, Android: asked off the frame
+  ## every 5 seconds, the answer kept -- a download list asked it each second, a crossing into Java
+  ## each time on the frame)
   when defined(wasm):
     systemCall("online", "") != "0"
   elif androidApp:
-    not javaAvailable() or javaStatic("org.retro.RetroSystem", "online", jactivity()) != "0"
+    if not javaAvailable(): return true
+    if keptAsk(addr onlineAsk, 5000, askOnline, onlineAnswer, name = "system: online"):
+      onlineKept = onlineAnswer != "0"
+    onlineKept
   elif defined(windows):
     var f: uint32
     InternetGetConnectedState(addr f, 0) != 0
@@ -1079,14 +1095,17 @@ proc metered*(): bool =
   elif defined(macosx) or defined(ios):
     watchPath()
     pathCost == 2
+  elif androidApp:
+    # (0.99.35: asked off the frame every 30 seconds, the answer kept -- false until it came)
+    if javaAvailable() and keptAsk(addr meteredAsk, 30_000, askMetered, meteredAnswer, name = "system: metered"):
+      meteredKept = meteredAnswer == "1"
+    meteredKept
   else:
     let now = epochTime()
     if now - meteredCache.at < 30: return meteredCache.v
     var m = false
     try:
-      when androidApp:
-        m = javaAvailable() and javaStatic("org.retro.RetroSystem", "metered", jactivity()) == "1"
-      elif defined(windows):
+      when defined(windows):
         # (GetNetworkConnectivityHint: Windows 10 2004 and later; its cost
         # fixed or variable is metered)
         type Hint = object

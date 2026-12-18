@@ -70,7 +70,8 @@ designer with other packages is built once more, beside the first.
   `titleCard`, `waitFor`, `backdropHeader`. Since 0.99.33 the box has the guide's examples made
   after 0.99.19 too -- a nine-patch picture (`import retroui/ninepatch`), the speed log
   (`retroui/speedlog`) among them; 0.99.34's -- `dragNumbers`, `scrollPage`, a path moved along -- too
-(`schemeEditor` is the Colors tab): 245 examples.
+(`schemeEditor` is the Colors tab); 0.99.35's -- `toggleGroup`, a calendar of two months, a grid's
+range of cells, `descriptionList`, `avatarGroup`, `drawer`, a stepped chart -- too: 252 examples.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark
@@ -188,7 +189,8 @@ the one `keyframes(...)` line written again.
 the window's, the text's; Dark; six ready ones; how well each reads --, and **Look: Own
 colors** shows the page in it. **Copy as code** puts the line that makes it on the clipboard:
 `harmonyScheme(color(...), ...)`, for `ui.theme = ...` at the app's start or both of them in
-`schemePair(light, dark)`.
+`schemePair(light, dark)`. **Save...** and **Open...** (0.99.35) keep a scheme in a theme file
+of its own (JSON, as docs/scheme.schema.json says), for `loadScheme` in the app.
 
 ### Names and the keyboard
 

@@ -1096,7 +1096,9 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
     var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
     var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
                                        pSubpasses: addr sub)
-    if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPass) != 0: return glFail("vkCreateRenderPass failed")
+    # (0.99.35: made already where the early thread made the pipelines -- `vdEarly`)
+    if gPass == 0 and gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPass) != 0:
+      return glFail("vkCreateRenderPass failed")
     # (a command pool of its own: the compute calls record into theirs from any thread)
     var cpinfo = VkCommandPoolCreateInfo(sType: StCommandPoolCreateInfo, flags: 2, queueFamilyIndex: vk.family)
     if vk.f.createCommandPool(vk.dev, addr cpinfo, nil, addr gCmdPool) != 0: return glFail("no command pool")

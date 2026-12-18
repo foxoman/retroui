@@ -13,6 +13,9 @@
 #       six times, Vulkan's early device off and on in turn, each first frame's time. The lines in
 #       DIR/results.txt)
 set -u
+# (0.99.35: each adb call a minute at most -- the emulator stopped answering in this check, 0.99.32
+# to 0.99.34, and the script waited on it the whole 20 minutes, saying nothing)
+adb() { timeout -k 5 60 command adb "$@"; }
 apk=${1:-build/devicecheck.apk}
 dir=${2:-live/device}
 mode=${3:-}
@@ -80,15 +83,29 @@ fi
 # on the host, froze the emulator then, two runs in three: adb never answered again)
 emu=$(adb shell getprop ro.boot.qemu < /dev/null 2>/dev/null | tr -d '\r')
 [ "$emu" = 1 ] || emu=$(adb shell getprop ro.kernel.qemu < /dev/null 2>/dev/null | tr -d '\r')
-if [ "$emu" = 1 ]; then
+sdk=$(adb shell getprop ro.build.version.sdk < /dev/null 2>/dev/null | tr -d '\r')
+# (0.99.35: Android 11's emulator by OpenGL ES -- its host's Vulkan stopped the whole emulator a
+# few seconds into this check, 0.99.32 to 0.99.34, "adb: could not connect"; the newer ones'
+# Vulkan runs it)
+oldemu=0
+[ "$emu" = 1 ] && [ "${sdk:-99}" -le 30 ] && oldemu=1
+if [ $oldemu -eq 1 ]; then
+  echo "devicecheck: Android $sdk's emulator: by OpenGL ES, not Vulkan"
+  adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_GPU_API gl --es RETRO_DEVICECHECK_VIDEO 0 \
+    < /dev/null > /dev/null 2>&1
+elif [ "$emu" = 1 ]; then
   adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_DEVICECHECK_VIDEO 0 < /dev/null > /dev/null 2>&1
 else
   adb shell am start -W -n "$act" --es RETRO_GPU 1 < /dev/null > /dev/null 2>&1
 fi
 extra=""
-looked=0; resized=0; asked=0; gone=0
+looked=0; resized=0; asked=0; gone=0; was=""; start=$(date +%s)
 for i in $(seq 1 400); do
   finished && break
+  # (0.99.35: each phase said as it comes, the seconds since the start -- the log then shows where
+  # an emulator stopped)
+  now=$(phase)
+  [ "$now" != "$was" ] && { echo "devicecheck: ${now:-starting} ($(( $(date +%s) - start )) s)"; was=$now; }
   if ! running; then
     gone=$((gone + 1))
     if [ $gone -ge 3 ]; then
@@ -97,7 +114,7 @@ FAIL the app stopped (phase $(phase))"
       break
     fi
   else gone=0; fi
-  case "$(phase)" in
+  case "$now" in
     under-ready)
       if [ $looked -eq 0 ]; then
         sleep 1
@@ -118,9 +135,13 @@ FAIL B5/E2: #$color on the screen ($got pixels, $least at least)"; fi
       if [ $resized -eq 0 ]; then
         sleep 3
         shot video
-        adb shell wm size 1000x700 < /dev/null > /dev/null 2>&1; sleep 3
-        adb shell wm size 700x1000 < /dev/null > /dev/null 2>&1; sleep 3
-        adb shell wm size reset < /dev/null > /dev/null 2>&1; sleep 3
+        # (0.99.35: not in the emulator -- resizing its window, a page under the drawing or a video,
+        # stopped the emulator itself on CI, 0.99.32 to 0.99.34: its host's side of the GPU)
+        if [ "$emu" != 1 ]; then
+          adb shell wm size 1000x700 < /dev/null > /dev/null 2>&1; sleep 3
+          adb shell wm size 700x1000 < /dev/null > /dev/null 2>&1; sleep 3
+          adb shell wm size reset < /dev/null > /dev/null 2>&1; sleep 3
+        fi
         shot resized
         resized=1
         ack video
@@ -140,8 +161,11 @@ shot end
 for f in results.txt; do
   adb exec-out run-as $pkg cat "files/$f" < /dev/null > "$dir/$f" 2>/dev/null
 done
-# (the posters again, drawn by Vulkan: C6)
-if [ -s "$dir/results.txt" ]; then
+# (the posters again, drawn by Vulkan: C6 -- not in Android 11's emulator, above)
+if [ -s "$dir/results.txt" ] && [ $oldemu -eq 1 ]; then
+  extra="$extra
+SKIP vulkan: Android $sdk's emulator (its host's Vulkan stopped the emulator)"
+elif [ -s "$dir/results.txt" ]; then
   adb shell am force-stop $pkg < /dev/null
   adb shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-*'" < /dev/null > /dev/null 2>&1
   adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_GPU_API vulkan --es RETRO_DEVICECHECK_ONLY posters \

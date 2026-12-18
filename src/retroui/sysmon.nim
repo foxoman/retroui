@@ -53,6 +53,7 @@ const threaded = compileOption("threads") and not defined(wasm)
   ## (a web page reads where it is asked, in its frame: no thread of its own)
 when threaded:
   import std/typedthreads
+  from uirelays/input import interruptWaitEvent   # (0.99.35: a sample's frame, from its thread)
 when defined(posix) and not defined(ios):
   import std/posix         # (an iPhone shows an app nothing of this)
 
@@ -1255,12 +1256,18 @@ when threaded:
       while true:
         let s = takeSample()
         var wait = 1000
+        var wake = false
         withLock lock:
           latest = s
           history.add pointOf(s)
           if history.len > HistoryLength: history.delete(0)
           wait = intervalMs
+          wake = sampleWakes
           if stopAsked: break
+        # (0.99.35: the window woken as the sample is here -- one frame a sample. A frame asked
+        # for when it was due came early where a read is slow -- a Mac's processes --, then each
+        # tenth of a second until it came: 19 frames in 3 s of Task Manager left alone)
+        if wake: interruptWaitEvent()
         var slept = 0
         while slept < wait:
           sleep(50)
@@ -1309,12 +1316,12 @@ proc latestSample*(): Sample =
   withLock lock:
     result = latest
     every = intervalMs
-  if sampleWakes:
-    # (the frame the next one comes in: its time, and a little for its read)
-    let due = if result == nil: 50
-              else: int((result.at + every / 1000 - epochTime()) * 1000) + int(result.readMs) + 20
-    # (late -- a slow read --: looked for again in a tenth of a second, not each frame)
-    wakeIn(if due <= 0: 100 else: min(due, every + 50))
+  when not threaded:
+    # (read here, on the frames: the frame the next one is due in)
+    if sampleWakes:
+      let due = if result == nil: 50
+                else: int((result.at + every / 1000 - epochTime()) * 1000) + 20
+      wakeIn(if due <= 0: 100 else: min(due, every + 50))
 
 proc monitorHistory*(): seq[HistoryPoint] =
   ## The samples of the last minutes (oldest first): for the charts.

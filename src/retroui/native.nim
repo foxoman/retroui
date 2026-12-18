@@ -756,6 +756,8 @@ when not defined(windows) and not defined(macosx) and not defined(ios) and not d
     # last answer kept until it comes)
 
 var darkSaid = ""   # (`pretendSystemDark`)
+when defined(macosx) and not defined(ios):
+  {.passL: "-framework CoreFoundation".}   # (0.99.35: the appearance read from the preferences)
 
 proc pretendSystemDark*(dark: bool; on = true) =
   ## (0.99.4) The system said to be dark (or light) on any system -- `systemDarkMode`,
@@ -791,8 +793,19 @@ proc systemDarkMode*(): bool =
         let traits = objcSend(ObjcId, screen, "traitCollection")
         dark = traits != nil and objcSend(int, traits, "userInterfaceStyle") == 2
       elif defined(macosx):
-        let d = objcSend(ObjcId, objcClass("NSUserDefaults"), "standardUserDefaults")
-        dark = toNim(objcSend(ObjcId, d, "stringForKey:", nsString("AppleInterfaceStyle"))) == "Dark"
+        # (0.99.35: read anew from the system's preferences -- NSUserDefaults kept the app's first
+        # answer: the Mac made dark while it ran stayed light to it, test_macreal on CI)
+        proc cfSync(app: pointer): bool {.importc: "CFPreferencesAppSynchronize",
+                                          header: "<CoreFoundation/CoreFoundation.h>".}
+        proc cfValue(key, app: pointer): pointer {.importc: "CFPreferencesCopyAppValue",
+                                                   header: "<CoreFoundation/CoreFoundation.h>".}
+        proc cfRelease(v: pointer) {.importc: "CFRelease", header: "<CoreFoundation/CoreFoundation.h>".}
+        var anyApp {.importc: "kCFPreferencesAnyApplication", header: "<CoreFoundation/CoreFoundation.h>".}: pointer
+        discard cfSync(anyApp)
+        let v = cfValue(cast[pointer](nsString("AppleInterfaceStyle")), anyApp)
+        if v != nil:
+          dark = toNim(cast[ObjcId](v)) == "Dark"
+          cfRelease(v)
       elif defined(windows):
         dark = windowsAppsUseDarkMode()
       else:

@@ -414,8 +414,11 @@ proc listRecordings() =
   recFiles.sort(proc (a, b: auto): int = cmp(b.path.extractFilename[^16 .. ^1], a.path.extractFilename[^16 .. ^1]))
 
 proc pollPlayer() =
+  # (0.99.35: its parts named in the frame report -- Ramsa TV 2.9.3's log had "ramsa: poll" whole)
   block:
     # (the queue of films being kept: looked at each frame; one done is said, and listed)
+    let pt = profBegin("ramsa: poll, downloads")
+    defer: profEnd("ramsa: poll, downloads", pt)
     let d = dls()
     d.tick()                             # (2.7: each frame again -- the kit asks the system once a second itself, 0.99.3)
     var done = 0
@@ -429,6 +432,7 @@ proc pollPlayer() =
       ui.redraw = true
     dlDone = done
     if going: wakeIn(1000)
+  let jobsT = profBegin("ramsa: poll, the jobs' answers")
   if linkAsked and linkJob.ended:
     linkAsked = false
     let u = if linkJob.done: linkJob.value else: ""
@@ -497,6 +501,7 @@ proc pollPlayer() =
         plPaused = true
         vidPlay(false)
     else: toast(e)
+  profEnd("ramsa: poll, the jobs' answers", jobsT)
   # (recordings to come: begun at their time while the app is open)
   if ui.now - timersAt > 5000 and timers.len > 0:
     timersAt = ui.now
@@ -512,6 +517,8 @@ proc pollPlayer() =
     wakeIn(5000)
   # (the system's media controls: the notification, a headset, a remote)
   if plOpen:
+    let keysT = profBegin("ramsa: poll, media keys")
+    defer: profEnd("ramsa: poll, media keys", keysT)
     for k in mediaKeys():
       case k.key
       of mkPlay, mkPause, mkPlayPause:

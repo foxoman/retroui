@@ -1,9 +1,22 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.35
+
+- Many dots apart: one `discs(points, r, c)` call is one command drawn by the shader -- not a
+  `disc` for each.
+- A card's rounded picture that stays the same: `roundedOnce(r, 12, key, version): body` (made
+  once, drawn from then on).
+- A photo over its ground in a rounded mask is rounded by the shader when the photo is known
+  opaque -- a poster decoded as `bfRgb565`, or `b.opaque = true` --; else its corners are copied.
+- Never ask the system in a frame (Android's state, the network, the media session): `keptAsk`
+  (`retroui/offframe`) asks on the kit's thread and wakes the frame only when the answer changed.
+- A web page sooner: `warmWebEngine()` before `app` (WebKitGTK, WebView2).
+- Vulkan makes its first pipelines with the device now; `vulkanEarlyPipesMs()` says how long.
 
 ## New in 0.99.34
 

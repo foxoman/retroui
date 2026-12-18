@@ -92,6 +92,8 @@ proc vdModule(words: openArray[uint32]): VkObj =
   if vk.f.createShaderModule(vk.dev, addr info, nil, addr result) != 0: result = 0
 
 var vdCacheHad: bool     # (0.99.16: the pipelines' cache read from the disk had something)
+var vdCacheFact = ""      # (0.99.35: what the cache's reading says -- set in the report on the app's thread)
+var vdEarlyPipes = 0      # (0.99.35: the pipelines the early thread made, both window formats')
 var vdTurnPic = 0   # (0.99.25: the picture a turned window's part is copied into as it lies)
 
 proc vdBytes(n: int): string =
@@ -133,11 +135,11 @@ proc vdCacheLoad() =
   vdCacheHad = data.len > 0
   # (0.99.17: where it is and what was read, in the report -- Ramsa TV's tablet said "none cached"
   # on an app opened many times)
-  setReportFact("Vulkan's pipeline cache",
-                if vdCachePath.len == 0: "none: no folder for it (gpuCacheFolder not set when Vulkan started)"
+  # (0.99.35: kept, set in the report by the app's thread -- this may be the early thread)
+  vdCacheFact = if vdCachePath.len == 0: "none: no folder for it (gpuCacheFolder not set when Vulkan started)"
                 elif vdCacheHad: vdCachePath & ", " & vdBytes(data.len) & " read"
                 elif dropped > 0: vdCachePath & ", " & vdBytes(dropped) & " there, past its room: begun again"
-                else: vdCachePath & ", nothing there to read")
+                else: vdCachePath & ", nothing there to read"
   var info = VkPipelineCacheCreateInfo(sType: StPipelineCacheCreateInfo, initialDataSize: csize_t(data.len),
                                        pInitialData: (if data.len > 0: addr data[0] else: nil))
   if vd.createPipelineCache(vk.dev, addr info, nil, addr vdCache) != 0:
@@ -376,19 +378,20 @@ proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false; turn = 0): VkObj =
     x.made = result
     vdCounted(x)
 
-proc vdPipesAtOnce(want: openArray[tuple[p: VdProg; b: VdBlend; rgba: bool]]) =
+proc vdPipesAtOnce(want: openArray[tuple[p: VdProg; b: VdBlend; rgba: bool]]; bgra = false) =
   ## (0.99.18: the pipelines a frame is drawn with made on the cores at once, into the one cache --
   ## Vulkan lets several threads make pipelines with it. Ramsa TV's tablet with nothing cached:
-  ## 243 ms of a first frame of 450 made them one after another)
+  ## 243 ms of a first frame of 450 made them one after another. 0.99.35, `bgra`: those of a window's
+  ## image of B, G, R, A)
   var n = 0
   for w in want:
-    if vdPipes.getOrDefault(vdKey(w.p, w.b, w.rgba, false)) == 0: inc n
+    if vdPipes.getOrDefault(vdKey(w.p, w.b, w.rgba, bgra)) == 0: inc n
   if n == 0: return
   var xs = newSeq[VdPipeBuild](n)                # (made at its length: nothing in it moves)
   var k = 0
   for w in want:
-    if vdPipes.getOrDefault(vdKey(w.p, w.b, w.rgba, false)) == 0:
-      xs[k].vdFill(w.p, w.b, w.rgba, false)
+    if vdPipes.getOrDefault(vdKey(w.p, w.b, w.rgba, bgra)) == 0:
+      xs[k].vdFill(w.p, w.b, w.rgba, bgra)
       inc k
   let dev = vk.dev
   let cache = vdCache
@@ -505,6 +508,55 @@ proc vdFrameRgba(): bool = not vdTargetFrame or vdSeeThrough
 
 # ---- the backend's procs ----------------------------------------------------------------------------
 
+proc vdFirstPipes(): seq[tuple[p: VdProg; b: VdBlend; rgba: bool]] =
+  ## (the pipelines a first frame is drawn with -- 0.99.25: a see-through window's and subpixel
+  ## text's, neither the default, made while nothing moves (`vdWarmList`), or when first drawn
+  ## with: a Maleoon made the 17 one at a time whatever the cores, 241 ms of a first frame with none
+  ## cached)
+  for bl in [vbOver, vbCopy]:
+    for rgba in [false, true]:
+      result.add (vpMain, bl, rgba)
+      if getEnv("RETRO_INSTANCING") != "0": result.add (vpInst, bl, rgba)   # (0.99.23)
+  result.add (vpBlit, vbCopy, true)
+
+proc vdEarly() {.gcsafe.} =
+  ## (0.99.35, on the early thread, with the device just made: the shaders, the layouts, the cache
+  ## read, the render passes of both images a window may have -- R, G, B, A and B, G, R, A -- and
+  ## the first frame's pipelines for each, while the app makes its window and its fonts. Ramsa TV's
+  ## first start made them in its first frame: some 200 ms of a Maleoon's. The app's thread waits
+  ## for this thread before it draws with Vulkan, as for the device)
+  {.cast(gcsafe).}:
+    if not vk.ok or not vk.graphics or getEnv("RETRO_VULKAN_EARLY_PIPES") == "0": return
+    if not loadGlFns(): return
+    if gPass == 0:
+      var att = VkAttachmentDescription(format: FmtRgba8, samples: 1, loadOp: 0, storeOp: 0, stencilLoadOp: 2,
+                                        stencilStoreOp: 1, initialLayout: LayoutColor, finalLayout: LayoutColor)
+      var aref = VkAttachmentReference(attachment: 0, layout: LayoutColor)
+      var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
+      var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
+                                         pSubpasses: addr sub)
+      if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPass) != 0: return
+    if gPassesB[0] == 0:
+      for c in 0 .. 1:
+        var att = VkAttachmentDescription(format: FmtBgra8, samples: 1, loadOp: int32(c), storeOp: 0,
+                                          stencilLoadOp: 2, stencilStoreOp: 1, initialLayout: LayoutColor,
+                                          finalLayout: LayoutColor)
+        var aref = VkAttachmentReference(attachment: 0, layout: LayoutColor)
+        var sub = VkSubpassDescription(pipelineBindPoint: 0, colorAttachmentCount: 1, pColorAttachments: addr aref)
+        var rinfo = VkRenderPassCreateInfo(sType: 38, attachmentCount: 1, pAttachments: addr att, subpassCount: 1,
+                                           pSubpasses: addr sub)
+        if gf.createRenderPass(vk.dev, addr rinfo, nil, addr gPassesB[c]) != 0: return
+    if not vdMake(): return
+    let first = vdFirstPipes()
+    let before = vdPipes.len
+    vdPipesAtOnce(first)
+    # (a window's image of B, G, R, A drawn straight: the frame's own rectangles into it)
+    var straight: seq[tuple[p: VdProg; b: VdBlend; rgba: bool]]
+    for f in first:
+      if not f.rgba and f.p in {vpMain, vpInst}: straight.add f
+    vdPipesAtOnce(straight, bgra = true)
+    vdEarlyPipes = vdPipes.len - before
+
 proc vdStart(why: var string): bool {.nimcall.} =
   vdWhy = ""
   var kind = ""
@@ -550,16 +602,12 @@ proc vdStart(why: var string): bool {.nimcall.} =
   # (the pipelines a frame is drawn with made now, from the cache: none in the middle of the first
   # frames; the glass's and the masks' passes as they are first asked for -- `canPass`. 0.99.16: a
   # span of the frame that made them, and whether the cache on the disk had them)
+  if vdCacheFact.len > 0: setReportFact("Vulkan's pipeline cache", vdCacheFact)
+  if vdEarlyPipes > 0:
+    setReportFact("Vulkan's pipelines made early", $vdEarlyPipes & ", with the device on its thread, " &
+                  "for both a window's images (R, G, B, A and B, G, R, A)")
   let t0 = profBegin("screen: Vulkan's pipelines made")
-  var first: seq[tuple[p: VdProg; b: VdBlend; rgba: bool]]
-  # (0.99.25: a see-through window's and subpixel text's -- neither the default -- made while
-  # nothing moves (`vdWarmList`), or when first drawn with: a Maleoon made the 17 one at a time
-  # whatever the cores, 241 ms of a first frame with none cached)
-  for bl in [vbOver, vbCopy]:
-    for rgba in [false, true]:
-      first.add (vpMain, bl, rgba)
-      if getEnv("RETRO_INSTANCING") != "0": first.add (vpInst, bl, rgba)   # (0.99.23)
-  first.add (vpBlit, vbCopy, true)
+  let first = vdFirstPipes()
   vdPipesAtOnce(first)
   for f in first: discard vdPipe(f.p, f.b, f.rgba)      # (any the cores could not make: here)
   # (0.99.29: where the device says, whether they were in it -- a kit's new pipelines are made anew

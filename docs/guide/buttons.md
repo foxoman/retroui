@@ -273,6 +273,48 @@ Buttons joined in a row, one of them pressed in: a choice of a few. `w`: its wid
 its labels', in a `tableGroup` the row's -- 0.99.32). A click or a tap picks one; Left,
 Right, Home and End move the choice; Alt + a letter picks that one.
 
+## toggleGroup
+
+`segmented`'s look with several pressed in at once (0.99.35): bold, italic, underline. A click or a tap presses one in or lets it out; with the focus the arrows move among them and Space presses.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![toggleGroup, normal](../controls/togglegroup-normal.png) | ![toggleGroup, touch screen](../controls/togglegroup-touch-screen.png) | ![toggleGroup, dark scheme](../controls/togglegroup-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Pressed | Disabled |
+|---|---|---|
+| ![toggleGroup, keyboard focus](../controls/togglegroup-keyboard-focus.png) | ![toggleGroup, pressed](../controls/togglegroup-pressed.png) | ![toggleGroup, disabled](../controls/togglegroup-disabled.png) |
+
+In the newer looks:
+
+| Gloss | Glass |
+|---|---|
+| ![toggleGroup: Gloss](../controls/togglegroup-gloss.png) | ![toggleGroup: Glass](../controls/togglegroup-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![toggleGroup: Gloss, dark](../controls/togglegroup-gloss-dark.png) | ![toggleGroup: Harmony](../controls/togglegroup-harmony.png) |
+
+```nim
+var shotStyles = [true, false, true]
+
+toggleGroup(["Bold", "Italic", "Underline"], shotStyles)
+```
+
+**API**
+
+```nim
+proc toggleGroup*(options: openArray[string]; on: var openArray[bool]; w = 0;
+                  enabled = true): bool {.discardable.}
+```
+
+(0.99.35) `segmented`'s look, several pressed in at once: bold, italic, underline. `on[i]`
+says whether option `i` is (as many as the options); a click or a tap presses one in or lets
+it out, Alt + a letter too; with the focus the arrows move among them and Space presses.
+True when one changed.
+
 ## Control styles: ControlStyle, styled
 
 A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle` and `sliderStyle`; for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk` and `styledKnob` draw a face of your own control in a style.

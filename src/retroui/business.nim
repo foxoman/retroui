@@ -30,6 +30,7 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core, widgets, pixelicons, nerdicons
 when not defined(wasm): import systemfiles   # (a web page has the browser's chooser)
 import uirelays/services
+from uirelays/input import putClipboardText   # (0.99.35: a grid's cells copied)
 
 template th: untyped = ui.theme
 
@@ -158,15 +159,19 @@ proc parseDate*(s: string; d: var Date): bool =
 
 # ---- calendar ---------------------------------------------------------------
 
-proc calendarSize*(): tuple[w, h, cw, ch: int] =
+const CalGap = 12                # (design pixels between months side by side)
+
+proc calendarSize*(months = 1): tuple[w, h, cw, ch: int] =
   ## How big `calendar` is -- its width and height, a day's cell's -- at the sizes now (a finger's
-  ## cells wider): for a pane that is to hold it whole.
+  ## cells wider): for a pane that is to hold it whole. (0.99.35) `months`: that many side by side.
   let cw = if fingers(): dp(36) else: dp(26)
   let ch = ItemH + 3
-  (7 * cw + 2, ItemH + 8 + ch + 6 * ch + 4, cw, ch)
+  let n = max(1, months)
+  (n * 7 * cw + (n - 1) * dp(CalGap) + 2, ItemH + 8 + ch + 6 * ch + 4, cw, ch)
 
 const
   DayAbbrs = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+  MonthAbbrs = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
   DayTexts* = block:
     var a: array[32, string]
     for i in 1 .. 31: a[i] = $i
@@ -174,31 +179,55 @@ const
   ## (0.99.27) The days of a month, 1 to 31, as text, written once: a calendar's 42 numbers made
   ## again each frame, with its days' names, were 62 allocations a frame.
 
+type CalDays = object
+  ## (0.99.35) the days a calendar will not pick: before `lo`, after `hi` (each when valid), the
+  ## weekends, and those `off` says
+  lo, hi: Date
+  noWeekends: bool
+  off: proc (d: Date): bool
+
+proc dayOff(c: CalDays; d: Date): bool =
+  (c.lo.valid and dayNumber(d) < dayNumber(c.lo)) or
+    (c.hi.valid and dayNumber(d) > dayNumber(c.hi)) or
+    (c.noWeekends and weekday(d) in {0, 6}) or
+    (c.off != nil and c.off(d))
+
 proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
-                picked: var bool): bool =
-  ## A month view at `r`; `keys`: arrow keys move the day.
+                picked: var bool; months = 1; days = CalDays()): bool =
+  ## Months side by side at `r`; `keys`: arrow keys move the day. Its title, clicked, shows the
+  ## year's months, clicked again a dozen years (state's aux: 0 the days, 1 the months, 2 the years).
   let (_, _, cw, ch) = calendarSize()
+  let nm = max(1, months)
+  let gap = dp(CalGap)
   var st = state(id)
   let dn = if d.valid: dayNumber(d) else: dayNumber(today())
   if st.caret != dn or st.scrollX == 0:
     st.caret = dn
     let base = if d.valid: d else: today()
     st.scrollX = base.year * 12 + base.month - 1
-  var vy = st.scrollX div 12
-  var vm = st.scrollX mod 12 + 1
   let head = rect(r.x + 1, r.y + 1, r.w - 2, ItemH + 8)
   let prev = rect(head.x + 3, head.y + 3, head.h - 6, head.h - 6)
   let next = rect(head.x + head.w - head.h + 3, head.y + 3, head.h - 6, head.h - 6)
+  let view = st.aux                     # (0 days, 1 months, 2 years)
+  let step = case view
+             of 1: 12
+             of 2: 144
+             else: 1
   var nd = if d.valid: d else: today()
   var changed = false
+  let titleR = rect(prev.x + prev.w + 2, head.y, next.x - prev.x - prev.w - 4, head.h)
   if enabled:
-    # the month arrows (a click or a tap), the wheel over the month
-    if interact(id + 1, prev, focusable = false).clicked: dec st.scrollX
-    if interact(id + 2, next, focusable = false).clicked: inc st.scrollX
+    # the month arrows (a click or a tap), the wheel over the month; the title: the months, the years
+    if interact(id + 1, prev, focusable = false).clicked: st.scrollX -= step
+    if interact(id + 2, next, focusable = false).clicked: st.scrollX += step
+    if interact(id + 4, titleR, focusable = false).clicked and view < 2: st.aux = view + 1
     if canInput() and mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
       ui.wheelUsed = true
-      st.scrollX -= ui.wheel
-    if keys and canInput() and not ui.keyUsed:
+      st.scrollX -= ui.wheel * step
+    if keys and canInput() and not ui.keyUsed and view > 0 and ui.key == KeyEsc:
+      st.aux = view - 1                 # (Esc: back to the months, the days)
+      ui.keyUsed = true
+    elif keys and canInput() and not ui.keyUsed and view == 0:
       var k = 0
       case ui.key
       of KeyLeft: k = -1
@@ -218,119 +247,219 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
         nd.day = daysInMonth(nd.year, nd.month)
         changed = true
       of KeyEnter, KeySpace:
-        picked = true
+        picked = not dayOff(days, nd)
         ui.keyUsed = true
       else: discard
       if k != 0:
-        nd = nd.addDays(k)
-        changed = true
-      if changed: ui.keyUsed = true
-  vy = st.scrollX div 12
-  vm = st.scrollX mod 12 + 1
-  let first = date(vy, vm, 1)
-  let offset = floorMod(weekday(first) - firstWeekday, 7)
-  let grid = rect(r.x + 1, head.y + head.h + ch, 7 * cw, 6 * ch)
-  # a day: picked on the press with a mouse, on the tap with a finger
-  let gh = interact(id + 3, grid, focusable = false, enabled = enabled)
-  if enabled and ((not finger() and gh.down and ui.pressed) or (finger() and gh.clicked)):
-    let i = clamp((ui.my - grid.y) div ch, 0, 5) * 7 + clamp((ui.mx - grid.x) div cw, 0, 6)
-    nd = first.addDays(i - offset)
-    changed = true
-    picked = true
-  if accessPress != 0 and enabled:
-    # (a screen reader picked a day of the month shown)
-    for dd in 1 .. daysInMonth(vy, vm):
-      if accessPress == accessSubId(id, dayNumber(date(vy, vm, dd))):
-        nd = date(vy, vm, dd)
-        changed = true
-        picked = true
-        accessPress = 0
-        break
+        # (0.99.35: a day that cannot be picked passed over, on to the next that can -- a year at most)
+        var t = nd.addDays(k)
+        var n = 0
+        while dayOff(days, t) and n < 366:
+          t = t.addDays(k)
+          inc n
+        if n < 366:
+          nd = t
+          changed = true
+      elif changed and dayOff(days, nd): changed = false
+      if changed or k != 0: ui.keyUsed = true
+  let vy = st.scrollX div 12
+  let vm = st.scrollX mod 12 + 1
+  # (each month's place: its first day, the column it starts in, its grid)
+  template firstOf(m: int): Date = date((st.scrollX + m) div 12, (st.scrollX + m) mod 12 + 1, 1)
+  template gridOf(m: int): Rect =
+    rect(r.x + 1 + m * (7 * cw + gap), head.y + head.h + ch, 7 * cw, 6 * ch)
+  let pane = rect(r.x + 1, head.y + head.h + 2, r.w - 2, r.h - head.h - 4)   # (the months, the years)
+  template pick(i: int): Rect =
+    rect(pane.x + (i mod 4) * pane.w div 4, pane.y + (i div 4) * pane.h div 3, pane.w div 4,
+         pane.h div 3)
+  let y0 = vy - 5                      # (the years view's first: the year shown the sixth)
+  if view == 0:
+    # a day: picked on the press with a mouse, on the tap with a finger
+    for m in 0 ..< nm:
+      let g = gridOf(m)
+      let gh = interact(id + 3 + uint32(m) * 8, g, focusable = false, enabled = enabled)
+      if enabled and ((not finger() and gh.down and ui.pressed) or (finger() and gh.clicked)):
+        let first = firstOf(m)
+        let offset = floorMod(weekday(first) - firstWeekday, 7)
+        let i = clamp((ui.my - g.y) div ch, 0, 5) * 7 + clamp((ui.mx - g.x) div cw, 0, 6)
+        let t = first.addDays(i - offset)
+        if not dayOff(days, t) and (nm == 1 or t.month == first.month):
+          nd = t
+          changed = true
+          picked = true
+  elif enabled:
+    for i in 0 ..< 12:
+      if interact(id + 100 + uint32(i), pick(i), focusable = false).clicked:
+        if view == 1:
+          st.scrollX = vy * 12 + i
+          st.aux = 0
+        else:
+          st.scrollX = (y0 + i) * 12 + vm - 1
+          st.aux = 1
+  if accessPress != 0 and enabled and view == 0:
+    # (a screen reader picked a day of a month shown)
+    block found:
+      for m in 0 ..< nm:
+        let first = firstOf(m)
+        for dd in 1 .. daysInMonth(first.year, first.month):
+          let t = date(first.year, first.month, dd)
+          if accessPress == accessSubId(id, dayNumber(t)):
+            accessPress = 0
+            if not dayOff(days, t):
+              nd = t
+              changed = true
+              picked = true
+            break found
   if changed and nd != d:
     d = nd
     result = true
   if changed:
     st.caret = dayNumber(d)
-    st.scrollX = d.year * 12 + d.month - 1
+    # (the months shown kept while the day is among them)
+    let at = d.year * 12 + d.month - 1
+    if at < st.scrollX or at >= st.scrollX + nm: st.scrollX = at
   state(id) = st
   # draw
   let round = glassLook()
-  let title = monthNames[vm - 1] & " " & $vy
+  let fy = st.scrollX div 12
+  let fm = st.scrollX mod 12 + 1
   if round:
     # (0.99.34: the newer looks' calendar -- a card with rounded corners, the month's name on it,
     # the day picked a disc of the highlight, today a ring of it, the keys' ring the look's)
     roundRect(r, fieldRadius(r), th.field)
     roundFrame(r, fieldRadius(r), 1, th.edge)
-    text(head.x + (head.w - textWidth(title, true)) div 2,
-         head.y + (head.h - FontH) div 2, title, th.fieldText, true)
   else:
     fill(r, th.field)
     box(r, th.edge)
     fill(head, th.select)
-    text(head.x + (head.w - textWidth(title, true)) div 2,
-         head.y + (head.h - FontH) div 2, title, th.selectText, true)
+  let titleC = if round: th.fieldText else: th.selectText
+  template title(at: Rect; t: string) =
+    let tt = t                                  # (made once: a template's argument is made at each use)
+    text(at.x + (at.w - textWidth(tt, true)) div 2, head.y + (head.h - FontH) div 2, tt, titleC, true)
+  case st.aux
+  of 1: title(head, $fy)
+  of 2: title(head, $(fy - 5) & " – " & $(fy + 6))
+  else:
+    for m in 0 ..< nm:
+      let f = firstOf(m)
+      let g = gridOf(m)
+      title(rect(g.x, head.y, g.w, head.h), monthNames[f.month - 1] & " " & $f.year)
+  if enabled and hovered(titleR) and st.aux < 2:
+    hline(titleR.x + titleR.w div 4, head.y + head.h - dp(4), titleR.w div 2, titleC)
   for (b, dir) in [(prev, dLeft), (next, dRight)]:
     buttonFace(b, false, rounded = false, bevel = 1)
     arrow(b.x + b.w div 2, b.y + b.h div 2, dir, th.frame)
-  let wy = head.y + head.h
-  for c in 0 ..< 7:
-    template name: untyped = DayAbbrs[(c + firstWeekday) mod 7]
-    text(grid.x + c * cw + (cw - textWidth(name, true)) div 2,
-         wy + (ch - FontH) div 2, name, th.fieldText, true)
-  hline(grid.x + 2, wy + ch - 1, grid.w - 4, th.line)
   let tn = dayNumber(today())
   let sn = if d.valid: dayNumber(d) else: -1
-  for i in 0 ..< 42:
-    let day = first.addDays(i - offset)
-    let cr = rect(grid.x + (i mod 7) * cw, grid.y + (i div 7) * ch, cw, ch)
-    template s: untyped = DayTexts[day.day]
-    let inMonth = day.month == vm
-    var c = if inMonth: th.fieldText else: th.gray
-    let dnum = dayNumber(day)
-    if round and (dnum == sn or dnum == tn):
-      let side = min(cr.w, cr.h) - dp(2)
-      let disc = rect(cr.x + (cr.w - side) div 2, cr.y + (cr.h - side) div 2, side, side)
-      if dnum == sn:
-        roundRect(disc, float(side) / 2, th.select)
-        c = th.selectText
-        if focused and ui.focusCues: focusHalo(disc, float(side) / 2)
-      else:
-        roundFrame(disc, float(side) / 2, 1.5, th.select)
-    elif dnum == sn:
-      fill(inset(cr, 1), th.select)
-      c = th.selectText
-      if focused: dots(inset(cr, 1), th.selectText)
-    elif dnum == tn:
-      box(inset(cr, 1), th.edge)
-    text(cr.x + (cr.w - textWidth(s)) div 2, cr.y + (cr.h - FontH) div 2, s, c)
+  if st.aux > 0:
+    # the year's months, or a dozen years: the one shown ringed, today's underlined
+    let ty = today()
+    let y0 = fy - 5
+    for i in 0 ..< 12:
+      let pr = pick(i)
+      let cur = if st.aux == 1: i == fm - 1 else: y0 + i == fy
+      let now = if st.aux == 1: fy == ty.year and i == ty.month - 1 else: y0 + i == ty.year
+      let t = if st.aux == 1: MonthAbbrs[i] else: $(y0 + i)
+      let cell = inset(pr, dp(3))
+      if cur:
+        if round: roundRect(cell, min(float(cell.h) / 2, pillRadius()), th.select)
+        else: fill(cell, th.select)
+      elif enabled and hovered(pr): fill(cell, hoverColor())
+      let c = if cur: th.selectText else: th.fieldText
+      text(cell.x + (cell.w - textWidth(t)) div 2, cell.y + (cell.h - FontH) div 2, t, c)
+      if now: hline(cell.x + cell.w div 3, cell.y + cell.h - dp(4), cell.w div 3, c)
+  else:
+    let wy = head.y + head.h
+    for m in 0 ..< nm:
+      let first = firstOf(m)
+      let grid = gridOf(m)
+      let offset = floorMod(weekday(first) - firstWeekday, 7)
+      for c in 0 ..< 7:
+        template name: untyped = DayAbbrs[(c + firstWeekday) mod 7]
+        text(grid.x + c * cw + (cw - textWidth(name, true)) div 2,
+             wy + (ch - FontH) div 2, name, th.fieldText, true)
+      hline(grid.x + 2, wy + ch - 1, grid.w - 4, th.line)
+      for i in 0 ..< 42:
+        let day = first.addDays(i - offset)
+        let inMonth = day.month == first.month
+        if nm > 1 and not inMonth: continue     # (months side by side: each its own days only)
+        let cr = rect(grid.x + (i mod 7) * cw, grid.y + (i div 7) * ch, cw, ch)
+        template s: untyped = DayTexts[day.day]
+        let off = dayOff(days, day)
+        var c = if inMonth and not off: th.fieldText else: th.gray
+        let dnum = dayNumber(day)
+        if round and (dnum == sn or dnum == tn):
+          let side = min(cr.w, cr.h) - dp(2)
+          let disc = rect(cr.x + (cr.w - side) div 2, cr.y + (cr.h - side) div 2, side, side)
+          if dnum == sn:
+            roundRect(disc, float(side) / 2, th.select)
+            c = th.selectText
+            if focused and ui.focusCues: focusHalo(disc, float(side) / 2)
+          else:
+            roundFrame(disc, float(side) / 2, 1.5, th.select)
+        elif dnum == sn:
+          fill(inset(cr, 1), th.select)
+          c = th.selectText
+          if focused: dots(inset(cr, 1), th.selectText)
+        elif dnum == tn:
+          box(inset(cr, 1), th.edge)
+        let tx = cr.x + (cr.w - textWidth(s)) div 2
+        text(tx, cr.y + (cr.h - FontH) div 2, s, c)
+        # (a day that cannot be picked: struck through)
+        if off: hline(tx - 1, cr.y + cr.h div 2, textWidth(s) + 2, c)
   if accessOn:
-    # (the month as a table of its days, the picked one selected)
-    accessBegin(arTable, title, r, id, (if enabled: {} else: {asDisabled}), takesLabel = true)
-    accessNode(arButton, "Previous month", id = id + 1, r = prev)
-    accessNode(arButton, "Next month", id = id + 2, r = next)
-    for i in 0 ..< 42:
-      let day = first.addDays(i - offset)
-      if day.month != vm: continue
-      let dnum = dayNumber(day)
-      let k = accessNode(arCell, $day.day & " " & monthNames[vm - 1] & " " & $vy,
-                         id = accessSubId(id, dnum),
-                         r = rect(grid.x + (i mod 7) * cw, grid.y + (i div 7) * ch, cw, ch),
-                         states = (if dnum == sn: {asSelected} else: {}),
-                         help = (if dnum == tn: "today" else: ""))
-      if dnum == sn and focused: accessFocus(k)
+    # (the month as a table of its days, the picked one selected; the months, the years as buttons)
+    accessBegin(arTable, monthNames[vm - 1] & " " & $vy, r, id,
+                (if enabled: {} else: {asDisabled}), takesLabel = true)
+    accessNode(arButton, (if st.aux == 0: "Previous month" elif st.aux == 1: "Previous year"
+                          else: "Earlier years"), id = id + 1, r = prev)
+    accessNode(arButton, (if st.aux == 0: "Next month" elif st.aux == 1: "Next year"
+                          else: "Later years"), id = id + 2, r = next)
+    if st.aux < 2:
+      accessNode(arButton, (if st.aux == 0: "Choose the month" else: "Choose the year"), id = id + 4,
+                 r = titleR)
+    if st.aux > 0:
+      for i in 0 ..< 12:
+        accessNode(arButton, (if st.aux == 1: monthNames[i] else: $(fy - 5 + i)), id = id + 100 + uint32(i),
+                   r = pick(i))
+    else:
+      for m in 0 ..< nm:
+        let first = firstOf(m)
+        let grid = gridOf(m)
+        let offset = floorMod(weekday(first) - firstWeekday, 7)
+        for i in 0 ..< 42:
+          let day = first.addDays(i - offset)
+          if day.month != first.month: continue
+          let dnum = dayNumber(day)
+          var sts: set[AccessState] = {}
+          if dnum == sn: sts.incl asSelected
+          if dayOff(days, day): sts.incl asDisabled
+          let k = accessNode(arCell, $day.day & " " & monthNames[first.month - 1] & " " & $first.year,
+                             id = accessSubId(id, dnum),
+                             r = rect(grid.x + (i mod 7) * cw, grid.y + (i div 7) * ch, cw, ch),
+                             states = sts, help = (if dnum == tn: "today" else: ""))
+          if dnum == sn and focused: accessFocus(k)
     accessEnd()
 
-proc calendar*(d: var Date; enabled = true): bool {.discardable.} =
+proc calendar*(d: var Date; enabled = true; months = 1; minDate = Date(); maxDate = Date();
+               noWeekends = false; disabled: proc (d: Date): bool = nil): bool {.discardable.} =
   ## A month calendar bound to `d`: click or tap a day; the arrows move a
   ## day or a week, Page Up / Page Down a month, Home / End the first /
   ## last day; the wheel and the < > buttons show other months.
-  let (w, h, _, _) = calendarSize()
+  ##
+  ## (0.99.35) `months`: that many side by side (`calendarSize(months)` says how wide). Days that
+  ## cannot be picked -- before `minDate`, after `maxDate`, Saturdays and Sundays with `noWeekends`,
+  ## those `disabled(day)` says -- are struck through; the arrows pass over them. The title,
+  ## clicked, shows the year's twelve months to choose from, clicked again a dozen years (the
+  ## arrows then a year, a dozen; Esc back).
+  let (w, h, _, _) = calendarSize(months)
   let r = place(w, h)
   let id = idOf(d, "calendar")
   let focused = enabled and ui.focus == id and canInput()
   let pressIn = enabled and hover(r) and ui.pressed and not ui.pressUsed
   var picked = false
-  result = calendarAt(id + 1, r, d, focused, focused, enabled, picked)
+  result = calendarAt(id + 1, r, d, focused, focused, enabled, picked, months,
+                      CalDays(lo: minDate, hi: maxDate, noWeekends: noWeekends, off: disabled))
   discard interact(id, r, enabled = enabled, whole = true)
   if pressIn: ui.focus = id
   if picked and ui.key in {KeyEnter, KeySpace}: markDouble(id)
@@ -489,6 +618,9 @@ type
     dropped*: bool         ## something was dropped on `row` (-1: on the empty part)
     toggled*: bool         ## a check box cell was flipped (`edited` too: `text` "1" / "0")
     clicked*: bool         ## a button or link cell was clicked: `row`, `col`
+    cells*: tuple[top, left, bottom, right: int]
+      ## (0.99.35, `cellRange`) the cells chosen: from the anchor to the current cell, every frame
+    copied*: bool          ## (0.99.35, `cellRange`) Ctrl+C put the cells chosen on the clipboard (TSV)
 
 proc column*(title: string; width = 100; align = alLeft;
              editable = false; kind = ckText; choices: openArray[string] = []): Column =
@@ -701,7 +833,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
               footer: proc (col: int): string = nil;
               editText: proc (row, col: int): string = nil;
               badges: proc (row: int): seq[Color] = nil;
-              cellTo: proc (row, col: int; into: var string) = nil): GridEvent =
+              cellTo: proc (row, col: int; into: var string) = nil;
+              frozen = 0; cellRange = false): GridEvent =
   # column widths are design pixels: scaled to the screen here, and a
   # column resized by dragging is stored back unscaled
   var cols = move(gridCols)
@@ -728,6 +861,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   let id = idOf(sel, "grid")
   var st = state(id)
   var ex = state(id + 23)          # caret: range anchor; anchor: last sel + 1
+  var rng = state(id + 27)         # (0.99.35, `cellRange`) caret, anchor: the anchor cell; aux: 1 set
   if marked != nil and marked[].len != rows: marked[].setLen(rows)
   # the record indicator column (the current row's arrow), then the check
   # boxes of `checkboxes`, then the columns; a totals row at the bottom
@@ -783,7 +917,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   template rowAt(py: int): int = (py - body.y + oy) div rowH
   template cellRectOf(ri, ci: int): Rect =
     block:
-      var cxx = x0
+      var cxx = x0 + pin(ci)
       for k in 0 ..< ci: cxx += cols[k].width
       rect(cxx, rowY(ri), cols[ci].width, rowH)
   template toggle(ri, ci: int) =
@@ -804,6 +938,18 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   var follow = ex.anchor != sel + 1          # moved by the app: show it
   let appMoved = follow                      # (at once; moved here: it glides)
   let x0 = area.x - sx + boxW                # where the first column starts
+  # (0.99.35: `frozen` columns at the left stay put scrolled sideways -- the check boxes and the
+  # record indicator with them --, the others scroll under them, a line between)
+  let nFrozen = clamp(frozen, 0, cols.len)
+  var frozenW = 0
+  for i in 0 ..< nFrozen: frozenW += cols[i].width
+  let sx0 = sx                               # (the scroll `x0` was placed at)
+  template pin(i: int): int = (if i < nFrozen: sx0 else: 0)
+  let boxX = if nFrozen > 0: area.x else: area.x - sx     # (the check boxes' column)
+  let scrolledArea = if nFrozen > 0: rect(area.x + boxW + frozenW, area.y,
+                                          max(0, area.w - boxW - frozenW), area.h)
+                     else: area
+  template clipOf(i: int): Rect = (if i < nFrozen: area else: scrolledArea)
   template commit() =
     result.edited = true
     result.row = sel
@@ -836,7 +982,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   if enabled and canInput():
     var x = x0
     for i in 0 ..< cols.len:
-      let hr = rect(x, area.y, cols[i].width, hdrH)
+      let hr = intersect(rect(x + pin(i), area.y, cols[i].width, hdrH), clipOf(i))
       if takePressIn(hr):
         ui.active = id + 40 + i.uint32
       if ui.active == id + 40 + i.uint32 and ui.released and mouseIn(hr):
@@ -845,7 +991,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     # (the edges after the headers: on top of them, a press on one is its -- 0.99.3)
     x = x0
     for i in 0 ..< cols.len:
-      let edge = rect(x + cols[i].width - 3, area.y, 6, hdrH)
+      let edge = intersect(rect(x + pin(i) + cols[i].width - 3, area.y, 6, hdrH), clipOf(i))
       if mouseIn(edge) and resizing.id == 0: ui.cursor = curSizeWE
       if takePressIn(edge):
         resizing = (id, i, ui.mx - (x + cols[i].width))
@@ -855,7 +1001,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   if resizing.id == id:
     if ui.mouseDown:
       ui.cursor = curSizeWE
-      var left = x0
+      var left = x0 + pin(resizing.col)
       for i in 0 ..< resizing.col: left += cols[i].width
       cols[resizing.col].width = max(16, ui.mx - resizing.grab - left)
     else:
@@ -873,7 +1019,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     var at = max(0, cols.high)
     var x = x0
     for i in 0 ..< cols.len:
-      if px < x + cols[i].width:
+      if (i < nFrozen or px >= scrolledArea.x) and px < x + pin(i) + cols[i].width:
         at = i
         break
       x += cols[i].width
@@ -888,7 +1034,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     if tapped(id, hit):
       let ri = rowAt(ui.my)
       let ci = colAt(ui.mx)
-      let onBox = checkboxes and ui.mx < area.x - sx + boxW
+      let onBox = checkboxes and ui.mx < boxX + boxW
       if not finger():
         press = (id, (if ri < rows: ri else: -1), ui.mx, ui.my, oy, false)
         if ri >= rows and marked != nil and not ctrl and not shift and anyMarked(marked[]):
@@ -896,7 +1042,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           result.selChanged = true
       # cells that act: a check box flips, a button or a link is clicked,
       # a drop-down cell of the current row opens its list
-      let onCell = ri < rows and not onBox and ui.mx >= x0 and cols.len > 0
+      let onCell = ri < rows and not onBox and ui.mx >= x0 + pin(0) and cols.len > 0
       let actsCell = onCell and cols[ci].kind in {ckCheck, ckButton, ckLink}
       if onCell and cols[ci].kind == ckCheck and cols[ci].editable and
          not (ui.clicks >= 2 and not finger()):
@@ -923,6 +1069,10 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         elif listSelect(marked, nsel, ex, ri, ctrl and not finger(),
                         shift and not finger(), selecting):
           result.selChanged = true
+        if cellRange and not (shift and rng.aux == 1):
+          rng.caret = ri          # (the anchor of the cells chosen: Shift+click keeps it)
+          rng.anchor = ci
+          rng.aux = 1
         curCol = ci
         if not selecting and not actsCell:
           if ui.clicks >= 2 or (finger() and tapActivates):
@@ -960,7 +1110,21 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           if dragRows:
             result.dragStarted = true
             result.row = press.row
-          press.id = 0
+            press.id = 0
+          elif cellRange and rows > 0:
+            # (0.99.35: dragged across the cells: those from where it went down chosen, scrolled on
+            # near an edge)
+            nsel = clamp(rowAt(ui.my), 0, rows - 1)
+            curCol = colAt(ui.mx)
+            if ui.my < body.y + rowH div 2 and oy > 0:
+              scrollStop(id)
+              oy = max(0, oy - max(2, rowH div 3))
+              wakeIn(16)
+            elif ui.my > body.y + body.h - rowH div 2 and oy < maxOy:
+              scrollStop(id)
+              oy = min(maxOy, oy + max(2, rowH div 3))
+              wakeIn(16)
+          else: press.id = 0
         elif marked != nil:
           if not press.band: bandBase = marked[]
           press.band = true
@@ -1047,6 +1211,13 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     let onChoice = sel >= 0 and sel < rows and cols.len > 0 and cols[curCol].kind == ckChoice and
                    cols[curCol].editable and cols[curCol].choices.len > 0
     if onChoice: ui.takesEnter = true
+    let wasRow = sel
+    let wasCol = curCol
+    let navKey = ui.key in {KeyUp, KeyDown, KeyPageUp, KeyPageDown, KeyHome, KeyEnd, KeyLeft, KeyRight}
+    template cellsNow(): (int, int, int, int) =
+      (if rng.aux == 1: (min(rng.caret, sel), min(rng.anchor, curCol), max(rng.caret, sel),
+                         max(rng.anchor, curCol))
+       else: (sel, curCol, sel, curCol))
     case ui.key
     of KeyUp: moved = max(0, sel - 1)
     of KeyDown:
@@ -1093,11 +1264,42 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         result.selChanged = true
         ui.keyUsed = true
     of KeyA:
+      if cellRange and ctrl:
+        rng.caret = 0
+        rng.anchor = 0
+        rng.aux = 1
+        nsel = rows - 1
+        curCol = cols.high
+        ui.keyUsed = true
       if marked != nil and ctrl:
         markRange(marked[], 0, rows - 1, false)
         result.selChanged = true
         ui.keyUsed = true
+    of KeyC:
+      # (0.99.35: the cells chosen copied as text a spreadsheet takes: a tab between cells, a line
+      # each row -- tabs and line ends in a cell made spaces)
+      if cellRange and ctrl and cols.len > 0:
+        let (t0, l0, b0, r0) = cellsNow()
+        var tsv = ""
+        for ri in max(0, t0) .. min(rows - 1, b0):
+          for ci in max(0, l0) .. min(cols.high, r0):
+            if ci > l0: tsv.add '\t'
+            for ch in cellOf(ri, ci): tsv.add(if ch in {'\t', '\n', '\r'}: ' ' else: ch)
+          tsv.add '\n'
+        putClipboardText(tsv)
+        result.copied = true
+        ui.keyUsed = true
     else: discard
+    if cellRange and navKey and ui.keyUsed:
+      if shift:
+        if rng.aux == 0:
+          rng.caret = wasRow
+          rng.anchor = wasCol
+          rng.aux = 1
+      else:
+        rng.caret = if moved >= 0: moved else: sel
+        rng.anchor = curCol
+        rng.aux = 1
     if moved >= 0:
       ui.keyUsed = true
       follow = true
@@ -1150,7 +1352,12 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       scrollShow(id, oy, sel * rowH, (sel + 1) * rowH, viewH, maxOy)
     var cx = boxW
     for i in 0 ..< curCol: cx += cols[i].width
-    if curCol < cols.len:
+    if curCol < cols.len and nFrozen > 0:
+      # (a column of the scrolled part shown beside the frozen ones; a frozen one is always seen)
+      if curCol >= nFrozen:
+        let a = cx - boxW - frozenW
+        scrollShow(sxId, sx, a, a + min(cols[curCol].width, scrolledArea.w), scrolledArea.w, maxX)
+    elif curCol < cols.len:
       scrollShow(sxId, sx, cx, min(cx + cols[curCol].width, cx + area.w), area.w, maxX)
   scrollTick(id, oy, maxOy)
   scrollTick(sxId, sx, maxX)
@@ -1160,6 +1367,16 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   result.curCol = curCol
   st.scrollY = oy
   st.scrollX = sx
+  if cellRange:
+    if rng.aux == 0 or rng.caret >= rows or rng.anchor >= cols.len:
+      rng.caret = max(0, sel)
+      rng.anchor = curCol
+      rng.aux = 1
+    result.cells = (min(rng.caret, sel), min(rng.anchor, curCol), max(rng.caret, sel),
+                    max(rng.anchor, curCol))
+    state(id + 27) = rng
+  let manyCells = cellRange and (result.cells.top != result.cells.bottom or
+                                 result.cells.left != result.cells.right)
   # draw
   let fr = rect(r.x, r.y, area.w + 2, area.h + 2)   # without the scroll bars
   fill(fr, th.field)
@@ -1168,17 +1385,18 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     fill(r.x + r.w - SbW, r.y + r.h - SbW, SbW, SbW, th.face)
   pushClip(area)
   if boxW > 0:
-    fill(area.x - sx, area.y, boxW, hdrH, th.face)
-    hline(area.x - sx, area.y + hdrH - 1, boxW, th.edge)
-    vline(area.x - sx + boxW - 1, area.y, hdrH, th.edge)
-    if rhW > 0: vline(area.x - sx + rhW - 1, area.y, hdrH, th.edge)
+    fill(boxX, area.y, boxW, hdrH, th.face)
+    hline(boxX, area.y + hdrH - 1, boxW, th.edge)
+    vline(boxX + boxW - 1, area.y, hdrH, th.edge)
+    if rhW > 0: vline(boxX + rhW - 1, area.y, hdrH, th.edge)
   var x = x0
   # (the newer looks, 0.87: a light band for the header, short hairlines between its titles, no
   # lines down the rows, the chosen row a pill)
   let glass = glassLook()
   let hdrBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.08 else: 0.035)
   for i in 0 ..< cols.len:
-    let hr = rect(x, area.y, cols[i].width, hdrH)
+    let hr = rect(x + pin(i), area.y, cols[i].width, hdrH)
+    pushClip(clipOf(i))
     let down = ui.active == id + 40 + i.uint32 and ui.mouseDown and mouseIn(hr)
     if glass:
       fill(hr, if down: mixColor(hdrBack, th.fieldText, 0.06) else: hdrBack)
@@ -1209,16 +1427,19 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     if st.aux == i + 1:
       arrow(hr.x + hr.w - 8, hr.y + hr.h div 2,
             if st.aux2 == 1: dDown else: dUp, th.text, 3)
+    popClip()
     x += cols[i].width
   if x < area.x + area.w:
     fill(x, area.y, area.x + area.w - x, hdrH, if glass: hdrBack else: th.face)
     hline(x, area.y + hdrH - 1, area.x + area.w - x, if glass: glassHair() else: th.shadow)
+  if nFrozen > 0: vline(scrolledArea.x - 1, area.y, hdrH, th.shadow)
   pushClip(body)
   let bodyMark = cmdMark()     # (0.99.4: its rows' commands -- scrolled, their pixels moved)
   let rowW = min(area.w, x - area.x)
   for ri in top ..< min(rows, top + vis + 2):
     let y = rowY(ri)
-    let selected = if marked != nil: marked[][ri] else: ri == sel
+    # (`cellRange`: the cells chosen shown, not the row)
+    let selected = if marked != nil: marked[][ri] else: ri == sel and not cellRange
     if selected:
       if glass and enabled: selectFill(rect(area.x, y, max(rowW, area.w), rowH))
       else: fill(rect(area.x, y, rowW, rowH), if enabled: th.select else: th.gray)
@@ -1229,7 +1450,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     let fg = if selected: th.selectText elif enabled: th.fieldText else: th.gray
     if rhW > 0:
       # the record indicator: the current row's arrow, a pencil while it is edited
-      let hr = rect(area.x - sx, y, rhW, rowH)
+      let hr = rect(boxX, y, rhW, rowH)
       fill(hr, th.face)
       vline(hr.x + hr.w - 1, y, rowH, th.edge)
       hline(hr.x, y + rowH - 1, hr.w, th.edge)
@@ -1239,16 +1460,21 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         else: arrow(hr.x + hr.w div 2, y + rowH div 2, dRight, th.text, 4)
     if boxW > rhW:
       let bs = dp(13)
-      checkbox(rect(area.x - sx + rhW + (boxW - rhW - bs) div 2, y + (rowH - bs) div 2,
+      checkbox(rect(boxX + rhW + (boxW - rhW - bs) div 2, y + (rowH - bs) div 2,
                     bs, bs), marked != nil and marked[][ri], false, enabled)
     var cx = x0
     for ci in 0 ..< cols.len:
-      var cr = rect(cx, y, cols[ci].width, rowH)
-      if cr.x + cr.w > area.x and cr.x < area.x + area.w:
+      var cr = rect(cx + pin(ci), y, cols[ci].width, rowH)
+      let ca = clipOf(ci)
+      if cr.x + cr.w > ca.x and cr.x < ca.x + ca.w:
         let cs = if styleOf != nil: styleOf(ri, ci) else: CellStyle()
         if cs.bg.a != 0 and not selected: fill(rect(cr.x, cr.y, cr.w - 1, cr.h - 1), cs.bg)
+        if manyCells and ri in result.cells.top .. result.cells.bottom and
+           ci in result.cells.left .. result.cells.right:
+          fill(rect(cr.x, cr.y, cr.w - 1, cr.h - 1),
+               if enabled: mixColor(th.field, th.select, 0.28) else: mixColor(th.field, th.gray, 0.3))
         let cfg = if selected or cs.fg.a == 0: fg else: cs.fg
-        pushClip(intersect(rect(cr.x, cr.y, cr.w - 1, cr.h), body))
+        pushClip(intersect(rect(cr.x, cr.y, cr.w - 1, cr.h), intersect(body, ca)))
         if ci == 0 and icon != nil:
           let ic = icon(ri)
           if ic.w > 0: image(cr.x + 2, y + (rowH - ic.h) div 2, ic)
@@ -1336,16 +1562,21 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           badgeDots(cr.x + cr.w + dp(4), y + rowH div 2, dots,
                     if selected: th.select else: th.field)
         popClip()
-      if not glass: vline(cx + cols[ci].width - 1, y, rowH, th.face)
+      if not glass and cx + pin(ci) + cols[ci].width - 1 >= ca.x:
+        vline(cx + pin(ci) + cols[ci].width - 1, y, rowH, th.face)
       cx += cols[ci].width
     if not glass: hline(area.x, y + rowH - 1, rowW, th.face)
     elif not selected: hline(area.x + dp(8), y + rowH - 1, max(rowW, area.w) - dp(16), mixColor(th.field, th.fieldText, 0.07))
     if ri == sel and hit.focused and curCol < cols.len:
-      var fx = x0
+      var fx = x0 + pin(curCol)
       for i in 0 ..< curCol: fx += cols[i].width
+      pushClip(clipOf(curCol))
       dots(rect(fx, y, cols[curCol].width - 1, rowH - 1),
-           if selected: th.selectText else: th.fieldText)
+           if selected and not cellRange: th.selectText else: th.fieldText)
+      popClip()
     if result.dropOver == ri: dropHighlight(rect(area.x, y, area.w, rowH))
+  if nFrozen > 0:
+    vline(scrolledArea.x - 1, body.y, body.h, if glass: glassHair() else: th.shadow)
   # (0.99.4, as a panel's: scrolled by the next frame, its rows' pixels are moved and only the strip
   # that came into view drawn -- GPUI Fast's data table's scroll, the kit's way)
   block:
@@ -1367,12 +1598,12 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     hline(area.x, fy, area.w, th.edge)
     var fx = x0
     for ci in 0 ..< cols.len:
-      let fr = rect(fx, fy + 1, cols[ci].width, rowH)
-      if fr.x + fr.w > area.x and fr.x < area.x + area.w:
-        pushClip(intersect(rect(fr.x, fr.y, fr.w - 1, fr.h), area))
+      let fr = rect(fx + pin(ci), fy + 1, cols[ci].width, rowH)
+      if fr.x + fr.w > clipOf(ci).x and fr.x < area.x + area.w:
+        pushClip(intersect(rect(fr.x, fr.y, fr.w - 1, fr.h), clipOf(ci)))
         alignedText(fr, footer(ci), cols[ci].align, th.text, true)
         popClip()
-      vline(fx + cols[ci].width - 1, fy + 1, rowH, th.shadow)
+      if fr.x + fr.w - 1 >= clipOf(ci).x: vline(fr.x + fr.w - 1, fy + 1, rowH, th.shadow)
       fx += cols[ci].width
   popClip()
   if accessOn:
@@ -1382,7 +1613,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     var hx = x0
     for i in 0 ..< cols.len:
       accessNode(arColumnHeader, tr(cols[i].title), id = accessSubId(id, 0x3F000000 + i),
-                 r = rect(hx, area.y, cols[i].width, hdrH))
+                 r = rect(hx + pin(i), area.y, cols[i].width, hdrH))
       hx += cols[i].width
     for ri in top ..< min(rows, top + vis + 2):
       let y = rowY(ri)
@@ -1413,7 +1644,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
                            of ckLink: arLink
                            else: arCell,
                            name, id = gridCellId(id, ri, ci),
-                           r = rect(cx, y, cols[ci].width, rowH), states = st2,
+                           r = rect(cx + pin(ci), y, cols[ci].width, rowH), states = st2,
                            help = tr(cols[ci].title))
         if ri == sel and ci == curCol and hit.focused and not editing: accessFocus(c)
         cx += cols[ci].width
@@ -1433,7 +1664,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   # in-place editing
   if editing:
     let gone = ui.focus != editId and ui.focus != id
-    var fx = x0
+    var fx = x0 + pin(curCol)
     for i in 0 ..< curCol: fx += cols[i].width
     let shiftIcon = if curCol == 0: iconW else: 0
     let er = rect(fx - 1 + shiftIcon, rowY(sel) - 2,
@@ -1463,8 +1694,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            icon: proc (row: int): Icon = nil; typeToEdit = true;
            tapActivates = false; style: proc (row, col: int): CellStyle = nil;
            rowHeaders = false; footer: proc (col: int): string = nil;
-           editText: proc (row, col: int): string = nil): GridEvent
-          {.discardable.} =
+           editText: proc (row, col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.} =
   ## A table of `rows` rows; `cell(row, col)` gives the text of the cells
   ## on screen (so a million rows cost what the visible ones cost). Click a
   ## header to sort, drag its edge to resize; arrows, Enter, F2 to edit an
@@ -1487,9 +1718,16 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
   ## `editText(row, col)`: what an edit of a cell starts with, when it is
   ## not the text shown (a formula, its value in the cell). The result's
   ## `curCol` is the current cell's column.
+  ##
+  ## (0.99.35) `frozen`: that many columns at the left stay put when the grid scrolls sideways (a
+  ## name beside many months), the others scrolling under them. `cellRange`: cells are chosen as a
+  ## range, as in a spreadsheet -- Shift with the arrows or a click, a drag across them, Ctrl+A --,
+  ## shown instead of the row; Ctrl+C copies them as tab-separated text (TSV, what a spreadsheet
+  ## pastes); the result's `cells` says which, every frame, and `copied` when they were copied.
   gridImpl(cols, rows, cell, sel, nil, height, w, sortColumn, sortDescending,
            enabled, icon, typeToEdit, tapActivates, false,
-           styleOf = style, rowHeaders = rowHeaders, footer = footer, editText = editText)
+           styleOf = style, rowHeaders = rowHeaders, footer = footer, editText = editText,
+           frozen = frozen, cellRange = cellRange)
 
 proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            sel: var int; marked: var seq[bool]; height = 10; w = 0;
@@ -1500,7 +1738,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
            footer: proc (col: int): string = nil;
            editText: proc (row, col: int): string = nil;
-           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.} =
+           badges: proc (row: int): seq[Color] = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.} =
   ## A grid where many rows can be selected: `marked[row]`; `sel` is the
   ## row with the focus. Ctrl+click toggles a row, Shift+click selects a
   ## range, Ctrl+A all, dragging from below the rows draws a selection
@@ -1512,7 +1751,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
   ## first column (a file's tags: `badgeDots`).
   gridImpl(cols, rows, cell, sel, addr marked, height, w, sortColumn,
            sortDescending, enabled, icon, typeToEdit, tapActivates, checkboxes,
-           dragRows, dropOk, style, rowHeaders, footer, editText, badges)
+           dragRows, dropOk, style, rowHeaders, footer, editText, badges, frozen = frozen,
+           cellRange = cellRange)
 
 proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
            sel: var int; height = 10; w = 0; sortColumn = -1;
@@ -1520,15 +1760,15 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: va
            icon: proc (row: int): Icon = nil; typeToEdit = true;
            tapActivates = false; style: proc (row, col: int): CellStyle = nil;
            rowHeaders = false; footer: proc (col: int): string = nil;
-           editText: proc (row, col: int): string = nil): GridEvent
-          {.discardable.} =
+           editText: proc (row, col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.} =
   ## (0.99.5) The same, `cell(row, col, into)` adding the cell's text to `into` (empty as it
   ## comes: `into.add "Row "; into.addInt row`) where the other gives a new string: the text made
   ## in a buffer the grid keeps, a grid of 100,000 rows scrolled allocates nothing a frame.
   gridImpl(cols, rows, nil, sel, nil, height, w, sortColumn, sortDescending,
            enabled, icon, typeToEdit, tapActivates, false,
            styleOf = style, rowHeaders = rowHeaders, footer = footer, editText = editText,
-           cellTo = cell)
+           cellTo = cell, frozen = frozen, cellRange = cellRange)
 
 proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
            sel: var int; marked: var seq[bool]; height = 10; w = 0;
@@ -1539,11 +1779,12 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: va
            style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
            footer: proc (col: int): string = nil;
            editText: proc (row, col: int): string = nil;
-           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.} =
+           badges: proc (row: int): seq[Color] = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.} =
   ## (0.99.5) A grid where many rows can be selected, its cells' text added to `into`.
   gridImpl(cols, rows, nil, sel, addr marked, height, w, sortColumn,
            sortDescending, enabled, icon, typeToEdit, tapActivates, checkboxes,
-           dragRows, dropOk, style, rowHeaders, footer, editText, badges, cell)
+           dragRows, dropOk, style, rowHeaders, footer, editText, badges, cell, frozen, cellRange)
 
 var gridData: ptr seq[seq[string]]     # (the `data` of the `grid` being drawn)
 
@@ -1553,16 +1794,20 @@ proc dataCell(r, c: int; into: var string) {.nimcall.} =
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
            height = 10; w = 0; sortColumn = -1; sortDescending = false;
            enabled = true; style: proc (row, col: int): CellStyle = nil;
-           rowHeaders = false; footer: proc (col: int): string = nil): GridEvent
-          {.discardable.} =
-  ## A table showing `data` (rows of cells).
+           rowHeaders = false; footer: proc (col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.} =
+  ## A table showing `data` (rows of cells). (0.99.35) `frozen`: that many columns at the left stay
+  ## put when it scrolls sideways; `cellRange`: cells chosen as a range (Shift with the arrows or a
+  ## click, a drag across them, Ctrl+A), Ctrl+C copying them as tab-separated text (`cells`,
+  ## `copied` in the result).
   # (0.99.16: its cells added to the grid's own buffer by a proc of the module's -- no closure made,
   # no cell copied into a string of its own each frame)
   let was = gridData
   gridData = unsafeAddr data
   defer: gridData = was
   grid(cols, data.len, dataCell, sel, height, w, sortColumn, sortDescending, enabled,
-       style = style, rowHeaders = rowHeaders, footer = footer)
+       style = style, rowHeaders = rowHeaders, footer = footer, frozen = frozen,
+       cellRange = cellRange)
 
 proc sortRows*(data: var seq[seq[string]]; col: int; descending = false) =
   ## Sort table rows by column `col`: as numbers when every cell is one

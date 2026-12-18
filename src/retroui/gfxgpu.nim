@@ -1060,6 +1060,20 @@ proc gpuPath(c: Cmd; screen: Rect) =
          if al == 0: 255'u8 else: uint8(al), ModeArc, cl, uint8(ord(g.round)),
          shape = [g.r, g.hw, g.hs, float32(arctan2(g.sm, g.cm))])
     return
+  if (c.flags and (PathKindDiscs or PathShaded)) == PathDiscs:
+    # (0.99.35: many discs, one command: a quad each of the disc's shader, all in this draw)
+    let s = float32(pxScale)
+    let r16 = clamp(int(c.size * s * 16 + 0.5), 1, 65535)
+    let e = c.size * s + 1
+    var k = c.a.int
+    while k + 9 < c.a.int + c.b.int:
+      let cx = (pathArena[k] + pathArena[k + 4]) / 2 * s
+      let cy = (pathArena[k + 3] + pathArena[k + 7]) / 2 * s
+      quad(cx - e, cy - e, cx + e, cy + e, cx, cy, cx, cy, c.color and 0xFFFFFF'u32,
+           if al == 0: 255'u8 else: uint8(al), ModeDisc, cl, 0'u8, p2 = uint8(r16 shr 8),
+           p3 = uint8(r16 and 255))
+      k += 10
+    return
   if (c.flags and (PathCircle or PathShaded)) == PathCircle:
     # (0.99.9: a disc or a ring, its shader's: no mask made, uploaded nor kept -- one that grows
     # each frame costs no more than one that stays)

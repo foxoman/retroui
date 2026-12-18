@@ -3,6 +3,30 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.35 (another kit's nine ideas, faster first frames, the terminal's edits)
+
+- A grid whose first columns stay: `grid(cols, rows, cell, sel, frozen = 1)`; a range of cells
+  copied as a spreadsheet pastes it: `cellRange = true` (Shift and the arrows, a drag, Ctrl+A,
+  Ctrl+C), `ev.cells` the range.
+- Calendars: `calendar(d, months = 2, minDate = today(), noWeekends = true)` -- days that cannot
+  be picked are struck through; the title picks a month and a year.
+- New small controls: `toggleGroup(["B", "I", "U"], styles)`, `badge(unread)`, `badgeDot(r)`,
+  `copyButton(token)`, `avatarGroup(people)`, `keyCaps("Ctrl+S")`,
+  `descriptionList([("Name", name), ("Plan", plan)])`.
+- A drawer from any edge: `drawer(open, deLeft, 300): body` -- not a sheet of your own.
+- Charts: `ChartOpts(stepped: true)` for values held until the next; `sliceGap` for a pie.
+- A theme the person keeps: `saveScheme(path, colors, "Dusk")`, `loadScheme(path, colors)` ("" or
+  why not); `schemeEditor` saves and opens them itself.
+- A code editor that knows the language: `let ls = startLanguageServer("nimlangserver",
+  file = "main.nim")`, then `codeEdit(src, lines = -1, server = ls)`; `stopLanguageServer(ls)` at
+  the end. Desktops only.
+- Something asked of the system (a state, an event) from a frame: keep it with `keptAsk` on the
+  kit's thread (`retroui/offframe`), never call the system in the frame.
+- A rounded card picture made once: `roundedOnce(r, 12, "card" & $id, version): body`.
+- A browser's first page sooner: `warmWebEngine()` before `app`.
+- The frame report now counts a page's first frame apart ("shown: N times"): a slow first frame
+  is "SLOW TO SHOW" in the speed log, not slow frames -- make that page's first work lighter.
+
 ## 0.99.34 (shaders of the app's own, motion from files, the terminal, Dhakira's background work)
 
 - A shader of your own: write `vec4 effect(vec2 uv, vec2 px)` in a .frag (a `uniform P {...} p`

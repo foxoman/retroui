@@ -1,10 +1,24 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.35
+
+- A grid's first columns kept while the rest scroll: `grid(cols, rows, cell, sel, frozen = 1)`;
+  cells chosen as a range and copied (tab-separated): `cellRange = true`, `ev.cells`,
+  `ev.copied`.
+- `calendar(d, months = 2, minDate = first, maxDate = last, noWeekends = true,
+  disabled = proc (x: Date): bool = x in holidays)`; `calendarSize(2)` its size.
+- `toggleGroup(["B", "I", "U"], on)` (`on: array[3, bool]`), `badge(count)`, `badgeDot(r)`,
+  `copyButton(text)`, `avatarGroup(names, limit = 4)` (the one clicked), `keyCaps("Ctrl+K")`,
+  `descriptionList([("Plan", "Pro"), ("Seats", "12")], columns = 2, bordered = true)`.
+- `drawer(open, deLeft, 300): body` -- a panel from any edge (`deRight`, `deTop`, `deBottom`).
+- A code editor asking a language server: `codeEdit(src, server = startLanguageServer("clangd",
+  file = "main.c", languageId = "c"))` -- desktops only.
 
 ## New in 0.99.34
 

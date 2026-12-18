@@ -93,6 +93,7 @@ type
     dataLabels*: bool      ## each value written on its bar, point or slice
     grid*: bool = true     ## light lines across at the axis numbers
     smooth*: bool          ## lines as curves
+    stepped*: bool         ## (0.99.35) lines (and areas) as steps: a value held until the next
     markers*: bool = true  ## points on the lines (when there are not too many)
     lo*, hi*: float = NaN  ## the value axis (gauge: the dial) from, to (NaN: from the data)
     target*: float = NaN   ## gauge: the target mark
@@ -104,6 +105,8 @@ type
     totalLabel*: string = "Total"  ## waterfall: the last bar ("": none)
     palette*: seq[Color]   ## the series' colors (empty: `chartColors`)
     hole*: float = 0.56    ## donut: the hole, a share of the radius
+    sliceGap*: float = -1  ## (0.99.35) pie, donut: the gap between slices, in pixels (-1: a
+                           ## hairline; 0: none)
     frame*: bool = true    ## the white field with its border around it
     key*: string           ## tells apart two charts with the same title
 
@@ -1094,11 +1097,15 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
           let t = if ok(v): b + (if kind == chStackedArea: max(v, 0.0) else: v) else: b
           tops[k][i] = t
           let x = float(plot.x) + slot * (float(i) + 0.5)
+          if o.stepped and pts.len > 0:          # (a step: across at the last value, then up or down)
+            let (lastTop, lastBottom) = (pts[^1][1], bottom[^1][1])
+            pts.add (x, lastTop)
+            bottom.add (x, lastBottom)
           pts.add (x, vAxis.pos(t))
           bottom.add (x, vAxis.pos(b))
         pts = thinned(pts)
         bottom = thinned(bottom)
-        if o.smooth and pts.len < 2000: pts = smoothed(pts)
+        if o.smooth and not o.stepped and pts.len < 2000: pts = smoothed(pts)
         var poly = pts
         for j in countdown(bottom.high, 0): poly.add bottom[j]
         if poly.len >= 3:
@@ -1114,9 +1121,9 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
       run.setLen(0)
       all.setLen(0)
       template flush() =
-        if run.len >= 4096 or (o.smooth and run.len > 0):
+        if run.len >= 4096 or (o.smooth and not o.stepped and run.len > 0):
           let r2 = thinned(run)
-          polyline(if o.smooth and r2.len < 2000: smoothed(r2) else: r2, width, c)
+          polyline(if o.smooth and not o.stepped and r2.len < 2000: smoothed(r2) else: r2, width, c)
         elif run.len > 0: polyline(run, width, c)     # (as it is: not copied)
         run.setLen(0)
       for i in 0 ..< n:
@@ -1128,6 +1135,9 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
         let t = if kind == chStackedArea: base[i] + max(v, 0.0) else: v
         if kind == chStackedArea: base[i] = t
         let y = axis.pos(t)
+        if o.stepped and run.len > 0:          # (a step: across, then up or down)
+          let lastY = run[^1][1]
+          run.add (x, lastY)
         run.add (x, y)
         all.add (x, y, i)
       flush()
@@ -1214,6 +1224,8 @@ proc histogramChart(ser: openArray[Series]; o: ChartOpts; area: Rect; hot: (int,
   hline(plot.x, plot.y + plot.h, plot.w, th.fieldText)
   vline(plot.x, plot.y, plot.h + 1, th.fieldText)
 
+var pieGaps: seq[(float, float, float, float)]   # (each slice's centre and angles: its gaps drawn after)
+
 proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series];
               o: ChartOpts; area: Rect; hidden: int; hot: (int, int)) =
   pie.on = false
@@ -1240,6 +1252,7 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
   pie.idx.setLen(0)
   var a = -PI / 2
   let small = style(size = 0.85, bold = true)
+  pieGaps.setLen(0)
   for i in 0 ..< n:
     let v = s.val(i)
     if not ok(v) or v <= 0 or not shown(hidden, i):
@@ -1253,10 +1266,8 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
     let x = cx + cos(mid) * off
     let y = cy + sin(mid) * off
     annulus(x, y, r0, r1, a, b, c)
-    # a thin gap between the slices
-    if n > 1:
-      thickLine(x + cos(a) * r0, y + sin(a) * r0, x + cos(a) * r1, y + sin(a) * r1,
-                max(1.0, dpf(1.2)), th.field)
+    # (a gap between the slices: drawn when all are -- the last slice drew over the first's)
+    pieGaps.add (x, y, a, b)
     pie.ends.add b
     pie.idx.add i
     # the share in the slice when it fits
@@ -1272,6 +1283,12 @@ proc pieChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Series]
       text(int(x + cos(mid) * lr) - tw div 2, int(y + sin(mid) * lr) - lineHeight(small) div 2,
            pieText, textOn(c), small)
     a = b
+  let gap = if o.sliceGap < 0: max(1.0, dpf(1.2)) else: dpf(o.sliceGap)
+  if pieGaps.len > 1 and gap > 0:
+    for (x, y, a0, a1) in pieGaps:
+      for t in [a0, a1]:
+        thickLine(x + cos(t) * max(0.0, r0 - 1), y + sin(t) * max(0.0, r0 - 1), x + cos(t) * (r1 + 1),
+                  y + sin(t) * (r1 + 1), gap, th.field)
   if kind == chDonut and r0 > float(FontH) * 1.5:
     let t = fmtValue(total, NumFormat(short: total >= 1e6, decimals: o.format.decimals,
                                       prefix: o.format.prefix, suffix: o.format.suffix))

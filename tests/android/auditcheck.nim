@@ -69,8 +69,11 @@ proc finish() =
   try: writeFile(outDir / "results.txt", lines.join("\n") & "\nDONE\n")
   except IOError: discard
 
-const Page = "html:<html><body style='margin:0'><input id=f autofocus style='font-size:40px;width:90%;" &
-             "margin:40px 5%' oninput='retro.post(this.value)'></body></html>"
+# (0.99.35: the field the page's whole height -- the script taps the view's middle, and the field of
+# 0.99.34, at its top, was missed: the letters went nowhere)
+const Page = "html:<html><body style='margin:0'><textarea id=f autofocus style='font-size:40px;" &
+             "box-sizing:border-box;width:90%;height:260px;margin:20px 5%' " &
+             "oninput='retro.post(this.value)'></textarea></body></html>"
 
 let setCursorWas = windowRelays.setCursor
 windowRelays.setCursor = proc (c: CursorKind) =

@@ -462,8 +462,8 @@ module retroui/business
   proc breadcrumb(parts: openArray[string]; w = 0; enabled = true): int
   proc buttonColumn(title: string; width = 80): Column
   proc buttonRow(labels: openArray[string]): int
-  proc calendar(d: var Date; enabled = true): bool
-  proc calendarSize(): tuple[w, h, cw, ch: int]
+  proc calendar(d: var Date; enabled = true; months = 1; minDate = Date(); maxDate = Date(); noWeekends = false; disabled: proc (d: Date): bool = nil): bool
+  proc calendarSize(months = 1): tuple[w, h, cw, ch: int]
   proc cellStyle(fg = Color(); bg = Color(); bold = false): CellStyle
   proc checkColumn(title: string; width = 40; editable = true): Column
   proc checkList(items: openArray[string]; checked: var seq[bool]; rows = 6; w = 0; enabled = true): bool
@@ -486,11 +486,11 @@ module retroui/business
   proc fileDialog(open: var bool; path: var string; mode = fmOpen; filters: openArray[string] = ["All Files (*.*)"]; title = ""): bool
   proc formatNumber(v: float; decimals = 2; thousands = true): string
   proc fromDayNumber(n: int): Date
-  proc grid(cols: var seq[Column]; data: seq[seq[string]]; sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil): GridEvent
-  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil): GridEvent
-  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil): GridEvent
-  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil): GridEvent
-  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil): GridEvent
+  proc grid(cols: var seq[Column]; data: seq[seq[string]]; sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; frozen = 0; cellRange = false): GridEvent
+  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; frozen = 0; cellRange = false): GridEvent
+  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil; frozen = 0; cellRange = false): GridEvent
+  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; frozen = 0; cellRange = false): GridEvent
+  proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil; frozen = 0; cellRange = false): GridEvent
   proc gridEdit(row: int; col: int; selectTo = -1)
   proc iconColumn(title: string; width = 28): Column
   proc iconView(count: int; label: proc (i: int): string; picture: proc (i: int; r: Rect); sel: var int; marked: var seq[bool]; tile = 0; height = -1; tapActivates = false; checkboxes = false; enabled = true; picSize = 0; detail: proc (i: int): string = nil; dragItems = false; dropOk: proc (i: int): bool = nil; oneLine = false; columnWise = false): GridEvent
@@ -532,7 +532,7 @@ module retroui/business
   type Date fields: year month day
   type DateStyle enum: dsDMY dsMDY dsISO
   type FileMode enum: fmOpen fmSave fmFolder
-  type GridEvent fields: selChanged activated sorted sortColumn sortDescending edited rightClicked row col text curCol hot dragStarted dropOver dropped toggled clicked
+  type GridEvent fields: selChanged activated sorted sortColumn sortDescending edited rightClicked row col text curCol hot dragStarted dropOver dropped toggled clicked cells copied
   type SaveChoice enum: scNone scSave scDiscard scCancel
   var dateStyle
   var firstWeekday
@@ -814,7 +814,7 @@ module retroui/charts
   type Band fields: upTo color label range sweep
   type ChartEvent fields: clicked series index hidden
   type ChartKind enum: chBar chBarH chStacked chStacked100 chLine chArea chStackedArea chCombo chPie chDonut chScatter chBubble chWaterfall chFunnel chGauge chCandle chHistogram chHeatmap chRadar chTreemap chBullet
-  type ChartOpts fields: title subtitle xTitle yTitle format format2 legend dataLabels grid smooth markers lo hi target bands bins totalAt totalLabel palette hole frame key
+  type ChartOpts fields: title subtitle xTitle yTitle format format2 legend dataLabels grid smooth stepped markers lo hi target bands bins totalAt totalLabel palette hole sliceGap frame key
   type DataTable fields: headers rows error
   type LegendAt enum: laAuto laRight laBottom laNone
   type NumFormat fields: decimals prefix suffix short percent thousands
@@ -859,7 +859,7 @@ module retroui/codec
   var compressPieces
 
 module retroui/codeedit
-  proc codeEdit(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false; lineNumbers = true; find = ""; tabSize = 2): bool
+  proc codeEdit(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false; lineNumbers = true; find = ""; tabSize = 2; server: LanguageServer = nil): bool
   type CodeLang enum: clNone clNim clPython clC clJson clShell
 
 module retroui/codepages
@@ -1890,10 +1890,14 @@ module retroui/exr
   proc writeExr(w: int; h: int; px: openArray[float32]; half = true; compression = "zip"): string
 
 module retroui/extras
+  const SchemeSchema
   const SchemeStarts
   const basicColors
   proc avatar(name: string; size = 0; color = Color()): bool
+  proc avatarGroup(names: openArray[string]; limit = 4; size = 0): int
+  proc badge(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255))
   proc badge(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
+  proc badgeDot(r = Rect(); color = color(220, 40, 40); size = 0)
   proc banner(msg: string; kind = bkInfo; actions: openArray[string] = []; closable = true): int
   proc beginCard(title = "")
   proc beginExpander(label: string; open: var bool): bool
@@ -1908,7 +1912,9 @@ module retroui/extras
   proc colorDialogResult(key: string; c: var Color): bool
   proc colorPicker(c: var Color; enabled = true): bool
   proc colorWell(c: var Color; key: string; w = 0; title = "Color"; enabled = true; alpha = false): bool
+  proc copyButton(text: string; tip = "Copy"; key = ""): bool
   proc darkOf(s: SchemeColors): SchemeColors
+  proc descriptionList(items: openArray[(string, string)]; columns = 2; bordered = false; spans: openArray[int] = []; w = 0)
   proc dismissToast()
   proc drawFacts(x: int; y: int; w: int; facts: openArray[(string, string)]; bottom = high(int)): int
   proc drawMeter(r: Rect; frac: float; color = Color(); id: Id = 0)
@@ -1930,17 +1936,22 @@ module retroui/extras
   proc iconLabel(glyph: string; s: string; color = Color(); iconColor = Color(); bold = false)
   proc initialsOf(name: string): string
   proc inputField(label: string; s: var string; caption = ""; icon = ""; error = ""; hint = ""; password = false; enabled = true; w = 0; check: proc (s: string): string = nil; required = false): bool
+  proc keyCaps(keys: string; size = 0.9)
   proc lineView(count: int; line: proc (i: int): string; sel: var int; height = -1; w = 0; mono = true; numbers = false; wrap = false): LineViewEvent
   proc lineView(count: int; lineInto: proc (i: int; s: var string); sel: var int; height = -1; w = 0; mono = true; numbers = false; wrap = false): LineViewEvent
+  proc loadScheme(path: string; s: var SchemeColors): string
   proc openColorDialog(key: string; c: Color; title = "Color"; alpha = false)
   proc pager(page: var int; pages: int; enabled = true): bool
   proc parseHexColor(s: string; c: var Color): bool
+  proc parseScheme(text: string; s: var SchemeColors; name: var string): string
   proc progressRing(value: float; size = 0; color = Color(); showText = true)
   proc quietInk(bg = Color()): Color
   proc rating(v: var int; stars = 5; enabled = true): bool
   proc restoreCustomColors(s: Settings)
+  proc saveScheme(path: string; s: SchemeColors; name = ""): bool
   proc schemeCode(s: SchemeColors): string
   proc schemeEditor(s: var SchemeColors; key: string; preview = true): bool
+  proc schemeJson(s: SchemeColors; name = ""): string
   proc schemeOf(s: SchemeColors): Theme
   proc scrollPageBegin(key: string; maxW = 600; margin = -1)
   proc scrollPageEnd(bottomPad = 16)
@@ -1959,6 +1970,7 @@ module retroui/extras
   proc toastArea(): Rect
   proc toastShown(): bool
   proc toggle(label: string; v: var bool; enabled = true): bool
+  proc toggleGroup(options: openArray[string]; on: var openArray[bool]; w = 0; enabled = true): bool
   proc usageBar(used: int64; total: int64; w = 0; h = 0)
   template card(title: string; body: untyped)
   template expander(label: string; open: var bool; body: untyped)
@@ -2375,7 +2387,7 @@ module retroui/frameprof
   type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz firstHz
   type FrameDoing enum: fdRest fdFinger fdGlide fdAnimating
   type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz input secondPass thread
-  type PageReport fields: page counts slowest inputs secondPasses firstGlyphs firstAt
+  type PageReport fields: page counts slowest inputs secondPasses firstGlyphs firstAt shows showWorkMs showMaxMs slowestShow
   type ProfSpan fields: name at dur depth thread inner
   type SpanSummary
   var frameReportFacts
@@ -2556,6 +2568,7 @@ module retroui/gfx
   proc fill(x: int; y: int; w: int; h: int; c: Color)
   proc fillContours(contours: openArray[seq[(float, float)]]; c: Color; ox = 0.0; oy = 0.0; k = 1.0)
   proc flatUnder(r: Rect; c: var Color; before = -1; holes = false): bool
+  proc forgetRoundedOnce()
   proc framePicture(): Bitmap
   proc glyphIcon(glyph: string; tint: Color; size = 16): Icon
   proc gpuApi(): GpuApi
@@ -2708,6 +2721,7 @@ module retroui/gfx
   template faded(alpha: int; r: Rect; body: untyped)
   template masked(r: Rect; corner: float; body: untyped)
   template offscreen(r: Rect; body: untyped): Bitmap
+  template roundedOnce(r: Rect; corner: float; key: string; version: int; body: untyped)
   template withTextStyle(st: TextStyle; body: untyped)
   type Align enum: alLeft alCenter alRight
   type Bitmap fields: w h px opaque format packed ink
@@ -2729,6 +2743,7 @@ module retroui/gfx
   var cheapGlass
   var cheapGlassAuto
   var defaultUiFont
+  var flatMiss
   var framePresenter
   var frameShown
   var glyphCacheBudget
@@ -2749,6 +2764,7 @@ module retroui/gfx
   var headlessFrames
   var layerPopped
   var loadSystemFont
+  var masksByShader
   var mirrorW
   var presFrames
   var presentThreadOn
@@ -3242,6 +3258,7 @@ module retroui/htmlview
   proc reply(c: WebCall; value: JsonNode = newJNull())
   proc send(c: WebCall; value: JsonNode)
   proc useWebEngine(name: string)
+  proc warmWebEngine()
   proc webAllow(key: string; hosts: openArray[string])
   proc webAppFolder(folder: string)
   proc webAppKeys(keys: openArray[string])
@@ -3835,6 +3852,19 @@ module retroui/lru
   proc slot(c: var LruCache[K, V]; k: K): ptr V
   type LruCache
 
+module retroui/lspclient
+  proc askCompletion(ls: LanguageServer; at: int)
+  proc askHover(ls: LanguageServer; at: int)
+  proc byteOf(s: string; line: int; col: int): int
+  proc pollServer(ls: LanguageServer)
+  proc sendText(ls: LanguageServer; text: string)
+  proc startLanguageServer(command: string; args: openArray[string] = []; file = "untitled.nim"; languageId = "nim"; root = ""): LanguageServer
+  proc stopLanguageServer(ls: LanguageServer)
+  type LanguageServer fields: running ready error diags items itemsFor hover hoverFor version
+  type LspDiag fields: line col endLine endCol severity message
+  type LspItem fields: label insert detail
+  type LspSeverity enum: lsError lsWarning lsInfo lsHint
+
 module retroui/lzma
   proc isLzma(packed: string): bool
   proc unlzma(packed: string): string
@@ -4163,6 +4193,7 @@ module retroui/mobile
   proc appIcon(glyph: string; label: string; tint = Color(); badge = ""; picture: Bitmap = nil; enabled = true): bool
   proc appearanceSettings(): bool
   proc beginBottomSheet(open: var bool; title: string; width = 560): bool
+  proc beginDrawer(open: var bool; edge = deRight; size = 320; title = ""): bool
   proc beginModalSheet(open: var bool; title: string; cancel = "Cancel"; done = "Done"; doneEnabled = true; width = 540): bool
   proc beginPopover(open: var bool; anchor: Rect; width = 280): bool
   proc beginSideMenu(open: var bool; width = 280): bool
@@ -4176,6 +4207,7 @@ module retroui/mobile
   proc dateWheels(d: var Date; years = 1900 .. 2100; enabled = true): bool
   proc editRow(title: string; index: int; detail = ""; subtitle = ""; glyph = ""; tint = Color(); picture: Bitmap = nil; deletable = true; movable = true; key = ""): RowEdit
   proc endBottomSheet()
+  proc endDrawer()
   proc endModalSheet(open: var bool): SheetAnswer
   proc endPopover()
   proc endSideMenu()
@@ -4217,6 +4249,7 @@ module retroui/mobile
   proc wheelPicker(items: openArray[string]; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
   proc wheelRowH(): int
   template bottomSheet(open: var bool; title: string; body: untyped)
+  template drawer(open: var bool; edge: DrawerEdge; size: int; body: untyped)
   template editTableGroup(header: string; editing: bool; body: untyped)
   template modalSheet(open: var bool; title: string; body: untyped): SheetAnswer
   template popover(open: var bool; anchor: Rect; width: int; body: untyped)
@@ -4226,6 +4259,7 @@ module retroui/mobile
   template wheelGroup(body: untyped)
   type BigTone enum: btGray btGreen btRed btBlue
   type BubbleKind enum: bkTheirs bkMine bkMineText
+  type DrawerEdge enum: deLeft deRight deTop deBottom
   type NavPick enum: npNone npBack npAction
   type RoundKind enum: rkAdd rkRemove rkDetail rkInfo
   type RowEdit fields: kind index to
@@ -4884,10 +4918,12 @@ module retroui/oauth
   type OAuthTokens fields: accessToken refreshToken idToken scope expiresAt
 
 module retroui/offframe
+  proc keptAsk(k: ptr KeptAsk; everyMs: int; ask: proc (): string {.nimcall, gcsafe.}; into: var string; due = false; name = ""): bool
   proc offFrame(name: string; work: sink OffWork)
   proc offFrame(work: sink OffWork; name = "")
   proc offFramePending(): int
   proc offFrameWait(timeoutMs = 3000): bool
+  type KeptAsk fields: append
   type OffWork
 
 module retroui/omemo
@@ -7965,6 +8001,7 @@ module retroui/switches
   proc setSystemDarkTaken(dark: bool)
   proc setSystemWebEngine(on = true)
   proc setTearing(on: bool)
+  proc setTerminalEdits(on: bool)
   proc setTerminalScale(px: int)
   proc setTerminalWay(way: string)
   proc setThemeAtStart(theme: string)
@@ -7974,6 +8011,7 @@ module retroui/switches
   proc setVulkanBlocks(mb: int)
   proc setVulkanCompute(on: bool)
   proc setVulkanDirect(on: bool)
+  proc setVulkanEarlyPipes(on: bool)
   proc setVulkanIncremental(on: bool)
   proc setVulkanMailbox(on = true)
   proc setVulkanPreRotation(on: bool)
@@ -9313,6 +9351,7 @@ module retroui/vulkan
   proc vulkanEarlyEnd()
   proc vulkanEarlyFinished(): bool
   proc vulkanEarlyMs(): float
+  proc vulkanEarlyPipesMs(): float
   proc vulkanError(): string
   proc vulkanFramePresent(px: ptr UncheckedArray[uint32]; w: int; h: int; rows: openArray[tuple[y0, y1: int]]; whole: bool): bool
   proc vulkanFrames(kind: string; a: pointer; b: pointer): bool
@@ -9403,6 +9442,7 @@ module retroui/webnative
   proc webNativeSuspend(key: string)
   proc webNativeTake(key: string): WebNativeState
   proc webNativeTold(): int
+  proc webNativeWarm()
   proc wildRegex(pattern: string): string
   type WebCapability enum: wcSessions wcSuspend wcSnapshot wcFind wcContextMenu wcNewWindow wcIntercept wcRedirect wcInject wcUserAgent wcDesktopMode wcForceDark wcProfiles wcPrivate wcExtensions wcTrackingProtection wcInFrame wcZoom wcFileChooser
   type WebDownload fields: url file progress done failed name mime size

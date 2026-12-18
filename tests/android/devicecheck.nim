@@ -7,7 +7,8 @@
 ## - a video under the drawing, the window resized while it plays: no crash (0.99.31: in the
 ##   emulator -- RETRO_DEVICECHECK_VIDEO=0, the script says it -- a web page under it instead: the
 ##   emulator's own decoder, on the host, froze the whole emulator when its window was resized,
-##   0.99.27 to 0.99.30, two runs in three);
+##   0.99.27 to 0.99.30, two runs in three; 0.99.35: the emulator's window not resized at all --
+##   with a page under, it stopped the emulator 0.99.32 to 0.99.34);
 ## - views coming and going while a screen reader's service reads the window: no crash;
 ## - a page of posters scrolled on the GPU: its frames the same pixels as drawn whole, its views
 ##   moved, the frames a second it scrolls at;
@@ -53,7 +54,7 @@ import std/[os, strutils, exitprocs]
 import retroui
 import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof, memwatch]
 import retroui/uirelays/services
-from retroui/gfx import scrollMoves, scrollMoveWhy
+from retroui/gfx import scrollMoves, scrollMoveWhy, flatMiss
 
 type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
                   phPosters = "posters", phEtc2 = "etc2", phAb = "ab", phFirst = "first",
@@ -151,7 +152,10 @@ proc deviceFacts() =
       ", frame timelines " & (if frameTimelinesTold() > 0: $frameTimelinesTold() & " vsyncs" else: "not told")
   if vulkanEarlyMs() > 0:
     say "INFO Vulkan's device made as the app started, on a thread of its own: " &
-        formatFloat(vulkanEarlyMs(), ffDecimal, 1) & " ms"
+        formatFloat(vulkanEarlyMs(), ffDecimal, 1) & " ms" &
+        # (0.99.35: then the first frame's pipelines, both a window's formats', on that thread)
+        (if vulkanEarlyPipesMs() > 0: "; its first pipelines after it, there: " &
+                                      formatFloat(vulkanEarlyPipesMs(), ffDecimal, 1) & " ms" else: "")
   memoryPartsSample()
   for (name, fact) in memoryFacts(): say "INFO memory: " & name & ": " & fact
   for gr in partsGrowth(1.0):
@@ -267,7 +271,7 @@ app "devicecheck", 720, 1280:
     # (B3) a video under the drawing, the window resized as it plays
     if not clipTried and getEnv("RETRO_DEVICECHECK_VIDEO") == "0":
       clipTried = true
-      say "INFO an emulator: the resize with a web page under (its host's video decoder froze it)"
+      say "INFO an emulator: a web page under, not resized (its host's side froze resizing)"
     if not clipTried:
       clipTried = true
       let path = outDir / "clip.mp4"
@@ -288,7 +292,10 @@ app "devicecheck", 720, 1280:
     if loopDone(since, "B3: a video under the drawing, the app's subtitle on it (not resized)"):
       enter(phAccess)
     elif acked(phVideo):
-      say "PASS B3: resized with a video under the drawing, still running"
+      # (0.99.35: the emulator's window not resized -- the script leaves it, see devicecheck.sh)
+      say (if getEnv("RETRO_DEVICECHECK_VIDEO") == "0": "PASS B3: a web page under the drawing, " &
+             "still running (an emulator: not resized)"
+           else: "PASS B3: resized with a video under the drawing, still running")
       enter(phAccess)
     elif since > 90000:
       say "FAIL B3: the script never resized the window"
@@ -340,7 +347,11 @@ app "devicecheck", 720, 1280:
         else: say "FAIL C6: Vulkan here, the frames drawn by OpenGL ES (" & vulkanError() & ")"
       say (if scrollMoves > movesFrom: "PASS" else: "FAIL") & " A2: the scrolled page's pixels moved (" &
           $(scrollMoves - movesFrom) & " times" &
-          (if scrollMoveWhy.len > 0: "; the last not: " & scrollMoveWhy else: "") & ")"
+          (if scrollMoveWhy.len > 0: "; the last not: " & scrollMoveWhy else: "") &
+          # (0.99.35: what was under it, when not one flat color -- the emulator's A2 said no more)
+          (if scrollMoves == movesFrom and flatMiss.what.len > 0:
+             "; under it: a " & flatMiss.what & " at " & $flatMiss.box & ", #" & toHex(flatMiss.color, 8)
+           else: "") & ")"
       scrollBy(news, dp(9))
       compareStep = 1
       wakeIn(0)

@@ -94,6 +94,10 @@ type
                                      ## "59 (size 1.4: 25, bold 1.6: 5)" -- what `warmText` missed
     firstAt*: float                  ## (0.99.23) when its first frame came, seconds into the report
                                      ## -- the pages listed in that order: the start's page first
+    shows*: int                      ## (0.99.35) the times it was shown -- the first frame each
+                                     ## time, counted apart from `counts` (a page's steady frames)
+    showWorkMs*, showMaxMs*: float   ## ... their own work, all told and the longest
+    slowestShow*: FrameProfile       ## ... the slowest of them, its spans (`shows` > 0)
 
 var
   glyphsMadeHook*: proc (): string {.nimcall.}
@@ -287,6 +291,7 @@ var
     ## only as the system says it (`systemRefreshHz`): the frames' pace guessed anew is not one
     ## -- under Xvfb the log said "60 Hz, 50 Hz from 1.8 s, 48 Hz from 3.6 s" of no screen
   rateTold = false                 # (0.99.23: `rateNow` the system's, not guessed)
+  reportLastPage = "\0"             # (0.99.35: the page of the frame before: a frame of another, a show)
   lastGuess = 0                    # (... the frames' pace as last guessed: the system asked when it moves)
 
 var systemRefreshHz*: proc (): int {.nimcall, gcsafe.}
@@ -312,10 +317,20 @@ proc noteReport(f: FrameProfile) =
                                firstGlyphs: if glyphsMadeHook != nil: glyphsMadeHook() else: "",
                                firstAt: float((getMonoTime() - reportFrom).inMilliseconds) / 1000)
     k = reportPages.high
-  template c: untyped = reportPages[k].counts[f.state]
-  inc c.frames
   if f.input: inc reportPages[k].inputs
   if f.secondPass: inc reportPages[k].secondPasses
+  if f.page != reportLastPage:
+    # (0.99.35: a page shown -- its first frame, its layout made, its pictures read: counted apart,
+    # Ramsa's and Dial's pages read as slow at rest by the frame each was opened with)
+    reportLastPage = f.page
+    template p: untyped = reportPages[k]
+    inc p.shows
+    p.showWorkMs += f.workMs
+    if p.shows == 1 or f.workMs > p.showMaxMs: p.slowestShow = f
+    p.showMaxMs = max(p.showMaxMs, f.workMs)
+    return
+  template c: untyped = reportPages[k].counts[f.state]
+  inc c.frames
   c.totalMs += f.ms
   c.maxMs = max(c.maxMs, f.ms)
   # (0.99.14: late by its own work -- the wait for the screen is no work: a frame of 11.6 ms that
@@ -364,6 +379,7 @@ proc startFrameReport*(slowestKept = 8) =
     reportOn = true
     reportKeep = max(1, slowestKept)
     reportPages.setLen(0)
+    reportLastPage = "\0"
     reportFrom = getMonoTime()
     rateNow = 0
     rateChanges.setLen(0)
@@ -454,6 +470,16 @@ proc frameReportText*(spansOfSlowest = 3): string =
                  " more ran to show what it changed (" &
                  formatFloat(float(p.inputs + p.secondPasses) / float(p.inputs), ffDecimal, 2) &
                  " frames an input)\n"
+    if p.shows > 0:
+      # (0.99.35: its first frames apart -- each time it was shown --, the slowest's spans)
+      var top = p.slowestShow.spans
+      top.sort(proc (a, b: ProfSpan): int = cmp(b.dur, a.dur))
+      var line = "  shown: " & $p.shows & " times, its first frame's own work " &
+                 formatFloat(p.showWorkMs / float(p.shows), ffDecimal, 1) & " ms on average, longest " &
+                 formatFloat(p.showMaxMs, ffDecimal, 1) & " (not in the counts above)"
+      for i in 0 ..< min(spansOfSlowest, top.len):
+        line.add "; " & top[i].name & " " & formatFloat(top[i].dur / 1000, ffDecimal, 1)
+      result.add line & "\n"
     if p.firstGlyphs.len > 0:
       result.add "  its first frame: glyphs not made ahead " & p.firstGlyphs & "\n"
     for f in p.slowest:

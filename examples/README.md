@@ -1045,6 +1045,9 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
 - (0.8.1, the kit's 0.99.34) each tab a web process of its own (`webShareProcess = false`): a tab
   asleep lets its process go with its memory, where pages sharing one would keep it while one of
   them is awake;
+- (0.8.2, the kit's 0.99.35) the web engine started while the window is made
+  (`warmWebEngine`): the first page no longer waits for WebKitGTK's thread and web process, or
+  WebView2's environment;
 - **History** (Ctrl+H: find, go to, remove, clear), **Downloads** (Ctrl+J:
   open, show in the folder, clear the finished) and **Reader** (Ctrl+Alt+R:
   the page's article alone, in large type);

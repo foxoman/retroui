@@ -38,7 +38,7 @@ import navigator/[places, pages, markup]
 when defined(navigatorGecko): import retro_geckoview   # (GeckoView: Options > Web Engine)
 
 const
-  NavigatorVersion = "0.8.1"
+  NavigatorVersion = "0.8.2"
   SleepAfter = 5 * 60_000                          # a tab not seen this long sleeps (ms)
   IconPng = staticRead("assets/navigator-icon.png")
   Directory = [("&Welcome", "about:welcome"),
@@ -545,6 +545,10 @@ proc sideContent() =
         box(r, ui.theme.shadow)
       text(r.x + dp(4), r.y + r.h - FontH - dp(2), tabName(x), ui.theme.text)
       if control(idOfLabel("navigator:thumb", x.key), r, arButton, tabName(x)).clicked: cur = i
+
+# (0.8.2: the system's engine started as the window opens -- its thread, its web process --: the
+# first page waited 3.9 s once for it, cold)
+if webEngine != weKit: warmWebEngine()
 
 app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = IconPng,
     version = NavigatorVersion:

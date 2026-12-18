@@ -1675,6 +1675,11 @@ const
     ## (0.99.11: an arc -- the points its middle, its ends, its middle point, its edge there and its
     ## box --, the same way; with PathHollow its ends round: `arcOf`)
   PathKind = PathCircle or PathFrame or PathSoft    ## (what tells a line and an arc from a disc)
+  PathDiscs = PathCircle or PathHollow
+    ## (0.99.35: many discs of one size and color as one command -- `discs` --, each its four
+    ## extremes and a NaN pair; `size` their radius: on the GPU a quad each of the disc's shader, in
+    ## one draw; on the CPU each one's cover)
+  PathKindDiscs = PathCircle or PathFrame or PathSoft or PathHollow   ## (what tells many discs)
 
 var headlessFrames* = false
   ## The window is kept in memory (`retroui/headless`): pictures made of it are not caught in
@@ -1945,8 +1950,25 @@ proc discs*(points: openArray[(float, float)]; r: float; c: Color) =
   ## that change each frame send the GPU nothing (Dial's dot cell under a blur sent its mask
   ## each frame).
   if c.a == 1 or r <= 0 or points.len == 0: return
-  if points.len <= 512 and discsApart(points, r):
-    for (x, y) in points: disc(x, y, r, c)
+  if points.len <= 4096 and r * float(pxScale) < 4000 and discsApart(points, r):
+    # (0.99.35: one command for them all -- each its four extremes --, not one each: a dot matrix's
+    # 400 dots were 400 commands a frame, each hashed, kept and sent)
+    let a = beginPath()
+    pathArena.setLen(a + 10 * points.len)
+    var k = a
+    for (x, y) in points:
+      pathArena[k] = float32(x + r)
+      pathArena[k + 1] = float32(y)
+      pathArena[k + 2] = float32(x)
+      pathArena[k + 3] = float32(y + r)
+      pathArena[k + 4] = float32(x - r)
+      pathArena[k + 5] = float32(y)
+      pathArena[k + 6] = float32(x)
+      pathArena[k + 7] = float32(y - r)
+      pathArena[k + 8] = NaN
+      pathArena[k + 9] = NaN
+      k += 10
+    endPath(a, c, circle = r, kind = PathHollow)
     return
   let a = beginPath()
   for (x, y) in points: circlePoints(x, y, r)
@@ -2854,6 +2876,10 @@ proc beginMask*(r: Rect; corner: float; squircle = false) =
   maskOpen.add (curLayer, r, curClip, c, saved, flags, layers[curLayer].len)
   if saved: add Cmd(kind: ckMaskSave, r: r, clip: curClip, size: c, flags: flags)
 
+var masksByShader*: int
+  ## (0.99.35) How many masks were found rounded by the GPU's shader -- each corner one picture or
+  ## one fill, or a fill under a picture that covers it --, nothing under their corners copied.
+
 proc endMask*() =
   ## Ends `beginMask` (on the layer it began on).
   if maskOpen.len == 0: return
@@ -2870,19 +2896,51 @@ proc endMask*() =
       let corners = [rect(m.r.x, m.r.y, k, k), rect(m.r.x + m.r.w - k, m.r.y, k, k),
                      rect(m.r.x, m.r.y + m.r.h - k, k, k), rect(m.r.x + m.r.w - k, m.r.y + m.r.h - k, k, k)]
       # (one of them at most in each corner: two over one another there would each be rounded --
-      # the one under showing at the edge -- where the CPU rounds what they make together)
+      # the one under showing at the edge -- where the CPU rounds what they make together.
+      # 0.99.35: but a fill under an opaque picture that covers that corner and runs across the fill
+      # or down it -- a card's photo over its ground --: the fill cut to the picture's edge, a pixel
+      # under it -- hidden there, so the same pixels --, and then one in the corner)
       var byShader = true
       var reached: array[4, int]
+      var under: array[4, int] = [-1, -1, -1, -1]     # (the fill under the picture in each corner)
+      var cover: array[4, Rect]                       # (... and the picture over it)
       for i in m.at + 1 ..< L.len:
         let b = cmdBox(L[i])
         for j, q in corners:
           if intersects(b, q):
             inc reached[j]
-            if L[i].kind notin {ckBitmap, ckFill} or reached[j] > 1: byShader = false
+            if L[i].kind notin {ckBitmap, ckFill}: byShader = false
+            elif reached[j] == 1:
+              if L[i].kind == ckFill: under[j] = i
+            elif reached[j] == 2 and L[i].kind == ckBitmap and under[j] >= 0 and
+                 L[i].a in 0 .. frameBitmaps.high and
+                 (frameBitmaps[L[i].a].opaque or frameBitmaps[L[i].a].format in {bfRgb565, bfEtc2}) and
+                 b.x <= q.x and b.y <= q.y and b.x + b.w >= q.x + q.w and b.y + b.h >= q.y + q.h:
+              let f = cmdBox(L[under[j]])
+              if (b.x <= f.x and b.x + b.w >= f.x + f.w) or (b.y <= f.y and b.y + b.h >= f.y + f.h):
+                cover[j] = b
+              else: byShader = false                  # (a picture in the corner alone: copied)
+            else: byShader = false
         if not byShader: break
       if byShader:
         flags = flags or MaskShader
         L[m.at].flags = L[m.at].flags or MaskShader
+        inc masksByShader
+        for j in 0 .. 3:
+          if reached[j] == 2:
+            let b = cover[j]
+            var f = L[under[j]].r
+            if b.x <= f.x and b.x + b.w >= f.x + f.w:     # (across it: its top or its foot)
+              if j < 2:
+                let t = max(f.y, b.y + b.h - 1)
+                f = rect(f.x, t, f.w, max(0, f.y + f.h - t))
+              else: f.h = max(0, min(f.y + f.h, b.y + 1) - f.y)
+            else:                                         # (down it: its left or its right)
+              if j mod 2 == 0:
+                let l = max(f.x, b.x + b.w - 1)
+                f = rect(l, f.y, max(0, f.x + f.w - l), f.h)
+              else: f.w = max(0, min(f.x + f.w, b.x + 1) - f.x)
+            L[under[j]].r = f
     add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner, flags: flags)
     curLayer = keep
   popClip()
@@ -3820,6 +3878,35 @@ proc circleOf*(c: Cmd): tuple[cx, cy, r: float32; r16: int; holeB: uint8] =
   let hole = float32(c.mag) / 256 * s
   result.holeB = uint8(clamp(int(hole / result.r * 255 + 0.5), 0, 255))
 
+proc discsMaskInto(c: Cmd; clip: Rect; m: var Mask) =
+  ## (0.99.35: `pathMaskInto` for many discs -- `PathDiscs` --: each one's cover in its own box, as
+  ## the GPU's shader works each out; none overlaps another)
+  let s = float32(pxScale)
+  let w = clip.w + 2
+  m.w = w
+  m.h = clip.h
+  m.left = 0
+  m.top = 0
+  m.a.setLen(w * clip.h)
+  for v in m.a.mitems: v = 0
+  # (the radius as the GPU takes it: in sixteenths of a device pixel -- `circleOf`'s)
+  let r = float32(clamp(int(c.size * s * 16 + 0.5), 1, 65535)) / 16
+  var k = c.a.int
+  while k + 9 < c.a.int + c.b.int:
+    let cx = (pathArena[k] + pathArena[k + 4]) / 2 * s
+    let cy = (pathArena[k + 3] + pathArena[k + 7]) / 2 * s
+    let j0 = max(0, int(floor(cy - r)) - 1 - clip.y)
+    let j1 = min(clip.h - 1, int(ceil(cy + r)) + 1 - clip.y)
+    let i0 = max(0, int(floor(cx - r)) - 1 - (clip.x - 1))
+    let i1 = min(w - 1, int(ceil(cx + r)) + 1 - (clip.x - 1))
+    for j in j0 .. j1:
+      let dy = float32(clip.y + j) + 0.5 - cy
+      for i in i0 .. i1:
+        let dx = float32(clip.x - 1 + i) + 0.5 - cx
+        let a = uint8(clamp(r - sqrt(dx * dx + dy * dy) + 0.5, 0, 1) * 255 + 0.5)
+        if a > m.a[j * w + i]: m.a[j * w + i] = a
+    k += 10
+
 proc circleMaskInto(c: Cmd; clip: Rect; m: var Mask) =
   ## (`pathMaskInto` for a disc or a ring: each pixel's cover by its middle's distance from the
   ## circle's -- as the GPU's shader works it out, from the same numbers)
@@ -3925,6 +4012,12 @@ proc pathMaskInto(c: Cmd; clip: Rect; r: var Raster; m: var Mask) =
   ## with `r` (both keep their memory for the next shape).
   if (c.flags and PathKind) == PathLine or (c.flags and PathKind) == PathArc:
     exactMaskInto(c, clip, m)
+    let al = c.color shr 24
+    if al != 0:
+      for v in m.a.mitems: v = uint8(uint32(v) * al div 255)
+    return
+  if (c.flags and PathKindDiscs) == PathDiscs:
+    discsMaskInto(c, clip, m)
     let al = c.color shr 24
     if al != 0:
       for v in m.a.mitems: v = uint8(uint32(v) * al div 255)
@@ -4794,6 +4887,16 @@ proc cmdBox(c: Cmd): Rect =
   else: intersect(c.r, c.clip)
 
 
+const CmdKindNames: array[CmdKind, string] = ["fill", "dots", "image", "system text", "line",
+  "bitmap", "text", "path", "pixel icon", "ants", "texture", "checker", "turned", "blur", "mask kept",
+  "mask cut", "hole", "material", "mesh"]
+  ## (0.99.35: what `flatMiss` says)
+
+var flatMiss*: tuple[what: string; box: Rect; color: uint32]
+  ## (0.99.35) What made the last `flatUnder` false: a command's kind ("fill": one of another
+  ## colour), where it is, its colour -- kept, no text made: the emulator's A2 said "more than one
+  ## flat color under the view" and not what.
+
 proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
   ## Nothing but one flat color is under `r` so far this frame -- its blur would be that color,
   ## so a pane of glass over it needs no blur (0.87: a card on a plain page, the glass of a
@@ -4809,12 +4912,16 @@ proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
       let cmd = layers[l][ci]
       let b = cmdBox(cmd)
       if b.w <= 0 or b.h <= 0 or not intersects(b, r): continue
-      if cmd.kind != ckFill and not (holes and cmd.kind == ckHole): return false
+      if cmd.kind != ckFill and not (holes and cmd.kind == ckHole):
+        flatMiss = (CmdKindNames[cmd.kind], b, cmd.color)
+        return false
       # (a hole -- under a view under the app's drawing, 0.99.3 -- as flat as a fill, of its own)
       let col = if cmd.kind == ckHole: 0xFE000000'u32 else: cmd.color
       if cmd.r.x <= r.x and cmd.r.y <= r.y and cmd.r.x + cmd.r.w >= r.x + r.w and
          cmd.r.y + cmd.r.h >= r.y + r.h: base = col             # (it covers it all)
-      elif col != base: return false
+      elif col != base:
+        flatMiss = ("fill", b, col)
+        return false
   c = if base == 0xFF000000'u32: Color()
       else: color(uint8(base shr 16), uint8(base shr 8), uint8(base))
   true
@@ -6333,6 +6440,30 @@ template offscreen*(r: Rect; body: untyped): Bitmap =
   ## `pictureOf` as a block: `let pic = offscreen(r): button("Play")` -- what the block draws
   ## in `r` made into a picture of its own instead of shown.
   pictureOf(r, proc () = body)
+
+var roundedKept: Table[string, tuple[version: int; w, h, s: int; pic: Bitmap]]
+  ## (0.99.35: `roundedOnce`'s pictures, by their keys)
+
+proc roundedOncePic(key: string; version: int; r: Rect; draw: proc ()): Bitmap =
+  let s = max(1, pxScale)
+  roundedKept.withValue(key, k):
+    if k.version == version and k.w == r.w and k.h == r.h and k.s == s: return k.pic
+  result = pictureOf(r, draw)
+  if roundedKept.len > 256: roundedKept.clear()
+  roundedKept[key] = (version, r.w, r.h, s, result)
+
+template roundedOnce*(r: Rect; corner: float; key: string; version: int; body: untyped) =
+  ## (0.99.35) What `body` draws in `r` made a picture once -- off the screen, by the CPU
+  ## (`pictureOf`) -- and from then on shown as that picture with its corners rounded `corner`:
+  ## again only when `version`, `r`'s size or the scale changed. One picture in a mask: the GPU
+  ## rounds it by its shader as it draws it, nothing under its corners copied and put back each
+  ## frame, as a card of text and pictures in `masked` is. For a card that only shows (a ticket, a
+  ## poster with its title): what takes input in it would be a picture. `key` tells it apart.
+  drawBitmap(r, roundedOncePic(key, version, r, proc () = body), corner)
+
+proc forgetRoundedOnce*() =
+  ## (0.99.35) `roundedOnce`'s pictures let go of: made again as they are drawn.
+  roundedKept.clear()
 
 proc dropDrawingCaches*() =
   ## What drawing keeps to be fast and can make again -- rendered glyphs,

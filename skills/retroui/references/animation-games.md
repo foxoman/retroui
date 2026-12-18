@@ -1,9 +1,15 @@
 # Animation and games
 
-(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
+
+## New in 0.99.35
+
+- Lesson 22 (tutorials/22-shader-motion): a shader of your own, a dot along a line, a shape into
+  another, an SVG that moves.
+- Charts' lines as steps: `ChartOpts(stepped: true)`.
 
 ## New in 0.99.34
 

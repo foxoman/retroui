@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/foxoman/retroui/main/docs/scheme.schema.json",
+  "title": "Retro Nim UI theme file",
+  "description": "The three colours harmonyScheme makes a whole scheme of, and whether it is dark (schemeJson, parseScheme, schemeEditor's Save and Open; 0.99.35).",
+  "type": "object",
+  "required": ["accent", "paper", "ink"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "description": "What the scheme is called." },
+    "dark": { "type": "boolean", "default": false, "description": "A dark scheme: light text on a dark window." },
+    "accent": { "$ref": "#/$defs/color", "description": "The highlight: the chosen row, the default button, links." },
+    "paper": { "$ref": "#/$defs/color", "description": "The window's colour." },
+    "ink": { "$ref": "#/$defs/color", "description": "The text's colour." }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "color": { "type": "string", "pattern": "^#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$" }
+  }
+}

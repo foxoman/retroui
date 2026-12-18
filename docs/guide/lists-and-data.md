@@ -246,8 +246,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            icon: proc (row: int): Icon = nil; typeToEdit = true;
            tapActivates = false; style: proc (row, col: int): CellStyle = nil;
            rowHeaders = false; footer: proc (col: int): string = nil;
-           editText: proc (row, col: int): string = nil): GridEvent
-          {.discardable.}
+           editText: proc (row, col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
 ```
 
 A table of `rows` rows; `cell(row, col)` gives the text of the cells
@@ -273,6 +273,12 @@ own colors and weight; `rowHeaders` adds the record indicator column
 not the text shown (a formula, its value in the cell). The result's
 `curCol` is the current cell's column.
 
+(0.99.35) `frozen`: that many columns at the left stay put when the grid scrolls sideways (a
+name beside many months), the others scrolling under them. `cellRange`: cells are chosen as a
+range, as in a spreadsheet -- Shift with the arrows or a click, a drag across them, Ctrl+A --,
+shown instead of the row; Ctrl+C copies them as tab-separated text (TSV, what a spreadsheet
+pastes); the result's `cells` says which, every frame, and `copied` when they were copied.
+
 ```nim
 proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            sel: var int; marked: var seq[bool]; height = 10; w = 0;
@@ -283,7 +289,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
            style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
            footer: proc (col: int): string = nil;
            editText: proc (row, col: int): string = nil;
-           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.}
+           badges: proc (row: int): seq[Color] = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
 ```
 
 A grid where many rows can be selected: `marked[row]`; `sel` is the
@@ -303,8 +310,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: va
            icon: proc (row: int): Icon = nil; typeToEdit = true;
            tapActivates = false; style: proc (row, col: int): CellStyle = nil;
            rowHeaders = false; footer: proc (col: int): string = nil;
-           editText: proc (row, col: int): string = nil): GridEvent
-          {.discardable.}
+           editText: proc (row, col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
 ```
 
 (0.99.5) The same, `cell(row, col, into)` adding the cell's text to `into` (empty as it
@@ -321,7 +328,8 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: va
            style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
            footer: proc (col: int): string = nil;
            editText: proc (row, col: int): string = nil;
-           badges: proc (row: int): seq[Color] = nil): GridEvent {.discardable.}
+           badges: proc (row: int): seq[Color] = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
 ```
 
 (0.99.5) A grid where many rows can be selected, its cells' text added to `into`.
@@ -330,11 +338,14 @@ proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: va
 proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
            height = 10; w = 0; sortColumn = -1; sortDescending = false;
            enabled = true; style: proc (row, col: int): CellStyle = nil;
-           rowHeaders = false; footer: proc (col: int): string = nil): GridEvent
-          {.discardable.}
+           rowHeaders = false; footer: proc (col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
 ```
 
-A table showing `data` (rows of cells).
+A table showing `data` (rows of cells). (0.99.35) `frozen`: that many columns at the left stay
+put when it scrolls sideways; `cellRange`: cells chosen as a range (Shift with the arrows or a
+click, a drag across them, Ctrl+A), Ctrl+C copying them as tab-separated text (`cells`,
+`copied` in the result).
 
 ```nim
 proc column*(title: string; width = 100; align = alLeft;
@@ -476,6 +487,144 @@ proc isChecked*(s: string): bool
 ```
 
 How a check box cell reads its text.
+
+## grid: frozen columns, cells chosen as a range
+
+`frozen`: the columns at the left that stay put when the grid scrolls sideways, the others under them. `cellRange`: cells chosen as in a spreadsheet -- Shift with the arrows or a click, a drag across them, Ctrl+A --, Ctrl+C copying them as tab-separated text; the result's `cells` and `copied` (0.99.35).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![grid: frozen columns, cells chosen as a range, normal](../controls/gridrange-normal.png) | ![grid: frozen columns, cells chosen as a range, touch screen](../controls/gridrange-touch-screen.png) | ![grid: frozen columns, cells chosen as a range, dark scheme](../controls/gridrange-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus |
+|---|
+| ![grid: frozen columns, cells chosen as a range, keyboard focus](../controls/gridrange-keyboard-focus.png) |
+
+```nim
+var monthCols = @[column("Name", 90), numberColumn("Jan", 60),
+                  numberColumn("Feb", 60), numberColumn("Mar", 60),
+                  numberColumn("Apr", 60), numberColumn("May", 60),
+                  numberColumn("Jun", 60)]
+var monthRows = @[@["Sohar", "12", "14", "9", "22", "17", "30"],
+                  @["Muscat", "40", "38", "41", "45", "52", "60"],
+                  @["Nizwa", "8", "6", "11", "9", "12", "10"],
+                  @["Sur", "5", "7", "6", "8", "9", "11"]]
+var monthSel = 1
+
+grid(monthCols, monthRows, monthSel, height = 4, frozen = 1, cellRange = true)
+```
+
+**API**
+
+```nim
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
+           sel: var int; height = 10; w = 0; sortColumn = -1;
+           sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; style: proc (row, col: int): CellStyle = nil;
+           rowHeaders = false; footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
+```
+
+A table of `rows` rows; `cell(row, col)` gives the text of the cells
+on screen (so a million rows cost what the visible ones cost). Click a
+header to sort, drag its edge to resize; arrows, Enter, F2 to edit an
+`editable` cell (or just type). `height` is in rows (-1 fills).
+`sortColumn`, `sortDescending`: the order the rows are in, for the
+arrow in the header (else the grid remembers the last header click).
+`icon(row)`: a 16x16 icon before the first column's text.
+`typeToEdit` false: typing jumps to the row that starts with it.
+`tapActivates`: on a touch screen one tap opens a row (as in a file
+manager), not two.
+
+Columns can hold more than text (`Column.kind`: `checkColumn`,
+`colorColumn`, `progressColumn`, `choiceColumn`, `buttonColumn`,
+`linkColumn`, `iconColumn`, `numberColumn`): a check box cell flips on
+a click or Space (`toggled`, `edited` with "1" / "0"), a drop-down cell
+opens its `choices` (F4, Alt+Down, Enter, a click on the current cell;
+`edited`), a button or link reports `clicked`. `style(row, col)` gives cells their
+own colors and weight; `rowHeaders` adds the record indicator column
+(an arrow at the current row); `footer(col)` a totals row.
+`editText(row, col)`: what an edit of a cell starts with, when it is
+not the text shown (a formula, its value in the cell). The result's
+`curCol` is the current cell's column.
+
+(0.99.35) `frozen`: that many columns at the left stay put when the grid scrolls sideways (a
+name beside many months), the others scrolling under them. `cellRange`: cells are chosen as a
+range, as in a spreadsheet -- Shift with the arrows or a click, a drag across them, Ctrl+A --,
+shown instead of the row; Ctrl+C copies them as tab-separated text (TSV, what a spreadsheet
+pastes); the result's `cells` says which, every frame, and `copied` when they were copied.
+
+```nim
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
+           sel: var int; marked: var seq[bool]; height = 10; w = 0;
+           sortColumn = -1; sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; checkboxes = false; dragRows = false;
+           dropOk: proc (row: int): bool = nil;
+           style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
+           footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil;
+           badges: proc (row: int): seq[Color] = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
+```
+
+A grid where many rows can be selected: `marked[row]`; `sel` is the
+row with the focus. Ctrl+click toggles a row, Shift+click selects a
+range, Ctrl+A all, dragging from below the rows draws a selection
+rectangle; `checkboxes` adds a check box to every row. On a touch
+screen, once a row is marked (long press, or its check box), taps mark
+more rows. `dragRows`: dragging a row reports `dragStarted` (call
+`startDrag`); `dropOk(row)` says which rows take a drop (-1: the empty
+part), reported as `dropOver` and `dropped`. `badges(row)`: colour dots at the end of the
+first column (a file's tags: `badgeDots`).
+
+```nim
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
+           sel: var int; height = 10; w = 0; sortColumn = -1;
+           sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; style: proc (row, col: int): CellStyle = nil;
+           rowHeaders = false; footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
+```
+
+(0.99.5) The same, `cell(row, col, into)` adding the cell's text to `into` (empty as it
+comes: `into.add "Row "; into.addInt row`) where the other gives a new string: the text made
+in a buffer the grid keeps, a grid of 100,000 rows scrolled allocates nothing a frame.
+
+```nim
+proc grid*(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string);
+           sel: var int; marked: var seq[bool]; height = 10; w = 0;
+           sortColumn = -1; sortDescending = false; enabled = true;
+           icon: proc (row: int): Icon = nil; typeToEdit = true;
+           tapActivates = false; checkboxes = false; dragRows = false;
+           dropOk: proc (row: int): bool = nil;
+           style: proc (row, col: int): CellStyle = nil; rowHeaders = false;
+           footer: proc (col: int): string = nil;
+           editText: proc (row, col: int): string = nil;
+           badges: proc (row: int): seq[Color] = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
+```
+
+(0.99.5) A grid where many rows can be selected, its cells' text added to `into`.
+
+```nim
+proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
+           height = 10; w = 0; sortColumn = -1; sortDescending = false;
+           enabled = true; style: proc (row, col: int): CellStyle = nil;
+           rowHeaders = false; footer: proc (col: int): string = nil; frozen = 0;
+           cellRange = false): GridEvent {.discardable.}
+```
+
+A table showing `data` (rows of cells). (0.99.35) `frozen`: that many columns at the left stay
+put when it scrolls sideways; `cellRange`: cells chosen as a range (Shift with the arrows or a
+click, a drag across them, Ctrl+A), Ctrl+C copying them as tab-separated text (`cells`,
+`copied` in the result).
 
 ## tree, branch, leaf
 

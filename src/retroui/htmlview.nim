@@ -1589,6 +1589,14 @@ registerWebEngine("system", WebEngineProcs(
 
 template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
 
+proc warmWebEngine*() =
+  ## (0.99.35) The system's web engine started now -- its thread, its process --, nothing waited
+  ## for: call it as the app starts (before its first frame, or in it) when it will show a page
+  ## soon, and the first page does not wait for the engine to start (Retro Navigator's cold first
+  ## frame: 3.9 s once). WebKitGTK and WebView2; nothing elsewhere (each starts with its first
+  ## page). The kit's own engine needs none.
+  webNativeWarm()
+
 proc engineFromEnv(): WebEngine =
   case getEnv("RETRO_WEB").toLowerAscii
   of "system", "native": weSystem

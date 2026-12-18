@@ -473,7 +473,9 @@ proc online*(): bool
 ```
 
 The device has a network (as far as it can tell: a network can be
-there and the internet not). True when it cannot tell.
+there and the internet not). True when it cannot tell. (0.99.35, Android: asked off the frame
+every 5 seconds, the answer kept -- a download list asked it each second, a crossing into Java
+each time on the frame)
 
 ```nim
 proc systemLanguage*(): string

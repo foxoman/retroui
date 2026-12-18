@@ -28,6 +28,7 @@ when not defined(wasm) or compileOption("threads"): from uirelays/input import i
 import gfx, core, widgets
 when androidApp or defined(ios) or defined(macosx):
   import native
+when androidApp: import offframe   # (0.99.35: the small window's state asked off the frame)
 
 when defined(windows):
   import std/winlean
@@ -746,14 +747,22 @@ when androidApp:
     pipAsk, pipEvAsk: JavaAsked    # (0.99.18: Java asked again only when it said something came)
     pipNowKept = false
     pipEvKept = 0
+    pipNowAsk, pipEvKeptAsk: KeptAsk     # (0.99.35: asked off the frame, kept)
+    pipAnswer, pipEvAnswer: string
+  proc askPip(): string {.nimcall, gcsafe.} =
+    {.cast(gcsafe).}: javaStatic("org.retro.RetroDevice", "inPip", jactivity())
+  proc askPipEvents(): string {.nimcall, gcsafe.} =
+    {.cast(gcsafe).}: javaStatic("org.retro.RetroDevice", "pipEvents")
 
 proc pipChanged*(): bool =
   ## The app went into its small window, or came out of it, since this was last asked (0.99):
   ## `inPictureInPicture` says which -- its video alone in it, the controls back out of it.
   when androidApp:
     if not javaAvailable(): return false
-    if askJava(pipEvAsk, 10_000):
-      let e = javaStatic("org.retro.RetroDevice", "pipEvents").split('\t')
+    # (0.99.35: asked off the frame -- its answer kept, taken when it came)
+    if keptAsk(addr pipEvKeptAsk, 10_000, askPipEvents, pipEvAnswer, due = askJava(pipEvAsk, 10_000),
+               name = "system: the small window's events"):
+      let e = pipEvAnswer.split('\t')
       pipEvKept = try: parseInt(e[0]) except ValueError: 0
     result = pipEvKept != pipSeen
     pipSeen = pipEvKept
@@ -770,8 +779,9 @@ proc inPictureInPicture*(): bool =
   ## too often for a notice that comes anyway).
   when androidApp:
     if not javaAvailable(): return false
-    if askJava(pipAsk, 10_000):
-      pipNowKept = javaStatic("org.retro.RetroDevice", "inPip", jactivity()) == "1"
+    if keptAsk(addr pipNowAsk, 10_000, askPip, pipAnswer, due = askJava(pipAsk, 10_000),
+               name = "system: in the small window"):
+      pipNowKept = pipAnswer == "1"
     pipNowKept
   elif defined(ios): iosPipOn()
   elif defined(wasm): false

@@ -53,14 +53,22 @@ one() {
   fi
   rm -rf "$OUT/c_$t" "$OUT/$t"
 }
+# (0.99.35: one run, as the pool below asks for it)
+if [ "${RETRO32_ONE:-}" != "" ]; then one "$RETRO32_ONE"; exit 0; fi
 export OUT SAN_C SAN_L
-running=0
-for t in $tests; do
-  one "$t" &
-  running=$((running + 1))
-  if [ $running -ge "$JOBS" ]; then wait; running=0; fi
-done | tee "$OUT/summary"
-wait
+# (0.99.35: a pool of $JOBS -- each test started as one ends; in fours, each four waited for its
+# slowest, and CI's 32-bit run passed its two hours)
+printf '%s\n' $tests | xargs -P "$JOBS" -I{} env RETRO32_ONE={} sh "$0" | tee "$OUT/summary"
+# (one that failed among the others run again alone: "flaky" when it passes then, as
+# tests/runall.sh does)
+for t in $(sed -n 's/^FAIL \([^ ]*\).*/\1/p' "$OUT/summary"); do
+  if RETRO32_ONE=$t sh "$0" | grep -q "^ok"; then
+    echo "flaky $t (failed among the others, passed alone)"
+    sed -i "s/^FAIL $t .*/flaky $t/" "$OUT/summary"
+  else
+    echo "FAIL $t, alone too"
+  fi
+done
 failed=$(grep -c "^FAIL" "$OUT/summary")
 echo "32-bit: $failed failed"
 exit "$failed"

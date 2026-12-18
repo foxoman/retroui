@@ -30,7 +30,8 @@ if not os.path.exists(path):
         sys.exit("get-cef: %s is not what the index says (sha1)" % name)
     with open(path, "wb") as f:
         f.write(data)
-root = os.path.join(dir, name[:-len(".tar.bz2")])
+# (0.99.35: the archives are .tar.xz now, .tar.bz2 before -- the folder is the name before ".tar.")
+root = os.path.join(dir, name.rsplit(".tar.", 1)[0])
 if not os.path.isdir(root):
     with tarfile.open(path) as t:
         t.extractall(dir, filter="data")

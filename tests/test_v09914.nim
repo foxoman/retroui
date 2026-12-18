@@ -58,9 +58,11 @@ fakeFrame(12, 0, 120)          # (more work than a refresh of 8.3 ms)
 fakeFrame(20, 0, 120)          # (more than two)
 stopFrameReport()
 let c = frameReport()[0].counts[fdRest]
-check c.frames == 4 and c.over16 == 1 and c.late == 2 and c.lateTwice == 1 and c.refreshHz == 120,
-      "late by its own work at 120 Hz: two of four, one past two refreshes; a frame that waited for " &
-      "the screen is not (" & $c & ")"
+# (0.99.35: the first frame -- the page shown -- counted apart: three steady frames)
+check c.frames == 3 and c.over16 == 1 and c.late == 2 and c.lateTwice == 1 and c.refreshHz == 120 and
+      frameReport()[0].shows == 1,
+      "late by its own work at 120 Hz: two of three, one past two refreshes; a frame that waited for " &
+      "the screen is not; the first one the page's show, apart (" & $c & ")"
 check c.maxMs >= 11 and c.maxWorkMs >= 19 and c.workMs < c.totalMs, "...its time and its own work apart"
 let slow = frameReport()[0].slowest
 check slow[0].workMs >= 19 and slow[^1].workMs < 3 and slow[^1].screenMs >= 10,

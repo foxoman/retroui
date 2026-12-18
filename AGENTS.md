@@ -1152,7 +1152,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    and the CHANGELOG, `docs/stability.md`), then `python3 tools/apicheck.py write` for the
    next release's list, `nimble fuzz`,
    `sh tests/run32.sh` (and `RETRO32_UBSAN=1`), and the checks of what
-   changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`,
+   changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`, `tests/term/kittycheck.sh`,
    `tests/kiosk/run.sh`, `tests/gtk4/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones
    every night (`.github/workflows/nightly.yml`: sanitizers, long fuzzing,
    every reader under libFuzzer (`sh tests/fuzz/libfuzz.sh`; a reader
@@ -1903,6 +1903,42 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.35 taught** (keep to it):
+  - Two things drawn over one another in a mask's corner are each rounded by the GPU, the one under
+    showing at the edge: a fill under a picture is cut to the picture's edge instead -- only under
+    an opaque one (`opaque`, 565, ETC2), where nothing of it showed; a pixel's inset left a halo
+    where the arc turns down the side.
+  - A primitive drawn by the shader from a few numbers gives the CPU's pixels the GPU would: the
+    radius quantized as the GPU takes it (`circleOf`'s sixteenths), the same cover each. One
+    command for many (`discs`) is checked against the same drawn one by one, pixel for pixel.
+  - Text that is taller than its place is clipped to it: a title's line box reached five pixels
+    into the page, and no page under a window's own caption moved its pixels when scrolled.
+    `flatMiss` names what was under a view that was not one colour -- a failing check says it.
+  - Asking the system (JNI, a D-Bus call, a WebView) belongs on the kit's thread, its answer kept
+    (`keptAsk`), the frame woken only when it changed: never in a frame, never once a frame.
+  - A frame's work that falls on a whole second (a reminder at :00 and :30) runs in each frame of
+    that second: key it by the period (`epochTime().int div 30`), and loop by index -- `for i, t
+    in seq` copies each object.
+  - A template's argument is made again at each place the template uses it: a title passed as
+    `name & " " & $year` and used twice was two strings a frame (the calendar's allocations at
+    rest, test_v09927) -- bind it with `let` first.
+  - A page's first frame, each time it is shown, is not a slow frame: the report counts it apart,
+    and the speed log says "SLOW TO SHOW" for it.
+  - macOS's `NSUserDefaults` keeps what it read when the app started: what the system's settings
+    say now comes from `CFPreferencesAppSynchronize` and `CFPreferencesCopyAppValue`. A test that
+    changes a system setting puts it back in a `finally` -- and CI's step after a failure too.
+  - An emulator is not a phone: Android 30's emulator ended on Vulkan's first frame (its host's
+    driver) -- draw it by OpenGL there; never resize an emulator's screen. Every adb call gets a
+    timeout, every phase its seconds in the log: a hang said nothing.
+  - An archive's folder name is not its file name less ".tar.bz2": CEF's are .tar.xz now -- cut
+    at ".tar.".
+  - A check that starts a compositor waits for it (sway's output on its IPC), and clears what an
+    earlier run left (a stale socket).
+  - Each driver's step in CI runs even when one before it failed (`if: always()`): one flake hid
+    five checks. A job cut off by its time says nothing of what failed: tests run as a pool
+    (`xargs -P`), not in batches waiting for their slowest.
+  - kitty's frame edits (`a=f`) send only a frame's changed part; under Xvfb kitty needs
+    `+extension GLX`.
 - **What 0.99.34 taught** (keep to it):
   - Nim's names are style-insensitive for files too: a module `stripes_effect.nim` and a const
     `stripesEffect` in it clash. A made module's name has no underscore that its contents' names

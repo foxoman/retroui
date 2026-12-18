@@ -23,7 +23,10 @@ What is slow is seldom what you think. The kit measures itself:
 - **speedLog** (`retroui/speedlog`): `speedLog()` on a page of the app --
   Record, use it, Stop, Copy -- one text from a phone you do not have in
   your hands: the device, the memory as it went, each touch, FINDINGS in
-  plain words.
+  plain words. A page's first frame each time it is shown is counted apart
+  from the rest (0.99.35: `PageReport.shows`, `showMaxMs`, `slowestShow`;
+  "shown: N times" in the report): a page that takes long to show is
+  "SLOW TO SHOW" there, not slow frames.
 - **The lag, measured**: `inputToScreenStats()` from an input to its frame
   given to the system (`fromSystem`: how many of them came with the
   system's own time); `inputToGlassStats()` to the glass, where the system
@@ -81,7 +84,13 @@ does this as an A/B on a phone.
 - Vulkan's pipelines are kept in the app's cache folder for the next start;
   the frame report's "Vulkan's pipelines at the start" says how many were
   found there and how many were made anew (all of them once after an update
-  of the kit). They are made on every core at once.
+  of the kit). They are made on every core at once; the render pass and
+  the pipelines of the first frame (0.99.35) with the device itself, while
+  the window is still being made (`vulkanEarlyPipesMs()`;
+  `RETRO_VULKAN_EARLY_PIPES=0` not).
+- `warmWebEngine()` before `app` (0.99.35): the web engine started while
+  the window is made -- WebKitGTK's thread and web process, WebView2's
+  environment --, the first page not waiting for it.
 
 `firstFrameMs()` is the time to the first frame, from the app's start.
 
@@ -106,6 +115,14 @@ The kit draws only what changed and asks for a frame only when something
 moves. What keeps it so in your app:
 
 - Work off the screen's thread (`job`, `fetch`): a frame does not wait.
+- The system asked off the frame (0.99.35, `retroui/offframe`): `keptAsk`
+  asks on the kit's thread every so often, or when told, keeps the answer
+  and wakes the frame only when it changed -- a call into Java, D-Bus or a
+  web view is never made by a frame.
+- Many dots at once in one `discs(points, r, c)`: one command, one quad a
+  dot for the shader.
+- A rounded picture that stays the same made once: `roundedOnce(r, 12,
+  key, version): body` (0.99.35).
 - A long list in a `feed`, a part that seldom changes in a `memo`.
 - A template, not a proc made in the frame: a proc that captures the
   frame's variables is an allocation each frame.

@@ -216,6 +216,26 @@ proc pieChart*(values: openArray[float]; labels: openArray[string] = [];
 Slices of a circle, with a legend of shares (see `chart` for more).
 `h`: as `barChart`'s.
 
+## ChartOpts: stepped lines, a donut's gaps
+
+`stepped`: a line (or an area) as steps, each value held until the next -- a price, a level, a plan. `sliceGap`: the gap between a pie's or a donut's slices, in pixels (0.99.35).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![ChartOpts: stepped lines, a donut's gaps, normal](../controls/steppedchart-normal.png) | ![ChartOpts: stepped lines, a donut's gaps, touch screen](../controls/steppedchart-touch-screen.png) | ![ChartOpts: stepped lines, a donut's gaps, dark scheme](../controls/steppedchart-dark-scheme.png) |
+
+```nim
+discard
+
+row([-1, -1]):
+  discard chart(chLine, ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+                [series("Rate", [2.0, 2.0, 2.5, 2.5, 3.25, 3.0])],
+                ChartOpts(stepped: true, title: "The rate", legend: laNone))
+  discard chart(chDonut, ["Rooms", "Food", "Spa"],
+                [series("Revenue", [45.0, 30, 25])],
+                ChartOpts(sliceGap: 5, title: "Revenue"))
+```
+
 ## The 21 kinds of chart
 
 Every kind from one CSV table: `chart(title, kind, table, labelColumn, valueColumns)`. `readCsv` reads a file (comma, semicolon or tab; quotes; a BOM); `writeCsv` saves one.

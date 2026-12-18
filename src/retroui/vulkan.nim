@@ -379,6 +379,7 @@ var
   vk: VkState
   vkEarly = false              # (0.99.26: the device being made by the early thread)
   vkEarlyMs = 0.0
+  vkEarlyPipesMs = 0.0         # (0.99.35: ... and the renderer's pipelines after it)
 
 var
   vkMemHeld: Table[VkObj, int64]
@@ -816,6 +817,9 @@ var
 when compileOption("threads"):
   var vkEarlyThread: Thread[string]
 
+var vkEarlyMore: proc () {.nimcall, gcsafe.}
+  ## (0.99.35: what the early thread does after the device -- the renderer's pipelines, `vdEarly`)
+
 proc earlyOpen(globs: string) {.thread.} =
   {.cast(gcsafe).}:
     withLock vkLock:
@@ -825,6 +829,10 @@ proc earlyOpen(globs: string) {.thread.} =
         discard open(globs)
         vkEarly = false
         vkEarlyMs = float((getMonoTime() - t0).inMicroseconds) / 1000
+        if vk.ok and vkEarlyMore != nil:
+          let t1 = getMonoTime()
+          vkEarlyMore()
+          vkEarlyPipesMs = float((getMonoTime() - t1).inMicroseconds) / 1000
     vkEarlyRunning.store(false)
 
 proc vulkanStartEarly*() =
@@ -857,6 +865,10 @@ proc vulkanEarlyFinished*(): bool = not vkEarlyRunning.load
 
 proc vulkanEarlyMs*(): float = vkEarlyMs
   ## (0.99.26) How long the early thread took to make the device, ms (0: not made so).
+
+proc vulkanEarlyPipesMs*(): float = vkEarlyPipesMs
+  ## (0.99.35) How long the early thread then took to make the renderer's first pipelines -- both a
+  ## window's image formats' --, ms (0: not made so).
 
 proc vulkanDevice*(): string =
   ## The device's name ("" without one).
@@ -1646,3 +1658,4 @@ proc vulkanFramesOff*() =
 
 include vkframes
 include vkdirect
+vkEarlyMore = vdEarly           # (0.99.35: the pipelines made on the early thread too)

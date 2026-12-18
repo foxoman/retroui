@@ -361,6 +361,10 @@ colours --, each readable on the window; `schemePair(light, dark)` gives the app
 the system. `schemeEditor(colors, "key")` lets a person choose them: three wells, Dark (the other
 made from it), six ready schemes, how well each reads, Copy as code, a card drawn in it
 (`SchemeColors`, `schemeOf`, `schemeCode`, `darkOf`). Retro Designer has it as its Colors tab.
+A scheme is a file too (0.99.35): `saveScheme(path, colors, "Dusk")` writes it as JSON,
+`loadScheme(path, colors)` reads it back ("" or why not), `schemeJson` and `parseScheme` with
+text of your own; [docs/scheme.schema.json](docs/scheme.schema.json) is its schema for an editor.
+The scheme editor has Save... and Open....
 
 ```nim
 schemePair(harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), false),
@@ -730,20 +734,20 @@ each state, is **[docs/controls.md](docs/controls.md)**. In short:
 
 | Group | Controls |
 |---|---|
-| Text | `label`, `paragraph`, `heading`, `styledText`, `link`, `badge`, `icon`, `iconLabel`, `tooltip` |
-| Buttons | `button` (also with a picture: icon only, text only, text below or beside the icon -- `ButtonLook`), `barButton` (tool bars; `setToolbarLook`), `buttonAt`, `toolButton`, `menuButton`, `splitButton`, `segmented`, `buttonRow`, `glassButton` (regular, prominent, clear) |
+| Text | `label`, `paragraph`, `heading`, `styledText`, `link`, `badge` (and a count: `badge(n)`, `badgeDot`), `icon`, `iconLabel`, `tooltip`, `keyCaps` (keys drawn as keys), `descriptionList` (labels and values in columns) |
+| Buttons | `button` (also with a picture: icon only, text only, text below or beside the icon -- `ButtonLook`), `barButton` (tool bars; `setToolbarLook`), `buttonAt`, `toolButton`, `menuButton`, `splitButton`, `segmented`, `toggleGroup` (several pressed in), `copyButton`, `buttonRow`, `glassButton` (regular, prominent, clear) |
 | Choices | `checkbox` (also on, off or mixed: `CheckState`, `mixedOf`), `radio`, `toggle` (3.1 slide switch), `chips`, `tagInput`, `rating`, `knob`, `unfoldButton` (Options >>) |
-| Text input | `edit` (`maxLen`, `autoExit`), `editArea`, `searchBox`, `inputField` (a form's field: its label, an icon, a caption, an error; a password's eye), `codeInput` (a one-time code's boxes), `autocomplete`, `maskedEdit`, `comboEdit`, `hotkeyEdit`, `codeEdit` (code, colored) |
-| Numbers, dates, colours | `spin` (`wrap`), `numberSpin` (decimals, a list of the usual), `intEdit`, `numberEdit`, `dragNumber` and `dragNumbers` (dragged across, X Y Z tabs), `schemeEditor` (a scheme from three colours), `slider`, `rangeSlider`, `progress`, `datePicker`, `calendar`, `dateRange`, `timePicker`, `colorPicker` |
-| Lists | `listbox`, `combo`, `checkList`, `grid` (with cell kinds), `gridOf` (a seq of your type), `tree`, `treeGrid`, `iconView`, `lineView`, `dualList`, `propertyGrid` |
+| Text input | `edit` (`maxLen`, `autoExit`), `editArea`, `searchBox`, `inputField` (a form's field: its label, an icon, a caption, an error; a password's eye), `codeInput` (a one-time code's boxes), `autocomplete`, `maskedEdit`, `comboEdit`, `hotkeyEdit`, `codeEdit` (code, colored; a language server's errors, completion and help: `retroui/lspclient`) |
+| Numbers, dates, colours | `spin` (`wrap`), `numberSpin` (decimals, a list of the usual), `intEdit`, `numberEdit`, `dragNumber` and `dragNumbers` (dragged across, X Y Z tabs), `schemeEditor` (a scheme from three colours), `slider`, `rangeSlider`, `progress`, `datePicker`, `calendar`, `dateRange`, `timePicker`, `colorPicker` -- a calendar of several months, its days kept to a range, its own month and year pickers (0.99.35) |
+| Lists | `listbox`, `combo`, `checkList`, `grid` (with cell kinds; columns that stay, `frozen`; a range of cells copied, `cellRange`), `gridOf` (a seq of your type), `tree`, `treeGrid`, `iconView`, `lineView`, `dualList`, `propertyGrid` |
 | Status | `progressRing`, `spinner`, `sparkline`, `usageBar`, `banner`, `toast`, `led`, `pill`, `timeline`, `emptyState`, `busyState`, `statusbar` |
 | Containers | `group`, `card`, `tabs`, `tabStrip`, `expander`, `accordionHeader`, `form`/`field`, `formOf` (a form of your type), `pageView` (pages over pages), `listDetail`, `split`, `vsplit`, `sidePane`, `scrollPanel`, `scrollPage` (a column of a reading width that scrolls), `adaptive`, `row`, `col` |
 | Menus and bars | `menubar`, `menu`, `menuItem`, `submenu`, `undoMenuItems`, `contextMenu`, `popupMenu`, `toolbar`, `statusbar`, `breadcrumb`, `pathBar`, `driveBar`, `pager`, `stepper`, `recordNav`, `findBar`, `trayIcon` (the system's tray) |
 | Dialogs | `dialog`, `msgBox` (with "Don't show this again"), `inputBox`, `progressBox`, `wizard`, `propertySheet` (OK, Cancel, Apply), `saveChangesBox`, `closeGuard`, `aboutBox`, `fileDialog` (3.1), `filePicker` (modern), `propertiesDialog` |
 | Help | `tooltip`, `helpText` (What's This? -- Shift+F1, `startHelpMode` -- and F1), `menuItem(hint = ...)` in the status bar (`menuHint`), the keys' sheet (Ctrl held, `shortcutSheet`), the command search (Ctrl+Shift+P) |
 | Desktop | `mdiArea` / `mdiWindow`, `mdiWindowMenu`, `hotkeyPressed`, `findIn`, `replaceAllIn` |
-| App parts | `settingToggle`, `settingChoice`, `settingSlider`, `settingButtons`, `settingCombo`, `settingLink`, `appearanceSettings`, `avatar`, `factList`, `bottomNav`, `fab`, `captionBar` |
-| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `posterRow`, the simplest; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
+| App parts | `settingToggle`, `settingChoice`, `settingSlider`, `settingButtons`, `settingCombo`, `settingLink`, `appearanceSettings`, `avatar`, `avatarGroup`, `factList`, `bottomNav`, `fab`, `captionBar` |
+| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `drawer` (from any edge), `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `posterRow`, the simplest; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
 | Business views | `chart` (21 kinds), `gauge`, `kanbanBoard`, `ganttView`, `agendaView`, `kpiTile`, `statCard`, `orgChart`, `reportView` |
 | Files | `fileList`, `filePreview`, `folderTree`, `placesView`, `trashList`, `driveBar`, `pathBar`, `textFileView`, `hexFileView`, `runJobDialog` |
 | Media and more | `mapView`, `view3d`, `canvas2d`, `htmlView`, `webView`, `markdownView`, `imageView`, `animation`, `videoView`, `audioView` (any speed) |
@@ -1199,6 +1203,15 @@ app "Notes", 420, 300:
   asleep for real, and pages hidden -- and videos behind -- let go of when memory runs short; `webAppKeys`, a palette's results that come later, a sortable row moved by
   its keys; GeckoView's file chooser, zoom, extensions and tracking levels; the designer knowing
   the dashboard's and the browser's parts; Retro Navigator 0.8.
+- **Another kit's ideas, faster first frames, CI green again** (0.99.35): Vulkan's first
+  pipelines made with the device while the window is made (`vulkanEarlyPipesMs`); the system
+  asked off the frame and its answer kept (`keptAsk`: Android's picture in picture, online,
+  metered, the media session); many dots one command for the shader; a fill under an opaque
+  picture rounded by the shader, `roundedOnce`; a page's first frame counted apart ("SLOW TO SHOW");
+  `warmWebEngine()`; kitty sent only what changed. A grid's frozen columns and a range of
+  cells, calendars of several months, `toggleGroup`, `badge`, `copyButton`, `avatarGroup`,
+  `keyCaps`, `descriptionList`, `drawer`, stepped charts, theme files, a language server in the
+  code editor; lessons 22 and 23; every failure of 0.99.34's CI fixed.
 - **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
   kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
   `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
@@ -4570,7 +4583,9 @@ the terminal's own pixels; elsewhere two pixels a cell in 24-bit colour, the app
 `RETRO_TERM_SCALE` pixels a cell (4) -- its layout and colours, its text too small to read --,
 only the cells that changed written. `RETRO_TERM=kitty` or `cells` chooses. The keys, the text,
 the mouse (presses, drags, the wheel), focus and the terminal's size are followed; the terminal
-is put back as it was when the app ends.
+is put back as it was when the app ends. To kitty (0.99.35) only the part of a frame that
+changed is sent, an edit of the frame it shows, compressed: a caret blinking is a few dozen bytes
+(`RETRO_TERM_EDITS=0` sends whole frames).
 
 ## Shipping to the stores
 
@@ -4982,7 +4997,8 @@ The same workflow checks what has no window of its own to test with a
 fake: the Wayland driver on sway with no screen (`tests/wayland/run.sh`,
 100 % and 150 %), the screen driver with a file as the screen
 (`tests/kiosk/run.sh`), the GTK 4 driver on Xvfb with the CPU's frames and the GPU's
-(`tests/gtk4/run.sh`), the 3D view on the GPU against the CPU
+(`tests/gtk4/run.sh`), the terminal driver in a real kitty (`tests/term/kittycheck.sh`, 0.99.35:
+its pictures read off the screen), the 3D view on the GPU against the CPU
 (`tests/gpu3d`), an app as a web page in Chromium (`tests/web/run.sh`), the
 headless tests as 32-bit programs (`tests/run32.sh`: an `int` as small as
 WebAssembly's), and the store packages with the tools of others and the
@@ -5213,6 +5229,10 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_feedfollow` | a feed held at its end (0.99.34): it starts there and stays as rows come; scrolled up it stays put, "2 new" said and tapped back; older rows asked for at its top once and put in above, what is in view staying |
 | `test_dragnumber` | `dragNumber` (0.99.34): dragged 40 pixels at 0.5 is 20, Shift ten times as fast, kept to its range; a click types in it, Enter and Esc give it the keyboard again, the arrows step it; `dragNumbers` in a row |
 | `test_schemeeditor` | `schemeEditor` (0.99.34): the ready schemes read well light and dark, `darkOf` too; a swatch picks one, Dark makes the other, Copy as code, the preview |
+| `test_v09935` | 0.99.35: `keptAsk` (asked when due, kept, taken once, appended), many dots as one command the pixels of each drawn alone (the CPU's and the GPU's), a fill under an opaque picture rounded by the shader (CPU and GPU the same pixels), `roundedOnce` made once, a bar clipped to its place under which a page still moves |
+| `test_gridrange`, `test_calendarmore` | a grid's frozen columns and its range of cells (Shift, a drag, Ctrl+A, Ctrl+C as tab-separated text); calendars of several months, days that cannot be picked, the months' and the years' views |
+| `test_newcontrols` | 0.99.35's controls: `toggleGroup`, `segmented`, `copyButton`, `avatarGroup`, `keyCaps`, `descriptionList`, `drawer` from each edge, stepped lines and a pie's gaps, theme files read and written |
+| `test_lspclient` | a language server (tests/lsp/fakelsp.nim) started, sent the text, its diagnostics, completion and hover taken in; `codeEdit`'s squiggles and list |
 | `test_frametext` | `frameText` (0.99.34): a frame as lines, its states, a password's text never; `matchesFrameText` written the first time, false and the new one beside it when it changed, RETRO_TEXT_WRITE |
 | `test_dhakirakit` | Dhakira's second brief (0.99.34): `scrollPage`, root's work waking the frame, `harmonyScheme` and `schemePair`, boot and tile and service hooks run with no window, `homeWidgetPicture`, `parseOthers` and the process list's parts |
 | `test_macreal` | a real Cocoa window on macOS (0.99.34, CI): the menu bar as a Mac's -- About first, Settings… with Command+comma, no Exit -- and the system's dark mode followed |

@@ -378,7 +378,7 @@ rest, drawn whole, and its allocations a frame at rest, the costliest first), `n
 the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
 `apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
-`sh tests/wayland/run.sh` (sway), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
+`sh tests/wayland/run.sh` (sway), `sh tests/term/kittycheck.sh` (the terminal driver in a real kitty on Xvfb, 0.99.35: `apt install kitty imagemagick python3-pil`), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
 Xvfb, the CPU and the GPU),
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
 WebAssembly under Node), `python3
@@ -1650,6 +1650,7 @@ starts.
 | `RETRO_DRIVER=x11`, `wayland`, `kms`, `fb`, `term` | the driver on Linux and BSD (else the one there is; `term`, 0.99.34: in the terminal) |
 | `RETRO_TERM=kitty` / `cells` | (0.99.34) the terminal driver's way: pictures or half-block cells (else the terminal says: KITTY_WINDOW_ID, TERM, TERM_PROGRAM; `setTerminalWay`) |
 | `RETRO_TERM_SCALE=4` | (0.99.34) the terminal driver's cells: the app's pixels a cell's width (1-16; `setTerminalScale`) |
+| `RETRO_TERM_EDITS=0` | (0.99.35) the terminal driver sends kitty each frame whole, not an edit of the part that changed (`setTerminalEdits(false)`) |
 | `RETRO_FRAME=classic` / `system` | the 3.1 frame the kit draws, or the system's |
 | `RETRO_CAPTION=1` | the phone's title bar on a desktop (`setPhoneCaption`) |
 | `RETRO_CEF_GPU=1` | (0.99.20, packages/retro_cef) Chromium draws with the GPU; else in software (`--disable-gpu`) |
@@ -1689,6 +1690,7 @@ starts.
 | `RETRO_VULKAN_TURN=1` | tests: Vulkan's frame off the screen drawn turned -- 1 a quarter, 2 a half, 3 three quarters -- as a window's image turned is, and read back turned again (0.99.25) |
 | `RETRO_VULKAN_PREROTATE=0` | Vulkan's window images upright where the screen is held other than its own way, the system turning each frame -- not drawn turned on them (Android's pre-rotation; `vulkanTurn()`; `setVulkanPreRotation(false)`, 0.99.25) |
 | `RETRO_VULKAN_BLOCK_MB=4` | Vulkan's images and buffers made in blocks of that many MB of the device's memory, a piece of one each -- for a driver that limits how many allocations there are (off by default: each an allocation of its own; `setVulkanBlocks`, 0.99.26) |
+| `RETRO_VULKAN_EARLY_PIPES=0` | Vulkan's render pass and first pipelines not made with the device, while the window is made -- with the first frame as before (0.99.35; `setVulkanEarlyPipes(false)`; `vulkanEarlyPipesMs()` how long they took) |
 | `RETRO_VULKAN_TIMING=0` | Vulkan's frames not numbered for the system to say when each was on the glass (VK_GOOGLE_display_timing; `setVulkanTiming(false)`, 0.99.26) |
 | `RETRO_GL_TIMING=0` | Android: OpenGL's frames not timed on the glass (EGL_ANDROID_get_frame_timestamps; `setGlTiming(false)`, 0.99.26) |
 | `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |

@@ -272,6 +272,11 @@ proc buildText(secs: float): string =
             "\n"
     if p.inputs > 0:
       t.add "    input: " & $p.inputs & " frames took it, " & $p.secondPasses & " ran again for it\n"
+    if p.shows > 0:
+      # (0.99.35: the frame it was shown with, each time, apart from its steady frames)
+      t.add "    shown: " & $p.shows & " times, its first frame's own work " &
+            ms(p.showWorkMs / float(p.shows)) & " ms on average, longest " & ms(p.showMaxMs) &
+            " ms (apart from the counts above)\n"
   # (touches)
   var taps, drags: int
   for x in touches:
@@ -322,6 +327,9 @@ proc buildText(secs: float): string =
       if st in {fdFinger, fdGlide}:
         moving += float(c.frames)
         lateMoving += float(c.late)
+    if p.shows > 0 and p.showMaxMs > 4 * turn:
+      t.add "  " & name & ": SLOW TO SHOW -- its first frame " & ms(p.showMaxMs) &
+            " ms the longest of " & $p.shows & " (" & pct(p.showMaxMs, turn) & " of a refresh)\n"
     if all == 0: continue
     let avg = work / all
     if avg > turn / 2 or late / all > 0.05:

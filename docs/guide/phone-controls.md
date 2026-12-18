@@ -2285,6 +2285,49 @@ proc sideMenuBack*(r: Rect)
 The face of a side menu's items drawn outside a `sideMenu` -- a tablet's column of them
 down the left: Gloss's charcoal, the window in the other looks.
 
+## drawer
+
+A panel that slides in from an edge -- `deLeft`, `deRight`, `deTop`, `deBottom` -- over the window, dimmed beside it, `size` pixels wide (or tall): filters, details, settings beside the page. Esc, the phone's Back, a click or a tap beside it close it; `beginDrawer` also takes a title (0.99.35).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![drawer, normal](../controls/drawer-normal.png) | ![drawer, touch screen](../controls/drawer-touch-screen.png) | ![drawer, dark scheme](../controls/drawer-dark-scheme.png) |
+
+```nim
+var drawerShown = true
+var shotOnlyOpen = true
+
+label("The orders, filtered by the panel beside them")
+drawer(drawerShown, deRight, 200):
+  heading("Filters", 3)
+  checkbox("Paid", shotOnlyOpen)
+  discard button("Apply")
+```
+
+**API**
+
+```nim
+template drawer*(open: var bool; edge: DrawerEdge; size: int; body: untyped)
+```
+
+A panel that slides in from `edge` while `open` -- `deLeft`, `deRight`, `deTop`,
+`deBottom` --, over the window, dimmed beside it: `size` pixels wide (from a side) or tall
+(from the top or the bottom), as tall or as wide as the window. Filters, details, settings
+beside the page. Esc, the phone's Back, a click or a tap beside it close it. `beginDrawer`
+also takes a title.
+
+```nim
+proc beginDrawer*(open: var bool; edge = deRight; size = 320; title = ""): bool
+```
+
+Starts a drawer (see `drawer`): true while it is `open`.
+
+```nim
+proc endDrawer*()
+```
+
+Ends a `beginDrawer`.
+
 ## navRail
 
 A tablet's places down its side: an icon each with its name under it, the place shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen wide enough to keep its height for the page. `badges`: a count, or a dot ("•"), on an icon. Up and Down move along it with the focus; Enter or Space chooses. True when the choice changed.

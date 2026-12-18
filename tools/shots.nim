@@ -899,6 +899,15 @@ do:
 opts(looks = phoneLooks, both = true)
 
 
+example("togglegroup", "toggleGroup",
+        "`segmented`'s look with several pressed in at once (0.99.35): bold, italic, underline. A click or a tap presses one in or lets it out; with the focus the arrows move among them and Space presses.",
+        300, 60, ["toggleGroup"], basicNoHover):
+  var shotStyles = [true, false, true]
+do:
+  toggleGroup(["Bold", "Italic", "Underline"], shotStyles, enabled = shotEnabled)
+  aim()
+opts(looks = phoneLooks, both = true)
+
 example("styled", "Control styles: ControlStyle, styled",
         "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle` and `sliderStyle`; for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk` and `styledKnob` draw a face of your own control in a style.",
         380, 130, ["ControlStyle", "Paint", "paint", "styled", "buttonStyle", "segmentStyle", "switchStyle",
@@ -1250,6 +1259,14 @@ example("calendar", "calendar",
 do:
   calendar(calDay, enabled = shotEnabled)
 
+example("calendarmonths", "calendar: months side by side, days that cannot be picked",
+        "`months`: two or three side by side (`calendarSize(months)`). Days that cannot be picked -- before `minDate`, after `maxDate`, weekends with `noWeekends`, those `disabled(day)` says -- struck through, the arrows passing over them. Its title, clicked, shows the year's months, then a dozen years (0.99.35).",
+        560, 210, ["calendar", "calendarSize"], focus4):
+  var calDay2 = date(2026, 2, 17)
+do:
+  calendar(calDay2, enabled = shotEnabled, months = 2, minDate = date(2026, 2, 8),
+           noWeekends = true, disabled = proc (d: Date): bool = d.month == 3 and d.day == 4)
+
 example("daterange", "dateRange, presetRange",
         "From and to, with the ranges people ask for most (This month, Last year...) in a list.",
         460, 60, ["dateRange", "presetRange"], focus4):
@@ -1366,6 +1383,20 @@ do:
          (if c == 1 and r == 0: cellStyle(fg = color(200, 0, 0), bold = true) else: CellStyle()),
        footer = proc (c: int): string =
          (if c == 0: "Total" elif c == 1: "175.955" else: ""))
+
+example("gridrange", "grid: frozen columns, cells chosen as a range",
+        "`frozen`: the columns at the left that stay put when the grid scrolls sideways, the others under them. `cellRange`: cells chosen as in a spreadsheet -- Shift with the arrows or a click, a drag across them, Ctrl+A --, Ctrl+C copying them as tab-separated text; the result's `cells` and `copied` (0.99.35).",
+        420, 150, ["grid"], focus4):
+  var monthCols = @[column("Name", 90), numberColumn("Jan", 60), numberColumn("Feb", 60),
+                    numberColumn("Mar", 60), numberColumn("Apr", 60), numberColumn("May", 60),
+                    numberColumn("Jun", 60)]
+  var monthRows = @[@["Sohar", "12", "14", "9", "22", "17", "30"],
+                    @["Muscat", "40", "38", "41", "45", "52", "60"],
+                    @["Nizwa", "8", "6", "11", "9", "12", "10"],
+                    @["Sur", "5", "7", "6", "8", "9", "11"]]
+  var monthSel = 1
+do:
+  grid(monthCols, monthRows, monthSel, height = 4, frozen = 1, cellRange = true)
 
 example("tree", "tree, branch, leaf",
         "A tree view: `sel` is the path of the node picked (\"My computer/Documents\"). A `branch` shows its children while its `bool` is true, so they can be read only when it is opened.",
@@ -2095,6 +2126,33 @@ example("avatar", "avatar, factList",
     col:
       factList({"Orders": "10", "Best month": "May"})
 
+example("descriptionlist", "descriptionList",
+        "Labels and their values in one to ten columns, a row at a time (0.99.35): an item takes `spans[i]` columns, the last of a row the rest of it; plain, each label small over its value, or `bordered`, a table of label and value cells. Values wrap.",
+        560, 210, ["descriptionList"], std3):
+  discard
+do:
+  descriptionList({"Name": "Sultan Al Isaiee", "Town": "Muscat", "Plan": "Business",
+                   "Address": "Way 3021, building 14, Al Khuwair"}, columns = 3, spans = [1, 1, 1, 3])
+  descriptionList({"Invoice": "INV-2026-114", "Due": "31 Dec 2026", "Amount": "1,250.000 OMR",
+                   "Status": "Paid"}, columns = 2, bordered = true)
+
+example("avatargroup", "avatarGroup, badge, badgeDot, keyCaps, copyButton",
+        "People overlapping in a row, the rest a \"+3\" (`avatarGroup`, the one clicked); a count as a badge, \"99+\" past its `max`, none for 0, and a dot on the control before it (`badgeDot`); a shortcut as keys (`keyCaps(\"Ctrl+Shift+P\")`); a button that copies a text, a check for two seconds after (`copyButton`). 0.99.35.",
+        460, 110, ["avatarGroup", "badge", "badgeDot", "keyCaps", "copyButton"], std3):
+  discard
+do:
+  row:
+    discard avatarGroup(["Sultan Al Isaiee", "Maryam Ali", "Ahmed Said", "Huda Salim", "Khalid Omar",
+                         "Noor Hamed", "Salim Nasser"], limit = 4)
+    badge(7)
+    badge(150)
+    button("Inbox")
+    badgeDot()
+  row:
+    keyCaps("Ctrl+Shift+P")
+    label("INV-2026-114")
+    copyButton("INV-2026-114")
+
 example("bottomnav", "bottomNav, fab",
         "The parts of a phone app: the navigation bar at the bottom and the round floating button. `bottomNav(..., transition = ptSlide)` with `navPages(page): body` (0.99.32) draws the page going and the page coming together as the place changes, slid or faded.",
         360, 160, ["bottomNav", "fab", "navPages"], std3):
@@ -2709,6 +2767,19 @@ do:
       menuShown = false
 opts(looks = phoneLooks, settle = 300, reset = proc () = menuShown = true)
 
+example("drawer", "drawer",
+        "A panel that slides in from an edge -- `deLeft`, `deRight`, `deTop`, `deBottom` -- over the window, dimmed beside it, `size` pixels wide (or tall): filters, details, settings beside the page. Esc, the phone's Back, a click or a tap beside it close it; `beginDrawer` also takes a title (0.99.35).",
+        420, 300, ["drawer", "beginDrawer", "endDrawer", "DrawerEdge"], std3):
+  var drawerShown = true
+  var shotOnlyOpen = true
+do:
+  label("The orders, filtered by the panel beside them")
+  drawer(drawerShown, deRight, 200):
+    heading("Filters", 3)
+    checkbox("Paid", shotOnlyOpen)
+    discard button("Apply")
+opts(settle = 300, reset = proc () = drawerShown = true)
+
 example("navrail", "navRail",
         "A tablet's places down its side: an icon each with its name under it, the place shown on a capsule of the highlight -- what a phone's tab bar is at its foot, on a screen wide enough to keep its height for the page. `badges`: a count, or a dot (\"\u2022\"), on an icon. Up and Down move along it with the focus; Enter or Space chooses. True when the choice changed.",
         360, 300, ["navRail"], std3):
@@ -3045,6 +3116,18 @@ example("simplecharts", "barChart, lineChart, pieChart",
     lineChart([@[3.0, 5, 4, 7, 6], @[2.0, 3, 5, 4, 6]], ["M", "T", "W", "T", "F"],
               ["Sohar", "Muscat"], title = "Guests")
     pieChart([45.0, 30, 25], ["Rooms", "Food", "Spa"], title = "Revenue")
+
+example("steppedchart", "ChartOpts: stepped lines, a donut's gaps",
+        "`stepped`: a line (or an area) as steps, each value held until the next -- a price, a level, a plan. `sliceGap`: the gap between a pie's or a donut's slices, in pixels (0.99.35).",
+        520, 200, ["ChartOpts"], std3):
+  discard
+do:
+  row([-1, -1]):
+    discard chart(chLine, ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+                  [series("Rate", [2.0, 2.0, 2.5, 2.5, 3.25, 3.0])],
+                  ChartOpts(stepped: true, title: "The rate", legend: laNone))
+    discard chart(chDonut, ["Rooms", "Food", "Spa"], [series("Revenue", [45.0, 30, 25])],
+                  ChartOpts(sliceGap: 5, title: "Revenue"))
 
 example("chartkinds", "The 21 kinds of chart",
         "Every kind from one CSV table: `chart(title, kind, table, labelColumn, valueColumns)`. `readCsv` reads a file (comma, semicolon or tab; quotes; a BOM); `writeCsv` saves one.",
@@ -4998,10 +5081,11 @@ proc main() =
     # each finding: name, look, scheme, what; the counts at the end.)
     const content = ["herobanner", "tilemap", "canvas", "canvas2d", "canvas2dpainter", "reportview",
                      "pdfview", "sprites", "texture", "appicon", "qrcode", "codesread", "videoview",
-                     "clockface", "mobilestyle", "actionsheet", "slidetoconfirm"]
+                     "clockface", "mobilestyle", "actionsheet", "slidetoconfirm", "schemeeditor"]
       ## (what they show is the app's, not the scheme's: a picture, a map, a page of paper, a code a
       ## camera reads -- dark on light --, an app's own colours (`MobileStyle`), a light clock and a
-      ## dark one side by side; iOS 6's own silver action sheet and knob on black in Gloss)
+      ## dark one side by side; iOS 6's own silver action sheet and knob on black in Gloss; 0.99.35:
+      ## the scheme editor's card, drawn in the scheme being made -- a light one on a dark page)
     proc luma(c: uint32): int =
       (int((c shr 16) and 255) * 299 + int((c shr 8) and 255) * 587 + int(c and 255) * 114) div 1000
     proc edges(px: seq[uint32]; w, h: int): seq[bool] =

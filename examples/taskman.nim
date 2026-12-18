@@ -750,8 +750,8 @@ proc taskmanFrame*() =
       page = Page(p)
   dialogs()
   if page == pgProcesses and not askEnd and not askTree and not propsOpen: processKeys()
-  # (the next sample: a wake soon after it is due)
-  wakeIn(max(100, interval() div 2))
+  # (0.99.35: no wake of its own -- each sample wakes the window as it comes, `sampleWakes`; this
+  # one, every half interval, was half the frames of the app left alone)
 
 proc taskmanStart*() =
   histFile = dataDir(AppId) / "history.bin"

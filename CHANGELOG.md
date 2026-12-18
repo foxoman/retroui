@@ -1,5 +1,120 @@
 # Changes
 
+## 0.99.35
+
+Nine ideas from looking at another kit, eight things to make the kit faster and its lessons
+whole, and every check CI found failing in 0.99.34 put right: a grid with columns that stay and
+cells copied as a range, a calendar of several months and its own month and year pickers, a
+toggle group, badges, a copy button, avatars in a row, keys drawn as keys, a description list, a
+drawer from any edge, stepped charts, theme files, and the code editor asking a language server;
+Vulkan's first pipelines made with the device, the system asked off the frame, dots drawn as one
+command, rounded pictures without copied corners, a page's first frame counted apart, the web
+engine warmed before the first page, the terminal sent only what changed, two lessons more.
+
+**Controls**
+
+- `grid(..., frozen = 2)`: the first columns stay where they are while the rest scroll under
+  them. `cellRange = true`: a range of cells chosen -- Shift with the arrows, a click and Shift's
+  click, a drag, Ctrl+A --, Ctrl+C putting it on the clipboard as tab-separated text (a
+  spreadsheet's paste); `GridEvent.cells` (top, left, bottom, right) and `copied`.
+  `test_gridrange`.
+- `calendar(d, months = 2)`: months side by side (`calendarSize(months)` how wide); `minDate`,
+  `maxDate`, `noWeekends` and `disabled(day)`: days that cannot be picked, struck through, passed
+  over by the arrows. Its title, clicked, shows the year's twelve months, clicked again a dozen
+  years (the arrows a month, a year there; Esc back). `test_calendarmore`.
+- `toggleGroup(options, on)`: `segmented`'s look, several pressed in at once (bold, italic,
+  underline); a click, Alt and a letter, the arrows and Space; pressed or not to a screen reader.
+- `badge(count, max = 99)` (a count in a pill, "99+" past it, none at 0) and `badgeDot(r)` (a dot
+  at a place's corner: something new there).
+- `copyButton(text)`: a button that puts the text on the clipboard and shows a check for two
+  seconds ("Copied").
+- `avatarGroup(names, limit = 4)`: faces overlapping in a row, "+N" for the rest; the one
+  clicked given back.
+- `keyCaps("Ctrl+Shift+P")`: the keys drawn as keys ("Ctrl++" too).
+- `descriptionList(items, columns = 2, bordered)`: labels and their values in columns, a value
+  over several (`spans`); its layout kept from frame to frame, each pair one item to a screen
+  reader.
+- `drawer(open, deLeft, 320): body` (`beginDrawer`, `endDrawer`): a panel sliding in from any
+  edge -- left, right, top, bottom -- over a shadow, the phone's safe area kept.
+- Charts: `ChartOpts.stepped` (a value held until the next: lines and areas as steps) and
+  `sliceGap` (a pie's or a donut's gap between slices).
+- `test_newcontrols`; their pictures in docs/controls.md.
+
+**Theme files**
+
+- A scheme saved and read as JSON: `schemeJson(s, name)`, `parseScheme(text, s, name)` (why not,
+  when not: "not JSON", "no "ink" colour"), `saveScheme(path, s)`, `loadScheme(path, s)`;
+  docs/scheme.schema.json the file's schema (`SchemeSchema`, an editor's completion and checks).
+  `schemeEditor` has Save... and Open....
+
+**The code editor and a language server**
+
+- `retroui/lspclient`: a language server -- `nimlangserver`, `pylsp`, `clangd` -- started beside
+  the app (`startLanguageServer`) and asked, by the Language Server Protocol, what is wrong in the
+  text, what can be typed at a place, what a word is; its answers read by a thread of its own and
+  taken in by the frames (`pollServer`). `codeEdit(src, server = ls)`: the text sent 300 ms after
+  typing stops, wavy lines under what is wrong (by how bad), Ctrl+Space's list (and after a ".":
+  Up, Down, Enter, Tab, Esc, a click), a word's help where the mouse rests, the message too. Not
+  on Android, iOS and the web. `test_lspclient` (a server of its own, tests/lsp/fakelsp.nim).
+
+**Faster**
+
+- Vulkan: the render pass and the first pipelines -- the ones every window's first frame draws
+  with, for both of the swapchain's orders -- made with the device, from the pipeline cache,
+  while the window is still being made (`vulkanEarlyPipesMs()` how long; the devicecheck's Vulkan
+  line says it; `RETRO_VULKAN_EARLY_PIPES=0` or `setVulkanEarlyPipes(false)` not).
+- The system asked off the frame (`offframe`'s `keptAsk`: asked on the kit's thread every so
+  often or when told, the answer kept, the frame woken only when it changed): Android's picture
+  in picture and its events, online every 5 s, metered every 30 s, the media session's pump. Ramsa
+  TV's player poll named in its spans (downloads, the jobs' answers, media keys).
+- `discs` (up to 4096, apart): one command, one quad a disc drawn by the shader, the CPU's pixels
+  as they were each drawn alone.
+- A fill under an opaque picture that covers its corners -- a card's photo over its ground, a
+  poster's 565 --: the fill cut to the picture's edge (hidden there), the mask rounded by the
+  shader (`masksByShader`), no corners copied and put back; `roundedOnce(r, corner, key, version): body` makes a rounded
+  picture once and draws it from then on (`forgetRoundedOnce`).
+- The frame report counts a page's first frame each time it is shown apart from the rest
+  (`PageReport.shows`, `showWorkMs`, `showMaxMs`, `slowestShow`; "shown: N times" in its text): a
+  first frame's work no longer counted as slow frames. The speed log's WORK line has it, and
+  finds a page "SLOW TO SHOW".
+- `warmWebEngine()`: the web engine started before the first page asks for it (WebKitGTK's
+  thread and web process, WebView2's environment). Navigator 0.8.2 warms it.
+- The terminal driver sends kitty only the part of the frame that changed (an edit of the frame
+  shown) and every picture compressed (zlib, when there): a caret blinking is a few dozen bytes
+  (`RETRO_TERM_EDITS=0` or `setTerminalEdits(false)` the whole frame). tests/term/kittycheck.sh runs an app in a real kitty;
+  CI's Linux job too.
+
+**Lessons**
+
+- Lesson 22, an effect of your own and things that move: a shader drawn by every GPU and by the
+  processor, a thing along a line, a shape into another, an SVG that moves.
+- Lesson 23, work while the app is closed: a check every so often, the device's start, a Quick
+  Settings tile, a service, the home screen's widget.
+
+**Fixed (from CI)**
+
+- The task manager's samples wake the window; a page of tasks checks its reminders once in half a
+  minute, not each frame of the second they fall on, and copies no task to do it (the phone's
+  search allocated nothing again).
+- A window's own caption keeps its title inside the bar: its line, taller than the bar, reached
+  into the page, and no page under it was moved by scrolling (Android's A2 on the emulator);
+  `flatMiss` says what was under a view that was not one colour.
+- The looks' audit allows the scheme editor's swatches (its colours on purpose).
+- macOS: dark mode read from the system's preferences as they are now (`CFPreferences`), not as
+  the app's defaults kept them; `test_macreal` puts the light look back after.
+- GeckoView 162 has no `textContent` on a context element: asked for by reflection (Android 35's
+  build; retro_geckoview 0.2.1).
+- The CEF package's download: CEF's archives are .tar.xz now (retro_cef 0.1.1).
+- Android's devicecheck: each adb call given a minute, each phase timed; the emulator not resized;
+  Android 30's emulator drawn by OpenGL (its Vulkan ended the emulator); auditcheck's page a text
+  field the tap finds, the keyboard closed before Back.
+- Wayland's check waits for sway's output; the live check gives WebView2 45 s; a test of
+  0.99.28's medians a hundredth more.
+- CI's Linux job runs each driver's step even when one before it failed.
+- The 32-bit tests run as a pool -- each started as one ends, not in fours each waiting for its
+  slowest --, one that fails among the others run again alone ("flaky" when it passes then); the
+  web job has three hours (its 32-bit run was cut off at two).
+
 ## 0.99.34
 
 All of the list in one release: the app's own shaders, Lottie and SVG that move as their files

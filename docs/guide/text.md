@@ -107,6 +107,12 @@ proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
 
 A small rounded count or status label ("3", "NEW").
 
+```nim
+proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255))
+```
+
+(0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.
+
 ## icon, iconLabel, image
 
 The 109 pixel icons of the 3.1 manner (`px...`) and the Nerd Fonts symbols (`nf...`) are text: `icon` draws one, `iconLabel` one with a label. `image` draws an `Icon` at its size.

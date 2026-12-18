@@ -1061,6 +1061,107 @@ proc factList*(facts: openArray[(string, string)]; w = 0)
 Label / value lines as a widget: `factList({"Size": "4.5 KB",
 "Modified": "today"})`; long values wrap under themselves.
 
+## descriptionList
+
+Labels and their values in one to ten columns, a row at a time (0.99.35): an item takes `spans[i]` columns, the last of a row the rest of it; plain, each label small over its value, or `bordered`, a table of label and value cells. Values wrap.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![descriptionList, normal](../controls/descriptionlist-normal.png) | ![descriptionList, touch screen](../controls/descriptionlist-touch-screen.png) | ![descriptionList, dark scheme](../controls/descriptionlist-dark-scheme.png) |
+
+```nim
+discard
+
+descriptionList({"Name": "Sultan Al Isaiee", "Town": "Muscat",
+                 "Plan": "Business",
+                 "Address": "Way 3021, building 14, Al Khuwair"}, columns = 3,
+                spans = [1, 1, 1, 3])
+descriptionList({"Invoice": "INV-2026-114", "Due": "31 Dec 2026",
+                 "Amount": "1,250.000 OMR", "Status": "Paid"}, columns = 2,
+                bordered = true)
+```
+
+**API**
+
+```nim
+proc descriptionList*(items: openArray[(string, string)]; columns = 2; bordered = false;
+                      spans: openArray[int] = []; w = 0)
+```
+
+(0.99.35) Labels and their values in `columns` columns (1 to 10), a row at a time: an item
+takes `spans[i]` columns (1 when not given), the last of a row the rest of it. Plain: each
+label small and gray over its value; `bordered`: a table, each label in a shaded cell beside
+its value. Values wrap.
+
+## avatarGroup, badge, badgeDot, keyCaps, copyButton
+
+People overlapping in a row, the rest a "+3" (`avatarGroup`, the one clicked); a count as a badge, "99+" past its `max`, none for 0, and a dot on the control before it (`badgeDot`); a shortcut as keys (`keyCaps("Ctrl+Shift+P")`); a button that copies a text, a check for two seconds after (`copyButton`). 0.99.35.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![avatarGroup, badge, badgeDot, keyCaps, copyButton, normal](../controls/avatargroup-normal.png) | ![avatarGroup, badge, badgeDot, keyCaps, copyButton, touch screen](../controls/avatargroup-touch-screen.png) | ![avatarGroup, badge, badgeDot, keyCaps, copyButton, dark scheme](../controls/avatargroup-dark-scheme.png) |
+
+```nim
+discard
+
+row:
+  discard avatarGroup(["Sultan Al Isaiee", "Maryam Ali", "Ahmed Said",
+                       "Huda Salim", "Khalid Omar", "Noor Hamed", "Salim Nasser"],
+                      limit = 4)
+  badge(7)
+  badge(150)
+  button("Inbox")
+  badgeDot()
+row:
+  keyCaps("Ctrl+Shift+P")
+  label("INV-2026-114")
+  copyButton("INV-2026-114")
+```
+
+**API**
+
+```nim
+proc avatarGroup*(names: openArray[string]; limit = 4; size = 0): int
+```
+
+(0.99.35) People's avatars overlapping in a row, at most `limit` of them, the rest a gray
+"+3"; each ringed in the window's colour. The index of the one clicked (`limit`: the "+3"),
+else -1.
+
+```nim
+proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
+```
+
+A small rounded count or status label ("3", "NEW").
+
+```nim
+proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255))
+```
+
+(0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.
+
+```nim
+proc badgeDot*(r = Rect(); color = color(220, 40, 40); size = 0)
+```
+
+(0.99.35) A dot at the top right of `r` -- the control placed last when none is given --,
+something new there; a ring of the window's colour round it. Takes no room.
+
+```nim
+proc keyCaps*(keys: string; size = 0.9)
+```
+
+(0.99.35) A shortcut as keys to press -- "Ctrl+Shift+P" three caps side by side --, as a
+menu or a help page shows it.
+
+```nim
+proc copyButton*(text: string; tip = "Copy"; key = ""): bool {.discardable.}
+```
+
+(0.99.35) A small button that puts `text` on the clipboard: its icon a check for two seconds
+after, its tip "Copied". `key`: told apart from another copying the same text. True when
+clicked.
+
 ## bottomNav, fab
 
 The parts of a phone app: the navigation bar at the bottom and the round floating button. `bottomNav(..., transition = ptSlide)` with `navPages(page): body` (0.99.32) draws the page going and the page coming together as the place changes, slid or faded.

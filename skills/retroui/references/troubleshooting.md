@@ -1,9 +1,19 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.34 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
+
+## New in 0.99.35
+
+- "SLOW TO SHOW" in the speed log: a page's first frame each time it is shown -- counted apart
+  now (`PageReport.shows`, `showMaxMs`, `slowestShow`): make what that page works out on its
+  first frame lighter, or keep it.
+- A view that never moves its pixels when scrolled: `scrollMoveWhy` says why, `flatMiss` what was
+  under it that was not one colour (draw it clipped to its own place).
+- The terminal driver under kitty sends only what changed (`RETRO_TERM_EDITS=0` the whole frame,
+  for a terminal that draws an edit wrong).
 
 ## New in 0.99.34
 

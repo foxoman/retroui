@@ -115,6 +115,9 @@ NOT_CONTROLS = {
         "restoreCustomColors",
         # begin/end halves of expander and card
         "beginExpander", "endExpander", "beginCard", "endCard",
+        # a scheme as a theme file -- JSON written, read, saved, opened (the scheme editor's Save
+        # and Open are shown)
+        "schemeJson", "parseScheme", "saveScheme", "loadScheme",
     },
     "morecontrols": {
         "hideSnackbar", "snackbarShown", "snackbarLeft",    # snackbar's state
@@ -188,6 +191,8 @@ NOT_CONTROLS = {
     "htmlview": {
         "htmlTitle", "htmlImagesChanged", "htmlZoomStep", "htmlToText",
         "htmlPageInfo",
+        # the web engine started before the first page asks for it (nothing drawn)
+        "warmWebEngine",
         # a page's call to the app answered (`webHandle`'s `WebCall`)
         "reply", "fail", "send", "finish", "closed",
     },
