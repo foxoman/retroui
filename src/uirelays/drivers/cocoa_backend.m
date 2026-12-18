@@ -12,7 +12,8 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
 #import <CoreGraphics/CoreGraphics.h>
-#import <CoreVideo/CoreVideo.h>   /* (the display's refresh: CVDisplayLink) */
+#import <CoreVideo/CoreVideo.h>   /* (the display's refresh: CVDisplayLink, before macOS 14) */
+#import <QuartzCore/QuartzCore.h> /* (macOS 14: the view's own CADisplayLink) */
 #include <mach/mach_time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2872,9 +2873,65 @@ static CVReturn onVblank(CVDisplayLinkRef link, const CVTimeStamp *now, const CV
   return kCVReturnSuccess;
 }
 
+/* (0.99.36, macOS 14 and later: the view's own CADisplayLink -- it follows the window from display
+   to display, and starts again when a display wakes from sleep; CVDisplayLink, deprecated in macOS
+   15, could stop then (an editor's windows froze so). It runs on a thread of its own, its run loop's: the
+   main thread waits for its tick in `cocoa_waitVblank`, as it waited for CVDisplayLink's.) */
+#if defined(MAC_OS_VERSION_14_0)
+@interface RetroVblank : NSObject
+@property (strong) CADisplayLink *link API_AVAILABLE(macos(14.0));
+@end
+@implementation RetroVblank
+- (void)tick:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
+  dispatch_semaphore_signal(vblankSem);
+  /* (not asked for a second: paused -- no wake-ups for an app at rest) */
+  if (CFAbsoluteTimeGetCurrent() - vblankAsked > 1.0) link.paused = YES;
+}
+- (void)resume API_AVAILABLE(macos(14.0)) { self.link.paused = NO; }
+@end
+static RetroVblank *caVblank = nil;
+static NSThread *caThread = nil;
+static int caTried = 0;
+
+static int caStart(void) API_AVAILABLE(macos(14.0)) {
+  if (caTried) return caVblank != nil;
+  if (!mainView) return 0;
+  caTried = 1;
+  if (!vblankSem) vblankSem = dispatch_semaphore_create(0);
+  RetroVblank *v = [RetroVblank new];
+  CADisplayLink *l = [mainView displayLinkWithTarget:v selector:@selector(tick:)];
+  if (!l) return 0;
+  v.link = l;
+  caThread = [[NSThread alloc] initWithBlock:^{
+    [l addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
+    /* (a port of its own: the run loop waits, paused or not, never spins) */
+    [[NSRunLoop currentRunLoop] addPort:[NSMachPort port] forMode:NSDefaultRunLoopMode];
+    for (;;) {
+      @autoreleasepool { [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]]; }
+    }
+  }];
+  caThread.name = @"retroui vblank";
+  caThread.qualityOfService = NSQualityOfServiceUserInteractive;
+  [caThread start];
+  caVblank = v;
+  return 1;
+}
+#endif
+
 /* The display's next refresh waited for (50 ms at most), on the display the window is on: 1 when
    it came. */
 int cocoa_waitVblank(void) {
+#if defined(MAC_OS_VERSION_14_0)
+  if (@available(macOS 14.0, *)) {
+    if (caStart()) {
+      vblankAsked = CFAbsoluteTimeGetCurrent();
+      if (caVblank.link.paused)
+        [caVblank performSelector:@selector(resume) onThread:caThread withObject:nil waitUntilDone:NO];
+      while (dispatch_semaphore_wait(vblankSem, DISPATCH_TIME_NOW) == 0) { }   /* (one gone by already) */
+      return dispatch_semaphore_wait(vblankSem, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) == 0;
+    }
+  }
+#endif
   if (!vblankLink) {
     if (CVDisplayLinkCreateWithActiveCGDisplays(&vblankLink) != kCVReturnSuccess || !vblankLink) {
       vblankLink = NULL;
