@@ -263,7 +263,7 @@ type
     ## The window's own pixels, for an app that draws every pixel itself:
     ## the driver lends it a buffer the screen takes its pixels from (shared
     ## memory, a DIB section), so a frame goes up without being copied on
-    ## the way. Both relays are optional: without them (or when
+    ## the way. Each relay is optional: without them (or when
     ## `lockSurface` gives nil) the pixels go through `blitRGBA` as before.
     lockSurface*: proc (w, h: int): ptr UncheckedArray[uint32] {.nimcall.}
       ## The window's buffer, `w` x `h` device pixels, one row after the
@@ -276,6 +276,9 @@ type
     presentSurface*: proc (r: Rect) {.nimcall.}
       ## The buffer's rectangle `r` (device pixels) put on the window;
       ## `refresh` shows what was presented since the last one.
+    dropSurface*: proc () {.nimcall.}
+      ## The buffer given back to the system while the window is not seen
+      ## (optional): the next `lockSurface` lends a new one.
 
   WindowsRelays* = object
     ## More windows than the program's own: a tool window, a second view on

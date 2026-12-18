@@ -14,6 +14,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreVideo/CoreVideo.h>   /* (the display's refresh: CVDisplayLink, before macOS 14) */
 #import <QuartzCore/QuartzCore.h> /* (macOS 14: the view's own CADisplayLink) */
+#import <IOSurface/IOSurface.h>   /* (RETRO_MAC_IOSURFACE=1: the frame shown from one: ioRefresh) */
 #include <mach/mach_time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -538,6 +539,7 @@ void cocoa_renderText(int handle, const char *text, int w, int h,
 static CGContextRef backingCtx = NULL;
 static int backingW = 0, backingH = 0;
 static int clearOn = 0;   /* the window shows what is behind it: its pixels' alpha (cocoa_setClear) */
+static CALayer *ioLayer = nil;   /* (RETRO_MAC_IOSURFACE=1: the layer showing the frame -- ioRefresh) */
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 static NSOpenGLContext *glCtx = nil;   /* (0.99.3: the GPU renderer's, on the main view: cocoa_glStart) */
@@ -1095,6 +1097,7 @@ static CGContextRef ctxForView(NSView *v);
 
 - (void)drawRect:(NSRect)dirtyRect {
   if (glCtx) return;     /* (0.99.3: the GPU renderer draws the view: its own surface) */
+  if (ioLayer && ioLayer.superlayer == self.layer) return;   /* (shown by the IOSurfaces' layer) */
   CGContextRef source = ctxForView(self);
   if (!source) return;
   CGContextRef viewCtx = [[NSGraphicsContext currentContext] CGContext];
@@ -1917,9 +1920,115 @@ void cocoa_getWindowLayout(int *outW, int *outH, int *outScaleX, int *outScaleY)
 
 static NSView *targetView(void);
 
+/* ---- the frame shown from an IOSurface by a layer of its own (opt in) ---------------------------
+
+   RETRO_MAC_IOSURFACE=1: at each refresh what changed is copied from the window's bitmap into one
+   of two IOSurfaces, which a layer over the view then shows -- the window server takes its pixels
+   as they are: no drawRect:, no image made of the bitmap and drawn each time. The main window drawn
+   by the processor only, not a clear one; when the surfaces cannot be made, drawRect: as before. */
+static int ioWanted = -1;
+static IOSurfaceRef ioSurf[2];
+static int ioShown = 0;                /* (the one the layer shows) */
+static size_t ioW = 0, ioH = 0;
+static CGRect ioLast;                  /* (device pixels the other one has not had yet) */
+
+static void ioDrop(void) {
+  for (int i = 0; i < 2; i++)
+    if (ioSurf[i]) { CFRelease(ioSurf[i]); ioSurf[i] = NULL; }
+  ioW = ioH = 0;
+  if (ioLayer) { [ioLayer removeFromSuperlayer]; ioLayer = nil; }
+}
+
+static IOSurfaceRef ioMake(size_t w, size_t h) {
+  NSDictionary *props = @{
+    (__bridge NSString *)kIOSurfaceWidth: @(w),
+    (__bridge NSString *)kIOSurfaceHeight: @(h),
+    (__bridge NSString *)kIOSurfaceBytesPerElement: @4,
+    (__bridge NSString *)kIOSurfacePixelFormat: @(kCVPixelFormatType_32BGRA)};
+  return IOSurfaceCreate((__bridge CFDictionaryRef)props);
+}
+
+/* The bitmap's rectangle `r` (device pixels, inside it) into `s`, made opaque: the program leaves
+   the top byte as it likes. */
+static void ioCopy(IOSurfaceRef s, CGRect r) {
+  const uint8_t *src = CGBitmapContextGetData(backingCtx);
+  size_t from = CGBitmapContextGetBytesPerRow(backingCtx);
+  IOSurfaceLock(s, 0, NULL);
+  uint8_t *dst = IOSurfaceGetBaseAddress(s);
+  size_t to = IOSurfaceGetBytesPerRow(s);
+  size_t x0 = (size_t)r.origin.x, y0 = (size_t)r.origin.y;
+  size_t w = (size_t)r.size.width, h = (size_t)r.size.height;
+  for (size_t y = y0; y < y0 + h; y++) {
+    const uint32_t *a = (const uint32_t *)(src + y * from) + x0;
+    uint32_t *b = (uint32_t *)(dst + y * to) + x0;
+    for (size_t x = 0; x < w; x++) b[x] = a[x] | 0xFF000000u;
+  }
+  IOSurfaceUnlock(s, 0, NULL);
+}
+
+/* The refresh shown by the IOSurfaces' layer: 1; 0 where it is not used (drawRect: then). */
+static int ioRefresh(NSView *v) {
+  if (v != (NSView *)mainView) return 0;
+  if (ioWanted < 0) {
+    const char *e = getenv("RETRO_MAC_IOSURFACE");
+    ioWanted = e && strcmp(e, "1") == 0;
+  }
+  if (!ioWanted || clearOn || glCtx || !backingCtx) {
+    if (ioLayer) ioDrop();
+    return 0;
+  }
+  size_t w = CGBitmapContextGetWidth(backingCtx), h = CGBitmapContextGetHeight(backingCtx);
+  CGFloat sc = backingScale > 0 ? backingScale : 1.0;
+  CGRect all = CGRectMake(0, 0, w, h);
+  CGRect r;
+  if (w != ioW || h != ioH) {
+    for (int i = 0; i < 2; i++) {
+      if (ioSurf[i]) CFRelease(ioSurf[i]);
+      ioSurf[i] = ioMake(w, h);
+    }
+    if (!ioSurf[0] || !ioSurf[1]) { ioWanted = 0; ioDrop(); return 0; }
+    ioW = w;
+    ioH = h;
+    ioLast = all;
+    r = all;
+  } else if (dirtyAll || CGRectIsEmpty(dirtyPts)) {
+    r = all;
+  } else {
+    r = CGRectIntersection(CGRectIntegral(CGRectMake(dirtyPts.origin.x * sc, dirtyPts.origin.y * sc,
+                                                     dirtyPts.size.width * sc, dirtyPts.size.height * sc)), all);
+  }
+  /* (the one not shown was last written two refreshes ago: what changed since then) */
+  int back = 1 - ioShown;
+  CGRect c = CGRectIsEmpty(ioLast) ? r : (CGRectIsEmpty(r) ? ioLast : CGRectUnion(r, ioLast));
+  if (!CGRectIsEmpty(c)) ioCopy(ioSurf[back], c);
+  if (!ioLayer) {
+    [v setWantsLayer:YES];
+    ioLayer = [CALayer layer];
+    ioLayer.opaque = YES;
+    ioLayer.contentsGravity = kCAGravityTopLeft;
+    ioLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+    [v.layer addSublayer:ioLayer];
+  }
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  ioLayer.frame = v.bounds;
+  ioLayer.contentsScale = sc;
+  ioLayer.contents = (__bridge id)ioSurf[back];
+  [CATransaction commit];
+  [CATransaction flush];
+  ioShown = back;
+  ioLast = r;
+  return 1;
+}
+
 void cocoa_refresh(void) {
   @autoreleasepool {
     NSView *v = targetView();
+    if (ioRefresh(v)) {
+      dirtyPts = CGRectNull;
+      dirtyAll = 0;
+      return;
+    }
     if (dirtyAll || CGRectIsEmpty(dirtyPts)) [v setNeedsDisplay:YES];
     else [v setNeedsDisplayInRect:NSRectFromCGRect(dirtyPts)];
     dirtyPts = CGRectNull;
