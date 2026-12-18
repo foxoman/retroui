@@ -1903,6 +1903,36 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.36 taught** (keep to it):
+  - A shape covered by the GPU's shader gives the CPU's pixels when the shader computes what the
+    raster computes: each edge's part in the pixel's row, the area right of it in the pixel (an
+    integral, not a sample), what lies left of the tile carried per row -- every row of a closed
+    outline sums to nothing, so a tile needs only its own edges and that carry. Check it against
+    the CPU on every language the shader is made in (OpenGL, `RETRO_GLES2=1`, Vulkan).
+  - A loop in a shader that taps a texture taps at level 0 (`TAP`, `textureLod`; `texture` only
+    under `RETRO_GLES2`) and is not unrolled: Direct3D's compiler and OpenGL ES 2 both.
+  - Data in the colour atlas is read raw (its bytes as they lie, B G R A of a `uint32`): two bytes
+    a number, the nearest texel, never a filtered one.
+  - A shape drawn without its mask kept (strips, covered by the GPU) is noted (`noteSeen`): drawn
+    again, it is made a mask and kept -- a shape that stays costs nothing after its second frame.
+  - A part that changes only with the clock is drawn again alone (`timedPart`), its commands put
+    back in place; the app's frames still come, but four times a second, not sixty.
+  - Android 16 sends Back to the newest callback of the focused window: a view laid in the app's
+    own window (under the app's picture) never registers one -- it would take every Back gesture
+    for good. Back stays the app's there, as the key always was.
+  - A view that takes the keyboard for a box round another (a page's root) gives it to the view in
+    it first (`FOCUS_AFTER_DESCENDANTS`), or the box keeps the focus and the page gets no keys.
+  - What an app holds on purpose is counted once a document, not once a window: Window > New
+    Window shares the document, and the soak's count half way in was 50 MB short.
+  - A check of a real program waits for what it looks for (a file beside it, the first frame), not
+    a fixed time: kitty's first frame came after 2.5 s on CI.
+  - The kit's lazy work in a frame -- a font unpacked and read at its first use, a hook at the
+    frame's start -- is timed and named as the kit's: a stretch of "the app's own code" holds only
+    the app's. A symbol only FreeSerif has (✓) unpacks FreeSerif the first time it is drawn.
+  - Medians of different sets do not add up: a split of a time is taken on the same samples
+    (input to the frame given, given to the glass -- for the same inputs).
+  - Vulkan's VK_SUBOPTIMAL_KHR still shows: the swapchain is made again only when the surface's
+    size or transform changed (a refresh rate's change said it on a Maleoon), and the span says why.
 - **What 0.99.35 taught** (keep to it):
   - Two things drawn over one another in a mask's corner are each rounded by the GPU, the one under
     showing at the edge: a fill under a picture is cut to the picture's edge instead -- only under

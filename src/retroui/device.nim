@@ -379,6 +379,7 @@ proc singleInstance*(id = ""): bool =
       for f in inboxFiles(dir): removeFile(f)    # (a copy's that ended before it was read)
     except CatchableError: discard
     beginFrameHooks.add readInbox
+    nameFrameHook(readInbox, "what was shared or opened with the app")   # (0.99.36: the frame report names it)
     when compileOption("threads"): createThread(inboxWatcher, watchInbox, dir)
     true
 

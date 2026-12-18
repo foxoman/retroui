@@ -70,7 +70,8 @@ label ellipsize("A long title that does not fit in the room it has", dp(220))
 proc ellipsize*(s: string; maxW: int; st = TextStyle()): string
 ```
 
-`s`, cut short with "..." to fit `maxW` pixels.
+`s`, cut short with "..." to fit `maxW` pixels (between letters as the caret steps: a
+letter's marks, an emoji kept with it).
 
 ```nim
 proc ellipsizeMiddle*(s: string; maxW: int; st = TextStyle()): string

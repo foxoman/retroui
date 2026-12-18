@@ -132,6 +132,7 @@ proc kitRestore() {.nimcall.} =
 if keepsState():
   keepers.add (name: "retroui.kit", save: proc (): JsonNode {.closure.} = kitSave())
   beginFrameHooks.add kitRestore
+  nameFrameHook(kitRestore, "the state put back")   # (0.99.36: the frame report names it)
   hooked = true
   endFrameHooks.add keepTick
   stopAppHooks.add proc () {.nimcall.} = saveKept()

@@ -263,6 +263,7 @@ proc submit(r: sink Runner) =
   if not hooked:
     hooked = true
     beginFrameHooks.add checkJobs
+    nameFrameHook(checkJobs, "jobs ended, their onDone")   # (0.99.36: the frame report names it)
   withLock lock:
     pool.queue.add r
   signal(cond)

@@ -217,7 +217,12 @@ public class RetroActivity extends NativeActivity {
   static void onBackOfView(final View v, final Runnable run) {
     if (Build.VERSION.SDK_INT < 33) return;
     v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-      public void onViewAttachedToWindow(View w) { onBack(w, run); }
+      public void onViewAttachedToWindow(View w) {
+        // (0.99.36: only a view that is its window -- a page laid under the app's picture is in the
+        // app's own window, where its callback, the newest, took every Back gesture from the app
+        // for good; there Back is the app's, which gives the keyboard back to it)
+        if (w.getRootView() == w) onBack(w, run);
+      }
       public void onViewDetachedFromWindow(View w) { }
     });
   }

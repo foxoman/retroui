@@ -1,9 +1,18 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
+
+## New in 0.99.36
+
+- A shape on the GPU a level off the CPU's at its edge, or a GPU that draws a shape wrong: try
+  `RETRO_GPU_PATHS=0` (masks made on the CPU, as before) and say which GPU in the issue.
+  `RETRO_GPU_COVER=0` and `RETRO_GPU_JOIN=0` likewise for something hidden or drawn in the wrong
+  order on the GPU only.
+- A soak's "held" count of an app with an image in two windows: count each document once in
+  `heldAccounted`.
 
 ## New in 0.99.35
 

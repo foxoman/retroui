@@ -64,7 +64,7 @@ proc readIndex(s: string; at: int): (seq[(int, int)], int) =
   for i in 0 .. count:
     var v = 0
     for k in 0 ..< offSize: v = (v shl 8) or u8(s, at + 3 + i * offSize + k)
-    offs[i] = v
+    offs[i] = clamp(v, 0, s.len)          # (0.99.36: four bytes past the file -- past an int of 32 bits)
   var items: seq[(int, int)]
   for i in 0 ..< count: items.add cffItem(s, base + offs[i], base + offs[i + 1])
   (items, base + offs[count])

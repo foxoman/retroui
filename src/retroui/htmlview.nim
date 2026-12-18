@@ -1921,6 +1921,7 @@ proc webOf(key: string): WebState =
   if not hooked:
     hooked = true
     beginFrameHooks.add webFrameHook
+    nameFrameHook(webFrameHook, "web pages' news")   # (0.99.36: the frame report names it)
     stopAppHooks.add webStopAll
     onMemoryPressure(websLetGo)
 

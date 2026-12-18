@@ -20,7 +20,7 @@
 ## (FreeSans, a font from a file) is shaped by them (`otshape`): its joining forms from
 ## GSUB, its marks where GPOS puts them.
 
-import std/[tables, unicode, locks, algorithm]
+import std/[tables, unicode, locks, algorithm, monotimes, times]
 import ttf, arabicdata, unpacking, otshape, lru
 
 type
@@ -270,8 +270,36 @@ proc threadFace*(id: FaceId): Face =
     result = parseFace(faceBytes(id))
     if userVar[id].len > 0: result = result.variation(userVar[id])
 
+var
+  faceDepth = 0
+  facesMadeUs*: int64
+    ## (0.99.36) The time spent unpacking and reading the built-in faces and the fonts given, as
+    ## they were first used, since the start (microseconds; the screen's thread's): the frame
+    ## report takes it out of the app's own code and names it.
+  facesMadeNow*: seq[tuple[id: FaceId; us: int]]
+    ## (0.99.36) The faces first used since the frame report last took them (it empties it).
+
+proc faceMake(id: FaceId): Face
+
 proc face*(id: FaceId): Face =
   ## The parsed face `id` (parsed on first use).
+  if faces[id] == nil:
+    # (0.99.36: its first use timed -- FreeSerif unpacked and read for a check mark is 8 ms here,
+    # 17 on a phone, and the report counted it as the app's code)
+    let t0 = getMonoTime()
+    inc faceDepth
+    try:
+      discard faceMake(id)
+    finally:
+      dec faceDepth
+    if faceDepth == 0:
+      let us = int((getMonoTime() - t0).inMicroseconds)
+      facesMadeUs += us
+      if facesMadeNow.len < 16: facesMadeNow.add (id, us)
+  faces[id]
+
+proc faceMake(id: FaceId): Face =
+  ## (`face`'s first use: the face unpacked and read)
   if faces[id] == nil:
     let d = dataOf(id)
     if userVar[id].len > 0:

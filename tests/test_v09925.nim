@@ -63,6 +63,8 @@ else:
     popClip()
   startApp("turned", W, H)
   setGpuApis([gaVulkan])
+  gpuPathCover = false        # (0.99.36: the shape's mask each time -- covered by the GPU the first time, its
+                              # mask the next, a level apart at its edge)
   var shots: array[4, seq[uint32]]
   var buffers: array[4, seq[uint32]]
   for turn in 0 .. 3:
@@ -74,6 +76,7 @@ else:
     shots[turn] = gpuSnapshot()
     buffers[turn] = buffer
   delEnv("RETRO_VULKAN_TURN")
+  gpuPathCover = true
   check drawnWithGpu() and gpuApi() == gaVulkan, "Vulkan draws (" & gpuDescription() & ")"
   for turn in 1 .. 3:
     var differ = 0

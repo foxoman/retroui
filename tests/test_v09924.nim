@@ -184,6 +184,7 @@ else:
         pts.add (cx + r * cos(t), cy + r * sin(t))
       polygon(pts, color(uint8(40 + i * 30), 120, 200, uint8(if i mod 2 == 0: 255 else: 150)))
   startApp("strips", W, H)
+  gpuPathCover = false        # (0.99.36: by strips, not covered by the GPU)
   setGpuApis([gaVulkan])
   setGpuMode(gmGpu)
   invalidate()
@@ -206,6 +207,7 @@ else:
         "shapes not drawn before by strips -- their edges alone sent --: the pixels of their whole masks (" &
         $differ & " differ)"
   gpuStrips = true
+  gpuPathCover = true
   setGpuMode(gmCpu)
 
 echo "test_v09924: ", passed, " checks passed"

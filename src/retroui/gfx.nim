@@ -656,6 +656,100 @@ proc contentClip(cl, view: Rect; offset: int): Rect {.inline.} =
   let foot = if cl.y + cl.h >= view.y + view.h: 1_000_000 else: cl.y + cl.h + offset
   rect(cl.x, top, cl.w, foot - top)
 
+# ---- (0.99.36) parts drawn again by the time alone: GPUI's timed transformations ---------------------
+
+type
+  TimedDraw* = proc (r: Rect; c: Color; arg: float; now: int) {.nimcall.}
+    ## (0.99.36) What a part that moves with the time draws at `now` (ms, the kit's clock): a
+    ## spinner's dots at that moment, in `r`, `c` and `arg` as `timedPart` was given them.
+  TimedPart = object
+    layer, a, b: int                # (its commands: layer `layer`, a ..< b)
+    r, clip: Rect
+    c: Color
+    arg: float
+    every: int
+    draw: TimedDraw
+
+var
+  timedParts: seq[TimedPart]
+  timedFrame = -1                   # (the frame they were drawn in: `drawCount`)
+  timedAt = 0                       # (when they were drawn last)
+  timedRedraws*: int
+    ## (0.99.36) Frames drawn again by the time alone (`timedPart`) -- the app's code not run --,
+    ## since the start.
+
+proc timedPart*(r: Rect; everyMs: int; draw: TimedDraw; now: int; c = Color(); arg = 0.0): bool {.discardable.} =
+  ## (0.99.36) Draws `draw(r, c, arg, now)` here and keeps it: while nothing else wants a frame
+  ## -- no input, no `wakeIn` sooner --, the kit draws it again every `everyMs` by itself, the
+  ## rest of the frame as it was, the app's code not run (GPUI's timed transformations: a
+  ## spinner's frames cost next to nothing). True when it was kept -- false in a mirrored or
+  ## fading part, where it is only drawn: then ask for the frames yourself (`wakeInShown`).
+  ## What `draw` draws depends on `now` and its arguments only.
+  if timedFrame != drawCount:
+    timedParts.setLen(0)
+    timedFrame = drawCount
+  let a = layers[curLayer].len
+  draw(r, c, arg, now)
+  if mirrorW > 0 or fadeOpen.len > 0 or everyMs <= 0: return false
+  timedParts.add TimedPart(layer: curLayer, a: a, b: layers[curLayer].len, r: r, clip: curClip, c: c,
+                           arg: arg, every: everyMs, draw: draw)
+  timedAt = now
+  true
+
+proc timedDue*(): int =
+  ## (0.99.36) When the frame's timed parts (`timedPart`) are to be drawn again (ms, the kit's
+  ## clock); 0: it has none.
+  if timedParts.len == 0 or timedFrame != drawCount: return 0
+  var every = high(int)
+  for p in timedParts: every = min(every, p.every)
+  timedAt + every
+
+proc redrawTimed*(now: int): bool =
+  ## (0.99.36) The frame's timed parts drawn again at `now`, in place of what they drew -- the rest
+  ## of the frame's commands as they are; true when done (then `present` shows it). False when
+  ## the frame has changed under them: a whole frame is wanted.
+  if timedParts.len == 0 or timedFrame != drawCount: return false
+  for p in timedParts:
+    if p.layer notin 0 ..< MaxLayers or p.a > p.b or p.b > layers[p.layer].len: return false
+  let keepLayer = curLayer
+  let keepClip = curClip
+  var moved = false
+  for k in 0 ..< timedParts.len:
+    let l = timedParts[k].layer
+    curLayer = l
+    curClip = timedParts[k].clip
+    let mark = layers[l].len
+    timedParts[k].draw(timedParts[k].r, timedParts[k].c, timedParts[k].arg, now)
+    let n = layers[l].len - mark
+    let (a, b) = (timedParts[k].a, timedParts[k].b)
+    if n == b - a:
+      for j in 0 ..< n: layers[l][a + j] = layers[l][mark + j]
+      layers[l].setLen(mark)
+    else:
+      # (as many commands as it drew now, where it drew before; those after it on its layer moved)
+      var nl = newSeqOfCap[Cmd](mark - (b - a) + n)
+      if a > 0: nl.add layers[l].toOpenArray(0, a - 1)
+      nl.add layers[l].toOpenArray(mark, mark + n - 1)
+      if mark > b: nl.add layers[l].toOpenArray(b, mark - 1)
+      layers[l] = move nl
+      let d = n - (b - a)
+      for q in k + 1 ..< timedParts.len:
+        if timedParts[q].layer == l and timedParts[q].a >= b:
+          timedParts[q].a += d
+          timedParts[q].b += d
+      timedParts[k].b = a + n
+      moved = true
+  curLayer = keepLayer
+  curClip = keepClip
+  if moved: scrollNoteCount = 0     # (the views' commands are where their notes say no more)
+  # (the frame's hash anew, from its commands: `present` compares it, then its tiles)
+  frameHash = 0xcbf29ce484222325'u64 xor uint64(now)
+  for l in 0 ..< MaxLayers:
+    for c in layers[l]: mix(frameHash, c.h xor (uint64(l) shl 61))
+  timedAt = now
+  inc timedRedraws
+  true
+
 proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect()) =
   ## A view in `area` (logical pixels) whose content, scrolled `offset` pixels, is the commands of
   ## the current layer from `mark` to now, a flat color under it (`flat`): when only its scroll

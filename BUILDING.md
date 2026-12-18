@@ -450,10 +450,13 @@ Under ThreadSanitizer (0.99.29; the nightly run's "threads" job, the tests whose
 threads -- not the ones that play media: GStreamer's and GLib's own reports are theirs):
 
 ```sh
-TSAN_OPTIONS="report_thread_leaks=0 halt_on_error=1" \
+TSAN_OPTIONS="report_thread_leaks=0 halt_on_error=1 suppressions=$PWD/tests/tsan.supp" \
 nim c -r --hints:off --cc:clang -d:useMalloc --debugger:native \
   --passC:"-fsanitize=thread -fno-omit-frame-pointer" --passL:-fsanitize=thread tests/test_parallel.nim
 ```
+
+`tests/tsan.supp` (0.99.36) leaves out what is Nim's own, not the kit's: `getAllocStats` reading
+the allocator's counters as another thread counts (the tests built with `-d:nimAllocStats`).
 
 ---
 
@@ -1708,6 +1711,9 @@ starts.
 | `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `memoryPartsOn`, 0.99.26) |
 | `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
 | `RETRO_GPU_STRIPS=0` | A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a chart's area -- sent as its whole mask, not by rows of four with only its edges' coverage sent (`setGpuStrips(false)`, 0.99.24; the same pixels either way) |
+| `RETRO_GPU_COVER=0` | (0.99.36) everything the GPU is given drawn: not what a later opaque fill covers left out, a fill partly under one not cut to what shows, a big rounded shape's middle drawn by its shader (`setGpuCoverCut(false)`; the same pixels either way) |
+| `RETRO_GPU_JOIN=0` | (0.99.36) each of the GPU's batches drawn where it came, none joined with an earlier one of its kind (`setGpuJoinBatches(false)`; the same pixels either way) |
+| `RETRO_GPU_PATHS=0` | (0.99.36) a shape the GPU has not drawn before made a mask on the CPU, not covered by the GPU's shader from its edges (`setGpuPaths(false)`; the same pixels to a level) |
 | `RETRO_GL_PROGRAMS=0` | OpenGL's programs compiled at every start, not kept on the disk as the driver's binaries (`setGlPrograms(false)`, 0.99.24) |
 | `RETRO_VULKAN_INCREMENTAL=0` | Vulkan shows each frame without telling the system what changed (VK_KHR_incremental_present, used where the device has it: `setVulkanIncremental(false)`, 0.99.24) |
 | `RETRO_INSTANCING=0` | The GPU is sent each rectangle as its four corners (40 bytes each), not one record of 64 drawn as an instance -- OpenGL ES 3, OpenGL 3.3 and Vulkan do (`gpuDrawsInstances()`; `setInstancing(false)`, 0.99.23) |

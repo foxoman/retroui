@@ -203,6 +203,7 @@ proc track(p: Playing): SoundId =
   if p.backend == beGst and not hooked:
     hooked = true
     beginFrameHooks.add pollSounds
+    nameFrameHook(pollSounds, "sounds")   # (0.99.36: the frame report names it)
 
 # ---- playing --------------------------------------------------------------------------------------
 
@@ -362,6 +363,10 @@ proc uiSound*(kind: UiSound; volume = 1.0) =
 
 # ---- animations ---------------------------------------------------------------------------------
 
+const AnimFramesKept = 4_000_000          # (pixels of all its frames: past them, one picture shown)
+var animShown: Table[Id, tuple[src: pointer; k: int; b: Bitmap]]
+  ## (0.99.36: a long animation's picture shown, by its control)
+
 proc animation*(frames: openArray[GifFrame]; height = 0; w = 0; paused = false;
                 key = ""): Rect {.discardable.} =
   ## Plays the frames of `loadGif` round and round, each for its delay; the
@@ -395,7 +400,23 @@ proc animation*(frames: openArray[GifFrame]; height = 0; w = 0; paused = false;
   if not paused and frames.len > 1:
     wakeInShown(r, at + max(10, frames[k].delayMs) - t, "an animation (GIF)")   # (out of view: no frames)
   state(id) = st
-  drawBitmap(r, frames[k].image)
+  if frames.len > 1 and fw * fh * frames.len > AnimFramesKept:
+    # (0.99.36: a long one -- its frames together more than 16 MB -- shown in one picture of its
+    # own, each frame copied into it as it comes: the GPU holds one texture for it, not one a frame
+    # until its budget lets them go -- GPUI's atlas held a long GIF's every frame)
+    var e = animShown.getOrDefault(id)
+    if e.b == nil or e.b.w != fw or e.b.h != fh or e.src != cast[pointer](unsafeAddr frames[0]):
+      if animShown.len >= 8: animShown.clear()           # (the ones shown now made again: a few)
+      e = (cast[pointer](unsafeAddr frames[0]), -1, newBitmap(fw, fh))
+    if e.k != k and frames[k].image.px.len == fw * fh:
+      copyMem(addr e.b.px[0], unsafeAddr frames[k].image.px[0], fw * fh * sizeof(uint32))
+      e.b.opaque = frames[k].image.opaque
+      e.b.changed()
+      e.k = k
+    animShown[id] = e
+    drawBitmap(r, e.b)
+  else:
+    drawBitmap(r, frames[k].image)
   ui.lastId = id
   ui.lastRect = r
   r

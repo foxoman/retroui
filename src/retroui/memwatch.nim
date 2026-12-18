@@ -754,6 +754,7 @@ proc onMemoryPressure*(p: proc (level: MemoryPressure) {.closure.}) =
 
 # (every program of the kit watches its memory: the frames' hook)
 beginFrameHooks.add watchTick
+nameFrameHook(watchTick, "memory watched")   # (0.99.36: the frame report names it)
 
 # (0.99.11: the drawing's caches by the device's memory -- a 4 GB tablet keeps 61 MB of pictures'
 # textures, 20 MB of their smaller copies, 6 MB of glyphs; a desktop as before. The app may set

@@ -1212,6 +1212,15 @@ app "Notes", 420, 300:
   cells, calendars of several months, `toggleGroup`, `badge`, `copyButton`, `avatarGroup`,
   `keyCaps`, `descriptionList`, `drawer`, stepped charts, theme files, a language server in the
   code editor; lessons 22 and 23; every failure of 0.99.34's CI fixed.
+- **GPUI's November, the kit's way** (0.99.36): macOS's refresh through the view's own display
+  link (macOS 14); the GPU's batches joined where nothing between them touches; what later fills
+  cover not drawn (`gpuCut`); a shape not drawn before covered by the GPU's shader from its
+  edges, no mask made on the CPU (`gpuPathsCovered`); a spinner and a shimmer drawn again by the
+  time alone (`timedPart`), the app's frames four a second; an emoji, a flag, a letter's marks
+  never cut in two; a long GIF through one picture. From Ramsa TV's log: a font's first use, a
+  frame's set-up and input to the glass named in their parts, Vulkan's swapchain kept on a
+  "suboptimal" that changed nothing. Android 16's Back and keys with a web page, every failure of
+  0.99.35's CI and nightly fixed.
 - **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
   kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
   `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
@@ -5230,6 +5239,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_dragnumber` | `dragNumber` (0.99.34): dragged 40 pixels at 0.5 is 20, Shift ten times as fast, kept to its range; a click types in it, Enter and Esc give it the keyboard again, the arrows step it; `dragNumbers` in a row |
 | `test_schemeeditor` | `schemeEditor` (0.99.34): the ready schemes read well light and dark, `darkOf` too; a swatch picks one, Dark makes the other, Copy as code, the preview |
 | `test_v09935` | 0.99.35: `keptAsk` (asked when due, kept, taken once, appended), many dots as one command the pixels of each drawn alone (the CPU's and the GPU's), a fill under an opaque picture rounded by the shader (CPU and GPU the same pixels), `roundedOnce` made once, a bar clipped to its place under which a page still moves |
+| `test_v09936` | 0.99.36: clusters (a family of emoji, flags, skin tones, marks) never cut by `ellipsize` or `ellipsizeMiddle`; a spinner and a shimmer drawn again by the time alone, the app's code not run, as a whole frame would; a long animation through one picture (one texture on the GPU); the GPU's overdraw cut, its batches joined and shapes covered by its shader, each the CPU's pixels (OpenGL, OpenGL ES 2, Vulkan) |
 | `test_gridrange`, `test_calendarmore` | a grid's frozen columns and its range of cells (Shift, a drag, Ctrl+A, Ctrl+C as tab-separated text); calendars of several months, days that cannot be picked, the months' and the years' views |
 | `test_newcontrols` | 0.99.35's controls: `toggleGroup`, `segmented`, `copyButton`, `avatarGroup`, `keyCaps`, `descriptionList`, `drawer` from each edge, stepped lines and a pie's gaps, theme files read and written |
 | `test_lspclient` | a language server (tests/lsp/fakelsp.nim) started, sent the text, its diagnostics, completion and hover taken in; `codeEdit`'s squiggles and list |

@@ -430,9 +430,8 @@ More states:
 ```nim
 var calDay2 = date(2026, 2, 17)
 
-calendar(calDay2, months = 2,
-         minDate = date(2026, 2, 8), noWeekends = true, disabled = proc (
-    d: Date): bool =
+calendar(calDay2, months = 2, minDate = date(2026, 2, 8),
+         noWeekends = true, disabled = proc (d: Date): bool =
   d.month == 3 and d.day == 4)
 ```
 

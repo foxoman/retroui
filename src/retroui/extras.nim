@@ -1384,32 +1384,32 @@ proc rating*(v: var int; stars = 5; enabled = true): bool {.discardable.} =
 
 # ---- spinner, toasts ---------------------------------------------------------------------
 
-proc drawSpinner*(cx, cy, d: int; color = Color()) =
-  ## The busy dots of `spinner`, `d` pixels across, centered at `cx`, `cy`
-  ## (for drawing them inside your own widgets). With `retroIcons` it is
-  ## the hourglass of the early 1990s, its sand running.
+proc spinnerAt(r: Rect; color: Color; arg: float; now: int) {.nimcall.} =
+  ## (the busy dots at `now`: what `drawSpinner` draws, the time given -- `timedPart` draws it
+  ## again by itself)
+  let d = r.w
+  let cx = r.x + d div 2
+  let cy = r.y + d div 2
   if retroIcons and not glassLook():
-    let g = if (ui.now div 600) mod 2 == 0: pxHourglass else: pxHourglass2
-    pixelIconAt(rect(cx - d div 2, cy - d div 2, d, d), g)
-    wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 600 - ui.now mod 600, "a spinner")
+    let g = if (now div 600) mod 2 == 0: pxHourglass else: pxHourglass2
+    pixelIconAt(r, g)
     return
   if flatLook():
     # (Harmony, 0.99.32: an arc of the accent going round, growing and shrinking as it goes)
     let c = if color.a == 0: accentColor() else: color
     let w = max(2.0, float(d) / 9)
     let rad = float(d) / 2 - 0.5
-    let t = float(ui.now mod 1333) / 1333
+    let t = float(now mod 1333) / 1333
     let sweep = PI * (0.25 + 1.25 * (0.5 - 0.5 * cos(2 * PI * t)))
-    let a0 = 2 * PI * float(ui.now mod 1700) / 1700 - PI / 2
+    let a0 = 2 * PI * float(now mod 1700) / 1700 - PI / 2
     ring(float(cx), float(cy), rad, w, withAlpha(c, 40))
     arc(float(cx), float(cy), rad, a0, a0 + sweep, w, c)
-    wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 16, "a spinner")
     return
   if glossLook() or glassLook():
     # (Gloss, Glass: twelve spokes, the light going round them)
     let c = if color.a == 0: (if lumaOfColor(th.window) < 128: color(235, 235, 235) else: color(90, 90, 96))
             else: color
-    let step = (ui.now div 83) mod 12
+    let step = (now div 83) mod 12
     let r0 = float(d) / 4.2
     let r1 = float(d) / 2 - 0.5
     for i in 0 ..< 12:
@@ -1417,24 +1417,42 @@ proc drawSpinner*(cx, cy, d: int; color = Color()) =
       let k = 1.0 - float((step - i + 12) mod 12) / 12
       thickLine(float(cx) + r0 * cos(a), float(cy) + r0 * sin(a), float(cx) + r1 * cos(a),
                 float(cy) + r1 * sin(a), max(1.5, float(d) / 9), withAlpha(c, int(50 + 205 * k)))
-    wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 83 - ui.now mod 83, "a spinner")
     return
   let c = if color.a == 0: th.select else: color
   let n = 10
-  let step = (ui.now div 90) mod n
+  let step = (now div 90) mod n
   let rad = d / 2 - d / 8
   for i in 0 ..< n:
     let a = 2 * PI * float(i) / float(n) - PI / 2
     let k = 1.0 - ((step - i + n) mod n) / n
     disc(float(cx) + rad * cos(a), float(cy) + rad * sin(a), d / 10 + d / 30 * k,
          mixColor(th.window, c, k))
+
+proc drawSpinner*(cx, cy, d: int; color = Color()) =
+  ## The busy dots of `spinner`, `d` pixels across, centered at `cx`, `cy`
+  ## (for drawing them inside your own widgets). With `retroIcons` it is
+  ## the hourglass of the early 1990s, its sand running. (0.99.36) Drawn again by the kit itself
+  ## while nothing else moves (`timedPart`): a page at rest with a spinner runs none of its code.
+  let r = rect(cx - d div 2, cy - d div 2, d, d)
+  let every = if retroIcons and not glassLook(): 600 - ui.now mod 600
+              elif flatLook(): 16
+              elif glossLook() or glassLook(): 83 - ui.now mod 83
+              else: 90 - ui.now mod 90
   # (frames only while it can be seen: scrolled away or under another page, it costs nothing, 0.97)
-  wakeInShown(rect(cx - d div 2, cy - d div 2, d, d), 90 - ui.now mod 90, "a spinner")
+  if not onScreen(r):
+    spinnerAt(r, color, 0, ui.now)
+  elif timedPart(r, (if flatLook(): 16 elif retroIcons and not glassLook(): 600
+                     elif glossLook() or glassLook(): 83 else: 90), spinnerAt, ui.now, color):
+    wakeInShown(r, max(every, 250), "a spinner")   # (the app's own frame four times a second, named)
+  else:
+    wakeInShown(r, every, "a spinner")
 
 proc spinner*(size = 0; color = Color()) =
   ## A busy indicator: dots going round (animates by itself) -- Glass and Gloss: spokes, the
   ## light going round them; Harmony (0.99.32): an arc of the accent going round. A screen
-  ## reader reads it as "Busy".
+  ## reader reads it as "Busy". (0.99.36) It turns by the time alone (`timedPart`): between the
+  ## app's frames the kit draws only it again, and the app's code runs four times a second while
+  ## it turns.
   let d = if size > 0: size else: FontH + dp(4)
   let r = place(d, d)
   ui.lastId = 0

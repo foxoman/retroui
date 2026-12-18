@@ -123,6 +123,26 @@ moves. What keeps it so in your app:
   dot for the shader.
 - A rounded picture that stays the same made once: `roundedOnce(r, 12,
   key, version): body` (0.99.35).
+- A part that moves with the clock alone -- a spinner, a placeholder's
+  shimmer -- drawn by `timedPart(r, everyMs, draw, now)` (0.99.36): between
+  the app's frames the kit draws only it again, in place, and the app's
+  code runs four times a second, not sixty (`timedRedraws`).
+- A letter only FreeSerif has -- ✓, ✗, an arrow -- unpacks FreeSerif the
+  first time it is drawn (8 ms on a desktop, 17 on a tablet); the frame
+  report names it ("text: the font FreeSerif unpacked and read, first
+  used", 0.99.36), not as the app's code. An icon of the icons' font
+  (`nfCheck`) costs nothing; or `warmText(["✓"])` while nothing moves.
+- "frame: set up" is the kit's work before the app's code: the screen
+  readers' tree, the drawing begun, and the hooks at a frame's start --
+  jobs' `onDone`, pictures decoded, background work's callbacks -- each
+  of a millisecond or more named (0.99.36; `nameFrameHook` an app's own).
+- On the GPU (0.99.36): what a later opaque fill covers is not drawn and
+  a fill partly under one is cut (`gpuCut`); batches of a kind are joined
+  where nothing between them touches (`gpuBatchesJoined`); a shape not
+  drawn before -- a chart's area moving -- is covered by the GPU's shader
+  from its edges, no mask made on the processor (`gpuPathsCovered`).
+  `RETRO_GPU_COVER=0`, `RETRO_GPU_JOIN=0`, `RETRO_GPU_PATHS=0` each as
+  before, the same pixels.
 - A long list in a `feed`, a part that seldom changes in a `memo`.
 - A template, not a proc made in the frame: a proc that captures the
   frame's variables is an allocation each frame.

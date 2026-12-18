@@ -3339,18 +3339,30 @@ proc wrapsMade*(): int = wrapsDone
   ## How many texts were wrapped (not found among those kept) since the program started (0.97):
   ## a frame that wraps none found all its paragraphs kept.
 
+proc clusterAfter*(s: string; i: int): int
+
+proc clusterEnds(s: string): seq[int] =
+  ## (0.99.36: where each of `s`'s clusters ends -- a letter with its marks, an emoji whole: a
+  ## text is cut only there, never inside a family of joined emoji or between a flag's halves)
+  var i = 0
+  while i < s.len:
+    i = clusterAfter(s, i)
+    result.add i
+
 proc ellipsize*(s: string; maxW: int; st = TextStyle()): string =
-  ## `s`, cut short with "..." to fit `maxW` pixels.
+  ## `s`, cut short with "..." to fit `maxW` pixels (between letters as the caret steps: a
+  ## letter's marks, an emoji kept with it).
   if textWidth(s, st) <= maxW: return s
   let ell = "\u2026"
-  # the longest start that fits with the "..."
+  let ends = clusterEnds(s)
+  # the longest start that fits with the "..." (`lo` clusters of it)
   var lo = 0
-  var hi = s.runeLen - 1
+  var hi = ends.len - 1
   while lo < hi:
     let mid = (lo + hi + 1) div 2
-    if textWidth(s.runeSubStr(0, mid) & ell, st) <= maxW: lo = mid
+    if textWidth(s[0 ..< ends[mid - 1]] & ell, st) <= maxW: lo = mid
     else: hi = mid - 1
-  result = s.runeSubStr(0, lo) & ell
+  result = (if lo > 0: s[0 ..< ends[lo - 1]] else: "") & ell
 
 var ellMemo = initLru[(Hash, int, int), tuple[s: string; cut: string]](256)
 
@@ -3383,16 +3395,20 @@ proc ellipsizeMiddle*(s: string; maxW: int; st = TextStyle()): string =
   ## between ("Annual report 2026 \u2026 final.pdf"): for names whose ends tell them apart.
   if textWidth(s, st) <= maxW: return s
   let ell = "\u2026"
-  let n = s.runeLen
+  let ends = clusterEnds(s)
+  let n = ends.len
+  # (its first `a` clusters and its last `b`, whole)
+  template head(a: int): string = (if a > 0: s[0 ..< ends[a - 1]] else: "")
+  template tail(b: int): string = (if b > 0: s[ends[n - b - 1] .. ^1] else: "")
   var lo = 0
   var hi = n - 1
   while lo < hi:
     let mid = (lo + hi + 1) div 2
     let a = (mid + 1) div 2
-    if textWidth(s.runeSubStr(0, a) & ell & s.runeSubStr(n - (mid - a)), st) <= maxW: lo = mid
+    if textWidth(head(a) & ell & tail(mid - a), st) <= maxW: lo = mid
     else: hi = mid - 1
   let a = (lo + 1) div 2
-  result = s.runeSubStr(0, a) & ell & s.runeSubStr(n - (lo - a))
+  result = head(a) & ell & tail(lo - a)
 
 proc ellipsizePath*(path: string; maxW: int; st = TextStyle()): string =
   ## A path cut short to fit `maxW` pixels as the guide has it: its first folder and as many of
@@ -4193,19 +4209,54 @@ proc cpAt(s: string; i: int): int =
 
 proc extends(cp: int): bool {.inline.} =
   ## (a character that belongs to the one before it: a mark -- an Arabic
-  ## vowel, an accent --, a joiner or non-joiner)
-  cp >= 0x300 and (isMark(cp) or cp == 0x200C or cp == 0x200D)
+  ## vowel, an accent --, a joiner or non-joiner; 0.99.36: an emoji's skin
+  ## tone, a flag's tags)
+  cp >= 0x300 and (isMark(cp) or cp == 0x200C or cp == 0x200D or cp in 0x1F3FB .. 0x1F3FF or
+                   cp in 0xE0020 .. 0xE007F)
+
+proc pictographic(cp: int): bool {.inline.} =
+  ## (an emoji's own character: what a joiner after it joins to the next)
+  cp in 0x1F000 .. 0x1FAFF or cp in 0x2600 .. 0x27BF or cp in 0x2300 .. 0x23FF or
+    cp in 0x2B00 .. 0x2BFF or cp in [0xA9, 0xAE, 0x203C, 0x2049, 0x2122]
+
+proc regional(cp: int): bool {.inline.} = cp in 0x1F1E6 .. 0x1F1FF   # (a flag's half)
 
 proc clusterAfter*(s: string; i: int): int =
-  ## The caret's next stop after byte `i`: a letter and the marks on it
-  ## are one step (the caret never stands between them).
+  ## The caret's next stop after byte `i`: a letter and the marks on it are one step (the caret
+  ## never stands between them); 0.99.36: an emoji whole -- people joined by joiners
+  ## ("👨‍👩‍👧"), a skin tone, a flag's two halves.
+  let first = cpAt(s, i)
+  var pict = pictographic(first)
+  var halves = if regional(first): 1 else: 0
   result = runeAfter(s, i)
-  while result < s.len and extends(cpAt(s, result)): result = runeAfter(s, result)
+  while result < s.len:
+    let cp = cpAt(s, result)
+    if extends(cp):
+      result = runeAfter(s, result)
+      # (an emoji, a joiner, an emoji: one picture)
+      if cp == 0x200D and pict and result < s.len and pictographic(cpAt(s, result)):
+        result = runeAfter(s, result)
+    elif halves == 1 and regional(cp):
+      result = runeAfter(s, result)
+      halves = 2
+    else: break
 
 proc clusterBefore*(s: string; i: int): int =
   ## The caret's stop before byte `i` (see `clusterAfter`).
   result = runeBefore(s, i)
   while result > 0 and extends(cpAt(s, result)): result = runeBefore(s, result)
+  # (0.99.36: an emoji's sequence, a flag: its clusters counted from where one surely starts --
+  # a plain letter --, a little before)
+  if result > 0 and (pictographic(cpAt(s, result)) or regional(cpAt(s, result))):
+    var p = result
+    while p > 0 and result - p < 256 and not (s[p - 1].uint8 < 0x80): dec p
+    if p > 0 and s[p - 1].uint8 < 0x80: dec p     # (the plain letter: a cluster's start)
+    var start = p
+    var k = p
+    while k < i:
+      start = k
+      k = clusterAfter(s, k)
+    result = start
 
 proc wordChar(c: char): bool = c.isAlphaNumeric or c == '_' or c.uint8 >= 0x80
 

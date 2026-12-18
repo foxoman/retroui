@@ -461,6 +461,7 @@ proc t1Token(s: string; p: var int): string =
   else:
     while p < s.len and s[p] notin Ws + {'/', '[', ']', '{', '}', '(', '<', '>'}: inc p
     if p == st: inc p
+  p = min(p, s.len)           # (0.99.36: a backslash, a string's last byte, stepped past the end)
   s[st ..< p]
 
 proc t1String(t: string): string =

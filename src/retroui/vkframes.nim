@@ -359,6 +359,8 @@ var
                                          ## two for three images, was signalled again while a present still held it)
   gSwapFmt = FmtBgra8
   gSwapStale = true
+  gSwapMadeFor: tuple[w, h, xform: uint32]   ## (0.99.36: the surface the swapchain was made for)
+  gSuboptimalKept = 0                    ## (0.99.36: "suboptimal" said with the window as it was: kept)
   gWindowed = false
   gGraveyard: seq[tuple[frame: int; img: VkObj; mem: VkPiece; view, fb: VkObj]]
   gUboAlign = 256
@@ -926,6 +928,7 @@ proc makeGlSwapchainImpl(): bool =
   if gf.createSwapchain(vk.dev, addr info, nil, addr gSwap) != 0:
     gSwap = old
     return glFail("vkCreateSwapchainKHR failed")
+  gSwapMadeFor = (caps.currentW, caps.currentH, caps.currentTransform)
   if old != 0: gf.destroySwapchain(vk.dev, old, nil)
   gShared = ink
   gSharedHeld = false
@@ -987,12 +990,23 @@ proc makeGlSwapchainImpl(): bool =
   ownImage(int(w), int(h))
 
 
-proc makeGlSwapchain(): bool =
+proc makeGlSwapchain(why = ""): bool =
   # (0.99.16: a span of the frame that made it -- the first, a resize -- for the report: Ramsa TV's
-  # first frame waited 250-350 ms in "present" on a Maleoon)
-  let t0 = profBegin("screen: the window's images made")
+  # first frame waited 250-350 ms in "present" on a Maleoon; 0.99.36: why, in its name)
+  let name = if why.len > 0: "screen: the window's images made (" & why & ")"
+             else: "screen: the window's images made"
+  let t0 = profBegin(name)
   result = makeGlSwapchainImpl()
-  profEnd("screen: the window's images made", t0)
+  profEnd(name, t0)
+
+proc swapStillFits(): bool =
+  ## (0.99.36) The system said the swapchain is suboptimal: true when the surface is still as it was
+  ## made for -- its size, its way round --, the swapchain kept (Vulkan allows it: a suboptimal one
+  ## still shows). Ramsa TV's Maleoon said so as its screen went from 60 to 120 Hz at rest, and the
+  ## window's images were made again each time, 18 to 22 ms.
+  var caps: VkSurfaceCaps
+  if gf.surfaceCaps(vk.phys, gSurface, addr caps) != 0: return false
+  (caps.currentW, caps.currentH, caps.currentTransform) == gSwapMadeFor
 
 proc readGlass() =
   ## (0.99.26) The frames' times on the glass the system has for us now -- each told once --, kept
@@ -1168,7 +1182,7 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
     discard submit(0, 0, 0)
     gSlot = (gSlot + 1) mod gSlots.len
     gSwapStale = true
-    discard makeGlSwapchain()
+    discard makeGlSwapchain("no image given: out of date")
     return true
   var index = uint32(gHeld)
   let t = gSwapTex[gHeld]
@@ -1247,10 +1261,15 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
   profEnd("screen: shown", t0)
   if vk.timing: readGlass()
   gSlot = (gSlot + 1) mod gSlots.len
-  if pr == ErrorOutOfDate or pr == Suboptimal or stale or gSwapClear != gSeeThrough:
+  if pr == ErrorOutOfDate or gSwapClear != gSeeThrough or ((pr == Suboptimal or stale) and not swapStillFits()):
     # (0.99.10: also the window made see-through, or whole again: composited so from the next)
     gSwapStale = true
-    discard makeGlSwapchain()
+    discard makeGlSwapchain(if pr == ErrorOutOfDate: "out of date"
+                            elif gSwapClear != gSeeThrough: "see-through, or whole again"
+                            else: "suboptimal, the window changed")
+  elif pr == Suboptimal or stale:
+    inc gSuboptimalKept
+    if profOn: profCount("screen: suboptimal, the swapchain kept (the window as it was)", 1)
   true
 
 proc vulkanFrontBuffer*(on: bool): bool =
@@ -1289,7 +1308,7 @@ proc vgWindowOk(): bool =
   gWinA = a
   gWinB = b
   gSwapStale = true
-  discard makeGlSwapchain()
+  discard makeGlSwapchain("a new window")
   not gLost
 
 proc vgStop() =

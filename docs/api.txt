@@ -1145,6 +1145,7 @@ module retroui/core
   proc mouseBack(): bool
   proc mouseForward(): bool
   proc mouseIn(r: Rect): bool
+  proc nameFrameHook(hook: proc () {.nimcall.}; name: string)
   proc newestInputStats(): tuple[n: int, median, p95, most: float]
   proc nodeBegin(kind: NodeKind; id: Id; r: Rect; label = "")
   proc nodeEnd(h = -1)
@@ -2655,6 +2656,7 @@ module retroui/gfx
   proc pushClip(r: Rect)
   proc pushLayer(n: int)
   proc readScreenPixel(x: int; y: int)
+  proc redrawTimed(now: int): bool
   proc releasePixels(b: Bitmap)
   proc renderGlyph(f: FaceId; gid: int; size: float32; dx = 0.0'f32; lcd = false): Mask
   proc reorderSpans(spans: openArray[tuple[a, b: int]]; order: openArray[int])
@@ -2710,6 +2712,8 @@ module retroui/gfx
   proc textWidth(s: string; bold = false; mag = 1): int
   proc textWidth(s: string; st: TextStyle): int
   proc thickLine(x1: float; y1: float; x2: float; y2: float; width: float; c: Color)
+  proc timedDue(): int
+  proc timedPart(r: Rect; everyMs: int; draw: TimedDraw; now: int; c = Color(); arg = 0.0): bool
   proc toFormat(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap
   proc trimDrawingAtRest(deep = true)
   proc uiFont(): UiFont
@@ -2736,6 +2740,7 @@ module retroui/gfx
   type RecordMark
   type Recording fields: ok
   type TextStyle fields: bold italic mono underline strike rtl size serif read light
+  type TimedDraw
   type UiFont enum: ufSans ufSerif ufMono ufFile ufSystem
   var FontAscent
   var FontH
@@ -2747,10 +2752,16 @@ module retroui/gfx
   var framePresenter
   var frameShown
   var glyphCacheBudget
+  var gpuBatchesJoined
+  var gpuCoverCut
+  var gpuCut
   var gpuDamageShown
   var gpuGuardPath
+  var gpuJoinBatches
   var gpuKeptMade
   var gpuMoreToSend
+  var gpuPathCover
+  var gpuPathsCovered
   var gpuReadBacks
   var gpuRendererRelays
   var gpuScreenAges
@@ -2776,6 +2787,7 @@ module retroui/gfx
   var smoothCorners
   var systemFontOff
   var textAheadOn
+  var timedRedraws
   var transparentFrame
   var unitPx
   var zoom
@@ -7982,10 +7994,13 @@ module retroui/switches
   proc setGles2Shaders(on = true)
   proc setGpuAsync(on: bool)
   proc setGpuComposite(on: bool)
+  proc setGpuCoverCut(on: bool)
   proc setGpuDebug(on = true)
   proc setGpuEarly(on: bool)
   proc setGpuFrames(api: string)
+  proc setGpuJoinBatches(on: bool)
   proc setGpuKeep(on: bool)
+  proc setGpuPaths(on: bool)
   proc setGpuStrips(on: bool)
   proc setHangWatch(on: bool)
   proc setInstancing(on: bool)
@@ -8690,6 +8705,8 @@ module retroui/typeset
   type FaceId enum: fSans fSansBold fSansItalic fSansBoldItalic fSerif fSerifBold fSerifItalic fSerifBoldItalic fMono fMonoBold fMonoItalic fMonoBoldItalic fUser fUserBold fUserItalic fUserBoldItalic fIcons
   type PGlyph fields: face gid x y
   type Run fields: glyphs width missing rtl
+  var facesMadeNow
+  var facesMadeUs
 
 module retroui/uirelays/access
   proc accessAnnounce(text: string)

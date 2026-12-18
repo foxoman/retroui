@@ -14,8 +14,11 @@
 #       DIR/results.txt)
 set -u
 # (0.99.35: each adb call a minute at most -- the emulator stopped answering in this check, 0.99.32
-# to 0.99.34, and the script waited on it the whole 20 minutes, saying nothing)
-adb() { timeout -k 5 60 command adb "$@"; }
+# to 0.99.34, and the script waited on it the whole 20 minutes, saying nothing. 0.99.36: adb by its
+# path -- `timeout` runs a program, and `command` is the shell's: "failed to execute process",
+# every call)
+adbPath=$(command -v adb)
+adb() { timeout -k 5 60 "$adbPath" "$@"; }
 apk=${1:-build/devicecheck.apk}
 dir=${2:-live/device}
 mode=${3:-}

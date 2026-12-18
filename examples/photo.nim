@@ -1138,12 +1138,18 @@ proc memLogTick() =
 
 heldAccounted = proc (): int64 =
   ## (what the open images hold on purpose, for a soak's count: their layers, their undo steps in
-  ## memory, their picture put together and the view's)
+  ## memory, their picture put together and the view's) -- an image in two windows (Window > New
+  ## Window) once, but each window's view: counted twice, a book in two windows hid 50 MB half way
+  ## in, and the night's soak called the end's count growth (0.99.36)
+  var seen: seq[Doc]
   for dw in docs:
     let d = dw.doc
+    result += int64(d.w) * int64(d.h) * 4
+    if d in seen: continue
+    seen.add d
     for L in d.layers: result += int64(layerBytes(L))
     result += int64(d.historyBytes.ram)
-    result += int64(d.w) * int64(d.h) * 8
+    result += int64(d.w) * int64(d.h) * 4
   result += int64(clip.px.len) * 4          # (what Copy keeps, to paste)
 
 # (in photo/dialogs)

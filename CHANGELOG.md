@@ -1,5 +1,93 @@
 # Changes
 
+## 0.99.36
+
+Eight ideas from GPUI's November (Zed's kit), each where it fits the kit, Ramsa TV 2.9.10's speed
+log answered, and every check CI or the nightly found failing in 0.99.35 put right: macOS's refresh waited for through the view's own
+display link; the GPU's batches joined, what later fills cover not drawn, a shape's coverage
+worked out by the GPU from its edges; a spinner and a shimmer drawn again by the time alone; an
+emoji, a flag, a letter's marks never cut in two; a long animation through one picture.
+
+**From GPUI**
+
+- macOS 14 and later: the display's next refresh waited for through the window's view's own
+  `CADisplayLink` -- it follows the window from display to display and starts again when a
+  display wakes (CVDisplayLink, deprecated in macOS 15, kept for the systems before). Its own
+  thread, paused after a second nobody asked for it (uirelays).
+- Fewer of the GPU's batches: one drawn with an earlier one of its kind -- the same picture, or
+  none -- when nothing between them touches its pixels: rows of two pictures in turn, text
+  between, two draws, not one a row (`gpuBatchesJoined` counts them; `RETRO_GPU_JOIN=0`,
+  `setGpuJoinBatches(false)` or `gpuJoinBatches = false` each where it came). The same pixels.
+- Less overdraw: what a later opaque fill covers is not drawn -- a text under a panel, a list's
+  ground under its rows --, a fill partly under one drawn only where it shows (six pieces at
+  most), a big rounded shape's middle a plain fill and a frame's or a hollow shadow's nothing
+  (`gpuCut`: hidden, cut, pieces, middles; `RETRO_GPU_COVER=0`, `setGpuCoverCut(false)` or
+  `gpuCoverCut = false` all of it drawn). A blur, a material, a mask keep what they read.
+- A shape the GPU has not drawn before -- a chart's area moving, a turning star, a Lottie's path
+  -- covered by the GPU: its outline cut into tiles of 16 x 16 pixels, each tile's edges and how
+  much lies left of it in each row sent, a few bytes in the colour atlas, and the shader adds
+  up their areas as the CPU's raster does (font-rs'); a tile all inside a plain rectangle, one
+  outside nothing. No mask made on the CPU nor sent; one drawn again is made a mask and kept, as
+  before. A tile of more than 32 edges, or a shape past 4096 pixels: its mask
+  (`gpuPathsCovered`; `RETRO_GPU_PATHS=0`, `setGpuPaths(false)` or `gpuPathCover = false` masks
+  as before). The CPU's pixels to a level, on OpenGL, OpenGL ES 2, Vulkan, Metal, Direct3D and
+  WebGPU (the main shader's `ModePath`).
+- Shadows: the soft shapes were already a closed form (a smoothstep over the distance); a hollow
+  one's middle is now not drawn at all.
+- Motion by the time: `timedPart(r, everyMs, draw, now)` draws a part that changes with the
+  clock alone and keeps it; between the app's frames the kit draws only those parts again, at
+  their time, in place (`redrawTimed`, `timedDue`), the app's code not run. `spinner` (all four
+  looks) and `skeleton`'s shimmer are such parts: a spinner turning runs the app's frame four
+  times a second, not sixty (`timedRedraws` counts the others). Not in a mirrored layout nor
+  while a page fades.
+- Text: an emoji of several joined -- a family, a profession, a flag, a skin tone, a tag
+  sequence -- one step of the caret and never cut by `ellipsize` or `ellipsizeMiddle`, nor
+  between a letter and its marks (`clusterAfter`, `clusterBefore`). No glyph drift found along
+  a long line; a tab stays a fixed advance.
+- A long animation -- a GIF of many big frames, past 4 million pixels in all -- shown through
+  one picture its frame is copied into, not one texture a frame on the GPU; a short one as
+  before.
+
+**From Ramsa TV 2.9.10's speed log** (a Maleoon 920, Vulkan, Android 12)
+
+- A font first used in a frame -- unpacked and read: FreeSerif for a check mark after a thumb's
+  icon, 8.6 ms here and 17 on the tablet -- is the kit's time, not the app's: taken out of the
+  app's longest stretch and named in the frame ("text: the font FreeSerif unpacked and read,
+  first used"; `facesMadeUs`, `facesMadeNow`). A letter only FreeSerif has (✓, ✗, arrows) in an
+  app's label costs that the first time: an icon of the icons' font costs nothing.
+- "Input to the glass" split for the same inputs: to their frame given to the system, and from
+  there to the glass. "Input to the screen" counts every input, a frame changed or not, and the
+  frames' wait every frame: their medians never added up to it.
+- Vulkan's "suboptimal" with the window as it was -- the Maleoon said it as its screen went from
+  60 to 120 Hz at rest -- keeps the swapchain (it still shows; "screen: suboptimal, the
+  swapchain kept"); the window's images are made again only when its size or its way round
+  changed, and their span says why ("out of date", "suboptimal, the window changed",
+  "see-through, or whole again", "a new window").
+- A frame's set-up named in its parts: the screen readers' tree, the drawing begun, and each
+  hook of `beginFrameHooks` of a millisecond or more by its name -- "frame: set up: jobs ended,
+  their onDone", "pictures decoded, taken in", "background work done, its callbacks", "web
+  pages' news", "the media session" ...; `nameFrameHook(hook, name)` names an app's own.
+
+**From CI and the nightly**
+
+- The terminal driver's check in a real kitty: waits for the first frame and for the change
+  (files beside the program), not fixed times (CI: "the first frame: 0 magenta pixels").
+- The fuzzers' finds: a Type 1 font whose string ends with a backslash (read past its end); a
+  CFF INDEX's offsets kept within the file (32-bit: an overflow); a Photoshop pattern's size
+  counted in 64 bits. Their inputs kept in tests/data/fuzz.
+- ThreadSanitizer: Nim's own `getAllocStats` against its counters is not the kit's
+  (tests/tsan.supp).
+- Android: the device check's adb timed again (0.99.35's `timeout command adb` could not run);
+  Android 11's emulator audited by OpenGL ES (its Vulkan stopped the emulator); Android 16:
+  a web page laid under the app's picture no longer takes every Back gesture from the app (its
+  callback only in a window of its own), the keyboard goes to the page's own view, not the box
+  round it, and a page no longer drawn gives the keyboard back to the app.
+- Retro Atelier's soak: an image in two windows (Window > New Window) counted once in what it
+  holds on purpose -- a book in two windows hid 50 MB half way in, and the end's count looked
+  like growth.
+
+`test_v09936`.
+
 ## 0.99.35
 
 Nine ideas from looking at another kit, eight things to make the kit faster and its lessons

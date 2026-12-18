@@ -225,6 +225,7 @@ proc hook() =
   memoSlotHook = slotHook
   endFrameHooks.add endOfFrame
   beginFrameHooks.add takeArrived
+  nameFrameHook(takeArrived, "pictures decoded, taken in")   # (0.99.36: the frame report names it)
   idlePollers.add proc (): bool =
     fetchPump()
     false

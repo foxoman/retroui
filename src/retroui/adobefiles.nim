@@ -338,7 +338,7 @@ proc readGrd*(s: string): seq[GradientPreset] =
 proc unpackRows(s: string; at: var int; w, h: int; comp: int): seq[uint8] =
   ## A channel's rows: raw, or PackBits with their lengths first. (What the file holds is
   ## checked before the channel's memory is asked for.)
-  if w * h > 64_000_000: bad("a damaged pattern")
+  if w < 0 or h < 0 or int64(w) * int64(h) > 64_000_000: bad("a damaged pattern")
   if comp == 0:
     if w * h > s.len - at: bad("the file ends early")
     result = newSeq[uint8](w * h)
@@ -437,7 +437,7 @@ proc readPat*(s: string): seq[PatternPreset] =
         chans.add unpackRows(s, q, int(cw), int(chh), comp)
       p = cEnd
     at = vEnd
-    if w <= 0 or h <= 0 or w * h > 64_000_000: continue
+    if w <= 0 or h <= 0 or int64(w) * int64(h) > 64_000_000: continue   # (0.99.36: a 32-bit int's product)
     var px = newSeq[uint32](w * h)
     case mode
     of 3:                                            # RGB

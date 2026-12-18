@@ -1,9 +1,16 @@
 # Animation and games
 
-(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
+
+## New in 0.99.36
+
+- A part that moves with the clock and nothing else (a spinner of your own, a blinking dot, a
+  shimmer): `timedPart(r, everyMs, draw, ui.now)` -- the kit draws only it between the app's
+  frames. Not for anything the person moves: that is the app's frame.
+- A long GIF (`animation`) of big frames plays through one picture: no GPU texture a frame.
 
 ## New in 0.99.35
 

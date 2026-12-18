@@ -23,7 +23,17 @@ a shell settings put system font_scale 1.0 > /dev/null 2>&1
 act=$(a shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg 2>/dev/null |
       tr -d '\r' | tail -1)
 a logcat -c > /dev/null 2>&1
-a shell am start -W -n "$act" > /dev/null 2>&1
+# (0.99.36: Android 11's emulator by OpenGL ES, as the device check -- its host's Vulkan ended the
+# whole emulator here: "bad color buffer handle", then nothing for 20 minutes)
+emu=$(a shell getprop ro.boot.qemu 2>/dev/null | tr -d '\r')
+[ "$emu" = 1 ] || emu=$(a shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')
+sdk=$(a shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')
+if [ "$emu" = 1 ] && [ "${sdk:-99}" -le 30 ]; then
+  echo "auditcheck: Android $sdk's emulator: by OpenGL ES, not Vulkan"
+  a shell am start -W -n "$act" --es RETRO_GPU_API gl > /dev/null 2>&1
+else
+  a shell am start -W -n "$act" > /dev/null 2>&1
+fi
 phase() { a shell run-as $pkg cat files/phase.txt 2>/dev/null | tr -d '\r'; }
 ack() { a shell run-as $pkg touch "files/ack-$1" > /dev/null 2>&1; }
 xy() { a shell run-as $pkg cat "files/$1.txt" 2>/dev/null | tr -d '\r'; }

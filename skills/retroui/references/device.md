@@ -1,9 +1,17 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.36
+
+- Android 16, a `webView` on screen: Back is the app's (a press in the page gives it the keys, Back
+  takes them back, then reaches the app); a page no longer drawn gives the keyboard back by
+  itself. Nothing to do in the app.
+- macOS 14 and later wait for the display's refresh through the view's own display link: a
+  window moved to another display, or a display woken, keeps its frames coming.
 
 ## New in 0.99.35
 

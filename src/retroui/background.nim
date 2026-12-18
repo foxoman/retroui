@@ -717,4 +717,5 @@ proc toBitmap*(r: sink TaskResult): Bitmap =
   result.changed()
 
 beginFrameHooks.add takeDone
+nameFrameHook(takeDone, "background work done, its callbacks")   # (0.99.36: the frame report names it)
 endHooks.add proc () {.nimcall.} = backgroundQuiet()   # (0.99.31: nothing runs as the globals go)

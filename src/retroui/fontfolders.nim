@@ -378,6 +378,7 @@ proc startScan(app: string) =
   if not hooked:
     hooked = true
     beginFrameHooks.add scanFrame
+    nameFrameHook(scanFrame, "font folders read")   # (0.99.36: the frame report names it)
   wakeIn(1)
 
 proc useFontFolders*(app: string) =

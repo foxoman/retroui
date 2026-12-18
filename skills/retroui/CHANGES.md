@@ -3,6 +3,23 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.36 (GPUI's November, the kit's way; CI and the nightly green)
+
+- Your own spinner or pulse: draw it in `timedPart(r, everyMs, draw, ui.now, c, arg)` with a
+  `{.nimcall.}` proc of `(r, c, arg, now)`, not in the frame with `wakeIn` -- the kit draws only
+  it between the app's frames. `spinner` and `skeleton` already do.
+- Nothing to change for the GPU's new ways (what later fills cover not drawn, batches joined,
+  shapes covered by the shader from their edges); `RETRO_GPU_COVER=0`, `RETRO_GPU_JOIN=0`,
+  `RETRO_GPU_PATHS=0` put each back as before while you look for a fault.
+- Text cut short keeps emoji, flags and a letter's marks whole: do not cut strings by bytes or
+  runes for a label yourself -- `ellipsize(s, w)`, or step with `clusterAfter`.
+- A soak's "held" count (`heldAccounted`): count a document once however many windows show it.
+- Android 16 with a `webView`: Back reaches the app again; nothing to do.
+- A check mark, a cross or an arrow in a label unpacks FreeSerif the first time (8-17 ms): use
+  the icons (`nfCheck`, `nfTimes`) or `warmText` them. The report names it now.
+- A hook of your own in `beginFrameHooks`: `nameFrameHook(hook, "what")`, and the report names it
+  when it takes a millisecond or more ("frame: set up: what").
+
 ## 0.99.35 (another kit's nine ideas, faster first frames, the terminal's edits)
 
 - A grid whose first columns stay: `grid(cols, rows, cell, sel, frozen = 1)`; a range of cells

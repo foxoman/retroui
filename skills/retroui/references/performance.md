@@ -1,9 +1,30 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.36
+
+- A part that moves with the clock alone -- your own spinner, a pulse, a shimmer -- drawn with
+  `timedPart(r, everyMs, draw, ui.now, c, arg)` (`draw` a `{.nimcall.}` proc of `(r, c, arg,
+  now)`, nothing captured): between the app's frames the kit draws only it again, in place; the
+  app's frame runs four times a second, not sixty. `spinner` and `skeleton` do it already.
+- On the GPU, without asking: what a later opaque fill covers is not drawn (`gpuCut`), batches of
+  a kind joined (`gpuBatchesJoined`), a shape not drawn before -- a chart's area moving, a
+  turning star -- covered by the shader from its edges (`gpuPathsCovered`), no mask made on the
+  CPU. A shape drawn again is made a mask once and kept. `RETRO_GPU_COVER=0`, `RETRO_GPU_JOIN=0`,
+  `RETRO_GPU_PATHS=0` (or `setGpuCoverCut`, `setGpuJoinBatches`, `setGpuPaths`) as before.
+- A long GIF of big frames plays through one picture on the GPU, not one texture a frame.
+- A label with ✓, ✗ or an arrow: only FreeSerif has them, and their first use unpacks it (8-17
+  ms). Use the icons' `nfCheck`, `nfTimes`, `nfArrowRight` instead, or `warmText(["✓"])` early.
+  The report names a font's first use ("text: the font ... unpacked and read").
+- "frame: set up" in the report is the kit's start of a frame: its parts of a millisecond or more
+  are named ("frame: set up: jobs ended, their onDone" -- your `onDone` code). Name a hook of
+  your own in `beginFrameHooks` with `nameFrameHook(hook, "what")`.
+- "input to the glass" now says, for the same inputs, how much was before the frame was given to
+  the system and how much after: compare those, not "input to the screen" with the frames' wait.
 
 ## New in 0.99.35
 

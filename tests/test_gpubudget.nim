@@ -174,6 +174,7 @@ plain = false
 # shape new every frame)
 page = 3
 gpuUploadBudget = 50_000                       # (the shape's mask ~45 K: the pane's 60 K never fits)
+gpuPathCover = false                           # (0.99.36: a new shape's mask, not covered by the GPU -- that sends no mask)
 proc count(s: seq[uint32]; rgb: uint32): int =
   for p in s:
     if (p and 0xFFFFFF'u32) == rgb: inc result
@@ -205,4 +206,5 @@ for which in [pane, roundPane]:
     check held[350 * W + 320] == held[470 * W + 600],
           "...no square placeholder in its place while it waited"
 gpuUploadBudget = 384 * 1024
+gpuPathCover = true
 echo "test_gpubudget: ", passed, " checks passed"

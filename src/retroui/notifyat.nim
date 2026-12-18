@@ -454,6 +454,7 @@ when not defined(android):
   # (looked at each frame -- one set in an earlier run, read with the first: its time may have
   # passed while the app was closed)
   beginFrameHooks.add dueHook
+  nameFrameHook(dueHook, "notifications due")   # (0.99.36: the frame report names it)
   endFrameHooks.add flushHook          # (0.99.14: the frame's changes written once)
 when defined(android):
   endFrameHooks.add droidFlush         # (0.99.17: the tags kept, written once at the frame's end)

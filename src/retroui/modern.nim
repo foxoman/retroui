@@ -65,13 +65,14 @@ proc largeTitleShown*(title: string): bool =
 
 # ---- placeholders while content loads -----------------------------------------------------------
 
-proc skeletonFace(r: Rect; radius: float) =
-  ## (a gray placeholder; a band of light sweeping across it, unless motion is reduced)
+proc skeletonAt(r: Rect; c: Color; radius: float; now: int) {.nimcall.} =
+  ## (a gray placeholder at `now`, a band of light sweeping across it -- `timedPart` draws it again
+  ## by itself, 0.99.36)
   let base = mixColor(th.window, th.text, if onDark(): 0.14 else: 0.09)
   roundRect(r, radius, base)
   if not smoothScrolling or r.w <= 0: return
   let period = 1400
-  let t = float(ui.now mod period) / float(period)
+  let t = float(now mod period) / float(period)
   let bw = max(dp(40), ui.w div 4)
   let x = ui.winX - bw + int(float(ui.w + 2 * bw) * t)
   pushClip(r)
@@ -80,7 +81,15 @@ proc skeletonFace(r: Rect; radius: float) =
     if a > 0 and x + k >= r.x and x + k < r.x + r.w:
       vline(x + k, r.y, r.h, withAlpha(th.window, a))
   popClip()
-  wakeInShown(r, 33, "a placeholder shimmering")
+
+proc skeletonFace(r: Rect; radius: float) =
+  ## (a gray placeholder; a band of light sweeping across it, unless motion is reduced)
+  if not smoothScrolling or r.w <= 0 or not onScreen(r): skeletonAt(r, Color(), radius, ui.now)
+  else:
+    # (drawn again by the kit between the app's frames; the app's own four times a second, named
+    # for the inspector)
+    wakeInShown(r, if timedPart(r, 33, skeletonAt, ui.now, arg = radius): 250 else: 33,
+                "a placeholder shimmering")
 
 proc shimmer*(r: Rect; radius = -1.0) =
   ## A gray placeholder in `r` where something is still coming, a band of light sweeping across

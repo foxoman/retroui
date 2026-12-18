@@ -1,10 +1,18 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.35 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.36
+
+- Text cut short (`ellipsize`, `ellipsizeMiddle`, a label too narrow) never splits an emoji of
+  several -- a family, a flag, a skin tone -- nor a letter from its marks; the caret steps over
+  each as one (`clusterAfter`, `clusterBefore`).
+- `spinner` and `skeleton`'s shimmer move by the time alone: the app's code runs four times a
+  second while they turn, not sixty.
 
 ## New in 0.99.35
 

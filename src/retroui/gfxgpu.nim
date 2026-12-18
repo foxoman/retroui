@@ -77,7 +77,10 @@ const
   ModeBitmapRound = 11'u8  ## (0.99.11: a picture in a mask's rounded corners -- `shape` the mask's
                            ## middle and half sizes, mode's bytes a squircle's and its corners'
                            ## radius in sixteenths of a pixel)
-  AtlasMaskSize = 1024         ## the atlases' sides to start with ...
+  ModePath = 12'u8     ## (0.99.36: a shape's tile of 16 x 16 pixels, its coverage the shader's --
+                       ## `uv` its record in the colour atlas, `shape` the tile's top left and a
+                       ## texel's width there; mode's byte its edges: `coverQuad`)
+  AtlasMaskSize = 1024        ## the atlases' sides to start with ...
   AtlasColorSize = 512
   AtlasMaskMost = 4096         ## ... and at most (as the GPU allows)
   AtlasColorMost = 2048
@@ -184,6 +187,27 @@ when defined(wasm) and not defined(useOpenGl):
   {.pop.}
 
 var gpuTally*: tuple[frames, draws, vertices, pixels: int]
+var gpuCoverCut* = true
+  ## (0.99.36) A fill or anything else wholly under a later opaque fill is not drawn, and a fill
+  ## partly under one is drawn only where it shows: a page's ground under a panel's, a list's
+  ## under its rows -- the GPU fills each pixel fewer times. `RETRO_GPU_COVER=0`: all drawn; a big
+  ## rounded shape's middle drawn by its shader too.
+var gpuJoinBatches* = true
+  ## (0.99.36) A batch of the GPU's drawn with an earlier one of its kind when nothing between
+  ## them touches its pixels (`gpuBatchesJoined` counts them). `RETRO_GPU_JOIN=0`
+  ## (`setGpuJoinBatches(false)`), or false: each where it came.
+var gpuPathCover* = true
+  ## (0.99.36) A shape not drawn before -- a chart's area moving, a Lottie's path -- covered by the
+  ## GPU: its outline in tiles of 16 x 16 pixels, each tile's edges sent, a few bytes, and its
+  ## shader adds up their areas as the CPU's raster does; no mask made on the CPU nor sent
+  ## (`gpuPathsCovered` counts them). One drawn again is made a mask and kept, as before.
+  ## `RETRO_GPU_PATHS=0` (`setGpuPaths(false)`), or false: masks made on the CPU (by rows of four,
+  ## `gpuStrips`).
+var gpuPathsCovered*: int
+  ## (0.99.36) The shapes the GPU covered (`gpuPathCover`) since the start.
+var gpuCut*: tuple[hidden, cut, pieces, middles: int]
+  ## (0.99.36) What `gpuCoverCut` saved, since the start: commands not drawn, fills drawn in
+  ## pieces, those pieces, big rounded shapes whose middle was a plain fill or nothing.
 var gpuScreenAges*: array[4, int]
   ## (0.99.25) The frames drawn by the screen's buffers' age -- 0 not known (all of it drawn), 1 the
   ## last frame (only what changed drawn, straight on it), 2, 3 or more -- for the device check: what
@@ -534,11 +558,90 @@ proc trimGpuCaches() =
 
 # ---- drawing ------------------------------------------------------------------------------------
 
+var gpuBatchesJoined*: int
+  ## (0.99.36) Batches drawn with another of their kind instead of on their own -- nothing between
+  ## them over the same pixels (`flushDraw`), since the start.
+var
+  joinBoxes: seq[array[4, float32]]
+  joinGroups: seq[tuple[b: Batch; box: array[4, float32]; members: seq[int32]]]
+  joinVerts: seq[Vtx]
+  joinInsts: seq[Inst]
+  joinedBatches: seq[Batch]
+
+proc joinBatches() =
+  ## (0.99.36, GPUI's batching: a batch drawn with an earlier one it could be drawn with -- the same
+  ## picture, or one of them none; the same text strips, records or corners -- when nothing drawn
+  ## between them touches its pixels: what it covers it would cover in that order too. Fewer
+  ## draws: a row's grey text and its icons, rows apart, were a draw each)
+  let n = batches.len
+  if n < 3 or n > 512: return
+  joinBoxes.setLen(n)
+  for i in 0 ..< n:
+    let b = batches[i]
+    var bx = [1e30'f32, 1e30, -1e30, -1e30]
+    if b.inst:
+      for k in b.first ..< b.first + b.count:
+        bx = [min(bx[0], insts[k].x0), min(bx[1], insts[k].y0), max(bx[2], insts[k].x1), max(bx[3], insts[k].y1)]
+    else:
+      for k in b.first ..< b.first + b.count:
+        bx = [min(bx[0], verts[k].x), min(bx[1], verts[k].y), max(bx[2], verts[k].x), max(bx[3], verts[k].y)]
+    joinBoxes[i] = bx
+  template meets(a, b: array[4, float32]): bool =
+    a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+  template fits(a, b: Batch): bool =
+    a.lcd == b.lcd and a.inst == b.inst and
+      (a.tex == Tex(0) or b.tex == Tex(0) or (a.tex == b.tex and a.linear == b.linear))
+  var used = 0                          # (the groups: kept from flush to flush, their lists too)
+  for i in 0 ..< n:
+    let bx = joinBoxes[i]
+    var g = -1
+    for j in countdown(used - 1, max(0, used - 16)):
+      if fits(joinGroups[j].b, batches[i]):
+        g = j
+        break
+      if meets(joinGroups[j].box, bx): break
+    if g < 0:
+      if used == joinGroups.len: joinGroups.setLen(used + 1)
+      joinGroups[used].b = batches[i]
+      joinGroups[used].box = bx
+      joinGroups[used].members.setLen(0)
+      g = used
+      inc used
+    else:
+      if joinGroups[g].b.tex == Tex(0) and batches[i].tex != Tex(0):
+        joinGroups[g].b.tex = batches[i].tex
+        joinGroups[g].b.linear = batches[i].linear
+      let gb = joinGroups[g].box
+      joinGroups[g].box = [min(gb[0], bx[0]), min(gb[1], bx[1]), max(gb[2], bx[2]), max(gb[3], bx[3])]
+    joinGroups[g].members.add int32(i)
+  if used == n: return
+  inc gpuBatchesJoined, n - used
+  if profOn: profCount("GPU batches joined", n - used)
+  joinVerts.setLen(0)
+  joinInsts.setLen(0)
+  joinedBatches.setLen(0)
+  for j in 0 ..< used:
+    var nb = joinGroups[j].b
+    nb.first = int32(if nb.inst: joinInsts.len else: joinVerts.len)
+    nb.count = 0
+    for m in joinGroups[j].members:
+      let b = batches[m]
+      if b.inst:
+        for k in b.first ..< b.first + b.count: joinInsts.add insts[k]
+      else:
+        for k in b.first ..< b.first + b.count: joinVerts.add verts[k]
+      nb.count += b.count
+    joinedBatches.add nb
+  swap(verts, joinVerts)
+  swap(insts, joinInsts)
+  swap(batches, joinedBatches)
+
 proc flushDraw(blend = blOver) =
   ## The rectangles so far drawn, sent to the GPU in their batches.
   if verts.len == 0 and insts.len == 0:
     batches.setLen(0)
     return
+  if blend == blOver and gpuJoinBatches: joinBatches()
   if insts.len > 0: be.drawInst(verts, insts, batches, maskNow, colorAtlas.tex, blend)
   else: be.draw(verts, batches, maskNow, colorAtlas.tex, blend)
   inc gpuTally.draws, be.drawCalls()
@@ -767,6 +870,19 @@ var
 
 const StripH = 4                 ## (a strip's rows)
 
+proc noteSeen(key: uint64) =
+  ## (a shape drawn without its mask kept -- by strips, or covered by the GPU: the next time it is
+  ## drawn, its mask made and kept)
+  stripSeen[key] = gpuFrame
+  if stripSeen.len > 8192 and gpuFrame mod 16 == 0:
+    # (those not seen for ten seconds of frames let go of -- a shape that changes every frame is new
+    # every frame; one that comes back, a Lottie's frame by frame every 60, is remembered: its
+    # whole mask made and kept the second time, as before strips)
+    stripOld.setLen(0)
+    for kk, f in stripSeen:
+      if f < gpuFrame - 600: stripOld.add kk
+    for kk in stripOld: stripSeen.del kk
+
 proc stripsQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect; alpha: uint8): bool =
   ## (0.99.24) A shape not drawn before -- one that changes every frame: a Lottie's path, a chart's
   ## area -- by rows of four: where it covers all of a run, a plain rectangle; none, nothing; only
@@ -848,15 +964,7 @@ proc stripsQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect; al
       let v0 = float32(e.y + int(r.sy))
       quad(x0, y0, x1, y0 + float32(h), u0 * k, v0 * k, (u0 + x1 - x0) * k, (v0 + float32(h)) * k, col, alpha,
            ModeMask, clip)
-  stripSeen[key] = gpuFrame
-  if stripSeen.len > 8192 and gpuFrame mod 16 == 0:
-    # (those not seen for ten seconds of frames let go of -- a shape that changes every frame is new
-    # every frame; one that comes back, a Lottie's frame by frame every 60, is remembered: its
-    # whole mask made and kept the second time, as before strips)
-    stripOld.setLen(0)
-    for kk, f in stripSeen:
-      if f < gpuFrame - 600: stripOld.add kk
-    for kk in stripOld: stripSeen.del kk
+  noteSeen(key)
   inc gpuStripsDrawn
   if profOn: profCount("GPU shapes drawn as strips", 1)
   true
@@ -886,6 +994,221 @@ proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
     maskNow = maskAtlas.tex
     return
   maskAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), col, alpha, clip)
+
+# ---- (0.99.36) shapes covered by the GPU: GPUI's paths ------------------------------------------------
+
+const
+  PathTile = 16                  ## (a tile's side, device pixels)
+  PathTileEdges = 32             ## (a tile with more edges: the shape's mask, as before -- the shader's loop)
+  PathSheetW = 128               ## (the records' sheet's width, texels)
+
+type
+  PathPiece = object
+    cell: int32                  ## (band * (columns + 1) + column + 1; 0 a column left of the tiles)
+    x0, y0, x1, y1: float32      ## (from the tile's top left; y1 > y0 going down)
+  PathTileRec = object
+    x, y, w, h: int32            ## (device pixels: the tile, or a run of tiles all covered alike)
+    at: int32                    ## (its record's first texel in the sheet; -1: a run, `cov` its coverage)
+    n: uint8                     ## (its edges)
+    cov: uint8
+
+var
+  pathPieces, pathSorted: seq[PathPiece]
+  pathCells: seq[int32]
+  pathRecs: seq[PathTileRec]
+
+proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): bool =
+  ## (0.99.36) A shape not drawn before, covered by the GPU (as GPUI's paths): its outline cut into
+  ## tiles of 16 x 16 pixels; for each tile with an edge, its edges and how much lies left of it in
+  ## each row -- a few bytes in the colour atlas, not its mask --, added up by the shader
+  ## (`ModePath`) as the CPU's raster does (`raster.nim`: font-rs' areas, the same pixels to a
+  ## level); a tile all inside a rectangle, one outside nothing. The pixels of `pathMaskInto`'s
+  ## mask at `cl`'s, a pixel either side. False where a tile has too many edges or the shape is too
+  ## big: its mask then, as before.
+  let rx = cl.x - 1
+  let ry = cl.y
+  let rw = cl.w + 2
+  let rh = cl.h
+  if rw > 4096 or rh > 4096 or rw <= 2 or rh <= 0: return false
+  let cols = (rw + PathTile - 1) div PathTile
+  let bands = (rh + PathTile - 1) div PathTile
+  let cells = bands * (cols + 1)
+  let s = float32(pxScale)
+  let fh = float32(rh)
+  let fw = float32(cols * PathTile)
+  pathPieces.setLen(0)
+  template piece(b, cc: int; ax, ay, bx, by: float32; dir: float32) =
+    # (a piece in column `cc` of band `b`, its ends from the tile's top left, as it goes)
+    let tox = float32(cc * PathTile)
+    let toy = float32(b * PathTile)
+    if dir > 0: pathPieces.add PathPiece(cell: int32(b * (cols + 1) + cc + 1), x0: ax - tox, y0: ay - toy,
+                                         x1: bx - tox, y1: by - toy)
+    else: pathPieces.add PathPiece(cell: int32(b * (cols + 1) + cc + 1), x0: bx - tox, y0: by - toy,
+                                   x1: ax - tox, y1: ay - toy)
+  template seg(px0, py0, px1, py1: float32) =
+    # (as `Raster.line`: nothing of a line flat, not a number or past the rows)
+    block segment:
+      if not (abs(px0) < 1e30'f32 and abs(px1) < 1e30'f32 and abs(py0) < 1e30'f32 and
+              abs(py1) < 1e30'f32): break segment
+      if abs(py0 - py1) <= 1e-6: break segment
+      let dir = if py0 < py1: 1'f32 else: -1'f32
+      let (x0, y0, x1, y1) = if py0 < py1: (px0, py0, px1, py1) else: (px1, py1, px0, py0)
+      if y0 >= fh or y1 <= 0: break segment
+      let k = (x1 - x0) / (y1 - y0)
+      let ya = max(y0, 0'f32)
+      let yb = min(y1, fh)
+      for b in int(ya) div PathTile .. min(bands - 1, (int(ceil(yb)) - 1) div PathTile):
+        let by0 = max(ya, float32(b * PathTile))
+        let by1 = min(yb, float32(b * PathTile + PathTile))
+        if by1 <= by0: continue
+        let xa = x0 + (by0 - y0) * k
+        let xb = x0 + (by1 - y0) * k
+        template colOf(x: float32): int =
+          (if x < 0: -1 elif x >= fw: cols else: int(x) div PathTile)
+        let ca = colOf(xa)
+        let cb = colOf(xb)
+        if ca == cb:
+          if ca < cols: piece(b, ca, xa, by0, xb, by1, dir)
+        else:
+          # (cut where it crosses the columns' sides, as it goes)
+          let step = if cb > ca: 1 else: -1
+          var cx = xa
+          var cy = by0
+          var cc = ca
+          while cc != cb:
+            let side = float32((if step > 0: cc + 1 else: cc) * PathTile)
+            let ny = if xb != xa: by0 + (side - xa) * (by1 - by0) / (xb - xa) else: by1
+            let ny2 = clamp(ny, cy, by1)
+            if cc >= 0 and cc < cols and ny2 > cy: piece(b, cc, cx, cy, side, ny2, dir)
+            elif cc < 0 and ny2 > cy: piece(b, -1, cx, cy, side, ny2, dir)
+            cx = side
+            cy = ny2
+            cc += step
+          if cb < cols and by1 > cy: piece(b, cb, cx, cy, xb, by1, dir)
+  # (the outline as `pathMaskInto` reads it: device pixels from the tiles' top left, each part closed)
+  let ox = float32(rx)
+  let oy = float32(ry)
+  var i = c.a.int
+  let e = c.a.int + c.b.int
+  var fx, fy, qx, qy: float32
+  var started = false
+  while i + 1 < e:
+    let x = pathArena[i]
+    if x != x:
+      if started: seg(qx, qy, fx, fy)
+      started = false
+    else:
+      let dx = x * s - ox
+      let dy = pathArena[i + 1] * s - oy
+      if started: seg(qx, qy, dx, dy)
+      else:
+        fx = dx
+        fy = dy
+        started = true
+      qx = dx
+      qy = dy
+    i += 2
+  if started: seg(qx, qy, fx, fy)
+  # (the pieces by their tile: counted, then each put in its place)
+  pathCells.setLen(cells + 1)
+  zeroMem(addr pathCells[0], pathCells.len * sizeof(int32))
+  for p in pathPieces: inc pathCells[p.cell + 1]
+  for k in 0 ..< cells:
+    if pathCells[k + 1] > PathTileEdges and k mod (cols + 1) != 0: return false
+    pathCells[k + 1] += pathCells[k]
+  pathSorted.setLen(pathPieces.len)
+  for p in pathPieces:
+    pathSorted[pathCells[p.cell]] = p
+    inc pathCells[p.cell]
+  # (`pathCells[k]` now where cell k + 1 starts: cell k is pathCells[k - 1] ..< pathCells[k])
+  # (each band from the left: the area left of each tile, row by row, then the tile's own)
+  pathRecs.setLen(0)
+  scratchPx.setLen(0)
+  var sx = 0
+  var sy = 0
+  var carry: array[PathTile, float32]
+  for b in 0 ..< bands:
+    for r in 0 ..< PathTile: carry[r] = 0
+    let rows = min(PathTile, rh - b * PathTile)
+    for cc in -1 ..< cols:
+      let cell = b * (cols + 1) + cc + 1
+      let first = if cell == 0: 0'i32 else: pathCells[cell - 1]
+      let last = pathCells[cell]
+      if cc >= 0:
+        let tx = int32(rx + cc * PathTile)
+        let ty = int32(ry + b * PathTile)
+        let tw = int32(min(PathTile, rw - cc * PathTile))
+        let n = int(last - first)
+        var same = n == 0
+        if same:
+          for r in 1 ..< rows:
+            if abs(carry[r] - carry[0]) > 1'f32 / 1024: same = false
+        if same:
+          # (none of its edges, each row as much: a rectangle -- one with the tile before it, when
+          # covered alike)
+          let cov = uint8(min(1'f32, abs(carry[0])) * 255 + 0.5)
+          if cov != 0:
+            if pathRecs.len > 0 and pathRecs[^1].at < 0 and pathRecs[^1].cov == cov and
+               pathRecs[^1].y == ty and pathRecs[^1].x + pathRecs[^1].w == tx:
+              pathRecs[^1].w += tw
+            else:
+              pathRecs.add PathTileRec(x: tx, y: ty, w: tw, h: int32(rows), at: -1, cov: cov)
+        else:
+          # (its record: eight texels of each row's area left of it, two rows a texel, then two
+          # texels an edge -- 2048ths of a pixel, from the tile's top left)
+          let need = 8 + 2 * n
+          if sx + need > PathSheetW:
+            sx = 0
+            inc sy
+          if scratchPx.len < (sy + 1) * PathSheetW: scratchPx.setLen((sy + 1) * PathSheetW)
+          let at = sy * PathSheetW + sx
+          for t in 0 ..< 8:
+            template enc(v: float32): uint32 = uint32(clamp(int(round(v * 2048)) + 32768, 0, 65535))
+            scratchPx[at + t] = enc(carry[2 * t]) or (enc(carry[2 * t + 1]) shl 16)
+          for j in 0 ..< n:
+            let p = pathSorted[int(first) + j]
+            template q(v: float32): uint32 = uint32(clamp(int(round(v * 2048)), 0, 32768))
+            scratchPx[at + 8 + 2 * j] = q(p.x0) or (q(p.y0) shl 16)
+            scratchPx[at + 9 + 2 * j] = q(p.x1) or (q(p.y1) shl 16)
+          pathRecs.add PathTileRec(x: tx, y: ty, w: tw, h: int32(rows), at: int32(at), n: uint8(n))
+          sx += need
+      # (what this column has: all of it left of the tiles after it)
+      for j in first ..< last:
+        let p = pathSorted[j]
+        let d = if p.y1 > p.y0: 1'f32 else: -1'f32
+        let lo = min(p.y0, p.y1)
+        let hi = max(p.y0, p.y1)
+        for r in max(0, int(lo)) .. min(rows - 1, int(ceil(hi)) - 1):
+          let ov = min(hi, float32(r + 1)) - max(lo, float32(r))
+          if ov > 0: carry[r] += d * ov
+  # (the records in the atlas, then a rectangle a tile or a run)
+  var ex, ey = 0'i32
+  if scratchPx.len > 0:
+    let w = if sy == 0: sx else: PathSheetW
+    let en = colorAtlas.atlasPut(key xor 0x50415448'u64, w, sy + 1, addr scratchPx[0])
+    if en.w < 0: return false
+    ex = en.x
+    ey = en.y
+  let k = 1'f32 / float32(colorAtlas.size)
+  let rc = intersect(clip, rect(rx, ry, rw, rh))
+  for t in pathRecs:
+    let x0 = float32(t.x)
+    let y0 = float32(t.y)
+    let x1 = float32(t.x + t.w)
+    let y1 = float32(t.y + t.h)
+    if t.at < 0:
+      quad(x0, y0, x1, y1, 0, 0, 0, 0, col, uint8((uint32(alpha) * uint32(t.cov) + 127) div 255), ModeSolid, rc)
+    else:
+      let u = float32(ex + t.at mod PathSheetW) * k
+      let v = float32(ey + t.at div PathSheetW) * k
+      quad(x0, y0, x1, y1, u, v, u, v, col, alpha, ModePath, rc, t.n, shape = [x0, y0, k, 0])
+  noteSeen(key)
+  madeShapes.add cl                # (drawn here: made a mask the next frame, never held back -- it would blink out)
+  inc gpuPathsCovered
+  if profOn:
+    profCount("GPU shapes covered by the GPU", 1)
+    profCount("GPU shape tiles sent", pathRecs.len)
+  true
 
 proc roomIn(a: Atlas; w, h: int): bool {.inline.} =
   ## (0.99.18: a glyph made ahead goes in only where the atlas has room -- an atlas is never made
@@ -1023,9 +1346,49 @@ proc gpuRound(c: Cmd; clip: Rect): bool =
   let flags = ord(g.smooth) or (ord(g.frame) shl 1) or (ord(g.soft) shl 2) or (ord(g.hollow) shl 3)
   let second = if g.frame: g.ix0 - g.x0 elif g.soft: g.blur else: 0'f32
   let (mx, my) = (g.x0 + hx, g.y0 + hy)
-  quad(g.x0 - ext, g.y0 - ext, g.x1 + ext, g.y1 + ext, mx, my, mx, my,
-       c.color and 0xFFFFFF'u32, if al == 0: 255'u8 else: uint8(al), ModeRound, clip, uint8(flags),
-       shape = [hx, hy, g.rad, second])
+  let col = c.color and 0xFFFFFF'u32
+  let a8 = if al == 0: 255'u8 else: uint8(al)
+  # (0.99.36: a big one -- GPUI's overdraw -- its middle, where it covers all or nothing, apart:
+  # drawn as a plain fill, or not at all (a frame's, a shadow's under its surface); its shader
+  # only round it. Its rows past its corners' and columns past its edges', a pixel to spare)
+  var hole = Rect()
+  var solid = false
+  if g.soft:
+    let m = max(g.rad, g.blur / 2) + 1
+    hole = rect(int(ceil(g.x0 + g.blur / 2 + 1)), int(ceil(g.y0 + m)),
+                int(floor(g.x1 - g.blur / 2 - 1)) - int(ceil(g.x0 + g.blur / 2 + 1)),
+                int(floor(g.y1 - m)) - int(ceil(g.y0 + m)))
+    solid = not g.hollow
+  elif g.frame:
+    let fw = g.ix0 - g.x0
+    let m = max(g.rad, fw + max(0'f32, g.rad - fw)) + 1
+    hole = rect(int(ceil(g.x0 + fw + 1)), int(ceil(g.y0 + m)),
+                int(floor(g.x1 - fw - 1)) - int(ceil(g.x0 + fw + 1)),
+                int(floor(g.y1 - m)) - int(ceil(g.y0 + m)))
+  else:
+    let m = max(g.rad, 0.5'f32) + 1
+    hole = rect(int(ceil(g.x0)), int(ceil(g.y0 + m)), int(floor(g.x1)) - int(ceil(g.x0)),
+                int(floor(g.y1 - m)) - int(ceil(g.y0 + m)))
+    solid = true
+  if hole.w >= 48 and hole.h >= 48 and gpuCoverCut:
+    let (qx0, qy0, qx1, qy1) = (int(floor(g.x0 - ext)), int(floor(g.y0 - ext)), int(ceil(g.x1 + ext)),
+                                int(ceil(g.y1 + ext)))
+    template part(r: Rect) =
+      let pc = intersect(clip, r)
+      if pc.w > 0 and pc.h > 0:
+        quad(g.x0 - ext, g.y0 - ext, g.x1 + ext, g.y1 + ext, mx, my, mx, my, col, a8, ModeRound, pc,
+             uint8(flags), shape = [hx, hy, g.rad, second])
+    part(rect(qx0, qy0, qx1 - qx0, hole.y - qy0))                                  # (over it)
+    part(rect(qx0, hole.y + hole.h, qx1 - qx0, qy1 - hole.y - hole.h))             # (under it)
+    part(rect(qx0, hole.y, hole.x - qx0, hole.h))                                  # (left of it)
+    part(rect(hole.x + hole.w, hole.y, qx1 - hole.x - hole.w, hole.h))             # (right of it)
+    if solid:
+      quad(float32(hole.x), float32(hole.y), float32(hole.x + hole.w), float32(hole.y + hole.h), 0, 0, 0, 0,
+           col, a8, ModeSolid, clip)
+    inc gpuCut.middles
+    return true
+  quad(g.x0 - ext, g.y0 - ext, g.x1 + ext, g.y1 + ext, mx, my, mx, my, col, a8, ModeRound, clip,
+       uint8(flags), shape = [hx, hy, g.rad, second])
   true
 
 proc gpuPath(c: Cmd; screen: Rect) =
@@ -1114,6 +1477,9 @@ proc gpuPath(c: Cmd; screen: Rect) =
     maskAtlas.atlasQuad(e[], float32(cl.x - 1), float32(cl.y), float32(e.w), float32(e.h),
                         c.color and 0xFFFFFF'u32, alpha, clip)
     return
+  # (0.99.36: one not drawn before, covered by the GPU -- its edges sent, not its mask made)
+  if gpuPathCover and key notin stripSeen and
+     coverQuad(c, cl, clip, key, c.color and 0xFFFFFF'u32, if al != 0: uint8(al) else: 255'u8): return
   if not spend(cl.w * cl.h) and not heldThere(cl):
     gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
     if profOn: profCount("GPU uploads held for the next frame", 1)
@@ -2289,17 +2655,133 @@ proc forgetParts() =
   ## (what the screen's buffers hold is not known from here: drawn whole)
   partHistN = 0
 
+# ---- (0.99.36) what later fills cover, not drawn: GPUI's overdraw, by rectangles ---------------------
+
+  # (`gpuCoverCut`: with the GPU's other switches, above)
+var
+  cutOf: array[MaxLayers, seq[int32]]   # (a command's: -1 drawn, -2 hidden, else its first piece)
+  cutN: array[MaxLayers, seq[int8]]     # (... how many pieces)
+  cutPieces: seq[Rect]
+
+proc fillDev(c: Cmd): Rect {.inline.} =
+  rect(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale, c.r.h * pxScale)
+
+proc containsRect(a, b: Rect): bool {.inline.} =
+  b.x >= a.x and b.y >= a.y and b.x + b.w <= a.x + a.w and b.y + b.h <= a.y + a.h
+
+proc coverPass() =
+  ## (the frame's commands from the last drawn back: what lies wholly under an opaque fill drawn
+  ## after it is hidden, a fill partly under some is cut to the pieces that show. Nothing near a
+  ## blur, glass, a mask or a hole -- they read or rework what is under them: not cut, not a cover)
+  cutPieces.setLen(0)
+  var covers: array[8, Rect]
+  var nc = 0
+  var reach: array[24, Rect]                  # (where blurs, masks and holes drawn later work)
+  var nr = 0
+  var stop = false
+  for l in countdown(MaxLayers - 1, 0):
+    cutOf[l].setLen(layers[l].len)
+    cutN[l].setLen(layers[l].len)
+    for i in countdown(layers[l].high, 0):
+      cutOf[l][i] = -1
+      cutN[l][i] = 0
+      if stop: continue
+      let c = layers[l][i]
+      let d = devBox(c)
+      if c.kind in {ckBlur, ckMaterial, ckMaskSave, ckMaskCut, ckHole}:
+        if nr == reach.len: stop = true       # (more than it keeps: all before drawn as they are)
+        else:
+          reach[nr] = if c.kind in {ckBlur, ckMaterial}: blurSrc(d, c) else: d
+          inc nr
+        continue
+      if d.w <= 0 or d.h <= 0: continue
+      var near = false
+      for k in 0 ..< nr:
+        if intersects(reach[k], d):
+          near = true
+          break
+      if near: continue
+      var hidden = false
+      for k in 0 ..< nc:
+        if covers[k].containsRect(d):
+          hidden = true
+          break
+      if hidden:
+        cutOf[l][i] = -2
+        inc gpuCut.hidden
+        continue
+      if c.kind != ckFill: continue
+      let f = fillDev(c)
+      if nc > 0:
+        # (the fill less what covers it: the pieces that show, a few at most)
+        # (in arrays of their own: a frame allocates nothing for it)
+        var ps, next: array[32, Rect]
+        var n = 1
+        ps[0] = f
+        var ok = true
+        for k in 0 ..< nc:
+          let o = covers[k]
+          var m = 0
+          template put(r: Rect) =
+            next[m] = r
+            inc m
+          for j in 0 ..< n:
+            let q = ps[j]
+            if not intersects(q, o):
+              put q
+              continue
+            let ix = intersect(q, o)
+            if ix.y > q.y: put rect(q.x, q.y, q.w, ix.y - q.y)
+            if ix.y + ix.h < q.y + q.h: put rect(q.x, ix.y + ix.h, q.w, q.y + q.h - ix.y - ix.h)
+            if ix.x > q.x: put rect(q.x, ix.y, ix.x - q.x, ix.h)
+            if ix.x + ix.w < q.x + q.w: put rect(ix.x + ix.w, ix.y, q.x + q.w - ix.x - ix.w, ix.h)
+          ps = next
+          n = m
+          if n > 6:
+            ok = false
+            break
+        if ok and (n != 1 or ps[0] != f):
+          cutOf[l][i] = int32(cutPieces.len)
+          cutN[l][i] = int8(n)
+          for j in 0 ..< n: cutPieces.add ps[j]
+          inc gpuCut.cut
+          gpuCut.pieces += n
+      # (a cover for what came before: the eight largest kept)
+      let area = f.w * f.h
+      if area >= 64 * 64:
+        if nc < covers.len:
+          covers[nc] = f
+          inc nc
+        else:
+          var small = 0
+          for k in 1 ..< nc:
+            if covers[k].w * covers[k].h < covers[small].w * covers[small].h: small = k
+          if covers[small].w * covers[small].h < area: covers[small] = f
+
+proc gpuCmdAt(l, i: int) {.inline.} =
+  ## (command `i` of layer `l`, as `coverPass` found it)
+  let k = if gpuCoverCut and i < cutOf[l].len: cutOf[l][i] else: -1
+  if k == -1: gpuCmd(layers[l][i])
+  elif k >= 0:
+    let c = layers[l][i]
+    let screen = rect(0, 0, fbW, fbH)
+    for j in k ..< k + cutN[l][i]:
+      let d = cutPieces[j]
+      quad(float32(d.x), float32(d.y), float32(d.x + d.w), float32(d.y + d.h), 0, 0, 0, 0, c.color, 255,
+           ModeSolid, screen)
+
 proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
   ## The frame's commands drawn onto the target now: all of
   ## them (`whole`), or each part's (the GPU touches no pixel outside it, and
   ## what lies wholly outside is not even sent).
   # (a clear window: clear where nothing is)
   let (cc, ca) = if transparentFrame: (0'u32, 0'u8) else: (clearColor and 0xFFFFFF'u32, 255'u8)
+  if gpuCoverCut: coverPass()
   if whole:
     be.clip(Rect())
     be.clear(cc, ca)
     for l in 0 ..< MaxLayers:
-      for c in layers[l]: gpuCmd(c)
+      for i in 0 ..< layers[l].len: gpuCmdAt(l, i)
     flushDraw()
     return
   # (each command's box: from `tileRuns`, which this frame went through)
@@ -2309,7 +2791,7 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
     be.clear(cc, ca)
     for l in 0 ..< MaxLayers:
       for i in 0 ..< layers[l].len:
-        if intersects(cmdDev[l][i], p): gpuCmd(layers[l][i])
+        if intersects(cmdDev[l][i], p): gpuCmdAt(l, i)
     flushDraw()
   partScissor = Rect()
   be.clip(Rect())
@@ -2902,6 +3384,9 @@ proc startWith(): bool =
   # a driver that draws them wrong, the self test again with corners)
   instRefused = getEnv("RETRO_INSTANCING") == "0"
   if getEnv("RETRO_GPU_STRIPS") == "0": gpuStrips = false
+  if getEnv("RETRO_GPU_COVER") == "0": gpuCoverCut = false    # (0.99.36)
+  if getEnv("RETRO_GPU_JOIN") == "0": gpuJoinBatches = false
+  if getEnv("RETRO_GPU_PATHS") == "0": gpuPathCover = false
   var tested = fbW > 0 and fbH > 0 and gpuSelfTest()
   if not tested and fbW > 0 and fbH > 0 and be.drawInst != nil and gpuCaps.instances and not instRefused:
     instRefused = true

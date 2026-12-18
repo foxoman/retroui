@@ -488,3 +488,4 @@ proc pauseFetches*(pause: bool) =
   if not pause: broadcast(cond)
 
 beginFrameHooks.add pump
+nameFrameHook(pump, "assets fetched")   # (0.99.36: the frame report names it)

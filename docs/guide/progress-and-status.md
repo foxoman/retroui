@@ -33,7 +33,9 @@ proc spinner*(size = 0; color = Color())
 
 A busy indicator: dots going round (animates by itself) -- Glass and Gloss: spokes, the
 light going round them; Harmony (0.99.32): an arc of the accent going round. A screen
-reader reads it as "Busy".
+reader reads it as "Busy". (0.99.36) It turns by the time alone (`timedPart`): between the
+app's frames the kit draws only it again, and the app's code runs four times a second while
+it turns.
 
 ```nim
 proc sparkline*(values: openArray[float]; w = 0; h = 0; color = Color();

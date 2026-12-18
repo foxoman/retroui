@@ -27,10 +27,11 @@ import gfx, busy, hangwatch, frameprof
 import predict                    # (0.99.26: where a finger will be)
 import gpubackend
 from thumbcache import cacheFolder
+from typeset import nil           # (0.99.36: a font's first use, the kit's time -- `kitTimeOut`)
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.35"
+const RetroVersion* = "0.99.36"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1467,12 +1468,24 @@ var
 # top under it (the last frame's tree), the arrow keys walk it (`arrowFocus`), the inspector shows
 # it with each container's time, a scrolled panel's node owns what it moved (`noteScrolled`).
 
+var facesSeenUs: int64             # (0.99.36: `typeset.facesMadeUs` as the stretches last took it)
+
+proc kitTimeOut() =
+  ## (0.99.36) A font first used since the last mark -- unpacked and read, the kit's work: out of
+  ## the open containers' stretches of the app's own code (Ramsa TV's 17 ms "between two buttons"
+  ## was FreeSerif unpacked for a check mark). The frame's spans name it apart.
+  if typeset.facesMadeUs != facesSeenUs:
+    let d = initDuration(microseconds = typeset.facesMadeUs - facesSeenUs)
+    facesSeenUs = typeset.facesMadeUs
+    for g in ui.treeGap.mitems: g.last = g.last + d
+
 proc gapMark(at: int32) =
   ## (0.99.17: the open container's own code from what came before `at` -- a node, or -2 - a memo
   ## drawn as kept -- to it: Ramsa TV's "panel tv:home 43.4" with every memo in it under 2 ms:
   ## where in it the 43 went)
+  kitTimeOut()
   let now = getMonoTime()
-  let g = float32((now - ui.treeGap[^1].last).inMicroseconds) / 1000
+  let g = max(0'f32, float32((now - ui.treeGap[^1].last).inMicroseconds) / 1000)
   if g > ui.treeGap[^1].most:
     ui.treeGap[^1].most = g
     ui.treeGap[^1].after = ui.treeGap[^1].prev
@@ -1523,6 +1536,7 @@ proc nodeBegin*(kind: NodeKind; id: Id; r: Rect; label = "") =
       l.setLen(0)
       l.add label
       ui.treeNow[i].label = move l
+    kitTimeOut()
     let now = getMonoTime()
     ui.treeAt.add now
     ui.treeGap.add (now, -1'i32, 0'f32, -1'i32, -1'i32)
@@ -1535,11 +1549,12 @@ proc nodeEnd*(h = -1) =
   let i = ui.treeOpen.pop()
   if h >= 0: ui.treeNow[i].r.h = h
   if (frameTimesOn or profOn) and ui.treeAt.len > 0:
+    kitTimeOut()
     let now = getMonoTime()
     ui.treeNow[i].ms = float32((now - ui.treeAt.pop()).inMicroseconds) / 1000
     if ui.treeGap.len > 0:
       var g = ui.treeGap.pop()
-      let last = float32((now - g.last).inMicroseconds) / 1000
+      let last = max(0'f32, float32((now - g.last).inMicroseconds) / 1000)
       if last > g.most: (g.most, g.after, g.before) = (last, g.prev, -1'i32)
       if g.most >= 1: ui.stretches.add (i, g.most, g.after, g.before)
       if ui.treeGap.len > 0:
@@ -5215,6 +5230,8 @@ proc inputToScreenStats*(): tuple[n, fromSystem: int; median, p95, most: float] 
 var
   glassLags: array[128, float32]   # (0.99.26: the last inputs' times to the glass, ms)
   glassLagN = 0
+  glassInLags, glassOutLags: array[128, float32]   # (0.99.36: ... each split where its frame was
+                                   # given to the system: before, after -- the same inputs)
   queueLags: array[128, float32]   # (0.99.26: the last frames' times from being given to the
   queueLagN = 0                    # system to the glass -- its queue, the compositor --, ms)
   glassWait: array[32, tuple[id: int64; input, given: MonoTime; driver: bool]]   # (frames shown, their
@@ -5293,13 +5310,21 @@ proc glassPoll() =
       let g = float(ns - w.input.ticks) / 1e6
       if g >= 0 and g < 2000:
         glassLags[glassLagN mod glassLags.len] = float32(g)
+        glassInLags[glassLagN mod glassLags.len] = float32(float((w.given - w.input).inMicroseconds) / 1000)
+        glassOutLags[glassLagN mod glassLags.len] = float32(q)
         inc glassLagN
         if profOn: profCount("input to the glass (ms)", g)
         if glassLagN mod 16 == 0:
           let st = inputToGlassStats()
+          # (0.99.36: split for the same inputs -- "input to the screen" counts every input, a frame
+          # changed or not, and the frames' wait every frame: their medians do not add up to this)
+          let a = lagStats(glassInLags, glassLagN)
+          let b = lagStats(glassOutLags, glassLagN)
           setReportFact("input to the glass", ms1(st.median) & " ms the median, " & ms1(st.p95) &
                         " for 95 in 100, " & ms1(st.most) & " the most (the last " & $min(st.n, 128) &
-                        " inputs, as the system says when each frame was on the screen)")
+                        " inputs, as the system says when each frame was on the screen; the same inputs " &
+                        "to their frame given to the system " & ms1(a.median) & ", from there to the glass " &
+                        ms1(b.median) & ", the medians)")
   glassWaitN = keep
 
 # ---- system views under the app's drawing (0.99) ---------------------------------------------------
@@ -6471,6 +6496,23 @@ var beginFrameHooks*: seq[proc () {.nimcall.}]
   ## Run in every `beginFrame` once the input is in (results of work done
   ## in the background are handed over here).
 
+var frameHookNames: seq[tuple[hook: proc () {.nimcall.}; name: string]]
+
+proc nameFrameHook*(hook: proc () {.nimcall.}; name: string) =
+  ## (0.99.36) What a hook of `beginFrameHooks` is, for the frame report: one that takes a
+  ## millisecond or more is a span of the frame's set-up by that name ("frame: set up: jobs ended,
+  ## their onDone") -- Ramsa TV's "frame: set up 6.0" said nothing of what.
+  for h in frameHookNames.mitems:
+    if h.hook == hook:
+      h.name = name
+      return
+  frameHookNames.add (hook, name)
+
+proc frameHookName(hook: proc () {.nimcall.}): string =
+  for h in frameHookNames:
+    if h.hook == hook: return h.name
+  "a part of the kit's or the app's, at the frame's start"
+
 var endFrameHooks*: seq[proc () {.nimcall.}]
   ## Run at the start of every `endFrame` (toasts and other overlays).
 
@@ -6551,6 +6593,14 @@ proc noteFrame(presented: bool) =
                      ", after " & (if s.after == -1: "its start" else: nodeName(ui.treeNow, s.after)) &
                      ", before " & (if s.before == -1: "its end" else: nodeName(ui.treeNow, s.before)) & ")"
         profAddSpan(name, ms)
+  if typeset.facesMadeNow.len > 0:
+    # (0.99.36: a font first used in it -- unpacked and read --, named as the kit's)
+    if profOn:
+      for (id, us) in typeset.facesMadeNow:
+        if us >= 1000:
+          profAddSpan("text: the font " & typeset.fontName(id) & (if typeset.isBold(id): " Bold" else: "") &
+                      (if typeset.isItalic(id): " Italic" else: "") & " unpacked and read, first used", us / 1000)
+    typeset.facesMadeNow.setLen(0)
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
     profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide
@@ -7156,7 +7206,10 @@ proc frameSetup(main: bool) =
   if main:
     ui.dt = if ui.lastFrameAt == 0: 0.0 else: clamp(float(ui.now - ui.lastFrameAt) / 1000, 0.0, 0.25)
     ui.lastFrameAt = ui.now
-  if main: accessFrameStart()
+  if main:
+    let ta = profBegin("frame: set up: the screen readers' tree")   # (0.99.36: set-up's parts named)
+    accessFrameStart()
+    profEnd("frame: set up: the screen readers' tree", ta)
   mirrorW = if ui.rtl: ui.w else: 0
   # (a tooltip up and Esc: the tip goes -- the key is its, nothing else closes --, until the
   # pointer rests on another, as WCAG asks of what shows on hover, 0.94)
@@ -7200,6 +7253,13 @@ proc frameSetup(main: bool) =
   ui.treeSame = ui.treeHashNow == ui.treeHash
   ui.treeHash = ui.treeHashNow
   ui.treeHashNow = 0
+  if underFocused.len > 0:
+    # (0.99.36: a page drawn last frame and not this one gives the keyboard back -- it kept it, and
+    # the next Back only took it back: Android 16's audit, "the dialog is still open")
+    var was, still = false
+    for u in underLast: was = was or u.key == underFocused
+    for u in underNow: still = still or u.key == underFocused
+    if was and not still: underFocus("")
   swap(underLast, underNow)
   underNow.setLen(0)
   overNow.setLen(0)
@@ -7372,7 +7432,15 @@ proc frameSetup(main: bool) =
   # (after the frame's state is reset: what the hooks ask for -- a wake-up,
   # a redraw -- stays)
   if main:
-    for hook in beginFrameHooks: hook()
+    if profOn:
+      # (0.99.36: each timed -- one of a millisecond or more named in the frame's set-up)
+      for hook in beginFrameHooks:
+        let t0 = getMonoTime()
+        hook()
+        let ms = float((getMonoTime() - t0).inMicroseconds) / 1000
+        if ms >= 1: profAddSpan("frame: set up: " & frameHookName(hook), ms, 2)
+    else:
+      for hook in beginFrameHooks: hook()
   # a press for a `fileDragSource` is this frame's or none; a drag of the
   # toolkit's that left the window with files for other programs is the
   # system's from here (`startDrag`'s `files`)
@@ -7385,7 +7453,9 @@ proc frameSetup(main: bool) =
   ui.dragOver = false
   if ui.drag.active and (ui.released or not ui.mouseDown):
     ui.dragDropping = true
+  let tb = profBegin("frame: set up: the drawing begun")
   beginDraw(ui.w, ui.h, ui.theme.window)
+  profEnd("frame: set up: the drawing begun", tb)
   if glossPinstripes and glossLook(): pinstripes(ui.w, ui.h)
   ui.frames.setLen(0)
   let left = ui.safe.left + Pad
@@ -7469,6 +7539,9 @@ proc fadeThemeEnd() =
 
 var strictFrameAt, strictAppEnd: MonoTime   # (RETRO_STRICT: `busy`'s `strictOn`, `strictIo`)
 
+const TimedAppEvery = 250
+  ## (0.99.36: while timed parts are drawn alone, the app's own frame this often at least -- ms)
+
 proc beginFrame*(): bool =
   ## Wait for input (or a timer) and start a frame. False once the app ends.
   if not ui.running and smokeStay and smoke.secs > 0 and smoke.phase < 3:
@@ -7498,19 +7571,49 @@ proc beginFrame*(): bool =
     if windowPlaceKept and resizableWanted and windowMaximized() != maxKept:
       maxKept = not maxKept
       keepWindowLine("maximized", if maxKept: "1" else: "")
+  # (0.99.36: while only the frame's timed parts want frames -- a spinner, nothing else moving,
+  # no input --, they are drawn again by themselves and shown, the app's code not run: GPUI's
+  # timed transformations. A whole frame now and then all the same, for what they add each time)
+  # The app's own frame still four times a second at least: an app that looks at a job, a file,
+  # a value another thread sets, each frame while it shows a spinner sees it as before.
+  var preEvents = 0
+  let appDue = getTicks() + TimedAppEvery
+  while ui.running and not ui.paused and not ui.hidden and not ui.redraw and not ui.force and
+        not framesHeld():
+    let due = timedDue()
+    if due <= 0 or due >= appDue: break
+    let now = getTicks()
+    let rest = restDueMs()
+    if (ui.wakeAt > 0 and ui.wakeAt <= due) or (rest >= 0 and now + rest <= due): break
+    if due > now:
+      frameEvents = 0
+      pump(due - now)
+      if frameEvents > 0 or ui.redraw or polledAwake or not ui.running:
+        preEvents = frameEvents
+        break
+      # (back before its time -- a job's end, another thread's `interruptWaitEvent` --, or a driver
+      # that does not wait, a test's: the app's frame)
+      if getTicks() < due: break
+    if not redrawTimed(getTicks()): break
+    if profOn: profCount("frames drawn by the time alone", 1)
+    discard present(ui.devW, ui.devH, false)
   let held = framesHeld()
   let busy = (ui.redraw or ui.force) and not ui.paused and not held
+  let td = if ui.paused: 0 else: timedDue()   # (0.99.36: timed parts not drawn alone: a frame for them)
   let waitMs =
     if busy: 0
     elif held: 1000                       # (nothing seen: looked at again in a second)
-    elif ui.wakeAt > 0 and not ui.paused: soonest(max(1, ui.wakeAt - getTicks()), restDueMs())
+    elif ui.wakeAt > 0 and not ui.paused:
+      soonest(soonest(max(1, ui.wakeAt - getTicks()), restDueMs()), (if td > 0: max(1, td - getTicks()) else: -1))
+    elif td > 0: soonest(max(1, td - getTicks()), restDueMs())
     else: restDueMs()
   ui.redraw = false
   frameEvents = 0
   frameTookOther = false
   when androidApp: uirelaysLateStart(cint(ord(lateStartOn)), lateLeadNs())
   profWaitBegin()
-  pump(waitMs)
+  pump(if preEvents > 0: 0 else: waitMs)
+  frameEvents += preEvents
   profWaitEnd()
   frameWorkAt = getMonoTime()
   # (0.99.15: a frame no input brought, the clock's -- a timer's, a spring's --: "animating" in

@@ -14,6 +14,17 @@ layout(location = 2) in vec4 vCol;
 layout(location = 3) in vec4 vMode;
 layout(location = 4) in highp vec4 vShape;
 layout(location = 0) out vec4 fragColor;
+// (0.99.36: a path's tile reads its edges in a loop -- a tap at level 0 there, none whose level
+// comes of its neighbours', and the loop not unrolled: Direct3D's compiler; OpenGL ES 2 has no
+// level in a fragment shader)
+#extension GL_EXT_control_flow_attributes : require
+#ifdef RETRO_GLES2
+#define TAP(uv) texture(sampler2D(uColor, uColorS), uv)
+#define LOOP
+#else
+#define TAP(uv) textureLod(sampler2D(uColor, uColorS), uv, 0.0)
+#define LOOP [[dont_unroll]]
+#endif
 
 // (0.99.11: the shapes drawn exactly, each as the CPU works it out -- gfx.nim's `bandCover`,
 // `roundCover`, `softCover`, `lineCover`, `arcCover` -- from the same numbers)
@@ -32,6 +43,12 @@ highp float roundCover(highp vec2 l, highp vec2 h, highp float rad, bool sq) {
     return clamp(rad - sqrt(dx * dx + dy * dy) + 0.5, 0.0, 1.0);
   }
   return bandCover(l.x, h.x) * bandCover(l.y, h.y);
+}
+// (0.99.36: how much of a pixel lies right of an edge at u from its right side, summed along it --
+// the CPU's raster's areas, font-rs')
+highp float rightOf(highp float u) {
+  highp float c = clamp(u, 0.0, 1.0);
+  return 0.5 * c * c + max(u - 1.0, 0.0);
 }
 
 void main() {
@@ -134,12 +151,44 @@ void main() {
       }
     }
     fragColor = vec4(vCol.rgb, vCol.a * floor(v * 255.0 + 0.5) / 255.0);
-  } else {
+  } else if (m < 11.5) {
     // (0.99.11: a picture in a mask's rounded corners -- vShape the mask's middle and half sizes,
     // the mode's bytes a squircle's and its radius in sixteenths: as the CPU's mask's cut)
     vec4 t = texture(sampler2D(uBitmap, uBitmapS), vUv).bgra;
     highp float rad = (vMode.z * 256.0 + vMode.w) / 16.0;
     highp float v = roundCover(floor(vPos) + 0.5 - vShape.xy, vShape.zw, rad, vMode.y > 0.5);
     fragColor = vec4(t.rgb * (1.0 - vCol.rgb), t.a * vCol.a * floor(v * 255.0 + 0.5) / 255.0);
+  } else {
+    // (0.99.36: a path's tile of 16 x 16 pixels, covered as the CPU's raster covers it (gfxgpu's
+    // `coverQuad`) -- from vUv on in the colour atlas, each row's area left of the tile, two rows a
+    // texel, then the tile's edges, two texels each: x and y at one end, at the other, in 2048ths of
+    // a pixel from its top left (vShape.xy), going down where the second is lower; vShape.z a
+    // texel's width there, the mode's byte the edges)
+    highp vec2 rel = floor(vPos) - vShape.xy;
+    highp float st = vShape.z;
+    highp float hr = floor(rel.y / 2.0);
+    highp vec4 cb = floor(TAP(vUv + vec2((hr + 0.5) * st, 0.5 * st)) * 255.0 + 0.5);
+    highp float acc = (rel.y - 2.0 * hr < 0.5 ? cb.x + cb.y * 256.0 : cb.z + cb.w * 256.0) / 2048.0 - 16.0;
+    LOOP for (int i = 0; i < 32; i++) {
+      if (float(i) >= vMode.y) break;
+      highp float e = 8.0 + 2.0 * float(i);
+      highp vec4 a = floor(TAP(vUv + vec2((e + 0.5) * st, 0.5 * st)) * 255.0 + 0.5);
+      highp vec4 b = floor(TAP(vUv + vec2((e + 1.5) * st, 0.5 * st)) * 255.0 + 0.5);
+      highp vec2 p0 = vec2(a.x + a.y * 256.0, a.z + a.w * 256.0) / 2048.0;
+      highp vec2 p1 = vec2(b.x + b.y * 256.0, b.z + b.w * 256.0) / 2048.0;
+      // (its part in the pixel's row)
+      highp float lo = max(min(p0.y, p1.y), rel.y);
+      highp float hi = min(max(p0.y, p1.y), rel.y + 1.0);
+      if (hi > lo) {
+        highp float k = (p1.x - p0.x) / (p1.y - p0.y);
+        highp float ua = rel.x + 1.0 - (p0.x + (lo - p0.y) * k);
+        highp float ub = rel.x + 1.0 - (p0.x + (hi - p0.y) * k);
+        highp float c = abs(ub - ua) < 0.0001 ? clamp(0.5 * (ua + ub), 0.0, 1.0)
+                                               : (rightOf(ub) - rightOf(ua)) / (ub - ua);
+        acc += (p1.y > p0.y ? 1.0 : -1.0) * (hi - lo) * c;
+      }
+    }
+    highp float v = min(1.0, abs(acc));
+    fragColor = vec4(vCol.rgb, vCol.a * floor(v * 255.0 + 0.5) / 255.0);
   }
 }

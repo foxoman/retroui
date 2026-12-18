@@ -444,6 +444,7 @@ proc hook() =
   if not hooked:
     hooked = true
     beginFrameHooks.add sessionFrame
+    nameFrameHook(sessionFrame, "the media session")   # (0.99.36: the frame report names it)
 
 proc setNowPlaying*(np: NowPlaying) =
   ## What the app plays, for the system's media controls; the controls'

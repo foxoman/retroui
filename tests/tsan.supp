@@ -1,0 +1,7 @@
+# ThreadSanitizer: what is not the toolkit's to fix (TSAN_OPTIONS=suppressions=tests/tsan.supp,
+# .github/workflows/nightly.yml's threaded tests).
+
+# -d:nimAllocStats (a test counting a frame's allocations): Nim's `getAllocStats` copies the
+# counters every thread adds to with `atomicInc` -- a plain read of counters, a number in a
+# report, not a value anything is built on (lib/system/memalloc.nim)
+race:getAllocStats

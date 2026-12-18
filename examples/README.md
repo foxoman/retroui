@@ -764,6 +764,11 @@ sliders, the frames of the timeline, the graphic styles, the New dialog's boxes 
 `tests/drive/tasks/photo.txt` makes a picture, paints a stroke, blurs it, takes it back and
 saves it, through the window.
 
+Under `tools/soak.sh` (`RETRO_MEMLOG=1`) it writes what it holds every 30 seconds -- each open
+image, its layers and undo steps, the last commands -- and tells the soak what it holds on
+purpose: each document once, however many windows show it (the kit's 0.99.36: a book in two
+windows was counted twice, and the soak took the end's count for growth).
+
 ```sh
 nimble photo                # or: nim c -r -d:release examples/photo.nim [picture...]
 nimble photoapk             # an Android APK

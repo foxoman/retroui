@@ -58,6 +58,9 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_ETC2", "setEtc2Textures", "the GPU starts"),
   ("RETRO_INSTANCING", "setInstancing", "the GPU starts"),
   ("RETRO_GPU_STRIPS", "setGpuStrips", "the GPU starts"),
+  ("RETRO_GPU_COVER", "setGpuCoverCut", "the GPU starts"),
+  ("RETRO_GPU_JOIN", "setGpuJoinBatches", "the GPU starts"),
+  ("RETRO_GPU_PATHS", "setGpuPaths", "the GPU starts"),
   ("RETRO_GL_PROGRAMS", "setGlPrograms", "the GPU starts"),
   ("RETRO_VULKAN_INCREMENTAL", "setVulkanIncremental", "Vulkan starts"),
   ("RETRO_VULKAN_PREROTATE", "setVulkanPreRotation", "the window's images are made"),
@@ -168,6 +171,17 @@ proc setGpuStrips*(on: bool) = onOff("RETRO_GPU_STRIPS", on, "0", "")
   ## (0.99.24) A shape that changes every frame -- one the GPU has not drawn before: a Lottie's
   ## path, a chart's area -- drawn by rows of four, only its edges' coverage sent, the rest plain
   ## rectangles (on: the default); off, its whole mask, as before. The same pixels either way.
+proc setGpuCoverCut*(on: bool) = onOff("RETRO_GPU_COVER", on, "0", "")
+  ## (0.99.36) What a later opaque fill covers not drawn by the GPU, a fill partly under one drawn
+  ## only where it shows, a big rounded shape's middle a plain fill (on: the default); off, all of
+  ## it drawn, as before. The same pixels either way.
+proc setGpuJoinBatches*(on: bool) = onOff("RETRO_GPU_JOIN", on, "0", "")
+  ## (0.99.36) A batch of the GPU's drawn with an earlier one of its kind when nothing between them
+  ## touches its pixels (on: the default); off, each where it came. The same pixels either way.
+proc setGpuPaths*(on: bool) = onOff("RETRO_GPU_PATHS", on, "0", "")
+  ## (0.99.36) A shape the GPU has not drawn before covered by its shader from its edges, no mask
+  ## made on the CPU (on: the default); off, its mask made on the CPU, as before. The same pixels,
+  ## to a level.
 proc setGlPrograms*(on: bool) = onOff("RETRO_GL_PROGRAMS", on, "0", "")
   ## (0.99.24) OpenGL's programs kept on the disk as the driver's binaries (the app's cache
   ## folder), given back at the next start, nothing compiled (on: the default; the driver checks

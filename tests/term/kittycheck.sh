@@ -23,13 +23,31 @@ c = tuple(int(sys.argv[2][i:i+2], 16) for i in (0, 2, 4))
 px = im.get_flattened_data() if hasattr(im, 'get_flattened_data') else im.getdata()
 print(sum(1 for p in px if p == c))" "$1" "$2"
 }
+rm -f "$out/go" "$out/stop" "$out/first.png" "$out/after.png"
+# (0.99.36: the screen looked at until the first frame is there -- a runner's kitty took more than
+# the two and a half seconds it was given --, then the app told to change a part (`go`), the
+# screen looked at until it shows; each for half a minute at most)
 xvfb-run -a -s "-screen 0 1024x700x24 +extension GLX" sh -c "
   LIBGL_ALWAYS_SOFTWARE=1 kitty --config NONE -o background=#000000 -o remember_window_size=no \
     -o initial_window_width=900 -o initial_window_height=600 \
     env RETRO_DRIVER=term SSH_CONNECTION='1 2 3 4' $out/termapp > $out/kitty.log 2>&1 &
-  sleep 2.5; import -window root $out/first.png
-  sleep 4; import -window root $out/after.png
-  sleep 5"
+  n=0
+  while [ \$n -lt 60 ]; do
+    import -window root $out/shot.png
+    [ \$(python3 -W ignore -c \"from PIL import Image; im = Image.open('$out/shot.png').convert('RGB'); print(sum(1 for p in im.getdata() if p == (255, 0, 255)))\") -gt 20000 ] && break
+    sleep 0.5; n=\$((n + 1))
+  done
+  cp $out/shot.png $out/first.png
+  touch $out/go
+  n=0
+  while [ \$n -lt 60 ]; do
+    sleep 0.5; n=\$((n + 1))
+    import -window root $out/shot.png
+    [ \$(python3 -W ignore -c \"from PIL import Image; im = Image.open('$out/shot.png').convert('RGB'); print(sum(1 for p in im.getdata() if p == (0, 255, 0)))\") -gt 2000 ] && break
+  done
+  cp $out/shot.png $out/after.png
+  touch $out/stop
+  sleep 2"
 m1=$(count "$out/first.png" ff00ff)
 g1=$(count "$out/first.png" 00ff00)
 m2=$(count "$out/after.png" ff00ff)

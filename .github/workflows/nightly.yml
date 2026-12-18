@@ -82,6 +82,8 @@ jobs:
           # (a thread never joined is not a race: the kit lets some run to the end on their own)
           TSAN_OPTIONS: report_thread_leaks=0 halt_on_error=1 second_deadlock_stack=1
         run: |
+          # (0.99.36: what is not the kit's -- Nim's allocation counters read as they are added to)
+          export TSAN_OPTIONS="$TSAN_OPTIONS suppressions=$PWD/tests/tsan.supp"
           # (0.99.29: the work's threads -- pictures read, files listed, a terminal, the network --
           # and what they share. Not the ones that play media or compute on the GPU: GStreamer's,
           # GLib's and lavapipe's own reports are theirs, libraries not built for it; nor those that

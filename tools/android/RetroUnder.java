@@ -138,6 +138,11 @@ final class RetroUnder {
       a.runOnUiThread(new Runnable() { public void run() {
         View v = views.get(key);
         if (v != null && v.getVisibility() == View.VISIBLE) {
+          // (0.99.36: to the view in it that takes the keys first -- a page's own, not the box round
+          // it, which took the focus from the page: Android 16's audit, "the letters typed did not
+          // reach the page")
+          if (v instanceof ViewGroup)
+            ((ViewGroup) v).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
           v.setFocusable(true);
           v.setFocusableInTouchMode(true);
           v.requestFocus();
