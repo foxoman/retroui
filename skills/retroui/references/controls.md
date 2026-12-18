@@ -1,10 +1,24 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.37 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.37
+
+- Frosted glass with a lens can fringe its rim's colours as glass does:
+  `backdropBlur(r, 16, tint, corner = 20, lens = 24, dispersion = 0.6)` (0 none, 1 the most).
+- `view3d` the CPU draws slowly (12 ms or more) is drawn at half size while it turns and whole when
+  it stops: nothing to do; `setView3dLightMoves(false)` keeps it whole.
+- `streamingText(t, key, back = bubbleColour)`: word-wrapped text that grows as it comes, what
+  came since the frame before fading in (a model's answer, a log). Laid out as `paragraph`.
+- A tab in text moves to the next stop, every 4 spaces (`TabStops`), not a fixed width.
+- ✓, ✗, arrows, stars and boxes are in FreeSans: in a label they cost nothing more than a letter.
+- `label joinText("Count ", n, " -- ", decimal(ratio, 2))`: a label's text joined from texts,
+  numbers and `decimal(v, places)` into one the kit keeps -- no string made, a value that changes
+  every frame. Pass it straight to the control (`let s = joinText(...)` copies it).
 
 ## New in 0.99.36
 
@@ -83,7 +97,7 @@ of your own, files, settings and CSV.
 
 - `loadPicture` reads KTX files of ETC2 (`retroui/etc2`, `tools/etc2pack.nim`): `drawBitmap` draws
   them as any picture, the GPU keeping their blocks.
-- `useDmabufVideo()` (Linux, `retroui/videotexture`, before the video opens): `videoView` and
+- `setDmabufVideo()` (Linux, `retroui/videotexture`, before the video opens): `videoView` and
   `drawVideoTexture` draw a VA-API decoder's pictures from the GPU's memory; opt in.
   `dmabufPictures` (0.99.23) counts those read in place: 0 means the decoder gave its own.
 - A 2D canvas's gradients, even-odd fills and clipped groups (a Lottie's masks) are drawn by the
@@ -392,7 +406,7 @@ if ev.clicked: echo ev.lat, ", ", ev.lon
 (`.glb`, "Animation" on), name the parts the app moves; then
 
 ```nim
-var car = loadGltf("car.glb")     # (beside your other state); a .blend: loadModel3
+var car = loadGltf("car.glb")     # (beside your other state); a .blend: loadScene
 var cam = camera3()
 fitView(car, cam)
 # in the frame:

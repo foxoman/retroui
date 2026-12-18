@@ -37,6 +37,7 @@ LAYOUT = ["row", "col", "spring", "space", "adaptive", "responsive", "isCompact"
 
 NOT_CONTROLS = {
     "widgets": {
+        "setDialogPages",  # (0.99.37: how dialogs open, a setting -- `dialogPages`'s setter)
         # the 3.1 look's drawing helpers, used by controls and custom drawing
         "raised", "sunken", "outline", "mixColor", "hoverColor", "hotFace",
         "lumaOfColor", "contrastInk", "softLight", "raisedFace", "buttonFace",
@@ -185,6 +186,7 @@ NOT_CONTROLS = {
     "view3d": {  # (the scene's model)
         "vec3", "newMesh", "triangleCount", "add", "addLine", "addLabel",
         "sceneChanged", "centerMesh", "loadObj", "loadStl", "bounds", "renders",
+        "setView3dLightMoves",  # (0.99.37: a setting of the 3D views, not a control)
         # turns and matrices, for the parts' places
         "quat", "quatAxis", "*", "quatEuler", "slerp", "compose", "decompose",
     },
@@ -217,6 +219,7 @@ NOT_CONTROLS = {
         "videoFrameAt", "closeVideoReader", "videoFrame", "videoDuration",
         "videoFrames", "addVideoPreviews", "videoEncodeAvailable", "beginVideo",
         "addFrame", "finish",
+        "videoTextOff",  # (0.99.37: setVideoText's old form, deprecated, kept for a release)
     },
     "qrcode": {
         "qrFits", "qrEncode", "qrPath", "[]",

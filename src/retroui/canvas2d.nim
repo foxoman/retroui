@@ -3362,6 +3362,7 @@ var canvasOnGpu* = true
 
 var canvasGpuFrames*: int
   ## (0.99.1) How many canvases' frames were drawn so (tests, the inspector).
+  ## (0.99.37) Read only: the kit adds to it.
 
 proc groupEnd(c: Canvas2D; i: int): int =
   ## (where the clip at op `i` ends: the `restore` back past it -- or the frame's end)

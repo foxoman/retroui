@@ -419,6 +419,10 @@ var webShareProcess* = getEnv("RETRO_WEB_SHARE") != "0"
   ## engine lets them (WebKitGTK: `related-view`) -- each page after the first some 70 MB less. A
   ## page that brings its process down brings down the others with it: false (or
   ## RETRO_WEB_SHARE=0) gives each page a process of its own, as before.
+
+proc setWebShareProcess*(on: bool) =
+  ## (0.99.37) Pages made from now on share their web process, or not (`webShareProcess`: read it).
+  webShareProcess = on
 var webNativeTells* = false
   ## (0.99.33) Whether this system's engine says when a page changed (`webNativeChanged`): its
   ## pages are taken then -- and every 5 seconds --, not looked at every second at rest.

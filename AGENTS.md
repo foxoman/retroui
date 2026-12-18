@@ -896,7 +896,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - The GPU's shaders (0.99.5): edit only `src/retroui/shaders/*.vert|frag` (GLSL 4.50: textures
   and samplers apart, the numbers in a push-constant block or a uniform block, as floats in the
   block's order), then `python3 tools/shaders.py` (glslangValidator, spirv-val, spirv-cross,
-  naga) remakes `gpushaders.nim`. The WGSL is made from the SPIR-V as Vulkan draws it (naga turns
+  naga) remakes `gpushaders.nim`, and `python3 tools/shaders.py --dxbc` (0.99.37; Wine and
+  mingw here) remakes `d3dbuilt.nim`, the HLSL as DXBC -- `--check` fails until it has. The WGSL is made from the SPIR-V as Vulkan draws it (naga turns
   the clip space itself: from the turned one it was drawn upside down), its push constants made a
   uniform block (group 1) and every `textureSample` a `textureSampleLevel(..., 0.0)`. CI runs
   `tools/shaders.py --check` (examples/effects too). An app's own shader (0.99.34) is
@@ -1903,6 +1904,63 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.37 taught** (keep to it):
+  - Retro Designer's registry is made from the controls' doc comments and parameters, and from
+    tools/controlscheck.py's NOT_CONTROLS: after any change to a control or to that list,
+    `python3 tools/gendesigner.py` and commit what it wrote (0.99.36's CI
+    failed on a doc comment changed after it ran, and every test after that step went unrun).
+  - A text command has no alpha: text that fades is its colour mixed with what is under it
+    (`mixColor(under, c, a)`), given by the caller where it is not the window's.
+  - What the kit says in words each frame -- `gpuDescription`, a stopwatch's time, a label of
+    numbers -- is made once and kept, made again only when what it says changes (`lent string`;
+    `keptText(key, body)` passed straight to the control: `let s = keptText(...)` is a copy).
+  - A colour never overshoots: a spring under 1's damping, `cvBack`, `cvElastic` take a colour
+    past its end -- a flash. Positions and sizes may (`colorAnimation`).
+  - Motion's time on Android is the refresh the frame was begun by (the last vsync's, within a
+    refresh and a half), not the time its code started: a frame begun late still moves to its
+    beat. A move's judder is its speed times its frame's time off a refresh.
+  - A frame's wall time is not its thread's: the thread's own processor time
+    (`CLOCK_THREAD_CPUTIME_ID`) tells the time it did not run -- the system's or a wait's, not the
+    app's to cut.
+  - Before adding a function to uirelays' glue, look for one: `uirelays_vsync_last_ns` was there
+    since 0.99.26 (uirelays stays as it is unless it must change).
+  - A shape that stays (drawn the same in frames that follow) is drawn again from its tiles kept
+    in the colour atlas, not made a mask on the CPU.
+  - A const named as its module (`d3dBuilt` in d3dbuilt.nim) is the module's name to Nim: the
+    table is `builtDxbc`. Compiled bytes carried by the kit are taken only for the very source
+    they were made from (its FNV-1a with the target), and their maker's check (`--check`) reads
+    the sources' hashes, needing no compiler.
+  - DXBC from Wine's compiler (vkd3d-shader's) carries the checksum Windows checks: verify it
+    (the DXBC MD5 variant) before trusting a new compiler's blobs.
+  - A pass's small textures (the glass's blur, made by the GPU's passes from the frame) hold R,
+    G, B, A as the shader reads them -- `.r` red --; the kit's uploaded pictures are blue first.
+    A shader that treats one channel apart (a lens's dispersion) is checked against the CPU's
+    pixels on every language, Direct3D's under Wine too.
+  - A check that waits for something to change in an app at rest keeps frames coming
+    (`wakeIn`): at rest the app waits for input, and what it reads (the Mac's appearance, every
+    5 s) is only drawn by the frame after it. On an emulator, type into a page's field once the
+    page said it loaded and the keyboard is up (`dumpsys input_method`'s mInputShown).
+  - Before Android 15 a window is laid beside a camera's cutout in landscape: no safe margin is
+    the system keeping it clear, not the kit forgetting it.
+  - A pass asked for must be asked whole: `a and b and c` of `canPass` asks only up to the first
+    false -- three frames to make the glass's three passes. Ask each, then join them. A pipeline
+    made on a thread goes into the shared cache (Vulkan allows it); the cache is written only once
+    the thread is done, and the thread is joined before the device is stopped or forgotten.
+  - An `importc` variable is declared at a module's top (inside `when` is fine), never in a proc:
+    there Nim makes it a C local of that name, nil, and nothing warns (docs/nim-bugs.md 11).
+    0.99.35's `kCFPreferencesAnyApplication` in `systemDarkMode` crashed every macOS app at its
+    start for two releases; CI's smoke run said so and the benchmark's macOS job stayed green
+    with no numbers -- read a job's log when it is green with nothing in it.
+  - A buffer the frame is drawn in is let go of only between frames, after the presenting
+    thread is done with it (`presentWait`), and a new one is drawn whole; a driver gives back
+    what it lent only where it can lend another and the screen keeps the picture (X11's shared
+    memory; Windows' and macOS' bitmaps show the window).
+  - A text made each frame for what changes each frame is written into a kept one
+    (`joinText`): a ring of them, started again each frame, so each call keeps its own room; a
+    ring that only turns warms one slot a frame, allocating for 32 frames.
+  - A budget is measured where it is held: the runners' numbers from their logs (`gh api
+    repos/OWNER/REPO/actions/jobs/ID/logs`), each system its own -- Windows' driver allocates a
+    few times a frame where Linux allocates none.
 - **What 0.99.36 taught** (keep to it):
   - A shape covered by the GPU's shader gives the CPU's pixels when the shader computes what the
     raster computes: each edge's part in the pixel's row, the area right of it in the pixel (an

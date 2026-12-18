@@ -200,11 +200,17 @@ var gpuPathCover* = true
   ## (0.99.36) A shape not drawn before -- a chart's area moving, a Lottie's path -- covered by the
   ## GPU: its outline in tiles of 16 x 16 pixels, each tile's edges sent, a few bytes, and its
   ## shader adds up their areas as the CPU's raster does; no mask made on the CPU nor sent
-  ## (`gpuPathsCovered` counts them). One drawn again is made a mask and kept, as before.
-  ## `RETRO_GPU_PATHS=0` (`setGpuPaths(false)`), or false: masks made on the CPU (by rows of four,
+  ## (`gpuPathsCovered` counts them). One drawn again -- one that stays -- is drawn from its tiles
+  ## kept (0.99.37, `gpuPathsKept`; a mask made and kept, before).
+  ## `RETRO_GPU_PATHS=0` (`setGpuPathCover(false)`), or false: masks made on the CPU (by rows of four,
   ## `gpuStrips`).
 var gpuPathsCovered*: int
   ## (0.99.36) The shapes the GPU covered (`gpuPathCover`) since the start.
+  ## (0.99.37) Read only: the kit adds to it.
+var gpuPathsKept*: int
+  ## (0.99.37) Of them, those drawn from their tiles kept -- a shape that stays, drawn again with
+  ## nothing worked out nor sent: no mask made on the CPU the second time either.
+  ## (0.99.37) Read only: the kit adds to it.
 var gpuCut*: tuple[hidden, cut, pieces, middles: int]
   ## (0.99.36) What `gpuCoverCut` saved, since the start: commands not drawn, fills drawn in
   ## pieces, those pieces, big rounded shapes whose middle was a plain fill or nothing.
@@ -216,11 +222,14 @@ var gpuKeptMade*: int
   ## (0.99.25) The kept frames made since the start -- a screen's worth each: the first, one for each
   ## new size, one after each let go of (600 frames not drawn into). Climbing while nothing changes
   ## size would be one made and dropped in turn (the device check says it).
+  ## (0.99.37) Read only: the kit adds to it.
 var gpuStripsDrawn*: int
   ## (0.99.25) The shapes drawn by rows of four since the start (`gpuStrips`), for the device check.
+  ## (0.99.37) Read only: the kit adds to it.
 var gpuDamageShown*: int
   ## (0.99.25) The frames shown telling the system only what changed (EGL's swap with damage,
   ## Vulkan's incremental present -- where the backend can, `be.present`'s rectangles).
+  ## (0.99.37) Read only: the kit adds to it.
 var
   gpuPathRaster: Raster            ## (0.99.24: a shape's coverage made in these, shape after shape)
   gpuPathMask: Mask
@@ -561,6 +570,7 @@ proc trimGpuCaches() =
 var gpuBatchesJoined*: int
   ## (0.99.36) Batches drawn with another of their kind instead of on their own -- nothing between
   ## them over the same pixels (`flushDraw`), since the start.
+  ## (0.99.37) Read only: the kit adds to it.
 var
   joinBoxes: seq[array[4, float32]]
   joinGroups: seq[tuple[b: Batch; box: array[4, float32]; members: seq[int32]]]
@@ -1016,6 +1026,28 @@ var
   pathPieces, pathSorted: seq[PathPiece]
   pathCells: seq[int32]
   pathRecs: seq[PathTileRec]
+  pathKept: Table[uint64, tuple[recs: seq[PathTileRec]; sheet: bool; frame: int]]
+    ## (0.99.37: a shape drawn twice -- one that stays --, its tiles kept: drawn again from them and
+    ## its records in the atlas; one that changes every frame is new every frame, never kept)
+  pathKeptOld: seq[uint64]
+
+const PathTag = 0x50415448'u64     ## (a shape's records' key in the colour atlas: its own, xor this)
+
+proc drawTiles(recs: openArray[PathTileRec]; ex, ey: int32; rc: Rect; col: uint32; alpha: uint8) =
+  ## (a covered shape's tiles: a rectangle a run, the shader's quad a tile with edges -- its record
+  ## at `ex`, `ey` in the colour atlas)
+  let k = 1'f32 / float32(colorAtlas.size)
+  for t in recs:
+    let x0 = float32(t.x)
+    let y0 = float32(t.y)
+    let x1 = float32(t.x + t.w)
+    let y1 = float32(t.y + t.h)
+    if t.at < 0:
+      quad(x0, y0, x1, y1, 0, 0, 0, 0, col, uint8((uint32(alpha) * uint32(t.cov) + 127) div 255), ModeSolid, rc)
+    else:
+      let u = float32(ex + t.at mod PathSheetW) * k
+      let v = float32(ey + t.at div PathSheetW) * k
+      quad(x0, y0, x1, y1, u, v, u, v, col, alpha, ModePath, rc, t.n, shape = [x0, y0, k, 0])
 
 proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): bool =
   ## (0.99.36) A shape not drawn before, covered by the GPU (as GPUI's paths): its outline cut into
@@ -1030,6 +1062,25 @@ proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): 
   let rw = cl.w + 2
   let rh = cl.h
   if rw > 4096 or rh > 4096 or rw <= 2 or rh <= 0: return false
+  let rc = intersect(clip, rect(rx, ry, rw, rh))
+  # (0.99.37: one that stays -- drawn before, its tiles kept and its records still in the atlas:
+  # drawn from them, nothing worked out, nothing sent)
+  var hit = false
+  pathKept.withValue(key, kept):
+    if not kept.sheet:
+      drawTiles(kept.recs, 0, 0, rc, col, alpha)
+      hit = true
+    else:
+      colorAtlas.map.withValue(key xor PathTag, en):
+        drawTiles(kept.recs, en.x, en.y, rc, col, alpha)
+        hit = true
+    if hit: kept.frame = gpuFrame
+  if hit:
+    madeShapes.add cl
+    inc gpuPathsCovered
+    inc gpuPathsKept
+    if profOn: profCount("GPU shapes drawn from their tiles kept", 1)
+    return true
   let cols = (rw + PathTile - 1) div PathTile
   let bands = (rh + PathTile - 1) div PathTile
   let cells = bands * (cols + 1)
@@ -1185,25 +1236,23 @@ proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): 
   var ex, ey = 0'i32
   if scratchPx.len > 0:
     let w = if sy == 0: sx else: PathSheetW
-    let en = colorAtlas.atlasPut(key xor 0x50415448'u64, w, sy + 1, addr scratchPx[0])
+    let en = colorAtlas.atlasPut(key xor PathTag, w, sy + 1, addr scratchPx[0])
     if en.w < 0: return false
     ex = en.x
     ey = en.y
-  let k = 1'f32 / float32(colorAtlas.size)
-  let rc = intersect(clip, rect(rx, ry, rw, rh))
-  for t in pathRecs:
-    let x0 = float32(t.x)
-    let y0 = float32(t.y)
-    let x1 = float32(t.x + t.w)
-    let y1 = float32(t.y + t.h)
-    if t.at < 0:
-      quad(x0, y0, x1, y1, 0, 0, 0, 0, col, uint8((uint32(alpha) * uint32(t.cov) + 127) div 255), ModeSolid, rc)
-    else:
-      let u = float32(ex + t.at mod PathSheetW) * k
-      let v = float32(ey + t.at div PathSheetW) * k
-      quad(x0, y0, x1, y1, u, v, u, v, col, alpha, ModePath, rc, t.n, shape = [x0, y0, k, 0])
+  drawTiles(pathRecs, ex, ey, rc, col, alpha)
+  if key in stripSeen:
+    # (0.99.37: drawn before: it stays -- its tiles kept, from now on drawn from them; a mask was
+    # made of it here before, on the CPU, a spike the frame an animation stopped)
+    if pathKept.len >= 2048:
+      pathKeptOld.setLen(0)
+      for kk, v in pathKept:
+        if v.frame < gpuFrame - 60: pathKeptOld.add kk
+      for kk in pathKeptOld: pathKept.del kk
+      if pathKept.len >= 2048: pathKept.clear()
+    pathKept[key] = (@pathRecs, scratchPx.len > 0, gpuFrame)
   noteSeen(key)
-  madeShapes.add cl                # (drawn here: made a mask the next frame, never held back -- it would blink out)
+  madeShapes.add cl                # (drawn here: never held back the next frame -- it would blink out)
   inc gpuPathsCovered
   if profOn:
     profCount("GPU shapes covered by the GPU", 1)
@@ -1478,7 +1527,8 @@ proc gpuPath(c: Cmd; screen: Rect) =
                         c.color and 0xFFFFFF'u32, alpha, clip)
     return
   # (0.99.36: one not drawn before, covered by the GPU -- its edges sent, not its mask made)
-  if gpuPathCover and key notin stripSeen and
+  # (0.99.37: and one that stays, from its tiles kept -- no mask made on the CPU the second time)
+  if gpuPathCover and
      coverQuad(c, cl, clip, key, c.color and 0xFFFFFF'u32, if al != 0: uint8(al) else: 255'u8): return
   if not spend(cl.w * cl.h) and not heldThere(cl):
     gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
@@ -2240,7 +2290,7 @@ proc frameTexture(w, h: int; px: var seq[uint32]): Tex =
 
 proc glassReady(): bool
 proc glassMake(c: Cmd; src: Rect; k: var BlurKept): bool
-proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool
+proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int; disp = 0'f32): bool
 proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32)
 proc maskCutDraw(r: Rect; t: Tex; dr: Rect; rad: float32; keep = 1'f32; squircle = false)
 
@@ -2263,7 +2313,7 @@ proc gpuBarrier(c: Cmd) =
       # (0.99.3: a lens's rim bent by the GPU too: nothing read back)
       var k = BlurKept(src: src, used: frameNo)
       if glassMake(c, src, k):
-        if glassLens(k, dr, rad, int(c.flags and 0xFF) * s): blurKept[key] = move k
+        if glassLens(k, dr, rad, int(c.flags and 0xFF) * s, dispersionOf(c)): blurKept[key] = move k
         elif k.tex != 0: fxGiveBack(Tex(k.tex), k.sw, k.sh, tkTarget)
     if key notin blurKept:
       # (what is under it changed: the frame is drawn whole, up to it -- read back)
@@ -2274,7 +2324,7 @@ proc gpuBarrier(c: Cmd) =
       shrinkBlur(cast[ptr UncheckedArray[uint32]](addr blurRead[0]), src.w, rect(0, 0, src.w, src.h),
                  blurReach(c), k)
       k.src = src
-      if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
+      if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s, dispersionOf(c))
       blurKept[key] = move k
     let k = addr blurKept[key]
     if shaders:
@@ -3091,8 +3141,9 @@ proc gpuWarmWanted*(): bool =
   ## (0.99.7) The GPU's backend has something to make ahead between frames (`gpuWarmStep`): after it
   ## had nothing, asked again some 600 frames later (a pipeline made since, to keep on the disk).
   ## 0.99.15: an atlas filling up, its next size.
-  gpuOn and gpuFrame > 2 and ((be.warm != nil and gpuFrame - warmIdleAt > 600) or
-                              atlasAheadWanted(maskAtlas) or atlasAheadWanted(colorAtlas))
+  gpuOn and ((be.warm != nil and gpuPassesComing) or   # (0.99.37: a pass made apart: looked for at once)
+             (gpuFrame > 2 and ((be.warm != nil and gpuFrame - warmIdleAt > 600) or
+                                atlasAheadWanted(maskAtlas) or atlasAheadWanted(colorAtlas))))
 
 proc gpuWarmStep*(): bool =
   ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The backend makes
@@ -3109,10 +3160,16 @@ proc gpuWarmStep*(): bool =
         if a.ahead == Tex(0): a.most = a.size    # (no room for it: it grows no more)
         profEnd("GPU: warm", t)
         return true
-    if be.warm != nil and gpuFrame - warmIdleAt > 600:
+    if be.warm != nil and (gpuFrame - warmIdleAt > 600 or gpuPassesComing):
       result = be.warm()
       if not result: warmIdleAt = gpuFrame
     profEnd("GPU: warm", t)
+
+proc gpuPassesArrived*(): bool =
+  ## (0.99.37) A pass drawn the other way while its pipeline was made apart has it now: true once, for
+  ## a frame drawn with it (the kit's poller while nothing moves).
+  result = gpuPassesCame
+  gpuPassesCame = false
 
 var gpuWhyNot = ""
   ## (0.99.3: why the GPU did not start, for `gpuDescription`)
@@ -3432,10 +3489,12 @@ proc gpuDrawsInstances*(): bool = gpuOn and be.drawInst != nil and gpuCaps.insta
   ## (0.99.23) Whether the GPU drawing now sends a rectangle as one record of 64 bytes, drawn as an
   ## instance (OpenGL ES 3, OpenGL 3.3, Vulkan; $RETRO_INSTANCING=0 not), not four corners of 40.
 
-proc gpuDescription*(): string =
-  ## What draws the frames, for a settings page: the GPU's name and its API (0.99.5) -- and the
-  ## APIs tried before it, each with why it does not draw ("GPU: Mali-G78 (OpenGL); Vulkan: ...")
-  ## --, or why it is the CPU.
+var
+  gpuDescKept: string                # (0.99.37: `gpuDescription`'s text, and what it was made of)
+  gpuDescOf: tuple[made, on, crashed, noDevice: bool; wanted: GpuMode; api: GpuApi]
+  gpuDescStrs: array[4, string]      # (the renderer, its version, the APIs passed over, why not)
+
+proc gpuDescMake(): string =
   if gpuOn: "GPU: " & gpuCaps.renderer & " (" & $gpuCaps.api &
               (if gpuCaps.api != gaGl and gpuCaps.version.len > 0: " " & gpuCaps.version else: "") & ")" &
               (if gpuPassedOver.len > 0: "; " & gpuPassedOver else: "")
@@ -3445,6 +3504,19 @@ proc gpuDescription*(): string =
   elif gpuWanted == gmCpu: "CPU"
   elif gpuRelays.startGpu == nil and gpuApisTried() == @[gaGl]: "CPU (no GPU drawing on this platform)"
   else: "CPU"
+
+proc gpuDescription*(): lent string =
+  ## What draws the frames, for a settings page: the GPU's name and its API (0.99.5) -- and the
+  ## APIs tried before it, each with why it does not draw ("GPU: Mali-G78 (OpenGL); Vulkan: ...")
+  ## --, or why it is the CPU. (0.99.37) Made again only when what it says changed: a page that
+  ## shows it each frame makes nothing (Dial's World page made two strings a frame at rest).
+  let k: typeof(gpuDescOf) = (true, gpuOn, gpuCrashed, gpuNoDevice, gpuWanted, gpuCaps.api)
+  if k != gpuDescOf or gpuCaps.renderer != gpuDescStrs[0] or gpuCaps.version != gpuDescStrs[1] or
+     gpuPassedOver != gpuDescStrs[2] or gpuWhyNot != gpuDescStrs[3]:
+    gpuDescOf = k
+    gpuDescStrs = [gpuCaps.renderer, gpuCaps.version, gpuPassedOver, gpuWhyNot]
+    gpuDescKept = gpuDescMake()
+  gpuDescKept
 
 proc gpuSnapshot*(alpha = false): seq[uint32] =
   ## The frame last drawn with the GPU, read back (0x00RRGGBB, top row
@@ -3558,8 +3630,12 @@ proc fxTarget(tex: GLuint): GLuint =
 proc glassReady(): bool =
   ## (frosted glass made and drawn by shaders: the backend can copy the frame into a texture and
   ## draw into one, its passes made)
-  gpuOn and getThreadId() == gpuThreadId and gpuCaps.copies and be.canPass(fxDown) and
-    be.canPass(fxBox) and be.canPass(fxGlass)
+  if not gpuOn or getThreadId() != gpuThreadId or not gpuCaps.copies: return false
+  # (0.99.37: each asked -- one not made yet is made with the others, not a frame after them)
+  let down = be.canPass(fxDown)
+  let box = be.canPass(fxBox)
+  let glass = be.canPass(fxGlass)
+  down and box and glass
 
 proc gpuMoveRows(ad: Rect; d: int): bool {.nimcall.} =
   ## (`scrollMover` on the GPU, 0.99.3: the rows of `ad` -- device pixels -- moved `d` up, down
@@ -3669,9 +3745,10 @@ proc glassDraw(c: Cmd; k: var BlurKept; d, dr: Rect; rad: float32) =
   be.clip(partScissor)
   weighedPass(fxGlass, Tex(k.tex), d, ps)
 
-proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
+proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int; disp = 0'f32): bool =
   ## (0.99.3, `lensWarp` by the GPU: the small blur `glassMake` made bent at the rim of a lens
-  ## `band` device pixels deep, into a texture of its own; true with no lens)
+  ## `band` device pixels deep, into a texture of its own; true with no lens. 0.99.37: `disp`, its
+  ## dispersion -- uSrc.w)
   if band <= 0 or k.sw < 2 or k.sh < 2 or dr.w <= 0 or dr.h <= 0: return true
   if not be.canPass(fxLens) or k.tex == 0: return false
   let rr = min(rad, min(float32(dr.w), float32(dr.h)) / 2)
@@ -3680,7 +3757,7 @@ proc glassLens(k: var BlurKept; dr: Rect; rad: float32; band: int): bool =
   if outTex == Tex(0): return false
   # (uSrc, uLens, uSmall, uBand)
   result = be.fx(fxLens, Tex(k.tex), outTex, Rect(),
-                 [float32(k.src.x), float32(k.src.y), float32(k.f), 0,
+                 [float32(k.src.x), float32(k.src.y), float32(k.f), disp,
                   float32(dr.x) + float32(dr.w) / 2, float32(dr.y) + float32(dr.h) / 2,
                   float32(dr.w) / 2 - rr, float32(dr.h) / 2 - rr,
                   float32(k.sw), float32(k.sh), rr, bandF], blCopy)

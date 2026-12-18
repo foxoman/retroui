@@ -31,7 +31,10 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
                                        got more than 10% slower, bigger or
                                        allocates more a frame -- 0.99.26: or its
                                        slowest frames, the 99th percentile,
-                                       more than 25% and 1 ms slower)
+                                       more than 25% and 1 ms slower; 0.99.37:
+                                       or over its own budget on this system --
+                                       BUDGETS: a frame's time, memory,
+                                       allocations --, or gave no numbers)
 
 Linux, Windows and macOS: on Linux on the screen there is ($DISPLAY), else on
 Xvfb (software drawing: what a machine with no graphics card does). With
@@ -74,6 +77,45 @@ GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memor
          # (0.99.26: the slowest frames too -- an average hides a stutter; noisier on a shared
          # runner, so a quarter and a millisecond)
          ("p99Ms", 0.25, 1.0, "the slowest frames (99th percentile)")]
+
+# (0.99.37, CPUI's) Each busy scene's own budget on each system, whatever came before it: a frame's
+# processor time (ms), the most memory (MB), allocations a frame -- three times the time, twice the
+# memory and one allocation more than the runners measured from 0.99.32 to 0.99.36, room for a
+# shared runner. --check holds this tree to them too: a creep of pushes each under GATES' 10% is
+# caught, and a scene that gives no numbers at all (macOS' crashed at every start in 0.99.35 and
+# 0.99.36, the job green: nothing to compare).
+BUDGETS = {
+    "Linux": {"list": (2, 35, 1), "dashboard": (3, 34, 1), "document": (3, 38, 1), "type": (3, 44, 1),
+              "phone": (2.5, 35, 1), "feed": (2, 93, 1), "gallery": (1.5, 89, 1), "bunnymark": (20.5, 38, 1),
+              "springs": (4, 31, 1), "spinner": (1, 34, 1), "memo": (1, 35, 1), "sidebar": (2.5, 35, 1),
+              "table": (2.5, 35, 1), "messages": (1, 36, 1), "quotes": (1.5, 34, 1), "lottie": (8.5, 39, 1),
+              "turned": (48.5, 33, 1), "shapes": (12, 31, 1), "glass": (2.5, 53, 1), "paths": (2.5, 31, 1)},
+    "Darwin": {"list": (6.5, 186, 1), "dashboard": (9.5, 185, 1), "document": (9.5, 195, 1),
+               "type": (10, 263, 1), "phone": (7.5, 186, 1), "feed": (6.5, 318, 1), "gallery": (5.5, 268, 1),
+               "bunnymark": (26, 198, 1), "springs": (10, 179, 1), "spinner": (3.5, 184, 1),
+               "memo": (2.5, 184, 1), "sidebar": (8.5, 188, 1), "table": (8.5, 187, 1),
+               "messages": (3.5, 188, 1), "quotes": (6.5, 186, 1), "lottie": (7.5, 196, 1),
+               "turned": (10.5, 185, 1), "shapes": (6.5, 180, 1), "glass": (6, 180, 1), "paths": (10, 184, 1)},
+    "Windows": {"list": (2.5, 48, 4), "dashboard": (4, 47, 6), "document": (3, 54, 5), "type": (3, 58, 6),
+                "phone": (4, 48, 6), "feed": (2.5, 107, 6), "gallery": (2.5, 105, 6), "bunnymark": (41, 54, 5),
+                "springs": (3.5, 45, 3), "spinner": (1, 48, 3), "memo": (1.5, 49, 13), "sidebar": (2.5, 48, 3),
+                "table": (4.5, 48, 6), "messages": (1, 48, 4), "quotes": (2, 48, 3), "lottie": (10.5, 54, 6),
+                "turned": (196.5, 49, 6), "shapes": (25, 45, 6), "glass": (2.5, 68, 3), "paths": (4.5, 46, 6)}}
+
+
+def over_budget(results, system):
+    """The scenes of `results` over their budgets on `system` (none for a system with no budgets)."""
+    worse = []
+    for s, caps in BUDGETS.get(system, {}).items():
+        if not results.get(s):
+            worse.append("%s: no numbers (it never ran to its end)" % s)
+            continue
+        for (key, scale, what), cap in zip((("cpuMsPerFrame", 1.0, "ms a frame"), ("peakKb", 1 / 1024, "MB at most"),
+                                            ("allocsPerFrame", 1.0, "allocations a frame")), caps):
+            v = med(results, s, key, scale)
+            if v == v and v > cap:
+                worse.append("%s: %.2f %s, over its budget of %g" % (s, v, what, cap))
+    return worse
 
 
 def build(src_root, exe):
@@ -196,6 +238,9 @@ def compare(ref, runs, check, out_json):
     if platform.system() == "Linux" and rest == rest and rest > BUDGET_REST_KB:
         worse.append("rest: %.1f MB at rest, over its budget of %.0f MB" % (rest / 1024, BUDGET_REST_KB / 1024))
         print("bench: " + worse[-1])
+    for w in over_budget(res["head"], platform.system()):
+        worse.append(w)
+        print("bench: " + w)
     if out_json:
         with open(out_json, "w") as f:
             json.dump({"system": platform.system(), "ref": ref, "results": res}, f)
@@ -437,6 +482,8 @@ def main():
         if xvfb:
             xvfb.terminate()
 
+    for w in over_budget(results, platform.system()):
+        print("bench: " + w)
     size = os.path.getsize(exe) / 1e6
     cpu = platform.processor() or "?"
     try:

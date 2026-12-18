@@ -4,14 +4,15 @@
 ## it started. Each shader is compiled here as the kit compiles it (on its thread, 15 seconds at
 ## most) for shader model 5 and 4; one taking 10 seconds fails. Then each is read back, kept; and
 ## (0.99.34) an app's own effect's. Since 0.99.34 each compiled in a program of its own (this one,
-## started again) that can be stopped. Windows only.
+## started again) that can be stopped. (0.99.37) The kit's own, compiled when the kit was made
+## (`d3dbuilt`), taken as they are: nothing compiled, nothing kept. Windows only.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, monotimes, times, strutils]
 
 when defined(windows):
-  import retroui/[gpushaders, gpubackend, d3dshaders]
+  import retroui/[gpushaders, gpubackend, d3dshaders, d3dbuilt]
   import ../examples/effects/stripesfx
 
   var passed = 0
@@ -23,6 +24,21 @@ when defined(windows):
   gpuCacheFolder = getTempDir() / "retro-hlsl-test"
   gpuKitVersion = "test"
   removeDir(gpuCacheFolder)
+  # (0.99.37: the kit's own compiled when it was made -- taken as they are, nothing compiled)
+  block:
+    var n = 0
+    let t0 = getMonoTime()
+    for (hlsl, target) in [(mainVertHlsl, "vs_5_0"), (mainFragHlsl, "ps_5_0"), (blitVertHlsl, "vs_5_0"),
+                           (blitFragHlsl, "ps_5_0"), (fxVertHlsl, "vs_5_0"), (glassFragHlsl, "ps_5_0"),
+                           (materialFragHlsl, "ps_5_0"), (lensFragHlsl, "ps_5_0")]:
+      var why = ""
+      let b = d3dShader(hlsl, target, why)
+      for k in builtDxbc:
+        if k.code == b and k.target == target: inc n
+    check n == 8 and (getMonoTime() - t0).inMilliseconds < 200 and not dirExists(gpuCacheFolder),
+          "the kit's shaders compiled when it was made: 8 of 8 taken as they are, nothing compiled nor kept (" &
+          $builtDxbc.len & " made)"
+  d3dBuiltShaders = false              # (Windows' own compiler, each shader -- as a level 10 device's)
   const shaders = [("main.vert", mainVertHlsl), ("main.frag", mainFragHlsl), ("blit.vert", blitVertHlsl),
                    ("blit.frag", blitFragHlsl), ("fx.vert", fxVertHlsl), ("down.frag", downFragHlsl),
                    ("box.frag", boxFragHlsl), ("blur.frag", blurFragHlsl), ("glass.frag", glassFragHlsl),

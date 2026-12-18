@@ -1,6 +1,7 @@
 #version 450
 // A lens's rim (0.99.3): the blur under frosted glass bent as the CPU's `lensWarp` bends it --
-// each small pixel near the edge what lies further out, between the four round it.
+// each small pixel near the edge what lies further out, between the four round it. (0.99.37)
+// uSrc.w, its dispersion: red bent less than green, green less than blue, as glass bends them.
 layout(set = 0, binding = 0) uniform texture2D uTex;
 layout(set = 0, binding = 4) uniform sampler uTexS;
 layout(push_constant) uniform P {
@@ -34,6 +35,17 @@ vec4 px(float i, float j) {
   return floor(texture(sampler2D(uTex, uTexS), vec2((i + 0.5) / p.uSmall.x, (p.uSmall.y - j - 0.5) / p.uSmall.y)) * 255.0 + 0.5);
 }
 vec4 mixp(vec4 a, vec4 b, float t) { return floor((a * (256.0 - t) + b * t) / 256.0); }
+// (what lies `amt` further out along the normal: between the four small pixels round it)
+vec4 bent(float pxx, float pyy, float nx, float ny, float amt) {
+  float f = p.uSrc.z;
+  float u = (pxx + nx * amt - p.uSrc.x) / f - 0.5;
+  float v = (pyy + ny * amt - p.uSrc.y) / f - 0.5;
+  float i0 = floor(u);
+  float j0 = floor(v);
+  float tx = clamp(floor((u - i0) * 256.0), 0.0, 256.0);
+  float ty = clamp(floor((v - j0) * 256.0), 0.0, 256.0);
+  return mixp(mixp(px(i0, j0), px(i0 + 1.0, j0), tx), mixp(px(i0, j0 + 1.0), px(i0 + 1.0, j0 + 1.0), tx), ty);
+}
 void main() {
   float i = floor(fragXY().x);
   float j = p.uSmall.y - 1.0 - floor(fragXY().y);
@@ -65,13 +77,13 @@ void main() {
   if (d < 0.0 && d > -band) {
     float t = 1.0 + d / band;
     float amt = band * 0.9 * t * t;
-    float u = (pxx + nx * amt - p.uSrc.x) / f - 0.5;
-    float v = (pyy + ny * amt - p.uSrc.y) / f - 0.5;
-    float i0 = floor(u);
-    float j0 = floor(v);
-    float tx = clamp(floor((u - i0) * 256.0), 0.0, 256.0);
-    float ty = clamp(floor((v - j0) * 256.0), 0.0, 256.0);
-    c = mixp(mixp(px(i0, j0), px(i0 + 1.0, j0), tx), mixp(px(i0, j0 + 1.0), px(i0 + 1.0, j0 + 1.0), tx), ty);
+    c = bent(pxx, pyy, nx, ny, amt);
+    if (p.uSrc.w > 0.0) {
+      // (0.99.37: blue bent the most, green less, red least -- none from further out than before)
+      vec4 r = bent(pxx, pyy, nx, ny, amt * (1.0 - 0.5 * p.uSrc.w));
+      vec4 g = bent(pxx, pyy, nx, ny, amt * (1.0 - 0.25 * p.uSrc.w));
+      c = vec4(r.r, g.g, c.b, g.a);
+    }
   }
   fragColor = c / 255.0;
 }

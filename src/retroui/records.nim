@@ -287,7 +287,7 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
     if since < CaretBlinkFor: wakeIn(min(530 - since mod 530, CaretBlinkFor - since))
   popClip()
   if accessOn:
-    let k = accessNode(arTextField, value = full, states = accessOff(enabled), id = id, r = r,
+    let k = accessNode(arTextField, value = full, states = accessStates(enabled), id = id, r = r,
                        help = mask)
     accessText(k, st.caret, st.caret, st.caret)
   ui.lastId = id
@@ -307,7 +307,7 @@ proc vcrButton(id: Id; kind: int; enabled: bool; size: int): bool =
   var hit = interact(id, r, focusable = false, enabled = enabled)
   if accessOn:
     accessNode(arButton, ["First", "Previous", "Next", "Last", "Up", "Down"][clamp(kind, 0, 5)],
-               id = id, r = r, states = accessOff(enabled))
+               id = id, r = r, states = accessStates(enabled))
   buttonFace(r, hit.down, rounded = false, bevel = 1, hot = enabled and hovered(r))
   let c = if enabled: th.text else: th.gray
   let o = if hit.down: 1 else: 0
@@ -1060,7 +1060,7 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
   if canInput():
     scrollWheel(sxId, sx, maxX, r, 3 * rowH, sideways = true)
     scrollWheel(id, oy, maxOy, r, 3 * rowH)
-    scrollPan2(id, oy, maxOy, sxId, sx, maxX, r)
+    scrollPanXY(id, oy, maxOy, sxId, sx, maxX, r)
     if tapped(id, hit):
       let k = (ui.my - body.y + oy) div rowH
       if k in 0 .. shown.high:

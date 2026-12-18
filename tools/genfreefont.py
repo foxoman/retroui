@@ -25,6 +25,15 @@ kerning or layout (the kit places Thai's marks itself, `thaiPlace` in
 typeset.nim). A newer release cut whole is bigger for the same letters
 (more glyphs): this keeps every app about as small as it was.
 
+(0.99.37)
+
+    python3 tools/genfreefont.py --symbols
+
+gives FreeSans the symbols of SYMBOLS it lacks and the checked-in FreeSerif
+has (a check mark, a cross, arrows, stars, shapes): their outlines and
+advances. FreeSans is unpacked as every program starts; FreeSerif was
+unpacked and read for a check mark's first use, 8 to 17 ms.
+
     python3 tools/genfreefont.py --arabic RETROSANS/fonts
 
 gives FreeSans's four faces the Arabic of RetroSans (Sultan Al Isaiee's sans
@@ -158,11 +167,12 @@ def wanted(ranges):
     return {c for a, b in ranges for c in range(a, b + 1)}
 
 
-def grow(dst, src):
+def grow(dst, src, only=None):
     """Face `dst` (a checked-in subset) given the letters of its ranges it
     lacks and face `src` has: their outlines and advances, nothing else (no
     kerning, no layout -- the kit places the marks itself). A letter made of
-    others (an accented one) keeps using the ones `dst` has."""
+    others (an accented one) keeps using the ones `dst` has. `only`: these
+    code points (`--symbols`), not the ranges' added ones."""
     font = TTFont(dst)
     have = font.getBestCmap()
     name = os.path.basename(dst)[:-4]
@@ -173,7 +183,8 @@ def grow(dst, src):
     rev = {}                                   # (the source's glyph -> a letter it is)
     for c, g in scmap.items():
         rev.setdefault(g, c)
-    new = sorted(c for c in wanted(ranges) & wanted(ADDED) if c not in have and c in scmap)
+    pick = only if only is not None else wanted(ranges) & wanted(ADDED)
+    new = sorted(c for c in pick if c not in have and c in scmap)
     if not new:
         return 0
     order = font.getGlyphOrder()
@@ -306,6 +317,15 @@ def main():
             n, z, g = arabic(os.path.join(FONTS, name + ".ttf"),
                              os.path.join(sys.argv[2], "RetroSans-" + style + ".ttf"))
             print("%-24s %5d glyphs %8d bytes, %7d compressed" % (name, g, n, z))
+        return
+    if len(sys.argv) == 2 and sys.argv[1] == "--symbols":
+        # (0.99.37: FreeSans given the symbols it lacks that FreeSerif has -- a check mark, a
+        # cross, an arrow, a star in an app's label: FreeSerif was unpacked and read for each
+        # one's first use, 8 to 17 ms; FreeSans is unpacked as every program starts. From the
+        # checked-in subsets: no source needed)
+        n = grow(os.path.join(FONTS, "FreeSans.ttf"), os.path.join(FONTS, "FreeSerif.ttf"), wanted(SYMBOLS))
+        z = os.path.getsize(os.path.join(FONTS, "FreeSans.ttf.z"))
+        print("%-24s %5d symbols added, %7d compressed" % ("FreeSans", n, z))
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--add":
         # (the letters the ranges gained since the subsets were cut, from any

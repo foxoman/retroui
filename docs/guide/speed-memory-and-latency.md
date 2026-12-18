@@ -96,6 +96,19 @@ does this as an A/B on a phone.
 
 `firstFrameMs()` is the time to the first frame, from the app's start.
 
+Direct3D's shaders come compiled with the kit (0.99.37): a Windows app's
+first start compiles none of them (`RETRO_D3D_BUILT=0` compiles them on
+the device, as before). A pass whose pipeline is not made yet at a first
+start -- the frosted glass, a blur, the rows moved -- is not waited for: drawn the
+other way that frame while Vulkan makes it on a thread (OpenGL: its
+driver's threads), a frame after by itself; the rest are made while
+nothing moves (`setGpuPassesWait(true)` waits, as before).
+
+The page left last time can be shown before the first frame:
+`showLastFrameAtStart()` (0.99.37, `retroui/lastframe`) before
+`startApp` keeps the window's picture as the app goes to the background
+or ends, and shows it at the next start while the fonts unpack.
+
 ## Memory
 
 - `memoryFacts()` and `memoryReport()` (`retroui/memwatch`): the process's
@@ -129,11 +142,24 @@ moves. What keeps it so in your app:
   shimmer -- drawn by `timedPart(r, everyMs, draw, now)` (0.99.36): between
   the app's frames the kit draws only it again, in place, and the app's
   code runs four times a second, not sixty (`timedRedraws`).
-- A letter only FreeSerif has -- ✓, ✗, an arrow -- unpacks FreeSerif the
-  first time it is drawn (8 ms on a desktop, 17 on a tablet); the frame
-  report names it ("text: the font FreeSerif unpacked and read, first
-  used", 0.99.36), not as the app's code. An icon of the icons' font
-  (`nfCheck`) costs nothing; or `warmText(["✓"])` while nothing moves.
+- A font's first use -- unpacked and read -- is named in the frame report
+  ("text: the font ... unpacked and read, first used", 0.99.36), not as
+  the app's code. ✓, ✗, arrows, stars and boxes are FreeSans's own
+  (0.99.37): they no longer bring FreeSerif in.
+- Text made from numbers each frame -- `$n`, `&` -- is an allocation each
+  frame: `keptText(key, body)` passed straight to the control makes it
+  once a key (0.99.37: Dial's Stopwatch and World pages, none at rest). A
+  value that changes every frame -- a clock's seconds, a frame's time --:
+  `joinText("Frame ", n, " ", decimal(ms, 1))` passed straight to the
+  control joins it into a text the kit keeps (0.99.37), no string made.
+- A window hidden a second gives back the frame the processor drew in --
+  on X11 its shared memory too -- and draws it whole when shown again
+  (0.99.37, `dropFrame`).
+- A frame late with little of the app's code in it: the report says how
+  much of it the thread did not run -- the system ran something else, or
+  it waited on storage or a lock (0.99.37, `threadCpuNs`) --, and
+  "judder while a page moved" how far a scrolled page's moves were off the
+  screen's pace (`judderStats`).
 - "frame: set up" is the kit's work before the app's code: the screen
   readers' tree, the drawing begun, and the hooks at a frame's start --
   jobs' `onDone`, pictures decoded, background work's callbacks -- each

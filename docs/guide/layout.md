@@ -327,7 +327,8 @@ proc drawSurface*(r: Rect; s: Surface)
 A surface's shadow, its blurred face and its border in `r` (what is drawn after it, over it).
 
 ```nim
-proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
+proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false;
+                   dispersion = 0.0)
 ```
 
 Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
@@ -338,7 +339,9 @@ change under it or near it draws it again (what is under it read back, made smal
 blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
 logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
 outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
-a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
+a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. `dispersion` (0.99.37,
+0 .. 1): the lens's rim bends red less than green and green less than blue, as glass does --
+colours fringed along the edge, more the nearer it. Where it would cost
 much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
 
 Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
@@ -512,7 +515,8 @@ held, it swells into a lens of clear glass over the track, what is under it show
 through it -- as the glass effect's knobs do while they are dragged.
 
 ```nim
-proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
+proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false;
+                   dispersion = 0.0)
 ```
 
 Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
@@ -523,7 +527,9 @@ change under it or near it draws it again (what is under it read back, made smal
 blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
 logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
 outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
-a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
+a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. `dispersion` (0.99.37,
+0 .. 1): the lens's rim bends red less than green and green less than blue, as glass does --
+colours fringed along the edge, more the nearer it. Where it would cost
 much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
 
 Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
@@ -1048,7 +1054,7 @@ as Android's do -- the inner one is drawn, and asks, first:
   the gesture from then on, to the nearest one around it that can move
   that way -- never back inward.
 
-`scrollPan`, `scrollPan2`, `takePan` and `takePanX` go by it; a
+`scrollPan`, `scrollPanXY`, `takePan` and `takePanX` go by it; a
 scroller of your own calls it with its id and moves by what it gives.
 
 ## Tabs

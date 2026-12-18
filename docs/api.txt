@@ -547,6 +547,7 @@ module retroui/busy
   proc endBusy(cancel = false)
   proc markUiThread()
   proc onUiThread(): bool
+  proc setStrict(on: bool)
   proc strictSay(what: string; detail: string; file: string; line: int)
   template busy(label: string; body: untyped)
   template strictIo(what: string; detail = "")
@@ -956,6 +957,7 @@ module retroui/core
   const retroFrame
   iterator controlPlaces(): Rect
   iterator widgetStates(): (Id, WState)
+  macro joinText(parts: varargs[untyped]): untyped
   proc accessBegin(role: AccessRole; name = ""; r: Rect = ui.lastRect; id: Id = 0; states: set[AccessState] = {}; takesLabel = false): int
   proc accessDropLast()
   proc accessEnd()
@@ -1018,6 +1020,7 @@ module retroui/core
   proc columnFilled(): bool
   proc columnsFor(minW: int; maxCols = 6): int
   proc controlSizes(): ControlSizes
+  proc decimal(v: float; places = 1): Decimal
   proc dp(v: int): int
   proc dpf(v: float): float
   proc dragCopies(): bool
@@ -1097,6 +1100,7 @@ module retroui/core
   proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false; drags = false): Hit
   proc invalidate()
   proc isCompact(): bool
+  proc judderStats(): tuple[n: int, median, p95, most: float]
   proc keepOneLine()
   proc keepWithNext()
   proc keptFrame(): string
@@ -1202,6 +1206,7 @@ module retroui/core
   proc scrollCaught(): bool
   proc scrollPan(id: Id; v: var int; hi: int; area: Rect; sideways = false): bool
   proc scrollPan2(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int; area: Rect): bool
+  proc scrollPanXY(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int; area: Rect): bool
   proc scrollShift(id: Id; dy: int)
   proc scrollShow(id: Id; v: var int; a: int; b: int; viewLen: int; hi: int)
   proc scrollSnap(id: Id; every: int; paging = false)
@@ -1212,12 +1217,14 @@ module retroui/core
   proc scrollTo(id: Id; v: var int; target: int; hi: int)
   proc scrollWheel(id: Id; v: var int; hi: int; area: Rect; step: int; sideways = false): bool
   proc scrolling(id: Id): bool
+  proc setAccessTree(on = true)
   proc setBareWindow(on = true)
   proc setBaseTextSize(em: float)
   proc setClassicFrame(on: bool)
   proc setControlSizes(c: ControlSizes)
   proc setIconStyle(s: IconStyle)
   proc setMetrics(m: Metrics)
+  proc setMotionOnBeat(on: bool)
   proc setPhoneCaption(on = true)
   proc setResizable(on: bool)
   proc setRightToLeft(on: bool)
@@ -1286,6 +1293,7 @@ module retroui/core
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
   proc wheelLatched(id: Id; sideways = false): bool
+  proc windowDeviceSize(): tuple[w, h: int]
   proc windowsAvailable(): bool
   proc zoomLevel(): int
   template CardPad(): int
@@ -1298,6 +1306,7 @@ module retroui/core
   template SbW(): int
   template accessName(name: string)
   template accessOff(enabled: bool): set[AccessState]
+  template accessStates(enabled: bool): set[AccessState]
   template adaptive(minW: int; body: untyped)
   template agentAsks(what: string; body: untyped)
   template agentHidden(body: untyped)
@@ -1330,6 +1339,7 @@ module retroui/core
   type CaptionButtons enum: cbWin95 cbWin31
   type ControlSizes enum: csAuto csDesktop csTouch
   type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
+  type Decimal
   type DragInfo fields: active kind items label glyph source files moveFiles
   type DropState enum: dsNone dsOver dsDropped
   type FrameNode fields: id parent kind layer input whole r clip scroll ms label
@@ -1408,6 +1418,7 @@ module retroui/core
   var mainScroll
   var memoSlotHook
   var moreContrast
+  var motionOnBeat
   var optionLetters
   var pageBar
   var pageBarX
@@ -1455,6 +1466,10 @@ module retroui/d3d11frames
   proc d3d11FramesOff()
   proc d3d11FramesOn(): bool
   proc d3d11FramesShown(): int
+  proc setD3d11Frames(on: bool)
+
+module retroui/d3dbuilt
+  const builtDxbc
 
 module retroui/dashboard
   proc beat(key: string)
@@ -2383,11 +2398,12 @@ module retroui/frameprof
   proc stopFrameReport()
   proc stopTrace()
   proc summary(frames: openArray[FrameProfile]): tuple[spans: seq[SpanSummary], counters: seq[CountSummary]]
+  proc threadCpuNs(): int64
   template profiled(name: string; body: untyped)
   type CountSummary
   type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz firstHz
   type FrameDoing enum: fdRest fdFinger fdGlide fdAnimating
-  type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs refreshHz input secondPass thread
+  type FrameProfile fields: number ms spans counters page state waitedMs screenMs workMs ranMs refreshHz input secondPass thread
   type PageReport fields: page counts slowest inputs secondPasses firstGlyphs firstAt shows showWorkMs showMaxMs slowestShow
   type ProfSpan fields: name at dur depth thread inner
   type SpanSummary
@@ -2522,13 +2538,14 @@ module retroui/gfx
   proc arc(cx: float; cy: float; r: float; a0: float; a1: float; width: float; c: Color; round = true; to = Color(); glow = 0.0)
   proc arcOf(c: Cmd): tuple[cx, cy, r, hw, cm, sm, hs: float32, round: bool]
   proc argbOf565(v: uint16): uint32
-  proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false)
+  proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false; dispersion = 0.0)
   proc beginDraw(w: int; h: int; clear: Color)
   proc beginFade(alpha: int; r = Rect())
   proc beginMask(r: Rect; corner: float; squircle = false)
   proc beginNoMirror(area: Rect)
   proc beginRecording(): RecordMark
   proc beginTextStyle(st: TextStyle)
+  proc biggestScroll(): tuple[area: Rect, offset: int]
   proc bitmapBytes(b: Bitmap): int
   proc blurCostly(r: Rect): bool
   proc blurredPicture(b: Bitmap; radius: int): Bitmap
@@ -2560,6 +2577,7 @@ module retroui/gfx
   proc drawingTextures(): seq[tuple[what: string, n: int]]
   proc drawnWithGpu(): bool
   proc dropDrawingCaches()
+  proc dropFrame()
   proc endFade()
   proc endMask()
   proc endNoMirror()
@@ -2580,7 +2598,7 @@ module retroui/gfx
   proc gpuBoxBlur(px: openArray[uint32]; w: int; h: int; r: int): seq[uint32]
   proc gpuColorTable(px: openArray[uint32]; w: int; h: int; lut: openArray[uint32]; n: int): seq[uint32]
   proc gpuCompileProgram(vertex: string; fragment: string; attribs: openArray[string]; needHigh = false): GLuint
-  proc gpuDescription(): string
+  proc gpuDescription(): lent string
   proc gpuDrawsInstances(): bool
   proc gpuEarlyTick()
   proc gpuEndOffscreen(oldFb: GLint)
@@ -2593,6 +2611,7 @@ module retroui/gfx
   proc gpuInkImage(key: uint64; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; clear = true): bool
   proc gpuMaxTextureSize(): int
   proc gpuMode(): GpuMode
+  proc gpuPassesArrived(): bool
   proc gpuReadsEtc2(): bool
   proc gpuShaders(): string
   proc gpuShowBackendTexture(key: uint64; tex: Tex; w: int; h: int)
@@ -2679,9 +2698,12 @@ module retroui/gfx
   proc setPixelIcon(i: int; small: sink Icon; big: sink Icon = Icon())
   proc setPixelIconSource(count: int; load: proc (i: int): tuple[small, big: Icon] {.nimcall.})
   proc setPixelTwin(i: int; glyph: string; color = 0'u32)
+  proc setPresentThread(on: bool)
   proc setScreenClip(r: Rect)
   proc setSubpixelText(on: bool)
+  proc setSystemFont(on: bool)
   proc setTallLines(on: bool)
+  proc setTextAhead(on: bool)
   proc setTextSize(em: float)
   proc setTextStyleNow(st: TextStyle; h: int; ascent: int)
   proc setUiFont(f: UiFont)
@@ -2748,6 +2770,7 @@ module retroui/gfx
   var cheapGlass
   var cheapGlassAuto
   var defaultUiFont
+  var dropFrameHooks
   var flatMiss
   var framePresenter
   var frameShown
@@ -2762,6 +2785,7 @@ module retroui/gfx
   var gpuMoreToSend
   var gpuPathCover
   var gpuPathsCovered
+  var gpuPathsKept
   var gpuReadBacks
   var gpuRendererRelays
   var gpuScreenAges
@@ -2909,6 +2933,7 @@ module retroui/gltf
   proc blendToGlb(blend: string; glb = ""): string
   proc loadGltf(path: string): Scene3
   proc loadModel3(path: string): Scene3
+  proc loadScene(path: string): Scene3
   proc readGlb(data: string; baseDir = ""): Scene3
   proc readGltf(json: string; bin = ""; baseDir = ""): Scene3
   proc toGlb(scene: Scene3): string
@@ -2943,6 +2968,7 @@ module retroui/gpubackend
   proc `==`(a: Tex; b: Tex): bool
   proc addCorners(v: var seq[Vtx]; r: Inst)
   proc gpuApiOrder(): seq[GpuApi]
+  proc setGpuPassesWait(on: bool)
   type Batch fields: first count tex linear inst lcd
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
@@ -2963,6 +2989,9 @@ module retroui/gpubackend
   var gpuGlassNs
   var gpuKitVersion
   var gpuMemoryAsked
+  var gpuPassesCame
+  var gpuPassesComing
+  var gpuPassesWait
   var gpuPresentId
   var gpuScreenWait
   var gpuStartEarly
@@ -2977,6 +3006,7 @@ module retroui/gpucompute
   proc gpuConv(x: openArray[float32]; w: openArray[float32]; icg: int; h: int; wd: int; ocg: int; kh: int; kw: int; sh: int; sw: int; pt: int; pl: int; dh: int; dw: int; oh: int; ow: int): seq[float32]
   proc gpuMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
   proc gpuSoftmax(x: var openArray[float32]; rows: int; n: int): bool
+  proc setGpuCompute(on: bool)
   var computeNoFloats
   var computeOff
   var computeVulkan
@@ -3714,8 +3744,24 @@ module retroui/keep
   proc keepsState(): bool
   proc saveKept()
 
+module retroui/knobs
+  proc knob(name: string; value: float; lo: float; hi: float; step = 0.0): float
+  proc knobFile(): string
+  proc knobInt(name: string; value: int; lo: int; hi: int): int
+  proc knobsShown(): bool
+  proc knobsText(): string
+  proc setKnobs(on = true)
+  proc showKnobs(on = true)
+
 module retroui/lang_ar
   const toolkitArabic
+
+module retroui/lastframe
+  proc forgetLastFrame()
+  proc keepLastFrame()
+  proc lastFramePath(): string
+  proc lastFrameShownMs(): float
+  proc showLastFrameAtStart(on = true)
 
 module retroui/layouttemplates
   proc bookPresets(c: BookCategory): seq[BookPreset]
@@ -4026,6 +4072,7 @@ module retroui/media
   proc setPlayerEqualizer(key: string; gains: openArray[float])
   proc setPlayerVolume(key: string; volume: float)
   proc setSoundVolume(id: SoundId; volume: float)
+  proc setVideoText(key: string; on: bool)
   proc soundPlaying(id: SoundId): bool
   proc stopAllSounds()
   proc stopSound(id: SoundId)
@@ -4163,6 +4210,7 @@ module retroui/memwatch
   proc programBudget(): int64
   proc programMemory(): int64
   proc releaseMemory(level = mpLow)
+  proc setMemoryParts(on: bool)
   proc trimHeap()
   type MemoryNumbers fields: device free program
   type MemoryPressure enum: mpNone mpLow mpCritical
@@ -4356,6 +4404,7 @@ module retroui/motion
   proc animateAt(id: Id; target: Color; how: Animation = springSmooth): Color
   proc animateAt(id: Id; target: Rect; how: Animation = springSmooth): Rect
   proc animateAt(id: Id; target: float; how: Animation = springSmooth): float
+  proc colorAnimation(how: Animation): Animation
   proc dragSnapAt(id: Id; r: Rect; snaps: openArray[(int, int)]; origin: (int, int) = (0, 0); spec = springSnappy; throw = 0.12): Drag
   proc ease(ms = 250; curve = cvCubic; side = easeEnd): Animation
   proc eased(t: float; curve = cvCubic; side = easeEnd): float
@@ -7730,6 +7779,7 @@ module retroui/secrets
   proc deleteSecret(app: string; name: string)
   proc loadSecret(app: string; name: string): string
   proc saveSecret(app: string; name: string; value: string): bool
+  proc setSecretsFolder(dir: string)
   var secretsFolder
 
 module retroui/service
@@ -7908,6 +7958,7 @@ module retroui/spell
   proc autoCorrectLookup(typed: string; lang = ""): string
   proc autoCorrectRemove(typed: string)
   proc isMisspelled(word: string; lang = ""): bool
+  proc setSpellCheck(on: bool)
   proc spellAdd(word: string)
   proc spellAvailable(lang = ""): bool
   proc spellBackend(): string
@@ -8000,6 +8051,7 @@ module retroui/switches
   proc setGpuFrames(api: string)
   proc setGpuJoinBatches(on: bool)
   proc setGpuKeep(on: bool)
+  proc setGpuPathCover(on: bool)
   proc setGpuPaths(on: bool)
   proc setGpuStrips(on: bool)
   proc setHangWatch(on: bool)
@@ -9065,7 +9117,7 @@ module retroui/uirelays/screen
   type Image
   type RGBAFormat enum: rgbOpaque argbPremultiplied
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch
-  type SurfaceRelays fields: lockSurface presentSurface
+  type SurfaceRelays fields: lockSurface presentSurface dropSurface
   type TextExtent fields: w h
   type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank shownId glassNs setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove setBlurBehind nativeWindow
   type WindowsRelays fields: openWindow closeWindow setTitle layout target toFront framed
@@ -9260,6 +9312,8 @@ module retroui/videotexture
   proc imageCopyCheck(img: pointer; w: int; h: int; key = "dmacheck"): bool
   proc playVideoTexture(key: string; play = true)
   proc seekVideoTexture(key: string; ms: int)
+  proc setDmabufVideo(on = true)
+  proc setVulkanVideo(on = true)
   proc useDmabufVideo(on = true)
   proc useVulkanVideo(on = true)
   proc videoSurface(key: string; r: Rect): bool
@@ -9313,6 +9367,7 @@ module retroui/view3d
   proc resetView(cam: var Camera3)
   proc sceneChanged(scene: var Scene3)
   proc seekAnimation(scene: var Scene3; name: string; seconds: float)
+  proc setView3dLightMoves(on: bool)
   proc setVisible(scene: var Scene3; node: string; visible: bool)
   proc slerp(a: Quat; b: Quat; t: float32): Quat
   proc sphere(radius: float; color = color(0, 0, 160); segments = 24; rings = 16; name = "sphere"): Mesh3
@@ -9342,6 +9397,7 @@ module retroui/view3d
   type Vec3 fields: x y z
   type View3DEvent fields: clicked picked pickedTri hovered hoveredTri activated cameraChanged node nodeName
   var view3dGpu
+  var view3dLightMoves
 
 module retroui/vision
   const arabicChars
@@ -9358,6 +9414,7 @@ module retroui/vision
 module retroui/vulkan
   const PresentLatestReady
   proc pickPresentMode(modes: openArray[int32]; tearing: bool; mailbox: bool; latestReady: bool): int32
+  proc setVulkanFrames(on: bool)
   proc vkBlockRangesCheck(): bool
   proc vkGlassMargin(id: int64): int64
   proc vulkanBackend(): GpuBackend
@@ -9381,12 +9438,14 @@ module retroui/vulkan
   proc vulkanKeptBytes(): int
   proc vulkanLoseDeviceAt(shown: int)
   proc vulkanMatmul(a: openArray[float32]; b: openArray[float32]; m: int; k: int; n: int; keepA = false; keepB = false): seq[float32]
+  proc vulkanPassPipesApart(): int
   proc vulkanReady(): bool
   proc vulkanRendererError(): string
   proc vulkanRendererOn(): bool
   proc vulkanSoftmax(x: var openArray[float32]; rows: int; n: int): bool
   proc vulkanSoftware(): bool
   proc vulkanStartEarly()
+  proc vulkanSuboptimalKept(): int
   proc vulkanTurn(): int
   var VkBlockBytes
   var VkPieceMost
@@ -9426,6 +9485,7 @@ module retroui/webnative
   proc isUnder(host: string; sites: openArray[string]): bool
   proc mimeOf(path: string): string
   proc setWebAppKeys(keys: openArray[tuple[key: KeyCode, mods: set[Modifier]]])
+  proc setWebShareProcess(on: bool)
   proc webAppKeyAt(i: int): tuple[key: KeyCode, mods: set[Modifier]]
   proc webAppKeyOf(key: KeyCode; mods: set[Modifier]): int
   proc webAppKeysNow(): seq[tuple[key: KeyCode, mods: set[Modifier]]]
@@ -9723,6 +9783,7 @@ module retroui/widgets
   proc secondaryText(): Color
   proc selectFill(r: Rect; glow = false)
   proc separator()
+  proc setDialogPages(how: DialogPages)
   proc setTabLook(look: TabLook)
   proc setToolbarLook(look: ButtonLook)
   proc showMenu(path: openArray[string]): MenuShown
@@ -9737,6 +9798,7 @@ module retroui/widgets
   proc statusBarColor(): Color
   proc statusSep()
   proc statusbar(parts: varargs[string])
+  proc streamingText(t: string; key = ""; w = 0; color = Color(); back = Color())
   proc stretched(): bool
   proc styleOn(s: ControlStyle): bool
   proc styleRadius(s: ControlStyle; r: Rect): float

@@ -640,6 +640,7 @@ var
   scrollKept: Table[Rect, ScrollKept]
   scrollMoves*: int
     ## How many times a scrolled view's pixels were moved instead of drawn again (0.97).
+    ## (0.99.37) Read only: the kit adds to it.
   scrollMoveWhy*: string
     ## (0.99.20) Why the last scrolled view was drawn again instead of moved ("": it was moved):
     ## what a check says when its views were not -- the emulator's GPU, A2. (0.99.31) A view
@@ -677,6 +678,7 @@ var
   timedRedraws*: int
     ## (0.99.36) Frames drawn again by the time alone (`timedPart`) -- the app's code not run --,
     ## since the start.
+    ## (0.99.37) Read only: the kit adds to it.
 
 proc timedPart*(r: Rect; everyMs: int; draw: TimedDraw; now: int; c = Color(); arg = 0.0): bool {.discardable.} =
   ## (0.99.36) Draws `draw(r, c, arg, now)` here and keeps it: while nothing else wants a frame
@@ -750,6 +752,13 @@ proc redrawTimed*(now: int): bool =
   inc timedRedraws
   true
 
+var bigScroll: tuple[area: Rect; offset, frame: int]
+
+proc biggestScroll*(): tuple[area: Rect; offset: int] =
+  ## (0.99.37) This frame's biggest scrolled view -- where it is, how far it is scrolled --; an
+  ## empty area when none was drawn: the report's judder follows it.
+  if bigScroll.frame == drawCount: (bigScroll.area, bigScroll.offset) else: (Rect(), 0)
+
 proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect()) =
   ## A view in `area` (logical pixels) whose content, scrolled `offset` pixels, is the commands of
   ## the current layer from `mark` to now, a flat color under it (`flat`): when only its scroll
@@ -757,6 +766,9 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
   ## frame; `endPanel` notes its views). `viewClip`: the clip the view's content was drawn in
   ## (`area` when not given) -- clips inside it move with the content (0.99.3).
   if scrollNoteCount > 0 and scrollNotes[0].frame != drawCount: scrollNoteCount = 0
+  # (0.99.37: the frame's biggest scrolled view and where it is, for the report's judder)
+  if bigScroll.frame != drawCount or area.w * area.h > bigScroll.area.w * bigScroll.area.h:
+    bigScroll = (area, offset, drawCount)
   # (the notes kept from frame to frame, their lists' room too: nothing allocated, 0.97)
   if scrollNoteCount == scrollNotes.len: scrollNotes.setLen(scrollNoteCount + 1)
   template n: untyped = scrollNotes[scrollNoteCount]
@@ -1003,6 +1015,10 @@ var systemFontOff* = defined(retroNoSystemFont)
   ## The system's font never read: `ufSystem` is FreeSans (a program drawn without a window --
   ## `useHeadless` -- and the tests, `-d:retroNoSystemFont`: the same pictures on every
   ## computer).
+
+proc setSystemFont*(on: bool) =
+  ## (0.99.37) The system's font read, or never (`ufSystem` FreeSans; `systemFontOff`: read it).
+  systemFontOff = not on
 
 proc setUiFont*(f: UiFont) =
   ## The font of every app's text: `ufSystem` (the system's own, the default since 0.92 -- see
@@ -1533,6 +1549,10 @@ var
     ## (0.99.7) The glyphs of text a view's height out of sight made while nothing moves
     ## (`prepareTextAhead`): a row scrolled in draws letters made already.
 const TextAheadMost = 128           # (lines held at most)
+
+proc setTextAhead*(on: bool) =
+  ## (0.99.37) Text out of sight made ahead while nothing moves, or not (`textAheadOn`: read it).
+  textAheadOn = on
 
 var
   # (a ring of slots kept: a line noted copies its text into a slot's string, whose room stays --
@@ -2907,7 +2927,8 @@ proc materialPane*(r: Rect; corner: float; squircle: bool; body: Color; bodyAlph
   add Cmd(kind: ckMaterial, r: r, clip: curClip, a: int32(a), b: int32(MaterialNumbers))
   for i in a ..< pathArena.len: mixLast(uint64(cast[uint32](pathArena[i])) * 0x9E3779B97F4A7C15'u64 + uint64(i - a))
 
-proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false) =
+proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false;
+                   dispersion = 0.0) =
   ## Frosted glass: what is drawn under `r` so far, blurred -- each color spread about `radius`
   ## logical pixels round it -- with `tint` over it (its alpha: how much of it; none when 0), in
   ## `r` with its corners rounded `corner` pixels (the edge smooth). What is drawn after it is
@@ -2916,7 +2937,9 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
   ## blurred and put back: a little work, more the bigger it is). `lens`: its edge, that many
   ## logical pixels in, bends what is under it as a lens's thick rim does -- what lies just
   ## outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its corners
-  ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. Where it would cost
+  ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. `dispersion` (0.99.37,
+  ## 0 .. 1): the lens's rim bends red less than green and green less than blue, as glass does --
+  ## colours fringed along the edge, more the nearer it. Where it would cost
   ## much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
   ##
   ## Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
@@ -2933,7 +2956,8 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
     return
   add Cmd(kind: ckBlur, r: r, clip: curClip, mag: int32(clamp(radius, 1, 64)),
           color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),
-          flags: uint16(clamp(lens, 0, 255)) or (if squircle: BlurSquircle else: 0'u16))
+          flags: uint16(clamp(lens, 0, 255)) or (if squircle: BlurSquircle else: 0'u16) or
+                 (uint16(round(clamp(dispersion, 0.0, 1.0) * 15)) shl 12))
 
 proc patchBlur*(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0) =
   ## The fill `i` from `reserveFill` made a `backdropBlur` of `r` instead: a surface whose size
@@ -2973,6 +2997,7 @@ proc beginMask*(r: Rect; corner: float; squircle = false) =
 var masksByShader*: int
   ## (0.99.35) How many masks were found rounded by the GPU's shader -- each corner one picture or
   ## one fill, or a fill under a picture that covers it --, nothing under their corners copied.
+  ## (0.99.37) Read only: the kit adds to it.
 
 proc endMask*() =
   ## Ends `beginMask` (on the layer it began on).
@@ -5346,10 +5371,15 @@ proc blurKey(c: Cmd): uint64 {.inline.} =
   (uint64(cast[uint32](c.a)) or (uint64(cast[uint32](c.b)) shl 32)) xor
     (uint64(c.flags) * 0x9E3779B97F4A7C15'u64) xor (uint64(cast[uint32](c.size)) shl 17)
 
-proc lensWarp(k: var BlurKept; dr: Rect; rad: float32; band: int) =
+proc dispersionOf(c: Cmd): float32 {.inline.} =
+  ## (0.99.37: a blur's lens's dispersion, 0 .. 1, in its flags' top four bits)
+  float32((c.flags shr 12) and 15) / 15
+
+proc lensWarp(k: var BlurKept; dr: Rect; rad: float32; band: int; disp = 0'f32) =
   ## (a blur bent by a lens's rim, `band` device pixels in from the edge of `dr` -- rounded
   ## `rad`: each small pixel there shows what lies further out, the more the nearer the edge,
-  ## so what is just outside comes in squeezed along it; deeper in, as it is)
+  ## so what is just outside comes in squeezed along it; deeper in, as it is. 0.99.37, `disp`:
+  ## red bent less than green, green less than blue, as glass bends them)
   if band <= 0 or k.sw < 2 or k.sh < 2 or dr.w <= 0 or dr.h <= 0: return
   let f = float32(k.f)
   let cx = float32(dr.x) + float32(dr.w) / 2
@@ -5383,14 +5413,21 @@ proc lensWarp(k: var BlurKept; dr: Rect; rad: float32; band: int) =
       if d >= 0 or d <= -bandF: continue
       let t = 1 + d / bandF                     # (1 at the edge, 0 a band in)
       let amt = bandF * 0.9 * t * t
-      let u = (px + nx * amt - float32(k.src.x)) / f - 0.5
-      let v = (py + ny * amt - float32(k.src.y)) / f - 0.5
-      let i0 = int(floor(u))
-      let j0 = int(floor(v))
-      let tx = uint32(clamp(int((u - float32(i0)) * 256), 0, 256))
-      let ty = uint32(clamp(int((v - float32(j0)) * 256), 0, 256))
-      k.px[j * k.sw + i] = mixPx(mixPx(at(i0, j0), at(i0 + 1, j0), tx),
-                                 mixPx(at(i0, j0 + 1), at(i0 + 1, j0 + 1), tx), ty)
+      template bent(amt: float32): uint32 =
+        let u = (px + nx * amt - float32(k.src.x)) / f - 0.5
+        let v = (py + ny * amt - float32(k.src.y)) / f - 0.5
+        let i0 = int(floor(u))
+        let j0 = int(floor(v))
+        let tx = uint32(clamp(int((u - float32(i0)) * 256), 0, 256))
+        let ty = uint32(clamp(int((v - float32(j0)) * 256), 0, 256))
+        mixPx(mixPx(at(i0, j0), at(i0 + 1, j0), tx), mixPx(at(i0, j0 + 1), at(i0 + 1, j0 + 1), tx), ty)
+      var c = bent(amt)
+      if disp > 0:
+        # (blue bent the most, green less, red least -- none from further out than before)
+        let r = bent(amt * (1 - 0.5 * disp))
+        let g = bent(amt * (1 - 0.25 * disp))
+        c = (g and 0xFF00FF00'u32) or (r and 0x00FF0000'u32) or (c and 0xFF'u32)
+      k.px[j * k.sw + i] = c
 
 var
   phaseHi: uint32 = high(uint32)  ## (the phase drawn now: the commands before this one)
@@ -5509,7 +5546,7 @@ proc cpuBarrier(c: Cmd; d: Rect) =
       # (0.99.3: how fast it went, a pixel: `blurCostly`)
       let ns = float((getMonoTime() - blurFrom).inNanoseconds) / float(max(1, src.w * src.h))
       blurNsPx = if blurNsPx <= 0: ns else: blurNsPx * 0.8 + ns * 0.2
-      if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s)
+      if (c.flags and 0xFF) > 0: lensWarp(k, dr, rad, int(c.flags and 0xFF) * s, dispersionOf(c))
       blurKept[key] = move k
     let k = addr blurKept[key]
     let sq = (c.flags and BlurSquircle) != 0
@@ -5617,6 +5654,10 @@ proc send(d: Rect) =
 var presentThreadOn* = true
   ## (0.99.1) The frame put by a thread of its own where the driver allows it; false: by the
   ## program's thread, as before.
+
+proc setPresentThread*(on: bool) =
+  ## (0.99.37) The frame put by a thread of its own, or by the program's (`presentThreadOn`: read it).
+  presentThreadOn = on
 
 var framePresenter*: proc (px: ptr UncheckedArray[uint32]; w, h: int;
                            rows: openArray[tuple[y0, y1: int]]; whole: bool): bool {.nimcall, gcsafe.}
@@ -6131,6 +6172,27 @@ proc framePicture*(): Bitmap =
     result = newBitmap(fbW, fbH)
     for i in 0 ..< fbW * fbH: result.px[i] = fbMem[i] or 0xFF000000'u32
     result.opaque = true
+
+var dropFrameHooks*: seq[proc () {.nimcall.}]
+  ## (0.99.37) Run by `dropFrame` before the frame is let go of, its pixels still there
+  ## (`framePicture`): `retroui/lastframe` keeps the window's picture then.
+
+proc dropFrame*() =
+  ## (0.99.37) The processor's frame let go of while nobody sees the window -- its pixels, and
+  ## the buffer the window's driver lent for them where it can make another (X11's shared
+  ## memory) --: the next frame shown is drawn whole, in a new one. The kit calls it a second
+  ## after the window was hidden; between frames only. Nothing while the GPU draws (its frame
+  ## is its own), nor where the system shows the window from the buffer it lent (Windows,
+  ## macOS: kept).
+  if gpuOn or fbMem == nil: return
+  if fbSurface and surfaceRelays.dropSurface == nil: return
+  presentWait()
+  for hook in dropFrameHooks: hook()
+  if fbSurface: surfaceRelays.dropSurface()
+  fb = @[]
+  fbMem = nil
+  fbSurface = false
+  tilesX = 0
 
 proc readScreenPixel*(x, y: int) =
   ## An eyedropper's color from anywhere in the window: asks for the pixel the

@@ -2790,7 +2790,7 @@ proc settingToggle*(title: string; v: var bool; detail = "";
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arCheckBox, title, id = id, r = r,
-               states = accessOff(enabled) + (if v: {asChecked} else: {}), help = tr(detail))
+               states = accessStates(enabled) + (if v: {asChecked} else: {}), help = tr(detail))
   ui.lastId = id
   ui.lastRect = r
 
@@ -2896,7 +2896,7 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
     if c.hit.focused: focusDots(inset(r, 2))
     if accessOn:
       accessNode(arComboBox, title, value = (if v >= 0 and v < options.len: tr(options[v]) else: ""),
-                 id = id, r = r, states = accessOff(enabled) + {asExpandable} +
+                 id = id, r = r, states = accessStates(enabled) + {asExpandable} +
                                          (if choiceFor == id: {asExpanded} else: {}))
     if choicePicked.id == id:
       if choicePicked.v != v and choicePicked.v >= 0 and choicePicked.v < options.len:
@@ -2966,7 +2966,7 @@ proc settingLink*(title: string; detail = ""; glyph = nfChevronRight;
     text(c.ctl.x + c.ctl.w - gw, r.y + (r.h - FontH) div 2, glyph, if c.lit: white else: secondaryText())
   if c.hit.focused: focusDots(inset(r, 2))
   if accessOn:
-    accessNode(arButton, title, id = id, r = r, states = accessOff(enabled), help = tr(detail))
+    accessNode(arButton, title, id = id, r = r, states = accessStates(enabled), help = tr(detail))
   ui.lastId = id
   ui.lastRect = r
   c.hit.clicked

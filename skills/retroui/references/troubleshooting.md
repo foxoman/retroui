@@ -1,9 +1,25 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.37 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
+
+## New in 0.99.37
+
+- A macOS app built with 0.99.35 or 0.99.36 crashing at its start ("SIGSEGV" in
+  `systemDarkMode`, `CFPreferencesAppSynchronize`): fixed in 0.99.37; with those releases,
+  `RETRO_SYSTEM_DARK=0` (or 1) or a theme of the app's own skips the read.
+- Something wrong on the screen of a Mac with `RETRO_MAC_IOSURFACE=1` (upside down, colours
+  off, not updating): leave it unset (`drawRect:`, the default) and say which Mac in the issue.
+- Something drawn wrong on Direct3D only: try `RETRO_D3D_BUILT=0` (the shaders compiled on the
+  device by Windows' own compiler, as before) and say which in the issue.
+- A frame late but the app's code short: the report says how much of it the thread did not run
+  (the system ran something else, storage, a lock) -- not the app's to cut.
+- A list that stutters while it scrolls: "judder while a page moved" in the report, in device
+  pixels (`judderStats()`).
+- `tools/restallocs.sh app@Page` counts allocations at rest on one page; text made each frame
+  (`$n`, `&`) is the usual find -- `keptText(key, body)` passed straight to the control.
 
 ## New in 0.99.36
 
@@ -113,15 +129,15 @@ and the mistakes that come up most.
   `bottomSheet` (the key pressed), `waitFor(key, ready, timeoutMs, what = "The list")`
   (`wsWaiting`, `wsLong`, `wsRetry`: ask again). `posterShelf(..., snap = true)`.
   Video: `videoView(url, ..., headers = [("Referer", r)])`, `preloadVideo(url, key)`,
-  `videoTracks(key)`, `chooseVideoTrack`, `videoTextOff`, `videoCue` (macOS, iOS);
+  `videoTracks(key)`, `chooseVideoTrack`, `setVideoText`, `videoCue` (macOS, iOS);
   `videoSurface(key, r)` (Android: a Surface any player draws into,
   `org.retro.RetroMedia.surface(key)`), `drawPlayerVideo(key, avPlayer, r)` (macOS, iOS).
   `notify(..., actions = ["Pause", "Cancel"], inPlace = true)` (Android: the app left where it
   is). `retroapk --maven-mirror:DIR --maven:...` once, then `--maven-repo:DIR --offline`;
   `--game-loop` (Firebase Test Lab); `--no-crash-names`; `--small` (for size), `--size-report`
   (what takes the room, 0.99.9). The code's way to `RETRO_` settings:
-  `setTouchScreen`, `showStats`, `setPhoneCaption`, `forceAccessTree`, `pretendSystemDark`,
-  `spellCheckOff`, `secretsFolder`.
+  `setTouchScreen`, `showStats`, `setPhoneCaption`, `setAccessTree`, `pretendSystemDark`,
+  `setSpellCheck`, `setSecretsFolder`.
 
 - Compile and run it; look at it. On a headless Linux, under `Xvfb` (with
   no window manager the window sits at the top left, so crop the screen to

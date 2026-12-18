@@ -113,6 +113,33 @@ proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 25
 
 (0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.
 
+## streamingText
+
+Text that grows as it comes -- a model's answer streamed in, a log, a transcript --: what came since the frames before fades in, piece by piece, instead of popping up. Laid out as `paragraph`; the first time a text is seen it shows whole.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![streamingText, normal](../controls/streamingtext-normal.png) | ![streamingText, touch screen](../controls/streamingtext-touch-screen.png) | ![streamingText, dark scheme](../controls/streamingtext-dark-scheme.png) |
+
+```nim
+streamingText("The answer comes a few words at a time, and the newest fade in from the colour under them.",
+              key = "answer")
+```
+
+**API**
+
+```nim
+proc streamingText*(t: string; key = ""; w = 0; color = Color(); back = Color())
+```
+
+(0.99.37) Word-wrapped text that grows as it comes -- a model's answer streamed in
+(`partialAnswer`), a log, a transcript --: what came since the frames before fades in, piece
+by piece, not words popping up -- from `back`, the colour under it (the window's when not
+given: a bubble's own on a bubble). Laid out as `paragraph`; `key` tells one text from
+another. The first time a text is seen, or when it is another, it shows whole at once; with
+less movement asked, each piece at once; right-to-left text (Arabic) too, its letters joined
+across the pieces. Frames are asked only while a piece fades.
+
 ## icon, iconLabel, image
 
 The 109 pixel icons of the 3.1 manner (`px...`) and the Nerd Fonts symbols (`nf...`) are text: `icon` draws one, `iconLabel` one with a label. `image` draws an `Icon` at its size.

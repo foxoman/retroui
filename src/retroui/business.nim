@@ -1029,7 +1029,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   if enabled and canInput():
     scrollWheel(sxId, sx, maxX, r, 3 * rowH, sideways = true)
     scrollWheel(id, oy, maxOy, r, 3 * rowH)
-    scrollPan2(id, oy, maxOy, sxId, sx, maxX, r)
+    scrollPanXY(id, oy, maxOy, sxId, sx, maxX, r)
     top = oy div rowH
     if tapped(id, hit):
       let ri = rowAt(ui.my)

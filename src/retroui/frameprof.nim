@@ -28,6 +28,18 @@
 
 import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm]
 import uirelays/services
+when defined(posix) and not (defined(wasm) or defined(emscripten)):
+  import std/posix
+
+proc threadCpuNs*(): int64 =
+  ## (0.99.37) The calling thread's own processor time so far, in nanoseconds -- the time it ran,
+  ## not the time it waited -- where the system tells it (Linux, Android, macOS, iOS, the BSDs);
+  ## -1 elsewhere (Windows counts it in steps of 15 ms: not told).
+  when defined(posix) and not (defined(wasm) or defined(emscripten)):
+    var ts: Timespec
+    if clock_gettime(CLOCK_THREAD_CPUTIME_ID, ts) == 0: int64(ts.tv_sec) * 1_000_000_000 + int64(ts.tv_nsec)
+    else: -1
+  else: -1
 
 type
   ProfSpan* = object
@@ -61,6 +73,10 @@ type
     screenMs*: float           ## (0.99.14) the wait for the screen in `ms`: the frame before put
                                ## there, the GPU's swap in step with the refresh
     workMs*: float             ## (0.99.14) its own work: `ms` without `screenMs`
+    ranMs*: float              ## (0.99.37) the drawing thread's own processor time in it -- of
+                               ## `workMs`, what is not this the thread waited: the system ran
+                               ## something else, a page of the app read from storage, a lock;
+                               ## -1 where the system does not tell (`threadCpuNs`)
     refreshHz*: int            ## (0.99.14) the screen's refresh rate then (0: not known yet)
     input*: bool               ## (0.99.15) it took input: a key, a press, a release, the wheel
     secondPass*: bool          ## (0.99.15) it ran right after one that took input, to show what
@@ -486,8 +502,14 @@ proc frameReportText*(spansOfSlowest = 3): string =
       var top = f.spans
       top.sort(proc (a, b: ProfSpan): int = cmp(b.dur, a.dur))
       var line = "    frame " & $f.number & " (" & $f.state & "): " & formatFloat(f.ms, ffDecimal, 1) &
-                 " ms, own work " & formatFloat(f.workMs, ffDecimal, 1) & ", waited for the screen " &
-                 formatFloat(f.screenMs, ffDecimal, 1)
+                 " ms, own work " & formatFloat(f.workMs, ffDecimal, 1)
+      # (0.99.37: of its own work, how much the thread ran -- the rest it waited: the system, storage,
+      # a lock -- where the system tells; said when 2 ms or more went so)
+      if f.ranMs >= 0 and f.workMs - f.ranMs >= 2:
+        line.add " (" & formatFloat(f.ranMs, ffDecimal, 1) & " of it running, " &
+                 formatFloat(f.workMs - f.ranMs, ffDecimal, 1) & " not: the system ran something else, " &
+                 "or the thread waited -- storage, a lock)"
+      line.add ", waited for the screen " & formatFloat(f.screenMs, ffDecimal, 1)
       for i in 0 ..< min(spansOfSlowest, top.len):
         line.add "; " & top[i].name & " " & formatFloat(top[i].dur / 1000, ffDecimal, 1) &
                  (if top[i].at < 0: " (before it, off the frame)"
@@ -508,9 +530,12 @@ proc frameReportText*(spansOfSlowest = 3): string =
                                         else: formatFloat(c.value, ffDecimal, 1))
       result.add line & "\n"
 
+var frameCpuAt: int64          # (0.99.37: the drawing thread's processor time as the frame began)
+
 proc profFrameBegin*() =
   ## (the kit: a frame starts)
   if not profOn: return
+  frameCpuAt = threadCpuNs()
   withLock profLock:
     let was = frameStart
     frameStart = getMonoTime()
@@ -569,12 +594,14 @@ proc profFrameEnd*() =
   ## work, the wait for input left out -- 0.99.7)
   if not profOn: return
   let now = getMonoTime()
+  let cpu = threadCpuNs()
   let tid = thisThread()
   var seen: FrameProfile
   withLock profLock:
     current.ms = max(0.0, float((now - frameStart).inNanoseconds) / 1e6 - current.waitedMs)
     current.screenMs = min(screenNow.ms, current.ms)
     current.workMs = current.ms - current.screenMs
+    current.ranMs = if cpu >= 0 and frameCpuAt >= 0: min(current.workMs, float(cpu - frameCpuAt) / 1e6) else: -1
     current.refreshHz = screenNow.hz
     screenNow = (0.0, screenNow.hz)
     current.thread = tid

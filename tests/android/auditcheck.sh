@@ -18,7 +18,7 @@ a install -r "$apk"
 a shell am force-stop $pkg
 a shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1
 a shell wm dismiss-keyguard > /dev/null 2>&1
-a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout'" > /dev/null 2>&1
+a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready'" > /dev/null 2>&1
 a shell settings put system font_scale 1.0 > /dev/null 2>&1
 act=$(a shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg 2>/dev/null |
       tr -d '\r' | tail -1)
@@ -46,9 +46,21 @@ for i in $(seq 1 240); do
   case " $done_ " in *" $p "*) sleep 1; continue ;; esac
   case "$p" in
     webview)
-      sleep 4                                        # (the page loaded)
+      # (0.99.37: the page said loaded -- files/webready --, then the field tapped and typed into once
+      # the keyboard is up: Android 11's and 15's emulators took the letters before the field had the
+      # keys, "the letters typed did not reach the page")
+      for w in $(seq 1 30); do a shell run-as $pkg ls files/webready > /dev/null 2>&1 && break; sleep 1; done
       set -- $(xy webview)
-      [ $# -eq 2 ] && { a shell input tap "$1" "$2"; sleep 1; a shell input text abc; sleep 1; }
+      if [ $# -eq 2 ]; then
+        a shell input tap "$1" "$2"
+        for w in 1 2 3 4 5 6 7 8; do
+          a shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true" && break
+          sleep 1
+        done
+        sleep 1
+        a shell input text abc
+        sleep 1
+      fi
       ack webview ;;
     back)
       sleep 1

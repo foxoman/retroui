@@ -801,6 +801,10 @@ when defined(macosx) and not defined(ios):
 var spellCheckOff* = getEnv("RETRO_SPELL").toLowerAscii == "none"
   ## (0.99.4) No spell checking (before the first check): the code's way to $RETRO_SPELL=none.
 
+proc setSpellCheck*(on: bool) =
+  ## (0.99.37) Spell checking, or none (before the first check; `spellCheckOff`: read it).
+  spellCheckOff = not on
+
 proc start() =
   ## Finds the system's checker and its languages (once).
   if engineReady: return

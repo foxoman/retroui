@@ -3464,6 +3464,103 @@ proc paragraph*(s: string; w = 0; color = Color()) =
   if uiLanguageCode() in ["", "en"]: paragraphOf(s, maxW, color)
   else: paragraphOf(tr(s), maxW, color)
 
+# ---- (0.99.37) text that streams in: its newest words fading in ------------------------------------
+
+const StreamFadeMs = 280            ## (a piece of text that came: this long to show whole)
+
+type StreamSeen = object
+  len: int                          ## (how long the text was the frame before)
+  hash: uint64                      ## (... what it held)
+  settled: int                      ## (what is shown whole: up to here)
+  came: seq[tuple[upto, at: int]]   ## (the pieces still fading after it: where each ends, when it came)
+  seen: int
+
+var streamSeen: Table[Id, StreamSeen]
+
+proc textHash(t: string; n: int): uint64 =
+  result = 0x9E3779B97F4A7C15'u64
+  for i in 0 ..< n: result = (result xor uint64(ord(t[i]))) * 0x100000001B3'u64
+
+proc streamFadeOf(id: Id; t: string): ptr StreamSeen =
+  ## (the text's pieces still fading: what came since the frame before noted, those faded in let
+  ## go of; a text seen the first time, or another one, shown whole at once)
+  let now = ui.now
+  var st = streamSeen.getOrDefault(id)
+  if st.seen == 0 or t.len < st.len or textHash(t, st.len) != st.hash:
+    st.settled = t.len
+    st.came.setLen(0)
+  elif t.len > st.len:
+    st.came.add (t.len, now)
+  while st.came.len > 0 and now - st.came[0].at >= StreamFadeMs:
+    st.settled = st.came[0].upto
+    st.came.delete(0)
+  st.len = t.len
+  st.hash = textHash(t, t.len)
+  st.seen = now
+  streamSeen[id] = st
+  if streamSeen.len > 256:
+    var old: seq[Id]
+    for kk, v in streamSeen:
+      if now - v.seen > 10_000: old.add kk
+    for kk in old: streamSeen.del kk
+  addr streamSeen[id]
+
+proc streamingText*(t: string; key = ""; w = 0; color = Color(); back = Color()) =
+  ## (0.99.37) Word-wrapped text that grows as it comes -- a model's answer streamed in
+  ## (`partialAnswer`), a log, a transcript --: what came since the frames before fades in, piece
+  ## by piece, not words popping up -- from `back`, the colour under it (the window's when not
+  ## given: a bubble's own on a bubble). Laid out as `paragraph`; `key` tells one text from
+  ## another. The first time a text is seen, or when it is another, it shows whole at once; with
+  ## less movement asked, each piece at once; right-to-left text (Arabic) too, its letters joined
+  ## across the pieces. Frames are asked only while a piece fades.
+  let maxW = if w > 0: w else: available()
+  let st = streamFadeOf(idOf(if key.len > 0: key else: "streamingText"), t)
+  if st.came.len == 0 or not smoothScrolling or textIsRtl(t):   # (less movement asked: at once)
+    paragraphOf(t, maxW, color)
+    return
+  withTextStyle(style(read = true)):
+    let lines = wrapLines(t, maxW, style(read = true))
+    var h = 0                        # (as tall as `paragraph` makes it: no jump when the last piece settles)
+    for line in lines: h += FontH + inkReach(line).above + inkReach(line).below
+    let r = place(maxW, max(FontH, h))
+    ui.lastId = 0
+    ui.lastRect = r
+    if accessOn: accessNode(arLabel, t, id = 0, r = r)
+    let c = if color.a == 0: th.text else: color
+    let under = if back.a == 0: th.window else: back
+    var at = 0                       # (where in `t` the next line starts: the lines are `t` cut)
+    var y = r.y
+    for line in lines:
+      let found = t.find(line, at)
+      let start = if found >= 0: found else: at
+      at = start + line.len
+      let reach = inkReach(line)
+      y += reach.above
+      var x = r.x
+      var i = 0
+      while i < line.len:
+        # (a run of the line shown alike: settled, or one piece fading by its age)
+        let pos = start + i
+        var stop = line.len
+        var a = 255
+        if pos < st.settled:
+          stop = min(line.len, st.settled - start)
+        else:
+          for p in st.came:
+            if pos < p.upto:
+              stop = min(line.len, p.upto - start)
+              a = clamp((ui.now - p.at) * 255 div StreamFadeMs, 0, 255)
+              break
+        stop = max(stop, i + 1)
+        let part = line[i ..< stop]
+        # (a text's colour has no alpha of its own: a fading piece is its colour on the way from
+        # what is under it)
+        text(x, y, part, if a >= 255: c else: mixColor(under, c, float(a) / 255))
+        x += textWidth(part)
+        i = stop
+      y += FontH + reach.below
+    wakeInShown(r, 16, "streaming text fading in")
+
 proc separator*() =
   ## A horizontal etched line.
   let r = place(0, 2, fill = true)
@@ -6836,7 +6933,7 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
       if result.moved.a >= 0 or result.tornOff >= 0: ui.redraw = true
     if accessOn:
       let k = accessNode(arTab, l, id = tabId, r = tr,
-                         states = accessOff(enabled) + (if up: {asSelected} else: {}))
+                         states = accessStates(enabled) + (if up: {asSelected} else: {}))
       accessItem(k, i + 1, n)
       if up and ui.focus == id: accessFocus(k)
       if closable:
@@ -6844,7 +6941,7 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
         if accessPress != 0 and accessPress == cid and enabled:
           accessPress = 0
           result.closed = i
-        accessNode(arButton, "Close " & plainName(l), id = cid, r = xr, states = accessOff(enabled))
+        accessNode(arButton, "Close " & plainName(l), id = cid, r = xr, states = accessStates(enabled))
     if hit.clicked:
       if closable and xr.contains(point(ui.mx, ui.my)) and accessPressed != tabId: result.closed = i
       elif sel != i:
@@ -6943,7 +7040,7 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
     # (an id of its own: the strip's is its stop of Tab, the tabs' focus)
     let pid = id + 300'u32
     let hit = interact(pid, plusR, focusable = false, enabled = enabled)
-    if accessOn: accessNode(arButton, tr("New tab"), id = pid, r = plusR, states = accessOff(enabled))
+    if accessOn: accessNode(arButton, tr("New tab"), id = pid, r = plusR, states = accessStates(enabled))
     buttonFace(plusR, hit.down, bevel = 1, hot = hovered(plusR))
     text(plusR.x + (plusR.w - textWidth(nfPlus)) div 2, plusR.y + (plusR.h - FontH) div 2, nfPlus,
          th.text)
@@ -9211,6 +9308,10 @@ var dialogPages* = case getEnv("RETRO_DIALOGS")
   ## $RETRO_DIALOGS ("pages", "windows") sets it at the start: to try an app's pages on a
   ## computer.
 
+proc setDialogPages*(how: DialogPages) =
+  ## (0.99.37) How dialogs open, from now on (`dialogPages`: read it).
+  dialogPages = how
+
 proc dialogsAsPages*(): bool =
   ## Dialogs open as pages now (`dialogPages`).
   case dialogPages
@@ -9417,7 +9518,7 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
   if not glass and not flat: fill(client, th.window)
   if accessOn:
     accessBegin(arDialog, title, r, id, {asModal})
-    if xBox.w > 0: accessNode(arButton, "Close", id = id + 3, r = xBox, states = accessOff(not closeOff))
+    if xBox.w > 0: accessNode(arButton, "Close", id = id + 3, r = xBox, states = accessStates(not closeOff))
   if not tall: st.caret = 0
   state(id) = st
   dlgClient = client

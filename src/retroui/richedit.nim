@@ -2291,7 +2291,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
     let (sa, sb) = selRange(d)
     accessNameOr(tr(placeholder))
     let k = accessNode(arTextArea, value = plainOf(d), id = id, r = area,
-                       states = accessOff(enabled) + {asMultiLine})
+                       states = accessStates(enabled) + {asMultiLine})
     accessText(k, charsAt(d, clampPos(d, d.caret)), charsAt(d, sa), charsAt(d, sb))
   ui.lastId = id
   ui.lastRect = area

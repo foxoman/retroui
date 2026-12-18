@@ -54,6 +54,11 @@ var secretsFolder* = ""
   ## (0.99.4) `saveSecret` keeps secrets in files in this folder, not in the system's keychain
   ## ("": as $RETRO_SECRETS_DIR says, else the keychain): the code's way to $RETRO_SECRETS_DIR.
 
+proc setSecretsFolder*(dir: string) =
+  ## (0.99.37) `saveSecret`'s secrets kept in files in `dir`, not in the keychain ("": as before);
+  ## `secretsFolder`: read it.
+  secretsFolder = dir
+
 proc folderOf(app: string; make = false): string =
   ## The app's folder of secrets (with `make`, made when missing: only for
   ## this user).

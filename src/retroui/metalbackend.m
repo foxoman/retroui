@@ -821,6 +821,32 @@ void retro_mtl_warm(void) {
   }
 }
 
+/* (0.99.37) One more pipeline a frame may ask for made while nothing moves -- made at its first use it
+   stopped that frame: the passes' and the rectangles' other blends, as Vulkan's warm list has them.
+   `i` the next to look at; gives the one after the one made, or -1 when every one is made. */
+static const struct { int prog, pk, rgba; } warmList[] = {
+  {PrCopy, PkCopy, 0}, {PrCopy, PkCopy, 1}, {PrDown, PkCopy, 1}, {PrBox, PkCopy, 1},
+  {PrGlass, PkCopy, 0}, {PrGlass, PkCopy, 1}, {PrGlass, PkOver, 0}, {PrGlass, PkOver, 1},
+  {PrGlass, PkKeepOut, 0}, {PrGlass, PkKeepOut, 1}, {PrGlass, PkAdd, 0}, {PrGlass, PkAdd, 1},
+  {PrCut, PkCopy, 0}, {PrCut, PkCopy, 1}, {PrCut, PkOver, 0}, {PrCut, PkOver, 1},
+  {PrCut, PkKeepOut, 0}, {PrCut, PkKeepOut, 1}, {PrCut, PkAdd, 0}, {PrCut, PkAdd, 1},
+  {PrLens, PkCopy, 0}, {PrLens, PkCopy, 1}, {PrLens, PkOver, 0}, {PrLens, PkOver, 1},
+  {PrMaterial, PkCopy, 1}, {PrMaterial, PkOver, 0}, {PrMaterial, PkOver, 1}};
+
+int retro_mtl_warm_step(int i) {
+  if (!started) return -1;
+  int n = (int)(sizeof warmList / sizeof warmList[0]);
+  @autoreleasepool {
+    for (; i >= 0 && i < n; i++) {
+      NSNumber *key = @(warmList[i].prog * 256 + warmList[i].pk * 4 + (warmList[i].rgba ? 1 : 0));
+      if (pipes[key]) continue;
+      pipeFor(warmList[i].prog, warmList[i].pk, warmList[i].rgba != 0, false);
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
 int retro_mtl_can_pass(int prog) {
   @autoreleasepool { return pipeFor(prog, PkCopy, true, false) != nil; }
 }

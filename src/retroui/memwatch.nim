@@ -425,6 +425,10 @@ var
 var memoryPartsOn* = true
   ## (0.99.26) Memory's parts sampled once a minute on the kit's own thread, for `memoryFacts`'
   ## "grows" line (RETRO_MEMORY_PARTS=0: not).
+
+proc setMemoryParts*(on: bool) =
+  ## (0.99.37) Memory's parts sampled, or not, from now on (`memoryPartsOn`: read it).
+  memoryPartsOn = on
 initLock(partsLock)
 
 proc samplePartsNow(kitParts: seq[(string, int64)]) =

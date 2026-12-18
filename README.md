@@ -747,7 +747,7 @@ each state, is **[docs/controls.md](docs/controls.md)**. In short:
 | Help | `tooltip`, `helpText` (What's This? -- Shift+F1, `startHelpMode` -- and F1), `menuItem(hint = ...)` in the status bar (`menuHint`), the keys' sheet (Ctrl held, `shortcutSheet`), the command search (Ctrl+Shift+P) |
 | Desktop | `mdiArea` / `mdiWindow`, `mdiWindowMenu`, `hotkeyPressed`, `findIn`, `replaceAllIn` |
 | App parts | `settingToggle`, `settingChoice`, `settingSlider`, `settingButtons`, `settingCombo`, `settingLink`, `appearanceSettings`, `avatar`, `avatarGroup`, `factList`, `bottomNav`, `fab`, `captionBar` |
-| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `drawer` (from any edge), `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `posterRow`, the simplest; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`dialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
+| From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `drawer` (from any edge), `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `posterRow`, the simplest; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`setDialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
 | Business views | `chart` (21 kinds), `gauge`, `kanbanBoard`, `ganttView`, `agendaView`, `kpiTile`, `statCard`, `orgChart`, `reportView` |
 | Files | `fileList`, `filePreview`, `folderTree`, `placesView`, `trashList`, `driveBar`, `pathBar`, `textFileView`, `hexFileView`, `runJobDialog` |
 | Media and more | `mapView`, `view3d`, `canvas2d`, `htmlView`, `webView`, `markdownView`, `imageView`, `animation`, `videoView`, `audioView` (any speed) |
@@ -846,7 +846,7 @@ kept with the look. `RETRO_TOUCH=1` is a finger on any screen: finger-sized
 controls, no hover, tooltips above the finger; `RETRO_CONTROLS=touch`,
 `desktop` or `auto` sets the sizes alone (`retrokit run --touch`,
 `--controls:touch`). Both win over what the user kept. Dialogs open as pages
-of the app on Android and iOS (`dialogPages`);
+of the app on Android and iOS (`setDialogPages`);
 `RETRO_DIALOGS=pages` tries that on a desktop, `RETRO_DIALOGS=windows` keeps
 them windows everywhere.
 
@@ -1087,7 +1087,7 @@ app "Notes", 420, 300:
   (0.99.12): picture in picture back exactly where it was; the GPU's shapes
   the same pixels wherever they are drawn; Vulkan draws the frame straight
   into the window's images (no copy of it put on the screen), and on
-  Android reads a video decoder's pictures in place (`useVulkanVideo`, opt
+  Android reads a video decoder's pictures in place (`setVulkanVideo`, opt
   in); iOS's picture in picture and drag and drop with other apps; a
   Windows toast's buttons with the app closed; notification buttons for a
   bare program on macOS; the blur behind a clear window on Wayland.
@@ -1221,6 +1221,21 @@ app "Notes", 420, 300:
   frame's set-up and input to the glass named in their parts, Vulkan's swapchain kept on a
   "suboptimal" that changed nothing. Android 16's Back and keys with a web page, every failure of
   0.99.35's CI and nightly fixed.
+- **Rune's, Dolphin's, Cruise's, FerroUI's and CPUI's ideas, Dial at rest, macOS starting again** (0.99.37): a lens's
+  dispersion (`backdropBlur(..., dispersion)`); a slow 3D view drawn at half size while it turns;
+  Vulkan's read backs through one kept buffer; Direct3D's shaders compiled
+  when the kit is made (a Windows app's first start compiles none); a pass on the GPU not waited
+  for while its pipeline is made, drawn the other way that frame, and what is left made while
+  nothing moves on every API; what animates moves on the screen's beat (Android);
+  a slow frame says the time its thread did not run, and the judder of a page that moves is
+  counted; a colour never overshoots; the page left last time shown at the next start
+  (`retroui/lastframe`); streamed words fade in (`streamingText`); knobs to tune by eye
+  (`retroui/knobs`, F11). FreeSans has the symbols a label wants (✓ ✗ ←), a tab moves to its
+  stop, a shape that stays drawn by the GPU from the tiles it kept; Dial's every page with no
+  allocation at rest; 0.99.36's CI failure fixed. From CPUI: a hidden window gives its frame's
+  memory back (`dropFrame`), a text joined each frame without a new string (`joinText`), each
+  benchmark scene held to a budget of its own, a macOS frame shown from IOSurfaces (opt in,
+  `RETRO_MAC_IOSURFACE=1`). macOS apps start again (0.99.35 and 0.99.36 crashed at the start).
 - **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
   kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
   `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
@@ -1319,7 +1334,7 @@ app "Notes", 420, 300:
   first start 130 ms to 74); Retro Files answering a local disk at once and
   Task Manager making its pages once a sample (both counted at rest in CI);
   a video's pictures copied a word at a time on Linux, and taken as
-  dma-bufs where the decoder can (`useDmabufVideo`, opt in).
+  dma-bufs where the decoder can (`setDmabufVideo`, opt in).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes
@@ -1425,6 +1440,10 @@ GSUB, the vowels and marks where GPOS puts them. Paragraphs (`paragraph`,
 Markdown's text, `style(read = true)`) and large numbers (`style(light =
 true)`) are in the UI's font. A letter a face has not drawn (Thai, a symbol
 in the bold) comes from GNU FreeFont in the same style, else its regular.
+FreeSans carries FreeSerif's symbols (0.99.37) -- check marks, crosses,
+arrows, stars, boxes, 284 of them --: a ✓ in a label no longer unpacks and
+reads FreeSerif the first time. A tab moves to the next stop, every
+`TabStops` spaces (4), as in an editor.
 Suhar App, the kit's font from 0.81 to 0.94, is gone (0.95), its names too (0.99.20:
 `ufSuhar` is `ufSans`, the `fSuhar` faces `fSans`...), and a look kept with it is FreeSans.
 
@@ -1453,7 +1472,10 @@ tanween under a deep one -- reaches past a font's line: a `label`, a
 Arabic at 12 pixels a few lines grow, by two or three pixels -- a kasratan
 under a letter, a vowel over a hamza), and `setTallLines(true)` makes every line, row and
 field tall enough for it. A right-to-left paragraph in a left-to-right
-interface sets its lines from the right (`lineStart`). In the rich editor a
+interface sets its lines from the right (`lineStart`). `streamingText(t)`
+is a paragraph that grows as it comes -- a model's answer, a log, a
+transcript --: what came since the frames before fades in, piece by piece
+(0.99.37). In the rich editor a
 color or a link in the middle of a word keeps the font's kerning and forms
 across its edges: the word is measured and drawn whole, cut to each piece.
 **Arabic is everywhere:** FreeSans's own (RetroSans's) and FreeSerif's
@@ -1793,6 +1815,15 @@ Window "Text"
 ``` Its first find was in the kit itself: on X11 every frame shown
 woke the program for a second frame (the server's answer to the copy of
 the picture), so each caret blink and each timer cost two frames. Now one.
+
+**Knobs** (0.99.37, `retroui/knobs`): `knob("corner", 14.0, 0, 40)` is
+14 in the app's code and a slider in a panel F11 shows over the window
+(`knobInt` for a whole number): a size, a speed, a colour's part tried
+while the app runs, kept in the app's knobs.txt between runs, the panel's
+Copy putting the values as code on the clipboard. A value changed in the
+code wins over the one kept. A release build has no panel and no file:
+each knob is its value (`setKnobs()` or `RETRO_KNOBS=1` to try them on a
+phone).
 
 **The driver.** An app started with `RETRO_DRIVE=PORT` takes commands on
 127.0.0.1:PORT -- a JSON object a line, an answer a line -- and does them
@@ -2601,7 +2632,7 @@ discard render3d(scene, cam, 800, 600).savePng("scene.png")
 
 **Models from Blender** (and every 3D tool) come as glTF 2.0
 (`retroui/gltf`): `.glb`, or `.gltf` with its files; a `.blend` is turned
-into one by Blender when it is installed (`loadModel3`, or once with
+into one by Blender when it is installed (`loadScene`, or once with
 `retrokit model car.blend`). Their parts are nodes the app moves, turns,
 hides and tints by name, their clips play, their bones and shapes follow:
 
@@ -3947,7 +3978,7 @@ and `videoFrames` read a video's pictures; `beginVideo`, `addFrame` and
 `finish` write an MP4.
 
 On Linux a decoder that leaves its pictures in the GPU's memory (VA-API's) can hand them to the
-window as they are (0.99.22, `useDmabufVideo()` from `retroui/videotexture`, or
+window as they are (0.99.22, `setDmabufVideo()` from `retroui/videotexture`, or
 `RETRO_DMABUF_VIDEO=1`): each a dma-buf read by OpenGL ES through EGL, copied by the GPU into the
 picture drawn -- no copy through the processor, nothing sent to the GPU again. Opt in: it has not
 run on a PC's GPU yet; a decoder that cannot, frames drawn by Vulkan or on the CPU show the
@@ -4695,6 +4726,16 @@ screen, release builds on the 2-core machine below: Retro Atelier 30 ms,
 Retro Board 25-30 ms, Mail 22, Files 21, the gallery and HR Book 17,
 Communicator 15, Chart Viewer 10.
 
+**The last frame at start** (0.99.37, `retroui/lastframe`):
+`showLastFrameAtStart()` before `startApp` keeps the window's picture as
+the app goes to the background, is hidden a second or ends (`keepLastFrame`
+any time), and
+the next start shows it before the app's own first frame -- the page the
+person left, not an empty window, while the fonts unpack and the app's
+data is read. Kept in the app's cache folder, a million pixels at most,
+for the same window size only (`lastFrameShownMs()` says when it was shown,
+`forgetLastFrame()` drops it -- after a sign-out, say).
+
 Measured on Linux (`nimble bench`, library cost without the OS: a change
 and the frames until it is on the screen; a small, shared 2-core cloud
 machine, so the numbers wander by a third):
@@ -4822,6 +4863,38 @@ let s = summary(lastFrames())              # the last 120 frames: each span's av
 Off, a span costs a test of one bool. The inspector (F12) turns it on while
 its panel is shown and lists the last frames' spans and counters, an app's
 own among them.
+
+**Pipelines not waited for** (0.99.37). Direct3D's shaders come compiled with the kit
+(`src/retroui/d3dbuilt.nim`, made by `python3 tools/shaders.py --dxbc`): a Windows app's first
+start compiles none of them. A pass whose pipeline is not made yet at a first start -- the frosted
+glass, a blur, the rows of a scrolled view moved -- draws the other way for that frame while Vulkan makes it on a
+thread (OpenGL: its driver's threads), and a frame follows once it came; what is left is made
+while nothing moves, on every API, and kept on the disk.
+
+**What the screen shows of it** (0.99.37). A slow frame says how much of its
+work its thread did not run -- the system ran something else, or the
+thread waited on storage or a lock (`threadCpuNs`, the frame's `ranMs`;
+"the thread not running" in the speed log). The judder of a page that
+moves -- each move against the screen's pace: its speed times its frame's
+time off a refresh -- is counted and named in the frame report
+(`judderStats()`; "judder while a page moved"). On Android what animates
+moves to the refresh its frame was begun by, not to whenever its code
+began (`motionOnBeat`), and a colour's spring or bounce never overshoots
+(`colorAnimation`): a colour past its end is a flash.
+
+**Less of it kept, less made** (0.99.37, from CPUI). A window hidden a second --
+minimized, covered, on another desktop -- gives back the frame the processor
+drew in, and on X11 the shared memory its driver lent for it (`dropFrame`):
+8 MB for a window of 1920 x 1080; shown again, the frame is drawn whole.
+`joinText("Frame ", n, " -- ", decimal(ms, 1), " ms")` joins a label's parts
+into one of 32 texts the kit keeps and starts again from each frame: a value
+that changes every frame shown without a new string each frame (`keptText`
+for what stays). `tools/bench.py --compare REF --check` holds each scene to
+a budget of its own on each system -- a frame's time, its memory,
+allocations a frame -- and fails a scene that gives no numbers. On macOS,
+`RETRO_MAC_IOSURFACE=1` shows the processor's frame from two IOSurfaces a
+layer over the window holds, copying only what changed: no `drawRect:` (opt
+in: CI checks it on the screen).
 
 ## Safety
 
@@ -5240,6 +5313,7 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_schemeeditor` | `schemeEditor` (0.99.34): the ready schemes read well light and dark, `darkOf` too; a swatch picks one, Dark makes the other, Copy as code, the preview |
 | `test_v09935` | 0.99.35: `keptAsk` (asked when due, kept, taken once, appended), many dots as one command the pixels of each drawn alone (the CPU's and the GPU's), a fill under an opaque picture rounded by the shader (CPU and GPU the same pixels), `roundedOnce` made once, a bar clipped to its place under which a page still moves |
 | `test_v09936` | 0.99.36: clusters (a family of emoji, flags, skin tones, marks) never cut by `ellipsize` or `ellipsizeMiddle`; a spinner and a shimmer drawn again by the time alone, the app's code not run, as a whole frame would; a long animation through one picture (one texture on the GPU); the GPU's overdraw cut, its batches joined and shapes covered by its shader, each the CPU's pixels (OpenGL, OpenGL ES 2, Vulkan) |
+| `test_v09937` | 0.99.37: FreeSans's symbols (a ✓ with no FreeSerif); tab stops; a colour's bounce that never overshoots; streamed text fading in; knobs kept and a code change winning; a slow frame's time its thread did not run; the judder of a page that moves; `gpuDescription` kept; a frosted glass's passes not waited for (OpenGL, Vulkan) and what is left made while nothing moves; a lens's dispersion, the GPU's pixels the CPU's; a slow 3D view drawn at half size while it turns; the last frame shown at the next start; a hidden window's frame given back and drawn whole when shown; `joinText` with no allocation in 30 frames (test_hlslcompile: the kit's DXBC taken as made; test_v09936: shapes that stay drawn again from their kept tiles; test_macreal: the window on the screen as drawn, by `drawRect:` and by the IOSurfaces) |
 | `test_gridrange`, `test_calendarmore` | a grid's frozen columns and its range of cells (Shift, a drag, Ctrl+A, Ctrl+C as tab-separated text); calendars of several months, days that cannot be picked, the months' and the years' views |
 | `test_newcontrols` | 0.99.35's controls: `toggleGroup`, `segmented`, `copyButton`, `avatarGroup`, `keyCaps`, `descriptionList`, `drawer` from each edge, stepped lines and a pie's gaps, theme files read and written |
 | `test_lspclient` | a language server (tests/lsp/fakelsp.nim) started, sent the text, its diagnostics, completion and hover taken in; `codeEdit`'s squiggles and list |

@@ -11,7 +11,7 @@ import retroui
 import retroui/[media, gifanim, frameprof, typeset]
 import retroui/uirelays/[screen, eglload]
 from retroui/gfx import timedRedraws, redrawTimed, present, drawingTextures, gpuCut, gpuCoverCut, gpuBatchesJoined,
-                        gpuJoinBatches, gpuPathCover, gpuPathsCovered
+                        gpuJoinBatches, gpuPathCover, gpuPathsCovered, gpuPathsKept
 import harness
 
 var passed = 0
@@ -306,6 +306,25 @@ else:
     gpuPathCover = true
     comparePaths("the GPU, shapes not drawn before covered by its shader", 4)
     comparePaths("...again, each turned", 4)
+    block:
+      # (0.99.37: a shape that stays: drawn again from its tiles kept, no mask made)
+      let k0 = gpuPathsKept
+      setGpuMode(gmGpu)
+      for i in 0 ..< 3:
+        invalidate()
+        run(1)
+      let g = gpuSnapshot()
+      setGpuMode(gmCpu)
+      invalidate()
+      run(2)
+      let c = pixels
+      var off = 0
+      for i in 0 ..< min(g.len, c.len):
+        var d = 0
+        for sh in [0'u32, 8, 16]: d = max(d, abs(int((g[i] shr sh) and 255) - int((c[i] shr sh) and 255)))
+        if d > 2: inc off
+      check gpuPathsKept - k0 >= 4 and off <= 4, "shapes that stay drawn again from their tiles kept (" &
+            $(gpuPathsKept - k0) & "), the CPU's pixels (" & $off & " off)"
     gpuPathCover = false
     comparePaths("...and as masks made on the CPU, as before", 0)
     gpuPathCover = true

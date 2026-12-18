@@ -347,6 +347,10 @@ jobs:
         if: always()
         run: |
           nim c -r --hints:off tests/test_macreal.nim || { defaults delete -g AppleInterfaceStyle 2>/dev/null; exit 1; }
+      - name: "The frame shown from IOSurfaces by a layer of its own (0.99.37, RETRO_MAC_IOSURFACE=1: opt in)"
+        if: always()
+        run: |
+          RETRO_MAC_IOSURFACE=1 nim c -r --hints:off tests/test_macreal.nim || { defaults delete -g AppleInterfaceStyle 2>/dev/null; exit 1; }
       - name: Drawn by the Metal backend under Metal's API validation -- the kept pictures, scrolled views, glass (0.99.5)
         if: always()
         run: |

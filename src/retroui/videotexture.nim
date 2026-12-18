@@ -1,7 +1,7 @@
 ## A video drawn by the kit from the GPU (0.99.2, Android): the system's player decodes it into
 ## an OpenGL ES texture (a SurfaceTexture on it), and the kit draws its pictures as any picture of
 ## its own -- under glass that blurs it, in rounded corners, scaled, under the app's menus --
-## with no copy through the CPU. With `useVulkanVideo` (0.99.12, opt in) frames drawn by Vulkan
+## with no copy through the CPU. With `setVulkanVideo` (0.99.12, opt in) frames drawn by Vulkan
 ## stay so: the decoder's pictures, HardwareBuffers, read in place by Vulkan. Only while frames are drawn with the GPU (`drawnWithGpu`); else
 ## `drawVideoTexture` is false and `videoView` is the way. Elsewhere (0.99.11) the system's
 ## player that `videoView` uses, its pictures drawn the same way, through the CPU.
@@ -206,12 +206,12 @@ proc copyPicture(gl: ptr GlTable; v: var TexVideo; w, h: int; m: openArray[float
     result = true
   gpuEndOffscreen(old)
 
-var dmabufVideo = -1        # (`useDmabufVideo`; -1: $RETRO_DMABUF_VIDEO, read as the first video opens)
+var dmabufVideo = -1        # (`setDmabufVideo`; -1: $RETRO_DMABUF_VIDEO, read as the first video opens)
 var dmabufPictures* = 0
-  ## (0.99.23) How many of a video's pictures were read from dma-bufs in place (`useDmabufVideo`):
+  ## (0.99.23) How many of a video's pictures were read from dma-bufs in place (`setDmabufVideo`):
   ## 0 while the decoder gives its own -- the live check says it.
 
-proc useDmabufVideo*(on = true) =
+proc setDmabufVideo*(on = true) =
   ## (0.99.22, Linux) A video in the window (`videoView`, `drawVideoTexture`) whose decoder can
   ## leave its pictures in the GPU's memory -- VA-API's, through GStreamer -- drawn from there:
   ## each picture a dma-buf read by OpenGL ES in place, as Android's are, never copied through the
@@ -314,7 +314,7 @@ when dmaHere:
     vids[key] = v
 
   proc drawDmaFrame*(key: string; p: MediaPlayer; r: Rect): bool =
-    ## (0.99.22) `p`'s newest dma-buf picture (`useDmabufVideo`) drawn in `r` as the kit's own: false
+    ## (0.99.22) `p`'s newest dma-buf picture (`setDmabufVideo`) drawn in `r` as the kit's own: false
     ## when it has none, or it cannot be drawn so (draw `p.frame` then).
     if not dmabufOn() or p == nil or p.dma.stamp == 0: return false
     let gl = gpuGl()
@@ -341,7 +341,7 @@ when dmaHere:
     true
 
   proc dmabufWanted*(): bool =
-    ## (0.99.22) A video opened now asks for dma-bufs: `useDmabufVideo`, frames drawn by OpenGL ES
+    ## (0.99.22) A video opened now asks for dma-bufs: `setDmabufVideo`, frames drawn by OpenGL ES
     ## through EGL that takes them.
     dmabufOn() and gstDmabufReady() and dmaReady(gpuGl())
 
@@ -372,7 +372,7 @@ proc closeVideoTexture*(key: string)
 when androidApp:
   var glWhy = ""   # (0.99.12: why OpenGL draws a video's pictures, for the frame report)
 
-proc useVulkanVideo*(on = true) =
+proc setVulkanVideo*(on = true) =
   ## (0.99.12, Android) Videos drawn as the kit's textures (`drawVideoTexture`, `videoSurface`,
   ## `streamView(texture = true)`) keep frames drawn by Vulkan: the decoder's pictures read in
   ## place, as HardwareBuffers (Android 10 and later; a device with
@@ -385,7 +385,7 @@ proc useVulkanVideo*(on = true) =
 
 when androidApp:
   proc vulkanWay(): bool =
-    ## (0.99.12: `useVulkanVideo` and frames drawn by a Vulkan that reads a decoder's buffers)
+    ## (0.99.12: `setVulkanVideo` and frames drawn by a Vulkan that reads a decoder's buffers)
     let be = gpuBackend()
     gpuApi() == gaVulkan and be.video != nil and be.video(nil, Tex(0), default(array[6, float32]))
 
@@ -449,8 +449,8 @@ proc drawTexture(key, path: string; r: Rect; autoplay: bool): bool =
     if gpuApi() != gaGl:
       # (0.99.5: the system's video pictures reach the kit's textures through OpenGL ES's external
       # textures; frames drawn by the Vulkan backend are drawn by OpenGL from the next one --
-      # 0.99.12: unless `useVulkanVideo` and the device can read the decoder's buffers)
-      glWhy = if not gpuVulkanVideo: " (Vulkan's way not asked for: useVulkanVideo)"
+      # 0.99.12: unless `setVulkanVideo` and the device can read the decoder's buffers)
+      glWhy = if not gpuVulkanVideo: " (Vulkan's way not asked for: setVulkanVideo)"
               else: " (this device's Vulkan cannot read a decoder's pictures)"
       setGpuApis([gaGl])
       wakeIn(16)
@@ -607,3 +607,8 @@ proc closePlayerVideo*(key: string) =
       others.del key
       if o.p != nil: o.p.close()
   else: discard key
+
+proc useVulkanVideo*(on = true) {.deprecated: "setVulkanVideo (0.99.37)".} = setVulkanVideo(on)
+  ## (0.99.37) `setVulkanVideo`'s old name, kept for a release.
+proc useDmabufVideo*(on = true) {.deprecated: "setDmabufVideo (0.99.37)".} = setDmabufVideo(on)
+  ## (0.99.37) `setDmabufVideo`'s old name, kept for a release.

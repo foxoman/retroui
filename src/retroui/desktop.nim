@@ -589,7 +589,7 @@ proc openMdiWindow(w: var MdiWindow): bool =
     let ph = interact(id + 7, pinR, focusable = false, enabled = can)
     if accessOn:
       accessNode(arToggleButton, "Always on Top", id = id + 7, r = pinR,
-                 states = accessOff(can) + (if w.pinned: {asPressed, asChecked} else: {}))
+                 states = accessStates(can) + (if w.pinned: {asPressed, asChecked} else: {}))
     let down = can and (ph.down or w.pinned)
     captionButton(pinR, down)
     # (on: latched in, as a 3.1 tool bar's button that stays down -- its face dithered)
@@ -1272,7 +1272,7 @@ proc hotkeyEdit*(keys: var string; w = 0; enabled = true): bool {.discardable.} 
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arTextField, value = (if keys.len > 0: keys else: "None"), id = id, r = r,
-               states = accessOff(enabled) + {asReadOnly}, help = "Press a key")
+               states = accessStates(enabled) + {asReadOnly}, help = "Press a key")
   ui.lastId = id
   ui.lastRect = r
 

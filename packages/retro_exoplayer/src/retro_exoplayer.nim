@@ -495,7 +495,7 @@ proc streamChoose*(key: string; t: StreamTrack) =
 proc streamTextOff*(key: string) =
   ## No subtitles for the `streamView` of `key`.
   when defined(android): discard glueCall(exoClass, "textoff", key)
-  else: videoTextOff(key)
+  else: setVideoText(key, false)
 
 proc streamShape*(key: string; shape: StreamShape) =
   ## (0.4) The picture of the `streamView` of `key` whole, filling its place or stretched -- now,

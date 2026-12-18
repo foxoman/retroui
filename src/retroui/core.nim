@@ -13,6 +13,7 @@ import std/[tables, sets, os, math, strutils, monotimes, times, hashes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/algorithm import sort
+from std/macros import newCall, bindSym, items   # (`joinText`, 0.99.37)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays
 {.push warning[UnusedImport]: off.}      # (used where the screen driver is)
@@ -31,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.36"
+const RetroVersion* = "0.99.37"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1231,6 +1232,72 @@ template keptText*(key: typed; body: untyped): untyped =
                                     instantiationInfo(-1, true).column)) !& hash(key))) or
          keptPut(body))
 
+type Decimal* = object
+  ## (0.99.37) A number `joinText` writes with `places` digits after the point: `decimal(v, 1)`.
+  v: float
+  places: int
+
+proc decimal*(v: float; places = 1): Decimal =
+  ## (0.99.37) `v` written by `joinText` with `places` digits after the point (0 to 9), rounded:
+  ## `joinText("Speed ", decimal(kmh, 1), " km/h")` -- "Speed 42.5 km/h".
+  Decimal(v: v, places: clamp(places, 0, 9))
+
+var
+  joinTexts {.threadvar.}: array[32, string]
+  joinAt {.threadvar.}: int
+
+proc joinStart(): var string =
+  ## (`joinText`'s: the next of its texts, emptied -- the room it grew to kept)
+  joinAt = (joinAt + 1) and 31
+  joinTexts[joinAt].setLen(0)
+  joinTexts[joinAt]
+
+proc joinPart(s: var string; x: string): var string = (s.add x; s)
+proc joinPart(s: var string; x: cstring): var string = (s.add x; s)
+proc joinPart(s: var string; x: char): var string = (s.add x; s)
+proc joinPart(s: var string; x: bool): var string = (s.add(if x: "true" else: "false"); s)
+proc joinPart(s: var string; x: SomeInteger): var string =
+  when x is SomeUnsignedInt: s.addInt uint64(x) else: s.addInt int64(x)
+  s
+proc joinPart(s: var string; x: SomeFloat): var string = (s.addFloat float(x); s)
+proc joinPart[T](s: var string; x: T): var string = (s.add $x; s)
+
+proc joinPart(s: var string; x: Decimal): var string =
+  var m = 1'i64
+  for _ in 0 ..< x.places: m *= 10
+  if x.v != x.v or abs(x.v) * float(m) >= 9.0e18:
+    s.addFloat x.v                      # (not a number, infinite, too big: as `$` writes it)
+    return s
+  let n = int64(round(abs(x.v) * float(m)))
+  if x.v < 0 and n > 0: s.add '-'
+  s.addInt n div m
+  if x.places > 0:
+    s.add '.'
+    let f = n mod m
+    var d = m div 10
+    while d > 1 and f < d:
+      s.add '0'
+      d = d div 10
+    s.addInt f
+  s
+
+proc joinDone(s: var string): lent string = s
+
+macro joinText*(parts: varargs[untyped]): untyped =
+  ## (0.99.37, CPUI's) A text joined from its parts -- texts, characters, numbers, `decimal(v, n)`,
+  ## anything `$` takes -- into one of 32 the kit keeps and uses in turn: a label of a value that
+  ## changes each frame without a new string each frame.
+  ##
+  ## .. code-block:: nim
+  ##   label joinText("Frame ", n, " -- ", decimal(ms, 1), " ms")
+  ##
+  ## Give it as an argument; kept, it is a copy (`let s = joinText(...)`). The kit starts from the
+  ## first of its 32 each frame, so a frame's calls reuse the room they grew to; the 33rd of a frame
+  ## writes over the first. A text the same for a long time, or one an app keeps: `keptText`.
+  result = newCall(bindSym"joinStart")
+  for p in parts: result = newCall(bindSym"joinPart", result, p)
+  result = newCall(bindSym"joinDone", result)
+
 proc idOf*[T](v: var T; extra = ""): Id =
   ## Id of a widget bound to a variable: its address.
   let a = uint64(cast[uint](addr v))
@@ -1788,7 +1855,7 @@ proc panShare*(id: uint32; area: Rect; vx, hiX, vy, hiY: int): tuple[dx, dy: int
   ##   the gesture from then on, to the nearest one around it that can move
   ##   that way -- never back inward.
   ##
-  ## `scrollPan`, `scrollPan2`, `takePan` and `takePanX` go by it; a
+  ## `scrollPan`, `scrollPanXY`, `takePan` and `takePanX` go by it; a
   ## scroller of your own calls it with its id and moves by what it gives.
   if id != 0 and ui.panOwner == id: ui.panOwnerSeen = ui.frameNo
   if (ui.panX == 0 and ui.panY == 0) or ui.panUsed or not canInput() or
@@ -2660,9 +2727,10 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: int) =
       v = clamp(if a.shown >= 0: a.shown else: int(round(a.pos)), 0, max(0, hi))
       scrollAnims.del(k)
 
-proc scrollPan2*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
-                 area: Rect): bool {.discardable.} =
-  ## `scrollPan` both ways: a finger dragging over `area` moves `vy` and `vx`.
+proc scrollPanXY*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
+                  area: Rect): bool {.discardable.} =
+  ## `scrollPan` both ways: a finger dragging over `area` moves `vy` and `vx` (0.99.37:
+  ## `scrollPan2` before).
   if canInput() and ui.pressed and mouseIn(area):
     # a finger that lands on content still flying stops it (and only that)
     var caught = false
@@ -2678,13 +2746,18 @@ proc scrollPan2*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
   if hiX > 0 or scrolling(idX): panAxis(idX, vx, hiX, area, dx, -fingerAheadPx.x)
   dy != 0 or dx != 0
 
+proc scrollPan2*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
+                 area: Rect): bool {.discardable, deprecated: "scrollPanXY (0.99.37)".} =
+  ## (0.99.37) `scrollPanXY`'s old name, kept for a release.
+  scrollPanXY(idY, vy, hiY, idX, vx, hiX, area)
+
 proc scrollPan*(id: Id; v: var int; hi: int; area: Rect; sideways = false): bool {.discardable.} =
   ## A finger dragging over `area` moves `v` (0 .. `hi`) with it, pixel for
   ## pixel; let go while moving, it goes on and slows down (with
   ## `smoothScrolling`). A finger landing on it while it flies stops it.
   var none = 0
-  if sideways: scrollPan2(Id(0), none, 0, id, v, hi, area)
-  else: scrollPan2(id, v, hi, Id(0), none, 0, area)
+  if sideways: scrollPanXY(Id(0), none, 0, id, v, hi, area)
+  else: scrollPanXY(id, v, hi, Id(0), none, 0, area)
 
 proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
   ## Moves the glide or fling of scroller `id` on to this frame's place;
@@ -2958,7 +3031,7 @@ var
   accessSet*: tuple[id: Id; text: string; num: float; on: bool]
     ## a value asked for: the widget `id` takes it (`accessValueFor`)
   accessForced = getEnv("RETRO_ACCESS") == "1"
-    ## (`forceAccessTree`)
+    ## (`setAccessTree`)
   accessStarted = false
   accessKeep*: bool
     ## Build the tree every frame and keep the last whole one in
@@ -3253,9 +3326,13 @@ proc accessDropLast*() =
     accessSpare.add move(accessTree[^1])
     accessTree.setLen(accessTree.len - 1)
 
-template accessOff*(enabled: bool): set[AccessState] =
-  ## A node's states: `{asDisabled}` when not `enabled`.
+template accessStates*(enabled: bool): set[AccessState] =
+  ## A node's states: `{asDisabled}` when not `enabled` (0.99.37: `accessOff` before).
   (if enabled: {} else: {asDisabled})
+
+template accessOff*(enabled: bool): set[AccessState] {.deprecated: "accessStates (0.99.37)".} =
+  ## (0.99.37) `accessStates`' old name, kept for a release.
+  accessStates(enabled)
 
 proc accessRange*(i: int; lo, hi, now: float; step = 1.0) =
   ## Node `i`'s range and value (a slider, a spin box, a progress bar).
@@ -3839,6 +3916,7 @@ when androidApp:
   # pace, 72 Hz in one run and 100 in the next on a 120 Hz Huawei)
   proc uirelaysVsyncHz(): cint {.importc: "uirelays_vsync_hz", cdecl, gcsafe.}
   systemRefreshHz = proc (): int {.nimcall, gcsafe.} = int(uirelaysVsyncHz())
+  proc uirelaysVsyncLastNs(): int64 {.importc: "uirelays_vsync_last_ns", cdecl, gcsafe.}
   proc uirelaysPacing(on: cint) {.importc: "uirelays_pacing", cdecl.}
   # (0.99.28: the screen's highest rate, performance hints, a frame begun late)
   proc uirelaysMaxHz(hz: cint) {.importc: "uirelays_max_hz", cdecl.}
@@ -5708,6 +5786,7 @@ var idlePollers* = newSeqOfCap[proc (): bool {.nimcall.}](16)
 var polledAwake: bool             # (this frame was woken by a poller)
 var frameByClock: bool            # (0.99.15: ... by the clock alone: `wakeIn`, no input)
 var inputBefore, secondPassNow: bool  # (0.99.15: the frame before took input; this one runs again for it)
+var hiddenAt = 0                  # (0.99.37: when the window was hidden -- getTicks --; 0: shown)
 var frameChangedScreen* = false
   ## (0.99.31) The last frame changed something: shown with something new on the screen, brought by
   ## an input, or run again for one -- not a frame at rest. RETRO_SCRIPT's "frames:" counts the
@@ -5776,7 +5855,7 @@ proc stillWaiting*(): int = stillWork.len
 proc warmPoll(): bool {.nimcall.} =
   # (0.99.7: while nothing moves, the GPU's backend makes ahead what a frame may ask for)
   if not pageMoving(): discard gpuWarmStep()
-  false
+  gpuPassesArrived()        # (0.99.37: a pass made apart came: a frame drawn with it)
 
 proc aheadPoll(): bool {.nimcall.} =
   # (0.99.7: while nothing moves, the glyphs of lines just out of view made, 3 ms at a time.
@@ -6553,10 +6632,16 @@ proc setPhoneCaption*(on = true) =
   ## $RETRO_CAPTION=1.
   captionEnv = on
 
-proc forceAccessTree*(on = true) =
+proc setAccessTree*(on = true) =
   ## (0.99.4) The screen readers' tree made with no screen reader listening (a test of it): the
-  ## code's way to $RETRO_ACCESS=1.
+  ## code's way to $RETRO_ACCESS=1 (0.99.37: `forceAccessTree` before).
   accessForced = on
+
+proc forceAccessTree*(on = true) {.deprecated: "setAccessTree (0.99.37)".} = setAccessTree(on)
+  ## (0.99.37) `setAccessTree`'s old name, kept for a release.
+
+proc windowDeviceSize*(): tuple[w, h: int] = (ui.devW, ui.devH)
+  ## (0.99.37) The window's size in device pixels -- the screen's own, as its frames are drawn.
 
 proc framesShown*(): int = shownCount
   ## How many frames were put on the screen so far. What the first frame
@@ -6565,8 +6650,45 @@ proc framesShown*(): int = shownCount
   ## sooner.
 
 var appSpan: MonoTime                ## (the frame's span of the app's own code: the profiler)
+var
+  judder: array[128, float32]        # (0.99.37: the last moves' distance off the screen's pace, px)
+  judderN = 0
+  judderWas: tuple[area: Rect; offset, at: int]
+
+proc judderStats*(): tuple[n: int; median, p95, most: float] =
+  ## (0.99.37) While a page moves -- a scroll, a fling --, how far each frame's move of its biggest
+  ## scrolled view was off the screen's even pace, in device pixels: its speed times how far the
+  ## time between its frames was from a refresh (a frame dropped while it glides at 2 px a ms on a
+  ## 60 Hz screen: 33 px). What people see as judder, where the count of late frames does not say
+  ## how much. The last 128 moves: how many, their median, 95th percentile and most.
+  if judderN == 0: return
+  let n = min(judderN, judder.len)
+  var a = newSeq[float32](n)
+  for i in 0 ..< n: a[i] = judder[i]
+  a.sort()
+  (judderN, float(a[n div 2]), float(a[min(n - 1, n * 95 div 100)]), float(a[^1]))
 
 proc screenRefreshHz*(): int
+
+proc noteJudder() =
+  ## (the frame shown: its biggest scrolled view's move against the screen's pace)
+  let (area, offset) = biggestScroll()
+  if area.w > 0 and area == judderWas.area and offset != judderWas.offset:
+    let dt = ui.now - judderWas.at
+    let hz = if screenRefreshHz() > 0: screenRefreshHz() else: 60   # (not known yet: most screens')
+    if dt > 0 and dt < 200:
+      let v = float(abs(offset - judderWas.offset) * max(1, pxScale)) / float(dt)
+      let err = v * abs(float(dt) - 1000 / float(hz))
+      judder[judderN mod judder.len] = float32(err)
+      inc judderN
+      if profOn: profCount("judder (device px)", err)
+      if profOn and judderN mod 16 == 0:     # (the report's line: made only while one is kept)
+        let st = judderStats()
+        setReportFact("judder while a page moved", formatFloat(st.median, ffDecimal, 1) & " px the median, " &
+                      formatFloat(st.p95, ffDecimal, 1) & " for 95 in 100, " & formatFloat(st.most, ffDecimal, 1) &
+                      " the most (each move of the scrolled page against the screen's pace: its speed times its " &
+                      "frame's time off a refresh; the last " & $min(st.n, 128) & " moves)")
+  judderWas = (area, offset, ui.now)
 
 proc noteFrame(presented: bool) =
   when defined(nimAllocStats):
@@ -6615,6 +6737,7 @@ proc noteFrame(presented: bool) =
   vblankWaited = 0
   statWork = if statWork == 0: work else: statWork * 0.9 + work * 0.1
   if presented:
+    noteJudder()
     inc shownCount
     if firstShownMs < 0: firstShownMs = int((getMonoTime() - statStart).inMilliseconds)
     # (0.99.9: the time since the frame shown before it, when that one asked for the next at once
@@ -7069,6 +7192,7 @@ proc applyIconStyle() =
 
 proc frameReset() =
   ## (the input of the frame before forgotten)
+  joinAt = 31                     # (`joinText`'s from its first each frame: each call its own, warm at once)
   ui.pressed = false
   ui.released = false
   ui.rpressed = false
@@ -7170,6 +7294,29 @@ var
   tipWasUp: bool           # (the last frame showed a tip)
 
 var setUpSpan: MonoTime
+var motionOnBeat* = true
+  ## (0.99.37, Android) A frame begun by the screen's refresh takes that refresh's time as its
+  ## `ui.now`: what moves -- an animation, a fling, a spinner -- moves on the screen's own beat,
+  ## each frame a refresh on from the one before, not by whenever its code happened to begin (a
+  ## frame begun 3 ms late drew its motion 3 ms on: judder on an even screen). False: the clock
+  ## as the frame begins, as before.
+
+proc setMotionOnBeat*(on: bool) =
+  ## (0.99.37, Android) Motion on the screen's beat, or on the clock as each frame begins
+  ## (`motionOnBeat`: read it).
+  motionOnBeat = on
+
+proc motionNow(): int =
+  ## (`ui.now` for a frame: the refresh it was begun by, where the system tells it -- within a
+  ## refresh and a half, never back before the frame before's)
+  result = getTicks()
+  when androidApp:
+    if motionOnBeat:
+      let v = int(uirelaysVsyncLastNs() div 1_000_000)   # (CLOCK_MONOTONIC: getTicks' clock there)
+      let hz = int(uirelaysVsyncHz())
+      if v > 0 and hz > 0 and v <= result and result - v <= 1500 div hz and v >= ui.now:
+        result = v
+
 proc frameSetup(main: bool) =
   ## (the frame started, its input in: what the input means, the layout
   ## begun; `main`: the program's own window, else one besides it)
@@ -7199,7 +7346,7 @@ proc frameSetup(main: bool) =
     profFrameBegin()
     setUpSpan = profBegin("frame: set up")   # (after the frame's start: a span is inside its frame)
     gpuEarlyTick()                           # (0.99.26: the early GPU thread's guard)
-  ui.now = getTicks()
+  ui.now = motionNow()
   if main and (touchedNow == int.low or ui.pressed or ui.mouseDown or ui.mouseMoved or
                ui.key != KeyNone or ui.wheel != 0 or ui.wheelX != 0):
     touchedNow = ui.now
@@ -7968,7 +8115,7 @@ proc endPage() =
         noteWheel(pageIdY)
       ui.wheelUsed = true
     # a finger drags the page both ways (and a flick goes on)
-    scrollPan2(pageIdY, y, hiY, pageIdX, x, ui.pageMaxX, view)
+    scrollPanXY(pageIdY, y, hiY, pageIdX, x, ui.pageMaxX, view)
     if not ui.keyUsed and not ui.prevTakesText:
       if ui.key == KeyPageDown: scrollBy(pageIdY, y, view.h - 2 * ItemH, hiY)
       elif ui.key == KeyPageUp: scrollBy(pageIdY, y, -(view.h - 2 * ItemH), hiY)
@@ -8417,7 +8564,13 @@ proc endFrame*() =
     return
   if ui.paused or ui.hidden:            # (nobody sees it: not drawn)
     frameChangedScreen = false
+    # (0.99.37: a second on -- not a window passed over a moment --, the processor's frame let go
+    # of: `dropFrame`)
+    if hiddenAt == 0: hiddenAt = max(1, getTicks())
+    elif getTicks() - hiddenAt >= 1000: dropFrame()
+    if not ui.paused and getTicks() - hiddenAt < 1000: wakeIn(1000 - (getTicks() - hiddenAt))
     return
+  hiddenAt = 0
   let tShow = profBegin("present")
   let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)

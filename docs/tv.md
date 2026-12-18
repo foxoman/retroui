@@ -111,7 +111,7 @@ Ramsa TV, my IPTV player, is built this way.
 While a video is drawn into the kit's texture (`drawVideoTexture`, `videoSurface`,
 `streamView(texture = true)`) on Android, the renderer drew with OpenGL: the player's pictures
 came as a `SurfaceTexture`, which only OpenGL ES samples. A player's own view, over or under the
-app's drawing, keeps Vulkan. With `useVulkanVideo()` -- called before the app's window opens, or
+app's drawing, keeps Vulkan. With `setVulkanVideo()` -- called before the app's window opens, or
 `RETRO_VULKAN_VIDEO=1` -- the texture keeps Vulkan too:
 
 1. The player's pictures go into an `ImageReader` of `HardwareBuffer`s (`USAGE_GPU_SAMPLED_IMAGE`,

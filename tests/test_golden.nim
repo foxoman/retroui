@@ -13,7 +13,10 @@ import retroui/uirelays/[eglload, screen]
 import retroui
 import retroui/imaging
 from retroui/gfx import gpuReadBacks
+import retroui/gpubackend
 import harness
+
+gpuPassesWait = true    # (0.99.37: counts what is read back from the first frame -- a pass waited for)
 
 let goldDir = when defined(wasm): (if dirExists("/app/golden"): "/app/golden" else: currentSourcePath().parentDir / "golden")
               else: currentSourcePath().parentDir / "golden"

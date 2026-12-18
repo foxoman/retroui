@@ -148,6 +148,11 @@ proc watch(f: FrameProfile) {.nimcall.} =
     inc lateFrames
     for s in f.spans:
       if s.depth == 0 and s.at >= 0: lateWent.mgetOrPut(s.name, 0.0) += s.dur / 1000
+    # (0.99.37: what of its own work the thread did not run -- the system ran something else, or it
+    # waited for storage or a lock: no code of the app's to make faster there)
+    if f.ranMs >= 0 and f.workMs - f.ranMs >= 1:
+      lateWent.mgetOrPut("the thread not running (the system ran something else, or it waited: " &
+                         "storage, a lock)", 0.0) += f.workMs - f.ranMs
   for c in f.counters:
     if c.name == "allocations":
       let n = int(c.value)

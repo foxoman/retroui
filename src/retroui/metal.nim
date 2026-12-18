@@ -31,6 +31,7 @@ when defined(macosx) or defined(ios):
   proc retro_mtl_early_wait() {.importc, cdecl.}
   proc retro_mtl_can_pass(prog: cint): cint {.importc, cdecl.}
   proc retro_mtl_archive_save() {.importc, cdecl.}
+  proc retro_mtl_warm_step(i: cint): cint {.importc, cdecl.}
   proc retro_mtl_ready(): cint {.importc, cdecl.}
   proc retro_mtl_begin(w, h, clear: cint): cint {.importc, cdecl.}
   proc retro_mtl_new_texture(w, h, kind: cint; data: pointer): cint {.importc, cdecl.}
@@ -96,7 +97,10 @@ when defined(macosx) or defined(ios):
 
   gpuEarly[gaMetal] = (mtlEarly, mtlEarlyDone, mtlEarlyFinished)
 
+  var mtlWarmAt = 0       # (0.99.37: the next of the pipelines made while nothing moves; -1 all made)
+
   proc mtlStart(why: var string): bool {.nimcall.} =
+    mtlWarmAt = 0
     var v: pointer = nil
     if not mtlOffscreen:
       if windowRelays.nativeWindow == nil:
@@ -204,13 +208,22 @@ when defined(macosx) or defined(ios):
 
   proc mtlTrim() {.nimcall.} = retro_mtl_archive_save()
 
+  proc mtlWarm(): bool {.nimcall.} =
+    ## (0.99.37) One more pipeline made while nothing moves -- a pass's, made at its first use, stopped
+    ## that frame --; then the pipelines made kept in the binary archive. False when nothing is left.
+    if mtlWarmAt < 0: return false
+    mtlWarmAt = int(retro_mtl_warm_step(cint(mtlWarmAt)))
+    if mtlWarmAt < 0: retro_mtl_archive_save()
+    true
+
   proc metalBackend*(): GpuBackend {.nimcall.} =
     ## (0.99.5) The GPU renderer's Metal backend (`gpubackend`).
     GpuBackend(api: gaMetal, start: mtlStart, stop: mtlStop, info: mtlInfo, ready: mtlReady,
                generation: mtlGeneration, bufferAge: mtlBufferAge, begin: mtlBegin, newTexture: mtlNewTexture,
                updateTexture: mtlUpdate, freeTexture: mtlFree, target: mtlTarget, clip: mtlClip, clear: mtlClear,
                draw: mtlDraw, copyOut: mtlCopyOut, fx: mtlFx, effect: mtlEffect, canPass: mtlCanPass, readBack: mtlReadBack,
-               present: mtlPresent, trim: mtlTrim, drawCalls: proc (): int {.nimcall.} = int(retro_mtl_calls()))
+               present: mtlPresent, trim: mtlTrim, drawCalls: proc (): int {.nimcall.} = int(retro_mtl_calls()),
+               warm: mtlWarm)
 
   proc metalBackendOffscreen*(on = true) =
     ## (0.99.5, for tests) The Metal backend draws into a texture of its own, no window.

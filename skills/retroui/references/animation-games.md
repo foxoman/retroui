@@ -1,9 +1,18 @@
 # Animation and games
 
-(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.37 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
+
+## New in 0.99.37
+
+- A colour animated with a spring or `cvBack`/`cvElastic` no longer overshoots: past its end it
+  flashed. Positions and sizes still bounce (`colorAnimation(how)` gives the way a colour takes).
+- Android: motion moves to the refresh its frame was begun by (`motionOnBeat`), not to the time
+  the code ran: smoother on a busy phone. Nothing to change.
+- Tuning a speed or a spring's stiffness: `knob("stiffness", 180.0, 50, 400)` (`retroui/knobs`),
+  a slider under F11, kept between runs.
 
 ## New in 0.99.36
 

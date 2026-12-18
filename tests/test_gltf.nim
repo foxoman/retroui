@@ -259,14 +259,14 @@ block blenderFiles:
   putEnv("RETRO_BLENDER", "/nonexistent/blender")
   doAssert blendToGlb("/tmp/x.blend") == ""
   var why = ""
-  try: discard loadModel3("/tmp/x.blend")
+  try: discard loadScene("/tmp/x.blend")
   except GltfError as e: why = e.msg
   doAssert "Blender" in why, why
   delEnv("RETRO_BLENDER")
   # an .obj through the same call
   let obj = getTempDir() / "retro_tri.obj"
   writeFile(obj, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
-  doAssert loadModel3(obj).meshes.len == 1
+  doAssert loadScene(obj).meshes.len == 1
   removeFile(obj)
 
 # ---- in the view: a click names the part ----------------------------------------------------

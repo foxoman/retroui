@@ -3,6 +3,43 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.37 (Rune's, Dolphin's, Cruise's, FerroUI's and CPUI's ideas, the Dial at rest, the 0.99.36 CI, macOS starting again)
+
+- Names for 1.0 -- write the new ones (the old still build, deprecated, for a release):
+  `setVulkanVideo`, `setDmabufVideo`, `setAccessTree`, `setGpuPathCover`, `setVulkanFrames(false)`,
+  `setD3d11Frames(false)`, `setVideoText(key, false)`, `accessStates`, `scrollPanXY`, `loadScene`.
+  A switch's var is read; set it with its `setX` (`setSpellCheck(false)`, not `spellCheckOff =
+  true`; `setSecretsFolder`, `setDialogPages`, `setWebShareProcess`, `setMemoryParts`).
+
+- Glass with a lens: `dispersion = 0.6` on `backdropBlur` fringes its rim's colours. A slow CPU
+  `view3d` turns at half size by itself (`view3dLightMoves`).
+- Nothing to change for the GPU's pipelines: Direct3D's shaders come compiled with the kit, a pass
+  is not waited for while its pipeline is made (drawn the other way that frame), the rest made
+  while nothing moves. A test counting the GPU's work from frame one: `setGpuPassesWait(true)`.
+- macOS: an app made with 0.99.35 or 0.99.36 crashed at its start (reading the system's
+  appearance); 0.99.37 starts. Build again.
+- A label of a value that changes every frame: `joinText("Frame ", n, " ", decimal(ms, 1))`
+  passed straight to the control -- no string made (`keptText` for what is shown again).
+- A hidden window gives back its frame's memory by itself; macOS can show the frame from
+  IOSurfaces with `RETRO_MAC_IOSURFACE=1` (opt in).
+- A ✓, ✗, arrow, star or box in a label costs nothing now: FreeSans carries FreeSerif's symbols.
+  The icons (`nfCheck`, `nfTimes`) still match the icon font's look.
+- Text that grows as it comes -- a model's answer, a log --: `streamingText(t, key)` fades in
+  what came since the frame before; `back` the colour under it when it is not the window's
+  (a bubble's).
+- Sizes and speeds you are tuning: `knob("corner", 14.0, 0, 40)` (`import retroui/knobs`) is a
+  slider in a panel F11 shows, kept between runs; the panel's Copy gives the values as code. A
+  release build has none: each knob is its value.
+- An app that opens on a page with data: `showLastFrameAtStart()` (`import retroui/lastframe`)
+  before `startApp` -- the last picture shown at the next start, before the first frame.
+- A colour's spring or bounce no longer overshoots (a flash); positions still do.
+- A tab in a label moves to the next stop (4 spaces): line up columns with it or with a grid.
+- An at-rest check that counts allocations: text made in the frame -- `$n`, `&` -- is one each
+  frame. `keptText(key, body)` passed straight into the control (not `let s = keptText(...)`,
+  a copy) makes it once per key; the Dial's pages now have none.
+- The frame report says a slow frame's time its thread did not run (the system, storage, a lock)
+  and the judder of a page that moves: read those before cutting the app's own code.
+
 ## 0.99.36 (GPUI's November, the kit's way; CI and the nightly green)
 
 - Your own spinner or pulse: draw it in `timedPart(r, everyMs, draw, ui.now, c, arg)` with a

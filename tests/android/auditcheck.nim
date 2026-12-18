@@ -23,7 +23,7 @@
 
 import std/[os, strutils]
 import retroui
-import retroui/htmlview
+import retroui/[htmlview, native]
 import retroui/uirelays/[services, screen]
 
 type Phase = enum phWebview = "webview", phBack = "back", phText = "text", phSideways = "sideways",
@@ -89,6 +89,10 @@ app "Auditcheck", 400, 600:
     let ev = webView(Page, height = 300, key = "audit")
     spot("webview", ui.lastRect)
     for m in ev.messages: posted = m
+    # (0.99.37: the page loaded -- it told the app it changed --: the script taps it now)
+    if systemRelays.webChanged != nil and systemRelays.webChanged() > toldBefore and
+       not fileExists(outDir / "webready"):
+      try: writeFile(outDir / "webready", "") except IOError: discard
     if acked(phWebview):
       if posted == "abc" or since > 20_000:
         if posted == "abc": say "PASS the WebView: a field tapped and typed into, the letters in the page"
@@ -133,6 +137,11 @@ app "Auditcheck", 400, 600:
       if fileExists(outDir / "nocutout"): say "SKIP the cutout: this emulator has none to put on"
       elif l.width <= l.height: say "SKIP the cutout: the emulator did not turn"
       elif max(l.safeLeft, l.safeRight) > 0: say "PASS sideways, the cutout's side kept clear"
+      elif androidVersion().sdk < 35:
+        # (0.99.37: before Android 15 a window is laid beside a cutout in landscape, not under it --
+        # the system keeps it clear, and the window has no margin to keep: Android 11's emulator)
+        say "PASS sideways, the window laid beside the cutout by the system (Android " &
+            androidVersion().release & ")"
       else: say "FAIL sideways, nothing kept clear of the cutout"
       enter phMouse
     wakeIn(200)

@@ -1179,7 +1179,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   scrollWheel(id, y, maxY, r, 3 * FontH)
   if maxX > 0:
     scrollWheel(id + 3, x, maxX, r, 3 * FontH, sideways = true)
-    scrollPan2(id, y, maxY, id + 3, x, maxX, r)
+    scrollPanXY(id, y, maxY, id + 3, x, maxX, r)
   else:
     scrollPan(id, y, maxY, r)
   if hit.focused and canInput():

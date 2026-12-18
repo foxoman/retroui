@@ -54,7 +54,8 @@ import std/[os, strutils, exitprocs]
 import retroui
 import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof, memwatch]
 import retroui/uirelays/services
-from retroui/gfx import scrollMoves, scrollMoveWhy, flatMiss
+from retroui/gfx import scrollMoves, scrollMoveWhy, flatMiss, gpuPathsCovered, gpuPathsKept, gpuBatchesJoined,
+                        gpuCut, timedRedraws
 
 type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
                   phPosters = "posters", phEtc2 = "etc2", phAb = "ab", phFirst = "first",
@@ -122,6 +123,13 @@ proc deviceFacts() =
   say "INFO the frames by the screen's buffers' age (not known, 1, 2, 3 or more): " & $gpuScreenAges &
       "; shown telling the system only what changed: " & $gpuDamageShown
   say "INFO shapes drawn as strips (rows of four): " & $gpuStripsDrawn & "; kept frames made: " & $gpuKeptMade
+  # (0.99.37: what 0.99.36's and 0.99.37's ways saved on this device)
+  say "INFO shapes covered by the GPU: " & $gpuPathsCovered & " (" & $gpuPathsKept & " from their tiles kept); " &
+      "batches joined: " & $gpuBatchesJoined & "; not drawn under later fills: " & $gpuCut.hidden & ", fills cut: " &
+      $gpuCut.cut & " (" & $gpuCut.pieces & " pieces), rounded middles plain: " & $gpuCut.middles &
+      "; drawn again by the time alone: " & $timedRedraws
+  if drawnWithVulkan():
+    say "INFO Vulkan: suboptimal with the window as it was, the swapchain kept: " & $vulkanSuboptimalKept()
   if drawnWithVulkan():
     say "INFO Vulkan: incremental present " & (if vulkanIncremental(): "on" else: "not here") &
         "; the window's images " & ["upright", "turned a quarter", "turned a half",

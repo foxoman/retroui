@@ -174,6 +174,9 @@ Android. To try them without a screen reader, in a clone:
   `LANG=ja_JP.UTF-8 XMODIFIERS=@im=uim uim-xim &` before the app.
 - `RETRO_SURFACE=0` draws without shared memory (MIT-SHM on X11, the DIB
   section on Windows), to compare.
+- (0.99.37) A window hidden a second gives back its frame and its shared
+  memory (`dropFrame`); shown, it is drawn whole -- minimize it and `ipcs -m`
+  lists one segment fewer.
 
 **The inspector and the driver need nothing at build time either.** F12
 over an app built without `-d:release` (or any build started with
@@ -1386,7 +1389,7 @@ makes it again.
 Vulkan on a window (0.99.12) draws the frame straight into the window's images, upright, where
 the surface lets them be drawn into -- no image of the frame's own, no copy of it put on the
 screen; `RETRO_VULKAN_DIRECT=0` draws it through its own image as before. On Android,
-`useVulkanVideo()` (or `RETRO_VULKAN_VIDEO=1`) keeps Vulkan with a video drawn as the kit's
+`setVulkanVideo()` (or `RETRO_VULKAN_VIDEO=1`) keeps Vulkan with a video drawn as the kit's
 texture (docs/tv.md); without it a video there makes the frames OpenGL's.
 
 Direct3D needs nothing installed: d3d12, d3d11, dxgi and d3dcompiler_47 are in every Windows 10
@@ -1410,12 +1413,27 @@ that never ends holds the helper, not the app. A DLL's build compiles on its thr
 Metal's libraries are compiled ahead as the app starts, and OpenGL's effect programs where the
 driver compiles in parallel (`RETRO_GL_AHEAD=0` turns that off).
 
+(0.99.37, Dolphin's and Cruise's ideas) The kit's Direct3D shaders come compiled when the kit was
+made (`src/retroui/d3dbuilt.nim`, shader model 5): a Windows app's first start compiles none of
+them, Windows' compiler not loaded at all; a level 10 device's model 4 and an app's effects are
+compiled as above (`RETRO_D3D_BUILT=0`: all of them). A pass whose pipeline is not made yet at a first
+start (no pipeline cache) -- the frosted glass's, a blur's, the rows moved -- is not waited for: on Vulkan it is made on a thread of
+its own, on OpenGL by the driver's threads where it has them, and that frame draws it the other
+way (the glass from the frame read back, the rows drawn again); a frame follows by itself once it
+came (`setGpuPassesWait(true)`: waited for, as before). What a frame may ask for and has not yet --
+the passes' pipelines in each blend -- is made while nothing moves, one at a time, on Vulkan
+(0.99.7), OpenGL, Direct3D 12 and Metal, then kept on the disk.
+
 The shaders are written once, in `src/retroui/shaders` (GLSL 4.50); a change to one is made
 into every language by `python3 tools/shaders.py` (`src/retroui/shaders/vulkan`: Vulkan's alone,
 SPIR-V only), which needs glslangValidator and
 spirv-val (`apt install glslang-tools spirv-tools`), spirv-cross (`apt install spirv-cross`)
 and naga (`cargo install naga-cli`). An app never needs them: `src/retroui/gpushaders.nim` is
-in the repository.
+in the repository. Then (0.99.37) `python3 tools/shaders.py --dxbc` compiles the HLSL to DXBC
+once, into `src/retroui/d3dbuilt.nim` -- on Windows with its own compiler, elsewhere under Wine
+(`apt install wine64 mingw-w64`; Wine's compiler is vkd3d-shader's) --: a Windows app's first
+start compiles none of the kit's shaders (`--check` fails until it is made again after a
+shader changed; a shader it was not made from is compiled on the device, as before).
 
 An app's own shader (0.99.34): `python3 tools/shaders.py --effect my.frag` (the same tools) makes
 `myfx.nim` beside it -- its code for every API in it, so the app builds without them; keep the
@@ -1436,6 +1454,14 @@ python3 tools/bench.py --gpu metal,gl --runs 3
 python tools/bench.py --gpu d3d12,d3d11,gl,vulkan --runs 3
 # an Android phone or tablet (USB debugging on; ANDROID_SERIAL=... when two are plugged in)
 python3 tools/benchdevice.py android --gpu vulkan,gl --abi:arm64-v8a
+```
+
+Against another commit, each scene held to its budget too (0.99.37: `BUDGETS` in
+`tools/bench.py`, each system's -- a frame's processor time, the most memory, allocations a
+frame --; a scene over its own, or one that gives no numbers, fails as a scene 10% worse does):
+
+```sh
+python3 tools/bench.py --compare v0.99.36 --runs 3 --check
 ```
 
 And the device check, its posters drawn with OpenGL ES and then with Vulkan (C6), on a phone
@@ -1708,23 +1734,25 @@ starts.
 | `RETRO_HANG_WATCH=0` | Android: a frame's work that goes on three seconds without the loop taking events not written into the fault log (`setHangWatch(false)`, 0.99.29) |
 | `RETRO_TOUCH_PREDICT=0` | content a finger drags led by the finger's speed as the frames took it (0.97's), not by its places and the system's times of them (`setTouchPrediction(false)`, 0.99.26) |
 | `RETRO_FRAME_PACING=0` | Android: a frame for each move as it comes, not paced to the display's beat while something moves (`setFramePacing(false)`, 0.99.26); iOS (0.99.29): a timer, not the display's refresh (CADisplayLink) |
-| `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `memoryPartsOn`, 0.99.26) |
-| `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `useVulkanVideo()` (0.99.12) |
+| `RETRO_MEMORY_PARTS=0` | memory's parts not sampled once a minute off the frame (the memory facts' "grows" line; `setMemoryParts(false)`, 0.99.26) |
+| `RETRO_VULKAN_VIDEO=1` | Android: a video drawn as the kit's texture keeps Vulkan -- the decoder's pictures read in place, as `setVulkanVideo()` (0.99.12) |
 | `RETRO_GPU_STRIPS=0` | A shape the GPU has not drawn before -- one that changes every frame: a Lottie's path, a chart's area -- sent as its whole mask, not by rows of four with only its edges' coverage sent (`setGpuStrips(false)`, 0.99.24; the same pixels either way) |
 | `RETRO_GPU_COVER=0` | (0.99.36) everything the GPU is given drawn: not what a later opaque fill covers left out, a fill partly under one not cut to what shows, a big rounded shape's middle drawn by its shader (`setGpuCoverCut(false)`; the same pixels either way) |
 | `RETRO_GPU_JOIN=0` | (0.99.36) each of the GPU's batches drawn where it came, none joined with an earlier one of its kind (`setGpuJoinBatches(false)`; the same pixels either way) |
-| `RETRO_GPU_PATHS=0` | (0.99.36) a shape the GPU has not drawn before made a mask on the CPU, not covered by the GPU's shader from its edges (`setGpuPaths(false)`; the same pixels to a level) |
+| `RETRO_GPU_PATHS=0` | (0.99.36) a shape the GPU has not drawn before made a mask on the CPU, not covered by the GPU's shader from its edges (`setGpuPathCover(false)`; the same pixels to a level) |
+| `RETRO_D3D_BUILT=0` | (0.99.37) Direct3D's shaders compiled on the device by Windows' own compiler, not taken as they were compiled when the kit was made (`setD3dBuiltShaders(false)`; `python3 tools/shaders.py --dxbc` makes them) |
 | `RETRO_GL_PROGRAMS=0` | OpenGL's programs compiled at every start, not kept on the disk as the driver's binaries (`setGlPrograms(false)`, 0.99.24) |
 | `RETRO_VULKAN_INCREMENTAL=0` | Vulkan shows each frame without telling the system what changed (VK_KHR_incremental_present, used where the device has it: `setVulkanIncremental(false)`, 0.99.24) |
 | `RETRO_INSTANCING=0` | The GPU is sent each rectangle as its four corners (40 bytes each), not one record of 64 drawn as an instance -- OpenGL ES 3, OpenGL 3.3 and Vulkan do (`gpuDrawsInstances()`; `setInstancing(false)`, 0.99.23) |
 | `RETRO_ETC2=0` | The GPU is sent an ETC2 picture's pixels decoded, not its blocks, also where it reads ETC2 (OpenGL ES 3, OpenGL 4.3, Vulkan's `textureCompressionETC2`; `gpuReadsEtc2()`; `setEtc2Textures(false)`, 0.99.22) |
-| `RETRO_DMABUF_VIDEO=1` | Linux: a video in the window from a decoder that leaves its pictures in the GPU's memory (VA-API's) drawn from there by OpenGL ES through EGL, as `useDmabufVideo()` (0.99.22, opt in) |
+| `RETRO_DMABUF_VIDEO=1` | Linux: a video in the window from a decoder that leaves its pictures in the GPU's memory (VA-API's) drawn from there by OpenGL ES through EGL, as `setDmabufVideo()` (0.99.22, opt in) |
 | `RETRO_VULKAN_ALL=1` | Linux: Vulkan's loader loads every driver installed, not only the ones of the graphics cards in the machine (`/sys/class/drm`'s vendors; `setVulkanAllDrivers()`, 0.99.21). Setting `VK_LOADER_DRIVERS_SELECT`, `VK_DRIVER_FILES` or `VK_ICD_FILENAMES` yourself does the same |
 | `RETRO_ANGLE_DIR=DIR` | where ANGLE's libEGL and libGLESv2 are, before the app's own folder (0.99.2) |
 | `RETRO_ANGLE=0` | Windows, macOS: an app with ANGLE beside it drawn with the system's OpenGL (or the CPU) all the same (0.99.2) |
 | `RETRO_TEST_GPU_API=vulkan` / `metal` / `d3d12` / `d3d11` | tests: a test's GPU frames drawn by that backend, off the screen (0.99.5; Direct3D 0.99.6 -- a page's `?testgpu=webgpu` for WebGPU's) |
 | `RETRO_GAMEINPUT=1` | Windows: a controller XInput does not see read through GameInput (0.99.1) |
 | `RETRO_SURFACE=0` | no memory shared with the screen (MIT-SHM, the DIB section): the frame copied |
+| `RETRO_MAC_IOSURFACE=1` | (0.99.37, macOS, opt in) the processor's frame shown from two IOSurfaces a layer over the window holds, what changed copied in -- not drawn by `drawRect:` (the main window, not a clear one; test_macreal checks it on the screen) |
 | `RETRO_SYSTEM_DARK=1` / `0` | the system said to be dark (or light) on any system: `systemDarkMode`, `systemColors` (tests, screenshots; `pretendSystemDark`) |
 | `RETRO_3D_GPU=0` | the 3D view drawn on the CPU |
 | `RETRO_KMS_CARD`, `RETRO_KMS_MODE`, `RETRO_FBDEV` | the screen driver's card, mode, framebuffer |
@@ -1740,7 +1768,7 @@ starts.
 |---|---|
 | `RETRO_INSPECT=1` | the inspector shown from the start (F12 in any build; `showInspector`) |
 | `RETRO_DRIVE=PORT` | the driver: a program on this machine uses the app by its controls' names (`retrokit drive`) |
-| `RETRO_ACCESS=1` | the screen readers' tree made with no screen reader (`forceAccessTree`) |
+| `RETRO_ACCESS=1` | the screen readers' tree made with no screen reader (`setAccessTree`) |
 | `RETRO_PLAYER=1` | set by the Retro Player in the app it runs (`retroui/player`): the app knows it runs there |
 | `RETRO_SMOKE=SECONDS`, `RETRO_SMOKE_OUT=FILE` | the smoke run: the first frame timed, 3 s untouched measured, then clicks and keys |
 | `RETRO_HELD_LOG=FILE` | what the program holds and holds on purpose, written there as it goes (`retroui/memwatch`; `tools/soak.sh` reads it) |
@@ -1752,15 +1780,16 @@ starts.
 | `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type, phone, feed, gallery, bunnymark, springs, spinner, memo; `all`: one after another, the default on Android and in a page) and where its numbers go (`python3 tools/bench.py` runs them all; `--compare REF --check` against another commit) |
 | `RETRO_BENCH_FACTS=1` | tools/bench.nim at rest prints the memory's parts to stderr -- the process's (libraries, the heap, the GPU's driver) beside the kit's (fonts, pictures, the GPU's textures and buffers): `memoryFacts`, 0.99.30 |
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
+| `RETRO_KNOBS=1` | (0.99.37) the knobs of `retroui/knobs` in a release build too: F11 shows their panel, their values kept in the app's knobs.txt (`setKnobs`; on in a debug build) |
 | `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |
 | `RETRO_BENCH_PROFILE=1` | tools/bench.nim's numbers with the frame profiler's: each span's average and longest time, each counter's average (`python3 tools/bench.py --profile`) |
 | `RETRO_THREADS=N` | the worker threads (else one a processor, at most 16); the language models' and the picture models' own threads too |
 | `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps; `modelsDir`) |
 | `RETRO_WEB=system` | every `webView` in the system's browser engine (`webEngine`) |
 | `RETRO_WEB_TOOLS=1` | the system's web view with its developer tools |
-| `RETRO_WEB_SHARE=0` | (0.99.34) each page of WebKitGTK a web process of its own (`webShareProcess`; shared by default: each page after the first some 55 MB less) |
-| `RETRO_SPELL=none` | no spell checking (else the system's checker, or Hunspell; `spellCheckOff`) |
-| `RETRO_SECRETS_DIR=FOLDER` | `saveSecret` keeps secrets in files there, not in the system's keychain (`secretsFolder`) |
+| `RETRO_WEB_SHARE=0` | (0.99.34) each page of WebKitGTK a web process of its own (`setWebShareProcess(false)`; shared by default: each page after the first some 55 MB less) |
+| `RETRO_SPELL=none` | no spell checking (else the system's checker, or Hunspell; `setSpellCheck(false)`) |
+| `RETRO_SECRETS_DIR=FOLDER` | `saveSecret` keeps secrets in files there, not in the system's keychain (`setSecretsFolder`) |
 | `RETRO_HTTP_CURL_COMMAND=1` | `httpRequest` runs the `curl` program, not libcurl |
 | `RETRO_MAIL_ISPDB=URL`, `RETRO_MAIL_DOH=URL` | where Retro Mail's setup looks a mail server up (`RETRO_MAIL_DOH`: DNS over HTTPS there, not the system's resolver) |
 | `RETRO_DNS=HOST:PORT` | `retroui/dnsquery` asks that DNS server only (the tests' own) |

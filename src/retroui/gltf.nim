@@ -21,7 +21,7 @@
 ## the clips (each Action a clip, named as in Blender); give the parts the
 ## app moves names it can find (Outliner names are the nodes' names).
 ## A `.blend` file itself is Blender's own format, changing with each
-## version of it: `loadModel3` turns one into glTF with Blender when it is
+## version of it: `loadScene` turns one into glTF with Blender when it is
 ## installed (`blender` on the PATH, or `RETRO_BLENDER`), keeping the result
 ## next to it; `retrokit model car.blend` does it once, for an app to carry
 ## the `.glb`.
@@ -603,9 +603,9 @@ proc blendToGlb*(blend: string; glb = ""): string =
   except OSError:
     ""
 
-proc loadModel3*(path: string): Scene3 =
+proc loadScene*(path: string): Scene3 =
   ## Any model as a scene: `.glb`, `.gltf`, `.blend` (through Blender), and
-  ## `.obj`, `.stl` (one mesh, centered, 2 units across).
+  ## `.obj`, `.stl` (one mesh, centered, 2 units across). (0.99.37: `loadModel3` before.)
   let ext = path.splitFile.ext.toLowerAscii
   case ext
   of ".glb", ".gltf": loadGltf(path)
@@ -744,3 +744,6 @@ proc toGlb*(scene: Scene3): string =
     result = newString(4)
     for k in 0 .. 3: result[k] = char((v shr (8 * k)) and 255)
   "glTF" & le(2) & le(12 + 8 + js.len + 8 + bin.len) & le(js.len) & "JSON" & js & le(bin.len) & "BIN\0" & bin
+
+proc loadModel3*(path: string): Scene3 {.deprecated: "loadScene (0.99.37)".} = loadScene(path)
+  ## (0.99.37) `loadScene`'s old name, kept for a release.

@@ -33,7 +33,7 @@
 ##     let ev = view3d(scene, cam)
 ##     if ev.clicked and ev.picked >= 0: echo scene.meshes[ev.picked].name
 
-import std/[math, tables, strutils, parseutils, os, algorithm]
+import std/[math, tables, strutils, parseutils, os, algorithm, monotimes, times]
 import uirelays/input
 import gfx, core, widgets, pixelicons, nerdicons, parallel, simdkit
 
@@ -1866,6 +1866,16 @@ var view3dGpu* = getEnv("RETRO_3D_GPU") != "0"
   ## Metal or Direct3D leave the scene to the CPU -- `setGpuApis([gaGl])`
   ## for it on the GPU (Android tries Vulkan first).
 
+var view3dLightMoves* = true
+  ## (0.99.37) A 3D view the CPU draws, while it is turned, moved, zoomed or animated and its whole
+  ## picture takes 12 ms or more: drawn at half its size and stretched, four times less work a
+  ## frame, whole again the frame it stops. False: whole every frame.
+
+proc setView3dLightMoves*(on: bool) =
+  ## (0.99.37) A slow 3D view drawn at half its size while it moves, or whole every frame
+  ## (`view3dLightMoves`: read it).
+  view3dLightMoves = on
+
 # ---- the widget ----------------------------------------------------------------------------------
 
 type ViewCache = ref object
@@ -1877,6 +1887,13 @@ type ViewCache = ref object
   hover: tuple[mesh, tri: int]
   press: tuple[x, y: int; yaw, pitch: float32; target: Vec3; pan, moved: bool; at: int]
   onGpu: bool                    # (the last picture was drawn by the GPU)
+  lo: Bitmap                     # (0.99.37: the picture at half its size, drawn while it moves)
+  loCtx: RenderCtx
+  loHash: uint64
+  loShown: bool                  # (... shown now: the whole one the frame it stops)
+  fullMs: float                  # (how long its whole picture took the CPU, the last time)
+  lastHash: uint64               # (the frame before's picture: what it showed ...)
+  changing: bool                 # (... and whether it had changed from the one before it)
 
 var
   caches: Table[Id, ViewCache]
@@ -2088,6 +2105,14 @@ proc view3d*(scene: var Scene3; cam: var Camera3; height = -1; w = 0; key = "";
   let dw = max(1, inner.w * pxScale)
   let dh = max(1, inner.h * pxScale)
   let hsh = sceneHash(scene, cam, dw, dh)
+  # (0.99.37: moving -- turned, moved, zoomed by the person or animated -- and slow to draw whole)
+  let changed = hsh != c.lastHash
+  let moving = view3dLightMoves and c.fullMs >= 12 and dw >= 64 and dh >= 64 and
+               ((ui.active == id and ui.mouseDown and c.press.moved) or scene.isPlaying() or
+                before != (cam.target, cam.yaw, cam.pitch, cam.distance) or
+                (changed and c.changing))      # (the app's own code turning it, frame after frame)
+  c.changing = changed
+  c.lastHash = hsh
   var gpuNow = false
   block:
     if view3dGpu and not scene.wireframe and glReady3D():
@@ -2108,17 +2133,40 @@ proc view3d*(scene: var Scene3; cam: var Camera3; height = -1; w = 0; key = "";
           # (the same picture: shown again; in a page its copy is kept)
           when not defined(wasm): v3Show(gv.key, gv.color, gv.w, gv.h)
           gpuNow = true
-  if not gpuNow and (c.onGpu or c.bmp == nil or c.bmp.w != dw or c.bmp.h != dh or c.hash != hsh):
-    if c.bmp == nil or c.bmp.w != dw or c.bmp.h != dh:
-      c.bmp = newBitmap(dw, dh)
-      c.ctx.z = newSeq[float32](dw * dh)
-    c.ctx.w = dw
-    c.ctx.h = dh
-    c.ctx.px = cast[ptr UncheckedArray[uint32]](addr c.bmp.px[0])
-    renderInto(c.ctx, scene, cam, scene.background)
-    c.bmp.changed()
-    c.hash = hsh
-    inc renderCount
+  if not gpuNow and moving:
+    # (0.99.37: at half its size while it moves; its whole picture asked for once it stops)
+    let lw = dw div 2
+    let lh = dh div 2
+    let lhsh = sceneHash(scene, cam, lw, lh)
+    if c.lo == nil or c.lo.w != lw or c.lo.h != lh:
+      c.lo = newBitmap(lw, lh)
+      c.loCtx.z = newSeq[float32](lw * lh)
+    if not c.loShown or c.loHash != lhsh:
+      c.loCtx.w = lw
+      c.loCtx.h = lh
+      c.loCtx.px = cast[ptr UncheckedArray[uint32]](addr c.lo.px[0])
+      renderInto(c.loCtx, scene, cam, scene.background)
+      c.lo.changed()
+      c.loHash = lhsh
+      inc renderCount
+    c.loShown = true
+    wakeInShown(r, 120, "a 3D view's whole picture, once it stops")
+  elif not gpuNow:
+    if c.onGpu or c.bmp == nil or c.bmp.w != dw or c.bmp.h != dh or c.hash != hsh:
+      if c.bmp == nil or c.bmp.w != dw or c.bmp.h != dh:
+        c.bmp = newBitmap(dw, dh)
+        c.ctx.z = newSeq[float32](dw * dh)
+      c.ctx.w = dw
+      c.ctx.h = dh
+      c.ctx.px = cast[ptr UncheckedArray[uint32]](addr c.bmp.px[0])
+      let t0 = getMonoTime()
+      renderInto(c.ctx, scene, cam, scene.background)
+      c.fullMs = float((getMonoTime() - t0).inMicroseconds) / 1000
+      c.bmp.changed()
+      c.hash = hsh
+      inc renderCount
+    c.loShown = false
+  if gpuNow: c.loShown = false
   c.onGpu = gpuNow
   # draw
   fill(r, th.face)
@@ -2131,12 +2179,14 @@ proc view3d*(scene: var Scene3; cam: var Camera3; height = -1; w = 0; key = "";
     else:
       drawGpuImage(glViews[id].key, rect(inner.x * pxScale, inner.y * pxScale, dw, dh), int(hsh and 0x7FFFFFFF))
   else:
-    drawBitmap(inner, c.bmp)
+    drawBitmap(inner, if c.loShown: c.lo else: c.bmp)
   pushClip(inner)
+  template lctx: untyped = (if c.loShown: c.loCtx else: c.ctx)
+  let lf = if c.loShown: 2'f32 else: 1'f32     # (the half-size picture's places, twice as far)
   for k, lb in scene.labels:
-    if k < c.ctx.labels.len and c.ctx.labels[k].ok:
-      let x = int(c.ctx.labels[k].x / pxScale.float32)
-      let y = int(c.ctx.labels[k].y / pxScale.float32)
+    if k < lctx.labels.len and lctx.labels[k].ok:
+      let x = int(lctx.labels[k].x * lf / pxScale.float32)
+      let y = int(lctx.labels[k].y * lf / pxScale.float32)
       let tw = textWidth(lb.text, lb.bold)
       let tx = inner.x + x - tw div 2
       let ty = inner.y + y - FontH div 2

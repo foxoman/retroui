@@ -47,3 +47,14 @@ retroui/vulkan vulkanRendererRelays # 0.99.20: deprecated since 0.87-0.99.16, go
 retroui/core takePress              # 0.99.31: the old form since 0.99.4, gone -- takePressIn(r) for a control's own, takeAnyPress() for a press anywhere (a call to takePress() says so as it builds)
 retroui/switches setWholeWindowSurface # 0.99.31: RETRO_WINDOW_SURFACE gone -- Android's views are in the picture always
 retroui/photo Layer                 # 0.99.31: its fields hiVer and hdrVer, kept for old code and never read, gone
+retroui/gfx gpuDescription      # 0.99.37: gives the kept text (lent string), made again only when the GPU or its state changes: code as before builds as before
+retroui/videotexture useVulkanVideo   # 0.99.37: setVulkanVideo -- the old name deprecated, kept for a release
+retroui/videotexture useDmabufVideo   # 0.99.37: setDmabufVideo -- as useVulkanVideo
+retroui/core forceAccessTree          # 0.99.37: setAccessTree -- as useVulkanVideo
+retroui/switches setGpuPaths          # 0.99.37: setGpuPathCover -- as useVulkanVideo
+retroui/vulkan vulkanFramesOff        # 0.99.37: setVulkanFrames(false) -- as useVulkanVideo
+retroui/d3d11frames d3d11FramesOff    # 0.99.37: setD3d11Frames(false) -- as useVulkanVideo
+retroui/media videoTextOff            # 0.99.37: setVideoText(key, false) -- as useVulkanVideo
+retroui/core accessOff                # 0.99.37: accessStates -- as useVulkanVideo
+retroui/core scrollPan2               # 0.99.37: scrollPanXY -- as useVulkanVideo
+retroui/gltf loadModel3               # 0.99.37: loadScene -- as useVulkanVideo

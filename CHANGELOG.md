@@ -1,5 +1,174 @@
 # Changes
 
+## 0.99.37
+
+Rune's ideas for a smoother screen, Dolphin's and Cruise's for pipelines and FerroUI's for
+glass and 3D, each where it fits the kit, Dial at rest on every page, and 0.99.36's one CI failure put right: Direct3D's shaders
+compiled when the kit is made, a pass not waited for while its pipeline is made, the rest made
+while nothing moves; a lens's dispersion, a 3D view light while it turns; what animates moves on the screen's beat, a slow frame says
+the time its thread did not run, the judder of a page that moves is counted, a colour never
+overshoots, the page left last time is shown at the next start, streamed words fade in, and
+knobs for tuning by eye. FreeSans has the symbols a label wants, a tab moves to its stop, and a
+shape that stays is drawn by the GPU from the tiles it kept. From CPUI: a hidden window gives its
+frame's memory back, a text joined each frame without a new string, each benchmark scene held to
+a budget of its own, and on macOS a frame shown from IOSurfaces (opt in). And every macOS app
+starts again: 0.99.35 and 0.99.36 crashed at the start reading the system's appearance.
+
+**From Rune** (a terminal's renderer: ideas only)
+
+- Android: a frame's `ui.now` is the refresh it was begun by -- the last vsync's time, within a
+  refresh and a half --, not when its code began: what animates moves on the screen's beat when
+  the frame starts late (`setMotionOnBeat`, on).
+- A slow frame says how much of its work its thread did not run: "(X of it running, Y not: the
+  system ran something else, or the thread waited -- storage, a lock)" -- the thread's own
+  processor time (`threadCpuNs`, the frame's `ranMs`; POSIX systems); the speed log's late frames
+  say "the thread not running".
+- The judder of a page that moves: each move of the biggest scrolled view against the screen's
+  pace -- its speed times its frame's time off a refresh, in device pixels -- counted ("judder
+  (device px)") and named in the frame report ("judder while a page moved": the median, 95 in
+  100, the most; `judderStats()`, `biggestScroll()`).
+- A colour's spring or bounce never overshoots: a spring's damping under 1, `cvBack` and
+  `cvElastic` take a colour past its end, a flash; a colour takes a critically damped spring or a
+  cubic (`colorAnimation`). Positions and sizes as before.
+- The last frame at start (`retroui/lastframe`): `showLastFrameAtStart()` keeps the window's
+  picture as the app goes to the background or ends (`keepLastFrame` any time) and shows it at
+  the next start before the app's first frame -- the page the person left, while the fonts
+  unpack. The app's cache folder, a million pixels at most, the same window size only
+  (`lastFrameShownMs`, `forgetLastFrame`, `lastFramePath`).
+- `streamingText(t, key, w, color, back)`: text that grows as it comes -- a model's answer, a
+  log --, what came since the frames before fading in piece by piece from the colour under it;
+  frames asked only while a piece fades; at once with less movement asked, and for
+  right-to-left text.
+- Knobs (`retroui/knobs`): `knob(name, value, lo, hi, step)` and `knobInt` -- the value in the
+  code, a slider in a panel F11 shows, kept in the app's knobs.txt between runs; the panel's Copy
+  gives the values as Nim (`knobsText`), Reset the code's. A value changed in the code wins over
+  the kept one. A release build has no panel and no file (`setKnobs`, `RETRO_KNOBS=1`,
+  `showKnobs`, `knobsShown`, `knobFile`).
+
+**From Dolphin and Cruise** (an emulator's ubershaders, a VM's compile ahead: ideas only)
+
+- Direct3D's shaders compiled when the kit is made: `python3 tools/shaders.py --dxbc` compiles
+  the kit's HLSL to DXBC once (`tools/dxbc.nim`, on Windows or under Wine -- vkd3d-shader's
+  compiler there, each blob's checksum checked) into `src/retroui/d3dbuilt.nim`, 75 KB; a Windows
+  app's first start compiles none of the kit's shaders and never loads d3dcompiler_47. Each is
+  taken only for the very HLSL it was made from; a level 10 device's model 4, an app's effects,
+  and one the device does not take are compiled as before (`setD3dBuiltShaders`,
+  `RETRO_D3D_BUILT=0`). `tools/shaders.py --check` fails until it is made again after a shader
+  changed.
+- A pass not waited for: at a first start (no pipeline cache yet), the frosted glass, a blur, the
+  rows moved, a lens asked for before their pipelines are made draw the other way that frame -- the glass from the frame read back, the
+  rows drawn again -- while Vulkan makes them on a thread of its own (all the frame asked for at
+  once, as it ends; `vulkanPassPipesApart`) and OpenGL's driver threads finish theirs
+  (`GL_COMPLETION_STATUS_KHR`); a frame follows by itself once they came (`gpuPassesComing`,
+  `gpuPassesArrived`). A pipeline not in the cache took 20-70 ms of a Maleoon's frame.
+  `setGpuPassesWait(true)` waits, as before.
+- What a frame may ask for made while nothing moves, one at a time -- the passes' pipelines in
+  each blend --: OpenGL, Direct3D 12 and Metal as Vulkan since 0.99.7, then kept on the disk
+  (OpenGL's program binaries, Direct3D 12's pipeline library, Metal's binary archive).
+
+**From FerroUI's ray tracer** (ideas only)
+
+- A read back goes through one kept buffer on Vulkan, grown when a read is bigger -- a frosted
+  glass read back, a snapshot, the frame read into a driver's buffer each frame made and let
+  go of a buffer and its memory each time; let go of at a trim.
+- A 3D view the CPU draws, while it is turned, moved, zoomed or animated -- by the person or by
+  the app's code frame after frame -- and its whole picture takes 12 ms or more: drawn at half
+  its size and stretched, a quarter of the work, whole again the frame it stops
+  (`setView3dLightMoves`; their "Fast-IPR").
+- A lens's dispersion: `backdropBlur(..., lens = 24, dispersion = 0.6)` -- its rim bends red
+  less than green and green less than blue, as glass does, colours fringed along the edge; no
+  colour from further out than the lens reached before. The CPU and every GPU API alike
+  (`lens.frag`'s `uSrc.w`).
+
+**From CPUI** (a CPU renderer's ideas)
+
+- A window hidden a second -- minimized, covered, on another desktop -- gives back the frame the
+  processor drew in: its pixels, and on X11 the shared memory the window's driver lent for them
+  (`dropFrame`; uirelays' `dropSurface`); shown again, the frame is drawn whole in a new one
+  (`dropFrameHooks` run first: `retroui/lastframe` keeps the picture then). Not
+  while the GPU draws, nor where the system shows the window from the buffer it lent (Windows,
+  macOS). 8 MB for a window of 1920 x 1080.
+- `joinText(parts...)`: a text joined from texts, characters, numbers, `decimal(v, places)` and
+  anything `$` takes, into one of 32 the kit keeps and starts again from each frame -- a label of
+  a value that changes each frame without a new string each frame
+  (`label joinText("Frame ", n, " -- ", decimal(ms, 1), " ms")`). `keptText` for what stays.
+- `tools/bench.py --compare ... --check` holds each scene to a budget of its own on Linux,
+  macOS and Windows -- a frame's processor time, the most memory, allocations a frame; three
+  times the time, twice the memory and one allocation more than the runners measured (`BUDGETS`)
+  --: a creep of pushes each under the 10% gate is caught, and a scene that gives no numbers at
+  all (macOS' crashed at every start in 0.99.35 and 0.99.36, the job green). A plain run says
+  the scenes over theirs.
+- macOS, `RETRO_MAC_IOSURFACE=1` (opt in): what changed copied from the window's bitmap into one
+  of two IOSurfaces a layer over the view shows -- the window server takes the pixels as they
+  are, no `drawRect:` and no picture of the bitmap made and drawn each refresh. The processor's
+  frame in the main window only, not a clear one; checked by CI on the screen
+  (`screencapture`), not yet on a Mac by hand.
+
+**The kit**
+
+- macOS: every app made with `app` or `openApp` crashed at its start since 0.99.35 (one with a
+  theme of its own did not) -- the appearance read from the system's
+  preferences took `kCFPreferencesAnyApplication` declared in the proc, which Nim makes a local
+  of that name, nil (CI's smoke run and the macOS benchmark). Declared once, outside.
+- FreeSans carries FreeSerif's symbols -- check marks, crosses, arrows, stars, boxes, 284 of them
+  (`tools/genfreefont.py --symbols`) --: a ✓ in a label no longer unpacks and reads FreeSerif the
+  first time (8 ms on a desktop, 17 on Ramsa TV's tablet).
+- A tab moves to the next stop, every `TabStops` spaces (4), not a fixed advance from where it
+  is: columns of text line up.
+- A character with U+FE0F after it -- an emoji's look asked for -- taken from the emoji font
+  even where the text's font has it (FreeSans's sun now): its run's shaping stops before it
+  (`retroui/textengine`).
+- A shape covered by the GPU's shader that is drawn again -- a chart's area that stays, an icon's
+  outline -- is drawn from the tiles it kept in the colour atlas, not made a mask on the CPU
+  (`gpuPathsKept`).
+- `gpuDescription()` kept text (`lent string`), made again only when the GPU or its state
+  changes: the inspector and the speed log read it each frame without making it.
+- The Android device check prints what the GPU's ways saved (shapes covered and kept, batches
+  joined, fills cut, timed redraws) and Vulkan's suboptimal swapchains kept
+  (`vulkanSuboptimalKept`); `windowDeviceSize()`.
+
+**Names for 1.0** (the API review: each old name deprecated, kept for a release; docs/api-breaks.txt)
+
+- One verb for what sets a switch: `setVulkanVideo` (`useVulkanVideo`), `setDmabufVideo`
+  (`useDmabufVideo`), `setAccessTree` (`forceAccessTree`), `setGpuPathCover` (`setGpuPaths`: the
+  var is `gpuPathCover`), and a setter beside each var that had none -- `setMemoryParts`,
+  `setWebShareProcess`, `setSpellCheck`, `setSecretsFolder`, `setDialogPages`, `setSystemFont`,
+  `setGpuCompute`, `setStrict`, `setPresentThread`, `setTextAhead` --: the vars are read.
+  `retroSwitches` names them.
+- No name ends in Off: `setVulkanFrames(false)` (`vulkanFramesOff()`), `setD3d11Frames(false)`
+  (`d3d11FramesOff()`), `setVideoText(key, false)` (`videoTextOff(key)`), `accessStates(enabled)`
+  (`accessOff`: it gives a node's states). `xOn()` reads.
+- `scrollPanXY` (`scrollPan2`), `loadScene` (`loadModel3`: a scene, beside `loadModel`'s mesh).
+- The counters the kit adds to (`gpuPathsCovered`, `gpuBatchesJoined`, `timedRedraws`...) say
+  "read only".
+- 0.99.37's own names as they ship: `setKnobs`, `knobsShown`, `colorAnimation`, `setMotionOnBeat`,
+  `setGpuPassesWait`, `setD3dBuiltShaders`, `setView3dLightMoves`.
+
+**Examples**
+
+- Dial 2.20: the Stopwatch and World pages at rest make nothing -- the running time's text made
+  once a hundredth, the laps', the alarm wheel's, the buttons' and the presets' words once each
+  (`keptText`), the speed log's lines once a change: 609 and 212 allocations in 120 frames at
+  rest before, none now (`tools/restallocs.sh dial@Stopwatch dial@World`, in CI).
+- Ramsa TV: a chosen thumb carries the icons' check (`nfCheck`), its keys' test the icons' check
+  and cross.
+
+**From CI and the nightly**
+
+- 0.99.36's CI: Retro Designer's registry made again (a control's doc comment had changed after
+  it was made); every test after that step had not run.
+- macOS's appearance check (test_macreal): frames all along while the Mac turns dark -- an app at
+  rest waits for input, and the one frame after a minute's wait read the dark Mac but the check
+  came before it was drawn so.
+- Android's audit: the WebView's field tapped once the page said it loaded and typed into once the
+  keyboard is up (Android 11's and 15's emulators: "the letters typed did not reach the page");
+  sideways before Android 15 the system lays the window beside a cutout, not under it -- kept
+  clear, with no margin of the app's to keep.
+- The CPU's blur timed over a dozen blurs, not a cold first one (test_cheapglass on a busy
+  runner, the 32-bit one not timed).
+
+`test_v09937`.
+
 ## 0.99.36
 
 Eight ideas from GPUI's November (Zed's kit), each where it fits the kit, Ramsa TV 2.9.10's speed

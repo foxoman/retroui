@@ -58,7 +58,7 @@ import uirelays/services
 import mediaaudio, mediagif, mediagst, mediaplayer
 import memwatch   # (0.99.33: short of memory, a video not shown lets its player go)
 when defined(linux) and not androidApp and not defined(wasm):
-  import videotexture      # (0.99.22: a picture in dma-bufs drawn by OpenGL ES: `useDmabufVideo`)
+  import videotexture      # (0.99.22: a picture in dma-bufs drawn by OpenGL ES: `setDmabufVideo`)
 
 template dmaStamp(g: MediaPlayer): int =
   ## (0.99.22: the newest dma-buf picture's number -- 0 none, or none here)
@@ -977,11 +977,17 @@ proc chooseVideoTrack*(key: string; t: VideoTrack) =
   when declared(chooseTrack): v.gst.chooseTrack(t.audio, t.index)
   else: discard t
 
-proc videoTextOff*(key: string) =
-  ## (0.99.4) No subtitles for the `videoView` of `key`.
+proc setVideoText*(key: string; on: bool) =
+  ## (0.99.4) False: no subtitles for the `videoView` of `key` (true: nothing -- a subtitle track is
+  ## chosen with `chooseVideoTrack`). 0.99.37: `videoTextOff(key)` before.
+  if on: return
   let v = videos.getOrDefault(key)
   if v == nil or v.gst == nil: return
   when declared(chooseTrack): v.gst.chooseTrack(false, -1)
+
+proc videoTextOff*(key: string) {.deprecated: "setVideoText(key, false) (0.99.37)".} =
+  ## (0.99.37) `setVideoText(key, false)`'s old form, kept for a release.
+  setVideoText(key, false)
 
 proc videoCue*(key: string): string =
   ## (0.99.4) The words of the subtitles chosen for the `videoView` of `key`, shown now ("" none;

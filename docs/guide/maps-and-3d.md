@@ -502,7 +502,7 @@ on `background` (else the scene's). Labels are not in it.
 
 ## Models: parts and clips
 
-A model's parts are nodes the app finds by name and moves, turns, hides and tints; its clips play. Models come from Blender and every 3D tool as glTF (`loadGltf` in `retroui/gltf`; a `.blend` through Blender: `loadModel3`, or once with `retrokit model`), or are made in code. The picture is a car made in code, its door's clip half played.
+A model's parts are nodes the app finds by name and moves, turns, hides and tints; its clips play. Models come from Blender and every 3D tool as glTF (`loadGltf` in `retroui/gltf`; a `.blend` through Blender: `loadScene`, or once with `retrokit model`), or are made in code. The picture is a car made in code, its door's clip half played.
 
 | Normal | Dark scheme |
 |---|---|
@@ -622,11 +622,11 @@ The model in `path` (`.glb` or `.gltf`); `GltfError` when it cannot
 be read, `IOError` when the file cannot.
 
 ```nim
-proc loadModel3*(path: string): Scene3
+proc loadScene*(path: string): Scene3
 ```
 
 Any model as a scene: `.glb`, `.gltf`, `.blend` (through Blender), and
-`.obj`, `.stl` (one mesh, centered, 2 units across).
+`.obj`, `.stl` (one mesh, centered, 2 units across). (0.99.37: `loadModel3` before.)
 
 ```nim
 proc toGlb*(scene: Scene3): string

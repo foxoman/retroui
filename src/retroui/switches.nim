@@ -6,9 +6,11 @@
 ## font and the controls as the window opens (set them before `startApp`); the GPU's as it starts
 ## (`setGpuMode(gmCpu)` then back makes it start again); the others as they say. Those with a proc
 ## of their own elsewhere (`setGpuMode`, `setGpuApis`, `setUiScale`, `setZoom`, `setTestMode`,
-## `setSubpixelText`, `showFrameTimes`, `showPresses`, `showInspector`, `forceAccessTree`,
-## `startTrace`, `spellCheckOff`, `secretsFolder`, `setPhoneCaption`, `chooseClassicFrame`,
-## `setUiFont`) are named in `retroSwitches` beside theirs.
+## `setSubpixelText`, `showFrameTimes`, `showPresses`, `showInspector`, `setAccessTree`,
+## `startTrace`, `setSpellCheck`, `setSecretsFolder`, `setPhoneCaption`, `chooseClassicFrame`,
+## `setUiFont`, `setKnobs`, `setMemoryParts`, `setWebShareProcess`, `setDialogPages`,
+## `setVulkanVideo`, `setDmabufVideo`, `setD3dBuiltShaders`) are named in `retroSwitches` beside
+## theirs.
 ##
 ## .. code-block:: nim
 ##   import retroui, retroui/switches
@@ -54,13 +56,13 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_VULKAN_MAILBOX", "setVulkanMailbox", "the GPU starts"),
   ("RETRO_VULKAN_ALL", "setVulkanAllDrivers", "Vulkan is first started"),
   ("RETRO_VULKAN_DIRECT", "setVulkanDirect", "the window's swapchain is made"),
-  ("RETRO_VULKAN_VIDEO", "useVulkanVideo", "the GPU starts"),
+  ("RETRO_VULKAN_VIDEO", "setVulkanVideo", "the GPU starts"),
   ("RETRO_ETC2", "setEtc2Textures", "the GPU starts"),
   ("RETRO_INSTANCING", "setInstancing", "the GPU starts"),
   ("RETRO_GPU_STRIPS", "setGpuStrips", "the GPU starts"),
   ("RETRO_GPU_COVER", "setGpuCoverCut", "the GPU starts"),
   ("RETRO_GPU_JOIN", "setGpuJoinBatches", "the GPU starts"),
-  ("RETRO_GPU_PATHS", "setGpuPaths", "the GPU starts"),
+  ("RETRO_GPU_PATHS", "setGpuPathCover", "the GPU starts"),
   ("RETRO_GL_PROGRAMS", "setGlPrograms", "the GPU starts"),
   ("RETRO_VULKAN_INCREMENTAL", "setVulkanIncremental", "Vulkan starts"),
   ("RETRO_VULKAN_PREROTATE", "setVulkanPreRotation", "the window's images are made"),
@@ -81,8 +83,8 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_FRAME_PACING", "setFramePacing", "the app starts"),
   ("RETRO_FRAME_TIMELINES", "setFrameTimelines", "the app starts"),
   ("RETRO_HANG_WATCH", "setHangWatch", "the app starts"),
-  ("RETRO_MEMORY_PARTS", "memoryPartsOn", "at once"),
-  ("RETRO_DMABUF_VIDEO", "useDmabufVideo", "the first video opens"),
+  ("RETRO_MEMORY_PARTS", "setMemoryParts", "at once"),
+  ("RETRO_DMABUF_VIDEO", "setDmabufVideo", "the first video opens"),
   ("RETRO_D3D_DEBUG", "setD3dDebug", "the GPU starts"),
   ("RETRO_D3D_WARP", "setD3dWarp", "the GPU starts"),
   ("RETRO_ANGLE", "setAngle", "the GPU starts"),
@@ -94,20 +96,22 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_FPS", "showFrameTimes", "at once"),
   ("RETRO_PRESSES", "showPresses", "at once"),
   ("RETRO_INSPECT", "showInspector", "at once"),
-  ("RETRO_ACCESS", "forceAccessTree", "at once"),
+  ("RETRO_ACCESS", "setAccessTree", "at once"),
   ("RETRO_STATS", "setFrameStats", "the window opens"),
   ("RETRO_TRACE", "startTrace", "at once"),
   ("RETRO_STRICT", "setStrictFrames", "the window opens"),
   ("RETRO_THREADS", "setWorkerThreads", "the workers start"),
   ("RETRO_WEB", "setSystemWebEngine", "a web view opens"),
-  ("RETRO_WEB_SHARE", "webShareProcess", "the program starts"),
+  ("RETRO_WEB_SHARE", "setWebShareProcess", "the program starts"),
   ("RETRO_TERM", "setTerminalWay", "the window opens"),
   ("RETRO_TERM_SCALE", "setTerminalScale", "the window opens"),
   ("RETRO_TERM_EDITS", "setTerminalEdits", "the window opens"),
-  ("RETRO_SPELL", "spellCheckOff", "at once"),
-  ("RETRO_SECRETS_DIR", "secretsFolder", "at once"),
+  ("RETRO_SPELL", "setSpellCheck", "at once"),
+  ("RETRO_SECRETS_DIR", "setSecretsFolder", "at once"),
   ("RETRO_WAYLAND_DEBUG", "setWaylandDebug", "the window opens"),
-  ("RETRO_DIALOGS", "dialogPages", "the program starts (`dialogPages` itself after)")]
+  ("RETRO_DIALOGS", "setDialogPages", "the program starts (`setDialogPages` itself after)"),
+  ("RETRO_KNOBS", "setKnobs", "the program starts (`setKnobs` itself after)"),
+  ("RETRO_D3D_BUILT", "setD3dBuiltShaders", "the program starts (Windows; `retroui/d3dshaders`)")]
 
 proc setSwitch*(name, value: string) =
   ## A switch of `retroSwitches` set (as its variable: what the kit reads then); "" takes it away.
@@ -178,10 +182,12 @@ proc setGpuCoverCut*(on: bool) = onOff("RETRO_GPU_COVER", on, "0", "")
 proc setGpuJoinBatches*(on: bool) = onOff("RETRO_GPU_JOIN", on, "0", "")
   ## (0.99.36) A batch of the GPU's drawn with an earlier one of its kind when nothing between them
   ## touches its pixels (on: the default); off, each where it came. The same pixels either way.
-proc setGpuPaths*(on: bool) = onOff("RETRO_GPU_PATHS", on, "0", "")
+proc setGpuPathCover*(on: bool) = onOff("RETRO_GPU_PATHS", on, "0", "")
   ## (0.99.36) A shape the GPU has not drawn before covered by its shader from its edges, no mask
   ## made on the CPU (on: the default); off, its mask made on the CPU, as before. The same pixels,
-  ## to a level.
+  ## to a level. (0.99.37: `setGpuPaths` before, `gpuPathCover`'s name now.)
+proc setGpuPaths*(on: bool) {.deprecated: "setGpuPathCover (0.99.37)".} = setGpuPathCover(on)
+  ## (0.99.37) `setGpuPathCover`'s old name, kept for a release.
 proc setGlPrograms*(on: bool) = onOff("RETRO_GL_PROGRAMS", on, "0", "")
   ## (0.99.24) OpenGL's programs kept on the disk as the driver's binaries (the app's cache
   ## folder), given back at the next start, nothing compiled (on: the default; the driver checks

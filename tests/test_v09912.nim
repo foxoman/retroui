@@ -62,9 +62,9 @@ check flipped == 7 and "uFlipH" notin glassFragGl.es300 and "uFlipH" notin glass
 # ---- video on Vulkan: asked for, off Android nothing changes ------------------------------------------
 
 check not gpuVulkanVideo, "Vulkan's video way off by itself"
-useVulkanVideo()
-check gpuVulkanVideo, "...asked for with useVulkanVideo"
-useVulkanVideo(false)
+setVulkanVideo()
+check gpuVulkanVideo, "...asked for with setVulkanVideo"
+setVulkanVideo(false)
 
 # ---- the GPU's shapes: the same pixels wherever they are drawn ----------------------------------------
 

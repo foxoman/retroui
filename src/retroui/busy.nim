@@ -64,6 +64,10 @@ var
   inFrameNow* = false
     ## (a frame runs now: from `beginFrame` to its drawing; `core` sets it under RETRO_STRICT)
 
+proc setStrict*(on: bool) =
+  ## (0.99.37) RETRO_STRICT's checks, or not, from now on (`strictOn`: read it).
+  strictOn = on
+
 proc strictSay*(what, detail: string; file: string; line: int) =
   ## (`strictIo`'s report)
   stderr.writeLine "RETRO_STRICT: " & what & " on the window's thread during a frame" &

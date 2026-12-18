@@ -387,7 +387,7 @@ tint, play)."""
                            " (install Blender, or put it in $RETRO_BLENDER)"
       scene = loadGltf(glb)
     else:
-      scene = loadModel3(path)
+      scene = loadScene(path)
       if output.absolutePath != path.absolutePath: writeFile(output, toGlb(scene))
   except GltfError as e: die e.msg
   except ValueError as e: die path & ": " & e.msg

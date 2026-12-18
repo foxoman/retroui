@@ -1,9 +1,41 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.37 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.37
+
+- Nothing to do for Direct3D's shaders: they come compiled with the kit (a Windows app's first
+  start compiles none). A frosted glass or a scrolled view's first move no longer waits for its
+  pipeline on Vulkan or OpenGL: that frame draws it the other way, the next with the GPU's pass.
+  A test that counts what the GPU drew from the first frame sets `setGpuPassesWait(true)`.
+- A slow frame says how much of its time its thread did not run ("X of it running, Y not: the
+  system ran something else, or the thread waited -- storage, a lock"; the speed log's "the
+  thread not running"): that part is not the app's code to cut. `threadCpuNs()`, the frame's
+  `ranMs`.
+- "judder while a page moved" in the report: each move of the biggest scrolled view against the
+  screen's pace, in device pixels (`judderStats()`); a frame a refresh late shows there.
+- Android: what animates moves to the refresh its frame was begun by (`motionOnBeat`, on).
+- Still shapes -- a chart's area, an icon's outline -- drawn again from the GPU's tiles kept the
+  first time, not masked on the CPU (`gpuPathsKept`).
+- `gpuDescription()` is kept text now, made again only when the GPU's state changes: read it in
+  a frame freely.
+- An app at rest with labels made from numbers: `keptText(key, body)` passed straight to the
+  control (`joinText` for one that changes each frame); `tools/restallocs.sh app@Page` counts a
+  page's allocations at rest.
+- Tuning by eye: `knob` (`retroui/knobs`, F11) instead of rebuilding for each value.
+- The first second: `showLastFrameAtStart()` (`retroui/lastframe`) shows the page left last time
+  at the next start.
+- A label of a value that changes every frame -- a clock's seconds, a frame's time, a position
+  --: `label joinText("Frame ", n, " -- ", decimal(ms, 1), " ms")` joins it into a text the kit
+  keeps (one of 32, started again each frame): no string made. `keptText` stays for what is
+  shown again and again; `joinText`'s is written over, so pass it straight to the control.
+- A window hidden a second gives its frame's memory back by itself (`dropFrame`; X11's shared
+  memory too); nothing to call.
+- Your own benchmark in CI: `tools/bench.py --compare REF --check` now holds each scene to its
+  budget per system (`BUDGETS`) and fails a scene that gives no numbers.
 
 ## New in 0.99.36
 
@@ -15,11 +47,10 @@ their phone.
   a kind joined (`gpuBatchesJoined`), a shape not drawn before -- a chart's area moving, a
   turning star -- covered by the shader from its edges (`gpuPathsCovered`), no mask made on the
   CPU. A shape drawn again is made a mask once and kept. `RETRO_GPU_COVER=0`, `RETRO_GPU_JOIN=0`,
-  `RETRO_GPU_PATHS=0` (or `setGpuCoverCut`, `setGpuJoinBatches`, `setGpuPaths`) as before.
+  `RETRO_GPU_PATHS=0` (or `setGpuCoverCut`, `setGpuJoinBatches`, `setGpuPathCover`) as before.
 - A long GIF of big frames plays through one picture on the GPU, not one texture a frame.
-- A label with ✓, ✗ or an arrow: only FreeSerif has them, and their first use unpacks it (8-17
-  ms). Use the icons' `nfCheck`, `nfTimes`, `nfArrowRight` instead, or `warmText(["✓"])` early.
-  The report names a font's first use ("text: the font ... unpacked and read").
+- A font's first use is named in the report ("text: the font ... unpacked and read"). A ✓, ✗ or
+  an arrow no longer brings FreeSerif in (0.99.37: FreeSans has them).
 - "frame: set up" in the report is the kit's start of a frame: its parts of a millisecond or more
   are named ("frame: set up: jobs ended, their onDone" -- your `onDone` code). Name a hook of
   your own in `beginFrameHooks` with `nameFrameHook(hook, "what")`.
@@ -130,7 +161,7 @@ proc with the closure only on a miss). A 2D canvas or a Lottie drawn by the GPU 
 with gradients, even-odd fills and clipped groups in it: each is painted alone and kept while it is
 the same; text, pictures (`drawImage`) and composite operations other than source-over still make
 the whole canvas a picture -- keep those out of an animation drawn every frame. Linux:
-`useDmabufVideo()` (`retroui/videotexture`, opt in) has a VA-API decoder's pictures drawn by
+`setDmabufVideo()` (`retroui/videotexture`, opt in) has a VA-API decoder's pictures drawn by
 OpenGL ES as they are, never copied through the CPU.
 
 ## New in 0.99.21
@@ -383,7 +414,7 @@ first frame made 88 glyphs and sent 138 masks in it, 13 ms).
   `RETRO_VULKAN_MAILBOX=1`: the newest frame at each refresh. Android: `drawVideoTexture(key, path,
   r)` (`retroui/videotexture`) draws a video from a GPU texture as the kit's own picture (glass over
   it blurs it); elsewhere (0.99.11) the player `videoView` uses, its pictures drawn the same way --
-  false only where there is no player (`videoView` then). 0.99.12: `useVulkanVideo()` before the
+  false only where there is no player (`videoView` then). 0.99.12: `setVulkanVideo()` before the
   window opens keeps Vulkan with a video on Android (the decoder's pictures read in place; opt in:
   the frame report's `video:` line says which way it went). Vulkan draws the frame straight into
   the window's images (`RETRO_VULKAN_DIRECT=0`: through its own image, as before).

@@ -15,7 +15,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[dynlib, locks, os, strutils, tables, atomics]
+import std/[dynlib, locks, os, strutils, tables, atomics, exitprocs]
 import vulkanspv, gpubackend, gpushaders, frameprof, parallel
 import std/[monotimes, times]
 import uirelays/[coords, screen, target]
@@ -1644,9 +1644,10 @@ proc vulkanFramesShown*(): int = frShown
 proc vulkanFramesOn*(): bool = frOn
   ## (0.99.1) Frames are shown through Vulkan.
 
-proc vulkanFramesOff*() =
-  ## (0.99.1) Frames shown the driver's way again; the swapchain let go.
-  if not frOn: return
+proc setVulkanFrames*(on: bool) =
+  ## (0.99.1) False: frames shown the driver's way again, the swapchain let go (true: nothing --
+  ## `vulkanFrames` starts them). 0.99.37: `vulkanFramesOff()` before.
+  if on or not frOn: return
   withLock vkLock:
     {.cast(gcsafe).}:
       discard fr.deviceWaitIdle(vk.dev)
@@ -1655,6 +1656,9 @@ proc vulkanFramesOff*() =
       frSwapchain = 0
       frSurface = 0
       frOn = false
+
+proc vulkanFramesOff*() {.deprecated: "setVulkanFrames(false) (0.99.37)".} = setVulkanFrames(false)
+  ## (0.99.37) `setVulkanFrames(false)`'s old form, kept for a release.
 
 include vkframes
 include vkdirect

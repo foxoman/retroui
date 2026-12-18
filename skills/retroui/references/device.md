@@ -1,9 +1,17 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.36 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.37 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.37
+
+- `showLastFrameAtStart()` (`retroui/lastframe`) before `startApp`: the page left last time
+  shown at once at the next start, before the app's first frame -- on a phone, no empty window
+  while the fonts unpack. `forgetLastFrame()` after a sign-out.
+- The device check (tests/android/devicecheck.nim) prints what the GPU's new ways saved: shapes
+  covered and kept, batches joined, fills cut, timed redraws, Vulkan's suboptimal swapchains kept.
 
 ## New in 0.99.36
 

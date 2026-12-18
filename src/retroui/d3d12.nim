@@ -47,6 +47,7 @@ when defined(windows):
   proc retro_d3d12_glass_ns(id: int64): int64 {.importc, cdecl.}
   proc retro_d3d12_trim() {.importc, cdecl.}
   proc retro_d3d12_cache(data: pointer; len: cint): cint {.importc, cdecl.}
+  proc retro_d3d12_warm(i: cint): cint {.importc, cdecl.}
   proc retro_d3d12_cache_size(): cint {.importc, cdecl.}
   proc retro_d3d12_cache_get(buf: pointer; len: cint): cint {.importc, cdecl.}
 
@@ -62,6 +63,8 @@ when defined(windows):
         if fileExists(path): data = readFile(path)
       except CatchableError: data = ""
     discard retro_d3d12_cache(if data.len > 0: addr data[0] else: nil, cint(data.len))
+
+  var d12WarmAt = 0       # (0.99.37: the next of the pipelines made while nothing moves; -1 all made)
 
   proc d12CacheSave() =
     ## (the pipelines made since kept for the next start -- at rest, in the background, as it stops)
@@ -94,6 +97,7 @@ when defined(windows):
                              cint(bytes)) == 0: $retro_d3d12_error() else: "")
 
   proc d12Start(why: var string): bool {.nimcall.} =
+    d12WarmAt = 0
     let (ok, w) = d3dWindow(why, d12Offscreen)
     if not ok: return false
     if retro_d3d12_start(w) == 0:
@@ -201,13 +205,24 @@ when defined(windows):
     d12CacheSave()
     retro_d3d12_trim()
 
+  proc d12Warm(): bool {.nimcall.} =
+    ## (0.99.37) One more pipeline made while nothing moves -- a pass's, made at its first use, stopped
+    ## that frame --; then the pipelines made kept on the disk. False when nothing is left.
+    if d12WarmAt >= 0:
+      d12WarmAt = int(retro_d3d12_warm(cint(d12WarmAt)))
+      if d12WarmAt >= 0: return true
+      d12CacheSave()
+      return true
+    false
+
   proc d3d12Backend*(): GpuBackend {.nimcall.} =
     ## (0.99.6) The GPU renderer's Direct3D 12 backend (`gpubackend`).
     GpuBackend(api: gaD3D12, start: d12Start, stop: d12Stop, info: d12Info, ready: d12Ready,
                generation: d12Generation, bufferAge: d12BufferAge, begin: d12Begin, newTexture: d12NewTexture,
                updateTexture: d12Update, freeTexture: d12Free, target: d12Target, clip: d12Clip, clear: d12Clear,
                draw: d12Draw, copyOut: d12CopyOut, fx: d12Fx, effect: d12Effect, canPass: d12CanPass, readBack: d12ReadBack,
-               present: d12Present, trim: d12Trim, drawCalls: proc (): int {.nimcall.} = int(retro_d3d12_calls()))
+               present: d12Present, trim: d12Trim, drawCalls: proc (): int {.nimcall.} = int(retro_d3d12_calls()),
+               warm: d12Warm)
 
   proc d3d12BackendOffscreen*(on = true) =
     ## (0.99.6, for tests) The Direct3D 12 backend draws into a texture of its own, no window.

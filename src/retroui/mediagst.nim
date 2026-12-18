@@ -37,7 +37,7 @@ type
     reserved: array[4, pointer]
   DmaFrame* = object
     ## (0.99.22, Linux) A video's picture the decoder left in the GPU's memory, as dma-buf
-    ## planes: read in place by OpenGL (`videotexture.useDmabufVideo`), not copied through the CPU.
+    ## planes: read in place by OpenGL (`videotexture.setDmabufVideo`), not copied through the CPU.
     w*, h*: int
     fourcc*: uint32           ## its DRM format: 'NV12', 'P010', 'XR24'...
     modifier*: uint64         ## its DRM layout (a GPU's tiling; 0 rows as they are)
@@ -223,7 +223,7 @@ proc gstDmabufReady*(): bool =
 
 var gstDmabufNext* = false
   ## (0.99.22) The next `gstOpen` of a video asks for dma-bufs (`retroui/media`'s window video, when
-  ## `videotexture.useDmabufVideo` can draw them), then it is false again.
+  ## `videotexture.setDmabufVideo` can draw them), then it is false again.
 
 proc gstDemuxersRanked*(): int =
   ## (0.99.27, issue #12) The streams' demuxers of GStreamer 1.22 on -- hlsdemux2, dashdemux2,

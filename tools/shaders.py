@@ -10,6 +10,11 @@ into SPIR-V only (`gpuVulkanShaderList`).
                                         spirv-cross, naga on the PATH or in ~/.cargo/bin)
     python3 tools/shaders.py --check    a shader changed and gpushaders.nim not made again: fails
                                         (no tools needed: each source's hash is in the file)
+    python3 tools/shaders.py --dxbc     (0.99.37) the kit's HLSL compiled to DXBC once, into
+                                        src/retroui/d3dbuilt.nim (Windows' own compiler there,
+                                        Wine's elsewhere -- wine and x86_64-w64-mingw32-gcc): a
+                                        Windows app's first start compiles nothing. Again after
+                                        a shader changed (--check says so)
     python3 tools/shaders.py --effect glow.frag [-o glowfx.nim]
                                         (0.99.34) an app's own effect made into every backend's
                                         language: a Nim module, glowfx.nim, with `glowEffect`
@@ -35,6 +40,7 @@ import glob, json, os, re, shutil, struct, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src", "retroui", "shaders")
 OUT = os.path.join(ROOT, "src", "retroui", "gpushaders.nim")
+DXBC = os.path.join(ROOT, "src", "retroui", "d3dbuilt.nim")
 TYPES = {"float": 1, "vec2": 2, "vec3": 3, "vec4": 4}
 
 
@@ -341,6 +347,38 @@ def effect(path, out):
     print("shaders: %s made into %s" % (name, out))
 
 
+def dxbc():
+    """(0.99.37) tools/dxbc.nim built for Windows and run -- under Wine where this is not Windows --:
+    src/retroui/d3dbuilt.nim, the kit's shaders as DXBC."""
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = os.path.join(tmp, "dxbc.exe")
+        cmd = ["nim", "c", "--hints:off", "-d:release", "-o:" + exe]
+        if os.name != "nt":
+            cmd += ["--os:windows", "--cpu:amd64", "--gcc.exe:x86_64-w64-mingw32-gcc",
+                    "--gcc.linkerexe:x86_64-w64-mingw32-gcc"]
+        run(cmd + [os.path.join(ROOT, "tools", "dxbc.nim")], "building tools/dxbc.nim")
+        env = dict(os.environ, WINEDEBUG="-all")
+        r = subprocess.run(([] if os.name == "nt" else [tool("wine")]) + [exe, DXBC], capture_output=True,
+                           text=True, env=env)
+        if r.returncode != 0 or not r.stdout.startswith("dxbc:"):
+            sys.exit("shaders: tools/dxbc.nim failed:\n%s%s" % (r.stdout, r.stderr))
+        print(r.stdout.strip())
+
+
+def dxbc_stale():
+    """(0.99.37) the shaders d3dbuilt.nim was made of that changed since (their sources' hashes)"""
+    text = open(DXBC).read() if os.path.exists(DXBC) else ""
+    stale = []
+    found = re.findall(r'\(name: "([^"]+)", hash: 0x([0-9a-f]+)\'u64', text)
+    if text and not found:
+        return ["(nothing in d3dbuilt.nim)"]
+    for name, h in found:
+        path = os.path.join(SRC, name)
+        if not os.path.exists(path) or fnv(open(path, "rb").read()) != int(h, 16):
+            stale.append(name)
+    return stale if text else ["(no d3dbuilt.nim)"]
+
+
 def check():
     text = open(OUT).read() if os.path.exists(OUT) else ""
     bad = []
@@ -363,7 +401,11 @@ def check():
         sys.exit("shaders: src/retroui/gpushaders.nim is not made from the shaders as they are " +
                  "(changed: %s; gone: %s) -- python3 tools/shaders.py" % (", ".join(bad) or "none",
                                                                           ", ".join(gone) or "none"))
-    print("shaders: %d, gpushaders.nim made from them as they are" % len(made))
+    stale = dxbc_stale()
+    if stale:
+        sys.exit("shaders: src/retroui/d3dbuilt.nim is not made from the shaders as they are (%s) -- "
+                 "python3 tools/shaders.py --dxbc (Wine or Windows)" % ", ".join(stale))
+    print("shaders: %d, gpushaders.nim made from them as they are; d3dbuilt.nim too" % len(made))
 
 
 if __name__ == "__main__":
@@ -377,5 +419,10 @@ if __name__ == "__main__":
         effect(path, out)
     elif "--check" in sys.argv:
         check()
+    elif "--dxbc" in sys.argv:
+        dxbc()
     else:
         make()
+        if dxbc_stale():
+            print("shaders: src/retroui/d3dbuilt.nim made of shaders since changed -- "
+                  "python3 tools/shaders.py --dxbc (a Windows app compiles those on the device meanwhile)")

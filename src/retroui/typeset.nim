@@ -20,7 +20,7 @@
 ## (FreeSans, a font from a file) is shaped by them (`otshape`): its joining forms from
 ## GSUB, its marks where GPOS puts them.
 
-import std/[tables, unicode, locks, algorithm, monotimes, times]
+import std/[tables, unicode, locks, algorithm, monotimes, times, math]
 import ttf, arabicdata, unpacking, otshape, lru
 
 type
@@ -51,7 +51,8 @@ const
   iconsPacked = staticRead("fonts/Icons.ttf.z")
   IconCell = 1.25'f32        ## icons sit centered in cells this many ems wide
   FauxBoldEm* = 1'f32 / 24   ## a style made bold: its strokes this much thicker, its letters wider
-  TabStops = 4               ## a tab is this many spaces wide
+  TabStops = 4               ## a tab moves to the next stop, every this many spaces (0.99.37: a stop,
+                             ## not a tab this wide wherever it falls)
 
 when defined(wasm):
   # (a web page: the fonts are files beside the page, fetched when a face
@@ -1507,9 +1508,12 @@ proc build(s: string; base: FaceId; rtl: int): Run =
     if cp < 0 or isInvisible(cp): continue
     if levels.len > 0 and (levels[li] and 1) == 1: cp = mirror(cp)
     if cp == 9:
+      # (0.99.37: to the next stop -- every `TabStops` spaces from the line's start --, not a tab's
+      # width wherever it falls: columns of a receipt, a list, a log line up)
       let (fid, g) = pick(base, 32)
       result.glyphs.add PGlyph(face: fid, gid: uint16(g), x: x)
-      x += asciiAdv[fid][32] * TabStops
+      let stop = asciiAdv[fid][32] * TabStops
+      if stop > 0: x = (floor(x / stop + 1e-4) + 1) * stop
       prevGid = 0
       continue
     var (fid, g) = pick(base, cp)

@@ -120,7 +120,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   if cw > 0:
     let cr = rect(r.x + r.w - cw, r.y, cw, r.h)
     let hit = interact(id + 5, cr, focusable = false, enabled = enabled)
-    if accessOn: accessNode(arButton, "Clear", id = id + 5, r = cr, states = accessOff(enabled))
+    if accessOn: accessNode(arButton, "Clear", id = id + 5, r = cr, states = accessStates(enabled))
     let xw = textWidth(nfTimesCircle)
     text(cr.x + (cw - xw) div 2, cr.y + (cr.h - FontH) div 2, nfTimesCircle,
          if hit.showsHover: th.text else: th.gray)
@@ -246,7 +246,7 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
     let hit = interact(id + 7, eye, focusable = false, enabled = enabled)
     if accessOn:
       accessNode(arToggleButton, if shown: "Hide password" else: "Show password", id = id + 7, r = eye,
-                 states = accessOff(enabled) + (if shown: {asPressed} else: {}))
+                 states = accessStates(enabled) + (if shown: {asPressed} else: {}))
     let gs = max(dp(10), FontH * 4 div 5)
     image(eye.x + (eye.w - gs) div 2, eye.y + (eye.h - gs) div 2,
           glyphIcon(if shown: nfEyeSlash else: nfEye,
@@ -342,7 +342,7 @@ proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
   if focused and ui.now - typedAt < CaretBlinkFor:
     wakeInShown(r, min(530 - ui.now mod 530, CaretBlinkFor - (ui.now - typedAt)), "a caret blinking")
   if accessOn:
-    accessNode(arTextField, label, value = t, id = id, r = r, states = accessOff(enabled),
+    accessNode(arTextField, label, value = t, id = id, r = r, states = accessStates(enabled),
                help = $digits & " characters")
   ui.lastId = id
   ui.lastRect = r
@@ -408,7 +408,7 @@ proc dropZone*(label = "Drop files here or browse"; hint = ""; h = 0; kind = "fi
     text(r.x + (r.w - min(tw, r.w - dp(16))) div 2, y, ellipsizeKept(t, r.w - dp(16), hst)[], quietInk(), hst)
   if hit.focused: focusDots(if gl: r else: inset(r, 3))
   if accessOn:
-    accessNode(arButton, tr(label), id = id, r = r, states = accessOff(enabled),
+    accessNode(arButton, tr(label), id = id, r = r, states = accessStates(enabled),
                help = if hint.len > 0: tr(hint) else: "")
   ui.lastId = id
   ui.lastRect = r
@@ -634,7 +634,7 @@ proc toggle*(label: string; v: var bool; enabled = true): bool {.discardable.} =
     focusDots(inset(track, -2))
   if accessOn:
     accessNode(arCheckBox, label, id = id, r = r,
-               states = accessOff(enabled) + (if v: {asChecked} else: {}))
+               states = accessStates(enabled) + (if v: {asChecked} else: {}))
   ui.lastId = id
   ui.lastRect = r
 
@@ -794,12 +794,12 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
   if hit.focused and not glass and not many: focusDots(inset(r, 3))
   if accessOn:
     # (a group of options, the one pressed in checked)
-    accessBegin(arGroup, "", r, id, accessOff(enabled), takesLabel = true)
+    accessBegin(arGroup, "", r, id, accessStates(enabled), takesLabel = true)
     var ax = r.x
     for i, o in options:
       let k = accessNode(if many: arToggleButton else: arRadioButton, o, id = accessSubId(id, i),
                          r = rect(ax, r.y, widths[i], r.h),
-                         states = accessOff(enabled) +
+                         states = accessStates(enabled) +
                                   (if isOn(i): {(if many: asPressed else: asChecked)} else: {}))
       accessItem(k, i + 1, options.len)
       if i == cur and hit.focused: accessFocus(k)
@@ -1064,7 +1064,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
         ui.keyUsed = true
     else: discard
   var area = rect(0, 0, 0, 0)
-  if accessOn: accessBegin(arList, "", rect(0, 0, 0, 0), gid, accessOff(enabled), takesLabel = true)
+  if accessOn: accessBegin(arList, "", rect(0, 0, 0, 0), gid, accessStates(enabled), takesLabel = true)
   beginRow([], h)
   for i, s in items:
     let on = i < selected.len and selected[i]
@@ -1123,7 +1123,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       else: focusDots(rect(r.x + dp(7), r.y + (h - FontH) div 2 - 1, tw + 6, FontH + 2))
     if accessOn:
       let k = accessNode(if i < selected.len: arToggleButton else: arButton, s, id = id, r = r,
-                         states = accessOff(enabled) + (if on: {asPressed, asChecked} else: {}))
+                         states = accessStates(enabled) + (if on: {asPressed, asChecked} else: {}))
       accessItem(k, i + 1, items.len)
       if ui.focus == gid and i == st.caret: accessFocus(k)
     if closable:
@@ -1136,7 +1136,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
           accessPress = 0
           result.closed = i
         accessNode(arButton, "Remove " & s, id = accessSubId(id, 1), r = xr,
-                   states = accessOff(enabled))
+                   states = accessStates(enabled))
       if hit.clicked and xr.contains(point(ui.mx, ui.my)) and accessPressed != id:
         result.closed = i
         continue
@@ -1379,7 +1379,7 @@ proc rating*(v: var int; stars = 5; enabled = true): bool {.discardable.} =
   if accessOn:
     accessNameOr(tr("Rating"))
     let k = accessNode(arSlider, value = $v & " / " & $stars, id = id, r = r,
-                       states = accessOff(enabled))
+                       states = accessStates(enabled))
     accessRange(k, 0, float(stars), float(v))
 
 # ---- spinner, toasts ---------------------------------------------------------------------
@@ -1684,7 +1684,7 @@ proc colorPicker*(c: var Color; enabled = true): bool {.discardable.} =
       c = k
       result = true
   if accessOn:
-    accessBegin(arList, "", r, id, accessOff(enabled), takesLabel = true)
+    accessBegin(arList, "", r, id, accessStates(enabled), takesLabel = true)
     for i, k in basicColors:
       let n = accessNode(arListItem, hexOf(k), id = accessSubId(id, i),
                          r = rect(r.x + 1 + (i mod cols) * cell, r.y + 1 + (i div cols) * cell, cell, cell),
@@ -1990,7 +1990,7 @@ proc colorWell*(c: var Color; key: string; w = 0; title = "Color"; enabled = tru
   if hit.focused: dots(inset(r, -1), th.text)
   if accessOn:
     accessNameOr(tr(title))
-    accessNode(arButton, "", id = wid, r = r, states = accessOff(enabled),
+    accessNode(arButton, "", id = wid, r = r, states = accessStates(enabled),
                help = hexOf(c))
   if hit.clicked and enabled: openColorDialog(key, c, title, alpha)
   if colorDialogResult(key, c): result = true
@@ -2060,7 +2060,7 @@ proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
   var sx = clamp(st.scrollX, 0, maxX)
   scrollWheel(sxId, sx, maxX, r, dp(40), sideways = true)   # Shift + the wheel
   scrollWheel(id, off, maxOff, r, 3 * lh)
-  scrollPan2(id, off, maxOff, sxId, sx, maxX, r)
+  scrollPanXY(id, off, maxOff, sxId, sx, maxX, r)
   # selection: anchor in st.anchor
   if hit.focused and canInput() and count > 0:
     let shift = ShiftPressed in ui.mods
@@ -2439,7 +2439,7 @@ proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
   let slot = r.w div steps.len
   let gid = makeId(fnv(steps.len, fnv(steps[0], static(fnv("stepper:")))))   # (idOf of them glued, not glued: 0.99.16)
   let focused = enabled and current > 0 and tabStop(gid, r)
-  if accessOn: accessBegin(arList, "", r, gid, accessOff(enabled), takesLabel = true)
+  if accessOn: accessBegin(arList, "", r, gid, accessStates(enabled), takesLabel = true)
   if focused and canInput() and not ui.keyUsed:
     if ui.key in {KeyLeft, KeyBackspace}:
       ui.keyUsed = true
@@ -2476,7 +2476,7 @@ proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
     if focused and now: focusDots(inset(cr, -3))
     if accessOn:
       let k = accessNode(if done: arButton else: arListItem, s, id = id, r = cr,
-                         states = (if now: {asSelected} else: {}) + accessOff(enabled and done),
+                         states = (if now: {asSelected} else: {}) + accessStates(enabled and done),
                          help = (if done: "done" elif now: "now" else: ""))
       accessItem(k, i + 1, steps.len)
       if focused and now: accessFocus(k)

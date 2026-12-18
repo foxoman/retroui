@@ -113,7 +113,10 @@ when defined(windows):
     inc d3dCount
     true
 
-  proc d3d11FramesOff*() =
+  proc setD3d11Frames*(on: bool) =
+    ## (0.99.37: `d3d11FramesOff()` before) False: Direct3D 11's frames let go of (true: nothing --
+    ## they start with the window).
+    if on: return
     release(back)
     release(ctx)
     release(swap)
@@ -126,4 +129,8 @@ else:
   proc d3d11Frames*(hwnd: pointer; w, h: int): bool = false
   proc d3d11FramePresent*(px: ptr UncheckedArray[uint32]; w, h: int; rows: openArray[tuple[y0, y1: int]];
                           whole: bool): bool = false
-  proc d3d11FramesOff*() = discard
+  proc setD3d11Frames*(on: bool) = discard
+    ## (0.99.37) Direct3D 11's frames: none off Windows.
+
+proc d3d11FramesOff*() {.deprecated: "setD3d11Frames(false) (0.99.37)".} = setD3d11Frames(false)
+  ## (0.99.37) `setD3d11Frames(false)`'s old form, kept for a release.

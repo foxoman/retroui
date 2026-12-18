@@ -758,6 +758,9 @@ when not defined(windows) and not defined(macosx) and not defined(ios) and not d
 var darkSaid = ""   # (`pretendSystemDark`)
 when defined(macosx) and not defined(ios):
   {.passL: "-framework CoreFoundation".}   # (0.99.35: the appearance read from the preferences)
+  # (0.99.37: here, not in the proc -- an importc'd variable in a proc is made a local of that
+  # name, nil: every app crashed at its start on macOS since 0.99.35, CI's smoke run)
+  var anyApp {.importc: "kCFPreferencesAnyApplication", header: "<CoreFoundation/CoreFoundation.h>".}: pointer
 
 proc pretendSystemDark*(dark: bool; on = true) =
   ## (0.99.4) The system said to be dark (or light) on any system -- `systemDarkMode`,
@@ -800,7 +803,6 @@ proc systemDarkMode*(): bool =
         proc cfValue(key, app: pointer): pointer {.importc: "CFPreferencesCopyAppValue",
                                                    header: "<CoreFoundation/CoreFoundation.h>".}
         proc cfRelease(v: pointer) {.importc: "CFRelease", header: "<CoreFoundation/CoreFoundation.h>".}
-        var anyApp {.importc: "kCFPreferencesAnyApplication", header: "<CoreFoundation/CoreFoundation.h>".}: pointer
         discard cfSync(anyApp)
         let v = cfValue(cast[pointer](nsString("AppleInterfaceStyle")), anyApp)
         if v != nil:

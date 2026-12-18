@@ -40,7 +40,7 @@ const
             ("Tokyo", "Asia/Tokyo"), ("Sydney", "Australia/Sydney")]      # (their summer time kept: retroui/timezones)
   DayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   Orange = color(255, 90, 31)
-  Version = "2.19"
+  Version = "2.20"
   PageNames = ["Dial", "Focus", "Stopwatch", "World"]
   Digits = ["01110 10001 10001 10001 10001 10001 01110", "00100 01100 00100 00100 00100 00100 01110",
             "01110 10001 00001 00010 00100 01000 11111", "11110 00001 00001 01110 00001 00001 11110",
@@ -209,6 +209,19 @@ proc elapsed(): float = s.swBase + (if s.swOn: epochTime() - s.swFrom else: 0)
 proc stamp(t: float): string =
   let c = int(t * 100)
   two(c div 6000) & ":" & two(c div 100 mod 60) & "." & two(c mod 100)
+
+var
+  stampAt = -1                              # (2.20: the watch's hundredths its text was made for)
+  stampKept = ""
+
+proc watchStamp(t: float): lent string =
+  ## (2.20) The watch's time as text, made again only when it changed: at rest, never -- the page
+  ## made 600 strings in 120 frames standing still.
+  let c = int(t * 100)
+  if c != stampAt:
+    stampAt = c
+    stampKept = stamp(t)
+  stampKept
 
 # ---- drawing: text in the middle, an arc, digits of dots, a card ----------------------------------
 
@@ -476,13 +489,13 @@ proc stopwatchPage(win: Rect; wide: bool) =
   let top = if wide: max(0, (win.h - dp(460)) div 2) else: 0
   let p = if wide: rect(win.x, win.y + top, win.w div 2, win.h - top) else: win
   text(p.x + m, p.y + dp(40) + rise(0), "Stopwatch", ink, style(bold = true, size = 1.6))
-  text(p.x + m, p.y + dp(66) + rise(0), if s.laps.len > 0: $s.laps.len & " laps" else: "No laps yet",
-       secondaryText(), style(size = 1.4))
+  if s.laps.len > 0:
+    text(p.x + m, p.y + dp(66) + rise(0), keptText(s.laps.len, $s.laps.len & " laps"), secondaryText(), style(size = 1.4))
+  else: text(p.x + m, p.y + dp(66) + rise(0), "No laps yet", secondaryText(), style(size = 1.4))
   let plate = rect(p.x + m, p.y + dp(120) + rise(1), p.w - 2 * m, dp(150))
   card(plate, 28)
-  let str = stamp(t)
-  let pitch = float(plate.w - dp(56)) / dotsWidth(str, 1)
-  dots(float(plate.x + dp(28)), float(plate.y) + float(plate.h) / 2 - 3 * pitch, pitch, str,
+  let pitch = float(plate.w - dp(56)) / dotsWidth(watchStamp(t), 1)
+  dots(float(plate.x + dp(28)), float(plate.y) + float(plate.h) / 2 - 3 * pitch, pitch, watchStamp(t),
        if s.swOn or t == 0: ink else: mixColor(ink, face, 0.45), face)
   if s.swOn: wakeIn(33)
 
@@ -515,9 +528,12 @@ proc stopwatchPage(win: Rect; wide: bool) =
     let y = area.y + (s.laps.high - n) * rowH - lapScroll
     if y + rowH < area.y or y > area.y + area.h: continue
     let own = s.laps[n] - (if n > 0: s.laps[n - 1] else: 0)
-    text(area.x + m, y + dp(10), "Lap " & $(n + 1), secondaryText())
-    centered(float(area.x) + float(area.w) / 2, float(y + rowH div 2), stamp(own), ink, style(bold = true))
-    drawTabular(area.x + area.w - m - textWidth(stamp(s.laps[n])), y + dp(10), stamp(s.laps[n]), secondaryText())
+    # (2.20: a lap's texts made once: a list of laps standing still makes none)
+    text(area.x + m, y + dp(10), keptText(n, "Lap " & $(n + 1)), secondaryText())
+    centered(float(area.x) + float(area.w) / 2, float(y + rowH div 2), keptText(own, stamp(own)), ink,
+             style(bold = true))
+    drawTabular(area.x + area.w - m - textWidth(keptText(s.laps[n], stamp(s.laps[n]))), y + dp(10),
+                keptText(s.laps[n], stamp(s.laps[n])), secondaryText())
     fill(rect(area.x + m, y + rowH - 1, area.w - 2 * m, 1), ui.theme.line)
   popClip()
 
@@ -592,7 +608,7 @@ proc sheet(whole, win: Rect; shown: bool; key: string; h: int): tuple[r: Rect, t
 
 proc wheel(key, name: string; r: Rect; v: var int; n: int) =
   ## Digits a finger drags up and down, as a wheel: `v` of 0 ..< `n`.
-  let hit = control(idOf(key), r, arSlider, name, two(v))
+  let hit = control(idOf(key), r, arSlider, name, keptText(v, two(v)))   # (2.20: made once a value)
   if hit.down and not hit.dragging: dragV = v
   if hit.dragging:                           # (held past its place too)
     if hit.y == hit.startY and hit.x == hit.startX: dragV = v
@@ -620,7 +636,7 @@ proc alarmSheet(whole, win: Rect) =
   let pitch = float(dp(8))
   let (tw, ty) = (dotsWidth("00:00", pitch), float(c.y + dp(176)))
   let x0 = float(mid) - tw / 2
-  dots(x0, ty, pitch, two(draft.h) & ":" & two(draft.m), ink, face)
+  dots(x0, ty, pitch, keptText(draft.h * 60 + draft.m, two(draft.h) & ":" & two(draft.m)), ink, face)
   let half = int(11 * pitch)
   wheel("hours", "Hour", rect(int(x0) - dp(8), int(ty) - dp(14), half + dp(12), int(7 * pitch) + dp(28)), draft.h, 24)
   wheel("minutes", "Minute", rect(int(x0 + 13 * pitch) - dp(4), int(ty) - dp(14), half + dp(12), int(7 * pitch) + dp(28)),
@@ -629,8 +645,9 @@ proc alarmSheet(whole, win: Rect) =
     for i, (name, cx) in [("Hour", int(x0) + half div 2), ("Minute", int(x0 + 13 * pitch) + half div 2)]:
       withId(i):
         var d = 0
-        if buttonAt("up", rect(cx - dp(20), int(ty) - dp(58), dp(40), dp(36)), name & " up", nfPlus, blIconOnly): d = 1
-        if buttonAt("down", rect(cx - dp(20), int(ty + 7 * pitch) + dp(16), dp(40), dp(36)), name & " down", nfMinus,
+        if buttonAt("up", rect(cx - dp(20), int(ty) - dp(58), dp(40), dp(36)), keptText(i, name & " up"), nfPlus,
+                    blIconOnly): d = 1
+        if buttonAt("down", rect(cx - dp(20), int(ty + 7 * pitch) + dp(16), dp(40), dp(36)), keptText(i, name & " down"), nfMinus,
                     blIconOnly): d = -1
         if i == 0: draft.h = (draft.h + d + 24) mod 24 else: draft.m = (draft.m + d + 60) mod 60
 
@@ -671,12 +688,13 @@ proc presetSheet(whole, win: Rect) =
   for i, (name, mins) in Presets:
     withId(i):
       let r = rect(c.x + dp(12), c.y + dp(62) + i * dp(56), c.w - dp(24), dp(50))
-      let hit = control(idOf("preset"), r, arButton, name & ", " & $mins & " minutes")
+      let hit = control(idOf("preset"), r, arButton, keptText(i, name & ", " & $mins & " minutes"))
       if hit.down or mins == s.minutes: roundRect(r, float(dp(16)), mixColor(face, ink, 0.06))
       if mins == s.minutes: disc(float(r.x + dp(16)), float(r.y) + float(r.h) / 2, float(dp(4)), Orange)
       text(r.x + dp(32), r.y + (r.h - lineHeight(style(size = 1.1))) div 2, name, ink, style(size = 1.1))
-      let m = $mins & " min"
-      drawTabular(r.x + r.w - dp(16) - textWidth(m), r.y + (r.h - lineHeight()) div 2, m, secondaryText())
+      # (2.20: the presets' texts made once, not each frame the sheet is up)
+      drawTabular(r.x + r.w - dp(16) - textWidth(keptText(i, $mins & " min")), r.y + (r.h - lineHeight()) div 2,
+                  keptText(i, $mins & " min"), secondaryText())
       if hit.clicked:
         setMinutes(mins)
         presetsOpen = false
@@ -705,6 +723,8 @@ var warmed = false
 # ---- the speed log: the kit's own (0.99.15), in a sheet of the app's ------------------------------------
 
 var logText = ""              # the last recording, as text to copy
+var logLines: seq[tuple[part: string; finding: bool]]   # (2.20: its lines cut to the box, for the length and width ...)
+var logLinesFor = (-1, -1)                               # (... they were cut for)
 
 proc stopLog() =
   ## The kit's text (the app's own lines at its top: `speedLogNote`, said once at the start).
@@ -743,13 +763,18 @@ proc logSheet(whole, win: Rect) =
   roundRect(box, float(dp(14)), mixColor(face, ink, 0.05))
   pushClip(rect(box.x + dp(10), box.y + dp(8), box.w - dp(20), box.h - dp(16)))
   var y = box.y + dp(8)                      # (its findings first: they are what to read)
-  let at = logText.find("FINDINGS")
-  let shown = if logText.len == 0: "No recording yet." elif at >= 0: logText[at .. ^1] & "\n" & logText[0 ..< at] else: logText
-  for line in shown.splitLines:
+  # (2.20: its lines cut to the box once a recording and a width, not each frame the sheet is up)
+  if logLinesFor != (logText.len, box.w):
+    logLinesFor = (logText.len, box.w)
+    logLines.setLen(0)
+    let at = logText.find("FINDINGS")
+    let shown = if logText.len == 0: "No recording yet." elif at >= 0: logText[at .. ^1] & "\n" & logText[0 ..< at] else: logText
+    for line in shown.splitLines:
+      for part in wrapLines(line, int(float(box.w - dp(20)) / 0.8)): logLines.add (part, line.startsWith("  - "))
+  for k in 0 ..< logLines.len:              # (by index: `for (a, b) in` copies each text)
     if y > box.y + box.h: break
-    for part in wrapLines(line, int(float(box.w - dp(20)) / 0.8)):
-      text(box.x + dp(10), y, part, if line.startsWith("  - "): ink else: secondaryText(), small)
-      y += lineHeight(small) + 1
+    text(box.x + dp(10), y, logLines[k].part, if logLines[k].finding: ink else: secondaryText(), small)
+    y += lineHeight(small) + 1
   popClip()
 
 # ---- the tab bar: a dark capsule, its chosen place a pill with its name ---------------------------------

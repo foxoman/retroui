@@ -149,7 +149,7 @@ message, something done, a warning, an error. Made here, no files.
 
 ## videoView
 
-A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `videoTextOff` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).
+A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `setVideoText` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -251,10 +251,11 @@ proc chooseVideoTrack*(key: string; t: VideoTrack)
 (0.99.4) The sound or the subtitles `t` (`videoTracks`) played by the `videoView` of `key`.
 
 ```nim
-proc videoTextOff*(key: string)
+proc setVideoText*(key: string; on: bool)
 ```
 
-(0.99.4) No subtitles for the `videoView` of `key`.
+(0.99.4) False: no subtitles for the `videoView` of `key` (true: nothing -- a subtitle track is
+chosen with `chooseVideoTrack`). 0.99.37: `videoTextOff(key)` before.
 
 ```nim
 proc videoCue*(key: string): string

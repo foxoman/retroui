@@ -5,7 +5,7 @@
 # Requires macOS 10.15+ (Catalina). No external dependencies.
 
 {.compile("cocoa_backend.m", "-fobjc-arc").}
-{.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon -framework CoreVideo -framework OpenGL".}
+{.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon -framework CoreVideo -framework OpenGL -framework IOSurface".}
 
 {.emit: """
 typedef struct {

@@ -3,7 +3,7 @@
 ## used; the file system's times and room on a local disk answered at once; a Lottie's and a 2D
 ## canvas's strokes made with nothing allocated, a gradient's shape and a clipped group drawn by the
 ## GPU beside the rest (test_canvasgpu); a video's pictures copied a word at a time, and taken as
-## dma-bufs where the decoder can (`useDmabufVideo`); a system monitor's numbers written in place.
+## dma-bufs where the decoder can (`setDmabufVideo`); a system monitor's numbers written in place.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 

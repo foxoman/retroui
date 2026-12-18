@@ -8,7 +8,10 @@ import std/os
 import retroui
 import retroui/uirelays/[eglload, screen, input]
 from retroui/gfx import gpuReadBacks
+import retroui/gpubackend
 import harness
+
+gpuPassesWait = true    # (0.99.37: counts what is read back from the first frame -- a pass waited for)
 
 var passed = 0
 template check(cond: bool; what: string) =

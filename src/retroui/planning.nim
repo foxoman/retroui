@@ -57,7 +57,7 @@ proc smallSt(bold = false): TextStyle = style(bold = bold, size = 0.85)
 proc miniButton(id: Id; r: Rect; label: string; enabled = true): bool =
   ## A small flat push button drawn at `r`.
   let hit = interact(id, r, focusable = false, enabled = enabled)
-  if accessOn: accessNode(arButton, label, id = id, r = r, states = accessOff(enabled))
+  if accessOn: accessNode(arButton, label, id = id, r = r, states = accessStates(enabled))
   buttonFace(r, hit.down, rounded = false, bevel = 1, hot = enabled and hovered(r))
   let o = if hit.down: 1 else: 0
   let tw = textWidth(label)
@@ -311,7 +311,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
       if listR(i).contains(ui.panFrom) or (ui.pressed and mouseIn(listR(i))): panLane = i
     if panLane >= 0:
       var ls = state(id + 100 + uint32(panLane))
-      scrollPan2(id + 100 + uint32(panLane), ls.scrollY, laneHi(panLane), boardId, sx, hiX, view)
+      scrollPanXY(id + 100 + uint32(panLane), ls.scrollY, laneHi(panLane), boardId, sx, hiX, view)
       state(id + 100 + uint32(panLane)) = ls
     else:
       scrollPan(boardId, sx, hiX, view, sideways = true)
@@ -773,7 +773,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed: ui.wheelUsed = true
     let rowsR = rect(r.x, tl.y, r.w, tl.h)
     if tl.contains(ui.panFrom) or (ui.pressed and mouseIn(tl)):
-      scrollPan2(id + 61, sy, hiYg, id + 62, sx, hiXg, rowsR)
+      scrollPanXY(id + 61, sy, hiYg, id + 62, sx, hiXg, rowsR)
     else:
       scrollPan(id + 61, sy, hiYg, rowsR)
   # the keys
@@ -1865,7 +1865,7 @@ proc orgChart*(nodes: var seq[OrgNode]; sel: var int; height = -1;
     scrollWheel(id + 62, sx, max(0, cW - view.w), view, dp(60), sideways = true)
     scrollWheel(id + 61, sy, max(0, cH - view.h), view, 3 * FontH)
     if mouseIn(view) and ui.wheel != 0 and not ui.wheelUsed: ui.wheelUsed = true
-    scrollPan2(id + 61, sy, max(0, cH - view.h), id + 62, sx, max(0, cW - view.w), view)
+    scrollPanXY(id + 61, sy, max(0, cH - view.h), id + 62, sx, max(0, cW - view.w), view)
   if focused and canInput() and not ui.keyUsed and sel >= 0:
     let p = nodes[sel].parent
     let sibs = if p in 0 ..< n and p != sel: L.kids[p] else: L.roots

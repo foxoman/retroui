@@ -804,6 +804,12 @@ example("styledtext", "styledText, link, badge",
     badge("3")
     badge("NEW", color(0, 128, 0))
 
+example("streamingtext", "streamingText",
+        "Text that grows as it comes -- a model's answer streamed in, a log, a transcript --: what came since the frames before fades in, piece by piece, instead of popping up. Laid out as `paragraph`; the first time a text is seen it shows whole.",
+        360, 70, ["streamingText"], std3):
+  streamingText("The answer comes a few words at a time, and the newest fade in from the colour under them.",
+                key = "answer")
+
 example("icons", "icon, iconLabel, image",
         "The 109 pixel icons of the 3.1 manner (`px...`) and the Nerd Fonts symbols (`nf...`) are text: `icon` draws one, `iconLabel` one with a label. `image` draws an `Icon` at its size.",
         360, 110, ["icon", "iconLabel", "image"], std3):
@@ -3396,10 +3402,10 @@ example("view3d", "view3d",
   view3d(modelScene, modelCam, height = 240)
 
 example("model3d", "Models: parts and clips",
-        "A model's parts are nodes the app finds by name and moves, turns, hides and tints; its clips play. Models come from Blender and every 3D tool as glTF (`loadGltf` in `retroui/gltf`; a `.blend` through Blender: `loadModel3`, or once with `retrokit model`), or are made in code. The picture is a car made in code, its door's clip half played.",
+        "A model's parts are nodes the app finds by name and moves, turns, hides and tints; its clips play. Models come from Blender and every 3D tool as glTF (`loadGltf` in `retroui/gltf`; a `.blend` through Blender: `loadScene`, or once with `retrokit model`), or are made in code. The picture is a car made in code, its door's clip half played.",
         380, 260, ["play", "stop", "isPlaying", "animate", "seekAnimation", "animationNames", "nodeNames",
                    "setVisible", "tint", "turnNode", "moveNode", "recolor", "findNode", "newNode", "addNode",
-                   "loadGltf", "loadModel3", "toGlb", "view3dOnGpu", "view3dPicture"], @[ssNormal, ssDark]):
+                   "loadGltf", "loadScene", "toGlb", "view3dOnGpu", "view3dPicture"], @[ssNormal, ssDark]):
   var car3d = carScene()
   var car3dCam = camera3(yaw = 35, pitch = 18)
   fitView(car3d, car3dCam)
@@ -3840,9 +3846,9 @@ do:
     label "An animated GIF"
 
 example("videoview", "videoView",
-        "A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `videoTextOff` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).",
+        "A video with play, pause, a position bar and the time: a file or a web address (HLS where the system plays it), played by the system's own player and drawn by the kit in the window -- Media Foundation on Windows, AVFoundation on macOS and iOS, GStreamer on Linux, Android's VideoView. Space plays and pauses. `videoFullScreen(key, true)` gives it the whole screen: on Android the phone turned on its side, the system's bars out of the way. On Android the player lies under the app's picture (0.99.3): shown over the app's drawing its place is left clear and the app's menus and dialogs are drawn over it, it stays playing; `under = true` puts it under the drawing -- a caption, a play button, a fade of the app's drawn on it -- the same player, going from one to the other. A stream's own `headers` (User-Agent, Referer) go with each request; `preloadVideo` opens one ahead, paused and unseen; `videoTracks`, `chooseVideoTrack`, `setVideoText` and `videoCue` -- its sounds and subtitles, and the subtitles' words now -- where the system's player says (AVFoundation on macOS and iOS; on Android `retro_exoplayer`'s `streamView`) (0.99.4).",
         420, 280, ["videoView", "closeVideo", "videoPlayersOpen", "videoFullScreen", "preloadVideo", "videoTracks", "chooseVideoTrack",
-                   "videoTextOff", "videoCue", "VideoTrack"], std3):
+                   "setVideoText", "videoCue", "VideoTrack"], std3):
   let movie = getHomeDir() / "Videos" / "Harbour.avi"
 do:
   videoView(movie, height = 260)

@@ -669,8 +669,19 @@ proc animateAt*(id: Id; target: float; how: Animation = springSmooth): float =
   if how.ms > 0: easedToAt(id, target, how.ms, how.curve, how.side)
   else: sprungAt(id, target, how.spring)
 
+proc colorAnimation*(how: Animation): Animation =
+  ## (0.99.37) `how` for a colour, a fade, a blur: a spring that would go past -- `springBouncy`,
+  ## `springSnappy` -- comes to rest without going past (its damping 1, its response kept); a
+  ## timed curve as it is, but one that goes past (`cvBack`, `cvElastic`) eased instead. A place
+  ## may bounce; a colour that bounces flashes, a fade blinks.
+  result = how
+  if how.ms <= 0: result.spring.damping = max(1.0, how.spring.damping)
+  elif how.curve in {cvBack, cvElastic}: result.curve = cvCubic
+
 proc animateAt*(id: Id; target: Color; how: Animation = springSmooth): Color =
-  ## `animate` for a color of your own id: each channel on its way.
+  ## `animate` for a color of your own id: each channel on its way -- (0.99.37) never past it, the
+  ## way bouncing or not (`colorAnimation`).
+  let how = colorAnimation(how)
   template ch(k: uint32; v: uint8): uint8 =
     uint8(clamp(round(animateAt(mixId(id, k), float(v), how)), 0.0, 255.0))
   Color(r: ch(1, target.r), g: ch(2, target.g), b: ch(3, target.b), a: ch(4, target.a))

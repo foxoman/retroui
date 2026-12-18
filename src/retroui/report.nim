@@ -1831,7 +1831,7 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
     scrollWheel(sxId, ix, hiX, view, dp(48), sideways = true)
     scrollWheel(syId, iy, hiY, view, dp(48))
     if mouseIn(view) and ui.wheel != 0 and not ui.wheelUsed: ui.wheelUsed = true
-    scrollPan2(syId, iy, hiY, sxId, ix, hiX, view)
+    scrollPanXY(syId, iy, hiY, sxId, ix, hiX, view)
   sy = float(iy)
   sx = float(ix)
   if canInput():

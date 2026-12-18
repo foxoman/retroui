@@ -3519,6 +3519,10 @@ proc layoutPlain(t: TextData): TextLayout =
         for j in k ..< e:
           let cp = chars[j].nominal
           if cp >= 32 and cp notin [0x200C, 0x200D, 0x200E, 0x200F] and not fc.hasGlyph(cp) and cut == e: cut = j
+          # (0.99.37: an emoji's look asked for -- U+FE0F after it -- and taken from a font of emoji:
+          # not shaped by the run's font, which has the character too now -- FreeSans's sun)
+          if j + 1 < paraEnd and chars[j + 1].cp == 0xFE0F and chars[j].face != nil and chars[j].face != fc and
+             cut == e: cut = j
           if cp in 0x0E31 .. 0x0E4E and isMark(cp) and not fc.placesMark(fc.glyphOf(cp)): thai = true
         if thai:
           k = e

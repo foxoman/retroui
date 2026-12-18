@@ -58,6 +58,7 @@ var
   vdWarmAt: int                   # (0.99.7: how far `vdWarm` has gone through `vdWarmList`)
   vdCacheDirty: bool              # (a pipeline made since the cache was kept on the disk)
   vdIndex: GpuBuf
+  vdBack: GpuBuf                  # (0.99.37: the buffer a read back goes through, kept -- `vdBackBuf`)
   vdCorners: GpuBuf               # (0.99.23: the square's four corners, each record's instance of them)
   vdPools: array[2, VkObj]
   vdPoolEpoch: array[2, int]
@@ -286,6 +287,14 @@ type VdPipeBuild = object
   fbInfo: VkCreationFeedbackInfo
 
 var vdFromCache, vdCompiled: int         ## (0.99.29: the pipelines made, found in the cache or not)
+
+var   # (0.99.37: a pass's pipelines made on a thread of their own -- `vdSoonStart`)
+  vdSoonJob: seq[ref VdPipeBuild]        # (the batch the thread makes: not touched here while it runs)
+  vdSoonFinished: Atomic[bool]
+  vdSoonThread: Thread[void]
+  vdSoonRunning = false                  # (a batch given to the thread, not taken back yet)
+  vdSoonAsked: set[VdProg]               # (asked while one ran: the next batch)
+  vdSoonMade: int                        # (pipelines made on the thread this run)
 
 proc vdCounted(x: VdPipeBuild) =
   ## (a pipeline made: counted as found in the cache or made anew, where the device says)
@@ -644,6 +653,9 @@ when androidApp:
     vdVideoVs = videoVertSpirv   # (the shaders' words where the C side may keep pointing)
     vdVideoFs = videoFragSpirv
 
+proc vdSoonTake(wait = false)
+  ## (0.99.37: the batch of passes' pipelines the thread made, once it is done, put with the others)
+
 proc vdForgetDevice() =
   ## (0.99.29: the device lost -- a GPU reset, a driver's: VK_ERROR_DEVICE_LOST --, its frames' things
   ## let go of: the window's swapchain and surface destroyed -- a window has one swapchain, the new
@@ -651,6 +663,7 @@ proc vdForgetDevice() =
   ## instance and device, and the GPU draws again, the CPU meanwhile)
   # shortcut: the images, pipelines and pools of the lost device are not destroyed one by one -- left
   # with it, the kit trying three times a run (`gpuLosses`); destroyed one by one if a driver keeps much
+  vdSoonTake(wait = true)
   if vk.dev != nil and gSwap != 0 and gf.destroySwapchain != nil: gf.destroySwapchain(vk.dev, gSwap, nil)
   if vk.inst != nil and gSurface != 0 and gf.destroySurface != nil: gf.destroySurface(vk.inst, gSurface, nil)
   gf = GlFns()
@@ -697,6 +710,7 @@ proc vdForgetDevice() =
   vdPipes.clear()
   vdWarmAt = 0
   vdIndex = GpuBuf()
+  vdBack = GpuBuf()
   vdCorners = GpuBuf()
   vdPools = default(typeof(vdPools))
   vdNearest = 0
@@ -714,6 +728,9 @@ proc vdForgetDevice() =
                 " (a GPU reset): made again, the processor drawing meanwhile")
 
 proc vdStop() {.nimcall.} =
+  vdSoonTake(wait = true)
+  vdSoonAsked = {}
+  gpuPassesComing = false
   if not gLost: vdCacheSave()           # (0.99.29: a lost device's pipelines not kept)
   gpuPresentId = nil
   gpuGlassNs = nil
@@ -745,11 +762,73 @@ const vdWarmList = block:
       l.add (vpInst, b, rgba)
   l
 
+# ---- (0.99.37) a pass's pipelines made on a thread of their own ---------------------------------------
+# With no pipeline cache read (the first start, a new device), a pass asked for before its pipelines are
+# made says it cannot this frame -- the kit draws it the other way: the glass in its cheaper form or from
+# the frame read back, the rows drawn again, no lens -- and they are made on a thread, not in the frame:
+# a pipeline not in the cache took 20-70 ms of a Maleoon's frame. `gpuPassesWait` waits as before.
+
+proc vdSoonWork() {.thread.} =
+  {.cast(gcsafe).}:
+    let make = gf.createGraphicsPipelines
+    for x in vdSoonJob:
+      if x.info.renderPass == 0: continue
+      if make(vk.dev, vdCache, 1, addr x.info, nil, addr x.made) != 0: x.made = 0
+    vdSoonFinished.store(true)
+
+proc vdSoonTake(wait = false) =
+  ## (`wait`: waited for)
+  if not vdSoonRunning or (not wait and not vdSoonFinished.load): return
+  joinThread(vdSoonThread)
+  vdSoonRunning = false
+  for x in vdSoonJob:
+    if x.made == 0: continue
+    if vdPipes.getOrDefault(x.key) == 0:
+      vdPipes[x.key] = x.made
+      vdCacheDirty = true
+      vdCounted(x[])
+      inc vdSoonMade
+    elif gf.destroyPipeline != nil: gf.destroyPipeline(vk.dev, x.made, nil)   # (made here meanwhile)
+  vdSoonJob.setLen(0)
+  gpuPassesComing = vdSoonAsked != {}
+  gpuPassesCame = true
+
+addExitProc(proc () =
+  # (the program ended -- an exception, `quit` -- with the thread still making: it ends first, the device
+  # not let go of under it)
+  if vdSoonRunning: joinThread(vdSoonThread))
+
+proc vulkanPassPipesApart*(): int = vdSoonMade
+  ## (0.99.37) The passes' pipelines made on their own thread this run -- a pass asked for before they
+  ## were made, drawn the other way that frame (`gpuPassesWait` false).
+
+proc vdSoonStart() =
+  ## (the passes asked for, each with the ways it is drawn -- `vdWarmList`'s --, given to the thread)
+  if vdSoonRunning or vdSoonAsked == {}: return
+  for p in vdSoonAsked:
+    var want = @[(p, vbCopy, true)]
+    for w in vdWarmList:
+      if w[0] == p and w notin want: want.add w
+    for (wp, b, rgba) in want:
+      let bgra = not rgba and gDirect and gSwapFmt == FmtBgra8
+      if vdPipes.getOrDefault(vdKey(wp, b, rgba, bgra)) != 0: continue
+      let x = new VdPipeBuild
+      x[].vdFill(wp, b, rgba, bgra)
+      vdSoonJob.add x
+  vdSoonAsked = {}
+  if vdSoonJob.len == 0: return
+  vdSoonFinished.store(false)
+  vdSoonRunning = true
+  gpuPassesComing = true
+  createThread(vdSoonThread, vdSoonWork)
+
 proc vdWarm(): bool {.nimcall.} =
   ## (0.99.7) One more pass's pipeline made while nothing moves -- made at its first use, it stopped a
   ## frame (a scrolled view's first move: 69 ms on a Maleoon tablet) --; then the pipelines made kept
   ## on the disk (Android may end the app without `stop`). False when there is nothing left to do.
   if not vdMade or not gStarted: return false
+  vdSoonTake()
+  vdSoonStart()
   while vdWarmAt < vdWarmList.len:
     let (p, b, rgba) = vdWarmList[vdWarmAt]
     inc vdWarmAt
@@ -758,6 +837,7 @@ proc vdWarm(): bool {.nimcall.} =
     if vdPipes.getOrDefault(vdKey(p, b, rgba, bgra)) != 0: continue
     discard vdPipe(p, b, rgba, bgra)
     return true
+  if vdSoonRunning: return true          # (the cache kept once the thread is done with it)
   if vdCacheDirty:
     vdCacheDirty = false
     vdCacheSave()
@@ -1192,14 +1272,36 @@ proc vdEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.n
   vdTargetFrame = backFrame
 
 proc vdCanPass(f: FxPass): bool {.nimcall.} =
-  vdMade and vdPipe(vdProgOf(f), vbCopy, true) != 0
+  if not vdMade: return false
+  let p = vdProgOf(f)
+  if vdPipes.getOrDefault(vdKey(p, vbCopy, true, false)) != 0: return true
+  # (a cache read from the disk: most likely in it -- made from it in a millisecond, as before; none, the
+  # first start or a new device: compiled, 20-70 ms a pipeline on a Maleoon -- made apart)
+  if f == fxBlit or gpuPassesWait or vdCacheHad: return vdPipe(p, vbCopy, true) != 0
+  # (0.99.37: not made yet -- on the thread, this frame drawn the other way)
+  vdSoonTake()
+  if vdPipes.getOrDefault(vdKey(p, vbCopy, true, false)) != 0: return true
+  vdSoonAsked.incl p                     # (given to the thread as the frame ends: all it asked for at once)
+  gpuPassesComing = true
+  if profOn: profCount("GPU passes drawn the other way, their pipelines being made", 1)
+  false
+
+proc vdBackBuf(bytes: int): ptr GpuBuf =
+  ## (0.99.37) The kept buffer for a read back of `bytes`: one made and let go of at each read -- a
+  ## frosted glass read back, the frame read into a driver's buffer each frame -- asked the driver for
+  ## memory each time
+  if vdBack.buf == 0 or vdBack.cap < bytes:
+    let cap = max(bytes, vdBack.cap * 3 div 2)
+    if vdBack.buf != 0: freeBuf(vdBack)
+    vdBack = newBuf(cap)
+  addr vdBack
 
 proc vdReadTurned(t: int; r: Rect; into: var seq[uint32]) =
   ## (0.99.25: the part `r` -- within the target, rows from the top -- of a window's image turned, read
   ## as it lies and turned back: its rows from the top, A, R, G, B)
   if not vdEnsure(): return            # (the commands begun again after a read before it waited)
   let q = imageRect(gTexes[t - 1], r)
-  var back = newBuf(q.w * q.h * 4)
+  let back = vdBackBuf(q.w * q.h * 4)
   if back.buf == 0: return
   let old = gTexes[t - 1].layout
   toLayout(t, LayoutSrc)
@@ -1220,7 +1322,6 @@ proc vdReadTurned(t: int; r: Rect; into: var seq[uint32]) =
         let k = (iy * q.w + ix) * 4
         into.add (uint32(p[k + 3]) shl 24) or (uint32(p[k + rc]) shl 16) or (uint32(p[k + 1]) shl 8) or
                  uint32(p[k + bc])
-  freeBuf(back)
 
 proc vdReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
   let t = vdTarget
@@ -1238,7 +1339,7 @@ proc vdReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
   let w = min(r.w, tw - x)
   let h = min(r.h, th - y)
   if w <= 0 or h <= 0: return
-  var back = newBuf(w * h * 4)
+  let back = vdBackBuf(w * h * 4)
   if back.buf == 0: return
   let old = gTexes[t - 1].layout
   toLayout(t, LayoutSrc)
@@ -1256,7 +1357,6 @@ proc vdReadBack(r: Rect; into: var seq[uint32]) {.nimcall.} =
         let k = row + i * 4
         into.add (uint32(p[k + 3]) shl 24) or (uint32(p[k + rc]) shl 16) or (uint32(p[k + 1]) shl 8) or
                  uint32(p[k + bc])
-  freeBuf(back)
 
 proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: openArray[Rect]): seq[Rect] =
   ## (0.99.7: the frame's parts `rects` -- all of it, none given or the buffer new -- read into a
@@ -1296,7 +1396,7 @@ proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: open
                                   y: (if up: int32(r.y) else: int32(th - r.y - r.h)), w: uint32(r.w), h: uint32(r.h),
                                   d: 1)
     total += r.w * r.h * 4
-  var back = newBuf(total)
+  let back = vdBackBuf(total)
   if back.buf == 0: return
   let old = gTexes[t - 1].layout
   toLayout(t, LayoutSrc)
@@ -1316,10 +1416,10 @@ proc vdReadInto(px: ptr UncheckedArray[uint32]; stride, pw, ph: int; rects: open
       at += r.w * r.h
     result = parts
     vdPixelsFresh = false
-  freeBuf(back)
 
 proc vdPresent(damage: openArray[Rect]): bool {.nimcall.} =
   endPass()
+  vdSoonStart()                          # (0.99.37: the passes the frame asked for and did not have)
   vdSetsLast = vdSetsNow
   vdSetsNow = 0
   vdTarget = gFrame
@@ -1335,6 +1435,7 @@ proc vdTrim() {.nimcall.} =
   ## (short of memory, in the background, at rest -- 0.99.11 --: what is done with freed, and the
   ## frame's own image where the window's swapchain holds what is shown: a screen's worth)
   dropOwnImage()
+  if vdBack.buf != 0: freeBuf(vdBack)      # (0.99.37: made again at the next read back)
   if vdTurnPic > 0 and vdTurnPic <= gTexes.len: dropTex(gTexes[vdTurnPic - 1])   # (0.99.25: made again when needed)
   collect()
   vkTrimBlocks()                 # (0.99.26: the blocks left empty)

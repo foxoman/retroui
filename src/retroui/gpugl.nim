@@ -47,6 +47,7 @@ var
   glPassFailed: array[FxPass, bool]
   glEffectProgs: Table[int, int]    ## (0.99.34: an app's effects' programs by their number; 0 failed)
   glPassAhead: array[FxPass, GLuint]   ## (0.99.34: linked ahead by the driver's threads, not looked at yet)
+  glPassLater: set[FxPass]             ## (0.99.37: asked while the driver's threads were at it: drawn the other way)
   glParallel = false              ## (0.99.34: the driver compiles on threads of its own)
   glPassVbo: GLuint
   glMaskNow, glColorNow: GLuint   ## (the atlases on units 0 and 1)
@@ -326,6 +327,8 @@ proc glDropState() =
   for p in glPassProgs.mitems: p = 0
   for f in glPassFailed.mitems: f = false
   for p in glPassAhead.mitems: p = 0
+  glPassLater = {}
+  gpuPassesComing = false
   glEffectProgs.clear()
   glPassVbo = 0
   glMaskNow = 0
@@ -822,11 +825,24 @@ proc glCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
   gl.bindTexture(GL_TEXTURE_2D, 0)
   true
 
+proc glLinkDone(p: GLuint): bool =
+  ## (0.99.37: the driver's threads done with a program linked ahead -- GL_COMPLETION_STATUS_KHR --:
+  ## asking its link status before would wait for them)
+  var done: GLint = 1
+  gl.getProgramiv(p, GLenum(0x91B1), addr done)
+  discard gl.getError()                # (a driver that does not know it: done)
+  done != 0
+
 proc glPassProgram(f: FxPass): GLuint =
   if glPassProgs[f] != 0 or glPassFailed[f]: return glPassProgs[f]
   # (frosted glass's sums of whole levels, the copies' places want 32-bit floats: without them, the CPU)
   let (vs, fs) = passShaders(f)
   var p: GLuint
+  if glPassAhead[f] != 0 and not gpuPassesWait and f != fxBlit and not glLinkDone(glPassAhead[f]):
+    # (0.99.37: still compiling -- not waited for: this frame draws it the other way)
+    glPassLater.incl f
+    gpuPassesComing = true
+    return 0
   if glPassAhead[f] != 0:
     # (0.99.34: linked ahead -- asked now, waited for only if the driver is not done)
     p = glPassAhead[f]
@@ -840,6 +856,10 @@ proc glPassProgram(f: FxPass): GLuint =
   if p == 0: p = glLink(vs, fs, needHigh = true)   # (as GLSL ES 1.00 too, if 3.00 was refused)
   if p == 0: glPassFailed[f] = true
   glPassProgs[f] = p
+  if f in glPassLater:
+    glPassLater.excl f
+    gpuPassesComing = glPassLater != {}
+    gpuPassesCame = true
   p
 
 proc glParams(p: GLuint; sh: GlShader; params: openArray[float32]) =
@@ -965,6 +985,21 @@ proc glPresent(damage: openArray[Rect]): bool {.nimcall.} =
   if damage.len > 0 and gpuRelays.swapGpuDamage != nil: gpuRelays.swapGpuDamage(damage)
   else: gpuRelays.swapGpu == nil or gpuRelays.swapGpu()
 
+proc glWarm(): bool {.nimcall.} =
+  ## (0.99.37) One more pass's program linked while nothing moves -- the frosted glass, the blurs, the
+  ## rows moved: linked at its first use, it stopped that frame --, one the driver's threads still
+  ## compile left to them; then the programs linked kept on the disk. False when nothing is left.
+  if glGen < 0 or glProg == 0: return false
+  for f in FxPass:
+    if glPassProgs[f] != 0 or glPassFailed[f]: continue
+    if glPassAhead[f] != 0 and not glLinkDone(glPassAhead[f]): continue
+    discard glPassProgram(f)
+    return true
+  if glBinsNew:
+    glBinsSave()
+    return true
+  false
+
 proc glTrim() {.nimcall.} =
   ## (0.99.24: short of memory, in the background, at rest -- the programs linked since kept on the
   ## disk; Android may end the app without `stop`)
@@ -976,6 +1011,6 @@ proc glBackend(): GpuBackend {.nimcall.} =
              freeTexture: glFreeTexture, target: glTarget, clip: glClip, clear: glClear, draw: glDraw,
              drawInst: glDrawInst,
              copyOut: glCopyOut, fx: glFx, effect: glEffect, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
-             drawCalls: proc (): int {.nimcall.} = glCalls)
+             drawCalls: proc (): int {.nimcall.} = glCalls, warm: glWarm)
 
 gpuBackendMakers[gaGl] = glBackend

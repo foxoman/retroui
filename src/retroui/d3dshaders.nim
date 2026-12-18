@@ -8,13 +8,17 @@
 ## it unrolled) passes Direct3D over for the next API, and the next starts of this version skip it.
 ## (0.99.34) Each compile in a process of its own -- the app's own program, started with
 ## `--retro-d3d-compile` --, ended when it runs past its time: a stuck compiler costs nothing after.
+## (0.99.37) The kit's own shaders come compiled already, for shader model 5 (`d3dbuilt`, made by
+## `python3 tools/shaders.py --dxbc`): the first start compiles nothing and Windows' compiler is not
+## loaded; a level 10 device's model 4, an app's effects, and a shader the device does not take are
+## compiled as before (`d3dBuiltShaders = false`, `RETRO_D3D_BUILT=0`: all of them).
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 when defined(windows):
   import std/[os, strutils, locks, monotimes, times, osproc]
   from std/cmdline import commandLineParams
-  import gpubackend, gpushaders
+  import gpubackend, gpushaders, d3dbuilt
   import uirelays/screen
   import uirelays/drivers/winimport
 
@@ -41,6 +45,24 @@ when defined(windows):
     result = 0xcbf29ce484222325'u64
     for c in s:
       result = (result xor uint64(ord(c))) * 0x100000001b3'u64
+
+  var d3dBuiltShaders* = getEnv("RETRO_D3D_BUILT") != "0"
+    ## (0.99.37) The kit's shaders taken as they were compiled when the kit was made (`d3dbuilt`), not
+    ## compiled on the device; false (`RETRO_D3D_BUILT=0`): compiled by Windows' own compiler, as
+    ## before 0.99.37. Read as each shader is asked for.
+
+  proc setD3dBuiltShaders*(on: bool) =
+    ## (0.99.37) The kit's shaders taken as compiled with the kit, or compiled on the device
+    ## (`d3dBuiltShaders`: read it).
+    d3dBuiltShaders = on
+
+  proc builtShader(hlsl, target: string): string =
+    ## (the DXBC made with the kit of this very HLSL for `target`; "" none)
+    if not d3dBuiltShaders: return ""
+    let key = fnv64(target & "\0" & hlsl)
+    for b in builtDxbc:
+      if b.key == key and b.target == target: return b.code
+    ""
 
   proc keptPath(hlsl, target: string; prefix = "d3d-"): string =
     if gpuCacheFolder.len == 0: ""
@@ -181,6 +203,9 @@ when defined(windows):
     ## and kept; `fresh`: compiled again, the kept one thrown away. 0.99.33: compiled on the
     ## compiling thread, waited for 15 seconds at most: longer, Direct3D passed over -- for this
     ## start and this version's next, #15)
+    if not fresh and prefix == "d3d-":
+      let b = builtShader(hlsl, target)
+      if b.len > 0: return b
     let path = keptPath(hlsl, target, prefix)
     if path.len > 0 and not fresh:
       try:
@@ -334,6 +359,7 @@ when defined(windows):
     if stuckBefore(): return
     for (vs, fs, bytes) in d3dPrograms:
       for (hlsl, target) in [(vs, "vs_5_0"), (fs, "ps_5_0")]:
+        if builtShader(hlsl, target).len > 0: continue     # (0.99.37: made with the kit)
         let path = keptPath(hlsl, target)
         if path.len == 0 or not fileExists(path): discard ask(hlsl, target, false)
 

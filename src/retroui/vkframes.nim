@@ -1326,6 +1326,11 @@ proc vulkanTurn*(): int = gTurn
   ## than its own way, the frames drawn turned on them so the system need not turn each --: 0 not,
   ## 1 a quarter, 2 a half, 3 three quarters (`RETRO_VULKAN_PREROTATE=0`: never).
 
+proc vulkanSuboptimalKept*(): int = gSuboptimalKept
+  ## (0.99.37) How many times the system said the swapchain was suboptimal with the window as it
+  ## was -- its size and its way round the same --, and the swapchain was kept, not made again (a
+  ## Maleoon said it as its screen went from 60 to 120 Hz).
+
 proc vulkanIncremental*(): bool = vk.incremental
   ## (0.99.25) Vulkan tells the system what changed with each frame it shows
   ## (VK_KHR_incremental_present: the device has it and `setVulkanIncremental` left it on).

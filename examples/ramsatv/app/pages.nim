@@ -1132,8 +1132,9 @@ proc infoPage() =
     if button("Trailer", enabled = info.trailer.len > 0): trailerOpen = true
     if button(if isFav(c): "Starred" else: "Star"): toggleFav(c)
     let tk = titleKey(c)
-    if button(nfThumbsUp & (if tk in liked: "  \xE2\x9C\x93" else: "")): thumb(c, true)
-    if button(nfThumbsDown & (if tk in disliked: "  \xE2\x9C\x93" else: "")): thumb(c, false)
+    # (the kit's 0.99.37: the icons' check, not U+2713 -- FreeSerif alone has that, unpacked for it: 17 ms)
+    if button(if tk in liked: keptText(1, nfThumbsUp & "  " & nfCheck) else: nfThumbsUp): thumb(c, true)
+    if button(if tk in disliked: keptText(2, nfThumbsDown & "  " & nfCheck) else: nfThumbsDown): thumb(c, false)
     if not series and canKeep(c):
       let pct = dlPct(cleanTitle(c.name).title)
       if button(if pct >= 0: $pct & " %" else: "Download"):
@@ -1285,7 +1286,7 @@ proc selfTestPage() =
   let ev = showVideo(vr, TestStream, chan(name = "Player test", kind = ckLive))
   let secs = (ui.now - testSince) div 1000
   proc line(name: string; ok: bool; waiting = false; extra = "") =
-    label((if ok: "\xE2\x9C\x93  " elif waiting: "...  " else: "\xE2\x9C\x97  ") & name &
+    label((if ok: nfCheck & "  " elif waiting: "...  " else: nfTimes & "  ") & name &
           (if extra.len > 0: "  (" & extra & ")" else: ""),
           color = if ok: color(120, 220, 150) elif waiting: ui.theme.gray else: color(230, 120, 120))
   when defined(android):

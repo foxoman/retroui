@@ -4541,7 +4541,8 @@ proc x11StopGpu() =
 
 proc initX11Driver*() =
   surfaceRelays = SurfaceRelays(lockSurface: x11LockSurface,
-                                presentSurface: x11PresentSurface)
+                                presentSurface: x11PresentSurface,
+                                dropSurface: dropShm)
   accessRelays = AccessRelays(start: x11AccessStart, update: atspiUpdate)
   textCaretRelay = x11TextCaret
   gpuRelays = GpuRelays(

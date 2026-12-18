@@ -1047,7 +1047,7 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   (a Firefox extension put in from its .xpi's address, turned off, taken out); tabs asleep free
   their engine's memory on Linux too -- some 100 MB a page with WebKitGTK; left alone it asks its
   engine nothing (WebKitGTK says when a page changed); the handbook tells all of it;
-- (0.8.1, the kit's 0.99.34) each tab a web process of its own (`webShareProcess = false`): a tab
+- (0.8.1, the kit's 0.99.34) each tab a web process of its own (`setWebShareProcess(false)`): a tab
   asleep lets its process go with its memory, where pages sharing one would keep it while one of
   them is awake;
 - (0.8.2, the kit's 0.99.35) the web engine started while the window is made
@@ -1413,7 +1413,11 @@ calls into the system, the memory -- is what each of Dial's reports to the kit w
 words are made ahead (`warmText`) so its first frame has its letters ready. (2.19, the kit's
 0.99.34) Its World page works out the cities' times, offsets and days once a minute, not each
 frame, and its dots cost a quarter of what they did (the kit's `disc` and `discs`): a phone's
-speed log had the page at 9 to 29 ms of the app's own time a frame.
+speed log had the page at 9 to 29 ms of the app's own time a frame. (2.20, the kit's 0.99.37)
+Its Stopwatch and World pages at rest make nothing: the running time's text is made once a
+hundredth, the laps', the alarm wheel's and the buttons' words once each (`keptText`), the speed
+log's lines once a change -- 609 and 212 allocations at rest before, none now
+(`tools/restallocs.sh dial@Stopwatch dial@World`, in CI).
 
 ```sh
 nim c -r -d:release examples/dial.nim
@@ -1486,7 +1490,9 @@ On Android its player is the kit's (`packages/retro_exoplayer`, Media3), with FF
 decoders for AC-3, DTS and TrueHD carried in `glue/lib/` and the script that builds them in
 `glue/ffmpeg/` (the sources it is built from are in its README). That is why this folder is
 under the GPL, version 3, and the rest of the kit MIT. Film details come from TMDB and OMDb only
-with your own keys, typed in the app.
+with your own keys, typed in the app. (The kit's 0.99.37) A title's thumbs up and down, once
+chosen, carry the icons' check (`nfCheck`), and its keys' test lines a check and a cross:
+no text in it brings FreeSerif in.
 
 ```sh
 nim c -r -d:release --threads:on examples/ramsatv/ramsatv.nim

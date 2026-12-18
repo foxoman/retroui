@@ -109,9 +109,9 @@ proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = 10;
     focusAt(rect(xOf(v) - tw div 2, r.y, tw, tht))
   if accessOn:
     # (its two ends, as two sliders in a group)
-    accessBegin(arGroup, "", r, accessSubId(id, 2), accessOff(enabled), takesLabel = true)
+    accessBegin(arGroup, "", r, accessSubId(id, 2), accessStates(enabled), takesLabel = true)
     for (v, k, n) in [(lo, 0, "From"), (hi, 1, "To")]:
-      let i = accessNode(arSlider, tr(n), $v, accessOff(enabled), (if k == 0: id else: hid),
+      let i = accessNode(arSlider, tr(n), $v, accessStates(enabled), (if k == 0: id else: hid),
                          rect(xOf(v) - tw div 2, r.y, tw, tht))
       accessRange(i, float(minV), float(maxV), float(v))
       if (k == 0 and hit.focused) or (k == 1 and hit2.focused): accessFocus(i)
@@ -141,7 +141,7 @@ proc menuButton*(label: string; items: openArray[string]; w = 0; enabled = true)
   arrow(r.x + r.w - dp(11) + o, r.y + r.h div 2 + o, dDown, if enabled: th.text else: th.gray)
   if accessOn:
     accessNode(arButton, label, id = bid, r = r,
-               states = accessOff(enabled) + {asExpandable} + (if open: {asExpanded} else: {}))
+               states = accessStates(enabled) + {asExpandable} + (if open: {asExpanded} else: {}))
   if hit.focused and dropKey(): hit.clicked = true
   if hit.clicked or (enabled and mnemonicHit(label)) or (hit.focused and keyHit(KeyDown)):
     openPopupMenu(key, r.x, r.y + r.h)
@@ -181,9 +181,9 @@ proc splitButton*(label: string; items: openArray[string]; w = 0; enabled = true
   arrow(drop.x + drop.w div 2 + o2, drop.y + drop.h div 2 + o2, dDown, if enabled: th.text else: th.gray)
   if mh.focused: focusDots(inset(main, 3))
   if accessOn:
-    accessNode(arButton, label, id = mainId, r = main, states = accessOff(enabled))
+    accessNode(arButton, label, id = mainId, r = main, states = accessStates(enabled))
     accessNode(arButton, plainName(label) & ": more", id = dropId, r = drop,
-               states = accessOff(enabled) + {asExpandable} + (if open: {asExpanded} else: {}))
+               states = accessStates(enabled) + {asExpandable} + (if open: {asExpanded} else: {}))
   result.clicked = mh.clicked or (enabled and mnemonicHit(label))
   if dh.clicked or (mh.focused and dropKey()):
     openPopupMenu(key, r.x, r.y + r.h)
@@ -241,7 +241,7 @@ proc tagInput*(tags: var seq[string]; text: var string; w = 0; enabled = true;
     let xh = interact(xid, xr, focusable = false, enabled = enabled)
     if accessOn:
       accessNode(arButton, tags[i], id = xid, r = cr,
-                 states = accessOff(enabled), help = "Remove")
+                 states = accessStates(enabled), help = "Remove")
     let c = if xh.hover: th.select else: th.gray
     line(xr.x + 1, xr.y + 1, xr.x + xr.w - 2, xr.y + xr.h - 2, c)
     line(xr.x + 1, xr.y + xr.h - 2, xr.x + xr.w - 2, xr.y + 1, c)
@@ -407,7 +407,7 @@ proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true): bool 
   text(r.x + (r.w - textWidth(txt)) div 2, r.y + d + dp(1), txt, if enabled: th.text else: th.gray)
   if hit.focused: focusDots(r)
   if accessOn:
-    let k = accessNode(arSlider, label, $v, accessOff(enabled), id, r)
+    let k = accessNode(arSlider, label, $v, accessStates(enabled), id, r)
     accessRange(k, float(lo), float(hi), float(v))
 
 # ---- status lights ---------------------------------------------------------------------------------

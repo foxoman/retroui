@@ -113,8 +113,8 @@ proc showFramesTheDriversWay*() =
   ## The driver shows the frames again.
   framePresenter = nil
   case inUse
-  of faVulkan: vulkanFramesOff()
-  of faDirect3D11: d3d11FramesOff()
+  of faVulkan: setVulkanFrames(false)
+  of faDirect3D11: setD3d11Frames(false)
   of faMetal:
     when defined(macosx): retro_metal_frames_off()
   of faAuto: discard

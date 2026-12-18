@@ -1,4 +1,4 @@
-# Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and two leaks in Nim 2.4, a race in std/times, ready to report
+# Four leaks in Nim 2.2 (ORC), an overflow, a cut letter, a read after free and two leaks in Nim 2.4, a race in std/times, a local made of a C global, ready to report
 
 Retro Nim UI works around the leaks (see `tools/writecheck.py`, `tools/addcheck.py` and
 AGENTS.md) and the cut letter (`import std/unicode except strip`, kept by
@@ -476,6 +476,34 @@ WARNING: ThreadSanitizer: data race
 Expected: no race -- `localtime_r` (`localtime_s` on Windows) into a `tm` of the caller's. Retro Nim
 UI takes the local time under a lock where its threads ask for it (`retroui/zip`, 0.99.29: found by
 ThreadSanitizer in the nightly run).
+
+---
+
+## 11. An `importc` variable declared in a proc is made a local of that name (nil)
+
+**Title:** `var x {.importc: "name", header: "...".}: T` inside a proc declares a C local `name`, zeroed, instead of referring to the C global
+
+At the top of a module, `var x {.importc: "kSome", header: "<h.h>".}: pointer` refers to the
+header's global `kSome`. Written inside a proc, Nim declares a local `void* kSome;` in the
+proc's C, sets it to nil and uses that -- the global is never read, and nothing warns.
+
+```nim
+proc getenvVar(): pointer =
+  var env {.importc: "environ", header: "<unistd.h>".}: pointer
+  env
+
+echo getenvVar() == nil
+```
+
+```
+$ nim c -r a.nim
+true
+```
+
+Expected: `false` (the process's `environ`), as at the top of the module -- or an error that an
+`importc` variable cannot be local. Retro Nim UI declared macOS' `kCFPreferencesAnyApplication`
+so in 0.99.35: `CFPreferencesAppSynchronize(NULL)` crashed every app at its start (0.99.37:
+declared outside the proc).
 
 ---
 

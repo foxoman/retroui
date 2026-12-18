@@ -539,3 +539,7 @@ when defined(wasm):
       while atomicLoadN(addr flag, ATOMIC_SEQ_CST) == 0:
         discard atomicWait32(addr flag, 0, -1)
       if flag == 1: result = ans
+
+proc setGpuCompute*(on: bool) =
+  ## (0.99.37) The GPU for numbers, or none (`computeReady` false; `computeOff`: read it).
+  computeOff = not on

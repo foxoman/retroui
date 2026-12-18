@@ -204,7 +204,7 @@ var
     ## (the kit's version: what was kept by another is made again)
   gpuVulkanVideo* = false
     ## (0.99.12, Android) A video's pictures read in place by Vulkan -- `retroui/videotexture`'s
-    ## `useVulkanVideo`, or $RETRO_VULKAN_VIDEO=1 --: asked for before the device is made.
+    ## `setVulkanVideo`, or $RETRO_VULKAN_VIDEO=1 --: asked for before the device is made.
   gpuMemoryAsked*: proc (): int64 {.nimcall.}
     ## (0.99.23) The device memory the backend asked the GPU's API for itself (Vulkan's
     ## `vkAllocateMemory`), not freed yet: `memwatch` says it beside the memory no one is named for.
@@ -215,6 +215,22 @@ var
     ## (0.99.15) What a backend waited for the screen in this frame besides its present, ms: the
     ## frame before's commands done (Vulkan's fence), an image of the window's (as a frame drawn
     ## straight into it begins) -- the frame's wait for the screen, not its work (`frameWork`).
+
+  gpuPassesWait* = false
+    ## (0.99.37) A pass (the frosted glass, a blur, the rows moved) whose pipeline is still being made
+    ## -- on Vulkan's thread for them, by OpenGL's driver threads -- waited for, as before 0.99.37,
+    ## not drawn the other way that frame (the CPU's glass, the rows drawn again). For a test that
+    ## counts what the GPU drew from its first frame.
+  gpuPassesComing* = false
+    ## (0.99.37) A pass asked for is being made apart -- its pipeline on Vulkan's thread, its program by
+    ## OpenGL's driver threads --: the kit looks again while nothing moves (the backend's `warm`) ...
+  gpuPassesCame* = false
+    ## (0.99.37) ... and, once it came, draws a frame: what was drawn the other way drawn with it.
+
+proc setGpuPassesWait*(on: bool) =
+  ## (0.99.37) A pass whose pipeline is being made waited for (as before 0.99.37), or drawn the other
+  ## way that frame (`gpuPassesWait`: read it).
+  gpuPassesWait = on
 
 var gpuBackendMakers*: array[GpuApi, GpuBackendMaker]
 
